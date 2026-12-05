@@ -261,6 +261,17 @@ func (u *Uninstaller) RemoveIdentity(ctx context.Context, workerID, hubID string
 	for _, p := range u.identityState(workerID) {
 		u.removePerIdentityPath(&rep, p, &errs)
 	}
+	// The transfer grant keys of hubs no identity that remains here is linked to.
+	if dir := u.stateDir(); dir != "" {
+		removed, err := KeepHubKeys(dir, workerID, "")
+		if err != nil {
+			errs = append(errs, fmt.Errorf("remove the hub transfer keys: %w", err))
+		}
+		if len(removed) > 0 {
+			rep.Found = true
+			rep.Removed = append(rep.Removed, removed...)
+		}
+	}
 
 	// Per-machine identity file(s) matching workerID (worker-id-<name>-<isolation>).
 	// Never touch machine-id or files belonging to other identities.
@@ -442,9 +453,6 @@ func (u *Uninstaller) removeSharedIfLast(rep *UninstallReport, workerID string, 
 			filepath.Join(dir, "usage-cache.json"),
 			filepath.Join(dir, "shell-integration"),
 		)
-		if orphans, _ := filepath.Glob(filepath.Join(dir, "spool", "spool-orphaned-*")); len(orphans) > 0 {
-			sharedFiles = append(sharedFiles, orphans...)
-		}
 	}
 	if u.Installer != nil && u.Installer.Env.Home != "" {
 		homeEvents := HookEventsPath(u.Installer.Env.Home)
@@ -458,6 +466,11 @@ func (u *Uninstaller) removeSharedIfLast(rep *UninstallReport, workerID string, 
 		} else if removed {
 			rep.Removed = append(rep.Removed, p)
 		}
+	}
+	// No identity remains: per-identity state still here is an identity's that is gone
+	// (its spool, scrollback, credential, keys), and every hub's transfer key.
+	for _, p := range leftoverIdentityState(dir) {
+		u.removePerIdentityPath(rep, p, errs)
 	}
 	// The agent chat skills syred installed (its plugin folder, and the copies in the
 	// agy and muse user skill folders; SYR-BPFVN).
@@ -656,6 +669,40 @@ func (u *Uninstaller) identityState(workerID string) []string {
 	if dir != "" && hubkey.ValidWorkerID(workerID) {
 		k := transferkey.DaemonKeyPath(dir, workerID)
 		out = append(out, k, k+".pub")
+	}
+	return out
+}
+
+// leftoverIdentityState is the per-identity state in stateDir of any identity: every
+// spool, scrollback, credential, link status, local socket, removal marker and
+// transfer key pair, and every hub's transfer grant key. Removing the last identity on
+// the account removes it all, so an identity that went away without its state (an
+// earlier removal that could not delete it) leaves nothing behind.
+func leftoverIdentityState(stateDir string) []string {
+	if stateDir == "" {
+		return nil
+	}
+	var out []string
+	for _, sub := range []string{"spool", "scrollback", "credentials", "removed"} {
+		ents, _ := os.ReadDir(filepath.Join(stateDir, sub))
+		for _, e := range ents {
+			out = append(out, filepath.Join(stateDir, sub, e.Name()))
+		}
+	}
+	runEnts, _ := os.ReadDir(filepath.Join(stateDir, "run"))
+	for _, e := range runEnts {
+		id, ok := strings.CutSuffix(e.Name(), ".sock")
+		if !ok {
+			id, ok = strings.CutSuffix(e.Name(), ".link.json")
+		}
+		if ok && hubkey.ValidWorkerID(id) {
+			out = append(out, filepath.Join(stateDir, "run", e.Name()))
+		}
+	}
+	keys, _ := filepath.Glob(filepath.Join(stateDir, "transfer-key-*"))
+	out = append(out, keys...)
+	for _, id := range transferkey.HubKeyIDs(stateDir) {
+		out = append(out, transferkey.HubKeyPath(stateDir, id))
 	}
 	return out
 }

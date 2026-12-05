@@ -208,6 +208,15 @@ type Setup struct {
 	Open func(ctx context.Context) error
 	// Tray is this home's tray icon process (nil: setup leaves it alone).
 	Tray Tray
+	// Apps are this install's open app windows, which uninstall closes (nil: none can
+	// be found).
+	Apps Apps
+	// Procs signals processes: uninstall stops a hub or syred of the home started by
+	// hand with it (nil: it leaves them alone).
+	Procs running.Procs
+	// Holders names the processes that have path open (nil, or none: the OS cannot
+	// tell), for a --purge that could not remove it.
+	Holders func(path string) []string
 	// PreviousBuild lists the processes that still run a build of syre or syred this or
 	// an earlier setup replaced (nil: none can be found on this OS), one line each.
 	PreviousBuild func() []string
@@ -232,6 +241,10 @@ type Setup struct {
 	started time.Time
 	// stale are the processes this run found still on a previous build.
 	stale []string
+	// tracked are the processes uninstall asked to quit.
+	tracked []Proc
+	// removeAllFn is os.RemoveAll (tests make it fail).
+	removeAllFn func(string) error
 }
 
 // step manages one thing.
@@ -1157,7 +1170,11 @@ func (s *Setup) Status(ctx context.Context) error {
 }
 
 // Uninstall is `syre uninstall`: it removes what setup created, keeping the hub's data,
-// the config and logs unless --purge.
+// the config and logs unless --purge. The binaries, and with --purge the home, go only
+// once nothing of this install runs: after the services, it closes the app windows and
+// stops the tray and any hub or syred of the home started by hand (stopProcesses). If
+// one of them keeps running, it keeps the binaries and the home, and fails saying what
+// runs; a purge that cannot remove the home fails saying what is left and what holds it.
 func (s *Setup) Uninstall(ctx context.Context) error {
 	steps := s.plan()
 	byPart := func(part string) []*step {
@@ -1170,13 +1187,23 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 		return out
 	}
 	// The launcher first; then the hub, before syred: a running hub restarts its
-	// machine's syred.
-	order := []string{PartLauncher, PartHub, PartMachine, PartPath, PartBinaries}
+	// machine's syred. Then what runs without a service (nothing restarts the tray once
+	// the hub and syred are gone), and only then the files they run or hold.
+	order := []string{PartLauncher, PartHub, PartMachine, partProcesses, PartPath, PartBinaries}
 	if s.Opts.DryRun {
 		s.printf("Dry run: nothing is changed. uninstall would:\n")
 	}
 	var errs []error
+	var left []string
 	for _, part := range order {
+		if part == partProcesses {
+			left = s.stopProcesses(ctx)
+			continue
+		}
+		if part == PartBinaries && len(left) > 0 {
+			s.printf("  %-8s %-9s %-8s %s (in use)\n", "keep", PartBinaries, "dir", s.Layout.BinDir)
+			continue
+		}
 		if part == PartMachine && s.Opts.Purge {
 			// `syred uninstall` also removes its identity, credential and state; it
 			// needs the binary, so it runs before the binaries go.
@@ -1195,7 +1222,13 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 			}
 			continue
 		}
+		hubStopped := false
 		for _, st := range byPart(part) {
+			if st.part == PartHub && st.kind != "service" && !hubStopped {
+				// After its service: a hub started by hand holds the hub's data.
+				s.stopDaemons(ctx, running.KindHub)
+				hubStopped = true
+			}
 			if st.onChange != "" || st.remove == nil {
 				continue
 			}
@@ -1224,23 +1257,34 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 			s.afterLauncherRemoved(ctx)
 		}
 	}
-	for _, d := range s.ownedDirs() {
-		if s.Opts.DryRun {
-			continue
+	if len(left) > 0 {
+		kept := "the binaries"
+		again := "syre uninstall"
+		if s.Opts.Purge {
+			kept += " and " + s.Layout.ConfigDir
+			again += " --purge"
 		}
-		_ = os.Remove(d) // only when empty
-	}
-	if s.Opts.Purge {
-		for _, d := range s.purgeDirs() {
-			s.printf("  %-8s %-9s %-8s %s\n", "remove", "data", "dir", d)
-			if !s.Opts.DryRun {
-				if err := s.removeAll(d); err != nil {
-					errs = append(errs, err)
+		errs = append(errs, fmt.Errorf("uninstall did not finish: still running: %s. Kept %s; end those processes and run `%s` again",
+			strings.Join(left, ", "), kept, again))
+	} else {
+		for _, d := range s.ownedDirs() {
+			if s.Opts.DryRun {
+				continue
+			}
+			_ = os.Remove(d) // only when empty
+		}
+		if s.Opts.Purge {
+			for _, d := range s.purgeDirs() {
+				s.printf("  %-8s %-9s %-8s %s\n", "remove", "data", "dir", d)
+				if !s.Opts.DryRun {
+					if err := s.removeAll(d); err != nil {
+						errs = append(errs, s.purgeError(d, err))
+					}
 				}
 			}
+		} else if !s.Opts.DryRun {
+			s.printf("Kept the hub's data and the config in %s (`syre uninstall --purge` removes them).\n", s.Layout.ConfigDir)
 		}
-	} else if !s.Opts.DryRun {
-		s.printf("Kept the hub's data and the config in %s (`syre uninstall --purge` removes them).\n", s.Layout.ConfigDir)
 	}
 	if s.Bin.Managed && !s.Opts.DryRun {
 		pkg := s.Bin.Package
@@ -1250,7 +1294,7 @@ func (s *Setup) Uninstall(ctx context.Context) error {
 		}
 		s.printf("%s.\n", msg)
 	}
-	if !s.Opts.DryRun && s.Hub.Healthy(ctx) {
+	if !s.Opts.DryRun && len(left) == 0 && s.Hub.Healthy(ctx) {
 		s.printf("A hub is still running (started by `syre open` or by hand); stop it to finish.\n")
 	}
 	return errors.Join(errs...)
@@ -1288,19 +1332,6 @@ func (s *Setup) removeHubData() error {
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// removeAll removes dir, retrying for a few seconds while a process that is exiting
-// still holds a file open (Windows refuses to delete open files).
-func (s *Setup) removeAll(dir string) error {
-	var err error
-	for i := 0; i < 20; i++ {
-		if err = os.RemoveAll(dir); err == nil {
-			return nil
-		}
-		s.sleep(500 * time.Millisecond)
-	}
-	return err
 }
 
 // ownedDirs are directories setup created that uninstall removes when empty, deepest

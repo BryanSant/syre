@@ -90,6 +90,7 @@ func (d *Daemon) onTransferPeers(p protocol.TransferPeersPayload) {
 		d.logger.Warn("transfer: hub grant key not saved", "hub_id", p.HubID, "err", err)
 		return
 	}
+	d.keepHubKey(p.HubID)
 	keys := make(map[string]string, len(p.Peers))
 	for _, peer := range p.Peers {
 		if peer.WorkerID == d.cfg.WorkerID {
@@ -130,6 +131,7 @@ func (d *Daemon) onTransferPeerAdd(p protocol.TransferPeerAddPayload) protocol.T
 	if err := transferkey.SaveHubKey(d.stateDir(), p.HubID, p.GrantKey); err != nil {
 		return fail(err)
 	}
+	d.keepHubKey(p.HubID)
 	exe, err := receiveExe()
 	if err != nil {
 		return fail(err)

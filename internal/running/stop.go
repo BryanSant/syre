@@ -122,6 +122,12 @@ func (s *Stopper) Stop(ctx context.Context, home, kind string) []Outcome {
 	return out
 }
 
+// StopEntry stops the process of one record of home, as Stop does, without leaving a
+// stop marker (`syre uninstall` ends what its services do not stop).
+func (s *Stopper) StopEntry(ctx context.Context, home string, e Entry) Outcome {
+	return s.stopOne(ctx, home, e)
+}
+
 func (s *Stopper) alive(e Entry) bool {
 	start, err := s.Procs.Start(e.PID)
 	return err == nil && start == e.Start

@@ -74,6 +74,11 @@ func TestHelloCarriesOnlyThePublicTransferKey(t *testing.T) {
 	_, sk, _ := ed25519.GenerateKey(nil)
 	grantKey := transferkey.EncodeHubKey(sk.Public().(ed25519.PublicKey))
 	other, _ := transferkey.LoadOrCreate(t.TempDir(), "01890a5d-ac96-774b-bcce-b302099a8058")
+	// The key of a hub this machine was linked to before (recreated since, a new id).
+	stale := transferkey.HubKeyPath(d.stateDir(), "hubold")
+	if err := os.WriteFile(stale, []byte(grantKey+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	c.send(t, protocol.MsgTransferPeers, "", protocol.TransferPeersPayload{HubID: "hub1", GrantKey: grantKey, Peers: []protocol.TransferPeer{
 		{WorkerID: transferTestID, PublicKey: hello.Worker.TransferPubKey},
 		{WorkerID: "01890a5d-ac96-774b-bcce-b302099a8058", PublicKey: other},
@@ -86,6 +91,9 @@ func TestHelloCarriesOnlyThePublicTransferKey(t *testing.T) {
 	mu.Unlock()
 	if got, err := transferkey.LoadHubKey(d.stateDir(), "hub1"); err != nil || transferkey.EncodeHubKey(got) != grantKey {
 		t.Fatalf("hub grant key not saved: %v", err)
+	}
+	if _, err := os.Stat(stale); err == nil {
+		t.Fatal("the grant key of the hub it was linked to before stays")
 	}
 
 	// transfer.peer.add allows one peer and answers.

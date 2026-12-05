@@ -196,8 +196,13 @@ func RequestStop(home string) error {
 	return os.WriteFile(StopPath(home), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
 }
 
-// Locked reports whether a tray holds home's lock now.
+// Locked reports whether a tray holds home's lock now. Without a lock file no tray
+// holds it: the probe creates nothing (`syre uninstall --purge` asks while it removes
+// the home).
 func Locked(home string) bool {
+	if _, err := os.Stat(LockPath(home)); err != nil {
+		return false
+	}
 	release, err := Lock(home)
 	if err != nil {
 		return errors.Is(err, ErrLocked)

@@ -145,6 +145,42 @@ func SaveHubKey(stateDir, hubID, pubB64 string) error {
 	return install.WriteSecretFile(path, []byte(pubB64+"\n"))
 }
 
+// HubKeyIDs lists the hubs whose grant keys stateDir holds.
+func HubKeyIDs(stateDir string) []string {
+	if stateDir == "" {
+		return nil
+	}
+	matches, _ := filepath.Glob(filepath.Join(stateDir, "transfer-hub-*.pub"))
+	var out []string
+	for _, m := range matches {
+		id := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(m), "transfer-hub-"), ".pub")
+		if hubkey.ValidHubID(id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// RemoveHubKeysExcept removes the grant key of every hub in stateDir that keep does not
+// name, and returns the files it removed.
+func RemoveHubKeysExcept(stateDir string, keep func(hubID string) bool) ([]string, error) {
+	var removed []string
+	var errs []error
+	for _, id := range HubKeyIDs(stateDir) {
+		if keep != nil && keep(id) {
+			continue
+		}
+		p := HubKeyPath(stateDir, id)
+		switch err := os.Remove(p); {
+		case err == nil:
+			removed = append(removed, p)
+		case !errors.Is(err, os.ErrNotExist):
+			errs = append(errs, err)
+		}
+	}
+	return removed, errors.Join(errs...)
+}
+
 // LoadHubKey reads hubID's grant public key.
 func LoadHubKey(stateDir, hubID string) (ed25519.PublicKey, error) {
 	if !hubkey.ValidHubID(hubID) {

@@ -71,6 +71,16 @@ func newHubKeyCmd() *cobra.Command {
 			// The machine is being added (again): forget an earlier removal.
 			worker.ClearRemovedMarker("", workerID)
 			fmt.Fprintln(cmd.OutOrStdout(), "hub key allowed in "+path)
+			// It links to this hub now: the transfer grant keys of hubs no identity here
+			// is linked to go (a recreated hub has a new id).
+			removed, err := worker.KeepHubKeys("", workerID, hubID)
+			for _, p := range removed {
+				fmt.Fprintln(cmd.OutOrStdout(), "removed the transfer key of another hub: "+p)
+			}
+			if err != nil {
+				// The daemon removes them again when it connects.
+				fmt.Fprintln(cmd.ErrOrStderr(), "could not remove the transfer keys of other hubs: "+err.Error())
+			}
 			return nil
 		},
 	}

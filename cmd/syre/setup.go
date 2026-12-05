@@ -105,7 +105,12 @@ func newUninstallCmd() *cobra.Command {
 		Long: "Remove the launcher, the hub and syred logon services and the binaries `syre setup`\n" +
 			"installed. The hub's data (machines, sessions, tokens), the config and the logs are\n" +
 			"kept, so a later `syre setup` picks up where you left off; --purge removes them too,\n" +
-			"and runs `syred uninstall` for this machine's syred identity.",
+			"and runs `syred uninstall` for this machine's syred identity.\n\n" +
+			"Before the binaries go, it closes this home's Syre app window and stops its tray icon\n" +
+			"and any hub or syred of the home started by hand: each is asked to quit, and ended\n" +
+			"when it has not after 10 seconds (the output says which were ended). If one keeps\n" +
+			"running, the binaries and the home stay and the command fails naming it; a --purge\n" +
+			"that cannot remove the home fails naming the file, what holds it, and what is left.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			o.NoOpen = true
@@ -184,6 +189,9 @@ func newSystemSetup(cmd *cobra.Command, o setup.Options, uninstall bool) (*setup
 		ScheduleDelete: install.ScheduleDeleteOnExit,
 		HubSchema:      sqlite.SchemaChecksum(),
 		Tray:           systemTray{home: layout.ConfigDir, exe: bin.Syre},
+		Apps:           systemApps{home: layout.ConfigDir, appDir: layout.AppDir},
+		Procs:          running.OSProcs{},
+		Holders:        setup.FileHolders,
 		PreviousBuild: func() []string {
 			exes := []string{bin.Syre, bin.Syred}
 			if !uninstall {
@@ -214,6 +222,15 @@ func (t systemTray) Start() error {
 	tray.Launch(t.home, t.exe, nil)
 	return nil
 }
+
+// systemApps is setup.Apps for this home's app windows (appprocs_*.go).
+type systemApps struct{ home, appDir string }
+
+func (a systemApps) Running() []setup.Proc { return appProcesses(a.home, a.appDir) }
+
+func (a systemApps) Quit(p setup.Proc) error { return quitAppProcess(a.home, p) }
+
+func (a systemApps) Kill(p setup.Proc) error { return running.OSProcs{}.Kill(p.PID) }
 
 // runInstalledOpen runs `syre open` with the installed syre, so a hub it starts runs
 // the installed binary rather than the one setup was run from.

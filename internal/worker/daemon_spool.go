@@ -228,6 +228,9 @@ func (d *Daemon) handleSpoolMessage(sc *spoolConn, env protocol.Envelope) bool {
 			if berr != nil {
 				d.logger.Error("failed to bind outbound spool to hub", "hub_id", p.HubID, "err", berr)
 			}
+			// Linked to this hub now: the grant keys of hubs no identity here is
+			// linked to go.
+			d.keepHubKey(p.HubID)
 			if res.Reset {
 				oldHub := res.OldHubID
 				if oldHub == "" {

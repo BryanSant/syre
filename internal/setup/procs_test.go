@@ -1,0 +1,321 @@
+package setup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/BryanSant/syre/internal/running"
+)
+
+// fakeApps are the open app windows of the fixture's home: processes in its process
+// table. One that honours quit exits when asked; one that does not is ended by Kill,
+// unless it cannot be (killable false).
+type fakeApps struct {
+	f           *fixture
+	procs       []Proc
+	honoursQuit bool
+	unkillable  bool
+	quits       int
+	kills       int
+}
+
+func (a *fakeApps) open(t *testing.T) Proc {
+	t.Helper()
+	pid := 50000 + len(a.procs)
+	p := Proc{PID: pid, Start: "start-" + strconv.Itoa(pid), What: "the Syre app window (syre.exe app)"}
+	a.f.procs.alive[pid] = p.Start
+	a.procs = append(a.procs, p)
+	return p
+}
+
+func (a *fakeApps) Running() []Proc {
+	var out []Proc
+	for _, p := range a.procs {
+		if a.f.procs.alive[p.PID] == p.Start {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (a *fakeApps) Quit(p Proc) error {
+	a.quits++
+	a.f.events = append(a.f.events, "app asked to quit"+a.f.filesNote())
+	if a.honoursQuit {
+		delete(a.f.procs.alive, p.PID)
+		a.f.events = append(a.f.events, "app quits")
+	}
+	return nil
+}
+
+func (a *fakeApps) Kill(p Proc) error {
+	if a.unkillable {
+		return errors.New("access is denied")
+	}
+	a.kills++
+	delete(a.f.procs.alive, p.PID)
+	a.f.events = append(a.f.events, "app ended"+a.f.filesNote())
+	return nil
+}
+
+// filesNote says whether the binaries and the home are still there, and whether the
+// hub and syred still run.
+func (f *fixture) filesNote() string {
+	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
+	return fmt.Sprintf(" (binaries %v, home %v, hub %v, syred %v)",
+		exists(f.s.Bin.Syre), exists(f.s.Layout.ConfigDir), f.hub.proc != nil, f.syred.proc != nil)
+}
+
+// hubDataNote says whether the hub's service is installed and its config still there.
+func (f *fixture) hubDataNote() string {
+	_, err := os.Stat(f.s.Layout.HubConfigPath())
+	return fmt.Sprintf(" (hub service %v, hub config %v)", len(f.svc.installed) > 0, err == nil)
+}
+
+// fakeProcs is running.Procs over the fixture's process table: a stop request ends a
+// process, unless it ignores them.
+type fakeProcs struct {
+	p       *procs
+	ignore  map[int]bool
+	events  *[]string
+	stopped []int
+	// note describes the machine when a process is stopped.
+	note func() string
+}
+
+func (p *fakeProcs) Start(pid int) (string, error) { return p.p.processStart(pid) }
+
+func (p *fakeProcs) Terminate(e running.Entry) error {
+	if !p.ignore[e.PID] {
+		delete(p.p.alive, e.PID)
+		p.stopped = append(p.stopped, e.PID)
+		*p.events = append(*p.events, e.Kind+" started by hand stops"+p.note())
+	}
+	return nil
+}
+
+func (p *fakeProcs) Kill(pid int) error {
+	delete(p.p.alive, pid)
+	return nil
+}
+
+// trayingFixture is a set-up machine with a tray and the given app windows.
+func trayingFixture(t *testing.T, goos string) (*fixture, *fakeTray, *fakeApps) {
+	f := newFixture(t, goos)
+	tr := withTray(f)
+	f.run(t)
+	if !tr.running {
+		t.Fatal("setup started no tray")
+	}
+	apps := &fakeApps{f: f, honoursQuit: true}
+	f.s.Apps = apps
+	f.s.Procs = &fakeProcs{p: f.procs, ignore: map[int]bool{}, events: &f.events, note: f.hubDataNote}
+	f.events = nil
+	f.out.Reset()
+	return f, tr, apps
+}
+
+// Uninstall closes the app windows and stops the tray, and a hub started by hand,
+// after the services and before the binaries and the home go; it says what it ended.
+func TestUninstallStopsTrayAndAppBeforeRemovingFiles(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			f, tr, apps := trayingFixture(t, goos)
+			apps.open(t)
+			byHand := f.procs.start(f.s.Layout.ConfigDir, running.KindHub)
+			f.s.Tray = trayRecorder{fakeTray: tr, f: f}
+
+			f.s.Opts = Options{Purge: true}
+			if err := f.s.Uninstall(context.Background()); err != nil {
+				t.Fatalf("uninstall: %v\n%s", err, f.out)
+			}
+			got := strings.Join(f.events, "\n")
+			// The hub started by hand stops after the hub's service and before its
+			// data goes; the hub and syred are stopped (their services) before the
+			// windows and the tray are asked, and the binaries and the home are all
+			// still there then.
+			want := []string{
+				"hub started by hand stops (hub service false, hub config true)",
+				"app asked to quit (binaries true, home true, hub false, syred false)",
+				"app quits",
+				"tray asked to stop (binaries true, home true, hub false, syred false)",
+				"tray 1.2.3 exits",
+			}
+			if !strings.HasSuffix(got, strings.Join(want, "\n")) {
+				t.Fatalf("events:\n%s\nwant them to end with:\n%s\n%s", got, strings.Join(want, "\n"), f.out)
+			}
+			if f.procs.alive[byHand.PID] != "" {
+				t.Error("the hub started by hand still runs")
+			}
+			if tr.running {
+				t.Error("the tray still runs")
+			}
+			if left := f.files(t); len(left) != 0 {
+				t.Errorf("purge left %v\n%s", left, f.out)
+			}
+			out := f.out.String()
+			contains(t, out,
+				fmt.Sprintf("close    app       process  the Syre app window (syre.exe app) (pid %d)", apps.procs[0].PID),
+				fmt.Sprintf("stop     tray      process  the tray icon (pid %d)", tr.pid),
+				fmt.Sprintf("stop     hub       process  the hub (pid %d) (stopped the hub (pid %d), started by hand: ", byHand.PID, byHand.PID))
+			if strings.Contains(out, "ended") {
+				t.Errorf("ended a process that quit when asked:\n%s", out)
+			}
+			// The plan's order: services, then processes, then the binaries, then the home.
+			order := []string{"remove   hub       service", "stop     hub       process", "remove   hub       file", "close    app", "stop     tray", "remove   binaries", "remove   data"}
+			last := -1
+			for _, w := range order {
+				i := strings.Index(out, w)
+				if i < 0 || i < last {
+					t.Fatalf("%q is not in order %v:\n%s", w, order, out)
+				}
+				last = i
+			}
+		})
+	}
+}
+
+// trayRecorder records the state of the machine when the tray is asked to stop.
+type trayRecorder struct {
+	*fakeTray
+	f *fixture
+}
+
+func (r trayRecorder) RequestStop() error {
+	r.f.events = append(r.f.events, "tray asked to stop"+r.f.filesNote())
+	return r.fakeTray.RequestStop()
+}
+
+// A window that does not quit when asked, and a tray that does not exit, are ended after
+// procQuitWait, and the output says so.
+func TestUninstallEndsWhatDoesNotQuit(t *testing.T) {
+	f, tr, apps := trayingFixture(t, "windows")
+	apps.honoursQuit = false
+	app := apps.open(t)
+	tr.honoursStop = false
+	if err := f.s.Uninstall(context.Background()); err != nil {
+		t.Fatalf("uninstall: %v\n%s", err, f.out)
+	}
+	if apps.kills != 1 || tr.kills != 1 {
+		t.Fatalf("kills: app %d, tray %d", apps.kills, tr.kills)
+	}
+	contains(t, f.out.String(),
+		fmt.Sprintf("ended    app       process  the Syre app window (syre.exe app) (pid %d) (it did not quit within 10s)", app.PID),
+		fmt.Sprintf("ended    tray      process  the tray icon (pid %d) (it did not exit within 10s)", tr.pid))
+	if _, err := os.Stat(f.s.Bin.Syre); err == nil {
+		t.Error("binaries kept")
+	}
+}
+
+// A process that keeps running (it ignores the quit and cannot be ended) keeps the
+// binaries and the home: uninstall fails naming it, and a later run finishes.
+func TestUninstallPurgeRefusedWhileAProcessRuns(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			f, _, apps := trayingFixture(t, goos)
+			apps.honoursQuit, apps.unkillable = false, true
+			app := apps.open(t)
+			f.s.Opts = Options{Purge: true}
+			err := f.s.Uninstall(context.Background())
+			if err == nil {
+				t.Fatalf("uninstall succeeded with a window running\n%s", f.out)
+			}
+			name := fmt.Sprintf("the Syre app window (syre.exe app) (pid %d)", app.PID)
+			contains(t, err.Error(), "still running: "+name, "Kept the binaries and "+f.s.Layout.ConfigDir,
+				"run `syre uninstall --purge` again")
+			contains(t, f.out.String(), "running  app       process  "+name+" (it did not quit within 10s and could not be ended: access is denied)",
+				"keep     binaries  dir      "+f.s.Layout.BinDir)
+			if strings.Contains(f.out.String(), "remove   data") {
+				t.Errorf("purged the home while the window runs:\n%s", f.out)
+			}
+			for _, p := range []string{f.s.Bin.Syre, f.s.Bin.Syred, f.s.Layout.ConfigDir} {
+				if _, err := os.Stat(p); err != nil {
+					t.Errorf("%s removed while the window runs", p)
+				}
+			}
+			// The window goes; uninstall again finishes.
+			delete(f.procs.alive, app.PID)
+			f.out.Reset()
+			if err := f.s.Uninstall(context.Background()); err != nil {
+				t.Fatalf("second uninstall: %v\n%s", err, f.out)
+			}
+			if left := f.files(t); len(left) != 0 {
+				t.Errorf("purge left %v", left)
+			}
+		})
+	}
+}
+
+// A file the home cannot lose (held open) fails the purge after a bounded retry, with a
+// message that names the file, what holds it, and what is left; the exit is an error.
+func TestUninstallPurgeSaysWhatHoldsTheHome(t *testing.T) {
+	f, _, _ := trayingFixture(t, "windows")
+	held := filepath.Join(f.s.Layout.ConfigDir, "app", "WebView2", "EBWebView", "journal.baj")
+	if err := os.MkdirAll(filepath.Dir(held), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tries := 0
+	f.s.removeAllFn = func(dir string) error {
+		if dir != f.s.Layout.ConfigDir {
+			return os.RemoveAll(dir)
+		}
+		tries++
+		return &fs.PathError{Op: "unlinkat", Path: held, Err: syscall.Errno(32)}
+	}
+	f.s.Holders = func(p string) []string {
+		if p == held {
+			return []string{"Microsoft Edge WebView2 (pid 777)"}
+		}
+		return nil
+	}
+	f.s.Opts = Options{Purge: true}
+	err := f.s.Uninstall(context.Background())
+	if err == nil {
+		t.Fatal("purge reported success")
+	}
+	if tries != 20 {
+		t.Errorf("tried %d times, want a bounded 20", tries)
+	}
+	contains(t, err.Error(),
+		"--purge did not finish: "+f.s.Layout.ConfigDir+" is still there: could not remove "+held,
+		"(open in Microsoft Edge WebView2 (pid 777))",
+		"left in it: app"+string(os.PathSeparator)+", ",
+		"Run `syre uninstall --purge` again once nothing uses it")
+}
+
+// --dry-run lists the processes it would close and stop, in the order it would.
+func TestUninstallDryRunShowsProcessSteps(t *testing.T) {
+	f, tr, apps := trayingFixture(t, "linux")
+	app := apps.open(t)
+	f.s.Opts = Options{DryRun: true, Purge: true}
+	if err := f.s.Uninstall(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	out := f.out.String()
+	order := []string{
+		"purge    machine   service  syred uninstall",
+		fmt.Sprintf("close    app       process  the Syre app window (syre.exe app) (pid %d)", app.PID),
+		fmt.Sprintf("stop     tray      process  the tray icon (pid %d)", tr.pid),
+		"remove   binaries",
+		"remove   data      dir      " + f.s.Layout.ConfigDir,
+	}
+	last := -1
+	for _, w := range order {
+		i := strings.Index(out, w)
+		if i < 0 || i < last {
+			t.Fatalf("%q is not in order:\n%s", w, out)
+		}
+		last = i
+	}
+	if apps.quits != 0 || tr.stops != 0 || !tr.running {
+		t.Error("a dry run stopped something")
+	}
+}

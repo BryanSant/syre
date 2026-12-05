@@ -781,6 +781,20 @@ func (s *Spool) HubID() string {
 	return s.meta.HubID
 }
 
+// BoundHub is the hub the spool in dir is bound to, read from its state file without
+// opening the spool ("" when there is no spool there or it was never bound).
+func BoundHub(dir string) string {
+	raw, err := os.ReadFile(filepath.Join(dir, "spool.json"))
+	if err != nil {
+		return ""
+	}
+	var m meta
+	if json.Unmarshal(raw, &m) != nil {
+		return ""
+	}
+	return strings.TrimSpace(m.HubID)
+}
+
 // BindHubResult describes what BindHub did.
 type BindHubResult struct {
 	// Reset is true when the existing spool belonged to a different hub and was

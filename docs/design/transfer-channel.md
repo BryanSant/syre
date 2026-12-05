@@ -53,7 +53,12 @@ run sshd. The relay covers the rest.
   Removing A from the fleet removes its lines everywhere (and B's syred drops lines for
   peers the hub no longer lists, on hello).
 - **Hub signing key.** The hub signs grants with its own ed25519 key; daemons pin the hub's
-  public key at join (they already pin the hub's identity) and verify every grant.
+  public key at join (they already pin the hub's identity) and verify every grant. A
+  state dir keeps the keys (`transfer-hub-<hub id>.pub`) of exactly the hubs an identity in
+  it is linked to (the hub its outbound spool is bound to): linking to a hub (`syred
+  hub-key add`, every connect) removes the keys of hubs nothing there is linked to any
+  more, such as a hub recreated with a new id, and `syred uninstall` removes them with the
+  last identity.
 
 ## A transfer
 

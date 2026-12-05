@@ -69,6 +69,11 @@ func (d *Daemon) uninstallSelf(ctx context.Context, hubID string) (bool, error) 
 	// must still finish.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
+	if d.spool != nil {
+		// Its files are removed with the identity: Windows deletes no open file, and a
+		// spool left behind would outlive the identity. Nothing more goes to this hub.
+		_ = d.spool.Close()
+	}
 	rep, err := u.RemoveIdentity(rctx, d.cfg.WorkerID, hubID)
 	for _, l := range rep.Lines() {
 		d.logger.Info("uninstall: " + l)

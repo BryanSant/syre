@@ -2,6 +2,8 @@ package tray
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -88,6 +90,21 @@ func TestLockIsPerHome(t *testing.T) {
 	rel() // idempotent
 	if Locked(home) {
 		t.Fatal("released lock still held")
+	}
+}
+
+// Asking whether a tray runs creates nothing: `syre uninstall --purge` asks while it
+// removes the home.
+func TestLockedCreatesNothing(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "gone")
+	if Locked(home) {
+		t.Fatal("a home without a lock file is locked")
+	}
+	if _, ok := Current(home); ok {
+		t.Fatal("a home without a lock file has a tray")
+	}
+	if _, err := os.Stat(home); !os.IsNotExist(err) {
+		t.Fatalf("the probe created %s (%v)", home, err)
 	}
 }
 
