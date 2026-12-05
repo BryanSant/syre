@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/install"
 	"github.com/coder/websocket"
 )
 
@@ -48,15 +49,11 @@ func TestRunServeGracefulShutdownAndDBPermissions(t *testing.T) {
 	_ = resp.Body.Close()
 
 	for _, p := range []string{cfg.DBPath, cfg.DBPath + "-wal", cfg.DBPath + "-shm"} {
-		info, err := os.Stat(p)
-		if os.IsNotExist(err) {
+		if _, err := os.Stat(p); os.IsNotExist(err) {
 			continue
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if perm := info.Mode().Perm(); perm != 0o600 {
-			t.Errorf("%s mode = %o, want 600", filepath.Base(p), perm)
+		if err := install.CheckPrivate(p); err != nil {
+			t.Errorf("%s: %v", filepath.Base(p), err)
 		}
 	}
 
@@ -88,12 +85,8 @@ func TestPrepareDBFileCreatesPrivateFile(t *testing.T) {
 	if err := prepareDBFile(p); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(p)
-	if err != nil {
+	if err := install.CheckPrivate(p); err != nil {
 		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode = %o, want 600", info.Mode().Perm())
 	}
 	// Idempotent on an existing file.
 	if err := prepareDBFile(p); err != nil {

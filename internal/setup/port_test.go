@@ -124,7 +124,7 @@ func oldHubConfig(t *testing.T, f *fixture) {
 	if err := os.MkdirAll(l.HubDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	old := "# Syre hub config written by `syre setup`; edit freely, setup keeps it.\ndb_path = \"" + filepath.Join(l.HubDir, "syre.db") + "\"\nmax_tokens_note = \"kept\""
+	old := "# Syre hub config written by `syre setup`; edit freely, setup keeps it.\ndb_path = " + tomlQuote(filepath.Join(l.HubDir, "syre.db")) + "\nmax_tokens_note = \"kept\""
 	if err := os.WriteFile(l.HubConfigPath(), []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}

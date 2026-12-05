@@ -4,6 +4,7 @@ package install
 
 import (
 	"fmt"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -51,6 +52,40 @@ func currentUserSID() (string, error) {
 		return "", fmt.Errorf("current user SID: %w", err)
 	}
 	return tu.User.Sid.String(), nil
+}
+
+// CheckPrivate reports an error unless path's DACL grants access to SYSTEM and the
+// current user only (what restrictFile and RestrictDir set, inherited or not).
+func CheckPrivate(path string) error {
+	user, err := currentUserSID()
+	if err != nil {
+		return err
+	}
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return fmt.Errorf("read security of %s: %w", path, err)
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil || dacl == nil {
+		return fmt.Errorf("%s has no DACL: anyone can access it", path)
+	}
+	for i := range uint32(dacl.AceCount) {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			return fmt.Errorf("read ACE %d of %s: %w", i, path, err)
+		}
+		switch ace.Header.AceType {
+		case windows.ACCESS_DENIED_ACE_TYPE:
+			continue
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+			sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+			if sid.IsWellKnown(windows.WinLocalSystemSid) || sid.String() == user {
+				continue
+			}
+		}
+		return fmt.Errorf("%s is not private: %s", path, sd.String())
+	}
+	return nil
 }
 
 // RestrictDir replaces dir's DACL with a protected one granting SYSTEM and the current

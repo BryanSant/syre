@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -278,7 +279,8 @@ func TestBootstrapUnknownHostKeyRequiresConfirmation(t *testing.T) {
 	if err != nil || !strings.Contains(string(b), "box ssh-ed25519 "+testHostBlob) {
 		t.Fatalf("confirmed key not persisted to known_hosts: %q err=%v", b, err)
 	}
-	if info, _ := os.Stat(kh); info.Mode().Perm() != 0o600 {
+	// Created 0600 like ssh's own; Windows has no mode bits (the file takes ~/.ssh's ACL).
+	if info, _ := os.Stat(kh); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("known_hosts mode = %o", info.Mode().Perm())
 	}
 	if _, err := os.Stat(f.trustFile); !os.IsNotExist(err) {

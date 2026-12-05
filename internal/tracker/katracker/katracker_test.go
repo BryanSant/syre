@@ -2,6 +2,7 @@ package katracker
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -98,8 +99,11 @@ func TestKaTrackerRoundTrip(t *testing.T) {
 	}
 	projs, _ := st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
-	trk := store.Tracker{ID: "ka-test", ProjectID: proj.ID, Kind: Kind, Enabled: true,
-		ConfigJSON: `{"store_url":"` + remote + `","project":"syre","clone_dir":"` + filepath.Join(t.TempDir(), "syre-clone") + `"}`}
+	cfgJSON, err := json.Marshal(map[string]string{"store_url": remote, "project": "syre", "clone_dir": filepath.Join(t.TempDir(), "syre-clone")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trk := store.Tracker{ID: "ka-test", ProjectID: proj.ID, Kind: Kind, Enabled: true, ConfigJSON: string(cfgJSON)}
 	if err := st.CreateTracker(ctx, trk); err != nil {
 		t.Fatal(err)
 	}

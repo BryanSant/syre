@@ -154,6 +154,26 @@ every-minute keep-alive trigger keeps firing: the process it starts exits at onc
 the marker is newer than its logon session (for a task in session 0, the boot), so the
 task stays stopped until the next logon or `syre open`.
 
+### A hub that refuses its database
+
+A hub refuses a database made by a different Syre build (Syre never upgrades one: delete
+the Syre home and re-run `syre setup`). It records why in `<home>/run/hub.refused` (with
+the refusing build's schema checksum and the database's path, size and modification
+time), logs it, and exits with status **78**. `syre open`, `syre setup` and `syre status`
+print the reason. No restart can change the outcome, so the logon service stops trying:
+
+| OS | After the refusal | Runs again when |
+|---|---|---|
+| macOS | the hub unloads its own job (`launchctl bootout`, detached; the plist stays). `KeepAlive` cannot exempt one exit status | `syre setup` loads it again; the next login loads it, and it declines at once while the refusal stands |
+| Linux | `RestartPreventExitStatus=78` in the unit: systemd leaves it failed | `syre setup` restarts it; the next login starts it, and it declines at once while the refusal stands |
+| Windows | the task's every-minute keep-alive keeps firing, but the hub exits at once with 78 while the refusal stands, without opening the database, writing its log or rewriting the marker | the next firing after the binary's schema or the database file changes |
+
+The refusal stands while the same build (schema checksum) would see the same database
+file, unchanged. Installing another build, or removing or replacing the database (deleting
+the Syre home removes the marker too), lets the next start run normally; a hub that
+starts listening removes the marker. A hub started by hand (`syre serve`, `syre open`)
+always tries the database itself.
+
 `SYRE_SERVICE_SUFFIX=<slug>` (tests only) appends `-<slug>` to the service names `syred
 install` and `syre setup` register (`dev.syre.hub.<slug>`, `syred-<slug>.service`,
 `\syred-<slug>`), so a test can install services next to a real install.

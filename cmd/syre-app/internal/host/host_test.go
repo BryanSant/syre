@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,37 +17,49 @@ import (
 
 func env(m map[string]string) Env { return func(k string) string { return m[k] } }
 
+// abs is p (slash-separated, rooted) under an absolute directory of this OS, so the
+// XDG paths below are absolute on Windows too (where "/home/u" is not).
+func abs(p string) string {
+	return filepath.Join(filepath.VolumeName(os.TempDir())+string(filepath.Separator), filepath.FromSlash(p))
+}
+
 func TestUserDirs(t *testing.T) {
-	d := UserDirs(env(nil), "/home/u")
-	if d.State != "/home/u/.local/state/syre" || d.Data != "/home/u/.local/share/syre/webkit" || d.Cache != "/home/u/.cache/syre/webkit" {
+	home := abs("/home/u")
+	d := UserDirs(env(nil), home)
+	if d.State != abs("/home/u/.local/state/syre") || d.Data != abs("/home/u/.local/share/syre/webkit") || d.Cache != abs("/home/u/.cache/syre/webkit") {
 		t.Errorf("defaults: %+v", d)
 	}
-	d = UserDirs(env(map[string]string{"XDG_STATE_HOME": "/s", "XDG_DATA_HOME": "/d", "XDG_CACHE_HOME": "relative"}), "/home/u")
-	if d.State != "/s/syre" || d.Data != "/d/syre/webkit" || d.Cache != "/home/u/.cache/syre/webkit" {
+	d = UserDirs(env(map[string]string{"XDG_STATE_HOME": abs("/s"), "XDG_DATA_HOME": abs("/d"), "XDG_CACHE_HOME": "relative"}), home)
+	if d.State != abs("/s/syre") || d.Data != abs("/d/syre/webkit") || d.Cache != abs("/home/u/.cache/syre/webkit") {
 		t.Errorf("XDG (a relative one is ignored): %+v", d)
 	}
 }
 
 func TestSocketPath(t *testing.T) {
-	a := SocketPath(env(map[string]string{"XDG_RUNTIME_DIR": "/run/user/1000"}), "/home/u/.syre", 1000)
-	if !strings.HasPrefix(a, "/run/user/1000/syre-app-") || !strings.HasSuffix(a, ".sock") || len(filepath.Base(a)) != len("syre-app-.sock")+12 {
+	runtimeDir := env(map[string]string{"XDG_RUNTIME_DIR": abs("/run/user/1000")})
+	a := SocketPath(runtimeDir, abs("/home/u/.syre"), 1000)
+	if !strings.HasPrefix(a, abs("/run/user/1000/syre-app-")) || !strings.HasSuffix(a, ".sock") || len(filepath.Base(a)) != len("syre-app-.sock")+12 {
 		t.Errorf("socket %q", a)
 	}
-	if b := SocketPath(env(map[string]string{"XDG_RUNTIME_DIR": "/run/user/1000"}), "/home/u/.syre/", 1000); b != a {
+	if b := SocketPath(runtimeDir, abs("/home/u/.syre")+string(filepath.Separator), 1000); b != a {
 		t.Errorf("a trailing slash names another socket: %q vs %q", b, a)
 	}
-	if b := SocketPath(env(map[string]string{"XDG_RUNTIME_DIR": "/run/user/1000"}), "/var/tmp/other", 1000); b == a {
+	if b := SocketPath(runtimeDir, abs("/var/tmp/other"), 1000); b == a {
 		t.Errorf("two homes share socket %q", a)
 	}
-	if c := SocketPath(env(nil), "/home/u/.syre", 1000); filepath.Dir(c) != filepath.Clean(os.TempDir()) || !strings.Contains(c, "syre-app-1000-") {
+	if c := SocketPath(env(nil), abs("/home/u/.syre"), 1000); filepath.Dir(c) != filepath.Clean(os.TempDir()) || !strings.Contains(c, "syre-app-1000-") {
 		t.Errorf("without XDG_RUNTIME_DIR: %q", c)
 	}
 }
 
 // shortDir is a directory short enough for a unix socket path (macOS's t.TempDir is
-// long).
+// long). Windows has no /var/tmp: its temp directory is short.
 func shortDir(t *testing.T) string {
-	dir, err := os.MkdirTemp("/var/tmp", "sa")
+	parent := "/var/tmp"
+	if runtime.GOOS == "windows" {
+		parent = ""
+	}
+	dir, err := os.MkdirTemp(parent, "sa")
 	if err != nil {
 		t.Skip(err)
 	}
@@ -71,7 +84,9 @@ func TestSingleInstance(t *testing.T) {
 	if shows.Load() != 1 {
 		t.Errorf("shows = %d, want 1", shows.Load())
 	}
-	if st, _ := os.Stat(path); st == nil || st.Mode().Perm() != 0o600 {
+	// Windows has no file mode to restrict a unix socket with (and runs the desktop app
+	// from cmd/syre, not this Linux host).
+	if st, _ := os.Stat(path); st == nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
 		t.Errorf("socket mode: %v", st)
 	}
 
@@ -89,6 +104,11 @@ func TestSingleInstance(t *testing.T) {
 }
 
 func TestClaimReplacesStaleSocket(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Binding over a leftover socket file fails with WSAEADDRINUSE, not EADDRINUSE,
+		// and this host is the Linux desktop app's: on Windows the app is cmd/syre's.
+		t.Skip("the Linux desktop host's stale-socket recovery does not run on Windows")
+	}
 	path := filepath.Join(shortDir(t), "s.sock")
 	// A crashed app leaves its socket file behind: nothing listens on it.
 	ln, err := net.Listen("unix", path)

@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/setup"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/store/sqlite"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/spf13/cobra"
 )
@@ -174,6 +175,7 @@ func newSystemSetup(cmd *cobra.Command, o setup.Options, uninstall bool) (*setup
 			return runInstalledOpen(ctx, bin.Syre, out)
 		},
 		ScheduleDelete: install.ScheduleDeleteOnExit,
+		HubSchema:      sqlite.SchemaChecksum(),
 	}, nil
 }
 

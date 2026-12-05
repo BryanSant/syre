@@ -20,12 +20,14 @@ import (
 func TestSyreMCPBridgesHubWithMCPCredential(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "syre.db"))
+	hubCfg := config.DefaultControllerConfig()
+	// The hub keeps signals.db next to its database: both in a temp dir, not the cwd.
+	hubCfg.DBPath = filepath.Join(t.TempDir(), "syre.db")
+	st, err := sqlite.Open(ctx, hubCfg.DBPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	hubCfg := config.DefaultControllerConfig()
 	hubCfg.RecoveryKey = "admin-tok"
 	srv, err := controller.NewServer(hubCfg, st, nil, "test")
 	if err != nil {

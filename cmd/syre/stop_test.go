@@ -72,9 +72,9 @@ func TestServeAfterStopStartsTheService(t *testing.T) {
 	t.Setenv("INVOCATION_ID", "")
 
 	var out bytes.Buffer
-	hp, done, note := startHubProcessRecord(context.Background(), dir, &out)
-	if !done || hp != nil || note != "" {
-		t.Fatalf("done %v hp %v note %q", done, hp, note)
+	hp, done, note, err := startHubProcessRecord(context.Background(), dir, "", &out)
+	if !done || hp != nil || note != "" || err != nil {
+		t.Fatalf("done %v hp %v note %q err %v", done, hp, note, err)
 	}
 	if len(fake.started) != 1 || fake.started[0] != svc || !strings.Contains(out.String(), "LaunchAgent dev.syre.hub") {
 		t.Fatalf("started %v, out %q", fake.started, out.String())
@@ -84,7 +84,7 @@ func TestServeAfterStopStartsTheService(t *testing.T) {
 	}
 
 	// Without a stopped service, serve records itself and runs here.
-	hp, done, _ = startHubProcessRecord(context.Background(), dir, &out)
+	hp, done, _, _ = startHubProcessRecord(context.Background(), dir, "", &out)
 	if done || hp == nil {
 		t.Fatal("serve did not run the hub")
 	}

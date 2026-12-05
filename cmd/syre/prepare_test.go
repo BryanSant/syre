@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/install"
 )
 
 func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -35,12 +36,8 @@ func TestPrepareGeneratesAndPersistsTokensSilently(t *testing.T) {
 	}
 
 	path := filepath.Join(dir, tokensFileName)
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("tokens file mode = %o, want 600", perm)
+	if err := install.CheckPrivate(path); err != nil {
+		t.Fatalf("tokens file: %v", err)
 	}
 	var saved persistedTokens
 	raw, _ := os.ReadFile(path)

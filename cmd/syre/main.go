@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -43,10 +44,32 @@ func main() {
 		}
 	}
 	if err := root.Execute(); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", "syre", err)
-		os.Exit(1)
+		var ex exitStatus
+		if !errors.As(err, &ex) {
+			ex = exitStatus{code: 1, err: err}
+		}
+		if ex.err != nil {
+			fmt.Fprintf(os.Stderr, "%s: %v\n", "syre", ex.err)
+		}
+		os.Exit(ex.code)
 	}
 }
+
+// exitStatus ends syre with code instead of 1, printing err first unless it is nil (a
+// quiet exit).
+type exitStatus struct {
+	code int
+	err  error
+}
+
+func (e exitStatus) Error() string {
+	if e.err == nil {
+		return fmt.Sprintf("exit status %d", e.code)
+	}
+	return e.err.Error()
+}
+
+func (e exitStatus) Unwrap() error { return e.err }
 
 // stdinIsTerminal reports whether syre runs in a terminal (tests replace it).
 var stdinIsTerminal = func() bool { return isTerminal(os.Stdin) && isTerminal(os.Stdout) }
@@ -154,23 +177,13 @@ func newServeCmd() *cobra.Command {
 			"from Settings → Devices.\n\n" +
 			"After `syre stop` stopped the hub's logon service (syre setup), syre serve starts\n" +
 			"that service again instead of running the hub in this terminal. `syre stop` stops\n" +
-			"a hub started with syre serve.",
+			"a hub started with syre serve.\n\n" +
+			"A hub that refuses its database (made by a different Syre build) exits with status\n" +
+			"78. Its logon service does not start it again while the same build would refuse the\n" +
+			"same database: install another build, or delete the Syre home and re-run `syre setup`.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var notes []string
 			note := func(s string) { notes = append(notes, s) }
-			var hp *hubProcess
-			if home, err := configDir(); err == nil {
-				var done bool
-				var hpNote string
-				hp, done, hpNote = startHubProcessRecord(cmd.Context(), home, cmd.OutOrStdout())
-				if done {
-					return nil
-				}
-				defer hp.cleanup()
-				if hpNote != "" {
-					note(hpNote)
-				}
-			}
 			configPath = absPath(configPath, "--config", note)
 			cfg, err := loadServeConfig(configPath)
 			if err != nil {
@@ -208,6 +221,20 @@ func newServeCmd() *cobra.Command {
 			}
 			absServePaths(&cfg, note)
 			logFile = absPath(logFile, "--log-file", note)
+
+			var hp *hubProcess
+			if home, err := configDir(); err == nil {
+				var done bool
+				var hpNote string
+				hp, done, hpNote, err = startHubProcessRecord(cmd.Context(), home, cfg.DBPath, cmd.OutOrStdout())
+				if err != nil || done {
+					return err
+				}
+				defer hp.cleanup()
+				if hpNote != "" {
+					note(hpNote)
+				}
+			}
 
 			var logw io.Writer = os.Stderr
 			if logFile != "" {
@@ -281,8 +308,7 @@ func newServeCmd() *cobra.Command {
 				}
 				return nil
 			}
-			noteHubRefusal(hp, logger, logFile != "", err)
-			return err
+			return noteHubRefusal(hp, cfg.DBPath, logger, logFile != "", err)
 		},
 	}
 

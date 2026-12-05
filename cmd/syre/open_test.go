@@ -220,7 +220,7 @@ func TestOpenSaysWhyTheHubRefusedToStart(t *testing.T) {
 	starts := 0
 	opened := stubOpen(t, func(string, []string, string) error {
 		starts++
-		noteHubRefusal(&hubProcess{home: dir}, discardLogger(), false, refusal) // what the refusing hub does
+		noteHubRefusal(&hubProcess{home: dir}, filepath.Join(dir, "syre.db"), discardLogger(), false, refusal) // what the refusing hub does
 		return nil
 	})
 	var out bytes.Buffer
@@ -237,17 +237,25 @@ func TestOpenSaysWhyTheHubRefusedToStart(t *testing.T) {
 	}
 }
 
-// Only a database refusal is recorded; a hub that then listens clears it, and a refusal
-// older than a start is not taken for that start's.
+// Only a database refusal is recorded, and it ends syre with running.ExitRefused; a hub
+// that then listens clears it, and a refusal older than a start is not taken for that
+// start's unless it still stands.
 func TestNoteHubRefusal(t *testing.T) {
 	dir := t.TempDir()
 	hp := &hubProcess{home: dir}
-	noteHubRefusal(hp, discardLogger(), false, errors.New("listen tcp: address in use"))
+	other := errors.New("listen tcp: address in use")
+	if err := noteHubRefusal(hp, "", discardLogger(), false, other); err != other {
+		t.Fatalf("another error became %v", err)
+	}
 	if why := hubRefusal(dir, time.Time{}); why != "" {
 		t.Fatalf("recorded another error: %q", why)
 	}
 	before := time.Now()
-	noteHubRefusal(hp, discardLogger(), true, fmt.Errorf("db: %w", sqlite.ErrIncompatibleSchema))
+	err := noteHubRefusal(hp, "", discardLogger(), true, fmt.Errorf("db: %w", sqlite.ErrIncompatibleSchema))
+	var ex exitStatus
+	if !errors.As(err, &ex) || ex.code != running.ExitRefused || !errors.Is(err, sqlite.ErrIncompatibleSchema) {
+		t.Fatalf("refusal exit: %#v", err)
+	}
 	if why := hubRefusal(dir, before); !strings.Contains(why, "different Syre build") {
 		t.Fatalf("refusal %q", why)
 	}
@@ -257,6 +265,68 @@ func TestNoteHubRefusal(t *testing.T) {
 	running.ClearRefused(dir, running.KindHub)
 	if why := hubRefusal(dir, time.Time{}); why != "" {
 		t.Fatalf("refusal not cleared: %q", why)
+	}
+
+	// A refusal of a database file that is still there, unchanged, stands for this
+	// build: it counts for any start.
+	db := filepath.Join(dir, "syre.db")
+	if err := os.WriteFile(db, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	noteHubRefusal(hp, db, discardLogger(), false, fmt.Errorf("db: %w", sqlite.ErrIncompatibleSchema))
+	if why := hubRefusal(dir, time.Now().Add(time.Second)); why == "" {
+		t.Fatal("a standing refusal did not count for a later start")
+	}
+	if err := os.Remove(db); err != nil {
+		t.Fatal(err)
+	}
+	if why := hubRefusal(dir, time.Now().Add(time.Second)); why != "" {
+		t.Fatalf("a refusal of a removed database counted for a later start: %q", why)
+	}
+}
+
+// A hub its logon service starts while the refusal stands (same build, same unchanged
+// database) exits at once with running.ExitRefused and writes nothing; another
+// database, a changed one, or another build starts normally.
+func TestDeclineRefusedHub(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "syre.db")
+	if err := os.WriteFile(db, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	svc := &running.Service{Mechanism: running.Schtasks, Name: `\syre-hub`}
+	if err := declineRefusedHub(dir, db, svc); err != nil {
+		t.Fatalf("declined without a refusal: %v", err)
+	}
+	noteHubRefusal(&hubProcess{home: dir}, db, discardLogger(), false, fmt.Errorf("%s: %w", db, sqlite.ErrIncompatibleSchema))
+	marker := filepath.Join(running.RunDir(dir), "hub.refused")
+	before, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = declineRefusedHub(dir, db, svc)
+	var ex exitStatus
+	if !errors.As(err, &ex) || ex.code != running.ExitRefused || ex.err != nil {
+		t.Fatalf("decline: %#v", err)
+	}
+	if after, _ := os.ReadFile(marker); !bytes.Equal(before, after) {
+		t.Fatalf("decline rewrote the refusal:\n%s\n%s", before, after)
+	}
+	if err := declineRefusedHub(dir, filepath.Join(dir, "other.db"), svc); err != nil {
+		t.Fatalf("declined another database: %v", err)
+	}
+	if err := os.WriteFile(db, []byte("new database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := declineRefusedHub(dir, db, svc); err != nil {
+		t.Fatalf("declined a replaced database: %v", err)
+	}
+	// Another build: a refusal recorded under another schema checksum.
+	if err := running.MarkRefused(dir, running.KindHub, "refused", "another-build", db); err != nil {
+		t.Fatal(err)
+	}
+	if err := declineRefusedHub(dir, db, svc); err != nil {
+		t.Fatalf("declined for another build's refusal: %v", err)
 	}
 }
 
@@ -269,7 +339,7 @@ func TestStatusSaysWhyTheHubRefusedToStart(t *testing.T) {
 	if err := recordLocalHub(strings.TrimPrefix(deadURL, "http://"), filepath.Join(dir, tokensFileName)); err != nil {
 		t.Fatal(err)
 	}
-	noteHubRefusal(&hubProcess{home: dir}, discardLogger(), false, fmt.Errorf("db: %w", sqlite.ErrIncompatibleSchema))
+	noteHubRefusal(&hubProcess{home: dir}, "", discardLogger(), false, fmt.Errorf("db: %w", sqlite.ErrIncompatibleSchema))
 	_, err := runCmd(t, newStatusCmd())
 	if err == nil || !strings.Contains(err.Error(), "it last refused to start") || !strings.Contains(err.Error(), "different Syre build") {
 		t.Fatalf("status: %v", err)

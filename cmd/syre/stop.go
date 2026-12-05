@@ -113,19 +113,24 @@ func restartStoppedHub(ctx context.Context, home string, out io.Writer) ([]runni
 // (running.Record) so `syre stop` finds it, and works out whether a logon service runs
 // it. done means the hub must not run here: a stopped Windows task's keep-alive started
 // it (running.SuppressedByStop), or this is a `syre serve` by hand after `syre stop`
-// stopped the hub's service, which was started again instead. update records the hub's
-// address once it listens; cleanup removes the record.
+// stopped the hub's service, which was started again instead. A hub its service starts
+// while the home's refusal of dbPath stands returns the refusal's exit status at once
+// (declineRefusedHub). update records the hub's address once it listens; cleanup
+// removes the record.
 type hubProcess struct {
 	home    string
 	rec     running.Record
 	cleanup func()
 }
 
-func startHubProcessRecord(ctx context.Context, home string, out io.Writer) (hp *hubProcess, done bool, note string) {
+func startHubProcessRecord(ctx context.Context, home, dbPath string, out io.Writer) (hp *hubProcess, done bool, note string, err error) {
 	svc := running.DetectService(func(m string) string { return install.ServiceNameOf(running.KindHub, m, "") })
 	if svc != nil {
 		if stop, _ := running.SuppressedByStop(home, running.KindHub); stop {
-			return nil, true, ""
+			return nil, true, "", nil
+		}
+		if err := declineRefusedHub(home, dbPath, svc); err != nil {
+			return nil, true, "", err
 		}
 	} else {
 		started, err := restartStoppedHub(ctx, home, out)
@@ -139,7 +144,7 @@ func startHubProcessRecord(ctx context.Context, home string, out io.Writer) (hp 
 			}
 			fmt.Fprintf(out, "syre stop had stopped this home's hub service; started the %s again (the hub runs there, not in this terminal)\n",
 				strings.Join(names, ", "))
-			return nil, true, ""
+			return nil, true, "", nil
 		}
 	}
 	running.ClearStopped(home, running.KindHub)
@@ -149,7 +154,7 @@ func startHubProcessRecord(ctx context.Context, home string, out io.Writer) (hp 
 	} else if note == "" {
 		note = "could not record the hub process (syre stop will not find it): " + err.Error()
 	}
-	return hp, false, note
+	return hp, false, note, nil
 }
 
 // listening records the address the hub listens on.

@@ -14,6 +14,12 @@ func WriteSecretFile(path string, data []byte) error {
 	return writeRestricted(path, data, restrictFile)
 }
 
+// RestrictFile makes the existing file at path private to the current user, as
+// WriteSecretFile does: mode 0600 on Unix, a protected user-and-SYSTEM DACL on Windows.
+func RestrictFile(path string) error {
+	return restrictFile(path)
+}
+
 // writeRestricted writes data atomically after applying restrict to the empty temp file.
 func writeRestricted(path string, data []byte, restrict func(string) error) error {
 	dir := filepath.Dir(path)

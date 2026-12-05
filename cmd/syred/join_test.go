@@ -51,6 +51,8 @@ func TestRequestJoinAgainstHub(t *testing.T) {
 	}
 	defer st.Close()
 	cfg := config.DefaultControllerConfig()
+	// The hub keeps signals.db next to its database: in a temp dir, not the cwd.
+	cfg.DBPath = filepath.Join(t.TempDir(), "syre.db")
 	cfg.RecoveryKey = "admin-tok"
 	srv, err := controller.NewServer(cfg, st, nil, "test")
 	if err != nil {

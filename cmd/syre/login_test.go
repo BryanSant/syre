@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 )
 
@@ -57,8 +57,8 @@ func TestResolveHubOrder(t *testing.T) {
 	if err := saveCredentials(creds, path); err != nil {
 		t.Fatal(err)
 	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
-		t.Fatalf("credentials mode = %o", info.Mode().Perm())
+	if err := install.CheckPrivate(path); err != nil {
+		t.Fatalf("credentials: %v", err)
 	}
 	if got := resolveHub("", "", ""); got.URL != "https://elsewhere.example:8420" || got.Token != "sdv_saved" {
 		t.Fatalf("saved login: %+v", got)
@@ -79,11 +79,13 @@ func TestResolveHubOrder(t *testing.T) {
 // authHub runs an auth-enabled hub with a known recovery key.
 func authHub(t *testing.T) (*controller.Server, string) {
 	t.Helper()
-	st, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "syre.db"))
+	cfg := config.DefaultControllerConfig()
+	// The hub keeps signals.db next to its database: both in a temp dir, not the cwd.
+	cfg.DBPath = filepath.Join(t.TempDir(), "syre.db")
+	st, err := sqlite.Open(context.Background(), cfg.DBPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.DefaultControllerConfig()
 	cfg.RecoveryKey = "rk-test"
 	srv, err := controller.NewServer(cfg, st, nil, "test")
 	if err != nil {

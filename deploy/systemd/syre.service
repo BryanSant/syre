@@ -12,6 +12,8 @@ EnvironmentFile=-/etc/syre/syre.env
 ExecStart=/usr/local/bin/syre serve --config /etc/syre/syre.toml
 Restart=always
 RestartSec=3
+# 78: the hub refused its database (made by a different Syre build); no restart helps.
+RestartPreventExitStatus=78
 LimitNOFILE=65536
 
 # Sandboxing: the controller only needs its state directory and outbound network.

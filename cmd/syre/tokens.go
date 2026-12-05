@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/install"
 )
 
 // tokensFileName is the default name of the hub's token file, stored next to the
@@ -31,7 +32,7 @@ func resolveTokensFile(cfg config.ControllerConfig) string {
 }
 
 // readTokensFile reads the tokens file; a missing file is empty, not an error.
-// A file readable by others is tightened to 0600.
+// A file others can access is made private to the current user.
 func readTokensFile(path string) (persistedTokens, error) {
 	var saved persistedTokens
 	raw, err := os.ReadFile(path)
@@ -40,9 +41,9 @@ func readTokensFile(path string) (persistedTokens, error) {
 		if err := json.Unmarshal(raw, &saved); err != nil {
 			return saved, fmt.Errorf("parse tokens file %s: %w", path, err)
 		}
-		if info, statErr := os.Stat(path); statErr == nil && info.Mode().Perm()&0o077 != 0 {
-			if err := os.Chmod(path, 0o600); err != nil {
-				return saved, fmt.Errorf("chmod tokens file %s: %w", path, err)
+		if install.CheckPrivate(path) != nil {
+			if err := install.RestrictFile(path); err != nil {
+				return saved, fmt.Errorf("restrict tokens file %s: %w", path, err)
 			}
 		}
 	case errors.Is(err, fs.ErrNotExist):

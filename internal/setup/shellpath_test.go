@@ -135,7 +135,8 @@ func TestShellPathUsesADirectoryOnPath(t *testing.T) {
 	home := f.s.Layout.Home
 	f.s.Shell = "/bin/zsh"
 	f.s.PATH = "/usr/bin" // curl | sh
-	f.s.LoginPATH = func() string { return "/usr/bin:" + filepath.Join(home, "bin") }
+	// PATH lists are split with the host's separator (setup reads the host's PATH).
+	f.s.LoginPATH = func() string { return "/usr/bin" + string(os.PathListSeparator) + filepath.Join(home, "bin") }
 	f.run(t)
 	if got, _ := os.Readlink(filepath.Join(home, "bin", "syre")); got != filepath.Join(f.s.Layout.BinDir, "syre") {
 		t.Fatalf("~/bin/syre -> %q", got)
@@ -145,7 +146,7 @@ func TestShellPathUsesADirectoryOnPath(t *testing.T) {
 	// Later ~/.local/bin is on PATH too: the next run links there, and uninstall still
 	// finds the ~/bin link the first run made.
 	f.s.pathCache = nil
-	f.s.LoginPATH = func() string { return filepath.Join(home, ".local", "bin") + ":/usr/bin" }
+	f.s.LoginPATH = func() string { return filepath.Join(home, ".local", "bin") + string(os.PathListSeparator) + "/usr/bin" }
 	f.run(t)
 	if _, err := os.Readlink(filepath.Join(home, ".local", "bin", "syre")); err != nil {
 		t.Fatal("no ~/.local/bin link")
@@ -160,7 +161,7 @@ func TestShellPathLinux(t *testing.T) {
 	f := newFixture(t, "linux")
 	home := f.s.Layout.Home
 	f.s.Shell = "/bin/bash"
-	f.s.PATH = filepath.Join(home, ".local", "bin") + ":/usr/bin"
+	f.s.PATH = filepath.Join(home, ".local", "bin") + string(os.PathListSeparator) + "/usr/bin"
 	f.run(t)
 	gone(t, filepath.Join(home, ".bashrc"), filepath.Join(home, "bin", "syre"))
 
@@ -186,20 +187,21 @@ func TestShellPathLeavesOthersAlone(t *testing.T) {
 	theirs := filepath.Join(home, ".local", "bin", "syre")
 	writeText(t, theirs, "#!/bin/sh\necho mine\n")
 	other := filepath.Join(home, ".local", "bin", "syred")
-	_ = os.Symlink("/opt/other/syred", other)
+	otherTarget := filepath.FromSlash("/opt/other/syred") // as Readlink reports it
+	_ = os.Symlink(otherTarget, other)
 	out := f.run(t)
 	contains(t, out, "isn't Syre's link; left alone")
 	if readText(t, theirs) != "#!/bin/sh\necho mine\n" {
 		t.Fatal("replaced the user's syre")
 	}
-	if got, _ := os.Readlink(other); got != "/opt/other/syred" {
+	if got, _ := os.Readlink(other); got != otherTarget {
 		t.Fatal("replaced someone else's link")
 	}
 	uninstall(t, f)
 	if readText(t, theirs) != "#!/bin/sh\necho mine\n" {
 		t.Fatal("uninstall removed the user's syre")
 	}
-	if got, _ := os.Readlink(other); got != "/opt/other/syred" {
+	if got, _ := os.Readlink(other); got != otherTarget {
 		t.Fatal("uninstall removed someone else's link")
 	}
 }

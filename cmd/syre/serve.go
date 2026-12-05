@@ -10,11 +10,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/setup"
@@ -167,26 +170,76 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 // noteHubRefusal makes a hub that refuses its database (made by a different Syre build)
 // visible where the user looks: the refusal goes into the home's run directory, where
 // `syre open`, `syre setup` and `syre status` read it, and into the hub's log file (the
-// command's error goes to stderr, which a hub with a log file has nowhere to show).
-func noteHubRefusal(hp *hubProcess, logger *slog.Logger, logToFile bool, err error) {
+// command's error goes to stderr, which a hub with a log file has nowhere to show). The
+// refusal is terminal: syre exits with running.ExitRefused, and a hub run by launchd
+// unloads its own job (stopRefusedService). It returns err, as syre's exit status.
+func noteHubRefusal(hp *hubProcess, dbPath string, logger *slog.Logger, logToFile bool, err error) error {
 	if !errors.Is(err, sqlite.ErrIncompatibleSchema) {
-		return
+		return err
 	}
 	if logToFile {
-		logger.Error("the hub refused its database", "err", err)
+		logger.Error("the hub refused its database; its logon service does not start it again until the database or the syre binary changes", "err", err)
 	}
 	if hp != nil {
-		if merr := running.MarkRefused(hp.home, running.KindHub, err.Error()); merr != nil {
+		if merr := running.MarkRefused(hp.home, running.KindHub, err.Error(), sqlite.SchemaChecksum(), dbPath); merr != nil {
 			logger.Warn("could not record the refusal for syre open and syre setup", "err", merr)
 		}
+		stopRefusedService(hp.rec.Service, logger)
+	}
+	return exitStatus{code: running.ExitRefused, err: err}
+}
+
+// declineRefusedHub is the start of a hub its logon service started while this home's
+// refusal still stands: the same build (schema) refused the same database file, which
+// is unchanged. It exits at once with running.ExitRefused, without opening the database,
+// writing the log or touching the refusal, so the Windows task's every-minute keep-alive
+// costs nothing; under systemd that status ends the restarts, and under launchd the job
+// unloads itself. A different build or another database file starts normally.
+func declineRefusedHub(home, dbPath string, svc *running.Service) error {
+	r, ok := running.RefusalStands(home, running.KindHub, sqlite.SchemaChecksum())
+	if !ok || !sameFilePath(r.Data, dbPath) {
+		return nil
+	}
+	stopRefusedService(svc, nil)
+	return exitStatus{code: running.ExitRefused}
+}
+
+// sameFilePath compares two absolute paths as the OS does (case-insensitively on Windows
+// and macOS).
+func sameFilePath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+// stopRefusedService unloads the launchd job of a refusing hub: KeepAlive cannot tell
+// the refusal's exit status from any other, so launchd would start it again every
+// ThrottleInterval. `launchctl bootout` runs detached (it waits for the job to exit, and
+// this process is the job) and leaves the plist, so the next login loads the job again
+// (it declines at once while the refusal stands) and `syre setup` reloads it. systemd
+// and the Windows task need nothing here (RestartPreventExitStatus, declineRefusedHub).
+func stopRefusedService(svc *running.Service, logger *slog.Logger) {
+	if svc == nil || svc.Mechanism != running.Launchd {
+		return
+	}
+	env, err := install.DefaultEnv()
+	if err == nil {
+		err = (&install.Installer{Env: env}).UnloadOwnLaunchdJob(svc.Name)
+	}
+	if err != nil && logger != nil {
+		logger.Warn("could not unload the hub's LaunchAgent; launchd starts it again", "err", err)
 	}
 }
 
-// hubRefusal is the reason this home's hub last refused to start, when it did at or
-// after since ("" otherwise; a zero since takes any refusal).
+// hubRefusal is the reason this home's hub refused to start, when it did at or after
+// since, or when the refusal still stands for this build (declineRefusedHub: a hub its
+// service starts now declines without writing anything); "" otherwise. A zero since
+// takes any refusal.
 func hubRefusal(home string, since time.Time) string {
 	r, ok := running.ReadRefused(home, running.KindHub)
-	if !ok || r.At.Before(since) {
+	if !ok || (r.At.Before(since) && !r.Stands(sqlite.SchemaChecksum())) {
 		return ""
 	}
 	return r.Reason

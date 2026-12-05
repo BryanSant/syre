@@ -183,6 +183,9 @@ type Setup struct {
 	// ScheduleDelete removes a running executable (and then its empty dir) after this
 	// process exits (Windows).
 	ScheduleDelete func(exe, emptyDir string) error
+	// HubSchema is the schema checksum of the hub this setup installs (its own build):
+	// a refusal that build recorded for a database still unchanged stands.
+	HubSchema string
 	// Sleep and HubWait bound the waits for the hub and the machine (tests shrink them).
 	Sleep   func(time.Duration)
 	HubWait time.Duration
@@ -270,6 +273,8 @@ func (s *Setup) HubService() install.LogonService {
 		Argv:        argv,
 		WorkDir:     l.HubDir,
 		Home:        l.ConfigDir,
+		// A hub that refuses its database exits with this; no restart changes that.
+		TerminalExit: running.ExitRefused,
 	}
 	if l.GOOS == "darwin" {
 		def.LogPath = l.HubLogPath()
@@ -337,6 +342,11 @@ func (s *Setup) plan() []*step {
 				}
 				if !fi.IsDir() {
 					return Warn, "not a directory"
+				}
+				// Something else may have made it first (the restart marker under
+				// run/, before the hub's steps): on Windows it then has the parent's ACL.
+				if err := install.CheckPrivate(l.HubDir); err != nil {
+					return Outdated, "make it owner-only"
 				}
 				return OK, ""
 			},
@@ -625,8 +635,8 @@ func (s *Setup) waitHub(ctx context.Context) error {
 			err = errors.New("the hub does not answer")
 			// A hub that refuses its database (made by a different Syre build) never
 			// answers: say why now (`syre serve` records it in the run directory).
-			if r, ok := running.ReadRefused(s.Layout.ConfigDir, running.KindHub); ok && !r.At.Before(s.started) {
-				return fmt.Errorf("the hub refused to start: %s", r.Reason)
+			if why := s.hubRefusal(); why != "" {
+				return fmt.Errorf("the hub refused to start: %s", why)
 			}
 		} else if _, err = s.Hub.LocalMachine(ctx); err == nil {
 			return nil
@@ -642,6 +652,17 @@ func (s *Setup) waitHub(ctx context.Context) error {
 		}
 		s.sleep(250 * time.Millisecond)
 	}
+}
+
+// hubRefusal is why the hub refused to start in this run, or refuses still: a refusal
+// recorded since this run began, or one that stands for the installed build (HubSchema),
+// which a hub its service starts declines on without recording it again. "" otherwise.
+func (s *Setup) hubRefusal() string {
+	r, ok := running.ReadRefused(s.Layout.ConfigDir, running.KindHub)
+	if !ok || (r.At.Before(s.started) && !r.Stands(s.HubSchema)) {
+		return ""
+	}
+	return r.Reason
 }
 
 // waitOnline waits, for at most HubWait, until this machine's syred is connected to the
@@ -762,7 +783,13 @@ func (s *Setup) Run(ctx context.Context) error {
 		if err := s.Open(ctx); err != nil {
 			// Setup itself worked; a missing browser or desktop (SSH, a server) is not
 			// a reason to fail it.
-			s.printf("Could not open Syre (%v); run `syre open` from your desktop.\n", err)
+			// For a hub that refuses its database the desktop advice is wrong: give
+			// the refusal, which carries its remedy.
+			if why := s.hubRefusal(); why != "" {
+				s.printf("Could not open Syre: the hub refused to start: %s\n", why)
+			} else {
+				s.printf("Could not open Syre (%v); run `syre open` from your desktop.\n", err)
+			}
 		}
 	}
 	return nil

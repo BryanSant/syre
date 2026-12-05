@@ -48,6 +48,8 @@ func TestMCPBridgeAgainstAuthEnabledHub(t *testing.T) {
 	}
 	defer st.Close()
 	hubCfg := config.DefaultControllerConfig()
+	// The hub keeps signals.db next to its database: in a temp dir, not the cwd.
+	hubCfg.DBPath = filepath.Join(t.TempDir(), "syre.db")
 	hubCfg.RecoveryKey = "admin-tok"
 	srv, err := controller.NewServer(hubCfg, st, nil, "test")
 	if err != nil {
@@ -83,6 +85,8 @@ func TestDaemonMCPBridgeFleetAndTicketsWithMCPCredential(t *testing.T) {
 	}
 	defer st.Close()
 	hubCfg := config.DefaultControllerConfig()
+	// The hub keeps signals.db next to its database: in a temp dir, not the cwd.
+	hubCfg.DBPath = filepath.Join(t.TempDir(), "syre.db")
 	hubCfg.RecoveryKey = "admin-tok"
 	srv, err := controller.NewServer(hubCfg, st, nil, "test")
 	if err != nil {

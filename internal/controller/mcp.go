@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -28,24 +27,11 @@ type FleetBackend interface {
 	CancelTask(ctx context.Context, taskID string) (ActionResult, error)
 }
 
-// ControlPlaneBackend extends FleetBackend with memory, fan-out, and event streaming.
-type ControlPlaneBackend interface {
-	FleetBackend
-	FanOutFleet(ctx context.Context, req FanOutRequest) (FanOutResult, error)
-	ListTaskEvents(ctx context.Context, taskID string, afterID int64) ([]store.TaskEvent, error)
-	SaveMemory(ctx context.Context, scope, key, summary string) error
-	RecallMemory(ctx context.Context, scope string, limit int) ([]store.MemoryEntry, error)
-}
-
 // PulseBackend exposes the latest board pulse as an MCP resource ("pulse") and registers
 // external MCP servers for push notifications (notifications/message and resources/updated).
 type PulseBackend interface {
 	LatestPulse(ctx context.Context) (string, error)
 	RegisterPulseMCPServer(srv *mcp.Server)
-}
-
-func (s *FleetService) ListTaskEvents(ctx context.Context, taskID string, afterID int64) ([]store.TaskEvent, error) {
-	return s.store.ListEvents(ctx, resolveRef(ctx, s.store, ids.Task, taskID), afterID, 50)
 }
 
 func (s *FleetService) SaveMemory(ctx context.Context, scope, key, summary string) error {
@@ -273,7 +259,7 @@ func RunMCPStdio(ctx context.Context, backend FleetBackend, version string, orch
 	return srv.Run(ctx, &mcp.StdioTransport{})
 }
 
-// RemoteFleetClient implements ControlPlaneBackend over the syre REST API (for `syre mcp`, `syred mcp`, & CLI commands).
+// RemoteFleetClient implements FleetBackend over the syre REST API (for `syre mcp`, `syred mcp`, & CLI commands).
 type RemoteFleetClient struct {
 	BaseURL string
 	Token   string
@@ -407,12 +393,6 @@ func (c *RemoteFleetClient) SteerTask(ctx context.Context, taskID, inputText str
 func (c *RemoteFleetClient) CancelTask(ctx context.Context, taskID string) (ActionResult, error) {
 	var res ActionResult
 	err := c.doJSON(ctx, http.MethodPost, "/api/tasks/"+url.PathEscape(taskID)+"/cancel", nil, &res)
-	return res, err
-}
-
-func (c *RemoteFleetClient) FanOutFleet(ctx context.Context, req FanOutRequest) (FanOutResult, error) {
-	var res FanOutResult
-	err := c.doJSON(ctx, http.MethodPost, "/api/fleet/fanout", req, &res)
 	return res, err
 }
 

@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -290,6 +292,12 @@ func (f *fixture) run(t *testing.T) string {
 	return f.out.String()
 }
 
+// unitArg is s as a systemd unit quotes an argument. The fixtures' paths are the
+// host's, so on Windows they hold backslashes, which the unit escapes.
+func unitArg(s string) string {
+	return `"` + strings.ReplaceAll(s, `\`, `\\`) + `"`
+}
+
 func contains(t *testing.T, s string, want ...string) {
 	t.Helper()
 	for _, w := range want {
@@ -328,10 +336,10 @@ func TestDryRunListsEverythingAndChangesNothing(t *testing.T) {
 			case "linux":
 				contains(t, out,
 					filepath.Join(l.SystemdUserDir, "syre-hub.service"),
-					"ExecStart=\""+f.s.Bin.Syre+"\" \"serve\"\n",
+					"ExecStart="+unitArg(f.s.Bin.Syre)+" \"serve\"\n",
 					"warning  path",
 					filepath.Join(l.DataHome, "applications", "syre.desktop"),
-					"Exec="+f.s.Bin.Syre+" app",
+					"Exec="+desktopQuote(f.s.Bin.Syre)+" app",
 					filepath.Join(l.DataHome, "icons", "hicolor", "48x48", "apps", "syre.png"),
 					filepath.Join(l.DataHome, "icons", "hicolor", "scalable", "apps", "syre.svg"),
 					"command  update-desktop-database",
@@ -355,7 +363,7 @@ func TestDryRunListsEverythingAndChangesNothing(t *testing.T) {
 					filepath.Join(l.StartMenuDir, "Syre.lnk"),
 					"Arguments: --headless "+windowsQuote(f.s.Bin.Syre)+" app\n",
 					`registry HKCU\`+UninstallKey,
-					`UninstallString = "`+f.s.Bin.Syre+` uninstall"`,
+					fmt.Sprintf("UninstallString = %q", windowsQuote(f.s.Bin.Syre)+" uninstall"),
 					"NoModify = dword:1")
 			}
 		})
@@ -373,11 +381,14 @@ func TestSetupInstallsThenIsANoOp(t *testing.T) {
 					t.Errorf("not created: %s", p)
 				}
 			}
-			if fi, err := os.Stat(l.HubDir); err != nil || fi.Mode().Perm() != 0o700 {
+			// Owner-only on the host: setup restricts them with the host's mechanism.
+			if fi, err := os.Stat(l.HubDir); err != nil || !fi.IsDir() {
 				t.Errorf("hub dir: %v %v", fi, err)
+			} else if err := install.CheckPrivate(l.HubDir); err != nil {
+				t.Errorf("hub dir: %v", err)
 			}
-			if fi, _ := os.Stat(l.HubConfigPath()); goos != "windows" && fi.Mode().Perm() != 0o600 {
-				t.Errorf("hub config mode %v", fi.Mode().Perm())
+			if err := install.CheckPrivate(l.HubConfigPath()); err != nil {
+				t.Errorf("hub config: %v", err)
 			}
 			if f.svc.installs != 1 || f.hub.adds != 1 || f.syred.installs != 1 || f.opens != 1 {
 				t.Fatalf("first run: svc=%d adds=%d syred=%d opens=%d", f.svc.installs, f.hub.adds, f.syred.installs, f.opens)
@@ -385,12 +396,13 @@ func TestSetupInstallsThenIsANoOp(t *testing.T) {
 			switch goos {
 			case "linux":
 				desk, err := os.ReadFile(filepath.Join(l.DataHome, "applications", "syre.desktop"))
-				if err != nil || !strings.Contains(string(desk), "Exec="+f.s.Bin.Syre+" app") || !strings.Contains(string(desk), "Terminal=false") {
+				if err != nil || !strings.Contains(string(desk), "Exec="+desktopQuote(f.s.Bin.Syre)+" app") || !strings.Contains(string(desk), "Terminal=false") {
 					t.Errorf("desktop entry: %v\n%s", err, desk)
 				}
 				contains(t, strings.Join(f.runner.calls, "\n"), "update-desktop-database", "gtk-update-icon-cache")
 			case "darwin":
-				if fi, err := os.Stat(filepath.Join(l.AppDir, "Contents", "MacOS", MacLauncherName)); err != nil || fi.Mode().Perm()&0o111 == 0 {
+				// A Windows host has no executable bit to check.
+				if fi, err := os.Stat(filepath.Join(l.AppDir, "Contents", "MacOS", MacLauncherName)); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm()&0o111 == 0) {
 					t.Errorf("launcher not executable: %v", err)
 				}
 				contains(t, strings.Join(f.runner.calls, "\n"), "lsregister -f "+l.AppDir)
@@ -530,14 +542,14 @@ func TestSetupSaysWhyTheHubRefusedToStart(t *testing.T) {
 	f := newFixture(t, "linux")
 	f.s.HubWait = time.Hour // never reached: the refusal ends the wait
 	reason := "/h/.syre/syre.db: this database was made by a different Syre build; delete your Syre home and re-run `syre setup`"
-	if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, "stale"); err != nil {
+	if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, "stale", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	marked := false
 	f.s.Sleep = func(time.Duration) {
 		if !marked { // the service's hub starts and refuses
 			marked = true
-			if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, reason); err != nil {
+			if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, reason, "", ""); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -547,6 +559,63 @@ func TestSetupSaysWhyTheHubRefusedToStart(t *testing.T) {
 	err := f.s.Run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "the hub refused to start: "+reason) {
 		t.Fatalf("setup: %v\n%s", err, f.out)
+	}
+}
+
+// A refusal recorded before this run still stands when the same build refused the same,
+// unchanged database: the hub the service starts declines without recording it again
+// (the Windows task's keep-alive), so setup reports the standing refusal at once.
+func TestSetupSaysWhyTheHubStillRefuses(t *testing.T) {
+	f := newFixture(t, "windows")
+	f.s.HubWait = time.Hour // never reached: the refusal ends the wait
+	f.s.HubSchema = "schema-1"
+	db := filepath.Join(f.s.Layout.HubDir, "syre.db")
+	if err := os.MkdirAll(filepath.Dir(db), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(db, []byte("old database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reason := db + ": this database was made by a different Syre build; delete your Syre home and re-run `syre setup`"
+	if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, reason, "schema-1", db); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(10 * time.Millisecond)
+	err := f.s.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "the hub refused to start: "+reason) {
+		t.Fatalf("setup: %v\n%s", err, f.out)
+	}
+}
+
+// When `syre open` fails because the hub refuses its database, setup gives the refusal,
+// whose remedy is to delete the home and set up again, not the advice to open Syre from
+// a desktop; any other failure keeps that advice.
+func TestSetupOpenFailureAfterARefusal(t *testing.T) {
+	f := newFixture(t, "linux")
+	f.s.Opts = Options{NoService: true, NoLauncher: true}
+	reason := "/h/.syre/syre.db: this database was made by a different Syre build; delete your Syre home and re-run `syre setup`"
+	f.s.Open = func(context.Context) error {
+		if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, reason, "", ""); err != nil {
+			t.Fatal(err)
+		}
+		return errors.New("exit status 78")
+	}
+	if err := f.s.Run(context.Background()); err != nil {
+		t.Fatalf("setup: %v\n%s", err, f.out)
+	}
+	out := f.out.String()
+	if !strings.Contains(out, "Could not open Syre: the hub refused to start: "+reason+"\n") || strings.Contains(out, "from your desktop") {
+		t.Fatalf("setup output:\n%s", out)
+	}
+
+	running.ClearRefused(f.s.Layout.ConfigDir, running.KindHub)
+	f.out.Reset()
+	f.s.Open = func(context.Context) error { return errors.New("no display") }
+	if err := f.s.Run(context.Background()); err != nil {
+		t.Fatalf("setup: %v\n%s", err, f.out)
+	}
+	if out := f.out.String(); !strings.Contains(out, "Could not open Syre (no display); run `syre open` from your desktop.") {
+		t.Fatalf("setup output:\n%s", out)
 	}
 }
 
@@ -727,7 +796,7 @@ func TestResolveBinariesNeedsSyred(t *testing.T) {
 	dir := t.TempDir()
 	self := filepath.Join(dir, "syre")
 	_ = os.WriteFile(self, nil, 0o755)
-	if _, err := ResolveBinaries(Layout{GOOS: "linux", BinDir: "/x"}, self); err == nil || !strings.Contains(err.Error(), "syred not found") {
+	if _, err := ResolveBinaries(Layout{GOOS: "linux", BinDir: "/x"}, self); err == nil || !strings.Contains(err.Error(), "syred was not found next to "+self) {
 		t.Fatalf("err = %v", err)
 	}
 	old := DetectManaged

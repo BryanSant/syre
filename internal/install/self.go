@@ -77,6 +77,15 @@ func (l launchdBackend) uninstallSelf(_ context.Context, in *Installer, instance
 	return nil
 }
 
+// UnloadOwnLaunchdJob unloads label, the launchd job this process runs as, and keeps
+// its plist (the next login loads it again). It is how a refusing hub keeps launchd from
+// starting it again, which KeepAlive cannot express for one exit status
+// (running.ExitRefused). Like uninstallSelf it runs `launchctl bootout` detached:
+// bootout waits for the job, this process, to exit.
+func (in *Installer) UnloadOwnLaunchdJob(label string) error {
+	return in.spawn("launchctl", "bootout", in.domain()+"/"+label)
+}
+
 // systemd: disable (no --now), remove the unit, reload, then queue the stop without
 // waiting. A unit with a pending stop job is not restarted when its process exits.
 func (s systemdBackend) uninstallSelf(ctx context.Context, in *Installer, instance string) error {

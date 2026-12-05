@@ -131,7 +131,13 @@ func TestRenderPlist(t *testing.T) {
 func TestRenderUnit(t *testing.T) {
 	u := string(RenderUnit("Syre worker daemon (t)",
 		[]string{"/home/a/bin/syred", "run", "--config", "/home/a/.syre/syred-t.toml", "--tag=x=100%"},
-		map[string]string{"PATH": "/home/a/.local/bin:/usr/bin"}, "/home/a"))
+		map[string]string{"PATH": "/home/a/.local/bin:/usr/bin"}, "/home/a", 0))
+	if strings.Contains(u, "RestartPreventExitStatus") {
+		t.Errorf("syred's unit stops restarting on an exit status:\n%s", u)
+	}
+	if hub := string(RenderUnit("Syre hub", []string{"/home/a/bin/syre", "serve"}, nil, "/home/a", 78)); !strings.Contains(hub, "Restart=always\nRestartSec=5\nRestartPreventExitStatus=78\n") {
+		t.Errorf("terminal exit status not rendered:\n%s", hub)
+	}
 	for _, want := range []string{
 		"Description=Syre worker daemon (t)\n",
 		`ExecStart="/home/a/bin/syred" "run" "--config" "/home/a/.syre/syred-t.toml" "--tag=x=100%%"` + "\n",

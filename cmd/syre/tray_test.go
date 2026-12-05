@@ -21,7 +21,7 @@ func TestHubTraySnapshotWithoutHub(t *testing.T) {
 	if err := printTraySnapshot(&out, tray.Snapshot{Mode: tray.ModeHub, Machines: []tray.Machine{{Name: "box", Status: "online", Active: 1}}}, false); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "box — 1/4 slots") {
+	if !strings.Contains(out.String(), "box — 1 active · 0% load") {
 		t.Fatalf("text: %q", out.String())
 	}
 }

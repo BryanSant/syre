@@ -33,6 +33,11 @@ type LogonService struct {
 	LogPath string
 	// NoLinger skips `loginctl enable-linger` on Linux.
 	NoLinger bool
+	// TerminalExit, when not 0, is the exit status after which the service manager does
+	// not start the program again (the hub's running.ExitRefused). systemd honours it
+	// (RestartPreventExitStatus); launchd cannot express it (the hub unloads its own
+	// job), and the Windows task's keep-alive fires anyway (the hub declines at once).
+	TerminalExit int
 	// Home is the Syre home of the hub it runs: installing the service starts it, so it
 	// removes the hub's stop marker there (`syre stop`; on Windows the marker would make
 	// the task's hub exit at once).
@@ -82,7 +87,7 @@ func (in *Installer) LogonServiceDefinition(def LogonService) (string, []byte, e
 	}
 	switch in.serviceGOOS() {
 	case "linux":
-		unit := RenderUnit(def.Description, def.Argv, env, work)
+		unit := RenderUnit(def.Description, def.Argv, env, work, def.TerminalExit)
 		unit = bytes.Replace(unit, []byte("`syred install`; remove with `syred uninstall`"),
 			[]byte("`syre setup`; remove with `syre uninstall`"), 1)
 		return filepath.Join(in.Env.UnitDir, def.Name+".service"), unit, nil
@@ -299,7 +304,11 @@ func parseProps(out string) map[string]string {
 	return props
 }
 
-func isAbsAnyOS(p string) bool { return filepath.IsAbs(p) || isWindowsAbs(p) }
+// isAbsAnyOS reports an absolute path of any OS (a service may be rendered for another
+// GOOS than the host's, as setup's tests do).
+func isAbsAnyOS(p string) bool {
+	return strings.HasPrefix(p, "/") || isWindowsAbs(p) || filepath.IsAbs(p)
+}
 
 func firstOr(s []string) string {
 	if len(s) == 0 {

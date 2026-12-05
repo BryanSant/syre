@@ -119,7 +119,7 @@ func TestSystemPackageSetup(t *testing.T) {
 		}
 	}
 	unit := string(f.svc.installed[filepath.Join(l.SystemdUserDir, "syre-hub.service")])
-	contains(t, unit, `ExecStart="`+syre+`" "serve"`)
+	contains(t, unit, "ExecStart="+unitArg(syre)+` "serve"`)
 	if f.svc.installs != 1 || f.syred.installs != 1 || f.hub.adds != 1 {
 		t.Fatalf("svc=%d syred=%d adds=%d\n%s", f.svc.installs, f.syred.installs, f.hub.adds, out)
 	}
@@ -180,7 +180,7 @@ func TestPackageReplacesAnEarlierSetup(t *testing.T) {
 	}
 	contains(t, strings.Join(f.runner.calls, "\n"), "update-desktop-database")
 	unit := string(f.svc.installed[filepath.Join(l.SystemdUserDir, "syre-hub.service")])
-	contains(t, unit, filepath.Join(e.SystemBinDir, "syre"))
+	contains(t, unit, unitArg(filepath.Join(e.SystemBinDir, "syre")))
 	if out := g.run(t); !strings.Contains(out, "Everything is already set up.") || strings.Contains(out, "remove:") {
 		t.Errorf("second run:\n%s", out)
 	}
@@ -190,7 +190,7 @@ func TestPackageWithoutDesktopFileGetsUserLauncher(t *testing.T) {
 	f, e := managedFixture(t, "linux", "pacman-nodesktop")
 	f.run(t)
 	desk, err := os.ReadFile(f.s.DesktopEntryPath())
-	if err != nil || !strings.Contains(string(desk), "Exec="+filepath.Join(e.SystemBinDir, "syre")+" app") {
+	if err != nil || !strings.Contains(string(desk), "Exec="+desktopQuote(filepath.Join(e.SystemBinDir, "syre"))+" app") {
 		t.Errorf("launcher: %v\n%s", err, desk)
 	}
 }
@@ -204,8 +204,8 @@ func TestMiseSetupUsesShims(t *testing.T) {
 	out := f.run(t)
 	contains(t, out, "use      binaries  package  mise: "+shim)
 	desk, _ := os.ReadFile(f.s.DesktopEntryPath())
-	contains(t, string(desk), "Exec="+shim+" app")
-	contains(t, string(f.svc.installed[filepath.Join(f.s.Layout.SystemdUserDir, "syre-hub.service")]), shim)
+	contains(t, string(desk), "Exec="+desktopQuote(shim)+" app")
+	contains(t, string(f.svc.installed[filepath.Join(f.s.Layout.SystemdUserDir, "syre-hub.service")]), unitArg(shim))
 	if _, err := os.Stat(filepath.Join(f.s.Layout.BinDir, "syre")); err == nil {
 		t.Error("copied syre")
 	}
@@ -251,7 +251,7 @@ func TestWingetSetup(t *testing.T) {
 	if f.reg.path != pathBefore {
 		t.Errorf("Path changed: %q", f.reg.path)
 	}
-	contains(t, strings.Join(f.runner.calls, "\n"), "--headless "+alias+" app")
+	contains(t, strings.Join(f.runner.calls, "\n"), "--headless "+windowsQuote(alias)+" app")
 
 	// Uninstall must not take WinGet\Links off the Path.
 	f.out.Reset()

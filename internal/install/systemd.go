@@ -26,8 +26,10 @@ func systemdQuote(s string) string {
 	return `"` + r.Replace(s) + `"`
 }
 
-// RenderUnit renders the systemd user unit.
-func RenderUnit(description string, argv []string, env map[string]string, workDir string) []byte {
+// RenderUnit renders the systemd user unit. terminalExit, when not 0, is an exit status
+// after which the unit is not restarted (RestartPreventExitStatus): the hub's refusal of
+// its database (running.ExitRefused), which no restart can change.
+func RenderUnit(description string, argv []string, env map[string]string, workDir string, terminalExit int) []byte {
 	words := make([]string, len(argv))
 	for i, a := range argv {
 		words[i] = systemdQuote(a)
@@ -49,6 +51,9 @@ func RenderUnit(description string, argv []string, env map[string]string, workDi
 	b.WriteString("ExecStart=" + strings.Join(words, " ") + "\n")
 	b.WriteString("Restart=always\n")
 	b.WriteString("RestartSec=5\n")
+	if terminalExit != 0 {
+		b.WriteString("RestartPreventExitStatus=" + strconv.Itoa(terminalExit) + "\n")
+	}
 	// SIGTERM to syred only, so it can stop its agent sessions itself; anything left
 	// after the timeout is killed.
 	b.WriteString("KillMode=mixed\n")
@@ -68,7 +73,7 @@ func (s systemdBackend) render(in *Installer, spec Spec) (string, []byte, error)
 	if spec.Instance != "" {
 		desc += " (" + spec.Instance + ")"
 	}
-	return s.unitPath(in, spec.Instance), RenderUnit(desc, argv, env, in.Env.Home), nil
+	return s.unitPath(in, spec.Instance), RenderUnit(desc, argv, env, in.Env.Home, 0), nil
 }
 
 // checkUserManager fails clearly when there is no systemd user instance to talk to
