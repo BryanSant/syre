@@ -25,26 +25,24 @@ func TestKeychainLogin(t *testing.T) {
 
 	keychainOS = "darwin"
 	cases := []struct {
-		agent   string
-		env     map[string]string
-		tokFile bool
-		want    bool
+		agent string
+		env   map[string]string
+		want  bool
 	}{
-		{"copilot", nil, false, true},
-		{"agy", nil, false, true},
-		{"copilot", map[string]string{"COPILOT_GITHUB_TOKEN": "k"}, false, false}, // its own token
-		{"copilot", nil, true, false}, // a token file
-		{"grok", nil, false, false},
-		{"claude", nil, false, false},
-		{"codex", nil, false, false},
+		{"copilot", nil, true},
+		{"agy", nil, true},
+		{"copilot", map[string]string{"COPILOT_GITHUB_TOKEN": "k"}, false}, // its own token
+		{"grok", nil, false},
+		{"claude", nil, false},
+		{"codex", nil, false},
 	}
 	for _, c := range cases {
-		if got := keychainLogin(c.agent, c.env, c.tokFile); got != c.want {
-			t.Errorf("%s env=%v tokenFile=%v: %v, want %v", c.agent, c.env, c.tokFile, got, c.want)
+		if got := keychainLogin(c.agent, c.env); got != c.want {
+			t.Errorf("%s env=%v: %v, want %v", c.agent, c.env, got, c.want)
 		}
 	}
 	keychainOS = "linux"
-	if keychainLogin("copilot", nil, false) {
+	if keychainLogin("copilot", nil) {
 		t.Error("linux: copilot's login is not in a Keychain")
 	}
 }
@@ -69,9 +67,9 @@ func (e *keychainEngine) Open(context.Context, Account, protocol.AgentChatOpen, 
 }
 
 func TestCapabilitiesKeychainBackoff(t *testing.T) {
-	home := isolateHome(t)
+	isolateHome(t)
 	clock := newFakeClock()
-	accounts := NewAccountRegistry(AccountOptions{HomeDir: home, DisableWrappers: true, LookPath: fakeBins("/bin", "copilot")})
+	accounts := keptRegistry(t, fakeBins("/bin", "copilot"), agentLease("copilot", "copilot", "copilot"))
 	eng := &keychainEngine{agent: "copilot"}
 	caps := NewCapabilities(CapabilitiesOptions{
 		Accounts:      accounts,
@@ -94,8 +92,8 @@ func TestCapabilitiesKeychainBackoff(t *testing.T) {
 	if eng.calls.Load() != 1 {
 		t.Fatalf("first report: %d probes, want 1", eng.calls.Load())
 	}
-	if !strings.Contains(a.Auth.Detail, "macOS Keychain") || !strings.Contains(a.Auth.Detail, "copilot login") || !strings.Contains(a.Auth.Detail, "status failed") {
-		t.Fatalf("detail = %q: want the Keychain note, the fix and the CLI's own message", a.Auth.Detail)
+	if !strings.Contains(a.Auth.Detail, "macOS Keychain") || !strings.Contains(a.Auth.Detail, "status failed") {
+		t.Fatalf("detail = %q: want the Keychain note and the CLI's own message", a.Auth.Detail)
 	}
 
 	// Within the back-off nothing probes: not the timer (TTL passed), not a forced
@@ -140,9 +138,9 @@ func TestCapabilitiesKeychainBackoff(t *testing.T) {
 }
 
 func TestCapabilitiesNoBackoffForOtherLogins(t *testing.T) {
-	home := isolateHome(t)
+	isolateHome(t)
 	clock := newFakeClock()
-	accounts := NewAccountRegistry(AccountOptions{HomeDir: home, DisableWrappers: true, LookPath: fakeBins("/bin", "copilot")})
+	accounts := keptRegistry(t, fakeBins("/bin", "copilot"), agentLease("copilot", "copilot", "copilot"))
 	eng := &keychainEngine{agent: "copilot"}
 	caps := NewCapabilities(CapabilitiesOptions{
 		Accounts:      accounts,

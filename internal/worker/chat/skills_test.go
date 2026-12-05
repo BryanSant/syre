@@ -152,7 +152,6 @@ func TestManagerInstallsChatSkillsBeforeTheEngineStarts(t *testing.T) {
 	eng := &skillsEngine{agent: "agy"}
 	tm := newTestManager(t, func(o *ManagerOptions) {
 		o.Engines = map[string]Engine{"agy": eng}
-		o.Accounts = staticResolver{}
 		o.SkillPluginDir, o.SkillHome = plugin, home
 	})
 	cwd := t.TempDir()

@@ -334,7 +334,7 @@ func TestClaudeUsageLimitFixture(t *testing.T) {
 	errEv, seen := rec.wait(t, isKind(protocol.EventError))
 	ce := errEv.Error
 	wantReset := time.Unix(4102444800, 0).UTC()
-	if ce.Kind != protocol.ErrKindUsageLimit || ce.Window != "seven_day" || ce.ResetsAt == nil || !ce.ResetsAt.Equal(wantReset) || ce.Retryable || ce.Relogin != nil {
+	if ce.Kind != protocol.ErrKindUsageLimit || ce.Window != "seven_day" || ce.ResetsAt == nil || !ce.ResetsAt.Equal(wantReset) || ce.Retryable {
 		t.Fatalf("error = %+v", ce)
 	}
 	if !strings.HasPrefix(ce.Message, "Claude 2 is out of weekly usage until 2100-01-01 00:00 UTC") {
@@ -465,27 +465,19 @@ func TestClaudeAskUserQuestion(t *testing.T) {
 }
 
 func TestClaudeAuthErrorResult(t *testing.T) {
-	for _, tc := range []struct {
-		env     map[string]string
-		command string
-	}{{nil, "claude /login"}, {map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "x", "CLAUDE_CONFIG_DIR": "/h/.claude2"}, "claude setup-token"}} {
-		e, _ := newTestClaude(t, fakeClaudeOpts{onUser: func(p *ccFakeProc, _ map[string]any, _ int) {
-			p.send(`{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login","terminal_reason":"api_error"}`)
-		}})
-		rec := newCCRecorder()
-		s, err := e.Open(context.Background(), Account{ID: "a", Env: tc.env}, protocol.AgentChatOpen{Cwd: t.TempDir()}, rec.emit)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t", Text: "hi"})
-		ev, _ := rec.wait(t, isKind(protocol.EventError))
-		if ev.Error.Kind != protocol.ErrKindAuth || ev.Error.Relogin == nil || ev.Error.Relogin.Command != tc.command {
-			t.Fatalf("error = %+v", ev.Error)
-		}
-		if tc.env != nil && (ev.Error.Relogin.Env["CLAUDE_CONFIG_DIR"] != "/h/.claude2" || ev.Error.Relogin.Env["CLAUDE_CODE_OAUTH_TOKEN"] != "") {
-			t.Fatalf("relogin env = %v", ev.Error.Relogin.Env)
-		}
-		_ = s.Close()
+	e, _ := newTestClaude(t, fakeClaudeOpts{onUser: func(p *ccFakeProc, _ map[string]any, _ int) {
+		p.send(`{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login","terminal_reason":"api_error"}`)
+	}})
+	rec := newCCRecorder()
+	s, err := e.Open(context.Background(), Account{ID: "a", Env: map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "x", "CLAUDE_CONFIG_DIR": "/h/.claude2"}}, protocol.AgentChatOpen{Cwd: t.TempDir()}, rec.emit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	_ = s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t", Text: "hi"})
+	ev, _ := rec.wait(t, isKind(protocol.EventError))
+	if ev.Error.Kind != protocol.ErrKindAuth || ev.Error.Retryable {
+		t.Fatalf("error = %+v", ev.Error)
 	}
 }
 
@@ -500,7 +492,7 @@ func TestClaudeOpenLoggedOutFailsFast(t *testing.T) {
 		t.Fatal("Open succeeded while logged out")
 	}
 	ev, _ := rec.wait(t, isKind(protocol.EventError))
-	if ev.Error.Kind != protocol.ErrKindAuth || ev.Error.Relogin.Command != "claude /login" {
+	if ev.Error.Kind != protocol.ErrKindAuth {
 		t.Fatalf("error = %+v", ev.Error)
 	}
 	if l.count() != 0 {
@@ -684,7 +676,7 @@ func TestClaudeProbe(t *testing.T) {
 	}
 	now := time.Date(2026, 11, 23, 8, 0, 0, 0, time.UTC)
 	e.now = func() time.Time { return now }
-	a := e.Probe(context.Background(), Account{ID: "claude", Label: "Claude", IsDefault: true})
+	a := e.Probe(context.Background(), Account{ID: "claude", Label: "Claude"})
 	if a.Version != "2.1.330" || a.Auth.State != protocol.AuthOK || a.Auth.Method != "oauth" || a.Plan != "max" || !a.ChatSupported {
 		t.Fatalf("account = %+v", a)
 	}
@@ -735,7 +727,7 @@ func TestClaudeProbeLoggedOut(t *testing.T) {
 		"--version":   {"2.1.330 (Claude Code)", 0},
 	})
 	a := e.Probe(context.Background(), Account{ID: "claude2", Env: map[string]string{"CLAUDE_CONFIG_DIR": "/h/.claude2"}})
-	if a.Auth.State != protocol.AuthLoggedOut || a.Auth.Relogin == nil || a.Auth.Relogin.Command != "claude /login" || a.Auth.Relogin.Env["CLAUDE_CONFIG_DIR"] != "/h/.claude2" {
+	if a.Auth.State != protocol.AuthLoggedOut {
 		t.Fatalf("auth = %+v", a.Auth)
 	}
 	if len(a.Usage) != 0 || a.UsageNote == "" {
@@ -750,7 +742,7 @@ func TestClaudeParseAuth(t *testing.T) {
 		t.Fatalf("setup token = %+v", a)
 	}
 	a = claudeParseAuth([]byte(`{"loggedIn":true,"authMethod":"claude.ai","loginExpiresAt":"2026-11-23T05:00:00.000Z"}`), 0, Account{}, now)
-	if a.State != protocol.AuthExpiring || a.Relogin == nil {
+	if a.State != protocol.AuthExpiring {
 		t.Fatalf("expiring = %+v", a)
 	}
 	a = claudeParseAuth([]byte(`garbage`), 1, Account{}, now)

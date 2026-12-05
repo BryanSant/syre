@@ -78,11 +78,7 @@ func TestDispatchRunsTheSameBeforeAndAfterCapabilities(t *testing.T) {
 
 	check("before the capability report")
 	for id, fw := range map[string]*fakeWorker{"w-chat": wChat, "w-pty": wPTY} {
-		fw.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{claudeAccount("claude", true)}})
-		waitFor(t, 3*time.Second, "accounts of "+id, func() bool {
-			recs, _ := cs.st.ListAgentAccounts(ctx, id)
-			return len(recs) == 1
-		})
+		reportKept(t, cs.h, fw, id, claudeAccount("claude", true)) // the subscription's keeper reports it
 	}
 	check("after the capability report")
 }
@@ -97,12 +93,9 @@ func TestDispatchInteractiveStaysAnOpenSteerableSession(t *testing.T) {
 	ctx := context.Background()
 	info := withChatAgents(testWorkerInfo("w1", "box"), claudeAccount("claude", true))
 	info.Agents = []string{"claude"}
+	addAccountProfiles(t, cs.h, claudeAccount("claude", true))
 	w := cs.connectWorker(t, info, nil, "w1")
-	w.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{claudeAccount("claude", true)}})
-	waitFor(t, 3*time.Second, "accounts stored", func() bool {
-		recs, _ := cs.st.ListAgentAccounts(ctx, "w1")
-		return len(recs) == 1
-	})
+	reportKept(t, cs.h, w, "w1", claudeAccount("claude", true))
 
 	res, err := cs.svc.DispatchTask(ctx, DispatchRequest{
 		WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "claude", RepoPath: "/repo",

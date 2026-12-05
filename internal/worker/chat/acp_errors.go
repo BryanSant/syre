@@ -198,7 +198,6 @@ func (ec errContext) classify(err error) *protocol.AgentChatError {
 	}
 	switch out.Kind {
 	case protocol.ErrKindAuth:
-		out.Relogin = ec.ad.reloginFor(ec.acct, ec.init)
 		out.Retryable = false
 		if !strings.Contains(strings.ToLower(out.Message), "sign in") && !strings.Contains(strings.ToLower(out.Message), "log") {
 			out.Message = label + " needs you to sign in again. " + out.Message

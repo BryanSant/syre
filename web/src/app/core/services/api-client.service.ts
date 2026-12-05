@@ -87,7 +87,7 @@ import {
   ForgeKind,
   ForgeTokenSaveResult,
 } from '../models/forge.models';
-import { AgentChatCreateRequest, AgentChatPatch, WorkerAgentAccount } from '../models/agent-chat.models';
+import { AgentChatCreateRequest, AgentChatPatch, FleetAccount } from '../models/agent-chat.models';
 import {
   AdoptMode,
   AdoptObservedResult,
@@ -1048,17 +1048,17 @@ export class ApiClientService {
     });
   }
 
-  /** Every worker's agent accounts, flat (each carries its worker_id). */
-  listAgentAccounts(): Promise<{ accounts: WorkerAgentAccount[] }> {
+  /** Every vaulted subscription, one entry each (worker_id is its keeper). */
+  listAgentAccounts(): Promise<{ accounts: FleetAccount[] }> {
     return this.request(CHAT_PROTOCOL.restAccounts);
   }
 
   /**
-   * Asks workers to re-probe capabilities (optionally one worker / account). usage reads a
+   * Asks keepers to re-probe their subscriptions (optionally one account). usage reads a
    * setup-token Claude account's 5-hour and weekly windows too: "auto" only when it has not
    * reported for 30 minutes, "now" always (SYR-SC0PQ).
    */
-  refreshAgentAccounts(req: { worker_id?: string; account_id?: string; usage?: 'auto' | 'now' } = {}): Promise<unknown> {
+  refreshAgentAccounts(req: { account_id?: string; usage?: 'auto' | 'now' } = {}): Promise<unknown> {
     return this.request(CHAT_PROTOCOL.restAccountsRefresh, {
       method: 'POST',
       body: JSON.stringify(req),
@@ -1066,15 +1066,15 @@ export class ApiClientService {
   }
 
   /** Stores a Grok account's xAI management key on the hub (write-only; SYR-WKC7A). */
-  putXaiManagementKey(workerId: string, accountId: string, teamId: string, managementKey: string): Promise<unknown> {
+  putXaiManagementKey(accountId: string, teamId: string, managementKey: string): Promise<unknown> {
     return this.request('/api/agents/accounts/xai-management-key', {
       method: 'PUT',
-      body: JSON.stringify({ worker_id: workerId, account_id: accountId, team_id: teamId, management_key: managementKey }),
+      body: JSON.stringify({ account_id: accountId, team_id: teamId, management_key: managementKey }),
     });
   }
 
-  deleteXaiManagementKey(workerId: string, accountId: string): Promise<unknown> {
-    const q = `worker_id=${encodeURIComponent(workerId)}&account_id=${encodeURIComponent(accountId)}`;
+  deleteXaiManagementKey(accountId: string): Promise<unknown> {
+    const q = `account_id=${encodeURIComponent(accountId)}`;
     return this.request(`/api/agents/accounts/xai-management-key?${q}`, { method: 'DELETE' });
   }
 

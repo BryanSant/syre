@@ -119,6 +119,28 @@ func (p *GrokProvider) Refresh(context.Context, *protocol.CredentialBundle) (*pr
 	return nil, nil, ErrUnsupported
 }
 
+// MockProvider is the mock engine's subscription (syred --enable-mock-driver, e2e): no
+// files, only the bundle's env (SYRE_MOCK_ACCOUNT names the scripted account).
+type MockProvider struct{}
+
+func (p *MockProvider) ProviderID() string { return "mock" }
+
+func (p *MockProvider) Harvest(string) (*protocol.CredentialBundle, *time.Time, error) {
+	return nil, nil, errors.New("the mock engine has no login to import")
+}
+
+func (p *MockProvider) PrepareSlot(_ string, bundle *protocol.CredentialBundle, _ SlotOptions) ([]string, func(), error) {
+	return buildEnvOverrides(nil, nil, bundle.EnvVars), func() {}, nil
+}
+
+func (p *MockProvider) StripForLease(bundle *protocol.CredentialBundle) *protocol.CredentialBundle {
+	return cloneBundle(bundle)
+}
+
+func (p *MockProvider) Refresh(context.Context, *protocol.CredentialBundle) (*protocol.CredentialBundle, *time.Time, error) {
+	return nil, nil, ErrUnsupported
+}
+
 // AgyProvider implements CredentialProvider for Antigravity CLI (`agy`).
 type AgyProvider struct{}
 

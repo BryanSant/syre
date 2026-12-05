@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -14,57 +15,96 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// ErrNoHealthyCredentialProfile is returned when vaulted profiles exist for a provider
-// but none are currently active with an available concurrency slot.
-var ErrNoHealthyCredentialProfile = errors.New("no healthy credential profile available for provider")
+// ErrNoHealthyCredentialProfile is returned when an agent's subscriptions are all
+// cooling down, expired or disabled, or have no free run slot.
+var ErrNoHealthyCredentialProfile = errors.New("no healthy subscription available")
 
 const defaultCredentialCooldown = 30 * time.Minute
 
-// AcquireVaultLease selects an active vaulted CredentialProfile for provider (either
-// requestedProfile if non-empty, or the least-loaded active profile), atomically acquires
-// a slot, strips refresh tokens where the hub owns refresh, and returns a CredentialLease.
-//
-// If no vaulted profiles exist for provider at all, returns (nil, nil).
+// errNoSubscription says an agent has no subscription in the vault: there is nothing
+// else to run it with.
+func errNoSubscription(agent string) error {
+	return fmt.Errorf("no %s subscription in the credential vault: add one in Settings → Credential Vault", providerAgentName(agent))
+}
+
+// AcquireVaultLease leases a vaulted subscription for a task run: requestedProfile when
+// set, else the agent's least-loaded active one. It takes one of the profile's run slots
+// (held for ownerKey until ReleaseVaultLease) and strips refresh tokens where the hub owns
+// refresh.
 func (h *Hub) AcquireVaultLease(ctx context.Context, provider, requestedProfile, ownerKey string) (*protocol.CredentialLease, error) {
+	return h.vaultLease(ctx, provider, requestedProfile, ownerKey, true)
+}
+
+// chatVaultLease leases a subscription for a chat. A chat is a session, not a run: it
+// takes no run slot, so open chats never starve task runs of a subscription.
+func (h *Hub) chatVaultLease(ctx context.Context, provider, requestedProfile string) (*protocol.CredentialLease, error) {
+	return h.vaultLease(ctx, provider, requestedProfile, "", false)
+}
+
+func (h *Hub) vaultLease(ctx context.Context, provider, requestedProfile, ownerKey string, takeSlot bool) (*protocol.CredentialLease, error) {
 	if h == nil || h.store == nil || h.secretBox == nil {
-		return nil, nil
+		return nil, errors.New("the credential vault is not available on this hub")
 	}
 	provider = strings.ToLower(strings.TrimSpace(provider))
-	if !isValidVaultProvider(provider) {
-		return nil, nil
+	if _, ok := providers.Get(provider); !ok {
+		return nil, fmt.Errorf("agent %q has no subscriptions", provider)
 	}
 	_, _ = h.store.RecoverExpiredCredentialCooldowns(ctx, time.Now().UTC())
-
-	allForProvider, err := h.store.ListCredentialProfiles(ctx, store.CredentialProfileFilter{Provider: provider})
-	if err != nil {
-		return nil, err
-	}
-	if len(allForProvider) == 0 && strings.TrimSpace(requestedProfile) == "" {
-		return nil, nil
-	}
 
 	var candidates []store.CredentialProfile
 	if req := strings.TrimSpace(requestedProfile); req != "" {
 		p, err := h.store.GetCredentialProfile(ctx, req)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, fmt.Errorf("subscription %q is not in the credential vault", req)
+		}
 		if err != nil {
-			// requestedProfile is the run's account id, which names either a vault profile
-			// or one of the machine's own accounts. With no vault profiles for the provider
-			// it is the latter: the worker resolves it and fails the run if it has no such
-			// account.
-			if len(allForProvider) == 0 {
-				return nil, nil
-			}
 			return nil, err
 		}
-		if p.Status != store.CredStatusActive || p.ActiveSlots >= p.MaxConcurrentSlots {
-			return nil, ErrNoHealthyCredentialProfile
+		if p.Provider != provider {
+			return nil, fmt.Errorf("subscription %q is for %s, not %s", p.Name, providerAgentName(p.Provider), providerAgentName(provider))
+		}
+		// A subscription the user or the orchestrator chose runs while it cools down (a used-up
+		// window is a warning, its run may still fit); only automatic selection skips it.
+		usable := p.Status == store.CredStatusActive || p.Status == store.CredStatusCoolingDown
+		if !usable || (takeSlot && p.ActiveSlots >= p.MaxConcurrentSlots) {
+			return nil, fmt.Errorf("%w: %s is %s", ErrNoHealthyCredentialProfile, p.Name, profileUnavailableReason(p, takeSlot))
 		}
 		candidates = []store.CredentialProfile{p}
 	} else {
-		for _, p := range allForProvider {
-			if p.Status == store.CredStatusActive && p.ActiveSlots < p.MaxConcurrentSlots {
-				candidates = append(candidates, p)
+		all, err := h.store.ListCredentialProfiles(ctx, store.CredentialProfileFilter{Provider: provider})
+		if err != nil {
+			return nil, err
+		}
+		if len(all) == 0 {
+			return nil, errNoSubscription(provider)
+		}
+		var cooling []store.CredentialProfile
+		for _, p := range all {
+			if takeSlot && p.ActiveSlots >= p.MaxConcurrentSlots {
+				continue
 			}
+			switch p.Status {
+			case store.CredStatusActive:
+				candidates = append(candidates, p)
+			case store.CredStatusCoolingDown:
+				cooling = append(cooling, p)
+			}
+		}
+		if len(candidates) == 0 && len(cooling) > 0 {
+			// Every subscription has used up a window: a used-up window is a warning (it may
+			// have reset early), so run on the one whose cooldown ends first.
+			slices.SortFunc(cooling, func(a, b store.CredentialProfile) int {
+				switch {
+				case a.CooldownUntil == nil && b.CooldownUntil == nil:
+					return 0
+				case a.CooldownUntil == nil:
+					return 1
+				case b.CooldownUntil == nil:
+					return -1
+				}
+				return a.CooldownUntil.Compare(*b.CooldownUntil)
+			})
+			candidates = cooling[:1]
 		}
 		// Least-loaded first, then oldest updated_at, then name.
 		slices.SortFunc(candidates, func(a, b store.CredentialProfile) int {
@@ -80,6 +120,10 @@ func (h *Hub) AcquireVaultLease(ctx context.Context, provider, requestedProfile,
 
 	var chosen *store.CredentialProfile
 	for i := range candidates {
+		if !takeSlot {
+			chosen = &candidates[i]
+			break
+		}
 		ok, err := h.store.AcquireCredentialSlot(ctx, candidates[i].ID)
 		if err != nil {
 			return nil, err
@@ -90,35 +134,47 @@ func (h *Hub) AcquireVaultLease(ctx context.Context, provider, requestedProfile,
 		}
 	}
 	if chosen == nil {
-		return nil, ErrNoHealthyCredentialProfile
+		return nil, fmt.Errorf("%w for %s", ErrNoHealthyCredentialProfile, providerAgentName(provider))
 	}
 
-	bundle, err := h.OpenCredentialBundle(*chosen)
+	lease, err := h.probeLease(*chosen)
 	if err != nil {
-		_ = h.store.ReleaseCredentialSlot(ctx, chosen.ID)
+		if takeSlot {
+			_ = h.store.ReleaseCredentialSlot(ctx, chosen.ID)
+		}
 		return nil, err
 	}
-	if prov, ok := providers.Get(chosen.Provider); ok && chosen.RefreshSupported {
-		bundle = prov.StripForLease(bundle)
-	}
-
-	if ownerKey != "" {
-		h.mu.Lock()
-		if h.vaultLeases == nil {
-			h.vaultLeases = map[string]string{}
+	if takeSlot {
+		if ownerKey != "" {
+			h.mu.Lock()
+			if h.vaultLeases == nil {
+				h.vaultLeases = map[string]string{}
+			}
+			h.vaultLeases[ownerKey] = chosen.ID
+			h.mu.Unlock()
 		}
-		h.vaultLeases[ownerKey] = chosen.ID
-		h.mu.Unlock()
+		h.broadcastCredentialsChanged(ctx)
 	}
-	h.broadcastCredentialsChanged(ctx)
+	return &lease, nil
+}
 
-	return &protocol.CredentialLease{
-		ProfileID:   chosen.ID,
-		ProfileName: chosen.Name,
-		Provider:    chosen.Provider,
-		Files:       bundle.Files,
-		EnvVars:     bundle.EnvVars,
-	}, nil
+// profileUnavailableReason says why a profile can't be leased.
+func profileUnavailableReason(p store.CredentialProfile, takeSlot bool) string {
+	switch p.Status {
+	case store.CredStatusCoolingDown:
+		if p.CooldownUntil != nil {
+			return "cooling down until " + p.CooldownUntil.Local().Format("Mon 3:04 PM")
+		}
+		return "cooling down"
+	case store.CredStatusExpired:
+		return "signed out"
+	case store.CredStatusDisabled:
+		return "disabled"
+	}
+	if takeSlot {
+		return fmt.Sprintf("running %d of %d runs at once", p.ActiveSlots, p.MaxConcurrentSlots)
+	}
+	return p.Status
 }
 
 // ReleaseVaultLease releases the active slot held by ownerKey (task ID or "chat:"+chatID).

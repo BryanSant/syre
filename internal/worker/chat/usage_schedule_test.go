@@ -84,44 +84,6 @@ func TestUsageScheduleRiderPushesPollOut(t *testing.T) {
 	}
 }
 
-func TestUsageScheduleActivityPullsPollIn(t *testing.T) {
-	clock := &schedClock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
-	s := newTestSchedule(clock, 1) // idle 80, active 30
-	s.Checked("a")
-	last := clock.Now()
-	clock.Advance(5 * time.Minute)
-	if !s.Active("a") {
-		t.Fatal("activity did not pull the poll in")
-	}
-	if got := s.Next("a").Sub(last); got != UsageActiveMax {
-		t.Fatalf("active next = %v after the last check", got)
-	}
-	// Drawn once per check: more activity doesn't move it again.
-	s.between = fixedBetween(0)
-	if s.Active("a") {
-		t.Fatal("activity moved the poll twice in one check")
-	}
-	// After the next check it can pull in again, never sooner than 10 minutes.
-	s.Checked("a")
-	if !s.Active("a") || s.Next("a").Sub(clock.Now()) != UsageActiveMin {
-		t.Fatalf("active next after a new check = %v", s.Next("a").Sub(clock.Now()))
-	}
-}
-
-func TestUsageScheduleActivityIgnoredWhileRidersFlow(t *testing.T) {
-	clock := &schedClock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
-	s := newTestSchedule(clock, 0)
-	s.Checked("a")
-	s.Rider("a", time.Time{})
-	if s.Active("a") {
-		t.Fatal("activity pulled in a poll although the sessions report usage")
-	}
-	clock.Advance(UsageActiveMax + time.Minute)
-	if !s.Active("a") {
-		t.Fatal("activity ignored long after the last rider")
-	}
-}
-
 func TestUsageScheduleExpediteFloor(t *testing.T) {
 	clock := &schedClock{t: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
 	s := newTestSchedule(clock, 0)
@@ -198,8 +160,8 @@ func (e *schedEngine) Open(context.Context, Account, protocol.AgentChatOpen, Emi
 
 func newUsageCaps(t *testing.T, clock *schedClock, path string, eng *schedEngine) *Capabilities {
 	t.Helper()
-	home := isolateHome(t)
-	accounts := NewAccountRegistry(AccountOptions{HomeDir: home, DisableWrappers: true, LookPath: fakeBins("/bin", "codex")})
+	isolateHome(t)
+	accounts := keptRegistry(t, fakeBins("/bin", "codex"), agentLease("codex", "codex", "codex"))
 	return NewCapabilities(CapabilitiesOptions{
 		Accounts: accounts, Now: clock.Now, PersistPath: path,
 		Schedule: newTestSchedule(clock, 0.5),

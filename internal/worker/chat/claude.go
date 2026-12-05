@@ -121,24 +121,6 @@ func (e *claudeEngine) spec(acct Account, dir string, args ...string) ccSpec {
 	}
 }
 
-// claudeRelogin tells the user how to sign this account in again.
-func claudeRelogin(acct Account) *protocol.AgentRelogin {
-	env := ccNonSecretEnv(acct.Env, "CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR")
-	if _, ok := acct.Env["CLAUDE_CODE_OAUTH_TOKEN"]; ok {
-		return &protocol.AgentRelogin{
-			Command: "claude setup-token",
-			Env:     env,
-			URL:     "https://docs.claude.com/en/docs/claude-code/setup",
-			Note:    "This account uses a long-lived setup token: create a new one and store it in the account's token file.",
-		}
-	}
-	return &protocol.AgentRelogin{
-		Command: "claude /login",
-		Env:     env,
-		URL:     "https://docs.claude.com/en/docs/claude-code/setup",
-	}
-}
-
 // --- Open -----------------------------------------------------------------------------
 
 func (e *claudeEngine) Open(ctx context.Context, acct Account, opts protocol.AgentChatOpen, emit Emit) (Session, error) {
@@ -146,7 +128,6 @@ func (e *claudeEngine) Open(ctx context.Context, acct Account, opts protocol.Age
 		cerr := &protocol.AgentChatError{
 			Kind:    protocol.ErrKindAuth,
 			Message: fmt.Sprintf("%s is not signed in", claudeLabel(acct)),
-			Relogin: claudeRelogin(acct),
 		}
 		emit(protocol.AgentChatEvent{Kind: protocol.EventError, Error: cerr})
 		return nil, errors.New(cerr.Message)
@@ -532,7 +513,6 @@ func (s *claudeSession) emitStartError(err error) {
 				cerr.Message = fmt.Sprintf("claude exited with code %d during startup", *se.exitCode)
 			}
 			if kind == protocol.ErrKindAuth {
-				cerr.Relogin = claudeRelogin(s.acct)
 			}
 		}
 	}
@@ -1736,7 +1716,6 @@ func (s *claudeSession) resultError(l *claudeLine, lastText string, rejected *pr
 	cerr := &protocol.AgentChatError{Kind: kind, Message: msg, Retryable: retry}
 	switch kind {
 	case protocol.ErrKindAuth:
-		cerr.Relogin = claudeRelogin(s.acct)
 	case protocol.ErrKindUsageLimit:
 		if rejected != nil {
 			cerr.Window, cerr.ResetsAt = rejected.Window, rejected.ResetsAt
@@ -2058,7 +2037,6 @@ func (s *claudeSession) handleExit(gen, code int, stderr string) {
 			cerr.Message += ": " + first
 		}
 	case protocol.ErrKindAuth:
-		cerr.Relogin = claudeRelogin(s.acct)
 	case protocol.ErrKindUsageLimit:
 		if rejected != nil {
 			cerr.Window, cerr.ResetsAt = rejected.Window, rejected.ResetsAt

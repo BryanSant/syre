@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,9 @@ type envCaptureDriver struct {
 func (d *envCaptureDriver) Name() string { return d.name }
 func (d *envCaptureDriver) BuildCommand(opts drivers.LaunchOptions) drivers.LaunchSpec {
 	d.got <- append([]string(nil), opts.Env...)
+	if runtime.GOOS == "windows" {
+		return drivers.LaunchSpec{Binary: "cmd.exe", Args: []string{"/c", "echo ok"}, Env: opts.Env}
+	}
 	return drivers.LaunchSpec{
 		Binary: "/bin/sh",
 		Args:   []string{"-c", "echo ok"},

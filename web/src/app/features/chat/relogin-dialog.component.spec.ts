@@ -9,7 +9,7 @@ import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { FleetStore } from '../../core/state/fleet.store';
 import { FIXTURE_WORKER_ID, codexLoggedOut } from '../../../testing/agent-chat.fixtures';
 import { ReloginDialogComponent } from './relogin-dialog.component';
-import { ReloginRequest, ReloginService } from './relogin.service';
+import { ReloginRequest, ReloginService, reloginRequest } from './relogin.service';
 
 describe('ReloginDialogComponent (SYR-0SQ9T)', () => {
   let listeners: Set<(ev: AgentLoginEvent) => void>;
@@ -21,12 +21,7 @@ describe('ReloginDialogComponent (SYR-0SQ9T)', () => {
   let listAgentAccounts: ReturnType<typeof vi.fn>;
   let socketOpen: boolean;
 
-  const baseReq: ReloginRequest = {
-    workerId: FIXTURE_WORKER_ID,
-    accountId: 'codex',
-    label: 'Codex',
-    relogin: { command: 'codex login --device-auth', url: 'https://chatgpt.com/codex' },
-  };
+  const baseReq: ReloginRequest = reloginRequest(codexLoggedOut());
 
   function emitLoginEvent(ev: Partial<AgentLoginEvent> & { kind: AgentLoginEvent['kind'] }): void {
     const loginId = ev.login_id ?? (startAgentLogin.mock.calls.at(-1)?.[0]?.login_id as string);
@@ -95,7 +90,7 @@ describe('ReloginDialogComponent (SYR-0SQ9T)', () => {
       status: 'online',
     } as never);
     const accounts = TestBed.inject(AgentAccountsStore);
-    accounts.applyWorkerAccounts(FIXTURE_WORKER_ID, [codexLoggedOut()]);
+    accounts.apply([{ ...codexLoggedOut(), worker_id: FIXTURE_WORKER_ID }]);
   });
 
   afterEach(() => {
@@ -125,7 +120,8 @@ describe('ReloginDialogComponent (SYR-0SQ9T)', () => {
 
     expect(startAgentLogin).toHaveBeenCalledTimes(1);
     const startArg = startAgentLogin.mock.calls[0][0];
-    expect(startArg).toMatchObject({ worker_id: FIXTURE_WORKER_ID, account_id: 'codex' });
+    expect(startArg).toEqual({ login_id: startArg.login_id, account_id: 'codex', provider: 'codex', profile_name: 'Codex' });
+    expect(startArg).not.toHaveProperty('worker_id');
     expect(startArg.login_id).toBeTruthy();
     expect(el.querySelector('[data-testid="relogin-starting"]')).not.toBeNull();
 
@@ -190,8 +186,6 @@ describe('ReloginDialogComponent (SYR-0SQ9T)', () => {
 
     expect(submitAgentLoginCode).toHaveBeenCalledWith({
       login_id: loginId,
-      worker_id: FIXTURE_WORKER_ID,
-      account_id: 'codex',
       code: 'auth-code-999',
     });
     expect(input.value).toBe('');
@@ -199,7 +193,7 @@ describe('ReloginDialogComponent (SYR-0SQ9T)', () => {
     // Status probe updates the account to signed in -> dialog closes without cancelling.
     const accounts = TestBed.inject(AgentAccountsStore);
     const signedIn = { ...codexLoggedOut(), auth: { state: 'ok' as const } };
-    accounts.applyWorkerAccounts(FIXTURE_WORKER_ID, [signedIn]);
+    accounts.apply([{ ...signedIn, worker_id: FIXTURE_WORKER_ID }]);
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -220,7 +214,7 @@ describe('ReloginDialogComponent (SYR-0SQ9T)', () => {
     await Promise.resolve();
     fixture.detectChanges();
 
-    expect(refreshAgentAccounts).toHaveBeenCalledWith({ worker_id: FIXTURE_WORKER_ID, account_id: 'codex' });
+    expect(refreshAgentAccounts).toHaveBeenCalledWith({ account_id: 'codex' });
     expect(svc.request()).toBeNull();
     expect(cancelAgentLogin).not.toHaveBeenCalled();
   });
@@ -245,11 +239,8 @@ describe('ReloginDialogComponent (SYR-0SQ9T)', () => {
 
     // Cancelling the handover tab sends agent.login.cancel and removes the tab.
     svc.cancelHandover('pty-login-42');
-    expect(cancelAgentLogin).toHaveBeenCalledWith({
-      login_id: loginId,
-      worker_id: FIXTURE_WORKER_ID,
-      account_id: 'codex',
-    });
+    expect(cancelAgentLogin).toHaveBeenCalledWith({ login_id: loginId });
+
     expect(svc.handover('pty-login-42')).toBeUndefined();
   });
 
@@ -263,30 +254,53 @@ describe('ReloginDialogComponent (SYR-0SQ9T)', () => {
     (el.querySelector('[data-testid="relogin-cancel"]') as HTMLButtonElement).click();
     fixture.detectChanges();
 
-    expect(cancelAgentLogin).toHaveBeenCalledWith({
-      login_id: loginId,
-      worker_id: FIXTURE_WORKER_ID,
-      account_id: 'codex',
-    });
+    expect(cancelAgentLogin).toHaveBeenCalledWith({ login_id: loginId });
+
     expect(svc.request()).toBeNull();
   });
 
-  it('falls back to copy-command and Open terminal help when the agent has no flow', async () => {
+  it('names the machine running the sign-in once the hub picks one', async () => {
     const { fixture, el } = await openDialog();
+    expect(el.querySelector('[data-testid="relogin-starting"]')?.textContent).toContain('Starting sign-in…');
+    expect(fixture.componentInstance.hostName()).toBe('');
+    emitLoginEvent({ kind: 'user_code', user_code: 'X' });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.hostName()).toBe('desk');
+  });
+
+  it('shows the error and a vault hint when the sign-in fails, and Try again restarts it', async () => {
+    const { fixture, el, svc } = await openDialog();
+    const firstId = startAgentLogin.mock.calls[0][0].login_id as string;
 
     emitLoginEvent({ kind: 'error', message: 'no login command registered for agent "custom" ("login")' });
     fixture.detectChanges();
 
-    expect(el.querySelector('[data-testid="relogin-command"]')?.textContent?.trim()).toBe('codex login --device-auth');
-    expect(el.textContent).toContain('Open terminal on desk');
     expect(el.querySelector('[data-testid="relogin-fallback-reason"]')?.textContent).toContain('no login command registered');
+    expect(el.querySelector('[data-testid="relogin-vault-hint"]')?.textContent).toContain('Credential Vault');
+    expect(el.querySelector('[data-testid="relogin-command"]')).toBeNull();
+
+    (el.querySelector('[data-testid="relogin-retry"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(startAgentLogin).toHaveBeenCalledTimes(2);
+    const again = startAgentLogin.mock.calls[1][0];
+    expect(again).toMatchObject({ account_id: 'codex', provider: 'codex', profile_name: 'Codex' });
+    expect(again.login_id).not.toBe(firstId);
+    expect(el.querySelector('[data-testid="relogin-starting"]')).not.toBeNull();
+    expect(svc.request()).not.toBeNull();
+
+    // Close from the fallback closes the dialog.
+    emitLoginEvent({ kind: 'error', message: 'boom' });
+    fixture.detectChanges();
+    (el.querySelector('[data-testid="relogin-cancel"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(svc.request()).toBeNull();
   });
 
-  it('falls back to manual help immediately if the live socket is not connected', async () => {
+  it('shows the fallback immediately if the live socket is not connected', async () => {
     socketOpen = false;
     const { el } = await openDialog();
 
-    expect(el.querySelector('[data-testid="relogin-command"]')?.textContent?.trim()).toBe('codex login --device-auth');
-    expect(el.textContent).toContain('Open terminal on desk');
+    expect(el.querySelector('[data-testid="relogin-fallback-reason"]')?.textContent).toContain('live connection to the hub is down');
+    expect(el.querySelector('[data-testid="relogin-vault-hint"]')).not.toBeNull();
   });
 });

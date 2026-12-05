@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
-	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/observe"
 	"github.com/BryanSant/syre/internal/worker/procs"
 )
@@ -27,8 +26,7 @@ func TestLiveObservedClaude(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	accounts := chat.NewAccountRegistry(chat.AccountOptions{})
-	dirs := claudeConfigDirs(accounts)
+	dirs := claudeConfigDirs()
 	t.Logf("claude dirs: %+v", dirs)
 	self := os.Getpid()
 	o := newObservedSessions(observedConfig{
@@ -79,7 +77,7 @@ func TestLiveAttribution(t *testing.T) {
 	if v := os.Getenv("SYRE_OBSERVE_LIVE_S"); v != "" {
 		_, _ = fmt.Sscan(v, &secs)
 	}
-	dirs := claudeConfigDirs(chat.NewAccountRegistry(chat.AccountOptions{}))
+	dirs := claudeConfigDirs()
 	o := newObservedSessions(observedConfig{ClaudeDirs: func() []observe.ClaudeDir { return dirs }, Procs: osProcTable(), Grace: -1},
 		func(protocol.ExternalSessionPayload) {})
 	s, a := procs.NewSampler(), procs.NewAttributor()

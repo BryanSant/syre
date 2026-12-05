@@ -69,9 +69,6 @@ type Capabilities struct {
 	probing  map[string]chan struct{}
 	// backoff holds keychain logins whose probes keep failing (SYR-SXR52).
 	backoff map[string]probeBackoff
-	// knownEmails remembers the last non-empty Auth.Email seen for each account so
-	// post-login verification can detect signing into the wrong identity.
-	knownEmails map[string]string
 	// runs are the recent probes, by agent: a session one leaves behind is Syre's own.
 	runs []probeRun
 	// sched is when each account's usage is polled; lastUsage is each account's last
@@ -150,15 +147,14 @@ func NewCapabilities(opts CapabilitiesOptions) *Capabilities {
 		opts.Schedule = NewUsageSchedule(UsageScheduleOptions{Now: opts.Now})
 	}
 	c := &Capabilities{
-		sched:       opts.Schedule,
-		lastUsage:   map[string]savedUsage{},
-		opts:        opts,
-		cache:       map[string]capEntry{},
-		forcedAt:    map[string]time.Time{},
-		overlays:    map[string]map[string]overlay{},
-		probing:     map[string]chan struct{}{},
-		backoff:     map[string]probeBackoff{},
-		knownEmails: map[string]string{},
+		sched:     opts.Schedule,
+		lastUsage: map[string]savedUsage{},
+		opts:      opts,
+		cache:     map[string]capEntry{},
+		forcedAt:  map[string]time.Time{},
+		overlays:  map[string]map[string]overlay{},
+		probing:   map[string]chan struct{}{},
+		backoff:   map[string]probeBackoff{},
 	}
 	c.loadOverlays()
 	return c
@@ -315,17 +311,6 @@ func (c *Capabilities) Forget(id string) {
 	delete(c.backoff, id)
 }
 
-// ProbeAccount forgets the cached result (and keychain back-off) for accountID, runs a
-// fresh login/capabilities probe immediately, caches the result, and returns it.
-func (c *Capabilities) ProbeAccount(ctx context.Context, accountID string) (protocol.AgentAccount, bool) {
-	e, ok := c.opts.Accounts.Entry(accountID)
-	if !ok {
-		return protocol.AgentAccount{}, false
-	}
-	c.Forget(accountID)
-	return c.account(ctx, e, true), true
-}
-
 // RefreshUsage runs an engine's on-demand usage probe for accountID (see UsageRefresher)
 // and reports whether one ran. The cached capabilities are left for the caller to refresh.
 func (c *Capabilities) RefreshUsage(ctx context.Context, accountID string, onlyIfStale bool) (bool, error) {
@@ -357,13 +342,6 @@ func (c *Capabilities) RefreshUsage(ctx context.Context, accountID string, onlyI
 		c.mu.Unlock()
 	}
 	return ran, err
-}
-
-// KnownEmail returns the last non-empty Auth.Email observed for accountID, if any.
-func (c *Capabilities) KnownEmail(accountID string) string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.knownEmails[accountID]
 }
 
 // NoteRateLimit records subscription window state seen in a chat for an account and
@@ -412,25 +390,6 @@ func (c *Capabilities) NoteRateLimit(accountID string, rl protocol.AgentRateLimi
 	return changed
 }
 
-// NoteActivity records that accountID's agent runs where this machine sees it (an
-// outside session) without reporting usage: its next poll comes within random(10-30
-// min) of the last one (SYR-MTW39). Claude setup-token accounts are left alone: their
-// poll is a real (small) turn on the subscription. It reports whether the poll moved.
-func (c *Capabilities) NoteActivity(accountID string) bool {
-	e, ok := c.opts.Accounts.Entry(accountID)
-	if !ok {
-		return false
-	}
-	if e.Agent == "claude" {
-		if acct, err := c.opts.Accounts.Resolve(e.Agent, e.ID); err == nil && claudeAuthMode("", acct) == "setup_token" {
-			return false
-		}
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.sched.Active(accountID)
-}
-
 // NoteUsage records windows read outside this machine's own probes and chats (an
 // outside session's transcript, another machine's poll of the same subscription) as
 // riders. Windows are applied one by one (NoteRateLimit); it reports whether the
@@ -446,14 +405,6 @@ func (c *Capabilities) NoteUsage(accountID string, usage []protocol.AgentRateLim
 		}
 	}
 	return changed
-}
-
-// ExpediteUsage asks for the account's usage as soon as UsageManualFloor allows (an
-// outside session hit a limit the transcript doesn't name).
-func (c *Capabilities) ExpediteUsage(accountID string) {
-	if _, ok := c.opts.Accounts.Entry(accountID); ok {
-		c.sched.Expedite(accountID)
-	}
 }
 
 // UsageBlocker is implemented by engines whose usage service can ask to wait (a 429's
@@ -673,7 +624,7 @@ func (c *Capabilities) ReportSpread(ctx context.Context, force bool, spread time
 
 func (c *Capabilities) skeleton(e AccountEntry) protocol.AgentAccount {
 	_, hasEngine := c.opts.Engine(e.Agent)
-	return protocol.AgentAccount{ID: e.ID, Agent: e.Agent, Label: e.Label, IsDefault: e.IsDefault, ChatSupported: hasEngine}
+	return protocol.AgentAccount{ID: e.ID, Agent: e.Agent, Label: e.Label, ChatSupported: hasEngine}
 }
 
 // account returns one account's capabilities from cache or a fresh probe. Concurrent
@@ -719,9 +670,6 @@ func (c *Capabilities) account(ctx context.Context, e AccountEntry, force bool) 
 			res = c.noteKeychainLocked(ctx, e, res)
 		}
 		c.cache[e.ID] = capEntry{acct: res, at: c.opts.Now()}
-		if res.Auth.Email != "" {
-			c.knownEmails[e.ID] = res.Auth.Email
-		}
 		delete(c.probing, e.ID)
 		close(done)
 		c.mu.Unlock()
@@ -759,18 +707,12 @@ func (c *Capabilities) failed(e AccountEntry, detail string) protocol.AgentAccou
 
 func (c *Capabilities) probe(ctx context.Context, e AccountEntry) protocol.AgentAccount {
 	if e.Problem != "" {
-		a := c.skeleton(e)
-		a.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Detail: e.Problem}
-		a.CheckedAt = c.opts.Now().UTC()
-		a.ChatSupported = false
-		return withNote(a, e.Note)
+		// Not a statement about the login: this machine can't read it.
+		return c.failed(e, e.Problem)
 	}
 	acct, err := c.opts.Accounts.Resolve(e.Agent, e.ID)
 	if err != nil {
-		a := c.skeleton(e)
-		a.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Detail: err.Error()}
-		a.CheckedAt = c.opts.Now().UTC()
-		return withNote(a, e.Note)
+		return c.failed(e, err.Error())
 	}
 	eng, hasEngine := c.opts.Engine(e.Agent)
 	pctx, cancel := context.WithTimeout(ctx, c.opts.Timeout)
@@ -797,30 +739,13 @@ func (c *Capabilities) probe(ctx context.Context, e AccountEntry) protocol.Agent
 		c.opts.Logger.Warn("agent capability probe timed out", "account", e.ID, "agent", e.Agent)
 	}
 	// The registry is authoritative for identity; the engine decides the rest.
-	a.ID, a.Agent, a.Label, a.IsDefault = e.ID, e.Agent, e.Label, e.IsDefault
+	a.ID, a.Agent, a.Label = e.ID, e.Agent, e.Label
 	a.ChatSupported = hasEngine
 	if a.Auth.State == "" {
 		a.Auth.State = protocol.AuthUnknown
 	}
 	if a.CheckedAt.IsZero() {
 		a.CheckedAt = c.opts.Now().UTC()
-	}
-	return withNote(a, e.Note)
-}
-
-// withNote adds an account caveat (keychain-bound CLIs on macOS) to Auth.Detail and
-// UsageNote.
-func withNote(a protocol.AgentAccount, note string) protocol.AgentAccount {
-	if note == "" {
-		return a
-	}
-	if a.Auth.Detail == "" {
-		a.Auth.Detail = note
-	} else {
-		a.Auth.Detail += " " + note
-	}
-	if a.UsageNote == "" {
-		a.UsageNote = note
 	}
 	return a
 }
@@ -889,21 +814,6 @@ func markSandboxedModes(a protocol.AgentAccount) protocol.AgentAccount {
 		}
 	}
 	return a
-}
-
-// ModeRisk returns the risk of approval mode id for an account from the cached report
-// (-1 when unknown).
-func (c *Capabilities) ModeRisk(accountID, mode string) int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if e, ok := c.cache[accountID]; ok {
-		for _, m := range e.acct.Approvals {
-			if m.ID == mode {
-				return m.Risk
-			}
-		}
-	}
-	return -1
 }
 
 // usageOverlayKeep is how long a window seen only in chats (or shared by another

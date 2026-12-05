@@ -6,7 +6,6 @@ import { FleetStore } from '../../core/state/fleet.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
-import { ReloginHelpComponent } from './relogin-help.component';
 import { ReloginRequest, ReloginService } from './relogin.service';
 
 type LoginPhase = 'starting' | 'active' | 'finishing' | 'fallback';
@@ -29,15 +28,16 @@ function makeLoginId(): string {
 }
 
 /**
- * Interactive sign-in dialog for a logged-out agent account (from the footer alert,
- * account picker, or composer warning). Drives agent.login.* over the socket and falls
- * back to the manual copy-command / Open terminal help when no flow is available.
+ * Sign-in dialog for a signed-out subscription (from the footer alert, account picker or
+ * composer warning). It runs the vault's sign-in for the subscription's credential profile
+ * (agent.login.* over the socket) on a machine with its CLI; the new login replaces the
+ * profile's sealed bundle, so every machine uses it (SYR-2Q6YJ).
  */
 @Component({
   selector: 'sy-relogin-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ModalDialogComponent, ReloginHelpComponent, IconComponent, TooltipDirective],
+  imports: [ModalDialogComponent, IconComponent, TooltipDirective],
   template: `
     @if (svc.request(); as req) {
       <app-modal-dialog
@@ -49,7 +49,7 @@ function makeLoginId(): string {
           <span class="mt-0.5 text-[var(--sy-red)]"><app-icon name="key" [size]="16" /></span>
           <div class="flex-1 min-w-0">
             <h2 id="sy-relogin-title" class="fs-14 font-semibold text-[var(--sy-text)]">{{ req.label }} needs you to sign in again</h2>
-            <p class="fs-12 text-[var(--sy-text-secondary)]">On {{ hostName() }}. Chats with this account are blocked until it is signed in.</p>
+            <p class="fs-12 text-[var(--sy-text-secondary)]">Chats and runs with this subscription are blocked until it is signed in.</p>
           </div>
           <button type="button" class="sy-icon-btn sy-icon-btn-sm" aria-label="Close" (click)="cancel()">
             <app-icon name="close" [size]="13" />
@@ -60,7 +60,7 @@ function makeLoginId(): string {
           @case ('starting') {
             <div class="flex items-center gap-2.5 py-2 fs-12.5 text-[var(--sy-text-secondary)]" role="status" data-testid="relogin-starting">
               <span class="sy-spinner" style="width: 13px; height: 13px"></span>
-              <span>Starting sign-in on {{ hostName() }}…</span>
+              <span>Starting sign-in{{ hostName() ? ' on ' + hostName() : '' }}…</span>
             </div>
             <div class="flex justify-end gap-1.5 pt-1">
               <button type="button" class="sy-btn sy-btn-sm" data-testid="relogin-cancel" (click)="cancel()">Cancel</button>
@@ -163,12 +163,12 @@ function makeLoginId(): string {
             @if (errorMessage()) {
               <div role="alert" class="fs-11.5 text-[var(--sy-text-muted)]" data-testid="relogin-fallback-reason">{{ errorMessage() }}</div>
             }
-            <sy-relogin-help [relogin]="req.relogin" [workerId]="req.workerId" [accountId]="req.accountId" />
+            <p class="fs-11.5 text-[var(--sy-text-secondary)]" data-testid="relogin-vault-hint">
+              You can also replace this subscription's login in Settings → Credential Vault, for example by importing it from a machine that is signed in.
+            </p>
             <div class="flex justify-end gap-1.5 pt-1">
-              <button type="button" class="sy-btn sy-btn-sm" [disabled]="accounts.refreshing()" (click)="recheck()">
-                <app-icon name="refresh" [size]="12" />
-                {{ accounts.refreshing() ? 'Checking…' : "I've signed in, check again" }}
-              </button>
+              <button type="button" class="sy-btn sy-btn-sm" data-testid="relogin-cancel" (click)="cancel()">Close</button>
+              <button type="button" class="sy-btn sy-btn-sm sy-btn-primary" data-testid="relogin-retry" (click)="retry()">Try again</button>
             </div>
           }
         }
@@ -192,9 +192,11 @@ export class ReloginDialogComponent implements OnDestroy {
   readonly codeError = signal('');
   readonly errorMessage = signal('');
 
+  /** The machine running the sign-in, once the hub has picked one. */
+  readonly workerId = signal('');
   readonly hostName = computed(() => {
-    const r = this.svc.request();
-    return (r && this.fleet.workersById()[r.workerId]?.name) || 'its machine';
+    const id = this.workerId();
+    return (id && this.fleet.workersById()[id]?.name) || '';
   });
 
   private activeLoginId = '';
@@ -226,7 +228,7 @@ export class ReloginDialogComponent implements OnDestroy {
     effect(() => {
       const req = this.svc.request();
       if (!req) return;
-      const acct = this.accounts.byWorker()[req.workerId]?.find((a) => a.id === req.accountId);
+      const acct = this.accounts.find(req.accountId);
       if (acct && acct.auth?.state !== 'logged_out') {
         untracked(() => {
           this.activeLoginId = '';
@@ -248,15 +250,17 @@ export class ReloginDialogComponent implements OnDestroy {
     this.clearSensitiveState();
     this.errorMessage.set('');
     this.phase.set('starting');
+    this.workerId.set('');
 
     const loginId = makeLoginId();
     const sent = this.socket.startAgentLogin({
       login_id: loginId,
-      worker_id: req.workerId,
       account_id: req.accountId,
+      provider: req.provider,
+      profile_name: req.profileName,
     });
     if (!sent) {
-      this.enterFallback('Live connection is unavailable. Sign in manually below.');
+      this.enterFallback('The live connection to the hub is down.');
       return;
     }
     this.activeLoginId = loginId;
@@ -266,6 +270,7 @@ export class ReloginDialogComponent implements OnDestroy {
     if (!this.activeLoginId || ev.login_id !== this.activeLoginId) return;
     const req = this.svc.request();
     if (!req) return;
+    if (ev.worker_id) this.workerId.set(ev.worker_id);
 
     switch (ev.kind) {
       case 'url':
@@ -294,7 +299,7 @@ export class ReloginDialogComponent implements OnDestroy {
           this.svc.openHandover({
             ptyId: ev.pty_id,
             loginId,
-            workerId: req.workerId,
+            workerId: ev.worker_id || this.workerId(),
             accountId: req.accountId,
             label: req.label,
             message: ev.message,
@@ -307,7 +312,7 @@ export class ReloginDialogComponent implements OnDestroy {
       case 'done': {
         this.activeLoginId = '';
         this.clearSensitiveState();
-        const acct = this.accounts.find(req.workerId, req.accountId);
+        const acct = this.accounts.find(req.accountId);
         if (acct && acct.auth?.state !== 'logged_out') {
           this.activeReq = null;
           this.svc.request.set(null);
@@ -325,15 +330,15 @@ export class ReloginDialogComponent implements OnDestroy {
   }
 
   private async verifySignedIn(req: ReloginRequest): Promise<void> {
-    await this.accounts.refresh(req.workerId, req.accountId);
+    await this.accounts.refresh(req.accountId);
     if (this.svc.request() !== req) return;
-    const acct = this.accounts.find(req.workerId, req.accountId);
+    const acct = this.accounts.find(req.accountId);
     if (acct && acct.auth?.state !== 'logged_out') {
       this.activeReq = null;
       this.svc.request.set(null);
       return;
     }
-    this.enterFallback('Sign-in finished, but the account still appears signed out.');
+    this.enterFallback('Sign-in finished, but the subscription still appears signed out.');
   }
 
   submitCode(): void {
@@ -344,8 +349,6 @@ export class ReloginDialogComponent implements OnDestroy {
     this.codeError.set('');
     const sent = this.socket.submitAgentLoginCode({
       login_id: this.activeLoginId,
-      worker_id: req.workerId,
-      account_id: req.accountId,
       code,
     });
     this.codeInput.set('');
@@ -375,12 +378,13 @@ export class ReloginDialogComponent implements OnDestroy {
     this.svc.request.set(null);
   }
 
-  async recheck(): Promise<void> {
-    const r = this.svc.request();
-    if (!r) return;
-    await this.accounts.refresh(r.workerId, r.accountId);
-    const acct = this.accounts.find(r.workerId, r.accountId);
-    if (acct && acct.auth?.state !== 'logged_out') this.cancel();
+  /** Starts a new sign-in after one failed. */
+  retry(): void {
+    const req = this.svc.request();
+    if (!req) return;
+    this.cancelActiveLogin();
+    this.activeReq = req;
+    this.startLogin(req);
   }
 
   private enterFallback(message: string): void {
@@ -392,13 +396,8 @@ export class ReloginDialogComponent implements OnDestroy {
   private cancelActiveLogin(): void {
     if (!this.activeLoginId || !this.activeReq) return;
     const loginId = this.activeLoginId;
-    const req = this.activeReq;
     this.activeLoginId = '';
-    this.socket.cancelAgentLogin({
-      login_id: loginId,
-      worker_id: req.workerId,
-      account_id: req.accountId,
-    });
+    this.socket.cancelAgentLogin({ login_id: loginId });
   }
 
   private clearSensitiveState(): void {

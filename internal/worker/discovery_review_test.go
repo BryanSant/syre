@@ -276,7 +276,7 @@ func TestDisableAgentDiscoveryDaemonKeepsManagedSessions(t *testing.T) {
 	c.waitFor(t, 5*time.Second, "worker.hello", isType(protocol.MsgWorkerHello))
 
 	// Managed mock chat must continue to work normally.
-	c.send(t, protocol.MsgAgentChatOpen, "", protocol.AgentChatOpen{ChatID: "managed-1", Agent: "mock", AccountID: "mock", Cwd: t.TempDir()})
+	c.send(t, protocol.MsgAgentChatOpen, "", protocol.AgentChatOpen{ChatID: "managed-1", Agent: "mock", AccountID: "mock", Cwd: t.TempDir(), CredentialLease: &protocol.CredentialLease{ProfileID: "mock", Provider: "mock"}})
 	c.send(t, protocol.MsgAgentChatPrompt, "", protocol.AgentChatPrompt{ChatID: "managed-1", TurnID: "t1", Text: "hello"})
 
 	var sawExternal bool

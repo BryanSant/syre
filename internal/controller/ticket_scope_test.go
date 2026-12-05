@@ -74,6 +74,7 @@ func TestTicketRunOnLimitsDispatchAndJoinsTheChatScope(t *testing.T) {
 func TestTicketRunsOnlyWhereRunOnAllows(t *testing.T) {
 	t.Parallel()
 	cs, fws := scopeTestFleet(t)
+	cs.markChatCapable(t)
 	ctx := context.Background()
 	if err := cs.st.CreateProject(ctx, store.Project{Name: "RunOn"}); err != nil {
 		t.Fatal(err)

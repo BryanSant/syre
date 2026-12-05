@@ -96,7 +96,8 @@ type CredentialProvider interface {
 
 ### 3. Ephemeral Slot Injection & Durable Chat State (`syred`)
 
-`protocol.TaskStartPayload` and `protocol.AgentChatOpen` carry an optional `CredentialLease`:
+`protocol.TaskStartPayload` and `protocol.AgentChatOpen` always carry a `CredentialLease`. There is no fallback to a machine's own login: a run or chat whose agent has no usable subscription in the vault fails at dispatch ("no claude subscription in the credential vault").
+
 
 ```go
 type CredentialLease struct {
@@ -128,12 +129,24 @@ Extends `internal/worker/login` and `internal/controller/hub_login.go`:
 
 - **Central refresh (`internal/auth/refresher.go`):** A hub background ticker checks active profiles with `refresh_supported = 1` and `expires_at` within 15 minutes, acquires a per-profile mutex, runs `provider.Refresh()`, and persists the rotated bundle. If refresh returns invalid/revoked, the profile transitions to `status = 'expired'`.
 - **Least-loaded profile selection:** At dispatch, if a ticket/chat names a `credential_profile`, the hub leases that profile (if `active` and under `max_concurrent_slots`). Otherwise, it auto-selects the `active` profile matching `provider` with `active_slots < max_concurrent_slots` and the lowest `active_slots` (tie-broken by `updated_at` / name).
+- **Chats take no slot:** the hub re-leases a chat's subscription on every turn, so chat leases don't count against `max_concurrent_slots`; slots count ticket runs.
 - **Zero-token `429` / usage-cap failover:**
   - When a run fails with `ErrKindUsageLimit` or `ErrKindRateLimit` (already classified in `internal/worker/digest/classify.go` and `internal/worker/chat/`), the hub marks the leased profile `status = 'cooling_down'` with `cooldown_until` (using parsed `ResetsAt` or a 30-minute default) and `cooldown_reason`.
   - If another `active` sibling profile exists for the same provider (or a configured fallback provider), the hub immediately requeues the ticket onto a healthy profile—spending **0 Orchestrator tokens**.
   - When `cooldown_until` passes, the hub automatically transitions the profile back to `active`.
   - On `ErrKindAuth`, the hub marks the profile `expired` so it is not re-selected until re-authenticated.
 - **Orchestrator `set_policy` integration:** Extends `set_policy` (`internal/controller/policy_mcp.go`) so `provider.disable` with `scope: "credential"` (or `scope: "account"`) pauses/disables a vaulted profile until `until`, and `directive: "end"` re-enables it.
+
+### 6. Subscriptions as fleet accounts (keepers, `SYR-2Q6YJ`)
+
+Vaulted profiles are the fleet's only agent accounts. Each profile is one account (its id
+the profile id, its label the profile name), listed once however many machines can run it,
+and usable on every machine with its CLI installed.
+
+- **Keepers (`internal/controller/vault_keepers.go`):** for each profile that isn't disabled, the hub picks one connected machine with the CLI (the current keeper while it stays eligible; else the hub's own machine, then by name) and sends each machine the full set it keeps (`credential.keep`, probe leases that take no slot). Reassigned on worker connect/disconnect and on every vault change.
+- **Probing (`internal/worker/chat/accounts.go`):** the keeper writes each kept lease into a probe slot under `<state dir>/vault-keep/` (wiped at start and shutdown) and probes login, plan, models and usage on its usage schedule, reporting them in `agent.capabilities`. The hub accepts only accounts that machine keeps and stores one `agent_accounts` row per profile.
+- **Shared usage:** a chat on any other machine that sees usage sends `agent.usage.observed`; the hub forwards it to the keeper as `agent.usage.shared`, which takes it as a rider.
+- **Sign-in:** always vault onboarding, per profile (provider + profile name); the harvested login replaces the profile's bundle, keepers get the new lease, and the account turns healthy everywhere.
 
 ---
 

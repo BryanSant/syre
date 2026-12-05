@@ -59,6 +59,16 @@ type AgentLoginCallback struct {
 	CallbackURL string `json:"callback_url"`
 }
 
+// MsgCredentialKeep (hub -> worker) hands a worker the vaulted subscriptions it keeps:
+// it probes their login state and usage and reports them in agent.capabilities. The
+// list replaces whatever the worker kept before; every other probe slot is wiped.
+const MsgCredentialKeep = "credential.keep"
+
+// CredentialKeep is the full set of subscriptions one worker keeps.
+type CredentialKeep struct {
+	Leases []CredentialLease `json:"leases"`
+}
+
 // CredentialHarvestRequest asks a worker to harvest credentials for Provider from host home.
 type CredentialHarvestRequest struct {
 	RequestID string `json:"request_id"`

@@ -129,10 +129,6 @@ type WorkerConfig struct {
 	// relative to the session's repo (SYR-4HJ5Q). A project's own image wins.
 	ContainerImage string `toml:"container_image,omitempty"`
 	Containerfile  string `toml:"containerfile,omitempty"`
-	// Accounts are extra agent accounts (e.g. a second subscription of the same CLI) on
-	// top of each installed CLI's default account. See docs/design/agent-chat.md.
-	Accounts []AgentAccountConfig `toml:"accounts,omitempty"`
-
 	// Probes are capabilities this machine reports beyond the built-in tool list
 	// (SYR-M7F13): an SDK found by running a command (its version from a regex) or by
 	// a path that exists. A probe's name joins the machine's tools, so work can require
@@ -207,24 +203,6 @@ type SpoolConfig struct {
 // A browser holds only a window of it and pages the rest in as the user scrolls back.
 type ScrollbackConfig struct {
 	MaxMB int `toml:"max_mb,omitempty"`
-}
-
-// AgentAccountConfig is one extra agent account in syred's config:
-//
-//	[[accounts]]
-//	id = "claude2"
-//	agent = "claude"
-//	label = "Claude 2"
-//	token_file = "~/.claude2-oauth-token"  # read into the agent's token env var; must be 0600
-//	env = { CLAUDE_CONFIG_DIR = "~/.claude2" }
-//
-// Env values and the token never leave the worker.
-type AgentAccountConfig struct {
-	ID        string            `toml:"id,omitempty"`
-	Agent     string            `toml:"agent,omitempty"`
-	Label     string            `toml:"label,omitempty"`
-	Env       map[string]string `toml:"env,omitempty"`
-	TokenFile string            `toml:"token_file,omitempty"`
 }
 
 // DefaultControllerConfig returns sensible MVP defaults.

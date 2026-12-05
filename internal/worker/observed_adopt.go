@@ -284,11 +284,9 @@ func (d *Daemon) handleChatRelease(ctx context.Context, req protocol.AgentChatRe
 			obs.UnmarkManaged(req.Agent, req.AgentSessionID)
 		}
 	}
-	var acct chat.Account
+	acct := chat.Account{Agent: req.Agent}
 	if d.accounts != nil {
-		if a, err := d.accounts.Resolve(req.Agent, req.AccountID); err == nil {
-			acct = a
-		}
+		acct.Binary, _ = d.accounts.Binary(req.Agent)
 	}
 	res.CLICommand, res.Env = BuildCLIResumeHint(req.Agent, acct, req.AgentSessionID, req.Cwd)
 	res.OK = true
@@ -330,7 +328,7 @@ func BuildCLIResumeHint(agent string, acct chat.Account, sessionID, cwd string) 
 	}
 	var env map[string]string
 	var envParts []string
-	if !acct.IsDefault && len(acct.Env) > 0 {
+	if len(acct.Env) > 0 {
 		for _, k := range envKeys {
 			if v := strings.TrimSpace(acct.Env[k]); v != "" {
 				if env == nil {

@@ -95,33 +95,13 @@ func TestBuiltinFlowClaudePasteCodeAndIgnoresLocalhostShimURL(t *testing.T) {
 	expectEvent(t, events, protocol.LoginEventDone, 5*time.Second)
 }
 
-func TestBuiltinFlowCodexDeviceAuthAndIdentityCheck(t *testing.T) {
+func TestBuiltinFlowCodexDeviceAuth(t *testing.T) {
 	tests := []struct {
-		name          string
-		expectedEmail string
-		probeEmail    string
-		wantKind      string
-		wantErrSubstr string
+		name       string
+		probeEmail string
+		wantKind   string
 	}{
-		{
-			name:          "matching email succeeds",
-			expectedEmail: "alice@example.com",
-			probeEmail:    "ALICE@example.com",
-			wantKind:      protocol.LoginEventDone,
-		},
-		{
-			name:          "unknown expected email succeeds",
-			expectedEmail: "",
-			probeEmail:    "alice@example.com",
-			wantKind:      protocol.LoginEventDone,
-		},
-		{
-			name:          "mismatched email fails",
-			expectedEmail: "alice@example.com",
-			probeEmail:    "bob@example.com",
-			wantKind:      protocol.LoginEventError,
-			wantErrSubstr: "bob@example.com",
-		},
+		{name: "signed in", probeEmail: "alice@example.com", wantKind: protocol.LoginEventDone},
 	}
 
 	for _, tc := range tests {
@@ -134,7 +114,6 @@ func TestBuiltinFlowCodexDeviceAuthAndIdentityCheck(t *testing.T) {
 				ResolveAccount: func(id string) (chat.Account, error) {
 					return chat.Account{ID: id, Agent: "codex", Binary: "/usr/local/bin/codex"}, nil
 				},
-				ExpectedEmail: func(string) string { return tc.expectedEmail },
 				StartPty: func(_ context.Context, spec LaunchSpec) (Pty, error) {
 					gotSpec = spec
 					return fp, nil
@@ -173,10 +152,7 @@ func TestBuiltinFlowCodexDeviceAuthAndIdentityCheck(t *testing.T) {
 			fp.Emit([]byte("Successfully logged in\r\n"))
 			fp.Exit()
 
-			finalEv := expectEvent(t, events, tc.wantKind, 5*time.Second)
-			if tc.wantErrSubstr != "" && !strings.Contains(finalEv.Message, tc.wantErrSubstr) {
-				t.Fatalf("error message = %q, want substring %q", finalEv.Message, tc.wantErrSubstr)
-			}
+			expectEvent(t, events, tc.wantKind, 5*time.Second)
 		})
 	}
 }

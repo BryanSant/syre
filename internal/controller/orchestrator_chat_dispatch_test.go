@@ -17,12 +17,9 @@ func TestOrchestratorDispatchUsesStructuredAgentChatAndRespectsControlHold(t *te
 	info := testWorkerInfo("w-chat-1", "box1")
 	info.Agents = []string{"claude", "shell"}
 	info.ChatAgents = []string{"claude"}
+	addAccountProfiles(t, cs.h, claudeAccount("claude", true))
 	w := cs.connectWorker(t, info, nil, "w-chat-1")
-	w.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{claudeAccount("claude", true)}})
-	waitFor(t, 3*time.Second, "accounts stored", func() bool {
-		recs, _ := cs.st.ListAgentAccounts(ctx, "w-chat-1")
-		return len(recs) == 1
-	})
+	reportKept(t, cs.h, w, "w-chat-1", claudeAccount("claude", true))
 
 	execCtx := withChatOrigin(withCause(ctx, store.Cause{Actor: store.ActorOrchestrator, ActorID: "c-exec-root"}), "c-exec-root", true)
 	res, err := cs.svc.DispatchTask(execCtx, DispatchRequest{
@@ -121,24 +118,18 @@ func TestOrchestratorDispatchInheritsParentFullAccessAndRespectsSandbox(t *testi
 		},
 		DefaultApproval: protocol.ApprovalModeAuto,
 	}
+	addAccountProfiles(t, cs.h, agyAcct)
 	infoFull := testWorkerInfo("w-full-exec", "full-box")
 	infoFull.Agents = []string{"agy"}
 	infoFull.ChatAgents = []string{"agy"}
 	wFull := cs.connectWorker(t, infoFull, nil, "w-full-exec")
-	wFull.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{agyAcct}})
+	reportKept(t, cs.h, wFull, "w-full-exec", agyAcct)
 
 	infoSand := testWorkerInfo("w-sand-exec", "sand-box")
 	infoSand.Agents = []string{"agy"}
 	infoSand.ChatAgents = []string{"agy"}
 	infoSand.PermissionMode = protocol.PermissionSandboxed
 	wSand := cs.connectWorker(t, infoSand, nil, "w-sand-exec")
-	wSand.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{agyAcct}})
-
-	waitFor(t, 3*time.Second, "accounts stored", func() bool {
-		a, _ := cs.st.ListAgentAccounts(ctx, "w-full-exec")
-		b, _ := cs.st.ListAgentAccounts(ctx, "w-sand-exec")
-		return len(a) == 1 && len(b) == 1
-	})
 
 	// Create parent Orchestrator chat explicitly set to Full access.
 	now := time.Now().UTC()

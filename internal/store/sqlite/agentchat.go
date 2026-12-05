@@ -379,28 +379,21 @@ func foldDeltas(ctx context.Context, tx *sql.Tx, chatID, turnID, deltaKind, into
 	return err
 }
 
-// UpsertAgentAccount inserts or replaces one worker account.
+// UpsertAgentAccount inserts or replaces a subscription's last probe.
 func (s *SQLiteStore) UpsertAgentAccount(ctx context.Context, a store.AgentAccountRecord) error {
 	if a.UpdatedAt.IsZero() {
 		a.UpdatedAt = time.Now().UTC()
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO agent_accounts (worker_id, account_id, json, updated_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT(worker_id, account_id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
-	`, a.WorkerID, a.AccountID, a.JSON, formatTime(a.UpdatedAt))
+		INSERT INTO agent_accounts (account_id, worker_id, json, updated_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT(account_id) DO UPDATE SET worker_id = excluded.worker_id, json = excluded.json, updated_at = excluded.updated_at
+	`, a.AccountID, a.WorkerID, a.JSON, formatTime(a.UpdatedAt))
 	return err
 }
 
-// ListAgentAccounts lists one worker's accounts, or all of them when workerID is "".
-func (s *SQLiteStore) ListAgentAccounts(ctx context.Context, workerID string) ([]store.AgentAccountRecord, error) {
-	q := `SELECT worker_id, account_id, json, updated_at FROM agent_accounts`
-	var args []any
-	if workerID != "" {
-		q += ` WHERE worker_id = ?`
-		args = append(args, workerID)
-	}
-	q += ` ORDER BY worker_id, account_id`
-	rows, err := s.db.QueryContext(ctx, q, args...)
+// ListAgentAccounts lists every subscription's last probe.
+func (s *SQLiteStore) ListAgentAccounts(ctx context.Context) ([]store.AgentAccountRecord, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT worker_id, account_id, json, updated_at FROM agent_accounts ORDER BY account_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -416,18 +409,6 @@ func (s *SQLiteStore) ListAgentAccounts(ctx context.Context, workerID string) ([
 		out = append(out, a)
 	}
 	return out, rows.Err()
-}
-
-// DeleteAgentAccounts removes every account of a worker.
-func (s *SQLiteStore) DeleteAgentAccounts(ctx context.Context, workerID string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM agent_accounts WHERE worker_id = ?`, workerID)
-	return err
-}
-
-// DeleteAgentAccount removes one account of a worker.
-func (s *SQLiteStore) DeleteAgentAccount(ctx context.Context, workerID, accountID string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM agent_accounts WHERE worker_id = ? AND account_id = ?`, workerID, accountID)
-	return err
 }
 
 // UpsertChatToolDetail merges a tool call's detail into its row, within the chat's

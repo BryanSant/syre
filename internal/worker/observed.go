@@ -40,10 +40,6 @@ type observedSessions struct {
 	managed *observe.ManagedSet
 	emit    func(protocol.ExternalSessionPayload)
 	now     func() time.Time
-	// onUsage and onActive are observedConfig.OnUsage and OnActive.
-	onUsage  func(accountID string, usage []protocol.AgentRateLimit)
-	onActive func(accountID string)
-
 	sources []observe.Source
 	// claudeDirs lists claude's config dirs (sourcedAgents: claude has a source when any
 	// exists).
@@ -107,17 +103,10 @@ type observedConfig struct {
 	// Grace overrides observe.DefaultGrace (tests).
 	Grace time.Duration
 	Now   func() time.Time
-	// OnUsage receives the subscription windows a session's records report (codex's
-	// token_count, claude's limit hits), by account id; OnActive is told an account's
-	// agent is at work in a session whose records just reported none (SYR-GXZ68,
-	// SYR-3GQ0B, SYR-MTW39). Both are called without locks held; nil: ignored.
-	OnUsage  func(accountID string, usage []protocol.AgentRateLimit)
-	OnActive func(accountID string)
 }
 
 func newObservedSessions(cfg observedConfig, emit func(protocol.ExternalSessionPayload)) *observedSessions {
-	o := &observedSessions{managed: &observe.ManagedSet{}, emit: emit, now: cfg.Now, st: map[string]*observedState{},
-		onUsage: cfg.OnUsage, onActive: cfg.OnActive}
+	o := &observedSessions{managed: &observe.ManagedSet{}, emit: emit, now: cfg.Now, st: map[string]*observedState{}}
 	if o.now == nil {
 		o.now = time.Now
 	}
@@ -299,7 +288,6 @@ func (o *observedSessions) handle(u observe.Update) {
 	}
 	p := &st.p
 	p.ChangedFiles = nil
-	var usage []protocol.AgentRateLimit
 	if s.Cwd != "" && s.Cwd != p.Cwd {
 		p.Cwd = s.Cwd
 		p.Branch = quickGitBranch(context.Background(), s.Cwd)
@@ -315,10 +303,6 @@ func (o *observedSessions) handle(u observe.Update) {
 			p.Model = ev.Model
 		}
 		switch ev.Kind {
-		case protocol.EventRateLimit:
-			if ev.RateLimit != nil {
-				usage = append(usage, *ev.RateLimit)
-			}
 		case protocol.EventStatus:
 			st.recStatus, st.recWaiting = ev.Status, ev.Text
 		case protocol.EventTitle:
@@ -401,17 +385,9 @@ func (o *observedSessions) handle(u observe.Update) {
 	// A session first seen already finished is history: nothing to show.
 	quiet := !st.emitted && done
 	st.emitted = true
-	account := p.Account
-	active := !done && now.Sub(st.lastWrite) < observedStaleWorking
 	o.mu.Unlock()
 	if !quiet {
 		o.emit(out)
-	}
-	switch {
-	case len(usage) > 0 && o.onUsage != nil:
-		o.onUsage(account, usage)
-	case active && o.onActive != nil:
-		o.onActive(account)
 	}
 }
 
@@ -530,11 +506,10 @@ func firstLine(s string, max int) string {
 // developer's real claude sessions.
 var observedClaudeDirs = claudeConfigDirs
 
-// claudeConfigDirs lists the config dir of every claude account: each extra account's
-// CLAUDE_CONFIG_DIR (~/.claude2), then the default account's (syred's own
-// CLAUDE_CONFIG_DIR, if set), ~/.claude, where a claude started in a plain terminal
-// keeps its sessions, and any other ~/.claude<N> with sessions in it.
-func claudeConfigDirs(accounts *chat.AccountRegistry) []observe.ClaudeDir {
+// claudeConfigDirs lists the host's claude config dirs (host observation, independent of
+// the credential vault): syred's own CLAUDE_CONFIG_DIR, if set, ~/.claude, where a claude
+// started in a plain terminal keeps its sessions, and any ~/.claude<N> with sessions in it.
+func claudeConfigDirs() []observe.ClaudeDir {
 	home, _ := os.UserHomeDir()
 	var out []observe.ClaudeDir
 	seen := map[string]bool{}
@@ -552,19 +527,10 @@ func claudeConfigDirs(accounts *chat.AccountRegistry) []observe.ClaudeDir {
 		seen[dir] = true
 		out = append(out, observe.ClaudeDir{Account: account, Dir: dir})
 	}
-	if accounts != nil {
-		for _, e := range accounts.List() {
-			if e.Agent == "claude" && !e.IsDefault {
-				add(e.ID, e.Env["CLAUDE_CONFIG_DIR"])
-			}
-		}
-	}
 	add("", os.Getenv("CLAUDE_CONFIG_DIR"))
 	if home != "" {
 		add("", filepath.Join(home, ".claude"))
-		// ~/.claude2 and the like: accounts the registry may not know (Windows .cmd
-		// wrappers aren't imported, a CLAUDE_CONFIG_DIR set by hand), named like the
-		// wrapper ids.
+		// ~/.claude2 and the like: logins kept apart by hand, named after the dir.
 		matches, _ := filepath.Glob(filepath.Join(home, ".claude[0-9]*"))
 		for _, m := range matches {
 			name := filepath.Base(m)[1:]
@@ -579,10 +545,9 @@ func claudeConfigDirs(accounts *chat.AccountRegistry) []observe.ClaudeDir {
 // observedCodexDirs is replaced by tests, as observedClaudeDirs.
 var observedCodexDirs = codexHomes
 
-// codexHomes lists the home of every codex account with sessions in it: each extra
-// account's CODEX_HOME (~/.codex2), syred's own CODEX_HOME, ~/.codex, and any other
-// ~/.codex<N>.
-func codexHomes(accounts *chat.AccountRegistry) []observe.CodexDir {
+// codexHomes lists the host's codex homes with sessions in it: syred's own CODEX_HOME,
+// ~/.codex, and any ~/.codex<N>.
+func codexHomes() []observe.CodexDir {
 	home, _ := os.UserHomeDir()
 	var out []observe.CodexDir
 	seen := map[string]bool{}
@@ -599,13 +564,6 @@ func codexHomes(accounts *chat.AccountRegistry) []observe.CodexDir {
 		}
 		seen[dir] = true
 		out = append(out, observe.CodexDir{Account: account, Dir: dir})
-	}
-	if accounts != nil {
-		for _, e := range accounts.List() {
-			if e.Agent == "codex" && !e.IsDefault {
-				add(e.ID, e.Env["CODEX_HOME"])
-			}
-		}
 	}
 	add("", os.Getenv("CODEX_HOME"))
 	if home != "" {
@@ -624,9 +582,9 @@ func codexHomes(accounts *chat.AccountRegistry) []observe.CodexDir {
 // observedMuseDirs is replaced by tests, as observedClaudeDirs.
 var observedMuseDirs = museHomes
 
-// museHomes lists the data folder of every muse account with sessions in it: each extra
-// account's XDG_DATA_HOME/muse, syred's own XDG_DATA_HOME/muse, and ~/.local/share/muse.
-func museHomes(accounts *chat.AccountRegistry) []observe.MuseDir {
+// museHomes lists the host's muse data folders with sessions in them: syred's own
+// XDG_DATA_HOME/muse and ~/.local/share/muse.
+func museHomes() []observe.MuseDir {
 	home, _ := os.UserHomeDir()
 	var out []observe.MuseDir
 	seen := map[string]bool{}
@@ -650,13 +608,6 @@ func museHomes(accounts *chat.AccountRegistry) []observe.MuseDir {
 		}
 		return filepath.Join(xdg, "muse")
 	}
-	if accounts != nil {
-		for _, e := range accounts.List() {
-			if e.Agent == "muse" && !e.IsDefault {
-				add(e.ID, data(e.Env["XDG_DATA_HOME"]))
-			}
-		}
-	}
 	add("", data(os.Getenv("XDG_DATA_HOME")))
 	if home != "" {
 		add("", filepath.Join(home, ".local", "share", "muse"))
@@ -667,9 +618,9 @@ func museHomes(accounts *chat.AccountRegistry) []observe.MuseDir {
 // observedGrokDirs is replaced by tests, as observedClaudeDirs.
 var observedGrokDirs = grokHomes
 
-// grokHomes lists the home of every grok account with sessions in it: each extra
-// account's GROK_HOME, syred's own GROK_HOME, and ~/.grok.
-func grokHomes(accounts *chat.AccountRegistry) []observe.GrokDir {
+// grokHomes lists the host's grok homes with sessions in them: syred's own GROK_HOME
+// and ~/.grok.
+func grokHomes() []observe.GrokDir {
 	home, _ := os.UserHomeDir()
 	var out []observe.GrokDir
 	seen := map[string]bool{}
@@ -687,13 +638,6 @@ func grokHomes(accounts *chat.AccountRegistry) []observe.GrokDir {
 		seen[dir] = true
 		out = append(out, observe.GrokDir{Account: account, Dir: dir})
 	}
-	if accounts != nil {
-		for _, e := range accounts.List() {
-			if e.Agent == "grok" && !e.IsDefault {
-				add(e.ID, e.Env["GROK_HOME"])
-			}
-		}
-	}
 	add("", os.Getenv("GROK_HOME"))
 	if home != "" {
 		add("", filepath.Join(home, ".grok"))
@@ -704,9 +648,9 @@ func grokHomes(accounts *chat.AccountRegistry) []observe.GrokDir {
 // observedCopilotDirs is replaced by tests, as observedClaudeDirs.
 var observedCopilotDirs = copilotHomes
 
-// copilotHomes lists the home of every copilot account with sessions in it: each extra
-// account's COPILOT_HOME, syred's own COPILOT_HOME, and ~/.copilot.
-func copilotHomes(accounts *chat.AccountRegistry) []observe.CopilotDir {
+// copilotHomes lists the host's copilot homes with sessions in them: syred's own
+// COPILOT_HOME and ~/.copilot.
+func copilotHomes() []observe.CopilotDir {
 	home, _ := os.UserHomeDir()
 	var out []observe.CopilotDir
 	seen := map[string]bool{}
@@ -724,13 +668,6 @@ func copilotHomes(accounts *chat.AccountRegistry) []observe.CopilotDir {
 		seen[dir] = true
 		out = append(out, observe.CopilotDir{Account: account, Dir: dir})
 	}
-	if accounts != nil {
-		for _, e := range accounts.List() {
-			if e.Agent == "copilot" && !e.IsDefault {
-				add(e.ID, e.Env["COPILOT_HOME"])
-			}
-		}
-	}
 	add("", os.Getenv("COPILOT_HOME"))
 	if home != "" {
 		add("", filepath.Join(home, ".copilot"))
@@ -744,10 +681,9 @@ func osProcTable() observe.CodexProcs { return shells.OSSource() }
 // observedAgyDirs is replaced by tests, as observedClaudeDirs.
 var observedAgyDirs = agyHomes
 
-// agyHomes lists the data dir of every agy account with conversations in it:
-// <HOME>/.gemini/antigravity-cli for each extra account with its own HOME, and syred's
-// own. agy has no config-dir variable of its own.
-func agyHomes(accounts *chat.AccountRegistry) []observe.AgyDir {
+// agyHomes lists the host's agy data dir with conversations in it:
+// <HOME>/.gemini/antigravity-cli. agy has no config-dir variable of its own.
+func agyHomes() []observe.AgyDir {
 	home, _ := os.UserHomeDir()
 	var out []observe.AgyDir
 	seen := map[string]bool{}
@@ -761,13 +697,6 @@ func agyHomes(accounts *chat.AccountRegistry) []observe.AgyDir {
 		}
 		seen[dir] = true
 		out = append(out, observe.AgyDir{Account: account, Dir: dir})
-	}
-	if accounts != nil {
-		for _, e := range accounts.List() {
-			if e.Agent == "agy" && !e.IsDefault {
-				add(e.ID, e.Env["HOME"])
-			}
-		}
 	}
 	add("", home)
 	return out

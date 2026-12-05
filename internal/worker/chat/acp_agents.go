@@ -1,7 +1,7 @@
 package chat
 
-// Per-agent adapters for the ACP engine: launch argv, approval-mode mapping, relogin
-// commands, model fallbacks and the session files a probe leaves behind.
+// Per-agent adapters for the ACP engine: launch argv, approval-mode mapping,
+// model fallbacks and the session files a probe leaves behind.
 //
 // Verified on macOS (2026-11-23) against grok 1.0.92, agy 1.5.14 and copilot 1.0.114
 // with initialize + session/new + set_mode/set_model/set_config_option/session/close (no
@@ -61,11 +61,6 @@ type acpAdapter struct {
 	sessionMeta func(approval string) map[string]any
 	// FallbackModels is used when session/new lists no models.
 	FallbackModels []protocol.AgentModel
-	// relogin is the fix for a logged-out account (bin = the account's binary name).
-	relogin        func(bin string, init *acpInitResult) string
-	ReloginNote    string
-	ReloginURL     string
-	ReloginEnvKeys []string
 	UsageNote      string
 	// sessionPaths lists the files a session with this id/cwd leaves in the CLI's home.
 	sessionPaths func(home string, env map[string]string, sessionID, cwd string) []string
@@ -197,10 +192,7 @@ var grokAdapter = &acpAdapter{
 			return map[string]any{"yoloMode": false, "autoMode": true}
 		}
 	},
-	relogin:        func(bin string, _ *acpInitResult) string { return bin + " login" },
-	ReloginNote:    "On a host without a browser run `grok login --device-auth`.",
-	ReloginEnvKeys: []string{"GROK_HOME"},
-	usage:          grokUsage,
+	usage: grokUsage,
 	sessionPaths: func(home string, env map[string]string, id, cwd string) []string {
 		root := env["GROK_HOME"]
 		if root == "" {
@@ -308,9 +300,7 @@ var agyAdapter = &acpAdapter{
 		}
 		return []string{"acp"}
 	},
-	relogin:     func(bin string, _ *acpInitResult) string { return bin + " acp --login" },
-	ReloginNote: "Or run `agy` and use /login. The Google login is a per-user Keychain item.",
-	usage:       agyUsage,
+	usage: agyUsage,
 	sessionPaths: func(home string, _ map[string]string, id, _ string) []string {
 		base := filepath.Join(home, ".gemini", "antigravity-cli")
 		db := filepath.Join(base, "conversations", id+".db")
@@ -370,18 +360,6 @@ var copilotAdapter = &acpAdapter{
 		ID: "auto", DisplayName: "Auto", IsDefault: true,
 		Description: "Copilot picks the model (the CLI lists no models headlessly).",
 	}},
-	relogin: func(bin string, init *acpInitResult) string {
-		if init != nil {
-			for _, m := range init.AuthMethods {
-				if cmd, ok := m.terminalAuth(); ok {
-					return cmd
-				}
-			}
-		}
-		return bin + " login"
-	},
-	ReloginNote:    "Copilot also uses the GitHub CLI login (gh auth login) or COPILOT_GITHUB_TOKEN.",
-	ReloginEnvKeys: []string{"COPILOT_HOME", "GH_CONFIG_DIR", "GH_HOST", "COPILOT_GH_HOST"},
 	sessionPaths: func(home string, env map[string]string, id, _ string) []string {
 		root := env["COPILOT_HOME"]
 		if root == "" {
@@ -434,12 +412,9 @@ var museAdapter = &acpAdapter{
 	// --trust-workspace is required for muse acp to start session/new mcpServers (such as
 	// Syre's ask_user and orchestrator tools) in workspaces the user has not previously trusted
 	// in the TUI; sandbox and approval rules stay on and trust is not persisted.
-	argv:           func(acpLaunch) []string { return []string{"acp", "--trust-workspace"} },
-	relogin:        func(bin string, _ *acpInitResult) string { return bin + " login" },
-	ReloginNote:    "Muse signs in with a code approved in the browser; META_API_KEY overrides the login.",
-	ReloginEnvKeys: []string{"MUSE_AUTH_PATH"},
-	usage:          museUsage,
-	statusCheck:    museStatus,
+	argv:        func(acpLaunch) []string { return []string{"acp", "--trust-workspace"} },
+	usage:       museUsage,
+	statusCheck: museStatus,
 	sessionPaths: func(home string, env map[string]string, id, _ string) []string {
 		root := filepath.Join(home, ".local", "share", "muse")
 		if x := env["XDG_DATA_HOME"]; x != "" {
@@ -548,31 +523,6 @@ func (a *acpAdapter) removeSessionFiles(acct Account, sessionID, cwd string) []s
 		}
 	}
 	return removed
-}
-
-// reloginFor builds the AgentRelogin for an account.
-func (a *acpAdapter) reloginFor(acct Account, init *acpInitResult) *protocol.AgentRelogin {
-	bin := a.DefaultBinary
-	if acct.Binary != "" {
-		bin = filepath.Base(acct.Binary)
-		bin = strings.TrimSuffix(bin, filepath.Ext(bin))
-	}
-	r := &protocol.AgentRelogin{Command: a.relogin(bin, init), Note: a.ReloginNote, URL: a.ReloginURL}
-	for _, k := range a.ReloginEnvKeys {
-		if v, ok := acct.Env[k]; ok && v != "" {
-			if r.Env == nil {
-				r.Env = map[string]string{}
-			}
-			r.Env[k] = v
-		}
-	}
-	if v, ok := acct.Env["HOME"]; ok && v != "" {
-		if r.Env == nil {
-			r.Env = map[string]string{}
-		}
-		r.Env["HOME"] = v
-	}
-	return r
 }
 
 func (a *acpAdapter) String() string { return fmt.Sprintf("acp(%s)", a.Agent) }

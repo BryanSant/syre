@@ -374,13 +374,18 @@ describe('AgentChatStore', () => {
     const ws = connect();
     await vi.runAllTimersAsync();
     const accounts = TestBed.inject(AgentAccountsStore);
-    expect(accounts.accountsFor(FIXTURE_WORKER_ID).map((a) => a.id)).toEqual(['claude']);
+    expect(accounts.accounts().map((a) => a.id)).toEqual(['claude']);
+    // The push carries the fleet's whole subscription list, which replaces the old one.
     ws.receiveJSON('fleet.update', {
       kind: CHAT_PROTOCOL.fleetAccountsKind,
-      worker_id: 'w2',
-      accounts: [claudeAccount({ id: 'claude2', label: 'Claude 2', is_default: false })],
+      accounts: [
+        { ...claudeAccount({ id: 'claude2', label: 'Claude 2', is_default: false }), worker_id: 'w2' },
+        { ...claudeAccount(), worker_id: FIXTURE_WORKER_ID },
+      ],
     });
-    expect(accounts.accountsFor('w2').map((a) => a.label)).toEqual(['Claude 2']);
+    // Sorted: the agent's default first.
+    expect(accounts.accounts().map((a) => a.label)).toEqual(['Claude', 'Claude 2']);
+    expect(accounts.find('claude2')?.worker_id).toBe('w2');
   });
 
   describe('live chat list (fleet.update chat_session)', () => {

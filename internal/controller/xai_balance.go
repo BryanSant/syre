@@ -53,8 +53,6 @@ type xaiBalances struct {
 	m  map[string]*xaiBalance
 }
 
-func xaiAccountKey(workerID, accountID string) string { return workerID + "/" + accountID }
-
 // SetSecretBox gives the hub the box that seals per-account secrets and starts the
 // centralized Credential Vault OAuth refresher loop.
 func (h *Hub) SetSecretBox(b *secrets.Box) {
@@ -62,7 +60,7 @@ func (h *Hub) SetSecretBox(b *secrets.Box) {
 	h.startCredentialRefresher()
 }
 
-func (h *Hub) xaiCreds(ctx context.Context, workerID, accountID string) (xaiCreds, bool) {
+func (h *Hub) xaiCreds(ctx context.Context, accountID string) (xaiCreds, bool) {
 	if h.secretBox == nil {
 		return xaiCreds{}, false
 	}
@@ -70,7 +68,7 @@ func (h *Hub) xaiCreds(ctx context.Context, workerID, accountID string) (xaiCred
 	if err != nil {
 		return xaiCreds{}, false
 	}
-	raw := strings.TrimSpace(all[xaiSettingPrefix+xaiAccountKey(workerID, accountID)])
+	raw := strings.TrimSpace(all[xaiSettingPrefix+accountID])
 	if raw == "" {
 		return xaiCreds{}, false
 	}
@@ -85,7 +83,7 @@ func (h *Hub) xaiCreds(ctx context.Context, workerID, accountID string) (xaiCred
 	return c, true
 }
 
-func (h *Hub) putXAICreds(ctx context.Context, workerID, accountID string, c xaiCreds) error {
+func (h *Hub) putXAICreds(ctx context.Context, accountID string, c xaiCreds) error {
 	if h.secretBox == nil {
 		return errors.New("no secret box configured")
 	}
@@ -97,18 +95,18 @@ func (h *Hub) putXAICreds(ctx context.Context, workerID, accountID string, c xai
 	if err != nil {
 		return fmt.Errorf("encrypt management key: %w", err)
 	}
-	return h.store.SetSettings(ctx, map[string]string{xaiSettingPrefix + xaiAccountKey(workerID, accountID): sealed})
+	return h.store.SetSettings(ctx, map[string]string{xaiSettingPrefix + accountID: sealed})
 }
 
-func (h *Hub) forgetXAIBalance(workerID, accountID string) {
+func (h *Hub) forgetXAIBalance(accountID string) {
 	h.xai.mu.Lock()
-	delete(h.xai.m, xaiAccountKey(workerID, accountID))
+	delete(h.xai.m, accountID)
 	h.xai.mu.Unlock()
 }
 
-func (h *Hub) deleteXAICreds(ctx context.Context, workerID, accountID string) error {
-	h.forgetXAIBalance(workerID, accountID)
-	return h.store.SetSettings(ctx, map[string]string{xaiSettingPrefix + xaiAccountKey(workerID, accountID): ""})
+func (h *Hub) deleteXAICreds(ctx context.Context, accountID string) error {
+	h.forgetXAIBalance(accountID)
+	return h.store.SetSettings(ctx, map[string]string{xaiSettingPrefix + accountID: ""})
 }
 
 // xaiPrepaidCents reads the team's prepaid credit left, in USD cents. xAI's total.val
@@ -161,12 +159,12 @@ func xaiPrepaidCents(ctx context.Context, client *http.Client, base string, c xa
 // refreshXAIBalance reads the balance of one account that has a management key, unless
 // the last attempt is younger than xaiBalanceTTL (force skips that). It reports whether
 // what the account shows changed.
-func (h *Hub) refreshXAIBalance(ctx context.Context, workerID, accountID string, force bool) bool {
-	c, ok := h.xaiCreds(ctx, workerID, accountID)
+func (h *Hub) refreshXAIBalance(ctx context.Context, accountID string, force bool) bool {
+	c, ok := h.xaiCreds(ctx, accountID)
 	if !ok {
 		return false
 	}
-	key := xaiAccountKey(workerID, accountID)
+	key := accountID
 	h.xai.mu.Lock()
 	if h.xai.m == nil {
 		h.xai.m = map[string]*xaiBalance{}
@@ -197,7 +195,7 @@ func (h *Hub) refreshXAIBalance(ctx context.Context, workerID, accountID string,
 	if err != nil {
 		changed := ent.err != err.Error()
 		ent.err = err.Error()
-		h.logger.Warn("xAI prepaid balance unavailable", "worker_id", workerID, "account_id", accountID, "reason", ent.err)
+		h.logger.Warn("xAI prepaid balance unavailable", "account_id", accountID, "reason", ent.err)
 		return changed
 	}
 	changed := ent.at.IsZero() || ent.cents != cents || ent.err != ""
@@ -206,10 +204,10 @@ func (h *Hub) refreshXAIBalance(ctx context.Context, workerID, accountID string,
 }
 
 // refreshXAIBalances refreshes the Grok accounts among accts and reports a change.
-func (h *Hub) refreshXAIBalances(ctx context.Context, workerID string, accts []protocol.AgentAccount) bool {
+func (h *Hub) refreshXAIBalances(ctx context.Context, accts []protocol.AgentAccount) bool {
 	changed := false
 	for _, a := range accts {
-		if a.Agent == "grok" && h.refreshXAIBalance(ctx, workerID, a.ID, false) {
+		if a.Agent == "grok" && h.refreshXAIBalance(ctx, a.ID, false) {
 			changed = true
 		}
 	}
@@ -231,13 +229,13 @@ func (h *Hub) applyXAIBalance(ctx context.Context, v *AgentAccountView) {
 	if v.Agent != "grok" {
 		return
 	}
-	if _, ok := h.xaiCreds(ctx, v.WorkerID, v.ID); !ok {
+	if _, ok := h.xaiCreds(ctx, v.ID); !ok {
 		return
 	}
 	v.XAIManagementKey = true
 	h.xai.mu.Lock()
 	var cp xaiBalance
-	if ent := h.xai.m[xaiAccountKey(v.WorkerID, v.ID)]; ent != nil {
+	if ent := h.xai.m[v.ID]; ent != nil {
 		cp = *ent
 	}
 	h.xai.mu.Unlock()
@@ -249,30 +247,29 @@ func (h *Hub) applyXAIBalance(ctx context.Context, v *AgentAccountView) {
 	}
 }
 
-func (h *Hub) isGrokAccount(ctx context.Context, workerID, accountID string) bool {
-	if workerID == "" || accountID == "" {
+func (h *Hub) isGrokAccount(ctx context.Context, accountID string) bool {
+	if accountID == "" {
 		return false
 	}
-	for _, a := range h.workerAccounts(ctx, workerID) {
-		if a.ID == accountID {
-			return a.Agent == "grok"
-		}
-	}
-	return false
+	p, err := h.store.GetCredentialProfile(ctx, accountID)
+	return err == nil && p.ID == accountID && p.Provider == "grok"
 }
 
-func (h *Hub) broadcastAccounts(ctx context.Context, workerID string) {
-	views, _ := h.agentAccountViews(ctx, workerID)
-	h.broadcastJSON(protocol.MsgFleetUpdate, protocol.FleetUpdatePayload{Kind: "agent_accounts", WorkerID: workerID, Accounts: views})
+// broadcastAccounts pushes the fleet's whole account list to browsers.
+func (h *Hub) broadcastAccounts(ctx context.Context) {
+	views, err := h.agentAccountViews(ctx)
+	if err != nil {
+		return
+	}
+	h.broadcastJSON(protocol.MsgFleetUpdate, protocol.FleetUpdatePayload{Kind: "agent_accounts", Accounts: views})
 }
 
 // --- API ----------------------------------------------------------------------------
 
 // handlePutXAIManagementKey serves PUT /api/agents/accounts/xai-management-key
-// {worker_id, account_id, team_id, management_key}. The key is write-only.
+// {account_id, team_id, management_key}. The key is write-only.
 func (s *Server) handlePutXAIManagementKey(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		WorkerID      string `json:"worker_id"`
 		AccountID     string `json:"account_id"`
 		TeamID        string `json:"team_id"`
 		ManagementKey string `json:"management_key"`
@@ -280,9 +277,9 @@ func (s *Server) handlePutXAIManagementKey(w http.ResponseWriter, r *http.Reques
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	workerID, accountID := strings.TrimSpace(body.WorkerID), strings.TrimSpace(body.AccountID)
+	accountID := strings.TrimSpace(body.AccountID)
 	teamID, key := strings.TrimSpace(body.TeamID), strings.TrimSpace(body.ManagementKey)
-	if !s.hub.isGrokAccount(r.Context(), workerID, accountID) {
+	if !s.hub.isGrokAccount(r.Context(), accountID) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such Grok account"})
 		return
 	}
@@ -294,39 +291,38 @@ func (s *Server) handlePutXAIManagementKey(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "team_id is required (letters, digits, - and _)"})
 		return
 	}
-	if err := s.hub.putXAICreds(r.Context(), workerID, accountID, xaiCreds{TeamID: teamID, Key: key}); err != nil {
+	if err := s.hub.putXAICreds(r.Context(), accountID, xaiCreds{TeamID: teamID, Key: key}); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to store management key"})
 		return
 	}
-	s.hub.forgetXAIBalance(workerID, accountID)
+	s.hub.forgetXAIBalance(accountID)
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
 		Action:   AuditXAIKeySet,
 		Message:  "Stored xAI management key for Grok account " + accountID,
-		MetaJSON: auditMeta(map[string]any{"worker_id": workerID, "account_id": accountID}),
+		MetaJSON: auditMeta(map[string]any{"account_id": accountID}),
 	})
-	s.hub.refreshXAIBalance(r.Context(), workerID, accountID, true)
-	s.hub.broadcastAccounts(r.Context(), workerID)
+	s.hub.refreshXAIBalance(r.Context(), accountID, true)
+	s.hub.broadcastAccounts(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "configured": true})
 }
 
 // handleDeleteXAIManagementKey serves DELETE /api/agents/accounts/xai-management-key
-// ?worker_id=&account_id=.
+// ?account_id=.
 func (s *Server) handleDeleteXAIManagementKey(w http.ResponseWriter, r *http.Request) {
-	workerID := strings.TrimSpace(r.URL.Query().Get("worker_id"))
 	accountID := strings.TrimSpace(r.URL.Query().Get("account_id"))
-	if workerID == "" || accountID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "worker_id and account_id are required"})
+	if accountID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "account_id is required"})
 		return
 	}
-	if err := s.hub.deleteXAICreds(r.Context(), workerID, accountID); err != nil {
+	if err := s.hub.deleteXAICreds(r.Context(), accountID); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to remove management key"})
 		return
 	}
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
 		Action:   AuditXAIKeyDelete,
 		Message:  "Removed xAI management key for Grok account " + accountID,
-		MetaJSON: auditMeta(map[string]any{"worker_id": workerID, "account_id": accountID}),
+		MetaJSON: auditMeta(map[string]any{"account_id": accountID}),
 	})
-	s.hub.broadcastAccounts(r.Context(), workerID)
+	s.hub.broadcastAccounts(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "configured": false})
 }

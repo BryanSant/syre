@@ -150,6 +150,7 @@ func TestTicketPlacementLocalityPreference(t *testing.T) {
 		},
 	}
 	fwLocal := th.connectWorker(t, wLocalInfo, nil, "w-local")
+	th.markChatCapable(t)
 
 	// Enable autopilot via the hub API only after both workers have registered so the
 	// scheduler compares both and kicks a scheduling pass.

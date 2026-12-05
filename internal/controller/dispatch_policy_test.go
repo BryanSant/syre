@@ -176,7 +176,7 @@ func TestDispatchUnitEndToEnd_ScheduleDispatchableTickets(t *testing.T) {
 			}
 
 			// Single worker with 1 slot -> only the top-ordered ready ticket will be claimed!
-			fw := cs.connectAgentWorker(t, "w-one", "box-one", claudeAccount("mock", true))
+			fw := cs.connectAgentWorker(t, "w-one", "box-one", mockAccount("mock", true))
 			wRow, err := cs.st.GetWorker(ctx, "w-one")
 			if err != nil {
 				t.Fatal(err)
@@ -234,8 +234,8 @@ func TestPlacementEpicAffinityAndFallback(t *testing.T) {
 	}
 
 	// Connect two identical workers, each with 2 slots.
-	fwA := cs.connectAgentWorker(t, "w-a", "box-a", claudeAccount("mock", true))
-	fwB := cs.connectAgentWorker(t, "w-b", "box-b", claudeAccount("mock", true))
+	fwA := cs.connectAgentWorker(t, "w-a", "box-a", mockAccount("mock", true))
+	fwB := cs.connectAgentWorker(t, "w-b", "box-b", mockAccount("mock", true))
 	for _, wid := range []string{"w-a", "w-b"} {
 		wRow, err := cs.st.GetWorker(ctx, wid)
 		if err != nil {
@@ -484,8 +484,8 @@ func TestExplainPlacementREST_RecentSiblingAttemptAffinity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_ = cs.connectAgentWorker(t, "w-a", "box-a", claudeAccount("mock", true))
-	_ = cs.connectAgentWorker(t, "w-b", "box-b", claudeAccount("mock", true))
+	_ = cs.connectAgentWorker(t, "w-a", "box-a", mockAccount("mock", true))
+	_ = cs.connectAgentWorker(t, "w-b", "box-b", mockAccount("mock", true))
 	for _, wid := range []string{"w-a", "w-b"} {
 		wRow, _ := cs.st.GetWorker(ctx, wid)
 		wRow.MaxConcurrent = 2

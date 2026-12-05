@@ -34,7 +34,7 @@ func TestLiveCodex(t *testing.T) {
 		defer func() { _ = f.Close() }()
 		e.trace = func(dir string, line []byte) { _, _ = f.WriteString(dir + " " + string(line) + "\n") }
 	}
-	acct := Account{ID: "codex", Agent: "codex", Label: "Codex", Binary: bin, IsDefault: true}
+	acct := Account{ID: "codex", Agent: "codex", Label: "Codex", Binary: bin}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 
@@ -45,7 +45,7 @@ func TestLiveCodex(t *testing.T) {
 		start := time.Now()
 		_, err := e.Open(ctx, acct, protocol.AgentChatOpen{Cwd: os.TempDir()}, rec.emit)
 		ev, _ := rec.until(t, 10*time.Second, func(ev protocol.AgentChatEvent) bool { return ev.Kind == protocol.EventError })
-		t.Logf("logged out: open err=%v kind=%s relogin=%q in %s", err, ev.Error.Kind, ev.Error.Relogin.Command, time.Since(start).Round(time.Millisecond))
+		t.Logf("logged out: open err=%v kind=%s in %s", err, ev.Error.Kind, time.Since(start).Round(time.Millisecond))
 		if err == nil || ev.Error.Kind != protocol.ErrKindAuth {
 			t.Fatal("logged-out codex did not fail fast with auth")
 		}

@@ -699,15 +699,7 @@ func (s *acpSession) emitReady() {
 }
 
 func (s *acpSession) fail(ce *protocol.AgentChatError) {
-	ev := protocol.AgentChatEvent{Kind: protocol.EventError, Error: ce}
-	if ce.Kind == protocol.ErrKindAuth && ce.Relogin != nil {
-		s.emitEv(ev)
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventElicitation, Elicitation: &protocol.AgentElicitation{
-			ID: "auth", Kind: protocol.ElicitAuth, Title: ce.Message, Detail: "Run: " + ce.Relogin.Command,
-		}})
-	} else {
-		s.emitEv(ev)
-	}
+	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, Error: ce})
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusFailed})
 }
 
@@ -1434,10 +1426,6 @@ func (s *acpSession) runTurn(conn *acpConn, t *acpTurn, sid string, blocks []any
 	if err != nil {
 		ce := ec.classify(err)
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: t.id, Error: ce})
-		if ce.Kind == protocol.ErrKindAuth && ce.Relogin != nil {
-			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventElicitation, TurnID: t.id, Elicitation: &protocol.AgentElicitation{
-				ID: "auth", Kind: protocol.ElicitAuth, Title: ce.Message, Detail: "Run: " + ce.Relogin.Command}})
-		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "error"})
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: t.id, Status: protocol.ChatStatusFailed})
 		return

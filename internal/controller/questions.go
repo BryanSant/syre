@@ -1827,12 +1827,8 @@ func (v *viewContext) load(ctx context.Context) {
 			v.workers[w.ID] = w.Name
 		}
 	}
-	if recs, err := v.h.store.ListAgentAccounts(ctx, ""); err == nil {
-		for _, r := range recs {
-			if a, ok := decodeAccount(r); ok {
-				v.accounts[r.WorkerID+"/"+a.ID] = firstNonEmpty(a.Label, a.ID)
-			}
-		}
+	for _, a := range v.h.fleetAccounts(ctx) {
+		v.accounts[a.ID] = firstNonEmpty(a.Label, a.ID)
 	}
 	v.tasks, _ = v.h.store.ListTasks(ctx, "", "", 500)
 }
@@ -1849,8 +1845,8 @@ func (v *viewContext) chat(ctx context.Context, id string) *store.ChatSession {
 	return out
 }
 
-func (v *viewContext) accountLabel(workerID, accountID, agent string) string {
-	if l := v.accounts[workerID+"/"+accountID]; l != "" {
+func (v *viewContext) accountLabel(accountID, agent string) string {
+	if l := v.accounts[accountID]; l != "" {
 		return l
 	}
 	return firstNonEmpty(accountID, agent)
@@ -1859,7 +1855,7 @@ func (v *viewContext) accountLabel(workerID, accountID, agent string) string {
 func (h *Hub) questionView(ctx context.Context, v *viewContext, q store.Question, withMessages bool) QuestionView {
 	v.load(ctx)
 	out := QuestionView{Question: q, MachineName: v.workers[q.WorkerID], Messages: []store.QuestionMessage{}}
-	out.AccountLabel = v.accountLabel(q.WorkerID, q.AccountID, q.Agent)
+	out.AccountLabel = v.accountLabel(q.AccountID, q.Agent)
 	if cs := v.chat(ctx, q.ChatID); cs != nil {
 		out.ChatSID, out.ChatTitle, out.Orchestrator = cs.SID, cs.Title, cs.FleetTools
 		if cs.TicketID != "" {
@@ -1890,7 +1886,7 @@ func (h *Hub) questionView(ctx context.Context, v *viewContext, q store.Question
 		}
 	}
 	if q.Thread != nil {
-		out.ThreadAccountLabel = v.accountLabel(q.Thread.WorkerID, q.Thread.AccountID, q.Thread.Agent)
+		out.ThreadAccountLabel = v.accountLabel(q.Thread.AccountID, q.Thread.Agent)
 		out.ThreadMachineName = v.workers[q.Thread.WorkerID]
 	}
 	if withMessages {

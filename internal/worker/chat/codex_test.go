@@ -135,8 +135,7 @@ func newTestCodex(t *testing.T, loggedIn bool) (*codexEngine, *fakeCodex, *ccFak
 func TestCodexProbeLoggedOut(t *testing.T) {
 	e, _, _ := newTestCodex(t, false)
 	a := e.Probe(context.Background(), Account{ID: "codex", Env: map[string]string{"CODEX_HOME": "/h/.codex"}})
-	if a.Version != "0.171.0" || a.Auth.State != protocol.AuthLoggedOut || a.Auth.Relogin == nil ||
-		a.Auth.Relogin.Command != "codex login --device-auth" || a.Auth.Relogin.Env["CODEX_HOME"] != "/h/.codex" {
+	if a.Version != "0.171.0" || a.Auth.State != protocol.AuthLoggedOut {
 		t.Fatalf("auth = %+v", a.Auth)
 	}
 	if a.ModelsSource != "discovered" || a.DefaultModel != "gpt-6.2-sol" || len(a.Models) < 5 {
@@ -180,7 +179,7 @@ func TestCodexOpenLoggedOutFailsFast(t *testing.T) {
 		t.Fatal("Open succeeded while logged out")
 	}
 	ev, _ := rec.wait(t, isKind(protocol.EventError))
-	if ev.Error.Kind != protocol.ErrKindAuth || ev.Error.Relogin == nil || ev.Error.Relogin.Command != "codex login --device-auth" {
+	if ev.Error.Kind != protocol.ErrKindAuth {
 		t.Fatalf("error = %+v", ev.Error)
 	}
 	if l.count() != 0 {
@@ -312,7 +311,7 @@ func TestCodexAuthErrorStopsRetryLoop(t *testing.T) {
 	s, rec := openCodex(t, e, protocol.AgentChatOpen{Cwd: "/w"})
 	_ = s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "hi"})
 	ev, _ := rec.wait(t, isKind(protocol.EventError))
-	if ev.Error.Kind != protocol.ErrKindAuth || ev.Error.Relogin == nil || ev.Error.Retryable {
+	if ev.Error.Kind != protocol.ErrKindAuth || ev.Error.Retryable {
 		t.Fatalf("error = %+v", ev.Error)
 	}
 	// The process is killed instead of retrying.

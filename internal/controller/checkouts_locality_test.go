@@ -74,6 +74,7 @@ func TestTicketLocalityYieldsToHeadroom(t *testing.T) {
 	remoteInfo := testWorkerInfo("w-remote", "remote-box")
 	remoteInfo.Facts = &protocol.MachineFacts{RAMTotalMB: 32768, SurvivalReserveMB: 1000}
 	fwRemote := th.connectWorker(t, remoteInfo, nil, "w-remote")
+	th.markChatCapable(t)
 	th.h.mu.Lock()
 	th.h.workerMetrics["w-local"] = &protocol.WorkerMetrics{MemTotalMB: 16384, MemUsedMB: 11384} // 5 GB free: no room for 8
 	th.h.workerMetrics["w-remote"] = &protocol.WorkerMetrics{MemTotalMB: 32768, MemUsedMB: 8000} // plenty

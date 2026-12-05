@@ -664,24 +664,21 @@ export class SettingsModalComponent implements OnInit {
   readonly defaultModel = signal('');
   readonly defaultEffort = signal('');
 
-  /** Accounts from capabilities, one entry per agent/account id across machines. */
-  readonly accountOptions = computed(() => {
-    const seen = new Map<string, { key: string; label: string; agent: string; id: string }>();
-    for (const { workerId, account } of this.agentAccounts.all()) {
-      const key = `${account.agent}:${account.id}`;
-      if (seen.has(key) || account.chat_supported === false) continue;
-      const host = this.fleet.workersById()[workerId]?.name;
-      seen.set(key, { key, label: `${account.label}${host ? ' · ' + host : ''}`, agent: account.agent, id: account.id });
-    }
-    return [...seen.values()];
-  });
+  /** The fleet's subscriptions that can chat, one entry each. */
+  readonly accountOptions = computed(() =>
+    this.agentAccounts
+      .accounts()
+      .filter((a) => a.chat_supported !== false)
+      .map((a) => ({ key: `${a.agent}:${a.id}`, label: a.label, agent: a.agent, id: a.id })),
+  );
   readonly defaultAccountKey = computed(() =>
     this.defaultAccountId() ? `${this.defaultAgent()}:${this.defaultAccountId()}` : '',
   );
   private readonly selectedAccount = computed(() => {
     const id = this.defaultAccountId();
     if (!id) return null;
-    return this.agentAccounts.all().find((r) => r.account.id === id && r.account.agent === this.defaultAgent())?.account ?? null;
+    const a = this.agentAccounts.find(id);
+    return a && a.agent === this.defaultAgent() ? a : null;
   });
   readonly modelOptions = computed(() => this.selectedAccount()?.models ?? []);
   readonly effortOptions = computed(() =>

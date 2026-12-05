@@ -34,12 +34,9 @@ func newChatDispatchRig(t *testing.T) *chatDispatchRig {
 	info := testWorkerInfo("w-cd", "box")
 	info.Agents = []string{"claude", "mock"}
 	info.ChatAgents = []string{"claude"}
+	addAccountProfiles(t, cs.h, claudeAccount("claude", true))
 	w := cs.connectWorker(t, info, nil, "w-cd")
-	w.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{claudeAccount("claude", true)}})
-	waitFor(t, 3*time.Second, "accounts stored", func() bool {
-		recs, _ := cs.st.ListAgentAccounts(ctx, "w-cd")
-		return len(recs) == 1
-	})
+	reportKept(t, cs.h, w, "w-cd", claudeAccount("claude", true))
 	r := &chatDispatchRig{cs: cs, w: w}
 
 	if err := cs.st.CreateProject(ctx, store.Project{Name: "proj-cd"}); err != nil {

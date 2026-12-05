@@ -193,12 +193,14 @@ func (s *SQLiteStore) DeleteCredentialProfile(ctx context.Context, id string) er
 	return nil
 }
 
+// AcquireCredentialSlot takes one run slot of a subscription that can run (active, or
+// cooling down: the hub decides when a cooling-down one is used) and has a slot free.
 func (s *SQLiteStore) AcquireCredentialSlot(ctx context.Context, id string) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE credential_profiles
 		SET active_slots = active_slots + 1, updated_at = ?
-		WHERE id = ? AND status = ? AND active_slots < max_concurrent_slots`,
-		formatTime(time.Now().UTC()), id, store.CredStatusActive,
+		WHERE id = ? AND status IN (?, ?) AND active_slots < max_concurrent_slots`,
+		formatTime(time.Now().UTC()), id, store.CredStatusActive, store.CredStatusCoolingDown,
 	)
 	if err != nil {
 		return false, fmt.Errorf("acquire credential slot %q: %w", id, err)

@@ -564,7 +564,8 @@ type ChatEventSearchResult struct {
 	Truncated bool             `json:"truncated,omitzero"`
 }
 
-// AgentAccountRecord is one worker's agent account (JSON of protocol.AgentAccount).
+// AgentAccountRecord is a vaulted subscription's last probe (JSON of protocol.AgentAccount);
+// AccountID is the credential profile's id, WorkerID the keeper machine that read it.
 type AgentAccountRecord struct {
 	WorkerID  string    `json:"worker_id"`
 	AccountID string    `json:"account_id"`
@@ -993,13 +994,10 @@ type Store interface {
 	// folded into one), thought deltas are folded into one thought_delta.
 	CoalesceChatTurn(ctx context.Context, chatID, turnID string) error
 
-	// Agent accounts reported by workers (agent.capabilities).
+	// Each vaulted subscription's last probe, as its keeper machine reported it
+	// (agent.capabilities). A row goes with its credential profile.
 	UpsertAgentAccount(ctx context.Context, a AgentAccountRecord) error
-	// ListAgentAccounts lists one worker's accounts, or every worker's when workerID is "".
-	ListAgentAccounts(ctx context.Context, workerID string) ([]AgentAccountRecord, error)
-	DeleteAgentAccounts(ctx context.Context, workerID string) error
-	// DeleteAgentAccount removes one account of a worker.
-	DeleteAgentAccount(ctx context.Context, workerID, accountID string) error
+	ListAgentAccounts(ctx context.Context) ([]AgentAccountRecord, error)
 
 	RecordUsage(ctx context.Context, u UsageEvent) error
 	GetUsageSummary(ctx context.Context) (UsageSummary, error)

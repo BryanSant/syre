@@ -380,6 +380,7 @@ func TestSchedulerUsesCompiledPacketPrompt(t *testing.T) {
 	wi := testWorkerInfo("w-pkt", "box-pkt")
 	wi.Facts = &protocol.MachineFacts{CPUCores: 8, RAMTotalMB: 32768, WorkdirRoot: "/work"}
 	fw := th.connectWorker(t, wi, nil, "w-pkt")
+	th.markChatCapable(t)
 
 	openEnv := fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 	open, err := protocol.DecodePayload[protocol.AgentChatOpen](openEnv)

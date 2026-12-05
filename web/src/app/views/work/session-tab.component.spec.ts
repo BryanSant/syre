@@ -89,7 +89,7 @@ describe('SessionTabComponent managed chats (SYR-NGE1A)', () => {
       ],
     });
     TestBed.inject(OrchestratorStore).sessions.set([managedChat]);
-    TestBed.inject(AgentAccountsStore).byWorker.set({ 'w-1': [claudeAccount()] });
+    TestBed.inject(AgentAccountsStore).apply([{ ...claudeAccount(), worker_id: 'w-1' }]);
     const agentChat = TestBed.inject(AgentChatStore);
     vi.spyOn(agentChat, 'open').mockResolvedValue();
     vi.spyOn(TestBed.inject(ControlStore), 'loadHolds').mockResolvedValue();

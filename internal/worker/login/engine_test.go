@@ -170,10 +170,9 @@ func TestEngineFixtureFlowEmitsEventsProbesSuccessAndNeverLogsSecrets(t *testing
 	fp := newFakePty()
 
 	var (
-		logBuf        bytes.Buffer
-		gotSpec       LaunchSpec
-		probeCalled   atomic.Int32
-		refreshCalled atomic.Int32
+		logBuf      bytes.Buffer
+		gotSpec     LaunchSpec
+		probeCalled atomic.Int32
 	)
 	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
@@ -197,11 +196,6 @@ func TestEngineFixtureFlowEmitsEventsProbesSuccessAndNeverLogsSecrets(t *testing
 				ID:    acct.ID,
 				Agent: acct.Agent,
 				Auth:  protocol.AgentAuthStatus{State: protocol.AuthOK},
-			}
-		},
-		OnCapabilitiesRefresh: func(accountID string) {
-			if accountID == "claude-work" {
-				refreshCalled.Add(1)
 			}
 		},
 		Version: func(_ context.Context, _ chat.Account) string {
@@ -260,9 +254,6 @@ func TestEngineFixtureFlowEmitsEventsProbesSuccessAndNeverLogsSecrets(t *testing
 	if probeCalled.Load() != 1 {
 		t.Fatalf("expected StatusProbe called once, got %d", probeCalled.Load())
 	}
-	if refreshCalled.Load() != 1 {
-		t.Fatalf("expected OnCapabilitiesRefresh called once, got %d", refreshCalled.Load())
-	}
 
 	// Verify PTY launch spec: account env + TERM + SSH_CONNECTION + SSH_TTY + wide cols.
 	if gotSpec.Cols < 400 {
@@ -295,7 +286,6 @@ func TestEngineFixtureFlowEmitsEventsProbesSuccessAndNeverLogsSecrets(t *testing
 func TestEngineSuccessIsDecidedByProbeNeverByScreen(t *testing.T) {
 	flow := loadExampleFlow(t)
 	fp := newFakePty()
-	var refreshCalled atomic.Int32
 	events := make(chan protocol.AgentLoginEvent, 16)
 
 	eng := NewEngine(Options{
@@ -311,11 +301,10 @@ func TestEngineSuccessIsDecidedByProbeNeverByScreen(t *testing.T) {
 				Auth:  protocol.AgentAuthStatus{State: protocol.AuthLoggedOut},
 			}
 		},
-		OnCapabilitiesRefresh: func(string) { refreshCalled.Add(1) },
-		Version:               func(context.Context, chat.Account) string { return "2.0.0" },
-		OnEvent:               func(ev protocol.AgentLoginEvent) { events <- ev },
-		Flows:                 []*CompiledFlow{flow},
-		DisableShim:           true,
+		Version:     func(context.Context, chat.Account) string { return "2.0.0" },
+		OnEvent:     func(ev protocol.AgentLoginEvent) { events <- ev },
+		Flows:       []*CompiledFlow{flow},
+		DisableShim: true,
 	})
 	defer eng.Shutdown()
 
@@ -340,9 +329,6 @@ func TestEngineSuccessIsDecidedByProbeNeverByScreen(t *testing.T) {
 	evErr := expectEvent(t, events, protocol.LoginEventError, 2*time.Second)
 	if !strings.Contains(evErr.Message, string(protocol.AuthLoggedOut)) {
 		t.Fatalf("expected probe failure message, got %q", evErr.Message)
-	}
-	if refreshCalled.Load() != 1 {
-		t.Fatalf("expected capabilities refresh after failed probe, got %d", refreshCalled.Load())
 	}
 }
 

@@ -84,7 +84,7 @@ func (e *acpEngine) baseAccount(acct Account) protocol.AgentAccount {
 		id = e.ad.Agent
 	}
 	return protocol.AgentAccount{
-		ID: id, Agent: e.ad.Agent, Label: label, IsDefault: acct.IsDefault,
+		ID: id, Agent: e.ad.Agent, Label: label,
 		Auth:            protocol.AgentAuthStatus{State: protocol.AuthUnknown},
 		Approvals:       e.ad.modes(),
 		DefaultApproval: e.ad.DefaultApproval,
@@ -138,7 +138,7 @@ func (e *acpEngine) probe(ctx context.Context, acct Account) protocol.AgentAccou
 		ce := errContext{ad: e.ad, acct: acct, init: init, phase: "probe"}.classifyPlain(err)
 		switch ce.Kind {
 		case protocol.ErrKindAuth:
-			out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Detail: ce.Message, Relogin: e.ad.reloginFor(acct, init)}
+			out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Detail: ce.Message}
 		case protocol.ErrKindNotFound:
 			out.Auth = protocol.AgentAuthStatus{State: protocol.AuthUnknown, Detail: ce.Message}
 			out.ChatSupported = false
@@ -155,7 +155,7 @@ func (e *acpEngine) probe(ctx context.Context, acct Account) protocol.AgentAccou
 		case st.state == protocol.AuthLoggedOut && out.Auth.State != protocol.AuthLoggedOut:
 			// The CLI says logged out; a session/new that still worked means a cached
 			// credential is about to fail. Trust the explicit status.
-			out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Detail: firstNonEmpty(st.detail, "Not logged in"), Relogin: e.ad.reloginFor(acct, init)}
+			out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Detail: firstNonEmpty(st.detail, "Not logged in")}
 		case st.state == protocol.AuthOK && out.Auth.State == protocol.AuthUnknown:
 			out.Auth.State = protocol.AuthOK
 		}

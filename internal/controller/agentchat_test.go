@@ -94,16 +94,47 @@ func claudeAccount(id string, def bool) protocol.AgentAccount {
 	}
 }
 
-// connectAgentWorker connects a fake worker and reports accounts. Like syred, its hello
-// lists the agents of its chat-capable accounts as chat agents.
+// mockAccount is a mock-engine subscription with claudeAccount's models and modes.
+func mockAccount(id string, def bool) protocol.AgentAccount {
+	a := claudeAccount(id, def)
+	a.Agent = "mock"
+	return a
+}
+
+// connectAgentWorker puts accts in the vault (those not there yet), connects a fake
+// worker with their agents installed (and the mock engine), and reports the ones it
+// keeps. An account no machine has read yet is stored as given before the worker
+// connects, so the scheduler pass at connect never sees it without its state (a used-up
+// window, a sign-out).
 func (cs *chatServer) connectAgentWorker(t *testing.T, id, name string, accts ...protocol.AgentAccount) *fakeWorker {
 	t.Helper()
-	fw := cs.connectWorker(t, withChatAgents(testWorkerInfo(id, name), accts...), nil, id)
-	fw.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: accts})
-	waitFor(t, 3*time.Second, "accounts stored", func() bool {
-		recs, _ := cs.st.ListAgentAccounts(context.Background(), id)
-		return len(recs) == len(accts)
-	})
+	addAccountProfiles(t, cs.h, accts...)
+	read := map[string]bool{}
+	if recs, err := cs.st.ListAgentAccounts(context.Background()); err == nil {
+		for _, r := range recs {
+			read[r.AccountID] = true
+		}
+	}
+	for _, a := range accts {
+		if read[a.ID] {
+			continue
+		}
+		raw, err := json.Marshal(a, protocol.JSONOptions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cs.st.UpsertAgentAccount(context.Background(), store.AgentAccountRecord{WorkerID: id, AccountID: a.ID, JSON: string(raw), UpdatedAt: time.Now().UTC().Add(-time.Second)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info := testWorkerInfo(id, name)
+	for _, agent := range accountAgents(accts) {
+		if !slices.Contains(info.Agents, agent) {
+			info.Agents = append(info.Agents, agent)
+		}
+	}
+	fw := cs.connectWorker(t, withChatAgents(info, accts...), nil, id)
+	reportKept(t, cs.h, fw, id, accts...)
 	return fw
 }
 
@@ -239,18 +270,18 @@ func TestAgentChatLoggedOutRefusalAndExhaustedHint(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	out := claudeAccount("claude2", false)
-	out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Relogin: &protocol.AgentRelogin{Command: "claude /login", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude2"}}}
+	out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut}
 	resets := time.Now().Add(3 * time.Hour).UTC()
 	tired := claudeAccount("claude3", false)
 	tired.Usage = []protocol.AgentRateLimit{{Window: "seven_day", UsedPercent: 100, State: "exhausted", ResetsAt: &resets}}
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true), out, tired)
 	b := cs.dialBrowser(t)
 
-	// Logged out: auth error with relogin, nothing sent to the worker.
+	// Logged out: auth error pointing at the vault, nothing sent to the worker.
 	chat := cs.createChat(t, map[string]any{"account_id": "claude2"})
 	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "hi"})
 	ev := expectChatEvent(t, b, protocol.EventError)
-	if ev.Error == nil || ev.Error.Kind != protocol.ErrKindAuth || ev.Error.Relogin == nil || ev.Error.Relogin.Command != "claude /login" {
+	if ev.Error == nil || ev.Error.Kind != protocol.ErrKindAuth || !strings.Contains(ev.Error.Message, "Credential Vault") {
 		t.Fatalf("logged-out refusal: %+v", ev.Error)
 	}
 	if got := w.drain(protocol.MsgAgentChatOpen, 300*time.Millisecond); len(got) != 0 {
@@ -299,7 +330,7 @@ func TestAgentChatLoggedOutRefusalAndExhaustedHint(t *testing.T) {
 	for _, a := range res.Accounts {
 		byID[a.ID] = a
 	}
-	if len(res.Accounts) != 3 || !byID["claude3"].Exhausted || byID["claude3"].ExhaustedUntil == nil || byID["claude"].Exhausted ||
+	if len(res.Accounts) != 5 || !byID["claude3"].Exhausted || byID["claude3"].ExhaustedUntil == nil || byID["claude"].Exhausted ||
 		byID["claude2"].Auth.State != protocol.AuthLoggedOut || !byID["claude"].WorkerOnline || byID["claude"].WorkerName != "box" {
 		t.Fatalf("accounts view: %s", raw)
 	}
@@ -347,23 +378,28 @@ func TestAgentCapabilitiesBroadcastAndRefresh(t *testing.T) {
 	cs := newChatServer(t)
 	b := cs.dialBrowser(t)
 	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
-	env := b.expect(protocol.MsgFleetUpdate, 3*time.Second)
+	// Updates carry the fleet's whole account list (every subscription), each with the
+	// machine keeping it; the one after w1's report has claude read by w1.
 	for {
+		env := b.expect(protocol.MsgFleetUpdate, 3*time.Second)
 		var p struct {
 			Kind     string             `json:"kind"`
-			WorkerID string             `json:"worker_id"`
 			Accounts []AgentAccountView `json:"accounts"`
 		}
 		_ = json.Unmarshal(env.Payload, &p)
-		if p.Kind == "agent_accounts" {
-			// The PWA applies account updates per worker and ignores pushes without
-			// worker_id (SYR-PYG35: live login/usage changes never reached the UI).
-			if p.WorkerID != "w1" || len(p.Accounts) != 1 || p.Accounts[0].WorkerID != "w1" {
+		if p.Kind != "agent_accounts" {
+			continue
+		}
+		if len(p.Accounts) != 3 {
+			t.Fatalf("agent_accounts update without every subscription: %s", env.Payload)
+		}
+		i := slices.IndexFunc(p.Accounts, func(a AgentAccountView) bool { return a.ID == "claude" })
+		if i >= 0 && p.Accounts[i].Auth.State == protocol.AuthOK {
+			if p.Accounts[i].WorkerID != "w1" || !p.Accounts[i].WorkerOnline {
 				t.Fatalf("agent_accounts update: %s", env.Payload)
 			}
 			break
 		}
-		env = b.expect(protocol.MsgFleetUpdate, 3*time.Second)
 	}
 	code, raw := cs.api(t, http.MethodPost, "/api/agents/accounts/refresh", map[string]string{"worker_id": "w1", "account_id": "claude"})
 	if code != http.StatusAccepted {
@@ -803,22 +839,20 @@ func TestDispatchAccountChecksAndFields(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	out := claudeAccount("claude2", false)
-	out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Relogin: &protocol.AgentRelogin{Command: "claude /login"}}
+	out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut}
 	resets := time.Now().Add(time.Hour)
 	tired := claudeAccount("claude3", false)
 	tired.Usage = []protocol.AgentRateLimit{{Window: "five_hour", State: "exhausted", ResetsAt: &resets}}
+	accts := []protocol.AgentAccount{claudeAccount("claude", true), out, tired}
+	addAccountProfiles(t, cs.h, accts...)
 	info := testWorkerInfo("w1", "box")
 	info.Agents = []string{"claude", "mock"}
 	info.ChatAgents = []string{"claude"}
 	w := cs.connectWorker(t, info, nil, "w1")
-	w.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{claudeAccount("claude", true), out, tired}})
-	waitFor(t, 3*time.Second, "accounts", func() bool {
-		r, _ := cs.st.ListAgentAccounts(context.Background(), "w1")
-		return len(r) == 3
-	})
+	reportKept(t, cs.h, w, "w1", accts...)
 
 	code, raw := cs.api(t, http.MethodPost, "/api/tasks", map[string]any{"agent": "claude", "account_id": "claude2", "repo_path": "/tmp", "prompt": "x"})
-	if code != http.StatusBadRequest || !strings.Contains(string(raw), "logged out") || !strings.Contains(string(raw), "claude /login") {
+	if code != http.StatusBadRequest || !strings.Contains(string(raw), "signed out") || !strings.Contains(string(raw), "Credential Vault") {
 		t.Fatalf("logged-out dispatch: %d %s", code, raw)
 	}
 	code, raw = cs.api(t, http.MethodPost, "/api/tasks", map[string]any{
@@ -918,18 +952,6 @@ func TestCreateChatWithNewTaskCreatesTicketAndHandlesRetry(t *testing.T) {
 	if want := "created " + strings.ToUpper(errResp["ticket_sid"]) + "-retry-me "; !strings.Contains(errResp["error"], want) {
 		t.Fatalf("error %q does not name the ticket as %q", errResp["error"], want)
 	}
-}
-
-// A worker's report lists all its accounts: one it stops listing (an agent Syre dropped,
-// a removed config entry) leaves the hub instead of lingering in the footer.
-func TestAgentCapabilitiesDropUnreportedAccounts(t *testing.T) {
-	cs := newChatServer(t)
-	fw := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true), claudeAccount("cursor", false))
-	fw.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{claudeAccount("claude", true)}})
-	waitFor(t, 3*time.Second, "cursor dropped", func() bool {
-		recs, _ := cs.st.ListAgentAccounts(context.Background(), "w1")
-		return len(recs) == 1 && recs[0].AccountID == "claude"
-	})
 }
 
 func TestAgentChatTokenUsageAccumulatesOnSession(t *testing.T) {

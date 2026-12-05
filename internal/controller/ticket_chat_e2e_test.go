@@ -63,7 +63,7 @@ func startTicketTestDaemon(t *testing.T, cs *chatServer, workdirRoot string) (*w
 	}()
 
 	waitFor(t, 10*time.Second, "mock chat account on worker", func() bool {
-		views, _ := cs.h.agentAccountViews(ctx, wCfg.WorkerID)
+		views, _ := cs.h.agentAccountViews(ctx)
 		for _, v := range views {
 			if v.Agent == "mock" && v.ChatSupported {
 				return true

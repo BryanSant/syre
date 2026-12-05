@@ -144,14 +144,14 @@ type Daemon struct {
 	ShellInterval time.Duration
 
 	// Agent chat (see daemon_chat.go). They outlive connections.
-	accounts   *chat.AccountRegistry
-	chat       *chat.Manager
-	caps       *chat.Capabilities
+	accounts    *chat.AccountRegistry
+	chat        *chat.Manager
+	caps        *chat.Capabilities
 	login       *login.Engine
 	vaultStages vaultStageState
-	capRefresh chan struct{} // re-probe and send capabilities
-	capPush    chan struct{} // send cached capabilities (chat usage changed)
-	usageWake  chan struct{} // an account's usage poll moved: re-arm the usage timer
+	capRefresh  chan struct{} // re-probe and send capabilities
+	capPush     chan struct{} // send cached capabilities (chat usage changed)
+	usageWake   chan struct{} // an account's usage poll moved: re-arm the usage timer
 
 	// CapabilitiesInterval overrides DefaultCapabilitiesInterval (tests).
 	CapabilitiesInterval time.Duration
@@ -319,12 +319,12 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 		// Sessions in the agents' own stores (claude's transcripts), whoever started them.
 		self := os.Getpid()
 		d.discovery.observed = newObservedSessions(observedConfig{
-			ClaudeDirs:  func() []observe.ClaudeDir { return observedClaudeDirs(d.accounts) },
-			CodexDirs:   func() []observe.CodexDir { return observedCodexDirs(d.accounts) },
-			GrokDirs:    func() []observe.GrokDir { return observedGrokDirs(d.accounts) },
-			CopilotDirs: func() []observe.CopilotDir { return observedCopilotDirs(d.accounts) },
-			AgyDirs:     func() []observe.AgyDir { return observedAgyDirs(d.accounts) },
-			MuseDirs:    func() []observe.MuseDir { return observedMuseDirs(d.accounts) },
+			ClaudeDirs:  func() []observe.ClaudeDir { return observedClaudeDirs() },
+			CodexDirs:   func() []observe.CodexDir { return observedCodexDirs() },
+			GrokDirs:    func() []observe.GrokDir { return observedGrokDirs() },
+			CopilotDirs: func() []observe.CopilotDir { return observedCopilotDirs() },
+			AgyDirs:     func() []observe.AgyDir { return observedAgyDirs() },
+			MuseDirs:    func() []observe.MuseDir { return observedMuseDirs() },
 			Procs:       osProcTable(),
 			IsManaged:   func(pid int) bool { return pid == self || d.runner.IsManagedPID(pid) },
 			MayManage: func() bool {
@@ -334,8 +334,6 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 			ProbedAt:    func(agent string, t time.Time) bool { return d.caps != nil && d.caps.ProbedAt(agent, t) },
 			OffsetsPath: filepath.Join(d.stateDir(), "observed-offsets.json"),
 			Logger:      logger,
-			OnUsage:     d.onObservedUsage,
-			OnActive:    d.onObservedActive,
 		}, d.discovery.emitIfChanged)
 		d.discovery.sendObserved = func(p protocol.ObservedEvents) { d.sendJSON(protocol.MsgObservedEvents, p) }
 	}

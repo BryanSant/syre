@@ -36,7 +36,7 @@ func liveClaudeGate(t *testing.T) {
 func liveClaudeAccounts(t *testing.T) (Account, Account, bool) {
 	t.Helper()
 	bin, _ := exec.LookPath("claude")
-	def := Account{ID: "claude", Agent: "claude", Label: "Claude", Binary: bin, IsDefault: true}
+	def := Account{ID: "claude", Agent: "claude", Label: "Claude", Binary: bin}
 	home, _ := os.UserHomeDir()
 	tok, err := os.ReadFile(filepath.Join(home, ".claude2-oauth-token"))
 	if err != nil {

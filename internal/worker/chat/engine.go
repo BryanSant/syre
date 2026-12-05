@@ -42,9 +42,8 @@ type Account struct {
 	Label  string
 	Binary string            // resolved executable path
 	Env    map[string]string // overrides applied on top of the daemon's environment
-	// ArgsPrefix is prepended to every invocation (rarely needed; e.g. a wrapper's fixed flags).
+	// ArgsPrefix is prepended to every invocation (tests use it to pass fixed flags).
 	ArgsPrefix []string
-	IsDefault  bool
 }
 
 // Emit delivers one normalized event. Engines set Kind and payload fields; the session

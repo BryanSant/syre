@@ -276,7 +276,7 @@ func mockFleet(t *testing.T) (*chatServer, string) {
 	})
 	var acct string
 	waitFor(t, 10*time.Second, "mock account", func() bool {
-		views, _ := cs.h.agentAccountViews(ctx, "worker-q")
+		views, _ := cs.h.agentAccountViews(ctx)
 		for _, v := range views {
 			if v.Agent == "mock" && v.ChatSupported {
 				acct = v.ID
@@ -503,7 +503,7 @@ func TestSideConversationFallsBackToOrchestrator(t *testing.T) {
 	cs.send(t, chat, "please remember the deploy freeze, then question")
 	q := cs.waitQuestion(t, chat.ID, "open question", isPending)
 	// This account can't fork (as for cursor or copilot).
-	recs, _ := cs.st.ListAgentAccounts(context.Background(), "worker-q")
+	recs, _ := cs.st.ListAgentAccounts(context.Background())
 	for _, r := range recs {
 		if a, ok := decodeAccount(r); ok && a.ID == acct {
 			a.Fork = false

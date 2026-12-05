@@ -27,13 +27,13 @@ func readyTicket(t *testing.T, st store.Store, proj store.Project, repo store.Re
 
 func accountStamp(t *testing.T, st store.Store, workerID string) time.Time {
 	t.Helper()
-	recs, err := st.ListAgentAccounts(context.Background(), workerID)
+	recs, err := st.ListAgentAccounts(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	var latest time.Time
 	for _, r := range recs {
-		if r.UpdatedAt.After(latest) {
+		if r.WorkerID == workerID && r.UpdatedAt.After(latest) {
 			latest = r.UpdatedAt
 		}
 	}
@@ -65,6 +65,7 @@ func TestTicketFallbackSubstitution(t *testing.T) {
 	info := testWorkerInfo("w-1", "box-1")
 	info.Agents = []string{"codex", "claude"}
 	fw := th.connectWorker(t, info, nil, "w-1")
+	th.markChatCapable(t, "claude", "codex")
 	open, err := protocol.DecodePayload[protocol.AgentChatOpen](fw.expect(protocol.MsgAgentChatOpen, 3*time.Second))
 	if err != nil || open.TicketSID != tk.SID || open.Agent != "claude" {
 		t.Fatalf("fallback dispatch: %+v %v", open, err)
@@ -149,7 +150,7 @@ func TestUsageHeldTaskKeepsRequestedAgent(t *testing.T) {
 	fw := th.connectWorker(t, info, nil, "w1")
 	exhausted := func(id string) protocol.AgentAccount {
 		return protocol.AgentAccount{
-			ID: id, Agent: "mock", Auth: protocol.AgentAuthStatus{State: protocol.AuthOK},
+			ID: id, Agent: "mock", Auth: protocol.AgentAuthStatus{State: protocol.AuthOK}, ChatSupported: true,
 			Usage: []protocol.AgentRateLimit{{Window: "five_hour", State: "exhausted", ResetsAt: &resets}},
 		}
 	}
@@ -157,11 +158,14 @@ func TestUsageHeldTaskKeepsRequestedAgent(t *testing.T) {
 	waitFor(t, 3*time.Second, "both accounts disabled", func() bool { return len(providerDirectives(t, th.st)) == 2 })
 
 	res, err := th.svc.DispatchTask(userCtx(), DispatchRequest{Agent: "mock", RepoPath: "/tmp", Prompt: "WAIT_INPUT", Mode: "interactive"})
-	if err != nil || res.Agent != "mock" || res.Status != protocol.TaskStatusAssigned {
+	// Every mock subscription is held, yet the run keeps the requested agent and is placed
+	// (a used-up window is a warning) on a cooling-down subscription: an interactive
+	// session, so a PTY task.
+	if err != nil || res.Agent != "mock" || res.WorkerID != "w1" || res.Status != protocol.TaskStatusAssigned || len(res.Warnings) == 0 {
 		t.Fatalf("dispatch: %+v %v", res, err)
 	}
 	start, err := protocol.DecodePayload[protocol.TaskStartPayload](fw.expect(protocol.MsgTaskStart, 3*time.Second))
-	if err != nil || start.Agent != "mock" {
+	if err != nil || start.Agent != "mock" || start.CredentialLease == nil {
 		t.Fatalf("task.start: %+v %v", start, err)
 	}
 }
@@ -172,8 +176,11 @@ func TestAutoPlacementSkipsUsageHeldAgent(t *testing.T) {
 	ctx := context.Background()
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
 	resets := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
+	addVaultProfile(t, th.h, "cl1", "claude", "Claude 1", time.Now().UTC())
+	addVaultProfile(t, th.h, "cx1", "codex", "Codex 1", time.Now().UTC())
 	info := testWorkerInfo("w-1", "box-1")
 	info.Agents = []string{"claude", "codex"}
+	info.ChatAgents = []string{"claude", "codex"}
 	fw := th.connectWorker(t, info, nil, "w-1")
 	fw.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{
 		{
@@ -202,6 +209,7 @@ func TestPinnedTicketWaitsOnUsageWindow(t *testing.T) {
 	ctx := context.Background()
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
 	resets := time.Now().Add(2 * time.Hour).In(time.Local).Truncate(time.Minute)
+	addVaultProfile(t, th.h, "cx1", "codex", "Codex 1", time.Now().UTC())
 	info := testWorkerInfo("w-1", "box-1")
 	info.Agents = []string{"codex", "claude"}
 	fw := th.connectWorker(t, info, nil, "w-1")
@@ -232,7 +240,13 @@ func TestUsageDirectivesCreateDedupeAndEnd(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
-	fw := th.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
+	for _, id := range []string{"nore", "keep-me"} {
+		addVaultProfile(t, th.h, id, "claude", id, time.Now().UTC())
+	}
+	addVaultProfile(t, th.h, "codex", "codex", "Codex", time.Now().UTC())
+	info := testWorkerInfo("w1", "box")
+	info.Agents = []string{"mock", "claude", "codex"}
+	fw := th.connectWorker(t, info, nil, "w1")
 	resets := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
 	noReset := protocol.AgentAccount{ID: "nore", Agent: "claude", Usage: []protocol.AgentRateLimit{{Window: "five_hour", State: "exhausted"}}}
 	codex := protocol.AgentAccount{ID: "codex", Agent: "codex", Usage: []protocol.AgentRateLimit{{Window: "five_hour", State: "exhausted", ResetsAt: &resets}}}
@@ -280,8 +294,11 @@ func TestUsageDirectivesCreateDedupeAndEnd(t *testing.T) {
 	sendCaps(fresh)
 	waitFor(t, 3*time.Second, "ended early", func() bool { return len(providerDirectives(t, th.st)) == 0 })
 
+	// A user disable with an end cools the subscription down (it stays kept, so its
+	// keeper still reports it); a recovered window doesn't end it.
+	keepUntil := time.Now().Add(time.Hour).UTC()
 	keep := mustDirective(t, th.h, DirectiveInput{
-		Kind: store.DirectiveProviderDisable, Target: "keep-me",
+		Kind: store.DirectiveProviderDisable, Target: "keep-me", Until: &keepUntil,
 		Params: store.DirectiveParams{Scope: store.DirectiveScopeAccount},
 	})
 	prev = accountStamp(t, th.st, "w1")
@@ -410,28 +427,24 @@ func TestRetargetChatResetsModelOnAgentSwitch(t *testing.T) {
 	ctx := context.Background()
 	info := testWorkerInfo("w1", "box")
 	info.Agents = []string{"agy", "claude"}
+	info.ChatAgents = []string{"agy", "claude"}
 	w := th.connectWorker(t, info, nil, "w1")
 
 	// Report accounts with distinct default models for agy and claude.
-	w.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{
-		Accounts: []protocol.AgentAccount{
-			{
-				ID: "agy", Agent: "agy", ChatSupported: true,
-				Auth:         protocol.AgentAuthStatus{State: protocol.AuthOK},
-				DefaultModel: "gemini-4-neon",
-				Models:       []protocol.AgentModel{{ID: "gemini-4-neon", IsDefault: true, DefaultEffort: "high"}},
-			},
-			{
-				ID: "claude", Agent: "claude", ChatSupported: true,
-				Auth:         protocol.AgentAuthStatus{State: protocol.AuthOK},
-				DefaultModel: "claude-sonnet-4-6",
-				Models:       []protocol.AgentModel{{ID: "claude-sonnet-4-6", IsDefault: true, DefaultEffort: "medium"}},
-			},
+	reportKept(t, th.h, w, "w1", []protocol.AgentAccount{
+		{
+			ID: "agy", Agent: "agy", ChatSupported: true,
+			Auth:         protocol.AgentAuthStatus{State: protocol.AuthOK},
+			DefaultModel: "gemini-4-neon",
+			Models:       []protocol.AgentModel{{ID: "gemini-4-neon", IsDefault: true, DefaultEffort: "high"}},
 		},
-	})
-	waitFor(t, 3*time.Second, "accounts stored", func() bool {
-		return len(th.h.workerAccounts(ctx, "w1")) == 2
-	})
+		{
+			ID: "claude", Agent: "claude", ChatSupported: true,
+			Auth:         protocol.AgentAuthStatus{State: protocol.AuthOK},
+			DefaultModel: "claude-sonnet-4-6",
+			Models:       []protocol.AgentModel{{ID: "claude-sonnet-4-6", IsDefault: true, DefaultEffort: "medium"}},
+		},
+	}...)
 
 	// 1. Explicit fallback (dec.Substitution != ""): agy -> claude must reset gemini-4-neon & session id.
 	d1 := mustDirective(t, th.h, DirectiveInput{

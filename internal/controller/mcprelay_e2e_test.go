@@ -64,7 +64,7 @@ func TestMCPRelayOverSSHTransport(t *testing.T) {
 	waitFor(t, 10*time.Second, "ssh machine online", func() bool { return cs.h.IsWorkerConnected(wid) })
 	var acct string
 	waitFor(t, 10*time.Second, "mock account", func() bool {
-		views, _ := cs.h.agentAccountViews(ctx, wid)
+		views, _ := cs.h.agentAccountViews(ctx)
 		for _, v := range views {
 			if v.Agent == "mock" && v.ChatSupported {
 				acct = v.ID

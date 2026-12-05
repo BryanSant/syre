@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
 )
 
 // What an API-key account spent (SYR-BA6HV): pay-per-token accounts have no
@@ -27,10 +28,10 @@ type spendCache struct {
 	m  map[string]AccountSpend
 }
 
-// accountSpend sums the cost of workerID's chats on accountID since the start of this
-// month (and of today), in the hub's local time.
-func (h *Hub) accountSpend(ctx context.Context, workerID, accountID string) AccountSpend {
-	key := workerID + "/" + accountID
+// accountSpend sums the cost of the chats on accountID, on every machine, since the
+// start of this month (and of today), in the hub's local time.
+func (h *Hub) accountSpend(ctx context.Context, accountID string) AccountSpend {
+	key := accountID
 	now := time.Now()
 	h.spend.mu.Lock()
 	if s, ok := h.spend.m[key]; ok && now.Sub(s.AsOf) < accountSpendTTL {
@@ -42,7 +43,13 @@ func (h *Hub) accountSpend(ctx context.Context, workerID, accountID string) Acco
 	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 	out := AccountSpend{AsOf: now}
-	chats, _ := h.store.ListChatSessionsByWorker(ctx, workerID)
+	var chats []store.ChatSession
+	if ws, err := h.store.ListWorkers(ctx); err == nil {
+		for _, w := range ws {
+			cs, _ := h.store.ListChatSessionsByWorker(ctx, w.ID)
+			chats = append(chats, cs...)
+		}
+	}
 	for _, cs := range chats {
 		if cs.AccountID != accountID || cs.UpdatedAt.Before(monthStart) {
 			continue

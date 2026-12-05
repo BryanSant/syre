@@ -12,10 +12,10 @@ import (
 )
 
 func TestMuseAccountEntry(t *testing.T) {
-	home := isolateHome(t)
-	r := NewAccountRegistry(AccountOptions{HomeDir: home, DisableWrappers: true, LookPath: fakeBins("/bin", "muse")})
+	isolateHome(t)
+	r := keptRegistry(t, fakeBins("/bin", "muse"), agentLease("muse", "Muse", "muse"))
 	e, ok := r.Entry("muse")
-	if !ok || e.Agent != "muse" || e.Binary != filepath.Join("/bin", "muse") || e.Label != "Muse" || !e.IsDefault {
+	if !ok || e.Agent != "muse" || e.Binary != filepath.Join("/bin", "muse") || e.Label != "Muse" || e.Problem != "" {
 		t.Fatalf("muse = %+v, %v", e, ok)
 	}
 	if args, ok := LoginCommandArgs("muse", "login"); !ok || !slices.Equal(args, []string{"login"}) {

@@ -23,7 +23,7 @@ import (
 // Prompt keywords (case-insensitive, first match wins):
 //
 //	crash       exit error (code 3, stderr tail); the session is dead and the next prompt resumes
-//	fail auth   ErrKindAuth with relogin help
+//	fail auth   ErrKindAuth (signed out)
 //	limit       EventRateLimit (exhausted) then ErrKindUsageLimit, window five_hour, resets_at
 //	permission  tool call + permission elicitation; waits for agent.chat.respond
 //	ask         question elicitation (options + free text); waits for agent.chat.respond
@@ -124,7 +124,7 @@ func (e *MockEngine) Probe(_ context.Context, acct Account) protocol.AgentAccoun
 	five := now.Add(3 * time.Hour).Truncate(time.Minute)
 	week := now.Add(4 * 24 * time.Hour).Truncate(time.Hour)
 	out := protocol.AgentAccount{
-		ID: acct.ID, Agent: MockAgent, Label: acct.Label, IsDefault: acct.IsDefault, Version: "mock-1.0",
+		ID: acct.ID, Agent: MockAgent, Label: acct.Label, Version: "mock-1.0",
 		Auth:   protocol.AgentAuthStatus{State: protocol.AuthOK, Method: "oauth", Email: "mock@example.com"},
 		Plan:   "max",
 		Models: append([]protocol.AgentModel(nil), mockModels...), ModelsSource: "discovered", DefaultModel: "mock-smart",
@@ -581,8 +581,6 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	case strings.Contains(text, "fail auth"):
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turn, Error: &protocol.AgentChatError{
 			Kind: protocol.ErrKindAuth, Message: s.acct.Label + " needs you to sign in again (mock)",
-			Relogin: &protocol.AgentRelogin{Command: "mock login", Env: map[string]string{"SYRE_MOCK_ACCOUNT": s.acct.ID},
-				URL: "https://example.com/mock/login", Note: "Simulated by the mock engine"},
 		}})
 
 	case strings.Contains(text, "limit"):

@@ -52,6 +52,7 @@ func init() {
 		&GrokProvider{},
 		&AgyProvider{},
 		&MuseProvider{},
+		&MockProvider{},
 	} {
 		registry[p.ProviderID()] = p
 	}

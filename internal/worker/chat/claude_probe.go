@@ -84,7 +84,6 @@ func (e *claudeEngine) Probe(ctx context.Context, acct Account) protocol.AgentAc
 		ID:              acct.ID,
 		Agent:           "claude",
 		Label:           acct.Label,
-		IsDefault:       acct.IsDefault,
 		Approvals:       claudeApprovalModes(),
 		DefaultApproval: protocol.ApprovalModeAuto,
 		ChatSupported:   true,
@@ -168,9 +167,8 @@ func claudeParseAuth(stdout []byte, code int, acct Account, now time.Time) claud
 	parseErr := unmarshal(stdout, &st)
 	if code != 0 || (parseErr == nil && !st.LoggedIn) {
 		return claudeAuth{AgentAuthStatus: protocol.AgentAuthStatus{
-			State:   protocol.AuthLoggedOut,
-			Detail:  "Not signed in.",
-			Relogin: claudeRelogin(acct),
+			State:  protocol.AuthLoggedOut,
+			Detail: "Not signed in.",
 		}}
 	}
 	if parseErr != nil {
@@ -194,7 +192,6 @@ func claudeParseAuth(stdout []byte, code int, acct Account, now time.Time) claud
 			if ts.Sub(now) < claudeExpiringWithin {
 				a.State = protocol.AuthExpiring
 				a.Detail = "The sign-in expires soon; Claude Code normally refreshes it on use."
-				a.Relogin = claudeRelogin(acct)
 			}
 		}
 	}

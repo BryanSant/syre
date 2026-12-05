@@ -49,18 +49,11 @@ type Options struct {
 	// ResolveLoginArgs, when set, resolves (acct, launch) to fixed CLI args before
 	// falling back to LoginArgs. Used e.g. for Copilot's ACP terminal-auth args.
 	ResolveLoginArgs func(acct chat.Account, launch string) ([]string, bool)
-	// ExpectedEmail, when set, returns the previously known email for an account
-	// (empty if unknown). If non-empty and the post-login StatusProbe reports a
-	// different email, sign-in fails with an identity mismatch error.
-	ExpectedEmail func(accountID string) string
 	// StartPty spawns the login process inside a PTY.
 	StartPty func(ctx context.Context, spec LaunchSpec) (Pty, error)
 	// StatusProbe runs the authoritative login status check for acct.
 	// Success is always decided by this probe, never by screen text.
 	StatusProbe func(ctx context.Context, acct chat.Account) protocol.AgentAccount
-	// OnCapabilitiesRefresh is called immediately after StatusProbe so the worker
-	// pushes updated capabilities to the hub.
-	OnCapabilitiesRefresh func(accountID string)
 	// Version returns `<agent> --version` output for version_range matching.
 	// Defaults to running `<binary> --version` with a 5 s cap.
 	Version func(ctx context.Context, acct chat.Account) string
@@ -424,11 +417,10 @@ func (e *Engine) candidateFlows(ctx context.Context, acct chat.Account) []*Compi
 // --- per-login session ------------------------------------------------------------
 
 type session struct {
-	engine        *Engine
-	loginID       string
-	accountID     string
-	acct          chat.Account
-	expectedEmail string
+	engine    *Engine
+	loginID   string
+	accountID string
+	acct      chat.Account
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -495,10 +487,6 @@ func (s *session) run() {
 		s.killPty()
 		s.engine.removeSession(s)
 	}()
-
-	if s.engine.opts.ExpectedEmail != nil {
-		s.expectedEmail = strings.TrimSpace(s.engine.opts.ExpectedEmail(s.accountID))
-	}
 
 	candidates := s.engine.candidateFlows(s.ctx, s.acct)
 	launchName := "login"
@@ -955,8 +943,7 @@ func (s *session) runHandover(reason string) {
 	}
 }
 
-// finishWithProbe decides sign-in success solely via the authoritative login status probe
-// and immediately triggers a capabilities refresh.
+// finishWithProbe decides sign-in success solely via the authoritative login status probe.
 func (s *session) finishWithProbe() {
 	// Stop the login PTY before probing so the CLI releases any lock/keychain state.
 	s.killPty()
@@ -965,18 +952,8 @@ func (s *session) finishWithProbe() {
 	defer cancel()
 
 	res := s.engine.opts.StatusProbe(probeCtx, s.acct)
-	if s.engine.opts.OnCapabilitiesRefresh != nil {
-		s.engine.opts.OnCapabilitiesRefresh(s.accountID)
-	}
 
 	if res.Auth.State == protocol.AuthOK || res.Auth.State == protocol.AuthExpiring {
-		if s.expectedEmail != "" && res.Auth.Email != "" && !strings.EqualFold(s.expectedEmail, res.Auth.Email) {
-			s.engine.opts.Logger.Warn("agent login signed in as unexpected identity", "login_id", s.loginID, "account_id", s.accountID)
-			s.emitEvent(protocol.LoginEventError, func(ev *protocol.AgentLoginEvent) {
-				ev.Message = fmt.Sprintf("signed in as %s, expected %s for account %s", res.Auth.Email, s.expectedEmail, s.accountID)
-			})
-			return
-		}
 		s.engine.opts.Logger.Info("agent login succeeded", "login_id", s.loginID, "account_id", s.accountID)
 		s.emitEvent(protocol.LoginEventDone, nil)
 		return

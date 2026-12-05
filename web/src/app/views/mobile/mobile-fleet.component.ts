@@ -78,10 +78,9 @@ export class MobileFleetComponent {
 
   readonly quotas = computed(() =>
     this.accounts
-      .all()
-      .map((r) => {
-        const a = r.account;
-        const key = `${r.workerId}:${a.id}`;
+      .accounts()
+      .map((a) => {
+        const key = a.id;
         if (accountHealth(a) === 'logged_out') return { key, label: a.label || a.id, text: 'signed out', warn: true };
         const pct = usedPercent(a);
         if (pct == null) return null;

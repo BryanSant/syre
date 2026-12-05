@@ -34,7 +34,7 @@ import {
   matchOptionByQuery,
 } from './composer/slash-commands';
 import { apiOrchestratorItems } from './api-orchestrator-adapter';
-import { ReloginService } from './relogin.service';
+import { ReloginService, reloginRequest } from './relogin.service';
 import { StatusPillComponent, activityTranscriptSubtitle } from './status-pill.component';
 import { ElicitationAnswer } from './transcript/elicitation-card.component';
 import { ChatTranscriptComponent } from './transcript/chat-transcript.component';
@@ -280,9 +280,7 @@ export function chatTitleFrom(text: string): string {
           [source]="{ scope: 'chats', id: s.id }"
           [agent]="s.agent || ''"
           [accountLabel]="activeAccount()?.label || s.account_id || ''"
-          [workerId]="s.worker_id || ''"
           [accountId]="s.account_id || ''"
-          [relogin]="activeAccount()?.auth?.relogin"
           [alternatives]="alternatives()"
           [compactedAt]="s.compacted_at"
           [compactedBefore]="s.compacted_before"
@@ -298,7 +296,7 @@ export function chatTitleFrom(text: string): string {
           <div class="h-full overflow-y-auto flex flex-col items-center justify-center px-6 text-center">
             <h2 class="fs-19 font-semibold tracking-tight text-[var(--sy-text)] mb-1.5">What should we work on?</h2>
             <p class="max-w-md fs-13 text-[var(--sy-text-secondary)] mb-6">
-              Chat with the agents you're already signed in to, on any of your machines. No API key needed.
+              Chat with your subscriptions from the Credential Vault, on any machine with the agent installed. No API key needed.
             </p>
             <div class="flex flex-wrap justify-center gap-1.5">
               @for (p of suggestions; track p.label) {
@@ -365,7 +363,7 @@ export function chatTitleFrom(text: string): string {
               (command)="onSlashCommand($event)"
               (stop)="stopTurn()"
               (controlChange)="onControlChange($event)"
-              (refreshAccounts)="accounts.refresh(selection().workerId)"
+              (refreshAccounts)="accounts.refresh()"
               (showRelogin)="showRelogin($event)"
             />
           }
@@ -546,8 +544,7 @@ export class ChatViewComponent implements OnInit {
   readonly composerAccounts = computed(() => this.accounts.accountsFor(this.selection().workerId));
   readonly activeAccount = computed<AgentAccount | null>(() => {
     const s = this.active();
-    if (!s?.worker_id) return null;
-    return this.accounts.find(s.worker_id, s.account_id || '') ?? null;
+    return s?.account_id ? (this.accounts.find(s.account_id) ?? null) : null;
   });
   readonly alternatives = computed(() => {
     const s = this.active();
@@ -598,14 +595,14 @@ export class ChatViewComponent implements OnInit {
     effect(() => {
       const s = this.orch.activeSessionId();
       const loaded = this.accounts.loaded();
-      const byWorker = this.accounts.byWorker();
+      const haveAccounts = this.accounts.accounts().length > 0;
       this.fleet.workers();
       this.orchestratorDraftHost();
       if (s) {
         this.draftSeeded = false;
         return;
       }
-      untracked(() => this.seedDraft(loaded, Object.keys(byWorker).length > 0));
+      untracked(() => this.seedDraft(loaded, haveAccounts));
     });
     // Fire or cancel a queued /clear / + New chat when the running turn finishes.
     effect(() => {
@@ -644,7 +641,7 @@ export class ChatViewComponent implements OnInit {
     // A new Orchestrator chat runs where Settings → Orchestrator says (SYR-CNMDK).
     let workerId = (host && this.accounts.accountsFor(host).length ? host : '') || cur.workerId || last.workerId || this.fleet.resolveSessionDefaults().machine_id || '';
     if (haveAccounts && this.accounts.accountsFor(workerId).length === 0) {
-      workerId = this.accounts.all()[0]?.workerId ?? workerId;
+      workerId = this.fleet.workers().find((w) => w.status === 'online' && this.accounts.accountsFor(w.id).length > 0)?.id ?? workerId;
     }
     const list = this.accounts.accountsFor(workerId);
     const account = pickDefaultAccount(list, {
@@ -683,7 +680,7 @@ export class ChatViewComponent implements OnInit {
 
   sessionSubtitle(s: ChatSession): string {
     if (!isAgentChat(s)) return 'API-key orchestrator';
-    const acct = s.worker_id ? this.accounts.find(s.worker_id, s.account_id || '') : undefined;
+    const acct = s.account_id ? this.accounts.find(s.account_id) : undefined;
     const host = s.worker_id ? this.fleet.workersById()[s.worker_id]?.name : '';
     return [acct?.label || s.account_id || s.agent, host].filter(Boolean).join(' · ');
   }
@@ -845,7 +842,7 @@ export class ChatViewComponent implements OnInit {
     }
     // Draft: create the chat with the composer's choices, then send the first turn.
     const sel = this.selection();
-    const account = this.accounts.find(sel.workerId, sel.accountId);
+    const account = this.accounts.find(sel.accountId);
     if (!account) return;
     this.creating.set(true);
     try {
@@ -962,7 +959,7 @@ export class ChatViewComponent implements OnInit {
   }
 
   showRelogin(a: AgentAccount): void {
-    this.relogin.show({ workerId: this.selection().workerId, accountId: a.id, label: a.label, relogin: a.auth?.relogin });
+    this.relogin.show(reloginRequest(a));
   }
 
   startRename(): void {

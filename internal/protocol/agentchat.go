@@ -31,12 +31,16 @@ const (
 	// MsgAgentChatEvent (worker->hub) carries one normalized event.
 	MsgAgentChatEvent = "agent.chat.event"
 
-	// MsgAgentCapabilities (worker->hub) reports every account's capabilities.
+	// MsgAgentCapabilities (worker->hub) reports the capabilities of every subscription the
+	// worker keeps (protocol.CredentialKeep).
 	MsgAgentCapabilities = "agent.capabilities"
 	// MsgAgentCapabilitiesRefresh (hub->worker) asks for a fresh probe (optionally one account).
 	MsgAgentCapabilitiesRefresh = "agent.capabilities.refresh"
-	// MsgAgentUsageShared (hub->worker) passes on usage another machine read for the
-	// same subscription (AgentUsageShared, SYR-SJ418).
+	// MsgAgentUsageObserved (worker->hub) reports usage a chat or run saw for a
+	// subscription this worker does not keep (AgentUsageShared).
+	MsgAgentUsageObserved = "agent.usage.observed"
+	// MsgAgentUsageShared (hub->worker) passes that usage on to the subscription's keeper
+	// (AgentUsageShared).
 	MsgAgentUsageShared = "agent.usage.shared"
 )
 
@@ -44,13 +48,13 @@ const (
 type AgentChatOpen struct {
 	ChatID          string           `json:"chat_id"`
 	Agent           string           `json:"agent"`      // driver name: claude, codex, grok, agy, copilot, muse, mock
-	AccountID       string           `json:"account_id"` // profile or host account id; "" = default
+	AccountID       string           `json:"account_id"` // the vaulted subscription (credential profile id)
 	CredentialLease *CredentialLease `json:"credential_lease,omitempty"`
 	AgentSetup      *AgentSetupSpec  `json:"agent_setup,omitempty"`
-	Cwd          string `json:"cwd"`
-	Model        string `json:"model,omitempty"`
-	Effort       string `json:"effort,omitempty"`
-	ApprovalMode string `json:"approval_mode,omitempty"` // an AgentApprovalMode.ID of the agent
+	Cwd             string           `json:"cwd"`
+	Model           string           `json:"model,omitempty"`
+	Effort          string           `json:"effort,omitempty"`
+	ApprovalMode    string           `json:"approval_mode,omitempty"` // an AgentApprovalMode.ID of the agent
 	// AgentSessionID resumes the CLI's own session (claude session_id, ACP sessionId,
 	// codex thread id) when the engine process was restarted.
 	AgentSessionID string `json:"agent_session_id,omitempty"`
@@ -413,7 +417,6 @@ type AgentPlanItem struct {
 const (
 	ElicitPermission = "permission" // approve a tool call / edit / command
 	ElicitQuestion   = "question"   // the agent asks the user a question (choices and/or free text)
-	ElicitAuth       = "auth"       // the account must (re)authenticate
 )
 
 // Permission action kinds.
@@ -550,8 +553,6 @@ type AgentChatError struct {
 	Stderr   string     `json:"stderr,omitempty"`   // tail, secrets redacted
 	ResetsAt *time.Time `json:"resets_at,omitzero"` // usage_limit
 	Window   string     `json:"window,omitempty"`   // usage_limit: five_hour, seven_day, monthly...
-	// Relogin is set for auth errors: how to fix it on that host.
-	Relogin *AgentRelogin `json:"relogin,omitzero"`
 	// Retryable means sending the message again may succeed (transient errors).
 	Retryable bool `json:"retryable,omitzero"`
 	// Shed is set with ErrKindMemoryPressureShed.
@@ -577,27 +578,18 @@ type ShedEvidence struct {
 	Bystander bool `json:"bystander,omitzero"`
 }
 
-// AgentRelogin tells the user how to re-authenticate an account on its host.
-type AgentRelogin struct {
-	Command string            `json:"command"`       // e.g. "claude /login", "codex login --device-auth"
-	Env     map[string]string `json:"env,omitempty"` // account profile env needed (no secrets), e.g. CLAUDE_CONFIG_DIR
-	URL     string            `json:"url,omitempty"` // vendor help/login page
-	Note    string            `json:"note,omitempty"`
-}
-
 // --- Capabilities ---------------------------------------------------------------------
 
-// AgentCapabilitiesReport lists every agent account on a worker.
-// AgentUsageShared is usage one machine read for a subscription, passed by the hub to
-// every other machine signed in to the same one: they take it as a rider (no poll of
-// their own needed) and show the same numbers. AccountID is the receiving machine's id
-// for the account.
+// AgentUsageShared is usage a chat or run on one machine saw for a subscription another
+// machine keeps. The hub passes it to the keeper, which takes it as a rider (its own
+// poll moves out) so the subscription's numbers stay current.
 type AgentUsageShared struct {
 	AccountID  string           `json:"account_id"`
 	Usage      []AgentRateLimit `json:"usage"`
 	FromWorker string           `json:"from_worker,omitempty"`
 }
 
+// AgentCapabilitiesReport lists every subscription a worker keeps.
 type AgentCapabilitiesReport struct {
 	Accounts []AgentAccount `json:"accounts"`
 }
@@ -610,12 +602,13 @@ const (
 	AuthUnknown   = "unknown"
 )
 
-// AgentAccount is one subscription (or API key) usable by one agent CLI on a worker.
+// AgentAccount is one vaulted subscription (or API key) of one agent CLI, usable on every
+// machine that has the CLI installed.
 type AgentAccount struct {
-	ID        string `json:"id"`         // worker-local, stable: "claude", "claude2", "grok"
+	ID        string `json:"id"`         // the credential profile's id
 	Agent     string `json:"agent"`      // driver name
-	Label     string `json:"label"`      // "Claude", "Claude 2"
-	IsDefault bool   `json:"is_default"` // the agent's default account on this worker
+	Label     string `json:"label"`      // the profile's name
+	IsDefault bool   `json:"is_default"` // the agent's first subscription in the vault
 	Version   string `json:"version,omitempty"`
 
 	Auth            AgentAuthStatus     `json:"auth"`
@@ -640,12 +633,11 @@ type AgentAccount struct {
 
 // AgentAuthStatus is an account's login state.
 type AgentAuthStatus struct {
-	State     string        `json:"state"`            // AuthOK, AuthLoggedOut, AuthExpiring, AuthUnknown
-	Method    string        `json:"method,omitempty"` // oauth, setup_token, api_key, keychain
-	Email     string        `json:"email,omitempty"`  // shown to the owner only; may be empty
-	ExpiresAt *time.Time    `json:"expires_at,omitzero"`
-	Detail    string        `json:"detail,omitempty"`
-	Relogin   *AgentRelogin `json:"relogin,omitzero"`
+	State     string     `json:"state"`            // AuthOK, AuthLoggedOut, AuthExpiring, AuthUnknown
+	Method    string     `json:"method,omitempty"` // oauth, setup_token, api_key, keychain
+	Email     string     `json:"email,omitempty"`  // shown to the owner only; may be empty
+	ExpiresAt *time.Time `json:"expires_at,omitzero"`
+	Detail    string     `json:"detail,omitempty"`
 }
 
 // AgentModel is one selectable model with its effort levels.

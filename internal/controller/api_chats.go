@@ -348,7 +348,7 @@ func (s *Server) handleChatEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListAgentAccounts(w http.ResponseWriter, r *http.Request) {
-	views, err := s.hub.agentAccountViews(r.Context(), strings.TrimSpace(r.URL.Query().Get("worker_id")))
+	views, err := s.hub.agentAccountViews(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

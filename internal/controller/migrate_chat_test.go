@@ -72,7 +72,7 @@ func newChatMigrateRig(t *testing.T, repoNames ...string) *chatMigrateRig {
 		waitFor(t, 15*time.Second, "daemon connected with its keys and the mock chat account", func() bool {
 			_, kerr := r.st.GetTransferKey(ctx, w.id)
 			m, _ := filepath.Glob(filepath.Join(w.state, "transfer-hub-*.pub"))
-			views, _ := r.h.agentAccountViews(ctx, w.id)
+			views, _ := r.h.agentAccountViews(ctx)
 			chat := false
 			for _, v := range views {
 				chat = chat || (v.Agent == "mock" && v.ChatSupported)

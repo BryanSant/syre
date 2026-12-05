@@ -34,7 +34,7 @@ func liveAccount(t *testing.T, agent string) Account {
 	if err != nil {
 		t.Skipf("%s not installed", agent)
 	}
-	acct := Account{ID: agent, Agent: agent, Label: acpAdapters[agent].Label, Binary: bin, IsDefault: true}
+	acct := Account{ID: agent, Agent: agent, Label: acpAdapters[agent].Label, Binary: bin}
 	// SYRE_LIVE_ACP_ENV="K=V,K2=V2" adds account env (experiments).
 	if v := os.Getenv("SYRE_LIVE_ACP_ENV"); v != "" {
 		acct.Env = map[string]string{}

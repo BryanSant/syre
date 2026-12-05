@@ -45,7 +45,7 @@ func TestAgentChatWithRealSyredMockEngine(t *testing.T) {
 	var mockAcct *AgentAccountView
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) && mockAcct == nil {
-		views, _ := cs.h.agentAccountViews(ctx, "worker-chat-e2e")
+		views, _ := cs.h.agentAccountViews(ctx)
 		for i := range views {
 			if views[i].Agent == "mock" && views[i].ChatSupported {
 				mockAcct = &views[i]

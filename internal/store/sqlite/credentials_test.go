@@ -92,10 +92,25 @@ func TestCredentialProfilesCRUDAndSlots(t *testing.T) {
 	if err := st.UpdateCredentialProfile(ctx, afterReset); err != nil {
 		t.Fatalf("UpdateCredentialProfile: %v", err)
 	}
-	// Cannot acquire slot while cooling_down.
+	// A cooling-down subscription still has run slots (the hub decides when to use one);
+	// an expired one has none.
 	ok, err = st.AcquireCredentialSlot(ctx, created.ID)
-	if err != nil || ok {
-		t.Fatalf("AcquireCredentialSlot while cooling_down = (%v, %v), want (false, nil)", ok, err)
+	if err != nil || !ok {
+		t.Fatalf("AcquireCredentialSlot while cooling_down = (%v, %v), want (true, nil)", ok, err)
+	}
+	if err := st.ReleaseCredentialSlot(ctx, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	expired := afterReset
+	expired.Status = store.CredStatusExpired
+	if err := st.UpdateCredentialProfile(ctx, expired); err != nil {
+		t.Fatalf("UpdateCredentialProfile: %v", err)
+	}
+	if ok, err = st.AcquireCredentialSlot(ctx, created.ID); err != nil || ok {
+		t.Fatalf("AcquireCredentialSlot while expired = (%v, %v), want (false, nil)", ok, err)
+	}
+	if err := st.UpdateCredentialProfile(ctx, afterReset); err != nil {
+		t.Fatalf("UpdateCredentialProfile: %v", err)
 	}
 	recovered, err := st.RecoverExpiredCredentialCooldowns(ctx, time.Now().UTC())
 	if err != nil || recovered != 1 {

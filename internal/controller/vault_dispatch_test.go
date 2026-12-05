@@ -103,3 +103,52 @@ func TestVaultLeasePoolingFailoverAndPolicyDirective(t *testing.T) {
 	// Ensure p1 exists and is cleanable.
 	_ = p1
 }
+
+// Every lease names a vaulted subscription: with no vault, no subscription for the agent,
+// or a requested one that is missing or for another agent, there is nothing to run with.
+// A chat's lease takes no run slot; a task's does.
+func TestVaultLeaseErrorsAndSlots(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+
+	bare := NewHub(th.st, nil)
+	t.Cleanup(func() { _ = bare.Shutdown(context.Background()) })
+	if l, err := bare.AcquireVaultLease(ctx, "claude", "", "task:x"); err == nil || l != nil {
+		t.Fatalf("lease without a vault = (%v, %v), want an error", l, err)
+	}
+
+	if _, err := th.h.AcquireVaultLease(ctx, "claude", "", "task:none"); err == nil || !strings.Contains(err.Error(), "no Claude Code subscription") {
+		t.Fatalf("no subscription: %v", err)
+	}
+	if _, err := th.h.chatVaultLease(ctx, "claude", ""); err == nil || !strings.Contains(err.Error(), "no Claude Code subscription") {
+		t.Fatalf("chat, no subscription: %v", err)
+	}
+	addVaultProfile(t, th.h, "c1", "claude", "Claude 1", time.Now().UTC())
+	addVaultProfile(t, th.h, "x1", "codex", "Codex 1", time.Now().UTC())
+	if _, err := th.h.AcquireVaultLease(ctx, "claude", "nope", "task:missing"); err == nil || !strings.Contains(err.Error(), "not in the credential vault") {
+		t.Fatalf("missing requested subscription: %v", err)
+	}
+	if _, err := th.h.chatVaultLease(ctx, "claude", "x1"); err == nil || !strings.Contains(err.Error(), "is for Codex") {
+		t.Fatalf("requested subscription of another agent: %v", err)
+	}
+
+	chat, err := th.h.chatVaultLease(ctx, "claude", "")
+	if err != nil || chat == nil || chat.ProfileID != "c1" || chat.EnvVars["SYRE_TEST_ACCOUNT"] != "c1" {
+		t.Fatalf("chat lease = (%+v, %v)", chat, err)
+	}
+	if p, _ := th.st.GetCredentialProfile(ctx, "c1"); p.ActiveSlots != 0 {
+		t.Fatalf("a chat lease took a run slot: %d", p.ActiveSlots)
+	}
+	task, err := th.h.AcquireVaultLease(ctx, "claude", "c1", "task:t1")
+	if err != nil || task == nil || task.ProfileID != "c1" {
+		t.Fatalf("task lease = (%+v, %v)", task, err)
+	}
+	if p, _ := th.st.GetCredentialProfile(ctx, "c1"); p.ActiveSlots != 1 {
+		t.Fatalf("task lease slots = %d, want 1", p.ActiveSlots)
+	}
+	th.h.ReleaseVaultLease(ctx, "task:t1")
+	if p, _ := th.st.GetCredentialProfile(ctx, "c1"); p.ActiveSlots != 0 {
+		t.Fatalf("released slots = %d, want 0", p.ActiveSlots)
+	}
+}

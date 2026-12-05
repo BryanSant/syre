@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FIXTURE_WORKER_ID, claude2Account, claudeAccount, codexLoggedOut, grokAccount } from '../../testing/agent-chat.fixtures';
+import { FIXTURE_WORKER_ID, fleetAccounts } from '../../testing/agent-chat.fixtures';
 import { Ticket, Worker } from '../core/models/syre.models';
 import { ApiClientService, ApiError } from '../core/services/api-client.service';
 import { AgentAccountsStore } from '../core/state/agent-accounts.store';
@@ -85,12 +85,13 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       ],
     });
     const fleet = TestBed.inject(FleetStore);
-    fleet.upsertWorker(worker(FIXTURE_WORKER_ID, 'studio'));
-    fleet.upsertWorker(worker('w-empty', 'oldbox'));
+    // Subscriptions are fleet-wide: a machine can use those whose CLI it has (SYR-2Q6YJ).
+    fleet.upsertWorker({ ...worker(FIXTURE_WORKER_ID, 'studio'), agents: ['claude', 'codex', 'grok', 'shell'] });
+    fleet.upsertWorker({ ...worker('w-empty', 'oldbox'), agents: ['shell'] });
     vi.spyOn(fleet, 'refresh').mockResolvedValue();
     vi.spyOn(fleet, 'loadSettings').mockResolvedValue();
     const accounts = TestBed.inject(AgentAccountsStore);
-    accounts.byWorker.set({ [FIXTURE_WORKER_ID]: [claudeAccount(), claude2Account(), codexLoggedOut(), grokAccount()] });
+    accounts.apply(fleetAccounts());
     const agentChat = TestBed.inject(AgentChatStore);
     sendTurn = vi.spyOn(agentChat, 'send').mockReturnValue(true);
     TestBed.inject(OrchestratorStore).activeSessionId.set('exec-chat-1');
@@ -223,7 +224,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     expect(setTaskControl).not.toHaveBeenCalled();
   });
 
-  it('starts nothing on a machine without agent accounts', async () => {
+  it('starts nothing on a machine with no subscription CLI installed', async () => {
     const { $, render } = await setup({ kind: 'chat', worker: worker('w-empty', 'emptybox') });
     expect($<HTMLButtonElement>('[data-testid="dispatch-submit"]').disabled).toBe(true);
     $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();

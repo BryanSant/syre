@@ -102,7 +102,7 @@ export interface AgentPlanItem {
   status?: 'pending' | 'in_progress' | 'completed' | (string & {});
 }
 
-export type ElicitationKind = 'permission' | 'question' | 'auth';
+export type ElicitationKind = 'permission' | 'question';
 
 export type PermissionAction = 'run' | 'edit' | 'read' | 'fetch' | 'other';
 
@@ -181,15 +181,7 @@ export interface AgentChatError {
   stderr?: string;
   resets_at?: string;
   window?: string;
-  relogin?: AgentRelogin;
   retryable?: boolean;
-}
-
-export interface AgentRelogin {
-  command: string;
-  env?: Record<string, string>;
-  url?: string;
-  note?: string;
 }
 
 // --- Agent interactive sign-in (protocol/agentlogin.go) -----------------------------
@@ -282,7 +274,6 @@ export interface AgentAuthStatus {
   email?: string;
   expires_at?: string;
   detail?: string;
-  relogin?: AgentRelogin;
 }
 
 export interface AgentModel {
@@ -316,9 +307,15 @@ export interface AgentApprovalMode {
   disabled?: string;
 }
 
-/** An account as the hub reports it: the AgentAccount plus the worker that owns it. */
-export interface WorkerAgentAccount extends AgentAccount {
+/**
+ * One vaulted subscription as the hub lists it (SYR-2Q6YJ): one per credential profile,
+ * usable on every machine with its CLI. worker_id is its keeper, the machine that reads its
+ * login and usage ("" while none with the CLI is connected).
+ */
+export interface FleetAccount extends AgentAccount {
   worker_id: string;
+  worker_name?: string;
+  worker_online?: boolean;
 }
 
 // --- Hub chat sessions (browser-facing) ---------------------------------------------

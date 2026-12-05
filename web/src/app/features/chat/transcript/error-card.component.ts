@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
-import { AgentAccount, AgentChatError, AgentRelogin } from '../../../core/models/agent-chat.models';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
+import { AgentAccount, AgentChatError } from '../../../core/models/agent-chat.models';
 import { formatCountdown, formatResetTime, outOfUsageText } from '../../../core/models/agent-usage';
 import { IconComponent } from '../../../shared/icon.component';
-import { ReloginHelpComponent } from '../relogin-help.component';
+import { AgentAccountsStore } from '../../../core/state/agent-accounts.store';
+import { ReloginService, reloginRequest } from '../relogin.service';
 
 export interface ErrorCardView {
   icon: string;
@@ -49,7 +50,7 @@ export function errorCardView(err: AgentChatError, ctx: { agent?: string; accoun
   selector: 'sy-error-card',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, ReloginHelpComponent],
+  imports: [IconComponent],
   template: `
     @let err = error();
     <section
@@ -75,7 +76,16 @@ export function errorCardView(err: AgentChatError, ctx: { agent?: string; accoun
       </div>
 
       @if (err.kind === 'auth') {
-        <sy-relogin-help [relogin]="err.relogin || relogin()" [workerId]="workerId()" [accountId]="accountId()" />
+        @if (account(); as a) {
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="error-sign-in" (click)="signIn(a)">
+              <app-icon name="key" [size]="13" />
+              Sign in again
+            </button>
+          </div>
+        } @else {
+          <p class="fs-11.5 text-[var(--sy-text-secondary)]">Add a subscription in Settings → Credential Vault.</p>
+        }
       }
 
       @if (err.kind === 'exit' && err.stderr) {
@@ -119,10 +129,7 @@ export class ErrorCardComponent {
   readonly error = input.required<AgentChatError>();
   readonly agent = input('');
   readonly accountLabel = input('');
-  readonly workerId = input('');
   readonly accountId = input('');
-  /** Fallback relogin from capabilities when the error has none. */
-  readonly relogin = input<AgentRelogin | undefined>(undefined);
   /** Other logged-in accounts of the same agent. */
   readonly alternatives = input<AgentAccount[]>([]);
   readonly retry = output<void>();
@@ -130,10 +137,18 @@ export class ErrorCardComponent {
   readonly keepWaiting = output<void>();
   readonly stop = output<void>();
 
+  private readonly accounts = inject(AgentAccountsStore);
+  private readonly relogin = inject(ReloginService);
+  /** The chat's subscription, for signing it in again. */
+  readonly account = computed(() => this.accounts.find(this.accountId()));
   readonly showStderr = signal(false);
   readonly view = computed(() => errorCardView(this.error(), { agent: this.agent(), accountLabel: this.accountLabel() }));
   readonly countdown = computed(() => formatCountdown(this.error().resets_at));
   readonly resetAt = computed(() => formatResetTime(this.error().resets_at));
+  signIn(a: AgentAccount): void {
+    this.relogin.show(reloginRequest(a));
+  }
+
   readonly actions = computed(() => {
     const e = this.error();
     return (

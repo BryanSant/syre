@@ -32,12 +32,11 @@ func newOrchestratorSetup(t *testing.T, maxConcurrent int) orchestratorSetup {
 	cs := newChatServer(t)
 	info := testWorkerInfo("w1", "box")
 	info.MaxConcurrent = maxConcurrent
+	info.Agents = []string{"mock", "claude"}
+	info.ChatAgents = []string{"claude"}
+	addAccountProfiles(t, cs.h, claudeAccount("claude", true))
 	w := cs.connectWorker(t, info, nil, "w1")
-	w.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{claudeAccount("claude", true)}})
-	waitFor(t, 3*time.Second, "accounts stored", func() bool {
-		recs, _ := cs.st.ListAgentAccounts(context.Background(), "w1")
-		return len(recs) == 1
-	})
+	reportKept(t, cs.h, w, "w1", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)
 	var seq atomic.Int64
 	finish := func(chatID, turn string) {

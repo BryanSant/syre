@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/mcprelay"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 	"github.com/coder/websocket"
@@ -28,6 +29,11 @@ type testHub struct {
 	svc    *FleetService
 	ts     *httptest.Server
 	dbPath string
+	// chatAccounts makes the subscriptions connectWorker provides chat-capable, and the
+	// fake workers it connects run chatAgents (empty: every agent they have) as agent
+	// chats, as a syred with chat engines for them says in its hello (markChatCapable).
+	chatAccounts bool
+	chatAgents   []string
 
 	stopOnce sync.Once
 }
@@ -59,6 +65,13 @@ func newTestHubAt(t *testing.T, dbPath string) *testHub {
 		t.Fatal(err)
 	}
 	h := NewHub(st, nil)
+	// The vault key lives beside the database, as a real hub's does, so a restarted hub
+	// (newTestHubAt on the same file) still opens its subscriptions.
+	box, err := secrets.Load(filepath.Join(filepath.Dir(dbPath), "hub-secret.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.SetSecretBox(box)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws/worker", func(w http.ResponseWriter, r *http.Request) {
 		conn, raw, err := acceptWebSocket(w, r, nil)
@@ -256,9 +269,19 @@ func (th *testHub) dialPeer(t *testing.T, path string, paused bool) *fakeWorker 
 	return fw
 }
 
-// connectWorker dials and waits until the hub registers the worker under wantID.
+// connectWorker dials and waits until the hub registers the worker under wantID. Each
+// agent it has gets a subscription in the vault, read, if it has none
+// (provideSubscriptions).
 func (th *testHub) connectWorker(t *testing.T, info protocol.WorkerInfo, active []protocol.ActiveTaskInfo, wantID string) *fakeWorker {
 	t.Helper()
+	th.provideSubscriptions(t, wantID, info.Agents)
+	if th.chatAccounts {
+		for _, a := range info.Agents {
+			if a != "shell" && (len(th.chatAgents) == 0 || slices.Contains(th.chatAgents, a)) && !slices.Contains(info.ChatAgents, a) {
+				info.ChatAgents = append(info.ChatAgents, a)
+			}
+		}
+	}
 	fw := th.dialWorker(t, info, active)
 	waitFor(t, 5*time.Second, "worker "+wantID+" to connect", func() bool { return th.h.IsWorkerConnected(wantID) })
 	waitFor(t, 5*time.Second, "worker "+wantID+" vitals", func() bool { return th.h.WorkerMetrics(wantID) != nil })

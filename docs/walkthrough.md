@@ -10,10 +10,12 @@ Allow about 30 minutes. Keep prompts tiny: every one of them uses real subscript
 
 ## 0. Setup
 
-- [ ] Use a real machine where the agent CLIs are installed and signed in the normal way
-      (`claude`, `codex`, `grok`, `agy`, `copilot`, `muse`, plus any extra accounts
-      such as `claude2` configured under `[[accounts]]` in `syred.toml`). Note which ones
-      are installed; every installed one is tested below.
+- [ ] Use a real machine where the agent CLIs are installed (`claude`, `codex`, `grok`,
+      `agy`, `copilot`, `muse`). Note which ones are installed; every installed one is
+      tested below.
+- [ ] Put a subscription for each in Settings → Credential Vault (sign in, or **Import from
+      machine** where the CLI is already signed in). The footer shows one entry per
+      subscription, however many machines are connected.
 - [ ] No API key anywhere. In the shells that start `syre` and `syred`:
       `env | grep -iE 'api_key|SYRE_LLM_|ANTHROPIC_|OPENAI_|GEMINI_'` prints nothing, and
       Settings in the UI shows no orchestrator API key (`GET /api/settings` reports
@@ -114,19 +116,17 @@ Skip unless one of your accounts is out of a usage window (the footer or account
       **Out**.
 - [ ] Switching to the offered account and sending again works.
 
-## 8. Logged-out account: relogin flow
+## 8. Signed-out subscription: sign in again
 
-Use an account that is genuinely signed out (codex is often a good candidate), or sign one
-out on purpose (for example a spare `claude2` profile).
+Use a subscription that is genuinely signed out, or put a spare one in the vault and revoke
+its login at the vendor.
 
-- [ ] The account chip, the account menu and the footer show it as signed out / **Re-login**,
-      and Send is blocked with "… is signed out".
-- [ ] **How to sign in** (or the sign-in card) shows the exact relogin command, including the
-      account's profile environment (for example `CLAUDE_CONFIG_DIR=~/.claude2 claude /login`).
-- [ ] **Open terminal on \<host\>** opens a terminal tab on that machine that runs the command.
-      Complete the sign-in there.
-- [ ] **Refresh login and usage** (account menu or footer) turns the account healthy, and a
-      chat on it works.
+- [ ] The account chip, the account menu and the footer show it as signed out, and Send is
+      blocked with "… is signed out".
+- [ ] **Sign in** opens the sign-in dialog, which runs the vault's sign-in on a machine with
+      the CLI: open the page, enter the code, finish.
+- [ ] The subscription turns healthy everywhere (one footer entry), and a chat on it works
+      on every machine with the CLI.
 
 ## 9. Orchestrator fleet tools
 

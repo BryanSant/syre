@@ -93,7 +93,6 @@ type Runner struct {
 	mu       sync.RWMutex
 	tasks    map[string]*runningTask
 	starting map[string]*pendingStart
-	accounts chat.AccountResolver // agent accounts for TaskStartPayload.AccountID
 
 	// commands keeps full terminal command lines in memory for shellint.HistoryTTL.
 	commands *shellint.History
@@ -137,13 +136,6 @@ func (r *Runner) SetScrollbackBytes(n int64) {
 // CommandHistory returns the in-memory history of commands run in Syre terminals
 // (full, unredacted text; expires after shellint.HistoryTTL; never written to disk).
 func (r *Runner) CommandHistory() *shellint.History { return r.commands }
-
-// SetAccounts sets the agent account resolver used for tasks with an AccountID.
-func (r *Runner) SetAccounts(a chat.AccountResolver) {
-	r.mu.Lock()
-	r.accounts = a
-	r.mu.Unlock()
-}
 
 // NewRunner constructs a task runner.
 func NewRunner(registry *drivers.Registry, sandbox bool, allowedRoots []string, cb RunnerCallbacks, logger *slog.Logger) *Runner {
@@ -546,28 +538,6 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		credCleanup = cleanup
 		acctEnv = leaseEnv
 		cliExtraArgs = extraArgs
-	} else if req.AccountID != "" {
-		r.mu.RLock()
-		accounts := r.accounts
-		r.mu.RUnlock()
-		if accounts == nil {
-			undoWorktree()
-			r.failTask(req.TaskID, effectiveDir, "agent accounts are not available on this worker")
-			return fmt.Errorf("task %s: no account registry", req.TaskID)
-		}
-		// A shell task may borrow any agent account's profile: that is how the UI's
-		// "Open terminal and sign in" runs e.g. `codex login` with the account's env.
-		agent := req.Agent
-		if agent == "shell" {
-			agent = ""
-		}
-		acct, aErr := accounts.Resolve(agent, req.AccountID)
-		if aErr != nil {
-			undoWorktree()
-			r.failTask(req.TaskID, effectiveDir, fmt.Sprintf("agent account %q: %v", req.AccountID, aErr))
-			return aErr
-		}
-		acctEnv = chat.EnvList(acct)
 	}
 
 	// Syre terminals (interactive shell tasks) get shell integration so the daemon

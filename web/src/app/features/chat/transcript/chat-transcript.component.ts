@@ -15,7 +15,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { AgentAccount, AgentRelogin, AgentTokenUsage, ChatStatus } from '../../../core/models/agent-chat.models';
+import { AgentAccount, AgentTokenUsage, ChatStatus } from '../../../core/models/agent-chat.models';
 import { QuestionView } from '../../../core/models/question.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
 import type { ChatEventMatch } from '../../../core/services/chat-protocol';
@@ -386,10 +386,6 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                 @case ('elicitation') {
                   <sy-elicitation-card
                     [item]="it"
-                    [accountLabel]="accountLabel()"
-                    [relogin]="relogin()"
-                    [workerId]="workerId()"
-                    [accountId]="accountId()"
                     (answer)="answer.emit($event)"
                   />
                 }
@@ -398,9 +394,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                     [error]="it.error"
                     [agent]="agent()"
                     [accountLabel]="accountLabel()"
-                    [workerId]="workerId()"
                     [accountId]="accountId()"
-                    [relogin]="relogin()"
                     [alternatives]="alternatives()"
                     (retry)="retry.emit()"
                     (switchAccount)="switchAccount.emit($event)"
@@ -447,10 +441,6 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
                 <div class="sy-row-inner">
                   <sy-elicitation-card
                     [item]="el"
-                    [accountLabel]="accountLabel()"
-                    [relogin]="relogin()"
-                    [workerId]="workerId()"
-                    [accountId]="accountId()"
                     (answer)="answer.emit($event)"
                   />
                 </div>
@@ -640,9 +630,7 @@ export class ChatTranscriptComponent {
   readonly isThinking = computed(() => this.thinking() || this.subtitle() === 'Thinking…');
   readonly agent = input('');
   readonly accountLabel = input('');
-  readonly workerId = input('');
   readonly accountId = input('');
-  readonly relogin = input<AgentRelogin | undefined>(undefined);
   readonly alternatives = input<AgentAccount[]>([]);
   /** Retention markers of the chat (SYR-CSCWP): when detailed events were compacted and
    *  the age cutoff used. The transcript itself is kept. */

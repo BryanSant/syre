@@ -91,6 +91,7 @@ func TestHubAgentLoginRelayScopedToRequestingSession(t *testing.T) {
 		LoginID:   loginID,
 		WorkerID:  "w1",
 		AccountID: "claude",
+		Provider:  "claude", ProfileName: "Test claude",
 	})
 
 	env := fw.expect(protocol.MsgAgentLoginStart, 3*time.Second)
@@ -224,6 +225,7 @@ func TestHubAgentLoginBrowserDisconnectCancelsOnWorker(t *testing.T) {
 		LoginID:   loginID,
 		WorkerID:  "w1",
 		AccountID: "codex",
+		Provider:  "codex", ProfileName: "Test codex",
 	})
 	fw.expect(protocol.MsgAgentLoginStart, 3*time.Second)
 
@@ -250,10 +252,10 @@ func TestHubAgentLoginIDInUseIsRefused(t *testing.T) {
 	thief := dialBrowser(t, ctx, th)
 
 	loginID := ids.UUID()
-	sendBrowserMsg(t, ctx, requester, protocol.MsgAgentLoginStart, protocol.AgentLoginStart{LoginID: loginID, WorkerID: "w1", AccountID: "claude"})
+	sendBrowserMsg(t, ctx, requester, protocol.MsgAgentLoginStart, protocol.AgentLoginStart{LoginID: loginID, WorkerID: "w1", AccountID: "claude", Provider: "claude", ProfileName: "Test claude"})
 	fw.expect(protocol.MsgAgentLoginStart, 3*time.Second)
 
-	sendBrowserMsg(t, ctx, thief, protocol.MsgAgentLoginStart, protocol.AgentLoginStart{LoginID: loginID, WorkerID: "w1", AccountID: "claude"})
+	sendBrowserMsg(t, ctx, thief, protocol.MsgAgentLoginStart, protocol.AgentLoginStart{LoginID: loginID, WorkerID: "w1", AccountID: "claude", Provider: "claude", ProfileName: "Test claude"})
 	if ev := readBrowserLoginEvent(t, ctx, thief); ev.Kind != protocol.LoginEventError || ev.Message != "login_id is in use" {
 		t.Fatalf("thief got %+v, want a login_id is in use error", ev)
 	}

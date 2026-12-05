@@ -335,6 +335,7 @@ func TestAutopilotPauseStopsTicketDispatch(t *testing.T) {
 	}
 	first := mk("First")
 	fw := th.connectWorker(t, testWorkerInfo("w-1", "box-1"), nil, "w-1")
+	th.markChatCapable(t)
 	open, err := protocol.DecodePayload[protocol.AgentChatOpen](fw.expect(protocol.MsgAgentChatOpen, 3*time.Second))
 	if err != nil || open.TicketSID != first.SID {
 		t.Fatalf("happy path did not dispatch: %+v %v", open, err)

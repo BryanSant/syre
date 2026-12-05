@@ -202,7 +202,7 @@ describe('transcript reducer', () => {
   describe('errors', () => {
     const kinds: Array<[string, Record<string, unknown>]> = [
       ['usage_limit', { message: 'limit reached', window: 'seven_day', resets_at: '2026-11-25T23:40:00Z' }],
-      ['auth', { message: 'OAuth token has expired', relogin: { command: 'claude /login', env: { CLAUDE_CONFIG_DIR: '~/.claude2' } } }],
+      ['auth', { message: 'OAuth token has expired' }],
       ['exit', { message: 'claude exited', exit_code: 1, stderr: 'boom' }],
       ['rate_limit', { message: 'overloaded', retryable: true }],
       ['not_installed', { message: 'grok not found' }],

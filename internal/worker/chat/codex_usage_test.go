@@ -55,7 +55,7 @@ func TestCodexProbeUsageDespiteLoginStatusFailure(t *testing.T) {
 		}
 		return inner(ctx, spec)
 	}
-	a := e.Probe(context.Background(), Account{ID: "codex", Agent: "codex", IsDefault: true})
+	a := e.Probe(context.Background(), Account{ID: "codex", Agent: "codex"})
 	if a.Auth.State != protocol.AuthOK || len(a.Usage) != 2 || a.UsageNote != "" {
 		t.Fatalf("probe: auth=%+v usage=%v note=%q", a.Auth, a.Usage, a.UsageNote)
 	}

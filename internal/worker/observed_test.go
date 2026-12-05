@@ -228,7 +228,7 @@ func TestClaudeConfigDirs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	dirs := claudeConfigDirs(nil)
+	dirs := claudeConfigDirs()
 	// ~/.claude3 holds no sessions and ~/.claude-backup is not an account.
 	if len(dirs) != 2 || dirs[0].Dir != filepath.Join(home, ".claude") || dirs[0].Account != "" ||
 		dirs[1].Dir != filepath.Join(home, ".claude2") || dirs[1].Account != "claude2" {

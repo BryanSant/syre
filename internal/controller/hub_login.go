@@ -61,17 +61,18 @@ func (h *Hub) startAgentLogin(ctx context.Context, c *browserClient, p protocol.
 	accountID := strings.TrimSpace(p.AccountID)
 	provider := strings.ToLower(strings.TrimSpace(p.Provider))
 	profileName := strings.TrimSpace(p.ProfileName)
-	isVault := provider != "" && profileName != ""
-	if !isVault && accountID == "" {
+	// Every sign-in puts a subscription in the vault (a new profile, or a signed-out one
+	// signed in again: the harvest replaces the bundle of the profile with that name).
+	if provider == "" || profileName == "" {
 		h.sendBrowserJSON(c, protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
 			LoginID: loginID,
 			Kind:    protocol.LoginEventError,
-			Message: "account_id (or provider + profile_name) is required",
+			Message: "provider and profile_name are required",
 			At:      time.Now().UTC(),
 		})
 		return
 	}
-	if isVault && !isValidVaultProvider(provider) {
+	if !isValidVaultProvider(provider) {
 		h.sendBrowserJSON(c, protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
 			LoginID: loginID,
 			Kind:    protocol.LoginEventError,
@@ -83,21 +84,13 @@ func (h *Hub) startAgentLogin(ctx context.Context, c *browserClient, p protocol.
 	workerRef := strings.TrimSpace(p.WorkerID)
 	var wc *workerConn
 	if workerRef == "" {
-		if isVault {
-			// Auto-select any connected worker for vault onboarding.
-			h.mu.RLock()
-			for _, candidate := range h.workers {
-				wc = candidate
-				break
-			}
-			h.mu.RUnlock()
-		}
+		wc = h.loginWorkerFor(ctx, provider)
 		if wc == nil {
 			h.sendBrowserJSON(c, protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
 				LoginID:   loginID,
 				AccountID: accountID,
 				Kind:      protocol.LoginEventError,
-				Message:   "worker_id is required (no connected worker available)",
+				Message:   "No connected machine has " + providerAgentName(provider) + " installed to sign in with.",
 				At:        time.Now().UTC(),
 			})
 			return

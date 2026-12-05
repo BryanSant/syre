@@ -46,6 +46,12 @@ func accountByID(rep protocol.AgentCapabilitiesReport, id string) (protocol.Agen
 	return protocol.AgentAccount{}, false
 }
 
+// mock2Lease is the mock engine's second subscription as the hub leases it.
+var mock2Lease = protocol.CredentialLease{
+	ProfileID: "mock2", ProfileName: "Mock 2", Provider: "mock",
+	EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": "mock2"},
+}
+
 func TestDaemonAgentChatRouting(t *testing.T) {
 	// Exhausted windows persist in the state dir's usage cache: a fresh one keeps an
 	// earlier run (-count=N) from pre-exhausting mock2, which suppresses the push below.
@@ -55,19 +61,24 @@ func TestDaemonAgentChatRouting(t *testing.T) {
 	c := hub.accept(t)
 	c.waitFor(t, 5*time.Second, "worker.hello", isType(protocol.MsgWorkerHello))
 
-	// Capabilities follow hello: the mock accounts with models and usage.
-	capEnv := c.waitFor(t, 10*time.Second, "agent.capabilities", isType(protocol.MsgAgentCapabilities))
+	// The hub has this worker keep mock2: it is probed and reported with models and usage.
+	c.send(t, protocol.MsgCredentialKeep, "", protocol.CredentialKeep{Leases: []protocol.CredentialLease{mock2Lease}})
+	capEnv := c.waitFor(t, 10*time.Second, "agent.capabilities with mock2", capsWith(func(r protocol.AgentCapabilitiesReport) bool {
+		_, ok := accountByID(r, "mock2")
+		return ok
+	}))
 	rep, err := protocol.DecodePayload[protocol.AgentCapabilitiesReport](capEnv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mock2, ok := accountByID(rep, "mock2")
-	if !ok || !mock2.ChatSupported || len(mock2.Models) == 0 || len(mock2.Approvals) == 0 || len(mock2.Usage) == 0 || mock2.Label != "Mock 2" {
+	mock2, _ := accountByID(rep, "mock2")
+	if !mock2.ChatSupported || len(mock2.Models) == 0 || len(mock2.Approvals) == 0 || len(mock2.Usage) == 0 || mock2.Label != "Mock 2" {
 		t.Fatalf("capabilities = %+v", rep)
 	}
 
 	// Open + prompt → streamed events ending in turn_end, with per-chat seq.
-	c.send(t, protocol.MsgAgentChatOpen, "", protocol.AgentChatOpen{ChatID: "chat-1", Agent: "mock", AccountID: "mock2", Cwd: t.TempDir()})
+	lease := mock2Lease
+	c.send(t, protocol.MsgAgentChatOpen, "", protocol.AgentChatOpen{ChatID: "chat-1", Agent: "mock", AccountID: "mock2", Cwd: t.TempDir(), CredentialLease: &lease})
 	c.send(t, protocol.MsgAgentChatPrompt, "", protocol.AgentChatPrompt{ChatID: "chat-1", TurnID: "turn-1", Text: "hello"})
 	var last int64
 	for {
@@ -174,6 +185,54 @@ func TestDaemonSpoolsChatEventsWhileDisconnected(t *testing.T) {
 		}
 		if ev := chatEvent(t, env); ev.Seq != int64(i+1) {
 			t.Fatalf("spooled chat seq %d, want %d", ev.Seq, i+1)
+		}
+	}
+}
+
+// Usage a chat sees for a subscription another worker keeps goes to the hub (which passes
+// it to the keeper); a kept one's only patches this worker's own report.
+func TestDaemonForwardsUsageOfUnkeptAccount(t *testing.T) {
+	t.Setenv(StateDirEnv, t.TempDir())
+	hub := newFakeHub(t)
+	d, _ := startTestDaemon(t, hub, nil)
+	c := hub.accept(t)
+	c.waitFor(t, 5*time.Second, "worker.hello", isType(protocol.MsgWorkerHello))
+	c.send(t, protocol.MsgCredentialKeep, "", protocol.CredentialKeep{Leases: []protocol.CredentialLease{mock2Lease}})
+	c.waitFor(t, 10*time.Second, "agent.capabilities with mock2", capsWith(func(r protocol.AgentCapabilitiesReport) bool {
+		_, ok := accountByID(r, "mock2")
+		return ok
+	}))
+	if _, kept := d.Accounts().Entry("mock2"); !kept {
+		t.Fatal("credential.keep did not keep mock2")
+	}
+
+	isObserved := func(id string) func(protocol.Envelope) bool {
+		return func(e protocol.Envelope) bool {
+			if e.Type != protocol.MsgAgentUsageObserved {
+				return false
+			}
+			p, err := protocol.DecodePayload[protocol.AgentUsageShared](e)
+			return err == nil && p.AccountID == id
+		}
+	}
+	d.onChatRateLimit("mock2", protocol.AgentRateLimit{Window: "five_hour", UsedPercent: 50})
+	d.onChatRateLimit("elsewhere", protocol.AgentRateLimit{Window: "five_hour", UsedPercent: 40})
+	env := c.waitFor(t, 5*time.Second, "agent.usage.observed for the unkept account", func(e protocol.Envelope) bool {
+		return isObserved("elsewhere")(e) || isObserved("mock2")(e)
+	})
+	p, err := protocol.DecodePayload[protocol.AgentUsageShared](env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.AccountID != "elsewhere" || len(p.Usage) != 1 || p.Usage[0].Window != "five_hour" || p.Usage[0].UsedPercent != 40 {
+		t.Fatalf("observed usage = %+v", p)
+	}
+}
+
+func TestJitterIntervalBounds(t *testing.T) {
+	for range 1000 {
+		if d := jitterInterval(10 * time.Minute); d < 8*time.Minute || d > 12*time.Minute {
+			t.Fatalf("jitterInterval = %v", d)
 		}
 	}
 }

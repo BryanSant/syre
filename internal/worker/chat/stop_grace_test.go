@@ -71,16 +71,17 @@ func (s *stubGraceSession) AgentSessionID() string { return "sess-1" }
 
 func TestManagerStopChatGrace(t *testing.T) {
 	t.Run("immediate_close_when_turn_exits_on_cancel", func(t *testing.T) {
+		isolateState(t)
 		col := newCollector()
 		eng := &stubGraceEngine{finishOnCancel: true}
 		mgr := NewManager(ManagerOptions{
 			Engines:  map[string]Engine{"stubgrace": eng},
-			Accounts: staticResolver{},
+			Binaries: anyBinary,
 			Sink:     col.sink,
 		})
 		defer mgr.Shutdown(context.Background())
 
-		mgr.Open(protocol.AgentChatOpen{ChatID: "c-fast", Agent: "stubgrace", Cwd: t.TempDir()})
+		mgr.Open(withLease(protocol.AgentChatOpen{ChatID: "c-fast", Agent: "stubgrace", Cwd: t.TempDir()}))
 		mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-fast", TurnID: "t1", Text: "work"})
 		col.waitFor(t, 0, "working", func(e protocol.AgentChatEvent) bool {
 			return e.Kind == protocol.EventStatus && e.Status == protocol.ChatStatusWorking
@@ -106,16 +107,17 @@ func TestManagerStopChatGrace(t *testing.T) {
 	})
 
 	t.Run("grace_honoured_then_force_close", func(t *testing.T) {
+		isolateState(t)
 		col := newCollector()
 		eng := &stubGraceEngine{finishOnCancel: false}
 		mgr := NewManager(ManagerOptions{
 			Engines:  map[string]Engine{"stubgrace": eng},
-			Accounts: staticResolver{},
+			Binaries: anyBinary,
 			Sink:     col.sink,
 		})
 		defer mgr.Shutdown(context.Background())
 
-		mgr.Open(protocol.AgentChatOpen{ChatID: "c-slow", Agent: "stubgrace", Cwd: t.TempDir()})
+		mgr.Open(withLease(protocol.AgentChatOpen{ChatID: "c-slow", Agent: "stubgrace", Cwd: t.TempDir()}))
 		mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-slow", TurnID: "t1", Text: "hang"})
 		col.waitFor(t, 0, "working", func(e protocol.AgentChatEvent) bool {
 			return e.Kind == protocol.EventStatus && e.Status == protocol.ChatStatusWorking

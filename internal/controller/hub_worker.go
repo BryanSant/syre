@@ -39,6 +39,8 @@ func (h *Hub) disconnectWorkerWith(workerID string, code int, reason string) {
 	h.mu.Unlock()
 	h.forgetLoad(workerID)
 	h.ports.forget(workerID)
+	h.keepers.forget(workerID)
+	h.assignKeepersSoon()
 	if ok && wc != nil {
 		// Send the WebSocket close frame BEFORE canceling connCtx so coder/websocket doesn't hard-abort TCP with EOF.
 		_ = wc.conn.Close(websocket.StatusCode(code), reason)
@@ -273,6 +275,10 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		"readopted_tasks", readopted,
 	)
 	h.updates.onWorkerHello(ctx, wc, wModel.Version)
+	// The subscriptions this machine keeps (a new connection is a new syred state).
+	h.keepers.forget(wc.id)
+	h.ensureMockProfiles(ctx, wModel.Agents)
+	h.assignKeepersSoon()
 	helloView := toWorkerView(wModel, wc.activeCount(), nil)
 	helloView.Facts = hello.Worker.Facts
 	h.broadcastFleetUpdate("worker", helloView)
@@ -377,6 +383,9 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	if current {
 		h.cleanupWorkerLogins(wModel.ID)
 		h.cancelWorkerPendingAdopts(wModel.ID, "Machine disconnected")
+		// What it kept moves to another machine with the CLI.
+		h.keepers.forget(wModel.ID)
+		h.assignKeepersSoon()
 	}
 	if dead.Load() && current {
 		h.logger.Warn("link to "+wModel.Name+" is dead: nothing received for "+lv.Config().DeadAfter.String()+"; marking it offline", "worker_id", wModel.ID)
@@ -488,6 +497,8 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		h.onAgentChatEvent(ctx, wc, env)
 	case protocol.MsgAgentCapabilities:
 		h.onAgentCapabilities(ctx, wc, env)
+	case protocol.MsgAgentUsageObserved:
+		h.onAgentUsageObserved(ctx, wc, env)
 	case protocol.MsgAgentLoginEvent:
 		h.onAgentLoginEvent(wc, env)
 	case protocol.MsgCredentialHarvestResult:

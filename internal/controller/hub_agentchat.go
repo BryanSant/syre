@@ -162,6 +162,8 @@ func (h *Hub) chatTurnIdle(cs store.ChatSession) bool {
 
 // AgentAccountView is an agent account with the worker hosting it.
 type AgentAccountView struct {
+	// WorkerID is the machine keeping the subscription (it reads its login and usage;
+	// "" while no machine with the CLI is connected).
 	WorkerID     string `json:"worker_id"`
 	WorkerName   string `json:"worker_name,omitempty"`
 	WorkerOnline bool   `json:"worker_online"`
@@ -591,52 +593,39 @@ func (h *Hub) onAgentChatEvent(ctx context.Context, wc *workerConn, env protocol
 	h.emitChatEvent(ctx, ev.ChatID, ev, emitOpts{fromWorker: wc})
 }
 
-// onAgentCapabilities stores a worker's agent accounts and pushes them to browsers.
+// onAgentCapabilities stores what a keeper read for the subscriptions it keeps and pushes
+// the fleet's accounts to browsers. A report for a subscription the machine no longer
+// keeps (a keeper change in flight) is dropped.
 func (h *Hub) onAgentCapabilities(ctx context.Context, wc *workerConn, env protocol.Envelope) {
 	rep, err := protocol.DecodePayload[protocol.AgentCapabilitiesReport](env)
 	if err != nil {
 		return
 	}
 	now := time.Now().UTC()
-	reported := map[string]bool{}
+	var kept []protocol.AgentAccount
 	for _, a := range rep.Accounts {
-		if a.ID == "" {
+		if a.ID == "" || h.keepers.keeperOf(a.ID) != wc.id {
 			continue
 		}
-		reported[a.ID] = true
 		b, err := json.Marshal(a, protocol.JSONOptions)
 		if err != nil {
 			continue
 		}
 		if err := h.store.UpsertAgentAccount(ctx, store.AgentAccountRecord{WorkerID: wc.id, AccountID: a.ID, JSON: string(b), UpdatedAt: now}); err != nil {
 			h.logger.Warn("store agent account failed", "worker_id", wc.id, "account_id", a.ID, "err", err)
+			continue
 		}
+		kept = append(kept, a)
 	}
-	// A report lists every account the worker has (unchecked ones too): one it no longer
-	// lists was removed (its agent uninstalled or dropped from Syre, or its config
-	// entry deleted), so it leaves the footer and pickers instead of lingering.
-	if stored, err := h.store.ListAgentAccounts(ctx, wc.id); err == nil {
-		for _, r := range stored {
-			if !reported[r.AccountID] {
-				if err := h.store.DeleteAgentAccount(ctx, wc.id, r.AccountID); err != nil {
-					h.logger.Warn("drop agent account failed", "worker_id", wc.id, "account_id", r.AccountID, "err", err)
-				}
-			}
-		}
-	}
-	h.syncUsageDirectives(ctx, rep.Accounts)
-	h.shareUsage(ctx, wc.id, rep.Accounts)
-	h.storeCapabilityQuotas(ctx, wc.id, rep.Accounts)
+	h.syncUsageDirectives(ctx, kept)
+	h.storeCapabilityQuotas(ctx, wc.id, kept)
 	// The prepaid balance comes from xAI over the network: read it off this path.
 	go func() {
-		if h.refreshXAIBalances(h.ctx, wc.id, rep.Accounts) {
-			h.broadcastAccounts(h.ctx, wc.id)
+		if h.refreshXAIBalances(h.ctx, kept) {
+			h.broadcastAccounts(h.ctx)
 		}
 	}()
-	views, _ := h.agentAccountViews(ctx, wc.id)
-	// The PWA applies account updates per worker: without worker_id it dropped them, so
-	// login/usage changes only showed after a reload (SYR-PYG35).
-	h.broadcastJSON(protocol.MsgFleetUpdate, protocol.FleetUpdatePayload{Kind: "agent_accounts", WorkerID: wc.id, Accounts: views})
+	h.broadcastAccounts(ctx)
 }
 
 // failInterruptedChats runs when a worker (re)connects: a chat that was working on
@@ -696,25 +685,10 @@ func decodeAccount(rec store.AgentAccountRecord) (protocol.AgentAccount, bool) {
 	return a, true
 }
 
-// workerAccounts returns a worker's reported agent accounts.
-func (h *Hub) workerAccounts(ctx context.Context, workerID string) []protocol.AgentAccount {
-	recs, err := h.store.ListAgentAccounts(ctx, workerID)
-	if err != nil {
-		return nil
-	}
-	out := make([]protocol.AgentAccount, 0, len(recs))
-	for _, r := range recs {
-		if a, ok := decodeAccount(r); ok {
-			out = append(out, a)
-		}
-	}
-	return out
-}
-
-// agentAccountViews lists accounts (one worker's, or all when workerID is "").
-func (h *Hub) agentAccountViews(ctx context.Context, workerID string) ([]AgentAccountView, error) {
-	recs, err := h.store.ListAgentAccounts(ctx, workerID)
-	if err != nil {
+// agentAccountViews lists the fleet's accounts: one per vaulted subscription, with the
+// machine keeping it.
+func (h *Hub) agentAccountViews(ctx context.Context) ([]AgentAccountView, error) {
+	if _, err := h.store.ListCredentialProfiles(ctx, store.CredentialProfileFilter{}); err != nil {
 		return nil, err
 	}
 	names := map[string]string{}
@@ -723,21 +697,25 @@ func (h *Hub) agentAccountViews(ctx context.Context, workerID string) ([]AgentAc
 			names[w.ID] = w.Name
 		}
 	}
-	out := make([]AgentAccountView, 0, len(recs))
-	for _, r := range recs {
-		a, ok := decodeAccount(r)
-		if !ok {
-			continue
+	read := map[string]store.AgentAccountRecord{}
+	if recs, err := h.store.ListAgentAccounts(ctx); err == nil {
+		for _, r := range recs {
+			read[r.AccountID] = r
 		}
+	}
+	accts := h.fleetAccounts(ctx)
+	out := make([]AgentAccountView, 0, len(accts))
+	for _, a := range accts {
+		keeper := h.keepers.keeperOf(a.ID)
 		v := AgentAccountView{
-			WorkerID: r.WorkerID, WorkerName: names[r.WorkerID], WorkerOnline: h.IsWorkerConnected(r.WorkerID),
-			AgentAccount: a, UpdatedAt: r.UpdatedAt,
+			WorkerID: keeper, WorkerName: names[keeper], WorkerOnline: keeper != "",
+			AgentAccount: a, UpdatedAt: read[a.ID].UpdatedAt,
 		}
 		if u, ok := exhaustedWindow(a, time.Now()); ok {
 			v.Exhausted, v.ExhaustedWindow, v.ExhaustedUntil = true, u.Window, u.ResetsAt
 		}
 		if a.Auth.Method == "api_key" {
-			sp := h.accountSpend(ctx, r.WorkerID, a.ID)
+			sp := h.accountSpend(ctx, a.ID)
 			v.Spend = &sp
 		}
 		h.applyXAIBalance(ctx, &v)
@@ -794,11 +772,7 @@ func (e errAccountLoggedOut) Error() string {
 	if label == "" {
 		label = e.account.ID
 	}
-	msg := fmt.Sprintf("agent account %q (%s) on worker %s is logged out", e.account.ID, label, e.worker)
-	if r := e.account.Auth.Relogin; r != nil && r.Command != "" {
-		msg += "; sign in on that host with: " + r.Command
-	}
-	return msg
+	return fmt.Sprintf("subscription %q is signed out; sign it in again from the footer or Settings → Credential Vault", label)
 }
 
 // checkAccountLoggedIn refuses work for an account the worker reports as logged out.
@@ -1093,10 +1067,12 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		AgentSessionID: cs.AgentSessionID,
 		SystemPrompt:   orchestrator.AgentSystemPrompt(cs.FleetTools, cs.Agent),
 	}
-	if lease, lErr := h.AcquireVaultLease(ctx, cs.Agent, cs.AccountID, "chat:"+cs.ID); lErr == nil && lease != nil {
-		open.CredentialLease = lease
-		open.AccountID = lease.ProfileID
+	lease, lErr := h.chatVaultLease(ctx, cs.Agent, cs.AccountID)
+	if lErr != nil {
+		return protocol.AgentChatOpen{}, lErr
 	}
+	open.CredentialLease = lease
+	open.AccountID = lease.ProfileID
 	if setup, sErr := h.ResolveAgentSetup(ctx, cs.TicketID, cs.ProjectID, cs.WorkerID, nil); sErr == nil && setup != nil {
 		open.AgentSetup = setup
 	}
@@ -1275,8 +1251,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 			}
 			e := protocol.AgentChatError{
 				Kind:    protocol.ErrKindAuth,
-				Message: fmt.Sprintf("%s needs you to sign in again on %s.", label, h.workerLabel(ctx, cs.WorkerID)),
-				Relogin: a.Auth.Relogin,
+				Message: fmt.Sprintf("%s is signed out: sign it in again from the footer or Settings → Credential Vault.", label),
 			}
 			h.hubError(ctx, cs.ID, e)
 			return errors.New(e.Message)
@@ -1295,6 +1270,8 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 	}
 	open, err := h.buildChatOpen(ctx, cs)
 	if err != nil {
+		// No usable subscription (none in the vault, disabled, signed out): say so in the chat.
+		h.hubError(ctx, cs.ID, protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: err.Error(), Retryable: true})
 		return err
 	}
 	turnID := ids.UUID()
@@ -1815,9 +1792,16 @@ func (h *Hub) handleAgentChatBrowserMessage(ctx context.Context, c *browserClien
 	}
 }
 
-// RefreshAgentCapabilities asks one worker (or every connected worker when
-// workerID is "") to re-probe its accounts. It returns the workers asked.
+// RefreshAgentCapabilities asks the keeper of accountID (or one worker, or every
+// connected worker when both are "") to re-probe what it keeps. It returns the workers
+// asked.
 func (h *Hub) RefreshAgentCapabilities(workerID, accountID, usage string) ([]string, error) {
+	if accountID != "" {
+		workerID = h.keepers.keeperOf(accountID)
+		if workerID == "" {
+			return nil, fmt.Errorf("no connected machine has the CLI for subscription %s", accountID)
+		}
+	}
 	h.mu.RLock()
 	targets := map[string]*workerConn{}
 	if workerID != "" {

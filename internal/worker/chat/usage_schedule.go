@@ -10,12 +10,10 @@ import (
 // Usage refresh schedule (SYR-1KR5E). Every account's usage is read on its own clock,
 // drawn at random so accounts and machines never poll in step:
 //
-//   - usage that arrives with an agent's own traffic (a chat's rate_limit event, an
-//     outside session's transcript, a reading shared by another machine) is a rider: it
-//     is used at once and pushes the next poll out to random(40-80 min);
+//   - usage that arrives with an agent's own traffic (a chat's rate_limit event, or a
+//     reading a chat on another machine saw, passed on by the hub) is a rider: it is
+//     used at once and pushes the next poll out to random(40-80 min);
 //   - an idle account is polled random(40-80 min) after its last check;
-//   - an agent running outside Syre with no usage in its transcripts pulls the next poll
-//     in to random(10-30 min) after the last check (SYR-MTW39);
 //   - an explicit refresh polls as soon as UsageManualFloor allows;
 //   - a usage service that asked to wait (429) is not polled before then, plus jitter.
 const (
@@ -50,12 +48,6 @@ type usageSlot struct {
 	// last is the last check or rider; zero when never.
 	last time.Time
 	next time.Time
-	// curious marks next as pulled in by outside activity since last: it is drawn once
-	// per check, so repeated activity reports don't bias it toward the low bound.
-	curious bool
-	// rider is when usage last came with the agent's own traffic: activity then needs no
-	// extra poll (the traffic reports usage as it goes).
-	rider time.Time
 }
 
 // UsageScheduleOptions configures NewUsageSchedule; zero values take the defaults.
@@ -130,7 +122,7 @@ func (s *UsageSchedule) Checked(id string) {
 	defer s.mu.Unlock()
 	now := s.now()
 	sl := s.slotLocked(id)
-	sl.last, sl.curious = now, false
+	sl.last = now
 	sl.next = now.Add(s.between(UsageIdleMin, UsageIdleMax))
 }
 
@@ -142,7 +134,7 @@ func (s *UsageSchedule) Retry(id string) {
 	defer s.mu.Unlock()
 	now := s.now()
 	sl := s.slotLocked(id)
-	sl.last, sl.curious = now, false
+	sl.last = now
 	if next := now.Add(s.between(UsageActiveMin, UsageActiveMax)); next.After(sl.next) || !sl.next.After(now) {
 		sl.next = next
 	}
@@ -161,34 +153,9 @@ func (s *UsageSchedule) Rider(id string, at time.Time) {
 	if at.After(sl.last) {
 		sl.last = at
 	}
-	if at.After(sl.rider) {
-		sl.rider = at
-	}
-	sl.curious = false
 	if next := at.Add(s.between(UsageIdleMin, UsageIdleMax)); next.After(sl.next) {
 		sl.next = next
 	}
-}
-
-// Active records that id's agent runs where Syre can see it but its usage isn't
-// reported (an outside session whose transcript carries none): the next poll comes no
-// later than random(10-30 min) after the last check. It reports whether that moved it.
-func (s *UsageSchedule) Active(id string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sl := s.slotLocked(id)
-	if sl.curious || sl.last.IsZero() {
-		return false // already pulled in since the last check, or due anyway
-	}
-	if !sl.rider.IsZero() && s.now().Sub(sl.rider) < UsageActiveMax {
-		return false // its sessions report usage themselves
-	}
-	sl.curious = true
-	if next := sl.last.Add(s.between(UsageActiveMin, UsageActiveMax)); next.Before(sl.next) {
-		sl.next = next
-		return true
-	}
-	return false
 }
 
 // Expedite asks for id's usage as soon as UsageManualFloor after the last check allows

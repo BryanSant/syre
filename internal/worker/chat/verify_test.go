@@ -148,13 +148,9 @@ func TestManagerTurnEndVerifyDigest(t *testing.T) {
 		events []protocol.AgentChatEvent
 		doneCh = make(chan protocol.AgentChatEvent, 8)
 	)
-	reg := NewAccountRegistry(AccountOptions{
-		EnableMock: true,
-		LookPath:   func(string) (string, bool) { return "", false },
-	})
+	isolateState(t)
 	mgr := NewManager(ManagerOptions{
-		Engines:  map[string]Engine{MockAgent: NewMockEngine()},
-		Accounts: reg,
+		Engines: map[string]Engine{MockAgent: NewMockEngine()},
 		Sink: func(ev protocol.AgentChatEvent) {
 			mu.Lock()
 			events = append(events, ev)
@@ -183,12 +179,12 @@ func TestManagerTurnEndVerifyDigest(t *testing.T) {
 	}
 
 	// 1. No verify command -> skipped, Verify nil, status review.
-	mgr.Open(protocol.AgentChatOpen{
+	mgr.Open(withLease(protocol.AgentChatOpen{
 		ChatID:    "c-skip",
 		Agent:     MockAgent,
 		Cwd:       dir,
 		TicketSID: "SYR-SKIP1",
-	})
+	}))
 	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-skip", TurnID: "t1", Text: "hello"})
 	evSkip := waitTurnEnd("c-skip")
 	if evSkip.Digest == nil || evSkip.Digest.Verify != nil || evSkip.Digest.Status != protocol.DigestStatusReview {
@@ -197,13 +193,13 @@ func TestManagerTurnEndVerifyDigest(t *testing.T) {
 
 	// 2. Failing verify command -> status failed, Failure.Category=verify, tests + tail populated.
 	failCmd := "printf '%s\\n' '--- FAIL: TestGate (0.00s)' '    gate_test.go:9: boom' 'FAIL\texample.com/gate\t0.01s' && exit 1"
-	mgr.Open(protocol.AgentChatOpen{
+	mgr.Open(withLease(protocol.AgentChatOpen{
 		ChatID:    "c-fail",
 		Agent:     MockAgent,
 		Cwd:       dir,
 		TicketSID: "SYR-FAIL1",
 		Verifies:  []protocol.AgentChatVerify{{Cmd: failCmd}},
-	})
+	}))
 	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-fail", TurnID: "t1", Text: "hello"})
 	evFail := waitTurnEnd("c-fail")
 	if evFail.Digest == nil {
@@ -228,13 +224,13 @@ func TestManagerTurnEndVerifyDigest(t *testing.T) {
 
 	// 3. Passing verify command -> status review, Verify exit 0.
 	passCmd := "printf '%s\\n' '--- PASS: TestGate (0.00s)' 'PASS'"
-	mgr.Open(protocol.AgentChatOpen{
+	mgr.Open(withLease(protocol.AgentChatOpen{
 		ChatID:    "c-pass",
 		Agent:     MockAgent,
 		Cwd:       dir,
 		TicketSID: "SYR-PASS1",
 		Verifies:  []protocol.AgentChatVerify{{Cmd: passCmd}},
-	})
+	}))
 	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-pass", TurnID: "t1", Text: "hello"})
 	evPass := waitTurnEnd("c-pass")
 	if evPass.Digest == nil || evPass.Digest.Status != protocol.DigestStatusReview {
@@ -291,13 +287,9 @@ func TestManagerVerifyRunsInBindingWorktrees(t *testing.T) {
 	}
 
 	doneCh := make(chan protocol.AgentChatEvent, 4)
-	reg := NewAccountRegistry(AccountOptions{
-		EnableMock: true,
-		LookPath:   func(string) (string, bool) { return "", false },
-	})
+	isolateState(t)
 	mgr := NewManager(ManagerOptions{
-		Engines:  map[string]Engine{MockAgent: NewMockEngine()},
-		Accounts: reg,
+		Engines: map[string]Engine{MockAgent: NewMockEngine()},
 		Sink: func(ev protocol.AgentChatEvent) {
 			if ev.Kind == protocol.EventTurnEnd {
 				doneCh <- ev
@@ -316,7 +308,7 @@ func TestManagerVerifyRunsInBindingWorktrees(t *testing.T) {
 	})
 	defer mgr.Shutdown(context.Background())
 
-	mgr.Open(protocol.AgentChatOpen{
+	mgr.Open(withLease(protocol.AgentChatOpen{
 		ChatID:    "c-cwd",
 		Agent:     MockAgent,
 		TicketSID: "SYR-CWD",
@@ -329,7 +321,7 @@ func TestManagerVerifyRunsInBindingWorktrees(t *testing.T) {
 			{RepoName: "web", Cmd: "pwd > cwd.txt"},
 			{Cmd: "pwd > root.txt"},
 		},
-	})
+	}))
 	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-cwd", TurnID: "t1", Text: "hello"})
 	var ev protocol.AgentChatEvent
 	select {
@@ -348,13 +340,13 @@ func TestManagerVerifyRunsInBindingWorktrees(t *testing.T) {
 	sameDir(t, readTrim(t, filepath.Join(ticketDir, "root.txt")), ticketDir)
 
 	failCmd := "printf '%s\\n' '--- FAIL: TestGate (0.00s)' '    gate_test.go:9: boom' 'FAIL\texample.com/gate\t0.01s' && exit 1"
-	mgr.Open(protocol.AgentChatOpen{
+	mgr.Open(withLease(protocol.AgentChatOpen{
 		ChatID:    "c-label",
 		Agent:     MockAgent,
 		TicketSID: "SYR-LABEL",
 		Bindings:  []protocol.TaskRepoBinding{{RepoName: "web"}},
 		Verifies:  []protocol.AgentChatVerify{{RepoName: "web", Cmd: failCmd}},
-	})
+	}))
 	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-label", TurnID: "t1", Text: "hello"})
 	select {
 	case ev = <-doneCh:

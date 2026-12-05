@@ -308,11 +308,8 @@ func TestACPAuthRequiredOnOpen(t *testing.T) {
 				t.Fatal("Open succeeded while logged out")
 			}
 			e := rec.waitKind(t, protocol.EventError).Error
-			if e.Kind != protocol.ErrKindAuth || e.Relogin == nil || !strings.HasSuffix(e.Relogin.Command, " login") || e.Retryable {
-				t.Fatalf("error = %+v relogin=%+v", e, e.Relogin)
-			}
-			if el := rec.waitKind(t, protocol.EventElicitation).Elicitation; el.Kind != protocol.ElicitAuth {
-				t.Errorf("auth elicitation = %+v", el)
+			if e.Kind != protocol.ErrKindAuth || e.Retryable {
+				t.Fatalf("error = %+v", e)
 			}
 			rec.wait(t, "failed", func(ev protocol.AgentChatEvent) bool { return ev.Status == protocol.ChatStatusFailed })
 		})
@@ -346,11 +343,7 @@ func TestACPTurnErrorsClassified(t *testing.T) {
 		scenario, kind string
 		check          func(*testing.T, *protocol.AgentChatError)
 	}{
-		{"exit0_auth", protocol.ErrKindAuth, func(t *testing.T, e *protocol.AgentChatError) {
-			if e.Relogin == nil || !strings.HasSuffix(e.Relogin.Command, " login") {
-				t.Errorf("relogin = %+v", e.Relogin)
-			}
-		}},
+		{"exit0_auth", protocol.ErrKindAuth, nil},
 		{"usage", protocol.ErrKindUsageLimit, func(t *testing.T, e *protocol.AgentChatError) {
 			if e.ResetsAt == nil || time.Until(*e.ResetsAt) < 2*time.Hour || time.Until(*e.ResetsAt) > 2*time.Hour+28*time.Minute || e.Retryable {
 				t.Errorf("usage error = %+v", e)
@@ -706,7 +699,7 @@ func TestACPProbe(t *testing.T) {
 	lo, _ := fakeAccount(t, fakeOpts{agent: "grok", fixture: "grok_logged_out"})
 	lo.ID = "grok-lo"
 	got = eng.Probe(context.Background(), lo)
-	if got.Auth.State != protocol.AuthLoggedOut || got.Auth.Relogin == nil || !strings.HasSuffix(got.Auth.Relogin.Command, " login") {
+	if got.Auth.State != protocol.AuthLoggedOut {
 		t.Fatalf("logged-out probe = %+v", got.Auth)
 	}
 

@@ -165,30 +165,29 @@ Engines classify every failure into `AgentChatError.Kind` with actionable fields
 Zero exit with an error inside the stream (e.g. claude `result.is_error=true`) is still a
 failure: classification looks at the stream, not just the exit code.
 
-## Accounts (multiple subscriptions)
+## Accounts (subscriptions)
 
-`AgentAccount` = one agent CLI + an environment profile. syred discovers each installed
-CLI's default account and loads extras from its TOML config:
+An `AgentAccount` is one subscription (or API key) of one agent CLI, and every one lives in
+the hub's [Credential Vault](credential-vault.md) as a credential profile: its id is the
+profile's id and its label the profile's name. Machines have no accounts of their own. A
+subscription is one fleet-wide entry, usable on every machine that has its CLI installed:
+each chat and run gets a lease of it from the hub (SYR-2Q6YJ).
 
-```toml
-[[accounts]]
-id = "claude2"
-agent = "claude"
-label = "Claude 2"
-token_file = "~/.claude2-oauth-token" # CLAUDE_CODE_OAUTH_TOKEN (0600 enforced)
+One connected machine with the CLI is the subscription's **keeper**. The hub sends each
+machine the set it keeps (`credential.keep`, with probe leases); the keeper writes each
+into its own probe slot and reads its login, plan, models and usage there. A chat on another
+machine that sees usage (a `rate_limit` event) sends it to the hub
+(`agent.usage.observed`), which passes it to the keeper (`agent.usage.shared`). When a
+keeper disconnects, the hub hands its subscriptions to another machine with the CLI.
 
-[accounts.env]
-CLAUDE_CONFIG_DIR = "~/.claude2"
-CLAUDE_SECURESTORAGE_CONFIG_DIR = "~/.claude2"
-```
-
-An importer recognizes wrapper scripts like `claude2` (exec of claude with
-`CLAUDE_CONFIG_DIR` + token file) and offers the equivalent account. Secrets stay on the
-worker. Keychain-bound CLIs (cursor, agy, copilot via gh) can't separate accounts by directory
-on macOS; document and surface that.
+Signing in is per subscription and always through the vault: the sign-in runs in a staging
+directory on a machine with the CLI, and the harvested login replaces the profile's sealed
+bundle. Keychain-bound CLIs (agy, copilot via gh) can't be separated by directory on macOS;
+the prober backs off from their Keychain items and says so.
 
 Capabilities (`agent.capabilities`) are probed at startup, every 10 min, on demand
-(`agent.capabilities.refresh`), and after a chat fails with `auth`/`usage_limit`. Usage sources:
+(`agent.capabilities.refresh`, routed to the keeper), and after a chat fails with
+`auth`/`usage_limit`. Usage sources:
 claude `GET /api/oauth/usage` (opt-out; falls back to stream `rate_limit_event`), codex
 `account/rateLimits/read`, copilot cache file; others report `usage_note`.
 

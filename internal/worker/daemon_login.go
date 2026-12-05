@@ -69,11 +69,12 @@ func (s *vaultStageState) takeByLogin(loginID string) (vaultStage, bool) {
 
 func (d *Daemon) initLogin() {
 	d.login = login.NewEngine(login.Options{
+		// Every sign-in runs in a vault onboarding stage (prepareVaultOnboarding).
 		ResolveAccount: func(accountID string) (chat.Account, error) {
 			if st, ok := d.vaultStages.getByAccount(accountID); ok {
 				return st.acct, nil
 			}
-			return d.accounts.Resolve("", accountID)
+			return chat.Account{}, fmt.Errorf("%w: %q", chat.ErrAccountNotFound, accountID)
 		},
 		ResolveLoginArgs: func(acct chat.Account, launch string) ([]string, bool) {
 			if acct.Agent == "copilot" && (launch == "login" || launch == "device_code") && d.chat != nil {
@@ -87,15 +88,6 @@ func (d *Daemon) initLogin() {
 			}
 			return chat.LoginCommandArgs(acct.Agent, launch)
 		},
-		ExpectedEmail: func(accountID string) string {
-			if _, ok := d.vaultStages.getByAccount(accountID); ok {
-				return ""
-			}
-			if d.caps != nil {
-				return d.caps.KnownEmail(accountID)
-			}
-			return ""
-		},
 		StartPty: func(ctx context.Context, spec login.LaunchSpec) (login.Pty, error) {
 			return StartPty(ctx, PtyStartOptions{
 				Binary: spec.Binary,
@@ -105,23 +97,7 @@ func (d *Daemon) initLogin() {
 				Rows:   spec.Rows,
 			})
 		},
-		StatusProbe: func(ctx context.Context, acct chat.Account) protocol.AgentAccount {
-			if _, ok := d.vaultStages.getByAccount(acct.ID); ok {
-				return chat.CLIStatus(ctx, acct)
-			}
-			if d.caps != nil {
-				if res, ok := d.caps.ProbeAccount(ctx, acct.ID); ok {
-					return res
-				}
-			}
-			return chat.CLIStatus(ctx, acct)
-		},
-		OnCapabilitiesRefresh: func(accountID string) {
-			if _, ok := d.vaultStages.getByAccount(accountID); ok {
-				return
-			}
-			d.pushCapabilities()
-		},
+		StatusProbe: chat.CLIStatus,
 		OnEvent: func(ev protocol.AgentLoginEvent) {
 			if ev.Kind == protocol.LoginEventDone {
 				if st, ok := d.vaultStages.takeByLogin(ev.LoginID); ok {

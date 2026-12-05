@@ -56,7 +56,7 @@ describe('SessionChatComponent', () => {
     const orch = TestBed.inject(OrchestratorStore);
     orch.sessions.set([sampleChat]);
     const accounts = TestBed.inject(AgentAccountsStore);
-    accounts.byWorker.set({ 'w-1': [claudeAccount()] });
+    accounts.apply([{ ...claudeAccount(), worker_id: 'w-1' }]);
     agentChat = TestBed.inject(AgentChatStore);
     vi.spyOn(agentChat, 'open').mockResolvedValue();
     vi.spyOn(agentChat, 'send').mockReturnValue(true);

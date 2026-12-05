@@ -197,6 +197,7 @@ func TestOOMRetriesOnALargerMachineThenAsks(t *testing.T) {
 		return wi
 	}
 	small := cs.connectWorker(t, info("w-small", 8192), nil, "w-small")
+	cs.markChatCapable(t)
 	// The big machine is known but offline when the first run fails.
 	bigFacts, _ := json.Marshal(protocol.MachineFacts{CPUCores: 32, RAMTotalMB: 65536, DiskFreeGB: 500}, protocol.JSONOptions)
 	if err := cs.st.UpsertWorker(ctx, store.Worker{ID: "w-big", Name: "w-big", HostGroup: "w-big", OS: "linux", Arch: "amd64", Agents: []string{"mock"}, MaxConcurrent: 4, Status: "offline", FactsJSON: string(bigFacts)}); err != nil {

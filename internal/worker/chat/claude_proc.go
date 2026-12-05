@@ -308,20 +308,6 @@ func ccEnvValue(overrides map[string]string, key string) string {
 	return shellenv.LookupEnv(shellenv.Environ(), key)
 }
 
-// ccNonSecretEnv returns the account env entries that are safe to show (no secrets).
-func ccNonSecretEnv(env map[string]string, keys ...string) map[string]string {
-	var out map[string]string
-	for _, k := range keys {
-		if v, ok := env[k]; ok && v != "" && !ccSecretKey(k) {
-			if out == nil {
-				out = map[string]string{}
-			}
-			out[k] = v
-		}
-	}
-	return out
-}
-
 // ccLineReader returns a scanner for newline-delimited JSON with a large buffer.
 // Lines are repaired to valid UTF-8 so one bad byte in agent output cannot make
 // a whole protocol line undecodable.

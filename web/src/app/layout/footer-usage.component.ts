@@ -18,7 +18,7 @@ import { ApiClientService } from '../core/services/api-client.service';
 import { AgentAccountsStore } from '../core/state/agent-accounts.store';
 import { AgentUseStore, agentRanks } from '../core/state/agent-use.store';
 import { FleetStore } from '../core/state/fleet.store';
-import { ReloginService } from '../features/chat/relogin.service';
+import { ReloginService, reloginRequest } from '../features/chat/relogin.service';
 import { IconComponent } from '../shared/icon.component';
 import { PopoverComponent, PopoverTriggerDirective } from '../shared/popover.component';
 import { TooltipDirective } from '../shared/tooltip.directive';
@@ -35,7 +35,7 @@ import { PolicyDirective } from '../core/models/syre.models';
 
 /**
  * One entry in the footer: an account with its usage, or a muted one that says why it has
- * no number ("no usage data", "not signed in").
+ * no number ("no usage data", "no subscription").
  */
 export interface FooterEntry {
   key: string;
@@ -70,18 +70,19 @@ export function accountValue(a: AgentAccount): string {
 /**
  * The footer's entries (pure, for tests), most used agent first (SYR-EJN4F): agents
  * ordered by how often they ran through Syre lately (use), ties and unused agents in a
- * stable fallback order. Within an agent, accounts with a usage number come first (most
- * used first), then those with no usage data. Only agents discovered on a machine or
- * configured with an account are listed; installed agents with no account are listed
- * muted ("not signed in"). Signed-out accounts have their own alert beside the footer,
- * so they are not repeated here. installed: the agents any machine has installed.
+ * stable fallback order. Each vaulted subscription is one entry however many machines can
+ * run it (SYR-2Q6YJ). Within an agent, subscriptions with a usage number come first (most
+ * used first), then those with no usage data. Agents installed on a machine with no
+ * subscription in the vault are listed muted ("no subscription"). Signed-out
+ * subscriptions have their own alert beside the footer, so they are not repeated here.
+ * installed: the agents any machine has installed.
  */
 export function footerEntries(rows: FooterAccountRow[], installed: ReadonlySet<string>, use: Record<string, number> = {}): FooterEntry[] {
   const signedIn = rows.filter((r) => r.health !== 'logged_out');
   const accounts: FooterEntry[] = signedIn.map((r) => {
     const value = r.percent === null ? accountValue(r.account) : '';
     return {
-      key: r.workerId + '/' + r.account.id,
+      key: 'account/' + r.account.id,
       agent: r.account.agent,
       label: r.account.label,
       row: r,
@@ -96,7 +97,7 @@ export function footerEntries(rows: FooterAccountRow[], installed: ReadonlySet<s
       key: 'agent/' + a,
       agent: a,
       label: providerAgentLabel(a),
-      reason: 'not signed in',
+      reason: 'no subscription',
     }));
   const all = [...accounts, ...missing];
   const rank = agentRanks(
@@ -149,8 +150,6 @@ export function overflowChips(total: number): { more: number; cls: string }[] {
 }
 
 export interface FooterAccountRow {
-  workerId: string;
-  host: string;
   account: AgentAccount;
   health: ReturnType<typeof accountHealth>;
   percent: number | null;
@@ -253,7 +252,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
         </div>
       }
       <div class="max-h-[340px] overflow-y-auto px-2 pb-2 space-y-0.5" data-testid="usage-list">
-        @for (r of rows(); track r.workerId + r.account.id) {
+        @for (r of rows(); track r.account.id) {
           <div class="rounded-[var(--sy-radius-md)] px-2 py-2 hover:bg-[var(--sy-raised)]" [attr.data-account-row]="r.account.id" [attr.data-health]="r.health">
             <div class="flex items-center gap-2">
               <app-icon [name]="r.account.agent" [size]="14" />
@@ -262,9 +261,6 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
                   <span [class.line-through]="r.health === 'exhausted'" [class.text-[var(--sy-red)]]="r.health === 'exhausted'" data-testid="usage-account-name">{{ r.account.label }}</span>
                   @if (billing(r.account); as b) {
                     <span class="font-normal text-[var(--sy-text-muted)]" data-testid="usage-plan">· {{ b }}</span>
-                  }
-                  @if (multiHost()) {
-                    <span class="font-normal text-[var(--sy-text-muted)]">· {{ r.host }}</span>
                   }
                 </span>
                 <span
@@ -287,7 +283,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
               @if (r.health === 'logged_out') {
                 <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="relogin(r)">Sign in</button>
               } @else if (r.health === 'unknown') {
-                <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="usage-check-again" [disabled]="accounts.refreshing()" (click)="accounts.refresh(r.workerId, r.account.id)">Check again</button>
+                <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="usage-check-again" [disabled]="accounts.refreshing()" (click)="accounts.refresh(r.account.id)">Check again</button>
               } @else if (r.percent !== null) {
                 <sy-usage-ring [percent]="r.percent" [tone]="r.health" [size]="16" />
               }
@@ -346,7 +342,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
                 <div class="mt-1 ml-[22px] fs-11 text-[var(--sy-text-muted)]" data-testid="usage-balance-note">{{ r.account.balance_note }}</div>
               }
               <div class="mt-1 ml-[22px] fs-11 text-[var(--sy-text-muted)]">
-                @if (xaiForm()?.id === r.account.id + '@' + r.workerId) {
+                @if (xaiForm()?.id === r.account.id) {
                   <div class="flex flex-col gap-1" data-testid="xai-key-form">
                     <input type="text" class="sy-input" placeholder="xAI team ID" aria-label="xAI team ID" data-testid="xai-team-id" autocomplete="off"
                       [value]="xaiForm()!.team" (input)="xaiDraft('team', $any($event.target).value)" />
@@ -370,7 +366,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
           </div>
         } @empty {
           <div class="px-2 py-3 fs-12 text-[var(--sy-text-muted)]">
-            No agent accounts reported yet. Connected machines report their signed-in agent CLIs here.
+            No subscriptions yet. Add one in Settings → Credential Vault.
           </div>
         }
         @for (e of agentsWithoutAccounts(); track e.key) {
@@ -379,7 +375,7 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
             <span class="flex-1 min-w-0">
               <span class="block truncate fs-12.5 font-medium text-[var(--sy-text-muted)]">{{ e.label }}</span>
               <span class="block truncate fs-11.5 text-[var(--sy-text-muted)]" data-testid="usage-state">
-                Installed; no signed-in account reported
+                Installed; no subscription in the Credential Vault
               </span>
             </span>
           </div>
@@ -393,12 +389,12 @@ export function footerStateLine(a: AgentAccount, now = new Date()): string {
       }
     </sy-popover>
 
-    @for (r of loggedOut(); track r.workerId + r.account.id) {
+    @for (r of loggedOut(); track r.account.id) {
       <button
         type="button"
         class="sy-btn sy-btn-sm sy-chip-red !h-[max(1.5rem,var(--sy-hit))] !px-2 gap-1.5 shrink-0"
         data-testid="footer-auth-alert"
-        [attr.aria-label]="r.account.label + ' signed out on ' + r.host + ', show how to sign in'"
+        [attr.aria-label]="r.account.label + ' signed out, sign in again'"
         [syTooltip]="r.account.label + ' needs you to sign in again'"
         (click)="relogin(r)"
       >
@@ -420,11 +416,11 @@ export class FooterUsageComponent {
   constructor() {
     this.use.start();
     // Opening the pane reads each setup-token account's usage once, unless it reported in
-    // the last 30 minutes (the worker decides; SYR-SC0PQ).
+    // the last 30 minutes (its keeper decides; SYR-SC0PQ).
     effect(() => {
       if (!this.open()) return;
       untracked(() => {
-        for (const r of this.rows()) if (this.isTokenAccount(r)) void this.accounts.refreshUsage(r.workerId, r.account.id, 'auto');
+        for (const r of this.rows()) if (this.isTokenAccount(r)) void this.accounts.refreshUsage(r.account.id, 'auto');
       });
     });
   }
@@ -437,7 +433,7 @@ export class FooterUsageComponent {
   }
 
   openXaiForm(r: FooterAccountRow): void {
-    this.xaiForm.set({ id: r.account.id + '@' + r.workerId, team: '', key: '', saving: false, error: '' });
+    this.xaiForm.set({ id: r.account.id, team: '', key: '', saving: false, error: '' });
   }
 
   xaiDraft(field: 'team' | 'key', value: string): void {
@@ -449,7 +445,7 @@ export class FooterUsageComponent {
     if (!f || f.saving) return;
     this.xaiForm.set({ ...f, saving: true, error: '' });
     try {
-      await this.api.putXaiManagementKey(r.workerId, r.account.id, f.team.trim(), f.key.trim());
+      await this.api.putXaiManagementKey(r.account.id, f.team.trim(), f.key.trim());
       this.xaiForm.set(null);
     } catch (e) {
       this.xaiForm.set({ ...f, saving: false, error: e instanceof Error ? e.message : 'Could not save the key' });
@@ -458,43 +454,39 @@ export class FooterUsageComponent {
 
   async removeXaiKey(r: FooterAccountRow): Promise<void> {
     try {
-      await this.api.deleteXaiManagementKey(r.workerId, r.account.id);
+      await this.api.deleteXaiManagementKey(r.account.id);
     } catch {
       /* the account list stays as it was */
     }
   }
 
   refreshUsage(r: FooterAccountRow): void {
-    void this.accounts.refreshUsage(r.workerId, r.account.id, 'now');
+    void this.accounts.refreshUsage(r.account.id, 'now');
   }
 
-  /** Every account, its agent most used first (SYR-EJN4F); the popover lists them so. */
+  /** Every subscription, its agent most used first (SYR-EJN4F); the popover lists them so. */
   readonly rows = computed<FooterAccountRow[]>(() => {
-    const list = this.accounts.all();
+    const list = this.accounts.accounts();
     const rank = agentRanks(
-      list.map((a) => a.account.agent),
+      list.map((a) => a.agent),
       this.use.counts(),
     );
     return [...list]
       .map((a, i) => ({ a, i }))
-      .sort((x, y) => rank.get(x.a.account.agent)! - rank.get(y.a.account.agent)! || x.i - y.i)
-      .map(({ a }) => a)
-      .map(({ workerId, account }) => ({
-      workerId,
-      host: this.fleet.workersById()[workerId]?.name || this.fleet.workersById()[workerId]?.sid || workerId,
-      account,
-      health: accountHealth(account),
-      percent: usedPercent(account),
-      state: footerStateLine(account),
-      windows: account.usage ?? [],
+      .sort((x, y) => rank.get(x.a.agent)! - rank.get(y.a.agent)! || x.i - y.i)
+      .map(({ a: account }) => ({
+        account,
+        health: accountHealth(account),
+        percent: usedPercent(account),
+        state: footerStateLine(account),
+        windows: account.usage ?? [],
       }));
   });
-  readonly multiHost = computed(() => new Set(this.rows().map((r) => r.workerId)).size > 1);
   /** The agents any machine has installed (excluding the plain shell driver). */
   private readonly installed = computed(
     () => new Set(this.fleet.workers().flatMap((w) => w.agents ?? []).filter((a) => a && a !== 'shell')),
   );
-  /** Every configured account and every discovered agent across the fleet, inline in the footer. */
+  /** Every subscription and every installed agent across the fleet, inline in the footer. */
   private readonly use = inject(AgentUseStore);
   readonly entries = computed(() => footerEntries(this.rows(), this.installed(), this.use.counts()));
   readonly overflow = computed(() => overflowChips(this.entries().length));
@@ -525,7 +517,7 @@ export class FooterUsageComponent {
 
   relogin(r: FooterAccountRow): void {
     this.open.set(false);
-    this.reloginSvc.show({ workerId: r.workerId, accountId: r.account.id, label: r.account.label, relogin: r.account.auth?.relogin });
+    this.reloginSvc.show(reloginRequest(r.account));
   }
 
   planLabel(plan: string): string {

@@ -14,7 +14,7 @@ func TestMuseHomes(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_DATA_HOME", xdg)
-	if got := museHomes(nil); len(got) != 0 {
+	if got := museHomes(); len(got) != 0 {
 		t.Fatalf("no sessions folders yet: %+v", got)
 	}
 	for _, d := range []string{filepath.Join(home, ".local", "share", "muse", "sessions"), filepath.Join(xdg, "muse", "sessions")} {
@@ -22,7 +22,7 @@ func TestMuseHomes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := museHomes(nil)
+	got := museHomes()
 	if len(got) != 2 || got[0].Dir != filepath.Join(xdg, "muse") || got[1].Dir != filepath.Join(home, ".local", "share", "muse") || got[0].Account != "" {
 		t.Fatalf("muse homes: %+v", got)
 	}

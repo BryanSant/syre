@@ -27,10 +27,10 @@ import (
 // queues events as control messages.
 type Sink func(protocol.AgentChatEvent)
 
-// AccountResolver turns (agent, account id) into a runnable Account. *AccountRegistry
+// BinaryFinder finds an agent CLI's executable on this machine. *AccountRegistry
 // implements it.
-type AccountResolver interface {
-	Resolve(agent, accountID string) (Account, error)
+type BinaryFinder interface {
+	Binary(agent string) (string, bool)
 }
 
 // Defaults for ManagerOptions.
@@ -46,8 +46,9 @@ const (
 // ManagerOptions configures a Manager.
 type ManagerOptions struct {
 	// Engines maps agent name to engine. More can be added with Register.
-	Engines  map[string]Engine
-	Accounts AccountResolver
+	Engines map[string]Engine
+	// Binaries finds the agent CLIs (nil: lookups fail; the mock engine needs none).
+	Binaries BinaryFinder
 	Sink     Sink
 	Logger   *slog.Logger
 
@@ -637,11 +638,12 @@ func (m *Manager) DiscardChat(chatID string) {
 				if cwd, err := ResolveCwd(o.Cwd); err == nil {
 					o.Cwd = cwd
 				}
-				if acct.ID == "" && m.opts.Accounts != nil {
-					acct, _ = m.opts.Accounts.Resolve(o.Agent, o.AccountID)
-				}
-				if err := d.Discard(acct, o, sid); err != nil {
-					m.log.Warn("discarding a chat session failed", "chat_id", chatID, "err", err)
+				// A chat never opened by this syred has no account (its lease comes with
+				// an open), so there is no session of it to discard here.
+				if acct.ID != "" {
+					if err := d.Discard(acct, o, sid); err != nil {
+						m.log.Warn("discarding a chat session failed", "chat_id", chatID, "err", err)
+					}
 				}
 			}
 		}
@@ -946,88 +948,54 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 		acct        Account
 		credCleanup func()
 	)
-	if o.CredentialLease != nil || o.AgentSetup != nil {
-		provName := o.Agent
-		var bundle *protocol.CredentialBundle
-		if o.CredentialLease != nil {
-			if p := strings.TrimSpace(o.CredentialLease.Provider); p != "" {
-				provName = p
-			}
-			bundle = &protocol.CredentialBundle{
-				Files:   o.CredentialLease.Files,
-				EnvVars: o.CredentialLease.EnvVars,
-			}
+	// Every chat runs on a vaulted subscription: the hub sends its lease with the open.
+	if o.CredentialLease == nil {
+		m.emitError(c, turnID, errEvent(protocol.ErrKindAuth, "the hub sent no subscription lease for this chat", false))
+		return false
+	}
+	acct.Agent = o.Agent
+	if o.Agent != MockAgent {
+		bin, found := "", false
+		if m.opts.Binaries != nil {
+			bin, found = m.opts.Binaries.Binary(o.Agent)
 		}
-		// Resolve binary via Accounts if available, else fall back to agent name on PATH.
-		if m.opts.Accounts != nil {
-			if base, rErr := m.opts.Accounts.Resolve(o.Agent, ""); rErr == nil {
-				acct = base
-			}
-		}
-		if acct.Binary == "" {
-			if info, ok := lookupAgent(o.Agent); ok {
-				acct.Agent = info.Agent
-				acct.Binary = info.Binary
-			} else {
-				acct.Agent = o.Agent
-				acct.Binary = o.Agent
-			}
-		}
-		if o.CredentialLease != nil {
-			acct.ID = cmp.Or(o.CredentialLease.ProfileID, o.AccountID)
-			acct.Label = cmp.Or(o.CredentialLease.ProfileName, acct.ID)
-		} else {
-			acct.ID = cmp.Or(o.AccountID, o.Agent)
-			acct.Label = acct.ID
-		}
-		stateRoot := cmp.Or(syrehome.StateDir(), os.TempDir())
-		slotBase := filepath.Join(stateRoot, "sessions", c.id)
-		buildReq := providers.SlotBuildRequest{
-			Provider:      provName,
-			SlotDir:       slotBase,
-			WorktreePath:  o.Cwd,
-			PersistentDir: true,
-			SetupMode:     protocol.SetupManaged,
-			Bundle:        bundle,
-			ProfileCache:  agentprofile.NewCache(filepath.Join(stateRoot, "agent-profiles")),
-		}
-		if o.AgentSetup != nil {
-			if o.AgentSetup.Mode != "" {
-				buildReq.SetupMode = o.AgentSetup.Mode
-			}
-			buildReq.Profile = o.AgentSetup.Profile
-			buildReq.ContentHash = o.AgentSetup.ContentHash
-			buildReq.TicketTags = o.AgentSetup.TicketTags
-			buildReq.MCPSecrets = o.AgentSetup.MCPSecrets
-		}
-		leaseEnv, _, cleanup, pErr := providers.BuildSlot(buildReq)
-		if pErr != nil {
-			m.emitError(c, turnID, errEvent(protocol.ErrKindAuth, fmt.Sprintf("prepare slot environment: %v", pErr), false))
+		if !found {
+			m.emitError(c, turnID, errEvent(protocol.ErrKindNotFound, fmt.Sprintf("%s is not installed on this machine", o.Agent), false))
 			return false
 		}
-		credCleanup = cleanup
-		if acct.Env == nil {
-			acct.Env = map[string]string{}
+		acct.Binary = bin
+	}
+	acct.ID = cmp.Or(o.CredentialLease.ProfileID, o.AccountID)
+	acct.Label = cmp.Or(o.CredentialLease.ProfileName, acct.ID)
+	stateRoot := cmp.Or(syrehome.StateDir(), os.TempDir())
+	buildReq := providers.SlotBuildRequest{
+		Provider:      cmp.Or(strings.TrimSpace(o.CredentialLease.Provider), o.Agent),
+		SlotDir:       filepath.Join(stateRoot, "sessions", c.id),
+		WorktreePath:  o.Cwd,
+		PersistentDir: true,
+		SetupMode:     protocol.SetupManaged,
+		Bundle:        &protocol.CredentialBundle{Files: o.CredentialLease.Files, EnvVars: o.CredentialLease.EnvVars},
+		ProfileCache:  agentprofile.NewCache(filepath.Join(stateRoot, "agent-profiles")),
+	}
+	if o.AgentSetup != nil {
+		if o.AgentSetup.Mode != "" {
+			buildReq.SetupMode = o.AgentSetup.Mode
 		}
-		for _, kv := range leaseEnv {
-			if k, v, ok := strings.Cut(kv, "="); ok {
-				acct.Env[k] = v
-			}
-		}
-	} else {
-		if m.opts.Accounts == nil {
-			m.emitError(c, turnID, errEvent(protocol.ErrKindOther, "no agent accounts configured", false))
-			return false
-		}
-		var aErr error
-		acct, aErr = m.opts.Accounts.Resolve(o.Agent, o.AccountID)
-		if aErr != nil {
-			kind := protocol.ErrKindAuth
-			if errors.Is(aErr, ErrAccountNotFound) {
-				kind = protocol.ErrKindNotFound
-			}
-			m.emitError(c, turnID, errEvent(kind, aErr.Error(), false))
-			return false
+		buildReq.Profile = o.AgentSetup.Profile
+		buildReq.ContentHash = o.AgentSetup.ContentHash
+		buildReq.TicketTags = o.AgentSetup.TicketTags
+		buildReq.MCPSecrets = o.AgentSetup.MCPSecrets
+	}
+	leaseEnv, _, cleanup, pErr := providers.BuildSlot(buildReq)
+	if pErr != nil {
+		m.emitError(c, turnID, errEvent(protocol.ErrKindAuth, fmt.Sprintf("prepare slot environment: %v", pErr), false))
+		return false
+	}
+	credCleanup = cleanup
+	acct.Env = map[string]string{}
+	for _, kv := range leaseEnv {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			acct.Env[k] = v
 		}
 	}
 

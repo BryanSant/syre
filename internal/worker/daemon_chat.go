@@ -31,13 +31,9 @@ const capabilitiesSpread = 30 * time.Second
 // without a wake, are seen within it.
 const usageTimerMax = time.Minute
 
-// observedUsageFresh is how old a reading in an outside session's records may be to be
-// used; an exhausted window is used while its reset time is ahead whatever its age.
-const observedUsageFresh = 30 * time.Minute
-
-// DisableAgentDiscoveryEnv=1 (or "true") limits agent accounts to configured and mock ones,
-// skips CLI status commands, disables passive process/session discovery, and ignores
-// hook-reported external sessions (for mock/e2e environments and tests).
+// DisableAgentDiscoveryEnv=1 (or "true") finds no agent CLIs, skips CLI status commands,
+// disables passive process/session discovery, and ignores hook-reported external sessions
+// (for mock/e2e environments and tests).
 const DisableAgentDiscoveryEnv = "SYRE_DISABLE_AGENT_DISCOVERY"
 
 // agentDiscoveryDisabled reports whether DisableAgentDiscoveryEnv is set to "1" or "true".
@@ -47,7 +43,7 @@ func agentDiscoveryDisabled() bool {
 }
 
 // newAccountRegistry and chatStatusChecker are replaced by tests so they never run the
-// developer's real agent CLIs or read their home directory.
+// developer's real agent CLIs.
 var (
 	newAccountRegistry = chat.NewAccountRegistry
 	chatStatusChecker  chat.StatusChecker
@@ -72,17 +68,18 @@ func (d *Daemon) initChat() {
 	d.capRefresh = make(chan struct{}, 1)
 	d.capPush = make(chan struct{}, 1)
 	d.usageWake = make(chan struct{}, 1)
-	opts := chat.AccountOptions{
-		Configured: d.cfg.Accounts,
-		EnableMock: d.cfg.EnableMockDriver,
-		Logger:     d.logger,
+	// The subscriptions this machine keeps arrive from the hub (credential.keep); their
+	// probe slots live under the state dir (else a fresh temporary directory) and are wiped
+	// at every start.
+	opts := chat.AccountOptions{Logger: d.logger}
+	if dir := d.stateDir(); dir != "" {
+		opts.SlotRoot = filepath.Join(dir, "vault-keep")
 	}
 	status := chatStatusChecker
 	if agentDiscoveryDisabled() {
-		// Only configured and mock accounts; no PATH discovery, wrapper import or CLI
-		// status commands (other packages' tests run daemons with this set).
+		// No agent CLIs and no CLI status commands (other packages' tests run daemons
+		// with this set); the mock engine needs neither.
 		opts.LookPath = func(string) (string, bool) { return "", false }
-		opts.DisableWrappers = true
 		status = func(_ context.Context, a chat.Account) protocol.AgentAccount {
 			return protocol.AgentAccount{ID: a.ID, Agent: a.Agent, Auth: protocol.AgentAuthStatus{State: protocol.AuthUnknown, Detail: "agent discovery disabled"}}
 		}
@@ -90,7 +87,7 @@ func (d *Daemon) initChat() {
 	d.accounts = newAccountRegistry(opts)
 	d.chat = chat.NewManager(chat.ManagerOptions{
 		Engines:           BuiltinChatEngines(d.cfg, d.logger),
-		Accounts:          d.accounts,
+		Binaries:          d.accounts,
 		Sink:              d.sendChatEvent,
 		Logger:            d.logger,
 		OnFailure:         d.onChatFailure,
@@ -112,14 +109,10 @@ func (d *Daemon) initChat() {
 				BaseSHAs:  prov.worktreeBaseSHAs,
 			}, nil
 		},
-		CheckApproval: func(agent, accountID, mode string) error {
-			if !d.cfg.Sandbox || d.caps == nil {
-				return nil
-			}
-			if accountID == "" {
-				accountID = agent // default accounts use the agent name as id
-			}
-			if d.caps.ModeRisk(accountID, mode) > protocol.SandboxMaxRisk {
+		CheckApproval: func(_, _, mode string) error {
+			// The approval modes are Syre's own across engines: full access is the only one
+			// above SandboxMaxRisk.
+			if d.cfg.Sandbox && protocol.IsFullAccessApproval(mode) {
 				return userMessage(protocol.SandboxDisabledReason)
 			}
 			return nil
@@ -142,13 +135,12 @@ func (d *Daemon) initChat() {
 		Schedule:    chat.NewUsageSchedule(chat.UsageScheduleOptions{StartSpread: spread}),
 		Sandboxed:   d.cfg.Sandbox,
 	})
-	d.runner.SetAccounts(d.accounts)
 }
 
 // ChatManager returns the agent chat manager (to register engines, and for tests).
 func (d *Daemon) ChatManager() *chat.Manager { return d.chat }
 
-// Accounts returns the agent account registry.
+// Accounts returns the registry of subscriptions this machine keeps.
 func (d *Daemon) Accounts() *chat.AccountRegistry { return d.accounts }
 
 // workspaceRootConfig gathers this machine's locally known workspace root candidates
@@ -213,65 +205,8 @@ func (d *Daemon) wakeUsage() {
 	}
 }
 
-// onObservedUsage folds the windows an outside session's records reported (codex's
-// token_count, claude's limit hits) into the account's usage as riders, and pushes them
-// when they changed. Old readings (a first read of a long transcript) are skipped; a
-// limit hit that names no window asks for a poll instead.
-func (d *Daemon) onObservedUsage(accountID string, usage []protocol.AgentRateLimit) {
-	if d.caps == nil || accountID == "" {
-		return
-	}
-	list, expedite := freshObservedUsage(usage, time.Now())
-	if expedite {
-		d.caps.ExpediteUsage(accountID)
-		d.wakeUsage()
-	}
-	if len(list) > 0 && d.caps.NoteUsage(accountID, list) {
-		d.pushCapabilities()
-	}
-}
-
-// freshObservedUsage keeps the newest fresh reading of each window an outside session
-// reported (or an exhausted one whose reset is ahead), in first-seen order. expedite
-// says a fresh limit hit named no window: a poll should find out which.
-func freshObservedUsage(usage []protocol.AgentRateLimit, now time.Time) (list []protocol.AgentRateLimit, expedite bool) {
-	latest := map[string]protocol.AgentRateLimit{}
-	var order []string
-	for _, rl := range usage {
-		fresh := rl.ObservedAt == nil || now.Sub(*rl.ObservedAt) < observedUsageFresh
-		live := rl.State == "exhausted" && rl.ResetsAt != nil && rl.ResetsAt.After(now)
-		if !fresh && !live {
-			continue
-		}
-		if rl.Window == "" {
-			expedite = expedite || fresh
-			continue
-		}
-		if prev, ok := latest[rl.Window]; ok {
-			if prev.ObservedAt != nil && rl.ObservedAt != nil && rl.ObservedAt.Before(*prev.ObservedAt) {
-				continue
-			}
-		} else {
-			order = append(order, rl.Window)
-		}
-		latest[rl.Window] = rl
-	}
-	for _, w := range order {
-		list = append(list, latest[w])
-	}
-	return list, expedite
-}
-
-// onObservedActive tells the usage schedule an account's agent runs outside Syre without
-// reporting usage: its next poll comes sooner (SYR-MTW39).
-func (d *Daemon) onObservedActive(accountID string) {
-	if d.caps != nil && accountID != "" && d.caps.NoteActivity(accountID) {
-		d.wakeUsage()
-	}
-}
-
-// onSharedUsage takes usage another machine read for the same subscription, passed on by
-// the hub (SYR-SJ418): a rider, so this machine needn't poll it too.
+// onSharedUsage takes usage a chat or run on another machine saw for a subscription this
+// machine keeps, passed on by the hub: a rider, so its own poll moves out.
 func (d *Daemon) onSharedUsage(p protocol.AgentUsageShared) {
 	if d.caps == nil || p.AccountID == "" || len(p.Usage) == 0 {
 		return
@@ -307,10 +242,26 @@ func (d *Daemon) onChatFailure(_, accountID string, err protocol.AgentChatError)
 }
 
 // onChatRateLimit folds window state seen in a chat into the cached capabilities and pushes
-// them right away when they changed (e.g. a window just became exhausted).
+// them right away when they changed (e.g. a window just became exhausted). A subscription
+// another machine keeps gets it through the hub instead.
 func (d *Daemon) onChatRateLimit(accountID string, rl protocol.AgentRateLimit) {
+	if _, kept := d.accounts.Entry(accountID); !kept {
+		if accountID != "" && rl.Window != "" {
+			d.sendJSON(protocol.MsgAgentUsageObserved, protocol.AgentUsageShared{AccountID: accountID, Usage: []protocol.AgentRateLimit{rl}})
+		}
+		return
+	}
 	if d.caps.NoteRateLimit(accountID, rl) {
 		d.pushCapabilities()
+	}
+}
+
+// onCredentialKeep takes the set of subscriptions the hub has this machine keep, and
+// re-probes them when it changed.
+func (d *Daemon) onCredentialKeep(p protocol.CredentialKeep) {
+	if d.accounts.Keep(p.Leases) {
+		d.caps.Invalidate("")
+		d.requestCapabilities()
 	}
 }
 
@@ -472,6 +423,12 @@ func (d *Daemon) handleChatMessage(env protocol.Envelope) bool {
 		if p, err := protocol.DecodePayload[protocol.AgentChatSuspend](env); err == nil {
 			d.chat.Resume(p.ChatID)
 		}
+	case protocol.MsgCredentialKeep:
+		if p, err := protocol.DecodePayload[protocol.CredentialKeep](env); err == nil {
+			d.onCredentialKeep(p)
+		} else {
+			d.logger.Warn("decode credential.keep failed", "err", err)
+		}
 	case protocol.MsgAgentUsageShared:
 		if p, err := protocol.DecodePayload[protocol.AgentUsageShared](env); err == nil {
 			d.onSharedUsage(p)
@@ -509,11 +466,13 @@ func (d *Daemon) refreshAccountUsage(accountID string, onlyIfStale bool) {
 	}
 }
 
-// shutdownChat closes every agent chat engine.
+// shutdownChat closes every agent chat engine, then wipes the kept subscriptions' slots
+// so no credential outlives syred on disk.
 func (d *Daemon) shutdownChat() {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	d.chat.Shutdown(ctx)
+	d.accounts.Close()
 }
 
 // usageCachePath is <state dir>/usage-cache.json ("" when there is no state dir).

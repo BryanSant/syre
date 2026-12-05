@@ -21,7 +21,7 @@ import {
   matchOptionByQuery,
 } from './composer/slash-commands';
 import { ReleasedBannerComponent } from './released-banner.component';
-import { ReloginService } from './relogin.service';
+import { ReloginService, reloginRequest } from './relogin.service';
 import { activityTranscriptSubtitle } from './status-pill.component';
 import { ChatTranscriptComponent } from './transcript/chat-transcript.component';
 
@@ -47,9 +47,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
         [source]="{ scope: 'chats', id: s.id }"
         [agent]="s.agent || ''"
         [accountLabel]="account()?.label || s.account_id || ''"
-        [workerId]="s.worker_id || ''"
         [accountId]="s.account_id || ''"
-        [relogin]="account()?.auth?.relogin"
         [alternatives]="alternatives()"
         [compactedAt]="s.compacted_at"
         [compactedBefore]="s.compacted_before"
@@ -149,7 +147,7 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
               (command)="onSlashCommand($event)"
               (stop)="stopTurn()"
               (controlChange)="onControlChange($event)"
-              (refreshAccounts)="accounts.refresh(selection().workerId)"
+              (refreshAccounts)="accounts.refresh()"
               (showRelogin)="showRelogin($event)"
             />
           </div>
@@ -255,7 +253,7 @@ export class SessionChatComponent {
   readonly composerAccounts = computed(() => this.accounts.accountsFor(this.selection().workerId));
   readonly account = computed<AgentAccount | null>(() => {
     const s = this.session();
-    return s?.worker_id ? (this.accounts.find(s.worker_id, s.account_id || '') ?? null) : null;
+    return s?.account_id ? (this.accounts.find(s.account_id) ?? null) : null;
   });
   readonly alternatives = computed(() => {
     const s = this.session();
@@ -282,7 +280,7 @@ export class SessionChatComponent {
     effect(() => {
       const s = this.session();
       if (!s) return;
-      const acct = s.worker_id ? (this.accounts.find(s.worker_id, s.account_id || '') ?? null) : null;
+      const acct = s.account_id ? (this.accounts.find(s.account_id) ?? null) : null;
       const next: ComposerSelection = {
         workerId: s.worker_id || '',
         accountId: s.account_id || '',
@@ -519,7 +517,7 @@ export class SessionChatComponent {
   }
 
   showRelogin(a: AgentAccount): void {
-    this.relogin.show({ workerId: this.selection().workerId, accountId: a.id, label: a.label, relogin: a.auth?.relogin });
+    this.relogin.show(reloginRequest(a));
   }
 
   stopTurn(): void {

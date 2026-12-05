@@ -188,6 +188,7 @@ func TestPlacementAvoidsExhaustedAccountsUntilReset(t *testing.T) {
 		}
 		return a
 	}
+	addAccountProfiles(t, th.h, acct("claude", true, 0, false), acct("claude2", false, 0, false))
 	info := testWorkerInfo("w1", "box")
 	info.Agents = []string{"claude"}
 	info.ChatAgents = []string{"claude"}
@@ -225,31 +226,5 @@ func TestPlacementAvoidsExhaustedAccountsUntilReset(t *testing.T) {
 	res, err = th.svc.DispatchTask(orchestratorCtx("orch"), DispatchRequest{Agent: "claude", RepoPath: "/tmp", Prompt: "y"})
 	if err != nil || res.WorkerID != "" || res.Status != protocol.TaskStatusQueued {
 		t.Fatalf("both exhausted: %+v %v", res, err)
-	}
-}
-
-func TestPlacementSpreadsAcrossAccountsByQuotaLeft(t *testing.T) {
-	t.Parallel()
-	th := newTestHub(t)
-	acct := func(used float64) protocol.AgentAccount {
-		return protocol.AgentAccount{ID: "claude", Agent: "claude", IsDefault: true, ChatSupported: true,
-			Auth: protocol.AgentAuthStatus{State: protocol.AuthOK}, Usage: []protocol.AgentRateLimit{{Window: "five_hour", UsedPercent: used, State: "ok"}}}
-	}
-	// a sorts first and is seen last: every tie-break favours it.
-	b := testWorkerInfo("w-b", "b")
-	b.Agents = []string{"claude"}
-	fb := th.connectWorker(t, b, nil, "w-b")
-	time.Sleep(10 * time.Millisecond)
-	a := testWorkerInfo("w-a", "a")
-	a.Agents = []string{"claude"}
-	fa := th.connectWorker(t, a, nil, "w-a")
-	fa.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{acct(85)}})
-	fb.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{acct(10)}})
-	waitFor(t, 3*time.Second, "accounts stored", func() bool {
-		return len(th.h.workerAccounts(t.Context(), "w-a")) == 1 && len(th.h.workerAccounts(t.Context(), "w-b")) == 1
-	})
-	res, err := th.svc.DispatchTask(orchestratorCtx("orch"), DispatchRequest{Agent: "claude", RepoPath: "/tmp", Prompt: "z"})
-	if err != nil || res.WorkerID != "w-b" {
-		t.Fatalf("placed on %q (want w-b, its account has more left): %v", res.WorkerID, err)
 	}
 }

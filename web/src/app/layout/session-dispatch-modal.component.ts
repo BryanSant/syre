@@ -9,7 +9,7 @@ import { FleetStore } from '../core/state/fleet.store';
 import { chatTitleFrom } from '../features/chat/chat-view.component';
 import { ChatComposerComponent, ComposerSubmit } from '../features/chat/composer/chat-composer.component';
 import { ComposerSelection, emptySelection, findModel, normalizeSelection, pickDefaultAccount } from '../features/chat/composer/composer-logic';
-import { ReloginService } from '../features/chat/relogin.service';
+import { ReloginService, reloginRequest } from '../features/chat/relogin.service';
 import { IconComponent } from '../shared/icon.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { TooltipDirective } from '../shared/tooltip.directive';
@@ -75,7 +75,7 @@ import { phoneSignal } from '../views/media';
         [showContext]="false"
         placeholder="What should the agent do? Leave empty to start a blank chat"
         (submitted)="start($event)"
-        (refreshAccounts)="agentAccounts.refresh(selection().workerId)"
+        (refreshAccounts)="agentAccounts.refresh()"
         (showRelogin)="showRelogin($event)"
       />
 
@@ -208,7 +208,7 @@ export class SessionDispatchModalComponent implements OnInit {
   }
 
   showRelogin(a: AgentAccount): void {
-    this.relogin.show({ workerId: this.selection().workerId, accountId: a.id, label: a.label, relogin: a.auth?.relogin });
+    this.relogin.show(reloginRequest(a));
   }
 
   canSubmit(): boolean {

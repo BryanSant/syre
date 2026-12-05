@@ -165,14 +165,11 @@ func (f *evalFleet) add(p evalProfile) *evalMachine {
 	}
 	info.Facts = facts
 	info = withChatAgents(info, p.accounts()...) // as syred, which has a chat engine for them
+	addAccountProfiles(t, f.h, p.accounts()...)
 	fw := f.connectWorker(t, info, nil, p.ID)
 	m := &evalMachine{p: p, fw: fw}
 	if len(p.Accounts) > 0 {
-		fw.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: p.accounts()})
-		waitFor(t, 3*time.Second, "accounts of "+p.Name, func() bool {
-			recs, _ := f.st.ListAgentAccounts(context.Background(), p.ID)
-			return len(recs) == len(p.Accounts)
-		})
+		reportKept(t, f.h, fw, p.ID, p.accounts()...)
 	}
 	f.setMetrics(m)
 	if p.Policy != nil {
@@ -373,8 +370,10 @@ func (m mcpTools) Call(ctx context.Context, name string, args map[string]any) (s
 	return text, nil
 }
 
-// orchestratorHost connects the machine orchestrator chats run on (once): a claude account,
-// and a policy that keeps tasks off it.
+// orchestratorHost connects the machine orchestrator chats run on (once), with a policy
+// that keeps tasks off it. Subscriptions are the fleet's, not a machine's: the
+// orchestrator uses the scenario's claude subscriptions when it has any, so the host
+// adds its own ("cmdr-claude") only to a fleet without one.
 func (f *evalFleet) orchestratorHost() *fakeWorker {
 	f.t.Helper()
 	if m, ok := f.machines["cmdr"]; ok {
@@ -382,12 +381,14 @@ func (f *evalFleet) orchestratorHost() *fakeWorker {
 	}
 	info := testWorkerInfo("w-cmdr", "cmdr")
 	info.Agents = []string{"claude"}
+	info.ChatAgents = []string{"claude"} // as syred, which has a chat engine for claude
+	own := []protocol.AgentAccount{claudeAccount("cmdr-claude", true)}
+	if ps, err := f.st.ListCredentialProfiles(context.Background(), store.CredentialProfileFilter{Provider: "claude"}); err != nil || len(ps) > 0 {
+		own = nil
+	}
+	addAccountProfiles(f.t, f.h, own...)
 	fw := f.connectWorker(f.t, info, nil, "w-cmdr")
-	fw.send(protocol.MsgAgentCapabilities, protocol.AgentCapabilitiesReport{Accounts: []protocol.AgentAccount{claudeAccount("cmdr-claude", true)}})
-	waitFor(f.t, 3*time.Second, "the orchestrator host's account", func() bool {
-		recs, _ := f.st.ListAgentAccounts(context.Background(), "w-cmdr")
-		return len(recs) == 1
-	})
+	reportKept(f.t, f.h, fw, "w-cmdr", own...)
 	setPolicy(f.t, f.chatServer, "w-cmdr", protocol.MachinePolicy{AllowedWork: []string{protocol.WorkChat}})
 	f.machines["cmdr"] = &evalMachine{p: evalProfile{ID: "w-cmdr", Name: "cmdr"}, fw: fw}
 	return fw

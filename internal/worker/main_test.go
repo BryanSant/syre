@@ -54,23 +54,22 @@ func TestMain(m *testing.M) {
 	collectPorts = func(context.Context) []protocol.ListeningPort {
 		return []protocol.ListeningPort{{Port: 5173, Process: "vite"}}
 	}
-	// Agent accounts: never discover the developer's real CLIs or wrapper scripts, and
-	// never run their status commands.
+	// Agent accounts: never discover the developer's real CLIs, and never run their status
+	// commands.
 	newAccountRegistry = func(o chat.AccountOptions) *chat.AccountRegistry {
 		o.LookPath = func(string) (string, bool) { return "", false }
-		o.DisableWrappers = true
 		return chat.NewAccountRegistry(o)
 	}
 	chatStatusChecker = func(_ context.Context, a chat.Account) protocol.AgentAccount {
 		return protocol.AgentAccount{ID: a.ID, Agent: a.Agent, Auth: protocol.AgentAuthStatus{State: protocol.AuthUnknown}}
 	}
 	// Observed sessions: never read the developer's claude transcripts.
-	observedClaudeDirs = func(*chat.AccountRegistry) []observe.ClaudeDir { return nil }
-	observedCodexDirs = func(*chat.AccountRegistry) []observe.CodexDir { return nil }
-	observedGrokDirs = func(*chat.AccountRegistry) []observe.GrokDir { return nil }
-	observedCopilotDirs = func(*chat.AccountRegistry) []observe.CopilotDir { return nil }
-	observedAgyDirs = func(*chat.AccountRegistry) []observe.AgyDir { return nil }
-	observedMuseDirs = func(*chat.AccountRegistry) []observe.MuseDir { return nil }
+	observedClaudeDirs = func() []observe.ClaudeDir { return nil }
+	observedCodexDirs = func() []observe.CodexDir { return nil }
+	observedGrokDirs = func() []observe.GrokDir { return nil }
+	observedCopilotDirs = func() []observe.CopilotDir { return nil }
+	observedAgyDirs = func() []observe.AgyDir { return nil }
+	observedMuseDirs = func() []observe.MuseDir { return nil }
 	// A removed test daemon records the removal instead of uninstalling anything.
 	defaultSelfRemove = func(*Daemon) func(context.Context, string) (bool, error) {
 		return func(context.Context, string) (bool, error) { return false, nil }

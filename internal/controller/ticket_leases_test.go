@@ -81,6 +81,7 @@ func TestSchedulerDispatchesReadyTicketOnlyWhenAutopilotEnabled(t *testing.T) {
 	}
 
 	fw := th.connectWorker(t, testWorkerInfo("w-1", "box-1"), nil, "w-1")
+	th.markChatCapable(t)
 	th.h.SchedulePending(ctx)
 	if got := fw.drain(protocol.MsgAgentChatOpen, 200*time.Millisecond); len(got) != 0 {
 		t.Fatalf("ticket in autopilot=false project must not dispatch, got %d agent.chat.open", len(got))
@@ -160,6 +161,7 @@ func TestTicketHeartbeatRenewalAndStatusTransitions(t *testing.T) {
 
 	tkComplete := mkReady("Complete flow")
 	fw := th.connectWorker(t, testWorkerInfo("w-1", "box-1"), nil, "w-1")
+	th.markChatCapable(t)
 
 	openEnv := fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 	open1, _ := protocol.DecodePayload[protocol.AgentChatOpen](openEnv)
@@ -304,6 +306,7 @@ func TestTicketLeaseExpiryRequeuesAndRedispaches(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	th.markChatCapable(t)
 	fw1 := th.connectWorker(t, testWorkerInfo("w-1", "box-1"), nil, "w-1")
 	env1 := fw1.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 	open1, _ := protocol.DecodePayload[protocol.AgentChatOpen](env1)

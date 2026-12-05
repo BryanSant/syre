@@ -82,7 +82,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
     orch.activeSessionId.set('c-1');
 
     const accounts = TestBed.inject(AgentAccountsStore);
-    accounts.byWorker.set({ 'w-1': [claudeAccount()] });
+    accounts.apply([{ ...claudeAccount(), worker_id: 'w-1' }]);
     accounts.loaded.set(true);
 
     agentChat = TestBed.inject(AgentChatStore);

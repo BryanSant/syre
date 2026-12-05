@@ -27,7 +27,7 @@ func TestBuildCLIResumeHint(t *testing.T) {
 		{
 			name:    "claude default",
 			agent:   "claude",
-			acct:    chat.Account{Agent: "claude", IsDefault: true},
+			acct:    chat.Account{Agent: "claude"},
 			sid:     "sess-123",
 			cwd:     "/tmp/my repo",
 			wantCmd: "cd '/tmp/my repo' && claude --resume sess-123",
@@ -50,7 +50,7 @@ func TestBuildCLIResumeHint(t *testing.T) {
 		{
 			name:    "codex",
 			agent:   "codex",
-			acct:    chat.Account{Agent: "codex", IsDefault: true},
+			acct:    chat.Account{Agent: "codex"},
 			sid:     "thr-1",
 			cwd:     "/src/app",
 			wantCmd: "cd /src/app && codex resume thr-1",
@@ -58,7 +58,7 @@ func TestBuildCLIResumeHint(t *testing.T) {
 		{
 			name:    "grok",
 			agent:   "grok",
-			acct:    chat.Account{Agent: "grok", IsDefault: true},
+			acct:    chat.Account{Agent: "grok"},
 			sid:     "g-1",
 			cwd:     "/src/app",
 			wantCmd: "cd /src/app && grok -r g-1",
@@ -66,7 +66,7 @@ func TestBuildCLIResumeHint(t *testing.T) {
 		{
 			name:    "agy",
 			agent:   "agy",
-			acct:    chat.Account{Agent: "agy", IsDefault: true},
+			acct:    chat.Account{Agent: "agy"},
 			sid:     "conv-1",
 			cwd:     "/src/app",
 			wantCmd: "cd /src/app && agy -c conv-1",
@@ -74,7 +74,7 @@ func TestBuildCLIResumeHint(t *testing.T) {
 		{
 			name:    "copilot",
 			agent:   "copilot",
-			acct:    chat.Account{Agent: "copilot", IsDefault: true},
+			acct:    chat.Account{Agent: "copilot"},
 			sid:     "cop-1",
 			cwd:     "/src/app",
 			wantCmd: "cd /src/app && copilot --resume cop-1",
@@ -82,7 +82,7 @@ func TestBuildCLIResumeHint(t *testing.T) {
 		{
 			name:    "muse has no verified cli resume flag",
 			agent:   "muse",
-			acct:    chat.Account{Agent: "muse", IsDefault: true},
+			acct:    chat.Account{Agent: "muse"},
 			sid:     "m-1",
 			cwd:     "/src/app",
 			wantCmd: "",
@@ -193,15 +193,15 @@ func TestCloseChatWait(t *testing.T) {
 	eng := chat.NewMockEngine()
 	mgr := chat.NewManager(chat.ManagerOptions{
 		Engines: map[string]chat.Engine{chat.MockAgent: eng},
-		Accounts: chat.NewAccountRegistry(chat.AccountOptions{
-			EnableMock:      true,
-			DisableWrappers: true,
-			LookPath:        func(string) (string, bool) { return "", false },
-		}),
 	})
 	defer mgr.Shutdown(context.Background())
 
-	mgr.Open(protocol.AgentChatOpen{ChatID: "c-rel-1", Agent: chat.MockAgent, Cwd: t.TempDir()})
+	mgr.Open(protocol.AgentChatOpen{
+		ChatID: "c-rel-1", Agent: chat.MockAgent, Cwd: t.TempDir(),
+		CredentialLease: &protocol.CredentialLease{ProfileID: "mock-1", Provider: chat.MockAgent},
+	})
+	// The engine starts with the first prompt.
+	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-rel-1", TurnID: "t1", Text: "hello"})
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		if list := mgr.Chats(); len(list) == 1 && list[0].Open {

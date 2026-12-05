@@ -123,28 +123,42 @@ func TestChatEventsPersistAndCoalesce(t *testing.T) {
 func TestAgentAccountsUpsert(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
+	ids := map[string]string{}
+	for _, name := range []string{"claude-a", "grok-a"} {
+		p, err := st.CreateCredentialProfile(ctx, store.CredentialProfile{
+			Name: name, Provider: name[:len(name)-2], AuthType: store.CredAuthOAuthBundle,
+			EncryptedPayload: "enc:v1:x", MaxConcurrentSlots: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = p.ID
+	}
+	// One row per subscription: a later probe replaces it, whichever keeper ran it.
 	for _, a := range []store.AgentAccountRecord{
-		{WorkerID: "w1", AccountID: "claude", JSON: `{"v":1}`},
-		{WorkerID: "w1", AccountID: "claude", JSON: `{"v":2}`},
-		{WorkerID: "w2", AccountID: "grok", JSON: `{}`},
+		{WorkerID: "w1", AccountID: ids["claude-a"], JSON: `{"v":1}`},
+		{WorkerID: "w2", AccountID: ids["claude-a"], JSON: `{"v":2}`},
+		{WorkerID: "w2", AccountID: ids["grok-a"], JSON: `{}`},
 	} {
 		if err := st.UpsertAgentAccount(ctx, a); err != nil {
 			t.Fatal(err)
 		}
 	}
-	w1, _ := st.ListAgentAccounts(ctx, "w1")
-	if len(w1) != 1 || w1[0].JSON != `{"v":2}` {
-		t.Fatalf("w1 accounts = %+v", w1)
-	}
-	all, _ := st.ListAgentAccounts(ctx, "")
+	all, _ := st.ListAgentAccounts(ctx)
 	if len(all) != 2 {
 		t.Fatalf("all accounts = %+v", all)
 	}
-	if err := st.DeleteAgentAccounts(ctx, "w1"); err != nil {
+	for _, a := range all {
+		if a.AccountID == ids["claude-a"] && (a.JSON != `{"v":2}` || a.WorkerID != "w2") {
+			t.Fatalf("claude row = %+v", a)
+		}
+	}
+	// Deleting the profile drops its row.
+	if err := st.DeleteCredentialProfile(ctx, ids["grok-a"]); err != nil {
 		t.Fatal(err)
 	}
-	if left, _ := st.ListAgentAccounts(ctx, ""); len(left) != 1 {
-		t.Fatalf("after delete = %+v", left)
+	if left, _ := st.ListAgentAccounts(ctx); len(left) != 1 {
+		t.Fatalf("after profile delete = %+v", left)
 	}
 }
 

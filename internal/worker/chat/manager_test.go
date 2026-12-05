@@ -97,12 +97,44 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-func mockAccounts(t *testing.T) *AccountRegistry {
+// mockLease is a vaulted mock subscription lease (the mock provider writes no files).
+func mockLease(id string) *protocol.CredentialLease {
+	return &protocol.CredentialLease{
+		ProfileID: id, ProfileName: id, Provider: MockAgent,
+		EnvVars: map[string]string{"SYRE_MOCK_ACCOUNT": id},
+	}
+}
+
+// withLease adds a mock lease to an open that has none (account: AccountID, else
+// "mock"), as the hub sends one with every open.
+func withLease(o protocol.AgentChatOpen) protocol.AgentChatOpen {
+	if o.CredentialLease == nil {
+		id := o.AccountID
+		if id == "" {
+			id = MockAgent
+		}
+		o.CredentialLease = mockLease(id)
+	}
+	return o
+}
+
+// binFunc adapts a function to BinaryFinder.
+type binFunc func(agent string) (string, bool)
+
+func (f binFunc) Binary(agent string) (string, bool) { return f(agent) }
+
+// anyBinary "finds" every agent's CLI except "missing".
+var anyBinary = binFunc(func(agent string) (string, bool) {
+	if agent == "missing" {
+		return "", false
+	}
+	return "/bin/" + agent, true
+})
+
+// isolateState points syred's state dir (chat slot directories) at a temp dir.
+func isolateState(t *testing.T) {
 	t.Helper()
-	return NewAccountRegistry(AccountOptions{
-		EnableMock: true, DisableWrappers: true, HomeDir: t.TempDir(),
-		LookPath: func(string) (string, bool) { return "", false },
-	})
+	t.Setenv("SYRE_STATE_DIR", t.TempDir())
 }
 
 type testManager struct {
@@ -114,12 +146,13 @@ type testManager struct {
 
 func newTestManager(t *testing.T, mutate func(*ManagerOptions)) *testManager {
 	t.Helper()
+	isolateState(t)
 	col := newCollector()
 	clock := newFakeClock()
 	mock := &MockEngine{StepDelay: time.Millisecond, SlowDuration: time.Minute}
 	opts := ManagerOptions{
 		Engines:       map[string]Engine{MockAgent: mock},
-		Accounts:      mockAccounts(t),
+		Binaries:      anyBinary,
 		Sink:          col.sink,
 		SweepInterval: time.Hour, // tests call Sweep themselves
 		SeqBase:       func() int64 { return 0 },
@@ -136,6 +169,9 @@ func newTestManager(t *testing.T, mutate func(*ManagerOptions)) *testManager {
 	})
 	return &testManager{Manager: m, col: col, clock: clock, mock: mock}
 }
+
+// Open opens a chat, adding a mock subscription lease when the open has none.
+func (tm *testManager) Open(o protocol.AgentChatOpen) { tm.Manager.Open(withLease(o)) }
 
 func (tm *testManager) chatInfo(id string) ChatInfo {
 	for _, c := range tm.Chats() {
@@ -315,20 +351,10 @@ func (s *silentSession) Close() error {
 	return nil
 }
 
-type staticResolver struct{}
-
-func (staticResolver) Resolve(agent, id string) (Account, error) {
-	if agent == "missing" {
-		return Account{}, ErrAccountNotFound
-	}
-	return Account{ID: agent, Agent: agent, IsDefault: true}, nil
-}
-
 func TestManagerWatchdogAndCancelGrace(t *testing.T) {
 	eng := &silentEngine{closed: make(chan struct{})}
 	tm := newTestManager(t, func(o *ManagerOptions) {
 		o.Engines = map[string]Engine{"silent": eng}
-		o.Accounts = staticResolver{}
 		o.TurnWatchdog = 10 * time.Minute
 	})
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: "silent"})
@@ -425,12 +451,9 @@ func TestManagerFailuresAndUsageLimit(t *testing.T) {
 	})
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent, AccountID: "mock2"})
 	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "fail auth"})
-	ev, i := tm.col.waitFor(t, 0, "auth error", errKind(protocol.ErrKindAuth))
-	if ev.Error.Relogin == nil || ev.Error.Relogin.Command == "" {
-		t.Fatalf("auth error = %+v", ev.Error)
-	}
+	_, i := tm.col.waitFor(t, 0, "auth error", errKind(protocol.ErrKindAuth))
 	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t2", Text: "hit the limit"})
-	ev, _ = tm.col.waitFor(t, i, "usage_limit", errKind(protocol.ErrKindUsageLimit))
+	ev, _ := tm.col.waitFor(t, i, "usage_limit", errKind(protocol.ErrKindUsageLimit))
 	if ev.Error.Window != "five_hour" || ev.Error.ResetsAt == nil {
 		t.Fatalf("usage_limit = %+v", ev.Error)
 	}
@@ -467,7 +490,9 @@ func TestManagerFailuresAndUsageLimit(t *testing.T) {
 }
 
 func TestManagerOpenErrors(t *testing.T) {
-	tm := newTestManager(t, func(o *ManagerOptions) { o.Accounts = staticResolver{} })
+	tm := newTestManager(t, func(o *ManagerOptions) {
+		o.Engines = map[string]Engine{MockAgent: o.Engines[MockAgent], "missing": failingEngine{}}
+	})
 	tm.Prompt(protocol.AgentChatPrompt{ChatID: "never-opened", TurnID: "t1", Text: "hi"})
 	ev, _ := tm.col.waitFor(t, 0, "protocol error", errKind(protocol.ErrKindProtocol))
 	if ev.TurnID != "t1" {
@@ -479,6 +504,24 @@ func TestManagerOpenErrors(t *testing.T) {
 	tm.col.waitFor(t, 0, "no engine", func(e protocol.AgentChatEvent) bool {
 		return e.ChatID == "c2" && e.Kind == protocol.EventError && e.Error.Kind == protocol.ErrKindNotFound
 	})
+	// Every chat needs the hub's subscription lease.
+	tm.Manager.Open(protocol.AgentChatOpen{ChatID: "c3", Agent: MockAgent})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c3", TurnID: "t3", Text: "hi"})
+	ev, _ = tm.col.waitFor(t, 0, "no lease", func(e protocol.AgentChatEvent) bool {
+		return e.ChatID == "c3" && e.Kind == protocol.EventError && e.Error.Kind == protocol.ErrKindAuth
+	})
+	if !strings.Contains(ev.Error.Message, "no subscription lease") {
+		t.Fatalf("no lease error = %+v", ev.Error)
+	}
+	// A real agent's CLI must be installed.
+	tm.Open(protocol.AgentChatOpen{ChatID: "c4", Agent: "missing"})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c4", TurnID: "t4", Text: "hi"})
+	ev, _ = tm.col.waitFor(t, 0, "not installed", func(e protocol.AgentChatEvent) bool {
+		return e.ChatID == "c4" && e.Kind == protocol.EventError && e.Error.Kind == protocol.ErrKindNotFound
+	})
+	if !strings.Contains(ev.Error.Message, "not installed") {
+		t.Fatalf("not installed error = %+v", ev.Error)
+	}
 }
 
 // failingEngine fails Open after emitting its own classified error.
@@ -495,7 +538,6 @@ func (failingEngine) Open(_ context.Context, _ Account, _ protocol.AgentChatOpen
 
 func TestManagerOpenFailureNotDuplicated(t *testing.T) {
 	tm := newTestManager(t, func(o *ManagerOptions) {
-		o.Accounts = staticResolver{}
 		o.Engines = map[string]Engine{"failing": failingEngine{}}
 	})
 	// The hub sends open then prompt: one failure must surface exactly once.
@@ -517,8 +559,9 @@ func TestManagerOpenFailureNotDuplicated(t *testing.T) {
 func TestManagerShutdownClosesSessions(t *testing.T) {
 	eng := &silentEngine{closed: make(chan struct{})}
 	col := newCollector()
-	m := NewManager(ManagerOptions{Engines: map[string]Engine{"silent": eng}, Accounts: staticResolver{}, Sink: col.sink})
-	m.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: "silent"})
+	isolateState(t)
+	m := NewManager(ManagerOptions{Engines: map[string]Engine{"silent": eng}, Binaries: anyBinary, Sink: col.sink})
+	m.Open(withLease(protocol.AgentChatOpen{ChatID: "c1", Agent: "silent"}))
 	m.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t0", Text: "start"})
 	col.waitFor(t, 0, "ready", kind(protocol.EventSessionReady))
 	waitUntil(t, "open", func() bool { return len(m.Chats()) == 1 && m.Chats()[0].Open })

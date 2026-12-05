@@ -572,7 +572,7 @@ func (s *FleetService) FleetStatusView(ctx context.Context, in FleetStatusInput)
 				}
 			}
 			// Include exhausted usage windows as usage holds.
-			if accts, err := s.hub.agentAccountViews(ctx, ""); err == nil {
+			if accts, err := s.hub.agentAccountViews(ctx); err == nil {
 				for _, a := range accts {
 					if u, exhausted := exhaustedWindow(a.AgentAccount, now); exhausted {
 						res.Holds = append(res.Holds, fmt.Sprintf("usage:%s/%s (%s) until %s", a.Agent, a.ID, u.Window, u.ResetsAt))

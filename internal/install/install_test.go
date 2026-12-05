@@ -246,16 +246,12 @@ func TestMarshalWorkerConfigIsSparse(t *testing.T) {
 		Sandbox:       true,
 		Tags:          map[string]string{"gpu": "yes"},
 		AllowedRoots:  []string{"/src"},
-		Accounts: []config.AgentAccountConfig{
-			{ID: "first", Agent: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "/first"}},
-			{ID: "second", Agent: "claude"},
-		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(data)
-	for _, want := range []string{"controller_url = ", "sandbox = true", "gpu = ", "allowed_roots = ", "[[accounts]]", "[accounts.env]"} {
+	for _, want := range []string{"controller_url = ", "sandbox = true", "gpu = ", "allowed_roots = "} {
 		if !strings.Contains(s, want) {
 			t.Errorf("config missing %q:\n%s", want, s)
 		}
@@ -269,9 +265,6 @@ func TestMarshalWorkerConfigIsSparse(t *testing.T) {
 	back, err := ParseWorkerConfig(data)
 	if err != nil || back.Tags["gpu"] != "yes" {
 		t.Fatalf("round trip = %+v, %v", back, err)
-	}
-	if len(back.Accounts) != 2 || back.Accounts[0].Env["CLAUDE_CONFIG_DIR"] != "/first" || back.Accounts[1].ID != "second" {
-		t.Errorf("round trip accounts = %+v", back.Accounts)
 	}
 }
 

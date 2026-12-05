@@ -39,7 +39,7 @@ func TestWorkdirAutoApproveInWorkdirVsEscalateOutside(t *testing.T) {
 		{
 			name: "ls_in_workdir",
 			tc:   &protocol.AgentToolCall{Name: "run_command", Kind: "execute", Title: "ls -la"},
-			raw:  `{"rawInput":{"CommandLine":"cd ` + filepath.ToSlash(demoDir) + ` && ls -la && git status -sb","WaitMsBeforeAsync":5000}}`,
+			raw:  `{"rawInput":{"CommandLine":"cd '` + filepath.ToSlash(demoDir) + `' && ls -la && git status -sb","WaitMsBeforeAsync":5000}}`,
 		},
 		{
 			name: "go_test_relative",
@@ -281,7 +281,7 @@ func TestWorkdirHardStopSafetyValves(t *testing.T) {
 		},
 		{
 			name:   "rm_rf_workspace_root_absolute",
-			tc:     &protocol.AgentToolCall{Name: "Bash", Kind: "execute", Input: `{"command":"rm -rf ` + filepath.ToSlash(wsRoot) + `"}`},
+			tc:     &protocol.AgentToolCall{Name: "Bash", Kind: "execute", Input: `{"command":"rm -rf '` + filepath.ToSlash(wsRoot) + `'"}`},
 			reason: HardStopDestructiveRoot,
 		},
 		{
@@ -296,7 +296,7 @@ func TestWorkdirHardStopSafetyValves(t *testing.T) {
 		},
 		{
 			name:   "powershell_remove_item_workspace_root",
-			tc:     &protocol.AgentToolCall{Name: "PowerShell", Kind: "execute", Input: `{"command":"Remove-Item -Recurse -Force ` + filepath.ToSlash(wsRoot) + `"}`},
+			tc:     &protocol.AgentToolCall{Name: "PowerShell", Kind: "execute", Input: `{"command":"Remove-Item -Recurse -Force '` + filepath.ToSlash(wsRoot) + `'"}`},
 			reason: HardStopDestructiveRoot,
 		},
 		{

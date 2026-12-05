@@ -32,12 +32,12 @@ var keychainOS = runtime.GOOS
 
 // keychainLogin reports whether an agent's CLI reads its login from the macOS Keychain
 // for this account: a keychain-bound CLI on macOS with no token of its own.
-func keychainLogin(agent string, env map[string]string, hasTokenFile bool) bool {
+func keychainLogin(agent string, env map[string]string) bool {
 	if keychainOS != "darwin" {
 		return false
 	}
 	info, ok := lookupAgent(agent)
-	if !ok || !info.KeychainBound || hasTokenFile {
+	if !ok || !info.KeychainBound {
 		return false
 	}
 	return info.TokenEnv == "" || env[info.TokenEnv] == ""
@@ -45,11 +45,11 @@ func keychainLogin(agent string, env map[string]string, hasTokenFile bool) bool 
 
 // KeychainLogin reports whether the account's login is a macOS Keychain item its CLI
 // reads at startup.
-func (e AccountEntry) KeychainLogin() bool { return keychainLogin(e.Agent, e.Env, e.tokenFile != "") }
+func (e AccountEntry) KeychainLogin() bool { return keychainLogin(e.Agent, e.Env) }
 
 // accountKeychainLogin is KeychainLogin for a resolved account (a token file's contents
 // are in its environment by then).
-func accountKeychainLogin(a Account) bool { return keychainLogin(a.Agent, a.Env, false) }
+func accountKeychainLogin(a Account) bool { return keychainLogin(a.Agent, a.Env) }
 
 // keychainBackoff is the wait after the fails-th failed probe in a row.
 func keychainBackoff(fails int) time.Duration {
@@ -70,14 +70,11 @@ type probeBackoff struct {
 
 // keychainNote says why a keychain login is not checked again yet and how to fix it.
 func keychainNote(e AccountEntry, until time.Time) string {
-	label, relogin := e.Agent, ""
+	label := e.Agent
 	if info, ok := lookupAgent(e.Agent); ok {
-		label, relogin = info.Label, info.Relogin
+		label = info.Label
 	}
 	fix := "choose Always Allow when macOS asks for the Keychain item"
-	if relogin != "" {
-		fix = "run `" + relogin + "` or " + fix
-	}
 	return "Syre couldn't read " + label + "'s login from the macOS Keychain (access was refused or it isn't signed in), so it won't check again until " +
 		until.Local().Format("15:04") + ". To fix it now, " + fix + ", then refresh this account."
 }

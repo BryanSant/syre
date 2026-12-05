@@ -130,9 +130,6 @@ func TestACPCopilotFixture(t *testing.T) {
 	if cmd, ok := init.AuthMethods[0].terminalAuth(); !ok || !strings.HasSuffix(cmd, "copilot login") {
 		t.Errorf("terminal-auth = %q", cmd)
 	}
-	if r := copilotAdapter.reloginFor(Account{Binary: "/x/copilot"}, &init); !strings.HasSuffix(r.Command, "copilot login") {
-		t.Errorf("relogin = %+v", r)
-	}
 	if len(buildCatalog(res).Entries) != 0 {
 		t.Error("copilot lists no models")
 	}
@@ -239,8 +236,8 @@ func TestClassifyAndUsageWindow(t *testing.T) {
 func TestClassifyErrors(t *testing.T) {
 	ec := errContext{ad: grokAdapter, acct: Account{Label: "Grok", Binary: "/opt/bin/grok", Env: map[string]string{"XAI_API_KEY": "key-abcdefgh123", "GROK_HOME": "/g"}}}
 	e := ec.classify(&rpcError{Code: -32000, Message: "Authentication required", Data: jsontext.Value(`{"message":"Please run 'grok login' first"}`)})
-	if e.Kind != protocol.ErrKindAuth || e.Relogin.Command != "grok login" || e.Relogin.Env["GROK_HOME"] != "/g" || e.Relogin.Env["XAI_API_KEY"] != "" {
-		t.Errorf("auth = %+v %+v", e, e.Relogin)
+	if e.Kind != protocol.ErrKindAuth || strings.Contains(e.Message, "key-abcdefgh123") {
+		t.Errorf("auth = %+v", e)
 	}
 	if e := ec.classify(&rpcError{Code: -32602, Message: "Invalid params", Data: jsontext.Value(`{"message":"Invalid model value: x"}`)}); e.Kind != protocol.ErrKindModel {
 		t.Errorf("model = %+v", e)

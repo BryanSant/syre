@@ -587,12 +587,14 @@ CREATE TABLE work_profiles (
     PRIMARY KEY (work_key, machine_class)
 ) WITHOUT ROWID;
 
+-- The last probe of each vaulted subscription (credential_profiles): login state, plan,
+-- usage windows and models, as read by its keeper machine (worker_id). One row per
+-- subscription, fleet-wide.
 CREATE TABLE agent_accounts (
+    account_id TEXT PRIMARY KEY REFERENCES credential_profiles(id) ON DELETE CASCADE,
     worker_id  TEXT NOT NULL,
-    account_id TEXT NOT NULL,
     json       TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    PRIMARY KEY (worker_id, account_id)
+    updated_at TEXT NOT NULL
 );
 
 -- Machine vitals and load, in three tiers (SYR-WY5F2; docs/design/activity.md). At most

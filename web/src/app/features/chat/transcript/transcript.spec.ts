@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FIXTURE_CHAT_ID, claudeAccount, ev, resetSeq, sampleTurn } from '../../../../testing/agent-chat.fixtures';
+import { FIXTURE_CHAT_ID, claude2Account, claudeAccount, ev, resetSeq, sampleTurn } from '../../../../testing/agent-chat.fixtures';
 import { AgentAccount, AgentChatError, ChatStatus } from '../../../core/models/agent-chat.models';
 import type { TranscriptSource } from '../../../core/models/file-view.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
@@ -15,6 +15,8 @@ import type { ChatEventSearchResult } from '../../../core/services/chat-protocol
 import type { ChatPaging, TranscriptPager } from '../../../core/state/agent-chat.store';
 import { ElicitationItem, TranscriptItem, addPendingUser, applyEvents, emptyTranscript } from '../../../core/state/chat-transcript';
 import { QuestionsStore } from '../../../core/state/questions.store';
+import { AgentAccountsStore } from '../../../core/state/agent-accounts.store';
+import { ReloginService } from '../relogin.service';
 import { StatusPillComponent, statusLook } from '../status-pill.component';
 import {
   ChatTranscriptComponent,
@@ -125,7 +127,6 @@ describe('status pill', () => {
       [source]="source()"
       agent="claude"
       accountLabel="Claude 2"
-      workerId="w1"
       accountId="claude2"
       [alternatives]="alternatives()"
       [pager]="pager()"
@@ -338,15 +339,6 @@ describe('ChatTranscriptComponent', () => {
     expect(host.answers).toEqual([{ elicitationId: 'q1', text: 'MySQL please', label: 'MySQL please' }]);
   });
 
-  it('shows the sign-in card with the relogin command for auth elicitations', async () => {
-    const { el } = await setup([
-      ev('elicitation', { elicitation: { id: 'a1', kind: 'auth', title: 'Sign in' } }),
-    ]);
-    // Relogin comes from capabilities when the elicitation has none.
-    expect(el.querySelector('[data-elicitation-kind="auth"]')!.textContent).toContain('Claude 2 needs you to sign in again');
-    expect(el.textContent).toContain('Open terminal on');
-  });
-
   it('renders error cards by kind with their actions', async () => {
     const tue = new Date(Date.now() + 2 * 86_400_000).toISOString();
     const { el, host, render } = await setup([
@@ -368,7 +360,7 @@ describe('ChatTranscriptComponent', () => {
         ev('error', { error: { kind: 'timeout', message: 'no events for 10 minutes' } }),
         ev('error', { error: { kind: 'rate_limit', message: 'overloaded', retryable: true } }),
         ev('error', {
-          error: { kind: 'auth', message: 'OAuth token has expired', relogin: { command: 'claude /login', env: { CLAUDE_CONFIG_DIR: '~/.claude2' } } },
+          error: { kind: 'auth', message: 'OAuth token has expired' },
         }),
       ]).items,
     );
@@ -393,7 +385,16 @@ describe('ChatTranscriptComponent', () => {
 
     const auth = el.querySelector('[data-error-kind="auth"]')!;
     expect(auth.textContent).toContain('Claude 2 needs you to sign in again');
-    expect(auth.querySelector('[data-testid="relogin-command"]')!.textContent).toBe('CLAUDE_CONFIG_DIR=~/.claude2 claude /login');
+    // The chat's subscription is not in the vault list: point at the Credential Vault.
+    expect(auth.querySelector('[data-testid="error-sign-in"]')).toBeNull();
+    expect(auth.textContent).toContain('Add a subscription in Settings → Credential Vault.');
+    expect(auth.querySelector('[data-testid="relogin-command"]')).toBeNull();
+
+    // Once it is, Sign in again opens the vault sign-in for its profile.
+    TestBed.inject(AgentAccountsStore).apply([{ ...claude2Account(), worker_id: 'w1' }]);
+    await render();
+    (auth.querySelector('[data-testid="error-sign-in"]') as HTMLButtonElement).click();
+    expect(TestBed.inject(ReloginService).request()).toEqual({ accountId: 'claude2', provider: 'claude', profileName: 'Claude 2', label: 'Claude 2' });
   });
 
   it('formats usage compactly', () => {

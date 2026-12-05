@@ -3,12 +3,11 @@ import { isPending } from '../../../core/models/question.models';
 import { QuestionsStore } from '../../../core/state/questions.store';
 import { PermissionCardComponent } from '../../questions/permission-card.component';
 import { QuestionCardComponent } from '../../questions/question-card.component';
-import { AgentElicitationOption, AgentRelogin } from '../../../core/models/agent-chat.models';
+import { AgentElicitationOption } from '../../../core/models/agent-chat.models';
 import { ElicitationItem } from '../../../core/state/chat-transcript';
 import { IconComponent } from '../../../shared/icon.component';
 import { MarkdownViewComponent } from '../../../shared/markdown-view.component';
 import { TooltipDirective } from '../../../shared/tooltip.directive';
-import { ReloginHelpComponent } from '../relogin-help.component';
 import { ToolCallCardComponent } from './tool-call-card.component';
 
 export interface ElicitationAnswer {
@@ -18,12 +17,12 @@ export interface ElicitationAnswer {
   label: string;
 }
 
-/** Inline decision/elicitation card: permission, question or sign-in. */
+/** Inline decision/elicitation card: permission or question. */
 @Component({
   selector: 'sy-elicitation-card',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, ToolCallCardComponent, ReloginHelpComponent, MarkdownViewComponent, PermissionCardComponent, QuestionCardComponent, TooltipDirective],
+  imports: [IconComponent, ToolCallCardComponent, MarkdownViewComponent, PermissionCardComponent, QuestionCardComponent, TooltipDirective],
   host: { class: 'block min-w-0' },
   styles: `
     .sy-perm-cmd {
@@ -152,10 +151,6 @@ export interface ElicitationAnswer {
           <sy-tool-call-card [call]="el.tool_call" [open]="true" />
         }
 
-        @if (el.kind === 'auth') {
-          <sy-relogin-help [relogin]="relogin()" [workerId]="workerId()" [accountId]="accountId()" />
-        }
-
         @if (el.options?.length) {
           <div class="flex flex-wrap gap-1.5" role="group" [attr.aria-label]="'Answer: ' + el.title">
             @for (o of el.options; track o.id) {
@@ -204,11 +199,6 @@ export interface ElicitationAnswer {
 })
 export class ElicitationCardComponent {
   readonly item = input.required<ElicitationItem>();
-  /** For auth elicitations: who and where. */
-  readonly accountLabel = input('');
-  readonly relogin = input<AgentRelogin | undefined>(undefined);
-  readonly workerId = input('');
-  readonly accountId = input('');
   readonly answer = output<ElicitationAnswer>();
 
   readonly text = signal('');
@@ -228,8 +218,6 @@ export class ElicitationCardComponent {
     switch (this.item().elicitation.kind) {
       case 'permission':
         return 'hand';
-      case 'auth':
-        return 'key';
       default:
         return 'question';
     }
@@ -238,16 +226,12 @@ export class ElicitationCardComponent {
     switch (this.item().elicitation.kind) {
       case 'permission':
         return 'Permission needed';
-      case 'auth':
-        return 'Sign-in needed';
       default:
         return 'Question';
     }
   });
   readonly headline = computed(() => {
-    const el = this.item().elicitation;
-    if (el.kind === 'auth') return `${this.accountLabel() || 'This account'} needs you to sign in again`;
-    return el.title;
+    return this.item().elicitation.title;
   });
 
   readonly permissionIcon = computed(() => {

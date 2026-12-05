@@ -6,7 +6,7 @@ export const CHAT_PROTOCOL = {
   // WebSocket, hub -> browser
   /** One AgentChatEvent (the payload is the event). */
   wsEvent: 'agent.chat.event',
-  /** fleet.update payload kind carrying one worker's accounts: {kind, worker_id, accounts}. */
+  /** fleet.update payload kind carrying every subscription: {kind, accounts}. */
   fleetAccountsKind: 'agent_accounts',
   /** fleet.update kind carrying one chat session (same shape as GET /api/chats items): {kind, chat_session}. */
   fleetChatSessionKind: 'chat_session',

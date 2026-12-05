@@ -71,7 +71,7 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fw := cs.connectAgentWorker(t, "w-auto", "box-auto", claudeAccount("mock", true))
+	fw := cs.connectAgentWorker(t, "w-auto", "box-auto", mockAccount("mock", true))
 	cs.h.SchedulePending(ctx)
 
 	openEnv := fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
@@ -209,6 +209,7 @@ func TestAutopilotPrecedenceFleetPauseAndProjectPause(t *testing.T) {
 	tkB := mkTicket(projB.ID, repoB.ID, "Beta work")
 
 	fw := th.connectWorker(t, testWorkerInfo("w-1", "box-1"), nil, "w-1")
+	th.markChatCapable(t)
 
 	// 1. Pause project B, then Pause everything, then turn global autopilot ON.
 	// Global play kicks the scheduler. The pause has to be stored first so that
@@ -419,7 +420,7 @@ func TestAutopilotStaysOnWhileDependentWaitsOnReview(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fw := cs.connectAgentWorker(t, "w-stack", "box-stack", claudeAccount("mock", true))
+	fw := cs.connectAgentWorker(t, "w-stack", "box-stack", mockAccount("mock", true))
 	cs.h.SchedulePending(ctx)
 	open, _ := protocol.DecodePayload[protocol.AgentChatOpen](fw.expect(protocol.MsgAgentChatOpen, 3*time.Second))
 	_ = fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)

@@ -100,6 +100,7 @@ func TestProjectCapHoldsQueuedAndAutomaticWork(t *testing.T) {
 func TestProjectCapHoldsTicketRuns(t *testing.T) {
 	t.Parallel()
 	cs, _ := scopeTestFleet(t)
+	cs.markChatCapable(t)
 	ctx := context.Background()
 	proj := cappedProject(t, cs.st, "Tickets", 1)
 	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: "api", RemoteURL: "https://github.com/acme/api.git", DefaultBranch: "main"}); err != nil {

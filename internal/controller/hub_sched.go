@@ -46,10 +46,8 @@ func (h *Hub) DispatchToWorker(workerID string, payload protocol.TaskStartPayloa
 			h.mu.Unlock()
 			return fmt.Errorf("credential vault lease for %s: %w", payload.Agent, lErr)
 		}
-		if lease != nil {
-			payload.CredentialLease = lease
-			payload.AccountID = lease.ProfileID
-		}
+		payload.CredentialLease = lease
+		payload.AccountID = lease.ProfileID
 	}
 	if payload.AgentSetup == nil && payload.Agent != "shell" && payload.SessionKind != "terminal" {
 		var ticketID, projectID string

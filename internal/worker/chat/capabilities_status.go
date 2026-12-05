@@ -17,15 +17,8 @@ import (
 // CLI's own side-effect-free status command where one exists (output is parsed, never
 // logged) and reads copilot's local plan cache. See docs/research/agent-cli-capabilities.md.
 func CLIStatus(ctx context.Context, acct Account) protocol.AgentAccount {
-	a := protocol.AgentAccount{ID: acct.ID, Agent: acct.Agent, Label: acct.Label, IsDefault: acct.IsDefault,
+	a := protocol.AgentAccount{ID: acct.ID, Agent: acct.Agent, Label: acct.Label,
 		CheckedAt: time.Now().UTC(), Auth: protocol.AgentAuthStatus{State: protocol.AuthUnknown}}
-	info, _ := lookupAgent(acct.Agent)
-	relogin := func() *protocol.AgentRelogin {
-		if info.Relogin == "" {
-			return nil
-		}
-		return &protocol.AgentRelogin{Command: info.Relogin, Env: ProfileEnv(acct)}
-	}
 	switch acct.Agent {
 	case "claude":
 		out, code, err := runStatus(ctx, acct, "auth", "status")
@@ -72,9 +65,6 @@ func CLIStatus(ctx context.Context, acct Account) protocol.AgentAccount {
 		case strings.Contains(low, "logged in"):
 			a.Auth.State = protocol.AuthOK
 		}
-	}
-	if a.Auth.State == protocol.AuthLoggedOut {
-		a.Auth.Relogin = relogin()
 	}
 	return a
 }

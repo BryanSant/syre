@@ -14,7 +14,8 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// knownVaultProviders maps each supported agent CLI provider to its primary API-key env var.
+// knownVaultProviders maps each agent CLI a person can add a subscription for to its
+// primary API-key env var. (The mock engine's subscriptions are seeded by the hub.)
 var knownVaultProviders = map[string]string{
 	"claude":  "ANTHROPIC_API_KEY",
 	"codex":   "OPENAI_API_KEY",
@@ -116,6 +117,9 @@ func (h *Hub) broadcastCredentialsChanged(ctx context.Context) {
 		metas = append(metas, credentialProfileToMeta(p))
 	}
 	h.broadcastFleetUpdate("credentials", metas)
+	// The subscriptions are the fleet's accounts: their names, states and keepers follow.
+	h.broadcastAccounts(ctx)
+	h.assignKeepersSoon()
 }
 
 func (s *Server) registerCredentialRoutes() {

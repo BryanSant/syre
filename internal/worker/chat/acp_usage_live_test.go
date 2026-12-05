@@ -23,7 +23,7 @@ func TestACPLiveUsage(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			u := ad.usage(ctx, Account{ID: agent, Agent: agent, Label: ad.Label, Binary: bin, IsDefault: true})
+			u := ad.usage(ctx, Account{ID: agent, Agent: agent, Label: ad.Label, Binary: bin})
 			t.Logf("plan=%q note=%q err=%v", u.Plan, u.Note, u.Err)
 			for _, w := range u.Windows {
 				reset := "-"

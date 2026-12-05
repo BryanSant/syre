@@ -35,9 +35,9 @@ func TestLiveObservedCodex(t *testing.T) {
 		t.Skip("set SYRE_LIVE_SCAN=1")
 	}
 	o := newObservedSessions(observedConfig{
-		CodexDirs:   func() []observe.CodexDir { return codexHomes(nil) },
-		GrokDirs:    func() []observe.GrokDir { return grokHomes(nil) },
-		CopilotDirs: func() []observe.CopilotDir { return copilotHomes(nil) },
+		CodexDirs:   func() []observe.CodexDir { return codexHomes() },
+		GrokDirs:    func() []observe.GrokDir { return grokHomes() },
+		CopilotDirs: func() []observe.CopilotDir { return copilotHomes() },
 		Procs:       osProcTable(),
 		OffsetsPath: filepath.Join(t.TempDir(), "offsets.json"),
 	}, func(p protocol.ExternalSessionPayload) {

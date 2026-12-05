@@ -189,6 +189,7 @@ func TestBuildChatOpenInteractiveAutoApproveWorkdir(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
+	addVaultProfile(t, cs.h, "claude", "claude", "Claude", time.Now().UTC())
 	cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 
 	sessAuto := store.ChatSession{

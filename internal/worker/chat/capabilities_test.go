@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -33,12 +32,10 @@ func (e *countingEngine) Open(context.Context, Account, protocol.AgentChatOpen, 
 }
 
 func TestCapabilitiesReport(t *testing.T) {
-	home := isolateHome(t)
+	isolateHome(t)
 	clock := newFakeClock()
-	accounts := NewAccountRegistry(AccountOptions{
-		HomeDir: home, DisableWrappers: true, LookPath: fakeBins("/bin", "claude", "grok"),
-		Configured: []config.AgentAccountConfig{{ID: "claude2", Agent: "claude", Label: "Claude 2", TokenFile: "~/missing"}},
-	})
+	accounts := keptRegistry(t, fakeBins("/bin", "claude", "grok"),
+		agentLease("claude", "Claude", "claude"), agentLease("grok", "Grok", "grok"), agentLease("codex", "Codex", "codex"))
 	claude := &countingEngine{agent: "claude"}
 	statusCalls := atomic.Int32{}
 	caps := NewCapabilities(CapabilitiesOptions{
@@ -63,14 +60,14 @@ func TestCapabilitiesReport(t *testing.T) {
 	for _, a := range rep.Accounts {
 		byID[a.ID] = a
 	}
-	if a := byID["claude"]; !a.ChatSupported || a.Auth.State != protocol.AuthOK || a.Label != "Claude" || !a.IsDefault || len(a.Models) != 1 {
+	if a := byID["claude"]; !a.ChatSupported || a.Auth.State != protocol.AuthOK || a.Label != "Claude" || len(a.Models) != 1 {
 		t.Fatalf("claude = %+v", a)
 	}
 	if a := byID["grok"]; a.ChatSupported || a.Auth.State != protocol.AuthLoggedOut || a.Agent != "grok" {
 		t.Fatalf("grok = %+v", a)
 	}
-	if a := byID["claude2"]; a.Auth.State != protocol.AuthLoggedOut || a.Auth.Detail == "" || a.ChatSupported {
-		t.Fatalf("claude2 (missing token file) = %+v", a)
+	if a := byID["codex"]; a.Auth.State != protocol.AuthUnknown || a.Auth.Detail == "" || a.ChatSupported {
+		t.Fatalf("codex (not installed) = %+v", a)
 	}
 
 	// Cached within the TTL; re-probed after it or when forced.
@@ -96,8 +93,8 @@ func TestCapabilitiesReport(t *testing.T) {
 }
 
 func TestCapabilitiesProbeTimeout(t *testing.T) {
-	home := isolateHome(t)
-	accounts := NewAccountRegistry(AccountOptions{HomeDir: home, DisableWrappers: true, LookPath: fakeBins("/bin", "claude")})
+	isolateHome(t)
+	accounts := keptRegistry(t, fakeBins("/bin", "claude"), agentLease("claude", "claude", "claude"))
 	eng := &countingEngine{agent: "claude", block: make(chan struct{})}
 	defer close(eng.block)
 	caps := NewCapabilities(CapabilitiesOptions{
@@ -115,9 +112,9 @@ func TestCapabilitiesProbeTimeout(t *testing.T) {
 }
 
 func TestCapabilitiesUsageOverlay(t *testing.T) {
-	home := isolateHome(t)
+	isolateHome(t)
 	clock := newFakeClock()
-	accounts := NewAccountRegistry(AccountOptions{HomeDir: home, DisableWrappers: true, LookPath: fakeBins("/bin", "claude")})
+	accounts := keptRegistry(t, fakeBins("/bin", "claude"), agentLease("claude", "claude", "claude"))
 	reset := clock.Now().Add(3 * time.Hour)
 	eng := &countingEngine{agent: "claude", usage: []protocol.AgentRateLimit{{Window: "seven_day", UsedPercent: 60, State: "ok"}}}
 	caps := NewCapabilities(CapabilitiesOptions{
@@ -163,33 +160,5 @@ func TestCapabilitiesUsageOverlay(t *testing.T) {
 	caps.NoteRateLimit("claude", protocol.AgentRateLimit{Window: "five_hour", UsedPercent: 30, State: "ok"})
 	if u := caps.Cached().Accounts[0].Usage; len(u) != 2 {
 		t.Fatalf("usage = %+v", u)
-	}
-}
-
-func TestCapabilitiesKnownEmail(t *testing.T) {
-	home := isolateHome(t)
-	accounts := NewAccountRegistry(AccountOptions{HomeDir: home, DisableWrappers: true, LookPath: fakeBins("/bin", "codex")})
-	loggedIn := true
-	caps := NewCapabilities(CapabilitiesOptions{
-		Accounts: accounts,
-		Status: func(_ context.Context, _ Account) protocol.AgentAccount {
-			if loggedIn {
-				return protocol.AgentAccount{Auth: protocol.AgentAuthStatus{State: protocol.AuthOK, Email: "alice@example.com"}}
-			}
-			return protocol.AgentAccount{Auth: protocol.AgentAuthStatus{State: protocol.AuthLoggedOut}}
-		},
-	})
-	if got := caps.KnownEmail("codex"); got != "" {
-		t.Fatalf("KnownEmail before probe = %q, want empty", got)
-	}
-	caps.Report(context.Background(), true)
-	if got := caps.KnownEmail("codex"); got != "alice@example.com" {
-		t.Fatalf("KnownEmail after signed-in probe = %q, want alice@example.com", got)
-	}
-	// Remains known even after a subsequent logged-out probe so re-login can verify identity.
-	loggedIn = false
-	caps.Report(context.Background(), true)
-	if got := caps.KnownEmail("codex"); got != "alice@example.com" {
-		t.Fatalf("KnownEmail after logged-out probe = %q, want alice@example.com", got)
 	}
 }

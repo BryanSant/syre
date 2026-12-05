@@ -28,7 +28,7 @@ import {
   UsageSummary,
   Worker,
 } from '../models/syre.models';
-import { AgentAccount, AgentChatEvent, AgentLoginCallback, AgentLoginCancel, AgentLoginCode, AgentLoginEvent, AgentLoginStart } from '../models/agent-chat.models';
+import { AgentChatEvent, FleetAccount, AgentLoginCallback, AgentLoginCancel, AgentLoginCode, AgentLoginEvent, AgentLoginStart } from '../models/agent-chat.models';
 import type { CredentialProfileMeta } from '../models/credential.models';
 import type { AgentProfile } from '../models/agent-profile.models';
 import { CredentialVaultStore } from '../state/credential-vault.store';
@@ -287,7 +287,7 @@ export class SyreSocketService {
           audit?: AuditEvent;
           deleted_id?: string;
           worker_id?: string;
-          accounts?: AgentAccount[];
+          accounts?: FleetAccount[];
           credentials?: CredentialProfileMeta[];
           agent_profiles?: AgentProfile[];
           chat_session?: ChatSession;
@@ -329,8 +329,8 @@ export class SyreSocketService {
           this.fleetStore.upsertTask(p.task);
           this.ticketStore.applyTaskDigest(p.task);
           this.notifications.notifyTaskTransition(prev?.status, p.task, workerName);
-        } else if (p.kind === CHAT_PROTOCOL.fleetAccountsKind && p.worker_id) {
-          this.agentAccounts.applyWorkerAccounts(p.worker_id, p.accounts ?? []);
+        } else if (p.kind === CHAT_PROTOCOL.fleetAccountsKind) {
+          this.agentAccounts.apply(p.accounts ?? []);
         } else if (p.kind === CHAT_PROTOCOL.fleetChatSessionKind && p.chat_session?.id) {
           this.agentChat.onSessionUpsert(p.chat_session);
         } else if (p.kind === CHAT_PROTOCOL.fleetChatSessionDeletedKind && p.deleted_id) {
@@ -384,7 +384,6 @@ export class SyreSocketService {
           }
         } else if (p.kind === 'worker_deleted' && p.deleted_id) {
           this.fleetStore.removeWorker(p.deleted_id);
-          this.agentAccounts.removeWorker(p.deleted_id);
         } else if (p.kind === 'project' && p.project) {
           this.fleetStore.upsertProject(p.project);
         } else if (p.kind === 'project_deleted' && p.deleted_id) {

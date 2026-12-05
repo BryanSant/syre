@@ -5,7 +5,8 @@ import { E2E_STATE_FILE } from './global-setup';
 /**
  * Subscription-only acceptance flow (SYR-8Y5PS): chat with a logged-in agent CLI account and
  * no API key anywhere. syred runs with --enable-mock-driver and agent discovery disabled,
- * so the only accounts are the mock engine's "mock" and "mock2"; prompt keywords drive the
+ * so the only subscriptions are the hub-seeded Credential Vault profiles "mock" and
+ * "mock2" (one fleet-wide entry each, SYR-2Q6YJ); prompt keywords drive the
  * scripted behaviour (see internal/worker/chat/mock.go).
  *
  * All tests share one hub and one syred. The "limit" keyword marks the mock account's
@@ -259,21 +260,21 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     await expect(chat.getByTestId('send-button')).toBeVisible();
   });
 
-  test('fail auth: the sign-in card shows the relogin command', async ({ page }) => {
-    const env = loadEnv();
+  test('fail auth: the error card offers to sign the vaulted subscription in again', async ({ page }) => {
     const chat = await newChat(page, 'mock2');
     await send(chat, 'fail auth');
 
     const card = chat.locator('[data-error-kind="auth"]');
     await expect(card.getByTestId('error-title')).toHaveText('Mock 2 needs you to sign in again');
-    // The command carries the account's profile env so it signs in the right account.
-    await expect(card.getByTestId('relogin-command')).toHaveText(
-      'SYRE_MOCK_ACCOUNT=mock2 mock login',
-    );
-    await expect(
-      card.getByRole('button', { name: `Open terminal on ${env.workerName}` }),
-    ).toBeEnabled();
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'failed');
+    // mock2 is a Credential Vault profile: Sign in again opens the vault sign-in dialog for it
+    // (no per-machine command any more, SYR-2Q6YJ).
+    await expect(card.getByTestId('relogin-command')).toHaveCount(0);
+    await card.getByTestId('error-sign-in').click();
+    const dialog = page.getByRole('dialog', { name: 'Mock 2 needs you to sign in again' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close' }).first().click();
+    await expect(dialog).toBeHidden();
   });
 
   test('crash: the exit card shows the code and expandable stderr', async ({ page }) => {
@@ -350,7 +351,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
       })
       .toBe(true);
 
-    // The hub pushes the account change live (fleet.update agent_accounts with worker_id).
+    // The hub pushes the account change live (fleet.update agent_accounts carries the whole list).
     const chip = chat.getByTestId('account-chip');
     await expect(chip).toContainText('Out');
     const strip = page.getByTestId('fleet-strip');

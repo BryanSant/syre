@@ -71,15 +71,6 @@ func (e *codexEngine) spec(acct Account, dir string, args ...string) ccSpec {
 	}
 }
 
-func codexRelogin(acct Account) *protocol.AgentRelogin {
-	return &protocol.AgentRelogin{
-		Command: "codex login --device-auth",
-		Env:     ccNonSecretEnv(acct.Env, "CODEX_HOME"),
-		URL:     "https://developers.openai.com/codex/auth",
-		Note:    "Sign in with your ChatGPT account; on a machine with a browser `codex login` works too.",
-	}
-}
-
 func codexLabel(acct Account) string {
 	if acct.Label != "" {
 		return acct.Label
@@ -407,7 +398,7 @@ func CodexRolloutLimits(raw []byte) []protocol.AgentRateLimit {
 
 func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAccount {
 	out := protocol.AgentAccount{
-		ID: acct.ID, Agent: "codex", Label: codexLabel(acct), IsDefault: acct.IsDefault,
+		ID: acct.ID, Agent: "codex", Label: codexLabel(acct),
 		Approvals: codexApprovalModes(), DefaultApproval: protocol.ApprovalModeAuto, ChatSupported: true, Fork: true,
 		CheckedAt: e.now().UTC(),
 	}
@@ -423,7 +414,7 @@ func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAcc
 	case err != nil:
 		out.Auth = protocol.AgentAuthStatus{State: protocol.AuthUnknown, Detail: "codex login status failed: " + err.Error()}
 	case !loggedIn:
-		out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Detail: "Not signed in.", Relogin: codexRelogin(acct)}
+		out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Detail: "Not signed in."}
 	default:
 		out.Auth = protocol.AgentAuthStatus{State: protocol.AuthOK, Detail: text}
 		if strings.Contains(strings.ToLower(text), "api key") {
@@ -457,7 +448,7 @@ func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAcc
 		var ar codexAccountRead
 		if unmarshal(raw, &ar) == nil {
 			if ar.Account == nil && ar.RequiresOpenaiAuth {
-				out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Detail: "Not signed in.", Relogin: codexRelogin(acct)}
+				out.Auth = protocol.AgentAuthStatus{State: protocol.AuthLoggedOut, Detail: "Not signed in."}
 			} else if ar.Account != nil {
 				if out.Auth.State == protocol.AuthUnknown {
 					// `codex login status` failed (timed out on a busy machine), but the
@@ -509,7 +500,7 @@ func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAcc
 // --- Open / session -----------------------------------------------------------------------
 
 func (e *codexEngine) authError(acct Account, msg string) *protocol.AgentChatError {
-	return &protocol.AgentChatError{Kind: protocol.ErrKindAuth, Message: msg, Relogin: codexRelogin(acct)}
+	return &protocol.AgentChatError{Kind: protocol.ErrKindAuth, Message: msg}
 }
 
 func (e *codexEngine) Open(ctx context.Context, acct Account, opts protocol.AgentChatOpen, emit Emit) (Session, error) {
@@ -826,7 +817,6 @@ func (s *codexSession) ensureProc(ctx context.Context) error {
 		}
 		cerr := &protocol.AgentChatError{Kind: kind, Message: "codex " + method + " failed: " + ccRedact(err.Error(), s.acct.Env)}
 		if kind == protocol.ErrKindAuth {
-			cerr.Relogin = codexRelogin(s.acct)
 		}
 		return fail(cerr)
 	}
@@ -936,7 +926,6 @@ func (s *codexSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) e
 		}
 		cerr := &protocol.AgentChatError{Kind: kind, Message: "codex turn/start failed: " + ccRedact(err.Error(), s.acct.Env), Retryable: retry}
 		if kind == protocol.ErrKindAuth {
-			cerr.Relogin = codexRelogin(s.acct)
 		}
 		s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: p.TurnID, Error: cerr})
 		return err
@@ -1212,7 +1201,6 @@ func (s *codexSession) handleExit(gen, code int, stderr string) {
 		cerr.Kind = protocol.ErrKindExit
 	}
 	if cerr.Kind == protocol.ErrKindAuth {
-		cerr.Relogin = codexRelogin(s.acct)
 	}
 	s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: t.id, Error: cerr})
 }
@@ -1584,7 +1572,6 @@ func (s *codexSession) turnError(te codexTurnError) *protocol.AgentChatError {
 	}
 	switch cerr.Kind {
 	case protocol.ErrKindAuth:
-		cerr.Relogin = codexRelogin(s.acct)
 		cerr.Message = codexLabel(s.acct) + " needs you to sign in again (" + msg + ")"
 	case protocol.ErrKindUsageLimit:
 		s.mu.Lock()

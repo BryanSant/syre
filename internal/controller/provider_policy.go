@@ -90,15 +90,7 @@ func (h *Hub) loadProviderIndex(ctx context.Context) (providerIndex, error) {
 		key := strings.ToLower(d.Target)
 		idx.agents[key] = preferDirective(idx.agents[key], d)
 	}
-	recs, err := h.store.ListAgentAccounts(ctx, "")
-	if err != nil {
-		return idx, err
-	}
-	for _, r := range recs {
-		a, ok := decodeAccount(r)
-		if !ok || a.ID == "" {
-			continue
-		}
+	for _, a := range h.fleetAccounts(ctx) {
 		idx.reported = append(idx.reported, a)
 		if _, exists := idx.accounts[a.ID]; exists {
 			continue
@@ -690,7 +682,7 @@ func (h *Hub) workerCanRun(ctx context.Context, workerID, agent, accountID strin
 }
 
 // syncUsageDirectives creates, deduplicates and ends system provider.disable
-// rows from a worker's account report. An exhausted window with resets_at
+// rows from a keeper's report of its subscriptions. An exhausted window with resets_at
 // disables that account until the reset. A later report that is not exhausted
 // ends the system directive early. User-created directives are left alone.
 func (h *Hub) syncUsageDirectives(ctx context.Context, accounts []protocol.AgentAccount) {
@@ -783,17 +775,6 @@ func (h *Hub) accountIDKnown(ctx context.Context, id string) bool {
 	if h == nil || h.store == nil || id == "" {
 		return false
 	}
-	recs, err := h.store.ListAgentAccounts(ctx, "")
-	if err != nil {
-		return false
-	}
-	for _, r := range recs {
-		if r.AccountID == id {
-			return true
-		}
-		if a, ok := decodeAccount(r); ok && a.ID == id {
-			return true
-		}
-	}
-	return false
+	p, err := h.store.GetCredentialProfile(ctx, id)
+	return err == nil && p.ID == id
 }

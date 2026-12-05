@@ -125,8 +125,8 @@ type Hub struct {
 	people peopleNames
 	// spend caches API-key accounts' cost (account_spend.go).
 	spend spendCache
-	// usageShare tracks usage readings passed between machines (usage_share.go).
-	usageShare usageShares
+	// keepers is which machine keeps (probes) each vaulted subscription (vault_keepers.go).
+	keepers vaultKeepers
 	// xai holds Grok accounts' prepaid balances and secretBox seals their management keys
 	// (xai_balance.go); xaiBase and xaiHTTP are test seams.
 	xai       xaiBalances
@@ -154,15 +154,15 @@ type Hub struct {
 	clients       map[*browserClient]struct{}
 	// push is the Web Push state (VAPID keys; push.go). publicURL is the hub's public
 	// URL, the VAPID contact.
-	push            pushState
-	pushedQuestions pushQuestions
-	publicURL       string
-	taskWorker      map[string]string                  // taskID -> workerID
-	ptySubs         map[string]map[*browserClient]bool // taskID -> client -> needsSnapshot
-	waiters         map[string][]chan store.Task
-	rpcWaiters      map[string]chan protocol.Envelope
-	chatSessions    map[string]*chatSession  // per-session turn serialization
-	agentChats      map[string]*agentChatRT  // agent chat runtime state (seq, MCP token, ask_user)
+	push              pushState
+	pushedQuestions   pushQuestions
+	publicURL         string
+	taskWorker        map[string]string                  // taskID -> workerID
+	ptySubs           map[string]map[*browserClient]bool // taskID -> client -> needsSnapshot
+	waiters           map[string][]chan store.Task
+	rpcWaiters        map[string]chan protocol.Envelope
+	chatSessions      map[string]*chatSession  // per-session turn serialization
+	agentChats        map[string]*agentChatRT  // agent chat runtime state (seq, MCP token, ask_user)
 	loginSessions     map[string]*loginSession // active agent login sessions (loginID -> owner)
 	loginPtys         map[string]*loginSession // handover login PTYs (ptyID -> owner)
 	harvestWaiters    map[string]chan protocol.CredentialHarvestResult

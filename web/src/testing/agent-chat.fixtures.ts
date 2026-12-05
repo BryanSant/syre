@@ -3,7 +3,7 @@
  * snake_case tags, RFC 3339 times, omitempty fields left out. Used by specs and the
  * dev-only visual preview.
  */
-import { AgentAccount, AgentChatEvent, WorkerAgentAccount } from '../app/core/models/agent-chat.models';
+import { AgentAccount, AgentChatEvent, FleetAccount } from '../app/core/models/agent-chat.models';
 
 export const FIXTURE_WORKER_ID = 'w-bocamacmini';
 export const FIXTURE_CHAT_ID = 'chat-1';
@@ -107,7 +107,6 @@ export function codexLoggedOut(over: Partial<AgentAccount> = {}): AgentAccount {
     auth: {
       state: 'logged_out',
       detail: 'codex login status exited 1',
-      relogin: { command: 'codex login --device-auth', url: 'https://chatgpt.com/codex' },
     },
     checked_at: '2026-11-23T20:00:00Z',
     chat_supported: true,
@@ -176,10 +175,12 @@ export function copilotAccount(over: Partial<AgentAccount> = {}): AgentAccount {
   };
 }
 
-export function workerAccounts(workerId = FIXTURE_WORKER_ID): WorkerAgentAccount[] {
+/** The fleet's subscriptions as GET /api/agents/accounts lists them (keeper: workerId). */
+export function fleetAccounts(workerId = FIXTURE_WORKER_ID): FleetAccount[] {
   return [claudeAccount(), claude2Account(), codexLoggedOut(), grokAccount()].map((a) => ({
     ...a,
     worker_id: workerId,
+    worker_online: true,
   }));
 }
 
