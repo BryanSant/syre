@@ -301,7 +301,9 @@ func TestShellIntegrationUnixShells(t *testing.T) {
 
 			// Syre-private marks never reach the browser; standard OSC 133 does.
 			s, _ := h.snapshot()
-			if strings.Contains(s, "633;") {
+			// The ESC ] prefix matters: systemd's OSC 3008 context marks carry random
+			// UUIDs, which can end in "633" just before a ";".
+			if strings.Contains(s, "\x1b]633;") {
 				t.Fatalf("browser stream contains OSC 633: %q", tail(s, 800))
 			}
 			if !strings.Contains(s, "\x1b]133;D;7\a") {
@@ -421,7 +423,7 @@ func testPowerShellTerminal(t *testing.T, unicodeInput bool) {
 		t.Fatalf("cwd/unicode: %+v", start)
 	}
 	s, _ := h.snapshot()
-	if strings.Contains(s, "633;") {
+	if strings.Contains(s, "\x1b]633;") {
 		t.Fatalf("browser stream contains OSC 633: %q", tail(s, 800))
 	}
 }
@@ -482,7 +484,7 @@ func TestShellIntegrationGitBash(t *testing.T) {
 	}
 
 	s, _ := h.snapshot()
-	if strings.Contains(s, "633;") {
+	if strings.Contains(s, "\x1b]633;") {
 		t.Fatalf("browser stream contains OSC 633: %q", tail(s, 800))
 	}
 	if !strings.Contains(s, "\x1b]133;D;7\a") {
@@ -574,7 +576,7 @@ func TestShellIntegrationFish(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(cfgDir, "config.fish")); string(b) != config {
 		t.Fatalf("config.fish changed: %q", b)
 	}
-	if s, _ := h.snapshot(); strings.Contains(s, "633;") {
+	if s, _ := h.snapshot(); strings.Contains(s, "\x1b]633;") {
 		t.Fatalf("browser stream contains OSC 633: %q", tail(s, 800))
 	}
 }

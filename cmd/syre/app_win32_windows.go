@@ -35,7 +35,6 @@ var (
 	procFindWindowExW                 = user32.NewProc("FindWindowExW")
 	procGetWindowThreadProcessId      = user32.NewProc("GetWindowThreadProcessId")
 	procGetClientRect                 = user32.NewProc("GetClientRect")
-	procGetWindowRect                 = user32.NewProc("GetWindowRect")
 	procScreenToClient                = user32.NewProc("ScreenToClient")
 	procGetWindowPlacement            = user32.NewProc("GetWindowPlacement")
 	procSetWindowPlacement            = user32.NewProc("SetWindowPlacement")

@@ -37,6 +37,14 @@ func DefaultWSLDistro() (string, bool) {
 	return def, ok && def != ""
 }
 
+// wslRegDistro is one installed WSL distribution read from HKCU\...\Lxss.
+type wslRegDistro struct {
+	GUID      string
+	Name      string
+	Version   uint64
+	IsDefault bool
+}
+
 // readWSLLxssRegistry reads installed WSL distros from the current user's Registry hive.
 // Package variable allows unit tests to stub Registry access.
 var readWSLLxssRegistry = readWSLLxssRegistryLive

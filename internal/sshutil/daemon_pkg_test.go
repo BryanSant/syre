@@ -206,7 +206,7 @@ func TestBootstrapEndUserErrorsHaveNoDevSlop(t *testing.T) {
 	if res1.OK {
 		t.Fatal("expected failure for unsupported platform")
 	}
-	if !strings.Contains(res1.Error, "No Syre Daemon package is available for bsdbox (freebsd/amd64)") {
+	if !strings.Contains(res1.Error, "no Syre Daemon package is available for bsdbox (freebsd/amd64)") {
 		t.Fatalf("unexpected unsupported-platform error: %q", res1.Error)
 	}
 	for _, banned := range []string{"make build", "bin/", "dist/", "controller"} {
@@ -235,7 +235,7 @@ func TestBootstrapEndUserErrorsHaveNoDevSlop(t *testing.T) {
 	if res2.OK {
 		t.Fatal("expected failure when download server returns 404")
 	}
-	if !strings.Contains(res2.Error, "Could not download the Syre Daemon for bocabox (linux/amd64) from syre.dev") {
+	if !strings.Contains(res2.Error, "could not download the Syre Daemon for bocabox (linux/amd64) from syre.dev") {
 		t.Fatalf("unexpected download-failed error: %q", res2.Error)
 	}
 	for _, banned := range []string{"make build", "bin/", "dist/", "controller"} {

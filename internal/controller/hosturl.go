@@ -202,10 +202,7 @@ func isVirtualInterfaceName(name string) bool {
 			return true
 		}
 	}
-	if strings.HasPrefix(low, "br-") {
-		return true
-	}
-	return false
+	return strings.HasPrefix(low, "br-")
 }
 
 // rankInterfaceCandidates returns the best distinct candidate IPs from ifaces,

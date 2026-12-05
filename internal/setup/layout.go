@@ -183,7 +183,7 @@ func ResolveBinaries(l Layout, self string) (Binaries, error) {
 		if !errors.Is(err, os.ErrNotExist) {
 			return Binaries{}, err
 		}
-		return Binaries{}, fmt.Errorf("%s was not found next to %s. Re-download or reinstall Syre so both binaries are present.", l.Exe("syred"), self)
+		return Binaries{}, fmt.Errorf("%s not found next to %s: re-download or reinstall Syre so both binaries are present", l.Exe("syred"), self)
 	}
 	return Binaries{
 		Syre:      filepath.Join(l.BinDir, l.Exe("syre")),

@@ -83,7 +83,7 @@ func acquireDaemonBinary(
 	plat := release.Platform{OS: rOS, Arch: rArch}
 	if !plat.Supported() {
 		return "", noop, fmt.Errorf(
-			"No Syre Daemon package is available for %s (%s/%s). Syre supports Linux, macOS, and Windows on 64-bit x86 and ARM.",
+			"no Syre Daemon package is available for %s (%s/%s); Syre supports Linux, macOS, and Windows on 64-bit x86 and ARM",
 			target, rOS, rArch,
 		)
 	}
@@ -186,7 +186,7 @@ func ensureReleaseArchive(
 	if !ok {
 		debug("release has no matching archive", "version", ver, "platform", plat.String())
 		return "", fmt.Errorf(
-			"No Syre Daemon package is available for %s (%s/%s) in Syre %s.",
+			"no Syre Daemon package is available for %s (%s/%s) in Syre %s",
 			target, plat.OS, plat.Arch, ver,
 		)
 	}
@@ -257,7 +257,7 @@ func writeFileAtomic(dst string, data []byte) {
 
 func downloadFailedErr(target, rOS, rArch string) error {
 	return fmt.Errorf(
-		"Could not download the Syre Daemon for %s (%s/%s) from syre.dev. Check your internet connection and try again, or install Syre directly on %s.",
+		"could not download the Syre Daemon for %s (%s/%s) from syre.dev; check your internet connection and try again, or install Syre directly on %s",
 		target, rOS, rArch, target,
 	)
 }

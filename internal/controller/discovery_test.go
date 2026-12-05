@@ -124,7 +124,13 @@ func TestProjectsDiscoveryLifecycle(t *testing.T) {
 		t.Fatalf("POST ignore = %d: %s", code, raw)
 	}
 	code, raw = doDiscoveryAPI(t, cs, http.MethodGet, "/api/projects/discovery", nil)
-	_ = json.Unmarshal(raw, &disc)
+	if code != http.StatusOK {
+		t.Fatalf("GET after ignore = %d: %s", code, raw)
+	}
+	disc = ProjectDiscoveryResponse{}
+	if err := json.Unmarshal(raw, &disc); err != nil {
+		t.Fatalf("unmarshal GET after ignore: %v", err)
+	}
 	if len(disc.Proposals) != 2 {
 		t.Fatalf("after ignore: proposals = %d, want 2", len(disc.Proposals))
 	}
@@ -134,7 +140,13 @@ func TestProjectsDiscoveryLifecycle(t *testing.T) {
 		t.Fatalf("DELETE ignore = %d: %s", code, raw)
 	}
 	code, raw = doDiscoveryAPI(t, cs, http.MethodGet, "/api/projects/discovery", nil)
-	_ = json.Unmarshal(raw, &disc)
+	if code != http.StatusOK {
+		t.Fatalf("GET after unignore = %d: %s", code, raw)
+	}
+	disc = ProjectDiscoveryResponse{}
+	if err := json.Unmarshal(raw, &disc); err != nil {
+		t.Fatalf("unmarshal GET after unignore: %v", err)
+	}
 	if len(disc.Proposals) != 3 {
 		t.Fatalf("after unignore: proposals = %d, want 3", len(disc.Proposals))
 	}
@@ -178,7 +190,13 @@ func TestProjectsDiscoveryLifecycle(t *testing.T) {
 
 	// 4. Subsequent GET /api/projects/discovery: onboarding_recommended = false, 0 proposals, configured roots.
 	code, raw = doDiscoveryAPI(t, cs, http.MethodGet, "/api/projects/discovery", nil)
-	_ = json.Unmarshal(raw, &disc)
+	if code != http.StatusOK {
+		t.Fatalf("GET after apply = %d: %s", code, raw)
+	}
+	disc = ProjectDiscoveryResponse{}
+	if err := json.Unmarshal(raw, &disc); err != nil {
+		t.Fatalf("unmarshal GET after apply: %v", err)
+	}
 	if disc.OnboardingRecommended {
 		t.Fatalf("expected onboarding_recommended=false after projects exist")
 	}

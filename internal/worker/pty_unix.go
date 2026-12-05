@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -35,6 +36,7 @@ func startPlatformPty(_ context.Context, opts PtyStartOptions) (PtyProcess, erro
 	env := os.Environ()
 	env = append(env, "TERM=xterm-256color")
 	env = append(env, opts.Env...)
+	env = append(env, utf8LocaleEnv(env, runtime.GOOS)...)
 	cmd.Env = env
 
 	// Start in its own session/process group via creack/pty (Setsid: true, Setctty: true).

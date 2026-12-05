@@ -4,15 +4,16 @@ package firewall
 
 import (
 	"fmt"
-	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 // Detect inspects Windows Defender Firewall without requiring Administrator privileges.
 func Detect(exePath string, port int) Status {
-	ruleOut, _ := exec.Command("netsh", "advfirewall", "firewall", "show", "rule", "name="+RuleName(port)).CombinedOutput()
-	profOut, _ := exec.Command("netsh", "advfirewall", "show", "allprofiles", "state").CombinedOutput()
+	ruleOut, _ := executil.Command("netsh", "advfirewall", "firewall", "show", "rule", "name="+RuleName(port)).CombinedOutput()
+	profOut, _ := executil.Command("netsh", "advfirewall", "show", "allprofiles", "state").CombinedOutput()
 	return parseWindowsFirewallStatus(string(ruleOut), string(profOut), port, exePath)
 }
 
@@ -38,8 +39,8 @@ func Open(exePath string, port int, opts OpenOptions) error {
 	}
 
 	// First try directly (succeeds if already running elevated).
-	_ = exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name="+ruleName).Run()
-	if out, err := exec.Command("netsh", addArgs...).CombinedOutput(); err == nil {
+	_ = executil.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name="+ruleName).Run()
+	if out, err := executil.Command("netsh", addArgs...).CombinedOutput(); err == nil {
 		return nil
 	} else if !isElevationError(string(out)) {
 		return fmt.Errorf("netsh failed: %v (%s)", err, strings.TrimSpace(string(out)))
@@ -48,10 +49,10 @@ func Open(exePath string, port int, opts OpenOptions) error {
 	// Not elevated: trigger a single UAC prompt via PowerShell Start-Process -Verb RunAs.
 	psArgList := quotePSArgList(addArgs)
 	script := fmt.Sprintf(
-		`$p = Start-Process -FilePath 'netsh.exe' -ArgumentList %s -Verb RunAs -Wait -PassThru; exit $p.ExitCode`,
+		`$p = Start-Process -FilePath 'netsh.exe' -ArgumentList %s -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode`,
 		psArgList,
 	)
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	cmd := executil.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("elevated firewall update failed (did you decline the UAC prompt?): %v %s", err, strings.TrimSpace(string(out)))
 	}

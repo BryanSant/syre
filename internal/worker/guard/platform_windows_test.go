@@ -99,10 +99,18 @@ func TestPeakIsResidentNotCommitted(t *testing.T) {
 // TestKillTakesEscapedChildren: a child created outside the session's job (here by
 // breaking away; live, by the Store build of PowerShell) is still frozen and killed
 // with the session, because the guard adopts descendants by parent PID.
+//
+// The guard is a passthrough one: a watching guard's watchdog adopts escapees on its
+// own every second (peak), which can put the child back in the job before the test
+// has seen it outside, so the test would prove nothing.
 func TestKillTakesEscapedChildren(t *testing.T) {
 	switch os.Getenv("SYRE_GUARD_ESCAPE") {
 	case "root":
-		time.Sleep(time.Second) // let the test allow breakaway on our job first
+		// Wait until the test has allowed breakaway on our job.
+		if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
+			fmt.Println("no go-ahead:", err)
+			os.Exit(0)
+		}
 		exe, _ := os.Executable()
 		c := exec.Command(exe, "-test.run", "^TestKillTakesEscapedChildren$")
 		c.Env = append(os.Environ(), "SYRE_GUARD_ESCAPE=child")
@@ -122,15 +130,19 @@ func TestKillTakesEscapedChildren(t *testing.T) {
 	root := exec.Command(exe, "-test.run", "^TestKillTakesEscapedChildren$")
 	root.Env = append(os.Environ(), "SYRE_GUARD_ESCAPE=root")
 	out, _ := root.StdoutPipe()
+	goAhead, _ := root.StdinPipe()
 	if err := root.Start(); err != nil {
 		t.Fatal(err)
 	}
-	g := newGuard(nativePlatform(), Config{Mode: ModeAdaptive})
+	g := newGuard(nativePlatform(), Config{Mode: ModePassthrough})
 	s := g.Prepare(LaunchSpec{Binary: exe, Kind: "test"}).Attach(root.Process.Pid)
 	if s.Job() == 0 {
 		t.Fatal("no job object")
 	}
 	if err := setJobLimits(s.Job(), jobLimitFlags(false)|windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := goAhead.Write([]byte("go\n")); err != nil {
 		t.Fatal(err)
 	}
 	var childPID int

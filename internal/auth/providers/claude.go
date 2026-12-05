@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -48,7 +48,7 @@ func (p *ClaudeProvider) Harvest(userHome string) (*protocol.CredentialBundle, *
 
 	// On macOS, export from Keychain if no file-backed .credentials.json was found.
 	if _, ok := bundle.Files[".credentials.json"]; !ok && runtime.GOOS == "darwin" {
-		if out, err := exec.Command("security", "find-generic-password", "-s", "Claude Code-credentials", "-w").Output(); err == nil {
+		if out, err := executil.Command("security", "find-generic-password", "-s", "Claude Code-credentials", "-w").Output(); err == nil {
 			trimmed := bytes.TrimSpace(out)
 			if len(trimmed) > 0 {
 				bundle.Files[".credentials.json"] = trimmed

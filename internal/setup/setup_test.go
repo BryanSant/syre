@@ -796,7 +796,7 @@ func TestResolveBinariesNeedsSyred(t *testing.T) {
 	dir := t.TempDir()
 	self := filepath.Join(dir, "syre")
 	_ = os.WriteFile(self, nil, 0o755)
-	if _, err := ResolveBinaries(Layout{GOOS: "linux", BinDir: "/x"}, self); err == nil || !strings.Contains(err.Error(), "syred was not found next to "+self) {
+	if _, err := ResolveBinaries(Layout{GOOS: "linux", BinDir: "/x"}, self); err == nil || !strings.Contains(err.Error(), "syred not found next to "+self) {
 		t.Fatalf("err = %v", err)
 	}
 	old := DetectManaged
