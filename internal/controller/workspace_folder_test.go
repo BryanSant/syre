@@ -35,7 +35,8 @@ func TestWorkspaceFolderSuggestionsSettingAndDispatch(t *testing.T) {
 	cs := newChatServer(t)
 	info := func(id, name string, folders ...protocol.HomeFolder) protocol.WorkerInfo {
 		wi := testWorkerInfo(id, name)
-		wi.Facts = &protocol.MachineFacts{CPUCores: 4, HomeFolders: folders}
+		wi.Facts = testMachineFacts()
+		wi.Facts.HomeFolders = folders
 		return wi
 	}
 	cs.connectWorker(t, info("w-1", "box-1", protocol.HomeFolder{Path: "src", Repos: 3}, protocol.HomeFolder{Path: "Projects", Repos: 9}), nil, "w-1")

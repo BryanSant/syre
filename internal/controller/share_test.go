@@ -56,7 +56,7 @@ func TestPatchWorkerShareAndBoostWhenAway(t *testing.T) {
 	if !share.BoostActive || share.EffectiveSharePct != 100 {
 		t.Fatalf("away share = %+v", share)
 	}
-	_, hardBoosted := cs.h.workerConcurrencyLimits(updated)
+	hardBoosted := cs.h.aimdHardCap(updated, updated.MaxConcurrent)
 	if hardBoosted != 8 {
 		t.Fatalf("boosted hardCap = %d, want 8", hardBoosted)
 	}
@@ -64,7 +64,7 @@ func TestPatchWorkerShareAndBoostWhenAway(t *testing.T) {
 	// User returns -> reverts to 50%, hardCap scales to 4.
 	back := int64(2)
 	cs.h.workerMetrics["w-share"].Load.UserIdleS = &back
-	_, hardBack := cs.h.workerConcurrencyLimits(updated)
+	hardBack := cs.h.aimdHardCap(updated, updated.MaxConcurrent)
 	if hardBack != 4 {
 		t.Fatalf("returned hardCap = %d, want 4", hardBack)
 	}

@@ -199,7 +199,7 @@ func (h *Hub) broadcastAllWorkers() {
 	if err != nil {
 		return
 	}
-	counts := h.ActiveTaskCounts()
+	counts := h.slotUse(ctx)
 	for _, w := range workers {
 		v := toWorkerView(w, counts[w.ID], h.WorkerMetrics(w.ID))
 		if v.Status == "online" && !h.IsWorkerConnected(w.ID) {

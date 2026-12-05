@@ -161,9 +161,7 @@ func (h *Hub) handleIssueShed(ctx context.Context, tk store.Issue, cs store.Chat
 		now := time.Now()
 		wait := h.shedCooldown.start(cs.WorkerID, now)
 		if w, err := h.store.GetWorker(ctx, cs.WorkerID); err == nil {
-			_, hardCap := h.workerConcurrencyLimits(w)
-			active := h.ActiveTaskCounts()[cs.WorkerID]
-			h.aimd.onShed(cs.WorkerID, active, hardCap, now)
+			h.aimd.onShed(cs.WorkerID, h.slotUse(ctx)[cs.WorkerID], h.aimdHardCap(w, w.MaxConcurrent), now)
 		}
 		time.AfterFunc(wait+time.Second, h.kickScheduler)
 	}

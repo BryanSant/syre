@@ -131,7 +131,7 @@ func rejectReason(t *testing.T, cs *chatServer, id string, sel WorkerSelector) s
 	if err != nil {
 		t.Fatal(err)
 	}
-	return selectorMismatch(w, nil, sel, "mock", store.PermissionFullAccess)
+	return selectorMismatch(w, sel, "mock", store.PermissionFullAccess)
 }
 
 func TestHermeticGuardrailsDirective(t *testing.T) {

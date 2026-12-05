@@ -366,9 +366,15 @@ func (h *Hub) useOverride(ctx context.Context, o store.Override) {
 type slotPlan struct {
 	base map[string]int
 	ovs  map[string][]store.Override
-	// throttle is the machine.throttle directives' cap on a machine's sessions: it bounds
-	// the admission ceiling, which otherwise comes from the hardware and AIMD.
-	throttle map[string]int
+}
+
+// extra is the slots the approved overrides add to workerID's limit.
+func (p slotPlan) extra(workerID string) int {
+	n := 0
+	for _, o := range p.ovs[workerID] {
+		n += o.ExtraSlots
+	}
+	return n
 }
 
 // applySlotOverrides returns workers with their slot limits raised by the machine_slots
@@ -385,15 +391,9 @@ func (h *Hub) applySlotOverrides(ctx context.Context, workers []store.Worker) ([
 	}
 	out := make([]store.Worker, len(workers))
 	for i, w := range workers {
-		limit := w.MaxConcurrent
-		if limit <= 0 {
-			limit = 1
-		}
+		limit := max(w.MaxConcurrent, 1)
 		plan.base[w.ID] = limit
-		for _, o := range plan.ovs[w.ID] {
-			limit += o.ExtraSlots
-		}
-		w.MaxConcurrent = limit
+		w.MaxConcurrent = limit + plan.extra(w.ID)
 		out[i] = w
 	}
 	return out, plan

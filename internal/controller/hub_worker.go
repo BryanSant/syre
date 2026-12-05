@@ -281,7 +281,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	h.keepers.forget(wc.id)
 	h.ensureMockProfiles(ctx, wModel.Agents)
 	h.assignKeepersSoon()
-	helloView := toWorkerView(wModel, wc.activeCount(), nil)
+	helloView := toWorkerView(wModel, h.slotUse(ctx)[wc.id], nil)
 	helloView.Facts = hello.Worker.Facts
 	h.broadcastFleetUpdate("worker", helloView)
 
@@ -609,11 +609,27 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 			cores = f.CPUCores
 		}
 		hr := h.workerHeadroom(ctx, w)
-		effMax, hardCap := h.workerConcurrencyLimits(w)
-		load := h.updateLoadWithHeadroom(wc.id, metrics, hr, cores, len(p.ActiveTaskIDs), effMax, time.Now(), env.Seq)
+		// The slots in use and the ceiling are the placement gate's (placement_gate.go).
+		f := h.fleetOf(ctx, []store.Worker{w})
+		occupied := f.occupied[w.ID]
+		limit := max(w.MaxConcurrent, 1)
+		if fw, ok := f.worker(w.ID); ok {
+			limit = fw.MaxConcurrent
+		}
+		extra := f.slots.extra(w.ID)
+		// The load's slots component weighs the slots in use against the AIMD ceiling (with
+		// the slots overrides add): the configured limit is the gate's own check, and a
+		// load held high by it would keep the hold band shut long after a slot frees.
+		hardCap := h.aimdHardCap(w, limit-extra)
+		aimdMax := 0
+		if hardCap > 0 {
+			aimdMax, _, _ = h.aimd.limits(w.ID, hardCap)
+			aimdMax += extra
+		}
+		load := h.updateLoadWithHeadroom(wc.id, metrics, hr, cores, occupied, aimdMax, time.Now(), env.Seq)
 		cooling := hr != nil && hr.ShedCooldownUntil != nil && time.Now().Before(*hr.ShedCooldownUntil)
-		h.aimd.onHeartbeat(wc.id, len(p.ActiveTaskIDs), hardCap, &load, cooling, time.Now())
-		h.broadcastFleetUpdate("worker", toWorkerView(w, len(p.ActiveTaskIDs), p.Metrics))
+		h.aimd.onHeartbeat(wc.id, occupied, hardCap, &load, cooling, time.Now())
+		h.broadcastFleetUpdate("worker", toWorkerView(w, occupied, p.Metrics))
 		h.rescheduleIfAdmitted(ctx, w)
 	}
 }
@@ -632,7 +648,7 @@ func (h *Hub) onWorkerFacts(ctx context.Context, wc *workerConn, env protocol.En
 		return
 	}
 	if w, err := h.store.GetWorker(ctx, wc.id); err == nil {
-		view := toWorkerView(w, wc.activeCount(), h.WorkerMetrics(wc.id))
+		view := toWorkerView(w, h.slotUse(ctx)[wc.id], h.WorkerMetrics(wc.id))
 		facts := p.Facts
 		view.Facts = &facts
 		h.broadcastFleetUpdate("worker", view)

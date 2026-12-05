@@ -136,253 +136,206 @@ func (h *Hub) taskStartSpec(ctx context.Context, t store.Task) (protocol.TaskSta
 	return payload, sel, spec.WorkerPinned, nil
 }
 
-// schedulableWorkers snapshots currently connected, non-drained workers along with
-// their active task counts, approved slot overrides, and active machine directives.
-func (h *Hub) schedulableWorkers(ctx context.Context) ([]store.Worker, map[string]int, slotPlan, bool) {
-	all, err := h.store.ListWorkers(ctx)
-	if err != nil {
-		return nil, nil, slotPlan{}, false
-	}
-	// Only connected workers can receive task.start; a disconnected-but-online
-	// worker would otherwise win placement and leave the task waiting. Drained machines
-	// accept nothing new.
-	workers := make([]store.Worker, 0, len(all))
-	for _, w := range all {
-		if h.acceptsNewWork(w.ID) && !w.Drained {
-			workers = append(workers, w)
-		}
-	}
-	if len(workers) == 0 {
-		return nil, nil, slotPlan{}, false
-	}
-	counts := h.ActiveTaskCounts()
-	// Approved machine_slots overrides raise a machine's slot limit while they last.
-	// Directives then tighten: pause and drain drop the machine, throttle caps it.
-	workers, slots := h.applySlotOverrides(ctx, workers)
-	before := make(map[string]int, len(workers))
-	for _, w := range workers {
-		before[w.ID] = w.MaxConcurrent
-	}
-	workers = h.applyMachineDirectives(ctx, workers)
-	for _, w := range workers {
-		if w.MaxConcurrent < before[w.ID] {
-			if slots.throttle == nil {
-				slots.throttle = map[string]int{}
-			}
-			slots.throttle[w.ID] = w.MaxConcurrent
-		}
-	}
-	return workers, counts, slots, len(workers) > 0
-}
-
-// SchedulePending dispatches queued tasks to connected workers with capacity.
-// Runs are serialized, and each task is claimed atomically in the store
-// (queued -> assigned) before task.start is sent, so a task is never dispatched
-// twice. A failed send returns the task to queued.
+// SchedulePending dispatches queued tasks to connected workers with capacity, then
+// ready issues. Runs are serialized (with DispatchTask's placements too), and each task
+// is claimed atomically in the store (queued -> assigned) before task.start is sent, so
+// a task is never dispatched twice. A failed send returns the task to queued.
 func (h *Hub) SchedulePending(ctx context.Context) {
 	h.schedMu.Lock()
 	defer h.schedMu.Unlock()
 
-	// Pause everything stops all dispatching until the user resumes.
+	// Pause everything stops all dispatching until the user resumes. The scheduler starts
+	// nothing while it lasts, a task a person queued included: Pause everything is the
+	// emergency stop, and only a person starting work by hand (DispatchTask) gets past it.
 	if h.fleetPaused(ctx) {
 		return
 	}
-	tasks, err := h.store.ListTasks(ctx, protocol.TaskStatusQueued, "", 200)
-	if err != nil {
+	// Gate refusals of work this pass leaves waiting: the scheduler runs again when one
+	// of those gates opens (a pace window or cooldown ending, or a heartbeat).
+	var waits []placementWait
+	h.waiting.beginPass()
+	defer func() {
+		h.waiting.endPass()
+		h.admission.setWaiting(waits, h.kickScheduler)
+	}()
+	if !h.scheduleQueuedTasks(ctx, &waits) {
 		return
 	}
-	// Admission refusals of work this pass leaves queued: the scheduler runs again when
-	// one of those gates opens (a pace window or cooldown ending, or a heartbeat).
-	var waits []admissionWait
-	defer func() { h.admission.setWaiting(waits, h.kickScheduler) }()
-	if len(tasks) > 0 {
-		if workers, counts, slots, ok := h.schedulableWorkers(ctx); ok {
-			scopes := map[string]machineScope{}
-			caps := h.loadProjectCaps(ctx)
-			for _, t := range dispatchOrder(tasks, h.expeditedTasks(ctx)) {
-				// A pause stored while this pass was already inside the function wins
-				// before the claim. The check at the top is not enough: listing directives
-				// and choosing a machine takes long enough for Pause everything to land.
-				if ctx.Err() != nil || h.fleetPaused(ctx) {
-					return
-				}
-				waitsBefore := len(waits)
-				if t.Origin == protocol.TaskOriginExternal {
-					continue
-				}
-				// The project is at its concurrency cap: the task waits its turn (SYR-WZGZ6).
-				if _, full := caps.full(t.ProjectID); full {
-					continue
-				}
-				payload, sel, pinned, err := h.taskStartSpec(ctx, t)
-				if err != nil {
-					h.logger.Error("queued task has no usable start spec; skipping it", "task_id", t.ID, "err", err)
-					continue
-				}
-				// Held machines (and machines holding a resource the task's prompt names) get no
-				// automatic placement; the task waits until the user releases the hold.
-				eligible := make([]store.Worker, 0, len(workers))
-				lifted := map[string]*store.Override{}
-				// Checked as who dispatched it: a task the user queued is the user's work.
-				pctx := ctx
-				if t.Cause != nil {
-					pctx = withCause(ctx, *t.Cause)
-				}
-				admitted, lifts := h.applyMachinePolicy(pctx, workers, counts, taskWork(t.IssueID), taskSubject(t.ID))
-				for _, w := range admitted {
-					if _, held, ov := h.holdVerdict(ctx, holdCheck{workerID: w.ID, taskID: t.ID, chatID: t.ParentChatID, text: t.Prompt}); !held {
-						eligible = append(eligible, w)
-						lifted[w.ID] = ov
-					}
-				}
-				// Work an Orchestrator chat queued stays inside the chat's machines (SYR-FJA2T).
-				// Work for an issue stays inside its Run on (SYR-0M4QQ).
-				var scopeRejected []Rejection
-				if t.ParentChatID != "" {
-					sc, seen := scopes["chat:"+t.ParentChatID]
-					if !seen {
-						sc = h.orchestratorScope(ctx, t.ParentChatID)
-						scopes["chat:"+t.ParentChatID] = sc
-					}
-					eligible, scopeRejected = filterScope(eligible, sc)
-				}
-				if t.IssueID != "" {
-					sc, seen := scopes["issue:"+t.IssueID]
-					if !seen {
-						sc = h.issueScope(ctx, t.IssueID)
-						scopes["issue:"+t.IssueID] = sc
-					}
-					var dropped []Rejection
-					eligible, dropped = filterScope(eligible, sc)
-					scopeRejected = append(scopeRejected, dropped...)
-				}
-				subNote := ""
-				if payload.Agent != "shell" && payload.SessionKind != "terminal" {
-					dec, idx := h.applyProviderPlacement(ctx, payload.Agent, payload.AccountID, false, eligible)
-					payload.Agent = dec.Agent
-					payload.AccountID = dec.AccountID
-					subNote = dec.Substitution
-					eligible = filterProviderWorkers(eligible, payload.Agent, idx)
-				}
-				peak := h.expectedPeak(ctx, t.WorkKey, "")
-				workPeak := peak
-				if workPeak == 0 && payload.Agent != "shell" && payload.SessionKind != "terminal" {
-					workPeak = capacity.UnknownTaskPeakMB
-				}
-				scope := h.placementScopeOf(ctx, t.ProjectID, t.RepoID, t.Workdir, t.Branch, t.WorkKey)
-				popts := h.placementOpts(ctx, scope, peak, t.ID, nil)
-				popts.Work.PeakMB = workPeak
-				popts.Admission = func(w store.Worker) WorkerAdmission {
-					adm := h.workerAdmission(ctx, w, counts[w.ID], int(workPeak))
-					limit, throttled := slots.throttle[w.ID]
-					if throttled {
-						adm = adm.throttled(limit, counts[w.ID])
-					}
-					if adm.State != AdmissionAccepting {
-						waits = append(waits, admissionWaitOf(w.ID, adm, int(workPeak), limit))
-					}
-					return adm
-				}
-				var affPlan epicAffinityPlan
-				var dispatchUnit string
-				if t.IssueID != "" {
-					var affFn func(store.Worker) float64
-					affPlan, affFn = h.epicAffinityForIssue(ctx, t.ProjectID, t.IssueID)
-					popts.EpicAffinity = affFn
-					dispatchUnit = h.effectiveDispatchUnit(ctx, t.ProjectID)
-				}
-				if payload.SessionKind != "terminal" {
-					popts = h.withAccounts(ctx, popts, payload.Agent, payload.AccountID, t.Cause == nil || isAutomatic(*t.Cause))
-				}
-				w, pout, ok := SelectWorkerScored(eligible, counts, sel, payload.Agent, t.PermissionMode, popts)
-				pout.Rejected = append(scopeRejected, pout.Rejected...)
-				if ok && payload.AccountID == "" {
-					payload.AccountID = chosenAccount(pout, w.ID)
-				}
-				if !ok {
-					continue
-				}
-				if payload.Agent == "" && t.Agent != "shell" && payload.SessionKind != "terminal" {
-					idx, _ := h.loadProviderIndex(ctx)
-					payload.Agent = pickAllowedAgent(w, idx)
-					if payload.Agent == "" {
-						continue
-					}
-				}
-				if h.checkAccountLoggedIn(ctx, w.ID, payload.Agent, payload.AccountID) != nil {
-					// Leave it queued: the account must sign in again first.
-					continue
-				}
-				if h.fleetPaused(ctx) {
-					return
-				}
-				// The same work runs the same way whether DispatchTask placed it at once or
-				// it waited here: as an agent chat where runsAsChat says so.
-				asChat := h.runsAsChat(w.ID, t.Origin, t.Mode, payload.SessionKind, payload.Agent, payload.Prompt)
-				var claimed bool
-				if asChat {
-					claimed, err = h.store.ClaimQueuedTaskAsChat(ctx, t.ID, w.ID, time.Now().UTC(), causeScheduler)
-				} else {
-					claimed, err = h.store.ClaimQueuedTask(ctx, t.ID, w.ID, causeScheduler)
-				}
-				if err != nil || !claimed {
-					continue
-				}
-				caps.started(t.ProjectID)
-				pinfo := placementWorkInfo{peak: peak, dispatchUnit: dispatchUnit}
-				if t.IssueID != "" {
-					pinfo.epicAffinity = affPlan.explain(w, true)
-				}
-				h.logPlacement(ctx, taskSubject(t.ID), t.WorkKey, "scheduler", w.ID, pout, pinfo)
-				if payload.Shell == "" && (payload.Agent == "shell" || payload.SessionKind == "terminal") && w.DefaultShell != "" {
-					payload.Shell = w.DefaultShell
-				}
-				if payload.Agent != "shell" && payload.SessionKind != "terminal" {
-					payload.UseGitBash = w.AgentsUseGitBash
-					payload.Bindings = h.taskRepoBindings(ctx, t, w.ID)
-				}
-				if h.fleetPaused(ctx) {
-					_, _ = h.store.RequeueTask(ctx, t.ID, "", pinned, causeScheduler)
-					return
-				}
-				if asChat {
-					claimedTask, err := h.store.GetTask(ctx, t.ID)
-					if err != nil {
-						_, _ = h.store.UpdateTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, "chat dispatch failed: "+err.Error(), "", nil, causeScheduler)
-					} else {
-						_, err = h.startTaskChat(ctx, claimedTask, payload, w.ID, causeScheduler) // fails the task on error
-					}
-					if err != nil {
-						h.logger.Warn("starting a queued task as an agent chat failed", "task_id", t.ID, "worker_id", w.ID, "err", err)
-						continue
-					}
-				} else if err := h.DispatchToWorker(w.ID, payload); err != nil {
-					h.logger.Warn("dispatch of queued task failed; returning it to the queue",
-						"task_id", t.ID, "worker_id", w.ID, "err", err)
-					_, _ = h.store.RequeueTask(ctx, t.ID, "", pinned, causeScheduler)
-					continue
-				}
-				h.admission.recordLaunch(w.ID, workPeak, time.Now())
-				waits = waits[:waitsBefore] // placed: nothing of this task waits
-				if subNote != "" {
-					h.recordAttemptSubstitution(ctx, t.ID, t.IssueID, w.ID, payload.Agent, payload.AccountID, subNote, 0)
-				}
-				if ov := lifted[w.ID]; ov != nil {
-					h.useOverride(ctx, *ov)
-				}
-				h.placed(ctx, slots, w.ID, counts[w.ID])
-				h.liftUsed(ctx, lifts, w.ID)
-				counts[w.ID]++
-				if updated, err := h.store.GetTask(ctx, t.ID); err == nil {
-					h.recordTaskTransition(ctx, updated, protocol.TaskStatusQueued, causeScheduler, "placed on "+w.Name)
-					h.broadcastFleetUpdate("task", updated)
-				}
+	// Ready queue: after queued tasks, claim and dispatch ready issues for projects with autopilot enabled.
+	h.scheduleDispatchableIssues(ctx, &waits)
+}
+
+// scheduleQueuedTasks places the queued tasks it can; false when a fleet pause landed
+// during the pass.
+func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) bool {
+	tasks, err := h.store.ListTasks(ctx, protocol.TaskStatusQueued, "", 200)
+	if err != nil || len(tasks) == 0 {
+		return true
+	}
+	fleet, err := h.placementFleet(ctx)
+	if err != nil || len(fleet.workers) == 0 {
+		return true
+	}
+	scopes := map[string]machineScope{}
+	caps := h.loadProjectCaps(ctx)
+	for _, t := range dispatchOrder(tasks, h.expeditedTasks(ctx)) {
+		// A pause stored while this pass was already inside the function wins
+		// before the claim. The check at the top is not enough: listing directives
+		// and choosing a machine takes long enough for Pause everything to land.
+		if ctx.Err() != nil || h.fleetPaused(ctx) {
+			return false
+		}
+		if t.Origin == protocol.TaskOriginExternal {
+			continue
+		}
+		// Checked as who dispatched it: a task the user queued is the user's work.
+		automatic := t.Cause == nil || isAutomatic(*t.Cause)
+		// The project is at its concurrency cap: automatic work waits its turn; a person's
+		// is not held back (SYR-WZGZ6, as DispatchTask).
+		if _, full := caps.full(t.ProjectID); full && automatic {
+			continue
+		}
+		payload, sel, pinned, err := h.taskStartSpec(ctx, t)
+		if err != nil {
+			h.logger.Error("queued task has no usable start spec; skipping it", "task_id", t.ID, "err", err)
+			continue
+		}
+		eligible := fleet.workers
+		// Work an Orchestrator chat queued stays inside the chat's machines (SYR-FJA2T).
+		// Work for an issue stays inside its Run on (SYR-0M4QQ).
+		var scopeRejected []Rejection
+		if t.ParentChatID != "" {
+			sc, seen := scopes["chat:"+t.ParentChatID]
+			if !seen {
+				sc = h.orchestratorScope(ctx, t.ParentChatID)
+				scopes["chat:"+t.ParentChatID] = sc
+			}
+			eligible, scopeRejected = filterScope(eligible, sc)
+		}
+		if t.IssueID != "" {
+			sc, seen := scopes["issue:"+t.IssueID]
+			if !seen {
+				sc = h.issueScope(ctx, t.IssueID)
+				scopes["issue:"+t.IssueID] = sc
+			}
+			var dropped []Rejection
+			eligible, dropped = filterScope(eligible, sc)
+			scopeRejected = append(scopeRejected, dropped...)
+		}
+		subNote := ""
+		if payload.Agent != "shell" && payload.SessionKind != "terminal" {
+			dec, idx := h.applyProviderPlacement(ctx, payload.Agent, payload.AccountID, false, eligible)
+			payload.Agent = dec.Agent
+			payload.AccountID = dec.AccountID
+			subNote = dec.Substitution
+			eligible = filterProviderWorkers(eligible, payload.Agent, idx)
+		}
+		peak := h.expectedPeak(ctx, t.WorkKey, "")
+		workPeak := peak
+		if workPeak == 0 && payload.Agent != "shell" && payload.SessionKind != "terminal" {
+			workPeak = capacity.UnknownTaskPeakMB
+		}
+		scope := h.placementScopeOf(ctx, t.ProjectID, t.RepoID, t.Workdir, t.Branch, t.WorkKey)
+		popts := h.placementOpts(ctx, scope, peak, t.ID, nil)
+		popts.Work.PeakMB = workPeak
+		gate := h.newGateRun(ctx, &fleet, placementAsk{
+			automatic: automatic, work: taskWork(t.IssueID), subject: taskSubject(t.ID),
+			hold:      holdCheck{taskID: t.ID, chatID: t.ParentChatID, text: t.Prompt},
+			reserveMB: int(workPeak),
+		})
+		popts.Gate = gate.check
+		var affPlan epicAffinityPlan
+		var dispatchUnit string
+		if t.IssueID != "" {
+			var affFn func(store.Worker) float64
+			affPlan, affFn = h.epicAffinityForIssue(ctx, t.ProjectID, t.IssueID)
+			popts.EpicAffinity = affFn
+			dispatchUnit = h.effectiveDispatchUnit(ctx, t.ProjectID)
+		}
+		if payload.SessionKind != "terminal" {
+			popts = h.withAccounts(ctx, popts, payload.Agent, payload.AccountID, automatic)
+		}
+		w, pout, ok := SelectWorkerScored(eligible, fleet.occupied, sel, payload.Agent, t.PermissionMode, popts)
+		pout.Rejected = append(scopeRejected, pout.Rejected...)
+		pinfo := placementWorkInfo{peak: peak, dispatchUnit: dispatchUnit}
+		if !ok {
+			*waits = append(*waits, gate.waits()...)
+			h.noteWaiting(ctx, taskSubject(t.ID), t.WorkKey, pout, pinfo)
+			continue
+		}
+		if payload.AccountID == "" {
+			payload.AccountID = chosenAccount(pout, w.ID)
+		}
+		if payload.Agent == "" && t.Agent != "shell" && payload.SessionKind != "terminal" {
+			idx, _ := h.loadProviderIndex(ctx)
+			payload.Agent = pickAllowedAgent(w, idx)
+			if payload.Agent == "" {
+				continue
 			}
 		}
+		if h.checkAccountLoggedIn(ctx, w.ID, payload.Agent, payload.AccountID) != nil {
+			// Leave it queued: the account must sign in again first.
+			continue
+		}
+		if h.fleetPaused(ctx) {
+			return false
+		}
+		// The same work runs the same way whether DispatchTask placed it at once or
+		// it waited here: as an agent chat where runsAsChat says so.
+		asChat := h.runsAsChat(w.ID, t.Origin, t.Mode, payload.SessionKind, payload.Agent, payload.Prompt)
+		var claimed bool
+		if asChat {
+			claimed, err = h.store.ClaimQueuedTaskAsChat(ctx, t.ID, w.ID, time.Now().UTC(), causeScheduler)
+		} else {
+			claimed, err = h.store.ClaimQueuedTask(ctx, t.ID, w.ID, causeScheduler)
+		}
+		if err != nil || !claimed {
+			continue
+		}
+		caps.started(t.ProjectID)
+		if t.IssueID != "" {
+			pinfo.epicAffinity = affPlan.explain(w, true)
+		}
+		h.logPlacement(ctx, taskSubject(t.ID), t.WorkKey, "scheduler", w.ID, pout, pinfo)
+		h.notePlaced(taskSubject(t.ID))
+		if payload.Shell == "" && (payload.Agent == "shell" || payload.SessionKind == "terminal") && w.DefaultShell != "" {
+			payload.Shell = w.DefaultShell
+		}
+		if payload.Agent != "shell" && payload.SessionKind != "terminal" {
+			payload.UseGitBash = w.AgentsUseGitBash
+			payload.Bindings = h.taskRepoBindings(ctx, t, w.ID)
+		}
+		if h.fleetPaused(ctx) {
+			_, _ = h.store.RequeueTask(ctx, t.ID, "", pinned, causeScheduler)
+			return false
+		}
+		if asChat {
+			claimedTask, err := h.store.GetTask(ctx, t.ID)
+			if err != nil {
+				_, _ = h.store.UpdateTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, "chat dispatch failed: "+err.Error(), "", nil, causeScheduler)
+			} else {
+				_, err = h.startTaskChat(ctx, claimedTask, payload, w.ID, causeScheduler) // fails the task on error
+			}
+			if err != nil {
+				h.logger.Warn("starting a queued task as an agent chat failed", "task_id", t.ID, "worker_id", w.ID, "err", err)
+				continue
+			}
+		} else if err := h.DispatchToWorker(w.ID, payload); err != nil {
+			h.logger.Warn("dispatch of queued task failed; returning it to the queue",
+				"task_id", t.ID, "worker_id", w.ID, "err", err)
+			_, _ = h.store.RequeueTask(ctx, t.ID, "", pinned, causeScheduler)
+			continue
+		}
+		gate.started(w.ID)
+		if subNote != "" {
+			h.recordAttemptSubstitution(ctx, t.ID, t.IssueID, w.ID, payload.Agent, payload.AccountID, subNote, 0)
+		}
+		if updated, err := h.store.GetTask(ctx, t.ID); err == nil {
+			h.recordTaskTransition(ctx, updated, protocol.TaskStatusQueued, causeScheduler, "placed on "+w.Name)
+			h.broadcastFleetUpdate("task", updated)
+		}
 	}
-
-	// Ready queue: after queued tasks, claim and dispatch ready issues for projects with autopilot enabled.
-	h.scheduleDispatchableIssues(ctx)
+	return true
 }
 
 // dispatchOrder is the order queued tasks are placed in: expedited tasks first, then the

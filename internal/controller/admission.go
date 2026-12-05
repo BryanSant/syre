@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -55,12 +56,12 @@ type admissionTracker struct {
 	lastLaunchAt map[string]time.Time
 	provisional  map[string][]provisionalLaunch
 
-	// waiting is, per machine, what the queued work the last scheduling pass left waiting
-	// on that machine's admission needs. A heartbeat that opens the machine's admission
-	// runs the scheduler again (onWorkerHeartbeat).
-	waiting map[string]admissionWait
+	// waiting is, per machine, the work the last scheduling pass left waiting on that
+	// machine's gate. A heartbeat after which the gate would take some of it runs the
+	// scheduler again (rescheduleIfAdmitted).
+	waiting map[string][]placementWait
 	// rearm runs the scheduler when the earliest time-based gate (pace window, shed
-	// cooldown) among the last pass's refusals opens, so queued work never waits for an
+	// cooldown) among the last pass's refusals opens, so waiting work never waits for an
 	// unrelated event. One firing after Shutdown does nothing (goBackground refuses).
 	rearm *time.Timer
 }
@@ -74,40 +75,19 @@ func (a *admissionTracker) window() time.Duration {
 	return DefaultPaceWindow
 }
 
-// admissionWait is a machine whose admission refused a queued task in a scheduling pass.
-type admissionWait struct {
-	workerID  string
-	reserveMB int // the smallest launch reserve waiting
-	throttle  int // the machine.throttle limit the pass applied (0: none)
-	// opensAt is when a time-based gate opens (pace window, shed cooldown); zero when the
-	// refusal ends on a measurement (headroom, load) or a running task ending.
-	opensAt time.Time
-}
-
-func admissionWaitOf(workerID string, adm WorkerAdmission, reserveMB, throttle int) admissionWait {
-	w := admissionWait{workerID: workerID, reserveMB: reserveMB, throttle: throttle}
-	switch {
-	case adm.NextAdmitAt != nil:
-		w.opensAt = *adm.NextAdmitAt
-	case adm.CooldownUntil != nil:
-		w.opensAt = *adm.CooldownUntil
-	}
-	return w
-}
-
 // setWaiting replaces what the scheduler waits on with waits (the last pass's refusals
-// of work it left queued) and arms kick for the earliest time-based gate among them.
-func (a *admissionTracker) setWaiting(waits []admissionWait, kick func()) {
+// of work it left waiting) and arms kick for the earliest time-based gate among them.
+func (a *admissionTracker) setWaiting(waits []placementWait, kick func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.waiting = nil
 	var earliest time.Time
 	for _, w := range waits {
 		if a.waiting == nil {
-			a.waiting = map[string]admissionWait{}
+			a.waiting = map[string][]placementWait{}
 		}
-		if cur, ok := a.waiting[w.workerID]; !ok || w.reserveMB < cur.reserveMB {
-			a.waiting[w.workerID] = w
+		if !slices.ContainsFunc(a.waiting[w.workerID], func(o placementWait) bool { return o.ask == w.ask }) {
+			a.waiting[w.workerID] = append(a.waiting[w.workerID], w)
 		}
 		if !w.opensAt.IsZero() && (earliest.IsZero() || w.opensAt.Before(earliest)) {
 			earliest = w.opensAt
@@ -122,13 +102,11 @@ func (a *admissionTracker) setWaiting(waits []admissionWait, kick func()) {
 	}
 }
 
-// waitingOn is what the queued work waiting on workerID's admission needs; ok is false
-// when none waits there.
-func (a *admissionTracker) waitingOn(workerID string) (admissionWait, bool) {
+// waitingOn is the work waiting on workerID's gate.
+func (a *admissionTracker) waitingOn(workerID string) []placementWait {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	w, ok := a.waiting[workerID]
-	return w, ok
+	return slices.Clone(a.waiting[workerID])
 }
 
 // recordLaunch notes a task dispatch to workerID so slow-start pacing and provisional
@@ -223,11 +201,7 @@ func (a *admissionTracker) evaluate(
 		HardCap:      hardCap,
 	}
 	if hr != nil && hr.ShedCooldownUntil != nil && now.Before(*hr.ShedCooldownUntil) {
-		until := *hr.ShedCooldownUntil
-		wa.State = AdmissionCoolingDown
-		wa.CooldownUntil = &until
-		wa.Reason = fmt.Sprintf("cooling down after memory-pressure shed (%s left)", until.Sub(now).Round(time.Second))
-		return wa
+		return wa.coolingDown(*hr.ShedCooldownUntil, now)
 	}
 	if active >= effectiveMax {
 		wa.State = AdmissionFull
@@ -239,9 +213,9 @@ func (a *admissionTracker) evaluate(
 		wa.Reason = fmt.Sprintf("holding: RAM headroom %d MB below launch reserve %d MB", hr.RAMMB, nextReserveMB)
 		return wa
 	}
-	if load != nil && load.Score >= HoldLoadThreshold {
+	if load != nil && load.holdScore() >= HoldLoadThreshold {
 		wa.State = AdmissionHolding
-		wa.Reason = fmt.Sprintf("holding: machine load %.0f%% in hold band (%s)", load.Score*100, load.Cause)
+		wa.Reason = fmt.Sprintf("holding: machine load %.0f%% in hold band (%s)", load.holdScore()*100, load.Cause)
 		return wa
 	}
 	if active >= 1 {
@@ -252,7 +226,7 @@ func (a *admissionTracker) evaluate(
 				// headroom is not known yet (its first heartbeat has not arrived) is
 				// paced, and that heartbeat runs the scheduler again.
 				plentyRAM := hr != nil && hr.TotalRAMMB > 0 && hr.RAMMB > hr.TotalRAMMB/2
-				lightLoad := load == nil || load.Score < LoadMediumAt
+				lightLoad := load == nil || load.holdScore() < LoadMediumAt
 				if !(plentyRAM && lightLoad) {
 					wa.State = AdmissionPacing
 					wa.NextAdmitAt = &next
@@ -274,38 +248,17 @@ func (h *Hub) workerShare(w store.Worker) policy.ShareResolution {
 	return policy.ResolveShare(workerPolicy(w), userIdleS)
 }
 
-// throttled bounds a's ceiling by a machine.throttle directive's limit: a machine with
-// active sessions at the limit is full.
-func (a WorkerAdmission) throttled(limit, active int) WorkerAdmission {
-	a.EffectiveMax = min(a.EffectiveMax, limit)
-	a.HardCap = min(a.HardCap, limit)
-	if a.State == AdmissionAccepting && active >= limit {
-		a.State = AdmissionFull
-		a.Reason = fmt.Sprintf("at the throttle directive's limit (%d/%d)", active, limit)
-	}
+// coolingDown is a's state while the machine cools down after a memory-pressure shed.
+func (a WorkerAdmission) coolingDown(until, now time.Time) WorkerAdmission {
+	a.State = AdmissionCoolingDown
+	a.CooldownUntil = &until
+	a.Reason = fmt.Sprintf("cooling down after memory-pressure shed (%s left)", until.Sub(now).Round(time.Second))
 	return a
 }
 
-// rescheduleIfAdmitted runs the scheduler when w's admission, which held queued work in
-// the last pass, now accepts it: a heartbeat measured room for it, its load eased, or
-// AIMD raised its ceiling.
-func (h *Hub) rescheduleIfAdmitted(ctx context.Context, w store.Worker) {
-	wait, ok := h.admission.waitingOn(w.ID)
-	if !ok {
-		return
-	}
-	active := h.ActiveTaskCounts()[w.ID]
-	adm := h.workerAdmission(ctx, w, active, wait.reserveMB)
-	if wait.throttle > 0 {
-		adm = adm.throttled(wait.throttle, active)
-	}
-	if adm.State == AdmissionAccepting {
-		h.kickScheduler()
-	}
-}
-
-// workerAdmission computes w's current deterministic admission state.
-func (h *Hub) workerAdmission(ctx context.Context, w store.Worker, active, nextReserveMB int) WorkerAdmission {
+// workerAdmission computes w's deterministic admission state for automatic work with
+// active slots in use, under the slot limit limit (extra of it from slot overrides).
+func (h *Hub) workerAdmission(ctx context.Context, w store.Worker, active, nextReserveMB, limit, extra int) WorkerAdmission {
 	share := h.workerShare(w)
 	if share.EffectiveSharePct <= 0 {
 		return WorkerAdmission{
@@ -313,28 +266,37 @@ func (h *Hub) workerAdmission(ctx context.Context, w store.Worker, active, nextR
 			Reason: "Syre Share is set to 0% (paused)",
 		}
 	}
+	now := time.Now()
 	hr := h.workerHeadroom(ctx, w)
-	load := h.workerLoad(w.ID)
-	eff, hard := h.workerConcurrencyLimits(w)
-	return h.admission.evaluate(w.ID, active, eff, hard, hr, load, nextReserveMB, time.Now())
+	eff, hard := h.workerConcurrencyLimits(w, limit, extra)
+	if hr == nil {
+		// No headroom measured yet: the shed cooldown still holds.
+		if until, ok := h.shedCooldown.until(w.ID); ok {
+			return WorkerAdmission{EffectiveMax: eff, HardCap: hard}.coolingDown(until, now)
+		}
+	}
+	return h.admission.evaluate(w.ID, active, eff, hard, hr, h.workerLoad(w.ID), nextReserveMB, now)
 }
 
-// workerConcurrencyLimits returns (effectiveMax, hardCap) for w using hardware-derived
-// hard_cap (scaled by effective Syre Share and clamped by policy/directives) and the
-// AIMD dynamic ceiling (SYR-3BTDC, SYR-6KKCC).
-func (h *Hub) workerConcurrencyLimits(w store.Worker) (int, int) {
-	facts := decodeWorkerFacts(w.FactsJSON)
-	pol := workerPolicy(w)
-	hardCap := deriveHardwareHardCap(facts, pol)
-	// Respect manual throttle directives that lowered w.MaxConcurrent below hardware cap.
-	if w.MaxConcurrent > 0 && w.MaxConcurrent < hardCap && pol != nil && pol.MaxSessions > 0 {
-		hardCap = min(hardCap, w.MaxConcurrent)
+// aimdHardCap is the AIMD hard cap of w (SYR-3BTDC, SYR-6KKCC): derived from its
+// hardware (base, its configured slot limit, when it reported no facts) and scaled by
+// its effective Syre Share; 0 when Share pauses it.
+func (h *Hub) aimdHardCap(w store.Worker, base int) int {
+	hardCap := deriveHardwareHardCap(decodeWorkerFacts(w.FactsJSON), workerPolicy(w))
+	if hardCap <= 0 {
+		hardCap = max(base, 1)
 	}
-	share := h.workerShare(w)
-	hardCap = policy.ScaleHardCap(hardCap, share.EffectiveSharePct)
+	return policy.ScaleHardCap(hardCap, h.workerShare(w).EffectiveSharePct)
+}
+
+// workerConcurrencyLimits returns (effectiveMax, hardCap) for automatic work on w: the
+// AIMD ceiling and hard cap, plus the slots overrides add (extra), never above the
+// machine's slot limit (limit: configured, overrides, max_sessions, throttle).
+func (h *Hub) workerConcurrencyLimits(w store.Worker, limit, extra int) (int, int) {
+	hardCap := h.aimdHardCap(w, limit-extra)
 	if hardCap <= 0 {
 		return 0, 0
 	}
 	eff, hard, _ := h.aimd.limits(w.ID, hardCap)
-	return eff, hard
+	return min(eff+extra, limit), min(hard+extra, limit)
 }

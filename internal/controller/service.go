@@ -169,7 +169,7 @@ func (s *FleetService) FleetStatus(ctx context.Context) (FleetStatusResult, erro
 	if err != nil {
 		return FleetStatusResult{}, err
 	}
-	counts := s.hub.ActiveTaskCounts()
+	counts := s.hub.slotUse(ctx)
 	labels, _ := s.store.ListMachineLabels(ctx)
 	views := make([]WorkerStatusView, 0, len(workers))
 	totalActive := 0
@@ -191,7 +191,7 @@ func (s *FleetService) FleetStatus(ctx context.Context) (FleetStatusResult, erro
 		if st == "online" {
 			view.Load = s.hub.workerLoad(w.ID)
 			view.Headroom = s.hub.workerHeadroom(ctx, w)
-			adm := s.hub.workerAdmission(ctx, w, ac, capacity.UnknownTaskPeakMB)
+			_, adm := s.hub.machineAdmission(ctx, w)
 			view.Admission = &adm
 		}
 		views = append(views, view)
@@ -567,50 +567,27 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	if err != nil {
 		return DispatchResult{}, err
 	}
-	workers, err := s.store.ListWorkers(ctx)
+	cause := causeFrom(ctx)
+	automatic := isAutomatic(cause)
+	// Pause everything stops automatic dispatching; the user may still start work by hand.
+	if automatic && s.hub.fleetPaused(ctx) {
+		return DispatchResult{}, errFleetPaused
+	}
+	// Placements are serialized with the scheduler's: a dispatch sees the slots the one
+	// before it took (parallel MCP tool calls would otherwise all see the same free slot).
+	if !req.DryRun {
+		s.hub.schedMu.Lock()
+		defer s.hub.schedMu.Unlock()
+	}
+	// The machines that take new work now, with their slot limits and what occupies them
+	// (placement_gate.go).
+	fleet, err := s.hub.placementFleet(ctx)
 	if err != nil {
 		return DispatchResult{}, err
 	}
-	cause := causeFrom(ctx)
-	// Pause everything stops automatic dispatching; the user may still start work by hand.
-	if isAutomatic(cause) && s.hub.fleetPaused(ctx) {
-		return DispatchResult{}, errFleetPaused
-	}
-	// Restrict scheduling to currently connected online workers that accept new work
-	// (not drained) and, for automatic dispatch, are not held.
-	onlineWorkers := make([]store.Worker, 0, len(workers))
+	onlineWorkers := fleet.workers
 	pinnedID := req.WorkerSelector.WorkerID
-	lifted := map[string]*store.Override{}
-	var earlier []Rejection // machines ruled out before scoring, for the placement log
-	for _, w := range workers {
-		if w.Status != "online" || !s.hub.IsWorkerConnected(w.ID) {
-			earlier = append(earlier, Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: "offline"})
-			continue
-		}
-		if w.Drained {
-			// A drained machine accepts nothing new: work pinned to it waits in the queue
-			// until the user undrains it.
-			earlier = append(earlier, Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: "drained"})
-			continue
-		}
-		if s.hub.updates.closed(w.ID) {
-			// Updating Syre (update.go): new work waits until it is back on the new version.
-			earlier = append(earlier, Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: "updating"})
-			continue
-		}
-		if isAutomatic(cause) {
-			hold, held, ov := s.hub.holdVerdict(ctx, holdCheck{workerID: w.ID, text: req.Prompt})
-			if held {
-				if w.ID == pinnedID {
-					return DispatchResult{}, holdError(hold, w.Name)
-				}
-				earlier = append(earlier, Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: "held"})
-				continue
-			}
-			lifted[w.ID] = ov
-		}
-		onlineWorkers = append(onlineWorkers, w)
-	}
+	earlier := append([]Rejection(nil), fleet.dropped...) // machines ruled out before scoring, for the placement log
 
 	// An Orchestrator chat sends work only to its machines (SYR-FJA2T), and an issue's work
 	// only where its Run on allows (SYR-0M4QQ); from a chat about an issue, both hold. A
@@ -618,36 +595,13 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	{
 		var dropped []Rejection
 		var err error
-		onlineWorkers, dropped, err = applyScopes(workers, onlineWorkers, req.WorkerSelector,
+		onlineWorkers, dropped, err = applyScopes(fleet.all, onlineWorkers, req.WorkerSelector,
 			s.hub.chatScope(ctx), s.hub.issueScope(ctx, cmpOr(strings.TrimSpace(req.IssueID), detectIssue(req.Title, req.Prompt))))
 		if err != nil {
 			return DispatchResult{}, err
 		}
 		earlier = append(earlier, dropped...)
 	}
-
-	counts := s.hub.ActiveTaskCounts()
-	// Approved machine_slots overrides raise a machine's slot limit while they last.
-	// Directives then tighten: pause and drain drop the machine, throttle caps it.
-	onlineWorkers, slots := s.hub.applySlotOverrides(ctx, onlineWorkers)
-	beforeDirectives := onlineWorkers
-	onlineWorkers = s.hub.applyMachineDirectives(ctx, onlineWorkers)
-	earlier = append(earlier, droppedBy(beforeDirectives, onlineWorkers, "a directive (pause, drain or throttle)")...)
-	// The machine policy refuses work it rules out; work pinned to such a machine
-	// says why instead of waiting.
-	if pinnedID != "" {
-		for _, w := range onlineWorkers {
-			if w.ID == pinnedID {
-				if v, _ := s.hub.policyViolation(ctx, w, taskWork(req.IssueID), counts[w.ID], "dispatch"); v != nil {
-					return DispatchResult{}, &errPolicyRefused{machine: w.Name, v: v}
-				}
-			}
-		}
-	}
-	var lifts liftUses
-	beforePolicy := onlineWorkers
-	onlineWorkers, lifts = s.hub.applyMachinePolicy(ctx, onlineWorkers, counts, taskWork(req.IssueID), "dispatch")
-	earlier = append(earlier, droppedBy(beforePolicy, onlineWorkers, "its machine policy")...)
 	req.AccountID = strings.TrimSpace(req.AccountID)
 	requestedAgent, requestedAccount := req.Agent, req.AccountID
 	issueID := strings.TrimSpace(req.IssueID)
@@ -761,18 +715,35 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	dispatchUnit := s.hub.effectiveDispatchUnit(ctx, req.ProjectID)
 	affPlan, affFn := s.hub.epicAffinityForIssue(ctx, req.ProjectID, issueID)
 	popts.EpicAffinity = affFn
-	if issueID != "" {
-		// Account for issues already leased to each worker (agent-chat runs occupy slots
-		// outside ActiveTaskCounts) so ExplainPlacement matches scheduleDispatchableIssues.
-		for _, w := range onlineWorkers {
-			if leased, err := s.store.ListLeasedIssuesByWorker(ctx, w.ID); err == nil && len(leased) > 0 {
-				counts[w.ID] += len(leased)
+	if sessionKind != "terminal" {
+		popts = s.hub.withAccounts(ctx, popts, req.Agent, req.AccountID, automatic)
+	}
+	// The placement gate (placement_gate.go) asks the same as for the scheduler's work,
+	// as whoever dispatched it: a person's work is held only by the slot limit and the
+	// machine policy; automatic work also by holds and admission.
+	reserve := peak
+	if reserve == 0 && req.Agent != "shell" && sessionKind != "terminal" {
+		reserve = capacity.UnknownTaskPeakMB
+	}
+	gate := s.hub.newGateRun(ctx, &fleet, placementAsk{
+		automatic: automatic, work: taskWork(req.IssueID), subject: "dispatch",
+		hold: holdCheck{text: req.Prompt}, reserveMB: int(reserve),
+	})
+	popts.Gate = gate.check
+	// Work pinned to a machine that a hold or its policy refuses says why instead of
+	// waiting: those end on the user's say, not on the machine's next report.
+	if pinnedID != "" {
+		if w, found := fleet.worker(pinnedID); found {
+			v := gate.check(w)
+			if v.hold != nil {
+				return DispatchResult{}, holdError(*v.hold, w.Name)
+			}
+			if v.policy != nil {
+				return DispatchResult{}, &errPolicyRefused{machine: w.Name, v: v.policy}
 			}
 		}
 	}
-	if sessionKind != "terminal" {
-		popts = s.hub.withAccounts(ctx, popts, req.Agent, req.AccountID, isAutomatic(cause))
-	}
+	counts := fleet.occupied
 	selected, pout, ok := SelectWorkerScored(onlineWorkers, counts, req.WorkerSelector, req.Agent, permMode, popts)
 	if ok && bestOnMachineRule && routingPolicy != nil {
 		idx, _ := s.hub.loadProviderIndex(ctx)
@@ -842,7 +813,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	}
 	// Automatic work of a project at its concurrency cap waits in the queue (SYR-WZGZ6).
 	var capNote string
-	if ok && isAutomatic(cause) {
+	if ok && automatic {
 		if why, full := s.hub.projectFull(ctx, req.ProjectID); full {
 			ok, selected, capNote = false, store.Worker{}, why
 		}
@@ -1057,11 +1028,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		}
 		spawnedChat = cs
 		substituted()
-		if ov := lifted[selected.ID]; ov != nil {
-			s.hub.useOverride(ctx, *ov)
-		}
-		s.hub.placed(ctx, slots, selected.ID, counts[selected.ID])
-		s.hub.liftUsed(ctx, lifts, selected.ID)
+		gate.started(selected.ID)
 	} else if ok {
 		// A requeued task keeps the substituted agent, so its later start is this
 		// substitution's run either way.
@@ -1074,13 +1041,12 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 			}
 			s.hub.kickScheduler()
 		} else {
-			// Measure the overrides that made this placement possible.
-			if ov := lifted[selected.ID]; ov != nil {
-				s.hub.useOverride(ctx, *ov)
-			}
-			s.hub.placed(ctx, slots, selected.ID, counts[selected.ID])
-			s.hub.liftUsed(ctx, lifts, selected.ID)
+			gate.started(selected.ID)
 		}
+	} else {
+		// Left queued: a scheduler pass (after this placement lets go of the lock) asks
+		// the gate again, records why it waits and looks again when the machine reports.
+		s.hub.kickScheduler()
 	}
 
 	s.hub.broadcastFleetUpdate("task", task)

@@ -67,6 +67,21 @@ type WorkerLoad struct {
 	// Full is set when the scheduler considers the machine full (active >= max_concurrent).
 	Full      bool      `json:"full,omitzero"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	// demand is the smoothed score without the "never cooler than heavy" floor (set
+	// when demandKnown): what admission's hold band weighs. The floor shows conditions
+	// the gate checks on their own (full, RAM saturated, cooling down); fed back into
+	// the hold band it would keep a machine shut for a heartbeat or more after they end.
+	demand      float64
+	demandKnown bool
+}
+
+// holdScore is the load admission's hold band weighs.
+func (l *WorkerLoad) holdScore() float64 {
+	if l.demandKnown {
+		return l.demand
+	}
+	return l.Score
 }
 
 // RawLoad is the unsmoothed score of components and its dominant cause (syred's tray
@@ -193,7 +208,9 @@ func SmoothLoad(prev float64, hasPrev bool, raw float64, dt time.Duration) float
 
 type loadEntry struct {
 	load WorkerLoad
-	at   time.Time
+	// demand is the smoothed score without the heavy floor (WorkerLoad.demand).
+	demand float64
+	at     time.Time
 	// bucket accumulates the current 15-second history bucket (see load_history.go).
 	bucket vitalsBucket
 }
@@ -233,6 +250,7 @@ func (h *Hub) updateLoadWithHeadroom(workerID string, m *protocol.WorkerMetrics,
 	}
 	prev, had := h.load.workers[workerID]
 	score := SmoothLoad(prev.load.Score, had, raw, now.Sub(prev.at))
+	demand := math.Round(clamp01(SmoothLoad(prev.demand, had, raw, now.Sub(prev.at)))*1000) / 1000
 	if (full || ramSaturated || coolingDown) && score <= LoadHeavyAt {
 		// Unschedulable (full, RAM saturated, or cooling down after shed): never cooler than heavy.
 		score = math.Max(score, LoadHeavyAt+0.01)
@@ -240,11 +258,11 @@ func (h *Hub) updateLoadWithHeadroom(workerID string, m *protocol.WorkerMetrics,
 	score = math.Round(clamp01(score)*1000) / 1000
 	wh := WorkerLoad{
 		Score: score, Raw: math.Round(raw*1000) / 1000, Level: LoadLevel(score), Cause: cause,
-		Components: comps, Full: full, UpdatedAt: now.UTC(),
+		Components: comps, Full: full, UpdatedAt: now.UTC(), demand: demand, demandKnown: true,
 	}
 	bucket, finished := prev.bucket.add(now, m, score, cause)
 	bucket.spoolSeq = max(bucket.spoolSeq, seq)
-	h.load.workers[workerID] = loadEntry{load: wh, at: now, bucket: bucket}
+	h.load.workers[workerID] = loadEntry{load: wh, demand: demand, at: now, bucket: bucket}
 	if finished.n > 0 {
 		h.load.pending = append(h.load.pending, finished.sample(workerID))
 	}

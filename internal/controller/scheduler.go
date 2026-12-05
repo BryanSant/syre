@@ -46,8 +46,9 @@ func normalizeOSName(osName string) string {
 	}
 }
 
-// SelectWorker chooses the best online worker with available capacity matching
-// selector, cached machine facts/capabilities, agent availability, tags, and permission compatibility.
+// SelectWorker chooses the best online worker matching selector, cached machine
+// facts/capabilities, agent availability, tags, and permission compatibility. It asks
+// no placement gate: placement paths call SelectWorkerScored with one.
 func SelectWorker(
 	workers []store.Worker,
 	activeCounts map[string]int,
@@ -55,26 +56,14 @@ func SelectWorker(
 	agent string,
 	permMode store.PermissionMode,
 ) (store.Worker, bool) {
-	return SelectWorkerWithLocality(workers, activeCounts, selector, agent, permMode, nil)
+	w, _, ok := SelectWorkerScored(workers, activeCounts, selector, agent, permMode, PlacementOpts{})
+	return w, ok
 }
 
 // LocalityScoreFn scores a worker's repo checkout locality for an issue.
 // It returns (matchedRepos, hasAll, eligible): workers with eligible=false are skipped;
 // otherwise higher hasAll and matchedRepos rank ahead of utilization and disk space.
 type LocalityScoreFn func(w store.Worker) (matched int, hasAll bool, eligible bool)
-
-// SelectWorkerWithLocality is SelectWorker with optional checkout-locality preference.
-func SelectWorkerWithLocality(
-	workers []store.Worker,
-	activeCounts map[string]int,
-	selector WorkerSelector,
-	agent string,
-	permMode store.PermissionMode,
-	locality LocalityScoreFn,
-) (store.Worker, bool) {
-	w, _, ok := SelectWorkerScored(workers, activeCounts, selector, agent, permMode, PlacementOpts{Locality: locality})
-	return w, ok
-}
 
 // PlacementOpts feeds the placement scorer (SYR-YCQQ1): checkout locality, each
 // machine's headroom, and the work (its expected peak, and a seed that makes the
@@ -91,8 +80,10 @@ type PlacementOpts struct {
 	// "" when the agent has none there; why is set when every usable account is
 	// exhausted (the machine is ruled out until a reset).
 	Account func(w store.Worker) (accountID string, quota float64, known bool, why string)
-	// Admission checks deterministic pacing and watermark hysteresis (SYR-YQW8V).
-	Admission func(w store.Worker) WorkerAdmission
+	// Gate is the placement gate (placement_gate.go): may the work start on the machine
+	// now (holds, machine policy, slot limit, admission). A machine it refuses is ruled
+	// out with its reason; the slots it reports are what the scorer weighs use against.
+	Gate func(w store.Worker) gateVerdict
 	// EpicAffinity returns 0..1 when the machine is already running or recently hosted
 	// a sibling issue of the same epic (SYR-RMP1P).
 	EpicAffinity func(w store.Worker) float64
@@ -168,9 +159,10 @@ func placementWork(peakMB uint64, seed string) placement.Work {
 }
 
 // SelectWorkerScored applies the hard filters (the selector: requirements, agent,
-// slots, permission mode; locality's eligibility), then ranks the rest with the
-// placement scorer and picks one. It also returns the ranking (best first), for
-// explanations.
+// permission mode; require rules; locality's eligibility; exhausted accounts; the
+// placement gate), then ranks the rest with the placement scorer and picks one.
+// activeCounts are the machines' occupied slots (slotUse). It also returns the ranking
+// (best first), for explanations.
 func SelectWorkerScored(
 	workers []store.Worker,
 	activeCounts map[string]int,
@@ -196,7 +188,7 @@ func SelectWorkerScored(
 		out.Rejected = append(out.Rejected, Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: why})
 	}
 	for _, w := range workers {
-		if why := selectorMismatchOpts(w, activeCounts, selector, agent, permMode, opts.Admission != nil); why != "" {
+		if why := selectorMismatch(w, selector, agent, permMode); why != "" {
 			reject(w, why)
 			continue
 		}
@@ -245,19 +237,13 @@ func SelectWorkerScored(
 			}
 			c.Account, c.Quota, c.QuotaKnown = acct, quota, known
 		}
-		if opts.Admission != nil {
-			adm := opts.Admission(w)
-			if adm.EffectiveMax > 0 {
-				c.Slots = adm.EffectiveMax
-			}
-			if adm.State != "" && adm.State != AdmissionAccepting {
-				why := adm.Reason
-				if why == "" {
-					why = "admission state: " + adm.State
-				}
-				reject(w, why)
+		if opts.Gate != nil {
+			v := opts.Gate(w)
+			if v.reason != "" {
+				reject(w, v.reason)
 				continue
 			}
+			c.Slots = v.slots
 		}
 		byID[w.ID] = w
 		cands = append(cands, c)
@@ -272,44 +258,24 @@ func SelectWorkerScored(
 
 func workerMatchesSelector(
 	w store.Worker,
-	activeCounts map[string]int,
 	selector WorkerSelector,
 	agent string,
 	permMode store.PermissionMode,
 ) bool {
-	return selectorMismatch(w, activeCounts, selector, agent, permMode) == ""
+	return selectorMismatch(w, selector, agent, permMode) == ""
 }
 
-// selectorMismatch is why w can't take the work ("" when it can).
+// selectorMismatch is why w can't run the work ("" when it can): it is offline, or it
+// does not meet the selector, have the agent, or allow the permission mode. Whether it
+// may take the work now is the placement gate's answer.
 func selectorMismatch(
 	w store.Worker,
-	activeCounts map[string]int,
 	selector WorkerSelector,
 	agent string,
 	permMode store.PermissionMode,
-) string {
-	return selectorMismatchOpts(w, activeCounts, selector, agent, permMode, false)
-}
-
-func selectorMismatchOpts(
-	w store.Worker,
-	activeCounts map[string]int,
-	selector WorkerSelector,
-	agent string,
-	permMode store.PermissionMode,
-	skipStaticSlots bool,
 ) string {
 	if w.Status != "online" {
 		return "offline"
-	}
-	if !skipStaticSlots {
-		maxC := w.MaxConcurrent
-		if maxC <= 0 {
-			maxC = 1
-		}
-		if activeCounts[w.ID] >= maxC {
-			return "every slot is busy"
-		}
 	}
 	if selector.WorkerID != "" && w.ID != selector.WorkerID {
 		return "another machine was asked for"

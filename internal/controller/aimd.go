@@ -142,7 +142,7 @@ func (a *aimdTracker) onHeartbeat(workerID string, active, hardCap int, load *Wo
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	e := a.ensureLocked(workerID, hardCap)
-	healthy := !coolingDown && (load == nil || load.Score < HoldLoadThreshold)
+	healthy := !coolingDown && (load == nil || load.holdScore() < HoldLoadThreshold)
 	if !healthy {
 		e.cleanSince = time.Time{}
 		return e.effectiveMax

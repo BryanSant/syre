@@ -870,7 +870,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 			}
 		}
 		if hasWorkerSelectorConstraints(req.WorkerSelector) {
-			if why := selectorMismatchOpts(w, nil, req.WorkerSelector, "", "", true); why != "" {
+			if why := selectorMismatch(w, req.WorkerSelector, "", ""); why != "" {
 				return StageRoutingResult{
 					Decision: RoutingDecision{
 						Matched:      true,
@@ -902,7 +902,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 		}
 		matching := make([]store.Worker, 0, len(workers))
 		for _, w := range workers {
-			if selectorMismatchOpts(w, nil, req.WorkerSelector, "", "", true) == "" {
+			if selectorMismatch(w, req.WorkerSelector, "", "") == "" {
 				matching = append(matching, w)
 			}
 		}
@@ -919,7 +919,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 				},
 			}
 		}
-		counts := h.ActiveTaskCounts()
+		counts := h.slotUse(ctx)
 		if rule.Strategy == store.RoutingStrategyBestOnMachine {
 			w, _, ok := SelectWorkerScored(matching, counts, req.WorkerSelector, "", "", PlacementOpts{})
 			if !ok {

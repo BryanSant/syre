@@ -386,9 +386,11 @@ func scenarioOOMMigratePin(t *testing.T, e *evalScenario) {
 	f2 := newEvalFleet(t, rig.dbPath)
 	// The same machines come back (synthetic now: what matters is the hub's memory), on
 	// the real syreds' OS and arch, so their classes are the ones the rule names. small
-	// has more memory free than big now: by score alone the work would go there.
+	// has more memory free than big now: by score alone the work would go there. big still
+	// has room for the run (below the launch reserve the admission gate would hold it, and
+	// a rule never beats that).
 	f2.add(evalProfile{ID: rig.a, Name: "small", OS: runtime.GOOS, Arch: runtime.GOARCH, RAMMB: 8192, FreeMB: 7000})
-	f2.add(evalProfile{ID: rig.b, Name: "big", OS: runtime.GOOS, Arch: runtime.GOARCH, RAMMB: 65536, FreeMB: 3000})
+	f2.add(evalProfile{ID: rig.b, Name: "big", OS: runtime.GOOS, Arch: runtime.GOARCH, RAMMB: 65536, FreeMB: 6500})
 	c2 := f2.newOrchestrator()
 	checkSkill(r2, c2)
 	r2.Check("a fresh orchestrator context (new chat, new MCP session)", 1, c2.Chat.ID != c.Chat.ID, "chat %s after %s", c2.Chat.SID, c.Chat.SID)

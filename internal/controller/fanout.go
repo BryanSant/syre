@@ -64,7 +64,6 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 	if err != nil {
 		return FanOutResult{}, err
 	}
-	counts := s.hub.ActiveTaskCounts()
 	automatic := isAutomatic(causeFrom(ctx))
 	if automatic && kind == "agent_sweep" && s.hub.fleetPaused(ctx) {
 		return FanOutResult{}, errFleetPaused
@@ -99,7 +98,9 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 		if kind == "agent_sweep" {
 			agentReq = req.Agent
 		}
-		if workerMatchesSelector(w, counts, req.WorkerSelector, agentReq, permMode) {
+		// Whether each machine may take its task now is the placement gate's answer
+		// when the task is dispatched to it (DispatchTask): a full one queues it.
+		if workerMatchesSelector(w, req.WorkerSelector, agentReq, permMode) {
 			targets = append(targets, w)
 		}
 	}

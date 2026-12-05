@@ -1233,7 +1233,12 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 			if cs.IssueID != "" {
 				work = protocol.WorkIssue
 			}
-			v, by := h.policyViolation(ctx, w, work, h.ActiveTaskCounts()[w.ID], chatSubject(cs.ID))
+			// The sessions it hosts besides this chat's own task (already stored, and
+			// admitted by the placement gate when placement started it).
+			hosted := h.slotHolders(ctx)[w.ID]
+			delete(hosted, cs.TaskID)
+			automatic := work == protocol.WorkIssue || isAutomatic(causeFrom(ctx))
+			v, by := h.policyViolation(ctx, w, work, len(hosted), chatSubject(cs.ID), automatic)
 			if v != nil {
 				e := protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: fmt.Sprintf("%s: %s", w.Name, v.Message), Retryable: true}
 				h.hubError(ctx, cs.ID, e)

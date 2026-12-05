@@ -631,7 +631,7 @@ func (s *Server) handleSetWorkerDefaultShell(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	view := toWorkerView(wk, s.hub.ActiveTaskCounts()[wk.ID], s.hub.WorkerMetrics(wk.ID))
+	view := toWorkerView(wk, s.hub.slotUse(r.Context())[wk.ID], s.hub.WorkerMetrics(wk.ID))
 	if view.Status == "online" && !s.hub.IsWorkerConnected(wk.ID) {
 		view.Status = "offline"
 	}
@@ -660,7 +660,7 @@ func (s *Server) handleSetWorkerAgentsUseGitBash(w http.ResponseWriter, r *http.
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	view := toWorkerView(wk, s.hub.ActiveTaskCounts()[wk.ID], s.hub.WorkerMetrics(wk.ID))
+	view := toWorkerView(wk, s.hub.slotUse(r.Context())[wk.ID], s.hub.WorkerMetrics(wk.ID))
 	if view.Status == "online" && !s.hub.IsWorkerConnected(wk.ID) {
 		view.Status = "offline"
 	}

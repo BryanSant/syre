@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -100,8 +99,8 @@ func (h *Hub) withWakeLock(item any) any {
 				if v.Status == "online" {
 					v.Load = h.workerLoad(v.ID)
 					v.Headroom = h.workerHeadroom(context.Background(), w)
-					adm := h.workerAdmission(context.Background(), w, v.ActiveTasks, capacity.UnknownTaskPeakMB)
-					v.Admission = &adm
+					active, adm := h.machineAdmission(context.Background(), w)
+					v.ActiveTasks, v.Admission = active, &adm
 				}
 				return
 			}
@@ -222,11 +221,7 @@ func (h *Hub) broadcastWorkerView(ctx context.Context, workerID string) {
 	h.mu.RLock()
 	wc := h.workers[workerID]
 	h.mu.RUnlock()
-	active := 0
-	if wc != nil {
-		active = wc.activeCount()
-	}
-	view := toWorkerView(w, active, h.WorkerMetrics(workerID))
+	view := toWorkerView(w, h.slotUse(ctx)[workerID], h.WorkerMetrics(workerID))
 	if view.Status == "online" && wc == nil {
 		view.Status = "offline"
 	}

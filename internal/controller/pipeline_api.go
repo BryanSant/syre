@@ -1,11 +1,13 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -181,7 +183,6 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 	routingCounts := h.activeRoutingCounts(ctx)
 	fleetPaused := h.fleetPaused(ctx)
 	globalAutopilot := h.autopilotGlobal(ctx)
-	now := time.Now().UTC()
 
 	ordered := orderDispatchableIssues(candidates, projIssues, func(pid string) string {
 		if p, ok := projByID[pid]; ok {
@@ -190,16 +191,10 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 		return fleetUnit
 	})
 
-	// Snapshot active workers for placement preview.
-	workers, counts, _, hasWorkers := h.schedulableWorkers(ctx)
-	if hasWorkers {
-		workers, _ = h.applyMachinePolicy(ctx, workers, counts, protocol.WorkIssue, "issues")
-		for _, w := range workers {
-			if leased, err := h.store.ListLeasedIssuesByWorker(ctx, w.ID); err == nil && len(leased) > 0 {
-				counts[w.ID] += len(leased)
-			}
-		}
-	}
+	// The fleet as the issue scheduler sees it; the preview asks the same placement gate
+	// (placement_gate.go), as a dry run (no policy block counters).
+	fleet, _ := h.placementFleet(ctx)
+	gctx := withDryRun(ctx)
 
 	idx, _ := h.loadProviderIndex(ctx)
 	passEpicWorkers := map[string]string{}
@@ -321,16 +316,7 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 		holdText := strings.TrimSpace(tk.Title + "\n" + tk.Body)
 		sel := h.issueWorkerSelector(ctx, tk)
 
-		eligible := make([]store.Worker, 0, len(workers))
-		for _, w := range workers {
-			if h.shedCooldown.active(w.ID, now) {
-				continue
-			}
-			if _, held, _ := h.holdVerdict(ctx, holdCheck{workerID: w.ID, text: holdText}); !held {
-				eligible = append(eligible, w)
-			}
-		}
-		eligible, _ = filterScope(eligible, h.issueScope(ctx, tk.ID))
+		eligible, _ := filterScope(fleet.workers, h.issueScope(ctx, tk.ID))
 
 		if bestOnMachineRule {
 			eligible = filterProviderWorkers(eligible, "", idx)
@@ -370,8 +356,13 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 		affPlan, affFn := h.epicAffinityForIssueWithIssues(ctx, tk.ProjectID, tk.ID, projIssues[tk.ProjectID], passEpicWorkers)
 		popts := h.withAccounts(ctx, h.placementOpts(ctx, scope, peak, tk.ID, localityFn), agent, accountID, true)
 		popts.EpicAffinity = affFn
+		popts.Gate = h.newGateRun(gctx, &fleet, placementAsk{
+			automatic: true, work: protocol.WorkIssue, subject: "issues",
+			hold: holdCheck{text: holdText}, reserveMB: int(cmp.Or(peak, capacity.UnknownTaskPeakMB)),
+		}).check
 
-		if w, _, ok := SelectWorkerScored(eligible, counts, sel, agent, permMode, popts); ok {
+		w, pout, ok := SelectWorkerScored(eligible, fleet.occupied, sel, agent, permMode, popts)
+		if ok {
 			item.PredictedMachine = w.Name
 			item.PredictedMachineID = w.ID
 			item.PredictedOS = w.OS
@@ -419,6 +410,7 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 			}
 		} else if item.WaitReason == "" {
 			item.WaitReason = "no_eligible_machine"
+			item.WaitDetail = rejectionSummary(pout.Rejected)
 		}
 
 		// 4. Pause status if not already held or waiting for reset.

@@ -26,7 +26,11 @@ import (
 func schedSessions(t *testing.T, cs *chatServer) (direct, remote *mcp.ClientSession) {
 	t.Helper()
 	direct = connectInMemoryMCP(t, NewMCPServer(cs.svc, "test"))
-	remote = connectInMemoryMCP(t, NewMCPServer(NewRemoteFleetClient(cs.ts.URL, ""), "test"))
+	// The remote surface is what syre mcp serves: its REST calls say they come from an
+	// MCP client (an agent, as the direct surface's calls are automatic work).
+	rc := NewRemoteFleetClient(cs.ts.URL, "")
+	rc.Source = auditSourceMCP
+	remote = connectInMemoryMCP(t, NewMCPServer(rc, "test"))
 	return direct, remote
 }
 
@@ -194,8 +198,11 @@ func TestSchedulingSurfaceMatchesOverRESTAndMCP(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &mw); err != nil || len(mw.Results) != 1 {
 		t.Fatalf("explain: %s %v", out, err)
 	}
-	if mw.Results[0].WorkerID != "w-z-big" || len(mw.Results[0].Detail.Ranked) != 2 {
-		t.Fatalf("explain: %+v", mw.Results[0])
+	// The Orchestrator's work is automatic: the small machine, whose headroom cannot fit
+	// the work's 6000 MB peak, is held by admission (not ranked last).
+	if r := mw.Results[0]; r.WorkerID != "w-z-big" || len(r.Detail.Ranked) != 1 || len(r.Detail.Rejected) != 1 ||
+		r.Detail.Rejected[0].WorkerID != "w-a-small" || !strings.Contains(r.Detail.Rejected[0].Reason, "holding: RAM headroom") {
+		t.Fatalf("explain: %+v", r)
 	}
 	if tasks, _ := cs.st.ListTasks(t.Context(), "", "", 10); len(tasks) != 2 {
 		t.Fatalf("explain created tasks: %d", len(tasks))

@@ -36,7 +36,7 @@ func TestWorkerFactsDuringDispatchRace(t *testing.T) {
 	}()
 	wg.Wait()
 	waitFor(t, 5*time.Second, "all dispatches tracked", func() bool {
-		return th.h.ActiveTaskCounts()["w-race"] == n
+		return th.h.ptyTaskCounts()["w-race"] == n
 	})
 	fw.drain(protocol.MsgTaskStart, 100*time.Millisecond)
 }

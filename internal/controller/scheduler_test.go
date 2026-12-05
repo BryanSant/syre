@@ -83,12 +83,8 @@ func TestSelectWorkerCapabilitiesAndIsolation(t *testing.T) {
 	if !ok || w.ID != "w-podman-1" {
 		t.Fatalf("expected lower utilization w-podman-1, got %+v ok=%v", w, ok)
 	}
-
-	// Capacity full -> returns false (task should queue).
-	countsFull := map[string]int{"w-podman-1": 4, "w-podman-2": 2}
-	if _, ok := SelectWorker(workers, countsFull, WorkerSelector{OS: "linux"}, "claude", store.PermissionFullAccess); ok {
-		t.Fatal("expected no worker when all matching workers are at max_concurrent")
-	}
+	// Whether a full machine may take the work is the placement gate's answer
+	// (TestPlacementGateSameDecisionOnEveryPath), not the selector's.
 }
 
 func TestSelectWorkerFactAwareRouting(t *testing.T) {

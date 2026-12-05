@@ -175,6 +175,11 @@ func (h *Hub) setTaskStatus(ctx context.Context, id, status, summary, gitJSON st
 			if !h.finishOrchestratorIssueTask(ctx, t) {
 				h.pulseTaskTransition(ctx, t)
 			}
+			// A chat-backed task frees its machine slot (slotUse) without a task.status
+			// from the daemon, which kicks the scheduler for PTY tasks.
+			if isChatTask(t) {
+				h.kickScheduler()
+			}
 		}
 		h.notifyTaskDone(t)
 	} else if prev != status && t.Status == protocol.TaskStatusWaitingInput {

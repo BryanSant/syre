@@ -25,9 +25,16 @@ func TestLocalityPreferredUntilSaturated(t *testing.T) {
 		return 0, false, true // the repo has a remote: others can clone it
 	}
 	counts := map[string]int{}
+	// The placement gate's slot limit, alone.
+	slots := func(w store.Worker) gateVerdict {
+		if counts[w.ID] >= w.MaxConcurrent {
+			return gateVerdict{reason: "every slot is busy"}
+		}
+		return gateVerdict{slots: w.MaxConcurrent}
+	}
 	var got []string
 	for range 6 {
-		w, ok := SelectWorkerWithLocality(workers, counts, WorkerSelector{}, "mock", "", locality)
+		w, _, ok := SelectWorkerScored(workers, counts, WorkerSelector{}, "mock", "", PlacementOpts{Locality: locality, Gate: slots})
 		if !ok {
 			got = append(got, "-")
 			continue

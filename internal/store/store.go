@@ -821,6 +821,10 @@ type Store interface {
 	// ListTasksPendingWorktreeCleanup returns issue-backed tasks with provisioned worktrees
 	// that have not yet been cleaned up.
 	ListTasksPendingWorktreeCleanup(ctx context.Context, limit int) ([]Task, error)
+	// ListChatSlotHolders returns, per machine, the ids of the tasks that hold one of its
+	// slots without a PTY there: chat-backed tasks (mode "chat") that have not ended, and
+	// the lease tasks of issues leased to it and still running or awaiting a decision.
+	ListChatSlotHolders(ctx context.Context) (map[string][]string, error)
 	// UpdateTaskStatus sets the status (and summary, git summary, exit code when given)
 	// with the cause of the transition, and returns the previous status.
 	UpdateTaskStatus(ctx context.Context, id, status, summary, gitSummaryJSON string, exitCode *int, cause Cause) (string, error)

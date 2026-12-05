@@ -170,8 +170,11 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 		t.Fatalf("buildChatOpen default UseGitBash = %v (err=%v), want true", openOn.UseGitBash, err)
 	}
 
+	// The sessions below are a person's (userCtx): the slot limit holds them, not the
+	// AIMD ceiling automatic work starts under (this machine's hardware allows 2 at first).
+
 	// Agent session receives UseGitBash=true by default.
-	_, err = th.svc.DispatchTask(ctx, DispatchRequest{
+	_, err = th.svc.DispatchTask(userCtx(), DispatchRequest{
 		WorkerSelector: WorkerSelector{WorkerID: "w-win-gb"},
 		SessionKind:    "chat",
 		Agent:          "claude",
@@ -189,7 +192,7 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 	}
 
 	// Terminal session does not set UseGitBash.
-	_, err = th.svc.DispatchTask(ctx, DispatchRequest{
+	_, err = th.svc.DispatchTask(userCtx(), DispatchRequest{
 		WorkerSelector: WorkerSelector{WorkerID: "w-win-gb"},
 		SessionKind:    "terminal",
 		Agent:          "shell",
@@ -231,7 +234,7 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 	}
 
 	// Subsequent agent dispatch receives UseGitBash=false.
-	_, err = th.svc.DispatchTask(ctx, DispatchRequest{
+	_, err = th.svc.DispatchTask(userCtx(), DispatchRequest{
 		WorkerSelector: WorkerSelector{WorkerID: "w-win-gb"},
 		SessionKind:    "chat",
 		Agent:          "claude",

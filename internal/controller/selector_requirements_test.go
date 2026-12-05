@@ -86,13 +86,13 @@ func TestInteractiveRoleGatesAutomaticWorkOnly(t *testing.T) {
 	th.h.mu.Lock()
 	th.h.workerMetrics["w1"] = &protocol.WorkerMetrics{MemTotalMB: 16384, MemUsedMB: 4000, Load: &protocol.MachineLoad{UserIdleS: &idle}}
 	th.h.mu.Unlock()
-	if v, _ := th.h.policyViolation(ctx, w, protocol.WorkIssue, 0, "t"); v == nil {
+	if v, _ := th.h.policyViolation(ctx, w, protocol.WorkIssue, 0, "t", true); v == nil {
 		t.Fatal("an issue run was admitted while the user types")
 	}
-	if v, _ := th.h.policyViolation(orchestratorCtx("orch"), w, protocol.WorkTask, 0, "t"); v == nil {
+	if v, _ := th.h.policyViolation(orchestratorCtx("orch"), w, protocol.WorkTask, 0, "t", isAutomatic(causeFrom(orchestratorCtx("orch")))); v == nil {
 		t.Fatal("the orchestrator's task was admitted while the user types")
 	}
-	if v, _ := th.h.policyViolation(userCtx(), w, protocol.WorkTask, 0, "t"); v != nil {
+	if v, _ := th.h.policyViolation(userCtx(), w, protocol.WorkTask, 0, "t", isAutomatic(causeFrom(userCtx()))); v != nil {
 		t.Fatalf("the user's own task was held: %v", v)
 	}
 }

@@ -66,16 +66,19 @@ func TestQueuedTaskWithoutStartSpecIsSkipped(t *testing.T) {
 func TestSchedulePendingConcurrentRunsNeverDoubleDispatch(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
-	// The biggest machine the hardware cap allows (MaxDerivedHardCap); its AIMD ceiling
-	// is what one machine admits, so the passes race over more work than it takes.
+	// The biggest machine the hardware cap allows (MaxDerivedHardCap), with more slots
+	// configured than that: its AIMD ceiling is what one machine admits, so the passes
+	// race over more work than it takes.
 	info := testWorkerInfo("w-big", "big")
 	info.Facts = &protocol.MachineFacts{OSName: "linux", CPUCores: 64, RAMTotalMB: 512 * 1024}
+	info.MaxConcurrent = 2 * MaxDerivedHardCap
 	fw := th.connectWorker(t, info, nil, "w-big")
 	w, err := th.st.GetWorker(context.Background(), "w-big")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ceiling, _ := th.h.workerConcurrencyLimits(w)
+	_, adm := th.h.machineAdmission(context.Background(), w)
+	ceiling := adm.EffectiveMax
 
 	const n = 25
 	for i := 0; i < n; i++ {
@@ -233,8 +236,8 @@ func TestFailedDispatchRevertsToQueued(t *testing.T) {
 	if pinned.Status != protocol.TaskStatusQueued || pinned.WorkerID != "w-stuck" {
 		t.Fatalf("pinned task should be queued and keep its worker, got status=%s worker=%q", pinned.Status, pinned.WorkerID)
 	}
-	if n := len(th.h.ActiveTaskCounts()); n != 1 || th.h.ActiveTaskCounts()["w-stuck"] != 0 {
-		t.Fatalf("failed sends must not count as active: %v", th.h.ActiveTaskCounts())
+	if n := len(th.h.ptyTaskCounts()); n != 1 || th.h.ptyTaskCounts()["w-stuck"] != 0 {
+		t.Fatalf("failed sends must not count as active: %v", th.h.ptyTaskCounts())
 	}
 	th.h.mu.RLock()
 	defer th.h.mu.RUnlock()

@@ -845,7 +845,7 @@ func (b busyCount) idle() bool { return b.chats == 0 && b.tasks == 0 && b.jobs =
 // jobs an update would interrupt.
 func (u *updateMgr) busyByWorker(ctx context.Context) map[string]busyCount {
 	out := map[string]busyCount{}
-	for id, n := range u.h.ActiveTaskCounts() {
+	for id, n := range u.h.ptyTaskCounts() {
 		b := out[id]
 		b.tasks = n
 		out[id] = b

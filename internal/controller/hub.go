@@ -283,10 +283,13 @@ type Hub struct {
 	activity  activityState
 	load      loadState
 	admission admissionTracker
-	aimd      aimdTracker
-	metrics   metricHistory
-	blocks    blockLog
-	recent    recentActions
+	// waiting remembers why the scheduler last left each task or issue waiting
+	// (placement_gate.go: noteWaiting).
+	waiting waitLog
+	aimd    aimdTracker
+	metrics metricHistory
+	blocks  blockLog
+	recent  recentActions
 	// transcripts are observed sessions' transcripts being viewed (memory only).
 	transcripts   transcriptCache
 	pendingAdopts pendingAdoptState
@@ -546,8 +549,10 @@ func (h *Hub) goBackground(fn func(ctx context.Context)) bool {
 	return true
 }
 
-// ActiveTaskCounts returns a map of workerID -> current active task count.
-func (h *Hub) ActiveTaskCounts() map[string]int {
+// ptyTaskCounts returns, per connected machine, the PTY tasks it runs (its heartbeat's
+// active tasks and the tasks sent to it since). What occupies a machine's slots is
+// slotUse (placement_gate.go), which counts chat-backed work too.
+func (h *Hub) ptyTaskCounts() map[string]int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	counts := make(map[string]int, len(h.workers))

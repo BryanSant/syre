@@ -647,11 +647,7 @@ func (h *Hub) broadcastWorker(ctx context.Context, workerID string) {
 	if err != nil {
 		return
 	}
-	active := 0
-	if wc := h.workerConnFor(workerID); wc != nil {
-		active = wc.activeCount()
-	}
-	h.broadcastFleetUpdate("worker", toWorkerView(w, active, h.WorkerMetrics(workerID)))
+	h.broadcastFleetUpdate("worker", toWorkerView(w, h.slotUse(ctx)[workerID], h.WorkerMetrics(workerID)))
 }
 
 // machineSessions lists a machine's live managed tasks and agent chats.

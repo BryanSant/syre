@@ -36,6 +36,11 @@ func newTestDaemon(t *testing.T, cfg config.WorkerConfig, reg *drivers.Registry,
 	d := worker.NewDaemon(cfg, reg, logger)
 	// Fixed facts: a test run never probes (or waits on) the host's tools.
 	d.Prober = worker.StaticProber(protocol.MachineFacts{OSName: runtime.GOOS, CPUCores: runtime.NumCPU(), RAMTotalMB: 16384})
+	// Fixed vitals to match: an idle 16 GiB machine, whatever the host is doing, so the
+	// hub's admission (RAM and load hold bands) never depends on the machine running it.
+	d.Vitals = func(m *protocol.WorkerMetrics) {
+		m.CPUPercent, m.LoadAvg, m.MemTotalMB, m.MemUsedMB, m.SwapUsedMB = 5, 0.1, 16384, 2048, 0
+	}
 	return d
 }
 

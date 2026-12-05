@@ -193,7 +193,9 @@ func TestIssueShedRequeuesEndToEnd(t *testing.T) {
 	shedAs := func(bystander bool, wantCount int) {
 		cs.h.SchedulePending(ctx)
 		var chatID string
-		waitFor(t, 15*time.Second, "issue running a turn", func() bool {
+		// After a shed the issue waits out the cooldown, then the admission hold band
+		// until the machine's (real) memory load cools: an issue run is automatic work.
+		waitFor(t, 60*time.Second, "issue running a turn", func() bool {
 			chatID = runningChat()
 			return chatID != ""
 		})

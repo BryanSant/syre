@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
-	"slices"
 	"strings"
 	"time"
 
@@ -64,17 +63,17 @@ func (h *Hub) policyState(w store.Worker, work string, hosted int) policy.State 
 }
 
 // policyViolation is the rule w's policy would refuse new work of class work for
-// (nil: admitted), with the rules approved overrides lifted. A refusal is counted for
-// the policy report under subject. The override returned let the work through: it
-// counts as used once the work is placed.
-func (h *Hub) policyViolation(ctx context.Context, w store.Worker, work string, hosted int, subject string) (*policy.Violation, *store.Override) {
+// (nil: admitted), with the rules approved overrides lifted. automatic marks work no
+// person started now (placementAsk). A refusal is counted for the policy report under
+// subject. The override returned let the work through: it counts as used once the work
+// is placed.
+func (h *Hub) policyViolation(ctx context.Context, w store.Worker, work string, hosted int, subject string, automatic bool) (*policy.Violation, *store.Override) {
 	p := workerPolicy(w)
 	if p == nil {
 		return nil, nil
 	}
 	st := h.policyState(w, work, hosted)
-	// Issue runs are the scheduler's; other work is automatic unless a person started it.
-	st.Automatic = work == protocol.WorkIssue || isAutomatic(causeFrom(ctx))
+	st.Automatic = automatic
 	v := policy.Check(p, st)
 	if v == nil {
 		return nil, nil
@@ -92,44 +91,6 @@ func (h *Hub) policyViolation(ctx context.Context, w store.Worker, work string, 
 		h.noteBlock(w.ID, v.Rule, subject, v.Message)
 	}
 	return v, nil
-}
-
-// liftUses maps a machine to the override that admitted work there.
-type liftUses map[string]store.Override
-
-// used counts the override that let work onto workerID, once the work is placed.
-func (h *Hub) liftUsed(ctx context.Context, uses liftUses, workerID string) {
-	if o, ok := uses[workerID]; ok {
-		h.useOverride(ctx, o)
-	}
-}
-
-// applyMachinePolicy drops the machines whose policy refuses new work of class work now
-// (subject names it for the block counters) and caps the others' slots at their max
-// sessions.
-func (h *Hub) applyMachinePolicy(ctx context.Context, workers []store.Worker, counts map[string]int, work, subject string) ([]store.Worker, liftUses) {
-	out := workers[:0:0]
-	uses := liftUses{}
-	for _, w := range workers {
-		p := workerPolicy(w)
-		if p == nil {
-			out = append(out, w)
-			continue
-		}
-		v, by := h.policyViolation(ctx, w, work, counts[w.ID], subject)
-		if v != nil {
-			continue
-		}
-		if by != nil {
-			uses[w.ID] = *by
-		}
-		lifted := by != nil && slices.Contains(by.Rules, policy.RuleMaxSessions)
-		if p.MaxSessions > 0 && !lifted && (w.MaxConcurrent <= 0 || p.MaxSessions < w.MaxConcurrent) {
-			w.MaxConcurrent = p.MaxSessions
-		}
-		out = append(out, w)
-	}
-	return out, uses
 }
 
 // taskWork is a task's work class.
@@ -267,7 +228,7 @@ func (h *Hub) afterPolicyChanged(ctx context.Context, wk store.Worker, prev, nex
 	})
 	h.pushMachineDirectives(ctx, wk.ID)
 	if updated, err := h.store.GetWorker(ctx, wk.ID); err == nil {
-		view := toWorkerView(updated, h.ActiveTaskCounts()[wk.ID], h.WorkerMetrics(wk.ID))
+		view := toWorkerView(updated, h.slotUse(ctx)[wk.ID], h.WorkerMetrics(wk.ID))
 		if view.Status == "online" && !h.IsWorkerConnected(wk.ID) {
 			view.Status = "offline"
 		}

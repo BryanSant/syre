@@ -2,6 +2,7 @@ package controller
 
 import (
 	"encoding/json/v2"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,8 +86,20 @@ func TestPlacementRulesBeatScoresNeverPolicy(t *testing.T) {
 			Detail   PlacementDetail `json:"detail"`
 		} `json:"entries"`
 	}
-	if code != 200 || json.Unmarshal(raw, &log) != nil || len(log.Entries) != 4 {
+	if code != 200 || json.Unmarshal(raw, &log) != nil {
 		t.Fatalf("log: %d %s", code, raw)
+	}
+	// The scheduler's notes of why the queued task waits are not placements.
+	log.Entries = slices.DeleteFunc(log.Entries, func(e struct {
+		Subject  string          `json:"subject"`
+		Decider  string          `json:"decider"`
+		WorkerID string          `json:"worker_id"`
+		Detail   PlacementDetail `json:"detail"`
+	}) bool {
+		return e.Decider == "scheduler" && e.WorkerID == ""
+	})
+	if len(log.Entries) != 4 {
+		t.Fatalf("log: %s", raw)
 	}
 	newest := log.Entries[0]
 	if newest.Decider != "user" || newest.WorkerID != "" || !strings.HasPrefix(newest.Subject, "task:") {

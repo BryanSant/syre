@@ -266,12 +266,14 @@ heartbeat metrics (`internal/controller/load.go`):
 | `cpu` | max(CPU% / 100, load average / cores) |
 | `mem` | memory pressure: used/total mapped from 30 % → 0 to 95 % → 1; swap in use above 80 % used adds half the swap share |
 | `gpu` | GPU utilization / 100, where known (macOS `ioreg` IOAccelerator statistics, `nvidia-smi` on Linux) |
-| `slots` | active tasks / max_concurrent (the scheduler's limit; ≤ 0 counts as 1, as in the scheduler) |
+| `slots` | slots in use (every live task, PTY or chat-backed: [autopilot.md](autopilot.md#placement-slots-and-admission)) / the machine's AIMD ceiling for automatic work (its configured slot limit is the placement gate's own check) |
 
 Raw score = the maximum component; `cause` = that component. The score is an EWMA with a 30 s
 time constant (α = 1 − e^(−Δt/30 s) per heartbeat), so a 10 s spike stays light and a minute at
-full load is heavy. **A machine the scheduler considers full (active ≥ max_concurrent) is shown heavy
-immediately** (`full: true`, cause `slots`). Levels: **light < 0.4, medium 0.4–0.75, heavy > 0.75**.
+full load is heavy. **A machine at its AIMD ceiling is shown heavy immediately** (`full: true`,
+cause `slots`), as is one whose RAM is saturated or that is cooling down after a shed. That floor
+is for display: admission's hold band weighs the smoothed score without it, since the gate checks
+those conditions itself. Levels: **light < 0.4, medium 0.4–0.75, heavy > 0.75**.
 
 Exposed as `Worker.load` (`score`, `raw`, `level`, `cause`, `components`, `full`, `updated_at`)
 in worker updates and `GET /api/fleet`, and as `FleetStore.loadByWorker` (online workers only).

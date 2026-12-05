@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -245,9 +247,10 @@ func (h *Hub) issueWorkerSelector(ctx context.Context, tk store.Issue) WorkerSel
 	return sel
 }
 
-// scheduleDispatchableIssues runs at the end of each scheduler pass, after queued tasks.
+// scheduleDispatchableIssues runs at the end of each scheduler pass, after queued tasks;
+// the gate refusals of issues it leaves waiting are added to waits.
 // Precedence: fleet paused > project paused/directive > global/project play.
-func (h *Hub) scheduleDispatchableIssues(ctx context.Context) {
+func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placementWait) {
 	if h.fleetPaused(ctx) {
 		return
 	}
@@ -274,15 +277,11 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context) {
 		return
 	}
 
-	// Snapshot connected workers after reading autopilot/issue state so an in-flight
-	// scheduler pass kicked before a newer worker registered cannot pair a stale worker
-	// snapshot with freshly enabled autopilot or newly ready issues.
-	workers, counts, slots, ok := h.schedulableWorkers(ctx)
-	if !ok {
-		return
-	}
-	workers, issueLifts := h.applyMachinePolicy(ctx, workers, counts, protocol.WorkIssue, "issues")
-	if len(workers) == 0 {
+	// Snapshot the fleet after reading autopilot/issue state so an in-flight scheduler
+	// pass kicked before a newer worker registered cannot pair a stale worker snapshot
+	// with freshly enabled autopilot or newly ready issues.
+	fleet, err := h.placementFleet(ctx)
+	if err != nil || len(fleet.workers) == 0 {
 		return
 	}
 
@@ -319,14 +318,6 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context) {
 		return fleetUnit
 	})
 	passEpicWorkers := map[string]string{}
-
-	// Account for issues already leased to each worker (their runs are agent chats,
-	// not PTY tasks in ActiveTaskCounts).
-	for _, w := range workers {
-		if leased, err := h.store.ListLeasedIssuesByWorker(ctx, w.ID); err == nil && len(leased) > 0 {
-			counts[w.ID] += len(leased)
-		}
-	}
 
 	caps := h.loadProjectCaps(ctx)
 	for _, tk := range issues {
@@ -420,24 +411,18 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context) {
 			model = defaultModel
 		}
 
-		// Filter workers through holds (machine holds and resource holds matching issue text).
-		eligible := make([]store.Worker, 0, len(workers))
-		lifted := map[string]*store.Override{}
-		for _, w := range workers {
-			if h.shedCooldown.active(w.ID, time.Now()) {
-				continue // recovering from a guardrails shed
-			}
-			if _, held, ov := h.holdVerdict(ctx, holdCheck{workerID: w.ID, text: holdText}); !held {
-				eligible = append(eligible, w)
-				lifted[w.ID] = ov
-			}
-		}
+		eligible := fleet.workers
 
 		// Locality preference: prefer machines with checkouts of all bound repos; machines
 		// without a checkout are still eligible only if the missing repo has remote_url set.
 		// The scorer weighs it against the headroom: a machine that can't fit the work's
 		// expected peak is a last resort, checkout or not (SYR-WCH0N, SYR-YCQQ1).
 		peak := h.expectedPeak(ctx, h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID}), "")
+		// An issue run is the scheduler's own work: automatic (holds and admission apply).
+		gate := h.newGateRun(ctx, &fleet, placementAsk{
+			automatic: true, work: protocol.WorkIssue, subject: "issues",
+			hold: holdCheck{text: holdText}, reserveMB: int(cmp.Or(peak, capacity.UnknownTaskPeakMB)),
+		})
 		localityFn := func(w store.Worker) (int, bool, bool) {
 			matched := 0
 			for _, rb := range resolved {
@@ -477,9 +462,13 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context) {
 		affPlan, affFn := h.epicAffinityForIssueWithIssues(ctx, tk.ProjectID, tk.ID, projIssues[tk.ProjectID], passEpicWorkers)
 		popts := h.withAccounts(ctx, h.placementOpts(ctx, scope, peak, tk.ID, localityFn), agent, accountID, true)
 		popts.EpicAffinity = affFn
-		w, pout, ok := SelectWorkerScored(eligible, counts, sel, agent, permMode, popts)
+		popts.Gate = gate.check
+		w, pout, ok := SelectWorkerScored(eligible, fleet.occupied, sel, agent, permMode, popts)
 		pout.Rejected = append(scopeRejected, pout.Rejected...)
 		if !ok {
+			*waits = append(*waits, gate.waits()...)
+			h.noteWaiting(ctx, "issue:"+tk.ID, issueKey, pout, placementWorkInfo{peak: peak, routing: routingDec,
+				dispatchUnit: effectiveDispatchUnitForProject(fleetUnit, autopilotProjects[tk.ProjectID])})
 			continue
 		}
 		if bestOnMachineRule {
@@ -552,6 +541,7 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context) {
 			epicAffinity: affPlan.explain(w, true),
 			routing:      routingDec,
 		})
+		h.notePlaced("issue:" + tk.ID)
 
 		pkt, err := h.CompileDispatchPacket(ctx, claimedTk.ID, PacketOptions{WorkerID: w.ID})
 		if err != nil {
@@ -683,12 +673,7 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context) {
 		// placement that did not start was undone above and is tried again by a later pass.
 		h.recordAttemptSubstitution(ctx, taskID, tk.ID, w.ID, cs.Agent, cs.AccountID, dec.Substitution, attemptN)
 
-		if ov := lifted[w.ID]; ov != nil {
-			h.useOverride(ctx, *ov)
-		}
-		h.placed(ctx, slots, w.ID, counts[w.ID])
-		h.liftUsed(ctx, issueLifts, w.ID)
-		counts[w.ID]++
+		gate.started(w.ID)
 		caps.started(tk.ProjectID)
 		if updatedTask, err := h.store.GetTask(ctx, taskID); err == nil {
 			h.recordTaskTransition(ctx, updatedTask, "", causeScheduler, "placed issue "+claimedTk.SID+" on "+w.Name)

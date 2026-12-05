@@ -60,8 +60,9 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 	if fc.MachineStates["offline"] != 1 || fc.MachineStates[AdmissionAccepting] != 2 {
 		t.Fatalf("machine states = %+v", fc.MachineStates)
 	}
-	if fc.AdmittableNow < 4 || fc.HardCeiling != 10 { // desktop hardCap 8 + laptop hardCap 2
-		t.Fatalf("expected admittable>=4 and hardCeiling=10, got %+v", fc)
+	// desktop: hardware cap 8, held to its 4 configured slots; laptop: hardware cap 2.
+	if fc.AdmittableNow < 4 || fc.HardCeiling != 6 {
+		t.Fatalf("expected admittable>=4 and hardCeiling=6, got %+v", fc)
 	}
 	if fc.Bottleneck != BottleneckNone {
 		t.Fatalf("expected bottleneck none, got %s (%s)", fc.Bottleneck, fc.BottleneckSummary)

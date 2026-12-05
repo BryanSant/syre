@@ -862,6 +862,33 @@ func (s *SQLiteStore) ListTasksPendingWorktreeCleanup(ctx context.Context, limit
 	return out, rows.Err()
 }
 
+// ListChatSlotHolders returns, per machine, the chat-backed tasks that have not ended and
+// the lease tasks of its leased issues (see store.Store).
+func (s *SQLiteStore) ListChatSlotHolders(ctx context.Context) (map[string][]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT worker_id, id FROM tasks
+		WHERE mode = 'chat' AND worker_id IS NOT NULL AND worker_id != ''
+		  AND status NOT IN ('completed', 'failed', 'canceled')
+		UNION
+		SELECT lease_worker_id, lease_task_id FROM issues
+		WHERE lease_worker_id != '' AND lease_task_id != ''
+		  AND status IN ('running', 'awaiting_decision')
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var workerID, taskID string
+		if err := rows.Scan(&workerID, &taskID); err != nil {
+			return nil, err
+		}
+		out[workerID] = append(out[workerID], taskID)
+	}
+	return out, rows.Err()
+}
+
 const taskSelectColumns = `id, sid, external_id, worker_id, project_id, repo_id,
 		       agent, model, session_kind, workdir, effective_dir, branch, mode, origin, permission_mode,
 		       orphan_policy, prompt, status, summary, git_summary_json, digest_json, followups_json, worktrees_json, worktrees_cleaned_at, exit_code,
