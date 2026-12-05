@@ -51,8 +51,28 @@ type ServiceControl struct {
 
 var _ running.Services = ServiceControl{}
 
-// Stop implements running.Services.
+// locked runs fn holding the registration lock of the syred instance svc runs (lock.go);
+// the hub's service has no such lock.
+func (c ServiceControl) locked(ctx context.Context, svc running.Service, op string, fn func() error) error {
+	instance, ok := syredInstanceOf(svc)
+	if !ok {
+		return fn()
+	}
+	il, err := c.In.lockInstance(ctx, instance, op)
+	if err != nil {
+		return err
+	}
+	defer il.release()
+	return fn()
+}
+
+// Stop implements running.Services. Stopping a syred holds its registration lock, so it
+// never interleaves with an install.
 func (c ServiceControl) Stop(ctx context.Context, svc running.Service) error {
+	return c.locked(ctx, svc, "stop", func() error { return c.stop(ctx, svc) })
+}
+
+func (c ServiceControl) stop(ctx context.Context, svc running.Service) error {
 	in := c.In
 	switch svc.Mechanism {
 	case running.Launchd:
@@ -74,8 +94,12 @@ func (c ServiceControl) Stop(ctx context.Context, svc running.Service) error {
 	return fmt.Errorf("unknown service mechanism %q", svc.Mechanism)
 }
 
-// Start implements running.Services.
+// Start implements running.Services. Starting a syred holds its registration lock.
 func (c ServiceControl) Start(ctx context.Context, svc running.Service) error {
+	return c.locked(ctx, svc, "start", func() error { return c.start(ctx, svc) })
+}
+
+func (c ServiceControl) start(ctx context.Context, svc running.Service) error {
 	in := c.In
 	switch svc.Mechanism {
 	case running.Launchd:

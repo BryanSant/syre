@@ -33,9 +33,14 @@ func (in *Installer) UninstallSelf(ctx context.Context, instance string) error {
 }
 
 func (in *Installer) uninstallSelf(ctx context.Context, b backend, instance string) error {
+	il, err := in.lockInstance(ctx, instance, "uninstall")
+	if err != nil {
+		return err
+	}
+	defer il.release()
 	su, ok := b.(selfUninstaller)
 	if !ok {
-		return in.uninstall(ctx, b, instance)
+		return in.uninstallLocked(ctx, b, instance)
 	}
 	if err := su.uninstallSelf(ctx, in, instance); err != nil {
 		return err

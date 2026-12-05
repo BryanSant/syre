@@ -94,6 +94,26 @@ func (in *Installer) InstallService(ctx context.Context, spec Spec, opts Service
 	if opts.Password == "" {
 		return errors.New("the service account password is empty")
 	}
+	askedAt := time.Now().UTC()
+	il, err := in.lockInstance(ctx, spec.Instance, "install --service")
+	if err != nil {
+		return err
+	}
+	key := in.specKey("service:"+strings.ToLower(opts.Account), spec)
+	if il.alreadyDone(key, askedAt) {
+		il.release()
+		in.printf("%s just installed service %s the same way; nothing left to do\n", il.prev, ServiceName(spec.Instance))
+		return nil
+	}
+	if err := in.installService(ctx, spec, opts); err != nil {
+		il.release()
+		return err
+	}
+	il.done(key)
+	return nil
+}
+
+func (in *Installer) installService(ctx context.Context, spec Spec, opts ServiceOptions) error {
 	scmAccount, lookup := normalizeAccount(opts.Account)
 	sid, _, _, err := windows.LookupSID("", lookup)
 	if err != nil {
@@ -265,6 +285,11 @@ func (in *Installer) UninstallServiceSelf(ctx context.Context, instance string) 
 }
 
 func (in *Installer) removeService(ctx context.Context, instance string, self bool) error {
+	il, err := in.lockInstance(ctx, instance, "uninstall --service")
+	if err != nil {
+		return err
+	}
+	defer il.release()
 	name := ServiceName(instance)
 	s, closeService, err := openServiceForRemoval(name)
 	if err != nil {

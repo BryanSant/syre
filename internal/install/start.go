@@ -83,7 +83,17 @@ func (in *Installer) startAndWait(ctx context.Context, b backend, instance strin
 	if !ok {
 		return st, nil
 	}
-	if err := sb.start(ctx, in, instance); err != nil {
+	// Each start holds the registration lock, so it never lands between an install's
+	// end, register and start steps.
+	start := func() error {
+		il, err := in.lockInstance(ctx, instance, "start")
+		if err != nil {
+			return err
+		}
+		defer il.release()
+		return sb.start(ctx, in, instance)
+	}
+	if err := start(); err != nil {
 		return st, err
 	}
 	retried := false
@@ -97,7 +107,7 @@ func (in *Installer) startAndWait(ctx context.Context, b backend, instance strin
 		// Halfway, ask once more: a /Run that raced the old instance's exit is ignored.
 		if !retried && waited >= opts.Wait/2 {
 			retried = true
-			_ = sb.start(ctx, in, instance)
+			_ = start()
 		}
 	}
 	return st, nil

@@ -144,6 +144,9 @@ type Installer struct {
 	GOOS string
 	// Sleep waits between launchctl retries (launchd_load.go); nil waits for real.
 	Sleep func(ctx context.Context, d time.Duration) error
+	// LockWait bounds the wait for another operation on the same registration (lock.go);
+	// zero is DefaultLockWait.
+	LockWait time.Duration
 }
 
 // backend is one OS mechanism.
@@ -230,11 +233,33 @@ func (in *Installer) printf(format string, a ...any) {
 	}
 }
 
-// Install writes the config and registers the instance with backend b.
+// Install writes the config and registers the instance with backend b, holding the
+// instance's registration lock (lock.go). An identical install that finished while this
+// one waited for the lock has done its work: this one then changes nothing.
 func (in *Installer) install(ctx context.Context, b backend, spec Spec) error {
 	if !filepath.IsAbs(spec.Exe) {
 		return fmt.Errorf("syred binary path %q is not absolute", spec.Exe)
 	}
+	askedAt := time.Now().UTC()
+	il, err := in.lockInstance(ctx, spec.Instance, "install")
+	if err != nil {
+		return err
+	}
+	key := in.specKey("task", spec)
+	if il.alreadyDone(key, askedAt) {
+		il.release()
+		in.printf("%s just installed %s the same way; nothing left to do\n", il.prev, unitBase(spec.Instance))
+		return nil
+	}
+	if err := in.installLocked(ctx, b, spec); err != nil {
+		il.release()
+		return err
+	}
+	il.done(key)
+	return nil
+}
+
+func (in *Installer) installLocked(ctx context.Context, b backend, spec Spec) error {
 	if pc, ok := b.(prechecker); ok {
 		if err := pc.precheck(ctx, in); err != nil {
 			return err
@@ -271,6 +296,15 @@ func (in *Installer) Uninstall(ctx context.Context, instance string) error {
 }
 
 func (in *Installer) uninstall(ctx context.Context, b backend, instance string) error {
+	il, err := in.lockInstance(ctx, instance, "uninstall")
+	if err != nil {
+		return err
+	}
+	defer il.release()
+	return in.uninstallLocked(ctx, b, instance)
+}
+
+func (in *Installer) uninstallLocked(ctx context.Context, b backend, instance string) error {
 	if err := b.uninstall(ctx, in, instance); err != nil {
 		return err
 	}

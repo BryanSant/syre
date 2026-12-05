@@ -59,13 +59,14 @@ func (r *scriptedRunner) Run(_ context.Context, _ string, name string, args ...s
 func TestStartAndWait(t *testing.T) {
 	ctx := context.Background()
 	noSleep := func(context.Context, time.Duration) error { return nil }
+	home := Env{ConfigDir: t.TempDir()}
 	opts := func(alive func(context.Context) bool) WaitOptions {
 		return WaitOptions{Wait: 10 * time.Second, Poll: time.Second, Alive: alive, Sleep: noSleep}
 	}
 
 	// Already running: nothing started.
 	r := &scriptedRunner{states: []string{"Running"}}
-	in := &Installer{Runner: r}
+	in := &Installer{Runner: r, Env: home}
 	st, err := in.startAndWait(ctx, schtasksBackend{}, "winbox", opts(nil))
 	if err != nil || !st.Running || r.runs != 0 {
 		t.Fatalf("running: %+v %v runs=%d", st, err, r.runs)
@@ -73,7 +74,7 @@ func TestStartAndWait(t *testing.T) {
 
 	// Ready → /Run → Running a few polls later.
 	r = &scriptedRunner{states: []string{"Ready", "Ready", "Queued", "Running"}}
-	in = &Installer{Runner: r}
+	in = &Installer{Runner: r, Env: home}
 	st, err = in.startAndWait(ctx, schtasksBackend{}, "winbox", opts(nil))
 	if err != nil || !st.Running || r.runs != 1 || st.Detail != "Running" {
 		t.Fatalf("started: %+v %v runs=%d", st, err, r.runs)
@@ -82,7 +83,7 @@ func TestStartAndWait(t *testing.T) {
 	// The task still says Ready but the daemon answers on its socket: running.
 	polls := 0
 	r = &scriptedRunner{states: []string{"Ready"}}
-	in = &Installer{Runner: r}
+	in = &Installer{Runner: r, Env: home}
 	st, err = in.startAndWait(ctx, schtasksBackend{}, "winbox", opts(func(context.Context) bool { polls++; return polls > 2 }))
 	if err != nil || !st.Running || !strings.Contains(st.Detail, "daemon answering") {
 		t.Fatalf("socket: %+v %v", st, err)
@@ -90,14 +91,14 @@ func TestStartAndWait(t *testing.T) {
 
 	// Never comes up (nobody logged on): not running after the wait, /Run retried once.
 	r = &scriptedRunner{states: []string{"Ready"}}
-	in = &Installer{Runner: r}
+	in = &Installer{Runner: r, Env: home}
 	st, err = in.startAndWait(ctx, schtasksBackend{}, "winbox", opts(func(context.Context) bool { return false }))
 	if err != nil || st.Running || r.runs != 2 {
 		t.Fatalf("deferred: %+v %v runs=%d", st, err, r.runs)
 	}
 
 	// Not installed: not started.
-	in = &Installer{Runner: &fakeRunner{fail: map[string]error{"schtasks /Query": context.DeadlineExceeded}}}
+	in = &Installer{Runner: &fakeRunner{fail: map[string]error{"schtasks /Query": context.DeadlineExceeded}}, Env: home}
 	if st, err := in.startAndWait(ctx, schtasksBackend{}, "winbox", opts(nil)); err != nil || st.Installed || st.Running {
 		t.Fatalf("not installed: %+v %v", st, err)
 	}

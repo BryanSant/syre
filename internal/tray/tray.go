@@ -26,10 +26,10 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/filelock"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/syrehome"
 )
@@ -144,12 +144,14 @@ func Lock(home string) (release func(), err error) {
 	if err := os.MkdirAll(running.RunDir(home), 0o700); err != nil {
 		return nil, err
 	}
-	rel, err := lockFile(LockPath(home))
+	l, err := filelock.TryLock(LockPath(home))
+	if errors.Is(err, filelock.ErrLocked) {
+		return nil, ErrLocked
+	}
 	if err != nil {
 		return nil, err
 	}
-	var once sync.Once
-	return func() { once.Do(rel) }, nil
+	return l.Release, nil
 }
 
 // Locked reports whether a tray holds home's lock now.
