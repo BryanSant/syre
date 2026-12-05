@@ -3,6 +3,7 @@
  * receipt texts. The store keeps the state; these are unit-tested on their own.
  */
 import { QuestionAnswer, QuestionDelegation, QuestionView, isPending } from '../models/question.models';
+import { parseSid, routeSid } from '../routing/sid-links';
 
 export interface QuestionGroup {
   key: string;
@@ -221,17 +222,27 @@ export function isQuestionDismissible(q: Pick<QuestionView, 'source' | 'abandone
   return isPending(q) && (q.source === 'prose' || (q.source === 'ask_user' && !!q.abandoned));
 }
 
-const SYRE_TICKET_SID_RE = /\b(tk-[0-9a-hjkmnp-tv-z]{5,12})\b/gi;
+/** Syre issue IDs as stored (i7qk3m) or shown (I7QK3M), also as the ID of an ID-slug reference. */
+const SYRE_ISSUE_ID_RE = /\b(i[0-9a-hjkmnp-tv-z]{5,12}|I[0-9A-HJKMNP-TV-Z]{5,12})\b/g;
 const EXTERNAL_TICKET_ID_RE = /\b([A-Z][A-Z0-9]{1,9}-[0-9A-HJKMNP-TV-Z]{5})\b/g;
 
-/** Normalizes a ticket identifier so tk-xxxxx matches case-insensitively. */
+/**
+ * Normalizes a ticket reference so a Syre issue ID matches in any case and with or without
+ * its slug (I7QK3M-auth-retry and i7qk3m are both `i7qk3m`); anything else (an external ID)
+ * is only trimmed.
+ */
 export function normalizeTicketRef(ref: string): string {
   const trimmed = ref.trim();
-  return /^tk-/i.test(trimmed) ? trimmed.toLowerCase() : trimmed;
+  const sid = routeSid(trimmed);
+  return parseSid(sid)?.prefix === 'i' ? sid : trimmed;
 }
 
-/** Extracts unique referenced ticket SIDs (e.g. tk-xxxxx, SYR-2Q0CH) from text fields. */
-export function extractTicketSids(texts: ReadonlyArray<string | undefined>): string[] {
+/**
+ * Extracts unique referenced ticket IDs (e.g. i7qk3m, SYR-2Q0CH) from text fields. Without a
+ * hyphen an ordinary word can look like a Syre issue ID ("inspect"), so one counts only when
+ * `isTicket` knows it.
+ */
+export function extractTicketSids(texts: ReadonlyArray<string | undefined>, isTicket: (sid: string) => boolean): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   const add = (id: string) => {
@@ -242,7 +253,10 @@ export function extractTicketSids(texts: ReadonlyArray<string | undefined>): str
   };
   for (const text of texts) {
     if (!text) continue;
-    for (const m of text.matchAll(SYRE_TICKET_SID_RE)) add(m[1]);
+    for (const m of text.matchAll(SYRE_ISSUE_ID_RE)) {
+      const sid = normalizeTicketRef(m[1]);
+      if (isTicket(sid)) add(sid);
+    }
     for (const m of text.matchAll(EXTERNAL_TICKET_ID_RE)) add(m[1]);
   }
   return out;
@@ -252,7 +266,7 @@ export function extractTicketSids(texts: ReadonlyArray<string | undefined>): str
  * Candidate cross-session grouping keys for a question: its non-chat group_key,
  * ticket references in refs, and ticket SIDs mentioned in its text fields.
  */
-export function questionGroupKeys(q: QuestionView): string[] {
+export function questionGroupKeys(q: QuestionView, isTicket: (sid: string) => boolean): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   const add = (key: string) => {
@@ -273,7 +287,7 @@ export function questionGroupKeys(q: QuestionView): string[] {
       add(`ticket:${normalizeTicketRef(r.ref)}`);
     }
   }
-  for (const sid of extractTicketSids([q.prompt, q.context, q.why_now, q.group_label])) {
+  for (const sid of extractTicketSids([q.prompt, q.context, q.why_now, q.group_label], isTicket)) {
     add(`ticket:${sid}`);
   }
   return out;

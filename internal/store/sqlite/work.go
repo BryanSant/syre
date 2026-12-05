@@ -37,6 +37,12 @@ func isUniqueConstraint(err error) bool {
 	return strings.Contains(msg, "UNIQUE constraint failed") || strings.Contains(msg, "constraint failed: UNIQUE")
 }
 
+// isExternalIDConflict reports a violation of idx_tickets_project_external_id (an issue's
+// external_id is unique per project, case-insensitively).
+func isExternalIDConflict(err error) bool {
+	return isUniqueConstraint(err) && strings.Contains(err.Error(), "idx_tickets_project_external_id")
+}
+
 // EnsureDefaultProject guarantees that the built-in Ad-hoc (default) project always exists.
 func (s *SQLiteStore) EnsureDefaultProject(ctx context.Context) error {
 	now := formatTime(time.Now().UTC())
@@ -910,7 +916,7 @@ func (s *SQLiteStore) CreateTicket(ctx context.Context, t store.Ticket) (store.T
 	`, t.ID, t.SID, t.Slug, t.ExternalID, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
 		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.Assignee, t.OrphanPolicy,
 		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, autonomyJSON, t.Attempt, formatTime(t.CreatedAt), formatTime(t.UpdatedAt)); err != nil {
-		if isUniqueConstraint(err) && t.ExternalID != "" {
+		if isExternalIDConflict(err) {
 			return store.Ticket{}, fmt.Errorf("%w: external_id %q already exists in project", store.ErrDuplicate, t.ExternalID)
 		}
 		return store.Ticket{}, err
@@ -1030,7 +1036,7 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t store.Ticket) (store.T
 	`, t.Slug, t.ExternalID, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
 		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.Assignee, t.OrphanPolicy,
 		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, autonomyJSON, t.Attempt, nowStr, t.ID); err != nil {
-		if isUniqueConstraint(err) && t.ExternalID != "" {
+		if isExternalIDConflict(err) {
 			return store.Ticket{}, fmt.Errorf("%w: external_id %q already exists in project", store.ErrDuplicate, t.ExternalID)
 		}
 		return store.Ticket{}, err
@@ -1048,6 +1054,9 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t store.Ticket) (store.T
 			SET project_id = ?, updated_at = ?
 			WHERE id IN (SELECT id FROM subtree WHERE id != ?)
 		`, t.ID, t.ProjectID, nowStr, t.ID); err != nil {
+			if isExternalIDConflict(err) {
+				return store.Ticket{}, fmt.Errorf("%w: a child issue's external_id already exists in the destination project", store.ErrDuplicate)
+			}
 			return store.Ticket{}, err
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -1615,89 +1624,87 @@ func (s *SQLiteStore) ListTicketEvents(ctx context.Context, ticketID string, aft
 	return out, rows.Err()
 }
 
-// GetTicketByRef looks up a ticket by UUID, SID, SID-slug, external_id, or external_id-slug.
+// GetTicketByRef looks up a ticket by, in order: UUID or exact SID (any case); exact
+// external ID (the ticket's own, then a synced external ref's; case-insensitive); SID with
+// its current slug; external ID with a trailing "-<slug>" (the longest matching external
+// ID wins; the slug may be stale); SID with a stale slug. External IDs are unique per project only, so an
+// external ID that names tickets in more than one project is ErrInvalidWork (ambiguous).
 func (s *SQLiteStore) GetTicketByRef(ctx context.Context, ref string) (store.Ticket, error) {
 	raw := strings.TrimSpace(ref)
 	if raw == "" {
 		return store.Ticket{}, store.ErrNotFound
 	}
-	base := store.ParseTicketRefID(raw)
-	// 1. Exact ID or SID (base has any trailing -slug stripped for Syre issue SIDs).
-	row := s.db.QueryRowContext(ctx, `
-		SELECT `+ticketColumns+`
-		FROM tickets
-		WHERE id = ? OR sid = ?
-		LIMIT 1
-	`, base, base)
-	tk, err := scanTicket(row)
-	if err == nil {
-		return tk, nil
+	lowRaw := strings.ToLower(raw)
+	// 1. UUID or exact SID.
+	if tk, err := s.oneTicketByRef(ctx, raw, `SELECT `+ticketColumns+` FROM tickets WHERE id = ? OR sid = ?`, raw, ids.Normalize(raw)); !errors.Is(err, store.ErrNotFound) {
+		return tk, err
 	}
-	if !errors.Is(err, store.ErrNotFound) {
-		return store.Ticket{}, err
+	// 2. Exact external ID: the ticket's own, then a synced external ref's.
+	if tk, err := s.oneTicketByRef(ctx, raw, `SELECT `+ticketColumns+` FROM tickets WHERE external_id != '' AND LOWER(external_id) = ?`, lowRaw); !errors.Is(err, store.ErrNotFound) {
+		return tk, err
 	}
-	// If raw was a well-formed SID of another kind (e.g. t7qk3m), don't match external IDs.
-	if k, _, ok := ids.Parse(strings.ToLower(raw)); ok && k != ids.Ticket {
+	if tk, err := s.oneTicketByRef(ctx, raw, `SELECT DISTINCT `+ticketColumnsAliased+` FROM tickets t JOIN external_refs r ON r.ticket_id = t.id WHERE LOWER(r.external_id) = ?`, lowRaw); !errors.Is(err, store.ErrNotFound) {
+		return tk, err
+	}
+	if !strings.Contains(raw, "-") {
 		return store.Ticket{}, store.ErrNotFound
 	}
-	// 2. Exact case-insensitive match on tickets.external_id.
-	row = s.db.QueryRowContext(ctx, `
-		SELECT `+ticketColumns+`
-		FROM tickets
-		WHERE external_id != '' AND LOWER(external_id) = LOWER(?)
-		LIMIT 1
-	`, raw)
-	tk, err = scanTicket(row)
-	if err == nil {
-		return tk, nil
-	}
-	if !errors.Is(err, store.ErrNotFound) {
-		return store.Ticket{}, err
-	}
-	// 3. Exact case-insensitive match on external_refs.external_id.
-	row = s.db.QueryRowContext(ctx, `
-		SELECT `+ticketColumnsAliased+`
-		FROM tickets t
-		JOIN external_refs r ON r.ticket_id = t.id
-		WHERE LOWER(r.external_id) = LOWER(?)
-		LIMIT 1
-	`, raw)
-	tk, err = scanTicket(row)
-	if err == nil {
-		return tk, nil
-	}
-	if !errors.Is(err, store.ErrNotFound) {
-		return store.Ticket{}, err
-	}
-	// 4. External ID with trailing "-<slug>" (supports 0, 1, or 2+ hyphens in external_id
-	// and stale slugs), picking the longest matching external_id.
-	if strings.Contains(raw, "-") {
-		lowRaw := strings.ToLower(raw)
-		row = s.db.QueryRowContext(ctx, `
-			SELECT `+ticketColumns+`
-			FROM tickets
-			WHERE external_id != ''
-			  AND SUBSTR(?, 1, LENGTH(external_id) + 1) = LOWER(external_id) || '-'
-			ORDER BY LENGTH(external_id) DESC
-			LIMIT 1
-		`, lowRaw)
-		tk, err = scanTicket(row)
-		if err == nil {
-			return tk, nil
+	// 3. The canonical SID-slug (the current slug).
+	base, slug, _ := strings.Cut(raw, "-")
+	base = strings.ToLower(base)
+	isSID := ids.Valid(ids.Ticket, base)
+	if isSID {
+		if tk, err := s.oneTicketByRef(ctx, raw, `SELECT `+ticketColumns+` FROM tickets WHERE sid = ? AND slug = ?`, base, strings.ToLower(slug)); !errors.Is(err, store.ErrNotFound) {
+			return tk, err
 		}
-		if !errors.Is(err, store.ErrNotFound) {
+	}
+	// 4. External-ID-slug, longest external ID first: it names more of ref than a Syre ID
+	// with a stale slug would (IMPACT-5-jira-issue is the issue IMPACT-5, not IMPACT).
+	if tk, err := s.oneTicketByRef(ctx, raw, `
+		SELECT `+ticketColumns+` FROM tickets
+		WHERE external_id != '' AND SUBSTR(?1, 1, LENGTH(external_id) + 1) = LOWER(external_id) || '-'
+		  AND LENGTH(external_id) = (SELECT MAX(LENGTH(external_id)) FROM tickets
+		      WHERE external_id != '' AND SUBSTR(?1, 1, LENGTH(external_id) + 1) = LOWER(external_id) || '-')`, lowRaw); !errors.Is(err, store.ErrNotFound) {
+		return tk, err
+	}
+	if tk, err := s.oneTicketByRef(ctx, raw, `
+		SELECT DISTINCT `+ticketColumnsAliased+` FROM tickets t JOIN external_refs r ON r.ticket_id = t.id
+		WHERE r.external_id != '' AND SUBSTR(?1, 1, LENGTH(r.external_id) + 1) = LOWER(r.external_id) || '-'
+		  AND LENGTH(r.external_id) = (SELECT MAX(LENGTH(external_id)) FROM external_refs
+		      WHERE external_id != '' AND SUBSTR(?1, 1, LENGTH(external_id) + 1) = LOWER(external_id) || '-')`, lowRaw); !errors.Is(err, store.ErrNotFound) {
+		return tk, err
+	}
+	// 5. SID with a stale slug.
+	if !isSID {
+		return store.Ticket{}, store.ErrNotFound
+	}
+	return s.oneTicketByRef(ctx, raw, `SELECT `+ticketColumns+` FROM tickets WHERE sid = ?`, base)
+}
+
+// oneTicketByRef runs a ticket query for GetTicketByRef: the single ticket it returns,
+// ErrNotFound for none, or ErrInvalidWork when ref names more than one ticket.
+func (s *SQLiteStore) oneTicketByRef(ctx context.Context, ref, query string, args ...any) (store.Ticket, error) {
+	rows, err := s.db.QueryContext(ctx, query+` LIMIT 2`, args...)
+	if err != nil {
+		return store.Ticket{}, err
+	}
+	defer rows.Close()
+	var found []store.Ticket
+	for rows.Next() {
+		tk, err := scanTicket(rows)
+		if err != nil {
 			return store.Ticket{}, err
 		}
-		row = s.db.QueryRowContext(ctx, `
-			SELECT `+ticketColumnsAliased+`
-			FROM tickets t
-			JOIN external_refs r ON r.ticket_id = t.id
-			WHERE r.external_id != ''
-			  AND SUBSTR(?, 1, LENGTH(r.external_id) + 1) = LOWER(r.external_id) || '-'
-			ORDER BY LENGTH(r.external_id) DESC
-			LIMIT 1
-		`, lowRaw)
-		return scanTicket(row)
+		found = append(found, tk)
 	}
-	return store.Ticket{}, store.ErrNotFound
+	if err := rows.Err(); err != nil {
+		return store.Ticket{}, err
+	}
+	switch len(found) {
+	case 0:
+		return store.Ticket{}, store.ErrNotFound
+	case 1:
+		return found[0], nil
+	}
+	return store.Ticket{}, fmt.Errorf("%w: %q names more than one issue (external IDs are unique per project only); use the issue's Syre ID", store.ErrInvalidWork, ref)
 }

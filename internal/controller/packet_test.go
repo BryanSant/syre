@@ -180,7 +180,7 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 	}
 	// Done blocker with empty interface digest -> MUST be omitted.
 	blockerEmpty, err := th.st.CreateTicket(ctx, store.Ticket{
-		SID:       "tk-20000",
+		SID:       "i20000",
 		ProjectID: proj.ID,
 		Kind:      store.TicketKindChore,
 		Title:     "Cleanup lint",
@@ -191,7 +191,7 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 	}
 	// Non-done blocker -> MUST be omitted.
 	blockerPending, err := th.st.CreateTicket(ctx, store.Ticket{
-		SID:       "tk-20009",
+		SID:       "i20009",
 		ProjectID: proj.ID,
 		Kind:      store.TicketKindFeature,
 		Title:     "Pending blocker",
@@ -296,12 +296,12 @@ func TestDispatchPacketTokenCapTrimming(t *testing.T) {
 	t.Parallel()
 	// Case 1: Long objective trimmed first while contracts remain intact.
 	p1 := protocol.DispatchPacket{
-		TicketSID:  "tk-cap1",
+		TicketRef:  "ICAP1X-capped",
 		Project:    "billing",
-		Repos:      []protocol.DispatchPacketRepo{{Name: "api", Path: "/work/tk-cap1/api", Branch: "feat/cap"}},
+		Repos:      []protocol.DispatchPacketRepo{{Name: "api", Path: "/work/icap1/api", Branch: "feat/cap"}},
 		Objective:  strings.Repeat("Implement detailed rotation logic with strict auditability. ", 40),
 		Acceptance: []string{"Token rotation works", "Reuse invalidates family"},
-		Contracts:  []string{"tk-prev1 (done): POST /v2/auth/refresh returns token pair"},
+		Contracts:  []string{"iprev1 (done): POST /v2/auth/refresh returns token pair"},
 		Verify:     "go test ./...",
 		Tools:      DefaultTicketTools,
 	}
@@ -310,7 +310,7 @@ func TestDispatchPacketTokenCapTrimming(t *testing.T) {
 	if tok := protocol.EstimateTokens(out1); tok > protocol.PacketMaxTokens {
 		t.Fatalf("case 1 exceeded cap: %d > %d\n%s", tok, protocol.PacketMaxTokens, out1)
 	}
-	if !strings.Contains(out1, "tk-prev1 (done):") {
+	if !strings.Contains(out1, "iprev1 (done):") {
 		t.Fatalf("case 1 dropped contract when trimming objective alone should suffice:\n%s", out1)
 	}
 	if !strings.Contains(out1, "...") {
@@ -323,12 +323,12 @@ func TestDispatchPacketTokenCapTrimming(t *testing.T) {
 	// Case 2: Many contracts exceed the budget even without objective -> contracts trimmed too.
 	var manyContracts []string
 	for i := 0; i < 20; i++ {
-		manyContracts = append(manyContracts, "tk-blk-"+string(rune('a'+i))+" (done): exports ServiceHandler with strict validation and pagination metadata")
+		manyContracts = append(manyContracts, "iblk"+string(rune('a'+i))+" (done): exports ServiceHandler with strict validation and pagination metadata")
 	}
 	p2 := protocol.DispatchPacket{
-		TicketSID:  "tk-cap2",
+		TicketRef:  "ICAP2X-capped",
 		Project:    "billing",
-		Repos:      []protocol.DispatchPacketRepo{{Name: "api", Path: "/work/tk-cap2/api", Branch: "feat/cap"}},
+		Repos:      []protocol.DispatchPacketRepo{{Name: "api", Path: "/work/icap2/api", Branch: "feat/cap"}},
 		Objective:  "Wire up the billing dashboard with all upstream services.",
 		Acceptance: []string{"Dashboard renders"},
 		Contracts:  manyContracts,
@@ -339,10 +339,10 @@ func TestDispatchPacketTokenCapTrimming(t *testing.T) {
 	if tok := protocol.EstimateTokens(out2); tok > protocol.PacketMaxTokens {
 		t.Fatalf("case 2 exceeded cap: %d > %d\n%s", tok, protocol.PacketMaxTokens, out2)
 	}
-	if strings.Contains(out2, "tk-blk-t (done):") {
+	if strings.Contains(out2, "iblkt (done):") {
 		t.Fatalf("case 2 should have trimmed trailing contracts:\n%s", out2)
 	}
-	if !strings.Contains(out2, "tk-blk-a (done):") {
+	if !strings.Contains(out2, "iblka (done):") {
 		t.Fatalf("case 2 should preserve earlier contracts that fit:\n%s", out2)
 	}
 }
@@ -455,14 +455,14 @@ func TestTicketPacketAndCommentsREST(t *testing.T) {
 	if err := json.UnmarshalRead(resp.Body, &pktResp, protocol.JSONOptions); err != nil {
 		t.Fatal(err)
 	}
-	if pktResp.Packet.TicketSID != store.TicketRef(tk) || !strings.Contains(pktResp.Text, "Add metrics") || pktResp.Tokens <= 0 || pktResp.Tokens > protocol.PacketMaxTokens {
+	if pktResp.Packet.TicketRef != store.TicketRef(tk) || !strings.Contains(pktResp.Text, "Add metrics") || pktResp.Tokens <= 0 || pktResp.Tokens > protocol.PacketMaxTokens {
 		t.Fatalf("unexpected packet response: %+v", pktResp)
 	}
 
 	// Comments REST: initially empty, then returns created comments.
 	if _, err := st.CreateTicketComment(ctx, store.TicketComment{
 		TicketID: tk.ID,
-		Author:   "c-12345",
+		Author:   "c12345",
 		Body:     "Implemented handler; running tests.",
 	}); err != nil {
 		t.Fatal(err)
@@ -481,7 +481,7 @@ func TestTicketPacketAndCommentsREST(t *testing.T) {
 	if err := json.UnmarshalRead(cResp.Body, &commentsBody, protocol.JSONOptions); err != nil {
 		t.Fatal(err)
 	}
-	if len(commentsBody.Comments) != 1 || commentsBody.Comments[0].Author != "c-12345" || commentsBody.Comments[0].Body != "Implemented handler; running tests." {
+	if len(commentsBody.Comments) != 1 || commentsBody.Comments[0].Author != "c12345" || commentsBody.Comments[0].Body != "Implemented handler; running tests." {
 		t.Fatalf("unexpected comments: %+v", commentsBody.Comments)
 	}
 
@@ -555,7 +555,7 @@ func TestCompileDispatchPacketGoldenStacked(t *testing.T) {
 	if err := th.st.UpdateTaskWorktrees(ctx, "t-blk-a", []store.TaskWorktree{{
 		RepoName:     "demo",
 		CheckoutPath: "/work/demo",
-		WorktreePath: "/work/.syre/tickets/tk-fnwgh/demo",
+		WorktreePath: "/work/.syre/tickets/ifnwgh/demo",
 		Branch:       "syre/ifnwgh",
 	}}); err != nil {
 		t.Fatal(err)

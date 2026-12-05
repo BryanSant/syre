@@ -13,7 +13,7 @@ export function isPhoneWidth(): boolean {
 /**
  * Matches `/<view>` and `/<view>/<sid>` with one route, so moving between a view's
  * overview and an item (a tab, a review card, a machine) keeps the component (and its
- * terminals) alive. The sid is a short user-facing id (t-…, c-…, m-…).
+ * terminals) alive. The sid is a short user-facing id (t…, c…, m…).
  */
 export function viewMatcher(view: string): (segments: UrlSegment[]) => UrlMatchResult | null {
   return (segments) => {

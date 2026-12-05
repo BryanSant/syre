@@ -225,12 +225,11 @@ export interface BranchTemplateContext {
 /**
  * The branch a work item suggests. With a template (the project's, else the fleet's;
  * SYR-3XZER) it is the template filled in, as Autopilot fills it (internal/branchtpl).
- * Without one: `<type>/<ticket-ref>` for a ticket (its ID and a short slug of its title,
- * e.g. `feat/syr-h2n68-project-first-new`), a slug of the line for a new task, nothing
- * without a work item.
+ * Without one: `<type>/<sid>-<slug>` for a ticket (e.g. `feat/ih2n68-project-first-new`),
+ * a slug of the line for a new task, nothing without a work item.
  */
 export function defaultBranch(
-  ticket: (Pick<Ticket, 'sid' | 'title' | 'kind'> & Partial<Pick<Ticket, 'created_at' | 'display_id' | 'ref'>>) | null,
+  ticket: (Pick<Ticket, 'sid' | 'slug' | 'kind'> & Partial<Pick<Ticket, 'created_at' | 'display_id' | 'external_id' | 'ref'>>) | null,
   newTaskTitle = '',
   tpl: BranchTemplateContext = {},
 ): string {
@@ -241,7 +240,7 @@ export function defaultBranch(
       type: ticket ? branchType(ticket.kind) : 'feat',
       ref: ticket ? ticketRef(ticket) : '', // a branch name, not display
       sid: ticket?.sid ?? '',
-      slug: ticket ? slugify(ticket.title) : slugify(newTaskTitle),
+      slug: ticket ? ticket.slug : slugify(newTaskTitle),
       user: tpl.user ?? '',
       project: tpl.projectName ? slugify(tpl.projectName) : '',
       date: created && !isNaN(created.getTime()) ? utcDay(created) : day(tpl.today ?? new Date()),
@@ -249,7 +248,7 @@ export function defaultBranch(
     if (b) return b;
   }
   if (ticket) {
-    const ref = [ticket.sid.toLowerCase(), slugify(ticket.title)].filter(Boolean).join('-');
+    const ref = [ticket.sid.toLowerCase(), ticket.slug].filter(Boolean).join('-');
     return `${branchType(ticket.kind)}/${ref}`;
   }
   return slugify(newTaskTitle, 6, 40);
@@ -263,7 +262,7 @@ export function searchWorkItems(tickets: readonly Ticket[], projectId: string, q
   const scored = pool
     .map((t) => {
       // Either ID finds it: the external one people know, or Syre's (SYR-0Q9FS).
-      const ids = [t.sid, ticketLabel(t)].map((v) => v.toLowerCase());
+      const ids = [t.sid, t.external_id ?? '', ticketLabel(t)].filter(Boolean).map((v) => v.toLowerCase());
       const title = t.title.toLowerCase();
       let score = 0;
       if (!q) score = 1;

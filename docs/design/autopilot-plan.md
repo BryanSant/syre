@@ -150,7 +150,7 @@ So users working across many parallel projects always answer the highest-impact 
 
 - **Default override behavior: Roll forward.** Overriding an already-committed auto-decision delivers a `[Syre]` correction note to the session, preserving good work completed since the decision.
 - **Lightweight checkpoint recording:** Whenever Syre commits an auto-decision (or 90s permission auto-approval) on a git-backed session, `syred` captures the worktree's current state:
-  - Record current `HEAD` SHA and, if the worktree is dirty, create a detached snapshot commit/tree ref under a private namespace **`refs/syre/decisions/<q-sid>`** (never a real `git tag`, avoiding release-tag and CI pollution).
+  - Record current `HEAD` SHA and, if the worktree is dirty, create a detached snapshot commit/tree ref under a private namespace **`refs/syre/decisions/<question sid>`** (never a real `git tag`, avoiding release-tag and CI pollution).
   - Store `checkpoint_ref` / `checkpoint_sha` on the `questions` row.
   - Reap private refs automatically when the worktree/ticket closes.
 - **Optional rollback UX:** On any auto-decided item in **Decisions / Actions**, offer:
@@ -229,7 +229,7 @@ Tracked under Initiative **`SYR-A5V6S-autopilot-control-plane`**, structured int
 2. **`SYR-EVMCR-tiered-decision-router` — Tiered Decision Router & Safety Gates:** Configurable routing rules by category + reversibility (`local_recommendation` vs. `orchestrator` vs. `human_only`), post-decision grace countdown after Orchestrator chooses, and `escalate_to_human` Orchestrator tool. *(blocked by `SYR-QVX9R`)*
 3. **`SYR-PQSER-orch-proposal-review-ui` — Orchestrator Proposal Review UI in `Decisions`:** Build a clear review card showing original question + context, Orchestrator's proposed answer & rationale, shrinking grace countdown bar, and one-click **Hold**, **Accept now**, and **Veto / Choose differently**. *(blocked by `SYR-M15G6`, `SYR-EVMCR`)*
 4. **`SYR-6J16V-deterministic-queue-rank` — Deterministic Queue Ranking:** Add `impact` and `reversibility` fields to `ask_user` and implement zero-token deterministic sorting (imminent countdown → downstream blocks → impact/reversibility → age). *(blocked by `SYR-M15G6`)*
-5. **`SYR-7RDXB-decision-checkpoints` — Lightweight Decision Checkpoints:** Capture worktree `HEAD` / `refs/syre/decisions/<q-sid>` on auto-decision commit in `syred`; store checkpoint metadata on `questions`; add **Revert to checkpoint & re-run** alongside default **Override (roll forward)** in the Decisions/Actions UI. *(blocked by `SYR-QVX9R`, `SYR-R3TZ7`)*
+5. **`SYR-7RDXB-decision-checkpoints` — Lightweight Decision Checkpoints:** Capture worktree `HEAD` / `refs/syre/decisions/<question sid>` on auto-decision commit in `syred`; store checkpoint metadata on `questions`; add **Revert to checkpoint & re-run** alongside default **Override (roll forward)** in the Decisions/Actions UI. *(blocked by `SYR-QVX9R`, `SYR-R3TZ7`)*
 
 ### Epic 4 (`SYR-WJSFB-track1-pipeline-policy`) — Track 1: Pipeline Conveyor-Belt Steering & Execution Policy
 1. **`SYR-0BC4D-pipeline-up-next-steer` — Pipeline "Up Next" Queue & Pre-Flight Steering:** Surface queued/re-queued epics & tickets below Running in the Pipeline rail with predicted placement, reorder/bump, hold/veto, and inline steering notes/overrides (model, agent, OS/machine, custom note). *(blocked by `SYR-83J35`)*

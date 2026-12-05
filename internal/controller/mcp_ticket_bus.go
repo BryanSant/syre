@@ -630,7 +630,7 @@ func (h *Hub) AddSignalTools(srv *mcp.Server, opts TicketMCPOptions) {
 		})
 	}
 
-	scopeProp := tsStr("ticket or epic reference (e.g. tk-7qk3m or ep-abc12)")
+	scopeProp := tsStr("ticket or epic reference (e.g. I7QK3M or I7QK3M-auth-retry)")
 
 	addTool("signal_send",
 		"Post a temporary agent-to-agent coordination signal attached to a ticket or epic (file claims, branch-ready pings, review notes). Ephemeral: expires automatically and never clutters human history. Never put permanent decisions only here.",

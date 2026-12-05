@@ -27,7 +27,7 @@ to sign in again; one left unused that long is signed out.
 - **First browser.** `syre serve` prints one line (and a QR code when it runs in a
   terminal): `Sign in: https://hub:8420/pair/7KQ2-M9TX (10 min)`. Open it or scan it. Codes
   are single use, expire after 10 minutes, are rate limited, and appear in the audit log only
-  by their short id (`pc-…`). The link uses `public_url` when set, otherwise this machine's
+  by their short id (`pc…`). The link uses `public_url` when set, otherwise this machine's
   LAN address (a loopback-only listener is marked "loopback").
 - **More browsers and phones.** In a signed-in browser, **Settings → Devices → Add a device**
   (also in ⌘K) shows a QR code, the link and the code, and the new device appears in the list

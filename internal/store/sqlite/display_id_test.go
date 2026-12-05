@@ -140,13 +140,24 @@ func TestTicketSlugAndExternalID(t *testing.T) {
 			otherProjID = p.ID
 		}
 	}
-	if _, err := st.CreateTicket(ctx, store.Ticket{
+	other, err := st.CreateTicket(ctx, store.Ticket{
 		ProjectID:  otherProjID,
 		Kind:       store.TicketKindFeature,
 		Title:      "Other project same key",
 		ExternalID: "PLAT-1043",
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("same external_id in other project should succeed: %v", err)
+	}
+	// Now PLAT-1043 names two issues: lookups by it are ambiguous, never an arbitrary pick.
+	for _, q := range []string{"PLAT-1043", "plat-1043-fix-compiler-warnings"} {
+		if _, err := st.GetTicketByRef(ctx, q); !errors.Is(err, store.ErrInvalidWork) {
+			t.Fatalf("GetTicketByRef(%q) with two projects' PLAT-1043: err = %v, want ErrInvalidWork (ambiguous)", q, err)
+		}
+	}
+	other.ExternalID = "OPS-7"
+	if _, err := st.UpdateTicket(ctx, other); err != nil {
+		t.Fatal(err)
 	}
 
 	// Invalid explicit slug is rejected.
@@ -182,5 +193,102 @@ func TestTicketSlugAndExternalID(t *testing.T) {
 		if err != nil || found.ID != tk2.ID {
 			t.Fatalf("GetTicketByRef(%q) = %v, %v; want %s", q, found.ID, err, tk2.ID)
 		}
+	}
+}
+
+// Lookup order: an exact external ID wins over reading the same text as a Syre ID plus a
+// slug, and an external ID shaped like another kind's sid (Phabricator's T12345) still
+// resolves to its issue.
+func TestGetTicketByRefExternalIDsThatLookLikeSIDs(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	mk := func(sid, ext, title string) store.Ticket {
+		t.Helper()
+		tk, err := st.CreateTicket(ctx, store.Ticket{ProjectID: store.DefaultProjectID, SID: sid, ExternalID: ext, Title: title})
+		if err != nil {
+			t.Fatalf("create %q/%q: %v", sid, ext, err)
+		}
+		return tk
+	}
+	impact := mk("impact", "", "Measure the impact")
+	jira := mk("", "IMPACT-5", "Jira issue in project IMPACT")
+	phab := mk("", "T12345", "Phabricator task")
+	cases := map[string]string{
+		"impact":                impact.ID,
+		"IMPACT":                impact.ID,
+		"IMPACT-measure-impact": impact.ID, // Syre ID + slug
+		"impact-5x":             impact.ID, // Syre ID + stale slug
+		"IMPACT-5":              jira.ID,   // exact external ID beats Syre ID + slug "5"
+		"impact-5":              jira.ID,
+		"IMPACT-5-jira-issue":   jira.ID,
+		"T12345":                phab.ID,
+		"t12345-phabricator":    phab.ID,
+	}
+	for q, want := range cases {
+		got, err := st.GetTicketByRef(ctx, q)
+		if err != nil || got.ID != want {
+			t.Errorf("GetTicketByRef(%q) = %s, %v; want %s", q, got.ID, err, want)
+		}
+		if id, err := st.ResolveID(ctx, ids.Ticket, q); err != nil || id != want {
+			t.Errorf("ResolveID(ticket, %q) = %s, %v; want %s", q, id, err, want)
+		}
+	}
+	for _, q := range []string{"t7qk3m", "-5", "PLAT-9", "PLAT-9-slug"} {
+		if _, err := st.GetTicketByRef(ctx, q); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("GetTicketByRef(%q) err = %v, want ErrNotFound", q, err)
+		}
+	}
+}
+
+// external_id is validated, and unique per project case-insensitively on create, on update,
+// and when a move carries a child into a project that already uses its external ID.
+func TestTicketExternalIDValidationAndUniqueness(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	for _, bad := range []string{"I7QK3M", "i7qk3m", "PLAT 1043", strings.Repeat("X", 65)} {
+		if _, err := st.CreateTicket(ctx, store.Ticket{ProjectID: store.DefaultProjectID, Title: "bad", ExternalID: bad}); !errors.Is(err, store.ErrInvalidWork) {
+			t.Errorf("external_id %q: err = %v, want ErrInvalidWork", bad, err)
+		}
+	}
+	a, err := st.CreateTicket(ctx, store.Ticket{ProjectID: store.DefaultProjectID, Title: "A", ExternalID: " PLAT-1 "})
+	if err != nil || a.ExternalID != "PLAT-1" {
+		t.Fatalf("create a: %+v %v", a, err)
+	}
+	b, err := st.CreateTicket(ctx, store.Ticket{ProjectID: store.DefaultProjectID, Title: "B", ExternalID: "PLAT-2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.ExternalID = "plat-1"
+	if _, err := st.UpdateTicket(ctx, b); !errors.Is(err, store.ErrDuplicate) {
+		t.Fatalf("update to a taken external_id (other case): err = %v, want ErrDuplicate", err)
+	}
+	b.ExternalID = ""
+	if _, err := st.UpdateTicket(ctx, b); err != nil {
+		t.Fatalf("clearing external_id: %v", err)
+	}
+	// A move whose child collides in the destination project.
+	if err := st.CreateProject(ctx, store.Project{Name: "Dest"}); err != nil {
+		t.Fatal(err)
+	}
+	var destID string
+	projs, _ := st.ListProjects(ctx)
+	for _, p := range projs {
+		if p.Name == "Dest" {
+			destID = p.ID
+		}
+	}
+	if _, err := st.CreateTicket(ctx, store.Ticket{ProjectID: destID, Title: "taken", ExternalID: "OPS-1"}); err != nil {
+		t.Fatal(err)
+	}
+	epic, err := st.CreateTicket(ctx, store.Ticket{ProjectID: store.DefaultProjectID, Kind: store.TicketKindEpic, Title: "Epic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateTicket(ctx, store.Ticket{ProjectID: store.DefaultProjectID, ParentID: epic.ID, Title: "child", ExternalID: "ops-1"}); err != nil {
+		t.Fatal(err)
+	}
+	epic.ProjectID = destID
+	if _, err := st.UpdateTicket(ctx, epic); !errors.Is(err, store.ErrDuplicate) {
+		t.Fatalf("moving a subtree onto a taken external_id: err = %v, want ErrDuplicate", err)
 	}
 }

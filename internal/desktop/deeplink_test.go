@@ -7,7 +7,7 @@ import (
 
 func TestDeepLink(t *testing.T) {
 	for p, want := range map[string]string{
-		"/updates": "/updates", "/settings": "/settings", "/fleet/m-7QK3M": "/fleet/m-7QK3M",
+		"/updates": "/updates", "/settings": "/settings", "/fleet/m7qk3m": "/fleet/m7qk3m",
 		"/work": "", "//x": "", "/fleet/../x": "", "": "",
 	} {
 		if got := DeepLink(p); got != want {

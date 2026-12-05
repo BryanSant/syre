@@ -15,6 +15,7 @@ import (
 type stackedBlocker struct {
 	TicketID  string
 	TicketSID string
+	TicketRef string // <ID>-<slug>, how the packet names the blocker
 	Branch    string
 }
 
@@ -103,6 +104,7 @@ func (h *Hub) resolveRepoStack(ctx context.Context, ticketID, repoID, repoName, 
 		candidates[ancID] = stackedBlocker{
 			TicketID:  ancID,
 			TicketSID: blk.SID,
+			TicketRef: store.TicketRef(blk),
 			Branch:    branch,
 		}
 	}
@@ -202,14 +204,14 @@ func recordedTaskRepoBranch(t store.Task, repoID, repoName, bindingTarget, fallb
 }
 
 // formatStackedPacketLine renders one repo's stacked line for DispatchPacket,
-// e.g. "demo: stacked on tk-fnwgh (syre/tk-fnwgh)".
+// e.g. "demo: stacked on IFNWGH-fix-add (syre/ifnwgh)".
 func formatStackedPacketLine(repoName string, stack []stackedBlocker) string {
 	if len(stack) == 0 {
 		return ""
 	}
 	parts := make([]string, 0, len(stack))
 	for _, sb := range stack {
-		parts = append(parts, fmt.Sprintf("%s (%s)", sb.TicketSID, sb.Branch))
+		parts = append(parts, fmt.Sprintf("%s (%s)", sb.TicketRef, sb.Branch))
 	}
 	return fmt.Sprintf("%s: stacked on %s", repoName, strings.Join(parts, ", "))
 }

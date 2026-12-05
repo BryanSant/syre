@@ -131,7 +131,7 @@ func TestMockForkRemembersTheOriginal(t *testing.T) {
 		t.Fatalf("fork session id %q", fork.AgentSessionID())
 	}
 	_ = fork.Prompt(context.Background(), protocol.AgentChatPrompt{ChatID: "c2", TurnID: "t2",
-		Text: "[Syre side conversation] copy.\n\nQuestion q-abcde: Go?\nOption 1: Yes (recommended) — goes\nOption 2: No — stays\n\nThe user asks: why?"})
+		Text: "[Syre side conversation] copy.\n\nQuestion qabcde: Go?\nOption 1: Yes (recommended) — goes\nOption 2: No — stays\n\nThe user asks: why?"})
 	<-done
 	var reply string
 	for _, ev := range evs {

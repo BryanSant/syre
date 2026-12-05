@@ -26,9 +26,9 @@ const (
 
 // SetNarrationInput is the set_narration MCP tool input.
 type SetNarrationInput struct {
-	Project  string `json:"project,omitempty" jsonschema:"Project id, sid (p-…) or name. Defaults to the task's project when task is given."`
+	Project  string `json:"project,omitempty" jsonschema:"Project id, sid (p…) or name. Defaults to the task's project when task is given."`
 	Headline string `json:"headline,omitempty" jsonschema:"The project's current goal in one line (max 140 chars), e.g. 'Ship the questions queue to mobile'. Set it when a plan starts or changes, not for every step."`
-	Task     string `json:"task,omitempty" jsonschema:"Task id or sid (t-…) for the 'now' line."`
+	Task     string `json:"task,omitempty" jsonschema:"Task id or sid (t…) for the 'now' line."`
 	Now      string `json:"now,omitempty" jsonschema:"One line (max 120 chars) on what the task is doing toward the goal, e.g. 'Porting the queue card to the phone layout'. Syre shows live tool activity by itself."`
 }
 

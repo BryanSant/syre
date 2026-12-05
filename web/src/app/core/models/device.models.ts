@@ -9,7 +9,7 @@ export interface Device {
   name: string;
   kind: DeviceKind;
   created_at: string;
-  /** How it was issued: "pairing code pc-…", "recovery key", or the device that made it. */
+  /** How it was issued: "pairing code pc…", "recovery key", or the device that made it. */
   created_by?: string;
   last_used_at: string;
   last_ip?: string;

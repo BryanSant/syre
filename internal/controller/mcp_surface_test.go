@@ -164,7 +164,7 @@ func TestFleetStatusSummary20MachineTokenBudgetAndDetail(t *testing.T) {
 		}, protocol.JSONOptions)
 		w := store.Worker{
 			ID:            fmt.Sprintf("w-%02d", i),
-			SID:           fmt.Sprintf("m-%02d", i),
+			SID:           fmt.Sprintf("m%02d", i),
 			Name:          fmt.Sprintf("node-%02d", i),
 			OS:            osName,
 			Arch:          arch,

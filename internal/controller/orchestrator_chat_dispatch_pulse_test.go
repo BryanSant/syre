@@ -234,7 +234,7 @@ func TestPulseTaskTransitionSkipsOwnSessionRuns(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	chat := store.ChatSession{
-		ID: "c-own", SID: "c-own01", Title: "run", Backend: store.ChatBackendAgent, WorkerID: "w-x", Agent: "claude",
+		ID: "c-own", SID: "cown01", Title: "run", Backend: store.ChatBackendAgent, WorkerID: "w-x", Agent: "claude",
 		TaskID: "t-own", Status: protocol.ChatStatusDone, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := cs.st.CreateChatSession(ctx, chat); err != nil {
@@ -255,11 +255,11 @@ func TestPulseTaskTransitionSkipsOwnSessionRuns(t *testing.T) {
 	}
 	before := pulses()
 	cs.h.pulseTaskTransition(ctx, store.Task{
-		ID: "t-own", SID: "t-own01", Mode: "chat", Origin: protocol.TaskOriginOrchestrator,
+		ID: "t-own", SID: "town01", Mode: "chat", Origin: protocol.TaskOriginOrchestrator,
 		ParentChatID: chat.ID, Status: protocol.TaskStatusCompleted,
 	})
 	cs.h.pulseTaskTransition(ctx, store.Task{
-		ID: "t-direct", SID: "t-dir01", Origin: protocol.TaskOriginDirect, ParentChatID: "c-other", Status: protocol.TaskStatusCompleted,
+		ID: "t-direct", SID: "tdir01", Origin: protocol.TaskOriginDirect, ParentChatID: "c-other", Status: protocol.TaskStatusCompleted,
 	})
 	if after := pulses(); after != before {
 		t.Fatalf("pending pulse triggers %d → %d, want no new trigger for own-session or direct runs", before, after)
@@ -279,7 +279,7 @@ func TestManageWorkTicketRejectsRepoField(t *testing.T) {
 	proj := projs[len(projs)-1]
 	for _, action := range []string{"create", "update"} {
 		_, err := r.svc.ManageWork(orchestratorCtx(""), ManageWorkInput{Action: action, Items: []WorkItemInput{{
-			ID: "tk-none", Project: proj.SID, Title: "x", Repo: "api",
+			ID: "ticket-none", Project: proj.SID, Title: "x", Repo: "api",
 		}}})
 		if err == nil || !errors.Is(err, store.ErrInvalidWork) || !strings.Contains(err.Error(), "repos") {
 			t.Fatalf("%s with repo: err = %v, want an invalid-work error naming repos", action, err)

@@ -22,7 +22,7 @@ class ChatWithConfirmHostComponent {}
 
 const sampleChat: ChatSession = {
   id: 'c-1',
-  sid: 'c-abc12',
+  sid: 'cabc12',
   title: 'Orchestrator chat',
   provider: '',
   backend: 'agent',
@@ -241,7 +241,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
   });
 
   it('hides the rename button when allowRename is false even for non-orchestrator chats', async () => {
-    const standalone: ChatSession = { ...sampleChat, id: 'c-2', sid: 'c-std12', fleet_tools: false, title: 'Agent chat' };
+    const standalone: ChatSession = { ...sampleChat, id: 'c-2', sid: 'cstd12', fleet_tools: false, title: 'Agent chat' };
     orch.sessions.set([standalone]);
     orch.activeSessionId.set('c-2');
     agentChat.transcripts.set({ 'c-2': emptyTranscript('c-2', 'idle') });
@@ -261,7 +261,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
   });
 
   it('shows the rename button for non-orchestrator chats when allowRename is true', () => {
-    const standalone: ChatSession = { ...sampleChat, id: 'c-2', sid: 'c-std12', fleet_tools: false, title: 'Agent chat' };
+    const standalone: ChatSession = { ...sampleChat, id: 'c-2', sid: 'cstd12', fleet_tools: false, title: 'Agent chat' };
     orch.sessions.set([standalone]);
     orch.activeSessionId.set('c-2');
     agentChat.transcripts.set({ 'c-2': emptyTranscript('c-2', 'idle') });
@@ -451,7 +451,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
   });
 
   it('confirms deletion in-app, deletes the chat, resets to a new chat draft, and focuses the prompt textarea', async () => {
-    const otherChat: ChatSession = { ...sampleChat, id: 'c-2', sid: 'c-xyz99', title: 'Other chat' };
+    const otherChat: ChatSession = { ...sampleChat, id: 'c-2', sid: 'cxyz99', title: 'Other chat' };
     orch.sessions.set([sampleChat, otherChat]);
     orch.activeSessionId.set('c-1');
     setStatus('failed');

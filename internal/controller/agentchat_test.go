@@ -914,6 +914,10 @@ func TestCreateChatWithNewTaskCreatesTicketAndHandlesRetry(t *testing.T) {
 	if errResp["ticket_id"] == "" || errResp["ticket_sid"] == "" {
 		t.Fatalf("error response missing ticket details: %s", raw)
 	}
+	// The message names the ticket the way people see it: <ID>-<slug>.
+	if want := "created " + strings.ToUpper(errResp["ticket_sid"]) + "-retry-me "; !strings.Contains(errResp["error"], want) {
+		t.Fatalf("error %q does not name the ticket as %q", errResp["error"], want)
+	}
 }
 
 // A worker's report lists all its accounts: one it stops listing (an agent Syre dropped,

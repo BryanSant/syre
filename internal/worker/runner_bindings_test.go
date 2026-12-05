@@ -69,7 +69,7 @@ func TestRunnerMultiRepoTicketWorktreesAndCleanup(t *testing.T) {
 
 	err := runner.StartTask(context.Background(), protocol.TaskStartPayload{
 		TaskID:    "task-multi-1",
-		SID:       "t-m1",
+		SID:       "tm1",
 		TicketSID: "SYR-MULTI",
 		Agent:     "mock",
 		Prompt:    "EXIT=0",

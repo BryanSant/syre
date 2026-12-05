@@ -18,7 +18,7 @@ import (
 type Vars struct {
 	Type    string    // feat, bug or chore, from the ticket's kind
 	Ref     string    // the ticket's ID as people know it (SYR-A1B23), else its SID
-	SID     string    // Syre's own ticket ID (tk-a1b2c)
+	SID     string    // Syre's own ticket ID (ia1b2c)
 	Slug    string    // a short slug of the title
 	User    string    // the user starting the work
 	Project string    // a slug of the project's name

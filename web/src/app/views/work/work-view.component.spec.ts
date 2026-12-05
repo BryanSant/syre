@@ -28,7 +28,7 @@ import {
 function workItem(over: Partial<WorkItem> = {}): WorkItem {
   return {
     id: 'task-1',
-    sid: 't-p11j6',
+    sid: 'tp11j6',
     kind: 'task',
     sessionKind: 'agent',
     title: 'Fix login redirect',
@@ -127,13 +127,13 @@ describe('work-tab-labels (SYR-54VXE)', () => {
     const fullTitle =
       'Refactor the session tab label formatting so every agent session shows what it is doing clearly';
     const it = workItem({
-      sid: 't-p11j6',
+      sid: 'tp11j6',
       machine: 'bocaminipc',
       agent: 'claude',
       title: fullTitle.slice(0, 59) + '…',
       task: {
         id: 'task-1',
-        sid: 't-p11j6',
+        sid: 'tp11j6',
         worker_id: 'w1',
         agent: 'claude',
         title: fullTitle,
@@ -142,25 +142,25 @@ describe('work-tab-labels (SYR-54VXE)', () => {
         created_at: '2026-11-30T00:00:00Z',
       } as Task,
     });
-    expect(sessionTabTooltip(it)).toBe(`${fullTitle}\nT-P11J6 · bocaminipc · claude`);
+    expect(sessionTabTooltip(it)).toBe(`${fullTitle}\nTP11J6 · bocaminipc · claude`);
   });
 
   it('adds the short uppercase ID only to open tabs that share a label', () => {
     const tabs = disambiguateTabLabels([
       { id: 'orchestrator', sid: '', label: 'Orchestrator' },
-      { id: '1', sid: 't-p11j6', label: 'syre' },
-      { id: '2', sid: 't-9k2m1', label: 'syre' },
-      { id: '3', sid: 't-abc12', label: 'Unique title' },
-      { id: '4', sid: 'c-111aa', label: 'Refactor the session tab labe…' },
-      { id: '5', sid: 'c-222bb', label: 'Refactor the session tab labe…' },
+      { id: '1', sid: 'tp11j6', label: 'syre' },
+      { id: '2', sid: 't9k2m1', label: 'syre' },
+      { id: '3', sid: 'tabc12', label: 'Unique title' },
+      { id: '4', sid: 'c111aa', label: 'Refactor the session tab labe…' },
+      { id: '5', sid: 'c222bb', label: 'Refactor the session tab labe…' },
     ]);
     expect(tabs.map((t) => t.label)).toEqual([
       'Orchestrator',
-      'syre · T-P11J6',
-      'syre · T-9K2M1',
+      'syre · TP11J6',
+      'syre · T9K2M1',
       'Unique title',
-      'Refactor the session tab labe… · C-111AA',
-      'Refactor the session tab labe… · C-222BB',
+      'Refactor the session tab labe… · C111AA',
+      'Refactor the session tab labe… · C222BB',
     ]);
   });
 });
@@ -168,7 +168,7 @@ describe('work-tab-labels (SYR-54VXE)', () => {
 describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
   const worker: Worker = {
     id: 'w1',
-    sid: 'm-w1',
+    sid: 'mw1',
     name: 'bocaminipc',
     host_group: 'lab',
     os: 'linux',
@@ -230,15 +230,15 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     fleet.upsertWorker(worker);
     const longA = 'Implement session tab labels without repeating the agent name anywhere';
     const longB = 'Implement session tab labels without repeating the agent name in chats';
-    fleet.upsertTask(task('t1', 't-p11j6', { agent: 'claude', title: longA }));
-    fleet.upsertTask(task('t2', 't-9k2m1', { agent: 'codex', title: longB }));
+    fleet.upsertTask(task('t1', 'tp11j6', { agent: 'claude', title: longA }));
+    fleet.upsertTask(task('t2', 't9k2m1', { agent: 'codex', title: longB }));
     fleet.upsertTask(
-      task('t3', 't-sh001', { agent: 'shell', session_kind: 'terminal', title: '' }),
+      task('t3', 'tsh001', { agent: 'shell', session_kind: 'terminal', title: '' }),
     );
     TestBed.inject(OrchestratorStore).sessions.set([
       {
         id: 'c1',
-        sid: 'c-ab12c',
+        sid: 'cab12c',
         backend: 'agent',
         agent: 'claude',
         worker_id: 'w1',
@@ -263,27 +263,27 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
       el.querySelector(`[data-tab="${attr}"] [role="tab"]`)?.textContent?.trim() ?? '';
 
     // Two long agent tabs with colliding truncated prefixes get disambiguated with uppercase SIDs, without agent names.
-    const t1Label = tabText('t-p11j6');
-    const t2Label = tabText('t-9k2m1');
-    expect(t1Label).toMatch(/… · T-P11J6$/);
-    expect(t2Label).toMatch(/… · T-9K2M1$/);
+    const t1Label = tabText('tp11j6');
+    const t2Label = tabText('t9k2m1');
+    expect(t1Label).toMatch(/… · TP11J6$/);
+    expect(t2Label).toMatch(/… · T9K2M1$/);
     expect(t1Label.toLowerCase()).not.toContain('claude');
     expect(t2Label.toLowerCase()).not.toContain('codex');
 
     // Terminal tab keeps machine name.
-    expect(tabText('t-sh001')).toBe('bocaminipc');
+    expect(tabText('tsh001')).toBe('bocaminipc');
 
     // Agent chat tab shows only its title, not the agent name.
-    expect(tabText('c-ab12c')).toBe('Review release notes');
-    expect(tabText('c-ab12c').toLowerCase()).not.toContain('claude');
+    expect(tabText('cab12c')).toBe('Review release notes');
+    expect(tabText('cab12c').toLowerCase()).not.toContain('claude');
 
     // Hovering a long tab shows the full title, uppercase ID, machine and agent in its tooltip.
-    const t1Btn = el.querySelector('[data-tab="t-p11j6"] [role="tab"]') as HTMLButtonElement;
+    const t1Btn = el.querySelector('[data-tab="tp11j6"] [role="tab"]') as HTMLButtonElement;
     const tipId = t1Btn.getAttribute('aria-describedby');
     expect(tipId).toBeTruthy();
     const tip = document.getElementById(tipId!)!;
     expect(tip.classList.contains('sy-tooltip-multiline')).toBe(true);
-    expect(tip.textContent).toBe(`${longA}\nT-P11J6 · bocaminipc · claude`);
+    expect(tip.textContent).toBe(`${longA}\nTP11J6 · bocaminipc · claude`);
   });
 
   it('names a docked file tab by its file name and tooltips the absolute path', () => {
@@ -359,8 +359,8 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
   it('pins the Orchestrator tab to the left of the scroll-left button and outside the scroll viewport', () => {
     const fleet = TestBed.inject(FleetStore);
     fleet.upsertWorker(worker);
-    fleet.upsertTask(task('t1', 't-p11j6', { title: 'First task' }));
-    fleet.upsertTask(task('t2', 't-9k2m1', { title: 'Second task' }));
+    fleet.upsertTask(task('t1', 'tp11j6', { title: 'First task' }));
+    fleet.upsertTask(task('t2', 't9k2m1', { title: 'Second task' }));
 
     const tabStore = TestBed.inject(WorkTabsStore);
     tabStore.add('t1');
@@ -415,14 +415,14 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
   it('TerminalTabComponent renders minimal machine/cwd chrome without agent session controls (SYR-82KQ8)', () => {
     const it = workItem({
       id: 'sh1',
-      sid: 't-sh001',
+      sid: 'tsh001',
       kind: 'task',
       sessionKind: 'terminal',
       agent: 'shell',
       machine: 'bocaminipc',
       workerId: 'w1',
       live: true,
-      task: task('sh1', 't-sh001', { agent: 'shell', session_kind: 'terminal', workdir: '/srv/app' }),
+      task: task('sh1', 'tsh001', { agent: 'shell', session_kind: 'terminal', workdir: '/srv/app' }),
     });
     const fixture = TestBed.createComponent(TerminalTabComponent);
     fixture.componentRef.setInput('item', it);
@@ -447,7 +447,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
 
     const it = workItem({
       id: 'c1',
-      sid: 'c-ab12c',
+      sid: 'cab12c',
       kind: 'chat',
       sessionKind: 'chat',
       agent: 'claude',
@@ -455,7 +455,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
       workerId: 'w1',
       chat: {
         id: 'c1',
-        sid: 'c-ab12c',
+        sid: 'cab12c',
         backend: 'agent',
         agent: 'claude',
         worker_id: 'w1',
@@ -481,9 +481,9 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
   it('automatically removes a terminal tab when its shell exits and keeps finished agent tabs', () => {
     const fleet = TestBed.inject(FleetStore);
     fleet.upsertWorker(worker);
-    fleet.upsertTask(task('a1', 't-ag001', { agent: 'claude', status: 'running', title: 'Agent work' }));
-    fleet.upsertTask(task('sh1', 't-sh001', { agent: 'shell', session_kind: 'terminal', status: 'idle', title: '' }));
-    fleet.upsertTask(task('sh2', 't-sh002', { agent: 'shell', session_kind: 'terminal', status: 'running', title: '' }));
+    fleet.upsertTask(task('a1', 'tag001', { agent: 'claude', status: 'running', title: 'Agent work' }));
+    fleet.upsertTask(task('sh1', 'tsh001', { agent: 'shell', session_kind: 'terminal', status: 'idle', title: '' }));
+    fleet.upsertTask(task('sh2', 'tsh002', { agent: 'shell', session_kind: 'terminal', status: 'running', title: '' }));
 
     const tabStore = TestBed.inject(WorkTabsStore);
     tabStore.add('a1');
@@ -493,23 +493,23 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     const fixture = TestBed.createComponent(WorkViewComponent);
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('[data-tab="t-sh001"]')).toBeTruthy();
-    expect(el.querySelector('[data-tab="t-sh002"]')).toBeTruthy();
+    expect(el.querySelector('[data-tab="tsh001"]')).toBeTruthy();
+    expect(el.querySelector('[data-tab="tsh002"]')).toBeTruthy();
 
     // Terminal 1 exits cleanly from idle; terminal 2 fails; agent finishes.
-    fleet.upsertTask(task('sh1', 't-sh001', { agent: 'shell', session_kind: 'terminal', status: 'completed', title: '' }));
-    fleet.upsertTask(task('sh2', 't-sh002', { agent: 'shell', session_kind: 'terminal', status: 'failed', title: '' }));
-    fleet.upsertTask(task('a1', 't-ag001', { agent: 'claude', status: 'completed', title: 'Agent work' }));
+    fleet.upsertTask(task('sh1', 'tsh001', { agent: 'shell', session_kind: 'terminal', status: 'completed', title: '' }));
+    fleet.upsertTask(task('sh2', 'tsh002', { agent: 'shell', session_kind: 'terminal', status: 'failed', title: '' }));
+    fleet.upsertTask(task('a1', 'tag001', { agent: 'claude', status: 'completed', title: 'Agent work' }));
     fixture.detectChanges();
 
     expect(tabStore.ids()).toEqual(['a1']);
-    expect(el.querySelector('[data-tab="t-sh001"]')).toBeNull();
-    expect(el.querySelector('[data-tab="t-sh002"]')).toBeNull();
-    expect(el.querySelector('[data-tab="t-ag001"]')).toBeTruthy();
+    expect(el.querySelector('[data-tab="tsh001"]')).toBeNull();
+    expect(el.querySelector('[data-tab="tsh002"]')).toBeNull();
+    expect(el.querySelector('[data-tab="tag001"]')).toBeTruthy();
   });
 
   it('closes the active terminal tab on exit and navigates to its neighbour without re-adding it', () => {
-    const paramMap$ = new BehaviorSubject(convertToParamMap({ sid: 't-sh001' }));
+    const paramMap$ = new BehaviorSubject(convertToParamMap({ sid: 'tsh001' }));
     const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
     TestBed.overrideProvider(ActivatedRoute, {
       useValue: {
@@ -520,8 +520,8 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
 
     const fleet = TestBed.inject(FleetStore);
     fleet.upsertWorker(worker);
-    fleet.upsertTask(task('a1', 't-ag001', { agent: 'claude', status: 'running', title: 'Agent work' }));
-    fleet.upsertTask(task('sh1', 't-sh001', { agent: 'shell', session_kind: 'terminal', status: 'idle', title: '' }));
+    fleet.upsertTask(task('a1', 'tag001', { agent: 'claude', status: 'running', title: 'Agent work' }));
+    fleet.upsertTask(task('sh1', 'tsh001', { agent: 'shell', session_kind: 'terminal', status: 'idle', title: '' }));
 
     const tabStore = TestBed.inject(WorkTabsStore);
     tabStore.add('a1');
@@ -535,16 +535,16 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     expect(tabStore.ids()).toEqual(['a1', 'sh1']);
 
     // Shell exits while its tab is active (and before router.navigate settles).
-    fleet.upsertTask(task('sh1', 't-sh001', { agent: 'shell', session_kind: 'terminal', status: 'completed', title: '' }));
+    fleet.upsertTask(task('sh1', 'tsh001', { agent: 'shell', session_kind: 'terminal', status: 'completed', title: '' }));
     fixture.detectChanges();
 
     expect(tabStore.ids()).toEqual(['a1']);
-    expect(fixture.nativeElement.querySelector('[data-tab="t-sh001"]')).toBeNull();
-    expect(navSpy).toHaveBeenCalledWith(['/work', 't-ag001']);
+    expect(fixture.nativeElement.querySelector('[data-tab="tsh001"]')).toBeNull();
+    expect(navSpy).toHaveBeenCalledWith(['/work', 'tag001']);
   });
 
   it('drops already-exited terminal tabs on load and redirects if navigated to directly', () => {
-    const paramMap$ = new BehaviorSubject(convertToParamMap({ sid: 't-sh001' }));
+    const paramMap$ = new BehaviorSubject(convertToParamMap({ sid: 'tsh001' }));
     const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
     TestBed.overrideProvider(ActivatedRoute, {
       useValue: {
@@ -555,7 +555,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
 
     const fleet = TestBed.inject(FleetStore);
     fleet.upsertWorker(worker);
-    fleet.upsertTask(task('sh1', 't-sh001', { agent: 'shell', session_kind: 'terminal', status: 'canceled', title: '' }));
+    fleet.upsertTask(task('sh1', 'tsh001', { agent: 'shell', session_kind: 'terminal', status: 'canceled', title: '' }));
 
     const tabStore = TestBed.inject(WorkTabsStore);
     tabStore.addTerminal('sh1');
@@ -567,7 +567,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     fixture.detectChanges();
 
     expect(tabStore.ids()).toEqual([]);
-    expect(fixture.nativeElement.querySelector('[data-tab="t-sh001"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-tab="tsh001"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('sy-terminal-tab')).toBeNull();
     expect(navSpy).toHaveBeenCalledWith(['/work']);
   });
@@ -586,7 +586,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
       TestBed.inject(OrchestratorStore).sessions.set([
         {
           id: 'c-done',
-          sid: 'c-done1',
+          sid: 'cdone1',
           backend: 'agent',
           agent: 'claude',
           worker_id: 'w1',
@@ -612,7 +612,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
       const el = fixture.nativeElement as HTMLElement;
 
       // Immediately after completion: green done badge + settlement text + wrapped multiline tooltip.
-      const row = el.querySelector('[data-work-item="c-done1"]') as HTMLElement;
+      const row = el.querySelector('[data-work-item="cdone1"]') as HTMLElement;
       expect(row.getAttribute('data-state')).toBe('done');
       expect(row.querySelector('.sy-sp-badge[data-badge="done"]')?.textContent?.trim()).toBe('✓');
       const nowEl = row.querySelector('[data-testid="live-now"]') as HTMLElement;
@@ -651,7 +651,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
 
   it('keeps prompt drafts isolated across open agent chat tabs on the same machine and repo', async () => {
     sessionStorage.clear();
-    const paramMap$ = new BehaviorSubject(convertToParamMap({ sid: 'c-aaa11' }));
+    const paramMap$ = new BehaviorSubject(convertToParamMap({ sid: 'caaa11' }));
     const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
     TestBed.overrideProvider(ActivatedRoute, {
       useValue: {
@@ -662,7 +662,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     const sessions: ChatSession[] = [
       {
         id: 'chat-1',
-        sid: 'c-aaa11',
+        sid: 'caaa11',
         backend: 'agent',
         agent: 'claude',
         worker_id: 'w1',
@@ -676,7 +676,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
       } as ChatSession,
       {
         id: 'chat-2',
-        sid: 'c-bbb22',
+        sid: 'cbbb22',
         backend: 'agent',
         agent: 'claude',
         worker_id: 'w1',
@@ -710,7 +710,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     fixture.detectChanges();
 
     // Switch directly to tab 2: must be a fresh tab with an empty prompt.
-    paramMap$.next(convertToParamMap({ sid: 'c-bbb22' }));
+    paramMap$.next(convertToParamMap({ sid: 'cbbb22' }));
     fixture.detectChanges();
     await fixture.whenStable();
     await new Promise((r) => setTimeout(r));
@@ -721,7 +721,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     expect(ta2.value).toBe('');
 
     // Switch back to tab 1: its unsent draft is restored.
-    paramMap$.next(convertToParamMap({ sid: 'c-aaa11' }));
+    paramMap$.next(convertToParamMap({ sid: 'caaa11' }));
     fixture.detectChanges();
     await fixture.whenStable();
     await new Promise((r) => setTimeout(r));
@@ -733,7 +733,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
   });
 
   it('offers Rename in chat tab context menus, renames in place on the tab, and supports /rename', async () => {
-    const paramMap$ = new BehaviorSubject(convertToParamMap({ sid: 'c-ren1' }));
+    const paramMap$ = new BehaviorSubject(convertToParamMap({ sid: 'cren1' }));
     const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
     TestBed.overrideProvider(ActivatedRoute, {
       useValue: {
@@ -743,7 +743,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     });
     const chat: ChatSession = {
       id: 'chat-ren',
-      sid: 'c-ren1',
+      sid: 'cren1',
       provider: '',
       backend: 'agent',
       agent: 'claude',
@@ -850,7 +850,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     });
     const orchChat: ChatSession = {
       id: 'chat-exec',
-      sid: 'c-exec1',
+      sid: 'cexec1',
       provider: '',
       backend: 'agent',
       agent: 'claude',
@@ -866,7 +866,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     };
     const agentChat: ChatSession = {
       id: 'chat-tab1',
-      sid: 'c-tab11',
+      sid: 'ctab11',
       provider: '',
       backend: 'agent',
       agent: 'claude',
@@ -903,7 +903,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
       const el = fixture.nativeElement as HTMLElement;
 
       // Switching from Orchestrator to an agent chat tab focuses the agent tab's prompt textarea.
-      paramMap$.next(convertToParamMap({ sid: 'c-tab11' }));
+      paramMap$.next(convertToParamMap({ sid: 'ctab11' }));
       fixture.detectChanges();
       await fixture.whenStable();
       const agentTa = el.querySelector('#sy-cpanel-chat-tab1 [data-testid="composer-input"]') as HTMLTextAreaElement;
@@ -921,7 +921,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
       // If Orchestrator is scrolled up (paused / not stuck), switching back must NOT focus its prompt.
       const chatView = (fixture.componentInstance as unknown as { chatView: () => { transcriptView: () => { stuck: { set: (v: boolean) => void } } | undefined } | undefined }).chatView();
       chatView?.transcriptView()?.stuck.set(false);
-      paramMap$.next(convertToParamMap({ sid: 'c-tab11' }));
+      paramMap$.next(convertToParamMap({ sid: 'ctab11' }));
       fixture.detectChanges();
       await fixture.whenStable();
       const orchTabBtn = el.querySelector('#sy-ctab-orchestrator') as HTMLButtonElement;
@@ -935,7 +935,7 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
       chatView?.transcriptView()?.stuck.set(true);
       orchTabBtn.focus();
       orchTabBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-      paramMap$.next(convertToParamMap({ sid: 'c-tab11' }));
+      paramMap$.next(convertToParamMap({ sid: 'ctab11' }));
       fixture.detectChanges();
       await fixture.whenStable();
       const agentTabBtn = el.querySelector('#sy-ctab-chat-tab1') as HTMLButtonElement;

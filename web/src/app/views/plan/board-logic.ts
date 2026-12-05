@@ -25,7 +25,7 @@ export interface BoardCard {
   sid: string;
   /** The ID shown on the card: a ticket's external ID (ticketLabel), a session's SID. */
   label: string;
-  /** "Syre t-a1bxb · ka" when label is an external ID. */
+  /** "Syre IA1BXB · ka" when label is an external ID. */
   labelNote?: string;
   kind: 'ticket' | 'task' | 'chat';
   title: string;

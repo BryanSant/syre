@@ -164,7 +164,7 @@ func TestLoginCodeNeedsApproval(t *testing.T) {
 	if _, ok, _ := st.RedeemPairingCode(ctx, p.ID, dev, t0.Add(time.Minute)); ok {
 		t.Fatal("unapproved login code redeemed")
 	}
-	if ok, err := st.DecidePairingCode(ctx, p.ID, true, "Laptop (dv-x)", t0.Add(time.Minute)); err != nil || !ok {
+	if ok, err := st.DecidePairingCode(ctx, p.ID, true, "Laptop (dvx)", t0.Add(time.Minute)); err != nil || !ok {
 		t.Fatalf("approve: %v %v", ok, err)
 	}
 	if ok, _ := st.DecidePairingCode(ctx, p.ID, false, "x", t0.Add(time.Minute)); ok {

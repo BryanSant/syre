@@ -15,7 +15,7 @@ import {
 function worker(over: Partial<Worker> = {}): Worker {
   return {
     id: 'w-1',
-    sid: 'm-1',
+    sid: 'm1',
     name: 'box-1',
     host_group: 'lab',
     os: 'darwin',

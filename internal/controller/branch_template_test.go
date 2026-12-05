@@ -32,6 +32,22 @@ func TestTicketBranchFollowsTheTemplates(t *testing.T) {
 	if code, raw := cs.api(t, "PUT", "/api/settings", map[string]any{"branch_template": "{type}/{ref}-{slug}"}); code != 200 || !strings.Contains(string(raw), `"branch_template":"{type}/{ref}-{slug}"`) {
 		t.Fatalf("fleet template: %d %s", code, raw)
 	}
+	// Without an external ID, {ref} is the SID as stored (lower case, like the web UI's
+	// preview), not the upper-case display form, and {slug} is the ticket's own slug.
+	if got, want := cs.h.ticketBranch(ctx, tk), "bug/"+tk.SID+"-crash-cache-empty"; got != want {
+		t.Fatalf("fleet template, no external ID: %q, want %q", got, want)
+	}
+	tk.Slug = "empty-cache"
+	if tk, err = cs.st.UpdateTicket(ctx, tk); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cs.h.ticketBranch(ctx, tk), "bug/"+tk.SID+"-empty-cache"; got != want {
+		t.Fatalf("fleet template, explicit slug: %q, want %q", got, want)
+	}
+	tk.Slug = "crash-cache-empty"
+	if _, err = cs.st.UpdateTicket(ctx, tk); err != nil {
+		t.Fatal(err)
+	}
 	_ = cs.st.PutExternalRef(ctx, store.ExternalRef{TicketID: tk.ID, Tracker: "ka", ExternalID: "SYR-A1B23", SyncedAt: time.Now()})
 	tk, _ = cs.st.GetTicket(ctx, tk.ID)
 	if got := cs.h.ticketBranch(ctx, tk); got != "bug/SYR-A1B23-crash-cache-empty" {

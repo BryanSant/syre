@@ -235,7 +235,7 @@ func (h *Hub) findEqualHold(ctx context.Context, spec holdSpec) (store.Hold, boo
 	return store.Hold{}, false
 }
 
-// holdScopeLabel renders a hold's scope for people: "task t-7qk3m on host-1",
+// holdScopeLabel renders a hold's scope for people: "task t7qk3m on host-1",
 // "service nginx on host-1", "host-1".
 func (h *Hub) holdScopeLabel(ctx context.Context, hd store.Hold) string {
 	where := h.workerLabel(ctx, hd.WorkerID)
@@ -329,7 +329,7 @@ func (h *Hub) releaseSessionHolds(ctx context.Context, taskID, chatID, note stri
 	return out
 }
 
-// holdLabelsFor lists active holds covering a task's session or machine as "h-… summary".
+// holdLabelsFor lists active holds covering a task's session or machine as "h… summary".
 func (h *Hub) holdLabelsFor(ctx context.Context, workerID, taskID, chatID string) []string {
 	holds, err := h.store.ListHolds(ctx, store.HoldFilter{ActiveOnly: true})
 	if err != nil {

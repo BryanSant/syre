@@ -183,7 +183,7 @@ func TestDetectProseQuestion(t *testing.T) {
 		},
 		{
 			name:      "soft closing aside starting with Note and let me know offer",
-			text:      "All subtasks are complete and verified.\n\nNote: Epic tk-h4xv9 still has 3 child tickets in todo — let me know if you'd like me to move them to backlog.",
+			text:      "All subtasks are complete and verified.\n\nNote: Epic ih4xv9 still has 3 child tickets in todo — let me know if you'd like me to move them to backlog.",
 			wantMatch: false,
 		},
 		{
@@ -220,10 +220,10 @@ func TestDetectProseQuestion(t *testing.T) {
 		},
 		{
 			name:       "Note paragraph with explicit question mark still triggers",
-			text:       "All subtasks are done.\n\nNote: Should I move the remaining child tickets of tk-h4xv9 to backlog?",
+			text:       "All subtasks are done.\n\nNote: Should I move the remaining child tickets of ih4xv9 to backlog?",
 			wantMatch:  true,
 			wantRule:   proseRuleQuestionMark,
-			wantPrompt: "Note: Should I move the remaining child tickets of tk-h4xv9 to backlog?",
+			wantPrompt: "Note: Should I move the remaining child tickets of ih4xv9 to backlog?",
 		},
 		{
 			name:       "real blocking handoff choosing between options still triggers",

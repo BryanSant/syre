@@ -14,7 +14,7 @@ import {
 function worker(id: string, name: string, overrides: Partial<Worker> = {}): Worker {
   return {
     id,
-    sid: `m-${id}`,
+    sid: `m${id}`,
     name,
     host_group: id,
     os: 'linux',

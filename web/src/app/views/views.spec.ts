@@ -30,7 +30,7 @@ const NOW = Date.parse('2026-11-23T15:00:00');
 const worker = (over: Partial<Worker> = {}): Worker =>
   ({
     id: 'w1',
-    sid: 'm-w1',
+    sid: 'mw1',
     name: 'desk',
     host_group: '',
     os: 'linux',
@@ -48,7 +48,7 @@ const worker = (over: Partial<Worker> = {}): Worker =>
 const task = (id: string, status: Task['status'], over: Partial<Task> = {}): Task =>
   ({
     id,
-    sid: `t-${id}`,
+    sid: `t${id}`,
     worker_id: 'w1',
     agent: 'claude',
     status,
@@ -62,7 +62,7 @@ const task = (id: string, status: Task['status'], over: Partial<Task> = {}): Tas
   }) as Task;
 
 const chat = (id: string, status: string, over: Partial<ChatSession> = {}): ChatSession =>
-  ({ id, sid: `c-${id}`, title: `Chat ${id}`, provider: '', model: '', created_at: '', updated_at: new Date(NOW).toISOString(), backend: 'agent', agent: 'codex', worker_id: 'w1', status, ...over }) as ChatSession;
+  ({ id, sid: `c${id}`, title: `Chat ${id}`, provider: '', model: '', created_at: '', updated_at: new Date(NOW).toISOString(), backend: 'agent', agent: 'codex', worker_id: 'w1', status, ...over }) as ChatSession;
 
 /** Lets chained promise continuations (store -> API mock -> component) run. */
 async function flushMicrotasks(): Promise<void> {
@@ -71,10 +71,10 @@ async function flushMicrotasks(): Promise<void> {
 
 const veto = (id: string, over: Partial<Veto> = {}): Veto => ({
   id,
-  sid: `v-${id}`,
+  sid: `v${id}`,
   reason: 'wrong_machine',
   note: 'use CI',
-  summary: `The user vetoed task t-${id} (claude on desk: "x") — reason: wrong machine`,
+  summary: `The user vetoed task t${id} (claude on desk: "x") — reason: wrong machine`,
   task_id: id,
   fleet_event_id: 1,
   created_at: new Date(Date.now() - 60_000).toISOString(),
@@ -85,7 +85,7 @@ const veto = (id: string, over: Partial<Veto> = {}): Veto => ({
 
 const override = (id: string, over: Partial<OverrideRequest> = {}): OverrideRequest => ({
   id,
-  sid: `o-${id}`,
+  sid: `o${id}`,
   chat_id: 'c-orch',
   scope_kind: 'machine_slots',
   worker_id: 'w1',
@@ -102,7 +102,7 @@ const override = (id: string, over: Partial<OverrideRequest> = {}): OverrideRequ
 const question = (id: string, over: Partial<QuestionView> = {}): QuestionView =>
   ({
     id,
-    sid: `q-${id}`,
+    sid: `q${id}`,
     chat_id: 'c1',
     kind: 'question',
     source: 'ask_user',
@@ -151,7 +151,7 @@ describe('work items (work-logic)', () => {
           task('scratch', 'running', { origin: 'scratch' }),
         ],
         chats: [chat('c1', 'working'), chat('c2', 'awaiting_decision'), chat('orch', 'working', { fleet_tools: true })],
-        holds: [{ id: 'h1', sid: 'h-1', scope_kind: 'session', task_id: 'h' } as Hold],
+        holds: [{ id: 'h1', sid: 'h1', scope_kind: 'session', task_id: 'h' } as Hold],
       }),
     );
     const by = Object.fromEntries(items.map((i) => [i.id, i]));
@@ -191,8 +191,8 @@ describe('work items (work-logic)', () => {
 
   it('groups pipeline work by project, attention first', () => {
     const projects = [
-      { id: 'p-web', sid: 'p-web', name: 'web', is_default: false, created_at: '' },
-      { id: 'p-api', sid: 'p-api', name: 'api', is_default: false, created_at: '' },
+      { id: 'p-web', sid: 'pweb', name: 'web', is_default: false, created_at: '' },
+      { id: 'p-api', sid: 'papi', name: 'api', is_default: false, created_at: '' },
     ];
     const items = buildWorkItems(
       inputs({
@@ -211,12 +211,12 @@ describe('work items (work-logic)', () => {
 
   it('never generates synthetic lanes and resolves tasks/chats to real projects or Ad-hoc', () => {
     const projects = [
-      { id: '00000000-0000-0000-0000-000000000001', sid: 'p-def', name: 'Ad-hoc', is_default: true, created_at: '' },
-      { id: 'p-syre', sid: 'p-syre', name: 'Syre', is_default: false, created_at: '' },
-      { id: 'p-web', sid: 'p-web', name: 'Website', is_default: false, created_at: '' },
+      { id: '00000000-0000-0000-0000-000000000001', sid: 'pdef', name: 'Ad-hoc', is_default: true, created_at: '' },
+      { id: 'p-syre', sid: 'psyre', name: 'Syre', is_default: false, created_at: '' },
+      { id: 'p-web', sid: 'pweb', name: 'Website', is_default: false, created_at: '' },
     ];
     const repos = [
-      { id: 'r-syre', sid: 'r-syre', project_ids: ['p-syre'], name: 'syre', remote_url: 'https://github.com/org/syre.git', created_at: '' },
+      { id: 'r-syre', sid: 'rsyre', project_ids: ['p-syre'], name: 'syre', remote_url: 'https://github.com/org/syre.git', created_at: '' },
     ];
     const workers = {
       w1: worker({
@@ -402,9 +402,9 @@ describe('decisions queue', () => {
     expect(formatDuration(7200)).toBe('2h');
     expect(overrideTitle(override('a'), 'mac')).toBe('Allow 1 extra session on mac for 30m');
     expect(overrideTitle(override('a', { extra_slots: 2, duration_seconds: 3600 }), 'mac')).toBe('Allow 2 extra sessions on mac for 1h');
-    const hold = { id: 'h1', sid: 'h-1', scope_kind: 'machine', summary: 'The user stopped everything on mac', cause: { actor: 'user', confidence: 'certain' }, created_at: '' };
-    expect(overrideTitle(override('b', { scope_kind: 'hold', hold_id: 'h1' }), 'mac', hold)).toBe('Lift hold H-1 on mac for 30m');
-    expect(overrideScope(override('b', { scope_kind: 'hold', hold_id: 'h1' }), 'mac', hold)).toBe('Hold H-1 on mac: The user stopped everything on mac');
+    const hold = { id: 'h1', sid: 'h1', scope_kind: 'machine', summary: 'The user stopped everything on mac', cause: { actor: 'user', confidence: 'certain' }, created_at: '' };
+    expect(overrideTitle(override('b', { scope_kind: 'hold', hold_id: 'h1' }), 'mac', hold)).toBe('Lift hold H1 on mac for 30m');
+    expect(overrideScope(override('b', { scope_kind: 'hold', hold_id: 'h1' }), 'mac', hold)).toBe('Hold H1 on mac: The user stopped everything on mac');
     expect(overrideScope(override('a'), 'mac')).toBe('mac: 1 more session at once than its slot limit');
     expect(overrideScope(override('c', { scope_kind: 'machine' }), 'mac')).toBe('Every machine and resource hold on mac');
   });
@@ -434,7 +434,7 @@ describe('decisions queue', () => {
       const questions = TestBed.inject(QuestionsStore);
       const control = TestBed.inject(ControlStore);
       questions.apply(question('a', { impact: 'high' }));
-      control.applyRequest({ id: 'r1', sid: 'rq-1', worker_id: 'w1', description: 'Restart nginx', status: 'open', created_at: new Date().toISOString() });
+      control.applyRequest({ id: 'r1', sid: 'rq1', worker_id: 'w1', description: 'Restart nginx', status: 'open', created_at: new Date().toISOString() });
       expect(store.entries().map((e) => e.key)).toEqual(['q:a', 'r:r1']);
       expect(store.count()).toBe(2);
 
@@ -465,12 +465,12 @@ describe('decisions queue', () => {
       questions.now.set(now);
 
       // Blocking question (3 blocks) -> orchestrator request (blast radius 2) -> older request (0, 20m) -> regular question (0, 5m) -> newer request (0, 1m) -> snoozed high-impact question.
-      questions.apply(question('q-hi', { blocks: ['tk-1', 'tk-2', 'tk-3'], blocked_since: new Date(now - 2 * 60_000).toISOString() }));
+      questions.apply(question('q-hi', { blocks: ['i1', 'i2', 'i3'], blocked_since: new Date(now - 2 * 60_000).toISOString() }));
       questions.apply(question('q-reg', { blocked_since: new Date(now - 5 * 60_000).toISOString() }));
-      questions.apply(question('q-snoozed', { impact: 'high', blocks: ['tk-1', 'tk-2', 'tk-3', 'tk-4'], snoozed_until: new Date(now + 60 * 60_000).toISOString(), blocked_since: new Date(now - 30 * 60_000).toISOString() }));
-      control.applyRequest({ id: 'r-new', sid: 'rq-new', worker_id: 'w1', description: 'Newer request', status: 'open', impact: 1, created_at: new Date(now - 60_000).toISOString() });
-      control.applyRequest({ id: 'r-old', sid: 'rq-old', worker_id: 'w1', description: 'Older request', status: 'open', impact: 1, created_at: new Date(now - 20 * 60_000).toISOString() });
-      control.applyRequest({ id: 'r-cmd', sid: 'rq-cmd', worker_id: 'w1', description: 'Orchestrator request', status: 'open', orchestrator: true, impact: 3, created_at: new Date(now - 3 * 60_000).toISOString() });
+      questions.apply(question('q-snoozed', { impact: 'high', blocks: ['i1', 'i2', 'i3', 'i4'], snoozed_until: new Date(now + 60 * 60_000).toISOString(), blocked_since: new Date(now - 30 * 60_000).toISOString() }));
+      control.applyRequest({ id: 'r-new', sid: 'rqnew', worker_id: 'w1', description: 'Newer request', status: 'open', impact: 1, created_at: new Date(now - 60_000).toISOString() });
+      control.applyRequest({ id: 'r-old', sid: 'rqold', worker_id: 'w1', description: 'Older request', status: 'open', impact: 1, created_at: new Date(now - 20 * 60_000).toISOString() });
+      control.applyRequest({ id: 'r-cmd', sid: 'rqcmd', worker_id: 'w1', description: 'Orchestrator request', status: 'open', orchestrator: true, impact: 3, created_at: new Date(now - 3 * 60_000).toISOString() });
 
       expect(store.entries().map((e) => e.key)).toEqual([
         'q:q-hi',
@@ -492,10 +492,10 @@ describe('decisions queue', () => {
       TestBed.inject(FleetStore).upsertWorker(worker());
       const req = {
         id: 'r1',
-        sid: 'rq-1',
+        sid: 'rq1',
         worker_id: 'w1',
         machine_name: 'desk',
-        chat_sid: 'c-1',
+        chat_sid: 'c1',
         chat_title: 'Deploy nginx',
         orchestrator: true,
         impact: 3,
@@ -508,7 +508,7 @@ describe('decisions queue', () => {
 
       const panelFixture = TestBed.createComponent(HoldsRequestsComponent);
       panelFixture.detectChanges();
-      expect((panelFixture.nativeElement as HTMLElement).querySelectorAll('[data-request="rq-1"]')).toHaveLength(1);
+      expect((panelFixture.nativeElement as HTMLElement).querySelectorAll('[data-request="rq1"]')).toHaveLength(1);
 
       store.open('r:r1');
       const dialogFixture = TestBed.createComponent(DecisionsDialogComponent);
@@ -520,7 +520,7 @@ describe('decisions queue', () => {
       expect(card.querySelector('[data-testid="request-impact"]')?.textContent).toContain('service nginx');
       expect(card.querySelector('[data-testid="request-blocked"]')?.textContent).toContain('blocked 8m');
 
-      card.querySelector<HTMLButtonElement>('[data-testid="request-decline-rq-1"]')!.click();
+      card.querySelector<HTMLButtonElement>('[data-testid="request-decline-rq1"]')!.click();
       await flushMicrotasks();
       expect(api['resolveRequest']).toHaveBeenCalledWith('r1', 'declined', undefined);
 
@@ -528,14 +528,14 @@ describe('decisions queue', () => {
       expect(control.requests()).toEqual([]);
       expect(store.entries()).toEqual([]);
       panelFixture.detectChanges();
-      expect((panelFixture.nativeElement as HTMLElement).querySelectorAll('[data-request="rq-1"]')).toHaveLength(0);
+      expect((panelFixture.nativeElement as HTMLElement).querySelectorAll('[data-request="rq1"]')).toHaveLength(0);
       dialogFixture.detectChanges();
       expect(dialogRoot.querySelector('[data-testid="request-resolved"]')?.textContent).toContain('Declined: the agent was told.');
 
       // Live websocket update resolving another request removes it from the queue too.
-      control.applyRequest({ ...req, id: 'r2', sid: 'rq-2' });
+      control.applyRequest({ ...req, id: 'r2', sid: 'rq2' });
       expect(store.entries().map((e) => e.key)).toEqual(['r:r2']);
-      control.applyRequest({ ...req, id: 'r2', sid: 'rq-2', status: 'done' });
+      control.applyRequest({ ...req, id: 'r2', sid: 'rq2', status: 'done' });
       expect(store.entries()).toEqual([]);
 
       dialogFixture.destroy();
@@ -547,7 +547,7 @@ describe('decisions queue', () => {
       const control = TestBed.inject(ControlStore);
       TestBed.inject(FleetStore).upsertWorker(worker());
       TestBed.inject(QuestionsStore).apply(question('a'));
-      control.applyVeto(veto('waiting', { status: 'delivered', delivered_at: new Date().toISOString(), delivered_to: 'the orchestrator (chat c-o)' }));
+      control.applyVeto(veto('waiting', { status: 'delivered', delivered_at: new Date().toISOString(), delivered_to: 'the orchestrator (chat co)' }));
       control.applyVeto(veto('late', { escalated_at: new Date().toISOString(), status: 'escalated' }));
       control.applyOverride(override('o1'));
       expect(store.entries().map((e) => e.key)).toEqual(['v:late', 'q:a', 'o:o1', 'v:waiting']);
@@ -556,7 +556,7 @@ describe('decisions queue', () => {
       expect(late.meta).toContain('not acknowledged');
       expect(waiting.tag).toBe('P3');
       expect(waiting.meta).toContain('waiting for the agent');
-      expect(ov).toMatchObject({ kind: 'override', tag: 'P2', sid: 'o-o1', title: 'Allow 1 extra session on desk for 30m' });
+      expect(ov).toMatchObject({ kind: 'override', tag: 'P2', sid: 'oo1', title: 'Allow 1 extra session on desk for 30m' });
       expect(ov.meta).toContain('orchestrator');
 
       // The agent acknowledges on its next turn: the hub's update removes it.
@@ -623,7 +623,7 @@ describe('decisions queue', () => {
       fixture.detectChanges();
       const root = fixture.nativeElement as HTMLElement;
       const card = root.querySelector('[data-testid="decision-override"]')!;
-      expect(card.getAttribute('data-override')).toBe('o-o1');
+      expect(card.getAttribute('data-override')).toBe('oo1');
       expect(card.querySelector('[data-testid="override-scope"]')?.textContent).toContain('desk: 1 more session at once');
       expect(card.querySelector('[data-testid="override-duration"]')?.textContent).toContain('30m');
       expect(card.querySelector('[data-testid="override-reason"]')?.textContent).toContain('e2e suite');
@@ -647,10 +647,10 @@ describe('decisions queue', () => {
       const control = TestBed.inject(ControlStore);
       const fleet = TestBed.inject(FleetStore);
       const proposal = (id: string, over: Partial<PolicyProposal> = {}): PolicyProposal => ({
-        id, sid: `pp-${id}`, kind: 'provider.disable', target: 'codex', summary: 'Disable Codex until 14:00 → fallback Claude',
+        id, sid: `pp${id}`, kind: 'provider.disable', target: 'codex', summary: 'Disable Codex until 14:00 → fallback Claude',
         reason: 'quiet hours', status: 'pending', created_at: new Date().toISOString(), ...over,
       });
-      api['approvePolicyProposal'] = vi.fn(async () => ({ id: 'd1', sid: 'dr-1', kind: 'provider.disable', target: 'codex', created_at: new Date().toISOString(), provenance: 'user' }));
+      api['approvePolicyProposal'] = vi.fn(async () => ({ id: 'd1', sid: 'dr1', kind: 'provider.disable', target: 'codex', created_at: new Date().toISOString(), provenance: 'user' }));
       api['denyPolicyProposal'] = vi.fn(async (id: string) => proposal(id, { status: 'denied' }));
       control.applyProposal(proposal('p1'));
       expect(store.entries().map((e) => e.key)).toEqual(['pp:p1']);
@@ -660,7 +660,7 @@ describe('decisions queue', () => {
       fixture.detectChanges();
       const root = fixture.nativeElement as HTMLElement;
       const card = root.querySelector('[data-testid="decision-policy"]')!;
-      expect(card.getAttribute('data-policy')).toBe('pp-p1');
+      expect(card.getAttribute('data-policy')).toBe('ppp1');
       expect(card.querySelector('[data-testid="policy-reason"]')?.textContent).toContain('quiet hours');
       card.querySelector<HTMLButtonElement>('[data-testid="policy-approve"]')!.click();
       await flushMicrotasks();
@@ -683,13 +683,13 @@ describe('decisions queue', () => {
     it('the veto card waits for the agent; only an escalated veto can be dismissed', async () => {
       const store = TestBed.inject(DecisionsStore);
       const control = TestBed.inject(ControlStore);
-      control.applyVeto(veto('w', { status: 'delivered', delivered_at: new Date().toISOString(), delivered_to: 'the orchestrator (chat c-o)' }));
+      control.applyVeto(veto('w', { status: 'delivered', delivered_at: new Date().toISOString(), delivered_to: 'the orchestrator (chat co)' }));
       store.open('v:w');
       const fixture = TestBed.createComponent(DecisionsDialogComponent);
       fixture.detectChanges();
       const root = fixture.nativeElement as HTMLElement;
       expect(root.querySelector('[data-testid="veto-waiting"]')).toBeTruthy();
-      expect(root.querySelector('[data-testid="veto-steps"]')?.textContent).toContain('Told to the orchestrator (chat c-o)');
+      expect(root.querySelector('[data-testid="veto-steps"]')?.textContent).toContain('Told to the orchestrator (chat co)');
       expect(root.querySelector('[data-testid="veto-dismiss"]')).toBeNull();
       expect(root.querySelector('[data-testid="veto-ack"]')).toBeNull();
 
@@ -735,7 +735,7 @@ describe('decisions queue', () => {
       fixture.detectChanges();
       const btn = (fixture.nativeElement as HTMLElement).querySelector('button')!;
       expect(btn.getAttribute('aria-label')).toContain('Question (Waiting on you): Question a?');
-      expect(btn.getAttribute('data-question')).toBe('q-a');
+      expect(btn.getAttribute('data-question')).toBe('qa');
       btn.click();
       expect(store.currentKey()).toBe('q:a');
     });
@@ -837,7 +837,7 @@ describe('decisions queue', () => {
       const work = TestBed.inject(WorkStore);
       expect(work.counts()).toMatchObject({ working: 2, queued: 1, review: 0 });
       // Expedite lives on the hub: the call's (or a pushed) review moves the card.
-      const review = (expedite: boolean) => ({ id: 'rv1', sid: 'rv-1', task_id: 'a', expedite, created_at: '', updated_at: new Date().toISOString() });
+      const review = (expedite: boolean) => ({ id: 'rv1', sid: 'rv1', task_id: 'a', expedite, created_at: '', updated_at: new Date().toISOString() });
       api['setExpedite'] = vi.fn(async (_kind: string, _id: string, on: boolean) => ({ review: review(on) }));
       await work.toggleExpedite('a');
       expect(api['setExpedite']).toHaveBeenCalledWith('task', 'a', true);
@@ -856,7 +856,7 @@ describe('decisions queue', () => {
       fleet.upsertTask(task('v', 'completed', { git_summary_json: changes, completed_at: new Date().toISOString() }));
       const work = TestBed.inject(WorkStore);
       expect(work.reviews().map((i) => i.id)).toEqual(['v']);
-      const decided = { id: 'rv2', sid: 'rv-2', task_id: 'v', decision: 'approved' as const, delivery_mode: 'keep_branch' as const, delivery_status: 'delivered' as const, expedite: false, created_at: '', updated_at: new Date().toISOString() };
+      const decided = { id: 'rv2', sid: 'rv2', task_id: 'v', decision: 'approved' as const, delivery_mode: 'keep_branch' as const, delivery_status: 'delivered' as const, expedite: false, created_at: '', updated_at: new Date().toISOString() };
       api['reviewTask'] = vi.fn(async () => ({ review: decided }));
       const res = await work.review('v', 'approved');
       expect(api['reviewTask']).toHaveBeenCalledWith('v', 'approved', undefined);
@@ -957,7 +957,7 @@ describe('view shell', () => {
     const seg = (p: string) => new UrlSegment(p, {});
     const m = viewMatcher('work');
     expect(m([seg('work')])?.posParams).toEqual({});
-    expect(m([seg('work'), seg('t-abc12')])?.posParams?.['sid'].path).toBe('t-abc12');
+    expect(m([seg('work'), seg('tabc12')])?.posParams?.['sid'].path).toBe('tabc12');
     expect(m([seg('plan')])).toBeNull();
     expect(m([seg('work'), seg('a'), seg('b')])).toBeNull();
   });

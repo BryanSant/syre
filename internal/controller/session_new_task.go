@@ -39,7 +39,7 @@ type NewTaskDispatchError struct {
 }
 
 func (e *NewTaskDispatchError) Error() string {
-	return fmt.Sprintf("created %s %q, but the session didn't start: %v", e.Ticket.SID, e.Ticket.Title, e.Err)
+	return fmt.Sprintf("created %s %q, but the session didn't start: %v", store.TicketRef(e.Ticket), e.Ticket.Title, e.Err)
 }
 
 func (e *NewTaskDispatchError) Unwrap() error { return e.Err }

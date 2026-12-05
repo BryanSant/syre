@@ -242,7 +242,7 @@ func TestTicketWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 	}
 	doneTask := store.Task{
 		ID:        "task-done-wt",
-		SID:       "t-dwt",
+		SID:       "tdwt",
 		WorkerID:  "w-clean",
 		ProjectID: proj.ID,
 		RepoID:    repo.ID,
@@ -308,7 +308,7 @@ func TestTicketWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 	}
 	failTask := store.Task{
 		ID:        "task-fail-wt",
-		SID:       "t-fwt",
+		SID:       "tfwt",
 		WorkerID:  "w-clean",
 		ProjectID: proj.ID,
 		RepoID:    repo.ID,

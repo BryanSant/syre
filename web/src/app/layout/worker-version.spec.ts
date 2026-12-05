@@ -11,7 +11,7 @@ import { MachineDetailModalComponent } from './machine-detail-modal.component';
 function worker(id: string, version?: string): Worker {
   return {
     id,
-    sid: `m-${id}`,
+    sid: `m${id}`,
     name: `node-${id}`,
     host_group: 'lab',
     os: 'linux',

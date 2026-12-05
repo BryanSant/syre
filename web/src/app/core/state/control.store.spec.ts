@@ -19,7 +19,7 @@ const userUI: Cause = { actor: 'user', source: 'ui', confidence: 'certain' };
 function hold(id: string, over: Partial<Hold> = {}): Hold {
   return {
     id,
-    sid: `h-${id}`,
+    sid: `h${id}`,
     scope_kind: 'resource',
     worker_id: 'w1',
     resource: { kind: 'service', name: 'nginx' },
@@ -33,7 +33,7 @@ function hold(id: string, over: Partial<Hold> = {}): Hold {
 function req(id: string, over: Partial<UserRequest> = {}): UserRequest {
   return {
     id,
-    sid: `rq-${id}`,
+    sid: `rq${id}`,
     worker_id: 'w1',
     description: 'Restart nginx',
     status: 'open',
@@ -167,21 +167,21 @@ describe('ControlStore', () => {
       setWorkerDrained: vi.fn(async () => ({ ok: true, worker_id: 'w1', drained: true })),
       listOverrides: vi.fn(async () => ({
         overrides: [
-          { id: 'o1', sid: 'o-1', scope_kind: 'machine_slots', duration_seconds: 1800, reason: 'r', consequences: 'c', status: 'pending', created_at: '2026-11-23T10:00:00Z', use_count: 0 },
-          { id: 'o2', sid: 'o-2', scope_kind: 'hold', duration_seconds: 600, reason: 'r', consequences: 'c', status: 'approved', created_at: '2026-11-23T09:00:00Z', use_count: 1 },
+          { id: 'o1', sid: 'o1', scope_kind: 'machine_slots', duration_seconds: 1800, reason: 'r', consequences: 'c', status: 'pending', created_at: '2026-11-23T10:00:00Z', use_count: 0 },
+          { id: 'o2', sid: 'o2', scope_kind: 'hold', duration_seconds: 600, reason: 'r', consequences: 'c', status: 'approved', created_at: '2026-11-23T09:00:00Z', use_count: 1 },
         ],
       })),
       listVetoes: vi.fn(async () => ({
         vetoes: [
-          { id: 'v1', sid: 'v-1', reason: 'not_now', summary: 's', fleet_event_id: 3, created_at: '2026-11-23T10:00:00Z', status: 'sent', ack_deadline: '2026-11-23T10:10:00Z' },
-          { id: 'v2', sid: 'v-2', reason: 'not_now', summary: 's', fleet_event_id: 4, created_at: '2026-11-23T10:01:00Z', status: 'acknowledged', acked_at: '2026-11-23T10:02:00Z', ack_deadline: '2026-11-23T10:11:00Z' },
+          { id: 'v1', sid: 'v1', reason: 'not_now', summary: 's', fleet_event_id: 3, created_at: '2026-11-23T10:00:00Z', status: 'sent', ack_deadline: '2026-11-23T10:10:00Z' },
+          { id: 'v2', sid: 'v2', reason: 'not_now', summary: 's', fleet_event_id: 4, created_at: '2026-11-23T10:01:00Z', status: 'acknowledged', acked_at: '2026-11-23T10:02:00Z', ack_deadline: '2026-11-23T10:11:00Z' },
         ],
       })),
       decideOverride: vi.fn(async (id: string) => ({ id, status: 'denied' })),
       listPolicyProposals: vi.fn(async () => ({
         proposals: [
-          { id: 'p1', sid: 'pp-1', kind: 'provider.disable', target: 'codex', summary: 'Disable Codex', status: 'pending', created_at: '2026-11-23T10:00:00Z' },
-          { id: 'p2', sid: 'pp-2', kind: 'provider.disable', target: 'grok', summary: 'x', status: 'denied', created_at: '2026-11-23T09:00:00Z' },
+          { id: 'p1', sid: 'pp1', kind: 'provider.disable', target: 'codex', summary: 'Disable Codex', status: 'pending', created_at: '2026-11-23T10:00:00Z' },
+          { id: 'p2', sid: 'pp2', kind: 'provider.disable', target: 'grok', summary: 'x', status: 'denied', created_at: '2026-11-23T09:00:00Z' },
         ],
       })),
     };

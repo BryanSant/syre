@@ -74,7 +74,7 @@ func TestRetentionScale(t *testing.T) {
 		}
 		id := ids.UUID()
 		if _, err := tx.ExecContext(ctx, `INSERT INTO chat_sessions (id, sid, title, provider, model, status, compact_next_at, created_at, updated_at)
-			VALUES (?, ?, 'scale', 'claude', 'm', 'done', ?, ?, ?)`, id, fmt.Sprintf("c-s%06d", s), ts, ts, ts); err != nil {
+			VALUES (?, ?, 'scale', 'claude', 'm', 'done', ?, ?, ?)`, id, fmt.Sprintf("cs%06d", s), ts, ts, ts); err != nil {
 			t.Fatal(err)
 		}
 		stmt, err := tx.PrepareContext(ctx, `INSERT INTO chat_events (chat_id, seq, turn_id, kind, json, created_at) VALUES (?, ?, ?, ?, ?, ?)`)

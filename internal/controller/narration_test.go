@@ -67,7 +67,7 @@ func TestSetNarrationHeadlineAndNow(t *testing.T) {
 		{Now: "orphan line"},
 		{Headline: "no project"},
 		{Project: "nope", Headline: "x"},
-		{Task: "t-zzzzzzzz", Now: "x"},
+		{Task: "tzzzzzzzz", Now: "x"},
 		{Project: "syre", Headline: strings.Repeat("x", maxHeadline+1)},
 		{Task: res.TaskID, Now: strings.Repeat("x", maxNarration+1)},
 	} {

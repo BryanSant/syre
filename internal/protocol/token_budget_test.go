@@ -26,7 +26,7 @@ func TestProtocolTokenBudgets(t *testing.T) {
 					))
 				}
 				pkt := DispatchPacket{
-					TicketSID: "SYR-7QK9Z",
+					TicketRef: "SYR-7QK9Z-jwt-refresh-rotation",
 					Project:   "billing-platform",
 					Repos: []DispatchPacketRepo{
 						{Name: "api", Path: "/var/lib/syred/work/.syre/tickets/SYR-7QK9Z/api", Branch: "feat/jwt-refresh-family-rotation"},

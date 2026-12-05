@@ -8,7 +8,7 @@ import { ProjectsDialogComponent, formatProjectError } from './projects-dialog.c
 
 const proj = (id: string, name: string, extra: Partial<Project> = {}): Project => ({
   id,
-  sid: `p-${id}`,
+  sid: `p${id}`,
   name,
   is_default: false,
   created_at: '',
@@ -17,7 +17,7 @@ const proj = (id: string, name: string, extra: Partial<Project> = {}): Project =
 
 const repo = (id: string, projectId: string, name: string, remoteUrl: string, projectIds?: string[]): Repo => ({
   id,
-  sid: `r-${id}`,
+  sid: `r${id}`,
   project_ids: projectIds ?? [projectId],
   name,
   remote_url: remoteUrl,

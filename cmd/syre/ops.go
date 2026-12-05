@@ -68,9 +68,9 @@ func newSteerCmd() *cobra.Command {
 		Short: "Send input to a running interactive task",
 		Long: "Write text to a running task's terminal, followed by a newline unless --no-newline is set.\n" +
 			"Pass \"-\" as the text to read it from stdin.",
-		Example: "  syre steer t-7qk3m \"also add tests\"\n" +
-			"  syre steer --no-newline t-7qk3m y\n" +
-			"  git diff | syre steer t-7qk3m -",
+		Example: "  syre steer t7qk3m \"also add tests\"\n" +
+			"  syre steer --no-newline t7qk3m y\n" +
+			"  git diff | syre steer t7qk3m -",
 		Args: cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			taskID := args[0]
@@ -107,7 +107,7 @@ func newCancelCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "cancel <task-id>",
 		Short:   "Cancel a queued or running task",
-		Example: "  syre cancel t-7qk3m",
+		Example: "  syre cancel t7qk3m",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := remoteClientFromFlags(url, token)
@@ -138,9 +138,9 @@ func newLogsCmd() *cobra.Command {
 		Short: "Print a task's structured telemetry events",
 		Long: "Print a task's structured telemetry events (milestones, tool calls, file edits, errors, exit).\n" +
 			"With --follow, keep polling for new events until the task finishes or you press Ctrl-C.",
-		Example: "  syre logs t-7qk3m\n" +
-			"  syre logs -f t-7qk3m\n" +
-			"  syre logs --json t-7qk3m | jq .message",
+		Example: "  syre logs t7qk3m\n" +
+			"  syre logs -f t7qk3m\n" +
+			"  syre logs --json t7qk3m | jq .message",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if interval <= 0 {

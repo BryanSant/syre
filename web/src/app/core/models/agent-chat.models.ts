@@ -127,7 +127,7 @@ export interface AgentElicitation {
   tool_call?: AgentToolCall;
   options?: AgentElicitationOption[];
   allow_text?: boolean;
-  /** The hub's question (q-…) this card shows; answered through the question queue. */
+  /** The hub's question (q…) this card shows; answered through the question queue. */
   question_id?: string;
 }
 

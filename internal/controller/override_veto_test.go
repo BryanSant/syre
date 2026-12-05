@@ -250,7 +250,7 @@ func TestOverrideHoldDeniedThenApprovedAndExpired(t *testing.T) {
 	}
 	for _, bad := range []map[string]any{
 		{"scope": "bogus", "duration_minutes": 5, "reason": "x"},
-		{"scope": "hold", "hold_id": "h-zzzzz", "duration_minutes": 5, "reason": "x"},
+		{"scope": "hold", "hold_id": "hzzzzz", "duration_minutes": 5, "reason": "x"},
 		{"scope": "machine_slots", "machine": "box", "duration_minutes": 5},
 		{"scope": "machine_slots", "machine": "box", "duration_minutes": 5000, "reason": "x"},
 	} {

@@ -36,7 +36,7 @@ const (
 const AuditRequestResolve = "request.resolve"
 
 type requestUserActionInput struct {
-	Machine     string `json:"machine,omitempty" jsonschema:"Machine where the user should act (id, sid m-… or name); default: the machine this chat runs on"`
+	Machine     string `json:"machine,omitempty" jsonschema:"Machine where the user should act (id, sid m… or name); default: the machine this chat runs on"`
 	Resource    string `json:"resource,omitempty" jsonschema:"What to act on, e.g. 'service nginx', 'port 80', 'container web' or just 'nginx'"`
 	Description string `json:"description" jsonschema:"What you need the user to do and why, e.g. 'Restart nginx so it picks up the new config (I don't have sudo)'"`
 }

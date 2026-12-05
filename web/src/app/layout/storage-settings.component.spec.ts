@@ -126,7 +126,7 @@ describe('KeepToggleComponent', () => {
     const setKeep = vi.fn(async (_k: string, id: string, keep: boolean) => ({ chat: { id, keep } as ChatSession }));
     TestBed.configureTestingModule({ providers: [{ provide: ApiClientService, useValue: { setKeep } }] });
     const orch = TestBed.inject(OrchestratorStore);
-    orch.sessions.set([{ id: 'c1', sid: 'c-1', title: 'x', provider: 'p', model: 'm', created_at: '', updated_at: '', backend: 'agent' }]);
+    orch.sessions.set([{ id: 'c1', sid: 'c1', title: 'x', provider: 'p', model: 'm', created_at: '', updated_at: '', backend: 'agent' }]);
     const fixture = TestBed.createComponent(KeepToggleComponent);
     fixture.componentRef.setInput('kind', 'chat');
     fixture.componentRef.setInput('id', 'c1');

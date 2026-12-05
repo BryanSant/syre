@@ -60,7 +60,7 @@ var queryRefKinds = map[string]ids.Kind{
 	"parent_id":  ids.Ticket,
 }
 
-// withQueryRefs resolves entity-naming query parameters (worker_id=m-…) to ids.
+// withQueryRefs resolves entity-naming query parameters (worker_id=m…) to ids.
 func (s *Server) withQueryRefs(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.RawQuery != "" {

@@ -555,7 +555,7 @@ func TestEscalateToHumanMCPToolEndToEnd(t *testing.T) {
 	// Validation: unknown question_id fails.
 	resErr, err = sess.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "escalate_to_human",
-		Arguments: map[string]any{"question_id": "q-doesnotexist", "reason": "Unsure"},
+		Arguments: map[string]any{"question_id": "qdoesnotexist", "reason": "Unsure"},
 	})
 	if err == nil && (resErr == nil || !resErr.IsError) {
 		t.Fatalf("expected error for unknown question_id, got res=%+v err=%v", resErr, err)

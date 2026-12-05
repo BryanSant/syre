@@ -1,6 +1,7 @@
 import { Repo, Ticket, TicketRepoBinding, Worker } from '../core/models/syre.models';
 import { WorkContext } from '../shared/work-context/work-context-logic';
 import { MachineTarget } from '../shared/machines/machine-target';
+import { routeSid } from '../core/routing/sid-links';
 
 /**
  * What each New session entry point knows about the work (docs/design/work-context.md,
@@ -59,7 +60,7 @@ export function viewContext(
   const path = url.split(/[?#]/)[0];
   const m = /^\/(plan|fleet)\/([^/]+)/.exec(path);
   if (!m) return {};
-  const sid = decodeURIComponent(m[2]);
+  const sid = routeSid(decodeURIComponent(m[2])); // /plan/I7QK3M-auth-retry names i7qk3m
   if (m[1] === 'plan') {
     const t = deps.ticketBySid(sid);
     return t ? { projectId: t.project_id, ticketId: t.id } : {};

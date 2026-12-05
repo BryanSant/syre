@@ -79,7 +79,39 @@ locality) instead of taxonomy rows.
     `awaiting_decision` with a digest question listing the conflicting files.
   - `syred` reports the resulting base commit (`base_sha`) on the provisioned worktree so
     diffs, digests, and delivery retargeting measure only B's own changes, and the dispatch
-    packet notes each stacked repo (e.g. `demo: stacked on tk-fnwgh (syre/tk-fnwgh)`).
+    packet notes each stacked repo (e.g. `demo: stacked on IFNWGH-fix-add (syre/ifnwgh)`).
+
+## Ticket IDs and references
+
+Every record has a UUIDv7 `id` and a short `sid` (`internal/ids`): a one- or two-letter kind
+prefix followed directly by 5-12 characters of lower-case Crockford base32 (no `i`, `l`, `o`,
+`u`), with no hyphen: `t7qk3m` task, `cw47xk` chat, `m…` machine, `p…` project, `r…` repo,
+`i…` issue (ticket), `h…` hold, `rq…` request, `q…` question, and so on. A one-letter kind is
+never followed by a character that would read as a two-letter kind (`m` + `c…` would be `mc…`).
+Sids are stored and used in URLs lower case (`/plan/i7qk3m`) and shown upper case (`I7QK3M`);
+lookups accept either case.
+
+`-` is reserved as the separator between a ticket's ID and its slug:
+
+- **Slug** (required): 1-4 lower-case words joined by `-`, at most 24 characters
+  (`kaspec.NormalizeSlug`). Derived from the title when not given (stop words dropped); it can be
+  changed later and is not unique.
+- **External ID** (optional): the issue's ID in Jira, Linear, GitHub or another tracker
+  (`PLAT-1043`, `ENG-42`), unique per project case-insensitively, without spaces, and never shaped
+  like a Syre issue ID. A synced external ref's ID (KanArtist `SYR-A1B23`) plays the same role
+  when the ticket has no external ID of its own.
+- **Reference**: `<ID>-<slug>`, where `<ID>` is the external ID if there is one, else the upper-case
+  sid: `I7QK3M-auth-retry`, `PLAT-1043-auth-retry`. Output to people and agents always uses it
+  (`store.TicketRef`, web `ticketLabel` / `<sy-ticket-id>`); URLs and API paths keep the sid so
+  links survive a slug or external ID change.
+- **Lookup** (`GetTicketByRef`, every `ticket_*` tool and the `{id}` of `/api/tickets/{id}/…`) accepts, in this
+  order: the UUID or sid in any case; an exact external ID; the sid with its current slug; an
+  external ID with a slug (the longest matching external ID wins, the slug may be stale); the sid
+  with a stale slug. So `PLAT-1043-old-name` and `I7QK3M-old-name` still resolve after a rename.
+  An external ID that more than one project uses is ambiguous and is refused; use the sid.
+- **Branches**: with no template a ticket's branch is `syre/<sid>` (`syre/i7qk3m`). A branch
+  template's `{ref}` is the external ID as written, else the sid (lower case), `{sid}` the sid,
+  and `{slug}` the ticket's slug.
 
 ## Ticket fields
 
@@ -87,7 +119,7 @@ ka fields, plus Syre's runtime fields:
 
 | Field | Owner | Notes |
 |---|---|---|
-| `id`, `sid`, `slug`, `project`, `parent`, `kind`, `title`, `body`, `acceptance[]`, `labels`, `priority`, `assignee` | human / tracker | ka semantics; tools accept bare ID/SID or `ID-slug` reference and always display `ID-slug` |
+| `id`, `sid`, `slug`, `external_id`, `project`, `parent`, `kind`, `title`, `body`, `acceptance[]`, `labels`, `priority`, `assignee` | human / tracker | ka semantics; see [Ticket IDs and references](#ticket-ids-and-references): tools accept the UUID, sid, external ID or `<ID>-<slug>` reference and always display `<ID>-<slug>` |
 | `blocked_by[]` | human / tracker / Orchestrator | DAG; cycles rejected |
 | `repo_bindings[]` | human / Orchestrator | |
 | `hints` | human / Orchestrator | `machine`, `agent`, `model`, `effort`, `os`, `arch`, `gpu`, `min_ram_gb`, `tools[]` |

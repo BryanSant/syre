@@ -90,7 +90,7 @@ describe('ReloginDialogComponent (SYR-0SQ9T)', () => {
     const fleet = TestBed.inject(FleetStore);
     fleet.upsertWorker({
       id: FIXTURE_WORKER_ID,
-      sid: 'm-desk',
+      sid: 'mdesk',
       name: 'desk',
       status: 'online',
     } as never);

@@ -30,12 +30,12 @@ func TestDeliveryMultiRepoDirectReportsEachRepo(t *testing.T) {
 	}
 	_ = e.th.st.CreateTask(ctx, store.Task{
 		ID: "t-multi", SID: "M1", WorkerID: "w1", Agent: "mock", ProjectID: proj.ID,
-		Workdir: "/r/.syre/tickets/tk-1", Branch: "syre/tk-1",
+		Workdir: "/r/.syre/tickets/i1", Branch: "syre/i1",
 		Title: "Cross-repo", Prompt: "cross-repo", Status: protocol.TaskStatusCompleted,
 	})
 	if err := e.th.st.UpdateTaskWorktrees(ctx, "t-multi", []store.TaskWorktree{
-		{RepoName: "api", WorktreePath: "/r/.syre/tickets/tk-1/api", Branch: "syre/tk-1"},
-		{RepoName: "web", WorktreePath: "/r/.syre/tickets/tk-1/web", Branch: "syre/tk-1"},
+		{RepoName: "api", WorktreePath: "/r/.syre/tickets/i1/api", Branch: "syre/i1"},
+		{RepoName: "web", WorktreePath: "/r/.syre/tickets/i1/web", Branch: "syre/i1"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestDeliveryMultiRepoDirectReportsEachRepo(t *testing.T) {
 	var mu sync.Mutex
 	var merged []string
 	stop := answerGitRPCs(w,
-		protocol.GitInfoResult{OK: true, IsGitRepo: true, Branch: "syre/tk-1", DefaultBranch: "main"},
+		protocol.GitInfoResult{OK: true, IsGitRepo: true, Branch: "syre/i1", DefaultBranch: "main"},
 		func(req protocol.GitMergeRequest) protocol.GitMergeResult {
 			mu.Lock()
 			merged = append(merged, req.Workdir)

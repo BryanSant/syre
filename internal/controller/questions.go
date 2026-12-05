@@ -754,7 +754,7 @@ func (h *Hub) createOrReuseQuestion(ctx context.Context, cs store.ChatSession, q
 	}
 	q.Rejections = h.recentRejects(ctx, cs.ID)
 	q.Blocks = appendUniqueStrings(q.Blocks, h.derivedBlocks(ctx, cs)...)
-	q.Refs = detectRefs(q.Prompt, q.Context, q.WhyNow, q.Rationale, strings.Join(optionLabels(q.Options), " "))
+	q.Refs = h.questionRefs(ctx, q.Prompt, q.Context, q.WhyNow, q.Rationale, strings.Join(optionLabels(q.Options), " "))
 	q.GroupKey = questionGroupKey(q, cs)
 	created, err := h.store.CreateQuestion(ctx, q)
 	if err != nil {
@@ -1302,13 +1302,13 @@ func isSettledTicketStatus(status string) bool {
 	return false
 }
 
-// questionTicketRefs extracts all unique ticket references named by q (from q.Refs and
-// from tk-... SIDs in its prompt/context/why_now/rationale), normalized so Syre ticket
-// SIDs are lower-case.
-func questionTicketRefs(q store.Question) []string {
-	var out []string
+// questionTicketRefs returns the ticket references q names in its refs (named) and the Syre
+// issue IDs mentioned in its prompt/context/why_now/rationale (mentioned), de-duplicated and
+// normalized so Syre IDs are lower-case. A mention may be an ordinary word that happens to
+// look like an ID; callers ignore mentions that name no ticket.
+func questionTicketRefs(q store.Question) (named, mentioned []string) {
 	seen := map[string]bool{}
-	add := func(ref string) {
+	add := func(out *[]string, ref string) {
 		ref = strings.TrimSpace(ref)
 		if ref == "" {
 			return
@@ -1318,19 +1318,19 @@ func questionTicketRefs(q store.Question) []string {
 			return
 		}
 		seen[norm] = true
-		out = append(out, norm)
+		*out = append(*out, norm)
 	}
 	for _, r := range q.Refs {
 		if r.Kind == "ticket" {
-			add(r.Ref)
+			add(&named, r.Ref)
 		}
 	}
 	for _, text := range []string{q.Prompt, q.Context, q.WhyNow, q.Rationale} {
 		for _, m := range syreTicketSIDRe.FindAllStringSubmatch(text, -1) {
-			add(m[1])
+			add(&mentioned, m[1])
 		}
 	}
-	return out
+	return named, mentioned
 }
 
 // expireSettledTicketQuestions auto-expires open abandoned or prose questions when all
@@ -1355,18 +1355,21 @@ func (h *Hub) expireSettledTicketQuestions(ctx context.Context, settled store.Ti
 		if !q.Pending() || (!q.Abandoned && q.Source != store.QuestionSourceProse) {
 			continue
 		}
-		refs := questionTicketRefs(q)
-		if len(refs) == 0 {
+		named, mentioned := questionTicketRefs(q)
+		if len(named)+len(mentioned) == 0 {
 			continue
 		}
 		matchesSettled := false
 		allSettled := true
-		for _, ref := range refs {
+		for i, ref := range append(named, mentioned...) {
 			if ref == settled.ID || (settledSID != "" && ref == settledSID) {
 				matchesSettled = true
 				continue
 			}
-			id := resolveRef(ctx, h.store, ids.Ticket, ref)
+			id, err := h.store.ResolveID(ctx, ids.Ticket, ref)
+			if err != nil && i >= len(named) {
+				continue // a mention that names no ticket ("inspect") is just a word
+			}
 			if id == settled.ID {
 				matchesSettled = true
 				continue
@@ -1424,7 +1427,7 @@ func (h *Hub) questionForElicitation(ctx context.Context, cs store.ChatSession, 
 		q.Options = append(q.Options, store.QuestionOption{ID: o.ID, Label: o.Label, Kind: o.Kind, Consequence: o.Consequence})
 	}
 	q.Blocks = h.derivedBlocks(ctx, cs)
-	q.Refs = detectRefs(q.Prompt, q.Context)
+	q.Refs = h.questionRefs(ctx, q.Prompt, q.Context)
 	q.GroupKey = questionGroupKey(q, cs)
 	created, err := h.store.CreateQuestion(ctx, q)
 	h.questions.mu.Unlock()

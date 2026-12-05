@@ -568,8 +568,8 @@ func (h *Hub) initNotesCursor(ctx context.Context, cs *store.ChatSession) {
 
 // RecentEventsInput is the recent_events MCP tool input.
 type RecentEventsInput struct {
-	Machine      string `json:"machine,omitempty" jsonschema:"Only events on this machine (id, sid m-… or name)"`
-	TaskID       string `json:"task_id,omitempty" jsonschema:"Only events about this task (id or sid t-…)"`
+	Machine      string `json:"machine,omitempty" jsonschema:"Only events on this machine (id, sid m… or name)"`
+	TaskID       string `json:"task_id,omitempty" jsonschema:"Only events about this task (id or sid t…)"`
 	SinceMinutes int    `json:"since_minutes,omitzero" jsonschema:"How far back to look (default 120)"`
 	Limit        int    `json:"limit,omitzero" jsonschema:"Maximum events (default 25, max 200)"`
 	All          bool   `json:"all,omitzero" jsonschema:"Include routine status changes (default: only user actions, holds, requests, vetoes and failures)"`

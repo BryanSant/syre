@@ -105,7 +105,7 @@ func TestUnknownWorkRotationPrefersAccountQuota(t *testing.T) {
 
 func TestDeterministicGivenInputs(t *testing.T) {
 	cands := fleet()
-	for _, w := range []Work{{Seed: "task-7"}, {PeakMB: 8000, Known: true}, {Seed: "tk-abc", PeakMB: 500}} {
+	for _, w := range []Work{{Seed: "task-7"}, {PeakMB: 8000, Known: true}, {Seed: "ticket-abc", PeakMB: 500}} {
 		first, firstRanked, _ := Choose(w, cands)
 		for range 20 {
 			again, ranked, _ := Choose(w, cands)
@@ -160,7 +160,7 @@ func TestEpicAffinityBeatsSpreadAndRotation(t *testing.T) {
 		{ID: "w-idle", Headroom: hr, Active: 0, Slots: 2, LocalityMatched: 1, LocalityTotal: 1, EpicAffinity: 0},
 	}
 	// Known work: epic affinity (+2.5) overcomes spread difference (-0.5).
-	got, ranked, ok := Choose(Work{PeakMB: 1024, Known: true, Seed: "tk-1"}, cands)
+	got, ranked, ok := Choose(Work{PeakMB: 1024, Known: true, Seed: "ticket-1"}, cands)
 	if !ok || got.ID != "w-sibling" {
 		t.Fatalf("known work chose %q (ranked=%+v), want w-sibling", got.ID, ranked)
 	}
@@ -177,7 +177,7 @@ func TestEpicAffinityNeverOverridesFitOrRules(t *testing.T) {
 	small := &capacity.Headroom{RAMMB: 512, Weight: 1}
 	big := &capacity.Headroom{RAMMB: 16384, Weight: 1}
 	// w-sibling doesn't fit PeakMB=4096 -> w-big must win despite affinity.
-	got, _, ok := Choose(Work{PeakMB: 4096, Known: true, Seed: "tk-fit"}, []Candidate{
+	got, _, ok := Choose(Work{PeakMB: 4096, Known: true, Seed: "ticket-fit"}, []Candidate{
 		{ID: "w-sibling", Headroom: small, Active: 0, Slots: 2, EpicAffinity: 1.0},
 		{ID: "w-big", Headroom: big, Active: 0, Slots: 2, EpicAffinity: 0},
 	})
@@ -185,7 +185,7 @@ func TestEpicAffinityNeverOverridesFitOrRules(t *testing.T) {
 		t.Fatalf("fit check chose %q, want w-big", got.ID)
 	}
 	// Explicit placement rule (RuleBonus) beats epic affinity.
-	got, _, ok = Choose(Work{PeakMB: 1024, Known: true, Seed: "tk-rule"}, []Candidate{
+	got, _, ok = Choose(Work{PeakMB: 1024, Known: true, Seed: "ticket-rule"}, []Candidate{
 		{ID: "w-sibling", Headroom: big, Active: 0, Slots: 2, EpicAffinity: 1.0},
 		{ID: "w-ruled", Headroom: big, Active: 0, Slots: 2, EpicAffinity: 0, RuleBonus: RuleBonus},
 	})

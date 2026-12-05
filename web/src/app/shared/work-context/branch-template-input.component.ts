@@ -56,7 +56,7 @@ export class BranchTemplateInputComponent implements OnChanges {
     renderBranch(this.draft().trim() || this.placeholder(), {
       type: 'feat',
       ref: 'SYR-A1B23',
-      sid: 'tk-a1b2c',
+      sid: 'ia1b2c',
       slug: 'fix-login-redirect',
       user: this.user(),
       project: this.projectName() ? slug(this.projectName()) : 'web',

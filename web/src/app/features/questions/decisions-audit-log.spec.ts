@@ -6,6 +6,7 @@ import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { DecisionsStore } from '../../core/state/decisions.store';
 import { QuestionsStore } from '../../core/state/questions.store';
+import { TicketStore } from '../../core/state/ticket.store';
 import { DecisionsAuditLogComponent } from './decisions-audit-log.component';
 import { QuestionInsightsComponent } from './question-insights.component';
 
@@ -14,12 +15,12 @@ const NOW = Date.parse('2026-12-02T12:00:00Z');
 function makeDecision(over: Partial<QuestionView> & { id: string }): QuestionView {
   const at = new Date(NOW - 120_000).toISOString();
   return {
-    sid: `q-${over.id}`,
+    sid: `q${over.id}`,
     chat_id: 'chat-1',
-    chat_sid: 'c-abc12',
+    chat_sid: 'cabc12',
     chat_title: 'Implement autonomy',
-    ticket_id: 'tk-1',
-    ticket_sid: 'tk-s7v0f',
+    ticket_id: 'ticket-1',
+    ticket_sid: 'is7v0f',
     project_id: 'proj-1',
     project_name: 'Syre',
     kind: 'question',
@@ -130,7 +131,7 @@ describe('Question autonomy and Decisions Audit Log', () => {
       putQuestionSettings: vi.fn(async (s: QuestionSettings) => s),
       updateProject: vi.fn(async (id: string, patch: Record<string, unknown>) => ({
         id,
-        sid: 'p-1',
+        sid: 'p1',
         name: 'Syre',
         is_default: true,
         ...patch,
@@ -217,6 +218,9 @@ describe('Question autonomy and Decisions Audit Log', () => {
       },
     });
     api['listQuestionDecisions'].mockResolvedValue({ questions: [d1, d2] });
+    TestBed.inject(TicketStore).tickets.set([
+      { id: 'ticket-s7v0f', sid: 'is7v0f', slug: 'schema-migration', project_id: 'p1', kind: 'feature', title: 'Schema migration', acceptance: [], labels: [], priority: 'P2', status: 'running', created_at: '', updated_at: '' },
+    ]);
 
     const router = TestBed.inject(Router);
     const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
@@ -242,14 +246,16 @@ describe('Question autonomy and Decisions Audit Log', () => {
     (root.querySelector('[data-testid="decisions-filter-all"]') as HTMLButtonElement).click();
     await settle(fixture);
     (root.querySelector('[data-testid="decision-session-link"]') as HTMLButtonElement).click();
-    expect(navSpy).toHaveBeenCalledWith(['/work', 'c-abc12']);
+    expect(navSpy).toHaveBeenCalledWith(['/work', 'cabc12']);
     expect(navigatedSpy).toHaveBeenCalled();
 
+    // The ticket shows as people know it (<ID>-<slug>), through the shared ticket ID component.
+    expect(root.querySelector('[data-testid="decision-ticket-id"]')?.textContent?.trim()).toBe('IS7V0F-schema-migration');
     (root.querySelector('[data-testid="decision-ticket-link"]') as HTMLButtonElement).click();
-    expect(navSpy).toHaveBeenCalledWith(['/plan', 'tk-s7v0f']);
+    expect(navSpy).toHaveBeenCalledWith(['/plan', 'is7v0f']);
 
     // One-click Override / Send Correction on d1.
-    const d1Row = root.querySelector('[data-question="q-d1"]') as HTMLElement;
+    const d1Row = root.querySelector('[data-question="qd1"]') as HTMLElement;
     (d1Row.querySelector('[data-testid="decision-override-btn"]') as HTMLButtonElement).click();
     await settle(fixture);
     const altBtn = d1Row.querySelector('[data-testid="decision-override-option-option_2"]') as HTMLButtonElement;
@@ -266,7 +272,7 @@ describe('Question autonomy and Decisions Audit Log', () => {
     const fleet = TestBed.inject(FleetStore);
     fleet.upsertProject({
       id: 'proj-1',
-      sid: 'p-1',
+      sid: 'p1',
       name: 'Syre',
       is_default: true,
       created_at: new Date(NOW).toISOString(),
@@ -322,7 +328,7 @@ describe('Question autonomy and Decisions Audit Log', () => {
     );
 
     // Set per-project override.
-    const projSel = root.querySelector('[data-testid="project-autonomy-p-1"]') as HTMLSelectElement;
+    const projSel = root.querySelector('[data-testid="project-autonomy-p1"]') as HTMLSelectElement;
     projSel.value = 'auto_override';
     projSel.dispatchEvent(new Event('change'));
     await settle(fixture);

@@ -23,8 +23,8 @@ describe('ToastHostComponent', () => {
     expect(el.querySelector('[data-testid="session-saved-toast"]')).toBeNull();
 
     toast.showSessionSaved({
-      path: '/home/u/.syre/sessions/2026-11-30-demo-c-abc12.md',
-      filename: '2026-11-30-demo-c-abc12.md',
+      path: '/home/u/.syre/sessions/2026-11-30-demo-cabc12.md',
+      filename: '2026-11-30-demo-cabc12.md',
       updated: false,
       bytes: 512,
     });
@@ -32,16 +32,16 @@ describe('ToastHostComponent', () => {
 
     expect(el.querySelector('[data-testid="toast-title"]')?.textContent?.trim()).toBe('Session saved');
     const pathBtn = el.querySelector('[data-testid="toast-open-file"]') as HTMLButtonElement;
-    expect(pathBtn.textContent?.trim()).toBe('/home/u/.syre/sessions/2026-11-30-demo-c-abc12.md');
+    expect(pathBtn.textContent?.trim()).toBe('/home/u/.syre/sessions/2026-11-30-demo-cabc12.md');
 
     pathBtn.click();
     fixture.detectChanges();
 
     expect(open).toHaveBeenCalledWith({
       source: null,
-      path: '/home/u/.syre/sessions/2026-11-30-demo-c-abc12.md',
+      path: '/home/u/.syre/sessions/2026-11-30-demo-cabc12.md',
       mode: 'file',
-      savedSession: '2026-11-30-demo-c-abc12.md',
+      savedSession: '2026-11-30-demo-cabc12.md',
     });
     expect(el.querySelector('[data-testid="session-saved-toast"]')).toBeNull();
   });
@@ -56,8 +56,8 @@ describe('ToastHostComponent', () => {
     const el = fixture.nativeElement as HTMLElement;
 
     toast.showSessionSaved({
-      path: '/home/u/.syre/sessions/2026-11-30-demo-t-7qk3m.txt',
-      filename: '2026-11-30-demo-t-7qk3m.txt',
+      path: '/home/u/.syre/sessions/2026-11-30-demo-t7qk3m.txt',
+      filename: '2026-11-30-demo-t7qk3m.txt',
       updated: true,
       bytes: 1024,
     });
@@ -72,8 +72,8 @@ describe('ToastHostComponent', () => {
   });
 
   const saved = {
-    path: '/home/u/.syre/sessions/2026-11-30-demo-c-abc12.md',
-    filename: '2026-11-30-demo-c-abc12.md',
+    path: '/home/u/.syre/sessions/2026-11-30-demo-cabc12.md',
+    filename: '2026-11-30-demo-cabc12.md',
     updated: false,
     bytes: 512,
   };

@@ -20,7 +20,7 @@ describe('ShellPolicySettingsComponent', () => {
 
   async function setup() {
     TestBed.inject(FleetStore).projects.set([
-      { id: 'p1', sid: 'p-1', name: 'webapp', is_default: false, created_at: '' },
+      { id: 'p1', sid: 'p1', name: 'webapp', is_default: false, created_at: '' },
     ] as never);
     const fixture = TestBed.createComponent(ShellPolicySettingsComponent);
     fixture.detectChanges();
@@ -41,7 +41,7 @@ describe('ShellPolicySettingsComponent', () => {
     fixture.detectChanges();
     expect(root.querySelector('[data-testid="shells-hint"]')?.textContent).toContain('idle for 45 min');
     expect(root.querySelector('[data-testid="shells-hint"]')?.textContent).toContain('Never when it is pinned with Keep');
-    const proj = root.querySelector<HTMLSelectElement>('[data-testid="shells-project-p-1"]')!;
+    const proj = root.querySelector<HTMLSelectElement>('[data-testid="shells-project-p1"]')!;
     proj.value = 'ask';
     proj.dispatchEvent(new Event('change'));
     root.querySelector<HTMLButtonElement>('[data-testid="shells-save"]')!.click();

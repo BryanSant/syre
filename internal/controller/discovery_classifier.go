@@ -16,7 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Projects Backbone Phase 4 (tk-jsgn5 / epic tk-yce7g):
+// Projects Backbone Phase 4 (ijsgn5 / epic iyce7g):
 // Optional low-effort LLM classifier for multi-repo project grouping, human-readable
 // naming, and shared-repo disambiguation. Always read-only preview / confirm-before-apply,
 // with strict timeout, strict JSON parsing, and graceful fallback to deterministic output.

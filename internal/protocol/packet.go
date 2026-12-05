@@ -20,16 +20,16 @@ type DispatchPacketRepo struct {
 
 // DispatchPacket is the compact work packet compiled by the hub for a worker session.
 type DispatchPacket struct {
-	TicketSID  string               `json:"ticket_sid"`
-	Project    string               `json:"project,omitempty"`
-	Repos      []DispatchPacketRepo `json:"repos,omitempty"`
+	TicketRef    string               `json:"ticket_ref"` // the ticket as people and agents know it: <ID>-<slug>
+	Project      string               `json:"project,omitempty"`
+	Repos        []DispatchPacketRepo `json:"repos,omitempty"`
 	Stacked      []string             `json:"stacked,omitempty"`
 	Objective    string               `json:"objective"`
 	SteeringNote string               `json:"steering_note,omitempty"`
 	Acceptance   []string             `json:"acceptance,omitempty"`
-	Contracts  []string             `json:"contracts,omitempty"`
-	Verify     string               `json:"verify,omitempty"`
-	Tools      []string             `json:"tools,omitempty"`
+	Contracts    []string             `json:"contracts,omitempty"`
+	Verify       string               `json:"verify,omitempty"`
+	Tools        []string             `json:"tools,omitempty"`
 }
 
 // Text serializes the dispatch packet as compact YAML (docs/design/autopilot.md),
@@ -129,8 +129,8 @@ func (p DispatchPacket) renderText() string {
 		b.WriteString(s)
 	}
 
-	if p.TicketSID != "" {
-		writeLine("ticket: " + p.TicketSID)
+	if p.TicketRef != "" {
+		writeLine("ticket: " + p.TicketRef)
 	}
 	if p.Project != "" {
 		writeLine("project: " + p.Project)

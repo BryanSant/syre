@@ -63,7 +63,7 @@ describe('ProjectOnboardingModalComponent', () => {
     api = {
       getProjectDiscovery: vi.fn().mockResolvedValue(sampleDiscovery),
       applyProjectDiscovery: vi.fn().mockResolvedValue({
-        projects: [{ id: 'p-bill', sid: 'p-111', name: 'Billing', is_default: false, created_at: '' }],
+        projects: [{ id: 'p-bill', sid: 'p111', name: 'Billing', is_default: false, created_at: '' }],
         repos: [],
         ignored: 1,
         workspace_roots: ['src', 'Documents/GitHub', 'code'],
@@ -77,7 +77,7 @@ describe('ProjectOnboardingModalComponent', () => {
       providers: [{ provide: ApiClientService, useValue: api }],
     });
     fleet = TestBed.inject(FleetStore);
-    fleet.projects.set([{ id: DEFAULT_PROJECT_ID, sid: 'p-00000', name: 'Ad-hoc', is_default: true, created_at: '' }]);
+    fleet.projects.set([{ id: DEFAULT_PROJECT_ID, sid: 'p00000', name: 'Ad-hoc', is_default: true, created_at: '' }]);
     discovery = TestBed.inject(ProjectDiscoveryStore);
     discovery.data.set(sampleDiscovery);
   });

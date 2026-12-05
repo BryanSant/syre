@@ -77,12 +77,7 @@ func (h *Hub) sessionTicketScope(ctx context.Context, chatID, requestedTicket st
 		return cs, store.Ticket{}, task, fmt.Errorf("ticket not found: %w", err)
 	}
 	if req := strings.TrimSpace(requestedTicket); req != "" {
-		base := store.ParseTicketRefID(req)
-		matches := req == tk.ID ||
-			strings.EqualFold(base, tk.SID) ||
-			strings.EqualFold(req, store.TicketRef(tk)) ||
-			(tk.ExternalID != "" && (strings.EqualFold(req, tk.ExternalID) || strings.HasPrefix(strings.ToLower(req), strings.ToLower(tk.ExternalID)+"-")))
-		if !matches {
+		if !store.TicketMatchesRef(tk, req) {
 			return cs, store.Ticket{}, task, fmt.Errorf("access denied: session is scoped to ticket %s, cannot access %q", store.TicketRef(tk), req)
 		}
 	}

@@ -229,7 +229,7 @@ describe('ChatTranscriptComponent', () => {
     // Hub pushes an open prose question for this chat's turn.
     questions.apply({
       id: 'q-prose-1',
-      sid: 'q-p1',
+      sid: 'qp1',
       chat_id: 'chat-1',
       turn_id: 't1',
       kind: 'question',

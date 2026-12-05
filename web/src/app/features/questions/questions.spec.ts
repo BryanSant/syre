@@ -6,6 +6,7 @@ import {
   DEADLINE_ESCALATION_MS,
   DEFAULT_GRACE_WINDOW_MS,
   extractTicketSids,
+  normalizeTicketRef,
   formatSince,
   graceCountdown,
   graceCountdownLabel,
@@ -18,6 +19,8 @@ import {
 } from '../../core/state/questions-logic';
 import { DecisionsStore, groupDecisionEntries } from '../../core/state/decisions.store';
 import { QuestionsStore } from '../../core/state/questions.store';
+import { TicketStore } from '../../core/state/ticket.store';
+import { Ticket } from '../../core/models/syre.models';
 import { PermissionCardComponent } from './permission-card.component';
 import { QuestionCardComponent } from './question-card.component';
 import { DecisionsDialogComponent } from '../decisions/decisions-dialog.component';
@@ -28,9 +31,17 @@ import { SideConversationComponent } from './side-conversation.component';
 
 const NOW = Date.parse('2026-11-23T12:00:00Z');
 
+/** Known tickets, so Syre issue IDs mentioned in question text group cards. */
+function seedTickets(...sids: string[]): void {
+  const tickets = TestBed.inject(TicketStore);
+  for (const sid of sids) {
+    tickets.upsert({ id: `id-${sid}`, sid, slug: 'grouping', project_id: 'p1', kind: 'feature', title: sid, acceptance: [], labels: [], priority: 'P2', status: 'ready', created_at: '', updated_at: '' } as Ticket);
+  }
+}
+
 function q(over: Partial<QuestionView> & { id: string }): QuestionView {
   return {
-    sid: `q-${over.id}`,
+    sid: `q${over.id}`,
     chat_id: 'c1',
     kind: 'question',
     source: 'ask_user',
@@ -67,14 +78,14 @@ describe('questions logic', () => {
     const iso = (deltaMs: number) => new Date(NOW + deltaMs).toISOString();
     const list = [
       // Closed (bucket 2): newest updated_at first
-      q({ id: 'closed-old', status: 'answered', impact: 'high', blocks: ['tk-1', 'tk-2', 'tk-3'], updated_at: iso(-10 * 60_000) }),
+      q({ id: 'closed-old', status: 'answered', impact: 'high', blocks: ['i1', 'i2', 'i3'], updated_at: iso(-10 * 60_000) }),
       q({ id: 'closed-new', status: 'answered', updated_at: iso(-60_000) }),
       // Snoozed (bucket 1): after all active pending items even with countdown + blocks + high impact
       q({
         id: 'snoozed',
         impact: 'high',
         reversibility: 'hard_to_reverse',
-        blocks: ['tk-1', 'tk-2', 'tk-3', 'tk-4'],
+        blocks: ['i1', 'i2', 'i3', 'i4'],
         snoozed_until: iso(60_000),
         delegation: { state: 'decided', requested_at: iso(-60_000), requested_by: { actor: 'system' }, deliver_at: iso(10_000) },
       }),
@@ -107,8 +118,8 @@ describe('questions logic', () => {
         delegation: { state: 'decided', requested_at: iso(-60_000), requested_by: { actor: 'system' }, deliver_at: iso(5_000) },
       }),
       // Tier 2: downstream blast radius (blocks.length descending)
-      q({ id: 'blocks-1', impact: 'low', blocks: ['tk-1'] }),
-      q({ id: 'blocks-3', impact: 'low', blocks: ['tk-1', 'tk-2', 'tk-3'] }),
+      q({ id: 'blocks-1', impact: 'low', blocks: ['i1'] }),
+      q({ id: 'blocks-3', impact: 'low', blocks: ['i1', 'i2', 'i3'] }),
       // Tier 1: active unheld auto-action countdowns (soonest expiry first)
       q({
         id: 'countdown-90s',
@@ -758,15 +769,22 @@ describe('questions UI', () => {
     store.now.set(NOW);
     decisions.now.set(NOW);
 
-    expect(extractTicketSids(['Check tk-8bygs and TK-H4XV9 and SYR-2Q0CH'])).toEqual(['tk-8bygs', 'tk-h4xv9', 'SYR-2Q0CH']);
+    // Syre issue IDs in any case, bare or as the ID of an ID-slug reference; ka IDs as written.
+    // A word shaped like an issue ID ("inspect") counts only when it names a known ticket.
+    const known = (sid: string) => sid === 'i8bygs' || sid === 'ih4xv9';
+    expect(extractTicketSids(['Inspect i8bygs and IH4XV9-epic-cleanup and SYR-2Q0CH; inspect it'], known)).toEqual(['i8bygs', 'ih4xv9', 'SYR-2Q0CH']);
+    expect(extractTicketSids(['Should I inspect the increase?'], known)).toEqual([]);
+    expect(normalizeTicketRef(' IH4XV9-epic-cleanup ')).toBe('ih4xv9');
+    expect(normalizeTicketRef('SYR-2Q0CH')).toBe('SYR-2Q0CH');
+    seedTickets('i8bygs', 'ih4xv9');
 
     // Two cards from different sessions sharing group_key
-    store.apply(q({ id: 'g1', chat_id: 'c1', blocks: ['tk-1', 'tk-2'], group_key: 'ticket:tk-8bygs', group_label: 'tk-8bygs Grouping' }));
-    store.apply(q({ id: 'g2', chat_id: 'c2', impact: 'low', group_key: 'ticket:tk-8bygs' }));
+    store.apply(q({ id: 'g1', chat_id: 'c1', blocks: ['i1', 'i2'], group_key: 'ticket:i8bygs', group_label: 'I8BYGS-grouping Grouping' }));
+    store.apply(q({ id: 'g2', chat_id: 'c2', impact: 'low', group_key: 'ticket:I8BYGS-grouping' }));
     // Single card with its own ticket stays ungrouped
-    store.apply(q({ id: 'solo', chat_id: 'c3', blocks: ['tk-3'], group_key: 'ticket:tk-solo1' }));
-    // Two cards from different sessions with chat: group_keys that both mention tk-h4xv9 in text/refs
-    store.apply(q({ id: 't1', chat_id: 'c4', impact: 'high', group_key: 'chat:c4', prompt: 'Should I move tk-h4xv9?' }));
+    store.apply(q({ id: 'solo', chat_id: 'c3', blocks: ['i3'], group_key: 'ticket:is0101' }));
+    // Two cards from different sessions with chat: group_keys that both mention ih4xv9 in text/refs
+    store.apply(q({ id: 't1', chat_id: 'c4', impact: 'high', group_key: 'chat:c4', prompt: 'Should I move IH4XV9-epic-cleanup?' }));
     store.apply(
       q({
         id: 't2',
@@ -774,7 +792,7 @@ describe('questions UI', () => {
         impact: 'low',
         group_key: 'chat:c5',
         prompt: 'Ready to close?',
-        refs: [{ kind: 'ticket', ref: 'tk-h4xv9', title: 'Epic cleanup', resolved: true }],
+        refs: [{ kind: 'ticket', ref: 'ih4xv9', title: 'Epic cleanup', resolved: true }],
       }),
     );
 
@@ -784,7 +802,7 @@ describe('questions UI', () => {
     const firstGroup = grouped[0];
     expect(firstGroup.kind).toBe('group');
     if (firstGroup.kind === 'group') {
-      expect(firstGroup.label).toBe('tk-8bygs Grouping');
+      expect(firstGroup.label).toBe('I8BYGS-grouping Grouping');
       expect(firstGroup.sessionCount).toBe(2);
       expect(firstGroup.entries.map((e) => e.question?.id)).toEqual(['g1', 'g2']);
     }
@@ -798,16 +816,16 @@ describe('questions UI', () => {
     const ticketGroup = grouped[2];
     expect(ticketGroup.kind).toBe('group');
     if (ticketGroup.kind === 'group') {
-      expect(ticketGroup.label).toBe('tk-h4xv9 Epic cleanup');
+      expect(ticketGroup.label).toBe('IH4XV9 Epic cleanup');
       expect(ticketGroup.sessionCount).toBe(2);
       expect(ticketGroup.entries.map((e) => e.question?.id)).toEqual(['t1', 't2']);
     }
 
     // Two unrelated cards in the same session with chat:c9 remain ungrouped
     const sameChat = groupDecisionEntries([
-      { key: 'q:x1', kind: 'question', ownership: 'waiting_on_you', tag: 'P2', title: 'One?', meta: '', at: '', sid: 'q-x1', pending: true, question: q({ id: 'x1', chat_id: 'c9', group_key: 'chat:c9', prompt: 'One?' }) },
-      { key: 'q:x2', kind: 'question', ownership: 'waiting_on_you', tag: 'P2', title: 'Two?', meta: '', at: '', sid: 'q-x2', pending: true, question: q({ id: 'x2', chat_id: 'c9', group_key: 'chat:c9', prompt: 'Two?' }) },
-    ]);
+      { key: 'q:x1', kind: 'question', ownership: 'waiting_on_you', tag: 'P2', title: 'One?', meta: '', at: '', sid: 'qx1', pending: true, question: q({ id: 'x1', chat_id: 'c9', group_key: 'chat:c9', prompt: 'One?' }) },
+      { key: 'q:x2', kind: 'question', ownership: 'waiting_on_you', tag: 'P2', title: 'Two?', meta: '', at: '', sid: 'qx2', pending: true, question: q({ id: 'x2', chat_id: 'c9', group_key: 'chat:c9', prompt: 'Two?' }) },
+    ], () => true);
     expect(sameChat.every((it) => it.kind === 'single')).toBe(true);
   });
 
@@ -817,16 +835,17 @@ describe('questions UI', () => {
     decisions.now.set(NOW);
 
     // 1. Single card renders ungrouped (no group header/container)
-    store.apply(q({ id: 'only', chat_id: 'c1', group_key: 'ticket:tk-one11', prompt: 'Only question?' }));
+    store.apply(q({ id: 'only', chat_id: 'c1', group_key: 'ticket:i4ne11', prompt: 'Only question?' }));
     const railFix = TestBed.createComponent(DecisionsRailComponent);
     await settle(railFix);
     const railRoot = railFix.nativeElement as HTMLElement;
     expect(railRoot.querySelectorAll('[data-testid="decision-group"]').length).toBe(0);
     expect(railRoot.querySelectorAll('sy-decision-item').length).toBe(1);
 
-    // 2. Two dismissible prose cards across sessions referencing tk-8bygs -> grouped with Dismiss all & Answer all
-    store.apply(q({ id: 'p1', chat_id: 'c2', source: 'prose', prompt: 'Proceed with tk-8bygs?', options: [], allow_text: true }));
-    store.apply(q({ id: 'p2', chat_id: 'c3', source: 'prose', prompt: 'Also update docs for tk-8bygs?', options: [], allow_text: true }));
+    // 2. Two dismissible prose cards across sessions referencing i8bygs -> grouped with Dismiss all & Answer all
+    seedTickets('i8bygs');
+    store.apply(q({ id: 'p1', chat_id: 'c2', source: 'prose', prompt: 'Proceed with I8BYGS?', options: [], allow_text: true }));
+    store.apply(q({ id: 'p2', chat_id: 'c3', source: 'prose', prompt: 'Also update docs for i8bygs-grouping?', options: [], allow_text: true }));
     await settle(railFix);
 
     const groups = railRoot.querySelectorAll('[data-testid="decision-group"]');
@@ -844,8 +863,8 @@ describe('questions UI', () => {
     expect(railRoot.querySelectorAll('[data-testid="decision-group"]').length).toBe(0);
 
     // 3. Two non-dismissible ask_user cards across sessions sharing group_key -> hides Dismiss all, Answer all answers both
-    store.apply(q({ id: 'a1', chat_id: 'c4', source: 'ask_user', group_key: 'ticket:tk-bulk1', prompt: 'Ship v1?' }));
-    store.apply(q({ id: 'a2', chat_id: 'c5', source: 'ask_user', group_key: 'ticket:tk-bulk1', prompt: 'Tag v1?' }));
+    store.apply(q({ id: 'a1', chat_id: 'c4', source: 'ask_user', group_key: 'ticket:ibx1k1', prompt: 'Ship v1?' }));
+    store.apply(q({ id: 'a2', chat_id: 'c5', source: 'ask_user', group_key: 'ticket:ibx1k1', prompt: 'Tag v1?' }));
     await settle(railFix);
 
     const groupItem = decisions.groupedEntries().find((it) => it.kind === 'group');
@@ -880,7 +899,7 @@ describe('questions UI', () => {
         id: 'hi',
         impact: 'high',
         reversibility: 'hard_to_reverse',
-        blocks: ['tk-1', 'tk-2'],
+        blocks: ['i1', 'i2'],
       }),
     );
     // Medium/reversible with no blocks -> shows zero metadata pills (clutter-free)

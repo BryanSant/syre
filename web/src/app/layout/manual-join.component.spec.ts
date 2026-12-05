@@ -44,7 +44,7 @@ describe('ManualJoinComponent', () => {
       if (url === '/api/machines/join-codes') return new Response(JSON.stringify(code), { status: 201 });
       if (url === '/api/machines/join-codes/jc-1') {
         return new Response(
-          JSON.stringify({ id: 'jc-1', status, expires_at: code.expires_at, worker_id: 'w1', worker_sid: 'm-abcde', worker_name: 'laptop' }),
+          JSON.stringify({ id: 'jc-1', status, expires_at: code.expires_at, worker_id: 'w1', worker_sid: 'mabcde', worker_name: 'laptop' }),
           { status: 200 },
         );
       }
@@ -75,7 +75,7 @@ describe('ManualJoinComponent', () => {
     await vi.advanceTimersByTimeAsync(2000);
     await vi.waitFor(() => expect(fixture.componentInstance.joined()?.name).toBe('laptop'));
     fixture.detectChanges();
-    expect(el.querySelector('[data-testid="joined-machine"]')?.textContent).toContain('M-ABCDE');
+    expect(el.querySelector('[data-testid="joined-machine"]')?.textContent).toContain('MABCDE');
     expect(el.querySelector('[data-testid="joined-state"]')?.textContent).toContain('connecting');
   });
 });
@@ -89,7 +89,7 @@ describe('MachineCredentialsSecurityComponent', () => {
   it('rotates after confirmation and lists machines needing a join code', async () => {
     const fetchMock = vi.fn(async (_url: string) =>
       new Response(
-        JSON.stringify({ results: [{ worker_id: 'w1', worker_sid: 'm-abcde', name: 'laptop', action: 'revoked', needs_join: true }], needs_join: 1, failed: 0 }),
+        JSON.stringify({ results: [{ worker_id: 'w1', worker_sid: 'mabcde', name: 'laptop', action: 'revoked', needs_join: true }], needs_join: 1, failed: 0 }),
         { status: 200 },
       ),
     );

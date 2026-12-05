@@ -100,13 +100,13 @@ func assertMutationHeaders(t *testing.T, r recordedReq) {
 
 func TestSteerCmd(t *testing.T) {
 	fc := newFakeController(t)
-	fc.handle("POST /api/tasks/t-1/steer", jsonReply(200, map[string]any{"ok": true, "task_id": "t-1", "status": "running"}))
+	fc.handle("POST /api/tasks/t1/steer", jsonReply(200, map[string]any{"ok": true, "task_id": "t1", "status": "running"}))
 
-	out, err := runCmd(t, newSteerCmd(), "t-1", "add", "tests")
+	out, err := runCmd(t, newSteerCmd(), "t1", "add", "tests")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "sent input to task t-1 (status: running)") {
+	if !strings.Contains(out, "sent input to task t1 (status: running)") {
 		t.Errorf("output = %q", out)
 	}
 	reqs := fc.requests()
@@ -125,11 +125,11 @@ func TestSteerCmd(t *testing.T) {
 
 func TestSteerCmdNoNewlineAndStdin(t *testing.T) {
 	fc := newFakeController(t)
-	fc.handle("POST /api/tasks/t-2/steer", jsonReply(200, map[string]any{"ok": true, "task_id": "t-2", "status": "running"}))
+	fc.handle("POST /api/tasks/t2/steer", jsonReply(200, map[string]any{"ok": true, "task_id": "t2", "status": "running"}))
 
 	cmd := newSteerCmd()
 	cmd.SetIn(strings.NewReader("y"))
-	if _, err := runCmd(t, cmd, "--no-newline", "--token", "flag-tok", "t-2", "-"); err != nil {
+	if _, err := runCmd(t, cmd, "--no-newline", "--token", "flag-tok", "t2", "-"); err != nil {
 		t.Fatal(err)
 	}
 	r := fc.requests()[0]
@@ -145,13 +145,13 @@ func TestSteerCmdNoNewlineAndStdin(t *testing.T) {
 
 func TestCancelCmd(t *testing.T) {
 	fc := newFakeController(t)
-	fc.handle("POST /api/tasks/t-3/cancel", jsonReply(200, map[string]any{"ok": true, "task_id": "t-3", "status": "canceled"}))
+	fc.handle("POST /api/tasks/t3/cancel", jsonReply(200, map[string]any{"ok": true, "task_id": "t3", "status": "canceled"}))
 
-	out, err := runCmd(t, newCancelCmd(), "t-3")
+	out, err := runCmd(t, newCancelCmd(), "t3")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "cancel requested for task t-3 (status: canceled)") {
+	if !strings.Contains(out, "cancel requested for task t3 (status: canceled)") {
 		t.Errorf("output = %q", out)
 	}
 	assertMutationHeaders(t, fc.requests()[0])
@@ -172,8 +172,8 @@ func TestCmdErrorMessages(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(strconv.Itoa(tc.status), func(t *testing.T) {
 			fc := newFakeController(t)
-			fc.handle("POST /api/tasks/t-4/cancel", jsonReply(tc.status, map[string]string{"error": "task not found"}))
-			_, err := runCmd(t, newCancelCmd(), "t-4")
+			fc.handle("POST /api/tasks/t4/cancel", jsonReply(tc.status, map[string]string{"error": "task not found"}))
+			_, err := runCmd(t, newCancelCmd(), "t4")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
 			}
@@ -183,19 +183,19 @@ func TestCmdErrorMessages(t *testing.T) {
 
 func TestLogsCmd(t *testing.T) {
 	fc := newFakeController(t)
-	fc.handle("GET /api/tasks/t-5", jsonReply(200, map[string]any{"task_id": "t-5", "status": "completed"}))
-	fc.handle("GET /api/tasks/t-5/events", func(w http.ResponseWriter, r *http.Request) {
+	fc.handle("GET /api/tasks/t5", jsonReply(200, map[string]any{"task_id": "t5", "status": "completed"}))
+	fc.handle("GET /api/tasks/t5/events", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("after_id") == "0" {
 			jsonReply(200, map[string]any{"events": []map[string]any{
-				{"id": 1, "task_id": "t-5", "kind": "milestone", "message": "cloning", "created_at": time.Now()},
-				{"id": 2, "task_id": "t-5", "kind": "exit", "message": "exit 0", "created_at": time.Now()},
+				{"id": 1, "task_id": "t5", "kind": "milestone", "message": "cloning", "created_at": time.Now()},
+				{"id": 2, "task_id": "t5", "kind": "exit", "message": "exit 0", "created_at": time.Now()},
 			}})(w, r)
 			return
 		}
 		jsonReply(200, map[string]any{"events": []any{}})(w, r)
 	})
 
-	out, err := runCmd(t, newLogsCmd(), "t-5")
+	out, err := runCmd(t, newLogsCmd(), "t5")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,25 +213,25 @@ func TestLogsCmdFollowPollsWithAfterID(t *testing.T) {
 	fc := newFakeController(t)
 	var mu sync.Mutex
 	polls := 0
-	fc.handle("GET /api/tasks/t-6", func(w http.ResponseWriter, r *http.Request) {
+	fc.handle("GET /api/tasks/t6", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		status := "running"
 		if polls >= 2 {
 			status = "completed"
 		}
-		jsonReply(200, map[string]any{"task_id": "t-6", "status": status})(w, r)
+		jsonReply(200, map[string]any{"task_id": "t6", "status": status})(w, r)
 	})
-	fc.handle("GET /api/tasks/t-6/events", func(w http.ResponseWriter, r *http.Request) {
+	fc.handle("GET /api/tasks/t6/events", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		after := r.URL.Query().Get("after_id")
 		var events []map[string]any
 		switch {
 		case after == "0":
-			events = []map[string]any{{"id": 1, "task_id": "t-6", "kind": "milestone", "message": "first", "created_at": time.Now()}}
+			events = []map[string]any{{"id": 1, "task_id": "t6", "kind": "milestone", "message": "first", "created_at": time.Now()}}
 		case after == "1" && polls == 1:
-			events = []map[string]any{{"id": 2, "task_id": "t-6", "kind": "exit", "message": "second", "created_at": time.Now()}}
+			events = []map[string]any{{"id": 2, "task_id": "t6", "kind": "exit", "message": "second", "created_at": time.Now()}}
 		}
 		if events == nil {
 			polls++
@@ -240,16 +240,16 @@ func TestLogsCmdFollowPollsWithAfterID(t *testing.T) {
 		jsonReply(200, map[string]any{"events": events})(w, r)
 	})
 
-	out, err := runCmd(t, newLogsCmd(), "-f", "--interval", "10ms", "t-6")
+	out, err := runCmd(t, newLogsCmd(), "-f", "--interval", "10ms", "t6")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "first") || !strings.Contains(out, "second") || !strings.Contains(out, "task t-6 completed") {
+	if !strings.Contains(out, "first") || !strings.Contains(out, "second") || !strings.Contains(out, "task t6 completed") {
 		t.Errorf("output = %q", out)
 	}
 	sawAfter2 := false
 	for _, r := range fc.requests() {
-		if r.Path == "/api/tasks/t-6/events" && strings.Contains(r.Query, "after_id=2") {
+		if r.Path == "/api/tasks/t6/events" && strings.Contains(r.Query, "after_id=2") {
 			sawAfter2 = true
 		}
 	}

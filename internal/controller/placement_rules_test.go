@@ -104,16 +104,16 @@ func TestPlacementRulesBeatScoresNeverPolicy(t *testing.T) {
 
 func TestPlacementRuleScopes(t *testing.T) {
 	t.Parallel()
-	sc := placementScope{ProjectID: "p1", ProjectSID: "p-abcde", Repo: "api", Branch: "main", WorkKey: "p-abcde/tk-1/api/test"}
+	sc := placementScope{ProjectID: "p1", ProjectSID: "pabcde", Repo: "api", Branch: "main", WorkKey: "pabcde/i1/api/test"}
 	for _, c := range []struct {
 		kind, value string
 		want        bool
 	}{
 		{"any", "", true},
-		{"project", "P-ABCDE", true}, {"project", "p1", true}, {"project", "p-zzzzz", false},
+		{"project", "PABCDE", true}, {"project", "p1", true}, {"project", "pzzzzz", false},
 		{"repo", "API", true}, {"repo", "web", false},
 		{"branch", "main", true}, {"branch", "Main", false},
-		{"work_key", "p-abcde/tk-1/api/test", true}, {"work_key", "p-abcde/*", true}, {"work_key", "p-abcde/tk-2/*", false},
+		{"work_key", "pabcde/i1/api/test", true}, {"work_key", "pabcde/*", true}, {"work_key", "pabcde/i2/*", false},
 	} {
 		if got := ruleApplies(store.PlacementRule{ScopeKind: c.kind, ScopeValue: c.value}, sc); got != c.want {
 			t.Errorf("%s %q: %v", c.kind, c.value, got)

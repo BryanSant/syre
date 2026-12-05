@@ -27,16 +27,16 @@ func TestSaveChatMarkdownAndOverwrite(t *testing.T) {
 	started := time.Date(2026, 11, 29, 10, 15, 0, 0, time.UTC)
 	ended := time.Date(2026, 11, 29, 10, 42, 30, 0, time.UTC)
 
-	if err := cs.st.UpsertWorker(ctx, store.Worker{ID: "w1", SID: "m-box01", Name: "devbox", Status: "online"}); err != nil {
+	if err := cs.st.UpsertWorker(ctx, store.Worker{ID: "w1", SID: "mbox01", Name: "devbox", Status: "online"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.CreateProject(ctx, store.Project{ID: "p1", SID: "p-syre1", Name: "syre"}); err != nil {
+	if err := cs.st.CreateProject(ctx, store.Project{ID: "p1", SID: "psyre1", Name: "syre"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.CreateRepo(ctx, store.Repo{ID: "r1", SID: "r-syre1", ProjectIDs: []string{"p1"}, Name: "syre-repo", RemoteURL: "https://example.com/syre.git"}); err != nil {
+	if err := cs.st.CreateRepo(ctx, store.Repo{ID: "r1", SID: "rsyre1", ProjectIDs: []string{"p1"}, Name: "syre-repo", RemoteURL: "https://example.com/syre.git"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.st.CreateTicket(ctx, store.Ticket{ID: "tk1", SID: "tk-abc12", ProjectID: "p1", Title: "Session save", Status: "running"}); err != nil {
+	if _, err := cs.st.CreateTicket(ctx, store.Ticket{ID: "tk1", SID: "iabc12", ProjectID: "p1", Title: "Session save", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := cs.st.PutExternalRef(ctx, store.ExternalRef{
@@ -48,7 +48,7 @@ func TestSaveChatMarkdownAndOverwrite(t *testing.T) {
 	}
 	if err := cs.st.CreateTask(ctx, store.Task{
 		ID:        "task1",
-		SID:       "t-11111",
+		SID:       "t11111",
 		WorkerID:  "w1",
 		ProjectID: "p1",
 		RepoID:    "r1",
@@ -61,7 +61,7 @@ func TestSaveChatMarkdownAndOverwrite(t *testing.T) {
 	}
 	if err := cs.st.CreateChatSession(ctx, store.ChatSession{
 		ID:        "chat-1",
-		SID:       "c-yvp2f",
+		SID:       "cyvp2f",
 		Title:     "Save session: Markdown & text!",
 		Backend:   store.ChatBackendAgent,
 		WorkerID:  "w1",
@@ -129,7 +129,7 @@ func TestSaveChatMarkdownAndOverwrite(t *testing.T) {
 	if err := json.Unmarshal(raw, &res); err != nil {
 		t.Fatal(err)
 	}
-	wantName := "2026-11-29-save-session-markdown-text-c-yvp2f.md"
+	wantName := "2026-11-29-save-session-markdown-text-cyvp2f.md"
 	if res.Filename != wantName {
 		t.Fatalf("filename = %q, want %q", res.Filename, wantName)
 	}
@@ -261,7 +261,7 @@ func TestSaveChatStreams5kEvents(t *testing.T) {
 	started := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
 	if err := cs.st.CreateChatSession(ctx, store.ChatSession{
 		ID:        "c-5k-save",
-		SID:       "c-5ksav",
+		SID:       "c5ksav",
 		Title:     "Big 5k chat",
 		Backend:   store.ChatBackendAgent,
 		Agent:     "codex",
@@ -326,7 +326,7 @@ func TestSaveTerminalScrollbackStripsANSIAndPages(t *testing.T) {
 	started := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 	if err := cs.st.CreateTask(ctx, store.Task{
 		ID:          "t-term-save",
-		SID:         "t-7qk3m",
+		SID:         "t7qk3m",
 		Title:       "Build & deploy",
 		Agent:       "shell",
 		SessionKind: "terminal",
@@ -365,7 +365,7 @@ func TestSaveTerminalScrollbackStripsANSIAndPages(t *testing.T) {
 	if err := json.Unmarshal(raw, &res); err != nil {
 		t.Fatal(err)
 	}
-	wantName := "2026-11-29-build-deploy-t-7qk3m.txt"
+	wantName := "2026-11-29-build-deploy-t7qk3m.txt"
 	if res.Filename != wantName || res.Updated {
 		t.Fatalf("terminal save result = %+v, want filename %q updated=false", res, wantName)
 	}

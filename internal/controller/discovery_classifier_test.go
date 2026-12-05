@@ -180,8 +180,8 @@ func TestDiscoveryDisambiguateSharedRepo(t *testing.T) {
 	now := time.Now().UTC()
 
 	// Create two projects sharing one repo.
-	p1 := store.Project{ID: ids.UUID(), SID: "p-bill1", Name: "Billing", CreatedAt: now}
-	p2 := store.Project{ID: ids.UUID(), SID: "p-auth1", Name: "Auth", CreatedAt: now}
+	p1 := store.Project{ID: ids.UUID(), SID: "pbill1", Name: "Billing", CreatedAt: now}
+	p2 := store.Project{ID: ids.UUID(), SID: "pauth1", Name: "Auth", CreatedAt: now}
 	if err := cs.st.CreateProject(ctx, p1); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestDiscoveryDisambiguateSharedRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	shared := store.Repo{
-		ID: ids.UUID(), SID: "r-shrd1", ProjectIDs: []string{p1.ID, p2.ID},
+		ID: ids.UUID(), SID: "rshrd1", ProjectIDs: []string{p1.ID, p2.ID},
 		Name: "platform-lib", RemoteURL: "https://github.com/acme/platform-lib.git", CreatedAt: now,
 	}
 	if err := cs.st.CreateRepo(ctx, shared); err != nil {

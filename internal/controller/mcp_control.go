@@ -32,25 +32,25 @@ type HumanControlBackend interface {
 
 // SessionRefInput names a task or an agent chat.
 type SessionRefInput struct {
-	TaskID string `json:"task_id,omitempty" jsonschema:"Task id or sid (t-…)"`
-	ChatID string `json:"chat_id,omitempty" jsonschema:"Agent chat id or sid (c-…)"`
+	TaskID string `json:"task_id,omitempty" jsonschema:"Task id or sid (t…)"`
+	ChatID string `json:"chat_id,omitempty" jsonschema:"Agent chat id or sid (c…)"`
 }
 
 // VetoInput is the veto_task tool input.
 type VetoInput struct {
-	TaskID string `json:"task_id" jsonschema:"Task id or sid (t-…) to veto (it is canceled)"`
+	TaskID string `json:"task_id" jsonschema:"Task id or sid (t…) to veto (it is canceled)"`
 	Reason string `json:"reason" jsonschema:"wrong_approach, wrong_machine, not_now, dangerous or other"`
 	Note   string `json:"note,omitempty" jsonschema:"The user's words: why, and what to do instead"`
 }
 
 // DrainInput is the drain_machine tool input.
 type DrainInput struct {
-	Machine string `json:"machine" jsonschema:"Machine id, sid (m-…) or name"`
+	Machine string `json:"machine" jsonschema:"Machine id, sid (m…) or name"`
 	Drained *bool  `json:"drained,omitzero" jsonschema:"true to drain (default), false to undrain"`
 }
 
 type releaseHoldInput struct {
-	HoldID string `json:"hold_id" jsonschema:"Hold id or sid (h-…)"`
+	HoldID string `json:"hold_id" jsonschema:"Hold id or sid (h…)"`
 	Note   string `json:"note,omitempty" jsonschema:"What the user said"`
 }
 
@@ -273,7 +273,7 @@ func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet H
 	})
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "release_hold",
-		Description: "Release a hold (h-…) ONLY when the user has told you to (e.g. 'go ahead and restart it'). Syre asks the user to confirm in the chat before releasing. " +
+		Description: "Release a hold (h…) ONLY when the user has told you to (e.g. 'go ahead and restart it'). Syre asks the user to confirm in the chat before releasing. " +
 			"Never call it on your own initiative to get around a hold.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in releaseHoldInput) (*mcp.CallToolResult, any, error) {
 		id := resolveRef(ctx, h.store, ids.Hold, in.HoldID)

@@ -59,7 +59,7 @@ func newDeviceManager(t *testing.T, kind string) (*Manager, *fakeDevices, *clock
 	}
 	clk := &clock{t: time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)}
 	fd := &fakeDevices{byHash: map[string]store.Device{hash: {
-		ID: "d1", SID: "dv-7qk3m", Name: "Pixel", Kind: kind, SecretHash: hash,
+		ID: "d1", SID: "dv7qk3m", Name: "Pixel", Kind: kind, SecretHash: hash,
 		CreatedAt: clk.Now(), LastUsedAt: clk.Now(), ExpiresAt: clk.Now().Add(DefaultIdleExpiry),
 	}}}
 	m := NewManager(Options{RecoveryKey: "recovery-secret", Devices: fd, Now: clk.Now})
@@ -76,7 +76,7 @@ func cookieReq(secret string) *http.Request {
 func TestDeviceCredentialCookieAndBearer(t *testing.T) {
 	m, _, _, secret := newDeviceManager(t, store.DeviceKindPhone)
 	id, ok := m.Authenticate(cookieReq(secret))
-	if !ok || id.Method != MethodDevice || id.DeviceID() != "d1" || id.User != "Pixel (dv-7qk3m)" {
+	if !ok || id.Method != MethodDevice || id.DeviceID() != "d1" || id.User != "Pixel (dv7qk3m)" {
 		t.Fatalf("cookie: %+v %v", id, ok)
 	}
 	r := httptest.NewRequest(http.MethodGet, "/api/fleet", nil)

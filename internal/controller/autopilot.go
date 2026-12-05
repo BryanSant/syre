@@ -66,7 +66,7 @@ type AutopilotState struct {
 // AutopilotInput is the reusable input for autopilot control (exposed now via the MCP
 // `autopilot` tool and reusable when folded into control/manage_work in A7).
 type AutopilotInput struct {
-	Project string `json:"project,omitempty" jsonschema:"Project id, sid (p-…) or name; omit for global autopilot"`
+	Project string `json:"project,omitempty" jsonschema:"Project id, sid (p…) or name; omit for global autopilot"`
 	Action  string `json:"action" jsonschema:"Action: play, pause, or status"`
 }
 
@@ -395,7 +395,7 @@ func (h *Hub) finishProjectAutopilot(ctx context.Context, proj store.Project) {
 	})
 }
 
-// resolveProject resolves a project reference by UUID, SID (p-…), or case-insensitive name.
+// resolveProject resolves a project reference by UUID, SID (p…), or case-insensitive name.
 func (h *Hub) resolveProject(ctx context.Context, ref string) (store.Project, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {

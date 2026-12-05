@@ -141,7 +141,7 @@ func TestDiscoverCheckouts(t *testing.T) {
 	// Repos under .syre (clones and ticket worktrees) are skipped.
 	cloneRepo := filepath.Join(root, ".syre", "clones", "cloned")
 	initTempGitRepoWithRemote(t, cloneRepo, "https://github.com/org/cloned.git")
-	ticketRepo := filepath.Join(root, ".syre", "tickets", "tk-1", "app")
+	ticketRepo := filepath.Join(root, ".syre", "tickets", "i1", "app")
 	initTempGitRepoWithRemote(t, ticketRepo, "https://github.com/org/app.git")
 
 	found := DiscoverCheckouts(context.Background(), []string{root}, 2)

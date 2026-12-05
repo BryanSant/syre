@@ -207,7 +207,7 @@ func TestCreateMintsIDAndSIDAndResolvesBoth(t *testing.T) {
 	}
 
 	// Unknown refs and sids of the wrong kind are not found.
-	for _, ref := range []string{"", ids.UUID(), "t-zzzzz", chat.SID} {
+	for _, ref := range []string{"", ids.UUID(), "tzzzzz", chat.SID} {
 		if _, err := st.ResolveID(ctx, ids.Task, ref); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("ResolveID(task, %q) err = %v, want ErrNotFound", ref, err)
 		}

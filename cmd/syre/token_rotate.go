@@ -32,7 +32,7 @@ func newRotateMachinesCmd() *cobra.Command {
 disconnected right away, and listed. Join each again with a new code from Add
 machine → Manual (` + "`syred join <hub-url> <code>`" + `). Machines the hub installs
 itself (its own machine, SSH machines) are not affected.`,
-		Example: "  syre token rotate machines\n  syre token rotate machines --machine m-7qk3m",
+		Example: "  syre token rotate machines\n  syre token rotate machines --machine m7qk3m",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client := remoteClientFromFlags(url, token)

@@ -172,8 +172,8 @@ func TestBridge(t *testing.T) {
 	var opened []string
 	b := &Bridge{Origin: origin, Page: page, Notifier: notes, OpenExternal: func(u string) error { opened = append(opened, u); return nil }}
 
-	b.Receive(`{"type":"notify","title":"Done","body":"t-1 finished","tag":"t-1","url":"/work/t-1"}`)
-	if len(notes.got) != 1 || notes.got[0].Tag != "t-1" || notes.got[0].URL != "/work/t-1" {
+	b.Receive(`{"type":"notify","title":"Done","body":"t1 finished","tag":"t1","url":"/work/t1"}`)
+	if len(notes.got) != 1 || notes.got[0].Tag != "t1" || notes.got[0].URL != "/work/t1" {
 		t.Errorf("notify: %+v", notes.got)
 	}
 	b.Receive(`{"type":"requestPermission","id":7}`)
@@ -219,8 +219,8 @@ func TestBridge(t *testing.T) {
 func TestNotificationClicked(t *testing.T) {
 	page := &fakePage{uri: "http://127.0.0.1:8420/"}
 	b := &Bridge{Origin: "http://127.0.0.1:8420", Page: page}
-	b.NotificationClicked("/work/t-1")
-	if page.presented != 1 || len(page.evals) != 1 || !strings.Contains(page.evals[0], `"type":"open"`) || !strings.Contains(page.evals[0], `"url":"/work/t-1"`) {
+	b.NotificationClicked("/work/t1")
+	if page.presented != 1 || len(page.evals) != 1 || !strings.Contains(page.evals[0], `"type":"open"`) || !strings.Contains(page.evals[0], `"url":"/work/t1"`) {
 		t.Errorf("click: presented=%d %q", page.presented, page.evals)
 	}
 	b.NotificationClicked("//evil.example/")
@@ -239,7 +239,7 @@ func TestNavigate(t *testing.T) {
 	}{
 		{Navigation, o + "/work", Step{Use: true}},
 		{Navigation, "about:blank", Step{Use: true}},
-		{NewWindow, o + "/work/t-1", Step{Load: o + "/work/t-1"}},
+		{NewWindow, o + "/work/t1", Step{Load: o + "/work/t1"}},
 		{Navigation, "https://github.com/x", Step{External: "https://github.com/x"}},
 		{NewWindow, "https://github.com/x", Step{External: "https://github.com/x"}},
 		{Navigation, "mailto:a@b.c", Step{External: "mailto:a@b.c"}},
@@ -323,9 +323,9 @@ func TestNotifications(t *testing.T) {
 		OnClick: func(url, token string) { clicks = append(clicks, click{url, token}) },
 		Connect: func(*Notifications) (Bus, error) { return bus, nil },
 	}
-	_ = n.Notify(desktop.Message{Type: "notify", Title: "A", Body: "a", Tag: "t-1", URL: "/work/t-1"})
-	_ = n.Notify(desktop.Message{Type: "notify", Title: "B", Tag: "t-2", URL: "/work/t-2"})
-	_ = n.Notify(desktop.Message{Type: "notify", Title: "A again", Tag: "t-1", URL: "/work/t-1?again"})
+	_ = n.Notify(desktop.Message{Type: "notify", Title: "A", Body: "a", Tag: "t1", URL: "/work/t1"})
+	_ = n.Notify(desktop.Message{Type: "notify", Title: "B", Tag: "t2", URL: "/work/t2"})
+	_ = n.Notify(desktop.Message{Type: "notify", Title: "A again", Tag: "t1", URL: "/work/t1?again"})
 	_ = n.Notify(desktop.Message{Type: "notify", Title: "untagged"})
 	if len(bus.calls) != 4 || bus.calls[0].ReplacesID != 0 || bus.calls[1].ReplacesID != 0 ||
 		bus.calls[2].ReplacesID != 1 || bus.calls[3].ReplacesID != 0 || bus.calls[2].Summary != "A again" {
@@ -336,13 +336,13 @@ func TestNotifications(t *testing.T) {
 	dispatchSignal(n, &dbus.Signal{Name: notifyIface + ".ActionInvoked", Body: []any{uint32(1), "default"}})
 	dispatchSignal(n, &dbus.Signal{Name: notifyIface + ".ActionInvoked", Body: []any{uint32(2), "other"}})
 	dispatchSignal(n, &dbus.Signal{Name: notifyIface + ".ActionInvoked", Body: []any{uint32(99), "default"}})
-	if len(clicks) != 1 || clicks[0] != (click{"/work/t-1?again", "tok"}) {
+	if len(clicks) != 1 || clicks[0] != (click{"/work/t1?again", "tok"}) {
 		t.Errorf("clicks: %+v", clicks)
 	}
 
 	// Closed: the tag starts a new notification.
 	dispatchSignal(n, &dbus.Signal{Name: notifyIface + ".NotificationClosed", Body: []any{uint32(2), uint32(2)}})
-	_ = n.Notify(desktop.Message{Type: "notify", Title: "B again", Tag: "t-2"})
+	_ = n.Notify(desktop.Message{Type: "notify", Title: "B again", Tag: "t2"})
 	if last := bus.calls[len(bus.calls)-1]; last.ReplacesID != 0 {
 		t.Errorf("a closed notification was replaced: %+v", last)
 	}

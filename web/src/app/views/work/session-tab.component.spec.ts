@@ -15,7 +15,7 @@ import { SessionTabComponent } from './session-tab.component';
 
 const managedChat: ChatSession = {
   id: 'c-managed',
-  sid: 'c-mng01',
+  sid: 'cmng01',
   title: 'Fix flaky test',
   provider: '',
   backend: 'agent',

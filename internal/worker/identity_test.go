@@ -72,7 +72,7 @@ func TestResolveStableWorkerIDRegeneratesOnOSHashChange(t *testing.T) {
 func TestResolveStableWorkerIDReplacesInvalidFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, workerIDFilename("", "host"))
-	if err := os.WriteFile(path, []byte("m-7qk3m\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("m7qk3m\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	id := ResolveStableWorkerID(dir, "", "", "host")

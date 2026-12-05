@@ -83,7 +83,7 @@ func TestRoutingPolicyValidation(t *testing.T) {
 					Kinds:    []string{"bug"},
 					Labels:   []string{"urgent"},
 					Priority: []string{"p0"},
-					EpicID:   "tk-epic1",
+					EpicID:   "iepic1",
 				},
 				Pool:         []store.RoutingEntry{{AccountID: "claude-sub-1", Agent: "claude", Model: "opus", Effort: "high"}},
 				Strategy:     "priority_order",
@@ -196,7 +196,7 @@ func TestRoutingMatcherRules(t *testing.T) {
 				},
 				{
 					Name:  "epic-specific",
-					Match: &store.RoutingMatcher{EpicID: "tk-epic9"},
+					Match: &store.RoutingMatcher{EpicID: "iepic9"},
 					Pool:  []store.RoutingEntry{{Agent: "agy", Model: "gemini-4-neon", Effort: "high"}},
 				},
 				{
@@ -221,7 +221,7 @@ func TestRoutingMatcherRules(t *testing.T) {
 	// Bug without matching label falls through to epic rule when EpicSID matches.
 	d2 := evaluateRoutingPolicy(policy, RoutingInput{
 		Stage:         store.RoutingStageImplement,
-		Ticket:        RoutingTicketContext{Kind: "bug", Labels: []string{"ui"}, Priority: "P0", EpicID: "uuid-9", EpicSID: "tk-epic9"},
+		Ticket:        RoutingTicketContext{Kind: "bug", Labels: []string{"ui"}, Priority: "P0", EpicID: "uuid-9", EpicSID: "iepic9"},
 		ProviderIndex: idx,
 	})
 	if !d2.Matched || d2.RuleName != "epic-specific" || d2.Selected.Agent != "agy" {

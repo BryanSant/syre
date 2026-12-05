@@ -41,7 +41,8 @@ const worker = (id: string, name: string, checkouts: { path: string; remote_url:
 });
 const ticket = (over: Partial<Ticket>): Ticket => ({
   id: 't1',
-  sid: 'SYR-H2N68',
+  sid: 'ih2n68',
+  slug: 'project-first-new',
   project_id: 'p1',
   kind: 'feature',
   title: 'Project-first New session flow',
@@ -85,7 +86,7 @@ describe('WorkContextComponent', () => {
     fleet.tasks.set([{ id: 'x', sid: 'x', project_id: 'p1', created_at: '2026-11-27' } as never]);
     TestBed.inject(TicketStore).tickets.set([
       ticket({}),
-      ticket({ id: 't2', sid: 'SYR-BUG01', kind: 'bug', title: 'Flaky proctree test' }),
+      ticket({ id: 't2', sid: 'ibg01x', slug: 'flaky-proctree-test', kind: 'bug', title: 'Flaky proctree test' }),
     ]);
   });
 
@@ -139,13 +140,13 @@ describe('WorkContextComponent', () => {
   it('picking a ticket fills its repo binding, the branch, and the machine with a checkout', async () => {
     const { $, render, type, sel } = await setup({ projectId: 'p1' });
     await type('[data-testid="wc-work"]', 'proctree');
-    expect($('[data-testid="wc-work-SYR-BUG01"]')).toBeTruthy();
-    expect($('[data-testid="wc-work-SYR-H2N68"]')).toBeNull();
-    await type('[data-testid="wc-work"]', 'syr-h2n68', true);
+    expect($('[data-testid="wc-work-ibg01x"]')).toBeTruthy();
+    expect($('[data-testid="wc-work-ih2n68"]')).toBeNull();
+    await type('[data-testid="wc-work"]', 'IH2N68', true);
     await render();
     expect(getTicket).toHaveBeenCalledWith('t1');
-    expect(sel()).toMatchObject({ ticketId: 't1', repoIds: ['r1'], branch: 'feat/syr-h2n68-project-first-new', workerId: 'w-boca', cwd: '/src/syre', problem: '' });
-    expect($<HTMLInputElement>('[data-testid="wc-branch"]').value).toBe('feat/syr-h2n68-project-first-new');
+    expect(sel()).toMatchObject({ ticketId: 't1', repoIds: ['r1'], branch: 'feat/ih2n68-project-first-new', workerId: 'w-boca', cwd: '/src/syre', problem: '' });
+    expect($<HTMLInputElement>('[data-testid="wc-branch"]').value).toBe('feat/ih2n68-project-first-new');
   });
 
   it('a new task: its line as the work item and a slug of it as the branch', async () => {
@@ -160,14 +161,14 @@ describe('WorkContextComponent', () => {
   it('from a ticket: everything on the summary line; editing the project asks again', async () => {
     const { $, el, render, sel } = await setup({ ticketId: 't1' });
     const labels = () => Array.from(el.querySelectorAll('[data-testid^="wc-summary-"]')).map((b) => b.textContent?.trim());
-    expect(labels()).toEqual(['Syre', 'SYR-H2N68 Project-first New session flow', 'syre']);
+    expect(labels()).toEqual(['Syre', 'IH2N68-project-first-new Project-first New session flow', 'syre']);
     expect($('[data-testid="wc-project"]')).toBeNull();
     expect($('[data-testid="wc-branch"]')).toBeTruthy();
 
     $<HTMLButtonElement>('[data-testid="wc-summary-work"]').click();
     await render();
     expect(labels()).toEqual(['Syre', 'syre']);
-    expect($('[data-testid="wc-work-picked"]').textContent).toContain('SYR-H2N68');
+    expect($('[data-testid="wc-work-picked"]').textContent).toContain('IH2N68-project-first-new');
 
     $<HTMLButtonElement>('[data-testid="wc-edit"]').click();
     await render();
@@ -262,7 +263,7 @@ describe('WorkContextComponent', () => {
     it('from a ticket: straight to the last screen; tapping a part goes back to that step', async () => {
       const s = await setup({ ticketId: 't1' });
       expect(screen(s.el)).toBe('wc-screen-final');
-      expect(labels(s.el)).toEqual(['Syre', 'SYR-H2N68 Project-first New session flow', 'syre']);
+      expect(labels(s.el)).toEqual(['Syre', 'IH2N68-project-first-new Project-first New session flow', 'syre']);
       expect(s.$('[data-testid="wc-edit"]')).toBeNull();
 
       await click(s, '[data-testid="wc-summary-work"]');
@@ -295,10 +296,10 @@ describe('WorkContextComponent', () => {
     it('a ticket with one repo binding skips the repo screen', async () => {
       const s = await setup({ projectId: 'p1' });
       expect(screen(s.el)).toBe('wc-screen-work');
-      await s.type('[data-testid="wc-work"]', 'syr-h2n68', true);
+      await s.type('[data-testid="wc-work"]', 'IH2N68', true);
       await s.render();
       expect(screen(s.el)).toBe('wc-screen-final');
-      expect(labels(s.el)).toEqual(['Syre', 'SYR-H2N68 Project-first New session flow', 'syre']);
+      expect(labels(s.el)).toEqual(['Syre', 'IH2N68-project-first-new Project-first New session flow', 'syre']);
     });
   });
 

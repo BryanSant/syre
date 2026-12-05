@@ -156,17 +156,17 @@ describe('AuditLogComponent', () => {
   });
 
   it('opens the task tab from a task link, or filters to tasks not loaded', async () => {
-    const old = ev(1, { task_id: 'old-task-xyz', task_sid: 't-0ldtk' });
+    const old = ev(1, { task_id: 'old-task-xyz', task_sid: 't0ldtk' });
     responses.push({ events: [ev(2), old] });
     const { cmp, root } = await setup();
     (rows(root)[0].querySelector('button') as HTMLButtonElement).click();
     expect(openTask).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }));
 
     // The task link shows the sid; filtering to an unloaded task uses the sid too.
-    expect(rows(root)[1].textContent).toContain('T-0LDTK');
+    expect(rows(root)[1].textContent).toContain('T0LDTK');
     cmp.openTask(old);
-    expect(cmp.taskFilter()).toBe('t-0ldtk');
-    expect(listAudit).toHaveBeenLastCalledWith(expect.objectContaining({ task_id: 't-0ldtk' }));
+    expect(cmp.taskFilter()).toBe('t0ldtk');
+    expect(listAudit).toHaveBeenLastCalledWith(expect.objectContaining({ task_id: 't0ldtk' }));
   });
 
   it('drops a superseded response and shows API errors', async () => {

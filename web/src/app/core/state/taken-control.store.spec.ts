@@ -4,7 +4,7 @@ import { Task } from '../models/syre.models';
 import { TakenControlStore } from './taken-control.store';
 
 const task = (id: string, status: Task['status'], agent = 'shell'): Task =>
-  ({ id, sid: `t-${id}`, worker_id: 'w1', agent, status, prompt: '', workdir: '~', effective_dir: '', created_at: '' }) as Task;
+  ({ id, sid: `t${id}`, worker_id: 'w1', agent, status, prompt: '', workdir: '~', effective_dir: '', created_at: '' }) as Task;
 
 describe('TakenControlStore', () => {
   let store: TakenControlStore;

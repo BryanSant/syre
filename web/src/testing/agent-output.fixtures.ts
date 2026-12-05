@@ -962,7 +962,7 @@ export const TOOL_FIXTURES: ToolFixture[] = [
       "kind": "other",
       "title": "syre: ticket_get",
       "status": "completed",
-      "input": "{\"ticket_id\":\"t-abc12\"}",
+      "input": "{\"ticket_id\":\"iabc12\"}",
       "output": "ticket: SYR-ABC12\nstatus: open"
     }
   },

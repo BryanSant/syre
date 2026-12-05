@@ -1124,7 +1124,7 @@ type TaskListItem struct {
 	LastCause *store.Cause `json:"last_cause,omitzero"`
 	// SuspendedBy is "user" or "pause" while the task is suspended.
 	SuspendedBy string `json:"suspended_by,omitempty"`
-	// Holds lists active holds on the task's session or machine ("h-… summary").
+	// Holds lists active holds on the task's session or machine ("h… summary").
 	Holds []string `json:"holds,omitempty"`
 }
 

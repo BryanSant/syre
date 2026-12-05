@@ -59,7 +59,7 @@ Status markers: **[have]** exists today, **[partial]** exists but incomplete, **
 
 ### 5.1 Fleet and machines
 
-- **[have]** Machines register with a persistent UUIDv7 identity (regenerated if the state is cloned onto another machine; fingerprint from `/etc/machine-id`, `IOPlatformUUID` or `MachineGuid`) and a short `m-` sid.
+- **[have]** Machines register with a persistent UUIDv7 identity (regenerated if the state is cloned onto another machine; fingerprint from `/etc/machine-id`, `IOPlatformUUID` or `MachineGuid`) and a short `m…` sid (`m7qk3m`; shown upper case, `M7QK3M`).
 - **[have]** First-run setup: the PWA opens Add Machine with "This machine" first; the hub installs or attaches a local daemon, or bootstraps one over SSH (Linux, macOS, Windows without a console window). On restart the hub restarts hub-managed daemons that haven't reconnected.
 - **[partial]** Machine facts: OS, CPU, RAM, disk, virtualization, a fixed list of tool versions, agent logins. **[gap]** GPU (model, VRAM, CUDA/Metal), architecture as a scheduling constraint, extensible capability probes (Android SDK, Xcode, CUDA, emulators, custom scripts), operator-declared capabilities and labels per machine.
 - **[gap]** Machine role: `dedicated` (agent work welcome) vs `interactive` (someone uses this machine; keep load light, avoid when the user is active) vs `control-only`.

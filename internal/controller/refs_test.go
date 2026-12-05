@@ -72,7 +72,7 @@ func TestAPIAcceptsIDOrSID(t *testing.T) {
 			t.Fatalf("GET /api/tasks/%s = %d %v", ref, code, body)
 		}
 	}
-	if code, _ := call(http.MethodGet, "/api/tasks/t-zzzzz", ""); code != http.StatusNotFound {
+	if code, _ := call(http.MethodGet, "/api/tasks/tzzzzz", ""); code != http.StatusNotFound {
 		t.Fatalf("GET unknown task sid = %d, want 404", code)
 	}
 

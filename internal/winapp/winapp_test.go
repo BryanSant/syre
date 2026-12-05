@@ -136,10 +136,10 @@ const hub = "http://127.0.0.1:8420"
 func TestHandleMessage(t *testing.T) {
 	h := &fakeHost{}
 
-	if err := handle(h, hub+"/work", `{"type":"notify","title":"Done","body":"SYR-1 finished","url":"/work/t-1"}`); err != nil {
+	if err := handle(h, hub+"/work", `{"type":"notify","title":"Done","body":"SYR-1 finished","url":"/work/t1"}`); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.notified) != 1 || h.notified[0].Title != "Done" || h.notified[0].URL != "/work/t-1" {
+	if len(h.notified) != 1 || h.notified[0].Title != "Done" || h.notified[0].URL != "/work/t1" {
 		t.Fatalf("notify: %+v", h.notified)
 	}
 
@@ -192,8 +192,8 @@ func TestHandleMessage(t *testing.T) {
 }
 
 func TestOpenEvent(t *testing.T) {
-	s, ok := OpenEvent("/work/t-1")
-	if !ok || !strings.Contains(s, `"type":"open"`) || !strings.Contains(s, `"url":"/work/t-1"`) || !strings.Contains(s, "syrehost") {
+	s, ok := OpenEvent("/work/t1")
+	if !ok || !strings.Contains(s, `"type":"open"`) || !strings.Contains(s, `"url":"/work/t1"`) || !strings.Contains(s, "syrehost") {
 		t.Errorf("OpenEvent = %q, %v", s, ok)
 	}
 	for _, bad := range []string{"", "https://evil.example/", "//evil.example/x", `/x\y`, "/x\r\nalert(1)", "javascript:alert(1)"} {

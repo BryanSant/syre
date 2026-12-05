@@ -45,7 +45,7 @@ type VetoView struct {
 	store.Veto
 	Status      string    `json:"status"`
 	AckDeadline time.Time `json:"ack_deadline"`
-	// DeliveredTo / AckedBy name the chat ("the orchestrator (chat c-…)").
+	// DeliveredTo / AckedBy name the chat ("the orchestrator (chat c…)").
 	DeliveredTo string `json:"delivered_to,omitempty"`
 	AckedBy     string `json:"acked_by,omitempty"`
 }
@@ -74,7 +74,7 @@ func vetoStatus(v store.Veto) string {
 	return VetoSent
 }
 
-// chatLabel names a chat for people: "the orchestrator (chat c-…)", "chat c-… (title)".
+// chatLabel names a chat for people: "the orchestrator (chat c…)", "chat c… (title)".
 func (h *Hub) chatLabel(ctx context.Context, chatID string) string {
 	if chatID == "" {
 		return ""

@@ -141,8 +141,8 @@ describe('FleetStore (Zoneless Signals)', () => {
     expect(r3.model_source).toBe('default');
 
     // 4. Project removal cascades its registered repos
-    fleet.upsertProject({ id: 'p-1', sid: 'p-1-sid', name: 'App1', is_default: false, created_at: new Date().toISOString() });
-    fleet.upsertRepo({ id: 'r-1', sid: 'r-1-sid', project_ids: ['p-1'], name: 'api', remote_url: 'https://github.com/org/api.git', created_at: new Date().toISOString() });
+    fleet.upsertProject({ id: 'p-1', sid: 'p1sid', name: 'App1', is_default: false, created_at: new Date().toISOString() });
+    fleet.upsertRepo({ id: 'r-1', sid: 'r1sid', project_ids: ['p-1'], name: 'api', remote_url: 'https://github.com/org/api.git', created_at: new Date().toISOString() });
     fleet.removeProject('p-1');
     expect(fleet.projects().length).toBe(0);
     expect(fleet.repos().length).toBe(0);

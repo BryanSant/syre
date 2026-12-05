@@ -23,9 +23,9 @@ func TestMigrateApplyTicketLayoutReusesAndUndoes(t *testing.T) {
 	f.checkoutB = filepath.Join(root, "demo")
 	roots := []string{root}
 	p := f.payload()
-	p.TicketDir, p.RepoName = "tk-1", "demo"
+	p.TicketDir, p.RepoName = "i1", "demo"
 	res := migrateApply(ctx, f.stateB, roots, p)
-	want := filepath.Join(root, ".syre", "tickets", "tk-1", "demo")
+	want := filepath.Join(root, ".syre", "tickets", "i1", "demo")
 	if !res.OK || res.WorktreePath != want || res.Reused || !res.CreatedBranch {
 		t.Fatalf("apply: %+v (want %s)", res, want)
 	}
@@ -37,7 +37,7 @@ func TestMigrateApplyTicketLayoutReusesAndUndoes(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(want, "junk.txt"), []byte("left behind\n"), 0o644)
 	f.restage(t)
 	p = f.payload()
-	p.TicketDir, p.RepoName, p.WorktreeName = "tk-1", "demo", "t-abc-m3"
+	p.TicketDir, p.RepoName, p.WorktreeName = "i1", "demo", "t-abc-m3"
 	res = migrateApply(ctx, f.stateB, roots, p)
 	if !res.OK || !res.Reused || res.Stashed == "" || res.CreatedBranch {
 		t.Fatalf("second apply: %+v", res)

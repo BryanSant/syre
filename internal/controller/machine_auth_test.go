@@ -342,7 +342,7 @@ func TestRotateMachineCredentials(t *testing.T) {
 	if !srv.hub.IsWorkerConnected(local) {
 		t.Fatal("hub-installed machine was disconnected")
 	}
-	if code, _ := apiCall(t, ts, http.MethodPost, "/api/machines/credentials/rotate", `{"machine":"m-zzzzz"}`, machineAdminTok); code != http.StatusNotFound {
+	if code, _ := apiCall(t, ts, http.MethodPost, "/api/machines/credentials/rotate", `{"machine":"mzzzzz"}`, machineAdminTok); code != http.StatusNotFound {
 		t.Fatalf("unknown machine: %d", code)
 	}
 	if ev, _ := srv.store.ListAudit(ctx, store.AuditFilter{Action: AuditMachineCredRotate}); len(ev) != 1 {

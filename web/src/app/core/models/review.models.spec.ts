@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DeliveryPlan, Review, approveActionLabel, deliveryOutcomeLine, prStatusLine } from './review.models';
 
 function review(over: Partial<Review>): Review {
-  return { id: 'rv1', sid: 'rv-1', task_id: 't1', decision: 'approved', expedite: false, created_at: '', updated_at: '', ...over };
+  return { id: 'rv1', sid: 'rv1', task_id: 't1', decision: 'approved', expedite: false, created_at: '', updated_at: '', ...over };
 }
 
 function plan(over: Partial<DeliveryPlan>): DeliveryPlan {
@@ -38,8 +38,8 @@ describe('approveActionLabel', () => {
     expect(approveActionLabel(null, { mode: 'pr_open', hasRemote: true, defaultBranch: 'main' })).toBe(
       'Approve → push branch and open a PR against main',
     );
-    expect(approveActionLabel(null, { mode: 'keep_branch', branch: 'syre/t-1' })).toBe(
-      'Approve → mark accepted and keep branch syre/t-1',
+    expect(approveActionLabel(null, { mode: 'keep_branch', branch: 'syre/t1' })).toBe(
+      'Approve → mark accepted and keep branch syre/t1',
     );
   });
 });

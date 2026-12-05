@@ -36,12 +36,12 @@ var errOverrideDecided = errors.New("the override request was already decided")
 
 // requestOverrideInput is the request_override MCP tool input (and POST /api/overrides).
 type requestOverrideInput struct {
-	Scope           string   `json:"scope" jsonschema:"machine_slots: run more sessions at once on a machine than its slot limit; hold: lift one hold (h-…) for a while; session: lift the session holds on one task or chat; machine: lift the machine and resource holds on a machine; policy: suspend machine policy rules (rules) on a machine"`
+	Scope           string   `json:"scope" jsonschema:"machine_slots: run more sessions at once on a machine than its slot limit; hold: lift one hold (h…) for a while; session: lift the session holds on one task or chat; machine: lift the machine and resource holds on a machine; policy: suspend machine policy rules (rules) on a machine"`
 	Rules           []string `json:"rules,omitempty" jsonschema:"For policy: the machine policy rules to suspend: role, allowed_work, quiet_hours, max_sessions, max_loadavg, reserve_cpu, min_free_ram"`
-	Machine         string   `json:"machine,omitempty" jsonschema:"For machine_slots and machine: the machine (id, sid m-… or name)"`
-	HoldID          string   `json:"hold_id,omitempty" jsonschema:"For hold: the hold id or sid (h-…)"`
-	TaskID          string   `json:"task_id,omitempty" jsonschema:"For session: the task id or sid (t-…)"`
-	ChatID          string   `json:"chat_id,omitempty" jsonschema:"For session: the agent chat id or sid (c-…)"`
+	Machine         string   `json:"machine,omitempty" jsonschema:"For machine_slots and machine: the machine (id, sid m… or name)"`
+	HoldID          string   `json:"hold_id,omitempty" jsonschema:"For hold: the hold id or sid (h…)"`
+	TaskID          string   `json:"task_id,omitempty" jsonschema:"For session: the task id or sid (t…)"`
+	ChatID          string   `json:"chat_id,omitempty" jsonschema:"For session: the agent chat id or sid (c…)"`
 	ExtraSlots      int      `json:"extra_slots,omitzero" jsonschema:"For machine_slots: sessions allowed beyond the limit (default 1, max 8)"`
 	DurationMinutes int      `json:"duration_minutes" jsonschema:"How long the override lasts once approved, in minutes (1-1440)"`
 	Reason          string   `json:"reason" jsonschema:"Why you need it, in one or two sentences the user can judge"`
@@ -144,7 +144,7 @@ func (h *Hub) createOverride(ctx context.Context, chatID string, in requestOverr
 }
 
 // overrideScopeLabel renders what an override lifts: "run 1 extra session on box",
-// "lift hold h-… on box".
+// "lift hold h… on box".
 func (h *Hub) overrideScopeLabel(ctx context.Context, o store.Override) string {
 	where := h.workerLabel(ctx, o.WorkerID)
 	switch o.ScopeKind {

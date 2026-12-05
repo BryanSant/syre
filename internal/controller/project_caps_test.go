@@ -48,7 +48,7 @@ func TestProjectCapHoldsQueuedAndAutomaticWork(t *testing.T) {
 	queue := func(id, project string) {
 		t.Helper()
 		queuedAt = queuedAt.Add(time.Millisecond)
-		task := store.Task{ID: id, SID: "t-" + id, ProjectID: project, Agent: "mock", Workdir: "/repo", Prompt: "p",
+		task := store.Task{ID: id, SID: "t" + id, ProjectID: project, Agent: "mock", Workdir: "/repo", Prompt: "p",
 			Mode: protocol.TaskModeOneshot, Status: protocol.TaskStatusQueued, CreatedAt: queuedAt}
 		if err := cs.st.CreateTaskWithStartSpec(ctx, task, startSpecFor(task)); err != nil {
 			t.Fatal(err)

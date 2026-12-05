@@ -171,8 +171,8 @@ func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
 
 	// Create tkA and seed a task for it owned by cmdrA, plus a task in projB owned by cmdrB.
 	tkA, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: projA.ID, Kind: store.TicketKindFeature, Title: "A work", Status: store.TicketStatusReview})
-	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-a", SID: "t-a", WorkerID: "w1", ProjectID: projA.ID, TicketID: tkA.ID, ParentChatID: cmdrA.ID, Status: protocol.TaskStatusRunning, Agent: "claude"})
-	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-b", SID: "t-b", WorkerID: "w1", ProjectID: projB.ID, ParentChatID: cmdrB.ID, Status: protocol.TaskStatusRunning, Agent: "claude"})
+	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-a", SID: "ta", WorkerID: "w1", ProjectID: projA.ID, TicketID: tkA.ID, ParentChatID: cmdrA.ID, Status: protocol.TaskStatusRunning, Agent: "claude"})
+	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-b", SID: "tb", WorkerID: "w1", ProjectID: projB.ID, ParentChatID: cmdrB.ID, Status: protocol.TaskStatusRunning, Agent: "claude"})
 
 	// Start a turn on cmdrA and leave it BUSY (working).
 	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: cmdrA.ID, Content: "working on projA"})
@@ -459,7 +459,7 @@ func TestPulseProjectLevelRoutesOnlyToDesignatedOrchestrator(t *testing.T) {
 
 	// Give old2 a historical task in the same project to verify it still does not receive ProjectLevel pulses.
 	_ = cs.st.CreateTask(ctx, store.Task{
-		ID: "t-old", SID: "t-old", WorkerID: "w1", ProjectID: proj.ID,
+		ID: "t-old", SID: "told", WorkerID: "w1", ProjectID: proj.ID,
 		ParentChatID: old2.ID, Status: protocol.TaskStatusCompleted, Agent: "claude",
 	})
 
@@ -550,7 +550,7 @@ func TestPulseScopedRoutesToSpawningChatWithDesignatedFallback(t *testing.T) {
 
 	// 1. Task-scoped pulse -> routes only to spawner (ParentChatID).
 	tk1, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Owned task", Status: store.TicketStatusReview})
-	task1 := store.Task{ID: "t-owned-1", SID: "t-owned-1", WorkerID: "w1", ProjectID: proj.ID, TicketID: tk1.ID, ParentChatID: spawner.ID, Status: protocol.TaskStatusCompleted, Agent: "claude"}
+	task1 := store.Task{ID: "t-owned-1", SID: "towned1", WorkerID: "w1", ProjectID: proj.ID, TicketID: tk1.ID, ParentChatID: spawner.ID, Status: protocol.TaskStatusCompleted, Agent: "claude"}
 	_ = cs.st.CreateTask(ctx, task1)
 	cs.h.pulseTicketTransition(ctx, tk1, &task1, nil, "")
 
@@ -568,7 +568,7 @@ func TestPulseScopedRoutesToSpawningChatWithDesignatedFallback(t *testing.T) {
 
 	// 2. Ticket-scoped pulse (nil task arg) -> resolves ParentChatID via ticket's task.
 	tk2, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Owned ticket", Status: store.TicketStatusFailed})
-	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-owned-2", SID: "t-owned-2", WorkerID: "w1", ProjectID: proj.ID, TicketID: tk2.ID, ParentChatID: spawner.ID, Status: protocol.TaskStatusFailed, Agent: "claude"})
+	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-owned-2", SID: "towned2", WorkerID: "w1", ProjectID: proj.ID, TicketID: tk2.ID, ParentChatID: spawner.ID, Status: protocol.TaskStatusFailed, Agent: "claude"})
 	cs.h.pulseTicketTransition(ctx, tk2, nil, nil, "verify")
 
 	p2, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
@@ -585,7 +585,7 @@ func TestPulseScopedRoutesToSpawningChatWithDesignatedFallback(t *testing.T) {
 
 	// 3. Unowned task/ticket pulse (no ParentChatID) -> falls back only to designated orchestrator.
 	tk3, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Autopilot ticket", Status: store.TicketStatusReview})
-	task3 := store.Task{ID: "t-auto-3", SID: "t-auto-3", WorkerID: "w1", ProjectID: proj.ID, TicketID: tk3.ID, ParentChatID: "", Status: protocol.TaskStatusCompleted, Agent: "claude"}
+	task3 := store.Task{ID: "t-auto-3", SID: "tauto3", WorkerID: "w1", ProjectID: proj.ID, TicketID: tk3.ID, ParentChatID: "", Status: protocol.TaskStatusCompleted, Agent: "claude"}
 	_ = cs.st.CreateTask(ctx, task3)
 	cs.h.pulseTicketTransition(ctx, tk3, &task3, nil, "")
 

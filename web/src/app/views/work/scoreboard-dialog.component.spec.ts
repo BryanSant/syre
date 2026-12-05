@@ -8,7 +8,7 @@ const NOW = Date.parse('2026-12-03T16:50:00Z');
 function sbItem(over: Partial<ScoreboardItem> & Pick<ScoreboardItem, 'id' | 'category' | 'title' | 'atMs'>): ScoreboardItem {
   return {
     key: `chat:${over.id}`,
-    sid: `c-${over.id}`,
+    sid: `c${over.id}`,
     kind: 'chat',
     detail: 'Completed task cleanly.',
     state: over.category === 'done' ? 'done' : over.category === 'idle' ? 'idle' : 'working',

@@ -143,7 +143,7 @@ func TestOrchestratorDispatchInheritsParentFullAccessAndRespectsSandbox(t *testi
 	// Create parent Orchestrator chat explicitly set to Full access.
 	now := time.Now().UTC()
 	parent := store.ChatSession{
-		ID: "c-exec-full", SID: "c-efull", Title: "Orchestrator", Backend: store.ChatBackendAgent,
+		ID: "c-exec-full", SID: "cefull", Title: "Orchestrator", Backend: store.ChatBackendAgent,
 		WorkerID: "w-full-exec", Agent: "agy", AccountID: "agy",
 		ApprovalMode: protocol.ApprovalModeFullAccess, FleetTools: true,
 		Status: protocol.ChatStatusIdle, CreatedAt: now, UpdatedAt: now,

@@ -130,7 +130,7 @@ func TestTicketScope(t *testing.T) {
 	if sc, _ := st.GetTicketScope(ctx, tk.ID); sc.Kind != want.Kind || sc.ID != want.ID {
 		t.Fatalf("Run on = %+v", sc)
 	}
-	if err := st.SetTicketScope(ctx, "tk-nope", want); !errors.Is(err, store.ErrNotFound) {
+	if err := st.SetTicketScope(ctx, "ticket-nope", want); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown ticket: %v", err)
 	}
 	if err := st.SetTicketScope(ctx, tk.ID, store.MachineTarget{Kind: store.TargetAll}); err != nil {

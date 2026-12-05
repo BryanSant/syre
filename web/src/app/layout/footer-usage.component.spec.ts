@@ -164,8 +164,8 @@ describe('footer usage', () => {
   it('tells a disabled agent or account in its tooltip, with the fallback and reason (SYR-H7Z9S)', () => {
     const now = new Date(2026, 10, 28, 12, 0);
     const until = new Date(2026, 10, 30, 4, 7).toISOString();
-    const grokOff = { id: 'g', sid: 'dr-g', kind: 'provider.disable', target: 'grok', until, reason: 'seven-day usage window exhausted', params: { scope: 'account' as const, fallback: 'claude' }, created_at: now.toISOString() };
-    const codexOff = { id: 'c', sid: 'dr-c', kind: 'provider.disable', target: 'codex', until, params: { scope: 'agent' as const }, created_at: now.toISOString() };
+    const grokOff = { id: 'g', sid: 'drg', kind: 'provider.disable', target: 'grok', until, reason: 'seven-day usage window exhausted', params: { scope: 'account' as const, fallback: 'claude' }, created_at: now.toISOString() };
+    const codexOff = { id: 'c', sid: 'drc', kind: 'provider.disable', target: 'codex', until, params: { scope: 'agent' as const }, created_at: now.toISOString() };
     const rows: FooterAccountRow[] = [
       { workerId: 'w', host: 'h', account: { id: 'grok', agent: 'grok', label: 'Grok' } as FooterAccountRow['account'], health: 'exhausted', percent: 100, state: '', windows: [] },
     ];

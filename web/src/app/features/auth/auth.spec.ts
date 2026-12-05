@@ -16,7 +16,7 @@ import { ago, claudeMcpCommand, expiresIn, mcpJsonSnippet, whereFrom } from './d
 
 const dev = (over: Partial<Device>): Device => ({
   id: 'id-' + (over.sid ?? 'x'),
-  sid: 'dv-aaaaa',
+  sid: 'dvaaaaa',
   name: 'Laptop',
   kind: 'browser',
   created_at: '2026-11-01T00:00:00Z',
@@ -108,15 +108,15 @@ describe('DevicesStore', () => {
   it('lists devices newest first and marks this one', async () => {
     const { store } = setup({
       devices: [
-        dev({ sid: 'dv-old', id: 'a', last_used_at: '2026-11-01T00:00:00Z' }),
-        dev({ sid: 'dv-new', id: 'b', last_used_at: '2026-11-22T00:00:00Z' }),
+        dev({ sid: 'dvold', id: 'a', last_used_at: '2026-11-01T00:00:00Z' }),
+        dev({ sid: 'dvnew', id: 'b', last_used_at: '2026-11-22T00:00:00Z' }),
       ],
       current_device_id: 'a',
       idle_days: 30,
       auth_required: true,
     });
     await store.load();
-    expect(store.devices().map((d) => d.sid)).toEqual(['dv-new', 'dv-old']);
+    expect(store.devices().map((d) => d.sid)).toEqual(['dvnew', 'dvold']);
     expect(store.devices().find((d) => d.id === 'a')?.current).toBe(true);
     expect(store.idleDays()).toBe(30);
   });
@@ -131,10 +131,10 @@ describe('DevicesStore', () => {
     await store.load();
     const phone = dev({
       id: 'p',
-      sid: 'dv-phone',
+      sid: 'dvphone',
       name: 'Pixel',
       kind: 'phone',
-      created_by: 'pairing code pc-12345',
+      created_by: 'pairing code pc12345',
     });
     store.apply(phone);
     expect(store.lastAdded()?.id).toBe('p');
@@ -180,7 +180,7 @@ describe('DevicesDialogComponent network access and multi-address pairing', () =
     };
     const pc: PairingCode = {
       code: '7KQ2-M9TX',
-      sid: 'pc-abcde',
+      sid: 'pcabcde',
       url: 'http://192.168.1.42:8420/pair/7KQ2-M9TX',
       expires_at: new Date(Date.now() + 600_000).toISOString(),
       qr: { size: 21, path: 'M0,0h1v1h-1z' },

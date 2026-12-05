@@ -153,7 +153,7 @@ describe('OrchestratorStore sending state machine', () => {
 function session(id: string, overrides: Partial<ChatSession> = {}): ChatSession {
   return {
     id,
-    sid: `c-${id}`,
+    sid: `c${id}`,
     title: id,
     provider: '',
     model: '',

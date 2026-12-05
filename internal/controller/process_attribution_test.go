@@ -32,7 +32,7 @@ func TestProcessExitOverSSHIsTheUserLikely(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 	upsertBox(t, th.st, "w1", "box")
-	if err := th.st.CreateTask(ctx, store.Task{ID: "t-nginx", SID: "t-nginx", WorkerID: "w1", Agent: "claude", Prompt: "debug nginx 502 errors", Status: "running"}); err != nil {
+	if err := th.st.CreateTask(ctx, store.Task{ID: "t-nginx", SID: "tnginx", WorkerID: "w1", Agent: "claude", Prompt: "debug nginx 502 errors", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
@@ -95,7 +95,7 @@ func TestProcessExitAttributionAlternatives(t *testing.T) {
 	stale := protocol.SSHShell{PID: 1, Name: "bash", LastInput: now.Add(-10 * time.Minute)}
 
 	// An agent ran the stop: attributed to it, no hold, even with an SSH shell open.
-	th.h.recent.addCommand(recentCommand{worker: "w1", chatID: "c1", chatSID: "c-agent", text: "sudo systemctl stop redis.service", at: now.Add(-20 * time.Second)})
+	th.h.recent.addCommand(recentCommand{worker: "w1", chatID: "c1", chatSID: "cagent", text: "sudo systemctl stop redis.service", at: now.Add(-20 * time.Second)})
 	th.h.attributeProcessExit(ctx, "w1", exit("redis", protocol.SSHShell{PID: 2, LastInput: now}))
 	// Nobody typed lately and no command named it: not attributed.
 	th.h.attributeProcessExit(ctx, "w1", exit("backupd", stale))
@@ -103,7 +103,7 @@ func TestProcessExitAttributionAlternatives(t *testing.T) {
 	th.h.attributeProcessExit(ctx, "w1", exit("redis-sentinel"))
 
 	evs := exitEvents(t, th.st)
-	if len(evs) != 1 || evs[0].Cause.Actor != store.ActorAgent || evs[0].ChatID != "c1" || !strings.Contains(evs[0].Summary, "chat c-agent ran `sudo systemctl stop redis.service`") {
+	if len(evs) != 1 || evs[0].Cause.Actor != store.ActorAgent || evs[0].ChatID != "c1" || !strings.Contains(evs[0].Summary, "chat cagent ran `sudo systemctl stop redis.service`") {
 		t.Fatalf("events: %+v", evs)
 	}
 	if holds, _ := th.st.ListHolds(ctx, store.HoldFilter{ActiveOnly: true, Limit: 10}); len(holds) != 0 {
@@ -184,7 +184,7 @@ func TestLiveSSHStopIsTheUserLikely(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 	upsertBox(t, th.st, "w1", "bocabox")
-	if err := th.st.CreateTask(ctx, store.Task{ID: "t-nginx", SID: "t-nginx", WorkerID: "w1", Agent: "claude", Prompt: "check nginx config", Status: "running"}); err != nil {
+	if err := th.st.CreateTask(ctx, store.Task{ID: "t-nginx", SID: "tnginx", WorkerID: "w1", Agent: "claude", Prompt: "check nginx config", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
 	var p protocol.ProcessExitPayload

@@ -14,7 +14,7 @@ function setupWith(local: Partial<LocalHostInfo>): SetupStatus {
 function localWorker(status: string, extra: Partial<Worker> = {}): Worker {
   return {
     id: 'w-local',
-    sid: 'm-local',
+    sid: 'mlocal',
     name: 'studio',
     host_group: 'studio',
     os: 'darwin',
@@ -230,7 +230,7 @@ describe('AddMachinePanelComponent this machine', () => {
             JSON.stringify(
               setup.local.connected
                 ? { worker_id: setup.local.worker_id, state: 'connected' }
-                : { worker_id: 'w-local', worker_sid: 'm-local', state: 'starting' },
+                : { worker_id: 'w-local', worker_sid: 'mlocal', state: 'starting' },
             ),
             { status: setup.local.connected ? 200 : 202 },
           );

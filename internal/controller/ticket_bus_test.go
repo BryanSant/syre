@@ -349,7 +349,7 @@ func TestQuestionSideConversationGetsReadOnlyMCP(t *testing.T) {
 
 	qChat := store.ChatSession{
 		ID:         "chat-q-1",
-		SID:        "ch-q1000",
+		SID:        "cq1000",
 		Backend:    store.ChatBackendAgent,
 		WorkerID:   "w1",
 		Agent:      "claude",

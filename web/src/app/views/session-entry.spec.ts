@@ -19,11 +19,12 @@ import { TicketPanelComponent } from './plan/ticket-panel.component';
 import { PlanViewComponent } from './plan/plan-view.component';
 
 const worker = (id: string, over: Partial<Worker> = {}): Worker =>
-  ({ id, sid: `m-${id}`, name: `node-${id}`, host_group: 'lab', os: 'linux', arch: 'amd64', isolation: 'host', permission_mode: 'full_access', agents: ['claude', 'shell'], tags: {}, max_concurrent: 2, status: 'online', last_seen_at: new Date().toISOString(), ...over }) as Worker;
+  ({ id, sid: `m${id}`, name: `node-${id}`, host_group: 'lab', os: 'linux', arch: 'amd64', isolation: 'host', permission_mode: 'full_access', agents: ['claude', 'shell'], tags: {}, max_concurrent: 2, status: 'online', last_seen_at: new Date().toISOString(), ...over }) as Worker;
 
 const tk = (over: Partial<Ticket> = {}): Ticket => ({
   id: 't1',
-  sid: 'SYR-H2N68',
+  sid: 'ih2n68',
+  slug: 'project-first-new',
   project_id: 'p1',
   kind: 'feature',
   title: 'Project-first New session flow',
@@ -57,16 +58,19 @@ describe('entry point contexts (docs/design/work-context.md)', () => {
 
   it('palette: the view’s ticket on Plan, its machine on Fleet, an open machine dialog first', () => {
     const deps = {
-      ticketBySid: (sid: string) => (sid === 'SYR-H2N68' ? tk() : undefined),
-      workerBySid: (sid: string) => (sid === 'm-w2' ? worker('w2') : undefined),
+      ticketBySid: (sid: string) => (sid === 'ih2n68' ? tk() : undefined),
+      workerBySid: (sid: string) => (sid === 'mw2' ? worker('w2') : undefined),
     };
-    expect(viewContext('/plan/SYR-H2N68', deps)).toEqual({ projectId: 'p1', ticketId: 't1' });
-    expect(viewContext('/plan/SYR-H2N68?x=1', deps)).toEqual({ projectId: 'p1', ticketId: 't1' });
-    expect(viewContext('/plan/t-adhoc', deps)).toEqual({});
+    expect(viewContext('/plan/ih2n68', deps)).toEqual({ projectId: 'p1', ticketId: 't1' });
+    expect(viewContext('/plan/ih2n68?x=1', deps)).toEqual({ projectId: 'p1', ticketId: 't1' });
+    // A pasted upper-case ID or ID-slug reference names the same ticket.
+    expect(viewContext('/plan/IH2N68', deps)).toEqual({ projectId: 'p1', ticketId: 't1' });
+    expect(viewContext('/plan/IH2N68-project-first-new', deps)).toEqual({ projectId: 'p1', ticketId: 't1' });
+    expect(viewContext('/plan/tadhoc', deps)).toEqual({});
     expect(viewContext('/plan', deps)).toEqual({});
-    expect(viewContext('/fleet/m-w2', deps)).toEqual({ workerId: 'w2' });
+    expect(viewContext('/fleet/mw2', deps)).toEqual({ workerId: 'w2' });
     expect(viewContext('/work', deps)).toEqual({});
-    expect(viewContext('/plan/SYR-H2N68', { ...deps, inspectedWorkerId: 'w7' })).toEqual({ workerId: 'w7' });
+    expect(viewContext('/plan/ih2n68', { ...deps, inspectedWorkerId: 'w7' })).toEqual({ workerId: 'w7' });
   });
 
   it('chat header: an Orchestrator chat’s scope machine and folder; an agent chat’s machine and cwd', () => {
@@ -164,9 +168,9 @@ describe('Terminal entry points', () => {
       const fixture = TestBed.createComponent(FleetViewComponent);
       fixture.detectChanges();
       const el = fixture.nativeElement as HTMLElement;
-      const btn = el.querySelector('[data-testid="machine-terminal-m-w2"]') as HTMLButtonElement;
+      const btn = el.querySelector('[data-testid="machine-terminal-mw2"]') as HTMLButtonElement;
       expect(btn).toBeTruthy();
-      expect(el.querySelector('[data-testid="machine-terminal-m-w3"]')).toBeNull();
+      expect(el.querySelector('[data-testid="machine-terminal-mw3"]')).toBeNull();
       btn.click();
       await flush();
       expect(open).toHaveBeenCalledWith('w2', '~');
@@ -188,13 +192,13 @@ describe('Terminal entry points', () => {
     }
 
     it('New agent chat… passes the selected ticket on Plan', () => {
-      const { cmp, item, ui } = render('/plan/SYR-H2N68');
+      const { cmp, item, ui } = render('/plan/ih2n68');
       cmp.run(item('new-chat')!);
       expect(ui.sessionRequest()).toEqual({ kind: 'chat', worker: null, context: { projectId: 'p1', ticketId: 't1' } });
     });
 
     it('lists per-online-machine terminal actions instead of generic New terminal / Terminal in a project', async () => {
-      const { cmp, item, ui } = render('/fleet/m-w2');
+      const { cmp, item, ui } = render('/fleet/mw2');
       expect(item('new-term')).toBeUndefined();
       expect(item('new-term-project')).toBeUndefined();
       expect(item('term-w3')).toBeUndefined();

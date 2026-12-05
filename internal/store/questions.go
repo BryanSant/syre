@@ -68,7 +68,7 @@ type QuestionOption struct {
 // resolved into a card when possible.
 type QuestionRef struct {
 	Kind     string `json:"kind"` // ticket | pr | file | task | chat | machine | question
-	Ref      string `json:"ref"`  // as written: SYR-2Q0CH, #123, internal/x.go, t-7qk3m
+	Ref      string `json:"ref"`  // as written: SYR-2Q0CH, #123, internal/x.go, t7qk3m
 	Title    string `json:"title,omitempty"`
 	Status   string `json:"status,omitempty"`
 	Excerpt  string `json:"excerpt,omitempty"`

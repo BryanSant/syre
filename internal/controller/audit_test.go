@@ -34,7 +34,7 @@ type auditEnv struct {
 	api    *httptest.Server
 	th     *testHub
 	cookie *http.Cookie
-	// user is the cookie's audit identity ("operator (dv-…)"); mcpTok is an MCP-only
+	// user is the cookie's audit identity ("operator (dv…)"); mcpTok is an MCP-only
 	// device credential whose audit identity is mcpUser.
 	user    string
 	mcpTok  string

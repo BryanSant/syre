@@ -57,7 +57,7 @@ func (h *Hub) DispatchToWorker(workerID string, payload protocol.TaskStartPayloa
 			projectID = t.ProjectID
 		}
 		if payload.TicketSID != "" {
-			if tk, err := h.store.GetTicket(h.ctx, payload.TicketSID); err == nil {
+			if tk, err := h.store.GetTicketByRef(h.ctx, payload.TicketSID); err == nil {
 				ticketID = tk.ID
 				if projectID == "" {
 					projectID = tk.ProjectID

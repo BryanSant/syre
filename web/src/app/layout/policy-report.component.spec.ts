@@ -23,7 +23,7 @@ describe('PolicyReportComponent', () => {
         { worker_id: 'w1', worker_name: 'bocabox', rule: 'quiet_hours', blocks: 12, overrides_requested: 1, overrides_approved: 1, overrides_denied: 0, overrides_used: 1, followed: true },
         { worker_id: 'w2', worker_name: 'daybreak', rule: 'max_sessions', blocks: 3, overrides_requested: 0, overrides_approved: 0, overrides_denied: 0, overrides_used: 0, followed: false },
       ],
-      overrides: [{ id: 'o1', sid: 'o-abc', scope_kind: 'policy', rules: ['quiet_hours'], reason: 'release build', status: 'expired', created_at: '', use_count: 1 }],
+      overrides: [{ id: 'o1', sid: 'oabc', scope_kind: 'policy', rules: ['quiet_hours'], reason: 'release build', status: 'expired', created_at: '', use_count: 1 }],
       totals: { Blocks: 15, Requested: 1, Approved: 1, Denied: 0, Used: 1 },
     });
     expect(el.querySelector('[data-testid="policy-report-summary"]')?.textContent).toContain('15 pieces of work held back');

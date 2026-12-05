@@ -645,7 +645,7 @@ func (h *Hub) delegationFailed(ctx context.Context, id, why string) {
 
 // answerQuestionInput is the orchestrator's answer_question MCP tool input.
 type answerQuestionInput struct {
-	Question  string `json:"question" jsonschema:"The question's sid (q-…) or id"`
+	Question  string `json:"question" jsonschema:"The question's sid (q…) or id"`
 	Option    string `json:"option,omitempty" jsonschema:"The option you choose: its exact label or its number (1-based)"`
 	Text      string `json:"text,omitempty" jsonschema:"A free-form answer (when the question accepts one), or a note with the option"`
 	Rationale string `json:"rationale" jsonschema:"Why you chose it, in one or two sentences (shown to the user as the receipt)"`
@@ -723,7 +723,7 @@ func (h *Hub) decideDelegated(ctx context.Context, orchChatID string, in answerQ
 
 // escalateQuestionInput is the orchestrator's escalate_to_human MCP tool input.
 type escalateQuestionInput struct {
-	QuestionID string `json:"question_id" jsonschema:"The delegated question's sid (q-…) or id"`
+	QuestionID string `json:"question_id" jsonschema:"The delegated question's sid (q…) or id"`
 	Reason     string `json:"reason" jsonschema:"Why this decision requires the human (shown in Decisions)"`
 }
 

@@ -29,7 +29,8 @@ const project = (id: string, name: string, isDefault = false): Project => ({ id,
 const repo = (id: string, name: string, projectId = 'p1', remote = `github.com/acme/${name}`): Repo => ({ id, sid: id, project_ids: [projectId], name, remote_url: remote, created_at: '' });
 const ticket = (over: Partial<Ticket> = {}): Ticket => ({
   id: 't1',
-  sid: 'SYR-H2N68',
+  sid: 'ih2n68',
+  slug: 'project-first-new',
   project_id: 'p1',
   kind: 'feature',
   title: 'Project-first New session flow',
@@ -120,7 +121,7 @@ describe('work context summary line', () => {
     const segs = summarySegments(views, { project: project('p1', 'Syre'), ticket: ticket(), newTaskTitle: '', repos: [repo('r1', 'syre')], paths: [] });
     expect(segs).toEqual([
       { step: 'project', label: 'Syre' },
-      { step: 'work', label: 'SYR-H2N68 Project-first New session flow' },
+      { step: 'work', label: 'IH2N68-project-first-new Project-first New session flow' },
       { step: 'repo', label: 'syre' },
     ]);
   });
@@ -143,9 +144,9 @@ describe('work context summary line', () => {
 
 describe('work context branch default', () => {
   it('is <type>/<ticket-ref> with the type from the ticket kind', () => {
-    expect(defaultBranch(ticket())).toBe('feat/syr-h2n68-project-first-new');
-    expect(defaultBranch(ticket({ kind: 'bug', sid: 'SYR-ABCDE', title: 'Proctree test flakes' }))).toBe('bug/syr-abcde-proctree-test-flakes');
-    expect(defaultBranch(ticket({ kind: 'chore', sid: 'JK-1', title: 'Bump deps' }))).toBe('chore/jk-1-bump-deps');
+    expect(defaultBranch(ticket())).toBe('feat/ih2n68-project-first-new');
+    expect(defaultBranch(ticket({ kind: 'bug', sid: 'iabcde', slug: 'proctree-test-flakes', title: 'Proctree test flakes' }))).toBe('bug/iabcde-proctree-test-flakes');
+    expect(defaultBranch(ticket({ kind: 'chore', sid: 'i7jk1m', slug: 'bump-deps', title: 'Bump deps' }))).toBe('chore/i7jk1m-bump-deps');
   });
 
   it('maps containers and spikes to feat', () => {
@@ -155,18 +156,18 @@ describe('work context branch default', () => {
   });
 
   it('follows a branch template when the project or fleet has one (SYR-3XZER)', () => {
-    const t = ticket({ kind: 'bug', sid: 'tk-a1b2c', title: 'Crash when the cache is empty', created_at: '2026-11-02T09:00:00Z' });
-    expect(defaultBranch(t, '', { template: '{type}/{ref}-{slug}' })).toBe('bug/tk-a1b2c-crash-when-the-cache');
+    const t = ticket({ kind: 'bug', sid: 'ia1b2c', slug: 'crash-cache-empty', title: 'Crash when the cache is empty', created_at: '2026-11-02T09:00:00Z' });
+    expect(defaultBranch(t, '', { template: '{type}/{ref}-{slug}' })).toBe('bug/ia1b2c-crash-cache-empty');
     // The tracker's ID is {ref}; Syre's own is {sid}.
     const ka = { ...t, display_id: 'SYR-A1B23' };
     expect(defaultBranch(ka, '', { template: '{user}/{ref}', user: 'bryan' })).toBe('bryan/SYR-A1B23');
-    expect(defaultBranch(ka, '', { template: '{project}/{sid}', projectName: 'Web App' })).toBe('web-app/tk-a1b2c');
+    expect(defaultBranch(ka, '', { template: '{project}/{sid}', projectName: 'Web App' })).toBe('web-app/ia1b2c');
     // A ticket's date is its creation day (what Autopilot uses); a new task's is today.
-    expect(defaultBranch(t, '', { template: 'release/{date}-{sid}' })).toBe('release/2026-11-02-tk-a1b2c');
+    expect(defaultBranch(t, '', { template: 'release/{date}-{sid}' })).toBe('release/2026-11-02-ia1b2c');
     expect(defaultBranch(null, 'Spike the pager', { template: '{date}/{slug}', today: new Date(2026, 10, 29) })).toBe('2026-11-29/spike-the-pager');
     // Empty variables drop out; a template that renders to nothing keeps the default.
-    expect(defaultBranch(t, '', { template: '{user}/{ref}' })).toBe('tk-a1b2c');
-    expect(defaultBranch(t, '', { template: '{user}' })).toBe('bug/tk-a1b2c-crash-when-the-cache');
+    expect(defaultBranch(t, '', { template: '{user}/{ref}' })).toBe('ia1b2c');
+    expect(defaultBranch(t, '', { template: '{user}' })).toBe('bug/ia1b2c-crash-cache-empty');
     // No work item: still nothing.
     expect(defaultBranch(null, '', { template: '{type}/{slug}' })).toBe('');
   });
@@ -208,13 +209,17 @@ describe('work context data', () => {
 
   it('searches open work items by ref or title', () => {
     const list = [
-      ticket({ id: 'a', sid: 'SYR-AAAA1', title: 'Flaky proctree test', updated_at: '2' }),
-      ticket({ id: 'b', sid: 'SYR-BBBB2', title: 'Work context', updated_at: '3' }),
-      ticket({ id: 'c', sid: 'SYR-CCCC3', title: 'Old', status: 'done' }),
-      ticket({ id: 'd', sid: 'JK-1', title: 'Other project', project_id: 'p2' }),
+      ticket({ id: 'a', sid: 'iaaaa1', slug: 'flaky-proctree-test', title: 'Flaky proctree test', updated_at: '2' }),
+      ticket({ id: 'b', sid: 'ibbbb2', slug: 'work-context', external_id: 'PLAT-1043', title: 'Work context', updated_at: '3' }),
+      ticket({ id: 'c', sid: 'icccc3', slug: 'old', title: 'Old', status: 'done' }),
+      ticket({ id: 'd', sid: 'idddd4', slug: 'other-project', title: 'Other project', project_id: 'p2' }),
     ];
     expect(searchWorkItems(list, 'p1', '').map((t) => t.id)).toEqual(['b', 'a']);
-    expect(searchWorkItems(list, 'p1', 'syr-aaaa1').map((t) => t.id)).toEqual(['a']);
+    expect(searchWorkItems(list, 'p1', 'IAAAA1').map((t) => t.id)).toEqual(['a']);
+    expect(searchWorkItems(list, 'p1', 'iaaaa1-flaky').map((t) => t.id)).toEqual(['a']);
+    // An external issue ID finds it too, bare or as the ID-slug reference.
+    expect(searchWorkItems(list, 'p1', 'plat-1043').map((t) => t.id)).toEqual(['b']);
+    expect(searchWorkItems(list, 'p1', 'PLAT-1043-work-context').map((t) => t.id)).toEqual(['b']);
     expect(searchWorkItems(list, 'p1', 'context').map((t) => t.id)).toEqual(['b']);
     expect(searchWorkItems(list, 'p1', 'old')).toEqual([]);
   });

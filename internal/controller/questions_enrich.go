@@ -35,11 +35,34 @@ var (
 	ticketRe = regexp.MustCompile(`\b([A-Z][A-Z0-9]{1,9}-[0-9A-HJKMNP-TV-Z]{5})\b`)
 	// PR numbers: "#123", "PR 123", "PR #123", "pull request 123".
 	prRe = regexp.MustCompile(`(?i)(?:\bPR\s*#?|\bpull request\s*#?|(?:^|[\s(])#)(\d{1,6})\b`)
-	// Syre sids: t, i, c, m, p, r, h, rq, q, ... followed by 5-12 lower-case Crockford chars (no hyphen).
-	sidRe = regexp.MustCompile(`\b((?:rq|rv|dv|pc|mc|dr|pp|t|i|c|m|p|r|h|q|o|v)[0-9a-hjkmnp-tv-z]{5,12})\b`)
+	// Syre sids as stored (t7qk3m, i7qk3m) or shown (T7QK3M), also as the ID of an issue's
+	// ID-slug reference (I7QK3M-auth-retry): a kind prefix and 5-12 Crockford chars, no
+	// hyphen. Ordinary words can have that shape ("message"), so Hub.questionRefs keeps only
+	// the ones that name a record.
+	sidRe = regexp.MustCompile(`\b((?:rq|rv|dv|pc|mc|dr|pp|t|i|c|m|p|r|h|q|o|v)[0-9a-hjkmnp-tv-z]{5,12}|(?:RQ|RV|DV|PC|MC|DR|PP|T|I|C|M|P|R|H|Q|O|V)[0-9A-HJKMNP-TV-Z]{5,12})\b`)
 	// File paths: something/with/slashes.ext or name.ext with a known code extension.
 	fileRe = regexp.MustCompile("(?:^|[\\s`'\"(])((?:\\.{0,2}/)?(?:[\\w.@-]+/)+[\\w.@-]+\\.[A-Za-z0-9]{1,8}|[\\w-]+\\.(?:go|ts|tsx|js|py|rs|md|sql|yaml|yml|json|toml|css|html|sh))(?::\\d+)?\\b")
 )
+
+// sidRefKinds are the sid kinds detectRefs reports, by QuestionRef kind.
+var sidRefKinds = map[ids.Kind]string{ids.Task: "task", ids.Ticket: "ticket", ids.Chat: "chat", ids.Machine: "machine", ids.Question: "question"}
+
+// questionRefs is detectRefs without the sid-shaped words that name no record: with no
+// hyphen in a sid, "message" or "inspect" look like a machine or issue ID, and a ref that
+// names nothing would show as a card and group unrelated questions under it.
+func (h *Hub) questionRefs(ctx context.Context, texts ...string) []store.QuestionRef {
+	refs := detectRefs(texts...)
+	out := refs[:0]
+	for _, r := range refs {
+		if kind, _, ok := ids.Parse(r.Ref); ok && sidRefKinds[kind] == r.Kind {
+			if _, err := h.store.ResolveID(ctx, kind, r.Ref); err != nil {
+				continue
+			}
+		}
+		out = append(out, r)
+	}
+	return out
+}
 
 // detectRefs finds references in question texts (unresolved, de-duplicated, in order).
 func detectRefs(texts ...string) []store.QuestionRef {
@@ -61,21 +84,13 @@ func detectRefs(texts ...string) []store.QuestionRef {
 		add("pr", "#"+m[1])
 	}
 	for _, m := range sidRe.FindAllStringSubmatch(all, -1) {
-		kind, _, ok := ids.Parse(m[1])
+		sid := strings.ToLower(m[1])
+		kind, _, ok := ids.Parse(sid)
 		if !ok {
 			continue
 		}
-		switch kind {
-		case ids.Task:
-			add("task", m[1])
-		case ids.Ticket:
-			add("ticket", m[1])
-		case ids.Chat:
-			add("chat", m[1])
-		case ids.Machine:
-			add("machine", m[1])
-		case ids.Question:
-			add("question", m[1])
+		if k, ok := sidRefKinds[kind]; ok {
+			add(k, sid)
 		}
 	}
 	for _, m := range fileRe.FindAllStringSubmatch(all, -1) {

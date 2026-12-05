@@ -102,10 +102,10 @@ func TestAgentSetupPrecedenceAndSetPolicy(t *testing.T) {
 	// Project = proj-prof (inherits machine mode)
 	_ = srv.store.UpsertAgentSetupBinding(ctx, store.AgentSetupBinding{ScopeType: store.SetupScopeProject, ScopeID: "proj-1", ProfileID: pProj.ID})
 	// Ticket = host_specific
-	_ = srv.store.UpsertAgentSetupBinding(ctx, store.AgentSetupBinding{ScopeType: store.SetupScopeTicket, ScopeID: "tk-1", SetupMode: protocol.SetupHostSpecific})
+	_ = srv.store.UpsertAgentSetupBinding(ctx, store.AgentSetupBinding{ScopeType: store.SetupScopeTicket, ScopeID: "ticket-1", SetupMode: protocol.SetupHostSpecific})
 
 	// Ticket wins mode (host_specific), Project wins profile (proj-prof).
-	res, err := srv.hub.ResolveAgentSetup(ctx, "tk-1", "proj-1", "w-mac", []string{"golang"})
+	res, err := srv.hub.ResolveAgentSetup(ctx, "ticket-1", "proj-1", "w-mac", []string{"golang"})
 	if err != nil || res == nil {
 		t.Fatalf("ResolveAgentSetup = (%v, %v)", res, err)
 	}

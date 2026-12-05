@@ -92,7 +92,7 @@ export function sessionTabTooltip(it: WorkItem): string {
 
 /**
  * When two or more open tabs share the same visible label, appends the short
- * uppercase SID (" · T-P11J6") to each colliding session tab so they can be told apart.
+ * uppercase SID (" · TP11J6") to each colliding session tab so they can be told apart.
  */
 export function disambiguateTabLabels<T extends { sid: string; label: string }>(tabs: readonly T[]): T[] {
   const counts = new Map<string, number>();

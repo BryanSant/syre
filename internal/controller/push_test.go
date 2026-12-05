@@ -127,7 +127,7 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 	ctx := context.Background()
 	subscribe(t, cs, "https://push.example/one", nil)
 	// A task waits: one push, high urgency, opening the session, tagged per session.
-	if err := cs.st.CreateTask(ctx, store.Task{ID: "t-1", SID: "t-push1", Agent: "claude", Title: "Fix the cache", Status: protocol.TaskStatusRunning}); err != nil {
+	if err := cs.st.CreateTask(ctx, store.Task{ID: "t-1", SID: "tpush1", Agent: "claude", Title: "Fix the cache", Status: protocol.TaskStatusRunning}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cs.h.setTaskStatus(ctx, "t-1", protocol.TaskStatusWaitingInput, "", "", nil, causeScheduler); err != nil {
@@ -136,11 +136,11 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 	waitFor(t, 3*time.Second, "push", func() bool { return len(rec.all()) == 1 })
 	n := rec.all()[0]
 	if n["title"] != "Fix the cache waits for you" || n["_urgency"] != "high" || n["tag"] != "session:t-1" || n["_topic"] == "" ||
-		!strings.Contains(asJSON(n), `"url":"/work/t-push1"`) {
+		!strings.Contains(asJSON(n), `"url":"/work/tpush1"`) {
 		t.Fatalf("waiting push: %+v", n)
 	}
 	// Scratch sessions and shells never push.
-	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-2", SID: "t-push2", Agent: "shell", Status: protocol.TaskStatusRunning})
+	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-2", SID: "tpush2", Agent: "shell", Status: protocol.TaskStatusRunning})
 	_, _ = cs.h.setTaskStatus(ctx, "t-2", protocol.TaskStatusFailed, "", "", nil, causeScheduler)
 	// Completed is switched off on this device.
 	if code, _ := cs.api(t, "PUT", "/api/push/prefs", map[string]any{"off": []string{"completed"}}); code != 200 {
@@ -162,7 +162,7 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 		delete(cs.h.clients, c)
 		cs.h.mu.Unlock()
 	})
-	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-3", SID: "t-push3", Agent: "claude", Status: protocol.TaskStatusRunning})
+	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-3", SID: "tpush3", Agent: "claude", Status: protocol.TaskStatusRunning})
 	_, _ = cs.h.setTaskStatus(ctx, "t-3", protocol.TaskStatusFailed, "", "", nil, causeScheduler)
 	time.Sleep(200 * time.Millisecond)
 	if len(rec.all()) != 1 {
@@ -175,7 +175,7 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 	rec.mu.Lock()
 	rec.code = http.StatusGone
 	rec.mu.Unlock()
-	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-4", SID: "t-push4", Agent: "claude", Status: protocol.TaskStatusRunning})
+	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-4", SID: "tpush4", Agent: "claude", Status: protocol.TaskStatusRunning})
 	_, _ = cs.h.setTaskStatus(ctx, "t-4", protocol.TaskStatusFailed, "", "", nil, causeScheduler)
 	waitFor(t, 3*time.Second, "gone subscription dropped", func() bool {
 		subs, _ := cs.st.ListPushSubscriptions(ctx, "")
@@ -200,7 +200,7 @@ func TestPushQuestionsP1AtOnceOthersAfterThreshold(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	if err := cs.st.CreateChatSession(ctx, store.ChatSession{ID: "c-p1", SID: "c-p1x", Backend: store.ChatBackendAgent, TicketID: tk.ID, Status: protocol.ChatStatusWorking, CreatedAt: now, UpdatedAt: now}); err != nil {
+	if err := cs.st.CreateChatSession(ctx, store.ChatSession{ID: "c-p1", SID: "cp1x", Backend: store.ChatBackendAgent, TicketID: tk.ID, Status: protocol.ChatStatusWorking, CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	mk := func(chatID, prompt string, since time.Time) {
@@ -312,13 +312,13 @@ func TestDesktopSubscriptionDeliversOverTheDevicesSocket(t *testing.T) {
 	if n := next(3 * time.Second); n["title"] != "Syre" || n["url"] != "/" {
 		t.Fatalf("test notification: %+v", n)
 	}
-	if err := cs.st.CreateTask(ctx, store.Task{ID: "t-1", SID: "t-desk1", Agent: "claude", Title: "Fix the cache", Status: protocol.TaskStatusRunning}); err != nil {
+	if err := cs.st.CreateTask(ctx, store.Task{ID: "t-1", SID: "tdesk1", Agent: "claude", Title: "Fix the cache", Status: protocol.TaskStatusRunning}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cs.h.setTaskStatus(ctx, "t-1", protocol.TaskStatusWaitingInput, "", "", nil, causeScheduler); err != nil {
 		t.Fatal(err)
 	}
-	if n := next(3 * time.Second); n["category"] != "waiting" || n["url"] != "/work/t-desk1" || n["tag"] != "session:t-1" {
+	if n := next(3 * time.Second); n["category"] != "waiting" || n["url"] != "/work/tdesk1" || n["tag"] != "session:t-1" {
 		t.Fatalf("waiting: %+v", n)
 	}
 	// The window is focused: it shows alerts itself.
@@ -342,17 +342,17 @@ func TestAgentUseCountsSessionsAndChatTurns(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	for i, tk := range []store.Task{
-		{ID: "t-1", SID: "t-u1", Agent: "claude", Status: protocol.TaskStatusRunning, CreatedAt: now},
-		{ID: "t-2", SID: "t-u2", Agent: "claude", Status: protocol.TaskStatusRunning, CreatedAt: now},
-		{ID: "t-3", SID: "t-u3", Agent: "codex", Status: protocol.TaskStatusRunning, CreatedAt: now.Add(-20 * 24 * time.Hour)},
-		{ID: "t-4", SID: "t-u4", Agent: "shell", Status: protocol.TaskStatusRunning, CreatedAt: now},
-		{ID: "t-5", SID: "t-u5", Agent: "grok", Origin: "scratch", Status: protocol.TaskStatusRunning, CreatedAt: now},
+		{ID: "t-1", SID: "tu1", Agent: "claude", Status: protocol.TaskStatusRunning, CreatedAt: now},
+		{ID: "t-2", SID: "tu2", Agent: "claude", Status: protocol.TaskStatusRunning, CreatedAt: now},
+		{ID: "t-3", SID: "tu3", Agent: "codex", Status: protocol.TaskStatusRunning, CreatedAt: now.Add(-20 * 24 * time.Hour)},
+		{ID: "t-4", SID: "tu4", Agent: "shell", Status: protocol.TaskStatusRunning, CreatedAt: now},
+		{ID: "t-5", SID: "tu5", Agent: "grok", Origin: "scratch", Status: protocol.TaskStatusRunning, CreatedAt: now},
 	} {
 		if err := cs.st.CreateTask(ctx, tk); err != nil {
 			t.Fatalf("task %d: %v", i, err)
 		}
 	}
-	if err := cs.st.CreateChatSession(ctx, store.ChatSession{ID: "c-1", SID: "c-u1", Backend: store.ChatBackendAgent, Agent: "agy", CreatedAt: now, UpdatedAt: now}); err != nil {
+	if err := cs.st.CreateChatSession(ctx, store.ChatSession{ID: "c-1", SID: "cu1", Backend: store.ChatBackendAgent, Agent: "agy", CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	for _, role := range []string{"user", "assistant", "user", "user"} {

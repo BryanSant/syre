@@ -8,8 +8,8 @@ import (
 
 func TestBuildMenuHub(t *testing.T) {
 	s := Snapshot{Mode: ModeHub, UpdateAvailable: "0.6.0", Machines: []Machine{
-		{Name: "studio", SID: "m-1", Status: "online", LoadScore: 0.82, LoadLevel: "heavy", Active: 3},
-		{Name: "pi", SID: "m-2", Status: "offline"},
+		{Name: "studio", SID: "m1", Status: "online", LoadScore: 0.82, LoadLevel: "heavy", Active: 3},
+		{Name: "pi", SID: "m2", Status: "offline"},
 	}}
 	items := BuildMenu(s, true)
 	var titles []string
@@ -136,8 +136,8 @@ func TestLoadDotsBlueToRed(t *testing.T) {
 
 func TestBuildMenuMachineDots(t *testing.T) {
 	s := Snapshot{Mode: ModeHub, Machines: []Machine{
-		{Name: "bocabox", SID: "m-1", Status: "online", LoadScore: 0.34, LoadLevel: "light"},
-		{Name: "pi", SID: "m-2", Status: "offline"},
+		{Name: "bocabox", SID: "m1", Status: "online", LoadScore: 0.34, LoadLevel: "light"},
+		{Name: "pi", SID: "m2", Status: "offline"},
 	}}
 	items := BuildMenu(s, true)
 	var dots []string

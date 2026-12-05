@@ -1,7 +1,9 @@
 package ids
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"testing"
 
 	"github.com/google/uuid"
@@ -89,6 +91,45 @@ func TestNormalize(t *testing.T) {
 	} {
 		if got := Normalize(in); got != want {
 			t.Errorf("Normalize(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// testdata/parse_cases.json is shared with the web app's parseSid
+// (web/src/app/core/routing/sid-links.spec.ts), so the two parsers cannot drift: a ref in
+// any case parses as Parse(Normalize(ref)) does here.
+func TestParseSharedCases(t *testing.T) {
+	raw, err := os.ReadFile("testdata/parse_cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ Ref, Kind, Suffix string }
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		k, sfx, ok := Parse(Normalize(c.Ref))
+		if string(k) != c.Kind || sfx != c.Suffix || ok != (c.Kind != "") {
+			t.Errorf("Parse(Normalize(%q)) = %q %q %v, want %q %q", c.Ref, k, sfx, ok, c.Kind, c.Suffix)
+		}
+	}
+}
+
+// New never mints an ID that Parse reads as another kind: a one-letter kind is never
+// followed by a character that would make a two-letter kind (m + c = mc).
+func TestNewAvoidsTwoLetterPrefixes(t *testing.T) {
+	for _, k := range Kinds {
+		if len(k) != 1 {
+			continue
+		}
+		for range 300 {
+			id, err := New(k, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, _, ok := Parse(id); !ok || got != k {
+				t.Fatalf("New(%s) = %q parses as %q %v", k, id, got, ok)
+			}
 		}
 	}
 }

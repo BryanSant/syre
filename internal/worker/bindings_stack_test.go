@@ -28,10 +28,10 @@ func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 	ctx := context.Background()
 	workdirRoot := t.TempDir()
 
-	// 1. Local checkout: blocker A creates syre/tk-a with a committed change.
+	// 1. Local checkout: blocker A creates syre/ia with a committed change.
 	repoLocal := filepath.Join(workdirRoot, "checkouts", "demo")
 	initTestRepo(t, repoLocal, "main")
-	gitRun(t, repoLocal, "checkout", "-b", "syre/tk-a")
+	gitRun(t, repoLocal, "checkout", "-b", "syre/ia")
 	if err := os.WriteFile(filepath.Join(repoLocal, "fix_add.txt"), []byte("fixed add\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -40,12 +40,12 @@ func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 	blockerSHA := gitRun(t, repoLocal, "rev-parse", "HEAD")
 	gitRun(t, repoLocal, "checkout", "main")
 
-	prov, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "tk-b", []protocol.TaskRepoBinding{{
+	prov, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "ib", []protocol.TaskRepoBinding{{
 		RepoName:     "demo",
 		CheckoutPath: repoLocal,
 		BaseBranch:   "main",
-		TargetBranch: "syre/tk-b",
-		StackOn:      []string{"syre/tk-a"},
+		TargetBranch: "syre/ib",
+		StackOn:      []string{"syre/ia"},
 	}}, false, nil)
 	if err != nil {
 		t.Fatalf("provisionBindings single local blocker: %v", err)
@@ -65,7 +65,7 @@ func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 	// 2. Remote-only blocker branch (no local checkout; syred clones into .syre/clones/remote-demo).
 	remoteOrigin := filepath.Join(t.TempDir(), "remote-demo")
 	initTestRepo(t, remoteOrigin, "main")
-	gitRun(t, remoteOrigin, "checkout", "-b", "syre/tk-rem")
+	gitRun(t, remoteOrigin, "checkout", "-b", "syre/irem")
 	if err := os.WriteFile(filepath.Join(remoteOrigin, "from_remote.txt"), []byte("remote fix\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -74,12 +74,12 @@ func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 	remoteSHA := gitRun(t, remoteOrigin, "rev-parse", "HEAD")
 	gitRun(t, remoteOrigin, "checkout", "main")
 
-	provRem, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "tk-b2", []protocol.TaskRepoBinding{{
+	provRem, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "ib2", []protocol.TaskRepoBinding{{
 		RepoName:     "remote-demo",
 		RemoteURL:    remoteOrigin,
 		BaseBranch:   "main",
-		TargetBranch: "syre/tk-b2",
-		StackOn:      []string{"syre/tk-rem"},
+		TargetBranch: "syre/ib2",
+		StackOn:      []string{"syre/irem"},
 	}}, false, nil)
 	if err != nil {
 		t.Fatalf("provisionBindings single remote blocker: %v", err)
@@ -100,7 +100,7 @@ func TestProvisionBindingsStackTwoBlockersMerged(t *testing.T) {
 	initTestRepo(t, repo, "main")
 
 	// Blocker 1 adds a.txt.
-	gitRun(t, repo, "checkout", "-b", "syre/tk-a1")
+	gitRun(t, repo, "checkout", "-b", "syre/ia1")
 	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("from a1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestProvisionBindingsStackTwoBlockersMerged(t *testing.T) {
 
 	// Blocker 2 (also from main) adds b.txt.
 	gitRun(t, repo, "checkout", "main")
-	gitRun(t, repo, "checkout", "-b", "syre/tk-a2")
+	gitRun(t, repo, "checkout", "-b", "syre/ia2")
 	if err := os.WriteFile(filepath.Join(repo, "b.txt"), []byte("from a2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -117,12 +117,12 @@ func TestProvisionBindingsStackTwoBlockersMerged(t *testing.T) {
 	gitRun(t, repo, "commit", "-m", "add b.txt")
 	gitRun(t, repo, "checkout", "main")
 
-	prov, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "tk-c", []protocol.TaskRepoBinding{{
+	prov, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "ic", []protocol.TaskRepoBinding{{
 		RepoName:     "demo",
 		CheckoutPath: repo,
 		BaseBranch:   "main",
-		TargetBranch: "syre/tk-c",
-		StackOn:      []string{"syre/tk-a1", "syre/tk-a2"},
+		TargetBranch: "syre/ic",
+		StackOn:      []string{"syre/ia1", "syre/ia2"},
 	}}, false, nil)
 	if err != nil {
 		t.Fatalf("provisionBindings two blockers: %v", err)
@@ -152,7 +152,7 @@ func TestProvisionBindingsStackConflictReturnsFilesAndCleansUp(t *testing.T) {
 	initTestRepo(t, repo, "main")
 
 	// Both blockers edit file.txt incompatibly.
-	gitRun(t, repo, "checkout", "-b", "syre/tk-x1")
+	gitRun(t, repo, "checkout", "-b", "syre/ix1")
 	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("change from x1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestProvisionBindingsStackConflictReturnsFilesAndCleansUp(t *testing.T) {
 	gitRun(t, repo, "commit", "-m", "x1 edit")
 
 	gitRun(t, repo, "checkout", "main")
-	gitRun(t, repo, "checkout", "-b", "syre/tk-x2")
+	gitRun(t, repo, "checkout", "-b", "syre/ix2")
 	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("change from x2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -168,12 +168,12 @@ func TestProvisionBindingsStackConflictReturnsFilesAndCleansUp(t *testing.T) {
 	gitRun(t, repo, "commit", "-m", "x2 edit")
 	gitRun(t, repo, "checkout", "main")
 
-	_, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "tk-conf", []protocol.TaskRepoBinding{{
+	_, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "iconf", []protocol.TaskRepoBinding{{
 		RepoName:     "demo",
 		CheckoutPath: repo,
 		BaseBranch:   "main",
-		TargetBranch: "syre/tk-conf",
-		StackOn:      []string{"syre/tk-x1", "syre/tk-x2"},
+		TargetBranch: "syre/iconf",
+		StackOn:      []string{"syre/ix1", "syre/ix2"},
 	}}, false, nil)
 	if err == nil {
 		t.Fatal("expected stack conflict error, got nil")
@@ -185,8 +185,8 @@ func TestProvisionBindingsStackConflictReturnsFilesAndCleansUp(t *testing.T) {
 	if conflictErr.RepoName != "demo" {
 		t.Errorf("RepoName = %q, want demo", conflictErr.RepoName)
 	}
-	if conflictErr.Branch != "syre/tk-x2" {
-		t.Errorf("Branch = %q, want syre/tk-x2", conflictErr.Branch)
+	if conflictErr.Branch != "syre/ix2" {
+		t.Errorf("Branch = %q, want syre/ix2", conflictErr.Branch)
 	}
 	if !slices.Contains(conflictErr.Files, "file.txt") {
 		t.Errorf("Files = %v, want file.txt", conflictErr.Files)
@@ -194,12 +194,12 @@ func TestProvisionBindingsStackConflictReturnsFilesAndCleansUp(t *testing.T) {
 
 	// Conflicting worktree must have been cleaned up and target branch deleted.
 	resolvedRoot, _ := filepath.EvalSymlinks(workdirRoot)
-	wtPath := filepath.Join(gitutil.TicketWorkdir(resolvedRoot, "tk-conf"), "demo")
+	wtPath := filepath.Join(gitutil.TicketWorkdir(resolvedRoot, "iconf"), "demo")
 	if _, statErr := os.Stat(wtPath); !os.IsNotExist(statErr) {
 		t.Errorf("expected conflicting worktree %s to be removed", wtPath)
 	}
-	if err := exec.Command("git", "-C", repo, "show-ref", "--verify", "--quiet", "refs/heads/syre/tk-conf").Run(); err == nil {
-		t.Errorf("expected aborted target branch syre/tk-conf to be deleted")
+	if err := exec.Command("git", "-C", repo, "show-ref", "--verify", "--quiet", "refs/heads/syre/iconf").Run(); err == nil {
+		t.Errorf("expected aborted target branch syre/iconf to be deleted")
 	}
 }
 

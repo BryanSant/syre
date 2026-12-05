@@ -30,7 +30,8 @@ const worker = (id: string, name: string): Worker => ({
 
 const workTicket: Ticket = {
   id: 't1',
-  sid: 'SYR-H2N68',
+  sid: 'ih2n68',
+  slug: 'project-first-new',
   project_id: 'p1',
   kind: 'feature',
   title: 'Project-first New session flow',
@@ -65,7 +66,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     createSession = vi.fn(async () => ({ task_id: 'task-1', status: 'queued' }));
     createAgentChat = vi.fn(async (req: Record<string, unknown>) => ({
       id: 'chat-1',
-      sid: 'c-new01',
+      sid: 'cnew01',
       title: (req['title'] as string) || 'New chat',
       backend: 'agent',
       status: 'idle',
@@ -172,7 +173,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       title_source: 'prompt',
     });
     expect(sendTurn).toHaveBeenCalledTimes(1);
-    expect(sendTurn).toHaveBeenCalledWith(expect.objectContaining({ id: 'chat-1', sid: 'c-new01' }), 'Fix the flaky test', []);
+    expect(sendTurn).toHaveBeenCalledWith(expect.objectContaining({ id: 'chat-1', sid: 'cnew01' }), 'Fix the flaky test', []);
     expect(TestBed.inject(OrchestratorStore).activeSessionId()).toBe('exec-chat-1');
   });
 
@@ -189,7 +190,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
     expect(createAgentChat).toHaveBeenCalledTimes(1);
     expect(createAgentChat.mock.calls[0][0]).toMatchObject({ account_id: 'claude', use_worktree: false, fleet_tools: false });
     expect(sendTurn).not.toHaveBeenCalled();
-    expect(host.started).toEqual(['c-new01']);
+    expect(host.started).toEqual(['cnew01']);
     expect(host.closed).toBe(1);
     expect(TestBed.inject(OrchestratorStore).activeSessionId()).toBe('exec-chat-1');
   });
@@ -270,9 +271,9 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       const { $, el, render } = await setup({ kind: 'chat', worker: null, context: { ticketId: 't1' } });
       await render();
       const segments = Array.from(el.querySelectorAll('[data-testid^="wc-summary-"]')).map((b) => b.textContent?.trim());
-      expect(segments).toEqual(['Syre', 'SYR-H2N68 Project-first New session flow', 'syre']);
+      expect(segments).toEqual(['Syre', 'IH2N68-project-first-new Project-first New session flow', 'syre']);
       expect(el.querySelector('[data-testid="wc-project"]')).toBeNull();
-      expect($<HTMLInputElement>('[data-testid="wc-branch"]').value).toBe('feat/syr-h2n68-project-first-new');
+      expect($<HTMLInputElement>('[data-testid="wc-branch"]').value).toBe('feat/ih2n68-project-first-new');
       expect($('[data-testid="wc-where-hint"]').textContent).toContain('checkout here · 18 GB free');
       $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
       await render();
@@ -282,7 +283,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
         ticket_id: 't1',
         repo_id: 'r1',
         cwd: '/src/syre',
-        branch: 'feat/syr-h2n68-project-first-new',
+        branch: 'feat/ih2n68-project-first-new',
         use_worktree: true,
         worker_id: FIXTURE_WORKER_ID,
       });
@@ -305,12 +306,12 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
 
     it('a new task whose session failed to start: the error names the ticket, and a retry uses it', async () => {
       seedProject();
-      createAgentChat.mockRejectedValueOnce(new ApiError('created SYR-NEW01 "Fix it", but the session didn\'t start: no machine', 400, { ticket_id: 't-new', ticket_sid: 'SYR-NEW01' }));
+      createAgentChat.mockRejectedValueOnce(new ApiError('created INEW01-fix-it "Fix it", but the session didn\'t start: no machine', 400, { ticket_id: 't-new', ticket_sid: 'inew01' }));
       const { $, render, host } = await setup({ kind: 'chat', worker: null, context: { projectId: 'p1', newTaskTitle: 'Fix it', repoIds: ['r1'] } });
       await render();
       $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
       await render();
-      expect($('[role="alert"]').textContent).toContain('SYR-NEW01');
+      expect($('[role="alert"]').textContent).toContain('INEW01-fix-it');
       expect(host.closed).toBe(0);
       $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
       await render();
@@ -357,7 +358,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
 
       // Pick the ticket: its one repo binding skips the repo screen.
       const work = $<HTMLInputElement>('[data-testid="wc-work"]');
-      work.value = 'SYR-H2N68';
+      work.value = 'IH2N68';
       work.dispatchEvent(new Event('input'));
       work.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
       await render();

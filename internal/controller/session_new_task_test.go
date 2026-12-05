@@ -111,7 +111,7 @@ func TestSessionNewTaskDispatchFailureKeepsTicket(t *testing.T) {
 		TicketSID string `json:"ticket_sid"`
 	}
 	_ = json.Unmarshal(raw, &out)
-	if out.TicketID == "" || !strings.Contains(out.Error, out.TicketSID) || !strings.Contains(out.Error, "didn't start") {
+	if out.TicketID == "" || out.TicketSID == "" || !strings.Contains(out.Error, "created "+strings.ToUpper(out.TicketSID)+"-") || !strings.Contains(out.Error, "didn't start") {
 		t.Fatalf("error %+v: want it to name the created ticket", out)
 	}
 	tk, err := cs.st.GetTicket(ctx, out.TicketID)

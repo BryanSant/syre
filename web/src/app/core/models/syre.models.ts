@@ -680,7 +680,9 @@ export interface TicketLease {
 export interface Ticket {
   id: string;
   sid: string;
-  slug?: string;
+  /** Required: 1-4 lowercase words (max 24 chars); the canonical reference is `<ID>-<slug>`. */
+  slug: string;
+  /** Optional external issue ID (Jira PLAT-1043, Linear ENG-42), unique per project. */
   external_id?: string;
   project_id: string;
   parent_id?: string;
@@ -702,7 +704,7 @@ export interface Ticket {
   orphan_policy?: string;
   created_at: string;
   updated_at: string;
-  /** What people call it: the primary external ref's ID, else sid (SYR-0Q9FS; ticketLabel). */
+  /** The ID part of its reference: external_id, else the primary external ref's ID, else the upper-case sid (PLAT-1043, I7QK3M; see ticketLabel). */
   display_id?: string;
   /** The primary external ref (most recently synced). */
   ref?: ExternalRef;
@@ -712,7 +714,7 @@ export interface Ticket {
 export interface PipelineQueueItem {
   ticket_id: string;
   sid: string;
-  slug?: string;
+  slug: string;
   external_id?: string;
   display_id: string;
   ref?: string;
@@ -1436,7 +1438,7 @@ export interface TerminalScrollback {
 export const FRAME_TASK_ID_SIZE = 36; // a UUIDv7 task id
 export const FRAME_HEADER_SIZE = 1 + FRAME_TASK_ID_SIZE;
 
-/** ID of the built-in Default project (Go: ids.DefaultProjectID; its sid is p-00000). */
+/** ID of the built-in Default project (Go: ids.DefaultProjectID; its sid is p00000). */
 export const DEFAULT_PROJECT_ID = '00000000-0000-7000-8000-000000000001';
 
 /** Settings → Storage (GET /api/storage). */

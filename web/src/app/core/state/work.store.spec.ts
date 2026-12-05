@@ -11,15 +11,15 @@ import { WorkStore } from './work.store';
 import { buildWorkItems, countWorkerSlots, isManagedChatItem } from './work-logic';
 
 const proj = (id: string, name: string, extra: Partial<Project> = {}): Project =>
-  ({ id, sid: 'p-' + id, name, is_default: false, created_at: '', ...extra }) as Project;
-const defProj = { id: 'def', sid: 'p-def', name: 'Default Project', is_default: true, created_at: '' } as Project;
+  ({ id, sid: 'p' + id, name, is_default: false, created_at: '', ...extra }) as Project;
+const defProj = { id: 'def', sid: 'pdef', name: 'Default Project', is_default: true, created_at: '' } as Project;
 const repo = (projectId: string, name: string): Repo =>
   ({ id: 'r-' + name, sid: 'r', project_ids: [projectId], name, remote_url: `https://github.com/org/${name}.git`, created_at: '' }) as Repo;
 
 function task(id: string, status: Task['status'], extra: Partial<Task> = {}): Task {
   return {
     id,
-    sid: 't-' + id,
+    sid: 't' + id,
     worker_id: 'w1',
     agent: 'claude',
     status,
@@ -33,7 +33,7 @@ function task(id: string, status: Task['status'], extra: Partial<Task> = {}): Ta
 }
 
 function chat(id: string, status: string, extra: Partial<ChatSession> = {}): ChatSession {
-  return { id, sid: 'c-' + id, title: `Chat ${id}`, provider: '', model: '', created_at: '', updated_at: '', backend: 'agent', worker_id: 'w1', agent: 'claude', status, ...extra } as ChatSession;
+  return { id, sid: 'c' + id, title: `Chat ${id}`, provider: '', model: '', created_at: '', updated_at: '', backend: 'agent', worker_id: 'w1', agent: 'claude', status, ...extra } as ChatSession;
 }
 
 function act(key: { task_id?: string; chat_id?: string }, state: SessionActivity['state'], extra: Partial<SessionActivity> = {}): SessionActivity {
@@ -63,7 +63,7 @@ describe('activity logic', () => {
 
   it('never leaves a title or now line blank', () => {
     const bare = task('a', 'running', { prompt: '' });
-    expect(taskTitle(bare).text).toBe('T-A');
+    expect(taskTitle(bare).text).toBe('TA');
     expect(taskTitle(task('a', 'running', { ticket_id: 'SYR-2Q0CH', ticket_title: 'Questions' })).text).toBe('SYR-2Q0CH Questions');
     expect(taskTitle(task('a', 'running', { title: 'Mobile card' })).source).toBe('title');
     // Orchestrator narration > live tool label > title.
@@ -104,7 +104,7 @@ describe('activity logic', () => {
     const workers: Record<string, Worker> = {
       w1: {
         id: 'w1',
-        sid: 'm-1',
+        sid: 'm1',
         name: 'mac',
         host_group: 'dev',
         os: 'darwin',
@@ -303,7 +303,7 @@ describe('WorkStore + ActivityStore', () => {
     const repos: Repo[] = [
       {
         id: 'r-solo',
-        sid: 'r-solo',
+        sid: 'rsolo',
         project_ids: ['p1', DEFAULT_PROJECT_ID],
         name: 'solo',
         remote_url: 'https://github.com/acme/solo.git',
@@ -311,7 +311,7 @@ describe('WorkStore + ActivityStore', () => {
       },
       {
         id: 'r-shared',
-        sid: 'r-shared',
+        sid: 'rshared',
         project_ids: ['p1', 'p2'],
         name: 'shared',
         remote_url: 'https://github.com/acme/shared.git',
@@ -374,8 +374,8 @@ describe('WorkStore + ActivityStore', () => {
   it('FleetStore.removeProject keeps shared repos linked to remaining projects', () => {
     fleet.projects.set([proj(DEFAULT_PROJECT_ID, 'Ad-hoc', { is_default: true }), proj('p1', 'Alpha'), proj('p2', 'Beta')]);
     fleet.repos.set([
-      { id: 'r-shared', sid: 'r-s', project_ids: ['p1', 'p2'], name: 'shared', remote_url: 'https://github.com/acme/shared.git', created_at: '' },
-      { id: 'r-only', sid: 'r-o', project_ids: ['p1'], name: 'only', remote_url: 'https://github.com/acme/only.git', created_at: '' },
+      { id: 'r-shared', sid: 'rs', project_ids: ['p1', 'p2'], name: 'shared', remote_url: 'https://github.com/acme/shared.git', created_at: '' },
+      { id: 'r-only', sid: 'ro', project_ids: ['p1'], name: 'only', remote_url: 'https://github.com/acme/only.git', created_at: '' },
     ]);
     fleet.removeProject('p1');
     expect(fleet.repos().map((r) => ({ id: r.id, project_ids: r.project_ids }))).toEqual([
@@ -431,7 +431,7 @@ describe('managed agent chats & deduplication (SYR-6JRD5)', () => {
       holds: [
         {
           id: 'h1',
-          sid: 'h-1',
+          sid: 'h1',
           scope_kind: 'session',
           chat_id: 'c-exec-child',
           summary: 'The user took control of chat c-1 on box1',

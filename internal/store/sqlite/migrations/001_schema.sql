@@ -801,7 +801,7 @@ CREATE INDEX idx_fleet_events_actor ON fleet_events(actor_kind, id);
 -- the user releases it.
 CREATE TABLE holds (
     id            TEXT PRIMARY KEY,
-    sid           TEXT NOT NULL UNIQUE, -- h-…
+    sid           TEXT NOT NULL UNIQUE, -- h…
     scope_kind    TEXT NOT NULL, -- session | machine | resource | ticket
     worker_id     TEXT NOT NULL DEFAULT '',
     task_id       TEXT NOT NULL DEFAULT '',
@@ -820,7 +820,7 @@ CREATE INDEX idx_holds_active ON holds(released_at, worker_id);
 -- Open requests: an agent asked the user to do something on a machine.
 CREATE TABLE user_requests (
     id            TEXT PRIMARY KEY,
-    sid           TEXT NOT NULL UNIQUE, -- rq-…
+    sid           TEXT NOT NULL UNIQUE, -- rq…
     chat_id       TEXT NOT NULL DEFAULT '',
     task_id       TEXT NOT NULL DEFAULT '',
     worker_id     TEXT NOT NULL DEFAULT '',
@@ -838,7 +838,7 @@ CREATE INDEX idx_user_requests_status ON user_requests(status, worker_id);
 -- Questions: every question an agent asked the user, fleet-wide, until answered.
 CREATE TABLE questions (
     id              TEXT PRIMARY KEY,
-    sid             TEXT NOT NULL UNIQUE, -- q-…
+    sid             TEXT NOT NULL UNIQUE, -- q…
     chat_id         TEXT NOT NULL DEFAULT '',
     task_id         TEXT NOT NULL DEFAULT '',
     worker_id       TEXT NOT NULL DEFAULT '',
@@ -910,7 +910,7 @@ CREATE INDEX idx_question_rejects_time ON question_rejects(created_at);
 -- tracking and the Expedite flag, one row per session. Expedited queued tasks are placed first.
 CREATE TABLE reviews (
     id                TEXT PRIMARY KEY,
-    sid               TEXT NOT NULL UNIQUE, -- rv-…
+    sid               TEXT NOT NULL UNIQUE, -- rv…
     task_id           TEXT NOT NULL DEFAULT '',
     chat_id           TEXT NOT NULL DEFAULT '',
     decision          TEXT NOT NULL DEFAULT '', -- '' | approved | changes_requested
@@ -962,7 +962,7 @@ CREATE TABLE review_seen_comments (
 -- JSON array of rule names).
 CREATE TABLE override_requests (
     id               TEXT PRIMARY KEY,
-    sid              TEXT NOT NULL UNIQUE, -- o-…
+    sid              TEXT NOT NULL UNIQUE, -- o…
     chat_id          TEXT NOT NULL DEFAULT '', -- the requesting orchestrator chat
     scope_kind       TEXT NOT NULL, -- machine_slots | hold | session | machine
     worker_id        TEXT NOT NULL DEFAULT '',
@@ -1006,7 +1006,7 @@ CREATE TABLE policy_blocks (
 -- provider.disable is reserved for the next ticket; this table stores it, the API does not.
 CREATE TABLE directives (
     id          TEXT PRIMARY KEY,
-    sid         TEXT NOT NULL UNIQUE, -- dr-…
+    sid         TEXT NOT NULL UNIQUE, -- dr…
     kind        TEXT NOT NULL, -- machine.pause | machine.throttle | machine.drain | machine.guardrails | autopilot.pause | provider.disable
     target      TEXT NOT NULL, -- worker id (machine.*) or project id (autopilot.pause)
     params_json TEXT NOT NULL DEFAULT '{}',
@@ -1083,7 +1083,7 @@ CREATE INDEX idx_placement_log_at ON placement_log(at);
 -- normally); escalated when unacknowledged past the deadline.
 CREATE TABLE vetoes (
     id                TEXT PRIMARY KEY,
-    sid               TEXT NOT NULL UNIQUE, -- v-…
+    sid               TEXT NOT NULL UNIQUE, -- v…
     reason            TEXT NOT NULL,
     note              TEXT NOT NULL DEFAULT '',
     summary           TEXT NOT NULL DEFAULT '',
@@ -1114,7 +1114,7 @@ CREATE INDEX idx_vetoes_event ON vetoes(fleet_event_id);
 -- last_used_at plus that period as of the last use.
 CREATE TABLE devices (
     id              TEXT PRIMARY KEY,
-    sid             TEXT NOT NULL UNIQUE, -- dv-…
+    sid             TEXT NOT NULL UNIQUE, -- dv…
     name            TEXT NOT NULL,
     kind            TEXT NOT NULL, -- browser | phone | cli | mcp
     secret_hash     TEXT NOT NULL UNIQUE, -- hex SHA-256 of the bearer/cookie secret
@@ -1151,7 +1151,7 @@ CREATE INDEX idx_push_subscriptions_device ON push_subscriptions(device_id);
 -- receives the new credential. Only hashes are stored.
 CREATE TABLE pairing_codes (
     id          TEXT PRIMARY KEY,
-    sid         TEXT NOT NULL UNIQUE, -- pc-…
+    sid         TEXT NOT NULL UNIQUE, -- pc…
     purpose     TEXT NOT NULL, -- pair | login
     code_hash   TEXT NOT NULL UNIQUE,
     poll_hash   TEXT NOT NULL DEFAULT '',
@@ -1177,7 +1177,7 @@ CREATE INDEX idx_pairing_codes_expires ON pairing_codes(expires_at);
 -- Rows stay after revocation for the record; removing the machine deletes them.
 CREATE TABLE machine_credentials (
     id             TEXT PRIMARY KEY,
-    sid            TEXT NOT NULL UNIQUE, -- mc-…
+    sid            TEXT NOT NULL UNIQUE, -- mc…
     worker_id      TEXT NOT NULL,
     secret_hash    TEXT NOT NULL, -- hex SHA-256 of the 32-byte secret
     source         TEXT NOT NULL DEFAULT '', -- join | local | ssh | rotate

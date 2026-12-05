@@ -58,7 +58,7 @@ func TestAskUserImpactValidationAndStoreRoundTrip(t *testing.T) {
 		Prompt:        "Schema change?",
 		Impact:        store.QuestionImpactHigh,
 		Reversibility: store.QuestionReversibilityHardToReverse,
-		Blocks:        []string{"tk-1", "tk-2"},
+		Blocks:        []string{"i1", "i2"},
 		Status:        store.QuestionOpen,
 	})
 	if err != nil {
@@ -99,7 +99,7 @@ func TestRankDeterministicQueueOrder(t *testing.T) {
 		v := QuestionView{
 			Question: store.Question{
 				ID:           id,
-				SID:          "q-" + id,
+				SID:          "q" + id,
 				Status:       store.QuestionOpen,
 				BlockedSince: now.Add(-5 * time.Minute),
 				CreatedAt:    now.Add(-5 * time.Minute),
@@ -117,7 +117,7 @@ func TestRankDeterministicQueueOrder(t *testing.T) {
 		mk("closed-old", func(v *QuestionView) {
 			v.Status = store.QuestionAnswered
 			v.Impact = store.QuestionImpactHigh
-			v.Blocks = []string{"tk-1", "tk-2", "tk-3"}
+			v.Blocks = []string{"i1", "i2", "i3"}
 			v.UpdatedAt = now.Add(-10 * time.Minute)
 		}),
 		mk("closed-new", func(v *QuestionView) {
@@ -128,7 +128,7 @@ func TestRankDeterministicQueueOrder(t *testing.T) {
 		mk("snoozed", func(v *QuestionView) {
 			v.Impact = store.QuestionImpactHigh
 			v.Reversibility = store.QuestionReversibilityHardToReverse
-			v.Blocks = []string{"tk-1", "tk-2", "tk-3", "tk-4"}
+			v.Blocks = []string{"i1", "i2", "i3", "i4"}
 			v.SnoozedUntil = ptr(30 * time.Minute)
 			v.Delegation = &store.QuestionDelegation{State: store.DelegationDecided, DeliverAt: ptr(10 * time.Second)}
 		}),
@@ -184,11 +184,11 @@ func TestRankDeterministicQueueOrder(t *testing.T) {
 		// Tier 2: Downstream blast radius (len(Blocks) descending).
 		mk("blocks-1-low", func(v *QuestionView) {
 			v.Impact = store.QuestionImpactLow
-			v.Blocks = []string{"tk-1"}
+			v.Blocks = []string{"i1"}
 		}),
 		mk("blocks-3-low", func(v *QuestionView) {
 			v.Impact = store.QuestionImpactLow
-			v.Blocks = []string{"tk-1", "tk-2", "tk-3"}
+			v.Blocks = []string{"i1", "i2", "i3"}
 		}),
 		// Tier 1: Active unheld countdowns first, soonest expiry first.
 		mk("countdown-90s", func(v *QuestionView) {

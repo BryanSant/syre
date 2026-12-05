@@ -4,6 +4,7 @@ import { provideRouter, Router, UrlSegment } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isPhoneWidth } from '../../app.routes';
 import { parseSid, resolveSidRoute, SID_PREFIXES, sidMatcher, sidUrl, routeSid } from './sid-links';
+import parseCases from '../../../../../internal/ids/testdata/parse_cases.json';
 
 @Component({ standalone: true, template: '' })
 class DummyComponent {}
@@ -17,6 +18,12 @@ describe('sid-links', () => {
     it('parses every known sid prefix from internal/ids', () => {
       for (const prefix of SID_PREFIXES) {
         expect(parseSid(`${prefix}7qk3m`)).toEqual({ prefix, suffix: '7qk3m' });
+      }
+    });
+
+    it('agrees with the hub (internal/ids/testdata/parse_cases.json, also run by ids_test.go)', () => {
+      for (const c of parseCases) {
+        expect(parseSid(c.ref), c.ref).toEqual(c.kind ? { prefix: c.kind, suffix: c.suffix } : null);
       }
     });
 

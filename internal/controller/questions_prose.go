@@ -595,7 +595,7 @@ func (h *Hub) detectAndCreateProseQuestion(ctx context.Context, cs store.ChatSes
 		q.ElicitationID = proseTurnPrefix + ev.TurnID
 	}
 	q.Blocks = h.derivedBlocks(ctx, cs)
-	q.Refs = detectRefs(q.Prompt, q.Context)
+	q.Refs = h.questionRefs(ctx, q.Prompt, q.Context)
 	q.GroupKey = questionGroupKey(q, cs)
 	created, err := h.store.CreateQuestion(ctx, q)
 	h.questions.mu.Unlock()

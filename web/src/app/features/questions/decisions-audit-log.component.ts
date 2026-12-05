@@ -7,6 +7,9 @@ import { QuestionsStore } from '../../core/state/questions.store';
 import { answerLabel, formatSince } from '../../core/state/questions-logic';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
 import { IconComponent } from '../../shared/icon.component';
+import { TicketIdComponent } from '../../shared/ticket-id.component';
+import { TicketStore } from '../../core/state/ticket.store';
+import { routeSid } from '../../core/routing/sid-links';
 
 export type DecisionStateFilter = 'all' | 'committed' | 'pending' | 'overridden';
 
@@ -19,7 +22,7 @@ export type DecisionStateFilter = 'all' | 'committed' | 'pending' | 'overridden'
   selector: 'sy-decisions-audit-log',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, DisplayIdPipe, IconComponent],
+  imports: [FormsModule, DisplayIdPipe, IconComponent, TicketIdComponent],
   host: { class: 'flex flex-col min-h-0 h-full' },
   template: `
     <div class="shrink-0 flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-[var(--sy-hairline)] fs-11.5">
@@ -155,7 +158,7 @@ export type DecisionStateFilter = 'all' | 'committed' | 'pending' | 'overridden'
                   (click)="openTicket(tsid)"
                 >
                   <app-icon name="list-todo" [size]="11" />
-                  <span class="font-mono-ide">{{ tsid | displayId }}</span>
+                  <sy-ticket-id [ticket]="tickets.bySid(tsid)" [label]="tickets.bySid(tsid) ? null : (tsid | displayId)" data-testid="decision-ticket-id" />
                 </button>
               }
               @if (q.project_name) {
@@ -228,6 +231,7 @@ export type DecisionStateFilter = 'all' | 'committed' | 'pending' | 'overridden'
 export class DecisionsAuditLogComponent implements OnInit {
   private readonly api = inject(ApiClientService);
   readonly questionsStore = inject(QuestionsStore);
+  readonly tickets = inject(TicketStore);
   private readonly router = inject(Router);
 
   /** Emitted when the user follows a session or ticket link so a host modal can close. */
@@ -423,7 +427,7 @@ export class DecisionsAuditLogComponent implements OnInit {
   }
 
   openTicket(ticketSid: string): void {
-    void this.router.navigate(['/plan', ticketSid]);
+    void this.router.navigate(['/plan', this.tickets.bySid(ticketSid)?.sid ?? routeSid(ticketSid)]);
     this.navigated.emit();
   }
 

@@ -20,7 +20,7 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 
 	// Resolve parent session if syred detected this session inside another session's
 	// process tree. Transcript-less children fold into the parent's Subagents (orbiting
-	// dots) instead of creating standalone untitled T-XXXXX tasks; transcript-backed
+	// dots) instead of creating standalone untitled TXXXXX tasks; transcript-backed
 	// children stay real sessions linked via ParentTaskID.
 	parentTaskID := ""
 	if p.ParentExternalID != "" {

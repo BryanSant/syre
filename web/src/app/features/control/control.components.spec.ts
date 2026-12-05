@@ -91,7 +91,7 @@ describe('control components', () => {
     };
     TestBed.configureTestingModule({ providers: [{ provide: ApiClientService, useValue: api }] });
     TestBed.inject(FleetStore).workers.set([
-      { id: 'w1', sid: 'm-aaaaa', name: 'host-1', status: 'online' } as Worker,
+      { id: 'w1', sid: 'maaaaa', name: 'host-1', status: 'online' } as Worker,
     ]);
   });
 
@@ -203,7 +203,7 @@ describe('control components', () => {
     const control = TestBed.inject(ControlStore);
     control.applyHold({
       id: 'h1',
-      sid: 'h-abcde',
+      sid: 'habcde',
       scope_kind: 'resource',
       worker_id: 'w1',
       resource: { kind: 'service', name: 'nginx' },
@@ -213,7 +213,7 @@ describe('control components', () => {
     });
     control.applyHold({
       id: 'h2',
-      sid: 'h-other',
+      sid: 'hother',
       scope_kind: 'machine',
       worker_id: 'w2',
       summary: 'other',
@@ -222,7 +222,7 @@ describe('control components', () => {
     });
     control.applyRequest({
       id: 'r1',
-      sid: 'rq-abcde',
+      sid: 'rqabcde',
       worker_id: 'w1',
       description: 'Restart nginx; I have no sudo',
       status: 'open',
@@ -237,8 +237,8 @@ describe('control components', () => {
     expect(byTestId(root, 'holds-list')?.textContent).toContain('service nginx on host-1');
     expect(byTestId(root, 'requests-list')?.textContent).toContain('Restart nginx');
 
-    byTestId(root, 'hold-release-h-abcde')!.click();
-    byTestId(root, 'request-done-rq-abcde')!.click();
+    byTestId(root, 'hold-release-habcde')!.click();
+    byTestId(root, 'request-done-rqabcde')!.click();
     await settle(fixture);
     expect(api['releaseHold']).toHaveBeenCalledWith('h1', undefined);
     expect(api['resolveRequest']).toHaveBeenCalledWith('r1', 'done', undefined);
@@ -309,14 +309,14 @@ describe('control components', () => {
   it('offers Undo on a user directive receipt and ends it', async () => {
     const control = TestBed.inject(ControlStore);
     const fleet = TestBed.inject(FleetStore);
-    fleet.applyDirective({ id: 'd1', sid: 'dr-1', kind: 'provider.disable', target: 'codex', provenance: 'user', created_at: new Date().toISOString(), params: { fallback: 'claude', scope: 'agent' } });
+    fleet.applyDirective({ id: 'd1', sid: 'dr1', kind: 'provider.disable', target: 'codex', provenance: 'user', created_at: new Date().toISOString(), params: { fallback: 'claude', scope: 'agent' } });
     control.applyEvent({
       id: 8,
       created_at: new Date().toISOString(),
       kind: 'directive',
       action: 'created',
       cause: { actor: 'user', source: 'orchestrator', confidence: 'certain' },
-      summary: 'Directive dr-1 (provider.disable) created on Codex',
+      summary: 'Directive dr1 (provider.disable) created on Codex',
       meta_json: JSON.stringify({ directive_id: 'd1', provenance: 'user' }),
     });
     control.applyEvent({

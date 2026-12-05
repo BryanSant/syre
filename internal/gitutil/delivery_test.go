@@ -139,7 +139,7 @@ func TestRepoGitInfo(t *testing.T) {
 func TestPushBranchToOriginAndForkURL(t *testing.T) {
 	ctx := context.Background()
 	repo, bare := initTestRepo(t, true)
-	wt, _, err := createWorktree(ctx, repo, "t-push", "syre/t-push")
+	wt, _, err := createWorktree(ctx, repo, "t-push", "syre/ipush")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,10 +149,10 @@ func TestPushBranchToOriginAndForkURL(t *testing.T) {
 
 	// PushBranch auto-commits dirty files inside a Syre task worktree when CommitMessage is provided.
 	res := PushBranch(ctx, wt, protocol.GitPushRequest{CommitMessage: "Add feature"})
-	if !res.OK || res.Branch != "syre/t-push" || res.RemoteURL != bare || res.HeadSHA == "" {
+	if !res.OK || res.Branch != "syre/ipush" || res.RemoteURL != bare || res.HeadSHA == "" {
 		t.Fatalf("PushBranch(origin) = %+v", res)
 	}
-	if _, err := runGit(ctx, bare, "show-ref", "--verify", "--quiet", "refs/heads/syre/t-push"); err != nil {
+	if _, err := runGit(ctx, bare, "show-ref", "--verify", "--quiet", "refs/heads/syre/ipush"); err != nil {
 		t.Fatalf("branch not in bare remote: %v", err)
 	}
 
@@ -164,11 +164,11 @@ func TestPushBranchToOriginAndForkURL(t *testing.T) {
 	if _, err := runGit(ctx, forkDir, "init", "--bare"); err != nil {
 		t.Fatal(err)
 	}
-	forkRes := PushBranch(ctx, wt, protocol.GitPushRequest{Branch: "syre/t-push", RemoteURL: forkDir})
+	forkRes := PushBranch(ctx, wt, protocol.GitPushRequest{Branch: "syre/ipush", RemoteURL: forkDir})
 	if !forkRes.OK || forkRes.RemoteURL != forkDir {
 		t.Fatalf("PushBranch(fork) = %+v", forkRes)
 	}
-	if _, err := runGit(ctx, forkDir, "show-ref", "--verify", "--quiet", "refs/heads/syre/t-push"); err != nil {
+	if _, err := runGit(ctx, forkDir, "show-ref", "--verify", "--quiet", "refs/heads/syre/ipush"); err != nil {
 		t.Fatalf("branch not in fork remote: %v", err)
 	}
 }
@@ -310,7 +310,7 @@ func TestMergeBranchPreservesMainCheckoutAllStyles(t *testing.T) {
 	for _, style := range styles {
 		t.Run("local_main_checked_out_dirty_"+style, func(t *testing.T) {
 			repo, _ := initTestRepo(t, false)
-			sid := "T-" + style
+			sid := "t" + style
 			wt, _, err := createWorktree(ctx, repo, sid, "syre/"+style)
 			if err != nil {
 				t.Fatal(err)

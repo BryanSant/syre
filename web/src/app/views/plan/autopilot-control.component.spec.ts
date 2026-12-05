@@ -8,7 +8,7 @@ import { AutopilotControlComponent } from './autopilot-control.component';
 
 const proj = (id: string, name: string, extra: Partial<Project> = {}): Project => ({
   id,
-  sid: `p-${id}`,
+  sid: `p${id}`,
   name,
   is_default: false,
   created_at: '2026-11-25T00:00:00Z',
@@ -18,7 +18,7 @@ const proj = (id: string, name: string, extra: Partial<Project> = {}): Project =
 function makeProjectState(id: string, name: string, overrides: Partial<AutopilotProjectState> = {}): AutopilotProjectState {
   return {
     project_id: id,
-    project_sid: `p-${id}`,
+    project_sid: `p${id}`,
     project_name: name,
     play: false,
     autopilot: false,

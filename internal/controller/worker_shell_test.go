@@ -159,7 +159,7 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 
 	// Chat open payload inherits UseGitBash=true from the worker row.
 	chatSess := store.ChatSession{
-		ID: "chat-gb-1", SID: "c-gb1", WorkerID: "w-win-gb", Agent: "claude",
+		ID: "chat-gb-1", SID: "cgb1", WorkerID: "w-win-gb", Agent: "claude",
 		Cwd: `C:\repo`, Title: "test", Status: "active", CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
 	if err := th.st.CreateChatSession(ctx, chatSess); err != nil {

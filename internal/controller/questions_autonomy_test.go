@@ -209,7 +209,7 @@ func TestQuestionAutonomyPerProjectOverrideAndSafetyValve(t *testing.T) {
 	// Create two projects: one overriding to Level 2, one overriding to Level 0.
 	if err := cs.st.CreateProject(ctx, store.Project{
 		ID:       "proj-auto",
-		SID:      "p-auto1",
+		SID:      "pauto1",
 		Name:     "Autopilot Proj",
 		Autonomy: store.AutonomyPolicy{QuestionAutonomy: store.QuestionAutonomyFullAutopilot},
 	}); err != nil {
@@ -217,7 +217,7 @@ func TestQuestionAutonomyPerProjectOverrideAndSafetyValve(t *testing.T) {
 	}
 	if err := cs.st.CreateProject(ctx, store.Project{
 		ID:       "proj-manual",
-		SID:      "p-man01",
+		SID:      "pman01",
 		Name:     "Manual Proj",
 		Autonomy: store.AutonomyPolicy{QuestionAutonomy: store.QuestionAutonomyManual},
 	}); err != nil {

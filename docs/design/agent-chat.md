@@ -100,7 +100,7 @@ the user can cancel or wait). "Working" also shows the latest tool-call title as
   returns a tool error listing exactly what to add (recorded in `question_rejects` for the
   quality metrics). The agents' own question and permission prompts are mirrored as
   questions too (no validation possible) and shown through the same card.
-* **Persistence.** `questions` rows (`q-…` sids) stay open until answered; an identical re-ask
+* **Persistence.** `questions` rows (`q…` sids) stay open until answered; an identical re-ask
   from the same chat maps to the same card (blocked time keeps running, `ask_count` grows).
   When the agent's tool call ends without an answer (its MCP client timed out, the hub
   restarted, the engine was restarted) the question stays open and the answer is delivered

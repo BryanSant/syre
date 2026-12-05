@@ -167,7 +167,7 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, ticketID string, opts P
 	verifyCmd := formatVerifyLine(resolveVerifySteps(tk.VerifyCmd, proj.VerifyCmd, verifyRepos))
 
 	return protocol.DispatchPacket{
-		TicketSID:    store.TicketRef(tk),
+		TicketRef:    store.TicketRef(tk),
 		Project:      strings.TrimSpace(proj.Name),
 		Repos:        repos,
 		Stacked:      stacked,

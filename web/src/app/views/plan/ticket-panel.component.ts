@@ -484,9 +484,10 @@ export class TicketPanelComponent {
     const ext = this.externalIdDraft().trim();
     if (ext !== (t.external_id ?? '')) patch.external_id = ext;
     if (Object.keys(patch).length === 0) return;
-    await this.save(patch);
-    this.slugDraft.set(this.ticket().slug ?? slug);
-    this.externalIdDraft.set(this.ticket().external_id ?? ext);
+    const saved = await this.save(patch);
+    if (!saved) return; // keep what was typed next to the hub's error (e.g. a taken external ID)
+    this.slugDraft.set(saved.slug);
+    this.externalIdDraft.set(saved.external_id ?? '');
   }
 
   async saveVerify(): Promise<void> {
@@ -624,14 +625,17 @@ export class TicketPanelComponent {
     }
   }
 
-  private async save(patch: Partial<Ticket>): Promise<void> {
+  /** Saves patch; the updated ticket, or null with the hub's error shown. */
+  private async save(patch: Partial<Ticket>): Promise<Ticket | null> {
     this.busy.set(true);
     this.error.set('');
     try {
       const updated = await this.tickets.update(this.ticket().id, patch);
       this.statusPick.set(updated.status);
+      return updated;
     } catch (err) {
       this.error.set(errText(err));
+      return null;
     } finally {
       this.busy.set(false);
     }

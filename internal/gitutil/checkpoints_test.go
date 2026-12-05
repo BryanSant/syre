@@ -55,11 +55,11 @@ func TestCheckpointCleanWorktreeCreateAndRevert(t *testing.T) {
 		t.Fatalf("CurrentSHA: %q err=%v", headBefore, err)
 	}
 
-	ref, sha, err := CreateDecisionCheckpoint(ctx, dir, "q-clean1")
+	ref, sha, err := CreateDecisionCheckpoint(ctx, dir, "qclean1")
 	if err != nil {
 		t.Fatalf("CreateDecisionCheckpoint: %v", err)
 	}
-	if ref != DecisionCheckpointRefPrefix+"q-clean1" {
+	if ref != DecisionCheckpointRefPrefix+"qclean1" {
 		t.Fatalf("unexpected ref %q", ref)
 	}
 	if sha != headBefore {
@@ -136,11 +136,11 @@ func TestCheckpointDirtyWorktreeNoMutationAndExactRevert(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ref, sha, err := CreateDecisionCheckpoint(ctx, dir, "q-dirty1")
+	ref, sha, err := CreateDecisionCheckpoint(ctx, dir, "qdirty1")
 	if err != nil {
 		t.Fatalf("CreateDecisionCheckpoint(dirty): %v", err)
 	}
-	if ref != DecisionCheckpointRefPrefix+"q-dirty1" {
+	if ref != DecisionCheckpointRefPrefix+"qdirty1" {
 		t.Fatalf("unexpected ref %q", ref)
 	}
 	if sha == "" || sha == headBefore {
@@ -219,15 +219,15 @@ func TestCheckpointRevertErrorsAndReap(t *testing.T) {
 		t.Fatalf("expected error for non-decision ref")
 	}
 	// Missing ref rejected.
-	if err := RevertToDecisionCheckpoint(ctx, dir, DecisionCheckpointRefPrefix+"q-missing"); err == nil {
+	if err := RevertToDecisionCheckpoint(ctx, dir, DecisionCheckpointRefPrefix+"qmissing"); err == nil {
 		t.Fatalf("expected error for missing ref")
 	}
 
 	// Already-merged feature branch refuses revert.
-	if _, err := runGit(ctx, dir, "checkout", "-b", "syre/tk-merged"); err != nil {
+	if _, err := runGit(ctx, dir, "checkout", "-b", "syre/imerged"); err != nil {
 		t.Fatal(err)
 	}
-	refMerged, _, err := CreateDecisionCheckpoint(ctx, dir, "q-merged")
+	refMerged, _, err := CreateDecisionCheckpoint(ctx, dir, "qmerged")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,10 +243,10 @@ func TestCheckpointRevertErrorsAndReap(t *testing.T) {
 	if _, err := runGit(ctx, dir, "checkout", "main"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runGit(ctx, dir, "merge", "--ff-only", "syre/tk-merged"); err != nil {
+	if _, err := runGit(ctx, dir, "merge", "--ff-only", "syre/imerged"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runGit(ctx, dir, "checkout", "syre/tk-merged"); err != nil {
+	if _, err := runGit(ctx, dir, "checkout", "syre/imerged"); err != nil {
 		t.Fatal(err)
 	}
 	if err := RevertToDecisionCheckpoint(ctx, dir, refMerged); err == nil || !strings.Contains(err.Error(), "already merged") {
@@ -254,7 +254,7 @@ func TestCheckpointRevertErrorsAndReap(t *testing.T) {
 	}
 
 	// Create a second checkpoint and verify ReapDecisionCheckpoints removes all refs/syre/decisions/*.
-	if _, _, err := CreateDecisionCheckpoint(ctx, dir, "q-second"); err != nil {
+	if _, _, err := CreateDecisionCheckpoint(ctx, dir, "qsecond"); err != nil {
 		t.Fatal(err)
 	}
 	if err := ReapDecisionCheckpoints(ctx, dir); err != nil {

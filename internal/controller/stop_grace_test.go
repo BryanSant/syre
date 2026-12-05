@@ -78,7 +78,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		// Busy agent chat.
 		cs := store.ChatSession{
 			ID:       "chat-sess-1",
-			SID:      "c-s0001",
+			SID:      "cs0001",
 			Title:    "Agent chat",
 			Backend:  store.ChatBackendAgent,
 			WorkerID: "w-sess",
@@ -162,8 +162,8 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 			t.Fatalf("expected ticket %s to be claimed, got claimed=%v tk=%+v", tk.SID, claimed, claimedTk)
 		}
 		cs := store.ChatSession{
-			ID:       "chat-tk-1",
-			SID:      "ch-tk001",
+			ID:       "chat-ticket-1",
+			SID:      "ctk001",
 			Title:    "Ticket chat",
 			Backend:  store.ChatBackendAgent,
 			WorkerID: "w-tk",
@@ -217,7 +217,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 
 		cs := store.ChatSession{
 			ID:       "chat-mach-1",
-			SID:      "ch-m0001",
+			SID:      "cm0001",
 			Title:    "Machine chat",
 			Backend:  store.ChatBackendAgent,
 			WorkerID: "w-mach",
@@ -302,7 +302,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		}
 		chatAlpha := store.ChatSession{
 			ID:       "chat-alpha-1",
-			SID:      "ch-a0001",
+			SID:      "ca0001",
 			Title:    "Alpha chat",
 			Backend:  store.ChatBackendAgent,
 			WorkerID: "w-proj",
@@ -362,7 +362,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 
 		cs := store.ChatSession{
 			ID:       "chat-fl-1",
-			SID:      "ch-f0001",
+			SID:      "cf0001",
 			Title:    "Fleet chat",
 			Backend:  store.ChatBackendAgent,
 			WorkerID: "w-fl",

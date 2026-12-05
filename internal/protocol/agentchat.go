@@ -450,7 +450,7 @@ type AgentElicitation struct {
 	Options    []AgentElicitationOption `json:"options,omitempty"`
 	// AllowText means a free-form answer is accepted (questions).
 	AllowText bool `json:"allow_text,omitzero"`
-	// QuestionID links the hub's question object (q-…), set by the hub.
+	// QuestionID links the hub's question object (q…), set by the hub.
 	QuestionID string `json:"question_id,omitempty"`
 	// HardStop marks a permission elicitation that tripped a safety valve (path
 	// outside the resolved workspace root, destructive operation on a workspace root,

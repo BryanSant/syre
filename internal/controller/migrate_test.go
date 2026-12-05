@@ -408,7 +408,7 @@ func TestMigrateTaskRefusals(t *testing.T) {
 	}
 	w1, w2 := mkWorker("w1"), mkWorker("w2")
 	mk := func(mut func(*store.Task)) string {
-		tk := store.Task{ID: ids.UUID(), SID: "t-" + ids.UUID()[30:], WorkerID: w1, Agent: "mock", Status: protocol.TaskStatusRunning,
+		tk := store.Task{ID: ids.UUID(), SID: "t" + ids.UUID()[30:], WorkerID: w1, Agent: "mock", Status: protocol.TaskStatusRunning,
 			Workdir: "/x", EffectiveDir: "/x", Mode: "oneshot", Origin: "orchestrator", PermissionMode: store.PermissionFullAccess,
 			OrphanPolicy: "fail", CreatedAt: time.Now().UTC()}
 		mut(&tk)
@@ -454,7 +454,7 @@ func TestHandoffNoteListsFilesAndUpdates(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
-	tk := store.Task{ID: ids.UUID(), SID: "t-abc", Agent: "mock", Prompt: "fix the parser", Summary: "half way", Status: protocol.TaskStatusFailed,
+	tk := store.Task{ID: ids.UUID(), SID: "tabc", Agent: "mock", Prompt: "fix the parser", Summary: "half way", Status: protocol.TaskStatusFailed,
 		Workdir: "/x", Mode: "oneshot", Origin: "orchestrator", PermissionMode: store.PermissionFullAccess, OrphanPolicy: "fail", CreatedAt: time.Now().UTC()}
 	if err := th.st.CreateTask(ctx, tk); err != nil {
 		t.Fatal(err)
@@ -471,7 +471,7 @@ func TestHandoffNoteListsFilesAndUpdates(t *testing.T) {
 	}
 	note := m.handoffNote(ctx, tk, []*migrateRepo{{insp: protocol.MigrateInspectResult{Branch: "fix/p", Head: strings.Repeat("ab", 20), Committed: files,
 		Uncommitted: []protocol.MigrateFile{{Path: "x.go", Status: "??"}}}}})
-	for _, want := range []string{"task t-abc, which moved from machine a to b", "Why it moved: the run on a failed with oom.",
+	for _, want := range []string{"task tabc, which moved from machine a to b", "Why it moved: the run on a failed with oom.",
 		"Failure category of the last run: oom.", "fix the parser", "branch fix/p at abababababab, with the uncommitted",
 		"and 5 more", "uncommitted: x.go (untracked)", "- milestone: Read the parser", "- file edit: Edited parse.go",
 		"Its last summary: half way"} {
@@ -498,7 +498,7 @@ func TestMigrateTaskFailsWhenTheSessionDoesNotStop(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := th.st.CreateTask(ctx, store.Task{ID: taskID, SID: "t-stuck", WorkerID: "w-a", Agent: "mock", Status: protocol.TaskStatusRunning,
+	if err := th.st.CreateTask(ctx, store.Task{ID: taskID, SID: "tstuck", WorkerID: "w-a", Agent: "mock", Status: protocol.TaskStatusRunning,
 		Workdir: "/x", EffectiveDir: "/x", Mode: "oneshot", Origin: "orchestrator", PermissionMode: store.PermissionFullAccess,
 		OrphanPolicy: "fail", CreatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)

@@ -36,9 +36,9 @@ func TestMergeBranchStackedRetargetAfterBlockerSquash(t *testing.T) {
 	run(repo, "add", "calc.go")
 	run(repo, "commit", "-m", "init buggy Add")
 
-	// Blocker A fixes Add in two commits on syre/tk-a.
+	// Blocker A fixes Add in two commits on syre/ia.
 	wtA := filepath.Join(t.TempDir(), "wt-a")
-	if _, err := CreateStackedWorktreeAt(ctx, repo, wtA, "main", "syre/tk-a", nil); err != nil {
+	if _, err := CreateStackedWorktreeAt(ctx, repo, wtA, "main", "syre/ia", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(wtA, "calc.go"), []byte("package calc\n\n// Add returns a + b.\nfunc Add(a, b int) int { return a + b }\n"), 0o644); err != nil {
@@ -48,9 +48,9 @@ func TestMergeBranchStackedRetargetAfterBlockerSquash(t *testing.T) {
 	run(wtA, "commit", "-m", "fix Add")
 	blockerHead := run(wtA, "rev-parse", "HEAD")
 
-	// Dependent B stacks on syre/tk-a and adds Sub to the same file.
+	// Dependent B stacks on syre/ia and adds Sub to the same file.
 	wtB := filepath.Join(t.TempDir(), "wt-b")
-	infoB, err := CreateStackedWorktreeAt(ctx, repo, wtB, "main", "syre/tk-b", []string{"syre/tk-a"})
+	infoB, err := CreateStackedWorktreeAt(ctx, repo, wtB, "main", "syre/ib", []string{"syre/ia"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,11 +65,11 @@ func TestMergeBranchStackedRetargetAfterBlockerSquash(t *testing.T) {
 
 	// Deliver A into main via squash-merge (local-only).
 	resA := MergeBranch(ctx, wtA, protocol.GitMergeRequest{
-		SourceBranch:  "syre/tk-a",
+		SourceBranch:  "syre/ia",
 		TargetBranch:  "main",
 		Style:         "squash",
 		CommitMessage: "Fix Add",
-		TaskSID:       "t-a",
+		TaskSID:       "ta",
 	})
 	if !resA.OK || !resA.Merged {
 		t.Fatalf("deliver A failed: %+v", resA)
@@ -77,11 +77,11 @@ func TestMergeBranchStackedRetargetAfterBlockerSquash(t *testing.T) {
 
 	// Deliver B into main with StackBaseSHA = infoB.BaseSHA (retargets B onto main).
 	resB := MergeBranch(ctx, wtB, protocol.GitMergeRequest{
-		SourceBranch:  "syre/tk-b",
+		SourceBranch:  "syre/ib",
 		TargetBranch:  "main",
 		Style:         "squash",
 		CommitMessage: "Add Sub",
-		TaskSID:       "t-b",
+		TaskSID:       "tb",
 		StackBaseSHA:  infoB.BaseSHA,
 	})
 	if !resB.OK || !resB.Merged {

@@ -12,7 +12,7 @@ import { SessionChatComponent } from './session-chat.component';
 
 const sampleChat: ChatSession = {
   id: 'c-1',
-  sid: 'c-abc12',
+  sid: 'cabc12',
   title: 'Adopted chat',
   provider: '',
   backend: 'agent',

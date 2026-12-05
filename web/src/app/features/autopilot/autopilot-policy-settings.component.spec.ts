@@ -75,8 +75,8 @@ describe('AutopilotPolicySettingsComponent', () => {
           provide: FleetStore,
           useValue: {
             projects: signal([
-              { id: 'p-1', sid: 'pr-1', name: 'Syre' },
-              { id: 'p-2', sid: 'pr-2', name: 'KanArtist' },
+              { id: 'p-1', sid: 'pr1', name: 'Syre' },
+              { id: 'p-2', sid: 'pr2', name: 'KanArtist' },
             ]),
           },
         },

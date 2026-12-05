@@ -180,7 +180,7 @@ func TestControllerTokenBudgets(t *testing.T) {
 					}, protocol.JSONOptions)
 					if err := th.st.UpsertWorker(ctx, store.Worker{
 						ID:            fmt.Sprintf("w-%02d", i),
-						SID:           fmt.Sprintf("m-%02d", i),
+						SID:           fmt.Sprintf("m%02d", i),
 						Name:          fmt.Sprintf("node-%02d", i),
 						OS:            osName,
 						Arch:          arch,
@@ -230,7 +230,7 @@ func TestControllerTokenBudgets(t *testing.T) {
 				for i := 1; i <= 10; i++ {
 					if err := th.st.UpsertWorker(ctx, store.Worker{
 						ID:            fmt.Sprintf("w-p%02d", i),
-						SID:           fmt.Sprintf("m-p%02d", i),
+						SID:           fmt.Sprintf("mp%02d", i),
 						Name:          fmt.Sprintf("worker-%02d", i),
 						Status:        "online",
 						Drained:       i <= 4,

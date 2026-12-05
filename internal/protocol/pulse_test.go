@@ -104,12 +104,12 @@ func TestBoardPulseGolden(t *testing.T) {
 				Dispatchable:   1,
 				Running:        1,
 				AwaitingDecision:     1,
-				AwaitingDecisionSIDs: []string{"tk-ka8r5"},
+				AwaitingDecisionSIDs: []string{"ika8r5"},
 				Review:               0,
 				Triggers: []PulseTrigger{
 					{
 						Kind:      PulseTriggerAwaitingDecision,
-						TicketSID: "tk-ka8r5",
+						TicketSID: "ika8r5",
 						Category:  "question",
 						Summary:   "permission: run ls -la",
 					},
@@ -118,8 +118,8 @@ func TestBoardPulseGolden(t *testing.T) {
 			want: strings.Join([]string{
 				"[SYRE PULSE | autopilot on | 14:32]",
 				"Fleet: 2/2 up",
-				"Board: 3 ready (1 dispatchable) · 1 running · 1 awaiting decision (tk-ka8r5) · 0 review",
-				"Trigger: tk-ka8r5 → awaiting decision: permission to run ls -la",
+				"Board: 3 ready (1 dispatchable) · 1 running · 1 awaiting decision (ika8r5) · 0 review",
+				"Trigger: ika8r5 → awaiting decision: permission to run ls -la",
 			}, "\n"),
 		},
 		{
@@ -133,12 +133,12 @@ func TestBoardPulseGolden(t *testing.T) {
 				Dispatchable:   0,
 				Running:        0,
 				AwaitingDecision:     1,
-				AwaitingDecisionSIDs: []string{"tk-ka8r5"},
+				AwaitingDecisionSIDs: []string{"ika8r5"},
 				Review:               0,
 				Triggers: []PulseTrigger{
 					{
 						Kind:      PulseTriggerAwaitingDecision,
-						TicketSID: "tk-ka8r5",
+						TicketSID: "ika8r5",
 						Summary:   "permission: run cd /very/long/path/to/ticket/workdir/demo && ls -la && git status -sb",
 					},
 				},
@@ -146,8 +146,8 @@ func TestBoardPulseGolden(t *testing.T) {
 			want: strings.Join([]string{
 				"[SYRE PULSE | autopilot on | 14:32]",
 				"Fleet: 1/1 up",
-				"Board: 0 ready · 0 running · 1 awaiting decision (tk-ka8r5) · 0 review",
-				"Trigger: tk-ka8r5 → awaiting decision: permission to run cd /very/long/path/to/ticket/workdir/de...",
+				"Board: 0 ready · 0 running · 1 awaiting decision (ika8r5) · 0 review",
+				"Trigger: ika8r5 → awaiting decision: permission to run cd /very/long/path/to/ticket/workdir/de...",
 			}, "\n"),
 		},
 		{

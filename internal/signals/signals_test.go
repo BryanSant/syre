@@ -19,7 +19,7 @@ func TestSendReadAckAndReap(t *testing.T) {
 
 	// Broadcast signal visible to all actors on scope.
 	bSig, err := st.Send(ctx, SendIn{
-		ScopeID: "tk-abc12",
+		ScopeID: "iabc12",
 		Sender:  "agent/a",
 		Kind:    KindFileClaim,
 		Body:    "editing internal/auth/auth.go",
@@ -33,18 +33,18 @@ func TestSendReadAckAndReap(t *testing.T) {
 
 	// Directed signal from agent/a to agent/b.
 	dSig, err := st.Send(ctx, SendIn{
-		ScopeID:   "tk-abc12",
+		ScopeID:   "iabc12",
 		Sender:    "agent/a",
 		Recipient: "agent/b",
 		Kind:      KindReviewNote,
-		Body:      "ready for review on branch syre/tk-abc12",
+		Body:      "ready for review on branch syre/iabc12",
 	})
 	if err != nil {
 		t.Fatalf("Send directed: %v", err)
 	}
 
 	// agent/c sees broadcast only (not directed signal to agent/b).
-	cSigs, nextSeq, err := st.Read(ctx, ReadIn{ScopeID: "tk-abc12", Actor: "agent/c", Ack: true})
+	cSigs, nextSeq, err := st.Read(ctx, ReadIn{ScopeID: "iabc12", Actor: "agent/c", Ack: true})
 	if err != nil {
 		t.Fatalf("Read agent/c: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestSendReadAckAndReap(t *testing.T) {
 	}
 
 	// agent/b sees both and acks only the directed signal.
-	bSigs, nextSeq, err := st.Read(ctx, ReadIn{ScopeID: "tk-abc12", Actor: "agent/b", Ack: true})
+	bSigs, nextSeq, err := st.Read(ctx, ReadIn{ScopeID: "iabc12", Actor: "agent/b", Ack: true})
 	if err != nil {
 		t.Fatalf("Read agent/b: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestSendReadAckAndReap(t *testing.T) {
 	}
 
 	// CloseScope + future reap drops the broadcast too.
-	if err := st.CloseScope(ctx, "tk-abc12", time.Millisecond); err != nil {
+	if err := st.CloseScope(ctx, "iabc12", time.Millisecond); err != nil {
 		t.Fatalf("CloseScope: %v", err)
 	}
 	reaped, err = st.Reap(ctx, time.Now().UTC().Add(time.Second), DefaultAckGrace)
@@ -150,7 +150,7 @@ func TestCorruptedFileRecreated(t *testing.T) {
 	}
 	defer func() { _ = st.Close() }()
 
-	if _, err := st.Send(ctx, SendIn{ScopeID: "tk-1", Sender: "agent/a", Body: "ok"}); err != nil {
+	if _, err := st.Send(ctx, SendIn{ScopeID: "i1", Sender: "agent/a", Body: "ok"}); err != nil {
 		t.Fatalf("Send after recreate: %v", err)
 	}
 }
@@ -164,7 +164,7 @@ func TestBodySizeCap(t *testing.T) {
 	defer func() { _ = st.Close() }()
 
 	_, err = st.Send(ctx, SendIn{
-		ScopeID: "tk-1",
+		ScopeID: "i1",
 		Sender:  "agent/a",
 		Body:    strings.Repeat("x", MaxBodyBytes+1),
 	})

@@ -167,7 +167,7 @@ export interface Veto {
   status: VetoStatus | string;
   /** When it escalates if still unacknowledged. */
   ack_deadline: string;
-  /** "the orchestrator (chat c-…)" */
+  /** "the orchestrator (chat c…)" */
   delivered_to?: string;
   acked_by?: string;
 }

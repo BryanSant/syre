@@ -25,6 +25,8 @@ import {
 } from './questions-logic';
 import { WorkItem } from './work-logic';
 import { WorkStore } from './work.store';
+import { TicketStore } from './ticket.store';
+import { parseSid } from '../routing/sid-links';
 import { displayId } from '../../core/models/ticket-label';
 
 /** How long an answered item's receipt shows before the dialog moves on. */
@@ -65,7 +67,7 @@ export interface DecisionEntry {
   title: string;
   meta: string;
   at: string;
-  /** Short id shown and used as a test hook (q-…, rq-…, o-…, t-…). */
+  /** Short id shown and used as a test hook (q…, rq…, o…, t…). */
   sid: string;
   /** Still pending (answered questions keep their receipt a moment or appear under Decided). */
   pending: boolean;
@@ -231,6 +233,11 @@ function normalizedGroupKey(groupKey: string | undefined): string {
   return groupKey.trim();
 }
 
+/** A ticket reference as people see it: a Syre issue ID upper-case (I7QK3M), else as written. */
+function shownTicketRef(ref: string): string {
+  return parseSid(ref) ? displayId(ref) : ref;
+}
+
 function groupLabelFor(sharedKey: string, entries: readonly DecisionEntry[]): string {
   for (const e of entries) {
     const q = e.question;
@@ -244,9 +251,9 @@ function groupLabelFor(sharedKey: string, entries: readonly DecisionEntry[]): st
       const match = e.question?.refs?.find(
         (r) => r.kind === 'ticket' && normalizeTicketRef(r.ref) === ref && r.title && r.title !== r.ref,
       );
-      if (match) return `${match.ref} ${match.title}`;
+      if (match) return `${shownTicketRef(match.ref)} ${match.title}`;
     }
-    return ref;
+    return shownTicketRef(ref);
   }
   if (sharedKey.startsWith('task:')) {
     return sharedKey.slice('task:'.length);
@@ -256,9 +263,10 @@ function groupLabelFor(sharedKey: string, entries: readonly DecisionEntry[]): st
 
 /**
  * Groups open question cards across sessions when 2+ cards share a group_key or
- * referenced ticket SID (e.g. tk-xxxxx). Single-card items stay ungrouped in place.
+ * referenced ticket (e.g. i7qk3m; `isTicket` says which Syre issue IDs mentioned in text are
+ * real tickets). Single-card items stay ungrouped in place.
  */
-export function groupDecisionEntries(entries: readonly DecisionEntry[]): DecisionListItem[] {
+export function groupDecisionEntries(entries: readonly DecisionEntry[], isTicket: (sid: string) => boolean): DecisionListItem[] {
   const n = entries.length;
   if (n === 0) return [];
 
@@ -287,7 +295,7 @@ export function groupDecisionEntries(entries: readonly DecisionEntry[]): Decisio
       keysByIndex[i] = [];
       continue;
     }
-    const keys = questionGroupKeys(e.question);
+    const keys = questionGroupKeys(e.question, isTicket);
     const gk = e.question.group_key?.trim();
     if (gk && gk.startsWith('chat:') && (chatKeySessions.get(gk)?.size ?? 0) > 1 && !keys.includes(gk)) {
       keys.push(gk);
@@ -412,6 +420,9 @@ export class DecisionsStore {
   private readonly questionsStore = inject(QuestionsStore);
   private readonly control = inject(ControlStore);
   private readonly work = inject(WorkStore);
+  private readonly tickets = inject(TicketStore);
+  /** Whether a Syre issue ID mentioned in a question's text names a known ticket. */
+  private readonly isTicket = (sid: string): boolean => this.tickets.tickets().some((t) => t.sid === sid);
   private readonly fleet = inject(FleetStore);
 
   /** Clock for "blocked 12m" and veto escalation; ticked by views that show it. */
@@ -533,10 +544,10 @@ export class DecisionsStore {
 
   readonly count = computed(() => this.entries().length);
   /** Entries grouped across sessions when 2+ open questions share a group_key or ticket SID. */
-  readonly groupedEntries = computed<DecisionListItem[]>(() => groupDecisionEntries(this.entries()));
+  readonly groupedEntries = computed<DecisionListItem[]>(() => groupDecisionEntries(this.entries(), this.isTicket));
   /** Pending entries with an active auto-approval or auto-decision countdown, grouped across sessions. */
   readonly autoDecidingEntries = computed<DecisionListItem[]>(() =>
-    groupDecisionEntries(this.entries().filter((e) => e.ownership === 'auto_approving' || e.ownership === 'auto_deciding')),
+    groupDecisionEntries(this.entries().filter((e) => e.ownership === 'auto_approving' || e.ownership === 'auto_deciding'), this.isTicket),
   );
   readonly autoDecidingCount = computed(
     () => this.entries().filter((e) => e.ownership === 'auto_approving' || e.ownership === 'auto_deciding').length,
@@ -548,7 +559,7 @@ export class DecisionsStore {
   });
   /** Pending entries waiting strictly on human judgment (manual / hard-stop), grouped across sessions. */
   readonly waitingEntries = computed<DecisionListItem[]>(() =>
-    groupDecisionEntries(this.entries().filter((e) => e.ownership === 'waiting_on_you')),
+    groupDecisionEntries(this.entries().filter((e) => e.ownership === 'waiting_on_you'), this.isTicket),
   );
   readonly waitingCount = computed(() => this.entries().filter((e) => e.ownership === 'waiting_on_you').length);
   /** Recent auto-decided or resolved question receipts, newest first. */

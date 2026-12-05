@@ -1818,8 +1818,7 @@ func matchesTicketQuery(tk store.Ticket, pq parsedTicketQuery, blocked bool, byI
 		}
 	}
 	for _, ancRef := range pq.ancestors {
-		base := store.ParseTicketRefID(ancRef)
-		if !hasAncestorRef(tk, base, byID) {
+		if !hasAncestorRef(tk, ancRef, byID) {
 			return false
 		}
 	}
@@ -1883,7 +1882,7 @@ func sliceContainsFold(list []string, target string) bool {
 	return false
 }
 
-func hasAncestorRef(tk store.Ticket, base string, byID map[string]store.Ticket) bool {
+func hasAncestorRef(tk store.Ticket, ref string, byID map[string]store.Ticket) bool {
 	cur := tk.ParentID
 	seen := map[string]bool{tk.ID: true}
 	for cur != "" && !seen[cur] {
@@ -1892,7 +1891,7 @@ func hasAncestorRef(tk store.Ticket, base string, byID map[string]store.Ticket) 
 		if !ok {
 			return false
 		}
-		if p.ID == base || strings.EqualFold(p.SID, base) || strings.EqualFold(p.DisplayID, base) || (p.ExternalID != "" && strings.EqualFold(p.ExternalID, base)) {
+		if store.TicketMatchesRef(p, ref) {
 			return true
 		}
 		cur = p.ParentID

@@ -74,14 +74,14 @@ const NOW = Date.parse('2026-11-23T15:00:00Z');
 const iso = (ms: number) => new Date(ms).toISOString();
 
 const worker = (id: string, name: string, over: Partial<Worker> = {}): Worker =>
-  ({ id, sid: `m-${id}`, name, host_group: '', os: 'linux', arch: 'amd64', isolation: 'host', permission_mode: 'full_access', agents: ['claude', 'codex'], tags: {}, max_concurrent: 2, status: 'online', last_seen_at: iso(NOW), ...over }) as Worker;
+  ({ id, sid: `m${id}`, name, host_group: '', os: 'linux', arch: 'amd64', isolation: 'host', permission_mode: 'full_access', agents: ['claude', 'codex'], tags: {}, max_concurrent: 2, status: 'online', last_seen_at: iso(NOW), ...over }) as Worker;
 
 const task = (id: string, status: Task['status'], over: Partial<Task> = {}): Task =>
-  ({ id, sid: `t-${id}`, worker_id: 'w1', agent: 'claude', status, prompt: `Do ${id}`, title: `Task ${id}`, workdir: '/src/jk', effective_dir: '', origin: 'orchestrator', project_id: 'p1', created_at: iso(NOW - 3600_000), started_at: iso(NOW - 3000_000), ...over }) as Task;
+  ({ id, sid: `t${id}`, worker_id: 'w1', agent: 'claude', status, prompt: `Do ${id}`, title: `Task ${id}`, workdir: '/src/jk', effective_dir: '', origin: 'orchestrator', project_id: 'p1', created_at: iso(NOW - 3600_000), started_at: iso(NOW - 3000_000), ...over }) as Task;
 
 const act = (task_id: string, state: SessionActivity['state'], over: Partial<SessionActivity> = {}): SessionActivity => ({ task_id, state, since: iso(NOW - 10_000), at: iso(NOW - 5_000), ...over });
 
-const project: Project = { id: 'p1', sid: 'p-1', name: 'JumpKick', headline: 'Adding remote cache capabilities' } as Project;
+const project: Project = { id: 'p1', sid: 'p1', name: 'JumpKick', headline: 'Adding remote cache capabilities' } as Project;
 
 function storyFor(tasks: Task[], acts: SessionActivity[], chats: ChatSession[] = [], workers = [worker('w1', 'desk'), worker('w2', 'mini-pc')], now = NOW) {
   const byKey = Object.fromEntries(acts.map((a) => [a.chat_id ? `chat:${a.chat_id}` : `task:${a.task_id}`, a]));
@@ -339,7 +339,7 @@ describe('pipeline story', () => {
 
   it('keeps a chat listed while its engine is open on its machine', () => {
     const chat = (id: string, updatedAt = iso(NOW - DONE_FADE_MS - 60_000)): ChatSession =>
-      ({ id, sid: `c-${id}`, backend: 'agent', agent: 'claude', worker_id: 'w1', status: 'idle', title: `Chat ${id}`, created_at: iso(NOW - 3600_000), updated_at: updatedAt }) as ChatSession;
+      ({ id, sid: `c${id}`, backend: 'agent', agent: 'claude', worker_id: 'w1', status: 'idle', title: `Chat ${id}`, created_at: iso(NOW - 3600_000), updated_at: updatedAt }) as ChatSession;
     const workers = [worker('w1', 'desk', { metrics: { cpu_percent: 1, mem_used_mb: 1, mem_total_mb: 2, loadavg: 0, open_chats: ['open'] } }), worker('w2', 'mini-pc')];
     const story = storyFor([], [], [chat('open'), chat('closed'), chat('just-closed', iso(NOW - 5_000))], workers);
     const lines = story.flatMap((p) => [...p.inFlight, ...p.done]);
@@ -355,7 +355,7 @@ describe('pipeline story', () => {
     const settlement = 'All 14 unit tests pass and the cache eviction path is verified.';
     const chat: ChatSession = {
       id: 'c1',
-      sid: 'c-1',
+      sid: 'c1',
       backend: 'agent',
       agent: 'claude',
       worker_id: 'w1',
@@ -414,7 +414,7 @@ describe('pipeline story', () => {
   it('skips the 1-minute done hold for freshly started Ready chats and accounts for worker clock skew', () => {
     const readyChat: ChatSession = {
       id: 'c-ready',
-      sid: 'c-r',
+      sid: 'cr',
       backend: 'agent',
       agent: 'claude',
       worker_id: 'w1',
@@ -426,7 +426,7 @@ describe('pipeline story', () => {
     } as ChatSession;
     const skewedChat: ChatSession = {
       id: 'c-skew',
-      sid: 'c-s',
+      sid: 'cs',
       backend: 'agent',
       agent: 'claude',
       worker_id: 'w1',
@@ -571,11 +571,11 @@ describe('fleet machine rows', () => {
     const until = new Date(NOW + 3 * 3600_000);
     const hh = String(until.getHours()).padStart(2, '0');
     const mm = String(until.getMinutes()).padStart(2, '0');
-    const pause: PolicyDirective = { id: '1', sid: 'dr-pause', kind: 'machine.pause', target: 'w1', until: until.toISOString(), created_at: iso(NOW) };
-    const throttle: PolicyDirective = { id: '2', sid: 'dr-thr', kind: 'machine.throttle', target: 'w1', params: { max_concurrency: 1 }, created_at: iso(NOW) };
-    const past: PolicyDirective = { id: '3', sid: 'dr-old', kind: 'machine.drain', target: 'w1', until: iso(NOW - 1000), created_at: iso(NOW) };
-    const ended: PolicyDirective = { id: '4', sid: 'dr-end', kind: 'machine.pause', target: 'w1', ended_at: iso(NOW), created_at: iso(NOW) };
-    const other: PolicyDirective = { id: '5', sid: 'dr-else', kind: 'machine.drain', target: 'w9', created_at: iso(NOW) };
+    const pause: PolicyDirective = { id: '1', sid: 'drpause', kind: 'machine.pause', target: 'w1', until: until.toISOString(), created_at: iso(NOW) };
+    const throttle: PolicyDirective = { id: '2', sid: 'drthr', kind: 'machine.throttle', target: 'w1', params: { max_concurrency: 1 }, created_at: iso(NOW) };
+    const past: PolicyDirective = { id: '3', sid: 'drold', kind: 'machine.drain', target: 'w1', until: iso(NOW - 1000), created_at: iso(NOW) };
+    const ended: PolicyDirective = { id: '4', sid: 'drend', kind: 'machine.pause', target: 'w1', ended_at: iso(NOW), created_at: iso(NOW) };
+    const other: PolicyDirective = { id: '5', sid: 'drelse', kind: 'machine.drain', target: 'w9', created_at: iso(NOW) };
     expect(directiveBadgeText(pause)).toBe(`paused until ${hh}:${mm}`);
     expect(directiveBadgeText(throttle)).toBe('throttled max 1');
     expect(directiveBadgeText({ ...other, kind: 'machine.drain' })).toBe('drained');
@@ -591,11 +591,11 @@ describe('fleet machine rows', () => {
     const hh = String(until.getHours()).padStart(2, '0');
     const mm = String(until.getMinutes()).padStart(2, '0');
     const disable: PolicyDirective = {
-      id: 'p', sid: 'dr-p', kind: 'provider.disable', target: 'codex', until: until.toISOString(),
+      id: 'p', sid: 'drp', kind: 'provider.disable', target: 'codex', until: until.toISOString(),
       params: { fallback: 'claude', scope: 'agent' }, created_at: iso(NOW),
     };
     const acct: PolicyDirective = {
-      id: 'a', sid: 'dr-a', kind: 'provider.disable', target: 'claude2', until: until.toISOString(),
+      id: 'a', sid: 'dra', kind: 'provider.disable', target: 'claude2', until: until.toISOString(),
       params: { scope: 'account', fallback: 'grok' }, created_at: iso(NOW),
     };
     // The day and clock follow the locale, with the day unless it's today (SYR-H7Z9S).
@@ -708,7 +708,7 @@ describe('fleet machine rows', () => {
     const workers = [worker('w1', 'mac', { admission: { state: 'accepting', effective_max: 1 } }), worker('w2', 'desk', { drained: true }), worker('w3', 'wsl', { agents: ['codex'] })];
     const tasks = [task('r', 'running'), task('q', 'queued', { worker_id: '' }), task('p', 'queued', { worker_id: 'w1' })];
     const q = queueReasons(tasks, workers, (t) => t.title ?? '');
-    expect(q.map((e) => e.sid)).toEqual(['t-q', 't-p']);
+    expect(q.map((e) => e.sid)).toEqual(['tq', 'tp']);
     expect(q[0].reasons.map((r) => r.text)).toEqual(['mac FULL (1/1)', 'desk draining', 'wsl ✗ no claude']);
     expect(q[1].reasons.map((r) => r.text)).toEqual(['mac FULL (1/1)']);
   });
@@ -900,7 +900,7 @@ describe('pipeline scoreboard (24h sliding window)', () => {
   it('tracks 24h sliding window counts without double-counting idle sessions in done and suppresses counts-only headlines', () => {
     const idleChat: ChatSession = {
       id: 'c-idle',
-      sid: 'c-idl01',
+      sid: 'cidl01',
       backend: 'agent',
       agent: 'claude',
       worker_id: 'w1',
@@ -912,7 +912,7 @@ describe('pipeline scoreboard (24h sliding window)', () => {
     } as ChatSession;
     const closedRecentChat: ChatSession = {
       id: 'c-closed-recent',
-      sid: 'c-cls01',
+      sid: 'ccls01',
       backend: 'agent',
       agent: 'claude',
       worker_id: 'w1',
@@ -924,7 +924,7 @@ describe('pipeline scoreboard (24h sliding window)', () => {
     } as ChatSession;
     const closedOldChat: ChatSession = {
       id: 'c-closed-old',
-      sid: 'c-old01',
+      sid: 'cold01',
       backend: 'agent',
       agent: 'claude',
       worker_id: 'w1',
@@ -940,7 +940,7 @@ describe('pipeline scoreboard (24h sliding window)', () => {
     const workers = [
       worker('w1', 'desk', { metrics: { cpu_percent: 5, mem_used_mb: 1, mem_total_mb: 2, loadavg: 0, open_chats: ['c-idle'] } }),
     ];
-    const noHeadlineProj: Project = { id: 'p1', sid: 'p-1', name: 'Syre', headline: '' } as Project;
+    const noHeadlineProj: Project = { id: 'p1', sid: 'p1', name: 'Syre', headline: '' } as Project;
     const wById = Object.fromEntries(workers.map((w) => [w.id, w]));
     const chats = [idleChat, closedRecentChat, closedOldChat];
     const tasks = [doneTask20h, doneTask30h];
@@ -1004,8 +1004,9 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
 
   it('renders Up Next items and wires Bump, Hold/Resume, and inline Steer actions', async () => {
     const q1: PipelineQueueItem = {
-      ticket_id: 'tk-1',
-      sid: 'tk-11111',
+      ticket_id: 'ticket-1',
+      sid: 'i11111',
+      slug: 'windows-installer',
       display_id: 'SYR-11111',
       project_id: 'p1',
       project_name: 'JumpKick',
@@ -1021,8 +1022,9 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
       hints: { agent: 'codex', model: 'gpt-5.2', os: 'windows', machine: 'winbox' },
     };
     const q2: PipelineQueueItem = {
-      ticket_id: 'tk-2',
-      sid: 'tk-22222',
+      ticket_id: 'ticket-2',
+      sid: 'i22222',
+      slug: 'cache-timeout',
       display_id: 'SYR-22222',
       project_id: 'p1',
       project_name: 'JumpKick',
@@ -1031,9 +1033,9 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
       priority: 'P2',
       held: true,
       hold_id: 'hold-2',
-      hold_sid: 'h-22222',
+      hold_sid: 'h22222',
       wait_reason: 'held',
-      wait_detail: 'The user held ticket tk-22222',
+      wait_detail: 'The user held ticket i22222',
       predicted_machine: 'daybreak',
       predicted_agent: 'claude',
       predicted_model: 'opus',
@@ -1044,7 +1046,7 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
       reorderPipeline: vi.fn().mockResolvedValue({ ok: true, items: [{ ...q2, queue_rank: 1 }, q1] }),
       createHold: vi.fn().mockResolvedValue({ id: 'hold-1' }),
       releaseHold: vi.fn().mockResolvedValue({ id: 'hold-2' }),
-      steerTicket: vi.fn().mockResolvedValue({ id: 'tk-1' }),
+      steerTicket: vi.fn().mockResolvedValue({ id: 'ticket-1' }),
     };
 
     TestBed.configureTestingModule({
@@ -1086,17 +1088,17 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
     expect(el.querySelector('[data-testid="pipeline-up-next-section"]')).not.toBeNull();
     const rows = el.querySelectorAll('[data-testid="up-next-item"]');
     expect(rows.length).toBe(2);
-    expect(rows[0].querySelector('[data-testid="up-next-sid"]')?.textContent?.trim()).toBe('SYR-11111');
+    expect(rows[0].querySelector('[data-testid="up-next-sid"]')?.textContent?.trim()).toBe('SYR-11111-windows-installer');
     expect(rows[0].querySelector('[data-testid="up-next-requeued"]')).not.toBeNull();
     expect(rows[0].querySelector('[data-testid="up-next-placement"]')?.textContent?.trim()).toBe('winbox · Codex · gpt-5.2');
     expect(rows[0].querySelector('[data-testid="up-next-steering-note"]')?.textContent).toContain('Build and test on Windows');
     expect(rows[1].querySelector('[data-testid="up-next-wait"]')?.textContent?.trim()).toBe('Held');
 
-    // Click Bump on second item -> calls reorderPipeline({ bump_ticket_id: 'tk-2' }).
+    // Click Bump on second item -> calls reorderPipeline({ bump_ticket_id: 'ticket-2' }).
     (rows[1].querySelector('[data-testid="up-next-bump"]') as HTMLButtonElement).click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(apiMock.reorderPipeline).toHaveBeenCalledWith({ bump_ticket_id: 'tk-2' });
+    expect(apiMock.reorderPipeline).toHaveBeenCalledWith({ bump_ticket_id: 'ticket-2' });
 
     // Click Resume on held item -> calls releaseHold('hold-2').
     const updatedRows = el.querySelectorAll('[data-testid="up-next-item"]');
@@ -1104,12 +1106,12 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
     await fixture.whenStable();
     expect(apiMock.releaseHold).toHaveBeenCalledWith('hold-2');
 
-    // Click Hold on unheld item -> calls createHold({ ticket_id: 'tk-1' }).
+    // Click Hold on unheld item -> calls createHold({ ticket_id: 'ticket-1' }).
     const rowsAfterResume = el.querySelectorAll('[data-testid="up-next-item"]');
-    const tk1Row = Array.from(rowsAfterResume).find((r) => r.getAttribute('data-ticket-sid') === 'tk-11111')!;
+    const tk1Row = Array.from(rowsAfterResume).find((r) => r.getAttribute('data-ticket-sid') === 'i11111')!;
     (tk1Row.querySelector('[data-testid="up-next-hold"]') as HTMLButtonElement).click();
     await fixture.whenStable();
-    expect(apiMock.createHold).toHaveBeenCalledWith({ ticket_id: 'tk-1' });
+    expect(apiMock.createHold).toHaveBeenCalledWith({ ticket_id: 'ticket-1' });
 
     // Open Steer inline form and save steering override.
     (tk1Row.querySelector('[data-testid="up-next-steer"]') as HTMLButtonElement).click();
@@ -1123,7 +1125,7 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
     form.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
     expect(apiMock.steerTicket).toHaveBeenCalledWith(
-      'tk-1',
+      'ticket-1',
       expect.objectContaining({
         agent: 'codex',
         model: 'gpt-5.2',

@@ -11,7 +11,7 @@ func TestDecideKeepsTheWindowOnTheHub(t *testing.T) {
 		url  string
 		want Action
 	}{
-		{"http://127.0.0.1:8420/work/t-1", Stay},
+		{"http://127.0.0.1:8420/work/t1", Stay},
 		{"http://127.0.0.1:8420", Stay},
 		{"HTTP://127.0.0.1:8420/pair/ABCD#launch", Stay},
 		{"about:blank", Stay},
@@ -74,8 +74,8 @@ func TestFileDropEvent(t *testing.T) {
 }
 
 func TestParseMessage(t *testing.T) {
-	m, err := ParseMessage(`{"type":"notify","title":"claude needs your input","body":"mac · repo","tag":"session:t-1","url":"/work/t-1"}`)
-	if err != nil || m.Title != "claude needs your input" || m.URL != "/work/t-1" {
+	m, err := ParseMessage(`{"type":"notify","title":"claude needs your input","body":"mac · repo","tag":"session:t1","url":"/work/t1"}`)
+	if err != nil || m.Title != "claude needs your input" || m.URL != "/work/t1" {
 		t.Fatalf("notify: %+v %v", m, err)
 	}
 	for _, bad := range []string{
@@ -134,8 +134,8 @@ func TestScripts(t *testing.T) {
 	if fb := ContextMenuFallbackEvent(); !strings.Contains(fb, `"type":"contextMenuFallback"`) {
 		t.Fatalf("fallback event: %s", fb)
 	}
-	e := EventScript(map[string]any{"type": EvOpen, "url": "/work/t-1'); alert(1); ('"})
-	if !strings.Contains(e, `"url":"/work/t-1'); alert(1); ('"`) || !strings.HasPrefix(e, "window.dispatchEvent(new CustomEvent('syrehost', { detail: {") {
+	e := EventScript(map[string]any{"type": EvOpen, "url": "/work/t1'); alert(1); ('"})
+	if !strings.Contains(e, `"url":"/work/t1'); alert(1); ('"`) || !strings.HasPrefix(e, "window.dispatchEvent(new CustomEvent('syrehost', { detail: {") {
 		t.Fatalf("event: %s", e)
 	}
 }

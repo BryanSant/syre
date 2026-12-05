@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/KanArtist/ka/pkg/kaspec"
@@ -303,9 +304,9 @@ type Ticket struct {
 	Lease        *TicketLease     `json:"lease,omitzero"`
 	CreatedAt    time.Time        `json:"created_at"`
 	UpdatedAt    time.Time        `json:"updated_at"`
-	// DisplayID is what people call the ticket (SYR-0Q9FS): its primary external ref's
-	// ID (KanArtist SYR-A1B23, Jira PLAT-1043), else SID. Read with the ticket, so it is
-	// always the current ref; never stored. URLs, APIs and logs keep ID/SID.
+	// DisplayID is the ID part of the ticket's reference (TicketDisplayID): ExternalID, else
+	// its primary external ref's ID (KanArtist SYR-A1B23, Jira PLAT-1043), else the upper-case
+	// SID (I7QK3M). Computed when the ticket is read; never stored. URLs and APIs keep ID/SID.
 	DisplayID string `json:"display_id,omitempty"`
 	// Ref is the primary external ref: the most recently synced one (then by tracker
 	// and ID). Read with the ticket; ListExternalRefs has them all.
@@ -320,9 +321,6 @@ func TicketDisplayID(t Ticket) string {
 	}
 	if t.Ref != nil && t.Ref.ExternalID != "" {
 		return t.Ref.ExternalID
-	}
-	if t.DisplayID != "" && !strings.EqualFold(t.DisplayID, t.SID) {
-		return t.DisplayID
 	}
 	return strings.ToUpper(t.SID)
 }
@@ -356,6 +354,61 @@ func ParseTicketRefID(ref string) string {
 		return low
 	}
 	return ref
+}
+
+// TicketMatchesRef reports whether ref names t: its UUID, its SID (any case, with or
+// without a trailing "-<slug>", current or stale), its external ID or primary external
+// ref's ID (case-insensitive, with or without a slug), or its canonical TicketRef. It is the
+// in-memory counterpart of Store.GetTicketByRef (web: ticketMatchesId in ticket-label.ts).
+func TicketMatchesRef(t Ticket, ref string) bool {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return false
+	}
+	if ref == t.ID || strings.EqualFold(ref, TicketRef(t)) {
+		return true
+	}
+	if t.SID != "" && ParseTicketRefID(ref) == t.SID {
+		return true
+	}
+	low := strings.ToLower(ref)
+	for _, ext := range []string{t.ExternalID, refExternalID(t)} {
+		if ext == "" {
+			continue
+		}
+		e := strings.ToLower(ext)
+		if low == e || strings.HasPrefix(low, e+"-") {
+			return true
+		}
+	}
+	return false
+}
+
+func refExternalID(t Ticket) string {
+	if t.Ref == nil {
+		return ""
+	}
+	return t.Ref.ExternalID
+}
+
+// NormalizeExternalID trims an external issue ID and validates it: no whitespace, at most
+// 64 characters, and not itself shaped like a Syre issue ID (I7QK3M), which lookups would
+// read as the Syre ID. "" (none) is valid.
+func NormalizeExternalID(ext string) (string, error) {
+	ext = strings.TrimSpace(ext)
+	if ext == "" {
+		return "", nil
+	}
+	if len(ext) > 64 {
+		return "", fmt.Errorf("%w: external_id is longer than 64 characters", ErrInvalidWork)
+	}
+	if strings.ContainsFunc(ext, unicode.IsSpace) {
+		return "", fmt.Errorf("%w: external_id %q must not contain spaces", ErrInvalidWork, ext)
+	}
+	if ids.Valid(ids.Ticket, strings.ToLower(ext)) {
+		return "", fmt.Errorf("%w: external_id %q looks like a Syre issue ID; use the tracker's own ID (e.g. PLAT-1043)", ErrInvalidWork, ext)
+	}
+	return ext, nil
 }
 
 // NormalizeTicketSlug validates an explicit slug via kaspec.NormalizeSlug (1-4 lowercase
@@ -470,7 +523,11 @@ func NormalizeAndValidateTicket(t *Ticket) error {
 		return err
 	}
 	t.Slug = slug
-	t.ExternalID = strings.TrimSpace(t.ExternalID)
+	ext, err := NormalizeExternalID(t.ExternalID)
+	if err != nil {
+		return err
+	}
+	t.ExternalID = ext
 	t.Assignee = strings.TrimSpace(t.Assignee)
 	t.SteeringNote = strings.TrimSpace(t.SteeringNote)
 	if t.QueueRank < 0 {

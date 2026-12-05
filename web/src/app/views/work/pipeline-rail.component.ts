@@ -6,6 +6,7 @@ import { DecisionsStore } from '../../core/state/decisions.store';
 import { TicketStore } from '../../core/state/ticket.store';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { PipelineQueueItem } from '../../core/models/syre.models';
+import { LabeledTicket } from '../../core/models/ticket-label';
 import { WorkItem, countWorkerSlots, startOfToday } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { ActivitySpinnerComponent, LoadAvatarComponent } from '../../shared/activity-spinner.component';
@@ -200,7 +201,7 @@ function loadView(): PipelineView {
                   @let wait = waitBadge(item);
                   <li class="sy-pl-un-item" [class.sy-pl-un-held]="item.held" [attr.data-ticket-sid]="item.sid" data-testid="up-next-item">
                     <div class="sy-pl-un-top">
-                      <sy-ticket-id class="sy-pl-un-sid" [label]="item.ref || item.display_id || item.sid" data-testid="up-next-sid" />
+                      <sy-ticket-id class="sy-pl-un-sid" [ticket]="labeledTicket(item)" data-testid="up-next-sid" />
                       <span class="sy-pl-un-prio font-mono-ide">{{ item.priority }}</span>
                       @if (item.requeued) {
                         <span class="sy-pl-un-pill sy-pl-un-pill-muted" data-testid="up-next-requeued">re-queued</span>
@@ -1085,6 +1086,11 @@ export class PipelineRailComponent {
     } catch {
       // Keep last known queue on transient network errors.
     }
+  }
+
+  /** An Up Next item as a ticket for <sy-ticket-id> (the shared <ID>-<slug> label). */
+  labeledTicket(item: PipelineQueueItem): LabeledTicket {
+    return { sid: item.sid, slug: item.slug, external_id: item.external_id, display_id: item.display_id };
   }
 
   predictedPlacement(item: PipelineQueueItem): string {

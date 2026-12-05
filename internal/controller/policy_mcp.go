@@ -46,7 +46,7 @@ type SetPolicyInput struct {
 	Target      string             `json:"target" jsonschema:"Machine, project, ticket, global, agent name (codex) or account id the directive applies to"`
 	Directive   string             `json:"directive" jsonschema:"machine.pause, machine.throttle, machine.drain, machine.guardrails, provider.disable, autopilot.pause, agent.setup, or end"`
 	Until       string             `json:"until,omitempty" jsonschema:"RFC3339 time the directive lasts until. Omit to leave it open-ended"`
-	ID          string             `json:"id,omitempty" jsonschema:"Directive id or sid (dr-…) when directive is end"`
+	ID          string             `json:"id,omitempty" jsonschema:"Directive id or sid (dr…) when directive is end"`
 	Reason      string             `json:"reason,omitempty" jsonschema:"Why this policy change"`
 	Constraints *PolicyConstraints `json:"constraints,omitempty" jsonschema:"Kind-specific fields: fallback, scope, max_concurrency, cpu_ceiling_pct, heavy_ok, suspend_running, guardrails"`
 }

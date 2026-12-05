@@ -648,10 +648,10 @@ func (c *ContainerSpec) IsZero() bool {
 
 type TaskStartPayload struct {
 	TaskID string `json:"task_id"`
-	// SID is the task's short user-facing ID (t-…); the worker names the task's git
+	// SID is the task's short user-facing ID (t…); the worker names the task's git
 	// worktree directory after it (.syre-worktrees/<sid>). The protocol keys on TaskID.
 	SID string `json:"sid,omitempty"`
-	// TicketSID is the owning ticket's short ID (SYR-… / k-…) when this task works a
+	// TicketSID is the owning ticket's short ID (i7qk3m) when this task works a
 	// ticket with repo bindings; worktrees are provisioned at <workdir root>/.syre/tickets/<ticket_sid>/<repo_name>.
 	TicketSID   string            `json:"ticket_sid,omitempty"`
 	Bindings    []TaskRepoBinding `json:"bindings,omitempty"`

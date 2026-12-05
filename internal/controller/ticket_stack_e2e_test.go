@@ -168,7 +168,7 @@ func TestTicketStackingEndToEndWithMockEngine(t *testing.T) {
 	if len(tasksB[0].Worktrees) != 1 || tasksB[0].Worktrees[0].BaseSHA != headA {
 		t.Fatalf("expected B task worktree BaseSHA=%q, got %+v", headA, tasksB[0].Worktrees)
 	}
-	wantStackLine := "app: stacked on " + tkA.SID + " (syre/" + tkA.SID + ")"
+	wantStackLine := "app: stacked on " + store.TicketRef(tkA) + " (syre/" + tkA.SID + ")"
 	if !strings.Contains(tasksB[0].Prompt, wantStackLine) {
 		t.Fatalf("expected B prompt to contain %q, got:\n%s", wantStackLine, tasksB[0].Prompt)
 	}
@@ -191,7 +191,7 @@ func TestTicketStackConflictMovesToAwaitingDecisionWithDigestQuestion(t *testing
 		}
 	}
 	// Create two conflicting blocker branches on origin.
-	gitRun("checkout", "-b", "syre/tk-c1")
+	gitRun("checkout", "-b", "syre/ic1")
 	if err := os.WriteFile(filepath.Join(repoOrigin, "README.md"), []byte("version from c1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestTicketStackConflictMovesToAwaitingDecisionWithDigestQuestion(t *testing
 	gitRun("commit", "-m", "c1 edit")
 
 	gitRun("checkout", "main")
-	gitRun("checkout", "-b", "syre/tk-c2")
+	gitRun("checkout", "-b", "syre/ic2")
 	if err := os.WriteFile(filepath.Join(repoOrigin, "README.md"), []byte("version from c2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -267,8 +267,8 @@ func TestTicketStackConflictMovesToAwaitingDecisionWithDigestQuestion(t *testing
 		return tk
 	}
 
-	c1 := mkDoneBlocker("tk-c1", "syre/tk-c1")
-	c2 := mkDoneBlocker("tk-c2", "syre/tk-c2")
+	c1 := mkDoneBlocker("ic1", "syre/ic1")
+	c2 := mkDoneBlocker("ic2", "syre/ic2")
 
 	dep, err := cs.st.CreateTicket(ctx, store.Ticket{
 		ProjectID: proj.ID,

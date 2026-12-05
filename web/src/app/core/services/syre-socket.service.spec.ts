@@ -228,7 +228,7 @@ describe('SyreSocketService', () => {
         kind: 'ticket',
         ticket: {
           id: 'a',
-          sid: 't-a',
+          sid: 'ta',
           project_id: 'p',
           kind: 'feature',
           title: 'Schema',
@@ -240,7 +240,7 @@ describe('SyreSocketService', () => {
           updated_at: '',
         },
       });
-      expect(tickets.bySid('t-a')?.title).toBe('Schema');
+      expect(tickets.bySid('ta')?.title).toBe('Schema');
       ws.receiveJSON('fleet.update', {
         kind: 'ticket_edge',
         ticket_edge: { ticket_id: 'b', blocked_by_id: 'a', created_at: '' },
@@ -258,7 +258,7 @@ describe('SyreSocketService', () => {
       });
       expect(tickets.edges()).toEqual([]);
       ws.receiveJSON('fleet.update', { kind: 'ticket_deleted', deleted_id: 'a' });
-      expect(tickets.bySid('t-a')).toBeUndefined();
+      expect(tickets.bySid('ta')).toBeUndefined();
     });
   });
 

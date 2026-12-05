@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { Project, Task, Ticket, TicketEdge } from '../../core/models/syre.models';
 import { WorkItem } from '../../core/state/work-logic';
 import { BoardInputs, buildTicketBoard, columnForStatus, defaultLaneBy, descendantWorkTickets, digestLineFromJSON, isRollupBlocked, rollupOf, unfinishedBlockers } from './board-logic';
+import { deriveSlugPreview } from '../../core/models/ticket-label';
 
-const project = (id: string, name: string): Project => ({ id, sid: `p-${id}`, name, is_default: false, created_at: '' });
+const project = (id: string, name: string): Project => ({ id, sid: `p${id}`, name, is_default: false, created_at: '' });
 
 function ticket(partial: Partial<Ticket> & Pick<Ticket, 'id' | 'title'>): Ticket {
   return {
     sid: partial.sid ?? partial.id,
+    slug: deriveSlugPreview(partial.title),
     project_id: 'proj',
     kind: 'feature',
     body: '',
@@ -105,7 +107,7 @@ describe('column mapping', () => {
       ticket({ id: 'a', title: 'Pay', parent_id: 'epic', status: 'running' }),
     ];
     const linked = adHoc({ id: 'task-a', title: 'Linked', task: { id: 'task-a', ticket_id: 'a' } as Task });
-    const free = adHoc({ id: 'task-b', sid: 't-free', title: 'Scratch' });
+    const free = adHoc({ id: 'task-b', sid: 'tfree', title: 'Scratch' });
     const b = board({ tickets, adHoc: [linked, free], laneBy: 'project' });
     const ids = b.lanes.flatMap((l) => Object.values(l.cells).flat().map((c) => c.id));
     expect(ids).toContain('a');
@@ -117,18 +119,18 @@ describe('column mapping', () => {
 });
 
 describe('blocked detection', () => {
-  const a = ticket({ id: 'a', sid: 'tk-a', title: 'A', status: 'ready' });
-  const b = ticket({ id: 'b', sid: 'tk-b', title: 'B', status: 'ready' });
+  const a = ticket({ id: 'a', sid: 'ia', title: 'A', status: 'ready' });
+  const b = ticket({ id: 'b', sid: 'ib', title: 'B', status: 'ready' });
   const byId = { a, b };
 
   it('treats a ready ticket as blocked until every blocker is done', () => {
     const edges = [edge('b', 'a')];
-    expect(unfinishedBlockers('b', edges, byId).map((x) => x.sid)).toEqual(['tk-a']);
+    expect(unfinishedBlockers('b', edges, byId).map((x) => x.sid)).toEqual(['ia']);
     expect(isRollupBlocked(b, edges, byId)).toBe(true);
     const queued = board({ tickets: [a, b], edges, laneBy: 'project' }).lanes.find((l) => l.key === 'p:proj')!.cells.queued;
     const card = queued.find((c) => c.id === 'b')!;
     expect(card.blocked).toBe(true);
-    expect(card.blockers.map((x) => x.sid)).toEqual(['tk-a']);
+    expect(card.blockers.map((x) => x.sid)).toEqual(['ia']);
     expect(queued.find((c) => c.id === 'a')!.blocked).toBe(false);
   });
 

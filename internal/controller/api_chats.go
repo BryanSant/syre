@@ -610,7 +610,7 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 			})
 			mcp.AddTool(srv, &mcp.Tool{
 				Name:        "escalate_to_human",
-				Description: "Escalate a delegated question back to the user when uncertain instead of guessing. Give question_id (q-…) and reason.",
+				Description: "Escalate a delegated question back to the user when uncertain instead of guessing. Give question_id (q…) and reason.",
 			}, func(ctx context.Context, _ *mcp.CallToolRequest, in escalateQuestionInput) (*mcp.CallToolResult, any, error) {
 				res, err := h.escalateDelegated(ctx, chatID, in)
 				if err != nil {

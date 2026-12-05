@@ -33,9 +33,9 @@ const BASE_NOW = Date.parse('2026-12-02T12:00:00Z');
 
 function makeQuestion(over: Partial<QuestionView> & { id: string }): QuestionView {
   return {
-    sid: `q-${over.id}`,
+    sid: `q${over.id}`,
     chat_id: 'c1',
-    chat_sid: 'c-1',
+    chat_sid: 'c1',
     chat_title: 'Fix auth flow',
     machine_name: 'mac-mini',
     agent: 'claude',
