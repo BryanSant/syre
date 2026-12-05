@@ -13,8 +13,8 @@ import (
 type Priority int
 
 const (
-	// PriorityTicket is autonomous ticket work: requeued elsewhere when shed.
-	PriorityTicket Priority = iota
+	// PriorityIssue is autonomous issue work: requeued elsewhere when shed.
+	PriorityIssue Priority = iota
 	// PriorityTask is a dispatched agent task.
 	PriorityTask
 	// PriorityInteractive is work a person is driving (a user chat). It is shed
@@ -130,7 +130,7 @@ type LaunchSpec struct {
 	Owner    string
 	Kind     string // "task", "chat", "verify": for logs and evidence
 	Priority Priority
-	// Headless marks unattended work (ticket runs). Windows adds UI restrictions.
+	// Headless marks unattended work (issue runs). Windows adds UI restrictions.
 	Headless bool
 	// Container is set when Binary runs the session's agent in a container
 	// (hermetic_container): the container's processes count as this session, are shed

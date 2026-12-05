@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { MachineLoad, MetricSeries, ProcessLoad, SessionLoad, Worker } from '../core/models/syre.models';
 import { ApiClientService } from '../core/services/api-client.service';
 import { FleetStore } from '../core/state/fleet.store';
-import { displayId } from '../core/models/ticket-label';
+import { displayId } from '../core/models/issue-label';
 
 /** History ranges (GET /api/metrics). */
 export const METRIC_RANGES = ['1h', '12h', '24h', '3d', '1w'] as const;
@@ -348,7 +348,7 @@ export class MachineResourcesComponent {
   sessionLabel(s: SessionLoad): string {
     if (s.task_id) {
       const t = this.fleet.tasksById()[s.task_id];
-      return t?.title || t?.ticket_title || displayId(t?.sid) || s.task_id;
+      return t?.title || t?.issue_title || displayId(t?.sid) || s.task_id;
     }
     if (s.chat_id) return `Chat ${s.chat_id.slice(0, 8)}`;
     return `Observed ${s.external_id?.slice(0, 8) ?? ''}`;

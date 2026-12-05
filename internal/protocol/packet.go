@@ -11,7 +11,7 @@ import (
 // PacketMaxTokens is the hard token budget for DispatchPacket.Text() (docs/design/autopilot.md).
 const PacketMaxTokens = tokenbudget.Packet
 
-// DispatchPacketRepo describes one repo worktree bound to a ticket.
+// DispatchPacketRepo describes one repo worktree bound to an issue.
 type DispatchPacketRepo struct {
 	Name   string `json:"name"`
 	Path   string `json:"path,omitempty"`
@@ -20,7 +20,7 @@ type DispatchPacketRepo struct {
 
 // DispatchPacket is the compact work packet compiled by the hub for a worker session.
 type DispatchPacket struct {
-	TicketRef    string               `json:"ticket_ref"` // the ticket as people and agents know it: <ID>-<slug>
+	IssueRef     string               `json:"issue_ref"` // the issue as people and agents know it: <ID>-<slug>
 	Project      string               `json:"project,omitempty"`
 	Repos        []DispatchPacketRepo `json:"repos,omitempty"`
 	Stacked      []string             `json:"stacked,omitempty"`
@@ -129,8 +129,8 @@ func (p DispatchPacket) renderText() string {
 		b.WriteString(s)
 	}
 
-	if p.TicketRef != "" {
-		writeLine("ticket: " + p.TicketRef)
+	if p.IssueRef != "" {
+		writeLine("issue: " + p.IssueRef)
 	}
 	if p.Project != "" {
 		writeLine("project: " + p.Project)

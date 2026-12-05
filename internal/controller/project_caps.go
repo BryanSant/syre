@@ -8,8 +8,8 @@ import (
 )
 
 // Per-project concurrency caps (SYR-WZGZ6): a project with MaxConcurrent > 0 runs at most
-// that many of its tasks and ticket runs at once across the fleet. Extra work waits in
-// the queue (FIFO, by priority for tickets); nothing running is preempted. A person
+// that many of its tasks and issue runs at once across the fleet. Extra work waits in
+// the queue (FIFO, by priority for issues); nothing running is preempted. A person
 // starting work by hand is not held back.
 
 // projectCaps is a pass's view of the capped projects: their cap and live work.

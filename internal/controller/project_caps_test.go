@@ -97,41 +97,41 @@ func TestProjectCapHoldsQueuedAndAutomaticWork(t *testing.T) {
 	waitFor(t, 3*time.Second, "queued work placed after the cap was lifted", func() bool { return placed("c-1", "c-2", "c-3") == 3 })
 }
 
-func TestProjectCapHoldsTicketRuns(t *testing.T) {
+func TestProjectCapHoldsIssueRuns(t *testing.T) {
 	t.Parallel()
 	cs, _ := scopeTestFleet(t)
 	cs.markChatCapable(t)
 	ctx := context.Background()
-	proj := cappedProject(t, cs.st, "Tickets", 1)
+	proj := cappedProject(t, cs.st, "Issues", 1)
 	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: "api", RemoteURL: "https://github.com/acme/api.git", DefaultBranch: "main"}); err != nil {
 		t.Fatal(err)
 	}
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)
-	var tickets []store.Ticket
+	var issues []store.Issue
 	for i := 0; i < 3; i++ {
-		tk, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "T", Status: store.TicketStatusReady, Hints: store.TicketHints{Agent: "mock"}})
+		tk, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "T", Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock"}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		_ = cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repos[0].ID, TargetBranch: "feat/x"})
-		tickets = append(tickets, tk)
+		_ = cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repos[0].ID, TargetBranch: "feat/x"})
+		issues = append(issues, tk)
 	}
 	if _, err := cs.h.SetProjectAutopilot(ctx, proj.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	running := func() int {
 		n := 0
-		for _, tk := range tickets {
-			if cur, _ := cs.st.GetTicket(ctx, tk.ID); cur.Status == store.TicketStatusRunning {
+		for _, tk := range issues {
+			if cur, _ := cs.st.GetIssue(ctx, tk.ID); cur.Status == store.IssueStatusRunning {
 				n++
 			}
 		}
 		return n
 	}
-	waitFor(t, 3*time.Second, "one ticket running", func() bool { return running() == 1 })
+	waitFor(t, 3*time.Second, "one issue running", func() bool { return running() == 1 })
 	cs.h.SchedulePending(ctx)
 	time.Sleep(200 * time.Millisecond)
 	if n := running(); n != 1 {
-		t.Fatalf("%d tickets running, cap 1", n)
+		t.Fatalf("%d issues running, cap 1", n)
 	}
 }

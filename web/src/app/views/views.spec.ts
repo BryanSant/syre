@@ -355,13 +355,13 @@ describe('work items (work-logic)', () => {
     expect(by['r'].observedClient).toBeUndefined(); // only observed sessions carry it
   });
 
-  it('orders task title and GOAL as title -> prompt -> ticket -> project name, never agent name', () => {
+  it('orders task title and GOAL as title -> prompt -> issue -> project name, never agent name', () => {
     const items = buildWorkItems(
       inputs({
         tasks: [
           task('obs-titled', 'running', { origin: 'external', agent: 'claude', prompt: '', title: 'Run the demo unit tests' }),
           task('obs-prompt', 'running', { origin: 'external', agent: 'copilot', prompt: 'Fix the flaky test\nmore details', title: '' }),
-          task('obs-ticket', 'running', { origin: 'external', agent: 'grok', prompt: '', title: '', ticket_title: 'Add dark mode' }),
+          task('obs-issue', 'running', { origin: 'external', agent: 'grok', prompt: '', title: '', issue_title: 'Add dark mode' }),
           task('obs-bare', 'running', { origin: 'external', agent: 'claude', prompt: '', title: '', workdir: '/src/syre' }),
           task('obs-done', 'completed', { origin: 'external', agent: 'claude', prompt: '', title: 'Fix login', summary: '' }),
           task('obs-done-sum', 'completed', { origin: 'external', agent: 'claude', prompt: '', title: 'Fix login', summary: 'All 42 tests pass' }),
@@ -371,7 +371,7 @@ describe('work items (work-logic)', () => {
     const by = Object.fromEntries(items.map((i) => [i.id, i]));
     expect(by['obs-titled']).toMatchObject({ title: 'Run the demo unit tests', goal: 'Run the demo unit tests' });
     expect(by['obs-prompt']).toMatchObject({ title: 'Fix the flaky test', goal: 'Fix the flaky test' });
-    expect(by['obs-ticket']).toMatchObject({ title: 'Add dark mode', goal: 'Add dark mode' });
+    expect(by['obs-issue']).toMatchObject({ title: 'Add dark mode', goal: 'Add dark mode' });
     expect(by['obs-bare']).toMatchObject({ title: 'Ad-hoc', goal: 'Ad-hoc' });
     expect(by['obs-bare'].title).not.toContain('claude');
     expect(by['obs-bare'].goal).not.toContain('claude');

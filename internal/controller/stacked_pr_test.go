@@ -32,20 +32,20 @@ func TestStackedPROpensOnBlockerBranchAndRetargetsAfterMerge(t *testing.T) {
 	}
 	repos, _ := e.th.st.ListRepos(ctx, proj.ID)
 	repo := repos[0]
-	mk := func(title string) store.Ticket {
-		tk, err := e.th.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: title, Status: store.TicketStatusReview})
+	mk := func(title string) store.Issue {
+		tk, err := e.th.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: title, Status: store.IssueStatusReview})
 		if err != nil {
 			t.Fatal(err)
 		}
-		_ = e.th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID, TargetBranch: "syre/" + tk.SID})
+		_ = e.th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID, TargetBranch: "syre/" + tk.SID})
 		return tk
 	}
 	a, b := mk("Blocker"), mk("Dependent")
-	if err := e.th.st.AddTicketEdge(ctx, b.ID, a.ID); err != nil {
+	if err := e.th.st.AddIssueEdge(ctx, b.ID, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	mkTask := func(id string, tk store.Ticket) {
-		_ = e.th.st.CreateTask(ctx, store.Task{ID: id, WorkerID: "w1", Agent: "mock", ProjectID: proj.ID, RepoID: repo.ID, TicketID: tk.ID,
+	mkTask := func(id string, tk store.Issue) {
+		_ = e.th.st.CreateTask(ctx, store.Task{ID: id, WorkerID: "w1", Agent: "mock", ProjectID: proj.ID, RepoID: repo.ID, IssueID: tk.ID,
 			Workdir: "/r/" + id, Branch: "syre/" + tk.SID, Title: tk.Title, Prompt: tk.Title, Status: protocol.TaskStatusCompleted})
 		_ = e.th.st.UpdateTaskWorktrees(ctx, id, []store.TaskWorktree{{RepoName: "app", WorktreePath: "/r/" + id, Branch: "syre/" + tk.SID, BaseSHA: "base-" + id}})
 	}

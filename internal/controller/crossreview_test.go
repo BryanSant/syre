@@ -31,7 +31,7 @@ func TestParseReviewVerdict(t *testing.T) {
 }
 
 // With cross_review on, a passing run goes to a reviewer; changes requested go back to
-// the author, and the second review approves, so the ticket ends in review.
+// the author, and the second review approves, so the issue ends in review.
 func TestCrossReviewChangesThenApproveEndToEnd(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -42,7 +42,7 @@ func TestCrossReviewChangesThenApproveEndToEnd(t *testing.T) {
 	workdirRoot := t.TempDir()
 	repoOrigin := filepath.Join(t.TempDir(), "app-origin")
 	initTestGitRepo(t, repoOrigin, "main")
-	_, stop := startTicketTestDaemon(t, cs, workdirRoot)
+	_, stop := startIssueTestDaemon(t, cs, workdirRoot)
 	defer stop()
 
 	on := true
@@ -55,32 +55,32 @@ func TestCrossReviewChangesThenApproveEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Reviewed change mock_review_changes",
-		Status: store.TicketStatusReady, Hints: store.TicketHints{Agent: "mock"},
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Reviewed change mock_review_changes",
+		Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock"},
 		Acceptance: []store.AcceptanceItem{{Text: "The reviewer's marker file exists"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repos[0].ID, BaseBranch: "main", TargetBranch: "feat/reviewed"}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repos[0].ID, BaseBranch: "main", TargetBranch: "feat/reviewed"}); err != nil {
 		t.Fatal(err)
 	}
 	cs.h.SchedulePending(ctx)
 
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		cur, _ := cs.st.GetTicket(ctx, tk.ID)
-		if cur.Status == store.TicketStatusReview {
+		cur, _ := cs.st.GetIssue(ctx, tk.ID)
+		if cur.Status == store.IssueStatusReview {
 			break
 		}
 		if time.Now().After(deadline) {
-			comments, _ := cs.st.ListTicketComments(ctx, tk.ID)
-			t.Fatalf("ticket status %s, want review; comments: %+v", cur.Status, comments)
+			comments, _ := cs.st.ListIssueComments(ctx, tk.ID)
+			t.Fatalf("issue status %s, want review; comments: %+v", cur.Status, comments)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	comments, _ := cs.st.ListTicketComments(ctx, tk.ID)
+	comments, _ := cs.st.ListIssueComments(ctx, tk.ID)
 	var verdicts []string
 	for _, c := range comments {
 		if strings.HasPrefix(c.Author, "review:") {

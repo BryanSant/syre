@@ -44,8 +44,8 @@ type SettingsUpdate struct {
 	// Global delivery defaults (SYR-H50YW).
 	DefaultDeliveryMode *string `json:"default_delivery_mode"`
 	DefaultMergeStyle   *string `json:"default_merge_style"`
-	// TicketLeaseTTLSeconds is the duration of a ticket lease in seconds (default 600 = 10m).
-	TicketLeaseTTLSeconds *int `json:"ticket_lease_ttl_seconds"`
+	// IssueLeaseTTLSeconds is the duration of an issue lease in seconds (default 600 = 10m).
+	IssueLeaseTTLSeconds *int `json:"issue_lease_ttl_seconds"`
 	// VerifyTimeoutSeconds is the verification command timeout in seconds (default 1200 = 20m).
 	VerifyTimeoutSeconds *int `json:"verify_timeout_seconds"`
 	// PulseDebounceSeconds is the board pulse batching window in seconds (default 20s).
@@ -58,7 +58,7 @@ type SettingsUpdate struct {
 	// set over REST only (no MCP tool changes settings, and MCP credentials never reach
 	// REST), so an agent cannot turn on its own approvals.
 	OverrideSelfApprove *bool `json:"override_self_approve"`
-	// RetryLimit is how many times a ticket run that failed for a retryable reason
+	// RetryLimit is how many times an issue run that failed for a retryable reason
 	// (oom, disk_full, timeout, usage or rate limit) runs again (0-10; SYR-DNFEV).
 	RetryLimit *int `json:"retry_limit"`
 	// OrchestratorWorkerID is the machine new Orchestrator chats run on ("" = the hub's own
@@ -71,9 +71,9 @@ type SettingsUpdate struct {
 	// a project's own template wins; SYR-3XZER).
 	BranchTemplate *string `json:"branch_template"`
 	// DispatchUnit is the fleet's default scheduling granularity:
-	// "initiative" | "epic" (default) | "ticket" (SYR-RMP1P).
+	// "initiative" | "epic" (default) | "issue" (SYR-RMP1P).
 	DispatchUnit *string `json:"dispatch_unit"`
-	// EpicAffinity enables keeping sibling tickets of an epic on the same machine
+	// EpicAffinity enables keeping sibling issues of an epic on the same machine
 	// when capacity allows (default true; SYR-RMP1P).
 	EpicAffinity *bool `json:"epic_affinity"`
 	// RoutingPolicy configures fleet-default per-stage model/subscription routing
@@ -206,11 +206,11 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 		}
 		updates[mergeStyleSetting] = v
 	}
-	if u.TicketLeaseTTLSeconds != nil {
-		if *u.TicketLeaseTTLSeconds < minTicketLeaseTTLSeconds || *u.TicketLeaseTTLSeconds > maxTicketLeaseTTLSeconds {
-			return errInvalidSettings{fmt.Errorf("%s must be between %d and %d", ticketLeaseTTLSetting, minTicketLeaseTTLSeconds, maxTicketLeaseTTLSeconds)}
+	if u.IssueLeaseTTLSeconds != nil {
+		if *u.IssueLeaseTTLSeconds < minIssueLeaseTTLSeconds || *u.IssueLeaseTTLSeconds > maxIssueLeaseTTLSeconds {
+			return errInvalidSettings{fmt.Errorf("%s must be between %d and %d", issueLeaseTTLSetting, minIssueLeaseTTLSeconds, maxIssueLeaseTTLSeconds)}
 		}
-		updates[ticketLeaseTTLSetting] = strconv.Itoa(*u.TicketLeaseTTLSeconds)
+		updates[issueLeaseTTLSetting] = strconv.Itoa(*u.IssueLeaseTTLSeconds)
 	}
 	if u.VerifyTimeoutSeconds != nil {
 		if *u.VerifyTimeoutSeconds < minVerifyTimeoutSeconds || *u.VerifyTimeoutSeconds > maxVerifyTimeoutSeconds {
@@ -307,7 +307,7 @@ const fleetSettingAction = "settings_update"
 func fleetDispatchUnitValue(unit string) (string, error) {
 	v := store.NormalizeDispatchUnit(unit)
 	if !store.ValidDispatchUnit(v) {
-		return "", errInvalidSettings{fmt.Errorf("invalid dispatch_unit %q: must be initiative, epic, or ticket", unit)}
+		return "", errInvalidSettings{fmt.Errorf("invalid dispatch_unit %q: must be initiative, epic, or issue", unit)}
 	}
 	return v, nil
 }

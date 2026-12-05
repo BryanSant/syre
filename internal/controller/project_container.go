@@ -11,7 +11,7 @@ import (
 )
 
 // A project opts into hermetic_container by naming an image or a Containerfile
-// (SYR-4HJ5Q): its tasks and ticket chats then run in a container on a Linux machine
+// (SYR-4HJ5Q): its tasks and issue chats then run in a container on a Linux machine
 // with a container runtime, the host's agent and login mounted in. Projects that name
 // neither are untouched.
 
@@ -56,12 +56,12 @@ func (h *Hub) projectContainerSpec(ctx context.Context, projectID string) *proto
 	return projectContainer(p)
 }
 
-// ticketContainerSpec is the container spec of a ticket's project.
-func (h *Hub) ticketContainerSpec(ctx context.Context, ticketID string) *protocol.ContainerSpec {
-	if strings.TrimSpace(ticketID) == "" {
+// issueContainerSpec is the container spec of an issue's project.
+func (h *Hub) issueContainerSpec(ctx context.Context, issueID string) *protocol.ContainerSpec {
+	if strings.TrimSpace(issueID) == "" {
 		return nil
 	}
-	t, err := h.store.GetTicket(ctx, ticketID)
+	t, err := h.store.GetIssue(ctx, issueID)
 	if err != nil {
 		return nil
 	}

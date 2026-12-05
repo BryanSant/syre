@@ -104,7 +104,7 @@ type blockLog struct {
 	pending []store.PolicyBlock
 }
 
-// noteBlock counts that rule kept subject (a task, ticket or chat; "" for a whole
+// noteBlock counts that rule kept subject (a task, issue or chat; "" for a whole
 // placement pass) off workerID, at most once per hour.
 func (h *Hub) noteBlock(workerID, rule, subject, msg string) {
 	now := time.Now().UTC()

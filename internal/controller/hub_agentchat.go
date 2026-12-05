@@ -122,7 +122,7 @@ type agentChatRT struct {
 	mcp           http.Handler
 	mcpSrv        *mcp.Server
 	mcpFleet      bool
-	mcpTicketID   string
+	mcpIssueID    string
 	mcpProfileKey string
 	asks          map[string]*pendingAsk
 	// followUps are messages for the agent queued while it was mid-turn (Fleet's "Ask
@@ -207,8 +207,8 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 	if ok && out.Kind == protocol.EventTurnEnd && cs.QuestionID == "" {
 		h.detectAndCreateProseQuestion(ctx, cs, out)
 	}
-	if ok && cs.TicketID != "" && cs.QuestionID == "" {
-		h.syncTicketFromChatEvent(ctx, cs, out)
+	if ok && cs.IssueID != "" && cs.QuestionID == "" {
+		h.syncIssueFromChatEvent(ctx, cs, out)
 	} else if ok && cs.TaskID != "" && cs.QuestionID == "" {
 		h.syncTaskFromChatEvent(ctx, cs, out)
 	}
@@ -220,10 +220,10 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 	return out, ok
 }
 
-// syncTaskFromChatEvent keeps a non-ticket Orchestrator-dispatched Task row in sync with its
+// syncTaskFromChatEvent keeps a non-issue Orchestrator-dispatched Task row in sync with its
 // backing ChatSession so GetTaskResult/WaitForTask and Live Work reflect turn completion.
 func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent) {
-	if cs.TaskID == "" || cs.TicketID != "" || cs.QuestionID != "" {
+	if cs.TaskID == "" || cs.IssueID != "" || cs.QuestionID != "" {
 		return
 	}
 	t, err := h.store.GetTask(ctx, cs.TaskID)
@@ -324,8 +324,8 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	}
 	ev.ChatID = chatID
 	ev.Seq = rt.seq + 1
-	if ev.Digest != nil && cs.TicketID != "" {
-		if tk, err := h.store.GetTicket(ctx, cs.TicketID); err == nil && tk.Attempt > 0 {
+	if ev.Digest != nil && cs.IssueID != "" {
+		if tk, err := h.store.GetIssue(ctx, cs.IssueID); err == nil && tk.Attempt > 0 {
 			d := *ev.Digest
 			d.Attempt = tk.Attempt
 			ev.Digest = &d
@@ -639,7 +639,7 @@ func (h *Hub) failInterruptedChats(ctx context.Context, wc *workerConn) {
 	for _, cs := range sessions {
 		// A starting chat has not had a turn on any daemon yet: sendAgentChat marks the
 		// chat active on its connection and sets it working right after the open goes out.
-		// One the scheduler is still opening (ticket runs, cross-reviews) while this
+		// One the scheduler is still opening (issue runs, cross-reviews) while this
 		// machine replays its spool is new work, not an interrupted turn (SYR-DZBS6).
 		switch cs.Status {
 		case protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision:
@@ -937,7 +937,7 @@ func (h *Hub) resolveChatTarget(ctx context.Context, cs *store.ChatSession) {
 	if note, blocked := h.retargetChat(ctx, cs); blocked != "" {
 		return
 	} else if note != "" {
-		h.noteProviderSubstitution(ctx, cs.TaskID, cs.TicketID, note)
+		h.noteProviderSubstitution(ctx, cs.TaskID, cs.IssueID, note)
 	}
 	h.applyChatStageRouting(ctx, cs)
 	if cs.WorkerID == "" {
@@ -1073,7 +1073,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 	}
 	open.CredentialLease = lease
 	open.AccountID = lease.ProfileID
-	if setup, sErr := h.ResolveAgentSetup(ctx, cs.TicketID, cs.ProjectID, cs.WorkerID, nil); sErr == nil && setup != nil {
+	if setup, sErr := h.ResolveAgentSetup(ctx, cs.IssueID, cs.ProjectID, cs.WorkerID, nil); sErr == nil && setup != nil {
 		open.AgentSetup = setup
 	}
 	var workerPermMode store.PermissionMode
@@ -1081,24 +1081,24 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		open.UseGitBash = w.AgentsUseGitBash
 		workerPermMode = w.PermissionMode
 	}
-	if cs.TicketID == "" && cs.QuestionID == "" && cs.TaskID != "" {
+	if cs.IssueID == "" && cs.QuestionID == "" && cs.TaskID != "" {
 		// An ad-hoc dispatch for a project repo starts in its own worktree of that repo.
 		if t, err := h.store.GetTask(ctx, cs.TaskID); err == nil {
 			open.Bindings = h.taskRepoBindings(ctx, t, cs.WorkerID)
 		}
 	}
-	if cs.TicketID != "" && cs.QuestionID == "" {
-		open.Container = h.ticketContainerSpec(ctx, cs.TicketID)
-		open.TicketSID, open.Bindings = h.ticketChatBindings(ctx, cs.TicketID, cs.WorkerID)
-		open.Verifies = h.ticketVerifies(ctx, cs.TicketID)
+	if cs.IssueID != "" && cs.QuestionID == "" {
+		open.Container = h.issueContainerSpec(ctx, cs.IssueID)
+		open.IssueSID, open.Bindings = h.issueChatBindings(ctx, cs.IssueID, cs.WorkerID)
+		open.Verifies = h.issueVerifies(ctx, cs.IssueID)
 		open.VerifyTimeoutSeconds = int(h.verifyTimeout(ctx) / time.Second)
 		if !strings.EqualFold(strings.TrimSpace(open.ApprovalMode), protocol.ApprovalModePlan) &&
-			h.ticketApprovalPolicy(ctx, cs.TicketID) != store.AutonomyApprovalAsk {
+			h.issueApprovalPolicy(ctx, cs.IssueID) != store.AutonomyApprovalAsk {
 			var acctPtr *protocol.AgentAccount
 			if a, ok := h.lookupAccount(ctx, cs.WorkerID, cs.Agent, cs.AccountID); ok {
 				acctPtr = &a
 			}
-			if mode := ticketApprovalMode(cs.Agent, workerPermMode == store.PermissionSandboxed, acctPtr); mode != "" {
+			if mode := issueApprovalMode(cs.Agent, workerPermMode == store.PermissionSandboxed, acctPtr); mode != "" {
 				open.ApprovalMode = mode
 			}
 			open.AutoApproveWorkdir = true
@@ -1113,7 +1113,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		}
 	}
 	if cs.QuestionID != "" {
-		// A side-conversation answerer: read-only Syre ticket/signal tools only (no ask_user
+		// A side-conversation answerer: read-only Syre issue/signal tools only (no ask_user
 		// or fleet/write mutations), its own read-only instructions, and — for a fork — the
 		// asking session to copy until it has a session of its own.
 		open.SystemPrompt = sideConversationSystemPrompt
@@ -1170,7 +1170,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 		h.hubError(ctx, cs.ID, e)
 		return errors.New(blocked)
 	} else if note != "" {
-		h.noteProviderSubstitution(ctx, cs.TaskID, cs.TicketID, note)
+		h.noteProviderSubstitution(ctx, cs.TaskID, cs.IssueID, note)
 		if err := h.store.UpdateChatSession(ctx, cs); err != nil {
 			return err
 		}
@@ -1228,8 +1228,8 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 	if !wc.isChatActive(cs.ID) {
 		if w, err := h.store.GetWorker(ctx, cs.WorkerID); err == nil {
 			work := protocol.WorkChat
-			if cs.TicketID != "" {
-				work = protocol.WorkTicket
+			if cs.IssueID != "" {
+				work = protocol.WorkIssue
 			}
 			v, by := h.policyViolation(ctx, w, work, h.ActiveTaskCounts()[w.ID], chatSubject(cs.ID))
 			if v != nil {
@@ -1237,7 +1237,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 				h.hubError(ctx, cs.ID, e)
 				return errors.New(e.Message)
 			}
-			if by != nil && cs.TicketID == "" { // a ticket run's use is counted when it is scheduled
+			if by != nil && cs.IssueID == "" { // an issue run's use is counted when it is scheduled
 				h.useOverride(ctx, *by)
 			}
 		}
@@ -1464,10 +1464,10 @@ var (
 
 // resolveChatProjectID resolves a chat's project_id using the precedence:
 //  1. explicit project ref (UUID, SID, or case-insensitive name; error if not found)
-//  2. inherited from ticket_id -> task_id -> parentChatID
+//  2. inherited from issue_id -> task_id -> parentChatID
 //  3. unambiguous repo ref or (workerID, cwd) checkout match
 //  4. built-in Ad-hoc project (store.DefaultProjectID)
-func (h *Hub) resolveChatProjectID(ctx context.Context, explicitRef, ticketID, taskID, parentChatID, repoRef, workerID, cwd string) (string, error) {
+func (h *Hub) resolveChatProjectID(ctx context.Context, explicitRef, issueID, taskID, parentChatID, repoRef, workerID, cwd string) (string, error) {
 	if ref := strings.TrimSpace(explicitRef); ref != "" {
 		p, err := h.resolveProject(ctx, ref)
 		if err != nil {
@@ -1475,8 +1475,8 @@ func (h *Hub) resolveChatProjectID(ctx context.Context, explicitRef, ticketID, t
 		}
 		return p.ID, nil
 	}
-	if ticketID != "" {
-		if tk, err := h.store.GetTicket(ctx, ticketID); err == nil && tk.ProjectID != "" {
+	if issueID != "" {
+		if tk, err := h.store.GetIssue(ctx, issueID); err == nil && tk.ProjectID != "" {
 			return tk.ProjectID, nil
 		}
 	}
@@ -1886,7 +1886,7 @@ func isPlaceholderChatTitle(title string) bool {
 
 // chatTitleAcceptsPrompt reports whether the first user prompt should replace cs.Title.
 func chatTitleAcceptsPrompt(cs store.ChatSession) bool {
-	if cs.FleetTools || cs.TicketID != "" {
+	if cs.FleetTools || cs.IssueID != "" {
 		return false
 	}
 	return cs.TitleSource == store.ChatTitleSourceDefault ||
@@ -1895,7 +1895,7 @@ func chatTitleAcceptsPrompt(cs store.ChatSession) bool {
 
 // chatTitleAcceptsAgent reports whether an agent-suggested EventTitle may update cs.Title.
 func chatTitleAcceptsAgent(cs store.ChatSession) bool {
-	if cs.TicketID != "" || cs.TitleSource == store.ChatTitleSourceUser {
+	if cs.IssueID != "" || cs.TitleSource == store.ChatTitleSourceUser {
 		return false
 	}
 	if cs.FleetTools && (cs.TitleSource == "" || strings.EqualFold(strings.TrimSpace(cs.Title), "orchestrator")) {

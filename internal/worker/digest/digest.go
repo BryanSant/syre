@@ -15,7 +15,7 @@ const MaxSummaryChars = 200
 
 // Input carries all post-run signals collected by syred for a single task.
 type Input struct {
-	TicketSID       string
+	IssueSID        string
 	Attempt         int
 	TaskStatus      string // protocol.TaskStatusCompleted | TaskStatusFailed | TaskStatusCanceled | TaskStatusWaitingInput
 	Machine         string
@@ -34,13 +34,13 @@ type Input struct {
 	Output          []byte                          // raw PTY/stderr ring buffer snapshot
 	Git             map[string]*protocol.GitSummary // repo name -> GitSummary for every binding or single workdir
 	Verify          *protocol.DigestVerify          // nil until verification gate (A4a)
-	Followups       []string                        // empty until ticket_followup wiring
+	Followups       []string                        // empty until issue_followup wiring
 }
 
 // Build constructs a compact protocol.RunDigest from post-run task inputs.
 func Build(in Input) protocol.RunDigest {
 	d := protocol.RunDigest{
-		TicketSID: strings.TrimSpace(in.TicketSID),
+		IssueSID:  strings.TrimSpace(in.IssueSID),
 		Attempt:   in.Attempt,
 		Status:    digestStatus(in),
 		Machine:   strings.TrimSpace(in.Machine),
@@ -121,7 +121,7 @@ func digestStatus(in Input) string {
 	case protocol.TaskStatusFailed, protocol.TaskStatusCanceled:
 		return protocol.DigestStatusFailed
 	case protocol.TaskStatusCompleted:
-		if strings.TrimSpace(in.TicketSID) != "" {
+		if strings.TrimSpace(in.IssueSID) != "" {
 			return protocol.DigestStatusReview
 		}
 		return protocol.DigestStatusCompleted
@@ -129,7 +129,7 @@ func digestStatus(in Input) string {
 		if in.Canceled || in.TimedOut || in.WaitErr != nil || in.ExitCode != 0 {
 			return protocol.DigestStatusFailed
 		}
-		if strings.TrimSpace(in.TicketSID) != "" {
+		if strings.TrimSpace(in.IssueSID) != "" {
 			return protocol.DigestStatusReview
 		}
 		return protocol.DigestStatusCompleted

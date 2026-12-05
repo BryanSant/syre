@@ -10,7 +10,7 @@ import {
 } from '../models/syre.models';
 import { AuditStore } from '../state/audit.store';
 import { FleetStore } from '../state/fleet.store';
-import { TicketStore } from '../state/ticket.store';
+import { IssueStore } from '../state/issue.store';
 import { OrchestratorStore } from '../state/orchestrator.store';
 import { AuthService } from './auth.service';
 import {
@@ -219,14 +219,14 @@ describe('SyreSocketService', () => {
       expect(seen).toEqual([7]);
     });
 
-    it('applies ticket, edge, and ticket_deleted frames', () => {
+    it('applies issue, edge, and issue_deleted frames', () => {
       socket.connect();
       const ws = FakeWebSocket.last;
       ws.open();
-      const tickets = TestBed.inject(TicketStore);
+      const issues = TestBed.inject(IssueStore);
       ws.receiveJSON('fleet.update', {
-        kind: 'ticket',
-        ticket: {
+        kind: 'issue',
+        issue: {
           id: 'a',
           sid: 'ta',
           project_id: 'p',
@@ -240,25 +240,25 @@ describe('SyreSocketService', () => {
           updated_at: '',
         },
       });
-      expect(tickets.bySid('ta')?.title).toBe('Schema');
+      expect(issues.bySid('ta')?.title).toBe('Schema');
       ws.receiveJSON('fleet.update', {
-        kind: 'ticket_edge',
-        ticket_edge: { ticket_id: 'b', blocked_by_id: 'a', created_at: '' },
+        kind: 'issue_edge',
+        issue_edge: { issue_id: 'b', blocked_by_id: 'a', created_at: '' },
       });
-      expect(tickets.edges()).toEqual([{ ticket_id: 'b', blocked_by_id: 'a', created_at: '' }]);
+      expect(issues.edges()).toEqual([{ issue_id: 'b', blocked_by_id: 'a', created_at: '' }]);
       ws.receiveJSON('fleet.update', {
-        kind: 'ticket_edge_deleted',
-        ticket_edge: { ticket_id: 'b', blocked_by_id: 'a' },
+        kind: 'issue_edge_deleted',
+        issue_edge: { issue_id: 'b', blocked_by_id: 'a' },
       });
-      expect(tickets.edges()).toEqual([]);
-      tickets.upsertEdge({ ticket_id: 'b', blocked_by_id: 'a', created_at: '' });
+      expect(issues.edges()).toEqual([]);
+      issues.upsertEdge({ issue_id: 'b', blocked_by_id: 'a', created_at: '' });
       ws.receiveJSON('fleet.update', {
-        kind: 'ticket_edge_deleted',
-        ticket_edge: { ticket_id: 'b', blocked_by_id: 'a' },
+        kind: 'issue_edge_deleted',
+        issue_edge: { issue_id: 'b', blocked_by_id: 'a' },
       });
-      expect(tickets.edges()).toEqual([]);
-      ws.receiveJSON('fleet.update', { kind: 'ticket_deleted', deleted_id: 'a' });
-      expect(tickets.bySid('ta')).toBeUndefined();
+      expect(issues.edges()).toEqual([]);
+      ws.receiveJSON('fleet.update', { kind: 'issue_deleted', deleted_id: 'a' });
+      expect(issues.bySid('ta')).toBeUndefined();
     });
   });
 

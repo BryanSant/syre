@@ -98,7 +98,7 @@ func TestInspect(t *testing.T) {
 		tk, task := seedInspectTask(t, th, w1, "attempts table", store.Task{DigestJSON: string(raw)})
 		dur := int64(7)
 		if _, err := th.st.UpsertAttempt(ctx, store.Attempt{
-			TicketID: tk.ID, TaskID: task.ID, Attempt: 1, WorkerID: w1,
+			IssueID: tk.ID, TaskID: task.ID, Attempt: 1, WorkerID: w1,
 			Agent: "mock", Model: "m", Status: store.AttemptReview, DurationS: &dur,
 			VerifyExit: intPtr(0),
 		}); err != nil {
@@ -212,16 +212,16 @@ func TestInspect(t *testing.T) {
 	})
 }
 
-func seedInspectTask(t *testing.T, th *testHub, workerID, title string, task store.Task) (store.Ticket, store.Task) {
+func seedInspectTask(t *testing.T, th *testHub, workerID, title string, task store.Task) (store.Issue, store.Task) {
 	t.Helper()
 	ctx := context.Background()
-	tk, err := th.st.CreateTicket(ctx, store.Ticket{Title: title, ProjectID: store.DefaultProjectID})
+	tk, err := th.st.CreateIssue(ctx, store.Issue{Title: title, ProjectID: store.DefaultProjectID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	wts := task.Worktrees
 	task.WorkerID = workerID
-	task.TicketID = tk.ID
+	task.IssueID = tk.ID
 	task.ProjectID = store.DefaultProjectID
 	if task.Agent == "" {
 		task.Agent = "mock"
@@ -239,7 +239,7 @@ func seedInspectTask(t *testing.T, th *testHub, workerID, title string, task sto
 	if err := th.st.CreateTask(ctx, task); err != nil {
 		t.Fatal(err)
 	}
-	got, err := th.st.ListTasksByTicket(ctx, tk.ID)
+	got, err := th.st.ListTasksByIssue(ctx, tk.ID)
 	if err != nil || len(got) == 0 {
 		t.Fatalf("list tasks: %v n=%d", err, len(got))
 	}
@@ -252,12 +252,12 @@ func seedInspectTask(t *testing.T, th *testHub, workerID, title string, task sto
 	return tk, got[0]
 }
 
-func seedInspectChat(t *testing.T, th *testHub, task store.Task, ticketID string) store.ChatSession {
+func seedInspectChat(t *testing.T, th *testHub, task store.Task, issueID string) store.ChatSession {
 	t.Helper()
 	ctx := context.Background()
 	if err := th.st.CreateChatSession(ctx, store.ChatSession{
 		Title: "inspect", Provider: "agent", Model: "mock", Backend: store.ChatBackendAgent,
-		WorkerID: task.WorkerID, TaskID: task.ID, TicketID: ticketID, Status: "idle",
+		WorkerID: task.WorkerID, TaskID: task.ID, IssueID: issueID, Status: "idle",
 	}); err != nil {
 		t.Fatal(err)
 	}

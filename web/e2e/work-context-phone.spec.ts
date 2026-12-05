@@ -20,7 +20,7 @@ interface E2EEnv {
   workdir: string;
 }
 
-/** Screenshots for the ticket's evidence; override with SYRE_E2E_SHOTS. */
+/** Screenshots for the issue's evidence; override with SYRE_E2E_SHOTS. */
 const SHOTS = process.env['SYRE_E2E_SHOTS'] ?? '/var/tmp/syre-nnm5m';
 
 function loadEnv(): E2EEnv {
@@ -180,7 +180,7 @@ test.describe('work context on a phone', () => {
     const body = (await sent).postDataJSON() as Record<string, unknown>;
     expect(body).toMatchObject({ worker_selector: { worker_id: env.workerId }, session_kind: 'terminal' });
     expect(body['project_id']).toBeFalsy();
-    expect(body['ticket_id']).toBeFalsy();
+    expect(body['issue_id']).toBeFalsy();
     expect(body['new_task']).toBeUndefined();
     await expect(dialog).toBeHidden();
   });

@@ -14,14 +14,14 @@ import (
 	"github.com/BryanSant/syre/internal/worker/guard"
 )
 
-// TestLiveTicketShedEscalates is the three-shed escalation end to end with real memory
-// (opt-in: it eats the host's memory). The ticket's verify command is a memory hog, run
+// TestLiveIssueShedEscalates is the three-shed escalation end to end with real memory
+// (opt-in: it eats the host's memory). The issue's verify command is a memory hog, run
 // as a guarded session under the host's native guard. Each turn's verify is shed for
-// real, the hub requeues the ticket after a cooldown, and the third shed hands it to
+// real, the hub requeues the issue after a cooldown, and the third shed hands it to
 // the user.
 //
-//	SYRE_GUARD_LIVE=1 go test -run TestLiveTicketShedEscalates -v -timeout 15m ./internal/controller
-func TestLiveTicketShedEscalates(t *testing.T) {
+//	SYRE_GUARD_LIVE=1 go test -run TestLiveIssueShedEscalates -v -timeout 15m ./internal/controller
+func TestLiveIssueShedEscalates(t *testing.T) {
 	if os.Getenv("SYRE_GUARD_HOG") == "1" {
 		liveHog()
 		return
@@ -54,7 +54,7 @@ func TestLiveTicketShedEscalates(t *testing.T) {
 	workdirRoot := t.TempDir()
 	repoOrigin := filepath.Join(t.TempDir(), "app-origin")
 	initTestGitRepo(t, repoOrigin, "main")
-	_, stop := startTicketTestDaemon(t, cs, workdirRoot)
+	_, stop := startIssueTestDaemon(t, cs, workdirRoot)
 	defer stop()
 	cs.h.shedCooldown.period = time.Second // 1, 2, 4 s
 
@@ -68,15 +68,15 @@ func TestLiveTicketShedEscalates(t *testing.T) {
 	}
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)
 	exe, _ := os.Executable()
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Build the thing",
-		Status: store.TicketStatusReady, Hints: store.TicketHints{Agent: "mock"},
-		VerifyCmd: fmt.Sprintf("SYRE_GUARD_HOG=1 %s -test.run '^TestLiveTicketShedEscalates$'", exe),
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Build the thing",
+		Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock"},
+		VerifyCmd: fmt.Sprintf("SYRE_GUARD_HOG=1 %s -test.run '^TestLiveIssueShedEscalates$'", exe),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repos[0].ID, BaseBranch: "main", TargetBranch: "feat/live-shed"}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repos[0].ID, BaseBranch: "main", TargetBranch: "feat/live-shed"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -84,21 +84,21 @@ func TestLiveTicketShedEscalates(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Minute)
 	for time.Now().Before(deadline) {
 		cs.h.SchedulePending(ctx)
-		cur, _ := cs.st.GetTicket(ctx, tk.ID)
-		if cur.Status == store.TicketStatusAwaitingDecision {
+		cur, _ := cs.st.GetIssue(ctx, tk.ID)
+		if cur.Status == store.IssueStatusAwaitingDecision {
 			break
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	cur, _ := cs.st.GetTicket(ctx, tk.ID)
+	cur, _ := cs.st.GetIssue(ctx, tk.ID)
 	rows, _ := cs.st.ListAttempts(ctx, tk.ID, "")
 	for _, r := range rows {
 		t.Logf("attempt %d: %s", r.Attempt, attemptStatusLabel(r))
 	}
-	if cur.Status != store.TicketStatusAwaitingDecision {
-		t.Fatalf("ticket %s after %s, want awaiting_decision", cur.Status, time.Since(start).Round(time.Second))
+	if cur.Status != store.IssueStatusAwaitingDecision {
+		t.Fatalf("issue %s after %s, want awaiting_decision", cur.Status, time.Since(start).Round(time.Second))
 	}
-	if n := cs.h.ticketShedCount(ctx, tk.ID); n != shedEscalateAfter {
+	if n := cs.h.issueShedCount(ctx, tk.ID); n != shedEscalateAfter {
 		t.Fatalf("%d counted sheds, want %d", n, shedEscalateAfter)
 	}
 	for _, r := range rows {

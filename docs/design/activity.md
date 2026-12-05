@@ -1,6 +1,6 @@
 # Pipeline data: session activity, machine load, project narration (design)
 
-Status: active (pre-alpha). Tickets: SYR-NAYVC (activity), SYR-RJ8P7 (load), SYR-H5BXK
+Status: active (pre-alpha). Issues: SYR-NAYVC (activity), SYR-RJ8P7 (load), SYR-H5BXK
 (narration), SYR-ZAY87 (shells and sub-agents), SYR-G8WA3 (vitals heartbeat, link liveness), SYR-WY5F2 (machine history retention), under the UI rebuild SYR-88NN9. This is the data layer only; the Work, Command
 and Fleet views render it.
 
@@ -388,15 +388,15 @@ tooltip of the "Load over the last" label and is repeated in Settings → Machin
 
 * **Orchestrator**: project headlines and task `now` lines are set in the UI or automatically
   from facts; `manage_work` (`action: dispatch`) takes a short `title`.
-* **Facts**: tasks record a `ticket_id` detected in their title or prompt; the hub resolves its
-  title with `ka show` in the background (`ticket_title`).
+* **Facts**: tasks record a `issue_id` detected in their title or prompt; the hub resolves its
+  title with `ka show` in the background (`issue_title`).
 * **Fallbacks** (`web/src/app/core/state/activity-logic.ts`), so nothing is blank:
-  * task title: `title` → ticket id + title → the prompt's first line → agent + sid;
+  * task title: `title` → issue id + title → the prompt's first line → agent + sid;
   * task now: orchestrator `narration` → the live line (tool label while working, the question
     while asking, the error) → the task title;
   * chat now: the live line → chat title → "<agent> chat";
   * project headline: orchestrator `headline` → "Decisions: …" / "Working on …" (the most
-    pressing item, ticket title preferred) → counts ("2 queued · 3 done") → project name.
+    pressing item, issue title preferred) → counts ("2 queued · 3 done") → project name.
 * **Grouping** (`WorkStore.projectGroups`): tasks by `project_id`; tasks in the default project,
   observed sessions and chats are placed by their directory when it falls under a project's repo
   on the same machine (longest match); everything else is under **Other work**. Scratch

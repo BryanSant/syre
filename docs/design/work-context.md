@@ -6,7 +6,7 @@ Status: agreed 2026-11-28 (SYR-H2N68). Nothing here is built yet.
 
 The New session dialog (`web/src/app/layout/session-dispatch-modal.component.ts`) asks for
 a machine, a folder and an optional "New worktree branch". Opened from the Orchestrator's
-Terminal button, nothing says which project, ticket or repo that branch is for, so the
+Terminal button, nothing says which project, issue or repo that branch is for, so the
 field is a guess. People think in projects and work items, not in folders and branches.
 
 ## Entry points and what each already knows
@@ -16,9 +16,9 @@ field is a guess. People think in projects and work items, not in folders and br
 | Pipeline: Agent chat / Terminal | Work, left rail | nothing | everything, defaults from recent use |
 | Orchestrator tab `+` menu | Work, tabs | nothing | as above |
 | Orchestrator chat header: Terminal | Work, chat header | the chat's machines (scope) and folder | project (optional) |
-| Palette: New agent chat… / New terminal… | everywhere (⌘K) | the current view: a selected project or ticket on Plan, a machine on Fleet | what the view doesn't say |
+| Palette: New agent chat… / New terminal… | everywhere (⌘K) | the current view: a selected project or issue on Plan, a machine on Fleet | what the view doesn't say |
 | Plan: New task | Plan, header | the board's project filter (if one) | work item, repo |
-| Ticket panel: Work on it (new) | Plan, ticket panel | project, ticket, its repo bindings | where (machine), agent |
+| Issue panel: Work on it (new) | Plan, issue panel | project, issue, its repo bindings | where (machine), agent |
 | Projects and repos: Chat on a repo | Projects dialog | project, repo | work item (optional) |
 | Machine detail: Terminal / New chat | Fleet, machine detail | the machine | project (optional) |
 | Phone: inbox | Mobile | nothing (phone sessions are rare) | as Pipeline, one screen at a time |
@@ -31,16 +31,16 @@ One shared **work context** with five steps. A step is skipped when the entry po
 the steps before it) already answers it, and every answer can be changed on the summary
 line at the top.
 
-1. **Project**: from the entry point; else the project of the selected ticket, the board's
+1. **Project**: from the entry point; else the project of the selected issue, the board's
    filter or the most recent session; else asked. "No project" is always an option and is
    what a plain shell uses.
-2. **Work item**: an existing initiative, epic or ticket of the project (search by ref or
-   title), or **New task** typed as one line (created as a ticket in the project when the
+2. **Work item**: an existing initiative, epic or issue of the project (search by ref or
+   title), or **New task** typed as one line (created as an issue in the project when the
    session starts). Skipped with no project.
 3. **Repo(s)**: the work item's repo bindings, else the project's repos. Pick one or
    several, or type a path, a forge URL or `ssh://host/dir`. Skipped with no project.
 4. **Branch / worktree**: shown only once a repo is known. Default derived from the work
-   item: `<type>/<ticket-ref>` (e.g. `feat/syr-h2n68-work-context`); for a new task, a
+   item: `<type>/<issue-ref>` (e.g. `feat/syr-h2n68-work-context`); for a new task, a
    slug of its line. "Work in the checkout (no worktree)" is a toggle.
 5. **Where and what**: machine (the scorer's suggestion first: checkout locality, headroom,
    machine policy), then Agent (account, model) or Terminal (shell).
@@ -51,7 +51,7 @@ holds ⌥ (or picks "Terminal in a project…" from the menu next to the button)
 
 ## Mockups
 
-Desktop, opened from a ticket (project, ticket and repo known):
+Desktop, opened from an issue (project, issue and repo known):
 
 ```
 ┌ New session ─────────────────────────────────────────────────────────┐
@@ -98,42 +98,42 @@ Phone, one step per screen, a summary line that grows:
 
 ## Data and component
 
-- `WorkContext { projectId?, ticketId?, newTaskTitle?, repoIds[], paths[], branch?, worktree: boolean, workerId?, kind: 'chat' | 'terminal' }`.
+- `WorkContext { projectId?, issueId?, newTaskTitle?, repoIds[], paths[], branch?, worktree: boolean, workerId?, kind: 'chat' | 'terminal' }`.
 - `SessionDispatchRequest` grows `context?: Partial<WorkContext>`, which each entry point
   fills with what it knows; `ViewUiStore.newSession(kind, context)`.
 - `<sy-work-context>` replaces the branch field and the folder part of the context bar in
   the session dialog. Steps skip themselves from the context they receive.
-- Starting: a new task is created first (ticket in the project, with the repo bindings),
-  then the session is dispatched with `ticket_id`, `repo_id`, `branch` and
+- Starting: a new task is created first (issue in the project, with the repo bindings),
+  then the session is dispatched with `issue_id`, `repo_id`, `branch` and
   `use_worktree`, so the work key, placement locality (SYR-WCH0N) and Run on (SYR-0M4QQ)
   all apply. Built (SYR-177GB) as one request: `POST /api/tasks` with
-  `new_task: {title, kind?, repo_ids?}`. The hub creates the ticket (kind from the
+  `new_task: {title, kind?, repo_ids?}`. The hub creates the issue (kind from the
   branch's type prefix, else feature) in the backlog, binds the repos, dispatches, and
-  moves it to running. If the dispatch fails, the ticket stays in the backlog, the error
+  moves it to running. If the dispatch fails, the issue stays in the backlog, the error
   names it, and the dialog retries on it.
-- Ending (SYR-80X5C): a direct session on an existing lease-less ticket in backlog,
+- Ending (SYR-80X5C): a direct session on an existing lease-less issue in backlog,
   ready, review, awaiting_decision or failed also moves it to running, and the task remembers
-  where it came from (`tasks.ticket_from`). When the last direct session on it ends and
-  the ticket is still lease-less and running or awaiting_decision, it goes to review if those
+  where it came from (`tasks.issue_from`). When the last direct session on it ends and
+  the issue is still lease-less and running or awaiting_decision, it goes to review if those
   sessions left changes (commits, diff or dirty files), else to awaiting_decision if the session
   failed (never failed: an interactive exit code is no verdict), else back where it came
-  from (backlog for a new task). A ticket comment says which session ended and how.
-  Autopilot (leased) tickets are untouched.
+  from (backlog for a new task). An issue comment says which session ended and how.
+  Autopilot (leased) issues are untouched.
 
 ## Review decisions (2026-11-28)
 
-1. "New task" creates the ticket when the session starts.
-2. Branches are named `<type>/<ticket-ref>` (feat/bug/chore from the ticket kind) for now.
+1. "New task" creates the issue when the session starts.
+2. Branches are named `<type>/<issue-ref>` (feat/bug/chore from the issue kind) for now.
    Many teams already have a convention, so a configurable template with substitutions
-   comes later (its own ticket).
+   comes later (its own issue).
 3. ⌥-click plus a menu entry opens the dialog; a plain click stays the one-click shell.
 
-## Follow-up tickets
+## Follow-up issues
 
 1. SYR-K4JBS-work-context-ui: `<sy-work-context>` with the five steps and skip rules (desktop).
 2. SYR-AMPHF-work-context-entry: entry points pass their context (the table above),
-   including a Work on it button in the ticket panel; ⌥-click and the menu entry.
-3. SYR-177GB-work-context-task: New task creates a ticket with repo bindings before dispatch.
+   including a Work on it button in the issue panel; ⌥-click and the menu entry.
+3. SYR-177GB-work-context-task: New task creates an issue with repo bindings before dispatch.
 4. SYR-F74TA-work-context-phone: phone layout, one step per screen.
 5. SYR-G6YRY-work-context-e2e: e2e for each entry point's prefill and the one-click shell.
 6. SYR-3XZER-branch-template: configurable branch-name template (later).

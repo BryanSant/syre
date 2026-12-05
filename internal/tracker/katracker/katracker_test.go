@@ -71,7 +71,7 @@ func TestKaTrackerRoundTrip(t *testing.T) {
 	remote := newStoreRemote(t)
 	bob := kaservice.Caller{Actor: "bob"}
 
-	// A human files an epic with two tickets, the second blocked by the first.
+	// A human files an epic with two issues, the second blocked by the first.
 	h := human(t, remote)
 	epic, err := h.Create(ctx, bob, []kaservice.CreateIn{{Project: "syre", Title: "Calc fixes", Kind: "epic", Status: "ready"}})
 	if err != nil {
@@ -117,16 +117,16 @@ func TestKaTrackerRoundTrip(t *testing.T) {
 	}
 	syncOnce()
 
-	tkA, err := st.TicketByExternalRef(ctx, trk.ID, aID)
+	tkA, err := st.IssueByExternalRef(ctx, trk.ID, aID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tkB, _ := st.TicketByExternalRef(ctx, trk.ID, bID)
-	tkEpic, _ := st.TicketByExternalRef(ctx, trk.ID, epicID)
-	if tkA.Title != "Fix Add" || tkA.Kind != "bug" || tkA.Status != store.TicketStatusReady || tkA.ParentID != tkEpic.ID || len(tkA.Acceptance) != 1 {
+	tkB, _ := st.IssueByExternalRef(ctx, trk.ID, bID)
+	tkEpic, _ := st.IssueByExternalRef(ctx, trk.ID, epicID)
+	if tkA.Title != "Fix Add" || tkA.Kind != "bug" || tkA.Status != store.IssueStatusReady || tkA.ParentID != tkEpic.ID || len(tkA.Acceptance) != 1 {
 		t.Fatalf("pulled A = %+v", tkA)
 	}
-	if edges, _ := st.ListTicketEdges(ctx, tkB.ID); len(edges) != 1 || edges[0].BlockedByID != tkA.ID {
+	if edges, _ := st.ListIssueEdges(ctx, tkB.ID); len(edges) != 1 || edges[0].BlockedByID != tkA.ID {
 		t.Fatalf("B's blockers = %+v", edges)
 	}
 
@@ -135,9 +135,9 @@ func TestKaTrackerRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	repos, _ := st.ListRepos(ctx, proj.ID)
-	_ = st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkA.ID, RepoID: repos[0].ID})
+	_ = st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tkA.ID, RepoID: repos[0].ID})
 	time.Sleep(10 * time.Millisecond)
-	if _, ok, err := st.ClaimTicket(ctx, tkA.ID, "w1", "task-1", time.Now().UTC(), time.Minute); err != nil || !ok {
+	if _, ok, err := st.ClaimIssue(ctx, tkA.ID, "w1", "task-1", time.Now().UTC(), time.Minute); err != nil || !ok {
 		t.Fatalf("lease A: %v %v", ok, err)
 	}
 	syncOnce()
@@ -158,31 +158,31 @@ func TestKaTrackerRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	syncOnce()
-	if got, _ := st.GetTicket(ctx, tkB.ID); got.Title != "Add Sub with tests" {
+	if got, _ := st.GetIssue(ctx, tkB.ID); got.Title != "Add Sub with tests" {
 		t.Fatalf("B title after pull = %q", got.Title)
 	}
 
-	// A ticket created in Syre appears in ka.
-	created, err := st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, ParentID: tkEpic.ID, Kind: store.TicketKindChore, Title: "Followup from Syre", Status: store.TicketStatusBacklog})
+	// An issue created in Syre appears in ka.
+	created, err := st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, ParentID: tkEpic.ID, Kind: store.IssueKindChore, Title: "Followup from Syre", Status: store.IssueStatusBacklog})
 	if err != nil {
 		t.Fatal(err)
 	}
 	syncOnce()
 	refs, _ := st.ListExternalRefs(ctx, created.ID)
 	if len(refs) != 1 {
-		t.Fatalf("Syre ticket refs after push = %+v", refs)
+		t.Fatalf("Syre issue refs after push = %+v", refs)
 	}
 	d, err = human(t, remote).Get(kaservice.GetIn{ID: refs[0].ExternalID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d.Title != "Followup from Syre" || d.ParentRef == nil || d.ParentRef.ID != epicID || d.Status != "backlog" {
-		t.Fatalf("ka sees the Syre ticket as %+v", d.Summary)
+		t.Fatalf("ka sees the Syre issue as %+v", d.Summary)
 	}
 }
 
 // An edit in the same second as the last sync must change the version, or the syncer
-// skips it as an echo; an unchanged ticket keeps its version.
+// skips it as an echo; an unchanged issue keeps its version.
 func TestItemVersionSeesSameSecondEdits(t *testing.T) {
 	const stamp = "2026-11-27T21:05:24Z"
 	a := tracker.Item{ExternalID: "SYR-1", Title: "Add Sub", Labels: []string{"x", "y"}}

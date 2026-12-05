@@ -61,10 +61,10 @@ func (s *SQLiteStore) CreateCredentialProfile(ctx context.Context, p store.Crede
 
 func scanCredentialProfile(row interface{ Scan(...any) error }) (store.CredentialProfile, error) {
 	var (
-		p                 store.CredentialProfile
-		expAt, coolAt     sql.NullString
-		refreshInt        int
-		createdAt, updAt  string
+		p                store.CredentialProfile
+		expAt, coolAt    sql.NullString
+		refreshInt       int
+		createdAt, updAt string
 	)
 	err := row.Scan(
 		&p.ID, &p.Name, &p.Provider, &p.AuthType, &p.EncryptedPayload,

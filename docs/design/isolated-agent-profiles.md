@@ -11,9 +11,9 @@ However, agent behavior across a multi-machine fleet still drifts when each host
 
 ## Core Design
 
-### 1. Three Agent Setup Modes (`Ticket > Project > Machine > Global` Precedence)
+### 1. Three Agent Setup Modes (`Issue > Project > Machine > Global` Precedence)
 
-Every Syre-managed run resolves an `AgentSetupMode` with precedence **Ticket > Project > Machine > Global**:
+Every Syre-managed run resolves an `AgentSetupMode` with precedence **Issue > Project > Machine > Global**:
 
 1. **`managed` (Default):**
    - Starts from an empty isolated slot directory (`<slotDir>/<provider>/`).
@@ -46,7 +46,7 @@ CREATE TABLE agent_profiles (
 );
 ```
 
-Projects, machines, and tickets store:
+Projects, machines, and issues store:
 - `agent_setup_mode TEXT NOT NULL DEFAULT 'managed'` (`"managed" | "layered" | "host_specific"`)
 - `agent_profile_id TEXT` (empty inherits the next scope; the fleet-wide default is the global binding, and there is no implicit default profile)
 
@@ -64,18 +64,18 @@ Write directives, skills, and MCP definitions **once** on the hub; `syred` cache
 | **`muse`** | `MUSE_AUTH_PATH=<slotDir>/muse/auth.json` | Native config under `<slotDir>/muse/` + directives/MCP config |
 
 #### Key Design Rules
-- **Tag-filtered skills (`TicketTags`):** Only materialize `SKILL.md` packages whose `tags` match the ticket or project (e.g., `golang`, `angular`, `terraform`) so worker context stays lean.
+- **Tag-filtered skills (`IssueTags`):** Only materialize `SKILL.md` packages whose `tags` match the issue or project (e.g., `golang`, `angular`, `terraform`) so worker context stays lean.
 - **Provider-keyed plugins:** Because CLI plugin/extension systems are vendor-specific, `plugins_json` is keyed by provider (`map[string][]PluginSpec`) so each driver only acts on its own format.
 - **MCP relay & secret hygiene:**
   - HTTP/SSE MCP servers keep auth tokens on the hub and route through Syre's existing `internal/mcprelay` / `internal/worker/drivers/mcp.go`.
   - Local `stdio` MCP server secrets are sealed at rest with `internal/secrets.Box` and injected ephemerally into the slot only.
 - **Container mounts stay read-write:** `<slotDir>` is bind-mounted **read-write** into containers (`internal/worker/container/container.go`) because CLIs write lockfiles, caches, and runtime state into their config dir.
-- **Slot builder evolution:** Extends the existing `SlotOptions.Overlay` seam in `internal/auth/providers/provider.go` into `SlotBuildRequest` (`SetupMode`, `WorktreePath`, `Profile`, `TicketTags`, `MCPSecrets`) and returns `(envOverrides []string, cliExtraArgs []string, cleanup func(), err error)`.
+- **Slot builder evolution:** Extends the existing `SlotOptions.Overlay` seam in `internal/auth/providers/provider.go` into `SlotBuildRequest` (`SetupMode`, `WorktreePath`, `Profile`, `IssueTags`, `MCPSecrets`) and returns `(envOverrides []string, cliExtraArgs []string, cleanup func(), err error)`.
 
 ### 4. Orchestrator `set_policy` & Angular PWA UI
 
-- **Orchestrator MCP (`internal/controller/policy_mcp.go`):** Extend `set_policy` (keeping tool count flat) to accept `agent_setup: "managed" | "layered" | "host_specific"` and `agent_profile` on machine/project/ticket scopes—e.g. *"Run this ticket in layered mode so it has access to my Mac's Xcode MCP"*.
-- **Angular PWA:** Add an **Agent Profiles** section in Settings to author canonical directives, tag-scoped skills, MCP servers, and provider-keyed plugins, plus setup-mode selectors on machines, projects, and tickets.
+- **Orchestrator MCP (`internal/controller/policy_mcp.go`):** Extend `set_policy` (keeping tool count flat) to accept `agent_setup: "managed" | "layered" | "host_specific"` and `agent_profile` on machine/project/issue scopes—e.g. *"Run this issue in layered mode so it has access to my Mac's Xcode MCP"*.
+- **Angular PWA:** Add an **Agent Profiles** section in Settings to author canonical directives, tag-scoped skills, MCP servers, and provider-keyed plugins, plus setup-mode selectors on machines, projects, and issues.
 
 ---
 
@@ -83,5 +83,5 @@ Write directives, skills, and MCP definitions **once** on the hub; `syred` cache
 
 1. **Hub Schema & CRUD API:** `agent_profiles` SQLite table, `secrets.Box` sealing for stdio MCP secrets, `content_hash` calculation, metadata/CRUD REST & WS endpoints.
 2. **Compiler & `SlotBuildRequest`:** `internal/agentprofile` compiler, allowlist-based `layered` cloning, workspace pre-trust seeding, `syred` `content_hash` local cache, and `PrepareSlot` evolution returning `cliExtraArgs`.
-3. **Dispatch, Precedence & `set_policy`:** `Ticket > Project > Machine > Global` resolution in task & chat dispatch plus `set_policy` integration.
-4. **Angular PWA UI:** Agent Profile editor and setup-mode controls across Settings, Machines, Projects, and Tickets.
+3. **Dispatch, Precedence & `set_policy`:** `Issue > Project > Machine > Global` resolution in task & chat dispatch plus `set_policy` integration.
+4. **Angular PWA UI:** Agent Profile editor and setup-mode controls across Settings, Machines, Projects, and Issues.

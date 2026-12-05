@@ -1,4 +1,4 @@
-import { displayId } from '../../core/models/ticket-label';
+import { displayId } from '../../core/models/issue-label';
 import { WorkItem } from '../../core/state/work-logic';
 
 /** Character budget for a session tab's label before ellipsis truncation. */
@@ -28,7 +28,7 @@ export function sessionFullTitle(it: WorkItem): string {
     const raw =
       firstNonEmptyLine(it.task.title) ||
       firstNonEmptyLine(it.task.prompt) ||
-      firstNonEmptyLine(it.task.ticket_title);
+      firstNonEmptyLine(it.task.issue_title);
     if (raw) return raw;
   }
   if (it.chat) {

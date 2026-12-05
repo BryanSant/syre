@@ -10,7 +10,7 @@ export const SID_PREFIXES = [
   'm', // machine
   'p', // project
   'r', // repo
-  'i', // issue (ticket)
+  'i', // issue
   'h', // hold
   'rq', // user request
   'q', // question

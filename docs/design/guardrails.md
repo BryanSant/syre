@@ -67,7 +67,7 @@ on Windows, and on a machine without a runtime.
 
 - **Per project.** A project names `container_image` (an image reference) or
   `containerfile` (a path in the repo, built by syred and tagged by its content). Its
-  tasks and ticket chats (verify steps included) then run in that image, on a machine
+  tasks and issue chats (verify steps included) then run in that image, on a machine
   with a container runtime. Terminals stay on the host.
 - **Per machine.** The guardrail mode `hermetic_container` (config or directive) runs
   every agent session on the machine in a container. A project's image wins; otherwise
@@ -167,14 +167,14 @@ the group.
 
 ### Windows
 
-One **Job Object per managed session**, in every mode, including chat engines and ticket runs:
+One **Job Object per managed session**, in every mode, including chat engines and issue runs:
 
 - `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`: no orphans. Releasing the session closes the job,
   which ends anything the root left behind.
 - CPU rate control, weight-based: 5 normally, 1 throttled. A hard rate only for
   `cpu_ceiling_pct`.
 - Priority class below normal while throttled.
-- Basic UI restrictions for headless ticket runs only (no logoff, display or
+- Basic UI restrictions for headless issue runs only (no logoff, display or
   system-parameter changes, no desktop switching). Clipboard and handles stay open so
   agents that drive a browser keep working.
 - **Never** a job or process memory limit.
@@ -272,7 +272,7 @@ host pays nothing. It polls every 250 ms. It trips on:
    healthy) the baseline moves up to the swap in use then.
 
 On a trip it picks the **lowest priority, then the largest** session (by committed
-memory for a commit trip): ticket runs
+memory for a commit trip): issue runs
 first, then dispatched tasks, then a person's own chat, which goes only when nothing else
 is left. Within a priority the session using the most memory goes, so a shed removes the
 pressure instead of a small run that happened to start last; the most recently started
@@ -297,15 +297,15 @@ command's output says it was killed by the out-of-memory killer. That is a new e
 category, distinct from `oom`: `oom` is the job itself running out of memory, while a shed
 means the host was full.
 
-- **Ticket chats.** The chat manager reports the engine's (or the verify command's) exit
+- **Issue chats.** The chat manager reports the engine's (or the verify command's) exit
   as `memory_pressure_shed`, with evidence. The hub records the attempt as
-  `requeued/memory_pressure_shed` and releases the ticket to **ready**. Shed attempts
+  `requeued/memory_pressure_shed` and releases the issue to **ready**. Shed attempts
   don't count against the self-repair retry budget.
-- **Cooldown.** The machine gets no new ticket runs for 2 minutes, so it can recover
+- **Cooldown.** The machine gets no new issue runs for 2 minutes, so it can recover
   first. Without it, a machine still short of memory sheds each new run within seconds
-  and uses up the ticket's sheds. Each further shed doubles the cooldown, up to an hour,
+  and uses up the issue's sheds. Each further shed doubles the cooldown, up to an hour,
   so a machine kept full by something outside Syre stops taking work instead of shedding
-  a ticket every few minutes. A run that finishes on the machine, or an hour past its
+  an issue every few minutes. A run that finishes on the machine, or an hour past its
   cooldown without a shed, ends the streak. Cooldowns live in the hub's memory and
   are rebuilt at startup by replaying the last two hours of attempts (sheds extend a
   streak at their end time, a completed run ends it), so a restart doesn't hand a
@@ -314,8 +314,8 @@ means the host was full.
   the machine at one fewer session than it was running. It is attributed to the
   guardrails and can be undone like any directive. It is not filed when it wouldn't
   tighten anything.
-- **Escalation.** On the third shed of the same ticket, it goes to **needs you** instead:
-  it may need more memory than these machines have. Only sheds the ticket caused count:
+- **Escalation.** On the third shed of the same issue, it goes to **needs you** instead:
+  it may need more memory than these machines have. Only sheds the issue caused count:
   a bystander shed is recorded as `requeued/host_memory_full` and never escalates.
 - **Ad-hoc tasks** finish failed with category `memory_pressure_shed`. They are not
   requeued.

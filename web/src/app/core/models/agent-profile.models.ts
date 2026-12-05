@@ -45,7 +45,7 @@ export interface UpsertAgentProfileRequest {
 }
 
 export interface AgentSetupBinding {
-  scope_type: 'global' | 'machine' | 'project' | 'ticket';
+  scope_type: 'global' | 'machine' | 'project' | 'issue';
   scope_id: string;
   setup_mode?: AgentSetupMode;
   profile_id?: string;

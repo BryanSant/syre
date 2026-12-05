@@ -164,8 +164,8 @@ func TestParseModeAndStrictness(t *testing.T) {
 func TestShedDebounceAndLIFO(t *testing.T) {
 	g, p, clk := testGuard(ModeAuto)
 	reserve := g.baseline.Reserve
-	old := attach(g, clk, 100, PriorityTicket, "t-old")
-	newer := attach(g, clk, 200, PriorityTicket, "t-new")
+	old := attach(g, clk, 100, PriorityIssue, "t-old")
+	newer := attach(g, clk, 200, PriorityIssue, "t-new")
 	user := attach(g, clk, 300, PriorityInteractive, "chat-user")
 
 	var got []Evidence
@@ -181,7 +181,7 @@ func TestShedDebounceAndLIFO(t *testing.T) {
 	clk.add(300 * time.Millisecond)
 	g.tick()
 	if len(p.killed) != 1 || p.killed[0] != 200 {
-		t.Fatalf("killed = %v, want the newest ticket session (200)", p.killed)
+		t.Fatalf("killed = %v, want the newest issue session (200)", p.killed)
 	}
 	if p.order[0] != "freeze" || p.order[1] != "kill" {
 		t.Fatalf("order = %v, want freeze before kill", p.order)
@@ -222,8 +222,8 @@ func TestShedTakesTheHogAndMarksBystanders(t *testing.T) {
 	g, p, clk := testGuard(ModeAuto) // 8 GiB host
 	reserve := g.baseline.Reserve
 	p.rssBy = map[int]uint64{100: 6 << 30, 200: 300 * mib, 300: 1 << 30}
-	attach(g, clk, 100, PriorityTicket, "hog")
-	attach(g, clk, 200, PriorityTicket, "small")
+	attach(g, clk, 100, PriorityIssue, "hog")
+	attach(g, clk, 200, PriorityIssue, "small")
 	attach(g, clk, 300, PriorityInteractive, "chat-user")
 
 	var got []Evidence
@@ -233,7 +233,7 @@ func TestShedTakesTheHogAndMarksBystanders(t *testing.T) {
 	clk.add(600 * time.Millisecond)
 	g.tick()
 	if len(p.killed) != 1 || p.killed[0] != 100 {
-		t.Fatalf("killed = %v, want the 6 GiB ticket run (100), not the newer small one", p.killed)
+		t.Fatalf("killed = %v, want the 6 GiB issue run (100), not the newer small one", p.killed)
 	}
 	if got[0].Bystander || got[0].HostUsed != g.baseline.TotalRAM-(reserve-1) {
 		t.Fatalf("hog evidence = %+v, want a culprit with host used memory", got[0])
@@ -447,7 +447,7 @@ func TestSwapRebasesAfterCalm(t *testing.T) {
 // once, and so does a decline that would get there before the next poll.
 func TestHardLimitShedsWithoutDebounce(t *testing.T) {
 	g, p, clk := testGuard(ModeAuto)
-	attach(g, clk, 31, PriorityTicket, "hog")
+	attach(g, clk, 31, PriorityIssue, "hog")
 	r := g.baseline.Reserve
 	p.set(Signal{Avail: r - 1, AvailOK: true, AvailHard: true})
 	g.tick()
@@ -456,7 +456,7 @@ func TestHardLimitShedsWithoutDebounce(t *testing.T) {
 	}
 
 	g, p, clk = testGuard(ModeAuto)
-	attach(g, clk, 32, PriorityTicket, "fast")
+	attach(g, clk, 32, PriorityIssue, "fast")
 	p.set(Signal{Avail: r + 2<<30, AvailOK: true, AvailHard: true})
 	g.tick()
 	clk.add(pollInterval)
@@ -467,7 +467,7 @@ func TestHardLimitShedsWithoutDebounce(t *testing.T) {
 	}
 
 	g, p, clk = testGuard(ModeAuto)
-	attach(g, clk, 33, PriorityTicket, "steady")
+	attach(g, clk, 33, PriorityIssue, "steady")
 	p.set(Signal{Avail: r + 2<<30, AvailOK: true, AvailHard: true})
 	g.tick()
 	clk.add(pollInterval)
@@ -478,7 +478,7 @@ func TestHardLimitShedsWithoutDebounce(t *testing.T) {
 	}
 	// Without a hard limit the same dip is debounced.
 	g, p, clk = testGuard(ModeAuto)
-	attach(g, clk, 34, PriorityTicket, "host")
+	attach(g, clk, 34, PriorityIssue, "host")
 	p.set(Signal{Avail: r - 1, AvailOK: true})
 	g.tick()
 	if len(p.killed) != 0 {
@@ -492,8 +492,8 @@ func TestCommitLowShedsLargestCommit(t *testing.T) {
 	g, p, clk := testGuard(ModeAuto)
 	p.rssBy = map[int]uint64{41: 4 << 30, 42: 200 << 20}
 	p.commitBy = map[int]uint64{41: 4 << 30, 42: 30 << 30}
-	attach(g, clk, 41, PriorityTicket, "resident")
-	c := attach(g, clk, 42, PriorityTicket, "committer")
+	attach(g, clk, 41, PriorityIssue, "resident")
+	c := attach(g, clk, 42, PriorityIssue, "committer")
 	r := g.baseline.Reserve
 	// A JVM-sized commit leaves plenty of headroom: nothing happens.
 	p.set(Signal{Avail: 6 << 30, AvailOK: true, CommitAvail: 7 << 30, CommitTotal: 44 << 30, CommitOK: true})
@@ -515,7 +515,7 @@ func TestCommitLowShedsLargestCommit(t *testing.T) {
 // reserve: memory the survival reserve alone would tolerate now sheds.
 func TestUserReserveRaisesTripFloor(t *testing.T) {
 	g, p, clk := testGuard(ModeAuto)
-	attach(g, clk, 51, PriorityTicket, "hog")
+	attach(g, clk, 51, PriorityIssue, "hog")
 	r := g.baseline.Reserve
 	p.set(Signal{Avail: r + 1<<30, AvailOK: true, AvailHard: true})
 	g.tick()

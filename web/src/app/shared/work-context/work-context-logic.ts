@@ -1,6 +1,6 @@
-import { DispatchTaskRequest, Project, Repo, SessionKind, Task, Ticket, TicketKind, Worker, unambiguousRepoProjectId } from '../../core/models/syre.models';
+import { DispatchTaskRequest, Project, Repo, SessionKind, Task, Issue, IssueKind, Worker, unambiguousRepoProjectId } from '../../core/models/syre.models';
 import { normalizeRemoteUrl } from '../../core/state/activity-logic';
-import { ticketLabel, ticketRef } from '../../core/models/ticket-label';
+import { issueLabel, issueRef } from '../../core/models/issue-label';
 import { renderBranch } from './branch-template';
 
 /**
@@ -13,8 +13,8 @@ import { renderBranch } from './branch-template';
  */
 export interface WorkContext {
   projectId?: string;
-  ticketId?: string;
-  /** A new task typed as one line; SYR-177GB creates the ticket when the session starts. */
+  issueId?: string;
+  /** A new task typed as one line; SYR-177GB creates the issue when the session starts. */
   newTaskTitle?: string;
   repoIds: string[];
   /** Folders typed by hand (a path on the machine, or the folder of an ssh://host/dir). */
@@ -48,15 +48,15 @@ export interface KnownSteps {
 /**
  * Skip rules. A step is answered when the entry point says so, or when the steps before
  * it are answered and leave exactly one choice:
- * - project: given, or implied by a given ticket or repo;
- * - work item: a given ticket or new task (with a project);
+ * - project: given, or implied by a given issue or repo;
+ * - work item: a given issue or new task (with a project);
  * - repos: given repos or paths, or the work item is answered and has exactly one
  *   candidate repo (its bindings, else the project's repos).
  */
 export function knownSteps(ctx: Partial<WorkContext>, candidateRepoIds: readonly string[]): KnownSteps {
-  const project = ctx.projectId !== undefined || !!ctx.ticketId || (ctx.repoIds?.length ?? 0) > 0;
-  const noProject = ctx.projectId === '' && !ctx.ticketId && !(ctx.repoIds?.length ?? 0);
-  const work = project && !noProject && (!!ctx.ticketId || !!ctx.newTaskTitle?.trim());
+  const project = ctx.projectId !== undefined || !!ctx.issueId || (ctx.repoIds?.length ?? 0) > 0;
+  const noProject = ctx.projectId === '' && !ctx.issueId && !(ctx.repoIds?.length ?? 0);
+  const work = project && !noProject && (!!ctx.issueId || !!ctx.newTaskTitle?.trim());
   const given = (ctx.repoIds?.length ?? 0) > 0 || (ctx.paths?.length ?? 0) > 0;
   const repo = given || (work && candidateRepoIds.length === 1);
   return { project, work, repo };
@@ -99,12 +99,12 @@ export interface SummarySegment {
 /** The summary line: one segment per answered step, in step order ("Syre › SYR-H2N68 … › syre"). */
 export function summarySegments(
   views: Record<WorkStep, StepView>,
-  parts: { project: Project | null; ticket: Ticket | null; newTaskTitle: string; repos: readonly Repo[]; paths: readonly string[] },
+  parts: { project: Project | null; issue: Issue | null; newTaskTitle: string; repos: readonly Repo[]; paths: readonly string[] },
 ): SummarySegment[] {
   const out: SummarySegment[] = [];
   if (views.project === 'summary') out.push({ step: 'project', label: parts.project?.name || 'No project' });
   if (views.work === 'summary') {
-    const label = parts.ticket ? `${ticketLabel(parts.ticket)} ${parts.ticket.title}` : parts.newTaskTitle.trim() ? `New task: ${parts.newTaskTitle.trim()}` : '';
+    const label = parts.issue ? `${issueLabel(parts.issue)} ${parts.issue.title}` : parts.newTaskTitle.trim() ? `New task: ${parts.newTaskTitle.trim()}` : '';
     if (label) out.push({ step: 'work', label });
   }
   if (views.repo === 'summary') {
@@ -183,8 +183,8 @@ export function phoneRows(views: Record<WorkStep, StepView>, screens: readonly P
   };
 }
 
-/** feat, bug or chore from the ticket kind (containers and spikes count as features). */
-export function branchType(kind: TicketKind): 'feat' | 'bug' | 'chore' {
+/** feat, bug or chore from the issue kind (containers and spikes count as features). */
+export function branchType(kind: IssueKind): 'feat' | 'bug' | 'chore' {
   if (kind === 'bug') return 'bug';
   if (kind === 'chore') return 'chore';
   return 'feat';
@@ -218,51 +218,51 @@ export interface BranchTemplateContext {
   template?: string;
   user?: string;
   projectName?: string;
-  /** For a new task: today; a ticket uses its own creation day. */
+  /** For a new task: today; an issue uses its own creation day. */
   today?: Date;
 }
 
 /**
  * The branch a work item suggests. With a template (the project's, else the fleet's;
  * SYR-3XZER) it is the template filled in, as Autopilot fills it (internal/branchtpl).
- * Without one: `<type>/<sid>-<slug>` for a ticket (e.g. `feat/ih2n68-project-first-new`),
+ * Without one: `<type>/<sid>-<slug>` for an issue (e.g. `feat/ih2n68-project-first-new`),
  * a slug of the line for a new task, nothing without a work item.
  */
 export function defaultBranch(
-  ticket: (Pick<Ticket, 'sid' | 'slug' | 'kind'> & Partial<Pick<Ticket, 'created_at' | 'display_id' | 'external_id' | 'ref'>>) | null,
+  issue: (Pick<Issue, 'sid' | 'slug' | 'kind'> & Partial<Pick<Issue, 'created_at' | 'display_id' | 'external_id' | 'ref'>>) | null,
   newTaskTitle = '',
   tpl: BranchTemplateContext = {},
 ): string {
-  if (tpl.template?.trim() && (ticket || newTaskTitle.trim())) {
+  if (tpl.template?.trim() && (issue || newTaskTitle.trim())) {
     const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const created = ticket?.created_at ? new Date(ticket.created_at) : null;
+    const created = issue?.created_at ? new Date(issue.created_at) : null;
     const b = renderBranch(tpl.template, {
-      type: ticket ? branchType(ticket.kind) : 'feat',
-      ref: ticket ? ticketRef(ticket) : '', // a branch name, not display
-      sid: ticket?.sid ?? '',
-      slug: ticket ? ticket.slug : slugify(newTaskTitle),
+      type: issue ? branchType(issue.kind) : 'feat',
+      ref: issue ? issueRef(issue) : '', // a branch name, not display
+      sid: issue?.sid ?? '',
+      slug: issue ? issue.slug : slugify(newTaskTitle),
       user: tpl.user ?? '',
       project: tpl.projectName ? slugify(tpl.projectName) : '',
       date: created && !isNaN(created.getTime()) ? utcDay(created) : day(tpl.today ?? new Date()),
     });
     if (b) return b;
   }
-  if (ticket) {
-    const ref = [ticket.sid.toLowerCase(), ticket.slug].filter(Boolean).join('-');
-    return `${branchType(ticket.kind)}/${ref}`;
+  if (issue) {
+    const ref = [issue.sid.toLowerCase(), issue.slug].filter(Boolean).join('-');
+    return `${branchType(issue.kind)}/${ref}`;
   }
   return slugify(newTaskTitle, 6, 40);
 }
 
-/** Tickets of a project matching a search by ref or title; open ones, most recent first. */
-export function searchWorkItems(tickets: readonly Ticket[], projectId: string, query: string, limit = 8): Ticket[] {
+/** Issues of a project matching a search by ref or title; open ones, most recent first. */
+export function searchWorkItems(issues: readonly Issue[], projectId: string, query: string, limit = 8): Issue[] {
   const q = query.trim().toLowerCase();
   const closed = new Set(['done', 'canceled']);
-  const pool = tickets.filter((t) => t.project_id === projectId && !closed.has(t.status));
+  const pool = issues.filter((t) => t.project_id === projectId && !closed.has(t.status));
   const scored = pool
     .map((t) => {
       // Either ID finds it: the external one people know, or Syre's (SYR-0Q9FS).
-      const ids = [t.sid, t.external_id ?? '', ticketLabel(t)].filter(Boolean).map((v) => v.toLowerCase());
+      const ids = [t.sid, t.external_id ?? '', issueLabel(t)].filter(Boolean).map((v) => v.toLowerCase());
       const title = t.title.toLowerCase();
       let score = 0;
       if (!q) score = 1;
@@ -290,15 +290,15 @@ export function recentProjectIds(tasks: readonly Pick<Task, 'project_id' | 'crea
 }
 
 /**
- * The project when the entry point doesn't say: the given ticket's or repo's project,
+ * The project when the entry point doesn't say: the given issue's or repo's project,
  * else the most recent session's, else none.
  */
 export function guessProject(
   ctx: Partial<WorkContext>,
-  deps: { ticket: Ticket | null; repos: readonly Repo[]; recent: readonly string[] },
+  deps: { issue: Issue | null; repos: readonly Repo[]; recent: readonly string[] },
 ): string {
   if (ctx.projectId !== undefined) return ctx.projectId;
-  if (deps.ticket) return deps.ticket.project_id;
+  if (deps.issue) return deps.issue.project_id;
   const repo = deps.repos.find((r) => ctx.repoIds?.includes(r.id));
   const repoProj = repo ? unambiguousRepoProjectId(repo) : null;
   if (repoProj) return repoProj;
@@ -359,16 +359,16 @@ export function parseTypedRepo(raw: string, deps: { repos: readonly Repo[]; work
 /** The dispatch fields a work context fills (SessionDispatchRequest → POST /api/tasks). */
 export function dispatchFields(
   sel: WorkContextSelection,
-): Pick<DispatchTaskRequest, 'worker_selector' | 'project_id' | 'ticket_id' | 'new_task' | 'repo_id' | 'repo_path' | 'branch' | 'use_worktree'> {
+): Pick<DispatchTaskRequest, 'worker_selector' | 'project_id' | 'issue_id' | 'new_task' | 'repo_id' | 'repo_path' | 'branch' | 'use_worktree'> {
   const branch = (sel.branch ?? '').trim();
   const worktree = sel.worktree && !!branch;
-  // A new task becomes a ticket when the session starts: the hub creates it with the
+  // A new task becomes an issue when the session starts: the hub creates it with the
   // repo bindings and dispatches on it (SYR-177GB).
-  const title = sel.ticketId || !sel.projectId ? '' : (sel.newTaskTitle ?? '').trim();
+  const title = sel.issueId || !sel.projectId ? '' : (sel.newTaskTitle ?? '').trim();
   return {
     worker_selector: sel.workerId ? { worker_id: sel.workerId } : undefined,
     project_id: sel.projectId || undefined,
-    ticket_id: sel.ticketId || undefined,
+    issue_id: sel.issueId || undefined,
     new_task: title ? { title, ...(sel.repoIds.length ? { repo_ids: [...sel.repoIds] } : {}) } : undefined,
     repo_id: sel.repoIds[0] || undefined,
     repo_path: sel.cwd.trim() || '~',
@@ -377,7 +377,7 @@ export function dispatchFields(
   };
 }
 
-/** YYYY-MM-DD in UTC: the hub formats a ticket's creation day the same way. */
+/** YYYY-MM-DD in UTC: the hub formats an issue's creation day the same way. */
 function utcDay(d: Date): string {
   return d.toISOString().slice(0, 10);
 }

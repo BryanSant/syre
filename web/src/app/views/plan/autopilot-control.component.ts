@@ -15,7 +15,7 @@ const STATE_LABELS: Record<AutopilotDisplayState, string> = {
 /**
  * Autopilot Play/Pause control in the Work mode header.
  * Allows playing/pausing a selected project or all projects (global autopilot_global),
- * displaying live state (playing / paused / finished) and ticket counts (dispatchable,
+ * displaying live state (playing / paused / finished) and issue counts (dispatchable,
  * running, decisions). Distinct from the emergency Pause everything control.
  */
 @Component({

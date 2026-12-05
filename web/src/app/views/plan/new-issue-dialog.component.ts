@@ -1,35 +1,35 @@
 import { ALL_MACHINES, MachineTarget, isAllMachines } from '../../shared/machines/machine-target';
 import { MachineTargetPickerComponent } from '../../shared/machines/machine-target-picker.component';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, output, signal, untracked } from '@angular/core';
-import { Ticket, TicketKind, TicketPriority, repoBelongsToProject } from '../../core/models/syre.models';
+import { Issue, IssueKind, IssuePriority, repoBelongsToProject } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
-import { TicketStore } from '../../core/state/ticket.store';
+import { IssueStore } from '../../core/state/issue.store';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { isContainerKind } from './board-logic';
-import { deriveSlugPreview, ticketLabel } from '../../core/models/ticket-label';
-import { TicketIdComponent } from '../../shared/ticket-id.component';
+import { deriveSlugPreview, issueLabel } from '../../core/models/issue-label';
+import { IssueIdComponent } from '../../shared/issue-id.component';
 
-const KINDS: TicketKind[] = ['feature', 'bug', 'chore', 'spike', 'epic', 'initiative'];
-const PRIORITIES: TicketPriority[] = ['P0', 'P1', 'P2', 'P3'];
+const KINDS: IssueKind[] = ['feature', 'bug', 'chore', 'spike', 'epic', 'initiative'];
+const PRIORITIES: IssuePriority[] = ['P0', 'P1', 'P2', 'P3'];
 
 function errText(err: unknown): string {
-  return err instanceof Error ? err.message : 'Could not create the ticket';
+  return err instanceof Error ? err.message : 'Could not create the issue';
 }
 
 /**
- * Creates a ticket (or an initiative / epic container) on the hub, then its repo
+ * Creates an issue (or an initiative / epic container) on the hub, then its repo
  * bindings and blocked_by edges.
  */
 @Component({
-  selector: 'sy-new-ticket-dialog',
+  selector: 'sy-new-issue-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ModalDialogComponent, MachineTargetPickerComponent, TicketIdComponent],
+  imports: [ModalDialogComponent, MachineTargetPickerComponent, IssueIdComponent],
   template: `
-    <app-modal-dialog labelledBy="sy-new-ticket-title" panelClass="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-4" align="top" (close)="closed.emit()">
-      <h2 id="sy-new-ticket-title" class="m-0 fs-15 font-semibold">New ticket</h2>
-      <form class="mt-3 flex flex-col gap-2.5 fs-12.5" data-testid="new-ticket-dialog" (submit)="submit($event)">
+    <app-modal-dialog labelledBy="sy-new-issue-title" panelClass="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-4" align="top" (close)="closed.emit()">
+      <h2 id="sy-new-issue-title" class="m-0 fs-15 font-semibold">New issue</h2>
+      <form class="mt-3 flex flex-col gap-2.5 fs-12.5" data-testid="new-issue-dialog" (submit)="submit($event)">
         <label class="block">Project
           <select class="sy-field sy-field-sm w-full mt-0.5" data-testid="nt-project" [value]="projectId()" (change)="projectId.set($any($event.target).value)">
             @for (p of fleet.projects(); track p.id) {
@@ -101,11 +101,11 @@ function errText(err: unknown): string {
               @for (t of blockerChoices(); track t.id) {
                 <label class="flex items-center gap-2">
                   <input type="checkbox" [checked]="blockerIds().includes(t.id)" (change)="toggle(blockerIds, t.id, $any($event.target).checked)" />
-                  <sy-ticket-id [ticket]="t" /> {{ t.title }}
+                  <sy-issue-id [issue]="t" /> {{ t.title }}
                 </label>
               }
               @if (blockerChoices().length === 0) {
-                <span class="text-[var(--sy-text-muted)]">No other tickets in this project.</span>
+                <span class="text-[var(--sy-text-muted)]">No other issues in this project.</span>
               }
             </div>
           </fieldset>
@@ -123,10 +123,10 @@ function errText(err: unknown): string {
         </div>
         <div class="flex items-center gap-2 fs-11 text-[var(--sy-text-muted)]" data-testid="nt-run-on">
           <span>Run on</span>
-          <sy-machine-target-picker mode="scope" hint="Where this ticket's work may run" [value]="runOn()" (valueChange)="runOn.set($event)" />
+          <sy-machine-target-picker mode="scope" hint="Where this issue's work may run" [value]="runOn()" (valueChange)="runOn.set($event)" />
         </div>
         @if (error()) {
-          <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert" data-testid="new-ticket-error">{{ error() }}</p>
+          <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert" data-testid="new-issue-error">{{ error() }}</p>
         }
         <div class="flex justify-end gap-1.5 pt-1">
           <button type="button" class="sy-btn sy-btn-sm" (click)="closed.emit()">Cancel</button>
@@ -136,22 +136,22 @@ function errText(err: unknown): string {
     </app-modal-dialog>
   `,
 })
-export class NewTicketDialogComponent {
-  /** A ticket's ID as people know it (SYR-0Q9FS). */
-  labelOf(t: Ticket): string {
-    return ticketLabel(t);
+export class NewIssueDialogComponent {
+  /** An issue's ID as people know it (SYR-0Q9FS). */
+  labelOf(t: Issue): string {
+    return issueLabel(t);
   }
 
   readonly closed = output<void>();
   readonly fleet = inject(FleetStore);
   private readonly api = inject(ApiClientService);
-  private readonly tickets = inject(TicketStore);
+  private readonly issues = inject(IssueStore);
 
   readonly kinds = KINDS;
   readonly priorities = PRIORITIES;
   readonly projectId = signal('');
-  readonly kind = signal<TicketKind>('feature');
-  readonly priority = signal<TicketPriority>('P2');
+  readonly kind = signal<IssueKind>('feature');
+  readonly priority = signal<IssuePriority>('P2');
   readonly parentId = signal('');
   readonly title = signal('');
   readonly slug = signal('');
@@ -163,7 +163,7 @@ export class NewTicketDialogComponent {
   readonly hintAgent = signal('');
   readonly hintModel = signal('');
   readonly hintMachine = signal('');
-  /** Where the ticket's work may run (SYR-0M4QQ). */
+  /** Where the issue's work may run (SYR-0M4QQ). */
   readonly runOn = signal<MachineTarget>(ALL_MACHINES);
   readonly busy = signal(false);
   readonly error = signal('');
@@ -173,14 +173,14 @@ export class NewTicketDialogComponent {
   readonly parents = computed(() => {
     const project = this.projectId();
     const kind = this.kind();
-    return this.tickets.tickets().filter((t) => {
+    return this.issues.issues().filter((t) => {
       if (t.project_id !== project) return false;
       if (kind === 'epic') return t.kind === 'initiative';
       return t.kind === 'initiative' || t.kind === 'epic';
     });
   });
   readonly repos = computed(() => this.fleet.repos().filter((r) => repoBelongsToProject(r, this.projectId())));
-  readonly blockerChoices = computed(() => this.tickets.tickets().filter((t) => t.project_id === this.projectId() && !isContainerKind(t.kind)));
+  readonly blockerChoices = computed(() => this.issues.issues().filter((t) => t.project_id === this.projectId() && !isContainerKind(t.kind)));
 
   constructor() {
     effect(() => {
@@ -193,7 +193,7 @@ export class NewTicketDialogComponent {
     });
   }
 
-  setKind(kind: TicketKind): void {
+  setKind(kind: IssueKind): void {
     this.kind.set(kind);
     if (kind === 'initiative') this.parentId.set('');
     if (!this.parents().some((t) => t.id === this.parentId())) this.parentId.set('');
@@ -214,16 +214,16 @@ export class NewTicketDialogComponent {
       .map((line) => line.trim())
       .filter(Boolean)
       .map((text) => ({ text, done: false }));
-    const hints: Ticket['hints'] = {};
+    const hints: Issue['hints'] = {};
     if (this.hintAgent().trim()) hints.agent = this.hintAgent().trim();
     if (this.hintModel().trim()) hints.model = this.hintModel().trim();
     if (this.hintMachine().trim()) hints.machine = this.hintMachine().trim();
-    // A ready ticket with no repo is a decomposition pulse. When the user picked
+    // A ready issue with no repo is a decomposition pulse. When the user picked
     // repos, create it in the backlog, bind those repos, then move it to ready.
     const repoIds = this.container() ? [] : this.repoIds();
     const promote = repoIds.length > 0;
     try {
-      const ticket = await this.api.createTicket({
+      const issue = await this.api.createIssue({
         project_id: this.projectId(),
         parent_id: this.kind() === 'initiative' ? '' : this.parentId(),
         kind: this.kind(),
@@ -236,23 +236,23 @@ export class NewTicketDialogComponent {
         status: this.container() || promote ? 'backlog' : 'ready',
         hints,
       });
-      this.tickets.upsert(ticket);
+      this.issues.upsert(issue);
       try {
         // Before it can be ready with repos, so it never runs outside its Run on.
-        if (!isAllMachines(this.runOn())) await this.api.setTicketScope(ticket.id, this.runOn());
+        if (!isAllMachines(this.runOn())) await this.api.setIssueScope(issue.id, this.runOn());
         for (const repoId of repoIds) {
-          await this.api.putTicketRepo(ticket.id, repoId);
+          await this.api.putIssueRepo(issue.id, repoId);
         }
         for (const blockerId of this.blockerIds()) {
-          const edge = await this.api.addTicketEdge(ticket.id, blockerId);
-          this.tickets.upsertEdge(edge);
+          const edge = await this.api.addIssueEdge(issue.id, blockerId);
+          this.issues.upsertEdge(edge);
         }
         if (promote) {
-          const ready = await this.api.updateTicket(ticket.id, { status: 'ready' });
-          this.tickets.upsert(ready);
+          const ready = await this.api.updateIssue(issue.id, { status: 'ready' });
+          this.issues.upsert(ready);
         }
       } catch (err) {
-        this.error.set(`${ticketLabel(ticket)} was created, but a link failed: ${errText(err)}`);
+        this.error.set(`${issueLabel(issue)} was created, but a link failed: ${errText(err)}`);
         this.busy.set(false);
         return;
       }

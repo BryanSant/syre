@@ -58,19 +58,19 @@ func TestControllerTokenBudgets(t *testing.T) {
 				}
 				repos, _ = th.st.ListRepos(ctx, proj.ID)
 
-				// Create 5 done blocker tickets with rich interface digests to populate contracts.
+				// Create 5 done blocker issues with rich interface digests to populate contracts.
 				var blockerIDs []string
 				for i := 1; i <= 5; i++ {
-					bt, err := th.st.CreateTicket(ctx, store.Ticket{
+					bt, err := th.st.CreateIssue(ctx, store.Issue{
 						ProjectID: proj.ID,
 						Title:     fmt.Sprintf("Prerequisite contract %d", i),
-						Status:    store.TicketStatusDone,
+						Status:    store.IssueStatusDone,
 					})
 					if err != nil {
 						t.Fatal(err)
 					}
 					digRaw, _ := json.Marshal(protocol.RunDigest{
-						TicketSID: bt.SID,
+						IssueSID:  bt.SID,
 						Status:    protocol.DigestStatusReview,
 						Interface: fmt.Sprintf("POST /v2/auth/step%d returns {access_token, refresh_token, family_id, expires_in}; api/pkg/auth/step%d.go", i, i),
 					}, protocol.JSONOptions)
@@ -78,7 +78,7 @@ func TestControllerTokenBudgets(t *testing.T) {
 						ID:         fmt.Sprintf("task-contract-%d", i),
 						SID:        fmt.Sprintf("ts-c%04d", i),
 						ProjectID:  proj.ID,
-						TicketID:   bt.ID,
+						IssueID:    bt.ID,
 						Status:     protocol.TaskStatusCompleted,
 						DigestJSON: string(digRaw),
 					}
@@ -88,9 +88,9 @@ func TestControllerTokenBudgets(t *testing.T) {
 					blockerIDs = append(blockerIDs, bt.ID)
 				}
 
-				tk, err := th.st.CreateTicket(ctx, store.Ticket{
+				tk, err := th.st.CreateIssue(ctx, store.Issue{
 					ProjectID: proj.ID,
-					Kind:      store.TicketKindFeature,
+					Kind:      store.IssueKindFeature,
 					Title:     "Rotate refresh tokens across all services",
 					Body:      "Rotate refresh tokens every 15 minutes across api, web, sdk, and background worker; revoke entire token family on reuse detection and retry once on 401.",
 					Acceptance: []store.AcceptanceItem{
@@ -99,19 +99,19 @@ func TestControllerTokenBudgets(t *testing.T) {
 						{Text: "SDK client surfaces structured AuthExpiredError after retry exhaustion."},
 						{Text: "Worker background refresh avoids stampede with jittered singleflight."},
 					},
-					Status: store.TicketStatusReady,
+					Status: store.IssueStatusReady,
 				})
 				if err != nil {
 					t.Fatal(err)
 				}
 				for _, bid := range blockerIDs {
-					if err := th.st.AddTicketEdge(ctx, tk.ID, bid); err != nil {
+					if err := th.st.AddIssueEdge(ctx, tk.ID, bid); err != nil {
 						t.Fatal(err)
 					}
 				}
 				for _, r := range repos {
-					if err := th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{
-						TicketID:     tk.ID,
+					if err := th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{
+						IssueID:      tk.ID,
 						RepoID:       r.ID,
 						BaseBranch:   "main",
 						TargetBranch: "feat/jwt-refresh-family-rotation",
@@ -244,15 +244,15 @@ func TestControllerTokenBudgets(t *testing.T) {
 				for i := 1; i <= 8; i++ {
 					meta, _ := json.Marshal(pulseTriggerMeta{
 						Kind:          protocol.PulseTriggerReview,
-						TicketSID:     fmt.Sprintf("SYR-P%04d", i),
+						IssueSID:      fmt.Sprintf("SYR-P%04d", i),
 						UnblockedSIDs: []string{fmt.Sprintf("SYR-U%04d", i), fmt.Sprintf("SYR-V%04d", i)},
 						Followups:     2,
 					}, protocol.JSONOptions)
 					events = append(events, store.FleetEvent{Kind: store.EventKindPulse, MetaJSON: string(meta)})
 				}
 				for _, m := range []pulseTriggerMeta{
-					{Kind: protocol.PulseTriggerFailed, TicketSID: "SYR-F9999", Category: protocol.ErrKindVerify},
-					{Kind: protocol.PulseTriggerAwaitingDecision, TicketSID: "SYR-N9999", Category: "question"},
+					{Kind: protocol.PulseTriggerFailed, IssueSID: "SYR-F9999", Category: protocol.ErrKindVerify},
+					{Kind: protocol.PulseTriggerAwaitingDecision, IssueSID: "SYR-N9999", Category: "question"},
 				} {
 					meta, _ := json.Marshal(m, protocol.JSONOptions)
 					events = append(events, store.FleetEvent{Kind: store.EventKindPulse, MetaJSON: string(meta)})

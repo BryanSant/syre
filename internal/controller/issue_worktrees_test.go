@@ -76,7 +76,7 @@ func TestProjectForPathAndExternalSessionInference(t *testing.T) {
 	}
 }
 
-func TestTicketPlacementLocalityPreference(t *testing.T) {
+func TestIssuePlacementLocalityPreference(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
@@ -112,19 +112,19 @@ func TestTicketPlacementLocalityPreference(t *testing.T) {
 		}
 	}
 
-	tk, err := th.st.CreateTicket(ctx, store.Ticket{
+	tk, err := th.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Cross-repo change",
 		Priority:  "P1",
-		Status:    store.TicketStatusReady,
-		Hints:     store.TicketHints{Agent: "mock"},
+		Status:    store.IssueStatusReady,
+		Hints:     store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: apiRepo.ID, TargetBranch: "feat/x"})
-	_ = th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: webRepo.ID, TargetBranch: "feat/x"})
+	_ = th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: apiRepo.ID, TargetBranch: "feat/x"})
+	_ = th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: webRepo.ID, TargetBranch: "feat/x"})
 
 	// Worker w-remote has higher disk free (would normally win tie-break) but only 1 checkout.
 	wRemoteInfo := testWorkerInfo("w-remote", "remote-box")
@@ -183,8 +183,8 @@ gotOpen:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.TicketSID != tk.SID {
-		t.Fatalf("TicketSID = %q, want %q", p.TicketSID, tk.SID)
+	if p.IssueSID != tk.SID {
+		t.Fatalf("IssueSID = %q, want %q", p.IssueSID, tk.SID)
 	}
 	if len(p.Bindings) != 2 {
 		t.Fatalf("expected 2 bindings, got %+v", p.Bindings)
@@ -201,7 +201,7 @@ gotOpen:
 	}
 }
 
-func TestTicketWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
+func TestIssueWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
@@ -231,12 +231,12 @@ func TestTicketWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 		}
 	}()
 
-	// 1. Ticket reaching done -> immediate cleanup via PATCH /api/tickets/{id}.
-	doneTk, err := th.st.CreateTicket(ctx, store.Ticket{
+	// 1. Issue reaching done -> immediate cleanup via PATCH /api/issues/{id}.
+	doneTk, err := th.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
-		Title:     "Done ticket",
-		Status:    store.TicketStatusReview,
+		Kind:      store.IssueKindFeature,
+		Title:     "Done issue",
+		Status:    store.IssueStatusReview,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -251,7 +251,7 @@ func TestTicketWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 		Workdir:   "/work/" + doneTk.SID,
 		Prompt:    "p",
 		Status:    protocol.TaskStatusCompleted,
-		TicketID:  doneTk.ID,
+		IssueID:   doneTk.ID,
 	}
 	if err := th.st.CreateTask(ctx, doneTask); err != nil {
 		t.Fatal(err)
@@ -265,12 +265,12 @@ func TestTicketWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 	srv := mustNewServer(t, config.ControllerConfig{NoAuth: true}, th.st, nil, "test")
 	srv.hub.Close()
 	srv.hub = th.h
-	req := httptest.NewRequest(http.MethodPatch, "/api/tickets/"+doneTk.ID, strings.NewReader(`{"status":"done"}`))
+	req := httptest.NewRequest(http.MethodPatch, "/api/issues/"+doneTk.ID, strings.NewReader(`{"status":"done"}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("PATCH ticket done: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("PATCH issue done: %d %s", rec.Code, rec.Body.String())
 	}
 
 	select {
@@ -279,7 +279,7 @@ func TestTicketWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 			t.Fatalf("unexpected cleanup request: %+v", got)
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for git.worktree.cleanup after ticket done")
+		t.Fatal("timed out waiting for git.worktree.cleanup after issue done")
 	}
 
 	// Wait briefly for MarkTaskWorktreesCleaned to persist.
@@ -291,18 +291,18 @@ func TestTicketWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	if tRow, _ := th.st.GetTask(ctx, doneTask.ID); tRow.WorktreesCleanedAt == nil {
-		t.Fatal("expected WorktreesCleanedAt set on done ticket task")
+		t.Fatal("expected WorktreesCleanedAt set on done issue task")
 	}
 
-	// 2. Failed ticket -> kept during retention period, cleaned after retention elapses.
+	// 2. Failed issue -> kept during retention period, cleaned after retention elapses.
 	if err := th.st.SetSettings(ctx, map[string]string{worktreeRetentionDaysSetting: "7"}); err != nil {
 		t.Fatal(err)
 	}
-	failTk, err := th.st.CreateTicket(ctx, store.Ticket{
+	failTk, err := th.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindBug,
-		Title:     "Failed ticket",
-		Status:    store.TicketStatusFailed,
+		Kind:      store.IssueKindBug,
+		Title:     "Failed issue",
+		Status:    store.IssueStatusFailed,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -317,7 +317,7 @@ func TestTicketWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 		Workdir:   "/work/" + failTk.SID,
 		Prompt:    "p",
 		Status:    protocol.TaskStatusFailed,
-		TicketID:  failTk.ID,
+		IssueID:   failTk.ID,
 	}
 	if err := th.st.CreateTask(ctx, failTask); err != nil {
 		t.Fatal(err)
@@ -329,27 +329,27 @@ func TestTicketWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 	}
 
 	// Sweep at +3 days: must NOT clean up yet.
-	th.h.sweepTicketWorktrees(ctx, failTk.UpdatedAt.Add(3*24*time.Hour))
+	th.h.sweepIssueWorktrees(ctx, failTk.UpdatedAt.Add(3*24*time.Hour))
 	select {
 	case got := <-cleanedCh:
-		t.Fatalf("failed ticket worktree cleaned too early: %+v", got)
+		t.Fatalf("failed issue worktree cleaned too early: %+v", got)
 	case <-time.After(150 * time.Millisecond):
 	}
 	if tRow, _ := th.st.GetTask(ctx, failTask.ID); tRow.WorktreesCleanedAt != nil {
-		t.Fatal("failed ticket worktree should not be marked cleaned before retention")
+		t.Fatal("failed issue worktree should not be marked cleaned before retention")
 	}
 
 	// Sweep at +8 days: must clean up now.
-	th.h.sweepTicketWorktrees(ctx, failTk.UpdatedAt.Add(8*24*time.Hour))
+	th.h.sweepIssueWorktrees(ctx, failTk.UpdatedAt.Add(8*24*time.Hour))
 	select {
 	case got := <-cleanedCh:
 		if got.Workdir != "/work/"+failTk.SID+"/backend" {
 			t.Fatalf("unexpected failed cleanup request: %+v", got)
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for failed ticket worktree cleanup after retention")
+		t.Fatal("timed out waiting for failed issue worktree cleanup after retention")
 	}
 	if tRow, _ := th.st.GetTask(ctx, failTask.ID); tRow.WorktreesCleanedAt == nil {
-		t.Fatal("expected WorktreesCleanedAt set on failed ticket task after retention")
+		t.Fatal("expected WorktreesCleanedAt set on failed issue task after retention")
 	}
 }

@@ -95,7 +95,7 @@ func (f *Fake) Push(_ context.Context, items []PushItem) ([]PushResult, error) {
 		if f.EchoPushes {
 			f.rev[id] = f.clock
 		}
-		out = append(out, PushResult{TicketID: p.TicketID, ExternalID: id, URL: "fake://" + id, Version: it.Version})
+		out = append(out, PushResult{IssueID: p.IssueID, ExternalID: id, URL: "fake://" + id, Version: it.Version})
 	}
 	return out, nil
 }

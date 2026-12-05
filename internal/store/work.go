@@ -22,45 +22,45 @@ var (
 	ErrDuplicate = errors.New("duplicate record")
 )
 
-// Ticket kinds (ka vocabulary: containers initiative/epic + work ticket kinds).
+// Issue kinds (ka vocabulary: containers initiative/epic + work issue kinds).
 const (
-	TicketKindInitiative = kaspec.KindInitiative
-	TicketKindEpic       = kaspec.KindEpic
-	TicketKindFeature    = "feature"
-	TicketKindBug        = "bug"
-	TicketKindChore      = "chore"
-	TicketKindSpike      = "spike"
+	IssueKindInitiative = kaspec.KindInitiative
+	IssueKindEpic       = kaspec.KindEpic
+	IssueKindFeature    = "feature"
+	IssueKindBug        = "bug"
+	IssueKindChore      = "chore"
+	IssueKindSpike      = "spike"
 )
 
-var TicketKinds = []string{
-	TicketKindInitiative,
-	TicketKindEpic,
-	TicketKindFeature,
-	TicketKindBug,
-	TicketKindChore,
-	TicketKindSpike,
+var IssueKinds = []string{
+	IssueKindInitiative,
+	IssueKindEpic,
+	IssueKindFeature,
+	IssueKindBug,
+	IssueKindChore,
+	IssueKindSpike,
 }
 
-// Ticket statuses (docs/design/work.md).
+// Issue statuses (docs/design/work.md).
 const (
-	TicketStatusBacklog  = "backlog"
-	TicketStatusReady    = "ready"
-	TicketStatusRunning  = "running"
-	TicketStatusAwaitingDecision = "awaiting_decision"
-	TicketStatusReview   = "review"
-	TicketStatusDone     = "done"
-	TicketStatusFailed   = "failed"
-	TicketStatusCanceled = "canceled"
+	IssueStatusBacklog          = "backlog"
+	IssueStatusReady            = "ready"
+	IssueStatusRunning          = "running"
+	IssueStatusAwaitingDecision = "awaiting_decision"
+	IssueStatusReview           = "review"
+	IssueStatusDone             = "done"
+	IssueStatusFailed           = "failed"
+	IssueStatusCanceled         = "canceled"
 )
 
 // Attempt statuses stored on attempts.status. An empty status means the attempt
 // is still open (a turn has been dispatched and has not finished).
 const (
-	AttemptReview    = "review"
+	AttemptReview           = "review"
 	AttemptAwaitingDecision = "awaiting_decision"
-	AttemptFailed    = "failed"
-	AttemptCompleted = "completed"
-	AttemptCanceled  = "canceled"
+	AttemptFailed           = "failed"
+	AttemptCompleted        = "completed"
+	AttemptCanceled         = "canceled"
 )
 
 // ValidAttemptStatus reports whether s may be stored on an attempt row.
@@ -74,36 +74,36 @@ func ValidAttemptStatus(s string) bool {
 	}
 }
 
-var TicketStatuses = []string{
-	TicketStatusBacklog,
-	TicketStatusReady,
-	TicketStatusRunning,
-	TicketStatusAwaitingDecision,
-	TicketStatusReview,
-	TicketStatusDone,
-	TicketStatusFailed,
-	TicketStatusCanceled,
+var IssueStatuses = []string{
+	IssueStatusBacklog,
+	IssueStatusReady,
+	IssueStatusRunning,
+	IssueStatusAwaitingDecision,
+	IssueStatusReview,
+	IssueStatusDone,
+	IssueStatusFailed,
+	IssueStatusCanceled,
 }
 
-// TicketPriorities reuses ka's fixed priority vocabulary (P0..P3).
-var TicketPriorities = kaspec.Priorities
+// IssuePriorities reuses ka's fixed priority vocabulary (P0..P3).
+var IssuePriorities = kaspec.Priorities
 
 // AcceptanceItem reuses kaspec.AcceptanceItem ({Text, Done}).
 type AcceptanceItem = kaspec.AcceptanceItem
 
-// ValidTicketKind reports whether k is a valid ticket kind.
-func ValidTicketKind(k string) bool {
-	return slices.Contains(TicketKinds, k)
+// ValidIssueKind reports whether k is a valid issue kind.
+func ValidIssueKind(k string) bool {
+	return slices.Contains(IssueKinds, k)
 }
 
-// ValidTicketStatus reports whether s is a valid ticket status.
-func ValidTicketStatus(s string) bool {
-	return slices.Contains(TicketStatuses, s)
+// ValidIssueStatus reports whether s is a valid issue status.
+func ValidIssueStatus(s string) bool {
+	return slices.Contains(IssueStatuses, s)
 }
 
-// ValidTicketPriority reports whether p is a valid ka priority (P0..P3).
-func ValidTicketPriority(p string) bool {
-	return slices.Contains(TicketPriorities, p)
+// ValidIssuePriority reports whether p is a valid ka priority (P0..P3).
+func ValidIssuePriority(p string) bool {
+	return slices.Contains(IssuePriorities, p)
 }
 
 // IsContainerKind reports whether k is a container kind (initiative or epic).
@@ -111,11 +111,11 @@ func IsContainerKind(k string) bool {
 	return kaspec.IsContainerKind(k)
 }
 
-// ValidateTicketHierarchy checks ka's parent/child kind rules:
+// ValidateIssueHierarchy checks ka's parent/child kind rules:
 //   - initiative cannot have a parent;
 //   - epic may have no parent or an initiative parent;
-//   - other tickets may have an initiative, epic, or another ticket as parent.
-func ValidateTicketHierarchy(childKind, parentKind string) error {
+//   - other issues may have an initiative, epic, or another issue as parent.
+func ValidateIssueHierarchy(childKind, parentKind string) error {
 	if parentKind == "" {
 		return nil
 	}
@@ -125,21 +125,21 @@ func ValidateTicketHierarchy(childKind, parentKind string) error {
 	return nil
 }
 
-// Ticket orphan policies: what happens when a ticket's lease expires (machine lost).
+// Issue orphan policies: what happens when an issue's lease expires (machine lost).
 const (
-	TicketOrphanPolicyRequeue = "requeue"
-	TicketOrphanPolicyFail    = "fail"
+	IssueOrphanPolicyRequeue = "requeue"
+	IssueOrphanPolicyFail    = "fail"
 )
 
-// DefaultTicketLeaseTTL is the default duration of a ticket lease (docs/design/work.md).
-const DefaultTicketLeaseTTL = 10 * time.Minute
+// DefaultIssueLeaseTTL is the default duration of an issue lease (docs/design/work.md).
+const DefaultIssueLeaseTTL = 10 * time.Minute
 
-// ValidTicketOrphanPolicy reports whether p is a valid ticket orphan policy.
-func ValidTicketOrphanPolicy(p string) bool {
-	return p == TicketOrphanPolicyRequeue || p == TicketOrphanPolicyFail
+// ValidIssueOrphanPolicy reports whether p is a valid issue orphan policy.
+func ValidIssueOrphanPolicy(p string) bool {
+	return p == IssueOrphanPolicyRequeue || p == IssueOrphanPolicyFail
 }
 
-// Autonomy approval modes for ticket chats (project default, per-ticket override).
+// Autonomy approval modes for issue chats (project default, per-issue override).
 const (
 	AutonomyApprovalAutonomous = "autonomous"
 	AutonomyApprovalAsk        = "ask"
@@ -155,7 +155,7 @@ func ValidAutonomyApprovalMode(m string) bool {
 	}
 }
 
-// Question autonomy levels (global default and per-project/ticket override):
+// Question autonomy levels (global default and per-project/issue override):
 //   - manual (Level 0, default): always halt and ask the user.
 //   - auto_override (Level 1): auto-answer and hold for DelegationGraceSeconds so the user can override.
 //   - full_autopilot (Level 2): commit immediately with zero grace wait and never show in Needs You.
@@ -193,13 +193,13 @@ func ValidQuestionAutonomy(s string) bool {
 }
 
 // Scheduling dispatch granularity (fleet default, overridable per project; SYR-RMP1P):
-//   - initiative: prioritize tickets belonging to initiatives already in progress
-//   - epic (default): prioritize tickets belonging to epics already in progress
-//   - ticket: dispatch highest-priority ready tickets globally regardless of grouping
+//   - initiative: prioritize issues belonging to initiatives already in progress
+//   - epic (default): prioritize issues belonging to epics already in progress
+//   - issue: dispatch highest-priority ready issues globally regardless of grouping
 const (
 	DispatchUnitInitiative = "initiative"
 	DispatchUnitEpic       = "epic"
-	DispatchUnitTicket     = "ticket"
+	DispatchUnitIssue      = "issue"
 )
 
 // NormalizeDispatchUnit canonicalizes a dispatch_unit value. Empty string means unset/inherit.
@@ -210,15 +210,15 @@ func NormalizeDispatchUnit(s string) string {
 // ValidDispatchUnit reports whether s is a valid non-empty dispatch_unit value.
 func ValidDispatchUnit(s string) bool {
 	switch NormalizeDispatchUnit(s) {
-	case DispatchUnitInitiative, DispatchUnitEpic, DispatchUnitTicket:
+	case DispatchUnitInitiative, DispatchUnitEpic, DispatchUnitIssue:
 		return true
 	default:
 		return false
 	}
 }
 
-// AutonomyPolicy holds project defaults and per-ticket overrides for Autopilot.
-// Pointer fields allow per-ticket overrides to distinguish unset from explicit false/0.
+// AutonomyPolicy holds project defaults and per-issue overrides for Autopilot.
+// Pointer fields allow per-issue overrides to distinguish unset from explicit false/0.
 type AutonomyPolicy struct {
 	RetryLimit         *int   `json:"retry_limit,omitzero"`
 	CrossReview        *bool  `json:"cross_review,omitzero"`
@@ -229,19 +229,19 @@ type AutonomyPolicy struct {
 	QuestionAutonomy   string `json:"question_autonomy,omitempty"`
 }
 
-// Ticket lease holder types.
+// Issue lease holder types.
 const (
 	LeaseHolderFleet    = "fleet"
 	LeaseHolderExternal = "external"
 )
 
-// DefaultExternalTicketLeaseTTL is the default idle TTL for an external agent lease.
-const DefaultExternalTicketLeaseTTL = 20 * time.Minute
+// DefaultExternalIssueLeaseTTL is the default idle TTL for an external agent lease.
+const DefaultExternalIssueLeaseTTL = 20 * time.Minute
 
-// TicketLease records the active lease on a running or awaiting_decision ticket.
+// IssueLease records the active lease on a running or awaiting_decision issue.
 // Fleet leases carry WorkerID/TaskID (renewed by syred heartbeats); external
 // agent leases carry Actor/SessionID (renewed by MCP activity).
-type TicketLease struct {
+type IssueLease struct {
 	HolderType  string     `json:"holder_type,omitempty"` // "fleet" | "external"
 	Actor       string     `json:"actor,omitempty"`
 	SessionID   string     `json:"session_id,omitempty"`
@@ -251,10 +251,10 @@ type TicketLease struct {
 	HeartbeatAt *time.Time `json:"heartbeat_at,omitzero"`
 }
 
-// ExpiredTicketLease describes a ticket whose lease expired and was transitioned
+// ExpiredIssueLease describes an issue whose lease expired and was transitioned
 // according to its orphan policy.
-type ExpiredTicketLease struct {
-	Ticket      Ticket `json:"ticket"`
+type ExpiredIssueLease struct {
+	Issue       Issue  `json:"issue"`
 	PriorStatus string `json:"prior_status"`
 	HolderType  string `json:"holder_type,omitempty"`
 	Actor       string `json:"actor,omitempty"`
@@ -263,8 +263,8 @@ type ExpiredTicketLease struct {
 	TaskID      string `json:"task_id,omitempty"`
 }
 
-// TicketHints are optional placement hints for Autopilot scheduling.
-type TicketHints struct {
+// IssueHints are optional placement hints for Autopilot scheduling.
+type IssueHints struct {
 	Machine  string   `json:"machine,omitempty"`
 	Agent    string   `json:"agent,omitempty"`
 	Model    string   `json:"model,omitempty"`
@@ -276,10 +276,10 @@ type TicketHints struct {
 	Tools    []string `json:"tools,omitempty"`
 }
 
-// Ticket is a work item in Syre's work model (docs/design/work.md):
+// Issue is a work item in Syre's work model (docs/design/work.md):
 // ka fields plus Syre runtime fields. Attempt history is one row per loop
-// iteration in the attempts table; Ticket.Attempt is the latest attempt number.
-type Ticket struct {
+// iteration in the attempts table; Issue.Attempt is the latest attempt number.
+type Issue struct {
 	ID           string           `json:"id"`
 	SID          string           `json:"sid"`
 	Slug         string           `json:"slug"`
@@ -295,27 +295,27 @@ type Ticket struct {
 	Status       string           `json:"status"`
 	Assignee     string           `json:"assignee,omitempty"`
 	OrphanPolicy string           `json:"orphan_policy"`
-	Hints        TicketHints      `json:"hints,omitzero"`
+	Hints        IssueHints       `json:"hints,omitzero"`
 	SteeringNote string           `json:"steering_note,omitempty"`
 	QueueRank    int              `json:"queue_rank,omitzero"`
 	VerifyCmd    string           `json:"verify_cmd,omitempty"`
 	Autonomy     AutonomyPolicy   `json:"autonomy,omitzero"`
 	Attempt      int              `json:"attempt,omitzero"`
-	Lease        *TicketLease     `json:"lease,omitzero"`
+	Lease        *IssueLease      `json:"lease,omitzero"`
 	CreatedAt    time.Time        `json:"created_at"`
 	UpdatedAt    time.Time        `json:"updated_at"`
-	// DisplayID is the ID part of the ticket's reference (TicketDisplayID): ExternalID, else
+	// DisplayID is the ID part of the issue's reference (IssueDisplayID): ExternalID, else
 	// its primary external ref's ID (KanArtist SYR-A1B23, Jira PLAT-1043), else the upper-case
-	// SID (I7QK3M). Computed when the ticket is read; never stored. URLs and APIs keep ID/SID.
+	// SID (I7QK3M). Computed when the issue is read; never stored. URLs and APIs keep ID/SID.
 	DisplayID string `json:"display_id,omitempty"`
 	// Ref is the primary external ref: the most recently synced one (then by tracker
-	// and ID). Read with the ticket; ListExternalRefs has them all.
+	// and ID). Read with the issue; ListExternalRefs has them all.
 	Ref *ExternalRef `json:"ref,omitzero"`
 }
 
-// TicketDisplayID is the ID prefix shown in output: ExternalID (or primary external ref),
+// IssueDisplayID is the ID prefix shown in output: ExternalID (or primary external ref),
 // else uppercase SID (e.g. PLAT-1043 or I7QK3M). URLs keep lowercase SID.
-func TicketDisplayID(t Ticket) string {
+func IssueDisplayID(t Issue) string {
 	if t.ExternalID != "" {
 		return t.ExternalID
 	}
@@ -325,23 +325,23 @@ func TicketDisplayID(t Ticket) string {
 	return strings.ToUpper(t.SID)
 }
 
-// TicketRef returns the canonical user- and agent-facing reference for t:
+// IssueRef returns the canonical user- and agent-facing reference for t:
 // DisplayID + "-" + Slug (e.g. I7QK3M-auth-retry or PLAT-1043-auth-retry).
-func TicketRef(t Ticket) string {
-	id := TicketDisplayID(t)
+func IssueRef(t Issue) string {
+	id := IssueDisplayID(t)
 	if t.Slug != "" {
 		return id + "-" + t.Slug
 	}
 	return id
 }
 
-// ParseTicketRefID extracts the canonical lookup key from a ticket reference:
+// ParseIssueRefID extracts the canonical lookup key from an issue reference:
 //   - UUIDv7 strings are returned unchanged.
 //   - Syre issue references (e.g. "i7qk3m", "I7QK3M", "I7QK3M-compiler-warnings")
 //     have any trailing "-<slug>" stripped and are lowercased to the stored SID.
 //   - Anything else (e.g. external IDs like "PLAT-1043" or "PLAT-1043-auth-retry")
 //     is returned trimmed so the store can match exact or prefix external IDs.
-func ParseTicketRefID(ref string) string {
+func ParseIssueRefID(ref string) string {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return ""
@@ -350,25 +350,25 @@ func ParseTicketRefID(ref string) string {
 		return ref
 	}
 	head, _, _ := strings.Cut(ref, "-")
-	if low := strings.ToLower(head); ids.Valid(ids.Ticket, low) {
+	if low := strings.ToLower(head); ids.Valid(ids.Issue, low) {
 		return low
 	}
 	return ref
 }
 
-// TicketMatchesRef reports whether ref names t: its UUID, its SID (any case, with or
+// IssueMatchesRef reports whether ref names t: its UUID, its SID (any case, with or
 // without a trailing "-<slug>", current or stale), its external ID or primary external
-// ref's ID (case-insensitive, with or without a slug), or its canonical TicketRef. It is the
-// in-memory counterpart of Store.GetTicketByRef (web: ticketMatchesId in ticket-label.ts).
-func TicketMatchesRef(t Ticket, ref string) bool {
+// ref's ID (case-insensitive, with or without a slug), or its canonical IssueRef. It is the
+// in-memory counterpart of Store.GetIssueByRef (web: issueMatchesId in issue-label.ts).
+func IssueMatchesRef(t Issue, ref string) bool {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return false
 	}
-	if ref == t.ID || strings.EqualFold(ref, TicketRef(t)) {
+	if ref == t.ID || strings.EqualFold(ref, IssueRef(t)) {
 		return true
 	}
-	if t.SID != "" && ParseTicketRefID(ref) == t.SID {
+	if t.SID != "" && ParseIssueRefID(ref) == t.SID {
 		return true
 	}
 	low := strings.ToLower(ref)
@@ -384,7 +384,7 @@ func TicketMatchesRef(t Ticket, ref string) bool {
 	return false
 }
 
-func refExternalID(t Ticket) string {
+func refExternalID(t Issue) string {
 	if t.Ref == nil {
 		return ""
 	}
@@ -405,16 +405,16 @@ func NormalizeExternalID(ext string) (string, error) {
 	if strings.ContainsFunc(ext, unicode.IsSpace) {
 		return "", fmt.Errorf("%w: external_id %q must not contain spaces", ErrInvalidWork, ext)
 	}
-	if ids.Valid(ids.Ticket, strings.ToLower(ext)) {
+	if ids.Valid(ids.Issue, strings.ToLower(ext)) {
 		return "", fmt.Errorf("%w: external_id %q looks like a Syre issue ID; use the tracker's own ID (e.g. PLAT-1043)", ErrInvalidWork, ext)
 	}
 	return ext, nil
 }
 
-// NormalizeTicketSlug validates an explicit slug via kaspec.NormalizeSlug (1-4 lowercase
+// NormalizeIssueSlug validates an explicit slug via kaspec.NormalizeSlug (1-4 lowercase
 // words, <= 24 chars, accent-folded), or derives one from title via kaspec.DeriveSlug
 // with a deterministic fallback so the result is always valid and non-empty.
-func NormalizeTicketSlug(slug, title, fallbackKind string) (string, error) {
+func NormalizeIssueSlug(slug, title, fallbackKind string) (string, error) {
 	if s := strings.TrimSpace(slug); s != "" {
 		norm, err := kaspec.NormalizeSlug(s)
 		if err != nil {
@@ -431,11 +431,11 @@ func NormalizeTicketSlug(slug, title, fallbackKind string) (string, error) {
 	return "issue", nil
 }
 
-// Attempt is one loop iteration of a ticket or an ad-hoc task.
+// Attempt is one loop iteration of an issue or an ad-hoc task.
 // Machine is filled by REST and inspect from the worker name; it is not stored.
 type Attempt struct {
 	ID              string     `json:"id"`
-	TicketID        string     `json:"ticket_id,omitempty"`
+	IssueID         string     `json:"issue_id,omitempty"`
 	TaskID          string     `json:"task_id"`
 	ChatID          string     `json:"chat_id,omitempty"`
 	Attempt         int        `json:"attempt"`
@@ -480,45 +480,45 @@ type Attempt struct {
 // AttemptCauseMigration marks an attempt that a task migration started.
 const AttemptCauseMigration = "migration"
 
-// NormalizeAndValidateTicket fills default values for omitted fields and validates invariants.
-func NormalizeAndValidateTicket(t *Ticket) error {
+// NormalizeAndValidateIssue fills default values for omitted fields and validates invariants.
+func NormalizeAndValidateIssue(t *Issue) error {
 	t.Title = strings.TrimSpace(t.Title)
 	if t.Title == "" {
 		return fmt.Errorf("%w: title is required", ErrInvalidWork)
 	}
 	t.Kind = strings.ToLower(strings.TrimSpace(t.Kind))
 	if t.Kind == "" {
-		t.Kind = TicketKindFeature
+		t.Kind = IssueKindFeature
 	}
-	if !ValidTicketKind(t.Kind) {
+	if !ValidIssueKind(t.Kind) {
 		return fmt.Errorf("%w: unknown kind %q", ErrInvalidWork, t.Kind)
 	}
 	t.Priority = strings.ToUpper(strings.TrimSpace(t.Priority))
 	if t.Priority == "" {
 		t.Priority = "P2"
 	}
-	if !ValidTicketPriority(t.Priority) {
+	if !ValidIssuePriority(t.Priority) {
 		return fmt.Errorf("%w: unknown priority %q", ErrInvalidWork, t.Priority)
 	}
 	t.Status = strings.ToLower(strings.TrimSpace(t.Status))
 	if t.Status == "" {
-		t.Status = TicketStatusBacklog
+		t.Status = IssueStatusBacklog
 	}
-	if !ValidTicketStatus(t.Status) {
+	if !ValidIssueStatus(t.Status) {
 		return fmt.Errorf("%w: unknown status %q", ErrInvalidWork, t.Status)
 	}
 	t.OrphanPolicy = strings.ToLower(strings.TrimSpace(t.OrphanPolicy))
 	if t.OrphanPolicy == "" {
-		t.OrphanPolicy = TicketOrphanPolicyRequeue
+		t.OrphanPolicy = IssueOrphanPolicyRequeue
 	}
-	if !ValidTicketOrphanPolicy(t.OrphanPolicy) {
+	if !ValidIssueOrphanPolicy(t.OrphanPolicy) {
 		return fmt.Errorf("%w: unknown orphan_policy %q", ErrInvalidWork, t.OrphanPolicy)
 	}
 	t.Autonomy.ApprovalMode = strings.ToLower(strings.TrimSpace(t.Autonomy.ApprovalMode))
 	if !ValidAutonomyApprovalMode(t.Autonomy.ApprovalMode) {
 		return fmt.Errorf("%w: unknown autonomy.approval_mode %q", ErrInvalidWork, t.Autonomy.ApprovalMode)
 	}
-	slug, err := NormalizeTicketSlug(t.Slug, t.Title, t.Kind)
+	slug, err := NormalizeIssueSlug(t.Slug, t.Title, t.Kind)
 	if err != nil {
 		return err
 	}
@@ -542,27 +542,27 @@ func NormalizeAndValidateTicket(t *Ticket) error {
 	return nil
 }
 
-// TicketFilter filters ListTickets queries. Zero fields mean no filter.
-type TicketFilter struct {
+// IssueFilter filters ListIssues queries. Zero fields mean no filter.
+type IssueFilter struct {
 	ProjectID string
 	ParentID  string
-	// RootOnly, when true and ParentID is empty, returns only top-level tickets (parent_id IS NULL).
+	// RootOnly, when true and ParentID is empty, returns only top-level issues (parent_id IS NULL).
 	RootOnly bool
 	Status   string
 	Kind     string
 	Limit    int
 }
 
-// TicketEdge represents a blocked_by DAG edge: TicketID is blocked by BlockedByID.
-type TicketEdge struct {
-	TicketID    string    `json:"ticket_id"`
+// IssueEdge represents a blocked_by DAG edge: IssueID is blocked by BlockedByID.
+type IssueEdge struct {
+	IssueID     string    `json:"issue_id"`
 	BlockedByID string    `json:"blocked_by_id"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
-// TicketRepoBinding binds a ticket to one of its project's registered repos.
-type TicketRepoBinding struct {
-	TicketID     string `json:"ticket_id"`
+// IssueRepoBinding binds an issue to one of its project's registered repos.
+type IssueRepoBinding struct {
+	IssueID      string `json:"issue_id"`
 	RepoID       string `json:"repo_id"`
 	BaseBranch   string `json:"base_branch,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`
@@ -577,14 +577,14 @@ type TaskWorktree struct {
 	BaseSHA      string `json:"base_sha,omitempty"`
 }
 
-// ExternalRef links a Syre ticket to an external tracker item (ka, GitHub, Jira, etc.).
+// ExternalRef links a Syre issue to an external tracker item (ka, GitHub, Jira, etc.).
 type ExternalRef struct {
-	TicketID   string `json:"ticket_id"`
+	IssueID    string `json:"issue_id"`
 	Tracker    string `json:"tracker"`
 	ExternalID string `json:"external_id"`
 	URL        string `json:"url,omitempty"`
 	Version    string `json:"version,omitempty"`
-	// SyncedAt is the ticket's updated_at as of the last pull or push for this ref.
+	// SyncedAt is the issue's updated_at as of the last pull or push for this ref.
 	SyncedAt time.Time `json:"synced_at,omitzero"`
 }
 
@@ -603,40 +603,40 @@ type Tracker struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-// TicketRollup is the computed progress summary for an initiative or epic (never stored).
-type TicketRollup struct {
-	TicketID string `json:"ticket_id"`
-	Total    int    `json:"total"`
-	Done     int    `json:"done"`
-	Running  int    `json:"running"`
-	Blocked  int    `json:"blocked"`
+// IssueRollup is the computed progress summary for an initiative or epic (never stored).
+type IssueRollup struct {
+	IssueID string `json:"issue_id"`
+	Total   int    `json:"total"`
+	Done    int    `json:"done"`
+	Running int    `json:"running"`
+	Blocked int    `json:"blocked"`
 }
 
-// TicketDigestRaw is the latest non-empty task digest JSON for one ticket.
+// IssueDigestRaw is the latest non-empty task digest JSON for one issue.
 // The API turns it into a one-line summary for board cards.
-type TicketDigestRaw struct {
-	TicketID   string
+type IssueDigestRaw struct {
+	IssueID    string
 	DigestJSON string
 }
 
-// TicketDigestLine is the board's one-line view of a ticket's latest run digest.
-type TicketDigestLine struct {
-	TicketID string `json:"ticket_id"`
-	Summary  string `json:"summary,omitempty"`
-	Agent    string `json:"agent,omitempty"`
-	Machine  string `json:"machine,omitempty"`
-	Attempt  int    `json:"attempt,omitzero"`
+// IssueDigestLine is the board's one-line view of an issue's latest run digest.
+type IssueDigestLine struct {
+	IssueID string `json:"issue_id"`
+	Summary string `json:"summary,omitempty"`
+	Agent   string `json:"agent,omitempty"`
+	Machine string `json:"machine,omitempty"`
+	Attempt int    `json:"attempt,omitzero"`
 }
 
-// MaxTicketCommentChars is the maximum length (in runes) of a short progress comment.
+// MaxIssueCommentChars is the maximum length (in runes) of a short progress comment.
 // Typed comments such as decision, resolution, question, answer, and note allow up to
 // MaxTypedCommentChars and are token-budgeted at read time.
 const (
-	MaxTicketCommentChars = 500
-	MaxTypedCommentChars  = 16000
+	MaxIssueCommentChars = 500
+	MaxTypedCommentChars = 16000
 )
 
-// Ticket comment kinds (ka vocabulary).
+// Issue comment kinds (ka vocabulary).
 const (
 	CommentKindNote       = "note"
 	CommentKindProgress   = "progress"
@@ -646,8 +646,8 @@ const (
 	CommentKindResolution = "resolution"
 )
 
-// TicketCommentKinds lists all valid typed comment kinds.
-var TicketCommentKinds = []string{
+// IssueCommentKinds lists all valid typed comment kinds.
+var IssueCommentKinds = []string{
 	CommentKindNote,
 	CommentKindProgress,
 	CommentKindDecision,
@@ -656,15 +656,15 @@ var TicketCommentKinds = []string{
 	CommentKindResolution,
 }
 
-// ValidCommentKind reports whether k is a valid ticket comment kind.
+// ValidCommentKind reports whether k is a valid issue comment kind.
 func ValidCommentKind(k string) bool {
-	return slices.Contains(TicketCommentKinds, k)
+	return slices.Contains(IssueCommentKinds, k)
 }
 
-// TicketComment is a typed, attributable comment posted on a ticket.
-type TicketComment struct {
+// IssueComment is a typed, attributable comment posted on an issue.
+type IssueComment struct {
 	ID         string    `json:"id"`
-	TicketID   string    `json:"ticket_id"`
+	IssueID    string    `json:"issue_id"`
 	Kind       string    `json:"kind"`
 	Author     string    `json:"author"`
 	SessionID  string    `json:"session_id,omitempty"`
@@ -673,10 +673,10 @@ type TicketComment struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-// TicketEvent is one append-only audit log entry for a ticket.
-type TicketEvent struct {
+// IssueEvent is one append-only audit log entry for an issue.
+type IssueEvent struct {
 	Seq         int64     `json:"seq"`
-	TicketID    string    `json:"ticket_id"`
+	IssueID     string    `json:"issue_id"`
 	Actor       string    `json:"actor"`
 	SessionID   string    `json:"session_id,omitempty"`
 	Kind        string    `json:"kind"`
@@ -684,22 +684,22 @@ type TicketEvent struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
-// TicketEvent kinds.
+// IssueEvent kinds.
 const (
-	TicketEventCreated      = "created"
-	TicketEventUpdated      = "updated"
-	TicketEventClaimed      = "claimed"
-	TicketEventReleased     = "released"
-	TicketEventLeaseExpired = "lease_expired"
-	TicketEventTransitioned = "transitioned"
-	TicketEventChecked      = "checked"
-	TicketEventCommented    = "commented"
-	TicketEventAsked        = "asked"
-	TicketEventAnswered     = "answered"
-	TicketEventPromoted     = "signal_promoted"
+	IssueEventCreated      = "created"
+	IssueEventUpdated      = "updated"
+	IssueEventClaimed      = "claimed"
+	IssueEventReleased     = "released"
+	IssueEventLeaseExpired = "lease_expired"
+	IssueEventTransitioned = "transitioned"
+	IssueEventChecked      = "checked"
+	IssueEventCommented    = "commented"
+	IssueEventAsked        = "asked"
+	IssueEventAnswered     = "answered"
+	IssueEventPromoted     = "signal_promoted"
 )
 
-// TaskFollowup is a proposed follow-up ticket recorded by an agent session via ticket_followup.
+// TaskFollowup is a proposed follow-up issue recorded by an agent session via issue_followup.
 type TaskFollowup struct {
 	Title     string    `json:"title"`
 	Why       string    `json:"why,omitempty"`

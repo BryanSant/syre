@@ -104,7 +104,7 @@ const (
 	HoldScopeSession  = "session"
 	HoldScopeMachine  = "machine"
 	HoldScopeResource = "resource"
-	HoldScopeTicket   = "ticket"
+	HoldScopeIssue    = "issue"
 )
 
 // Resource names something on a machine a hold or request is about.
@@ -124,7 +124,7 @@ type Hold struct {
 	WorkerID  string    `json:"worker_id,omitempty"`
 	TaskID    string    `json:"task_id,omitempty"`
 	ChatID    string    `json:"chat_id,omitempty"`
-	TicketID  string    `json:"ticket_id,omitempty"`
+	IssueID   string    `json:"issue_id,omitempty"`
 	Resource  *Resource `json:"resource,omitzero"`
 	Summary   string    `json:"summary"`
 	Cause     Cause     `json:"cause"`
@@ -144,7 +144,7 @@ type HoldFilter struct {
 	WorkerID   string
 	TaskID     string
 	ChatID     string
-	TicketID   string
+	IssueID    string
 	Limit      int
 }
 

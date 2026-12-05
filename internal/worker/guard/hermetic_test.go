@@ -57,7 +57,7 @@ func fakeRuntime(t *testing.T) (*ContainerRef, string) {
 func TestContainerSessionShedAsOneAndRemoved(t *testing.T) {
 	g, p, clk := testGuard(ModeHermeticContainer)
 	ref, log := fakeRuntime(t)
-	l := g.Prepare(LaunchSpec{Binary: ref.Path, Args: []string{"run", "img", "claude"}, Owner: "t1", Kind: "task", Priority: PriorityTicket, Container: ref})
+	l := g.Prepare(LaunchSpec{Binary: ref.Path, Args: []string{"run", "img", "claude"}, Owner: "t1", Kind: "task", Priority: PriorityIssue, Container: ref})
 	s := l.Attach(4242)
 	if s == nil {
 		t.Fatal("no session")

@@ -101,11 +101,11 @@ func TestAgentSetupPrecedenceAndSetPolicy(t *testing.T) {
 	_ = srv.store.UpsertAgentSetupBinding(ctx, store.AgentSetupBinding{ScopeType: store.SetupScopeMachine, ScopeID: "w-mac", SetupMode: protocol.SetupLayered})
 	// Project = proj-prof (inherits machine mode)
 	_ = srv.store.UpsertAgentSetupBinding(ctx, store.AgentSetupBinding{ScopeType: store.SetupScopeProject, ScopeID: "proj-1", ProfileID: pProj.ID})
-	// Ticket = host_specific
-	_ = srv.store.UpsertAgentSetupBinding(ctx, store.AgentSetupBinding{ScopeType: store.SetupScopeTicket, ScopeID: "ticket-1", SetupMode: protocol.SetupHostSpecific})
+	// Issue = host_specific
+	_ = srv.store.UpsertAgentSetupBinding(ctx, store.AgentSetupBinding{ScopeType: store.SetupScopeIssue, ScopeID: "issue-1", SetupMode: protocol.SetupHostSpecific})
 
-	// Ticket wins mode (host_specific), Project wins profile (proj-prof).
-	res, err := srv.hub.ResolveAgentSetup(ctx, "ticket-1", "proj-1", "w-mac", []string{"golang"})
+	// Issue wins mode (host_specific), Project wins profile (proj-prof).
+	res, err := srv.hub.ResolveAgentSetup(ctx, "issue-1", "proj-1", "w-mac", []string{"golang"})
 	if err != nil || res == nil {
 		t.Fatalf("ResolveAgentSetup = (%v, %v)", res, err)
 	}
@@ -113,10 +113,10 @@ func TestAgentSetupPrecedenceAndSetPolicy(t *testing.T) {
 		t.Fatalf("got mode=%q profile=%q, want host_specific + %s", res.Mode, res.ProfileID, pProj.ID)
 	}
 
-	// Without ticket override, Machine wins mode (layered), Project wins profile (proj-prof).
+	// Without issue override, Machine wins mode (layered), Project wins profile (proj-prof).
 	res2, err := srv.hub.ResolveAgentSetup(ctx, "", "proj-1", "w-mac", nil)
 	if err != nil || res2 == nil || res2.Mode != protocol.SetupLayered || res2.ProfileID != pProj.ID {
-		t.Fatalf("ResolveAgentSetup(no ticket) = (%+v, %v)", res2, err)
+		t.Fatalf("ResolveAgentSetup(no issue) = (%+v, %v)", res2, err)
 	}
 
 	// set_policy agent.setup updates machine binding.

@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { Project, Repo, SessionKind, Ticket, repoBelongsToProject } from '../../core/models/syre.models';
+import { Project, Repo, SessionKind, Issue, repoBelongsToProject } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
-import { TicketStore } from '../../core/state/ticket.store';
+import { IssueStore } from '../../core/state/issue.store';
 import { phoneSignal } from '../../views/media';
 import { IconComponent } from '../icon.component';
-import { TicketIdComponent } from '../ticket-id.component';
+import { IssueIdComponent } from '../issue-id.component';
 import { MachineTargetPickerComponent } from '../machines/machine-target-picker.component';
 import {
   PhoneScreen,
@@ -30,7 +30,7 @@ import {
   stepViews,
   summarySegments,
 } from './work-context-logic';
-import { ticketLabel, ticketMatchesId } from '../../core/models/ticket-label';
+import { issueLabel, issueMatchesId } from '../../core/models/issue-label';
 
 /**
  * The work context of a new session (docs/design/work-context.md, SYR-K4JBS): project,
@@ -46,7 +46,7 @@ import { ticketLabel, ticketMatchesId } from '../../core/models/ticket-label';
   selector: 'sy-work-context',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, TicketIdComponent, MachineTargetPickerComponent],
+  imports: [IconComponent, IssueIdComponent, MachineTargetPickerComponent],
   template: `
     @if (summary().length > 0) {
       <div class="flex flex-wrap items-center gap-1 pb-1 fs-12.5" data-testid="wc-summary" aria-label="Work context">
@@ -135,7 +135,7 @@ import { ticketLabel, ticketMatchesId } from '../../core/models/ticket-label';
       @if (rows().work) {
         <label for="wc-work" class="md:pt-1.5 fs-11.5 text-[var(--sy-text-muted)]">Work</label>
         <div class="min-w-0 space-y-1" data-testid="wc-work-row">
-          @if (ticket(); as t) {
+          @if (issue(); as t) {
             <div class="flex items-center gap-2 min-w-0" data-testid="wc-work-picked">
               <span class="font-mono-ide text-[var(--sy-text-secondary)]">{{ labelOf(t) }}</span>
               <span class="truncate text-[var(--sy-text)]">{{ t.title }}</span>
@@ -161,8 +161,8 @@ import { ticketLabel, ticketMatchesId } from '../../core/models/ticket-label';
             />
             <div class="flex flex-col" role="list" aria-label="Work items" data-testid="wc-work-options">
               @for (t of workMatches(); track t.id) {
-                <button type="button" role="listitem" class="sy-menu-item items-center py-1" [attr.data-testid]="'wc-work-' + t.sid" (click)="pickTicket(t.id)">
-                  <sy-ticket-id class="fs-11.5 text-[var(--sy-text-secondary)]" [ticket]="t" />
+                <button type="button" role="listitem" class="sy-menu-item items-center py-1" [attr.data-testid]="'wc-work-' + t.sid" (click)="pickIssue(t.id)">
+                  <sy-issue-id class="fs-11.5 text-[var(--sy-text-secondary)]" [issue]="t" />
                   <span class="truncate">{{ t.title }}</span>
                   <span class="ml-auto fs-11 text-[var(--sy-text-muted)] shrink-0">{{ t.kind }}</span>
                 </button>
@@ -265,7 +265,7 @@ import { ticketLabel, ticketMatchesId } from '../../core/models/ticket-label';
 export class WorkContextComponent {
   private readonly api = inject(ApiClientService);
   private readonly fleet = inject(FleetStore);
-  private readonly tickets = inject(TicketStore);
+  private readonly issues = inject(IssueStore);
 
   /** What the entry point knows (SYR-AMPHF fills it); read once the dialog opens. */
   readonly context = input<Partial<WorkContext>>({});
@@ -279,7 +279,7 @@ export class WorkContextComponent {
 
   // The user's answers; null = take the context's (or the derived default).
   private readonly projectPick = signal<string | null>(null);
-  private readonly workPick = signal<{ ticketId: string; newTaskTitle: string } | null>(null);
+  private readonly workPick = signal<{ issueId: string; newTaskTitle: string } | null>(null);
   private readonly repoPick = signal<{ repoIds: string[]; paths: string[] } | null>(null);
   readonly branchPick = signal<string | null>(null);
   readonly workerPick = signal<string | null>(null);
@@ -298,16 +298,16 @@ export class WorkContextComponent {
   readonly workQuery = signal('');
   readonly repoDraft = signal('');
   readonly repoError = signal('');
-  /** Repo bindings of tickets, by ticket id (GET /api/tickets/{id}). */
+  /** Repo bindings of issues, by issue id (GET /api/issues/{id}). */
   private readonly bindings = signal<Record<string, string[]>>({});
-  private readonly fetched = new Map<string, Ticket>();
+  private readonly fetched = new Map<string, Issue>();
   private readonly fetchedTick = signal(0);
 
   /** Projects to pick from: the real ones, plus the default project once it holds work. */
   readonly projects = computed<Project[]>(() => {
     const repos = this.fleet.repos();
-    const tickets = this.tickets.tickets();
-    return this.fleet.projects().filter((p) => !p.is_default || repos.some((r) => r.project_ids.includes(p.id)) || tickets.some((t) => t.project_id === p.id));
+    const issues = this.issues.issues();
+    return this.fleet.projects().filter((p) => !p.is_default || repos.some((r) => r.project_ids.includes(p.id)) || issues.some((t) => t.project_id === p.id));
   });
   readonly recent = computed(() => {
     const byId = new Map(this.projects().map((p) => [p.id, p]));
@@ -316,29 +316,29 @@ export class WorkContextComponent {
       .filter((p): p is Project => !!p);
   });
 
-  private readonly ctxTicket = computed(() => this.ticketById(this.context().ticketId ?? ''));
+  private readonly ctxIssue = computed(() => this.issueById(this.context().issueId ?? ''));
 
   readonly projectId = computed(() => {
     const pick = this.projectPick();
     if (pick !== null) return pick;
-    return guessProject(this.context(), { ticket: this.ctxTicket(), repos: this.fleet.repos(), recent: this.recent().map((p) => p.id) });
+    return guessProject(this.context(), { issue: this.ctxIssue(), repos: this.fleet.repos(), recent: this.recent().map((p) => p.id) });
   });
   readonly project = computed(() => this.fleet.projects().find((p) => p.id === this.projectId()) ?? null);
   readonly projectPrefix = computed(() => {
-    const ext = this.tickets.tickets().find((t) => t.project_id === this.projectId())?.external_id ?? '';
+    const ext = this.issues.issues().find((t) => t.project_id === this.projectId())?.external_id ?? '';
     const dash = ext.indexOf('-');
     return dash > 0 ? ext.slice(0, dash + 1) : 'issues';
   });
 
-  readonly ticketId = computed(() => (this.projectId() ? (this.workPick()?.ticketId ?? this.context().ticketId ?? '') : ''));
+  readonly issueId = computed(() => (this.projectId() ? (this.workPick()?.issueId ?? this.context().issueId ?? '') : ''));
   readonly newTaskTitle = computed(() => (this.projectId() ? (this.workPick()?.newTaskTitle ?? this.context().newTaskTitle ?? '').trim() : ''));
-  readonly ticket = computed(() => this.ticketById(this.ticketId()));
+  readonly issue = computed(() => this.issueById(this.issueId()));
 
   readonly projectRepos = computed(() => this.fleet.repos().filter((r) => repoBelongsToProject(r, this.projectId())));
   /** The work item's repo bindings, else the project's repos. */
   readonly candidateRepos = computed<Repo[]>(() => {
     if (!this.projectId()) return [];
-    const bound = this.bindings()[this.ticketId()] ?? [];
+    const bound = this.bindings()[this.issueId()] ?? [];
     const repos = this.fleet.repos();
     const fromBindings = bound.map((id) => repos.find((r) => r.id === id)).filter((r): r is Repo => !!r);
     return fromBindings.length > 0 ? fromBindings : this.projectRepos();
@@ -347,9 +347,9 @@ export class WorkContextComponent {
   /** The context's candidates, for the skip rules (the entry point's work item or project). */
   private readonly ctxCandidateIds = computed(() => {
     const ctx = this.context();
-    const bound = this.bindings()[ctx.ticketId ?? ''] ?? [];
+    const bound = this.bindings()[ctx.issueId ?? ''] ?? [];
     if (bound.length > 0) return bound;
-    const pid = guessProject(ctx, { ticket: this.ctxTicket(), repos: this.fleet.repos(), recent: [] });
+    const pid = guessProject(ctx, { issue: this.ctxIssue(), repos: this.fleet.repos(), recent: [] });
     return pid ? this.fleet.repos().filter((r) => repoBelongsToProject(r, pid)).map((r) => r.id) : [];
   });
   readonly known = computed(() => knownSteps(this.context(), this.ctxCandidateIds()));
@@ -371,9 +371,9 @@ export class WorkContextComponent {
   private readonly fromContext = computed(() => {
     const ctx = this.context();
     const pick = this.projectPick();
-    if (pick !== null && pick !== guessProject(ctx, { ticket: this.ctxTicket(), repos: this.fleet.repos(), recent: [] })) return false;
+    if (pick !== null && pick !== guessProject(ctx, { issue: this.ctxIssue(), repos: this.fleet.repos(), recent: [] })) return false;
     const work = this.workPick();
-    return !work || (work.ticketId === (ctx.ticketId ?? '') && work.newTaskTitle === (ctx.newTaskTitle ?? ''));
+    return !work || (work.issueId === (ctx.issueId ?? '') && work.newTaskTitle === (ctx.newTaskTitle ?? ''));
   });
 
   readonly selectedRepos = computed(() => {
@@ -390,7 +390,7 @@ export class WorkContextComponent {
     if (ctx.branch !== undefined && this.fromContext()) return ctx.branch;
     const project = this.fleet.projects().find((p) => p.id === this.projectId());
     const settings = this.fleet.settings();
-    return defaultBranch(this.ticket(), this.newTaskTitle(), {
+    return defaultBranch(this.issue(), this.newTaskTitle(), {
       template: project?.branch_template || settings.branch_template || '',
       user: settings.branch_user,
       projectName: project?.name,
@@ -413,7 +413,7 @@ export class WorkContextComponent {
     return stepViews({ projectId: this.projectId(), repoIds: this.repoIds(), paths: this.paths() }, this.known(), editing);
   });
   /** The work item the user chose leaves one repo: the phone skips the repo screen. */
-  private readonly repoImplied = computed(() => (!!this.ticketId() || !!this.newTaskTitle()) && this.candidateRepos().length === 1);
+  private readonly repoImplied = computed(() => (!!this.issueId() || !!this.newTaskTitle()) && this.candidateRepos().length === 1);
   /**
    * The phone's screens, in order; the last is always 'final'. From the steps asked,
    * without the repo a missing checkout opens: that one shows on the last screen.
@@ -441,14 +441,14 @@ export class WorkContextComponent {
   readonly summary = computed(() =>
     summarySegments(this.phone() ? phoneViews(this.views(), this.screens(), this.screen(), !!this.problem()) : this.views(), {
       project: this.project(),
-      ticket: this.ticket(),
+      issue: this.issue(),
       newTaskTitle: this.newTaskTitle(),
       repos: this.selectedRepos(),
       paths: this.paths(),
     }),
   );
 
-  readonly workMatches = computed(() => searchWorkItems(this.tickets.tickets(), this.projectId(), this.workQuery(), 6));
+  readonly workMatches = computed(() => searchWorkItems(this.issues.issues(), this.projectId(), this.workQuery(), 6));
 
   /** The folder the session starts in: the first repo's checkout on the machine, else the first folder, else home. */
   readonly cwd = computed(() => {
@@ -484,7 +484,7 @@ export class WorkContextComponent {
 
   readonly selection = computed<WorkContextSelection>(() => ({
     projectId: this.projectId(),
-    ticketId: this.ticketId() || undefined,
+    issueId: this.issueId() || undefined,
     newTaskTitle: this.newTaskTitle() || undefined,
     repoIds: this.repoIds(),
     paths: this.paths(),
@@ -509,28 +509,28 @@ export class WorkContextComponent {
     });
     // Load the work item's repo bindings (the context's and each one picked).
     effect(() => {
-      const ids = [this.context().ticketId ?? '', this.ticketId()].filter(Boolean);
-      untracked(() => ids.forEach((id) => void this.loadTicket(id)));
+      const ids = [this.context().issueId ?? '', this.issueId()].filter(Boolean);
+      untracked(() => ids.forEach((id) => void this.loadIssue(id)));
     });
   }
 
-  private ticketById(id: string): Ticket | null {
+  private issueById(id: string): Issue | null {
     if (!id) return null;
     this.fetchedTick();
-    return this.tickets.bySid(id) ?? this.fetched.get(id) ?? null;
+    return this.issues.bySid(id) ?? this.fetched.get(id) ?? null;
   }
 
   private readonly loading = new Set<string>();
-  private async loadTicket(id: string): Promise<void> {
+  private async loadIssue(id: string): Promise<void> {
     if (this.loading.has(id)) return;
     this.loading.add(id);
     try {
-      const res = await this.api.getTicket(id);
-      if (!res?.ticket) return;
-      this.fetched.set(id, res.ticket);
+      const res = await this.api.getIssue(id);
+      if (!res?.issue) return;
+      this.fetched.set(id, res.issue);
       this.fetchedTick.update((n) => n + 1);
       const repoIds = (res.repo_bindings ?? []).map((b) => b.repo_id);
-      this.bindings.update((m) => ({ ...m, [id]: repoIds, [res.ticket.id]: repoIds }));
+      this.bindings.update((m) => ({ ...m, [id]: repoIds, [res.issue.id]: repoIds }));
     } catch {
       // No bindings: the project's repos stand in.
     }
@@ -582,7 +582,7 @@ export class WorkContextComponent {
   pickProject(id: string): void {
     if (id === this.projectId()) return;
     this.projectPick.set(id);
-    this.workPick.set({ ticketId: '', newTaskTitle: '' });
+    this.workPick.set({ issueId: '', newTaskTitle: '' });
     this.repoPick.set(null);
     this.branchPick.set(null);
     this.workQuery.set('');
@@ -591,8 +591,8 @@ export class WorkContextComponent {
     this.editing.update((s) => new Set([...s, 'project', 'work', 'repo']));
   }
 
-  pickTicket(id: string): void {
-    this.workPick.set({ ticketId: id, newTaskTitle: '' });
+  pickIssue(id: string): void {
+    this.workPick.set({ issueId: id, newTaskTitle: '' });
     this.afterWorkChange();
     if (this.phone()) this.next();
   }
@@ -600,13 +600,13 @@ export class WorkContextComponent {
   pickNewTask(): void {
     const line = this.workQuery().trim();
     if (!line) return;
-    this.workPick.set({ ticketId: '', newTaskTitle: line });
+    this.workPick.set({ issueId: '', newTaskTitle: line });
     this.afterWorkChange();
     if (this.phone()) this.next();
   }
 
-  labelOf(t: Ticket): string {
-    return ticketLabel(t);
+  labelOf(t: Issue): string {
+    return issueLabel(t);
   }
 
   /** Enter in the search: the exact ref, else the only match, else a new task. */
@@ -614,14 +614,14 @@ export class WorkContextComponent {
     const q = this.workQuery().trim().toLowerCase();
     if (!q) return;
     const matches = this.workMatches();
-    const exact = matches.find((t) => ticketMatchesId(t, q));
-    if (exact) this.pickTicket(exact.id);
-    else if (matches.length === 1) this.pickTicket(matches[0].id);
+    const exact = matches.find((t) => issueMatchesId(t, q));
+    if (exact) this.pickIssue(exact.id);
+    else if (matches.length === 1) this.pickIssue(matches[0].id);
     else this.pickNewTask();
   }
 
   clearWork(): void {
-    this.workPick.set({ ticketId: '', newTaskTitle: '' });
+    this.workPick.set({ issueId: '', newTaskTitle: '' });
     this.afterWorkChange();
   }
 

@@ -545,14 +545,14 @@ func (s *SQLiteStore) insertTask(ctx context.Context, t store.Task, spec store.T
 			id, sid, worker_id, project_id, repo_id,
 			agent, model, session_kind, workdir, effective_dir, branch, mode, origin, permission_mode,
 			orphan_policy, prompt, status, summary, git_summary_json, digest_json, exit_code,
-			cause_json, suspended_by, parent_chat_id, title, ticket_id, ticket_title,
+			cause_json, suspended_by, parent_chat_id, title, issue_id, issue_title,
 			created_at, started_at, completed_at, work_key, work_kind,
 			selector_json, start_payload_json, worker_pinned
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, t.ID, t.SID, workerID, t.ProjectID, t.RepoID,
 		t.Agent, t.Model, t.SessionKind, t.Workdir, t.EffectiveDir, t.Branch, t.Mode, t.Origin, string(t.PermissionMode),
 		t.OrphanPolicy, t.Prompt, t.Status, t.Summary, t.GitSummaryJSON, t.DigestJSON, t.ExitCode,
-		causeJSON(t.Cause), t.SuspendedBy, t.ParentChatID, t.Title, t.TicketID, t.TicketTitle,
+		causeJSON(t.Cause), t.SuspendedBy, t.ParentChatID, t.Title, t.IssueID, t.IssueTitle,
 		formatTime(t.CreatedAt), startedAt, completedAt, t.WorkKey, t.WorkKind,
 		spec.SelectorJSON, spec.PayloadJSON, pinned)
 	return err
@@ -713,15 +713,15 @@ func (s *SQLiteStore) SetTaskNarration(ctx context.Context, id, narration string
 	return s.execOne(ctx, `UPDATE tasks SET narration = ?, narration_at = ? WHERE id = ?`, narration, atVal, id)
 }
 
-// SetTaskTicket records the ka ticket a task works on.
-func (s *SQLiteStore) SetTaskTicket(ctx context.Context, id, ticketID, ticketTitle string) error {
-	return s.execOne(ctx, `UPDATE tasks SET ticket_id = ?, ticket_title = ? WHERE id = ?`, ticketID, ticketTitle, id)
+// SetTaskIssue records the ka issue a task works on.
+func (s *SQLiteStore) SetTaskIssue(ctx context.Context, id, issueID, issueTitle string) error {
+	return s.execOne(ctx, `UPDATE tasks SET issue_id = ?, issue_title = ? WHERE id = ?`, issueID, issueTitle, id)
 }
 
-// SetTaskTicketFrom records the status a direct session found its ticket in when it
-// moved the ticket to running.
-func (s *SQLiteStore) SetTaskTicketFrom(ctx context.Context, id, status string) error {
-	return s.execOne(ctx, `UPDATE tasks SET ticket_from = ? WHERE id = ?`, status, id)
+// SetTaskIssueFrom records the status a direct session found its issue in when it
+// moved the issue to running.
+func (s *SQLiteStore) SetTaskIssueFrom(ctx context.Context, id, status string) error {
+	return s.execOne(ctx, `UPDATE tasks SET issue_from = ? WHERE id = ?`, status, id)
 }
 
 // execOne runs an UPDATE that must touch exactly one row (else ErrNotFound).
@@ -816,11 +816,11 @@ func (s *SQLiteStore) MarkTaskWorktreesCleaned(ctx context.Context, id string, a
 	return nil
 }
 
-func (s *SQLiteStore) ListTasksByTicket(ctx context.Context, ticketID string) ([]store.Task, error) {
+func (s *SQLiteStore) ListTasksByIssue(ctx context.Context, issueID string) ([]store.Task, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+taskSelectColumns+`
-		FROM tasks WHERE ticket_id = ? ORDER BY created_at DESC
-	`, ticketID)
+		FROM tasks WHERE issue_id = ? ORDER BY created_at DESC
+	`, issueID)
 	if err != nil {
 		return nil, err
 	}
@@ -843,7 +843,7 @@ func (s *SQLiteStore) ListTasksPendingWorktreeCleanup(ctx context.Context, limit
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+taskSelectColumns+`
 		FROM tasks
-		WHERE ticket_id != '' AND worktrees_json != '' AND worktrees_cleaned_at IS NULL
+		WHERE issue_id != '' AND worktrees_json != '' AND worktrees_cleaned_at IS NULL
 		ORDER BY created_at ASC
 		LIMIT ?
 	`, limit)
@@ -866,8 +866,8 @@ const taskSelectColumns = `id, sid, external_id, worker_id, project_id, repo_id,
 		       agent, model, session_kind, workdir, effective_dir, branch, mode, origin, permission_mode,
 		       orphan_policy, prompt, status, summary, git_summary_json, digest_json, followups_json, worktrees_json, worktrees_cleaned_at, exit_code,
 		       cause_json, suspended_by, parent_chat_id,
-		       title, narration, narration_at, ticket_id, ticket_title,
-		       keep, compacted_at, created_at, started_at, completed_at, peak_rss_mb, peak_cpu_pct, work_key, work_kind, client, ticket_from, parent_task_id`
+		       title, narration, narration_at, issue_id, issue_title,
+		       keep, compacted_at, created_at, started_at, completed_at, peak_rss_mb, peak_cpu_pct, work_key, work_kind, client, issue_from, parent_task_id`
 
 func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 	var (
@@ -891,8 +891,8 @@ func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 		&t.Agent, &t.Model, &t.SessionKind, &t.Workdir, &t.EffectiveDir, &t.Branch, &t.Mode, &t.Origin, &perm,
 		&t.OrphanPolicy, &t.Prompt, &t.Status, &t.Summary, &t.GitSummaryJSON, &t.DigestJSON, &followupsJSON, &worktreesJSON, &worktreesCleaned, &exitCode,
 		&cause, &t.SuspendedBy, &t.ParentChatID,
-		&t.Title, &t.Narration, &narrationAt, &t.TicketID, &t.TicketTitle,
-		&keep, &compactedAt, &createdAt, &startedAt, &completedAt, &t.PeakRSSMB, &t.PeakCPUPct, &t.WorkKey, &t.WorkKind, &t.Client, &t.TicketFrom, &t.ParentTaskID,
+		&t.Title, &t.Narration, &narrationAt, &t.IssueID, &t.IssueTitle,
+		&keep, &compactedAt, &createdAt, &startedAt, &completedAt, &t.PeakRSSMB, &t.PeakCPUPct, &t.WorkKey, &t.WorkKind, &t.Client, &t.IssueFrom, &t.ParentTaskID,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.Task{}, store.ErrNotFound
@@ -1027,7 +1027,7 @@ func (s *SQLiteStore) ListEvents(ctx context.Context, taskID string, afterID int
 const chatSessionCols = `id, sid, title, title_source, provider, model, created_at, updated_at,
 	backend, worker_id, agent, account_id, effort, approval_mode, cwd,
 	agent_session_id, status, fleet_tools, last_error_json, mcp_token_hash,
-	cause_json, suspended_by, suspended_prev, notes_cursor, question_id, fork_of, project_id, task_id, ticket_id, origin, parent_chat_id,
+	cause_json, suspended_by, suspended_prev, notes_cursor, question_id, fork_of, project_id, task_id, issue_id, origin, parent_chat_id,
 	input_tokens, output_tokens, cache_read_tokens, cache_create_tokens`
 
 // chatSessionSelectCols adds the retention columns (written by retention and
@@ -1044,7 +1044,7 @@ func scanChatSession(scanner interface{ Scan(...any) error }) (store.ChatSession
 	if err := scanner.Scan(&cs.ID, &cs.SID, &cs.Title, &cs.TitleSource, &cs.Provider, &cs.Model, &cAt, &uAt,
 		&cs.Backend, &cs.WorkerID, &cs.Agent, &cs.AccountID, &cs.Effort, &cs.ApprovalMode, &cs.Cwd,
 		&cs.AgentSessionID, &cs.Status, &fleet, &cs.LastErrorJSON, &cs.MCPTokenHash,
-		&cause, &cs.SuspendedBy, &cs.SuspendedPrev, &cs.NotesCursor, &cs.QuestionID, &cs.ForkOf, &cs.ProjectID, &cs.TaskID, &cs.TicketID, &cs.Origin, &cs.ParentChatID,
+		&cause, &cs.SuspendedBy, &cs.SuspendedPrev, &cs.NotesCursor, &cs.QuestionID, &cs.ForkOf, &cs.ProjectID, &cs.TaskID, &cs.IssueID, &cs.Origin, &cs.ParentChatID,
 		&cs.InputTokens, &cs.OutputTokens, &cs.CacheReadTokens, &cs.CacheCreateTokens,
 		&keep, &compactedAt, &compactedBefore); err != nil {
 		return store.ChatSession{}, err
@@ -1089,7 +1089,7 @@ func (s *SQLiteStore) CreateChatSession(ctx context.Context, cs store.ChatSessio
 	`, cs.ID, cs.SID, cs.Title, cs.TitleSource, cs.Provider, cs.Model, formatTime(cs.CreatedAt), formatTime(cs.UpdatedAt),
 		cs.Backend, cs.WorkerID, cs.Agent, cs.AccountID, cs.Effort, cs.ApprovalMode, cs.Cwd,
 		cs.AgentSessionID, cs.Status, boolInt(cs.FleetTools), cs.LastErrorJSON, cs.MCPTokenHash,
-		causeJSON(cs.Cause), cs.SuspendedBy, cs.SuspendedPrev, cs.NotesCursor, cs.QuestionID, cs.ForkOf, cs.ProjectID, cs.TaskID, cs.TicketID, cs.Origin, cs.ParentChatID,
+		causeJSON(cs.Cause), cs.SuspendedBy, cs.SuspendedPrev, cs.NotesCursor, cs.QuestionID, cs.ForkOf, cs.ProjectID, cs.TaskID, cs.IssueID, cs.Origin, cs.ParentChatID,
 		cs.InputTokens, cs.OutputTokens, cs.CacheReadTokens, cs.CacheCreateTokens)
 	return err
 }
@@ -1126,10 +1126,10 @@ func (s *SQLiteStore) GetChatSessionByTaskID(ctx context.Context, taskID string)
 	return cs, err
 }
 
-// ListChatSessionsByTicket returns the agent chat sessions linked to ticketID, newest first.
-func (s *SQLiteStore) ListChatSessionsByTicket(ctx context.Context, ticketID string) ([]store.ChatSession, error) {
+// ListChatSessionsByIssue returns the agent chat sessions linked to issueID, newest first.
+func (s *SQLiteStore) ListChatSessionsByIssue(ctx context.Context, issueID string) ([]store.ChatSession, error) {
 	return s.queryChatSessions(ctx, `SELECT `+chatSessionSelectCols+` FROM chat_sessions
-		WHERE ticket_id = ? ORDER BY updated_at DESC`, ticketID)
+		WHERE issue_id = ? ORDER BY updated_at DESC`, issueID)
 }
 
 func (s *SQLiteStore) queryChatSessions(ctx context.Context, q string, args ...any) ([]store.ChatSession, error) {
@@ -1162,14 +1162,14 @@ func (s *SQLiteStore) UpdateChatSession(ctx context.Context, cs store.ChatSessio
 			backend = ?, worker_id = ?, agent = ?, account_id = ?, effort = ?, approval_mode = ?,
 			cwd = ?, agent_session_id = ?, status = ?, fleet_tools = ?, last_error_json = ?,
 			mcp_token_hash = ?, cause_json = ?, suspended_by = ?, suspended_prev = ?, notes_cursor = ?,
-			project_id = ?, task_id = ?, ticket_id = ?, origin = ?, parent_chat_id = ?,
+			project_id = ?, task_id = ?, issue_id = ?, origin = ?, parent_chat_id = ?,
 			input_tokens = ?, output_tokens = ?, cache_read_tokens = ?, cache_create_tokens = ?
 		WHERE id = ?
 	`, cs.Title, cs.TitleSource, cs.Provider, cs.Model, formatTime(time.Now().UTC()),
 		cs.Backend, cs.WorkerID, cs.Agent, cs.AccountID, cs.Effort, cs.ApprovalMode,
 		cs.Cwd, cs.AgentSessionID, cs.Status, boolInt(cs.FleetTools), cs.LastErrorJSON,
 		cs.MCPTokenHash, causeJSON(cs.Cause), cs.SuspendedBy, cs.SuspendedPrev, cs.NotesCursor,
-		cs.ProjectID, cs.TaskID, cs.TicketID, cs.Origin, cs.ParentChatID,
+		cs.ProjectID, cs.TaskID, cs.IssueID, cs.Origin, cs.ParentChatID,
 		cs.InputTokens, cs.OutputTokens, cs.CacheReadTokens, cs.CacheCreateTokens, cs.ID)
 	if err != nil {
 		return err

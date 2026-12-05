@@ -420,7 +420,7 @@ test.describe('Mode UI (desktop)', () => {
       await expect(panel).toContainText('Write the migration guide');
       await expect(panel).toContainText('cover the new config keys');
       await expect(panel).toContainText('Receipts vs acceptance');
-      // Acceptance comes from the hub: the prompt's bullets (no ka ticket linked).
+      // Acceptance comes from the hub: the prompt's bullets (no ka issue linked).
       await expect(panel.getByTestId('acceptance-source')).toHaveText(
         'Asked for (from the prompt)',
       );

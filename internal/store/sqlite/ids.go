@@ -17,7 +17,7 @@ var idTables = map[ids.Kind]string{
 	ids.Machine:           "workers",
 	ids.Project:           "projects",
 	ids.Repo:              "repos",
-	ids.Ticket:            "tickets",
+	ids.Issue:             "issues",
 	ids.Hold:              "holds",
 	ids.Request:           "user_requests",
 	ids.Question:          "questions",
@@ -46,7 +46,7 @@ func (s *SQLiteStore) NewSID(ctx context.Context, kind ids.Kind) (string, error)
 }
 
 // ResolveID returns the id of the kind's record named by ref, which is either its id, its
-// sid, or (for issues/tickets) an ID-slug reference or external issue ID. A well-formed sid
+// sid, or (for issues/issues) an ID-slug reference or external issue ID. A well-formed sid
 // of another kind, or a ref that matches nothing, is ErrNotFound.
 func (s *SQLiteStore) ResolveID(ctx context.Context, kind ids.Kind, ref string) (string, error) {
 	table, ok := idTables[kind]
@@ -56,8 +56,8 @@ func (s *SQLiteStore) ResolveID(ctx context.Context, kind ids.Kind, ref string) 
 	if ref == "" {
 		return "", store.ErrNotFound
 	}
-	if kind == ids.Ticket {
-		tk, err := s.GetTicketByRef(ctx, ref)
+	if kind == ids.Issue {
+		tk, err := s.GetIssueByRef(ctx, ref)
 		if err != nil {
 			return "", err
 		}

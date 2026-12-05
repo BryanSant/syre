@@ -22,8 +22,8 @@ import (
 // another (B) and carry on there. MigrateTask
 //
 //  1. stops the session on A (a cancel with its grace period) unless it already ended;
-//     a ticket chat (SYR-RWCFE) is closed, after its ticket's lease went to the new
-//     task, so the stop does not end the ticket's run;
+//     an issue chat (SYR-RWCFE) is closed, after its issue's lease went to the new
+//     task, so the stop does not end the issue's run;
 //  2. captures the state of each of its repos: the commits of the task's branch as a
 //     bundle (or through a remote both machines share) and, when the work tree has
 //     uncommitted or untracked files, a worktree tarball, both through the transfer
@@ -32,18 +32,18 @@ import (
 //  3. provisions a checkout of each repo on B (the one it has, else a clone of A's
 //     remote, else a new repository) and a worktree on the task's branch, and restores
 //     the files. A single-repo session gets <checkout>/.syre-worktrees/<task>-m<n>; a
-//     ticket chat and a multi-repo task get the ticket layout,
-//     <workdir root>/.syre/tickets/<ticket>/<repo>, where a ticket chat finds them;
+//     issue chat and a multi-repo task get the issue layout,
+//     <workdir root>/.syre/issues/<issue>/<repo>, where an issue chat finds them;
 //  4. starts the agent on B in that worktree with a handoff note: what the task was
 //     doing, why it moved, the files changed and the last updates. Agents keep their
 //     sessions on the machine that ran them, so none resumes across machines yet: B
-//     starts a new session (a new task, or a new chat of the ticket) with the note;
+//     starts a new session (a new task, or a new chat of the issue) with the note;
 //  5. records a new attempt (cause migration) linked to the task's previous one.
 //
 // A failure at any step leaves A's worktrees as they were (nothing there is touched),
 // drops what was set up on B (every repo's worktree, a branch it created, a checkout it
 // created), records the attempt as failed with the reason, and leaves the old task
-// stopped, where the user can migrate it again or requeue it; a ticket chat's ticket
+// stopped, where the user can migrate it again or requeue it; an issue chat's issue
 // gets its lease back (the old chat did not stop) or is released. Each migration is
 // audited (task.migrate or task.migrate.failed) and noted on the tasks' timelines.
 
@@ -92,7 +92,7 @@ type MigrateResult struct {
 	TaskSID string `json:"task_sid,omitempty"`
 	From    string `json:"from"`
 	To      string `json:"to"`
-	// NewTaskID is the task that carries on on To; NewChatID its chat, for a ticket chat.
+	// NewTaskID is the task that carries on on To; NewChatID its chat, for an issue chat.
 	NewTaskID  string `json:"new_task_id,omitempty"`
 	NewTaskSID string `json:"new_task_sid,omitempty"`
 	NewChatID  string `json:"new_chat_id,omitempty"`
@@ -113,7 +113,7 @@ type MigrateResult struct {
 	CheckoutCloned  bool   `json:"checkout_cloned,omitzero"`
 	CheckoutCreated bool   `json:"checkout_created,omitzero"`
 	Worktree        string `json:"worktree,omitempty"`
-	// Workdir is where the session runs on To: the worktree, or the ticket directory
+	// Workdir is where the session runs on To: the worktree, or the issue directory
 	// that holds every repo's worktree.
 	Workdir string              `json:"workdir,omitempty"`
 	Repos   []MigrateRepoResult `json:"repos,omitempty"`
@@ -162,11 +162,11 @@ const (
 )
 
 // migrations guards against two migrations of one task at once, and remembers the
-// checkouts migrated ticket chats use on their new machine.
+// checkouts migrated issue chats use on their new machine.
 type migrations struct {
 	mu     sync.Mutex
 	active map[string]bool
-	// checkouts: worker id + ticket id + repo name -> the checkout a migration put
+	// checkouts: worker id + issue id + repo name -> the checkout a migration put
 	// there, for the chat's bindings until the machine reports it.
 	checkouts map[string]string
 }
@@ -190,24 +190,24 @@ func (m *migrations) end(taskID string) {
 	delete(m.active, taskID)
 }
 
-func migratedCheckoutKey(workerID, ticketID, repo string) string {
-	return workerID + "\x00" + ticketID + "\x00" + repo
+func migratedCheckoutKey(workerID, issueID, repo string) string {
+	return workerID + "\x00" + issueID + "\x00" + repo
 }
 
-func (m *migrations) setCheckout(workerID, ticketID, repo, path string) {
+func (m *migrations) setCheckout(workerID, issueID, repo, path string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.checkouts == nil {
 		m.checkouts = map[string]string{}
 	}
-	m.checkouts[migratedCheckoutKey(workerID, ticketID, repo)] = path
+	m.checkouts[migratedCheckoutKey(workerID, issueID, repo)] = path
 }
 
-// checkout is the checkout a migration set up for the ticket's repo on workerID.
-func (m *migrations) checkout(workerID, ticketID, repo string) string {
+// checkout is the checkout a migration set up for the issue's repo on workerID.
+func (m *migrations) checkout(workerID, issueID, repo string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.checkouts[migratedCheckoutKey(workerID, ticketID, repo)]
+	return m.checkouts[migratedCheckoutKey(workerID, issueID, repo)]
 }
 
 // handleMigrateTask is POST /api/tasks/{id}/migrate.
@@ -265,20 +265,20 @@ func (s *FleetService) MigrateTask(ctx context.Context, taskRef string, req Migr
 		return res, refuse("task %s was started outside Syre", t.SID)
 	}
 	var chat *store.ChatSession
-	var ticket *store.Ticket
+	var issue *store.Issue
 	if cs, err := s.store.GetChatSessionByTaskID(ctx, t.ID); err == nil {
-		tk, terr := s.store.GetTicket(ctx, cs.TicketID)
+		tk, terr := s.store.GetIssue(ctx, cs.IssueID)
 		switch {
 		case cs.QuestionID != "" || cs.ForkOf != "":
 			return res, refuse("task %s is a side conversation; it does not migrate", t.SID)
-		case cs.TicketID == "" || terr != nil:
-			return res, refuse("task %s runs as an agent chat without a ticket; only ticket chats migrate", t.SID)
-		case tk.Status == store.TicketStatusDone:
-			return res, refuse("ticket %s is done", tk.SID)
+		case cs.IssueID == "" || terr != nil:
+			return res, refuse("task %s runs as an agent chat without an issue; only issue chats migrate", t.SID)
+		case tk.Status == store.IssueStatusDone:
+			return res, refuse("issue %s is done", tk.SID)
 		case tk.Lease != nil && tk.Lease.TaskID != "" && tk.Lease.TaskID != t.ID:
-			return res, refuse("ticket %s is now run by another task (%s); migrate that one", tk.SID, tk.Lease.TaskID)
+			return res, refuse("issue %s is now run by another task (%s); migrate that one", tk.SID, tk.Lease.TaskID)
 		}
-		chat, ticket = &cs, &tk
+		chat, issue = &cs, &tk
 	}
 	if _, err := s.store.GetWorker(ctx, to); err != nil {
 		return res, refuse("no machine %s", req.To)
@@ -303,7 +303,7 @@ func (s *FleetService) MigrateTask(ctx context.Context, taskRef string, req Migr
 	defer h.migrating.end(t.ID)
 
 	ctx = withDefaultAuditActor(ctx, "system", auditSourceWS)
-	m := &migration{s: s, h: h, req: req, task: t, from: from, to: to, res: &res, chat: chat, ticket: ticket,
+	m := &migration{s: s, h: h, req: req, task: t, from: from, to: to, res: &res, chat: chat, issue: issue,
 		fromName: h.workerLabel(ctx, from), toName: h.workerLabel(ctx, to), cause: causeFrom(ctx)}
 	if chat != nil {
 		if err := m.takeLease(ctx); err != nil {
@@ -334,10 +334,10 @@ type migration struct {
 	// stopped: this migration stopped a live session on A.
 	stopped bool
 
-	// A ticket chat: its chat and ticket, the ticket's state before the migration took
+	// An issue chat: its chat and issue, the issue's state before the migration took
 	// its lease, and the ids of the task and chat that carry on on B.
 	chat         *store.ChatSession
-	ticket       *store.Ticket
+	issue        *store.Issue
 	priorStatus  string
 	priorLeased  bool // the lease was the old task's
 	leaseTaken   bool
@@ -363,12 +363,12 @@ func (m *migration) numberAttempt(ctx context.Context) {
 	m.res.Attempt, m.res.PrevAttemptID = m.n, m.prev.ID
 }
 
-// migrationAttemptNumber is the task's latest attempt (its ticket's, for a ticket
+// migrationAttemptNumber is the task's latest attempt (its issue's, for an issue
 // task) and the number the migration's attempt gets.
 func (h *Hub) migrationAttemptNumber(ctx context.Context, t store.Task) (store.Attempt, int) {
 	var rows []store.Attempt
-	if h.taskIsSyreTicket(ctx, t.TicketID) {
-		rows, _ = h.store.ListAttempts(ctx, t.TicketID, "")
+	if h.taskIsSyreIssue(ctx, t.IssueID) {
+		rows, _ = h.store.ListAttempts(ctx, t.IssueID, "")
 	} else {
 		rows, _ = h.store.ListAttempts(ctx, "", t.ID)
 	}
@@ -381,12 +381,12 @@ func (h *Hub) migrationAttemptNumber(ctx context.Context, t store.Task) (store.A
 	return prev, max(prev.Attempt, 1) + 1
 }
 
-// takeLease hands the ticket's lease to the task that will carry the chat on on B
-// before anything else happens: the old chat's stop then no longer drives the ticket
+// takeLease hands the issue's lease to the task that will carry the chat on on B
+// before anything else happens: the old chat's stop then no longer drives the issue
 // (its events only count for the lease's task), and the scheduler cannot start the
-// ticket again meanwhile.
+// issue again meanwhile.
 func (m *migration) takeLease(ctx context.Context) error {
-	h, tk := m.h, m.ticket
+	h, tk := m.h, m.issue
 	var err error
 	if m.newTaskSID, err = h.store.NewSID(ctx, ids.Task); err != nil {
 		return err
@@ -397,16 +397,16 @@ func (m *migration) takeLease(ctx context.Context) error {
 	m.newTaskID, m.newChatID = ids.UUID(), ids.UUID()
 	m.priorStatus = tk.Status
 	m.priorLeased = tk.Lease != nil && tk.Lease.TaskID == m.task.ID
-	updated, ok, err := h.store.MoveTicketLease(ctx, tk.ID, m.task.ID, m.to, m.newTaskID, store.TicketStatusRunning, time.Now(), h.ticketLeaseTTL(ctx))
+	updated, ok, err := h.store.MoveIssueLease(ctx, tk.ID, m.task.ID, m.to, m.newTaskID, store.IssueStatusRunning, time.Now(), h.issueLeaseTTL(ctx))
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return refuse("ticket %s was taken by another run meanwhile", tk.SID)
+		return refuse("issue %s was taken by another run meanwhile", tk.SID)
 	}
 	m.leaseTaken = true
-	*m.ticket = updated
-	h.broadcastFleetUpdate("ticket", updated)
+	*m.issue = updated
+	h.broadcastFleetUpdate("issue", updated)
 	return nil
 }
 
@@ -416,37 +416,37 @@ func (m *migration) renewLease(ctx context.Context) {
 	if !m.leaseTaken {
 		return
 	}
-	_, _ = m.h.store.RenewLeases(ctx, m.to, []string{m.ticket.ID}, time.Now(), m.h.ticketLeaseTTL(ctx))
+	_, _ = m.h.store.RenewLeases(ctx, m.to, []string{m.issue.ID}, time.Now(), m.h.issueLeaseTTL(ctx))
 }
 
 // giveBackLease undoes takeLease after a failure: the lease goes back to the old task
-// when its chat never stopped, else the ticket is released (to failed when it was
+// when its chat never stopped, else the issue is released (to failed when it was
 // running: its run was stopped and did not carry on).
 func (m *migration) giveBackLease(ctx context.Context) {
 	if !m.leaseTaken {
 		return
 	}
-	h, tk := m.h, m.ticket
+	h, tk := m.h, m.issue
 	var (
-		updated store.Ticket
+		updated store.Issue
 		err     error
 	)
 	switch {
 	case m.priorLeased && !m.chatStopSeen:
-		updated, _, err = h.store.MoveTicketLease(ctx, tk.ID, m.newTaskID, m.from, m.task.ID, m.priorStatus, time.Now(), h.ticketLeaseTTL(ctx))
+		updated, _, err = h.store.MoveIssueLease(ctx, tk.ID, m.newTaskID, m.from, m.task.ID, m.priorStatus, time.Now(), h.issueLeaseTTL(ctx))
 	default:
 		next := m.priorStatus
-		if next == store.TicketStatusRunning || next == store.TicketStatusAwaitingDecision {
-			next = store.TicketStatusFailed
+		if next == store.IssueStatusRunning || next == store.IssueStatusAwaitingDecision {
+			next = store.IssueStatusFailed
 		}
-		updated, _, err = h.store.ReleaseTicket(ctx, tk.ID, next)
+		updated, _, err = h.store.ReleaseIssue(ctx, tk.ID, next)
 	}
 	if err != nil {
-		h.logger.Warn("migration: giving the ticket back", "ticket_id", tk.ID, "err", err)
+		h.logger.Warn("migration: giving the issue back", "issue_id", tk.ID, "err", err)
 		return
 	}
 	m.leaseTaken = false
-	h.broadcastFleetUpdate("ticket", updated)
+	h.broadcastFleetUpdate("issue", updated)
 }
 
 func (m *migration) run(ctx context.Context) error {
@@ -500,15 +500,15 @@ func (m *migration) run(ctx context.Context) error {
 	m.res.Committed, m.res.Uncommitted = first.Committed, first.Uncommitted
 
 	// 3. Each repo on B, one after the other; a failure rolls back every repo.
-	ticketDir := m.ticketDir()
+	issueDir := m.issueDir()
 	for i, r := range m.repos {
-		if err := m.moveRepo(ctx, r, i, ticketDir); err != nil {
+		if err := m.moveRepo(ctx, r, i, issueDir); err != nil {
 			return err
 		}
 		m.renewLease(ctx)
 	}
 	m.res.Workdir = m.res.Worktree
-	if ticketDir != "" && (m.chat != nil || len(m.repos) > 1) {
+	if issueDir != "" && (m.chat != nil || len(m.repos) > 1) {
 		m.res.Workdir = filepath.Dir(m.res.Worktree)
 	}
 
@@ -531,15 +531,15 @@ func (m *migration) run(ctx context.Context) error {
 	return nil
 }
 
-// ticketDir names the ticket directory the worktrees go into on B ("" for the
-// single-repo layout under the checkout): a ticket chat's ticket, or the ticket (else
+// issueDir names the issue directory the worktrees go into on B ("" for the
+// single-repo layout under the checkout): an issue chat's issue, or the issue (else
 // the task) of a multi-repo task.
-func (m *migration) ticketDir() string {
+func (m *migration) issueDir() string {
 	switch {
 	case m.chat != nil:
-		return m.ticket.SID
+		return m.issue.SID
 	case len(m.repos) > 1:
-		if tk, err := m.s.store.GetTicket(context.Background(), m.task.TicketID); err == nil && tk.SID != "" {
+		if tk, err := m.s.store.GetIssue(context.Background(), m.task.IssueID); err == nil && tk.SID != "" {
 			return tk.SID
 		}
 		return cmp.Or(m.task.SID, m.task.ID)
@@ -549,7 +549,7 @@ func (m *migration) ticketDir() string {
 
 // moveRepo provisions B's checkout of one repo, moves its commits and uncommitted
 // files and sets up its worktree there.
-func (m *migration) moveRepo(ctx context.Context, r *migrateRepo, i int, ticketDir string) error {
+func (m *migration) moveRepo(ctx context.Context, r *migrateRepo, i int, issueDir string) error {
 	h, insp := m.h, r.insp
 	// a. A checkout on B, before the bundle: a fresh clone lets it take the remote.
 	known := ""
@@ -557,7 +557,7 @@ func (m *migration) moveRepo(ctx context.Context, r *migrateRepo, i int, ticketD
 		known, _ = h.WorkerCheckoutPath(ctx, m.to, insp.RemoteURL)
 	}
 	if known == "" && m.chat != nil {
-		known = h.migrating.checkout(m.to, m.ticket.ID, r.name)
+		known = h.migrating.checkout(m.to, m.issue.ID, r.name)
 	}
 	co, err := requestAs[protocol.MigrateCheckoutResult](ctx, h, m.to, protocol.MsgMigrateCheckout,
 		protocol.MigrateCheckoutPayload{Path: known, RepoName: insp.RepoName, RemoteURL: insp.RemoteURL}, 15*time.Minute)
@@ -591,8 +591,8 @@ func (m *migration) moveRepo(ctx context.Context, r *migrateRepo, i int, ticketD
 	apply := protocol.MigrateApplyPayload{
 		MoveID: bundle.MoveID, Checkout: co.Path, Branch: insp.Branch, Commit: insp.Head, WorktreeName: name,
 	}
-	if ticketDir != "" {
-		apply.TicketDir, apply.RepoName = ticketDir, r.name
+	if issueDir != "" {
+		apply.IssueDir, apply.RepoName = issueDir, r.name
 	}
 	if bundle.Path == protocol.TransferPathRemote {
 		for ref := range bundle.Refs {
@@ -625,7 +625,7 @@ func (m *migration) moveRepo(ctx context.Context, r *migrateRepo, i int, ticketD
 	}
 	r.applied, r.isApplied = applied, true
 	if m.chat != nil {
-		h.migrating.setCheckout(m.to, m.ticket.ID, r.name, co.Path)
+		h.migrating.setCheckout(m.to, m.issue.ID, r.name, co.Path)
 	}
 	if i == 0 {
 		m.res.Worktree = applied.WorktreePath
@@ -698,9 +698,9 @@ func (m *migration) stoppingEvent(ctx context.Context) {
 	m.h.broadcastFleetUpdate("event", ev)
 }
 
-// stopChat stops a ticket chat on A: its turn is cancelled (with the grace period) and
-// its engine closed. The ticket's lease is the new task's already, so the chat's own
-// events no longer move the ticket: the old task is ended here, and its open attempt
+// stopChat stops an issue chat on A: its turn is cancelled (with the grace period) and
+// its engine closed. The issue's lease is the new task's already, so the chat's own
+// events no longer move the issue: the old task is ended here, and its open attempt
 // closed (as canceled, or failed with the request's failure category).
 func (m *migration) stopChat(ctx context.Context) (store.Task, error) {
 	h, t := m.h, m.task
@@ -749,10 +749,10 @@ func (m *migration) stopChat(ctx context.Context) (store.Task, error) {
 	return t, nil
 }
 
-// closeChatAttempt closes the old chat's open attempt on the ticket.
+// closeChatAttempt closes the old chat's open attempt on the issue.
 func (m *migration) closeChatAttempt(ctx context.Context) {
 	h := m.h
-	rows, err := h.store.ListAttempts(ctx, m.ticket.ID, "")
+	rows, err := h.store.ListAttempts(ctx, m.issue.ID, "")
 	if err != nil {
 		return
 	}
@@ -761,23 +761,23 @@ func (m *migration) closeChatAttempt(ctx context.Context) {
 			continue
 		}
 		now := time.Now().UTC()
-		a := store.Attempt{TicketID: m.ticket.ID, TaskID: m.task.ID, Attempt: r.Attempt, EndedAt: &now,
+		a := store.Attempt{IssueID: m.issue.ID, TaskID: m.task.ID, Attempt: r.Attempt, EndedAt: &now,
 			Status: store.AttemptCanceled, FailureCategory: protocol.ErrKindCanceled,
 			Detail: oneLine("Stopped to migrate to "+m.toName, 500)}
 		if cat := strings.TrimSpace(m.req.FailureCategory); cat != "" {
 			a.Status, a.FailureCategory = store.AttemptFailed, cat
 		}
 		if _, err := h.store.UpsertAttempt(ctx, a); err != nil {
-			h.logger.Warn("migration: closing the chat's attempt", "ticket_id", m.ticket.ID, "attempt", r.Attempt, "err", err)
+			h.logger.Warn("migration: closing the chat's attempt", "issue_id", m.issue.ID, "attempt", r.Attempt, "err", err)
 			continue
 		}
-		h.attemptEnded(ctx, m.ticket.ID, m.task.ID, r.Attempt)
+		h.attemptEnded(ctx, m.issue.ID, m.task.ID, r.Attempt)
 	}
 }
 
 // recordStopCategory stores the request's failure category on the attempt the stop of
 // a still-running PTY session closed (it closed as canceled), so the learned-rule check
-// (learned_rules.go) sees the failure the migration moved away from. A ticket chat's
+// (learned_rules.go) sees the failure the migration moved away from. An issue chat's
 // attempt is closed with it already (closeChatAttempt).
 func (m *migration) recordStopCategory(ctx context.Context) {
 	cat := strings.TrimSpace(m.req.FailureCategory)
@@ -788,7 +788,7 @@ func (m *migration) recordStopCategory(ctx context.Context) {
 		return // the run ended on its own, with its own outcome
 	}
 	now := time.Now().UTC()
-	a := store.Attempt{TicketID: m.prev.TicketID, TaskID: m.prev.TaskID, Attempt: m.prev.Attempt,
+	a := store.Attempt{IssueID: m.prev.IssueID, TaskID: m.prev.TaskID, Attempt: m.prev.Attempt,
 		Status: store.AttemptFailed, FailureCategory: cat, Detail: oneLine("Stopped to migrate to "+m.toName+" after "+cat, 500)}
 	if m.prev.EndedAt == nil {
 		a.EndedAt = &now
@@ -799,7 +799,7 @@ func (m *migration) recordStopCategory(ctx context.Context) {
 		return
 	}
 	m.prev = row
-	m.h.attemptEnded(ctx, row.TicketID, row.TaskID, row.Attempt)
+	m.h.attemptEnded(ctx, row.IssueID, row.TaskID, row.Attempt)
 }
 
 // why is the reason and the failure category the migration records.
@@ -954,7 +954,7 @@ func writeFiles(b *strings.Builder, kind string, files []protocol.MigrateFile) {
 const migrateNoteUpdates = 12
 
 // lastUpdates summarises the previous session's last turns: its milestones, tool
-// calls, file edits and summaries (a ticket chat's: its messages and tool calls),
+// calls, file edits and summaries (an issue chat's: its messages and tool calls),
 // oldest first.
 func (m *migration) lastUpdates(ctx context.Context, t store.Task) []string {
 	var out []string
@@ -1031,8 +1031,8 @@ func (m *migration) newAttempt(ctx context.Context, old store.Task, nt store.Tas
 		Cause: store.AttemptCauseMigration, PrevAttemptID: m.prev.ID,
 		Detail: oneLine(fmt.Sprintf("Migrated from %s (%s): %s", m.fromName, cmp.Or(old.SID, old.ID), m.reason), 500),
 	}
-	if m.h.taskIsSyreTicket(ctx, old.TicketID) {
-		a.TicketID, a.Attempt = old.TicketID, 0 // the ticket's next number
+	if m.h.taskIsSyreIssue(ctx, old.IssueID) {
+		a.IssueID, a.Attempt = old.IssueID, 0 // the issue's next number
 	}
 	if row, err := m.s.store.UpsertAttempt(ctx, a); err == nil {
 		m.res.Attempt, m.res.AttemptID = row.Attempt, row.ID
@@ -1054,7 +1054,7 @@ func (m *migration) start(ctx context.Context, old store.Task, note string) erro
 		WorkerSelector: WorkerSelector{WorkerID: m.to},
 		ProjectID:      old.ProjectID,
 		RepoID:         old.RepoID,
-		TicketID:       old.TicketID,
+		IssueID:        old.IssueID,
 		SessionKind:    old.SessionKind,
 		Title:          cmp.Or(old.Title, oneLine(old.Prompt, 80)),
 		Agent:          old.Agent,
@@ -1099,29 +1099,29 @@ func (m *migration) start(ctx context.Context, old store.Task, note string) erro
 		// Pinned to B but not placed: it waits in B's queue; the worktree is ready.
 		m.res.Status = cmp.Or(res.Status, protocol.TaskStatusQueued)
 	}
-	if old.TicketID != "" && isDirectTicketSession(old) {
-		if _, err := m.h.startDirectTicket(ctx, res.TaskID, old.TicketID); err != nil {
-			m.h.logger.Warn("migration: moving the ticket to running", "ticket_id", old.TicketID, "err", err)
+	if old.IssueID != "" && isDirectIssueSession(old) {
+		if _, err := m.h.startDirectIssue(ctx, res.TaskID, old.IssueID); err != nil {
+			m.h.logger.Warn("migration: moving the issue to running", "issue_id", old.IssueID, "err", err)
 		}
 	}
 	return nil
 }
 
-// startChat opens the ticket's chat again on B, in the moved worktrees, with the
+// startChat opens the issue's chat again on B, in the moved worktrees, with the
 // handoff note as its first message: a new task (the lease's, taken by takeLease) and
-// a new chat of the ticket, and the ticket's next attempt (cause migration).
+// a new chat of the issue, and the issue's next attempt (cause migration).
 func (m *migration) startChat(ctx context.Context, old store.Task, note string) error {
-	h, tk, oldCS := m.h, m.ticket, m.chat
+	h, tk, oldCS := m.h, m.issue, m.chat
 	now := time.Now().UTC()
 	cs := store.ChatSession{
 		ID: m.newChatID, SID: m.newChatSID, Title: oldCS.Title, Backend: store.ChatBackendAgent, WorkerID: m.to,
 		Agent: oldCS.Agent, Model: oldCS.Model, Effort: oldCS.Effort, FleetTools: oldCS.FleetTools,
-		ProjectID: tk.ProjectID, TaskID: m.newTaskID, TicketID: tk.ID, Status: protocol.ChatStatusStarting, CreatedAt: now, UpdatedAt: now,
+		ProjectID: tk.ProjectID, TaskID: m.newTaskID, IssueID: tk.ID, Status: protocol.ChatStatusStarting, CreatedAt: now, UpdatedAt: now,
 		// The account is the old machine's; B uses its own for the agent. The agent's
 		// session stays on A: B starts a new one.
 	}
 	h.resolveChatTarget(ctx, &cs)
-	if h.ticketApprovalPolicy(ctx, tk.ID) != store.AutonomyApprovalAsk {
+	if h.issueApprovalPolicy(ctx, tk.ID) != store.AutonomyApprovalAsk {
 		var acct *protocol.AgentAccount
 		if a, ok := h.lookupAccount(ctx, m.to, cs.Agent, cs.AccountID); ok {
 			acct = &a
@@ -1130,7 +1130,7 @@ func (m *migration) startChat(ctx context.Context, old store.Task, note string) 
 		if w, err := h.store.GetWorker(ctx, m.to); err == nil {
 			sandboxed = w.PermissionMode == store.PermissionSandboxed
 		}
-		if mode := ticketApprovalMode(cs.Agent, sandboxed, acct); mode != "" {
+		if mode := issueApprovalMode(cs.Agent, sandboxed, acct); mode != "" {
 			cs.ApprovalMode = mode
 		}
 	}
@@ -1140,7 +1140,7 @@ func (m *migration) startChat(ctx context.Context, old store.Task, note string) 
 		ID: m.newTaskID, SID: m.newTaskSID, WorkerID: m.to, ProjectID: old.ProjectID, RepoID: old.RepoID,
 		Agent: cs.Agent, Model: cs.Model, SessionKind: "chat", Branch: m.res.Branch, Mode: "chat", Origin: old.Origin,
 		PermissionMode: old.PermissionMode, OrphanPolicy: old.OrphanPolicy, Prompt: note, Status: protocol.TaskStatusRunning,
-		ParentChatID: cs.ID, Title: old.Title, TicketID: tk.ID, TicketTitle: old.TicketTitle, Cause: &m.cause,
+		ParentChatID: cs.ID, Title: old.Title, IssueID: tk.ID, IssueTitle: old.IssueTitle, Cause: &m.cause,
 		Workdir: m.res.Workdir, EffectiveDir: m.res.Workdir, WorkKey: old.WorkKey, WorkKind: old.WorkKind,
 		CreatedAt: now, StartedAt: &startedAt,
 	}
@@ -1164,11 +1164,11 @@ func (m *migration) startChat(ctx context.Context, old store.Task, note string) 
 	}
 	m.res.Status = protocol.TaskStatusRunning
 	if nt, err := h.store.GetTask(ctx, task.ID); err == nil {
-		h.recordTaskTransition(ctx, nt, "", m.cause, "migrated ticket "+tk.SID+" to "+m.toName)
+		h.recordTaskTransition(ctx, nt, "", m.cause, "migrated issue "+tk.SID+" to "+m.toName)
 		h.broadcastFleetUpdate("task", nt)
 	}
-	if cur, err := h.store.GetTicket(ctx, tk.ID); err == nil {
-		h.broadcastFleetUpdate("ticket", cur)
+	if cur, err := h.store.GetIssue(ctx, tk.ID); err == nil {
+		h.broadcastFleetUpdate("issue", cur)
 	}
 	h.markProjectActive(tk.ProjectID)
 	return nil
@@ -1183,8 +1183,8 @@ func (m *migration) closeAttempt(ctx context.Context, taskID string, cause error
 	a := store.Attempt{TaskID: taskID, Attempt: m.res.Attempt, Status: store.AttemptFailed,
 		FailureCategory: protocol.ErrKindMigration, EndedAt: &now,
 		Detail: oneLine("Migration to "+m.toName+" failed to start: "+cause.Error(), 500)}
-	if m.h.taskIsSyreTicket(ctx, m.task.TicketID) {
-		a.TicketID = m.task.TicketID
+	if m.h.taskIsSyreIssue(ctx, m.task.IssueID) {
+		a.IssueID = m.task.IssueID
 	}
 	_, _ = m.s.store.UpsertAttempt(ctx, a)
 }
@@ -1225,7 +1225,7 @@ func (m *migration) meta() map[string]any {
 		"repos": repos,
 	}
 	if m.chat != nil {
-		meta["chat_id"], meta["new_chat_id"], meta["ticket_id"] = m.chat.ID, m.res.NewChatID, m.ticket.ID
+		meta["chat_id"], meta["new_chat_id"], meta["issue_id"] = m.chat.ID, m.res.NewChatID, m.issue.ID
 	}
 	if m.res.Error != "" {
 		meta["stage"], meta["error"] = m.res.Stage, m.res.Error
@@ -1246,7 +1246,7 @@ func (m *migration) succeeded(ctx context.Context) {
 	}
 	what := "task " + label
 	if m.chat != nil {
-		what = "ticket " + m.ticket.SID + "'s chat (task " + label + ")"
+		what = "issue " + m.issue.SID + "'s chat (task " + label + ")"
 	}
 	summary := fmt.Sprintf("%s migrated %s from %s to %s as %s (%s)", capitalize(describeActor(m.cause)), what,
 		m.fromName, m.toName, cmp.Or(m.res.NewTaskSID, m.res.NewTaskID), strings.Join(paths, ", "))
@@ -1285,8 +1285,8 @@ func (m *migration) fail(ctx context.Context, stage, repo string, cause error) e
 		a := store.Attempt{TaskID: m.task.ID, Attempt: m.n, WorkerID: m.to, Agent: m.task.Agent, Model: m.task.Model,
 			QueuedAt: &now, StartedAt: &now, EndedAt: &now, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindMigration,
 			Cause: store.AttemptCauseMigration, PrevAttemptID: m.prev.ID, Detail: detail}
-		if h.taskIsSyreTicket(ctx, m.task.TicketID) {
-			a.TicketID, a.Attempt = m.task.TicketID, 0
+		if h.taskIsSyreIssue(ctx, m.task.IssueID) {
+			a.IssueID, a.Attempt = m.task.IssueID, 0
 		}
 		if row, err := m.s.store.UpsertAttempt(ctx, a); err == nil {
 			m.res.Attempt, m.res.AttemptID = row.Attempt, row.ID

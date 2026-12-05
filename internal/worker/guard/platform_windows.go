@@ -18,7 +18,7 @@ import (
 //   - JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: no orphaned grandchildren, ever.
 //   - CPU rate control, weight-based (5 normal, 1 throttled); a hard rate only for an
 //     explicit cpu_ceiling_pct.
-//   - Basic UI restrictions for headless ticket runs only (no logoff, display or
+//   - Basic UI restrictions for headless issue runs only (no logoff, display or
 //     system-parameter changes, no desktop switching). Clipboard and handles stay
 //     open so agents that drive a browser keep working.
 //

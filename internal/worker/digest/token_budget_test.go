@@ -33,7 +33,7 @@ func TestDigestBuildTokenBudgets(t *testing.T) {
 		{
 			name: "failed_digest_with_long_tail",
 			input: Input{
-				TicketSID:  "SYR-7QK9Z",
+				IssueSID:   "SYR-7QK9Z",
 				TaskStatus: protocol.TaskStatusFailed,
 				Machine:    "build-linux-01",
 				Agent:      "claude",
@@ -52,7 +52,7 @@ func TestDigestBuildTokenBudgets(t *testing.T) {
 		{
 			name: "multi_repo_pass_with_interface_and_followups",
 			input: Input{
-				TicketSID:  "SYR-7QK3M",
+				IssueSID:   "SYR-7QK3M",
 				TaskStatus: protocol.TaskStatusCompleted,
 				Machine:    "bocabox",
 				Agent:      "claude",
@@ -73,7 +73,7 @@ func TestDigestBuildTokenBudgets(t *testing.T) {
 		{
 			name: "awaiting_decision_with_long_context",
 			input: Input{
-				TicketSID:  "SYR-7QK4P",
+				IssueSID:   "SYR-7QK4P",
 				TaskStatus: protocol.TaskStatusWaitingInput,
 				Machine:    "mini-mac",
 				Agent:      "codex",

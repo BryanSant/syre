@@ -58,7 +58,7 @@ export interface ControlResource {
   port?: number;
 }
 
-export type HoldScope = 'session' | 'machine' | 'resource' | 'ticket';
+export type HoldScope = 'session' | 'machine' | 'resource' | 'issue';
 
 export interface Hold {
   id: string;
@@ -67,7 +67,7 @@ export interface Hold {
   worker_id?: string;
   task_id?: string;
   chat_id?: string;
-  ticket_id?: string;
+  issue_id?: string;
   resource?: ControlResource;
   summary: string;
   cause: Cause;

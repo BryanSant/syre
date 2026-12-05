@@ -28,13 +28,13 @@ func (h *Hub) branchTemplate(ctx context.Context, projectID string) string {
 	return strings.TrimSpace(kv[branchTemplateSetting])
 }
 
-// ticketBranch is the branch a ticket's run works on when its repo binding names none:
-// the project's or fleet's template, else syre/<sid>. It depends only on the ticket and
-// the templates, so it can be worked out again later (the date is the ticket's).
-func (h *Hub) ticketBranch(ctx context.Context, tk store.Ticket) string {
+// issueBranch is the branch an issue's run works on when its repo binding names none:
+// the project's or fleet's template, else syre/<sid>. It depends only on the issue and
+// the templates, so it can be worked out again later (the date is the issue's).
+func (h *Hub) issueBranch(ctx context.Context, tk store.Issue) string {
 	if tpl := h.branchTemplate(ctx, tk.ProjectID); tpl != "" {
 		v := branchtpl.Vars{
-			Type: branchType(tk.Kind), Ref: ticketBranchRef(tk), SID: tk.SID,
+			Type: branchType(tk.Kind), Ref: issueBranchRef(tk), SID: tk.SID,
 			Slug: tk.Slug, User: hubUser(), Date: tk.CreatedAt.UTC(),
 		}
 		if p, err := h.store.GetProject(ctx, tk.ProjectID); err == nil {
@@ -47,22 +47,22 @@ func (h *Hub) ticketBranch(ctx context.Context, tk store.Ticket) string {
 	return "syre/" + tk.SID
 }
 
-// ticketBranchRef is a ticket's {ref} in a branch name: its external ID as written
+// issueBranchRef is an issue's {ref} in a branch name: its external ID as written
 // (PLAT-1043), else its SID as stored (i7qk3m), not the uppercase display form
-// (web: ticketRef in ticket-label.ts).
-func ticketBranchRef(tk store.Ticket) string {
-	if ext := store.TicketDisplayID(tk); !strings.EqualFold(ext, tk.SID) {
+// (web: issueRef in issue-label.ts).
+func issueBranchRef(tk store.Issue) string {
+	if ext := store.IssueDisplayID(tk); !strings.EqualFold(ext, tk.SID) {
 		return ext
 	}
 	return tk.SID
 }
 
-// branchType is the branch prefix for a ticket kind (the web UI's branchType).
+// branchType is the branch prefix for an issue kind (the web UI's branchType).
 func branchType(kind string) string {
 	switch kind {
-	case store.TicketKindBug:
+	case store.IssueKindBug:
 		return "bug"
-	case store.TicketKindChore:
+	case store.IssueKindChore:
 		return "chore"
 	}
 	return "feat"

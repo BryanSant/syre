@@ -131,7 +131,7 @@ func TestAutopilotPolicyValidationRejectsInvalidBundlesAtomically(t *testing.T) 
 		{
 			name: "invalid routing_policy stage",
 			payload: map[string]any{
-				"dispatch_unit": "ticket",
+				"dispatch_unit": "issue",
 				"routing_policy": map[string]any{
 					"stages": map[string]any{
 						"deploy": []map[string]any{{"pool": []map[string]any{{"agent": "claude"}}}},
@@ -142,7 +142,7 @@ func TestAutopilotPolicyValidationRejectsInvalidBundlesAtomically(t *testing.T) 
 		{
 			name: "invalid recovery_policy action",
 			payload: map[string]any{
-				"dispatch_unit": "ticket",
+				"dispatch_unit": "issue",
 				"recovery_policy": map[string]any{
 					"ladders": map[string]any{
 						"oom": []map[string]any{{"action": "reboot_universe"}},
@@ -153,7 +153,7 @@ func TestAutopilotPolicyValidationRejectsInvalidBundlesAtomically(t *testing.T) 
 		{
 			name: "invalid question_settings auto_permission_timeout_seconds",
 			payload: map[string]any{
-				"dispatch_unit": "ticket",
+				"dispatch_unit": "issue",
 				"question_settings": map[string]any{
 					"autonomy_level":                  "manual",
 					"delegation_grace_seconds":        600,
@@ -211,7 +211,7 @@ func TestAutopilotPolicyProjectScopeOverrides(t *testing.T) {
 
 	// Update project-scoped policy via SID
 	code, body := cs.api(t, http.MethodPut, "/api/autopilot/policy?project_id="+proj.SID, map[string]any{
-		"dispatch_unit": "ticket",
+		"dispatch_unit": "issue",
 		"epic_affinity": false,
 		"recovery_policy": map[string]any{
 			"ladders": map[string]any{
@@ -230,8 +230,8 @@ func TestAutopilotPolicyProjectScopeOverrides(t *testing.T) {
 	if got.Scope != "project" || got.ProjectID != proj.ID {
 		t.Fatalf("project scope metadata = (%q, %q), want (project, %q)", got.Scope, got.ProjectID, proj.ID)
 	}
-	if got.DispatchUnit != store.DispatchUnitTicket || got.EpicAffinity {
-		t.Fatalf("project track1 = (%q, %v), want (ticket, false)", got.DispatchUnit, got.EpicAffinity)
+	if got.DispatchUnit != store.DispatchUnitIssue || got.EpicAffinity {
+		t.Fatalf("project track1 = (%q, %v), want (issue, false)", got.DispatchUnit, got.EpicAffinity)
 	}
 	if len(got.RecoveryPolicy.Ladders["timeout"]) != 1 || got.RecoveryPolicy.Ladders["timeout"][0].Action != store.RecoveryActionGiveUp {
 		t.Fatalf("project timeout ladder = %+v, want [give_up]", got.RecoveryPolicy.Ladders["timeout"])

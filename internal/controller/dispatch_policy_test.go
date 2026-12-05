@@ -27,25 +27,25 @@ func TestDispatchUnitOrdering(t *testing.T) {
 	//   Epic E3 (P1, t+4): T3_ready (ready, P1, t+12), T3_ready2 (ready, P2, t+13)
 	// Standalone:
 	//   T_solo (ready, P0, t+14)
-	i1 := store.Ticket{ID: "i1", ProjectID: "p1", Kind: store.TicketKindInitiative, Priority: "P2", Status: store.TicketStatusBacklog, CreatedAt: ts(0)}
-	e1 := store.Ticket{ID: "e1", ProjectID: "p1", ParentID: "i1", Kind: store.TicketKindEpic, Priority: "P2", Status: store.TicketStatusBacklog, CreatedAt: ts(1)}
-	e2 := store.Ticket{ID: "e2", ProjectID: "p1", ParentID: "i1", Kind: store.TicketKindEpic, Priority: "P2", Status: store.TicketStatusBacklog, CreatedAt: ts(2)}
-	i2 := store.Ticket{ID: "i2", ProjectID: "p1", Kind: store.TicketKindInitiative, Priority: "P1", Status: store.TicketStatusBacklog, CreatedAt: ts(3)}
-	e3 := store.Ticket{ID: "e3", ProjectID: "p1", ParentID: "i2", Kind: store.TicketKindEpic, Priority: "P1", Status: store.TicketStatusBacklog, CreatedAt: ts(4)}
+	i1 := store.Issue{ID: "i1", ProjectID: "p1", Kind: store.IssueKindInitiative, Priority: "P2", Status: store.IssueStatusBacklog, CreatedAt: ts(0)}
+	e1 := store.Issue{ID: "e1", ProjectID: "p1", ParentID: "i1", Kind: store.IssueKindEpic, Priority: "P2", Status: store.IssueStatusBacklog, CreatedAt: ts(1)}
+	e2 := store.Issue{ID: "e2", ProjectID: "p1", ParentID: "i1", Kind: store.IssueKindEpic, Priority: "P2", Status: store.IssueStatusBacklog, CreatedAt: ts(2)}
+	i2 := store.Issue{ID: "i2", ProjectID: "p1", Kind: store.IssueKindInitiative, Priority: "P1", Status: store.IssueStatusBacklog, CreatedAt: ts(3)}
+	e3 := store.Issue{ID: "e3", ProjectID: "p1", ParentID: "i2", Kind: store.IssueKindEpic, Priority: "P1", Status: store.IssueStatusBacklog, CreatedAt: ts(4)}
 
-	t1Run := store.Ticket{ID: "t1-run", ProjectID: "p1", ParentID: "e1", Kind: store.TicketKindFeature, Priority: "P2", Status: store.TicketStatusRunning, CreatedAt: ts(9)}
-	t1Ready := store.Ticket{ID: "t1-ready", ProjectID: "p1", ParentID: "e1", Kind: store.TicketKindFeature, Priority: "P2", Status: store.TicketStatusReady, CreatedAt: ts(10)}
-	t2Ready := store.Ticket{ID: "t2-ready", ProjectID: "p1", ParentID: "e2", Kind: store.TicketKindFeature, Priority: "P2", Status: store.TicketStatusReady, CreatedAt: ts(11)}
-	t3Ready := store.Ticket{ID: "t3-ready", ProjectID: "p1", ParentID: "e3", Kind: store.TicketKindFeature, Priority: "P1", Status: store.TicketStatusReady, CreatedAt: ts(12)}
-	t3Ready2 := store.Ticket{ID: "t3-ready2", ProjectID: "p1", ParentID: "e3", Kind: store.TicketKindFeature, Priority: "P2", Status: store.TicketStatusReady, CreatedAt: ts(13)}
-	tSolo := store.Ticket{ID: "t-solo", ProjectID: "p1", Kind: store.TicketKindBug, Priority: "P0", Status: store.TicketStatusReady, CreatedAt: ts(14)}
+	t1Run := store.Issue{ID: "t1-run", ProjectID: "p1", ParentID: "e1", Kind: store.IssueKindFeature, Priority: "P2", Status: store.IssueStatusRunning, CreatedAt: ts(9)}
+	t1Ready := store.Issue{ID: "t1-ready", ProjectID: "p1", ParentID: "e1", Kind: store.IssueKindFeature, Priority: "P2", Status: store.IssueStatusReady, CreatedAt: ts(10)}
+	t2Ready := store.Issue{ID: "t2-ready", ProjectID: "p1", ParentID: "e2", Kind: store.IssueKindFeature, Priority: "P2", Status: store.IssueStatusReady, CreatedAt: ts(11)}
+	t3Ready := store.Issue{ID: "t3-ready", ProjectID: "p1", ParentID: "e3", Kind: store.IssueKindFeature, Priority: "P1", Status: store.IssueStatusReady, CreatedAt: ts(12)}
+	t3Ready2 := store.Issue{ID: "t3-ready2", ProjectID: "p1", ParentID: "e3", Kind: store.IssueKindFeature, Priority: "P2", Status: store.IssueStatusReady, CreatedAt: ts(13)}
+	tSolo := store.Issue{ID: "t-solo", ProjectID: "p1", Kind: store.IssueKindBug, Priority: "P0", Status: store.IssueStatusReady, CreatedAt: ts(14)}
 
-	all := map[string][]store.Ticket{
+	all := map[string][]store.Issue{
 		"p1": {i1, e1, e2, i2, e3, t1Run, t1Ready, t2Ready, t3Ready, t3Ready2, tSolo},
 	}
-	ready := []store.Ticket{tSolo, t3Ready, t1Ready, t2Ready, t3Ready2}
+	ready := []store.Issue{tSolo, t3Ready, t1Ready, t2Ready, t3Ready2}
 
-	ticketIDs := func(list []store.Ticket) []string {
+	issueIDs := func(list []store.Issue) []string {
 		out := make([]string, len(list))
 		for i, tk := range list {
 			out[i] = tk.ID
@@ -54,7 +54,7 @@ func TestDispatchUnitOrdering(t *testing.T) {
 	}
 
 	t.Run("epic_default", func(t *testing.T) {
-		got := ticketIDs(orderDispatchableTickets(ready, all, func(string) string { return store.DispatchUnitEpic }))
+		got := issueIDs(orderDispatchableIssues(ready, all, func(string) string { return store.DispatchUnitEpic }))
 		// E1 is in progress -> t1-ready first.
 		// Remaining not-started groups by priority: t-solo (P0), then E3 (P1: t3-ready, t3-ready2 together!), then E2 (P2: t2-ready).
 		want := []string{"t1-ready", "t-solo", "t3-ready", "t3-ready2", "t2-ready"}
@@ -64,7 +64,7 @@ func TestDispatchUnitOrdering(t *testing.T) {
 	})
 
 	t.Run("initiative", func(t *testing.T) {
-		got := ticketIDs(orderDispatchableTickets(ready, all, func(string) string { return store.DispatchUnitInitiative }))
+		got := issueIDs(orderDispatchableIssues(ready, all, func(string) string { return store.DispatchUnitInitiative }))
 		// I1 is in progress (via t1-run under E1) -> all of I1 first (E1 in progress -> t1-ready, then E2 -> t2-ready).
 		// Then not-started: t-solo (P0), then I2/E3 (P1: t3-ready, t3-ready2).
 		want := []string{"t1-ready", "t2-ready", "t-solo", "t3-ready", "t3-ready2"}
@@ -73,17 +73,17 @@ func TestDispatchUnitOrdering(t *testing.T) {
 		}
 	})
 
-	t.Run("ticket", func(t *testing.T) {
-		got := ticketIDs(orderDispatchableTickets(ready, all, func(string) string { return store.DispatchUnitTicket }))
+	t.Run("issue", func(t *testing.T) {
+		got := issueIDs(orderDispatchableIssues(ready, all, func(string) string { return store.DispatchUnitIssue }))
 		// Pure global priority then created_at: P0 (t-solo), P1 (t3-ready), P2s by created_at (t1-ready, t2-ready, t3-ready2).
 		want := []string{"t-solo", "t3-ready", "t1-ready", "t2-ready", "t3-ready2"}
 		if strings.Join(got, ",") != strings.Join(want, ",") {
-			t.Fatalf("ticket order = %v, want %v", got, want)
+			t.Fatalf("issue order = %v, want %v", got, want)
 		}
 	})
 }
 
-func TestDispatchUnitEndToEnd_ScheduleDispatchableTickets(t *testing.T) {
+func TestDispatchUnitEndToEnd_ScheduleDispatchableIssues(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -93,7 +93,7 @@ func TestDispatchUnitEndToEnd_ScheduleDispatchableTickets(t *testing.T) {
 		wantDispatched string
 	}{
 		{name: "fleet_default_epic", fleetUnit: "", projectUnit: "", wantDispatched: "e1-next"},
-		{name: "project_override_ticket", fleetUnit: "epic", projectUnit: "ticket", wantDispatched: "e2-p0"},
+		{name: "project_override_issue", fleetUnit: "epic", projectUnit: "issue", wantDispatched: "e2-p0"},
 		{name: "fleet_initiative", fleetUnit: "initiative", projectUnit: "", wantDispatched: "i1-e2-next"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -114,55 +114,55 @@ func TestDispatchUnitEndToEnd_ScheduleDispatchableTickets(t *testing.T) {
 				}
 			}
 
-			init1, err := cs.st.CreateTicket(ctx, store.Ticket{
-				ProjectID: proj.ID, Kind: store.TicketKindInitiative, Title: "Init 1", Priority: "P2", Status: store.TicketStatusBacklog,
+			init1, err := cs.st.CreateIssue(ctx, store.Issue{
+				ProjectID: proj.ID, Kind: store.IssueKindInitiative, Title: "Init 1", Priority: "P2", Status: store.IssueStatusBacklog,
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			epic1, err := cs.st.CreateTicket(ctx, store.Ticket{
-				ProjectID: proj.ID, ParentID: init1.ID, Kind: store.TicketKindEpic, Title: "Epic 1", Priority: "P2", Status: store.TicketStatusBacklog,
+			epic1, err := cs.st.CreateIssue(ctx, store.Issue{
+				ProjectID: proj.ID, ParentID: init1.ID, Kind: store.IssueKindEpic, Title: "Epic 1", Priority: "P2", Status: store.IssueStatusBacklog,
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			epic1b, err := cs.st.CreateTicket(ctx, store.Ticket{
-				ProjectID: proj.ID, ParentID: init1.ID, Kind: store.TicketKindEpic, Title: "Epic 1B", Priority: "P2", Status: store.TicketStatusBacklog,
+			epic1b, err := cs.st.CreateIssue(ctx, store.Issue{
+				ProjectID: proj.ID, ParentID: init1.ID, Kind: store.IssueKindEpic, Title: "Epic 1B", Priority: "P2", Status: store.IssueStatusBacklog,
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			epic2, err := cs.st.CreateTicket(ctx, store.Ticket{
-				ProjectID: proj.ID, Kind: store.TicketKindEpic, Title: "Epic 2", Priority: "P0", Status: store.TicketStatusBacklog,
+			epic2, err := cs.st.CreateIssue(ctx, store.Issue{
+				ProjectID: proj.ID, Kind: store.IssueKindEpic, Title: "Epic 2", Priority: "P0", Status: store.IssueStatusBacklog,
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			// Completed sibling in Epic 1 marks both Epic 1 and Init 1 as in progress.
-			if _, err := cs.st.CreateTicket(ctx, store.Ticket{
-				ProjectID: proj.ID, ParentID: epic1.ID, Kind: store.TicketKindFeature, Title: "e1-done", Priority: "P2", Status: store.TicketStatusDone,
+			if _, err := cs.st.CreateIssue(ctx, store.Issue{
+				ProjectID: proj.ID, ParentID: epic1.ID, Kind: store.IssueKindFeature, Title: "e1-done", Priority: "P2", Status: store.IssueStatusDone,
 			}); err != nil {
 				t.Fatal(err)
 			}
 
-			addReady := func(parentID, title, prio string) store.Ticket {
-				tk, err := cs.st.CreateTicket(ctx, store.Ticket{
-					ProjectID: proj.ID, ParentID: parentID, Kind: store.TicketKindFeature, Title: title, Priority: prio, Status: store.TicketStatusReady,
-					Hints: store.TicketHints{Agent: "mock"},
+			addReady := func(parentID, title, prio string) store.Issue {
+				tk, err := cs.st.CreateIssue(ctx, store.Issue{
+					ProjectID: proj.ID, ParentID: parentID, Kind: store.IssueKindFeature, Title: title, Priority: prio, Status: store.IssueStatusReady,
+					Hints: store.IssueHints{Agent: "mock"},
 				})
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+				if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 					t.Fatal(err)
 				}
 				return tk
 			}
 
-			var target store.Ticket
+			var target store.Issue
 			if tc.name == "fleet_initiative" {
-				// No ready ticket in Epic 1 itself; Epic 1B is under the same in-progress Initiative 1.
+				// No ready issue in Epic 1 itself; Epic 1B is under the same in-progress Initiative 1.
 				target = addReady(epic1b.ID, "i1-e2-next", "P2")
 				_ = addReady(epic2.ID, "e2-p0", "P0")
 			} else {
@@ -175,7 +175,7 @@ func TestDispatchUnitEndToEnd_ScheduleDispatchableTickets(t *testing.T) {
 				}
 			}
 
-			// Single worker with 1 slot -> only the top-ordered ready ticket will be claimed!
+			// Single worker with 1 slot -> only the top-ordered ready issue will be claimed!
 			fw := cs.connectAgentWorker(t, "w-one", "box-one", mockAccount("mock", true))
 			wRow, err := cs.st.GetWorker(ctx, "w-one")
 			if err != nil {
@@ -189,12 +189,12 @@ func TestDispatchUnitEndToEnd_ScheduleDispatchableTickets(t *testing.T) {
 			cs.h.SchedulePending(ctx)
 			_ = fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 
-			got, err := cs.st.GetTicket(ctx, target.ID)
+			got, err := cs.st.GetIssue(ctx, target.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.Status != store.TicketStatusRunning {
-				allTks, _ := cs.st.ListTickets(ctx, store.TicketFilter{ProjectID: proj.ID, Limit: 20})
+			if got.Status != store.IssueStatusRunning {
+				allTks, _ := cs.st.ListIssues(ctx, store.IssueFilter{ProjectID: proj.ID, Limit: 20})
 				t.Fatalf("target %q status=%q, want running; all=%+v", target.Title, got.Status, allTks)
 			}
 		})
@@ -207,28 +207,28 @@ func TestPlacementEpicAffinityAndFallback(t *testing.T) {
 	ctx := context.Background()
 
 	proj, repo := createProjectAndRepo(t, cs.st, "AffinityProj", false, false)
-	epic, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, Kind: store.TicketKindEpic, Title: "Epic Affinity", Priority: "P1", Status: store.TicketStatusBacklog,
+	epic, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, Kind: store.IssueKindEpic, Title: "Epic Affinity", Priority: "P1", Status: store.IssueStatusBacklog,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sib1, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, ParentID: epic.ID, Kind: store.TicketKindFeature, Title: "Sibling 1", Priority: "P1", Status: store.TicketStatusReady,
-		Hints: store.TicketHints{Agent: "mock"},
+	sib1, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, ParentID: epic.ID, Kind: store.IssueKindFeature, Title: "Sibling 1", Priority: "P1", Status: store.IssueStatusReady,
+		Hints: store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sib2, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, ParentID: epic.ID, Kind: store.TicketKindFeature, Title: "Sibling 2", Priority: "P1", Status: store.TicketStatusReady,
-		Hints: store.TicketHints{Agent: "mock"},
+	sib2, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, ParentID: epic.ID, Kind: store.IssueKindFeature, Title: "Sibling 2", Priority: "P1", Status: store.IssueStatusReady,
+		Hints: store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{sib1.ID, sib2.ID} {
-		if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: id, RepoID: repo.ID}); err != nil {
+		if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: id, RepoID: repo.ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -248,14 +248,14 @@ func TestPlacementEpicAffinityAndFallback(t *testing.T) {
 	}
 
 	// Lease sib1 onto w-a so w-a has 1/2 slots used and hosts the epic.
-	if _, claimed, err := cs.st.ClaimTicket(ctx, sib1.ID, "w-a", "task-sib1", time.Now().UTC(), 10*time.Minute); err != nil || !claimed {
-		t.Fatalf("ClaimTicket sib1: claimed=%v err=%v", claimed, err)
+	if _, claimed, err := cs.st.ClaimIssue(ctx, sib1.ID, "w-a", "task-sib1", time.Now().UTC(), 10*time.Minute); err != nil || !claimed {
+		t.Fatalf("ClaimIssue sib1: claimed=%v err=%v", claimed, err)
 	}
 
 	// 1. ExplainPlacement for sib2 with default epic_affinity=true -> picks w-a and reports affinity!
 	exRes, err := cs.svc.DispatchTask(ctx, DispatchRequest{
 		ProjectID: proj.ID,
-		TicketID:  sib2.ID,
+		IssueID:   sib2.ID,
 		RepoPath:  "~",
 		Prompt:    "work on sibling",
 		Agent:     "mock",
@@ -293,7 +293,7 @@ func TestPlacementEpicAffinityAndFallback(t *testing.T) {
 	}
 	exOff, err := cs.svc.DispatchTask(ctx, DispatchRequest{
 		ProjectID: proj.ID,
-		TicketID:  sib2.ID,
+		IssueID:   sib2.ID,
 		RepoPath:  "~",
 		Prompt:    "work on sibling",
 		Agent:     "mock",
@@ -322,7 +322,7 @@ func TestPlacementEpicAffinityAndFallback(t *testing.T) {
 	}
 	exFull, err := cs.svc.DispatchTask(ctx, DispatchRequest{
 		ProjectID: proj.ID,
-		TicketID:  sib2.ID,
+		IssueID:   sib2.ID,
 		RepoPath:  "~",
 		Prompt:    "work on sibling",
 		Agent:     "mock",
@@ -349,7 +349,7 @@ func TestPlacementEpicAffinityAndFallback(t *testing.T) {
 	cs.h.SchedulePending(ctx)
 	_ = fwB.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 	_ = fwA // keep reference live
-	curSib2, err := cs.st.GetTicket(ctx, sib2.ID)
+	curSib2, err := cs.st.GetIssue(ctx, sib2.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +419,7 @@ func TestDispatchPolicyRESTSettingsAndProjects(t *testing.T) {
 	}
 	rr = doJSON(http.MethodPost, "/api/projects", map[string]any{
 		"name":          "PolicyProj",
-		"dispatch_unit": "ticket",
+		"dispatch_unit": "issue",
 		"epic_affinity": true,
 	})
 	if rr.Code != http.StatusCreated {
@@ -429,8 +429,8 @@ func TestDispatchPolicyRESTSettingsAndProjects(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &proj); err != nil {
 		t.Fatal(err)
 	}
-	if proj.DispatchUnit != store.DispatchUnitTicket || proj.EpicAffinity == nil || !*proj.EpicAffinity {
-		t.Fatalf("created project policy = (%q, %v), want (ticket, true)", proj.DispatchUnit, proj.EpicAffinity)
+	if proj.DispatchUnit != store.DispatchUnitIssue || proj.EpicAffinity == nil || !*proj.EpicAffinity {
+		t.Fatalf("created project policy = (%q, %v), want (issue, true)", proj.DispatchUnit, proj.EpicAffinity)
 	}
 
 	// 5. PATCH /api/projects/{id} rejects invalid dispatch_unit and updates valid values (including "" to inherit).
@@ -461,26 +461,26 @@ func TestExplainPlacementREST_RecentSiblingAttemptAffinity(t *testing.T) {
 	if err := cs.st.UpdateProject(ctx, proj); err != nil {
 		t.Fatal(err)
 	}
-	epic, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, Kind: store.TicketKindEpic, Title: "Epic Recent", Priority: "P1", Status: store.TicketStatusBacklog,
+	epic, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, Kind: store.IssueKindEpic, Title: "Epic Recent", Priority: "P1", Status: store.IssueStatusBacklog,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sibDone, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, ParentID: epic.ID, Kind: store.TicketKindFeature, Title: "Done Sibling", Priority: "P1", Status: store.TicketStatusDone,
+	sibDone, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, ParentID: epic.ID, Kind: store.IssueKindFeature, Title: "Done Sibling", Priority: "P1", Status: store.IssueStatusDone,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sibNext, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, ParentID: epic.ID, Kind: store.TicketKindFeature, Title: "Next Sibling", Priority: "P1", Status: store.TicketStatusReady,
-		Hints: store.TicketHints{Agent: "mock"},
+	sibNext, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, ParentID: epic.ID, Kind: store.IssueKindFeature, Title: "Next Sibling", Priority: "P1", Status: store.IssueStatusReady,
+		Hints: store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: sibNext.ID, RepoID: repo.ID}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: sibNext.ID, RepoID: repo.ID}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -496,7 +496,7 @@ func TestExplainPlacementREST_RecentSiblingAttemptAffinity(t *testing.T) {
 	if err := cs.st.CreateTask(ctx, store.Task{
 		ID:        "task-done-1",
 		ProjectID: proj.ID,
-		TicketID:  sibDone.ID,
+		IssueID:   sibDone.ID,
 		WorkerID:  "w-b",
 		Agent:     "mock",
 		Status:    protocol.TaskStatusCompleted,
@@ -505,7 +505,7 @@ func TestExplainPlacementREST_RecentSiblingAttemptAffinity(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := cs.st.UpsertAttempt(ctx, store.Attempt{
-		TicketID: sibDone.ID,
+		IssueID:  sibDone.ID,
 		TaskID:   "task-done-1",
 		WorkerID: "w-b",
 		Agent:    "mock",
@@ -517,7 +517,7 @@ func TestExplainPlacementREST_RecentSiblingAttemptAffinity(t *testing.T) {
 	var buf bytes.Buffer
 	_ = json.MarshalWrite(&buf, DispatchRequest{
 		ProjectID: proj.ID,
-		TicketID:  sibNext.ID,
+		IssueID:   sibNext.ID,
 		RepoPath:  "~",
 		Prompt:    "work on sibling",
 		Agent:     "mock",

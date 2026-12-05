@@ -728,7 +728,7 @@ export class QuestionCardComponent {
 
   refIcon(r: QuestionRef): string {
     switch (r.kind) {
-      case 'ticket':
+      case 'issue':
         return 'list-todo';
       case 'pr':
         return 'git-branch';

@@ -173,12 +173,12 @@ func chatAffected(cs store.ChatSession, e store.FleetEvent) bool {
 }
 
 // orchestratorWork is what an orchestrator chat is responsible for: the tasks it
-// dispatched that are still live, their projects/tickets, and the machines they run on.
+// dispatched that are still live, their projects/issues, and the machines they run on.
 type orchestratorWork struct {
 	tasks    map[string]bool
 	machines map[string]bool
 	projects map[string]bool
-	tickets  map[string]bool
+	issues   map[string]bool
 }
 
 func (h *Hub) orchestratorWorkOf(ctx context.Context, chatID string) orchestratorWork {
@@ -186,7 +186,7 @@ func (h *Hub) orchestratorWorkOf(ctx context.Context, chatID string) orchestrato
 		tasks:    map[string]bool{},
 		machines: map[string]bool{},
 		projects: map[string]bool{},
-		tickets:  map[string]bool{},
+		issues:   map[string]bool{},
 	}
 	tasks, err := h.store.ListTasks(ctx, "", "", 500)
 	if err != nil {
@@ -200,8 +200,8 @@ func (h *Hub) orchestratorWorkOf(ctx context.Context, chatID string) orchestrato
 		if t.ProjectID != "" {
 			w.projects[t.ProjectID] = true
 		}
-		if t.TicketID != "" {
-			w.tickets[t.TicketID] = true
+		if t.IssueID != "" {
+			w.issues[t.IssueID] = true
 		}
 		if !protocol.IsTerminalTaskStatus(t.Status) && t.WorkerID != "" {
 			w.machines[t.WorkerID] = true
@@ -213,22 +213,22 @@ func (h *Hub) orchestratorWorkOf(ctx context.Context, chatID string) orchestrato
 // pulseRouter resolves the single internal chat that should receive a board pulse event:
 //   - explicit e.ChatID targets that chat;
 //   - ProjectLevel and unscoped pulses route exclusively to the designated orchestrator chat;
-//   - task- and ticket-scoped pulses route to the spawning chat (Task.ParentChatID),
+//   - task- and issue-scoped pulses route to the spawning chat (Task.ParentChatID),
 //     falling back to the designated orchestrator if none exists.
 type pulseRouter struct {
 	hub          *Hub
 	designatedID string
 	taskParent   map[string]string // taskID -> ParentChatID
-	ticketParent map[string]string // ticketID -> most recent task's ParentChatID
+	issueParent  map[string]string // issueID -> most recent task's ParentChatID
 	validChat    map[string]bool   // memoized existence/eligibility check for spawning chats
 }
 
 func (h *Hub) newPulseRouter(ctx context.Context) *pulseRouter {
 	r := &pulseRouter{
-		hub:          h,
-		taskParent:   map[string]string{},
-		ticketParent: map[string]string{},
-		validChat:    map[string]bool{},
+		hub:         h,
+		taskParent:  map[string]string{},
+		issueParent: map[string]string{},
+		validChat:   map[string]bool{},
 	}
 	if cs, ok := h.orchestratorChat(ctx); ok {
 		r.designatedID = cs.ID
@@ -238,14 +238,14 @@ func (h *Hub) newPulseRouter(ctx context.Context) *pulseRouter {
 	if err != nil {
 		return r
 	}
-	// ListTasks returns newest first; keep the newest ParentChatID per ticket.
+	// ListTasks returns newest first; keep the newest ParentChatID per issue.
 	for _, t := range tasks {
 		if t.ParentChatID == "" {
 			continue
 		}
 		r.taskParent[t.ID] = t.ParentChatID
-		if t.TicketID != "" && r.ticketParent[t.TicketID] == "" {
-			r.ticketParent[t.TicketID] = t.ParentChatID
+		if t.IssueID != "" && r.issueParent[t.IssueID] == "" {
+			r.issueParent[t.IssueID] = t.ParentChatID
 		}
 	}
 	return r
@@ -296,10 +296,10 @@ func (r *pulseRouter) targetChatID(ctx context.Context, e store.FleetEvent) stri
 		}
 		return r.designatedID
 	}
-	if m.TicketID != "" {
-		parentID := r.ticketParent[m.TicketID]
+	if m.IssueID != "" {
+		parentID := r.issueParent[m.IssueID]
 		if parentID == "" {
-			if tasks, err := r.hub.store.ListTasksByTicket(ctx, m.TicketID); err == nil {
+			if tasks, err := r.hub.store.ListTasksByIssue(ctx, m.IssueID); err == nil {
 				for _, t := range tasks {
 					if t.ParentChatID != "" {
 						parentID = t.ParentChatID

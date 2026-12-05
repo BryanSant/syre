@@ -99,7 +99,7 @@ syre/
 
 ## 3. Data Model & SQLite Schema
 
-> **Taxonomy replacement ([design/work.md](./design/work.md), [design/autopilot.md](./design/autopilot.md)).** The Space / Workspace / Repo / Worktree taxonomy is replaced (no migration pre-1.0). The old `spaces`, `workspaces`, and taxonomy `repos`/`worktrees` tables go away (per-machine checkouts and worktrees become daemon-reported facts). In Phases A1–A6, the hub SQLite schema adds: `projects`, `repos` (per-project repo registry), `tickets`, `ticket_edges` (`blocked_by` DAG), `leases`, `attempts`, `artifacts` (index of daemon-held artifacts), `directives`, and `external_refs`.
+> **Taxonomy replacement ([design/work.md](./design/work.md), [design/autopilot.md](./design/autopilot.md)).** The Space / Workspace / Repo / Worktree taxonomy is replaced (no migration pre-1.0). The old `spaces`, `workspaces`, and taxonomy `repos`/`worktrees` tables go away (per-machine checkouts and worktrees become daemon-reported facts). In Phases A1–A6, the hub SQLite schema adds: `projects`, `repos` (per-project repo registry), `issues`, `issue_edges` (`blocked_by` DAG), `leases`, `attempts`, `artifacts` (index of daemon-held artifacts), `directives`, and `external_refs`.
 
 ### 3.1 Swappable Storage Interface (`internal/store/store.go`)
 
@@ -372,7 +372,7 @@ Matches `worker_selector` against online workers where `active_tasks < max_concu
 2. Rank matching workers by lowest utilization ratio (`active_tasks / max_concurrent`), tie-breaking by most recent heartbeat.
 3. If no worker currently has capacity, leave task in `queued` and re-evaluate whenever a task completes or a worker connects.
 
-Under Autopilot (Phases A1–A7), the scheduler extends this loop to claim dispatchable tickets from the `blocked_by` DAG with atomic SQLite leases, enforce active policy directives (pause, throttle, drain, provider disable), and push debounced board pulses to the Orchestrator on actionable transitions rather than having the Orchestrator poll or block on `GetTaskResult`.
+Under Autopilot (Phases A1–A7), the scheduler extends this loop to claim dispatchable issues from the `blocked_by` DAG with atomic SQLite leases, enforce active policy directives (pause, throttle, drain, provider disable), and push debounced board pulses to the Orchestrator on actionable transitions rather than having the Orchestrator poll or block on `GetTaskResult`.
 
 ### 6.3 REST & WebSocket Endpoints (`internal/controller/api.go`)
 - `GET /api/health` — Public health check.
@@ -417,40 +417,40 @@ Under Autopilot (Phases A1–A7), the scheduler extends this loop to claim dispa
 
 Phases 1–4 of the original roadmap (daemon and PTY core; hub, store, scheduler and MCP; PWA; telemetry and packaging) are done, as are the subscription-first chat work, first-run setup, and questions/steering. Autopilot (Phases A1–A7) is built first because it creates the attempt history that placement learns from; visibility and scheduling (Phases 5–11) follow. Each phase is one `ka` epic.
 
-### Phase A1: Work model (tickets, repo registry, leases, DAG; Plan board on tickets)
+### Phase A1: Work model (issues, repo registry, leases, DAG; Plan board on issues)
 
-- Hub SQLite schema for `projects`, `repos` (per-project repo registry keyed by remote URL with verify/delivery/merge defaults), `tickets` (ka hierarchy `Project > Initiative > Epic > Ticket`, acceptance items, comments, questions, hints, autonomy settings, statuses), `ticket_edges` (`blocked_by` DAG with cycle rejection), and `leases`.
+- Hub SQLite schema for `projects`, `repos` (per-project repo registry keyed by remote URL with verify/delivery/merge defaults), `issues` (ka hierarchy `Project > Initiative > Epic > Issue`, acceptance items, comments, questions, hints, autonomy settings, statuses), `issue_edges` (`blocked_by` DAG with cycle rejection), and `leases`.
 - Remove `Space` and `Workspace` taxonomy tables (pre-1.0, no migration); keep ad-hoc tasks allowed under a project without a lease or DAG.
 - Atomic SQLite lease claim in the scheduler (`status=running`, TTL default 10m), lease renewal on daemon heartbeat, orphan policy on expiry, and attributed lease breaking by user or Orchestrator.
-- Per-ticket repo bindings (`1..n`) with one worktree provisioned per binding under `<workdir root>/.syre/tickets/<ticket sid>/<repo name>` (clones at `<workdir root>/.syre/clones/<repo name>`), cleaned up on `done` delivery or after failed retention.
-- Agent-facing work tools served by local `syred` over the per-chat MCP relay (`ticket_get`, `ticket_check`, `ticket_comment`, `ticket_followup`, plus existing `ask_user` and `request_user_action`), scoped strictly to the session's own ticket.
-- PWA Plan board reading tickets (and ad-hoc tasks) with columns mapped from status categories, Initiative/Epic + Expedite swimlanes, and cards showing lease, attempt count, last digest line and blockers.
+- Per-issue repo bindings (`1..n`) with one worktree provisioned per binding under `<workdir root>/.syre/issues/<issue sid>/<repo name>` (clones at `<workdir root>/.syre/clones/<repo name>`), cleaned up on `done` delivery or after failed retention.
+- Agent-facing work tools served by local `syred` over the per-chat MCP relay (`issue_get`, `issue_check`, `issue_comment`, `issue_followup`, plus existing `ask_user` and `request_user_action`), scoped strictly to the session's own issue.
+- PWA Plan board reading issues (and ad-hoc tasks) with columns mapped from status categories, Initiative/Epic + Expedite swimlanes, and cards showing lease, attempt count, last digest line and blockers.
 
 ### Phase A2: Tracker sync (adapter interface; ka adapter via embedded ka library; ka-side engine extraction to pkg/ and external lease authority)
 
-- Common `Tracker` adapter interface (`Kind`, `Pull`, `Push`, `Capabilities`) and `external_refs` table linking Syre tickets to external tracker items.
+- Common `Tracker` adapter interface (`Kind`, `Pull`, `Push`, `Capabilities`) and `external_refs` table linking Syre issues to external tracker items.
 - Conflict resolution by field ownership (human-owned fields take tracker values, Syre-owned runtime fields take Syre's, `blocked_by` merges as a set) plus per-adapter capability mappings, interval/webhook pulls (default 30s) and debounced pushes.
 - `ka`-side prerequisite: extract `internal/engine` (index, query, operations, sync, merge driver) into `pkg/`, and add `authority: <external system>` claims to the ka Store Spec so `ka` clients display Syre leases read-only instead of competing for them.
 - `ka` adapter in the hub embedding ka's engine as a library so `syre` acts as one more replica of the ka store; projects with no tracker continue using Syre's tables directly.
 
 ### Phase A3: Packets, digests and artifacts (incl. attempts, failure classifier for tasks, test-output parsers, inspect, capping inspect_git_status)
 
-- Dispatch packet compiler on the hub (target 150–300 tokens) combining ticket objective, acceptance items, repo bindings, `verify_cmd`, tool list, and `contracts` pulled from `interface_digest` of done `blocked_by` tickets.
+- Dispatch packet compiler on the hub (target 150–300 tokens) combining issue objective, acceptance items, repo bindings, `verify_cmd`, tool list, and `contracts` pulled from `interface_digest` of done `blocked_by` issues.
 - `attempts` table recording machine, account, agent, model, timings, exit, failure category, verify result, tokens and cost; daemon-side failure classifier for tasks (OOM, timeout, disk full, missing tool, verify, agent error, canceled, plus chat-engine auth/usage_limit/rate_limit).
 - Post-run digest extractor on `syred` (target 100–250 tokens) with test-output parsers for common runners (`go test`, jest/vitest, pytest, cargo, gradle, maven, dotnet) and ANSI-stripped tails on failure or `awaiting_decision`.
 - Edge artifact store (`diff_stat`, `diff`, `stderr`, `log`, `transcript`, `file`) with hub `artifacts` index, fetched on demand with line/byte caps via `inspect`; replace `inspect_git_status`'s uncapped per-file diffs with capped `inspect`.
-- PWA ticket detail view showing attempts and digests.
+- PWA issue detail view showing attempts and digests.
 
 ### Phase A4: Verification gate, self-repair and cross-agent review
 
-- Daemon verification gate: when a worker finishes and the ticket `verify_cmd` is empty, `syred` runs each binding's `verify_cmd` (repo command, else the project command) in that repo's worktree. A ticket-level `verify_cmd` with one binding runs in that worktree; with several bindings it runs once in `<workdir root>/.syre/tickets/<ticket sid>`. All commands must pass. The digest records the failing repo's command and exit, with passed/failed summed and the failure tail labelled with the repo name.
+- Daemon verification gate: when a worker finishes and the issue `verify_cmd` is empty, `syred` runs each binding's `verify_cmd` (repo command, else the project command) in that repo's worktree. An issue-level `verify_cmd` with one binding runs in that worktree; with several bindings it runs once in `<workdir root>/.syre/issues/<issue sid>`. All commands must pass. The digest records the failing repo's command and exit, with passed/failed summed and the failure tail labelled with the repo name.
 - Self-repair loop: on verification failure with `attempt < retry_limit` (default 2), `syred` sends the compact failure tail back into the same worker session as the next prompt at zero Orchestrator token cost; on exhausted retries, transition to `failed` (or `awaiting_decision` when `escalate_on_blocker`) and push the digest.
 - Cross-agent review: when `cross_review` is enabled and verification passes, dispatch a review run on a different agent or model to check the diff against acceptance items; `changes-requested` loops back to the author session like a verify failure, and `approve` proceeds to delivery ([design/delivery.md](./design/delivery.md)).
 
 ### Phase A5: Board pulse and Autopilot loop (Play/Pause, decomposition, expand_scope, fleet stop with grace)
 
 - Board pulse emitter on the hub: debounced (default 20s) push on actionable transitions (completions, `awaiting_decision`, exhausted retries, followups awaiting triage, `needs_decomposition`, expiring directives, board idle) via the fleet-event path for built-in Orchestrators and MCP notification + `pulse` resource for external Orchestrators.
-- Autopilot Play/Pause loop (per project or global, distinct from emergency Pause everything): scheduler dispatches ready tickets in priority/age order, batches `needs_decomposition` or unbound tickets into a pulse for the Orchestrator to decompose via `manage_work`, and turns Play off with a final pulse when idle.
+- Autopilot Play/Pause loop (per project or global, distinct from emergency Pause everything): scheduler dispatches ready issues in priority/age order, batches `needs_decomposition` or unbound issues into a pulse for the Orchestrator to decompose via `manage_work`, and turns Play off with a final pulse when idle.
 - Blocker routing and scope handling: worker questions route to the Orchestrator first when allowed (with receipts and override window) while destructive/ambiguous ones stay in Needs you; followups are triaged by the Orchestrator and auto-created under the same epic when `expand_scope` is on.
 - Graceful fleet/project/machine/session stop with configurable grace period before kill and process-group/job-object cleanup (`syre` + `syred`), plus Play/Pause controls on the PWA Plan board.
 
@@ -508,7 +508,7 @@ Built right after observed sessions and before placement: it shapes every intera
 Built alongside 5a (open requests are questions with an action attached).
 - `ask_user` schema with required context/consequences/rationale and validation; question-writing guidance in managed sessions.
 - `questions` table, queue API, dedupe of re-asks, generous MCP tool timeouts for managed sessions (`MCP_TOOL_TIMEOUT` for claude) with re-ask on timeout.
-- Reference enrichment (ka tickets, PRs, files, sids).
+- Reference enrichment (ka issues, PRs, files, sids).
 - Side-conversation engine: fork the asking session read-only (claude `--resume <id> --fork-session` with plan mode; codex fork), else the orchestrator with a context pack; answer drafts; summary delivered with the answer.
 - PWA: question card, queue with keyboard flow, thread with pinned options; mobile inbox and side-conversation sheet with dictation.
 - Delegation to the orchestrator with receipts; question quality metrics.
@@ -542,14 +542,14 @@ Built alongside 5a (open requests are questions with an action attached).
 ### Phase 7: Facts, work keys and outcomes
 
 - Extensible capability probes: built-in list plus probes declared in daemon config (command + version regex, or path exists), GPU detection (NVIDIA `nvidia-smi`, Apple Silicon GPU cores and unified memory, AMD), architecture in the selector, operator labels per machine, machine role (`dedicated` / `interactive` / `control-only`).
-- `work_key` on tickets/tasks (derived from project, epic/ticket, repo, kind; overridable by the dispatcher) and requirement fields on dispatch.
+- `work_key` on issues/tasks (derived from project, epic/issue, repo, kind; overridable by the dispatcher) and requirement fields on dispatch.
 - Extend `attempts` and the daemon failure classifier (introduced in Phase A3) with resource peaks from Phase 6 and kernel OOM evidence. (Guardrail sheds are already tagged at the source as `memory_pressure_shed`, with peak and host memory in the digest: [design/guardrails.md](design/guardrails.md).)
 - `work_profiles` maintained from attempts per `(work_key, machine class)` (done, SYR-VYFYX). When an attempt ends it is stamped with:
-  - its work key: project / epic, or the ticket when it has none, or `adhoc` / repo (SYR-2BE8M adds kind and overrides);
+  - its work key: project / epic, or the issue when it has none, or `adhoc` / repo (SYR-2BE8M adds kind and overrides);
   - its machine class: os / arch / RAM tier rounded to a power of two in GiB, plus the isolation when it isn't the bare host, e.g. `linux/amd64/8g/container`;
   - its peak memory and CPU-seconds, from the metric history of its chat or task over the attempt.
 
-  The profile is then recomputed from the last 50 attempts: runs, success rate, duration avg/p50/p90 of successes, peak memory avg/max, CPU-seconds avg, the top 3 failure categories and the last attempt. Disk isn't measured yet. Read it with `inspect kind=profile` (target a ticket, task or work key) or `GET /api/work-profiles`.
+  The profile is then recomputed from the last 50 attempts: runs, success rate, duration avg/p50/p90 of successes, peak memory avg/max, CPU-seconds avg, the top 3 failure categories and the last attempt. Disk isn't measured yet. Read it with `inspect kind=profile` (target an issue, task or work key) or `GET /api/work-profiles`.
 - Exit: profiles fill in after a few runs; `inspect` returns them.
 
 ### Phase 8: Policy and enforcement
@@ -560,9 +560,9 @@ Built alongside 5a (open requests are questions with an action attached).
   - CPU cores reserved for the user;
   - min free RAM and RAM reserved for the user;
   - quiet hours, in an explicit IANA zone;
-  - allowed work classes (`chat`, `task`, `ticket`).
+  - allowed work classes (`chat`, `task`, `issue`).
 
-  One pure checker (`internal/policy`) runs twice. The hub runs it at admission (scheduler, ticket runs, pinned dispatch, and opening a chat that isn't already running) and caps slots at max sessions. The daemon runs it again before `task.start` and `agent.chat.open`, using its own hosted count and last vitals. The RAM rules add to the survival reserve, never replace it: admission needs survival reserve + min free + reserved, and the guardrails' watchdog trips at that sum (`Guard.SetUserReserve`; facts report `policy_reserve_mb`). Edits go only through `PUT /api/workers/{id}/policy` (the CLI's `syre policy`) and are audited (`machine.policy`, before and after). MCP credentials never reach REST, so the Orchestrator can read the policy (on each machine in `fleet_status`) but only tightens through `set_policy` directives on top of it, which the user can end. The `interactive` role does nothing yet: it waits for the user-active signal (SYR-PSDFB). A policy editor in the UI is the remaining piece.
+  One pure checker (`internal/policy`) runs twice. The hub runs it at admission (scheduler, issue runs, pinned dispatch, and opening a chat that isn't already running) and caps slots at max sessions. The daemon runs it again before `task.start` and `agent.chat.open`, using its own hosted count and last vitals. The RAM rules add to the survival reserve, never replace it: admission needs survival reserve + min free + reserved, and the guardrails' watchdog trips at that sum (`Guard.SetUserReserve`; facts report `policy_reserve_mb`). Edits go only through `PUT /api/workers/{id}/policy` (the CLI's `syre policy`) and are audited (`machine.policy`, before and after). MCP credentials never reach REST, so the Orchestrator can read the policy (on each machine in `fleet_status`) but only tightens through `set_policy` directives on top of it, which the user can end. The `interactive` role does nothing yet: it waits for the user-active signal (SYR-PSDFB). A policy editor in the UI is the remaining piece.
 - Resource guardrails, not envelopes: done in the guardrails epic (SYR-E6DZ9, [design/guardrails.md](design/guardrails.md)). Survival reserve, one shared worker pool, soft kernel watermarks, a pressure watchdog that sheds the newest session, requeue without spending a retry. No hard per-session caps on any OS.
 - Machine policy's user RAM reservation raises the guardrails' floor above the survival reserve.
 - Optional rootless Podman tier for Linux work (`hermetic_container` per project): image, mounts for repo and agent login state, soft limits via Podman flags (`--memory-reservation`, swap cap, CPU shares), shed as one session.
@@ -580,7 +580,7 @@ Built alongside 5a (open requests are questions with an action attached).
 - `placement_rules` (scope, prefer/require/avoid, target machine or class, provenance, evidence, expiry) and `placement_log` (candidates, rejections, scores, decision, decider).
 - MCP/REST: `explain_placement` (dry run), placement explanation on every task.
 - An Orchestrator chat's machines (SYR-FJA2T): operator labels (on the hub, beside config tags), saved machine groups, and a per-chat scope (`MachineTarget`: all, a machine, a list, a group, or a label as a dynamic group). The scope is a hard filter for that chat's dispatches, fan-outs and queued work (rejections logged as "user scope (...)"); a dispatch pinned outside it is refused with the scope named. The user is never limited by it. Web and hub resolve targets with the same rules, checked by shared vectors (`web/src/app/shared/machines/machine-target.vectors.json`). The Machines dialog (browse, select, add) is one table component in every mode; the composer's chip is one picker in scope mode (Orchestrator chats) or host mode (agent chats).
-- Tickets have a Run on (SYR-0M4QQ), the same `MachineTarget`, held to for ticket runs, the ticket's queued tasks and dispatches naming it; from an Orchestrator chat both apply. Settings → Orchestrator → Runs on picks the machine the Orchestrator's own agent runs on (SYR-CNMDK), falling back to the hub's machine.
+- Issues have a Run on (SYR-0M4QQ), the same `MachineTarget`, held to for issue runs, the issue's queued tasks and dispatches naming it; from an Orchestrator chat both apply. Settings → Orchestrator → Runs on picks the machine the Orchestrator's own agent runs on (SYR-CNMDK), falling back to the hub's machine.
 - Fleet workspace folder (SYR-W3SVZ): daemons report a home survey (common code folders and checkout roots under home, with repo counts); the hub ranks folders by machine coverage. One home-relative folder (Settings → Fleet, or per Orchestrator chat) is where a multi-machine Orchestrator chat's work starts, created only where the work lands (`create_workdir`). Absolute paths, drive letters and `..` are refused; OS-specific folders need a confirmation.
 - Exit: scenario tests: Windows-only work never lands elsewhere; repo work prefers machines with a checkout until they're saturated; exhausted account is avoided until reset; rules override scores but never policy.
 

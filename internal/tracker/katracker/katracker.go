@@ -30,7 +30,7 @@ const Kind = "ka"
 type Config struct {
 	// StoreURL is the ka store's git URL (or a local path).
 	StoreURL string `json:"store_url"`
-	// Project is the ka project key whose tickets sync with the Syre project.
+	// Project is the ka project key whose issues sync with the Syre project.
 	Project string `json:"project"`
 	// CloneDir is where Syre keeps its clone (default: the user cache dir).
 	CloneDir string `json:"clone_dir,omitempty"`
@@ -102,7 +102,7 @@ func (k *Tracker) caller(session string) kaservice.Caller {
 	return kaservice.Caller{Actor: tracker.SyreActor, Session: session, Authority: tracker.SyreAuthority}
 }
 
-// Pull fetches the store and returns the project's tickets updated at or after cursor
+// Pull fetches the store and returns the project's issues updated at or after cursor
 // (an RFC 3339 timestamp; ka's updated stamps sort lexically).
 func (k *Tracker) Pull(ctx context.Context, cursor string) ([]tracker.Item, string, error) {
 	k.mu.Lock()
@@ -117,7 +117,7 @@ func (k *Tracker) Pull(ctx context.Context, cursor string) ([]tracker.Item, stri
 	var out []tracker.Item
 	for _, sm := range res.Tickets {
 		// ka stamps have one-second resolution: re-read the cursor's own second so an edit
-		// made in that second isn't lost (re-applying an unchanged ticket is a no-op).
+		// made in that second isn't lost (re-applying an unchanged issue is a no-op).
 		if sm.Updated < cursor {
 			continue
 		}
@@ -170,13 +170,13 @@ func itemVersion(updated string, it tracker.Item) string {
 	return updated + "#" + hex.EncodeToString(sum[:6])
 }
 
-// Push creates or updates tickets in the ka store.
+// Push creates or updates issues in the ka store.
 func (k *Tracker) Push(ctx context.Context, items []tracker.PushItem) ([]tracker.PushResult, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	out := make([]tracker.PushResult, 0, len(items))
 	for _, p := range items {
-		res := tracker.PushResult{TicketID: p.TicketID, ExternalID: p.ExternalID}
+		res := tracker.PushResult{IssueID: p.IssueID, ExternalID: p.ExternalID}
 		id, err := k.pushOne(ctx, p)
 		if err != nil {
 			res.Err = err
@@ -300,19 +300,19 @@ func (k *Tracker) syncState(ctx context.Context, c kaservice.Caller, id string, 
 func StatusFromKa(s string) string {
 	switch s {
 	case "triage", "backlog":
-		return store.TicketStatusBacklog
+		return store.IssueStatusBacklog
 	case "ready", "todo":
-		return store.TicketStatusReady
+		return store.IssueStatusReady
 	case "in_progress", "started":
-		return store.TicketStatusRunning
+		return store.IssueStatusRunning
 	case "blocked":
-		return store.TicketStatusAwaitingDecision
+		return store.IssueStatusAwaitingDecision
 	case "review", "in_review":
-		return store.TicketStatusReview
+		return store.IssueStatusReview
 	case "done":
-		return store.TicketStatusDone
+		return store.IssueStatusDone
 	case "canceled", "cancelled", "wontfix":
-		return store.TicketStatusCanceled
+		return store.IssueStatusCanceled
 	}
 	return ""
 }
@@ -320,19 +320,19 @@ func StatusFromKa(s string) string {
 // StatusToKa maps Syre's statuses to ka's default workflow ("" = don't change).
 func StatusToKa(s string) string {
 	switch s {
-	case store.TicketStatusBacklog:
+	case store.IssueStatusBacklog:
 		return "backlog"
-	case store.TicketStatusReady:
+	case store.IssueStatusReady:
 		return "ready"
-	case store.TicketStatusRunning:
+	case store.IssueStatusRunning:
 		return "in_progress"
-	case store.TicketStatusAwaitingDecision, store.TicketStatusFailed:
+	case store.IssueStatusAwaitingDecision, store.IssueStatusFailed:
 		return "blocked"
-	case store.TicketStatusReview:
+	case store.IssueStatusReview:
 		return "review"
-	case store.TicketStatusDone:
+	case store.IssueStatusDone:
 		return "done"
-	case store.TicketStatusCanceled:
+	case store.IssueStatusCanceled:
 		return "canceled"
 	}
 	return ""
@@ -342,13 +342,13 @@ func closedStatus(ka string) bool { return ka == "done" || ka == "canceled" }
 
 func kindFromKa(k string) string {
 	if k == "research" {
-		return store.TicketKindSpike
+		return store.IssueKindSpike
 	}
 	return k
 }
 
 func kindToKa(k string) string {
-	if k == store.TicketKindSpike {
+	if k == store.IssueKindSpike {
 		return "research"
 	}
 	return k

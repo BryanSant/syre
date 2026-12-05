@@ -93,7 +93,7 @@ the user can cancel or wait). "Working" also shows the latest tool-call title as
 
 ## Questions and side conversations (PRD §5.8b)
 
-* **Validation.** `ask_user` takes `question`, `context` (what it is about, with ticket/PR
+* **Validation.** `ask_user` takes `question`, `context` (what it is about, with issue/PR
   titles), `why_now` (what is blocked, what happens next), `options[]` of `{label,
   consequence, recommended}`, `recommendation` + `rationale`, `allow_text`, `category`,
   `blocks[]`. Missing context, why_now, a consequence, or the rationale for a recommendation

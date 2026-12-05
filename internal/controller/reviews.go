@@ -203,19 +203,19 @@ func (h *Hub) appendTaskEvent(ctx context.Context, taskID, kind, msg string) {
 
 // --- acceptance criteria --------------------------------------------------------------
 
-// AcceptanceItem is one acceptance criterion and whether it is met (ticket items only).
+// AcceptanceItem is one acceptance criterion and whether it is met (issue items only).
 type AcceptanceItem struct {
 	Text string `json:"text"`
 	Done bool   `json:"done"`
 }
 
-// Acceptance is what a task was asked to achieve: the linked ka ticket's acceptance
+// Acceptance is what a task was asked to achieve: the linked ka issue's acceptance
 // items, else the bullet lines of its prompt, else its goal.
 type Acceptance struct {
-	Source      string           `json:"source"` // ticket | prompt | goal
-	TicketID    string           `json:"ticket_id,omitempty"`
-	TicketTitle string           `json:"ticket_title,omitempty"`
-	Items       []AcceptanceItem `json:"items"`
+	Source     string           `json:"source"` // issue | prompt | goal
+	IssueID    string           `json:"issue_id,omitempty"`
+	IssueTitle string           `json:"issue_title,omitempty"`
+	Items      []AcceptanceItem `json:"items"`
 }
 
 // maxAcceptance caps the criteria shown.
@@ -223,9 +223,9 @@ const maxAcceptance = 20
 
 // TaskAcceptance returns the task's acceptance criteria.
 func (h *Hub) TaskAcceptance(ctx context.Context, t store.Task) Acceptance {
-	if t.TicketID != "" {
+	if t.IssueID != "" {
 		rctx, cancel := context.WithTimeout(ctx, refResolveTimeout)
-		raw, err := h.kaShow(rctx, t.TicketID)
+		raw, err := h.kaShow(rctx, t.IssueID)
 		cancel()
 		if err == nil {
 			var tk struct {
@@ -240,7 +240,7 @@ func (h *Hub) TaskAcceptance(ctx context.Context, t store.Task) Acceptance {
 					}
 				}
 				if len(items) > 0 {
-					return Acceptance{Source: "ticket", TicketID: t.TicketID, TicketTitle: firstNonEmpty(t.TicketTitle, tk.Title), Items: items}
+					return Acceptance{Source: "issue", IssueID: t.IssueID, IssueTitle: firstNonEmpty(t.IssueTitle, tk.Title), Items: items}
 				}
 			}
 		}

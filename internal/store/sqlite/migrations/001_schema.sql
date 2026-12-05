@@ -7,7 +7,7 @@
 --       persistent UUID.
 --   sid short typed ID from internal/ids, unique, shown to users (uppercase) and
 --       accepted in API paths/URLs (lowercase) next to the id: t7qk3m task, cw47xk chat,
---       m… machine, p… project, r… repo, i… issue (ticket),
+--       m… machine, p… project, r… repo, i… issue,
 --       h… hold, rq… user request, q… question, o… override request, v… veto,
 --       dr… policy directive.
 -- Event/log/child tables keep integer or composite keys. External identities live in
@@ -109,7 +109,7 @@ CREATE TABLE projects (
     recovery_policy_json TEXT NOT NULL DEFAULT '',
     created_at    TEXT NOT NULL,
     -- Per-project concurrency cap (SYR-WZGZ6): at most this many of the project's tasks and
-    -- ticket runs at once across the fleet; 0 = no cap. Extra work waits in the queue.
+    -- issue runs at once across the fleet; 0 = no cap. Extra work waits in the queue.
     max_concurrent INTEGER NOT NULL DEFAULT 0,
     -- hermetic_container (SYR-4HJ5Q): a project's sessions run in a container built from
     -- this image reference or this Containerfile (a path in the repo); both empty = off.
@@ -157,12 +157,12 @@ CREATE TABLE ignored_repos (
 );
 
 -- Work items (docs/design/work.md): ka fields plus Syre runtime fields.
--- Attempts and post-run digests (docs/design/autopilot.md) are added in later tickets.
-CREATE TABLE tickets (
+-- Attempts and post-run digests (docs/design/autopilot.md) are added in later issues.
+CREATE TABLE issues (
     id                 TEXT PRIMARY KEY,
     sid                TEXT NOT NULL UNIQUE,
     project_id         TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    parent_id          TEXT REFERENCES tickets(id) ON DELETE SET NULL,
+    parent_id          TEXT REFERENCES issues(id) ON DELETE SET NULL,
     kind               TEXT NOT NULL, -- initiative | epic | feature | bug | chore | spike
     title              TEXT NOT NULL,
     body               TEXT NOT NULL DEFAULT '',
@@ -183,7 +183,7 @@ CREATE TABLE tickets (
     lease_heartbeat_at TEXT,
     created_at         TEXT NOT NULL,
     updated_at         TEXT NOT NULL,
-    -- Ticket bus (docs/design/work.md): required non-unique slug, optional per-project
+    -- Issue bus (docs/design/work.md): required non-unique slug, optional per-project
     -- unique external issue ID (Jira, Linear, GitHub, etc.), assignee, and lease holder.
     slug               TEXT NOT NULL CHECK (slug != ''),
     external_id        TEXT NOT NULL DEFAULT '',
@@ -192,55 +192,55 @@ CREATE TABLE tickets (
     lease_actor        TEXT NOT NULL DEFAULT '',
     lease_session_id   TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX idx_tickets_project ON tickets(project_id, status, priority, created_at);
-CREATE INDEX idx_tickets_parent ON tickets(parent_id) WHERE parent_id IS NOT NULL;
-CREATE INDEX idx_tickets_status ON tickets(status, priority, created_at);
-CREATE INDEX idx_tickets_lease_expires ON tickets(lease_expires_at) WHERE lease_expires_at IS NOT NULL;
-CREATE INDEX idx_tickets_lease_worker ON tickets(lease_worker_id) WHERE lease_worker_id != '';
-CREATE INDEX idx_tickets_lease_session ON tickets(lease_session_id) WHERE lease_session_id != '';
-CREATE INDEX idx_tickets_assignee ON tickets(assignee) WHERE assignee != '';
-CREATE UNIQUE INDEX idx_tickets_project_external_id ON tickets(project_id, LOWER(external_id)) WHERE external_id != '';
-CREATE INDEX idx_tickets_external_id ON tickets(LOWER(external_id)) WHERE external_id != '';
+CREATE INDEX idx_issues_project ON issues(project_id, status, priority, created_at);
+CREATE INDEX idx_issues_parent ON issues(parent_id) WHERE parent_id IS NOT NULL;
+CREATE INDEX idx_issues_status ON issues(status, priority, created_at);
+CREATE INDEX idx_issues_lease_expires ON issues(lease_expires_at) WHERE lease_expires_at IS NOT NULL;
+CREATE INDEX idx_issues_lease_worker ON issues(lease_worker_id) WHERE lease_worker_id != '';
+CREATE INDEX idx_issues_lease_session ON issues(lease_session_id) WHERE lease_session_id != '';
+CREATE INDEX idx_issues_assignee ON issues(assignee) WHERE assignee != '';
+CREATE UNIQUE INDEX idx_issues_project_external_id ON issues(project_id, LOWER(external_id)) WHERE external_id != '';
+CREATE INDEX idx_issues_external_id ON issues(LOWER(external_id)) WHERE external_id != '';
 
--- A ticket's "Run on" (SYR-0M4QQ): where its work may be placed, as a MachineTarget like
+-- An issue's "Run on" (SYR-0M4QQ): where its work may be placed, as a MachineTarget like
 -- an Orchestrator chat's scope. No row means all machines.
-CREATE TABLE ticket_scopes (
-    ticket_id   TEXT PRIMARY KEY REFERENCES tickets(id) ON DELETE CASCADE,
+CREATE TABLE issue_scopes (
+    issue_id   TEXT PRIMARY KEY REFERENCES issues(id) ON DELETE CASCADE,
     scope_json  TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
 
--- DAG dependency edges: ticket_id is blocked by blocked_by_id. Cycles are rejected in the store.
-CREATE TABLE ticket_edges (
-    ticket_id     TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-    blocked_by_id TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+-- DAG dependency edges: issue_id is blocked by blocked_by_id. Cycles are rejected in the store.
+CREATE TABLE issue_edges (
+    issue_id     TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+    blocked_by_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
     created_at    TEXT NOT NULL,
-    PRIMARY KEY (ticket_id, blocked_by_id),
-    CHECK (ticket_id != blocked_by_id)
+    PRIMARY KEY (issue_id, blocked_by_id),
+    CHECK (issue_id != blocked_by_id)
 ) WITHOUT ROWID;
-CREATE INDEX idx_ticket_edges_blocker ON ticket_edges(blocked_by_id);
+CREATE INDEX idx_issue_edges_blocker ON issue_edges(blocked_by_id);
 
--- Per-ticket bindings to one or more repos in the registry.
-CREATE TABLE ticket_repo_bindings (
-    ticket_id     TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+-- Per-issue bindings to one or more repos in the registry.
+CREATE TABLE issue_repo_bindings (
+    issue_id     TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
     repo_id       TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
     base_branch   TEXT NOT NULL DEFAULT '',
     target_branch TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (ticket_id, repo_id)
+    PRIMARY KEY (issue_id, repo_id)
 ) WITHOUT ROWID;
-CREATE INDEX idx_ticket_repo_bindings_repo ON ticket_repo_bindings(repo_id);
+CREATE INDEX idx_issue_repo_bindings_repo ON issue_repo_bindings(repo_id);
 
 -- External tracker links (ka, github-projects, jira, linear, etc.).
 CREATE TABLE external_refs (
-    ticket_id   TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+    issue_id   TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
     tracker     TEXT NOT NULL,
     external_id TEXT NOT NULL,
     url         TEXT NOT NULL DEFAULT '',
     version     TEXT NOT NULL DEFAULT '',
-    -- synced_at is the ticket's updated_at as of the last pull or push for this ref;
-    -- a later updated_at means Syre changed the ticket and it needs pushing.
+    -- synced_at is the issue's updated_at as of the last pull or push for this ref;
+    -- a later updated_at means Syre changed the issue and it needs pushing.
     synced_at   TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (ticket_id, tracker, external_id)
+    PRIMARY KEY (issue_id, tracker, external_id)
 ) WITHOUT ROWID;
 CREATE INDEX idx_external_refs_lookup ON external_refs(tracker, external_id);
 
@@ -260,11 +260,11 @@ CREATE TABLE trackers (
 );
 CREATE INDEX idx_trackers_project ON trackers(project_id);
 
--- Short comments on tickets posted by agent sessions or operators. kind: note | progress |
+-- Short comments on issues posted by agent sessions or operators. kind: note | progress |
 -- decision | question | answer | resolution; supersedes names the comment it replaces.
-CREATE TABLE ticket_comments (
+CREATE TABLE issue_comments (
     id         TEXT PRIMARY KEY,
-    ticket_id  TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+    issue_id  TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
     author     TEXT NOT NULL DEFAULT '',
     body       TEXT NOT NULL,
     created_at TEXT NOT NULL,
@@ -272,20 +272,20 @@ CREATE TABLE ticket_comments (
     supersedes TEXT NOT NULL DEFAULT '',
     session_id TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX idx_ticket_comments_ticket ON ticket_comments(ticket_id, created_at ASC);
-CREATE INDEX idx_ticket_comments_kind ON ticket_comments(ticket_id, kind, created_at ASC);
+CREATE INDEX idx_issue_comments_issue ON issue_comments(issue_id, created_at ASC);
+CREATE INDEX idx_issue_comments_kind ON issue_comments(issue_id, kind, created_at ASC);
 
--- Append-only ticket events, for auditing and cursored consumption (ticket bus).
-CREATE TABLE ticket_events (
+-- Append-only issue events, for auditing and cursored consumption (issue bus).
+CREATE TABLE issue_events (
     seq          INTEGER PRIMARY KEY AUTOINCREMENT,
-    ticket_id    TEXT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+    issue_id    TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
     actor        TEXT NOT NULL DEFAULT '',
     session_id   TEXT NOT NULL DEFAULT '',
     kind         TEXT NOT NULL,
     payload_json TEXT NOT NULL DEFAULT '{}',
     created_at   TEXT NOT NULL
 );
-CREATE INDEX idx_ticket_events_ticket_seq ON ticket_events(ticket_id, seq);
+CREATE INDEX idx_issue_events_issue_seq ON issue_events(issue_id, seq);
 
 CREATE TABLE tasks (
     id                 TEXT PRIMARY KEY,
@@ -328,9 +328,9 @@ CREATE TABLE tasks (
     title              TEXT NOT NULL DEFAULT '',
     narration          TEXT NOT NULL DEFAULT '',
     narration_at       TEXT,
-    -- ticket_id / ticket_title: optional link to a Syre or external ticket the task works on.
-    ticket_id          TEXT NOT NULL DEFAULT '',
-    ticket_title       TEXT NOT NULL DEFAULT '',
+    -- issue_id / issue_title: optional link to a Syre or external issue the task works on.
+    issue_id          TEXT NOT NULL DEFAULT '',
+    issue_title       TEXT NOT NULL DEFAULT '',
     -- keep: the user pinned the task ("Keep"); retention never compacts it.
     -- compacted_at: when retention dropped its verbose events, keeping the milestones
     -- (see store.TaskEventKeepKinds). Cleared when the task runs again.
@@ -342,7 +342,7 @@ CREATE TABLE tasks (
     -- The highest memory and CPU the task's processes reached (0: never sampled).
     peak_rss_mb        INTEGER NOT NULL DEFAULT 0,
     peak_cpu_pct       REAL NOT NULL DEFAULT 0,
-    -- Work key (SYR-2BE8M): project / epic or ticket / repo [/ kind], or the dispatcher's
+    -- Work key (SYR-2BE8M): project / epic or issue / repo [/ kind], or the dispatcher's
     -- own, and the kind of work, recorded at dispatch so history, profiles and placement
     -- attach to the task from the start.
     work_key           TEXT NOT NULL DEFAULT '',
@@ -351,10 +351,10 @@ CREATE TABLE tasks (
     -- copilot's client_name ("vscode-agent-host", "github/cli", ...). '' for Syre's own
     -- tasks or when unknown.
     client             TEXT NOT NULL DEFAULT '',
-    -- The status a direct session found its ticket in when it moved it to running
-    -- (SYR-80X5C), so the ticket goes back there if the session ends with nothing to
-    -- review. '' when the session didn't move its ticket.
-    ticket_from        TEXT NOT NULL DEFAULT '',
+    -- The status a direct session found its issue in when it moved it to running
+    -- (SYR-80X5C), so the issue goes back there if the session ends with nothing to
+    -- review. '' when the session didn't move its issue.
+    issue_from        TEXT NOT NULL DEFAULT '',
     -- Owning parent task when an observed session was spawned inside another session's
     -- process tree (SYR-G7MTJ).
     parent_task_id     TEXT NOT NULL DEFAULT ''
@@ -364,7 +364,7 @@ CREATE INDEX idx_tasks_worker ON tasks(worker_id, status);
 CREATE INDEX idx_tasks_created ON tasks(created_at DESC);
 CREATE INDEX idx_tasks_worker_created ON tasks(worker_id, created_at DESC);
 CREATE INDEX idx_tasks_project ON tasks(project_id, repo_id);
-CREATE INDEX idx_tasks_ticket ON tasks(ticket_id) WHERE ticket_id != '';
+CREATE INDEX idx_tasks_issue ON tasks(issue_id) WHERE issue_id != '';
 CREATE UNIQUE INDEX idx_tasks_external ON tasks(worker_id, external_id) WHERE external_id != '';
 -- Retention candidates: finished tasks not compacted yet, oldest first.
 CREATE INDEX idx_tasks_compact ON tasks(completed_at) WHERE compacted_at IS NULL AND completed_at IS NOT NULL;
@@ -417,9 +417,9 @@ CREATE TABLE chat_sessions (
     -- orchestrator fallback). Hidden chats never appear in the chat list.
     question_id      TEXT NOT NULL DEFAULT '',
     fork_of          TEXT NOT NULL DEFAULT '',
-    -- Optional linkage when this chat session works on a task / ticket.
+    -- Optional linkage when this chat session works on a task / issue.
     task_id          TEXT NOT NULL DEFAULT '',
-    ticket_id        TEXT NOT NULL DEFAULT '',
+    issue_id        TEXT NOT NULL DEFAULT '',
     -- Retention (SYR-CSCWP). keep: pinned by the user, never compacted. Retention drops
     -- the bulky events (tool calls, reasoning, plans, usage; see store.ChatEventKeepKinds)
     -- of turns older than the detail period: compacted_seq is the last seq it covered,
@@ -446,7 +446,7 @@ CREATE TABLE chat_sessions (
     cache_create_tokens INTEGER NOT NULL DEFAULT 0,
     -- How the title was set ('default', 'prompt', 'agent', 'user'): blank chats auto-title
     -- on their first prompt and upgrade to agent-suggested titles without ever overwriting
-    -- explicit user or ticket titles.
+    -- explicit user or issue titles.
     title_source     TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_chat_sessions_updated ON chat_sessions(updated_at DESC);
@@ -526,12 +526,12 @@ CREATE TABLE chat_images (
 );
 CREATE INDEX idx_chat_images_seq ON chat_images(chat_id, seq);
 
--- One row per loop iteration of a ticket or ad-hoc task (docs/design/autopilot.md).
+-- One row per loop iteration of an issue or ad-hoc task (docs/design/autopilot.md).
 -- A self-repair turn or a requeue inserts a new attempt number; it does not overwrite
--- the previous row. ticket_id is NULL for ad-hoc tasks. status '' means still open.
+-- the previous row. issue_id is NULL for ad-hoc tasks. status '' means still open.
 CREATE TABLE attempts (
     id               TEXT PRIMARY KEY,
-    ticket_id        TEXT REFERENCES tickets(id) ON DELETE CASCADE,
+    issue_id        TEXT REFERENCES issues(id) ON DELETE CASCADE,
     task_id          TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     chat_id          TEXT REFERENCES chat_sessions(id) ON DELETE SET NULL,
     attempt          INTEGER NOT NULL,
@@ -558,7 +558,7 @@ CREATE TABLE attempts (
     -- Provider-disable substitution note.
     substitution     TEXT NOT NULL DEFAULT '',
     -- Work profiles (SYR-VYFYX): each ended attempt is stamped with its work key (project /
-    -- epic or ticket / repo), the machine class it ran on (os / arch / RAM tier
+    -- epic or issue / repo), the machine class it ran on (os / arch / RAM tier
     -- [/ isolation]) and its resource use from the metric history.
     work_key         TEXT NOT NULL DEFAULT '',
     machine_class    TEXT NOT NULL DEFAULT '',
@@ -573,8 +573,8 @@ CREATE TABLE attempts (
     CHECK (status IN ('', 'review', 'awaiting_decision', 'failed', 'completed', 'canceled'))
 );
 CREATE INDEX idx_attempts_task ON attempts(task_id, attempt);
-CREATE UNIQUE INDEX idx_attempts_ticket_n ON attempts(ticket_id, attempt) WHERE ticket_id IS NOT NULL;
-CREATE UNIQUE INDEX idx_attempts_adhoc_n ON attempts(task_id, attempt) WHERE ticket_id IS NULL;
+CREATE UNIQUE INDEX idx_attempts_issue_n ON attempts(issue_id, attempt) WHERE issue_id IS NOT NULL;
+CREATE UNIQUE INDEX idx_attempts_adhoc_n ON attempts(task_id, attempt) WHERE issue_id IS NULL;
 CREATE INDEX idx_attempts_work_key ON attempts(work_key, machine_class, ended_at) WHERE work_key != '';
 
 -- Work profiles, recomputed from the recent attempts of a (work key, machine class) each
@@ -804,11 +804,11 @@ CREATE INDEX idx_fleet_events_actor ON fleet_events(actor_kind, id);
 CREATE TABLE holds (
     id            TEXT PRIMARY KEY,
     sid           TEXT NOT NULL UNIQUE, -- h…
-    scope_kind    TEXT NOT NULL, -- session | machine | resource | ticket
+    scope_kind    TEXT NOT NULL, -- session | machine | resource | issue
     worker_id     TEXT NOT NULL DEFAULT '',
     task_id       TEXT NOT NULL DEFAULT '',
     chat_id       TEXT NOT NULL DEFAULT '',
-    ticket_id     TEXT NOT NULL DEFAULT '',
+    issue_id     TEXT NOT NULL DEFAULT '',
     resource_json TEXT NOT NULL DEFAULT '', -- {"kind":"service","name":"nginx"} / {"kind":"port","port":80}
     summary       TEXT NOT NULL DEFAULT '',
     cause_json    TEXT NOT NULL DEFAULT '',
@@ -935,7 +935,7 @@ CREATE TABLE reviews (
     pr_remote_url     TEXT NOT NULL DEFAULT '',
     pr_base           TEXT NOT NULL DEFAULT '',
     pr_last_comment_at TEXT,
-    -- repo_prs_json: the other repos' PRs of a multi-repo ticket ([]RepoPR).
+    -- repo_prs_json: the other repos' PRs of a multi-repo issue ([]RepoPR).
     repo_prs_json     TEXT NOT NULL DEFAULT '[]',
     -- follow_up_task_id: the session that received requested changes ('' otherwise).
     follow_up_task_id TEXT NOT NULL DEFAULT '',
@@ -1005,7 +1005,7 @@ CREATE TABLE policy_blocks (
 
 -- Policy directives (docs/design/autopilot.md): typed, timed, attributed policy.
 -- Active means ended_at IS NULL and (until IS NULL or until is still ahead).
--- provider.disable is reserved for the next ticket; this table stores it, the API does not.
+-- provider.disable is reserved for the next issue; this table stores it, the API does not.
 CREATE TABLE directives (
     id          TEXT PRIMARY KEY,
     sid         TEXT NOT NULL UNIQUE, -- dr…
@@ -1072,7 +1072,7 @@ CREATE INDEX idx_placement_rules_active ON placement_rules(ended_at, expires_at)
 CREATE TABLE placement_log (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     at          TEXT NOT NULL,
-    subject     TEXT NOT NULL,           -- task:<id> | ticket:<id>
+    subject     TEXT NOT NULL,           -- task:<id> | issue:<id>
     work_key    TEXT NOT NULL DEFAULT '',
     decider     TEXT NOT NULL,           -- scheduler | orchestrator | user
     worker_id   TEXT NOT NULL DEFAULT '',

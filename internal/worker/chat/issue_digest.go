@@ -14,7 +14,7 @@ import (
 const maxTurnToolOutputBytes = 16 * 1024
 
 // ProvisionedWorktrees is returned by ManagerOptions.ProvisionBindings after setting up
-// per-repo worktrees under <root>/.syre/tickets/<ticket sid>/<repo>.
+// per-repo worktrees under <root>/.syre/issues/<issue sid>/<repo>.
 type ProvisionedWorktrees struct {
 	Workdir   string
 	Worktrees []protocol.TaskWorktree
@@ -80,7 +80,7 @@ func appendTurnToolOutput(b *strings.Builder, s string) {
 	b.WriteString(s)
 }
 
-// buildTurnDigestLocked builds a compact RunDigest for ticket-backed chat events.
+// buildTurnDigestLocked builds a compact RunDigest for issue-backed chat events.
 // c.mu must be held.
 func (m *Manager) buildTurnDigestLocked(c *chatState, ev protocol.AgentChatEvent, gitByRepo map[string]*protocol.GitSummary, vr *VerifyResult) *protocol.RunDigest {
 	d := m.buildTurnDigestBaseLocked(c, ev, gitByRepo, vr)
@@ -115,8 +115,8 @@ func annotateTermination(d *protocol.RunDigest, chatID string, ev protocol.Agent
 }
 
 func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatEvent, gitByRepo map[string]*protocol.GitSummary, vr *VerifyResult) *protocol.RunDigest {
-	ticketSID := strings.TrimSpace(c.opts.TicketSID)
-	if ticketSID == "" {
+	issueSID := strings.TrimSpace(c.opts.IssueSID)
+	if issueSID == "" {
 		return nil
 	}
 
@@ -156,7 +156,7 @@ func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatE
 			}
 		}
 		d := digest.Build(digest.Input{
-			TicketSID:       ticketSID,
+			IssueSID:        issueSID,
 			Attempt:         c.turnAttempt,
 			TaskStatus:      taskStatus,
 			Machine:         m.opts.MachineName,
@@ -209,7 +209,7 @@ func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatE
 			summary = finalMsg
 		}
 		d := digest.Build(digest.Input{
-			TicketSID:       ticketSID,
+			IssueSID:        issueSID,
 			Attempt:         c.turnAttempt,
 			TaskStatus:      protocol.TaskStatusFailed,
 			Machine:         m.opts.MachineName,
@@ -231,7 +231,7 @@ func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatE
 		}
 		q := protocol.FormatElicitationText(ev.Elicitation)
 		d := digest.Build(digest.Input{
-			TicketSID:  ticketSID,
+			IssueSID:   issueSID,
 			Attempt:    c.turnAttempt,
 			TaskStatus: protocol.TaskStatusWaitingInput,
 			Machine:    m.opts.MachineName,

@@ -13,7 +13,7 @@ import (
 
 const (
 	// dispatchUnitSetting is the fleet default for scheduling granularity:
-	// "initiative" | "epic" (default) | "ticket" (SYR-RMP1P).
+	// "initiative" | "epic" (default) | "issue" (SYR-RMP1P).
 	dispatchUnitSetting = "dispatch_unit"
 	// epicAffinitySetting is the fleet default for epic machine affinity (default true; SYR-RMP1P).
 	epicAffinitySetting = "epic_affinity"
@@ -109,9 +109,9 @@ func (h *Hub) effectiveEpicAffinity(ctx context.Context, projectID string) bool 
 	return effectiveEpicAffinityForProject(fleet, proj)
 }
 
-// resolveTicketAncestors walks ParentID links from tk upward (with a cycle guard)
+// resolveIssueAncestors walks ParentID links from tk upward (with a cycle guard)
 // and returns the nearest epic ancestor and nearest initiative ancestor.
-func resolveTicketAncestors(tk store.Ticket, byID map[string]store.Ticket) (epic *store.Ticket, initiative *store.Ticket) {
+func resolveIssueAncestors(tk store.Issue, byID map[string]store.Issue) (epic *store.Issue, initiative *store.Issue) {
 	seen := map[string]bool{tk.ID: true}
 	cur := tk.ParentID
 	for cur != "" {
@@ -123,11 +123,11 @@ func resolveTicketAncestors(tk store.Ticket, byID map[string]store.Ticket) (epic
 		if !ok {
 			break
 		}
-		if epic == nil && parent.Kind == store.TicketKindEpic {
+		if epic == nil && parent.Kind == store.IssueKindEpic {
 			p := parent
 			epic = &p
 		}
-		if initiative == nil && parent.Kind == store.TicketKindInitiative {
+		if initiative == nil && parent.Kind == store.IssueKindInitiative {
 			p := parent
 			initiative = &p
 		}
@@ -139,7 +139,7 @@ func resolveTicketAncestors(tk store.Ticket, byID map[string]store.Ticket) (epic
 	return epic, initiative
 }
 
-func ticketPriorityRank(p string) int {
+func issuePriorityRank(p string) int {
 	switch strings.ToUpper(strings.TrimSpace(p)) {
 	case "P0":
 		return 0
@@ -156,7 +156,7 @@ func ticketPriorityRank(p string) int {
 
 func isWorkInProgressStatus(status string) bool {
 	switch status {
-	case store.TicketStatusRunning, store.TicketStatusAwaitingDecision, store.TicketStatusReview, store.TicketStatusDone:
+	case store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview, store.IssueStatusDone:
 		return true
 	default:
 		return false
@@ -165,7 +165,7 @@ func isWorkInProgressStatus(status string) bool {
 
 func isContainerActiveStatus(status string) bool {
 	switch status {
-	case store.TicketStatusRunning, store.TicketStatusAwaitingDecision, store.TicketStatusReview:
+	case store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview:
 		return true
 	default:
 		return false
@@ -183,9 +183,9 @@ type dispatchSortKey struct {
 	subPrio        int
 	subCreatedAt   time.Time
 	subID          string
-	ticketPrio     int
-	ticketCreated  time.Time
-	ticketID       string
+	issuePrio      int
+	issueCreated   time.Time
+	issueID        string
 }
 
 func dispatchSortKeyLess(a, b dispatchSortKey) bool {
@@ -219,36 +219,36 @@ func dispatchSortKeyLess(a, b dispatchSortKey) bool {
 	if a.subID != b.subID {
 		return a.subID < b.subID
 	}
-	if a.ticketPrio != b.ticketPrio {
-		return a.ticketPrio < b.ticketPrio
+	if a.issuePrio != b.issuePrio {
+		return a.issuePrio < b.issuePrio
 	}
-	if !a.ticketCreated.Equal(b.ticketCreated) {
-		return a.ticketCreated.Before(b.ticketCreated)
+	if !a.issueCreated.Equal(b.issueCreated) {
+		return a.issueCreated.Before(b.issueCreated)
 	}
-	return a.ticketID < b.ticketID
+	return a.issueID < b.issueID
 }
 
-// orderDispatchableTickets orders ready tickets deterministically according to each
-// project's effective dispatch_unit ("initiative" | "epic" | "ticket").
+// orderDispatchableIssues orders ready issues deterministically according to each
+// project's effective dispatch_unit ("initiative" | "epic" | "issue").
 //
-//   - epic (default): prioritizes tickets in epics already in progress, then highest-priority
-//     active epics, keeping sibling tickets of an epic together before spreading across unrelated epics.
-//   - initiative: prioritizes tickets in initiatives already in progress (sub-grouped by epic),
+//   - epic (default): prioritizes issues in epics already in progress, then highest-priority
+//     active epics, keeping sibling issues of an epic together before spreading across unrelated epics.
+//   - initiative: prioritizes issues in initiatives already in progress (sub-grouped by epic),
 //     then highest-priority initiatives.
-//   - ticket: orders strictly by global ticket priority (P0..P3), then created_at, then id.
-func orderDispatchableTickets(
-	ready []store.Ticket,
-	allByProject map[string][]store.Ticket,
+//   - issue: orders strictly by global issue priority (P0..P3), then created_at, then id.
+func orderDispatchableIssues(
+	ready []store.Issue,
+	allByProject map[string][]store.Issue,
 	unitForProject func(projectID string) string,
-) []store.Ticket {
+) []store.Issue {
 	if len(ready) <= 1 {
-		out := make([]store.Ticket, len(ready))
+		out := make([]store.Issue, len(ready))
 		copy(out, ready)
 		return out
 	}
 
 	type projectIndex struct {
-		byID          map[string]store.Ticket
+		byID          map[string]store.Issue
 		epicInProg    map[string]bool
 		initInProg    map[string]bool
 		epicBestPrio  map[string]int
@@ -262,7 +262,7 @@ func orderDispatchableTickets(
 			return idx
 		}
 		all := allByProject[projectID]
-		byID := make(map[string]store.Ticket, len(all))
+		byID := make(map[string]store.Issue, len(all))
 		for _, t := range all {
 			byID[t.ID] = t
 		}
@@ -273,19 +273,19 @@ func orderDispatchableTickets(
 
 		for _, t := range all {
 			switch t.Kind {
-			case store.TicketKindEpic:
-				epicBestPrio[t.ID] = ticketPriorityRank(t.Priority)
+			case store.IssueKindEpic:
+				epicBestPrio[t.ID] = issuePriorityRank(t.Priority)
 				if isContainerActiveStatus(t.Status) {
 					epicInProg[t.ID] = true
 				}
-			case store.TicketKindInitiative:
-				initBestPrio[t.ID] = ticketPriorityRank(t.Priority)
+			case store.IssueKindInitiative:
+				initBestPrio[t.ID] = issuePriorityRank(t.Priority)
 				if isContainerActiveStatus(t.Status) {
 					initInProg[t.ID] = true
 				}
 			default:
 				if isWorkInProgressStatus(t.Status) {
-					epic, init := resolveTicketAncestors(t, byID)
+					epic, init := resolveIssueAncestors(t, byID)
 					if epic != nil {
 						epicInProg[epic.ID] = true
 					}
@@ -314,15 +314,15 @@ func orderDispatchableTickets(
 		return idx
 	}
 
-	// Fold ready tickets' priorities into their parent epic/initiative group priority so
-	// an epic containing a P0 ticket ranks ahead of a P2 epic even when both epics are P2.
+	// Fold ready issues' priorities into their parent epic/initiative group priority so
+	// an epic containing a P0 issue ranks ahead of a P2 epic even when both epics are P2.
 	for _, tk := range ready {
 		idx := getIndex(tk.ProjectID)
 		if _, ok := idx.byID[tk.ID]; !ok {
 			idx.byID[tk.ID] = tk
 		}
-		prio := ticketPriorityRank(tk.Priority)
-		epic, init := resolveTicketAncestors(tk, idx.byID)
+		prio := issuePriorityRank(tk.Priority)
+		epic, init := resolveIssueAncestors(tk, idx.byID)
 		if epic != nil {
 			if cur, ok := idx.epicBestPrio[epic.ID]; !ok || prio < cur {
 				idx.epicBestPrio[epic.ID] = prio
@@ -336,13 +336,13 @@ func orderDispatchableTickets(
 	}
 
 	type keyed struct {
-		ticket store.Ticket
-		key    dispatchSortKey
+		issue store.Issue
+		key   dispatchSortKey
 	}
 	items := make([]keyed, 0, len(ready))
 	for _, tk := range ready {
 		idx := getIndex(tk.ProjectID)
-		prio := ticketPriorityRank(tk.Priority)
+		prio := issuePriorityRank(tk.Priority)
 		k := dispatchSortKey{
 			pinned:         tk.QueueRank > 0,
 			queueRank:      tk.QueueRank,
@@ -352,20 +352,20 @@ func orderDispatchableTickets(
 			subPrio:        prio,
 			subCreatedAt:   tk.CreatedAt,
 			subID:          tk.ID,
-			ticketPrio:     prio,
-			ticketCreated:  tk.CreatedAt,
-			ticketID:       tk.ID,
+			issuePrio:      prio,
+			issueCreated:   tk.CreatedAt,
+			issueID:        tk.ID,
 		}
 		switch idx.effectiveUnit {
 		case store.DispatchUnitEpic:
-			if epic, _ := resolveTicketAncestors(tk, idx.byID); epic != nil {
+			if epic, _ := resolveIssueAncestors(tk, idx.byID); epic != nil {
 				k.inProgress = idx.epicInProg[epic.ID]
 				k.groupPrio = idx.epicBestPrio[epic.ID]
 				k.groupCreatedAt = epic.CreatedAt
 				k.groupID = epic.ID
 			}
 		case store.DispatchUnitInitiative:
-			epic, init := resolveTicketAncestors(tk, idx.byID)
+			epic, init := resolveIssueAncestors(tk, idx.byID)
 			if init != nil {
 				k.inProgress = idx.initInProg[init.ID]
 				k.groupPrio = idx.initBestPrio[init.ID]
@@ -383,19 +383,19 @@ func orderDispatchableTickets(
 				k.groupCreatedAt = epic.CreatedAt
 				k.groupID = epic.ID
 			}
-		case store.DispatchUnitTicket:
-			// Already initialized to pure ticket priority + created_at + id.
+		case store.DispatchUnitIssue:
+			// Already initialized to pure issue priority + created_at + id.
 		}
-		items = append(items, keyed{ticket: tk, key: k})
+		items = append(items, keyed{issue: tk, key: k})
 	}
 
 	sort.SliceStable(items, func(i, j int) bool {
 		return dispatchSortKeyLess(items[i].key, items[j].key)
 	})
 
-	out := make([]store.Ticket, len(items))
+	out := make([]store.Issue, len(items))
 	for i, it := range items {
-		out[i] = it.ticket
+		out[i] = it.issue
 	}
 	return out
 }
@@ -429,18 +429,18 @@ func (p epicAffinityPlan) explain(chosen store.Worker, ok bool) *EpicAffinityExp
 		return ex
 	}
 	if p.epicID == "" {
-		ex.Reason = "ticket has no epic parent"
+		ex.Reason = "issue has no epic parent"
 		return ex
 	}
 	if len(p.preferredIDs) == 0 {
-		ex.Reason = "no sibling tickets in this epic have run yet"
+		ex.Reason = "no sibling issues in this epic have run yet"
 		return ex
 	}
 	if ok {
 		if sc := p.workerScores[chosen.ID]; sc > 0 {
 			ex.Matched = true
 			ex.Bonus = placement.WeightEpicAffinity * sc
-			ex.Reason = fmt.Sprintf("placed on preferred epic machine %s (sibling ticket active or recently hosted there)", chosen.Name)
+			ex.Reason = fmt.Sprintf("placed on preferred epic machine %s (sibling issue active or recently hosted there)", chosen.Name)
 			return ex
 		}
 		ex.Reason = fmt.Sprintf("preferred epic machine(s) [%s] unavailable or outranked; fell back to %s", strings.Join(p.preferredNames, ", "), chosen.Name)
@@ -450,49 +450,49 @@ func (p epicAffinityPlan) explain(chosen store.Worker, ok bool) *EpicAffinityExp
 	return ex
 }
 
-func (h *Hub) epicAffinityForTicket(ctx context.Context, projectID, ticketID string) (epicAffinityPlan, func(store.Worker) float64) {
+func (h *Hub) epicAffinityForIssue(ctx context.Context, projectID, issueID string) (epicAffinityPlan, func(store.Worker) float64) {
 	if h == nil || h.store == nil {
 		return epicAffinityPlan{enabled: true}, nil
 	}
-	if strings.TrimSpace(ticketID) != "" && strings.TrimSpace(projectID) == "" {
-		if tk, err := h.store.GetTicket(ctx, ticketID); err == nil {
+	if strings.TrimSpace(issueID) != "" && strings.TrimSpace(projectID) == "" {
+		if tk, err := h.store.GetIssue(ctx, issueID); err == nil {
 			projectID = tk.ProjectID
 		}
 	}
-	var allTickets []store.Ticket
-	if strings.TrimSpace(projectID) != "" && strings.TrimSpace(ticketID) != "" {
-		allTickets, _ = h.store.ListTickets(ctx, store.TicketFilter{ProjectID: projectID, Limit: 2000})
+	var allIssues []store.Issue
+	if strings.TrimSpace(projectID) != "" && strings.TrimSpace(issueID) != "" {
+		allIssues, _ = h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Limit: 2000})
 	}
-	return h.epicAffinityForTicketWithTickets(ctx, projectID, ticketID, allTickets, nil)
+	return h.epicAffinityForIssueWithIssues(ctx, projectID, issueID, allIssues, nil)
 }
 
-func (h *Hub) epicAffinityForTicketWithTickets(
+func (h *Hub) epicAffinityForIssueWithIssues(
 	ctx context.Context,
-	projectID, ticketID string,
-	projectTickets []store.Ticket,
+	projectID, issueID string,
+	projectIssues []store.Issue,
 	passEpicWorkers map[string]string,
 ) (epicAffinityPlan, func(store.Worker) float64) {
 	enabled := h.effectiveEpicAffinity(ctx, projectID)
 	plan := epicAffinityPlan{enabled: enabled}
-	if !enabled || strings.TrimSpace(ticketID) == "" {
+	if !enabled || strings.TrimSpace(issueID) == "" {
 		return plan, nil
 	}
 
-	byID := make(map[string]store.Ticket, len(projectTickets))
-	for _, t := range projectTickets {
+	byID := make(map[string]store.Issue, len(projectIssues))
+	for _, t := range projectIssues {
 		byID[t.ID] = t
 	}
-	tk, ok := byID[ticketID]
+	tk, ok := byID[issueID]
 	if !ok {
 		var err error
-		tk, err = h.store.GetTicket(ctx, ticketID)
+		tk, err = h.store.GetIssue(ctx, issueID)
 		if err != nil {
 			return plan, nil
 		}
 		byID[tk.ID] = tk
 	}
 
-	epic, _ := resolveTicketAncestors(tk, byID)
+	epic, _ := resolveIssueAncestors(tk, byID)
 	if epic == nil {
 		return plan, nil
 	}
@@ -516,11 +516,11 @@ func (h *Hub) epicAffinityForTicketWithTickets(
 		setScore(wid, epicAffinityScoreActive)
 	}
 
-	for _, sib := range projectTickets {
+	for _, sib := range projectIssues {
 		if sib.ID == tk.ID || store.IsContainerKind(sib.Kind) {
 			continue
 		}
-		sibEpic, _ := resolveTicketAncestors(sib, byID)
+		sibEpic, _ := resolveIssueAncestors(sib, byID)
 		if sibEpic == nil || sibEpic.ID != epic.ID {
 			continue
 		}

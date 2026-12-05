@@ -73,8 +73,8 @@ func (h *Hub) policyViolation(ctx context.Context, w store.Worker, work string, 
 		return nil, nil
 	}
 	st := h.policyState(w, work, hosted)
-	// Ticket runs are the scheduler's; other work is automatic unless a person started it.
-	st.Automatic = work == protocol.WorkTicket || isAutomatic(causeFrom(ctx))
+	// Issue runs are the scheduler's; other work is automatic unless a person started it.
+	st.Automatic = work == protocol.WorkIssue || isAutomatic(causeFrom(ctx))
 	v := policy.Check(p, st)
 	if v == nil {
 		return nil, nil
@@ -133,9 +133,9 @@ func (h *Hub) applyMachinePolicy(ctx context.Context, workers []store.Worker, co
 }
 
 // taskWork is a task's work class.
-func taskWork(ticketID string) string {
-	if ticketID != "" {
-		return protocol.WorkTicket
+func taskWork(issueID string) string {
+	if issueID != "" {
+		return protocol.WorkIssue
 	}
 	return protocol.WorkTask
 }

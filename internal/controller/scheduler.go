@@ -58,7 +58,7 @@ func SelectWorker(
 	return SelectWorkerWithLocality(workers, activeCounts, selector, agent, permMode, nil)
 }
 
-// LocalityScoreFn scores a worker's repo checkout locality for a ticket.
+// LocalityScoreFn scores a worker's repo checkout locality for an issue.
 // It returns (matchedRepos, hasAll, eligible): workers with eligible=false are skipped;
 // otherwise higher hasAll and matchedRepos rank ahead of utilization and disk space.
 type LocalityScoreFn func(w store.Worker) (matched int, hasAll bool, eligible bool)
@@ -94,7 +94,7 @@ type PlacementOpts struct {
 	// Admission checks deterministic pacing and watermark hysteresis (SYR-YQW8V).
 	Admission func(w store.Worker) WorkerAdmission
 	// EpicAffinity returns 0..1 when the machine is already running or recently hosted
-	// a sibling ticket of the same epic (SYR-RMP1P).
+	// a sibling issue of the same epic (SYR-RMP1P).
 	EpicAffinity func(w store.Worker) float64
 }
 

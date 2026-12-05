@@ -19,7 +19,7 @@ type CompileInput struct {
 	WorktreePath string
 	Mode         protocol.AgentSetupMode
 	Profile      *protocol.AgentProfile
-	TicketTags   []string
+	IssueTags    []string
 	MCPSecrets   map[string]string // "<serverName>:<envKey>" -> secret value
 }
 
@@ -29,13 +29,13 @@ type CompiledSetup struct {
 	CLIExtraArgs []string
 }
 
-// FilterSkills returns universal skills (no tags) plus any skill whose tags intersect ticketTags.
-func FilterSkills(skills []protocol.AgentProfileSkill, ticketTags []string) []protocol.AgentProfileSkill {
+// FilterSkills returns universal skills (no tags) plus any skill whose tags intersect issueTags.
+func FilterSkills(skills []protocol.AgentProfileSkill, issueTags []string) []protocol.AgentProfileSkill {
 	if len(skills) == 0 {
 		return nil
 	}
-	tagSet := make(map[string]bool, len(ticketTags))
-	for _, t := range ticketTags {
+	tagSet := make(map[string]bool, len(issueTags))
+	for _, t := range issueTags {
 		if norm := strings.ToLower(strings.TrimSpace(t)); norm != "" {
 			tagSet[norm] = true
 		}
@@ -74,7 +74,7 @@ func Compile(in CompileInput, existingDir string) (*CompiledSetup, error) {
 	)
 	if in.Profile != nil {
 		directives = strings.TrimSpace(in.Profile.DirectivesMD)
-		skills = FilterSkills(in.Profile.Skills, in.TicketTags)
+		skills = FilterSkills(in.Profile.Skills, in.IssueTags)
 		mcpServers = in.Profile.MCPServers
 		if in.Profile.Plugins != nil {
 			plugins = in.Profile.Plugins[prov]

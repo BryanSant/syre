@@ -161,7 +161,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                   <option [value]="opt.value">{{ opt.shortLabel }}</option>
                 }
               </select>
-              <label class="inline-flex items-center gap-1" title="At most this many of the project's tasks and ticket runs at once; more wait in the queue. Empty: no limit.">
+              <label class="inline-flex items-center gap-1" title="At most this many of the project's tasks and issue runs at once; more wait in the queue. Empty: no limit.">
                 <span>At once:</span>
                 <input
                   type="number"

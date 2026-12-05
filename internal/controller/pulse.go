@@ -30,16 +30,16 @@ const (
 )
 
 type pulseState struct {
-	mu                sync.Mutex
-	pending           bool
-	latest            string
-	mcpCursor         int64
-	mcpServers        []*mcp.Server
-	decomposedPulsed  map[string]bool
-	idlePulsed        map[string]bool
-	ticketCreatorChat map[string]string          // ticketID -> chatID that created/updated it via MCP
-	deferredDecomp    map[string]map[string]bool // chatID -> set of ticketIDs deferred while mid-turn
-	ticketPulsedTask  map[string]time.Time       // taskID -> last ticket-transition pulse time (dedupes task pulse)
+	mu               sync.Mutex
+	pending          bool
+	latest           string
+	mcpCursor        int64
+	mcpServers       []*mcp.Server
+	decomposedPulsed map[string]bool
+	idlePulsed       map[string]bool
+	issueCreatorChat map[string]string          // issueID -> chatID that created/updated it via MCP
+	deferredDecomp   map[string]map[string]bool // chatID -> set of issueIDs deferred while mid-turn
+	issuePulsedTask  map[string]time.Time       // taskID -> last issue-transition pulse time (dedupes task pulse)
 }
 
 // pulseTriggerMeta is stored in FleetEvent.MetaJSON for EventKindPulse rows.
@@ -47,8 +47,8 @@ type pulseTriggerMeta struct {
 	Kind          string   `json:"kind"`
 	ProjectID     string   `json:"project_id,omitempty"`
 	ProjectName   string   `json:"project_name,omitempty"`
-	TicketID      string   `json:"ticket_id,omitempty"`
-	TicketSID     string   `json:"ticket_sid,omitempty"`
+	IssueID       string   `json:"issue_id,omitempty"`
+	IssueSID      string   `json:"issue_sid,omitempty"`
 	UnblockedSIDs []string `json:"unblocked_sids,omitempty"`
 	Followups     int      `json:"followups,omitzero"`
 	Category      string   `json:"category,omitempty"`
@@ -170,7 +170,7 @@ func (h *Hub) recordPulseTrigger(ctx context.Context, meta pulseTriggerMeta, wor
 func formatPulseTriggerSummary(m pulseTriggerMeta) string {
 	return protocol.BoardPulse{
 		Triggers: []protocol.PulseTrigger{metaToProtocolTrigger(m)},
-	}.Triggers[0].Kind + ": " + m.TicketSID + " " + m.Summary
+	}.Triggers[0].Kind + ": " + m.IssueSID + " " + m.Summary
 }
 
 func parsePulseMeta(e store.FleetEvent) (pulseTriggerMeta, bool) {
@@ -187,7 +187,7 @@ func parsePulseMeta(e store.FleetEvent) (pulseTriggerMeta, bool) {
 func metaToProtocolTrigger(m pulseTriggerMeta) protocol.PulseTrigger {
 	return protocol.PulseTrigger{
 		Kind:          m.Kind,
-		TicketSID:     m.TicketSID,
+		IssueSID:      m.IssueSID,
 		UnblockedSIDs: m.UnblockedSIDs,
 		Followups:     m.Followups,
 		Category:      m.Category,
@@ -196,10 +196,10 @@ func metaToProtocolTrigger(m pulseTriggerMeta) protocol.PulseTrigger {
 	}
 }
 
-// pulseTicketTransition records a pulse trigger when a ticket transitions to an actionable
+// pulseIssueTransition records a pulse trigger when an issue transitions to an actionable
 // state (review, failed, awaiting_decision) or has followups in its digest, and checks whether the
 // project's autopilot board went idle.
-func (h *Hub) pulseTicketTransition(ctx context.Context, tk store.Ticket, task *store.Task, dig *protocol.RunDigest, fallbackCategory string) {
+func (h *Hub) pulseIssueTransition(ctx context.Context, tk store.Issue, task *store.Task, dig *protocol.RunDigest, fallbackCategory string) {
 	if h == nil || h.store == nil {
 		return
 	}
@@ -218,7 +218,7 @@ func (h *Hub) pulseTicketTransition(ctx context.Context, tk store.Ticket, task *
 	}
 	// With expand_scope off, followups need no judgment: file them to the backlog under
 	// the same parent and keep them out of the pulse. With it on, the Orchestrator triages.
-	if followups > 0 && !h.ticketExpandScope(ctx, tk, proj) {
+	if followups > 0 && !h.issueExpandScope(ctx, tk, proj) {
 		h.fileFollowupsToBacklog(ctx, tk, task, dig)
 		followups = 0
 	}
@@ -237,17 +237,17 @@ func (h *Hub) pulseTicketTransition(ctx context.Context, tk store.Ticket, task *
 	var summary string
 	var unblocked []string
 	switch tk.Status {
-	case store.TicketStatusReview:
+	case store.IssueStatusReview:
 		kind = protocol.PulseTriggerReview
-		unblocked = h.unblockedTicketSIDs(ctx, tk.ID, proj)
-	case store.TicketStatusFailed:
+		unblocked = h.unblockedIssueSIDs(ctx, tk.ID, proj)
+	case store.IssueStatusFailed:
 		kind = protocol.PulseTriggerFailed
 		if dig != nil && dig.Failure != nil && strings.TrimSpace(dig.Failure.Category) != "" {
 			category = strings.TrimSpace(dig.Failure.Category)
 		} else {
 			category = strings.TrimSpace(fallbackCategory)
 		}
-	case store.TicketStatusAwaitingDecision:
+	case store.IssueStatusAwaitingDecision:
 		kind = protocol.PulseTriggerAwaitingDecision
 		if dig != nil && dig.Question != nil && strings.TrimSpace(dig.Question.Text) != "" {
 			summary = protocol.FormatPulseAwaitingDecisionExcerpt(dig.Question.Text)
@@ -269,14 +269,14 @@ func (h *Hub) pulseTicketTransition(ctx context.Context, tk store.Ticket, task *
 
 	if kind != "" {
 		if taskID != "" {
-			h.markTicketPulsedTask(taskID)
+			h.markIssuePulsedTask(taskID)
 		}
 		h.recordPulseTrigger(ctx, pulseTriggerMeta{
 			Kind:          kind,
 			ProjectID:     tk.ProjectID,
 			ProjectName:   proj.Name,
-			TicketID:      tk.ID,
-			TicketSID:     tk.SID,
+			IssueID:       tk.ID,
+			IssueSID:      tk.SID,
 			UnblockedSIDs: unblocked,
 			Followups:     followups,
 			Category:      category,
@@ -285,54 +285,54 @@ func (h *Hub) pulseTicketTransition(ctx context.Context, tk store.Ticket, task *
 		}, workerID, taskID, "")
 	}
 
-	if projectPlaying && tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusAwaitingDecision {
+	if projectPlaying && tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusAwaitingDecision {
 		h.checkProjectBoardIdle(ctx, tk.ProjectID)
 	}
 }
 
-func (h *Hub) markTicketPulsedTask(taskID string) {
+func (h *Hub) markIssuePulsedTask(taskID string) {
 	if taskID == "" {
 		return
 	}
 	now := time.Now()
 	h.pulse.mu.Lock()
-	if h.pulse.ticketPulsedTask == nil {
-		h.pulse.ticketPulsedTask = map[string]time.Time{}
+	if h.pulse.issuePulsedTask == nil {
+		h.pulse.issuePulsedTask = map[string]time.Time{}
 	}
-	h.pulse.ticketPulsedTask[taskID] = now
-	if len(h.pulse.ticketPulsedTask) > 256 {
+	h.pulse.issuePulsedTask[taskID] = now
+	if len(h.pulse.issuePulsedTask) > 256 {
 		cutoff := now.Add(-time.Hour)
-		for id, ts := range h.pulse.ticketPulsedTask {
+		for id, ts := range h.pulse.issuePulsedTask {
 			if ts.Before(cutoff) {
-				delete(h.pulse.ticketPulsedTask, id)
+				delete(h.pulse.issuePulsedTask, id)
 			}
 		}
 	}
 	h.pulse.mu.Unlock()
 }
 
-func (h *Hub) wasTicketPulsedTask(ctx context.Context, taskID string) bool {
+func (h *Hub) wasIssuePulsedTask(ctx context.Context, taskID string) bool {
 	if taskID == "" {
 		return false
 	}
-	// The ticket's pulse covers the task transition that follows it, however long the
+	// The issue's pulse covers the task transition that follows it, however long the
 	// hub took in between (a busy hub, or a zero pulse debounce, used to let the task
 	// pulse through as a duplicate). The mark is spent on that one transition; the age
 	// bound only keeps a mark no transition followed from hiding a much later one.
-	window := max(h.pulseDebounce(ctx), ticketPulseCoversTask)
+	window := max(h.pulseDebounce(ctx), issuePulseCoversTask)
 	h.pulse.mu.Lock()
-	ts, ok := h.pulse.ticketPulsedTask[taskID]
-	delete(h.pulse.ticketPulsedTask, taskID)
+	ts, ok := h.pulse.issuePulsedTask[taskID]
+	delete(h.pulse.issuePulsedTask, taskID)
 	h.pulse.mu.Unlock()
 	return ok && time.Since(ts) < window
 }
 
-// ticketPulseCoversTask is the least time a ticket's pulse stands in for the transition
+// issuePulseCoversTask is the least time an issue's pulse stands in for the transition
 // of its task that follows it.
-const ticketPulseCoversTask = time.Minute
+const issuePulseCoversTask = time.Minute
 
 // isOwnSessionRun reports whether t is an Autopilot run: its parent chat is the agent
-// chat it runs in (ticket_leases.go), so the lease flow moves its ticket and pulses for
+// chat it runs in (issue_leases.go), so the lease flow moves its issue and pulses for
 // it. A task the Orchestrator dispatched names the Orchestrator's chat instead.
 func (h *Hub) isOwnSessionRun(ctx context.Context, t store.Task) bool {
 	if t.ParentChatID == "" {
@@ -342,42 +342,42 @@ func (h *Hub) isOwnSessionRun(ctx context.Context, t store.Task) bool {
 	return err == nil && cs.TaskID == t.ID
 }
 
-// startOrchestratorTicketTask moves an unleased ready ticket to running when a non-direct
+// startOrchestratorIssueTask moves an unleased ready issue to running when a non-direct
 // task linked to it starts or is assigned. Autopilot runs are left to the lease flow.
-func (h *Hub) startOrchestratorTicketTask(ctx context.Context, t store.Task) {
-	if h == nil || h.store == nil || t.TicketID == "" || isDirectTicketSession(t) || h.isOwnSessionRun(ctx, t) {
+func (h *Hub) startOrchestratorIssueTask(ctx context.Context, t store.Task) {
+	if h == nil || h.store == nil || t.IssueID == "" || isDirectIssueSession(t) || h.isOwnSessionRun(ctx, t) {
 		return
 	}
-	tk, err := h.store.GetTicket(ctx, t.TicketID)
-	if err != nil || tk.Lease != nil || tk.Status != store.TicketStatusReady {
+	tk, err := h.store.GetIssue(ctx, t.IssueID)
+	if err != nil || tk.Lease != nil || tk.Status != store.IssueStatusReady {
 		return
 	}
-	tk.Status = store.TicketStatusRunning
-	updated, err := h.store.UpdateTicket(ctx, tk)
+	tk.Status = store.IssueStatusRunning
+	updated, err := h.store.UpdateIssue(ctx, tk)
 	if err != nil {
 		return
 	}
-	h.broadcastFleetUpdate("ticket", updated)
+	h.broadcastFleetUpdate("issue", updated)
 	h.markProjectActive(updated.ProjectID)
 }
 
-// finishOrchestratorTicketTask transitions an unleased ticket linked to a non-direct task
-// when that task finishes (completed -> review, failed -> failed) and emits a ticket
-// pulse via setUnleasedTicketStatus. It returns true when it transitioned the ticket.
-// Autopilot runs are left to the lease flow, which may already have put the ticket back
+// finishOrchestratorIssueTask transitions an unleased issue linked to a non-direct task
+// when that task finishes (completed -> review, failed -> failed) and emits an issue
+// pulse via setUnleasedIssueStatus. It returns true when it transitioned the issue.
+// Autopilot runs are left to the lease flow, which may already have put the issue back
 // to ready for a retry.
-func (h *Hub) finishOrchestratorTicketTask(ctx context.Context, t store.Task) bool {
-	if h == nil || h.store == nil || t.TicketID == "" || isDirectTicketSession(t) || h.isOwnSessionRun(ctx, t) {
+func (h *Hub) finishOrchestratorIssueTask(ctx context.Context, t store.Task) bool {
+	if h == nil || h.store == nil || t.IssueID == "" || isDirectIssueSession(t) || h.isOwnSessionRun(ctx, t) {
 		return false
 	}
 	if t.Status != protocol.TaskStatusCompleted && t.Status != protocol.TaskStatusFailed {
 		return false
 	}
-	tk, err := h.store.GetTicket(ctx, t.TicketID)
+	tk, err := h.store.GetIssue(ctx, t.IssueID)
 	if err != nil || tk.Lease != nil {
 		return false
 	}
-	if tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusReady && tk.Status != store.TicketStatusAwaitingDecision {
+	if tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusReady && tk.Status != store.IssueStatusAwaitingDecision {
 		return false
 	}
 	var dig *protocol.RunDigest
@@ -387,19 +387,19 @@ func (h *Hub) finishOrchestratorTicketTask(ctx context.Context, t store.Task) bo
 			dig = &d
 		}
 	}
-	nextStatus, pulseKind := store.TicketStatusReview, ""
+	nextStatus, pulseKind := store.IssueStatusReview, ""
 	if t.Status == protocol.TaskStatusFailed {
-		nextStatus, pulseKind = store.TicketStatusFailed, protocol.ErrKindAgentError
+		nextStatus, pulseKind = store.IssueStatusFailed, protocol.ErrKindAgentError
 	}
-	_, ok := h.setUnleasedTicketStatus(ctx, tk, nextStatus, &t, dig, pulseKind)
+	_, ok := h.setUnleasedIssueStatus(ctx, tk, nextStatus, &t, dig, pulseKind)
 	return ok
 }
 
 // pulseTaskTransition emits a board pulse when an Orchestrator-dispatched task (with or
-// without a linked ticket, PTY or agent chat) reaches completed, failed, or waiting_input,
+// without a linked issue, PTY or agent chat) reaches completed, failed, or waiting_input,
 // targeted to its spawning ParentChatID (or the designated Orchestrator if none). It skips
 // direct and scratch sessions, Autopilot runs (whose parent chat is their own session:
-// their ticket pulses for them), and tasks a linked ticket transition already pulsed
+// their issue pulses for them), and tasks a linked issue transition already pulsed
 // within the current debounce window.
 func (h *Hub) pulseTaskTransition(ctx context.Context, t store.Task) {
 	if h == nil || h.store == nil {
@@ -422,14 +422,14 @@ func (h *Hub) pulseTaskTransition(ctx context.Context, t store.Task) {
 	default:
 		return
 	}
-	if h.wasTicketPulsedTask(ctx, t.ID) {
+	if h.wasIssuePulsedTask(ctx, t.ID) {
 		return
 	}
 	targetChatID := ""
 	if t.ParentChatID != "" {
 		if cs, err := h.store.GetChatSession(ctx, t.ParentChatID); err == nil {
 			if cs.TaskID == t.ID {
-				return // an Autopilot run (isOwnSessionRun): its ticket pulses for it
+				return // an Autopilot run (isOwnSessionRun): its issue pulses for it
 			}
 			if cs.Backend == store.ChatBackendAgent && cs.FleetTools {
 				targetChatID = t.ParentChatID
@@ -451,40 +451,40 @@ func (h *Hub) pulseTaskTransition(ctx context.Context, t store.Task) {
 		Kind:        kind,
 		ProjectID:   t.ProjectID,
 		ProjectName: projName,
-		TicketID:    t.TicketID,
+		IssueID:     t.IssueID,
 		Summary:     summary,
 	}, t.WorkerID, t.ID, targetChatID)
 }
 
-// unblockedTicketSIDs returns SIDs of ready tickets blocked by ticketID whose blockers are
+// unblockedIssueSIDs returns SIDs of ready issues blocked by issueID whose blockers are
 // now all satisfied (respecting the project's optimistic_chaining setting).
-func (h *Hub) unblockedTicketSIDs(ctx context.Context, ticketID string, proj store.Project) []string {
-	blocking, err := h.store.ListTicketBlocking(ctx, ticketID)
+func (h *Hub) unblockedIssueSIDs(ctx context.Context, issueID string, proj store.Project) []string {
+	blocking, err := h.store.ListIssueBlocking(ctx, issueID)
 	if err != nil || len(blocking) == 0 {
 		return nil
 	}
 	optimistic := proj.Autonomy.OptimisticChaining != nil && *proj.Autonomy.OptimisticChaining
 	var sids []string
 	for _, edge := range blocking {
-		dep, err := h.store.GetTicket(ctx, edge.TicketID)
-		if err != nil || dep.Status != store.TicketStatusReady || store.IsContainerKind(dep.Kind) {
+		dep, err := h.store.GetIssue(ctx, edge.IssueID)
+		if err != nil || dep.Status != store.IssueStatusReady || store.IsContainerKind(dep.Kind) {
 			continue
 		}
-		edges, err := h.store.ListTicketEdges(ctx, dep.ID)
+		edges, err := h.store.ListIssueEdges(ctx, dep.ID)
 		if err != nil {
 			continue
 		}
 		allSatisfied := true
 		for _, e := range edges {
-			blk, bErr := h.store.GetTicket(ctx, e.BlockedByID)
+			blk, bErr := h.store.GetIssue(ctx, e.BlockedByID)
 			if bErr != nil {
 				allSatisfied = false
 				break
 			}
-			if blk.Status == store.TicketStatusDone {
+			if blk.Status == store.IssueStatusDone {
 				continue
 			}
-			if blk.Status == store.TicketStatusReview && optimistic {
+			if blk.Status == store.IssueStatusReview && optimistic {
 				continue
 			}
 			allSatisfied = false
@@ -511,23 +511,23 @@ func chatMidTurn(status string) bool {
 	return status == protocol.ChatStatusWorking || status == protocol.ChatStatusStarting
 }
 
-// pulseTicketDecompositionCheck checks whether tk awaits decomposition (status ready with
+// pulseIssueDecompositionCheck checks whether tk awaits decomposition (status ready with
 // no repo binding, or label needs_decomposition) and records a pulse trigger once until
-// the ticket's state changes. While the ticket's creating chat is still mid-turn
+// the issue's state changes. While the issue's creating chat is still mid-turn
 // (working/starting), the pulse is deferred until that chat finishes its turn.
-func (h *Hub) pulseTicketDecompositionCheck(ctx context.Context, tk store.Ticket) {
+func (h *Hub) pulseIssueDecompositionCheck(ctx context.Context, tk store.Issue) {
 	if h == nil || h.store == nil || store.IsContainerKind(tk.Kind) {
 		return
 	}
 	needs := false
 	switch tk.Status {
-	case store.TicketStatusReady:
+	case store.IssueStatusReady:
 		if hasNeedsDecompositionLabel(tk.Labels) {
 			needs = true
-		} else if bindings, err := h.store.ListTicketRepoBindings(ctx, tk.ID); err == nil && len(bindings) == 0 {
+		} else if bindings, err := h.store.ListIssueRepoBindings(ctx, tk.ID); err == nil && len(bindings) == 0 {
 			needs = true
 		}
-	case store.TicketStatusBacklog:
+	case store.IssueStatusBacklog:
 		if hasNeedsDecompositionLabel(tk.Labels) {
 			needs = true
 		}
@@ -541,8 +541,8 @@ func (h *Hub) pulseTicketDecompositionCheck(ctx context.Context, tk store.Ticket
 	}
 	if !needs {
 		delete(h.pulse.decomposedPulsed, tk.ID)
-		if creator := h.pulse.ticketCreatorChat[tk.ID]; creator != "" {
-			delete(h.pulse.ticketCreatorChat, tk.ID)
+		if creator := h.pulse.issueCreatorChat[tk.ID]; creator != "" {
+			delete(h.pulse.issueCreatorChat, tk.ID)
 			if set := h.pulse.deferredDecomp[creator]; set != nil {
 				delete(set, tk.ID)
 				if len(set) == 0 {
@@ -559,13 +559,13 @@ func (h *Hub) pulseTicketDecompositionCheck(ctx context.Context, tk store.Ticket
 	}
 	creatorChatID := ""
 	if hasOrigin {
-		if h.pulse.ticketCreatorChat == nil {
-			h.pulse.ticketCreatorChat = map[string]string{}
+		if h.pulse.issueCreatorChat == nil {
+			h.pulse.issueCreatorChat = map[string]string{}
 		}
-		h.pulse.ticketCreatorChat[tk.ID] = origin.id
+		h.pulse.issueCreatorChat[tk.ID] = origin.id
 		creatorChatID = origin.id
 	} else {
-		creatorChatID = h.pulse.ticketCreatorChat[tk.ID]
+		creatorChatID = h.pulse.issueCreatorChat[tk.ID]
 	}
 	h.pulse.mu.Unlock()
 
@@ -590,7 +590,7 @@ func (h *Hub) pulseTicketDecompositionCheck(ctx context.Context, tk store.Ticket
 		return
 	}
 	h.pulse.decomposedPulsed[tk.ID] = true
-	delete(h.pulse.ticketCreatorChat, tk.ID)
+	delete(h.pulse.issueCreatorChat, tk.ID)
 	if creatorChatID != "" {
 		if set := h.pulse.deferredDecomp[creatorChatID]; set != nil {
 			delete(set, tk.ID)
@@ -613,14 +613,14 @@ func (h *Hub) pulseTicketDecompositionCheck(ctx context.Context, tk store.Ticket
 		Kind:         protocol.PulseTriggerNeedsDecomposition,
 		ProjectID:    tk.ProjectID,
 		ProjectName:  projName,
-		TicketID:     tk.ID,
-		TicketSID:    tk.SID,
+		IssueID:      tk.ID,
+		IssueSID:     tk.SID,
 		ProjectLevel: true,
 		Autopilot:    autopilot,
 	}, "", "", "")
 }
 
-// flushDeferredDecompositionChecks re-evaluates any tickets whose needs_decomposition
+// flushDeferredDecompositionChecks re-evaluates any issues whose needs_decomposition
 // check was deferred while chatID was mid-turn.
 func (h *Hub) flushDeferredDecompositionChecks(ctx context.Context, chatID string) {
 	if h == nil || h.store == nil || chatID == "" {
@@ -629,34 +629,34 @@ func (h *Hub) flushDeferredDecompositionChecks(ctx context.Context, chatID strin
 	h.pulse.mu.Lock()
 	set := h.pulse.deferredDecomp[chatID]
 	delete(h.pulse.deferredDecomp, chatID)
-	ticketIDs := make([]string, 0, len(set))
+	issueIDs := make([]string, 0, len(set))
 	for id := range set {
-		ticketIDs = append(ticketIDs, id)
+		issueIDs = append(issueIDs, id)
 	}
 	h.pulse.mu.Unlock()
 
-	for _, id := range ticketIDs {
-		if tk, err := h.store.GetTicket(ctx, id); err == nil {
-			h.pulseTicketDecompositionCheck(ctx, tk)
+	for _, id := range issueIDs {
+		if tk, err := h.store.GetIssue(ctx, id); err == nil {
+			h.pulseIssueDecompositionCheck(ctx, tk)
 		}
 	}
 }
 
-// scanTicketsAwaitingDecomposition checks ready/backlog tickets in autopilot projects for
+// scanIssuesAwaitingDecomposition checks ready/backlog issues in autopilot projects for
 // items needing decomposition (no repo binding or needs_decomposition label).
-func (h *Hub) scanTicketsAwaitingDecomposition(ctx context.Context, autopilotProjects map[string]store.Project) {
+func (h *Hub) scanIssuesAwaitingDecomposition(ctx context.Context, autopilotProjects map[string]store.Project) {
 	for pid := range autopilotProjects {
-		ready, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: pid, Status: store.TicketStatusReady, Limit: 200})
+		ready, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: pid, Status: store.IssueStatusReady, Limit: 200})
 		if err == nil {
 			for _, tk := range ready {
-				h.pulseTicketDecompositionCheck(ctx, tk)
+				h.pulseIssueDecompositionCheck(ctx, tk)
 			}
 		}
-		backlog, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: pid, Status: store.TicketStatusBacklog, Limit: 200})
+		backlog, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: pid, Status: store.IssueStatusBacklog, Limit: 200})
 		if err == nil {
 			for _, tk := range backlog {
 				if hasNeedsDecompositionLabel(tk.Labels) {
-					h.pulseTicketDecompositionCheck(ctx, tk)
+					h.pulseIssueDecompositionCheck(ctx, tk)
 				}
 			}
 		}
@@ -676,36 +676,36 @@ func (h *Hub) markProjectActive(projectID string) {
 
 // checkProjectBoardIdle triggers a project-level board_idle pulse and turns Play off
 // automatically when an autopilot project has no dispatchable, running, or awaiting_decision
-// tickets left (review does not count as work left for autopilot).
-// projectHasWaitingTickets reports whether a ready, repo-bound ticket in projectID can
+// issues left (review does not count as work left for autopilot).
+// projectHasWaitingIssues reports whether a ready, repo-bound issue in projectID can
 // still run: either dispatchable now or waiting on a blocker that may finish (e.g. one in
 // review). Only a failed or canceled blocker makes it unrunnable. Counting dispatchable
-// tickets here too keeps the idle check consistent when a blocker finishes between this
+// issues here too keeps the idle check consistent when a blocker finishes between this
 // check and the dispatchable check above.
-func (h *Hub) projectHasWaitingTickets(ctx context.Context, projectID string) (bool, error) {
-	ready, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: projectID, Status: store.TicketStatusReady})
+func (h *Hub) projectHasWaitingIssues(ctx context.Context, projectID string) (bool, error) {
+	ready, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Status: store.IssueStatusReady})
 	if err != nil || len(ready) == 0 {
 		return false, err
 	}
-	edges, err := h.store.ListTicketEdgesByProject(ctx, projectID)
+	edges, err := h.store.ListIssueEdgesByProject(ctx, projectID)
 	if err != nil {
 		return false, err
 	}
 	blockers := map[string][]string{}
 	for _, e := range edges {
-		blockers[e.TicketID] = append(blockers[e.TicketID], e.BlockedByID)
+		blockers[e.IssueID] = append(blockers[e.IssueID], e.BlockedByID)
 	}
 	for _, tk := range ready {
-		if tk.Kind == store.TicketKindInitiative || tk.Kind == store.TicketKindEpic {
+		if tk.Kind == store.IssueKindInitiative || tk.Kind == store.IssueKindEpic {
 			continue
 		}
-		if b, err := h.store.ListTicketRepoBindings(ctx, tk.ID); err != nil || len(b) == 0 {
+		if b, err := h.store.ListIssueRepoBindings(ctx, tk.ID); err != nil || len(b) == 0 {
 			continue // awaiting decomposition, not Autopilot work
 		}
 		runnable := true
 		for _, id := range blockers[tk.ID] {
-			blk, err := h.store.GetTicket(ctx, id)
-			if err == nil && (blk.Status == store.TicketStatusFailed || blk.Status == store.TicketStatusCanceled) {
+			blk, err := h.store.GetIssue(ctx, id)
+			if err == nil && (blk.Status == store.IssueStatusFailed || blk.Status == store.IssueStatusCanceled) {
 				runnable = false
 				break
 			}
@@ -726,21 +726,21 @@ func (h *Hub) checkProjectBoardIdle(ctx context.Context, projectID string) {
 		h.markProjectActive(projectID)
 		return
 	}
-	if disp, err := h.store.ListDispatchableTickets(ctx, projectID, 1); err != nil || len(disp) > 0 {
+	if disp, err := h.store.ListDispatchableIssues(ctx, projectID, 1); err != nil || len(disp) > 0 {
 		h.markProjectActive(projectID)
 		return
 	}
-	if running, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: projectID, Status: store.TicketStatusRunning, Limit: 1}); err != nil || len(running) > 0 {
+	if running, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Status: store.IssueStatusRunning, Limit: 1}); err != nil || len(running) > 0 {
 		h.markProjectActive(projectID)
 		return
 	}
-	if needs, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: projectID, Status: store.TicketStatusAwaitingDecision, Limit: 1}); err != nil || len(needs) > 0 {
+	if needs, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Status: store.IssueStatusAwaitingDecision, Limit: 1}); err != nil || len(needs) > 0 {
 		h.markProjectActive(projectID)
 		return
 	}
 	// Work waiting on a blocker that is still in review (or otherwise unfinished) is not
 	// finished: keep Play on so the dependent dispatches once the blocker is done.
-	if waiting, err := h.projectHasWaitingTickets(ctx, projectID); err != nil || waiting {
+	if waiting, err := h.projectHasWaitingIssues(ctx, projectID); err != nil || waiting {
 		h.markProjectActive(projectID)
 		return
 	}
@@ -851,27 +851,27 @@ func (h *Hub) buildBoardPulse(ctx context.Context, pulseEvents []store.FleetEven
 	}
 
 	// Board counts
-	if tickets, err := h.store.ListTickets(ctx, store.TicketFilter{Limit: 1000}); err == nil {
-		for _, tk := range tickets {
+	if issues, err := h.store.ListIssues(ctx, store.IssueFilter{Limit: 1000}); err == nil {
+		for _, tk := range issues {
 			if store.IsContainerKind(tk.Kind) {
 				continue
 			}
 			switch tk.Status {
-			case store.TicketStatusReady:
+			case store.IssueStatusReady:
 				p.Ready++
-			case store.TicketStatusRunning:
+			case store.IssueStatusRunning:
 				p.Running++
-			case store.TicketStatusAwaitingDecision:
+			case store.IssueStatusAwaitingDecision:
 				p.AwaitingDecision++
 				if len(p.AwaitingDecisionSIDs) < 3 {
 					p.AwaitingDecisionSIDs = append(p.AwaitingDecisionSIDs, tk.SID)
 				}
-			case store.TicketStatusReview:
+			case store.IssueStatusReview:
 				p.Review++
 			}
 		}
 	}
-	if disp, err := h.store.ListDispatchableTickets(ctx, "", 1000); err == nil {
+	if disp, err := h.store.ListDispatchableIssues(ctx, "", 1000); err == nil {
 		p.Dispatchable = len(disp)
 	}
 
@@ -895,9 +895,9 @@ func coalescePulseTriggers(events []store.FleetEvent) []protocol.PulseTrigger {
 		}
 		switch m.Kind {
 		case protocol.PulseTriggerNeedsDecomposition:
-			if m.TicketSID != "" && !decompSeen[m.TicketSID] {
-				decompSeen[m.TicketSID] = true
-				decompSIDs = append(decompSIDs, m.TicketSID)
+			if m.IssueSID != "" && !decompSeen[m.IssueSID] {
+				decompSeen[m.IssueSID] = true
+				decompSIDs = append(decompSIDs, m.IssueSID)
 			}
 		case protocol.PulseTriggerBoardIdle:
 			key := m.ProjectID
@@ -914,8 +914,8 @@ func coalescePulseTriggers(events []store.FleetEvent) []protocol.PulseTrigger {
 	}
 	if len(decompSIDs) > 0 {
 		out = append(out, protocol.PulseTrigger{
-			Kind:       protocol.PulseTriggerNeedsDecomposition,
-			TicketSIDs: decompSIDs,
+			Kind:      protocol.PulseTriggerNeedsDecomposition,
+			IssueSIDs: decompSIDs,
 		})
 	}
 	return out
@@ -955,7 +955,7 @@ func (h *Hub) deliverPulses(ctx context.Context) {
 
 	// 2. Internal Orchestrator / spawning chats (idle -> new turn; busy -> left for takeNote).
 	// ProjectLevel and unscoped pulses route exclusively to the single designated orchestrator chat;
-	// task- and ticket-scoped pulses route to their spawning chat (ParentChatID), falling back
+	// task- and issue-scoped pulses route to their spawning chat (ParentChatID), falling back
 	// to the designated orchestrator if none.
 	router := h.newPulseRouter(ctx)
 	for _, chatID := range router.candidateChatIDs(evs) {
@@ -1017,8 +1017,8 @@ func (h *Hub) notifyPulseMCPServers(ctx context.Context, servers []*mcp.Server) 
 	}
 }
 
-// ticketExpandScope resolves autonomy.expand_scope: ticket override, then project, then off.
-func (h *Hub) ticketExpandScope(ctx context.Context, tk store.Ticket, proj store.Project) bool {
+// issueExpandScope resolves autonomy.expand_scope: issue override, then project, then off.
+func (h *Hub) issueExpandScope(ctx context.Context, tk store.Issue, proj store.Project) bool {
 	if tk.Autonomy.ExpandScope != nil {
 		return *tk.Autonomy.ExpandScope
 	}
@@ -1033,9 +1033,9 @@ func (h *Hub) ticketExpandScope(ctx context.Context, tk store.Ticket, proj store
 	return false
 }
 
-// fileFollowupsToBacklog files a run's followups as backlog tickets under the same parent
+// fileFollowupsToBacklog files a run's followups as backlog issues under the same parent
 // as tk (labelled followup), skipping any already filed with the same title there.
-func (h *Hub) fileFollowupsToBacklog(ctx context.Context, tk store.Ticket, task *store.Task, dig *protocol.RunDigest) {
+func (h *Hub) fileFollowupsToBacklog(ctx context.Context, tk store.Issue, task *store.Task, dig *protocol.RunDigest) {
 	var items []store.TaskFollowup
 	if task != nil && len(task.Followups) > 0 {
 		items = task.Followups
@@ -1048,11 +1048,11 @@ func (h *Hub) fileFollowupsToBacklog(ctx context.Context, tk store.Ticket, task 
 		return
 	}
 	existing := map[string]bool{}
-	filter := store.TicketFilter{ProjectID: tk.ProjectID}
+	filter := store.IssueFilter{ProjectID: tk.ProjectID}
 	if tk.ParentID != "" {
 		filter.ParentID = tk.ParentID
 	}
-	if list, err := h.store.ListTickets(ctx, filter); err == nil {
+	if list, err := h.store.ListIssues(ctx, filter); err == nil {
 		for _, t := range list {
 			existing[strings.ToLower(strings.TrimSpace(t.Title))] = true
 		}
@@ -1070,21 +1070,21 @@ func (h *Hub) fileFollowupsToBacklog(ctx context.Context, tk store.Ticket, task 
 			body.WriteString("Scope: " + strings.TrimSpace(f.Scope) + "\n\n")
 		}
 		body.WriteString("Found while working " + tk.SID + ".")
-		created, err := h.store.CreateTicket(ctx, store.Ticket{
+		created, err := h.store.CreateIssue(ctx, store.Issue{
 			ProjectID: tk.ProjectID,
 			ParentID:  tk.ParentID,
-			Kind:      store.TicketKindChore,
+			Kind:      store.IssueKindChore,
 			Title:     title,
 			Body:      body.String(),
 			Labels:    []string{"followup"},
 			Priority:  "P2",
-			Status:    store.TicketStatusBacklog,
+			Status:    store.IssueStatusBacklog,
 		})
 		if err != nil {
-			h.logger.Warn("file followup failed", "ticket_id", tk.ID, "title", title, "err", err)
+			h.logger.Warn("file followup failed", "issue_id", tk.ID, "title", title, "err", err)
 			continue
 		}
 		existing[strings.ToLower(title)] = true
-		h.broadcastFleetUpdate("ticket", created)
+		h.broadcastFleetUpdate("issue", created)
 	}
 }

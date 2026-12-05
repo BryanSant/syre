@@ -13,7 +13,7 @@ are on the `syre` MCP server.
 ## 1. Trust the scheduler by default
 
 - Dispatch (`manage_work action=dispatch`) without `machine`. Syre also places retries itself (up to `retry_limit` for
-  tickets) and moves work off a machine whose guardrails shed it.
+  issues) and moves work off a machine whose guardrails shed it.
 - Choose a machine yourself only when the user names one, the work needs something only one
   machine has (a tool, data or hardware in its facts), or the work's profile shows it fails on
   the class Syre picks. Not to spread load, and not because a machine looks idle.
@@ -44,9 +44,9 @@ machine for one slow run.
 
 | Question | Call |
 |---|---|
-| Where did it go, who decided, why does it wait? | `inspect kind=placement target=<task or ticket>` |
-| How does this work behave on each machine class? | `inspect kind=profile target=<task, ticket or work key>` |
-| What already happened: each run's machine, agent, outcome, failure category, cause, migrations? | `inspect kind=attempts target=<task or ticket>` |
+| Where did it go, who decided, why does it wait? | `inspect kind=placement target=<task or issue>` |
+| How does this work behave on each machine class? | `inspect kind=profile target=<task, issue or work key>` |
+| What already happened: each run's machine, agent, outcome, failure category, cause, migrations? | `inspect kind=attempts target=<task or issue>` |
 | Which placement rules are in force? | `inspect kind=rules [target=...]` |
 | Did the user change something, or decide an override? | `inspect kind=events` |
 
@@ -64,7 +64,7 @@ The category is on the attempt (`kind=attempts`) and in the pulse.
 | `timeout` | no progress within the watchdog | a faster machine if the profile shows it is slow there; otherwise read stderr, it may be stuck |
 | `missing_tool` | a command is not on that machine | migrate to a machine whose facts list the tool; if none has it, `ask_user` |
 | `memory_pressure_shed`, `host_memory_full` | the machine's guardrails shed the session to protect the host | nothing: Syre requeues it without spending a retry |
-| `lost` | the machine went away mid-run | tickets are requeued; an ad-hoc task stranded on it: `manage_work action=requeue` |
+| `lost` | the machine went away mid-run | issues are requeued; an ad-hoc task stranded on it: `manage_work action=requeue` |
 | `usage_limit`, `rate_limit` | the agent account is out of quota or throttled | another account or agent (dispatch with `agent`), or wait for the reset |
 | `auth`, `model`, `not_installed` | login expired, model unavailable, agent CLI missing | the user: `ask_user` with the machine and the fix |
 | `conflict` | git conflict while stacking blocker branches | the user or a coding agent resolves it; not a machine problem |
@@ -74,11 +74,11 @@ The category is on the attempt (`kind=attempts`) and in the pulse.
 ## 5. Migrate or requeue
 
 - `manage_work action=migrate items=[{id, machine, note}]` stops a task, moves its branch and
-  uncommitted work to `machine` and starts it there. `id` may be a ticket (its latest task).
+  uncommitted work to `machine` and starts it there. `id` may be an issue (its latest task).
   `note` is the handoff: why it moved and what to continue. Use it for a classified machine
   failure (section 4), a machine that is about to drain or enter quiet hours, or when the user
   asks. Check the destination first (`fleet_status` and `explain`).
-- `manage_work action=requeue items=[{id}]` sends a ticket back to ready, or an ad-hoc task
+- `manage_work action=requeue items=[{id}]` sends an issue back to ready, or an ad-hoc task
   stranded on a machine that went away back to the queue for Syre to place again. A task that
   ended, or that its connected machine still runs, is refused: stop it or migrate it.
 - A hold on the session (or, for migrate, on the destination machine) refuses both. That is the

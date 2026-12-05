@@ -12,7 +12,7 @@ func TestSummarize(t *testing.T) {
 	cases := []struct {
 		name, tool, label, want string
 	}{
-		// The ticket's example: PTY claude session log (Bash: …) with cd and a checkout path.
+		// The issue's example: PTY claude session log (Bash: …) with cd and a checkout path.
 		{"claude pty bash cd test", "Bash", "Bash: cd " + live + " && python -m pytest -q", "running tests"},
 		{"claude chat run", "Bash", "Run: go test ./...", "running tests"},
 		{"go test scoped", "Bash", "Run: go test -race ./internal/store/...", "running tests in internal/store"},

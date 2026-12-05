@@ -15,7 +15,7 @@ import (
 
 // Project narration (SYR-H5BXK): the orchestrator states each project's current goal (its
 // headline) and, when useful, a one-line "now" for a task, with the set_narration tool.
-// Gaps are filled from facts in the UI (task title, the live tool label, the ticket
+// Gaps are filled from facts in the UI (task title, the live tool label, the issue
 // title), so nothing is ever blank. See docs/design/activity.md.
 
 // Narration limits (runes).
@@ -138,25 +138,25 @@ func (s *FleetService) resolveProjectRef(ctx context.Context, ref string) string
 	return ""
 }
 
-// detectTicket returns the first ka ticket id in texts ("" when none).
-func detectTicket(texts ...string) string {
+// detectIssue returns the first ka issue id in texts ("" when none).
+func detectIssue(texts ...string) string {
 	for _, t := range texts {
-		if m := ticketRe.FindStringSubmatch(t); m != nil {
+		if m := issueRe.FindStringSubmatch(t); m != nil {
 			return m[1]
 		}
 	}
 	return ""
 }
 
-// resolveTaskTicket looks the task's ticket title up with ka (in the background) and
+// resolveTaskIssue looks the task's issue title up with ka (in the background) and
 // broadcasts the task when it is found.
-func (h *Hub) resolveTaskTicket(taskID, ticketID string) {
-	if ticketID == "" {
+func (h *Hub) resolveTaskIssue(taskID, issueID string) {
+	if issueID == "" {
 		return
 	}
 	h.goBackground(func(ctx context.Context) {
 		rctx, cancel := context.WithTimeout(ctx, refResolveTimeout)
-		raw, err := h.kaShow(rctx, ticketID)
+		raw, err := h.kaShow(rctx, issueID)
 		cancel()
 		if err != nil {
 			return
@@ -167,7 +167,7 @@ func (h *Hub) resolveTaskTicket(taskID, ticketID string) {
 		if json.Unmarshal(raw, &t) != nil || strings.TrimSpace(t.Title) == "" {
 			return
 		}
-		if err := h.store.SetTaskTicket(ctx, taskID, ticketID, oneLine(t.Title, 160)); err != nil {
+		if err := h.store.SetTaskIssue(ctx, taskID, issueID, oneLine(t.Title, 160)); err != nil {
 			return
 		}
 		if updated, err := h.store.GetTask(ctx, taskID); err == nil {

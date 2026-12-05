@@ -35,7 +35,7 @@ func initTestRepo(t *testing.T, dir, branch string) {
 	run("commit", "-m", "init")
 }
 
-func TestRunnerMultiRepoTicketWorktreesAndCleanup(t *testing.T) {
+func TestRunnerMultiRepoIssueWorktreesAndCleanup(t *testing.T) {
 	workdirRoot := t.TempDir()
 	// Repo A: already checked out locally under workdirRoot.
 	repoA := filepath.Join(workdirRoot, "checkouts", "api")
@@ -68,12 +68,12 @@ func TestRunnerMultiRepoTicketWorktreesAndCleanup(t *testing.T) {
 	}, nil)
 
 	err := runner.StartTask(context.Background(), protocol.TaskStartPayload{
-		TaskID:    "task-multi-1",
-		SID:       "tm1",
-		TicketSID: "SYR-MULTI",
-		Agent:     "mock",
-		Prompt:    "EXIT=0",
-		Mode:      protocol.TaskModeOneshot,
+		TaskID:   "task-multi-1",
+		SID:      "tm1",
+		IssueSID: "SYR-MULTI",
+		Agent:    "mock",
+		Prompt:   "EXIT=0",
+		Mode:     protocol.TaskModeOneshot,
 		Bindings: []protocol.TaskRepoBinding{
 			{
 				RepoName:     "api",
@@ -109,24 +109,24 @@ func TestRunnerMultiRepoTicketWorktreesAndCleanup(t *testing.T) {
 	mu.Unlock()
 
 	resolvedRoot, _ := filepath.EvalSymlinks(workdirRoot)
-	wantTicketDir := gitutil.TicketWorkdir(resolvedRoot, "SYR-MULTI")
+	wantIssueDir := gitutil.IssueWorkdir(resolvedRoot, "SYR-MULTI")
 	if last.Status != protocol.TaskStatusCompleted {
 		t.Fatalf("expected completed status, got %+v", last)
 	}
 	if last.Digest == nil {
 		t.Fatalf("expected non-nil Digest on final TaskStatusPayload")
 	}
-	if last.Digest.TicketSID != "SYR-MULTI" || last.Digest.Status != protocol.DigestStatusReview {
+	if last.Digest.IssueSID != "SYR-MULTI" || last.Digest.Status != protocol.DigestStatusReview {
 		t.Fatalf("unexpected digest header: %+v", last.Digest)
 	}
-	if last.EffectiveDir != wantTicketDir {
-		t.Fatalf("EffectiveDir = %q, want %q", last.EffectiveDir, wantTicketDir)
+	if last.EffectiveDir != wantIssueDir {
+		t.Fatalf("EffectiveDir = %q, want %q", last.EffectiveDir, wantIssueDir)
 	}
 	if len(last.Worktrees) != 2 {
 		t.Fatalf("expected 2 reported worktrees, got %+v", last.Worktrees)
 	}
 
-	// Verify both worktrees exist under <workdirRoot>/.syre/tickets/SYR-MULTI/<repoName> on their target branches.
+	// Verify both worktrees exist under <workdirRoot>/.syre/issues/SYR-MULTI/<repoName> on their target branches.
 	wantWT := map[string]string{
 		"api": "feat/multi-api",
 		"web": "feat/multi-web",
@@ -136,8 +136,8 @@ func TestRunnerMultiRepoTicketWorktreesAndCleanup(t *testing.T) {
 		if !ok {
 			t.Fatalf("unexpected worktree repo %q", wt.RepoName)
 		}
-		if wt.WorktreePath != filepath.Join(wantTicketDir, wt.RepoName) {
-			t.Errorf("worktree path = %q, want %q", wt.WorktreePath, filepath.Join(wantTicketDir, wt.RepoName))
+		if wt.WorktreePath != filepath.Join(wantIssueDir, wt.RepoName) {
+			t.Errorf("worktree path = %q, want %q", wt.WorktreePath, filepath.Join(wantIssueDir, wt.RepoName))
 		}
 		if wt.Branch != wantBranch {
 			t.Errorf("worktree branch = %q, want %q", wt.Branch, wantBranch)
@@ -157,7 +157,7 @@ func TestRunnerMultiRepoTicketWorktreesAndCleanup(t *testing.T) {
 		t.Fatalf("expected cloned repo at %s", clonePath)
 	}
 
-	// Cleanup both worktrees: directories removed, parent ticket dir pruned, branches KEPT.
+	// Cleanup both worktrees: directories removed, parent issue dir pruned, branches KEPT.
 	for _, wt := range last.Worktrees {
 		if err := gitutil.CleanupWorktree(context.Background(), wt.CheckoutPath, wt.WorktreePath, true); err != nil {
 			t.Fatalf("CleanupWorktree(%s): %v", wt.RepoName, err)
@@ -170,7 +170,7 @@ func TestRunnerMultiRepoTicketWorktreesAndCleanup(t *testing.T) {
 			t.Errorf("expected branch %s to be kept in %s after cleanup", wt.Branch, wt.CheckoutPath)
 		}
 	}
-	if _, err := os.Stat(wantTicketDir); !os.IsNotExist(err) {
-		t.Errorf("expected empty ticket workdir %s to be pruned", wantTicketDir)
+	if _, err := os.Stat(wantIssueDir); !os.IsNotExist(err) {
+		t.Errorf("expected empty issue workdir %s to be pruned", wantIssueDir)
 	}
 }

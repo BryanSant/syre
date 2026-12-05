@@ -30,7 +30,7 @@ func newPolicyCmd() *cobra.Command {
 			"  reserve_cpu      cores kept for the user\n" +
 			"  min_free_ram_mb  memory kept free, on top of the guardrails' survival reserve\n" +
 			"  reserve_ram_mb   memory reserved for the user, on top of that too\n" +
-			"  allowed_work     comma list of chat, task, ticket (empty: all)\n" +
+			"  allowed_work     comma list of chat, task, issue (empty: all)\n" +
 			"  quiet_hours      ;-separated windows HH:MM-HH:MM[@mon,tue,...] (empty: none)\n" +
 			"  time_zone        IANA zone for quiet hours, e.g. America/Denver",
 		Example: "  syre policy bocabox\n" +

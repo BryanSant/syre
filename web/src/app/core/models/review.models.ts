@@ -89,11 +89,11 @@ export interface AcceptanceItem {
   done: boolean;
 }
 
-/** GET /api/tasks/{id}/acceptance: the linked ka ticket's items, else the prompt's bullets. */
+/** GET /api/tasks/{id}/acceptance: the linked ka issue's items, else the prompt's bullets. */
 export interface Acceptance {
-  source: 'ticket' | 'prompt' | 'goal';
-  ticket_id?: string;
-  ticket_title?: string;
+  source: 'issue' | 'prompt' | 'goal';
+  issue_id?: string;
+  issue_title?: string;
   items: AcceptanceItem[];
 }
 

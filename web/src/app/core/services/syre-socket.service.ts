@@ -23,8 +23,8 @@ import {
   Repo,
   Task,
   TaskEvent,
-  Ticket,
-  TicketEdge,
+  Issue,
+  IssueEdge,
   UsageSummary,
   Worker,
 } from '../models/syre.models';
@@ -48,7 +48,7 @@ import { FleetEvent, FleetPause, Hold, ObservedAdoptUpdate, OverrideRequest, Use
 import { SessionHandoffStore } from '../state/session-handoff.store';
 import { CHAT_PROTOCOL } from './chat-protocol';
 import { FleetStore } from '../state/fleet.store';
-import { TicketStore } from '../state/ticket.store';
+import { IssueStore } from '../state/issue.store';
 import { OrchestratorStore } from '../state/orchestrator.store';
 import { AuthService } from './auth.service';
 import { HubNotification, NotificationService } from './notification.service';
@@ -67,12 +67,12 @@ export const HANDSHAKE_FAILURES_BEFORE_AUTH_CHECK = 3;
 const SIGNED_OUT_CLOSE_CODE = 1008;
 
 import { ObservedEventsPush, ObservedTranscriptStore } from '../state/observed-transcript.store';
-import { displayId } from '../../core/models/ticket-label';
+import { displayId } from '../../core/models/issue-label';
 @Injectable({ providedIn: 'root' })
 export class SyreSocketService {
   private readonly fleetStore = inject(FleetStore);
   private readonly people = inject(PeopleStore);
-  private readonly ticketStore = inject(TicketStore);
+  private readonly issueStore = inject(IssueStore);
   private readonly orchestratorStore = inject(OrchestratorStore);
   private readonly auditStore = inject(AuditStore);
   private readonly controlStore = inject(ControlStore);
@@ -305,8 +305,8 @@ export class SyreSocketService {
           autopilot?: AutopilotState;
           directive?: PolicyDirective;
           policy_proposal?: PolicyProposal;
-          ticket?: Ticket;
-          ticket_edge?: TicketEdge;
+          issue?: Issue;
+          issue_edge?: IssueEdge;
           labels?: string[];
           machine_groups?: MachineGroup[];
           chat_scope?: ChatScopeView;
@@ -327,7 +327,7 @@ export class SyreSocketService {
           const worker = this.fleetStore.workersById()[p.task.worker_id];
           const workerName = worker?.name || displayId(worker?.sid) || p.task.worker_id;
           this.fleetStore.upsertTask(p.task);
-          this.ticketStore.applyTaskDigest(p.task);
+          this.issueStore.applyTaskDigest(p.task);
           this.notifications.notifyTaskTransition(prev?.status, p.task, workerName);
         } else if (p.kind === CHAT_PROTOCOL.fleetAccountsKind) {
           this.agentAccounts.apply(p.accounts ?? []);
@@ -392,14 +392,14 @@ export class SyreSocketService {
           this.fleetStore.upsertRepo(p.repo);
         } else if (p.kind === 'repo_deleted' && p.deleted_id) {
           this.fleetStore.removeRepo(p.deleted_id);
-        } else if (p.kind === 'ticket' && p.ticket) {
-          this.ticketStore.upsert(p.ticket);
-        } else if (p.kind === 'ticket_deleted' && p.deleted_id) {
-          this.ticketStore.remove(p.deleted_id);
-        } else if (p.kind === 'ticket_edge' && p.ticket_edge) {
-          this.ticketStore.upsertEdge(p.ticket_edge);
-        } else if (p.kind === 'ticket_edge_deleted' && p.ticket_edge) {
-          this.ticketStore.dropEdge(p.ticket_edge.ticket_id, p.ticket_edge.blocked_by_id);
+        } else if (p.kind === 'issue' && p.issue) {
+          this.issueStore.upsert(p.issue);
+        } else if (p.kind === 'issue_deleted' && p.deleted_id) {
+          this.issueStore.remove(p.deleted_id);
+        } else if (p.kind === 'issue_edge' && p.issue_edge) {
+          this.issueStore.upsertEdge(p.issue_edge);
+        } else if (p.kind === 'issue_edge_deleted' && p.issue_edge) {
+          this.issueStore.dropEdge(p.issue_edge.issue_id, p.issue_edge.blocked_by_id);
         }
         break;
       }

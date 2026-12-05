@@ -8,7 +8,7 @@ export const ARRIVAL_ATTENTION_MS = 3_200;
 
 /**
  * The fleet-wide question queue (PRD §5.8b): every open question, sorted by blocking
- * impact then age, grouped by ticket/chat. Loaded over REST and kept current by
+ * impact then age, grouped by issue/chat. Loaded over REST and kept current by
  * fleet.update frames of kind "question". Nothing leaves the queue until it is answered
  * (or the agent no longer needs it); answered questions stay a while so their receipt
  * ("Sent … with a summary of your side conversation") can show.

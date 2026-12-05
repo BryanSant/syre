@@ -1,7 +1,7 @@
-import { displayId } from '../../core/models/ticket-label';
-import { Project, RunDigest, Task, Ticket, TicketDigestLine, TicketEdge, TicketRollup, TicketStatus, Worker } from '../../core/models/syre.models';
+import { displayId } from '../../core/models/issue-label';
+import { Project, RunDigest, Task, Issue, IssueDigestLine, IssueEdge, IssueRollup, IssueStatus, Worker } from '../../core/models/syre.models';
 import { WorkColumn, WorkItem } from '../../core/state/work-logic';
-import { ticketInternalNote, ticketLabel } from '../../core/models/ticket-label';
+import { issueInternalNote, issueLabel } from '../../core/models/issue-label';
 
 /** Board column. Backlog is hidden until the user asks for it. */
 export type BoardColumn = 'backlog' | WorkColumn;
@@ -10,24 +10,24 @@ export type SwimlaneBy = 'initiative' | 'epic' | 'project';
 
 export const BOARD_COLUMNS: BoardColumn[] = ['backlog', 'queued', 'running', 'awaiting_decision', 'review', 'done'];
 
-const CLOSED = new Set<TicketStatus>(['done', 'failed', 'canceled']);
+const CLOSED = new Set<IssueStatus>(['done', 'failed', 'canceled']);
 
 export interface BoardBlocker {
   id: string;
   sid: string;
-  /** The blocker's ID as people know it (ticketLabel). */
+  /** The blocker's ID as people know it (issueLabel). */
   label: string;
 }
 
-/** One card on the Work board: a ticket, or an ad-hoc task/chat with no ticket. */
+/** One card on the Work board: an issue, or an ad-hoc task/chat with no issue. */
 export interface BoardCard {
   id: string;
   sid: string;
-  /** The ID shown on the card: a ticket's external ID (ticketLabel), a session's SID. */
+  /** The ID shown on the card: an issue's external ID (issueLabel), a session's SID. */
   label: string;
   /** "Syre IA1BXB · ka" when label is an external ID. */
   labelNote?: string;
-  kind: 'ticket' | 'task' | 'chat';
+  kind: 'issue' | 'task' | 'chat';
   title: string;
   column: BoardColumn;
   priority?: string;
@@ -54,23 +54,23 @@ export interface BoardLane {
   key: string;
   name: string;
   expedite: boolean;
-  rollup?: TicketRollup;
+  rollup?: IssueRollup;
   cells: Record<BoardColumn, BoardCard[]>;
 }
 
-export interface TicketBoard {
+export interface IssueBoard {
   columns: BoardColumn[];
   lanes: BoardLane[];
 }
 
 export interface BoardInputs {
-  tickets: readonly Ticket[];
-  edges: readonly TicketEdge[];
-  digests: Readonly<Record<string, TicketDigestLine>>;
+  issues: readonly Issue[];
+  edges: readonly IssueEdge[];
+  digests: Readonly<Record<string, IssueDigestLine>>;
   projects: readonly Project[];
   workers: Readonly<Record<string, { name?: string } | Worker>>;
   tasks: readonly Task[];
-  /** Tasks and chats already turned into work items. Ones linked to a ticket are dropped. */
+  /** Tasks and chats already turned into work items. Ones linked to an issue are dropped. */
   adHoc: readonly WorkItem[];
   expedited: (id: string) => boolean;
   laneBy: SwimlaneBy;
@@ -83,11 +83,11 @@ export function isContainerKind(kind: string | undefined): boolean {
 }
 
 /** Default swimlane: Epic once any epic exists, otherwise Project. */
-export function defaultLaneBy(tickets: readonly Ticket[]): SwimlaneBy {
-  return tickets.some((t) => t.kind === 'epic') ? 'epic' : 'project';
+export function defaultLaneBy(issues: readonly Issue[]): SwimlaneBy {
+  return issues.some((t) => t.kind === 'epic') ? 'epic' : 'project';
 }
 
-export function columnForStatus(status: TicketStatus): BoardColumn {
+export function columnForStatus(status: IssueStatus): BoardColumn {
   switch (status) {
     case 'backlog':
       return 'backlog';
@@ -104,13 +104,13 @@ export function columnForStatus(status: TicketStatus): BoardColumn {
   }
 }
 
-export function digestLineFromJSON(ticketId: string, raw: string | undefined): TicketDigestLine | null {
+export function digestLineFromJSON(issueId: string, raw: string | undefined): IssueDigestLine | null {
   if (!raw?.trim()) return null;
   try {
     const d = JSON.parse(raw) as RunDigest;
     if (!d || typeof d !== 'object') return null;
     return {
-      ticket_id: ticketId,
+      issue_id: issueId,
       summary: (d.summary || d.status || '').trim(),
       agent: d.agent,
       machine: d.machine,
@@ -135,13 +135,13 @@ export function compactDigest(d: RunDigest | null | undefined): string {
 }
 
 /** Blockers whose status is not done. A missing blocker still blocks. */
-export function unfinishedBlockers(ticketId: string, edges: readonly TicketEdge[], byId: Readonly<Record<string, Ticket>>): BoardBlocker[] {
+export function unfinishedBlockers(issueId: string, edges: readonly IssueEdge[], byId: Readonly<Record<string, Issue>>): BoardBlocker[] {
   const out: BoardBlocker[] = [];
   for (const e of edges) {
-    if (e.ticket_id !== ticketId) continue;
+    if (e.issue_id !== issueId) continue;
     const b = byId[e.blocked_by_id];
     if (b?.status === 'done') continue;
-    out.push({ id: e.blocked_by_id, sid: b?.sid || e.blocked_by_id, label: ticketLabel(b) || e.blocked_by_id });
+    out.push({ id: e.blocked_by_id, sid: b?.sid || e.blocked_by_id, label: issueLabel(b) || e.blocked_by_id });
   }
   return out;
 }
@@ -150,13 +150,13 @@ export function unfinishedBlockers(ticketId: string, edges: readonly TicketEdge[
  * Rollup blocked count, matching the hub: awaiting_decision, or still open with a blocker
  * that is not done.
  */
-export function isRollupBlocked(t: Ticket, edges: readonly TicketEdge[], byId: Readonly<Record<string, Ticket>>): boolean {
+export function isRollupBlocked(t: Issue, edges: readonly IssueEdge[], byId: Readonly<Record<string, Issue>>): boolean {
   if (t.status === 'awaiting_decision') return true;
   if (CLOSED.has(t.status)) return false;
   return unfinishedBlockers(t.id, edges, byId).length > 0;
 }
 
-export function rollupOf(items: readonly Ticket[], edges: readonly TicketEdge[], byId: Readonly<Record<string, Ticket>>, ticketId = ''): TicketRollup {
+export function rollupOf(items: readonly Issue[], edges: readonly IssueEdge[], byId: Readonly<Record<string, Issue>>, issueId = ''): IssueRollup {
   let done = 0;
   let running = 0;
   let blocked = 0;
@@ -165,19 +165,19 @@ export function rollupOf(items: readonly Ticket[], edges: readonly TicketEdge[],
     if (t.status === 'running') running++;
     if (isRollupBlocked(t, edges, byId)) blocked++;
   }
-  return { ticket_id: ticketId, total: items.length, done, running, blocked };
+  return { issue_id: issueId, total: items.length, done, running, blocked };
 }
 
 /** Non-container descendants of a container, the same set the rollup endpoint counts. */
-export function descendantWorkTickets(containerId: string, tickets: readonly Ticket[]): Ticket[] {
-  const children = new Map<string, Ticket[]>();
-  for (const t of tickets) {
+export function descendantWorkIssues(containerId: string, issues: readonly Issue[]): Issue[] {
+  const children = new Map<string, Issue[]>();
+  for (const t of issues) {
     if (!t.parent_id) continue;
     const list = children.get(t.parent_id) ?? [];
     list.push(t);
     children.set(t.parent_id, list);
   }
-  const out: Ticket[] = [];
+  const out: Issue[] = [];
   const stack = [...(children.get(containerId) ?? [])];
   const seen = new Set<string>();
   while (stack.length) {
@@ -190,10 +190,10 @@ export function descendantWorkTickets(containerId: string, tickets: readonly Tic
   return out;
 }
 
-function ancestors(ticket: Ticket, byId: Readonly<Record<string, Ticket>>): Ticket[] {
-  const chain: Ticket[] = [];
-  const seen = new Set<string>([ticket.id]);
-  let parent = ticket.parent_id ? byId[ticket.parent_id] : undefined;
+function ancestors(issue: Issue, byId: Readonly<Record<string, Issue>>): Issue[] {
+  const chain: Issue[] = [];
+  const seen = new Set<string>([issue.id]);
+  let parent = issue.parent_id ? byId[issue.parent_id] : undefined;
   while (parent && !seen.has(parent.id)) {
     seen.add(parent.id);
     chain.push(parent);
@@ -202,12 +202,12 @@ function ancestors(ticket: Ticket, byId: Readonly<Record<string, Ticket>>): Tick
   return chain;
 }
 
-function laneOf(ticket: Ticket, byId: Readonly<Record<string, Ticket>>, projects: readonly Project[], laneBy: SwimlaneBy): { key: string; name: string; rollupId?: string } {
+function laneOf(issue: Issue, byId: Readonly<Record<string, Issue>>, projects: readonly Project[], laneBy: SwimlaneBy): { key: string; name: string; rollupId?: string } {
   if (laneBy === 'project') {
-    const p = projects.find((x) => x.id === ticket.project_id);
-    return { key: `p:${ticket.project_id}`, name: p?.name || 'Project' };
+    const p = projects.find((x) => x.id === issue.project_id);
+    return { key: `p:${issue.project_id}`, name: p?.name || 'Project' };
   }
-  const chain = ancestors(ticket, byId);
+  const chain = ancestors(issue, byId);
   if (laneBy === 'epic') {
     const epic = chain.find((x) => x.kind === 'epic');
     if (epic) return { key: `e:${epic.id}`, name: epic.title, rollupId: epic.id };
@@ -222,40 +222,40 @@ function emptyCells(): Record<BoardColumn, BoardCard[]> {
   return { backlog: [], queued: [], running: [], awaiting_decision: [], review: [], done: [] };
 }
 
-function visible(column: BoardColumn, status: TicketStatus | undefined, showBacklog: boolean, showClosed: boolean): boolean {
+function visible(column: BoardColumn, status: IssueStatus | undefined, showBacklog: boolean, showClosed: boolean): boolean {
   if (column === 'backlog') return showBacklog;
   if (!showClosed && (status === 'failed' || status === 'canceled')) return false;
   return true;
 }
 
-function digestFor(ticketId: string, digests: Readonly<Record<string, TicketDigestLine>>, tasks: readonly Task[]): TicketDigestLine | undefined {
-  const known = digests[ticketId];
+function digestFor(issueId: string, digests: Readonly<Record<string, IssueDigestLine>>, tasks: readonly Task[]): IssueDigestLine | undefined {
+  const known = digests[issueId];
   if (known) return known;
   let best: Task | undefined;
   for (const t of tasks) {
-    if (t.ticket_id !== ticketId || !t.digest_json) continue;
+    if (t.issue_id !== issueId || !t.digest_json) continue;
     const stamp = t.completed_at || t.created_at;
     const bestStamp = best ? best.completed_at || best.created_at : '';
     if (!best || stamp > bestStamp) best = t;
   }
-  return best?.digest_json ? (digestLineFromJSON(ticketId, best.digest_json) ?? undefined) : undefined;
+  return best?.digest_json ? (digestLineFromJSON(issueId, best.digest_json) ?? undefined) : undefined;
 }
 
 interface Placed {
   card: BoardCard;
-  ticket?: Ticket;
+  issue?: Issue;
   rollupId?: string;
   expedite: boolean;
 }
 
 /** Columns, swimlanes and per-lane rollups for the Work board. */
-export function buildTicketBoard(inp: BoardInputs): TicketBoard {
-  const byId: Record<string, Ticket> = {};
-  for (const t of inp.tickets) byId[t.id] = t;
-  const ticketIds = new Set(inp.tickets.map((t) => t.id));
+export function buildIssueBoard(inp: BoardInputs): IssueBoard {
+  const byId: Record<string, Issue> = {};
+  for (const t of inp.issues) byId[t.id] = t;
+  const issueIds = new Set(inp.issues.map((t) => t.id));
 
   const placed: Placed[] = [];
-  for (const t of inp.tickets) {
+  for (const t of inp.issues) {
     if (isContainerKind(t.kind)) continue;
     const column = columnForStatus(t.status);
     const lane = laneOf(t, byId, inp.projects, inp.laneBy);
@@ -267,15 +267,15 @@ export function buildTicketBoard(inp: BoardInputs): TicketBoard {
     const agent = leased?.agent || digest?.agent || '';
     const acceptance = t.acceptance ?? [];
     placed.push({
-      ticket: t,
+      issue: t,
       rollupId: lane.rollupId,
       expedite: t.priority === 'P0' && column !== 'done',
       card: {
         id: t.id,
         sid: t.sid,
-        label: ticketLabel(t),
-        labelNote: ticketInternalNote(t),
-        kind: 'ticket',
+        label: issueLabel(t),
+        labelNote: issueInternalNote(t),
+        kind: 'issue',
         title: t.title,
         column,
         priority: t.priority,
@@ -299,7 +299,7 @@ export function buildTicketBoard(inp: BoardInputs): TicketBoard {
 
   for (const it of inp.adHoc) {
     if (!it.column) continue;
-    if (it.task?.ticket_id && ticketIds.has(it.task.ticket_id)) continue;
+    if (it.task?.issue_id && issueIds.has(it.task.issue_id)) continue;
     const lane =
       inp.laneBy === 'project'
         ? { key: it.projectKey, name: it.projectName }
@@ -334,19 +334,19 @@ export function buildTicketBoard(inp: BoardInputs): TicketBoard {
   }
 
   const columns = BOARD_COLUMNS.filter((c) => c !== 'backlog' || inp.showBacklog);
-  const rollups = new Map<string, TicketRollup>();
-  const byLane = new Map<string, { name: string; rollupId?: string; tickets: Ticket[] }>();
+  const rollups = new Map<string, IssueRollup>();
+  const byLane = new Map<string, { name: string; rollupId?: string; issues: Issue[] }>();
   for (const p of placed) {
-    if (!p.ticket) continue;
+    if (!p.issue) continue;
     let bucket = byLane.get(p.card.laneKey);
     if (!bucket) {
-      bucket = { name: p.card.laneName, rollupId: p.rollupId, tickets: [] };
+      bucket = { name: p.card.laneName, rollupId: p.rollupId, issues: [] };
       byLane.set(p.card.laneKey, bucket);
     }
-    bucket.tickets.push(p.ticket);
+    bucket.issues.push(p.issue);
   }
   for (const [key, bucket] of byLane) {
-    const items = bucket.rollupId ? descendantWorkTickets(bucket.rollupId, inp.tickets) : bucket.tickets;
+    const items = bucket.rollupId ? descendantWorkIssues(bucket.rollupId, inp.issues) : bucket.issues;
     const roll = rollupOf(items, inp.edges, byId, bucket.rollupId ?? '');
     if (roll.total > 0) rollups.set(key, roll);
   }
@@ -356,7 +356,7 @@ export function buildTicketBoard(inp: BoardInputs): TicketBoard {
   const pri: Record<string, number> = { P0: 0, P1: 1, P2: 2, P3: 3 };
   const sorted = [...placed].sort((a, b) => (pri[a.card.priority || 'P2'] ?? 2) - (pri[b.card.priority || 'P2'] ?? 2) || a.card.title.localeCompare(b.card.title));
   for (const p of sorted) {
-    const status = p.ticket?.status;
+    const status = p.issue?.status;
     if (!visible(p.card.column, status, inp.showBacklog, inp.showClosed)) continue;
     if (p.expedite) {
       expedite[p.card.column].push(p.card);
@@ -370,8 +370,8 @@ export function buildTicketBoard(inp: BoardInputs): TicketBoard {
     lane.cells[p.card.column].push(p.card);
   }
 
-  const expTickets = placed.filter((p) => p.expedite && p.ticket).map((p) => p.ticket!);
-  const expRoll = rollupOf(expTickets, inp.edges, byId);
+  const expIssues = placed.filter((p) => p.expedite && p.issue).map((p) => p.issue!);
+  const expRoll = rollupOf(expIssues, inp.edges, byId);
   const expLane: BoardLane = {
     key: 'expedite',
     name: 'Expedite',

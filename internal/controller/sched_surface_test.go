@@ -209,7 +209,7 @@ func TestSchedulingSurfaceMatchesOverRESTAndMCP(t *testing.T) {
 	}{
 		{"manage_work", map[string]any{"action": "requeue", "items": []any{map[string]any{"id": f.newTask.SID}}}, "already ended"},
 		{"manage_work", map[string]any{"action": "migrate", "items": []any{map[string]any{"id": f.newTask.SID}}}, "machine (where to move it) is required"},
-		{"manage_work", map[string]any{"action": "migrate", "items": []any{map[string]any{"machine": "big"}}}, "id (the task or ticket) is required"},
+		{"manage_work", map[string]any{"action": "migrate", "items": []any{map[string]any{"machine": "big"}}}, "id (the task or issue) is required"},
 		{"manage_work", map[string]any{"action": "migrate", "items": []any{map[string]any{"id": f.newTask.SID, "machine": "big"}}}, "already on that machine"},
 		{"inspect", map[string]any{"kind": "attempts"}, "target is required"},
 		{"request_override", map[string]any{"scope": "policy", "machine": "big", "rules": []any{"quiet_hours"}, "duration_minutes": 30, "reason": " "}, "reason is required"},

@@ -413,7 +413,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	text = strings.ToLower(text)
 	// Strip dispatch packet boilerplate (tools list and standing instruction) so tool
 	// names like "ask_user" don't falsely trigger mock prompt keywords ("ask").
-	if s.opts.TicketSID != "" {
+	if s.opts.IssueSID != "" {
 		if idx := strings.Index(text, "\ntools:"); idx >= 0 {
 			text = text[:idx]
 		}
@@ -425,7 +425,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	step := s.eng.step()
 	switch {
 	case strings.Contains(text, "you are reviewing someone else"):
-		// Cross-review: request changes once for tickets titled with mock_review_changes,
+		// Cross-review: request changes once for issues titled with mock_review_changes,
 		// approve once the diff shows the fix.
 		reply := "APPROVE\nLooks good."
 		if strings.Contains(text, "mock_review_changes") && !strings.Contains(text, "review_fixed") {
@@ -437,7 +437,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
-	case s.opts.TicketSID != "" && strings.Contains(text, "requested changes") && strings.Contains(text, "mock_review_fix"):
+	case s.opts.IssueSID != "" && strings.Contains(text, "requested changes") && strings.Contains(text, "mock_review_fix"):
 		reply := "Addressed the review."
 		dest := s.opts.Cwd
 		if len(s.opts.EngineWorktrees) > 0 && s.opts.EngineWorktrees[0].WorktreePath != "" {
@@ -454,10 +454,10 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
-	case s.opts.TicketSID != "" && strings.Contains(text, "verification failed") && strings.Contains(text, "mock_fix_file"):
+	case s.opts.IssueSID != "" && strings.Contains(text, "verification failed") && strings.Contains(text, "mock_fix_file"):
 		reply := "Fixed verification failure."
-		// A single binding runs ticket verify_cmd in that worktree. Several bindings
-		// run a ticket-level command in the ticket workdir (Cwd).
+		// A single binding runs issue verify_cmd in that worktree. Several bindings
+		// run an issue-level command in the issue workdir (Cwd).
 		dest := s.opts.Cwd
 		if len(s.opts.EngineWorktrees) == 1 && s.opts.EngineWorktrees[0].WorktreePath != "" {
 			dest = s.opts.EngineWorktrees[0].WorktreePath
@@ -474,22 +474,22 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
-	case s.opts.TicketSID != "" && strings.Contains(text, "mock_commit_change"):
+	case s.opts.IssueSID != "" && strings.Contains(text, "mock_commit_change"):
 		reply := "Committed change."
 		dest := s.opts.Cwd
 		if len(s.opts.EngineWorktrees) >= 1 && s.opts.EngineWorktrees[0].WorktreePath != "" {
 			dest = s.opts.EngineWorktrees[0].WorktreePath
 		}
 		if dest != "" {
-			fname := "change_" + strings.ToLower(s.opts.TicketSID) + ".txt"
-			if err := os.WriteFile(filepath.Join(dest, fname), []byte("from "+s.opts.TicketSID+"\n"), 0o644); err != nil {
+			fname := "change_" + strings.ToLower(s.opts.IssueSID) + ".txt"
+			if err := os.WriteFile(filepath.Join(dest, fname), []byte("from "+s.opts.IssueSID+"\n"), 0o644); err != nil {
 				reply = "failed to write change: " + err.Error()
 			} else {
 				_ = executil.CommandContext(ctx, "git", "-C", dest, "config", "user.email", "mock@example.com").Run()
 				_ = executil.CommandContext(ctx, "git", "-C", dest, "config", "user.name", "Mock").Run()
 				if out, err := executil.CommandContext(ctx, "git", "-C", dest, "add", fname).CombinedOutput(); err != nil {
 					reply = "git add failed: " + string(out)
-				} else if out, err := executil.CommandContext(ctx, "git", "-C", dest, "commit", "-m", "mock change "+s.opts.TicketSID).CombinedOutput(); err != nil {
+				} else if out, err := executil.CommandContext(ctx, "git", "-C", dest, "commit", "-m", "mock change "+s.opts.IssueSID).CombinedOutput(); err != nil {
 					reply = "git commit failed: " + string(out)
 				}
 			}
@@ -501,11 +501,11 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
-	case s.opts.TicketSID != "" && strings.Contains(text, "check_item_0"):
-		out, ok := s.callSyre(ctx, turn, "ticket_check", map[string]any{"index": 0})
+	case s.opts.IssueSID != "" && strings.Contains(text, "check_item_0"):
+		out, ok := s.callSyre(ctx, turn, "issue_check", map[string]any{"index": 0})
 		reply := "Checked acceptance item 0.\nInterface: MockHandler updated in repo/handler.go"
 		if !ok {
-			reply = "ticket_check failed: " + out
+			reply = "issue_check failed: " + out
 		}
 		if !s.deltas(ctx, turn, "m-"+turn, reply) {
 			s.cancelled(turn)
@@ -516,7 +516,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 
 	case strings.Contains(text, "mock_oom_until_moved"), strings.Contains(text, "mock_slow_until_moved"):
 		// Runs out of memory (or works until stopped) until a migration's handoff note
-		// says the work moved (task migration of a ticket chat, SYR-RWCFE); then it
+		// says the work moved (task migration of an issue chat, SYR-RWCFE); then it
 		// finishes the turn.
 		moved := strings.Contains(text, "moved from machine")
 		if !moved && strings.Contains(text, "mock_slow_until_moved") {

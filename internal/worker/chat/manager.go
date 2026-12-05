@@ -85,14 +85,14 @@ type ManagerOptions struct {
 	// OnOpenChatsChange, when set, is called (outside chat locks) whenever a chat engine
 	// opens or closes so syred can push an immediate open_chats heartbeat to the hub.
 	OnOpenChatsChange func()
-	// MachineName is included in post-turn RunDigests for ticket-backed chats.
+	// MachineName is included in post-turn RunDigests for issue-backed chats.
 	MachineName string
 	// VerifyTimeout overrides the default 20m verification command timeout when
 	// AgentChatOpen.VerifyTimeoutSeconds is not set.
 	VerifyTimeout time.Duration
-	// ProvisionBindings, when set, provisions per-repo ticket worktrees before opening
-	// a ticket-backed chat engine.
-	ProvisionBindings func(ctx context.Context, ticketSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (ProvisionedWorktrees, error)
+	// ProvisionBindings, when set, provisions per-repo issue worktrees before opening
+	// an issue-backed chat engine.
+	ProvisionBindings func(ctx context.Context, issueSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (ProvisionedWorktrees, error)
 	// SkillPluginDir is the folder AgentChatOpen.Skills are installed into (see
 	// skills.go; syred: SkillPluginDir(state dir)). Empty: skills are not installed.
 	SkillPluginDir string
@@ -164,7 +164,7 @@ type chatState struct {
 	// act derives the chat's live activity from the events it emits.
 	act *activity.Chat
 
-	// Ticket-backed chat state (worktree provisioning + per-turn digest signals).
+	// Issue-backed chat state (worktree provisioning + per-turn digest signals).
 	effectiveDir     string
 	worktrees        []protocol.TaskWorktree
 	worktreeBaseSHAs map[string]string
@@ -777,7 +777,7 @@ func (m *Manager) Chats() []ChatInfo {
 
 func (m *Manager) doOpen(c *chatState, o protocol.AgentChatOpen) {
 	c.mu.Lock()
-	if c.effectiveDir != "" && o.TicketSID != "" && o.TicketSID == c.opts.TicketSID && (o.Cwd == "" || o.Cwd == c.effectiveDir) {
+	if c.effectiveDir != "" && o.IssueSID != "" && o.IssueSID == c.opts.IssueSID && (o.Cwd == "" || o.Cwd == c.effectiveDir) {
 		o.Cwd = c.effectiveDir
 	}
 	alive := c.sess != nil
@@ -887,22 +887,22 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 			o.Cwd = existingDir
 		} else {
 			pctx, pcancel := context.WithTimeout(context.Background(), DefaultOpenTimeout)
-			prov, pErr := m.opts.ProvisionBindings(pctx, cmp.Or(strings.TrimSpace(o.TicketSID), c.id), o.Cwd, o.Bindings)
+			prov, pErr := m.opts.ProvisionBindings(pctx, cmp.Or(strings.TrimSpace(o.IssueSID), c.id), o.Cwd, o.Bindings)
 			pcancel()
 			if pErr != nil {
 				var conflictErr *gitutil.StackConflictError
 				if errors.As(pErr, &conflictErr) {
 					ev := errEvent(protocol.ErrKindConflict, conflictErr.Error(), false)
 					c.mu.Lock()
-					ticketSID := strings.TrimSpace(c.opts.TicketSID)
-					if ticketSID != "" {
+					issueSID := strings.TrimSpace(c.opts.IssueSID)
+					if issueSID != "" {
 						ev.Digest = &protocol.RunDigest{
-							TicketSID: ticketSID,
-							Attempt:   c.turnAttempt,
-							Status:    protocol.DigestStatusAwaitingDecision,
-							Machine:   m.opts.MachineName,
-							Agent:     c.opts.Agent,
-							Model:     c.opts.Model,
+							IssueSID: issueSID,
+							Attempt:  c.turnAttempt,
+							Status:   protocol.DigestStatusAwaitingDecision,
+							Machine:  m.opts.MachineName,
+							Agent:    c.opts.Agent,
+							Model:    c.opts.Model,
 							Question: &protocol.DigestQuestion{
 								Text:    conflictErr.QuestionText(),
 								Context: append([]string(nil), conflictErr.Files...),
@@ -983,7 +983,7 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 		}
 		buildReq.Profile = o.AgentSetup.Profile
 		buildReq.ContentHash = o.AgentSetup.ContentHash
-		buildReq.TicketTags = o.AgentSetup.TicketTags
+		buildReq.IssueTags = o.AgentSetup.IssueTags
 		buildReq.MCPSecrets = o.AgentSetup.MCPSecrets
 	}
 	leaseEnv, _, cleanup, pErr := providers.BuildSlot(buildReq)
@@ -1327,7 +1327,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 	if ev.Kind == protocol.EventTurnEnd || ev.Kind == protocol.EventError {
 		c.mu.Lock()
 		valid := c.gen == gen
-		ticketSID := strings.TrimSpace(c.opts.TicketSID)
+		issueSID := strings.TrimSpace(c.opts.IssueSID)
 		wts := append([]protocol.TaskWorktree(nil), c.worktrees...)
 		baseSHAs := c.worktreeBaseSHAs
 		verifies := append([]protocol.AgentChatVerify(nil), c.opts.Verifies...)
@@ -1339,11 +1339,11 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		if !valid {
 			return
 		}
-		if ticketSID != "" && len(wts) > 0 {
+		if issueSID != "" && len(wts) > 0 {
 			gitByRepo = captureWorktreeGit(wts, baseSHAs)
 		}
 		steps := verifySteps(verifies, wts, verifyDir)
-		if ev.Kind == protocol.EventTurnEnd && ev.StopReason != "cancelled" && ev.StopReason != "error" && ticketSID != "" && len(steps) > 0 {
+		if ev.Kind == protocol.EventTurnEnd && ev.StopReason != "cancelled" && ev.StopReason != "error" && issueSID != "" && len(steps) > 0 {
 			if verifyDir == "" {
 				verifyDir, _ = ResolveCwd(fallbackCwd)
 				steps = verifySteps(verifies, wts, verifyDir)
@@ -1364,7 +1364,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 			c.mu.Unlock()
 
 			res := RunVerifySteps(withGuard(vctx, &GuardSpec{
-				Owner: verifyOwner(c.id), Kind: "verify", Priority: guard.PriorityTicket, Headless: true,
+				Owner: verifyOwner(c.id), Kind: "verify", Priority: guard.PriorityIssue, Headless: true,
 				Agent: "verify", Container: ctrSpec,
 			}), steps, timeout)
 			vcancel()
@@ -1574,12 +1574,12 @@ func subagentChatter(ev protocol.AgentChatEvent) bool {
 // emitError emits a manager-generated error that ends turnID (if it is the running turn).
 func (m *Manager) emitError(c *chatState, turnID string, ev protocol.AgentChatEvent) {
 	c.mu.Lock()
-	ticketSID := c.opts.TicketSID
+	issueSID := c.opts.IssueSID
 	wts := c.worktrees
 	baseSHAs := c.worktreeBaseSHAs
 	c.mu.Unlock()
 	var gitByRepo map[string]*protocol.GitSummary
-	if ticketSID != "" && len(wts) > 0 {
+	if issueSID != "" && len(wts) > 0 {
 		gitByRepo = captureWorktreeGit(wts, baseSHAs)
 	}
 

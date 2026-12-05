@@ -115,7 +115,7 @@ func TestChatSessionProjectIDAndDeleteProjectRehome(t *testing.T) {
 	}
 }
 
-func TestMoveTicketAcrossProjectsSubtreeAndBindings(t *testing.T) {
+func TestMoveIssueAcrossProjectsSubtreeAndBindings(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -133,24 +133,24 @@ func TestMoveTicketAcrossProjectsSubtreeAndBindings(t *testing.T) {
 	}
 
 	// Build initiative -> epic -> feature -> bug in projA, with repoA bindings.
-	initT, err := st.CreateTicket(ctx, store.Ticket{ProjectID: projA.ID, Kind: store.TicketKindInitiative, Title: "Init"})
+	initT, err := st.CreateIssue(ctx, store.Issue{ProjectID: projA.ID, Kind: store.IssueKindInitiative, Title: "Init"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	epicT, err := st.CreateTicket(ctx, store.Ticket{ProjectID: projA.ID, ParentID: initT.ID, Kind: store.TicketKindEpic, Title: "Epic"})
+	epicT, err := st.CreateIssue(ctx, store.Issue{ProjectID: projA.ID, ParentID: initT.ID, Kind: store.IssueKindEpic, Title: "Epic"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	featT, err := st.CreateTicket(ctx, store.Ticket{ProjectID: projA.ID, ParentID: epicT.ID, Kind: store.TicketKindFeature, Title: "Feature"})
+	featT, err := st.CreateIssue(ctx, store.Issue{ProjectID: projA.ID, ParentID: epicT.ID, Kind: store.IssueKindFeature, Title: "Feature"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	bugT, err := st.CreateTicket(ctx, store.Ticket{ProjectID: projA.ID, ParentID: featT.ID, Kind: store.TicketKindBug, Title: "Sub-bug"})
+	bugT, err := st.CreateIssue(ctx, store.Issue{ProjectID: projA.ID, ParentID: featT.ID, Kind: store.IssueKindBug, Title: "Sub-bug"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, tkID := range []string{epicT.ID, featT.ID, bugT.ID} {
-		if err := st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkID, RepoID: repoA.ID}); err != nil {
+		if err := st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tkID, RepoID: repoA.ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -158,7 +158,7 @@ func TestMoveTicketAcrossProjectsSubtreeAndBindings(t *testing.T) {
 	// Moving to a nonexistent project fails with ErrNotFound.
 	badMove := featT
 	badMove.ProjectID = ids.UUID()
-	if _, err := st.UpdateTicket(ctx, badMove); !errors.Is(err, store.ErrNotFound) {
+	if _, err := st.UpdateIssue(ctx, badMove); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("move to nonexistent project = %v, want ErrNotFound", err)
 	}
 
@@ -166,7 +166,7 @@ func TestMoveTicketAcrossProjectsSubtreeAndBindings(t *testing.T) {
 	// moves epicT + featT + bugT to projB, and clears their repoA bindings.
 	moveEpic := epicT
 	moveEpic.ProjectID = projB.ID
-	updatedEpic, err := st.UpdateTicket(ctx, moveEpic)
+	updatedEpic, err := st.UpdateIssue(ctx, moveEpic)
 	if err != nil {
 		t.Fatalf("move epic across projects: %v", err)
 	}
@@ -174,13 +174,13 @@ func TestMoveTicketAcrossProjectsSubtreeAndBindings(t *testing.T) {
 		t.Fatalf("moved epic = %+v, want project=%s parent=''", updatedEpic, projB.ID)
 	}
 	// initT stayed in projA.
-	gotInit, _ := st.GetTicket(ctx, initT.ID)
+	gotInit, _ := st.GetIssue(ctx, initT.ID)
 	if gotInit.ProjectID != projA.ID {
 		t.Fatalf("initiative moved unexpectedly: %+v", gotInit)
 	}
 	// featT and bugT moved to projB and kept their parent links within the subtree.
-	gotFeat, _ := st.GetTicket(ctx, featT.ID)
-	gotBug, _ := st.GetTicket(ctx, bugT.ID)
+	gotFeat, _ := st.GetIssue(ctx, featT.ID)
+	gotBug, _ := st.GetIssue(ctx, bugT.ID)
 	if gotFeat.ProjectID != projB.ID || gotFeat.ParentID != epicT.ID {
 		t.Fatalf("moved feature = %+v", gotFeat)
 	}
@@ -189,12 +189,12 @@ func TestMoveTicketAcrossProjectsSubtreeAndBindings(t *testing.T) {
 	}
 	// Repo bindings from projA were cleared across the entire moved subtree.
 	for _, tkID := range []string{epicT.ID, featT.ID, bugT.ID} {
-		bindings, err := st.ListTicketRepoBindings(ctx, tkID)
+		bindings, err := st.ListIssueRepoBindings(ctx, tkID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(bindings) != 0 {
-			t.Fatalf("ticket %s still has stale repo bindings after move: %+v", tkID, bindings)
+			t.Fatalf("issue %s still has stale repo bindings after move: %+v", tkID, bindings)
 		}
 	}
 
@@ -202,7 +202,7 @@ func TestMoveTicketAcrossProjectsSubtreeAndBindings(t *testing.T) {
 	badReparent := gotBug
 	badReparent.ProjectID = projB.ID
 	badReparent.ParentID = initT.ID // in projA
-	if _, err := st.UpdateTicket(ctx, badReparent); !errors.Is(err, store.ErrInvalidWork) {
+	if _, err := st.UpdateIssue(ctx, badReparent); !errors.Is(err, store.ErrInvalidWork) {
 		t.Fatalf("explicit cross-project parent = %v, want ErrInvalidWork", err)
 	}
 }
@@ -250,16 +250,16 @@ func TestProjectReposM2MAndDeleteProject(t *testing.T) {
 		t.Fatalf("ListProjectRepos(pB) = %+v, err=%v", reposB, err)
 	}
 
-	// Ticket in pB can bind to shared repo, but not to alpha-only.
-	tkB, err := st.CreateTicket(ctx, store.Ticket{ProjectID: pB.ID, Kind: store.TicketKindFeature, Title: "B feat"})
+	// Issue in pB can bind to shared repo, but not to alpha-only.
+	tkB, err := st.CreateIssue(ctx, store.Issue{ProjectID: pB.ID, Kind: store.IssueKindFeature, Title: "B feat"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkB.ID, RepoID: shared.ID}); err != nil {
-		t.Fatalf("PutTicketRepoBinding(shared in pB): %v", err)
+	if err := st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tkB.ID, RepoID: shared.ID}); err != nil {
+		t.Fatalf("PutIssueRepoBinding(shared in pB): %v", err)
 	}
-	if err := st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkB.ID, RepoID: excl.ID}); !errors.Is(err, store.ErrInvalidWork) {
-		t.Fatalf("PutTicketRepoBinding(excl in pB) = %v, want ErrInvalidWork", err)
+	if err := st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tkB.ID, RepoID: excl.ID}); !errors.Is(err, store.ErrInvalidWork) {
+		t.Fatalf("PutIssueRepoBinding(excl in pB) = %v, want ErrInvalidWork", err)
 	}
 
 	// Deleting pA removes alpha-only, but keeps shared linked to pB.

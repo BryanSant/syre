@@ -57,17 +57,17 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 	}
 
 	proj, repo := createProjectAndRepo(t, cs.st, "AutoFinish", true, false)
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
-		Title:     "Single autopilot ticket",
-		Status:    store.TicketStatusReady,
-		Hints:     store.TicketHints{Agent: "mock"},
+		Kind:      store.IssueKindFeature,
+		Title:     "Single autopilot issue",
+		Status:    store.IssueStatusReady,
+		Hints:     store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -94,15 +94,15 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 		Kind:        protocol.EventElicitation,
 		Elicitation: &protocol.AgentElicitation{ID: "e-1", Kind: protocol.ElicitQuestion, Title: "Confirm?"},
 	})
-	waitFor(t, 3*time.Second, "ticket awaiting_decision", func() bool {
-		cur, err := cs.st.GetTicket(ctx, tk.ID)
-		return err == nil && cur.Status == store.TicketStatusAwaitingDecision
+	waitFor(t, 3*time.Second, "issue awaiting_decision", func() bool {
+		cur, err := cs.st.GetIssue(ctx, tk.ID)
+		return err == nil && cur.Status == store.IssueStatusAwaitingDecision
 	})
 	if pNow, _ := cs.st.GetProject(ctx, proj.ID); !pNow.Autopilot {
-		t.Fatalf("autopilot must stay on while a ticket is in awaiting_decision")
+		t.Fatalf("autopilot must stay on while an issue is in awaiting_decision")
 	}
 
-	// Elicitation resolved, then turn ends -> ticket moves to review (review does NOT count as work left for autopilot).
+	// Elicitation resolved, then turn ends -> issue moves to review (review does NOT count as work left for autopilot).
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID:      open.ChatID,
 		Seq:         2,
@@ -114,9 +114,9 @@ func TestAutopilotAutoOffOnIdleWithFinalPulseAndAudit(t *testing.T) {
 		Seq:        3,
 		Kind:       protocol.EventTurnEnd,
 		StopReason: "end_turn",
-		Digest:     &protocol.RunDigest{TicketSID: tk.SID, Status: protocol.DigestStatusReview, Summary: "Done"},
+		Digest:     &protocol.RunDigest{IssueSID: tk.SID, Status: protocol.DigestStatusReview, Summary: "Done"},
 	})
-	waitFor(t, 3*time.Second, "ticket reaches review and autopilot turns off", func() bool {
+	waitFor(t, 3*time.Second, "issue reaches review and autopilot turns off", func() bool {
 		pNow, err := cs.st.GetProject(ctx, proj.ID)
 		return err == nil && !pNow.Autopilot
 	})
@@ -188,25 +188,25 @@ func TestAutopilotPrecedenceFleetPauseAndProjectPause(t *testing.T) {
 	th := newTestHub(t)
 	ctx := withAuditActor(context.Background(), "tester", auditSourceREST)
 
-	// Two projects: A (default off) and B (default off), each with one ready repo-bound ticket.
+	// Two projects: A (default off) and B (default off), each with one ready repo-bound issue.
 	projA, repoA := createProjectAndRepo(t, th.st, "Alpha", false, false)
 	projB, repoB := createProjectAndRepo(t, th.st, "Beta", false, false)
 
-	mkTicket := func(projID, repoID, title string) store.Ticket {
-		tk, err := th.st.CreateTicket(ctx, store.Ticket{
-			ProjectID: projID, Kind: store.TicketKindFeature, Title: title,
-			Status: store.TicketStatusReady, Hints: store.TicketHints{Agent: "mock"},
+	mkIssue := func(projID, repoID, title string) store.Issue {
+		tk, err := th.st.CreateIssue(ctx, store.Issue{
+			ProjectID: projID, Kind: store.IssueKindFeature, Title: title,
+			Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock"},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repoID}); err != nil {
+		if err := th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repoID}); err != nil {
 			t.Fatal(err)
 		}
 		return tk
 	}
-	tkA := mkTicket(projA.ID, repoA.ID, "Alpha work")
-	tkB := mkTicket(projB.ID, repoB.ID, "Beta work")
+	tkA := mkIssue(projA.ID, repoA.ID, "Alpha work")
+	tkB := mkIssue(projB.ID, repoB.ID, "Beta work")
 
 	fw := th.connectWorker(t, testWorkerInfo("w-1", "box-1"), nil, "w-1")
 	th.markChatCapable(t)
@@ -241,15 +241,15 @@ func TestAutopilotPrecedenceFleetPauseAndProjectPause(t *testing.T) {
 	openEnv := fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 	open, _ := protocol.DecodePayload[protocol.AgentChatOpen](openEnv)
 	_ = fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
-	if open.TicketSID != tkA.SID {
-		t.Fatalf("expected Alpha ticket %s to dispatch, got %s", tkA.SID, open.TicketSID)
+	if open.IssueSID != tkA.SID {
+		t.Fatalf("expected Alpha issue %s to dispatch, got %s", tkA.SID, open.IssueSID)
 	}
 	if extra := fw.drain(protocol.MsgAgentChatOpen, 200*time.Millisecond); len(extra) != 0 {
 		t.Fatalf("explicitly paused project Beta must not dispatch when global is on, got %d extra opens", len(extra))
 	}
-	curB, _ := th.st.GetTicket(ctx, tkB.ID)
-	if curB.Status != store.TicketStatusReady {
-		t.Fatalf("expected Beta ticket still ready, got %s", curB.Status)
+	curB, _ := th.st.GetIssue(ctx, tkB.ID)
+	if curB.Status != store.IssueStatusReady {
+		t.Fatalf("expected Beta issue still ready, got %s", curB.Status)
 	}
 	stB, _ := th.h.ProjectAutopilotState(ctx, projB.ID)
 	if stB.Play || !stB.AutopilotPaused || !stB.Global || stB.State != AutopilotStatePaused {
@@ -401,22 +401,22 @@ func TestAutopilotStaysOnWhileDependentWaitsOnReview(t *testing.T) {
 	ctx := context.Background()
 
 	proj, repo := createProjectAndRepo(t, cs.st, "Stacked", true, false)
-	newTicket := func(title string) store.Ticket {
-		tk, err := cs.st.CreateTicket(ctx, store.Ticket{
-			ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: title,
-			Status: store.TicketStatusReady, Hints: store.TicketHints{Agent: "mock"},
+	newIssue := func(title string) store.Issue {
+		tk, err := cs.st.CreateIssue(ctx, store.Issue{
+			ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: title,
+			Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock"},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+		if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 			t.Fatal(err)
 		}
 		return tk
 	}
-	a := newTicket("Blocker")
-	b := newTicket("Dependent")
-	if err := cs.st.AddTicketEdge(ctx, b.ID, a.ID); err != nil {
+	a := newIssue("Blocker")
+	b := newIssue("Dependent")
+	if err := cs.st.AddIssueEdge(ctx, b.ID, a.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -424,30 +424,30 @@ func TestAutopilotStaysOnWhileDependentWaitsOnReview(t *testing.T) {
 	cs.h.SchedulePending(ctx)
 	open, _ := protocol.DecodePayload[protocol.AgentChatOpen](fw.expect(protocol.MsgAgentChatOpen, 3*time.Second))
 	_ = fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
-	if open.TicketSID != a.SID {
-		t.Fatalf("first dispatch = %q, want blocker %q", open.TicketSID, a.SID)
+	if open.IssueSID != a.SID {
+		t.Fatalf("first dispatch = %q, want blocker %q", open.IssueSID, a.SID)
 	}
 
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID: open.ChatID, Seq: 1, Kind: protocol.EventTurnEnd, StopReason: "end_turn",
-		Digest: &protocol.RunDigest{TicketSID: a.SID, Status: protocol.DigestStatusReview, Summary: "Done"},
+		Digest: &protocol.RunDigest{IssueSID: a.SID, Status: protocol.DigestStatusReview, Summary: "Done"},
 	})
 	waitFor(t, 3*time.Second, "blocker in review", func() bool {
-		cur, err := cs.st.GetTicket(ctx, a.ID)
-		return err == nil && cur.Status == store.TicketStatusReview
+		cur, err := cs.st.GetIssue(ctx, a.ID)
+		return err == nil && cur.Status == store.IssueStatusReview
 	})
 	// Give any idle check time to run, then Play must still be on.
 	time.Sleep(300 * time.Millisecond)
 	if p, _ := cs.st.GetProject(ctx, proj.ID); !p.Autopilot {
-		t.Fatal("Play turned off while a dependent was waiting on a ticket in review")
+		t.Fatal("Play turned off while a dependent was waiting on an issue in review")
 	}
 
-	if code, raw := cs.api(t, http.MethodPatch, "/api/tickets/"+a.ID, map[string]any{"status": "done"}); code != http.StatusOK {
+	if code, raw := cs.api(t, http.MethodPatch, "/api/issues/"+a.ID, map[string]any{"status": "done"}); code != http.StatusOK {
 		t.Fatalf("mark blocker done: %d %s", code, raw)
 	}
 	env := expectWhere(t, fw, protocol.MsgAgentChatOpen, 3*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.AgentChatOpen](env)
-		return p.TicketSID == b.SID
+		return p.IssueSID == b.SID
 	})
 	if env.Type != protocol.MsgAgentChatOpen {
 		t.Fatalf("dependent was not dispatched after its blocker was done")

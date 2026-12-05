@@ -9,7 +9,7 @@ import { WorkStore } from '../../core/state/work.store';
 import { DecisionsStore } from '../../core/state/decisions.store';
 import { FleetStore } from '../../core/state/fleet.store';
 import { ProjectDiscoveryStore } from '../../core/state/project-discovery.store';
-import { TicketStore } from '../../core/state/ticket.store';
+import { IssueStore } from '../../core/state/issue.store';
 import { IconComponent } from '../../shared/icon.component';
 import { SyFlipGroupDirective } from '../../shared/motion/flip-group.directive';
 import { ControlLabelComponent } from '../control-label.component';
@@ -20,11 +20,11 @@ import { isPhoneWidth } from '../../app.routes';
 import { ReviewPanelComponent } from './review-panel.component';
 import { AutopilotControlComponent } from './autopilot-control.component';
 import { ItemSpinnerComponent } from '../item-spinner.component';
-import { TicketPanelComponent } from './ticket-panel.component';
-import { NewTicketDialogComponent } from './new-ticket-dialog.component';
-import { BoardCard, BoardColumn, SwimlaneBy, buildTicketBoard, defaultLaneBy } from './board-logic';
+import { IssuePanelComponent } from './issue-panel.component';
+import { NewIssueDialogComponent } from './new-issue-dialog.component';
+import { BoardCard, BoardColumn, SwimlaneBy, buildIssueBoard, defaultLaneBy } from './board-logic';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
-import { TicketIdComponent } from '../../shared/ticket-id.component';
+import { IssueIdComponent } from '../../shared/issue-id.component';
 import { isApplePlatform, shortcutLabel } from '../../layout/hotkey.service';
 
 export const COLUMN_LABELS: Record<BoardColumn, string> = {
@@ -40,15 +40,15 @@ const VIEW_KEY = 'syre.plan.view';
 const LANE_KEY = 'syre.plan.lanes';
 
 /**
- * 2 Plan: the flow board. Columns follow ticket status. Swimlanes are Expedite plus
- * one per epic, initiative or project. Ad-hoc tasks and chats with no ticket stay
+ * 2 Plan: the flow board. Columns follow issue status. Swimlanes are Expedite plus
+ * one per epic, initiative or project. Ad-hoc tasks and chats with no issue stay
  * on the board. ⌘B toggles board and list; a phone opens on the list.
  */
 @Component({
   selector: 'sy-plan-view',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, TicketIdComponent, ItemSpinnerComponent, IconComponent, ControlLabelComponent, ReviewPanelComponent, AutopilotControlComponent, TicketPanelComponent, NewTicketDialogComponent, PaneSashComponent, SyFlipGroupDirective],
+  imports: [DisplayIdPipe, IssueIdComponent, ItemSpinnerComponent, IconComponent, ControlLabelComponent, ReviewPanelComponent, AutopilotControlComponent, IssuePanelComponent, NewIssueDialogComponent, PaneSashComponent, SyFlipGroupDirective],
   host: { class: 'flex flex-col h-full min-h-0' },
   template: `
     <div class="flex flex-wrap items-center gap-3 px-4 pt-3 pb-2 fs-12.5 shrink-0">
@@ -72,9 +72,9 @@ const LANE_KEY = 'syre.plan.lanes';
         <app-icon name="project" [size]="12" />
         Projects
       </button>
-      <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="new-ticket" (click)="creating.set(true)">
+      <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="new-issue" (click)="creating.set(true)">
         <app-icon name="plus" [size]="12" />
-        New ticket
+        New issue
       </button>
       <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" data-testid="new-task" (click)="ui.newSession('chat', null, newTaskContext())">
         <app-icon name="plus" [size]="12" />
@@ -144,7 +144,7 @@ const LANE_KEY = 'syre.plan.lanes';
                           @if (card.work) {
                             <sy-item-spinner [item]="card.work" [size]="20" [wordless]="true" class="shrink-0" />
                           }
-                          <sy-ticket-id class="fs-10.5 text-[var(--sy-text-muted)]" [label]="card.label" [note]="card.labelNote" data-testid="card-label" />
+                          <sy-issue-id class="fs-10.5 text-[var(--sy-text-muted)]" [label]="card.label" [note]="card.labelNote" data-testid="card-label" />
                           @if (card.priority) {
                             <span class="fs-10 font-semibold text-[var(--sy-text-secondary)]" [class.text-[var(--sy-amber)]]="card.priority === 'P0'">{{ card.priority }}</span>
                           }
@@ -157,7 +157,7 @@ const LANE_KEY = 'syre.plan.lanes';
                           }
                         </span>
                         <span class="block mt-1 fs-12.5 text-[var(--sy-text)] line-clamp-2">{{ card.title }}</span>
-                        @if (card.kind === 'ticket') {
+                        @if (card.kind === 'issue') {
                           @if (card.leaseMachine || card.leaseAgent) {
                             <span class="block mt-0.5 fs-11 text-[var(--sy-text-muted)] truncate" data-testid="lease">{{ leaseLine(card) }}</span>
                           }
@@ -170,7 +170,7 @@ const LANE_KEY = 'syre.plan.lanes';
                           @if (card.blockers.length) {
                             <span class="mt-1 flex flex-wrap gap-1">
                               @for (b of card.blockers; track b.id) {
-                                <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by <sy-ticket-id [label]="b.label" /></span>
+                                <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by <sy-issue-id [label]="b.label" /></span>
                               }
                             </span>
                           }
@@ -185,7 +185,7 @@ const LANE_KEY = 'syre.plan.lanes';
             }
           </div>
           @if (empty()) {
-            <p class="mt-6 text-center fs-12.5 text-[var(--sy-text-muted)]" data-testid="plan-empty">Nothing on the board. Create a ticket, or queue a task from Work.</p>
+            <p class="mt-6 text-center fs-12.5 text-[var(--sy-text-muted)]" data-testid="plan-empty">Nothing on the board. Create an issue, or queue a task from Work.</p>
           }
         } @else {
           <table class="sy-work-list w-full fs-12.5" data-testid="work-list">
@@ -216,10 +216,10 @@ const LANE_KEY = 'syre.plan.lanes';
                     </td>
                     <td>
                       <button type="button" class="sy-focusable text-left text-[var(--sy-text)] rounded-sm" (click)="$event.stopPropagation(); selectCard(card)">
-                        <sy-ticket-id class="fs-10.5 text-[var(--sy-text-muted)] mr-1.5" [label]="card.label" [note]="card.labelNote" />{{ card.title }}
+                        <sy-issue-id class="fs-10.5 text-[var(--sy-text-muted)] mr-1.5" [label]="card.label" [note]="card.labelNote" />{{ card.title }}
                       </button>
                       @for (b of card.blockers; track b.id) {
-                        <span class="ml-1.5 inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by <sy-ticket-id [label]="b.label" /></span>
+                        <span class="ml-1.5 inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-1)] px-1.5 py-0.5 fs-10 text-[var(--sy-text-secondary)]" data-testid="blocker-chip">blocked by <sy-issue-id [label]="b.label" /></span>
                       }
                     </td>
                     <td class="text-[var(--sy-text-secondary)]">{{ card.priority === 'P0' || (card.work && work.isExpedited(card.id)) ? '⚑ ' : '' }}{{ card.laneName }}</td>
@@ -250,8 +250,8 @@ const LANE_KEY = 'syre.plan.lanes';
             (resizeEnd)="ui.persistPanelWidths()"
             (reset)="ui.resetPanelWidth('plan', 'right')"
           />
-          @if (selectedTicket(); as tk) {
-            <sy-ticket-panel class="flex-1" [ticket]="tk" />
+          @if (selectedIssue(); as tk) {
+            <sy-issue-panel class="flex-1" [issue]="tk" />
           } @else {
             <sy-review-panel class="flex-1" [item]="selectedWork()" />
           }
@@ -259,11 +259,11 @@ const LANE_KEY = 'syre.plan.lanes';
       }
     </div>
 
-    @if (selectedTicket(); as tk) {
-      <div class="lg:hidden fixed inset-0 z-40 flex justify-end" role="dialog" aria-modal="true" aria-label="Ticket">
+    @if (selectedIssue(); as tk) {
+      <div class="lg:hidden fixed inset-0 z-40 flex justify-end" role="dialog" aria-modal="true" aria-label="Issue">
         <div class="sy-backdrop absolute inset-0" (click)="clear()"></div>
         <div class="sy-drawer-bottom relative z-10 w-full max-w-[440px] h-full bg-[var(--sy-bg-chrome)] flex flex-col">
-          <sy-ticket-panel class="flex-1" [ticket]="tk" />
+          <sy-issue-panel class="flex-1" [issue]="tk" />
         </div>
       </div>
     } @else if (selectedWork(); as it) {
@@ -276,7 +276,7 @@ const LANE_KEY = 'syre.plan.lanes';
     }
 
     @if (creating()) {
-      <sy-new-ticket-dialog (closed)="creating.set(false)" />
+      <sy-new-issue-dialog (closed)="creating.set(false)" />
     }
   `,
   styles: `
@@ -356,7 +356,7 @@ export class PlanViewComponent {
     const names = this.discovery.proposals().map((p) => p.suggested_name || p.key);
     return names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} +${names.length - 3} more`;
   });
-  readonly tickets = inject(TicketStore);
+  readonly issues = inject(IssueStore);
   private readonly router = inject(Router);
   readonly labels = COLUMN_LABELS;
 
@@ -366,13 +366,13 @@ export class PlanViewComponent {
   readonly showBacklog = signal(false);
   readonly showClosed = signal(false);
   readonly creating = signal(false);
-  readonly laneBy = computed(() => this.laneChoice() ?? defaultLaneBy(this.tickets.tickets()));
+  readonly laneBy = computed(() => this.laneChoice() ?? defaultLaneBy(this.issues.issues()));
 
   readonly board = computed(() =>
-    buildTicketBoard({
-      tickets: this.tickets.tickets(),
-      edges: this.tickets.edges(),
-      digests: this.tickets.digests(),
+    buildIssueBoard({
+      issues: this.issues.issues(),
+      edges: this.issues.edges(),
+      digests: this.issues.digests(),
       projects: this.fleet.projects(),
       workers: this.fleet.workersById(),
       tasks: this.fleet.tasks(),
@@ -384,21 +384,21 @@ export class PlanViewComponent {
     }),
   );
 
-  readonly selectedTicket = computed(() => {
+  readonly selectedIssue = computed(() => {
     const sid = this.sid();
     if (!sid) return null;
-    const tk = this.tickets.bySid(sid);
+    const tk = this.issues.bySid(sid);
     return tk ?? null;
   });
   readonly selectedWork = computed(() => {
-    if (this.selectedTicket()) return null;
+    if (this.selectedIssue()) return null;
     const sid = this.sid();
     return sid ? (this.work.bySid(sid) ?? null) : null;
   });
   readonly missingSid = computed(() => {
     const sid = this.sid();
-    if (!sid || this.selectedTicket() || this.selectedWork()) return '';
-    if (!this.ui.workLoaded() || !this.tickets.loaded()) return '';
+    if (!sid || this.selectedIssue() || this.selectedWork()) return '';
+    if (!this.ui.workLoaded() || !this.issues.loaded()) return '';
     return sid;
   });
 
@@ -452,7 +452,7 @@ export class PlanViewComponent {
 
   /** New task: the project the board is showing (docs/design/work-context.md). */
   newTaskContext(): EntryContext {
-    return boardContext(this.selectedTicket());
+    return boardContext(this.selectedIssue());
   }
 
   countOf(c: BoardColumn): number {
@@ -481,7 +481,7 @@ export class PlanViewComponent {
   }
 
   selectCard(card: BoardCard): void {
-    if (card.kind !== 'ticket' && card.work) {
+    if (card.kind !== 'issue' && card.work) {
       const it = card.work;
       const e = (it.column === 'awaiting_decision' || it.column === 'review') && (it.column as WorkColumn) ? this.decisions.entryFor(it.id) : undefined;
       if (e) {

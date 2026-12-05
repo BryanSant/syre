@@ -115,7 +115,7 @@ type BacklogProjectRow struct {
 	Repos     []string `json:"repos,omitempty"`
 }
 
-type BacklogTicketRow struct {
+type BacklogIssueRow struct {
 	SID      string   `json:"sid"`
 	ID       string   `json:"id"`
 	Project  string   `json:"project,omitempty"`
@@ -140,7 +140,7 @@ type BacklogTaskRow struct {
 
 type BacklogResult struct {
 	Projects []BacklogProjectRow `json:"projects,omitempty"`
-	Tickets  []BacklogTicketRow  `json:"tickets"`
+	Issues   []BacklogIssueRow   `json:"issues"`
 	Tasks    []BacklogTaskRow    `json:"tasks,omitempty"`
 }
 
@@ -150,32 +150,32 @@ type ManageWorkInput struct {
 }
 
 type WorkItemInput struct {
-	ID            string             `json:"id,omitempty"`
-	Project       string             `json:"project,omitempty"`
-	ProjectID     string             `json:"project_id,omitempty"`
-	Parent        string             `json:"parent,omitempty"`
-	Kind          string             `json:"kind,omitempty"`
-	Title         string             `json:"title,omitempty"`
-	Body          string             `json:"body,omitempty"`
-	Status        string             `json:"status,omitempty"`
-	Priority      string             `json:"priority,omitempty"`
-	Acceptance    []string           `json:"acceptance,omitempty"`
-	Labels        []string           `json:"labels,omitempty"`
-	BlockedBy     []string           `json:"blocked_by,omitempty"`
-	Repos         []string           `json:"repos,omitempty"`
-	VerifyCmd     string             `json:"verify_cmd,omitempty"`
-	Hints         *store.TicketHints `json:"hints,omitempty"`
-	Note          string             `json:"note,omitempty"`
-	Agent         string             `json:"agent,omitempty"`
-	Model         string             `json:"model,omitempty"`
-	Machine       string             `json:"machine,omitempty"`
-	Machines      []string           `json:"machines,omitempty"`
-	Repo          string             `json:"repo,omitempty"`
-	Prompt        string             `json:"prompt,omitempty"`
-	Mode          string             `json:"mode,omitempty"`
-	RemoteURL     string             `json:"remote_url,omitempty"`
-	DefaultBranch string             `json:"default_branch,omitempty"`
-	DeliveryMode  string             `json:"delivery_mode,omitempty"`
+	ID            string            `json:"id,omitempty"`
+	Project       string            `json:"project,omitempty"`
+	ProjectID     string            `json:"project_id,omitempty"`
+	Parent        string            `json:"parent,omitempty"`
+	Kind          string            `json:"kind,omitempty"`
+	Title         string            `json:"title,omitempty"`
+	Body          string            `json:"body,omitempty"`
+	Status        string            `json:"status,omitempty"`
+	Priority      string            `json:"priority,omitempty"`
+	Acceptance    []string          `json:"acceptance,omitempty"`
+	Labels        []string          `json:"labels,omitempty"`
+	BlockedBy     []string          `json:"blocked_by,omitempty"`
+	Repos         []string          `json:"repos,omitempty"`
+	VerifyCmd     string            `json:"verify_cmd,omitempty"`
+	Hints         *store.IssueHints `json:"hints,omitempty"`
+	Note          string            `json:"note,omitempty"`
+	Agent         string            `json:"agent,omitempty"`
+	Model         string            `json:"model,omitempty"`
+	Machine       string            `json:"machine,omitempty"`
+	Machines      []string          `json:"machines,omitempty"`
+	Repo          string            `json:"repo,omitempty"`
+	Prompt        string            `json:"prompt,omitempty"`
+	Mode          string            `json:"mode,omitempty"`
+	RemoteURL     string            `json:"remote_url,omitempty"`
+	DefaultBranch string            `json:"default_branch,omitempty"`
+	DeliveryMode  string            `json:"delivery_mode,omitempty"`
 	// WorkKey and Requirements apply to dispatch (Kind is then the kind of work).
 	WorkKey      string            `json:"work_key,omitempty"`
 	Requirements *WorkRequirements `json:"requirements,omitempty"`
@@ -184,7 +184,7 @@ type WorkItemInput struct {
 // applyWorkItemHints merges item.Hints and top-level Agent/Model/Machine convenience
 // fields into dst. If top-level Agent changes the agent without a new Model, any
 // stale model hint from the previous agent is cleared.
-func applyWorkItemHints(dst *store.TicketHints, item WorkItemInput) {
+func applyWorkItemHints(dst *store.IssueHints, item WorkItemInput) {
 	prevAgent := dst.Agent
 	if item.Hints != nil {
 		*dst = *item.Hints
@@ -303,14 +303,14 @@ var (
 						"acceptance":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 						"labels":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 						"blocked_by":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-						"repos":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create/update: the ticket's repo bindings"},
+						"repos":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create/update: the issue's repo bindings"},
 						"verify_cmd":     map[string]any{"type": "string"},
 						"hints":          map[string]any{"type": "object"},
 						"note":           map[string]any{"type": "string"},
 						"agent":          map[string]any{"type": "string"},
 						"model":          map[string]any{"type": "string"},
 						"machine":        map[string]any{"type": "string"},
-						"repo":           map[string]any{"type": "string", "description": "dispatch/explain/add_repo only (tickets use repos)"},
+						"repo":           map[string]any{"type": "string", "description": "dispatch/explain/add_repo only (issues use repos)"},
 						"prompt":         map[string]any{"type": "string"},
 						"mode":           map[string]any{"type": "string", "enum": []any{"oneshot", "interactive"}, "description": "dispatch: oneshot (default) runs the prompt to completion, as an agent chat where the machine runs the agent as one; interactive opens a steerable session of the agent that stays open until it exits"},
 						"remote_url":     map[string]any{"type": "string"},
@@ -328,7 +328,7 @@ var (
 	controlSchema = map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"scope":   map[string]any{"type": "string", "enum": []any{"ticket", "session", "machine", "project", "fleet"}},
+			"scope":   map[string]any{"type": "string", "enum": []any{"issue", "session", "machine", "project", "fleet"}},
 			"target":  map[string]any{"type": "string"},
 			"action":  map[string]any{"type": "string", "enum": []any{"pause", "resume", "stop", "drain", "undrain", "suspend", "veto", "autopilot_play", "autopilot_pause"}},
 			"reason":  map[string]any{"type": "string"},
@@ -340,7 +340,7 @@ var (
 	replySchema = map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"target":  map[string]any{"type": "string", "description": "Task, chat, ticket, or delegated question id/sid"},
+			"target":  map[string]any{"type": "string", "description": "Task, chat, issue, or delegated question id/sid"},
 			"message": map[string]any{"type": "string"},
 			"resume":  map[string]any{"type": "boolean"},
 		},
@@ -404,9 +404,9 @@ var (
 
 const (
 	fleetStatusDesc     = "Fleet summary grouped by capability (default) with directives and holds; per-machine facts, headroom, policy (read-only) and current load (per session, agent vs other, user idle) when detail=machines or machine is set; load history of a session or machine with detail=history."
-	backlogDesc         = "Compact table of projects/repos, tickets (sid, title, status, lease, blockers), and ad-hoc tasks."
-	manageWorkDesc      = "Batch create/update/cancel/requeue tickets or tasks; dispatch tasks (kind, requirements); explain (dispatch dry run: where and why, nothing starts); migrate (id, machine, note: move a task and its work to that machine); create projects/repos; (un)label/(un)group machines (machine: a,b)."
-	controlDesc         = "Pause, resume, stop, drain, undrain, suspend, veto, or toggle autopilot at ticket, session, machine, project, or fleet scope. Resume/undrain require user confirmation."
+	backlogDesc         = "Compact table of projects/repos, issues (sid, title, status, lease, blockers), and ad-hoc tasks."
+	manageWorkDesc      = "Batch create/update/cancel/requeue issues or tasks; dispatch tasks (kind, requirements); explain (dispatch dry run: where and why, nothing starts); migrate (id, machine, note: move a task and its work to that machine); create projects/repos; (un)label/(un)group machines (machine: a,b)."
+	controlDesc         = "Pause, resume, stop, drain, undrain, suspend, veto, or toggle autopilot at issue, session, machine, project, or fleet scope. Resume/undrain require user confirmation."
 	replyDesc           = "Steer a running task/session or answer a delegated question (only via answer_question rules)."
 	memoryDesc          = "Save or recall concise fleet/project/session memory entries."
 	requestOverrideDesc = "Break glass: ask the user for a time-boxed exception to a limit, hold or machine policy rules (scope: machine_slots, hold, session, machine, policy). Returns at once; applies only once the user approves."
@@ -602,7 +602,7 @@ func (s *FleetService) Backlog(ctx context.Context, in BacklogInput) (BacklogRes
 			projID = resolveRef(ctx, s.store, ids.Project, ref)
 		}
 	}
-	parentID := resolveRef(ctx, s.store, ids.Ticket, strings.TrimSpace(in.Parent))
+	parentID := resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(in.Parent))
 
 	projects, _ := s.store.ListProjects(ctx)
 	projNames := map[string]string{}
@@ -614,7 +614,7 @@ func (s *FleetService) Backlog(ctx context.Context, in BacklogInput) (BacklogRes
 			}
 		}
 	}
-	out := BacklogResult{Tickets: []BacklogTicketRow{}}
+	out := BacklogResult{Issues: []BacklogIssueRow{}}
 	for _, p := range projects {
 		projNames[p.ID] = p.Name
 		if projID != "" && p.ID != projID {
@@ -628,7 +628,7 @@ func (s *FleetService) Backlog(ctx context.Context, in BacklogInput) (BacklogRes
 		})
 	}
 
-	tickets, err := s.store.ListTickets(ctx, store.TicketFilter{
+	issues, err := s.store.ListIssues(ctx, store.IssueFilter{
 		ProjectID: projID,
 		ParentID:  parentID,
 		Status:    strings.TrimSpace(in.Status),
@@ -637,20 +637,20 @@ func (s *FleetService) Backlog(ctx context.Context, in BacklogInput) (BacklogRes
 	if err != nil {
 		return BacklogResult{}, err
 	}
-	edges, _ := s.store.ListTicketEdgesByProject(ctx, projID)
-	ticketSIDByID := map[string]string{}
-	if allTickets, err := s.store.ListTickets(ctx, store.TicketFilter{ProjectID: projID, Limit: 500}); err == nil {
-		for _, tk := range allTickets {
-			ticketSIDByID[tk.ID] = tk.SID
+	edges, _ := s.store.ListIssueEdgesByProject(ctx, projID)
+	issueSIDByID := map[string]string{}
+	if allIssues, err := s.store.ListIssues(ctx, store.IssueFilter{ProjectID: projID, Limit: 500}); err == nil {
+		for _, tk := range allIssues {
+			issueSIDByID[tk.ID] = tk.SID
 		}
 	}
-	blockersByTicket := map[string][]string{}
+	blockersByIssue := map[string][]string{}
 	for _, e := range edges {
-		bRef := ticketSIDByID[e.BlockedByID]
+		bRef := issueSIDByID[e.BlockedByID]
 		if bRef == "" {
 			bRef = e.BlockedByID
 		}
-		blockersByTicket[e.TicketID] = append(blockersByTicket[e.TicketID], bRef)
+		blockersByIssue[e.IssueID] = append(blockersByIssue[e.IssueID], bRef)
 	}
 	workerNames := map[string]string{}
 	if workers, err := s.store.ListWorkers(ctx); err == nil {
@@ -659,17 +659,17 @@ func (s *FleetService) Backlog(ctx context.Context, in BacklogInput) (BacklogRes
 		}
 	}
 
-	for _, tk := range tickets {
-		row := BacklogTicketRow{
+	for _, tk := range issues {
+		row := BacklogIssueRow{
 			SID:      tk.SID,
 			ID:       tk.ID,
 			Project:  projNames[tk.ProjectID],
-			Parent:   ticketSIDByID[tk.ParentID],
+			Parent:   issueSIDByID[tk.ParentID],
 			Kind:     tk.Kind,
 			Title:    tk.Title,
 			Status:   tk.Status,
 			Priority: tk.Priority,
-			Blockers: blockersByTicket[tk.ID],
+			Blockers: blockersByIssue[tk.ID],
 		}
 		if tk.Lease != nil {
 			m := workerNames[tk.Lease.WorkerID]
@@ -688,17 +688,17 @@ func (s *FleetService) Backlog(ctx context.Context, in BacklogInput) (BacklogRes
 				row.Lease = m
 			}
 		}
-		out.Tickets = append(out.Tickets, row)
+		out.Issues = append(out.Issues, row)
 	}
 
-	// Include ad-hoc tasks (no ticket_id) when not filtering by a specific parent ticket.
+	// Include ad-hoc tasks (no issue_id) when not filtering by a specific parent issue.
 	if parentID == "" {
 		tasks, err := s.ListTasks(ctx, strings.TrimSpace(in.Status), "", limit)
 		if err == nil {
 			for _, t := range tasks {
 				raw, gErr := s.store.GetTask(ctx, t.TaskID)
 				if gErr == nil {
-					if raw.TicketID != "" {
+					if raw.IssueID != "" {
 						continue
 					}
 					if projID != "" && raw.ProjectID != projID {
@@ -760,7 +760,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 		return ManageWorkResult{}, errors.New("items must be non-empty")
 	}
 	out := ManageWorkResult{Action: action, Results: make([]any, 0, len(in.Items))}
-	// Track tickets created earlier in the same batch by title or SID so blocked_by can reference them.
+	// Track issues created earlier in the same batch by title or SID so blocked_by can reference them.
 	batchByRef := map[string]string{}
 
 	resolveBlocker := func(ref string) string {
@@ -768,7 +768,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 		if id, ok := batchByRef[ref]; ok {
 			return id
 		}
-		return resolveRef(ctx, s.store, ids.Ticket, ref)
+		return resolveRef(ctx, s.store, ids.Issue, ref)
 	}
 
 	resolveProjID := func(ref string) (string, error) {
@@ -783,7 +783,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 		return p.ID, nil
 	}
 
-	if err := checkTicketRepoField(action, in.Items); err != nil {
+	if err := checkIssueRepoField(action, in.Items); err != nil {
 		return out, err
 	}
 
@@ -804,9 +804,9 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 					acc = append(acc, store.AcceptanceItem{Text: line})
 				}
 			}
-			var hints store.TicketHints
+			var hints store.IssueHints
 			applyWorkItemHints(&hints, item)
-			tk, err := s.store.CreateTicket(ctx, store.Ticket{
+			tk, err := s.store.CreateIssue(ctx, store.Issue{
 				ProjectID:  projID,
 				ParentID:   parentID,
 				Kind:       item.Kind,
@@ -825,7 +825,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			batchByRef[tk.SID] = tk.ID
 			batchByRef[tk.Title] = tk.ID
 			for _, b := range item.BlockedBy {
-				if err := s.store.AddTicketEdge(ctx, tk.ID, resolveBlocker(b)); err != nil {
+				if err := s.store.AddIssueEdge(ctx, tk.ID, resolveBlocker(b)); err != nil {
 					return out, err
 				}
 			}
@@ -834,13 +834,13 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 				if err != nil {
 					return out, err
 				}
-				if err := s.store.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+				if err := s.store.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 					return out, err
 				}
 			}
-			s.hub.broadcastFleetUpdate("ticket", tk)
-			s.hub.pulseTicketDecompositionCheck(ctx, tk)
-			if tk.Status == store.TicketStatusReady {
+			s.hub.broadcastFleetUpdate("issue", tk)
+			s.hub.pulseIssueDecompositionCheck(ctx, tk)
+			if tk.Status == store.IssueStatusReady {
 				s.hub.kickScheduler()
 			}
 			out.Results = append(out.Results, map[string]any{"id": tk.ID, "sid": tk.SID, "title": tk.Title, "status": tk.Status})
@@ -848,11 +848,11 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 
 	case "update":
 		for _, item := range in.Items {
-			id := resolveRef(ctx, s.store, ids.Ticket, strings.TrimSpace(item.ID))
+			id := resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(item.ID))
 			if id == "" {
 				return out, errors.New("id is required for update")
 			}
-			tk, err := s.store.GetTicket(ctx, id)
+			tk, err := s.store.GetIssue(ctx, id)
 			if err != nil {
 				return out, err
 			}
@@ -899,12 +899,12 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 				}
 				tk.Acceptance = acc
 			}
-			updated, err := s.store.UpdateTicket(ctx, tk)
+			updated, err := s.store.UpdateIssue(ctx, tk)
 			if err != nil {
 				return out, err
 			}
 			for _, b := range item.BlockedBy {
-				if err := s.store.AddTicketEdge(ctx, updated.ID, resolveBlocker(b)); err != nil {
+				if err := s.store.AddIssueEdge(ctx, updated.ID, resolveBlocker(b)); err != nil {
 					return out, err
 				}
 			}
@@ -913,25 +913,25 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 				if err != nil {
 					return out, err
 				}
-				if err := s.store.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: updated.ID, RepoID: repo.ID}); err != nil {
+				if err := s.store.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: updated.ID, RepoID: repo.ID}); err != nil {
 					return out, err
 				}
 			}
-			s.hub.broadcastFleetUpdate("ticket", updated)
+			s.hub.broadcastFleetUpdate("issue", updated)
 			if updated.ProjectID != prevProjectID {
 				s.hub.broadcastMovedSubtree(ctx, updated)
 			}
 			if updated.Status != prevStatus {
 				switch updated.Status {
-				case store.TicketStatusReview, store.TicketStatusFailed, store.TicketStatusAwaitingDecision:
-					s.hub.pulseTicketTransition(ctx, updated, nil, nil, "")
-				case store.TicketStatusDone, store.TicketStatusCanceled:
-					s.hub.closeTicketChats(ctx, updated.ID)
+				case store.IssueStatusReview, store.IssueStatusFailed, store.IssueStatusAwaitingDecision:
+					s.hub.pulseIssueTransition(ctx, updated, nil, nil, "")
+				case store.IssueStatusDone, store.IssueStatusCanceled:
+					s.hub.closeIssueChats(ctx, updated.ID)
 					s.hub.checkProjectBoardIdle(ctx, updated.ProjectID)
 				}
 			}
-			s.hub.pulseTicketDecompositionCheck(ctx, updated)
-			if updated.Status == store.TicketStatusReady || updated.Status == store.TicketStatusDone || updated.Status == store.TicketStatusReview {
+			s.hub.pulseIssueDecompositionCheck(ctx, updated)
+			if updated.Status == store.IssueStatusReady || updated.Status == store.IssueStatusDone || updated.Status == store.IssueStatusReview {
 				s.hub.kickScheduler()
 			}
 			out.Results = append(out.Results, map[string]any{"id": updated.ID, "sid": updated.SID, "title": updated.Title, "status": updated.Status})
@@ -943,9 +943,9 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			if ref == "" {
 				return out, errors.New("id is required for cancel")
 			}
-			tkID := resolveRef(ctx, s.store, ids.Ticket, ref)
-			if _, err := s.store.GetTicket(ctx, tkID); err == nil {
-				updated, err := s.hub.CancelTicket(ctx, tkID, item.Note)
+			tkID := resolveRef(ctx, s.store, ids.Issue, ref)
+			if _, err := s.store.GetIssue(ctx, tkID); err == nil {
+				updated, err := s.hub.CancelIssue(ctx, tkID, item.Note)
 				if err != nil {
 					return out, err
 				}
@@ -1276,28 +1276,28 @@ func (s *FleetService) Control(ctx context.Context, in ControlInput, confirm con
 			return nil, fmt.Errorf("unsupported action %q for scope session", in.Action)
 		}
 
-	case "ticket":
+	case "issue":
 		if target == "" {
-			return nil, errors.New("target (ticket id or sid) is required for scope ticket")
+			return nil, errors.New("target (issue id or sid) is required for scope issue")
 		}
-		tkID := resolveRef(ctx, s.store, ids.Ticket, target)
-		tk, err := s.store.GetTicket(ctx, tkID)
+		tkID := resolveRef(ctx, s.store, ids.Issue, target)
+		tk, err := s.store.GetIssue(ctx, tkID)
 		if err != nil {
 			return nil, err
 		}
 		switch action {
 		case "stop":
-			return s.hub.CancelTicketWithGrace(ctx, tk.ID, in.Reason, in.GraceS)
+			return s.hub.CancelIssueWithGrace(ctx, tk.ID, in.Reason, in.GraceS)
 		case "pause", "suspend":
 			if tk.Lease == nil || tk.Lease.TaskID == "" {
-				return nil, fmt.Errorf("ticket %s has no running session to suspend", tk.SID)
+				return nil, fmt.Errorf("issue %s has no running session to suspend", tk.SID)
 			}
 			return s.hub.SuspendTask(ctx, tk.Lease.TaskID)
 		case "resume":
 			if tk.Lease == nil || tk.Lease.TaskID == "" {
-				return nil, fmt.Errorf("ticket %s has no suspended session to resume", tk.SID)
+				return nil, fmt.Errorf("issue %s has no suspended session to resume", tk.SID)
 			}
-			if err := needConfirm("Resume suspended ticket " + tk.SID + "?"); err != nil {
+			if err := needConfirm("Resume suspended issue " + tk.SID + "?"); err != nil {
 				return nil, err
 			}
 			return s.hub.ResumeTask(ctx, tk.Lease.TaskID)
@@ -1308,13 +1308,13 @@ func (s *FleetService) Control(ctx context.Context, in ControlInput, confirm con
 					return nil, err
 				}
 			}
-			return s.hub.CancelTicket(ctx, tk.ID, in.Reason)
+			return s.hub.CancelIssue(ctx, tk.ID, in.Reason)
 		default:
-			return nil, fmt.Errorf("unsupported action %q for scope ticket", in.Action)
+			return nil, fmt.Errorf("unsupported action %q for scope issue", in.Action)
 		}
 
 	default:
-		return nil, fmt.Errorf("invalid scope %q (want ticket, session, machine, project, or fleet)", in.Scope)
+		return nil, fmt.Errorf("invalid scope %q (want issue, session, machine, project, or fleet)", in.Scope)
 	}
 }
 
@@ -1334,19 +1334,19 @@ func (s *FleetService) Reply(ctx context.Context, in ReplyInput, confirm confirm
 		return s.replyToQuestion(ctx, q, msg)
 	}
 
-	// 2. Task target (direct or via ticket).
+	// 2. Task target (direct or via issue).
 	taskID := resolveRef(ctx, s.store, ids.Task, target)
 	if t, err := s.store.GetTask(ctx, taskID); err == nil {
 		return s.replyToTask(ctx, t, msg, in.Resume, confirm)
 	}
-	tkID := resolveRef(ctx, s.store, ids.Ticket, target)
-	if tk, err := s.store.GetTicket(ctx, tkID); err == nil {
+	tkID := resolveRef(ctx, s.store, ids.Issue, target)
+	if tk, err := s.store.GetIssue(ctx, tkID); err == nil {
 		if tk.Lease != nil && tk.Lease.TaskID != "" {
 			if t, tErr := s.store.GetTask(ctx, tk.Lease.TaskID); tErr == nil {
 				return s.replyToTask(ctx, t, msg, in.Resume, confirm)
 			}
 		}
-		return nil, fmt.Errorf("ticket %s has no active task to reply to", tk.SID)
+		return nil, fmt.Errorf("issue %s has no active task to reply to", tk.SID)
 	}
 
 	// 3. Chat target: check for pending question first, then resume if requested.
@@ -1556,19 +1556,19 @@ func (c *RemoteFleetClient) Backlog(ctx context.Context, in BacklogInput) (Backl
 		q.Set("limit", strconv.Itoa(in.Limit))
 	}
 	var resp struct {
-		Tickets []store.Ticket     `json:"tickets"`
-		Edges   []store.TicketEdge `json:"edges"`
+		Issues []store.Issue     `json:"issues"`
+		Edges  []store.IssueEdge `json:"edges"`
 	}
-	if err := c.doJSON(ctx, http.MethodGet, "/api/tickets?"+q.Encode(), nil, &resp); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, "/api/issues?"+q.Encode(), nil, &resp); err != nil {
 		return BacklogResult{}, err
 	}
 	blockers := map[string][]string{}
 	for _, e := range resp.Edges {
-		blockers[e.TicketID] = append(blockers[e.TicketID], e.BlockedByID)
+		blockers[e.IssueID] = append(blockers[e.IssueID], e.BlockedByID)
 	}
-	out := BacklogResult{Tickets: make([]BacklogTicketRow, 0, len(resp.Tickets))}
-	for _, tk := range resp.Tickets {
-		out.Tickets = append(out.Tickets, BacklogTicketRow{
+	out := BacklogResult{Issues: make([]BacklogIssueRow, 0, len(resp.Issues))}
+	for _, tk := range resp.Issues {
+		out.Issues = append(out.Issues, BacklogIssueRow{
 			SID: tk.SID, ID: tk.ID, Kind: tk.Kind, Title: tk.Title,
 			Status: tk.Status, Priority: tk.Priority, Blockers: blockers[tk.ID],
 		})
@@ -1587,14 +1587,14 @@ func (c *RemoteFleetClient) Backlog(ctx context.Context, in BacklogInput) (Backl
 func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) (ManageWorkResult, error) {
 	action := strings.ToLower(strings.TrimSpace(in.Action))
 	out := ManageWorkResult{Action: action, Results: make([]any, 0, len(in.Items))}
-	if err := checkTicketRepoField(action, in.Items); err != nil {
+	if err := checkIssueRepoField(action, in.Items); err != nil {
 		return out, err
 	}
 	for _, item := range in.Items {
 		switch action {
 		case "create":
-			var tk store.Ticket
-			if err := c.doJSON(ctx, http.MethodPost, "/api/tickets", map[string]any{
+			var tk store.Issue
+			if err := c.doJSON(ctx, http.MethodPost, "/api/issues", map[string]any{
 				"project_id": item.Project, "parent_id": item.Parent, "kind": item.Kind,
 				"title": item.Title, "body": item.Body, "priority": item.Priority,
 				"status": item.Status, "labels": item.Labels, "verify_cmd": item.VerifyCmd,
@@ -1603,8 +1603,8 @@ func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) 
 			}
 			out.Results = append(out.Results, tk)
 		case "update":
-			var tk store.Ticket
-			var h store.TicketHints
+			var tk store.Issue
+			var h store.IssueHints
 			if item.Hints != nil {
 				h = *item.Hints
 			}
@@ -1612,13 +1612,13 @@ func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) 
 				applyWorkItemHints(&h, item)
 				item.Hints = &h
 			}
-			if err := c.doJSON(ctx, http.MethodPatch, "/api/tickets/"+url.PathEscape(item.ID), item, &tk); err != nil {
+			if err := c.doJSON(ctx, http.MethodPatch, "/api/issues/"+url.PathEscape(item.ID), item, &tk); err != nil {
 				return out, err
 			}
 			out.Results = append(out.Results, tk)
 		case "cancel":
 			var res any
-			if err := c.doJSON(ctx, http.MethodPost, "/api/tickets/"+url.PathEscape(item.ID)+"/cancel", map[string]string{"note": item.Note}, &res); err != nil {
+			if err := c.doJSON(ctx, http.MethodPost, "/api/issues/"+url.PathEscape(item.ID)+"/cancel", map[string]string{"note": item.Note}, &res); err != nil {
 				ar, tErr := c.CancelTask(ctx, item.ID)
 				if tErr != nil {
 					return out, err
@@ -1641,7 +1641,7 @@ func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) 
 		case "dispatch", "explain":
 			req := DispatchRequest{
 				ProjectID:      item.Project,
-				TicketID:       item.ID,
+				IssueID:        item.ID,
 				Title:          item.Title,
 				Agent:          item.Agent,
 				Model:          item.Model,
@@ -1808,10 +1808,10 @@ func (c *RemoteFleetClient) Control(ctx context.Context, in ControlInput, confir
 			reason, note := splitVetoReason(in.Reason)
 			return c.VetoTask(ctx, VetoInput{TaskID: in.Target, Reason: reason, Note: note})
 		}
-	case "ticket":
+	case "issue":
 		if action == "stop" {
 			var res any
-			return res, c.doJSON(ctx, http.MethodPost, "/api/tickets/"+url.PathEscape(in.Target)+"/cancel", map[string]any{"note": in.Reason, "grace_s": in.GraceS}, &res)
+			return res, c.doJSON(ctx, http.MethodPost, "/api/issues/"+url.PathEscape(in.Target)+"/cancel", map[string]any{"note": in.Reason, "grace_s": in.GraceS}, &res)
 		}
 	}
 	return nil, fmt.Errorf("unsupported control scope=%q action=%q", in.Scope, in.Action)
@@ -1897,7 +1897,7 @@ func (c *RemoteFleetClient) Inspect(ctx context.Context, req InspectRequest) (In
 	}
 }
 
-// remoteInspect is GET /api/tickets/{target}/inspect (the target may be a ticket or a task).
+// remoteInspect is GET /api/issues/{target}/inspect (the target may be an issue or a task).
 func (c *RemoteFleetClient) remoteInspect(ctx context.Context, kind string, req InspectRequest) (InspectResult, error) {
 	q := url.Values{}
 	q.Set("kind", kind)
@@ -1914,7 +1914,7 @@ func (c *RemoteFleetClient) remoteInspect(ctx context.Context, kind string, req 
 		q.Set("offset", strconv.Itoa(req.Offset))
 	}
 	var res InspectResult
-	err := c.doJSON(ctx, http.MethodGet, "/api/tickets/"+url.PathEscape(req.Target)+"/inspect?"+q.Encode(), nil, &res)
+	err := c.doJSON(ctx, http.MethodGet, "/api/issues/"+url.PathEscape(req.Target)+"/inspect?"+q.Encode(), nil, &res)
 	return res, err
 }
 
@@ -2008,16 +2008,16 @@ func registerSurfaceToolsWithProfile(srv *mcp.Server, b SurfaceBackend, confirm 
 	}
 }
 
-// checkTicketRepoField refuses a ticket create or update that sets repo: tickets bind
+// checkIssueRepoField refuses an issue create or update that sets repo: issues bind
 // repos through repos (a list), and repo (dispatch, explain, add_repo) would otherwise
-// be dropped without a word, leaving the ticket unbound.
-func checkTicketRepoField(action string, items []WorkItemInput) error {
+// be dropped without a word, leaving the issue unbound.
+func checkIssueRepoField(action string, items []WorkItemInput) error {
 	if action != "create" && action != "update" {
 		return nil
 	}
 	for _, item := range items {
 		if strings.TrimSpace(item.Repo) != "" {
-			return fmt.Errorf("%w: %s takes repos (a list) for a ticket's repo bindings, not repo", store.ErrInvalidWork, action)
+			return fmt.Errorf("%w: %s takes repos (a list) for an issue's repo bindings, not repo", store.ErrInvalidWork, action)
 		}
 	}
 	return nil

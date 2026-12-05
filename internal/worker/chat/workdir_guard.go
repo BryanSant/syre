@@ -24,7 +24,7 @@ const (
 // used by ResolveSessionWorkspaceRoots to compute the safe Auto-mode boundary on
 // that host.
 type WorkspaceRootConfig struct {
-	// WorkdirRoot is the machine's managed ticket workdir base (e.g. ~/src).
+	// WorkdirRoot is the machine's managed issue workdir base (e.g. ~/src).
 	// Managed runs under <WorkdirRoot>/.syre/... allow WorkdirRoot.
 	WorkdirRoot string
 	// ConfiguredRoots are explicitly configured per-machine workspace roots
@@ -270,7 +270,7 @@ func ResolveSessionWorkspaceRoots(cwd string, worktrees []protocol.TaskWorktree,
 			return []string{wr}
 		}
 	}
-	// Also detect <base>/.syre/tickets/<sid> lexically if WorkdirRoot wasn't explicitly populated.
+	// Also detect <base>/.syre/issues/<sid> lexically if WorkdirRoot wasn't explicitly populated.
 	if base := managedSyreBaseDir(cleanCwd); base != "" && !isUnsafeWorkspaceRoot(base, home) {
 		return []string{base}
 	}
@@ -303,11 +303,11 @@ func ResolveSessionWorkspaceRoots(cwd string, worktrees []protocol.TaskWorktree,
 	return nil
 }
 
-// managedSyreBaseDir returns <base> when p sits inside <base>/.syre/tickets/...
+// managedSyreBaseDir returns <base> when p sits inside <base>/.syre/issues/...
 // (or <base>/.syre/clones/...), otherwise "".
 func managedSyreBaseDir(p string) string {
 	slash := filepath.ToSlash(filepath.Clean(p))
-	for _, marker := range []string{"/.syre/tickets/", "/.syre/clones/"} {
+	for _, marker := range []string{"/.syre/issues/", "/.syre/clones/"} {
 		if idx := strings.Index(strings.ToLower(slash), marker); idx > 0 {
 			return filepath.Clean(filepath.FromSlash(slash[:idx]))
 		}

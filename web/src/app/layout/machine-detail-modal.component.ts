@@ -19,7 +19,7 @@ import { LabelChipsComponent } from '../shared/machines/label-chips.component';
 import { MachinePolicyEditorComponent } from '../features/policy/machine-policy-editor.component';
 import { validateWorkspaceRoot } from '../features/policy/machine-policy';
 import { DisplayIdPipe } from '../shared/display-id.pipe';
-import { displayId } from '../core/models/ticket-label';
+import { displayId } from '../core/models/issue-label';
 
 @Component({
   selector: 'app-machine-detail-modal',

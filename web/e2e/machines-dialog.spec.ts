@@ -178,13 +178,13 @@ test.describe('Machines dialog and Orchestrator scope', () => {
       .toEqual({ kind: 'machine', id: env.workerId });
   });
 
-  test("a ticket's Run on is set in the new-ticket form and changed in its panel (SYR-0M4QQ)", async ({ page }) => {
+  test("an issue's Run on is set in the new-issue form and changed in its panel (SYR-0M4QQ)", async ({ page }) => {
     const env = loadEnv();
     await login(page, env, '/plan');
     await api(page, 'POST', `/api/workers/${env.workerId}/labels`, { label: 'Work' });
     const title = `Run on ${Date.now()}`;
-    await page.getByTestId('new-ticket').click();
-    const form = page.getByTestId('new-ticket-dialog');
+    await page.getByTestId('new-issue').click();
+    const form = page.getByTestId('new-issue-dialog');
     await expect(form.getByTestId('nt-project').locator('option').first()).toBeAttached();
     await form.getByTestId('nt-title').fill(title);
     const chip = form.getByTestId('nt-run-on').getByTestId('context-scope');
@@ -198,14 +198,14 @@ test.describe('Machines dialog and Orchestrator scope', () => {
     const card = page.getByTestId('work-board').locator('[data-card]').filter({ hasText: title });
     await expect(card).toBeVisible();
     const sid = (await card.getAttribute('data-card'))!;
-    await expect.poll(async () => (await api<{ scope: unknown }>(page, 'GET', `/api/tickets/${sid}/scope`)).scope).toEqual({ kind: 'label', label: 'Work' });
+    await expect.poll(async () => (await api<{ scope: unknown }>(page, 'GET', `/api/issues/${sid}/scope`)).scope).toEqual({ kind: 'label', label: 'Work' });
 
     await card.click();
-    const panelChip = page.locator('aside[aria-label="Review"]').getByTestId('ticket-run-on').getByTestId('context-scope');
+    const panelChip = page.locator('aside[aria-label="Review"]').getByTestId('issue-run-on').getByTestId('context-scope');
     await expect(panelChip).toHaveText(/Work/);
     await panelChip.click();
     await page.getByTestId('scope-all').click();
-    await expect.poll(async () => (await api<{ label: string }>(page, 'GET', `/api/tickets/${sid}/scope`)).label).toBe('All machines');
+    await expect.poll(async () => (await api<{ label: string }>(page, 'GET', `/api/issues/${sid}/scope`)).label).toBe('All machines');
   });
 
   test('Settings → Orchestrator → Runs on picks the machine; an Orchestrator chat says where it runs (SYR-CNMDK)', async ({ page }) => {

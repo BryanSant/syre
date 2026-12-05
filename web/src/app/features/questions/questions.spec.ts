@@ -5,8 +5,8 @@ import { ApiClientService } from '../../core/services/api-client.service';
 import {
   DEADLINE_ESCALATION_MS,
   DEFAULT_GRACE_WINDOW_MS,
-  extractTicketSids,
-  normalizeTicketRef,
+  extractIssueSids,
+  normalizeIssueRef,
   formatSince,
   graceCountdown,
   graceCountdownLabel,
@@ -19,8 +19,8 @@ import {
 } from '../../core/state/questions-logic';
 import { DecisionsStore, groupDecisionEntries } from '../../core/state/decisions.store';
 import { QuestionsStore } from '../../core/state/questions.store';
-import { TicketStore } from '../../core/state/ticket.store';
-import { Ticket } from '../../core/models/syre.models';
+import { IssueStore } from '../../core/state/issue.store';
+import { Issue } from '../../core/models/syre.models';
 import { PermissionCardComponent } from './permission-card.component';
 import { QuestionCardComponent } from './question-card.component';
 import { DecisionsDialogComponent } from '../decisions/decisions-dialog.component';
@@ -31,11 +31,11 @@ import { SideConversationComponent } from './side-conversation.component';
 
 const NOW = Date.parse('2026-11-23T12:00:00Z');
 
-/** Known tickets, so Syre issue IDs mentioned in question text group cards. */
-function seedTickets(...sids: string[]): void {
-  const tickets = TestBed.inject(TicketStore);
+/** Known issues, so Syre issue IDs mentioned in question text group cards. */
+function seedIssues(...sids: string[]): void {
+  const issues = TestBed.inject(IssueStore);
   for (const sid of sids) {
-    tickets.upsert({ id: `id-${sid}`, sid, slug: 'grouping', project_id: 'p1', kind: 'feature', title: sid, acceptance: [], labels: [], priority: 'P2', status: 'ready', created_at: '', updated_at: '' } as Ticket);
+    issues.upsert({ id: `id-${sid}`, sid, slug: 'grouping', project_id: 'p1', kind: 'feature', title: sid, acceptance: [], labels: [], priority: 'P2', status: 'ready', created_at: '', updated_at: '' } as Issue);
   }
 }
 
@@ -152,11 +152,11 @@ describe('questions logic', () => {
     ]);
   });
 
-  it('groups by ticket in queue order', () => {
+  it('groups by issue in queue order', () => {
     const sorted = [
-      q({ id: 'a', group_key: 'ticket:SYR-2Q0CH', group_label: 'SYR-2Q0CH Questions and steering' }),
+      q({ id: 'a', group_key: 'issue:SYR-2Q0CH', group_label: 'SYR-2Q0CH Questions and steering' }),
       q({ id: 'b', group_key: 'chat:c2', chat_title: 'Fix e2e' }),
-      q({ id: 'c', group_key: 'ticket:SYR-2Q0CH' }),
+      q({ id: 'c', group_key: 'issue:SYR-2Q0CH' }),
     ];
     const groups = groupQuestions(sorted);
     expect(groups.map((g) => [g.label, g.items.map((x) => x.id)])).toEqual([
@@ -286,7 +286,7 @@ describe('questions UI', () => {
   });
 
   it('card shows context, consequences and the recommendation, and answers with an option or free text', async () => {
-    store.apply(q({ id: 'a', context: 'SYR-2Q0CH needs a phone run', why_now: 'Closing waits on it', refs: [{ kind: 'ticket', ref: 'SYR-2Q0CH', title: 'Questions and steering', status: 'in_progress', excerpt: 'Clear questions', resolved: true }] }));
+    store.apply(q({ id: 'a', context: 'SYR-2Q0CH needs a phone run', why_now: 'Closing waits on it', refs: [{ kind: 'issue', ref: 'SYR-2Q0CH', title: 'Questions and steering', status: 'in_progress', excerpt: 'Clear questions', resolved: true }] }));
     const fixture = TestBed.createComponent(QuestionCardComponent);
     fixture.componentRef.setInput('question', store.question('a')!);
     await settle(fixture);
@@ -764,25 +764,25 @@ describe('questions UI', () => {
     expect(graceCountdownLabel(fallbackQ, { held: true, remainingSeconds: 540 })).toBe('Timer held · 9m left');
   });
 
-  it('groups open cards across sessions by shared group_key or referenced ticket SIDs, keeping single cards ungrouped', () => {
+  it('groups open cards across sessions by shared group_key or referenced issue SIDs, keeping single cards ungrouped', () => {
     const decisions = TestBed.inject(DecisionsStore);
     store.now.set(NOW);
     decisions.now.set(NOW);
 
     // Syre issue IDs in any case, bare or as the ID of an ID-slug reference; ka IDs as written.
-    // A word shaped like an issue ID ("inspect") counts only when it names a known ticket.
+    // A word shaped like an issue ID ("inspect") counts only when it names a known issue.
     const known = (sid: string) => sid === 'i8bygs' || sid === 'ih4xv9';
-    expect(extractTicketSids(['Inspect i8bygs and IH4XV9-epic-cleanup and SYR-2Q0CH; inspect it'], known)).toEqual(['i8bygs', 'ih4xv9', 'SYR-2Q0CH']);
-    expect(extractTicketSids(['Should I inspect the increase?'], known)).toEqual([]);
-    expect(normalizeTicketRef(' IH4XV9-epic-cleanup ')).toBe('ih4xv9');
-    expect(normalizeTicketRef('SYR-2Q0CH')).toBe('SYR-2Q0CH');
-    seedTickets('i8bygs', 'ih4xv9');
+    expect(extractIssueSids(['Inspect i8bygs and IH4XV9-epic-cleanup and SYR-2Q0CH; inspect it'], known)).toEqual(['i8bygs', 'ih4xv9', 'SYR-2Q0CH']);
+    expect(extractIssueSids(['Should I inspect the increase?'], known)).toEqual([]);
+    expect(normalizeIssueRef(' IH4XV9-epic-cleanup ')).toBe('ih4xv9');
+    expect(normalizeIssueRef('SYR-2Q0CH')).toBe('SYR-2Q0CH');
+    seedIssues('i8bygs', 'ih4xv9');
 
     // Two cards from different sessions sharing group_key
-    store.apply(q({ id: 'g1', chat_id: 'c1', blocks: ['i1', 'i2'], group_key: 'ticket:i8bygs', group_label: 'I8BYGS-grouping Grouping' }));
-    store.apply(q({ id: 'g2', chat_id: 'c2', impact: 'low', group_key: 'ticket:I8BYGS-grouping' }));
-    // Single card with its own ticket stays ungrouped
-    store.apply(q({ id: 'solo', chat_id: 'c3', blocks: ['i3'], group_key: 'ticket:is0101' }));
+    store.apply(q({ id: 'g1', chat_id: 'c1', blocks: ['i1', 'i2'], group_key: 'issue:i8bygs', group_label: 'I8BYGS-grouping Grouping' }));
+    store.apply(q({ id: 'g2', chat_id: 'c2', impact: 'low', group_key: 'issue:I8BYGS-grouping' }));
+    // Single card with its own issue stays ungrouped
+    store.apply(q({ id: 'solo', chat_id: 'c3', blocks: ['i3'], group_key: 'issue:is0101' }));
     // Two cards from different sessions with chat: group_keys that both mention ih4xv9 in text/refs
     store.apply(q({ id: 't1', chat_id: 'c4', impact: 'high', group_key: 'chat:c4', prompt: 'Should I move IH4XV9-epic-cleanup?' }));
     store.apply(
@@ -792,7 +792,7 @@ describe('questions UI', () => {
         impact: 'low',
         group_key: 'chat:c5',
         prompt: 'Ready to close?',
-        refs: [{ kind: 'ticket', ref: 'ih4xv9', title: 'Epic cleanup', resolved: true }],
+        refs: [{ kind: 'issue', ref: 'ih4xv9', title: 'Epic cleanup', resolved: true }],
       }),
     );
 
@@ -813,12 +813,12 @@ describe('questions UI', () => {
       expect(soloItem.entry.question?.id).toBe('solo');
     }
 
-    const ticketGroup = grouped[2];
-    expect(ticketGroup.kind).toBe('group');
-    if (ticketGroup.kind === 'group') {
-      expect(ticketGroup.label).toBe('IH4XV9 Epic cleanup');
-      expect(ticketGroup.sessionCount).toBe(2);
-      expect(ticketGroup.entries.map((e) => e.question?.id)).toEqual(['t1', 't2']);
+    const issueGroup = grouped[2];
+    expect(issueGroup.kind).toBe('group');
+    if (issueGroup.kind === 'group') {
+      expect(issueGroup.label).toBe('IH4XV9 Epic cleanup');
+      expect(issueGroup.sessionCount).toBe(2);
+      expect(issueGroup.entries.map((e) => e.question?.id)).toEqual(['t1', 't2']);
     }
 
     // Two unrelated cards in the same session with chat:c9 remain ungrouped
@@ -835,7 +835,7 @@ describe('questions UI', () => {
     decisions.now.set(NOW);
 
     // 1. Single card renders ungrouped (no group header/container)
-    store.apply(q({ id: 'only', chat_id: 'c1', group_key: 'ticket:i4ne11', prompt: 'Only question?' }));
+    store.apply(q({ id: 'only', chat_id: 'c1', group_key: 'issue:i4ne11', prompt: 'Only question?' }));
     const railFix = TestBed.createComponent(DecisionsRailComponent);
     await settle(railFix);
     const railRoot = railFix.nativeElement as HTMLElement;
@@ -843,7 +843,7 @@ describe('questions UI', () => {
     expect(railRoot.querySelectorAll('sy-decision-item').length).toBe(1);
 
     // 2. Two dismissible prose cards across sessions referencing i8bygs -> grouped with Dismiss all & Answer all
-    seedTickets('i8bygs');
+    seedIssues('i8bygs');
     store.apply(q({ id: 'p1', chat_id: 'c2', source: 'prose', prompt: 'Proceed with I8BYGS?', options: [], allow_text: true }));
     store.apply(q({ id: 'p2', chat_id: 'c3', source: 'prose', prompt: 'Also update docs for i8bygs-grouping?', options: [], allow_text: true }));
     await settle(railFix);
@@ -863,8 +863,8 @@ describe('questions UI', () => {
     expect(railRoot.querySelectorAll('[data-testid="decision-group"]').length).toBe(0);
 
     // 3. Two non-dismissible ask_user cards across sessions sharing group_key -> hides Dismiss all, Answer all answers both
-    store.apply(q({ id: 'a1', chat_id: 'c4', source: 'ask_user', group_key: 'ticket:ibx1k1', prompt: 'Ship v1?' }));
-    store.apply(q({ id: 'a2', chat_id: 'c5', source: 'ask_user', group_key: 'ticket:ibx1k1', prompt: 'Tag v1?' }));
+    store.apply(q({ id: 'a1', chat_id: 'c4', source: 'ask_user', group_key: 'issue:ibx1k1', prompt: 'Ship v1?' }));
+    store.apply(q({ id: 'a2', chat_id: 'c5', source: 'ask_user', group_key: 'issue:ibx1k1', prompt: 'Tag v1?' }));
     await settle(railFix);
 
     const groupItem = decisions.groupedEntries().find((it) => it.kind === 'group');

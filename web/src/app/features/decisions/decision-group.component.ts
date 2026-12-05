@@ -7,7 +7,7 @@ import { DecisionItemComponent } from './decision-item.component';
 
 /**
  * A compact cross-session group of 2+ open Decision cards that share a group_key or
- * referenced ticket SID, with bulk "Answer all" and "Dismiss all" actions.
+ * referenced issue SID, with bulk "Answer all" and "Dismiss all" actions.
  */
 @Component({
   selector: 'sy-decision-group',

@@ -98,13 +98,13 @@ type AgentSetupSpec struct {
 	ProfileID   string            `json:"profile_id,omitempty"`
 	ContentHash string            `json:"content_hash,omitempty"`
 	Profile     *AgentProfile     `json:"profile,omitempty"`
-	TicketTags  []string          `json:"ticket_tags,omitempty"`
+	IssueTags   []string          `json:"issue_tags,omitempty"`
 	MCPSecrets  map[string]string `json:"mcp_secrets,omitempty"` // "<server>:<envKey>" -> secret value (never logged)
 }
 
 // AgentSetupBinding records an agent_setup_mode / agent_profile_id binding for a scope.
 type AgentSetupBinding struct {
-	ScopeType string         `json:"scope_type"` // "global" | "machine" | "project" | "ticket"
+	ScopeType string         `json:"scope_type"` // "global" | "machine" | "project" | "issue"
 	ScopeID   string         `json:"scope_id"`
 	SetupMode AgentSetupMode `json:"setup_mode,omitempty"`
 	ProfileID string         `json:"profile_id,omitempty"`

@@ -7,22 +7,22 @@ import { QuestionsStore } from '../../core/state/questions.store';
 import { answerLabel, formatSince } from '../../core/state/questions-logic';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
 import { IconComponent } from '../../shared/icon.component';
-import { TicketIdComponent } from '../../shared/ticket-id.component';
-import { TicketStore } from '../../core/state/ticket.store';
+import { IssueIdComponent } from '../../shared/issue-id.component';
+import { IssueStore } from '../../core/state/issue.store';
 import { routeSid } from '../../core/routing/sid-links';
 
 export type DecisionStateFilter = 'all' | 'committed' | 'pending' | 'overridden';
 
 /**
  * Decisions / Autopilot Audit Log: shows every auto-decided or orchestrator-delegated
- * question with its prompt, chosen option/text, rationale, timestamp, session/ticket
+ * question with its prompt, chosen option/text, rationale, timestamp, session/issue
  * links, and a one-click "Override / Send Correction" action.
  */
 @Component({
   selector: 'sy-decisions-audit-log',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, DisplayIdPipe, IconComponent, TicketIdComponent],
+  imports: [FormsModule, DisplayIdPipe, IconComponent, IssueIdComponent],
   host: { class: 'flex flex-col min-h-0 h-full' },
   template: `
     <div class="shrink-0 flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-[var(--sy-hairline)] fs-11.5">
@@ -43,7 +43,7 @@ export type DecisionStateFilter = 'all' | 'committed' | 'pending' | 'overridden'
       <input
         type="search"
         class="sy-field sy-field-sm flex-1 min-w-[160px]"
-        placeholder="Filter prompt, answer, rationale, ticket…"
+        placeholder="Filter prompt, answer, rationale, issue…"
         aria-label="Filter decisions"
         data-testid="decisions-search"
         [ngModel]="search()"
@@ -150,15 +150,15 @@ export type DecisionStateFilter = 'all' | 'committed' | 'pending' | 'overridden'
                   }
                 </button>
               }
-              @if (ticketSid(q); as tsid) {
+              @if (issueSid(q); as tsid) {
                 <button
                   type="button"
                   class="sy-btn sy-btn-sm"
-                  data-testid="decision-ticket-link"
-                  (click)="openTicket(tsid)"
+                  data-testid="decision-issue-link"
+                  (click)="openIssue(tsid)"
                 >
                   <app-icon name="list-todo" [size]="11" />
-                  <sy-ticket-id [ticket]="tickets.bySid(tsid)" [label]="tickets.bySid(tsid) ? null : (tsid | displayId)" data-testid="decision-ticket-id" />
+                  <sy-issue-id [issue]="issues.bySid(tsid)" [label]="issues.bySid(tsid) ? null : (tsid | displayId)" data-testid="decision-issue-id" />
                 </button>
               }
               @if (q.project_name) {
@@ -231,10 +231,10 @@ export type DecisionStateFilter = 'all' | 'committed' | 'pending' | 'overridden'
 export class DecisionsAuditLogComponent implements OnInit {
   private readonly api = inject(ApiClientService);
   readonly questionsStore = inject(QuestionsStore);
-  readonly tickets = inject(TicketStore);
+  readonly issues = inject(IssueStore);
   private readonly router = inject(Router);
 
-  /** Emitted when the user follows a session or ticket link so a host modal can close. */
+  /** Emitted when the user follows a session or issue link so a host modal can close. */
   readonly navigated = output<void>();
 
   readonly items = signal<QuestionView[]>([]);
@@ -281,7 +281,7 @@ export class DecisionsAuditLogComponent implements OnInit {
         this.rationale(q),
         q.chat_sid,
         q.chat_title,
-        this.ticketSid(q),
+        this.issueSid(q),
         q.project_name,
         q.category,
       ]
@@ -375,9 +375,9 @@ export class DecisionsAuditLogComponent implements OnInit {
     return `${formatSince(iso)} ago`;
   }
 
-  ticketSid(q: QuestionView): string {
-    if (q.ticket_sid) return q.ticket_sid;
-    const ref = q.refs?.find((r) => r.kind === 'ticket');
+  issueSid(q: QuestionView): string {
+    if (q.issue_sid) return q.issue_sid;
+    const ref = q.refs?.find((r) => r.kind === 'issue');
     return ref?.ref || '';
   }
 
@@ -426,8 +426,8 @@ export class DecisionsAuditLogComponent implements OnInit {
     this.navigated.emit();
   }
 
-  openTicket(ticketSid: string): void {
-    void this.router.navigate(['/plan', this.tickets.bySid(ticketSid)?.sid ?? routeSid(ticketSid)]);
+  openIssue(issueSid: string): void {
+    void this.router.navigate(['/plan', this.issues.bySid(issueSid)?.sid ?? routeSid(issueSid)]);
     this.navigated.emit();
   }
 

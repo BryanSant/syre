@@ -242,7 +242,7 @@ const DEFAULT_QUESTION_SETTINGS: QuestionSettings = {
                     [checked]="epicAffinity()"
                     (change)="epicAffinity.set($any($event.target).checked)"
                   />
-                  <span>Epic machine affinity (keep sibling tickets on the same machine)</span>
+                  <span>Epic machine affinity (keep sibling issues on the same machine)</span>
                 </label>
               </div>
             </div>
@@ -400,7 +400,7 @@ const DEFAULT_QUESTION_SETTINGS: QuestionSettings = {
               Failure Recovery Ladders
             </legend>
             <p class="m-0 fs-11 text-[var(--sy-text-muted)]">
-              Ordered deterministic steps executed when a ticket run fails in each category.
+              Ordered deterministic steps executed when an issue run fails in each category.
             </p>
             <div class="space-y-2">
               @for (cat of recoveryCategories; track cat.id) {

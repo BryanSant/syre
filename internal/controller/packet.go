@@ -13,15 +13,15 @@ import (
 )
 
 // DispatchStandingInstruction is appended as one standing line after the compiled
-// dispatch packet when dispatching a ticket task.
-const DispatchStandingInstruction = "Work only in the repos listed. Use ticket_check as you complete acceptance items, ticket_followup for out-of-scope findings, ask_user when blocked."
+// dispatch packet when dispatching an issue task.
+const DispatchStandingInstruction = "Work only in the repos listed. Use issue_check as you complete acceptance items, issue_followup for out-of-scope findings, ask_user when blocked."
 
-// DefaultTicketTools is the agent-facing ticket tool set advertised in a dispatch packet.
-var DefaultTicketTools = []string{
-	"ticket_get",
-	"ticket_check",
-	"ticket_comment",
-	"ticket_followup",
+// DefaultIssueTools is the agent-facing issue tool set advertised in a dispatch packet.
+var DefaultIssueTools = []string{
+	"issue_get",
+	"issue_check",
+	"issue_comment",
+	"issue_followup",
 	"ask_user",
 }
 
@@ -29,7 +29,7 @@ var DefaultTicketTools = []string{
 type PacketOptions struct {
 	// WorkerID, when set, is used to resolve the worker's WorkdirRoot from its
 	// reported machine facts so repo paths are filled as
-	// <root>/.syre/tickets/<ticket sid>/<repo>.
+	// <root>/.syre/issues/<issue sid>/<repo>.
 	WorkerID string
 	// WorkdirRoot overrides the worker's reported WorkdirRoot when non-empty.
 	WorkdirRoot string
@@ -42,11 +42,11 @@ func FormatDispatchPrompt(pkt protocol.DispatchPacket) string {
 	return pkt.Text() + "\n\n" + DispatchStandingInstruction
 }
 
-// CompileDispatchPacket builds a protocol.DispatchPacket for ticketID from store state
+// CompileDispatchPacket builds a protocol.DispatchPacket for issueID from store state
 // (project, bound repos, unchecked acceptance items, done blocker interface digests,
 // verify command precedence, and tool list).
-func (h *Hub) CompileDispatchPacket(ctx context.Context, ticketID string, opts PacketOptions) (protocol.DispatchPacket, error) {
-	tk, err := h.store.GetTicket(ctx, ticketID)
+func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts PacketOptions) (protocol.DispatchPacket, error) {
+	tk, err := h.store.GetIssue(ctx, issueID)
 	if err != nil {
 		return protocol.DispatchPacket{}, err
 	}
@@ -85,12 +85,12 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, ticketID string, opts P
 		workdirRoot = h.workerWorkdirRoot(ctx, workerID)
 	}
 
-	bindings, err := h.store.ListTicketRepoBindings(ctx, tk.ID)
+	bindings, err := h.store.ListIssueRepoBindings(ctx, tk.ID)
 	if err != nil {
 		return protocol.DispatchPacket{}, err
 	}
 	type boundRepo struct {
-		binding store.TicketRepoBinding
+		binding store.IssueRepoBinding
 		repo    store.Repo
 	}
 	bound := make([]boundRepo, 0, len(bindings))
@@ -118,7 +118,7 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, ticketID string, opts P
 		}
 		branch := strings.TrimSpace(br.binding.TargetBranch)
 		if branch == "" {
-			branch = h.ticketBranch(ctx, tk)
+			branch = h.issueBranch(ctx, tk)
 		}
 		repoPath := wtByRepo[br.repo.Name]
 		if repoPath == "" && workdirRoot != "" {
@@ -148,26 +148,26 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, ticketID string, opts P
 		}
 	}
 
-	// Contracts: for each blocked_by ticket that is done, pull interface from its latest task digest.
+	// Contracts: for each blocked_by issue that is done, pull interface from its latest task digest.
 	var contracts []string
-	if edges, err := h.store.ListTicketEdges(ctx, tk.ID); err == nil {
+	if edges, err := h.store.ListIssueEdges(ctx, tk.ID); err == nil {
 		for _, e := range edges {
-			blocker, bErr := h.store.GetTicket(ctx, e.BlockedByID)
-			if bErr != nil || blocker.Status != store.TicketStatusDone {
+			blocker, bErr := h.store.GetIssue(ctx, e.BlockedByID)
+			if bErr != nil || blocker.Status != store.IssueStatusDone {
 				continue
 			}
-			if iface := h.latestTicketInterfaceDigest(ctx, blocker.ID); iface != "" {
-				contracts = append(contracts, fmt.Sprintf("%s (done): %s", store.TicketRef(blocker), iface))
+			if iface := h.latestIssueInterfaceDigest(ctx, blocker.ID); iface != "" {
+				contracts = append(contracts, fmt.Sprintf("%s (done): %s", store.IssueRef(blocker), iface))
 			}
 		}
 	}
 
-	// Each binding verifies in its own worktree. A ticket-level command is one step:
-	// that worktree when the ticket has exactly one binding, otherwise the ticket root.
+	// Each binding verifies in its own worktree. An issue-level command is one step:
+	// that worktree when the issue has exactly one binding, otherwise the issue root.
 	verifyCmd := formatVerifyLine(resolveVerifySteps(tk.VerifyCmd, proj.VerifyCmd, verifyRepos))
 
 	return protocol.DispatchPacket{
-		TicketRef:    store.TicketRef(tk),
+		IssueRef:     store.IssueRef(tk),
 		Project:      strings.TrimSpace(proj.Name),
 		Repos:        repos,
 		Stacked:      stacked,
@@ -176,7 +176,7 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, ticketID string, opts P
 		Acceptance:   acceptance,
 		Contracts:    contracts,
 		Verify:       verifyCmd,
-		Tools:        append([]string(nil), DefaultTicketTools...),
+		Tools:        append([]string(nil), DefaultIssueTools...),
 	}, nil
 }
 
@@ -191,8 +191,8 @@ func (h *Hub) workerWorkdirRoot(ctx context.Context, workerID string) string {
 	return ""
 }
 
-func (h *Hub) latestTicketInterfaceDigest(ctx context.Context, ticketID string) string {
-	tasks, err := h.store.ListTasksByTicket(ctx, ticketID)
+func (h *Hub) latestIssueInterfaceDigest(ctx context.Context, issueID string) string {
+	tasks, err := h.store.ListTasksByIssue(ctx, issueID)
 	if err != nil {
 		return ""
 	}
@@ -255,19 +255,19 @@ type verifyRepo struct {
 	Cmd  string
 }
 
-// resolveVerifySteps chooses the commands syred runs for a ticket.
-// A non-empty ticket command is a single step: the one binding's worktree when the
-// ticket has exactly one repo, otherwise the ticket workdir (empty RepoName).
-// With no ticket command, each repo runs its verify_cmd, or the project command when
+// resolveVerifySteps chooses the commands syred runs for an issue.
+// A non-empty issue command is a single step: the one binding's worktree when the
+// issue has exactly one repo, otherwise the issue workdir (empty RepoName).
+// With no issue command, each repo runs its verify_cmd, or the project command when
 // the repo has none. Empty commands are skipped. repos is already sorted by name.
-func resolveVerifySteps(ticketCmd, projectCmd string, repos []verifyRepo) []protocol.AgentChatVerify {
-	ticketCmd = singleLine(ticketCmd)
+func resolveVerifySteps(issueCmd, projectCmd string, repos []verifyRepo) []protocol.AgentChatVerify {
+	issueCmd = singleLine(issueCmd)
 	projectCmd = singleLine(projectCmd)
-	if ticketCmd != "" {
+	if issueCmd != "" {
 		if len(repos) == 1 {
-			return []protocol.AgentChatVerify{{RepoName: repos[0].Name, Cmd: ticketCmd}}
+			return []protocol.AgentChatVerify{{RepoName: repos[0].Name, Cmd: issueCmd}}
 		}
-		return []protocol.AgentChatVerify{{Cmd: ticketCmd}}
+		return []protocol.AgentChatVerify{{Cmd: issueCmd}}
 	}
 	var steps []protocol.AgentChatVerify
 	for _, r := range repos {
@@ -283,7 +283,7 @@ func resolveVerifySteps(ticketCmd, projectCmd string, repos []verifyRepo) []prot
 	return steps
 }
 
-// formatVerifyLine is the packet's verify line. A ticket-root command stays bare.
+// formatVerifyLine is the packet's verify line. An issue-root command stays bare.
 // Every other step is "repo: cmd", joined with "; ".
 func formatVerifyLine(steps []protocol.AgentChatVerify) string {
 	if len(steps) == 0 {
@@ -303,18 +303,18 @@ func formatVerifyLine(steps []protocol.AgentChatVerify) string {
 	return strings.Join(parts, "; ")
 }
 
-// ticketVerifies resolves the verification steps for ticketID. The packet line and
+// issueVerifies resolves the verification steps for issueID. The packet line and
 // the commands syred runs come from the same steps.
-func (h *Hub) ticketVerifies(ctx context.Context, ticketID string) []protocol.AgentChatVerify {
-	if ticketID == "" {
+func (h *Hub) issueVerifies(ctx context.Context, issueID string) []protocol.AgentChatVerify {
+	if issueID == "" {
 		return nil
 	}
-	tk, err := h.store.GetTicket(ctx, ticketID)
+	tk, err := h.store.GetIssue(ctx, issueID)
 	if err != nil {
 		return nil
 	}
 	var repos []verifyRepo
-	if bindings, err := h.store.ListTicketRepoBindings(ctx, tk.ID); err == nil && len(bindings) > 0 {
+	if bindings, err := h.store.ListIssueRepoBindings(ctx, tk.ID); err == nil && len(bindings) > 0 {
 		loaded := make([]store.Repo, 0, len(bindings))
 		for _, b := range bindings {
 			if r, rErr := h.store.GetRepo(ctx, b.RepoID); rErr == nil {
@@ -344,11 +344,11 @@ func singleLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-func joinWorktreePath(root, ticketSID, repoName string) string {
+func joinWorktreePath(root, issueSID, repoName string) string {
 	sep := "/"
 	if strings.Contains(root, `\`) {
 		sep = `\`
 	}
 	root = strings.TrimRight(root, `/\`)
-	return root + sep + gitutil.MetaDir + sep + gitutil.TicketsDir + sep + ticketSID + sep + repoName
+	return root + sep + gitutil.MetaDir + sep + gitutil.IssuesDir + sep + issueSID + sep + repoName
 }

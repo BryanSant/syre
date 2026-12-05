@@ -30,7 +30,7 @@ func (h *Hub) beginAttempt(ctx context.Context, a store.Attempt) int {
 	}
 	row, err := h.store.UpsertAttempt(ctx, a)
 	if err != nil {
-		h.logger.Warn("begin attempt failed", "task_id", a.TaskID, "ticket_id", a.TicketID, "err", err)
+		h.logger.Warn("begin attempt failed", "task_id", a.TaskID, "issue_id", a.IssueID, "err", err)
 		if a.Attempt > 0 {
 			return a.Attempt
 		}
@@ -40,14 +40,14 @@ func (h *Hub) beginAttempt(ctx context.Context, a store.Attempt) int {
 }
 
 // abandonAttempt closes an open row when the turn could not be sent.
-func (h *Hub) abandonAttempt(ctx context.Context, ticketID, taskID string, n int) {
+func (h *Hub) abandonAttempt(ctx context.Context, issueID, taskID string, n int) {
 	if strings.TrimSpace(taskID) == "" || n < 1 {
 		return
 	}
 	code := 1
 	now := time.Now().UTC()
 	if _, err := h.store.UpsertAttempt(ctx, store.Attempt{
-		TicketID:        ticketID,
+		IssueID:         issueID,
 		TaskID:          taskID,
 		Attempt:         n,
 		Status:          store.AttemptFailed,
@@ -59,9 +59,9 @@ func (h *Hub) abandonAttempt(ctx context.Context, ticketID, taskID string, n int
 	}
 }
 
-// finishTicketAttempt writes the outcome of one ticket-chat attempt.
-// attemptN 0 uses the digest's attempt, or the ticket's current attempt.
-func (h *Hub) finishTicketAttempt(ctx context.Context, tk store.Ticket, cs store.ChatSession, task *store.Task, dig *protocol.RunDigest, status, category string, exitCode *int, attemptN int) {
+// finishIssueAttempt writes the outcome of one issue-chat attempt.
+// attemptN 0 uses the digest's attempt, or the issue's current attempt.
+func (h *Hub) finishIssueAttempt(ctx context.Context, tk store.Issue, cs store.ChatSession, task *store.Task, dig *protocol.RunDigest, status, category string, exitCode *int, attemptN int) {
 	if task == nil || task.ID == "" {
 		return
 	}
@@ -70,9 +70,9 @@ func (h *Hub) finishTicketAttempt(ctx context.Context, tk store.Ticket, cs store
 	}
 	n := attemptN
 	if n < 1 {
-		// The ticket counter is the attempt identity. A follow-up turn in the same
+		// The issue counter is the attempt identity. A follow-up turn in the same
 		// chat bumps the worker's turn count without starting a new attempt row;
-		// only self-repair and requeue advance tickets.attempt.
+		// only self-repair and requeue advance issues.attempt.
 		n = max(tk.Attempt, 1)
 	}
 	if category == "" && (status == store.AttemptFailed || status == store.AttemptCanceled) && dig != nil && dig.Failure != nil {
@@ -98,7 +98,7 @@ func (h *Hub) finishTicketAttempt(ctx context.Context, tk store.Ticket, cs store
 	}
 	inTok, outTok, cost := h.attemptUsage(ctx, cs.ID, since)
 	a := store.Attempt{
-		TicketID:        tk.ID,
+		IssueID:         tk.ID,
 		TaskID:          task.ID,
 		ChatID:          cs.ID,
 		Attempt:         n,
@@ -146,7 +146,7 @@ func (h *Hub) finishTicketAttempt(ctx context.Context, tk store.Ticket, cs store
 		a.EndedAt = &now
 	}
 	if _, err := h.store.UpsertAttempt(ctx, a); err != nil {
-		h.logger.Warn("record attempt failed", "ticket_id", tk.ID, "task_id", task.ID, "attempt", n, "err", err)
+		h.logger.Warn("record attempt failed", "issue_id", tk.ID, "task_id", task.ID, "attempt", n, "err", err)
 		return
 	}
 	if attemptTerminal(status) {
@@ -154,14 +154,14 @@ func (h *Hub) finishTicketAttempt(ctx context.Context, tk store.Ticket, cs store
 	}
 }
 
-// recordAdHocAttempt writes the outcome of a terminal task that is not a Syre ticket.
-// Ticket chats record their own rows from the chat event, so a later task.status
+// recordAdHocAttempt writes the outcome of a terminal task that is not a Syre issue.
+// Issue chats record their own rows from the chat event, so a later task.status
 // cannot overwrite review with completed.
 func (h *Hub) recordAdHocAttempt(ctx context.Context, task store.Task, workerID string, dig protocol.RunDigest, taskStatus string, exitCode *int) {
 	if task.ID == "" {
 		return
 	}
-	if h.taskIsSyreTicket(ctx, task.TicketID) {
+	if h.taskIsSyreIssue(ctx, task.IssueID) {
 		h.finishMigratedAttempt(ctx, task, workerID, dig, taskStatus, exitCode)
 		return
 	}
@@ -261,15 +261,15 @@ func adHocAttemptOutcome(dig protocol.RunDigest, taskStatus string) (string, str
 }
 
 // finishMigratedAttempt closes the attempt a migration opened for task (SYR-M7HZ5)
-// when the task ends: on a Syre ticket, whose chats record their own rows, and when a
+// when the task ends: on a Syre issue, whose chats record their own rows, and when a
 // task ends without a digest (stopped while it was being set up). Only a migration's
 // open row of this very task is written.
 func (h *Hub) finishMigratedAttempt(ctx context.Context, task store.Task, workerID string, dig protocol.RunDigest, taskStatus string, exitCode *int) {
-	ticketID := ""
-	if h.taskIsSyreTicket(ctx, task.TicketID) {
-		ticketID = task.TicketID
+	issueID := ""
+	if h.taskIsSyreIssue(ctx, task.IssueID) {
+		issueID = task.IssueID
 	}
-	rows, err := h.store.ListAttempts(ctx, ticketID, task.ID)
+	rows, err := h.store.ListAttempts(ctx, issueID, task.ID)
 	if err != nil {
 		return
 	}
@@ -279,7 +279,7 @@ func (h *Hub) finishMigratedAttempt(ctx context.Context, task store.Task, worker
 		}
 		status, cat := adHocAttemptOutcome(dig, taskStatus)
 		now := time.Now().UTC()
-		a := store.Attempt{TicketID: ticketID, TaskID: task.ID, Attempt: r.Attempt, WorkerID: workerID,
+		a := store.Attempt{IssueID: issueID, TaskID: task.ID, Attempt: r.Attempt, WorkerID: workerID,
 			Agent: dig.Agent, Model: dig.Model, Status: status, FailureCategory: cat, ExitCode: exitCode,
 			EndedAt: &now, GitJSON: attemptGitJSON(dig.Git)}
 		if dig.DurationS > 0 {
@@ -290,7 +290,7 @@ func (h *Hub) finishMigratedAttempt(ctx context.Context, task store.Task, worker
 			h.logger.Warn("record migrated attempt failed", "task_id", task.ID, "attempt", r.Attempt, "err", err)
 			return
 		}
-		h.attemptEnded(ctx, ticketID, task.ID, r.Attempt)
+		h.attemptEnded(ctx, issueID, task.ID, r.Attempt)
 		return
 	}
 }
@@ -298,18 +298,18 @@ func (h *Hub) finishMigratedAttempt(ctx context.Context, task store.Task, worker
 // markAttemptLost records the in-flight attempt as failed/lost.
 // n < 1 selects the open row, or the next number when the latest row already finished.
 // An empty task id is skipped so a lease with no task cannot fail the expire loop.
-func (h *Hub) markAttemptLost(ctx context.Context, ticketID, taskID, workerID string, n int) {
+func (h *Hub) markAttemptLost(ctx context.Context, issueID, taskID, workerID string, n int) {
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
 		return
 	}
 	if n < 1 {
-		n = h.lostAttemptNumber(ctx, ticketID, taskID)
+		n = h.lostAttemptNumber(ctx, issueID, taskID)
 	}
 	code := -1
 	now := time.Now().UTC()
 	if _, err := h.store.UpsertAttempt(ctx, store.Attempt{
-		TicketID:        strings.TrimSpace(ticketID),
+		IssueID:         strings.TrimSpace(issueID),
 		TaskID:          taskID,
 		Attempt:         n,
 		WorkerID:        workerID,
@@ -318,26 +318,26 @@ func (h *Hub) markAttemptLost(ctx context.Context, ticketID, taskID, workerID st
 		ExitCode:        &code,
 		EndedAt:         &now,
 	}); err != nil {
-		h.logger.Warn("record lost attempt failed", "ticket_id", ticketID, "task_id", taskID, "attempt", n, "err", err)
+		h.logger.Warn("record lost attempt failed", "issue_id", issueID, "task_id", taskID, "attempt", n, "err", err)
 		return
 	}
-	h.attemptEnded(ctx, strings.TrimSpace(ticketID), taskID, n)
+	h.attemptEnded(ctx, strings.TrimSpace(issueID), taskID, n)
 }
 
 // markTaskLostAttempt records an ad-hoc task's open attempt as lost.
-// Syre ticket tasks are owned by the lease expiry path.
+// Syre issue tasks are owned by the lease expiry path.
 func (h *Hub) markTaskLostAttempt(ctx context.Context, t store.Task) {
-	if t.ID == "" || h.taskIsSyreTicket(ctx, t.TicketID) {
+	if t.ID == "" || h.taskIsSyreIssue(ctx, t.IssueID) {
 		return
 	}
 	h.markAttemptLost(ctx, "", t.ID, t.WorkerID, 0)
 }
 
-func (h *Hub) taskIsSyreTicket(ctx context.Context, ticketID string) bool {
-	if strings.TrimSpace(ticketID) == "" {
+func (h *Hub) taskIsSyreIssue(ctx context.Context, issueID string) bool {
+	if strings.TrimSpace(issueID) == "" {
 		return false
 	}
-	_, err := h.store.GetTicket(ctx, ticketID)
+	_, err := h.store.GetIssue(ctx, issueID)
 	return err == nil
 }
 
@@ -379,13 +379,13 @@ func (h *Hub) adHocAttemptNumber(ctx context.Context, taskID string, digestAttem
 	return maxN
 }
 
-func (h *Hub) lostAttemptNumber(ctx context.Context, ticketID, taskID string) int {
+func (h *Hub) lostAttemptNumber(ctx context.Context, issueID, taskID string) int {
 	var (
 		rows []store.Attempt
 		err  error
 	)
-	if strings.TrimSpace(ticketID) != "" {
-		rows, err = h.store.ListAttempts(ctx, ticketID, "")
+	if strings.TrimSpace(issueID) != "" {
+		rows, err = h.store.ListAttempts(ctx, issueID, "")
 	} else {
 		rows, err = h.store.ListAttempts(ctx, "", taskID)
 	}
@@ -470,14 +470,14 @@ func attemptTerminal(status string) bool {
 }
 
 // attemptTable renders a capped attempts table for inspect(kind=digest).
-// Ticket rows are preferred so a requeue still shows the earlier attempts.
-func (s *FleetService) attemptTable(ctx context.Context, ticketID, taskID string) string {
+// Issue rows are preferred so a requeue still shows the earlier attempts.
+func (s *FleetService) attemptTable(ctx context.Context, issueID, taskID string) string {
 	var (
 		rows []store.Attempt
 		err  error
 	)
-	if ticketID != "" {
-		rows, err = s.store.ListAttempts(ctx, ticketID, "")
+	if issueID != "" {
+		rows, err = s.store.ListAttempts(ctx, issueID, "")
 	} else if taskID != "" {
 		rows, err = s.store.ListAttempts(ctx, "", taskID)
 	}

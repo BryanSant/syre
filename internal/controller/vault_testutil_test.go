@@ -163,7 +163,7 @@ func (th *testHub) putReading(t *testing.T, workerID string, p store.CredentialP
 // markChatCapable makes every subscription of agents (default: the mock engine's) read
 // as signed in with structured chat, and every fake worker that has those agents run
 // them as agent chats, now and for workers connected after, for tests whose work runs as
-// agent chats (ticket runs).
+// agent chats (issue runs).
 func (th *testHub) markChatCapable(t *testing.T, agents ...string) {
 	t.Helper()
 	if len(agents) == 0 {

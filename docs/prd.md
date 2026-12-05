@@ -23,7 +23,7 @@ Syre is a self-hosted control plane that answers those questions and acts on the
 
 1. **Total visibility.** Every agent session on every connected machine is known: who started it (Syre or the user directly), which agent and account, what it's doing, which processes belong to it, what resources it uses. Load that isn't agent work is known too, so it can't be blamed on an agent or ignored.
 2. **Intelligent scheduling.** Work goes to the machine best able to finish it. Hard requirements (OS, tools, SDKs, logins, hardware) are always honoured. Placement improves as Syre learns the size and shape of each kind of work, and work migrates to a better machine when it outgrows its current one.
-3. **Autonomous, token-efficient execution (Autopilot).** A backlog of tickets runs to completion with deterministic Go handling everything rule-based (queuing, leases, DAG unblocking, worktrees, verification, retries, timed policies) and models woken only for judgment (decomposition, ambiguity, policy translation). See [design/autopilot.md](design/autopilot.md).
+3. **Autonomous, token-efficient execution (Autopilot).** A backlog of issues runs to completion with deterministic Go handling everything rule-based (queuing, leases, DAG unblocking, worktrees, verification, retries, timed policies) and models woken only for judgment (decomposition, ambiguity, policy translation). See [design/autopilot.md](design/autopilot.md).
 
 Autopilot is built first because it creates the attempt history that placement learns from; visibility follows.
 
@@ -90,13 +90,13 @@ A *session* is one agent conversation or run. Every session has an origin: **man
 See [design/work.md](design/work.md) for the full schema and sync design.
 
 - **[have]** Tasks with agent, model, account, approval mode, effort, repo/worktree, prompt, and a selector (worker, name, host group, OS, virtualization, required tool versions, required auth, min RAM, min free disk, tags).
-- **[partial]** Read-only `ka` enrichment of ticket titles and acceptance items.
-- **[gap]** Hierarchy: `Project > Initiative > Epic > Ticket` following the `ka` data model (IDs, kinds, acceptance items, comments, questions). Rollups are computed, never stored. Ad-hoc tasks without a ticket remain allowed under a project.
-- **[gap]** Repo registry (per project, keyed by remote URL, with defaults for verify command, delivery mode and merge style) and per-ticket repo bindings (`1..n`), with one worktree provisioned per binding under a ticket workdir.
-- **[gap]** `blocked_by` DAG (cycles rejected) and ticket statuses (`backlog`, `ready`, `running`, `awaiting_decision`, `review`, `done`, `failed`, `canceled`). A ticket is dispatchable when `ready`, all blockers are `done` (or `review` under optimistic chaining), at least one repo binding exists, and no hold applies.
-- **[gap]** Atomic ticket leases (one ticket per lease, renewed on daemon heartbeat, orphan policy on expiry, attributed lease breaking by user or orchestrator).
+- **[partial]** Read-only `ka` enrichment of issue titles and acceptance items.
+- **[gap]** Hierarchy: `Project > Initiative > Epic > Issue` following the `ka` data model (IDs, kinds, acceptance items, comments, questions). Rollups are computed, never stored. Ad-hoc tasks without an issue remain allowed under a project.
+- **[gap]** Repo registry (per project, keyed by remote URL, with defaults for verify command, delivery mode and merge style) and per-issue repo bindings (`1..n`), with one worktree provisioned per binding under an issue workdir.
+- **[gap]** `blocked_by` DAG (cycles rejected) and issue statuses (`backlog`, `ready`, `running`, `awaiting_decision`, `review`, `done`, `failed`, `canceled`). An issue is dispatchable when `ready`, all blockers are `done` (or `review` under optimistic chaining), at least one repo binding exists, and no hold applies.
+- **[gap]** Atomic issue leases (one issue per lease, renewed on daemon heartbeat, orphan policy on expiry, attributed lease breaking by user or orchestrator).
 - **[gap]** Tracker sync adapters on a common interface: `ka` first (two-way via embedded `ka` library), then GitHub Projects, GitLab issues, Jira, Linear and Obsidian. Field ownership resolves conflicts; projects with no external tracker use Syre's tables directly.
-- **[gap]** *Work key*: a stable identity for "the same kind of work" across runs, derived from project + epic/ticket + repo + kind (e.g. `build`, `test`, `ml-train`, `review`). History, profiles and placement rules attach to work keys.
+- **[gap]** *Work key*: a stable identity for "the same kind of work" across runs, derived from project + epic/issue + repo + kind (e.g. `build`, `test`, `ml-train`, `review`). History, profiles and placement rules attach to work keys.
 - **[gap]** *Requirements* (hard): OS, architecture, tools and SDKs with versions, GPU, logins/accounts, minimum resources. Declared by the dispatcher or inherited from the work key's profile.
 - **[gap]** *Work profile* (learned): duration, peak memory, CPU-seconds, disk, success rate, common failure categories, per machine class. Starts unknown; updated from outcomes.
 - **[gap]** Outcome record per attempt (the attempts from [design/autopilot.md](design/autopilot.md)): machine, account, agent, model, queue wait, duration, exit, failure category (OOM, memory pressure shed, timeout, auth, usage limit, rate limit, disk full, missing tool, verify, agent error, canceled, lost), verify result, resource peaks, tokens and cost where known, git result.
@@ -122,7 +122,7 @@ See [design/work.md](design/work.md) for the full schema and sync design.
 ### 5.7 Policy and enforcement
 
 - **[partial]** Sandbox posture (refuses full-access modes), allowed workdir roots, per-task timeout, process-group / job-object cleanup.
-- **[have]** Resource guardrails for managed sessions ([design/guardrails.md](design/guardrails.md)): agent work may use the machine down to a survival reserve (5% of RAM, 96 MiB to 1.5 GiB); nothing is reserved or capped per session. Linux runs every session in a scope in one shared `syre-workers.slice` with a soft `MemoryHigh` (strict mode), swap cap and CPU weight; Windows gives every session a Job Object (kill-on-close, CPU weight, never a memory limit); macOS follows the kernel pressure level (background QoS on warn). A watchdog sheds the largest lowest-priority session (freeze, then kill) when memory runs short; the hub requeues the ticket without spending a retry and throttles the machine for 30 minutes. Mode per machine (`adaptive` in VMs and containers, judged against the container's own memory limit; `adaptive_strict` on bare metal; `passthrough` opt-in) is auto-detected, configurable, and settable with a `machine.guardrails` directive. Worker trees are deprioritised (nice, `oom_score_adj`, priority class) so syred and sshd stay responsive.
+- **[have]** Resource guardrails for managed sessions ([design/guardrails.md](design/guardrails.md)): agent work may use the machine down to a survival reserve (5% of RAM, 96 MiB to 1.5 GiB); nothing is reserved or capped per session. Linux runs every session in a scope in one shared `syre-workers.slice` with a soft `MemoryHigh` (strict mode), swap cap and CPU weight; Windows gives every session a Job Object (kill-on-close, CPU weight, never a memory limit); macOS follows the kernel pressure level (background QoS on warn). A watchdog sheds the largest lowest-priority session (freeze, then kill) when memory runs short; the hub requeues the issue without spending a retry and throttles the machine for 30 minutes. Mode per machine (`adaptive` in VMs and containers, judged against the container's own memory limit; `adaptive_strict` on bare metal; `passthrough` opt-in) is auto-detected, configurable, and settable with a `machine.guardrails` directive. Worker trees are deprioritised (nice, `oom_score_adj`, priority class) so syred and sshd stay responsive.
 - **[gap]** Operator policy per machine (and per machine class): max concurrent managed sessions, max load average, minimum free RAM and RAM reserved for the user (added on top of the survival reserve: they raise the guardrails' floor, never reserve cgroup memory), CPU reserved for the user, quiet hours, allowed work classes, role (§5.1). Enforced twice: by the hub at admission and by the daemon at start (the daemon refuses work that violates its policy even if the hub is wrong or bypassed).
 - **[gap]** Optional container tier (`hermetic_container`): rootless Podman per project for Linux workloads that need hard isolation or reproducible toolchains, with soft limits (memory reservation, swap cap, CPU shares) and shed as one session under pressure. Requires mounting the agent's login state; not available for agents whose logins live in a macOS keychain.
 - **[gap]** Observed sessions are never shed or capped; they're counted against headroom and as memory pressure instead.
@@ -156,8 +156,8 @@ Users mostly answer questions agents are unsure about, not do complex steering. 
 
 - **[have]** Per-chat elicitations (permission, question, auth) and `ask_user`; questions are also shown inline in the asking chat through the queue's card.
 - **[have]** Good questions at the source: `ask_user` requires context, why it's needed now, each option's consequence, and a rationale for any recommendation; under-specified questions are rejected back to the agent with what to add. Managed sessions get guidance on asking (one decision, say what you'd do and why, prefer yes/no with a recommendation).
-- **[have]** References in questions (tickets, PRs, files, Syre sids) are resolved into cards.
-- **[have]** Questions are persistent hub objects in one fleet-wide queue, sorted by blocking impact and grouped by ticket/task; a question stays open until answered (reloads, side conversations and timeouts don't dismiss it).
+- **[have]** References in questions (issues, PRs, files, Syre sids) are resolved into cards.
+- **[have]** Questions are persistent hub objects in one fleet-wide queue, sorted by blocking impact and grouped by issue/task; a question stays open until answered (reloads, side conversations and timeouts don't dismiss it).
 - **[have]** *Ask about this*: a side conversation attached to the question, with the original options pinned. It runs on a read-only fork of the asking agent (same conversation context; `claude --fork-session`, `codex fork`) so the original stays blocked and undisturbed, or on the orchestrator with a context pack when the agent can't fork. It can draft an answer. The answer reaches the agent with a short summary of the clarification.
 - **[have]** *Let the orchestrator decide* for low-stakes questions, with a reversible receipt of what it chose and why; optional per-category rules.
 - **[have]** The whole flow (queue, question, side conversation, answer) works on a phone.
@@ -167,12 +167,12 @@ Users mostly answer questions agents are unsure about, not do complex steering. 
 See [design/autopilot.md](design/autopilot.md).
 
 - **[have]** Pause everything stays the emergency control that also suspends running work, distinct from Autopilot Play/Pause.
-- **[gap]** Dispatch packet: hub compiles a compact ticket packet (target 150-300 tokens) with repos, objective, acceptance items, upstream contracts and verify command; workers read files themselves.
+- **[gap]** Dispatch packet: hub compiles a compact issue packet (target 150-300 tokens) with repos, objective, acceptance items, upstream contracts and verify command; workers read files themselves.
 - **[gap]** Post-run digest and artifacts: `syred` extracts a compact digest (target 100-250 tokens) with git summary, verify result, interface digest and followups; full diffs, logs and transcripts stay on the daemon and are fetched capped through `inspect`.
 - **[gap]** Verification gate and self-repair: `syred` runs `verify_cmd` on completion and feeds compact failure output back into the same worker session up to `retry_limit` at zero orchestrator token cost.
 - **[gap]** Cross-agent review: when `cross_review` is enabled, passing work is reviewed by a different agent or model against acceptance items; requested changes loop back to the author session.
 - **[gap]** Board pulse: debounced push to the orchestrator (and MCP notification/resource for external orchestrators) only on actionable transitions, replacing polling.
-- **[gap]** Play/Pause loop: per-project or global Autopilot dispatches ready tickets in priority order, batches `needs_decomposition` items to the orchestrator, triages followups (auto-creating in-scope tickets when `expand_scope` is on), and stops when the project is idle.
+- **[gap]** Play/Pause loop: per-project or global Autopilot dispatches ready issues in priority order, batches `needs_decomposition` items to the orchestrator, triages followups (auto-creating in-scope issues when `expand_scope` is on), and stops when the project is idle.
 - **[gap]** Policy directives: typed, timed, attributed directives (`machine.pause`, `machine.throttle`, `machine.drain`, `provider.disable`, `autopilot.pause`) with the tighten/loosen rule (`orchestrator_policy_writes`) and automatic `provider.disable` on daemon-reported usage limits.
 - **[gap]** Lean ~10-tool MCP surface with flat schemas replacing the 28-tool surface for both built-in and external orchestrators.
 - **[gap]** Token budgets enforced as CI tests (packet, digest, pulse, full tool schema, 20-machine `fleet_status`).
@@ -187,7 +187,7 @@ See [design/autopilot.md](design/autopilot.md).
 
 - **[have]** Fleet tree, chats with agents, terminal tabs, telemetry, usage footer, approval/model/effort pickers, first-run setup, mobile layout.
 - **[have]** Deep links using sids (`/<sid>` short links and `/<mode>/<sid>`).
-- **[gap]** Plan board on tickets with Play/Pause, directive badges on machines, and ticket detail with attempts and digests.
+- **[gap]** Plan board on issues with Play/Pause, directive badges on machines, and issue detail with attempts and digests.
 - **[gap]** Activity view of *all* sessions (managed and observed) per machine with their resource use, plus "other load".
 - **[gap]** Machine detail: capacity vs headroom, policy, guardrails (mode and reserve shown today), recent history.
 - **[gap]** Placement explanations on tasks; work-key profile and history pages; migration timeline.

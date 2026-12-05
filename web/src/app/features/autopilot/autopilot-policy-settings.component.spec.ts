@@ -147,9 +147,9 @@ describe('AutopilotPolicySettingsComponent', () => {
     const fixture = await render();
     const root = fixture.nativeElement as HTMLElement;
 
-    // Change dispatch_unit to ticket and add a step to verify recovery ladder
+    // Change dispatch_unit to issue and add a step to verify recovery ladder
     const unitSelect = root.querySelector<HTMLSelectElement>('[data-testid="policy-dispatch-unit"]')!;
-    unitSelect.value = 'ticket';
+    unitSelect.value = 'issue';
     unitSelect.dispatchEvent(new Event('change'));
 
     root.querySelector<HTMLButtonElement>('[data-testid="recovery-add-step-verify"]')!.click();
@@ -160,7 +160,7 @@ describe('AutopilotPolicySettingsComponent', () => {
 
     expect(putAutopilotPolicy).toHaveBeenCalledTimes(1);
     const [payload] = putAutopilotPolicy.mock.calls[0];
-    expect(payload.dispatch_unit).toBe('ticket');
+    expect(payload.dispatch_unit).toBe('issue');
     expect(payload.recovery_policy.ladders.verify.length).toBe(3);
   });
 

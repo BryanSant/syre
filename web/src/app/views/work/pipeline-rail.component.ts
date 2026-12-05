@@ -3,16 +3,16 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, injec
 import { FleetStore } from '../../core/state/fleet.store';
 import { ControlStore } from '../../core/state/control.store';
 import { DecisionsStore } from '../../core/state/decisions.store';
-import { TicketStore } from '../../core/state/ticket.store';
+import { IssueStore } from '../../core/state/issue.store';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { PipelineQueueItem } from '../../core/models/syre.models';
-import { LabeledTicket } from '../../core/models/ticket-label';
+import { LabeledIssue } from '../../core/models/issue-label';
 import { WorkItem, countWorkerSlots, startOfToday } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
 import { ActivitySpinnerComponent, LoadAvatarComponent } from '../../shared/activity-spinner.component';
 import { AGENT_MARKS } from '../../shared/agent-marks';
 import { IconComponent } from '../../shared/icon.component';
-import { TicketIdComponent } from '../../shared/ticket-id.component';
+import { IssueIdComponent } from '../../shared/issue-id.component';
 import { SyFlipGroupDirective } from '../../shared/motion/flip-group.directive';
 import { SyMotionReadyDirective } from '../../shared/motion/motion-ready.directive';
 import { TooltipDirective } from '../../shared/tooltip.directive';
@@ -48,7 +48,7 @@ function loadView(): PipelineView {
   selector: 'sy-pipeline-rail',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, TooltipDirective, IconComponent, TicketIdComponent, ActivitySpinnerComponent, LoadAvatarComponent, ContextMenuDirective, SyMotionReadyDirective, SyFlipGroupDirective, ScoreboardDialogComponent],
+  imports: [NgTemplateOutlet, TooltipDirective, IconComponent, IssueIdComponent, ActivitySpinnerComponent, LoadAvatarComponent, ContextMenuDirective, SyMotionReadyDirective, SyFlipGroupDirective, ScoreboardDialogComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
@@ -196,12 +196,12 @@ function loadView(): PipelineView {
 
             @if (upNextOpen()) {
               <ul id="sy-pl-upnext-list" class="m-0 mt-1 p-0 list-none flex flex-col gap-1" data-testid="up-next-list">
-                @for (item of upNext(); track item.ticket_id; let idx = $index) {
+                @for (item of upNext(); track item.issue_id; let idx = $index) {
                   @let placement = predictedPlacement(item);
                   @let wait = waitBadge(item);
-                  <li class="sy-pl-un-item" [class.sy-pl-un-held]="item.held" [attr.data-ticket-sid]="item.sid" data-testid="up-next-item">
+                  <li class="sy-pl-un-item" [class.sy-pl-un-held]="item.held" [attr.data-issue-sid]="item.sid" data-testid="up-next-item">
                     <div class="sy-pl-un-top">
-                      <sy-ticket-id class="sy-pl-un-sid" [ticket]="labeledTicket(item)" data-testid="up-next-sid" />
+                      <sy-issue-id class="sy-pl-un-sid" [issue]="labeledIssue(item)" data-testid="up-next-sid" />
                       <span class="sy-pl-un-prio font-mono-ide">{{ item.priority }}</span>
                       @if (item.requeued) {
                         <span class="sy-pl-un-pill sy-pl-un-pill-muted" data-testid="up-next-requeued">re-queued</span>
@@ -247,7 +247,7 @@ function loadView(): PipelineView {
                           class="sy-focusable sy-pl-un-btn sy-pl-un-btn-amber"
                           [disabled]="queueBusy()"
                           data-testid="up-next-resume"
-                          (click)="resumeTicket(item)"
+                          (click)="resumeIssue(item)"
                         >Resume</button>
                       } @else {
                         <button
@@ -255,19 +255,19 @@ function loadView(): PipelineView {
                           class="sy-focusable sy-pl-un-btn"
                           [disabled]="queueBusy()"
                           data-testid="up-next-hold"
-                          (click)="holdTicket(item)"
+                          (click)="holdIssue(item)"
                         >Hold</button>
                       }
                       <button
                         type="button"
                         class="sy-focusable sy-pl-un-btn"
-                        [class.sy-pl-un-btn-active]="steeringTicketId() === item.ticket_id"
+                        [class.sy-pl-un-btn-active]="steeringIssueId() === item.issue_id"
                         data-testid="up-next-steer"
                         (click)="toggleSteerForm(item)"
                       >Steer</button>
                     </div>
 
-                    @if (steeringTicketId() === item.ticket_id) {
+                    @if (steeringIssueId() === item.issue_id) {
                       <form class="sy-pl-un-form" data-testid="up-next-steer-form" (submit)="saveSteer(item, $event)">
                         <div class="sy-pl-un-grid">
                           <label class="sy-pl-un-field">
@@ -1001,18 +1001,18 @@ export class PipelineRailComponent {
   private readonly work = inject(WorkStore);
   readonly fleet = inject(FleetStore);
   private readonly decisions = inject(DecisionsStore);
-  private readonly tickets = inject(TicketStore);
+  private readonly issues = inject(IssueStore);
   private readonly control = inject(ControlStore);
   private readonly api = inject(ApiClientService);
   readonly colors = SPINNER_LABEL_COLORS;
   readonly words = SPINNER_WORDS;
   readonly categories = SCOREBOARD_CATEGORIES;
 
-  /** Ordered "Up next" ready/re-queued tickets with predicted placement (GET /api/pipeline/queue). */
+  /** Ordered "Up next" ready/re-queued issues with predicted placement (GET /api/pipeline/queue). */
   readonly upNext = signal<PipelineQueueItem[]>([]);
   readonly upNextOpen = signal(true);
   readonly queueBusy = signal(false);
-  readonly steeringTicketId = signal<string | null>(null);
+  readonly steeringIssueId = signal<string | null>(null);
   readonly steerAgent = signal('');
   readonly steerModel = signal('');
   readonly steerEffort = signal('');
@@ -1070,9 +1070,9 @@ export class PipelineRailComponent {
       const timer = setTimeout(() => this.now.set(Date.now()), delay);
       onCleanup(() => clearTimeout(timer));
     });
-    // Refresh the "Up next" conveyor-belt queue whenever tickets, holds, or workers change.
+    // Refresh the "Up next" conveyor-belt queue whenever issues, holds, or workers change.
     effect(() => {
-      this.tickets.tickets();
+      this.issues.issues();
       this.control.holds();
       this.fleet.workers();
       void this.refreshUpNext();
@@ -1088,8 +1088,8 @@ export class PipelineRailComponent {
     }
   }
 
-  /** An Up Next item as a ticket for <sy-ticket-id> (the shared <ID>-<slug> label). */
-  labeledTicket(item: PipelineQueueItem): LabeledTicket {
+  /** An Up Next item as an issue for <sy-issue-id> (the shared <ID>-<slug> label). */
+  labeledIssue(item: PipelineQueueItem): LabeledIssue {
     return { sid: item.sid, slug: item.slug, external_id: item.external_id, display_id: item.display_id };
   }
 
@@ -1104,24 +1104,24 @@ export class PipelineRailComponent {
   async bumpToTop(item: PipelineQueueItem): Promise<void> {
     this.queueBusy.set(true);
     try {
-      const res = await this.api.reorderPipeline({ bump_ticket_id: item.ticket_id });
+      const res = await this.api.reorderPipeline({ bump_issue_id: item.issue_id });
       this.upNext.set(res.items ?? []);
     } finally {
       this.queueBusy.set(false);
     }
   }
 
-  async holdTicket(item: PipelineQueueItem): Promise<void> {
+  async holdIssue(item: PipelineQueueItem): Promise<void> {
     this.queueBusy.set(true);
     try {
-      await this.api.createHold({ ticket_id: item.ticket_id });
+      await this.api.createHold({ issue_id: item.issue_id });
       await this.refreshUpNext();
     } finally {
       this.queueBusy.set(false);
     }
   }
 
-  async resumeTicket(item: PipelineQueueItem): Promise<void> {
+  async resumeIssue(item: PipelineQueueItem): Promise<void> {
     if (!item.hold_id) return;
     this.queueBusy.set(true);
     try {
@@ -1133,11 +1133,11 @@ export class PipelineRailComponent {
   }
 
   toggleSteerForm(item: PipelineQueueItem): void {
-    if (this.steeringTicketId() === item.ticket_id) {
+    if (this.steeringIssueId() === item.issue_id) {
       this.closeSteerForm();
       return;
     }
-    this.steeringTicketId.set(item.ticket_id);
+    this.steeringIssueId.set(item.issue_id);
     this.steerAgent.set(item.hints?.agent ?? '');
     this.steerModel.set(item.hints?.model ?? '');
     this.steerEffort.set(item.hints?.effort ?? '');
@@ -1147,14 +1147,14 @@ export class PipelineRailComponent {
   }
 
   closeSteerForm(): void {
-    this.steeringTicketId.set(null);
+    this.steeringIssueId.set(null);
   }
 
   async saveSteer(item: PipelineQueueItem, event: Event): Promise<void> {
     event.preventDefault();
     this.queueBusy.set(true);
     try {
-      await this.api.steerTicket(item.ticket_id, {
+      await this.api.steerIssue(item.issue_id, {
         agent: this.steerAgent().trim(),
         model: this.steerModel().trim(),
         effort: this.steerEffort().trim(),

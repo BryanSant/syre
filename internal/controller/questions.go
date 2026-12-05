@@ -105,8 +105,8 @@ type askUserInput struct {
 var askUserSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"question": map[string]any{"type": "string", "description": "ONE self-contained decision; include ticket/PR titles, not only ids."},
-		"context":  map[string]any{"type": "string", "description": "REQUIRED. Ticket/PR/files with titles, what you're doing and found."},
+		"question": map[string]any{"type": "string", "description": "ONE self-contained decision; include issue/PR titles, not only ids."},
+		"context":  map[string]any{"type": "string", "description": "REQUIRED. Issue/PR/files with titles, what you're doing and found."},
 		"why_now":  map[string]any{"type": "string", "description": "REQUIRED. What is blocked and what happens next for each choice."},
 		"options": map[string]any{
 			"type":        "array",
@@ -136,7 +136,7 @@ var askUserSchema = map[string]any{
 	"required": []any{"question"},
 }
 
-const askUserDescription = "Ask the user ONE decision in Syre and wait for the answer. Required: question, context (with ticket/PR titles), why_now, and per-option consequence. " +
+const askUserDescription = "Ask the user ONE decision in Syre and wait for the answer. Required: question, context (with issue/PR titles), why_now, and per-option consequence. " +
 	"Prefer yes/no with a recommended option and rationale. If returned still open, STOP your turn immediately; Syre resumes you when answered."
 
 // recommendedSuffixes are label decorations agents use for a recommendation.
@@ -207,7 +207,7 @@ func (e *askValidationError) Error() string {
 	for _, l := range e.lines {
 		b.WriteString("- " + l + "\n")
 	}
-	b.WriteString("Then call ask_user again. Ask one decision; say what you would do and why; name tickets with their titles, not just ids.")
+	b.WriteString("Then call ask_user again. Ask one decision; say what you would do and why; name issues with their titles, not just ids.")
 	return b.String()
 }
 
@@ -222,7 +222,7 @@ func validateAsk(in askUserInput) *askValidationError {
 		add("question", "question: the one decision you need, as a question")
 	}
 	if in.Context == "" {
-		add("context", "context: what this is about — the ticket/PR/files with their titles and what you're doing (the user may not have watched this session)")
+		add("context", "context: what this is about — the issue/PR/files with their titles and what you're doing (the user may not have watched this session)")
 	}
 	if in.WhyNow == "" {
 		add("why_now", "why_now: what is blocked until the user answers, and what you'll do next with each answer")
@@ -791,26 +791,26 @@ func (h *Hub) derivedBlocks(ctx context.Context, cs store.ChatSession) []string 
 	if n := h.liveTasksOf(ctx, cs.ID); n > 0 {
 		out = append(out, fmt.Sprintf("%d live task(s) dispatched by %s", n, cs.SID))
 	}
-	if ticketID := strings.TrimSpace(h.chatTicketID(ctx, cs)); ticketID != "" {
-		out = append(out, h.downstreamBlockedTickets(ctx, ticketID)...)
+	if issueID := strings.TrimSpace(h.chatIssueID(ctx, cs)); issueID != "" {
+		out = append(out, h.downstreamBlockedIssues(ctx, issueID)...)
 	}
 	return out
 }
 
-// downstreamBlockedTickets returns deterministically ordered "ticket <SID>" labels for all
-// non-terminal (not done/canceled) downstream tickets transitively blocked by ticketID.
-func (h *Hub) downstreamBlockedTickets(ctx context.Context, ticketID string) []string {
-	root, err := h.store.GetTicket(ctx, ticketID)
+// downstreamBlockedIssues returns deterministically ordered "issue <SID>" labels for all
+// non-terminal (not done/canceled) downstream issues transitively blocked by issueID.
+func (h *Hub) downstreamBlockedIssues(ctx context.Context, issueID string) []string {
+	root, err := h.store.GetIssue(ctx, issueID)
 	if err != nil {
 		return nil
 	}
-	edges, err := h.store.ListTicketEdgesByProject(ctx, root.ProjectID)
+	edges, err := h.store.ListIssueEdgesByProject(ctx, root.ProjectID)
 	if err != nil || len(edges) == 0 {
 		return nil
 	}
 	dependents := make(map[string][]string, len(edges))
 	for _, e := range edges {
-		dependents[e.BlockedByID] = append(dependents[e.BlockedByID], e.TicketID)
+		dependents[e.BlockedByID] = append(dependents[e.BlockedByID], e.IssueID)
 	}
 	if len(dependents[root.ID]) == 0 {
 		return nil
@@ -827,14 +827,14 @@ func (h *Hub) downstreamBlockedTickets(ctx context.Context, ticketID string) []s
 				continue
 			}
 			visited[nextID] = true
-			tk, err := h.store.GetTicket(ctx, nextID)
+			tk, err := h.store.GetIssue(ctx, nextID)
 			if err != nil {
 				continue
 			}
-			if tk.Status == store.TicketStatusDone || tk.Status == store.TicketStatusCanceled {
+			if tk.Status == store.IssueStatusDone || tk.Status == store.IssueStatusCanceled {
 				continue
 			}
-			label := "ticket " + firstNonEmpty(tk.SID, tk.ID)
+			label := "issue " + firstNonEmpty(tk.SID, tk.ID)
 			if !seenLabel[label] {
 				seenLabel[label] = true
 				out = append(out, label)
@@ -881,11 +881,11 @@ func (h *Hub) liveTasksOf(ctx context.Context, chatID string) int {
 	return n
 }
 
-// questionGroupKey groups a question with others about the same ticket, else the same chat.
+// questionGroupKey groups a question with others about the same issue, else the same chat.
 func questionGroupKey(q store.Question, cs store.ChatSession) string {
 	for _, r := range q.Refs {
-		if r.Kind == "ticket" {
-			return "ticket:" + r.Ref
+		if r.Kind == "issue" {
+			return "issue:" + r.Ref
 		}
 	}
 	if q.TaskID != "" {
@@ -1290,23 +1290,23 @@ func (h *Hub) endChatQuestions(ctx context.Context, chatID string, cancel bool, 
 	}
 }
 
-var syreTicketSIDRe = regexp.MustCompile(`(?i)\b(i[0-9a-hjkmnp-tv-z]{5,12})\b`)
+var syreIssueSIDRe = regexp.MustCompile(`(?i)\b(i[0-9a-hjkmnp-tv-z]{5,12})\b`)
 
-// isSettledTicketStatus reports whether a ticket status is terminal/settled for the
+// isSettledIssueStatus reports whether an issue status is terminal/settled for the
 // purpose of auto-expiring stale abandoned/prose questions.
-func isSettledTicketStatus(status string) bool {
+func isSettledIssueStatus(status string) bool {
 	switch strings.ToLower(strings.TrimSpace(status)) {
-	case store.TicketStatusReview, store.TicketStatusDone, store.TicketStatusCanceled:
+	case store.IssueStatusReview, store.IssueStatusDone, store.IssueStatusCanceled:
 		return true
 	}
 	return false
 }
 
-// questionTicketRefs returns the ticket references q names in its refs (named) and the Syre
+// questionIssueRefs returns the issue references q names in its refs (named) and the Syre
 // issue IDs mentioned in its prompt/context/why_now/rationale (mentioned), de-duplicated and
 // normalized so Syre IDs are lower-case. A mention may be an ordinary word that happens to
-// look like an ID; callers ignore mentions that name no ticket.
-func questionTicketRefs(q store.Question) (named, mentioned []string) {
+// look like an ID; callers ignore mentions that name no issue.
+func questionIssueRefs(q store.Question) (named, mentioned []string) {
 	seen := map[string]bool{}
 	add := func(out *[]string, ref string) {
 		ref = strings.TrimSpace(ref)
@@ -1321,22 +1321,22 @@ func questionTicketRefs(q store.Question) (named, mentioned []string) {
 		*out = append(*out, norm)
 	}
 	for _, r := range q.Refs {
-		if r.Kind == "ticket" {
+		if r.Kind == "issue" {
 			add(&named, r.Ref)
 		}
 	}
 	for _, text := range []string{q.Prompt, q.Context, q.WhyNow, q.Rationale} {
-		for _, m := range syreTicketSIDRe.FindAllStringSubmatch(text, -1) {
+		for _, m := range syreIssueSIDRe.FindAllStringSubmatch(text, -1) {
 			add(&mentioned, m[1])
 		}
 	}
 	return named, mentioned
 }
 
-// expireSettledTicketQuestions auto-expires open abandoned or prose questions when all
-// tickets they reference have moved to settled states (review, done, canceled).
-func (h *Hub) expireSettledTicketQuestions(ctx context.Context, settled store.Ticket) {
-	if h == nil || h.store == nil || !isSettledTicketStatus(settled.Status) {
+// expireSettledIssueQuestions auto-expires open abandoned or prose questions when all
+// issues they reference have moved to settled states (review, done, canceled).
+func (h *Hub) expireSettledIssueQuestions(ctx context.Context, settled store.Issue) {
+	if h == nil || h.store == nil || !isSettledIssueStatus(settled.Status) {
 		return
 	}
 	if ctx == nil {
@@ -1355,7 +1355,7 @@ func (h *Hub) expireSettledTicketQuestions(ctx context.Context, settled store.Ti
 		if !q.Pending() || (!q.Abandoned && q.Source != store.QuestionSourceProse) {
 			continue
 		}
-		named, mentioned := questionTicketRefs(q)
+		named, mentioned := questionIssueRefs(q)
 		if len(named)+len(mentioned) == 0 {
 			continue
 		}
@@ -1366,22 +1366,22 @@ func (h *Hub) expireSettledTicketQuestions(ctx context.Context, settled store.Ti
 				matchesSettled = true
 				continue
 			}
-			id, err := h.store.ResolveID(ctx, ids.Ticket, ref)
+			id, err := h.store.ResolveID(ctx, ids.Issue, ref)
 			if err != nil && i >= len(named) {
-				continue // a mention that names no ticket ("inspect") is just a word
+				continue // a mention that names no issue ("inspect") is just a word
 			}
 			if id == settled.ID {
 				matchesSettled = true
 				continue
 			}
-			tk, err := h.store.GetTicket(ctx, id)
-			if err != nil || !isSettledTicketStatus(tk.Status) {
+			tk, err := h.store.GetIssue(ctx, id)
+			if err != nil || !isSettledIssueStatus(tk.Status) {
 				allSettled = false
 				break
 			}
 		}
 		if matchesSettled && allSettled {
-			h.closeQuestion(ctx, q.ID, store.QuestionExpired, "referenced tickets settled")
+			h.closeQuestion(ctx, q.ID, store.QuestionExpired, "referenced issues settled")
 		}
 	}
 }
@@ -1675,7 +1675,7 @@ func (h *Hub) snoozeQuestion(ctx context.Context, id string, d time.Duration) (s
 //   - the asking chat starts waiting on the user (its status changes into awaiting_decision),
 //     unless it is the snoozed question's own prompt being shown again;
 //   - a new question from the asking chat, or a re-ask of the snoozed question;
-//   - a comment on the asking chat's ticket.
+//   - a comment on the asking chat's issue.
 // Messages, tool calls, thoughts and usage within the turn don't count, nor does the
 // asking turn ending (the agent is still waiting on the same question).
 
@@ -1758,9 +1758,9 @@ func (h *Hub) onChatTransitionWake(ctx context.Context, cs store.ChatSession, be
 	h.wakeSnoozed(ctx, cs.ID, skip, why)
 }
 
-// ticketCommented wakes the snoozed questions of the chats working ticketID.
-func (h *Hub) ticketCommented(ctx context.Context, ticketID string) {
-	if ticketID == "" {
+// issueCommented wakes the snoozed questions of the chats working issueID.
+func (h *Hub) issueCommented(ctx context.Context, issueID string) {
+	if issueID == "" {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
@@ -1774,9 +1774,9 @@ func (h *Hub) ticketCommented(ctx context.Context, ticketID string) {
 		if !isSnoozed(q, now) || chats[q.ChatID] {
 			continue
 		}
-		if cs, err := h.store.GetChatSession(ctx, q.ChatID); err == nil && cs.TicketID == ticketID {
+		if cs, err := h.store.GetChatSession(ctx, q.ChatID); err == nil && cs.IssueID == issueID {
 			chats[q.ChatID] = true
-			h.wakeSnoozed(ctx, q.ChatID, "", "a comment on its ticket")
+			h.wakeSnoozed(ctx, q.ChatID, "", "a comment on its issue")
 		}
 	}
 }
@@ -1789,8 +1789,8 @@ type QuestionView struct {
 	TurnID       string                  `json:"turn_id,omitempty"` // prose questions: turn that ended with the question
 	ChatSID      string                  `json:"chat_sid,omitempty"`
 	ChatTitle    string                  `json:"chat_title,omitempty"`
-	TicketID     string                  `json:"ticket_id,omitempty"`
-	TicketSID    string                  `json:"ticket_sid,omitempty"`
+	IssueID      string                  `json:"issue_id,omitempty"`
+	IssueSID     string                  `json:"issue_sid,omitempty"`
 	ProjectID    string                  `json:"project_id,omitempty"`
 	ProjectName  string                  `json:"project_name,omitempty"`
 	MachineName  string                  `json:"machine_name,omitempty"`
@@ -1858,13 +1858,13 @@ func (h *Hub) questionView(ctx context.Context, v *viewContext, q store.Question
 	out.AccountLabel = v.accountLabel(q.AccountID, q.Agent)
 	if cs := v.chat(ctx, q.ChatID); cs != nil {
 		out.ChatSID, out.ChatTitle, out.Orchestrator = cs.SID, cs.Title, cs.FleetTools
-		if cs.TicketID != "" {
-			out.TicketID = cs.TicketID
+		if cs.IssueID != "" {
+			out.IssueID = cs.IssueID
 		}
 	}
 	if projID, tk := h.projectForQuestion(ctx, q); projID != "" || tk != nil {
 		if tk != nil {
-			out.TicketID, out.TicketSID = tk.ID, tk.SID
+			out.IssueID, out.IssueSID = tk.ID, tk.SID
 		}
 		if projID != "" {
 			out.ProjectID = projID
@@ -1878,7 +1878,7 @@ func (h *Hub) questionView(ctx context.Context, v *viewContext, q store.Question
 	}
 	out.GroupLabel = out.ChatTitle
 	for _, r := range q.Refs {
-		if r.Kind == "ticket" && "ticket:"+r.Ref == q.GroupKey {
+		if r.Kind == "issue" && "issue:"+r.Ref == q.GroupKey {
 			out.GroupLabel = r.Ref
 			if r.Title != "" {
 				out.GroupLabel += " " + r.Title

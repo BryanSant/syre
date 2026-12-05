@@ -333,7 +333,7 @@ type sessionSaveMeta struct {
 	Agent     string
 	Model     string
 	Project   string
-	Ticket    string
+	Issue     string
 	Machine   string
 	Repo      string
 	Branch    string
@@ -360,8 +360,8 @@ func (s *Server) buildChatSaveMeta(ctx context.Context, cs store.ChatSession) se
 			meta.Machine = firstNonEmpty(wk.Name, wk.SID, wk.ID)
 		}
 	}
-	var projectID, repoID, ticketID string
-	ticketID = cs.TicketID
+	var projectID, repoID, issueID string
+	issueID = cs.IssueID
 	if cs.TaskID != "" {
 		if t, err := s.store.GetTask(ctx, cs.TaskID); err == nil {
 			if projectID == "" {
@@ -370,8 +370,8 @@ func (s *Server) buildChatSaveMeta(ctx context.Context, cs store.ChatSession) se
 			if repoID == "" {
 				repoID = t.RepoID
 			}
-			if ticketID == "" {
-				ticketID = t.TicketID
+			if issueID == "" {
+				issueID = t.IssueID
 			}
 			if meta.Branch == "" {
 				meta.Branch = strings.TrimSpace(t.Branch)
@@ -386,9 +386,9 @@ func (s *Server) buildChatSaveMeta(ctx context.Context, cs store.ChatSession) se
 			}
 		}
 	}
-	if ticketID != "" {
-		if tk, err := s.store.GetTicket(ctx, ticketID); err == nil {
-			meta.Ticket = store.TicketDisplayID(tk)
+	if issueID != "" {
+		if tk, err := s.store.GetIssue(ctx, issueID); err == nil {
+			meta.Issue = store.IssueDisplayID(tk)
 			if projectID == "" {
 				projectID = tk.ProjectID
 			}
@@ -435,9 +435,9 @@ func (s *Server) buildTaskSaveMeta(ctx context.Context, t store.Task) sessionSav
 		}
 	}
 	projectID := t.ProjectID
-	if t.TicketID != "" {
-		if tk, err := s.store.GetTicket(ctx, t.TicketID); err == nil {
-			meta.Ticket = store.TicketDisplayID(tk)
+	if t.IssueID != "" {
+		if tk, err := s.store.GetIssue(ctx, t.IssueID); err == nil {
+			meta.Issue = store.IssueDisplayID(tk)
 			if projectID == "" {
 				projectID = tk.ProjectID
 			}
@@ -628,8 +628,8 @@ func writeHeaderBlock(w io.Writer, meta sessionSaveMeta) error {
 	if meta.Project != "" {
 		lines = append(lines, fmt.Sprintf("- **Project:** %s", meta.Project))
 	}
-	if meta.Ticket != "" {
-		lines = append(lines, fmt.Sprintf("- **Ticket:** %s", meta.Ticket))
+	if meta.Issue != "" {
+		lines = append(lines, fmt.Sprintf("- **Issue:** %s", meta.Issue))
 	}
 	if meta.Machine != "" {
 		lines = append(lines, fmt.Sprintf("- **Machine:** %s", meta.Machine))

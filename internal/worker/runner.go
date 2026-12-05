@@ -40,7 +40,7 @@ type RunnerCallbacks struct {
 
 type runningTask struct {
 	id               string
-	ticketSID        string
+	issueSID         string
 	agent            string
 	model            string
 	effectiveDir     string
@@ -426,8 +426,8 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	}
 
 	if len(req.Bindings) > 0 {
-		ticketDirName := cmp.Or(strings.TrimSpace(req.TicketSID), strings.TrimSpace(req.SID), req.TaskID)
-		provisioned, err = provisionBindings(setupCtx, r.allowedRoots, req.Workdir, ticketDirName, req.Bindings, false, r.logger)
+		issueDirName := cmp.Or(strings.TrimSpace(req.IssueSID), strings.TrimSpace(req.SID), req.TaskID)
+		provisioned, err = provisionBindings(setupCtx, r.allowedRoots, req.Workdir, issueDirName, req.Bindings, false, r.logger)
 		if err != nil {
 			r.failTask(req.TaskID, "", err.Error())
 			return err
@@ -526,7 +526,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 			}
 			buildReq.Profile = req.AgentSetup.Profile
 			buildReq.ContentHash = req.AgentSetup.ContentHash
-			buildReq.TicketTags = req.AgentSetup.TicketTags
+			buildReq.IssueTags = req.AgentSetup.IssueTags
 			buildReq.MCPSecrets = req.AgentSetup.MCPSecrets
 		}
 		leaseEnv, extraArgs, cleanup, pErr := providers.BuildSlot(buildReq)
@@ -586,8 +586,8 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		env = append(env, k+"="+v)
 	}
 	gspec := &guard.LaunchSpec{Owner: req.TaskID, Kind: "task", Priority: guard.PriorityTask}
-	if req.TicketSID != "" {
-		gspec.Priority, gspec.Headless = guard.PriorityTicket, true
+	if req.IssueSID != "" {
+		gspec.Priority, gspec.Headless = guard.PriorityIssue, true
 	}
 	// hermetic_container: the project (or the machine's guardrail mode) names an image,
 	// so the agent runs in a container built from it (SYR-4HJ5Q). Otherwise nothing
@@ -634,7 +634,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	rt := &runningTask{
 		done:             make(chan struct{}),
 		id:               req.TaskID,
-		ticketSID:        req.TicketSID,
+		issueSID:         req.IssueSID,
 		agent:            req.Agent,
 		model:            req.Model,
 		effectiveDir:     effectiveDir,
@@ -749,7 +749,7 @@ func (r *Runner) superviseTask(ctx context.Context, rt *runningTask, drv drivers
 
 			if ev.Kind == "waiting_input" {
 				needDigest := digest.Build(digest.Input{
-					TicketSID:  rt.ticketSID,
+					IssueSID:   rt.issueSID,
 					TaskStatus: protocol.TaskStatusWaitingInput,
 					Machine:    r.getMachineName(),
 					Agent:      rt.agent,
@@ -890,7 +890,7 @@ func (r *Runner) superviseTask(ctx context.Context, rt *runningTask, drv drivers
 	}
 
 	runDigest := digest.Build(digest.Input{
-		TicketSID:  rt.ticketSID,
+		IssueSID:   rt.issueSID,
 		Attempt:    0,
 		TaskStatus: finalStatus,
 		Machine:    r.getMachineName(),
@@ -1398,8 +1398,8 @@ func (r *Runner) ShutdownAll(wait time.Duration) {
 	}
 }
 
-// peekWorkdirRoot names the base directory under which per-ticket workdirs
-// (<root>/.syre/tickets/<ticket sid>/<repo name>) and clones
+// peekWorkdirRoot names the base directory under which per-issue workdirs
+// (<root>/.syre/issues/<issue sid>/<repo name>) and clones
 // (<root>/.syre/clones/<repo name>) live, without creating the default folder.
 func (r *Runner) peekWorkdirRoot() (string, error) {
 	return peekWorkdirRoot("", r.allowedRoots)

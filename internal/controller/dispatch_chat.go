@@ -64,7 +64,7 @@ func (h *Hub) startTaskChat(ctx context.Context, task store.Task, p protocol.Tas
 		title = oneLine(p.Prompt, 80)
 	}
 	if title == "" {
-		title = task.TicketTitle
+		title = task.IssueTitle
 	}
 	if title == "" {
 		title = p.Agent + " session"
@@ -84,7 +84,7 @@ func (h *Hub) startTaskChat(ctx context.Context, task store.Task, p protocol.Tas
 		FleetTools:   false,
 		ProjectID:    task.ProjectID,
 		TaskID:       task.ID,
-		TicketID:     task.TicketID,
+		IssueID:      task.IssueID,
 		Origin:       store.ChatOriginOrchestrator,
 		ParentChatID: task.ParentChatID,
 		Status:       protocol.ChatStatusStarting,

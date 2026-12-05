@@ -1,6 +1,6 @@
 // Package ids mints Syre's identifiers.
 //
-// Every entity record (task, chat, machine, project, repo, ticket, ...) has
+// Every entity record (task, chat, machine, project, repo, issue, ...) has
 // two identifiers:
 //
 //   - id: a UUIDv7 (UUID). It is the primary key, every foreign key holds one, and the
@@ -10,7 +10,7 @@
 //   - sid: a short, typed ID shown to users and accepted in API paths next to the
 //     id: a one- or two-letter kind prefix immediately followed by random lower-case
 //     Crockford base32 (no hyphen, so '-' is reserved for the ID-slug separator on issues):
-//     t7qk3m task, cyvp2f chat, m… machine, p… project, r… repo, i… issue (ticket),
+//     t7qk3m task, cyvp2f chat, m… machine, p… project, r… repo, i… issue,
 //     h… hold, rq… user request, q… question, o… override request, v… veto, rv… review,
 //     dv… device credential, pc… pairing code, mc… machine credential,
 //     dr… policy directive, pp… policy proposal. The hub checks each candidate against
@@ -36,8 +36,8 @@ const (
 	Machine Kind = "m"
 	Project Kind = "p"
 	Repo    Kind = "r"
-	// Ticket is a work item / issue (initiative, epic, feature, bug, chore, spike).
-	Ticket   Kind = "i"
+	// Issue is a work item / issue (initiative, epic, feature, bug, chore, spike).
+	Issue    Kind = "i"
 	Hold     Kind = "h"
 	Request  Kind = "rq"
 	Question Kind = "q"
@@ -57,7 +57,7 @@ const (
 )
 
 // Kinds lists every user-facing kind.
-var Kinds = []Kind{Task, Chat, Machine, Project, Repo, Ticket, Hold, Request, Question, Override, Veto, Review, Device, PairingCode, MachineCredential, Directive, Policy}
+var Kinds = []Kind{Task, Chat, Machine, Project, Repo, Issue, Hold, Request, Question, Override, Veto, Review, Device, PairingCode, MachineCredential, Directive, Policy}
 
 // Alphabet is lower-case Crockford base32: digits and letters without i, l, o, u.
 // IDs are stored lower case because they appear in URLs (https://…/plan/i7qk3m).

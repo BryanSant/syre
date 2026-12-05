@@ -27,7 +27,7 @@ func TestMachinePolicyRESTAuditAndPush(t *testing.T) {
 	fw := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	fw.drain(protocol.MsgWorkerDirectives, 200*time.Millisecond) // the hello push
 
-	want := protocol.MachinePolicy{MaxSessions: 2, ReserveRAMMB: 4096, AllowedWork: []string{protocol.WorkChat, protocol.WorkTicket},
+	want := protocol.MachinePolicy{MaxSessions: 2, ReserveRAMMB: 4096, AllowedWork: []string{protocol.WorkChat, protocol.WorkIssue},
 		TimeZone: "America/Denver", QuietHours: []protocol.QuietWindow{{Start: "22:00", End: "07:00"}}}
 	setPolicy(t, cs, "w1", want)
 
@@ -113,10 +113,10 @@ func TestSchedulerRespectsMachinePolicy(t *testing.T) {
 	}
 
 	// Pinned dispatch to a machine whose policy refuses it says why.
-	setPolicy(t, cs, "w1", protocol.MachinePolicy{AllowedWork: []string{protocol.WorkTicket}})
+	setPolicy(t, cs, "w1", protocol.MachinePolicy{AllowedWork: []string{protocol.WorkIssue}})
 	_, err := cs.svc.DispatchTask(userCtx(), DispatchRequest{WorkerSelector: WorkerSelector{WorkerID: "w1"}, Agent: "mock", RepoPath: "/repo", Prompt: "p"})
 	var refused *errPolicyRefused
-	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "runs only ticket work") {
+	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "runs only issue work") {
 		t.Fatalf("pinned dispatch: %v", err)
 	}
 }

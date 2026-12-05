@@ -32,10 +32,10 @@ func TestSetNarrationHeadlineAndNow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The ticket is detected and its title resolved in the background.
-	waitFor(t, 3*time.Second, "ticket title", func() bool {
+	// The issue is detected and its title resolved in the background.
+	waitFor(t, 3*time.Second, "issue title", func() bool {
 		tk := mustTask(t, th.st, res.TaskID)
-		return tk.TicketID == "SYR-2Q0CH" && tk.TicketTitle == "Questions and steering"
+		return tk.IssueID == "SYR-2Q0CH" && tk.IssueTitle == "Questions and steering"
 	})
 	if tk := mustTask(t, th.st, res.TaskID); tk.Title != "Questions card on mobile" {
 		t.Fatalf("title %q", tk.Title)
@@ -77,12 +77,12 @@ func TestSetNarrationHeadlineAndNow(t *testing.T) {
 	}
 }
 
-func TestDetectTicket(t *testing.T) {
+func TestDetectIssue(t *testing.T) {
 	t.Parallel()
-	if got := detectTicket("", "fix SYR-2Q0CH and SYR-AAAAA"); got != "SYR-2Q0CH" {
+	if got := detectIssue("", "fix SYR-2Q0CH and SYR-AAAAA"); got != "SYR-2Q0CH" {
 		t.Fatalf("got %q", got)
 	}
-	if got := detectTicket("no ticket here"); got != "" {
+	if got := detectIssue("no issue here"); got != "" {
 		t.Fatalf("got %q", got)
 	}
 }

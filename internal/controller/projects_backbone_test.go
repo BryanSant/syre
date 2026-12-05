@@ -87,7 +87,7 @@ func TestProjectsBackboneRESTAndMCP(t *testing.T) {
 		t.Fatalf("rename Core -> BILLING = %d, want 409", code)
 	}
 
-	// 3. Chat project_id resolution: explicit, ticket, task, unambiguous path, ambiguous path, fallback, and PATCH.
+	// 3. Chat project_id resolution: explicit, issue, task, unambiguous path, ambiguous path, fallback, and PATCH.
 	// Register worker with checkouts for path matching.
 	now := time.Now().UTC()
 	factsJSON, _ := json.Marshal(protocol.MachineFacts{
@@ -125,19 +125,19 @@ func TestProjectsBackboneRESTAndMCP(t *testing.T) {
 		t.Fatalf("explicit chat project_id = %q, want %q", chatExplicit.ProjectID, projBilling.ID)
 	}
 
-	// 3b. Inherited from ticket_id.
-	tkCore, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: projCore.ID, Kind: store.TicketKindFeature, Title: "Core feat"})
+	// 3b. Inherited from issue_id.
+	tkCore, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: projCore.ID, Kind: store.IssueKindFeature, Title: "Core feat"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, raw = doJSON(http.MethodPost, "/api/chats", `{"title":"Ticket chat","ticket_id":"`+tkCore.SID+`"}`)
+	code, raw = doJSON(http.MethodPost, "/api/chats", `{"title":"Issue chat","issue_id":"`+tkCore.SID+`"}`)
 	if code != http.StatusCreated {
-		t.Fatalf("create ticket chat = %d: %s", code, raw)
+		t.Fatalf("create issue chat = %d: %s", code, raw)
 	}
-	var chatTicket store.ChatSession
-	_ = json.Unmarshal(raw, &chatTicket)
-	if chatTicket.ProjectID != projCore.ID {
-		t.Fatalf("ticket chat project_id = %q, want %q", chatTicket.ProjectID, projCore.ID)
+	var chatIssue store.ChatSession
+	_ = json.Unmarshal(raw, &chatIssue)
+	if chatIssue.ProjectID != projCore.ID {
+		t.Fatalf("issue chat project_id = %q, want %q", chatIssue.ProjectID, projCore.ID)
 	}
 
 	// 3c. Inherited from task_id.
@@ -199,34 +199,34 @@ func TestProjectsBackboneRESTAndMCP(t *testing.T) {
 		t.Fatalf("cleared chat project_id = %q, want Ad-hoc", patchedChat.ProjectID)
 	}
 
-	// 4. Moving tickets across projects via REST PATCH /api/tickets/{id} and MCP manage_work(action=update).
-	epic, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: projBilling.ID, Kind: store.TicketKindEpic, Title: "Move Epic"})
+	// 4. Moving issues across projects via REST PATCH /api/issues/{id} and MCP manage_work(action=update).
+	epic, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: projBilling.ID, Kind: store.IssueKindEpic, Title: "Move Epic"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: projBilling.ID, ParentID: epic.ID, Kind: store.TicketKindFeature, Title: "Move Child"})
+	child, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: projBilling.ID, ParentID: epic.ID, Kind: store.IssueKindFeature, Title: "Move Child"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: child.ID, RepoID: repoBilling.ID}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: child.ID, RepoID: repoBilling.ID}); err != nil {
 		t.Fatal(err)
 	}
 
 	// REST move epic -> Core (by case-insensitive name).
-	code, raw = doJSON(http.MethodPatch, "/api/tickets/"+epic.ID, `{"project_id":"core"}`)
+	code, raw = doJSON(http.MethodPatch, "/api/issues/"+epic.ID, `{"project_id":"core"}`)
 	if code != http.StatusOK {
-		t.Fatalf("PATCH ticket project_id = %d: %s", code, raw)
+		t.Fatalf("PATCH issue project_id = %d: %s", code, raw)
 	}
-	var movedEpic store.Ticket
+	var movedEpic store.Issue
 	_ = json.Unmarshal(raw, &movedEpic)
 	if movedEpic.ProjectID != projCore.ID {
 		t.Fatalf("REST moved epic project_id = %q, want %q", movedEpic.ProjectID, projCore.ID)
 	}
-	gotChild, _ := cs.st.GetTicket(ctx, child.ID)
+	gotChild, _ := cs.st.GetIssue(ctx, child.ID)
 	if gotChild.ProjectID != projCore.ID {
 		t.Fatalf("REST moved child project_id = %q, want %q", gotChild.ProjectID, projCore.ID)
 	}
-	if bindings, _ := cs.st.ListTicketRepoBindings(ctx, child.ID); len(bindings) != 0 {
+	if bindings, _ := cs.st.ListIssueRepoBindings(ctx, child.ID); len(bindings) != 0 {
 		t.Fatalf("child still has repo bindings after REST move: %+v", bindings)
 	}
 
@@ -238,8 +238,8 @@ func TestProjectsBackboneRESTAndMCP(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("MCP manage_work(update, project_id): %v", err)
 	}
-	gotEpicAfterMCP, _ := cs.st.GetTicket(ctx, epic.ID)
-	gotChildAfterMCP, _ := cs.st.GetTicket(ctx, child.ID)
+	gotEpicAfterMCP, _ := cs.st.GetIssue(ctx, epic.ID)
+	gotChildAfterMCP, _ := cs.st.GetIssue(ctx, child.ID)
 	if gotEpicAfterMCP.ProjectID != projBilling.ID || gotChildAfterMCP.ProjectID != projBilling.ID {
 		t.Fatalf("MCP move failed: epic=%s child=%s want=%s", gotEpicAfterMCP.ProjectID, gotChildAfterMCP.ProjectID, projBilling.ID)
 	}

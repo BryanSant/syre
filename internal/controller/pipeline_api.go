@@ -11,47 +11,47 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// PipelineQueueItem is one ready/re-queued ticket in the Pipeline "Up next"
+// PipelineQueueItem is one ready/re-queued issue in the Pipeline "Up next"
 // conveyor-belt view with its deterministic placement preview and hold/steering state (SYR-0BC4D).
 type PipelineQueueItem struct {
-	TicketID           string            `json:"ticket_id"`
-	SID                string            `json:"sid"`
-	Slug               string            `json:"slug"`
-	ExternalID         string            `json:"external_id,omitempty"`
-	DisplayID          string            `json:"display_id"`
-	Ref                string            `json:"ref"`
-	ProjectID          string            `json:"project_id"`
-	ProjectName        string            `json:"project_name"`
-	ParentID           string            `json:"parent_id,omitempty"`
-	EpicID             string            `json:"epic_id,omitempty"`
-	EpicSID            string            `json:"epic_sid,omitempty"`
-	EpicRef            string            `json:"epic_ref,omitempty"`
-	EpicTitle          string            `json:"epic_title,omitempty"`
-	Kind               string            `json:"kind"`
-	Title              string            `json:"title"`
-	Priority           string            `json:"priority"`
-	Attempt            int               `json:"attempt,omitzero"`
-	Requeued           bool              `json:"requeued,omitzero"`
-	QueueRank          int               `json:"queue_rank,omitzero"`
-	SteeringNote       string            `json:"steering_note,omitempty"`
-	Hints              store.TicketHints `json:"hints,omitzero"`
-	Held               bool              `json:"held,omitzero"`
-	HoldID             string            `json:"hold_id,omitempty"`
-	HoldSID            string            `json:"hold_sid,omitempty"`
-	PredictedMachine   string            `json:"predicted_machine,omitempty"`
-	PredictedMachineID string            `json:"predicted_machine_id,omitempty"`
-	PredictedOS        string            `json:"predicted_os,omitempty"`
-	PredictedAgent     string            `json:"predicted_agent,omitempty"`
-	PredictedModel     string            `json:"predicted_model,omitempty"`
-	PredictedEffort    string            `json:"predicted_effort,omitempty"`
-	WaitReason         string            `json:"wait_reason,omitempty"`
-	WaitDetail         string            `json:"wait_detail,omitempty"`
-	ResetsAt           *time.Time        `json:"resets_at,omitzero"`
+	IssueID            string           `json:"issue_id"`
+	SID                string           `json:"sid"`
+	Slug               string           `json:"slug"`
+	ExternalID         string           `json:"external_id,omitempty"`
+	DisplayID          string           `json:"display_id"`
+	Ref                string           `json:"ref"`
+	ProjectID          string           `json:"project_id"`
+	ProjectName        string           `json:"project_name"`
+	ParentID           string           `json:"parent_id,omitempty"`
+	EpicID             string           `json:"epic_id,omitempty"`
+	EpicSID            string           `json:"epic_sid,omitempty"`
+	EpicRef            string           `json:"epic_ref,omitempty"`
+	EpicTitle          string           `json:"epic_title,omitempty"`
+	Kind               string           `json:"kind"`
+	Title              string           `json:"title"`
+	Priority           string           `json:"priority"`
+	Attempt            int              `json:"attempt,omitzero"`
+	Requeued           bool             `json:"requeued,omitzero"`
+	QueueRank          int              `json:"queue_rank,omitzero"`
+	SteeringNote       string           `json:"steering_note,omitempty"`
+	Hints              store.IssueHints `json:"hints,omitzero"`
+	Held               bool             `json:"held,omitzero"`
+	HoldID             string           `json:"hold_id,omitempty"`
+	HoldSID            string           `json:"hold_sid,omitempty"`
+	PredictedMachine   string           `json:"predicted_machine,omitempty"`
+	PredictedMachineID string           `json:"predicted_machine_id,omitempty"`
+	PredictedOS        string           `json:"predicted_os,omitempty"`
+	PredictedAgent     string           `json:"predicted_agent,omitempty"`
+	PredictedModel     string           `json:"predicted_model,omitempty"`
+	PredictedEffort    string           `json:"predicted_effort,omitempty"`
+	WaitReason         string           `json:"wait_reason,omitempty"`
+	WaitDetail         string           `json:"wait_detail,omitempty"`
+	ResetsAt           *time.Time       `json:"resets_at,omitzero"`
 }
 
-// buildPipelineQueue returns the ordered list of ready/re-queued dispatchable tickets
-// (including held ready tickets so operators can inspect and resume them) along with
-// a deterministic placement preview for each ticket.
+// buildPipelineQueue returns the ordered list of ready/re-queued dispatchable issues
+// (including held ready issues so operators can inspect and resume them) along with
+// a deterministic placement preview for each issue.
 func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]PipelineQueueItem, error) {
 	projects, err := h.store.ListProjects(ctx)
 	if err != nil {
@@ -62,9 +62,9 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 		projByID[p.ID] = p
 	}
 
-	ready, err := h.store.ListTickets(ctx, store.TicketFilter{
+	ready, err := h.store.ListIssues(ctx, store.IssueFilter{
 		ProjectID: projectID,
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusReady,
 		Limit:     200,
 	})
 	if err != nil {
@@ -74,32 +74,32 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 		return []PipelineQueueItem{}, nil
 	}
 
-	// Preload all tickets per represented project for DAG blocker checks,
+	// Preload all issues per represented project for DAG blocker checks,
 	// dispatch_unit ordering, epic ancestry, and epic affinity.
-	projTickets := make(map[string][]store.Ticket)
-	projTicketByID := make(map[string]map[string]store.Ticket)
+	projIssues := make(map[string][]store.Issue)
+	projIssueByID := make(map[string]map[string]store.Issue)
 	for _, tk := range ready {
-		if _, loaded := projTickets[tk.ProjectID]; loaded {
+		if _, loaded := projIssues[tk.ProjectID]; loaded {
 			continue
 		}
-		all, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: tk.ProjectID, Limit: 2000})
+		all, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: tk.ProjectID, Limit: 2000})
 		if err != nil {
 			continue
 		}
-		projTickets[tk.ProjectID] = all
-		m := make(map[string]store.Ticket, len(all))
+		projIssues[tk.ProjectID] = all
+		m := make(map[string]store.Issue, len(all))
 		for _, t := range all {
 			m[t.ID] = t
 		}
-		projTicketByID[tk.ProjectID] = m
+		projIssueByID[tk.ProjectID] = m
 	}
 
 	type resolvedBinding struct {
-		binding store.TicketRepoBinding
+		binding store.IssueRepoBinding
 		repo    store.Repo
 	}
-	bindingsByTicket := make(map[string][]resolvedBinding, len(ready))
-	candidates := make([]store.Ticket, 0, len(ready))
+	bindingsByIssue := make(map[string][]resolvedBinding, len(ready))
+	candidates := make([]store.Issue, 0, len(ready))
 
 	for _, tk := range ready {
 		if store.IsContainerKind(tk.Kind) {
@@ -111,7 +111,7 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 		if a := strings.TrimSpace(tk.Assignee); a != "" && !strings.EqualFold(a, "agent/syre") {
 			continue
 		}
-		bindings, bErr := h.store.ListTicketRepoBindings(ctx, tk.ID)
+		bindings, bErr := h.store.ListIssueRepoBindings(ctx, tk.ID)
 		if bErr != nil || len(bindings) == 0 {
 			continue
 		}
@@ -135,12 +135,12 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 			optimistic = true
 		}
 		blocked := false
-		if edges, eErr := h.store.ListTicketEdges(ctx, tk.ID); eErr == nil {
-			byID := projTicketByID[tk.ProjectID]
+		if edges, eErr := h.store.ListIssueEdges(ctx, tk.ID); eErr == nil {
+			byID := projIssueByID[tk.ProjectID]
 			for _, e := range edges {
 				blk, ok := byID[e.BlockedByID]
 				if !ok {
-					if loaded, gErr := h.store.GetTicket(ctx, e.BlockedByID); gErr == nil {
+					if loaded, gErr := h.store.GetIssue(ctx, e.BlockedByID); gErr == nil {
 						blk = loaded
 						ok = true
 					}
@@ -148,10 +148,10 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 				if !ok {
 					continue
 				}
-				if blk.Status == store.TicketStatusDone {
+				if blk.Status == store.IssueStatusDone {
 					continue
 				}
-				if optimistic && blk.Status == store.TicketStatusReview {
+				if optimistic && blk.Status == store.IssueStatusReview {
 					continue
 				}
 				blocked = true
@@ -161,7 +161,7 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 		if blocked {
 			continue
 		}
-		bindingsByTicket[tk.ID] = resolved
+		bindingsByIssue[tk.ID] = resolved
 		candidates = append(candidates, tk)
 	}
 
@@ -183,7 +183,7 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 	globalAutopilot := h.autopilotGlobal(ctx)
 	now := time.Now().UTC()
 
-	ordered := orderDispatchableTickets(candidates, projTickets, func(pid string) string {
+	ordered := orderDispatchableIssues(candidates, projIssues, func(pid string) string {
 		if p, ok := projByID[pid]; ok {
 			return effectiveDispatchUnitForProject(fleetUnit, p)
 		}
@@ -193,9 +193,9 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 	// Snapshot active workers for placement preview.
 	workers, counts, _, hasWorkers := h.schedulableWorkers(ctx)
 	if hasWorkers {
-		workers, _ = h.applyMachinePolicy(ctx, workers, counts, protocol.WorkTicket, "tickets")
+		workers, _ = h.applyMachinePolicy(ctx, workers, counts, protocol.WorkIssue, "issues")
 		for _, w := range workers {
-			if leased, err := h.store.ListLeasedTicketsByWorker(ctx, w.ID); err == nil && len(leased) > 0 {
+			if leased, err := h.store.ListLeasedIssuesByWorker(ctx, w.ID); err == nil && len(leased) > 0 {
 				counts[w.ID] += len(leased)
 			}
 		}
@@ -208,12 +208,12 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 	for _, tk := range ordered {
 		proj := projByID[tk.ProjectID]
 		item := PipelineQueueItem{
-			TicketID:     tk.ID,
+			IssueID:      tk.ID,
 			SID:          tk.SID,
 			Slug:         tk.Slug,
 			ExternalID:   tk.ExternalID,
-			DisplayID:    store.TicketDisplayID(tk),
-			Ref:          store.TicketRef(tk),
+			DisplayID:    store.IssueDisplayID(tk),
+			Ref:          store.IssueRef(tk),
 			ProjectID:    tk.ProjectID,
 			ProjectName:  proj.Name,
 			ParentID:     tk.ParentID,
@@ -226,23 +226,23 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 			SteeringNote: tk.SteeringNote,
 			Hints:        tk.Hints,
 		}
-		if byID := projTicketByID[tk.ProjectID]; byID != nil {
-			if epic, _ := resolveTicketAncestors(tk, byID); epic != nil {
+		if byID := projIssueByID[tk.ProjectID]; byID != nil {
+			if epic, _ := resolveIssueAncestors(tk, byID); epic != nil {
 				item.EpicID = epic.ID
 				item.EpicSID = epic.SID
-				item.EpicRef = store.TicketRef(*epic)
+				item.EpicRef = store.IssueRef(*epic)
 				item.EpicTitle = epic.Title
 			}
 		}
 
-		// 1. Check ticket-level hold (or active session hold on a prior task of this ticket).
-		if hd, held, _ := h.holdVerdict(ctx, holdCheck{ticketID: tk.ID}); held {
+		// 1. Check issue-level hold (or active session hold on a prior task of this issue).
+		if hd, held, _ := h.holdVerdict(ctx, holdCheck{issueID: tk.ID}); held {
 			item.Held = true
 			item.HoldID = hd.ID
 			item.HoldSID = hd.SID
 			item.WaitReason = "held"
 			item.WaitDetail = hd.Summary
-		} else if tasks, tErr := h.store.ListTasksByTicket(ctx, tk.ID); tErr == nil {
+		} else if tasks, tErr := h.store.ListTasksByIssue(ctx, tk.ID); tErr == nil {
 			for _, t := range tasks {
 				if hd, held, _ := h.holdVerdict(ctx, holdCheck{taskID: t.ID, sessionOnly: true}); held {
 					item.Held = true
@@ -256,7 +256,7 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 		}
 
 		// 2. Routing prediction (agent / model / effort / wait_for_reset).
-		routingStage := ticketRoutingStage(tk)
+		routingStage := issueRoutingStage(tk)
 		pinnedAgent := strings.TrimSpace(tk.Hints.Agent) != ""
 		pinnedModel := strings.TrimSpace(tk.Hints.Model) != ""
 		agent := strings.TrimSpace(tk.Hints.Agent)
@@ -266,19 +266,19 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 		bestOnMachineRule := false
 		routingWaitForReset := false
 		var routingPolicy *store.RoutingPolicy
-		var routingTicketCtx RoutingTicketContext
+		var routingIssueCtx RoutingIssueContext
 
 		if !pinnedAgent && !pinnedModel {
 			routingPolicy = mergeRoutingPolicies(fleetRouting, proj.RoutingPolicy)
 			if routingPolicy != nil {
-				routingTicketCtx = h.routingTicketContext(ctx, tk, projTickets[tk.ProjectID])
-				if rule, _, matched := matchingRoutingRule(routingPolicy, routingStage, routingTicketCtx); matched {
+				routingIssueCtx = h.routingIssueContext(ctx, tk, projIssues[tk.ProjectID])
+				if rule, _, matched := matchingRoutingRule(routingPolicy, routingStage, routingIssueCtx); matched {
 					if rule.Strategy == store.RoutingStrategyBestOnMachine {
 						bestOnMachineRule = true
 					} else {
 						rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
 							Stage:         routingStage,
-							Ticket:        routingTicketCtx,
+							Issue:         routingIssueCtx,
 							ProviderIndex: idx,
 							ActiveCounts:  routingCounts,
 						})
@@ -316,10 +316,10 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 		}
 
 		// 3. Machine placement prediction.
-		resolved := bindingsByTicket[tk.ID]
+		resolved := bindingsByIssue[tk.ID]
 		firstBinding := resolved[0].binding
 		holdText := strings.TrimSpace(tk.Title + "\n" + tk.Body)
-		sel := h.ticketWorkerSelector(ctx, tk)
+		sel := h.issueWorkerSelector(ctx, tk)
 
 		eligible := make([]store.Worker, 0, len(workers))
 		for _, w := range workers {
@@ -330,7 +330,7 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 				eligible = append(eligible, w)
 			}
 		}
-		eligible, _ = filterScope(eligible, h.ticketScope(ctx, tk.ID))
+		eligible, _ = filterScope(eligible, h.issueScope(ctx, tk.ID))
 
 		if bestOnMachineRule {
 			eligible = filterProviderWorkers(eligible, "", idx)
@@ -353,7 +353,7 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 			}
 		}
 
-		peak := h.expectedPeak(ctx, h.workKeyFor(ctx, store.Attempt{TicketID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID}), "")
+		peak := h.expectedPeak(ctx, h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID}), "")
 		localityFn := func(w store.Worker) (int, bool, bool) {
 			matched := 0
 			for _, rb := range resolved {
@@ -365,9 +365,9 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 			}
 			return matched, matched == len(resolved), true
 		}
-		ticketKey := h.workKeyFor(ctx, store.Attempt{TicketID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID})
-		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmpOr(firstBinding.TargetBranch, firstBinding.BaseBranch), ticketKey)
-		affPlan, affFn := h.epicAffinityForTicketWithTickets(ctx, tk.ProjectID, tk.ID, projTickets[tk.ProjectID], passEpicWorkers)
+		issueKey := h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID})
+		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmpOr(firstBinding.TargetBranch, firstBinding.BaseBranch), issueKey)
+		affPlan, affFn := h.epicAffinityForIssueWithIssues(ctx, tk.ProjectID, tk.ID, projIssues[tk.ProjectID], passEpicWorkers)
 		popts := h.withAccounts(ctx, h.placementOpts(ctx, scope, peak, tk.ID, localityFn), agent, accountID, true)
 		popts.EpicAffinity = affFn
 
@@ -381,7 +381,7 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 			if bestOnMachineRule {
 				rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
 					Stage:           routingStage,
-					Ticket:          routingTicketCtx,
+					Issue:           routingIssueCtx,
 					ProviderIndex:   idx,
 					ActiveCounts:    routingCounts,
 					MachineAccounts: h.workerAccounts(ctx, w.ID),
@@ -450,11 +450,11 @@ func (s *Server) handlePipelineQueue(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
-// handleSteerTicket serves POST /api/tickets/{id}/steer for pre-flight steering
+// handleSteerIssue serves POST /api/issues/{id}/steer for pre-flight steering
 // (hints.agent, hints.model, hints.effort, hints.machine, hints.os, steering_note, queue_rank).
-func (s *Server) handleSteerTicket(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleSteerIssue(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	tk, err := s.store.GetTicket(r.Context(), id)
+	tk, err := s.store.GetIssue(r.Context(), id)
 	if err != nil {
 		writeWorkError(w, err)
 		return
@@ -493,13 +493,13 @@ func (s *Server) handleSteerTicket(w http.ResponseWriter, r *http.Request) {
 		tk.QueueRank = *body.QueueRank
 	}
 
-	updated, err := s.store.UpdateTicket(r.Context(), tk)
+	updated, err := s.store.UpdateIssue(r.Context(), tk)
 	if err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("ticket", updated)
-	if updated.Status == store.TicketStatusReady {
+	s.hub.broadcastFleetUpdate("issue", updated)
+	if updated.Status == store.IssueStatusReady {
 		s.hub.kickScheduler()
 	}
 	writeJSON(w, http.StatusOK, updated)
@@ -507,15 +507,15 @@ func (s *Server) handleSteerTicket(w http.ResponseWriter, r *http.Request) {
 
 // handlePipelineReorder serves POST /api/pipeline/reorder.
 // Supports:
-//   - {"bump_ticket_id": "..."}: pins the ticket at queue_rank=1 and shifts existing pinned ready tickets down.
-//   - {"ticket_ids": ["...", "..."]}: assigns queue_rank = 1, 2, ... in the supplied order.
-//   - {"clear_ticket_id": "..."}: clears queue_rank back to 0 (default policy order).
+//   - {"bump_issue_id": "..."}: pins the issue at queue_rank=1 and shifts existing pinned ready issues down.
+//   - {"issue_ids": ["...", "..."]}: assigns queue_rank = 1, 2, ... in the supplied order.
+//   - {"clear_issue_id": "..."}: clears queue_rank back to 0 (default policy order).
 func (s *Server) handlePipelineReorder(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		BumpTicketID  string   `json:"bump_ticket_id"`
-		ClearTicketID string   `json:"clear_ticket_id"`
-		TicketIDs     []string `json:"ticket_ids"`
-		ProjectID     string   `json:"project_id"`
+		BumpIssueID  string   `json:"bump_issue_id"`
+		ClearIssueID string   `json:"clear_issue_id"`
+		IssueIDs     []string `json:"issue_ids"`
+		ProjectID    string   `json:"project_id"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -523,16 +523,16 @@ func (s *Server) handlePipelineReorder(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	switch {
-	case strings.TrimSpace(body.BumpTicketID) != "":
-		tid := resolveRef(ctx, s.store, ids.Ticket, strings.TrimSpace(body.BumpTicketID))
-		target, err := s.store.GetTicket(ctx, tid)
+	case strings.TrimSpace(body.BumpIssueID) != "":
+		tid := resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(body.BumpIssueID))
+		target, err := s.store.GetIssue(ctx, tid)
 		if err != nil {
 			writeWorkError(w, err)
 			return
 		}
-		// Shift any currently pinned ready tickets (other than target) down by 1 so
+		// Shift any currently pinned ready issues (other than target) down by 1 so
 		// target cleanly takes rank 1 while preserving relative order among prior pins.
-		ready, err := s.store.ListTickets(ctx, store.TicketFilter{Status: store.TicketStatusReady, Limit: 500})
+		ready, err := s.store.ListIssues(ctx, store.IssueFilter{Status: store.IssueStatusReady, Limit: 500})
 		if err != nil {
 			writeWorkError(w, err)
 			return
@@ -542,63 +542,63 @@ func (s *Server) handlePipelineReorder(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			other.QueueRank++
-			if updated, uErr := s.store.UpdateTicket(ctx, other); uErr == nil {
-				s.hub.broadcastFleetUpdate("ticket", updated)
+			if updated, uErr := s.store.UpdateIssue(ctx, other); uErr == nil {
+				s.hub.broadcastFleetUpdate("issue", updated)
 			}
 		}
 		target.QueueRank = 1
-		updated, err := s.store.UpdateTicket(ctx, target)
+		updated, err := s.store.UpdateIssue(ctx, target)
 		if err != nil {
 			writeWorkError(w, err)
 			return
 		}
-		s.hub.broadcastFleetUpdate("ticket", updated)
+		s.hub.broadcastFleetUpdate("issue", updated)
 
-	case strings.TrimSpace(body.ClearTicketID) != "":
-		tid := resolveRef(ctx, s.store, ids.Ticket, strings.TrimSpace(body.ClearTicketID))
-		target, err := s.store.GetTicket(ctx, tid)
+	case strings.TrimSpace(body.ClearIssueID) != "":
+		tid := resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(body.ClearIssueID))
+		target, err := s.store.GetIssue(ctx, tid)
 		if err != nil {
 			writeWorkError(w, err)
 			return
 		}
 		target.QueueRank = 0
-		updated, err := s.store.UpdateTicket(ctx, target)
+		updated, err := s.store.UpdateIssue(ctx, target)
 		if err != nil {
 			writeWorkError(w, err)
 			return
 		}
-		s.hub.broadcastFleetUpdate("ticket", updated)
+		s.hub.broadcastFleetUpdate("issue", updated)
 
-	case len(body.TicketIDs) > 0:
-		seen := make(map[string]bool, len(body.TicketIDs))
+	case len(body.IssueIDs) > 0:
+		seen := make(map[string]bool, len(body.IssueIDs))
 		rank := 1
-		for _, raw := range body.TicketIDs {
+		for _, raw := range body.IssueIDs {
 			ref := strings.TrimSpace(raw)
 			if ref == "" {
 				continue
 			}
-			tid := resolveRef(ctx, s.store, ids.Ticket, ref)
+			tid := resolveRef(ctx, s.store, ids.Issue, ref)
 			if seen[tid] {
 				continue
 			}
 			seen[tid] = true
-			tk, err := s.store.GetTicket(ctx, tid)
+			tk, err := s.store.GetIssue(ctx, tid)
 			if err != nil {
 				writeWorkError(w, err)
 				return
 			}
 			tk.QueueRank = rank
 			rank++
-			updated, err := s.store.UpdateTicket(ctx, tk)
+			updated, err := s.store.UpdateIssue(ctx, tk)
 			if err != nil {
 				writeWorkError(w, err)
 				return
 			}
-			s.hub.broadcastFleetUpdate("ticket", updated)
+			s.hub.broadcastFleetUpdate("issue", updated)
 		}
 
 	default:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bump_ticket_id, clear_ticket_id, or ticket_ids is required"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bump_issue_id, clear_issue_id, or issue_ids is required"})
 		return
 	}
 

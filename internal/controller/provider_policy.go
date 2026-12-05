@@ -296,7 +296,7 @@ func (idx providerIndex) enabledAccounts(accts []protocol.AgentAccount) []protoc
 }
 
 // providerDecision is where a preferred agent and account should run.
-// Wait means a pinned ticket stays ready. An empty Agent with Wait false means
+// Wait means a pinned issue stays ready. An empty Agent with Wait false means
 // any eligible agent.
 type providerDecision struct {
 	Agent        string
@@ -365,7 +365,7 @@ func decideProvider(idx providerIndex, agent, accountID string, pinned bool, wor
 		}
 		return providerDecision{BlockedAgent: agent, Until: d.Until}
 	}
-	// Every account is in a usage window. A pinned ticket waits. An unpinned
+	// Every account is in a usage window. A pinned issue waits. An unpinned
 	// task keeps the agent it asked for, so placement does not hop to another
 	// installed agent solely because the subscription is exhausted.
 	if pinned && agent != "" {
@@ -475,7 +475,7 @@ func pickAllowedAgent(w store.Worker, idx providerIndex) string {
 	return ""
 }
 
-func (h *Hub) noteProviderSubstitution(ctx context.Context, taskID, ticketID, note string) {
+func (h *Hub) noteProviderSubstitution(ctx context.Context, taskID, issueID, note string) {
 	note = strings.TrimSpace(note)
 	if note == "" || h == nil {
 		return
@@ -484,20 +484,20 @@ func (h *Hub) noteProviderSubstitution(ctx context.Context, taskID, ticketID, no
 		Action:   AuditPlacementSubstitute,
 		TaskID:   taskID,
 		Message:  note,
-		MetaJSON: auditMeta(map[string]any{"task_id": taskID, "ticket_id": ticketID, "substitution": note}),
+		MetaJSON: auditMeta(map[string]any{"task_id": taskID, "issue_id": issueID, "substitution": note}),
 	})
 }
 
-func (h *Hub) recordAttemptSubstitution(ctx context.Context, taskID, ticketID, workerID, agent, accountID, note string, attemptN int) {
+func (h *Hub) recordAttemptSubstitution(ctx context.Context, taskID, issueID, workerID, agent, accountID, note string, attemptN int) {
 	if note == "" || taskID == "" {
 		return
 	}
-	h.noteProviderSubstitution(ctx, taskID, ticketID, note)
+	h.noteProviderSubstitution(ctx, taskID, issueID, note)
 	if attemptN < 1 {
 		attemptN = h.adHocAttemptNumber(ctx, taskID, 0)
 	}
 	h.beginAttempt(ctx, store.Attempt{
-		TicketID:     ticketID,
+		IssueID:      issueID,
 		TaskID:       taskID,
 		Attempt:      attemptN,
 		WorkerID:     workerID,
@@ -507,14 +507,14 @@ func (h *Hub) recordAttemptSubstitution(ctx context.Context, taskID, ticketID, w
 	})
 }
 
-// providerWaitPhrases names pinned ready tickets whose agent is disabled and
+// providerWaitPhrases names pinned ready issues whose agent is disabled and
 // has no usable fallback: "waiting: codex disabled until 14:00".
 func (h *Hub) providerWaitPhrases(ctx context.Context, loc *time.Location) []string {
 	if h == nil || h.store == nil {
 		return nil
 	}
-	tickets, err := h.store.ListTickets(ctx, store.TicketFilter{Status: store.TicketStatusReady, Limit: 200})
-	if err != nil || len(tickets) == 0 {
+	issues, err := h.store.ListIssues(ctx, store.IssueFilter{Status: store.IssueStatusReady, Limit: 200})
+	if err != nil || len(issues) == 0 {
 		return nil
 	}
 	idx, err := h.loadProviderIndex(ctx)
@@ -525,16 +525,16 @@ func (h *Hub) providerWaitPhrases(ctx context.Context, loc *time.Location) []str
 	routingCounts := h.activeRoutingCounts(ctx)
 	seen := map[string]struct{}{}
 	var out []string
-	for _, tk := range tickets {
-		if tk.Status != store.TicketStatusReady {
+	for _, tk := range issues {
+		if tk.Status != store.IssueStatusReady {
 			continue
 		}
 		agent := strings.TrimSpace(tk.Hints.Agent)
 		if agent == "" && strings.TrimSpace(tk.Hints.Model) == "" {
 			if policy := h.effectiveRoutingPolicy(ctx, tk.ProjectID); policy != nil {
 				rd := evaluateRoutingPolicy(policy, RoutingInput{
-					Stage:         ticketRoutingStage(tk),
-					Ticket:        h.routingTicketContext(ctx, tk, nil),
+					Stage:         issueRoutingStage(tk),
+					Issue:         h.routingIssueContext(ctx, tk, nil),
 					ProviderIndex: idx,
 					ActiveCounts:  routingCounts,
 				})
@@ -585,7 +585,7 @@ func (h *Hub) schedulingWorkers(ctx context.Context) []store.Worker {
 }
 
 // applyProviderPlacement rewrites a preferred agent and account for one
-// placement. pinned is true only when a ticket hint names the agent.
+// placement. pinned is true only when an issue hint names the agent.
 func (h *Hub) applyProviderPlacement(ctx context.Context, agent, accountID string, pinned bool, workers []store.Worker) (providerDecision, providerIndex) {
 	idx, err := h.loadProviderIndex(ctx)
 	if err != nil {

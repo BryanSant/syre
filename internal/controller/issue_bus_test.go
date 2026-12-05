@@ -16,7 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func TestTicketBusEndToEndAndUpstreamPropagation(t *testing.T) {
+func TestIssueBusEndToEndAndUpstreamPropagation(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "syre.db")
 	st, err := sqlite.Open(ctx, dbPath)
@@ -35,10 +35,10 @@ func TestTicketBusEndToEndAndUpstreamPropagation(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	// Connect an external agent over Streamable HTTP to /mcp/tickets.
+	// Connect an external agent over Streamable HTTP to /mcp/issues.
 	client := mcp.NewClient(&mcp.Implementation{Name: "claude-code", Version: "1.0"}, nil)
 	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{
-		Endpoint: ts.URL + "/mcp/tickets",
+		Endpoint: ts.URL + "/mcp/issues",
 		HTTPClient: &http.Client{
 			Transport: headerRoundTripper{
 				base:    http.DefaultTransport,
@@ -47,15 +47,15 @@ func TestTicketBusEndToEndAndUpstreamPropagation(t *testing.T) {
 		},
 	}, nil)
 	if err != nil {
-		t.Fatalf("connect /mcp/tickets: %v", err)
+		t.Fatalf("connect /mcp/issues: %v", err)
 	}
 	defer func() { _ = session.Close() }()
 
-	// 1. Create an epic and two dependent tickets via ticket_create.
+	// 1. Create an epic and two dependent issues via issue_create.
 	epicRes, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name: "ticket_create",
+		Name: "issue_create",
 		Arguments: map[string]any{
-			"tickets": []map[string]any{
+			"issues": []map[string]any{
 				{"title": "Auth overhaul", "slug": "auth-overhaul", "kind": "epic", "priority": "P1"},
 			},
 		},
@@ -63,16 +63,16 @@ func TestTicketBusEndToEndAndUpstreamPropagation(t *testing.T) {
 	if err != nil || epicRes.IsError {
 		t.Fatalf("create epic: err=%v res=%+v", err, epicRes)
 	}
-	epics, err := st.ListTickets(ctx, store.TicketFilter{Kind: store.TicketKindEpic})
+	epics, err := st.ListIssues(ctx, store.IssueFilter{Kind: store.IssueKindEpic})
 	if err != nil || len(epics) != 1 {
 		t.Fatalf("expected 1 epic, got %d (%v)", len(epics), err)
 	}
-	epicRef := store.TicketRef(epics[0])
+	epicRef := store.IssueRef(epics[0])
 
 	t1Res, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name: "ticket_create",
+		Name: "issue_create",
 		Arguments: map[string]any{
-			"tickets": []map[string]any{
+			"issues": []map[string]any{
 				{
 					"title":      "Design token schema",
 					"slug":       "token-schema",
@@ -87,16 +87,16 @@ func TestTicketBusEndToEndAndUpstreamPropagation(t *testing.T) {
 	if err != nil || t1Res.IsError {
 		t.Fatalf("create t1: err=%v res=%+v", err, t1Res)
 	}
-	allTks, _ := st.ListTickets(ctx, store.TicketFilter{Kind: store.TicketKindFeature})
+	allTks, _ := st.ListIssues(ctx, store.IssueFilter{Kind: store.IssueKindFeature})
 	if len(allTks) != 1 {
-		t.Fatalf("expected 1 feature ticket, got %d", len(allTks))
+		t.Fatalf("expected 1 feature issue, got %d", len(allTks))
 	}
-	t1Ref := store.TicketRef(allTks[0])
+	t1Ref := store.IssueRef(allTks[0])
 
 	t2Res, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name: "ticket_create",
+		Name: "issue_create",
 		Arguments: map[string]any{
-			"tickets": []map[string]any{
+			"issues": []map[string]any{
 				{
 					"title":      "Implement token verifier",
 					"slug":       "token-verifier",
@@ -111,38 +111,38 @@ func TestTicketBusEndToEndAndUpstreamPropagation(t *testing.T) {
 	if err != nil || t2Res.IsError {
 		t.Fatalf("create t2: err=%v res=%+v", err, t2Res)
 	}
-	allTks, _ = st.ListTickets(ctx, store.TicketFilter{Kind: store.TicketKindFeature})
-	var t2 store.Ticket
+	allTks, _ = st.ListIssues(ctx, store.IssueFilter{Kind: store.IssueKindFeature})
+	var t2 store.Issue
 	for _, tk := range allTks {
 		if tk.Slug == "token-verifier" {
 			t2 = tk
 		}
 	}
-	t2Ref := store.TicketRef(t2)
+	t2Ref := store.IssueRef(t2)
 
-	// 2. ticket_next inside epic claims t1 (t2 is blocked).
+	// 2. issue_next inside epic claims t1 (t2 is blocked).
 	nextRes, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "ticket_next",
+		Name:      "issue_next",
 		Arguments: map[string]any{"within": epicRef},
 	})
 	if err != nil || nextRes.IsError {
-		t.Fatalf("ticket_next: err=%v res=%+v", err, nextRes)
+		t.Fatalf("issue_next: err=%v res=%+v", err, nextRes)
 	}
 	nextText := nextRes.Content[0].(*mcp.TextContent).Text
 	if !strings.Contains(nextText, t1Ref) || !strings.Contains(nextText, "claimed:") {
-		t.Fatalf("expected ticket_next to claim %s, got:\n%s", t1Ref, nextText)
+		t.Fatalf("expected issue_next to claim %s, got:\n%s", t1Ref, nextText)
 	}
 
 	// 3. Another external agent attempting to claim t1 gets claim_lost.
-	if _, err := srv.Hub().TicketClaim(ctx, TicketCaller{Actor: "agent/other", SessionID: "other-sess"}, t1Ref); err == nil {
+	if _, err := srv.Hub().IssueClaim(ctx, IssueCaller{Actor: "agent/other", SessionID: "other-sess"}, t1Ref); err == nil {
 		t.Fatal("expected claim_lost for second agent")
-	} else if te := asTicketError(err); te.Code != ErrCodeClaimLost {
+	} else if te := asIssueError(err); te.Code != ErrCodeClaimLost {
 		t.Fatalf("expected code %s, got %+v", ErrCodeClaimLost, te)
 	}
 
 	// 4. Post a decision comment and check an acceptance item.
 	decRes, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name: "ticket_comment",
+		Name: "issue_comment",
 		Arguments: map[string]any{
 			"id":   t1Ref,
 			"type": "decision",
@@ -150,23 +150,23 @@ func TestTicketBusEndToEndAndUpstreamPropagation(t *testing.T) {
 		},
 	})
 	if err != nil || decRes.IsError {
-		t.Fatalf("ticket_comment decision: err=%v res=%+v", err, decRes)
+		t.Fatalf("issue_comment decision: err=%v res=%+v", err, decRes)
 	}
 
 	chkRes, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name: "ticket_check",
+		Name: "issue_check",
 		Arguments: map[string]any{
 			"id":    t1Ref,
 			"items": []map[string]any{{"index": 0, "done": true}},
 		},
 	})
 	if err != nil || chkRes.IsError {
-		t.Fatalf("ticket_check: err=%v res=%+v", err, chkRes)
+		t.Fatalf("issue_check: err=%v res=%+v", err, chkRes)
 	}
 
 	// 5. Closing without summary fails with resolution_required.
 	noSumRes, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "ticket_transition",
+		Name:      "issue_transition",
 		Arguments: map[string]any{"id": t1Ref, "status": "done"},
 	})
 	if err != nil || !noSumRes.IsError {
@@ -175,7 +175,7 @@ func TestTicketBusEndToEndAndUpstreamPropagation(t *testing.T) {
 
 	// 6. Close t1 with summary; dependent t2 should now inherit t1's resolution + pinned decision.
 	doneRes, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name: "ticket_transition",
+		Name: "issue_transition",
 		Arguments: map[string]any{
 			"id":      t1Ref,
 			"status":  "done",
@@ -183,15 +183,15 @@ func TestTicketBusEndToEndAndUpstreamPropagation(t *testing.T) {
 		},
 	})
 	if err != nil || doneRes.IsError {
-		t.Fatalf("ticket_transition done: err=%v res=%+v", err, doneRes)
+		t.Fatalf("issue_transition done: err=%v res=%+v", err, doneRes)
 	}
 
 	getT2Res, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "ticket_get",
+		Name:      "issue_get",
 		Arguments: map[string]any{"id": t2Ref},
 	})
 	if err != nil || getT2Res.IsError {
-		t.Fatalf("ticket_get t2: err=%v res=%+v", err, getT2Res)
+		t.Fatalf("issue_get t2: err=%v res=%+v", err, getT2Res)
 	}
 	t2Text := getT2Res.Content[0].(*mcp.TextContent).Text
 	if !strings.Contains(t2Text, "upstream blocker context") ||
@@ -232,9 +232,9 @@ func TestTicketBusEndToEndAndUpstreamPropagation(t *testing.T) {
 		t.Fatalf("signal_promote: err=%v res=%+v", err, promRes)
 	}
 
-	// 8. ticket_ask routes into unified Needs-You question queue.
+	// 8. issue_ask routes into unified Needs-You question queue.
 	askRes, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name: "ticket_ask",
+		Name: "issue_ask",
 		Arguments: map[string]any{
 			"id":       t2Ref,
 			"question": "Should expired tokens return 401 or 403?",
@@ -242,23 +242,23 @@ func TestTicketBusEndToEndAndUpstreamPropagation(t *testing.T) {
 		},
 	})
 	if err != nil || askRes.IsError {
-		t.Fatalf("ticket_ask: err=%v res=%+v", err, askRes)
+		t.Fatalf("issue_ask: err=%v res=%+v", err, askRes)
 	}
 	inboxRes, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "ticket_inbox",
+		Name:      "issue_inbox",
 		Arguments: map[string]any{},
 	})
 	if err != nil || inboxRes.IsError {
-		t.Fatalf("ticket_inbox: err=%v res=%+v", err, inboxRes)
+		t.Fatalf("issue_inbox: err=%v res=%+v", err, inboxRes)
 	}
 	if !strings.Contains(inboxRes.Content[0].(*mcp.TextContent).Text, "Should expired tokens return 401 or 403?") {
-		t.Fatalf("expected question in ticket_inbox, got: %s", inboxRes.Content[0].(*mcp.TextContent).Text)
+		t.Fatalf("expected question in issue_inbox, got: %s", inboxRes.Content[0].(*mcp.TextContent).Text)
 	}
 
-	// 9. Verify append-only ticket_events audit trail on t1.
-	evs, err := st.ListTicketEvents(ctx, allTks[0].ID, 0, 50)
+	// 9. Verify append-only issue_events audit trail on t1.
+	evs, err := st.ListIssueEvents(ctx, allTks[0].ID, 0, 50)
 	if err != nil {
-		t.Fatalf("ListTicketEvents: %v", err)
+		t.Fatalf("ListIssueEvents: %v", err)
 	}
 	if len(evs) < 4 {
 		t.Fatalf("expected at least 4 audit events on t1 (created/claimed/commented/checked/transitioned), got %d", len(evs))
@@ -282,34 +282,34 @@ func TestAutopilotAssigneeGuardAndExternalLeaseExpiry(t *testing.T) {
 	if err := st.CreateRepo(ctx, repo); err != nil {
 		t.Fatal(err)
 	}
-	tk, err := st.CreateTicket(ctx, store.Ticket{
+	tk, err := st.CreateIssue(ctx, store.Issue{
 		ProjectID: store.DefaultProjectID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Manual external work",
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusReady,
 		Assignee:  "agent/claude-local",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+	if err := st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 		t.Fatal(err)
 	}
 
-	// Autopilot must NOT pick up a ticket assigned to a non-syre actor.
-	disp, err := st.ListDispatchableTickets(ctx, store.DefaultProjectID, 10)
+	// Autopilot must NOT pick up an issue assigned to a non-syre actor.
+	disp, err := st.ListDispatchableIssues(ctx, store.DefaultProjectID, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(disp) != 0 {
-		t.Fatalf("expected 0 dispatchable tickets for Autopilot, got %d", len(disp))
+		t.Fatalf("expected 0 dispatchable issues for Autopilot, got %d", len(disp))
 	}
 
 	// External agent claims it, then its lease expires -> requeued to ready + audit event written.
 	now := time.Now().UTC()
-	claimed, ok, err := st.ClaimTicketExternal(ctx, tk.ID, "agent/claude-local", "sess-1", false, now, time.Minute)
+	claimed, ok, err := st.ClaimIssueExternal(ctx, tk.ID, "agent/claude-local", "sess-1", false, now, time.Minute)
 	if err != nil || !ok {
-		t.Fatalf("ClaimTicketExternal: ok=%v err=%v", ok, err)
+		t.Fatalf("ClaimIssueExternal: ok=%v err=%v", ok, err)
 	}
 	if claimed.Lease == nil || claimed.Lease.HolderType != store.LeaseHolderExternal {
 		t.Fatalf("expected external lease, got %+v", claimed.Lease)
@@ -319,11 +319,11 @@ func TestAutopilotAssigneeGuardAndExternalLeaseExpiry(t *testing.T) {
 	if err != nil || len(expired) != 1 {
 		t.Fatalf("ExpireLeases: len=%d err=%v", len(expired), err)
 	}
-	if expired[0].Ticket.Status != store.TicketStatusReady || expired[0].HolderType != store.LeaseHolderExternal {
+	if expired[0].Issue.Status != store.IssueStatusReady || expired[0].HolderType != store.LeaseHolderExternal {
 		t.Fatalf("unexpected expired lease record: %+v", expired[0])
 	}
-	evs, err := st.ListTicketEvents(ctx, tk.ID, 0, 10)
-	if err != nil || len(evs) != 1 || evs[0].Kind != store.TicketEventLeaseExpired {
+	evs, err := st.ListIssueEvents(ctx, tk.ID, 0, 10)
+	if err != nil || len(evs) != 1 || evs[0].Kind != store.IssueEventLeaseExpired {
 		t.Fatalf("expected lease_expired event, got %+v (err=%v)", evs, err)
 	}
 }
@@ -380,12 +380,12 @@ func TestQuestionSideConversationGetsReadOnlyMCP(t *testing.T) {
 	for _, tl := range listed.Tools {
 		names[tl.Name] = true
 	}
-	for _, want := range []string{"ticket_get", "ticket_search", "ticket_tree", "signal_read"} {
+	for _, want := range []string{"issue_get", "issue_search", "issue_tree", "signal_read"} {
 		if !names[want] {
 			t.Fatalf("question chat missing read-only tool %q; got %v", want, names)
 		}
 	}
-	for _, forbid := range []string{"ask_user", "ticket_create", "ticket_claim", "signal_send"} {
+	for _, forbid := range []string{"ask_user", "issue_create", "issue_claim", "signal_send"} {
 		if names[forbid] {
 			t.Fatalf("question chat must not expose %q; got %v", forbid, names)
 		}
@@ -416,7 +416,7 @@ func TestPTYTaskRelayedMCP(t *testing.T) {
 	for _, tl := range listed.Tools {
 		names[tl.Name] = true
 	}
-	for _, want := range []string{"ticket_next", "ticket_get", "ticket_search", "signal_send", "signal_read"} {
+	for _, want := range []string{"issue_next", "issue_get", "issue_search", "signal_send", "signal_read"} {
 		if !names[want] {
 			t.Fatalf("PTY task MCP missing %q; got %v", want, names)
 		}

@@ -64,7 +64,7 @@ describe('activity logic', () => {
   it('never leaves a title or now line blank', () => {
     const bare = task('a', 'running', { prompt: '' });
     expect(taskTitle(bare).text).toBe('TA');
-    expect(taskTitle(task('a', 'running', { ticket_id: 'SYR-2Q0CH', ticket_title: 'Questions' })).text).toBe('SYR-2Q0CH Questions');
+    expect(taskTitle(task('a', 'running', { issue_id: 'SYR-2Q0CH', issue_title: 'Questions' })).text).toBe('SYR-2Q0CH Questions');
     expect(taskTitle(task('a', 'running', { title: 'Mobile card' })).source).toBe('title');
     // Orchestrator narration > live tool label > title.
     const t = task('a', 'running', { title: 'Mobile card' });

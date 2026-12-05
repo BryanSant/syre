@@ -17,7 +17,7 @@ import { QuestionCardComponent } from '../questions/question-card.component';
 import { SideConversationComponent } from '../questions/side-conversation.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
-import { displayId } from '../../core/models/ticket-label';
+import { displayId } from '../../core/models/issue-label';
 
 /**
  * The one Decisions dialog every page opens: a carousel over the whole queue that starts on

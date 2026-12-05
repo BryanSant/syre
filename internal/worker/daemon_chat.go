@@ -98,8 +98,8 @@ func (d *Daemon) initChat() {
 		// The orchestrator's skills (SYR-BPFVN), kept in syred's state dir.
 		SkillPluginDir:        chat.SkillPluginDir(d.stateDir()),
 		ResolveWorkspaceRoots: d.workspaceRootConfig,
-		ProvisionBindings: func(ctx context.Context, ticketSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (chat.ProvisionedWorktrees, error) {
-			prov, err := provisionBindings(ctx, d.cfg.AllowedRoots, requestedRoot, ticketSID, bindings, true, d.logger)
+		ProvisionBindings: func(ctx context.Context, issueSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (chat.ProvisionedWorktrees, error) {
+			prov, err := provisionBindings(ctx, d.cfg.AllowedRoots, requestedRoot, issueSID, bindings, true, d.logger)
 			if err != nil {
 				return chat.ProvisionedWorktrees{}, err
 			}
@@ -148,7 +148,7 @@ func (d *Daemon) Accounts() *chat.AccountRegistry { return d.accounts }
 //   - ConfiguredRoots: MachinePolicy.WorkspaceRoots (synced from Machine Settings),
 //     followed by syred's AllowedRoots and CheckoutRoots.
 //   - ProbedRoots: locally probed WorkspaceRoots from MachineFacts.
-//   - WorkdirRoot: this machine's managed ticket workdir base.
+//   - WorkdirRoot: this machine's managed issue workdir base.
 func (d *Daemon) workspaceRootConfig() chat.WorkspaceRootConfig {
 	var cfg chat.WorkspaceRootConfig
 	if pol := d.policySnapshot(); pol != nil && len(pol.WorkspaceRoots) > 0 {
@@ -373,8 +373,8 @@ func (d *Daemon) handleChatMessage(env protocol.Envelope) bool {
 			break
 		}
 		work := protocol.WorkChat
-		if p.TicketSID != "" {
-			work = protocol.WorkTicket
+		if p.IssueSID != "" {
+			work = protocol.WorkIssue
 		}
 		if msg := d.admissionRefusal(work, p.ChatID); msg != "" {
 			d.sendChatEvent(protocol.AgentChatEvent{

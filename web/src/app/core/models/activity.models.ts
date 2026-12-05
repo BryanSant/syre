@@ -245,7 +245,7 @@ export interface WorkCounts {
 }
 
 /** Where a narration line came from. */
-export type NarrationSource = 'orchestrator' | 'activity' | 'title' | 'ticket' | 'prompt' | 'agent' | 'counts' | 'project';
+export type NarrationSource = 'orchestrator' | 'activity' | 'title' | 'issue' | 'prompt' | 'agent' | 'counts' | 'project';
 
 /** One task or chat in the pipeline views. */
 export interface WorkItem {
@@ -254,7 +254,7 @@ export interface WorkItem {
   sid: string;
   workerId: string;
   agent: string;
-  /** Short name: task title, ticket title, the prompt's first line or the chat title. */
+  /** Short name: task title, issue title, the prompt's first line or the chat title. */
   title: string;
   /** The one-line "now": the orchestrator's narration, else the live tool label, else facts. */
   now: string;
@@ -263,8 +263,8 @@ export interface WorkItem {
   nowTitle?: string;
   /** The last paragraph of the session's final reply when done, for Pipeline done rows and hover tooltips. */
   settlement?: string;
-  ticketId?: string;
-  ticketTitle?: string;
+  issueId?: string;
+  issueTitle?: string;
   activity: SessionActivity;
   bucket: WorkBucket;
   /** A session started outside Syre (observed). */

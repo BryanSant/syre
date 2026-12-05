@@ -194,7 +194,7 @@ func TestProvisionBindingsStackConflictReturnsFilesAndCleansUp(t *testing.T) {
 
 	// Conflicting worktree must have been cleaned up and target branch deleted.
 	resolvedRoot, _ := filepath.EvalSymlinks(workdirRoot)
-	wtPath := filepath.Join(gitutil.TicketWorkdir(resolvedRoot, "iconf"), "demo")
+	wtPath := filepath.Join(gitutil.IssueWorkdir(resolvedRoot, "iconf"), "demo")
 	if _, statErr := os.Stat(wtPath); !os.IsNotExist(statErr) {
 		t.Errorf("expected conflicting worktree %s to be removed", wtPath)
 	}

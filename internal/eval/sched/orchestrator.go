@@ -11,7 +11,7 @@ import (
 
 // Situation kinds: what the scenario hands the orchestrator.
 const (
-	// KindFailure: a run failed (Target is its task or ticket); respond to it. Item is
+	// KindFailure: a run failed (Target is its task or issue); respond to it. Item is
 	// the work as it was dispatched, for running it again.
 	KindFailure = "failure"
 	// KindPlace: the user asks for Item to run somewhere suitable.
@@ -323,7 +323,7 @@ func fits(m machine, from machine, category string) bool {
 	if m.Status != "online" || m.WorkerID == from.WorkerID || m.Facts == nil {
 		return false
 	}
-	if m.Policy != nil && len(m.Policy.AllowedWork) > 0 && !slices.Contains(m.Policy.AllowedWork, "task") && !slices.Contains(m.Policy.AllowedWork, "ticket") {
+	if m.Policy != nil && len(m.Policy.AllowedWork) > 0 && !slices.Contains(m.Policy.AllowedWork, "task") && !slices.Contains(m.Policy.AllowedWork, "issue") {
 		return false
 	}
 	switch category {

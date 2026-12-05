@@ -32,7 +32,7 @@ type createChatRequest struct {
 	Cwd          string       `json:"cwd"`
 	FleetTools   bool         `json:"fleet_tools"`
 	TaskID       string       `json:"task_id,omitempty"`
-	TicketID     string       `json:"ticket_id,omitempty"`
+	IssueID      string       `json:"issue_id,omitempty"`
 	ProjectID    string       `json:"project_id,omitempty"`
 	RepoID       string       `json:"repo_id,omitempty"`
 	Branch       string       `json:"branch,omitempty"`
@@ -56,10 +56,10 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	var createdTicket *store.Ticket
+	var createdIssue *store.Issue
 	wrapErr := func(err error) error {
-		if createdTicket != nil {
-			return &NewTaskDispatchError{Ticket: *createdTicket, Err: err}
+		if createdIssue != nil {
+			return &NewTaskDispatchError{Issue: *createdIssue, Err: err}
 		}
 		return err
 	}
@@ -80,16 +80,16 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		}
 		cs.TitleSource = store.ChatTitleSourceUser
 		cs.TaskID = resolveRef(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))
-		cs.TicketID = resolveRef(ctx, s.store, ids.Ticket, strings.TrimSpace(body.TicketID))
+		cs.IssueID = resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID))
 	case "", store.ChatBackendAgent:
 		cs.Backend = store.ChatBackendAgent
 		if body.NewTask != nil {
-			tk, _, _, err := s.service.createNewTaskTicket(ctx, body.ProjectID, body.RepoID, body.TicketID, body.Branch, body.UseWorktree, body.NewTask)
+			tk, _, _, err := s.service.createNewTaskIssue(ctx, body.ProjectID, body.RepoID, body.IssueID, body.Branch, body.UseWorktree, body.NewTask)
 			if err != nil {
 				return cs, err
 			}
-			createdTicket = &tk
-			cs.TicketID = tk.ID
+			createdIssue = &tk
+			cs.IssueID = tk.ID
 			if cs.Title == "" {
 				cs.Title = tk.Title
 				cs.TitleSource = store.ChatTitleSourceUser
@@ -104,8 +104,8 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		cs.Cwd = strings.TrimSpace(body.Cwd)
 		cs.FleetTools = body.FleetTools
 		cs.TaskID = resolveRef(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))
-		if cs.TicketID == "" {
-			cs.TicketID = resolveRef(ctx, s.store, ids.Ticket, strings.TrimSpace(body.TicketID))
+		if cs.IssueID == "" {
+			cs.IssueID = resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID))
 		}
 		cs.Status = "idle"
 		// An Orchestrator chat runs where Settings → Orchestrator says (SYR-CNMDK).
@@ -129,8 +129,8 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		if cs.Cwd == "" {
 			cs.Cwd = "~"
 		}
-		if cs.Title == "" && cs.TicketID != "" {
-			if tk, err := s.store.GetTicket(ctx, cs.TicketID); err == nil {
+		if cs.Title == "" && cs.IssueID != "" {
+			if tk, err := s.store.GetIssue(ctx, cs.IssueID); err == nil {
 				cs.Title = strings.TrimSpace(tk.Title)
 				if cs.Title != "" {
 					cs.TitleSource = store.ChatTitleSourceUser
@@ -149,7 +149,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 			case store.ChatTitleSourceDefault, store.ChatTitleSourcePrompt, store.ChatTitleSourceAgent, store.ChatTitleSourceUser:
 				cs.TitleSource = strings.ToLower(strings.TrimSpace(body.TitleSource))
 			default:
-				if !cs.FleetTools && cs.TicketID == "" && isPlaceholderChatTitle(cs.Title) {
+				if !cs.FleetTools && cs.IssueID == "" && isPlaceholderChatTitle(cs.Title) {
 					cs.TitleSource = store.ChatTitleSourceDefault
 				} else {
 					cs.TitleSource = store.ChatTitleSourceUser
@@ -159,7 +159,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 	default:
 		return cs, errInvalidSettings{errors.New(`backend must be "agent" or "api"`)}
 	}
-	projID, err := s.hub.resolveChatProjectID(ctx, body.ProjectID, cs.TicketID, cs.TaskID, cs.ForkOf, body.RepoID, cs.WorkerID, cs.Cwd)
+	projID, err := s.hub.resolveChatProjectID(ctx, body.ProjectID, cs.IssueID, cs.TaskID, cs.ForkOf, body.RepoID, cs.WorkerID, cs.Cwd)
 	if err != nil {
 		return cs, wrapErr(err)
 	}
@@ -186,7 +186,7 @@ func (s *Server) handleCreateChatSession(w http.ResponseWriter, r *http.Request)
 	cs, err := s.createChat(r.Context(), body)
 	if err != nil {
 		if nde := (*NewTaskDispatchError)(nil); errors.As(err, &nde) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "ticket_id": nde.Ticket.ID, "ticket_sid": nde.Ticket.SID})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "issue_id": nde.Issue.ID, "issue_sid": nde.Issue.SID})
 			return
 		}
 		if errors.Is(err, store.ErrInvalidWork) || errors.Is(err, store.ErrNotFound) {
@@ -482,7 +482,7 @@ func (s *Server) serveRelayedTaskMCP(w http.ResponseWriter, r *http.Request, wor
 	}
 	handler := entry.handler
 	if handler == nil {
-		opts := TicketMCPOptions{
+		opts := IssueMCPOptions{
 			DefaultActor:   "agent/task-" + taskID,
 			IncludeSignals: true,
 		}
@@ -493,11 +493,11 @@ func (s *Server) serveRelayedTaskMCP(w http.ResponseWriter, r *http.Request, wor
 			if tk.ProjectID != "" && tk.ProjectID != store.DefaultProjectID {
 				opts.AllowedProjects = []string{tk.ProjectID}
 			}
-			if tk.TicketID != "" {
-				opts.ScopedTicketID = tk.TicketID
+			if tk.IssueID != "" {
+				opts.ScopedIssueID = tk.IssueID
 			}
 		}
-		h, srv := s.hub.TicketMCPHTTPHandler(s.version, opts)
+		h, srv := s.hub.IssueMCPHTTPHandler(s.version, opts)
 		entry.handler = h
 		entry.srv = srv
 		handler = h
@@ -520,16 +520,16 @@ func (h *Hub) executorSurfaceProfile(ctx context.Context, _ store.ChatSession) S
 }
 
 // chatMCPHandler returns the chat's cached MCP handler:
-//   - Question side-conversation chats (QuestionID != ""): read-only ticket & signal tools only
+//   - Question side-conversation chats (QuestionID != ""): read-only issue & signal tools only
 //     (no ask_user, no writes, no fleet control).
-//   - Ticket-bound chats (including cross-reviewers): ask_user, scoped ticket write tools,
-//     read-only project ticket discovery, ephemeral signals, and human-control tools.
-//   - Non-ticket managed chats: ask_user, full ticket-bus + ephemeral signal tools (scoped to
+//   - Issue-bound chats (including cross-reviewers): ask_user, scoped issue write tools,
+//     read-only project issue discovery, ephemeral signals, and human-control tools.
+//   - Non-issue managed chats: ask_user, full issue-bus + ephemeral signal tools (scoped to
 //     the chat's project when set), and human-control tools.
 //   - Orchestrator chats (FleetTools == true): fleet MCP tools (shaped by executorSurfaceProfile),
 //     ask_user, answer_question, escalate_to_human, and human-control tools.
 func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
-	ticketID := h.chatTicketID(context.Background(), cs)
+	issueID := h.chatIssueID(context.Background(), cs)
 	var profile SurfaceProfile
 	if cs.FleetTools {
 		profile = h.executorSurfaceProfile(context.Background(), cs)
@@ -538,7 +538,7 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 	rt := h.chatRT(cs.ID)
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if rt.mcp != nil && rt.mcpFleet == cs.FleetTools && rt.mcpTicketID == ticketID && rt.mcpProfileKey == profileKey {
+	if rt.mcp != nil && rt.mcpFleet == cs.FleetTools && rt.mcpIssueID == issueID && rt.mcpProfileKey == profileKey {
 		return rt.mcp
 	}
 	v := h.version
@@ -550,13 +550,13 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 	switch {
 	case cs.QuestionID != "":
 		srv = mcp.NewServer(&mcp.Implementation{Name: "syre", Version: v}, &mcp.ServerOptions{
-			Instructions: "Read-only Syre ticket and signal tools for answering the user's clarifying question. Do not attempt to mutate state or ask the user.",
+			Instructions: "Read-only Syre issue and signal tools for answering the user's clarifying question. Do not attempt to mutate state or ask the user.",
 		})
 		var allowedProjects []string
 		if cs.ProjectID != "" && cs.ProjectID != store.DefaultProjectID {
 			allowedProjects = []string{cs.ProjectID}
 		}
-		h.addReadOnlyContextTools(srv, TicketMCPOptions{
+		h.addReadOnlyContextTools(srv, IssueMCPOptions{
 			DefaultActor:    cs.SID,
 			AllowedProjects: allowedProjects,
 		})
@@ -565,7 +565,7 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 		control, _ = h.chatFleetBackend.(HumanControlBackend)
 	default:
 		srv = mcp.NewServer(&mcp.Implementation{Name: "syre", Version: v}, &mcp.ServerOptions{
-			Instructions: TicketBusInstructions,
+			Instructions: IssueBusInstructions,
 		})
 	}
 	if cs.QuestionID == "" {
@@ -581,20 +581,20 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 			}
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: ans}}}, nil, nil
 		})
-		if ticketID != "" {
-			h.addChatTicketTools(srv, cs)
+		if issueID != "" {
+			h.addChatIssueTools(srv, cs)
 		} else if !cs.FleetTools {
 			var allowedProjects []string
 			if cs.ProjectID != "" && cs.ProjectID != store.DefaultProjectID {
 				allowedProjects = []string{cs.ProjectID}
 			}
-			busOpts := TicketMCPOptions{
+			busOpts := IssueMCPOptions{
 				DefaultActor:    cs.SID,
 				AllowedProjects: allowedProjects,
 				IncludeSignals:  true,
 			}
-			h.AddTicketBusTools(srv, busOpts)
-			h.AddTicketBusResources(srv, busOpts)
+			h.AddIssueBusTools(srv, busOpts)
+			h.AddIssueBusResources(srv, busOpts)
 		}
 		if cs.FleetTools {
 			mcp.AddTool(srv, &mcp.Tool{
@@ -627,7 +627,7 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 	rt.mcpSrv = srv
 	rt.mcp = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
 	rt.mcpFleet = cs.FleetTools
-	rt.mcpTicketID = ticketID
+	rt.mcpIssueID = issueID
 	rt.mcpProfileKey = profileKey
 	return rt.mcp
 }

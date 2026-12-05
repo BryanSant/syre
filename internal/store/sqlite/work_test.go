@@ -135,7 +135,7 @@ func TestProjectsAndReposRegistry(t *testing.T) {
 	}
 }
 
-func TestTicketsCRUDAndHierarchyValidation(t *testing.T) {
+func TestIssuesCRUDAndHierarchyValidation(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -148,39 +148,39 @@ func TestTicketsCRUDAndHierarchyValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Create initiative -> epic -> feature -> bug (sub-ticket).
-	initT, err := st.CreateTicket(ctx, store.Ticket{
+	// Create initiative -> epic -> feature -> bug (sub-issue).
+	initT, err := st.CreateIssue(ctx, store.Issue{
 		ProjectID: projA.ID,
-		Kind:      store.TicketKindInitiative,
+		Kind:      store.IssueKindInitiative,
 		Title:     "Autopilot",
 		Priority:  "P0",
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatalf("create initiative: %v", err)
 	}
-	if !ids.IsUUIDv7(initT.ID) || !ids.Valid(ids.Ticket, initT.SID) {
-		t.Fatalf("bad ticket ids: %s / %s", initT.ID, initT.SID)
+	if !ids.IsUUIDv7(initT.ID) || !ids.Valid(ids.Issue, initT.SID) {
+		t.Fatalf("bad issue ids: %s / %s", initT.ID, initT.SID)
 	}
 
-	epicT, err := st.CreateTicket(ctx, store.Ticket{
+	epicT, err := st.CreateIssue(ctx, store.Issue{
 		ProjectID: projA.ID,
 		ParentID:  initT.ID,
-		Kind:      store.TicketKindEpic,
+		Kind:      store.IssueKindEpic,
 		Title:     "Work model",
 		Priority:  "P1",
 	})
 	if err != nil {
 		t.Fatalf("create epic under initiative: %v", err)
 	}
-	if epicT.Status != store.TicketStatusBacklog {
+	if epicT.Status != store.IssueStatusBacklog {
 		t.Fatalf("default status = %q, want backlog", epicT.Status)
 	}
 
-	featT, err := st.CreateTicket(ctx, store.Ticket{
+	featT, err := st.CreateIssue(ctx, store.Issue{
 		ProjectID: projA.ID,
 		ParentID:  epicT.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Schema and store",
 		Body:      "Implement work model tables",
 		Acceptance: []store.AcceptanceItem{
@@ -189,9 +189,9 @@ func TestTicketsCRUDAndHierarchyValidation(t *testing.T) {
 		},
 		Labels:    []string{"backend", "sqlite"},
 		Priority:  "P1",
-		Status:    store.TicketStatusRunning,
+		Status:    store.IssueStatusRunning,
 		VerifyCmd: "go test ./internal/store/...",
-		Hints: store.TicketHints{
+		Hints: store.IssueHints{
 			Agent:    "claude",
 			Model:    "opus",
 			OS:       "darwin",
@@ -208,21 +208,21 @@ func TestTicketsCRUDAndHierarchyValidation(t *testing.T) {
 		t.Fatalf("create feature under epic: %v", err)
 	}
 
-	gotFeat, err := st.GetTicket(ctx, featT.ID)
+	gotFeat, err := st.GetIssue(ctx, featT.ID)
 	if err != nil {
-		t.Fatalf("GetTicket: %v", err)
+		t.Fatalf("GetIssue: %v", err)
 	}
 	if len(gotFeat.Acceptance) != 2 || !gotFeat.Acceptance[0].Done || gotFeat.Acceptance[1].Done ||
 		len(gotFeat.Labels) != 2 || gotFeat.Hints.Agent != "claude" || !gotFeat.Hints.GPU ||
 		gotFeat.Autonomy.RetryLimit == nil || *gotFeat.Autonomy.RetryLimit != 2 {
-		t.Fatalf("ticket roundtrip mismatch: %+v", gotFeat)
+		t.Fatalf("issue roundtrip mismatch: %+v", gotFeat)
 	}
 
-	// Sub-ticket under feature is allowed by ka rules.
-	subBug, err := st.CreateTicket(ctx, store.Ticket{
+	// Sub-issue under feature is allowed by ka rules.
+	subBug, err := st.CreateIssue(ctx, store.Issue{
 		ProjectID: projA.ID,
 		ParentID:  featT.ID,
-		Kind:      store.TicketKindBug,
+		Kind:      store.IssueKindBug,
 		Title:     "Fix edge case",
 	})
 	if err != nil {
@@ -231,78 +231,78 @@ func TestTicketsCRUDAndHierarchyValidation(t *testing.T) {
 
 	// Invalid hierarchy cases (ka spec §4.5):
 	// 1. Initiative cannot have any parent.
-	if _, err := st.CreateTicket(ctx, store.Ticket{
+	if _, err := st.CreateIssue(ctx, store.Issue{
 		ProjectID: projA.ID,
 		ParentID:  epicT.ID,
-		Kind:      store.TicketKindInitiative,
+		Kind:      store.IssueKindInitiative,
 		Title:     "Bad initiative",
 	}); !errors.Is(err, store.ErrInvalidWork) {
 		t.Fatalf("initiative with parent err = %v, want ErrInvalidWork", err)
 	}
 	// 2. Epic cannot have an epic parent.
-	if _, err := st.CreateTicket(ctx, store.Ticket{
+	if _, err := st.CreateIssue(ctx, store.Issue{
 		ProjectID: projA.ID,
 		ParentID:  epicT.ID,
-		Kind:      store.TicketKindEpic,
+		Kind:      store.IssueKindEpic,
 		Title:     "Nested epic",
 	}); !errors.Is(err, store.ErrInvalidWork) {
 		t.Fatalf("epic under epic err = %v, want ErrInvalidWork", err)
 	}
 	// 3. Epic cannot have a feature parent.
-	if _, err := st.CreateTicket(ctx, store.Ticket{
+	if _, err := st.CreateIssue(ctx, store.Issue{
 		ProjectID: projA.ID,
 		ParentID:  featT.ID,
-		Kind:      store.TicketKindEpic,
+		Kind:      store.IssueKindEpic,
 		Title:     "Epic under feature",
 	}); !errors.Is(err, store.ErrInvalidWork) {
 		t.Fatalf("epic under feature err = %v, want ErrInvalidWork", err)
 	}
 	// 4. Cross-project parent is rejected.
-	if _, err := st.CreateTicket(ctx, store.Ticket{
+	if _, err := st.CreateIssue(ctx, store.Issue{
 		ProjectID: projB.ID,
 		ParentID:  epicT.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Cross project",
 	}); !errors.Is(err, store.ErrInvalidWork) {
 		t.Fatalf("cross-project parent err = %v, want ErrInvalidWork", err)
 	}
 	// 5. Demoting initiative to feature while it has an epic child must fail.
 	badDemote := initT
-	badDemote.Kind = store.TicketKindFeature
-	if _, err := st.UpdateTicket(ctx, badDemote); !errors.Is(err, store.ErrInvalidWork) {
+	badDemote.Kind = store.IssueKindFeature
+	if _, err := st.UpdateIssue(ctx, badDemote); !errors.Is(err, store.ErrInvalidWork) {
 		t.Fatalf("demoting initiative with epic child err = %v, want ErrInvalidWork", err)
 	}
 	// 6. Parent cycle (setting featT's parent to subBug) must fail with ErrCycle.
 	cycFeat := featT
 	cycFeat.ParentID = subBug.ID
-	if _, err := st.UpdateTicket(ctx, cycFeat); !errors.Is(err, store.ErrCycle) {
+	if _, err := st.UpdateIssue(ctx, cycFeat); !errors.Is(err, store.ErrCycle) {
 		t.Fatalf("parent cycle err = %v, want ErrCycle", err)
 	}
 
-	// ListTickets filtering.
-	byParent, err := st.ListTickets(ctx, store.TicketFilter{ProjectID: projA.ID, ParentID: epicT.ID})
+	// ListIssues filtering.
+	byParent, err := st.ListIssues(ctx, store.IssueFilter{ProjectID: projA.ID, ParentID: epicT.ID})
 	if err != nil || len(byParent) != 1 || byParent[0].ID != featT.ID {
-		t.Fatalf("ListTickets(parent) = %+v, %v", byParent, err)
+		t.Fatalf("ListIssues(parent) = %+v, %v", byParent, err)
 	}
-	byStatus, err := st.ListTickets(ctx, store.TicketFilter{ProjectID: projA.ID, Status: store.TicketStatusRunning})
+	byStatus, err := st.ListIssues(ctx, store.IssueFilter{ProjectID: projA.ID, Status: store.IssueStatusRunning})
 	if err != nil || len(byStatus) != 1 || byStatus[0].ID != featT.ID {
-		t.Fatalf("ListTickets(status) = %+v, %v", byStatus, err)
+		t.Fatalf("ListIssues(status) = %+v, %v", byStatus, err)
 	}
-	roots, err := st.ListTickets(ctx, store.TicketFilter{ProjectID: projA.ID, RootOnly: true})
+	roots, err := st.ListIssues(ctx, store.IssueFilter{ProjectID: projA.ID, RootOnly: true})
 	if err != nil || len(roots) != 1 || roots[0].ID != initT.ID {
-		t.Fatalf("ListTickets(RootOnly) = %+v, %v", roots, err)
+		t.Fatalf("ListIssues(RootOnly) = %+v, %v", roots, err)
 	}
 }
 
-func TestTicketEdgesCycleRejection(t *testing.T) {
+func TestIssueEdgesCycleRejection(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 
-	mk := func(title string) store.Ticket {
+	mk := func(title string) store.Issue {
 		t.Helper()
-		tk, err := st.CreateTicket(ctx, store.Ticket{
+		tk, err := st.CreateIssue(ctx, store.Issue{
 			ProjectID: store.DefaultProjectID,
-			Kind:      store.TicketKindFeature,
+			Kind:      store.IssueKindFeature,
 			Title:     title,
 		})
 		if err != nil {
@@ -313,55 +313,55 @@ func TestTicketEdgesCycleRejection(t *testing.T) {
 	a, b, c, d := mk("A"), mk("B"), mk("C"), mk("D")
 
 	// Self-loop rejected.
-	if err := st.AddTicketEdge(ctx, a.ID, a.ID); !errors.Is(err, store.ErrCycle) {
+	if err := st.AddIssueEdge(ctx, a.ID, a.ID); !errors.Is(err, store.ErrCycle) {
 		t.Fatalf("self-loop err = %v, want ErrCycle", err)
 	}
 
 	// A blocked_by B, B blocked_by C.
-	if err := st.AddTicketEdge(ctx, a.ID, b.ID); err != nil {
+	if err := st.AddIssueEdge(ctx, a.ID, b.ID); err != nil {
 		t.Fatalf("A->B: %v", err)
 	}
-	if err := st.AddTicketEdge(ctx, b.ID, c.ID); err != nil {
+	if err := st.AddIssueEdge(ctx, b.ID, c.ID); err != nil {
 		t.Fatalf("B->C: %v", err)
 	}
 	// Direct 2-node cycle B blocked_by A rejected.
-	if err := st.AddTicketEdge(ctx, b.ID, a.ID); !errors.Is(err, store.ErrCycle) {
+	if err := st.AddIssueEdge(ctx, b.ID, a.ID); !errors.Is(err, store.ErrCycle) {
 		t.Fatalf("2-node cycle err = %v, want ErrCycle", err)
 	}
 	// Transitive 3-node cycle C blocked_by A rejected.
-	if err := st.AddTicketEdge(ctx, c.ID, a.ID); !errors.Is(err, store.ErrCycle) {
+	if err := st.AddIssueEdge(ctx, c.ID, a.ID); !errors.Is(err, store.ErrCycle) {
 		t.Fatalf("3-node cycle err = %v, want ErrCycle", err)
 	}
 	// Diamond DAG allowed: A blocked_by D, D blocked_by C.
-	if err := st.AddTicketEdge(ctx, a.ID, d.ID); err != nil {
+	if err := st.AddIssueEdge(ctx, a.ID, d.ID); err != nil {
 		t.Fatalf("A->D: %v", err)
 	}
-	if err := st.AddTicketEdge(ctx, d.ID, c.ID); err != nil {
+	if err := st.AddIssueEdge(ctx, d.ID, c.ID); err != nil {
 		t.Fatalf("D->C: %v", err)
 	}
 
-	edges, err := st.ListTicketEdges(ctx, a.ID)
+	edges, err := st.ListIssueEdges(ctx, a.ID)
 	if err != nil || len(edges) != 2 {
-		t.Fatalf("ListTicketEdges(A) = %+v, %v", edges, err)
+		t.Fatalf("ListIssueEdges(A) = %+v, %v", edges, err)
 	}
-	blocking, err := st.ListTicketBlocking(ctx, c.ID)
+	blocking, err := st.ListIssueBlocking(ctx, c.ID)
 	if err != nil || len(blocking) != 2 {
-		t.Fatalf("ListTicketBlocking(C) = %+v, %v", blocking, err)
+		t.Fatalf("ListIssueBlocking(C) = %+v, %v", blocking, err)
 	}
 
 	// Removing B->C breaks the chain so C->A becomes valid.
-	if err := st.RemoveTicketEdge(ctx, b.ID, c.ID); err != nil {
+	if err := st.RemoveIssueEdge(ctx, b.ID, c.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.RemoveTicketEdge(ctx, d.ID, c.ID); err != nil {
+	if err := st.RemoveIssueEdge(ctx, d.ID, c.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddTicketEdge(ctx, c.ID, a.ID); err != nil {
+	if err := st.AddIssueEdge(ctx, c.ID, a.ID); err != nil {
 		t.Fatalf("C->A after removing chain failed: %v", err)
 	}
 }
 
-func TestTicketRepoBindingsAndExternalRefs(t *testing.T) {
+func TestIssueRepoBindingsAndExternalRefs(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -377,44 +377,44 @@ func TestTicketRepoBindingsAndExternalRefs(t *testing.T) {
 	if err := st.CreateRepo(ctx, repoOther); err != nil {
 		t.Fatal(err)
 	}
-	tk, err := st.CreateTicket(ctx, store.Ticket{ProjectID: store.DefaultProjectID, Kind: store.TicketKindFeature, Title: "Bind me"})
+	tk, err := st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Kind: store.IssueKindFeature, Title: "Bind me"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Cross-project repo binding rejected.
-	if err := st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repoOther.ID}); !errors.Is(err, store.ErrInvalidWork) {
+	if err := st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repoOther.ID}); !errors.Is(err, store.ErrInvalidWork) {
 		t.Fatalf("cross-project binding err = %v, want ErrInvalidWork", err)
 	}
 
-	if err := st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{
-		TicketID:     tk.ID,
+	if err := st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{
+		IssueID:      tk.ID,
 		RepoID:       repo1.ID,
 		BaseBranch:   "main",
 		TargetBranch: "feat/bind",
 	}); err != nil {
-		t.Fatalf("PutTicketRepoBinding: %v", err)
+		t.Fatalf("PutIssueRepoBinding: %v", err)
 	}
 	// Upsert updates branches.
-	if err := st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{
-		TicketID:     tk.ID,
+	if err := st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{
+		IssueID:      tk.ID,
 		RepoID:       repo1.ID,
 		BaseBranch:   "develop",
 		TargetBranch: "feat/bind-v2",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	bindings, err := st.ListTicketRepoBindings(ctx, tk.ID)
+	bindings, err := st.ListIssueRepoBindings(ctx, tk.ID)
 	if err != nil || len(bindings) != 1 || bindings[0].BaseBranch != "develop" || bindings[0].TargetBranch != "feat/bind-v2" {
-		t.Fatalf("ListTicketRepoBindings = %+v, %v", bindings, err)
+		t.Fatalf("ListIssueRepoBindings = %+v, %v", bindings, err)
 	}
-	if err := st.RemoveTicketRepoBinding(ctx, tk.ID, repo1.ID); err != nil {
+	if err := st.RemoveIssueRepoBinding(ctx, tk.ID, repo1.ID); err != nil {
 		t.Fatal(err)
 	}
 
 	// External refs.
 	if err := st.PutExternalRef(ctx, store.ExternalRef{
-		TicketID:   tk.ID,
+		IssueID:    tk.ID,
 		Tracker:    "ka",
 		ExternalID: "SYR-Y03N8",
 		URL:        "https://example.com/SYR-Y03N8",
@@ -431,38 +431,38 @@ func TestTicketRepoBindingsAndExternalRefs(t *testing.T) {
 	}
 }
 
-func TestTicketRollupsComputed(t *testing.T) {
+func TestIssueRollupsComputed(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 
-	initT, err := st.CreateTicket(ctx, store.Ticket{Kind: store.TicketKindInitiative, Title: "Init"})
+	initT, err := st.CreateIssue(ctx, store.Issue{Kind: store.IssueKindInitiative, Title: "Init"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	epic1, err := st.CreateTicket(ctx, store.Ticket{ParentID: initT.ID, Kind: store.TicketKindEpic, Title: "Epic 1"})
+	epic1, err := st.CreateIssue(ctx, store.Issue{ParentID: initT.ID, Kind: store.IssueKindEpic, Title: "Epic 1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	epic2, err := st.CreateTicket(ctx, store.Ticket{ParentID: initT.ID, Kind: store.TicketKindEpic, Title: "Epic 2"})
+	epic2, err := st.CreateIssue(ctx, store.Issue{ParentID: initT.ID, Kind: store.IssueKindEpic, Title: "Epic 2"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Under epic1: 1 done, 1 running, 1 ready blocked by running.
-	tDone, _ := st.CreateTicket(ctx, store.Ticket{ParentID: epic1.ID, Kind: store.TicketKindFeature, Title: "Done", Status: store.TicketStatusDone})
-	tRun, _ := st.CreateTicket(ctx, store.Ticket{ParentID: epic1.ID, Kind: store.TicketKindFeature, Title: "Running", Status: store.TicketStatusRunning})
-	tBlockedByEdge, _ := st.CreateTicket(ctx, store.Ticket{ParentID: epic1.ID, Kind: store.TicketKindFeature, Title: "Blocked", Status: store.TicketStatusReady})
-	if err := st.AddTicketEdge(ctx, tBlockedByEdge.ID, tRun.ID); err != nil {
+	tDone, _ := st.CreateIssue(ctx, store.Issue{ParentID: epic1.ID, Kind: store.IssueKindFeature, Title: "Done", Status: store.IssueStatusDone})
+	tRun, _ := st.CreateIssue(ctx, store.Issue{ParentID: epic1.ID, Kind: store.IssueKindFeature, Title: "Running", Status: store.IssueStatusRunning})
+	tBlockedByEdge, _ := st.CreateIssue(ctx, store.Issue{ParentID: epic1.ID, Kind: store.IssueKindFeature, Title: "Blocked", Status: store.IssueStatusReady})
+	if err := st.AddIssueEdge(ctx, tBlockedByEdge.ID, tRun.ID); err != nil {
 		t.Fatal(err)
 	}
 	// Under epic2: 1 awaiting_decision (counts as blocked), 1 ready blocked by tDone (NOT blocked since blocker is done).
-	_, _ = st.CreateTicket(ctx, store.Ticket{ParentID: epic2.ID, Kind: store.TicketKindBug, Title: "Needs human", Status: store.TicketStatusAwaitingDecision})
-	tUnblocked, _ := st.CreateTicket(ctx, store.Ticket{ParentID: epic2.ID, Kind: store.TicketKindChore, Title: "Ready", Status: store.TicketStatusReady})
-	if err := st.AddTicketEdge(ctx, tUnblocked.ID, tDone.ID); err != nil {
+	_, _ = st.CreateIssue(ctx, store.Issue{ParentID: epic2.ID, Kind: store.IssueKindBug, Title: "Needs human", Status: store.IssueStatusAwaitingDecision})
+	tUnblocked, _ := st.CreateIssue(ctx, store.Issue{ParentID: epic2.ID, Kind: store.IssueKindChore, Title: "Ready", Status: store.IssueStatusReady})
+	if err := st.AddIssueEdge(ctx, tUnblocked.ID, tDone.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	rEpic1, err := st.GetTicketRollup(ctx, epic1.ID)
+	rEpic1, err := st.GetIssueRollup(ctx, epic1.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +470,7 @@ func TestTicketRollupsComputed(t *testing.T) {
 		t.Fatalf("epic1 rollup = %+v, want total=3 done=1 running=1 blocked=1", rEpic1)
 	}
 
-	rEpic2, err := st.GetTicketRollup(ctx, epic2.ID)
+	rEpic2, err := st.GetIssueRollup(ctx, epic2.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -479,7 +479,7 @@ func TestTicketRollupsComputed(t *testing.T) {
 	}
 
 	// Initiative rolls up all non-container descendants across both epics (5 total, not 7).
-	rInit, err := st.GetTicketRollup(ctx, initT.ID)
+	rInit, err := st.GetIssueRollup(ctx, initT.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,11 +488,11 @@ func TestTicketRollupsComputed(t *testing.T) {
 	}
 
 	// Complete tRun -> tBlockedByEdge is no longer blocked, done becomes 2, running becomes 0.
-	tRun.Status = store.TicketStatusDone
-	if _, err := st.UpdateTicket(ctx, tRun); err != nil {
+	tRun.Status = store.IssueStatusDone
+	if _, err := st.UpdateIssue(ctx, tRun); err != nil {
 		t.Fatal(err)
 	}
-	rInitAfter, err := st.GetTicketRollup(ctx, initT.ID)
+	rInitAfter, err := st.GetIssueRollup(ctx, initT.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

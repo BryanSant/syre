@@ -43,7 +43,7 @@ type PolicyConstraints struct {
 // SetPolicyInput is set_policy(target, directive, until?, constraints?, reason).
 // directive "end" with id (or target) asks to end a directive.
 type SetPolicyInput struct {
-	Target      string             `json:"target" jsonschema:"Machine, project, ticket, global, agent name (codex) or account id the directive applies to"`
+	Target      string             `json:"target" jsonschema:"Machine, project, issue, global, agent name (codex) or account id the directive applies to"`
 	Directive   string             `json:"directive" jsonschema:"machine.pause, machine.throttle, machine.drain, machine.guardrails, provider.disable, autopilot.pause, agent.setup, or end"`
 	Until       string             `json:"until,omitempty" jsonschema:"RFC3339 time the directive lasts until. Omit to leave it open-ended"`
 	ID          string             `json:"id,omitempty" jsonschema:"Directive id or sid (dr…) when directive is end"`

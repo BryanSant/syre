@@ -420,14 +420,14 @@ func migrateApply(ctx context.Context, stateDir string, allowedRoots []string, p
 		return fail(fmt.Errorf("the moved commits end at %q, the sender has %s", got, p.Commit))
 	}
 
-	// 2. Where the worktree goes: <checkout>/.syre-worktrees/<name>, or the ticket layout
-	// (<workdir root>/.syre/tickets/<ticket>/<repo>) where a ticket chat finds it. In the
-	// ticket layout a worktree of this checkout already there (an earlier run of the
-	// ticket on this machine) is reused.
+	// 2. Where the worktree goes: <checkout>/.syre-worktrees/<name>, or the issue layout
+	// (<workdir root>/.syre/issues/<issue>/<repo>) where an issue chat finds it. In the
+	// issue layout a worktree of this checkout already there (an earlier run of the
+	// issue on this machine) is reused.
 	var wtPath string
-	if td := strings.TrimSpace(p.TicketDir); td != "" {
+	if td := strings.TrimSpace(p.IssueDir); td != "" {
 		if branch == "" {
-			return fail(errors.New("a ticket worktree needs a branch"))
+			return fail(errors.New("an issue worktree needs a branch"))
 		}
 		if err := gitutil.ValidatePathSegment(td); err != nil {
 			return fail(err)
@@ -439,12 +439,12 @@ func migrateApply(ctx context.Context, stateDir string, allowedRoots []string, p
 		if err != nil {
 			return fail(err)
 		}
-		wtPath = filepath.Join(gitutil.TicketWorkdir(root, td), strings.TrimSpace(p.RepoName))
+		wtPath = filepath.Join(gitutil.IssueWorkdir(root, td), strings.TrimSpace(p.RepoName))
 	} else if wtPath, err = gitutil.WorktreePath(checkout, p.WorktreeName); err != nil {
 		return fail(err)
 	}
 	reuse := false
-	if p.TicketDir != "" {
+	if p.IssueDir != "" {
 		if _, err := os.Lstat(wtPath); err == nil {
 			if err := reusableWorktree(ctx, checkout, wtPath, branch); err != nil {
 				return fail(err)
@@ -457,7 +457,7 @@ func migrateApply(ctx context.Context, stateDir string, allowedRoots []string, p
 	// branch with commits the moved one doesn't have is never overwritten. A branch
 	// checked out in another worktree is shared only with a stopped task's retained
 	// worktree (under .syre-worktrees: the task moving back to a machine it left), or is
-	// the reused ticket worktree itself; the user's own worktrees keep their branch.
+	// the reused issue worktree itself; the user's own worktrees keep their branch.
 	inUse := ""
 	if branch != "" {
 		inUse = worktreeOfBranch(ctx, checkout, branch)
@@ -622,12 +622,12 @@ func migrateUndo(ctx context.Context, allowedRoots []string, p protocol.MigrateU
 	}
 	checkout = filepath.FromSlash(checkout)
 	if wt := strings.TrimSpace(p.WorktreePath); wt != "" {
-		ticketWT := false
+		issueWT := false
 		if root, err := peekWorkdirRoot("", allowedRoots); err == nil {
-			rel, rerr := filepath.Rel(filepath.Join(root, gitutil.MetaDir, gitutil.TicketsDir), wt)
-			ticketWT = rerr == nil && !strings.HasPrefix(rel, "..") && strings.Count(filepath.ToSlash(rel), "/") == 1
+			rel, rerr := filepath.Rel(filepath.Join(root, gitutil.MetaDir, gitutil.IssuesDir), wt)
+			issueWT = rerr == nil && !strings.HasPrefix(rel, "..") && strings.Count(filepath.ToSlash(rel), "/") == 1
 		}
-		if !underSyreWorktrees(checkout, wt) && !ticketWT {
+		if !underSyreWorktrees(checkout, wt) && !issueWT {
 			return fail(fmt.Errorf("%s is not a worktree a migration sets up", wt))
 		}
 		branch := strings.TrimSpace(p.Branch)
@@ -640,8 +640,8 @@ func migrateUndo(ctx context.Context, allowedRoots []string, p protocol.MigrateU
 		if err := gitutil.RemoveTaskWorktree(ctx, info); err != nil {
 			return fail(err)
 		}
-		if ticketWT {
-			_ = os.Remove(filepath.Dir(wt)) // the ticket dir, when nothing else is in it
+		if issueWT {
+			_ = os.Remove(filepath.Dir(wt)) // the issue dir, when nothing else is in it
 		}
 	}
 	if p.RemoveCheckout {

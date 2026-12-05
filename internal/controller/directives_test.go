@@ -314,21 +314,21 @@ func TestSchedulerIgnoresDirectivePastUntil(t *testing.T) {
 	}
 }
 
-func TestAutopilotPauseStopsTicketDispatch(t *testing.T) {
+func TestAutopilotPauseStopsIssueDispatch(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
-	mk := func(title string) store.Ticket {
+	mk := func(title string) store.Issue {
 		t.Helper()
-		tk, err := th.st.CreateTicket(ctx, store.Ticket{
-			ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: title,
-			Status: store.TicketStatusReady, Hints: store.TicketHints{Agent: "mock"},
+		tk, err := th.st.CreateIssue(ctx, store.Issue{
+			ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: title,
+			Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock"},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+		if err := th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 			t.Fatal(err)
 		}
 		return tk
@@ -337,11 +337,11 @@ func TestAutopilotPauseStopsTicketDispatch(t *testing.T) {
 	fw := th.connectWorker(t, testWorkerInfo("w-1", "box-1"), nil, "w-1")
 	th.markChatCapable(t)
 	open, err := protocol.DecodePayload[protocol.AgentChatOpen](fw.expect(protocol.MsgAgentChatOpen, 3*time.Second))
-	if err != nil || open.TicketSID != first.SID {
+	if err != nil || open.IssueSID != first.SID {
 		t.Fatalf("happy path did not dispatch: %+v %v", open, err)
 	}
-	if cur, _ := th.st.GetTicket(ctx, first.ID); cur.Status != store.TicketStatusRunning {
-		t.Fatalf("first ticket status %s", cur.Status)
+	if cur, _ := th.st.GetIssue(ctx, first.ID); cur.Status != store.IssueStatusRunning {
+		t.Fatalf("first issue status %s", cur.Status)
 	}
 
 	second := mk("Second")
@@ -350,15 +350,15 @@ func TestAutopilotPauseStopsTicketDispatch(t *testing.T) {
 	if got := fw.drain(protocol.MsgAgentChatOpen, 300*time.Millisecond); len(got) != 0 {
 		t.Fatal("autopilot.pause still dispatched")
 	}
-	if cur, _ := th.st.GetTicket(ctx, second.ID); cur.Status != store.TicketStatusReady || cur.Lease != nil {
-		t.Fatalf("paused ticket: %+v", cur)
+	if cur, _ := th.st.GetIssue(ctx, second.ID); cur.Status != store.IssueStatusReady || cur.Lease != nil {
+		t.Fatalf("paused issue: %+v", cur)
 	}
 	if _, err := th.h.EndDirective(userCtx(), d.ID); err != nil {
 		t.Fatal(err)
 	}
 	th.h.SchedulePending(ctx)
 	open, err = protocol.DecodePayload[protocol.AgentChatOpen](fw.expect(protocol.MsgAgentChatOpen, 3*time.Second))
-	if err != nil || open.TicketSID != second.SID {
+	if err != nil || open.IssueSID != second.SID {
 		t.Fatalf("dispatch after end: %+v %v", open, err)
 	}
 }

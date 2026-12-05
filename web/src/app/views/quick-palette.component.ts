@@ -4,19 +4,19 @@ import { FleetStore } from '../core/state/fleet.store';
 import { DecisionsStore } from '../core/state/decisions.store';
 import { WorkStore } from '../core/state/work.store';
 import { IconComponent } from '../shared/icon.component';
-import { TicketIdComponent } from '../shared/ticket-id.component';
+import { IssueIdComponent } from '../shared/issue-id.component';
 import { ModalDialogComponent } from '../shared/modal-dialog.component';
 import { VIEWS } from '../app.routes';
-import { TicketStore } from '../core/state/ticket.store';
-import { displayId, ticketInternalNote, ticketLabel } from '../core/models/ticket-label';
+import { IssueStore } from '../core/state/issue.store';
+import { displayId, issueInternalNote, issueLabel } from '../core/models/issue-label';
 import { ViewUiStore } from './view-ui.store';
 import { EntryContext, viewContext } from './session-entry';
 
 interface Item {
   id: string;
   group: string;
-  ticketRef?: string;
-  ticketNote?: string;
+  issueRef?: string;
+  issueNote?: string;
   label: string;
   sub?: string;
   icon: string;
@@ -29,7 +29,7 @@ interface Item {
   selector: 'sy-quick-palette',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, TicketIdComponent, ModalDialogComponent],
+  imports: [IconComponent, IssueIdComponent, ModalDialogComponent],
   template: `
     <app-modal-dialog label="Search and commands" align="top" panelClass="w-full max-w-xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] overflow-hidden" (close)="close.emit()">
       <div class="p-2.5 border-b border-[var(--sy-hairline)]">
@@ -72,8 +72,8 @@ interface Item {
             (click)="run(it)"
           >
             <app-icon [name]="it.icon" [size]="14" />
-            @if (it.ticketRef) {
-              <sy-ticket-id class="fs-11.5 text-[var(--sy-text-muted)]" [label]="it.ticketRef" [note]="it.ticketNote" />
+            @if (it.issueRef) {
+              <sy-issue-id class="fs-11.5 text-[var(--sy-text-muted)]" [label]="it.issueRef" [note]="it.issueNote" />
             }
             <span class="truncate text-[var(--sy-text)]">{{ it.label }}</span>
             @if (it.sub) {
@@ -96,7 +96,7 @@ export class QuickPaletteComponent {
   private readonly work = inject(WorkStore);
   private readonly fleet = inject(FleetStore);
   private readonly decisions = inject(DecisionsStore);
-  private readonly tickets = inject(TicketStore);
+  private readonly issues = inject(IssueStore);
 
   readonly query = signal('');
   readonly active = signal(0);
@@ -122,20 +122,20 @@ export class QuickPaletteComponent {
         run: go(['/work', it.sid]),
       });
     }
-    // Tickets by the ID people know, with Syre's own after it, so either finds one (SYR-0Q9FS).
-    const open = this.tickets
-      .tickets()
+    // Issues by the ID people know, with Syre's own after it, so either finds one (SYR-0Q9FS).
+    const open = this.issues
+      .issues()
       .filter((t) => t.status !== 'done' && t.status !== 'canceled')
       .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
       .slice(0, 60);
     for (const t of open) {
-      const label = ticketLabel(t);
-      const note = ticketInternalNote(t);
+      const label = issueLabel(t);
+      const note = issueInternalNote(t);
       out.push({
         id: `t-${t.id}`,
-        group: 'Tickets',
-        ticketRef: label,
-        ticketNote: note,
+        group: 'Issues',
+        issueRef: label,
+        issueNote: note,
         label: t.title,
         sub: [note, t.status, t.priority].filter(Boolean).join(' · '),
         icon: 'list-todo',
@@ -186,7 +186,7 @@ export class QuickPaletteComponent {
   readonly items = computed(() => {
     const q = this.query().trim().toLowerCase();
     if (!q) return this.all();
-    return this.all().filter((i) => `${i.ticketRef ?? ''} ${i.label} ${i.sub ?? ''} ${i.group}`.toLowerCase().includes(q));
+    return this.all().filter((i) => `${i.issueRef ?? ''} ${i.label} ${i.sub ?? ''} ${i.group}`.toLowerCase().includes(q));
   });
 
   onKey(ev: KeyboardEvent): void {
@@ -223,10 +223,10 @@ export class QuickPaletteComponent {
     it.run();
   }
 
-  /** What the current view says about new work: its ticket on Plan, its machine on Fleet. */
+  /** What the current view says about new work: its issue on Plan, its machine on Fleet. */
   viewContext(): EntryContext {
     return viewContext(this.router.url, {
-      ticketBySid: (sid) => this.tickets.bySid(sid),
+      issueBySid: (sid) => this.issues.bySid(sid),
       workerBySid: (sid) => this.fleet.workers().find((w) => w.sid === sid || w.id === sid),
       inspectedWorkerId: this.ui.inspectedWorkerId(),
     });

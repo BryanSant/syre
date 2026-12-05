@@ -32,7 +32,7 @@ type Work struct {
 	// profile backs it.
 	PeakMB uint64
 	Known  bool
-	// Seed makes the rotation of unknown work deterministic (a task or ticket id).
+	// Seed makes the rotation of unknown work deterministic (a task or issue id).
 	Seed string
 }
 
@@ -55,7 +55,7 @@ type Candidate struct {
 	Account    string  `json:"account,omitempty"`
 	Quota      float64 `json:"quota,omitzero"`
 	QuotaKnown bool    `json:"quota_known,omitzero"`
-	// EpicAffinity is 0 … 1: 1 when this machine is already running a sibling ticket
+	// EpicAffinity is 0 … 1: 1 when this machine is already running a sibling issue
 	// of the same epic, 0.8 when it recently hosted one, 0 otherwise (SYR-RMP1P).
 	EpicAffinity float64 `json:"epic_affinity,omitzero"`
 }

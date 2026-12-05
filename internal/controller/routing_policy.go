@@ -17,9 +17,9 @@ const (
 	routingPolicySetting = "routing_policy"
 )
 
-// RoutingTicketContext carries the ticket attributes evaluated against RoutingMatcher.
-type RoutingTicketContext struct {
-	TicketID string
+// RoutingIssueContext carries the issue attributes evaluated against RoutingMatcher.
+type RoutingIssueContext struct {
+	IssueID  string
 	Kind     string
 	Labels   []string
 	Priority string
@@ -30,7 +30,7 @@ type RoutingTicketContext struct {
 // RoutingInput is the deterministic input to evaluateRoutingPolicy.
 type RoutingInput struct {
 	Stage         string
-	Ticket        RoutingTicketContext
+	Issue         RoutingIssueContext
 	ProviderIndex providerIndex
 	// ActiveCounts tracks active sessions/tasks keyed by account ID (if non-empty)
 	// and/or canonical agent name (lowercase).
@@ -131,7 +131,7 @@ func (h *Hub) effectiveRoutingPolicy(ctx context.Context, projectID string) *sto
 	return mergeRoutingPolicies(fleet, proj.RoutingPolicy)
 }
 
-func routingMatcherMatches(m *store.RoutingMatcher, tk RoutingTicketContext) bool {
+func routingMatcherMatches(m *store.RoutingMatcher, tk RoutingIssueContext) bool {
 	if m == nil {
 		return true
 	}
@@ -187,7 +187,7 @@ func routingMatcherMatches(m *store.RoutingMatcher, tk RoutingTicketContext) boo
 }
 
 // matchingRoutingRule returns the first rule in policy for stage that matches tk.
-func matchingRoutingRule(policy *store.RoutingPolicy, stage string, tk RoutingTicketContext) (store.RoutingRule, int, bool) {
+func matchingRoutingRule(policy *store.RoutingPolicy, stage string, tk RoutingIssueContext) (store.RoutingRule, int, bool) {
 	if policy == nil {
 		return store.RoutingRule{}, 0, false
 	}
@@ -474,10 +474,10 @@ func entryExcluded(entry store.RoutingEntry, resolvedAgent string, excluded []st
 }
 
 // evaluateRoutingPolicy deterministically selects a RoutingEntry (or returns a
-// WaitForReset decision) for in.Stage and in.Ticket.
+// WaitForReset decision) for in.Stage and in.Issue.
 func evaluateRoutingPolicy(policy *store.RoutingPolicy, in RoutingInput) RoutingDecision {
 	stage := strings.ToLower(strings.TrimSpace(in.Stage))
-	rule, ruleIdx, ok := matchingRoutingRule(policy, stage, in.Ticket)
+	rule, ruleIdx, ok := matchingRoutingRule(policy, stage, in.Issue)
 	if !ok {
 		return RoutingDecision{Matched: false, Stage: stage}
 	}
@@ -724,9 +724,9 @@ func (h *Hub) activeRoutingCounts(ctx context.Context) map[string]int {
 	return counts
 }
 
-func (h *Hub) routingTicketContext(ctx context.Context, tk store.Ticket, projectTickets []store.Ticket) RoutingTicketContext {
-	rc := RoutingTicketContext{
-		TicketID: tk.ID,
+func (h *Hub) routingIssueContext(ctx context.Context, tk store.Issue, projectIssues []store.Issue) RoutingIssueContext {
+	rc := RoutingIssueContext{
+		IssueID:  tk.ID,
 		Kind:     tk.Kind,
 		Labels:   tk.Labels,
 		Priority: tk.Priority,
@@ -734,29 +734,29 @@ func (h *Hub) routingTicketContext(ctx context.Context, tk store.Ticket, project
 	if tk.ParentID == "" {
 		return rc
 	}
-	byID := make(map[string]store.Ticket, len(projectTickets)+1)
-	for _, t := range projectTickets {
+	byID := make(map[string]store.Issue, len(projectIssues)+1)
+	for _, t := range projectIssues {
 		byID[t.ID] = t
 	}
-	if len(projectTickets) == 0 && h != nil && h.store != nil && tk.ProjectID != "" {
-		if all, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: tk.ProjectID, Limit: 2000}); err == nil {
+	if len(projectIssues) == 0 && h != nil && h.store != nil && tk.ProjectID != "" {
+		if all, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: tk.ProjectID, Limit: 2000}); err == nil {
 			for _, t := range all {
 				byID[t.ID] = t
 			}
 		}
 	}
 	byID[tk.ID] = tk
-	if epic, _ := resolveTicketAncestors(tk, byID); epic != nil {
+	if epic, _ := resolveIssueAncestors(tk, byID); epic != nil {
 		rc.EpicID = epic.ID
 		rc.EpicSID = epic.SID
 	}
 	return rc
 }
 
-// ticketRoutingStage determines the declarative routing stage for a ticket from
+// issueRoutingStage determines the declarative routing stage for an issue from
 // its labels ("plan"/"stage:plan" -> plan, "verify"/"stage:verify" -> verify,
 // otherwise implement) (SYR-GAQXS).
-func ticketRoutingStage(tk store.Ticket) string {
+func issueRoutingStage(tk store.Issue) string {
 	for _, raw := range tk.Labels {
 		switch strings.ToLower(strings.TrimSpace(raw)) {
 		case store.RoutingStagePlan, "stage:" + store.RoutingStagePlan:
@@ -770,8 +770,8 @@ func ticketRoutingStage(tk store.Ticket) string {
 
 // dispatchRoutingStage determines the declarative routing stage for a
 // DispatchRequest (SYR-GAQXS). Precedence: explicit req.Stage > ApprovalModePlan
-// > req.Kind ("verify"|"plan") > ticket labels > "implement" (when ticket-backed).
-func dispatchRoutingStage(req DispatchRequest, tk *store.Ticket) string {
+// > req.Kind ("verify"|"plan") > issue labels > "implement" (when issue-backed).
+func dispatchRoutingStage(req DispatchRequest, tk *store.Issue) string {
 	if st := strings.ToLower(strings.TrimSpace(req.Stage)); store.ValidRoutingStage(st) {
 		return st
 	}
@@ -785,18 +785,18 @@ func dispatchRoutingStage(req DispatchRequest, tk *store.Ticket) string {
 		return store.RoutingStagePlan
 	}
 	if tk != nil {
-		return ticketRoutingStage(*tk)
+		return issueRoutingStage(*tk)
 	}
 	return ""
 }
 
 // StageRoutingRequest describes a deterministic stage routing lookup (SYR-GAQXS).
-// Callers may specify ProjectID, an optional Ticket, TargetWorkerID, and/or
+// Callers may specify ProjectID, an optional Issue, TargetWorkerID, and/or
 // WorkerSelector (e.g. OS/machine constraints for verify stage).
 type StageRoutingRequest struct {
 	Stage          string
 	ProjectID      string
-	Ticket         *store.Ticket
+	Issue          *store.Issue
 	TargetWorkerID string
 	WorkerSelector WorkerSelector
 }
@@ -834,12 +834,12 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 		return StageRoutingResult{Decision: RoutingDecision{Matched: false, Stage: stage}}
 	}
 	projectID := strings.TrimSpace(req.ProjectID)
-	var tkCtx RoutingTicketContext
-	if req.Ticket != nil {
+	var tkCtx RoutingIssueContext
+	if req.Issue != nil {
 		if projectID == "" {
-			projectID = req.Ticket.ProjectID
+			projectID = req.Issue.ProjectID
 		}
-		tkCtx = h.routingTicketContext(ctx, *req.Ticket, nil)
+		tkCtx = h.routingIssueContext(ctx, *req.Issue, nil)
 	}
 	policy := h.effectiveRoutingPolicy(ctx, projectID)
 	if policy == nil {
@@ -886,7 +886,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 		}
 		rd := evaluateRoutingPolicy(policy, RoutingInput{
 			Stage:           stage,
-			Ticket:          tkCtx,
+			Issue:           tkCtx,
 			ProviderIndex:   idx,
 			ActiveCounts:    activeCounts,
 			MachineAccounts: h.workerAccounts(ctx, w.ID),
@@ -897,8 +897,8 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 
 	if hasWorkerSelectorConstraints(req.WorkerSelector) {
 		workers := h.schedulingWorkers(ctx)
-		if req.Ticket != nil {
-			workers, _ = filterScope(workers, h.ticketScope(ctx, req.Ticket.ID))
+		if req.Issue != nil {
+			workers, _ = filterScope(workers, h.issueScope(ctx, req.Issue.ID))
 		}
 		matching := make([]store.Worker, 0, len(workers))
 		for _, w := range workers {
@@ -927,7 +927,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 			}
 			rd := evaluateRoutingPolicy(policy, RoutingInput{
 				Stage:           stage,
-				Ticket:          tkCtx,
+				Issue:           tkCtx,
 				ProviderIndex:   idx,
 				ActiveCounts:    activeCounts,
 				MachineAccounts: h.workerAccounts(ctx, w.ID),
@@ -941,7 +941,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 		// matching worker's local accounts so OS/machine constraints are always respected.
 		rd := evaluateRoutingPolicy(policy, RoutingInput{
 			Stage:         stage,
-			Ticket:        tkCtx,
+			Issue:         tkCtx,
 			ProviderIndex: idx,
 			ActiveCounts:  activeCounts,
 		})
@@ -960,7 +960,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 		for _, w := range matching {
 			local := evaluateRoutingPolicy(policy, RoutingInput{
 				Stage:           stage,
-				Ticket:          tkCtx,
+				Issue:           tkCtx,
 				ProviderIndex:   idx,
 				ActiveCounts:    activeCounts,
 				MachineAccounts: h.workerAccounts(ctx, w.ID),
@@ -992,7 +992,7 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 
 	rd := evaluateRoutingPolicy(policy, RoutingInput{
 		Stage:         stage,
-		Ticket:        tkCtx,
+		Issue:         tkCtx,
 		ProviderIndex: idx,
 		ActiveCounts:  activeCounts,
 	})
@@ -1000,14 +1000,14 @@ func (h *Hub) ResolveStageRouting(ctx context.Context, req StageRoutingRequest) 
 }
 
 // ResolveVerifyRouting resolves the effective "verify" stage routing policy,
-// honoring explicit OS/machine constraints on sel (and inheriting ticket placement
+// honoring explicit OS/machine constraints on sel (and inheriting issue placement
 // hints when tk is provided and sel does not override them) (SYR-GAQXS).
-func (h *Hub) ResolveVerifyRouting(ctx context.Context, projectID string, tk *store.Ticket, sel WorkerSelector) StageRoutingResult {
+func (h *Hub) ResolveVerifyRouting(ctx context.Context, projectID string, tk *store.Issue, sel WorkerSelector) StageRoutingResult {
 	if tk != nil {
 		if projectID == "" {
 			projectID = tk.ProjectID
 		}
-		hintSel := h.ticketWorkerSelector(ctx, *tk)
+		hintSel := h.issueWorkerSelector(ctx, *tk)
 		if sel.WorkerID == "" && sel.Name == "" {
 			sel.WorkerID = hintSel.WorkerID
 			sel.Name = hintSel.Name
@@ -1031,7 +1031,7 @@ func (h *Hub) ResolveVerifyRouting(ctx context.Context, projectID string, tk *st
 	return h.ResolveStageRouting(ctx, StageRoutingRequest{
 		Stage:          store.RoutingStageVerify,
 		ProjectID:      projectID,
-		Ticket:         tk,
+		Issue:          tk,
 		WorkerSelector: sel,
 	})
 }
@@ -1046,9 +1046,9 @@ func (h *Hub) applyChatStageRouting(ctx context.Context, cs *store.ChatSession) 
 	if strings.TrimSpace(cs.Agent) != "" || strings.TrimSpace(cs.AccountID) != "" || strings.TrimSpace(cs.Model) != "" {
 		return
 	}
-	var tk *store.Ticket
-	if cs.TicketID != "" && h.store != nil {
-		if loaded, err := h.store.GetTicket(ctx, cs.TicketID); err == nil {
+	var tk *store.Issue
+	if cs.IssueID != "" && h.store != nil {
+		if loaded, err := h.store.GetIssue(ctx, cs.IssueID); err == nil {
 			tk = &loaded
 		}
 	}
@@ -1059,7 +1059,7 @@ func (h *Hub) applyChatStageRouting(ctx context.Context, cs *store.ChatSession) 
 	case strings.EqualFold(strings.TrimSpace(cs.ApprovalMode), protocol.ApprovalModePlan):
 		stage = store.RoutingStagePlan
 	case tk != nil:
-		if ts := ticketRoutingStage(*tk); ts == store.RoutingStagePlan || ts == store.RoutingStageVerify {
+		if ts := issueRoutingStage(*tk); ts == store.RoutingStagePlan || ts == store.RoutingStageVerify {
 			stage = ts
 		}
 	}
@@ -1069,7 +1069,7 @@ func (h *Hub) applyChatStageRouting(ctx context.Context, cs *store.ChatSession) 
 	res := h.ResolveStageRouting(ctx, StageRoutingRequest{
 		Stage:          stage,
 		ProjectID:      cs.ProjectID,
-		Ticket:         tk,
+		Issue:          tk,
 		TargetWorkerID: cs.WorkerID,
 	})
 	if !res.Decision.Matched || res.Decision.WaitForReset {

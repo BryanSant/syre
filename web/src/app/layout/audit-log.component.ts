@@ -8,7 +8,7 @@ import { ApiClientService } from '../core/services/api-client.service';
 import { AuditStore } from '../core/state/audit.store';
 import { FleetStore, basenamePath } from '../core/state/fleet.store';
 import { SessionNavService } from '../core/services/session-nav.service';
-import { displayId } from '../core/models/ticket-label';
+import { displayId } from '../core/models/issue-label';
 
 /** Page size for GET /api/audit. */
 export const AUDIT_PAGE_SIZE = 50;

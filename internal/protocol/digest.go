@@ -20,7 +20,7 @@ const (
 // DigestMaxTokens is the hard token budget for RunDigest.Text() (docs/design/autopilot.md).
 const DigestMaxTokens = tokenbudget.Digest
 
-// DigestVerify holds verification command results (populated in a later ticket).
+// DigestVerify holds verification command results (populated in a later issue).
 type DigestVerify struct {
 	Cmd    string `json:"cmd,omitempty"`
 	Exit   int    `json:"exit,omitzero"`
@@ -43,7 +43,7 @@ type DigestQuestion struct {
 
 // RunDigest is the compact post-run digest produced by syred's extractor.
 type RunDigest struct {
-	TicketSID string            `json:"ticket_sid,omitempty"`
+	IssueSID  string            `json:"issue_sid,omitempty"`
 	Attempt   int               `json:"attempt,omitzero"`
 	Status    string            `json:"status"`
 	Machine   string            `json:"machine,omitempty"`
@@ -211,8 +211,8 @@ func (d RunDigest) renderText() string {
 		b.WriteString(s)
 	}
 
-	if d.TicketSID != "" {
-		writeLine("ticket: " + d.TicketSID)
+	if d.IssueSID != "" {
+		writeLine("issue: " + d.IssueSID)
 	}
 	if d.Attempt > 0 {
 		writeLine("attempt: " + strconv.Itoa(d.Attempt))

@@ -113,30 +113,30 @@ func TestMachineLabelsGroupsAndChatScope(t *testing.T) {
 	}
 }
 
-func TestTicketScope(t *testing.T) {
+func TestIssueScope(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
-	tk, err := st.CreateTicket(ctx, store.Ticket{ProjectID: store.DefaultProjectID, Kind: store.TicketKindFeature, Title: "x", Status: store.TicketStatusReady})
+	tk, err := st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Kind: store.IssueKindFeature, Title: "x", Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sc, err := st.GetTicketScope(ctx, tk.ID); err != nil || !sc.IsAll() {
+	if sc, err := st.GetIssueScope(ctx, tk.ID); err != nil || !sc.IsAll() {
 		t.Fatalf("default Run on = %+v, %v", sc, err)
 	}
 	want := store.MachineTarget{Kind: store.TargetGroup, ID: "g-1"}
-	if err := st.SetTicketScope(ctx, tk.ID, want); err != nil {
+	if err := st.SetIssueScope(ctx, tk.ID, want); err != nil {
 		t.Fatal(err)
 	}
-	if sc, _ := st.GetTicketScope(ctx, tk.ID); sc.Kind != want.Kind || sc.ID != want.ID {
+	if sc, _ := st.GetIssueScope(ctx, tk.ID); sc.Kind != want.Kind || sc.ID != want.ID {
 		t.Fatalf("Run on = %+v", sc)
 	}
-	if err := st.SetTicketScope(ctx, "ticket-nope", want); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("unknown ticket: %v", err)
+	if err := st.SetIssueScope(ctx, "issue-nope", want); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unknown issue: %v", err)
 	}
-	if err := st.SetTicketScope(ctx, tk.ID, store.MachineTarget{Kind: store.TargetAll}); err != nil {
+	if err := st.SetIssueScope(ctx, tk.ID, store.MachineTarget{Kind: store.TargetAll}); err != nil {
 		t.Fatal(err)
 	}
-	if sc, _ := st.GetTicketScope(ctx, tk.ID); !sc.IsAll() {
+	if sc, _ := st.GetIssueScope(ctx, tk.ID); !sc.IsAll() {
 		t.Fatalf("after reset = %+v", sc)
 	}
 }

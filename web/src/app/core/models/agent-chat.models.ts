@@ -333,7 +333,7 @@ export interface AgentChatCreateRequest {
   cwd?: string;
   fleet_tools?: boolean;
   project_id?: string;
-  ticket_id?: string;
+  issue_id?: string;
   repo_id?: string;
   branch?: string;
   use_worktree?: boolean;

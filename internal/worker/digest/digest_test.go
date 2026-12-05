@@ -205,7 +205,7 @@ func TestParseTestOutputFixtures(t *testing.T) {
 func TestGoldenDigests(t *testing.T) {
 	t.Run("pass", func(t *testing.T) {
 		d := Build(Input{
-			TicketSID:  "SYR-7QK3M",
+			IssueSID:   "SYR-7QK3M",
 			TaskStatus: protocol.TaskStatusCompleted,
 			Machine:    "bocabox",
 			Agent:      "claude",
@@ -231,7 +231,7 @@ func TestGoldenDigests(t *testing.T) {
 
 	t.Run("fail", func(t *testing.T) {
 		d := Build(Input{
-			TicketSID:  "SYR-7QK3M",
+			IssueSID:   "SYR-7QK3M",
 			TaskStatus: protocol.TaskStatusFailed,
 			Machine:    "bocabox",
 			Agent:      "claude",
@@ -262,7 +262,7 @@ func TestGoldenDigests(t *testing.T) {
 			"Should /v1/token also rotate refresh tokens?",
 		}, "\n")
 		d := Build(Input{
-			TicketSID:  "SYR-7QK3M",
+			IssueSID:   "SYR-7QK3M",
 			TaskStatus: protocol.TaskStatusWaitingInput,
 			Machine:    "bocabox",
 			Agent:      "claude",
@@ -293,7 +293,7 @@ func TestHardTokenCapTrimOrder(t *testing.T) {
 		tests = append(tests, fmt.Sprintf("TestVeryLongFailingTestNameNumber%02d", i))
 	}
 	d := protocol.RunDigest{
-		TicketSID: "SYR-CAP01",
+		IssueSID:  "SYR-CAP01",
 		Status:    protocol.DigestStatusFailed,
 		Machine:   "bocabox",
 		Agent:     "claude",

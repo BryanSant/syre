@@ -169,7 +169,7 @@ func TestCreateMintsIDAndSIDAndResolvesBoth(t *testing.T) {
 	}
 	rs, _ := st.ListRepos(ctx, p.ID)
 	r := rs[0]
-	tk, err := st.CreateTicket(ctx, store.Ticket{ProjectID: p.ID, Kind: store.TicketKindFeature, Title: "ship it"})
+	tk, err := st.CreateIssue(ctx, store.Issue{ProjectID: p.ID, Kind: store.IssueKindFeature, Title: "ship it"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestCreateMintsIDAndSIDAndResolvesBoth(t *testing.T) {
 		{ids.Machine, w.ID, w.SID},
 		{ids.Project, p.ID, p.SID},
 		{ids.Repo, r.ID, r.SID},
-		{ids.Ticket, tk.ID, tk.SID},
+		{ids.Issue, tk.ID, tk.SID},
 		{ids.Task, task.ID, task.SID},
 		{ids.Chat, chat.ID, chat.SID},
 	} {

@@ -64,10 +64,10 @@ type QuestionOption struct {
 	Kind string `json:"kind,omitempty"`
 }
 
-// QuestionRef is a reference found in a question (ticket, PR, file, Syre sid),
+// QuestionRef is a reference found in a question (issue, PR, file, Syre sid),
 // resolved into a card when possible.
 type QuestionRef struct {
-	Kind     string `json:"kind"` // ticket | pr | file | task | chat | machine | question
+	Kind     string `json:"kind"` // issue | pr | file | task | chat | machine | question
 	Ref      string `json:"ref"`  // as written: SYR-2Q0CH, #123, internal/x.go, t7qk3m
 	Title    string `json:"title,omitempty"`
 	Status   string `json:"status,omitempty"`
@@ -215,12 +215,12 @@ type Question struct {
 	WhyNow         string              `json:"why_now,omitempty"`
 	Permission     *QuestionPermission `json:"permission,omitzero"`
 	Options        []QuestionOption    `json:"options,omitempty"`
-	AllowText      bool             `json:"allow_text"`
-	Recommendation string           `json:"recommendation,omitempty"` // the recommended option's id
-	Rationale      string           `json:"rationale,omitempty"`
-	Category      string `json:"category,omitempty"`
-	Impact        string `json:"impact,omitempty"`        // "" (treated as "medium") | "low" | "medium" | "high"
-	Reversibility string `json:"reversibility,omitempty"` // "" | "reversible" | "hard_to_reverse"
+	AllowText      bool                `json:"allow_text"`
+	Recommendation string              `json:"recommendation,omitempty"` // the recommended option's id
+	Rationale      string              `json:"rationale,omitempty"`
+	Category       string              `json:"category,omitempty"`
+	Impact         string              `json:"impact,omitempty"`        // "" (treated as "medium") | "low" | "medium" | "high"
+	Reversibility  string              `json:"reversibility,omitempty"` // "" | "reversible" | "hard_to_reverse"
 	// Blocks lists what waits on the answer (declared by the agent and derived).
 	Blocks   []string      `json:"blocks,omitempty"`
 	GroupKey string        `json:"group_key,omitempty"`
@@ -234,8 +234,8 @@ type Question struct {
 	Abandoned bool `json:"abandoned,omitzero"`
 	// AskCount counts identical re-asks mapped to this card; Rejections counts
 	// under-specified attempts rejected before it was accepted.
-	AskCount   int                 `json:"ask_count"`
-	Rejections int                 `json:"rejections,omitzero"`
+	AskCount          int                 `json:"ask_count"`
+	Rejections        int                 `json:"rejections,omitzero"`
 	Answer            *QuestionAnswer     `json:"answer,omitzero"`
 	Delegation        *QuestionDelegation `json:"delegation,omitzero"`
 	Thread            *QuestionThread     `json:"thread,omitzero"`
@@ -243,8 +243,8 @@ type Question struct {
 	CheckpointSHA     string              `json:"checkpoint_sha,omitempty"`
 	CheckpointWorkdir string              `json:"checkpoint_workdir,omitempty"`
 	CreatedAt         time.Time           `json:"created_at"`
-	UpdatedAt  time.Time           `json:"updated_at"`
-	ClosedAt   *time.Time          `json:"closed_at,omitzero"`
+	UpdatedAt         time.Time           `json:"updated_at"`
+	ClosedAt          *time.Time          `json:"closed_at,omitzero"`
 }
 
 // Pending reports whether the question still waits for a decision (open or delegated).

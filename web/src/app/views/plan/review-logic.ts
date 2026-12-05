@@ -7,7 +7,7 @@ export interface ReceiptLine {
 }
 
 // Acceptance criteria come from the hub (GET /api/tasks/{id}/acceptance: the linked ka
-// ticket's items, else the prompt's bullets); requested changes are delivered by the hub
+// issue's items, else the prompt's bullets); requested changes are delivered by the hub
 // (POST /api/tasks/{id}/review).
 
 /** What the agent can show for its work: commits, the diff stat, milestones, its summary. */

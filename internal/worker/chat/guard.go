@@ -26,12 +26,12 @@ type GuardSpec struct {
 	Container *protocol.ContainerSpec
 }
 
-// chatGuard is the guard spec for a chat's engine: ticket runs are shed before a
+// chatGuard is the guard spec for a chat's engine: issue runs are shed before a
 // person's own chat.
 func chatGuard(opts protocol.AgentChatOpen) *GuardSpec {
 	g := &GuardSpec{Owner: opts.ChatID, Kind: "chat", Priority: guard.PriorityInteractive, Agent: opts.Agent, Container: opts.Container}
-	if opts.TicketSID != "" {
-		g.Priority, g.Headless = guard.PriorityTicket, true
+	if opts.IssueSID != "" {
+		g.Priority, g.Headless = guard.PriorityIssue, true
 	}
 	return g
 }

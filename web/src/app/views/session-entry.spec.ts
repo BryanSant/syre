@@ -1,10 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Repo, Ticket, Worker } from '../core/models/syre.models';
+import { Repo, Issue, Worker } from '../core/models/syre.models';
 import { ApiClientService } from '../core/services/api-client.service';
 import { FleetStore } from '../core/state/fleet.store';
-import { TicketStore } from '../core/state/ticket.store';
+import { IssueStore } from '../core/state/issue.store';
 import { MachineDetailModalComponent } from '../layout/machine-detail-modal.component';
 import { resetTooltipWarmState } from '../shared/tooltip.directive';
 import { PipelineRailComponent } from './work/pipeline-rail.component';
@@ -13,15 +13,15 @@ import { QuickPaletteComponent } from './quick-palette.component';
 import { ViewUiStore } from './view-ui.store';
 import { QuickShellService } from './quick-shell.service';
 import { MobileInboxComponent } from './mobile/mobile-inbox.component';
-import { boardContext, chatTerminalContext, inboxContext, machineContext, repoContext, ticketContext, viewContext, wantsDialog } from './session-entry';
+import { boardContext, chatTerminalContext, inboxContext, machineContext, repoContext, issueContext, viewContext, wantsDialog } from './session-entry';
 import { TakeControlService } from './take-control.service';
-import { TicketPanelComponent } from './plan/ticket-panel.component';
+import { IssuePanelComponent } from './plan/issue-panel.component';
 import { PlanViewComponent } from './plan/plan-view.component';
 
 const worker = (id: string, over: Partial<Worker> = {}): Worker =>
   ({ id, sid: `m${id}`, name: `node-${id}`, host_group: 'lab', os: 'linux', arch: 'amd64', isolation: 'host', permission_mode: 'full_access', agents: ['claude', 'shell'], tags: {}, max_concurrent: 2, status: 'online', last_seen_at: new Date().toISOString(), ...over }) as Worker;
 
-const tk = (over: Partial<Ticket> = {}): Ticket => ({
+const tk = (over: Partial<Issue> = {}): Issue => ({
   id: 't1',
   sid: 'ih2n68',
   slug: 'project-first-new',
@@ -39,10 +39,10 @@ const tk = (over: Partial<Ticket> = {}): Ticket => ({
 });
 
 describe('entry point contexts (docs/design/work-context.md)', () => {
-  it('Work on it: project, ticket and its repo bindings', () => {
-    expect(ticketContext(tk(), [{ repo_id: 'r1' }, { repo_id: 'r2' }])).toEqual({ projectId: 'p1', ticketId: 't1', repoIds: ['r1', 'r2'] });
+  it('Work on it: project, issue and its repo bindings', () => {
+    expect(issueContext(tk(), [{ repo_id: 'r1' }, { repo_id: 'r2' }])).toEqual({ projectId: 'p1', issueId: 't1', repoIds: ['r1', 'r2'] });
     // No bindings: the work context offers the project's repos.
-    expect(ticketContext(tk(), [])).toEqual({ projectId: 'p1', ticketId: 't1' });
+    expect(issueContext(tk(), [])).toEqual({ projectId: 'p1', issueId: 't1' });
   });
 
   it('Chat on a repo: project and repo; machine detail: the machine', () => {
@@ -51,21 +51,21 @@ describe('entry point contexts (docs/design/work-context.md)', () => {
     expect(machineContext(null)).toEqual({});
   });
 
-  it('New task: the open ticket’s project, else nothing (the board has no project filter)', () => {
+  it('New task: the open issue’s project, else nothing (the board has no project filter)', () => {
     expect(boardContext(tk({ project_id: 'p9' }))).toEqual({ projectId: 'p9' });
     expect(boardContext(null)).toEqual({});
   });
 
-  it('palette: the view’s ticket on Plan, its machine on Fleet, an open machine dialog first', () => {
+  it('palette: the view’s issue on Plan, its machine on Fleet, an open machine dialog first', () => {
     const deps = {
-      ticketBySid: (sid: string) => (sid === 'ih2n68' ? tk() : undefined),
+      issueBySid: (sid: string) => (sid === 'ih2n68' ? tk() : undefined),
       workerBySid: (sid: string) => (sid === 'mw2' ? worker('w2') : undefined),
     };
-    expect(viewContext('/plan/ih2n68', deps)).toEqual({ projectId: 'p1', ticketId: 't1' });
-    expect(viewContext('/plan/ih2n68?x=1', deps)).toEqual({ projectId: 'p1', ticketId: 't1' });
-    // A pasted upper-case ID or ID-slug reference names the same ticket.
-    expect(viewContext('/plan/IH2N68', deps)).toEqual({ projectId: 'p1', ticketId: 't1' });
-    expect(viewContext('/plan/IH2N68-project-first-new', deps)).toEqual({ projectId: 'p1', ticketId: 't1' });
+    expect(viewContext('/plan/ih2n68', deps)).toEqual({ projectId: 'p1', issueId: 't1' });
+    expect(viewContext('/plan/ih2n68?x=1', deps)).toEqual({ projectId: 'p1', issueId: 't1' });
+    // A pasted upper-case ID or ID-slug reference names the same issue.
+    expect(viewContext('/plan/IH2N68', deps)).toEqual({ projectId: 'p1', issueId: 't1' });
+    expect(viewContext('/plan/IH2N68-project-first-new', deps)).toEqual({ projectId: 'p1', issueId: 't1' });
     expect(viewContext('/plan/tadhoc', deps)).toEqual({});
     expect(viewContext('/plan', deps)).toEqual({});
     expect(viewContext('/fleet/mw2', deps)).toEqual({ workerId: 'w2' });
@@ -106,11 +106,11 @@ describe('Terminal entry points', () => {
       getLoadHistory: vi.fn(async () => {
         throw new Error('none');
       }),
-      getTicket: vi.fn(async () => ({ ticket: tk(), blocked_by: [], repo_bindings: [{ ticket_id: 't1', repo_id: 'r1' }] })),
-      listTicketComments: vi.fn(async () => ({ comments: [] })),
-      listTicketAttempts: vi.fn(async () => ({ attempts: [] })),
-      getTicketPacket: vi.fn(async () => ({ packet: {}, text: '', tokens: 0 })),
-      getTicketScope: vi.fn(async () => ({ scope: { kind: 'all' } })),
+      getIssue: vi.fn(async () => ({ issue: tk(), blocked_by: [], repo_bindings: [{ issue_id: 't1', repo_id: 'r1' }] })),
+      listIssueComments: vi.fn(async () => ({ comments: [] })),
+      listIssueAttempts: vi.fn(async () => ({ attempts: [] })),
+      getIssuePacket: vi.fn(async () => ({ packet: {}, text: '', tokens: 0 })),
+      getIssueScope: vi.fn(async () => ({ scope: { kind: 'all' } })),
     };
     TestBed.configureTestingModule({
       providers: [provideRouter([]), { provide: ApiClientService, useValue: api }, { provide: QuickShellService, useValue: { open } }],
@@ -183,7 +183,7 @@ describe('Terminal entry points', () => {
       vi.spyOn(router, 'url', 'get').mockReturnValue(url);
       TestBed.inject(FleetStore).upsertWorker(worker('w2'));
       TestBed.inject(FleetStore).upsertWorker(worker('w3', { status: 'offline' }));
-      TestBed.inject(TicketStore).tickets.set([tk()]);
+      TestBed.inject(IssueStore).issues.set([tk()]);
       const fixture = TestBed.createComponent(QuickPaletteComponent);
       fixture.detectChanges();
       const cmp = fixture.componentInstance;
@@ -191,10 +191,10 @@ describe('Terminal entry points', () => {
       return { cmp, item, ui: TestBed.inject(ViewUiStore) };
     }
 
-    it('New agent chat… passes the selected ticket on Plan', () => {
+    it('New agent chat… passes the selected issue on Plan', () => {
       const { cmp, item, ui } = render('/plan/ih2n68');
       cmp.run(item('new-chat')!);
-      expect(ui.sessionRequest()).toEqual({ kind: 'chat', worker: null, context: { projectId: 'p1', ticketId: 't1' } });
+      expect(ui.sessionRequest()).toEqual({ kind: 'chat', worker: null, context: { projectId: 'p1', issueId: 't1' } });
     });
 
     it('lists per-online-machine terminal actions instead of generic New terminal / Terminal in a project', async () => {
@@ -211,25 +211,25 @@ describe('Terminal entry points', () => {
     });
   });
 
-  describe('ticket panel', () => {
-    it('Work on it opens New session with the project, the ticket and its repos', async () => {
-      TestBed.inject(TicketStore).tickets.set([tk()]);
-      const fixture = TestBed.createComponent(TicketPanelComponent);
-      fixture.componentRef.setInput('ticket', tk());
+  describe('issue panel', () => {
+    it('Work on it opens New session with the project, the issue and its repos', async () => {
+      TestBed.inject(IssueStore).issues.set([tk()]);
+      const fixture = TestBed.createComponent(IssuePanelComponent);
+      fixture.componentRef.setInput('issue', tk());
       fixture.detectChanges();
       await fixture.whenStable();
       await new Promise((r) => setTimeout(r, 0));
       fixture.detectChanges();
-      const btn = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="ticket-work-on-it"]') as HTMLButtonElement;
+      const btn = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="issue-work-on-it"]') as HTMLButtonElement;
       expect(btn.textContent).toContain('Work on it');
       btn.click();
-      expect(TestBed.inject(ViewUiStore).sessionRequest()).toEqual({ kind: 'chat', worker: null, context: { projectId: 'p1', ticketId: 't1', repoIds: ['r1'] } });
+      expect(TestBed.inject(ViewUiStore).sessionRequest()).toEqual({ kind: 'chat', worker: null, context: { projectId: 'p1', issueId: 't1', repoIds: ['r1'] } });
     });
   });
 
   describe('Plan: New task', () => {
-    it('passes nothing with no ticket open', () => {
-      TestBed.inject(TicketStore).loaded.set(true);
+    it('passes nothing with no issue open', () => {
+      TestBed.inject(IssueStore).loaded.set(true);
       const fixture = TestBed.createComponent(PlanViewComponent);
       fixture.detectChanges();
       ((fixture.nativeElement as HTMLElement).querySelector('[data-testid="new-task"]') as HTMLButtonElement).click();

@@ -36,9 +36,9 @@ func TestFSReadContainment(t *testing.T) {
 		t.Fatalf("inside = %+v", res)
 	}
 	for name, path := range map[string]string{
-		"sibling":        filepath.Join(sibling, "secret.txt"),
-		"symlink":        filepath.Join(root, "escape"),
-		"dot-dot":        filepath.Join(root, "sub") + string(filepath.Separator) + ".." + string(filepath.Separator) + ".." + string(filepath.Separator) + "syre2" + string(filepath.Separator) + "secret.txt",
+		"sibling": filepath.Join(sibling, "secret.txt"),
+		"symlink": filepath.Join(root, "escape"),
+		"dot-dot": filepath.Join(root, "sub") + string(filepath.Separator) + ".." + string(filepath.Separator) + ".." + string(filepath.Separator) + "syre2" + string(filepath.Separator) + "secret.txt",
 	} {
 		if res := fsRead(protocol.FSReadRequest{Path: path}, nil); res.Code != "" || res.Content != "no" {
 			t.Errorf("%s without allowed_roots: %+v", name, res)
@@ -91,7 +91,7 @@ func TestFSRootsWorktreeName(t *testing.T) {
 	}
 	runGit(t, repo, "init", "-q")
 	runGit(t, repo, "commit", "-q", "--allow-empty", "-m", "init")
-	wt := filepath.Join(base, "tickets", "T1", "wt-folder")
+	wt := filepath.Join(base, "issues", "T1", "wt-folder")
 	runGit(t, repo, "worktree", "add", "-q", "-b", "feature", wt)
 	plain := filepath.Join(base, "plain")
 	if err := os.MkdirAll(plain, 0o755); err != nil {

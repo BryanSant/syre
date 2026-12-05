@@ -777,7 +777,7 @@ func (h *Hub) StopAllWithGrace(ctx context.Context, workerID string, graceS int)
 	return WorkerControlResult{OK: true, WorkerID: w.ID, Drained: w.Drained, Affected: n, GraceS: graceS}, nil
 }
 
-// StopProject gracefully stops all active tasks and ticket agent chats belonging to a
+// StopProject gracefully stops all active tasks and issue agent chats belonging to a
 // project with graceS, attributed in audit and delivered to orchestrators as batched events.
 func (h *Hub) StopProject(ctx context.Context, projectRef, reason string, graceS int) (ProjectStopResult, error) {
 	graceS = protocol.NormalizeStopGraceS(graceS)
@@ -797,9 +797,9 @@ func (h *Hub) StopProject(ctx context.Context, projectRef, reason string, graceS
 			}
 		}
 	}
-	if tickets, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: proj.ID, Limit: 500}); err == nil {
-		for _, tk := range tickets {
-			if sessions, sErr := h.store.ListChatSessionsByTicket(ctx, tk.ID); sErr == nil {
+	if issues, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: proj.ID, Limit: 500}); err == nil {
+		for _, tk := range issues {
+			if sessions, sErr := h.store.ListChatSessionsByIssue(ctx, tk.ID); sErr == nil {
 				for _, cs := range sessions {
 					if cs.Backend == store.ChatBackendAgent && cs.QuestionID == "" && (chatBusy(cs.Status) || cs.Status == protocol.ChatStatusSuspended) {
 						if _, err := h.stopChatWithGrace(ctx, cs, graceS, false); err == nil {

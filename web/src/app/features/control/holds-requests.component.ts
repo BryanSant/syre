@@ -12,7 +12,7 @@ import { IconComponent } from '../../shared/icon.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { shortWhen } from './pause-everything.component';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
-import { displayId } from '../../core/models/ticket-label';
+import { displayId } from '../../core/models/issue-label';
 
 /**
  * Active holds and open agent requests, fleet-wide or for one machine. Holds block

@@ -5,7 +5,7 @@ import { MachinePolicy } from '../../core/models/syre.models';
 export const WORK_CLASSES = [
   { id: 'chat', label: 'Agent chats' },
   { id: 'task', label: 'Tasks and terminals' },
-  { id: 'ticket', label: 'Ticket runs' },
+  { id: 'issue', label: 'Issue runs' },
 ] as const;
 
 export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;

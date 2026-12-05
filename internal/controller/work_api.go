@@ -63,12 +63,12 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name         string               `json:"name"`
-		VerifyCmd    string               `json:"verify_cmd"`
-		Autonomy     store.AutonomyPolicy `json:"autonomy"`
-		Autopilot    bool                 `json:"autopilot"`
-		DeliveryMode string               `json:"delivery_mode"`
-		MergeStyle   string               `json:"merge_style"`
+		Name           string                `json:"name"`
+		VerifyCmd      string                `json:"verify_cmd"`
+		Autonomy       store.AutonomyPolicy  `json:"autonomy"`
+		Autopilot      bool                  `json:"autopilot"`
+		DeliveryMode   string                `json:"delivery_mode"`
+		MergeStyle     string                `json:"merge_style"`
 		DispatchUnit   string                `json:"dispatch_unit"`
 		EpicAffinity   *bool                 `json:"epic_affinity"`
 		RoutingPolicy  *store.RoutingPolicy  `json:"routing_policy"`
@@ -94,7 +94,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	body.DispatchUnit = store.NormalizeDispatchUnit(body.DispatchUnit)
 	if body.DispatchUnit != "" && !store.ValidDispatchUnit(body.DispatchUnit) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid dispatch_unit: must be initiative, epic, or ticket"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid dispatch_unit: must be initiative, epic, or issue"})
 		return
 	}
 	if err := store.ValidateRoutingPolicy(body.RoutingPolicy); err != nil {
@@ -121,20 +121,20 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	proj := store.Project{
-		ID:           ids.UUID(),
-		SID:          projectSID,
-		Name:         name,
-		IsDefault:    false,
-		VerifyCmd:    strings.TrimSpace(body.VerifyCmd),
-		Autonomy:     body.Autonomy,
-		Autopilot:    body.Autopilot,
-		DeliveryMode: body.DeliveryMode,
-		MergeStyle:   body.MergeStyle,
+		ID:             ids.UUID(),
+		SID:            projectSID,
+		Name:           name,
+		IsDefault:      false,
+		VerifyCmd:      strings.TrimSpace(body.VerifyCmd),
+		Autonomy:       body.Autonomy,
+		Autopilot:      body.Autopilot,
+		DeliveryMode:   body.DeliveryMode,
+		MergeStyle:     body.MergeStyle,
 		DispatchUnit:   body.DispatchUnit,
 		EpicAffinity:   body.EpicAffinity,
 		RoutingPolicy:  store.NormalizeRoutingPolicy(body.RoutingPolicy),
 		RecoveryPolicy: store.NormalizeRecoveryPolicy(body.RecoveryPolicy),
-		CreatedAt:     time.Now().UTC(),
+		CreatedAt:      time.Now().UTC(),
 	}
 	if err := s.store.CreateProject(r.Context(), proj); err != nil {
 		writeWorkError(w, err)
@@ -167,7 +167,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		Containerfile  *string `json:"containerfile"`
 		// BranchTemplate names the branches Syre suggests ("" = the fleet default; SYR-3XZER).
 		BranchTemplate *string `json:"branch_template"`
-		// DispatchUnit overrides fleet dispatch_unit ("initiative" | "epic" | "ticket" | "" to inherit; SYR-RMP1P).
+		// DispatchUnit overrides fleet dispatch_unit ("initiative" | "epic" | "issue" | "" to inherit; SYR-RMP1P).
 		DispatchUnit *string `json:"dispatch_unit"`
 		// EpicAffinity overrides fleet epic_affinity (SYR-RMP1P).
 		EpicAffinity *bool `json:"epic_affinity"`
@@ -269,7 +269,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	if body.DispatchUnit != nil {
 		unit := store.NormalizeDispatchUnit(*body.DispatchUnit)
 		if unit != "" && !store.ValidDispatchUnit(unit) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid dispatch_unit: must be initiative, epic, or ticket"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid dispatch_unit: must be initiative, epic, or issue"})
 			return
 		}
 		proj.DispatchUnit = unit
@@ -577,13 +577,13 @@ func (s *Server) handleDeleteProjectRepo(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": repoID, "deleted": false, "repo": updated})
 }
 
-// --- Tickets ---
+// --- Issues ---
 
-func (s *Server) handleListTickets(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleListIssues(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := store.TicketFilter{
+	f := store.IssueFilter{
 		ProjectID: resolveRef(r.Context(), s.store, ids.Project, strings.TrimSpace(q.Get("project_id"))),
-		ParentID:  resolveRef(r.Context(), s.store, ids.Ticket, strings.TrimSpace(q.Get("parent_id"))),
+		ParentID:  resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(q.Get("parent_id"))),
 		RootOnly:  q.Get("root") == "true" || q.Get("root") == "1",
 		Status:    strings.TrimSpace(q.Get("status")),
 		Kind:      strings.TrimSpace(q.Get("kind")),
@@ -593,12 +593,12 @@ func (s *Server) handleListTickets(w http.ResponseWriter, r *http.Request) {
 			f.Limit = n
 		}
 	}
-	list, err := s.store.ListTickets(r.Context(), f)
+	list, err := s.store.ListIssues(r.Context(), f)
 	if err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	edges, err := s.store.ListTicketEdgesByProject(r.Context(), f.ProjectID)
+	edges, err := s.store.ListIssueEdgesByProject(r.Context(), f.ProjectID)
 	if err != nil {
 		writeWorkError(w, err)
 		return
@@ -616,27 +616,27 @@ func (s *Server) handleListTickets(w http.ResponseWriter, r *http.Request) {
 		}
 		kept := edges[:0:0]
 		for _, e := range edges {
-			if _, ok := allow[e.TicketID]; ok {
+			if _, ok := allow[e.IssueID]; ok {
 				kept = append(kept, e)
 			}
 		}
 		edges = kept
 	}
-	digests := make([]store.TicketDigestLine, 0, len(rawDigests))
+	digests := make([]store.IssueDigestLine, 0, len(rawDigests))
 	for _, raw := range rawDigests {
 		if filtered {
-			if _, ok := allow[raw.TicketID]; !ok {
+			if _, ok := allow[raw.IssueID]; !ok {
 				continue
 			}
 		}
-		digests = append(digests, digestLineFrom(raw.TicketID, raw.DigestJSON))
+		digests = append(digests, digestLineFrom(raw.IssueID, raw.DigestJSON))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tickets": list, "edges": edges, "digests": digests})
+	writeJSON(w, http.StatusOK, map[string]any{"issues": list, "edges": edges, "digests": digests})
 }
 
 // digestLineFrom pulls the board's one-line summary out of a run digest.
-func digestLineFrom(ticketID, raw string) store.TicketDigestLine {
-	line := store.TicketDigestLine{TicketID: ticketID}
+func digestLineFrom(issueID, raw string) store.IssueDigestLine {
+	line := store.IssueDigestLine{IssueID: issueID}
 	var d protocol.RunDigest
 	if err := json.Unmarshal([]byte(raw), &d, protocol.JSONOptions); err != nil {
 		return line
@@ -651,7 +651,7 @@ func digestLineFrom(ticketID, raw string) store.TicketDigestLine {
 	return line
 }
 
-func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCreateIssue(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ProjectID    string                 `json:"project_id"`
 		ParentID     string                 `json:"parent_id"`
@@ -665,7 +665,7 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		Priority     string                 `json:"priority"`
 		Status       string                 `json:"status"`
 		OrphanPolicy string                 `json:"orphan_policy"`
-		Hints        store.TicketHints      `json:"hints"`
+		Hints        store.IssueHints       `json:"hints"`
 		SteeringNote string                 `json:"steering_note"`
 		QueueRank    int                    `json:"queue_rank"`
 		VerifyCmd    string                 `json:"verify_cmd"`
@@ -688,8 +688,8 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 	if projID == "" {
 		projID = store.DefaultProjectID
 	}
-	parentID := resolveRef(r.Context(), s.store, ids.Ticket, strings.TrimSpace(body.ParentID))
-	tk, err := s.store.CreateTicket(r.Context(), store.Ticket{
+	parentID := resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(body.ParentID))
+	tk, err := s.store.CreateIssue(r.Context(), store.Issue{
 		ProjectID:    projID,
 		ParentID:     parentID,
 		Kind:         body.Kind,
@@ -712,29 +712,29 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("ticket", tk)
-	s.hub.pulseTicketDecompositionCheck(r.Context(), tk)
+	s.hub.broadcastFleetUpdate("issue", tk)
+	s.hub.pulseIssueDecompositionCheck(r.Context(), tk)
 	writeJSON(w, http.StatusCreated, tk)
 }
 
-func (s *Server) handleGetTicket(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGetIssue(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	tk, err := s.store.GetTicket(r.Context(), id)
+	tk, err := s.store.GetIssue(r.Context(), id)
 	if err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	edges, _ := s.store.ListTicketEdges(r.Context(), id)
-	bindings, _ := s.store.ListTicketRepoBindings(r.Context(), id)
+	edges, _ := s.store.ListIssueEdges(r.Context(), id)
+	bindings, _ := s.store.ListIssueRepoBindings(r.Context(), id)
 	refs, _ := s.store.ListExternalRefs(r.Context(), id)
 	resp := map[string]any{
-		"ticket":        tk,
+		"issue":         tk,
 		"blocked_by":    edges,
 		"repo_bindings": bindings,
 		"external_refs": refs,
 	}
 	if store.IsContainerKind(tk.Kind) {
-		if rollup, err := s.store.GetTicketRollup(r.Context(), id); err == nil {
+		if rollup, err := s.store.GetIssueRollup(r.Context(), id); err == nil {
 			resp["rollup"] = rollup
 		}
 	}
@@ -747,29 +747,29 @@ func (s *Server) handleGetTicket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (h *Hub) broadcastMovedSubtree(ctx context.Context, root store.Ticket) {
-	all, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: root.ProjectID})
+func (h *Hub) broadcastMovedSubtree(ctx context.Context, root store.Issue) {
+	all, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: root.ProjectID})
 	if err != nil {
 		return
 	}
-	byParent := make(map[string][]store.Ticket)
+	byParent := make(map[string][]store.Issue)
 	for _, tk := range all {
 		if tk.ParentID != "" {
 			byParent[tk.ParentID] = append(byParent[tk.ParentID], tk)
 		}
 	}
-	queue := append([]store.Ticket(nil), byParent[root.ID]...)
+	queue := append([]store.Issue(nil), byParent[root.ID]...)
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
-		h.broadcastFleetUpdate("ticket", cur)
+		h.broadcastFleetUpdate("issue", cur)
 		queue = append(queue, byParent[cur.ID]...)
 	}
 }
 
-func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	tk, err := s.store.GetTicket(r.Context(), id)
+	tk, err := s.store.GetIssue(r.Context(), id)
 	if err != nil {
 		writeWorkError(w, err)
 		return
@@ -789,7 +789,7 @@ func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request) {
 		Priority     *string                 `json:"priority"`
 		Status       *string                 `json:"status"`
 		OrphanPolicy *string                 `json:"orphan_policy"`
-		Hints        *store.TicketHints      `json:"hints"`
+		Hints        *store.IssueHints       `json:"hints"`
 		SteeringNote *string                 `json:"steering_note"`
 		QueueRank    *int                    `json:"queue_rank"`
 		VerifyCmd    *string                 `json:"verify_cmd"`
@@ -812,7 +812,7 @@ func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if body.ParentID != nil {
-		tk.ParentID = resolveRef(r.Context(), s.store, ids.Ticket, strings.TrimSpace(*body.ParentID))
+		tk.ParentID = resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(*body.ParentID))
 	}
 	if body.Kind != nil {
 		tk.Kind = *body.Kind
@@ -873,52 +873,52 @@ func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request) {
 		}
 		tk.Autonomy = *body.Autonomy
 	}
-	updated, err := s.store.UpdateTicket(r.Context(), tk)
+	updated, err := s.store.UpdateIssue(r.Context(), tk)
 	if err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("ticket", updated)
+	s.hub.broadcastFleetUpdate("issue", updated)
 	if updated.ProjectID != prevProjectID {
 		s.hub.broadcastMovedSubtree(r.Context(), updated)
 	}
-	if updated.Status == store.TicketStatusDone && prevStatus != store.TicketStatusDone {
-		ticketID := updated.ID
-		s.hub.closeTicketChats(r.Context(), ticketID)
+	if updated.Status == store.IssueStatusDone && prevStatus != store.IssueStatusDone {
+		issueID := updated.ID
+		s.hub.closeIssueChats(r.Context(), issueID)
 		s.hub.goBackground(func(ctx context.Context) {
-			_ = s.hub.CleanupTicketWorktrees(ctx, ticketID)
+			_ = s.hub.CleanupIssueWorktrees(ctx, issueID)
 		})
-	} else if (updated.Status == store.TicketStatusFailed || updated.Status == store.TicketStatusCanceled) && updated.Status != prevStatus {
-		s.hub.closeTicketChats(r.Context(), updated.ID)
+	} else if (updated.Status == store.IssueStatusFailed || updated.Status == store.IssueStatusCanceled) && updated.Status != prevStatus {
+		s.hub.closeIssueChats(r.Context(), updated.ID)
 	}
 	if updated.Status != prevStatus {
 		switch updated.Status {
-		case store.TicketStatusReview, store.TicketStatusFailed, store.TicketStatusAwaitingDecision:
-			s.hub.pulseTicketTransition(r.Context(), updated, nil, nil, "")
-		case store.TicketStatusDone, store.TicketStatusCanceled:
+		case store.IssueStatusReview, store.IssueStatusFailed, store.IssueStatusAwaitingDecision:
+			s.hub.pulseIssueTransition(r.Context(), updated, nil, nil, "")
+		case store.IssueStatusDone, store.IssueStatusCanceled:
 			s.hub.checkProjectBoardIdle(r.Context(), updated.ProjectID)
 		}
 	}
-	s.hub.pulseTicketDecompositionCheck(r.Context(), updated)
-	if updated.Status == store.TicketStatusReady || updated.Status == store.TicketStatusDone || updated.Status == store.TicketStatusReview {
+	s.hub.pulseIssueDecompositionCheck(r.Context(), updated)
+	if updated.Status == store.IssueStatusReady || updated.Status == store.IssueStatusDone || updated.Status == store.IssueStatusReview {
 		s.hub.kickScheduler()
 	}
 	writeJSON(w, http.StatusOK, updated)
 }
 
-func (s *Server) handleDeleteTicket(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleDeleteIssue(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := s.store.DeleteTicket(r.Context(), id); err != nil {
+	if err := s.store.DeleteIssue(r.Context(), id); err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("ticket_deleted", id)
+	s.hub.broadcastFleetUpdate("issue_deleted", id)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
-func (s *Server) handleGetTicketRollup(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGetIssueRollup(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	rollup, err := s.store.GetTicketRollup(r.Context(), id)
+	rollup, err := s.store.GetIssueRollup(r.Context(), id)
 	if err != nil {
 		writeWorkError(w, err)
 		return
@@ -926,7 +926,7 @@ func (s *Server) handleGetTicketRollup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rollup)
 }
 
-func (s *Server) handleGetTicketPacket(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGetIssuePacket(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	workerID := resolveRef(r.Context(), s.store, ids.Machine, strings.TrimSpace(r.URL.Query().Get("worker_id")))
 	pkt, err := s.hub.CompileDispatchPacket(r.Context(), id, PacketOptions{WorkerID: workerID})
@@ -942,9 +942,9 @@ func (s *Server) handleGetTicketPacket(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleListTicketAttempts(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleListIssueAttempts(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if _, err := s.store.GetTicket(r.Context(), id); err != nil {
+	if _, err := s.store.GetIssue(r.Context(), id); err != nil {
 		writeWorkError(w, err)
 		return
 	}
@@ -964,13 +964,13 @@ func (s *Server) handleListTicketAttempts(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{"attempts": rows})
 }
 
-func (s *Server) handleListTicketComments(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleListIssueComments(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if _, err := s.store.GetTicket(r.Context(), id); err != nil {
+	if _, err := s.store.GetIssue(r.Context(), id); err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	comments, err := s.store.ListTicketComments(r.Context(), id)
+	comments, err := s.store.ListIssueComments(r.Context(), id)
 	if err != nil {
 		writeWorkError(w, err)
 		return
@@ -978,7 +978,7 @@ func (s *Server) handleListTicketComments(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{"comments": comments})
 }
 
-func (s *Server) handleCreateTicketComment(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCreateIssueComment(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var body struct {
 		Body string `json:"body"`
@@ -990,20 +990,20 @@ func (s *Server) handleCreateTicketComment(w http.ResponseWriter, r *http.Reques
 	if author == "" || author == "system" {
 		author = "operator"
 	}
-	created, err := s.store.CreateTicketComment(r.Context(), store.TicketComment{
-		TicketID: id,
-		Author:   author,
-		Body:     body.Body,
+	created, err := s.store.CreateIssueComment(r.Context(), store.IssueComment{
+		IssueID: id,
+		Author:  author,
+		Body:    body.Body,
 	})
 	if err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.ticketCommented(r.Context(), created.TicketID)
+	s.hub.issueCommented(r.Context(), created.IssueID)
 	writeJSON(w, http.StatusCreated, created)
 }
 
-func (s *Server) handleRequeueTicket(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleRequeueIssue(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var body struct {
 		Note string `json:"note"`
@@ -1013,7 +1013,7 @@ func (s *Server) handleRequeueTicket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	updated, err := s.hub.RequeueTicket(r.Context(), id, body.Note)
+	updated, err := s.hub.RequeueIssue(r.Context(), id, body.Note)
 	if err != nil {
 		writeWorkError(w, err)
 		return
@@ -1021,7 +1021,7 @@ func (s *Server) handleRequeueTicket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
-func (s *Server) handleCancelTicket(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCancelIssue(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var body struct {
 		Note   string `json:"note"`
@@ -1032,7 +1032,7 @@ func (s *Server) handleCancelTicket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	updated, err := s.hub.CancelTicketWithGrace(r.Context(), id, body.Note, body.GraceS)
+	updated, err := s.hub.CancelIssueWithGrace(r.Context(), id, body.Note, body.GraceS)
 	if err != nil {
 		writeWorkError(w, err)
 		return
@@ -1040,15 +1040,15 @@ func (s *Server) handleCancelTicket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
-// --- Ticket Edges ---
+// --- Issue Edges ---
 
-func (s *Server) handleListTicketEdges(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleListIssueEdges(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if _, err := s.store.GetTicket(r.Context(), id); err != nil {
+	if _, err := s.store.GetIssue(r.Context(), id); err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	edges, err := s.store.ListTicketEdges(r.Context(), id)
+	edges, err := s.store.ListIssueEdges(r.Context(), id)
 	if err != nil {
 		writeWorkError(w, err)
 		return
@@ -1056,7 +1056,7 @@ func (s *Server) handleListTicketEdges(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"edges": edges})
 }
 
-func (s *Server) handleAddTicketEdge(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAddIssueEdge(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var body struct {
 		BlockedByID string `json:"blocked_by_id"`
@@ -1064,39 +1064,39 @@ func (s *Server) handleAddTicketEdge(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	blockerID := resolveRef(r.Context(), s.store, ids.Ticket, strings.TrimSpace(body.BlockedByID))
-	if err := s.store.AddTicketEdge(r.Context(), id, blockerID); err != nil {
+	blockerID := resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(body.BlockedByID))
+	if err := s.store.AddIssueEdge(r.Context(), id, blockerID); err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	edge := store.TicketEdge{TicketID: id, BlockedByID: blockerID, CreatedAt: time.Now().UTC()}
-	s.hub.broadcastFleetUpdate("ticket_edge", edge)
+	edge := store.IssueEdge{IssueID: id, BlockedByID: blockerID, CreatedAt: time.Now().UTC()}
+	s.hub.broadcastFleetUpdate("issue_edge", edge)
 	s.hub.broadcastAutopilotUpdate(r.Context())
 	writeJSON(w, http.StatusCreated, edge)
 }
 
-func (s *Server) handleRemoveTicketEdge(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleRemoveIssueEdge(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	blockerID := resolveRef(r.Context(), s.store, ids.Ticket, strings.TrimSpace(r.PathValue("blockerId")))
-	if err := s.store.RemoveTicketEdge(r.Context(), id, blockerID); err != nil {
+	blockerID := resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(r.PathValue("blockerId")))
+	if err := s.store.RemoveIssueEdge(r.Context(), id, blockerID); err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	edge := store.TicketEdge{TicketID: id, BlockedByID: blockerID}
-	s.hub.broadcastFleetUpdate("ticket_edge_deleted", edge)
+	edge := store.IssueEdge{IssueID: id, BlockedByID: blockerID}
+	s.hub.broadcastFleetUpdate("issue_edge_deleted", edge)
 	s.hub.broadcastAutopilotUpdate(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "ticket_id": id, "blocked_by_id": blockerID})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "issue_id": id, "blocked_by_id": blockerID})
 }
 
-// --- Ticket Repo Bindings ---
+// --- Issue Repo Bindings ---
 
-func (s *Server) handleListTicketRepoBindings(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleListIssueRepoBindings(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if _, err := s.store.GetTicket(r.Context(), id); err != nil {
+	if _, err := s.store.GetIssue(r.Context(), id); err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	bindings, err := s.store.ListTicketRepoBindings(r.Context(), id)
+	bindings, err := s.store.ListIssueRepoBindings(r.Context(), id)
 	if err != nil {
 		writeWorkError(w, err)
 		return
@@ -1104,7 +1104,7 @@ func (s *Server) handleListTicketRepoBindings(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, map[string]any{"repo_bindings": bindings})
 }
 
-func (s *Server) handlePutTicketRepoBinding(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handlePutIssueRepoBinding(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	repoID, err := s.store.ResolveID(r.Context(), ids.Repo, r.PathValue("repoId"))
 	if err != nil {
@@ -1118,43 +1118,43 @@ func (s *Server) handlePutTicketRepoBinding(w http.ResponseWriter, r *http.Reque
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	b := store.TicketRepoBinding{
-		TicketID:     id,
+	b := store.IssueRepoBinding{
+		IssueID:      id,
 		RepoID:       repoID,
 		BaseBranch:   strings.TrimSpace(body.BaseBranch),
 		TargetBranch: strings.TrimSpace(body.TargetBranch),
 	}
-	if err := s.store.PutTicketRepoBinding(r.Context(), b); err != nil {
+	if err := s.store.PutIssueRepoBinding(r.Context(), b); err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	if tk, gErr := s.store.GetTicket(r.Context(), id); gErr == nil {
-		s.hub.pulseTicketDecompositionCheck(r.Context(), tk)
+	if tk, gErr := s.store.GetIssue(r.Context(), id); gErr == nil {
+		s.hub.pulseIssueDecompositionCheck(r.Context(), tk)
 	}
 	s.hub.broadcastAutopilotUpdate(r.Context())
 	writeJSON(w, http.StatusOK, b)
 }
 
-func (s *Server) handleRemoveTicketRepoBinding(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleRemoveIssueRepoBinding(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	repoID, err := s.store.ResolveID(r.Context(), ids.Repo, r.PathValue("repoId"))
 	if err != nil {
 		writeWorkError(w, err)
 		return
 	}
-	if err := s.store.RemoveTicketRepoBinding(r.Context(), id, repoID); err != nil {
+	if err := s.store.RemoveIssueRepoBinding(r.Context(), id, repoID); err != nil {
 		writeWorkError(w, err)
 		return
 	}
 	s.hub.broadcastAutopilotUpdate(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "ticket_id": id, "repo_id": repoID})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "issue_id": id, "repo_id": repoID})
 }
 
 // --- External Refs ---
 
 func (s *Server) handleListExternalRefs(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if _, err := s.store.GetTicket(r.Context(), id); err != nil {
+	if _, err := s.store.GetIssue(r.Context(), id); err != nil {
 		writeWorkError(w, err)
 		return
 	}
@@ -1178,7 +1178,7 @@ func (s *Server) handlePutExternalRef(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ref := store.ExternalRef{
-		TicketID:   id,
+		IssueID:    id,
 		Tracker:    strings.TrimSpace(body.Tracker),
 		ExternalID: strings.TrimSpace(body.ExternalID),
 		URL:        strings.TrimSpace(body.URL),
@@ -1188,7 +1188,7 @@ func (s *Server) handlePutExternalRef(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	s.broadcastTicketByID(r.Context(), id)
+	s.broadcastIssueByID(r.Context(), id)
 	writeJSON(w, http.StatusOK, ref)
 }
 
@@ -1205,15 +1205,15 @@ func (s *Server) handleRemoveExternalRef(w http.ResponseWriter, r *http.Request)
 		writeWorkError(w, err)
 		return
 	}
-	s.broadcastTicketByID(r.Context(), id)
+	s.broadcastIssueByID(r.Context(), id)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// broadcastTicketByID sends the ticket as stored now: its display ID follows its refs
+// broadcastIssueByID sends the issue as stored now: its display ID follows its refs
 // (SYR-0Q9FS), so open boards show a new or removed ref at once.
-func (s *Server) broadcastTicketByID(ctx context.Context, id string) {
-	if tk, err := s.store.GetTicket(ctx, id); err == nil {
-		s.hub.broadcastFleetUpdate("ticket", tk)
+func (s *Server) broadcastIssueByID(ctx context.Context, id string) {
+	if tk, err := s.store.GetIssue(ctx, id); err == nil {
+		s.hub.broadcastFleetUpdate("issue", tk)
 	}
 }
 

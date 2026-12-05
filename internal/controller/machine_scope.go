@@ -19,15 +19,15 @@ import (
 // the scheduler holds to it for work the chat queued. Offline machines stay in a scope
 // and are skipped at dispatch like anywhere else.
 
-// errOutOfScope is a dispatch to a machine outside a chat's scope or a ticket's Run on.
+// errOutOfScope is a dispatch to a machine outside a chat's scope or an issue's Run on.
 type errOutOfScope struct {
 	machine string
 	sc      machineScope
 }
 
 func (e *errOutOfScope) Error() string {
-	if e.sc.ticket != "" {
-		return fmt.Sprintf("%s is outside ticket %s's Run on (%s); pick a machine it allows or ask the user to change the ticket's Run on", e.machine, e.sc.ticket, e.sc.label)
+	if e.sc.issue != "" {
+		return fmt.Sprintf("%s is outside issue %s's Run on (%s); pick a machine it allows or ask the user to change the issue's Run on", e.machine, e.sc.issue, e.sc.label)
 	}
 	return fmt.Sprintf("%s is outside this chat's machines (%s); pick a machine in scope or ask the user to change the chat's machines", e.machine, e.sc.label)
 }
@@ -37,8 +37,8 @@ type machineScope struct {
 	target store.MachineTarget
 	ids    map[string]bool
 	label  string
-	// ticket is the ticket's short id when this is a ticket's Run on (SYR-0M4QQ).
-	ticket string
+	// issue is the issue's short id when this is an issue's Run on (SYR-0M4QQ).
+	issue string
 }
 
 func (m machineScope) all() bool { return m.target.IsAll() }
@@ -89,7 +89,7 @@ func (h *Hub) resolveScope(ctx context.Context, t store.MachineTarget) machineSc
 }
 
 // chatScope returns the scope of the Orchestrator chat ctx comes from; all machines for
-// anything else (an agent chat, the user, a ticket run).
+// anything else (an agent chat, the user, an issue run).
 func (h *Hub) chatScope(ctx context.Context) machineScope {
 	o, ok := chatOriginFrom(ctx)
 	if !ok || !o.orchestrator {
@@ -118,20 +118,20 @@ func (h *Hub) orchestratorScope(ctx context.Context, chatID string) machineScope
 	return h.resolveScope(ctx, store.MachineTarget{Kind: store.TargetAll})
 }
 
-// ticketScope is a ticket's Run on, resolved (all machines when it has none).
-func (h *Hub) ticketScope(ctx context.Context, ticketID string) machineScope {
+// issueScope is an issue's Run on, resolved (all machines when it has none).
+func (h *Hub) issueScope(ctx context.Context, issueID string) machineScope {
 	t := store.MachineTarget{Kind: store.TargetAll}
-	sid := ticketID
-	if ticketID != "" {
-		if st, err := h.store.GetTicketScope(ctx, ticketID); err == nil {
+	sid := issueID
+	if issueID != "" {
+		if st, err := h.store.GetIssueScope(ctx, issueID); err == nil {
 			t = st
 		}
-		if tk, err := h.store.GetTicket(ctx, ticketID); err == nil && tk.SID != "" {
+		if tk, err := h.store.GetIssue(ctx, issueID); err == nil && tk.SID != "" {
 			sid = tk.SID
 		}
 	}
 	sc := h.resolveScope(ctx, t)
-	sc.ticket = sid
+	sc.issue = sid
 	return sc
 }
 
@@ -162,14 +162,14 @@ func applyScopes(workers, candidates []store.Worker, sel WorkerSelector, scopes 
 			return nil, nil, err
 		}
 		if len(sc.ids) == 0 {
-			if sc.ticket != "" {
-				return nil, nil, fmt.Errorf("ticket %s's Run on (%s) names no machine right now; ask the user to change it", sc.ticket, sc.label)
+			if sc.issue != "" {
+				return nil, nil, fmt.Errorf("issue %s's Run on (%s) names no machine right now; ask the user to change it", sc.issue, sc.label)
 			}
 			return nil, nil, fmt.Errorf("this chat's machines (%s) name no machine right now; ask the user to change the chat's machines", sc.label)
 		}
 	}
 	if len(live) == 2 && !scopeOverlap(live[0], live[1]) {
-		return nil, nil, fmt.Errorf("this chat's machines (%s) and ticket %s's Run on (%s) share no machine; ask the user to change one of them", live[0].label, live[1].ticket, live[1].label)
+		return nil, nil, fmt.Errorf("this chat's machines (%s) and issue %s's Run on (%s) share no machine; ask the user to change one of them", live[0].label, live[1].issue, live[1].label)
 	}
 	var rejected []Rejection
 	for _, sc := range live {
@@ -193,8 +193,8 @@ func filterScope(workers []store.Worker, sc machineScope) ([]store.Worker, []Rej
 			continue
 		}
 		reason := "user scope (" + sc.label + ")"
-		if sc.ticket != "" {
-			reason = "user scope (ticket: " + sc.label + ")"
+		if sc.issue != "" {
+			reason = "user scope (issue: " + sc.label + ")"
 		}
 		rejected = append(rejected, Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: reason})
 	}
@@ -401,8 +401,8 @@ func (s *Server) registerMachineScopeRoutes() {
 	s.mux.Handle("DELETE /api/machine-groups/{id}", s.requireBrowserAuth(s.handleDeleteMachineGroup))
 	s.mux.Handle("GET /api/chats/{id}/scope", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleGetChatScope)))
 	s.mux.Handle("PUT /api/chats/{id}/scope", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleSetChatScope)))
-	s.mux.Handle("GET /api/tickets/{id}/scope", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleGetTicketScope)))
-	s.mux.Handle("PUT /api/tickets/{id}/scope", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleSetTicketScope)))
+	s.mux.Handle("GET /api/issues/{id}/scope", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleGetIssueScope)))
+	s.mux.Handle("PUT /api/issues/{id}/scope", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleSetIssueScope)))
 }
 
 func (s *Server) handleListMachineLabels(w http.ResponseWriter, r *http.Request) {
@@ -551,17 +551,17 @@ func (s *Server) handleSetChatScope(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// ticketScopeView is a ticket's Run on with what it names now (SYR-0M4QQ).
-type ticketScopeView struct {
-	TicketID   string              `json:"ticket_id"`
+// issueScopeView is an issue's Run on with what it names now (SYR-0M4QQ).
+type issueScopeView struct {
+	IssueID    string              `json:"issue_id"`
 	Scope      store.MachineTarget `json:"scope"`
 	Label      string              `json:"label"`
 	MachineIDs []string            `json:"machine_ids"`
 }
 
-func (h *Hub) ticketScopeView(ctx context.Context, ticketID string) ticketScopeView {
-	sc := h.ticketScope(ctx, ticketID)
-	v := ticketScopeView{TicketID: ticketID, Scope: sc.target, Label: sc.label, MachineIDs: []string{}}
+func (h *Hub) issueScopeView(ctx context.Context, issueID string) issueScopeView {
+	sc := h.issueScope(ctx, issueID)
+	v := issueScopeView{IssueID: issueID, Scope: sc.target, Label: sc.label, MachineIDs: []string{}}
 	if sc.all() {
 		return v
 	}
@@ -574,20 +574,20 @@ func (h *Hub) ticketScopeView(ctx context.Context, ticketID string) ticketScopeV
 	return v
 }
 
-func (s *Server) handleGetTicketScope(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGetIssueScope(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if _, err := s.store.GetTicket(r.Context(), id); err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "ticket not found"})
+	if _, err := s.store.GetIssue(r.Context(), id); err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "issue not found"})
 		return
 	}
-	writeJSON(w, http.StatusOK, s.hub.ticketScopeView(r.Context(), id))
+	writeJSON(w, http.StatusOK, s.hub.issueScopeView(r.Context(), id))
 }
 
-func (s *Server) handleSetTicketScope(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleSetIssueScope(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("id")
-	if _, err := s.store.GetTicket(ctx, id); err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "ticket not found"})
+	if _, err := s.store.GetIssue(ctx, id); err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "issue not found"})
 		return
 	}
 	var body store.MachineTarget
@@ -599,13 +599,13 @@ func (s *Server) handleSetTicketScope(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := s.store.SetTicketScope(ctx, id, t); err != nil {
+	if err := s.store.SetIssueScope(ctx, id, t); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	v := s.hub.ticketScopeView(ctx, id)
-	s.hub.broadcastFleetUpdate("ticket_scope", v)
-	// A ticket that waited for a machine may fit one now.
+	v := s.hub.issueScopeView(ctx, id)
+	s.hub.broadcastFleetUpdate("issue_scope", v)
+	// An issue that waited for a machine may fit one now.
 	s.hub.kickScheduler()
 	writeJSON(w, http.StatusOK, v)
 }

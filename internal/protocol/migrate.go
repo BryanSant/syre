@@ -94,13 +94,13 @@ type MigrateApplyPayload struct {
 	FetchedRef   string `json:"fetched_ref,omitempty"`
 	TarballPath  string `json:"tarball_path,omitempty"`
 	WorktreeName string `json:"worktree_name"`
-	// TicketDir, when set, lays the worktree out as ticket runs do (SYR-RWCFE):
-	// <workdir root>/.syre/tickets/<TicketDir>/<RepoName>, where a ticket chat on B finds
+	// IssueDir, when set, lays the worktree out as issue runs do (SYR-RWCFE):
+	// <workdir root>/.syre/issues/<IssueDir>/<RepoName>, where an issue chat on B finds
 	// it, instead of <checkout>/.syre-worktrees/<WorktreeName>. A worktree of this
-	// checkout already there (an earlier run of the ticket on B) is reused: its own
+	// checkout already there (an earlier run of the issue on B) is reused: its own
 	// uncommitted files are stashed first, then it is moved to Commit.
-	TicketDir string `json:"ticket_dir,omitempty"`
-	RepoName  string `json:"repo_name,omitempty"`
+	IssueDir string `json:"issue_dir,omitempty"`
+	RepoName string `json:"repo_name,omitempty"`
 }
 
 // MigrateApplyResult is the worktree B set up: Restored files written from the
@@ -112,7 +112,7 @@ type MigrateApplyResult struct {
 	WorktreePath  string `json:"worktree_path,omitempty"`
 	Head          string `json:"head,omitempty"`
 	CreatedBranch bool   `json:"created_branch,omitzero"`
-	// Reused: the worktree was there already (TicketDir layout); Stashed names the stash
+	// Reused: the worktree was there already (IssueDir layout); Stashed names the stash
 	// that holds what it had uncommitted.
 	Reused      bool          `json:"reused,omitzero"`
 	Stashed     string        `json:"stashed,omitempty"`

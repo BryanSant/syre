@@ -137,10 +137,10 @@ export class SessionDispatchModalComponent implements OnInit {
   readonly submitting = signal(false);
   readonly error = signal('');
   /**
-   * The ticket the hub created for a new task whose session then failed to start: a
+   * The issue the hub created for a new task whose session then failed to start: a
    * retry dispatches on it instead of creating another (SYR-177GB).
    */
-  private createdTicket: { title: string; ticketId: string } | null = null;
+  private createdIssue: { title: string; issueId: string } | null = null;
 
   /** Agent / model the shell's session defaults suggest (settings, last used). */
   private preferredAgent = '';
@@ -223,11 +223,11 @@ export class SessionDispatchModalComponent implements OnInit {
     this.composer()?.submit();
   }
 
-  /** The same new task again after a failed start: use the ticket the hub already created. */
-  private retryOnCreatedTicket(w: WorkContextSelection): WorkContextSelection {
-    const c = this.createdTicket;
-    if (!c || w.ticketId || (w.newTaskTitle ?? '').trim() !== c.title) return w;
-    return { ...w, ticketId: c.ticketId, newTaskTitle: undefined };
+  /** The same new task again after a failed start: use the issue the hub already created. */
+  private retryOnCreatedIssue(w: WorkContextSelection): WorkContextSelection {
+    const c = this.createdIssue;
+    if (!c || w.issueId || (w.newTaskTitle ?? '').trim() !== c.title) return w;
+    return { ...w, issueId: c.issueId, newTaskTitle: undefined };
   }
 
   async start(ev: ComposerSubmit): Promise<void> {
@@ -236,13 +236,13 @@ export class SessionDispatchModalComponent implements OnInit {
     this.submitting.set(true);
     this.error.set('');
     const sel = this.selection();
-    const workSel = this.retryOnCreatedTicket(
+    const workSel = this.retryOnCreatedIssue(
       this.work() ?? { repoIds: [], paths: [], worktree: false, kind: 'chat', cwd: sel.cwd, problem: '', workerId: sel.workerId },
     );
     const where = dispatchFields(workSel);
     const prompt = ev.text.trim();
     const title = prompt ? chatTitleFrom(prompt) : workSel.newTaskTitle?.trim() || undefined;
-    const titleSource = prompt && !workSel.newTaskTitle?.trim() && !where.ticket_id ? 'prompt' : undefined;
+    const titleSource = prompt && !workSel.newTaskTitle?.trim() && !where.issue_id ? 'prompt' : undefined;
     try {
       const chat = await this.agentChat.create(
         {
@@ -257,7 +257,7 @@ export class SessionDispatchModalComponent implements OnInit {
           cwd: where.repo_path || sel.cwd || '~',
           fleet_tools: false,
           project_id: where.project_id,
-          ticket_id: where.ticket_id,
+          issue_id: where.issue_id,
           repo_id: where.repo_id,
           branch: where.branch,
           use_worktree: where.use_worktree,
@@ -272,8 +272,8 @@ export class SessionDispatchModalComponent implements OnInit {
       this.composer()?.clear();
       this.close.emit();
     } catch (err) {
-      const created = err instanceof ApiError ? err.details['ticket_id'] : undefined;
-      if (where.new_task && typeof created === 'string' && created) this.createdTicket = { title: where.new_task.title, ticketId: created };
+      const created = err instanceof ApiError ? err.details['issue_id'] : undefined;
+      if (where.new_task && typeof created === 'string' && created) this.createdIssue = { title: where.new_task.title, issueId: created };
       this.error.set(err instanceof Error ? err.message : 'Failed to start session');
     } finally {
       this.submitting.set(false);

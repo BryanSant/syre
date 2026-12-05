@@ -211,7 +211,7 @@ func TestRoutingMatcherRules(t *testing.T) {
 	// Matches first rule (bug + security + P0).
 	d1 := evaluateRoutingPolicy(policy, RoutingInput{
 		Stage:         store.RoutingStageImplement,
-		Ticket:        RoutingTicketContext{Kind: "bug", Labels: []string{"backend", "security"}, Priority: "P0"},
+		Issue:         RoutingIssueContext{Kind: "bug", Labels: []string{"backend", "security"}, Priority: "P0"},
 		ProviderIndex: idx,
 	})
 	if !d1.Matched || d1.RuleName != "p0-security-bug" || d1.Selected.Agent != "claude" || d1.Selected.Model != "opus" {
@@ -221,17 +221,17 @@ func TestRoutingMatcherRules(t *testing.T) {
 	// Bug without matching label falls through to epic rule when EpicSID matches.
 	d2 := evaluateRoutingPolicy(policy, RoutingInput{
 		Stage:         store.RoutingStageImplement,
-		Ticket:        RoutingTicketContext{Kind: "bug", Labels: []string{"ui"}, Priority: "P0", EpicID: "uuid-9", EpicSID: "iepic9"},
+		Issue:         RoutingIssueContext{Kind: "bug", Labels: []string{"ui"}, Priority: "P0", EpicID: "uuid-9", EpicSID: "iepic9"},
 		ProviderIndex: idx,
 	})
 	if !d2.Matched || d2.RuleName != "epic-specific" || d2.Selected.Agent != "agy" {
 		t.Fatalf("d2 = %+v, want epic-specific / agy", d2)
 	}
 
-	// Unmatched ticket falls through to default rule.
+	// Unmatched issue falls through to default rule.
 	d3 := evaluateRoutingPolicy(policy, RoutingInput{
 		Stage:         store.RoutingStageImplement,
-		Ticket:        RoutingTicketContext{Kind: "feature", Priority: "P2"},
+		Issue:         RoutingIssueContext{Kind: "feature", Priority: "P2"},
 		ProviderIndex: idx,
 	})
 	if !d3.Matched || d3.RuleName != "default" || d3.Selected.Agent != "codex" || d3.Selected.Effort != "medium" {
@@ -482,17 +482,17 @@ func TestRoutingPerStagePairingImplementVsReview(t *testing.T) {
 	}
 
 	proj, repo := createProjectAndRepo(t, cs.st, "PairedStages", true, false)
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Implement feature with paired reviewer",
 		Priority:  "P1",
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -521,7 +521,7 @@ func TestRoutingPerStagePairingImplementVsReview(t *testing.T) {
 	}
 
 	// Verify review stage selects codex / codex-sub-1 / gpt-5 / medium.
-	revAgent, revAcct, revModel, revEffort, waitReason := cs.h.pickReviewerForTicket(ctx, tk, author)
+	revAgent, revAcct, revModel, revEffort, waitReason := cs.h.pickReviewerForIssue(ctx, tk, author)
 	if waitReason != "" {
 		t.Fatalf("unexpected waitReason: %s", waitReason)
 	}
@@ -544,14 +544,14 @@ func TestRoutingPerStagePairingImplementVsReview(t *testing.T) {
 	if err := cs.st.UpdateProject(ctx, proj); err != nil {
 		t.Fatal(err)
 	}
-	revAgent2, revAcct2, revModel2, revEffort2, _ := cs.h.pickReviewerForTicket(ctx, tk, author)
+	revAgent2, revAcct2, revModel2, revEffort2, _ := cs.h.pickReviewerForIssue(ctx, tk, author)
 	if revAgent2 != "claude" || revAcct2 != "claude-sub-1" || revModel2 != "sonnet" || revEffort2 != "low" {
 		t.Fatalf("project override review pick = (%q,%q,%q,%q), want claude/claude-sub-1/sonnet/low",
 			revAgent2, revAcct2, revModel2, revEffort2)
 	}
 }
 
-func TestRoutingSchedulerWaitForResetHoldsTicket(t *testing.T) {
+func TestRoutingSchedulerWaitForResetHoldsIssue(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
@@ -578,17 +578,17 @@ func TestRoutingSchedulerWaitForResetHoldsTicket(t *testing.T) {
 	}
 
 	proj, repo := createProjectAndRepo(t, cs.st, "WaitResetProj", true, false)
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Hold until Claude resets",
 		Priority:  "P1",
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -605,19 +605,19 @@ func TestRoutingSchedulerWaitForResetHoldsTicket(t *testing.T) {
 
 	cs.h.SchedulePending(ctx)
 
-	// Ticket must remain ready (NOT dispatched to codex-sub-1).
-	got, err := cs.st.GetTicket(ctx, tk.ID)
+	// Issue must remain ready (NOT dispatched to codex-sub-1).
+	got, err := cs.st.GetIssue(ctx, tk.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != store.TicketStatusReady {
-		t.Fatalf("ticket status = %q, want ready (held by wait_for_reset)", got.Status)
+	if got.Status != store.IssueStatusReady {
+		t.Fatalf("issue status = %q, want ready (held by wait_for_reset)", got.Status)
 	}
 
 	// ExplainPlacement (DryRun) must report WaitForReset and clear reason.
 	res, err := cs.srv.service.DispatchTask(ctx, DispatchRequest{
 		ProjectID: proj.ID,
-		TicketID:  tk.ID,
+		IssueID:   tk.ID,
 		RepoPath:  "/tmp/repo",
 		Prompt:    tk.Title,
 		DryRun:    true,
@@ -1000,7 +1000,7 @@ func TestRoutingStagePlan(t *testing.T) {
 		}
 	})
 
-	t.Run("plan_labeled_ticket_dispatches_via_plan_stage_and_dryrun", func(t *testing.T) {
+	t.Run("plan_labeled_issue_dispatches_via_plan_stage_and_dryrun", func(t *testing.T) {
 		t.Parallel()
 		cs := newChatServer(t)
 		ctx := context.Background()
@@ -1026,19 +1026,19 @@ func TestRoutingStagePlan(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		proj, repo := createProjectAndRepo(t, cs.st, "PlanTicketProj", true, false)
-		tk, err := cs.st.CreateTicket(ctx, store.Ticket{
+		proj, repo := createProjectAndRepo(t, cs.st, "PlanIssueProj", true, false)
+		tk, err := cs.st.CreateIssue(ctx, store.Issue{
 			ProjectID: proj.ID,
-			Kind:      store.TicketKindFeature,
+			Kind:      store.IssueKindFeature,
 			Title:     "Write design plan for feature X",
 			Labels:    []string{"plan", "architecture"},
 			Priority:  "P1",
-			Status:    store.TicketStatusReady,
+			Status:    store.IssueStatusReady,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+		if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -1070,7 +1070,7 @@ func TestRoutingStagePlan(t *testing.T) {
 			t.Fatalf("DryRun plan agent/model = %q/%q, want agy/gemini-4-neon", dry.Agent, dry.Model)
 		}
 
-		// Scheduler dispatches plan-labeled ticket using plan stage and ApprovalModePlan.
+		// Scheduler dispatches plan-labeled issue using plan stage and ApprovalModePlan.
 		cs.h.SchedulePending(ctx)
 		openMsg := fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 		var openPayload protocol.AgentChatOpen
@@ -1078,11 +1078,11 @@ func TestRoutingStagePlan(t *testing.T) {
 			t.Fatal(err)
 		}
 		if openPayload.Agent != "agy" || openPayload.AccountID != "agy-1" || openPayload.Model != "gemini-4-neon" || openPayload.Effort != "high" {
-			t.Fatalf("plan ticket open = (agent=%q acct=%q model=%q effort=%q), want agy/agy-1/gemini-4-neon/high",
+			t.Fatalf("plan issue open = (agent=%q acct=%q model=%q effort=%q), want agy/agy-1/gemini-4-neon/high",
 				openPayload.Agent, openPayload.AccountID, openPayload.Model, openPayload.Effort)
 		}
 		if openPayload.ApprovalMode != protocol.ApprovalModePlan {
-			t.Fatalf("plan ticket approval_mode = %q, want %q", openPayload.ApprovalMode, protocol.ApprovalModePlan)
+			t.Fatalf("plan issue approval_mode = %q, want %q", openPayload.ApprovalMode, protocol.ApprovalModePlan)
 		}
 	})
 

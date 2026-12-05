@@ -28,8 +28,8 @@ const (
 // PulseTrigger describes one actionable change summarized on the Trigger line.
 type PulseTrigger struct {
 	Kind          string   `json:"kind"`
-	TicketSID     string   `json:"ticket_sid,omitempty"`
-	TicketSIDs    []string `json:"ticket_sids,omitempty"`
+	IssueSID      string   `json:"issue_sid,omitempty"`
+	IssueSIDs     []string `json:"issue_sids,omitempty"`
 	UnblockedSIDs []string `json:"unblocked_sids,omitempty"`
 	Followups     int      `json:"followups,omitzero"`
 	Category      string   `json:"category,omitempty"`
@@ -46,18 +46,18 @@ type PulseTrigger struct {
 //	Board: 12 ready (5 dispatchable) · 4 running · 1 awaiting decision (SYR-7QK9P) · 3 review
 //	Trigger: SYR-7QK3M → review (unblocked SYR-7QK4B, SYR-7QK4C); 1 followup
 type BoardPulse struct {
-	AutopilotState string         `json:"autopilot_state"` // "on" | "off" | "paused"
-	Time           string         `json:"time"`            // "HH:MM"
-	FleetUp        int            `json:"fleet_up"`
-	FleetTotal     int            `json:"fleet_total"`
-	FleetNotable   []string       `json:"fleet_notable,omitempty"`
-	Ready          int            `json:"ready"`
-	Dispatchable   int            `json:"dispatchable"`
-	Running        int            `json:"running"`
+	AutopilotState       string         `json:"autopilot_state"` // "on" | "off" | "paused"
+	Time                 string         `json:"time"`            // "HH:MM"
+	FleetUp              int            `json:"fleet_up"`
+	FleetTotal           int            `json:"fleet_total"`
+	FleetNotable         []string       `json:"fleet_notable,omitempty"`
+	Ready                int            `json:"ready"`
+	Dispatchable         int            `json:"dispatchable"`
+	Running              int            `json:"running"`
 	AwaitingDecision     int            `json:"awaiting_decision"`
 	AwaitingDecisionSIDs []string       `json:"awaiting_decision_sids,omitempty"` // up to 3 SIDs rendered
-	Review         int            `json:"review"`
-	Triggers       []PulseTrigger `json:"triggers,omitempty"`
+	Review               int            `json:"review"`
+	Triggers             []PulseTrigger `json:"triggers,omitempty"`
 }
 
 // Text renders the board pulse in 3-4 compact lines, enforcing PulseMaxTokens (120).
@@ -159,7 +159,7 @@ func (p BoardPulse) clone() BoardPulse {
 	if len(p.Triggers) > 0 {
 		c.Triggers = make([]PulseTrigger, len(p.Triggers))
 		for i, tr := range p.Triggers {
-			tr.TicketSIDs = append([]string(nil), tr.TicketSIDs...)
+			tr.IssueSIDs = append([]string(nil), tr.IssueSIDs...)
 			tr.UnblockedSIDs = append([]string(nil), tr.UnblockedSIDs...)
 			c.Triggers[i] = tr
 		}
@@ -236,7 +236,7 @@ func (p BoardPulse) renderText(omittedNotable, omittedTriggers int) string {
 func formatPulseTrigger(tr PulseTrigger) string {
 	switch tr.Kind {
 	case PulseTriggerReview:
-		s := tr.TicketSID + " → review"
+		s := tr.IssueSID + " → review"
 		if len(tr.UnblockedSIDs) > 0 {
 			s += " (unblocked " + strings.Join(tr.UnblockedSIDs, ", ") + ")"
 		}
@@ -245,7 +245,7 @@ func formatPulseTrigger(tr PulseTrigger) string {
 		}
 		return s
 	case PulseTriggerFailed:
-		s := tr.TicketSID + " → failed"
+		s := tr.IssueSID + " → failed"
 		if cat := strings.TrimSpace(tr.Category); cat != "" {
 			s += " (" + cat + ")"
 		}
@@ -254,7 +254,7 @@ func formatPulseTrigger(tr PulseTrigger) string {
 		}
 		return s
 	case PulseTriggerAwaitingDecision:
-		s := tr.TicketSID + " → awaiting decision"
+		s := tr.IssueSID + " → awaiting decision"
 		if excerpt := FormatPulseAwaitingDecisionExcerpt(tr.Summary); excerpt != "" {
 			s += ": " + excerpt
 		} else if cat := strings.TrimSpace(tr.Category); cat != "" {
@@ -268,14 +268,14 @@ func formatPulseTrigger(tr PulseTrigger) string {
 		if tr.Followups <= 0 {
 			return ""
 		}
-		if tr.TicketSID != "" {
-			return fmt.Sprintf("%s: %d %s", tr.TicketSID, tr.Followups, followupNoun(tr.Followups))
+		if tr.IssueSID != "" {
+			return fmt.Sprintf("%s: %d %s", tr.IssueSID, tr.Followups, followupNoun(tr.Followups))
 		}
 		return fmt.Sprintf("%d %s", tr.Followups, followupNoun(tr.Followups))
 	case PulseTriggerNeedsDecomposition:
-		sids := tr.TicketSIDs
-		if len(sids) == 0 && tr.TicketSID != "" {
-			sids = []string{tr.TicketSID}
+		sids := tr.IssueSIDs
+		if len(sids) == 0 && tr.IssueSID != "" {
+			sids = []string{tr.IssueSID}
 		}
 		if len(sids) == 0 {
 			return "needs decomposition"

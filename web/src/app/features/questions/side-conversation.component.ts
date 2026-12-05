@@ -145,7 +145,7 @@ export class SideConversationComponent {
     return d.label && d.text ? `${d.label} — ${d.text}` : d.label || d.text || '';
   });
   readonly receipt = computed(() => sentMessage(this.question()));
-  readonly firstRef = computed(() => this.question().refs?.find((r) => r.kind === 'ticket')?.ref ?? '');
+  readonly firstRef = computed(() => this.question().refs?.find((r) => r.kind === 'issue')?.ref ?? '');
   readonly answererText = computed(() => {
     const q = this.question();
     const t = q.thread;

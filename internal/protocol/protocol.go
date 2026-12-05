@@ -317,8 +317,8 @@ type MachineFacts struct {
 	// WorkspaceRoots are inferred workspace root candidates under the user's home (probed at
 	// shallow depth 1-2, skipping vendor/hidden/OS dirs) with their discovered git repo counts.
 	WorkspaceRoots []HomeFolder `json:"workspace_roots,omitempty"`
-	// WorkdirRoot is the resolved base directory under which per-ticket worktrees
-	// (<workdir_root>/.syre/tickets/<ticket sid>/<repo name>) are provisioned on this worker.
+	// WorkdirRoot is the resolved base directory under which per-issue worktrees
+	// (<workdir_root>/.syre/issues/<issue sid>/<repo name>) are provisioned on this worker.
 	WorkdirRoot string `json:"workdir_root,omitempty"`
 	// StartMode (Windows) is how syred was started: "service", "background_task" (an
 	// S4U task: runs whether or not anyone is signed in) or "user_session" (a logon task:
@@ -603,7 +603,7 @@ const (
 	ActivityNone = "none"
 )
 
-// TaskRepoBinding describes one repository bound to a ticket-backed task.
+// TaskRepoBinding describes one repository bound to an issue-backed task.
 type TaskRepoBinding struct {
 	RepoName     string `json:"repo_name"`
 	RemoteURL    string `json:"remote_url,omitempty"`
@@ -651,9 +651,9 @@ type TaskStartPayload struct {
 	// SID is the task's short user-facing ID (t…); the worker names the task's git
 	// worktree directory after it (.syre-worktrees/<sid>). The protocol keys on TaskID.
 	SID string `json:"sid,omitempty"`
-	// TicketSID is the owning ticket's short ID (i7qk3m) when this task works a
-	// ticket with repo bindings; worktrees are provisioned at <workdir root>/.syre/tickets/<ticket_sid>/<repo_name>.
-	TicketSID   string            `json:"ticket_sid,omitempty"`
+	// IssueSID is the owning issue's short ID (i7qk3m) when this task works a
+	// issue with repo bindings; worktrees are provisioned at <workdir root>/.syre/issues/<issue_sid>/<repo_name>.
+	IssueSID    string            `json:"issue_sid,omitempty"`
 	Bindings    []TaskRepoBinding `json:"bindings,omitempty"`
 	Agent       string            `json:"agent"`
 	Model       string            `json:"model,omitempty"`
@@ -823,15 +823,15 @@ type ChatErrorPayload struct {
 }
 
 type FleetUpdatePayload struct {
-	Kind    string `json:"kind"` // "worker" | "task" | "event" | "project" | "repo" | "ticket" | "ticket_edge" | "*_deleted"
+	Kind    string `json:"kind"` // "worker" | "task" | "event" | "project" | "repo" | "issue" | "issue_edge" | "*_deleted"
 	Worker  any    `json:"worker,omitzero"`
 	Task    any    `json:"task,omitzero"`
 	Event   any    `json:"event,omitzero"`
 	Project any    `json:"project,omitzero"`
 	Repo    any    `json:"repo,omitzero"`
-	Ticket  any    `json:"ticket,omitzero"`
-	// TicketEdge carries a blocked_by edge when Kind is "ticket_edge" or "ticket_edge_deleted".
-	TicketEdge any `json:"ticket_edge,omitzero"`
+	Issue   any    `json:"issue,omitzero"`
+	// IssueEdge carries a blocked_by edge when Kind is "issue_edge" or "issue_edge_deleted".
+	IssueEdge any `json:"issue_edge,omitzero"`
 	// Audit carries a new fleet audit log entry when Kind is "audit" (additive).
 	Audit any `json:"audit,omitzero"`
 	// Accounts carries a worker's agent accounts when Kind is "agent_accounts" (additive).
@@ -878,8 +878,8 @@ type FleetUpdatePayload struct {
 	PolicyProposal any `json:"policy_proposal,omitzero"`
 	// Labels carries one machine's operator labels (WorkerID) when Kind is "machine_labels";
 	// MachineGroups every saved group when Kind is "machine_groups"; ChatScope an Orchestrator
-	// chat's machines when Kind is "chat_scope" (SYR-FJA2T), or a ticket's Run on when Kind
-	// is "ticket_scope" (SYR-0M4QQ).
+	// chat's machines when Kind is "chat_scope" (SYR-FJA2T), or an issue's Run on when Kind
+	// is "issue_scope" (SYR-0M4QQ).
 	Labels        any `json:"labels,omitzero"`
 	MachineGroups any `json:"machine_groups,omitzero"`
 	ChatScope     any `json:"chat_scope,omitzero"`
@@ -946,9 +946,9 @@ const (
 
 // Work classes (MachinePolicy.AllowedWork).
 const (
-	WorkChat   = "chat"   // an agent chat
-	WorkTask   = "task"   // a dispatched task or terminal
-	WorkTicket = "ticket" // a ticket run (task or chat working a ticket)
+	WorkChat  = "chat"  // an agent chat
+	WorkTask  = "task"  // a dispatched task or terminal
+	WorkIssue = "issue" // an issue run (task or chat working an issue)
 )
 
 // MachinePolicy is a machine's standing rules for new work, set by the user in the UI
@@ -1104,7 +1104,7 @@ type GitMergeRequest struct {
 	// TaskSID is the short task ID used to name syre/merged/<sid> if the local target
 	// branch is checked out with uncommitted changes.
 	TaskSID string `json:"task_sid,omitempty"`
-	// StackBaseSHA, when set on a stacked ticket whose blockers have already merged into
+	// StackBaseSHA, when set on a stacked issue whose blockers have already merged into
 	// TargetBranch, rebases commits after StackBaseSHA onto TargetBranch before merging.
 	StackBaseSHA string `json:"stack_base_sha,omitempty"`
 }
@@ -1131,7 +1131,7 @@ type GitMergeResult struct {
 type GitWorktreeCleanupRequest struct {
 	Workdir string `json:"workdir"`
 	// RepoRoot, when set, identifies the primary git repository that owns Workdir
-	// (used for per-ticket worktrees at <workdir root>/.syre/tickets/<ticket sid>/<repo name>).
+	// (used for per-issue worktrees at <workdir root>/.syre/issues/<issue sid>/<repo name>).
 	RepoRoot string `json:"repo_root,omitempty"`
 	// PruneEmptyParent removes Workdir's parent directory if empty after removal.
 	PruneEmptyParent bool `json:"prune_empty_parent,omitzero"`

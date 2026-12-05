@@ -223,7 +223,7 @@ Before pushing a `v*` tag (which triggers `.github/workflows/release.yml`):
 1. CI is green on the commit you will tag, including the Playwright e2e job (it runs the
    subscription-only chat flow against the mock engine with no API key).
 2. Run the manual **[pre-release walkthrough](docs/walkthrough.md)** against the real agent
-   CLIs on a real machine with no API key, and record the sign-off in the release ticket or
+   CLIs on a real machine with no API key, and record the sign-off in the release issue or
    PR. A failed required step blocks the release.
 3. Set both installers' floors to the new version: `RELEASE_FLOOR` in
    `hosting/public/install.sh` and `$ReleaseFloor` in `hosting/public/install.ps1` (they

@@ -8,7 +8,7 @@ import { ApiClientService } from '../core/services/api-client.service';
 import { ControlStore } from '../core/state/control.store';
 import { FleetStore } from '../core/state/fleet.store';
 import { DecisionsStore } from '../core/state/decisions.store';
-import { TicketStore } from '../core/state/ticket.store';
+import { IssueStore } from '../core/state/issue.store';
 import { WorkStore } from '../core/state/work.store';
 import { ViewUiStore } from './view-ui.store';
 import { PipelineRailComponent } from './work/pipeline-rail.component';
@@ -1004,7 +1004,7 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
 
   it('renders Up Next items and wires Bump, Hold/Resume, and inline Steer actions', async () => {
     const q1: PipelineQueueItem = {
-      ticket_id: 'ticket-1',
+      issue_id: 'issue-1',
       sid: 'i11111',
       slug: 'windows-installer',
       display_id: 'SYR-11111',
@@ -1022,7 +1022,7 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
       hints: { agent: 'codex', model: 'gpt-5.2', os: 'windows', machine: 'winbox' },
     };
     const q2: PipelineQueueItem = {
-      ticket_id: 'ticket-2',
+      issue_id: 'issue-2',
       sid: 'i22222',
       slug: 'cache-timeout',
       display_id: 'SYR-22222',
@@ -1035,7 +1035,7 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
       hold_id: 'hold-2',
       hold_sid: 'h22222',
       wait_reason: 'held',
-      wait_detail: 'The user held ticket i22222',
+      wait_detail: 'The user held issue i22222',
       predicted_machine: 'daybreak',
       predicted_agent: 'claude',
       predicted_model: 'opus',
@@ -1046,7 +1046,7 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
       reorderPipeline: vi.fn().mockResolvedValue({ ok: true, items: [{ ...q2, queue_rank: 1 }, q1] }),
       createHold: vi.fn().mockResolvedValue({ id: 'hold-1' }),
       releaseHold: vi.fn().mockResolvedValue({ id: 'hold-2' }),
-      steerTicket: vi.fn().mockResolvedValue({ id: 'ticket-1' }),
+      steerIssue: vi.fn().mockResolvedValue({ id: 'issue-1' }),
     };
 
     TestBed.configureTestingModule({
@@ -1073,7 +1073,7 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
           },
         },
         { provide: DecisionsStore, useValue: { entryFor: () => undefined, open: vi.fn() } },
-        { provide: TicketStore, useValue: { tickets: signal([]) } },
+        { provide: IssueStore, useValue: { issues: signal([]) } },
         { provide: ControlStore, useValue: { holds: signal([]) } },
       ],
     });
@@ -1094,11 +1094,11 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
     expect(rows[0].querySelector('[data-testid="up-next-steering-note"]')?.textContent).toContain('Build and test on Windows');
     expect(rows[1].querySelector('[data-testid="up-next-wait"]')?.textContent?.trim()).toBe('Held');
 
-    // Click Bump on second item -> calls reorderPipeline({ bump_ticket_id: 'ticket-2' }).
+    // Click Bump on second item -> calls reorderPipeline({ bump_issue_id: 'issue-2' }).
     (rows[1].querySelector('[data-testid="up-next-bump"]') as HTMLButtonElement).click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(apiMock.reorderPipeline).toHaveBeenCalledWith({ bump_ticket_id: 'ticket-2' });
+    expect(apiMock.reorderPipeline).toHaveBeenCalledWith({ bump_issue_id: 'issue-2' });
 
     // Click Resume on held item -> calls releaseHold('hold-2').
     const updatedRows = el.querySelectorAll('[data-testid="up-next-item"]');
@@ -1106,12 +1106,12 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
     await fixture.whenStable();
     expect(apiMock.releaseHold).toHaveBeenCalledWith('hold-2');
 
-    // Click Hold on unheld item -> calls createHold({ ticket_id: 'ticket-1' }).
+    // Click Hold on unheld item -> calls createHold({ issue_id: 'issue-1' }).
     const rowsAfterResume = el.querySelectorAll('[data-testid="up-next-item"]');
-    const tk1Row = Array.from(rowsAfterResume).find((r) => r.getAttribute('data-ticket-sid') === 'i11111')!;
+    const tk1Row = Array.from(rowsAfterResume).find((r) => r.getAttribute('data-issue-sid') === 'i11111')!;
     (tk1Row.querySelector('[data-testid="up-next-hold"]') as HTMLButtonElement).click();
     await fixture.whenStable();
-    expect(apiMock.createHold).toHaveBeenCalledWith({ ticket_id: 'ticket-1' });
+    expect(apiMock.createHold).toHaveBeenCalledWith({ issue_id: 'issue-1' });
 
     // Open Steer inline form and save steering override.
     (tk1Row.querySelector('[data-testid="up-next-steer"]') as HTMLButtonElement).click();
@@ -1124,8 +1124,8 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
     fixture.detectChanges();
     form.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
-    expect(apiMock.steerTicket).toHaveBeenCalledWith(
-      'ticket-1',
+    expect(apiMock.steerIssue).toHaveBeenCalledWith(
+      'issue-1',
       expect.objectContaining({
         agent: 'codex',
         model: 'gpt-5.2',

@@ -163,7 +163,7 @@ func (h *Hub) prunePlacementLog(ctx context.Context) {
 // --- REST ---------------------------------------------------------------------------
 
 // handleListPlacementRules serves GET /api/placement/rules[?all=1][&target=…]: the
-// active rules (all: ended and expired too), or those covering a task's, ticket's or
+// active rules (all: ended and expired too), or those covering a task's, issue's or
 // work key's work, the same answer as inspect kind=rules.
 func (s *Server) handleListPlacementRules(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -338,10 +338,10 @@ func droppedBy(before, after []store.Worker, reason string) []Rejection {
 }
 
 // inspectPlacement answers inspect kind=placement: the latest placements of the task
-// (and of its ticket), newest first.
-func (s *FleetService) inspectPlacement(ctx context.Context, req InspectRequest, task store.Task, ticketID string) (InspectResult, error) {
+// (and of its issue), newest first.
+func (s *FleetService) inspectPlacement(ctx context.Context, req InspectRequest, task store.Task, issueID string) (InspectResult, error) {
 	var entries []store.PlacementLogEntry
-	for _, subject := range []string{taskSubject(task.ID), "ticket:" + ticketID} {
+	for _, subject := range []string{taskSubject(task.ID), "issue:" + issueID} {
 		if strings.HasSuffix(subject, ":") {
 			continue
 		}
@@ -369,7 +369,7 @@ func (s *FleetService) inspectPlacement(ctx context.Context, req InspectRequest,
 	if err != nil {
 		return InspectResult{}, err
 	}
-	return InspectResult{Target: req.Target, Kind: req.Kind, TaskID: task.ID, TaskSID: task.SID, TicketID: ticketID,
+	return InspectResult{Target: req.Target, Kind: req.Kind, TaskID: task.ID, TaskSID: task.SID, IssueID: issueID,
 		WorkerID: task.WorkerID, Text: string(raw)}, nil
 }
 

@@ -20,7 +20,7 @@ var ErrUnsupported = errors.New("centralized OAuth refresh not supported for thi
 type SlotOptions struct {
 	// PersistentDir, when true (used by interactive Syre chats), preserves non-credential
 	// session state in slotDir and removes only the materialized credential files on cleanup.
-	// When false (used by ticket tasks), cleanup removes the entire slotDir.
+	// When false (used by issue tasks), cleanup removes the entire slotDir.
 	PersistentDir bool
 	// Overlay carries non-credential config/plugins/skills/MCP files rendered into the slot dir
 	// (seam reserved for future Isolated Agent Profiles, SYR-8WRQY).

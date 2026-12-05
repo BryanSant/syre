@@ -202,7 +202,7 @@ func (s *SQLiteStore) MaxFleetEventID(ctx context.Context) (int64, error) {
 
 // --- holds ----------------------------------------------------------------------------
 
-const holdCols = `id, sid, scope_kind, worker_id, task_id, chat_id, ticket_id, resource_json, summary, cause_json,
+const holdCols = `id, sid, scope_kind, worker_id, task_id, chat_id, issue_id, resource_json, summary, cause_json,
 	created_at, released_at, released_by, release_note`
 
 func scanHold(sc interface{ Scan(...any) error }) (store.Hold, error) {
@@ -211,7 +211,7 @@ func scanHold(sc interface{ Scan(...any) error }) (store.Hold, error) {
 		res, cause, cAt string
 		released        sql.NullString
 	)
-	if err := sc.Scan(&h.ID, &h.SID, &h.ScopeKind, &h.WorkerID, &h.TaskID, &h.ChatID, &h.TicketID, &res, &h.Summary, &cause,
+	if err := sc.Scan(&h.ID, &h.SID, &h.ScopeKind, &h.WorkerID, &h.TaskID, &h.ChatID, &h.IssueID, &res, &h.Summary, &cause,
 		&cAt, &released, &h.ReleasedBy, &h.ReleaseNote); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.Hold{}, store.ErrNotFound
@@ -236,7 +236,7 @@ func (s *SQLiteStore) CreateHold(ctx context.Context, h store.Hold) (store.Hold,
 		h.CreatedAt = time.Now().UTC()
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO holds (`+holdCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		h.ID, h.SID, h.ScopeKind, h.WorkerID, h.TaskID, h.ChatID, h.TicketID, resourceJSON(h.Resource), h.Summary, causeJSON(&h.Cause),
+		h.ID, h.SID, h.ScopeKind, h.WorkerID, h.TaskID, h.ChatID, h.IssueID, resourceJSON(h.Resource), h.Summary, causeJSON(&h.Cause),
 		formatTime(h.CreatedAt), nullTime(h.ReleasedAt), h.ReleasedBy, h.ReleaseNote)
 	return h, err
 }
@@ -265,9 +265,9 @@ func (s *SQLiteStore) ListHolds(ctx context.Context, f store.HoldFilter) ([]stor
 		where = append(where, "chat_id = ?")
 		args = append(args, f.ChatID)
 	}
-	if f.TicketID != "" {
-		where = append(where, "ticket_id = ?")
-		args = append(args, f.TicketID)
+	if f.IssueID != "" {
+		where = append(where, "issue_id = ?")
+		args = append(args, f.IssueID)
 	}
 	limit := f.Limit
 	if limit <= 0 {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Project, Repo, Ticket, Worker } from '../../core/models/syre.models';
+import { Project, Repo, Issue, Worker } from '../../core/models/syre.models';
 import {
   PhoneScreen,
   WorkContextSelection,
@@ -27,7 +27,7 @@ import {
 
 const project = (id: string, name: string, isDefault = false): Project => ({ id, sid: id, name, is_default: isDefault, created_at: '' });
 const repo = (id: string, name: string, projectId = 'p1', remote = `github.com/acme/${name}`): Repo => ({ id, sid: id, project_ids: [projectId], name, remote_url: remote, created_at: '' });
-const ticket = (over: Partial<Ticket> = {}): Ticket => ({
+const issue = (over: Partial<Issue> = {}): Issue => ({
   id: 't1',
   sid: 'ih2n68',
   slug: 'project-first-new',
@@ -65,12 +65,12 @@ describe('work context skip rules', () => {
     expect(knownSteps({}, ['r1'])).toEqual({ project: false, work: false, repo: false });
   });
 
-  it('skips project, work item and repo from a ticket with one repo binding', () => {
-    expect(knownSteps({ ticketId: 't1' }, ['r1'])).toEqual({ project: true, work: true, repo: true });
+  it('skips project, work item and repo from an issue with one repo binding', () => {
+    expect(knownSteps({ issueId: 't1' }, ['r1'])).toEqual({ project: true, work: true, repo: true });
   });
 
-  it('asks for the repo when the ticket has several candidates', () => {
-    expect(knownSteps({ ticketId: 't1' }, ['r1', 'r2'])).toEqual({ project: true, work: true, repo: false });
+  it('asks for the repo when the issue has several candidates', () => {
+    expect(knownSteps({ issueId: 't1' }, ['r1', 'r2'])).toEqual({ project: true, work: true, repo: false });
   });
 
   it('skips the project only, from a project with one repo (the work item is still open)', () => {
@@ -90,7 +90,7 @@ describe('work context skip rules', () => {
   });
 
   it('shows answered steps on the summary line, the rest as rows', () => {
-    const known = knownSteps({ ticketId: 't1' }, ['r1']);
+    const known = knownSteps({ issueId: 't1' }, ['r1']);
     expect(stepViews({ projectId: 'p1', repoIds: ['r1'], paths: [] }, known, none)).toEqual({
       project: 'summary',
       work: 'summary',
@@ -101,7 +101,7 @@ describe('work context skip rules', () => {
   });
 
   it('reopens a step edited from the summary line', () => {
-    const known = knownSteps({ ticketId: 't1' }, ['r1']);
+    const known = knownSteps({ issueId: 't1' }, ['r1']);
     expect(stepViews({ projectId: 'p1', repoIds: ['r1'], paths: [] }, known, new Set<WorkStep>(['work']))).toMatchObject({ project: 'summary', work: 'row', repo: 'summary' });
   });
 
@@ -118,7 +118,7 @@ describe('work context summary line', () => {
   const views = stepViews({ projectId: 'p1', repoIds: ['r1'], paths: [] }, { project: true, work: true, repo: true }, none);
 
   it('reads project › work item › repo', () => {
-    const segs = summarySegments(views, { project: project('p1', 'Syre'), ticket: ticket(), newTaskTitle: '', repos: [repo('r1', 'syre')], paths: [] });
+    const segs = summarySegments(views, { project: project('p1', 'Syre'), issue: issue(), newTaskTitle: '', repos: [repo('r1', 'syre')], paths: [] });
     expect(segs).toEqual([
       { step: 'project', label: 'Syre' },
       { step: 'work', label: 'IH2N68-project-first-new Project-first New session flow' },
@@ -127,26 +127,26 @@ describe('work context summary line', () => {
   });
 
   it('names a new task and several repos and folders', () => {
-    const segs = summarySegments(views, { project: project('p1', 'Syre'), ticket: null, newTaskTitle: ' Fix the flaky proctree test ', repos: [repo('r1', 'syre'), repo('r2', 'syre-web')], paths: ['~/src/x'] });
+    const segs = summarySegments(views, { project: project('p1', 'Syre'), issue: null, newTaskTitle: ' Fix the flaky proctree test ', repos: [repo('r1', 'syre'), repo('r2', 'syre-web')], paths: ['~/src/x'] });
     expect(segs.map((s) => s.label)).toEqual(['Syre', 'New task: Fix the flaky proctree test', 'syre, syre-web, ~/src/x']);
   });
 
   it('says No project, and leaves out steps that are asked', () => {
     const v = stepViews({ projectId: '', repoIds: [], paths: [] }, { project: true, work: false, repo: false }, none);
-    expect(summarySegments(v, { project: null, ticket: null, newTaskTitle: '', repos: [], paths: [] })).toEqual([{ step: 'project', label: 'No project' }]);
+    expect(summarySegments(v, { project: null, issue: null, newTaskTitle: '', repos: [], paths: [] })).toEqual([{ step: 'project', label: 'No project' }]);
   });
 
   it('is empty when nothing is known', () => {
     const v = stepViews({ projectId: 'p1', repoIds: [], paths: [] }, { project: false, work: false, repo: false }, none);
-    expect(summarySegments(v, { project: project('p1', 'Syre'), ticket: null, newTaskTitle: '', repos: [], paths: [] })).toEqual([]);
+    expect(summarySegments(v, { project: project('p1', 'Syre'), issue: null, newTaskTitle: '', repos: [], paths: [] })).toEqual([]);
   });
 });
 
 describe('work context branch default', () => {
-  it('is <type>/<ticket-ref> with the type from the ticket kind', () => {
-    expect(defaultBranch(ticket())).toBe('feat/ih2n68-project-first-new');
-    expect(defaultBranch(ticket({ kind: 'bug', sid: 'iabcde', slug: 'proctree-test-flakes', title: 'Proctree test flakes' }))).toBe('bug/iabcde-proctree-test-flakes');
-    expect(defaultBranch(ticket({ kind: 'chore', sid: 'i7jk1m', slug: 'bump-deps', title: 'Bump deps' }))).toBe('chore/i7jk1m-bump-deps');
+  it('is <type>/<issue-ref> with the type from the issue kind', () => {
+    expect(defaultBranch(issue())).toBe('feat/ih2n68-project-first-new');
+    expect(defaultBranch(issue({ kind: 'bug', sid: 'iabcde', slug: 'proctree-test-flakes', title: 'Proctree test flakes' }))).toBe('bug/iabcde-proctree-test-flakes');
+    expect(defaultBranch(issue({ kind: 'chore', sid: 'i7jk1m', slug: 'bump-deps', title: 'Bump deps' }))).toBe('chore/i7jk1m-bump-deps');
   });
 
   it('maps containers and spikes to feat', () => {
@@ -156,13 +156,13 @@ describe('work context branch default', () => {
   });
 
   it('follows a branch template when the project or fleet has one (SYR-3XZER)', () => {
-    const t = ticket({ kind: 'bug', sid: 'ia1b2c', slug: 'crash-cache-empty', title: 'Crash when the cache is empty', created_at: '2026-11-02T09:00:00Z' });
+    const t = issue({ kind: 'bug', sid: 'ia1b2c', slug: 'crash-cache-empty', title: 'Crash when the cache is empty', created_at: '2026-11-02T09:00:00Z' });
     expect(defaultBranch(t, '', { template: '{type}/{ref}-{slug}' })).toBe('bug/ia1b2c-crash-cache-empty');
     // The tracker's ID is {ref}; Syre's own is {sid}.
     const ka = { ...t, display_id: 'SYR-A1B23' };
     expect(defaultBranch(ka, '', { template: '{user}/{ref}', user: 'bryan' })).toBe('bryan/SYR-A1B23');
     expect(defaultBranch(ka, '', { template: '{project}/{sid}', projectName: 'Web App' })).toBe('web-app/ia1b2c');
-    // A ticket's date is its creation day (what Autopilot uses); a new task's is today.
+    // An issue's date is its creation day (what Autopilot uses); a new task's is today.
     expect(defaultBranch(t, '', { template: 'release/{date}-{sid}' })).toBe('release/2026-11-02-ia1b2c');
     expect(defaultBranch(null, 'Spike the pager', { template: '{date}/{slug}', today: new Date(2026, 10, 29) })).toBe('2026-11-29/spike-the-pager');
     // Empty variables drop out; a template that renders to nothing keeps the default.
@@ -187,13 +187,13 @@ describe('work context branch default', () => {
 });
 
 describe('work context data', () => {
-  it('guesses the project: given, else the ticket’s or repo’s, else the most recent', () => {
+  it('guesses the project: given, else the issue’s or repo’s, else the most recent', () => {
     const repos = [repo('r1', 'syre', 'p2')];
-    expect(guessProject({ projectId: '' }, { ticket: ticket(), repos, recent: ['p3'] })).toBe('');
-    expect(guessProject({ ticketId: 't1' }, { ticket: ticket(), repos, recent: ['p3'] })).toBe('p1');
-    expect(guessProject({ repoIds: ['r1'] }, { ticket: null, repos, recent: ['p3'] })).toBe('p2');
-    expect(guessProject({}, { ticket: null, repos, recent: ['p3'] })).toBe('p3');
-    expect(guessProject({}, { ticket: null, repos, recent: [] })).toBe('');
+    expect(guessProject({ projectId: '' }, { issue: issue(), repos, recent: ['p3'] })).toBe('');
+    expect(guessProject({ issueId: 't1' }, { issue: issue(), repos, recent: ['p3'] })).toBe('p1');
+    expect(guessProject({ repoIds: ['r1'] }, { issue: null, repos, recent: ['p3'] })).toBe('p2');
+    expect(guessProject({}, { issue: null, repos, recent: ['p3'] })).toBe('p3');
+    expect(guessProject({}, { issue: null, repos, recent: [] })).toBe('');
   });
 
   it('lists recent projects from sessions, newest first, without the default project', () => {
@@ -209,10 +209,10 @@ describe('work context data', () => {
 
   it('searches open work items by ref or title', () => {
     const list = [
-      ticket({ id: 'a', sid: 'iaaaa1', slug: 'flaky-proctree-test', title: 'Flaky proctree test', updated_at: '2' }),
-      ticket({ id: 'b', sid: 'ibbbb2', slug: 'work-context', external_id: 'PLAT-1043', title: 'Work context', updated_at: '3' }),
-      ticket({ id: 'c', sid: 'icccc3', slug: 'old', title: 'Old', status: 'done' }),
-      ticket({ id: 'd', sid: 'idddd4', slug: 'other-project', title: 'Other project', project_id: 'p2' }),
+      issue({ id: 'a', sid: 'iaaaa1', slug: 'flaky-proctree-test', title: 'Flaky proctree test', updated_at: '2' }),
+      issue({ id: 'b', sid: 'ibbbb2', slug: 'work-context', external_id: 'PLAT-1043', title: 'Work context', updated_at: '3' }),
+      issue({ id: 'c', sid: 'icccc3', slug: 'old', title: 'Old', status: 'done' }),
+      issue({ id: 'd', sid: 'idddd4', slug: 'other-project', title: 'Other project', project_id: 'p2' }),
     ];
     expect(searchWorkItems(list, 'p1', '').map((t) => t.id)).toEqual(['b', 'a']);
     expect(searchWorkItems(list, 'p1', 'IAAAA1').map((t) => t.id)).toEqual(['a']);
@@ -248,27 +248,27 @@ describe('work context data', () => {
     expect(unknown.kind === 'unknown' && unknown.error).toContain("Syre's repos");
   });
 
-  it('a new task asks the hub to create its ticket with the repo bindings (SYR-177GB)', () => {
+  it('a new task asks the hub to create its issue with the repo bindings (SYR-177GB)', () => {
     const sel: WorkContextSelection = { projectId: 'p1', newTaskTitle: ' Fix the flaky test ', repoIds: ['r2', 'r1'], paths: [], branch: 'fix-the-flaky-test', worktree: true, kind: 'chat', cwd: '/src/web', problem: '' };
-    expect(dispatchFields(sel)).toMatchObject({ project_id: 'p1', ticket_id: undefined, new_task: { title: 'Fix the flaky test', repo_ids: ['r2', 'r1'] }, repo_id: 'r2', branch: 'fix-the-flaky-test', use_worktree: true });
+    expect(dispatchFields(sel)).toMatchObject({ project_id: 'p1', issue_id: undefined, new_task: { title: 'Fix the flaky test', repo_ids: ['r2', 'r1'] }, repo_id: 'r2', branch: 'fix-the-flaky-test', use_worktree: true });
     // A typed folder only: no bindings.
     expect(dispatchFields({ ...sel, repoIds: [], paths: ['/tmp/x'] }).new_task).toEqual({ title: 'Fix the flaky test' });
-    // An existing ticket wins; no project or a blank line: no new task.
-    expect(dispatchFields({ ...sel, ticketId: 't1' }).new_task).toBeUndefined();
+    // An existing issue wins; no project or a blank line: no new task.
+    expect(dispatchFields({ ...sel, issueId: 't1' }).new_task).toBeUndefined();
     expect(dispatchFields({ ...sel, projectId: '' }).new_task).toBeUndefined();
     expect(dispatchFields({ ...sel, newTaskTitle: '   ' }).new_task).toBeUndefined();
   });
 
   it('fills the dispatch fields', () => {
-    const sel: WorkContextSelection = { projectId: 'p1', ticketId: 't1', repoIds: ['r1', 'r2'], paths: [], branch: ' feat/x ', worktree: true, workerId: 'b', kind: 'chat', cwd: '/src/syre', problem: '' };
-    expect(dispatchFields(sel)).toEqual({ worker_selector: { worker_id: 'b' }, project_id: 'p1', ticket_id: 't1', repo_id: 'r1', repo_path: '/src/syre', branch: 'feat/x', use_worktree: true });
+    const sel: WorkContextSelection = { projectId: 'p1', issueId: 't1', repoIds: ['r1', 'r2'], paths: [], branch: ' feat/x ', worktree: true, workerId: 'b', kind: 'chat', cwd: '/src/syre', problem: '' };
+    expect(dispatchFields(sel)).toEqual({ worker_selector: { worker_id: 'b' }, project_id: 'p1', issue_id: 't1', repo_id: 'r1', repo_path: '/src/syre', branch: 'feat/x', use_worktree: true });
     // No worktree, or no branch: the session works in the checkout itself.
     expect(dispatchFields({ ...sel, worktree: false })).toMatchObject({ branch: undefined, use_worktree: false });
     expect(dispatchFields({ ...sel, branch: '' })).toMatchObject({ branch: undefined, use_worktree: false });
     expect(dispatchFields({ projectId: '', repoIds: [], paths: [], worktree: true, kind: 'terminal', cwd: '', problem: '' })).toEqual({
       worker_selector: undefined,
       project_id: undefined,
-      ticket_id: undefined,
+      issue_id: undefined,
       repo_id: undefined,
       repo_path: '~',
       branch: undefined,
@@ -287,8 +287,8 @@ describe('work context on a phone: one step per screen (SYR-F74TA)', () => {
   });
 
   it('skips the steps the entry point answered, as on desktop', () => {
-    const fromTicket = stepViews({ projectId: 'p1', repoIds: ['r1'], paths: [] }, { project: true, work: true, repo: true }, none);
-    expect(phoneScreens(fromTicket)).toEqual(['final']);
+    const fromIssue = stepViews({ projectId: 'p1', repoIds: ['r1'], paths: [] }, { project: true, work: true, repo: true }, none);
+    expect(phoneScreens(fromIssue)).toEqual(['final']);
     const fromProject = stepViews({ projectId: 'p1', repoIds: [], paths: [] }, { project: true, work: false, repo: false }, none);
     expect(phoneScreens(fromProject)).toEqual(['work', 'repo', 'final']);
     // No project: no work item, the folder screen.
@@ -320,7 +320,7 @@ describe('work context on a phone: one step per screen (SYR-F74TA)', () => {
 
   it('the summary line grows as screens are passed', () => {
     const screens = phoneScreens(rowAll);
-    const parts = { project: project('p1', 'Syre'), ticket: ticket(), newTaskTitle: '', repos: [repo('r1', 'syre')], paths: [] };
+    const parts = { project: project('p1', 'Syre'), issue: issue(), newTaskTitle: '', repos: [repo('r1', 'syre')], paths: [] };
     const steps = (at: PhoneScreen) => summarySegments(phoneViews(rowAll, screens, at), parts).map((s) => s.step);
     expect(steps('project')).toEqual([]);
     expect(steps('work')).toEqual(['project']);
@@ -338,12 +338,12 @@ describe('work context on a phone: one step per screen (SYR-F74TA)', () => {
   });
 
   it('a repo with no checkout on the machine opens on the last screen, beside the where hint', () => {
-    const fromTicket = stepViews({ projectId: 'p1', repoIds: ['r1'], paths: [] }, { project: true, work: true, repo: true }, none);
-    const screens = phoneScreens(fromTicket);
+    const fromIssue = stepViews({ projectId: 'p1', repoIds: ['r1'], paths: [] }, { project: true, work: true, repo: true }, none);
+    const screens = phoneScreens(fromIssue);
     expect(screens).toEqual(['final']);
-    expect(phoneRows(fromTicket, screens, 'final')).toEqual({ project: false, work: false, repo: false, branch: true, where: true });
-    expect(phoneRows(fromTicket, screens, 'final', true)).toEqual({ project: false, work: false, repo: true, branch: true, where: true });
-    expect(phoneViews(fromTicket, screens, 'final', true)).toMatchObject({ project: 'summary', work: 'summary', repo: 'row' });
+    expect(phoneRows(fromIssue, screens, 'final')).toEqual({ project: false, work: false, repo: false, branch: true, where: true });
+    expect(phoneRows(fromIssue, screens, 'final', true)).toEqual({ project: false, work: false, repo: true, branch: true, where: true });
+    expect(phoneViews(fromIssue, screens, 'final', true)).toMatchObject({ project: 'summary', work: 'summary', repo: 'row' });
     // A repo that is its own screen stays there.
     expect(phoneRows(rowAll, phoneScreens(rowAll), 'final', true).repo).toBe(false);
   });

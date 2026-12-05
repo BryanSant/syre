@@ -158,7 +158,7 @@ export interface MachineFacts {
   checkouts?: ReportedCheckout[];
   /** Locally probed workspace root candidates under $HOME (e.g. "Projects", "src"). */
   workspace_roots?: { path: string; repos: number }[];
-  /** Resolved managed ticket workdir root on this machine (e.g. "/home/user/src"). */
+  /** Resolved managed issue workdir root on this machine (e.g. "/home/user/src"). */
   workdir_root?: string;
   /**
    * Windows: how syred was started. 'background_task' (an S4U task: starts at boot,
@@ -598,7 +598,7 @@ export interface Project {
   autopilot_paused?: boolean;
   delivery_mode?: DeliveryMode;
   merge_style?: MergeStyle;
-  /** At most this many of the project's tasks and ticket runs at once (0/absent = no cap; SYR-WZGZ6). */
+  /** At most this many of the project's tasks and issue runs at once (0/absent = no cap; SYR-WZGZ6). */
   max_concurrent?: number;
   /** hermetic_container (SYR-4HJ5Q): sessions run in this image, or one built from this Containerfile in the repo. */
   container_image?: string;
@@ -649,16 +649,16 @@ export function isSharedRepo(repo: Pick<Repo, 'project_ids'>): boolean {
   return repo.project_ids.length > 1;
 }
 
-export type TicketKind = 'initiative' | 'epic' | 'feature' | 'bug' | 'chore' | 'spike';
-export type TicketStatus = 'backlog' | 'ready' | 'running' | 'awaiting_decision' | 'review' | 'done' | 'failed' | 'canceled';
-export type TicketPriority = 'P0' | 'P1' | 'P2' | 'P3';
+export type IssueKind = 'initiative' | 'epic' | 'feature' | 'bug' | 'chore' | 'spike';
+export type IssueStatus = 'backlog' | 'ready' | 'running' | 'awaiting_decision' | 'review' | 'done' | 'failed' | 'canceled';
+export type IssuePriority = 'P0' | 'P1' | 'P2' | 'P3';
 
 export interface AcceptanceItem {
   text: string;
   done: boolean;
 }
 
-export interface TicketHints {
+export interface IssueHints {
   machine?: string;
   agent?: string;
   model?: string;
@@ -670,14 +670,14 @@ export interface TicketHints {
   tools?: string[];
 }
 
-export interface TicketLease {
+export interface IssueLease {
   worker_id: string;
   task_id?: string;
   expires_at: string;
   heartbeat_at?: string;
 }
 
-export interface Ticket {
+export interface Issue {
   id: string;
   sid: string;
   /** Required: 1-4 lowercase words (max 24 chars); the canonical reference is `<ID>-<slug>`. */
@@ -686,33 +686,33 @@ export interface Ticket {
   external_id?: string;
   project_id: string;
   parent_id?: string;
-  kind: TicketKind;
+  kind: IssueKind;
   title: string;
   body?: string;
   acceptance: AcceptanceItem[];
   labels: string[];
-  priority: TicketPriority;
-  status: TicketStatus;
-  hints?: TicketHints;
+  priority: IssuePriority;
+  status: IssueStatus;
+  hints?: IssueHints;
   steering_note?: string;
   queue_rank?: number;
   verify_cmd?: string;
   autonomy?: AutonomyPolicy;
-  /** How many times Autopilot has attempted this ticket. */
+  /** How many times Autopilot has attempted this issue. */
   attempt?: number;
-  lease?: TicketLease;
+  lease?: IssueLease;
   orphan_policy?: string;
   created_at: string;
   updated_at: string;
-  /** The ID part of its reference: external_id, else the primary external ref's ID, else the upper-case sid (PLAT-1043, I7QK3M; see ticketLabel). */
+  /** The ID part of its reference: external_id, else the primary external ref's ID, else the upper-case sid (PLAT-1043, I7QK3M; see issueLabel). */
   display_id?: string;
   /** The primary external ref (most recently synced). */
   ref?: ExternalRef;
 }
 
-/** One ready/re-queued ticket in GET /api/pipeline/queue with predicted placement and hold/steering state. */
+/** One ready/re-queued issue in GET /api/pipeline/queue with predicted placement and hold/steering state. */
 export interface PipelineQueueItem {
-  ticket_id: string;
+  issue_id: string;
   sid: string;
   slug: string;
   external_id?: string;
@@ -725,14 +725,14 @@ export interface PipelineQueueItem {
   epic_sid?: string;
   epic_ref?: string;
   epic_title?: string;
-  kind: TicketKind;
+  kind: IssueKind;
   title: string;
-  priority: TicketPriority;
+  priority: IssuePriority;
   attempt?: number;
   requeued?: boolean;
   queue_rank?: number;
   steering_note?: string;
-  hints?: TicketHints;
+  hints?: IssueHints;
   held?: boolean;
   hold_id?: string;
   hold_sid?: string;
@@ -747,7 +747,7 @@ export interface PipelineQueueItem {
   resets_at?: string;
 }
 
-export interface TicketSteerRequest {
+export interface IssueSteerRequest {
   agent?: string;
   model?: string;
   effort?: string;
@@ -757,18 +757,18 @@ export interface TicketSteerRequest {
   queue_rank?: number;
 }
 
-export interface TicketComment {
+export interface IssueComment {
   id: string;
-  ticket_id: string;
+  issue_id: string;
   author: string;
   body: string;
   created_at: string;
 }
 
-/** One loop iteration of a ticket (GET /api/tickets/{id}/attempts). */
+/** One loop iteration of an issue (GET /api/issues/{id}/attempts). */
 export interface Attempt {
   id: string;
-  ticket_id?: string;
+  issue_id?: string;
   task_id: string;
   chat_id?: string;
   attempt: number;
@@ -795,9 +795,9 @@ export interface Attempt {
   git_json?: string;
 }
 
-/** One-line view of a ticket's latest run digest (board cards). */
-export interface TicketDigestLine {
-  ticket_id: string;
+/** One-line view of an issue's latest run digest (board cards). */
+export interface IssueDigestLine {
+  issue_id: string;
   summary?: string;
   agent?: string;
   machine?: string;
@@ -806,7 +806,7 @@ export interface TicketDigestLine {
 
 /** Compact post-run digest (protocol.RunDigest). */
 export interface RunDigest {
-  ticket_sid?: string;
+  issue_sid?: string;
   attempt?: number;
   status: string;
   machine?: string;
@@ -822,29 +822,29 @@ export interface RunDigest {
   question?: { text?: string; context?: string[] };
 }
 
-export interface TicketEdge {
-  ticket_id: string;
+export interface IssueEdge {
+  issue_id: string;
   blocked_by_id: string;
   created_at: string;
 }
 
-export interface TicketRepoBinding {
-  ticket_id: string;
+export interface IssueRepoBinding {
+  issue_id: string;
   repo_id: string;
   base_branch?: string;
   target_branch?: string;
 }
 
 export interface ExternalRef {
-  ticket_id: string;
+  issue_id: string;
   tracker: string;
   external_id: string;
   url?: string;
   version?: string;
 }
 
-export interface TicketRollup {
-  ticket_id: string;
+export interface IssueRollup {
+  issue_id: string;
   total: number;
   done: number;
   running: number;
@@ -1076,7 +1076,7 @@ export interface Task {
   status: TaskStatus;
   summary: string;
   git_summary_json?: string;
-  /** Latest run digest, when the task worked a ticket. */
+  /** Latest run digest, when the task worked an issue. */
   digest_json?: string;
   exit_code?: number | null;
   created_at: string;
@@ -1095,9 +1095,9 @@ export interface Task {
   /** The orchestrator's one-line "now" (set_narration). */
   narration?: string;
   narration_at?: string;
-  /** The ka ticket it works on; the title is resolved by the hub. */
-  ticket_id?: string;
-  ticket_title?: string;
+  /** The ka issue it works on; the title is resolved by the hub. */
+  issue_id?: string;
+  issue_title?: string;
   /** Pinned by the user ("Keep"): retention never compacts it. */
   keep?: boolean;
   /** When retention dropped its verbose events (milestones are kept). */
@@ -1195,7 +1195,7 @@ export interface ChatSession {
   cwd?: string;
   project_id?: string;
   task_id?: string;
-  ticket_id?: string;
+  issue_id?: string;
   /** Who launched this chat ("direct", "orchestrator", "autopilot", "review"). */
   origin?: 'direct' | 'orchestrator' | 'autopilot' | 'review' | string;
   /** Orchestrator chat that spawned this session, when origin === 'orchestrator'. */
@@ -1331,7 +1331,7 @@ export interface FleetSnapshotResponse {
   controller_version?: string;
   /** Fleet-wide Pause everything state. */
   pause?: FleetPause;
-  /** Fleet-wide and per-project Autopilot Play/Pause state and ticket counts. */
+  /** Fleet-wide and per-project Autopilot Play/Pause state and issue counts. */
   autopilot?: AutopilotState;
   /** Latest activity of every known session. */
   activity?: SessionActivity[];
@@ -1346,7 +1346,7 @@ export interface FleetSnapshotResponse {
 /** POST /api/tasks `new_task`; the kind defaults to what the branch's type prefix implies. */
 export interface NewTaskSpec {
   title: string;
-  kind?: TicketKind;
+  kind?: IssueKind;
   repo_ids?: string[];
 }
 
@@ -1359,10 +1359,10 @@ export interface DispatchTaskRequest {
   };
   project_id?: string;
   repo_id?: string;
-  ticket_id?: string;
+  issue_id?: string;
   /**
-   * A new task (the work context's "New task" line): the hub creates its ticket in the
-   * project, bound to `repo_ids`, then dispatches on it. Exclusive with ticket_id.
+   * A new task (the work context's "New task" line): the hub creates its issue in the
+   * project, bound to `repo_ids`, then dispatches on it. Exclusive with issue_id.
    */
   new_task?: NewTaskSpec;
   session_kind?: SessionKind;

@@ -78,24 +78,24 @@ type AgentChatOpen struct {
 	// UseGitBash asks Windows chat engines to configure their shell tool to use
 	// Git Bash when Git Bash is installed on the worker.
 	UseGitBash bool `json:"use_git_bash,omitzero"`
-	// TicketSID and Bindings identify a ticket-backed chat whose per-repo worktrees
-	// (<root>/.syre/tickets/<ticket sid>/<repo>) are provisioned by syred before
-	// opening the engine. The chat cwd is the ticket workdir, the parent of those
+	// IssueSID and Bindings identify an issue-backed chat whose per-repo worktrees
+	// (<root>/.syre/issues/<issue sid>/<repo>) are provisioned by syred before
+	// opening the engine. The chat cwd is the issue workdir, the parent of those
 	// worktrees.
-	TicketSID string            `json:"ticket_sid,omitempty"`
-	Bindings  []TaskRepoBinding `json:"bindings,omitempty"`
-	// Verifies are the verification commands syred runs when a ticket chat's turn
+	IssueSID string            `json:"issue_sid,omitempty"`
+	Bindings []TaskRepoBinding `json:"bindings,omitempty"`
+	// Verifies are the verification commands syred runs when an issue chat's turn
 	// ends OK. Each RepoName selects that binding's worktree as cwd; an empty
-	// RepoName runs Cmd once in the ticket workdir (a ticket-level verify_cmd when
-	// the ticket has several bindings). Empty skips verification. All must pass.
+	// RepoName runs Cmd once in the issue workdir (an issue-level verify_cmd when
+	// the issue has several bindings). Empty skips verification. All must pass.
 	Verifies []AgentChatVerify `json:"verifies,omitempty"`
 	// VerifyTimeoutSeconds bounds a single verification run (0 uses syred's default 20m).
 	VerifyTimeoutSeconds int `json:"verify_timeout_seconds,omitzero"`
 	// AutoApproveWorkdir instructs syred (for ACP and tool-prompting engines) to
-	// automatically approve permission requests whose targets stay inside the ticket
+	// automatically approve permission requests whose targets stay inside the issue
 	// workdir and are not obviously destructive, escalating everything else to awaiting_decision.
 	AutoApproveWorkdir bool `json:"auto_approve_workdir,omitzero"`
-	// Container opts the chat's engine into hermetic_container: the ticket's project
+	// Container opts the chat's engine into hermetic_container: the issue's project
 	// names an image or Containerfile (SYR-4HJ5Q).
 	Container *ContainerSpec `json:"container,omitzero"`
 	// EngineWorktrees is filled by syred after provisioning, for in-process engines.
@@ -107,10 +107,10 @@ type AgentChatOpen struct {
 	EngineWorkspaceRoots []string `json:"-"`
 }
 
-// AgentChatVerify is one verification command for a ticket chat.
+// AgentChatVerify is one verification command for an issue chat.
 type AgentChatVerify struct {
 	// RepoName is the binding whose worktree is the command's cwd.
-	// Empty means the ticket workdir (parent of the per-repo worktrees).
+	// Empty means the issue workdir (parent of the per-repo worktrees).
 	RepoName string `json:"repo_name,omitempty"`
 	Cmd      string `json:"cmd"`
 }
@@ -255,11 +255,11 @@ type AgentChatEvent struct {
 	Model        string `json:"model,omitempty"`
 	Effort       string `json:"effort,omitempty"`
 	ApprovalMode string `json:"approval_mode,omitempty"`
-	// Workdir and Worktrees are populated on session_ready for ticket-backed chats
+	// Workdir and Worktrees are populated on session_ready for issue-backed chats
 	// after syred provisions per-binding worktrees.
 	Workdir   string         `json:"workdir,omitempty"`
 	Worktrees []TaskWorktree `json:"worktrees,omitempty"`
-	// Digest is populated on turn_end, error, and elicitation events for ticket-backed chats.
+	// Digest is populated on turn_end, error, and elicitation events for issue-backed chats.
 	Digest *RunDigest `json:"digest,omitzero"`
 }
 

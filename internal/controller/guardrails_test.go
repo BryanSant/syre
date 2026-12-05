@@ -143,17 +143,17 @@ func TestThrottleAfterShed(t *testing.T) {
 	}
 }
 
-// TestTicketShedRequeuesEndToEnd runs a ticket on a real syred with the mock engine,
+// TestIssueShedRequeuesEndToEnd runs an issue on a real syred with the mock engine,
 // has the guardrails shed it mid-turn, and checks the hub requeues it without failing
 // it, throttles the machine, and hands it to the user after the third shed.
-func TestTicketShedRequeuesEndToEnd(t *testing.T) {
+func TestIssueShedRequeuesEndToEnd(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	workdirRoot := t.TempDir()
 	repoOrigin := filepath.Join(t.TempDir(), "app-origin")
 	initTestGitRepo(t, repoOrigin, "main")
-	daemon, stop := startTicketTestDaemon(t, cs, workdirRoot)
+	daemon, stop := startIssueTestDaemon(t, cs, workdirRoot)
 	defer stop()
 	cs.h.shedCooldown.period = time.Second // doubles per shed: 1, 2, 4, 8 s
 
@@ -167,20 +167,20 @@ func TestTicketShedRequeuesEndToEnd(t *testing.T) {
 	}
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)
 	// "activity" keeps the mock's turn running for a few seconds.
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Long activity build",
-		Status: store.TicketStatusReady, Hints: store.TicketHints{Agent: "mock"},
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Long activity build",
+		Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repos[0].ID, BaseBranch: "main", TargetBranch: "feat/shed"}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repos[0].ID, BaseBranch: "main", TargetBranch: "feat/shed"}); err != nil {
 		t.Fatal(err)
 	}
 
 	runningChat := func() string {
-		cur, err := cs.st.GetTicket(ctx, tk.ID)
-		if err != nil || cur.Status != store.TicketStatusRunning {
+		cur, err := cs.st.GetIssue(ctx, tk.ID)
+		if err != nil || cur.Status != store.IssueStatusRunning {
 			return ""
 		}
 		for _, ci := range daemon.ChatManager().Chats() {
@@ -193,7 +193,7 @@ func TestTicketShedRequeuesEndToEnd(t *testing.T) {
 	shedAs := func(bystander bool, wantCount int) {
 		cs.h.SchedulePending(ctx)
 		var chatID string
-		waitFor(t, 15*time.Second, "ticket running a turn", func() bool {
+		waitFor(t, 15*time.Second, "issue running a turn", func() bool {
 			chatID = runningChat()
 			return chatID != ""
 		})
@@ -204,22 +204,22 @@ func TestTicketShedRequeuesEndToEnd(t *testing.T) {
 		})
 		waitFor(t, 15*time.Second, "shed attempt recorded", func() bool {
 			rows, _ := cs.st.ListAttempts(ctx, tk.ID, "")
-			cur, _ := cs.st.GetTicket(ctx, tk.ID)
-			return len(rows) > 0 && cur.Status != store.TicketStatusRunning && cs.h.ticketShedCount(ctx, tk.ID) == wantCount
+			cur, _ := cs.st.GetIssue(ctx, tk.ID)
+			return len(rows) > 0 && cur.Status != store.IssueStatusRunning && cs.h.issueShedCount(ctx, tk.ID) == wantCount
 		})
 	}
 	shed := func(round int) { shedAs(false, round) }
 
 	shed(1)
-	waitFor(t, 10*time.Second, "ticket requeued to ready", func() bool {
-		cur, _ := cs.st.GetTicket(ctx, tk.ID)
-		return cur.Status == store.TicketStatusReady
+	waitFor(t, 10*time.Second, "issue requeued to ready", func() bool {
+		cur, _ := cs.st.GetIssue(ctx, tk.ID)
+		return cur.Status == store.IssueStatusReady
 	})
-	// The machine is cooling down: the ticket must not land on it again yet.
+	// The machine is cooling down: the issue must not land on it again yet.
 	cs.h.SchedulePending(ctx)
 	time.Sleep(300 * time.Millisecond)
-	if cur, _ := cs.st.GetTicket(ctx, tk.ID); cur.Status != store.TicketStatusReady {
-		t.Fatalf("ticket re-leased during the shed cooldown: %s", cur.Status)
+	if cur, _ := cs.st.GetIssue(ctx, tk.ID); cur.Status != store.IssueStatusReady {
+		t.Fatalf("issue re-leased during the shed cooldown: %s", cur.Status)
 	}
 	rows, _ := cs.st.ListAttempts(ctx, tk.ID, "")
 	if len(rows) == 0 || rows[0].FailureCategory != protocol.ErrKindMemoryPressureShed {
@@ -228,7 +228,7 @@ func TestTicketShedRequeuesEndToEnd(t *testing.T) {
 	if got := attemptStatusLabel(rows[0]); got != "requeued/memory_pressure_shed" {
 		t.Fatalf("attempt label = %q", got)
 	}
-	tasks, _ := cs.st.ListTasksByTicket(ctx, tk.ID)
+	tasks, _ := cs.st.ListTasksByIssue(ctx, tk.ID)
 	var dig protocol.RunDigest
 	found := false
 	for _, task := range tasks {
@@ -249,7 +249,7 @@ func TestTicketShedRequeuesEndToEnd(t *testing.T) {
 	// The attempt row is written before the throttle is filed: wait for it.
 	var throttles []store.Directive
 	waitFor(t, 10*time.Second, "auto throttle filed", func() bool {
-		throttles, _ = cs.st.ListDirectives(ctx, store.DirectiveFilter{Target: "worker-ticket-e2e", Kind: store.DirectiveMachineThrottle, ActiveOnly: true, Limit: 10})
+		throttles, _ = cs.st.ListDirectives(ctx, store.DirectiveFilter{Target: "worker-issue-e2e", Kind: store.DirectiveMachineThrottle, ActiveOnly: true, Limit: 10})
 		return len(throttles) > 0
 	})
 	if len(throttles) != 1 || *throttles[0].Params.MaxConcurrency != 1 {
@@ -271,9 +271,9 @@ func TestTicketShedRequeuesEndToEnd(t *testing.T) {
 	}
 	shed(2)
 	shed(3)
-	waitFor(t, 10*time.Second, "third shed hands the ticket to the user", func() bool {
-		cur, _ := cs.st.GetTicket(ctx, tk.ID)
-		return cur.Status == store.TicketStatusAwaitingDecision && cur.Lease == nil
+	waitFor(t, 10*time.Second, "third shed hands the issue to the user", func() bool {
+		cur, _ := cs.st.GetIssue(ctx, tk.ID)
+		return cur.Status == store.IssueStatusAwaitingDecision && cur.Lease == nil
 	})
 }
 
@@ -287,7 +287,7 @@ func TestShedCooldownsSurviveRestart(t *testing.T) {
 	upsertBox(t, th.st, "w1", "box1")
 	upsertBox(t, th.st, "w2", "box2")
 	upsertBox(t, th.st, "w3", "box3")
-	tk, err := th.st.CreateTicket(ctx, store.Ticket{Title: "Shed", ProjectID: store.DefaultProjectID, Status: store.TicketStatusReady})
+	tk, err := th.st.CreateIssue(ctx, store.Issue{Title: "Shed", ProjectID: store.DefaultProjectID, Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,11 +297,11 @@ func TestShedCooldownsSurviveRestart(t *testing.T) {
 		t.Helper()
 		n++
 		taskID := fmt.Sprintf("task-%d", n)
-		if err := th.st.CreateTask(ctx, store.Task{ID: taskID, WorkerID: worker, Agent: "claude", Workdir: "/w", Prompt: "go", Status: protocol.TaskStatusFailed, TicketID: tk.ID}); err != nil {
+		if err := th.st.CreateTask(ctx, store.Task{ID: taskID, WorkerID: worker, Agent: "claude", Workdir: "/w", Prompt: "go", Status: protocol.TaskStatusFailed, IssueID: tk.ID}); err != nil {
 			t.Fatal(err)
 		}
 		ended := now.Add(-ago)
-		if _, err := th.st.UpsertAttempt(ctx, store.Attempt{TicketID: tk.ID, TaskID: taskID, Attempt: n, WorkerID: worker, Status: status, FailureCategory: category, EndedAt: &ended}); err != nil {
+		if _, err := th.st.UpsertAttempt(ctx, store.Attempt{IssueID: tk.ID, TaskID: taskID, Attempt: n, WorkerID: worker, Status: status, FailureCategory: category, EndedAt: &ended}); err != nil {
 			t.Fatal(err)
 		}
 	}

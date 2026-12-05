@@ -180,10 +180,10 @@ func TestManagerTurnEndVerifyDigest(t *testing.T) {
 
 	// 1. No verify command -> skipped, Verify nil, status review.
 	mgr.Open(withLease(protocol.AgentChatOpen{
-		ChatID:    "c-skip",
-		Agent:     MockAgent,
-		Cwd:       dir,
-		TicketSID: "SYR-SKIP1",
+		ChatID:   "c-skip",
+		Agent:    MockAgent,
+		Cwd:      dir,
+		IssueSID: "SYR-SKIP1",
 	}))
 	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-skip", TurnID: "t1", Text: "hello"})
 	evSkip := waitTurnEnd("c-skip")
@@ -194,11 +194,11 @@ func TestManagerTurnEndVerifyDigest(t *testing.T) {
 	// 2. Failing verify command -> status failed, Failure.Category=verify, tests + tail populated.
 	failCmd := "printf '%s\\n' '--- FAIL: TestGate (0.00s)' '    gate_test.go:9: boom' 'FAIL\texample.com/gate\t0.01s' && exit 1"
 	mgr.Open(withLease(protocol.AgentChatOpen{
-		ChatID:    "c-fail",
-		Agent:     MockAgent,
-		Cwd:       dir,
-		TicketSID: "SYR-FAIL1",
-		Verifies:  []protocol.AgentChatVerify{{Cmd: failCmd}},
+		ChatID:   "c-fail",
+		Agent:    MockAgent,
+		Cwd:      dir,
+		IssueSID: "SYR-FAIL1",
+		Verifies: []protocol.AgentChatVerify{{Cmd: failCmd}},
 	}))
 	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-fail", TurnID: "t1", Text: "hello"})
 	evFail := waitTurnEnd("c-fail")
@@ -225,11 +225,11 @@ func TestManagerTurnEndVerifyDigest(t *testing.T) {
 	// 3. Passing verify command -> status review, Verify exit 0.
 	passCmd := "printf '%s\\n' '--- PASS: TestGate (0.00s)' 'PASS'"
 	mgr.Open(withLease(protocol.AgentChatOpen{
-		ChatID:    "c-pass",
-		Agent:     MockAgent,
-		Cwd:       dir,
-		TicketSID: "SYR-PASS1",
-		Verifies:  []protocol.AgentChatVerify{{Cmd: passCmd}},
+		ChatID:   "c-pass",
+		Agent:    MockAgent,
+		Cwd:      dir,
+		IssueSID: "SYR-PASS1",
+		Verifies: []protocol.AgentChatVerify{{Cmd: passCmd}},
 	}))
 	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-pass", TurnID: "t1", Text: "hello"})
 	evPass := waitTurnEnd("c-pass")
@@ -277,9 +277,9 @@ func TestManagerVerifyRunsInBindingWorktrees(t *testing.T) {
 		t.Skip("uses sh syntax")
 	}
 	root := t.TempDir()
-	ticketDir := filepath.Join(root, "ticket")
-	apiDir := filepath.Join(ticketDir, "api")
-	webDir := filepath.Join(ticketDir, "web")
+	issueDir := filepath.Join(root, "issue")
+	apiDir := filepath.Join(issueDir, "api")
+	webDir := filepath.Join(issueDir, "web")
 	for _, d := range []string{apiDir, webDir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -298,7 +298,7 @@ func TestManagerVerifyRunsInBindingWorktrees(t *testing.T) {
 		MachineName: "test-box",
 		ProvisionBindings: func(context.Context, string, string, []protocol.TaskRepoBinding) (ProvisionedWorktrees, error) {
 			return ProvisionedWorktrees{
-				Workdir: ticketDir,
+				Workdir: issueDir,
 				Worktrees: []protocol.TaskWorktree{
 					{RepoName: "api", WorktreePath: apiDir},
 					{RepoName: "web", WorktreePath: webDir},
@@ -309,9 +309,9 @@ func TestManagerVerifyRunsInBindingWorktrees(t *testing.T) {
 	defer mgr.Shutdown(context.Background())
 
 	mgr.Open(withLease(protocol.AgentChatOpen{
-		ChatID:    "c-cwd",
-		Agent:     MockAgent,
-		TicketSID: "SYR-CWD",
+		ChatID:   "c-cwd",
+		Agent:    MockAgent,
+		IssueSID: "SYR-CWD",
 		Bindings: []protocol.TaskRepoBinding{
 			{RepoName: "api"},
 			{RepoName: "web"},
@@ -337,15 +337,15 @@ func TestManagerVerifyRunsInBindingWorktrees(t *testing.T) {
 	}
 	sameDir(t, readTrim(t, filepath.Join(apiDir, "cwd.txt")), apiDir)
 	sameDir(t, readTrim(t, filepath.Join(webDir, "cwd.txt")), webDir)
-	sameDir(t, readTrim(t, filepath.Join(ticketDir, "root.txt")), ticketDir)
+	sameDir(t, readTrim(t, filepath.Join(issueDir, "root.txt")), issueDir)
 
 	failCmd := "printf '%s\\n' '--- FAIL: TestGate (0.00s)' '    gate_test.go:9: boom' 'FAIL\texample.com/gate\t0.01s' && exit 1"
 	mgr.Open(withLease(protocol.AgentChatOpen{
-		ChatID:    "c-label",
-		Agent:     MockAgent,
-		TicketSID: "SYR-LABEL",
-		Bindings:  []protocol.TaskRepoBinding{{RepoName: "web"}},
-		Verifies:  []protocol.AgentChatVerify{{RepoName: "web", Cmd: failCmd}},
+		ChatID:   "c-label",
+		Agent:    MockAgent,
+		IssueSID: "SYR-LABEL",
+		Bindings: []protocol.TaskRepoBinding{{RepoName: "web"}},
+		Verifies: []protocol.AgentChatVerify{{RepoName: "web", Cmd: failCmd}},
 	}))
 	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-label", TurnID: "t1", Text: "hello"})
 	select {

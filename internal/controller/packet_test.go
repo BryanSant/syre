@@ -36,14 +36,14 @@ func TestResolveVerifySteps(t *testing.T) {
 	}
 	one := resolveVerifySteps("go test ./...", "make test", repos[:1])
 	if len(one) != 1 || one[0].RepoName != "api" || one[0].Cmd != "go test ./..." {
-		t.Fatalf("one binding ticket cmd = %+v", one)
+		t.Fatalf("one binding issue cmd = %+v", one)
 	}
 	if formatVerifyLine(one) != "api: go test ./..." {
 		t.Fatalf("one binding line = %q", formatVerifyLine(one))
 	}
 	many := resolveVerifySteps("go test ./...", "make test", repos)
 	if len(many) != 1 || many[0].RepoName != "" || many[0].Cmd != "go test ./..." {
-		t.Fatalf("several bindings ticket cmd = %+v", many)
+		t.Fatalf("several bindings issue cmd = %+v", many)
 	}
 	if formatVerifyLine(many) != "go test ./..." {
 		t.Fatalf("several bindings line = %q", formatVerifyLine(many))
@@ -78,23 +78,23 @@ func TestCompileDispatchPacketGoldenSimple(t *testing.T) {
 	repos, _ := th.st.ListRepos(ctx, proj.ID)
 	repo := repos[0]
 
-	tk, err := th.st.CreateTicket(ctx, store.Ticket{
+	tk, err := th.st.CreateIssue(ctx, store.Issue{
 		SID:       "i10001",
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Rotate refresh tokens",
 		Body:      "Rotate refresh tokens every 15m and revoke reused families.\n\nSecond paragraph should not be included in the compact packet.",
 		Acceptance: []store.AcceptanceItem{
 			{Text: "Already done item must be omitted", Done: true},
 			{Text: "Rotate on /auth/refresh; invalidate the token family on reuse.", Done: false},
 		},
-		Status: store.TicketStatusReady,
+		Status: store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{
-		TicketID:     tk.ID,
+	if err := th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{
+		IssueID:      tk.ID,
 		RepoID:       repo.ID,
 		BaseBranch:   "main",
 		TargetBranch: "feat/jwt-rotation",
@@ -117,9 +117,9 @@ func TestCompileDispatchPacketGoldenSimple(t *testing.T) {
 	}
 	t.Logf("packet_simple tokens=%d chars=%d", tokens, len(got))
 
-	// One binding: a ticket-level verify_cmd runs in that repo's worktree and is labelled.
+	// One binding: an issue-level verify_cmd runs in that repo's worktree and is labelled.
 	tk.VerifyCmd = "go test ./..."
-	if _, err := th.st.UpdateTicket(ctx, tk); err != nil {
+	if _, err := th.st.UpdateIssue(ctx, tk); err != nil {
 		t.Fatal(err)
 	}
 	pkt2, err := th.h.CompileDispatchPacket(ctx, tk.ID, PacketOptions{WorkdirRoot: "/work"})
@@ -127,7 +127,7 @@ func TestCompileDispatchPacketGoldenSimple(t *testing.T) {
 		t.Fatal(err)
 	}
 	if pkt2.Verify != "api: go test ./..." {
-		t.Fatalf("one-binding ticket verify_cmd: got %q, want %q", pkt2.Verify, "api: go test ./...")
+		t.Fatalf("one-binding issue verify_cmd: got %q, want %q", pkt2.Verify, "api: go test ./...")
 	}
 }
 
@@ -168,34 +168,34 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 	}
 
 	// Done blocker with interface digest -> MUST appear in contracts.
-	blockerDone, err := th.st.CreateTicket(ctx, store.Ticket{
+	blockerDone, err := th.st.CreateIssue(ctx, store.Issue{
 		SID:       "i20001",
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Add /v2/auth/refresh endpoint",
-		Status:    store.TicketStatusDone,
+		Status:    store.IssueStatusDone,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Done blocker with empty interface digest -> MUST be omitted.
-	blockerEmpty, err := th.st.CreateTicket(ctx, store.Ticket{
+	blockerEmpty, err := th.st.CreateIssue(ctx, store.Issue{
 		SID:       "i20000",
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindChore,
+		Kind:      store.IssueKindChore,
 		Title:     "Cleanup lint",
-		Status:    store.TicketStatusDone,
+		Status:    store.IssueStatusDone,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Non-done blocker -> MUST be omitted.
-	blockerPending, err := th.st.CreateTicket(ctx, store.Ticket{
+	blockerPending, err := th.st.CreateIssue(ctx, store.Issue{
 		SID:       "i20009",
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Pending blocker",
-		Status:    store.TicketStatusRunning,
+		Status:    store.IssueStatusRunning,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 	newTime := time.Now().UTC().Add(-1 * time.Hour)
 	if err := th.st.CreateTask(ctx, store.Task{
 		ID: "t-old", Agent: "claude", Workdir: "/work", Prompt: "old", Status: protocol.TaskStatusCompleted,
-		TicketID: blockerDone.ID, CreatedAt: oldTime,
+		IssueID: blockerDone.ID, CreatedAt: oldTime,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 
 	if err := th.st.CreateTask(ctx, store.Task{
 		ID: "t-new", Agent: "claude", Workdir: "/work", Prompt: "new", Status: protocol.TaskStatusCompleted,
-		TicketID: blockerDone.ID, CreatedAt: newTime,
+		IssueID: blockerDone.ID, CreatedAt: newTime,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -227,30 +227,30 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 
 	if err := th.st.CreateTask(ctx, store.Task{
 		ID: "t-empty", Agent: "claude", Workdir: "/work", Prompt: "empty", Status: protocol.TaskStatusCompleted,
-		TicketID: blockerEmpty.ID, CreatedAt: newTime,
+		IssueID: blockerEmpty.ID, CreatedAt: newTime,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	emptyDig, _ := json.Marshal(protocol.RunDigest{Status: protocol.DigestStatusReview}, protocol.JSONOptions)
 	_ = th.st.UpdateTaskDigest(ctx, "t-empty", string(emptyDig))
 
-	tk, err := th.st.CreateTicket(ctx, store.Ticket{
+	tk, err := th.st.CreateIssue(ctx, store.Issue{
 		SID:       "i20002",
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Rotate refresh tokens every 15m and retry once on 401 in the web client.",
 		Acceptance: []store.AcceptanceItem{
 			{Text: "Rotate on /auth/refresh; invalidate the token family on reuse."},
 			{Text: "Web fetch wrapper retries once on 401."},
 		},
-		Status: store.TicketStatusReady,
+		Status: store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range []store.Repo{repoByName["web"], repoByName["api"]} {
-		if err := th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{
-			TicketID:     tk.ID,
+		if err := th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{
+			IssueID:      tk.ID,
 			RepoID:       r.ID,
 			BaseBranch:   "main",
 			TargetBranch: "feat/jwt-rotation",
@@ -258,9 +258,9 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_ = th.st.AddTicketEdge(ctx, tk.ID, blockerDone.ID)
-	_ = th.st.AddTicketEdge(ctx, tk.ID, blockerEmpty.ID)
-	_ = th.st.AddTicketEdge(ctx, tk.ID, blockerPending.ID)
+	_ = th.st.AddIssueEdge(ctx, tk.ID, blockerDone.ID)
+	_ = th.st.AddIssueEdge(ctx, tk.ID, blockerEmpty.ID)
+	_ = th.st.AddIssueEdge(ctx, tk.ID, blockerPending.ID)
 
 	pkt, err := th.h.CompileDispatchPacket(ctx, tk.ID, PacketOptions{WorkdirRoot: "/work"})
 	if err != nil {
@@ -277,10 +277,10 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 	}
 	t.Logf("packet_multi_repo_contracts tokens=%d chars=%d", tokens, len(got))
 
-	// Several bindings: a ticket-level verify_cmd is one command in the ticket workdir,
+	// Several bindings: an issue-level verify_cmd is one command in the issue workdir,
 	// so the packet line stays the bare command.
 	tk.VerifyCmd = "go test ./..."
-	if _, err := th.st.UpdateTicket(ctx, tk); err != nil {
+	if _, err := th.st.UpdateIssue(ctx, tk); err != nil {
 		t.Fatal(err)
 	}
 	pkt2, err := th.h.CompileDispatchPacket(ctx, tk.ID, PacketOptions{WorkdirRoot: "/work"})
@@ -288,7 +288,7 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if pkt2.Verify != "go test ./..." {
-		t.Fatalf("ticket verify_cmd with several bindings: got %q, want %q", pkt2.Verify, "go test ./...")
+		t.Fatalf("issue verify_cmd with several bindings: got %q, want %q", pkt2.Verify, "go test ./...")
 	}
 }
 
@@ -296,14 +296,14 @@ func TestDispatchPacketTokenCapTrimming(t *testing.T) {
 	t.Parallel()
 	// Case 1: Long objective trimmed first while contracts remain intact.
 	p1 := protocol.DispatchPacket{
-		TicketRef:  "ICAP1X-capped",
+		IssueRef:   "ICAP1X-capped",
 		Project:    "billing",
 		Repos:      []protocol.DispatchPacketRepo{{Name: "api", Path: "/work/icap1/api", Branch: "feat/cap"}},
 		Objective:  strings.Repeat("Implement detailed rotation logic with strict auditability. ", 40),
 		Acceptance: []string{"Token rotation works", "Reuse invalidates family"},
 		Contracts:  []string{"iprev1 (done): POST /v2/auth/refresh returns token pair"},
 		Verify:     "go test ./...",
-		Tools:      DefaultTicketTools,
+		Tools:      DefaultIssueTools,
 	}
 	origObj := p1.Objective
 	out1 := p1.Text()
@@ -326,14 +326,14 @@ func TestDispatchPacketTokenCapTrimming(t *testing.T) {
 		manyContracts = append(manyContracts, "iblk"+string(rune('a'+i))+" (done): exports ServiceHandler with strict validation and pagination metadata")
 	}
 	p2 := protocol.DispatchPacket{
-		TicketRef:  "ICAP2X-capped",
+		IssueRef:   "ICAP2X-capped",
 		Project:    "billing",
 		Repos:      []protocol.DispatchPacketRepo{{Name: "api", Path: "/work/icap2/api", Branch: "feat/cap"}},
 		Objective:  "Wire up the billing dashboard with all upstream services.",
 		Acceptance: []string{"Dashboard renders"},
 		Contracts:  manyContracts,
 		Verify:     "go test ./...",
-		Tools:      DefaultTicketTools,
+		Tools:      DefaultIssueTools,
 	}
 	out2 := p2.Text()
 	if tok := protocol.EstimateTokens(out2); tok > protocol.PacketMaxTokens {
@@ -353,23 +353,23 @@ func TestSchedulerUsesCompiledPacketPrompt(t *testing.T) {
 	ctx := context.Background()
 
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
-	tk, err := th.st.CreateTicket(ctx, store.Ticket{
+	tk, err := th.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Rotate tokens",
 		Body:      "Rotate refresh tokens every 15m.",
 		Acceptance: []store.AcceptanceItem{
 			{Text: "Invalidate token family on reuse"},
 		},
 		VerifyCmd: "go test ./...",
-		Status:    store.TicketStatusReady,
-		Hints:     store.TicketHints{Agent: "mock"},
+		Status:    store.IssueStatusReady,
+		Hints:     store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{
-		TicketID:     tk.ID,
+	if err := th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{
+		IssueID:      tk.ID,
 		RepoID:       repo.ID,
 		BaseBranch:   "main",
 		TargetBranch: "feat/rotate",
@@ -395,10 +395,10 @@ func TestSchedulerUsesCompiledPacketPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(p.Text, "ticket: "+store.TicketRef(tk)) {
+	if !strings.Contains(p.Text, "issue: "+store.IssueRef(tk)) {
 		t.Fatalf("prompt missing compiled packet header:\n%s", p.Text)
 	}
-	wantPath := "/work/.syre/tickets/" + tk.SID + "/" + repo.Name
+	wantPath := "/work/.syre/issues/" + tk.SID + "/" + repo.Name
 	if !strings.Contains(p.Text, "path: "+wantPath) {
 		t.Fatalf("prompt missing post-placement worktree path %q:\n%s", wantPath, p.Text)
 	}
@@ -407,7 +407,7 @@ func TestSchedulerUsesCompiledPacketPrompt(t *testing.T) {
 	}
 }
 
-func TestTicketPacketAndCommentsREST(t *testing.T) {
+func TestIssuePacketAndCommentsREST(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "rest.db"))
@@ -424,23 +424,23 @@ func TestTicketPacketAndCommentsREST(t *testing.T) {
 	defer srv.Close()
 
 	proj, repo := createProjectAndRepo(t, st, "Billing", false, false)
-	tk, err := st.CreateTicket(ctx, store.Ticket{
+	tk, err := st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Add metrics",
 		Body:      "Expose /metrics for Prometheus.",
 		Acceptance: []store.AcceptanceItem{
 			{Text: "Return 200 on /metrics"},
 		},
-		Status: store.TicketStatusReady,
+		Status: store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID, TargetBranch: "feat/metrics"})
+	_ = st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID, TargetBranch: "feat/metrics"})
 
-	// Preview packet via GET /api/tickets/{sid}/packet.
-	resp, err := http.Get(ts.URL + "/api/tickets/" + tk.SID + "/packet")
+	// Preview packet via GET /api/issues/{sid}/packet.
+	resp, err := http.Get(ts.URL + "/api/issues/" + tk.SID + "/packet")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,19 +456,19 @@ func TestTicketPacketAndCommentsREST(t *testing.T) {
 	if err := json.UnmarshalRead(resp.Body, &pktResp, protocol.JSONOptions); err != nil {
 		t.Fatal(err)
 	}
-	if pktResp.Packet.TicketRef != store.TicketRef(tk) || !strings.Contains(pktResp.Text, "Add metrics") || pktResp.Tokens <= 0 || pktResp.Tokens > protocol.PacketMaxTokens {
+	if pktResp.Packet.IssueRef != store.IssueRef(tk) || !strings.Contains(pktResp.Text, "Add metrics") || pktResp.Tokens <= 0 || pktResp.Tokens > protocol.PacketMaxTokens {
 		t.Fatalf("unexpected packet response: %+v", pktResp)
 	}
 
 	// Comments REST: initially empty, then returns created comments.
-	if _, err := st.CreateTicketComment(ctx, store.TicketComment{
-		TicketID: tk.ID,
-		Author:   "c12345",
-		Body:     "Implemented handler; running tests.",
+	if _, err := st.CreateIssueComment(ctx, store.IssueComment{
+		IssueID: tk.ID,
+		Author:  "c12345",
+		Body:    "Implemented handler; running tests.",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	cResp, err := http.Get(ts.URL + "/api/tickets/" + tk.SID + "/comments")
+	cResp, err := http.Get(ts.URL + "/api/issues/" + tk.SID + "/comments")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +477,7 @@ func TestTicketPacketAndCommentsREST(t *testing.T) {
 		t.Fatalf("GET /comments status = %d", cResp.StatusCode)
 	}
 	var commentsBody struct {
-		Comments []store.TicketComment `json:"comments"`
+		Comments []store.IssueComment `json:"comments"`
 	}
 	if err := json.UnmarshalRead(cResp.Body, &commentsBody, protocol.JSONOptions); err != nil {
 		t.Fatal(err)
@@ -486,14 +486,14 @@ func TestTicketPacketAndCommentsREST(t *testing.T) {
 		t.Fatalf("unexpected comments: %+v", commentsBody.Comments)
 	}
 
-	// Unknown ticket returns 404.
-	nfResp, err := http.Get(ts.URL + "/api/tickets/does-not-exist/comments")
+	// Unknown issue returns 404.
+	nfResp, err := http.Get(ts.URL + "/api/issues/does-not-exist/comments")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer nfResp.Body.Close()
 	if nfResp.StatusCode != http.StatusNotFound {
-		t.Fatalf("GET unknown ticket comments = %d, want 404", nfResp.StatusCode)
+		t.Fatalf("GET unknown issue comments = %d, want 404", nfResp.StatusCode)
 	}
 }
 
@@ -523,18 +523,18 @@ func TestCompileDispatchPacketGoldenStacked(t *testing.T) {
 	repo := repos[0]
 
 	// Blocker A is done with an unmerged branch recorded on its latest task.
-	blocker, err := th.st.CreateTicket(ctx, store.Ticket{
+	blocker, err := th.st.CreateIssue(ctx, store.Issue{
 		SID:       "ifnwgh",
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindBug,
+		Kind:      store.IssueKindBug,
 		Title:     "Fix Add",
-		Status:    store.TicketStatusDone,
+		Status:    store.IssueStatusDone,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{
-		TicketID:     blocker.ID,
+	if err := th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{
+		IssueID:      blocker.ID,
 		RepoID:       repo.ID,
 		BaseBranch:   "main",
 		TargetBranch: "syre/ifnwgh",
@@ -542,48 +542,48 @@ func TestCompileDispatchPacketGoldenStacked(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := th.st.CreateTask(ctx, store.Task{
-		ID:       "t-blk-a",
-		Agent:    "mock",
-		Workdir:  "/work",
-		Prompt:   "Fix Add",
-		Status:   protocol.TaskStatusCompleted,
-		TicketID: blocker.ID,
-		RepoID:   repo.ID,
-		Branch:   "syre/ifnwgh",
+		ID:      "t-blk-a",
+		Agent:   "mock",
+		Workdir: "/work",
+		Prompt:  "Fix Add",
+		Status:  protocol.TaskStatusCompleted,
+		IssueID: blocker.ID,
+		RepoID:  repo.ID,
+		Branch:  "syre/ifnwgh",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if err := th.st.UpdateTaskWorktrees(ctx, "t-blk-a", []store.TaskWorktree{{
 		RepoName:     "demo",
 		CheckoutPath: "/work/demo",
-		WorktreePath: "/work/.syre/tickets/ifnwgh/demo",
+		WorktreePath: "/work/.syre/issues/ifnwgh/demo",
 		Branch:       "syre/ifnwgh",
 	}}); err != nil {
 		t.Fatal(err)
 	}
 
-	// Dependent ticket B blocked by A on the same repo.
-	dep, err := th.st.CreateTicket(ctx, store.Ticket{
+	// Dependent issue B blocked by A on the same repo.
+	dep, err := th.st.CreateIssue(ctx, store.Issue{
 		SID:       "i30002",
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Add Sub function to calc package.",
 		Acceptance: []store.AcceptanceItem{
 			{Text: "Sub returns a - b"},
 		},
-		Status: store.TicketStatusReady,
+		Status: store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{
-		TicketID:   dep.ID,
+	if err := th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{
+		IssueID:    dep.ID,
 		RepoID:     repo.ID,
 		BaseBranch: "main",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := th.st.AddTicketEdge(ctx, dep.ID, blocker.ID); err != nil {
+	if err := th.st.AddIssueEdge(ctx, dep.ID, blocker.ID); err != nil {
 		t.Fatal(err)
 	}
 

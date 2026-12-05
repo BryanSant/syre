@@ -16,7 +16,7 @@ import (
 )
 
 // inspectToolDescription is the shared MCP and orchestrator description of inspect.
-const inspectToolDescription = "Read a capped page (200 lines default, max 2000) of a ticket/task record. kind: digest, diff_stat, diff, stderr, log, transcript, file, result; events, audit (target: machine, task or none); placement (why it went where), profile (work key resource use per machine class), attempts (runs, failures, migrations), rules (placement rules; target optional). offset=next_offset pages on."
+const inspectToolDescription = "Read a capped page (200 lines default, max 2000) of an issue/task record. kind: digest, diff_stat, diff, stderr, log, transcript, file, result; events, audit (target: machine, task or none); placement (why it went where), profile (work key resource use per machine class), attempts (runs, failures, migrations), rules (placement rules; target optional). offset=next_offset pages on."
 
 const (
 	transcriptBatch    = 5000
@@ -26,11 +26,11 @@ const (
 	transcriptRenderCap = 8 << 20
 )
 
-// InspectRequest is one page of a ticket/task artifact, task result, recent events, or audit log.
+// InspectRequest is one page of an issue/task artifact, task result, recent events, or audit log.
 type InspectRequest struct {
-	Target   string `json:"target,omitempty" jsonschema:"Ticket, task, or machine id/sid (optional for events/audit)"`
+	Target   string `json:"target,omitempty" jsonschema:"Issue, task, or machine id/sid (optional for events/audit)"`
 	Kind     string `json:"kind" jsonschema:"digest, diff_stat, diff, stderr, log, transcript, file, result, events, audit, or profile (work profiles of the target's work key, or of a work key given as target)"`
-	Repo     string `json:"repo,omitempty" jsonschema:"Repo name when ticket has multiple bindings"`
+	Repo     string `json:"repo,omitempty" jsonschema:"Repo name when issue has multiple bindings"`
 	Path     string `json:"path,omitempty" jsonschema:"Relative path (required for file, optional for diff/diff_stat)"`
 	MaxLines int    `json:"max_lines,omitempty" jsonschema:"Lines per page (default 200, max 2000)"`
 	Offset   int    `json:"offset,omitempty" jsonschema:"Line offset (use next_offset when truncated)"`
@@ -42,7 +42,7 @@ type InspectResult struct {
 	Kind       string `json:"kind"`
 	TaskID     string `json:"task_id,omitempty"`
 	TaskSID    string `json:"task_sid,omitempty"`
-	TicketID   string `json:"ticket_id,omitempty"`
+	IssueID    string `json:"issue_id,omitempty"`
 	Repo       string `json:"repo,omitempty"`
 	Path       string `json:"path,omitempty"`
 	WorkerID   string `json:"worker_id,omitempty"`
@@ -72,7 +72,7 @@ func (e *inspectFailure) Error() string {
 	return e.Msg
 }
 
-// Inspect returns one capped page of a ticket or task artifact. digest and transcript
+// Inspect returns one capped page of an issue or task artifact. digest and transcript
 // come from the hub. diff, diff_stat, file, stderr, and log are read from the daemon
 // that ran the work, which enforces the byte cap.
 func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (InspectResult, error) {
@@ -104,19 +104,19 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 	if req.Target == "" {
 		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "target is required"}
 	}
-	task, ticketID, err := s.resolveInspectTarget(ctx, req.Target)
+	task, issueID, err := s.resolveInspectTarget(ctx, req.Target)
 	if err != nil {
 		return InspectResult{}, err
 	}
 	if req.Kind == protocol.InspectKindPlacement {
-		return s.inspectPlacement(ctx, req, task, ticketID)
+		return s.inspectPlacement(ctx, req, task, issueID)
 	}
 	res := InspectResult{
 		Target:   req.Target,
 		Kind:     req.Kind,
 		TaskID:   task.ID,
 		TaskSID:  task.SID,
-		TicketID: ticketID,
+		IssueID:  issueID,
 		WorkerID: task.WorkerID,
 		Repo:     req.Repo,
 		Path:     req.Path,
@@ -124,7 +124,7 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 	switch req.Kind {
 	case protocol.InspectKindResult:
 		if task.ID == "" {
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this ticket"}
+			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this issue"}
 		}
 		tr, rErr := s.GetTaskResult(ctx, task.ID, false, 0)
 		if rErr != nil {
@@ -137,15 +137,15 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 		applyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
 		return res, nil
 	case protocol.InspectKindDigest:
-		return s.inspectDigest(ctx, req, res, task, ticketID), nil
+		return s.inspectDigest(ctx, req, res, task, issueID), nil
 	case protocol.InspectKindTranscript:
-		if task.ID == "" && ticketID == "" {
+		if task.ID == "" && issueID == "" {
 			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no transcript for this session"}
 		}
-		return s.inspectTranscript(ctx, req, res, task, ticketID)
+		return s.inspectTranscript(ctx, req, res, task, issueID)
 	case protocol.InspectKindDiff, protocol.InspectKindDiffStat, protocol.InspectKindFile:
 		if task.ID == "" {
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this ticket"}
+			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this issue"}
 		}
 		if task.WorktreesCleanedAt != nil {
 			msg := "worktree was cleaned up"
@@ -168,9 +168,9 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 		return s.fetchEdge(ctx, res, task.WorkerID, "", wt.WorktreePath, req)
 	case protocol.InspectKindStderr:
 		if task.ID == "" {
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this ticket"}
+			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this issue"}
 		}
-		cs, ok, cErr := s.inspectChat(ctx, task, ticketID)
+		cs, ok, cErr := s.inspectChat(ctx, task, issueID)
 		if cErr != nil {
 			return InspectResult{}, cErr
 		}
@@ -185,7 +185,7 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 		return s.fetchEdge(ctx, res, workerID, cs.ID, "", req)
 	case protocol.InspectKindLog:
 		if task.ID == "" {
-			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this ticket"}
+			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this issue"}
 		}
 		return s.fetchEdge(ctx, res, task.WorkerID, "", "", req)
 	default:
@@ -268,20 +268,20 @@ func (s *FleetService) resolveInspectTarget(ctx context.Context, target string) 
 	taskID := resolveRef(ctx, s.store, ids.Task, target)
 	task, err := s.store.GetTask(ctx, taskID)
 	if err == nil {
-		return task, task.TicketID, nil
+		return task, task.IssueID, nil
 	}
 	if !errors.Is(err, store.ErrNotFound) {
 		return store.Task{}, "", err
 	}
-	ticketID := resolveRef(ctx, s.store, ids.Ticket, target)
-	tk, err := s.store.GetTicket(ctx, ticketID)
+	issueID := resolveRef(ctx, s.store, ids.Issue, target)
+	tk, err := s.store.GetIssue(ctx, issueID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return store.Task{}, "", store.ErrNotFound
 		}
 		return store.Task{}, "", err
 	}
-	tasks, err := s.store.ListTasksByTicket(ctx, tk.ID)
+	tasks, err := s.store.ListTasksByIssue(ctx, tk.ID)
 	if err != nil {
 		return store.Task{}, "", err
 	}
@@ -291,7 +291,7 @@ func (s *FleetService) resolveInspectTarget(ctx context.Context, target string) 
 	return tasks[0], tk.ID, nil
 }
 
-func (s *FleetService) inspectDigest(ctx context.Context, req InspectRequest, res InspectResult, task store.Task, ticketID string) InspectResult {
+func (s *FleetService) inspectDigest(ctx context.Context, req InspectRequest, res InspectResult, task store.Task, issueID string) InspectResult {
 	text := ""
 	if strings.TrimSpace(task.DigestJSON) != "" {
 		var d protocol.RunDigest
@@ -299,7 +299,7 @@ func (s *FleetService) inspectDigest(ctx context.Context, req InspectRequest, re
 			text = d.Text()
 		}
 	}
-	if table := s.attemptTable(ctx, ticketID, task.ID); table != "" {
+	if table := s.attemptTable(ctx, issueID, task.ID); table != "" {
 		if text != "" {
 			text += "\n\n"
 		}
@@ -315,8 +315,8 @@ func (s *FleetService) inspectDigest(ctx context.Context, req InspectRequest, re
 	return res
 }
 
-func (s *FleetService) inspectTranscript(ctx context.Context, req InspectRequest, res InspectResult, task store.Task, ticketID string) (InspectResult, error) {
-	cs, ok, err := s.inspectChat(ctx, task, ticketID)
+func (s *FleetService) inspectTranscript(ctx context.Context, req InspectRequest, res InspectResult, task store.Task, issueID string) (InspectResult, error) {
+	cs, ok, err := s.inspectChat(ctx, task, issueID)
 	if err != nil {
 		return InspectResult{}, err
 	}
@@ -331,7 +331,7 @@ func (s *FleetService) inspectTranscript(ctx context.Context, req InspectRequest
 	return res, nil
 }
 
-func (s *FleetService) inspectChat(ctx context.Context, task store.Task, ticketID string) (store.ChatSession, bool, error) {
+func (s *FleetService) inspectChat(ctx context.Context, task store.Task, issueID string) (store.ChatSession, bool, error) {
 	if task.ID != "" {
 		cs, err := s.store.GetChatSessionByTaskID(ctx, task.ID)
 		if err == nil {
@@ -341,8 +341,8 @@ func (s *FleetService) inspectChat(ctx context.Context, task store.Task, ticketI
 			return store.ChatSession{}, false, err
 		}
 	}
-	if ticketID != "" {
-		list, err := s.store.ListChatSessionsByTicket(ctx, ticketID)
+	if issueID != "" {
+		list, err := s.store.ListChatSessionsByIssue(ctx, issueID)
 		if err != nil {
 			return store.ChatSession{}, false, err
 		}
@@ -563,7 +563,7 @@ func applyPage(res *InspectResult, page protocol.TextPage) {
 	res.Note = page.Note
 }
 
-func (s *Server) handleGetTicketInspect(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGetIssueInspect(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	maxLines, _ := strconv.Atoi(q.Get("max_lines"))
 	offset, _ := strconv.Atoi(q.Get("offset"))

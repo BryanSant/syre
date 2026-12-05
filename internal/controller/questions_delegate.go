@@ -283,33 +283,33 @@ func decisionRouteForQuestion(q store.Question, s QuestionSettings) string {
 	return DecisionRouteLocalRecommendation
 }
 
-// projectForQuestion resolves the project (and optional ticket) associated with q.
-func (h *Hub) projectForQuestion(ctx context.Context, q store.Question) (projectID string, ticket *store.Ticket) {
-	var ticketID string
+// projectForQuestion resolves the project (and optional issue) associated with q.
+func (h *Hub) projectForQuestion(ctx context.Context, q store.Question) (projectID string, issue *store.Issue) {
+	var issueID string
 	if q.TaskID != "" {
 		if tk, err := h.store.GetTask(ctx, q.TaskID); err == nil {
 			projectID = tk.ProjectID
-			ticketID = tk.TicketID
+			issueID = tk.IssueID
 		}
 	}
-	if (projectID == "" || ticketID == "") && q.ChatID != "" {
+	if (projectID == "" || issueID == "") && q.ChatID != "" {
 		if cs, err := h.store.GetChatSession(ctx, q.ChatID); err == nil {
-			if ticketID == "" {
-				ticketID = cs.TicketID
+			if issueID == "" {
+				issueID = cs.IssueID
 			}
 			if projectID == "" && cs.TaskID != "" {
 				if tk, err := h.store.GetTask(ctx, cs.TaskID); err == nil {
 					projectID = tk.ProjectID
-					if ticketID == "" {
-						ticketID = tk.TicketID
+					if issueID == "" {
+						issueID = tk.IssueID
 					}
 				}
 			}
 		}
 	}
-	if ticketID != "" {
-		if t, err := h.store.GetTicket(ctx, ticketID); err == nil {
-			ticket = &t
+	if issueID != "" {
+		if t, err := h.store.GetIssue(ctx, issueID); err == nil {
+			issue = &t
 			if projectID == "" {
 				projectID = t.ProjectID
 			}
@@ -317,11 +317,11 @@ func (h *Hub) projectForQuestion(ctx context.Context, q store.Question) (project
 	}
 	if projectID == "" {
 		for _, r := range q.Refs {
-			if r.Kind == "ticket" && r.Ref != "" {
-				id := resolveRef(ctx, h.store, ids.Ticket, r.Ref)
-				if t, err := h.store.GetTicket(ctx, id); err == nil {
-					if ticket == nil {
-						ticket = &t
+			if r.Kind == "issue" && r.Ref != "" {
+				id := resolveRef(ctx, h.store, ids.Issue, r.Ref)
+				if t, err := h.store.GetIssue(ctx, id); err == nil {
+					if issue == nil {
+						issue = &t
 					}
 					projectID = t.ProjectID
 					break
@@ -329,13 +329,13 @@ func (h *Hub) projectForQuestion(ctx context.Context, q store.Question) (project
 			}
 		}
 	}
-	return projectID, ticket
+	return projectID, issue
 }
 
 // effectiveQuestionAutonomy resolves the effective autonomy level for non-permission questions:
 // permission prompts always return manual (governed strictly by session permission mode);
 // human_only routes (safety-valve categories, category_routes=human_only, or hard_to_reverse
-// when !AutoAnswerHardToReverse) always halt (manual); otherwise per-ticket -> per-project -> fleet default.
+// when !AutoAnswerHardToReverse) always halt (manual); otherwise per-issue -> per-project -> fleet default.
 func (h *Hub) effectiveQuestionAutonomy(ctx context.Context, q store.Question) (string, QuestionSettings) {
 	s := h.questionSettings(ctx)
 	if q.Kind == store.QuestionKindPermission {
@@ -344,9 +344,9 @@ func (h *Hub) effectiveQuestionAutonomy(ctx context.Context, q store.Question) (
 	if decisionRouteForQuestion(q, s) == DecisionRouteHumanOnly {
 		return store.QuestionAutonomyManual, s
 	}
-	projectID, ticket := h.projectForQuestion(ctx, q)
-	if ticket != nil {
-		if lvl := store.NormalizeQuestionAutonomy(ticket.Autonomy.QuestionAutonomy); lvl != "" && store.ValidQuestionAutonomy(lvl) {
+	projectID, issue := h.projectForQuestion(ctx, q)
+	if issue != nil {
+		if lvl := store.NormalizeQuestionAutonomy(issue.Autonomy.QuestionAutonomy); lvl != "" && store.ValidQuestionAutonomy(lvl) {
 			return lvl, s
 		}
 	}

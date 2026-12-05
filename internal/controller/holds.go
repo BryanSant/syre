@@ -35,7 +35,7 @@ type holdCheck struct {
 	workerID string
 	taskID   string
 	chatID   string
-	ticketID string
+	issueID  string
 	// text is the action's free text (a prompt, steer input): resource holds on the
 	// machine block it when it names the resource.
 	text string
@@ -99,8 +99,8 @@ func holdCovers(hd store.Hold, c holdCheck) bool {
 	switch hd.ScopeKind {
 	case store.HoldScopeSession:
 		return (c.taskID != "" && hd.TaskID == c.taskID) || (c.chatID != "" && hd.ChatID == c.chatID)
-	case store.HoldScopeTicket:
-		return c.ticketID != "" && hd.TicketID == c.ticketID
+	case store.HoldScopeIssue:
+		return c.issueID != "" && hd.IssueID == c.issueID
 	}
 	if c.sessionOnly || c.workerID == "" || hd.WorkerID != c.workerID {
 		return false
@@ -149,8 +149,8 @@ func holdError(hd store.Hold, where string) error {
 		if hd.TaskID != "" {
 			scope = "task " + hd.TaskID
 		}
-	case store.HoldScopeTicket:
-		scope = "ticket " + hd.TicketID
+	case store.HoldScopeIssue:
+		scope = "issue " + hd.IssueID
 	case store.HoldScopeResource:
 		scope = describeResource(hd.Resource) + " on " + where
 	}
@@ -183,7 +183,7 @@ type holdSpec struct {
 	workerID string
 	taskID   string
 	chatID   string
-	ticketID string
+	issueID  string
 	resource *store.Resource
 	summary  string
 }
@@ -200,7 +200,7 @@ func (h *Hub) holdAfterIntervention(ctx context.Context, cause store.Cause, spec
 		return existing, true
 	}
 	hd, err := h.store.CreateHold(ctx, store.Hold{
-		ScopeKind: spec.scope, WorkerID: spec.workerID, TaskID: spec.taskID, ChatID: spec.chatID, TicketID: spec.ticketID,
+		ScopeKind: spec.scope, WorkerID: spec.workerID, TaskID: spec.taskID, ChatID: spec.chatID, IssueID: spec.issueID,
 		Resource: spec.resource, Summary: spec.summary, Cause: cause,
 	})
 	if err != nil {
@@ -220,12 +220,12 @@ func (h *Hub) holdAfterIntervention(ctx context.Context, cause store.Cause, spec
 }
 
 func (h *Hub) findEqualHold(ctx context.Context, spec holdSpec) (store.Hold, bool) {
-	holds, err := h.store.ListHolds(ctx, store.HoldFilter{ActiveOnly: true, WorkerID: spec.workerID, TicketID: spec.ticketID})
+	holds, err := h.store.ListHolds(ctx, store.HoldFilter{ActiveOnly: true, WorkerID: spec.workerID, IssueID: spec.issueID})
 	if err != nil {
 		return store.Hold{}, false
 	}
 	for _, hd := range holds {
-		if hd.ScopeKind != spec.scope || hd.TaskID != spec.taskID || hd.ChatID != spec.chatID || hd.TicketID != spec.ticketID {
+		if hd.ScopeKind != spec.scope || hd.TaskID != spec.taskID || hd.ChatID != spec.chatID || hd.IssueID != spec.issueID {
 			continue
 		}
 		if describeResource(hd.Resource) == describeResource(spec.resource) {
@@ -251,11 +251,11 @@ func (h *Hub) holdScopeLabel(ctx context.Context, hd store.Hold) string {
 			return "chat " + cs.SID + " (" + cs.Title + ")"
 		}
 		return "chat " + hd.ChatID
-	case store.HoldScopeTicket:
-		if tk, err := h.store.GetTicket(ctx, hd.TicketID); err == nil {
-			return "ticket " + tk.SID + " (" + tk.Title + ")"
+	case store.HoldScopeIssue:
+		if tk, err := h.store.GetIssue(ctx, hd.IssueID); err == nil {
+			return "issue " + tk.SID + " (" + tk.Title + ")"
 		}
-		return "ticket " + hd.TicketID
+		return "issue " + hd.IssueID
 	case store.HoldScopeResource:
 		return describeResource(hd.Resource) + " on " + where
 	}
@@ -611,7 +611,7 @@ func (s *Server) handleListHolds(w http.ResponseWriter, r *http.Request) {
 		WorkerID:   resolveRef(r.Context(), s.store, ids.Machine, strings.TrimSpace(q.Get("worker_id"))),
 		TaskID:     resolveRef(r.Context(), s.store, ids.Task, strings.TrimSpace(q.Get("task_id"))),
 		ChatID:     resolveRef(r.Context(), s.store, ids.Chat, strings.TrimSpace(q.Get("chat_id"))),
-		TicketID:   resolveRef(r.Context(), s.store, ids.Ticket, strings.TrimSpace(q.Get("ticket_id"))),
+		IssueID:    resolveRef(r.Context(), s.store, ids.Issue, strings.TrimSpace(q.Get("issue_id"))),
 	}
 	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 {
 		f.Limit = n
@@ -654,7 +654,7 @@ func (s *Server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
 		TaskID   string `json:"task_id"`
 		ChatID   string `json:"chat_id"`
 		WorkerID string `json:"worker_id"`
-		TicketID string `json:"ticket_id"`
+		IssueID  string `json:"issue_id"`
 		Note     string `json:"note"`
 	}
 	if !decodeJSON(w, r, &body) {
@@ -700,16 +700,16 @@ func (s *Server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
 		}
 		label = wk.Name
 		spec = holdSpec{scope: store.HoldScopeMachine, workerID: wk.ID, summary: summary(wk.Name)}
-	case strings.TrimSpace(body.TicketID) != "":
-		tk, err := s.store.GetTicket(ctx, resolveRef(ctx, s.store, ids.Ticket, strings.TrimSpace(body.TicketID)))
+	case strings.TrimSpace(body.IssueID) != "":
+		tk, err := s.store.GetIssue(ctx, resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID)))
 		if err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "ticket not found"})
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "issue not found"})
 			return
 		}
-		label = fmt.Sprintf("ticket %s (%s)", tk.SID, tk.Title)
-		spec = holdSpec{scope: store.HoldScopeTicket, ticketID: tk.ID, summary: summary(label)}
+		label = fmt.Sprintf("issue %s (%s)", tk.SID, tk.Title)
+		spec = holdSpec{scope: store.HoldScopeIssue, issueID: tk.ID, summary: summary(label)}
 	default:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "task_id, chat_id, worker_id or ticket_id is required"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "task_id, chat_id, worker_id or issue_id is required"})
 		return
 	}
 	hd, ok := s.hub.holdAfterIntervention(ctx, cause, spec)

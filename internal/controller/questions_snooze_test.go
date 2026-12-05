@@ -10,17 +10,17 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// snoozeFixture is a chat (working a ticket) with a pending ask_user question, without a
+// snoozeFixture is a chat (working an issue) with a pending ask_user question, without a
 // worker: the test drives the chat's events itself.
 func snoozeFixture(t *testing.T) (*chatServer, store.ChatSession, store.Question) {
 	t.Helper()
 	cs := newChatServer(t)
 	ctx := context.Background()
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{Title: "Snooze wake", ProjectID: store.DefaultProjectID, Status: store.TicketStatusReady})
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{Title: "Snooze wake", ProjectID: store.DefaultProjectID, Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.CreateChatSession(ctx, store.ChatSession{Title: "Asker", Backend: store.ChatBackendAgent, Agent: "mock", TicketID: tk.ID}); err != nil {
+	if err := cs.st.CreateChatSession(ctx, store.ChatSession{Title: "Asker", Backend: store.ChatBackendAgent, Agent: "mock", IssueID: tk.ID}); err != nil {
 		t.Fatal(err)
 	}
 	all, _ := cs.st.ListChatSessions(ctx, 10)
@@ -30,7 +30,7 @@ func snoozeFixture(t *testing.T) (*chatServer, store.ChatSession, store.Question
 			chat = c
 		}
 	}
-	if chat.ID == "" || chat.TicketID != tk.ID {
+	if chat.ID == "" || chat.IssueID != tk.ID {
 		t.Fatalf("chat: %+v", chat)
 	}
 	cs.emit(t, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking, TurnID: "t1"})
@@ -166,16 +166,16 @@ func TestSnoozeWokenByReaskAndNewQuestion(t *testing.T) {
 	}
 }
 
-func TestSnoozeWokenByTicketComment(t *testing.T) {
+func TestSnoozeWokenByIssueComment(t *testing.T) {
 	t.Parallel()
 	cs, chat, q := snoozeFixture(t)
 	cs.snooze(t, q)
-	code, raw := cs.api(t, http.MethodPost, "/api/tickets/"+chat.TicketID+"/comments", map[string]any{"body": "Ship it after the review."})
+	code, raw := cs.api(t, http.MethodPost, "/api/issues/"+chat.IssueID+"/comments", map[string]any{"body": "Ship it after the review."})
 	if code != http.StatusCreated {
 		t.Fatalf("comment: %d %s", code, raw)
 	}
 	if cs.snoozed(t, q.ID) {
-		t.Fatal("ticket comment did not wake the question")
+		t.Fatal("issue comment did not wake the question")
 	}
 }
 

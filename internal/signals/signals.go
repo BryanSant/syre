@@ -34,7 +34,7 @@ const (
 	// DefaultAckGrace keeps acked directed signals briefly for debugging before reaping.
 	DefaultAckGrace = 10 * time.Minute
 
-	// DefaultCloseGrace keeps signals briefly after a ticket/epic closes before reaping.
+	// DefaultCloseGrace keeps signals briefly after an issue/epic closes before reaping.
 	DefaultCloseGrace = time.Hour
 
 	// DefaultReapInterval is how often the background reaper deletes expired/acked rows.
@@ -69,7 +69,7 @@ var ErrNotFound = errors.New("signal not found")
 // ErrInvalid is returned when signal arguments fail validation.
 var ErrInvalid = errors.New("invalid signal")
 
-// Signal is one ephemeral coordination message attached to a ticket or epic scope.
+// Signal is one ephemeral coordination message attached to an issue or epic scope.
 type Signal struct {
 	Seq       int64      `json:"seq"`
 	ScopeID   string     `json:"scope_id"`
@@ -485,7 +485,7 @@ func (s *Store) Get(ctx context.Context, seq int64) (Signal, error) {
 }
 
 // CloseScope shortens expires_at for all signals on scopeID so they reap shortly
-// after a ticket or epic transitions to a closed state.
+// after an issue or epic transitions to a closed state.
 func (s *Store) CloseScope(ctx context.Context, scopeID string, grace time.Duration) error {
 	scopeID = strings.TrimSpace(scopeID)
 	if scopeID == "" {

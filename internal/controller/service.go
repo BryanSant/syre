@@ -372,8 +372,8 @@ type DispatchRequest struct {
 	WorkerSelector WorkerSelector `json:"worker_selector,omitzero"`
 	ProjectID      string         `json:"project_id,omitempty"`
 	RepoID         string         `json:"repo_id,omitempty"`
-	TicketID       string         `json:"ticket_id,omitempty"`
-	TicketTitle    string         `json:"ticket_title,omitempty"`
+	IssueID        string         `json:"issue_id,omitempty"`
+	IssueTitle     string         `json:"issue_title,omitempty"`
 	ParentChatID   string         `json:"parent_chat_id,omitempty"`
 	SessionKind    string         `json:"session_kind,omitempty"` // "chat" | "terminal"
 	// Title is a short name for the task shown in the live work views (default: the
@@ -408,7 +408,7 @@ type DispatchRequest struct {
 	// derived work key; the dispatcher's own work key instead; hard requirements on the
 	// machine, remembered for the work key and inherited by later work of it.
 	Kind         string            `json:"kind,omitempty" jsonschema:"Kind of work (build, test, ml-train, review, …); part of the work key"`
-	WorkKey      string            `json:"work_key,omitempty" jsonschema:"Work key override; default project/epic-or-ticket/repo[/kind]"`
+	WorkKey      string            `json:"work_key,omitempty" jsonschema:"Work key override; default project/epic-or-issue/repo[/kind]"`
 	Requirements *WorkRequirements `json:"requirements,omitzero" jsonschema:"Hard requirements on the machine (os, arch, min_ram_gb, min_disk_free_gb, tools, auth, virtualization); remembered for the work key"`
 	// DryRun explains where the work would go without dispatching it (SYR-QY2TG);
 	// Seed stands in for the task id in the rotation of work with no profile yet.
@@ -428,7 +428,7 @@ type DispatchResult struct {
 	WorkerID         string `json:"worker_id,omitempty"`
 	ProjectID        string `json:"project_id,omitempty"`
 	RepoID           string `json:"repo_id,omitempty"`
-	TicketID         string `json:"ticket_id,omitempty"`
+	IssueID          string `json:"issue_id,omitempty"`
 	SessionKind      string `json:"session_kind,omitempty"`
 	Agent            string `json:"agent,omitempty"`
 	Model            string `json:"model,omitempty"`
@@ -448,19 +448,19 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		ids.Machine: {&req.WorkerSelector.WorkerID},
 		ids.Project: {&req.ProjectID},
 		ids.Repo:    {&req.RepoID},
-		ids.Ticket:  {&req.TicketID},
+		ids.Issue:   {&req.IssueID},
 	})
-	ticketTitle := oneLine(req.TicketTitle, 160)
-	if ticketID := strings.TrimSpace(req.TicketID); ticketID != "" {
-		if tk, err := s.store.GetTicket(ctx, ticketID); err == nil {
-			if ticketTitle == "" {
-				ticketTitle = oneLine(tk.Title, 160)
+	issueTitle := oneLine(req.IssueTitle, 160)
+	if issueID := strings.TrimSpace(req.IssueID); issueID != "" {
+		if tk, err := s.store.GetIssue(ctx, issueID); err == nil {
+			if issueTitle == "" {
+				issueTitle = oneLine(tk.Title, 160)
 			}
 			if req.ProjectID == "" {
 				req.ProjectID = tk.ProjectID
 			}
 			if req.RepoID == "" {
-				if bindings, bErr := s.store.ListTicketRepoBindings(ctx, tk.ID); bErr == nil && len(bindings) > 0 {
+				if bindings, bErr := s.store.ListIssueRepoBindings(ctx, tk.ID); bErr == nil && len(bindings) > 0 {
 					req.RepoID = bindings[0].RepoID
 				}
 			}
@@ -612,14 +612,14 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		onlineWorkers = append(onlineWorkers, w)
 	}
 
-	// An Orchestrator chat sends work only to its machines (SYR-FJA2T), and a ticket's work
-	// only where its Run on allows (SYR-0M4QQ); from a chat about a ticket, both hold. A
+	// An Orchestrator chat sends work only to its machines (SYR-FJA2T), and an issue's work
+	// only where its Run on allows (SYR-0M4QQ); from a chat about an issue, both hold. A
 	// machine named outside them is refused, and unpinned work is placed inside them.
 	{
 		var dropped []Rejection
 		var err error
 		onlineWorkers, dropped, err = applyScopes(workers, onlineWorkers, req.WorkerSelector,
-			s.hub.chatScope(ctx), s.hub.ticketScope(ctx, cmpOr(strings.TrimSpace(req.TicketID), detectTicket(req.Title, req.Prompt))))
+			s.hub.chatScope(ctx), s.hub.issueScope(ctx, cmpOr(strings.TrimSpace(req.IssueID), detectIssue(req.Title, req.Prompt))))
 		if err != nil {
 			return DispatchResult{}, err
 		}
@@ -638,7 +638,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	if pinnedID != "" {
 		for _, w := range onlineWorkers {
 			if w.ID == pinnedID {
-				if v, _ := s.hub.policyViolation(ctx, w, taskWork(req.TicketID), counts[w.ID], "dispatch"); v != nil {
+				if v, _ := s.hub.policyViolation(ctx, w, taskWork(req.IssueID), counts[w.ID], "dispatch"); v != nil {
 					return DispatchResult{}, &errPolicyRefused{machine: w.Name, v: v}
 				}
 			}
@@ -646,30 +646,30 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	}
 	var lifts liftUses
 	beforePolicy := onlineWorkers
-	onlineWorkers, lifts = s.hub.applyMachinePolicy(ctx, onlineWorkers, counts, taskWork(req.TicketID), "dispatch")
+	onlineWorkers, lifts = s.hub.applyMachinePolicy(ctx, onlineWorkers, counts, taskWork(req.IssueID), "dispatch")
 	earlier = append(earlier, droppedBy(beforePolicy, onlineWorkers, "its machine policy")...)
 	req.AccountID = strings.TrimSpace(req.AccountID)
 	requestedAgent, requestedAccount := req.Agent, req.AccountID
-	ticketID := strings.TrimSpace(req.TicketID)
-	if ticketID == "" {
-		ticketID = detectTicket(req.Title, req.Prompt)
+	issueID := strings.TrimSpace(req.IssueID)
+	if issueID == "" {
+		issueID = detectIssue(req.Title, req.Prompt)
 	}
 	var routingDec *RoutingDecision
 	var routingWait bool
 	var routingPolicy *store.RoutingPolicy
 	var routingStage string
-	var routingTicketCtx RoutingTicketContext
+	var routingIssueCtx RoutingIssueContext
 	var switchExcluded []store.RoutingEntry
 	bestOnMachineRule := false
 	if req.Agent != "shell" && sessionKind != "terminal" && !explicitAgent && !explicitAccount && !explicitModel {
-		var tkPtr *store.Ticket
-		if ticketID != "" {
-			if tk, err := s.store.GetTicket(ctx, ticketID); err == nil {
+		var tkPtr *store.Issue
+		if issueID != "" {
+			if tk, err := s.store.GetIssue(ctx, issueID); err == nil {
 				tkPtr = &tk
 				if req.ProjectID == "" {
 					req.ProjectID = tk.ProjectID
 				}
-				routingTicketCtx = s.hub.routingTicketContext(ctx, tk, nil)
+				routingIssueCtx = s.hub.routingIssueContext(ctx, tk, nil)
 				recPolicy := s.hub.effectiveRecoveryPolicy(ctx, tk.ProjectID)
 				switchExcluded = s.hub.switchExcludedEntries(ctx, tk.ID, recPolicy)
 			}
@@ -678,7 +678,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		if routingStage != "" {
 			if policy := s.hub.effectiveRoutingPolicy(ctx, req.ProjectID); policy != nil {
 				routingPolicy = policy
-				if rule, _, matched := matchingRoutingRule(policy, routingStage, routingTicketCtx); matched {
+				if rule, _, matched := matchingRoutingRule(policy, routingStage, routingIssueCtx); matched {
 					if rule.Strategy == store.RoutingStrategyBestOnMachine {
 						bestOnMachineRule = true
 						req.Agent = ""
@@ -687,7 +687,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 						idx, _ := s.hub.loadProviderIndex(ctx)
 						in := RoutingInput{
 							Stage:         routingStage,
-							Ticket:        routingTicketCtx,
+							Issue:         routingIssueCtx,
 							ProviderIndex: idx,
 							ActiveCounts:  s.hub.activeRoutingCounts(ctx),
 							Excluded:      switchExcluded,
@@ -743,7 +743,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	if !kindOK {
 		return DispatchResult{}, fmt.Errorf("kind %q: use letters, digits, - or _ (build, test, ml-train, review, …)", req.Kind)
 	}
-	workKey := s.hub.taskWorkKey(ctx, "", store.Task{ProjectID: req.ProjectID, RepoID: req.RepoID, Workdir: req.RepoPath, TicketID: ticketID},
+	workKey := s.hub.taskWorkKey(ctx, "", store.Task{ProjectID: req.ProjectID, RepoID: req.RepoID, Workdir: req.RepoPath, IssueID: issueID},
 		kind, req.WorkKey)
 	reqs, inherited := s.hub.workRequirements(ctx, workKey, req.Requirements, describeActor(cause))
 	reqs.apply(&req.WorkerSelector)
@@ -759,13 +759,13 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	scope := s.hub.placementScopeOf(ctx, req.ProjectID, req.RepoID, req.RepoPath, req.Branch, workKey)
 	popts := s.hub.placementOpts(ctx, scope, peak, cmpOr(req.Seed, taskID), nil)
 	dispatchUnit := s.hub.effectiveDispatchUnit(ctx, req.ProjectID)
-	affPlan, affFn := s.hub.epicAffinityForTicket(ctx, req.ProjectID, ticketID)
+	affPlan, affFn := s.hub.epicAffinityForIssue(ctx, req.ProjectID, issueID)
 	popts.EpicAffinity = affFn
-	if ticketID != "" {
-		// Account for tickets already leased to each worker (agent-chat runs occupy slots
-		// outside ActiveTaskCounts) so ExplainPlacement matches scheduleDispatchableTickets.
+	if issueID != "" {
+		// Account for issues already leased to each worker (agent-chat runs occupy slots
+		// outside ActiveTaskCounts) so ExplainPlacement matches scheduleDispatchableIssues.
 		for _, w := range onlineWorkers {
-			if leased, err := s.store.ListLeasedTicketsByWorker(ctx, w.ID); err == nil && len(leased) > 0 {
+			if leased, err := s.store.ListLeasedIssuesByWorker(ctx, w.ID); err == nil && len(leased) > 0 {
 				counts[w.ID] += len(leased)
 			}
 		}
@@ -778,7 +778,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		idx, _ := s.hub.loadProviderIndex(ctx)
 		rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
 			Stage:           routingStage,
-			Ticket:          routingTicketCtx,
+			Issue:           routingIssueCtx,
 			ProviderIndex:   idx,
 			ActiveCounts:    s.hub.activeRoutingCounts(ctx),
 			MachineAccounts: s.hub.workerAccounts(ctx, selected.ID),
@@ -913,8 +913,8 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		Cause:          &cause,
 		CreatedAt:      time.Now().UTC(),
 		Title:          oneLine(req.Title, 80),
-		TicketID:       ticketID,
-		TicketTitle:    ticketTitle,
+		IssueID:        issueID,
+		IssueTitle:     issueTitle,
 		WorkKey:        workKey,
 		WorkKind:       kind,
 	}
@@ -1031,7 +1031,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		if ok {
 			workerID = selected.ID
 		}
-		s.hub.recordAttemptSubstitution(ctx, task.ID, task.TicketID, workerID, req.Agent, req.AccountID, placement.Substitution, 0)
+		s.hub.recordAttemptSubstitution(ctx, task.ID, task.IssueID, workerID, req.Agent, req.AccountID, placement.Substitution, 0)
 	}
 
 	// Persist last-used Machine/Agent/Model for future chat sessions.
@@ -1082,11 +1082,11 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	}
 
 	s.hub.broadcastFleetUpdate("task", task)
-	if task.TicketTitle == "" {
-		s.hub.resolveTaskTicket(task.ID, task.TicketID)
+	if task.IssueTitle == "" {
+		s.hub.resolveTaskIssue(task.ID, task.IssueID)
 	}
 	if task.Status == protocol.TaskStatusAssigned || (useAgentChat && task.Status == protocol.TaskStatusRunning) {
-		s.hub.startOrchestratorTicketTask(ctx, task)
+		s.hub.startOrchestratorIssueTask(ctx, task)
 	}
 
 	return DispatchResult{
@@ -1097,7 +1097,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		WorkerID:         task.WorkerID,
 		ProjectID:        task.ProjectID,
 		RepoID:           task.RepoID,
-		TicketID:         task.TicketID,
+		IssueID:          task.IssueID,
 		SessionKind:      task.SessionKind,
 		Agent:            task.Agent,
 		Model:            task.Model,

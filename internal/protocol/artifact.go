@@ -23,9 +23,9 @@ const (
 	// InspectKindProfile returns the work profiles of a target's work key (or of the
 	// work key given as the target), per machine class.
 	InspectKindProfile = "profile"
-	// InspectKindPlacement returns where a task or ticket was placed and why (SYR-QY2TG).
+	// InspectKindPlacement returns where a task or issue was placed and why (SYR-QY2TG).
 	InspectKindPlacement = "placement"
-	// InspectKindAttempts returns a ticket's or task's attempt lineage (SYR-QGCRG).
+	// InspectKindAttempts returns an issue's or task's attempt lineage (SYR-QGCRG).
 	InspectKindAttempts = "attempts"
 	// InspectKindRules returns the placement rules, all or those covering a target's
 	// work (read-only; SYR-QGCRG).

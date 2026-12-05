@@ -71,7 +71,7 @@ type Request struct {
 	Binary string
 	Args   []string
 	// Dir is the working directory; Roots are more directories the session works in
-	// (a ticket's per-repo worktrees). All are mounted read-write at the same path.
+	// (an issue's per-repo worktrees). All are mounted read-write at the same path.
 	Dir   string
 	Roots []string
 	// Env is the environment Syre sets for the agent (KEY=VALUE): passed into the

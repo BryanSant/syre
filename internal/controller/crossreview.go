@@ -14,7 +14,7 @@ import (
 )
 
 // Cross-agent review (docs/design/autopilot.md "Verification gate and self-repair"):
-// with autonomy.cross_review on, a ticket whose verify passed isn't moved to review yet.
+// with autonomy.cross_review on, an issue whose verify passed isn't moved to review yet.
 // A reviewer chat on a different agent (or model) gets the acceptance items and the diff,
 // read-only, and answers APPROVE or CHANGES. Approval completes the run; changes go back
 // to the author session like a verify failure, up to retry_limit rounds.
@@ -22,7 +22,7 @@ import (
 const crossReviewDiffBudget = 48 * 1024 // bytes of diff in the review prompt
 
 type crossReview struct {
-	ticketID   string
+	issueID    string
 	authorChat string
 	taskID     string
 	reviewer   string // reviewer chat ID
@@ -35,7 +35,7 @@ type crossReview struct {
 type crossReviews struct {
 	mu         sync.Mutex
 	byReviewer map[string]*crossReview
-	byTicket   map[string]*crossReview
+	byIssue    map[string]*crossReview
 }
 
 func (c *crossReviews) forReviewer(chatID string) (*crossReview, bool) {
@@ -45,8 +45,8 @@ func (c *crossReviews) forReviewer(chatID string) (*crossReview, bool) {
 	return r, ok
 }
 
-// ticketCrossReview resolves autonomy.cross_review: ticket, then project, then off.
-func (h *Hub) ticketCrossReview(ctx context.Context, tk store.Ticket) bool {
+// issueCrossReview resolves autonomy.cross_review: issue, then project, then off.
+func (h *Hub) issueCrossReview(ctx context.Context, tk store.Issue) bool {
 	if tk.Autonomy.CrossReview != nil {
 		return *tk.Autonomy.CrossReview
 	}
@@ -60,36 +60,36 @@ func (h *Hub) ticketCrossReview(ctx context.Context, tk store.Ticket) bool {
 // returns true; false means the run should complete normally. The round itself runs in
 // the background: this is called on the worker connection's read loop, and fetching the
 // diff is a request to that same worker.
-func (h *Hub) maybeStartCrossReview(ctx context.Context, tk store.Ticket, author store.ChatSession, task *store.Task, dig *protocol.RunDigest, summary string) bool {
-	if task == nil || !h.ticketCrossReview(ctx, tk) {
+func (h *Hub) maybeStartCrossReview(ctx context.Context, tk store.Issue, author store.ChatSession, task *store.Task, dig *protocol.RunDigest, summary string) bool {
+	if task == nil || !h.issueCrossReview(ctx, tk) {
 		return false
 	}
 	t := *task
 	started := h.goBackground(func(bctx context.Context) {
 		if !h.startCrossReview(bctx, tk, author, &t, dig, summary) {
-			h.completeTicketRun(bctx, tk, author, &t, dig, summary)
+			h.completeIssueRun(bctx, tk, author, &t, dig, summary)
 		}
 	})
 	return started
 }
 
 // startCrossReview opens the reviewer chat; false means it couldn't (complete instead).
-func (h *Hub) startCrossReview(ctx context.Context, tk store.Ticket, author store.ChatSession, task *store.Task, dig *protocol.RunDigest, summary string) bool {
+func (h *Hub) startCrossReview(ctx context.Context, tk store.Issue, author store.ChatSession, task *store.Task, dig *protocol.RunDigest, summary string) bool {
 	h.cross.mu.Lock()
-	if h.cross.byTicket == nil {
-		h.cross.byTicket, h.cross.byReviewer = map[string]*crossReview{}, map[string]*crossReview{}
+	if h.cross.byIssue == nil {
+		h.cross.byIssue, h.cross.byReviewer = map[string]*crossReview{}, map[string]*crossReview{}
 	}
-	st := h.cross.byTicket[tk.ID]
+	st := h.cross.byIssue[tk.ID]
 	if st == nil {
-		st = &crossReview{ticketID: tk.ID}
-		h.cross.byTicket[tk.ID] = st
+		st = &crossReview{issueID: tk.ID}
+		h.cross.byIssue[tk.ID] = st
 	}
 	st.authorChat, st.taskID, st.dig, st.summary = author.ID, task.ID, dig, summary
 	h.cross.mu.Unlock()
 
-	agent, accountID, model, effort, waitReason := h.pickReviewerForTicket(ctx, tk, author)
+	agent, accountID, model, effort, waitReason := h.pickReviewerForIssue(ctx, tk, author)
 	if waitReason != "" {
-		h.logger.Warn("cross-review: routing policy waiting for reset; completing without review", "ticket_id", tk.ID, "reason", waitReason)
+		h.logger.Warn("cross-review: routing policy waiting for reset; completing without review", "issue_id", tk.ID, "reason", waitReason)
 		return false
 	}
 	prompt := h.crossReviewPrompt(ctx, tk, *task)
@@ -97,7 +97,7 @@ func (h *Hub) startCrossReview(ctx context.Context, tk store.Ticket, author stor
 	cs := store.ChatSession{
 		ID: ids.UUID(), Title: "Review " + tk.SID + ": " + tk.Title, Backend: store.ChatBackendAgent,
 		WorkerID: author.WorkerID, Agent: agent, AccountID: accountID, Model: model, Effort: effort, Cwd: author.Cwd, FleetTools: false,
-		ProjectID: tk.ProjectID, TicketID: tk.ID, Origin: store.ChatOriginReview, ParentChatID: author.ID, Status: protocol.ChatStatusStarting, CreatedAt: now, UpdatedAt: now,
+		ProjectID: tk.ProjectID, IssueID: tk.ID, Origin: store.ChatOriginReview, ParentChatID: author.ID, Status: protocol.ChatStatusStarting, CreatedAt: now, UpdatedAt: now,
 	}
 	if sid, err := h.store.NewSID(ctx, ids.Chat); err == nil {
 		cs.SID = sid
@@ -106,7 +106,7 @@ func (h *Hub) startCrossReview(ctx context.Context, tk store.Ticket, author stor
 	cs.ApprovalMode = h.readOnlyApprovalMode(ctx, cs)
 	h.initNotesCursor(ctx, &cs)
 	if err := h.store.CreateChatSession(ctx, cs); err != nil {
-		h.logger.Warn("cross-review: create reviewer chat failed; completing without review", "ticket_id", tk.ID, "err", err)
+		h.logger.Warn("cross-review: create reviewer chat failed; completing without review", "issue_id", tk.ID, "err", err)
 		return false
 	}
 	h.cross.mu.Lock()
@@ -115,10 +115,10 @@ func (h *Hub) startCrossReview(ctx context.Context, tk store.Ticket, author stor
 	h.cross.mu.Unlock()
 	h.broadcastFleetUpdate("chat_session", cs)
 	if err := h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: prompt}); err != nil {
-		h.logger.Warn("cross-review: reviewer dispatch failed; completing without review", "ticket_id", tk.ID, "err", err)
+		h.logger.Warn("cross-review: reviewer dispatch failed; completing without review", "issue_id", tk.ID, "err", err)
 		h.cross.mu.Lock()
 		delete(h.cross.byReviewer, cs.ID)
-		delete(h.cross.byTicket, tk.ID)
+		delete(h.cross.byIssue, tk.ID)
 		h.cross.mu.Unlock()
 		h.closeChat(ctx, cs.ID)
 		return false
@@ -126,10 +126,10 @@ func (h *Hub) startCrossReview(ctx context.Context, tk store.Ticket, author stor
 	return true
 }
 
-// pickReviewerForTicket resolves the reviewer agent/account/model/effort using the
+// pickReviewerForIssue resolves the reviewer agent/account/model/effort using the
 // effective "review" stage routing policy when configured (SYR-7PHCM), falling back
 // to pickReviewer when no review rule matches.
-func (h *Hub) pickReviewerForTicket(ctx context.Context, tk store.Ticket, author store.ChatSession) (agent, accountID, model, effort, waitReason string) {
+func (h *Hub) pickReviewerForIssue(ctx context.Context, tk store.Issue, author store.ChatSession) (agent, accountID, model, effort, waitReason string) {
 	if policy := h.effectiveRoutingPolicy(ctx, tk.ProjectID); policy != nil {
 		idx, _ := h.loadProviderIndex(ctx)
 		var workerAgents []string
@@ -138,7 +138,7 @@ func (h *Hub) pickReviewerForTicket(ctx context.Context, tk store.Ticket, author
 		}
 		rd := evaluateRoutingPolicy(policy, RoutingInput{
 			Stage:           store.RoutingStageReview,
-			Ticket:          h.routingTicketContext(ctx, tk, nil),
+			Issue:           h.routingIssueContext(ctx, tk, nil),
 			ProviderIndex:   idx,
 			ActiveCounts:    h.activeRoutingCounts(ctx),
 			MachineAccounts: h.workerAccounts(ctx, author.WorkerID),
@@ -197,9 +197,9 @@ func (h *Hub) readOnlyApprovalMode(ctx context.Context, cs store.ChatSession) st
 
 // crossReviewPrompt gives the reviewer the acceptance items and each repo's diff against
 // its base, fetched from the worker (capped), so it needs no tools.
-func (h *Hub) crossReviewPrompt(ctx context.Context, tk store.Ticket, task store.Task) string {
+func (h *Hub) crossReviewPrompt(ctx context.Context, tk store.Issue, task store.Task) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "You are reviewing someone else's change for ticket %s: %s.\n", tk.SID, tk.Title)
+	fmt.Fprintf(&b, "You are reviewing someone else's change for issue %s: %s.\n", tk.SID, tk.Title)
 	if len(tk.Acceptance) > 0 {
 		b.WriteString("Acceptance criteria:\n")
 		for _, a := range tk.Acceptance {
@@ -246,7 +246,7 @@ func (h *Hub) onCrossReviewEvent(ctx context.Context, cs store.ChatSession, ev p
 		approve, notes := parseReviewVerdict(verdict)
 		h.endCrossReview(ctx, st, approve || notes == "", notes, verdict)
 	case protocol.EventError:
-		h.logger.Warn("cross-review: reviewer failed; completing without review", "ticket_id", st.ticketID)
+		h.logger.Warn("cross-review: reviewer failed; completing without review", "issue_id", st.issueID)
 		h.endCrossReview(ctx, st, true, "", "")
 	}
 }
@@ -314,7 +314,7 @@ func (h *Hub) endCrossReview(ctx context.Context, st *crossReview, approve bool,
 	if reviewer != "" {
 		h.closeChat(ctx, reviewer)
 	}
-	tk, err := h.store.GetTicket(ctx, st.ticketID)
+	tk, err := h.store.GetIssue(ctx, st.issueID)
 	if err != nil {
 		return
 	}
@@ -331,8 +331,8 @@ func (h *Hub) endCrossReview(ctx context.Context, st *crossReview, approve bool,
 		if notes != "" {
 			body += "\n" + notes
 		}
-		if _, err := h.store.CreateTicketComment(ctx, store.TicketComment{TicketID: tk.ID, Author: "review:" + agent, Body: clipRunes(body, 500)}); err == nil {
-			h.ticketCommented(ctx, tk.ID)
+		if _, err := h.store.CreateIssueComment(ctx, store.IssueComment{IssueID: tk.ID, Author: "review:" + agent, Body: clipRunes(body, 500)}); err == nil {
+			h.issueCommented(ctx, tk.ID)
 		}
 	}
 	author, aErr := h.store.GetChatSession(ctx, st.authorChat)
@@ -342,30 +342,30 @@ func (h *Hub) endCrossReview(ctx context.Context, st *crossReview, approve bool,
 	}
 	if approve || aErr != nil {
 		h.cross.mu.Lock()
-		delete(h.cross.byTicket, st.ticketID)
+		delete(h.cross.byIssue, st.issueID)
 		h.cross.mu.Unlock()
-		h.completeTicketRun(ctx, tk, author, task, st.dig, st.summary)
+		h.completeIssueRun(ctx, tk, author, task, st.dig, st.summary)
 		return
 	}
-	retryLimit, _ := h.ticketAutonomy(ctx, tk)
+	retryLimit, _ := h.issueAutonomy(ctx, tk)
 	h.cross.mu.Lock()
 	st.rounds++
 	rounds := st.rounds
 	h.cross.mu.Unlock()
 	if rounds >= retryLimit {
 		h.cross.mu.Lock()
-		delete(h.cross.byTicket, st.ticketID)
+		delete(h.cross.byIssue, st.issueID)
 		h.cross.mu.Unlock()
-		if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusAwaitingDecision); err == nil && changed {
-			h.broadcastFleetUpdate("ticket", updated)
-			h.pulseTicketTransition(ctx, updated, task, st.dig, "")
+		if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusAwaitingDecision); err == nil && changed {
+			h.broadcastFleetUpdate("issue", updated)
+			h.pulseIssueTransition(ctx, updated, task, st.dig, "")
 		}
 		return
 	}
 	prompt := fmt.Sprintf("A reviewer (%s) requested changes (round %d/%d). Address them, then end your turn.\n%s", agent, rounds, retryLimit, notes)
-	if err := h.SendTicketTurn(ctx, tk.ID, prompt); err != nil {
-		h.logger.Warn("cross-review: sending changes to the author failed; completing", "ticket_id", tk.ID, "err", err)
-		h.completeTicketRun(ctx, tk, author, task, st.dig, st.summary)
+	if err := h.SendIssueTurn(ctx, tk.ID, prompt); err != nil {
+		h.logger.Warn("cross-review: sending changes to the author failed; completing", "issue_id", tk.ID, "err", err)
+		h.completeIssueRun(ctx, tk, author, task, st.dig, st.summary)
 	}
 }
 

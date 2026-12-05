@@ -15,16 +15,16 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// TicketError is a structured, actionable error returned by ticket-bus and signal operations.
+// IssueError is a structured, actionable error returned by issue-bus and signal operations.
 // Inspired by KanArtist's engine.Error so any agent can self-correct on the first retry.
-type TicketError struct {
+type IssueError struct {
 	Code    string         `json:"code"`
 	Message string         `json:"message"`
 	Fix     string         `json:"fix,omitempty"`
 	Data    map[string]any `json:"data,omitempty"`
 }
 
-func (e *TicketError) Error() string {
+func (e *IssueError) Error() string {
 	s := e.Code + ": " + e.Message
 	if e.Fix != "" {
 		s += " (fix: " + e.Fix + ")"
@@ -32,11 +32,11 @@ func (e *TicketError) Error() string {
 	return s
 }
 
-func ticketErrf(code, fix, format string, args ...any) *TicketError {
-	return &TicketError{Code: code, Message: fmt.Sprintf(format, args...), Fix: fix}
+func issueErrf(code, fix, format string, args ...any) *IssueError {
+	return &IssueError{Code: code, Message: fmt.Sprintf(format, args...), Fix: fix}
 }
 
-func (e *TicketError) with(k string, v any) *TicketError {
+func (e *IssueError) with(k string, v any) *IssueError {
 	if e.Data == nil {
 		e.Data = map[string]any{}
 	}
@@ -44,30 +44,30 @@ func (e *TicketError) with(k string, v any) *TicketError {
 	return e
 }
 
-func asTicketError(err error) *TicketError {
+func asIssueError(err error) *IssueError {
 	if err == nil {
 		return nil
 	}
-	var te *TicketError
+	var te *IssueError
 	if errors.As(err, &te) {
 		return te
 	}
 	if errors.Is(err, store.ErrNotFound) || errors.Is(err, signals.ErrNotFound) {
-		return ticketErrf(ErrCodeNotFound, "check the ticket ID or reference with ticket_search", "%v", err)
+		return issueErrf(ErrCodeNotFound, "check the issue ID or reference with issue_search", "%v", err)
 	}
 	if errors.Is(err, store.ErrCycle) {
-		return ticketErrf(ErrCodeCycle, "remove the circular parent or blocked_by reference", "%v", err)
+		return issueErrf(ErrCodeCycle, "remove the circular parent or blocked_by reference", "%v", err)
 	}
 	if errors.Is(err, store.ErrDuplicate) {
-		return ticketErrf(ErrCodeDuplicate, "use the existing ticket or pick a different external_id", "%v", err)
+		return issueErrf(ErrCodeDuplicate, "use the existing issue or pick a different external_id", "%v", err)
 	}
 	if errors.Is(err, store.ErrInvalidWork) || errors.Is(err, signals.ErrInvalid) {
-		return ticketErrf(ErrCodeInvalid, "check the argument values against ticket_schema", "%v", err)
+		return issueErrf(ErrCodeInvalid, "check the argument values against issue_schema", "%v", err)
 	}
-	return &TicketError{Code: "internal", Message: err.Error()}
+	return &IssueError{Code: "internal", Message: err.Error()}
 }
 
-// Structured error codes shared across ticket_* and signal_* tools.
+// Structured error codes shared across issue_* and signal_* tools.
 const (
 	ErrCodeNotFound           = "not_found"
 	ErrCodeInvalid            = "invalid_argument"
@@ -81,39 +81,39 @@ const (
 	ErrCodeForbidden          = "forbidden"
 )
 
-// TicketCaller identifies the agent or user invoking a ticket-bus or signal tool.
-type TicketCaller struct {
+// IssueCaller identifies the agent or user invoking an issue-bus or signal tool.
+type IssueCaller struct {
 	Actor           string   // e.g. "agent/claude-code", "agent/syre", "user/bryan"
 	SessionID       string   // MCP session ID or chat SID
 	Client          string   // optional MCP client name/version
-	ScopedTicketID  string   // when non-empty (managed fleet session), writes are restricted to this ticket
+	ScopedIssueID   string   // when non-empty (managed fleet session), writes are restricted to this issue
 	AllowedProjects []string // when non-empty, restricts access to these project IDs
-	IsOperator      bool     // operator/orchestrator may break leases or manage any ticket
+	IsOperator      bool     // operator/orchestrator may break leases or manage any issue
 }
 
-func (c TicketCaller) normalized() TicketCaller {
+func (c IssueCaller) normalized() IssueCaller {
 	if strings.TrimSpace(c.Actor) == "" {
 		c.Actor = "agent/mcp"
 	}
 	return c
 }
 
-func (c TicketCaller) checkProject(projectID string) error {
+func (c IssueCaller) checkProject(projectID string) error {
 	if len(c.AllowedProjects) == 0 || c.IsOperator {
 		return nil
 	}
 	if !slices.Contains(c.AllowedProjects, projectID) {
-		return ticketErrf(ErrCodeForbidden, "use a project allowed by your token", "access to project %s is not permitted", projectID)
+		return issueErrf(ErrCodeForbidden, "use a project allowed by your token", "access to project %s is not permitted", projectID)
 	}
 	return nil
 }
 
-func (c TicketCaller) checkWriteScope(ticketID string) error {
-	if c.ScopedTicketID == "" || c.IsOperator {
+func (c IssueCaller) checkWriteScope(issueID string) error {
+	if c.ScopedIssueID == "" || c.IsOperator {
 		return nil
 	}
-	if ticketID != c.ScopedTicketID {
-		return ticketErrf(ErrCodeForbidden, "this managed session can only modify its leased ticket", "session is scoped to ticket %s, cannot write %s", c.ScopedTicketID, ticketID)
+	if issueID != c.ScopedIssueID {
+		return issueErrf(ErrCodeForbidden, "this managed session can only modify its leased issue", "session is scoped to issue %s, cannot write %s", c.ScopedIssueID, issueID)
 	}
 	return nil
 }
@@ -123,23 +123,23 @@ type PresenceSession struct {
 	Actor     string    `json:"actor"`
 	SessionID string    `json:"session_id"`
 	Client    string    `json:"client,omitempty"`
-	TicketRef string    `json:"ticket_ref,omitempty"`
+	IssueRef  string    `json:"issue_ref,omitempty"`
 	LastTool  string    `json:"last_tool,omitempty"`
 	LastSeen  time.Time `json:"last_seen"`
 }
 
-// TicketPresence keeps lightweight live presence for MCP agents interacting with the ticket bus.
-type TicketPresence struct {
+// IssuePresence keeps lightweight live presence for MCP agents interacting with the issue bus.
+type IssuePresence struct {
 	mu       sync.RWMutex
 	sessions map[string]PresenceSession
 }
 
-func newTicketPresence() *TicketPresence {
-	return &TicketPresence{sessions: map[string]PresenceSession{}}
+func newIssuePresence() *IssuePresence {
+	return &IssuePresence{sessions: map[string]PresenceSession{}}
 }
 
 // Touch records activity for an MCP session.
-func (p *TicketPresence) Touch(c TicketCaller, tool, ticketRef string) {
+func (p *IssuePresence) Touch(c IssueCaller, tool, issueRef string) {
 	if p == nil || c.SessionID == "" {
 		return
 	}
@@ -151,8 +151,8 @@ func (p *TicketPresence) Touch(c TicketCaller, tool, ticketRef string) {
 	if c.Client != "" {
 		cur.Client = c.Client
 	}
-	if ticketRef != "" {
-		cur.TicketRef = ticketRef
+	if issueRef != "" {
+		cur.IssueRef = issueRef
 	}
 	if tool != "" {
 		cur.LastTool = tool
@@ -162,7 +162,7 @@ func (p *TicketPresence) Touch(c TicketCaller, tool, ticketRef string) {
 }
 
 // Drop removes a closed MCP session from presence.
-func (p *TicketPresence) Drop(sessionID string) {
+func (p *IssuePresence) Drop(sessionID string) {
 	if p == nil || sessionID == "" {
 		return
 	}
@@ -172,7 +172,7 @@ func (p *TicketPresence) Drop(sessionID string) {
 }
 
 // Active returns sessions seen within maxIdle, newest first.
-func (p *TicketPresence) Active(maxIdle time.Duration) []PresenceSession {
+func (p *IssuePresence) Active(maxIdle time.Duration) []PresenceSession {
 	if p == nil {
 		return nil
 	}
@@ -192,9 +192,9 @@ func (p *TicketPresence) Active(maxIdle time.Duration) []PresenceSession {
 	return out
 }
 
-// --- Ticket Bus DTOs ---
+// --- Issue Bus DTOs ---
 
-type TicketRefInfo struct {
+type IssueRefInfo struct {
 	ID     string `json:"id"`
 	SID    string `json:"sid"`
 	Ref    string `json:"ref"`
@@ -204,92 +204,92 @@ type TicketRefInfo struct {
 }
 
 type UpstreamContext struct {
-	Ref        string                `json:"ref"`
-	Title      string                `json:"title"`
-	Status     string                `json:"status"`
-	Resolution string                `json:"resolution,omitempty"`
-	Decisions  []store.TicketComment `json:"decisions,omitempty"`
+	Ref        string               `json:"ref"`
+	Title      string               `json:"title"`
+	Status     string               `json:"status"`
+	Resolution string               `json:"resolution,omitempty"`
+	Decisions  []store.IssueComment `json:"decisions,omitempty"`
 }
 
-type TicketSummary struct {
-	ID         string             `json:"id"`
-	SID        string             `json:"sid"`
-	Slug       string             `json:"slug"`
-	ExternalID string             `json:"external_id,omitempty"`
-	Ref        string             `json:"ref"`
-	Project    string             `json:"project"`
-	Kind       string             `json:"kind"`
-	Priority   string             `json:"priority"`
-	Status     string             `json:"status"`
-	Title      string             `json:"title"`
-	Assignee   string             `json:"assignee,omitempty"`
-	Labels     []string           `json:"labels,omitempty"`
-	Blocked    bool               `json:"blocked,omitzero"`
-	Acceptance string             `json:"acceptance,omitempty"`
-	Lease      *store.TicketLease `json:"lease,omitzero"`
+type IssueSummary struct {
+	ID         string            `json:"id"`
+	SID        string            `json:"sid"`
+	Slug       string            `json:"slug"`
+	ExternalID string            `json:"external_id,omitempty"`
+	Ref        string            `json:"ref"`
+	Project    string            `json:"project"`
+	Kind       string            `json:"kind"`
+	Priority   string            `json:"priority"`
+	Status     string            `json:"status"`
+	Title      string            `json:"title"`
+	Assignee   string            `json:"assignee,omitempty"`
+	Labels     []string          `json:"labels,omitempty"`
+	Blocked    bool              `json:"blocked,omitzero"`
+	Acceptance string            `json:"acceptance,omitempty"`
+	Lease      *store.IssueLease `json:"lease,omitzero"`
 }
 
-type TicketDetail struct {
-	TicketSummary
-	Ticket        store.Ticket          `json:"ticket"`
-	Parent        *TicketRefInfo        `json:"parent,omitzero"`
-	BlockedBy     []TicketRefInfo       `json:"blocked_by,omitempty"`
-	Blocks        []TicketRefInfo       `json:"blocks,omitempty"`
-	Children      []TicketRefInfo       `json:"children,omitempty"`
-	Upstream      []UpstreamContext     `json:"upstream,omitempty"`
-	OpenQuestions []store.TicketComment `json:"open_questions,omitempty"`
-	Decisions     []store.TicketComment `json:"decisions,omitempty"`
-	Recent        []store.TicketComment `json:"recent,omitempty"`
-	AllComments   []store.TicketComment `json:"comments,omitempty"`
-	TotalComments int                   `json:"total_comments"`
+type IssueDetail struct {
+	IssueSummary
+	Issue         store.Issue          `json:"issue"`
+	Parent        *IssueRefInfo        `json:"parent,omitzero"`
+	BlockedBy     []IssueRefInfo       `json:"blocked_by,omitempty"`
+	Blocks        []IssueRefInfo       `json:"blocks,omitempty"`
+	Children      []IssueRefInfo       `json:"children,omitempty"`
+	Upstream      []UpstreamContext    `json:"upstream,omitempty"`
+	OpenQuestions []store.IssueComment `json:"open_questions,omitempty"`
+	Decisions     []store.IssueComment `json:"decisions,omitempty"`
+	Recent        []store.IssueComment `json:"recent,omitempty"`
+	AllComments   []store.IssueComment `json:"comments,omitempty"`
+	TotalComments int                  `json:"total_comments"`
 }
 
-type TicketNextIn struct {
+type IssueNextIn struct {
 	Project string `json:"project,omitempty"`
 	Query   string `json:"query,omitempty"`
 	Within  string `json:"within,omitempty"`
 	Claim   *bool  `json:"claim,omitempty"`
 }
 
-type TicketNextOut struct {
-	Claimed bool          `json:"claimed"`
-	Ticket  *TicketDetail `json:"ticket,omitzero"`
+type IssueNextOut struct {
+	Claimed bool         `json:"claimed"`
+	Issue   *IssueDetail `json:"issue,omitzero"`
 }
 
-type TicketSearchIn struct {
+type IssueSearchIn struct {
 	Query string   `json:"query,omitempty"`
 	Sort  []string `json:"sort,omitempty"`
 	Limit int      `json:"limit,omitempty"`
 }
 
-type TicketSearchOut struct {
-	Tickets []TicketSummary `json:"tickets"`
-	Total   int             `json:"total"`
+type IssueSearchOut struct {
+	Issues []IssueSummary `json:"issues"`
+	Total  int            `json:"total"`
 }
 
-type TicketGetIn struct {
+type IssueGetIn struct {
 	ID      string   `json:"id"`
 	Include []string `json:"include,omitempty"`
 }
 
-type TicketTreeIn struct {
+type IssueTreeIn struct {
 	ID         string `json:"id,omitempty"`
 	Project    string `json:"project,omitempty"`
 	Depth      int    `json:"depth,omitempty"`
 	HideClosed bool   `json:"hide_closed,omitempty"`
 }
 
-type TicketTreeNode struct {
-	Summary  TicketSummary       `json:"summary"`
-	Rollup   *store.TicketRollup `json:"rollup,omitzero"`
-	Children []TicketTreeNode    `json:"children,omitempty"`
+type IssueTreeNode struct {
+	Summary  IssueSummary       `json:"summary"`
+	Rollup   *store.IssueRollup `json:"rollup,omitzero"`
+	Children []IssueTreeNode    `json:"children,omitempty"`
 }
 
-type TicketTreeOut struct {
-	Roots []TicketTreeNode `json:"roots"`
+type IssueTreeOut struct {
+	Roots []IssueTreeNode `json:"roots"`
 }
 
-type TicketCreateItem struct {
+type IssueCreateItem struct {
 	Project    string   `json:"project,omitempty"`
 	Title      string   `json:"title"`
 	Slug       string   `json:"slug,omitempty"`
@@ -307,45 +307,45 @@ type TicketCreateItem struct {
 	Body       string   `json:"body,omitempty"`
 }
 
-type TicketUpdateListOps struct {
+type IssueUpdateListOps struct {
 	Labels     []string `json:"labels,omitempty"`
 	BlockedBy  []string `json:"blocked_by,omitempty"`
 	Acceptance []string `json:"acceptance,omitempty"`
 }
 
-type TicketUpdateItem struct {
-	ID     string               `json:"id"`
-	Set    map[string]any       `json:"set,omitempty"`
-	Add    *TicketUpdateListOps `json:"add,omitempty"`
-	Remove *TicketUpdateListOps `json:"remove,omitempty"`
-	Body   *string              `json:"body,omitempty"`
+type IssueUpdateItem struct {
+	ID     string              `json:"id"`
+	Set    map[string]any      `json:"set,omitempty"`
+	Add    *IssueUpdateListOps `json:"add,omitempty"`
+	Remove *IssueUpdateListOps `json:"remove,omitempty"`
+	Body   *string             `json:"body,omitempty"`
 }
 
-type TicketTransitionIn struct {
+type IssueTransitionIn struct {
 	ID      string `json:"id"`
 	Status  string `json:"status"`
 	Summary string `json:"summary,omitempty"`
 }
 
-type TicketCommentIn struct {
+type IssueCommentIn struct {
 	ID         string `json:"id"`
 	Type       string `json:"type,omitempty"`
 	Body       string `json:"body"`
 	Supersedes string `json:"supersedes,omitempty"`
 }
 
-type TicketCheckItem struct {
+type IssueCheckItem struct {
 	Index *int   `json:"index,omitempty"`
 	Text  string `json:"text,omitempty"`
 	Done  bool   `json:"done"`
 }
 
-type TicketCheckIn struct {
-	ID    string            `json:"id"`
-	Items []TicketCheckItem `json:"items"`
+type IssueCheckIn struct {
+	ID    string           `json:"id"`
+	Items []IssueCheckItem `json:"items"`
 }
 
-type TicketAskIn struct {
+type IssueAskIn struct {
 	ID       string   `json:"id"`
 	Question string   `json:"question"`
 	Context  string   `json:"context,omitempty"`
@@ -355,36 +355,36 @@ type TicketAskIn struct {
 	Wait     time.Duration
 }
 
-type TicketAskOut struct {
-	TicketRef  string `json:"ticket_ref"`
+type IssueAskOut struct {
+	IssueRef   string `json:"issue_ref"`
 	QuestionID string `json:"question_id"`
 	SID        string `json:"sid"`
 	Answered   bool   `json:"answered"`
 	Answer     string `json:"answer,omitempty"`
 }
 
-type TicketInboxOut struct {
+type IssueInboxOut struct {
 	Open     []store.Question `json:"open"`
 	Answered []store.Question `json:"answered"`
 }
 
-type TicketSchemaProject struct {
+type IssueSchemaProject struct {
 	ID   string `json:"id"`
 	SID  string `json:"sid"`
 	Name string `json:"name"`
 }
 
-type TicketSchemaOut struct {
-	Projects     []TicketSchemaProject `json:"projects"`
-	Statuses     []string              `json:"statuses"`
-	Kinds        []string              `json:"kinds"`
-	Priorities   []string              `json:"priorities"`
-	CommentTypes []string              `json:"comment_types"`
-	SignalKinds  []string              `json:"signal_kinds"`
-	Presence     []PresenceSession     `json:"presence,omitempty"`
+type IssueSchemaOut struct {
+	Projects     []IssueSchemaProject `json:"projects"`
+	Statuses     []string             `json:"statuses"`
+	Kinds        []string             `json:"kinds"`
+	Priorities   []string             `json:"priorities"`
+	CommentTypes []string             `json:"comment_types"`
+	SignalKinds  []string             `json:"signal_kinds"`
+	Presence     []PresenceSession    `json:"presence,omitempty"`
 }
 
-// --- Hub Ticket Bus Methods ---
+// --- Hub Issue Bus Methods ---
 
 // SetSignalsStore replaces the Hub's ephemeral signals store (e.g. with a file-backed signals.db).
 func (h *Hub) SetSignalsStore(st *signals.Store) {
@@ -407,15 +407,15 @@ func (h *Hub) SignalsStore() *signals.Store {
 	return h.signals
 }
 
-func (h *Hub) appendTicketEvent(ctx context.Context, ticketID string, c TicketCaller, kind string, payload any) {
+func (h *Hub) appendIssueEvent(ctx context.Context, issueID string, c IssueCaller, kind string, payload any) {
 	raw := "{}"
 	if payload != nil {
 		if b, err := json.Marshal(payload); err == nil {
 			raw = string(b)
 		}
 	}
-	_, _ = h.store.AppendTicketEvent(ctx, store.TicketEvent{
-		TicketID:    ticketID,
+	_, _ = h.store.AppendIssueEvent(ctx, store.IssueEvent{
+		IssueID:     issueID,
 		Actor:       c.normalized().Actor,
 		SessionID:   c.SessionID,
 		Kind:        kind,
@@ -424,17 +424,17 @@ func (h *Hub) appendTicketEvent(ctx context.Context, ticketID string, c TicketCa
 	})
 }
 
-func (h *Hub) resolveTicketRef(ctx context.Context, ref string) (store.Ticket, error) {
+func (h *Hub) resolveIssueRef(ctx context.Context, ref string) (store.Issue, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		return store.Ticket{}, ticketErrf(ErrCodeInvalid, "pass a ticket ID or reference such as I7QK3M-auth-fix", "ticket id is required")
+		return store.Issue{}, issueErrf(ErrCodeInvalid, "pass an issue ID or reference such as I7QK3M-auth-fix", "issue id is required")
 	}
-	tk, err := h.store.GetTicketByRef(ctx, ref)
+	tk, err := h.store.GetIssueByRef(ctx, ref)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return store.Ticket{}, ticketErrf(ErrCodeNotFound, "use ticket_search to find valid ticket IDs", "ticket %q not found", ref)
+			return store.Issue{}, issueErrf(ErrCodeNotFound, "use issue_search to find valid issue IDs", "issue %q not found", ref)
 		}
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	return tk, nil
 }
@@ -465,14 +465,14 @@ func (h *Hub) resolveProjectRef(ctx context.Context, ref string) (store.Project,
 		if len(projects) > 0 {
 			return projects[0], nil
 		}
-		return store.Project{}, ticketErrf(ErrCodeNotFound, "create a project first", "no projects exist")
+		return store.Project{}, issueErrf(ErrCodeNotFound, "create a project first", "no projects exist")
 	}
 	for _, p := range projects {
 		if p.ID == ref || strings.EqualFold(p.SID, ref) || strings.EqualFold(p.Name, ref) {
 			return p, nil
 		}
 	}
-	return store.Project{}, ticketErrf(ErrCodeNotFound, "call ticket_schema to list valid projects", "project %q not found", ref)
+	return store.Project{}, issueErrf(ErrCodeNotFound, "call issue_schema to list valid projects", "project %q not found", ref)
 }
 
 func (h *Hub) projectNameMap(ctx context.Context) map[string]store.Project {
@@ -485,26 +485,26 @@ func (h *Hub) projectNameMap(ctx context.Context) map[string]store.Project {
 }
 
 func isClosedStatus(s string) bool {
-	return s == store.TicketStatusDone || s == store.TicketStatusCanceled || s == store.TicketStatusFailed
+	return s == store.IssueStatusDone || s == store.IssueStatusCanceled || s == store.IssueStatusFailed
 }
 
-func isTicketBlocked(tk store.Ticket, edges []store.TicketEdge, byID map[string]store.Ticket, proj map[string]store.Project) bool {
+func isIssueBlocked(tk store.Issue, edges []store.IssueEdge, byID map[string]store.Issue, proj map[string]store.Project) bool {
 	optChain := false
 	if p, ok := proj[tk.ProjectID]; ok && p.Autonomy.OptimisticChaining != nil && *p.Autonomy.OptimisticChaining {
 		optChain = true
 	}
 	for _, e := range edges {
-		if e.TicketID != tk.ID {
+		if e.IssueID != tk.ID {
 			continue
 		}
 		blk, ok := byID[e.BlockedByID]
 		if !ok {
 			continue
 		}
-		if blk.Status == store.TicketStatusDone {
+		if blk.Status == store.IssueStatusDone {
 			continue
 		}
-		if optChain && blk.Status == store.TicketStatusReview {
+		if optChain && blk.Status == store.IssueStatusReview {
 			continue
 		}
 		return true
@@ -525,13 +525,13 @@ func acceptanceProgress(items []store.AcceptanceItem) string {
 	return fmt.Sprintf("%d/%d", done, len(items))
 }
 
-func summarizeTicket(tk store.Ticket, projName string, blocked bool) TicketSummary {
-	return TicketSummary{
+func summarizeIssue(tk store.Issue, projName string, blocked bool) IssueSummary {
+	return IssueSummary{
 		ID:         tk.ID,
 		SID:        tk.SID,
 		Slug:       tk.Slug,
 		ExternalID: tk.ExternalID,
-		Ref:        store.TicketRef(tk),
+		Ref:        store.IssueRef(tk),
 		Project:    projName,
 		Kind:       tk.Kind,
 		Priority:   tk.Priority,
@@ -545,37 +545,37 @@ func summarizeTicket(tk store.Ticket, projName string, blocked bool) TicketSumma
 	}
 }
 
-func (h *Hub) buildTicketDetail(ctx context.Context, tk store.Ticket, include []string) (*TicketDetail, error) {
+func (h *Hub) buildIssueDetail(ctx context.Context, tk store.Issue, include []string) (*IssueDetail, error) {
 	projs := h.projectNameMap(ctx)
 	projName := tk.ProjectID
 	if p, ok := projs[tk.ProjectID]; ok {
 		projName = p.Name
 	}
 
-	edges, _ := h.store.ListTicketEdges(ctx, tk.ID)
-	blockingEdges, _ := h.store.ListTicketBlocking(ctx, tk.ID)
-	children, _ := h.store.ListTickets(ctx, store.TicketFilter{ParentID: tk.ID})
+	edges, _ := h.store.ListIssueEdges(ctx, tk.ID)
+	blockingEdges, _ := h.store.ListIssueBlocking(ctx, tk.ID)
+	children, _ := h.store.ListIssues(ctx, store.IssueFilter{ParentID: tk.ID})
 
-	byID := map[string]store.Ticket{tk.ID: tk}
-	var blockedByRefs []TicketRefInfo
+	byID := map[string]store.Issue{tk.ID: tk}
+	var blockedByRefs []IssueRefInfo
 	var upstream []UpstreamContext
 	for _, e := range edges {
-		blk, err := h.store.GetTicket(ctx, e.BlockedByID)
+		blk, err := h.store.GetIssue(ctx, e.BlockedByID)
 		if err != nil {
 			continue
 		}
 		byID[blk.ID] = blk
-		blockedByRefs = append(blockedByRefs, TicketRefInfo{
-			ID: blk.ID, SID: blk.SID, Ref: store.TicketRef(blk), Title: blk.Title, Status: blk.Status, Kind: blk.Kind,
+		blockedByRefs = append(blockedByRefs, IssueRefInfo{
+			ID: blk.ID, SID: blk.SID, Ref: store.IssueRef(blk), Title: blk.Title, Status: blk.Status, Kind: blk.Kind,
 		})
 		// Automatic upstream context propagation: surface resolution + pinned decisions from done/review blockers.
-		if blk.Status == store.TicketStatusDone || blk.Status == store.TicketStatusReview {
+		if blk.Status == store.IssueStatusDone || blk.Status == store.IssueStatusReview {
 			uc := UpstreamContext{
-				Ref:    store.TicketRef(blk),
+				Ref:    store.IssueRef(blk),
 				Title:  blk.Title,
 				Status: blk.Status,
 			}
-			blkComments, _ := h.store.ListTicketComments(ctx, blk.ID)
+			blkComments, _ := h.store.ListIssueComments(ctx, blk.ID)
 			_, decisions, resolution := partitionComments(blkComments)
 			uc.Resolution = resolution
 			uc.Decisions = decisions
@@ -585,38 +585,38 @@ func (h *Hub) buildTicketDetail(ctx context.Context, tk store.Ticket, include []
 		}
 	}
 
-	var blocksRefs []TicketRefInfo
+	var blocksRefs []IssueRefInfo
 	for _, e := range blockingEdges {
-		dep, err := h.store.GetTicket(ctx, e.TicketID)
+		dep, err := h.store.GetIssue(ctx, e.IssueID)
 		if err != nil {
 			continue
 		}
-		blocksRefs = append(blocksRefs, TicketRefInfo{
-			ID: dep.ID, SID: dep.SID, Ref: store.TicketRef(dep), Title: dep.Title, Status: dep.Status, Kind: dep.Kind,
+		blocksRefs = append(blocksRefs, IssueRefInfo{
+			ID: dep.ID, SID: dep.SID, Ref: store.IssueRef(dep), Title: dep.Title, Status: dep.Status, Kind: dep.Kind,
 		})
 	}
 
-	var parentRef *TicketRefInfo
+	var parentRef *IssueRefInfo
 	if tk.ParentID != "" {
-		if p, err := h.store.GetTicket(ctx, tk.ParentID); err == nil {
-			parentRef = &TicketRefInfo{
-				ID: p.ID, SID: p.SID, Ref: store.TicketRef(p), Title: p.Title, Status: p.Status, Kind: p.Kind,
+		if p, err := h.store.GetIssue(ctx, tk.ParentID); err == nil {
+			parentRef = &IssueRefInfo{
+				ID: p.ID, SID: p.SID, Ref: store.IssueRef(p), Title: p.Title, Status: p.Status, Kind: p.Kind,
 			}
 		}
 	}
 
-	var childRefs []TicketRefInfo
+	var childRefs []IssueRefInfo
 	for _, ch := range children {
-		childRefs = append(childRefs, TicketRefInfo{
-			ID: ch.ID, SID: ch.SID, Ref: store.TicketRef(ch), Title: ch.Title, Status: ch.Status, Kind: ch.Kind,
+		childRefs = append(childRefs, IssueRefInfo{
+			ID: ch.ID, SID: ch.SID, Ref: store.IssueRef(ch), Title: ch.Title, Status: ch.Status, Kind: ch.Kind,
 		})
 	}
 
-	comments, _ := h.store.ListTicketComments(ctx, tk.ID)
+	comments, _ := h.store.ListIssueComments(ctx, tk.ID)
 	openQ, decisions, _ := partitionComments(comments)
 
 	// Recent non-decision comments (last 5).
-	var recent []store.TicketComment
+	var recent []store.IssueComment
 	for _, cm := range comments {
 		if cm.Kind == store.CommentKindDecision {
 			continue
@@ -627,10 +627,10 @@ func (h *Hub) buildTicketDetail(ctx context.Context, tk store.Ticket, include []
 		recent = recent[len(recent)-5:]
 	}
 
-	blocked := isTicketBlocked(tk, edges, byID, projs)
-	d := &TicketDetail{
-		TicketSummary: summarizeTicket(tk, projName, blocked),
-		Ticket:        tk,
+	blocked := isIssueBlocked(tk, edges, byID, projs)
+	d := &IssueDetail{
+		IssueSummary:  summarizeIssue(tk, projName, blocked),
+		Issue:         tk,
 		Parent:        parentRef,
 		BlockedBy:     blockedByRefs,
 		Blocks:        blocksRefs,
@@ -648,8 +648,8 @@ func (h *Hub) buildTicketDetail(ctx context.Context, tk store.Ticket, include []
 }
 
 // partitionComments extracts active open questions, non-superseded pinned decisions,
-// and the latest resolution body from a ticket's comment stream.
-func partitionComments(comments []store.TicketComment) (openQ []store.TicketComment, decisions []store.TicketComment, resolution string) {
+// and the latest resolution body from an issue's comment stream.
+func partitionComments(comments []store.IssueComment) (openQ []store.IssueComment, decisions []store.IssueComment, resolution string) {
 	superseded := map[string]bool{}
 	for _, c := range comments {
 		if c.Supersedes != "" {
@@ -672,25 +672,25 @@ func partitionComments(comments []store.TicketComment) (openQ []store.TicketComm
 	return openQ, decisions, resolution
 }
 
-// TicketGet returns full details, relations, upstream blocker context, and a comment digest.
-func (h *Hub) TicketGet(ctx context.Context, c TicketCaller, in TicketGetIn) (*TicketDetail, error) {
-	tk, err := h.resolveTicketRef(ctx, in.ID)
+// IssueGet returns full details, relations, upstream blocker context, and a comment digest.
+func (h *Hub) IssueGet(ctx context.Context, c IssueCaller, in IssueGetIn) (*IssueDetail, error) {
+	tk, err := h.resolveIssueRef(ctx, in.ID)
 	if err != nil {
 		return nil, err
 	}
 	if err := c.checkProject(tk.ProjectID); err != nil {
 		return nil, err
 	}
-	return h.buildTicketDetail(ctx, tk, in.Include)
+	return h.buildIssueDetail(ctx, tk, in.Include)
 }
 
-// TicketNext finds the highest-priority ready, unblocked, unleased non-container ticket
+// IssueNext finds the highest-priority ready, unblocked, unleased non-container issue
 // matching the filters and atomically claims it (unless Claim is explicitly false).
-func (h *Hub) TicketNext(ctx context.Context, c TicketCaller, in TicketNextIn) (*TicketNextOut, error) {
+func (h *Hub) IssueNext(ctx context.Context, c IssueCaller, in IssueNextIn) (*IssueNextOut, error) {
 	c = c.normalized()
 	shouldClaim := in.Claim == nil || *in.Claim
-	if shouldClaim && c.ScopedTicketID != "" && !c.IsOperator {
-		return nil, ticketErrf(ErrCodeForbidden, "this managed session already holds its leased ticket; use ticket_get instead", "managed sessions cannot claim additional tickets")
+	if shouldClaim && c.ScopedIssueID != "" && !c.IsOperator {
+		return nil, issueErrf(ErrCodeForbidden, "this managed session already holds its leased issue; use issue_get instead", "managed sessions cannot claim additional issues")
 	}
 
 	var projFilter string
@@ -707,7 +707,7 @@ func (h *Hub) TicketNext(ctx context.Context, c TicketCaller, in TicketNextIn) (
 
 	var withinID string
 	if strings.TrimSpace(in.Within) != "" {
-		anc, err := h.resolveTicketRef(ctx, in.Within)
+		anc, err := h.resolveIssueRef(ctx, in.Within)
 		if err != nil {
 			return nil, err
 		}
@@ -717,12 +717,12 @@ func (h *Hub) TicketNext(ctx context.Context, c TicketCaller, in TicketNextIn) (
 		withinID = anc.ID
 	}
 
-	all, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: projFilter})
+	all, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projFilter})
 	if err != nil {
 		return nil, err
 	}
 	projs := h.projectNameMap(ctx)
-	byID := make(map[string]store.Ticket, len(all))
+	byID := make(map[string]store.Issue, len(all))
 	for _, tk := range all {
 		byID[tk.ID] = tk
 	}
@@ -733,9 +733,9 @@ func (h *Hub) TicketNext(ctx context.Context, c TicketCaller, in TicketNextIn) (
 		descendants = collectDescendants(withinID, all)
 	}
 
-	parsed := parseTicketQuery(in.Query)
+	parsed := parseIssueQuery(in.Query)
 
-	var candidates []store.Ticket
+	var candidates []store.Issue
 	for _, tk := range all {
 		if err := c.checkProject(tk.ProjectID); err != nil {
 			continue
@@ -743,16 +743,16 @@ func (h *Hub) TicketNext(ctx context.Context, c TicketCaller, in TicketNextIn) (
 		if store.IsContainerKind(tk.Kind) {
 			continue
 		}
-		if tk.Status != store.TicketStatusReady || tk.Lease != nil {
+		if tk.Status != store.IssueStatusReady || tk.Lease != nil {
 			continue
 		}
 		if withinID != "" && !descendants[tk.ID] {
 			continue
 		}
-		if isTicketBlocked(tk, allEdges, byID, projs) {
+		if isIssueBlocked(tk, allEdges, byID, projs) {
 			continue
 		}
-		if !matchesTicketQuery(tk, parsed, false, byID, projs) {
+		if !matchesIssueQuery(tk, parsed, false, byID, projs) {
 			continue
 		}
 		candidates = append(candidates, tk)
@@ -766,61 +766,61 @@ func (h *Hub) TicketNext(ctx context.Context, c TicketCaller, in TicketNextIn) (
 	})
 
 	if len(candidates) == 0 {
-		return nil, ticketErrf(ErrCodeNoCandidates, "try broadening filters, checking ticket_search is:blocked, or filing new work with ticket_create", "no ready, unblocked, unclaimed tickets match")
+		return nil, issueErrf(ErrCodeNoCandidates, "try broadening filters, checking issue_search is:blocked, or filing new work with issue_create", "no ready, unblocked, unclaimed issues match")
 	}
 
 	if !shouldClaim {
-		det, err := h.buildTicketDetail(ctx, candidates[0], nil)
+		det, err := h.buildIssueDetail(ctx, candidates[0], nil)
 		if err != nil {
 			return nil, err
 		}
-		return &TicketNextOut{Claimed: false, Ticket: det}, nil
+		return &IssueNextOut{Claimed: false, Issue: det}, nil
 	}
 
 	for _, cand := range candidates {
-		claimed, ok, err := h.store.ClaimTicketExternal(ctx, cand.ID, c.Actor, c.SessionID, false, time.Now().UTC(), store.DefaultExternalTicketLeaseTTL)
+		claimed, ok, err := h.store.ClaimIssueExternal(ctx, cand.ID, c.Actor, c.SessionID, false, time.Now().UTC(), store.DefaultExternalIssueLeaseTTL)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
 			continue
 		}
-		h.appendTicketEvent(ctx, claimed.ID, c, store.TicketEventClaimed, map[string]any{
+		h.appendIssueEvent(ctx, claimed.ID, c, store.IssueEventClaimed, map[string]any{
 			"holder_type": store.LeaseHolderExternal,
 			"actor":       c.Actor,
 			"session_id":  c.SessionID,
 		})
-		h.broadcastFleetUpdate("ticket", claimed)
-		det, err := h.buildTicketDetail(ctx, claimed, nil)
+		h.broadcastFleetUpdate("issue", claimed)
+		det, err := h.buildIssueDetail(ctx, claimed, nil)
 		if err != nil {
 			return nil, err
 		}
-		return &TicketNextOut{Claimed: true, Ticket: det}, nil
+		return &IssueNextOut{Claimed: true, Issue: det}, nil
 	}
 
-	return nil, ticketErrf(ErrCodeClaimLost, "call ticket_next again to claim another ready ticket", "all matching candidates were claimed concurrently")
+	return nil, issueErrf(ErrCodeClaimLost, "call issue_next again to claim another ready issue", "all matching candidates were claimed concurrently")
 }
 
-// TicketSearch queries tickets with the shared ka-style filter language.
-func (h *Hub) TicketSearch(ctx context.Context, c TicketCaller, in TicketSearchIn) (*TicketSearchOut, error) {
-	all, err := h.store.ListTickets(ctx, store.TicketFilter{})
+// IssueSearch queries issues with the shared ka-style filter language.
+func (h *Hub) IssueSearch(ctx context.Context, c IssueCaller, in IssueSearchIn) (*IssueSearchOut, error) {
+	all, err := h.store.ListIssues(ctx, store.IssueFilter{})
 	if err != nil {
 		return nil, err
 	}
 	projs := h.projectNameMap(ctx)
-	byID := make(map[string]store.Ticket, len(all))
+	byID := make(map[string]store.Issue, len(all))
 	for _, tk := range all {
 		byID[tk.ID] = tk
 	}
 	allEdges := h.loadEdgesByProjects(ctx, projs, "")
-	parsed := parseTicketQuery(in.Query)
+	parsed := parseIssueQuery(in.Query)
 
-	// Default to open tickets unless the query explicitly names status: or is:closed/all.
+	// Default to open issues unless the query explicitly names status: or is:closed/all.
 	includeClosed := parsed.explicitStatus || parsed.wantClosed
 
 	type hit struct {
-		tk      store.Ticket
-		summary TicketSummary
+		tk      store.Issue
+		summary IssueSummary
 	}
 	var hits []hit
 	for _, tk := range all {
@@ -830,15 +830,15 @@ func (h *Hub) TicketSearch(ctx context.Context, c TicketCaller, in TicketSearchI
 		if !includeClosed && isClosedStatus(tk.Status) {
 			continue
 		}
-		blocked := isTicketBlocked(tk, allEdges, byID, projs)
-		if !matchesTicketQuery(tk, parsed, blocked, byID, projs) {
+		blocked := isIssueBlocked(tk, allEdges, byID, projs)
+		if !matchesIssueQuery(tk, parsed, blocked, byID, projs) {
 			continue
 		}
 		projName := tk.ProjectID
 		if p, ok := projs[tk.ProjectID]; ok {
 			projName = p.Name
 		}
-		hits = append(hits, hit{tk: tk, summary: summarizeTicket(tk, projName, blocked)})
+		hits = append(hits, hit{tk: tk, summary: summarizeIssue(tk, projName, blocked)})
 	}
 
 	sortKeys := in.Sort
@@ -849,7 +849,7 @@ func (h *Hub) TicketSearch(ctx context.Context, c TicketCaller, in TicketSearchI
 		for _, k := range sortKeys {
 			desc := strings.HasPrefix(k, "-")
 			field := strings.TrimPrefix(k, "-")
-			cmp := compareTickets(hits[i].tk, hits[j].tk, field)
+			cmp := compareIssues(hits[i].tk, hits[j].tk, field)
 			if cmp != 0 {
 				if desc {
 					return cmp > 0
@@ -868,21 +868,21 @@ func (h *Hub) TicketSearch(ctx context.Context, c TicketCaller, in TicketSearchI
 	if len(hits) > limit {
 		hits = hits[:limit]
 	}
-	out := make([]TicketSummary, len(hits))
+	out := make([]IssueSummary, len(hits))
 	for i, h := range hits {
 		out[i] = h.summary
 	}
-	return &TicketSearchOut{Tickets: out, Total: total}, nil
+	return &IssueSearchOut{Issues: out, Total: total}, nil
 }
 
-// TicketTree builds an initiative/epic hierarchy tree with computed progress rollups.
-func (h *Hub) TicketTree(ctx context.Context, c TicketCaller, in TicketTreeIn) (*TicketTreeOut, error) {
+// IssueTree builds an initiative/epic hierarchy tree with computed progress rollups.
+func (h *Hub) IssueTree(ctx context.Context, c IssueCaller, in IssueTreeIn) (*IssueTreeOut, error) {
 	projs := h.projectNameMap(ctx)
 	var projID string
 	var rootID string
 
 	if strings.TrimSpace(in.ID) != "" {
-		root, err := h.resolveTicketRef(ctx, in.ID)
+		root, err := h.resolveIssueRef(ctx, in.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -902,12 +902,12 @@ func (h *Hub) TicketTree(ctx context.Context, c TicketCaller, in TicketTreeIn) (
 		projID = p.ID
 	}
 
-	all, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: projID})
+	all, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projID})
 	if err != nil {
 		return nil, err
 	}
-	byID := make(map[string]store.Ticket, len(all))
-	childrenByParent := make(map[string][]store.Ticket)
+	byID := make(map[string]store.Issue, len(all))
+	childrenByParent := make(map[string][]store.Issue)
 	for _, tk := range all {
 		if err := c.checkProject(tk.ProjectID); err != nil {
 			continue
@@ -917,16 +917,16 @@ func (h *Hub) TicketTree(ctx context.Context, c TicketCaller, in TicketTreeIn) (
 	}
 	allEdges := h.loadEdgesByProjects(ctx, projs, projID)
 
-	var build func(tk store.Ticket, depth int) TicketTreeNode
-	build = func(tk store.Ticket, depth int) TicketTreeNode {
+	var build func(tk store.Issue, depth int) IssueTreeNode
+	build = func(tk store.Issue, depth int) IssueTreeNode {
 		projName := tk.ProjectID
 		if p, ok := projs[tk.ProjectID]; ok {
 			projName = p.Name
 		}
-		blocked := isTicketBlocked(tk, allEdges, byID, projs)
-		node := TicketTreeNode{Summary: summarizeTicket(tk, projName, blocked)}
+		blocked := isIssueBlocked(tk, allEdges, byID, projs)
+		node := IssueTreeNode{Summary: summarizeIssue(tk, projName, blocked)}
 		if store.IsContainerKind(tk.Kind) {
-			if r, err := h.store.GetTicketRollup(ctx, tk.ID); err == nil {
+			if r, err := h.store.GetIssueRollup(ctx, tk.ID); err == nil {
 				node.Rollup = &r
 			}
 		}
@@ -949,7 +949,7 @@ func (h *Hub) TicketTree(ctx context.Context, c TicketCaller, in TicketTreeIn) (
 		return node
 	}
 
-	var roots []TicketTreeNode
+	var roots []IssueTreeNode
 	if rootID != "" {
 		roots = append(roots, build(byID[rootID], 0))
 	} else {
@@ -965,16 +965,16 @@ func (h *Hub) TicketTree(ctx context.Context, c TicketCaller, in TicketTreeIn) (
 			roots = append(roots, build(tk, 0))
 		}
 	}
-	return &TicketTreeOut{Roots: roots}, nil
+	return &IssueTreeOut{Roots: roots}, nil
 }
 
-// TicketCreate batch-creates tickets and records audit events.
-func (h *Hub) TicketCreate(ctx context.Context, c TicketCaller, items []TicketCreateItem) ([]store.Ticket, error) {
+// IssueCreate batch-creates issues and records audit events.
+func (h *Hub) IssueCreate(ctx context.Context, c IssueCaller, items []IssueCreateItem) ([]store.Issue, error) {
 	c = c.normalized()
 	if len(items) == 0 {
-		return nil, ticketErrf(ErrCodeInvalid, "pass at least one ticket in tickets[]", "tickets list is empty")
+		return nil, issueErrf(ErrCodeInvalid, "pass at least one issue in issues[]", "issues list is empty")
 	}
-	var created []store.Ticket
+	var created []store.Issue
 	for _, it := range items {
 		proj, err := h.resolveProjectRef(ctx, it.Project)
 		if err != nil {
@@ -985,7 +985,7 @@ func (h *Hub) TicketCreate(ctx context.Context, c TicketCaller, items []TicketCr
 		}
 		var parentID string
 		if strings.TrimSpace(it.Parent) != "" {
-			par, err := h.resolveTicketRef(ctx, it.Parent)
+			par, err := h.resolveIssueRef(ctx, it.Parent)
 			if err != nil {
 				return created, err
 			}
@@ -1013,9 +1013,9 @@ func (h *Hub) TicketCreate(ctx context.Context, c TicketCaller, items []TicketCr
 		}
 		status := strings.TrimSpace(it.Status)
 		if status == "" {
-			status = store.TicketStatusReady
+			status = store.IssueStatusReady
 		}
-		tk, err := h.store.CreateTicket(ctx, store.Ticket{
+		tk, err := h.store.CreateIssue(ctx, store.Issue{
 			ProjectID:  proj.ID,
 			ParentID:   parentID,
 			Kind:       it.Kind,
@@ -1030,35 +1030,35 @@ func (h *Hub) TicketCreate(ctx context.Context, c TicketCaller, items []TicketCr
 			Assignee:   it.Assignee,
 		})
 		if err != nil {
-			return created, asTicketError(err)
+			return created, asIssueError(err)
 		}
 		for _, blkRef := range it.BlockedBy {
-			blk, err := h.resolveTicketRef(ctx, blkRef)
+			blk, err := h.resolveIssueRef(ctx, blkRef)
 			if err != nil {
 				return created, err
 			}
-			if err := h.store.AddTicketEdge(ctx, tk.ID, blk.ID); err != nil {
-				return created, asTicketError(err)
+			if err := h.store.AddIssueEdge(ctx, tk.ID, blk.ID); err != nil {
+				return created, asIssueError(err)
 			}
 		}
-		h.appendTicketEvent(ctx, tk.ID, c, store.TicketEventCreated, map[string]any{
+		h.appendIssueEvent(ctx, tk.ID, c, store.IssueEventCreated, map[string]any{
 			"title": tk.Title, "kind": tk.Kind, "status": tk.Status, "priority": tk.Priority,
 		})
-		h.broadcastFleetUpdate("ticket", tk)
+		h.broadcastFleetUpdate("issue", tk)
 		created = append(created, tk)
 	}
 	return created, nil
 }
 
-// TicketUpdate batch-patches ticket fields, list ops, and body.
-func (h *Hub) TicketUpdate(ctx context.Context, c TicketCaller, updates []TicketUpdateItem) ([]store.Ticket, error) {
+// IssueUpdate batch-patches issue fields, list ops, and body.
+func (h *Hub) IssueUpdate(ctx context.Context, c IssueCaller, updates []IssueUpdateItem) ([]store.Issue, error) {
 	c = c.normalized()
 	if len(updates) == 0 {
-		return nil, ticketErrf(ErrCodeInvalid, "pass at least one update in updates[]", "updates list is empty")
+		return nil, issueErrf(ErrCodeInvalid, "pass at least one update in updates[]", "updates list is empty")
 	}
-	var results []store.Ticket
+	var results []store.Issue
 	for _, u := range updates {
-		tk, err := h.resolveTicketRef(ctx, u.ID)
+		tk, err := h.resolveIssueRef(ctx, u.ID)
 		if err != nil {
 			return results, err
 		}
@@ -1078,7 +1078,7 @@ func (h *Hub) TicketUpdate(ctx context.Context, c TicketCaller, updates []Ticket
 				tk.Title = strVal
 			case "slug":
 				if strings.TrimSpace(strVal) == "" {
-					return results, ticketErrf(ErrCodeInvalid, "provide a non-empty slug (1-4 lowercase words, max 24 chars)", "slug is required and cannot be empty")
+					return results, issueErrf(ErrCodeInvalid, "provide a non-empty slug (1-4 lowercase words, max 24 chars)", "slug is required and cannot be empty")
 				}
 				tk.Slug = strVal
 			case "external_id":
@@ -1093,16 +1093,16 @@ func (h *Hub) TicketUpdate(ctx context.Context, c TicketCaller, updates []Ticket
 				if strVal == "" {
 					tk.ParentID = ""
 				} else {
-					par, err := h.resolveTicketRef(ctx, strVal)
+					par, err := h.resolveIssueRef(ctx, strVal)
 					if err != nil {
 						return results, err
 					}
 					tk.ParentID = par.ID
 				}
 			case "status":
-				return results, ticketErrf(ErrCodeInvalid, "use ticket_transition to change status", "status cannot be changed with ticket_update")
+				return results, issueErrf(ErrCodeInvalid, "use issue_transition to change status", "status cannot be changed with issue_update")
 			default:
-				return results, ticketErrf(ErrCodeInvalid, "supported fields: title, slug, external_id, priority, kind, assignee, parent", "unknown field %q", k)
+				return results, issueErrf(ErrCodeInvalid, "supported fields: title, slug, external_id, priority, kind, assignee, parent", "unknown field %q", k)
 			}
 		}
 		if u.Body != nil {
@@ -1121,12 +1121,12 @@ func (h *Hub) TicketUpdate(ctx context.Context, c TicketCaller, updates []Ticket
 				}
 			}
 			for _, blkRef := range u.Add.BlockedBy {
-				blk, err := h.resolveTicketRef(ctx, blkRef)
+				blk, err := h.resolveIssueRef(ctx, blkRef)
 				if err != nil {
 					return results, err
 				}
-				if err := h.store.AddTicketEdge(ctx, tk.ID, blk.ID); err != nil {
-					return results, asTicketError(err)
+				if err := h.store.AddIssueEdge(ctx, tk.ID, blk.ID); err != nil {
+					return results, asIssueError(err)
 				}
 			}
 		}
@@ -1150,178 +1150,178 @@ func (h *Hub) TicketUpdate(ctx context.Context, c TicketCaller, updates []Ticket
 				tk.Acceptance = kept
 			}
 			for _, blkRef := range u.Remove.BlockedBy {
-				blk, err := h.resolveTicketRef(ctx, blkRef)
+				blk, err := h.resolveIssueRef(ctx, blkRef)
 				if err != nil {
 					return results, err
 				}
-				_ = h.store.RemoveTicketEdge(ctx, tk.ID, blk.ID)
+				_ = h.store.RemoveIssueEdge(ctx, tk.ID, blk.ID)
 			}
 		}
-		updated, err := h.store.UpdateTicket(ctx, tk)
+		updated, err := h.store.UpdateIssue(ctx, tk)
 		if err != nil {
-			return results, asTicketError(err)
+			return results, asIssueError(err)
 		}
-		h.appendTicketEvent(ctx, updated.ID, c, store.TicketEventUpdated, map[string]any{"fields": u.Set})
-		h.broadcastFleetUpdate("ticket", updated)
+		h.appendIssueEvent(ctx, updated.ID, c, store.IssueEventUpdated, map[string]any{"fields": u.Set})
+		h.broadcastFleetUpdate("issue", updated)
 		results = append(results, updated)
 	}
 	return results, nil
 }
 
-// TicketClaim atomically claims a specific ticket for an external agent.
-func (h *Hub) TicketClaim(ctx context.Context, c TicketCaller, id string) (store.Ticket, error) {
+// IssueClaim atomically claims a specific issue for an external agent.
+func (h *Hub) IssueClaim(ctx context.Context, c IssueCaller, id string) (store.Issue, error) {
 	c = c.normalized()
-	if c.ScopedTicketID != "" && !c.IsOperator {
-		return store.Ticket{}, ticketErrf(ErrCodeForbidden, "managed sessions already hold their leased ticket", "managed sessions cannot claim another ticket")
+	if c.ScopedIssueID != "" && !c.IsOperator {
+		return store.Issue{}, issueErrf(ErrCodeForbidden, "managed sessions already hold their leased issue", "managed sessions cannot claim another issue")
 	}
-	tk, err := h.resolveTicketRef(ctx, id)
+	tk, err := h.resolveIssueRef(ctx, id)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if err := c.checkProject(tk.ProjectID); err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if store.IsContainerKind(tk.Kind) {
-		return store.Ticket{}, ticketErrf(ErrCodeInvalid, "claim a child ticket instead, or call ticket_next within="+store.TicketRef(tk), "cannot claim container %s (%s)", store.TicketRef(tk), tk.Kind)
+		return store.Issue{}, issueErrf(ErrCodeInvalid, "claim a child issue instead, or call issue_next within="+store.IssueRef(tk), "cannot claim container %s (%s)", store.IssueRef(tk), tk.Kind)
 	}
-	claimed, ok, err := h.store.ClaimTicketExternal(ctx, tk.ID, c.Actor, c.SessionID, true, time.Now().UTC(), store.DefaultExternalTicketLeaseTTL)
+	claimed, ok, err := h.store.ClaimIssueExternal(ctx, tk.ID, c.Actor, c.SessionID, true, time.Now().UTC(), store.DefaultExternalIssueLeaseTTL)
 	if err != nil {
-		return store.Ticket{}, asTicketError(err)
+		return store.Issue{}, asIssueError(err)
 	}
 	if !ok {
-		cur, _ := h.store.GetTicket(ctx, tk.ID)
+		cur, _ := h.store.GetIssue(ctx, tk.ID)
 		if cur.Lease != nil {
 			holder := cur.Lease.Actor
 			if holder == "" {
 				holder = cur.Lease.WorkerID
 			}
-			return store.Ticket{}, ticketErrf(ErrCodeClaimLost, "pick another ticket with ticket_next", "%s is already claimed by %s", store.TicketRef(cur), holder).with("holder", holder)
+			return store.Issue{}, issueErrf(ErrCodeClaimLost, "pick another issue with issue_next", "%s is already claimed by %s", store.IssueRef(cur), holder).with("holder", holder)
 		}
-		return store.Ticket{}, ticketErrf(ErrCodeClaimLost, "ensure ticket is ready/backlog and all blocked_by dependencies are done", "%s cannot be claimed in status %s", store.TicketRef(cur), cur.Status)
+		return store.Issue{}, issueErrf(ErrCodeClaimLost, "ensure issue is ready/backlog and all blocked_by dependencies are done", "%s cannot be claimed in status %s", store.IssueRef(cur), cur.Status)
 	}
-	h.appendTicketEvent(ctx, claimed.ID, c, store.TicketEventClaimed, map[string]any{
+	h.appendIssueEvent(ctx, claimed.ID, c, store.IssueEventClaimed, map[string]any{
 		"holder_type": store.LeaseHolderExternal,
 		"actor":       c.Actor,
 		"session_id":  c.SessionID,
 	})
-	h.broadcastFleetUpdate("ticket", claimed)
+	h.broadcastFleetUpdate("issue", claimed)
 	return claimed, nil
 }
 
-// TicketRelease releases a held lease and returns the ticket to nextStatus (default ready).
-func (h *Hub) TicketRelease(ctx context.Context, c TicketCaller, id, nextStatus string) (store.Ticket, error) {
+// IssueRelease releases a held lease and returns the issue to nextStatus (default ready).
+func (h *Hub) IssueRelease(ctx context.Context, c IssueCaller, id, nextStatus string) (store.Issue, error) {
 	c = c.normalized()
-	tk, err := h.resolveTicketRef(ctx, id)
+	tk, err := h.resolveIssueRef(ctx, id)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if err := c.checkProject(tk.ProjectID); err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if err := c.checkWriteScope(tk.ID); err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if tk.Lease != nil && !c.IsOperator {
-		if tk.Lease.HolderType == store.LeaseHolderFleet && c.ScopedTicketID != tk.ID {
-			return store.Ticket{}, ticketErrf(ErrCodeNotYourClaim, "only the fleet worker or an operator can release a fleet lease", "%s is leased by fleet worker %s", store.TicketRef(tk), tk.Lease.WorkerID)
+		if tk.Lease.HolderType == store.LeaseHolderFleet && c.ScopedIssueID != tk.ID {
+			return store.Issue{}, issueErrf(ErrCodeNotYourClaim, "only the fleet worker or an operator can release a fleet lease", "%s is leased by fleet worker %s", store.IssueRef(tk), tk.Lease.WorkerID)
 		}
 		if tk.Lease.HolderType == store.LeaseHolderExternal && tk.Lease.SessionID != "" && c.SessionID != "" && tk.Lease.SessionID != c.SessionID && !strings.EqualFold(tk.Lease.Actor, c.Actor) {
-			return store.Ticket{}, ticketErrf(ErrCodeNotYourClaim, "only the claim holder can release this ticket", "%s is claimed by %s", store.TicketRef(tk), tk.Lease.Actor)
+			return store.Issue{}, issueErrf(ErrCodeNotYourClaim, "only the claim holder can release this issue", "%s is claimed by %s", store.IssueRef(tk), tk.Lease.Actor)
 		}
 	}
 	if strings.TrimSpace(nextStatus) == "" {
-		nextStatus = store.TicketStatusReady
+		nextStatus = store.IssueStatusReady
 	}
-	released, _, err := h.store.ReleaseTicket(ctx, tk.ID, nextStatus)
+	released, _, err := h.store.ReleaseIssue(ctx, tk.ID, nextStatus)
 	if err != nil {
-		return store.Ticket{}, asTicketError(err)
+		return store.Issue{}, asIssueError(err)
 	}
-	h.appendTicketEvent(ctx, released.ID, c, store.TicketEventReleased, map[string]any{"status": released.Status})
-	h.broadcastFleetUpdate("ticket", released)
+	h.appendIssueEvent(ctx, released.ID, c, store.IssueEventReleased, map[string]any{"status": released.Status})
+	h.broadcastFleetUpdate("issue", released)
 	return released, nil
 }
 
-// TicketTransition changes a ticket's status. Closing (done/canceled) requires a summary,
+// IssueTransition changes an issue's status. Closing (done/canceled) requires a summary,
 // recorded as a resolution comment, clears any active lease, and schedules close-time signal reaping.
-func (h *Hub) TicketTransition(ctx context.Context, c TicketCaller, in TicketTransitionIn) (store.Ticket, error) {
+func (h *Hub) IssueTransition(ctx context.Context, c IssueCaller, in IssueTransitionIn) (store.Issue, error) {
 	c = c.normalized()
-	tk, err := h.resolveTicketRef(ctx, in.ID)
+	tk, err := h.resolveIssueRef(ctx, in.ID)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if err := c.checkProject(tk.ProjectID); err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if err := c.checkWriteScope(tk.ID); err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	nextStatus := strings.ToLower(strings.TrimSpace(in.Status))
-	if !store.ValidTicketStatus(nextStatus) {
-		return store.Ticket{}, ticketErrf(ErrCodeInvalid, "valid statuses: "+strings.Join(store.TicketStatuses, ", "), "unknown status %q", in.Status)
+	if !store.ValidIssueStatus(nextStatus) {
+		return store.Issue{}, issueErrf(ErrCodeInvalid, "valid statuses: "+strings.Join(store.IssueStatuses, ", "), "unknown status %q", in.Status)
 	}
 	summary := strings.TrimSpace(in.Summary)
-	if (nextStatus == store.TicketStatusDone || nextStatus == store.TicketStatusCanceled) && summary == "" {
-		return store.Ticket{}, ticketErrf(ErrCodeResolutionRequired, "pass summary describing what changed or why it was canceled", "closing %s to %s requires a summary", store.TicketRef(tk), nextStatus)
+	if (nextStatus == store.IssueStatusDone || nextStatus == store.IssueStatusCanceled) && summary == "" {
+		return store.Issue{}, issueErrf(ErrCodeResolutionRequired, "pass summary describing what changed or why it was canceled", "closing %s to %s requires a summary", store.IssueRef(tk), nextStatus)
 	}
 
 	if summary != "" {
 		kind := store.CommentKindNote
-		if nextStatus == store.TicketStatusDone || nextStatus == store.TicketStatusCanceled {
+		if nextStatus == store.IssueStatusDone || nextStatus == store.IssueStatusCanceled {
 			kind = store.CommentKindResolution
 		}
-		if _, err := h.store.CreateTicketComment(ctx, store.TicketComment{
-			TicketID:  tk.ID,
+		if _, err := h.store.CreateIssueComment(ctx, store.IssueComment{
+			IssueID:   tk.ID,
 			Kind:      kind,
 			Author:    c.Actor,
 			SessionID: c.SessionID,
 			Body:      summary,
 			CreatedAt: time.Now().UTC(),
 		}); err != nil {
-			return store.Ticket{}, asTicketError(err)
+			return store.Issue{}, asIssueError(err)
 		}
 	}
 
 	prior := tk.Status
-	var updated store.Ticket
-	if isClosedStatus(nextStatus) || nextStatus == store.TicketStatusReady || nextStatus == store.TicketStatusBacklog || nextStatus == store.TicketStatusReview {
-		updated, _, err = h.store.ReleaseTicket(ctx, tk.ID, nextStatus)
+	var updated store.Issue
+	if isClosedStatus(nextStatus) || nextStatus == store.IssueStatusReady || nextStatus == store.IssueStatusBacklog || nextStatus == store.IssueStatusReview {
+		updated, _, err = h.store.ReleaseIssue(ctx, tk.ID, nextStatus)
 	} else {
 		tk.Status = nextStatus
-		updated, err = h.store.UpdateTicket(ctx, tk)
+		updated, err = h.store.UpdateIssue(ctx, tk)
 	}
 	if err != nil {
-		return store.Ticket{}, asTicketError(err)
+		return store.Issue{}, asIssueError(err)
 	}
 
-	h.appendTicketEvent(ctx, updated.ID, c, store.TicketEventTransitioned, map[string]any{
+	h.appendIssueEvent(ctx, updated.ID, c, store.IssueEventTransitioned, map[string]any{
 		"from": prior, "to": updated.Status, "summary": summary,
 	})
 	if isClosedStatus(updated.Status) && h.SignalsStore() != nil {
 		_ = h.SignalsStore().CloseScope(ctx, updated.SID, signals.DefaultCloseGrace)
 	}
-	h.broadcastFleetUpdate("ticket", updated)
+	h.broadcastFleetUpdate("issue", updated)
 	return updated, nil
 }
 
-// TicketComment posts a typed comment (note, progress, decision, question, answer, resolution).
-func (h *Hub) TicketComment(ctx context.Context, c TicketCaller, in TicketCommentIn) (store.TicketComment, store.Ticket, error) {
+// IssueComment posts a typed comment (note, progress, decision, question, answer, resolution).
+func (h *Hub) IssueComment(ctx context.Context, c IssueCaller, in IssueCommentIn) (store.IssueComment, store.Issue, error) {
 	c = c.normalized()
-	tk, err := h.resolveTicketRef(ctx, in.ID)
+	tk, err := h.resolveIssueRef(ctx, in.ID)
 	if err != nil {
-		return store.TicketComment{}, store.Ticket{}, err
+		return store.IssueComment{}, store.Issue{}, err
 	}
 	if err := c.checkProject(tk.ProjectID); err != nil {
-		return store.TicketComment{}, store.Ticket{}, err
+		return store.IssueComment{}, store.Issue{}, err
 	}
 	if err := c.checkWriteScope(tk.ID); err != nil {
-		return store.TicketComment{}, store.Ticket{}, err
+		return store.IssueComment{}, store.Issue{}, err
 	}
 	kind := strings.ToLower(strings.TrimSpace(in.Type))
 	if kind == "" {
 		kind = store.CommentKindNote
 	}
 	if !store.ValidCommentKind(kind) {
-		return store.TicketComment{}, store.Ticket{}, ticketErrf(ErrCodeInvalid, "valid types: "+strings.Join(store.TicketCommentKinds, ", "), "unknown comment type %q", kind)
+		return store.IssueComment{}, store.Issue{}, issueErrf(ErrCodeInvalid, "valid types: "+strings.Join(store.IssueCommentKinds, ", "), "unknown comment type %q", kind)
 	}
 	if kind == store.CommentKindProgress {
 		key := tk.ID + ":" + c.Actor
@@ -1333,14 +1333,14 @@ func (h *Hub) TicketComment(ctx context.Context, c TicketCaller, in TicketCommen
 		last := h.progressThrottle[key]
 		if !last.IsZero() && now.Sub(last) < 15*time.Second {
 			h.progressMu.Unlock()
-			return store.TicketComment{}, store.Ticket{}, ticketErrf(ErrCodeThrottled, "fold small progress steps together or use signal_send for live coordination", "progress comments on %s are throttled (wait a few seconds)", store.TicketRef(tk))
+			return store.IssueComment{}, store.Issue{}, issueErrf(ErrCodeThrottled, "fold small progress steps together or use signal_send for live coordination", "progress comments on %s are throttled (wait a few seconds)", store.IssueRef(tk))
 		}
 		h.progressThrottle[key] = now
 		h.progressMu.Unlock()
 	}
 
-	created, err := h.store.CreateTicketComment(ctx, store.TicketComment{
-		TicketID:   tk.ID,
+	created, err := h.store.CreateIssueComment(ctx, store.IssueComment{
+		IssueID:    tk.ID,
 		Kind:       kind,
 		Author:     c.Actor,
 		SessionID:  c.SessionID,
@@ -1349,53 +1349,53 @@ func (h *Hub) TicketComment(ctx context.Context, c TicketCaller, in TicketCommen
 		CreatedAt:  time.Now().UTC(),
 	})
 	if err != nil {
-		return store.TicketComment{}, store.Ticket{}, asTicketError(err)
+		return store.IssueComment{}, store.Issue{}, asIssueError(err)
 	}
-	h.appendTicketEvent(ctx, tk.ID, c, store.TicketEventCommented, map[string]any{
+	h.appendIssueEvent(ctx, tk.ID, c, store.IssueEventCommented, map[string]any{
 		"comment_id": created.ID, "kind": created.Kind, "supersedes": created.Supersedes,
 	})
-	h.ticketCommented(ctx, tk.ID)
+	h.issueCommented(ctx, tk.ID)
 	return created, tk, nil
 }
 
-// TicketCheck batch-marks acceptance items done or not done.
-func (h *Hub) TicketCheck(ctx context.Context, c TicketCaller, in TicketCheckIn) (store.Ticket, string, error) {
+// IssueCheck batch-marks acceptance items done or not done.
+func (h *Hub) IssueCheck(ctx context.Context, c IssueCaller, in IssueCheckIn) (store.Issue, string, error) {
 	c = c.normalized()
-	tk, err := h.resolveTicketRef(ctx, in.ID)
+	tk, err := h.resolveIssueRef(ctx, in.ID)
 	if err != nil {
-		return store.Ticket{}, "", err
+		return store.Issue{}, "", err
 	}
 	if err := c.checkProject(tk.ProjectID); err != nil {
-		return store.Ticket{}, "", err
+		return store.Issue{}, "", err
 	}
 	if err := c.checkWriteScope(tk.ID); err != nil {
-		return store.Ticket{}, "", err
+		return store.Issue{}, "", err
 	}
 	if len(in.Items) == 0 {
-		return store.Ticket{}, "", ticketErrf(ErrCodeInvalid, "pass at least one item in items[]", "items is required")
+		return store.Issue{}, "", issueErrf(ErrCodeInvalid, "pass at least one item in items[]", "items is required")
 	}
 	for _, it := range in.Items {
 		idx, err := matchAcceptanceIndex(tk.Acceptance, it.Index, it.Text)
 		if err != nil {
-			return store.Ticket{}, "", ticketErrf(ErrCodeInvalid, "check acceptance indices with ticket_get", "%v", err)
+			return store.Issue{}, "", issueErrf(ErrCodeInvalid, "check acceptance indices with issue_get", "%v", err)
 		}
 		tk.Acceptance[idx].Done = it.Done
 	}
-	updated, err := h.store.UpdateTicket(ctx, tk)
+	updated, err := h.store.UpdateIssue(ctx, tk)
 	if err != nil {
-		return store.Ticket{}, "", asTicketError(err)
+		return store.Issue{}, "", asIssueError(err)
 	}
 	prog := acceptanceProgress(updated.Acceptance)
-	h.appendTicketEvent(ctx, updated.ID, c, store.TicketEventChecked, map[string]any{"progress": prog})
-	h.broadcastFleetUpdate("ticket", updated)
+	h.appendIssueEvent(ctx, updated.ID, c, store.IssueEventChecked, map[string]any{"progress": prog})
+	h.broadcastFleetUpdate("issue", updated)
 	return updated, prog, nil
 }
 
-// TicketAsk files a question on the ticket and routes it into Syre's unified Needs-You
+// IssueAsk files a question on the issue and routes it into Syre's unified Needs-You
 // question queue (desktop + phone), optionally waiting up to in.Wait for an answer.
-func (h *Hub) TicketAsk(ctx context.Context, c TicketCaller, in TicketAskIn) (*TicketAskOut, error) {
+func (h *Hub) IssueAsk(ctx context.Context, c IssueCaller, in IssueAskIn) (*IssueAskOut, error) {
 	c = c.normalized()
-	tk, err := h.resolveTicketRef(ctx, in.ID)
+	tk, err := h.resolveIssueRef(ctx, in.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -1404,7 +1404,7 @@ func (h *Hub) TicketAsk(ctx context.Context, c TicketCaller, in TicketAskIn) (*T
 	}
 	qText := strings.TrimSpace(in.Question)
 	if qText == "" {
-		return nil, ticketErrf(ErrCodeInvalid, "provide the question text", "question is required")
+		return nil, issueErrf(ErrCodeInvalid, "provide the question text", "question is required")
 	}
 	opts := make([]store.QuestionOption, 0, len(in.Options))
 	for i, lbl := range in.Options {
@@ -1420,11 +1420,11 @@ func (h *Hub) TicketAsk(ctx context.Context, c TicketCaller, in TicketAskIn) (*T
 	}
 	ctxText := strings.TrimSpace(in.Context)
 	if ctxText == "" {
-		ctxText = fmt.Sprintf("Ticket %s (%s) — asked by %s", store.TicketRef(tk), tk.Title, c.Actor)
+		ctxText = fmt.Sprintf("Issue %s (%s) — asked by %s", store.IssueRef(tk), tk.Title, c.Actor)
 	}
 
 	created, err := h.store.CreateQuestion(ctx, store.Question{
-		ChatID:    "ticket:" + tk.ID,
+		ChatID:    "issue:" + tk.ID,
 		Agent:     c.Actor,
 		Kind:      qKind,
 		Source:    store.QuestionSourceAskUser,
@@ -1435,8 +1435,8 @@ func (h *Hub) TicketAsk(ctx context.Context, c TicketCaller, in TicketAskIn) (*T
 		Options:   opts,
 		AllowText: true,
 		Refs: []store.QuestionRef{{
-			Kind:     "ticket",
-			Ref:      store.TicketRef(tk),
+			Kind:     "issue",
+			Ref:      store.IssueRef(tk),
 			Title:    tk.Title,
 			Status:   tk.Status,
 			Resolved: true,
@@ -1444,23 +1444,23 @@ func (h *Hub) TicketAsk(ctx context.Context, c TicketCaller, in TicketAskIn) (*T
 		CreatedAt: time.Now().UTC(),
 	})
 	if err != nil {
-		return nil, asTicketError(err)
+		return nil, asIssueError(err)
 	}
-	_, _ = h.store.CreateTicketComment(ctx, store.TicketComment{
-		TicketID:  tk.ID,
+	_, _ = h.store.CreateIssueComment(ctx, store.IssueComment{
+		IssueID:   tk.ID,
 		Kind:      store.CommentKindQuestion,
 		Author:    c.Actor,
 		SessionID: c.SessionID,
 		Body:      qText,
 		CreatedAt: time.Now().UTC(),
 	})
-	h.appendTicketEvent(ctx, tk.ID, c, store.TicketEventAsked, map[string]any{
+	h.appendIssueEvent(ctx, tk.ID, c, store.IssueEventAsked, map[string]any{
 		"question_id": created.ID, "question_sid": created.SID,
 	})
 	h.broadcastFleetUpdate("question", created)
 
-	out := &TicketAskOut{
-		TicketRef:  store.TicketRef(tk),
+	out := &IssueAskOut{
+		IssueRef:   store.IssueRef(tk),
 		QuestionID: created.ID,
 		SID:        created.SID,
 	}
@@ -1495,8 +1495,8 @@ func (h *Hub) TicketAsk(ctx context.Context, c TicketCaller, in TicketAskIn) (*T
 	return out, nil
 }
 
-// TicketInbox lists open and recently answered ticket questions across the caller's allowed projects.
-func (h *Hub) TicketInbox(ctx context.Context, c TicketCaller, since time.Time) (*TicketInboxOut, error) {
+// IssueInbox lists open and recently answered issue questions across the caller's allowed projects.
+func (h *Hub) IssueInbox(ctx context.Context, c IssueCaller, since time.Time) (*IssueInboxOut, error) {
 	openQ, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionOpen, store.QuestionDelegated}, Limit: 50})
 	if err != nil {
 		return nil, err
@@ -1505,30 +1505,30 @@ func (h *Hub) TicketInbox(ctx context.Context, c TicketCaller, since time.Time) 
 	if err != nil {
 		return nil, err
 	}
-	ticketProjectOK := func(q store.Question) bool {
-		if tid, ok := strings.CutPrefix(q.ChatID, "ticket:"); ok && tid != "" {
-			if tk, err := h.store.GetTicket(ctx, tid); err == nil {
+	issueProjectOK := func(q store.Question) bool {
+		if tid, ok := strings.CutPrefix(q.ChatID, "issue:"); ok && tid != "" {
+			if tk, err := h.store.GetIssue(ctx, tid); err == nil {
 				return c.checkProject(tk.ProjectID) == nil
 			}
 		}
 		for _, r := range q.Refs {
-			if r.Kind == "ticket" {
-				if tk, err := h.store.GetTicketByRef(ctx, r.Ref); err == nil {
+			if r.Kind == "issue" {
+				if tk, err := h.store.GetIssueByRef(ctx, r.Ref); err == nil {
 					return c.checkProject(tk.ProjectID) == nil
 				}
 			}
 		}
 		return false
 	}
-	out := &TicketInboxOut{}
+	out := &IssueInboxOut{}
 	for _, q := range openQ {
-		if !ticketProjectOK(q) {
+		if !issueProjectOK(q) {
 			continue
 		}
 		out.Open = append(out.Open, q)
 	}
 	for _, q := range ansQ {
-		if !ticketProjectOK(q) {
+		if !issueProjectOK(q) {
 			continue
 		}
 		if !since.IsZero() && q.Answer != nil && q.Answer.At.Before(since) {
@@ -1539,52 +1539,52 @@ func (h *Hub) TicketInbox(ctx context.Context, c TicketCaller, since time.Time) 
 	return out, nil
 }
 
-// TicketSchema describes the live workspace vocabulary and active agent presence.
-func (h *Hub) TicketSchema(ctx context.Context, c TicketCaller) (*TicketSchemaOut, error) {
+// IssueSchema describes the live workspace vocabulary and active agent presence.
+func (h *Hub) IssueSchema(ctx context.Context, c IssueCaller) (*IssueSchemaOut, error) {
 	projs, err := h.store.ListProjects(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := &TicketSchemaOut{
-		Statuses:     store.TicketStatuses,
-		Kinds:        store.TicketKinds,
-		Priorities:   store.TicketPriorities,
-		CommentTypes: store.TicketCommentKinds,
+	out := &IssueSchemaOut{
+		Statuses:     store.IssueStatuses,
+		Kinds:        store.IssueKinds,
+		Priorities:   store.IssuePriorities,
+		CommentTypes: store.IssueCommentKinds,
 		SignalKinds:  signals.ValidKinds,
-		Presence:     h.ticketPresence.Active(30 * time.Minute),
+		Presence:     h.issuePresence.Active(30 * time.Minute),
 	}
 	for _, p := range projs {
 		if err := c.checkProject(p.ID); err != nil {
 			continue
 		}
-		out.Projects = append(out.Projects, TicketSchemaProject{ID: p.ID, SID: p.SID, Name: p.Name})
+		out.Projects = append(out.Projects, IssueSchemaProject{ID: p.ID, SID: p.SID, Name: p.Name})
 	}
 	return out, nil
 }
 
 // --- Ephemeral Signal Sub-Channel Methods ---
 
-func (h *Hub) resolveSignalScope(ctx context.Context, c TicketCaller, scopeRef string) (store.Ticket, error) {
-	tk, err := h.resolveTicketRef(ctx, scopeRef)
+func (h *Hub) resolveSignalScope(ctx context.Context, c IssueCaller, scopeRef string) (store.Issue, error) {
+	tk, err := h.resolveIssueRef(ctx, scopeRef)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if err := c.checkProject(tk.ProjectID); err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	return tk, nil
 }
 
-// SignalSend posts an ephemeral coordination signal attached to a ticket or epic scope.
-func (h *Hub) SignalSend(ctx context.Context, c TicketCaller, scopeRef, kind, body, to string, ttl time.Duration) (signals.Signal, store.Ticket, error) {
+// SignalSend posts an ephemeral coordination signal attached to an issue or epic scope.
+func (h *Hub) SignalSend(ctx context.Context, c IssueCaller, scopeRef, kind, body, to string, ttl time.Duration) (signals.Signal, store.Issue, error) {
 	c = c.normalized()
 	st := h.SignalsStore()
 	if st == nil {
-		return signals.Signal{}, store.Ticket{}, ticketErrf("unavailable", "restart the hub", "signal store is not initialized")
+		return signals.Signal{}, store.Issue{}, issueErrf("unavailable", "restart the hub", "signal store is not initialized")
 	}
 	tk, err := h.resolveSignalScope(ctx, c, scopeRef)
 	if err != nil {
-		return signals.Signal{}, store.Ticket{}, err
+		return signals.Signal{}, store.Issue{}, err
 	}
 	sig, err := st.Send(ctx, signals.SendIn{
 		ScopeID:   tk.SID,
@@ -1595,21 +1595,21 @@ func (h *Hub) SignalSend(ctx context.Context, c TicketCaller, scopeRef, kind, bo
 		TTL:       ttl,
 	})
 	if err != nil {
-		return signals.Signal{}, store.Ticket{}, asTicketError(err)
+		return signals.Signal{}, store.Issue{}, asIssueError(err)
 	}
 	return sig, tk, nil
 }
 
-// SignalRead reads ephemeral signals for a ticket or epic scope since sinceSeq.
-func (h *Hub) SignalRead(ctx context.Context, c TicketCaller, scopeRef string, sinceSeq int64, limit int, ack bool, wait time.Duration) ([]signals.Signal, int64, store.Ticket, error) {
+// SignalRead reads ephemeral signals for an issue or epic scope since sinceSeq.
+func (h *Hub) SignalRead(ctx context.Context, c IssueCaller, scopeRef string, sinceSeq int64, limit int, ack bool, wait time.Duration) ([]signals.Signal, int64, store.Issue, error) {
 	c = c.normalized()
 	st := h.SignalsStore()
 	if st == nil {
-		return nil, sinceSeq, store.Ticket{}, ticketErrf("unavailable", "restart the hub", "signal store is not initialized")
+		return nil, sinceSeq, store.Issue{}, issueErrf("unavailable", "restart the hub", "signal store is not initialized")
 	}
 	tk, err := h.resolveSignalScope(ctx, c, scopeRef)
 	if err != nil {
-		return nil, sinceSeq, store.Ticket{}, err
+		return nil, sinceSeq, store.Issue{}, err
 	}
 	if wait > 2*time.Minute {
 		wait = 2 * time.Minute
@@ -1623,39 +1623,39 @@ func (h *Hub) SignalRead(ctx context.Context, c TicketCaller, scopeRef string, s
 		Wait:     wait,
 	})
 	if err != nil {
-		return nil, sinceSeq, store.Ticket{}, asTicketError(err)
+		return nil, sinceSeq, store.Issue{}, asIssueError(err)
 	}
 	return sigs, nextSeq, tk, nil
 }
 
-// SignalPromote copies an ephemeral signal into the ticket's durable comment record.
-func (h *Hub) SignalPromote(ctx context.Context, c TicketCaller, seq int64, commentType string) (store.TicketComment, store.Ticket, error) {
+// SignalPromote copies an ephemeral signal into the issue's durable comment record.
+func (h *Hub) SignalPromote(ctx context.Context, c IssueCaller, seq int64, commentType string) (store.IssueComment, store.Issue, error) {
 	c = c.normalized()
 	st := h.SignalsStore()
 	if st == nil {
-		return store.TicketComment{}, store.Ticket{}, ticketErrf("unavailable", "restart the hub", "signal store is not initialized")
+		return store.IssueComment{}, store.Issue{}, issueErrf("unavailable", "restart the hub", "signal store is not initialized")
 	}
 	sig, err := st.Get(ctx, seq)
 	if err != nil {
-		return store.TicketComment{}, store.Ticket{}, asTicketError(err)
+		return store.IssueComment{}, store.Issue{}, asIssueError(err)
 	}
-	tk, err := h.resolveTicketRef(ctx, sig.ScopeID)
+	tk, err := h.resolveIssueRef(ctx, sig.ScopeID)
 	if err != nil {
-		return store.TicketComment{}, store.Ticket{}, err
+		return store.IssueComment{}, store.Issue{}, err
 	}
 	if err := c.checkProject(tk.ProjectID); err != nil {
-		return store.TicketComment{}, store.Ticket{}, err
+		return store.IssueComment{}, store.Issue{}, err
 	}
 	if err := c.checkWriteScope(tk.ID); err != nil {
-		return store.TicketComment{}, store.Ticket{}, err
+		return store.IssueComment{}, store.Issue{}, err
 	}
 	kind := strings.ToLower(strings.TrimSpace(commentType))
 	if kind == "" {
 		kind = store.CommentKindDecision
 	}
 	body := fmt.Sprintf("[promoted from signal #%d by %s] %s", sig.Seq, sig.Sender, sig.Body)
-	created, err := h.store.CreateTicketComment(ctx, store.TicketComment{
-		TicketID:  tk.ID,
+	created, err := h.store.CreateIssueComment(ctx, store.IssueComment{
+		IssueID:   tk.ID,
 		Kind:      kind,
 		Author:    c.Actor,
 		SessionID: c.SessionID,
@@ -1663,18 +1663,18 @@ func (h *Hub) SignalPromote(ctx context.Context, c TicketCaller, seq int64, comm
 		CreatedAt: time.Now().UTC(),
 	})
 	if err != nil {
-		return store.TicketComment{}, store.Ticket{}, asTicketError(err)
+		return store.IssueComment{}, store.Issue{}, asIssueError(err)
 	}
-	h.appendTicketEvent(ctx, tk.ID, c, store.TicketEventPromoted, map[string]any{
+	h.appendIssueEvent(ctx, tk.ID, c, store.IssueEventPromoted, map[string]any{
 		"signal_seq": sig.Seq, "comment_id": created.ID, "kind": created.Kind,
 	})
-	h.ticketCommented(ctx, tk.ID)
+	h.issueCommented(ctx, tk.ID)
 	return created, tk, nil
 }
 
 // --- Query Parser & Helpers ---
 
-type parsedTicketQuery struct {
+type parsedIssueQuery struct {
 	projects       []string
 	kinds          []string
 	statuses       []string
@@ -1689,8 +1689,8 @@ type parsedTicketQuery struct {
 	wantClosed     bool
 }
 
-func parseTicketQuery(q string) parsedTicketQuery {
-	var pq parsedTicketQuery
+func parseIssueQuery(q string) parsedIssueQuery {
+	var pq parsedIssueQuery
 	for _, tok := range splitQueryTokens(q) {
 		if tok == "" {
 			continue
@@ -1761,7 +1761,7 @@ func splitQueryTokens(q string) []string {
 	return out
 }
 
-func matchesTicketQuery(tk store.Ticket, pq parsedTicketQuery, blocked bool, byID map[string]store.Ticket, projs map[string]store.Project) bool {
+func matchesIssueQuery(tk store.Issue, pq parsedIssueQuery, blocked bool, byID map[string]store.Issue, projs map[string]store.Project) bool {
 	if len(pq.projects) > 0 {
 		pName := ""
 		pSID := ""
@@ -1825,7 +1825,7 @@ func matchesTicketQuery(tk store.Ticket, pq parsedTicketQuery, blocked bool, byI
 	for _, flag := range pq.isFlags {
 		switch flag {
 		case "ready":
-			if tk.Status != store.TicketStatusReady || blocked || tk.Lease != nil || store.IsContainerKind(tk.Kind) {
+			if tk.Status != store.IssueStatusReady || blocked || tk.Lease != nil || store.IsContainerKind(tk.Kind) {
 				return false
 			}
 		case "blocked":
@@ -1853,17 +1853,17 @@ func matchesTicketQuery(tk store.Ticket, pq parsedTicketQuery, blocked bool, byI
 				return false
 			}
 		case "epic":
-			if tk.Kind != store.TicketKindEpic {
+			if tk.Kind != store.IssueKindEpic {
 				return false
 			}
 		case "initiative":
-			if tk.Kind != store.TicketKindInitiative {
+			if tk.Kind != store.IssueKindInitiative {
 				return false
 			}
 		}
 	}
 	if len(pq.terms) > 0 {
-		haystack := strings.ToLower(tk.Title + " " + tk.Body + " " + tk.SID + " " + tk.Slug + " " + tk.ExternalID + " " + tk.DisplayID + " " + store.TicketRef(tk))
+		haystack := strings.ToLower(tk.Title + " " + tk.Body + " " + tk.SID + " " + tk.Slug + " " + tk.ExternalID + " " + tk.DisplayID + " " + store.IssueRef(tk))
 		for _, term := range pq.terms {
 			if !strings.Contains(haystack, term) {
 				return false
@@ -1882,7 +1882,7 @@ func sliceContainsFold(list []string, target string) bool {
 	return false
 }
 
-func hasAncestorRef(tk store.Ticket, ref string, byID map[string]store.Ticket) bool {
+func hasAncestorRef(tk store.Issue, ref string, byID map[string]store.Issue) bool {
 	cur := tk.ParentID
 	seen := map[string]bool{tk.ID: true}
 	for cur != "" && !seen[cur] {
@@ -1891,7 +1891,7 @@ func hasAncestorRef(tk store.Ticket, ref string, byID map[string]store.Ticket) b
 		if !ok {
 			return false
 		}
-		if store.TicketMatchesRef(p, ref) {
+		if store.IssueMatchesRef(p, ref) {
 			return true
 		}
 		cur = p.ParentID
@@ -1899,7 +1899,7 @@ func hasAncestorRef(tk store.Ticket, ref string, byID map[string]store.Ticket) b
 	return false
 }
 
-func collectDescendants(rootID string, all []store.Ticket) map[string]bool {
+func collectDescendants(rootID string, all []store.Issue) map[string]bool {
 	children := map[string][]string{}
 	for _, tk := range all {
 		if tk.ParentID != "" {
@@ -1920,7 +1920,7 @@ func collectDescendants(rootID string, all []store.Ticket) map[string]bool {
 	return out
 }
 
-func compareTickets(a, b store.Ticket, field string) int {
+func compareIssues(a, b store.Issue, field string) int {
 	switch strings.ToLower(field) {
 	case "priority":
 		return strings.Compare(a.Priority, b.Priority)
@@ -1939,14 +1939,14 @@ func compareTickets(a, b store.Ticket, field string) int {
 	}
 }
 
-func (h *Hub) loadEdgesByProjects(ctx context.Context, projs map[string]store.Project, onlyProjectID string) []store.TicketEdge {
+func (h *Hub) loadEdgesByProjects(ctx context.Context, projs map[string]store.Project, onlyProjectID string) []store.IssueEdge {
 	if onlyProjectID != "" {
-		edges, _ := h.store.ListTicketEdgesByProject(ctx, onlyProjectID)
+		edges, _ := h.store.ListIssueEdgesByProject(ctx, onlyProjectID)
 		return edges
 	}
-	var all []store.TicketEdge
+	var all []store.IssueEdge
 	for pid := range projs {
-		edges, _ := h.store.ListTicketEdgesByProject(ctx, pid)
+		edges, _ := h.store.ListIssueEdgesByProject(ctx, pid)
 		all = append(all, edges...)
 	}
 	return all

@@ -41,8 +41,8 @@ func TestLocalityPreferredUntilSaturated(t *testing.T) {
 }
 
 // A machine with the checkout but no memory headroom for the work's expected peak is
-// saturated too: the ticket goes to the machine that has room.
-func TestTicketLocalityYieldsToHeadroom(t *testing.T) {
+// saturated too: the issue goes to the machine that has room.
+func TestIssueLocalityYieldsToHeadroom(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
@@ -55,14 +55,14 @@ func TestTicketLocalityYieldsToHeadroom(t *testing.T) {
 		t.Fatal(err)
 	}
 	repos, _ := th.st.ListRepos(ctx, proj.ID)
-	tk, err := th.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Big build",
-		Priority: "P1", Status: store.TicketStatusReady, Hints: store.TicketHints{Agent: "mock"}})
+	tk, err := th.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Big build",
+		Priority: "P1", Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repos[0].ID, TargetBranch: "feat/x"})
+	_ = th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repos[0].ID, TargetBranch: "feat/x"})
 	// This work peaked at 8 GB before.
-	key := th.h.workKeyFor(ctx, store.Attempt{TicketID: tk.ID}, store.Task{ProjectID: proj.ID, RepoID: repos[0].ID})
+	key := th.h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: proj.ID, RepoID: repos[0].ID})
 	if err := th.st.UpsertWorkProfile(ctx, store.WorkProfile{WorkKey: key, MachineClass: "linux/amd64/16g", Runs: 3, PeakRSSMaxMB: 8000}); err != nil {
 		t.Fatal(err)
 	}
@@ -89,16 +89,16 @@ func TestTicketLocalityYieldsToHeadroom(t *testing.T) {
 		case f := <-fwRemote.frames:
 			if f.Type == protocol.MsgAgentChatOpen {
 				if got := fwLocal.drain(protocol.MsgAgentChatOpen, 100*time.Millisecond); len(got) != 0 {
-					t.Fatal("both machines got the ticket")
+					t.Fatal("both machines got the issue")
 				}
 				return
 			}
 		case f := <-fwLocal.frames:
 			if f.Type == protocol.MsgAgentChatOpen {
-				t.Fatal("the machine without headroom kept the ticket for its checkout")
+				t.Fatal("the machine without headroom kept the issue for its checkout")
 			}
 		case <-deadline:
-			t.Fatal("the ticket was not placed")
+			t.Fatal("the issue was not placed")
 		}
 	}
 }

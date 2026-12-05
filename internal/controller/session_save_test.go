@@ -36,11 +36,11 @@ func TestSaveChatMarkdownAndOverwrite(t *testing.T) {
 	if err := cs.st.CreateRepo(ctx, store.Repo{ID: "r1", SID: "rsyre1", ProjectIDs: []string{"p1"}, Name: "syre-repo", RemoteURL: "https://example.com/syre.git"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.st.CreateTicket(ctx, store.Ticket{ID: "tk1", SID: "iabc12", ProjectID: "p1", Title: "Session save", Status: "running"}); err != nil {
+	if _, err := cs.st.CreateIssue(ctx, store.Issue{ID: "tk1", SID: "iabc12", ProjectID: "p1", Title: "Session save", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := cs.st.PutExternalRef(ctx, store.ExternalRef{
-		TicketID:   "tk1",
+		IssueID:    "tk1",
 		Tracker:    "ka",
 		ExternalID: "SYR-3HRV2",
 	}); err != nil {
@@ -52,7 +52,7 @@ func TestSaveChatMarkdownAndOverwrite(t *testing.T) {
 		WorkerID:  "w1",
 		ProjectID: "p1",
 		RepoID:    "r1",
-		TicketID:  "tk1",
+		IssueID:   "tk1",
 		Branch:    "agy/SYR-3HRV2",
 		Status:    protocol.TaskStatusRunning,
 		CreatedAt: started,
@@ -68,7 +68,7 @@ func TestSaveChatMarkdownAndOverwrite(t *testing.T) {
 		Agent:     "claude",
 		Model:     "claude-sonnet-4-20250514",
 		TaskID:    "task1",
-		TicketID:  "tk1",
+		IssueID:   "tk1",
 		Status:    protocol.ChatStatusDone,
 		CreatedAt: started,
 		UpdatedAt: started.Add(5 * time.Minute),
@@ -151,7 +151,7 @@ func TestSaveChatMarkdownAndOverwrite(t *testing.T) {
 		"# Save session: Markdown & text!",
 		"- **Agent:** claude (claude-sonnet-4-20250514)",
 		"- **Project:** syre",
-		"- **Ticket:** SYR-3HRV2",
+		"- **Issue:** SYR-3HRV2",
 		"- **Machine:** devbox",
 		"- **Repo:** syre-repo (`agy/SYR-3HRV2`)",
 		"- **Started:** 2026-11-29 10:15:00 UTC",

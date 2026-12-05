@@ -1,5 +1,5 @@
 import { Pipe, PipeTransform } from '@angular/core';
-import { displayId } from '../core/models/ticket-label';
+import { displayId } from '../core/models/issue-label';
 
 /** An ID as people see it: uppercase (T81WCJ). Links keep the lowercase ID (SYR-B98N4). */
 @Pipe({ name: 'displayId', standalone: true })

@@ -92,10 +92,10 @@ type Review struct {
 	CompareURL      string `json:"compare_url,omitempty"`
 	PRRemoteURL     string `json:"pr_remote_url,omitempty"`
 	// PRBase is the PR's base branch: the default branch, or a blocker's branch while
-	// the ticket is stacked on an unmerged PR (retargeted when that PR merges).
+	// the issue is stacked on an unmerged PR (retargeted when that PR merges).
 	PRBase          string     `json:"pr_base,omitempty"`
 	PRLastCommentAt *time.Time `json:"pr_last_comment_at,omitzero"`
-	// RepoPRs tracks the PRs/MRs of a multi-repo ticket's other repos (the PR* fields
+	// RepoPRs tracks the PRs/MRs of a multi-repo issue's other repos (the PR* fields
 	// above hold the first repo's).
 	RepoPRs []RepoPR `json:"repo_prs,omitempty"`
 	// FollowUpTaskID is the session that received requested changes.

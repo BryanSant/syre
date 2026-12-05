@@ -18,7 +18,7 @@ describe('machine policy editor', () => {
   it('clears empty and zero limits, all days, and every work class', () => {
     const d = draftFromPolicy({ max_sessions: 2, allowed_work: ['chat'] });
     d.maxSessions = '0';
-    d.allowedWork = ['chat', 'task', 'ticket'];
+    d.allowedWork = ['chat', 'task', 'issue'];
     d.quietHours = [
       { start: '22:00', end: '06:00', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] },
     ];

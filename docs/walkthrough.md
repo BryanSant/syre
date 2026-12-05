@@ -183,7 +183,7 @@ environment (or `SYRE_DOWNLOAD_URL=file:///…` for a local tree).
 
 ## Sign-off
 
-Record the result in the release ticket or PR before tagging:
+Record the result in the release issue or PR before tagging:
 
 ```
 Walkthrough for vX.Y.Z on <machine>, <date>, by <name>

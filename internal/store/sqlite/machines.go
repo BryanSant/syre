@@ -221,14 +221,14 @@ func (s *SQLiteStore) SetChatScope(ctx context.Context, chatID string, t store.M
 	return s.setScope(ctx, "chat_scopes", "chat_id", chatID, t)
 }
 
-// GetTicketScope implements store.Store.
-func (s *SQLiteStore) GetTicketScope(ctx context.Context, ticketID string) (store.MachineTarget, error) {
-	return s.getScope(ctx, `SELECT scope_json FROM ticket_scopes WHERE ticket_id = ?`, ticketID)
+// GetIssueScope implements store.Store.
+func (s *SQLiteStore) GetIssueScope(ctx context.Context, issueID string) (store.MachineTarget, error) {
+	return s.getScope(ctx, `SELECT scope_json FROM issue_scopes WHERE issue_id = ?`, issueID)
 }
 
-// SetTicketScope implements store.Store. All machines removes the stored Run on.
-func (s *SQLiteStore) SetTicketScope(ctx context.Context, ticketID string, t store.MachineTarget) error {
-	return s.setScope(ctx, "ticket_scopes", "ticket_id", ticketID, t)
+// SetIssueScope implements store.Store. All machines removes the stored Run on.
+func (s *SQLiteStore) SetIssueScope(ctx context.Context, issueID string, t store.MachineTarget) error {
+	return s.setScope(ctx, "issue_scopes", "issue_id", issueID, t)
 }
 
 func (s *SQLiteStore) getScope(ctx context.Context, q, id string) (store.MachineTarget, error) {

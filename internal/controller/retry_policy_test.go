@@ -142,11 +142,11 @@ func TestRecoveryOutcomeCustomProjectLadder(t *testing.T) {
 	}
 	projs, _ := cs.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindBug,
+		Kind:      store.IssueKindBug,
 		Title:     "Flaky test",
-		Status:    store.TicketStatusRunning,
+		Status:    store.IssueStatusRunning,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -154,35 +154,35 @@ func TestRecoveryOutcomeCustomProjectLadder(t *testing.T) {
 
 	makeTask := func(id string) {
 		t.Helper()
-		if err := cs.st.CreateTask(ctx, store.Task{ID: id, Agent: "mock", Prompt: "run", Status: protocol.TaskStatusFailed, TicketID: tk.ID}); err != nil {
+		if err := cs.st.CreateTask(ctx, store.Task{ID: id, Agent: "mock", Prompt: "run", Status: protocol.TaskStatusFailed, IssueID: tk.ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	// Failure #1 -> retry_same(1) -> TicketStatusReady
+	// Failure #1 -> retry_same(1) -> IssueStatusReady
 	makeTask("task-1")
-	if _, err := cs.st.UpsertAttempt(ctx, store.Attempt{TicketID: tk.ID, TaskID: "task-1", Attempt: 1, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindAgentError}); err != nil {
+	if _, err := cs.st.UpsertAttempt(ctx, store.Attempt{IssueID: tk.ID, TaskID: "task-1", Attempt: 1, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindAgentError}); err != nil {
 		t.Fatal(err)
 	}
-	if status, _ := cs.h.retryOutcome(ctx, tk, protocol.ErrKindAgentError); status != store.TicketStatusReady {
+	if status, _ := cs.h.retryOutcome(ctx, tk, protocol.ErrKindAgentError); status != store.IssueStatusReady {
 		t.Fatalf("failure 1 status = %q, want ready", status)
 	}
 
-	// Failure #2 -> escalate_to_decisions -> TicketStatusAwaitingDecision
+	// Failure #2 -> escalate_to_decisions -> IssueStatusAwaitingDecision
 	makeTask("task-2")
-	if _, err := cs.st.UpsertAttempt(ctx, store.Attempt{TicketID: tk.ID, TaskID: "task-2", Attempt: 2, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindAgentError}); err != nil {
+	if _, err := cs.st.UpsertAttempt(ctx, store.Attempt{IssueID: tk.ID, TaskID: "task-2", Attempt: 2, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindAgentError}); err != nil {
 		t.Fatal(err)
 	}
-	if status, _ := cs.h.retryOutcome(ctx, tk, protocol.ErrKindAgentError); status != store.TicketStatusAwaitingDecision {
+	if status, _ := cs.h.retryOutcome(ctx, tk, protocol.ErrKindAgentError); status != store.IssueStatusAwaitingDecision {
 		t.Fatalf("failure 2 status = %q, want awaiting_decision", status)
 	}
 
-	// Failure #3 -> ladder exhausted -> TicketStatusFailed
+	// Failure #3 -> ladder exhausted -> IssueStatusFailed
 	makeTask("task-3")
-	if _, err := cs.st.UpsertAttempt(ctx, store.Attempt{TicketID: tk.ID, TaskID: "task-3", Attempt: 3, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindAgentError}); err != nil {
+	if _, err := cs.st.UpsertAttempt(ctx, store.Attempt{IssueID: tk.ID, TaskID: "task-3", Attempt: 3, Status: store.AttemptFailed, FailureCategory: protocol.ErrKindAgentError}); err != nil {
 		t.Fatal(err)
 	}
-	if status, _ := cs.h.retryOutcome(ctx, tk, protocol.ErrKindAgentError); status != store.TicketStatusFailed {
+	if status, _ := cs.h.retryOutcome(ctx, tk, protocol.ErrKindAgentError); status != store.IssueStatusFailed {
 		t.Fatalf("failure 3 status = %q, want failed", status)
 	}
 }
@@ -216,11 +216,11 @@ func TestOOMRetriesOnALargerMachineThenAsks(t *testing.T) {
 		t.Fatal(err)
 	}
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Big build", Status: store.TicketStatusReady, Hints: store.TicketHints{Agent: "mock"}})
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Big build", Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repos[0].ID, TargetBranch: "feat/x"})
+	_ = cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repos[0].ID, TargetBranch: "feat/x"})
 
 	failRun := func(fw *fakeWorker) {
 		t.Helper()
@@ -230,21 +230,21 @@ func TestOOMRetriesOnALargerMachineThenAsks(t *testing.T) {
 		fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: open.ChatID, Seq: 1, TurnID: prompt.TurnID, Kind: protocol.EventError,
 			Error: &protocol.AgentChatError{Kind: protocol.ErrKindOOM, Message: "out of memory", ExitCode: &code}})
 	}
-	status := func() string { cur, _ := cs.st.GetTicket(ctx, tk.ID); return cur.Status }
+	status := func() string { cur, _ := cs.st.GetIssue(ctx, tk.ID); return cur.Status }
 
 	if _, err := cs.h.SetProjectAutopilot(ctx, proj.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	failRun(small)
 	// Back to ready, but only a machine with more than 8 GB may take it.
-	waitFor(t, 3*time.Second, "ticket requeued after oom", func() bool { return status() == store.TicketStatusReady })
+	waitFor(t, 3*time.Second, "issue requeued after oom", func() bool { return status() == store.IssueStatusReady })
 	if got := small.drain(protocol.MsgAgentChatOpen, 300*time.Millisecond); len(got) != 0 {
 		t.Fatal("the retry went to the machine that ran out of memory")
 	}
 	big := cs.connectWorker(t, info("w-big", 65536), nil, "w-big")
 	failRun(big)
 	// Nothing is larger than the big machine: escalated to Decisions.
-	waitFor(t, 3*time.Second, "ticket awaiting_decision", func() bool { return status() == store.TicketStatusAwaitingDecision })
+	waitFor(t, 3*time.Second, "issue awaiting_decision", func() bool { return status() == store.IssueStatusAwaitingDecision })
 	attempts, _ := cs.st.ListAttempts(ctx, tk.ID, "")
 	oom := 0
 	for _, a := range attempts {
@@ -338,7 +338,7 @@ func TestSwitchExcludeHelper(t *testing.T) {
 func TestSwitchExcludeSchedulerIntegration(t *testing.T) {
 	t.Parallel()
 
-	setup := func(t *testing.T, strategy string, recPolicy *store.RecoveryPolicy, failureCat string) (*chatServer, *fakeWorker, store.Ticket) {
+	setup := func(t *testing.T, strategy string, recPolicy *store.RecoveryPolicy, failureCat string) (*chatServer, *fakeWorker, store.Issue) {
 		t.Helper()
 		cs := newChatServer(t)
 		ctx := context.Background()
@@ -379,30 +379,30 @@ func TestSwitchExcludeSchedulerIntegration(t *testing.T) {
 		if err := cs.st.UpdateProject(ctx, proj); err != nil {
 			t.Fatal(err)
 		}
-		tk, err := cs.st.CreateTicket(ctx, store.Ticket{
+		tk, err := cs.st.CreateIssue(ctx, store.Issue{
 			ProjectID: proj.ID,
-			Kind:      store.TicketKindBug,
+			Kind:      store.IssueKindBug,
 			Title:     "Retry with model switch",
-			Status:    store.TicketStatusReady,
+			Status:    store.IssueStatusReady,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+		if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 			t.Fatal(err)
 		}
 		if err := cs.st.CreateTask(ctx, store.Task{
-			ID:       "prev-task-1",
-			Agent:    "claude",
-			Model:    "opus",
-			Prompt:   "initial run",
-			Status:   protocol.TaskStatusFailed,
-			TicketID: tk.ID,
+			ID:      "prev-task-1",
+			Agent:   "claude",
+			Model:   "opus",
+			Prompt:  "initial run",
+			Status:  protocol.TaskStatusFailed,
+			IssueID: tk.ID,
 		}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := cs.st.UpsertAttempt(ctx, store.Attempt{
-			TicketID:        tk.ID,
+			IssueID:         tk.ID,
 			TaskID:          "prev-task-1",
 			Attempt:         1,
 			Status:          store.AttemptFailed,

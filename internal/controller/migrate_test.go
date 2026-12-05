@@ -26,7 +26,7 @@ type migrateRig struct {
 	remote string // the shared bare remote ("" none)
 }
 
-func newMigrateRig(t *testing.T, sharedRemote, onTicket bool) *migrateRig {
+func newMigrateRig(t *testing.T, sharedRemote, onIssue bool) *migrateRig {
 	t.Helper()
 	rootB, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -43,25 +43,25 @@ func newMigrateRig(t *testing.T, sharedRemote, onTicket bool) *migrateRig {
 	gitT(t, r.repoA, "stash", "-u", "-q")
 
 	ctx := withAuditActor(context.Background(), "tester", auditSourceREST)
-	ticketID := ""
-	if onTicket {
-		tk, err := r.th.st.CreateTicket(ctx, store.Ticket{Title: "Move me", ProjectID: store.DefaultProjectID, Status: store.TicketStatusReady})
+	issueID := ""
+	if onIssue {
+		tk, err := r.th.st.CreateIssue(ctx, store.Issue{Title: "Move me", ProjectID: store.DefaultProjectID, Status: store.IssueStatusReady})
 		if err != nil {
 			t.Fatal(err)
 		}
-		ticketID = tk.ID
+		issueID = tk.ID
 	}
 	useWT := true
 	res, err := r.th.svc.DispatchTask(ctx, DispatchRequest{
 		WorkerSelector: WorkerSelector{WorkerID: r.a}, Agent: "mock", RepoPath: r.repoA, Branch: "feature/move",
 		UseWorktree: &useWT, Prompt: "WAIT_INPUT", Mode: protocol.TaskModeInteractive, Origin: protocol.TaskOriginDirect,
-		Title: "move me", TicketID: ticketID,
+		Title: "move me", IssueID: issueID,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ticketID != "" { // as DispatchSession does for a direct session on a ticket
-		if _, err := r.th.h.startDirectTicket(ctx, res.TaskID, ticketID); err != nil {
+	if issueID != "" { // as DispatchSession does for a direct session on an issue
+		if _, err := r.th.h.startDirectIssue(ctx, res.TaskID, issueID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -363,33 +363,33 @@ func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 	r.checkMovedWork(t, res)
 }
 
-// A task on a Syre ticket records the migration as the ticket's next attempt, which
+// A task on a Syre issue records the migration as the issue's next attempt, which
 // its end on B closes.
-func TestMigrateTicketTaskUsesTheTicketsAttempts(t *testing.T) {
+func TestMigrateIssueTaskUsesTheIssuesAttempts(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	r := newMigrateRig(t, false, true)
-	tk, _ := r.th.st.GetTicket(ctx, r.task.TicketID)
-	if tk.Status != store.TicketStatusRunning {
-		t.Fatalf("ticket %s before", tk.Status)
+	tk, _ := r.th.st.GetIssue(ctx, r.task.IssueID)
+	if tk.Status != store.IssueStatusRunning {
+		t.Fatalf("issue %s before", tk.Status)
 	}
 	res, err := r.migrate(t, MigrateRequest{Reason: "the disk is full"})
 	if err != nil {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
-	rows, _ := r.th.st.ListAttempts(ctx, r.task.TicketID, "")
+	rows, _ := r.th.st.ListAttempts(ctx, r.task.IssueID, "")
 	if len(rows) != 1 || rows[0].TaskID != res.NewTaskID || rows[0].Cause != store.AttemptCauseMigration || rows[0].Status != "" || res.AttemptID != rows[0].ID {
-		t.Fatalf("ticket attempts %+v", rows)
+		t.Fatalf("issue attempts %+v", rows)
 	}
-	waitForState(t, 20*time.Second, "the ticket running again", func() bool {
-		tk, _ = r.th.st.GetTicket(ctx, r.task.TicketID)
-		return tk.Status == store.TicketStatusRunning
+	waitForState(t, 20*time.Second, "the issue running again", func() bool {
+		tk, _ = r.th.st.GetIssue(ctx, r.task.IssueID)
+		return tk.Status == store.IssueStatusRunning
 	}, func() string { return tk.Status })
 	if _, err := r.th.svc.CancelTask(ctx, res.NewTaskID); err != nil {
 		t.Fatal(err)
 	}
-	waitForState(t, 20*time.Second, "the ticket's migrated attempt closed", func() bool {
-		rows, _ = r.th.st.ListAttempts(ctx, r.task.TicketID, "")
+	waitForState(t, 20*time.Second, "the issue's migrated attempt closed", func() bool {
+		rows, _ = r.th.st.ListAttempts(ctx, r.task.IssueID, "")
 		return len(rows) == 1 && rows[0].Status == store.AttemptCanceled
 	}, func() string { return rows[0].Status })
 }

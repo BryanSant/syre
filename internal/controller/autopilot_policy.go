@@ -115,11 +115,11 @@ func validateAutopilotPolicyUpdate(u AutopilotPolicyUpdate, projectScoped bool) 
 		unit := store.NormalizeDispatchUnit(*u.DispatchUnit)
 		if projectScoped {
 			if unit != "" && !store.ValidDispatchUnit(unit) {
-				return fmt.Errorf("invalid dispatch_unit %q: must be initiative, epic, ticket, or empty to inherit", *u.DispatchUnit)
+				return fmt.Errorf("invalid dispatch_unit %q: must be initiative, epic, issue, or empty to inherit", *u.DispatchUnit)
 			}
 		} else {
 			if !store.ValidDispatchUnit(unit) {
-				return fmt.Errorf("invalid dispatch_unit %q: must be initiative, epic, or ticket", *u.DispatchUnit)
+				return fmt.Errorf("invalid dispatch_unit %q: must be initiative, epic, or issue", *u.DispatchUnit)
 			}
 		}
 	}

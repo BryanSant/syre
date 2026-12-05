@@ -26,13 +26,13 @@ func TestProtocolTokenBudgets(t *testing.T) {
 					))
 				}
 				pkt := DispatchPacket{
-					TicketRef: "SYR-7QK9Z-jwt-refresh-rotation",
-					Project:   "billing-platform",
+					IssueRef: "SYR-7QK9Z-jwt-refresh-rotation",
+					Project:  "billing-platform",
 					Repos: []DispatchPacketRepo{
-						{Name: "api", Path: "/var/lib/syred/work/.syre/tickets/SYR-7QK9Z/api", Branch: "feat/jwt-refresh-family-rotation"},
-						{Name: "web", Path: "/var/lib/syred/work/.syre/tickets/SYR-7QK9Z/web", Branch: "feat/jwt-refresh-family-rotation"},
-						{Name: "sdk", Path: "/var/lib/syred/work/.syre/tickets/SYR-7QK9Z/sdk", Branch: "feat/jwt-refresh-family-rotation"},
-						{Name: "worker", Path: "/var/lib/syred/work/.syre/tickets/SYR-7QK9Z/worker", Branch: "feat/jwt-refresh-family-rotation"},
+						{Name: "api", Path: "/var/lib/syred/work/.syre/issues/SYR-7QK9Z/api", Branch: "feat/jwt-refresh-family-rotation"},
+						{Name: "web", Path: "/var/lib/syred/work/.syre/issues/SYR-7QK9Z/web", Branch: "feat/jwt-refresh-family-rotation"},
+						{Name: "sdk", Path: "/var/lib/syred/work/.syre/issues/SYR-7QK9Z/sdk", Branch: "feat/jwt-refresh-family-rotation"},
+						{Name: "worker", Path: "/var/lib/syred/work/.syre/issues/SYR-7QK9Z/worker", Branch: "feat/jwt-refresh-family-rotation"},
 					},
 					Objective: "Rotate refresh tokens every 15 minutes across api, web, sdk, and background worker; revoke entire token family on reuse detection and retry once on 401.",
 					Acceptance: []string{
@@ -43,7 +43,7 @@ func TestProtocolTokenBudgets(t *testing.T) {
 					},
 					Contracts: contracts,
 					Verify:    "api: go test ./pkg/auth/...; web: npm --prefix web test; sdk: go test ./...; worker: go test ./...",
-					Tools:     []string{"ticket_get", "ticket_check", "ticket_comment", "ticket_followup", "ask_user"},
+					Tools:     []string{"issue_get", "issue_check", "issue_comment", "issue_followup", "ask_user"},
 				}
 				return pkt.Text()
 			},
@@ -61,7 +61,7 @@ func TestProtocolTokenBudgets(t *testing.T) {
 					tail = append(tail, fmt.Sprintf("api/pkg/auth/handler_test.go:%d: expected status 401 Unauthorized after reuse detection, got 200 OK (family=fam-%04d)", 100+i, i))
 				}
 				d := RunDigest{
-					TicketSID: "SYR-7QK9Z",
+					IssueSID:  "SYR-7QK9Z",
 					Attempt:   3,
 					Status:    DigestStatusFailed,
 					Machine:   "build-linux-01",
@@ -105,30 +105,30 @@ func TestProtocolTokenBudgets(t *testing.T) {
 					notable = append(notable, fmt.Sprintf("node-%02d throttled max=1 until 18:00", i))
 					triggers = append(triggers, PulseTrigger{
 						Kind:          PulseTriggerReview,
-						TicketSID:     fmt.Sprintf("SYR-7Q%03d", i),
+						IssueSID:      fmt.Sprintf("SYR-7Q%03d", i),
 						UnblockedSIDs: []string{fmt.Sprintf("SYR-8A%03d", i), fmt.Sprintf("SYR-8B%03d", i)},
 						Followups:     2,
 					})
 				}
 				triggers = append(triggers,
-					PulseTrigger{Kind: PulseTriggerFailed, TicketSID: "SYR-9F001", Category: ErrKindVerify, Followups: 1},
-					PulseTrigger{Kind: PulseTriggerAwaitingDecision, TicketSID: "SYR-9N001", Category: "question"},
-					PulseTrigger{Kind: PulseTriggerNeedsDecomposition, TicketSIDs: []string{"SYR-9D001", "SYR-9D002", "SYR-9D003", "SYR-9D004"}},
+					PulseTrigger{Kind: PulseTriggerFailed, IssueSID: "SYR-9F001", Category: ErrKindVerify, Followups: 1},
+					PulseTrigger{Kind: PulseTriggerAwaitingDecision, IssueSID: "SYR-9N001", Category: "question"},
+					PulseTrigger{Kind: PulseTriggerNeedsDecomposition, IssueSIDs: []string{"SYR-9D001", "SYR-9D002", "SYR-9D003", "SYR-9D004"}},
 					PulseTrigger{Kind: PulseTriggerDirectiveExpiring, Summary: "dir-01 machine.pause win-desk expiring"},
 				)
 				p := BoardPulse{
-					AutopilotState: "on",
-					Time:           "14:32",
-					FleetUp:        18,
-					FleetTotal:     20,
-					FleetNotable:   notable,
-					Ready:          42,
-					Dispatchable:   19,
-					Running:        14,
+					AutopilotState:       "on",
+					Time:                 "14:32",
+					FleetUp:              18,
+					FleetTotal:           20,
+					FleetNotable:         notable,
+					Ready:                42,
+					Dispatchable:         19,
+					Running:              14,
 					AwaitingDecision:     6,
 					AwaitingDecisionSIDs: []string{"SYR-9N001", "SYR-9N002", "SYR-9N003", "SYR-9N004"},
-					Review:         11,
-					Triggers:       triggers,
+					Review:               11,
+					Triggers:             triggers,
 				}
 				return p.Text()
 			},

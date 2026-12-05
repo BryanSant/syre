@@ -6,7 +6,7 @@ import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
 import { DecisionsStore } from '../../core/state/decisions.store';
 import { QuestionsStore } from '../../core/state/questions.store';
-import { TicketStore } from '../../core/state/ticket.store';
+import { IssueStore } from '../../core/state/issue.store';
 import { DecisionsAuditLogComponent } from './decisions-audit-log.component';
 import { QuestionInsightsComponent } from './question-insights.component';
 
@@ -19,8 +19,8 @@ function makeDecision(over: Partial<QuestionView> & { id: string }): QuestionVie
     chat_id: 'chat-1',
     chat_sid: 'cabc12',
     chat_title: 'Implement autonomy',
-    ticket_id: 'ticket-1',
-    ticket_sid: 'is7v0f',
+    issue_id: 'issue-1',
+    issue_sid: 'is7v0f',
     project_id: 'proj-1',
     project_name: 'Syre',
     kind: 'question',
@@ -218,8 +218,8 @@ describe('Question autonomy and Decisions Audit Log', () => {
       },
     });
     api['listQuestionDecisions'].mockResolvedValue({ questions: [d1, d2] });
-    TestBed.inject(TicketStore).tickets.set([
-      { id: 'ticket-s7v0f', sid: 'is7v0f', slug: 'schema-migration', project_id: 'p1', kind: 'feature', title: 'Schema migration', acceptance: [], labels: [], priority: 'P2', status: 'running', created_at: '', updated_at: '' },
+    TestBed.inject(IssueStore).issues.set([
+      { id: 'issue-s7v0f', sid: 'is7v0f', slug: 'schema-migration', project_id: 'p1', kind: 'feature', title: 'Schema migration', acceptance: [], labels: [], priority: 'P2', status: 'running', created_at: '', updated_at: '' },
     ]);
 
     const router = TestBed.inject(Router);
@@ -242,16 +242,16 @@ describe('Question autonomy and Decisions Audit Log', () => {
     await settle(fixture);
     expect(root.querySelectorAll('[data-testid="decision-row"]').length).toBe(1);
 
-    // Back to all and click session & ticket links.
+    // Back to all and click session & issue links.
     (root.querySelector('[data-testid="decisions-filter-all"]') as HTMLButtonElement).click();
     await settle(fixture);
     (root.querySelector('[data-testid="decision-session-link"]') as HTMLButtonElement).click();
     expect(navSpy).toHaveBeenCalledWith(['/work', 'cabc12']);
     expect(navigatedSpy).toHaveBeenCalled();
 
-    // The ticket shows as people know it (<ID>-<slug>), through the shared ticket ID component.
-    expect(root.querySelector('[data-testid="decision-ticket-id"]')?.textContent?.trim()).toBe('IS7V0F-schema-migration');
-    (root.querySelector('[data-testid="decision-ticket-link"]') as HTMLButtonElement).click();
+    // The issue shows as people know it (<ID>-<slug>), through the shared issue ID component.
+    expect(root.querySelector('[data-testid="decision-issue-id"]')?.textContent?.trim()).toBe('IS7V0F-schema-migration');
+    (root.querySelector('[data-testid="decision-issue-link"]') as HTMLButtonElement).click();
     expect(navSpy).toHaveBeenCalledWith(['/plan', 'is7v0f']);
 
     // One-click Override / Send Correction on d1.

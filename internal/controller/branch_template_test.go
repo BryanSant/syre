@@ -10,59 +10,59 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Autopilot's branch for a ticket with no bound target (SYR-3XZER): the project's
+// Autopilot's branch for an issue with no bound target (SYR-3XZER): the project's
 // template, else the fleet's, else syre/<sid>; the same answer later (the date is the
-// ticket's), and bad templates are refused.
-func TestTicketBranchFollowsTheTemplates(t *testing.T) {
+// issue's), and bad templates are refused.
+func TestIssueBranchFollowsTheTemplates(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
 	created := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: store.DefaultProjectID, Kind: store.TicketKindBug,
-		Title: "Crash when the cache is empty", Priority: "P2", Status: store.TicketStatusBacklog, CreatedAt: created})
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Kind: store.IssueKindBug,
+		Title: "Crash when the cache is empty", Priority: "P2", Status: store.IssueStatusBacklog, CreatedAt: created})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tk, _ = cs.st.GetTicket(ctx, tk.ID)
-	if got := cs.h.ticketBranch(ctx, tk); got != "syre/"+tk.SID {
+	tk, _ = cs.st.GetIssue(ctx, tk.ID)
+	if got := cs.h.issueBranch(ctx, tk); got != "syre/"+tk.SID {
 		t.Fatalf("no template: %q", got)
 	}
 
-	// The fleet's template, with the tracker's ID once the ticket has one.
+	// The fleet's template, with the tracker's ID once the issue has one.
 	if code, raw := cs.api(t, "PUT", "/api/settings", map[string]any{"branch_template": "{type}/{ref}-{slug}"}); code != 200 || !strings.Contains(string(raw), `"branch_template":"{type}/{ref}-{slug}"`) {
 		t.Fatalf("fleet template: %d %s", code, raw)
 	}
 	// Without an external ID, {ref} is the SID as stored (lower case, like the web UI's
-	// preview), not the upper-case display form, and {slug} is the ticket's own slug.
-	if got, want := cs.h.ticketBranch(ctx, tk), "bug/"+tk.SID+"-crash-cache-empty"; got != want {
+	// preview), not the upper-case display form, and {slug} is the issue's own slug.
+	if got, want := cs.h.issueBranch(ctx, tk), "bug/"+tk.SID+"-crash-cache-empty"; got != want {
 		t.Fatalf("fleet template, no external ID: %q, want %q", got, want)
 	}
 	tk.Slug = "empty-cache"
-	if tk, err = cs.st.UpdateTicket(ctx, tk); err != nil {
+	if tk, err = cs.st.UpdateIssue(ctx, tk); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := cs.h.ticketBranch(ctx, tk), "bug/"+tk.SID+"-empty-cache"; got != want {
+	if got, want := cs.h.issueBranch(ctx, tk), "bug/"+tk.SID+"-empty-cache"; got != want {
 		t.Fatalf("fleet template, explicit slug: %q, want %q", got, want)
 	}
 	tk.Slug = "crash-cache-empty"
-	if _, err = cs.st.UpdateTicket(ctx, tk); err != nil {
+	if _, err = cs.st.UpdateIssue(ctx, tk); err != nil {
 		t.Fatal(err)
 	}
-	_ = cs.st.PutExternalRef(ctx, store.ExternalRef{TicketID: tk.ID, Tracker: "ka", ExternalID: "SYR-A1B23", SyncedAt: time.Now()})
-	tk, _ = cs.st.GetTicket(ctx, tk.ID)
-	if got := cs.h.ticketBranch(ctx, tk); got != "bug/SYR-A1B23-crash-cache-empty" {
+	_ = cs.st.PutExternalRef(ctx, store.ExternalRef{IssueID: tk.ID, Tracker: "ka", ExternalID: "SYR-A1B23", SyncedAt: time.Now()})
+	tk, _ = cs.st.GetIssue(ctx, tk.ID)
+	if got := cs.h.issueBranch(ctx, tk); got != "bug/SYR-A1B23-crash-cache-empty" {
 		t.Fatalf("fleet template: %q", got)
 	}
 
-	// The project's own template wins, and its date is the ticket's.
+	// The project's own template wins, and its date is the issue's.
 	if code, raw := cs.api(t, "PATCH", "/api/projects/"+store.DefaultProjectID, map[string]any{"branch_template": "release/{date}-{sid}"}); code != 200 {
 		t.Fatalf("project template: %d %s", code, raw)
 	}
 	want := "release/2026-11-02-" + tk.SID
-	if got := cs.h.ticketBranch(ctx, tk); got != want {
+	if got := cs.h.issueBranch(ctx, tk); got != want {
 		t.Fatalf("project template: %q, want %q", got, want)
 	}
-	if got := cs.h.ticketBranch(ctx, tk); got != want {
+	if got := cs.h.issueBranch(ctx, tk); got != want {
 		t.Fatalf("not stable: %q", got)
 	}
 
@@ -77,7 +77,7 @@ func TestTicketBranchFollowsTheTemplates(t *testing.T) {
 	if code, _ := cs.api(t, "PATCH", "/api/projects/"+store.DefaultProjectID, map[string]any{"branch_template": ""}); code != 200 {
 		t.Fatal("clear")
 	}
-	if got := cs.h.ticketBranch(ctx, tk); !strings.HasPrefix(got, "bug/SYR-A1B23-") {
+	if got := cs.h.issueBranch(ctx, tk); !strings.HasPrefix(got, "bug/SYR-A1B23-") {
 		t.Fatalf("after clearing the project's: %q", got)
 	}
 }

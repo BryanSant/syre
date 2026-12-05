@@ -83,7 +83,7 @@ describe('markdown tokenizer', () => {
     // (2026-11-30T01:15:40Z), verbatim: it starts with "Clean", not a space. The old
     // template's `@default { {{ t.text }} }` added the space inside a pre-wrap paragraph.
     const record = JSON.parse(
-      '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Clean merge; all Go tests and lint pass. Pushing, closing the ticket, filing the one remaining gap as a follow-up, and removing the five merged worktrees and branches:"}],"stop_reason":"tool_use"}}',
+      '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Clean merge; all Go tests and lint pass. Pushing, closing the issue, filing the one remaining gap as a follow-up, and removing the five merged worktrees and branches:"}],"stop_reason":"tool_use"}}',
     );
     const text: string = record.message.content[0].text;
     const fixture = TestBed.createComponent(MarkdownViewComponent);

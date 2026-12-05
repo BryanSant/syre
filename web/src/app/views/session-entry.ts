@@ -1,4 +1,4 @@
-import { Repo, Ticket, TicketRepoBinding, Worker } from '../core/models/syre.models';
+import { Repo, Issue, IssueRepoBinding, Worker } from '../core/models/syre.models';
 import { WorkContext } from '../shared/work-context/work-context-logic';
 import { MachineTarget } from '../shared/machines/machine-target';
 import { routeSid } from '../core/routing/sid-links';
@@ -11,10 +11,10 @@ import { routeSid } from '../core/routing/sid-links';
  */
 export type EntryContext = Partial<WorkContext>;
 
-/** Ticket panel, Work on it: the project, the ticket and its repo bindings. */
-export function ticketContext(ticket: Pick<Ticket, 'id' | 'project_id'>, bindings: readonly Pick<TicketRepoBinding, 'repo_id'>[] = []): EntryContext {
+/** Issue panel, Work on it: the project, the issue and its repo bindings. */
+export function issueContext(issue: Pick<Issue, 'id' | 'project_id'>, bindings: readonly Pick<IssueRepoBinding, 'repo_id'>[] = []): EntryContext {
   const repoIds = bindings.map((b) => b.repo_id).filter(Boolean);
-  return { projectId: ticket.project_id, ticketId: ticket.id, ...(repoIds.length ? { repoIds } : {}) };
+  return { projectId: issue.project_id, issueId: issue.id, ...(repoIds.length ? { repoIds } : {}) };
 }
 
 /** Projects and repos, Chat on a repo: the project and the repo. */
@@ -38,20 +38,20 @@ export function machineContext(worker: Pick<Worker, 'id'> | null | undefined): E
 
 /**
  * Plan, New task: the project the board is showing. The board has no project filter yet,
- * so this is the open ticket's project when one is open, else nothing.
+ * so this is the open issue's project when one is open, else nothing.
  */
-export function boardContext(openTicket: Pick<Ticket, 'project_id'> | null | undefined): EntryContext {
-  return openTicket?.project_id ? { projectId: openTicket.project_id } : {};
+export function boardContext(openIssue: Pick<Issue, 'project_id'> | null | undefined): EntryContext {
+  return openIssue?.project_id ? { projectId: openIssue.project_id } : {};
 }
 
 /**
  * The palette: what the current view says. An open machine-detail dialog or /fleet/<sid>
- * names a machine; /plan/<sid> on a ticket names its project and ticket.
+ * names a machine; /plan/<sid> on an issue names its project and issue.
  */
 export function viewContext(
   url: string,
   deps: {
-    ticketBySid: (sid: string) => Pick<Ticket, 'id' | 'project_id'> | undefined;
+    issueBySid: (sid: string) => Pick<Issue, 'id' | 'project_id'> | undefined;
     workerBySid: (sid: string) => Pick<Worker, 'id'> | undefined;
     inspectedWorkerId?: string | null;
   },
@@ -62,8 +62,8 @@ export function viewContext(
   if (!m) return {};
   const sid = routeSid(decodeURIComponent(m[2])); // /plan/I7QK3M-auth-retry names i7qk3m
   if (m[1] === 'plan') {
-    const t = deps.ticketBySid(sid);
-    return t ? { projectId: t.project_id, ticketId: t.id } : {};
+    const t = deps.issueBySid(sid);
+    return t ? { projectId: t.project_id, issueId: t.id } : {};
   }
   const w = deps.workerBySid(sid);
   return w ? { workerId: w.id } : {};

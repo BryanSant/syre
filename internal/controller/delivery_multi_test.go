@@ -11,7 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// A two-repo ticket delivers both repos; one repo conflicting is reported without
+// A two-repo issue delivers both repos; one repo conflicting is reported without
 // losing the other repo's merge.
 func TestDeliveryMultiRepoDirectReportsEachRepo(t *testing.T) {
 	t.Parallel()
@@ -30,12 +30,12 @@ func TestDeliveryMultiRepoDirectReportsEachRepo(t *testing.T) {
 	}
 	_ = e.th.st.CreateTask(ctx, store.Task{
 		ID: "t-multi", SID: "M1", WorkerID: "w1", Agent: "mock", ProjectID: proj.ID,
-		Workdir: "/r/.syre/tickets/i1", Branch: "syre/i1",
+		Workdir: "/r/.syre/issues/i1", Branch: "syre/i1",
 		Title: "Cross-repo", Prompt: "cross-repo", Status: protocol.TaskStatusCompleted,
 	})
 	if err := e.th.st.UpdateTaskWorktrees(ctx, "t-multi", []store.TaskWorktree{
-		{RepoName: "api", WorktreePath: "/r/.syre/tickets/i1/api", Branch: "syre/i1"},
-		{RepoName: "web", WorktreePath: "/r/.syre/tickets/i1/web", Branch: "syre/i1"},
+		{RepoName: "api", WorktreePath: "/r/.syre/issues/i1/api", Branch: "syre/i1"},
+		{RepoName: "web", WorktreePath: "/r/.syre/issues/i1/web", Branch: "syre/i1"},
 	}); err != nil {
 		t.Fatal(err)
 	}

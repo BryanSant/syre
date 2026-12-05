@@ -23,7 +23,7 @@ var deliveryRank = map[string]int{
 	store.DeliveryStatusFailed:    7,
 }
 
-// deliverMultiRepo delivers each of a multi-repo ticket's worktrees in turn (each one
+// deliverMultiRepo delivers each of a multi-repo issue's worktrees in turn (each one
 // through the single-repo path, scoped to that repo) and records one combined review:
 // the worst status, a per-repo message, the first repo's PR in the PR fields and the
 // others in RepoPRs. One repo failing doesn't stop the others.
@@ -157,22 +157,22 @@ func hasOpenRepoPR(r store.Review) bool {
 	return false
 }
 
-// stackedPRBase returns the branch a ticket's PR should target while it is stacked: the
+// stackedPRBase returns the branch an issue's PR should target while it is stacked: the
 // branch of its single unmerged blocker on this repo, if that blocker has an open PR
 // (so the branch exists on the forge). "" means target the default branch.
 func (h *Hub) stackedPRBase(ctx context.Context, t store.Task, defaultBranch string) string {
-	if t.TicketID == "" || t.RepoID == "" {
+	if t.IssueID == "" || t.RepoID == "" {
 		return ""
 	}
 	repo, err := h.store.GetRepo(ctx, t.RepoID)
 	if err != nil {
 		return ""
 	}
-	stack := h.resolveRepoStack(ctx, t.TicketID, t.RepoID, repo.Name, defaultBranch)
+	stack := h.resolveRepoStack(ctx, t.IssueID, t.RepoID, repo.Name, defaultBranch)
 	if len(stack) != 1 || stack[0].Branch == "" {
 		return ""
 	}
-	tasks, err := h.store.ListTasksByTicket(ctx, stack[0].TicketID)
+	tasks, err := h.store.ListTasksByIssue(ctx, stack[0].IssueID)
 	if err != nil {
 		return ""
 	}
@@ -202,7 +202,7 @@ func (h *Hub) retargetStackedPR(ctx context.Context, client forge.Client, fRepo 
 	}
 	pushRes, err := h.workerGitPush(ctx, task.WorkerID, protocol.GitPushRequest{
 		Workdir: cfg.workdir, Branch: cfg.branch, Remote: cfg.remoteName,
-		RebaseOnto: def, StackBaseSHA: h.ticketStackRetargetBaseSHA(ctx, task, def),
+		RebaseOnto: def, StackBaseSHA: h.issueStackRetargetBaseSHA(ctx, task, def),
 	})
 	if err != nil || !pushRes.OK {
 		h.logger.Warn("retarget stacked PR: rebase/push failed", "task_id", task.ID, "pr", r.PRNumber, "err", err, "push_error", pushRes.Error)

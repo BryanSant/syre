@@ -17,14 +17,14 @@ import (
 )
 
 const (
-	// DefaultVerifyTimeout is the default timeout for a ticket verification command (20m).
+	// DefaultVerifyTimeout is the default timeout for an issue verification command (20m).
 	DefaultVerifyTimeout = 20 * time.Minute
 	// defaultVerifyOutputCap caps combined stdout+stderr captured from a verification run.
 	defaultVerifyOutputCap = 256 << 10 // 256 KiB
 	verifyKillGrace        = 2 * time.Second
 )
 
-// VerifyResult holds the outcome of running a ticket's verification command.
+// VerifyResult holds the outcome of running an issue's verification command.
 type VerifyResult struct {
 	Skipped  bool
 	TimedOut bool
@@ -184,7 +184,7 @@ func RunVerify(ctx context.Context, dir, cmdStr string, timeout time.Duration) V
 
 // VerifyStep is one verification command and the directory it runs in.
 type VerifyStep struct {
-	// RepoName labels output and the packet line. Empty means the ticket workdir.
+	// RepoName labels output and the packet line. Empty means the issue workdir.
 	RepoName string
 	Dir      string
 	Cmd      string
@@ -342,8 +342,8 @@ func labelVerifyOutput(repo, s string) string {
 }
 
 // verifySteps pairs each verify command with its cwd: a named repo uses that
-// worktree, and an empty name uses the ticket workdir.
-func verifySteps(verifies []protocol.AgentChatVerify, worktrees []protocol.TaskWorktree, ticketDir string) []VerifyStep {
+// worktree, and an empty name uses the issue workdir.
+func verifySteps(verifies []protocol.AgentChatVerify, worktrees []protocol.TaskWorktree, issueDir string) []VerifyStep {
 	byRepo := make(map[string]string, len(worktrees))
 	for _, wt := range worktrees {
 		if wt.RepoName != "" && wt.WorktreePath != "" {
@@ -357,7 +357,7 @@ func verifySteps(verifies []protocol.AgentChatVerify, worktrees []protocol.TaskW
 			continue
 		}
 		name := strings.TrimSpace(v.RepoName)
-		dir := ticketDir
+		dir := issueDir
 		if name != "" {
 			dir = byRepo[name]
 		}

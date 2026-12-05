@@ -9,13 +9,13 @@ import (
 )
 
 // An ordinary word ("inspect", "invest") has the shape of an
-// issue ID. A prose question that mentions its ticket as shown (I7QK3M or
-// I7QK3M-<slug>) next to such a word still expires once that ticket settles: a mention
-// that names no ticket is ignored instead of keeping the question open forever.
-func TestSettledTicketExpiresProseQuestionDespiteSIDShapedWords(t *testing.T) {
+// issue ID. A prose question that mentions its issue as shown (I7QK3M or
+// I7QK3M-<slug>) next to such a word still expires once that issue settles: a mention
+// that names no issue is ignored instead of keeping the question open forever.
+func TestSettledIssueExpiresProseQuestionDespiteSIDShapedWords(t *testing.T) {
 	ctx := context.Background()
 	cs := newChatServer(t)
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: store.DefaultProjectID, Title: "Cache eviction", Status: store.TicketStatusReady})
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Title: "Cache eviction", Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,20 +28,20 @@ func TestSettledTicketExpiresProseQuestionDespiteSIDShapedWords(t *testing.T) {
 		}
 		return q
 	}
-	byShown := ask("Should I inspect and invest more time in " + store.TicketRef(tk) + "?")
+	byShown := ask("Should I inspect and invest more time in " + store.IssueRef(tk) + "?")
 	byStored := ask("Do you want me to increase the timeout for " + tk.SID + "?")
-	other := ask("Should I inspect the logs?") // names no ticket: never expired by a ticket
+	other := ask("Should I inspect the logs?") // names no issue: never expired by an issue
 
-	named, mentioned := questionTicketRefs(byShown)
+	named, mentioned := questionIssueRefs(byShown)
 	if len(named) != 0 || !containsStr(mentioned, tk.SID) {
 		t.Fatalf("refs of %q = %v / %v, want a mention of %s", byShown.Prompt, named, mentioned, tk.SID)
 	}
 
-	tk.Status = store.TicketStatusDone
-	if tk, err = cs.st.UpdateTicket(ctx, tk); err != nil {
+	tk.Status = store.IssueStatusDone
+	if tk, err = cs.st.UpdateIssue(ctx, tk); err != nil {
 		t.Fatal(err)
 	}
-	cs.h.expireSettledTicketQuestions(ctx, tk)
+	cs.h.expireSettledIssueQuestions(ctx, tk)
 	for _, q := range []store.Question{byShown, byStored} {
 		got, _ := cs.st.GetQuestion(ctx, q.ID)
 		if got.Status != store.QuestionExpired {
@@ -64,34 +64,34 @@ func containsStr(list []string, s string) bool {
 
 // Question references: sids are found as stored or as shown (T7QK3M, I7QK3M-<slug>), stored
 // lower-case, and a sid-shaped word that names no record ("message", "inspect") is dropped
-// instead of becoming a ref card and a ticket group key.
+// instead of becoming a ref card and an issue group key.
 func TestQuestionRefsFindShownSIDsAndDropSIDShapedWords(t *testing.T) {
 	ctx := context.Background()
 	cs := newChatServer(t)
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: store.DefaultProjectID, Title: "Auth retry"})
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Title: "Auth retry"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := "Should I inspect the message queue before " + store.TicketRef(tk) + " lands? See also SYR-2Q0CH."
+	text := "Should I inspect the message queue before " + store.IssueRef(tk) + " lands? See also SYR-2Q0CH."
 	var got []string
 	for _, r := range detectRefs(text) {
 		got = append(got, r.Kind+":"+r.Ref)
 	}
-	if want := "ticket:SYR-2Q0CH ticket:inspect machine:message ticket:" + tk.SID; strings.Join(got, " ") != want {
+	if want := "issue:SYR-2Q0CH issue:inspect machine:message issue:" + tk.SID; strings.Join(got, " ") != want {
 		t.Fatalf("detectRefs = %v, want %s", got, want)
 	}
 	got = got[:0]
 	for _, r := range cs.h.questionRefs(ctx, text) {
 		got = append(got, r.Kind+":"+r.Ref)
 	}
-	if want := "ticket:SYR-2Q0CH ticket:" + tk.SID; strings.Join(got, " ") != want {
+	if want := "issue:SYR-2Q0CH issue:" + tk.SID; strings.Join(got, " ") != want {
 		t.Fatalf("questionRefs = %v, want %s", got, want)
 	}
 	q := store.Question{Refs: cs.h.questionRefs(ctx, text)}
-	if key := questionGroupKey(q, store.ChatSession{ID: "c1"}); key != "ticket:SYR-2Q0CH" {
+	if key := questionGroupKey(q, store.ChatSession{ID: "c1"}); key != "issue:SYR-2Q0CH" {
 		t.Fatalf("group key = %q", key)
 	}
 	if key := questionGroupKey(store.Question{Refs: cs.h.questionRefs(ctx, "Should I inspect it?")}, store.ChatSession{ID: "c1"}); key != "chat:c1" {
-		t.Fatalf("a sid-shaped word must not become a ticket group key: %q", key)
+		t.Fatalf("a sid-shaped word must not become an issue group key: %q", key)
 	}
 }

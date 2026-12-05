@@ -139,7 +139,7 @@ function flagValue(args: string[], name: string): string {
  * Runs `syred join <hub> <code> --foreground` with its own state dir. Its identity and
  * credential stay out of the developer's ~/.syre, and it never runs (or reads the
  * logins of) the host's real agent CLIs: only mock accounts.
- * Workdir and checkout roots point at a temp directory so ticket worktrees and clones
+ * Workdir and checkout roots point at a temp directory so issue worktrees and clones
  * are not created under the developer's ~/src. Pass --allowed-roots to override.
  */
 export function spawnJoin(
@@ -242,7 +242,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   // The worker joins like a manual machine: a one-time code buys its own credential
   // (SYR-RK9YD); --foreground runs it here instead of installing a service.
   const code = await createJoinCode(baseURL, cookieHeader);
-  // First root is the e2e workspace, so ticket worktrees and clones land there.
+  // First root is the e2e workspace, so issue worktrees and clones land there.
   // /var/tmp is included because some specs put git repos there and dispatch them
   // as task workdirs. Neither is the developer's ~/src.
   const roots = [workdir, '/var/tmp'].join(',');

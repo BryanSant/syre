@@ -63,7 +63,7 @@ func TestLayeredAllowlistExcludesSessionsAndCaches(t *testing.T) {
 		WorktreePath: "/work/repo",
 		Mode:         protocol.SetupLayered,
 		Profile:      prof,
-		TicketTags:   []string{"GoLang"},
+		IssueTags:    []string{"GoLang"},
 		MCPSecrets:   map[string]string{"github:GITHUB_TOKEN": "tok-secret"},
 	}, dst)
 	if err != nil {

@@ -1,6 +1,6 @@
 import { DecisionRouteTarget, QuestionSettings } from './question.models';
 
-export type DispatchUnit = 'initiative' | 'epic' | 'ticket';
+export type DispatchUnit = 'initiative' | 'epic' | 'issue';
 
 export type RoutingStage = 'plan' | 'implement' | 'verify' | 'review' | 'orchestrate';
 export type RoutingStrategy = 'priority_order' | 'load_balance_even' | 'best_on_machine';
@@ -87,7 +87,7 @@ export interface AutopilotPolicyUpdate {
 export const DISPATCH_UNIT_OPTIONS: ReadonlyArray<{ value: DispatchUnit; label: string; hint: string }> = [
   { value: 'initiative', label: 'Initiative', hint: 'Finish in-progress initiatives cleanly before spreading capacity.' },
   { value: 'epic', label: 'Epic (default)', hint: 'Finish in-progress epics together before picking up unrelated epics.' },
-  { value: 'ticket', label: 'Ticket', hint: 'Always dispatch highest-priority ready tickets globally.' },
+  { value: 'issue', label: 'Issue', hint: 'Always dispatch highest-priority ready issues globally.' },
 ];
 
 export const ROUTING_STAGES: ReadonlyArray<{ id: RoutingStage; label: string }> = [

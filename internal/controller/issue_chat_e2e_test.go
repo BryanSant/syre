@@ -41,17 +41,17 @@ func initTestGitRepo(t *testing.T, dir, branch string) {
 	run("commit", "-m", "init")
 }
 
-// startTicketTestDaemon boots a real syred daemon with the mock chat engine and an
+// startIssueTestDaemon boots a real syred daemon with the mock chat engine and an
 // allowed workdir root, waiting until the mock chat account is registered on the hub.
-func startTicketTestDaemon(t *testing.T, cs *chatServer, workdirRoot string) (*worker.Daemon, func()) {
+func startIssueTestDaemon(t *testing.T, cs *chatServer, workdirRoot string) (*worker.Daemon, func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 
 	wCfg := config.DefaultWorkerConfig()
 	wCfg.ControllerURL = cs.wsURL("/ws/worker")
-	wCfg.WorkerID = "worker-ticket-e2e"
-	wCfg.Name = "ticket-e2e"
-	wCfg.HostGroup = "ticket-e2e"
+	wCfg.WorkerID = "worker-issue-e2e"
+	wCfg.Name = "issue-e2e"
+	wCfg.HostGroup = "issue-e2e"
 	wCfg.EnableMockDriver = true
 	wCfg.MaxConcurrent = 4
 	wCfg.AllowedRoots = []string{workdirRoot}
@@ -79,7 +79,7 @@ func startTicketTestDaemon(t *testing.T, cs *chatServer, workdirRoot string) (*w
 	return daemon, stop
 }
 
-func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
+func TestIssueChatEndToEndWithMockEngine(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
@@ -88,11 +88,11 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 	repoOrigin := filepath.Join(t.TempDir(), "app-origin")
 	initTestGitRepo(t, repoOrigin, "main")
 
-	daemon, stop := startTicketTestDaemon(t, cs, workdirRoot)
+	daemon, stop := startIssueTestDaemon(t, cs, workdirRoot)
 	defer stop()
 
 	// Create autopilot project + repo pointing to local git origin.
-	if err := cs.st.CreateProject(ctx, store.Project{Name: "TicketChatE2E", Autopilot: true}); err != nil {
+	if err := cs.st.CreateProject(ctx, store.Project{Name: "IssueChatE2E", Autopilot: true}); err != nil {
 		t.Fatal(err)
 	}
 	projs, _ := cs.st.ListProjects(ctx)
@@ -108,51 +108,51 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)
 	repo := repos[0]
 
-	// 1. Ticket opens a chat with ticket tools, calls ticket_check (via mock keyword check_item_0),
-	//    provisions worktree under <workdirRoot>/.syre/tickets/<ticket sid>/app, stores RunDigest, and moves to review.
-	tk1, err := cs.st.CreateTicket(ctx, store.Ticket{
+	// 1. Issue opens a chat with issue tools, calls issue_check (via mock keyword check_item_0),
+	//    provisions worktree under <workdirRoot>/.syre/issues/<issue sid>/app, stores RunDigest, and moves to review.
+	tk1, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Implement handler (check_item_0)",
 		Body:      "Add MockHandler and check acceptance item 0.",
 		Acceptance: []store.AcceptanceItem{
 			{Text: "Add MockHandler"},
 			{Text: "Write unit tests"},
 		},
-		Status: store.TicketStatusReady,
-		Hints:  store.TicketHints{Agent: "mock"},
+		Status: store.IssueStatusReady,
+		Hints:  store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{
-		TicketID: tk1.ID, RepoID: repo.ID, BaseBranch: "main", TargetBranch: "feat/handler",
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{
+		IssueID: tk1.ID, RepoID: repo.ID, BaseBranch: "main", TargetBranch: "feat/handler",
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	cs.h.SchedulePending(ctx)
 
-	// Wait for turn end -> ticket review and acceptance item 0 persisted as done.
-	waitFor(t, 15*time.Second, "ticket 1 reaches review with acceptance[0] checked", func() bool {
-		cur, err := cs.st.GetTicket(ctx, tk1.ID)
-		return err == nil && cur.Status == store.TicketStatusReview && len(cur.Acceptance) == 2 && cur.Acceptance[0].Done
+	// Wait for turn end -> issue review and acceptance item 0 persisted as done.
+	waitFor(t, 15*time.Second, "issue 1 reaches review with acceptance[0] checked", func() bool {
+		cur, err := cs.st.GetIssue(ctx, tk1.ID)
+		return err == nil && cur.Status == store.IssueStatusReview && len(cur.Acceptance) == 2 && cur.Acceptance[0].Done
 	})
 
-	curTk1, _ := cs.st.GetTicket(ctx, tk1.ID)
+	curTk1, _ := cs.st.GetIssue(ctx, tk1.ID)
 	if curTk1.Acceptance[1].Done {
 		t.Fatalf("acceptance[1] should still be unchecked")
 	}
-	chats1, err := cs.st.ListChatSessionsByTicket(ctx, tk1.ID)
+	chats1, err := cs.st.ListChatSessionsByIssue(ctx, tk1.ID)
 	if err != nil || len(chats1) != 1 {
 		t.Fatalf("expected 1 chat session for tk1, got %d (%v)", len(chats1), err)
 	}
 	chat1 := chats1[0]
 	if chat1.FleetTools {
-		t.Fatalf("ticket chat must not have fleet_tools=true")
+		t.Fatalf("issue chat must not have fleet_tools=true")
 	}
 	resolvedRoot, _ := filepath.EvalSymlinks(workdirRoot)
-	wantDir := gitutil.TicketWorkdir(resolvedRoot, tk1.SID)
+	wantDir := gitutil.IssueWorkdir(resolvedRoot, tk1.SID)
 	if chat1.Cwd != wantDir {
 		t.Fatalf("chat1.Cwd = %q, want %q", chat1.Cwd, wantDir)
 	}
@@ -161,7 +161,7 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 	}
 
 	// Verify task row has worktrees + persisted RunDigest with interface line.
-	tasks1, err := cs.st.ListTasksByTicket(ctx, tk1.ID)
+	tasks1, err := cs.st.ListTasksByIssue(ctx, tk1.ID)
 	if err != nil || len(tasks1) == 0 {
 		t.Fatalf("expected task row for tk1, got %+v (%v)", tasks1, err)
 	}
@@ -173,7 +173,7 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 	if err := json.Unmarshal([]byte(t1.DigestJSON), &dig1, protocol.JSONOptions); err != nil {
 		t.Fatalf("unmarshal digest %q: %v", t1.DigestJSON, err)
 	}
-	if dig1.TicketSID != tk1.SID || dig1.Status != protocol.DigestStatusReview {
+	if dig1.IssueSID != tk1.SID || dig1.Status != protocol.DigestStatusReview {
 		t.Fatalf("unexpected digest header: %+v", dig1)
 	}
 	if !strings.Contains(dig1.Interface, "MockHandler") {
@@ -188,7 +188,7 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 		t.Fatalf("pass attempt usage before follow-up: %+v", passRows[0])
 	}
 
-	// Session must stay open in review so SendTicketTurn can deliver a second turn.
+	// Session must stay open in review so SendIssueTurn can deliver a second turn.
 	isOpen := func(chatID string) bool {
 		for _, ci := range daemon.ChatManager().Chats() {
 			if ci.ChatID == chatID && ci.Open {
@@ -198,17 +198,17 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 		return false
 	}
 	if !isOpen(chat1.ID) {
-		t.Fatalf("expected chat1 to remain open while ticket is in review")
+		t.Fatalf("expected chat1 to remain open while issue is in review")
 	}
 
-	// 2. SendTicketTurn delivers a second turn to the same chat session and returns to review.
+	// 2. SendIssueTurn delivers a second turn to the same chat session and returns to review.
 	beforeEvents, _ := cs.st.ListChatEvents(ctx, chat1.ID, 0, 500)
-	if err := cs.h.SendTicketTurn(ctx, tk1.ID, "Please tighten error handling"); err != nil {
-		t.Fatalf("SendTicketTurn failed: %v", err)
+	if err := cs.h.SendIssueTurn(ctx, tk1.ID, "Please tighten error handling"); err != nil {
+		t.Fatalf("SendIssueTurn failed: %v", err)
 	}
-	waitFor(t, 10*time.Second, "second turn completes and ticket returns to review", func() bool {
-		cur, err := cs.st.GetTicket(ctx, tk1.ID)
-		if err != nil || cur.Status != store.TicketStatusReview {
+	waitFor(t, 10*time.Second, "second turn completes and issue returns to review", func() bool {
+		cur, err := cs.st.GetIssue(ctx, tk1.ID)
+		if err != nil || cur.Status != store.IssueStatusReview {
 			return false
 		}
 		evs, _ := cs.st.ListChatEvents(ctx, chat1.ID, 0, 500)
@@ -218,7 +218,7 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 	if len(passRows) != 1 || passRows[0].TokensIn != 240 || passRows[0].TokensOut != 84 || passRows[0].CostUSD == nil || math.Abs(*passRows[0].CostUSD-0.002) > 1e-9 {
 		t.Fatalf("pass attempt usage after follow-up: %+v", passRows)
 	}
-	code, raw := cs.api(t, http.MethodGet, "/api/tickets/"+tk1.ID+"/attempts", nil)
+	code, raw := cs.api(t, http.MethodGet, "/api/issues/"+tk1.ID+"/attempts", nil)
 	if code != http.StatusOK {
 		t.Fatalf("GET attempts: %d %s", code, raw)
 	}
@@ -232,7 +232,7 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 		t.Fatalf("REST attempts: %+v", attemptBody.Attempts)
 	}
 
-	// 3. Engine error -> ticket failed with failure category + chat closed.
+	// 3. Engine error -> issue failed with failure category + chat closed.
 	// Wait for autopilot auto-off after tk1 emptied the board, then re-enable Play.
 	waitFor(t, 3*time.Second, "autopilot auto-off after tk1", func() bool {
 		p, err := cs.st.GetProject(ctx, proj.ID)
@@ -241,29 +241,29 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 	if _, err := cs.h.SetProjectAutopilot(ctx, proj.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	tkErr, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tkErr, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindBug,
+		Kind:      store.IssueKindBug,
 		Title:     "Trigger fail auth",
-		Status:    store.TicketStatusReady,
-		Hints:     store.TicketHints{Agent: "mock"},
+		Status:    store.IssueStatusReady,
+		Hints:     store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkErr.ID, RepoID: repo.ID})
+	_ = cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tkErr.ID, RepoID: repo.ID})
 	cs.h.SchedulePending(ctx)
 
 	// A login problem is the user's to fix, never retried: Needs you (SYR-DNFEV).
-	waitFor(t, 10*time.Second, "auth error ticket reaches awaiting_decision with a digest", func() bool {
-		cur, err := cs.st.GetTicket(ctx, tkErr.ID)
-		if err != nil || cur.Status != store.TicketStatusAwaitingDecision {
+	waitFor(t, 10*time.Second, "auth error issue reaches awaiting_decision with a digest", func() bool {
+		cur, err := cs.st.GetIssue(ctx, tkErr.ID)
+		if err != nil || cur.Status != store.IssueStatusAwaitingDecision {
 			return false
 		}
-		tasks, _ := cs.st.ListTasksByTicket(ctx, tkErr.ID)
+		tasks, _ := cs.st.ListTasksByIssue(ctx, tkErr.ID)
 		return len(tasks) > 0 && tasks[0].DigestJSON != ""
 	})
-	tasksErr, _ := cs.st.ListTasksByTicket(ctx, tkErr.ID)
+	tasksErr, _ := cs.st.ListTasksByIssue(ctx, tkErr.ID)
 	var digErr protocol.RunDigest
 	if err := json.Unmarshal([]byte(tasksErr[0].DigestJSON), &digErr, protocol.JSONOptions); err != nil {
 		t.Fatalf("unmarshal error digest: %v", err)
@@ -275,17 +275,17 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 	if len(authRows) != 1 || authRows[0].Status != store.AttemptFailed || authRows[0].FailureCategory != protocol.ErrKindAuth {
 		t.Fatalf("auth attempt: %+v", authRows)
 	}
-	chatsErr, _ := cs.st.ListChatSessionsByTicket(ctx, tkErr.ID)
-	waitFor(t, 5*time.Second, "failed ticket chat closed on daemon", func() bool {
+	chatsErr, _ := cs.st.ListChatSessionsByIssue(ctx, tkErr.ID)
+	waitFor(t, 5*time.Second, "failed issue chat closed on daemon", func() bool {
 		return len(chatsErr) > 0 && !isOpen(chatsErr[0].ID)
 	})
 
-	// The user deals with the login and drops the ticket: the project is done again.
-	if code, raw := cs.api(t, http.MethodPost, "/api/tickets/"+tkErr.ID+"/cancel", map[string]string{"note": "signed in again"}); code != http.StatusOK {
-		t.Fatalf("cancel auth ticket: %d %s", code, raw)
+	// The user deals with the login and drops the issue: the project is done again.
+	if code, raw := cs.api(t, http.MethodPost, "/api/issues/"+tkErr.ID+"/cancel", map[string]string{"note": "signed in again"}); code != http.StatusOK {
+		t.Fatalf("cancel auth issue: %d %s", code, raw)
 	}
 
-	// 4. Elicitation ("ask") -> ticket awaiting_decision, answered -> running -> review.
+	// 4. Elicitation ("ask") -> issue awaiting_decision, answered -> running -> review.
 	waitFor(t, 3*time.Second, "autopilot auto-off after tkErr", func() bool {
 		p, err := cs.st.GetProject(ctx, proj.ID)
 		return err == nil && !p.Autopilot
@@ -293,24 +293,24 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 	if _, err := cs.h.SetProjectAutopilot(ctx, proj.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	tkAsk, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tkAsk, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Please ask user",
-		Status:    store.TicketStatusReady,
-		Hints:     store.TicketHints{Agent: "mock"},
+		Status:    store.IssueStatusReady,
+		Hints:     store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkAsk.ID, RepoID: repo.ID})
+	_ = cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tkAsk.ID, RepoID: repo.ID})
 	cs.h.SchedulePending(ctx)
 
-	waitFor(t, 10*time.Second, "ask ticket enters awaiting_decision", func() bool {
-		cur, err := cs.st.GetTicket(ctx, tkAsk.ID)
-		return err == nil && cur.Status == store.TicketStatusAwaitingDecision
+	waitFor(t, 10*time.Second, "ask issue enters awaiting_decision", func() bool {
+		cur, err := cs.st.GetIssue(ctx, tkAsk.ID)
+		return err == nil && cur.Status == store.IssueStatusAwaitingDecision
 	})
-	chatsAsk, _ := cs.st.ListChatSessionsByTicket(ctx, tkAsk.ID)
+	chatsAsk, _ := cs.st.ListChatSessionsByIssue(ctx, tkAsk.ID)
 	if len(chatsAsk) == 0 {
 		t.Fatalf("expected chat session for tkAsk")
 	}
@@ -333,9 +333,9 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("respondChat failed: %v", err)
 	}
-	waitFor(t, 10*time.Second, "answered ask ticket completes to review", func() bool {
-		cur, err := cs.st.GetTicket(ctx, tkAsk.ID)
-		return err == nil && cur.Status == store.TicketStatusReview
+	waitFor(t, 10*time.Second, "answered ask issue completes to review", func() bool {
+		cur, err := cs.st.GetIssue(ctx, tkAsk.ID)
+		return err == nil && cur.Status == store.IssueStatusReview
 	})
 
 	// 5. Requeue closes the chat.
@@ -346,22 +346,22 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 	if _, err := cs.h.SetProjectAutopilot(ctx, proj.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	tkSlow, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tkSlow, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Run slow job",
-		Status:    store.TicketStatusReady,
-		Hints:     store.TicketHints{Agent: "mock"},
+		Status:    store.IssueStatusReady,
+		Hints:     store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkSlow.ID, RepoID: repo.ID})
+	_ = cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tkSlow.ID, RepoID: repo.ID})
 	cs.h.SchedulePending(ctx)
 
 	var slowChatID string
-	waitFor(t, 10*time.Second, "slow ticket chat opens on daemon", func() bool {
-		chats, _ := cs.st.ListChatSessionsByTicket(ctx, tkSlow.ID)
+	waitFor(t, 10*time.Second, "slow issue chat opens on daemon", func() bool {
+		chats, _ := cs.st.ListChatSessionsByIssue(ctx, tkSlow.ID)
 		if len(chats) == 0 {
 			return false
 		}
@@ -374,14 +374,14 @@ func TestTicketChatEndToEndWithMockEngine(t *testing.T) {
 	if err := cs.st.UpdateProject(ctx, proj); err != nil {
 		t.Fatal(err)
 	}
-	requeued, err := cs.h.RequeueTicket(ctx, tkSlow.ID, "operator requeue")
+	requeued, err := cs.h.RequeueIssue(ctx, tkSlow.ID, "operator requeue")
 	if err != nil {
-		t.Fatalf("RequeueTicket failed: %v", err)
+		t.Fatalf("RequeueIssue failed: %v", err)
 	}
-	if requeued.Status != store.TicketStatusReady || requeued.Lease != nil {
+	if requeued.Status != store.IssueStatusReady || requeued.Lease != nil {
 		t.Fatalf("expected ready/unleased after requeue, got %+v", requeued)
 	}
-	waitFor(t, 5*time.Second, "requeued ticket chat closed on daemon", func() bool {
+	waitFor(t, 5*time.Second, "requeued issue chat closed on daemon", func() bool {
 		return !isOpen(slowChatID)
 	})
 }

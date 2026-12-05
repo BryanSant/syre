@@ -4,11 +4,11 @@
 //
 //   - Human-owned fields (title, body, kind, acceptance text, labels, priority, parent)
 //     take the tracker's value on pull.
-//   - Syre-owned fields (status while Syre is working the ticket, the lease/claim) take
+//   - Syre-owned fields (status while Syre is working the issue, the lease/claim) take
 //     Syre's value; Syre pushes them.
 //   - Acceptance "done" flags merge with OR; blocked_by merges as a set union.
 //
-// Each cycle pulls first, then pushes tickets Syre changed since their last sync.
+// Each cycle pulls first, then pushes issues Syre changed since their last sync.
 package tracker
 
 import (
@@ -19,7 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Item is a ticket as an external tracker represents it, in Syre's vocabulary (the
+// Item is an issue as an external tracker represents it, in Syre's vocabulary (the
 // adapter maps statuses, kinds and priorities to and from its own).
 type Item struct {
 	ExternalID string `json:"external_id"`
@@ -37,7 +37,7 @@ type Item struct {
 	ParentExternalID string   `json:"parent_external_id,omitempty"`
 	BlockedBy        []string `json:"blocked_by,omitempty"` // external IDs
 
-	// Claim is who holds the ticket in the tracker. On push, Syre sends its lease as a
+	// Claim is who holds the issue in the tracker. On push, Syre sends its lease as a
 	// claim with Authority "syre" (nil releases a claim Syre held).
 	Claim *Claim `json:"claim,omitempty"`
 	// Deleted reports an item removed from the tracker (pull only).
@@ -51,17 +51,17 @@ type Claim struct {
 	Authority string `json:"authority,omitempty"`
 }
 
-// PushItem is one ticket Syre sends to a tracker. ExternalID is empty for a ticket the
+// PushItem is one issue Syre sends to a tracker. ExternalID is empty for an issue the
 // tracker hasn't seen yet (create).
 type PushItem struct {
-	TicketID   string
+	IssueID    string
 	ExternalID string
 	Item       Item
 }
 
 // PushResult reports the outcome of one PushItem.
 type PushResult struct {
-	TicketID   string
+	IssueID    string
 	ExternalID string
 	URL        string
 	Version    string
@@ -70,7 +70,7 @@ type PushResult struct {
 
 // Caps describes what a tracker can represent; the syncer skips what it can't.
 type Caps struct {
-	Hierarchy  bool // parent links (initiative > epic > ticket)
+	Hierarchy  bool // parent links (initiative > epic > issue)
 	DAG        bool // blocked_by
 	Acceptance bool // acceptance items with done flags
 	Claims     bool // claims with an authority
@@ -93,12 +93,12 @@ const SyreAuthority = "syre"
 const SyreActor = "agent/syre"
 
 // syreActive reports whether Syre is working tk, so its status is Syre-owned.
-func syreActive(tk store.Ticket) bool {
+func syreActive(tk store.Issue) bool {
 	if tk.Lease != nil {
 		return true
 	}
 	switch tk.Status {
-	case store.TicketStatusRunning, store.TicketStatusAwaitingDecision, store.TicketStatusReview:
+	case store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview:
 		return true
 	}
 	return false
@@ -106,13 +106,13 @@ func syreActive(tk store.Ticket) bool {
 
 // MergePulled applies a pulled item to tk by field ownership and reports whether tk
 // changed. Parent and blocked_by are resolved by the syncer (they need ID lookups).
-func MergePulled(tk store.Ticket, it Item, caps Caps) (store.Ticket, bool) {
+func MergePulled(tk store.Issue, it Item, caps Caps) (store.Issue, bool) {
 	return mergePulled(tk, it, caps, false)
 }
 
 // mergePulled is MergePulled; keepStatus leaves tk's status alone (Syre has an unpushed
 // change, which wins and is pushed next).
-func mergePulled(tk store.Ticket, it Item, caps Caps, keepStatus bool) (store.Ticket, bool) {
+func mergePulled(tk store.Issue, it Item, caps Caps, keepStatus bool) (store.Issue, bool) {
 	changed := false
 	setStr := func(dst *string, v string) {
 		if v != "" && *dst != v {
@@ -123,7 +123,7 @@ func mergePulled(tk store.Ticket, it Item, caps Caps, keepStatus bool) (store.Ti
 	if it.Body != tk.Body && strings.TrimSpace(it.Body) != "" {
 		tk.Body, changed = it.Body, true
 	}
-	if it.Kind != "" && it.Kind != tk.Kind && store.ValidTicketKind(it.Kind) {
+	if it.Kind != "" && it.Kind != tk.Kind && store.ValidIssueKind(it.Kind) {
 		tk.Kind, changed = it.Kind, true
 	}
 	setStr(&tk.Priority, it.Priority)
@@ -135,7 +135,7 @@ func mergePulled(tk store.Ticket, it Item, caps Caps, keepStatus bool) (store.Ti
 			tk.Acceptance, changed = merged, true
 		}
 	}
-	if !keepStatus && it.Status != "" && it.Status != tk.Status && !syreActive(tk) && store.ValidTicketStatus(it.Status) {
+	if !keepStatus && it.Status != "" && it.Status != tk.Status && !syreActive(tk) && store.ValidIssueStatus(it.Status) {
 		tk.Status, changed = it.Status, true
 	}
 	return tk, changed
@@ -164,9 +164,9 @@ func sortedCopy(l []string) []string {
 	return c
 }
 
-// ItemFromTicket builds the push form of tk. parentExt and blockedExt are the external
+// ItemFromIssue builds the push form of tk. parentExt and blockedExt are the external
 // IDs of its parent and blockers that the tracker already knows.
-func ItemFromTicket(tk store.Ticket, parentExt string, blockedExt []string) Item {
+func ItemFromIssue(tk store.Issue, parentExt string, blockedExt []string) Item {
 	it := Item{
 		Kind: tk.Kind, Title: tk.Title, Body: tk.Body, Priority: tk.Priority, Status: tk.Status,
 		Acceptance:       append([]store.AcceptanceItem(nil), tk.Acceptance...),

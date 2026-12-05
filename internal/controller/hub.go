@@ -3,10 +3,10 @@ package controller
 import (
 	"context"
 	"crypto/ed25519"
-	"io"
-	"maps"
 	"github.com/BryanSant/syre/internal/tracker"
+	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"sync"
@@ -119,7 +119,7 @@ type Hub struct {
 	migrating migrations
 	// cross tracks in-flight cross-agent reviews (crossreview.go).
 	cross crossReviews
-	// shedCooldown keeps ticket runs off a machine that just shed one (guardrails.go).
+	// shedCooldown keeps issue runs off a machine that just shed one (guardrails.go).
 	shedCooldown shedCooldowns
 	// people caches detected display names by login (people.go).
 	people peopleNames
@@ -222,11 +222,11 @@ type Hub struct {
 	// Configurable for tests (defaults to 30s timeout, 10s check interval).
 	StaleWorkerTimeout time.Duration
 	ReapInterval       time.Duration
-	// TicketLeaseTTL overrides the ticket lease TTL (0 uses controller setting / 10m default).
-	TicketLeaseTTL time.Duration
-	// VerifyTimeout overrides the ticket verification command timeout (0 uses controller setting / 20m default).
+	// IssueLeaseTTL overrides the issue lease TTL (0 uses controller setting / 10m default).
+	IssueLeaseTTL time.Duration
+	// VerifyTimeout overrides the issue verification command timeout (0 uses controller setting / 20m default).
 	VerifyTimeout time.Duration
-	// WorktreeRetention overrides the failed/canceled ticket worktree retention period
+	// WorktreeRetention overrides the failed/canceled issue worktree retention period
 	// (0 uses worktree_retention_days setting / 7 days default).
 	WorktreeRetention time.Duration
 
@@ -307,7 +307,7 @@ type Hub struct {
 	shellPolicy      shellPolicyState
 	ShellPolicyEvery time.Duration
 	shellNow         func() time.Time
-	// KaPath is the ka CLI used to resolve ticket references ("" = ka on PATH).
+	// KaPath is the ka CLI used to resolve issue references ("" = ka on PATH).
 	KaPath string
 	// kaShowFn and ghPRFn replace ka/gh in tests.
 	kaShowFn func(ctx context.Context, id string) ([]byte, error)
@@ -333,7 +333,7 @@ type Hub struct {
 	directiveWarned  map[string]struct{}
 	directiveMu      sync.Mutex
 	signals          *signals.Store
-	ticketPresence   *TicketPresence
+	issuePresence    *IssuePresence
 	progressMu       sync.Mutex
 	progressThrottle map[string]time.Time
 	taskMCPMu        sync.Mutex
@@ -378,7 +378,7 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 		pulseNow:            time.Now,
 		directiveKick:       make(chan struct{}, 1),
 		directiveWarned:     map[string]struct{}{},
-		ticketPresence:      newTicketPresence(),
+		issuePresence:       newIssuePresence(),
 		progressThrottle:    map[string]time.Time{},
 		taskMCP:             map[string]*taskMCPEntry{},
 	}
@@ -403,12 +403,12 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 	h.goBackground(h.directiveLoop)
 	// Web Push: escalate questions that block too long (push_events.go).
 	h.goBackground(h.pushQuestionsLoop)
-	// External trackers (ka, ...): pull then push on an interval and after ticket changes.
+	// External trackers (ka, ...): pull then push on an interval and after issue changes.
 	h.trackers = &tracker.Syncer{
 		Store:     st,
 		Factories: trackerFactories(),
 		Logger:    h.logger,
-		OnTicket:  func(tk store.Ticket) { h.broadcastFleetUpdate("ticket", tk) },
+		OnIssue:   func(tk store.Issue) { h.broadcastFleetUpdate("issue", tk) },
 	}
 	h.goBackground(h.trackers.Run)
 	h.updates = newUpdateMgr(h)

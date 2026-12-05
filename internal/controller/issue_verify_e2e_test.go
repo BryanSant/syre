@@ -43,7 +43,7 @@ func TestFormatVerifyRepairPromptTokenBudget(t *testing.T) {
 	}
 }
 
-func TestTicketVerifySelfRepairEndToEnd(t *testing.T) {
+func TestIssueVerifySelfRepairEndToEnd(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sh verify commands")
@@ -56,7 +56,7 @@ func TestTicketVerifySelfRepairEndToEnd(t *testing.T) {
 	repoOrigin := filepath.Join(t.TempDir(), "app-origin")
 	initTestGitRepo(t, repoOrigin, "main")
 
-	daemon, stop := startTicketTestDaemon(t, cs, workdirRoot)
+	daemon, stop := startIssueTestDaemon(t, cs, workdirRoot)
 	defer stop()
 
 	if err := cs.st.CreateProject(ctx, store.Project{Name: "VerifyE2E", Autopilot: true}); err != nil {
@@ -85,36 +85,36 @@ func TestTicketVerifySelfRepairEndToEnd(t *testing.T) {
 	}
 
 	// 1. Verify fails on attempt 1, mock creates verify_fixed.ok on repair prompt,
-	//    verify passes on attempt 2 -> ticket ends in review with attempt 2.
-	tkRepair, err := cs.st.CreateTicket(ctx, store.Ticket{
+	//    verify passes on attempt 2 -> issue ends in review with attempt 2.
+	tkRepair, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Fix flaky check",
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusReady,
 		VerifyCmd: "test -f verify_fixed.ok # mock_fix_file",
-		Hints:     store.TicketHints{Agent: "mock"},
+		Hints:     store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{
-		TicketID: tkRepair.ID, RepoID: repo.ID, BaseBranch: "main", TargetBranch: "feat/repair",
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{
+		IssueID: tkRepair.ID, RepoID: repo.ID, BaseBranch: "main", TargetBranch: "feat/repair",
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	cs.h.SchedulePending(ctx)
 
-	waitFor(t, 15*time.Second, "repaired ticket reaches review on attempt 2", func() bool {
-		cur, err := cs.st.GetTicket(ctx, tkRepair.ID)
-		return err == nil && cur.Status == store.TicketStatusReview && cur.Attempt == 2
+	waitFor(t, 15*time.Second, "repaired issue reaches review on attempt 2", func() bool {
+		cur, err := cs.st.GetIssue(ctx, tkRepair.ID)
+		return err == nil && cur.Status == store.IssueStatusReview && cur.Attempt == 2
 	})
 
-	curRepair, _ := cs.st.GetTicket(ctx, tkRepair.ID)
+	curRepair, _ := cs.st.GetIssue(ctx, tkRepair.ID)
 	if curRepair.Lease != nil {
 		t.Fatalf("expected lease released in review, got %+v", curRepair.Lease)
 	}
-	tasksRepair, _ := cs.st.ListTasksByTicket(ctx, tkRepair.ID)
+	tasksRepair, _ := cs.st.ListTasksByIssue(ctx, tkRepair.ID)
 	if len(tasksRepair) == 0 {
 		t.Fatalf("expected task row for tkRepair")
 	}
@@ -143,7 +143,7 @@ func TestTicketVerifySelfRepairEndToEnd(t *testing.T) {
 		t.Fatalf("attempt 2: %+v", repairRows[1])
 	}
 	if curRepair.Attempt != 2 {
-		t.Fatalf("ticket attempt = %d, want 2", curRepair.Attempt)
+		t.Fatalf("issue attempt = %d, want 2", curRepair.Attempt)
 	}
 	// The failing turn is the default mock path (usage once). The repair turn reports its own usage.
 	if repairRows[0].TokensIn != 120 || repairRows[0].TokensOut != 42 || repairRows[0].CostUSD == nil {
@@ -153,7 +153,7 @@ func TestTicketVerifySelfRepairEndToEnd(t *testing.T) {
 		t.Fatalf("attempt 2 usage: %+v", repairRows[1])
 	}
 	// Verify the repair prompt was actually sent to the same chat session.
-	chatsRepair, _ := cs.st.ListChatSessionsByTicket(ctx, tkRepair.ID)
+	chatsRepair, _ := cs.st.ListChatSessionsByIssue(ctx, tkRepair.ID)
 	if len(chatsRepair) != 1 {
 		t.Fatalf("expected 1 chat session, got %d", len(chatsRepair))
 	}
@@ -179,30 +179,30 @@ func TestTicketVerifySelfRepairEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	alwaysFailCmd := "printf '%s\\n' '--- FAIL: TestAlwaysBroken (0.00s)' 'FAIL\texample.com/app\t0.01s' && exit 1"
-	tkFail, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tkFail, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindBug,
+		Kind:      store.IssueKindBug,
 		Title:     "Broken verify exhausts retries",
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusReady,
 		VerifyCmd: alwaysFailCmd,
-		Hints:     store.TicketHints{Agent: "mock"},
+		Hints:     store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkFail.ID, RepoID: repo.ID})
+	_ = cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tkFail.ID, RepoID: repo.ID})
 	cs.h.SchedulePending(ctx)
 
-	waitFor(t, 15*time.Second, "exhausted ticket reaches failed on attempt 2", func() bool {
-		cur, err := cs.st.GetTicket(ctx, tkFail.ID)
-		return err == nil && cur.Status == store.TicketStatusFailed && cur.Attempt == 2
+	waitFor(t, 15*time.Second, "exhausted issue reaches failed on attempt 2", func() bool {
+		cur, err := cs.st.GetIssue(ctx, tkFail.ID)
+		return err == nil && cur.Status == store.IssueStatusFailed && cur.Attempt == 2
 	})
 
-	curFail, _ := cs.st.GetTicket(ctx, tkFail.ID)
+	curFail, _ := cs.st.GetIssue(ctx, tkFail.ID)
 	if curFail.Lease != nil {
-		t.Fatalf("expected lease released on failed ticket")
+		t.Fatalf("expected lease released on failed issue")
 	}
-	tasksFail, _ := cs.st.ListTasksByTicket(ctx, tkFail.ID)
+	tasksFail, _ := cs.st.ListTasksByIssue(ctx, tkFail.ID)
 	if len(tasksFail) == 0 {
 		t.Fatalf("expected task row for tkFail")
 	}
@@ -219,8 +219,8 @@ func TestTicketVerifySelfRepairEndToEnd(t *testing.T) {
 	if digFail.Failure == nil || digFail.Failure.Category != protocol.ErrKindVerify || !slices.Contains(digFail.Failure.Tests, "TestAlwaysBroken") {
 		t.Fatalf("expected verify failure category + TestAlwaysBroken, got %+v", digFail.Failure)
 	}
-	chatsFail, _ := cs.st.ListChatSessionsByTicket(ctx, tkFail.ID)
-	waitFor(t, 5*time.Second, "failed ticket chat closed on daemon", func() bool {
+	chatsFail, _ := cs.st.ListChatSessionsByIssue(ctx, tkFail.ID)
+	waitFor(t, 5*time.Second, "failed issue chat closed on daemon", func() bool {
 		return len(chatsFail) > 0 && !isOpen(chatsFail[0].ID)
 	})
 
@@ -234,31 +234,31 @@ func TestTicketVerifySelfRepairEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	escalate := true
-	tkEsc, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tkEsc, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindBug,
+		Kind:      store.IssueKindBug,
 		Title:     "Broken verify escalates to awaiting_decision",
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusReady,
 		VerifyCmd: alwaysFailCmd,
 		Autonomy:  store.AutonomyPolicy{EscalateOnBlocker: &escalate},
-		Hints:     store.TicketHints{Agent: "mock"},
+		Hints:     store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkEsc.ID, RepoID: repo.ID})
+	_ = cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tkEsc.ID, RepoID: repo.ID})
 	cs.h.SchedulePending(ctx)
 
-	waitFor(t, 15*time.Second, "escalated ticket reaches awaiting_decision on attempt 2", func() bool {
-		cur, err := cs.st.GetTicket(ctx, tkEsc.ID)
-		return err == nil && cur.Status == store.TicketStatusAwaitingDecision && cur.Attempt == 2
+	waitFor(t, 15*time.Second, "escalated issue reaches awaiting_decision on attempt 2", func() bool {
+		cur, err := cs.st.GetIssue(ctx, tkEsc.ID)
+		return err == nil && cur.Status == store.IssueStatusAwaitingDecision && cur.Attempt == 2
 	})
 
-	curEsc, _ := cs.st.GetTicket(ctx, tkEsc.ID)
+	curEsc, _ := cs.st.GetIssue(ctx, tkEsc.ID)
 	if curEsc.Lease != nil {
-		t.Fatalf("expected lease released on escalated awaiting_decision ticket")
+		t.Fatalf("expected lease released on escalated awaiting_decision issue")
 	}
-	tasksEsc, _ := cs.st.ListTasksByTicket(ctx, tkEsc.ID)
+	tasksEsc, _ := cs.st.ListTasksByIssue(ctx, tkEsc.ID)
 	if len(tasksEsc) == 0 {
 		t.Fatalf("expected task row for tkEsc")
 	}
@@ -269,8 +269,8 @@ func TestTicketVerifySelfRepairEndToEnd(t *testing.T) {
 	if digEsc.Attempt != 2 || digEsc.Verify == nil || digEsc.Verify.Exit != 1 || digEsc.Failure == nil || digEsc.Failure.Category != protocol.ErrKindVerify {
 		t.Fatalf("unexpected escalated digest: %+v", digEsc)
 	}
-	chatsEsc, _ := cs.st.ListChatSessionsByTicket(ctx, tkEsc.ID)
+	chatsEsc, _ := cs.st.ListChatSessionsByIssue(ctx, tkEsc.ID)
 	if len(chatsEsc) == 0 || !isOpen(chatsEsc[0].ID) {
-		t.Fatalf("expected escalated ticket chat to remain open for operator follow-up")
+		t.Fatalf("expected escalated issue chat to remain open for operator follow-up")
 	}
 }

@@ -30,12 +30,12 @@ type autopilotRuntimeState struct {
 	finished map[string]bool
 }
 
-// AutopilotCounts summarizes ticket counts relevant to the autopilot loop.
+// AutopilotCounts summarizes issue counts relevant to the autopilot loop.
 type AutopilotCounts struct {
-	Dispatchable int `json:"dispatchable"`
-	Running      int `json:"running"`
+	Dispatchable     int `json:"dispatchable"`
+	Running          int `json:"running"`
 	AwaitingDecision int `json:"awaiting_decision"`
-	Review       int `json:"review"`
+	Review           int `json:"review"`
 }
 
 // AutopilotProjectState is the effective autopilot state and counts for one project.
@@ -87,7 +87,7 @@ func (h *Hub) autopilotGlobal(ctx context.Context) bool {
 	return strings.EqualFold(strings.TrimSpace(saved[autopilotGlobalSetting]), "true")
 }
 
-// isProjectAutopilotPlaying evaluates whether a project is allowed to dispatch tickets
+// isProjectAutopilotPlaying evaluates whether a project is allowed to dispatch issues
 // under the autopilot precedence order:
 //
 //	fleet paused > project paused/directive > global/project play
@@ -135,20 +135,20 @@ func (h *Hub) clearAllAutopilotFinished() {
 
 func (h *Hub) projectAutopilotCounts(ctx context.Context, projectID string) AutopilotCounts {
 	var c AutopilotCounts
-	if disp, err := h.store.ListDispatchableTickets(ctx, projectID, 1000); err == nil {
+	if disp, err := h.store.ListDispatchableIssues(ctx, projectID, 1000); err == nil {
 		c.Dispatchable = len(disp)
 	}
-	if tickets, err := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: projectID, Limit: 1000}); err == nil {
-		for _, tk := range tickets {
+	if issues, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Limit: 1000}); err == nil {
+		for _, tk := range issues {
 			if store.IsContainerKind(tk.Kind) {
 				continue
 			}
 			switch tk.Status {
-			case store.TicketStatusRunning:
+			case store.IssueStatusRunning:
 				c.Running++
-			case store.TicketStatusAwaitingDecision:
+			case store.IssueStatusAwaitingDecision:
 				c.AwaitingDecision++
-			case store.TicketStatusReview:
+			case store.IssueStatusReview:
 				c.Review++
 			}
 		}
@@ -185,7 +185,7 @@ func (h *Hub) buildProjectAutopilotState(ctx context.Context, proj store.Project
 	}
 }
 
-// ProjectAutopilotState returns the effective autopilot state and ticket counts for projectID.
+// ProjectAutopilotState returns the effective autopilot state and issue counts for projectID.
 func (h *Hub) ProjectAutopilotState(ctx context.Context, projectID string) (AutopilotProjectState, error) {
 	proj, err := h.store.GetProject(ctx, projectID)
 	if err != nil {
@@ -356,7 +356,7 @@ func (h *Hub) SetGlobalAutopilot(ctx context.Context, play bool) (AutopilotState
 }
 
 // finishProjectAutopilot turns Play off automatically for proj when no dispatchable,
-// running, or awaiting_decision tickets remain, and records an audit + fleet event.
+// running, or awaiting_decision issues remain, and records an audit + fleet event.
 func (h *Hub) finishProjectAutopilot(ctx context.Context, proj store.Project) {
 	wctx := context.WithoutCancel(ctx)
 	globalOn := h.autopilotGlobal(wctx)

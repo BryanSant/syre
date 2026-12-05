@@ -61,11 +61,11 @@ func TestRequirementMismatchIsNeverPlaced(t *testing.T) {
 	}
 }
 
-// A ticket's gpu hint is a requirement.
-func TestTicketGPUHintIsRequired(t *testing.T) {
+// An issue's gpu hint is a requirement.
+func TestIssueGPUHintIsRequired(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
-	sel := th.h.ticketWorkerSelector(t.Context(), store.Ticket{Hints: store.TicketHints{GPU: true}})
+	sel := th.h.issueWorkerSelector(t.Context(), store.Issue{Hints: store.IssueHints{GPU: true}})
 	if !sel.GPU {
 		t.Fatalf("selector: %+v", sel)
 	}
@@ -86,8 +86,8 @@ func TestInteractiveRoleGatesAutomaticWorkOnly(t *testing.T) {
 	th.h.mu.Lock()
 	th.h.workerMetrics["w1"] = &protocol.WorkerMetrics{MemTotalMB: 16384, MemUsedMB: 4000, Load: &protocol.MachineLoad{UserIdleS: &idle}}
 	th.h.mu.Unlock()
-	if v, _ := th.h.policyViolation(ctx, w, protocol.WorkTicket, 0, "t"); v == nil {
-		t.Fatal("a ticket run was admitted while the user types")
+	if v, _ := th.h.policyViolation(ctx, w, protocol.WorkIssue, 0, "t"); v == nil {
+		t.Fatal("an issue run was admitted while the user types")
 	}
 	if v, _ := th.h.policyViolation(orchestratorCtx("orch"), w, protocol.WorkTask, 0, "t"); v == nil {
 		t.Fatal("the orchestrator's task was admitted while the user types")

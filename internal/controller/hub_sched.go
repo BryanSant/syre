@@ -50,19 +50,19 @@ func (h *Hub) DispatchToWorker(workerID string, payload protocol.TaskStartPayloa
 		payload.AccountID = lease.ProfileID
 	}
 	if payload.AgentSetup == nil && payload.Agent != "shell" && payload.SessionKind != "terminal" {
-		var ticketID, projectID string
+		var issueID, projectID string
 		if t, err := h.store.GetTask(h.ctx, payload.TaskID); err == nil {
 			projectID = t.ProjectID
 		}
-		if payload.TicketSID != "" {
-			if tk, err := h.store.GetTicketByRef(h.ctx, payload.TicketSID); err == nil {
-				ticketID = tk.ID
+		if payload.IssueSID != "" {
+			if tk, err := h.store.GetIssueByRef(h.ctx, payload.IssueSID); err == nil {
+				issueID = tk.ID
 				if projectID == "" {
 					projectID = tk.ProjectID
 				}
 			}
 		}
-		if setup, err := h.ResolveAgentSetup(h.ctx, ticketID, projectID, workerID, nil); err == nil && setup != nil {
+		if setup, err := h.ResolveAgentSetup(h.ctx, issueID, projectID, workerID, nil); err == nil && setup != nil {
 			payload.AgentSetup = setup
 		}
 	}
@@ -228,7 +228,7 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 				if t.Cause != nil {
 					pctx = withCause(ctx, *t.Cause)
 				}
-				admitted, lifts := h.applyMachinePolicy(pctx, workers, counts, taskWork(t.TicketID), taskSubject(t.ID))
+				admitted, lifts := h.applyMachinePolicy(pctx, workers, counts, taskWork(t.IssueID), taskSubject(t.ID))
 				for _, w := range admitted {
 					if _, held, ov := h.holdVerdict(ctx, holdCheck{workerID: w.ID, taskID: t.ID, chatID: t.ParentChatID, text: t.Prompt}); !held {
 						eligible = append(eligible, w)
@@ -236,7 +236,7 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 					}
 				}
 				// Work an Orchestrator chat queued stays inside the chat's machines (SYR-FJA2T).
-				// Work for a ticket stays inside its Run on (SYR-0M4QQ).
+				// Work for an issue stays inside its Run on (SYR-0M4QQ).
 				var scopeRejected []Rejection
 				if t.ParentChatID != "" {
 					sc, seen := scopes["chat:"+t.ParentChatID]
@@ -246,11 +246,11 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 					}
 					eligible, scopeRejected = filterScope(eligible, sc)
 				}
-				if t.TicketID != "" {
-					sc, seen := scopes["ticket:"+t.TicketID]
+				if t.IssueID != "" {
+					sc, seen := scopes["issue:"+t.IssueID]
 					if !seen {
-						sc = h.ticketScope(ctx, t.TicketID)
-						scopes["ticket:"+t.TicketID] = sc
+						sc = h.issueScope(ctx, t.IssueID)
+						scopes["issue:"+t.IssueID] = sc
 					}
 					var dropped []Rejection
 					eligible, dropped = filterScope(eligible, sc)
@@ -285,9 +285,9 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 				}
 				var affPlan epicAffinityPlan
 				var dispatchUnit string
-				if t.TicketID != "" {
+				if t.IssueID != "" {
 					var affFn func(store.Worker) float64
-					affPlan, affFn = h.epicAffinityForTicket(ctx, t.ProjectID, t.TicketID)
+					affPlan, affFn = h.epicAffinityForIssue(ctx, t.ProjectID, t.IssueID)
 					popts.EpicAffinity = affFn
 					dispatchUnit = h.effectiveDispatchUnit(ctx, t.ProjectID)
 				}
@@ -330,7 +330,7 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 				}
 				caps.started(t.ProjectID)
 				pinfo := placementWorkInfo{peak: peak, dispatchUnit: dispatchUnit}
-				if t.TicketID != "" {
+				if t.IssueID != "" {
 					pinfo.epicAffinity = affPlan.explain(w, true)
 				}
 				h.logPlacement(ctx, taskSubject(t.ID), t.WorkKey, "scheduler", w.ID, pout, pinfo)
@@ -365,7 +365,7 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 				h.admission.recordLaunch(w.ID, workPeak, time.Now())
 				waits = waits[:waitsBefore] // placed: nothing of this task waits
 				if subNote != "" {
-					h.recordAttemptSubstitution(ctx, t.ID, t.TicketID, w.ID, payload.Agent, payload.AccountID, subNote, 0)
+					h.recordAttemptSubstitution(ctx, t.ID, t.IssueID, w.ID, payload.Agent, payload.AccountID, subNote, 0)
 				}
 				if ov := lifted[w.ID]; ov != nil {
 					h.useOverride(ctx, *ov)
@@ -381,8 +381,8 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 		}
 	}
 
-	// Ready queue: after queued tasks, claim and dispatch ready tickets for projects with autopilot enabled.
-	h.scheduleDispatchableTickets(ctx)
+	// Ready queue: after queued tasks, claim and dispatch ready issues for projects with autopilot enabled.
+	h.scheduleDispatchableIssues(ctx)
 }
 
 // dispatchOrder is the order queued tasks are placed in: expedited tasks first, then the

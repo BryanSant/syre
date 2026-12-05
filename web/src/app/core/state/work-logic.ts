@@ -348,11 +348,11 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     const title =
       firstLine(t.title, 60) ||
       firstLine(t.prompt, 60) ||
-      firstLine(t.ticket_title, 60) ||
+      firstLine(t.issue_title, 60) ||
       (shell ? `${w?.name ?? 'shell'} terminal` : proj.name);
     const goal =
       firstLine(t.prompt) ||
-      (shell ? 'Terminal' : firstLine(t.title) || firstLine(t.ticket_title) || proj.name);
+      (shell ? 'Terminal' : firstLine(t.title) || firstLine(t.issue_title) || proj.name);
     out.push({
       id: t.id,
       sid: t.sid,

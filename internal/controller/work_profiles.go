@@ -20,24 +20,24 @@ import (
 // recent attempts (store.ProfileWindow). Profiles start unknown and fill in with runs;
 // the capacity model and placement read them.
 
-// workKeyFor is "same kind of work": project / epic (or the ticket when it has none,
-// or "adhoc") / repo. Retries of a ticket and sibling tickets of an epic share one.
+// workKeyFor is "same kind of work": project / epic (or the issue when it has none,
+// or "adhoc") / repo. Retries of an issue and sibling issues of an epic share one.
 func (h *Hub) workKeyFor(ctx context.Context, a store.Attempt, task store.Task) string {
 	project := "default"
 	pid := task.ProjectID
 	scope := "adhoc"
-	if a.TicketID != "" {
-		if tk, err := h.store.GetTicket(ctx, a.TicketID); err == nil {
+	if a.IssueID != "" {
+		if tk, err := h.store.GetIssue(ctx, a.IssueID); err == nil {
 			pid = cmpOr(pid, tk.ProjectID)
 			scope = tk.SID
 			if tk.ParentID != "" {
-				if parent, err := h.store.GetTicket(ctx, tk.ParentID); err == nil {
+				if parent, err := h.store.GetIssue(ctx, tk.ParentID); err == nil {
 					scope = parent.SID
 				}
 			}
 		}
-	} else if task.TicketID != "" {
-		scope = task.TicketID // a ka ticket the task works on
+	} else if task.IssueID != "" {
+		scope = task.IssueID // a ka issue the task works on
 	}
 	if pid != "" {
 		if p, err := h.store.GetProject(ctx, pid); err == nil && p.SID != "" {
@@ -99,19 +99,19 @@ func (h *Hub) attemptResources(ctx context.Context, a store.Attempt) (uint64, fl
 	return uint64(peak), math.Round(cpu*10) / 10
 }
 
-// attemptEnded stamps attempt n of the ticket (or ad-hoc task) and refreshes its
+// attemptEnded stamps attempt n of the issue (or ad-hoc task) and refreshes its
 // work profile.
-func (h *Hub) attemptEnded(ctx context.Context, ticketID, taskID string, n int) {
+func (h *Hub) attemptEnded(ctx context.Context, issueID, taskID string, n int) {
 	if h.store == nil || taskID == "" || n < 1 {
 		return
 	}
-	rows, err := h.store.ListAttempts(ctx, ticketID, taskID)
+	rows, err := h.store.ListAttempts(ctx, issueID, taskID)
 	if err != nil {
 		return
 	}
 	var a *store.Attempt
 	for i := range rows {
-		if rows[i].Attempt == n && (ticketID != "" || rows[i].TaskID == taskID) {
+		if rows[i].Attempt == n && (issueID != "" || rows[i].TaskID == taskID) {
 			a = &rows[i]
 		}
 	}
@@ -148,14 +148,14 @@ func (h *Hub) refreshWorkProfile(ctx context.Context, key, class string) {
 }
 
 // WorkProfiles returns the profiles of a work key ("" for all), or of the work key of
-// a ticket or task reference.
+// an issue or task reference.
 func (s *FleetService) WorkProfiles(ctx context.Context, workKey, target string) (string, []store.WorkProfile, error) {
 	if workKey == "" && target != "" {
-		task, ticketID, err := s.resolveInspectTarget(ctx, target)
+		task, issueID, err := s.resolveInspectTarget(ctx, target)
 		if err != nil {
 			return "", nil, err
 		}
-		a := store.Attempt{TicketID: ticketID, TaskID: task.ID}
+		a := store.Attempt{IssueID: issueID, TaskID: task.ID}
 		workKey = s.hub.workKeyFor(ctx, a, task)
 	}
 	list, err := s.store.ListWorkProfiles(ctx, workKey)
@@ -179,11 +179,11 @@ type workProfilesView struct {
 	Profiles []store.WorkProfile `json:"profiles"`
 }
 
-// inspectProfile serves inspect kind=profile: target is a ticket or task (its work key)
+// inspectProfile serves inspect kind=profile: target is an issue or task (its work key)
 // or a work key itself (it contains "/").
 func (s *FleetService) inspectProfile(ctx context.Context, req InspectRequest) (InspectResult, error) {
 	if req.Target == "" {
-		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "target is required: a ticket, task or work key"}
+		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "target is required: an issue, task or work key"}
 	}
 	key, target := "", req.Target
 	if strings.Contains(req.Target, "/") {

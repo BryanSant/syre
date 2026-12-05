@@ -53,9 +53,9 @@ type RoutingRule struct {
 	OnExhaustion string          `json:"on_exhaustion,omitempty"` // "fallback_to_next" (default) | "wait_for_reset"
 }
 
-// RoutingMatcher optionally restricts a rule to matching tickets.
+// RoutingMatcher optionally restricts a rule to matching issues.
 // Non-empty fields are ANDed together; elements within Kinds, Labels, and Priority
-// are ORed (the ticket must match at least one element in each non-empty slice).
+// are ORed (the issue must match at least one element in each non-empty slice).
 type RoutingMatcher struct {
 	Kinds    []string `json:"kinds,omitempty"`
 	Labels   []string `json:"labels,omitempty"`
@@ -200,13 +200,13 @@ func ValidateRoutingPolicy(p *RoutingPolicy) error {
 			if rule.Match != nil {
 				for _, k := range rule.Match.Kinds {
 					norm := strings.ToLower(strings.TrimSpace(k))
-					if !ValidTicketKind(norm) {
+					if !ValidIssueKind(norm) {
 						return fmt.Errorf("stage %q rule %d: invalid match.kinds value %q", stage, i, k)
 					}
 				}
 				for _, pr := range rule.Match.Priority {
 					norm := strings.ToUpper(strings.TrimSpace(pr))
-					if !ValidTicketPriority(norm) {
+					if !ValidIssuePriority(norm) {
 						return fmt.Errorf("stage %q rule %d: invalid match.priority value %q", stage, i, pr)
 					}
 				}

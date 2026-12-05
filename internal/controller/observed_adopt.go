@@ -330,7 +330,7 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 		cs.Model = m
 	}
 	cs.AgentSessionID = t.ExternalID
-	if projID, err := h.resolveChatProjectID(ctx, "", t.TicketID, t.ID, "", t.RepoID, cs.WorkerID, cs.Cwd); err == nil {
+	if projID, err := h.resolveChatProjectID(ctx, "", t.IssueID, t.ID, "", t.RepoID, cs.WorkerID, cs.Cwd); err == nil {
 		cs.ProjectID = projID
 	} else {
 		cs.ProjectID = store.DefaultProjectID

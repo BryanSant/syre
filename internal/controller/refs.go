@@ -56,8 +56,8 @@ var queryRefKinds = map[string]ids.Kind{
 	"session_id": ids.Chat,
 	"project_id": ids.Project,
 	"repo_id":    ids.Repo,
-	"ticket_id":  ids.Ticket,
-	"parent_id":  ids.Ticket,
+	"issue_id":   ids.Issue,
+	"parent_id":  ids.Issue,
 }
 
 // withQueryRefs resolves entity-naming query parameters (worker_id=m…) to ids.

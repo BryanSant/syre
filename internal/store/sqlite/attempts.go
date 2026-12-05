@@ -15,16 +15,16 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-const attemptSelect = `id, ticket_id, task_id, chat_id, attempt, worker_id, account_id, agent, model,
+const attemptSelect = `id, issue_id, task_id, chat_id, attempt, worker_id, account_id, agent, model,
 	queued_at, started_at, ended_at, queue_wait_s, duration_s, exit_code, status, failure_category,
 	verify_cmd, verify_exit, verify_passed, verify_failed, tokens_in, tokens_out, cost_usd, git_json, substitution,
 	work_key, machine_class, peak_rss_mb, cpu_s, cause, prev_attempt_id, detail`
 
-// UpsertAttempt inserts or updates the row for (ticket, attempt) or, when the
-// attempt has no ticket, (task, attempt). A zero Attempt assigns the next number.
+// UpsertAttempt inserts or updates the row for (issue, attempt) or, when the
+// attempt has no issue, (task, attempt). A zero Attempt assigns the next number.
 func (s *SQLiteStore) UpsertAttempt(ctx context.Context, a store.Attempt) (store.Attempt, error) {
 	a.TaskID = strings.TrimSpace(a.TaskID)
-	a.TicketID = strings.TrimSpace(a.TicketID)
+	a.IssueID = strings.TrimSpace(a.IssueID)
 	a.ChatID = strings.TrimSpace(a.ChatID)
 	if a.TaskID == "" {
 		return store.Attempt{}, fmt.Errorf("%w: task_id is required", store.ErrInvalidWork)
@@ -56,13 +56,13 @@ func (s *SQLiteStore) UpsertAttempt(ctx context.Context, a store.Attempt) (store
 
 func upsertAttemptTx(ctx context.Context, tx *sql.Tx, a store.Attempt) (store.Attempt, error) {
 	if a.Attempt < 1 {
-		n, err := nextAttemptNumber(ctx, tx, a.TicketID, a.TaskID)
+		n, err := nextAttemptNumber(ctx, tx, a.IssueID, a.TaskID)
 		if err != nil {
 			return store.Attempt{}, err
 		}
 		a.Attempt = n
 	}
-	prev, found, err := findAttemptTx(ctx, tx, a.TicketID, a.TaskID, a.Attempt)
+	prev, found, err := findAttemptTx(ctx, tx, a.IssueID, a.TaskID, a.Attempt)
 	if err != nil {
 		return store.Attempt{}, err
 	}
@@ -76,7 +76,7 @@ func upsertAttemptTx(ctx context.Context, tx *sql.Tx, a store.Attempt) (store.At
 		if err := updateAttemptTx(ctx, tx, merged); err != nil {
 			return store.Attempt{}, err
 		}
-		if err := raiseTicketAttempt(ctx, tx, merged.TicketID, merged.Attempt); err != nil {
+		if err := raiseIssueAttempt(ctx, tx, merged.IssueID, merged.Attempt); err != nil {
 			return store.Attempt{}, err
 		}
 		return loadAttemptTx(ctx, tx, merged.ID)
@@ -88,19 +88,19 @@ func upsertAttemptTx(ctx context.Context, tx *sql.Tx, a store.Attempt) (store.At
 	if err := insertAttemptTx(ctx, tx, a); err != nil {
 		return store.Attempt{}, err
 	}
-	if err := raiseTicketAttempt(ctx, tx, a.TicketID, a.Attempt); err != nil {
+	if err := raiseIssueAttempt(ctx, tx, a.IssueID, a.Attempt); err != nil {
 		return store.Attempt{}, err
 	}
 	return loadAttemptTx(ctx, tx, a.ID)
 }
 
-func nextAttemptNumber(ctx context.Context, tx *sql.Tx, ticketID, taskID string) (int, error) {
+func nextAttemptNumber(ctx context.Context, tx *sql.Tx, issueID, taskID string) (int, error) {
 	var max sql.NullInt64
 	var err error
-	if ticketID != "" {
-		err = tx.QueryRowContext(ctx, `SELECT MAX(attempt) FROM attempts WHERE ticket_id = ?`, ticketID).Scan(&max)
+	if issueID != "" {
+		err = tx.QueryRowContext(ctx, `SELECT MAX(attempt) FROM attempts WHERE issue_id = ?`, issueID).Scan(&max)
 	} else {
-		err = tx.QueryRowContext(ctx, `SELECT MAX(attempt) FROM attempts WHERE task_id = ? AND ticket_id IS NULL`, taskID).Scan(&max)
+		err = tx.QueryRowContext(ctx, `SELECT MAX(attempt) FROM attempts WHERE task_id = ? AND issue_id IS NULL`, taskID).Scan(&max)
 	}
 	if err != nil {
 		return 0, err
@@ -112,12 +112,12 @@ func nextAttemptNumber(ctx context.Context, tx *sql.Tx, ticketID, taskID string)
 	return n, nil
 }
 
-func findAttemptTx(ctx context.Context, tx *sql.Tx, ticketID, taskID string, n int) (store.Attempt, bool, error) {
-	q := `SELECT ` + attemptSelect + ` FROM attempts WHERE task_id = ? AND ticket_id IS NULL AND attempt = ?`
+func findAttemptTx(ctx context.Context, tx *sql.Tx, issueID, taskID string, n int) (store.Attempt, bool, error) {
+	q := `SELECT ` + attemptSelect + ` FROM attempts WHERE task_id = ? AND issue_id IS NULL AND attempt = ?`
 	args := []any{taskID, n}
-	if ticketID != "" {
-		q = `SELECT ` + attemptSelect + ` FROM attempts WHERE ticket_id = ? AND attempt = ?`
-		args = []any{ticketID, n}
+	if issueID != "" {
+		q = `SELECT ` + attemptSelect + ` FROM attempts WHERE issue_id = ? AND attempt = ?`
+		args = []any{issueID, n}
 	}
 	row, err := scanAttempt(tx.QueryRowContext(ctx, q, args...))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -136,7 +136,7 @@ func loadAttemptTx(ctx context.Context, tx *sql.Tx, id string) (store.Attempt, e
 func insertAttemptTx(ctx context.Context, tx *sql.Tx, a store.Attempt) error {
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO attempts (
-			id, ticket_id, task_id, chat_id, attempt,
+			id, issue_id, task_id, chat_id, attempt,
 			worker_id, account_id, agent, model,
 			queued_at, started_at, ended_at,
 			queue_wait_s, duration_s, exit_code,
@@ -145,7 +145,7 @@ func insertAttemptTx(ctx context.Context, tx *sql.Tx, a store.Attempt) error {
 			tokens_in, tokens_out, cost_usd, git_json, substitution,
 			cause, prev_attempt_id, detail
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, a.ID, nullString(a.TicketID), a.TaskID, nullString(a.ChatID), a.Attempt,
+	`, a.ID, nullString(a.IssueID), a.TaskID, nullString(a.ChatID), a.Attempt,
 		a.WorkerID, a.AccountID, a.Agent, a.Model,
 		optTime(a.QueuedAt), optTime(a.StartedAt), optTime(a.EndedAt),
 		nullInt64(a.QueueWaitS), nullInt64(a.DurationS), nullInt(a.ExitCode),
@@ -177,13 +177,13 @@ func updateAttemptTx(ctx context.Context, tx *sql.Tx, a store.Attempt) error {
 	return err
 }
 
-func raiseTicketAttempt(ctx context.Context, tx *sql.Tx, ticketID string, n int) error {
-	if ticketID == "" || n < 1 {
+func raiseIssueAttempt(ctx context.Context, tx *sql.Tx, issueID string, n int) error {
+	if issueID == "" || n < 1 {
 		return nil
 	}
 	_, err := tx.ExecContext(ctx, `
-		UPDATE tickets SET attempt = ?, updated_at = ? WHERE id = ? AND attempt < ?
-	`, n, formatTime(time.Now().UTC()), ticketID, n)
+		UPDATE issues SET attempt = ?, updated_at = ? WHERE id = ? AND attempt < ?
+	`, n, formatTime(time.Now().UTC()), issueID, n)
 	return err
 }
 
@@ -281,23 +281,23 @@ func fillAttemptTimings(a *store.Attempt) {
 	}
 }
 
-// ListAttempts returns the ticket's attempts when ticketID is set, otherwise the task's.
-func (s *SQLiteStore) ListAttempts(ctx context.Context, ticketID, taskID string) ([]store.Attempt, error) {
-	ticketID = strings.TrimSpace(ticketID)
+// ListAttempts returns the issue's attempts when issueID is set, otherwise the task's.
+func (s *SQLiteStore) ListAttempts(ctx context.Context, issueID, taskID string) ([]store.Attempt, error) {
+	issueID = strings.TrimSpace(issueID)
 	taskID = strings.TrimSpace(taskID)
 	var (
 		q   string
 		arg string
 	)
 	switch {
-	case ticketID != "":
-		q = `SELECT ` + attemptSelect + ` FROM attempts WHERE ticket_id = ? ORDER BY attempt ASC, id ASC`
-		arg = ticketID
+	case issueID != "":
+		q = `SELECT ` + attemptSelect + ` FROM attempts WHERE issue_id = ? ORDER BY attempt ASC, id ASC`
+		arg = issueID
 	case taskID != "":
 		q = `SELECT ` + attemptSelect + ` FROM attempts WHERE task_id = ? ORDER BY attempt ASC, id ASC`
 		arg = taskID
 	default:
-		return nil, fmt.Errorf("%w: ticket_id or task_id is required", store.ErrInvalidWork)
+		return nil, fmt.Errorf("%w: issue_id or task_id is required", store.ErrInvalidWork)
 	}
 	rows, err := s.db.QueryContext(ctx, q, arg)
 	if err != nil {
@@ -349,12 +349,12 @@ type attemptScanner interface {
 
 func scanAttempt(sc attemptScanner) (store.Attempt, error) {
 	var a store.Attempt
-	var ticketID, chatID, queued, started, ended sql.NullString
+	var issueID, chatID, queued, started, ended sql.NullString
 	var queueWait, duration, exitCode sql.NullInt64
 	var verifyExit, verifyPassed, verifyFailed sql.NullInt64
 	var cost sql.NullFloat64
 	err := sc.Scan(
-		&a.ID, &ticketID, &a.TaskID, &chatID, &a.Attempt, &a.WorkerID, &a.AccountID, &a.Agent, &a.Model,
+		&a.ID, &issueID, &a.TaskID, &chatID, &a.Attempt, &a.WorkerID, &a.AccountID, &a.Agent, &a.Model,
 		&queued, &started, &ended, &queueWait, &duration, &exitCode, &a.Status, &a.FailureCategory,
 		&a.VerifyCmd, &verifyExit, &verifyPassed, &verifyFailed, &a.TokensIn, &a.TokensOut, &cost, &a.GitJSON,
 		&a.Substitution,
@@ -364,8 +364,8 @@ func scanAttempt(sc attemptScanner) (store.Attempt, error) {
 	if err != nil {
 		return store.Attempt{}, err
 	}
-	if ticketID.Valid {
-		a.TicketID = ticketID.String
+	if issueID.Valid {
+		a.IssueID = issueID.String
 	}
 	if chatID.Valid {
 		a.ChatID = chatID.String

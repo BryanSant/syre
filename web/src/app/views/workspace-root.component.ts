@@ -4,7 +4,7 @@ import { SyreSocketService } from '../core/services/syre-socket.service';
 import { ControlStore } from '../core/state/control.store';
 import { FleetStore } from '../core/state/fleet.store';
 import { ProjectDiscoveryStore } from '../core/state/project-discovery.store';
-import { TicketStore } from '../core/state/ticket.store';
+import { IssueStore } from '../core/state/issue.store';
 import { QuestionsStore } from '../core/state/questions.store';
 import { SetupStore } from '../core/state/setup.store';
 import { TakenControlStore, isExitedShellTask } from '../core/state/taken-control.store';
@@ -142,7 +142,7 @@ export class WorkspaceRootComponent implements OnInit, OnDestroy {
   readonly fleet = inject(FleetStore);
   readonly discovery = inject(ProjectDiscoveryStore);
   private lastOnlineWorkerCount = -1;
-  private readonly tickets = inject(TicketStore);
+  private readonly issues = inject(IssueStore);
   readonly setup = inject(SetupStore);
   readonly questions = inject(QuestionsStore);
   readonly decisions = inject(DecisionsStore);
@@ -218,7 +218,7 @@ export class WorkspaceRootComponent implements OnInit, OnDestroy {
       .refresh()
       .catch(() => undefined)
       .finally(() => this.ui.fleetLoaded.set(true));
-    void this.tickets.load().catch(() => undefined).finally(() => this.tickets.loaded.set(true));
+    void this.issues.load().catch(() => undefined).finally(() => this.issues.loaded.set(true));
     void this.fleet.loadSettings();
     void this.control.load();
     void this.questions.load();

@@ -307,34 +307,34 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST /api/projects/{id}/repos", s.requireBrowserAuth(s.byRef(ids.Project, s.handleCreateProjectRepo)))
 	s.mux.Handle("PATCH /api/projects/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleUpdateProjectRepo)))
 	s.mux.Handle("DELETE /api/projects/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleDeleteProjectRepo)))
-	s.mux.Handle("GET /api/tickets", s.requireBrowserAuth(s.handleListTickets))
-	s.mux.Handle("POST /api/tickets", s.requireBrowserAuth(s.handleCreateTicket))
-	s.mux.Handle("GET /api/tickets/{id}", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleGetTicket)))
-	s.mux.Handle("PATCH /api/tickets/{id}", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleUpdateTicket)))
-	s.mux.Handle("DELETE /api/tickets/{id}", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleDeleteTicket)))
-	s.mux.Handle("GET /api/tickets/{id}/rollup", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleGetTicketRollup)))
-	s.mux.Handle("GET /api/tickets/{id}/packet", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleGetTicketPacket)))
-	s.mux.Handle("GET /api/tickets/{id}/inspect", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleGetTicketInspect)))
-	s.mux.Handle("GET /api/tickets/{id}/comments", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleListTicketComments)))
-	s.mux.Handle("GET /api/tickets/{id}/attempts", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleListTicketAttempts)))
-	s.mux.Handle("POST /api/tickets/{id}/comments", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleCreateTicketComment)))
-	s.mux.Handle("GET /api/tickets/{id}/edges", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleListTicketEdges)))
-	s.mux.Handle("POST /api/tickets/{id}/edges", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleAddTicketEdge)))
-	s.mux.Handle("DELETE /api/tickets/{id}/edges/{blockerId}", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleRemoveTicketEdge)))
-	s.mux.Handle("GET /api/tickets/{id}/repos", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleListTicketRepoBindings)))
-	s.mux.Handle("PUT /api/tickets/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handlePutTicketRepoBinding)))
+	s.mux.Handle("GET /api/issues", s.requireBrowserAuth(s.handleListIssues))
+	s.mux.Handle("POST /api/issues", s.requireBrowserAuth(s.handleCreateIssue))
+	s.mux.Handle("GET /api/issues/{id}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleGetIssue)))
+	s.mux.Handle("PATCH /api/issues/{id}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleUpdateIssue)))
+	s.mux.Handle("DELETE /api/issues/{id}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleDeleteIssue)))
+	s.mux.Handle("GET /api/issues/{id}/rollup", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleGetIssueRollup)))
+	s.mux.Handle("GET /api/issues/{id}/packet", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleGetIssuePacket)))
+	s.mux.Handle("GET /api/issues/{id}/inspect", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleGetIssueInspect)))
+	s.mux.Handle("GET /api/issues/{id}/comments", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleListIssueComments)))
+	s.mux.Handle("GET /api/issues/{id}/attempts", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleListIssueAttempts)))
+	s.mux.Handle("POST /api/issues/{id}/comments", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleCreateIssueComment)))
+	s.mux.Handle("GET /api/issues/{id}/edges", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleListIssueEdges)))
+	s.mux.Handle("POST /api/issues/{id}/edges", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleAddIssueEdge)))
+	s.mux.Handle("DELETE /api/issues/{id}/edges/{blockerId}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleRemoveIssueEdge)))
+	s.mux.Handle("GET /api/issues/{id}/repos", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleListIssueRepoBindings)))
+	s.mux.Handle("PUT /api/issues/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handlePutIssueRepoBinding)))
 	s.mux.Handle("GET /api/projects/{id}/trackers", s.requireBrowserAuth(s.byRef(ids.Project, s.handleListTrackers)))
 	s.mux.Handle("POST /api/projects/{id}/trackers", s.requireBrowserAuth(s.byRef(ids.Project, s.handleCreateTracker)))
 	s.mux.Handle("PATCH /api/trackers/{id}", s.requireBrowserAuth(s.handleUpdateTracker))
 	s.mux.Handle("DELETE /api/trackers/{id}", s.requireBrowserAuth(s.handleDeleteTracker))
 	s.mux.Handle("POST /api/trackers/{id}/sync", s.requireBrowserAuth(s.handleSyncTracker))
-	s.mux.Handle("DELETE /api/tickets/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleRemoveTicketRepoBinding)))
-	s.mux.Handle("GET /api/tickets/{id}/refs", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleListExternalRefs)))
-	s.mux.Handle("POST /api/tickets/{id}/refs", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handlePutExternalRef)))
-	s.mux.Handle("DELETE /api/tickets/{id}/refs", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleRemoveExternalRef)))
-	s.mux.Handle("POST /api/tickets/{id}/requeue", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleRequeueTicket)))
-	s.mux.Handle("POST /api/tickets/{id}/cancel", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleCancelTicket)))
-	s.mux.Handle("POST /api/tickets/{id}/steer", s.requireBrowserAuth(s.byRef(ids.Ticket, s.handleSteerTicket)))
+	s.mux.Handle("DELETE /api/issues/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleRemoveIssueRepoBinding)))
+	s.mux.Handle("GET /api/issues/{id}/refs", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleListExternalRefs)))
+	s.mux.Handle("POST /api/issues/{id}/refs", s.requireBrowserAuth(s.byRef(ids.Issue, s.handlePutExternalRef)))
+	s.mux.Handle("DELETE /api/issues/{id}/refs", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleRemoveExternalRef)))
+	s.mux.Handle("POST /api/issues/{id}/requeue", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleRequeueIssue)))
+	s.mux.Handle("POST /api/issues/{id}/cancel", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleCancelIssue)))
+	s.mux.Handle("POST /api/issues/{id}/steer", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleSteerIssue)))
 	s.mux.Handle("GET /api/pipeline/queue", s.requireBrowserAuth(s.handlePipelineQueue))
 	s.mux.Handle("POST /api/pipeline/reorder", s.requireBrowserAuth(s.handlePipelineReorder))
 	s.mux.Handle("GET /api/sessions/defaults", s.requireBrowserAuth(s.handleSessionDefaults))
@@ -464,7 +464,7 @@ func (s *Server) registerRoutes() {
 	if s.cfg.EnableMCPHTTP {
 		// One MCP server for every authenticated caller (recovery key, any device
 		// credential, --no-auth): all of them get the same tools. MCP-kind device
-		// credentials differ only in being refused everywhere but /mcp and /mcp/tickets.
+		// credentials differ only in being refused everywhere but /mcp and /mcp/issues.
 		mcpSrv := NewMCPServer(serverControlPlane{FleetService: s.service}, s.version, s.orch)
 		s.mcpServers = append(s.mcpServers, mcpSrv)
 		mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return mcpSrv }, nil)
@@ -478,17 +478,17 @@ func (s *Server) registerRoutes() {
 			mcpHandler.ServeHTTP(w, r)
 		}))
 
-		// Universal ticket-bus + ephemeral signal MCP endpoint for external and standalone agents.
-		ticketMCPHandler, ticketMCPSrv := s.hub.TicketMCPHTTPHandler(s.version, TicketMCPOptions{IncludeSignals: true})
-		s.mcpServers = append(s.mcpServers, ticketMCPSrv)
-		s.mux.Handle("/mcp/tickets", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Universal issue-bus + ephemeral signal MCP endpoint for external and standalone agents.
+		issueMCPHandler, issueMCPSrv := s.hub.IssueMCPHTTPHandler(s.version, IssueMCPOptions{IncludeSignals: true})
+		s.mcpServers = append(s.mcpServers, issueMCPSrv)
+		s.mux.Handle("/mcp/issues", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, ok := s.auth.AuthenticateMCP(r)
 			if !ok {
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 				return
 			}
 			r = r.WithContext(withAuditActor(withIdentity(r.Context(), id), id.User, auditSourceMCP))
-			ticketMCPHandler.ServeHTTP(w, r)
+			issueMCPHandler.ServeHTTP(w, r)
 		}))
 	}
 
@@ -914,17 +914,17 @@ type settingsResponse struct {
 	// Global delivery defaults (SYR-H50YW).
 	DefaultDeliveryMode string `json:"default_delivery_mode"`
 	DefaultMergeStyle   string `json:"default_merge_style"`
-	// TicketLeaseTTLSeconds is how long a ticket lease lasts without a heartbeat (default 600 = 10m).
-	TicketLeaseTTLSeconds int `json:"ticket_lease_ttl_seconds"`
-	// VerifyTimeoutSeconds is the timeout for ticket verification commands in seconds (default 1200 = 20m).
+	// IssueLeaseTTLSeconds is how long an issue lease lasts without a heartbeat (default 600 = 10m).
+	IssueLeaseTTLSeconds int `json:"issue_lease_ttl_seconds"`
+	// VerifyTimeoutSeconds is the timeout for issue verification commands in seconds (default 1200 = 20m).
 	VerifyTimeoutSeconds int `json:"verify_timeout_seconds"`
 	// PulseDebounceSeconds is the board pulse batching window in seconds (default 20s).
 	PulseDebounceSeconds int `json:"pulse_debounce_seconds"`
 	// AutopilotGlobal enables Autopilot Play across all projects unless explicitly paused.
 	AutopilotGlobal bool `json:"autopilot_global"`
-	// DispatchUnit is the fleet default scheduling granularity ("initiative" | "epic" | "ticket"; SYR-RMP1P).
+	// DispatchUnit is the fleet default scheduling granularity ("initiative" | "epic" | "issue"; SYR-RMP1P).
 	DispatchUnit string `json:"dispatch_unit"`
-	// EpicAffinity prefers keeping sibling tickets of an epic on the same machine (SYR-RMP1P).
+	// EpicAffinity prefers keeping sibling issues of an epic on the same machine (SYR-RMP1P).
 	EpicAffinity bool `json:"epic_affinity"`
 	// RoutingPolicy is the fleet default per-stage model/subscription routing policy (SYR-7PHCM).
 	RoutingPolicy *store.RoutingPolicy `json:"routing_policy,omitzero"`
@@ -932,7 +932,7 @@ type settingsResponse struct {
 	RecoveryPolicy *store.RecoveryPolicy `json:"recovery_policy,omitzero"`
 	// OrchestratorWorkerID is the machine new Orchestrator chats run on ("" = the hub's own).
 	OrchestratorWorkerID string `json:"orchestrator_worker_id"`
-	// RetryLimit is how many times a ticket run failing for a retryable reason runs again.
+	// RetryLimit is how many times an issue run failing for a retryable reason runs again.
 	RetryLimit int `json:"retry_limit"`
 	// WorkspaceFolder is the fleet workspace folder as stored ("" until the user picks one).
 	WorkspaceFolder string `json:"workspace_folder"`
@@ -999,7 +999,7 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 		DeviceIdleDays:           deviceIdleDays(saved),
 		DefaultDeliveryMode:      saved[deliveryModeSetting],
 		DefaultMergeStyle:        firstNonEmpty(saved[mergeStyleSetting], store.MergeStyleSquash),
-		TicketLeaseTTLSeconds:    int(s.hub.ticketLeaseTTL(ctx).Seconds()),
+		IssueLeaseTTLSeconds:     int(s.hub.issueLeaseTTL(ctx).Seconds()),
 		VerifyTimeoutSeconds:     int(s.hub.verifyTimeout(ctx).Seconds()),
 		PulseDebounceSeconds:     int(s.hub.pulseDebounce(ctx).Seconds()),
 		AutopilotGlobal:          s.hub.autopilotGlobal(ctx),
@@ -1201,10 +1201,10 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	}
 	res, tk, err := s.service.DispatchSession(r.Context(), req)
 	if err != nil {
-		// The new task's ticket was created but the session didn't start: say which
-		// ticket, so the dialog retries on it instead of creating another.
+		// The new task's issue was created but the session didn't start: say which
+		// issue, so the dialog retries on it instead of creating another.
 		if nde := (*NewTaskDispatchError)(nil); errors.As(err, &nde) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "ticket_id": tk.ID, "ticket_sid": tk.SID})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "issue_id": tk.ID, "issue_sid": tk.SID})
 			return
 		}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})

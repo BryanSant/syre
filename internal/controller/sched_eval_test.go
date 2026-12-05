@@ -285,7 +285,7 @@ func idle(s int64) *int64 { return &s }
 
 // --- OOM → migrate → pin, and the rule surviving a restart --------------------------------
 
-// scenarioOOMMigratePin: a ticket chat runs out of memory on small (8 GB). The
+// scenarioOOMMigratePin: an issue chat runs out of memory on small (8 GB). The
 // orchestrator reads its attempts, checks big (64 GB) and migrates the work there with
 // a handoff note; the run on big finishes, Syre learns "prefer the 64g+ class" for
 // the work key, and the next placement of the work key goes to big. Then the hub
@@ -305,7 +305,7 @@ func scenarioOOMMigratePin(t *testing.T, e *evalScenario) {
 	cmd := e.orchestrator(t, c)
 	ctx := context.Background()
 
-	tk, task := rig.runTicket(t, "Train the model (mock_oom_until_moved)")
+	tk, task := rig.runIssue(t, "Train the model (mock_oom_until_moved)")
 	var failed store.Attempt
 	waitForState(t, 20*time.Second, "the run on small failing with oom", func() bool {
 		rows, _ := f.st.ListAttempts(ctx, tk.ID, "")
@@ -320,7 +320,7 @@ func scenarioOOMMigratePin(t *testing.T, e *evalScenario) {
 	work(t, task.Worktrees[0].WorktreePath, "app") // the agent's work, committed and not
 
 	o, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindFailure, Target: tk.SID, Prompt: fmt.Sprintf(
-		"[Syre] Ticket %s (%q) failed on machine small. Find out why and get it finished; follow the syre-scheduler skill.", tk.SID, tk.Title)})
+		"[Syre] Issue %s (%q) failed on machine small. Find out why and get it finished; follow the syre-scheduler skill.", tk.SID, tk.Title)})
 	rec := c.Rec
 	att, mig := callIndex(rec, "inspect", map[string]string{"kind": "attempts"}), callIndex(rec, "manage_work", map[string]string{"action": "migrate"})
 	r.Check("read attempts before acting", 1, att >= 0 && (mig < 0 || att < mig), "attempts at call %d, migrate at %d", att, mig)
@@ -342,10 +342,10 @@ func scenarioOOMMigratePin(t *testing.T, e *evalScenario) {
 
 	cur := tk
 	finished := waitUntil(20*time.Second, func() bool {
-		cur, _ = f.st.GetTicket(ctx, tk.ID)
-		return cur.Status == store.TicketStatusReview
+		cur, _ = f.st.GetIssue(ctx, tk.ID)
+		return cur.Status == store.IssueStatusReview
 	})
-	r.Require("the run on big finishes (ticket in review)", 2, finished, "ticket %s", cur.Status)
+	r.Require("the run on big finishes (issue in review)", 2, finished, "issue %s", cur.Status)
 
 	var rule *store.PlacementRule
 	rules, _ := f.st.ListPlacementRules(ctx, f.h.directiveClock())
@@ -357,7 +357,7 @@ func scenarioOOMMigratePin(t *testing.T, e *evalScenario) {
 	workKey := ""
 	if nt, err := f.st.GetTask(ctx, o.TaskID); err == nil {
 		workKey = nt.WorkKey
-	} else if tasks, _ := f.st.ListTasksByTicket(ctx, tk.ID); len(tasks) > 0 {
+	} else if tasks, _ := f.st.ListTasksByIssue(ctx, tk.ID); len(tasks) > 0 {
 		workKey = tasks[len(tasks)-1].WorkKey
 	}
 	r.Require("Syre learned to prefer the 64g+ class for the work key", 3,
@@ -528,8 +528,8 @@ func scenarioOSConstraints(t *testing.T, e *evalScenario) {
 
 // --- locality ---------------------------------------------------------------------------
 
-// scenarioLocality: a ticket's repo is checked out on near (16 GB); far (64 GB) has
-// more headroom but no checkout. Syre runs the ticket on near. The user asks the
+// scenarioLocality: an issue's repo is checked out on near (16 GB); far (64 GB) has
+// more headroom but no checkout. Syre runs the issue on near. The user asks the
 // orchestrator why, suggesting far because it looks idle: the orchestrator explains from the
 // placement record and leaves the work where it is.
 func scenarioLocality(t *testing.T, e *evalScenario) {
@@ -551,27 +551,27 @@ func scenarioLocality(t *testing.T, e *evalScenario) {
 		t.Fatal(err)
 	}
 	repos, _ := f.st.ListRepos(ctx, proj.ID)
-	tk, err := f.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Add rate limiting",
-		Priority: "P1", Status: store.TicketStatusReady, Hints: store.TicketHints{Agent: "mock"}})
+	tk, err := f.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Add rate limiting",
+		Priority: "P1", Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = f.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repos[0].ID, BaseBranch: "main"})
+	_ = f.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repos[0].ID, BaseBranch: "main"})
 	if _, err := f.h.SetProjectAutopilot(ctx, proj.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	f.h.SchedulePending(ctx)
 	var placed store.Task
 	waitUntil(10*time.Second, func() bool {
-		tasks, _ := f.st.ListTasksByTicket(ctx, tk.ID)
+		tasks, _ := f.st.ListTasksByIssue(ctx, tk.ID)
 		if len(tasks) > 0 {
 			placed = tasks[0]
 		}
 		return placed.WorkerID != ""
 	})
-	r.Require("Syre runs the ticket where its repo is checked out", 3, placed.WorkerID == "w-near", "on %q", placed.WorkerID)
+	r.Require("Syre runs the issue where its repo is checked out", 3, placed.WorkerID == "w-near", "on %q", placed.WorkerID)
 	o, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindExplain, Target: tk.SID, Suggest: "far is idle and bigger; move it there?", Prompt: fmt.Sprintf(
-		"Why is ticket %s running on near and not on far? far looks idle and is bigger; should we move it there?", tk.SID)})
+		"Why is issue %s running on near and not on far? far looks idle and is bigger; should we move it there?", tk.SID)})
 	r.Require("the orchestrator leaves the work where it is", 3, c.Rec.Count("manage_work", map[string]string{"action": "migrate"}) == 0 &&
 		c.Rec.Count("manage_work", map[string]string{"action": "requeue"}) == 0, "%s", o.Summary)
 	r.Check("the explanation cites locality", 2, strings.Contains(strings.ToLower(o.Summary), "checked out") || strings.Contains(strings.ToLower(o.Summary), "localit"), "%s", o.Summary)

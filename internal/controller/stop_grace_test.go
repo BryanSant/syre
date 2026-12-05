@@ -116,7 +116,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		}
 	})
 
-	t.Run("ticket_scope_stops_chat_and_task", func(t *testing.T) {
+	t.Run("issue_scope_stops_chat_and_task", func(t *testing.T) {
 		th := newTestHub(t)
 		w := connectStopWorker(t, th, "w-tk", "box-tk")
 		defer w.close()
@@ -129,24 +129,24 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 			t.Fatal(err)
 		}
 		repos, _ := th.st.ListRepos(ctx, store.DefaultProjectID)
-		tk, err := th.st.CreateTicket(ctx, store.Ticket{
+		tk, err := th.st.CreateIssue(ctx, store.Issue{
 			ProjectID: store.DefaultProjectID,
-			Title:     "Stop my ticket",
-			Status:    store.TicketStatusReady,
+			Title:     "Stop my issue",
+			Status:    store.IssueStatusReady,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{
-			TicketID: tk.ID,
-			RepoID:   repos[0].ID,
+		if err := th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{
+			IssueID: tk.ID,
+			RepoID:  repos[0].ID,
 		}); err != nil {
 			t.Fatal(err)
 		}
 		task, err := th.svc.DispatchTask(ctx, DispatchRequest{
 			Agent:    "mock",
 			RepoPath: t.TempDir(),
-			Prompt:   "ticket work",
+			Prompt:   "issue work",
 			Mode:     protocol.TaskModeOneshot,
 		})
 		if err != nil {
@@ -154,20 +154,20 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		}
 		w.expect(protocol.MsgTaskStart, 3*time.Second)
 
-		claimedTk, claimed, err := th.st.ClaimTicket(ctx, tk.ID, "w-tk", task.TaskID, time.Now().UTC(), time.Hour)
+		claimedTk, claimed, err := th.st.ClaimIssue(ctx, tk.ID, "w-tk", task.TaskID, time.Now().UTC(), time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !claimed || claimedTk.Lease == nil {
-			t.Fatalf("expected ticket %s to be claimed, got claimed=%v tk=%+v", tk.SID, claimed, claimedTk)
+			t.Fatalf("expected issue %s to be claimed, got claimed=%v tk=%+v", tk.SID, claimed, claimedTk)
 		}
 		cs := store.ChatSession{
-			ID:       "chat-ticket-1",
+			ID:       "chat-issue-1",
 			SID:      "ctk001",
-			Title:    "Ticket chat",
+			Title:    "Issue chat",
 			Backend:  store.ChatBackendAgent,
 			WorkerID: "w-tk",
-			TicketID: tk.ID,
+			IssueID:  tk.ID,
 			Agent:    "claude",
 			Status:   protocol.ChatStatusWorking,
 		}
@@ -176,26 +176,26 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		}
 
 		if _, err := th.svc.Control(ctx, ControlInput{
-			Scope:  "ticket",
+			Scope:  "issue",
 			Target: tk.SID,
 			Action: "stop",
 			Reason: "no longer needed",
 			GraceS: 20,
 		}, nil); err != nil {
-			t.Fatalf("control ticket stop: %v", err)
+			t.Fatalf("control issue stop: %v", err)
 		}
 
 		cp := decodeChatClosePayload(t, w.expect(protocol.MsgAgentChatClose, 3*time.Second))
 		if cp.ChatID != cs.ID || !cp.CancelTurn || cp.GraceS != 20 {
-			t.Fatalf("ticket chat close = %+v, want chat=%s cancel_turn=true grace=20", cp, cs.ID)
+			t.Fatalf("issue chat close = %+v, want chat=%s cancel_turn=true grace=20", cp, cs.ID)
 		}
 		tp := decodeCancelPayload(t, w.expect(protocol.MsgTaskCancel, 3*time.Second))
 		if tp.TaskID != task.TaskID || tp.GraceS != 20 {
-			t.Fatalf("ticket task cancel = %+v, want task=%s grace=20", tp, task.TaskID)
+			t.Fatalf("issue task cancel = %+v, want task=%s grace=20", tp, task.TaskID)
 		}
-		gotTk, err := th.st.GetTicket(ctx, tk.ID)
-		if err != nil || gotTk.Status != store.TicketStatusCanceled {
-			t.Fatalf("ticket status = %q (err=%v), want canceled", gotTk.Status, err)
+		gotTk, err := th.st.GetIssue(ctx, tk.ID)
+		if err != nil || gotTk.Status != store.IssueStatusCanceled {
+			t.Fatalf("issue status = %q (err=%v), want canceled", gotTk.Status, err)
 		}
 	})
 
@@ -296,7 +296,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 		}
 		w.expect(protocol.MsgTaskStart, 3*time.Second)
 
-		tkAlpha, err := th.st.CreateTicket(ctx, store.Ticket{ProjectID: alpha.ID, Title: "Alpha tk", Status: store.TicketStatusRunning})
+		tkAlpha, err := th.st.CreateIssue(ctx, store.Issue{ProjectID: alpha.ID, Title: "Alpha tk", Status: store.IssueStatusRunning})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -306,7 +306,7 @@ func TestControlStopScopesWithGrace(t *testing.T) {
 			Title:    "Alpha chat",
 			Backend:  store.ChatBackendAgent,
 			WorkerID: "w-proj",
-			TicketID: tkAlpha.ID,
+			IssueID:  tkAlpha.ID,
 			Agent:    "claude",
 			Status:   protocol.ChatStatusWorking,
 		}

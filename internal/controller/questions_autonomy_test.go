@@ -224,17 +224,17 @@ func TestQuestionAutonomyPerProjectOverrideAndSafetyValve(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tkAuto, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: "proj-auto", Kind: store.TicketKindFeature, Title: "Auto task", Status: store.TicketStatusRunning})
+	tkAuto, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: "proj-auto", Kind: store.IssueKindFeature, Title: "Auto task", Status: store.IssueStatusRunning})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tkManual, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: "proj-manual", Kind: store.TicketKindFeature, Title: "Manual task", Status: store.TicketStatusRunning})
+	tkManual, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: "proj-manual", Kind: store.IssueKindFeature, Title: "Manual task", Status: store.IssueStatusRunning})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	chatAuto := store.ChatSession{ID: "chat-proj-auto", Title: "Auto chat", Backend: store.ChatBackendAgent, Agent: "codex", TicketID: tkAuto.ID}
-	chatManual := store.ChatSession{ID: "chat-proj-manual", Title: "Manual chat", Backend: store.ChatBackendAgent, Agent: "codex", TicketID: tkManual.ID}
+	chatAuto := store.ChatSession{ID: "chat-proj-auto", Title: "Auto chat", Backend: store.ChatBackendAgent, Agent: "codex", IssueID: tkAuto.ID}
+	chatManual := store.ChatSession{ID: "chat-proj-manual", Title: "Manual chat", Backend: store.ChatBackendAgent, Agent: "codex", IssueID: tkManual.ID}
 	for _, c := range []store.ChatSession{chatAuto, chatManual} {
 		if err := cs.st.CreateChatSession(ctx, c); err != nil {
 			t.Fatal(err)
@@ -334,7 +334,7 @@ func TestQuestionAutonomyOrchestratorFallbackLevel2(t *testing.T) {
 	}
 }
 
-func TestQuestionAutonomyPrecedenceTicketProjectFleet(t *testing.T) {
+func TestQuestionAutonomyPrecedenceIssueProjectFleet(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
@@ -351,25 +351,25 @@ func TestQuestionAutonomyPrecedenceTicketProjectFleet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Create ticket via API with no override (inherits project -> fleet).
-	code, raw = cs.api(t, http.MethodPost, "/api/tickets", map[string]any{
+	// Create issue via API with no override (inherits project -> fleet).
+	code, raw = cs.api(t, http.MethodPost, "/api/issues", map[string]any{
 		"project_id": proj.ID,
-		"kind":       store.TicketKindFeature,
-		"title":      "Precedence Ticket",
+		"kind":       store.IssueKindFeature,
+		"title":      "Precedence Issue",
 	})
 	if code != http.StatusCreated {
-		t.Fatalf("POST /api/tickets: %d %s", code, raw)
+		t.Fatalf("POST /api/issues: %d %s", code, raw)
 	}
-	var tk store.Ticket
+	var tk store.Issue
 	if err := json.Unmarshal(raw, &tk); err != nil {
 		t.Fatal(err)
 	}
 
-	// Invalid ticket autonomy is rejected with 400.
-	if code, _ := cs.api(t, http.MethodPatch, "/api/tickets/"+tk.ID, map[string]any{
+	// Invalid issue autonomy is rejected with 400.
+	if code, _ := cs.api(t, http.MethodPatch, "/api/issues/"+tk.ID, map[string]any{
 		"autonomy": map[string]any{"question_autonomy": "warp_speed"},
 	}); code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for invalid ticket question_autonomy, got %d", code)
+		t.Fatalf("expected 400 for invalid issue question_autonomy, got %d", code)
 	}
 
 	chat := store.ChatSession{
@@ -377,7 +377,7 @@ func TestQuestionAutonomyPrecedenceTicketProjectFleet(t *testing.T) {
 		Title:        "Precedence chat",
 		Backend:      store.ChatBackendAgent,
 		Agent:        "codex",
-		TicketID:     tk.ID,
+		IssueID:      tk.ID,
 		ApprovalMode: protocol.ApprovalModeAuto,
 	}
 	if err := cs.st.CreateChatSession(ctx, chat); err != nil {
@@ -404,13 +404,13 @@ func TestQuestionAutonomyPrecedenceTicketProjectFleet(t *testing.T) {
 		return q
 	}
 
-	// 1. Default fleet=manual, project="", ticket="" -> effective manual.
+	// 1. Default fleet=manual, project="", issue="" -> effective manual.
 	q1 := newQ("Default fleet manual?")
 	if lvl, s := cs.h.effectiveQuestionAutonomy(ctx, q1); lvl != store.QuestionAutonomyManual || s.DelegationGraceSeconds != 600 {
 		t.Fatalf("step 1: got level=%q grace=%d, want manual/600", lvl, s.DelegationGraceSeconds)
 	}
 
-	// 2. Fleet=auto_override (with default 600s grace), project="", ticket="" -> effective auto_override & ~10m countdown.
+	// 2. Fleet=auto_override (with default 600s grace), project="", issue="" -> effective auto_override & ~10m countdown.
 	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
 		"autonomy_level": store.QuestionAutonomyAutoOverride,
 	}); code != 200 {
@@ -445,23 +445,23 @@ func TestQuestionAutonomyPrecedenceTicketProjectFleet(t *testing.T) {
 		t.Fatalf("step 3: project full_autopilot should beat fleet auto_override, got %q", lvl)
 	}
 
-	// 4. Ticket=manual overrides project=full_autopilot and fleet=auto_override.
-	if code, raw := cs.api(t, http.MethodPatch, "/api/tickets/"+tk.ID, map[string]any{
+	// 4. Issue=manual overrides project=full_autopilot and fleet=auto_override.
+	if code, raw := cs.api(t, http.MethodPatch, "/api/issues/"+tk.ID, map[string]any{
 		"autonomy": map[string]any{"question_autonomy": store.QuestionAutonomyManual},
 	}); code != 200 {
-		t.Fatalf("PATCH ticket manual: %d %s", code, raw)
+		t.Fatalf("PATCH issue manual: %d %s", code, raw)
 	}
-	q4 := newQ("Ticket manual overrides project?")
+	q4 := newQ("Issue manual overrides project?")
 	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, q4); lvl != store.QuestionAutonomyManual {
-		t.Fatalf("step 4: ticket manual should beat project full_autopilot, got %q", lvl)
+		t.Fatalf("step 4: issue manual should beat project full_autopilot, got %q", lvl)
 	}
 	cs.h.afterQuestionCreated(q4)
 	q4After, _ := cs.st.GetQuestion(ctx, q4.ID)
 	if q4After.Status != store.QuestionOpen || q4After.Delegation != nil {
-		t.Fatalf("step 4: ticket manual must stay open with no delegation, got status=%s deleg=%+v", q4After.Status, q4After.Delegation)
+		t.Fatalf("step 4: issue manual must stay open with no delegation, got status=%s deleg=%+v", q4After.Status, q4After.Delegation)
 	}
 
-	// 5. Ticket=auto_override overrides project=manual and fleet=manual.
+	// 5. Issue=auto_override overrides project=manual and fleet=manual.
 	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
 		"autonomy_level": store.QuestionAutonomyManual,
 	}); code != 200 {
@@ -472,14 +472,14 @@ func TestQuestionAutonomyPrecedenceTicketProjectFleet(t *testing.T) {
 	}); code != 200 {
 		t.Fatalf("PATCH project manual: %d %s", code, raw)
 	}
-	if code, raw := cs.api(t, http.MethodPatch, "/api/tickets/"+tk.ID, map[string]any{
+	if code, raw := cs.api(t, http.MethodPatch, "/api/issues/"+tk.ID, map[string]any{
 		"autonomy": map[string]any{"question_autonomy": store.QuestionAutonomyAutoOverride},
 	}); code != 200 {
-		t.Fatalf("PATCH ticket auto_override: %d %s", code, raw)
+		t.Fatalf("PATCH issue auto_override: %d %s", code, raw)
 	}
-	q5 := newQ("Ticket auto_override overrides manual?")
+	q5 := newQ("Issue auto_override overrides manual?")
 	if lvl, _ := cs.h.effectiveQuestionAutonomy(ctx, q5); lvl != store.QuestionAutonomyAutoOverride {
-		t.Fatalf("step 5: ticket auto_override should beat project/fleet manual, got %q", lvl)
+		t.Fatalf("step 5: issue auto_override should beat project/fleet manual, got %q", lvl)
 	}
 }
 

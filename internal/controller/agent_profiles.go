@@ -17,7 +17,7 @@ import (
 
 func isValidSetupScope(scope string) bool {
 	switch scope {
-	case store.SetupScopeGlobal, store.SetupScopeMachine, store.SetupScopeProject, store.SetupScopeTicket:
+	case store.SetupScopeGlobal, store.SetupScopeMachine, store.SetupScopeProject, store.SetupScopeIssue:
 		return true
 	default:
 		return false
@@ -391,9 +391,9 @@ func (s *Server) handleDeleteAgentSetupBinding(w http.ResponseWriter, r *http.Re
 }
 
 // ResolveAgentSetup resolves the effective AgentSetupMode and canonical AgentProfile
-// using strict Ticket > Project > Machine > Global precedence (SYR-8WRQY).
+// using strict Issue > Project > Machine > Global precedence (SYR-8WRQY).
 // Returns (nil, nil) when no binding applies.
-func (h *Hub) ResolveAgentSetup(ctx context.Context, ticketID, projectID, workerID string, ticketTags []string) (*protocol.AgentSetupSpec, error) {
+func (h *Hub) ResolveAgentSetup(ctx context.Context, issueID, projectID, workerID string, issueTags []string) (*protocol.AgentSetupSpec, error) {
 	if h == nil || h.store == nil {
 		return nil, nil
 	}
@@ -401,7 +401,7 @@ func (h *Hub) ResolveAgentSetup(ctx context.Context, ticketID, projectID, worker
 		typ string
 		id  string
 	}{
-		{store.SetupScopeTicket, strings.TrimSpace(ticketID)},
+		{store.SetupScopeIssue, strings.TrimSpace(issueID)},
 		{store.SetupScopeProject, strings.TrimSpace(projectID)},
 		{store.SetupScopeMachine, strings.TrimSpace(workerID)},
 		{store.SetupScopeGlobal, "default"},
@@ -459,7 +459,7 @@ func (h *Hub) ResolveAgentSetup(ctx context.Context, ticketID, projectID, worker
 		ProfileID:   profileID,
 		ContentHash: hash,
 		Profile:     profPtr,
-		TicketTags:  ticketTags,
+		IssueTags:   issueTags,
 		MCPSecrets:  mcpSecrets,
 	}, nil
 }
@@ -493,10 +493,10 @@ func (h *Hub) setPolicyAgentSetup(ctx context.Context, in SetPolicyInput) (SetPo
 			scopeType, scopeID = store.SetupScopeMachine, w.ID
 		} else if p, err := h.store.GetProject(ctx, resolveRef(ctx, h.store, ids.Project, target)); err == nil {
 			scopeType, scopeID = store.SetupScopeProject, p.ID
-		} else if tk, err := h.store.GetTicket(ctx, target); err == nil {
-			scopeType, scopeID = store.SetupScopeTicket, tk.ID
+		} else if tk, err := h.store.GetIssue(ctx, target); err == nil {
+			scopeType, scopeID = store.SetupScopeIssue, tk.ID
 		} else {
-			// Allow explicit prefix syntax: "machine:<id>", "project:<id>", "ticket:<id>".
+			// Allow explicit prefix syntax: "machine:<id>", "project:<id>", "issue:<id>".
 			if pref, rest, ok := strings.Cut(target, ":"); ok && isValidSetupScope(strings.ToLower(pref)) && strings.TrimSpace(rest) != "" {
 				scopeType, scopeID = strings.ToLower(pref), strings.TrimSpace(rest)
 			} else {

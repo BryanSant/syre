@@ -21,7 +21,7 @@ import (
 
 // chatMigrateRig is a hub and two syreds with the mock chat engine, "small" (A, 8 GB)
 // and "big" (B, 64 GB), each with its own workdir root, a fake ssh first on PATH (as
-// newTransferRig), and an autopilot project whose repos have local origins. Ticket
+// newTransferRig), and an autopilot project whose repos have local origins. Issue
 // chats run there as the lease path opens them (SYR-RWCFE).
 type chatMigrateRig struct {
 	*chatServer
@@ -111,26 +111,26 @@ func newChatMigrateRig(t *testing.T, repoNames ...string) *chatMigrateRig {
 	return r
 }
 
-// runTicket creates a ticket bound to every repo, pinned to small, lets the scheduler
+// runIssue creates an issue bound to every repo, pinned to small, lets the scheduler
 // open its chat there, and turns autopilot off so nothing restarts it on its own.
-// It returns the ticket and its task once the chat's worktrees are set up on A.
-func (r *chatMigrateRig) runTicket(t *testing.T, title string) (store.Ticket, store.Task) {
+// It returns the issue and its task once the chat's worktrees are set up on A.
+func (r *chatMigrateRig) runIssue(t *testing.T, title string) (store.Issue, store.Task) {
 	t.Helper()
 	ctx := context.Background()
-	tk, err := r.st.CreateTicket(ctx, store.Ticket{ProjectID: r.proj.ID, Kind: store.TicketKindFeature, Title: title,
-		Body: "Do the work.", Status: store.TicketStatusReady, Hints: store.TicketHints{Agent: "mock", Machine: "small"}})
+	tk, err := r.st.CreateIssue(ctx, store.Issue{ProjectID: r.proj.ID, Kind: store.IssueKindFeature, Title: title,
+		Body: "Do the work.", Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock", Machine: "small"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, repo := range r.repos {
-		if err := r.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID, BaseBranch: "main"}); err != nil {
+		if err := r.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID, BaseBranch: "main"}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r.h.SchedulePending(ctx)
 	var task store.Task
-	waitForState(t, 20*time.Second, "the ticket's chat set up on small", func() bool {
-		tasks, _ := r.st.ListTasksByTicket(ctx, tk.ID)
+	waitForState(t, 20*time.Second, "the issue's chat set up on small", func() bool {
+		tasks, _ := r.st.ListTasksByIssue(ctx, tk.ID)
 		if len(tasks) != 1 {
 			return false
 		}
@@ -141,7 +141,7 @@ func (r *chatMigrateRig) runTicket(t *testing.T, title string) (store.Ticket, st
 	if err := r.st.UpdateProject(ctx, r.proj); err != nil {
 		t.Fatal(err)
 	}
-	tk, _ = r.st.GetTicket(ctx, tk.ID)
+	tk, _ = r.st.GetIssue(ctx, tk.ID)
 	return tk, task
 }
 
@@ -169,18 +169,18 @@ func (r *chatMigrateRig) migrate(t *testing.T, ref string, req MigrateRequest) (
 	return r.svc.MigrateTask(ctx, ref, req)
 }
 
-// checkMovedChat checks the chat carrying on on B: the moved worktrees in the ticket
-// layout, a new chat and task of the ticket holding its lease, and the attempt linked
+// checkMovedChat checks the chat carrying on on B: the moved worktrees in the issue
+// layout, a new chat and task of the issue holding its lease, and the attempt linked
 // to the old one.
-func (r *chatMigrateRig) checkMovedChat(t *testing.T, tk store.Ticket, old store.Task, res MigrateResult, prev store.Attempt) store.Task {
+func (r *chatMigrateRig) checkMovedChat(t *testing.T, tk store.Issue, old store.Task, res MigrateResult, prev store.Attempt) store.Task {
 	t.Helper()
 	ctx := context.Background()
-	ticketDir := gitutil.TicketWorkdir(r.rootB, tk.SID)
-	if res.Workdir != ticketDir || len(res.Repos) != len(r.repos) {
-		t.Fatalf("workdir %q (want %q), repos %+v", res.Workdir, ticketDir, res.Repos)
+	issueDir := gitutil.IssueWorkdir(r.rootB, tk.SID)
+	if res.Workdir != issueDir || len(res.Repos) != len(r.repos) {
+		t.Fatalf("workdir %q (want %q), repos %+v", res.Workdir, issueDir, res.Repos)
 	}
 	for _, rr := range res.Repos {
-		wt := filepath.Join(ticketDir, rr.Repo)
+		wt := filepath.Join(issueDir, rr.Repo)
 		if rr.Worktree != wt {
 			t.Fatalf("%s's worktree at %q, want %q", rr.Repo, rr.Worktree, wt)
 		}
@@ -195,14 +195,14 @@ func (r *chatMigrateRig) checkMovedChat(t *testing.T, tk store.Ticket, old store
 		}
 	}
 	nt, err := r.st.GetTask(ctx, res.NewTaskID)
-	if err != nil || nt.WorkerID != r.b || nt.TicketID != tk.ID || nt.SessionKind != "chat" || nt.WorkKey != old.WorkKey {
+	if err != nil || nt.WorkerID != r.b || nt.IssueID != tk.ID || nt.SessionKind != "chat" || nt.WorkKey != old.WorkKey {
 		t.Fatalf("new task %+v %v", nt, err)
 	}
 	oldCS, _ := r.st.GetChatSessionByTaskID(ctx, old.ID)
 	cs, err := r.st.GetChatSessionByTaskID(ctx, nt.ID)
 	// The new chat opens a fresh session on B (not resuming oldCS); under load B's
 	// worker may already have emitted its own new AgentSessionID before we read it.
-	if err != nil || cs.ID != res.NewChatID || cs.WorkerID != r.b || cs.TicketID != tk.ID ||
+	if err != nil || cs.ID != res.NewChatID || cs.WorkerID != r.b || cs.IssueID != tk.ID ||
 		(cs.AgentSessionID != "" && cs.AgentSessionID == oldCS.AgentSessionID) {
 		t.Fatalf("new chat %+v (old %q) %v", cs, oldCS.AgentSessionID, err)
 	}
@@ -222,7 +222,7 @@ func (r *chatMigrateRig) checkMovedChat(t *testing.T, tk store.Ticket, old store
 	if !strings.Contains(first, "moved from machine small to big") || !strings.Contains(first, "branch syre/"+tk.SID) {
 		t.Fatalf("first message of the new chat:\n%s", first)
 	}
-	cur, _ := r.st.GetTicket(ctx, tk.ID)
+	cur, _ := r.st.GetIssue(ctx, tk.ID)
 	if cur.Lease != nil && cur.Lease.TaskID != nt.ID {
 		t.Fatalf("lease %+v, want the new task %s", cur.Lease, nt.ID)
 	}
@@ -238,27 +238,27 @@ func (r *chatMigrateRig) checkMovedChat(t *testing.T, tk store.Ticket, old store
 	return nt
 }
 
-func ticketAttempt(t *testing.T, st store.Store, ticketID string, n int) store.Attempt {
+func issueAttempt(t *testing.T, st store.Store, issueID string, n int) store.Attempt {
 	t.Helper()
-	rows, _ := st.ListAttempts(context.Background(), ticketID, "")
+	rows, _ := st.ListAttempts(context.Background(), issueID, "")
 	for _, a := range rows {
 		if a.Attempt == n {
 			return a
 		}
 	}
-	t.Fatalf("ticket has no attempt %d: %+v", n, rows)
+	t.Fatalf("issue has no attempt %d: %+v", n, rows)
 	return store.Attempt{}
 }
 
-// The epic's scenario (SYR-03M8W) on ticket chats: a ticket run fails with OOM on
-// small, is migrated (by its ticket ref, to big by name) and succeeds there; the hub
+// The epic's scenario (SYR-03M8W) on issue chats: an issue run fails with OOM on
+// small, is migrated (by its issue ref, to big by name) and succeeds there; the hub
 // learns "prefer <os>/<arch>/64g+" for the work key, and the next dispatch of the
 // work key goes to big.
-func TestMigrateTicketChatAfterOOMTeachesTheLargerClass(t *testing.T) {
+func TestMigrateIssueChatAfterOOMTeachesTheLargerClass(t *testing.T) {
 	t.Parallel()
 	r := newChatMigrateRig(t, "app")
 	ctx := context.Background()
-	tk, task := r.runTicket(t, "Train the model (mock_oom_until_moved)")
+	tk, task := r.runIssue(t, "Train the model (mock_oom_until_moved)")
 	var failed store.Attempt
 	waitForState(t, 20*time.Second, "the run on small failing with oom", func() bool {
 		rows, _ := r.st.ListAttempts(ctx, tk.ID, "")
@@ -282,12 +282,12 @@ func TestMigrateTicketChatAfterOOMTeachesTheLargerClass(t *testing.T) {
 	}
 	nt := r.checkMovedChat(t, tk, task, res, failed)
 
-	// The chat on big finishes the work: the ticket goes to review, the attempt closes.
-	waitForState(t, 20*time.Second, "the ticket in review after the run on big", func() bool {
-		tk, _ = r.st.GetTicket(ctx, tk.ID)
-		return tk.Status == store.TicketStatusReview
+	// The chat on big finishes the work: the issue goes to review, the attempt closes.
+	waitForState(t, 20*time.Second, "the issue in review after the run on big", func() bool {
+		tk, _ = r.st.GetIssue(ctx, tk.ID)
+		return tk.Status == store.IssueStatusReview
 	}, func() string { return tk.Status })
-	done := ticketAttempt(t, r.st, tk.ID, 2)
+	done := issueAttempt(t, r.st, tk.ID, 2)
 	if done.Status != store.AttemptReview || done.TaskID != nt.ID {
 		t.Fatalf("migrated attempt %+v", done)
 	}
@@ -327,15 +327,15 @@ func TestMigrateTicketChatAfterOOMTeachesTheLargerClass(t *testing.T) {
 	}
 }
 
-// A chat migrated while its turn is running: the ticket stays running (the old chat's
+// A chat migrated while its turn is running: the issue stays running (the old chat's
 // cancelled turn does not cancel it), its lease goes to the new task, and the stopped
 // attempt records the request's failure category, so the success on big teaches a
 // rule.
-func TestMigrateRunningTicketChatKeepsTheTicketRunning(t *testing.T) {
+func TestMigrateRunningIssueChatKeepsTheIssueRunning(t *testing.T) {
 	t.Parallel()
 	r := newChatMigrateRig(t, "app")
 	ctx := context.Background()
-	tk, task := r.runTicket(t, "Long job (mock_slow_until_moved)")
+	tk, task := r.runIssue(t, "Long job (mock_slow_until_moved)")
 	waitFor(t, 10*time.Second, "the chat working on small", func() bool {
 		cs, err := r.st.GetChatSessionByTaskID(ctx, task.ID)
 		return err == nil && cs.Status == protocol.ChatStatusWorking
@@ -345,21 +345,21 @@ func TestMigrateRunningTicketChatKeepsTheTicketRunning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
-	stopped := ticketAttempt(t, r.st, tk.ID, 1)
+	stopped := issueAttempt(t, r.st, tk.ID, 1)
 	if stopped.Status != store.AttemptFailed || stopped.FailureCategory != protocol.ErrKindOOM || stopped.EndedAt == nil || stopped.TaskID != task.ID {
 		t.Fatalf("stopped attempt %+v", stopped)
 	}
-	cur, _ := r.st.GetTicket(ctx, tk.ID)
-	if cur.Status != store.TicketStatusRunning || cur.Lease == nil || cur.Lease.WorkerID != r.b {
-		t.Fatalf("ticket after the move: %s %+v", cur.Status, cur.Lease)
+	cur, _ := r.st.GetIssue(ctx, tk.ID)
+	if cur.Status != store.IssueStatusRunning || cur.Lease == nil || cur.Lease.WorkerID != r.b {
+		t.Fatalf("issue after the move: %s %+v", cur.Status, cur.Lease)
 	}
 	if o, _ := r.st.GetTask(ctx, task.ID); o.Status != protocol.TaskStatusCanceled {
 		t.Fatalf("old task %s", o.Status)
 	}
 	r.checkMovedChat(t, tk, task, res, stopped)
-	waitForState(t, 20*time.Second, "the ticket in review after the run on big", func() bool {
-		cur, _ = r.st.GetTicket(ctx, tk.ID)
-		return cur.Status == store.TicketStatusReview
+	waitForState(t, 20*time.Second, "the issue in review after the run on big", func() bool {
+		cur, _ = r.st.GetIssue(ctx, tk.ID)
+		return cur.Status == store.IssueStatusReview
 	}, func() string { return cur.Status })
 	rules, _ := r.st.ListPlacementRules(ctx, r.h.directiveClock())
 	learned := 0
@@ -373,24 +373,24 @@ func TestMigrateRunningTicketChatKeepsTheTicketRunning(t *testing.T) {
 	}
 }
 
-// A ticket chat with two repos: each repo's state moves and gets its worktree in the
-// ticket layout on big. When the second repo fails on big, the first one's worktree
-// and branch there are rolled back, the ticket is given back, and a retry moves both.
-func TestMigrateMultiRepoTicketChatRollsBackEveryRepo(t *testing.T) {
+// An issue chat with two repos: each repo's state moves and gets its worktree in the
+// issue layout on big. When the second repo fails on big, the first one's worktree
+// and branch there are rolled back, the issue is given back, and a retry moves both.
+func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 	t.Parallel()
 	r := newChatMigrateRig(t, "app", "lib")
 	ctx := context.Background()
-	tk, task := r.runTicket(t, "Change both (mock_oom_until_moved)")
+	tk, task := r.runIssue(t, "Change both (mock_oom_until_moved)")
 	waitFor(t, 20*time.Second, "the run on small failing", func() bool {
-		tk, _ = r.st.GetTicket(ctx, tk.ID)
-		return tk.Lease == nil && tk.Status != store.TicketStatusRunning
+		tk, _ = r.st.GetIssue(ctx, tk.ID)
+		return tk.Lease == nil && tk.Status != store.IssueStatusRunning
 	})
 	priorStatus := tk.Status
 	task, _ = r.st.GetTask(ctx, task.ID)
 	for _, wt := range task.Worktrees {
 		work(t, wt.WorktreePath, wt.RepoName)
 	}
-	// Big already has lib, with a syre/<ticket> branch of its own: never overwritten.
+	// Big already has lib, with a syre/<issue> branch of its own: never overwritten.
 	var libOrigin string
 	for _, repo := range r.repos {
 		if repo.Name == "lib" {
@@ -407,8 +407,8 @@ func TestMigrateMultiRepoTicketChatRollsBackEveryRepo(t *testing.T) {
 	if err == nil || res.Stage != migrateStageApply || res.Repo != "lib" || !strings.Contains(res.Error, "left alone") {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
-	ticketDir := gitutil.TicketWorkdir(r.rootB, tk.SID)
-	if _, err := os.Stat(filepath.Join(ticketDir, "app")); !os.IsNotExist(err) {
+	issueDir := gitutil.IssueWorkdir(r.rootB, tk.SID)
+	if _, err := os.Stat(filepath.Join(issueDir, "app")); !os.IsNotExist(err) {
 		t.Fatalf("app's worktree is still on big: %v", err)
 	}
 	appB := filepath.Join(r.rootB, "app")
@@ -418,22 +418,22 @@ func TestMigrateMultiRepoTicketChatRollsBackEveryRepo(t *testing.T) {
 	if got := gitT(t, libB, "log", "-1", "--format=%s", "syre/"+tk.SID); got != "big's own" {
 		t.Fatalf("lib's branch on big: %q", got)
 	}
-	cur, _ := r.st.GetTicket(ctx, tk.ID)
+	cur, _ := r.st.GetIssue(ctx, tk.ID)
 	if cur.Lease != nil || cur.Status != priorStatus {
-		t.Fatalf("ticket after the failure: %s %+v (was %s)", cur.Status, cur.Lease, priorStatus)
+		t.Fatalf("issue after the failure: %s %+v (was %s)", cur.Status, cur.Lease, priorStatus)
 	}
-	failedMove := ticketAttempt(t, r.st, tk.ID, 2)
+	failedMove := issueAttempt(t, r.st, tk.ID, 2)
 	if failedMove.Status != store.AttemptFailed || failedMove.FailureCategory != protocol.ErrKindMigration ||
 		failedMove.TaskID != task.ID || !strings.Contains(failedMove.Detail, "apply (lib)") {
 		t.Fatalf("failed migration attempt %+v", failedMove)
 	}
-	if chats, _ := r.st.ListChatSessionsByTicket(ctx, tk.ID); len(chats) != 1 {
+	if chats, _ := r.st.ListChatSessionsByIssue(ctx, tk.ID); len(chats) != 1 {
 		t.Fatalf("chats %d", len(chats))
 	}
 
 	// Big's stale branch goes; the retry moves both repos.
 	gitT(t, libB, "branch", "-D", "syre/"+tk.SID)
-	// The retry goes through the orchestrator's manage_work action=migrate, by ticket.
+	// The retry goes through the orchestrator's manage_work action=migrate, by issue.
 	mctx, cancel := context.WithTimeout(withAuditActor(ctx, "orchestrator", auditSourceOrchestrator), 2*time.Minute)
 	defer cancel()
 	out, err := r.svc.ManageWork(mctx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: tk.SID, Machine: "big", Note: "small is out of memory"}}})
@@ -459,9 +459,9 @@ func TestMigrateMultiRepoTicketChatRollsBackEveryRepo(t *testing.T) {
 	if len(nt.Worktrees) != 2 || !strings.Contains(res.HandoffNote, "Your work is in 2 repos") {
 		t.Fatalf("new task worktrees %+v, note:\n%s", nt.Worktrees, res.HandoffNote)
 	}
-	waitForState(t, 20*time.Second, "the ticket in review", func() bool {
-		cur, _ = r.st.GetTicket(ctx, tk.ID)
-		return cur.Status == store.TicketStatusReview
+	waitForState(t, 20*time.Second, "the issue in review", func() bool {
+		cur, _ = r.st.GetIssue(ctx, tk.ID)
+		return cur.Status == store.IssueStatusReview
 	}, func() string { return cur.Status })
 }
 

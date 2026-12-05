@@ -10,42 +10,42 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// stackedBlocker identifies an unmerged blocker ticket and the git branch it produced
+// stackedBlocker identifies an unmerged blocker issue and the git branch it produced
 // for a specific repository.
 type stackedBlocker struct {
-	TicketID  string
-	TicketSID string
-	TicketRef string // <ID>-<slug>, how the packet names the blocker
-	Branch    string
+	IssueID  string
+	IssueSID string
+	IssueRef string // <ID>-<slug>, how the packet names the blocker
+	Branch   string
 }
 
 // resolveRepoStack computes the ordered list of transitively relevant direct blockers for
-// ticketID on repoID/repoName that have not yet merged into baseBranch.
+// issueID on repoID/repoName that have not yet merged into baseBranch.
 //
 // A blocker contributes a branch only if:
-//   - it is reachable via blocked_by edges from ticketID,
+//   - it is reachable via blocked_by edges from issueID,
 //   - it has a repo binding for repoID and is in done or review status,
 //   - it has a recorded worktree/task branch (from its latest task) different from baseBranch,
 //   - its latest task has not been merged by delivery.
 //
 // If blocker X is an ancestor of blocker Y and both are unmerged on repoID, X is omitted
 // because Y's branch already includes X's commits.
-func (h *Hub) resolveRepoStack(ctx context.Context, ticketID, repoID, repoName, baseBranch string) []stackedBlocker {
-	if ticketID == "" || repoID == "" {
+func (h *Hub) resolveRepoStack(ctx context.Context, issueID, repoID, repoName, baseBranch string) []stackedBlocker {
+	if issueID == "" || repoID == "" {
 		return nil
 	}
 	baseBranch = strings.TrimSpace(baseBranch)
 
-	// Walk blocked_by edges transitively from ticketID.
-	edgesByTicket := make(map[string][]string)
-	visited := map[string]bool{ticketID: true}
-	queue := []string{ticketID}
+	// Walk blocked_by edges transitively from issueID.
+	edgesByIssue := make(map[string][]string)
+	visited := map[string]bool{issueID: true}
+	queue := []string{issueID}
 	var ancestors []string
 
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
-		edges, err := h.store.ListTicketEdges(ctx, cur)
+		edges, err := h.store.ListIssueEdges(ctx, cur)
 		if err != nil {
 			continue
 		}
@@ -53,7 +53,7 @@ func (h *Hub) resolveRepoStack(ctx context.Context, ticketID, repoID, repoName, 
 			if e.BlockedByID == "" {
 				continue
 			}
-			edgesByTicket[cur] = append(edgesByTicket[cur], e.BlockedByID)
+			edgesByIssue[cur] = append(edgesByIssue[cur], e.BlockedByID)
 			if !visited[e.BlockedByID] {
 				visited[e.BlockedByID] = true
 				ancestors = append(ancestors, e.BlockedByID)
@@ -67,18 +67,18 @@ func (h *Hub) resolveRepoStack(ctx context.Context, ticketID, repoID, repoName, 
 
 	candidates := make(map[string]stackedBlocker)
 	for _, ancID := range ancestors {
-		blk, err := h.store.GetTicket(ctx, ancID)
+		blk, err := h.store.GetIssue(ctx, ancID)
 		if err != nil {
 			continue
 		}
-		if blk.Status != store.TicketStatusDone && blk.Status != store.TicketStatusReview {
+		if blk.Status != store.IssueStatusDone && blk.Status != store.IssueStatusReview {
 			continue
 		}
-		blkBindings, err := h.store.ListTicketRepoBindings(ctx, ancID)
+		blkBindings, err := h.store.ListIssueRepoBindings(ctx, ancID)
 		if err != nil {
 			continue
 		}
-		var matchedBinding *store.TicketRepoBinding
+		var matchedBinding *store.IssueRepoBinding
 		for i := range blkBindings {
 			if blkBindings[i].RepoID == repoID {
 				matchedBinding = &blkBindings[i]
@@ -89,7 +89,7 @@ func (h *Hub) resolveRepoStack(ctx context.Context, ticketID, repoID, repoName, 
 			continue
 		}
 
-		tasks, err := h.store.ListTasksByTicket(ctx, ancID)
+		tasks, err := h.store.ListTasksByIssue(ctx, ancID)
 		if err != nil || len(tasks) == 0 {
 			continue
 		}
@@ -97,15 +97,15 @@ func (h *Hub) resolveRepoStack(ctx context.Context, ticketID, repoID, repoName, 
 		if h.isTaskMergedByDelivery(ctx, latest) {
 			continue
 		}
-		branch := recordedTaskRepoBranch(latest, repoID, repoName, matchedBinding.TargetBranch, h.ticketBranch(ctx, blk))
+		branch := recordedTaskRepoBranch(latest, repoID, repoName, matchedBinding.TargetBranch, h.issueBranch(ctx, blk))
 		if branch == "" || (baseBranch != "" && branch == baseBranch) {
 			continue
 		}
 		candidates[ancID] = stackedBlocker{
-			TicketID:  ancID,
-			TicketSID: blk.SID,
-			TicketRef: store.TicketRef(blk),
-			Branch:    branch,
+			IssueID:  ancID,
+			IssueSID: blk.SID,
+			IssueRef: store.IssueRef(blk),
+			Branch:   branch,
 		}
 	}
 	if len(candidates) == 0 {
@@ -120,7 +120,7 @@ func (h *Hub) resolveRepoStack(ctx context.Context, ticketID, repoID, repoName, 
 		for len(q) > 0 {
 			cur := q[0]
 			q = q[1:]
-			for _, next := range edgesByTicket[cur] {
+			for _, next := range edgesByIssue[cur] {
 				if next == wantAnc {
 					return true
 				}
@@ -151,10 +151,10 @@ func (h *Hub) resolveRepoStack(ctx context.Context, ticketID, repoID, repoName, 
 	}
 
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].TicketSID != out[j].TicketSID {
-			return out[i].TicketSID < out[j].TicketSID
+		if out[i].IssueSID != out[j].IssueSID {
+			return out[i].IssueSID < out[j].IssueSID
 		}
-		return out[i].TicketID < out[j].TicketID
+		return out[i].IssueID < out[j].IssueID
 	})
 
 	// Deduplicate identical branch names while preserving order.
@@ -187,7 +187,7 @@ func (h *Hub) isTaskMergedByDelivery(ctx context.Context, t store.Task) bool {
 }
 
 // recordedTaskRepoBranch extracts the branch recorded for repoName/repoID on task t;
-// fallback (the ticket's own branch, Hub.ticketBranch) when nothing is recorded.
+// fallback (the issue's own branch, Hub.issueBranch) when nothing is recorded.
 func recordedTaskRepoBranch(t store.Task, repoID, repoName, bindingTarget, fallback string) string {
 	for _, wt := range t.Worktrees {
 		if wt.RepoName == repoName && strings.TrimSpace(wt.Branch) != "" {
@@ -211,17 +211,17 @@ func formatStackedPacketLine(repoName string, stack []stackedBlocker) string {
 	}
 	parts := make([]string, 0, len(stack))
 	for _, sb := range stack {
-		parts = append(parts, fmt.Sprintf("%s (%s)", sb.TicketRef, sb.Branch))
+		parts = append(parts, fmt.Sprintf("%s (%s)", sb.IssueRef, sb.Branch))
 	}
 	return fmt.Sprintf("%s: stacked on %s", repoName, strings.Join(parts, ", "))
 }
 
-// ticketStackRetargetBaseSHA returns the recorded worktree BaseSHA for a ticket task when
-// the ticket depended on blocker(s) in the same repo that have since merged into baseBranch.
+// issueStackRetargetBaseSHA returns the recorded worktree BaseSHA for an issue task when
+// the issue depended on blocker(s) in the same repo that have since merged into baseBranch.
 // Delivery uses this SHA to rebase --onto <base> <baseSHA> before merging or pushing so
 // already-merged blocker commits are cleanly stripped.
-func (h *Hub) ticketStackRetargetBaseSHA(ctx context.Context, t store.Task, baseBranch string) string {
-	if t.TicketID == "" || t.RepoID == "" || len(t.Worktrees) == 0 {
+func (h *Hub) issueStackRetargetBaseSHA(ctx context.Context, t store.Task, baseBranch string) string {
+	if t.IssueID == "" || t.RepoID == "" || len(t.Worktrees) == 0 {
 		return ""
 	}
 	repo, err := h.store.GetRepo(ctx, t.RepoID)
@@ -238,24 +238,24 @@ func (h *Hub) ticketStackRetargetBaseSHA(ctx context.Context, t store.Task, base
 	if baseSHA == "" {
 		return ""
 	}
-	// Only retarget if the ticket actually had a blocker on this repo AND no unmerged
+	// Only retarget if the issue actually had a blocker on this repo AND no unmerged
 	// blockers remain on this repo (all blockers have merged into base).
-	if !h.ticketHasAnyRepoBlocker(ctx, t.TicketID, t.RepoID) {
+	if !h.issueHasAnyRepoBlocker(ctx, t.IssueID, t.RepoID) {
 		return ""
 	}
-	if remaining := h.resolveRepoStack(ctx, t.TicketID, t.RepoID, repo.Name, baseBranch); len(remaining) > 0 {
+	if remaining := h.resolveRepoStack(ctx, t.IssueID, t.RepoID, repo.Name, baseBranch); len(remaining) > 0 {
 		return ""
 	}
 	return baseSHA
 }
 
-func (h *Hub) ticketHasAnyRepoBlocker(ctx context.Context, ticketID, repoID string) bool {
-	visited := map[string]bool{ticketID: true}
-	queue := []string{ticketID}
+func (h *Hub) issueHasAnyRepoBlocker(ctx context.Context, issueID, repoID string) bool {
+	visited := map[string]bool{issueID: true}
+	queue := []string{issueID}
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
-		edges, err := h.store.ListTicketEdges(ctx, cur)
+		edges, err := h.store.ListIssueEdges(ctx, cur)
 		if err != nil {
 			continue
 		}
@@ -264,7 +264,7 @@ func (h *Hub) ticketHasAnyRepoBlocker(ctx context.Context, ticketID, repoID stri
 				continue
 			}
 			visited[e.BlockedByID] = true
-			if bindings, err := h.store.ListTicketRepoBindings(ctx, e.BlockedByID); err == nil {
+			if bindings, err := h.store.ListIssueRepoBindings(ctx, e.BlockedByID); err == nil {
 				for _, b := range bindings {
 					if b.RepoID == repoID {
 						return true

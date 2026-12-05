@@ -76,7 +76,7 @@ func TestMCPBridgeAgainstAuthEnabledHub(t *testing.T) {
 	}
 }
 
-func TestDaemonMCPBridgeFleetAndTicketsWithMCPCredential(t *testing.T) {
+func TestDaemonMCPBridgeFleetAndIssuesWithMCPCredential(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "syre.db"))
@@ -96,7 +96,7 @@ func TestDaemonMCPBridgeFleetAndTicketsWithMCPCredential(t *testing.T) {
 	defer ts.Close()
 	defer srv.Close()
 
-	// Mint an MCP-only device credential (rejected on /api/*, accepted on /mcp and /mcp/tickets).
+	// Mint an MCP-only device credential (rejected on /api/*, accepted on /mcp and /mcp/issues).
 	tok, hash, err := auth.NewDeviceSecret()
 	if err != nil {
 		t.Fatal(err)
@@ -140,13 +140,13 @@ func TestDaemonMCPBridgeFleetAndTicketsWithMCPCredential(t *testing.T) {
 		t.Fatalf("ReadResource(syre://pulse) = %+v, %v", pulse, err)
 	}
 
-	// Tickets mode bridges to /mcp/tickets with X-Syre-Actor.
-	ticketCfg, err := daemonMCPBridgeConfig(ts.URL, tok, "tickets", "agent/test")
+	// Issues mode bridges to /mcp/issues with X-Syre-Actor.
+	issueCfg, err := daemonMCPBridgeConfig(ts.URL, tok, "issues", "agent/test")
 	if err != nil {
-		t.Fatalf("daemonMCPBridgeConfig(tickets): %v", err)
+		t.Fatalf("daemonMCPBridgeConfig(issues): %v", err)
 	}
-	if !strings.HasSuffix(ticketCfg.URL, "/mcp/tickets") || ticketCfg.Headers["X-Syre-Actor"] != "agent/test" {
-		t.Fatalf("unexpected tickets config: %+v", ticketCfg)
+	if !strings.HasSuffix(issueCfg.URL, "/mcp/issues") || issueCfg.Headers["X-Syre-Actor"] != "agent/test" {
+		t.Fatalf("unexpected issues config: %+v", issueCfg)
 	}
 	if _, err := daemonMCPBridgeConfig(ts.URL, tok, "bogus", ""); err == nil {
 		t.Fatal("expected error for unknown mode")

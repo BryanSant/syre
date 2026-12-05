@@ -88,7 +88,7 @@ Legend:
 | Grok | 0 | 0 | 0 | 0 | 0 |
 | agy | 0 | 0 | 0 | 0 | 0 |
 
-The producers trim message text, so in this sample assistant prose is clean. Literal placeholder tags such as `<sid>`, `<id>`, `<ticket>` and `<br>` (agy 12) appear as text: markdown-view shows inline HTML as source, which is fine. The real leaks are in **tool output**:
+The producers trim message text, so in this sample assistant prose is clean. Literal placeholder tags such as `<sid>`, `<id>`, `<issue>` and `<br>` (agy 12) appear as text: markdown-view shows inline HTML as source, which is fine. The real leaks are in **tool output**:
 
 | Agent | Tool outputs with ANSI | with CRLF | with wrapper tags | other prefix noise |
 |---|---|---|---|---|
@@ -216,7 +216,7 @@ Fixed in SYR-77450 (web): tool output cleaning (ANSI kept as colour, CR, wrapper
 "Created At" header, exit codes read from each agent's envelope for display, and cut-off
 JSON inputs salvaged for display.
 
-| Gap | Ticket |
+| Gap | Issue |
 |---|---|
 | Non-zero exits read as success in observed Codex, Cursor and agy; no structured exit code | SYR-QYAA4-tool-exit-status |
 | Inputs cut mid-JSON at 2000/4000 bytes (Claude Write 93%, Bash 8%, agy edits) | SYR-NBZ9V-tool-input-valid-json |

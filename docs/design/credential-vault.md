@@ -20,7 +20,7 @@ Running coding agent CLIs (`claude`, `codex`, `copilot`, `grok`, `agy`, `muse`) 
 4. **100% ToS-compliant:** Never automate consumer web login portals via headless browsers. All onboarding uses official CLI OAuth flows, RFC 8628 Device Authorization flows, paste-code flows, or API keys.
 5. **Deterministic over prompted:** Vault selection, lease delivery, cooldown state transitions, and sibling-profile failover run deterministically in Go with zero Orchestrator tokens spent.
 6. **Two explicit modes — Syre-managed execution vs. host observation:**
-   - **Syre-managed runs** (tickets and Syre Agent Chats) always run in isolated Syre-owned directories powered by vaulted `CredentialProfile`s.
+   - **Syre-managed runs** (issues and Syre Agent Chats) always run in isolated Syre-owned directories powered by vaulted `CredentialProfile`s.
    - **Host observation** (`internal/worker/observe`) continues watching default host CLI directories (`~/.claude`, `~/.codex`, etc.) independently of the vault, and resuming an observed non-Syre session runs in **host-native mode** against its original host directory.
 
 ---
@@ -109,7 +109,7 @@ type CredentialLease struct {
 }
 ```
 
-- **Ticket tasks (`internal/worker/runner.go`):** Create `<worktree_parent>/.syre-auth-<task_id>/` (`0700`), call `PrepareSlot(..., PersistentDir: false)`, launch the CLI (host or container), and `defer cleanup()` (`os.RemoveAll`).
+- **Issue tasks (`internal/worker/runner.go`):** Create `<worktree_parent>/.syre-auth-<task_id>/` (`0700`), call `PrepareSlot(..., PersistentDir: false)`, launch the CLI (host or container), and `defer cleanup()` (`os.RemoveAll`).
 - **Interactive Syre chats (`internal/worker/chat/manager.go`):** Use `~/.syre/sessions/<chat_id>/` (`0700`) so transcripts survive across turns, call `PrepareSlot(..., PersistentDir: true)` so credentials are materialized JIT on process start and **only credential files are wiped** on process exit.
 - **Containers (`internal/worker/container/container.go`):** Bind-mount the slot directory **read-write** (CLIs write lockfiles, caches, and session logs into their config dir at runtime) and pass the exact `envOverrides`.
 - **Crash recovery:** `syred` sweeps any orphaned `.syre-auth-*` directories on startup.
@@ -128,11 +128,11 @@ Extends `internal/worker/login` and `internal/controller/hub_login.go`:
 ### 5. Hub OAuth Refresh Loop, Pooling & Zero-Token `429` Failover
 
 - **Central refresh (`internal/auth/refresher.go`):** A hub background ticker checks active profiles with `refresh_supported = 1` and `expires_at` within 15 minutes, acquires a per-profile mutex, runs `provider.Refresh()`, and persists the rotated bundle. If refresh returns invalid/revoked, the profile transitions to `status = 'expired'`.
-- **Least-loaded profile selection:** At dispatch, if a ticket/chat names a `credential_profile`, the hub leases that profile (if `active` and under `max_concurrent_slots`). Otherwise, it auto-selects the `active` profile matching `provider` with `active_slots < max_concurrent_slots` and the lowest `active_slots` (tie-broken by `updated_at` / name).
-- **Chats take no slot:** the hub re-leases a chat's subscription on every turn, so chat leases don't count against `max_concurrent_slots`; slots count ticket runs.
+- **Least-loaded profile selection:** At dispatch, if an issue/chat names a `credential_profile`, the hub leases that profile (if `active` and under `max_concurrent_slots`). Otherwise, it auto-selects the `active` profile matching `provider` with `active_slots < max_concurrent_slots` and the lowest `active_slots` (tie-broken by `updated_at` / name).
+- **Chats take no slot:** the hub re-leases a chat's subscription on every turn, so chat leases don't count against `max_concurrent_slots`; slots count issue runs.
 - **Zero-token `429` / usage-cap failover:**
   - When a run fails with `ErrKindUsageLimit` or `ErrKindRateLimit` (already classified in `internal/worker/digest/classify.go` and `internal/worker/chat/`), the hub marks the leased profile `status = 'cooling_down'` with `cooldown_until` (using parsed `ResetsAt` or a 30-minute default) and `cooldown_reason`.
-  - If another `active` sibling profile exists for the same provider (or a configured fallback provider), the hub immediately requeues the ticket onto a healthy profile—spending **0 Orchestrator tokens**.
+  - If another `active` sibling profile exists for the same provider (or a configured fallback provider), the hub immediately requeues the issue onto a healthy profile—spending **0 Orchestrator tokens**.
   - When `cooldown_until` passes, the hub automatically transitions the profile back to `active`.
   - On `ErrKindAuth`, the hub marks the profile `expired` so it is not re-selected until re-authenticated.
 - **Orchestrator `set_policy` integration:** Extends `set_policy` (`internal/controller/policy_mcp.go`) so `provider.disable` with `scope: "credential"` (or `scope: "account"`) pauses/disables a vaulted profile until `until`, and `directive: "end"` re-enables it.
@@ -150,7 +150,7 @@ and usable on every machine with its CLI installed.
 
 ---
 
-## Implementation Plan (KanArtist Tickets)
+## Implementation Plan (KanArtist Issues)
 
 - **Epic:** `SYR-N1YZ4-credential-vault`
   1. `SYR-ZS6XR-vault-store-api` — Hub Credential Vault SQLite store, encryption, and metadata API

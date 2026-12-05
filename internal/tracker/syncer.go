@@ -26,8 +26,8 @@ type Syncer struct {
 	Logger    *slog.Logger
 	// Interval between cycles (default 30s). Kick runs a cycle sooner.
 	Interval time.Duration
-	// OnTicket is called for every ticket the syncer creates or changes (broadcasts).
-	OnTicket func(store.Ticket)
+	// OnIssue is called for every issue the syncer creates or changes (broadcasts).
+	OnIssue func(store.Issue)
 	// Now is the clock (tests).
 	Now func() time.Time
 
@@ -50,7 +50,7 @@ func (s *Syncer) logger() *slog.Logger {
 	return slog.Default()
 }
 
-// Kick asks for a cycle soon (e.g. after Syre changed a ticket).
+// Kick asks for a cycle soon (e.g. after Syre changed an issue).
 func (s *Syncer) Kick() {
 	s.mu.Lock()
 	if s.kick == nil {
@@ -84,7 +84,7 @@ func (s *Syncer) Run(ctx context.Context) {
 			return
 		case <-t.C:
 		case <-kick:
-			// Debounce bursts of ticket changes into one cycle.
+			// Debounce bursts of issue changes into one cycle.
 			select {
 			case <-ctx.Done():
 				return
@@ -172,7 +172,7 @@ func (s *Syncer) pull(ctx context.Context, t *store.Tracker, a Tracker) error {
 		return fmt.Errorf("pull: %w", err)
 	}
 	caps := a.Capabilities()
-	byExt := map[string]store.Ticket{}
+	byExt := map[string]store.Issue{}
 	for _, it := range items {
 		tk, err := s.applyPulled(ctx, t, it, caps)
 		if err != nil {
@@ -192,7 +192,7 @@ func (s *Syncer) pull(ctx context.Context, t *store.Tracker, a Tracker) error {
 		if caps.Hierarchy && it.ParentExternalID != "" {
 			if parent, err := s.lookup(ctx, t.ID, it.ParentExternalID, byExt); err == nil && parent.ID != tk.ParentID {
 				tk.ParentID = parent.ID
-				if updated, err := s.Store.UpdateTicket(ctx, tk); err == nil {
+				if updated, err := s.Store.UpdateIssue(ctx, tk); err == nil {
 					s.markSynced(ctx, t.ID, it, updated)
 					s.emit(updated)
 				}
@@ -201,8 +201,8 @@ func (s *Syncer) pull(ctx context.Context, t *store.Tracker, a Tracker) error {
 		if caps.DAG {
 			for _, ext := range it.BlockedBy {
 				if blk, err := s.lookup(ctx, t.ID, ext, byExt); err == nil {
-					if err := s.Store.AddTicketEdge(ctx, tk.ID, blk.ID); err != nil && !errors.Is(err, store.ErrCycle) {
-						s.logger().Warn("add pulled edge failed", "ticket", tk.ID, "blocked_by", blk.ID, "err", err)
+					if err := s.Store.AddIssueEdge(ctx, tk.ID, blk.ID); err != nil && !errors.Is(err, store.ErrCycle) {
+						s.logger().Warn("add pulled edge failed", "issue", tk.ID, "blocked_by", blk.ID, "err", err)
 					}
 				}
 			}
@@ -213,49 +213,49 @@ func (s *Syncer) pull(ctx context.Context, t *store.Tracker, a Tracker) error {
 	return nil
 }
 
-func (s *Syncer) lookup(ctx context.Context, trackerID, ext string, byExt map[string]store.Ticket) (store.Ticket, error) {
+func (s *Syncer) lookup(ctx context.Context, trackerID, ext string, byExt map[string]store.Issue) (store.Issue, error) {
 	if tk, ok := byExt[ext]; ok {
 		return tk, nil
 	}
-	return s.Store.TicketByExternalRef(ctx, trackerID, ext)
+	return s.Store.IssueByExternalRef(ctx, trackerID, ext)
 }
 
-// applyPulled creates or updates the ticket for one pulled item.
-func (s *Syncer) applyPulled(ctx context.Context, t *store.Tracker, it Item, caps Caps) (store.Ticket, error) {
-	existing, err := s.Store.TicketByExternalRef(ctx, t.ID, it.ExternalID)
+// applyPulled creates or updates the issue for one pulled item.
+func (s *Syncer) applyPulled(ctx context.Context, t *store.Tracker, it Item, caps Caps) (store.Issue, error) {
+	existing, err := s.Store.IssueByExternalRef(ctx, t.ID, it.ExternalID)
 	if errors.Is(err, store.ErrNotFound) {
 		if it.Deleted {
-			return store.Ticket{}, nil
+			return store.Issue{}, nil
 		}
 		status := it.Status
-		if !store.ValidTicketStatus(status) {
-			status = store.TicketStatusBacklog
+		if !store.ValidIssueStatus(status) {
+			status = store.IssueStatusBacklog
 		}
 		kind := it.Kind
-		if !store.ValidTicketKind(kind) {
-			kind = store.TicketKindFeature
+		if !store.ValidIssueKind(kind) {
+			kind = store.IssueKindFeature
 		}
-		created, err := s.Store.CreateTicket(ctx, store.Ticket{
+		created, err := s.Store.CreateIssue(ctx, store.Issue{
 			ProjectID: t.ProjectID, Kind: kind, Title: it.Title, Body: it.Body,
 			Acceptance: it.Acceptance, Labels: it.Labels, Priority: it.Priority, Status: status,
 		})
 		if err != nil {
-			return store.Ticket{}, err
+			return store.Issue{}, err
 		}
 		s.markSynced(ctx, t.ID, it, created)
 		s.emit(created)
 		return created, nil
 	}
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if it.Deleted {
 		// The tracker deleted it: cancel it unless Syre is working it, and keep the ref as
-		// a tombstone so the ticket is never pushed back as a new item.
+		// a tombstone so the issue is never pushed back as a new item.
 		tk := existing
-		if !syreActive(existing) && existing.Status != store.TicketStatusDone {
-			existing.Status = store.TicketStatusCanceled
-			if updated, err := s.Store.UpdateTicket(ctx, existing); err == nil {
+		if !syreActive(existing) && existing.Status != store.IssueStatusDone {
+			existing.Status = store.IssueStatusCanceled
+			if updated, err := s.Store.UpdateIssue(ctx, existing); err == nil {
 				tk = updated
 				s.emit(updated)
 			}
@@ -279,9 +279,9 @@ func (s *Syncer) applyPulled(ctx context.Context, t *store.Tracker, it Item, cap
 		}
 		return existing, nil
 	}
-	updated, err := s.Store.UpdateTicket(ctx, merged)
+	updated, err := s.Store.UpdateIssue(ctx, merged)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if dirty {
 		// Syre has unpushed changes: record the new version but keep the ref dirty.
@@ -293,8 +293,8 @@ func (s *Syncer) applyPulled(ctx context.Context, t *store.Tracker, it Item, cap
 	return updated, nil
 }
 
-func (s *Syncer) refFor(ctx context.Context, trackerID, ticketID string) (store.ExternalRef, bool) {
-	refs, err := s.Store.ListExternalRefs(ctx, ticketID)
+func (s *Syncer) refFor(ctx context.Context, trackerID, issueID string) (store.ExternalRef, bool) {
+	refs, err := s.Store.ListExternalRefs(ctx, issueID)
 	if err != nil {
 		return store.ExternalRef{}, false
 	}
@@ -306,44 +306,44 @@ func (s *Syncer) refFor(ctx context.Context, trackerID, ticketID string) (store.
 	return store.ExternalRef{}, false
 }
 
-func (s *Syncer) markSynced(ctx context.Context, trackerID string, it Item, tk store.Ticket) {
+func (s *Syncer) markSynced(ctx context.Context, trackerID string, it Item, tk store.Issue) {
 	s.putRef(ctx, trackerID, tk.ID, it, tk.UpdatedAt, false)
 }
 
-func (s *Syncer) putRef(ctx context.Context, trackerID, ticketID string, it Item, synced time.Time, keepSynced bool) {
-	ref := store.ExternalRef{TicketID: ticketID, Tracker: trackerID, ExternalID: it.ExternalID, URL: it.URL, Version: it.Version, SyncedAt: synced}
-	old, had := s.refFor(ctx, trackerID, ticketID)
+func (s *Syncer) putRef(ctx context.Context, trackerID, issueID string, it Item, synced time.Time, keepSynced bool) {
+	ref := store.ExternalRef{IssueID: issueID, Tracker: trackerID, ExternalID: it.ExternalID, URL: it.URL, Version: it.Version, SyncedAt: synced}
+	old, had := s.refFor(ctx, trackerID, issueID)
 	if keepSynced && had {
 		ref.SyncedAt = old.SyncedAt
 	}
 	if err := s.Store.PutExternalRef(ctx, ref); err != nil {
-		s.logger().Warn("put external ref failed", "ticket", ticketID, "tracker", trackerID, "err", err)
+		s.logger().Warn("put external ref failed", "issue", issueID, "tracker", trackerID, "err", err)
 		return
 	}
 	// A new or renamed ref changes the ID people see (SYR-0Q9FS): tell the UI.
 	if !had || old.ExternalID != ref.ExternalID || old.URL != ref.URL {
-		s.emit(store.Ticket{ID: ticketID})
+		s.emit(store.Issue{ID: issueID})
 	}
 }
 
 // emit broadcasts tk as the store has it now, so its display ID and primary ref are
 // current even when tk was read before its ref was written.
-func (s *Syncer) emit(tk store.Ticket) {
-	if s.OnTicket == nil {
+func (s *Syncer) emit(tk store.Issue) {
+	if s.OnIssue == nil {
 		return
 	}
-	if fresh, err := s.Store.GetTicket(context.Background(), tk.ID); err == nil {
+	if fresh, err := s.Store.GetIssue(context.Background(), tk.ID); err == nil {
 		tk = fresh
 	} else if tk.SID == "" {
 		return
 	}
-	s.OnTicket(tk)
+	s.OnIssue(tk)
 }
 
-// push sends tickets Syre created or changed since their last sync. Containers go first
+// push sends issues Syre created or changed since their last sync. Containers go first
 // so the tracker knows parents before children.
 func (s *Syncer) push(ctx context.Context, t *store.Tracker, a Tracker) error {
-	tickets, err := s.Store.ListTickets(ctx, store.TicketFilter{ProjectID: t.ProjectID})
+	issues, err := s.Store.ListIssues(ctx, store.IssueFilter{ProjectID: t.ProjectID})
 	if err != nil {
 		return err
 	}
@@ -353,25 +353,25 @@ func (s *Syncer) push(ctx context.Context, t *store.Tracker, a Tracker) error {
 	}
 	extOf := map[string]store.ExternalRef{}
 	for _, r := range refs {
-		extOf[r.TicketID] = r
+		extOf[r.IssueID] = r
 	}
 	caps := a.Capabilities()
-	rank := func(tk store.Ticket) int {
+	rank := func(tk store.Issue) int {
 		switch tk.Kind {
-		case store.TicketKindInitiative:
+		case store.IssueKindInitiative:
 			return 0
-		case store.TicketKindEpic:
+		case store.IssueKindEpic:
 			return 1
 		}
 		return 2
 	}
-	slices.SortStableFunc(tickets, func(x, y store.Ticket) int { return rank(x) - rank(y) })
+	slices.SortStableFunc(issues, func(x, y store.Issue) int { return rank(x) - rank(y) })
 
 	// Push one rank at a time so children can name parents created in this cycle.
 	for r := 0; r <= 2; r++ {
 		var batch []PushItem
-		byTicket := map[string]store.Ticket{}
-		for _, tk := range tickets {
+		byIssue := map[string]store.Issue{}
+		for _, tk := range issues {
 			if rank(tk) != r {
 				continue
 			}
@@ -385,19 +385,19 @@ func (s *Syncer) push(ctx context.Context, t *store.Tracker, a Tracker) error {
 			}
 			var blockedExt []string
 			if caps.DAG {
-				edges, _ := s.Store.ListTicketEdges(ctx, tk.ID)
+				edges, _ := s.Store.ListIssueEdges(ctx, tk.ID)
 				for _, e := range edges {
 					if ext := extOf[e.BlockedByID].ExternalID; ext != "" {
 						blockedExt = append(blockedExt, ext)
 					}
 				}
 			}
-			it := ItemFromTicket(tk, parentExt, blockedExt)
+			it := ItemFromIssue(tk, parentExt, blockedExt)
 			if !caps.Claims {
 				it.Claim = nil
 			}
-			batch = append(batch, PushItem{TicketID: tk.ID, ExternalID: ref.ExternalID, Item: it})
-			byTicket[tk.ID] = tk
+			batch = append(batch, PushItem{IssueID: tk.ID, ExternalID: ref.ExternalID, Item: it})
+			byIssue[tk.ID] = tk
 		}
 		if len(batch) == 0 {
 			continue
@@ -408,7 +408,7 @@ func (s *Syncer) push(ctx context.Context, t *store.Tracker, a Tracker) error {
 		}
 		var failed []string
 		for _, res := range results {
-			tk, ok := byTicket[res.TicketID]
+			tk, ok := byIssue[res.IssueID]
 			if !ok {
 				continue
 			}
@@ -416,13 +416,13 @@ func (s *Syncer) push(ctx context.Context, t *store.Tracker, a Tracker) error {
 				failed = append(failed, tk.SID+": "+res.Err.Error())
 				continue
 			}
-			ref := store.ExternalRef{TicketID: tk.ID, Tracker: t.ID, ExternalID: res.ExternalID, URL: res.URL, Version: res.Version, SyncedAt: tk.UpdatedAt}
+			ref := store.ExternalRef{IssueID: tk.ID, Tracker: t.ID, ExternalID: res.ExternalID, URL: res.URL, Version: res.Version, SyncedAt: tk.UpdatedAt}
 			if err := s.Store.PutExternalRef(ctx, ref); err != nil {
 				failed = append(failed, tk.SID+": "+err.Error())
 				continue
 			}
 			if prev, ok := extOf[tk.ID]; !ok || prev.ExternalID != ref.ExternalID || prev.URL != ref.URL {
-				s.emit(tk) // a newly pushed ticket now has its tracker's ID (SYR-0Q9FS)
+				s.emit(tk) // a newly pushed issue now has its tracker's ID (SYR-0Q9FS)
 			}
 			extOf[tk.ID] = ref
 		}

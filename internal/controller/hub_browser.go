@@ -468,16 +468,16 @@ func (h *Hub) broadcastFleetUpdate(kind string, item any) {
 		p.Project = item
 	case "repo":
 		p.Repo = item
-	case "ticket":
-		p.Ticket = item
+	case "issue":
+		p.Issue = item
 		if h.trackers != nil {
 			h.trackers.Kick()
 		}
-		if tk, ok := item.(store.Ticket); ok && isSettledTicketStatus(tk.Status) {
-			h.expireSettledTicketQuestions(h.ctx, tk)
+		if tk, ok := item.(store.Issue); ok && isSettledIssueStatus(tk.Status) {
+			h.expireSettledIssueQuestions(h.ctx, tk)
 		}
-	case "ticket_edge", "ticket_edge_deleted":
-		p.TicketEdge = item
+	case "issue_edge", "issue_edge_deleted":
+		p.IssueEdge = item
 	case "fleet_event":
 		p.FleetEvent = item
 	case "hold":
@@ -512,19 +512,19 @@ func (h *Hub) broadcastFleetUpdate(kind string, item any) {
 		}
 	case "machine_groups":
 		p.MachineGroups = item
-	case "chat_scope", "ticket_scope":
+	case "chat_scope", "issue_scope":
 		p.ChatScope = item
 	case "person":
 		p.Person = item
 	case "observed_adopt":
 		p.ObservedAdopt = item
-	case "ticket_deleted", "space_deleted", "worker_deleted", "workspace_deleted", "project_deleted", "repo_deleted", "worktree_deleted", "chat_session_deleted", "device_revoked":
+	case "issue_deleted", "space_deleted", "worker_deleted", "workspace_deleted", "project_deleted", "repo_deleted", "worktree_deleted", "chat_session_deleted", "device_revoked":
 		if id, ok := item.(string); ok {
 			p.DeletedID = id
 		}
 	}
 	h.broadcastJSON(protocol.MsgFleetUpdate, p)
-	if kind == "ticket" || kind == "ticket_deleted" || kind == "project_deleted" {
+	if kind == "issue" || kind == "issue_deleted" || kind == "project_deleted" {
 		h.broadcastAutopilotUpdate(context.Background())
 	}
 }

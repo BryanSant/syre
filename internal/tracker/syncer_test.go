@@ -51,16 +51,16 @@ func (e *env) sync(t *testing.T) {
 	}
 }
 
-func (e *env) ticket(t *testing.T, ext string) store.Ticket {
+func (e *env) issue(t *testing.T, ext string) store.Issue {
 	t.Helper()
-	tk, err := e.st.TicketByExternalRef(context.Background(), e.trk.ID, ext)
+	tk, err := e.st.IssueByExternalRef(context.Background(), e.trk.ID, ext)
 	if err != nil {
-		t.Fatalf("ticket for %s: %v", ext, err)
+		t.Fatalf("issue for %s: %v", ext, err)
 	}
 	return tk
 }
 
-func TestPullCreatesTicketsWithHierarchyAndDAG(t *testing.T) {
+func TestPullCreatesIssuesWithHierarchyAndDAG(t *testing.T) {
 	e := newEnv(t)
 	e.fake.Put(Item{ExternalID: "K-1", Kind: "epic", Title: "Rotation", Status: "ready"})
 	e.fake.Put(Item{ExternalID: "K-2", Title: "API", Status: "ready", Priority: "P1", ParentExternalID: "K-1",
@@ -68,11 +68,11 @@ func TestPullCreatesTicketsWithHierarchyAndDAG(t *testing.T) {
 	e.fake.Put(Item{ExternalID: "K-3", Title: "Web", Status: "ready", ParentExternalID: "K-1", BlockedBy: []string{"K-2"}})
 	e.sync(t)
 
-	epic, api, web := e.ticket(t, "K-1"), e.ticket(t, "K-2"), e.ticket(t, "K-3")
+	epic, api, web := e.issue(t, "K-1"), e.issue(t, "K-2"), e.issue(t, "K-3")
 	if epic.Kind != "epic" || api.ParentID != epic.ID || web.ParentID != epic.ID || api.Priority != "P1" || len(api.Acceptance) != 1 {
-		t.Fatalf("pulled tickets: epic=%+v api=%+v web=%+v", epic, api, web)
+		t.Fatalf("pulled issues: epic=%+v api=%+v web=%+v", epic, api, web)
 	}
-	edges, _ := e.st.ListTicketEdges(context.Background(), web.ID)
+	edges, _ := e.st.ListIssueEdges(context.Background(), web.ID)
 	if len(edges) != 1 || edges[0].BlockedByID != api.ID {
 		t.Fatalf("web blocked_by = %+v, want api", edges)
 	}
@@ -94,42 +94,42 @@ func TestFieldOwnershipOnPull(t *testing.T) {
 	e.fake.Put(Item{ExternalID: "K-1", Title: "Old title", Status: "ready", Acceptance: []store.AcceptanceItem{{Text: "a"}, {Text: "b"}}})
 	e.sync(t)
 
-	// Syre works the ticket and checks an item.
-	tk := e.ticket(t, "K-1")
-	tk.Status = store.TicketStatusReview
+	// Syre works the issue and checks an item.
+	tk := e.issue(t, "K-1")
+	tk.Status = store.IssueStatusReview
 	tk.Acceptance[0].Done = true
-	if _, err := e.st.UpdateTicket(ctx, tk); err != nil {
+	if _, err := e.st.UpdateIssue(ctx, tk); err != nil {
 		t.Fatal(err)
 	}
 	// Meanwhile a human retitles it, adds an item and moves it back to ready in the tracker.
 	e.fake.Put(Item{ExternalID: "K-1", Title: "New title", Status: "ready", Acceptance: []store.AcceptanceItem{{Text: "a"}, {Text: "b"}, {Text: "c"}}})
 	e.sync(t)
 
-	got := e.ticket(t, "K-1")
+	got := e.issue(t, "K-1")
 	if got.Title != "New title" {
 		t.Fatalf("title %q: human-owned fields take the tracker's value", got.Title)
 	}
-	if got.Status != store.TicketStatusReview {
-		t.Fatalf("status %q: Syre owns the status while it works the ticket", got.Status)
+	if got.Status != store.IssueStatusReview {
+		t.Fatalf("status %q: Syre owns the status while it works the issue", got.Status)
 	}
 	if len(got.Acceptance) != 3 || !got.Acceptance[0].Done || got.Acceptance[1].Done {
 		t.Fatalf("acceptance %+v: text from the tracker, done ORed with Syre's", got.Acceptance)
 	}
 	// Syre's review status (and done flag) reached the tracker in the same cycle.
 	it, _ := e.fake.Get("K-1")
-	if it.Status != store.TicketStatusReview || !it.Acceptance[0].Done {
+	if it.Status != store.IssueStatusReview || !it.Acceptance[0].Done {
 		t.Fatalf("pushed item = %+v", it)
 	}
 }
 
-func TestPushCreatesAndUpdatesSyreTickets(t *testing.T) {
+func TestPushCreatesAndUpdatesSyreIssues(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	epic, err := e.st.CreateTicket(ctx, store.Ticket{ProjectID: e.proj.ID, Kind: store.TicketKindEpic, Title: "Epic", Status: store.TicketStatusReady})
+	epic, err := e.st.CreateIssue(ctx, store.Issue{ProjectID: e.proj.ID, Kind: store.IssueKindEpic, Title: "Epic", Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tk, err := e.st.CreateTicket(ctx, store.Ticket{ProjectID: e.proj.ID, ParentID: epic.ID, Kind: store.TicketKindFeature, Title: "Work", Status: store.TicketStatusReady})
+	tk, err := e.st.CreateIssue(ctx, store.Issue{ProjectID: e.proj.ID, ParentID: epic.ID, Kind: store.IssueKindFeature, Title: "Work", Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestPushCreatesAndUpdatesSyreTickets(t *testing.T) {
 		t.Fatal(err)
 	}
 	repos, _ := e.st.ListRepos(ctx, e.proj.ID)
-	if err := e.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repos[0].ID}); err != nil {
+	if err := e.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repos[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	e.sync(t)
@@ -152,50 +152,50 @@ func TestPushCreatesAndUpdatesSyreTickets(t *testing.T) {
 		t.Fatalf("pushed child %+v, want parent %s", item, epicExt)
 	}
 
-	// Syre leases the ticket: the push carries a claim with the syre authority.
+	// Syre leases the issue: the push carries a claim with the syre authority.
 	time.Sleep(10 * time.Millisecond)
-	tk, _ = e.st.GetTicket(ctx, tk.ID)
-	if _, claimed, err := e.st.ClaimTicket(ctx, tk.ID, "w1", "task-1", time.Now().UTC(), time.Minute); err != nil || !claimed {
+	tk, _ = e.st.GetIssue(ctx, tk.ID)
+	if _, claimed, err := e.st.ClaimIssue(ctx, tk.ID, "w1", "task-1", time.Now().UTC(), time.Minute); err != nil || !claimed {
 		t.Fatalf("claim: %v %v", claimed, err)
 	}
 	e.sync(t)
 	item, _ = e.fake.Get(e.extOf(t, tk.ID))
-	if item.Claim == nil || item.Claim.Authority != SyreAuthority || item.Status != store.TicketStatusRunning {
+	if item.Claim == nil || item.Claim.Authority != SyreAuthority || item.Status != store.IssueStatusRunning {
 		t.Fatalf("pushed leased item = %+v", item)
 	}
 }
 
-func (e *env) extOf(t *testing.T, ticketID string) string {
+func (e *env) extOf(t *testing.T, issueID string) string {
 	t.Helper()
-	refs, _ := e.st.ListExternalRefs(context.Background(), ticketID)
+	refs, _ := e.st.ListExternalRefs(context.Background(), issueID)
 	for _, r := range refs {
 		if r.Tracker == e.trk.ID {
 			return r.ExternalID
 		}
 	}
-	t.Fatalf("ticket %s has no ref", ticketID)
+	t.Fatalf("issue %s has no ref", issueID)
 	return ""
 }
 
-func TestDeletedInTrackerCancelsIdleTicket(t *testing.T) {
+func TestDeletedInTrackerCancelsIdleIssue(t *testing.T) {
 	e := newEnv(t)
 	e.fake.Put(Item{ExternalID: "K-1", Title: "Gone soon", Status: "ready"})
 	e.sync(t)
-	id := e.ticket(t, "K-1").ID
+	id := e.issue(t, "K-1").ID
 	e.fake.Delete("K-1")
 	e.sync(t)
-	tk, _ := e.st.GetTicket(context.Background(), id)
-	if tk.Status != store.TicketStatusCanceled {
+	tk, _ := e.st.GetIssue(context.Background(), id)
+	if tk.Status != store.IssueStatusCanceled {
 		t.Fatalf("status %q after the tracker deleted it", tk.Status)
 	}
 	pushes := len(e.fake.Pushes)
 	e.sync(t)
 	if len(e.fake.Pushes) != pushes {
-		t.Fatal("a ticket the tracker deleted was pushed back")
+		t.Fatal("an issue the tracker deleted was pushed back")
 	}
 }
 
-// Live-run regression: Syre marks a ticket done; the tracker echoes Syre's earlier push.
+// Live-run regression: Syre marks an issue done; the tracker echoes Syre's earlier push.
 // The echo must not revert done, and done must be pushed. A concurrent human status
 // change in the tracker loses to Syre's unpushed change.
 func TestSyreChangeSurvivesEchoAndConcurrentTrackerStatus(t *testing.T) {
@@ -208,30 +208,30 @@ func TestSyreChangeSurvivesEchoAndConcurrentTrackerStatus(t *testing.T) {
 	mark := func(status string) {
 		t.Helper()
 		time.Sleep(5 * time.Millisecond)
-		tk := e.ticket(t, "K-1")
+		tk := e.issue(t, "K-1")
 		tk.Status = status
-		if _, err := e.st.UpdateTicket(ctx, tk); err != nil {
+		if _, err := e.st.UpdateIssue(ctx, tk); err != nil {
 			t.Fatal(err)
 		}
 	}
-	mark(store.TicketStatusDone)
+	mark(store.IssueStatusDone)
 	e.sync(t) // pushes done; the fake echoes it
 	e.sync(t) // pulls the echo
-	if got := e.ticket(t, "K-1").Status; got != store.TicketStatusDone {
+	if got := e.issue(t, "K-1").Status; got != store.IssueStatusDone {
 		t.Fatalf("Syre status after echo = %q, want done", got)
 	}
-	if it, _ := e.fake.Get("K-1"); it.Status != store.TicketStatusDone {
+	if it, _ := e.fake.Get("K-1"); it.Status != store.IssueStatusDone {
 		t.Fatalf("tracker status = %q, want done pushed", it.Status)
 	}
 
 	// Concurrent edits: Syre cancels while a human moves it to ready in the tracker.
-	mark(store.TicketStatusCanceled)
+	mark(store.IssueStatusCanceled)
 	e.fake.Put(Item{ExternalID: "K-1", Title: "Work", Status: "ready"})
 	e.sync(t)
-	if got := e.ticket(t, "K-1").Status; got != store.TicketStatusCanceled {
+	if got := e.issue(t, "K-1").Status; got != store.IssueStatusCanceled {
 		t.Fatalf("Syre status = %q, want its unpushed canceled to win", got)
 	}
-	if it, _ := e.fake.Get("K-1"); it.Status != store.TicketStatusCanceled {
+	if it, _ := e.fake.Get("K-1"); it.Status != store.IssueStatusCanceled {
 		t.Fatalf("tracker status = %q, want canceled pushed", it.Status)
 	}
 }

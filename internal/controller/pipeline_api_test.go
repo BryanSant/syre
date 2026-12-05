@@ -90,55 +90,55 @@ func TestPipelineQueueOrderingAndPlacementPreview(t *testing.T) {
 	ctx := context.Background()
 
 	// Create an in-progress epic with one running sibling and one ready sibling,
-	// plus a higher-priority standalone ticket and a blocked ticket.
-	epic, err := cs.st.CreateTicket(ctx, store.Ticket{
+	// plus a higher-priority standalone issue and a blocked issue.
+	epic, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindEpic,
+		Kind:      store.IssueKindEpic,
 		Title:     "Active Epic",
 		Priority:  "P2",
-		Status:    store.TicketStatusRunning,
+		Status:    store.IssueStatusRunning,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tkEpicChild, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tkEpicChild, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
 		ParentID:  epic.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Finish epic step 2",
 		Priority:  "P2",
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusReady,
 		Attempt:   1, // re-queued after a prior attempt
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tkSolo, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tkSolo, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindBug,
+		Kind:      store.IssueKindBug,
 		Title:     "Standalone P0 bug",
 		Priority:  "P0",
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tkBlocked, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tkBlocked, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Blocked follow-up",
 		Priority:  "P0",
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tk := range []store.Ticket{tkEpicChild, tkSolo, tkBlocked} {
-		if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+	for _, tk := range []store.Issue{tkEpicChild, tkSolo, tkBlocked} {
+		if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := cs.st.AddTicketEdge(ctx, tkBlocked.ID, tkSolo.ID); err != nil {
+	if err := cs.st.AddIssueEdge(ctx, tkBlocked.ID, tkSolo.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -156,8 +156,8 @@ func TestPipelineQueueOrderingAndPlacementPreview(t *testing.T) {
 		t.Fatalf("queue len = %d, want 2 (blocked & container excluded): %+v", len(resp.Items), resp.Items)
 	}
 	// Default dispatch_unit=epic puts the in-progress epic's child ahead of standalone P0.
-	if resp.Items[0].TicketID != tkEpicChild.ID || resp.Items[1].TicketID != tkSolo.ID {
-		t.Fatalf("queue order = [%s, %s], want [%s, %s]", resp.Items[0].TicketID, resp.Items[1].TicketID, tkEpicChild.ID, tkSolo.ID)
+	if resp.Items[0].IssueID != tkEpicChild.ID || resp.Items[1].IssueID != tkSolo.ID {
+		t.Fatalf("queue order = [%s, %s], want [%s, %s]", resp.Items[0].IssueID, resp.Items[1].IssueID, tkEpicChild.ID, tkSolo.ID)
 	}
 	first := resp.Items[0]
 	if !first.Requeued || first.Attempt != 1 {
@@ -170,7 +170,7 @@ func TestPipelineQueueOrderingAndPlacementPreview(t *testing.T) {
 		t.Fatalf("unexpected placement preview: machine=%q agent=%q model=%q", first.PredictedMachine, first.PredictedAgent, first.PredictedModel)
 	}
 	if first.WaitReason != "" {
-		t.Fatalf("expected empty wait_reason for ready unheld ticket, got %q", first.WaitReason)
+		t.Fatalf("expected empty wait_reason for ready unheld issue, got %q", first.WaitReason)
 	}
 }
 
@@ -212,17 +212,17 @@ func TestPipelineQueueWaitForResetPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Needs Claude Opus",
 		Priority:  "P1",
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -253,26 +253,26 @@ func TestPipelineReorderBumpAndExplicitOrder(t *testing.T) {
 	cs, proj, repo, _ := setupPipelineFixtures(t)
 	ctx := context.Background()
 
-	t1, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "First P0", Priority: "P0", Status: store.TicketStatusReady})
+	t1, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "First P0", Priority: "P0", Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t2, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Second P1", Priority: "P1", Status: store.TicketStatusReady})
+	t2, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Second P1", Priority: "P1", Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t3, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Third P3", Priority: "P3", Status: store.TicketStatusReady})
+	t3, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Third P3", Priority: "P3", Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tk := range []store.Ticket{t1, t2, t3} {
-		if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+	for _, tk := range []store.Issue{t1, t2, t3} {
+		if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	// Bump P3 ticket (t3) to top.
-	rr := doPipelineJSON(t, cs.srv, http.MethodPost, "/api/pipeline/reorder", map[string]any{"bump_ticket_id": t3.SID})
+	// Bump P3 issue (t3) to top.
+	rr := doPipelineJSON(t, cs.srv, http.MethodPost, "/api/pipeline/reorder", map[string]any{"bump_issue_id": t3.SID})
 	if rr.Code != http.StatusOK {
 		t.Fatalf("bump status=%d body=%s", rr.Code, rr.Body.String())
 	}
@@ -283,74 +283,74 @@ func TestPipelineReorderBumpAndExplicitOrder(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if len(resp.Items) != 3 || resp.Items[0].TicketID != t3.ID || resp.Items[0].QueueRank != 1 {
+	if len(resp.Items) != 3 || resp.Items[0].IssueID != t3.ID || resp.Items[0].QueueRank != 1 {
 		t.Fatalf("after bump t3, got %+v", resp.Items)
 	}
 
 	// Bump t2 to top -> t2=1, t3=2, t1=0 (unpinned).
-	rr = doPipelineJSON(t, cs.srv, http.MethodPost, "/api/pipeline/reorder", map[string]any{"bump_ticket_id": t2.ID})
+	rr = doPipelineJSON(t, cs.srv, http.MethodPost, "/api/pipeline/reorder", map[string]any{"bump_issue_id": t2.ID})
 	if rr.Code != http.StatusOK {
 		t.Fatalf("bump2 status=%d body=%s", rr.Code, rr.Body.String())
 	}
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	gotIDs := []string{resp.Items[0].TicketID, resp.Items[1].TicketID, resp.Items[2].TicketID}
+	gotIDs := []string{resp.Items[0].IssueID, resp.Items[1].IssueID, resp.Items[2].IssueID}
 	wantIDs := []string{t2.ID, t3.ID, t1.ID}
 	if strings.Join(gotIDs, ",") != strings.Join(wantIDs, ",") {
 		t.Fatalf("order after second bump = %v, want %v", gotIDs, wantIDs)
 	}
 
 	// Explicit reorder: [t1, t3, t2].
-	rr = doPipelineJSON(t, cs.srv, http.MethodPost, "/api/pipeline/reorder", map[string]any{"ticket_ids": []string{t1.ID, t3.ID, t2.ID}})
+	rr = doPipelineJSON(t, cs.srv, http.MethodPost, "/api/pipeline/reorder", map[string]any{"issue_ids": []string{t1.ID, t3.ID, t2.ID}})
 	if rr.Code != http.StatusOK {
 		t.Fatalf("explicit reorder status=%d body=%s", rr.Code, rr.Body.String())
 	}
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	gotIDs = []string{resp.Items[0].TicketID, resp.Items[1].TicketID, resp.Items[2].TicketID}
+	gotIDs = []string{resp.Items[0].IssueID, resp.Items[1].IssueID, resp.Items[2].IssueID}
 	wantIDs = []string{t1.ID, t3.ID, t2.ID}
 	if strings.Join(gotIDs, ",") != strings.Join(wantIDs, ",") {
 		t.Fatalf("order after explicit reorder = %v, want %v", gotIDs, wantIDs)
 	}
 
 	// Clear pin on t1 -> t3 (rank 2), t2 (rank 3), then t1 (unpinned).
-	rr = doPipelineJSON(t, cs.srv, http.MethodPost, "/api/pipeline/reorder", map[string]any{"clear_ticket_id": t1.ID})
+	rr = doPipelineJSON(t, cs.srv, http.MethodPost, "/api/pipeline/reorder", map[string]any{"clear_issue_id": t1.ID})
 	if rr.Code != http.StatusOK {
 		t.Fatalf("clear pin status=%d body=%s", rr.Code, rr.Body.String())
 	}
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if resp.Items[2].TicketID != t1.ID || resp.Items[2].QueueRank != 0 {
+	if resp.Items[2].IssueID != t1.ID || resp.Items[2].QueueRank != 0 {
 		t.Fatalf("expected t1 unpinned at end, got %+v", resp.Items)
 	}
 }
 
-func TestPipelineTicketHoldAndResume(t *testing.T) {
+func TestPipelineIssueHoldAndResume(t *testing.T) {
 	t.Parallel()
 	cs, proj, repo, wk := setupPipelineFixtures(t)
 	ctx := context.Background()
 
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Hold me before pickup",
 		Priority:  "P1",
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 		t.Fatal(err)
 	}
 
-	// Place a ticket hold via POST /api/holds.
+	// Place an issue hold via POST /api/holds.
 	rr := doPipelineJSON(t, cs.srv, http.MethodPost, "/api/holds", map[string]any{
-		"ticket_id": tk.SID,
-		"note":      "waiting for design sign-off",
+		"issue_id": tk.SID,
+		"note":     "waiting for design sign-off",
 	})
 	if rr.Code != http.StatusOK {
 		t.Fatalf("POST /api/holds status=%d body=%s", rr.Code, rr.Body.String())
@@ -359,27 +359,27 @@ func TestPipelineTicketHoldAndResume(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &hd); err != nil {
 		t.Fatal(err)
 	}
-	if hd.ScopeKind != store.HoldScopeTicket || hd.TicketID != tk.ID {
+	if hd.ScopeKind != store.HoldScopeIssue || hd.IssueID != tk.ID {
 		t.Fatalf("unexpected hold: %+v", hd)
 	}
 
-	// Scheduler cannot list or claim a held ticket.
-	disp, err := cs.st.ListDispatchableTickets(ctx, proj.ID, 50)
+	// Scheduler cannot list or claim a held issue.
+	disp, err := cs.st.ListDispatchableIssues(ctx, proj.ID, 50)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(disp) != 0 {
-		t.Fatalf("expected 0 dispatchable tickets while held, got %d", len(disp))
+		t.Fatalf("expected 0 dispatchable issues while held, got %d", len(disp))
 	}
-	_, claimed, err := cs.st.ClaimTicket(ctx, tk.ID, wk.ID, "task-1", time.Now().UTC(), 10*time.Minute)
+	_, claimed, err := cs.st.ClaimIssue(ctx, tk.ID, wk.ID, "task-1", time.Now().UTC(), 10*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if claimed {
-		t.Fatalf("ClaimTicket succeeded on held ticket")
+		t.Fatalf("ClaimIssue succeeded on held issue")
 	}
 
-	// Pipeline queue still surfaces the held ticket with held=true and wait_reason="held".
+	// Pipeline queue still surfaces the held issue with held=true and wait_reason="held".
 	rr = doPipelineJSON(t, cs.srv, http.MethodGet, "/api/pipeline/queue", nil)
 	if rr.Code != http.StatusOK {
 		t.Fatalf("GET /api/pipeline/queue status=%d body=%s", rr.Code, rr.Body.String())
@@ -394,7 +394,7 @@ func TestPipelineTicketHoldAndResume(t *testing.T) {
 		t.Fatalf("expected held item in pipeline queue, got %+v", resp.Items)
 	}
 
-	// Release hold -> ticket becomes dispatchable again.
+	// Release hold -> issue becomes dispatchable again.
 	rr = doPipelineJSON(t, cs.srv, http.MethodPost, "/api/holds/"+hd.ID+"/release", map[string]any{"note": "approved"})
 	if rr.Code != http.StatusOK {
 		t.Fatalf("release hold status=%d body=%s", rr.Code, rr.Body.String())
@@ -406,9 +406,9 @@ func TestPipelineTicketHoldAndResume(t *testing.T) {
 	if len(resp.Items) != 1 || resp.Items[0].Held || resp.Items[0].WaitReason != "" {
 		t.Fatalf("expected unheld item after release, got %+v", resp.Items)
 	}
-	_, claimed, err = cs.st.ClaimTicket(ctx, tk.ID, wk.ID, "task-1", time.Now().UTC(), 10*time.Minute)
+	_, claimed, err = cs.st.ClaimIssue(ctx, tk.ID, wk.ID, "task-1", time.Now().UTC(), 10*time.Minute)
 	if err != nil || !claimed {
-		t.Fatalf("ClaimTicket after release failed: claimed=%v err=%v", claimed, err)
+		t.Fatalf("ClaimIssue after release failed: claimed=%v err=%v", claimed, err)
 	}
 }
 
@@ -442,23 +442,23 @@ func TestPipelineSteerAndPacketSteeringNote(t *testing.T) {
 		cs.h.mu.Unlock()
 	})
 
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Cross-platform packaging",
 		Body:      "Build installers.",
 		Priority:  "P1",
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 		t.Fatal(err)
 	}
 
-	// Pre-flight steer via POST /api/tickets/{id}/steer.
-	rr := doPipelineJSON(t, cs.srv, http.MethodPost, "/api/tickets/"+tk.SID+"/steer", map[string]any{
+	// Pre-flight steer via POST /api/issues/{id}/steer.
+	rr := doPipelineJSON(t, cs.srv, http.MethodPost, "/api/issues/"+tk.SID+"/steer", map[string]any{
 		"agent":         "codex",
 		"model":         "gpt-5.2",
 		"effort":        "high",
@@ -467,16 +467,16 @@ func TestPipelineSteerAndPacketSteeringNote(t *testing.T) {
 		"steering_note": "Build and test on Windows; use Fable 5.2",
 	})
 	if rr.Code != http.StatusOK {
-		t.Fatalf("POST /api/tickets/{id}/steer status=%d body=%s", rr.Code, rr.Body.String())
+		t.Fatalf("POST /api/issues/{id}/steer status=%d body=%s", rr.Code, rr.Body.String())
 	}
-	var updated store.Ticket
+	var updated store.Issue
 	if err := json.Unmarshal(rr.Body.Bytes(), &updated); err != nil {
 		t.Fatal(err)
 	}
 	if updated.Hints.Agent != "codex" || updated.Hints.Model != "gpt-5.2" || updated.Hints.Effort != "high" ||
 		updated.Hints.OS != "windows" || updated.Hints.Machine != "winbox" ||
 		updated.SteeringNote != "Build and test on Windows; use Fable 5.2" {
-		t.Fatalf("unexpected steered ticket: %+v", updated)
+		t.Fatalf("unexpected steered issue: %+v", updated)
 	}
 
 	// Queue preview reflects the steered placement and steering note.

@@ -11,7 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func TestAttemptsUpsertListAndTicketCounter(t *testing.T) {
+func TestAttemptsUpsertListAndIssueCounter(t *testing.T) {
 	st := openTestStore(t)
 	ctx := context.Background()
 
@@ -21,14 +21,14 @@ func TestAttemptsUpsertListAndTicketCounter(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	tk, err := st.CreateTicket(ctx, store.Ticket{Title: "Ship it", ProjectID: store.DefaultProjectID})
+	tk, err := st.CreateIssue(ctx, store.Issue{Title: "Ship it", ProjectID: store.DefaultProjectID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	taskID := ids.UUID()
 	if err := st.CreateTask(ctx, store.Task{
 		ID: taskID, WorkerID: workerID, Agent: "claude", Model: "opus",
-		Workdir: "/work", Prompt: "ship", Status: "running", TicketID: tk.ID,
+		Workdir: "/work", Prompt: "ship", Status: "running", IssueID: tk.ID,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestAttemptsUpsertListAndTicketCounter(t *testing.T) {
 	cost := 1.5
 	exit0 := 0
 	row, err := st.UpsertAttempt(ctx, store.Attempt{
-		TicketID: tk.ID, TaskID: taskID, Attempt: 1, WorkerID: workerID,
+		IssueID: tk.ID, TaskID: taskID, Attempt: 1, WorkerID: workerID,
 		Agent: "claude", Model: "opus",
 		QueuedAt: &queued, StartedAt: &started, EndedAt: &ended,
 		Status: store.AttemptReview, ExitCode: &exit0, VerifyCmd: "go test",
@@ -61,20 +61,20 @@ func TestAttemptsUpsertListAndTicketCounter(t *testing.T) {
 	if row.VerifyExit == nil || *row.VerifyExit != 0 || row.CostUSD == nil || *row.CostUSD != 1.5 {
 		t.Fatalf("verify/cost: exit=%v cost=%v", row.VerifyExit, row.CostUSD)
 	}
-	gotTK, err := st.GetTicket(ctx, tk.ID)
+	gotTK, err := st.GetIssue(ctx, tk.ID)
 	if err != nil || gotTK.Attempt != 1 {
-		t.Fatalf("ticket attempt = %d err=%v", gotTK.Attempt, err)
+		t.Fatalf("issue attempt = %d err=%v", gotTK.Attempt, err)
 	}
 
 	// A blank rewrite keeps worker, tokens, and cost, and does not add a row.
 	if _, err := st.UpsertAttempt(ctx, store.Attempt{
-		TicketID: tk.ID, TaskID: taskID, Attempt: 1, Status: store.AttemptReview,
+		IssueID: tk.ID, TaskID: taskID, Attempt: 1, Status: store.AttemptReview,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// A later lower number does not lower tickets.attempt.
+	// A later lower number does not lower issues.attempt.
 	if _, err := st.UpsertAttempt(ctx, store.Attempt{
-		TicketID: tk.ID, TaskID: taskID, Attempt: 0, Status: store.AttemptFailed,
+		IssueID: tk.ID, TaskID: taskID, Attempt: 0, Status: store.AttemptFailed,
 		FailureCategory: protocol.ErrKindVerify,
 	}); err != nil {
 		t.Fatal(err)
@@ -92,24 +92,24 @@ func TestAttemptsUpsertListAndTicketCounter(t *testing.T) {
 	if rows[0].GitJSON == "" || rows[1].Status != store.AttemptFailed || rows[1].FailureCategory != protocol.ErrKindVerify {
 		t.Fatalf("rows: %+v", rows)
 	}
-	gotTK, _ = st.GetTicket(ctx, tk.ID)
+	gotTK, _ = st.GetIssue(ctx, tk.ID)
 	if gotTK.Attempt != 2 {
-		t.Fatalf("ticket attempt = %d, want 2", gotTK.Attempt)
+		t.Fatalf("issue attempt = %d, want 2", gotTK.Attempt)
 	}
 	// Writing attempt 1 again must not lower the counter.
 	if _, err := st.UpsertAttempt(ctx, store.Attempt{
-		TicketID: tk.ID, TaskID: taskID, Attempt: 1, Status: store.AttemptReview,
+		IssueID: tk.ID, TaskID: taskID, Attempt: 1, Status: store.AttemptReview,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	gotTK, _ = st.GetTicket(ctx, tk.ID)
+	gotTK, _ = st.GetIssue(ctx, tk.ID)
 	if gotTK.Attempt != 2 {
-		t.Fatalf("ticket attempt lowered to %d", gotTK.Attempt)
+		t.Fatalf("issue attempt lowered to %d", gotTK.Attempt)
 	}
 
 	// lost does not replace a finished row, and does not wipe tokens on an open one.
 	if _, err := st.UpsertAttempt(ctx, store.Attempt{
-		TicketID: tk.ID, TaskID: taskID, Attempt: 1, Status: store.AttemptFailed,
+		IssueID: tk.ID, TaskID: taskID, Attempt: 1, Status: store.AttemptFailed,
 		FailureCategory: protocol.ErrKindLost, ExitCode: intPtr(-1),
 	}); err != nil {
 		t.Fatal(err)
@@ -135,7 +135,7 @@ func TestAttemptsUpsertListAndTicketCounter(t *testing.T) {
 	if err != nil || len(adhoc) != 1 {
 		t.Fatalf("adhoc: %+v err=%v", adhoc, err)
 	}
-	if adhoc[0].TicketID != "" || adhoc[0].Status != store.AttemptFailed || adhoc[0].FailureCategory != protocol.ErrKindLost {
+	if adhoc[0].IssueID != "" || adhoc[0].Status != store.AttemptFailed || adhoc[0].FailureCategory != protocol.ErrKindLost {
 		t.Fatalf("adhoc lost: %+v", adhoc[0])
 	}
 	if adhoc[0].TokensIn != 9 || adhoc[0].CostUSD == nil || *adhoc[0].CostUSD != 0.25 || adhoc[0].WorkerID != workerID {
@@ -149,9 +149,9 @@ func TestAttemptsUpsertListAndTicketCounter(t *testing.T) {
 	if len(adhoc) != 2 || adhoc[1].CostUSD != nil || adhoc[1].TokensIn != 0 {
 		t.Fatalf("nil cost: %+v", adhoc)
 	}
-	// Ticket list does not include the ad-hoc task.
-	if ticketRows, _ := st.ListAttempts(ctx, tk.ID, ""); len(ticketRows) != 2 {
-		t.Fatalf("ticket list = %d", len(ticketRows))
+	// Issue list does not include the ad-hoc task.
+	if issueRows, _ := st.ListAttempts(ctx, tk.ID, ""); len(issueRows) != 2 {
+		t.Fatalf("issue list = %d", len(issueRows))
 	}
 	if _, err := st.ListAttempts(ctx, "", ""); !errors.Is(err, store.ErrInvalidWork) {
 		t.Fatalf("missing id err = %v", err)

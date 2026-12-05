@@ -20,7 +20,7 @@ export interface QuestionOption {
 }
 
 export interface QuestionRef {
-  kind: 'ticket' | 'pr' | 'file' | 'task' | 'chat' | 'machine' | 'question' | (string & {});
+  kind: 'issue' | 'pr' | 'file' | 'task' | 'chat' | 'machine' | 'question' | (string & {});
   ref: string;
   title?: string;
   status?: string;
@@ -163,8 +163,8 @@ export interface QuestionView extends Question {
   turn_id?: string;
   chat_sid?: string;
   chat_title?: string;
-  ticket_id?: string;
-  ticket_sid?: string;
+  issue_id?: string;
+  issue_sid?: string;
   project_id?: string;
   project_name?: string;
   machine_name?: string;
@@ -283,7 +283,7 @@ export const QUESTION_ANSWER_SOURCE_OPTIONS: ReadonlyArray<{
 export const SAFETY_VALVE_CATEGORIES: ReadonlyArray<{ id: string; label: string; hint: string }> = [
   { id: 'risk', label: 'Risk', hint: 'Irreversible, destructive, or high-risk decisions.' },
   { id: 'policy', label: 'Policy', hint: 'Security, compliance, or policy exceptions.' },
-  { id: 'scope', label: 'Scope', hint: 'Changes to ticket or project scope.' },
+  { id: 'scope', label: 'Scope', hint: 'Changes to issue or project scope.' },
   { id: 'design', label: 'Design', hint: 'Architecture or user-facing design trade-offs.' },
 ];
 

@@ -1,54 +1,54 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { Attempt, ExternalRef, RunDigest, Ticket, TicketComment, TicketRepoBinding, TicketStatus, repoBelongsToProject } from '../../core/models/syre.models';
+import { Attempt, ExternalRef, RunDigest, Issue, IssueComment, IssueRepoBinding, IssueStatus, repoBelongsToProject } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
-import { TicketStore } from '../../core/state/ticket.store';
+import { IssueStore } from '../../core/state/issue.store';
 import { IconComponent } from '../../shared/icon.component';
-import { TicketIdComponent } from '../../shared/ticket-id.component';
+import { IssueIdComponent } from '../../shared/issue-id.component';
 import { PersonComponent } from '../../shared/person.component';
 import { ALL_MACHINES, MachineTarget } from '../../shared/machines/machine-target';
 import { MachineTargetPickerComponent } from '../../shared/machines/machine-target-picker.component';
 import { compactDigest, isContainerKind } from './board-logic';
 import { Router } from '@angular/router';
 import { ViewUiStore } from '../view-ui.store';
-import { ticketContext } from '../session-entry';
-import { ticketInternalNote, ticketLabel } from '../../core/models/ticket-label';
+import { issueContext } from '../session-entry';
+import { issueInternalNote, issueLabel } from '../../core/models/issue-label';
 
-const STATUSES: TicketStatus[] = ['backlog', 'ready', 'running', 'awaiting_decision', 'review', 'done', 'failed', 'canceled'];
+const STATUSES: IssueStatus[] = ['backlog', 'ready', 'running', 'awaiting_decision', 'review', 'done', 'failed', 'canceled'];
 
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong';
 }
 
 /**
- * Work's side panel for a ticket: the same shape as the review panel, with the ticket's
+ * Work's side panel for an issue: the same shape as the review panel, with the issue's
  * body, acceptance, bindings, blockers, hints and the actions that move it.
  */
 @Component({
-  selector: 'sy-ticket-panel',
+  selector: 'sy-issue-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, TicketIdComponent, MachineTargetPickerComponent, PersonComponent],
+  imports: [IconComponent, IssueIdComponent, MachineTargetPickerComponent, PersonComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
-    <div class="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 flex flex-col gap-3" data-testid="ticket-panel" [attr.data-ticket]="ticket().sid">
+    <div class="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 flex flex-col gap-3" data-testid="issue-panel" [attr.data-issue]="issue().sid">
       <div class="flex items-center gap-2">
-        @if (ticket().ref?.url; as url) {
-          <a class="fs-11 text-[var(--sy-text-muted)] hover:underline" data-testid="ticket-label" [href]="url" target="_blank" rel="noopener noreferrer" [attr.title]="internalNote() || null"><sy-ticket-id [ticket]="ticket()" /></a>
+        @if (issue().ref?.url; as url) {
+          <a class="fs-11 text-[var(--sy-text-muted)] hover:underline" data-testid="issue-label" [href]="url" target="_blank" rel="noopener noreferrer" [attr.title]="internalNote() || null"><sy-issue-id [issue]="issue()" /></a>
         } @else {
-          <sy-ticket-id class="fs-11 text-[var(--sy-text-muted)]" data-testid="ticket-label" [ticket]="ticket()" />
+          <sy-issue-id class="fs-11 text-[var(--sy-text-muted)]" data-testid="issue-label" [issue]="issue()" />
         }
-        <span class="fs-10.5 font-semibold text-[var(--sy-text-secondary)]">{{ ticket().priority }}</span>
-        <span class="fs-11 text-[var(--sy-text-muted)]">{{ ticket().status.replace('_', ' ') }}</span>
+        <span class="fs-10.5 font-semibold text-[var(--sy-text-secondary)]">{{ issue().priority }}</span>
+        <span class="fs-11 text-[var(--sy-text-muted)]">{{ issue().status.replace('_', ' ') }}</span>
         <span class="flex-1"></span>
         <button type="button" class="sy-icon-btn sy-icon-btn-sm" aria-label="Close panel" (click)="close()">
           <app-icon name="close" [size]="12" />
         </button>
       </div>
       @if (otherRefs().length || internalNote()) {
-        <div class="-mt-2 flex flex-wrap gap-x-2 fs-11 text-[var(--sy-text-muted)]" data-testid="ticket-refs">
+        <div class="-mt-2 flex flex-wrap gap-x-2 fs-11 text-[var(--sy-text-muted)]" data-testid="issue-refs">
           @if (internalNote(); as note) {
-            <span data-testid="ticket-internal-id">{{ note }}</span>
+            <span data-testid="issue-internal-id">{{ note }}</span>
           }
           @for (r of otherRefs(); track r.tracker + r.external_id) {
             @if (r.url) {
@@ -60,25 +60,25 @@ function errText(err: unknown): string {
           }
         </div>
       }
-      <h2 class="m-0 fs-15 font-semibold leading-snug text-[var(--sy-text)]">{{ ticket().title }}</h2>
+      <h2 class="m-0 fs-15 font-semibold leading-snug text-[var(--sy-text)]">{{ issue().title }}</h2>
       <div class="flex">
-        <button type="button" class="sy-btn sy-btn-sm sy-btn-primary" data-testid="ticket-work-on-it" (click)="workOnIt()">
+        <button type="button" class="sy-btn sy-btn-sm sy-btn-primary" data-testid="issue-work-on-it" (click)="workOnIt()">
           <app-icon name="sparkle" [size]="12" />
           Work on it
         </button>
       </div>
 
-      <section class="grid grid-cols-2 gap-2" data-testid="ticket-identity">
+      <section class="grid grid-cols-2 gap-2" data-testid="issue-identity">
         <label class="block fs-11 text-[var(--sy-text-muted)]">Slug
           <div class="mt-0.5 flex gap-1">
-            <input class="sy-field sy-field-sm flex-1 min-w-0 font-mono-ide" data-testid="ticket-slug-input" maxlength="24" [value]="slugDraft()" (input)="slugDraft.set($any($event.target).value)" (keydown.enter)="saveIdentity()" />
+            <input class="sy-field sy-field-sm flex-1 min-w-0 font-mono-ide" data-testid="issue-slug-input" maxlength="24" [value]="slugDraft()" (input)="slugDraft.set($any($event.target).value)" (keydown.enter)="saveIdentity()" />
           </div>
         </label>
         <label class="block fs-11 text-[var(--sy-text-muted)]">External ID
           <div class="mt-0.5 flex gap-1">
-            <input class="sy-field sy-field-sm flex-1 min-w-0 font-mono-ide" data-testid="ticket-external-id-input" placeholder="e.g. PLAT-1043" [value]="externalIdDraft()" (input)="externalIdDraft.set($any($event.target).value)" (keydown.enter)="saveIdentity()" />
+            <input class="sy-field sy-field-sm flex-1 min-w-0 font-mono-ide" data-testid="issue-external-id-input" placeholder="e.g. PLAT-1043" [value]="externalIdDraft()" (input)="externalIdDraft.set($any($event.target).value)" (keydown.enter)="saveIdentity()" />
             @if (identityDirty()) {
-              <button type="button" class="sy-btn sy-btn-sm" data-testid="ticket-identity-save" [disabled]="busy() || !slugDraft().trim()" (click)="saveIdentity()">Save</button>
+              <button type="button" class="sy-btn sy-btn-sm" data-testid="issue-identity-save" [disabled]="busy() || !slugDraft().trim()" (click)="saveIdentity()">Save</button>
             }
           </div>
         </label>
@@ -86,21 +86,21 @@ function errText(err: unknown): string {
 
       <section>
         <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Body</h3>
-        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2.5 fs-12.5 leading-relaxed whitespace-pre-wrap break-words" data-testid="ticket-body">{{ ticket().body || 'No description yet.' }}</div>
+        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2.5 fs-12.5 leading-relaxed whitespace-pre-wrap break-words" data-testid="issue-body">{{ issue().body || 'No description yet.' }}</div>
       </section>
 
       <section>
         <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">
           Acceptance
-          @if (ticket().acceptance.length) {
-            <span class="font-normal normal-case tracking-normal text-[var(--sy-text-muted)]">{{ doneCount() }}/{{ ticket().acceptance.length }}</span>
+          @if (issue().acceptance.length) {
+            <span class="font-normal normal-case tracking-normal text-[var(--sy-text-muted)]">{{ doneCount() }}/{{ issue().acceptance.length }}</span>
           }
         </h3>
-        @if (ticket().acceptance.length === 0) {
+        @if (issue().acceptance.length === 0) {
           <p class="m-0 fs-12 text-[var(--sy-text-muted)]">No acceptance items.</p>
         } @else {
-          <ul class="m-0 p-0 list-none space-y-1" data-testid="ticket-acceptance">
-            @for (item of ticket().acceptance; track $index) {
+          <ul class="m-0 p-0 list-none space-y-1" data-testid="issue-acceptance">
+            @for (item of issue().acceptance; track $index) {
               <li>
                 <label class="flex gap-2 fs-12.5 items-start">
                   <input type="checkbox" class="mt-0.5" [checked]="item.done" [disabled]="busy()" [attr.data-acceptance]=" $index " (change)="toggleAcceptance($index, $any($event.target).checked)" />
@@ -115,7 +115,7 @@ function errText(err: unknown): string {
       @if (!container()) {
         <section>
           <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Repos</h3>
-          <ul class="m-0 p-0 list-none space-y-1" data-testid="ticket-repos">
+          <ul class="m-0 p-0 list-none space-y-1" data-testid="issue-repos">
             @for (b of repos(); track b.repo_id) {
               <li class="flex items-center gap-2 fs-12.5">
                 <span class="flex-1 truncate">{{ repoName(b.repo_id) }}</span>
@@ -136,7 +136,7 @@ function errText(err: unknown): string {
 
         <section>
           <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Blocked by</h3>
-          <ul class="m-0 p-0 list-none flex flex-wrap gap-1.5" data-testid="ticket-blockers">
+          <ul class="m-0 p-0 list-none flex flex-wrap gap-1.5" data-testid="issue-blockers">
             @for (b of blockerEdges(); track b.blocked_by_id) {
               <li class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-2)] px-2 py-0.5 fs-11">
                 <span>blocked by {{ blockerSid(b.blocked_by_id) }}</span>
@@ -161,9 +161,9 @@ function errText(err: unknown): string {
         </section>
       }
 
-      <section data-testid="ticket-run-on">
+      <section data-testid="issue-run-on">
         <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Run on</h3>
-        <sy-machine-target-picker mode="scope" hint="Where this ticket's work may run" [value]="runOn()" (valueChange)="setRunOn($event)" />
+        <sy-machine-target-picker mode="scope" hint="Where this issue's work may run" [value]="runOn()" (valueChange)="setRunOn($event)" />
         @if (runOnError()) {
           <p class="m-0 mt-1 fs-12 text-[var(--sy-red)]" role="alert">{{ runOnError() }}</p>
         }
@@ -171,7 +171,7 @@ function errText(err: unknown): string {
 
       <section>
         <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Hints</h3>
-        <div class="grid grid-cols-3 gap-1.5" data-testid="ticket-hints">
+        <div class="grid grid-cols-3 gap-1.5" data-testid="issue-hints">
           <label class="block fs-11 text-[var(--sy-text-muted)]">Agent
             <input class="sy-field sy-field-sm w-full mt-0.5" data-testid="hint-agent" [value]="hintAgent()" (input)="hintAgent.set($any($event.target).value)" />
           </label>
@@ -188,14 +188,14 @@ function errText(err: unknown): string {
       <section>
         <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Verify</h3>
         <div class="flex gap-1.5">
-          <input class="sy-field sy-field-sm flex-1" data-testid="ticket-verify" [value]="verify()" (input)="verify.set($any($event.target).value)" placeholder="Command (empty uses each repo's)" />
+          <input class="sy-field sy-field-sm flex-1" data-testid="issue-verify" [value]="verify()" (input)="verify.set($any($event.target).value)" placeholder="Command (empty uses each repo's)" />
           <button type="button" class="sy-btn sy-btn-sm" data-testid="save-verify" [disabled]="busy()" (click)="saveVerify()">Save</button>
         </div>
       </section>
 
       <section>
         <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Comments</h3>
-        <ul class="m-0 p-0 list-none space-y-1.5" data-testid="ticket-comments">
+        <ul class="m-0 p-0 list-none space-y-1.5" data-testid="issue-comments">
           @for (c of comments(); track c.id) {
             <li class="fs-12.5">
               <span class="fs-11 text-[var(--sy-text-muted)]"><sy-person [login]="c.author" /></span>
@@ -211,7 +211,7 @@ function errText(err: unknown): string {
 
       <section>
         <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Latest digest</h3>
-        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 fs-12 whitespace-pre-wrap break-words text-[var(--sy-text-secondary)]" data-testid="ticket-digest">{{ digestText() || 'No digest yet.' }}</div>
+        <div class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 fs-12 whitespace-pre-wrap break-words text-[var(--sy-text-secondary)]" data-testid="issue-digest">{{ digestText() || 'No digest yet.' }}</div>
         <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
           @if (repos().length > 1) {
             <select class="sy-field sy-field-sm" data-testid="diff-repo" aria-label="Diff repo" [value]="diffRepo()" (change)="pickDiffRepo($any($event.target).value)">
@@ -226,14 +226,14 @@ function errText(err: unknown): string {
           }
         </div>
         @if (diffOpen()) {
-          <pre class="m-0 mt-1.5 max-h-60 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 fs-11 leading-relaxed whitespace-pre-wrap break-words" data-testid="ticket-diff">{{ diffText() }}</pre>
+          <pre class="m-0 mt-1.5 max-h-60 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 fs-11 leading-relaxed whitespace-pre-wrap break-words" data-testid="issue-diff">{{ diffText() }}</pre>
           @if (diffNote()) {
             <p class="m-0 mt-1 fs-11 text-[var(--sy-text-muted)]" data-testid="diff-note">{{ diffNote() }}</p>
           }
         }
       </section>
 
-      <section data-testid="ticket-attempts">
+      <section data-testid="issue-attempts">
         <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Attempts</h3>
         @if (attempts().length === 0) {
           <p class="m-0 fs-12 text-[var(--sy-text-muted)]">No attempts yet.</p>
@@ -269,31 +269,31 @@ function errText(err: unknown): string {
 
       <section>
         <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Packet</h3>
-        <pre class="m-0 max-h-40 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 fs-11 leading-relaxed whitespace-pre-wrap break-words" data-testid="ticket-packet">{{ packetText() || packetNote() }}</pre>
+        <pre class="m-0 max-h-40 overflow-auto rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2 fs-11 leading-relaxed whitespace-pre-wrap break-words" data-testid="issue-packet">{{ packetText() || packetNote() }}</pre>
       </section>
 
       @if (error()) {
-        <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert" data-testid="ticket-error">{{ error() }}</p>
+        <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert" data-testid="issue-error">{{ error() }}</p>
       }
 
       <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--sy-hairline)]">
-        <select class="sy-field sy-field-sm" data-testid="ticket-status" aria-label="Move to status" [value]="statusPick()" (change)="statusPick.set($any($event.target).value)">
+        <select class="sy-field sy-field-sm" data-testid="issue-status" aria-label="Move to status" [value]="statusPick()" (change)="statusPick.set($any($event.target).value)">
           @for (s of statuses; track s) {
             <option [value]="s">{{ s.replace('_', ' ') }}</option>
           }
         </select>
-        <button type="button" class="sy-btn sy-btn-sm sy-btn-primary" data-testid="ticket-move" [disabled]="busy() || statusPick() === ticket().status" (click)="move()">Move</button>
-        <button type="button" class="sy-btn sy-btn-sm" data-testid="ticket-requeue" [disabled]="busy()" (click)="requeue()">Requeue</button>
-        <button type="button" class="sy-btn sy-btn-sm" data-testid="ticket-cancel" [disabled]="busy()" (click)="cancelTicket()">Cancel</button>
+        <button type="button" class="sy-btn sy-btn-sm sy-btn-primary" data-testid="issue-move" [disabled]="busy() || statusPick() === issue().status" (click)="move()">Move</button>
+        <button type="button" class="sy-btn sy-btn-sm" data-testid="issue-requeue" [disabled]="busy()" (click)="requeue()">Requeue</button>
+        <button type="button" class="sy-btn sy-btn-sm" data-testid="issue-cancel" [disabled]="busy()" (click)="cancelIssue()">Cancel</button>
       </div>
     </div>
   `,
 })
-export class TicketPanelComponent {
-  readonly ticket = input.required<Ticket>();
+export class IssuePanelComponent {
+  readonly issue = input.required<Issue>();
   private readonly api = inject(ApiClientService);
   private readonly fleet = inject(FleetStore);
-  private readonly tickets = inject(TicketStore);
+  private readonly issues = inject(IssueStore);
   private readonly router = inject(Router);
   private readonly ui = inject(ViewUiStore);
 
@@ -301,9 +301,9 @@ export class TicketPanelComponent {
   readonly busy = signal(false);
   readonly error = signal('');
   readonly blockerError = signal('');
-  readonly comments = signal<TicketComment[]>([]);
+  readonly comments = signal<IssueComment[]>([]);
   readonly attempts = signal<Attempt[]>([]);
-  readonly repos = signal<TicketRepoBinding[]>([]);
+  readonly repos = signal<IssueRepoBinding[]>([]);
   readonly digest = signal<RunDigest | null>(null);
   readonly diffText = signal('');
   readonly diffNote = signal('');
@@ -314,7 +314,7 @@ export class TicketPanelComponent {
   readonly diffBusy = signal(false);
   readonly packetText = signal('');
   readonly packetNote = signal('No packet yet.');
-  readonly statusPick = signal<TicketStatus>('ready');
+  readonly statusPick = signal<IssueStatus>('ready');
   readonly slugDraft = signal('');
   readonly externalIdDraft = signal('');
   readonly verify = signal('');
@@ -324,42 +324,42 @@ export class TicketPanelComponent {
   readonly comment = signal('');
   readonly repoPick = signal('');
   readonly blockerPick = signal('');
-  /** Drafts reload only when a different ticket is opened, so a live upsert does not wipe an edit. */
+  /** Drafts reload only when a different issue is opened, so a live upsert does not wipe an edit. */
   private loadedFor = '';
 
-  readonly container = computed(() => isContainerKind(this.ticket().kind));
-  readonly doneCount = computed(() => this.ticket().acceptance.filter((a) => a.done).length);
+  readonly container = computed(() => isContainerKind(this.issue().kind));
+  readonly doneCount = computed(() => this.issue().acceptance.filter((a) => a.done).length);
   readonly digestText = computed(() => compactDigest(this.digest()));
-  readonly blockerEdges = computed(() => this.tickets.edges().filter((e) => e.ticket_id === this.ticket().id));
+  readonly blockerEdges = computed(() => this.issues.edges().filter((e) => e.issue_id === this.issue().id));
   readonly blockerChoices = computed(() => {
-    const id = this.ticket().id;
+    const id = this.issue().id;
     const taken = new Set(this.blockerEdges().map((e) => e.blocked_by_id));
-    return this.tickets.tickets().filter((t) => t.id !== id && t.project_id === this.ticket().project_id && !isContainerKind(t.kind) && !taken.has(t.id));
+    return this.issues.issues().filter((t) => t.id !== id && t.project_id === this.issue().project_id && !isContainerKind(t.kind) && !taken.has(t.id));
   });
   readonly unboundRepos = computed(() => {
     const bound = new Set(this.repos().map((b) => b.repo_id));
-    return this.fleet.repos().filter((r) => repoBelongsToProject(r, this.ticket().project_id) && !bound.has(r.id));
+    return this.fleet.repos().filter((r) => repoBelongsToProject(r, this.issue().project_id) && !bound.has(r.id));
   });
 
-  /** Where this ticket's work may run (SYR-0M4QQ). */
+  /** Where this issue's work may run (SYR-0M4QQ). */
   readonly runOn = signal<MachineTarget>(ALL_MACHINES);
   readonly runOnError = signal('');
 
   private async loadRunOn(id: string): Promise<void> {
     try {
-      const v = await this.api.getTicketScope(id);
-      if (this.ticket().id === id) this.runOn.set(v.scope);
+      const v = await this.api.getIssueScope(id);
+      if (this.issue().id === id) this.runOn.set(v.scope);
     } catch {
       // Keep All machines; the hub is the source of truth on the next open.
     }
   }
 
   async setRunOn(t: MachineTarget): Promise<void> {
-    const id = this.ticket().id;
+    const id = this.issue().id;
     this.runOnError.set('');
     try {
-      const v = await this.api.setTicketScope(id, t);
-      if (this.ticket().id === id) this.runOn.set(v.scope);
+      const v = await this.api.setIssueScope(id, t);
+      if (this.issue().id === id) this.runOn.set(v.scope);
     } catch (err) {
       this.runOnError.set(errText(err));
     }
@@ -367,11 +367,11 @@ export class TicketPanelComponent {
 
   constructor() {
     effect(() => {
-      const id = this.ticket().id;
+      const id = this.issue().id;
       untracked(() => {
         if (this.loadedFor === id) return;
         this.loadedFor = id;
-        const t = this.ticket();
+        const t = this.issue();
         this.statusPick.set(t.status);
         this.slugDraft.set(t.slug ?? '');
         this.externalIdDraft.set(t.external_id ?? '');
@@ -419,47 +419,47 @@ export class TicketPanelComponent {
   }
 
   blockerSid(id: string): string {
-    return ticketLabel(this.tickets.tickets().find((t) => t.id === id)) || id;
+    return issueLabel(this.issues.issues().find((t) => t.id === id)) || id;
   }
 
-  /** Every external ref (GET /api/tickets/{id}); the primary one is the label. */
+  /** Every external ref (GET /api/issues/{id}); the primary one is the label. */
   readonly refs = signal<ExternalRef[]>([]);
   /** The refs besides the primary one, shown under the header. */
   readonly otherRefs = computed(() => {
-    const primary = this.ticket().ref;
+    const primary = this.issue().ref;
     return this.refs().filter((r) => !(primary && r.tracker === primary.tracker && r.external_id === primary.external_id));
   });
 
-  /** The ticket's ID as people know it (SYR-0Q9FS). */
+  /** The issue's ID as people know it (SYR-0Q9FS). */
   label(): string {
-    return ticketLabel(this.ticket());
+    return issueLabel(this.issue());
   }
 
   internalNote(): string {
-    return ticketInternalNote(this.ticket());
+    return issueInternalNote(this.issue());
   }
 
-  labelOf(t: Ticket): string {
-    return ticketLabel(t);
+  labelOf(t: Issue): string {
+    return issueLabel(t);
   }
 
   close(): void {
     void this.router.navigate(['/plan']);
   }
 
-  /** Work on it: a New session for this ticket, its project and its repos; asks where and which agent. */
+  /** Work on it: a New session for this issue, its project and its repos; asks where and which agent. */
   workOnIt(): void {
-    this.ui.newSession('chat', null, ticketContext(this.ticket(), this.repos()));
+    this.ui.newSession('chat', null, issueContext(this.issue(), this.repos()));
   }
 
   async toggleAcceptance(index: number, done: boolean): Promise<void> {
-    const acceptance = this.ticket().acceptance.map((item, i) => (i === index ? { ...item, done } : item));
+    const acceptance = this.issue().acceptance.map((item, i) => (i === index ? { ...item, done } : item));
     await this.save({ acceptance });
   }
 
   async saveHints(): Promise<void> {
     const hints = {
-      ...(this.ticket().hints ?? {}),
+      ...(this.issue().hints ?? {}),
       agent: this.hintAgent().trim(),
       model: this.hintModel().trim(),
       machine: this.hintMachine().trim(),
@@ -468,7 +468,7 @@ export class TicketPanelComponent {
   }
 
   identityDirty(): boolean {
-    const t = this.ticket();
+    const t = this.issue();
     return this.slugDraft().trim() !== (t.slug ?? '') || this.externalIdDraft().trim() !== (t.external_id ?? '');
   }
 
@@ -478,8 +478,8 @@ export class TicketPanelComponent {
       this.error.set('Slug is required');
       return;
     }
-    const patch: Partial<Ticket> = {};
-    const t = this.ticket();
+    const patch: Partial<Issue> = {};
+    const t = this.issue();
     if (slug !== (t.slug ?? '')) patch.slug = slug;
     const ext = this.externalIdDraft().trim();
     if (ext !== (t.external_id ?? '')) patch.external_id = ext;
@@ -502,8 +502,8 @@ export class TicketPanelComponent {
     this.busy.set(true);
     this.error.set('');
     try {
-      const ticket = await this.tickets.requeue(this.ticket().id);
-      this.statusPick.set(ticket.status);
+      const issue = await this.issues.requeue(this.issue().id);
+      this.statusPick.set(issue.status);
     } catch (err) {
       this.error.set(errText(err));
     } finally {
@@ -511,12 +511,12 @@ export class TicketPanelComponent {
     }
   }
 
-  async cancelTicket(): Promise<void> {
+  async cancelIssue(): Promise<void> {
     this.busy.set(true);
     this.error.set('');
     try {
-      const ticket = await this.tickets.cancel(this.ticket().id);
-      this.statusPick.set(ticket.status);
+      const issue = await this.issues.cancel(this.issue().id);
+      this.statusPick.set(issue.status);
     } catch (err) {
       this.error.set(errText(err));
     } finally {
@@ -530,7 +530,7 @@ export class TicketPanelComponent {
     this.busy.set(true);
     this.error.set('');
     try {
-      const binding = await this.api.putTicketRepo(this.ticket().id, repoId);
+      const binding = await this.api.putIssueRepo(this.issue().id, repoId);
       this.repos.update((list) => [...list.filter((b) => b.repo_id !== repoId), binding]);
       this.repoPick.set('');
     } catch (err) {
@@ -544,7 +544,7 @@ export class TicketPanelComponent {
     this.busy.set(true);
     this.error.set('');
     try {
-      await this.api.removeTicketRepo(this.ticket().id, repoId);
+      await this.api.removeIssueRepo(this.issue().id, repoId);
       this.repos.update((list) => list.filter((b) => b.repo_id !== repoId));
     } catch (err) {
       this.error.set(errText(err));
@@ -559,7 +559,7 @@ export class TicketPanelComponent {
     this.busy.set(true);
     this.blockerError.set('');
     try {
-      await this.tickets.addEdge(this.ticket().id, blockerId);
+      await this.issues.addEdge(this.issue().id, blockerId);
       this.blockerPick.set('');
     } catch (err) {
       this.blockerError.set(errText(err));
@@ -572,7 +572,7 @@ export class TicketPanelComponent {
     this.busy.set(true);
     this.blockerError.set('');
     try {
-      await this.tickets.removeEdge(this.ticket().id, blockerId);
+      await this.issues.removeEdge(this.issue().id, blockerId);
     } catch (err) {
       this.blockerError.set(errText(err));
     } finally {
@@ -595,7 +595,7 @@ export class TicketPanelComponent {
     try {
       const bindings = this.repos();
       const repo = bindings.length > 1 ? this.diffRepo() || this.repoName(bindings[0].repo_id) : undefined;
-      const res = await this.api.inspectTicket(this.ticket().id, { kind: 'diff', repo, max_lines: 200, offset });
+      const res = await this.api.inspectIssue(this.issue().id, { kind: 'diff', repo, max_lines: 200, offset });
       const text = res.text ?? '';
       this.diffText.set(offset > 0 ? this.diffText() + text : text);
       this.diffTruncated.set(!!res.truncated);
@@ -615,7 +615,7 @@ export class TicketPanelComponent {
     this.busy.set(true);
     this.error.set('');
     try {
-      const created = await this.tickets.comment(this.ticket().id, body);
+      const created = await this.issues.comment(this.issue().id, body);
       this.comments.update((list) => [...list, created]);
       this.comment.set('');
     } catch (err) {
@@ -625,12 +625,12 @@ export class TicketPanelComponent {
     }
   }
 
-  /** Saves patch; the updated ticket, or null with the hub's error shown. */
-  private async save(patch: Partial<Ticket>): Promise<Ticket | null> {
+  /** Saves patch; the updated issue, or null with the hub's error shown. */
+  private async save(patch: Partial<Issue>): Promise<Issue | null> {
     this.busy.set(true);
     this.error.set('');
     try {
-      const updated = await this.tickets.update(this.ticket().id, patch);
+      const updated = await this.issues.update(this.issue().id, patch);
       this.statusPick.set(updated.status);
       return updated;
     } catch (err) {
@@ -644,16 +644,16 @@ export class TicketPanelComponent {
   private async reload(id: string): Promise<void> {
     try {
       const [detail, comments, packet, attempts] = await Promise.all([
-        this.api.getTicket(id),
-        this.api.listTicketComments(id).catch(() => ({ comments: [] as TicketComment[] })),
-        this.api.getTicketPacket(id).catch((err: unknown) => ({ text: '', note: errText(err) })),
-        this.api.listTicketAttempts(id).catch(() => ({ attempts: [] as Attempt[] })),
+        this.api.getIssue(id),
+        this.api.listIssueComments(id).catch(() => ({ comments: [] as IssueComment[] })),
+        this.api.getIssuePacket(id).catch((err: unknown) => ({ text: '', note: errText(err) })),
+        this.api.listIssueAttempts(id).catch(() => ({ attempts: [] as Attempt[] })),
       ]);
-      if (this.ticket().id !== id) return;
+      if (this.issue().id !== id) return;
       // A save that landed while this request was in flight is newer than the snapshot.
-      const local = this.tickets.tickets().find((t) => t.id === detail.ticket.id);
-      if (!local || local.updated_at <= detail.ticket.updated_at) this.tickets.upsert(detail.ticket);
-      for (const edge of detail.blocked_by ?? []) this.tickets.upsertEdge(edge);
+      const local = this.issues.issues().find((t) => t.id === detail.issue.id);
+      if (!local || local.updated_at <= detail.issue.updated_at) this.issues.upsert(detail.issue);
+      for (const edge of detail.blocked_by ?? []) this.issues.upsertEdge(edge);
       this.repos.set(detail.repo_bindings ?? []);
       this.refs.set(detail.external_refs ?? []);
       if (!this.diffRepo() && this.repos().length > 0) this.diffRepo.set(this.repoName(this.repos()[0].repo_id));
@@ -663,7 +663,7 @@ export class TicketPanelComponent {
       this.packetText.set(packet.text ?? '');
       this.packetNote.set('note' in packet && packet.note ? packet.note : 'No packet yet.');
     } catch (err) {
-      if (this.ticket().id === id) this.error.set(errText(err));
+      if (this.issue().id === id) this.error.set(errText(err));
     }
   }
 }

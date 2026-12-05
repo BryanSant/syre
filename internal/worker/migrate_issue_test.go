@@ -10,10 +10,10 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// The ticket layout (SYR-RWCFE): the worktree goes to <root>/.syre/tickets/<ticket>/<repo>;
+// The issue layout (SYR-RWCFE): the worktree goes to <root>/.syre/issues/<issue>/<repo>;
 // a second apply reuses it, stashing what it had uncommitted; undo removes it, its
-// branch and the empty ticket dir, and refuses what a migration doesn't set up.
-func TestMigrateApplyTicketLayoutReusesAndUndoes(t *testing.T) {
+// branch and the empty issue dir, and refuses what a migration doesn't set up.
+func TestMigrateApplyIssueLayoutReusesAndUndoes(t *testing.T) {
 	ctx := context.Background()
 	f := newMigrateFixture(t)
 	root, err := filepath.EvalSymlinks(filepath.Dir(f.checkoutB))
@@ -23,9 +23,9 @@ func TestMigrateApplyTicketLayoutReusesAndUndoes(t *testing.T) {
 	f.checkoutB = filepath.Join(root, "demo")
 	roots := []string{root}
 	p := f.payload()
-	p.TicketDir, p.RepoName = "i1", "demo"
+	p.IssueDir, p.RepoName = "i1", "demo"
 	res := migrateApply(ctx, f.stateB, roots, p)
-	want := filepath.Join(root, ".syre", "tickets", "i1", "demo")
+	want := filepath.Join(root, ".syre", "issues", "i1", "demo")
 	if !res.OK || res.WorktreePath != want || res.Reused || !res.CreatedBranch {
 		t.Fatalf("apply: %+v (want %s)", res, want)
 	}
@@ -37,7 +37,7 @@ func TestMigrateApplyTicketLayoutReusesAndUndoes(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(want, "junk.txt"), []byte("left behind\n"), 0o644)
 	f.restage(t)
 	p = f.payload()
-	p.TicketDir, p.RepoName, p.WorktreeName = "i1", "demo", "t-abc-m3"
+	p.IssueDir, p.RepoName, p.WorktreeName = "i1", "demo", "t-abc-m3"
 	res = migrateApply(ctx, f.stateB, roots, p)
 	if !res.OK || !res.Reused || res.Stashed == "" || res.CreatedBranch {
 		t.Fatalf("second apply: %+v", res)
@@ -64,7 +64,7 @@ func TestMigrateApplyTicketLayoutReusesAndUndoes(t *testing.T) {
 		t.Fatalf("undo: %s", u.Error)
 	}
 	if _, err := os.Stat(filepath.Dir(want)); !os.IsNotExist(err) {
-		t.Fatalf("ticket dir still there: %v", err)
+		t.Fatalf("issue dir still there: %v", err)
 	}
 	if out := gitRun(t, f.checkoutB, "branch", "--list", "feature/x"); out != "" {
 		t.Fatalf("branch still there: %q", out)

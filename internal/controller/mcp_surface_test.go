@@ -226,7 +226,7 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 
-	// 1. manage_work: create_project + add_repo + batch create tickets with blocked_by, repos, hints
+	// 1. manage_work: create_project + add_repo + batch create issues with blocked_by, repos, hints
 	projRes, err := th.svc.ManageWork(ctx, ManageWorkInput{
 		Action: "create_project",
 		Items:  []WorkItemInput{{Title: "Billing", VerifyCmd: "go test ./..."}},
@@ -248,15 +248,15 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 			{
 				Project:    "Billing",
 				Title:      "Add refresh endpoint",
-				Status:     store.TicketStatusReady,
+				Status:     store.IssueStatusReady,
 				Acceptance: []string{"Rotates tokens"},
 				Repos:      []string{"api"},
-				Hints:      &store.TicketHints{Agent: "claude"},
+				Hints:      &store.IssueHints{Agent: "claude"},
 			},
 			{
 				Project:   "Billing",
 				Title:     "Retry on 401 in client",
-				Status:    store.TicketStatusReady,
+				Status:    store.IssueStatusReady,
 				BlockedBy: []string{"Add refresh endpoint"},
 				Repos:     []string{"api"},
 			},
@@ -269,7 +269,7 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 	t1SID := createRes.Results[0].(map[string]any)["sid"].(string)
 	t2SID := createRes.Results[1].(map[string]any)["sid"].(string)
 
-	// 2. backlog shows projects/repos and tickets with blockers.
+	// 2. backlog shows projects/repos and issues with blockers.
 	bl, err := th.svc.Backlog(ctx, BacklogInput{Project: "Billing"})
 	if err != nil {
 		t.Fatalf("backlog: %v", err)
@@ -277,17 +277,17 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 	if len(bl.Projects) != 1 || len(bl.Projects[0].Repos) != 1 {
 		t.Fatalf("backlog projects: %+v", bl.Projects)
 	}
-	if len(bl.Tickets) != 2 {
-		t.Fatalf("backlog tickets: %+v", bl.Tickets)
+	if len(bl.Issues) != 2 {
+		t.Fatalf("backlog issues: %+v", bl.Issues)
 	}
 	foundBlocker := false
-	for _, tk := range bl.Tickets {
+	for _, tk := range bl.Issues {
 		if tk.SID == t2SID && slices.Contains(tk.Blockers, t1SID) {
 			foundBlocker = true
 		}
 	}
 	if !foundBlocker {
-		t.Fatalf("expected %s to be blocked by %s; got %+v", t2SID, t1SID, bl.Tickets)
+		t.Fatalf("expected %s to be blocked by %s; got %+v", t2SID, t1SID, bl.Issues)
 	}
 
 	// 3. manage_work update + requeue + cancel
@@ -297,7 +297,7 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	if tk, err := th.st.GetTicket(ctx, t1ID); err != nil || tk.Hints.Agent != "claude" || tk.Hints.Model != "sonnet" || tk.Hints.Machine != "box1" {
+	if tk, err := th.st.GetIssue(ctx, t1ID); err != nil || tk.Hints.Agent != "claude" || tk.Hints.Model != "sonnet" || tk.Hints.Machine != "box1" {
 		t.Fatalf("update top-level hints: %+v err=%v", tk.Hints, err)
 	}
 	// Switching agent without a new model clears the previous agent's model hint.
@@ -307,7 +307,7 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("update agent switch: %v", err)
 	}
-	if tk, err := th.st.GetTicket(ctx, t1ID); err != nil || tk.Hints.Agent != "agy" || tk.Hints.Model != "" {
+	if tk, err := th.st.GetIssue(ctx, t1ID); err != nil || tk.Hints.Agent != "agy" || tk.Hints.Model != "" {
 		t.Fatalf("update agent switch hints: %+v err=%v", tk.Hints, err)
 	}
 	if _, err := th.svc.ManageWork(ctx, ManageWorkInput{

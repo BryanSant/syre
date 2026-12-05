@@ -11,18 +11,18 @@ import (
 )
 
 // Guardrails outcomes on the hub (docs/design/guardrails.md). A machine sheds a session
-// to keep itself alive; that is not a failure of the work, so the ticket goes back to
+// to keep itself alive; that is not a failure of the work, so the issue goes back to
 // ready without spending a retry, and the machine takes less work for a while.
 
 const (
-	// shedEscalateAfter sheds of one ticket raise it to the user instead of requeueing
+	// shedEscalateAfter sheds of one issue raise it to the user instead of requeueing
 	// again: it may need more memory than any machine it lands on can give.
 	shedEscalateAfter = 3
 	// shedThrottleFor is how long a machine stays throttled after shedding work.
 	shedThrottleFor = 30 * time.Minute
-	// defaultShedCooldown is how long a machine gets no new ticket runs after a shed,
+	// defaultShedCooldown is how long a machine gets no new issue runs after a shed,
 	// so it can recover before work lands on it again. Without it, a machine still
-	// short of memory sheds each new run within seconds and burns a ticket's sheds.
+	// short of memory sheds each new run within seconds and burns an issue's sheds.
 	// Each further shed in a streak doubles it, up to maxShedCooldown.
 	defaultShedCooldown = 2 * time.Minute
 	maxShedCooldown     = time.Hour
@@ -31,9 +31,9 @@ const (
 	shedStreakQuiet = time.Hour
 )
 
-// shedCooldowns records, per machine, until when it gets no new ticket runs. A machine
+// shedCooldowns records, per machine, until when it gets no new issue runs. A machine
 // that keeps shedding (memory taken by something outside Syre, say) backs off
-// exponentially instead of shedding a ticket every few minutes forever; a run that
+// exponentially instead of shedding an issue every few minutes forever; a run that
 // ends any other way on it ends the streak.
 type shedCooldowns struct {
 	mu sync.Mutex
@@ -146,16 +146,16 @@ func (h *Hub) restoreShedCooldowns(ctx context.Context) {
 
 var causeGuardrails = store.Cause{Actor: store.ActorSystem, Source: "guardrails", Confidence: store.ConfidenceCertain}
 
-// handleTicketShed records a shed attempt, throttles the machine, and requeues the
-// ticket (or, after repeated sheds it caused, hands it to the user). A bystander shed,
+// handleIssueShed records a shed attempt, throttles the machine, and requeues the
+// issue (or, after repeated sheds it caused, hands it to the user). A bystander shed,
 // where the run held little of the memory in use, is recorded as host_memory_full and
-// never counts toward escalation: it says nothing about what the ticket needs.
-func (h *Hub) handleTicketShed(ctx context.Context, tk store.Ticket, cs store.ChatSession, task *store.Task, dig *protocol.RunDigest, cerr *protocol.AgentChatError) {
+// never counts toward escalation: it says nothing about what the issue needs.
+func (h *Hub) handleIssueShed(ctx context.Context, tk store.Issue, cs store.ChatSession, task *store.Task, dig *protocol.RunDigest, cerr *protocol.AgentChatError) {
 	category := protocol.ErrKindMemoryPressureShed
 	if cerr.Shed != nil && cerr.Shed.Bystander {
 		category = protocol.FailureHostMemoryFull
 	}
-	h.finishTicketAttempt(ctx, tk, cs, task, dig, store.AttemptFailed, category, nil, 0)
+	h.finishIssueAttempt(ctx, tk, cs, task, dig, store.AttemptFailed, category, nil, 0)
 	h.throttleAfterShed(ctx, cs.WorkerID, cerr.Shed)
 	if cs.WorkerID != "" {
 		now := time.Now()
@@ -168,36 +168,36 @@ func (h *Hub) handleTicketShed(ctx context.Context, tk store.Ticket, cs store.Ch
 		time.AfterFunc(wait+time.Second, h.kickScheduler)
 	}
 
-	sheds := h.ticketShedCount(ctx, tk.ID)
-	next := store.TicketStatusReady
+	sheds := h.issueShedCount(ctx, tk.ID)
+	next := store.IssueStatusReady
 	if sheds >= shedEscalateAfter {
-		next = store.TicketStatusAwaitingDecision
+		next = store.IssueStatusAwaitingDecision
 	}
 	summary := cerr.Message
-	if next == store.TicketStatusReady {
+	if next == store.IssueStatusReady {
 		summary += " Requeued."
 	} else {
 		summary += fmt.Sprintf(" Shed %d times: it may need more memory than these machines have.", sheds)
 	}
-	if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, next); err == nil && changed {
-		h.broadcastFleetUpdate("ticket", updated)
-		if next == store.TicketStatusAwaitingDecision {
-			h.pulseTicketTransition(ctx, updated, task, dig, protocol.ErrKindMemoryPressureShed)
+	if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, next); err == nil && changed {
+		h.broadcastFleetUpdate("issue", updated)
+		if next == store.IssueStatusAwaitingDecision {
+			h.pulseIssueTransition(ctx, updated, task, dig, protocol.ErrKindMemoryPressureShed)
 		}
 	}
 	if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
 		_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, summary, "", nil, causeGuardrails)
 	}
-	h.logger.Warn("ticket run shed by machine guardrails",
-		"ticket_id", tk.ID, "ticket_sid", tk.SID, "worker_id", cs.WorkerID, "sheds", sheds, "category", category, "next_status", next)
+	h.logger.Warn("issue run shed by machine guardrails",
+		"issue_id", tk.ID, "issue_sid", tk.SID, "worker_id", cs.WorkerID, "sheds", sheds, "category", category, "next_status", next)
 	h.closeChat(ctx, cs.ID)
 	h.kickScheduler()
 }
 
-// ticketShedCount counts the ticket's attempts that ended in a shed it caused
+// issueShedCount counts the issue's attempts that ended in a shed it caused
 // (bystander sheds are host_memory_full and don't count).
-func (h *Hub) ticketShedCount(ctx context.Context, ticketID string) int {
-	rows, err := h.store.ListAttempts(ctx, ticketID, "")
+func (h *Hub) issueShedCount(ctx context.Context, issueID string) int {
+	rows, err := h.store.ListAttempts(ctx, issueID, "")
 	if err != nil {
 		return 0
 	}

@@ -320,8 +320,8 @@ func Validate(p *protocol.MachinePolicy) error {
 		return fmt.Errorf("away_after_s cannot be negative")
 	}
 	for _, w := range p.AllowedWork {
-		if w != protocol.WorkChat && w != protocol.WorkTask && w != protocol.WorkTicket {
-			return fmt.Errorf("work class %q: use chat, task or ticket", w)
+		if w != protocol.WorkChat && w != protocol.WorkTask && w != protocol.WorkIssue {
+			return fmt.Errorf("work class %q: use chat, task or issue", w)
 		}
 	}
 	if len(p.QuietHours) > 0 {

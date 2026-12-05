@@ -224,29 +224,29 @@ export function isQuestionDismissible(q: Pick<QuestionView, 'source' | 'abandone
 
 /** Syre issue IDs as stored (i7qk3m) or shown (I7QK3M), also as the ID of an ID-slug reference. */
 const SYRE_ISSUE_ID_RE = /\b(i[0-9a-hjkmnp-tv-z]{5,12}|I[0-9A-HJKMNP-TV-Z]{5,12})\b/g;
-const EXTERNAL_TICKET_ID_RE = /\b([A-Z][A-Z0-9]{1,9}-[0-9A-HJKMNP-TV-Z]{5})\b/g;
+const EXTERNAL_ISSUE_ID_RE = /\b([A-Z][A-Z0-9]{1,9}-[0-9A-HJKMNP-TV-Z]{5})\b/g;
 
 /**
- * Normalizes a ticket reference so a Syre issue ID matches in any case and with or without
+ * Normalizes an issue reference so a Syre issue ID matches in any case and with or without
  * its slug (I7QK3M-auth-retry and i7qk3m are both `i7qk3m`); anything else (an external ID)
  * is only trimmed.
  */
-export function normalizeTicketRef(ref: string): string {
+export function normalizeIssueRef(ref: string): string {
   const trimmed = ref.trim();
   const sid = routeSid(trimmed);
   return parseSid(sid)?.prefix === 'i' ? sid : trimmed;
 }
 
 /**
- * Extracts unique referenced ticket IDs (e.g. i7qk3m, SYR-2Q0CH) from text fields. Without a
+ * Extracts unique referenced issue IDs (e.g. i7qk3m, SYR-2Q0CH) from text fields. Without a
  * hyphen an ordinary word can look like a Syre issue ID ("inspect"), so one counts only when
- * `isTicket` knows it.
+ * `isIssue` knows it.
  */
-export function extractTicketSids(texts: ReadonlyArray<string | undefined>, isTicket: (sid: string) => boolean): string[] {
+export function extractIssueSids(texts: ReadonlyArray<string | undefined>, isIssue: (sid: string) => boolean): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   const add = (id: string) => {
-    const norm = normalizeTicketRef(id);
+    const norm = normalizeIssueRef(id);
     if (!norm || seen.has(norm)) return;
     seen.add(norm);
     out.push(norm);
@@ -254,19 +254,19 @@ export function extractTicketSids(texts: ReadonlyArray<string | undefined>, isTi
   for (const text of texts) {
     if (!text) continue;
     for (const m of text.matchAll(SYRE_ISSUE_ID_RE)) {
-      const sid = normalizeTicketRef(m[1]);
-      if (isTicket(sid)) add(sid);
+      const sid = normalizeIssueRef(m[1]);
+      if (isIssue(sid)) add(sid);
     }
-    for (const m of text.matchAll(EXTERNAL_TICKET_ID_RE)) add(m[1]);
+    for (const m of text.matchAll(EXTERNAL_ISSUE_ID_RE)) add(m[1]);
   }
   return out;
 }
 
 /**
  * Candidate cross-session grouping keys for a question: its non-chat group_key,
- * ticket references in refs, and ticket SIDs mentioned in its text fields.
+ * issue references in refs, and issue SIDs mentioned in its text fields.
  */
-export function questionGroupKeys(q: QuestionView, isTicket: (sid: string) => boolean): string[] {
+export function questionGroupKeys(q: QuestionView, isIssue: (sid: string) => boolean): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   const add = (key: string) => {
@@ -276,24 +276,24 @@ export function questionGroupKeys(q: QuestionView, isTicket: (sid: string) => bo
     out.push(k);
   };
   if (q.group_key && !q.group_key.startsWith('chat:')) {
-    if (q.group_key.startsWith('ticket:')) {
-      add(`ticket:${normalizeTicketRef(q.group_key.slice('ticket:'.length))}`);
+    if (q.group_key.startsWith('issue:')) {
+      add(`issue:${normalizeIssueRef(q.group_key.slice('issue:'.length))}`);
     } else {
       add(q.group_key);
     }
   }
   for (const r of q.refs ?? []) {
-    if (r.kind === 'ticket' && r.ref) {
-      add(`ticket:${normalizeTicketRef(r.ref)}`);
+    if (r.kind === 'issue' && r.ref) {
+      add(`issue:${normalizeIssueRef(r.ref)}`);
     }
   }
-  for (const sid of extractTicketSids([q.prompt, q.context, q.why_now, q.group_label], isTicket)) {
-    add(`ticket:${sid}`);
+  for (const sid of extractIssueSids([q.prompt, q.context, q.why_now, q.group_label], isIssue)) {
+    add(`issue:${sid}`);
   }
   return out;
 }
 
-/** Groups (by ticket, else chat) in queue order: a group sits where its first question is. */
+/** Groups (by issue, else chat) in queue order: a group sits where its first question is. */
 export function groupQuestions(sorted: QuestionView[]): QuestionGroup[] {
   const groups: QuestionGroup[] = [];
   const byKey = new Map<string, QuestionGroup>();

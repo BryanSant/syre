@@ -1,4 +1,4 @@
-ticket: SYR-7QK3M
+issue: SYR-7QK3M
 status: failed
 machine: bocabox (claude, opus)
 duration_s: 95

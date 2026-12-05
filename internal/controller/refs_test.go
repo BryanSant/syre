@@ -114,15 +114,15 @@ func TestAPIAcceptsIDOrSID(t *testing.T) {
 	if code != http.StatusCreated || len(repoProjects) != 1 || repoProjects[0] != projID || !ids.Valid(ids.Repo, repoSID) {
 		t.Fatalf("POST /api/projects/%s/repos = %d %v", projSID, code, repo)
 	}
-	code, tk := call(http.MethodPost, "/api/tickets", `{"project_id":"`+projSID+`","kind":"feature","title":"Ship"}`)
+	code, tk := call(http.MethodPost, "/api/issues", `{"project_id":"`+projSID+`","kind":"feature","title":"Ship"}`)
 	tkSID, _ := tk["sid"].(string)
-	if code != http.StatusCreated || tk["project_id"] != projID || !ids.Valid(ids.Ticket, tkSID) {
-		t.Fatalf("POST /api/tickets with project sid = %d %v", code, tk)
+	if code != http.StatusCreated || tk["project_id"] != projID || !ids.Valid(ids.Issue, tkSID) {
+		t.Fatalf("POST /api/issues with project sid = %d %v", code, tk)
 	}
 
 	// DELETE by sid.
-	if code, _ := call(http.MethodDelete, "/api/tickets/"+tkSID, ""); code != http.StatusOK {
-		t.Fatalf("DELETE ticket by sid = %d", code)
+	if code, _ := call(http.MethodDelete, "/api/issues/"+tkSID, ""); code != http.StatusOK {
+		t.Fatalf("DELETE issue by sid = %d", code)
 	}
 	if code, _ := call(http.MethodDelete, "/api/projects/"+projSID+"/repos/"+repoSID, ""); code != http.StatusOK {
 		t.Fatalf("DELETE repo by sid = %d", code)

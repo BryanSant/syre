@@ -21,7 +21,7 @@ export const DEFAULT_MONO_FONT =
  * Representative max title string (48 chars including ellipsis) that a fixed-width
  * Pipeline row should fit cleanly before CSS `truncate` clips longer titles.
  */
-export const PIPELINE_MAX_TITLE_SAMPLE = 'Our ticketing system is backed by sqlite rather…';
+export const PIPELINE_MAX_TITLE_SAMPLE = 'Our issue tracker is backed by sqlite rather…';
 
 /**
  * Minimum readable card title sample (~32 chars) used as the readability floor for the

@@ -443,7 +443,7 @@ func (h *Hub) deliverDirect(ctx context.Context, svc *FleetService, t store.Task
 		Remote:        cfg.remoteName,
 		CommitMessage: title,
 		TaskSID:       firstNonEmpty(t.SID, t.ID),
-		StackBaseSHA:  h.ticketStackRetargetBaseSHA(ctx, t, cfg.defaultBranch),
+		StackBaseSHA:  h.issueStackRetargetBaseSHA(ctx, t, cfg.defaultBranch),
 	})
 	if err != nil {
 		msg := "Asking " + h.workerLabel(ctx, t.WorkerID) + " to merge failed: " + err.Error()
@@ -810,7 +810,7 @@ func (h *Hub) pushAndOpenPR(ctx context.Context, t store.Task, cfg resolvedDeliv
 	}
 	defaultBase := base
 	// Stacked on exactly one unmerged blocker with an open PR: open against its branch
-	// so the PR shows only this ticket's change (retargeted when the blocker merges).
+	// so the PR shows only this issue's change (retargeted when the blocker merges).
 	if stack := h.stackedPRBase(ctx, t, base); stack != "" {
 		base = stack
 	}
@@ -821,7 +821,7 @@ func (h *Hub) pushAndOpenPR(ctx context.Context, t store.Task, cfg resolvedDeliv
 		Remote:        cfg.remoteName,
 		CommitMessage: title,
 	}
-	if stackBase := h.ticketStackRetargetBaseSHA(ctx, t, defaultBase); stackBase != "" {
+	if stackBase := h.issueStackRetargetBaseSHA(ctx, t, defaultBase); stackBase != "" {
 		pushReq.RebaseOnto = defaultBase
 		pushReq.StackBaseSHA = stackBase
 	}
@@ -1052,7 +1052,7 @@ func (h *Hub) pollOnePR(ctx context.Context, resolver forge.Resolver, r store.Re
 	task, taskErr := h.store.GetTask(ctx, r.TaskID)
 
 	stateChanged := string(pr.State) != r.PRState || string(pr.Checks) != r.PRChecks || pr.AutoMerge != r.PRAutoMerge
-	// A multi-repo ticket is delivered only when every repo's PR has merged.
+	// A multi-repo issue is delivered only when every repo's PR has merged.
 	allRepos, anyRepoClosed, repoPRs, reposChanged := true, false, r.RepoPRs, false
 	if len(r.RepoPRs) > 0 {
 		allRepos, anyRepoClosed, repoPRs, reposChanged = h.pollRepoPRs(ctx, resolver, r)

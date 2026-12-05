@@ -93,7 +93,7 @@ export class FleetStore {
     for (const w of this.workers()) for (const l of w.labels ?? []) if (!seen.has(l.toLowerCase())) seen.set(l.toLowerCase(), l);
     return [...seen.values()].sort((a, b) => a.localeCompare(b));
   });
-  /** Fleet-wide and per-project Autopilot Play/Pause state and ticket counts. */
+  /** Fleet-wide and per-project Autopilot Play/Pause state and issue counts. */
   readonly autopilot = signal<AutopilotState>({
     global: false,
     fleet_paused: false,

@@ -11,18 +11,18 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Configurable failure recovery ladders for ticket runs (SYR-8D5WZ, generalizing SYR-DNFEV).
+// Configurable failure recovery ladders for issue runs (SYR-8D5WZ, generalizing SYR-DNFEV).
 //
 // Each failure category maps to an ordered ladder of RecoverySteps:
 //   - retry_same (max_attempts N): requeue on the same/any eligible machine
 //   - switch_model_or_agent: requeue so placement/routing selects an alternative model/account
 //   - migrate_machine: require a larger machine class (more RAM; more free disk for disk_full);
 //     if no larger machine is connected, fall through to the next step in the ladder
-//   - escalate_to_decisions: move the ticket to awaiting_decision for human review
-//   - give_up: mark the ticket failed
+//   - escalate_to_decisions: move the issue to awaiting_decision for human review
+//   - give_up: mark the issue failed
 //
 // A guardrails shed (memory_pressure_shed, host_memory_full) is never a failure of the work:
-// handleTicketShed requeues it separately and it never consumes ladder steps.
+// handleIssueShed requeues it separately and it never consumes ladder steps.
 
 const (
 	retryLimitSetting     = "retry_limit"
@@ -198,9 +198,9 @@ func lastMigrateFailure(attempts []store.Attempt, policy *store.RecoveryPolicy) 
 	return last, found
 }
 
-// excludedAgentsModelsForSwitch checks whether the ticket's most recent non-shed
+// excludedAgentsModelsForSwitch checks whether the issue's most recent non-shed
 // failed attempt triggered switch_model_or_agent in policy. If so, it returns all
-// previously failed (agent, model) pairs from the ticket's non-shed failed attempts
+// previously failed (agent, model) pairs from the issue's non-shed failed attempts
 // so routing can deterministically skip them on the next dispatch.
 func excludedAgentsModelsForSwitch(attempts []store.Attempt, policy *store.RecoveryPolicy) []store.RoutingEntry {
 	var last store.Attempt
@@ -253,11 +253,11 @@ func excludedAgentsModelsForSwitch(attempts []store.Attempt, policy *store.Recov
 	return out
 }
 
-func (h *Hub) switchExcludedEntries(ctx context.Context, ticketID string, policy *store.RecoveryPolicy) []store.RoutingEntry {
-	if h == nil || h.store == nil || strings.TrimSpace(ticketID) == "" {
+func (h *Hub) switchExcludedEntries(ctx context.Context, issueID string, policy *store.RecoveryPolicy) []store.RoutingEntry {
+	if h == nil || h.store == nil || strings.TrimSpace(issueID) == "" {
 		return nil
 	}
-	attempts, err := h.store.ListAttempts(ctx, ticketID, "")
+	attempts, err := h.store.ListAttempts(ctx, issueID, "")
 	if err != nil || len(attempts) == 0 {
 		return nil
 	}
@@ -272,9 +272,9 @@ func workerFacts(w store.Worker) protocol.MachineFacts {
 	return f
 }
 
-// largerClass raises sel so the ticket's next run needs more than the machine its last
+// largerClass raises sel so the issue's next run needs more than the machine its last
 // migrate_machine failure ran on: more RAM (and more free disk after disk_full).
-func (h *Hub) largerClass(ctx context.Context, tk store.Ticket, sel *WorkerSelector) {
+func (h *Hub) largerClass(ctx context.Context, tk store.Issue, sel *WorkerSelector) {
 	attempts, err := h.store.ListAttempts(ctx, tk.ID, "")
 	if err != nil {
 		return
@@ -312,13 +312,13 @@ func (h *Hub) largerMachineExists(ctx context.Context, sel WorkerSelector) bool 
 	return false
 }
 
-// retryOutcome decides where a failed ticket run goes: ready (requeue), awaiting_decision,
+// retryOutcome decides where a failed issue run goes: ready (requeue), awaiting_decision,
 // or failed, along with a human-readable summary note, by walking the effective RecoveryPolicy
 // ladder for tk's project and failure category.
-func (h *Hub) retryOutcome(ctx context.Context, tk store.Ticket, category string) (string, string) {
+func (h *Hub) retryOutcome(ctx context.Context, tk store.Issue, category string) (string, string) {
 	cat := strings.ToLower(strings.TrimSpace(category))
 	if isShedCategory(cat) {
-		return store.TicketStatusFailed, ""
+		return store.IssueStatusFailed, ""
 	}
 	attempts, _ := h.store.ListAttempts(ctx, tk.ID, "")
 	policy := h.effectiveRecoveryPolicy(ctx, tk.ProjectID)
@@ -327,7 +327,7 @@ func (h *Hub) retryOutcome(ctx context.Context, tk store.Ticket, category string
 	prior := max(count-1, 0)
 	_, stepAttempt, stepIdx, ok := evaluateRecoveryLadder(policy, cat, prior)
 	if !ok {
-		return store.TicketStatusFailed, fmt.Sprintf("Failed with %s after exhausting recovery ladder.", cat)
+		return store.IssueStatusFailed, fmt.Sprintf("Failed with %s after exhausting recovery ladder.", cat)
 	}
 
 	ladder := policy.Ladders[cat]
@@ -341,31 +341,31 @@ func (h *Hub) retryOutcome(ctx context.Context, tk store.Ticket, category string
 		switch cur.Action {
 		case store.RecoveryActionRetrySame:
 			budget := recoveryStepBudget(cur)
-			return store.TicketStatusReady, fmt.Sprintf("Retrying (%d of %d) after %s.", att, budget, cat)
+			return store.IssueStatusReady, fmt.Sprintf("Retrying (%d of %d) after %s.", att, budget, cat)
 		case store.RecoveryActionSwitchModelOrAgent:
-			return store.TicketStatusReady, fmt.Sprintf("Switching model/agent and retrying after %s.", cat)
+			return store.IssueStatusReady, fmt.Sprintf("Switching model/agent and retrying after %s.", cat)
 		case store.RecoveryActionMigrateMachine:
-			sel := h.ticketWorkerSelector(ctx, tk)
+			sel := h.issueWorkerSelector(ctx, tk)
 			if h.largerMachineExists(ctx, sel) {
-				return store.TicketStatusReady, fmt.Sprintf("Retrying on a larger machine after %s.", cat)
+				return store.IssueStatusReady, fmt.Sprintf("Retrying on a larger machine after %s.", cat)
 			}
 			// No larger machine exists: fall through to the next step in the ladder.
 			noLargerNote = fmt.Sprintf("It failed with %s and no connected machine is larger than the one it ran on.", cat)
 		case store.RecoveryActionEscalateToDecisions:
 			if noLargerNote != "" {
-				return store.TicketStatusAwaitingDecision, noLargerNote
+				return store.IssueStatusAwaitingDecision, noLargerNote
 			}
-			return store.TicketStatusAwaitingDecision, fmt.Sprintf("It failed with %s: escalated to Decisions.", cat)
+			return store.IssueStatusAwaitingDecision, fmt.Sprintf("It failed with %s: escalated to Decisions.", cat)
 		case store.RecoveryActionGiveUp:
 			if noLargerNote != "" {
-				return store.TicketStatusFailed, noLargerNote
+				return store.IssueStatusFailed, noLargerNote
 			}
-			return store.TicketStatusFailed, fmt.Sprintf("Failed with %s (recovery policy: give up).", cat)
+			return store.IssueStatusFailed, fmt.Sprintf("Failed with %s (recovery policy: give up).", cat)
 		}
 	}
 
 	if noLargerNote != "" {
-		return store.TicketStatusAwaitingDecision, noLargerNote
+		return store.IssueStatusAwaitingDecision, noLargerNote
 	}
-	return store.TicketStatusFailed, fmt.Sprintf("Failed with %s after exhausting recovery ladder.", cat)
+	return store.IssueStatusFailed, fmt.Sprintf("Failed with %s after exhausting recovery ladder.", cat)
 }

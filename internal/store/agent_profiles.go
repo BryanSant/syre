@@ -6,12 +6,12 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// Agent setup binding scope types (Ticket > Project > Machine > Global precedence).
+// Agent setup binding scope types (Issue > Project > Machine > Global precedence).
 const (
 	SetupScopeGlobal  = "global"
 	SetupScopeMachine = "machine"
 	SetupScopeProject = "project"
-	SetupScopeTicket  = "ticket"
+	SetupScopeIssue   = "issue"
 )
 
 // AgentProfileRecord is the persisted hub representation of a curated Agent Setup bundle.

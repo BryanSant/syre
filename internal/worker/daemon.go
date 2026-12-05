@@ -1073,8 +1073,8 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			return
 		}
 		work := protocol.WorkTask
-		if p.TicketSID != "" {
-			work = protocol.WorkTicket
+		if p.IssueSID != "" {
+			work = protocol.WorkIssue
 		}
 		if msg := d.admissionRefusal(work, ""); msg != "" {
 			d.runner.failTask(p.TaskID, "", msg)
@@ -1287,7 +1287,7 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			}
 			dir, vErr := gitutil.ValidateWorkdir(req.Workdir, d.cfg.AllowedRoots)
 			if vErr != nil {
-				// For ticket worktrees whose directory was already removed on disk, allow
+				// For issue worktrees whose directory was already removed on disk, allow
 				// pruning via the validated repoRoot so cleanup stays idempotent.
 				if repoRoot != "" && errors.Is(vErr, gitutil.ErrWorkdirInvalid) {
 					dir = gitutil.ExpandHome(req.Workdir)

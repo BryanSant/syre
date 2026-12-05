@@ -484,12 +484,12 @@ func TestAskUserBlocksUntilAnswerAndTokenAuth(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	slices.Sort(names)
-	// Every non-fleet agent chat gets ask_user, human-control tools, and the unified ticket/signal bus (no fleet tools).
+	// Every non-fleet agent chat gets ask_user, human-control tools, and the unified issue/signal bus (no fleet tools).
 	nameSet := map[string]bool{}
 	for _, n := range names {
 		nameSet[n] = true
 	}
-	for _, req := range []string{"ask_user", "recent_events", "release_hold", "request_user_action", "ticket_next", "ticket_get", "ticket_search", "signal_send", "signal_read"} {
+	for _, req := range []string{"ask_user", "recent_events", "release_hold", "request_user_action", "issue_next", "issue_get", "issue_search", "signal_send", "signal_read"} {
 		if !nameSet[req] {
 			t.Fatalf("non-fleet chat missing %q; tools = %v", req, names)
 		}
@@ -899,7 +899,7 @@ func TestTimeoutErrorDoesNotFailChat(t *testing.T) {
 	}
 }
 
-func TestCreateChatWithNewTaskCreatesTicketAndHandlesRetry(t *testing.T) {
+func TestCreateChatWithNewTaskCreatesIssueAndHandlesRetry(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
@@ -907,7 +907,7 @@ func TestCreateChatWithNewTaskCreatesTicketAndHandlesRetry(t *testing.T) {
 	proj, repos := newTaskProject(t, cs.st)
 	repo := repos[0]
 
-	// Happy path: creates the ticket, binds the repo with target branch, and links the chat.
+	// Happy path: creates the issue, binds the repo with target branch, and links the chat.
 	code, raw := cs.api(t, http.MethodPost, "/api/chats", map[string]any{
 		"worker_id":    "w1",
 		"agent":        "claude",
@@ -924,15 +924,15 @@ func TestCreateChatWithNewTaskCreatesTicketAndHandlesRetry(t *testing.T) {
 	}
 	var created store.ChatSession
 	_ = json.Unmarshal(raw, &created)
-	if created.TicketID == "" || created.Title != "Fix flaky test" {
-		t.Fatalf("created chat = %+v, want TicketID and title", created)
+	if created.IssueID == "" || created.Title != "Fix flaky test" {
+		t.Fatalf("created chat = %+v, want IssueID and title", created)
 	}
-	bindings, err := cs.st.ListTicketRepoBindings(ctx, created.TicketID)
+	bindings, err := cs.st.ListIssueRepoBindings(ctx, created.IssueID)
 	if err != nil || len(bindings) != 1 || bindings[0].RepoID != repo.ID || bindings[0].TargetBranch != "fix/flaky-test" {
 		t.Fatalf("bindings = %+v, err=%v", bindings, err)
 	}
 
-	// Failure after ticket creation (unknown worker_id): returns 400 with ticket_id and ticket_sid for retry.
+	// Failure after issue creation (unknown worker_id): returns 400 with issue_id and issue_sid for retry.
 	code, raw = cs.api(t, http.MethodPost, "/api/chats", map[string]any{
 		"worker_id":  "no-such-worker",
 		"agent":      "claude",
@@ -945,12 +945,12 @@ func TestCreateChatWithNewTaskCreatesTicketAndHandlesRetry(t *testing.T) {
 	}
 	var errResp map[string]string
 	_ = json.Unmarshal(raw, &errResp)
-	if errResp["ticket_id"] == "" || errResp["ticket_sid"] == "" {
-		t.Fatalf("error response missing ticket details: %s", raw)
+	if errResp["issue_id"] == "" || errResp["issue_sid"] == "" {
+		t.Fatalf("error response missing issue details: %s", raw)
 	}
-	// The message names the ticket the way people see it: <ID>-<slug>.
-	if want := "created " + strings.ToUpper(errResp["ticket_sid"]) + "-retry-me "; !strings.Contains(errResp["error"], want) {
-		t.Fatalf("error %q does not name the ticket as %q", errResp["error"], want)
+	// The message names the issue the way people see it: <ID>-<slug>.
+	if want := "created " + strings.ToUpper(errResp["issue_sid"]) + "-retry-me "; !strings.Contains(errResp["error"], want) {
+		t.Fatalf("error %q does not name the issue as %q", errResp["error"], want)
 	}
 }
 
@@ -1085,29 +1085,29 @@ func TestAgentChatAutoTitleProgressionAndLocking(t *testing.T) {
 		return err == nil && s.Title == "crash-report.log" && s.TitleSource == store.ChatTitleSourcePrompt
 	})
 
-	// 6. Ticket-linked chats stay locked to their ticket title.
+	// 6. Issue-linked chats stay locked to their issue title.
 	proj, repos := newTaskProject(t, cs.st)
 	tkChat := cs.createChat(t, map[string]any{
 		"worker_id":  "w1",
 		"agent":      "claude",
 		"project_id": proj.ID,
 		"repo_id":    repos[0].ID,
-		"new_task":   map[string]any{"title": "Ticket title", "repo_ids": []string{repos[0].ID}},
+		"new_task":   map[string]any{"title": "Issue title", "repo_ids": []string{repos[0].ID}},
 	})
-	if tkChat.Title != "Ticket title" || tkChat.TitleSource != store.ChatTitleSourceUser {
-		t.Fatalf("ticket chat = %q (%q)", tkChat.Title, tkChat.TitleSource)
+	if tkChat.Title != "Issue title" || tkChat.TitleSource != store.ChatTitleSourceUser {
+		t.Fatalf("issue chat = %q (%q)", tkChat.Title, tkChat.TitleSource)
 	}
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
-		ChatID: tkChat.ID, Kind: protocol.EventTitle, Text: "Agent title on ticket",
+		ChatID: tkChat.ID, Kind: protocol.EventTitle, Text: "Agent title on issue",
 	})
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID: tkChat.ID, Kind: protocol.EventTurnEnd, StopReason: "end_turn",
 	})
-	waitFor(t, 3*time.Second, "ticket chat turn ended", func() bool {
+	waitFor(t, 3*time.Second, "issue chat turn ended", func() bool {
 		s, err := cs.st.GetChatSession(context.Background(), tkChat.ID)
 		return err == nil && s.Status == protocol.ChatStatusDone
 	})
-	if after, _ := cs.st.GetChatSession(context.Background(), tkChat.ID); after.Title != "Ticket title" {
-		t.Fatalf("agent EventTitle overwrote ticket title: %q", after.Title)
+	if after, _ := cs.st.GetChatSession(context.Background(), tkChat.ID); after.Title != "Issue title" {
+		t.Fatalf("agent EventTitle overwrote issue title: %q", after.Title)
 	}
 }

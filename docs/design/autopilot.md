@@ -1,6 +1,6 @@
 # Autopilot: token-efficient autonomous execution
 
-Status: design, not built. Related: [work.md](work.md) (tickets, leases, tracker sync),
+Status: design, not built. Related: [work.md](work.md) (issues, leases, tracker sync),
 [delivery.md](delivery.md) (review and delivery), [prd.md](../prd.md) §5.8c.
 
 ## Principles
@@ -30,22 +30,22 @@ machine between models.
 | Graceful stop with grace period, then kill and process-group cleanup | `syre` + `syred` |
 | Worktree provisioning and cleanup, verification runs, self-repair loop | `syred` |
 | State detection (exit, idle, prompts), log/diff/test compression, digests | `syred` |
-| Decomposition into tickets with acceptance and `blocked_by` | Orchestrator |
+| Decomposition into issues with acceptance and `blocked_by` | Orchestrator |
 | Natural-language policy ("go easy on the Mac until 6") into directives | Orchestrator |
 | Answering worker questions from project context; escalating the rest | Orchestrator |
 | Implementation, local exploration, running tests | Worker agents |
 
 ## Dispatch packet (hub → daemon → worker)
 
-The hub compiles a packet from the ticket (target 150–300 tokens). The worker uses its own
+The hub compiles a packet from the issue (target 150–300 tokens). The worker uses its own
 file tools; nobody pastes files into prompts.
 
 ```yaml
-ticket: SYR-7QK3M
+issue: SYR-7QK3M
 project: billing
 repos:
-  - {name: api, path: /work/.syre/tickets/SYR-7QK3M/api, branch: feat/jwt-rotation}
-  - {name: web, path: /work/.syre/tickets/SYR-7QK3M/web, branch: feat/jwt-rotation}
+  - {name: api, path: /work/.syre/issues/SYR-7QK3M/api, branch: feat/jwt-rotation}
+  - {name: web, path: /work/.syre/issues/SYR-7QK3M/web, branch: feat/jwt-rotation}
 objective: Rotate refresh tokens every 15m and retry once on 401 in the web client.
 acceptance:
   - Rotate on /auth/refresh; invalidate the token family on reuse.
@@ -53,10 +53,10 @@ acceptance:
 contracts:
   - "SYR-7QK1A (done): POST /v2/auth/refresh returns {access_token, refresh_token, expires_in}"
 verify: api: go test ./pkg/auth/...; web: npm --prefix web test
-tools: ticket_get, ticket_check, ticket_comment, ticket_followup, ask_user
+tools: issue_get, issue_check, issue_comment, issue_followup, ask_user
 ```
 
-`contracts` come from the digests (`interface_digest`) of done tickets this one is blocked by.
+`contracts` come from the digests (`interface_digest`) of done issues this one is blocked by.
 
 ## Post-run digest (daemon → hub → Orchestrator)
 
@@ -64,7 +64,7 @@ When a run leaves `running`, `syred`'s extractor writes a digest (target 100–2
 Full diffs, logs and transcripts stay on the machine as artifacts.
 
 ```yaml
-ticket: SYR-7QK3M
+issue: SYR-7QK3M
 attempt: 2
 status: review            # review | awaiting_decision | failed
 machine: bocabox (claude, opus)
@@ -91,29 +91,29 @@ payload is capped; `inspect_git_status`'s uncapped per-file diffs are replaced b
 
 ## Verification gate and self-repair
 
-1. The worker finishes (one-shot exit 0, or a chat turn ends with the ticket's acceptance
+1. The worker finishes (one-shot exit 0, or a chat turn ends with the issue's acceptance
    items checked or the agent saying it's done).
 2. `syred` runs verification under the machine's resource envelope and one shared timeout.
-   When the ticket's `verify_cmd` is empty, each bound repo runs its own `verify_cmd`, or
+   When the issue's `verify_cmd` is empty, each bound repo runs its own `verify_cmd`, or
    the project's `verify_cmd` when the repo has none. The working directory is that repo's
-   worktree (`<workdir root>/.syre/tickets/<ticket sid>/<repo>`). Every command must pass.
-   A ticket-level `verify_cmd` is a single command: with exactly one binding it runs in
-   that worktree; with several bindings, or with none, it runs once in the ticket workdir
-   (`<workdir root>/.syre/tickets/<ticket sid>`).
+   worktree (`<workdir root>/.syre/issues/<issue sid>/<repo>`). Every command must pass.
+   An issue-level `verify_cmd` is a single command: with exactly one binding it runs in
+   that worktree; with several bindings, or with none, it runs once in the issue workdir
+   (`<workdir root>/.syre/issues/<issue sid>`).
    The digest records the failing repo's command and exit. Passed and failed counts are
    summed across the commands that ran. The failure tail is labelled with the repo name.
 3. **Fail** and `attempt < retry_limit` (default 2): `syred` sends the compact failure tail
    back into the same agent session as the next prompt. No Orchestrator tokens.
-4. **Fail**, retries exhausted: ticket → `failed` (or `awaiting_decision` when `escalate_on_blocker`),
+4. **Fail**, retries exhausted: issue → `failed` (or `awaiting_decision` when `escalate_on_blocker`),
    digest pushed.
-5. **Pass**: ticket → `review`. With `autonomy.cross_review` (ticket, else project), the
-   ticket stays `running` (lease held) and the hub opens a reviewer chat on the same machine:
+5. **Pass**: issue → `review`. With `autonomy.cross_review` (issue, else project), the
+   issue stays `running` (lease held) and the hub opens a reviewer chat on the same machine:
    a different agent when one is available, else the same agent on another model, in its
-   lowest-risk (read-only) mode with no ticket tools. Its prompt carries the acceptance items
+   lowest-risk (read-only) mode with no issue tools. Its prompt carries the acceptance items
    and each repo's diff against the worktree's base (fetched from the worker, about 48 KB
    at most), so it needs no tools. It answers `APPROVE` or `CHANGES: …`. Approval completes
    the run; changes go back to the author session as a follow-up turn, and after
-   `retry_limit` rounds the ticket goes to `awaiting_decision`. Each verdict is a ticket comment by
+   `retry_limit` rounds the issue goes to `awaiting_decision`. Each verdict is an issue comment by
    `review:<agent>`. If the reviewer can't start or fails, the run completes without review.
    Review rounds are tracked in memory, so a hub restart mid-review loses the round. Then
    delivery proceeds per [delivery.md](delivery.md).
@@ -139,19 +139,19 @@ Trigger: SYR-7QK3M → review (unblocked SYR-7QK4B, SYR-7QK4C); 1 followup
 - Delivery reuses the fleet-event path: an idle Orchestrator chat gets a new turn; a busy one gets
   the pulse prepended to its next prompt. External MCP Orchestrators get an MCP notification and
   `pulse` as a resource.
-- The pulse names tickets; details come from `backlog` or `inspect`.
+- The pulse names issues; details come from `backlog` or `inspect`.
 
 ## Autopilot loop
 
 **Play** (PWA toggle or "keep going until it's done") is per project or global. It's distinct
 from **Pause everything**, which is the emergency control that also suspends running work.
 
-1. **Ready queue** (Go, every scheduler pass): dispatchable tickets in priority order, then
-   age. Tickets marked `needs_decomposition` or with no repo binding are batched into one
+1. **Ready queue** (Go, every scheduler pass): dispatchable issues in priority order, then
+   age. Issues marked `needs_decomposition` or with no repo binding are batched into one
    pulse asking the Orchestrator to decompose them via `manage_work`.
 2. **Dispatch** (Go): placement (eligibility, policy, directives, headroom, locality,
    subscriptions; PRD §5.5), lease, packet, worktrees, agent launch. By default
-   (`autonomy.approval_mode: autonomous`), ticket chats open in the most autonomous mode that
+   (`autonomy.approval_mode: autonomous`), issue chats open in the most autonomous mode that
    still asks before commands (approval risk <= 2, e.g. `claude` `acceptEdits`, ACP engines'
    accept-edits mode), never "auto" or full access, and never above the machine's sandbox
    posture. Every command therefore reaches the worker's workdir guard, which auto-approves
@@ -159,13 +159,13 @@ from **Pause everything**, which is the emergency control that also suspends run
    paths or destructive commands (`rm -rf` outside the workdir, `sudo`, `git push --force` to
    protected branches) to `awaiting_decision`. `codex` uses `full-auto` (`workspace-write` / `never`)
    because its OS sandbox already confines it to the workdir. Setting `autonomy.approval_mode: ask` on a project (or
-   ticket) keeps interactive approval prompting.
+   issue) keeps interactive approval prompting.
 3. **Verify and self-repair** (`syred`), as above.
 4. **Blockers**: worker questions go to the Orchestrator first when the project allows it
    (existing "let the Orchestrator decide" with receipts and the override window); destructive
    or genuinely ambiguous ones stay in Decisions for the human.
 5. **Scope**: followups are triaged by the Orchestrator. With `expand_scope` on, in-scope ones
-   become tickets under the same epic; otherwise they're filed to backlog for the human.
+   become issues under the same epic; otherwise they're filed to backlog for the human.
 6. **Done** when nothing is dispatchable, running or waiting in the project: final pulse,
    Play turns off.
 
@@ -200,8 +200,8 @@ Target: about 10 tools with flat schemas (from 28 today). Old tools fold in as a
 |---|---|
 | `fleet_status(detail, machine?)` | `fleet_status`, `inspect_machine_facts`; summary groups by capability by default |
 | `backlog(project?, parent?, status?, limit?)` | `list_tasks`, `get_taxonomy`; compact table |
-| `manage_work(action, items[])` | create/update/cancel/requeue tickets and DAG edges, `dispatch_task` (ad-hoc), `manage_taxonomy` |
-| `control(scope, target?, action, grace_s?)` | pause/resume/stop/drain/suspend at ticket, session, machine, project, fleet; `cancel_task`, `veto_task`, `suspend_session`, `resume_session`, `drain_machine`, `pause_everything`, `resume_everything` |
+| `manage_work(action, items[])` | create/update/cancel/requeue issues and DAG edges, `dispatch_task` (ad-hoc), `manage_taxonomy` |
+| `control(scope, target?, action, grace_s?)` | pause/resume/stop/drain/suspend at issue, session, machine, project, fleet; `cancel_task`, `veto_task`, `suspend_session`, `resume_session`, `drain_machine`, `pause_everything`, `resume_everything` |
 | `set_policy(target, directive, until?, constraints?)` | new; tighten vs loosen as above |
 | `reply(target, message, resume?)` | `steer_task`, answering a worker's question |
 | `inspect(target, kind, repo?, path?, max_lines?)` | `get_task_result`, artifacts, `recent_events`, `list_audit` |
@@ -221,12 +221,12 @@ which calls the REST twin.
 |---|---|---|---|
 | Fleet snapshot | `fleet_status detail=machines` (or `machine=`) | `GET /api/fleet`, `GET /api/workers/{id}/facts` | read headroom, current load per session, machine policy and facts before choosing a machine |
 | Explain placement (dry run) | `manage_work action=explain`, items as for `dispatch` | `POST /api/placement/explain` | see where work would go and why (ranked machines, rejections, the rules that applied); nothing starts or is remembered |
-| Why it went there | `inspect kind=placement target=<task or ticket>` | `GET /api/tickets/{id}/inspect?kind=placement` | read the latest placements of a task or ticket and who decided |
-| Profiles | `inspect kind=profile target=<task, ticket or work key>` | `GET /api/work-profiles?target=` or `?work_key=` | see runs, success rate, duration and peak memory per machine class |
-| Attempts | `inspect kind=attempts target=<task or ticket>` | `GET /api/tasks/{id}/attempts`, `GET /api/tickets/{id}/attempts` | read each run's machine, agent, outcome, failure category, cause and `prev_attempt_id`. An ad-hoc task's lineage is followed back through the tasks it was migrated from |
-| Rules | `inspect kind=rules [target=<task, ticket or work key>]` | `GET /api/placement/rules[?target=]` | read the active placement rules, all of them or only those covering a piece of work, with machine names |
-| Requeue | `manage_work action=requeue items=[{id}]` | `POST /api/tickets/{id}/requeue`, `POST /api/tasks/{id}/requeue` | send a ticket back to ready, or an ad-hoc task stranded on a machine that went away back to the queue. A task that ended, or that its connected machine still runs, is refused: stop it or migrate it |
-| Migrate | `manage_work action=migrate items=[{id, machine, note}]` | `POST /api/tasks/{id}/migrate` | stop a task, move its branch and uncommitted work to `machine` and start it there with a handoff note (see transfer-channel.md, "Task migration"). `id` may be a ticket (its latest task); the result is a compact summary |
+| Why it went there | `inspect kind=placement target=<task or issue>` | `GET /api/issues/{id}/inspect?kind=placement` | read the latest placements of a task or issue and who decided |
+| Profiles | `inspect kind=profile target=<task, issue or work key>` | `GET /api/work-profiles?target=` or `?work_key=` | see runs, success rate, duration and peak memory per machine class |
+| Attempts | `inspect kind=attempts target=<task or issue>` | `GET /api/tasks/{id}/attempts`, `GET /api/issues/{id}/attempts` | read each run's machine, agent, outcome, failure category, cause and `prev_attempt_id`. An ad-hoc task's lineage is followed back through the tasks it was migrated from |
+| Rules | `inspect kind=rules [target=<task, issue or work key>]` | `GET /api/placement/rules[?target=]` | read the active placement rules, all of them or only those covering a piece of work, with machine names |
+| Requeue | `manage_work action=requeue items=[{id}]` | `POST /api/issues/{id}/requeue`, `POST /api/tasks/{id}/requeue` | send an issue back to ready, or an ad-hoc task stranded on a machine that went away back to the queue. A task that ended, or that its connected machine still runs, is refused: stop it or migrate it |
+| Migrate | `manage_work action=migrate items=[{id, machine, note}]` | `POST /api/tasks/{id}/migrate` | stop a task, move its branch and uncommitted work to `machine` and start it there with a handoff note (see transfer-channel.md, "Task migration"). `id` may be an issue (its latest task); the result is a compact summary |
 | Break glass | `request_override(scope, …, duration_minutes, reason)` | `POST /api/overrides` | ask the user for a time-boxed exception: extra slots, a hold lifted, or machine policy rules suspended (`scope=policy`, `rules`) |
 
 Permissions:
@@ -248,7 +248,7 @@ skill (SYR-BPFVN):
 
 - Trust the scheduler: dispatch without `machine`. Choose a machine yourself only after
   `fleet_status detail=machines` and `manage_work action=explain`.
-- Read before acting: `kind=attempts` shows what already happened (Syre retries tickets itself
+- Read before acting: `kind=attempts` shows what already happened (Syre retries issues itself
   within `retry_limit`), `kind=profile` shows how the work behaves per class, `kind=placement`
   shows why it went where it did, and `kind=rules` shows what Syre is told to prefer.
 - Failure categories: `oom`, `disk_full` and `timeout` mean a bigger machine (migrate, or let the

@@ -22,7 +22,7 @@ type SlotBuildRequest struct {
 	Bundle        *protocol.CredentialBundle
 	Profile       *protocol.AgentProfile
 	ContentHash   string
-	TicketTags    []string
+	IssueTags     []string
 	MCPSecrets    map[string]string
 	ProfileCache  *agentprofile.Cache
 }
@@ -103,7 +103,7 @@ func BuildSlot(req SlotBuildRequest) (envOverrides []string, cliExtraArgs []stri
 		WorktreePath: req.WorktreePath,
 		Mode:         mode,
 		Profile:      prof,
-		TicketTags:   req.TicketTags,
+		IssueTags:    req.IssueTags,
 		MCPSecrets:   req.MCPSecrets,
 	}, existingDir)
 	if err != nil {

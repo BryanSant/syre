@@ -75,7 +75,7 @@ func TestReleaseOOMKilled(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		s := attach(g, clk, cmd.Process.Pid, PriorityTicket, "job")
+		s := attach(g, clk, cmd.Process.Pid, PriorityIssue, "job")
 		if ooms {
 			p.mu.Lock()
 			p.ooms++

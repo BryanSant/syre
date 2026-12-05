@@ -46,24 +46,24 @@ func createProjectAndRepo(t *testing.T, st store.Store, name string, autopilot, 
 	return p, repos[0]
 }
 
-func TestSchedulerDispatchesReadyTicketOnlyWhenAutopilotEnabled(t *testing.T) {
+func TestSchedulerDispatchesReadyIssueOnlyWhenAutopilotEnabled(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 
 	// Project starts with autopilot=false (default).
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", false, false)
-	tk, err := th.st.CreateTicket(ctx, store.Ticket{
+	tk, err := th.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindFeature,
+		Kind:      store.IssueKindFeature,
 		Title:     "Rotate tokens",
 		Body:      "Rotate refresh tokens every 15m.",
 		Acceptance: []store.AcceptanceItem{
 			{Text: "Invalidate token family on reuse"},
 		},
 		Priority: "P1",
-		Status:   store.TicketStatusReady,
-		Hints: store.TicketHints{
+		Status:   store.IssueStatusReady,
+		Hints: store.IssueHints{
 			Agent: "mock",
 			Model: "mock-fast",
 		},
@@ -71,8 +71,8 @@ func TestSchedulerDispatchesReadyTicketOnlyWhenAutopilotEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{
-		TicketID:     tk.ID,
+	if err := th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{
+		IssueID:      tk.ID,
 		RepoID:       repo.ID,
 		BaseBranch:   "main",
 		TargetBranch: "feat/rotate",
@@ -84,10 +84,10 @@ func TestSchedulerDispatchesReadyTicketOnlyWhenAutopilotEnabled(t *testing.T) {
 	th.markChatCapable(t)
 	th.h.SchedulePending(ctx)
 	if got := fw.drain(protocol.MsgAgentChatOpen, 200*time.Millisecond); len(got) != 0 {
-		t.Fatalf("ticket in autopilot=false project must not dispatch, got %d agent.chat.open", len(got))
+		t.Fatalf("issue in autopilot=false project must not dispatch, got %d agent.chat.open", len(got))
 	}
-	if cur, _ := th.st.GetTicket(ctx, tk.ID); cur.Status != store.TicketStatusReady || cur.Lease != nil {
-		t.Fatalf("expected ticket still ready/unleased, got %+v", cur)
+	if cur, _ := th.st.GetIssue(ctx, tk.ID); cur.Status != store.IssueStatusReady || cur.Lease != nil {
+		t.Fatalf("expected issue still ready/unleased, got %+v", cur)
 	}
 
 	// Enable autopilot on the project -> next scheduler pass dispatches it as an agent chat.
@@ -107,53 +107,53 @@ func TestSchedulerDispatchesReadyTicketOnlyWhenAutopilotEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if open.Agent != "mock" || open.Model != "mock-fast" || open.TicketSID != tk.SID || len(open.Bindings) != 1 || open.Bindings[0].TargetBranch != "feat/rotate" {
+	if open.Agent != "mock" || open.Model != "mock-fast" || open.IssueSID != tk.SID || len(open.Bindings) != 1 || open.Bindings[0].TargetBranch != "feat/rotate" {
 		t.Fatalf("unexpected AgentChatOpen: %+v", open)
 	}
 	if prompt.ChatID != open.ChatID || !strings.Contains(prompt.Text, "Rotate tokens") || !strings.Contains(prompt.Text, "Invalidate token family on reuse") {
 		t.Fatalf("dispatch prompt missing title/acceptance: %+v", prompt)
 	}
 
-	// Verify ticket is running with lease pointing to the created task and chat session bound to ticket.
-	leased, err := th.st.GetTicket(ctx, tk.ID)
+	// Verify issue is running with lease pointing to the created task and chat session bound to issue.
+	leased, err := th.st.GetIssue(ctx, tk.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if leased.Status != store.TicketStatusRunning || leased.Lease == nil || leased.Lease.WorkerID != "w-1" || leased.Lease.TaskID == "" {
-		t.Fatalf("unexpected leased ticket state: %+v", leased)
+	if leased.Status != store.IssueStatusRunning || leased.Lease == nil || leased.Lease.WorkerID != "w-1" || leased.Lease.TaskID == "" {
+		t.Fatalf("unexpected leased issue state: %+v", leased)
 	}
 	cs, err := th.st.GetChatSession(ctx, open.ChatID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cs.TicketID != tk.ID || cs.TaskID != leased.Lease.TaskID || cs.FleetTools {
+	if cs.IssueID != tk.ID || cs.TaskID != leased.Lease.TaskID || cs.FleetTools {
 		t.Fatalf("unexpected chat session linkage: %+v", cs)
 	}
 	task, err := th.st.GetTask(ctx, leased.Lease.TaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if task.TicketID != tk.ID || task.ProjectID != proj.ID || task.RepoID != repo.ID {
+	if task.IssueID != tk.ID || task.ProjectID != proj.ID || task.RepoID != repo.ID {
 		t.Fatalf("unexpected task linkage: %+v", task)
 	}
 }
 
-func TestTicketHeartbeatRenewalAndStatusTransitions(t *testing.T) {
+func TestIssueHeartbeatRenewalAndStatusTransitions(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
-	th.h.TicketLeaseTTL = 30 * time.Second
+	th.h.IssueLeaseTTL = 30 * time.Second
 	ctx := context.Background()
 
 	proj, repo := createProjectAndRepo(t, th.st, "Payments", true, false)
-	mkReady := func(title string) store.Ticket {
-		tk, err := th.st.CreateTicket(ctx, store.Ticket{
-			ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: title,
-			Status: store.TicketStatusReady, Hints: store.TicketHints{Agent: "mock"},
+	mkReady := func(title string) store.Issue {
+		tk, err := th.st.CreateIssue(ctx, store.Issue{
+			ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: title,
+			Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock"},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+		if err := th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 			t.Fatal(err)
 		}
 		return tk
@@ -167,7 +167,7 @@ func TestTicketHeartbeatRenewalAndStatusTransitions(t *testing.T) {
 	open1, _ := protocol.DecodePayload[protocol.AgentChatOpen](openEnv)
 	_ = fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
 
-	before, _ := th.st.GetTicket(ctx, tkComplete.ID)
+	before, _ := th.st.GetIssue(ctx, tkComplete.ID)
 	if before.Lease == nil {
 		t.Fatalf("expected active lease")
 	}
@@ -179,52 +179,52 @@ func TestTicketHeartbeatRenewalAndStatusTransitions(t *testing.T) {
 		At:            time.Now().UTC(),
 	})
 	waitFor(t, 2*time.Second, "lease heartbeat to advance", func() bool {
-		cur, err := th.st.GetTicket(ctx, tkComplete.ID)
+		cur, err := th.st.GetIssue(ctx, tkComplete.ID)
 		return err == nil && cur.Lease != nil && cur.Lease.ExpiresAt.After(before.Lease.ExpiresAt)
 	})
 
-	// elicitation -> ticket awaiting_decision (lease kept).
+	// elicitation -> issue awaiting_decision (lease kept).
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID:      open1.ChatID,
 		Seq:         1,
 		Kind:        protocol.EventElicitation,
 		Elicitation: &protocol.AgentElicitation{ID: "e-1", Kind: protocol.ElicitQuestion, Title: "Pick color?"},
 	})
-	waitFor(t, 2*time.Second, "ticket awaiting_decision", func() bool {
-		cur, err := th.st.GetTicket(ctx, tkComplete.ID)
-		return err == nil && cur.Status == store.TicketStatusAwaitingDecision && cur.Lease != nil
+	waitFor(t, 2*time.Second, "issue awaiting_decision", func() bool {
+		cur, err := th.st.GetIssue(ctx, tkComplete.ID)
+		return err == nil && cur.Status == store.IssueStatusAwaitingDecision && cur.Lease != nil
 	})
 
-	// elicitation_resolved -> ticket back to running (lease kept).
+	// elicitation_resolved -> issue back to running (lease kept).
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID:      open1.ChatID,
 		Seq:         2,
 		Kind:        protocol.EventElicitationOK,
 		Elicitation: &protocol.AgentElicitation{ID: "e-1"},
 	})
-	waitFor(t, 2*time.Second, "ticket back to running", func() bool {
-		cur, err := th.st.GetTicket(ctx, tkComplete.ID)
-		return err == nil && cur.Status == store.TicketStatusRunning && cur.Lease != nil
+	waitFor(t, 2*time.Second, "issue back to running", func() bool {
+		cur, err := th.st.GetIssue(ctx, tkComplete.ID)
+		return err == nil && cur.Status == store.IssueStatusRunning && cur.Lease != nil
 	})
 
-	// turn_end (ok) -> ticket review (lease released, chat stays open).
+	// turn_end (ok) -> issue review (lease released, chat stays open).
 	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
 		ChatID:     open1.ChatID,
 		Seq:        3,
 		Kind:       protocol.EventTurnEnd,
 		StopReason: "end_turn",
 		Digest: &protocol.RunDigest{
-			TicketSID: tkComplete.SID,
-			Status:    protocol.DigestStatusReview,
-			Summary:   "Done",
+			IssueSID: tkComplete.SID,
+			Status:   protocol.DigestStatusReview,
+			Summary:  "Done",
 		},
 	})
-	waitFor(t, 2*time.Second, "ticket review", func() bool {
-		cur, err := th.st.GetTicket(ctx, tkComplete.ID)
-		return err == nil && cur.Status == store.TicketStatusReview && cur.Lease == nil
+	waitFor(t, 2*time.Second, "issue review", func() bool {
+		cur, err := th.st.GetIssue(ctx, tkComplete.ID)
+		return err == nil && cur.Status == store.IssueStatusReview && cur.Lease == nil
 	})
 
-	// Engine error -> ticket failed + chat closed.
+	// Engine error -> issue failed + chat closed.
 	// Wait for auto-off on idle after tkComplete reached review, then re-enable Play.
 	waitFor(t, 2*time.Second, "autopilot auto-off after tkComplete", func() bool {
 		p, err := th.st.GetProject(ctx, proj.ID)
@@ -255,13 +255,13 @@ func TestTicketHeartbeatRenewalAndStatusTransitions(t *testing.T) {
 		Kind:   protocol.EventError,
 		Error:  &protocol.AgentChatError{Kind: protocol.ErrKindExit, Message: "agent exited"},
 	})
-	waitFor(t, 2*time.Second, "ticket failed", func() bool {
-		cur, err := th.st.GetTicket(ctx, tkFail.ID)
-		return err == nil && cur.Status == store.TicketStatusFailed && cur.Lease == nil
+	waitFor(t, 2*time.Second, "issue failed", func() bool {
+		cur, err := th.st.GetIssue(ctx, tkFail.ID)
+		return err == nil && cur.Status == store.IssueStatusFailed && cur.Lease == nil
 	})
 	_ = fw.expect(protocol.MsgAgentChatClose, 3*time.Second)
 
-	// Cancelled turn -> ticket canceled + chat closed.
+	// Cancelled turn -> issue canceled + chat closed.
 	waitFor(t, 2*time.Second, "autopilot auto-off after tkFail", func() bool {
 		p, err := th.st.GetProject(ctx, proj.ID)
 		return err == nil && !p.Autopilot
@@ -280,29 +280,29 @@ func TestTicketHeartbeatRenewalAndStatusTransitions(t *testing.T) {
 		Kind:       protocol.EventTurnEnd,
 		StopReason: "cancelled",
 	})
-	waitFor(t, 2*time.Second, "ticket canceled", func() bool {
-		cur, err := th.st.GetTicket(ctx, tkCancel.ID)
-		return err == nil && cur.Status == store.TicketStatusCanceled && cur.Lease == nil
+	waitFor(t, 2*time.Second, "issue canceled", func() bool {
+		cur, err := th.st.GetIssue(ctx, tkCancel.ID)
+		return err == nil && cur.Status == store.IssueStatusCanceled && cur.Lease == nil
 	})
 	_ = fw.expect(protocol.MsgAgentChatClose, 3*time.Second)
 }
 
-func TestTicketLeaseExpiryRequeuesAndRedispaches(t *testing.T) {
+func TestIssueLeaseExpiryRequeuesAndRedispaches(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
-	th.h.TicketLeaseTTL = 10 * time.Second
+	th.h.IssueLeaseTTL = 10 * time.Second
 	ctx := context.Background()
 
 	proj, repo := createProjectAndRepo(t, th.st, "ExpiryProj", true, false)
-	tk, err := th.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Recoverable",
-		Status: store.TicketStatusReady, OrphanPolicy: store.TicketOrphanPolicyRequeue,
-		Hints: store.TicketHints{Agent: "mock"},
+	tk, err := th.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Recoverable",
+		Status: store.IssueStatusReady, OrphanPolicy: store.IssueOrphanPolicyRequeue,
+		Hints: store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := th.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+	if err := th.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -311,27 +311,27 @@ func TestTicketLeaseExpiryRequeuesAndRedispaches(t *testing.T) {
 	env1 := fw1.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 	open1, _ := protocol.DecodePayload[protocol.AgentChatOpen](env1)
 	_ = fw1.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
-	firstLeased, _ := th.st.GetTicket(ctx, tk.ID)
+	firstLeased, _ := th.st.GetIssue(ctx, tk.ID)
 
 	// Connect a second worker, close w-1, then expire the lease past its TTL.
 	fw2 := th.connectWorker(t, testWorkerInfo("w-2", "box-2"), nil, "w-2")
 	fw1.close()
 	waitFor(t, 3*time.Second, "w-1 disconnect", func() bool { return !th.h.IsWorkerConnected("w-1") })
 
-	th.h.expireTicketLeases(ctx, time.Now().UTC().Add(20*time.Second))
+	th.h.expireIssueLeases(ctx, time.Now().UTC().Add(20*time.Second))
 
 	env2 := fw2.expect(protocol.MsgAgentChatOpen, 3*time.Second)
 	open2, _ := protocol.DecodePayload[protocol.AgentChatOpen](env2)
 	_ = fw2.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
 	if open2.ChatID == open1.ChatID {
-		t.Fatalf("re-dispatched ticket should get a new chat id, got %s", open2.ChatID)
+		t.Fatalf("re-dispatched issue should get a new chat id, got %s", open2.ChatID)
 	}
-	got, _ := th.st.GetTicket(ctx, tk.ID)
-	if got.Status != store.TicketStatusRunning || got.Lease == nil || got.Lease.WorkerID != "w-2" || got.Lease.TaskID == firstLeased.Lease.TaskID {
-		t.Fatalf("expected ticket re-leased on w-2 with new task: %+v", got)
+	got, _ := th.st.GetIssue(ctx, tk.ID)
+	if got.Status != store.IssueStatusRunning || got.Lease == nil || got.Lease.WorkerID != "w-2" || got.Lease.TaskID == firstLeased.Lease.TaskID {
+		t.Fatalf("expected issue re-leased on w-2 with new task: %+v", got)
 	}
 	if got.Attempt != 2 {
-		t.Fatalf("ticket attempt = %d, want 2 after requeue", got.Attempt)
+		t.Fatalf("issue attempt = %d, want 2 after requeue", got.Attempt)
 	}
 	attempts, err := th.st.ListAttempts(ctx, tk.ID, "")
 	if err != nil {
@@ -349,7 +349,7 @@ func TestTicketLeaseExpiryRequeuesAndRedispaches(t *testing.T) {
 	}
 }
 
-func TestTicketLeaseBreakRESTAndAutopilotPatch(t *testing.T) {
+func TestIssueLeaseBreakRESTAndAutopilotPatch(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "lease-rest.db"))
@@ -396,49 +396,49 @@ func TestTicketLeaseBreakRESTAndAutopilotPatch(t *testing.T) {
 		t.Fatalf("PATCH /api/projects autopilot = %d %v", code, patched)
 	}
 
-	// Settings: update ticket_lease_ttl_seconds.
-	code, settingsResp := req(http.MethodPut, "/api/settings", `{"ticket_lease_ttl_seconds":120}`)
-	if code != http.StatusOK || int(settingsResp["ticket_lease_ttl_seconds"].(float64)) != 120 {
+	// Settings: update issue_lease_ttl_seconds.
+	code, settingsResp := req(http.MethodPut, "/api/settings", `{"issue_lease_ttl_seconds":120}`)
+	if code != http.StatusOK || int(settingsResp["issue_lease_ttl_seconds"].(float64)) != 120 {
 		t.Fatalf("PUT /api/settings = %d %v", code, settingsResp)
 	}
 
-	// Create repo & ticket, claim it, then break lease via /requeue and /cancel.
+	// Create repo & issue, claim it, then break lease via /requeue and /cancel.
 	code, repo := req(http.MethodPost, "/api/projects/"+projID+"/repos", `{"name":"app","remote_url":"https://github.com/acme/app.git"}`)
 	if code != http.StatusCreated {
 		t.Fatalf("POST repo = %d %v", code, repo)
 	}
 	repoID := repo["id"].(string)
 
-	code, tk := req(http.MethodPost, "/api/tickets", `{"project_id":"`+projID+`","kind":"feature","title":"Break lease","status":"ready"}`)
+	code, tk := req(http.MethodPost, "/api/issues", `{"project_id":"`+projID+`","kind":"feature","title":"Break lease","status":"ready"}`)
 	if code != http.StatusCreated {
-		t.Fatalf("POST ticket = %d %v", code, tk)
+		t.Fatalf("POST issue = %d %v", code, tk)
 	}
 	tkID := tk["id"].(string)
-	code, _ = req(http.MethodPut, "/api/tickets/"+tkID+"/repos/"+repoID, `{}`)
+	code, _ = req(http.MethodPut, "/api/issues/"+tkID+"/repos/"+repoID, `{}`)
 	if code != http.StatusOK {
 		t.Fatalf("PUT binding = %d", code)
 	}
 
-	if _, ok, err := st.ClaimTicket(ctx, tkID, "w-offline", "task-offline", time.Now().UTC(), 5*time.Minute); err != nil || !ok {
-		t.Fatalf("ClaimTicket: ok=%v err=%v", ok, err)
+	if _, ok, err := st.ClaimIssue(ctx, tkID, "w-offline", "task-offline", time.Now().UTC(), 5*time.Minute); err != nil || !ok {
+		t.Fatalf("ClaimIssue: ok=%v err=%v", ok, err)
 	}
 
-	// POST /api/tickets/{id}/requeue breaks lease and audits.
-	code, reqOut := req(http.MethodPost, "/api/tickets/"+tkID+"/requeue", `{"note":"worker stuck"}`)
-	if code != http.StatusOK || reqOut["status"] != store.TicketStatusReady || reqOut["lease"] != nil {
+	// POST /api/issues/{id}/requeue breaks lease and audits.
+	code, reqOut := req(http.MethodPost, "/api/issues/"+tkID+"/requeue", `{"note":"worker stuck"}`)
+	if code != http.StatusOK || reqOut["status"] != store.IssueStatusReady || reqOut["lease"] != nil {
 		t.Fatalf("POST requeue = %d %v", code, reqOut)
 	}
 
-	// Claim again and POST /api/tickets/{id}/cancel.
-	if _, ok, err := st.ClaimTicket(ctx, tkID, "w-offline", "task-offline", time.Now().UTC(), 5*time.Minute); err != nil || !ok {
-		t.Fatalf("ClaimTicket 2: ok=%v err=%v", ok, err)
+	// Claim again and POST /api/issues/{id}/cancel.
+	if _, ok, err := st.ClaimIssue(ctx, tkID, "w-offline", "task-offline", time.Now().UTC(), 5*time.Minute); err != nil || !ok {
+		t.Fatalf("ClaimIssue 2: ok=%v err=%v", ok, err)
 	}
-	code, canOut := req(http.MethodPost, "/api/tickets/"+tkID+"/cancel", `{"note":"no longer needed"}`)
-	if code != http.StatusOK || canOut["status"] != store.TicketStatusCanceled || canOut["lease"] != nil {
+	code, canOut := req(http.MethodPost, "/api/issues/"+tkID+"/cancel", `{"note":"no longer needed"}`)
+	if code != http.StatusOK || canOut["status"] != store.IssueStatusCanceled || canOut["lease"] != nil {
 		t.Fatalf("POST cancel = %d %v", code, canOut)
 	}
 
-	// Audit log contains both ticket.requeue and ticket.cancel.
+	// Audit log contains both issue.requeue and issue.cancel.
 	audits, err := st.ListAudit(ctx, store.AuditFilter{Limit: 20})
 	if err != nil {
 		t.Fatal(err)
@@ -447,7 +447,7 @@ func TestTicketLeaseBreakRESTAndAutopilotPatch(t *testing.T) {
 	for _, a := range audits {
 		seen[a.Action] = true
 	}
-	if !seen[AuditTicketRequeue] || !seen[AuditTicketCancel] {
-		t.Fatalf("expected %s and %s in audit log, got %+v", AuditTicketRequeue, AuditTicketCancel, audits)
+	if !seen[AuditIssueRequeue] || !seen[AuditIssueCancel] {
+		t.Fatalf("expected %s and %s in audit log, got %+v", AuditIssueRequeue, AuditIssueCancel, audits)
 	}
 }

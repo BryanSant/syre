@@ -15,7 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Reference enrichment (PRD §5.8b): ka ticket ids, PR numbers, file paths and Syre
+// Reference enrichment (PRD §5.8b): ka issue ids, PR numbers, file paths and Syre
 // sids in a question become cards (title, status, short excerpt). Resolution runs after
 // the question is shown and never delays it; results are cached briefly.
 
@@ -32,7 +32,7 @@ type refCacheEntry struct {
 
 var (
 	// ka ids: an upper-case project prefix and five Crockford base32 characters (SYR-2Q0CH).
-	ticketRe = regexp.MustCompile(`\b([A-Z][A-Z0-9]{1,9}-[0-9A-HJKMNP-TV-Z]{5})\b`)
+	issueRe = regexp.MustCompile(`\b([A-Z][A-Z0-9]{1,9}-[0-9A-HJKMNP-TV-Z]{5})\b`)
 	// PR numbers: "#123", "PR 123", "PR #123", "pull request 123".
 	prRe = regexp.MustCompile(`(?i)(?:\bPR\s*#?|\bpull request\s*#?|(?:^|[\s(])#)(\d{1,6})\b`)
 	// Syre sids as stored (t7qk3m, i7qk3m) or shown (T7QK3M), also as the ID of an issue's
@@ -45,7 +45,7 @@ var (
 )
 
 // sidRefKinds are the sid kinds detectRefs reports, by QuestionRef kind.
-var sidRefKinds = map[ids.Kind]string{ids.Task: "task", ids.Ticket: "ticket", ids.Chat: "chat", ids.Machine: "machine", ids.Question: "question"}
+var sidRefKinds = map[ids.Kind]string{ids.Task: "task", ids.Issue: "issue", ids.Chat: "chat", ids.Machine: "machine", ids.Question: "question"}
 
 // questionRefs is detectRefs without the sid-shaped words that name no record: with no
 // hyphen in a sid, "message" or "inspect" look like a machine or issue ID, and a ref that
@@ -77,8 +77,8 @@ func detectRefs(texts ...string) []store.QuestionRef {
 		out = append(out, store.QuestionRef{Kind: kind, Ref: ref})
 	}
 	all := strings.Join(texts, "\n")
-	for _, m := range ticketRe.FindAllStringSubmatch(all, -1) {
-		add("ticket", m[1])
+	for _, m := range issueRe.FindAllStringSubmatch(all, -1) {
+		add("issue", m[1])
 	}
 	for _, m := range prRe.FindAllStringSubmatch(all, -1) {
 		add("pr", "#"+m[1])
@@ -152,7 +152,7 @@ func (h *Hub) enrichQuestion(ctx context.Context, id string) {
 	cur, err := h.store.GetQuestion(ctx, id)
 	if err == nil {
 		cur.Refs = resolved
-		// A ticket title makes a better group label; the key stays the ticket id.
+		// An issue title makes a better group label; the key stays the issue id.
 		err = h.store.UpdateQuestion(ctx, cur)
 	}
 	h.questions.mu.Unlock()
@@ -185,11 +185,11 @@ func (h *Hub) resolveRefCached(ctx context.Context, q store.Question, r store.Qu
 // resolveRef resolves one reference; unresolvable ones are returned as they are.
 func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.QuestionRef) store.QuestionRef {
 	switch r.Kind {
-	case "ticket":
-		if norm := ids.Normalize(r.Ref); ids.Valid(ids.Ticket, norm) {
-			if tk, err := h.store.GetTicket(ctx, resolveRef(ctx, h.store, ids.Ticket, norm)); err == nil {
+	case "issue":
+		if norm := ids.Normalize(r.Ref); ids.Valid(ids.Issue, norm) {
+			if tk, err := h.store.GetIssue(ctx, resolveRef(ctx, h.store, ids.Issue, norm)); err == nil {
 				r.Title, r.Status, r.Resolved = tk.Title, tk.Status, true
-				r.Excerpt = ticketExcerpt(tk.Body)
+				r.Excerpt = issueExcerpt(tk.Body)
 				return r
 			}
 		}
@@ -207,7 +207,7 @@ func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.Question
 			return r
 		}
 		r.Title, r.Status, r.Resolved = t.Title, t.Status, true
-		r.Excerpt = ticketExcerpt(t.Body)
+		r.Excerpt = issueExcerpt(t.Body)
 	case "pr":
 		repo := h.repoSlugFor(ctx, q)
 		if repo == "" {
@@ -227,7 +227,7 @@ func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.Question
 			return r
 		}
 		r.Title, r.Status, r.URL, r.Resolved = pr.Title, strings.ToLower(pr.State), pr.URL, true
-		r.Excerpt = ticketExcerpt(pr.Body)
+		r.Excerpt = issueExcerpt(pr.Body)
 	case "task":
 		if t, err := h.store.GetTask(ctx, resolveRef(ctx, h.store, ids.Task, r.Ref)); err == nil {
 			r.Title, r.Status, r.Resolved = oneLine(firstNonEmpty(t.Summary, t.Prompt), 120), t.Status, true
@@ -256,8 +256,8 @@ func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.Question
 	return r
 }
 
-// ticketExcerpt takes the first meaningful paragraph of a ticket or PR body.
-func ticketExcerpt(body string) string {
+// issueExcerpt takes the first meaningful paragraph of an issue or PR body.
+func issueExcerpt(body string) string {
 	for _, para := range strings.Split(body, "\n\n") {
 		p := strings.TrimSpace(para)
 		if p == "" || strings.HasPrefix(p, "#") || strings.HasPrefix(p, "<!--") {

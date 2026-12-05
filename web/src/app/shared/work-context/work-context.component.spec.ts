@@ -2,10 +2,10 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Ticket, Worker } from '../../core/models/syre.models';
+import { Issue, Worker } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
-import { TicketStore } from '../../core/state/ticket.store';
+import { IssueStore } from '../../core/state/issue.store';
 import { WorkContextComponent } from './work-context.component';
 import { WorkContext, WorkContextSelection } from './work-context-logic';
 
@@ -39,7 +39,7 @@ const worker = (id: string, name: string, checkouts: { path: string; remote_url:
   last_seen_at: '',
   facts: facts(checkouts),
 });
-const ticket = (over: Partial<Ticket>): Ticket => ({
+const issue = (over: Partial<Issue>): Issue => ({
   id: 't1',
   sid: 'ih2n68',
   slug: 'project-first-new',
@@ -66,11 +66,11 @@ class Host {
 }
 
 describe('WorkContextComponent', () => {
-  let getTicket: ReturnType<typeof vi.fn>;
+  let getIssue: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    getTicket = vi.fn(async (id: string) => ({ ticket: ticket({ id }), blocked_by: [], repo_bindings: id === 't1' ? [{ ticket_id: 't1', repo_id: 'r1' }] : [] }));
-    TestBed.configureTestingModule({ providers: [{ provide: ApiClientService, useValue: { getTicket, setUnauthorizedHandler: vi.fn() } }] });
+    getIssue = vi.fn(async (id: string) => ({ issue: issue({ id }), blocked_by: [], repo_bindings: id === 't1' ? [{ issue_id: 't1', repo_id: 'r1' }] : [] }));
+    TestBed.configureTestingModule({ providers: [{ provide: ApiClientService, useValue: { getIssue, setUnauthorizedHandler: vi.fn() } }] });
     const fleet = TestBed.inject(FleetStore);
     fleet.projects.set([
       { id: 'p1', sid: 'p1', name: 'Syre', is_default: false, created_at: '' },
@@ -84,9 +84,9 @@ describe('WorkContextComponent', () => {
     fleet.upsertWorker(worker('w-studio', 'studio'));
     fleet.upsertWorker(worker('w-boca', 'bocabox', [{ path: '/src/syre', remote_url: 'https://github.com/acme/syre.git' }]));
     fleet.tasks.set([{ id: 'x', sid: 'x', project_id: 'p1', created_at: '2026-11-27' } as never]);
-    TestBed.inject(TicketStore).tickets.set([
-      ticket({}),
-      ticket({ id: 't2', sid: 'ibg01x', slug: 'flaky-proctree-test', kind: 'bug', title: 'Flaky proctree test' }),
+    TestBed.inject(IssueStore).issues.set([
+      issue({}),
+      issue({ id: 't2', sid: 'ibg01x', slug: 'flaky-proctree-test', kind: 'bug', title: 'Flaky proctree test' }),
     ]);
   });
 
@@ -137,15 +137,15 @@ describe('WorkContextComponent', () => {
     expect($('[data-testid="wc-project"]')).toBeTruthy();
   });
 
-  it('picking a ticket fills its repo binding, the branch, and the machine with a checkout', async () => {
+  it('picking an issue fills its repo binding, the branch, and the machine with a checkout', async () => {
     const { $, render, type, sel } = await setup({ projectId: 'p1' });
     await type('[data-testid="wc-work"]', 'proctree');
     expect($('[data-testid="wc-work-ibg01x"]')).toBeTruthy();
     expect($('[data-testid="wc-work-ih2n68"]')).toBeNull();
     await type('[data-testid="wc-work"]', 'IH2N68', true);
     await render();
-    expect(getTicket).toHaveBeenCalledWith('t1');
-    expect(sel()).toMatchObject({ ticketId: 't1', repoIds: ['r1'], branch: 'feat/ih2n68-project-first-new', workerId: 'w-boca', cwd: '/src/syre', problem: '' });
+    expect(getIssue).toHaveBeenCalledWith('t1');
+    expect(sel()).toMatchObject({ issueId: 't1', repoIds: ['r1'], branch: 'feat/ih2n68-project-first-new', workerId: 'w-boca', cwd: '/src/syre', problem: '' });
     expect($<HTMLInputElement>('[data-testid="wc-branch"]').value).toBe('feat/ih2n68-project-first-new');
   });
 
@@ -158,8 +158,8 @@ describe('WorkContextComponent', () => {
     expect($('[data-testid="wc-work-picked"]').textContent).toContain('Fix the flaky proctree test');
   });
 
-  it('from a ticket: everything on the summary line; editing the project asks again', async () => {
-    const { $, el, render, sel } = await setup({ ticketId: 't1' });
+  it('from an issue: everything on the summary line; editing the project asks again', async () => {
+    const { $, el, render, sel } = await setup({ issueId: 't1' });
     const labels = () => Array.from(el.querySelectorAll('[data-testid^="wc-summary-"]')).map((b) => b.textContent?.trim());
     expect(labels()).toEqual(['Syre', 'IH2N68-project-first-new Project-first New session flow', 'syre']);
     expect($('[data-testid="wc-project"]')).toBeNull();
@@ -177,7 +177,7 @@ describe('WorkContextComponent', () => {
     project.dispatchEvent(new Event('change'));
     await render();
     expect($('[data-testid="wc-summary"]')).toBeNull();
-    expect(sel()).toMatchObject({ projectId: 'p2', ticketId: undefined, repoIds: ['r3'] });
+    expect(sel()).toMatchObject({ projectId: 'p2', issueId: undefined, repoIds: ['r3'] });
   });
 
   it('a typed ssh://machine/dir picks that machine and folder; an unknown URL says why', async () => {
@@ -260,8 +260,8 @@ describe('WorkContextComponent', () => {
       expect(s.sel()).toMatchObject({ projectId: '', cwd: '~' });
     });
 
-    it('from a ticket: straight to the last screen; tapping a part goes back to that step', async () => {
-      const s = await setup({ ticketId: 't1' });
+    it('from an issue: straight to the last screen; tapping a part goes back to that step', async () => {
+      const s = await setup({ issueId: 't1' });
       expect(screen(s.el)).toBe('wc-screen-final');
       expect(labels(s.el)).toEqual(['Syre', 'IH2N68-project-first-new Project-first New session flow', 'syre']);
       expect(s.$('[data-testid="wc-edit"]')).toBeNull();
@@ -271,7 +271,7 @@ describe('WorkContextComponent', () => {
       // The repo the entry point gave stays answered.
       expect(labels(s.el)).toEqual(['Syre', 'syre']);
       await click(s, '[data-testid="wc-next"]');
-      // The repo was implied by the ticket's one binding: still skipped.
+      // The repo was implied by the issue's one binding: still skipped.
       expect(screen(s.el)).toBe('wc-screen-final');
 
       await click(s, '[data-testid="wc-summary-repo"]');
@@ -293,7 +293,7 @@ describe('WorkContextComponent', () => {
       expect(labels(s.el)).toEqual(['Syre', 'syre-web, ~/src/syre-web']);
     });
 
-    it('a ticket with one repo binding skips the repo screen', async () => {
+    it('an issue with one repo binding skips the repo screen', async () => {
       const s = await setup({ projectId: 'p1' });
       expect(screen(s.el)).toBe('wc-screen-work');
       await s.type('[data-testid="wc-work"]', 'IH2N68', true);

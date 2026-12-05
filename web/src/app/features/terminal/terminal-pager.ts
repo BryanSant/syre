@@ -7,7 +7,7 @@ import { AnsiSegment, ansiSegments, ansiText, normalizeForMatch } from './ansi-l
  * Infinite terminal scrollback (SYR-HXACJ): a tab keeps a bounded window of a terminal
  * in memory and pages older output in from the worker as the user scrolls back.
  *
- * Approach (b) of the ticket, with (a)'s scrollbar. xterm stays the live terminal and
+ * Approach (b) of the issue, with (a)'s scrollbar. xterm stays the live terminal and
  * holds only TERMINAL_SCROLLBACK_BUDGET rows of scrollback. Older lines are drawn by a
  * read-only history view laid over xterm when the user scrolls past xterm's top, from
  * chunks of HISTORY_CHUNK_LINES lines fetched by number (GET /api/tasks/{id}/scrollback)

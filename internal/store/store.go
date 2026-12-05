@@ -149,7 +149,7 @@ type Project struct {
 	AutopilotPaused bool           `json:"autopilot_paused"`
 	DeliveryMode    string         `json:"delivery_mode,omitempty"`
 	MergeStyle      string         `json:"merge_style,omitempty"`
-	// MaxConcurrent caps the project's tasks and ticket runs at once (0 = no cap; SYR-WZGZ6).
+	// MaxConcurrent caps the project's tasks and issue runs at once (0 = no cap; SYR-WZGZ6).
 	MaxConcurrent int `json:"max_concurrent,omitzero"`
 	// ContainerImage / Containerfile opt the project into hermetic_container: its
 	// sessions run in this image (a reference), or in one built from this Containerfile
@@ -159,7 +159,7 @@ type Project struct {
 	// BranchTemplate names the branches Syre suggests for this project's work
 	// (internal/branchtpl; "" = the fleet default; SYR-3XZER).
 	BranchTemplate string `json:"branch_template,omitempty"`
-	// DispatchUnit overrides the fleet dispatch_unit ("initiative" | "epic" | "ticket";
+	// DispatchUnit overrides the fleet dispatch_unit ("initiative" | "epic" | "issue";
 	// "" inherits the fleet default; SYR-RMP1P).
 	DispatchUnit string `json:"dispatch_unit,omitempty"`
 	// EpicAffinity overrides the fleet epic_affinity (nil inherits the fleet default; SYR-RMP1P).
@@ -268,12 +268,12 @@ type Task struct {
 	// spawned inside another session's process tree (e.g. claude driving grok).
 	ParentTaskID string `json:"parent_task_id,omitempty"`
 	// Title is a short name for the task; Narration the orchestrator's one-line "now"
-	// (NarrationAt when it was set); TicketID/TicketTitle the ka ticket it works on.
+	// (NarrationAt when it was set); IssueID/IssueTitle the ka issue it works on.
 	Title       string     `json:"title,omitempty"`
 	Narration   string     `json:"narration,omitempty"`
 	NarrationAt *time.Time `json:"narration_at,omitzero"`
-	TicketID    string     `json:"ticket_id,omitempty"`
-	TicketTitle string     `json:"ticket_title,omitempty"`
+	IssueID     string     `json:"issue_id,omitempty"`
+	IssueTitle  string     `json:"issue_title,omitempty"`
 	// Keep: the user pinned the task, so retention never compacts it. CompactedAt is
 	// when retention dropped its verbose events (milestones are kept).
 	Keep        bool       `json:"keep"`
@@ -287,7 +287,7 @@ type Task struct {
 	PeakRSSMB  uint64  `json:"peak_rss_mb,omitzero"`
 	PeakCPUPct float64 `json:"peak_cpu_pct,omitzero"`
 
-	// WorkKey is "the same kind of work" (project / epic or ticket / repo [/ kind]),
+	// WorkKey is "the same kind of work" (project / epic or issue / repo [/ kind]),
 	// set at dispatch (SYR-2BE8M); WorkKind the dispatcher's kind (build, test,
 	// ml-train, review, …), "" when none was given.
 	WorkKey  string `json:"work_key,omitempty"`
@@ -297,9 +297,9 @@ type Task struct {
 	// ("vscode-agent-host", "github/cli", ...); "" for Syre's own tasks or when unknown.
 	Client string `json:"client,omitempty"`
 
-	// TicketFrom is the status a direct session found its ticket in when it moved the
-	// ticket to running (SYR-80X5C); "" when it didn't move it.
-	TicketFrom string `json:"ticket_from,omitempty"`
+	// IssueFrom is the status a direct session found its issue in when it moved the
+	// issue to running (SYR-80X5C); "" when it didn't move it.
+	IssueFrom string `json:"issue_from,omitempty"`
 }
 
 // TaskStartSpec is the persisted placement and launch specification of a task:
@@ -434,11 +434,11 @@ const (
 
 	// ChatTitleSource* tracks how ChatSession.Title was set so auto-titling
 	// (first prompt -> agent-suggested EventTitle) never overwrites explicit
-	// user/ticket/Orchestrator titles.
+	// user/issue/Orchestrator titles.
 	ChatTitleSourceDefault = "default" // placeholder ("New chat")
 	ChatTitleSourcePrompt  = "prompt"  // derived from the first user prompt
 	ChatTitleSourceAgent   = "agent"   // suggested by the agent (EventTitle)
-	ChatTitleSourceUser    = "user"    // explicit title (manual /rename, ticket, or Orchestrator)
+	ChatTitleSourceUser    = "user"    // explicit title (manual /rename, issue, or Orchestrator)
 )
 
 type ChatSession struct {
@@ -477,10 +477,10 @@ type ChatSession struct {
 	// ForkOf is the chat whose agent session it forked ("" for the orchestrator fallback).
 	QuestionID string `json:"question_id,omitempty"`
 	ForkOf     string `json:"fork_of,omitempty"`
-	// ProjectID / TaskID / TicketID link a chat session to its project and optional task/ticket.
+	// ProjectID / TaskID / IssueID link a chat session to its project and optional task/issue.
 	ProjectID string `json:"project_id"`
 	TaskID    string `json:"task_id,omitempty"`
-	TicketID  string `json:"ticket_id,omitempty"`
+	IssueID   string `json:"issue_id,omitempty"`
 	// Origin records who started this chat ("direct", "orchestrator", "autopilot", "review").
 	// ParentChatID links an Orchestrator-spawned chat back to the Orchestrator chat that launched it.
 	Origin       string `json:"origin,omitempty"`
@@ -708,38 +708,38 @@ type Store interface {
 	UnignoreRepo(ctx context.Context, key string) error
 	ListIgnoredRepos(ctx context.Context) ([]IgnoredRepo, error)
 
-	// Work model: tickets, DAG edges, repo bindings, external refs, and computed rollups.
-	CreateTicket(ctx context.Context, t Ticket) (Ticket, error)
-	GetTicket(ctx context.Context, id string) (Ticket, error)
-	UpdateTicket(ctx context.Context, t Ticket) (Ticket, error)
-	ListTickets(ctx context.Context, f TicketFilter) ([]Ticket, error)
-	DeleteTicket(ctx context.Context, id string) error
+	// Work model: issues, DAG edges, repo bindings, external refs, and computed rollups.
+	CreateIssue(ctx context.Context, t Issue) (Issue, error)
+	GetIssue(ctx context.Context, id string) (Issue, error)
+	UpdateIssue(ctx context.Context, t Issue) (Issue, error)
+	ListIssues(ctx context.Context, f IssueFilter) ([]Issue, error)
+	DeleteIssue(ctx context.Context, id string) error
 
-	// AddTicketEdge records that ticketID is blocked by blockedByID, rejecting cycles.
-	AddTicketEdge(ctx context.Context, ticketID, blockedByID string) error
-	RemoveTicketEdge(ctx context.Context, ticketID, blockedByID string) error
-	ListTicketEdges(ctx context.Context, ticketID string) ([]TicketEdge, error)
-	// ListTicketEdgesByProject returns blocked_by edges for tickets in projectID.
+	// AddIssueEdge records that issueID is blocked by blockedByID, rejecting cycles.
+	AddIssueEdge(ctx context.Context, issueID, blockedByID string) error
+	RemoveIssueEdge(ctx context.Context, issueID, blockedByID string) error
+	ListIssueEdges(ctx context.Context, issueID string) ([]IssueEdge, error)
+	// ListIssueEdgesByProject returns blocked_by edges for issues in projectID.
 	// An empty projectID returns every edge.
-	ListTicketEdgesByProject(ctx context.Context, projectID string) ([]TicketEdge, error)
-	// ListTicketBlocking returns edges where blockedByID blocks other tickets.
-	ListTicketBlocking(ctx context.Context, blockedByID string) ([]TicketEdge, error)
-	// ListLatestDigestJSON returns each ticket's newest non-empty task digest.
-	ListLatestDigestJSON(ctx context.Context) ([]TicketDigestRaw, error)
-	// LatestDigestJSON returns one ticket's newest non-empty task digest, or "" when it has none.
-	LatestDigestJSON(ctx context.Context, ticketID string) (string, error)
+	ListIssueEdgesByProject(ctx context.Context, projectID string) ([]IssueEdge, error)
+	// ListIssueBlocking returns edges where blockedByID blocks other issues.
+	ListIssueBlocking(ctx context.Context, blockedByID string) ([]IssueEdge, error)
+	// ListLatestDigestJSON returns each issue's newest non-empty task digest.
+	ListLatestDigestJSON(ctx context.Context) ([]IssueDigestRaw, error)
+	// LatestDigestJSON returns one issue's newest non-empty task digest, or "" when it has none.
+	LatestDigestJSON(ctx context.Context, issueID string) (string, error)
 
-	// Repo bindings per ticket.
-	PutTicketRepoBinding(ctx context.Context, b TicketRepoBinding) error
-	RemoveTicketRepoBinding(ctx context.Context, ticketID, repoID string) error
-	ListTicketRepoBindings(ctx context.Context, ticketID string) ([]TicketRepoBinding, error)
+	// Repo bindings per issue.
+	PutIssueRepoBinding(ctx context.Context, b IssueRepoBinding) error
+	RemoveIssueRepoBinding(ctx context.Context, issueID, repoID string) error
+	ListIssueRepoBindings(ctx context.Context, issueID string) ([]IssueRepoBinding, error)
 
-	// External tracker links per ticket.
+	// External tracker links per issue.
 	PutExternalRef(ctx context.Context, ref ExternalRef) error
-	RemoveExternalRef(ctx context.Context, ticketID, tracker, externalID string) error
-	ListExternalRefs(ctx context.Context, ticketID string) ([]ExternalRef, error)
-	// TicketByExternalRef returns the ticket linked to externalID in tracker.
-	TicketByExternalRef(ctx context.Context, tracker, externalID string) (Ticket, error)
+	RemoveExternalRef(ctx context.Context, issueID, tracker, externalID string) error
+	ListExternalRefs(ctx context.Context, issueID string) ([]ExternalRef, error)
+	// IssueByExternalRef returns the issue linked to externalID in tracker.
+	IssueByExternalRef(ctx context.Context, tracker, externalID string) (Issue, error)
 	// ListExternalRefsByTracker returns every ref of tracker.
 	ListExternalRefsByTracker(ctx context.Context, tracker string) ([]ExternalRef, error)
 	CreateTracker(ctx context.Context, t Tracker) error
@@ -748,55 +748,55 @@ type Store interface {
 	UpdateTracker(ctx context.Context, t Tracker) error
 	DeleteTracker(ctx context.Context, id string) error
 
-	// Typed comments posted on tickets (agent sessions and operators).
-	CreateTicketComment(ctx context.Context, c TicketComment) (TicketComment, error)
-	ListTicketComments(ctx context.Context, ticketID string) ([]TicketComment, error)
+	// Typed comments posted on issues (agent sessions and operators).
+	CreateIssueComment(ctx context.Context, c IssueComment) (IssueComment, error)
+	ListIssueComments(ctx context.Context, issueID string) ([]IssueComment, error)
 
-	// Append-only ticket audit log and cursorable event stream.
-	AppendTicketEvent(ctx context.Context, ev TicketEvent) (TicketEvent, error)
-	ListTicketEvents(ctx context.Context, ticketID string, afterSeq int64, limit int) ([]TicketEvent, error)
+	// Append-only issue audit log and cursorable event stream.
+	AppendIssueEvent(ctx context.Context, ev IssueEvent) (IssueEvent, error)
+	ListIssueEvents(ctx context.Context, issueID string, afterSeq int64, limit int) ([]IssueEvent, error)
 
-	// GetTicketByRef looks up a ticket by UUID, SID, external ref ID, or ID-slug reference.
-	GetTicketByRef(ctx context.Context, ref string) (Ticket, error)
+	// GetIssueByRef looks up an issue by UUID, SID, external ref ID, or ID-slug reference.
+	GetIssueByRef(ctx context.Context, ref string) (Issue, error)
 
 	// UpsertAttempt inserts or updates one attempt row. Attempt 0 assigns the next
-	// number for the ticket (or, with no ticket, for the task). tickets.attempt is
+	// number for the issue (or, with no issue, for the task). issues.attempt is
 	// raised to the written number and never lowered. A failed/lost write does not
 	// replace a row that already finished.
 	UpsertAttempt(ctx context.Context, a Attempt) (Attempt, error)
-	// ListAttempts returns attempts for ticketID when it is set, otherwise for taskID,
+	// ListAttempts returns attempts for issueID when it is set, otherwise for taskID,
 	// ordered by attempt number. One of the two ids is required.
-	ListAttempts(ctx context.Context, ticketID, taskID string) ([]Attempt, error)
+	ListAttempts(ctx context.Context, issueID, taskID string) ([]Attempt, error)
 	// GetAttempt returns one attempt by its id (ErrNotFound when there is none).
 	GetAttempt(ctx context.Context, id string) (Attempt, error)
-	// ListAttemptsEndedSince returns attempts on any ticket or task that ended at or
+	// ListAttemptsEndedSince returns attempts on any issue or task that ended at or
 	// after since, oldest end first.
 	ListAttemptsEndedSince(ctx context.Context, since time.Time) ([]Attempt, error)
 
 	// Computed rollups (done/total, blocked, running) for initiative/epic containers; never stored.
-	GetTicketRollup(ctx context.Context, id string) (TicketRollup, error)
+	GetIssueRollup(ctx context.Context, id string) (IssueRollup, error)
 
-	// Ticket leases & ready queue (SYR-DXMYY, docs/design/work.md).
-	// ClaimTicket atomically transitions a dispatchable ready ticket to running with a fleet lease.
-	ClaimTicket(ctx context.Context, ticketID, workerID, taskID string, now time.Time, ttl time.Duration) (Ticket, bool, error)
-	// ClaimTicketExternal atomically claims a ready (or optionally backlog) non-container ticket for an external agent.
-	ClaimTicketExternal(ctx context.Context, ticketID, actor, sessionID string, allowBacklog bool, now time.Time, ttl time.Duration) (Ticket, bool, error)
+	// Issue leases & ready queue (SYR-DXMYY, docs/design/work.md).
+	// ClaimIssue atomically transitions a dispatchable ready issue to running with a fleet lease.
+	ClaimIssue(ctx context.Context, issueID, workerID, taskID string, now time.Time, ttl time.Duration) (Issue, bool, error)
+	// ClaimIssueExternal atomically claims a ready (or optionally backlog) non-container issue for an external agent.
+	ClaimIssueExternal(ctx context.Context, issueID, actor, sessionID string, allowBacklog bool, now time.Time, ttl time.Duration) (Issue, bool, error)
 	// RenewExternalLease extends lease_expires_at and lease_heartbeat_at for active external leases held by sessionID.
 	RenewExternalLease(ctx context.Context, sessionID string, now time.Time, ttl time.Duration) (int, error)
-	// ReleaseTicket clears a ticket's lease and optionally transitions it to nextStatus.
-	ReleaseTicket(ctx context.Context, ticketID, nextStatus string) (Ticket, bool, error)
-	// MoveTicketLease hands a ticket's lease to taskID on workerID with status (running or
+	// ReleaseIssue clears an issue's lease and optionally transitions it to nextStatus.
+	ReleaseIssue(ctx context.Context, issueID, nextStatus string) (Issue, bool, error)
+	// MoveIssueLease hands an issue's lease to taskID on workerID with status (running or
 	// awaiting_decision), when the lease is free or held by fromTaskID (task migration, SYR-RWCFE).
-	// It reports false when another task holds the lease or the ticket is done.
-	MoveTicketLease(ctx context.Context, ticketID, fromTaskID, workerID, taskID, status string, now time.Time, ttl time.Duration) (Ticket, bool, error)
+	// It reports false when another task holds the lease or the issue is done.
+	MoveIssueLease(ctx context.Context, issueID, fromTaskID, workerID, taskID, status string, now time.Time, ttl time.Duration) (Issue, bool, error)
 	// RenewLeases extends lease_expires_at and lease_heartbeat_at for active leases held by workerID.
-	RenewLeases(ctx context.Context, workerID string, ticketIDs []string, now time.Time, ttl time.Duration) (int, error)
-	// ExpireLeases transitions tickets whose leases expired at or before now per their orphan_policy.
-	ExpireLeases(ctx context.Context, now time.Time) ([]ExpiredTicketLease, error)
-	// ListDispatchableTickets returns ready, unblocked, repo-bound, unheld tickets ordered by priority then created_at.
-	ListDispatchableTickets(ctx context.Context, projectID string, limit int) ([]Ticket, error)
-	// ListLeasedTicketsByWorker returns tickets currently leased to workerID.
-	ListLeasedTicketsByWorker(ctx context.Context, workerID string) ([]Ticket, error)
+	RenewLeases(ctx context.Context, workerID string, issueIDs []string, now time.Time, ttl time.Duration) (int, error)
+	// ExpireLeases transitions issues whose leases expired at or before now per their orphan_policy.
+	ExpireLeases(ctx context.Context, now time.Time) ([]ExpiredIssueLease, error)
+	// ListDispatchableIssues returns ready, unblocked, repo-bound, unheld issues ordered by priority then created_at.
+	ListDispatchableIssues(ctx context.Context, projectID string, limit int) ([]Issue, error)
+	// ListLeasedIssuesByWorker returns issues currently leased to workerID.
+	ListLeasedIssuesByWorker(ctx context.Context, workerID string) ([]Issue, error)
 
 	// Create* insert a record; an empty ID gets a new UUIDv7 and an empty SID a fresh sid.
 	CreateTask(ctx context.Context, t Task) error
@@ -816,9 +816,9 @@ type Store interface {
 	AppendTaskFollowup(ctx context.Context, id string, f TaskFollowup) ([]TaskFollowup, error)
 	// MarkTaskWorktreesCleaned records that the task's provisioned worktrees have been removed.
 	MarkTaskWorktreesCleaned(ctx context.Context, id string, at time.Time) error
-	// ListTasksByTicket returns tasks linked to ticketID, newest first.
-	ListTasksByTicket(ctx context.Context, ticketID string) ([]Task, error)
-	// ListTasksPendingWorktreeCleanup returns ticket-backed tasks with provisioned worktrees
+	// ListTasksByIssue returns tasks linked to issueID, newest first.
+	ListTasksByIssue(ctx context.Context, issueID string) ([]Task, error)
+	// ListTasksPendingWorktreeCleanup returns issue-backed tasks with provisioned worktrees
 	// that have not yet been cleaned up.
 	ListTasksPendingWorktreeCleanup(ctx context.Context, limit int) ([]Task, error)
 	// UpdateTaskStatus sets the status (and summary, git summary, exit code when given)
@@ -830,11 +830,11 @@ type Store interface {
 	SetTaskParentChat(ctx context.Context, id, chatID string) error
 	// SetTaskNarration sets (or, with "", clears) a task's one-line narration.
 	SetTaskNarration(ctx context.Context, id, narration string, at time.Time) error
-	// SetTaskTicket records the ka ticket a task works on (title may be filled in later).
-	SetTaskTicket(ctx context.Context, id, ticketID, ticketTitle string) error
-	// SetTaskTicketFrom records the status a direct session found its ticket in when it
-	// moved the ticket to running.
-	SetTaskTicketFrom(ctx context.Context, id, status string) error
+	// SetTaskIssue records the ka issue a task works on (title may be filled in later).
+	SetTaskIssue(ctx context.Context, id, issueID, issueTitle string) error
+	// SetTaskIssueFrom records the status a direct session found its issue in when it
+	// moved the issue to running.
+	SetTaskIssueFrom(ctx context.Context, id, status string) error
 	GetTask(ctx context.Context, id string) (Task, error)
 	// GetExternalTask returns the discovered session keyed by (workerID, externalID);
 	// ErrNotFound when there is none.
@@ -905,9 +905,9 @@ type Store interface {
 	// GetChatScope returns a chat's scope; all machines when none is stored.
 	GetChatScope(ctx context.Context, chatID string) (MachineTarget, error)
 	SetChatScope(ctx context.Context, chatID string, t MachineTarget) error
-	// GetTicketScope returns a ticket's Run on; all machines when none is stored (SYR-0M4QQ).
-	GetTicketScope(ctx context.Context, ticketID string) (MachineTarget, error)
-	SetTicketScope(ctx context.Context, ticketID string, t MachineTarget) error
+	// GetIssueScope returns an issue's Run on; all machines when none is stored (SYR-0M4QQ).
+	GetIssueScope(ctx context.Context, issueID string) (MachineTarget, error)
+	SetIssueScope(ctx context.Context, issueID string, t MachineTarget) error
 	// GetChatWorkFolder returns a chat's own workspace folder, "" for the fleet default (SYR-W3SVZ).
 	GetChatWorkFolder(ctx context.Context, chatID string) (string, error)
 	SetChatWorkFolder(ctx context.Context, chatID, folder string) error
@@ -955,8 +955,8 @@ type Store interface {
 	ListChatSessionsByWorker(ctx context.Context, workerID string) ([]ChatSession, error)
 	// GetChatSessionByTaskID returns the agent chat session linked to taskID.
 	GetChatSessionByTaskID(ctx context.Context, taskID string) (ChatSession, error)
-	// ListChatSessionsByTicket returns the agent chat sessions linked to ticketID, newest first.
-	ListChatSessionsByTicket(ctx context.Context, ticketID string) ([]ChatSession, error)
+	// ListChatSessionsByIssue returns the agent chat sessions linked to issueID, newest first.
+	ListChatSessionsByIssue(ctx context.Context, issueID string) ([]ChatSession, error)
 
 	// Agent chat events. AppendChatEvent ignores a duplicate (chat_id, seq) and
 	// reports whether the row was inserted.

@@ -42,7 +42,7 @@ func TestLiveShed(t *testing.T) {
 	}
 
 	exe, _ := os.Executable()
-	l := g.Prepare(LaunchSpec{Binary: exe, Args: []string{"-test.run", "^TestLiveShed$"}, Owner: "hog", Kind: "task", Priority: PriorityTicket, Headless: true})
+	l := g.Prepare(LaunchSpec{Binary: exe, Args: []string{"-test.run", "^TestLiveShed$"}, Owner: "hog", Kind: "task", Priority: PriorityIssue, Headless: true})
 	cmd := exec.Command(l.Binary, l.Args...)
 	// SYRE_GUARD_LIVE_HOG=commit runs a hog that commits memory without touching it
 	// (Windows: it must be shed before the commit limit, with RAM still free).
@@ -127,7 +127,7 @@ func liveSession(t *testing.T, g *Guard, test, kind, owner string, prio Priority
 	return cmd, l.Attach(cmd.Process.Pid)
 }
 
-// TestLiveVictimChoice runs a growing hog (an older ticket run), a small ticket run
+// TestLiveVictimChoice runs a growing hog (an older issue run), a small issue run
 // started after it, and a small interactive session, and expects the guard to shed the
 // hog: the largest session within the lowest priority, not the newest.
 //
@@ -147,9 +147,9 @@ func TestLiveVictimChoice(t *testing.T) {
 	g := liveGuard(t)
 	st := g.Status()
 	t.Logf("mode %s via %s, reserve %d MiB of %d MiB", st.Mode, st.Mechanism, st.Reserve>>20, st.TotalRAM>>20)
-	hogCmd, hogS := liveSession(t, g, "TestLiveVictimChoice", "1", "hog", PriorityTicket)
+	hogCmd, hogS := liveSession(t, g, "TestLiveVictimChoice", "1", "hog", PriorityIssue)
 	time.Sleep(500 * time.Millisecond)
-	smallCmd, smallS := liveSession(t, g, "TestLiveVictimChoice", "small", "small-ticket", PriorityTicket)
+	smallCmd, smallS := liveSession(t, g, "TestLiveVictimChoice", "small", "small-issue", PriorityIssue)
 	chatCmd, chatS := liveSession(t, g, "TestLiveVictimChoice", "small", "small-chat", PriorityInteractive)
 	defer func() {
 		for _, c := range []*exec.Cmd{smallCmd, chatCmd} {
@@ -172,14 +172,14 @@ func TestLiveVictimChoice(t *testing.T) {
 		t.Fatalf("hog exited without a shed (%v)", hogCmd.ProcessState)
 	}
 	if smallS.Shed() != nil || chatS.Shed() != nil {
-		t.Fatalf("a small session was shed too: ticket %v chat %v", smallS.Shed(), chatS.Shed())
+		t.Fatalf("a small session was shed too: issue %v chat %v", smallS.Shed(), chatS.Shed())
 	}
-	for name, c := range map[string]*exec.Cmd{"small ticket": smallCmd, "chat": chatCmd} {
+	for name, c := range map[string]*exec.Cmd{"small issue": smallCmd, "chat": chatCmd} {
 		if c.ProcessState != nil {
 			t.Fatalf("%s died: %v", name, c.ProcessState)
 		}
 	}
-	t.Logf("hog shed (%s, %d MiB, bystander %v, %d sessions); the newer small ticket run and the chat survived",
+	t.Logf("hog shed (%s, %d MiB, bystander %v, %d sessions); the newer small issue run and the chat survived",
 		u.Shed.Reason, u.Shed.RSS>>20, u.Shed.Bystander, u.Shed.ActiveSessions)
 }
 
@@ -210,7 +210,7 @@ func TestLiveOOMLabel(t *testing.T) {
 	}
 	g := New(Config{Baseline: NewBaseline(hostTotalRAM(), false, "container"), Mode: ModePassthrough})
 	exe, _ := os.Executable()
-	l := g.Prepare(LaunchSpec{Binary: exe, Args: []string{"-test.run", "^TestLiveOOMLabel$"}, Owner: "hog", Kind: "task", Priority: PriorityTicket, Headless: true})
+	l := g.Prepare(LaunchSpec{Binary: exe, Args: []string{"-test.run", "^TestLiveOOMLabel$"}, Owner: "hog", Kind: "task", Priority: PriorityIssue, Headless: true})
 	cmd := exec.Command(l.Binary, l.Args...)
 	cmd.Env = append(os.Environ(), "SYRE_GUARD_HOG=1")
 	setGroup(cmd)
@@ -251,7 +251,7 @@ func TestLiveHighCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := g.Prepare(LaunchSpec{Binary: bin, Args: argv[1:], Owner: "high-commit", Kind: "task", Priority: PriorityTicket, Headless: true})
+	l := g.Prepare(LaunchSpec{Binary: bin, Args: argv[1:], Owner: "high-commit", Kind: "task", Priority: PriorityIssue, Headless: true})
 	cmd := exec.Command(l.Binary, l.Args...)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	setGroup(cmd)

@@ -311,7 +311,7 @@ func CloneRepo(ctx context.Context, remoteURL, destDir string) error {
 }
 
 // StackConflictError is returned when stacking multiple blocker branches onto a
-// dependent ticket's worktree hits a git merge conflict.
+// dependent issue's worktree hits a git merge conflict.
 type StackConflictError struct {
 	RepoName string
 	Branch   string

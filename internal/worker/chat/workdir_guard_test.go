@@ -136,7 +136,7 @@ func TestWorkdirAutoApproveInWorkdirVsEscalateOutside(t *testing.T) {
 		})
 	}
 
-	// Disabled when AutoApproveWorkdir is false (project approval_mode=ask or non-ticket chat).
+	// Disabled when AutoApproveWorkdir is false (project approval_mode=ask or non-issue chat).
 	sAsk := &acpSession{opts: protocol.AgentChatOpen{Cwd: workdir, AutoApproveWorkdir: false}}
 	if got := sAsk.workdirAllowOption(&protocol.AgentToolCall{Name: "Bash", Kind: "execute", Input: `{"command":"ls -la"}`}, nil, opts); got != "" {
 		t.Fatalf("expected no auto-approve when AutoApproveWorkdir=false, got %q", got)
@@ -160,19 +160,19 @@ func TestResolveSessionWorkspaceRootsPerMachine(t *testing.T) {
 	syreRepo := filepath.Join(projectsDir, "syre")
 	siblingWT := filepath.Join(projectsDir, "syre-wt-autopilot")
 	srcDir := filepath.Join(home, "src")
-	managedTicketDir := filepath.Join(srcDir, ".syre", "tickets", "SYR-12345")
+	managedIssueDir := filepath.Join(srcDir, ".syre", "issues", "SYR-12345")
 	directHomeRepo := filepath.Join(home, "my-repo")
 	customRoot := filepath.Join(t.TempDir(), "code")
 	customRepo := filepath.Join(customRoot, "app")
 
-	for _, d := range []string{syreRepo, siblingWT, managedTicketDir, directHomeRepo, customRepo} {
+	for _, d := range []string{syreRepo, siblingWT, managedIssueDir, directHomeRepo, customRepo} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	t.Run("managed_autopilot_allows_workdir_root", func(t *testing.T) {
-		roots := ResolveSessionWorkspaceRoots(managedTicketDir, nil, WorkspaceRootConfig{
+		roots := ResolveSessionWorkspaceRoots(managedIssueDir, nil, WorkspaceRootConfig{
 			WorkdirRoot: srcDir,
 			ProbedRoots: []string{"Projects"},
 			HomeDir:     home,
@@ -180,9 +180,9 @@ func TestResolveSessionWorkspaceRootsPerMachine(t *testing.T) {
 		if len(roots) != 1 || !samePath(roots[0], srcDir) {
 			t.Fatalf("managed roots = %v, want [%s]", roots, srcDir)
 		}
-		// Operations under .syre/tickets, .syre/clones, and sibling worktrees under srcDir auto-approve.
+		// Operations under .syre/issues, .syre/clones, and sibling worktrees under srcDir auto-approve.
 		clonesPath := filepath.Join(srcDir, ".syre", "clones", "demo", "README.md")
-		dec := evaluateWorkdirPermissionWithHome(managedTicketDir, nil, roots, home, &protocol.AgentToolCall{
+		dec := evaluateWorkdirPermissionWithHome(managedIssueDir, nil, roots, home, &protocol.AgentToolCall{
 			Name:  "Read",
 			Kind:  "read",
 			Input: `{"path":"` + filepath.ToSlash(clonesPath) + `"}`,

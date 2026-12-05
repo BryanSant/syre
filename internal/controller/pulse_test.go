@@ -57,51 +57,51 @@ func TestPulseDebounceBatchingAndNoRoutinePulse(t *testing.T) {
 	p0, _ := protocol.DecodePayload[protocol.AgentChatPrompt](w.expect(protocol.MsgAgentChatPrompt, 3*time.Second))
 	finishTurn(cmdr.ID, p0.TurnID)
 
-	// Routine progress: creating a ready repo-bound ticket, moving to running, lease renewal,
+	// Routine progress: creating a ready repo-bound issue, moving to running, lease renewal,
 	// and posting a comment must NEVER trigger a pulse.
-	tk1, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "T1", Status: store.TicketStatusReady})
+	tk1, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "T1", Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk1.ID, RepoID: repo.ID})
-	tk2, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "T2", Status: store.TicketStatusReady})
+	_ = cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk1.ID, RepoID: repo.ID})
+	tk2, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "T2", Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk2.ID, RepoID: repo.ID})
-	tk3, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "T3", Status: store.TicketStatusReady})
+	_ = cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk2.ID, RepoID: repo.ID})
+	tk3, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "T3", Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk3.ID, RepoID: repo.ID})
-	// Extra ready ticket so board does not go idle during the 3 transitions.
-	tkKeepBusy, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "T4", Status: store.TicketStatusReady})
+	_ = cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk3.ID, RepoID: repo.ID})
+	// Extra ready issue so board does not go idle during the 3 transitions.
+	tkKeepBusy, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "T4", Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkKeepBusy.ID, RepoID: repo.ID})
+	_ = cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tkKeepBusy.ID, RepoID: repo.ID})
 
 	// Claim (running), renew lease, comment -> routine progress.
-	_, _, _ = cs.st.ClaimTicket(ctx, tk1.ID, "w1", "task-1", time.Now().UTC(), 10*time.Minute)
+	_, _, _ = cs.st.ClaimIssue(ctx, tk1.ID, "w1", "task-1", time.Now().UTC(), 10*time.Minute)
 	_, _ = cs.st.RenewLeases(ctx, "w1", []string{tk1.ID}, time.Now().UTC(), 10*time.Minute)
-	_, _ = cs.st.CreateTicketComment(ctx, store.TicketComment{TicketID: tk1.ID, Author: "worker", Body: "still working", CreatedAt: time.Now().UTC()})
+	_, _ = cs.st.CreateIssueComment(ctx, store.IssueComment{IssueID: tk1.ID, Author: "worker", Body: "still working", CreatedAt: time.Now().UTC()})
 
 	if extra := w.drain(protocol.MsgAgentChatPrompt, 300*time.Millisecond); len(extra) != 0 {
 		t.Fatalf("routine progress unexpectedly triggered %d orchestrator prompt(s)", len(extra))
 	}
 
 	// Fire 3 actionable transitions within the 120ms debounce window -> must produce ONE pulse.
-	tk1.Status = store.TicketStatusReview
-	_, _ = cs.st.UpdateTicket(ctx, tk1)
-	cs.h.pulseTicketTransition(ctx, tk1, nil, &protocol.RunDigest{Followups: []string{"clean up v1"}}, "")
+	tk1.Status = store.IssueStatusReview
+	_, _ = cs.st.UpdateIssue(ctx, tk1)
+	cs.h.pulseIssueTransition(ctx, tk1, nil, &protocol.RunDigest{Followups: []string{"clean up v1"}}, "")
 
-	tk2.Status = store.TicketStatusFailed
-	_, _ = cs.st.UpdateTicket(ctx, tk2)
-	cs.h.pulseTicketTransition(ctx, tk2, nil, &protocol.RunDigest{Failure: &protocol.DigestFailure{Category: protocol.ErrKindVerify}}, "")
+	tk2.Status = store.IssueStatusFailed
+	_, _ = cs.st.UpdateIssue(ctx, tk2)
+	cs.h.pulseIssueTransition(ctx, tk2, nil, &protocol.RunDigest{Failure: &protocol.DigestFailure{Category: protocol.ErrKindVerify}}, "")
 
-	tk3.Status = store.TicketStatusAwaitingDecision
-	_, _ = cs.st.UpdateTicket(ctx, tk3)
-	cs.h.pulseTicketTransition(ctx, tk3, nil, nil, "question")
+	tk3.Status = store.IssueStatusAwaitingDecision
+	_, _ = cs.st.UpdateIssue(ctx, tk3)
+	cs.h.pulseIssueTransition(ctx, tk3, nil, nil, "question")
 
 	env := expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
@@ -170,8 +170,8 @@ func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
 	}
 
 	// Create tkA and seed a task for it owned by cmdrA, plus a task in projB owned by cmdrB.
-	tkA, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: projA.ID, Kind: store.TicketKindFeature, Title: "A work", Status: store.TicketStatusReview})
-	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-a", SID: "ta", WorkerID: "w1", ProjectID: projA.ID, TicketID: tkA.ID, ParentChatID: cmdrA.ID, Status: protocol.TaskStatusRunning, Agent: "claude"})
+	tkA, _ := cs.st.CreateIssue(ctx, store.Issue{ProjectID: projA.ID, Kind: store.IssueKindFeature, Title: "A work", Status: store.IssueStatusReview})
+	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-a", SID: "ta", WorkerID: "w1", ProjectID: projA.ID, IssueID: tkA.ID, ParentChatID: cmdrA.ID, Status: protocol.TaskStatusRunning, Agent: "claude"})
 	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-b", SID: "tb", WorkerID: "w1", ProjectID: projB.ID, ParentChatID: cmdrB.ID, Status: protocol.TaskStatusRunning, Agent: "claude"})
 
 	// Start a turn on cmdrA and leave it BUSY (working).
@@ -190,7 +190,7 @@ func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
 	finishTurn(cmdrB.ID, pb0.TurnID)
 
 	// Trigger a review transition for tkA (owned by cmdrA via t-a.ParentChatID).
-	cs.h.pulseTicketTransition(ctx, tkA, nil, nil, "")
+	cs.h.pulseIssueTransition(ctx, tkA, nil, nil, "")
 
 	// Wait past debounce:
 	// - cmdrA is BUSY -> must NOT receive a new turn;
@@ -262,9 +262,9 @@ func TestPulseExternalMCPResourceAndNotifications(t *testing.T) {
 		t.Fatalf("unexpected initial pulse resource: %+v", res0.Contents)
 	}
 
-	// Trigger a ticket transition -> expect resource updated notification and updated `pulse` resource.
-	tk, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: store.DefaultProjectID, Kind: store.TicketKindFeature, Title: "MCP pulse", Status: store.TicketStatusReview})
-	cs.h.pulseTicketTransition(ctx, tk, nil, nil, "")
+	// Trigger an issue transition -> expect resource updated notification and updated `pulse` resource.
+	tk, _ := cs.st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Kind: store.IssueKindFeature, Title: "MCP pulse", Status: store.IssueStatusReview})
+	cs.h.pulseIssueTransition(ctx, tk, nil, nil, "")
 
 	waitFor(t, 3*time.Second, "external MCP pulse resource updated notification", func() bool {
 		mu.Lock()
@@ -285,7 +285,7 @@ func TestPulseExternalMCPResourceAndNotifications(t *testing.T) {
 		t.Fatalf("read updated pulse resource: %v", err)
 	}
 	if len(res1.Contents) == 0 || !strings.Contains(res1.Contents[0].Text, tk.SID+" → review") {
-		t.Fatalf("expected ticket transition in pulse resource, got:\n%+v", res1.Contents)
+		t.Fatalf("expected issue transition in pulse resource, got:\n%+v", res1.Contents)
 	}
 }
 
@@ -309,7 +309,7 @@ func TestPulseDebounceSetting(t *testing.T) {
 	}
 }
 
-func TestTicketVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
+func TestIssueVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sh verify commands")
@@ -323,7 +323,7 @@ func TestTicketVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 	repoOrigin := filepath.Join(t.TempDir(), "app-origin")
 	initTestGitRepo(t, repoOrigin, "main")
 
-	_, stop := startTicketTestDaemon(t, cs, workdirRoot)
+	_, stop := startIssueTestDaemon(t, cs, workdirRoot)
 	defer stop()
 
 	// Connect an external MCP orchestrator subscribed to syre://pulse to observe every pulse emitted.
@@ -375,26 +375,32 @@ func TestTicketVerifyFailTwiceProducesOneFailedPulseE2E(t *testing.T) {
 	repo := repos[0]
 
 	alwaysFailCmd := "printf '%s\\n' '--- FAIL: TestAlwaysBroken (0.00s)' 'FAIL\texample.com/app\t0.01s' && exit 1"
-	tkFail, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tkFail, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
-		Kind:      store.TicketKindBug,
+		Kind:      store.IssueKindBug,
 		Title:     "Verify fails twice",
-		Status:    store.TicketStatusReady,
+		Status:    store.IssueStatusBacklog,
 		VerifyCmd: alwaysFailCmd,
-		Hints:     store.TicketHints{Agent: "mock"},
+		Hints:     store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkFail.ID, RepoID: repo.ID}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tkFail.ID, RepoID: repo.ID}); err != nil {
+		t.Fatal(err)
+	}
+	// Ready only once it has its repo: the daemon is already connected, and a scheduler
+	// pass that saw it ready without one would raise a "needs decomposition" pulse.
+	tkFail.Status = store.IssueStatusReady
+	if tkFail, err = cs.st.UpdateIssue(ctx, tkFail); err != nil {
 		t.Fatal(err)
 	}
 
 	cs.h.SchedulePending(ctx)
 
-	waitFor(t, 15*time.Second, "ticket reaches failed on attempt 2", func() bool {
-		cur, err := cs.st.GetTicket(ctx, tkFail.ID)
-		return err == nil && cur.Status == store.TicketStatusFailed && cur.Attempt == 2
+	waitFor(t, 15*time.Second, "issue reaches failed on attempt 2", func() bool {
+		cur, err := cs.st.GetIssue(ctx, tkFail.ID)
+		return err == nil && cur.Status == store.IssueStatusFailed && cur.Attempt == 2
 	})
 
 	// Wait for the debounced pulse to be pushed.
@@ -467,14 +473,14 @@ func TestPulseProjectLevelRoutesOnlyToDesignatedOrchestrator(t *testing.T) {
 	makeIdle(old2.ID)
 	makeIdle(designated.ID)
 
-	// Fire a ProjectLevel needs_decomposition pulse (ticket with no repo binding).
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Unbound ticket", Status: store.TicketStatusReady,
+	// Fire a ProjectLevel needs_decomposition pulse (issue with no repo binding).
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Unbound issue", Status: store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cs.h.pulseTicketDecompositionCheck(ctx, tk)
+	cs.h.pulseIssueDecompositionCheck(ctx, tk)
 
 	// Only the designated orchestrator must wake; historical fleet_tools=1 chats must not.
 	env := expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
@@ -549,10 +555,10 @@ func TestPulseScopedRoutesToSpawningChatWithDesignatedFallback(t *testing.T) {
 	makeIdle(designated.ID)
 
 	// 1. Task-scoped pulse -> routes only to spawner (ParentChatID).
-	tk1, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Owned task", Status: store.TicketStatusReview})
-	task1 := store.Task{ID: "t-owned-1", SID: "towned1", WorkerID: "w1", ProjectID: proj.ID, TicketID: tk1.ID, ParentChatID: spawner.ID, Status: protocol.TaskStatusCompleted, Agent: "claude"}
+	tk1, _ := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Owned task", Status: store.IssueStatusReview})
+	task1 := store.Task{ID: "t-owned-1", SID: "towned1", WorkerID: "w1", ProjectID: proj.ID, IssueID: tk1.ID, ParentChatID: spawner.ID, Status: protocol.TaskStatusCompleted, Agent: "claude"}
 	_ = cs.st.CreateTask(ctx, task1)
-	cs.h.pulseTicketTransition(ctx, tk1, &task1, nil, "")
+	cs.h.pulseIssueTransition(ctx, tk1, &task1, nil, "")
 
 	p1, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
@@ -566,10 +572,10 @@ func TestPulseScopedRoutesToSpawningChatWithDesignatedFallback(t *testing.T) {
 		t.Fatalf("expected only spawner to wake for task-scoped pulse, got %d extra prompt(s)", len(extra))
 	}
 
-	// 2. Ticket-scoped pulse (nil task arg) -> resolves ParentChatID via ticket's task.
-	tk2, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Owned ticket", Status: store.TicketStatusFailed})
-	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-owned-2", SID: "towned2", WorkerID: "w1", ProjectID: proj.ID, TicketID: tk2.ID, ParentChatID: spawner.ID, Status: protocol.TaskStatusFailed, Agent: "claude"})
-	cs.h.pulseTicketTransition(ctx, tk2, nil, nil, "verify")
+	// 2. Issue-scoped pulse (nil task arg) -> resolves ParentChatID via issue's task.
+	tk2, _ := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Owned issue", Status: store.IssueStatusFailed})
+	_ = cs.st.CreateTask(ctx, store.Task{ID: "t-owned-2", SID: "towned2", WorkerID: "w1", ProjectID: proj.ID, IssueID: tk2.ID, ParentChatID: spawner.ID, Status: protocol.TaskStatusFailed, Agent: "claude"})
+	cs.h.pulseIssueTransition(ctx, tk2, nil, nil, "verify")
 
 	p2, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
@@ -580,14 +586,14 @@ func TestPulseScopedRoutesToSpawningChatWithDesignatedFallback(t *testing.T) {
 	}
 	finishTurn(spawner.ID, p2.TurnID)
 	if extra := w.drain(protocol.MsgAgentChatPrompt, 200*time.Millisecond); len(extra) != 0 {
-		t.Fatalf("expected only spawner to wake for ticket-scoped pulse, got %d extra prompt(s)", len(extra))
+		t.Fatalf("expected only spawner to wake for issue-scoped pulse, got %d extra prompt(s)", len(extra))
 	}
 
-	// 3. Unowned task/ticket pulse (no ParentChatID) -> falls back only to designated orchestrator.
-	tk3, _ := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Autopilot ticket", Status: store.TicketStatusReview})
-	task3 := store.Task{ID: "t-auto-3", SID: "tauto3", WorkerID: "w1", ProjectID: proj.ID, TicketID: tk3.ID, ParentChatID: "", Status: protocol.TaskStatusCompleted, Agent: "claude"}
+	// 3. Unowned task/issue pulse (no ParentChatID) -> falls back only to designated orchestrator.
+	tk3, _ := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Autopilot issue", Status: store.IssueStatusReview})
+	task3 := store.Task{ID: "t-auto-3", SID: "tauto3", WorkerID: "w1", ProjectID: proj.ID, IssueID: tk3.ID, ParentChatID: "", Status: protocol.TaskStatusCompleted, Agent: "claude"}
 	_ = cs.st.CreateTask(ctx, task3)
-	cs.h.pulseTicketTransition(ctx, tk3, &task3, nil, "")
+	cs.h.pulseIssueTransition(ctx, tk3, &task3, nil, "")
 
 	p3, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
@@ -628,7 +634,7 @@ func TestPulseNeedsDecompositionDeferredWhileCreatorMidTurn(t *testing.T) {
 	_ = json.Unmarshal(raw, &exec)
 
 	// Start a turn on the orchestrator so it is mid-turn (Status == ChatStatusWorking).
-	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: exec.ID, Content: "create tickets"})
+	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: exec.ID, Content: "create issues"})
 	p0, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 		return pr.ChatID == exec.ID
@@ -637,26 +643,26 @@ func TestPulseNeedsDecompositionDeferredWhileCreatorMidTurn(t *testing.T) {
 		t.Fatalf("expected orchestrator working, got %s", got)
 	}
 
-	// While mid-turn, the orchestrator creates two unbound ready tickets.
+	// While mid-turn, the orchestrator creates two unbound ready issues.
 	execCtx := orchestratorCtx(exec.ID)
-	tkBoundLater, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Bound before turn end", Status: store.TicketStatusReady,
+	tkBoundLater, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Bound before turn end", Status: store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cs.h.pulseTicketDecompositionCheck(execCtx, tkBoundLater)
+	cs.h.pulseIssueDecompositionCheck(execCtx, tkBoundLater)
 
-	tkStillUnbound, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Left unbound", Status: store.TicketStatusReady,
+	tkStillUnbound, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Left unbound", Status: store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cs.h.pulseTicketDecompositionCheck(execCtx, tkStillUnbound)
+	cs.h.pulseIssueDecompositionCheck(execCtx, tkStillUnbound)
 
 	// Even a background scheduler scan while the creator is mid-turn must not record a pulse.
-	cs.h.scanTicketsAwaitingDecomposition(ctx, map[string]store.Project{proj.ID: proj})
+	cs.h.scanIssuesAwaitingDecomposition(ctx, map[string]store.Project{proj.ID: proj})
 
 	evs, err := cs.st.ListFleetEvents(ctx, store.FleetEventFilter{Kind: store.EventKindPulse, Limit: 20})
 	if err != nil {
@@ -667,10 +673,10 @@ func TestPulseNeedsDecompositionDeferredWhileCreatorMidTurn(t *testing.T) {
 	}
 
 	// Still mid-turn, the orchestrator binds a repo to tkBoundLater -> clears its deferred check.
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tkBoundLater.ID, RepoID: repo.ID}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tkBoundLater.ID, RepoID: repo.ID}); err != nil {
 		t.Fatal(err)
 	}
-	cs.h.pulseTicketDecompositionCheck(execCtx, tkBoundLater)
+	cs.h.pulseIssueDecompositionCheck(execCtx, tkBoundLater)
 
 	// Finish the orchestrator's turn -> deferred check flushes:
 	// tkBoundLater must NOT pulse, tkStillUnbound MUST pulse once.
@@ -689,11 +695,11 @@ func TestPulseNeedsDecompositionDeferredWhileCreatorMidTurn(t *testing.T) {
 		t.Fatalf("expected deferred needs_decomposition pulse for %s after turn end, got:\n%s", tkStillUnbound.SID, pPulse.Text)
 	}
 	if strings.Contains(pPulse.Text, tkBoundLater.SID) {
-		t.Fatalf("ticket bound before turn end (%s) must not appear in needs_decomposition pulse:\n%s", tkBoundLater.SID, pPulse.Text)
+		t.Fatalf("issue bound before turn end (%s) must not appear in needs_decomposition pulse:\n%s", tkBoundLater.SID, pPulse.Text)
 	}
 }
 
-func TestManageWorkDispatchTicketBindsAndPulsesOrchestrator(t *testing.T) {
+func TestManageWorkDispatchIssueBindsAndPulsesOrchestrator(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	cs.h.PulseDebounce = 80 * time.Millisecond
@@ -722,22 +728,22 @@ func TestManageWorkDispatchTicketBindsAndPulsesOrchestrator(t *testing.T) {
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)
 	repo := repos[0]
 
-	tk1, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: "Implement pulse binding", Status: store.TicketStatusReady,
+	tk1, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Implement pulse binding", Status: store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk1.ID, RepoID: repo.ID}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk1.ID, RepoID: repo.ID}); err != nil {
 		t.Fatal(err)
 	}
-	tk2, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: proj.ID, Kind: store.TicketKindBug, Title: "Fix flaky worker", Status: store.TicketStatusReady,
+	tk2, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: proj.ID, Kind: store.IssueKindBug, Title: "Fix flaky worker", Status: store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk2.ID, RepoID: repo.ID}); err != nil {
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk2.ID, RepoID: repo.ID}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -764,8 +770,8 @@ func TestManageWorkDispatchTicketBindsAndPulsesOrchestrator(t *testing.T) {
 		t.Fatalf("unexpected result type %T", mwRes.Results[0])
 	}
 	task1 := mustTask(t, cs.st, disp1.TaskID)
-	if task1.TicketID != tk1.ID || task1.TicketTitle != tk1.Title {
-		t.Fatalf("task ticket binding = (%q, %q), want (%q, %q)", task1.TicketID, task1.TicketTitle, tk1.ID, tk1.Title)
+	if task1.IssueID != tk1.ID || task1.IssueTitle != tk1.Title {
+		t.Fatalf("task issue binding = (%q, %q), want (%q, %q)", task1.IssueID, task1.IssueTitle, tk1.ID, tk1.Title)
 	}
 	if task1.ParentChatID != exec.ID {
 		t.Fatalf("task ParentChatID = %q, want %q", task1.ParentChatID, exec.ID)
@@ -773,11 +779,11 @@ func TestManageWorkDispatchTicketBindsAndPulsesOrchestrator(t *testing.T) {
 	if task1.ProjectID != proj.ID || task1.RepoID != repo.ID {
 		t.Fatalf("task project/repo = (%q, %q), want (%q, %q)", task1.ProjectID, task1.RepoID, proj.ID, repo.ID)
 	}
-	if got, err := cs.st.GetTicket(ctx, tk1.ID); err != nil || got.Status != store.TicketStatusRunning {
+	if got, err := cs.st.GetIssue(ctx, tk1.ID); err != nil || got.Status != store.IssueStatusRunning {
 		t.Fatalf("expected %s to transition to running on dispatch, got %q (err=%v)", tk1.SID, got.Status, err)
 	}
 
-	// Complete task1 -> ticket transitions to review and wakes Orchestrator with ONE pulse.
+	// Complete task1 -> issue transitions to review and wakes Orchestrator with ONE pulse.
 	code0 := 0
 	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{
 		TaskID: task1.ID, Status: protocol.TaskStatusCompleted, ExitCode: &code0, Summary: "all done",
@@ -785,10 +791,10 @@ func TestManageWorkDispatchTicketBindsAndPulsesOrchestrator(t *testing.T) {
 	waitFor(t, 3*time.Second, "task1 completed", func() bool {
 		return mustTask(t, cs.st, task1.ID).Status == protocol.TaskStatusCompleted
 	})
-	// The hub moves the ticket on just after it stores the task's status.
+	// The hub moves the issue on just after it stores the task's status.
 	waitFor(t, 3*time.Second, tk1.SID+" in review on completion", func() bool {
-		got, err := cs.st.GetTicket(ctx, tk1.ID)
-		return err == nil && got.Status == store.TicketStatusReview
+		got, err := cs.st.GetIssue(ctx, tk1.ID)
+		return err == nil && got.Status == store.IssueStatusReview
 	})
 
 	p1, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
@@ -799,14 +805,14 @@ func TestManageWorkDispatchTicketBindsAndPulsesOrchestrator(t *testing.T) {
 		t.Fatalf("expected [SYRE PULSE] with %s → review, got:\n%s", tk1.SID, p1.Text)
 	}
 	if strings.Contains(p1.Text, task1.SID+" → completed") {
-		t.Fatalf("expected no duplicate task pulse when ticket transition already pulsed:\n%s", p1.Text)
+		t.Fatalf("expected no duplicate task pulse when issue transition already pulsed:\n%s", p1.Text)
 	}
 	finishTurn(exec.ID, p1.TurnID)
 	if extra := w.drain(protocol.MsgAgentChatPrompt, 200*time.Millisecond); len(extra) != 0 {
 		t.Fatalf("expected single pulse for tk1 completion, got %d extra prompt(s)", len(extra))
 	}
 
-	// 2. Dispatch tk2 and fail it -> ticket transitions to failed and wakes Orchestrator.
+	// 2. Dispatch tk2 and fail it -> issue transitions to failed and wakes Orchestrator.
 	mwRes2, err := cs.svc.ManageWork(orchestratorCtx(exec.ID), ManageWorkInput{
 		Action: "dispatch",
 		Items:  []WorkItemInput{{ID: tk2.SID, Agent: "mock", Prompt: "fix tk2"}},
@@ -823,8 +829,8 @@ func TestManageWorkDispatchTicketBindsAndPulsesOrchestrator(t *testing.T) {
 		return mustTask(t, cs.st, disp2.TaskID).Status == protocol.TaskStatusFailed
 	})
 	waitFor(t, 3*time.Second, tk2.SID+" failed", func() bool {
-		got, err := cs.st.GetTicket(ctx, tk2.ID)
-		return err == nil && got.Status == store.TicketStatusFailed
+		got, err := cs.st.GetIssue(ctx, tk2.ID)
+		return err == nil && got.Status == store.IssueStatusFailed
 	})
 	p2, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
 		pr, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
@@ -834,7 +840,7 @@ func TestManageWorkDispatchTicketBindsAndPulsesOrchestrator(t *testing.T) {
 		t.Fatalf("expected [SYRE PULSE] with %s → failed, got:\n%s", tk2.SID, p2.Text)
 	}
 	if strings.Contains(p2.Text, disp2.TaskSID+" → failed") {
-		t.Fatalf("expected no duplicate task pulse when ticket failure already pulsed:\n%s", p2.Text)
+		t.Fatalf("expected no duplicate task pulse when issue failure already pulsed:\n%s", p2.Text)
 	}
 	finishTurn(exec.ID, p2.TurnID)
 }
@@ -883,8 +889,8 @@ func TestManageWorkDispatchAdHocPulsesOrchestrator(t *testing.T) {
 	}
 	disp := mwRes.Results[0].(DispatchResult)
 	task := mustTask(t, cs.st, disp.TaskID)
-	if task.TicketID != "" {
-		t.Fatalf("expected empty TicketID for ad-hoc task, got %q", task.TicketID)
+	if task.IssueID != "" {
+		t.Fatalf("expected empty IssueID for ad-hoc task, got %q", task.IssueID)
 	}
 	if task.ParentChatID != spawner.ID {
 		t.Fatalf("ad-hoc task ParentChatID = %q, want %q", task.ParentChatID, spawner.ID)

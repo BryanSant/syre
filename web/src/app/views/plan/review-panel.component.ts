@@ -16,7 +16,7 @@ import { ControlLabelComponent } from '../control-label.component';
 import { ObserveStore } from '../observe/observe.store';
 import { receiptsFor } from './review-logic';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
-import { displayId } from '../../core/models/ticket-label';
+import { displayId } from '../../core/models/issue-label';
 
 /**
  * Work's side panel for the selected card: summary, receipts against acceptance, and the
@@ -202,7 +202,7 @@ export class ReviewPanelComponent {
     if (!it) return '';
     return it.task?.summary?.trim() || it.now || it.goal;
   });
-  /** What the work was asked to achieve: the ka ticket's items (from the hub), else the prompt's. */
+  /** What the work was asked to achieve: the ka issue's items (from the hub), else the prompt's. */
   readonly acceptanceInfo = signal<Acceptance | null>(null);
   /** What Approve will do (from GET /api/tasks/{id}/delivery). */
   readonly deliveryPlan = signal<DeliveryPlan | null>(null);
@@ -213,7 +213,7 @@ export class ReviewPanelComponent {
   });
   readonly acceptanceHeading = computed(() => {
     const a = this.acceptanceInfo();
-    if (a?.source === 'ticket') return `Asked for (from ${[a.ticket_id, a.ticket_title].filter(Boolean).join(' ')})`;
+    if (a?.source === 'issue') return `Asked for (from ${[a.issue_id, a.issue_title].filter(Boolean).join(' ')})`;
     if (a?.source === 'prompt') return 'Asked for (from the prompt)';
     return 'Asked for';
   });

@@ -49,7 +49,7 @@ import {
   PipelineQueueItem,
   Project,
   Repo,
-  TicketSteerRequest,
+  IssueSteerRequest,
   SSHBootstrapResult,
   SetupStatus,
   AddLocalWorkerResult,
@@ -66,13 +66,13 @@ import {
   TaskEvent,
   Attempt,
   RunDigest,
-  Ticket,
+  Issue,
   ExternalRef,
-  TicketComment,
-  TicketDigestLine,
-  TicketEdge,
-  TicketRepoBinding,
-  TicketRollup,
+  IssueComment,
+  IssueDigestLine,
+  IssueEdge,
+  IssueRepoBinding,
+  IssueRollup,
   WakeLockStatus,
   Worker,
   AutonomyPolicy, PolicyReport, MetricSeries, ProcessKillResult, MachinePolicy, PlacementLogEntry, PushPrefs, TerminalScrollback } from '../models/syre.models';
@@ -118,7 +118,7 @@ import {
 import type { ChatEventsPage } from '../state/chat-window';
 import { CHAT_PROTOCOL, ChatEventSearchResult, ChatEventsQuery } from './chat-protocol';
 
-/** One capped page from GET /api/tickets/{id}/inspect. */
+/** One capped page from GET /api/issues/{id}/inspect. */
 export interface InspectResult {
   target?: string;
   kind?: string;
@@ -492,13 +492,13 @@ export class ApiClientService {
     return this.request(`/api/chats/${encodeURIComponent(chatId)}/work-folder`, { method: 'PUT', body: JSON.stringify({ folder }) });
   }
 
-  /** A ticket's Run on: where its work may be placed (SYR-0M4QQ). */
-  getTicketScope(ticketId: string): Promise<{ ticket_id: string; scope: MachineTarget; label: string; machine_ids: string[] }> {
-    return this.request(`/api/tickets/${encodeURIComponent(ticketId)}/scope`);
+  /** An issue's Run on: where its work may be placed (SYR-0M4QQ). */
+  getIssueScope(issueId: string): Promise<{ issue_id: string; scope: MachineTarget; label: string; machine_ids: string[] }> {
+    return this.request(`/api/issues/${encodeURIComponent(issueId)}/scope`);
   }
 
-  setTicketScope(ticketId: string, scope: MachineTarget): Promise<{ ticket_id: string; scope: MachineTarget; label: string; machine_ids: string[] }> {
-    return this.request(`/api/tickets/${encodeURIComponent(ticketId)}/scope`, { method: 'PUT', body: JSON.stringify(scope) });
+  setIssueScope(issueId: string, scope: MachineTarget): Promise<{ issue_id: string; scope: MachineTarget; label: string; machine_ids: string[] }> {
+    return this.request(`/api/issues/${encodeURIComponent(issueId)}/scope`, { method: 'PUT', body: JSON.stringify(scope) });
   }
 
   /** Where an Orchestrator chat may send work; applies to its next dispatch. */
@@ -563,7 +563,7 @@ export class ApiClientService {
     return this.request('/api/settings/shells', { method: 'PUT', body: JSON.stringify(p) });
   }
 
-  /** The task's acceptance criteria: its ka ticket's items, else its prompt's bullets. */
+  /** The task's acceptance criteria: its ka issue's items, else its prompt's bullets. */
   getTaskAcceptance(taskId: string): Promise<Acceptance> {
     return this.request(`/api/tasks/${encodeURIComponent(taskId)}/acceptance`);
   }
@@ -856,8 +856,8 @@ export class ApiClientService {
     return this.request(`/api/holds${qs ? `?${qs}` : ''}`);
   }
 
-  /** Places a hold the user asked for: a session (task or chat), a whole machine, or a queued ticket. */
-  createHold(target: { task_id?: string; chat_id?: string; worker_id?: string; ticket_id?: string; note?: string }): Promise<Hold> {
+  /** Places a hold the user asked for: a session (task or chat), a whole machine, or a queued issue. */
+  createHold(target: { task_id?: string; chat_id?: string; worker_id?: string; issue_id?: string; note?: string }): Promise<Hold> {
     return this.request('/api/holds', { method: 'POST', body: JSON.stringify(target) });
   }
 
@@ -1503,80 +1503,80 @@ export class ApiClientService {
     });
   }
 
-  listTickets(params?: { project_id?: string; parent_id?: string; status?: string; kind?: string }): Promise<{ tickets: Ticket[]; edges?: TicketEdge[]; digests?: TicketDigestLine[] }> {
+  listIssues(params?: { project_id?: string; parent_id?: string; status?: string; kind?: string }): Promise<{ issues: Issue[]; edges?: IssueEdge[]; digests?: IssueDigestLine[] }> {
     const sp = new URLSearchParams();
     if (params?.project_id) sp.set('project_id', params.project_id);
     if (params?.parent_id) sp.set('parent_id', params.parent_id);
     if (params?.status) sp.set('status', params.status);
     if (params?.kind) sp.set('kind', params.kind);
     const qs = sp.toString();
-    return this.request(`/api/tickets${qs ? '?' + qs : ''}`);
+    return this.request(`/api/issues${qs ? '?' + qs : ''}`);
   }
 
-  getTicket(id: string): Promise<{ ticket: Ticket; blocked_by: TicketEdge[]; repo_bindings: TicketRepoBinding[]; external_refs?: ExternalRef[]; rollup?: TicketRollup; digest?: RunDigest }> {
-    return this.request(`/api/tickets/${encodeURIComponent(id)}`);
+  getIssue(id: string): Promise<{ issue: Issue; blocked_by: IssueEdge[]; repo_bindings: IssueRepoBinding[]; external_refs?: ExternalRef[]; rollup?: IssueRollup; digest?: RunDigest }> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}`);
   }
 
-  createTicket(req: Partial<Ticket> & { title: string }): Promise<Ticket> {
-    return this.request('/api/tickets', {
+  createIssue(req: Partial<Issue> & { title: string }): Promise<Issue> {
+    return this.request('/api/issues', {
       method: 'POST',
       body: JSON.stringify(req),
     });
   }
 
-  updateTicket(id: string, patch: Partial<Ticket>): Promise<Ticket> {
-    return this.request(`/api/tickets/${encodeURIComponent(id)}`, {
+  updateIssue(id: string, patch: Partial<Issue>): Promise<Issue> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
   }
 
-  deleteTicket(id: string): Promise<{ ok: boolean; id: string }> {
-    return this.request(`/api/tickets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  deleteIssue(id: string): Promise<{ ok: boolean; id: string }> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
-  listTicketComments(id: string): Promise<{ comments: TicketComment[] }> {
-    return this.request(`/api/tickets/${encodeURIComponent(id)}/comments`);
+  listIssueComments(id: string): Promise<{ comments: IssueComment[] }> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}/comments`);
   }
 
-  listTicketAttempts(id: string): Promise<{ attempts: Attempt[] }> {
-    return this.request(`/api/tickets/${encodeURIComponent(id)}/attempts`);
+  listIssueAttempts(id: string): Promise<{ attempts: Attempt[] }> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}/attempts`);
   }
 
-  createTicketComment(id: string, body: string): Promise<TicketComment> {
-    return this.request(`/api/tickets/${encodeURIComponent(id)}/comments`, {
+  createIssueComment(id: string, body: string): Promise<IssueComment> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}/comments`, {
       method: 'POST',
       body: JSON.stringify({ body }),
     });
   }
 
-  addTicketEdge(id: string, blockedById: string): Promise<TicketEdge> {
-    return this.request(`/api/tickets/${encodeURIComponent(id)}/edges`, {
+  addIssueEdge(id: string, blockedById: string): Promise<IssueEdge> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}/edges`, {
       method: 'POST',
       body: JSON.stringify({ blocked_by_id: blockedById }),
     });
   }
 
-  removeTicketEdge(id: string, blockerId: string): Promise<{ ok: boolean }> {
-    return this.request(`/api/tickets/${encodeURIComponent(id)}/edges/${encodeURIComponent(blockerId)}`, { method: 'DELETE' });
+  removeIssueEdge(id: string, blockerId: string): Promise<{ ok: boolean }> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}/edges/${encodeURIComponent(blockerId)}`, { method: 'DELETE' });
   }
 
-  putTicketRepo(id: string, repoId: string, binding?: { base_branch?: string; target_branch?: string }): Promise<TicketRepoBinding> {
-    return this.request(`/api/tickets/${encodeURIComponent(id)}/repos/${encodeURIComponent(repoId)}`, {
+  putIssueRepo(id: string, repoId: string, binding?: { base_branch?: string; target_branch?: string }): Promise<IssueRepoBinding> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}/repos/${encodeURIComponent(repoId)}`, {
       method: 'PUT',
       body: JSON.stringify(binding ?? {}),
     });
   }
 
-  removeTicketRepo(id: string, repoId: string): Promise<{ ok: boolean }> {
-    return this.request(`/api/tickets/${encodeURIComponent(id)}/repos/${encodeURIComponent(repoId)}`, { method: 'DELETE' });
+  removeIssueRepo(id: string, repoId: string): Promise<{ ok: boolean }> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}/repos/${encodeURIComponent(repoId)}`, { method: 'DELETE' });
   }
 
-  getTicketPacket(id: string): Promise<{ packet: unknown; text: string; tokens: number }> {
-    return this.request(`/api/tickets/${encodeURIComponent(id)}/packet`);
+  getIssuePacket(id: string): Promise<{ packet: unknown; text: string; tokens: number }> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}/packet`);
   }
 
-  inspectTicket(
+  inspectIssue(
     id: string,
     q: { kind: string; repo?: string; path?: string; max_lines?: number; offset?: number },
   ): Promise<InspectResult> {
@@ -1586,25 +1586,25 @@ export class ApiClientService {
     if (q.path) params.set('path', q.path);
     if (q.max_lines != null) params.set('max_lines', String(q.max_lines));
     if (q.offset != null) params.set('offset', String(q.offset));
-    return this.request(`/api/tickets/${encodeURIComponent(id)}/inspect?${params.toString()}`);
+    return this.request(`/api/issues/${encodeURIComponent(id)}/inspect?${params.toString()}`);
   }
 
-  requeueTicket(id: string, note?: string): Promise<Ticket> {
-    return this.request(`/api/tickets/${encodeURIComponent(id)}/requeue`, {
+  requeueIssue(id: string, note?: string): Promise<Issue> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}/requeue`, {
       method: 'POST',
       body: JSON.stringify({ note: note ?? '' }),
     });
   }
 
-  cancelTicket(id: string, note?: string): Promise<Ticket> {
-    return this.request(`/api/tickets/${encodeURIComponent(id)}/cancel`, {
+  cancelIssue(id: string, note?: string): Promise<Issue> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}/cancel`, {
       method: 'POST',
       body: JSON.stringify({ note: note ?? '' }),
     });
   }
 
-  steerTicket(id: string, body: TicketSteerRequest): Promise<Ticket> {
-    return this.request(`/api/tickets/${encodeURIComponent(id)}/steer`, {
+  steerIssue(id: string, body: IssueSteerRequest): Promise<Issue> {
+    return this.request(`/api/issues/${encodeURIComponent(id)}/steer`, {
       method: 'POST',
       body: JSON.stringify(body),
     });
@@ -1616,9 +1616,9 @@ export class ApiClientService {
   }
 
   reorderPipeline(body: {
-    bump_ticket_id?: string;
-    clear_ticket_id?: string;
-    ticket_ids?: string[];
+    bump_issue_id?: string;
+    clear_issue_id?: string;
+    issue_ids?: string[];
     project_id?: string;
   }): Promise<{ ok: boolean; items: PipelineQueueItem[] }> {
     return this.request('/api/pipeline/reorder', {

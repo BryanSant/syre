@@ -16,13 +16,13 @@ import (
 // Vars are the values a template can use. Empty ones drop out, with the separators
 // around them.
 type Vars struct {
-	Type    string    // feat, bug or chore, from the ticket's kind
-	Ref     string    // the ticket's ID as people know it (SYR-A1B23), else its SID
-	SID     string    // Syre's own ticket ID (ia1b2c)
+	Type    string    // feat, bug or chore, from the issue's kind
+	Ref     string    // the issue's ID as people know it (SYR-A1B23), else its SID
+	SID     string    // Syre's own issue ID (ia1b2c)
 	Slug    string    // a short slug of the title
 	User    string    // the user starting the work
 	Project string    // a slug of the project's name
-	Date    time.Time // the ticket's creation day (stable, so a branch can be found again)
+	Date    time.Time // the issue's creation day (stable, so a branch can be found again)
 }
 
 // Names are the substitutions, in the order the UI lists them.

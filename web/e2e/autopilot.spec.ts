@@ -6,8 +6,8 @@ import { expect, Page, test } from '@playwright/test';
 import { E2E_STATE_FILE } from './global-setup';
 
 /**
- * Autopilot Play/Pause (SYR-08DMH): creates a project, repo, and ready ticket with a mock
- * agent hint via REST, presses Play in the Work mode header, observes the ticket run to
+ * Autopilot Play/Pause (SYR-08DMH): creates a project, repo, and ready issue with a mock
+ * agent hint via REST, presses Play in the Work mode header, observes the issue run to
  * review, and verifies Play turns off automatically (state: finished) when done.
  */
 
@@ -61,7 +61,7 @@ function initLocalGitRepo(): string {
 }
 
 test.describe('Autopilot Play/Pause (mock engine)', () => {
-  test('plays a ready ticket to completion and turns Play off automatically', async ({ page, isMobile }) => {
+  test('plays a ready issue to completion and turns Play off automatically', async ({ page, isMobile }) => {
     test.skip(isMobile, 'Work mode header toggle is desktop/tablet layout');
     const env = loadEnv();
     await signIn(page, env);
@@ -77,7 +77,7 @@ test.describe('Autopilot Play/Pause (mock engine)', () => {
         remote_url: repoDir,
         default_branch: 'main',
       });
-      const ticket = await apiJSON<{ id: string; sid: string }>(page, 'POST', '/api/tickets', {
+      const issue = await apiJSON<{ id: string; sid: string }>(page, 'POST', '/api/issues', {
         project_id: proj.id,
         kind: 'feature',
         title: 'Autopilot mock job',
@@ -85,7 +85,7 @@ test.describe('Autopilot Play/Pause (mock engine)', () => {
         status: 'ready',
         hints: { agent: 'mock' },
       });
-      await apiJSON(page, 'PUT', `/api/tickets/${ticket.id}/repos/${repo.id}`, {
+      await apiJSON(page, 'PUT', `/api/issues/${issue.id}/repos/${repo.id}`, {
         base_branch: 'main',
         target_branch: 'feat/autopilot-e2e',
       });
@@ -103,14 +103,14 @@ test.describe('Autopilot Play/Pause (mock engine)', () => {
       await expect(toggle).toHaveAttribute('aria-pressed', 'false');
       await expect(page.getByTestId('autopilot-count-dispatchable')).toContainText('1 dispatchable');
 
-      // Press Play -> ticket is dispatched and runs on the mock engine, then Play turns off when done.
+      // Press Play -> issue is dispatched and runs on the mock engine, then Play turns off when done.
       await toggle.click();
 
-      // Ticket reaches review on the hub and a task ran for it.
+      // Issue reaches review on the hub and a task ran for it.
       await expect
         .poll(
           async () =>
-            (await apiJSON<{ ticket: { status: string } }>(page, 'GET', `/api/tickets/${ticket.id}`)).ticket.status,
+            (await apiJSON<{ issue: { status: string } }>(page, 'GET', `/api/issues/${issue.id}`)).issue.status,
           { timeout: 20_000 },
         )
         .toBe('review');

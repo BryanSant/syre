@@ -1,6 +1,6 @@
 # Autopilot Control Plane, Permission Modes & Work Renames — Plan
 
-Status: approved direction (ready for epic & ticket breakdown).
+Status: approved direction (ready for epic & issue breakdown).
 Related: [autopilot.md](autopilot.md), [agent-chat.md](agent-chat.md), [work.md](work.md), [activity.md](activity.md), [guardrails.md](guardrails.md).
 
 ## Goals
@@ -51,12 +51,12 @@ Restore four canonical modes in `internal/protocol/agentchat.go`, every chat eng
 | **`Full Access`** | Never | Auto-approves every tool request immediately without prompting. Remains blocked on sandboxed workers per existing posture enforcement. |
 
 **Key rules:**
-- `Plan` and `Ask` are never the default for interactive chats or dispatched tickets.
+- `Plan` and `Ask` are never the default for interactive chats or dispatched issues.
 - **Configurable permission countdown (`Auto` mode):** Settings picker offering **`Off` (disabled — waits forever, industry default), `10s`, `30s`, `60s`, `90s` (Syre default), `2m`, `5m`**. Applies to permission prompts only (`QuestionKindPermission` / `ElicitPermission`), not design questions.
 - **Auto-approval uses `allow_once`** (falling back to the first `allow*` option only if an engine has no once-scoped option) so unattended approvals never silently widen permanent permissions.
 - **Real hub-side `Hold`:** Clicking **Hold** calls the hub (e.g. `POST /api/questions/{id}/hold` and `/resume`) to actually pause/resume the hub's delivery timer and broadcast held state to all connected browsers—replacing the current local-only UI freeze in `questions.store.ts`.
 - **Per-machine workspace-root sandbox boundary (not single-worktree, not fleet-forced):** Update `internal/worker/chat/workdir_guard.go` (`canonicalWorkdirRoots` / `allowInWorkdir`) so each machine's `syred` resolves the safe auto-approve boundary **locally on that host** (never forcing identical directory names across Linux/macOS/Windows):
-  - **Managed Autopilot runs (`<workdirRoot>/.syre/...`):** Allow the machine's `workdirRoot` (covering `<workdirRoot>/.syre/tickets/...`, clones, and sibling worktrees).
+  - **Managed Autopilot runs (`<workdirRoot>/.syre/...`):** Allow the machine's `workdirRoot` (covering `<workdirRoot>/.syre/issues/...`, clones, and sibling worktrees).
   - **Interactive / checkout sessions:** Allow whichever local workspace root on *that* machine contains the session's `cwd` (from that machine's configured `allowed_roots` / `checkout_roots` / per-machine workspace roots first, else its locally probed `WorkspaceRoots`, e.g., `~/Projects` on macOS, `~/src` on Linux/Windows, or `D:\code` via Machine Settings). Sibling worktrees (e.g. `~/Projects/syre` creating or cleaning up `~/Projects/syre-wt-autopilot`) run smoothly without approval spam.
   - **`$HOME` / root safety guard:** Never promote `$HOME`, `/`, or a drive root (`C:\`) to a workspace root—if a repo sits directly in `~/my-repo`, fall back to that repo directory alone.
 - **Hard-stop safety valves in `Auto`:** Operations reaching *outside* the machine's resolved workspace root (e.g. `$HOME`, `/etc`, system dirs), destructive operations targeting the workspace root itself (`rm -rf ~/src`), `sudo`, or `git push --force` to protected branches remain manual hard-stops even in `Auto` (no auto-approve countdown; bypassed only in `Full Access`).
@@ -85,7 +85,7 @@ Rename the Work view's two side panels and action history across the full stack 
 
 | Current | New (Locked) | Purpose |
 |---|---|---|
-| **Live work** (left rail) | **Pipeline** | Linear view of work in flight (**Running** at top) plus upcoming/queued/re-queued epics & tickets (**Up next** below) that can be steered before scheduler pickup. |
+| **Live work** (left rail) | **Pipeline** | Linear view of work in flight (**Running** at top) plus upcoming/queued/re-queued epics & issues (**Up next** below) that can be steered before scheduler pickup. |
 | **Needs you** (right rail) | **Decisions** | Unified queue of items needing judgment—whether waiting on the human, counting down under `Auto` or Track 2 Autopilot, or recently decided. |
 | **Your actions** (timeline) | **Actions** | Honest, attributable history of actions taken across the fleet—tagging the actor (`You`, `Auto`, `Autopilot`, `Orchestrator`) with one-click undo/override. |
 | `needs_you` (status enum) | **`awaiting_decision`** | Full-stack rename across Go `protocol`/`store`/SQLite schema, REST/WS/MCP contracts, Angular models/stores/components, CSS tokens, tests, and docs (pre-1.0.0 clean break, no compatibility aliases). |
@@ -101,7 +101,7 @@ Rename the Work view's two side panels and action history across the full stack 
 
 ## 3. Track 2 (Right-Side Autopilot): Decision Autopilot
 
-Fleet-level configuration (with per-project and per-epic/ticket overrides) controlling how non-permission questions are handled.
+Fleet-level configuration (with per-project and per-epic/issue overrides) controlling how non-permission questions are handled.
 
 ### 3.1 Decision Autonomy Modes
 
@@ -141,7 +141,7 @@ So users working across many parallel projects always answer the highest-impact 
    - `reversibility`: `reversible | hard_to_reverse`
 2. Sort the **Decisions** queue deterministically in Go and Angular:
    1. **Imminent auto-action** (active 90s permission countdown or grace window nearing expiry)
-   2. **Downstream blast radius** (number of blocked tickets / stalled epics from `blocks[]` & DAG)
+   2. **Downstream blast radius** (number of blocked issues / stalled epics from `blocks[]` & DAG)
    3. **Impact & reversibility** (`high` / `hard_to_reverse` above `low` / `reversible`)
    4. **Wait age** (oldest first)
 3. Gate auto-answering on **category + reversibility + Orchestrator escape hatch** rather than fragile numeric LLM confidence scores.
@@ -152,7 +152,7 @@ So users working across many parallel projects always answer the highest-impact 
 - **Lightweight checkpoint recording:** Whenever Syre commits an auto-decision (or 90s permission auto-approval) on a git-backed session, `syred` captures the worktree's current state:
   - Record current `HEAD` SHA and, if the worktree is dirty, create a detached snapshot commit/tree ref under a private namespace **`refs/syre/decisions/<question sid>`** (never a real `git tag`, avoiding release-tag and CI pollution).
   - Store `checkpoint_ref` / `checkpoint_sha` on the `questions` row.
-  - Reap private refs automatically when the worktree/ticket closes.
+  - Reap private refs automatically when the worktree/issue closes.
 - **Optional rollback UX:** On any auto-decided item in **Decisions / Actions**, offer:
   - **Override (roll forward)** *(default)* — send correction note.
   - **Revert to checkpoint & re-run** *(secondary escape hatch, shown when checkpoint is reachable and unmerged)* — reset worktree to the pre-decision snapshot and resume the session with the human's answer.
@@ -166,12 +166,12 @@ Rather than building a heavy visual CI DAG graph editor, Track 1 combines **conv
 ### 4.1 Pipeline Rail: Conveyor-Belt View & Pre-Flight Steering
 
 Expand the left rail (**Pipeline**) from active-only rows into two clear bands:
-1. **Running** — live active sessions/tickets (existing project/machine grouping, status, telemetry).
-2. **Up next (Queued / Re-queued)** — linear ordered preview of ready epics/tickets the scheduler will dispatch next, showing predicted placement (`machine · agent · model`).
+1. **Running** — live active sessions/issues (existing project/machine grouping, status, telemetry).
+2. **Up next (Queued / Re-queued)** — linear ordered preview of ready epics/issues the scheduler will dispatch next, showing predicted placement (`machine · agent · model`).
 
 **Inline pre-flight actions on queued items (before scheduler pickup):**
 - **Reorder / Prioritize** (bump to top, move up/down, or pin next).
-- **Hold / Veto** (pause pickup of an epic or ticket without deleting it).
+- **Hold / Veto** (pause pickup of an epic or issue without deleting it).
 - **Attach pre-flight steering** (structured hints + free-text note compiled into the dispatch packet):
   - Agent / model / effort override (e.g., *"Use Fable 5.2"*, *"Run this task with muse"*)
   - Machine / OS / verification constraint (e.g., *"Build and test on Windows"*, *"Pin to daybreak"*)
@@ -180,12 +180,12 @@ Expand the left rail (**Pipeline**) from active-only rows into two clear bands:
 ### 4.2 The 4 Deterministic Execution Policy Blocks
 
 #### Block A — Scheduling Granularity & Affinity
-- **`dispatch_unit`**: `initiative | epic (default) | ticket`
-  - Controls whether Autopilot prioritizes finishing one epic/initiative cleanly before spreading fleet capacity across unrelated epics, or dispatches highest-priority tickets globally.
-- **Epic locality / affinity**: prefer keeping sibling tickets of an epic on the same machine/checkout to maximize cache & branch-stacking locality, with opt-in fan-out across machines when idle capacity exists.
+- **`dispatch_unit`**: `initiative | epic (default) | issue`
+  - Controls whether Autopilot prioritizes finishing one epic/initiative cleanly before spreading fleet capacity across unrelated epics, or dispatches highest-priority issues globally.
+- **Epic locality / affinity**: prefer keeping sibling issues of an epic on the same machine/checkout to maximize cache & branch-stacking locality, with opt-in fan-out across machines when idle capacity exists.
 
 #### Block B — Agent, Model & Subscription Routing
-Ordered routing rules scoped by **stage/role** (`plan`, `implement`, `verify`, `review`, `orchestrate`) and optional **ticket matchers** (kind, label, size/complexity, project):
+Ordered routing rules scoped by **stage/role** (`plan`, `implement`, `verify`, `review`, `orchestrate`) and optional **issue matchers** (kind, label, size/complexity, project):
 
 - **Pool / ordered waterfall:** e.g. `[(claude-sub-1, opus, high), (codex-sub-1, gpt-5, high), (agy-1, gemini-4-neon, high)]`.
 - **Selection strategy:**
@@ -207,9 +207,9 @@ Extend `internal/controller/retry_policy.go` from hardcoded failure-category act
 
 ---
 
-## 5. Epic & Ticket Breakdown
+## 5. Epic & Issue Breakdown
 
-Tracked under Initiative **`SYR-A5V6S-autopilot-control-plane`**, structured into 4 epics (18 tickets) so each ships standalone value without blocking the next:
+Tracked under Initiative **`SYR-A5V6S-autopilot-control-plane`**, structured into 4 epics (18 issues) so each ships standalone value without blocking the next:
 
 ### Epic 1 (`SYR-MW47H-perm-modes-honest-wait`) — Permission Modes (`Plan/Ask/Auto/Full Access`), Workspace-Root Guard, Auto-Approve & Honest Waiting State
 1. **`SYR-S5PQ5-approval-modes-4tier` — Protocol & Worker Modes:** Restore canonical `plan`, `ask`, `auto` (default), `full-access` in `internal/protocol`, all chat engines (`claude`, `codex`, `grok`, `agy`, `copilot`, `muse`, `mock`), `drivers/approval.go`, and the web approval picker.
@@ -232,8 +232,8 @@ Tracked under Initiative **`SYR-A5V6S-autopilot-control-plane`**, structured int
 5. **`SYR-7RDXB-decision-checkpoints` — Lightweight Decision Checkpoints:** Capture worktree `HEAD` / `refs/syre/decisions/<question sid>` on auto-decision commit in `syred`; store checkpoint metadata on `questions`; add **Revert to checkpoint & re-run** alongside default **Override (roll forward)** in the Decisions/Actions UI. *(blocked by `SYR-QVX9R`, `SYR-R3TZ7`)*
 
 ### Epic 4 (`SYR-WJSFB-track1-pipeline-policy`) — Track 1: Pipeline Conveyor-Belt Steering & Execution Policy
-1. **`SYR-0BC4D-pipeline-up-next-steer` — Pipeline "Up Next" Queue & Pre-Flight Steering:** Surface queued/re-queued epics & tickets below Running in the Pipeline rail with predicted placement, reorder/bump, hold/veto, and inline steering notes/overrides (model, agent, OS/machine, custom note). *(blocked by `SYR-83J35`)*
-2. **`SYR-RMP1P-dispatch-unit-affinity` — Scheduling Granularity & Affinity:** Implement `dispatch_unit` (`initiative | epic | ticket`, default `epic`) and epic machine affinity in `scheduler.go`.
+1. **`SYR-0BC4D-pipeline-up-next-steer` — Pipeline "Up Next" Queue & Pre-Flight Steering:** Surface queued/re-queued epics & issues below Running in the Pipeline rail with predicted placement, reorder/bump, hold/veto, and inline steering notes/overrides (model, agent, OS/machine, custom note). *(blocked by `SYR-83J35`)*
+2. **`SYR-RMP1P-dispatch-unit-affinity` — Scheduling Granularity & Affinity:** Implement `dispatch_unit` (`initiative | epic | issue`, default `epic`) and epic machine affinity in `scheduler.go`.
 3. **`SYR-7PHCM-model-routing-policy` — Declarative Model/Subscription Routing Policy:** Implement per-stage (`plan`, `implement`, `verify`, `review`, `orchestrate`) routing waterfalls, strategies (`priority_order`, `load_balance_even`, `best_on_machine`), and exhaustion behavior (`fallback_to_next` vs. `wait_for_reset`), wired into `provider_policy.go` and `crossreview.go`. *(blocked by `SYR-RMP1P`)*
 4. **`SYR-8D5WZ-failure-ladder-policy-ui` — Configurable Failure Recovery & Policy UI:** Generalize `retry_policy.go` into configurable recovery ladders (`retry_same`, `switch_model_or_agent`, `migrate_machine`, `escalate_to_decisions`, `give_up`) and build the Fleet/Project Autopilot Policy editor (Track 1 + Track 2 tabs) in Settings with declarative config import/export. *(blocked by `SYR-7PHCM`, `SYR-EVMCR`)*
 

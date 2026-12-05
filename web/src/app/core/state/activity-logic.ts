@@ -1,4 +1,4 @@
-import { displayId } from '../models/ticket-label';
+import { displayId } from '../models/issue-label';
 import {
   ActivityState,
   DEFAULT_WORK_KEY,
@@ -245,11 +245,11 @@ export function extractLastParagraph(text: string | undefined | null, max = 600)
   return out.slice(0, cut).replace(/[\s.,;:-]+$/, '') + '…';
 }
 
-/** A task's short name: its title, else the ticket title, else the prompt's first line. */
+/** A task's short name: its title, else the issue title, else the prompt's first line. */
 export function taskTitle(t: Task): { text: string; source: NarrationSource } {
   if (t.title?.trim()) return { text: firstLine(t.title), source: 'title' };
-  if (t.ticket_title?.trim()) {
-    return { text: t.ticket_id ? `${t.ticket_id} ${firstLine(t.ticket_title)}` : firstLine(t.ticket_title), source: 'ticket' };
+  if (t.issue_title?.trim()) {
+    return { text: t.issue_id ? `${t.issue_id} ${firstLine(t.issue_title)}` : firstLine(t.issue_title), source: 'issue' };
   }
   const p = firstLine(t.prompt);
   if (p) return { text: p, source: 'prompt' };
@@ -504,8 +504,8 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
       nowSource: now.source,
       nowTitle: nowTitle(a),
       settlement: a.settlement || (t.summary ? extractLastParagraph(t.summary) : undefined),
-      ticketId: t.ticket_id || undefined,
-      ticketTitle: t.ticket_title || undefined,
+      issueId: t.issue_id || undefined,
+      issueTitle: t.issue_title || undefined,
       activity: a,
       bucket: bucketOf(a, t.status),
       observed,
@@ -578,8 +578,8 @@ export function headlineFor(project: Project | null, items: WorkItem[], counts: 
   if (project?.headline?.trim()) return { text: firstLine(project.headline, 140), source: 'orchestrator' };
   const lead = items.find((i) => i.bucket === 'awaiting_decision') ?? items.find((i) => i.bucket === 'running');
   if (lead) {
-    const src: NarrationSource = lead.ticketTitle ? 'ticket' : 'title';
-    const what = lead.ticketTitle ? `${lead.ticketId ? lead.ticketId + ' ' : ''}${lead.ticketTitle}` : lead.title;
+    const src: NarrationSource = lead.issueTitle ? 'issue' : 'title';
+    const what = lead.issueTitle ? `${lead.issueId ? lead.issueId + ' ' : ''}${lead.issueTitle}` : lead.title;
     return { text: firstLine(lead.bucket === 'awaiting_decision' ? `Decisions: ${what}` : `Working on ${what}`, 140), source: src };
   }
   const parts: string[] = [];

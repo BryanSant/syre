@@ -12,7 +12,7 @@ import (
 func TestSetPolicyKeys(t *testing.T) {
 	var p protocol.MachinePolicy
 	for _, kv := range []string{
-		"role=interactive", "max_sessions=2", "reserve_cpu=4", "reserve_ram_mb=8192", "allowed_work=chat, ticket",
+		"role=interactive", "max_sessions=2", "reserve_cpu=4", "reserve_ram_mb=8192", "allowed_work=chat, issue",
 		"quiet_hours=22:00-07:00@Mon,tue; 12:00-13:00", "time_zone=America/Denver",
 	} {
 		if err := setPolicyKey(&p, kv); err != nil {
@@ -23,7 +23,7 @@ func TestSetPolicyKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.Role != "interactive" || p.MaxSessions != 2 || p.ReserveCPU != 4 || p.ReserveRAMMB != 8192 ||
-		strings.Join(p.AllowedWork, ",") != "chat,ticket" || len(p.QuietHours) != 2 ||
+		strings.Join(p.AllowedWork, ",") != "chat,issue" || len(p.QuietHours) != 2 ||
 		strings.Join(p.QuietHours[0].Days, ",") != "mon,tue" || p.QuietHours[1].Start != "12:00" {
 		t.Fatalf("policy = %+v", p)
 	}

@@ -10,16 +10,16 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func readyTicket(t *testing.T, st store.Store, proj store.Project, repo store.Repo, title, agent string) store.Ticket {
+func readyIssue(t *testing.T, st store.Store, proj store.Project, repo store.Repo, title, agent string) store.Issue {
 	t.Helper()
-	tk, err := st.CreateTicket(context.Background(), store.Ticket{
-		ProjectID: proj.ID, Kind: store.TicketKindFeature, Title: title,
-		Status: store.TicketStatusReady, Hints: store.TicketHints{Agent: agent},
+	tk, err := st.CreateIssue(context.Background(), store.Issue{
+		ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: title,
+		Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: agent},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.PutTicketRepoBinding(context.Background(), store.TicketRepoBinding{TicketID: tk.ID, RepoID: repo.ID}); err != nil {
+	if err := st.PutIssueRepoBinding(context.Background(), store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
 		t.Fatal(err)
 	}
 	return tk
@@ -51,12 +51,12 @@ func providerDirectives(t *testing.T, st store.Store) []store.Directive {
 	return list
 }
 
-func TestTicketFallbackSubstitution(t *testing.T) {
+func TestIssueFallbackSubstitution(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
-	tk := readyTicket(t, th.st, proj, repo, "Rotate tokens", "codex")
+	tk := readyIssue(t, th.st, proj, repo, "Rotate tokens", "codex")
 	until := time.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
 	mustDirective(t, th.h, DirectiveInput{
 		Kind: store.DirectiveProviderDisable, Target: "codex", Until: &until,
@@ -64,10 +64,10 @@ func TestTicketFallbackSubstitution(t *testing.T) {
 	})
 	info := testWorkerInfo("w-1", "box-1")
 	info.Agents = []string{"codex", "claude"}
+	th.markChatCapable(t, "claude", "codex") // before it connects: the pass at connect places the issue once
 	fw := th.connectWorker(t, info, nil, "w-1")
-	th.markChatCapable(t, "claude", "codex")
 	open, err := protocol.DecodePayload[protocol.AgentChatOpen](fw.expect(protocol.MsgAgentChatOpen, 3*time.Second))
-	if err != nil || open.TicketSID != tk.SID || open.Agent != "claude" {
+	if err != nil || open.IssueSID != tk.SID || open.Agent != "claude" {
 		t.Fatalf("fallback dispatch: %+v %v", open, err)
 	}
 	atts, err := th.st.ListAttempts(ctx, tk.ID, "")
@@ -80,12 +80,12 @@ func TestTicketFallbackSubstitution(t *testing.T) {
 	}
 }
 
-func TestPinnedTicketWaitsAndPulse(t *testing.T) {
+func TestPinnedIssueWaitsAndPulse(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
-	tk := readyTicket(t, th.st, proj, repo, "Stay put", "codex")
+	tk := readyIssue(t, th.st, proj, repo, "Stay put", "codex")
 	until := time.Now().Add(2 * time.Hour).In(time.Local).Truncate(time.Minute)
 	mustDirective(t, th.h, DirectiveInput{
 		Kind: store.DirectiveProviderDisable, Target: "codex", Until: &until,
@@ -94,10 +94,10 @@ func TestPinnedTicketWaitsAndPulse(t *testing.T) {
 	info.Agents = []string{"codex", "claude"}
 	fw := th.connectWorker(t, info, nil, "w-1")
 	if got := fw.drain(protocol.MsgAgentChatOpen, 400*time.Millisecond); len(got) != 0 {
-		t.Fatal("pinned ticket dispatched while codex was disabled")
+		t.Fatal("pinned issue dispatched while codex was disabled")
 	}
-	if cur, _ := th.st.GetTicket(ctx, tk.ID); cur.Status != store.TicketStatusReady || cur.Lease != nil {
-		t.Fatalf("pinned ticket: %+v", cur)
+	if cur, _ := th.st.GetIssue(ctx, tk.ID); cur.Status != store.IssueStatusReady || cur.Lease != nil {
+		t.Fatalf("pinned issue: %+v", cur)
 	}
 	pulse := th.h.buildBoardPulse(ctx, nil)
 	want := "waiting: codex disabled until " + until.Format("15:04")
@@ -108,7 +108,7 @@ func TestPinnedTicketWaitsAndPulse(t *testing.T) {
 	// A fallback the worker does not have is the same as no fallback.
 	th2 := newTestHub(t)
 	proj2, repo2 := createProjectAndRepo(t, th2.st, "Billing", true, false)
-	tk2 := readyTicket(t, th2.st, proj2, repo2, "No grok", "codex")
+	tk2 := readyIssue(t, th2.st, proj2, repo2, "No grok", "codex")
 	mustDirective(t, th2.h, DirectiveInput{
 		Kind: store.DirectiveProviderDisable, Target: "codex", Until: &until,
 		Params: store.DirectiveParams{Fallback: "grok"},
@@ -119,8 +119,8 @@ func TestPinnedTicketWaitsAndPulse(t *testing.T) {
 	if got := fw2.drain(protocol.MsgAgentChatOpen, 400*time.Millisecond); len(got) != 0 {
 		t.Fatal("unusable fallback still dispatched")
 	}
-	if cur, _ := th2.st.GetTicket(ctx, tk2.ID); cur.Status != store.TicketStatusReady {
-		t.Fatalf("unusable fallback ticket: %+v", cur)
+	if cur, _ := th2.st.GetIssue(ctx, tk2.ID); cur.Status != store.IssueStatusReady {
+		t.Fatalf("unusable fallback issue: %+v", cur)
 	}
 }
 
@@ -195,15 +195,15 @@ func TestAutoPlacementSkipsUsageHeldAgent(t *testing.T) {
 		list := providerDirectives(t, th.st)
 		return len(list) == 1 && list[0].Target == "cl1" && list[0].Provenance == store.ProvenanceSystem
 	})
-	tk := readyTicket(t, th.st, proj, repo, "Any healthy agent", "")
+	tk := readyIssue(t, th.st, proj, repo, "Any healthy agent", "")
 	th.h.SchedulePending(ctx)
 	open, err := protocol.DecodePayload[protocol.AgentChatOpen](fw.expect(protocol.MsgAgentChatOpen, 3*time.Second))
-	if err != nil || open.TicketSID != tk.SID || open.Agent != "codex" {
+	if err != nil || open.IssueSID != tk.SID || open.Agent != "codex" {
 		t.Fatalf("auto placement: %+v %v", open, err)
 	}
 }
 
-func TestPinnedTicketWaitsOnUsageWindow(t *testing.T) {
+func TestPinnedIssueWaitsOnUsageWindow(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
@@ -221,13 +221,13 @@ func TestPinnedTicketWaitsOnUsageWindow(t *testing.T) {
 		list := providerDirectives(t, th.st)
 		return len(list) == 1 && list[0].Target == "cx1" && list[0].Provenance == store.ProvenanceSystem
 	})
-	tk := readyTicket(t, th.st, proj, repo, "Stay on codex", "codex")
+	tk := readyIssue(t, th.st, proj, repo, "Stay on codex", "codex")
 	th.h.SchedulePending(ctx)
 	if got := fw.drain(protocol.MsgAgentChatOpen, 400*time.Millisecond); len(got) != 0 {
-		t.Fatal("pinned ticket dispatched while its only account was usage-disabled")
+		t.Fatal("pinned issue dispatched while its only account was usage-disabled")
 	}
-	if cur, _ := th.st.GetTicket(ctx, tk.ID); cur.Status != store.TicketStatusReady || cur.Lease != nil {
-		t.Fatalf("pinned ticket: %+v", cur)
+	if cur, _ := th.st.GetIssue(ctx, tk.ID); cur.Status != store.IssueStatusReady || cur.Lease != nil {
+		t.Fatalf("pinned issue: %+v", cur)
 	}
 	pulse := th.h.buildBoardPulse(ctx, nil)
 	want := "waiting: codex disabled until " + resets.Format("15:04")

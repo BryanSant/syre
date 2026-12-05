@@ -24,7 +24,7 @@ func scanExternalRefs(rows *sql.Rows) ([]store.ExternalRef, error) {
 	for rows.Next() {
 		var r store.ExternalRef
 		var synced string
-		if err := rows.Scan(&r.TicketID, &r.Tracker, &r.ExternalID, &r.URL, &r.Version, &synced); err != nil {
+		if err := rows.Scan(&r.IssueID, &r.Tracker, &r.ExternalID, &r.URL, &r.Version, &synced); err != nil {
 			return nil, err
 		}
 		if synced != "" {
@@ -35,16 +35,16 @@ func scanExternalRefs(rows *sql.Rows) ([]store.ExternalRef, error) {
 	return out, rows.Err()
 }
 
-func (s *SQLiteStore) TicketByExternalRef(ctx context.Context, tracker, externalID string) (store.Ticket, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+ticketColumns+` FROM tickets WHERE id = (
-		SELECT ticket_id FROM external_refs WHERE tracker = ? AND external_id = ? LIMIT 1)`,
+func (s *SQLiteStore) IssueByExternalRef(ctx context.Context, tracker, externalID string) (store.Issue, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+issueColumns+` FROM issues WHERE id = (
+		SELECT issue_id FROM external_refs WHERE tracker = ? AND external_id = ? LIMIT 1)`,
 		strings.TrimSpace(tracker), strings.TrimSpace(externalID))
-	return scanTicket(row)
+	return scanIssue(row)
 }
 
 func (s *SQLiteStore) ListExternalRefsByTracker(ctx context.Context, tracker string) ([]store.ExternalRef, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT ticket_id, tracker, external_id, url, version, synced_at
+		SELECT issue_id, tracker, external_id, url, version, synced_at
 		FROM external_refs WHERE tracker = ? ORDER BY external_id ASC`, strings.TrimSpace(tracker))
 	if err != nil {
 		return nil, err

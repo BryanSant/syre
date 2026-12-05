@@ -44,8 +44,8 @@ func TestNewFormatAndParse(t *testing.T) {
 			t.Errorf("Parse(%q) accepted", bad)
 		}
 	}
-	if got, sfx, ok := Parse("i7qk3m"); !ok || got != Ticket || sfx != "7qk3m" {
-		t.Fatalf("Parse(i7qk3m) = %v %q %v, want Ticket 7qk3m true", got, sfx, ok)
+	if got, sfx, ok := Parse("i7qk3m"); !ok || got != Issue || sfx != "7qk3m" {
+		t.Fatalf("Parse(i7qk3m) = %v %q %v, want Issue 7qk3m true", got, sfx, ok)
 	}
 	if !Valid(Project, DefaultProjectSID) || DefaultProjectSID != "p00000" {
 		t.Fatalf("default project sid invalid: %s", DefaultProjectSID)

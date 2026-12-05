@@ -11,7 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func TestTicketApprovalModeSelectionAndSandboxCap(t *testing.T) {
+func TestIssueApprovalModeSelectionAndSandboxCap(t *testing.T) {
 	t.Parallel()
 	canonicalModes := []protocol.AgentApprovalMode{
 		{ID: protocol.ApprovalModeAuto, Risk: 3},
@@ -50,14 +50,14 @@ func TestTicketApprovalModeSelectionAndSandboxCap(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := ticketApprovalMode(tc.agent, tc.sandboxed, tc.acct); got != tc.want {
-				t.Fatalf("ticketApprovalMode(%q, sandboxed=%v) = %q, want %q", tc.agent, tc.sandboxed, got, tc.want)
+			if got := issueApprovalMode(tc.agent, tc.sandboxed, tc.acct); got != tc.want {
+				t.Fatalf("issueApprovalMode(%q, sandboxed=%v) = %q, want %q", tc.agent, tc.sandboxed, got, tc.want)
 			}
 		})
 	}
 }
 
-func TestBuildChatOpenTicketApprovalAndProjectOverride(t *testing.T) {
+func TestBuildChatOpenIssueApprovalAndProjectOverride(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
@@ -97,27 +97,27 @@ func TestBuildChatOpenTicketApprovalAndProjectOverride(t *testing.T) {
 		}
 	}
 
-	tkAuto, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: autoProj.ID, Kind: store.TicketKindFeature, Title: "Auto ticket", Status: store.TicketStatusReady})
+	tkAuto, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: autoProj.ID, Kind: store.IssueKindFeature, Title: "Auto issue", Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tkAsk, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: askProj.ID, Kind: store.TicketKindFeature, Title: "Ask ticket", Status: store.TicketStatusReady})
+	tkAsk, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: askProj.ID, Kind: store.IssueKindFeature, Title: "Ask issue", Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tkAskOverride, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tkAskOverride, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: askProj.ID,
-		Kind:      store.TicketKindFeature,
-		Title:     "Ask project but autonomous ticket",
-		Status:    store.TicketStatusReady,
+		Kind:      store.IssueKindFeature,
+		Title:     "Ask project but autonomous issue",
+		Status:    store.IssueStatusReady,
 		Autonomy:  store.AutonomyPolicy{ApprovalMode: store.AutonomyApprovalAutonomous},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Non-sandboxed claude ticket chat -> acceptEdits + AutoApproveWorkdir (commands still reach the workdir guard).
-	sessFull := store.ChatSession{ID: "c-full", Backend: store.ChatBackendAgent, WorkerID: "w-full", Agent: "claude", ApprovalMode: "default", TicketID: tkAuto.ID}
+	// Non-sandboxed claude issue chat -> acceptEdits + AutoApproveWorkdir (commands still reach the workdir guard).
+	sessFull := store.ChatSession{ID: "c-full", Backend: store.ChatBackendAgent, WorkerID: "w-full", Agent: "claude", ApprovalMode: "default", IssueID: tkAuto.ID}
 	if err := cs.st.CreateChatSession(ctx, sessFull); err != nil {
 		t.Fatal(err)
 	}
@@ -126,11 +126,11 @@ func TestBuildChatOpenTicketApprovalAndProjectOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	if openFull.ApprovalMode != "default" || !openFull.AutoApproveWorkdir {
-		t.Fatalf("non-sandboxed claude ticket open = (mode=%q, auto=%v), want (default, true): the fixture account offers only default and plan", openFull.ApprovalMode, openFull.AutoApproveWorkdir)
+		t.Fatalf("non-sandboxed claude issue open = (mode=%q, auto=%v), want (default, true): the fixture account offers only default and plan", openFull.ApprovalMode, openFull.AutoApproveWorkdir)
 	}
 
-	// Sandboxed claude ticket chat -> acceptEdits (respects sandbox cap) + AutoApproveWorkdir.
-	sessSand := store.ChatSession{ID: "c-sand", Backend: store.ChatBackendAgent, WorkerID: "w-sand", Agent: "claude", ApprovalMode: "default", TicketID: tkAuto.ID}
+	// Sandboxed claude issue chat -> acceptEdits (respects sandbox cap) + AutoApproveWorkdir.
+	sessSand := store.ChatSession{ID: "c-sand", Backend: store.ChatBackendAgent, WorkerID: "w-sand", Agent: "claude", ApprovalMode: "default", IssueID: tkAuto.ID}
 	if err := cs.st.CreateChatSession(ctx, sessSand); err != nil {
 		t.Fatal(err)
 	}
@@ -139,11 +139,11 @@ func TestBuildChatOpenTicketApprovalAndProjectOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	if openSand.ApprovalMode != "default" || !openSand.AutoApproveWorkdir {
-		t.Fatalf("sandboxed claude ticket open = (mode=%q, auto=%v), want (default, true): the fixture account offers only default and plan", openSand.ApprovalMode, openSand.AutoApproveWorkdir)
+		t.Fatalf("sandboxed claude issue open = (mode=%q, auto=%v), want (default, true): the fixture account offers only default and plan", openSand.ApprovalMode, openSand.AutoApproveWorkdir)
 	}
 
 	// Project override approval_mode=ask keeps today's behaviour (default, AutoApproveWorkdir=false).
-	sessAsk := store.ChatSession{ID: "c-ask", Backend: store.ChatBackendAgent, WorkerID: "w-full", Agent: "claude", ApprovalMode: "default", TicketID: tkAsk.ID}
+	sessAsk := store.ChatSession{ID: "c-ask", Backend: store.ChatBackendAgent, WorkerID: "w-full", Agent: "claude", ApprovalMode: "default", IssueID: tkAsk.ID}
 	if err := cs.st.CreateChatSession(ctx, sessAsk); err != nil {
 		t.Fatal(err)
 	}
@@ -152,11 +152,11 @@ func TestBuildChatOpenTicketApprovalAndProjectOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	if openAsk.ApprovalMode != "default" || openAsk.AutoApproveWorkdir {
-		t.Fatalf("ask project ticket open = (mode=%q, auto=%v), want (default, false)", openAsk.ApprovalMode, openAsk.AutoApproveWorkdir)
+		t.Fatalf("ask project issue open = (mode=%q, auto=%v), want (default, false)", openAsk.ApprovalMode, openAsk.AutoApproveWorkdir)
 	}
 
-	// Per-ticket override back to autonomous beats project ask.
-	sessOverride := store.ChatSession{ID: "c-ov", Backend: store.ChatBackendAgent, WorkerID: "w-full", Agent: "claude", ApprovalMode: "default", TicketID: tkAskOverride.ID}
+	// Per-issue override back to autonomous beats project ask.
+	sessOverride := store.ChatSession{ID: "c-ov", Backend: store.ChatBackendAgent, WorkerID: "w-full", Agent: "claude", ApprovalMode: "default", IssueID: tkAskOverride.ID}
 	if err := cs.st.CreateChatSession(ctx, sessOverride); err != nil {
 		t.Fatal(err)
 	}
@@ -165,11 +165,11 @@ func TestBuildChatOpenTicketApprovalAndProjectOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 	if openOv.ApprovalMode != "default" || !openOv.AutoApproveWorkdir {
-		t.Fatalf("ticket override open = (mode=%q, auto=%v), want (default, true): the fixture account offers only default and plan", openOv.ApprovalMode, openOv.AutoApproveWorkdir)
+		t.Fatalf("issue override open = (mode=%q, auto=%v), want (default, true): the fixture account offers only default and plan", openOv.ApprovalMode, openOv.AutoApproveWorkdir)
 	}
 }
 
-func TestTicketMockPermissionAutonomousVsAskEndToEnd(t *testing.T) {
+func TestIssueMockPermissionAutonomousVsAskEndToEnd(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX git repo fixtures")
@@ -182,7 +182,7 @@ func TestTicketMockPermissionAutonomousVsAskEndToEnd(t *testing.T) {
 	repoOrigin := filepath.Join(t.TempDir(), "app-origin")
 	initTestGitRepo(t, repoOrigin, "main")
 
-	_, stop := startTicketTestDaemon(t, cs, workdirRoot)
+	_, stop := startIssueTestDaemon(t, cs, workdirRoot)
 	defer stop()
 
 	// 1. Default (autonomous) project: mock agent requests permission for an in-workdir command
@@ -217,62 +217,62 @@ func TestTicketMockPermissionAutonomousVsAskEndToEnd(t *testing.T) {
 	autoRepos, _ := cs.st.ListRepos(ctx, autoProj.ID)
 	askRepos, _ := cs.st.ListRepos(ctx, askProj.ID)
 
-	tkAuto, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tkAuto, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: autoProj.ID,
-		Kind:      store.TicketKindChore,
+		Kind:      store.IssueKindChore,
 		Title:     "Clean build with permission",
-		Status:    store.TicketStatusReady,
-		Hints:     store.TicketHints{Agent: "mock"},
+		Status:    store.IssueStatusReady,
+		Hints:     store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{
-		TicketID: tkAuto.ID, RepoID: autoRepos[0].ID, BaseBranch: "main", TargetBranch: "feat/auto-perm",
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{
+		IssueID: tkAuto.ID, RepoID: autoRepos[0].ID, BaseBranch: "main", TargetBranch: "feat/auto-perm",
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	cs.h.SchedulePending(ctx)
 
-	waitFor(t, 15*time.Second, "autonomous ticket with in-workdir permission reaches review", func() bool {
-		cur, err := cs.st.GetTicket(ctx, tkAuto.ID)
-		return err == nil && cur.Status == store.TicketStatusReview
+	waitFor(t, 15*time.Second, "autonomous issue with in-workdir permission reaches review", func() bool {
+		cur, err := cs.st.GetIssue(ctx, tkAuto.ID)
+		return err == nil && cur.Status == store.IssueStatusReview
 	})
 
-	// Verify no elicitation / awaiting_decision occurred on the autonomous ticket's chat.
-	autoChats, _ := cs.st.ListChatSessionsByTicket(ctx, tkAuto.ID)
+	// Verify no elicitation / awaiting_decision occurred on the autonomous issue's chat.
+	autoChats, _ := cs.st.ListChatSessionsByIssue(ctx, tkAuto.ID)
 	if len(autoChats) != 1 {
 		t.Fatalf("expected 1 chat session for tkAuto, got %d", len(autoChats))
 	}
 	autoEvs, _ := cs.st.ListChatEvents(ctx, autoChats[0].ID, 0, 500)
 	for _, ev := range autoEvs {
 		if ev.Kind == protocol.EventElicitation {
-			t.Fatalf("unexpected elicitation on autonomous in-workdir ticket chat: %s", ev.JSON)
+			t.Fatalf("unexpected elicitation on autonomous in-workdir issue chat: %s", ev.JSON)
 		}
 	}
 
 	// 2. Ask project: same in-workdir permission keyword pauses in awaiting_decision.
-	tkAsk, err := cs.st.CreateTicket(ctx, store.Ticket{
+	tkAsk, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: askProj.ID,
-		Kind:      store.TicketKindChore,
+		Kind:      store.IssueKindChore,
 		Title:     "Clean build with permission",
-		Status:    store.TicketStatusReady,
-		Hints:     store.TicketHints{Agent: "mock"},
+		Status:    store.IssueStatusReady,
+		Hints:     store.IssueHints{Agent: "mock"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{
-		TicketID: tkAsk.ID, RepoID: askRepos[0].ID, BaseBranch: "main", TargetBranch: "feat/ask-perm",
+	if err := cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{
+		IssueID: tkAsk.ID, RepoID: askRepos[0].ID, BaseBranch: "main", TargetBranch: "feat/ask-perm",
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	cs.h.SchedulePending(ctx)
 
-	waitFor(t, 15*time.Second, "ask-mode ticket pauses in awaiting_decision", func() bool {
-		cur, err := cs.st.GetTicket(ctx, tkAsk.ID)
-		return err == nil && cur.Status == store.TicketStatusAwaitingDecision
+	waitFor(t, 15*time.Second, "ask-mode issue pauses in awaiting_decision", func() bool {
+		cur, err := cs.st.GetIssue(ctx, tkAsk.ID)
+		return err == nil && cur.Status == store.IssueStatusAwaitingDecision
 	})
 }

@@ -41,9 +41,9 @@ const (
 	// Review & delivery (SYR-H50YW).
 	AuditTaskReview  = "task.review"
 	AuditTaskDeliver = "task.deliver"
-	// Ticket lease interventions (SYR-DXMYY).
-	AuditTicketRequeue = "ticket.requeue"
-	AuditTicketCancel  = "ticket.cancel"
+	// Issue lease interventions (SYR-DXMYY).
+	AuditIssueRequeue = "issue.requeue"
+	AuditIssueCancel  = "issue.cancel"
 	// Autopilot Play/Pause (SYR-08DMH).
 	AuditAutopilotPlay   = "autopilot.play"
 	AuditAutopilotPause  = "autopilot.pause"

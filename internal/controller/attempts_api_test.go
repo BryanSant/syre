@@ -17,7 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/store/sqlite"
 )
 
-func TestListTicketAttemptsREST(t *testing.T) {
+func TestListIssueAttemptsREST(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	st, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "attempts.db"))
@@ -38,21 +38,21 @@ func TestListTicketAttemptsREST(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	tk, err := st.CreateTicket(ctx, store.Ticket{Title: "Attempts", ProjectID: store.DefaultProjectID, Status: store.TicketStatusReady})
+	tk, err := st.CreateIssue(ctx, store.Issue{Title: "Attempts", ProjectID: store.DefaultProjectID, Status: store.IssueStatusReady})
 	if err != nil {
 		t.Fatal(err)
 	}
 	taskID := ids.UUID()
 	if err := st.CreateTask(ctx, store.Task{
 		ID: taskID, WorkerID: workerID, Agent: "claude", Model: "opus",
-		Workdir: "/work", Prompt: "go", Status: protocol.TaskStatusCompleted, TicketID: tk.ID,
+		Workdir: "/work", Prompt: "go", Status: protocol.TaskStatusCompleted, IssueID: tk.ID,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
 	dur := int64(42)
 	if _, err := st.UpsertAttempt(ctx, store.Attempt{
-		TicketID: tk.ID, TaskID: taskID, Attempt: 1, WorkerID: workerID,
+		IssueID: tk.ID, TaskID: taskID, Attempt: 1, WorkerID: workerID,
 		Agent: "claude", Model: "opus", Status: store.AttemptFailed,
 		FailureCategory: protocol.ErrKindVerify, DurationS: &dur,
 		VerifyCmd: "go test", VerifyExit: intPtr(1), VerifyFailed: intPtr(2),
@@ -61,14 +61,14 @@ func TestListTicketAttemptsREST(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := st.UpsertAttempt(ctx, store.Attempt{
-		TicketID: tk.ID, TaskID: taskID, Attempt: 2, WorkerID: workerID,
+		IssueID: tk.ID, TaskID: taskID, Attempt: 2, WorkerID: workerID,
 		Agent: "claude", Model: "opus", Status: store.AttemptReview,
 		DurationS: &dur, VerifyExit: intPtr(0), EndedAt: &now,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	resp, err := http.Get(ts.URL + "/api/tickets/" + tk.ID + "/attempts")
+	resp, err := http.Get(ts.URL + "/api/issues/" + tk.ID + "/attempts")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,13 +92,13 @@ func TestListTicketAttemptsREST(t *testing.T) {
 		t.Fatalf("attempts: %+v", body.Attempts)
 	}
 
-	miss, err := http.Get(ts.URL + "/api/tickets/" + ids.UUID() + "/attempts")
+	miss, err := http.Get(ts.URL + "/api/issues/" + ids.UUID() + "/attempts")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer miss.Body.Close()
 	if miss.StatusCode != http.StatusNotFound {
-		t.Fatalf("missing ticket status %d", miss.StatusCode)
+		t.Fatalf("missing issue status %d", miss.StatusCode)
 	}
 
 	res, err := srv.service.Inspect(ctx, InspectRequest{Target: tk.ID, Kind: protocol.InspectKindDigest})

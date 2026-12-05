@@ -124,8 +124,8 @@ func TestOrchestratorChatDispatchAdHocRepoWorktreeSummaryAttemptAndPulse(t *test
 
 	disp := r.dispatch(t, WorkItemInput{Project: r.project.SID, Repo: r.repo.SID, Title: "fix the build", Agent: "claude", Prompt: "fix the build"})
 	open := r.expectOpen(t, disp.ChatID)
-	if open.TicketSID != "" {
-		t.Fatalf("ad-hoc chat must not open as a ticket chat, got ticket_sid %q", open.TicketSID)
+	if open.IssueSID != "" {
+		t.Fatalf("ad-hoc chat must not open as an issue chat, got issue_sid %q", open.IssueSID)
 	}
 	if len(open.Bindings) != 1 || open.Bindings[0].RepoName != "api" || open.Bindings[0].BaseBranch != "main" ||
 		open.Bindings[0].TargetBranch != "syre/"+disp.TaskSID || open.Bindings[0].RemoteURL != r.repo.RemoteURL {
@@ -178,44 +178,44 @@ func TestOrchestratorChatDispatchAdHocRepoWorktreeSummaryAttemptAndPulse(t *test
 	}
 }
 
-// A chat-mode dispatch for a ticket moves the ticket to running at dispatch and to
-// review when the turn ends, with one ticket pulse and no duplicate task pulse.
-func TestOrchestratorChatDispatchTicketRunsAndReviewsWithOnePulse(t *testing.T) {
+// A chat-mode dispatch for an issue moves the issue to running at dispatch and to
+// review when the turn ends, with one issue pulse and no duplicate task pulse.
+func TestOrchestratorChatDispatchIssueRunsAndReviewsWithOnePulse(t *testing.T) {
 	t.Parallel()
 	r := newChatDispatchRig(t)
 	ctx := context.Background()
 
-	tk, err := r.cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: r.project.ID, Kind: store.TicketKindFeature, Title: "Add the widget", Status: store.TicketStatusReady,
+	tk, err := r.cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: r.project.ID, Kind: store.IssueKindFeature, Title: "Add the widget", Status: store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.cs.st.PutTicketRepoBinding(ctx, store.TicketRepoBinding{TicketID: tk.ID, RepoID: r.repo.ID}); err != nil {
+	if err := r.cs.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: r.repo.ID}); err != nil {
 		t.Fatal(err)
 	}
 
 	disp := r.dispatch(t, WorkItemInput{ID: tk.SID, Agent: "claude", Prompt: "add the widget"})
-	if got, _ := r.cs.st.GetTicket(ctx, tk.ID); got.Status != store.TicketStatusRunning {
-		t.Fatalf("ticket status after dispatch = %q, want running", got.Status)
+	if got, _ := r.cs.st.GetIssue(ctx, tk.ID); got.Status != store.IssueStatusRunning {
+		t.Fatalf("issue status after dispatch = %q, want running", got.Status)
 	}
 	open := r.expectOpen(t, disp.ChatID)
-	if open.TicketSID != tk.SID || len(open.Bindings) != 1 {
-		t.Fatalf("ticket chat open = ticket %q bindings %+v, want %s with its one binding", open.TicketSID, open.Bindings, tk.SID)
+	if open.IssueSID != tk.SID || len(open.Bindings) != 1 {
+		t.Fatalf("issue chat open = issue %q bindings %+v, want %s with its one binding", open.IssueSID, open.Bindings, tk.SID)
 	}
 	p := r.expectPrompt(t, disp.ChatID)
 	r.endTurn(t, disp.ChatID, p.TurnID, "Added the widget.")
 
-	waitFor(t, 3*time.Second, "ticket review", func() bool {
-		got, _ := r.cs.st.GetTicket(ctx, tk.ID)
-		return got.Status == store.TicketStatusReview
+	waitFor(t, 3*time.Second, "issue review", func() bool {
+		got, _ := r.cs.st.GetIssue(ctx, tk.ID)
+		return got.Status == store.IssueStatusReview
 	})
 	pulse := r.expectPrompt(t, r.orch.ID)
 	if !strings.Contains(pulse.Text, tk.SID+" → review") {
 		t.Fatalf("expected a pulse with %s → review, got:\n%s", tk.SID, pulse.Text)
 	}
 	if strings.Contains(pulse.Text, disp.TaskSID+" → completed") {
-		t.Fatalf("expected no duplicate task pulse after the ticket pulsed:\n%s", pulse.Text)
+		t.Fatalf("expected no duplicate task pulse after the issue pulsed:\n%s", pulse.Text)
 	}
 	r.endTurn(t, r.orch.ID, pulse.TurnID, "")
 	if extra := r.w.drain(protocol.MsgAgentChatPrompt, 300*time.Millisecond); len(extra) != 0 {
@@ -224,7 +224,7 @@ func TestOrchestratorChatDispatchTicketRunsAndReviewsWithOnePulse(t *testing.T) 
 }
 
 // A task whose parent chat is its own session (an Autopilot run) leaves pulsing to its
-// ticket: the task transition itself raises nothing.
+// issue: the task transition itself raises nothing.
 func TestPulseTaskTransitionSkipsOwnSessionRuns(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
@@ -263,9 +263,9 @@ func TestPulseTaskTransitionSkipsOwnSessionRuns(t *testing.T) {
 	}
 }
 
-// manage_work create/update refuses repo (tickets bind repos through repos) instead of
-// leaving the ticket unbound.
-func TestManageWorkTicketRejectsRepoField(t *testing.T) {
+// manage_work create/update refuses repo (issues bind repos through repos) instead of
+// leaving the issue unbound.
+func TestManageWorkIssueRejectsRepoField(t *testing.T) {
 	t.Parallel()
 	r := newChatServer(t)
 	ctx := context.Background()
@@ -276,13 +276,13 @@ func TestManageWorkTicketRejectsRepoField(t *testing.T) {
 	proj := projs[len(projs)-1]
 	for _, action := range []string{"create", "update"} {
 		_, err := r.svc.ManageWork(orchestratorCtx(""), ManageWorkInput{Action: action, Items: []WorkItemInput{{
-			ID: "ticket-none", Project: proj.SID, Title: "x", Repo: "api",
+			ID: "issue-none", Project: proj.SID, Title: "x", Repo: "api",
 		}}})
 		if err == nil || !errors.Is(err, store.ErrInvalidWork) || !strings.Contains(err.Error(), "repos") {
 			t.Fatalf("%s with repo: err = %v, want an invalid-work error naming repos", action, err)
 		}
 	}
-	if tks, _ := r.st.ListTickets(ctx, store.TicketFilter{ProjectID: proj.ID}); len(tks) != 0 {
-		t.Fatalf("expected no ticket created, got %d", len(tks))
+	if tks, _ := r.st.ListIssues(ctx, store.IssueFilter{ProjectID: proj.ID}); len(tks) != 0 {
+		t.Fatalf("expected no issue created, got %d", len(tks))
 	}
 }

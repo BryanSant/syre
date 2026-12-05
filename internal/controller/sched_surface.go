@@ -29,10 +29,10 @@ import (
 //	request_override    request_override (break glass; the user approves)
 //
 // Each has a REST twin with the same answer: POST /api/placement/explain,
-// GET /api/tickets/{id}/inspect?kind=placement, GET /api/work-profiles,
-// GET /api/tasks/{id}/attempts (and /api/tickets/{id}/attempts),
+// GET /api/issues/{id}/inspect?kind=placement, GET /api/work-profiles,
+// GET /api/tasks/{id}/attempts (and /api/issues/{id}/attempts),
 // GET /api/placement/rules[?target=], POST /api/tasks/{id}/requeue (and
-// /api/tickets/{id}/requeue), POST /api/tasks/{id}/migrate, POST /api/overrides.
+// /api/issues/{id}/requeue), POST /api/tasks/{id}/migrate, POST /api/overrides.
 // docs/design/autopilot.md ("Scheduling surface") is the reference for the scheduler skill.
 
 // --- manage_work: dispatch / explain ------------------------------------------------------
@@ -59,10 +59,10 @@ func (s *FleetService) dispatchRequestFor(ctx context.Context, projID string, it
 		}
 	}
 	if ref := strings.TrimSpace(item.ID); ref != "" {
-		tkID := resolveRef(ctx, s.store, ids.Ticket, ref)
-		if tk, err := s.store.GetTicket(ctx, tkID); err == nil {
-			req.TicketID = tk.ID
-			req.TicketTitle = oneLine(tk.Title, 160)
+		tkID := resolveRef(ctx, s.store, ids.Issue, ref)
+		if tk, err := s.store.GetIssue(ctx, tkID); err == nil {
+			req.IssueID = tk.ID
+			req.IssueTitle = oneLine(tk.Title, 160)
 			if strings.TrimSpace(item.Project) == "" && tk.ProjectID != "" {
 				req.ProjectID = tk.ProjectID
 			}
@@ -70,7 +70,7 @@ func (s *FleetService) dispatchRequestFor(ctx context.Context, projID string, it
 				req.Title = tk.Title
 			}
 			if strings.TrimSpace(item.Repo) == "" {
-				if bindings, bErr := s.store.ListTicketRepoBindings(ctx, tk.ID); bErr == nil && len(bindings) > 0 {
+				if bindings, bErr := s.store.ListIssueRepoBindings(ctx, tk.ID); bErr == nil && len(bindings) > 0 {
 					req.RepoID = bindings[0].RepoID
 				}
 			}
@@ -110,16 +110,16 @@ var errRequeueRefused = errors.New("requeue refused")
 // the scheduler to place again (manage_work action=requeue on a task, and
 // POST /api/tasks/{id}/requeue): work stranded on a machine that went away. A task its
 // connected machine still runs is refused (stop or migrate it), as is one that ended.
-// A ticket ref requeues the ticket. An automatic caller (the Orchestrator) is refused by a
+// An issue ref requeues the issue. An automatic caller (the Orchestrator) is refused by a
 // hold on the session, as its stop and steer are.
 func (s *FleetService) RequeueTask(ctx context.Context, ref, note string) (any, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return nil, errors.New("id is required for requeue")
 	}
-	tkID := resolveRef(ctx, s.store, ids.Ticket, ref)
-	if _, err := s.store.GetTicket(ctx, tkID); err == nil {
-		updated, err := s.hub.RequeueTicket(ctx, tkID, note)
+	tkID := resolveRef(ctx, s.store, ids.Issue, ref)
+	if _, err := s.store.GetIssue(ctx, tkID); err == nil {
+		updated, err := s.hub.RequeueIssue(ctx, tkID, note)
 		if err != nil {
 			return nil, err
 		}
@@ -182,7 +182,7 @@ type MigrateSummary struct {
 	TaskSID    string `json:"task_sid"`
 	NewTaskID  string `json:"new_task_id,omitempty"`
 	NewTaskSID string `json:"new_task_sid,omitempty"`
-	// NewChatSID is the ticket chat that carries on, for a migrated ticket chat.
+	// NewChatSID is the issue chat that carries on, for a migrated issue chat.
 	NewChatSID string `json:"new_chat_sid,omitempty"`
 	From       string `json:"from"`
 	To         string `json:"to"`
@@ -203,12 +203,12 @@ func (s *FleetService) summarizeMigration(ctx context.Context, r MigrateResult) 
 	}
 }
 
-// migrateItem runs manage_work action=migrate for one item: id (task, or a ticket's
+// migrateItem runs manage_work action=migrate for one item: id (task, or an issue's
 // latest task), machine (where to) and note (why).
 func (s *FleetService) migrateItem(ctx context.Context, item WorkItemInput) (MigrateSummary, error) {
 	ref, to := strings.TrimSpace(item.ID), strings.TrimSpace(item.Machine)
 	if ref == "" {
-		return MigrateSummary{}, errors.New("id (the task or ticket) is required for migrate")
+		return MigrateSummary{}, errors.New("id (the task or issue) is required for migrate")
 	}
 	if to == "" {
 		return MigrateSummary{}, errors.New("machine (where to move it) is required for migrate")
@@ -223,18 +223,18 @@ func (s *FleetService) migrateItem(ctx context.Context, item WorkItemInput) (Mig
 	return s.summarizeMigration(ctx, res), nil
 }
 
-// migrationTask resolves a migrate target: a task, or a ticket (its latest task).
+// migrationTask resolves a migrate target: a task, or an issue (its latest task).
 func (s *FleetService) migrationTask(ctx context.Context, ref string) (store.Task, error) {
 	t, err := s.store.GetTask(ctx, resolveRef(ctx, s.store, ids.Task, ref))
 	if err == nil || !errors.Is(err, store.ErrNotFound) {
 		return t, err
 	}
-	task, ticketID, rErr := s.resolveInspectTarget(ctx, ref)
+	task, issueID, rErr := s.resolveInspectTarget(ctx, ref)
 	if rErr != nil {
 		return store.Task{}, err
 	}
 	if task.ID == "" {
-		return store.Task{}, fmt.Errorf("%w: ticket %s has no run to migrate", errMigrateRefused, ticketID)
+		return store.Task{}, fmt.Errorf("%w: issue %s has no run to migrate", errMigrateRefused, issueID)
 	}
 	return task, nil
 }
@@ -256,36 +256,36 @@ func (h *Hub) migrationHold(ctx context.Context, t store.Task, to string) error 
 
 // --- inspect kind=attempts --------------------------------------------------------------
 
-// AttemptHistory is the attempt lineage of a ticket or task: every attempt of a Syre
-// ticket, or of an ad-hoc task together with the tasks it was migrated from (followed
+// AttemptHistory is the attempt lineage of an issue or task: every attempt of a Syre
+// issue, or of an ad-hoc task together with the tasks it was migrated from (followed
 // through prev_attempt_id), oldest first, with machine names.
 type AttemptHistory struct {
-	TicketID string          `json:"ticket_id,omitempty"`
+	IssueID  string          `json:"issue_id,omitempty"`
 	TaskID   string          `json:"task_id,omitempty"`
 	Attempts []store.Attempt `json:"attempts"`
 }
 
 // errAttemptsTarget is inspect kind=attempts without a target.
-var errAttemptsTarget = &inspectFailure{Status: http.StatusBadRequest, Msg: "target is required: a ticket or task"}
+var errAttemptsTarget = &inspectFailure{Status: http.StatusBadRequest, Msg: "target is required: an issue or task"}
 
 // maxAttemptHops bounds how many migrations back an ad-hoc lineage is followed.
 const maxAttemptHops = 16
 
-// AttemptHistory lists the attempts of target (a ticket or task ref).
+// AttemptHistory lists the attempts of target (an issue or task ref).
 func (s *FleetService) AttemptHistory(ctx context.Context, target string) (AttemptHistory, error) {
 	target = strings.TrimSpace(target)
 	if target == "" {
 		return AttemptHistory{}, errAttemptsTarget
 	}
-	task, ticketID, err := s.resolveInspectTarget(ctx, target)
+	task, issueID, err := s.resolveInspectTarget(ctx, target)
 	if err != nil {
 		return AttemptHistory{}, err
 	}
 	out := AttemptHistory{TaskID: task.ID, Attempts: []store.Attempt{}}
 	var rows []store.Attempt
-	if s.hub.taskIsSyreTicket(ctx, ticketID) {
-		out.TicketID = ticketID
-		rows, err = s.store.ListAttempts(ctx, ticketID, "")
+	if s.hub.taskIsSyreIssue(ctx, issueID) {
+		out.IssueID = issueID
+		rows, err = s.store.ListAttempts(ctx, issueID, "")
 	} else if task.ID != "" {
 		rows, err = s.adHocLineage(ctx, task.ID)
 	}
@@ -327,7 +327,7 @@ func (s *FleetService) adHocLineage(ctx context.Context, taskID string) ([]store
 			break
 		}
 		prev, err := s.store.GetAttempt(ctx, prevID)
-		if err != nil || seen[prev.TaskID] || prev.TicketID != "" {
+		if err != nil || seen[prev.TaskID] || prev.IssueID != "" {
 			break
 		}
 		seen[prev.TaskID] = true
@@ -345,7 +345,7 @@ func (s *FleetService) inspectAttempts(ctx context.Context, req InspectRequest) 
 	if err != nil {
 		return InspectResult{}, err
 	}
-	res := InspectResult{Target: req.Target, Kind: req.Kind, TaskID: h.TaskID, TicketID: h.TicketID}
+	res := InspectResult{Target: req.Target, Kind: req.Kind, TaskID: h.TaskID, IssueID: h.IssueID}
 	text := "No attempts recorded yet."
 	if len(h.Attempts) > 0 {
 		b, err := json.Marshal(h, protocol.JSONOptions)
@@ -359,7 +359,7 @@ func (s *FleetService) inspectAttempts(ctx context.Context, req InspectRequest) 
 }
 
 // handleListTaskAttempts serves GET /api/tasks/{id}/attempts: the same lineage as
-// inspect kind=attempts (a ticket task lists its ticket's attempts).
+// inspect kind=attempts (an issue task lists its issue's attempts).
 func (s *Server) handleListTaskAttempts(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, err := s.store.GetTask(r.Context(), id); err != nil {
@@ -397,7 +397,7 @@ type PlacementRules struct {
 	Rules []PlacementRuleView `json:"rules"`
 }
 
-// PlacementRules lists placement rules. target is a task, ticket or work key (it
+// PlacementRules lists placement rules. target is a task, issue or work key (it
 // contains "/"); "" lists every rule. Rules are read through the store, whoever wrote
 // them (the user, the Orchestrator over REST, or learned from migrations).
 func (s *FleetService) PlacementRules(ctx context.Context, target string, all bool) (PlacementRules, error) {
@@ -435,29 +435,29 @@ func (s *FleetService) PlacementRules(ctx context.Context, target string, all bo
 	return out, nil
 }
 
-// ruleScopeOf is the placement scope of a task, a ticket (its latest task, else the
-// ticket itself) or a bare work key.
+// ruleScopeOf is the placement scope of a task, an issue (its latest task, else the
+// issue itself) or a bare work key.
 func (s *FleetService) ruleScopeOf(ctx context.Context, target string) (placementScope, error) {
 	if strings.Contains(target, "/") {
 		return placementScope{WorkKey: target}, nil
 	}
-	task, ticketID, err := s.resolveInspectTarget(ctx, target)
+	task, issueID, err := s.resolveInspectTarget(ctx, target)
 	if err != nil {
 		return placementScope{}, err
 	}
 	key := task.WorkKey
 	if key == "" {
-		key = s.hub.workKeyFor(ctx, store.Attempt{TicketID: ticketID, TaskID: task.ID}, task)
+		key = s.hub.workKeyFor(ctx, store.Attempt{IssueID: issueID, TaskID: task.ID}, task)
 	}
 	if task.ID != "" {
 		return s.hub.placementScopeOf(ctx, task.ProjectID, task.RepoID, task.Workdir, task.Branch, key), nil
 	}
-	tk, err := s.store.GetTicket(ctx, ticketID)
+	tk, err := s.store.GetIssue(ctx, issueID)
 	if err != nil {
 		return placementScope{}, err
 	}
 	repoID, branch := "", ""
-	if bs, bErr := s.store.ListTicketRepoBindings(ctx, tk.ID); bErr == nil && len(bs) > 0 {
+	if bs, bErr := s.store.ListIssueRepoBindings(ctx, tk.ID); bErr == nil && len(bs) > 0 {
 		repoID, branch = bs[0].RepoID, cmpOr(bs[0].TargetBranch, bs[0].BaseBranch)
 	}
 	return s.hub.placementScopeOf(ctx, tk.ProjectID, repoID, "", branch, key), nil
@@ -527,14 +527,14 @@ func registerRequestOverrideTool(srv *mcp.Server, b OverrideBackend) {
 
 // --- RemoteFleetClient (syre mcp over REST) ---------------------------------------------
 
-// remoteRequeue requeues a ticket, else a task, over REST.
+// remoteRequeue requeues an issue, else a task, over REST.
 func (c *RemoteFleetClient) remoteRequeue(ctx context.Context, item WorkItemInput) (any, error) {
 	ref := strings.TrimSpace(item.ID)
 	if ref == "" {
 		return nil, errors.New("id is required for requeue")
 	}
 	var res any
-	err := c.doJSON(ctx, http.MethodPost, "/api/tickets/"+url.PathEscape(ref)+"/requeue", map[string]string{"note": item.Note}, &res)
+	err := c.doJSON(ctx, http.MethodPost, "/api/issues/"+url.PathEscape(ref)+"/requeue", map[string]string{"note": item.Note}, &res)
 	var apiErr *APIError
 	if err != nil && errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
 		res = nil
@@ -547,7 +547,7 @@ func (c *RemoteFleetClient) remoteRequeue(ctx context.Context, item WorkItemInpu
 func (c *RemoteFleetClient) remoteMigrate(ctx context.Context, item WorkItemInput) (any, error) {
 	ref, to := strings.TrimSpace(item.ID), strings.TrimSpace(item.Machine)
 	if ref == "" {
-		return nil, errors.New("id (the task or ticket) is required for migrate")
+		return nil, errors.New("id (the task or issue) is required for migrate")
 	}
 	if to == "" {
 		return nil, errors.New("machine (where to move it) is required for migrate")

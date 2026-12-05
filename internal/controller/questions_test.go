@@ -39,7 +39,7 @@ func TestValidateAskRejectsUnderSpecifiedQuestions(t *testing.T) {
 		{"the user's example", func(in *askUserInput) {
 			*in = askUserInput{Question: "Accept the shortened exit criteria on JK-ABC12?", Options: []askOption{{Label: "Yes (recommended)"}, {Label: "No keep the strict exit criteria"}}}
 		}, []string{"context", "why_now", "consequence", "rationale"}, `why you recommend "Yes"`},
-		{"no context", func(in *askUserInput) { in.Context = " " }, []string{"context"}, "ticket/PR/files with their titles"},
+		{"no context", func(in *askUserInput) { in.Context = " " }, []string{"context"}, "issue/PR/files with their titles"},
 		{"no why_now", func(in *askUserInput) { in.WhyNow = "" }, []string{"why_now"}, "what is blocked"},
 		{"missing consequence", func(in *askUserInput) { in.Options[1].Consequence = "" }, []string{"consequence"}, `option 2 ("No")`},
 		{"recommendation without rationale", func(in *askUserInput) { in.Rationale = "" }, []string{"rationale"}, `why you recommend "Yes"`},
@@ -184,7 +184,7 @@ func TestDetectRefsAndEnrichWithFakeKa(t *testing.T) {
 	for _, r := range refs {
 		kinds = append(kinds, r.Kind+":"+r.Ref)
 	}
-	want := "ticket:JK-ABC12 pr:#123 task:t7qk3m chat:cw47xk file:internal/controller/questions.go"
+	want := "issue:JK-ABC12 pr:#123 task:t7qk3m chat:cw47xk file:internal/controller/questions.go"
 	if strings.Join(kinds, " ") != want {
 		t.Fatalf("refs = %v", kinds)
 	}
@@ -219,17 +219,17 @@ func TestDetectRefsAndEnrichWithFakeKa(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if q.GroupKey != "ticket:JK-ABC12" {
+	if q.GroupKey != "issue:JK-ABC12" {
 		t.Fatalf("group key %q", q.GroupKey)
 	}
 	cs.h.enrichQuestion(ctx, q.ID)
 	q, _ = cs.st.GetQuestion(ctx, q.ID)
 	r := q.Refs[0]
 	if !r.Resolved || r.Title != "Exit criteria for the beta" || r.Status != "in_progress" || r.Excerpt != "The beta exits when 3 users finish onboarding." {
-		t.Fatalf("ticket card: %+v", r)
+		t.Fatalf("issue card: %+v", r)
 	}
 	if q.Refs[1].Resolved {
-		t.Fatalf("unknown ticket resolved: %+v", q.Refs[1])
+		t.Fatalf("unknown issue resolved: %+v", q.Refs[1])
 	}
 	// Cached: a second enrichment does not run ka again.
 	cs.h.enrichQuestion(ctx, q.ID)
@@ -362,8 +362,8 @@ func TestQuestionAnsweredInTurnAfterRejection(t *testing.T) {
 	if rs, _ := cs.st.ListQuestionRejects(context.Background(), time.Now().Add(-time.Hour)); len(rs) != 1 || rs[0].Agent != "mock" || !strings.Contains(rs[0].Missing, "context") {
 		t.Fatalf("rejects: %+v", rs)
 	}
-	// Enrichment resolves the ticket asynchronously.
-	q = cs.waitQuestion(t, chat.ID, "ticket card", func(q store.Question) bool {
+	// Enrichment resolves the issue asynchronously.
+	q = cs.waitQuestion(t, chat.ID, "issue card", func(q store.Question) bool {
 		return len(q.Refs) > 0 && q.Refs[0].Title == "Questions and steering"
 	})
 	if s := mustSession(t, cs.st, chat.ID); s.Status != protocol.ChatStatusAwaitingDecision {
@@ -670,20 +670,20 @@ func TestAskUserHardStopOnTimeoutAndCtxCancel(t *testing.T) {
 	}
 }
 
-func TestAutoExpireStaleQuestionsOnTicketSettlement(t *testing.T) {
+func TestAutoExpireStaleQuestionsOnIssueSettlement(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
-	chat := cs.createChat(t, map[string]any{"title": "ticket settlement test"})
+	chat := cs.createChat(t, map[string]any{"title": "issue settlement test"})
 
-	tk1, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: store.DefaultProjectID, Title: "First ticket", Status: store.TicketStatusRunning,
+	tk1, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: store.DefaultProjectID, Title: "First issue", Status: store.IssueStatusRunning,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tk2, err := cs.st.CreateTicket(ctx, store.Ticket{
-		ProjectID: store.DefaultProjectID, Title: "Second ticket", Status: store.TicketStatusRunning,
+	tk2, err := cs.st.CreateIssue(ctx, store.Issue{
+		ProjectID: store.DefaultProjectID, Title: "Second issue", Status: store.IssueStatusRunning,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -709,14 +709,14 @@ func TestAutoExpireStaleQuestionsOnTicketSettlement(t *testing.T) {
 	qMulti, err := cs.st.CreateQuestion(ctx, store.Question{
 		ChatID: chat.ID, Kind: store.QuestionKindQuestion, Source: store.QuestionSourceProse,
 		Prompt: "Continue with " + strings.ToUpper(tk2.SID) + "?", AllowText: true,
-		Refs: []store.QuestionRef{{Kind: "ticket", Ref: tk1.SID}},
+		Refs: []store.QuestionRef{{Kind: "issue", Ref: tk1.SID}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Moving tk1 to review settles qAbandoned, but NOT qActive and NOT qMulti (tk2 still running).
-	code, raw := cs.api(t, http.MethodPatch, "/api/tickets/"+tk1.ID, map[string]any{"status": store.TicketStatusReview})
+	code, raw := cs.api(t, http.MethodPatch, "/api/issues/"+tk1.ID, map[string]any{"status": store.IssueStatusReview})
 	if code != http.StatusOK {
 		t.Fatalf("patch tk1: %d %s", code, raw)
 	}
@@ -730,8 +730,8 @@ func TestAutoExpireStaleQuestionsOnTicketSettlement(t *testing.T) {
 		t.Fatalf("qMulti status = %q, want open while tk2 is running", got.Status)
 	}
 
-	// Moving tk2 to canceled settles all referenced tickets of qMulti -> expires qMulti.
-	code, raw = cs.api(t, http.MethodPatch, "/api/tickets/"+tk2.ID, map[string]any{"status": store.TicketStatusCanceled})
+	// Moving tk2 to canceled settles all referenced issues of qMulti -> expires qMulti.
+	code, raw = cs.api(t, http.MethodPatch, "/api/issues/"+tk2.ID, map[string]any{"status": store.IssueStatusCanceled})
 	if code != http.StatusOK {
 		t.Fatalf("patch tk2: %d %s", code, raw)
 	}

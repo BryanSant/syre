@@ -83,15 +83,15 @@ func TestBridgeForwardsInstructionsResourcesAndToolListChanged(t *testing.T) {
 		}, nil
 	})
 	up.AddResourceTemplate(&mcp.ResourceTemplate{
-		URITemplate: "syre://tickets/{id}",
-		Name:        "ticket",
+		URITemplate: "syre://issues/{id}",
+		Name:        "issue",
 		MIMEType:    "text/plain",
 	}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		return &mcp.ReadResourceResult{
 			Contents: []*mcp.ResourceContents{{
 				URI:      req.Params.URI,
 				MIMEType: "text/plain",
-				Text:     "ticket:" + req.Params.URI,
+				Text:     "issue:" + req.Params.URI,
 			}},
 		}, nil
 	})
@@ -153,11 +153,11 @@ func TestBridgeForwardsInstructionsResourcesAndToolListChanged(t *testing.T) {
 		t.Fatalf("ReadResource(pulse) = %+v, %v", readRes, err)
 	}
 	tmplList, err := sess.ListResourceTemplates(ctx, nil)
-	if err != nil || len(tmplList.ResourceTemplates) != 1 || tmplList.ResourceTemplates[0].URITemplate != "syre://tickets/{id}" {
+	if err != nil || len(tmplList.ResourceTemplates) != 1 || tmplList.ResourceTemplates[0].URITemplate != "syre://issues/{id}" {
 		t.Fatalf("ListResourceTemplates = %+v, %v", tmplList, err)
 	}
-	readTmpl, err := sess.ReadResource(ctx, &mcp.ReadResourceParams{URI: "syre://tickets/SYR-1"})
-	if err != nil || len(readTmpl.Contents) != 1 || readTmpl.Contents[0].Text != "ticket:syre://tickets/SYR-1" {
+	readTmpl, err := sess.ReadResource(ctx, &mcp.ReadResourceParams{URI: "syre://issues/SYR-1"})
+	if err != nil || len(readTmpl.Contents) != 1 || readTmpl.Contents[0].Text != "issue:syre://issues/SYR-1" {
 		t.Fatalf("ReadResource(template) = %+v, %v", readTmpl, err)
 	}
 

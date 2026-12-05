@@ -2,13 +2,13 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIXTURE_WORKER_ID, fleetAccounts } from '../../testing/agent-chat.fixtures';
-import { Ticket, Worker } from '../core/models/syre.models';
+import { Issue, Worker } from '../core/models/syre.models';
 import { ApiClientService, ApiError } from '../core/services/api-client.service';
 import { AgentAccountsStore } from '../core/state/agent-accounts.store';
 import { AgentChatStore } from '../core/state/agent-chat.store';
 import { OrchestratorStore } from '../core/state/orchestrator.store';
 import { FleetStore } from '../core/state/fleet.store';
-import { TicketStore } from '../core/state/ticket.store';
+import { IssueStore } from '../core/state/issue.store';
 import { resetTooltipWarmState } from '../shared/tooltip.directive';
 import { SessionDispatchModalComponent, SessionDispatchRequest } from './session-dispatch-modal.component';
 
@@ -28,7 +28,7 @@ const worker = (id: string, name: string): Worker => ({
   last_seen_at: '',
 });
 
-const workTicket: Ticket = {
+const workIssue: Issue = {
   id: 't1',
   sid: 'ih2n68',
   slug: 'project-first-new',
@@ -58,7 +58,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
   let createSession: ReturnType<typeof vi.fn>;
   let createAgentChat: ReturnType<typeof vi.fn>;
   let setTaskControl: ReturnType<typeof vi.fn>;
-  let getTicket: ReturnType<typeof vi.fn>;
+  let getIssue: ReturnType<typeof vi.fn>;
   let sendTurn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
@@ -75,12 +75,12 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       ...req,
     }));
     setTaskControl = vi.fn(async () => ({ ok: true }));
-    getTicket = vi.fn(async () => ({ ticket: workTicket, blocked_by: [], repo_bindings: [{ ticket_id: 't1', repo_id: 'r1' }] }));
+    getIssue = vi.fn(async () => ({ issue: workIssue, blocked_by: [], repo_bindings: [{ issue_id: 't1', repo_id: 'r1' }] }));
     TestBed.configureTestingModule({
       providers: [
         {
           provide: ApiClientService,
-          useValue: { createSession, createAgentChat, setTaskControl, loadHolds: vi.fn(), listHolds: vi.fn(async () => ({ holds: [] })), setUnauthorizedHandler: vi.fn(), uploadAttachment: vi.fn(), listDirectory: vi.fn(async () => ({ entries: [] })), getTicket },
+          useValue: { createSession, createAgentChat, setTaskControl, loadHolds: vi.fn(), listHolds: vi.fn(async () => ({ holds: [] })), setUnauthorizedHandler: vi.fn(), uploadAttachment: vi.fn(), listDirectory: vi.fn(async () => ({ entries: [] })), getIssue },
         },
       ],
     });
@@ -264,12 +264,12 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
         ...worker(FIXTURE_WORKER_ID, 'studio'),
         facts: { cpu_cores: 8, ram_total_mb: 1, swap_total_mb: 0, swap_used_mb: 0, disk_total_gb: 100, disk_free_gb: 18, tmp_is_tmpfs: false, is_wsl: false, is_container: false, is_mac_container: false, is_vm: false, checkouts: [{ path: '/src/syre', remote_url: 'git@github.com:acme/syre.git' }] },
       });
-      TestBed.inject(TicketStore).tickets.set([workTicket]);
+      TestBed.inject(IssueStore).issues.set([workIssue]);
     }
 
-    it('from a ticket: the summary line, the derived branch, and the ticket, repo and checkout in the request', async () => {
+    it('from an issue: the summary line, the derived branch, and the issue, repo and checkout in the request', async () => {
       seedProject();
-      const { $, el, render } = await setup({ kind: 'chat', worker: null, context: { ticketId: 't1' } });
+      const { $, el, render } = await setup({ kind: 'chat', worker: null, context: { issueId: 't1' } });
       await render();
       const segments = Array.from(el.querySelectorAll('[data-testid^="wc-summary-"]')).map((b) => b.textContent?.trim());
       expect(segments).toEqual(['Syre', 'IH2N68-project-first-new Project-first New session flow', 'syre']);
@@ -281,7 +281,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       expect(createSession).not.toHaveBeenCalled();
       expect(createAgentChat.mock.calls[0][0]).toMatchObject({
         project_id: 'p1',
-        ticket_id: 't1',
+        issue_id: 't1',
         repo_id: 'r1',
         cwd: '/src/syre',
         branch: 'feat/ih2n68-project-first-new',
@@ -290,7 +290,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       });
     });
 
-    it('a new task: the request asks the hub to create its ticket, with the repos and the branch the dialog showed (SYR-177GB)', async () => {
+    it('a new task: the request asks the hub to create its issue, with the repos and the branch the dialog showed (SYR-177GB)', async () => {
       seedProject();
       const { $, render } = await setup({ kind: 'chat', worker: null, context: { projectId: 'p1', newTaskTitle: 'Fix the flaky proctree test', repoIds: ['r1'] } });
       await render();
@@ -302,12 +302,12 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       expect(createAgentChat).toHaveBeenCalledTimes(1);
       const req = createAgentChat.mock.calls[0][0];
       expect(req).toMatchObject({ project_id: 'p1', repo_id: 'r1', cwd: '/src/syre', branch, use_worktree: true, new_task: { title: 'Fix the flaky proctree test', repo_ids: ['r1'] } });
-      expect(req.ticket_id).toBeUndefined();
+      expect(req.issue_id).toBeUndefined();
     });
 
-    it('a new task whose session failed to start: the error names the ticket, and a retry uses it', async () => {
+    it('a new task whose session failed to start: the error names the issue, and a retry uses it', async () => {
       seedProject();
-      createAgentChat.mockRejectedValueOnce(new ApiError('created INEW01-fix-it "Fix it", but the session didn\'t start: no machine', 400, { ticket_id: 't-new', ticket_sid: 'inew01' }));
+      createAgentChat.mockRejectedValueOnce(new ApiError('created INEW01-fix-it "Fix it", but the session didn\'t start: no machine', 400, { issue_id: 't-new', issue_sid: 'inew01' }));
       const { $, render, host } = await setup({ kind: 'chat', worker: null, context: { projectId: 'p1', newTaskTitle: 'Fix it', repoIds: ['r1'] } });
       await render();
       $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
@@ -318,7 +318,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       await render();
       expect(createAgentChat).toHaveBeenCalledTimes(2);
       const retry = createAgentChat.mock.calls[1][0];
-      expect(retry).toMatchObject({ ticket_id: 't-new', repo_id: 'r1', project_id: 'p1' });
+      expect(retry).toMatchObject({ issue_id: 't-new', repo_id: 'r1', project_id: 'p1' });
       expect(retry.new_task).toBeUndefined();
     });
 
@@ -332,14 +332,14 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
 
     it('no worktree: the session works in the checkout', async () => {
       seedProject();
-      const { $, render } = await setup({ kind: 'chat', worker: null, context: { ticketId: 't1' } });
+      const { $, render } = await setup({ kind: 'chat', worker: null, context: { issueId: 't1' } });
       await render();
       $<HTMLInputElement>('[data-testid="wc-no-worktree"]').click();
       await render();
       expect($<HTMLInputElement>('[data-testid="wc-branch"]').disabled).toBe(true);
       $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
       await render();
-      expect(createAgentChat.mock.calls[0][0]).toMatchObject({ cwd: '/src/syre', use_worktree: false, ticket_id: 't1' });
+      expect(createAgentChat.mock.calls[0][0]).toMatchObject({ cwd: '/src/syre', use_worktree: false, issue_id: 't1' });
       expect(createAgentChat.mock.calls[0][0].branch).toBeUndefined();
     });
 
@@ -357,7 +357,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       expect($('[data-testid="dispatch-kind-chat"]')).toBeNull();
       expect(visible('[data-testid="dispatch-composer"]')).toBe(false);
 
-      // Pick the ticket: its one repo binding skips the repo screen.
+      // Pick the issue: its one repo binding skips the repo screen.
       const work = $<HTMLInputElement>('[data-testid="wc-work"]');
       work.value = 'IH2N68';
       work.dispatchEvent(new Event('input'));
@@ -384,7 +384,7 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       $<HTMLButtonElement>('[data-testid="dispatch-submit"]').click();
       await render();
       expect(createSession).not.toHaveBeenCalled();
-      expect(createAgentChat.mock.calls[0][0]).toMatchObject({ project_id: 'p1', ticket_id: 't1', repo_id: 'r1', cwd: '/src/syre', title: 'Build the phone layout' });
+      expect(createAgentChat.mock.calls[0][0]).toMatchObject({ project_id: 'p1', issue_id: 't1', repo_id: 'r1', cwd: '/src/syre', title: 'Build the phone layout' });
       expect(sendTurn).toHaveBeenCalledWith(expect.objectContaining({ id: 'chat-1' }), 'Build the phone layout', []);
     });
   });

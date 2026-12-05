@@ -1,14 +1,14 @@
 import { provideRouter } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Project, Ticket, TicketKind, TicketStatus } from '../../core/models/syre.models';
+import { Project, Issue, IssueKind, IssueStatus } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
-import { TicketStore } from '../../core/state/ticket.store';
-import { NewTicketDialogComponent } from './new-ticket-dialog.component';
-import { TicketPanelComponent } from './ticket-panel.component';
+import { IssueStore } from '../../core/state/issue.store';
+import { NewIssueDialogComponent } from './new-issue-dialog.component';
+import { IssuePanelComponent } from './issue-panel.component';
 import { PlanViewComponent } from './plan-view.component';
-import { deriveSlugPreview } from '../../core/models/ticket-label';
+import { deriveSlugPreview } from '../../core/models/issue-label';
 
 const proj = (id: string, name: string, extra: Partial<Project> = {}): Project => ({
   id,
@@ -19,7 +19,7 @@ const proj = (id: string, name: string, extra: Partial<Project> = {}): Project =
   ...extra,
 });
 
-function ticket(partial: Partial<Ticket> & Pick<Ticket, 'id' | 'title'> & { kind?: TicketKind; status?: TicketStatus }): Ticket {
+function issue(partial: Partial<Issue> & Pick<Issue, 'id' | 'title'> & { kind?: IssueKind; status?: IssueStatus }): Issue {
   return {
     sid: partial.sid ?? partial.id,
     slug: deriveSlugPreview(partial.title),
@@ -43,14 +43,14 @@ describe('PlanViewComponent board', () => {
     localStorage.removeItem('syre.plan.view');
     localStorage.removeItem('syre.plan.lanes');
     api = {
-      getTicket: vi.fn(async (id: string) => ({ ticket: ticket({ id, title: id }), blocked_by: [], repo_bindings: [] })),
-      listTicketComments: vi.fn(async () => ({ comments: [] })),
-      listTicketAttempts: vi.fn(async () => ({ attempts: [] })),
-      getTicketPacket: vi.fn(async () => ({ packet: {}, text: '', tokens: 0 })),
-      updateTicket: vi.fn(),
-      createTicket: vi.fn(),
-      addTicketEdge: vi.fn(),
-      putTicketRepo: vi.fn(),
+      getIssue: vi.fn(async (id: string) => ({ issue: issue({ id, title: id }), blocked_by: [], repo_bindings: [] })),
+      listIssueComments: vi.fn(async () => ({ comments: [] })),
+      listIssueAttempts: vi.fn(async () => ({ attempts: [] })),
+      getIssuePacket: vi.fn(async () => ({ packet: {}, text: '', tokens: 0 })),
+      updateIssue: vi.fn(),
+      createIssue: vi.fn(),
+      addIssueEdge: vi.fn(),
+      putIssueRepo: vi.fn(),
     };
     TestBed.configureTestingModule({
       imports: [PlanViewComponent],
@@ -58,11 +58,11 @@ describe('PlanViewComponent board', () => {
     });
   });
 
-  function boardOf(tickets: Ticket[], edges: { ticket_id: string; blocked_by_id: string }[] = []) {
+  function boardOf(issues: Issue[], edges: { issue_id: string; blocked_by_id: string }[] = []) {
     const fleet = TestBed.inject(FleetStore);
     fleet.projects.set([proj('proj', 'Billing', { is_default: true })]);
-    const store = TestBed.inject(TicketStore);
-    store.tickets.set(tickets);
+    const store = TestBed.inject(IssueStore);
+    store.issues.set(issues);
     store.edges.set(edges.map((e) => ({ ...e, created_at: '' })));
     store.loaded.set(true);
     const fixture = TestBed.createComponent(PlanViewComponent);
@@ -71,11 +71,11 @@ describe('PlanViewComponent board', () => {
   }
 
   it('hides backlog until asked, dims a blocked queued card, and shows the lane rollup', () => {
-    const epic = ticket({ id: 'epic', sid: 'iep1c1', title: 'Checkout', kind: 'epic', status: 'backlog' });
-    const a = ticket({ id: 'a', sid: 'ta', title: 'Schema', parent_id: 'epic', status: 'ready' });
-    const b = ticket({ id: 'b', sid: 'tb', title: 'Store', parent_id: 'epic', status: 'ready' });
-    const later = ticket({ id: 'c', sid: 'tc', title: 'Later', parent_id: 'epic', status: 'backlog' });
-    const { fixture, el } = boardOf([epic, a, b, later], [{ ticket_id: 'b', blocked_by_id: 'a' }]);
+    const epic = issue({ id: 'epic', sid: 'iep1c1', title: 'Checkout', kind: 'epic', status: 'backlog' });
+    const a = issue({ id: 'a', sid: 'ta', title: 'Schema', parent_id: 'epic', status: 'ready' });
+    const b = issue({ id: 'b', sid: 'tb', title: 'Store', parent_id: 'epic', status: 'ready' });
+    const later = issue({ id: 'c', sid: 'tc', title: 'Later', parent_id: 'epic', status: 'backlog' });
+    const { fixture, el } = boardOf([epic, a, b, later], [{ issue_id: 'b', blocked_by_id: 'a' }]);
 
     const headers = [...el.querySelectorAll('[data-column]')].map((n) => n.getAttribute('data-column'));
     expect(headers).toEqual(['queued', 'running', 'awaiting_decision', 'review', 'done']);
@@ -96,10 +96,10 @@ describe('PlanViewComponent board', () => {
   });
 
   it('switches swimlanes and clears the blocked chip when the blocker is done', () => {
-    const epic = ticket({ id: 'epic', sid: 'iep1c1', title: 'Checkout', kind: 'epic', status: 'backlog' });
-    const a = ticket({ id: 'a', sid: 'ta', title: 'Schema', parent_id: 'epic' });
-    const b = ticket({ id: 'b', sid: 'tb', title: 'Store', parent_id: 'epic' });
-    const { fixture, store, el } = boardOf([epic, a, b], [{ ticket_id: 'b', blocked_by_id: 'a' }]);
+    const epic = issue({ id: 'epic', sid: 'iep1c1', title: 'Checkout', kind: 'epic', status: 'backlog' });
+    const a = issue({ id: 'a', sid: 'ta', title: 'Schema', parent_id: 'epic' });
+    const b = issue({ id: 'b', sid: 'tb', title: 'Store', parent_id: 'epic' });
+    const { fixture, store, el } = boardOf([epic, a, b], [{ issue_id: 'b', blocked_by_id: 'a' }]);
     expect((el.querySelector('[data-testid="lane-by"]') as HTMLSelectElement).value).toBe('epic');
 
     const select = el.querySelector('[data-testid="lane-by"]') as HTMLSelectElement;
@@ -118,27 +118,27 @@ describe('PlanViewComponent board', () => {
   });
 });
 
-describe('NewTicketDialogComponent', () => {
-  let api: { createTicket: ReturnType<typeof vi.fn>; putTicketRepo: ReturnType<typeof vi.fn>; addTicketEdge: ReturnType<typeof vi.fn>; updateTicket: ReturnType<typeof vi.fn> };
+describe('NewIssueDialogComponent', () => {
+  let api: { createIssue: ReturnType<typeof vi.fn>; putIssueRepo: ReturnType<typeof vi.fn>; addIssueEdge: ReturnType<typeof vi.fn>; updateIssue: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     api = {
-      createTicket: vi.fn(async (req: Partial<Ticket> & { title: string }) =>
-        ticket({ id: 'n1', sid: 'tn1', title: req.title, kind: req.kind, status: req.status, project_id: req.project_id, parent_id: req.parent_id, priority: req.priority, acceptance: req.acceptance ?? [] }),
+      createIssue: vi.fn(async (req: Partial<Issue> & { title: string }) =>
+        issue({ id: 'n1', sid: 'tn1', title: req.title, kind: req.kind, status: req.status, project_id: req.project_id, parent_id: req.parent_id, priority: req.priority, acceptance: req.acceptance ?? [] }),
       ),
-      putTicketRepo: vi.fn(async () => ({ ticket_id: 'n1', repo_id: 'r1' })),
-      addTicketEdge: vi.fn(async () => ({ ticket_id: 'n1', blocked_by_id: 'a', created_at: '' })),
-      updateTicket: vi.fn(async (_id: string, patch: Partial<Ticket>) => ticket({ id: 'n1', sid: 'tn1', title: 'bound', ...patch })),
+      putIssueRepo: vi.fn(async () => ({ issue_id: 'n1', repo_id: 'r1' })),
+      addIssueEdge: vi.fn(async () => ({ issue_id: 'n1', blocked_by_id: 'a', created_at: '' })),
+      updateIssue: vi.fn(async (_id: string, patch: Partial<Issue>) => issue({ id: 'n1', sid: 'tn1', title: 'bound', ...patch })),
     };
     TestBed.configureTestingModule({
-      imports: [NewTicketDialogComponent],
+      imports: [NewIssueDialogComponent],
       providers: [{ provide: ApiClientService, useValue: api }],
     });
     TestBed.inject(FleetStore).projects.set([proj('p1', 'Billing', { is_default: true })]);
   });
 
   async function open(): Promise<{ fixture: ReturnType<TestBed['createComponent']>; el: HTMLElement }> {
-    const fixture = TestBed.createComponent(NewTicketDialogComponent);
+    const fixture = TestBed.createComponent(NewIssueDialogComponent);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -159,7 +159,7 @@ describe('NewTicketDialogComponent', () => {
     fixture.detectChanges();
     (el.querySelector('[data-testid="nt-submit"]') as HTMLButtonElement).click();
     await fixture.whenStable();
-    expect(api.createTicket).toHaveBeenCalledWith(
+    expect(api.createIssue).toHaveBeenCalledWith(
       expect.objectContaining({
         project_id: 'p1',
         kind: 'feature',
@@ -182,12 +182,12 @@ describe('NewTicketDialogComponent', () => {
     expect((el.querySelector('[data-testid="nt-slug"]') as HTMLInputElement).placeholder).toBe('retry-auth-401');
     setInput(el, 'nt-slug', ' auth-retry ');
     setInput(el, 'nt-external-id', ' PLAT-1043 ');
-    api.createTicket.mockRejectedValueOnce(new Error('duplicate record: external_id "PLAT-1043" already exists in project'));
+    api.createIssue.mockRejectedValueOnce(new Error('duplicate record: external_id "PLAT-1043" already exists in project'));
     fixture.detectChanges();
     (el.querySelector('[data-testid="nt-submit"]') as HTMLButtonElement).click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(api.createTicket).toHaveBeenCalledWith(expect.objectContaining({ title: 'Retry auth on 401', slug: 'auth-retry', external_id: 'PLAT-1043' }));
+    expect(api.createIssue).toHaveBeenCalledWith(expect.objectContaining({ title: 'Retry auth on 401', slug: 'auth-retry', external_id: 'PLAT-1043' }));
     expect(el.textContent).toContain('external_id "PLAT-1043" already exists in project');
     // Left empty, neither is sent: the hub derives the slug.
     setInput(el, 'nt-slug', '');
@@ -195,15 +195,15 @@ describe('NewTicketDialogComponent', () => {
     fixture.detectChanges();
     (el.querySelector('[data-testid="nt-submit"]') as HTMLButtonElement).click();
     await fixture.whenStable();
-    const req = api.createTicket.mock.calls.at(-1)![0] as Partial<Ticket>;
+    const req = api.createIssue.mock.calls.at(-1)![0] as Partial<Issue>;
     expect(req.slug).toBeUndefined();
     expect(req.external_id).toBeUndefined();
   });
 
   it('creates an epic in backlog and links a blocker', async () => {
-    TestBed.inject(TicketStore).tickets.set([
-      ticket({ id: 'epic', sid: 'iep1c1', title: 'Checkout', kind: 'epic', project_id: 'p1', status: 'backlog' }),
-      ticket({ id: 'a', sid: 'ta', title: 'Schema', project_id: 'p1' }),
+    TestBed.inject(IssueStore).issues.set([
+      issue({ id: 'epic', sid: 'iep1c1', title: 'Checkout', kind: 'epic', project_id: 'p1', status: 'backlog' }),
+      issue({ id: 'a', sid: 'ta', title: 'Schema', project_id: 'p1' }),
     ]);
     const { fixture, el } = await open();
     setInput(el, 'nt-kind', 'feature');
@@ -216,11 +216,11 @@ describe('NewTicketDialogComponent', () => {
     fixture.detectChanges();
     (el.querySelector('[data-testid="nt-submit"]') as HTMLButtonElement).click();
     await fixture.whenStable();
-    expect(api.createTicket).toHaveBeenCalledWith(expect.objectContaining({ kind: 'feature', parent_id: 'epic', status: 'ready', title: 'Store' }));
-    expect(api.addTicketEdge).toHaveBeenCalledWith('n1', 'a');
+    expect(api.createIssue).toHaveBeenCalledWith(expect.objectContaining({ kind: 'feature', parent_id: 'epic', status: 'ready', title: 'Store' }));
+    expect(api.addIssueEdge).toHaveBeenCalledWith('n1', 'a');
   });
 
-  it('binds a repo before the ticket becomes ready', async () => {
+  it('binds a repo before the issue becomes ready', async () => {
     TestBed.inject(FleetStore).repos.set([
       { id: 'r1', sid: 'r1', project_ids: ['p1'], name: 'api', remote_url: 'https://example.invalid/api.git', created_at: '' },
     ]);
@@ -233,9 +233,9 @@ describe('NewTicketDialogComponent', () => {
     fixture.detectChanges();
     (el.querySelector('[data-testid="nt-submit"]') as HTMLButtonElement).click();
     await fixture.whenStable();
-    expect(api.createTicket).toHaveBeenCalledWith(expect.objectContaining({ title: 'Bound', status: 'backlog' }));
-    expect(api.putTicketRepo).toHaveBeenCalledWith('n1', 'r1');
-    expect(api.updateTicket).toHaveBeenCalledWith('n1', { status: 'ready' });
+    expect(api.createIssue).toHaveBeenCalledWith(expect.objectContaining({ title: 'Bound', status: 'backlog' }));
+    expect(api.putIssueRepo).toHaveBeenCalledWith('n1', 'r1');
+    expect(api.updateIssue).toHaveBeenCalledWith('n1', { status: 'ready' });
   });
 
   it('creates an epic in the backlog with no parent', async () => {
@@ -245,35 +245,35 @@ describe('NewTicketDialogComponent', () => {
     fixture.detectChanges();
     (el.querySelector('[data-testid="nt-submit"]') as HTMLButtonElement).click();
     await fixture.whenStable();
-    expect(api.createTicket).toHaveBeenCalledWith(expect.objectContaining({ kind: 'epic', status: 'backlog', title: 'Payments', parent_id: '' }));
+    expect(api.createIssue).toHaveBeenCalledWith(expect.objectContaining({ kind: 'epic', status: 'backlog', title: 'Payments', parent_id: '' }));
   });
 });
 
-describe('TicketPanelComponent', () => {
+describe('IssuePanelComponent', () => {
   let api: Record<string, ReturnType<typeof vi.fn>>;
-  const current = ticket({ id: 'b', sid: 'tb', title: 'Store', body: 'Write the store', acceptance: [{ text: 'edges reject cycles', done: false }] });
+  const current = issue({ id: 'b', sid: 'tb', title: 'Store', body: 'Write the store', acceptance: [{ text: 'edges reject cycles', done: false }] });
 
   beforeEach(() => {
     api = {
-      getTicket: vi.fn(async () => ({ ticket: current, blocked_by: [], repo_bindings: [], digest: { status: 'completed', summary: 'landed the schema' } })),
-      listTicketComments: vi.fn(async () => ({ comments: [] })),
-      listTicketAttempts: vi.fn(async () => ({ attempts: [] })),
-      getTicketPacket: vi.fn(async () => ({ packet: {}, text: 'packet preview', tokens: 4 })),
-      updateTicket: vi.fn(async (_id: string, patch: Partial<Ticket>) => ({ ...current, ...patch, updated_at: '2026-11-25T02:00:00Z' })),
-      addTicketEdge: vi.fn(async () => {
+      getIssue: vi.fn(async () => ({ issue: current, blocked_by: [], repo_bindings: [], digest: { status: 'completed', summary: 'landed the schema' } })),
+      listIssueComments: vi.fn(async () => ({ comments: [] })),
+      listIssueAttempts: vi.fn(async () => ({ attempts: [] })),
+      getIssuePacket: vi.fn(async () => ({ packet: {}, text: 'packet preview', tokens: 4 })),
+      updateIssue: vi.fn(async (_id: string, patch: Partial<Issue>) => ({ ...current, ...patch, updated_at: '2026-11-25T02:00:00Z' })),
+      addIssueEdge: vi.fn(async () => {
         throw new Error('cycle');
       }),
     };
     TestBed.configureTestingModule({
-      imports: [TicketPanelComponent],
+      imports: [IssuePanelComponent],
       providers: [provideRouter([]), { provide: ApiClientService, useValue: api }],
     });
-    TestBed.inject(TicketStore).tickets.set([current, ticket({ id: 'a', sid: 'ta', title: 'Schema' })]);
+    TestBed.inject(IssueStore).issues.set([current, issue({ id: 'a', sid: 'ta', title: 'Schema' })]);
   });
 
   async function open() {
-    const fixture = TestBed.createComponent(TicketPanelComponent);
-    fixture.componentRef.setInput('ticket', current);
+    const fixture = TestBed.createComponent(IssuePanelComponent);
+    fixture.componentRef.setInput('issue', current);
     fixture.detectChanges();
     await fixture.whenStable();
     await new Promise((r) => setTimeout(r, 0));
@@ -281,28 +281,28 @@ describe('TicketPanelComponent', () => {
     return { fixture, el: fixture.nativeElement as HTMLElement };
   }
 
-  it('shows the ticket and moves it when the status changes', async () => {
+  it('shows the issue and moves it when the status changes', async () => {
     const { fixture, el } = await open();
-    expect(api['getTicket']).toHaveBeenCalledWith('b');
+    expect(api['getIssue']).toHaveBeenCalledWith('b');
     expect(fixture.componentInstance.digest()?.summary).toBe('landed the schema');
-    expect(el.querySelector('[data-testid="ticket-panel"]')?.getAttribute('data-ticket')).toBe('tb');
-    expect(el.querySelector('[data-testid="ticket-body"]')?.textContent).toContain('Write the store');
-    expect(el.querySelector('[data-testid="ticket-acceptance"]')?.textContent).toContain('edges reject cycles');
-    expect(el.querySelector('[data-testid="ticket-digest"]')?.textContent).toContain('landed the schema');
-    expect(el.querySelector('[data-testid="ticket-attempts"]')?.textContent).toContain('No attempts yet.');
-    expect(el.querySelector('[data-testid="ticket-packet"]')?.textContent).toContain('packet preview');
+    expect(el.querySelector('[data-testid="issue-panel"]')?.getAttribute('data-issue')).toBe('tb');
+    expect(el.querySelector('[data-testid="issue-body"]')?.textContent).toContain('Write the store');
+    expect(el.querySelector('[data-testid="issue-acceptance"]')?.textContent).toContain('edges reject cycles');
+    expect(el.querySelector('[data-testid="issue-digest"]')?.textContent).toContain('landed the schema');
+    expect(el.querySelector('[data-testid="issue-attempts"]')?.textContent).toContain('No attempts yet.');
+    expect(el.querySelector('[data-testid="issue-packet"]')?.textContent).toContain('packet preview');
 
-    const status = el.querySelector('[data-testid="ticket-status"]') as HTMLSelectElement;
+    const status = el.querySelector('[data-testid="issue-status"]') as HTMLSelectElement;
     status.value = 'done';
     status.dispatchEvent(new Event('change'));
     fixture.detectChanges();
-    (el.querySelector('[data-testid="ticket-move"]') as HTMLButtonElement).click();
+    (el.querySelector('[data-testid="issue-move"]') as HTMLButtonElement).click();
     await fixture.whenStable();
-    expect(api['updateTicket']).toHaveBeenCalledWith('b', { status: 'done' });
+    expect(api['updateIssue']).toHaveBeenCalledWith('b', { status: 'done' });
   });
 
   it('lists attempts under the digest', async () => {
-    api['listTicketAttempts'] = vi.fn(async () => ({
+    api['listIssueAttempts'] = vi.fn(async () => ({
       attempts: [
         {
           id: 'a1',
@@ -331,8 +331,8 @@ describe('TicketPanelComponent', () => {
       ],
     }));
     const { fixture, el } = await open();
-    expect(api['listTicketAttempts']).toHaveBeenCalledWith('b');
-    const table = el.querySelector('[data-testid="ticket-attempts"]');
+    expect(api['listIssueAttempts']).toHaveBeenCalledWith('b');
+    const table = el.querySelector('[data-testid="issue-attempts"]');
     expect(table?.textContent).toContain('bocabox');
     expect(table?.textContent).toContain('claude/opus');
     expect(table?.textContent).toContain('42s');
@@ -340,62 +340,62 @@ describe('TicketPanelComponent', () => {
     expect(table?.textContent).toContain('fail 3');
     expect(table?.textContent).toContain('w2');
     expect(table?.textContent).toContain('pass');
-    const digest = el.querySelector('[data-testid="ticket-digest"]');
+    const digest = el.querySelector('[data-testid="issue-digest"]');
     expect(digest && table && (digest.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
     fixture.detectChanges();
   });
 
   it('fetches a capped diff only after View diff is clicked', async () => {
-    api['inspectTicket'] = vi.fn(async () => ({
+    api['inspectIssue'] = vi.fn(async () => ({
       text: 'diff body',
       truncated: true,
       next_offset: 200,
       note: 'truncated; call inspect again with offset=200',
     }));
     const { fixture, el } = await open();
-    expect(api['inspectTicket']).not.toHaveBeenCalled();
-    expect(el.querySelector('[data-testid="ticket-diff"]')).toBeNull();
+    expect(api['inspectIssue']).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-testid="issue-diff"]')).toBeNull();
 
     (el.querySelector('[data-testid="view-diff"]') as HTMLButtonElement).click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(api['inspectTicket']).toHaveBeenCalledWith('b', { kind: 'diff', repo: undefined, max_lines: 200, offset: 0 });
-    expect(el.querySelector('[data-testid="ticket-diff"]')?.textContent).toContain('diff body');
+    expect(api['inspectIssue']).toHaveBeenCalledWith('b', { kind: 'diff', repo: undefined, max_lines: 200, offset: 0 });
+    expect(el.querySelector('[data-testid="issue-diff"]')?.textContent).toContain('diff body');
     expect(el.querySelector('[data-testid="diff-note"]')?.textContent).toContain('offset=200');
 
     (el.querySelector('[data-testid="diff-more"]') as HTMLButtonElement).click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(api['inspectTicket']).toHaveBeenLastCalledWith('b', { kind: 'diff', repo: undefined, max_lines: 200, offset: 200 });
-    expect(el.querySelector('[data-testid="ticket-diff"]')?.textContent).toContain('diff bodydiff body');
+    expect(api['inspectIssue']).toHaveBeenLastCalledWith('b', { kind: 'diff', repo: undefined, max_lines: 200, offset: 200 });
+    expect(el.querySelector('[data-testid="issue-diff"]')?.textContent).toContain('diff bodydiff body');
   });
 
   it('saves the slug and external ID, and keeps what was typed when the hub refuses it', async () => {
     const { fixture, el } = await open();
-    const slug = el.querySelector('[data-testid="ticket-slug-input"]') as HTMLInputElement;
-    const ext = el.querySelector('[data-testid="ticket-external-id-input"]') as HTMLInputElement;
+    const slug = el.querySelector('[data-testid="issue-slug-input"]') as HTMLInputElement;
+    const ext = el.querySelector('[data-testid="issue-external-id-input"]') as HTMLInputElement;
     expect(slug.value).toBe('store');
-    api['updateTicket'].mockRejectedValueOnce(new Error('duplicate record: external_id "PLAT-1" already exists in project'));
+    api['updateIssue'].mockRejectedValueOnce(new Error('duplicate record: external_id "PLAT-1" already exists in project'));
     ext.value = 'PLAT-1';
     ext.dispatchEvent(new Event('input'));
     fixture.detectChanges();
-    (el.querySelector('[data-testid="ticket-identity-save"]') as HTMLButtonElement).click();
+    (el.querySelector('[data-testid="issue-identity-save"]') as HTMLButtonElement).click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(api['updateTicket']).toHaveBeenLastCalledWith('b', { external_id: 'PLAT-1' });
-    expect(el.querySelector('[data-testid="ticket-error"]')?.textContent).toContain('already exists in project');
-    expect((el.querySelector('[data-testid="ticket-external-id-input"]') as HTMLInputElement).value).toBe('PLAT-1');
+    expect(api['updateIssue']).toHaveBeenLastCalledWith('b', { external_id: 'PLAT-1' });
+    expect(el.querySelector('[data-testid="issue-error"]')?.textContent).toContain('already exists in project');
+    expect((el.querySelector('[data-testid="issue-external-id-input"]') as HTMLInputElement).value).toBe('PLAT-1');
 
     ext.value = 'PLAT-2';
     ext.dispatchEvent(new Event('input'));
     slug.value = 'store-edges';
     slug.dispatchEvent(new Event('input'));
     fixture.detectChanges();
-    (el.querySelector('[data-testid="ticket-identity-save"]') as HTMLButtonElement).click();
+    (el.querySelector('[data-testid="issue-identity-save"]') as HTMLButtonElement).click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(api['updateTicket']).toHaveBeenLastCalledWith('b', { slug: 'store-edges', external_id: 'PLAT-2' });
-    expect(el.querySelector('[data-testid="ticket-error"]')).toBeNull();
+    expect(api['updateIssue']).toHaveBeenLastCalledWith('b', { slug: 'store-edges', external_id: 'PLAT-2' });
+    expect(el.querySelector('[data-testid="issue-error"]')).toBeNull();
     expect(fixture.componentInstance.slugDraft()).toBe('store-edges');
     expect(fixture.componentInstance.externalIdDraft()).toBe('PLAT-2');
 
@@ -405,8 +405,8 @@ describe('TicketPanelComponent', () => {
     fixture.detectChanges();
     await fixture.componentInstance.saveIdentity();
     fixture.detectChanges();
-    expect(el.querySelector('[data-testid="ticket-error"]')?.textContent).toContain('Slug is required');
-    expect(api['updateTicket']).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('[data-testid="issue-error"]')?.textContent).toContain('Slug is required');
+    expect(api['updateIssue']).toHaveBeenCalledTimes(2);
   });
 
   it('shows a cycle error when adding a blocker fails', async () => {

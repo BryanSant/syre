@@ -12,7 +12,7 @@ import (
 )
 
 // Work keys and declared requirements (SYR-2BE8M; docs/prd.md §5.4). A task's work
-// key is set at dispatch: project / epic or ticket / repo, plus "/<kind>" when the
+// key is set at dispatch: project / epic or issue / repo, plus "/<kind>" when the
 // dispatcher names one (build, test, ml-train, review, …), or the dispatcher's own key.
 // Requirements are hard constraints on the machine; declared for a work key, they are
 // remembered and inherited by later work of that key that declares none.
@@ -104,11 +104,11 @@ func normalizeWorkKind(kind string) (string, bool) {
 
 // taskWorkKey is the work key of a task about to be created: override when the
 // dispatcher gave one, else the derived key with the kind appended.
-func (h *Hub) taskWorkKey(ctx context.Context, ticketID string, task store.Task, kind, override string) string {
+func (h *Hub) taskWorkKey(ctx context.Context, issueID string, task store.Task, kind, override string) string {
 	if k := strings.TrimSpace(override); k != "" {
 		return k
 	}
-	key := h.workKeyFor(ctx, store.Attempt{TicketID: ticketID}, task)
+	key := h.workKeyFor(ctx, store.Attempt{IssueID: issueID}, task)
 	if kind != "" {
 		key += "/" + kind
 	}

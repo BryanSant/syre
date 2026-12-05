@@ -138,11 +138,11 @@ func TestDiscoverCheckouts(t *testing.T) {
 	deepRepo := filepath.Join(root, "a", "b", "c", "deep")
 	initTempGitRepoWithRemote(t, deepRepo, "https://github.com/org/deep.git")
 
-	// Repos under .syre (clones and ticket worktrees) are skipped.
+	// Repos under .syre (clones and issue worktrees) are skipped.
 	cloneRepo := filepath.Join(root, ".syre", "clones", "cloned")
 	initTempGitRepoWithRemote(t, cloneRepo, "https://github.com/org/cloned.git")
-	ticketRepo := filepath.Join(root, ".syre", "tickets", "i1", "app")
-	initTempGitRepoWithRemote(t, ticketRepo, "https://github.com/org/app.git")
+	issueRepo := filepath.Join(root, ".syre", "issues", "i1", "app")
+	initTempGitRepoWithRemote(t, issueRepo, "https://github.com/org/app.git")
 
 	found := DiscoverCheckouts(context.Background(), []string{root}, 2)
 	if len(found) != 1 {

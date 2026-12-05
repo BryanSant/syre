@@ -51,7 +51,7 @@ export class BranchTemplateInputComponent implements OnChanges {
   readonly varsHint = BRANCH_VARS.map((v) => `{${v}}`).join(' ');
 
   readonly error = computed(() => branchTemplateError(this.draft().trim()));
-  /** The template (or the placeholder) filled in for a sample ticket. */
+  /** The template (or the placeholder) filled in for a sample issue. */
   readonly preview = computed(() =>
     renderBranch(this.draft().trim() || this.placeholder(), {
       type: 'feat',

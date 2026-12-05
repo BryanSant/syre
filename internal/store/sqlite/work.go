@@ -37,10 +37,10 @@ func isUniqueConstraint(err error) bool {
 	return strings.Contains(msg, "UNIQUE constraint failed") || strings.Contains(msg, "constraint failed: UNIQUE")
 }
 
-// isExternalIDConflict reports a violation of idx_tickets_project_external_id (an issue's
+// isExternalIDConflict reports a violation of idx_issues_project_external_id (an issue's
 // external_id is unique per project, case-insensitively).
 func isExternalIDConflict(err error) bool {
-	return isUniqueConstraint(err) && strings.Contains(err.Error(), "idx_tickets_project_external_id")
+	return isUniqueConstraint(err) && strings.Contains(err.Error(), "idx_issues_project_external_id")
 }
 
 // EnsureDefaultProject guarantees that the built-in Ad-hoc (default) project always exists.
@@ -130,12 +130,12 @@ func nullableBoolToSQL(b *bool) any {
 
 func scanProject(scanner interface{ Scan(...any) error }) (store.Project, error) {
 	var (
-		p                 store.Project
-		isDef             int
-		headlineAt        sql.NullString
-		autonomyJSON      string
-		autopilot         int
-		autopilotPaused   int
+		p                  store.Project
+		isDef              int
+		headlineAt         sql.NullString
+		autonomyJSON       string
+		autopilot          int
+		autopilotPaused    int
 		epicAffinity       sql.NullInt64
 		routingPolicyJSON  string
 		recoveryPolicyJSON string
@@ -682,8 +682,8 @@ func (s *SQLiteStore) UnlinkRepoFromProject(ctx context.Context, projectID, repo
 		return false, store.ErrNotFound
 	}
 	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM ticket_repo_bindings
-		WHERE repo_id = ? AND ticket_id IN (SELECT id FROM tickets WHERE project_id = ?)
+		DELETE FROM issue_repo_bindings
+		WHERE repo_id = ? AND issue_id IN (SELECT id FROM issues WHERE project_id = ?)
 	`, repoID, projectID); err != nil {
 		return false, err
 	}
@@ -727,23 +727,23 @@ func (s *SQLiteStore) DeleteRepo(ctx context.Context, id string) error {
 	return tx.Commit()
 }
 
-// --- Tickets ---
+// --- Issues ---
 
-// primaryRefColumn selects a ticket's primary external ref (SYR-0Q9FS) as
+// primaryRefColumn selects an issue's primary external ref (SYR-0Q9FS) as
 // "tracker<US>external_id<US>url" ("" when it has none): the most recently synced, then by
-// tracker and ID. tbl is how the query names the tickets table.
+// tracker and ID. tbl is how the query names the issues table.
 func primaryRefColumn(tbl string) string {
 	return `COALESCE((SELECT r.tracker || char(31) || r.external_id || char(31) || r.url FROM external_refs r
-		WHERE r.ticket_id = ` + tbl + `.id ORDER BY r.synced_at DESC, r.tracker ASC, r.external_id ASC LIMIT 1), '')`
+		WHERE r.issue_id = ` + tbl + `.id ORDER BY r.synced_at DESC, r.tracker ASC, r.external_id ASC LIMIT 1), '')`
 }
 
-var ticketColumns = `id, sid, slug, external_id, project_id, parent_id, kind, title, body, acceptance_json, labels_json, priority, status, assignee, orphan_policy, hints_json, steering_note, queue_rank, verify_cmd, autonomy_json, attempt, lease_holder_type, lease_actor, lease_session_id, lease_worker_id, lease_task_id, lease_expires_at, lease_heartbeat_at, created_at, updated_at, ` + primaryRefColumn("tickets")
+var issueColumns = `id, sid, slug, external_id, project_id, parent_id, kind, title, body, acceptance_json, labels_json, priority, status, assignee, orphan_policy, hints_json, steering_note, queue_rank, verify_cmd, autonomy_json, attempt, lease_holder_type, lease_actor, lease_session_id, lease_worker_id, lease_task_id, lease_expires_at, lease_heartbeat_at, created_at, updated_at, ` + primaryRefColumn("issues")
 
-var ticketColumnsAliased = `t.id, t.sid, t.slug, t.external_id, t.project_id, t.parent_id, t.kind, t.title, t.body, t.acceptance_json, t.labels_json, t.priority, t.status, t.assignee, t.orphan_policy, t.hints_json, t.steering_note, t.queue_rank, t.verify_cmd, t.autonomy_json, t.attempt, t.lease_holder_type, t.lease_actor, t.lease_session_id, t.lease_worker_id, t.lease_task_id, t.lease_expires_at, t.lease_heartbeat_at, t.created_at, t.updated_at, ` + primaryRefColumn("t")
+var issueColumnsAliased = `t.id, t.sid, t.slug, t.external_id, t.project_id, t.parent_id, t.kind, t.title, t.body, t.acceptance_json, t.labels_json, t.priority, t.status, t.assignee, t.orphan_policy, t.hints_json, t.steering_note, t.queue_rank, t.verify_cmd, t.autonomy_json, t.attempt, t.lease_holder_type, t.lease_actor, t.lease_session_id, t.lease_worker_id, t.lease_task_id, t.lease_expires_at, t.lease_heartbeat_at, t.created_at, t.updated_at, ` + primaryRefColumn("t")
 
-func scanTicket(scanner interface{ Scan(...any) error }) (store.Ticket, error) {
+func scanIssue(scanner interface{ Scan(...any) error }) (store.Issue, error) {
 	var (
-		t                store.Ticket
+		t                store.Issue
 		parentID         sql.NullString
 		acceptanceJSON   string
 		labelsJSON       string
@@ -768,17 +768,17 @@ func scanTicket(scanner interface{ Scan(...any) error }) (store.Ticket, error) {
 		&createdAt, &updatedAt, &primaryRef,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return store.Ticket{}, store.ErrNotFound
+			return store.Issue{}, store.ErrNotFound
 		}
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	t.ParentID = parentID.String
 	if parts := strings.SplitN(primaryRef, "\x1f", 3); len(parts) == 3 && parts[1] != "" {
-		t.Ref = &store.ExternalRef{TicketID: t.ID, Tracker: parts[0], ExternalID: parts[1], URL: parts[2]}
+		t.Ref = &store.ExternalRef{IssueID: t.ID, Tracker: parts[0], ExternalID: parts[1], URL: parts[2]}
 	}
-	t.DisplayID = store.TicketDisplayID(t)
+	t.DisplayID = store.IssueDisplayID(t)
 	if t.OrphanPolicy == "" {
-		t.OrphanPolicy = store.TicketOrphanPolicyRequeue
+		t.OrphanPolicy = store.IssueOrphanPolicyRequeue
 	}
 	_ = json.Unmarshal([]byte(acceptanceJSON), &t.Acceptance)
 	if t.Acceptance == nil {
@@ -793,7 +793,7 @@ func scanTicket(scanner interface{ Scan(...any) error }) (store.Ticket, error) {
 	}
 	t.Autonomy = unmarshalAutonomy(autonomyJSON)
 	if leaseWorkerID != "" || leaseActor != "" || leaseExpiresAt.Valid {
-		lease := &store.TicketLease{
+		lease := &store.IssueLease{
 			HolderType:  leaseHolderType,
 			Actor:       leaseActor,
 			SessionID:   leaseSessionID,
@@ -811,40 +811,40 @@ func scanTicket(scanner interface{ Scan(...any) error }) (store.Ticket, error) {
 	return t, nil
 }
 
-func (s *SQLiteStore) validateParentInTx(ctx context.Context, tx *sql.Tx, ticketID, projectID, childKind, parentID string) error {
+func (s *SQLiteStore) validateParentInTx(ctx context.Context, tx *sql.Tx, issueID, projectID, childKind, parentID string) error {
 	if parentID == "" {
 		return nil
 	}
-	if ticketID != "" && parentID == ticketID {
-		return fmt.Errorf("%w: ticket cannot be its own parent", store.ErrCycle)
+	if issueID != "" && parentID == issueID {
+		return fmt.Errorf("%w: issue cannot be its own parent", store.ErrCycle)
 	}
 	var parentProject, parentKind string
-	err := tx.QueryRowContext(ctx, `SELECT project_id, kind FROM tickets WHERE id = ?`, parentID).Scan(&parentProject, &parentKind)
+	err := tx.QueryRowContext(ctx, `SELECT project_id, kind FROM issues WHERE id = ?`, parentID).Scan(&parentProject, &parentKind)
 	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("%w: parent ticket %s not found", store.ErrInvalidWork, parentID)
+		return fmt.Errorf("%w: parent issue %s not found", store.ErrInvalidWork, parentID)
 	}
 	if err != nil {
 		return err
 	}
 	if parentProject != projectID {
-		return fmt.Errorf("%w: parent ticket belongs to a different project", store.ErrInvalidWork)
+		return fmt.Errorf("%w: parent issue belongs to a different project", store.ErrInvalidWork)
 	}
-	if err := store.ValidateTicketHierarchy(childKind, parentKind); err != nil {
+	if err := store.ValidateIssueHierarchy(childKind, parentKind); err != nil {
 		return err
 	}
-	if ticketID != "" {
-		// Ensure parentID is not a descendant of ticketID (no parent cycle).
+	if issueID != "" {
+		// Ensure parentID is not a descendant of issueID (no parent cycle).
 		var hit int
 		err := tx.QueryRowContext(ctx, `
 			WITH RECURSIVE anc(id) AS (
-				SELECT parent_id FROM tickets WHERE id = ? AND parent_id IS NOT NULL
+				SELECT parent_id FROM issues WHERE id = ? AND parent_id IS NOT NULL
 				UNION
-				SELECT t.parent_id FROM tickets t JOIN anc a ON t.id = a.id WHERE t.parent_id IS NOT NULL
+				SELECT t.parent_id FROM issues t JOIN anc a ON t.id = a.id WHERE t.parent_id IS NOT NULL
 			)
 			SELECT 1 FROM anc WHERE id = ? LIMIT 1
-		`, parentID, ticketID).Scan(&hit)
+		`, parentID, issueID).Scan(&hit)
 		if err == nil {
-			return fmt.Errorf("%w: parent %s is a descendant of %s", store.ErrCycle, parentID, ticketID)
+			return fmt.Errorf("%w: parent %s is a descendant of %s", store.ErrCycle, parentID, issueID)
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -853,9 +853,9 @@ func (s *SQLiteStore) validateParentInTx(ctx context.Context, tx *sql.Tx, ticket
 	return nil
 }
 
-func (s *SQLiteStore) CreateTicket(ctx context.Context, t store.Ticket) (store.Ticket, error) {
-	if err := store.NormalizeAndValidateTicket(&t); err != nil {
-		return store.Ticket{}, err
+func (s *SQLiteStore) CreateIssue(ctx context.Context, t store.Issue) (store.Issue, error) {
+	if err := store.NormalizeAndValidateIssue(&t); err != nil {
+		return store.Issue{}, err
 	}
 	if t.ProjectID == "" {
 		t.ProjectID = store.DefaultProjectID
@@ -867,48 +867,48 @@ func (s *SQLiteStore) CreateTicket(ctx context.Context, t store.Ticket) (store.T
 	if t.UpdatedAt.IsZero() {
 		t.UpdatedAt = t.CreatedAt
 	}
-	if err := s.assignIDs(ctx, ids.Ticket, &t.ID, &t.SID); err != nil {
-		return store.Ticket{}, err
+	if err := s.assignIDs(ctx, ids.Issue, &t.ID, &t.SID); err != nil {
+		return store.Issue{}, err
 	}
 	acceptanceJSON, err := json.Marshal(t.Acceptance)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	labelsJSON, err := json.Marshal(t.Labels)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	hintsJSON, err := json.Marshal(t.Hints)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	autonomyJSON, err := marshalAutonomy(t.Autonomy)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	var projExists int
 	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM projects WHERE id = ?`, t.ProjectID).Scan(&projExists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return store.Ticket{}, fmt.Errorf("%w: project %s not found", store.ErrNotFound, t.ProjectID)
+			return store.Issue{}, fmt.Errorf("%w: project %s not found", store.ErrNotFound, t.ProjectID)
 		}
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if err := s.validateParentInTx(ctx, tx, t.ID, t.ProjectID, t.Kind, t.ParentID); err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	var parentVal any
 	if t.ParentID != "" {
 		parentVal = t.ParentID
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO tickets (
+		INSERT INTO issues (
 			id, sid, slug, external_id, project_id, parent_id, kind, title, body,
 			acceptance_json, labels_json, priority, status, assignee, orphan_policy,
 			hints_json, steering_note, queue_rank, verify_cmd, autonomy_json, attempt, created_at, updated_at
@@ -917,46 +917,46 @@ func (s *SQLiteStore) CreateTicket(ctx context.Context, t store.Ticket) (store.T
 		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.Assignee, t.OrphanPolicy,
 		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, autonomyJSON, t.Attempt, formatTime(t.CreatedAt), formatTime(t.UpdatedAt)); err != nil {
 		if isExternalIDConflict(err) {
-			return store.Ticket{}, fmt.Errorf("%w: external_id %q already exists in project", store.ErrDuplicate, t.ExternalID)
+			return store.Issue{}, fmt.Errorf("%w: external_id %q already exists in project", store.ErrDuplicate, t.ExternalID)
 		}
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
-	t.DisplayID = store.TicketDisplayID(t)
+	t.DisplayID = store.IssueDisplayID(t)
 	return t, nil
 }
 
-func (s *SQLiteStore) GetTicket(ctx context.Context, id string) (store.Ticket, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+ticketColumns+` FROM tickets WHERE id = ?`, id)
-	return scanTicket(row)
+func (s *SQLiteStore) GetIssue(ctx context.Context, id string) (store.Issue, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+issueColumns+` FROM issues WHERE id = ?`, id)
+	return scanIssue(row)
 }
 
-func (s *SQLiteStore) UpdateTicket(ctx context.Context, t store.Ticket) (store.Ticket, error) {
-	if err := store.NormalizeAndValidateTicket(&t); err != nil {
-		return store.Ticket{}, err
+func (s *SQLiteStore) UpdateIssue(ctx context.Context, t store.Issue) (store.Issue, error) {
+	if err := store.NormalizeAndValidateIssue(&t); err != nil {
+		return store.Issue{}, err
 	}
 	acceptanceJSON, err := json.Marshal(t.Acceptance)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	labelsJSON, err := json.Marshal(t.Labels)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	hintsJSON, err := json.Marshal(t.Hints)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	autonomyJSON, err := marshalAutonomy(t.Autonomy)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -964,12 +964,12 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t store.Ticket) (store.T
 		curProject, curKind, curSID, curCreated string
 		curParentID                             sql.NullString
 	)
-	err = tx.QueryRowContext(ctx, `SELECT sid, project_id, parent_id, kind, created_at FROM tickets WHERE id = ?`, t.ID).Scan(&curSID, &curProject, &curParentID, &curKind, &curCreated)
+	err = tx.QueryRowContext(ctx, `SELECT sid, project_id, parent_id, kind, created_at FROM issues WHERE id = ?`, t.ID).Scan(&curSID, &curProject, &curParentID, &curKind, &curCreated)
 	if errors.Is(err, sql.ErrNoRows) {
-		return store.Ticket{}, store.ErrNotFound
+		return store.Issue{}, store.ErrNotFound
 	}
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if t.ProjectID == "" {
 		t.ProjectID = curProject
@@ -979,41 +979,41 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t store.Ticket) (store.T
 		var projExists int
 		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM projects WHERE id = ?`, t.ProjectID).Scan(&projExists); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				return store.Ticket{}, fmt.Errorf("%w: project %s not found", store.ErrNotFound, t.ProjectID)
+				return store.Issue{}, fmt.Errorf("%w: project %s not found", store.ErrNotFound, t.ProjectID)
 			}
-			return store.Ticket{}, err
+			return store.Issue{}, err
 		}
-		// If the caller moved the ticket without explicitly reparenting it, detach from the
+		// If the caller moved the issue without explicitly reparenting it, detach from the
 		// old project's parent so it becomes a root in the destination project.
 		if t.ParentID != "" && t.ParentID == curParentID.String {
 			t.ParentID = ""
 		}
 	}
 	if err := s.validateParentInTx(ctx, tx, t.ID, t.ProjectID, t.Kind, t.ParentID); err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if t.Kind != curKind {
 		// Validate that existing children remain valid under the new kind.
-		rows, err := tx.QueryContext(ctx, `SELECT kind FROM tickets WHERE parent_id = ?`, t.ID)
+		rows, err := tx.QueryContext(ctx, `SELECT kind FROM issues WHERE parent_id = ?`, t.ID)
 		if err != nil {
-			return store.Ticket{}, err
+			return store.Issue{}, err
 		}
 		var childKinds []string
 		for rows.Next() {
 			var ck string
 			if err := rows.Scan(&ck); err != nil {
 				_ = rows.Close()
-				return store.Ticket{}, err
+				return store.Issue{}, err
 			}
 			childKinds = append(childKinds, ck)
 		}
 		_ = rows.Close()
 		if err := rows.Err(); err != nil {
-			return store.Ticket{}, err
+			return store.Issue{}, err
 		}
 		for _, ck := range childKinds {
-			if err := store.ValidateTicketHierarchy(ck, t.Kind); err != nil {
-				return store.Ticket{}, err
+			if err := store.ValidateIssueHierarchy(ck, t.Kind); err != nil {
+				return store.Issue{}, err
 			}
 		}
 	}
@@ -1028,7 +1028,7 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t store.Ticket) (store.T
 		parentVal = t.ParentID
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE tickets
+		UPDATE issues
 		SET slug = ?, external_id = ?, project_id = ?, parent_id = ?, kind = ?, title = ?, body = ?,
 		    acceptance_json = ?, labels_json = ?, priority = ?, status = ?, assignee = ?, orphan_policy = ?,
 		    hints_json = ?, steering_note = ?, queue_rank = ?, verify_cmd = ?, autonomy_json = ?, attempt = ?, updated_at = ?
@@ -1037,52 +1037,52 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t store.Ticket) (store.T
 		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.Assignee, t.OrphanPolicy,
 		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, autonomyJSON, t.Attempt, nowStr, t.ID); err != nil {
 		if isExternalIDConflict(err) {
-			return store.Ticket{}, fmt.Errorf("%w: external_id %q already exists in project", store.ErrDuplicate, t.ExternalID)
+			return store.Issue{}, fmt.Errorf("%w: external_id %q already exists in project", store.ErrDuplicate, t.ExternalID)
 		}
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if moving {
 		// Move the entire descendant subtree together and drop repo bindings that do not
 		// belong to the destination project.
 		if _, err := tx.ExecContext(ctx, `
 			WITH RECURSIVE subtree(id) AS (
-				SELECT id FROM tickets WHERE id = ?
+				SELECT id FROM issues WHERE id = ?
 				UNION ALL
-				SELECT c.id FROM tickets c JOIN subtree s ON c.parent_id = s.id
+				SELECT c.id FROM issues c JOIN subtree s ON c.parent_id = s.id
 			)
-			UPDATE tickets
+			UPDATE issues
 			SET project_id = ?, updated_at = ?
 			WHERE id IN (SELECT id FROM subtree WHERE id != ?)
 		`, t.ID, t.ProjectID, nowStr, t.ID); err != nil {
 			if isExternalIDConflict(err) {
-				return store.Ticket{}, fmt.Errorf("%w: a child issue's external_id already exists in the destination project", store.ErrDuplicate)
+				return store.Issue{}, fmt.Errorf("%w: a child issue's external_id already exists in the destination project", store.ErrDuplicate)
 			}
-			return store.Ticket{}, err
+			return store.Issue{}, err
 		}
 		if _, err := tx.ExecContext(ctx, `
 			WITH RECURSIVE subtree(id) AS (
-				SELECT id FROM tickets WHERE id = ?
+				SELECT id FROM issues WHERE id = ?
 				UNION ALL
-				SELECT c.id FROM tickets c JOIN subtree s ON c.parent_id = s.id
+				SELECT c.id FROM issues c JOIN subtree s ON c.parent_id = s.id
 			)
-			DELETE FROM ticket_repo_bindings
-			WHERE ticket_id IN (SELECT id FROM subtree)
+			DELETE FROM issue_repo_bindings
+			WHERE issue_id IN (SELECT id FROM subtree)
 			  AND repo_id NOT IN (SELECT repo_id FROM project_repos WHERE project_id = ?)
 		`, t.ID, t.ProjectID); err != nil {
-			return store.Ticket{}, err
+			return store.Issue{}, err
 		}
 	}
-	updated, err := scanTicket(tx.QueryRowContext(ctx, `SELECT `+ticketColumns+` FROM tickets WHERE id = ?`, t.ID))
+	updated, err := scanIssue(tx.QueryRowContext(ctx, `SELECT `+issueColumns+` FROM issues WHERE id = ?`, t.ID))
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	return updated, nil
 }
 
-func (s *SQLiteStore) ListTickets(ctx context.Context, f store.TicketFilter) ([]store.Ticket, error) {
+func (s *SQLiteStore) ListIssues(ctx context.Context, f store.IssueFilter) ([]store.Issue, error) {
 	var conds []string
 	var args []any
 	if f.ProjectID != "" {
@@ -1104,7 +1104,7 @@ func (s *SQLiteStore) ListTickets(ctx context.Context, f store.TicketFilter) ([]
 		args = append(args, f.Kind)
 	}
 
-	q := `SELECT ` + ticketColumns + ` FROM tickets`
+	q := `SELECT ` + issueColumns + ` FROM issues`
 	if len(conds) > 0 {
 		q += " WHERE " + strings.Join(conds, " AND ")
 	}
@@ -1120,9 +1120,9 @@ func (s *SQLiteStore) ListTickets(ctx context.Context, f store.TicketFilter) ([]
 	}
 	defer rows.Close()
 
-	out := []store.Ticket{}
+	out := []store.Issue{}
 	for rows.Next() {
-		t, err := scanTicket(rows)
+		t, err := scanIssue(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -1131,16 +1131,16 @@ func (s *SQLiteStore) ListTickets(ctx context.Context, f store.TicketFilter) ([]
 	return out, rows.Err()
 }
 
-func (s *SQLiteStore) DeleteTicket(ctx context.Context, id string) error {
+func (s *SQLiteStore) DeleteIssue(ctx context.Context, id string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET ticket_id = '' WHERE ticket_id = ?`, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET issue_id = '' WHERE issue_id = ?`, id); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `DELETE FROM tickets WHERE id = ?`, id)
+	res, err := tx.ExecContext(ctx, `DELETE FROM issues WHERE id = ?`, id)
 	if err != nil {
 		return err
 	}
@@ -1151,14 +1151,14 @@ func (s *SQLiteStore) DeleteTicket(ctx context.Context, id string) error {
 	return tx.Commit()
 }
 
-// --- Ticket Edges (blocked_by DAG with cycle rejection) ---
+// --- Issue Edges (blocked_by DAG with cycle rejection) ---
 
-func (s *SQLiteStore) AddTicketEdge(ctx context.Context, ticketID, blockedByID string) error {
-	if ticketID == "" || blockedByID == "" {
-		return fmt.Errorf("%w: ticket_id and blocked_by_id are required", store.ErrInvalidWork)
+func (s *SQLiteStore) AddIssueEdge(ctx context.Context, issueID, blockedByID string) error {
+	if issueID == "" || blockedByID == "" {
+		return fmt.Errorf("%w: issue_id and blocked_by_id are required", store.ErrInvalidWork)
 	}
-	if ticketID == blockedByID {
-		return fmt.Errorf("%w: ticket cannot block itself", store.ErrCycle)
+	if issueID == blockedByID {
+		return fmt.Errorf("%w: issue cannot block itself", store.ErrCycle)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1167,42 +1167,42 @@ func (s *SQLiteStore) AddTicketEdge(ctx context.Context, ticketID, blockedByID s
 	defer func() { _ = tx.Rollback() }()
 
 	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM tickets WHERE id IN (?, ?)`, ticketID, blockedByID).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM issues WHERE id IN (?, ?)`, issueID, blockedByID).Scan(&count); err != nil {
 		return err
 	}
 	if count != 2 {
 		return store.ErrNotFound
 	}
 
-	// Reject cycles: if blockedByID already transitively depends on ticketID, adding
-	// ticketID -> blockedByID would close a cycle.
+	// Reject cycles: if blockedByID already transitively depends on issueID, adding
+	// issueID -> blockedByID would close a cycle.
 	var hit int
 	err = tx.QueryRowContext(ctx, `
 		WITH RECURSIVE reach(id) AS (
-			SELECT blocked_by_id FROM ticket_edges WHERE ticket_id = ?
+			SELECT blocked_by_id FROM issue_edges WHERE issue_id = ?
 			UNION
-			SELECT e.blocked_by_id FROM ticket_edges e JOIN reach r ON e.ticket_id = r.id
+			SELECT e.blocked_by_id FROM issue_edges e JOIN reach r ON e.issue_id = r.id
 		)
 		SELECT 1 FROM reach WHERE id = ? LIMIT 1
-	`, blockedByID, ticketID).Scan(&hit)
+	`, blockedByID, issueID).Scan(&hit)
 	if err == nil {
-		return fmt.Errorf("%w: adding edge %s blocked_by %s creates a cycle", store.ErrCycle, ticketID, blockedByID)
+		return fmt.Errorf("%w: adding edge %s blocked_by %s creates a cycle", store.ErrCycle, issueID, blockedByID)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 
 	if _, err := tx.ExecContext(ctx, `
-		INSERT OR IGNORE INTO ticket_edges (ticket_id, blocked_by_id, created_at)
+		INSERT OR IGNORE INTO issue_edges (issue_id, blocked_by_id, created_at)
 		VALUES (?, ?, ?)
-	`, ticketID, blockedByID, formatTime(time.Now().UTC())); err != nil {
+	`, issueID, blockedByID, formatTime(time.Now().UTC())); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func (s *SQLiteStore) RemoveTicketEdge(ctx context.Context, ticketID, blockedByID string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM ticket_edges WHERE ticket_id = ? AND blocked_by_id = ?`, ticketID, blockedByID)
+func (s *SQLiteStore) RemoveIssueEdge(ctx context.Context, issueID, blockedByID string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM issue_edges WHERE issue_id = ? AND blocked_by_id = ?`, issueID, blockedByID)
 	if err != nil {
 		return err
 	}
@@ -1212,16 +1212,16 @@ func (s *SQLiteStore) RemoveTicketEdge(ctx context.Context, ticketID, blockedByI
 	return nil
 }
 
-func scanTicketEdges(rows interface {
+func scanIssueEdges(rows interface {
 	Next() bool
 	Scan(...any) error
 	Err() error
-}) ([]store.TicketEdge, error) {
-	out := []store.TicketEdge{}
+}) ([]store.IssueEdge, error) {
+	out := []store.IssueEdge{}
 	for rows.Next() {
-		var e store.TicketEdge
+		var e store.IssueEdge
 		var createdAt string
-		if err := rows.Scan(&e.TicketID, &e.BlockedByID, &createdAt); err != nil {
+		if err := rows.Scan(&e.IssueID, &e.BlockedByID, &createdAt); err != nil {
 			return nil, err
 		}
 		e.CreatedAt = parseTime(createdAt)
@@ -1230,46 +1230,46 @@ func scanTicketEdges(rows interface {
 	return out, rows.Err()
 }
 
-func (s *SQLiteStore) ListTicketEdgesByProject(ctx context.Context, projectID string) ([]store.TicketEdge, error) {
+func (s *SQLiteStore) ListIssueEdgesByProject(ctx context.Context, projectID string) ([]store.IssueEdge, error) {
 	q := `
-		SELECT e.ticket_id, e.blocked_by_id, e.created_at
-		FROM ticket_edges e
-		JOIN tickets t ON t.id = e.ticket_id`
+		SELECT e.issue_id, e.blocked_by_id, e.created_at
+		FROM issue_edges e
+		JOIN issues t ON t.id = e.issue_id`
 	var args []any
 	if projectID != "" {
 		q += ` WHERE t.project_id = ?`
 		args = append(args, projectID)
 	}
-	q += ` ORDER BY e.created_at ASC, e.ticket_id ASC`
+	q += ` ORDER BY e.created_at ASC, e.issue_id ASC`
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanTicketEdges(rows)
+	return scanIssueEdges(rows)
 }
 
-func (s *SQLiteStore) ListLatestDigestJSON(ctx context.Context) ([]store.TicketDigestRaw, error) {
+func (s *SQLiteStore) ListLatestDigestJSON(ctx context.Context) ([]store.IssueDigestRaw, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT t.ticket_id, t.digest_json
+		SELECT t.issue_id, t.digest_json
 		FROM tasks t
-		WHERE t.ticket_id != '' AND t.digest_json != ''
+		WHERE t.issue_id != '' AND t.digest_json != ''
 		  AND t.id = (
 			SELECT t2.id FROM tasks t2
-			WHERE t2.ticket_id = t.ticket_id AND t2.digest_json != ''
+			WHERE t2.issue_id = t.issue_id AND t2.digest_json != ''
 			ORDER BY COALESCE(t2.completed_at, t2.started_at, t2.created_at) DESC, t2.id DESC
 			LIMIT 1
 		  )
-		ORDER BY t.ticket_id ASC
+		ORDER BY t.issue_id ASC
 	`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []store.TicketDigestRaw{}
+	out := []store.IssueDigestRaw{}
 	for rows.Next() {
-		var d store.TicketDigestRaw
-		if err := rows.Scan(&d.TicketID, &d.DigestJSON); err != nil {
+		var d store.IssueDigestRaw
+		if err := rows.Scan(&d.IssueID, &d.DigestJSON); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -1277,14 +1277,14 @@ func (s *SQLiteStore) ListLatestDigestJSON(ctx context.Context) ([]store.TicketD
 	return out, rows.Err()
 }
 
-func (s *SQLiteStore) LatestDigestJSON(ctx context.Context, ticketID string) (string, error) {
+func (s *SQLiteStore) LatestDigestJSON(ctx context.Context, issueID string) (string, error) {
 	var raw string
 	err := s.db.QueryRowContext(ctx, `
 		SELECT digest_json FROM tasks
-		WHERE ticket_id = ? AND digest_json != ''
+		WHERE issue_id = ? AND digest_json != ''
 		ORDER BY COALESCE(completed_at, started_at, created_at) DESC, id DESC
 		LIMIT 1
-	`, ticketID).Scan(&raw)
+	`, issueID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -1294,38 +1294,38 @@ func (s *SQLiteStore) LatestDigestJSON(ctx context.Context, ticketID string) (st
 	return raw, nil
 }
 
-func (s *SQLiteStore) ListTicketEdges(ctx context.Context, ticketID string) ([]store.TicketEdge, error) {
+func (s *SQLiteStore) ListIssueEdges(ctx context.Context, issueID string) ([]store.IssueEdge, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT ticket_id, blocked_by_id, created_at
-		FROM ticket_edges WHERE ticket_id = ? ORDER BY created_at ASC
-	`, ticketID)
+		SELECT issue_id, blocked_by_id, created_at
+		FROM issue_edges WHERE issue_id = ? ORDER BY created_at ASC
+	`, issueID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanTicketEdges(rows)
+	return scanIssueEdges(rows)
 }
 
-func (s *SQLiteStore) ListTicketBlocking(ctx context.Context, blockedByID string) ([]store.TicketEdge, error) {
+func (s *SQLiteStore) ListIssueBlocking(ctx context.Context, blockedByID string) ([]store.IssueEdge, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT ticket_id, blocked_by_id, created_at
-		FROM ticket_edges WHERE blocked_by_id = ? ORDER BY created_at ASC
+		SELECT issue_id, blocked_by_id, created_at
+		FROM issue_edges WHERE blocked_by_id = ? ORDER BY created_at ASC
 	`, blockedByID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanTicketEdges(rows)
+	return scanIssueEdges(rows)
 }
 
-// --- Ticket Repo Bindings ---
+// --- Issue Repo Bindings ---
 
-func (s *SQLiteStore) PutTicketRepoBinding(ctx context.Context, b store.TicketRepoBinding) error {
-	if b.TicketID == "" || b.RepoID == "" {
-		return fmt.Errorf("%w: ticket_id and repo_id are required", store.ErrInvalidWork)
+func (s *SQLiteStore) PutIssueRepoBinding(ctx context.Context, b store.IssueRepoBinding) error {
+	if b.IssueID == "" || b.RepoID == "" {
+		return fmt.Errorf("%w: issue_id and repo_id are required", store.ErrInvalidWork)
 	}
-	var ticketProj string
-	if err := s.db.QueryRowContext(ctx, `SELECT project_id FROM tickets WHERE id = ?`, b.TicketID).Scan(&ticketProj); err != nil {
+	var issueProj string
+	if err := s.db.QueryRowContext(ctx, `SELECT project_id FROM issues WHERE id = ?`, b.IssueID).Scan(&issueProj); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.ErrNotFound
 		}
@@ -1339,24 +1339,24 @@ func (s *SQLiteStore) PutTicketRepoBinding(ctx context.Context, b store.TicketRe
 		return err
 	}
 	var linked int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM project_repos WHERE project_id = ? AND repo_id = ?`, ticketProj, b.RepoID).Scan(&linked); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM project_repos WHERE project_id = ? AND repo_id = ?`, issueProj, b.RepoID).Scan(&linked); err != nil {
 		return err
 	}
 	if linked == 0 {
-		return fmt.Errorf("%w: repo belongs to a different project than ticket", store.ErrInvalidWork)
+		return fmt.Errorf("%w: repo belongs to a different project than issue", store.ErrInvalidWork)
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO ticket_repo_bindings (ticket_id, repo_id, base_branch, target_branch)
+		INSERT INTO issue_repo_bindings (issue_id, repo_id, base_branch, target_branch)
 		VALUES (?, ?, ?, ?)
-		ON CONFLICT(ticket_id, repo_id) DO UPDATE SET
+		ON CONFLICT(issue_id, repo_id) DO UPDATE SET
 			base_branch = excluded.base_branch,
 			target_branch = excluded.target_branch
-	`, b.TicketID, b.RepoID, strings.TrimSpace(b.BaseBranch), strings.TrimSpace(b.TargetBranch))
+	`, b.IssueID, b.RepoID, strings.TrimSpace(b.BaseBranch), strings.TrimSpace(b.TargetBranch))
 	return err
 }
 
-func (s *SQLiteStore) RemoveTicketRepoBinding(ctx context.Context, ticketID, repoID string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM ticket_repo_bindings WHERE ticket_id = ? AND repo_id = ?`, ticketID, repoID)
+func (s *SQLiteStore) RemoveIssueRepoBinding(ctx context.Context, issueID, repoID string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM issue_repo_bindings WHERE issue_id = ? AND repo_id = ?`, issueID, repoID)
 	if err != nil {
 		return err
 	}
@@ -1366,19 +1366,19 @@ func (s *SQLiteStore) RemoveTicketRepoBinding(ctx context.Context, ticketID, rep
 	return nil
 }
 
-func (s *SQLiteStore) ListTicketRepoBindings(ctx context.Context, ticketID string) ([]store.TicketRepoBinding, error) {
+func (s *SQLiteStore) ListIssueRepoBindings(ctx context.Context, issueID string) ([]store.IssueRepoBinding, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT ticket_id, repo_id, base_branch, target_branch
-		FROM ticket_repo_bindings WHERE ticket_id = ? ORDER BY repo_id ASC
-	`, ticketID)
+		SELECT issue_id, repo_id, base_branch, target_branch
+		FROM issue_repo_bindings WHERE issue_id = ? ORDER BY repo_id ASC
+	`, issueID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []store.TicketRepoBinding{}
+	out := []store.IssueRepoBinding{}
 	for rows.Next() {
-		var b store.TicketRepoBinding
-		if err := rows.Scan(&b.TicketID, &b.RepoID, &b.BaseBranch, &b.TargetBranch); err != nil {
+		var b store.IssueRepoBinding
+		if err := rows.Scan(&b.IssueID, &b.RepoID, &b.BaseBranch, &b.TargetBranch); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -1391,31 +1391,31 @@ func (s *SQLiteStore) ListTicketRepoBindings(ctx context.Context, ticketID strin
 func (s *SQLiteStore) PutExternalRef(ctx context.Context, ref store.ExternalRef) error {
 	ref.Tracker = strings.TrimSpace(ref.Tracker)
 	ref.ExternalID = strings.TrimSpace(ref.ExternalID)
-	if ref.TicketID == "" || ref.Tracker == "" || ref.ExternalID == "" {
-		return fmt.Errorf("%w: ticket_id, tracker, and external_id are required", store.ErrInvalidWork)
+	if ref.IssueID == "" || ref.Tracker == "" || ref.ExternalID == "" {
+		return fmt.Errorf("%w: issue_id, tracker, and external_id are required", store.ErrInvalidWork)
 	}
 	var exists int
-	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM tickets WHERE id = ?`, ref.TicketID).Scan(&exists); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM issues WHERE id = ?`, ref.IssueID).Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.ErrNotFound
 		}
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO external_refs (ticket_id, tracker, external_id, url, version, synced_at)
+		INSERT INTO external_refs (issue_id, tracker, external_id, url, version, synced_at)
 		VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT(ticket_id, tracker, external_id) DO UPDATE SET
+		ON CONFLICT(issue_id, tracker, external_id) DO UPDATE SET
 			url = excluded.url,
 			version = excluded.version,
 			synced_at = excluded.synced_at
-	`, ref.TicketID, ref.Tracker, ref.ExternalID, strings.TrimSpace(ref.URL), strings.TrimSpace(ref.Version), syncedAt(ref.SyncedAt))
+	`, ref.IssueID, ref.Tracker, ref.ExternalID, strings.TrimSpace(ref.URL), strings.TrimSpace(ref.Version), syncedAt(ref.SyncedAt))
 	return err
 }
 
-func (s *SQLiteStore) RemoveExternalRef(ctx context.Context, ticketID, tracker, externalID string) error {
+func (s *SQLiteStore) RemoveExternalRef(ctx context.Context, issueID, tracker, externalID string) error {
 	res, err := s.db.ExecContext(ctx, `
-		DELETE FROM external_refs WHERE ticket_id = ? AND tracker = ? AND external_id = ?
-	`, ticketID, strings.TrimSpace(tracker), strings.TrimSpace(externalID))
+		DELETE FROM external_refs WHERE issue_id = ? AND tracker = ? AND external_id = ?
+	`, issueID, strings.TrimSpace(tracker), strings.TrimSpace(externalID))
 	if err != nil {
 		return err
 	}
@@ -1425,11 +1425,11 @@ func (s *SQLiteStore) RemoveExternalRef(ctx context.Context, ticketID, tracker, 
 	return nil
 }
 
-func (s *SQLiteStore) ListExternalRefs(ctx context.Context, ticketID string) ([]store.ExternalRef, error) {
+func (s *SQLiteStore) ListExternalRefs(ctx context.Context, issueID string) ([]store.ExternalRef, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT ticket_id, tracker, external_id, url, version, synced_at
-		FROM external_refs WHERE ticket_id = ? ORDER BY tracker ASC, external_id ASC
-	`, ticketID)
+		SELECT issue_id, tracker, external_id, url, version, synced_at
+		FROM external_refs WHERE issue_id = ? ORDER BY tracker ASC, external_id ASC
+	`, issueID)
 	if err != nil {
 		return nil, err
 	}
@@ -1438,23 +1438,23 @@ func (s *SQLiteStore) ListExternalRefs(ctx context.Context, ticketID string) ([]
 
 // --- Computed Rollups (never stored) ---
 
-// GetTicketRollup computes done/total, running, and blocked counts across all non-container
-// descendant tickets of id (an initiative or epic).
-func (s *SQLiteStore) GetTicketRollup(ctx context.Context, id string) (store.TicketRollup, error) {
+// GetIssueRollup computes done/total, running, and blocked counts across all non-container
+// descendant issues of id (an initiative or epic).
+func (s *SQLiteStore) GetIssueRollup(ctx context.Context, id string) (store.IssueRollup, error) {
 	var exists int
-	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM tickets WHERE id = ?`, id).Scan(&exists); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM issues WHERE id = ?`, id).Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return store.TicketRollup{}, store.ErrNotFound
+			return store.IssueRollup{}, store.ErrNotFound
 		}
-		return store.TicketRollup{}, err
+		return store.IssueRollup{}, err
 	}
-	var r store.TicketRollup
-	r.TicketID = id
+	var r store.IssueRollup
+	r.IssueID = id
 	err := s.db.QueryRowContext(ctx, `
-		WITH RECURSIVE desc_tickets(id, kind, status) AS (
-			SELECT id, kind, status FROM tickets WHERE parent_id = ?
+		WITH RECURSIVE desc_issues(id, kind, status) AS (
+			SELECT id, kind, status FROM issues WHERE parent_id = ?
 			UNION ALL
-			SELECT t.id, t.kind, t.status FROM tickets t JOIN desc_tickets d ON t.parent_id = d.id
+			SELECT t.id, t.kind, t.status FROM issues t JOIN desc_issues d ON t.parent_id = d.id
 		)
 		SELECT
 			COUNT(*),
@@ -1463,22 +1463,22 @@ func (s *SQLiteStore) GetTicketRollup(ctx context.Context, id string) (store.Tic
 			COALESCE(SUM(CASE
 				WHEN status = 'awaiting_decision' THEN 1
 				WHEN status NOT IN ('done', 'failed', 'canceled') AND EXISTS (
-					SELECT 1 FROM ticket_edges e
-					JOIN tickets b ON b.id = e.blocked_by_id
-					WHERE e.ticket_id = desc_tickets.id AND b.status != 'done'
+					SELECT 1 FROM issue_edges e
+					JOIN issues b ON b.id = e.blocked_by_id
+					WHERE e.issue_id = desc_issues.id AND b.status != 'done'
 				) THEN 1
 				ELSE 0
 			END), 0)
-		FROM desc_tickets
+		FROM desc_issues
 		WHERE kind NOT IN ('initiative', 'epic')
 	`, id).Scan(&r.Total, &r.Done, &r.Running, &r.Blocked)
 	return r, err
 }
 
-// --- Ticket Comments ---
+// --- Issue Comments ---
 
-func (s *SQLiteStore) CreateTicketComment(ctx context.Context, c store.TicketComment) (store.TicketComment, error) {
-	c.TicketID = strings.TrimSpace(c.TicketID)
+func (s *SQLiteStore) CreateIssueComment(ctx context.Context, c store.IssueComment) (store.IssueComment, error) {
+	c.IssueID = strings.TrimSpace(c.IssueID)
 	c.Author = strings.TrimSpace(c.Author)
 	c.SessionID = strings.TrimSpace(c.SessionID)
 	c.Supersedes = strings.TrimSpace(c.Supersedes)
@@ -1488,27 +1488,27 @@ func (s *SQLiteStore) CreateTicketComment(ctx context.Context, c store.TicketCom
 		c.Kind = store.CommentKindNote
 	}
 	if !store.ValidCommentKind(c.Kind) {
-		return store.TicketComment{}, fmt.Errorf("%w: unknown comment kind %q", store.ErrInvalidWork, c.Kind)
+		return store.IssueComment{}, fmt.Errorf("%w: unknown comment kind %q", store.ErrInvalidWork, c.Kind)
 	}
-	if c.TicketID == "" {
-		return store.TicketComment{}, fmt.Errorf("%w: ticket_id is required", store.ErrInvalidWork)
+	if c.IssueID == "" {
+		return store.IssueComment{}, fmt.Errorf("%w: issue_id is required", store.ErrInvalidWork)
 	}
 	if c.Body == "" {
-		return store.TicketComment{}, fmt.Errorf("%w: comment body is required", store.ErrInvalidWork)
+		return store.IssueComment{}, fmt.Errorf("%w: comment body is required", store.ErrInvalidWork)
 	}
 	maxChars := store.MaxTypedCommentChars
 	if c.Kind == store.CommentKindProgress {
-		maxChars = store.MaxTicketCommentChars
+		maxChars = store.MaxIssueCommentChars
 	}
 	if len([]rune(c.Body)) > maxChars {
-		return store.TicketComment{}, fmt.Errorf("%w: comment body exceeds %d characters", store.ErrInvalidWork, maxChars)
+		return store.IssueComment{}, fmt.Errorf("%w: comment body exceeds %d characters", store.ErrInvalidWork, maxChars)
 	}
 	var exists int
-	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM tickets WHERE id = ?`, c.TicketID).Scan(&exists); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM issues WHERE id = ?`, c.IssueID).Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return store.TicketComment{}, store.ErrNotFound
+			return store.IssueComment{}, store.ErrNotFound
 		}
-		return store.TicketComment{}, err
+		return store.IssueComment{}, err
 	}
 	if c.ID == "" {
 		c.ID = ids.UUID()
@@ -1517,30 +1517,30 @@ func (s *SQLiteStore) CreateTicketComment(ctx context.Context, c store.TicketCom
 		c.CreatedAt = time.Now().UTC()
 	}
 	if _, err := s.db.ExecContext(ctx, `
-		INSERT INTO ticket_comments (id, ticket_id, kind, author, session_id, supersedes, body, created_at)
+		INSERT INTO issue_comments (id, issue_id, kind, author, session_id, supersedes, body, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-	`, c.ID, c.TicketID, c.Kind, c.Author, c.SessionID, c.Supersedes, c.Body, formatTime(c.CreatedAt)); err != nil {
-		return store.TicketComment{}, err
+	`, c.ID, c.IssueID, c.Kind, c.Author, c.SessionID, c.Supersedes, c.Body, formatTime(c.CreatedAt)); err != nil {
+		return store.IssueComment{}, err
 	}
 	return c, nil
 }
 
-func (s *SQLiteStore) ListTicketComments(ctx context.Context, ticketID string) ([]store.TicketComment, error) {
+func (s *SQLiteStore) ListIssueComments(ctx context.Context, issueID string) ([]store.IssueComment, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, ticket_id, kind, author, session_id, supersedes, body, created_at
-		FROM ticket_comments
-		WHERE ticket_id = ?
+		SELECT id, issue_id, kind, author, session_id, supersedes, body, created_at
+		FROM issue_comments
+		WHERE issue_id = ?
 		ORDER BY created_at ASC, id ASC
-	`, ticketID)
+	`, issueID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []store.TicketComment{}
+	out := []store.IssueComment{}
 	for rows.Next() {
-		var c store.TicketComment
+		var c store.IssueComment
 		var createdAt string
-		if err := rows.Scan(&c.ID, &c.TicketID, &c.Kind, &c.Author, &c.SessionID, &c.Supersedes, &c.Body, &createdAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.IssueID, &c.Kind, &c.Author, &c.SessionID, &c.Supersedes, &c.Body, &createdAt); err != nil {
 			return nil, err
 		}
 		if c.Kind == "" {
@@ -1552,15 +1552,15 @@ func (s *SQLiteStore) ListTicketComments(ctx context.Context, ticketID string) (
 	return out, rows.Err()
 }
 
-// --- Ticket Events (append-only audit log) ---
+// --- Issue Events (append-only audit log) ---
 
-func (s *SQLiteStore) AppendTicketEvent(ctx context.Context, ev store.TicketEvent) (store.TicketEvent, error) {
-	ev.TicketID = strings.TrimSpace(ev.TicketID)
+func (s *SQLiteStore) AppendIssueEvent(ctx context.Context, ev store.IssueEvent) (store.IssueEvent, error) {
+	ev.IssueID = strings.TrimSpace(ev.IssueID)
 	ev.Actor = strings.TrimSpace(ev.Actor)
 	ev.SessionID = strings.TrimSpace(ev.SessionID)
 	ev.Kind = strings.TrimSpace(ev.Kind)
-	if ev.TicketID == "" || ev.Kind == "" {
-		return store.TicketEvent{}, fmt.Errorf("%w: ticket_id and kind are required", store.ErrInvalidWork)
+	if ev.IssueID == "" || ev.Kind == "" {
+		return store.IssueEvent{}, fmt.Errorf("%w: issue_id and kind are required", store.ErrInvalidWork)
 	}
 	if ev.PayloadJSON == "" {
 		ev.PayloadJSON = "{}"
@@ -1569,17 +1569,17 @@ func (s *SQLiteStore) AppendTicketEvent(ctx context.Context, ev store.TicketEven
 		ev.CreatedAt = time.Now().UTC()
 	}
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO ticket_events (ticket_id, actor, session_id, kind, payload_json, created_at)
+		INSERT INTO issue_events (issue_id, actor, session_id, kind, payload_json, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)
-	`, ev.TicketID, ev.Actor, ev.SessionID, ev.Kind, ev.PayloadJSON, formatTime(ev.CreatedAt))
+	`, ev.IssueID, ev.Actor, ev.SessionID, ev.Kind, ev.PayloadJSON, formatTime(ev.CreatedAt))
 	if err != nil {
-		return store.TicketEvent{}, err
+		return store.IssueEvent{}, err
 	}
 	ev.Seq, _ = res.LastInsertId()
 	return ev, nil
 }
 
-func (s *SQLiteStore) ListTicketEvents(ctx context.Context, ticketID string, afterSeq int64, limit int) ([]store.TicketEvent, error) {
+func (s *SQLiteStore) ListIssueEvents(ctx context.Context, issueID string, afterSeq int64, limit int) ([]store.IssueEvent, error) {
 	if limit <= 0 {
 		limit = 100
 	}
@@ -1590,18 +1590,18 @@ func (s *SQLiteStore) ListTicketEvents(ctx context.Context, ticketID string, aft
 		rows *sql.Rows
 		err  error
 	)
-	if strings.TrimSpace(ticketID) != "" {
+	if strings.TrimSpace(issueID) != "" {
 		rows, err = s.db.QueryContext(ctx, `
-			SELECT seq, ticket_id, actor, session_id, kind, payload_json, created_at
-			FROM ticket_events
-			WHERE ticket_id = ? AND seq > ?
+			SELECT seq, issue_id, actor, session_id, kind, payload_json, created_at
+			FROM issue_events
+			WHERE issue_id = ? AND seq > ?
 			ORDER BY seq ASC
 			LIMIT ?
-		`, ticketID, afterSeq, limit)
+		`, issueID, afterSeq, limit)
 	} else {
 		rows, err = s.db.QueryContext(ctx, `
-			SELECT seq, ticket_id, actor, session_id, kind, payload_json, created_at
-			FROM ticket_events
+			SELECT seq, issue_id, actor, session_id, kind, payload_json, created_at
+			FROM issue_events
 			WHERE seq > ?
 			ORDER BY seq ASC
 			LIMIT ?
@@ -1611,11 +1611,11 @@ func (s *SQLiteStore) ListTicketEvents(ctx context.Context, ticketID string, aft
 		return nil, err
 	}
 	defer rows.Close()
-	out := []store.TicketEvent{}
+	out := []store.IssueEvent{}
 	for rows.Next() {
-		var ev store.TicketEvent
+		var ev store.IssueEvent
 		var createdAt string
-		if err := rows.Scan(&ev.Seq, &ev.TicketID, &ev.Actor, &ev.SessionID, &ev.Kind, &ev.PayloadJSON, &createdAt); err != nil {
+		if err := rows.Scan(&ev.Seq, &ev.IssueID, &ev.Actor, &ev.SessionID, &ev.Kind, &ev.PayloadJSON, &createdAt); err != nil {
 			return nil, err
 		}
 		ev.CreatedAt = parseTime(createdAt)
@@ -1624,51 +1624,51 @@ func (s *SQLiteStore) ListTicketEvents(ctx context.Context, ticketID string, aft
 	return out, rows.Err()
 }
 
-// GetTicketByRef looks up a ticket by, in order: UUID or exact SID (any case); exact
-// external ID (the ticket's own, then a synced external ref's; case-insensitive); SID with
+// GetIssueByRef looks up an issue by, in order: UUID or exact SID (any case); exact
+// external ID (the issue's own, then a synced external ref's; case-insensitive); SID with
 // its current slug; external ID with a trailing "-<slug>" (the longest matching external
 // ID wins; the slug may be stale); SID with a stale slug. External IDs are unique per project only, so an
-// external ID that names tickets in more than one project is ErrInvalidWork (ambiguous).
-func (s *SQLiteStore) GetTicketByRef(ctx context.Context, ref string) (store.Ticket, error) {
+// external ID that names issues in more than one project is ErrInvalidWork (ambiguous).
+func (s *SQLiteStore) GetIssueByRef(ctx context.Context, ref string) (store.Issue, error) {
 	raw := strings.TrimSpace(ref)
 	if raw == "" {
-		return store.Ticket{}, store.ErrNotFound
+		return store.Issue{}, store.ErrNotFound
 	}
 	lowRaw := strings.ToLower(raw)
 	// 1. UUID or exact SID.
-	if tk, err := s.oneTicketByRef(ctx, raw, `SELECT `+ticketColumns+` FROM tickets WHERE id = ? OR sid = ?`, raw, ids.Normalize(raw)); !errors.Is(err, store.ErrNotFound) {
+	if tk, err := s.oneIssueByRef(ctx, raw, `SELECT `+issueColumns+` FROM issues WHERE id = ? OR sid = ?`, raw, ids.Normalize(raw)); !errors.Is(err, store.ErrNotFound) {
 		return tk, err
 	}
-	// 2. Exact external ID: the ticket's own, then a synced external ref's.
-	if tk, err := s.oneTicketByRef(ctx, raw, `SELECT `+ticketColumns+` FROM tickets WHERE external_id != '' AND LOWER(external_id) = ?`, lowRaw); !errors.Is(err, store.ErrNotFound) {
+	// 2. Exact external ID: the issue's own, then a synced external ref's.
+	if tk, err := s.oneIssueByRef(ctx, raw, `SELECT `+issueColumns+` FROM issues WHERE external_id != '' AND LOWER(external_id) = ?`, lowRaw); !errors.Is(err, store.ErrNotFound) {
 		return tk, err
 	}
-	if tk, err := s.oneTicketByRef(ctx, raw, `SELECT DISTINCT `+ticketColumnsAliased+` FROM tickets t JOIN external_refs r ON r.ticket_id = t.id WHERE LOWER(r.external_id) = ?`, lowRaw); !errors.Is(err, store.ErrNotFound) {
+	if tk, err := s.oneIssueByRef(ctx, raw, `SELECT DISTINCT `+issueColumnsAliased+` FROM issues t JOIN external_refs r ON r.issue_id = t.id WHERE LOWER(r.external_id) = ?`, lowRaw); !errors.Is(err, store.ErrNotFound) {
 		return tk, err
 	}
 	if !strings.Contains(raw, "-") {
-		return store.Ticket{}, store.ErrNotFound
+		return store.Issue{}, store.ErrNotFound
 	}
 	// 3. The canonical SID-slug (the current slug).
 	base, slug, _ := strings.Cut(raw, "-")
 	base = strings.ToLower(base)
-	isSID := ids.Valid(ids.Ticket, base)
+	isSID := ids.Valid(ids.Issue, base)
 	if isSID {
-		if tk, err := s.oneTicketByRef(ctx, raw, `SELECT `+ticketColumns+` FROM tickets WHERE sid = ? AND slug = ?`, base, strings.ToLower(slug)); !errors.Is(err, store.ErrNotFound) {
+		if tk, err := s.oneIssueByRef(ctx, raw, `SELECT `+issueColumns+` FROM issues WHERE sid = ? AND slug = ?`, base, strings.ToLower(slug)); !errors.Is(err, store.ErrNotFound) {
 			return tk, err
 		}
 	}
 	// 4. External-ID-slug, longest external ID first: it names more of ref than a Syre ID
 	// with a stale slug would (IMPACT-5-jira-issue is the issue IMPACT-5, not IMPACT).
-	if tk, err := s.oneTicketByRef(ctx, raw, `
-		SELECT `+ticketColumns+` FROM tickets
+	if tk, err := s.oneIssueByRef(ctx, raw, `
+		SELECT `+issueColumns+` FROM issues
 		WHERE external_id != '' AND SUBSTR(?1, 1, LENGTH(external_id) + 1) = LOWER(external_id) || '-'
-		  AND LENGTH(external_id) = (SELECT MAX(LENGTH(external_id)) FROM tickets
+		  AND LENGTH(external_id) = (SELECT MAX(LENGTH(external_id)) FROM issues
 		      WHERE external_id != '' AND SUBSTR(?1, 1, LENGTH(external_id) + 1) = LOWER(external_id) || '-')`, lowRaw); !errors.Is(err, store.ErrNotFound) {
 		return tk, err
 	}
-	if tk, err := s.oneTicketByRef(ctx, raw, `
-		SELECT DISTINCT `+ticketColumnsAliased+` FROM tickets t JOIN external_refs r ON r.ticket_id = t.id
+	if tk, err := s.oneIssueByRef(ctx, raw, `
+		SELECT DISTINCT `+issueColumnsAliased+` FROM issues t JOIN external_refs r ON r.issue_id = t.id
 		WHERE r.external_id != '' AND SUBSTR(?1, 1, LENGTH(r.external_id) + 1) = LOWER(r.external_id) || '-'
 		  AND LENGTH(r.external_id) = (SELECT MAX(LENGTH(external_id)) FROM external_refs
 		      WHERE external_id != '' AND SUBSTR(?1, 1, LENGTH(external_id) + 1) = LOWER(external_id) || '-')`, lowRaw); !errors.Is(err, store.ErrNotFound) {
@@ -1676,35 +1676,35 @@ func (s *SQLiteStore) GetTicketByRef(ctx context.Context, ref string) (store.Tic
 	}
 	// 5. SID with a stale slug.
 	if !isSID {
-		return store.Ticket{}, store.ErrNotFound
+		return store.Issue{}, store.ErrNotFound
 	}
-	return s.oneTicketByRef(ctx, raw, `SELECT `+ticketColumns+` FROM tickets WHERE sid = ?`, base)
+	return s.oneIssueByRef(ctx, raw, `SELECT `+issueColumns+` FROM issues WHERE sid = ?`, base)
 }
 
-// oneTicketByRef runs a ticket query for GetTicketByRef: the single ticket it returns,
-// ErrNotFound for none, or ErrInvalidWork when ref names more than one ticket.
-func (s *SQLiteStore) oneTicketByRef(ctx context.Context, ref, query string, args ...any) (store.Ticket, error) {
+// oneIssueByRef runs an issue query for GetIssueByRef: the single issue it returns,
+// ErrNotFound for none, or ErrInvalidWork when ref names more than one issue.
+func (s *SQLiteStore) oneIssueByRef(ctx context.Context, ref, query string, args ...any) (store.Issue, error) {
 	rows, err := s.db.QueryContext(ctx, query+` LIMIT 2`, args...)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	defer rows.Close()
-	var found []store.Ticket
+	var found []store.Issue
 	for rows.Next() {
-		tk, err := scanTicket(rows)
+		tk, err := scanIssue(rows)
 		if err != nil {
-			return store.Ticket{}, err
+			return store.Issue{}, err
 		}
 		found = append(found, tk)
 	}
 	if err := rows.Err(); err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	switch len(found) {
 	case 0:
-		return store.Ticket{}, store.ErrNotFound
+		return store.Issue{}, store.ErrNotFound
 	case 1:
 		return found[0], nil
 	}
-	return store.Ticket{}, fmt.Errorf("%w: %q names more than one issue (external IDs are unique per project only); use the issue's Syre ID", store.ErrInvalidWork, ref)
+	return store.Issue{}, fmt.Errorf("%w: %q names more than one issue (external IDs are unique per project only); use the issue's Syre ID", store.ErrInvalidWork, ref)
 }

@@ -62,7 +62,7 @@ func TestTaskDigestStoredAndExposed(t *testing.T) {
 
 	code := 0
 	wantDigest := &protocol.RunDigest{
-		TicketSID: "SYR-X17JQ",
+		IssueSID:  "SYR-X17JQ",
 		Status:    protocol.DigestStatusReview,
 		Machine:   "bocabox",
 		Agent:     "claude",
@@ -102,7 +102,7 @@ func TestTaskDigestStoredAndExposed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Digest == nil || res.Digest.TicketSID != "SYR-X17JQ" || res.Digest.Git["api"] != "2 files, +74 -9" {
+	if res.Digest == nil || res.Digest.IssueSID != "SYR-X17JQ" || res.Digest.Git["api"] != "2 files, +74 -9" {
 		t.Fatalf("unexpected GetTaskResult.Digest: %+v", res.Digest)
 	}
 	wantText := wantDigest.Text()
@@ -123,10 +123,10 @@ func TestTaskDigestStoredAndExposed(t *testing.T) {
 	if err := json.UnmarshalRead(resp.Body, &apiRes, protocol.JSONOptions); err != nil {
 		t.Fatal(err)
 	}
-	if apiRes.Digest == nil || apiRes.Digest.TicketSID != "SYR-X17JQ" {
+	if apiRes.Digest == nil || apiRes.Digest.IssueSID != "SYR-X17JQ" {
 		t.Fatalf("unexpected API Digest: %+v", apiRes.Digest)
 	}
-	if !strings.Contains(apiRes.Summary, "ticket: SYR-X17JQ") || apiRes.Summary != wantText {
+	if !strings.Contains(apiRes.Summary, "issue: SYR-X17JQ") || apiRes.Summary != wantText {
 		t.Fatalf("unexpected API Summary: %q", apiRes.Summary)
 	}
 
@@ -134,7 +134,7 @@ func TestTaskDigestStoredAndExposed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].Status != store.AttemptReview || rows[0].TicketID != "" ||
+	if len(rows) != 1 || rows[0].Status != store.AttemptReview || rows[0].IssueID != "" ||
 		rows[0].Agent != "claude" || rows[0].Model != "opus" ||
 		rows[0].DurationS == nil || *rows[0].DurationS != 42 || !strings.Contains(rows[0].GitJSON, "api") {
 		t.Fatalf("adhoc attempt: %+v", rows)

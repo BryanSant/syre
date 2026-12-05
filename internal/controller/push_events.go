@@ -15,7 +15,7 @@ import (
 
 // What reaches devices as Web Push (SYR-Z15J6): a session waiting for you, failed or
 // completed (never scratch sessions or shells, like the page alerts), and questions: a P1
-// one (its session works a P1 ticket) at once, any other once it has blocked longer
+// one (its session works a P1 issue) at once, any other once it has blocked longer
 // than push_question_after_minutes (default 15). One notification per session or
 // question: repeats replace it.
 
@@ -140,22 +140,22 @@ func (h *Hub) pushQuestionSweep(ctx context.Context, now time.Time) int {
 	return pushed
 }
 
-// questionIsP1 reports a question whose session works a P1 ticket.
+// questionIsP1 reports a question whose session works a P1 issue.
 func (h *Hub) questionIsP1(ctx context.Context, q store.Question) bool {
-	ticketID := ""
+	issueID := ""
 	if q.ChatID != "" {
 		if cs, err := h.store.GetChatSession(ctx, q.ChatID); err == nil {
-			ticketID = cs.TicketID
+			issueID = cs.IssueID
 		}
 	}
-	if ticketID == "" && q.TaskID != "" {
+	if issueID == "" && q.TaskID != "" {
 		if t, err := h.store.GetTask(ctx, q.TaskID); err == nil {
-			ticketID = t.TicketID
+			issueID = t.IssueID
 		}
 	}
-	if ticketID == "" {
+	if issueID == "" {
 		return false
 	}
-	tk, err := h.store.GetTicket(ctx, ticketID)
+	tk, err := h.store.GetIssue(ctx, issueID)
 	return err == nil && strings.EqualFold(tk.Priority, "P1")
 }

@@ -16,18 +16,18 @@ import (
 )
 
 const (
-	ticketLeaseTTLSetting        = "ticket_lease_ttl_seconds"
-	defaultTicketLeaseTTLSeconds = 600 // 10 minutes
-	minTicketLeaseTTLSeconds     = 10
-	maxTicketLeaseTTLSeconds     = 86400
+	issueLeaseTTLSetting        = "issue_lease_ttl_seconds"
+	defaultIssueLeaseTTLSeconds = 600 // 10 minutes
+	minIssueLeaseTTLSeconds     = 10
+	maxIssueLeaseTTLSeconds     = 86400
 
 	verifyTimeoutSetting        = "verify_timeout_seconds"
 	defaultVerifyTimeoutSeconds = 1200 // 20 minutes
 	minVerifyTimeoutSeconds     = 10
 	maxVerifyTimeoutSeconds     = 86400
 
-	defaultTicketRetryLimit = 2
-	verifyRepairMaxTokens   = 200
+	defaultIssueRetryLimit = 2
+	verifyRepairMaxTokens  = 200
 )
 
 // verifyTimeout returns the configured verification command timeout (Hub override ->
@@ -46,10 +46,10 @@ func (h *Hub) verifyTimeout(ctx context.Context) time.Duration {
 	return time.Duration(defaultVerifyTimeoutSeconds) * time.Second
 }
 
-// ticketAutonomy resolves effective retry_limit and escalate_on_blocker for tk
-// (ticket override > project default > built-in default: retry_limit=2, escalate_on_blocker=false).
-func (h *Hub) ticketAutonomy(ctx context.Context, tk store.Ticket) (retryLimit int, escalateOnBlocker bool) {
-	retryLimit = defaultTicketRetryLimit
+// issueAutonomy resolves effective retry_limit and escalate_on_blocker for tk
+// (issue override > project default > built-in default: retry_limit=2, escalate_on_blocker=false).
+func (h *Hub) issueAutonomy(ctx context.Context, tk store.Issue) (retryLimit int, escalateOnBlocker bool) {
+	retryLimit = defaultIssueRetryLimit
 	var proj store.Project
 	if tk.ProjectID != "" {
 		if p, err := h.store.GetProject(ctx, tk.ProjectID); err == nil {
@@ -69,13 +69,13 @@ func (h *Hub) ticketAutonomy(ctx context.Context, tk store.Ticket) (retryLimit i
 	return retryLimit, escalateOnBlocker
 }
 
-// ticketApprovalPolicy resolves effective approval_mode for ticketID
-// (ticket override > project default > built-in default "autonomous").
-func (h *Hub) ticketApprovalPolicy(ctx context.Context, ticketID string) string {
-	if ticketID == "" {
+// issueApprovalPolicy resolves effective approval_mode for issueID
+// (issue override > project default > built-in default "autonomous").
+func (h *Hub) issueApprovalPolicy(ctx context.Context, issueID string) string {
+	if issueID == "" {
 		return store.AutonomyApprovalAutonomous
 	}
-	tk, err := h.store.GetTicket(ctx, ticketID)
+	tk, err := h.store.GetIssue(ctx, issueID)
 	if err != nil {
 		return store.AutonomyApprovalAutonomous
 	}
@@ -92,10 +92,10 @@ func (h *Hub) ticketApprovalPolicy(ctx context.Context, ticketID string) string 
 	return store.AutonomyApprovalAutonomous
 }
 
-// ticketApprovalMode selects the autonomous approval mode for a ticket chat:
+// issueApprovalMode selects the autonomous approval mode for an issue chat:
 // Full access on non-sandboxed workers, capped at SandboxMaxRisk (Auto) on
 // sandboxed workers.
-func ticketApprovalMode(agent string, sandboxed bool, acct *protocol.AgentAccount) string {
+func issueApprovalMode(agent string, sandboxed bool, acct *protocol.AgentAccount) string {
 	maxRisk := 4
 	if sandboxed {
 		maxRisk = protocol.SandboxMaxRisk
@@ -197,24 +197,24 @@ func formatVerifyRepairPrompt(attempt, retryLimit int, dig *protocol.RunDigest) 
 	return out
 }
 
-// ticketLeaseTTL returns the configured ticket lease TTL (Hub override -> controller
+// issueLeaseTTL returns the configured issue lease TTL (Hub override -> controller
 // setting -> 10 minutes default).
-func (h *Hub) ticketLeaseTTL(ctx context.Context) time.Duration {
-	if h.TicketLeaseTTL > 0 {
-		return h.TicketLeaseTTL
+func (h *Hub) issueLeaseTTL(ctx context.Context) time.Duration {
+	if h.IssueLeaseTTL > 0 {
+		return h.IssueLeaseTTL
 	}
 	if saved, err := h.store.GetAllSettings(ctx); err == nil {
-		if raw := strings.TrimSpace(saved[ticketLeaseTTLSetting]); raw != "" {
-			if sec, err := strconv.Atoi(raw); err == nil && sec >= minTicketLeaseTTLSeconds && sec <= maxTicketLeaseTTLSeconds {
+		if raw := strings.TrimSpace(saved[issueLeaseTTLSetting]); raw != "" {
+			if sec, err := strconv.Atoi(raw); err == nil && sec >= minIssueLeaseTTLSeconds && sec <= maxIssueLeaseTTLSeconds {
 				return time.Duration(sec) * time.Second
 			}
 		}
 	}
-	return store.DefaultTicketLeaseTTL
+	return store.DefaultIssueLeaseTTL
 }
 
-// ticketWorkerSelector maps a ticket's placement hints onto a WorkerSelector.
-func (h *Hub) ticketWorkerSelector(ctx context.Context, tk store.Ticket) WorkerSelector {
+// issueWorkerSelector maps an issue's placement hints onto a WorkerSelector.
+func (h *Hub) issueWorkerSelector(ctx context.Context, tk store.Issue) WorkerSelector {
 	sel := WorkerSelector{
 		OS:   strings.TrimSpace(tk.Hints.OS),
 		Arch: strings.TrimSpace(tk.Hints.Arch),
@@ -230,7 +230,7 @@ func (h *Hub) ticketWorkerSelector(ctx context.Context, tk store.Ticket) WorkerS
 		sel.MinRAMMB = uint64(tk.Hints.MinRAMGB) * 1024
 	}
 	sel.GPU = tk.Hints.GPU
-	// A project that names a container image runs its tickets in one (SYR-4HJ5Q).
+	// A project that names a container image runs its issues in one (SYR-4HJ5Q).
 	sel.Container = h.projectContainerSpec(ctx, tk.ProjectID) != nil
 	// A run that ran out of memory, disk or time asks for a larger machine (SYR-DNFEV).
 	h.largerClass(ctx, tk, &sel)
@@ -245,9 +245,9 @@ func (h *Hub) ticketWorkerSelector(ctx context.Context, tk store.Ticket) WorkerS
 	return sel
 }
 
-// scheduleDispatchableTickets runs at the end of each scheduler pass, after queued tasks.
+// scheduleDispatchableIssues runs at the end of each scheduler pass, after queued tasks.
 // Precedence: fleet paused > project paused/directive > global/project play.
-func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
+func (h *Hub) scheduleDispatchableIssues(ctx context.Context) {
 	if h.fleetPaused(ctx) {
 		return
 	}
@@ -266,22 +266,22 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		return
 	}
 
-	// Batch any ready tickets missing repo bindings or marked needs_decomposition into a pulse.
-	h.scanTicketsAwaitingDecomposition(ctx, autopilotProjects)
+	// Batch any ready issues missing repo bindings or marked needs_decomposition into a pulse.
+	h.scanIssuesAwaitingDecomposition(ctx, autopilotProjects)
 
-	tickets, err := h.store.ListDispatchableTickets(ctx, "", 200)
-	if err != nil || len(tickets) == 0 {
+	issues, err := h.store.ListDispatchableIssues(ctx, "", 200)
+	if err != nil || len(issues) == 0 {
 		return
 	}
 
-	// Snapshot connected workers after reading autopilot/ticket state so an in-flight
+	// Snapshot connected workers after reading autopilot/issue state so an in-flight
 	// scheduler pass kicked before a newer worker registered cannot pair a stale worker
-	// snapshot with freshly enabled autopilot or newly ready tickets.
+	// snapshot with freshly enabled autopilot or newly ready issues.
 	workers, counts, slots, ok := h.schedulableWorkers(ctx)
 	if !ok {
 		return
 	}
-	workers, ticketLifts := h.applyMachinePolicy(ctx, workers, counts, protocol.WorkTicket, "tickets")
+	workers, issueLifts := h.applyMachinePolicy(ctx, workers, counts, protocol.WorkIssue, "issues")
 	if len(workers) == 0 {
 		return
 	}
@@ -293,26 +293,26 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 	if permMode == "" {
 		permMode = store.PermissionFullAccess
 	}
-	leaseTTL := h.ticketLeaseTTL(ctx)
+	leaseTTL := h.issueLeaseTTL(ctx)
 	fleetUnit := fleetDispatchUnitFromMap(saved)
 	fleetRouting := fleetRoutingPolicyFromMap(saved)
 	fleetRecovery := fleetRecoveryPolicyFromMap(saved)
 	routingCounts := h.activeRoutingCounts(ctx)
 
-	// Load project tickets once per active project that has dispatchable work so
+	// Load project issues once per active project that has dispatchable work so
 	// ready-queue ordering (dispatch_unit) and epic machine affinity (epic_affinity)
 	// are computed deterministically without repeated store scans (SYR-RMP1P).
-	projTickets := make(map[string][]store.Ticket, len(autopilotProjects))
-	for _, tk := range tickets {
+	projIssues := make(map[string][]store.Issue, len(autopilotProjects))
+	for _, tk := range issues {
 		if _, ok := autopilotProjects[tk.ProjectID]; !ok {
 			continue
 		}
-		if _, loaded := projTickets[tk.ProjectID]; !loaded {
-			all, _ := h.store.ListTickets(ctx, store.TicketFilter{ProjectID: tk.ProjectID, Limit: 2000})
-			projTickets[tk.ProjectID] = all
+		if _, loaded := projIssues[tk.ProjectID]; !loaded {
+			all, _ := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: tk.ProjectID, Limit: 2000})
+			projIssues[tk.ProjectID] = all
 		}
 	}
-	tickets = orderDispatchableTickets(tickets, projTickets, func(projectID string) string {
+	issues = orderDispatchableIssues(issues, projIssues, func(projectID string) string {
 		if p, ok := autopilotProjects[projectID]; ok {
 			return effectiveDispatchUnitForProject(fleetUnit, p)
 		}
@@ -320,32 +320,32 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 	})
 	passEpicWorkers := map[string]string{}
 
-	// Account for tickets already leased to each worker (their runs are agent chats,
+	// Account for issues already leased to each worker (their runs are agent chats,
 	// not PTY tasks in ActiveTaskCounts).
 	for _, w := range workers {
-		if leased, err := h.store.ListLeasedTicketsByWorker(ctx, w.ID); err == nil && len(leased) > 0 {
+		if leased, err := h.store.ListLeasedIssuesByWorker(ctx, w.ID); err == nil && len(leased) > 0 {
 			counts[w.ID] += len(leased)
 		}
 	}
 
 	caps := h.loadProjectCaps(ctx)
-	for _, tk := range tickets {
+	for _, tk := range issues {
 		if ctx.Err() != nil || h.fleetPaused(ctx) {
 			return
 		}
 		if _, ok := autopilotProjects[tk.ProjectID]; !ok {
 			continue
 		}
-		// The project is at its concurrency cap: the ticket waits its turn (SYR-WZGZ6).
+		// The project is at its concurrency cap: the issue waits its turn (SYR-WZGZ6).
 		if _, full := caps.full(tk.ProjectID); full {
 			continue
 		}
-		bindings, err := h.store.ListTicketRepoBindings(ctx, tk.ID)
+		bindings, err := h.store.ListIssueRepoBindings(ctx, tk.ID)
 		if err != nil || len(bindings) == 0 {
 			continue
 		}
 		type resolvedBinding struct {
-			binding store.TicketRepoBinding
+			binding store.IssueRepoBinding
 			repo    store.Repo
 		}
 		resolved := make([]resolvedBinding, 0, len(bindings))
@@ -363,9 +363,9 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		}
 		firstBinding := bindings[0]
 		holdText := strings.TrimSpace(tk.Title + "\n" + tk.Body)
-		sel := h.ticketWorkerSelector(ctx, tk)
+		sel := h.issueWorkerSelector(ctx, tk)
 
-		routingStage := ticketRoutingStage(tk)
+		routingStage := issueRoutingStage(tk)
 		pinnedAgent := strings.TrimSpace(tk.Hints.Agent) != ""
 		pinnedModel := strings.TrimSpace(tk.Hints.Model) != ""
 		agent := strings.TrimSpace(tk.Hints.Agent)
@@ -375,22 +375,22 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		var routingDec *RoutingDecision
 		bestOnMachineRule := false
 		var routingPolicy *store.RoutingPolicy
-		var routingTicketCtx RoutingTicketContext
+		var routingIssueCtx RoutingIssueContext
 		var switchExcluded []store.RoutingEntry
 		if !pinnedAgent && !pinnedModel {
 			routingPolicy = mergeRoutingPolicies(fleetRouting, autopilotProjects[tk.ProjectID].RoutingPolicy)
 			if routingPolicy != nil {
 				recPolicy := mergeRecoveryPolicies(fleetRecovery, autopilotProjects[tk.ProjectID].RecoveryPolicy)
 				switchExcluded = h.switchExcludedEntries(ctx, tk.ID, recPolicy)
-				routingTicketCtx = h.routingTicketContext(ctx, tk, projTickets[tk.ProjectID])
-				if rule, _, matched := matchingRoutingRule(routingPolicy, routingStage, routingTicketCtx); matched {
+				routingIssueCtx = h.routingIssueContext(ctx, tk, projIssues[tk.ProjectID])
+				if rule, _, matched := matchingRoutingRule(routingPolicy, routingStage, routingIssueCtx); matched {
 					if rule.Strategy == store.RoutingStrategyBestOnMachine {
 						bestOnMachineRule = true
 					} else {
 						idx, _ := h.loadProviderIndex(ctx)
 						rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
 							Stage:         routingStage,
-							Ticket:        routingTicketCtx,
+							Issue:         routingIssueCtx,
 							ProviderIndex: idx,
 							ActiveCounts:  routingCounts,
 							Excluded:      switchExcluded,
@@ -420,7 +420,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			model = defaultModel
 		}
 
-		// Filter workers through holds (machine holds and resource holds matching ticket text).
+		// Filter workers through holds (machine holds and resource holds matching issue text).
 		eligible := make([]store.Worker, 0, len(workers))
 		lifted := map[string]*store.Override{}
 		for _, w := range workers {
@@ -437,7 +437,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		// without a checkout are still eligible only if the missing repo has remote_url set.
 		// The scorer weighs it against the headroom: a machine that can't fit the work's
 		// expected peak is a last resort, checkout or not (SYR-WCH0N, SYR-YCQQ1).
-		peak := h.expectedPeak(ctx, h.workKeyFor(ctx, store.Attempt{TicketID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID}), "")
+		peak := h.expectedPeak(ctx, h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID}), "")
 		localityFn := func(w store.Worker) (int, bool, bool) {
 			matched := 0
 			for _, rb := range resolved {
@@ -450,9 +450,9 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			return matched, matched == len(resolved), true
 		}
 
-		// The ticket's Run on limits where its work goes (SYR-0M4QQ).
+		// The issue's Run on limits where its work goes (SYR-0M4QQ).
 		var scopeRejected []Rejection
-		eligible, scopeRejected = filterScope(eligible, h.ticketScope(ctx, tk.ID))
+		eligible, scopeRejected = filterScope(eligible, h.issueScope(ctx, tk.ID))
 
 		var (
 			dec providerDecision
@@ -472,9 +472,9 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			}
 			eligible = filterProviderWorkers(eligible, agent, idx)
 		}
-		ticketKey := h.workKeyFor(ctx, store.Attempt{TicketID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID})
-		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmpOr(firstBinding.TargetBranch, firstBinding.BaseBranch), ticketKey)
-		affPlan, affFn := h.epicAffinityForTicketWithTickets(ctx, tk.ProjectID, tk.ID, projTickets[tk.ProjectID], passEpicWorkers)
+		issueKey := h.workKeyFor(ctx, store.Attempt{IssueID: tk.ID}, store.Task{ProjectID: tk.ProjectID, RepoID: firstBinding.RepoID})
+		scope := h.placementScopeOf(ctx, tk.ProjectID, firstBinding.RepoID, "", cmpOr(firstBinding.TargetBranch, firstBinding.BaseBranch), issueKey)
+		affPlan, affFn := h.epicAffinityForIssueWithIssues(ctx, tk.ProjectID, tk.ID, projIssues[tk.ProjectID], passEpicWorkers)
 		popts := h.withAccounts(ctx, h.placementOpts(ctx, scope, peak, tk.ID, localityFn), agent, accountID, true)
 		popts.EpicAffinity = affFn
 		w, pout, ok := SelectWorkerScored(eligible, counts, sel, agent, permMode, popts)
@@ -485,7 +485,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		if bestOnMachineRule {
 			rd := evaluateRoutingPolicy(routingPolicy, RoutingInput{
 				Stage:           routingStage,
-				Ticket:          routingTicketCtx,
+				Issue:           routingIssueCtx,
 				ProviderIndex:   idx,
 				ActiveCounts:    routingCounts,
 				MachineAccounts: h.workerAccounts(ctx, w.ID),
@@ -538,7 +538,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			return
 		}
 		now := time.Now().UTC()
-		claimedTk, claimed, err := h.store.ClaimTicket(ctx, tk.ID, w.ID, taskID, now, leaseTTL)
+		claimedTk, claimed, err := h.store.ClaimIssue(ctx, tk.ID, w.ID, taskID, now, leaseTTL)
 		if err != nil || !claimed {
 			continue
 		}
@@ -546,7 +546,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			passEpicWorkers[affPlan.epicID] = w.ID
 		}
 		dispatchUnit := effectiveDispatchUnitForProject(fleetUnit, autopilotProjects[tk.ProjectID])
-		h.logPlacement(ctx, "ticket:"+tk.ID, ticketKey, "scheduler", w.ID, pout, placementWorkInfo{
+		h.logPlacement(ctx, "issue:"+tk.ID, issueKey, "scheduler", w.ID, pout, placementWorkInfo{
 			peak:         peak,
 			dispatchUnit: dispatchUnit,
 			epicAffinity: affPlan.explain(w, true),
@@ -555,8 +555,8 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 
 		pkt, err := h.CompileDispatchPacket(ctx, claimedTk.ID, PacketOptions{WorkerID: w.ID})
 		if err != nil {
-			h.logger.Warn("compile dispatch packet failed; releasing lease", "ticket_id", tk.ID, "err", err)
-			_, _, _ = h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusReady)
+			h.logger.Warn("compile dispatch packet failed; releasing lease", "issue_id", tk.ID, "err", err)
+			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
 			continue
 		}
 		prompt := FormatDispatchPrompt(pkt)
@@ -566,7 +566,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			branch = firstBinding.BaseBranch
 		}
 		orphanPolicy := protocol.OrphanPolicyRequeue
-		if tk.OrphanPolicy == store.TicketOrphanPolicyFail {
+		if tk.OrphanPolicy == store.IssueOrphanPolicyFail {
 			orphanPolicy = protocol.OrphanPolicyFail
 		}
 
@@ -582,7 +582,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			FleetTools: false,
 			ProjectID:  tk.ProjectID,
 			TaskID:     taskID,
-			TicketID:   tk.ID,
+			IssueID:    tk.ID,
 			Origin:     store.ChatOriginAutopilot,
 			Status:     protocol.ChatStatusStarting,
 			CreatedAt:  now,
@@ -593,12 +593,12 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		h.resolveChatTarget(ctx, &cs)
 		if routingStage == store.RoutingStagePlan {
 			cs.ApprovalMode = protocol.ApprovalModePlan
-		} else if h.ticketApprovalPolicy(ctx, tk.ID) != store.AutonomyApprovalAsk {
+		} else if h.issueApprovalPolicy(ctx, tk.ID) != store.AutonomyApprovalAsk {
 			var acctPtr *protocol.AgentAccount
 			if a, ok := h.lookupAccount(ctx, w.ID, cs.Agent, cs.AccountID); ok {
 				acctPtr = &a
 			}
-			if mode := ticketApprovalMode(cs.Agent, w.PermissionMode == store.PermissionSandboxed, acctPtr); mode != "" {
+			if mode := issueApprovalMode(cs.Agent, w.PermissionMode == store.PermissionSandboxed, acctPtr); mode != "" {
 				cs.ApprovalMode = mode
 			}
 		}
@@ -623,21 +623,21 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			Status:         protocol.TaskStatusRunning,
 			ParentChatID:   chatID,
 			Title:          tk.Title,
-			TicketID:       tk.ID,
-			TicketTitle:    tk.Title,
+			IssueID:        tk.ID,
+			IssueTitle:     tk.Title,
 			Cause:          &causeScheduler,
 			CreatedAt:      now,
 			StartedAt:      &startedAt,
 		}
 		task.WorkKey = h.taskWorkKey(ctx, tk.ID, task, "", "")
 		if err := h.store.CreateTask(ctx, task); err != nil {
-			h.logger.Warn("create task for claimed ticket failed; releasing lease", "ticket_id", tk.ID, "err", err)
-			_, _, _ = h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusReady)
+			h.logger.Warn("create task for claimed issue failed; releasing lease", "issue_id", tk.ID, "err", err)
+			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
 			continue
 		}
 		if err := h.store.CreateChatSession(ctx, cs); err != nil {
-			h.logger.Warn("create chat session for claimed ticket failed; releasing lease", "ticket_id", tk.ID, "err", err)
-			_, _, _ = h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusReady)
+			h.logger.Warn("create chat session for claimed issue failed; releasing lease", "issue_id", tk.ID, "err", err)
+			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
 			_, _ = h.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "chat creation failed", "", nil, causeScheduler)
 			continue
 		}
@@ -650,7 +650,7 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		}
 
 		attemptN := h.beginAttempt(ctx, store.Attempt{
-			TicketID:     tk.ID,
+			IssueID:      tk.ID,
 			TaskID:       taskID,
 			ChatID:       chatID,
 			Attempt:      claimedTk.Attempt,
@@ -669,16 +669,16 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 		// a pause stored while the packet was compiled must not still dispatch.
 		if h.fleetPaused(ctx) {
 			h.abandonAttempt(ctx, tk.ID, taskID, attemptN)
-			_, _, _ = h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusReady)
+			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
 			_, _ = h.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "fleet paused", "", nil, causeScheduler)
 			h.closeChat(ctx, cs.ID)
 			return
 		}
 		if err := h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: prompt}); err != nil {
 			h.abandonAttempt(ctx, tk.ID, taskID, attemptN)
-			h.logger.Warn("dispatch of ticket chat failed; releasing ticket back to ready",
-				"ticket_id", tk.ID, "task_id", taskID, "chat_id", chatID, "worker_id", w.ID, "err", err)
-			_, _, _ = h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusReady)
+			h.logger.Warn("dispatch of issue chat failed; releasing issue back to ready",
+				"issue_id", tk.ID, "task_id", taskID, "chat_id", chatID, "worker_id", w.ID, "err", err)
+			_, _, _ = h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady)
 			_, _ = h.store.UpdateTaskStatus(ctx, taskID, protocol.TaskStatusCanceled, "dispatch failed", "", nil, causeScheduler)
 			h.closeChat(ctx, cs.ID)
 			continue
@@ -688,34 +688,34 @@ func (h *Hub) scheduleDispatchableTickets(ctx context.Context) {
 			h.useOverride(ctx, *ov)
 		}
 		h.placed(ctx, slots, w.ID, counts[w.ID])
-		h.liftUsed(ctx, ticketLifts, w.ID)
+		h.liftUsed(ctx, issueLifts, w.ID)
 		counts[w.ID]++
 		caps.started(tk.ProjectID)
 		if updatedTask, err := h.store.GetTask(ctx, taskID); err == nil {
-			h.recordTaskTransition(ctx, updatedTask, "", causeScheduler, "placed ticket "+claimedTk.SID+" on "+w.Name)
+			h.recordTaskTransition(ctx, updatedTask, "", causeScheduler, "placed issue "+claimedTk.SID+" on "+w.Name)
 			h.broadcastFleetUpdate("task", updatedTask)
 		}
-		h.broadcastFleetUpdate("ticket", claimedTk)
+		h.broadcastFleetUpdate("issue", claimedTk)
 		h.markProjectActive(claimedTk.ProjectID)
 	}
 }
 
-// ticketChatBindings builds the ticket SID and per-repo bindings for opening a ticket-backed
+// issueChatBindings builds the issue SID and per-repo bindings for opening an issue-backed
 // agent chat on workerID.
-func (h *Hub) ticketChatBindings(ctx context.Context, ticketID, workerID string) (string, []protocol.TaskRepoBinding) {
-	if ticketID == "" {
+func (h *Hub) issueChatBindings(ctx context.Context, issueID, workerID string) (string, []protocol.TaskRepoBinding) {
+	if issueID == "" {
 		return "", nil
 	}
-	tk, err := h.store.GetTicket(ctx, ticketID)
+	tk, err := h.store.GetIssue(ctx, issueID)
 	if err != nil {
 		return "", nil
 	}
-	bindings, err := h.store.ListTicketRepoBindings(ctx, tk.ID)
+	bindings, err := h.store.ListIssueRepoBindings(ctx, tk.ID)
 	if err != nil || len(bindings) == 0 {
 		return tk.SID, nil
 	}
 	type boundRepo struct {
-		binding store.TicketRepoBinding
+		binding store.IssueRepoBinding
 		repo    store.Repo
 	}
 	bound := make([]boundRepo, 0, len(bindings))
@@ -748,7 +748,7 @@ func (h *Hub) ticketChatBindings(ctx context.Context, ticketID, workerID string)
 		}
 		targetBranch := strings.TrimSpace(br.binding.TargetBranch)
 		if targetBranch == "" {
-			targetBranch = h.ticketBranch(ctx, tk)
+			targetBranch = h.issueBranch(ctx, tk)
 		}
 		var stackOn []string
 		if stack := h.resolveRepoStack(ctx, tk.ID, br.repo.ID, br.repo.Name, baseBranch); len(stack) > 0 {
@@ -769,31 +769,31 @@ func (h *Hub) ticketChatBindings(ctx context.Context, ticketID, workerID string)
 	return tk.SID, out
 }
 
-// SendTicketTurn sends a follow-up prompt into the ticket's open agent chat session
-// (used by self-repair and review follow-ups). The ticket must be in running, awaiting_decision,
+// SendIssueTurn sends a follow-up prompt into the issue's open agent chat session
+// (used by self-repair and review follow-ups). The issue must be in running, awaiting_decision,
 // or review status.
-func (h *Hub) SendTicketTurn(ctx context.Context, ticketID, text string) error {
+func (h *Hub) SendIssueTurn(ctx context.Context, issueID, text string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return errors.New("prompt text is required")
 	}
-	tk, err := h.store.GetTicket(ctx, ticketID)
+	tk, err := h.store.GetIssue(ctx, issueID)
 	if err != nil {
 		return err
 	}
 	switch tk.Status {
-	case store.TicketStatusRunning, store.TicketStatusAwaitingDecision, store.TicketStatusReview:
+	case store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview:
 	default:
-		return fmt.Errorf("ticket %s is in status %q and cannot accept a turn", tk.SID, tk.Status)
+		return fmt.Errorf("issue %s is in status %q and cannot accept a turn", tk.SID, tk.Status)
 	}
-	cs, err := h.activeTicketChat(ctx, tk)
+	cs, err := h.activeIssueChat(ctx, tk)
 	if err != nil {
 		return err
 	}
-	if tk.Status == store.TicketStatusReview {
-		tk.Status = store.TicketStatusRunning
-		if updated, uErr := h.store.UpdateTicket(ctx, tk); uErr == nil {
-			h.broadcastFleetUpdate("ticket", updated)
+	if tk.Status == store.IssueStatusReview {
+		tk.Status = store.IssueStatusRunning
+		if updated, uErr := h.store.UpdateIssue(ctx, tk); uErr == nil {
+			h.broadcastFleetUpdate("issue", updated)
 		}
 		if cs.TaskID != "" {
 			_, _ = h.setTaskStatus(ctx, cs.TaskID, protocol.TaskStatusRunning, "", "", nil, causeScheduler)
@@ -802,13 +802,13 @@ func (h *Hub) SendTicketTurn(ctx context.Context, ticketID, text string) error {
 	return h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: text})
 }
 
-func (h *Hub) activeTicketChat(ctx context.Context, tk store.Ticket) (store.ChatSession, error) {
+func (h *Hub) activeIssueChat(ctx context.Context, tk store.Issue) (store.ChatSession, error) {
 	if tk.Lease != nil && tk.Lease.TaskID != "" {
 		if cs, err := h.store.GetChatSessionByTaskID(ctx, tk.Lease.TaskID); err == nil {
 			return cs, nil
 		}
 	}
-	sessions, err := h.store.ListChatSessionsByTicket(ctx, tk.ID)
+	sessions, err := h.store.ListChatSessionsByIssue(ctx, tk.ID)
 	if err != nil {
 		return store.ChatSession{}, err
 	}
@@ -817,15 +817,15 @@ func (h *Hub) activeTicketChat(ctx context.Context, tk store.Ticket) (store.Chat
 			return cs, nil
 		}
 	}
-	return store.ChatSession{}, fmt.Errorf("no agent chat session found for ticket %s", tk.SID)
+	return store.ChatSession{}, fmt.Errorf("no agent chat session found for issue %s", tk.SID)
 }
 
-// closeTicketChats closes all agent chat sessions associated with ticketID.
-func (h *Hub) closeTicketChats(ctx context.Context, ticketID string) {
-	if ticketID == "" {
+// closeIssueChats closes all agent chat sessions associated with issueID.
+func (h *Hub) closeIssueChats(ctx context.Context, issueID string) {
+	if issueID == "" {
 		return
 	}
-	sessions, err := h.store.ListChatSessionsByTicket(ctx, ticketID)
+	sessions, err := h.store.ListChatSessionsByIssue(ctx, issueID)
 	if err != nil {
 		return
 	}
@@ -836,14 +836,14 @@ func (h *Hub) closeTicketChats(ctx context.Context, ticketID string) {
 	}
 }
 
-// stopTicketChatsWithGrace gracefully stops (cancel turn -> wait grace -> close session)
-// all agent chat sessions associated with ticketID, returning how many were signaled.
-func (h *Hub) stopTicketChatsWithGrace(ctx context.Context, ticketID string, graceS int) int {
-	if ticketID == "" {
+// stopIssueChatsWithGrace gracefully stops (cancel turn -> wait grace -> close session)
+// all agent chat sessions associated with issueID, returning how many were signaled.
+func (h *Hub) stopIssueChatsWithGrace(ctx context.Context, issueID string, graceS int) int {
+	if issueID == "" {
 		return 0
 	}
 	graceS = protocol.NormalizeStopGraceS(graceS)
-	sessions, err := h.store.ListChatSessionsByTicket(ctx, ticketID)
+	sessions, err := h.store.ListChatSessionsByIssue(ctx, issueID)
 	if err != nil {
 		return 0
 	}
@@ -858,14 +858,14 @@ func (h *Hub) stopTicketChatsWithGrace(ctx context.Context, ticketID string, gra
 	return n
 }
 
-// renewWorkerTicketLeases extends leases for every ticket leased to workerID whose
+// renewWorkerIssueLeases extends leases for every issue leased to workerID whose
 // task (or the chat session running it) is currently active in the worker's heartbeat.
-// Fleet leases always carry their task id (ClaimTicket and MoveTicketLease require it).
-func (h *Hub) renewWorkerTicketLeases(ctx context.Context, workerID string, activeTaskIDs, activeChatIDs []string, now time.Time) {
+// Fleet leases always carry their task id (ClaimIssue and MoveIssueLease require it).
+func (h *Hub) renewWorkerIssueLeases(ctx context.Context, workerID string, activeTaskIDs, activeChatIDs []string, now time.Time) {
 	if workerID == "" || (len(activeTaskIDs) == 0 && len(activeChatIDs) == 0) {
 		return
 	}
-	leased, err := h.store.ListLeasedTicketsByWorker(ctx, workerID)
+	leased, err := h.store.ListLeasedIssuesByWorker(ctx, workerID)
 	if err != nil || len(leased) == 0 {
 		return
 	}
@@ -877,7 +877,7 @@ func (h *Hub) renewWorkerTicketLeases(ctx context.Context, workerID string, acti
 	for _, id := range activeChatIDs {
 		activeChats[id] = true
 	}
-	var ticketIDs []string
+	var issueIDs []string
 	for _, tk := range leased {
 		if tk.Lease == nil || tk.Lease.TaskID == "" {
 			continue
@@ -889,31 +889,31 @@ func (h *Hub) renewWorkerTicketLeases(ctx context.Context, workerID string, acti
 			alive = activeTasks[tk.Lease.TaskID]
 		}
 		if alive {
-			ticketIDs = append(ticketIDs, tk.ID)
+			issueIDs = append(issueIDs, tk.ID)
 		}
 	}
-	if len(ticketIDs) == 0 {
+	if len(issueIDs) == 0 {
 		return
 	}
-	if _, err := h.store.RenewLeases(ctx, workerID, ticketIDs, now, h.ticketLeaseTTL(ctx)); err != nil {
-		h.logger.Warn("renew ticket leases failed", "worker_id", workerID, "err", err)
+	if _, err := h.store.RenewLeases(ctx, workerID, issueIDs, now, h.issueLeaseTTL(ctx)); err != nil {
+		h.logger.Warn("renew issue leases failed", "worker_id", workerID, "err", err)
 	}
 }
 
-// syncTicketFromChatEvent maps agent chat events onto the bound ticket and task run record:
+// syncIssueFromChatEvent maps agent chat events onto the bound issue and task run record:
 //   - session_ready        -> persists provisioned workdir + worktrees on chat/task
-//   - elicitation          -> ticket awaiting_decision (lease kept, chat kept open)
-//   - elicitation_resolved -> ticket running (lease kept, chat kept open)
-//   - turn_end (ok)        -> persist digest, ticket review (lease released, chat kept open)
-//   - turn_end (cancelled) -> persist digest, ticket canceled (lease released, chat closed)
-//   - turn_end (error) / error -> persist digest with failure category, ticket failed (lease released, chat closed)
-func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent) {
-	// A cross-reviewer's chat names its ticket but is not the ticket's run: its turn
+//   - elicitation          -> issue awaiting_decision (lease kept, chat kept open)
+//   - elicitation_resolved -> issue running (lease kept, chat kept open)
+//   - turn_end (ok)        -> persist digest, issue review (lease released, chat kept open)
+//   - turn_end (cancelled) -> persist digest, issue canceled (lease released, chat closed)
+//   - turn_end (error) / error -> persist digest with failure category, issue failed (lease released, chat closed)
+func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, ev protocol.AgentChatEvent) {
+	// A cross-reviewer's chat names its issue but is not the issue's run: its turn
 	// end is the verdict (onCrossReviewEvent), not the run's end.
-	if cs.TicketID == "" || cs.QuestionID != "" || cs.Origin == store.ChatOriginReview {
+	if cs.IssueID == "" || cs.QuestionID != "" || cs.Origin == store.ChatOriginReview {
 		return
 	}
-	tk, err := h.store.GetTicket(ctx, cs.TicketID)
+	tk, err := h.store.GetIssue(ctx, cs.IssueID)
 	if err != nil {
 		return
 	}
@@ -958,21 +958,21 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 		case protocol.EventElicitation:
 			if ev.Elicitation != nil {
 				dig = &protocol.RunDigest{
-					TicketSID: tk.SID,
-					Status:    protocol.DigestStatusAwaitingDecision,
-					Agent:     cs.Agent,
-					Model:     cs.Model,
-					Question:  &protocol.DigestQuestion{Text: protocol.FormatElicitationText(ev.Elicitation)},
+					IssueSID: tk.SID,
+					Status:   protocol.DigestStatusAwaitingDecision,
+					Agent:    cs.Agent,
+					Model:    cs.Model,
+					Question: &protocol.DigestQuestion{Text: protocol.FormatElicitationText(ev.Elicitation)},
 				}
 			}
 		case protocol.EventError:
 			if ev.Error != nil && ev.Error.Kind == protocol.ErrKindConflict {
 				dig = &protocol.RunDigest{
-					TicketSID: tk.SID,
-					Status:    protocol.DigestStatusAwaitingDecision,
-					Agent:     cs.Agent,
-					Model:     cs.Model,
-					Question:  &protocol.DigestQuestion{Text: ev.Error.Message},
+					IssueSID: tk.SID,
+					Status:   protocol.DigestStatusAwaitingDecision,
+					Agent:    cs.Agent,
+					Model:    cs.Model,
+					Question: &protocol.DigestQuestion{Text: ev.Error.Message},
 				}
 			} else if ev.Error != nil && (ev.Error.Kind != protocol.ErrKindTimeout || cs.Status == protocol.ChatStatusFailed) {
 				cat := ev.Error.Kind
@@ -983,12 +983,12 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 					cat = protocol.ErrKindMissingTool
 				}
 				dig = &protocol.RunDigest{
-					TicketSID: tk.SID,
-					Status:    protocol.DigestStatusFailed,
-					Agent:     cs.Agent,
-					Model:     cs.Model,
-					Summary:   ev.Error.Message,
-					Failure:   &protocol.DigestFailure{Category: cat},
+					IssueSID: tk.SID,
+					Status:   protocol.DigestStatusFailed,
+					Agent:    cs.Agent,
+					Model:    cs.Model,
+					Summary:  ev.Error.Message,
+					Failure:  &protocol.DigestFailure{Category: cat},
 				}
 			}
 		}
@@ -997,7 +997,7 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 	var mergedDig *protocol.RunDigest
 	if dig != nil {
 		d := *dig
-		// The ticket counter names the attempt. The worker's per-turn count
+		// The issue counter names the attempt. The worker's per-turn count
 		// climbs on follow-ups that stay on the same attempt row.
 		d.Attempt = max(tk.Attempt, 1)
 		if task != nil {
@@ -1009,32 +1009,32 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 		mergedDig = &d
 	}
 
-	// Only drive ticket transitions if this chat belongs to the ticket's current run.
+	// Only drive issue transitions if this chat belongs to the issue's current run.
 	if tk.Lease != nil && tk.Lease.TaskID != "" && cs.TaskID != "" && tk.Lease.TaskID != cs.TaskID {
 		return
 	}
 
 	switch ev.Kind {
 	case protocol.EventElicitation:
-		if tk.Status == store.TicketStatusRunning || tk.Status == store.TicketStatusAwaitingDecision {
-			if tk.Status == store.TicketStatusRunning {
-				tk.Status = store.TicketStatusAwaitingDecision
-				if updated, err := h.store.UpdateTicket(ctx, tk); err == nil {
-					h.broadcastFleetUpdate("ticket", updated)
-					h.pulseTicketTransition(ctx, updated, task, mergedDig, "question")
+		if tk.Status == store.IssueStatusRunning || tk.Status == store.IssueStatusAwaitingDecision {
+			if tk.Status == store.IssueStatusRunning {
+				tk.Status = store.IssueStatusAwaitingDecision
+				if updated, err := h.store.UpdateIssue(ctx, tk); err == nil {
+					h.broadcastFleetUpdate("issue", updated)
+					h.pulseIssueTransition(ctx, updated, task, mergedDig, "question")
 				}
 			}
-			h.finishTicketAttempt(ctx, tk, cs, task, mergedDig, store.AttemptAwaitingDecision, "", nil, 0)
+			h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptAwaitingDecision, "", nil, 0)
 		}
 		if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
 			_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, "", "", nil, causeScheduler)
 		}
 
 	case protocol.EventElicitationOK:
-		if tk.Status == store.TicketStatusAwaitingDecision {
-			tk.Status = store.TicketStatusRunning
-			if updated, err := h.store.UpdateTicket(ctx, tk); err == nil {
-				h.broadcastFleetUpdate("ticket", updated)
+		if tk.Status == store.IssueStatusAwaitingDecision {
+			tk.Status = store.IssueStatusRunning
+			if updated, err := h.store.UpdateIssue(ctx, tk); err == nil {
+				h.broadcastFleetUpdate("issue", updated)
 			}
 		}
 		if task != nil && task.Status == protocol.TaskStatusWaitingInput {
@@ -1042,7 +1042,7 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 		}
 
 	case protocol.EventTurnEnd:
-		if tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusAwaitingDecision {
+		if tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusAwaitingDecision {
 			return
 		}
 		summary := ""
@@ -1051,9 +1051,9 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 		}
 		switch ev.StopReason {
 		case "cancelled":
-			h.finishTicketAttempt(ctx, tk, cs, task, mergedDig, store.AttemptCanceled, protocol.ErrKindCanceled, nil, 0)
-			if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusCanceled); err == nil && changed {
-				h.broadcastFleetUpdate("ticket", updated)
+			h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptCanceled, protocol.ErrKindCanceled, nil, 0)
+			if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusCanceled); err == nil && changed {
+				h.broadcastFleetUpdate("issue", updated)
 				h.checkProjectBoardIdle(ctx, updated.ProjectID)
 			}
 			if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
@@ -1062,10 +1062,10 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 			h.closeChat(ctx, cs.ID)
 		case "error":
 			errCode := 1
-			h.finishTicketAttempt(ctx, tk, cs, task, mergedDig, store.AttemptFailed, "", &errCode, 0)
-			if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusFailed); err == nil && changed {
-				h.broadcastFleetUpdate("ticket", updated)
-				h.pulseTicketTransition(ctx, updated, task, mergedDig, protocol.ErrKindAgentError)
+			h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptFailed, "", &errCode, 0)
+			if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusFailed); err == nil && changed {
+				h.broadcastFleetUpdate("issue", updated)
+				h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindAgentError)
 			}
 			if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
 				code := 1
@@ -1077,7 +1077,7 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 				return
 			}
 			if isVerifyFailureDigest(dig) {
-				retryLimit, escalateOnBlocker := h.ticketAutonomy(ctx, tk)
+				retryLimit, escalateOnBlocker := h.issueAutonomy(ctx, tk)
 				currentAttempt := max(tk.Attempt, 1)
 				if dig != nil && dig.Attempt > currentAttempt {
 					currentAttempt = dig.Attempt
@@ -1086,18 +1086,18 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 				if dig != nil && dig.Verify != nil && dig.Verify.Exit != 0 {
 					exitCode = dig.Verify.Exit
 				}
-				h.finishTicketAttempt(ctx, tk, cs, task, mergedDig, store.AttemptFailed, protocol.ErrKindVerify, &exitCode, currentAttempt)
+				h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptFailed, protocol.ErrKindVerify, &exitCode, currentAttempt)
 				// Attempts the guardrails shed were not the work failing: they do not
 				// spend the retry budget.
-				if currentAttempt-h.ticketShedCount(ctx, tk.ID) < retryLimit {
+				if currentAttempt-h.issueShedCount(ctx, tk.ID) < retryLimit {
 					tk.Attempt = currentAttempt + 1
-					if updated, uErr := h.store.UpdateTicket(ctx, tk); uErr == nil {
-						h.broadcastFleetUpdate("ticket", updated)
+					if updated, uErr := h.store.UpdateIssue(ctx, tk); uErr == nil {
+						h.broadcastFleetUpdate("issue", updated)
 					}
 					repairN := 0
 					if task != nil {
 						repairN = h.beginAttempt(ctx, store.Attempt{
-							TicketID:  tk.ID,
+							IssueID:   tk.ID,
 							TaskID:    task.ID,
 							ChatID:    cs.ID,
 							Attempt:   tk.Attempt,
@@ -1108,37 +1108,37 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 						})
 					}
 					repairPrompt := formatVerifyRepairPrompt(currentAttempt, retryLimit, dig)
-					if sErr := h.SendTicketTurn(ctx, tk.ID, repairPrompt); sErr == nil {
+					if sErr := h.SendIssueTurn(ctx, tk.ID, repairPrompt); sErr == nil {
 						return
 					} else {
 						if task != nil {
 							h.abandonAttempt(ctx, tk.ID, task.ID, repairN)
 						}
-						h.logger.Warn("self-repair turn dispatch failed; escalating ticket",
-							"ticket_id", tk.ID, "ticket_sid", tk.SID, "attempt", currentAttempt, "err", sErr)
+						h.logger.Warn("self-repair turn dispatch failed; escalating issue",
+							"issue_id", tk.ID, "issue_sid", tk.SID, "attempt", currentAttempt, "err", sErr)
 					}
 				}
 				// Retries exhausted (or repair dispatch failed). The failed row was
 				// recorded above; exitCode is the verify command's exit.
 				if escalateOnBlocker {
-					if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusAwaitingDecision); err == nil && changed {
-						h.broadcastFleetUpdate("ticket", updated)
-						h.pulseTicketTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
+					if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusAwaitingDecision); err == nil && changed {
+						h.broadcastFleetUpdate("issue", updated)
+						h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
 						h.kickScheduler()
 					} else if tk.Lease == nil {
-						h.setUnleasedTicketStatus(ctx, tk, store.TicketStatusAwaitingDecision, task, mergedDig, protocol.ErrKindVerify)
+						h.setUnleasedIssueStatus(ctx, tk, store.IssueStatusAwaitingDecision, task, mergedDig, protocol.ErrKindVerify)
 					}
 					if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
 						_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, summary, "", &exitCode, causeScheduler)
 					}
 					return
 				}
-				if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusFailed); err == nil && changed {
-					h.broadcastFleetUpdate("ticket", updated)
-					h.pulseTicketTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
+				if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusFailed); err == nil && changed {
+					h.broadcastFleetUpdate("issue", updated)
+					h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
 					h.kickScheduler()
 				} else if tk.Lease == nil {
-					h.setUnleasedTicketStatus(ctx, tk, store.TicketStatusFailed, task, mergedDig, protocol.ErrKindVerify)
+					h.setUnleasedIssueStatus(ctx, tk, store.IssueStatusFailed, task, mergedDig, protocol.ErrKindVerify)
 				}
 				if task != nil && !protocol.IsTerminalTaskStatus(task.Status) {
 					_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, summary, "", &exitCode, causeScheduler)
@@ -1146,11 +1146,11 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 				h.closeChat(ctx, cs.ID)
 				return
 			}
-			// Optional cross-agent review before the ticket reaches review (crossreview.go).
+			// Optional cross-agent review before the issue reaches review (crossreview.go).
 			if h.maybeStartCrossReview(ctx, tk, cs, task, mergedDig, summary) {
 				return
 			}
-			h.completeTicketRun(ctx, tk, cs, task, mergedDig, summary)
+			h.completeIssueRun(ctx, tk, cs, task, mergedDig, summary)
 		}
 
 	case protocol.EventError:
@@ -1158,18 +1158,18 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 		if ev.Error != nil && ev.Error.Kind == protocol.ErrKindTimeout && cs.Status != protocol.ChatStatusFailed {
 			return
 		}
-		if tk.Status != store.TicketStatusRunning && tk.Status != store.TicketStatusAwaitingDecision {
+		if tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusAwaitingDecision {
 			return
 		}
 		if ev.Error != nil && ev.Error.Kind == protocol.ErrKindConflict {
 			errCode := 1
-			h.finishTicketAttempt(ctx, tk, cs, task, mergedDig, store.AttemptAwaitingDecision, protocol.ErrKindConflict, &errCode, 0)
-			if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusAwaitingDecision); err == nil && changed {
-				h.broadcastFleetUpdate("ticket", updated)
-				h.pulseTicketTransition(ctx, updated, task, mergedDig, protocol.ErrKindConflict)
+			h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptAwaitingDecision, protocol.ErrKindConflict, &errCode, 0)
+			if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusAwaitingDecision); err == nil && changed {
+				h.broadcastFleetUpdate("issue", updated)
+				h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindConflict)
 				h.kickScheduler()
 			} else if tk.Lease == nil {
-				h.setUnleasedTicketStatus(ctx, tk, store.TicketStatusAwaitingDecision, task, mergedDig, protocol.ErrKindConflict)
+				h.setUnleasedIssueStatus(ctx, tk, store.IssueStatusAwaitingDecision, task, mergedDig, protocol.ErrKindConflict)
 			}
 			if task != nil {
 				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusWaitingInput, ev.Error.Message, "", &errCode, causeScheduler)
@@ -1178,7 +1178,7 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 			return
 		}
 		if ev.Error != nil && ev.Error.Kind == protocol.ErrKindMemoryPressureShed {
-			h.handleTicketShed(ctx, tk, cs, task, mergedDig, ev.Error)
+			h.handleIssueShed(ctx, tk, cs, task, mergedDig, ev.Error)
 			return
 		}
 		errCode := 1
@@ -1197,28 +1197,28 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 		if category == "" || category == protocol.ErrKindExit || category == protocol.ErrKindOther {
 			category = protocol.ErrKindAgentError
 		}
-		h.finishTicketAttempt(ctx, tk, cs, task, mergedDig, store.AttemptFailed, category, &errCode, 0)
+		h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptFailed, category, &errCode, 0)
 		next, note := h.retryOutcome(ctx, tk, category)
 		pulseKind := category
-		if next == store.TicketStatusFailed && pulseKind != protocol.ErrKindAgentError {
+		if next == store.IssueStatusFailed && pulseKind != protocol.ErrKindAgentError {
 			pulseKind = protocol.ErrKindAgentError
 		}
-		if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, next); err == nil && changed {
-			h.broadcastFleetUpdate("ticket", updated)
-			if next != store.TicketStatusReady {
-				h.pulseTicketTransition(ctx, updated, task, mergedDig, pulseKind)
+		if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, next); err == nil && changed {
+			h.broadcastFleetUpdate("issue", updated)
+			if next != store.IssueStatusReady {
+				h.pulseIssueTransition(ctx, updated, task, mergedDig, pulseKind)
 			}
 		} else if tk.Lease == nil {
 			tk.Status = next
-			if updated, uErr := h.store.UpdateTicket(ctx, tk); uErr == nil {
-				h.broadcastFleetUpdate("ticket", updated)
-				if next != store.TicketStatusReady {
-					h.pulseTicketTransition(ctx, updated, task, mergedDig, pulseKind)
+			if updated, uErr := h.store.UpdateIssue(ctx, tk); uErr == nil {
+				h.broadcastFleetUpdate("issue", updated)
+				if next != store.IssueStatusReady {
+					h.pulseIssueTransition(ctx, updated, task, mergedDig, pulseKind)
 				}
 			}
 		}
-		if next == store.TicketStatusReady {
-			h.logger.Info("ticket run failed; retrying", "ticket_id", tk.ID, "ticket_sid", tk.SID, "category", category)
+		if next == store.IssueStatusReady {
+			h.logger.Info("issue run failed; retrying", "issue_id", tk.ID, "issue_sid", tk.SID, "category", category)
 			h.kickScheduler()
 		}
 		if task != nil {
@@ -1238,43 +1238,43 @@ func (h *Hub) syncTicketFromChatEvent(ctx context.Context, cs store.ChatSession,
 	}
 }
 
-// isTaskLeasedTicket reports whether t is currently the active leased task of a Syre ticket.
-func (h *Hub) isTaskLeasedTicket(ctx context.Context, t store.Task) bool {
-	if t.TicketID == "" {
+// isTaskLeasedIssue reports whether t is currently the active leased task of a Syre issue.
+func (h *Hub) isTaskLeasedIssue(ctx context.Context, t store.Task) bool {
+	if t.IssueID == "" {
 		return false
 	}
-	tk, err := h.store.GetTicket(ctx, t.TicketID)
+	tk, err := h.store.GetIssue(ctx, t.IssueID)
 	return err == nil && tk.Lease != nil && tk.Lease.TaskID == t.ID
 }
 
-// expireTicketLeases expires leases past their deadline and applies each ticket's orphan_policy.
-func (h *Hub) expireTicketLeases(ctx context.Context, now time.Time) {
+// expireIssueLeases expires leases past their deadline and applies each issue's orphan_policy.
+func (h *Hub) expireIssueLeases(ctx context.Context, now time.Time) {
 	expired, err := h.store.ExpireLeases(ctx, now)
 	if err != nil || len(expired) == 0 {
 		return
 	}
 	requeued := false
 	for _, ex := range expired {
-		h.logger.Warn("ticket lease expired",
-			"ticket_id", ex.Ticket.ID,
-			"ticket_sid", ex.Ticket.SID,
+		h.logger.Warn("issue lease expired",
+			"issue_id", ex.Issue.ID,
+			"issue_sid", ex.Issue.SID,
 			"worker_id", ex.WorkerID,
 			"task_id", ex.TaskID,
-			"orphan_policy", ex.Ticket.OrphanPolicy,
-			"next_status", ex.Ticket.Status,
+			"orphan_policy", ex.Issue.OrphanPolicy,
+			"next_status", ex.Issue.Status,
 		)
 		if ex.TaskID != "" {
-			h.markAttemptLost(ctx, ex.Ticket.ID, ex.TaskID, ex.WorkerID, ex.Ticket.Attempt)
+			h.markAttemptLost(ctx, ex.Issue.ID, ex.TaskID, ex.WorkerID, ex.Issue.Attempt)
 			h.forgetTask(ex.TaskID)
 			code := -1
-			_, _ = h.setTaskStatus(ctx, ex.TaskID, protocol.TaskStatusFailed, "ticket lease expired", "", &code, causeReaper)
+			_, _ = h.setTaskStatus(ctx, ex.TaskID, protocol.TaskStatusFailed, "issue lease expired", "", &code, causeReaper)
 		}
-		h.closeTicketChats(ctx, ex.Ticket.ID)
-		h.broadcastFleetUpdate("ticket", ex.Ticket)
-		if ex.Ticket.Status == store.TicketStatusReady {
+		h.closeIssueChats(ctx, ex.Issue.ID)
+		h.broadcastFleetUpdate("issue", ex.Issue)
+		if ex.Issue.Status == store.IssueStatusReady {
 			requeued = true
-		} else if ex.Ticket.Status == store.TicketStatusFailed {
-			h.pulseTicketTransition(ctx, ex.Ticket, nil, nil, protocol.ErrKindTimeout)
+		} else if ex.Issue.Status == store.IssueStatusFailed {
+			h.pulseIssueTransition(ctx, ex.Issue, nil, nil, protocol.ErrKindTimeout)
 		}
 	}
 	if requeued {
@@ -1282,28 +1282,28 @@ func (h *Hub) expireTicketLeases(ctx context.Context, now time.Time) {
 	}
 }
 
-// RequeueTicket breaks any active lease on ticketID, moves it back to ready, cancels its
+// RequeueIssue breaks any active lease on issueID, moves it back to ready, cancels its
 // running task (if any), and records an attributed audit + fleet timeline entry.
-func (h *Hub) RequeueTicket(ctx context.Context, ticketID, note string) (store.Ticket, error) {
-	return h.breakTicketLease(ctx, ticketID, store.TicketStatusReady, AuditTicketRequeue, "requeue", note, 0)
+func (h *Hub) RequeueIssue(ctx context.Context, issueID, note string) (store.Issue, error) {
+	return h.breakIssueLease(ctx, issueID, store.IssueStatusReady, AuditIssueRequeue, "requeue", note, 0)
 }
 
-// CancelTicket breaks any active lease on ticketID, moves it to canceled, cancels its
+// CancelIssue breaks any active lease on issueID, moves it to canceled, cancels its
 // running task (if any), and records an attributed audit + fleet timeline entry.
-func (h *Hub) CancelTicket(ctx context.Context, ticketID, note string) (store.Ticket, error) {
-	return h.CancelTicketWithGrace(ctx, ticketID, note, protocol.DefaultStopGraceS)
+func (h *Hub) CancelIssue(ctx context.Context, issueID, note string) (store.Issue, error) {
+	return h.CancelIssueWithGrace(ctx, issueID, note, protocol.DefaultStopGraceS)
 }
 
-// CancelTicketWithGrace gracefully stops a ticket's chat(s) and leased task with graceS
+// CancelIssueWithGrace gracefully stops an issue's chat(s) and leased task with graceS
 // before moving it to canceled, with audit attribution and batched orchestrator fleet events.
-func (h *Hub) CancelTicketWithGrace(ctx context.Context, ticketID, note string, graceS int) (store.Ticket, error) {
-	return h.breakTicketLease(ctx, ticketID, store.TicketStatusCanceled, AuditTicketCancel, "cancel", note, protocol.NormalizeStopGraceS(graceS))
+func (h *Hub) CancelIssueWithGrace(ctx context.Context, issueID, note string, graceS int) (store.Issue, error) {
+	return h.breakIssueLease(ctx, issueID, store.IssueStatusCanceled, AuditIssueCancel, "cancel", note, protocol.NormalizeStopGraceS(graceS))
 }
 
-func (h *Hub) breakTicketLease(ctx context.Context, ticketID, nextStatus, auditAction, verb, note string, graceS int) (store.Ticket, error) {
-	tk, err := h.store.GetTicket(ctx, ticketID)
+func (h *Hub) breakIssueLease(ctx context.Context, issueID, nextStatus, auditAction, verb, note string, graceS int) (store.Issue, error) {
+	tk, err := h.store.GetIssue(ctx, issueID)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 	cause := causeFrom(ctx)
 	defer h.beginDeliveryBatch()()
@@ -1314,16 +1314,16 @@ func (h *Hub) breakTicketLease(ctx context.Context, ticketID, nextStatus, auditA
 		priorTaskID = tk.Lease.TaskID
 	}
 
-	updated, _, err := h.store.ReleaseTicket(ctx, tk.ID, nextStatus)
+	updated, _, err := h.store.ReleaseIssue(ctx, tk.ID, nextStatus)
 	if err != nil {
-		return store.Ticket{}, err
+		return store.Issue{}, err
 	}
 
-	// Stop or close any agent chat sessions bound to this ticket and cancel the prior task.
+	// Stop or close any agent chat sessions bound to this issue and cancel the prior task.
 	if graceS > 0 {
-		h.stopTicketChatsWithGrace(ctx, tk.ID, graceS)
+		h.stopIssueChatsWithGrace(ctx, tk.ID, graceS)
 	} else {
-		h.closeTicketChats(ctx, tk.ID)
+		h.closeIssueChats(ctx, tk.ID)
 	}
 	if priorTaskID != "" {
 		if t, err := h.store.GetTask(ctx, priorTaskID); err == nil && !protocol.IsTerminalTaskStatus(t.Status) {
@@ -1335,18 +1335,18 @@ func (h *Hub) breakTicketLease(ctx context.Context, ticketID, nextStatus, auditA
 				sent = h.SendCancel(priorTaskID)
 			}
 			if !sent {
-				_, _ = h.setTaskStatus(ctx, priorTaskID, protocol.TaskStatusCanceled, "ticket "+verb+"d", "", nil, cause)
+				_, _ = h.setTaskStatus(ctx, priorTaskID, protocol.TaskStatusCanceled, "issue "+verb+"d", "", nil, cause)
 			}
 		}
 	}
 
-	msg := fmt.Sprintf("%s %sd ticket %s (%s)", capitalize(describeActor(cause)), verb, tk.SID, tk.Title)
+	msg := fmt.Sprintf("%s %sd issue %s (%s)", capitalize(describeActor(cause)), verb, tk.SID, tk.Title)
 	if n := strings.TrimSpace(note); n != "" {
 		msg += ": " + n
 	}
 	meta := map[string]any{
-		"ticket_id":    tk.ID,
-		"ticket_sid":   tk.SID,
+		"issue_id":     tk.ID,
+		"issue_sid":    tk.SID,
 		"prior_status": priorStatus,
 		"next_status":  updated.Status,
 		"note":         strings.TrimSpace(note),
@@ -1362,34 +1362,34 @@ func (h *Hub) breakTicketLease(ctx context.Context, ticketID, nextStatus, auditA
 		MetaJSON: auditMeta(meta),
 	})
 	h.recordIntervention(ctx, cause, auditAction, priorWorkerID, priorTaskID, "", msg)
-	h.broadcastFleetUpdate("ticket", updated)
-	if nextStatus == store.TicketStatusReady {
+	h.broadcastFleetUpdate("issue", updated)
+	if nextStatus == store.IssueStatusReady {
 		h.kickScheduler()
-	} else if nextStatus == store.TicketStatusCanceled {
+	} else if nextStatus == store.IssueStatusCanceled {
 		h.checkProjectBoardIdle(ctx, updated.ProjectID)
 	}
 	return updated, nil
 }
 
-// setUnleasedTicketStatus moves a ticket that holds no lease to status: it saves and
-// broadcasts it, raises the ticket's pulse trigger and wakes the scheduler. It is how a
-// run that isn't (or is no longer) leased moves its ticket: a follow-up turn from
-// review, and a direct session ending (direct_ticket.go).
-func (h *Hub) setUnleasedTicketStatus(ctx context.Context, tk store.Ticket, status string, task *store.Task, dig *protocol.RunDigest, pulseKind string) (store.Ticket, bool) {
+// setUnleasedIssueStatus moves an issue that holds no lease to status: it saves and
+// broadcasts it, raises the issue's pulse trigger and wakes the scheduler. It is how a
+// run that isn't (or is no longer) leased moves its issue: a follow-up turn from
+// review, and a direct session ending (direct_issue.go).
+func (h *Hub) setUnleasedIssueStatus(ctx context.Context, tk store.Issue, status string, task *store.Task, dig *protocol.RunDigest, pulseKind string) (store.Issue, bool) {
 	tk.Status = status
-	updated, err := h.store.UpdateTicket(ctx, tk)
+	updated, err := h.store.UpdateIssue(ctx, tk)
 	if err != nil {
 		return tk, false
 	}
-	h.broadcastFleetUpdate("ticket", updated)
-	h.pulseTicketTransition(ctx, updated, task, dig, pulseKind)
+	h.broadcastFleetUpdate("issue", updated)
+	h.pulseIssueTransition(ctx, updated, task, dig, pulseKind)
 	h.kickScheduler()
 	return updated, true
 }
 
-// completeTicketRun records a verified, successful run and moves the ticket to review
+// completeIssueRun records a verified, successful run and moves the issue to review
 // (releasing its lease), or back to review after a follow-up turn.
-func (h *Hub) completeTicketRun(ctx context.Context, tk store.Ticket, cs store.ChatSession, task *store.Task, mergedDig *protocol.RunDigest, summary string) {
+func (h *Hub) completeIssueRun(ctx context.Context, tk store.Issue, cs store.ChatSession, task *store.Task, mergedDig *protocol.RunDigest, summary string) {
 	okStatus := store.AttemptReview
 	if mergedDig != nil && mergedDig.Status == protocol.DigestStatusCompleted {
 		okStatus = store.AttemptCompleted
@@ -1398,14 +1398,14 @@ func (h *Hub) completeTicketRun(ctx context.Context, tk store.Ticket, cs store.C
 		okStatus = store.AttemptCanceled
 	}
 	okCode := 0
-	h.finishTicketAttempt(ctx, tk, cs, task, mergedDig, okStatus, "", &okCode, 0)
-	if updated, changed, err := h.store.ReleaseTicket(ctx, tk.ID, store.TicketStatusReview); err == nil && changed {
-		h.broadcastFleetUpdate("ticket", updated)
-		h.pulseTicketTransition(ctx, updated, task, mergedDig, "")
+	h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, okStatus, "", &okCode, 0)
+	if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReview); err == nil && changed {
+		h.broadcastFleetUpdate("issue", updated)
+		h.pulseIssueTransition(ctx, updated, task, mergedDig, "")
 		h.kickScheduler()
 	} else if tk.Lease == nil {
 		// Follow-up turn from review (no active lease): transition back to review.
-		h.setUnleasedTicketStatus(ctx, tk, store.TicketStatusReview, task, mergedDig, "")
+		h.setUnleasedIssueStatus(ctx, tk, store.IssueStatusReview, task, mergedDig, "")
 	}
 	if task != nil {
 		code := 0

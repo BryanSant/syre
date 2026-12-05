@@ -229,15 +229,15 @@ Built in `internal/controller/migrate.go` (hub: `FleetService.MigrateTask`, `POS
    in the user's own worktree is refused; one held by a stopped task's retained worktree
    (moving back to a machine the task left) is shared.
 4. **Start** on B: a new task pinned to B in that worktree (same agent, model, mode,
-   origin, ticket and work key; not A's account), with a handoff note as its prompt: the
+   origin, issue and work key; not A's account), with a handoff note as its prompt: the
    task, why it moved (and the failure category), the branch and head, the files changed,
    the last updates of the previous session and its summary. No driver resumes its own
    session on another machine (sessions live in each machine's own files), so the result
    says a new session started (`resumed: false`).
 5. **Attempt**: a new attempt row, `cause = migration`, `prev_attempt_id` the task's
    latest attempt, `detail` where it came from. It is the new task's next number for an
-   ad-hoc task (the lineage keeps counting: 1 on A, 2 on B) and the ticket's next for a
-   task on a ticket; it stays open until the new task ends.
+   ad-hoc task (the lineage keeps counting: 1 on A, 2 on B) and the issue's next for a
+   task on an issue; it stays open until the new task ends.
 
 A failure at any step removes what was set up on B, records the attempt as failed
 (`failure_category = migration`, on the old task, with the stage and reason in `detail`),
@@ -250,38 +250,38 @@ A `failure_category` given for a task that is still running is stored on the att
 the stop closes (failed with that category, not canceled), so a migration that then
 succeeds teaches a learned placement rule (SYR-KX2YR) like one after a failed run.
 
-### Ticket chats and multi-repo tasks (SYR-RWCFE)
+### Issue chats and multi-repo tasks (SYR-RWCFE)
 
-- **Ticket chats** (the lease path's runs, whose chat events own the ticket's attempt
+- **Issue chats** (the lease path's runs, whose chat events own the issue's attempt
   rows) migrate through the same entry point (`MigrateTask`, the REST route, and
-  `manage_work action=migrate`, by task or ticket). Before anything else the ticket's
-  lease moves to the task that will carry on on B (`MoveTicketLease`: only when the
-  lease is free or the old task's, never a done ticket), so the old chat's cancelled
-  turn no longer drives the ticket and the scheduler can't restart it meanwhile; the
+  `manage_work action=migrate`, by task or issue). Before anything else the issue's
+  lease moves to the task that will carry on on B (`MoveIssueLease`: only when the
+  lease is free or the old task's, never a done issue), so the old chat's cancelled
+  turn no longer drives the issue and the scheduler can't restart it meanwhile; the
   lease is renewed while the repos move. The chat on A is closed with the grace period
   (waiting until it is no longer busy), its task ended as canceled, and its open attempt
   closed here (canceled, or failed with the request's category). B gets a new task and a
-  new chat of the ticket (B's own account for the agent, no agent session: none resumes
-  across machines), the ticket's next attempt (cause migration, linked to the previous
+  new chat of the issue (B's own account for the agent, no agent session: none resumes
+  across machines), the issue's next attempt (cause migration, linked to the previous
   one), and the handoff note as the chat's first message. The note's "last updates"
   include the old chat's messages and tool calls.
 - **Multi-repo tasks**: each repo's work tree is inspected, provisioned, moved (bundle,
   tarball) and applied in turn, and the result lists every repo (`repos`).
-- **Layout on B**: a ticket chat, and any task with several repos, gets the ticket
-  layout, `<workdir root>/.syre/tickets/<ticket sid>/<repo>` (a multi-repo task without a
-  ticket uses its task sid), where the chat's bindings find and reuse it. The hub
+- **Layout on B**: an issue chat, and any task with several repos, gets the issue
+  layout, `<workdir root>/.syre/issues/<issue sid>/<repo>` (a multi-repo task without a
+  issue uses its task sid), where the chat's bindings find and reuse it. The hub
   remembers each repo's checkout on B for the chat's bindings until B reports it. A
-  worktree of the same checkout already at that path (an earlier run of the ticket on
+  worktree of the same checkout already at that path (an earlier run of the issue on
   B) is reused: what it had uncommitted is stashed (`syre: left in ... by an earlier
   run`), then it is reset to the moved commits and the tarball restored. Single-repo
   PTY sessions keep `<checkout>/.syre-worktrees/<sid>-m<n>`.
 - **Rollback**: a failure in any repo sends `migrate.undo` to B for every repo set up so
   far, newest first: the worktree it added (not one it reused), the branch it created,
   and a checkout it created (`git init`, marked `syre.migrateCreated`); clones are
-  kept. A ticket chat's ticket gets its lease back when the old chat never stopped,
+  kept. An issue chat's issue gets its lease back when the old chat never stopped,
   else it is released (to failed when it was running, otherwise to its prior status),
   and the failed attempt (category migration, the stage and the repo in its detail) is
-  the ticket's next.
+  the issue's next.
 
 ## Review decisions (2026-11-28)
 
@@ -290,7 +290,7 @@ succeeds teaches a learned placement rule (SYR-KX2YR) like one after a failed ru
 2. Peer lines are added on the first transfer between a pair, not for every pair at join.
 3. Grants expire after 10 minutes, and the receiver stages the data, then moves it into place.
 
-## Follow-up tickets
+## Follow-up issues
 
 SYR-DRQAZ-fleet-ssh-keys (daemon keys, peer lines, grants) and SYR-M32P9-transfer-path
 (probe, direct / relay, audit) are the implementation once this is agreed.

@@ -195,12 +195,12 @@ func TestPushQuestionsP1AtOnceOthersAfterThreshold(t *testing.T) {
 	cs.h.push.send = rec.send
 	ctx := context.Background()
 	subscribe(t, cs, "https://push.example/q", nil)
-	tk, err := cs.st.CreateTicket(ctx, store.Ticket{ProjectID: store.DefaultProjectID, Kind: store.TicketKindFeature, Title: "Urgent", Priority: "P1", Status: store.TicketStatusRunning})
+	tk, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: store.DefaultProjectID, Kind: store.IssueKindFeature, Title: "Urgent", Priority: "P1", Status: store.IssueStatusRunning})
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	if err := cs.st.CreateChatSession(ctx, store.ChatSession{ID: "c-p1", SID: "cp1x", Backend: store.ChatBackendAgent, TicketID: tk.ID, Status: protocol.ChatStatusWorking, CreatedAt: now, UpdatedAt: now}); err != nil {
+	if err := cs.st.CreateChatSession(ctx, store.ChatSession{ID: "c-p1", SID: "cp1x", Backend: store.ChatBackendAgent, IssueID: tk.ID, Status: protocol.ChatStatusWorking, CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	mk := func(chatID, prompt string, since time.Time) {
