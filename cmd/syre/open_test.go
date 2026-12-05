@@ -4,12 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/BryanSant/syre/internal/running"
+	"github.com/BryanSant/syre/internal/store/sqlite"
 )
 
 // stubOpen replaces the browser and the hub starter for one test.
@@ -203,5 +209,69 @@ func TestOpenStartsTheAppWhenInstalled(t *testing.T) {
 	}
 	if apps != 1 || len(*opened) != 2 {
 		t.Fatalf("after --browser and inside the app: apps %d, opened %v", apps, *opened)
+	}
+}
+
+// A hub that refuses its database (made by a different Syre build) makes syre open say
+// why at once, instead of waiting out the start timeout.
+func TestOpenSaysWhyTheHubRefusedToStart(t *testing.T) {
+	dir := isolateConfig(t)
+	refusal := fmt.Errorf("%s: %w", filepath.Join(dir, "syre.db"), sqlite.ErrIncompatibleSchema)
+	starts := 0
+	opened := stubOpen(t, func(string, []string, string) error {
+		starts++
+		noteHubRefusal(&hubProcess{home: dir}, discardLogger(), false, refusal) // what the refusing hub does
+		return nil
+	})
+	var out bytes.Buffer
+	begin := time.Now()
+	err := runOpen(context.Background(), &out, openOptions{})
+	if err == nil || !strings.Contains(err.Error(), "the hub refused to start") || !strings.Contains(err.Error(), "re-run `syre setup`") {
+		t.Fatalf("open: %v\n%s", err, out.String())
+	}
+	if starts != 1 || len(*opened) != 0 || time.Since(begin) > hubStartTimeout/2 {
+		t.Fatalf("starts %d, opened %v, took %s", starts, *opened, time.Since(begin))
+	}
+	if log, _ := os.ReadFile(filepath.Join(dir, "logs", "open.log")); !strings.Contains(string(log), "different Syre build") {
+		t.Fatalf("open.log: %q", log)
+	}
+}
+
+// Only a database refusal is recorded; a hub that then listens clears it, and a refusal
+// older than a start is not taken for that start's.
+func TestNoteHubRefusal(t *testing.T) {
+	dir := t.TempDir()
+	hp := &hubProcess{home: dir}
+	noteHubRefusal(hp, discardLogger(), false, errors.New("listen tcp: address in use"))
+	if why := hubRefusal(dir, time.Time{}); why != "" {
+		t.Fatalf("recorded another error: %q", why)
+	}
+	before := time.Now()
+	noteHubRefusal(hp, discardLogger(), true, fmt.Errorf("db: %w", sqlite.ErrIncompatibleSchema))
+	if why := hubRefusal(dir, before); !strings.Contains(why, "different Syre build") {
+		t.Fatalf("refusal %q", why)
+	}
+	if why := hubRefusal(dir, time.Now().Add(time.Second)); why != "" {
+		t.Fatalf("an older refusal counted for a later start: %q", why)
+	}
+	running.ClearRefused(dir, running.KindHub)
+	if why := hubRefusal(dir, time.Time{}); why != "" {
+		t.Fatalf("refusal not cleared: %q", why)
+	}
+}
+
+// syre status against this home's hub that refuses its database says why.
+func TestStatusSaysWhyTheHubRefusedToStart(t *testing.T) {
+	dir := isolateConfig(t)
+	dead := httptest.NewServer(http.NotFoundHandler())
+	deadURL := dead.URL
+	dead.Close()
+	if err := recordLocalHub(strings.TrimPrefix(deadURL, "http://"), filepath.Join(dir, tokensFileName)); err != nil {
+		t.Fatal(err)
+	}
+	noteHubRefusal(&hubProcess{home: dir}, discardLogger(), false, fmt.Errorf("db: %w", sqlite.ErrIncompatibleSchema))
+	_, err := runCmd(t, newStatusCmd())
+	if err == nil || !strings.Contains(err.Error(), "it last refused to start") || !strings.Contains(err.Error(), "different Syre build") {
+		t.Fatalf("status: %v", err)
 	}
 }

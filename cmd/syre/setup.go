@@ -18,6 +18,7 @@ import (
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/setup"
+	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/spf13/cobra"
 )
@@ -359,9 +360,17 @@ func (h localHubAPI) LocalMachineOnline(ctx context.Context) bool {
 	return false
 }
 
-func (h localHubAPI) AddLocalMachine(ctx context.Context) error {
+func (h localHubAPI) AddLocalMachine(ctx context.Context) (bool, error) {
 	c := newHubClient(resolveHub(h.url(), "", ""), auditSourceCLI)
-	return friendlyAPIError(c.DoJSON(ctx, http.MethodPost, "/api/workers/local", struct{}{}, nil))
+	var res struct {
+		State string `json:"state"`
+	}
+	if err := c.DoJSON(ctx, http.MethodPost, "/api/workers/local", struct{}{}, &res); err != nil {
+		return false, friendlyAPIError(err)
+	}
+	// "starting": the hub runs `syred install` in the background; "connected": it
+	// attached to the syred that runs.
+	return res.State == store.LaunchStateStarting, nil
 }
 
 // loginShellPATH is the PATH a new terminal gets: the login shell's, asked for in a

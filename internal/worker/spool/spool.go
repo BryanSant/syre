@@ -92,10 +92,6 @@ const (
 	// keepActiveBytes: a fully acknowledged active segment is only deleted once it is
 	// this large (avoids creating a file per ack).
 	keepActiveBytes = 1 << 20
-	// MaxOrphanedArchives is the maximum number of archived spool directories kept next
-	// to the active spool after hub identity changes.
-	MaxOrphanedArchives = 2
-	orphanedPrefix      = "spool-orphaned-"
 )
 
 // ErrFull is returned by Append for a compactable record while the spool is full.
@@ -796,19 +792,18 @@ func (s *Spool) HubID() string {
 
 // BindHubResult describes what BindHub did.
 type BindHubResult struct {
-	// Archived is true when the existing spool belonged to a different hub and was
-	// archived in favor of a fresh epoch.
-	Archived   bool
-	OldHubID   string
-	ArchiveDir string
-	NewEpoch   string
+	// Reset is true when the existing spool belonged to a different hub and was
+	// deleted in favor of a fresh epoch.
+	Reset    bool
+	OldHubID string
+	NewEpoch string
 }
 
 // BindHub binds the spool to hubID. If the spool is already bound to hubID, nothing
 // changes. If it has never been bound, it is tagged in place and keeps its records for
 // replay. Otherwise (it belonged to a different hub), all open segment files are closed,
-// the spool directory is renamed to spool-orphaned-<oldHubID>-<timestamp> (keeping at most
-// MaxOrphanedArchives), and a fresh epoch bound to hubID is started.
+// the old spool is deleted (no hub can apply its records) and a fresh epoch bound to
+// hubID is started.
 func (s *Spool) BindHub(hubID string) (BindHubResult, error) {
 	hubID = strings.TrimSpace(hubID)
 	if hubID == "" {
@@ -824,7 +819,7 @@ func (s *Spool) BindHub(hubID string) (BindHubResult, error) {
 	}
 	// A spool never bound to any hub (a fresh daemon whose first records were written
 	// before it learned the hub's id) belongs to the first hub it meets: adopt it and keep
-	// the records for replay. Only a spool bound to a different hub is archived.
+	// the records for replay. Only a spool bound to a different hub is deleted.
 	if s.meta.HubID == "" {
 		s.meta.HubID = hubID
 		if err := s.writeMetaLocked(); err != nil {
@@ -836,15 +831,11 @@ func (s *Spool) BindHub(hubID string) (BindHubResult, error) {
 
 	oldHub := s.meta.HubID
 	s.syncLocked()
-	// Windows cannot rename a directory containing open files: close every segment first.
+	// Windows cannot delete open files: close every segment first.
 	s.closeFiles()
 
-	parent := filepath.Dir(s.opts.Dir)
-	label := sanitizeHubLabel(oldHub)
-	ts := s.opts.Now().UTC().Format("20060102T150405.000000000Z")
-	archiveDir := uniqueArchivePath(parent, fmt.Sprintf("%s%s-%s", orphanedPrefix, label, ts))
-	if err := os.Rename(s.opts.Dir, archiveDir); err != nil {
-		// Reopen segments so the spool stays usable on failure.
+	if err := os.RemoveAll(s.opts.Dir); err != nil {
+		// Reopen what is left so the spool stays usable on failure.
 		s.segs = nil
 		s.bytes = 0
 		s.latest = map[string]uint64{}
@@ -871,81 +862,13 @@ func (s *Spool) BindHub(hubID string) (BindHubResult, error) {
 	if err := s.reserveLocked(); err != nil {
 		return BindHubResult{}, err
 	}
-	pruneOrphanedArchives(parent, MaxOrphanedArchives)
-	syncDir(parent)
+	syncDir(filepath.Dir(s.opts.Dir))
 	s.notifyLocked()
 	return BindHubResult{
-		Archived:   true,
-		OldHubID:   oldHub,
-		ArchiveDir: archiveDir,
-		NewEpoch:   newEpoch,
+		Reset:    true,
+		OldHubID: oldHub,
+		NewEpoch: newEpoch,
 	}, nil
-}
-
-func sanitizeHubLabel(hubID string) string {
-	if hubID == "" {
-		return "unknown"
-	}
-	var b strings.Builder
-	b.Grow(len(hubID))
-	for i := 0; i < len(hubID); i++ {
-		c := hubID[i]
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' {
-			b.WriteByte(c)
-		} else {
-			b.WriteByte('_')
-		}
-	}
-	if b.Len() == 0 {
-		return "unknown"
-	}
-	return b.String()
-}
-
-func uniqueArchivePath(parent, base string) string {
-	p := filepath.Join(parent, base)
-	if _, err := os.Stat(p); errors.Is(err, os.ErrNotExist) {
-		return p
-	}
-	for i := 1; ; i++ {
-		cand := filepath.Join(parent, fmt.Sprintf("%s.%d", base, i))
-		if _, err := os.Stat(cand); errors.Is(err, os.ErrNotExist) {
-			return cand
-		}
-	}
-}
-
-func archiveSortKey(name string) string {
-	if idx := strings.LastIndexByte(name, '-'); idx >= 0 && idx+1 < len(name) {
-		return name[idx+1:]
-	}
-	return name
-}
-
-func pruneOrphanedArchives(parent string, keep int) {
-	entries, err := os.ReadDir(parent)
-	if err != nil {
-		return
-	}
-	var archives []string
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), orphanedPrefix) {
-			archives = append(archives, e.Name())
-		}
-	}
-	if len(archives) <= keep {
-		return
-	}
-	sort.Slice(archives, func(i, j int) bool {
-		ki, kj := archiveSortKey(archives[i]), archiveSortKey(archives[j])
-		if ki != kj {
-			return ki < kj
-		}
-		return archives[i] < archives[j]
-	})
-	for _, name := range archives[:len(archives)-keep] {
-		_ = os.RemoveAll(filepath.Join(parent, name))
-	}
 }
 
 // Bounds returns the oldest record not yet acknowledged (the next seq when none) and the

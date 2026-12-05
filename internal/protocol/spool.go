@@ -51,8 +51,8 @@ type SpoolResume struct {
 // SpoolAck is the payload of worker.spool.ack and worker.spool.caught_up.
 type SpoolAck struct {
 	Seq uint64 `json:"seq"`
-	// Epoch is set on worker.spool.caught_up when the daemon archived an orphaned spool
-	// and switched to a fresh epoch for this hub.
+	// Epoch is set on worker.spool.caught_up when the daemon deleted a spool bound to
+	// another hub and switched to a fresh epoch for this hub.
 	Epoch string `json:"epoch,omitempty"`
 }
 

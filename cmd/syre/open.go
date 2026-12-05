@@ -201,6 +201,8 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 		if err := os.MkdirAll(data, 0o700); err != nil {
 			return err
 		}
+		// A hub started from here on that refuses its database says why (noteHubRefusal).
+		since := time.Now()
 		// `syre stop` stopped the hub's logon service: start that again rather than a
 		// second hub beside it.
 		started, err := restartStoppedHub(ctx, dir, logw)
@@ -229,7 +231,15 @@ func runOpen(ctx context.Context, out io.Writer, o openOptions) error {
 			if hubHealthy(ctx, hubURL) {
 				break
 			}
+			if why := hubRefusal(dir, since); why != "" {
+				// A launcher shows no terminal: open.log keeps the reason too.
+				logf("the hub refused to start: %s", why)
+				return fmt.Errorf("the hub refused to start: %s", why)
+			}
 			if time.Now().After(deadline) {
+				if why := hubRefusal(dir, time.Time{}); why != "" {
+					return fmt.Errorf("the hub didn't come up within %s; it last refused to start: %s", hubStartTimeout, why)
+				}
 				return fmt.Errorf("the hub didn't come up within %s: see %s", hubStartTimeout, filepath.Join(logs, "hub.log"))
 			}
 			select {

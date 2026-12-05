@@ -17,19 +17,14 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// errAdminScopeRequired is returned when a caller without the admin scope (an MCP
-// client holding an MCP-only device credential) tries to change where the LLM API key is
-// sent (llm_base_url) or the key itself.
-var errAdminScopeRequired = errors.New("changing llm_base_url or the LLM API key needs a full-access credential, not an MCP-only one")
-
 // errInvalidSettings wraps validation failures so handlers can map them to 400.
 type errInvalidSettings struct{ err error }
 
 func (e errInvalidSettings) Error() string { return "invalid settings: " + e.err.Error() }
 func (e errInvalidSettings) Unwrap() error { return e.err }
 
-// SettingsUpdate is a partial settings change. Nil fields are left untouched.
-// REST (PUT /api/settings) and MCP (update_settings) both funnel into applySettings.
+// SettingsUpdate is a partial settings change (PUT /api/settings). Nil fields are left
+// untouched.
 type SettingsUpdate struct {
 	LLMProvider           *string `json:"llm_provider"`
 	LLMModel              *string `json:"llm_model"`
@@ -60,8 +55,8 @@ type SettingsUpdate struct {
 	// OrchestratorPolicyWrites is tighten (default), confirm, or none.
 	OrchestratorPolicyWrites *string `json:"orchestrator_policy_writes"`
 	// OverrideSelfApprove lets the orchestrator approve its own override requests. It is
-	// set over REST only: settingsUpdateFromMap (the MCP path) does not know it, so an
-	// agent cannot turn on its own approvals.
+	// set over REST only (no MCP tool changes settings, and MCP credentials never reach
+	// REST), so an agent cannot turn on its own approvals.
 	OverrideSelfApprove *bool `json:"override_self_approve"`
 	// RetryLimit is how many times a ticket run that failed for a retryable reason
 	// (oom, disk_full, timeout, usage or rate limit) runs again (0-10; SYR-DNFEV).
@@ -90,8 +85,10 @@ type SettingsUpdate struct {
 
 // applySettings validates, persists and activates a settings change in one place:
 // it updates s.cfg under cfgMu, writes SQLite, and hot-reloads the orchestrator.
-// admin reports whether the caller holds the admin scope.
-func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool) error {
+// Settings that have their own Hub writer (global Autopilot and the fleet pipeline
+// policy) are validated here with everything else and then written through that writer,
+// so every surface audits them and records them on the fleet timeline the same way.
+func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
 
@@ -109,21 +106,15 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 		next.Model = v
 		updates["llm_model"] = v
 	}
-	keyOrURLChange := false
 	if u.LLMBaseURL != nil {
 		v := strings.TrimSpace(*u.LLMBaseURL)
-		if v != next.BaseURL {
-			keyOrURLChange = true
-		}
 		next.BaseURL = v
 		updates["llm_base_url"] = v
 	}
 	if u.ClearAPIKey {
-		keyOrURLChange = true
 		next.APIKey = ""
 		updates["llm_api_key"] = ""
 	} else if u.LLMAPIKey != nil && strings.TrimSpace(*u.LLMAPIKey) != "" {
-		keyOrURLChange = true
 		v := strings.TrimSpace(*u.LLMAPIKey)
 		next.APIKey = v
 		sealed, err := s.secrets.Seal(v)
@@ -131,9 +122,6 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 			return fmt.Errorf("encrypt API key: %w", err)
 		}
 		updates["llm_api_key"] = sealed
-	}
-	if keyOrURLChange && !admin {
-		return errAdminScopeRequired
 	}
 	if err := validateOrchestratorConfig(next); err != nil {
 		return errInvalidSettings{err}
@@ -236,8 +224,14 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 		}
 		updates[pulseDebounceSetting] = strconv.Itoa(*u.PulseDebounceSeconds)
 	}
+	// Hub-owned settings: validated now, written after the rest by their own writer.
+	var hubWrites []func() error
 	if u.AutopilotGlobal != nil {
-		updates[autopilotGlobalSetting] = strconv.FormatBool(*u.AutopilotGlobal)
+		play := *u.AutopilotGlobal
+		hubWrites = append(hubWrites, func() error {
+			_, err := s.hub.SetGlobalAutopilot(ctx, play)
+			return err
+		})
 	}
 	if u.OrchestratorPolicyWrites != nil {
 		v, err := normalizePolicyWrites(*u.OrchestratorPolicyWrites)
@@ -250,44 +244,29 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 		updates[overrideSelfApproveSetting] = strconv.FormatBool(*u.OverrideSelfApprove)
 	}
 	if u.DispatchUnit != nil {
-		v := store.NormalizeDispatchUnit(*u.DispatchUnit)
-		if !store.ValidDispatchUnit(v) {
-			return errInvalidSettings{fmt.Errorf("invalid dispatch_unit %q: must be initiative, epic, or ticket", *u.DispatchUnit)}
+		if _, err := fleetDispatchUnitValue(*u.DispatchUnit); err != nil {
+			return err
 		}
-		updates[dispatchUnitSetting] = v
+		unit := *u.DispatchUnit
+		hubWrites = append(hubWrites, func() error { return s.hub.SetFleetDispatchUnit(ctx, unit) })
 	}
 	if u.EpicAffinity != nil {
-		updates[epicAffinitySetting] = strconv.FormatBool(*u.EpicAffinity)
+		on := *u.EpicAffinity
+		hubWrites = append(hubWrites, func() error { return s.hub.SetFleetEpicAffinity(ctx, on) })
 	}
 	if u.RoutingPolicy != nil {
-		if err := store.ValidateRoutingPolicy(u.RoutingPolicy); err != nil {
-			return errInvalidSettings{fmt.Errorf("invalid routing_policy: %w", err)}
+		if _, err := fleetRoutingPolicyValue(u.RoutingPolicy); err != nil {
+			return err
 		}
-		norm := store.NormalizeRoutingPolicy(u.RoutingPolicy)
-		if norm == nil {
-			updates[routingPolicySetting] = ""
-		} else {
-			b, err := json.Marshal(norm)
-			if err != nil {
-				return fmt.Errorf("marshal routing_policy: %w", err)
-			}
-			updates[routingPolicySetting] = string(b)
-		}
+		rp := u.RoutingPolicy
+		hubWrites = append(hubWrites, func() error { return s.hub.SetFleetRoutingPolicy(ctx, rp) })
 	}
 	if u.RecoveryPolicy != nil {
-		if err := store.ValidateRecoveryPolicy(u.RecoveryPolicy); err != nil {
-			return errInvalidSettings{fmt.Errorf("invalid recovery_policy: %w", err)}
+		if _, err := fleetRecoveryPolicyValue(u.RecoveryPolicy); err != nil {
+			return err
 		}
-		norm := store.NormalizeRecoveryPolicy(u.RecoveryPolicy)
-		if norm == nil {
-			updates[recoveryPolicySetting] = ""
-		} else {
-			b, err := json.Marshal(norm)
-			if err != nil {
-				return fmt.Errorf("marshal recovery_policy: %w", err)
-			}
-			updates[recoveryPolicySetting] = string(b)
-		}
+		rp := u.RecoveryPolicy
+		hubWrites = append(hubWrites, func() error { return s.hub.SetFleetRecoveryPolicy(ctx, rp) })
 	}
 
 	if len(updates) > 0 {
@@ -306,23 +285,116 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate, admin bool
 		s.auth.SetIdleExpiry(idleDuration(*u.DeviceIdleDays))
 	}
 	recordSettingsAudit(ctx, s.hub, updates)
-	if u.AutopilotGlobal != nil {
-		if *u.AutopilotGlobal {
-			s.hub.clearAllAutopilotFinished()
-			if projects, err := s.store.ListProjects(ctx); err == nil {
-				for _, p := range projects {
-					if !p.AutopilotPaused {
-						s.hub.markProjectActive(p.ID)
-					}
-				}
-			}
+	for _, write := range hubWrites {
+		if err := write(); err != nil {
+			return err
 		}
-		s.hub.broadcastAutopilotUpdate(ctx)
-		if *u.AutopilotGlobal && !s.hub.fleetPaused(ctx) {
-			s.hub.kickScheduler()
-		}
-	} else if u.RoutingPolicy != nil && !s.hub.fleetPaused(ctx) {
-		s.hub.kickScheduler()
+	}
+	return nil
+}
+
+// --- One writer per fleet setting ---
+//
+// Global Autopilot (SetGlobalAutopilot) and the fleet pipeline policy below are written
+// only through these Hub methods, whatever the surface (PUT /api/settings,
+// PUT /api/autopilot/policy, the MCP control tool, RemoteFleetClient), so each change is
+// validated, normalized, stored, audited and put on the fleet timeline the same way.
+
+// fleetSettingAction is the fleet-timeline action recorded for a fleet policy setting change.
+const fleetSettingAction = "settings_update"
+
+// fleetDispatchUnitValue validates and normalizes a fleet dispatch_unit.
+func fleetDispatchUnitValue(unit string) (string, error) {
+	v := store.NormalizeDispatchUnit(unit)
+	if !store.ValidDispatchUnit(v) {
+		return "", errInvalidSettings{fmt.Errorf("invalid dispatch_unit %q: must be initiative, epic, or ticket", unit)}
+	}
+	return v, nil
+}
+
+// fleetRoutingPolicyValue validates, normalizes and encodes a fleet routing policy
+// ("" when p is nil or empty: the setting is cleared).
+func fleetRoutingPolicyValue(p *store.RoutingPolicy) (string, error) {
+	if err := store.ValidateRoutingPolicy(p); err != nil {
+		return "", errInvalidSettings{fmt.Errorf("invalid routing_policy: %w", err)}
+	}
+	norm := store.NormalizeRoutingPolicy(p)
+	if norm == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(norm)
+	if err != nil {
+		return "", fmt.Errorf("marshal routing_policy: %w", err)
+	}
+	return string(b), nil
+}
+
+// fleetRecoveryPolicyValue validates, normalizes and encodes a fleet recovery policy
+// ("" when p is nil or empty: the setting is cleared).
+func fleetRecoveryPolicyValue(p *store.RecoveryPolicy) (string, error) {
+	if err := store.ValidateRecoveryPolicy(p); err != nil {
+		return "", errInvalidSettings{fmt.Errorf("invalid recovery_policy: %w", err)}
+	}
+	norm := store.NormalizeRecoveryPolicy(p)
+	if norm == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(norm)
+	if err != nil {
+		return "", fmt.Errorf("marshal recovery_policy: %w", err)
+	}
+	return string(b), nil
+}
+
+// SetFleetDispatchUnit sets the fleet default scheduling granularity.
+func (h *Hub) SetFleetDispatchUnit(ctx context.Context, unit string) error {
+	v, err := fleetDispatchUnitValue(unit)
+	if err != nil {
+		return err
+	}
+	return h.writeFleetSetting(ctx, dispatchUnitSetting, v, "the fleet dispatch unit")
+}
+
+// SetFleetEpicAffinity turns fleet-default epic machine affinity on or off.
+func (h *Hub) SetFleetEpicAffinity(ctx context.Context, on bool) error {
+	return h.writeFleetSetting(ctx, epicAffinitySetting, strconv.FormatBool(on), "fleet epic affinity")
+}
+
+// SetFleetRoutingPolicy replaces the fleet routing policy (nil or empty clears it).
+func (h *Hub) SetFleetRoutingPolicy(ctx context.Context, p *store.RoutingPolicy) error {
+	v, err := fleetRoutingPolicyValue(p)
+	if err != nil {
+		return err
+	}
+	return h.writeFleetSetting(ctx, routingPolicySetting, v, "the fleet routing policy")
+}
+
+// SetFleetRecoveryPolicy replaces the fleet recovery policy (nil or empty clears it).
+func (h *Hub) SetFleetRecoveryPolicy(ctx context.Context, p *store.RecoveryPolicy) error {
+	v, err := fleetRecoveryPolicyValue(p)
+	if err != nil {
+		return err
+	}
+	return h.writeFleetSetting(ctx, recoveryPolicySetting, v, "the fleet recovery policy")
+}
+
+// writeFleetSetting stores one validated fleet setting, audits it by key name, records
+// it on the fleet timeline and wakes the scheduler (placement may change).
+func (h *Hub) writeFleetSetting(ctx context.Context, key, value, what string) error {
+	if err := h.store.SetSettings(ctx, map[string]string{key: value}); err != nil {
+		return err
+	}
+	recordSettingsAudit(ctx, h, map[string]string{key: value})
+	cause := causeFrom(ctx)
+	h.recordFleetEvent(ctx, store.FleetEvent{
+		Kind:     store.EventKindAction,
+		Action:   fleetSettingAction,
+		Cause:    cause,
+		Summary:  fmt.Sprintf("%s changed %s", capitalize(describeActor(cause)), what),
+		MetaJSON: auditMeta(map[string]any{"key": key}),
+	})
+	if !h.fleetPaused(ctx) {
+		h.kickScheduler()
 	}
 	return nil
 }
@@ -354,185 +426,16 @@ func validateOrchestratorConfig(c config.OrchestratorConfig) error {
 	return orchestrator.ValidateProvider(c.Provider)
 }
 
-// settingsUpdateFromMap converts the string map used by the MCP update_settings tool.
-func settingsUpdateFromMap(m map[string]string) (SettingsUpdate, error) {
-	var u SettingsUpdate
-	var unknown []string
-	str := func(v string) *string { return &v }
-	for k, raw := range m {
-		v := strings.TrimSpace(raw)
-		switch k {
-		case "llm_provider":
-			u.LLMProvider = str(v)
-		case "llm_model":
-			u.LLMModel = str(v)
-		case "llm_base_url":
-			u.LLMBaseURL = str(v)
-		case "llm_api_key":
-			u.LLMAPIKey = str(v)
-		case "clear_api_key":
-			b, err := strconv.ParseBool(v)
-			if err != nil {
-				return u, errInvalidSettings{fmt.Errorf("clear_api_key: %w", err)}
-			}
-			u.ClearAPIKey = b
-		case "default_agent":
-			u.DefaultAgent = str(v)
-		case "default_model":
-			u.DefaultModel = str(v)
-		case "default_permission_mode":
-			u.DefaultPermissionMode = str(v)
-		case "terminal_font_size":
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				return u, errInvalidSettings{fmt.Errorf("terminal_font_size: %w", err)}
-			}
-			u.TerminalFontSize = &n
-		case "chat_font_size":
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				return u, errInvalidSettings{fmt.Errorf("chat_font_size: %w", err)}
-			}
-			u.ChatFontSize = &n
-		case vetoAckSetting:
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
-			}
-			u.VetoAckMinutes = &n
-		case deviceIdleSetting:
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
-			}
-			u.DeviceIdleDays = &n
-		case deliveryModeSetting:
-			u.DefaultDeliveryMode = str(v)
-		case mergeStyleSetting:
-			u.DefaultMergeStyle = str(v)
-		case ticketLeaseTTLSetting:
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
-			}
-			u.TicketLeaseTTLSeconds = &n
-		case verifyTimeoutSetting:
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
-			}
-			u.VerifyTimeoutSeconds = &n
-		case pulseDebounceSetting:
-			n, err := strconv.Atoi(v)
-			if err != nil {
-				return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
-			}
-			u.PulseDebounceSeconds = &n
-		case autopilotGlobalSetting:
-			b, err := strconv.ParseBool(v)
-			if err != nil {
-				return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
-			}
-			u.AutopilotGlobal = &b
-		case orchestratorPolicyWritesSetting:
-			mode, err := normalizePolicyWrites(v)
-			if err != nil {
-				return u, errInvalidSettings{err}
-			}
-			u.OrchestratorPolicyWrites = str(mode)
-		case dispatchUnitSetting:
-			u.DispatchUnit = str(v)
-		case epicAffinitySetting:
-			b, err := strconv.ParseBool(v)
-			if err != nil {
-				return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
-			}
-			u.EpicAffinity = &b
-		case routingPolicySetting:
-			var rp store.RoutingPolicy
-			if v != "" {
-				if err := json.Unmarshal([]byte(v), &rp); err != nil {
-					return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
-				}
-			}
-			u.RoutingPolicy = &rp
-		case recoveryPolicySetting:
-			var rp store.RecoveryPolicy
-			if v != "" {
-				if err := json.Unmarshal([]byte(v), &rp); err != nil {
-					return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
-				}
-			}
-			u.RecoveryPolicy = &rp
-		case "notify_sound", "notify_desktop":
-			b, err := strconv.ParseBool(v)
-			if err != nil {
-				return u, errInvalidSettings{fmt.Errorf("%s: %w", k, err)}
-			}
-			if k == "notify_sound" {
-				u.NotifySound = &b
-			} else {
-				u.NotifyDesktop = &b
-			}
-		default:
-			unknown = append(unknown, k)
-		}
-	}
-	if len(unknown) > 0 {
-		sort.Strings(unknown)
-		return u, errInvalidSettings{fmt.Errorf("unknown settings keys: %s", strings.Join(unknown, ", "))}
-	}
-	return u, nil
-}
-
-// settingsToMap renders the live settings for MCP. The API key is never included.
-func settingsToMap(r settingsResponse) map[string]any {
-	return map[string]any{
-		"llm_provider":               r.LLMProvider,
-		"llm_model":                  r.LLMModel,
-		"llm_base_url":               r.LLMBaseURL,
-		"llm_api_key_set":            r.LLMAPIKeySet,
-		"default_agent":              r.DefaultAgent,
-		"default_model":              r.DefaultModel,
-		"default_permission_mode":    r.DefaultPermissionMode,
-		"terminal_font_size":         r.TerminalFontSize,
-		"chat_font_size":             r.ChatFontSize,
-		"notify_sound":               r.NotifySound,
-		"notify_desktop":             r.NotifyDesktop,
-		"veto_ack_minutes":           r.VetoAckMinutes,
-		"device_idle_days":           r.DeviceIdleDays,
-		"default_delivery_mode":      r.DefaultDeliveryMode,
-		"default_merge_style":        r.DefaultMergeStyle,
-		"ticket_lease_ttl_seconds":   r.TicketLeaseTTLSeconds,
-		"verify_timeout_seconds":     r.VerifyTimeoutSeconds,
-		"pulse_debounce_seconds":     r.PulseDebounceSeconds,
-		"autopilot_global":           r.AutopilotGlobal,
-		"dispatch_unit":              r.DispatchUnit,
-		"epic_affinity":              r.EpicAffinity,
-		"routing_policy":             r.RoutingPolicy,
-		"recovery_policy":            r.RecoveryPolicy,
-		"orchestrator_policy_writes": r.OrchestratorPolicyWrites,
-		"override_self_approve":      r.OverrideSelfApprove,
-		"orchestrator_backend":       r.OrchestratorBackend,
-		"api_key_required":           r.APIKeyRequired,
-	}
-}
-
-// serverControlPlane is the MCP backend used by the controller's /mcp endpoint. It is
-// the FleetService with settings routed through the Server, so MCP settings changes
-// are validated, take effect immediately, and honor the caller's scope.
+// serverControlPlane is the MCP backend used by the controller's /mcp endpoint and by
+// Orchestrator chats: the FleetService with MCP-initiated actions attributed to the
+// caller. Every authenticated /mcp caller gets the same tools; MCP credentials are
+// confined to /mcp (they never reach REST), and no MCP tool changes settings.
 type serverControlPlane struct {
 	*FleetService
-	srv   *Server
-	admin bool
 }
 
-func (b serverControlPlane) GetSettingsMap(ctx context.Context) (map[string]any, error) {
-	return settingsToMap(b.srv.buildSettingsResponse(ctx)), nil
-}
-
-// SteerTask, CancelTask and UpdateSettingsMap attribute MCP-initiated control
-// actions to the calling MCP credential (or "mcp" when there is none) in the audit log.
+// SteerTask and CancelTask attribute MCP-initiated control actions to the calling MCP
+// credential (or "mcp" when there is none) in the audit log.
 func (b serverControlPlane) SteerTask(ctx context.Context, taskID, inputText string, appendNewline bool) (ActionResult, error) {
 	return b.FleetService.SteerTask(withDefaultAuditActor(ctx, auditSourceMCP, auditSourceMCP), taskID, inputText, appendNewline)
 }
@@ -541,24 +444,10 @@ func (b serverControlPlane) CancelTask(ctx context.Context, taskID string) (Acti
 	return b.FleetService.CancelTask(withDefaultAuditActor(ctx, auditSourceMCP, auditSourceMCP), taskID)
 }
 
-func (b serverControlPlane) UpdateSettingsMap(ctx context.Context, updates map[string]string) (map[string]any, error) {
-	ctx = withDefaultAuditActor(ctx, auditSourceMCP, auditSourceMCP)
-	u, err := settingsUpdateFromMap(updates)
-	if err != nil {
-		return nil, err
-	}
-	if err := b.srv.applySettings(ctx, u, b.admin); err != nil {
-		return nil, err
-	}
-	return b.GetSettingsMap(ctx)
-}
-
 // writeSettingsError maps applySettings errors to HTTP statuses.
 func writeSettingsError(w http.ResponseWriter, err error) {
 	var inv errInvalidSettings
 	switch {
-	case errors.Is(err, errAdminScopeRequired):
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 	case errors.As(err, &inv):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 	default:

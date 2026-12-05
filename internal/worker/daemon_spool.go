@@ -166,7 +166,7 @@ type spoolConn struct {
 	start       uint64 // cursor at resume
 	target      uint64 // last seq at resume: the replay ends after it
 	caught      bool   // the replay reached target (worker.spool.caught_up sent)
-	resetEpoch  string // non-empty when the spool was archived and reset to a fresh epoch
+	resetEpoch  string // non-empty when the spool was reset to a fresh epoch
 	gen         uint64 // incremented on resume/reset so an in-flight writeSpool cannot clobber a reset cursor
 	resumedOnce bool
 	resumed     chan struct{}
@@ -189,7 +189,7 @@ func (c *spoolConn) resume(applied, last uint64) bool {
 	return true
 }
 
-// resumeReset starts a fresh epoch stream after archiving an orphaned spool: writeSpool
+// resumeReset starts a fresh epoch stream after a hub change deleted the old spool: writeSpool
 // sends worker.spool.caught_up{epoch: newEpoch, seq: 0} before any live records so the
 // hub adopts the new epoch and finishes waiting for the old replay. Unlike resume, it
 // resets the cursor even if the connection was previously resumed on the old epoch.
@@ -227,17 +227,17 @@ func (d *Daemon) handleSpoolMessage(sc *spoolConn, env protocol.Envelope) bool {
 			res, berr := d.spool.BindHub(p.HubID)
 			if berr != nil {
 				d.logger.Error("failed to bind outbound spool to hub", "hub_id", p.HubID, "err", berr)
-			} else if res.Archived {
+			} else if res.Reset {
 				oldHub := res.OldHubID
 				if oldHub == "" {
 					oldHub = "unknown"
 				}
-				d.logger.Warn("hub id changed; archived old spool and started a new epoch",
+				d.logger.Warn("hub id changed; deleted old spool and started a new epoch",
 					"old_hub_id", oldHub, "new_hub_id", p.HubID,
-					"archive", filepath.Base(res.ArchiveDir), "epoch", res.NewEpoch)
+					"epoch", res.NewEpoch)
 				if sc.resumeReset(res.NewEpoch) {
 					// Kick a live heartbeat in the new epoch: serveConn's initial
-					// kickHeartbeat may have landed in the archived old spool before
+					// kickHeartbeat may have landed in the deleted old spool before
 					// worker.spool.resume arrived.
 					d.kickHeartbeat()
 					d.kickSpoolStatus()

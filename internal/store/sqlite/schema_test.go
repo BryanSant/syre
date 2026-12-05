@@ -30,6 +30,17 @@ func TestSchemaIsOneFile(t *testing.T) {
 	}
 }
 
+// The checksum is taken over the embedded file's bytes, so the file must be LF on every
+// checkout (.gitattributes: *.sql text eol=lf). A CRLF copy would build a syre whose
+// checksum differs from every release's: it would refuse every database and update.
+func TestSchemaHasNoCarriageReturn(t *testing.T) {
+	if i := strings.IndexByte(schemaSQL, '\r'); i >= 0 {
+		line := strings.Count(schemaSQL[:i], "\n") + 1
+		t.Fatalf("migrations/%s has a carriage return on line %d: the schema must be LF only "+
+			"(check .gitattributes and core.autocrlf, then check the file out again)", schemaFile, line)
+	}
+}
+
 // A database made by a different build (another schema checksum, another recorded file
 // set, or no schema record) is refused and left exactly as it was.
 func TestOpenRefusesOtherSchemaUntouched(t *testing.T) {

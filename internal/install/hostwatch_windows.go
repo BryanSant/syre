@@ -4,6 +4,7 @@ package install
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,16 +12,22 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// StopWithHeadlessHost returns a context that is canceled when the `conhost --headless`
-// hosting this process exits. The logon task runs syred under such a conhost; when
-// Task Scheduler ends the task (uninstall, reinstall, `schtasks /End`) it terminates the
-// conhost only, and syred would otherwise keep running with no console. Watching the
-// parent turns that into a clean shutdown (sessions stopped, wake lock released).
+// ErrHeadlessHostEnded is the cause (context.Cause) of a StopWithHeadlessHost context
+// canceled because the conhost exited.
+var ErrHeadlessHostEnded = errors.New("its hidden console host (conhost) ended: the scheduled task was ended (schtasks /End, a reinstall or an uninstall)")
+
+// StopWithHeadlessHost returns a context that is canceled, with cause
+// ErrHeadlessHostEnded, when the `conhost --headless` hosting this process exits. The
+// logon task runs syred under such a conhost; when Task Scheduler ends the task
+// (uninstall, reinstall, `schtasks /End`) it terminates the conhost only, and syred
+// would otherwise keep running with no console. Watching the parent turns that into a
+// clean shutdown (sessions stopped, wake lock released).
 //
 // It does nothing unless the parent process is conhost.exe, so syred started from a
 // terminal or shell is unaffected.
 func StopWithHeadlessHost(ctx context.Context) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancelCause := context.WithCancelCause(ctx)
+	cancel := func() { cancelCause(nil) }
 	ppid := os.Getppid()
 	if ppid <= 0 {
 		return ctx, cancel
@@ -37,7 +44,7 @@ func StopWithHeadlessHost(ctx context.Context) (context.Context, context.CancelF
 	go func() {
 		_, _ = windows.WaitForSingleObject(h, windows.INFINITE)
 		_ = windows.CloseHandle(h)
-		cancel()
+		cancelCause(ErrHeadlessHostEnded)
 	}()
 	return ctx, cancel
 }

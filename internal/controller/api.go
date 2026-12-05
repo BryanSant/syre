@@ -177,7 +177,7 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 	}
 	hub.restarts = newRestartTracker()
 	hub.version = version
-	hub.chatFleetBackend = serverControlPlane{FleetService: svc, srv: s, admin: false}
+	hub.chatFleetBackend = serverControlPlane{FleetService: svc}
 	hub.chatMCP = s.serveRelayedChatMCP
 	// Delivery modes (SYR-H50YW) open and merge PRs/MRs through the forge adapters (SYR-QHGWZ).
 	hub.SetForge(s.forges.resolver)
@@ -457,33 +457,27 @@ func (s *Server) registerRoutes() {
 
 	// Streamable HTTP / SSE MCP endpoint
 	if s.cfg.EnableMCPHTTP {
-		// Two MCP servers with separate session spaces: one for admin-scoped callers
-		// (recovery key, CLI/browser device credentials, --no-auth) and one for
-		// MCP-only device credentials, which may not redirect or replace the LLM API key.
-		adminSrv := NewMCPServer(serverControlPlane{FleetService: s.service, srv: s, admin: true}, s.version, s.orch)
-		scopedSrv := NewMCPServer(serverControlPlane{FleetService: s.service, srv: s, admin: false}, s.version, s.orch)
-		s.mcpServers = append(s.mcpServers, adminSrv, scopedSrv)
-		adminMCP := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return adminSrv }, nil)
-		scopedMCP := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return scopedSrv }, nil)
+		// One MCP server for every authenticated caller (recovery key, any device
+		// credential, --no-auth): all of them get the same tools. MCP-kind device
+		// credentials differ only in being refused everywhere but /mcp and /mcp/tickets.
+		mcpSrv := NewMCPServer(serverControlPlane{FleetService: s.service}, s.version, s.orch)
+		s.mcpServers = append(s.mcpServers, mcpSrv)
+		mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return mcpSrv }, nil)
 		s.mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id, ok, admin := s.auth.MCPScope(r)
+			id, ok := s.auth.AuthenticateMCP(r)
 			if !ok {
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 				return
 			}
 			r = r.WithContext(withAuditActor(withIdentity(r.Context(), id), id.User, auditSourceMCP))
-			if admin {
-				adminMCP.ServeHTTP(w, r)
-				return
-			}
-			scopedMCP.ServeHTTP(w, r)
+			mcpHandler.ServeHTTP(w, r)
 		}))
 
 		// Universal ticket-bus + ephemeral signal MCP endpoint for external and standalone agents.
 		ticketMCPHandler, ticketMCPSrv := s.hub.TicketMCPHTTPHandler(s.version, TicketMCPOptions{IncludeSignals: true})
 		s.mcpServers = append(s.mcpServers, ticketMCPSrv)
 		s.mux.Handle("/mcp/tickets", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id, ok, _ := s.auth.MCPScope(r)
+			id, ok := s.auth.AuthenticateMCP(r)
 			if !ok {
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 				return
@@ -1024,9 +1018,8 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	// REST callers hold a full-access credential (a browser/CLI device, the recovery
-	// key, or a trusted Tailscale identity; MCP-only credentials never get here).
-	if err := s.applySettings(r.Context(), body, true); err != nil {
+	// MCP-kind credentials never get here (requireBrowserAuth refuses them).
+	if err := s.applySettings(r.Context(), body); err != nil {
 		writeSettingsError(w, err)
 		return
 	}

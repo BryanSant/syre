@@ -239,12 +239,12 @@ func TestScrollbackRotatesAndRedraws(t *testing.T) {
 	}
 }
 
-// Deterministic (no timing) test for hub-id mismatch archive + cursor reset:
+// Deterministic (no timing) test for hub-id mismatch spool reset + cursor reset:
 //  1. Even if a connection's spoolConn already holds a stale high cursor from an old epoch
-//     (or an in-flight writeSpool was reading at a high seq), archiving via BindHub resets
+//     (or an in-flight writeSpool was reading at a high seq), the reset via BindHub resets
 //     the cursor to 1, kicks a live heartbeat in the new epoch, emits caught_up with the
 //     new epoch, and streams live records starting at seq 1.
-func TestSpoolConnResetAfterArchiveResetsStaleCursorAndKicksHeartbeat(t *testing.T) {
+func TestSpoolConnResetAfterHubChangeResetsStaleCursorAndKicksHeartbeat(t *testing.T) {
 	parent := t.TempDir()
 	dir := filepath.Join(parent, "w-reset")
 	sp, err := spool.Open(spool.Options{Dir: dir, SyncEvery: -1})
@@ -309,7 +309,7 @@ func TestSpoolConnResetAfterArchiveResetsStaleCursorAndKicksHeartbeat(t *testing
 	}
 	newEpoch := sp.Epoch()
 	if newEpoch == "" || newEpoch == oldEpoch {
-		t.Fatalf("epoch did not change after archive: %q", newEpoch)
+		t.Fatalf("epoch did not change after reset: %q", newEpoch)
 	}
 
 	// The cursor must be reset to 1 (not stuck at highSeq+1) and hbKick must be signaled.
@@ -320,7 +320,7 @@ func TestSpoolConnResetAfterArchiveResetsStaleCursorAndKicksHeartbeat(t *testing
 	select {
 	case <-d.hbKick:
 	default:
-		t.Fatal("expected hbKick to be signaled after spool archive so the new hub gets a live heartbeat")
+		t.Fatal("expected hbKick to be signaled after spool reset so the new hub gets a live heartbeat")
 	}
 
 	// First writeSpool emits worker.spool.caught_up with the new epoch and seq 0.

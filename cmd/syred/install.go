@@ -226,7 +226,7 @@ named instance, or --worker to remove whatever is installed for that syred ident
 grant).
 
 Shared files (the agent hooks ` + "`syred install-hooks`" + ` added,
-~/.syre/hook-events.jsonl, orphaned spool archives, the syred binary if syred
+~/.syre/hook-events.jsonl, the syred binary if syred
 installed it, and empty syre directories) are removed only when no other syred
 identity remains on this account (hosts sharing a home directory, such as a container and
 its host, share them); pass --keep-hooks to keep the agent hooks regardless. The rest of
@@ -619,7 +619,7 @@ const logRotateSize = 10 << 20
 
 // openLogFile opens --log-file for appending (a detached daemon under Task Scheduler or
 // the SCM has no usable stderr), keeping one previous generation once it exceeds 10 MiB.
-func openLogFile(path string) (io.WriteCloser, error) {
+func openLogFile(path string) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}

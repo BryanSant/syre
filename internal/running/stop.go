@@ -233,10 +233,14 @@ func StopRequestPath(e Entry) string {
 	return strings.TrimSuffix(e.Path, ".json") + ".stop"
 }
 
-// StopRequested returns a context that is canceled when a stop request for this
-// process appears in home (StopRequestPath), checked every poll.
+// ErrStopRequested is the cause (context.Cause) of a StopRequested context canceled by
+// a stop request.
+var ErrStopRequested = errors.New("a stop was requested (`syred stop` or `syre stop`)")
+
+// StopRequested returns a context that is canceled, with cause ErrStopRequested, when a
+// stop request for this process appears in home (StopRequestPath), checked every poll.
 func StopRequested(ctx context.Context, home, kind string, poll time.Duration) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancelCause(ctx)
 	path := StopRequestPath(Entry{Path: recordPath(home, kind, os.Getpid())})
 	go func() {
 		t := time.NewTicker(poll)
@@ -248,13 +252,13 @@ func StopRequested(ctx context.Context, home, kind string, poll time.Duration) (
 			case <-t.C:
 				if _, err := os.Stat(path); err == nil {
 					_ = os.Remove(path)
-					cancel()
+					cancel(ErrStopRequested)
 					return
 				}
 			}
 		}
 	}()
-	return ctx, cancel
+	return ctx, func() { cancel(nil) }
 }
 
 // Restart starts the services of kind in home that a stop left stopped (the stop

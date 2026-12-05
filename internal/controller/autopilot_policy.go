@@ -2,11 +2,9 @@ package controller
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/BryanSant/syre/internal/ids"
@@ -186,49 +184,30 @@ func (s *Server) handlePutAutopilotPolicy(w http.ResponseWriter, r *http.Request
 	}
 
 	if !projectScoped {
-		updates := map[string]string{}
+		// Fleet settings go through their Hub writers (settings.go), the same ones
+		// PUT /api/settings uses.
+		var writes []func() error
 		if body.DispatchUnit != nil {
-			updates[dispatchUnitSetting] = store.NormalizeDispatchUnit(*body.DispatchUnit)
+			writes = append(writes, func() error { return s.hub.SetFleetDispatchUnit(ctx, *body.DispatchUnit) })
 		}
 		if body.EpicAffinity != nil {
-			updates[epicAffinitySetting] = strconv.FormatBool(*body.EpicAffinity)
+			writes = append(writes, func() error { return s.hub.SetFleetEpicAffinity(ctx, *body.EpicAffinity) })
 		}
 		if body.ClearRoutingPolicy {
-			updates[routingPolicySetting] = ""
+			writes = append(writes, func() error { return s.hub.SetFleetRoutingPolicy(ctx, nil) })
 		} else if body.RoutingPolicy != nil {
-			norm := store.NormalizeRoutingPolicy(body.RoutingPolicy)
-			if norm == nil {
-				updates[routingPolicySetting] = ""
-			} else {
-				b, err := json.Marshal(norm)
-				if err != nil {
-					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-					return
-				}
-				updates[routingPolicySetting] = string(b)
-			}
+			writes = append(writes, func() error { return s.hub.SetFleetRoutingPolicy(ctx, body.RoutingPolicy) })
 		}
 		if body.ClearRecoveryPolicy {
-			updates[recoveryPolicySetting] = ""
+			writes = append(writes, func() error { return s.hub.SetFleetRecoveryPolicy(ctx, nil) })
 		} else if body.RecoveryPolicy != nil {
-			norm := store.NormalizeRecoveryPolicy(body.RecoveryPolicy)
-			if norm == nil {
-				updates[recoveryPolicySetting] = ""
-			} else {
-				b, err := json.Marshal(norm)
-				if err != nil {
-					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-					return
-				}
-				updates[recoveryPolicySetting] = string(b)
-			}
+			writes = append(writes, func() error { return s.hub.SetFleetRecoveryPolicy(ctx, body.RecoveryPolicy) })
 		}
-		if len(updates) > 0 {
-			if err := s.store.SetSettings(ctx, updates); err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		for _, write := range writes {
+			if err := write(); err != nil {
+				writeSettingsError(w, err)
 				return
 			}
-			recordSettingsAudit(ctx, s.hub, updates)
 		}
 		if body.QuestionSettings != nil {
 			if _, err := s.hub.saveQuestionSettings(ctx, *body.QuestionSettings); err != nil {

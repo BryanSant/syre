@@ -322,7 +322,7 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 	}
 
 	// MCP tool: autopilot(project, action: pause|play|status) attributed to orchestrator.
-	mcpSrv := NewMCPServer(serverControlPlane{FleetService: srv.Service(), srv: srv, admin: false}, "test")
+	mcpSrv := NewMCPServer(serverControlPlane{FleetService: srv.Service()}, "test")
 	cTrans, sTrans := mcp.NewInMemoryTransports()
 	srvSess, err := mcpSrv.Connect(ctx, sTrans, nil)
 	if err != nil {

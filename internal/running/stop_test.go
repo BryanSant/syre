@@ -2,6 +2,7 @@ package running
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -242,6 +243,18 @@ func TestStopRequested(t *testing.T) {
 	case <-ctx.Done():
 	case <-time.After(5 * time.Second):
 		t.Fatal("the stop request was not noticed")
+	}
+	// The daemon logs why it stops.
+	if cause := context.Cause(ctx); !errors.Is(cause, ErrStopRequested) {
+		t.Fatalf("cause = %v", cause)
+	}
+}
+
+func TestStopRequestedCancelHasNoStopCause(t *testing.T) {
+	ctx, cancel := StopRequested(context.Background(), t.TempDir(), KindSyred, time.Hour)
+	cancel()
+	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) || errors.Is(cause, ErrStopRequested) {
+		t.Fatalf("cause = %v", cause)
 	}
 }
 

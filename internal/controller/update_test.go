@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -94,6 +96,63 @@ func TestSchemaChangeErr(t *testing.T) {
 	}
 	if err := schemaChangeErr("0.7.0", "/h/.syre", "abc", "", errors.New("unknown command")); err == nil {
 		t.Fatal("an unreadable schema was accepted")
+	}
+}
+
+// A release with another database schema is found once: later checks, automatic or
+// asked for, neither stage nor test it again and keep one stable status (available, but
+// needs a fresh Syre home). A newer release is evaluated as usual.
+func TestUpdateSchemaChangeIsRememberedPerVersion(t *testing.T) {
+	site := updateSite(t)
+	files := map[string][]byte{"syre": []byte("new hub"), "syred": []byte("new daemon")}
+	if err := site.Publish("0.6.0", []release.Platform{hubPlatform}, files, true); err != nil {
+		t.Fatal(err)
+	}
+	th := updateHub(t, site, "0.5.0")
+	u := th.h.updates
+	u.host.Home = "/h/.syre"
+	var tried []string
+	u.applyHub = func(_ context.Context, s *stagedRelease) error {
+		tried = append(tried, s.version)
+		return schemaChangeErr(s.version, "/h/.syre", "abc", "def", nil)
+	}
+	ctx := context.Background()
+	wantStable := func(when string) {
+		t.Helper()
+		st := u.Status(ctx)
+		if st.Phase != UpdatePhaseUnsupported || st.Error != "" || !st.Available || st.Latest != "0.6.0" ||
+			!strings.HasPrefix(st.Detail, "It uses a different database schema") ||
+			!strings.Contains(st.Detail, "delete your Syre home (/h/.syre) and re-run `syre setup`") {
+			t.Fatalf("%s: status %+v", when, st)
+		}
+	}
+
+	u.check(ctx, false)
+	if len(tried) != 1 {
+		t.Fatalf("first check tried %v", tried)
+	}
+	wantStable("first check")
+	staged := filepath.Join(u.host.DataDir, "updates")
+	if err := os.RemoveAll(staged); err != nil {
+		t.Fatal(err)
+	}
+
+	u.check(ctx, false) // the periodic check
+	u.check(ctx, true)  // Check again / Update now
+	if len(tried) != 1 {
+		t.Fatalf("0.6.0 was tested again: %v", tried)
+	}
+	if _, err := os.Stat(staged); !os.IsNotExist(err) {
+		t.Fatalf("0.6.0 was staged again: %v", err)
+	}
+	wantStable("later checks")
+
+	if err := site.Publish("0.7.0", []release.Platform{hubPlatform}, files, true); err != nil {
+		t.Fatal(err)
+	}
+	u.check(ctx, false)
+	if len(tried) != 2 || tried[1] != "0.7.0" {
+		t.Fatalf("0.7.0 not evaluated: %v", tried)
 	}
 }
 

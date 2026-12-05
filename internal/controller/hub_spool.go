@@ -180,8 +180,8 @@ func spoolPersistNow(msgType string) bool {
 }
 
 // onSpoolCaughtUp ends the replay: records up to Seq the daemon did not send were
-// superseded or compacted, so they count as applied. If the daemon archived an orphaned
-// spool and switched to a fresh epoch for this hub, the hub adopts that epoch here.
+// superseded or compacted, so they count as applied. If the daemon deleted a spool bound
+// to another hub and switched to a fresh epoch for this hub, the hub adopts that epoch here.
 func (h *Hub) onSpoolCaughtUp(ctx context.Context, wc *workerConn, env protocol.Envelope) {
 	p, err := protocol.DecodePayload[protocol.SpoolAck](env)
 	if err != nil || wc.spool == nil {

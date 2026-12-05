@@ -298,7 +298,7 @@ func TestPulseDebounceSetting(t *testing.T) {
 		t.Fatalf("default pulseDebounce = %v, want 20s", got)
 	}
 	sec := 45
-	if err := cs.srv.applySettings(ctx, SettingsUpdate{PulseDebounceSeconds: &sec}, true); err != nil {
+	if err := cs.srv.applySettings(ctx, SettingsUpdate{PulseDebounceSeconds: &sec}); err != nil {
 		t.Fatalf("applySettings pulse_debounce_seconds: %v", err)
 	}
 	if got := cs.h.pulseDebounce(ctx); got != 45*time.Second {

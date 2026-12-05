@@ -10,11 +10,11 @@ func TestEmptyTokensFailClosed(t *testing.T) {
 	m := NewManager(Options{})
 
 	mcpReq := httptest.NewRequest(http.MethodPost, "/mcp", nil)
-	if _, ok, _ := m.MCPScope(mcpReq); ok {
+	if _, ok := m.AuthenticateMCP(mcpReq); ok {
 		t.Fatal("no credentials must deny MCP without --no-auth")
 	}
 	mcpReq.Header.Set("Authorization", "Bearer anything")
-	if _, ok, _ := m.MCPScope(mcpReq); ok {
+	if _, ok := m.AuthenticateMCP(mcpReq); ok {
 		t.Fatal("arbitrary bearer must not pass with no credentials configured")
 	}
 
@@ -35,8 +35,8 @@ func TestNoAuthAllowsEverything(t *testing.T) {
 	if !m.CheckRecoveryKey("") {
 		t.Fatal("--no-auth must allow")
 	}
-	if _, ok, admin := m.MCPScope(r); !ok || !admin {
-		t.Fatal("--no-auth MCP callers hold admin scope")
+	if _, ok := m.AuthenticateMCP(r); !ok {
+		t.Fatal("--no-auth must allow MCP callers")
 	}
 	if m.AuthRequired() {
 		t.Fatal("--no-auth must not require auth")

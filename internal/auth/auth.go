@@ -219,26 +219,21 @@ func (m *Manager) AuthenticateBrowser(r *http.Request) (string, bool) {
 	return id.User, ok
 }
 
-// MCPScope authenticates a /mcp request (Bearer only) and reports whether the caller
-// holds the admin scope. An MCP-kind device credential is authenticated but not admin
-// (it may not redirect or replace the LLM API key); the recovery key, other device
-// credentials and --no-auth are admin.
-func (m *Manager) MCPScope(r *http.Request) (id Identity, ok, admin bool) {
+// AuthenticateMCP authenticates a /mcp request (Bearer only; cookies never authenticate
+// /mcp). The recovery key, every device credential kind and --no-auth are accepted, and
+// all of them get the same MCP tools.
+func (m *Manager) AuthenticateMCP(r *http.Request) (Identity, bool) {
 	if m.noAuth {
-		return Identity{User: "local", Method: MethodNone}, true, true
+		return Identity{User: "local", Method: MethodNone}, true
 	}
 	tok := extractBearer(r)
 	if tok == "" {
-		return Identity{}, false, false
+		return Identity{}, false
 	}
 	if m.CheckRecoveryKey(tok) {
-		return Identity{User: "recovery key", Method: MethodRecovery}, true, true
+		return Identity{User: "recovery key", Method: MethodRecovery}, true
 	}
-	id, ok = m.authenticateDevice(r, tok)
-	if !ok {
-		return Identity{}, false, false
-	}
-	return id, true, id.Device.Kind != "mcp"
+	return m.authenticateDevice(r, tok)
 }
 
 func secureRequest(r *http.Request) bool {

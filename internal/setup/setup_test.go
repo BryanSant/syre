@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/tray"
 )
 
@@ -85,12 +86,19 @@ type fakeSyred struct {
 	installed, current bool
 	installs, unregs   int
 	purged             bool
+	// hubInstalling: the hub's background `syred install` has not finished; overlaps
+	// counts installs run while it had not (they end the daemon the hub starts).
+	hubInstalling bool
+	overlaps      int
 }
 
 func (f *fakeSyred) Status(context.Context) (SyredStatus, error) {
-	return SyredStatus{DefinitionPath: "syred.service", Installed: f.installed, Current: f.current, Running: f.installed}, nil
+	return SyredStatus{DefinitionPath: "syred.service", Installed: f.installed, Current: f.current, Running: f.installed, LogPath: "/logs/syred.log"}, nil
 }
 func (f *fakeSyred) Install(context.Context) error {
+	if f.hubInstalling {
+		f.overlaps++
+	}
 	f.installs++
 	f.installed, f.current = true, true
 	return nil
@@ -114,6 +122,10 @@ type fakeHub struct {
 	registered   bool
 	adds         int
 	syred        *fakeSyred
+	// attached: a syred runs already, so adding the machine only attaches to it.
+	attached bool
+	// offline: syred never connects.
+	offline bool
 }
 
 func (f *fakeHub) Healthy(context.Context) bool { return f.healthy }
@@ -127,13 +139,25 @@ func (f *fakeHub) LocalMachine(context.Context) (bool, error) {
 	}
 	return f.registered, nil
 }
-func (f *fakeHub) LocalMachineOnline(context.Context) bool {
-	return f.healthy && f.registered && f.syred.installed
+func (f *fakeHub) LocalMachineOnline(ctx context.Context) bool {
+	if f.syred.hubInstalling {
+		// The hub's background `syred install` finishes.
+		f.syred.hubInstalling = false
+		_ = f.syred.Install(ctx)
+	}
+	return f.healthy && f.registered && f.syred.installed && !f.offline
 }
-func (f *fakeHub) AddLocalMachine(ctx context.Context) error {
+
+// AddLocalMachine answers like the hub: it attaches to a running syred, or starts one
+// with `syred install` in the background (done by the next LocalMachineOnline).
+func (f *fakeHub) AddLocalMachine(context.Context) (bool, error) {
 	f.adds++
 	f.registered = true
-	return f.syred.Install(ctx) // the hub runs `syred install`
+	if f.attached {
+		return false, nil
+	}
+	f.syred.hubInstalling = true
+	return true, nil
 }
 
 type fakeRegistry struct {
@@ -496,6 +520,84 @@ func TestSetupWaitsUntilTheHubAcceptsTheCLI(t *testing.T) {
 	f.run(t)
 	if f.hub.unauthorized != 0 || f.hub.adds != 1 || !f.syred.installed {
 		t.Fatalf("unauthorized=%d adds=%d syred=%v", f.hub.unauthorized, f.hub.adds, f.syred.installed)
+	}
+}
+
+// A hub that refuses its database (made by a different Syre build) never answers: setup
+// says why at once instead of waiting out the hub and reporting a timeout. A refusal
+// from before this run is not taken for this run's hub.
+func TestSetupSaysWhyTheHubRefusedToStart(t *testing.T) {
+	f := newFixture(t, "linux")
+	f.s.HubWait = time.Hour // never reached: the refusal ends the wait
+	reason := "/h/.syre/syre.db: this database was made by a different Syre build; delete your Syre home and re-run `syre setup`"
+	if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, "stale"); err != nil {
+		t.Fatal(err)
+	}
+	marked := false
+	f.s.Sleep = func(time.Duration) {
+		if !marked { // the service's hub starts and refuses
+			marked = true
+			if err := running.MarkRefused(f.s.Layout.ConfigDir, running.KindHub, reason); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// The stale refusal predates the run: give the clock a tick so they differ.
+	time.Sleep(10 * time.Millisecond)
+	err := f.s.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "the hub refused to start: "+reason) {
+		t.Fatalf("setup: %v\n%s", err, f.out)
+	}
+}
+
+func TestSetupLeavesTheHubsSyredInstallAlone(t *testing.T) {
+	// A new hub (empty home) on a machine whose syred task is still registered from an
+	// earlier install: the hub's background `syred install` restarts syred on the new
+	// binaries. A second install from setup alongside it ended the daemon the hub had
+	// just started while that one still held the socket, so both exited and the machine
+	// stayed offline until the task's every-minute keep-alive.
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			f := newFixture(t, goos)
+			f.syred.installed, f.syred.current = true, true
+			out := f.run(t)
+			contains(t, out, "restart on the new binaries")
+			if f.syred.overlaps != 0 {
+				t.Fatalf("setup ran `syred install` while the hub's was running (%d)\n%s", f.syred.overlaps, out)
+			}
+			if f.hub.adds != 1 || f.syred.installs != 1 || !f.hub.LocalMachineOnline(context.Background()) {
+				t.Fatalf("adds=%d installs=%d online=%v\n%s", f.hub.adds, f.syred.installs, f.hub.LocalMachineOnline(context.Background()), out)
+			}
+		})
+	}
+}
+
+func TestSetupRestartsASyredTheHubOnlyAttached(t *testing.T) {
+	// The hub attached to a syred that already ran (the old binaries): setup restarts it.
+	f := newFixture(t, "windows")
+	f.syred.installed, f.syred.current = true, true
+	f.hub.attached = true
+	out := f.run(t)
+	if f.hub.adds != 1 || f.syred.installs != 1 || f.syred.overlaps != 0 {
+		t.Fatalf("adds=%d installs=%d overlaps=%d\n%s", f.hub.adds, f.syred.installs, f.syred.overlaps, out)
+	}
+}
+
+func TestSetupFailsWhenSyredDoesNotConnect(t *testing.T) {
+	f := newFixture(t, "windows")
+	f.hub.offline = true
+	f.out.Reset()
+	err := f.s.Run(context.Background())
+	if err == nil {
+		t.Fatalf("setup succeeded with this machine offline:\n%s", f.out)
+	}
+	for _, want := range []string{"did not connect to the hub within", "/logs/syred.log", "`syre status`", "every minute", "`syre setup` again"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q: %v", want, err)
+		}
+	}
+	if strings.Contains(f.out.String(), "Syre is set up.") {
+		t.Errorf("reported success:\n%s", f.out)
 	}
 }
 

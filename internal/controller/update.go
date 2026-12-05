@@ -211,6 +211,11 @@ type updateMgr struct {
 	// lastBroadcast throttles progress broadcasts; rev numbers the statuses.
 	lastBroadcast time.Time
 	rev           uint64
+	// freshVersion is a release found to use another database schema, and freshDetail
+	// what the update status says about it. Both checksums are fixed for this process's
+	// lifetime, so the answer cannot change: no check stages or tests it again.
+	freshVersion string
+	freshDetail  string
 }
 
 func newUpdateMgr(h *Hub) *updateMgr {
@@ -471,6 +476,14 @@ func (u *updateMgr) check(ctx context.Context, manual bool) {
 		u.setPhase(UpdatePhaseUnsupported, why, "")
 		return
 	}
+	u.mu.Lock()
+	freshVersion, freshDetail := u.freshVersion, u.freshDetail
+	u.mu.Unlock()
+	if freshVersion == p.Version {
+		// Already found to need a fresh Syre home: say so again, without staging it.
+		u.setPhase(UpdatePhaseUnsupported, freshDetail, "")
+		return
+	}
 	if !manual && saved[updateSkipSetting] == p.Version {
 		u.setPhase(UpdatePhaseFailed, "", "Syre "+p.Version+" did not start on the hub before and was rolled back. Use Update now to try again.")
 		return
@@ -505,8 +518,27 @@ func (u *updateMgr) applyRelease(ctx context.Context, version string) {
 		apply = u.applyHubBinary
 	}
 	if err := apply(ctx, s); err != nil {
+		if u.needsFreshHome(version, err) {
+			return
+		}
 		u.setPhase(UpdatePhaseFailed, "", "Could not install Syre "+version+": "+err.Error())
 	}
+}
+
+// needsFreshHome reports whether err says version uses another database schema. If so,
+// it remembers the version (later checks do not stage it again) and shows it as
+// available but not installable here.
+func (u *updateMgr) needsFreshHome(version string, err error) bool {
+	var sc *schemaChangeError
+	if !errors.As(err, &sc) {
+		return false
+	}
+	u.h.logger.Warn("not installing Syre "+version+": it needs a fresh Syre home", "reason", sc.Error())
+	u.mu.Lock()
+	u.freshVersion, u.freshDetail = version, sc.detail()
+	u.mu.Unlock()
+	u.setPhase(UpdatePhaseUnsupported, sc.detail(), "")
+	return true
 }
 
 // machinePlatforms returns every machine's platform, to stage its syred archive for.
@@ -720,8 +752,39 @@ func schemaChangeErr(version, home, have, got string, err error) error {
 	if home == "" {
 		home = "~/.syre"
 	}
-	return fmt.Errorf("Syre %s uses a different database schema and cannot open this hub's database; "+
-		"to move to it, install Syre %s, delete your Syre home (%s) and re-run `syre setup`", version, version, home)
+	return &schemaChangeError{version: version, home: home}
+}
+
+// schemaChangeError: release version uses another database schema than the hub, whose
+// Syre home is home.
+type schemaChangeError struct {
+	version, home string
+	// manager: a package manager that has already put the release in place (its next
+	// start refuses this hub's database).
+	manager string
+}
+
+func (e *schemaChangeError) Error() string {
+	return fmt.Sprintf("the database schema of Syre %s differs from this hub's, so it cannot open this hub's database; %s",
+		e.version, e.remedy())
+}
+
+// detail is what the update dialog shows under "Syre <version> is available.".
+func (e *schemaChangeError) detail() string {
+	why := "It uses a different database schema and cannot open this hub's database, so it is not installed automatically. "
+	if e.manager != "" {
+		why = "It uses a different database schema and cannot open this hub's database. " + e.manager +
+			" has installed it, so the hub refuses its database the next time it starts. "
+	}
+	r := e.remedy()
+	return why + strings.ToUpper(r[:1]) + r[1:] + "."
+}
+
+func (e *schemaChangeError) remedy() string {
+	if e.manager != "" {
+		return fmt.Sprintf("to move to it, delete your Syre home (%s) and re-run `syre setup`", e.home)
+	}
+	return fmt.Sprintf("to move to it, install Syre %s, delete your Syre home (%s) and re-run `syre setup`", e.version, e.home)
 }
 
 // SetupPendingFile is the marker an update leaves for the new hub: run `syre setup
@@ -748,7 +811,12 @@ func (u *updateMgr) applyPackage(ctx context.Context, version string, pkg selfup
 		return
 	}
 	if err := u.sameSchema(ctx, pkg.Syre, version); err != nil {
-		u.setPhase(UpdatePhaseFailed, "", err.Error())
+		if sc := (*schemaChangeError)(nil); errors.As(err, &sc) {
+			sc.manager = pkg.Manager
+		}
+		if !u.needsFreshHome(version, err) {
+			u.setPhase(UpdatePhaseFailed, "", "Could not install Syre "+version+": "+err.Error())
+		}
 		return
 	}
 	u.mu.Lock()

@@ -41,8 +41,9 @@ to sign in again; one left unused that long is signed out.
   the Syre home (`~/.syre/credentials.json`). `syre
   logout` revokes it. `--token` / `SYRE_TOKEN` and `--url` / `SYRE_URL` override.
 - **MCP clients.** **Settings → Devices → Connect an MCP client** creates a credential that
-  only works on `/mcp` (it cannot change where the LLM API key goes) and shows a ready-to-run
-  `claude mcp add --transport http …` command and a JSON snippet for other clients.
+  only works on `/mcp` (it cannot reach the REST API, so it cannot change settings) and
+  shows a ready-to-run `claude mcp add --transport http …` command and a JSON snippet for
+  other clients.
 - **Recovery key.** For emergencies and automation the hub keeps a recovery key in
   `syre-tokens.json` next to the database (mode 0600, `--tokens-file` to move it). It is
   never printed. It works as `Authorization: Bearer <key>` and on the login page under

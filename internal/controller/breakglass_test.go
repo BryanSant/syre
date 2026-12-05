@@ -50,13 +50,9 @@ func TestPolicyOverrideNeedsApprovalAndExpires(t *testing.T) {
 	if got := fw.drain(protocol.MsgTaskStart, 300*time.Millisecond); len(got) != 0 {
 		t.Fatal("dispatched before the user approved the override")
 	}
-	// The orchestrator cannot decide it, nor turn on its own approvals over MCP.
+	// The orchestrator cannot decide it.
 	if _, err := cs.h.decideOverride(orchestratorCtx("c-orchestrator"), o.ID, true, ""); err == nil {
 		t.Fatal("the orchestrator approved its own override")
-	}
-	mcpBackend := serverControlPlane{FleetService: cs.svc, srv: cs.srv, admin: true}
-	if _, err := mcpBackend.UpdateSettingsMap(ctx, map[string]string{overrideSelfApproveSetting: "true"}); err == nil {
-		t.Fatal("override_self_approve was set over MCP")
 	}
 	if cs.h.overrideSelfApprove(ctx) {
 		t.Fatal("self-approval on")

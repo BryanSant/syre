@@ -24,9 +24,9 @@ type SystemSyred struct {
 func (s SystemSyred) Status(ctx context.Context) (SyredStatus, error) {
 	st, err := s.Installer.Status(ctx, "")
 	if err != nil {
-		return SyredStatus{DefinitionPath: st.DefinitionPath}, err
+		return SyredStatus{DefinitionPath: st.DefinitionPath, LogPath: st.LogPath}, err
 	}
-	out := SyredStatus{DefinitionPath: st.DefinitionPath, Installed: st.Installed, Running: st.Running, Detail: st.Detail}
+	out := SyredStatus{DefinitionPath: st.DefinitionPath, Installed: st.Installed, Running: st.Running, Detail: st.Detail, LogPath: st.LogPath}
 	if !st.Installed {
 		return out, nil
 	}

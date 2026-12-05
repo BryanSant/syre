@@ -470,19 +470,14 @@ func TestSpoolDoesNotReplayAcrossHubs(t *testing.T) {
 		}
 	}
 
-	// The old spool was archived and the active spool is bound to hub B.
+	// The old spool was deleted (nothing is kept beside the active spool), and the
+	// active spool is bound to hub B.
 	entries, err := os.ReadDir(filepath.Join(stateDir, "spool"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	foundArchive := false
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), "spool-orphaned-"+hubIDA+"-") {
-			foundArchive = true
-		}
-	}
-	if !foundArchive {
-		t.Fatalf("expected spool-orphaned-%s-* archive in %s, entries: %v", hubIDA, filepath.Join(stateDir, "spool"), entries)
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(spoolPath) {
+		t.Fatalf("expected only the active spool in %s, entries: %v", filepath.Join(stateDir, "spool"), entries)
 	}
 	rawMeta, err := os.ReadFile(filepath.Join(spoolPath, "spool.json"))
 	if err != nil || !strings.Contains(string(rawMeta), hubIDB) {

@@ -117,6 +117,8 @@ type SyredStatus struct {
 	Current bool
 	Running bool
 	Detail  string
+	// LogPath is the daemon's log file ("" when unknown).
+	LogPath string
 }
 
 // Syred manages this machine's syred service (`syred install`).
@@ -135,8 +137,11 @@ type Hub interface {
 	Healthy(ctx context.Context) bool
 	// LocalMachine reports whether the hub starts this machine's syred (launch local).
 	LocalMachine(ctx context.Context) (bool, error)
-	// AddLocalMachine adds this machine (the hub runs `syred install` for it).
-	AddLocalMachine(ctx context.Context) error
+	// AddLocalMachine adds this machine. It reports whether the hub is starting its
+	// syred: then the hub runs `syred install` in the background, and nothing else may
+	// install or restart syred until it is done. False: the hub attached to a syred that
+	// already runs.
+	AddLocalMachine(ctx context.Context) (hubStarts bool, err error)
 	// LocalMachineOnline reports whether this machine's syred is connected to the hub.
 	LocalMachineOnline(ctx context.Context) bool
 }
@@ -185,6 +190,8 @@ type Setup struct {
 	changed map[string]bool
 	// port is the hub's port, decided once per run (hubPort).
 	port *HubPort
+	// started is when this run began: a hub refusal recorded since is this run's hub's.
+	started time.Time
 }
 
 // step manages one thing.
@@ -569,33 +576,39 @@ func (s *Setup) machineStep() *step {
 			if err != nil {
 				return err
 			}
-			before, err := s.Syred.Status(ctx)
-			if err != nil {
-				return err
-			}
+			hubStarts := false
 			if !registered || !s.Hub.LocalMachineOnline(ctx) {
 				// The hub installs syred for its own machine and attaches to it. It runs
 				// in the desktop session, where a Windows logon task can start right
 				// away (from an SSH session `schtasks /Run` of one does not).
-				if err := s.Hub.AddLocalMachine(ctx); err != nil {
+				if hubStarts, err = s.Hub.AddLocalMachine(ctx); err != nil {
 					return fmt.Errorf("add this machine to the hub: %w", err)
 				}
-				s.waitSyredInstalled(ctx)
+			}
+			if hubStarts {
+				// The hub runs `syred install` in the background, which (re)registers
+				// syred and starts it on the installed binary. A second `syred install`
+				// alongside it would end the daemon the hub's just started, while that
+				// one still holds the socket the new one needs: both exit and the machine
+				// stays offline until the service's keep-alive starts it again. So wait
+				// for the hub's daemon before looking at the service.
+				if err := s.waitOnline(ctx); err != nil {
+					return err
+				}
 			}
 			st, err := s.Syred.Status(ctx)
 			if err != nil {
 				return err
 			}
-			// The hub's `syred install` just (re)started it on the new binary unless it
-			// was installed and current before (then the hub only attached).
-			restart := s.changed[PartBinaries] && (registered || (before.Installed && before.Current))
+			// A syred that was already running (the hub only attached) still runs the
+			// old binaries: restart it. One the hub just started runs the new ones.
+			restart := s.changed[PartBinaries] && !hubStarts
 			if !st.Installed || !st.Current || restart {
 				if err := s.Syred.Install(ctx); err != nil {
 					return err
 				}
 			}
-			s.waitOnline(ctx)
-			return nil
+			return s.waitOnline(ctx)
 		},
 		remove: func(ctx context.Context) error { return s.Syred.Unregister(ctx) },
 	}
@@ -610,10 +623,18 @@ func (s *Setup) waitHub(ctx context.Context) error {
 		var err error
 		if !s.Hub.Healthy(ctx) {
 			err = errors.New("the hub does not answer")
+			// A hub that refuses its database (made by a different Syre build) never
+			// answers: say why now (`syre serve` records it in the run directory).
+			if r, ok := running.ReadRefused(s.Layout.ConfigDir, running.KindHub); ok && !r.At.Before(s.started) {
+				return fmt.Errorf("the hub refused to start: %s", r.Reason)
+			}
 		} else if _, err = s.Hub.LocalMachine(ctx); err == nil {
 			return nil
 		}
 		if time.Now().After(deadline) {
+			if r, ok := running.ReadRefused(s.Layout.ConfigDir, running.KindHub); ok && !s.Hub.Healthy(ctx) {
+				return fmt.Errorf("the hub is not ready after %s; it last refused to start: %s", s.hubWait(), r.Reason)
+			}
 			return fmt.Errorf("the hub is not ready after %s: %w (see `syre setup --status`)", s.hubWait(), err)
 		}
 		if cerr := ctx.Err(); cerr != nil {
@@ -623,28 +644,38 @@ func (s *Setup) waitHub(ctx context.Context) error {
 	}
 }
 
-// waitOnline waits (bounded) for this machine to come online, so `syre open` right
+// waitOnline waits, for at most HubWait, until this machine's syred is connected to the
+// hub, so setup never reports success with the machine offline, and `syre open` right
 // after setup finds it up instead of starting it a second time.
-func (s *Setup) waitOnline(ctx context.Context) {
+func (s *Setup) waitOnline(ctx context.Context) error {
 	deadline := time.Now().Add(s.hubWait())
 	for !s.Hub.LocalMachineOnline(ctx) {
-		if time.Now().After(deadline) || ctx.Err() != nil {
-			s.printf("  this machine's syred has not connected to the hub yet (see `syre status`)\n")
-			return
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return s.offlineError()
 		}
 		s.sleep(500 * time.Millisecond)
 	}
+	return nil
 }
 
-// waitSyredInstalled waits (bounded) for the hub's `syred install` to register syred.
-func (s *Setup) waitSyredInstalled(ctx context.Context) {
-	deadline := time.Now().Add(s.hubWait())
-	for time.Now().Before(deadline) && ctx.Err() == nil {
-		if st, err := s.Syred.Status(ctx); err == nil && st.Installed && st.Current {
-			return
+// offlineError says that this machine's syred did not connect, where to look, and what
+// happens next.
+func (s *Setup) offlineError() error {
+	where := "its log"
+	if st, err := s.Syred.Status(context.Background()); err == nil {
+		if st.LogPath != "" {
+			where = st.LogPath
 		}
-		s.sleep(500 * time.Millisecond)
+		if !st.Running && st.Detail != "" {
+			where += " (service: " + st.Detail + ")"
+		}
 	}
+	return fmt.Errorf("this machine's syred did not connect to the hub within %s; see %s and `syre status`. "+
+		"Its service keeps starting it (on Windows the scheduled task tries again every minute); run `syre setup` again once it is fixed",
+		s.hubWait(), where)
 }
 
 // Run is `syre setup` (and `--dry-run`).
@@ -654,6 +685,7 @@ func (s *Setup) Run(ctx context.Context) error {
 	}
 	s.changed = map[string]bool{}
 	s.port = nil
+	s.started = time.Now()
 	if s.restartPending() {
 		// An earlier run copied new binaries and stopped before the services restarted
 		// on them (SYR-APH9M): restart them now.

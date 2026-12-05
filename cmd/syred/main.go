@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -12,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -217,19 +217,47 @@ attaches to it: directly on the hub's machine, over SSH (syred attach) elsewhere
 With --controller (machines joined with a code), it connects out to the hub with its
 machine credential.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, err := o.resolve(cmd.Flags())
-			if err != nil {
-				return err
-			}
-			return runWorker(cmd, &o, cfg)
+			return withRunLog(&o, func(logger *slog.Logger) error {
+				cfg, err := o.resolve(cmd.Flags())
+				if err != nil {
+					return err
+				}
+				return runWorker(cmd, &o, cfg, logger)
+			})
 		},
 	}
 	o.bind(cmd.Flags())
 	return cmd
 }
 
-// runWorker runs the daemon with cfg until it stops.
-func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig) error {
+// withRunLog opens the daemon's log (--log-file, else stderr) before anything else and
+// runs fn with a logger on it. Under a logon task or a service stderr goes nowhere
+// anyone sees, so an error fn returns is logged there too (main prints it to stderr),
+// and so is a crash: a panic in any goroutine or a fatal runtime error.
+func withRunLog(o *runOptions, fn func(*slog.Logger) error) error {
+	o.logFile = absFlagPath(o.logFile, "--log-file")
+	if o.logFile == "" {
+		return fn(logx.New(os.Stderr, slog.LevelInfo))
+	}
+	f, err := openLogFile(o.logFile)
+	if err != nil {
+		return fmt.Errorf("open --log-file: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	if debug.SetCrashOutput(f, debug.CrashOptions{}) == nil {
+		defer func() { _ = debug.SetCrashOutput(nil, debug.CrashOptions{}) }()
+	}
+	logger := logx.New(f, slog.LevelInfo)
+	if err := fn(logger); err != nil {
+		logger.Error("syred exits: " + err.Error())
+		return err
+	}
+	return nil
+}
+
+// runWorker runs the daemon with cfg until it stops. It logs why it stops, except for
+// an error, which it returns.
+func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig, logger *slog.Logger) error {
 	home := syrehome.StateDir()
 	instance := ""
 	if host, herr := os.Hostname(); herr == nil {
@@ -237,21 +265,12 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig) error
 	}
 	svc := running.DetectService(func(m string) string { return install.ServiceNameOf(running.KindSyred, m, instance) })
 	if svc != nil {
-		// A Windows task's keep-alive after `syred stop`: exit quietly (every minute).
-		if stop, _ := running.SuppressedByStop(home, running.KindSyred); stop {
+		// A Windows task's keep-alive after `syred stop` (every minute): exit at once.
+		if stop, why := running.SuppressedByStop(home, running.KindSyred); stop {
+			logger.Info("not starting: syred was " + why)
 			return nil
 		}
 	}
-	var logOut io.Writer = os.Stderr
-	if o.logFile != "" {
-		f, err := openLogFile(o.logFile)
-		if err != nil {
-			return fmt.Errorf("open --log-file: %w", err)
-		}
-		defer func() { _ = f.Close() }()
-		logOut = f
-	}
-	logger := logx.New(logOut, slog.LevelInfo)
 	shellenv.SetDisabled(!cfg.ShouldInheritShellEnv())
 	if cfg.ShouldInheritShellEnv() {
 		st := shellenv.Default().Refresh(cmd.Context())
@@ -312,28 +331,41 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig) error
 			logger.Warn("could not record the syred process; syred stop will not find it", "err", werr)
 		}
 	}
+	var stopCause error
 	err = runDaemon(func(ctx context.Context) error {
 		if home != "" {
 			var cancel context.CancelFunc
 			ctx, cancel = running.StopRequested(ctx, home, running.KindSyred, time.Second)
 			defer cancel()
 		}
-		return daemon.Run(ctx)
+		err := daemon.Run(ctx)
+		stopCause = context.Cause(ctx)
+		return err
 	})
 	if r := daemon.PendingRestart(); r != nil {
 		// A self-update swapped the binary (SYR-8S8HF): restart on it. Under launchd or
 		// systemd exiting is enough; otherwise a helper or an exec starts the new one.
 		logger.Info("restarting on the updated syred")
 		if _, rerr := r.Prepare(); rerr != nil {
-			logger.Error("could not restart on the updated syred; start it again by hand", "err", rerr)
-			return rerr
+			return fmt.Errorf("could not restart on the updated syred; start it again by hand: %w", rerr)
 		}
 		return nil
 	}
-	if err != nil && err != context.Canceled {
+	if err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}
+	logger.Info(stopLine(stopCause))
 	return nil
+}
+
+// stopLine is the last line a daemon that stops without an error logs: what stopped
+// it (a signal, its service, a stop request, its task's console host ending), else
+// that it ended by itself (removed from the fleet).
+func stopLine(cause error) string {
+	if cause == nil || cause == context.Canceled {
+		return "syred stopped"
+	}
+	return "syred stopped: " + cause.Error()
 }
 
 // newIDCmd prints the worker identity (the hub's workers.id) that `syred run` with the

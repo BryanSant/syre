@@ -15,6 +15,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/controller"
+	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/setup"
 	"github.com/BryanSant/syre/internal/store/sqlite"
@@ -161,6 +162,34 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 	}
 	bg.Wait()
 	return runErr
+}
+
+// noteHubRefusal makes a hub that refuses its database (made by a different Syre build)
+// visible where the user looks: the refusal goes into the home's run directory, where
+// `syre open`, `syre setup` and `syre status` read it, and into the hub's log file (the
+// command's error goes to stderr, which a hub with a log file has nowhere to show).
+func noteHubRefusal(hp *hubProcess, logger *slog.Logger, logToFile bool, err error) {
+	if !errors.Is(err, sqlite.ErrIncompatibleSchema) {
+		return
+	}
+	if logToFile {
+		logger.Error("the hub refused its database", "err", err)
+	}
+	if hp != nil {
+		if merr := running.MarkRefused(hp.home, running.KindHub, err.Error()); merr != nil {
+			logger.Warn("could not record the refusal for syre open and syre setup", "err", merr)
+		}
+	}
+}
+
+// hubRefusal is the reason this home's hub last refused to start, when it did at or
+// after since ("" otherwise; a zero since takes any refusal).
+func hubRefusal(home string, since time.Time) string {
+	r, ok := running.ReadRefused(home, running.KindHub)
+	if !ok || r.At.Before(since) {
+		return ""
+	}
+	return r.Reason
 }
 
 // signInQROut receives the startup sign-in QR code when it is a terminal (a variable

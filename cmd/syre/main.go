@@ -255,6 +255,7 @@ func newServeCmd() *cobra.Command {
 			err = runServe(ctx, cfg, logger, func(addr net.Addr) {
 				hp.listening(addr.String())
 				if hp != nil {
+					running.ClearRefused(hp.home, running.KindHub)
 					if exe, xerr := selfupdate.Executable(); xerr == nil {
 						// After a self-update: what setup installed besides the binaries.
 						refreshAfterUpdate(hp.home, exe, logger)
@@ -280,6 +281,7 @@ func newServeCmd() *cobra.Command {
 				}
 				return nil
 			}
+			noteHubRefusal(hp, logger, logFile != "", err)
 			return err
 		},
 	}
@@ -381,6 +383,12 @@ func newStatusCmd() *cobra.Command {
 			client := remoteClientFromFlags(url, token)
 			res, err := client.FleetStatus(cmd.Context())
 			if err != nil {
+				// This home's hub may not answer because it refuses its database.
+				if home, herr := configDir(); herr == nil && url == "" && !hubHealthy(cmd.Context(), client.BaseURL) {
+					if why := hubRefusal(home, time.Time{}); why != "" {
+						return fmt.Errorf("the hub does not answer; it last refused to start: %s", why)
+					}
+				}
 				return friendlyAPIError(err)
 			}
 			out := cmd.OutOrStdout()

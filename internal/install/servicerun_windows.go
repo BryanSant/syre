@@ -4,6 +4,7 @@ package install
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"golang.org/x/sys/windows/svc"
@@ -29,6 +30,14 @@ func RunAsServiceIfNeeded(run func(context.Context) error) (handled bool, err er
 	return true, h.err
 }
 
+// serviceStopCause is why the daemon stops (context.Cause) when the SCM sends cmd.
+func serviceStopCause(cmd svc.Cmd) error {
+	if cmd == svc.Shutdown {
+		return errors.New("the system is shutting down (service control manager)")
+	}
+	return errors.New("the service control manager stopped the service")
+}
+
 type serviceHandler struct {
 	run func(context.Context) error
 	err error
@@ -37,8 +46,8 @@ type serviceHandler struct {
 // Execute implements svc.Handler.
 func (h *serviceHandler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
 	status <- svc.Status{State: svc.StartPending}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
 	done := make(chan error, 1)
 	go func() { done <- h.run(ctx) }()
 	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
@@ -59,7 +68,7 @@ func (h *serviceHandler) Execute(_ []string, req <-chan svc.ChangeRequest, statu
 				status <- c.CurrentStatus
 			case svc.Stop, svc.Shutdown:
 				status <- svc.Status{State: svc.StopPending, WaitHint: uint32((serviceStopTimeout + 5*time.Second) / time.Millisecond)}
-				cancel()
+				cancel(serviceStopCause(c.Cmd))
 				select {
 				case <-done:
 				case <-time.After(serviceStopTimeout):

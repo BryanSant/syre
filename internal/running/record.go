@@ -222,6 +222,51 @@ func ClearStopped(home, kind string) {
 	}
 }
 
+// Refused records that a process of the home would not run on the home's data (a hub
+// whose database was made by a different Syre build), so `syre open` and `syre setup`
+// say why instead of waiting for a hub that never answers: <home>/run/<kind>.refused.
+type Refused struct {
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
+}
+
+func refusedPath(home, kind string) string { return filepath.Join(RunDir(home), kind+".refused") }
+
+// MarkRefused records why kind refused to run in home.
+func MarkRefused(home, kind, reason string) error {
+	if err := os.MkdirAll(RunDir(home), 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(Refused{At: time.Now().UTC(), Reason: reason}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(refusedPath(home, kind), append(raw, '\n'))
+}
+
+// ReadRefused reads kind's refusal in home (false when there is none).
+func ReadRefused(home, kind string) (Refused, bool) {
+	if home == "" {
+		return Refused{}, false
+	}
+	raw, err := os.ReadFile(refusedPath(home, kind))
+	if err != nil {
+		return Refused{}, false
+	}
+	var r Refused
+	if json.Unmarshal(raw, &r) != nil || r.Reason == "" {
+		return Refused{}, false
+	}
+	return r, true
+}
+
+// ClearRefused removes kind's refusal in home (it runs now).
+func ClearRefused(home, kind string) {
+	if home != "" {
+		_ = os.Remove(refusedPath(home, kind))
+	}
+}
+
 func writeFileAtomic(path string, data []byte) error {
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {

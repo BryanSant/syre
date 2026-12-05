@@ -64,7 +64,7 @@ func listenLocal(path string) (net.Listener, error) {
 	if _, err := os.Lstat(path); err == nil {
 		if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
 			_ = c.Close()
-			return nil, fmt.Errorf("another syred is already listening on %s", path)
+			return nil, fmt.Errorf("another syred is already listening on %s (stop that one first: `syred stop`)", path)
 		}
 		if err := os.Remove(path); err != nil {
 			return nil, fmt.Errorf("remove stale socket %s: %w", path, err)

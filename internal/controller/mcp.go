@@ -28,13 +28,11 @@ type FleetBackend interface {
 	CancelTask(ctx context.Context, taskID string) (ActionResult, error)
 }
 
-// ControlPlaneBackend extends FleetBackend with facts, settings, memory, fan-out, and event streaming.
+// ControlPlaneBackend extends FleetBackend with memory, fan-out, and event streaming.
 type ControlPlaneBackend interface {
 	FleetBackend
 	FanOutFleet(ctx context.Context, req FanOutRequest) (FanOutResult, error)
 	ListTaskEvents(ctx context.Context, taskID string, afterID int64) ([]store.TaskEvent, error)
-	GetSettingsMap(ctx context.Context) (map[string]any, error)
-	UpdateSettingsMap(ctx context.Context, updates map[string]string) (map[string]any, error)
 	SaveMemory(ctx context.Context, scope, key, summary string) error
 	RecallMemory(ctx context.Context, scope string, limit int) ([]store.MemoryEntry, error)
 }
@@ -48,54 +46,6 @@ type PulseBackend interface {
 
 func (s *FleetService) ListTaskEvents(ctx context.Context, taskID string, afterID int64) ([]store.TaskEvent, error) {
 	return s.store.ListEvents(ctx, resolveRef(ctx, s.store, ids.Task, taskID), afterID, 50)
-}
-
-func (s *FleetService) GetSettingsMap(ctx context.Context) (map[string]any, error) {
-	saved, err := s.store.GetAllSettings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// Never expose raw llm_api_key over MCP!
-	out := map[string]any{
-		"llm_provider":               saved["llm_provider"],
-		"llm_model":                  saved["llm_model"],
-		"llm_base_url":               saved["llm_base_url"],
-		"llm_api_key_set":            saved["llm_api_key"] != "",
-		"default_agent":              saved["default_agent"],
-		"default_model":              saved["default_model"],
-		"default_permission_mode":    saved["default_permission_mode"],
-		"orchestrator_policy_writes": firstNonEmpty(saved[orchestratorPolicyWritesSetting], policyWritesTighten),
-	}
-	return out, nil
-}
-
-// UpdateSettingsMap persists UI/dispatch preferences only. LLM settings (provider,
-// model, base URL, key) are deliberately not writable here: they must go through
-// Server.applySettings (REST or the controller's /mcp endpoint), which validates them,
-// enforces the admin scope, updates the live config, and hot-reloads the orchestrator.
-func (s *FleetService) UpdateSettingsMap(ctx context.Context, updates map[string]string) (map[string]any, error) {
-	allowed := map[string]bool{
-		"default_agent":           true,
-		"default_model":           true,
-		"default_permission_mode": true,
-		"terminal_font_size":      true,
-		"chat_font_size":          true,
-		"notify_sound":            true,
-		"notify_desktop":          true,
-	}
-	filtered := map[string]string{}
-	for k, v := range updates {
-		if allowed[k] {
-			filtered[k] = strings.TrimSpace(v)
-		} else if strings.HasPrefix(k, "llm_") {
-			return nil, fmt.Errorf("setting %q cannot be changed through this backend; use the controller settings API", k)
-		}
-	}
-	if err := s.store.SetSettings(ctx, filtered); err != nil {
-		return nil, err
-	}
-	recordSettingsAudit(ctx, s.hub, filtered)
-	return s.GetSettingsMap(ctx)
 }
 
 func (s *FleetService) SaveMemory(ctx context.Context, scope, key, summary string) error {
@@ -479,18 +429,6 @@ func (c *RemoteFleetClient) ListTaskEvents(ctx context.Context, taskID string, a
 	}
 	err := c.doJSON(ctx, http.MethodGet, fmt.Sprintf("/api/tasks/%s/events?after_id=%d", url.PathEscape(taskID), afterID), nil, &resp)
 	return resp.Events, err
-}
-
-func (c *RemoteFleetClient) GetSettingsMap(ctx context.Context) (map[string]any, error) {
-	var res map[string]any
-	err := c.doJSON(ctx, http.MethodGet, "/api/settings", nil, &res)
-	return res, err
-}
-
-func (c *RemoteFleetClient) UpdateSettingsMap(ctx context.Context, updates map[string]string) (map[string]any, error) {
-	var res map[string]any
-	err := c.doJSON(ctx, http.MethodPut, "/api/settings", updates, &res)
-	return res, err
 }
 
 func (c *RemoteFleetClient) SaveMemory(ctx context.Context, scope, key, summary string) error {

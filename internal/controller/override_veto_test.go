@@ -41,8 +41,9 @@ func newOrchestratorSetup(t *testing.T, maxConcurrent int) orchestratorSetup {
 	b := cs.dialBrowser(t)
 	var seq atomic.Int64
 	finish := func(chatID, turn string) {
+		mark := lastChatTransition(t, cs.st, chatID)
 		w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: chatID, Seq: seq.Add(1), Kind: protocol.EventTurnEnd, StopReason: "end_turn", TurnID: turn})
-		waitFor(t, 3*time.Second, "turn end", func() bool { return mustSession(t, cs.st, chatID).Status == protocol.ChatStatusDone })
+		waitChatTransition(t, cs.st, chatID, mark, protocol.ChatStatusDone)
 	}
 	_, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
 	var orch store.ChatSession
@@ -64,6 +65,36 @@ func (o orchestratorSetup) nextOrchestratorPrompt(t *testing.T) protocol.AgentCh
 	})
 	p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
 	return p
+}
+
+// lastChatTransition is the id of the newest recorded status transition of a chat (0 if none).
+func lastChatTransition(t *testing.T, st store.Store, chatID string) int64 {
+	t.Helper()
+	evs, err := st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindStatus, ChatID: chatID, Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) == 0 {
+		return 0
+	}
+	return evs[0].ID
+}
+
+// waitChatTransition waits until the hub records a chat's move to status after transition
+// mark. An orchestrator that becomes idle may start its next turn (pending events) within
+// deliveryDebounce, so its stored status can pass through status faster than a poll sees;
+// the recorded transition (written after the session row) is the lasting evidence.
+func waitChatTransition(t *testing.T, st store.Store, chatID string, mark int64, status string) {
+	t.Helper()
+	waitFor(t, 3*time.Second, "chat "+status, func() bool {
+		evs, _ := st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindStatus, ChatID: chatID, AfterID: mark})
+		for _, e := range evs {
+			if e.ToStatus == status {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 func mustOverride(t *testing.T, st store.Store, id string) store.Override {
@@ -397,8 +428,9 @@ func TestVetoEscalatesWhenNotAcknowledgedAndCanBeDismissed(t *testing.T) {
 		t.Fatal("escalated before the deadline")
 	}
 	// The busy turn ends in error: no acknowledgement (the veto wasn't in it anyway).
+	mark := lastChatTransition(t, cs.st, o.orch.ID)
 	o.w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: o.orch.ID, Seq: 900, Kind: protocol.EventTurnEnd, StopReason: "error", TurnID: busy.TurnID})
-	waitFor(t, 3*time.Second, "turn failed", func() bool { return mustSession(t, cs.st, o.orch.ID).Status == protocol.ChatStatusFailed })
+	waitChatTransition(t, cs.st, o.orch.ID, mark, protocol.ChatStatusFailed)
 	if mustVeto(t, cs.st).AckedAt != nil {
 		t.Fatal("a failed turn acknowledged the veto")
 	}

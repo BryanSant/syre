@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -81,7 +82,7 @@ instead. Without a code argument, join reads it from stdin.`,
 			fmt.Fprintf(cmd.OutOrStdout(), "Joined %s as %s (%s).\n", hub, res.Name, res.WorkerSID)
 			if foreground {
 				cfg.Credential = res.Credential
-				return runWorker(cmd, &o, cfg)
+				return withRunLog(&o, func(logger *slog.Logger) error { return runWorker(cmd, &o, cfg, logger) })
 			}
 			return runInstall(cmd, &f)
 		},

@@ -36,7 +36,7 @@ func TestLLMAPIKeyEncryptedAtRest(t *testing.T) {
 
 	srv, closeStore := secretTestServer(t, dbPath)
 	key := "sk-ant-very-secret"
-	if err := srv.applySettings(ctx, SettingsUpdate{LLMProvider: ptr("anthropic"), LLMAPIKey: &key}, true); err != nil {
+	if err := srv.applySettings(ctx, SettingsUpdate{LLMProvider: ptr("anthropic"), LLMAPIKey: &key}); err != nil {
 		t.Fatal(err)
 	}
 	saved, _ := srv.store.GetAllSettings(ctx)

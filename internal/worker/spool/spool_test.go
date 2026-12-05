@@ -539,7 +539,7 @@ func TestBindHubMatchAndReopen(t *testing.T) {
 	}
 	epoch := s.Epoch()
 	res, err := s.BindHub("hub-A")
-	if err != nil || res.Archived || s.HubID() != "hub-A" || s.Epoch() != epoch {
+	if err != nil || res.Reset || s.HubID() != "hub-A" || s.Epoch() != epoch {
 		t.Fatalf("first bind: res=%+v err=%v hub=%q epoch=%q", res, err, s.HubID(), s.Epoch())
 	}
 	// Records written while disconnected stay tagged with hub-A across restarts.
@@ -555,7 +555,7 @@ func TestBindHubMatchAndReopen(t *testing.T) {
 		t.Fatalf("after reopen: hub=%q epoch=%q", s2.HubID(), s2.Epoch())
 	}
 	res, err = s2.BindHub("hub-A")
-	if err != nil || res.Archived || s2.Epoch() != epoch {
+	if err != nil || res.Reset || s2.Epoch() != epoch {
 		t.Fatalf("matching bind: res=%+v err=%v epoch=%q", res, err, s2.Epoch())
 	}
 	if got := datas(readAll(s2, 1)); len(got) != 2 || got[0] != "m1" || got[1] != "m2" {
@@ -563,7 +563,7 @@ func TestBindHubMatchAndReopen(t *testing.T) {
 	}
 }
 
-func TestBindHubMismatchArchivesAndStartsFreshEpoch(t *testing.T) {
+func TestBindHubMismatchDeletesOldSpoolAndStartsFreshEpoch(t *testing.T) {
 	parent := t.TempDir()
 	dir := filepath.Join(parent, "w1")
 	c := newClock()
@@ -580,14 +580,14 @@ func TestBindHubMismatchArchivesAndStartsFreshEpoch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Archived || res.OldHubID != "hub-A" || res.NewEpoch == "" || res.NewEpoch == oldEpoch {
+	if !res.Reset || res.OldHubID != "hub-A" || res.NewEpoch == "" || res.NewEpoch == oldEpoch {
 		t.Fatalf("mismatch bind result: %+v (oldEpoch=%q)", res, oldEpoch)
 	}
 	if s.HubID() != "hub-B" || s.Epoch() != res.NewEpoch {
 		t.Fatalf("post-mismatch spool: hub=%q epoch=%q", s.HubID(), s.Epoch())
 	}
 	if got := readAll(s, 1); len(got) != 0 {
-		t.Fatalf("active spool must be empty after archive, got %v", datas(got))
+		t.Fatalf("active spool must be empty after a hub change, got %v", datas(got))
 	}
 	if seq := mustAppend(t, s, ClassChat, "", "from-B-1"); seq != 1 {
 		t.Fatalf("first seq in new epoch = %d, want 1", seq)
@@ -596,21 +596,20 @@ func TestBindHubMismatchArchivesAndStartsFreshEpoch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Archive directory exists with the expected prefix and holds the old records.
-	base := filepath.Base(res.ArchiveDir)
-	if !strings.HasPrefix(base, "spool-orphaned-hub-A-") {
-		t.Fatalf("archive name %q, want prefix spool-orphaned-hub-A-", base)
+	// The old spool is gone: nothing but the active spool is left next to it.
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		t.Fatal(err)
 	}
-	archived := open(t, res.ArchiveDir, c, nil)
-	defer archived.Close()
-	if archived.HubID() != "hub-A" {
-		t.Fatalf("archived hub id %q, want hub-A", archived.HubID())
-	}
-	if got := datas(readAll(archived, 1)); len(got) != 2 || got[0] != "from-A-1" || got[1] != "from-A-2" {
-		t.Fatalf("archived records %v, want [from-A-1 from-A-2]", got)
+	if len(entries) != 1 || entries[0].Name() != "w1" {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("entries next to the spool = %v, want [w1]", names)
 	}
 
-	// Reopening the active spool keeps hub-B and its new record.
+	// Reopening the active spool keeps hub-B and only its new record.
 	s2 := open(t, dir, c, nil)
 	defer s2.Close()
 	if s2.HubID() != "hub-B" || s2.Epoch() != res.NewEpoch {
@@ -623,7 +622,7 @@ func TestBindHubMismatchArchivesAndStartsFreshEpoch(t *testing.T) {
 
 func TestBindHubNeverBoundAdoptsFirstHubAndKeepsRecords(t *testing.T) {
 	// A fresh daemon spools its first records (facts, vitals) before it learns the hub's
-	// id; they belong to the first hub it binds to and must be replayed, not archived.
+	// id; they belong to the first hub it binds to and must be replayed, not deleted.
 	parent := t.TempDir()
 	dir := filepath.Join(parent, "w1")
 	c := newClock()
@@ -635,60 +634,19 @@ func TestBindHubNeverBoundAdoptsFirstHubAndKeepsRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Archived {
-		t.Fatalf("a never-bound spool was archived: %+v", res)
+	if res.Reset {
+		t.Fatalf("a never-bound spool was reset: %+v", res)
 	}
 	if s.HubID() != "hub-A" || len(readAll(s, 1)) != 1 {
 		t.Fatalf("post-bind state: hub=%q recs=%d", s.HubID(), len(readAll(s, 1)))
 	}
-	if m, _ := filepath.Glob(filepath.Join(parent, "spool-orphaned-*")); len(m) != 0 {
-		t.Fatalf("unexpected archives: %v", m)
-	}
-}
-
-func TestBindHubArchiveRotation(t *testing.T) {
-	parent := t.TempDir()
-	dir := filepath.Join(parent, "w1")
-	c := newClock()
-	s := open(t, dir, c, nil)
-	defer s.Close()
-
-	// Use non-alphabetical hub IDs so rotation must sort by timestamp, not hub ID.
-	hubs := []string{"hub-z", "hub-a", "hub-m", "hub-b"}
-	if _, err := s.BindHub(hubs[0]); err != nil {
-		t.Fatal(err)
-	}
-	for _, nextHub := range hubs[1:] {
-		mustAppend(t, s, ClassChat, "", "for-"+s.HubID())
-		c.add(time.Minute)
-		res, err := s.BindHub(nextHub)
-		if err != nil || !res.Archived {
-			t.Fatalf("bind %s: res=%+v err=%v", nextHub, res, err)
-		}
-	}
-
-	entries, err := os.ReadDir(parent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var archives []string
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), orphanedPrefix) {
-			archives = append(archives, e.Name())
-		}
-	}
-	if len(archives) != MaxOrphanedArchives {
-		t.Fatalf("kept %d archives (%v), want %d", len(archives), archives, MaxOrphanedArchives)
-	}
-	// hub-z was oldest and must be pruned; hub-a and hub-m must remain.
-	joined := strings.Join(archives, ",")
-	if strings.Contains(joined, "hub-z") || !strings.Contains(joined, "hub-a") || !strings.Contains(joined, "hub-m") {
-		t.Fatalf("unexpected archives kept: %v", archives)
+	if entries, _ := os.ReadDir(parent); len(entries) != 1 {
+		t.Fatalf("a never-bound spool must stay in place, found %d entries", len(entries))
 	}
 }
 
 // Bounds and Status.LastSeq report the highest seq actually written (or acked across
-// restarts), not the ahead-of-use seq reservation, and reset cleanly after BindHub archives.
+// restarts), not the ahead-of-use seq reservation, and reset cleanly after BindHub starts a fresh epoch.
 func TestBoundsAndStatusUseLastWrittenSeqNotReservation(t *testing.T) {
 	parent := t.TempDir()
 	dir := filepath.Join(parent, "w1")
@@ -740,16 +698,16 @@ func TestBoundsAndStatusUseLastWrittenSeqNotReservation(t *testing.T) {
 		t.Fatalf("after second reopen bounds = %d..%d, want %d..%d", first, last, seq, seq)
 	}
 
-	// Archiving via BindHub resets Bounds and Status.LastSeq to an empty new epoch.
+	// A hub change via BindHub resets Bounds and Status.LastSeq to an empty new epoch.
 	c.add(time.Minute)
 	res, err := s.BindHub("hub-B")
-	if err != nil || !res.Archived {
+	if err != nil || !res.Reset {
 		t.Fatalf("BindHub mismatch: res=%+v err=%v", res, err)
 	}
 	if first, last := s.Bounds(); first != 1 || last != 0 {
-		t.Fatalf("post-archive bounds = %d..%d, want 1..0", first, last)
+		t.Fatalf("post-reset bounds = %d..%d, want 1..0", first, last)
 	}
 	if st := s.Status(); st.LastSeq != 0 || st.AckedSeq != 0 {
-		t.Fatalf("post-archive status = %+v, want LastSeq=0 AckedSeq=0", st)
+		t.Fatalf("post-reset status = %+v, want LastSeq=0 AckedSeq=0", st)
 	}
 }

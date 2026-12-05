@@ -250,6 +250,50 @@ func TestRemoveConnectedManualMachine(t *testing.T) {
 	}
 }
 
+// Removing a machine drops its admission pacing and AIMD entries; other machines keep theirs.
+func TestRemoveMachineForgetsAdmissionAndAIMD(t *testing.T) {
+	t.Parallel()
+	lt := newLaunchTest(t)
+	ctx := context.Background()
+	for _, w := range []store.Worker{{ID: remoteID, Name: "box"}, {ID: otherID, Name: "other"}} {
+		if _, err := lt.st.EnsureWorker(ctx, w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := lt.srv.hub
+	now := time.Now()
+	for _, id := range []string{remoteID, otherID} {
+		h.admission.recordLaunch(id, 512, now)
+		h.aimd.onShed(id, 4, 8, now)
+	}
+
+	if code, _ := lt.do(t, http.MethodDelete, "/api/workers/"+remoteID); code != 200 {
+		t.Fatalf("delete: %d", code)
+	}
+
+	h.admission.mu.Lock()
+	_, last := h.admission.lastLaunchAt[remoteID]
+	_, prov := h.admission.provisional[remoteID]
+	_, otherLast := h.admission.lastLaunchAt[otherID]
+	h.admission.mu.Unlock()
+	if last || prov {
+		t.Fatalf("admission entries kept for the removed machine: lastLaunch=%v provisional=%v", last, prov)
+	}
+	if !otherLast {
+		t.Fatal("admission entry of another machine was dropped")
+	}
+	h.aimd.mu.Lock()
+	_, aimdGone := h.aimd.workers[remoteID]
+	_, aimdOther := h.aimd.workers[otherID]
+	h.aimd.mu.Unlock()
+	if aimdGone {
+		t.Fatal("AIMD entry kept for the removed machine")
+	}
+	if !aimdOther {
+		t.Fatal("AIMD entry of another machine was dropped")
+	}
+}
+
 func TestSummarizeUninstall(t *testing.T) {
 	t.Parallel()
 	out := "Disabled syred.service\nRemoved /x/syred.service\nRemoved the systemd user unit for box\nKept the agent hooks: still used by host on this account\n"

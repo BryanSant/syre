@@ -170,24 +170,24 @@ func TestRevocationIsImmediateAfterInvalidate(t *testing.T) {
 	}
 }
 
-func TestMCPScopeByDeviceKind(t *testing.T) {
-	for kind, wantAdmin := range map[string]bool{store.DeviceKindMCP: false, store.DeviceKindCLI: true, store.DeviceKindBrowser: true} {
+func TestAuthenticateMCPByDeviceKind(t *testing.T) {
+	for _, kind := range []string{store.DeviceKindMCP, store.DeviceKindCLI, store.DeviceKindBrowser} {
 		m, _, _, secret := newDeviceManager(t, kind)
 		r := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 		r.Header.Set("Authorization", "Bearer "+secret)
-		if _, ok, admin := m.MCPScope(r); !ok || admin != wantAdmin {
-			t.Fatalf("%s: ok=%v admin=%v", kind, ok, admin)
+		if _, ok := m.AuthenticateMCP(r); !ok {
+			t.Fatalf("%s: bearer credential refused on /mcp", kind)
 		}
 		// Cookies never authenticate /mcp.
-		if _, ok, _ := m.MCPScope(cookieReq(secret)); ok {
+		if _, ok := m.AuthenticateMCP(cookieReq(secret)); ok {
 			t.Fatalf("%s: cookie accepted on /mcp", kind)
 		}
 	}
 	m, _, _, _ := newDeviceManager(t, store.DeviceKindMCP)
 	r := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 	r.Header.Set("Authorization", "Bearer recovery-secret")
-	if _, ok, admin := m.MCPScope(r); !ok || !admin {
-		t.Fatal("recovery key must hold the MCP admin scope")
+	if _, ok := m.AuthenticateMCP(r); !ok {
+		t.Fatal("recovery key must authenticate /mcp")
 	}
 }
 

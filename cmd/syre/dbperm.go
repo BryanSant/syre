@@ -33,7 +33,7 @@ func prepareDBFile(path string) error {
 }
 
 // secureDBFiles restricts the database and its -wal/-shm companions to 0600. The DB
-// holds the LLM API key (if set from the UI) and session data in plaintext.
+// holds session data in plaintext; secrets such as the LLM API key are stored sealed.
 func secureDBFiles(path string) error {
 	if path == "" || path == ":memory:" || strings.HasPrefix(path, "file:") {
 		return nil

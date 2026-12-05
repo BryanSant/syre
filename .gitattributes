@@ -1,2 +1,3 @@
 internal/worker/digest/testdata/** -text
 internal/controller/testdata/** -text
+*.sql text eol=lf

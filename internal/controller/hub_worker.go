@@ -21,9 +21,12 @@ import (
 )
 
 // DisconnectWorker closes any active WebSocket session for workerID with WSCloseWorkerRemoved
-// so the remote syred exits cleanly instead of auto-reconnecting.
+// so the remote syred exits cleanly instead of auto-reconnecting. The machine is leaving
+// the fleet, so its admission pacing and AIMD concurrency state are dropped as well.
 func (h *Hub) DisconnectWorker(workerID string) {
 	h.disconnectWorkerWith(workerID, protocol.WSCloseWorkerRemoved, "worker removed from fleet")
+	h.admission.forget(workerID)
+	h.aimd.forget(workerID)
 }
 
 // disconnectWorkerWith closes workerID's WebSocket session with the given close code.

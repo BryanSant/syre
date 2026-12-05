@@ -14,6 +14,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/orchestrator"
+	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -186,5 +187,157 @@ func TestEffectiveModelHasNoBuiltInDefault(t *testing.T) {
 	}
 	if got := effectiveModel(config.OrchestratorConfig{Provider: "openai", Model: "x"}); got != "x" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// settingWrite is what one write of a fleet setting left behind: the stored value and
+// the audit entries and fleet events recorded after it (attribution aside).
+type settingWrite struct {
+	Stored string
+	Audits []string // action + meta
+	Events []string // kind + action + meta
+}
+
+// captureSettingWrite runs write and returns the stored value of key and the audit
+// entries and fleet events it recorded.
+func captureSettingWrite(t *testing.T, cs *chatServer, key string, write func()) settingWrite {
+	t.Helper()
+	ctx := context.Background()
+	prevAudit := int64(0)
+	before, err := cs.st.ListAudit(ctx, store.AuditFilter{Limit: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range before {
+		prevAudit = max(prevAudit, a.ID)
+	}
+	prevEvent, err := cs.st.MaxFleetEventID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	write()
+
+	var out settingWrite
+	saved, err := cs.st.GetAllSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Stored = saved[key]
+	audits, err := cs.st.ListAudit(ctx, store.AuditFilter{AfterID: prevAudit, Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range audits {
+		out.Audits = append(out.Audits, a.Action+" "+a.MetaJSON)
+	}
+	slices.Sort(out.Audits)
+	events, err := cs.st.ListFleetEvents(ctx, store.FleetEventFilter{AfterID: prevEvent, Kind: store.EventKindAction, Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
+		out.Events = append(out.Events, e.Kind+" "+e.Action+" "+e.MetaJSON)
+	}
+	slices.Sort(out.Events)
+	return out
+}
+
+// Global Autopilot and the fleet routing policy each have one Hub writer: whichever
+// surface writes them, the stored value, the audit entry and the fleet event are the same.
+func TestFleetSettingWritersMatchAcrossSurfaces(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	ctx := context.Background()
+
+	mcpSrv := NewMCPServer(serverControlPlane{FleetService: cs.svc}, "test")
+	cTrans, sTrans := mcp.NewInMemoryTransports()
+	srvSess, err := mcpSrv.Connect(ctx, sTrans, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srvSess.Close()
+	sess, err := mcp.NewClient(&mcp.Implementation{Name: "settings-test", Version: "1.0"}, nil).Connect(ctx, cTrans, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	remote := NewRemoteFleetClient(cs.ts.URL, "")
+
+	mustAPI := func(method, path string, body any) {
+		t.Helper()
+		if code, raw := cs.api(t, method, path, body); code != http.StatusOK {
+			t.Fatalf("%s %s = %d: %s", method, path, code, raw)
+		}
+	}
+
+	// Global Autopilot: REST settings, the MCP control tool and RemoteFleetClient.
+	autopilotSurfaces := []struct {
+		name  string
+		write func()
+	}{
+		{"PUT /api/settings", func() { mustAPI(http.MethodPut, "/api/settings", map[string]any{"autopilot_global": true}) }},
+		{"MCP control", func() {
+			res, err := sess.CallTool(ctx, &mcp.CallToolParams{
+				Name:      "control",
+				Arguments: map[string]any{"scope": "fleet", "action": "autopilot_play"},
+			})
+			if err != nil || res.IsError {
+				t.Fatalf("MCP control autopilot_play: err=%v res=%+v", err, res)
+			}
+		}},
+		{"RemoteFleetClient", func() {
+			if _, err := remote.Autopilot(ctx, AutopilotInput{Action: "play"}); err != nil {
+				t.Fatalf("RemoteFleetClient.Autopilot: %v", err)
+			}
+		}},
+	}
+	var want settingWrite
+	for i, s := range autopilotSurfaces {
+		if _, err := cs.h.SetGlobalAutopilot(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		got := captureSettingWrite(t, cs, autopilotGlobalSetting, s.write)
+		if i == 0 {
+			want = got
+			if got.Stored != "true" || len(got.Audits) != 1 || !strings.HasPrefix(got.Audits[0], AuditAutopilotPlay+" ") ||
+				len(got.Events) != 1 || !strings.Contains(got.Events[0], " autopilot_global_play ") {
+				t.Fatalf("%s: unexpected write %+v", s.name, got)
+			}
+			continue
+		}
+		if !slices.Equal(got.Audits, want.Audits) || !slices.Equal(got.Events, want.Events) || got.Stored != want.Stored {
+			t.Fatalf("%s wrote %+v, %s wrote %+v", s.name, got, autopilotSurfaces[0].name, want)
+		}
+	}
+
+	// Fleet routing policy: REST settings and the Autopilot policy endpoint.
+	rp := map[string]any{"stages": map[string]any{
+		" Implement ": []map[string]any{{"name": "primary", "pool": []map[string]any{{"agent": "claude", "model": "opus"}}}},
+	}}
+	routingSurfaces := []struct {
+		name  string
+		write func()
+	}{
+		{"PUT /api/settings", func() { mustAPI(http.MethodPut, "/api/settings", map[string]any{"routing_policy": rp}) }},
+		{"PUT /api/autopilot/policy", func() { mustAPI(http.MethodPut, "/api/autopilot/policy", map[string]any{"routing_policy": rp}) }},
+	}
+	for i, s := range routingSurfaces {
+		if err := cs.h.SetFleetRoutingPolicy(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+		got := captureSettingWrite(t, cs, routingPolicySetting, s.write)
+		if i == 0 {
+			want = got
+			if !strings.Contains(got.Stored, `"implement"`) ||
+				!slices.Equal(got.Audits, []string{AuditSettingsUpdate + ` {"keys":["routing_policy"]}`}) ||
+				!slices.Equal(got.Events, []string{store.EventKindAction + " " + fleetSettingAction + ` {"key":"routing_policy"}`}) {
+				t.Fatalf("%s: unexpected write %+v", s.name, got)
+			}
+			continue
+		}
+		if !slices.Equal(got.Audits, want.Audits) || !slices.Equal(got.Events, want.Events) || got.Stored != want.Stored {
+			t.Fatalf("%s wrote %+v, %s wrote %+v", s.name, got, routingSurfaces[0].name, want)
+		}
 	}
 }
