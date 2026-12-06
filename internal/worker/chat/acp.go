@@ -924,6 +924,17 @@ func acpToolKind(kind string) protocol.ToolCallKind {
 	return protocol.ToolOther
 }
 
+// acpOptionKind maps an ACP permission option's kind to Syre's; "" for a kind ACP may
+// add later.
+func acpOptionKind(kind string) protocol.OptionKind {
+	switch k := protocol.OptionKind(kind); k {
+	case protocol.OptionAllowOnce, protocol.OptionAllowAlways, protocol.OptionRejectOnce, protocol.OptionRejectAlways:
+		return k
+	case protocol.OptionChoice:
+	}
+	return ""
+}
+
 // acpToolStatus maps an ACP tool call status to Syre's; false for "" or a status ACP
 // may add later (the call keeps the status it had).
 func acpToolStatus(status string) (protocol.ToolCallStatus, bool) {
@@ -1223,7 +1234,7 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 	eid := fmt.Sprintf("perm-%d", s.permN)
 	perm := &acpPerm{rpcID: append(jsontext.Value{}, id...), tool: tc}
 	for _, o := range p.Options {
-		perm.options = append(perm.options, protocol.AgentElicitationOption{ID: o.OptionID, Label: o.Name, Kind: o.Kind})
+		perm.options = append(perm.options, protocol.AgentElicitationOption{ID: o.OptionID, Label: o.Name, Kind: acpOptionKind(o.Kind)})
 	}
 	s.perms[eid] = perm
 	turnID := ""
@@ -1348,7 +1359,7 @@ func (s *acpSession) trustedToolAllowOption(tc *protocol.AgentToolCall, raw json
 	if !trusted {
 		return ""
 	}
-	for _, kind := range []string{"allow_once", "allow_always"} {
+	for _, kind := range []protocol.OptionKind{protocol.OptionAllowOnce, protocol.OptionAllowAlways} {
 		for _, o := range opts {
 			if o.Kind == kind {
 				return o.ID
@@ -1558,7 +1569,7 @@ func (s *acpSession) Respond(ctx context.Context, r protocol.AgentChatRespond) e
 		}
 		if chosen == "" { // a generic kind such as "allow_once"
 			for _, o := range pr.options {
-				if o.Kind == r.OptionID {
+				if string(o.Kind) == r.OptionID {
 					chosen = o.ID
 					break
 				}

@@ -49,7 +49,7 @@ type WorkdirDecision struct {
 // pickAllowOption selects an allow option from an elicitation's options (preferring
 // allow_once over allow_always). Returns "" if no allow option is present.
 func pickAllowOption(opts []protocol.AgentElicitationOption) string {
-	for _, kind := range []string{"allow_once", "allow_always"} {
+	for _, kind := range []protocol.OptionKind{protocol.OptionAllowOnce, protocol.OptionAllowAlways} {
 		for _, o := range opts {
 			if o.Kind == kind {
 				return o.ID
@@ -62,7 +62,7 @@ func pickAllowOption(opts []protocol.AgentElicitationOption) string {
 // pickFullAccessAllowOption deterministically selects an allow option for Full access
 // mode (preferring allow_always, then allow_once, then any non-reject allow/accept option).
 func pickFullAccessAllowOption(opts []protocol.AgentElicitationOption) string {
-	for _, kind := range []string{"allow_always", "allow_once"} {
+	for _, kind := range []protocol.OptionKind{protocol.OptionAllowAlways, protocol.OptionAllowOnce} {
 		for _, o := range opts {
 			if o.Kind == kind {
 				return o.ID
@@ -70,8 +70,7 @@ func pickFullAccessAllowOption(opts []protocol.AgentElicitationOption) string {
 		}
 	}
 	for _, o := range opts {
-		k := strings.ToLower(o.Kind)
-		if strings.HasPrefix(k, "reject") || strings.HasPrefix(k, "deny") || k == "cancel" {
+		if rejects(o) {
 			continue
 		}
 		id := strings.ToLower(o.ID)
@@ -82,12 +81,21 @@ func pickFullAccessAllowOption(opts []protocol.AgentElicitationOption) string {
 		}
 	}
 	for _, o := range opts {
-		k := strings.ToLower(o.Kind)
-		if !strings.HasPrefix(k, "reject") && !strings.HasPrefix(k, "deny") && k != "cancel" {
+		if !rejects(o) {
 			return o.ID
 		}
 	}
 	return ""
+}
+
+// rejects reports whether choosing o turns the request down.
+func rejects(o protocol.AgentElicitationOption) bool {
+	switch o.Kind {
+	case protocol.OptionRejectOnce, protocol.OptionRejectAlways:
+		return true
+	case protocol.OptionAllowOnce, protocol.OptionAllowAlways, protocol.OptionChoice, "":
+	}
+	return false
 }
 
 // workdirAllowOption returns an allow option ID when the permission request targets

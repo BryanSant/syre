@@ -141,12 +141,13 @@ func NormalizePermission(el *AgentElicitation) {
 
 	for i := range el.Options {
 		switch el.Options[i].Kind {
-		case "allow_once":
+		case OptionAllowOnce:
 			el.Options[i].Label = "Allow"
-		case "allow_always":
+		case OptionAllowAlways:
 			el.Options[i].Label = "Always allow"
-		case "reject_once", "reject_always":
+		case OptionRejectOnce, OptionRejectAlways:
 			el.Options[i].Label = "Deny"
+		case OptionChoice, "":
 		}
 		el.Options[i].Consequence = ""
 	}
@@ -187,7 +188,7 @@ func permissionHeadline(p *AgentPermission, fallbackTitle string) string {
 		} else {
 			s = p.Summary
 		}
-	default:
+	case PermissionActionOther, "":
 		s = p.Summary
 		if s == "" {
 			s = cleanPermissionTitle(fallbackTitle)
@@ -310,7 +311,7 @@ func FormatPulseAwaitingDecisionExcerpt(text string) string {
 
 // permissionActionForTool is the action a permission for a tool call of kind asks for,
 // when its input names no command, URL or path.
-func permissionActionForTool(kind ToolCallKind) string {
+func permissionActionForTool(kind ToolCallKind) PermissionAction {
 	switch kind {
 	case ToolExecute:
 		return PermissionActionRun

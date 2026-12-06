@@ -153,8 +153,8 @@ func (h *Hub) requestUserAction(ctx context.Context, chatID string, in requestUs
 		title += " (" + strings.TrimSpace(describeResource(req.Resource)) + ")"
 	}
 	opts := []protocol.AgentElicitationOption{
-		{ID: requestOptionDone, Label: "Done", Kind: "choice"},
-		{ID: requestOptionDeclined, Label: "I won't do it", Kind: "choice"},
+		{ID: requestOptionDone, Label: "Done", Kind: protocol.OptionChoice},
+		{ID: requestOptionDeclined, Label: "I won't do it", Kind: protocol.OptionChoice},
 	}
 	h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{Kind: protocol.EventElicitation, Elicitation: &protocol.AgentElicitation{
 		ID: askID, Kind: protocol.ElicitQuestion, Title: title, Options: opts, AllowText: true,

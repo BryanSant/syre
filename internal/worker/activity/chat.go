@@ -150,7 +150,7 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 		c.onTool(ev.ToolCall, now)
 	case protocol.EventElicitation:
 		if el := ev.Elicitation; el != nil {
-			c.pending[el.ID] = firstNonEmpty(el.Title, el.Detail, el.Kind)
+			c.pending[el.ID] = firstNonEmpty(el.Title, el.Detail, string(el.Kind))
 		}
 		c.settle()
 	case protocol.EventElicitationOK:
@@ -299,7 +299,7 @@ func (c *Chat) onSubagent(ev protocol.AgentChatEvent, now time.Time) bool {
 		if el == nil {
 			return true
 		}
-		q := firstNonEmpty(el.Title, el.Detail, el.Kind)
+		q := firstNonEmpty(el.Title, el.Detail, string(el.Kind))
 		main := q
 		if _, rest, named := strings.Cut(q, subagentAsks); named && strings.HasPrefix(q, "Sub-agent") {
 			q = rest // already named (SubagentQuestion)

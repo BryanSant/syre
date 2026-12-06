@@ -3,6 +3,8 @@ package store
 import (
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Questions (PRD §5.8b): every question an agent asks the user — ask_user calls, the
@@ -60,8 +62,8 @@ type QuestionOption struct {
 	Label       string `json:"label"`
 	Consequence string `json:"consequence,omitempty"`
 	Recommended bool   `json:"recommended,omitzero"`
-	// Kind hints the UI for permission prompts: allow_once, allow_always, reject_once, ...
-	Kind string `json:"kind,omitempty"`
+	// Kind hints the UI for permission prompts.
+	Kind protocol.OptionKind `json:"kind,omitempty"`
 }
 
 // QuestionRef is a reference found in a question (issue, PR, file, Syre sid),
@@ -181,15 +183,15 @@ type QuestionMessage struct {
 // QuestionPermission is the normalized description of a permission prompt,
 // stored on permission-kind questions so the UI never displays raw tool JSON.
 type QuestionPermission struct {
-	Action  string   `json:"action"` // run | edit | read | fetch | other
-	Summary string   `json:"summary,omitempty"`
-	Command string   `json:"command,omitempty"`
-	Paths   []string `json:"paths,omitempty"`
-	URL     string   `json:"url,omitempty"`
-	Tool    string   `json:"tool,omitempty"`
-	Cwd     string   `json:"cwd,omitempty"`
-	Note    string   `json:"note,omitempty"`
-	Raw     string   `json:"raw,omitempty"`
+	Action  protocol.PermissionAction `json:"action"`
+	Summary string                    `json:"summary,omitempty"`
+	Command string                    `json:"command,omitempty"`
+	Paths   []string                  `json:"paths,omitempty"`
+	URL     string                    `json:"url,omitempty"`
+	Tool    string                    `json:"tool,omitempty"`
+	Cwd     string                    `json:"cwd,omitempty"`
+	Note    string                    `json:"note,omitempty"`
+	Raw     string                    `json:"raw,omitempty"`
 }
 
 // Question is one question an agent asked the user.

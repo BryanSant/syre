@@ -870,7 +870,7 @@ func (h *Hub) resumeDelegations(ctx context.Context) {
 // allow* kind or allow-matching label.
 func autoPermissionOption(opts []store.QuestionOption) *store.QuestionOption {
 	for i := range opts {
-		if strings.EqualFold(strings.TrimSpace(opts[i].Kind), "allow_once") {
+		if opts[i].Kind == protocol.OptionAllowOnce {
 			return &opts[i]
 		}
 	}
@@ -881,15 +881,9 @@ func autoPermissionOption(opts []store.QuestionOption) *store.QuestionOption {
 	}
 	var allowAlwaysFallback *store.QuestionOption
 	for i := range opts {
-		k := strings.ToLower(strings.TrimSpace(opts[i].Kind))
-		if strings.HasPrefix(k, "allow") {
-			if k == "allow_always" {
-				if allowAlwaysFallback == nil {
-					allowAlwaysFallback = &opts[i]
-				}
-				continue
-			}
-			return &opts[i]
+		if opts[i].Kind == protocol.OptionAllowAlways {
+			allowAlwaysFallback = &opts[i]
+			break
 		}
 	}
 	if allowAlwaysFallback != nil {

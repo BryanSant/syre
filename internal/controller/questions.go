@@ -288,7 +288,7 @@ func elicitationOptions(q store.Question) []protocol.AgentElicitationOption {
 	for _, o := range q.Options {
 		kind := o.Kind
 		if kind == "" {
-			kind = "choice"
+			kind = protocol.OptionChoice
 		}
 		out = append(out, protocol.AgentElicitationOption{ID: o.ID, Label: o.Label, Kind: kind, Consequence: o.Consequence, Recommended: o.Recommended})
 	}

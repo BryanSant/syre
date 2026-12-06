@@ -579,7 +579,7 @@ type codexPending struct {
 	elicID      string
 	rpcID       jsontext.Value
 	method      string
-	kind        string
+	kind        protocol.ElicitationKind
 	permissions jsontext.Value
 	questionIDs []string
 	options     []string // option labels of the first question
@@ -1855,9 +1855,9 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 	p := &codexPending{elicID: elicID, rpcID: id, method: method, kind: protocol.ElicitPermission}
 	el := &protocol.AgentElicitation{ID: elicID, Kind: protocol.ElicitPermission}
 	permOptions := []protocol.AgentElicitationOption{
-		{ID: "allow_once", Label: "Allow", Kind: "allow_once"},
-		{ID: "allow_always", Label: "Always allow", Kind: "allow_always"},
-		{ID: "reject", Label: "Deny", Kind: "reject_once"},
+		{ID: "allow_once", Label: "Allow", Kind: protocol.OptionAllowOnce},
+		{ID: "allow_always", Label: "Always allow", Kind: protocol.OptionAllowAlways},
+		{ID: "reject", Label: "Deny", Kind: protocol.OptionRejectOnce},
 	}
 	var common struct {
 		ThreadID string  `json:"threadId"`
@@ -1930,9 +1930,9 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 			Raw:     ccTruncate(string(pp.Permissions), 500),
 		}
 		el.Options = []protocol.AgentElicitationOption{
-			{ID: "allow_once", Label: "Allow", Kind: "allow_once"},
-			{ID: "allow_always", Label: "Always allow", Kind: "allow_always"},
-			{ID: "reject", Label: "Deny", Kind: "reject_once"},
+			{ID: "allow_once", Label: "Allow", Kind: protocol.OptionAllowOnce},
+			{ID: "allow_always", Label: "Always allow", Kind: protocol.OptionAllowAlways},
+			{ID: "reject", Label: "Deny", Kind: protocol.OptionRejectOnce},
 		}
 		protocol.NormalizePermission(el)
 	case "item/tool/requestUserInput":
@@ -1954,7 +1954,7 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 		el.Title, el.AllowText = q.Questions[0].Question, true
 		for i, o := range q.Questions[0].Options {
 			p.options = append(p.options, o.Label)
-			el.Options = append(el.Options, protocol.AgentElicitationOption{ID: fmt.Sprintf("opt_%d", i), Label: o.Label, Kind: "choice"})
+			el.Options = append(el.Options, protocol.AgentElicitationOption{ID: fmt.Sprintf("opt_%d", i), Label: o.Label, Kind: protocol.OptionChoice})
 		}
 		for _, qq := range q.Questions {
 			p.questionIDs = append(p.questionIDs, qq.ID)

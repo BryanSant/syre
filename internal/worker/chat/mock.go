@@ -683,8 +683,8 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		} else {
 			el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitPermission, Title: "Allow Bash: rm -rf /etc/important?", Detail: tool.Input, ToolCall: tool,
 				Options: []protocol.AgentElicitationOption{
-					{ID: "allow_once", Label: "Allow once", Kind: "allow_once"},
-					{ID: "reject_once", Label: "Reject", Kind: "reject_once"},
+					{ID: "allow_once", Label: "Allow once", Kind: protocol.OptionAllowOnce},
+					{ID: "reject_once", Label: "Reject", Kind: protocol.OptionRejectOnce},
 				}}
 			var ok bool
 			ans, ok = s.ask(ctx, turn, el)
@@ -723,9 +723,9 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitPermission, Title: "Allow Bash: rm -rf build/?", ToolCall: tool,
 				HardStop: dec.HardStop, HardStopReason: dec.HardStopReason,
 				Options: []protocol.AgentElicitationOption{
-					{ID: "allow_once", Label: "Allow once", Kind: "allow_once"},
-					{ID: "allow_always", Label: "Always allow", Kind: "allow_always"},
-					{ID: "reject_once", Label: "Reject", Kind: "reject_once"},
+					{ID: "allow_once", Label: "Allow once", Kind: protocol.OptionAllowOnce},
+					{ID: "allow_always", Label: "Always allow", Kind: protocol.OptionAllowAlways},
+					{ID: "reject_once", Label: "Reject", Kind: protocol.OptionRejectOnce},
 				}}
 			var ok bool
 			ans, ok = s.ask(ctx, turn, el)
@@ -751,7 +751,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	case tok[MockAskQuestion]:
 		el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitQuestion, Title: "Which color should the button be?",
 			Options: []protocol.AgentElicitationOption{
-				{ID: "blue", Label: "Blue", Kind: "choice"}, {ID: "green", Label: "Green", Kind: "choice"},
+				{ID: "blue", Label: "Blue", Kind: protocol.OptionChoice}, {ID: "green", Label: "Green", Kind: protocol.OptionChoice},
 			}, AllowText: true}
 		ans, ok := s.ask(ctx, turn, el)
 		if !ok {
@@ -935,8 +935,8 @@ func (s *mockSession) subagents(ctx context.Context, turn string) bool {
 	emit(write)
 	el := &protocol.AgentElicitation{ID: "e-" + b, Kind: protocol.ElicitPermission, Title: "Allow Write: docs/flags.md?", ToolCall: write.ToolCall,
 		Options: []protocol.AgentElicitationOption{
-			{ID: "allow_once", Label: "Allow once", Kind: "allow_once"},
-			{ID: "reject_once", Label: "Reject", Kind: "reject_once"},
+			{ID: "allow_once", Label: "Allow once", Kind: protocol.OptionAllowOnce},
+			{ID: "reject_once", Label: "Reject", Kind: protocol.OptionRejectOnce},
 		}}
 	if _, ok := s.askFrom(ctx, turn, b, el); !ok {
 		return false

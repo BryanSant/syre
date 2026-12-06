@@ -84,14 +84,13 @@ func TestAutoPermOptionSelection(t *testing.T) {
 		t.Fatalf("expected allow_once option, got %+v", got)
 	}
 
-	// Falls back to first non-always allow* kind when allow_once is absent.
+	// Falls back to allow_always when allow_once is absent.
 	opts2 := []store.QuestionOption{
-		{ID: "opt_always", Label: "Allow always", Kind: "allow_always"},
-		{ID: "opt_allow", Label: "Allow", Kind: "allow"},
 		{ID: "opt_deny", Label: "Reject", Kind: "reject_once"},
+		{ID: "opt_always", Label: "Allow always", Kind: "allow_always"},
 	}
-	if got := autoPermissionOption(opts2); got == nil || got.ID != "opt_allow" {
-		t.Fatalf("expected allow fallback option, got %+v", got)
+	if got := autoPermissionOption(opts2); got == nil || got.ID != "opt_always" {
+		t.Fatalf("expected allow_always fallback option, got %+v", got)
 	}
 
 	// Falls back to allow label (preferring non-always) when kinds are absent.

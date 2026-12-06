@@ -457,39 +457,56 @@ type AgentPlanItem struct {
 	Status string `json:"status,omitempty"` // pending, in_progress, completed
 }
 
-// Elicitation kinds.
+// ElicitationKind is what an elicitation asks of the user (AgentElicitation.Kind).
+type ElicitationKind string
+
 const (
-	ElicitPermission = "permission" // approve a tool call / edit / command
-	ElicitQuestion   = "question"   // the agent asks the user a question (choices and/or free text)
+	ElicitPermission ElicitationKind = "permission" // approve a tool call / edit / command
+	ElicitQuestion   ElicitationKind = "question"   // the agent asks the user a question (choices and/or free text)
 )
 
-// Permission action kinds.
+// PermissionAction is what a permission prompt would let the agent do
+// (AgentPermission.Action).
+type PermissionAction string
+
 const (
-	PermissionActionRun   = "run"   // execute a shell command
-	PermissionActionEdit  = "edit"  // create, edit, or delete files
-	PermissionActionRead  = "read"  // read files or search
-	PermissionActionFetch = "fetch" // network or URL fetch
-	PermissionActionOther = "other" // MCP tool or other capability
+	PermissionActionRun   PermissionAction = "run"   // execute a shell command
+	PermissionActionEdit  PermissionAction = "edit"  // create, edit, or delete files
+	PermissionActionRead  PermissionAction = "read"  // read files or search
+	PermissionActionFetch PermissionAction = "fetch" // network or URL fetch
+	PermissionActionOther PermissionAction = "other" // MCP tool or other capability
+)
+
+// OptionKind hints the UI what an elicitation's option does
+// (AgentElicitationOption.Kind); "" for an option of no known kind.
+type OptionKind string
+
+const (
+	OptionAllowOnce    OptionKind = "allow_once"
+	OptionAllowAlways  OptionKind = "allow_always"
+	OptionRejectOnce   OptionKind = "reject_once"
+	OptionRejectAlways OptionKind = "reject_always"
+	OptionChoice       OptionKind = "choice" // one answer of a question
 )
 
 // AgentPermission is the normalized, user-facing description of a permission prompt,
 // populated consistently across all agent adapters so the UI never displays raw tool JSON.
 type AgentPermission struct {
-	Action  string   `json:"action"`
-	Summary string   `json:"summary,omitempty"`
-	Command string   `json:"command,omitempty"`
-	Paths   []string `json:"paths,omitempty"`
-	URL     string   `json:"url,omitempty"`
-	Tool    string   `json:"tool,omitempty"`
-	Cwd     string   `json:"cwd,omitempty"`
-	Note    string   `json:"note,omitempty"`
-	Raw     string   `json:"raw,omitempty"`
+	Action  PermissionAction `json:"action"`
+	Summary string           `json:"summary,omitempty"`
+	Command string           `json:"command,omitempty"`
+	Paths   []string         `json:"paths,omitempty"`
+	URL     string           `json:"url,omitempty"`
+	Tool    string           `json:"tool,omitempty"`
+	Cwd     string           `json:"cwd,omitempty"`
+	Note    string           `json:"note,omitempty"`
+	Raw     string           `json:"raw,omitempty"`
 }
 
 // AgentElicitation is a request for the user's decision or input.
 type AgentElicitation struct {
 	ID         string                   `json:"id"`
-	Kind       string                   `json:"kind"`
+	Kind       ElicitationKind          `json:"kind"`
 	Title      string                   `json:"title"`
 	Detail     string                   `json:"detail,omitempty"`
 	Permission *AgentPermission         `json:"permission,omitzero"`
@@ -507,12 +524,11 @@ type AgentElicitation struct {
 	HardStopReason string `json:"hard_stop_reason,omitempty"`
 }
 
-// AgentElicitationOption is one choice; Kind hints the UI: allow_once, allow_always,
-// reject_once, reject_always, choice.
+// AgentElicitationOption is one choice.
 type AgentElicitationOption struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Kind  string `json:"kind,omitempty"`
+	ID    string     `json:"id"`
+	Label string     `json:"label"`
+	Kind  OptionKind `json:"kind,omitempty"`
 	// Consequence says what happens if the user picks it; Recommended marks the
 	// asker's recommendation (ask_user questions).
 	Consequence string `json:"consequence,omitempty"`

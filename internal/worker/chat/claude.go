@@ -201,7 +201,7 @@ func claudeLabel(acct Account) string {
 
 type claudePending struct {
 	id          string
-	kind        string
+	kind        protocol.ElicitationKind
 	toolName    string
 	input       jsontext.Value
 	suggestions jsontext.Value
@@ -1842,7 +1842,7 @@ func (s *claudeSession) handleControlRequest(l *claudeLine) {
 			el.Title = qs[0].Question
 			el.AllowText = true
 			for i, o := range qs[0].Options {
-				el.Options = append(el.Options, protocol.AgentElicitationOption{ID: fmt.Sprintf("opt_%d", i), Label: o.Label, Kind: "choice"})
+				el.Options = append(el.Options, protocol.AgentElicitationOption{ID: fmt.Sprintf("opt_%d", i), Label: o.Label, Kind: protocol.OptionChoice})
 			}
 			if len(qs) > 1 {
 				var more []string
@@ -1905,9 +1905,9 @@ func (s *claudeSession) handleControlRequest(l *claudeLine) {
 			Note:    ccTruncate(strings.Join(notes, " · "), 300),
 		}
 		el.Options = []protocol.AgentElicitationOption{
-			{ID: "allow_once", Label: "Allow", Kind: "allow_once"},
-			{ID: "allow_always", Label: "Always allow", Kind: "allow_always"},
-			{ID: "reject", Label: "Deny", Kind: "reject_once"},
+			{ID: "allow_once", Label: "Allow", Kind: protocol.OptionAllowOnce},
+			{ID: "allow_always", Label: "Always allow", Kind: protocol.OptionAllowAlways},
+			{ID: "reject", Label: "Deny", Kind: protocol.OptionRejectOnce},
 		}
 		protocol.NormalizePermission(el)
 	}
