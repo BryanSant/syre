@@ -1,6 +1,6 @@
 # The git host (design)
 
-Status: smart HTTP built (F5 part a). SSH, `syre backup` and mirroring are part b.
+Status: built (F5): smart HTTP, SSH, mirrors on machines, `syre backup` and `syre restore`.
 Linked from [factory.md](factory.md); a domain as [modules.md](modules.md) describes.
 
 The hub can host a project's repos itself, so a project needs no GitHub, GitLab or
@@ -25,7 +25,9 @@ hub moving (Settings → Network's rebind, a new public URL) never orphans it:
 | Added over SSH | `public_url`, else the hub's address on the network; with the hub on loopback only, the work fails saying so |
 
 A person gets the URL on `public_url`, else the address their browser used (Projects and
-repos shows it, `clone_url` in the REST views).
+repos shows it, `clone_url` in the REST views). When the hub serves SSH, the views also
+carry `ssh_url`, `ssh://<that host>:<the SSH port>/<project>/<repo>.git`. Machines always
+use smart HTTP.
 
 The **URL** is `/git/<project>/<repo>.git`: the current names of the repo and of the
 project it was created in (or, once it left that project, its first). A project or a
@@ -160,6 +162,125 @@ by its URL path `git/<project>/<repo>`, whatever host it names). Moving a chat's
 checkout to another machine (migration, transfer) still uses the sending machine's
 URL: both machines must reach the hub on the same address.
 
+## SSH
+
+Off until `[git] ssh_listen` is set in `hub.toml` (`":2222"`, say); the hub then serves
+the same repos over SSH on that address (`internal/githost/githostssh`, on
+`golang.org/x/crypto/ssh`: plan decision 7, departure 2, no `wish`). The server is git's
+and nothing else's:
+
+- **Public keys only.** A key is a principal through the hub's
+  `githostssh.Authenticator` (`gitSSHAuth`): a **machine** signs in with its fleet
+  identity, the transfer key pair its syred already has (`internal/transferkey`; the hub
+  learned the public key from `worker.hello` into `transfer_keys`, and removing the
+  machine deletes it; a machine that joined with a code and whose credentials were all
+  revoked is refused, as over HTTP); a **person** with a key they added under **Settings → Devices**
+  ("Git over SSH", REST `/api/git/ssh-keys`, table `git_ssh_keys` in the domain's schema
+  file). With `--no-auth` any key is the person "local", as any HTTP request is. There is
+  no MCP principal over SSH: an MCP credential is a token, and adding a key is a person's
+  route.
+- **One request.** A session takes `env GIT_PROTOCOL` (protocol v2 passes through) and
+  one `exec` of `git-upload-pack '<path>'` or `git-receive-pack '<path>'`, quoted as git
+  quotes it. The path is `<project>/<repo>[.git]`, a leading `/` allowed: exactly two
+  segments, no `.`/`..`, no `\`, no control characters, nothing starting with `-` or
+  `~`. It is resolved by name or sid (`Service.Resolve`), never as a file path, so no path
+  reaches the disk. `git-upload-archive`, a shell (answered with a one-line "no shell"),
+  a pty, subsystems, port and agent forwarding are refused.
+- **The same code as HTTP.** The conversation is piped to `Service.Serve` with
+  `Stateless: false` and the channel as stdin/stdout: `Authorize` (people and machines
+  write, read is any principal), the per-repo lock of a push, and the ref comparison that
+  records `RefsUpdated` (with the pusher, `ssh key <name>` or the machine) are the ones
+  smart HTTP uses. git's exit status goes back as the session's; a refusal is a `fatal:`
+  line on stderr and status 128.
+- **Bounds.** At most 64 connections at once (more are closed), 30 s for the handshake
+  and for the exec to arrive, a connection idle for 10 minutes is closed, and git runs
+  under `[git] timeout_minutes`. x/crypto's default key exchanges, ciphers and MACs; the
+  server version is `SSH-2.0-Syre`. The hub waits for open sessions at shutdown before it
+  closes its database.
+- **Host key.** ed25519, made once into the Syre home next to the database
+  (`syre-git-host-key`, 0600, and `.pub`). Settings → Devices shows its SHA256
+  fingerprint, and so does `syre status`; a client checks it the first time ssh asks.
+
+```
+git clone ssh://hub.example:2222/Factory/api.git
+```
+
+## Mirrors
+
+A hosted repo may be **mirrored to one machine** (Projects and repos → the repo → "Mirror
+on"; REST `PUT /api/git/repos/{repo}/mirror {machine}`, `""` stops). That machine's
+syred keeps a bare copy at `<syred state dir>/mirrors/<project sid>/<repo sid>.git` (the
+hub's own layout, so renames never move it), ref for ref equal to the hub's: a second
+copy of the code on another disk.
+
+**How it syncs.** After every `RefsUpdated` (subscriber `githost.mirror-pushed-refs`),
+the hub writes a git bundle of what the mirror lacks, incremental against the refs the
+mirror last confirmed (`git bundle create --all ^<confirmed>…`), into its blob store and
+sends **`githost.mirror`** (`protocol.GitMirror`: a sync id, the bundle's digest and
+size, every ref the mirror must end with, HEAD's branch). syred downloads the bundle over
+its link (`blob.get`, scoped to the sync id: the hub admits only that machine's pending
+bundle), checks it (`git bundle verify`), unbundles it, then moves every ref in one
+`git update-ref --stdin` transaction (refs the hub no longer has are deleted) and points
+HEAD; it answers **`githost.mirror.synced`** (spooled, final_status) with the refs it now
+has. Nothing to send (a deleted branch, a ref moved to a commit the mirror has): no
+bundle, only refs. **Everything travels on the link**, so a machine that cannot reach the
+hub's HTTP port (the hub attaches to it over SSH) mirrors as well as one that joined;
+this was chosen over a `git fetch` from the hub for that reason, and because the bundle
+is deterministic (the hub decides what the copy holds).
+
+**Lag and recovery.** The mirror's state is `pending` (asked, not answered: the machine
+may be offline), `synced` or `failed`, with when the hub last asked and when the mirror
+last confirmed; the repo views carry it as `mirror` and the web app shows "in sync, 5 min
+ago" or "catching up since …". A machine that links while a sync is pending or failed is
+sent it again (a fresh bundle). An answer to a sync a newer push replaced is ignored. A
+mirror that lacks what an incremental bundle assumed (its directory was deleted) says
+so (`missing`), and the hub forgets what it confirmed and sends everything once. A
+pending sync's bundle is pinned in the blob store (`blob.Referrer`); afterwards the
+retention sweep removes it.
+
+## Backup
+
+The hub is the only copy of a hosted repo's code, so `syre backup` ships with the git
+host. Run it on the hub's machine, while the hub runs or not:
+
+```
+syre backup [--out dir] [--blobs] [--config hub.toml]
+syre restore syre-backup-20261206T150405Z.tar.gz        # into an empty Syre home (--home)
+```
+
+`syre backup` writes **one archive**, `syre-backup-<UTC time>.tar.gz`, **mode 0600**
+(`internal/backup`):
+
+| In the archive | |
+|---|---|
+| `manifest.json` | format, syre version, schema checksum, time; every file's size and SHA-256; each hosted repo's dir, HEAD and refs; the blob store's list |
+| `hub/syre.db` | the database, a consistent snapshot: `VACUUM INTO` reads one transaction while the hub writes on (WAL) |
+| `hub/hub.toml` | the hub's configuration, when it has one |
+| `hub/…` keys | the secret key (`syre-secret.key`: it decrypts the database's secrets), the tokens file (the recovery key), the transfer grant key, the hub's SSH key and the git SSH host key |
+| `git/<project sid>/<repo sid>.git.bundle` | `git bundle --all` of each hosted repo the snapshot lists (an empty repo has none) |
+| `blobs/<sha256>` | with `--blobs`, the blob store's blobs (pipeline artifacts); always listed in the manifest |
+
+**The archive holds the hub's secrets**: anyone who has it can read the database's
+encrypted secrets (deploy secret sets, LLM keys) and sign in with the recovery key. Keep
+it as you keep the Syre home. A secret key given in `$SYRE_SECRET_KEY` instead of a
+file is not in it (the manifest says so); restore with the same value. Not in it:
+`<git dir>/deleted` (repos deleted from Syre), saved sessions, `signals.db`, and the
+syred state that shares the home (a machine's own identity).
+
+A bundle is written after the snapshot, so it may hold a push the database has not
+recorded; the restored hub records and publishes that push when it starts
+(`Service.Reconcile`), as after any stop.
+
+`syre restore <archive>` refuses a Syre home that is not empty (or missing), checks
+every file against the manifest (a truncated or altered archive is refused before
+anything is placed, as is a path that would leave the home), refuses a backup of another
+schema (restore it with the build that made it), puts `hub.toml` in the home, then the
+database, keys, each repo (`git init --bare` with the hub's settings, `git fetch` of its
+bundle, its refs checked against the manifest) and the blobs where that `hub.toml`
+places them. Then start the hub (`syre serve` or `syre setup`). Machines that joined
+reconnect with their credentials when the hub is reachable on the same address; the
+machines the hub attaches to over SSH accept it because its SSH key came back.
+
 ## Configuration
 
 ```toml
@@ -167,15 +288,5 @@ URL: both machines must reach the hub on the same address.
 dir = "/srv/syre/git"     # default <home>/git
 max_request_mb = 2048     # one push, after gzip
 timeout_minutes = 30      # one git request
+ssh_listen = ":2222"      # git over SSH; unset (the default): off
 ```
-
-## For part b (SSH, backup, mirror)
-
-- SSH: `[git] ssh_listen`, `golang.org/x/crypto/ssh`, accepting only
-  `git-upload-pack '<path>'` and `git-receive-pack '<path>'`. Resolve the path with
-  `Service.Resolve(project, repo)`, authenticate the key to a `githost.Principal`
-  (machines by their fleet identity, people by keys added under Settings → Devices), and
-  run `Service.Serve` with `Stateless: false` and the channel as stdin/stdout:
-  authorization, the per-repo lock and the ref events are the same code.
-- Backup: every repo is `Service.List()`, at `Service.Path(repo)`, under `Service.Dir()`
-  (skip `deleted/`); `Service.Snapshot` reads its refs.

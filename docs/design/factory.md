@@ -13,10 +13,13 @@ resolves. The Ship view shows it, and every Review and deploy approval is timed
 production machines) and can be run by hand ([Try the loop](#try-the-loop)). Each part
 is a domain behind its own contract (F2.5, [modules.md](modules.md)).
 
-**F5, the git host, has begun:** the hub hosts repos itself over smart HTTP, so a project
-needs no external remote: a push to a hosted repo starts its pipeline run, machines
-clone it from the hub with their own credential, and delivery is direct
-([githost.md](githost.md)). SSH, `syre backup` and mirroring are next.
+**F5, the git host, is built:** the hub hosts repos itself over smart HTTP and SSH, so a
+project needs no external remote: a push to a hosted repo (either transport) starts its
+pipeline run, machines clone it from the hub with their own credential, and delivery is
+direct. Because the hub is then the only copy of the code, `syre backup` writes a
+consistent snapshot (database, a bundle per repo, configuration and keys) that `syre
+restore` puts into an empty home, and a hosted repo can be mirrored to a machine, kept in
+sync over its link after every push ([githost.md](githost.md)).
 
 Deliberately not in M1: an OCI registry and container services (F6: services are
 single binaries); host
@@ -1076,7 +1079,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | F2 Blobs and artifacts (built) | `internal/blob` (disk store under `<home>/blobs/sha256/`); `PUT`/`GET /api/blobs/{digest}`; artifacts uploaded over the link after a passing run, recorded with its end; retention of artifacts, runs and blobs ([Blobs and artifacts](#blobs-and-artifacts)) | A release step's binary is in the blob store and downloadable by digest |
 | F3 Deploy (built: [Deploys](#deploys), [The applier](#the-applier)) | Environments, targets, secret sets, releases, deploys; `internal/deploy` and the syred applier (`internal/worker/deploy`: release directories, systemd user units, health gate, rollback); `deploy.*` messages; the production approval card | A merged change reaches staging by itself and production after one tap; a failed health gate rolls back |
 | F4 Checks and incidents (built: [Checks and incidents](#checks-and-incidents), [The Ship view](#the-ship-view), [Decision timing](#decision-timing)) | `check.state`; incidents by fingerprint; rollback in the watch window; bug issues; the loop guard; pulse triggers; a minimal Ship view; decision timing; retention of releases, deploys and incidents; `syred uninstall` stops deployed services | A broken release on a VPS is rolled back, files one bug, is fixed by Autopilot, and the incident resolves after Review and one approval |
-| F5 Git host (smart HTTP built: [githost.md](githost.md); SSH, backup, mirror next) | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; backup and mirror | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
+| F5 Git host (built: [githost.md](githost.md)) | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; `syre backup` / `syre restore`; a mirror of a repo on a machine, synced over its link | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
 | F6 Registry and containers | `/v2/` over the blob store; `[[image]]` steps; `compose` services pinned by digest; blob GC | A container service is built, stored, deployed and monitored with no external forge or registry |
 | F7 Runbooks and maintenance | `.syre/host.toml` (check, apply, check; privileged steps under a per-environment grant); runbooks proven on a disposable guest; threshold checks on a schedule | A fresh VPS is taken from bare to serving by a reviewed runbook |
 | F8 Adapters | Trackers (GitHub Issues, Linear, Jira), Bitbucket, commit checks from external CI, ref polling, external registries, alert sources, S3 and GCS blob backends, `gitops` deployer | Each on demand |

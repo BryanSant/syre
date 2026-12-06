@@ -29,8 +29,8 @@ A domain `D` (by example, `pipeline`) owns:
 |---|---|---|
 | `internal/D` | Types, the `Service`, the `Store` interface it needs, the events it emits, the interfaces it needs from others, its event subscribers | `internal/pipeline` (`service.go`, `store.go`, `dispatch.go`, `subscribers.go`, `retention.go`, `view.go`), `internal/deploy`, `internal/incident` (`service.go`, `respond.go`), `internal/githost` |
 | `internal/D/Dsql` | The SQLite `Store`, its schema file | `internal/pipeline/pipelinesql` (`schema.sql`), `internal/deploy/deploysql`, `internal/incident/incidentsql`, `internal/githost/githostsql` |
-| `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp`, `internal/deploy/deployhttp`, `internal/incident/incidenthttp`; `internal/githost/githosthttp` serves git's smart HTTP protocol instead, with its own `Authenticator` (below) |
-| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads), `internal/worker/deploy` (the applier), `internal/worker/check` (the checks of deployed services), `internal/worker/githost` (keeps the git credential the hub sends) |
+| `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp`, `internal/deploy/deployhttp`, `internal/incident/incidenthttp`, `internal/githost/githostapi`; the git host also has `githosthttp` (git's smart HTTP protocol) and `githostssh` (git over SSH), each with its own `Authenticator` (below) |
+| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads), `internal/worker/deploy` (the applier), `internal/worker/check` (the checks of deployed services), `internal/worker/githost` (keeps the git credential the hub sends, and this machine's mirrors of hosted repos) |
 | `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go`, `deploy.go`, `check.go`, `githost.go` |
 | `web/src/app/features/D` | Models, API service, store, components | `features/pipeline`, `features/deploy`, `features/incident`; `features/ship` (the Ship view) reads the deploy and incident features |
 
@@ -134,8 +134,11 @@ MCP credentials never pass a person's authentication, so a route that must be a 
 The git host is the exception that proves the rule: git's smart HTTP protocol is not
 REST, and git authenticates with HTTP Basic, so `githosthttp` is mounted at `/git/` as
 is and asks a `githosthttp.Authenticator` (the hub's `gitAuth`, over its device, machine
-and MCP credentials) for a `githost.Principal`; who may read and write is the domain's
-own decision (`githost.Authorize`), which the SSH server will share.
+and MCP credentials) for a `githost.Principal`. The SSH server (`githostssh`, on its own
+listener, `[git] ssh_listen`) asks a `githostssh.Authenticator` (the hub's `gitSSHAuth`:
+a machine's fleet key, a person's added key) the same. Who may read and write is the
+domain's own decision (`githost.Authorize`), shared by both. Its REST routes (SSH keys,
+mirrors) are an ordinary `hubapi.Module`, `githostapi`.
 
 ## Consumer-side interfaces
 
@@ -148,8 +151,8 @@ own package, and the composition root satisfies it:
 | `pipeline.Blobs` (`Stat`) | pipeline | the blob store |
 | `pipeline.Updates` (browser `fleet.update`) | pipeline | `browserUpdates` |
 | `blob.UploadScope` (`AcceptsUpload(machine, run)`) | blob | `pipeline.Service` |
-| `blob.DownloadScope` (`AcceptsDownload(machine, scope, digest)`) | blob | `deploy.Service` (a deploy applying on that machine whose release pins the digest) |
-| `blob.Referrer` (`ReferencedDigests`) | blob | `pipeline.Service` (artifact rows); `blob.Pins` with `deploy.Service` (live releases) |
+| `blob.DownloadScope` (`AcceptsDownload(machine, scope, digest)`) | blob | `downloadScopes` (compose.go): `deploy.Service` (a deploy applying on that machine whose release pins the digest) or `githost.Service` (that machine's mirror's pending bundle) |
+| `blob.Referrer` (`ReferencedDigests`) | blob | `pipeline.Service` (artifact rows); `blob.Pins` with `deploy.Service` (live releases) and `githost.Service` (pending mirror bundles) |
 | `deploy.Projects` (project, find, a project's repos) | deploy | `coreProjects` |
 | `deploy.Machines` (a machine's role, whether it allows deploy work) | deploy | `coreMachines` (the machine policy, as the placement gate reads it) |
 | `deploy.Artifacts` (`FindArtifact`) | deploy | `pipeline.Service` |
@@ -160,7 +163,9 @@ own package, and the composition root satisfies it:
 | `incident.Updates` (browser `fleet.update`) | incident | `browserUpdates` |
 | `githost.Repos` (a repo with its projects; find one by project and name) | githost | `coreHostedRepos` |
 | `githost.Credentials` (mint a git credential for a machine the hub attaches to) | githost | `machineGitCredentials` (the hub's machine credentials; none with `--no-auth` or for a joined machine) |
+| `githost.Machines` (a machine by reference; the machine whose fleet key has a fingerprint) | githost | `coreGitMachines` (the fleet's workers and `transfer_keys`) |
 | `githosthttp.Authenticator` (a git request's `githost.Principal`) | githosthttp | `gitAuth` |
+| `githostssh.Authenticator` (a public key's `githost.Principal`) | githostssh | `gitSSHAuth` (`--no-auth`, else `githost.Service.PrincipalForKey`) |
 
 Interfaces at a service boundary are the contract, and a test's fake is their second
 implementation; the rule against single-implementation interfaces is about third-party
@@ -224,7 +229,7 @@ Events of today:
 |---|---|---|
 | `events.MergeLanded` (with the issue the task delivered) | delivery (direct merge, PR merged or seen merged) | pipeline: queue a run on the default branch (not for a hosted repo: its push does); incident: record the fix of the incidents that filed the issue |
 | `events.RepoDeleted`, `events.ProjectDeleted` | the work API | pipeline: delete the runs; deploy: forget heads and the project; incident: delete a project's incidents; githost: move a deleted repo's bare repository to `<git dir>/deleted` |
-| `githost.RefsUpdated` | githost, with the refs a push or import changed (and at start, for a push whose record was lost) | pipeline: queue a run at the new head of a hosted repo's default branch |
+| `githost.RefsUpdated` | githost, with the refs a push (smart HTTP or SSH) or import changed (and at start, for a push whose record was lost) | pipeline: queue a run at the new head of a hosted repo's default branch; githost: ask the repo's mirror to catch up |
 | `pipeline.RunFinished` | pipeline, with the run's end (and the commit's deploy file) | controller: the `pipeline_failed` pulse trigger; deploy: record the repo's head, build a release |
 | `deploy.ReleaseCreated` | deploy, with the release | deploy: ask for a deploy in the first environment |
 | `deploy.DeployRequested` | deploy, with the deploy | controller: the `deploy_awaiting_approval` pulse trigger |
