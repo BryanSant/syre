@@ -2,6 +2,35 @@ package store
 
 import "time"
 
+// ReviewDecision is one Review decision on a task's work, kept for the decision timing
+// (docs/design/factory.md, "Decision timing"): when the work became available to review,
+// when a person decided, and whether it was the first decision on the work. Decision is
+// ReviewApproved or ReviewChangesRequested.
+type ReviewDecision struct {
+	ID        int64  `json:"id"`
+	TaskID    string `json:"task_id"`
+	IssueID   string `json:"issue_id,omitempty"`
+	ProjectID string `json:"project_id,omitempty"`
+	// Subject is the work the decision is on, across the sessions that carried it: the
+	// issue, else the task whose requested changes a follow-up session took over, else the
+	// task.
+	Subject  string `json:"subject"`
+	Decision string `json:"decision"`
+	// Round is 1 for the first decision on Subject, 2 for the one after changes were
+	// requested once, and so on.
+	Round       int       `json:"round"`
+	DecidedBy   string    `json:"decided_by,omitempty"`
+	AvailableAt time.Time `json:"available_at"`
+	DecidedAt   time.Time `json:"decided_at"`
+}
+
+// ReviewDecisionFilter selects Review decisions made at or after Since.
+type ReviewDecisionFilter struct {
+	ProjectID string
+	Since     time.Time
+	Limit     int
+}
+
 // RepoPR is one repository's PR/MR in a multi-repo delivery.
 type RepoPR struct {
 	Repo      string `json:"repo"`

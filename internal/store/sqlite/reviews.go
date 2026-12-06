@@ -145,3 +145,48 @@ func repoPRsJSON(prs []store.RepoPR) string {
 	}
 	return string(b)
 }
+
+// AddReviewDecision records a Review decision, numbering its round on its subject.
+func (s *SQLiteStore) AddReviewDecision(ctx context.Context, d store.ReviewDecision) (store.ReviewDecision, error) {
+	if d.TaskID == "" || d.Subject == "" {
+		return d, errors.New("a review decision names its task and subject")
+	}
+	err := s.db.QueryRowContext(ctx, `
+		INSERT INTO review_decisions (task_id, issue_id, project_id, subject, decision, round, decided_by, available_at, decided_at)
+		VALUES (?, ?, ?, ?, ?, (SELECT COUNT(1) + 1 FROM review_decisions WHERE subject = ?), ?, ?, ?)
+		RETURNING id, round`,
+		d.TaskID, d.IssueID, d.ProjectID, d.Subject, d.Decision, d.Subject, d.DecidedBy,
+		formatTime(d.AvailableAt.UTC()), formatTime(d.DecidedAt.UTC())).Scan(&d.ID, &d.Round)
+	return d, err
+}
+
+// ListReviewDecisions returns Review decisions made at or after f.Since, newest first.
+func (s *SQLiteStore) ListReviewDecisions(ctx context.Context, f store.ReviewDecisionFilter) ([]store.ReviewDecision, error) {
+	q, args := `SELECT id, task_id, issue_id, project_id, subject, decision, round, decided_by, available_at, decided_at
+		FROM review_decisions WHERE decided_at >= ?`, []any{formatTime(f.Since.UTC())}
+	if f.ProjectID != "" {
+		q, args = q+` AND project_id = ?`, append(args, f.ProjectID)
+	}
+	q += ` ORDER BY decided_at DESC, id DESC`
+	if f.Limit > 0 {
+		q, args = q+` LIMIT ?`, append(args, f.Limit)
+	}
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []store.ReviewDecision
+	for rows.Next() {
+		var (
+			d                  store.ReviewDecision
+			available, decided string
+		)
+		if err := rows.Scan(&d.ID, &d.TaskID, &d.IssueID, &d.ProjectID, &d.Subject, &d.Decision, &d.Round, &d.DecidedBy, &available, &decided); err != nil {
+			return nil, err
+		}
+		d.AvailableAt, d.DecidedAt = parseTime(available), parseTime(decided)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}

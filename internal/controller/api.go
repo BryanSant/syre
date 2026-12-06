@@ -399,6 +399,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("PUT /api/workers/{id}/ssh-host", s.requireBrowserAuth(s.byRef(ids.Machine, s.handlePutWorkerSSHHost)))
 	s.mux.Handle("POST /api/workers/{id}/ssh-test", s.requireBrowserAuth(s.byRef(ids.Machine, s.handleTestWorkerSSH)))
 	s.mux.Handle("GET /api/reviews", s.requireBrowserAuth(s.handleListReviews))
+	s.mux.Handle("GET /api/review-decisions", s.requireBrowserAuth(s.handleReviewDecisions))
 	s.mux.Handle("GET /api/audit", s.requireBrowserAuth(s.handleListAudit))
 	// Transfer execution (SYR-M32P9): move repo state between machines, probe a pair.
 	s.mux.Handle("POST /api/transfers", s.requireBrowserAuth(s.handleMoveRepoState))

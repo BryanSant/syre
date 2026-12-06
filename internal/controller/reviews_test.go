@@ -179,7 +179,7 @@ func TestReviewApproveDirectLocalOnlyRecordsDecisionAndTimeline(t *testing.T) {
 func TestReviewRequestChangesOnFinishedWorkStartsAFollowUp(t *testing.T) {
 	t.Parallel()
 	e := newAuditEnv(t)
-	_ = e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
+	w := e.th.connectWorker(t, testWorkerInfo("w1", "alpha"), nil, "w1")
 	ctx := context.Background()
 	if err := e.th.st.CreateTask(ctx, store.Task{ID: "t1", WorkerID: "w1", Agent: "mock", Workdir: "/r", Title: "Word count",
 		Prompt: "count words", Status: protocol.TaskStatusCompleted}); err != nil {
@@ -199,6 +199,44 @@ func TestReviewRequestChangesOnFinishedWorkStartsAFollowUp(t *testing.T) {
 	if !strings.Contains(follow.Prompt, "Handle empty files") || !strings.Contains(follow.Prompt, "count words") ||
 		follow.WorkerID != "w1" || follow.Workdir != "/r" {
 		t.Fatalf("follow-up task %+v", follow)
+	}
+
+	// The decision timing (docs/design/factory.md, "Decision timing"): the follow-up's
+	// approval is the second decision on the same work, so not a first look.
+	done := time.Now().UTC()
+	if err := e.th.st.SetTaskTurnEnded(ctx, follow.ID, done); err != nil {
+		t.Fatal(err)
+	}
+	stop := answerGitRPCs(w, protocol.GitInfoResult{OK: true, IsGitRepo: true, Branch: "syre/t1", DefaultBranch: "main"}, nil, nil)
+	defer stop()
+	if _, err := e.th.h.ReviewTask(ctx, nil, follow.ID, store.ReviewApproved, ""); err != nil {
+		t.Fatal(err)
+	}
+	ds, err := e.th.st.ListReviewDecisions(ctx, store.ReviewDecisionFilter{})
+	if err != nil || len(ds) != 2 {
+		t.Fatalf("decisions %+v %v", ds, err)
+	}
+	approved, changes := ds[0], ds[1]
+	if changes.TaskID != "t1" || changes.Subject != "t1" || changes.Round != 1 || changes.Decision != store.ReviewChangesRequested ||
+		changes.DecidedBy != e.user || changes.AvailableAt.After(changes.DecidedAt) {
+		t.Fatalf("changes requested %+v", changes)
+	}
+	if approved.TaskID != follow.ID || approved.Subject != "t1" || approved.Round != 2 || approved.Decision != store.ReviewApproved ||
+		!approved.AvailableAt.Equal(done.Truncate(time.Microsecond)) && approved.AvailableAt.Sub(done).Abs() > time.Millisecond {
+		t.Fatalf("approved %+v (completed %v)", approved, done)
+	}
+	code, raw = e.do(t, credCookie, http.MethodGet, "/api/review-decisions?days=7", "")
+	var sum struct {
+		Decisions, Approved, Rejected, FirstLooks, ApprovedFirstLook int
+	}
+	if err := json.Unmarshal([]byte(raw), &sum, json.MatchCaseInsensitiveNames(true)); code != http.StatusOK || err != nil {
+		t.Fatalf("GET /api/review-decisions: %d %s %v", code, raw, err)
+	}
+	if !strings.Contains(raw, `"first_looks":1`) || !strings.Contains(raw, `"approved_first_look":0`) || !strings.Contains(raw, `"decisions":2`) {
+		t.Fatalf("summary %s", raw)
+	}
+	if code, _ := e.do(t, credCookie, http.MethodGet, "/api/review-decisions?project=nope", ""); code != http.StatusNotFound {
+		t.Fatalf("unknown project: %d", code)
 	}
 }
 

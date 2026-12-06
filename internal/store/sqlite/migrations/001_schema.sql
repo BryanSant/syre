@@ -964,6 +964,26 @@ CREATE TABLE reviews (
 CREATE UNIQUE INDEX idx_reviews_task ON reviews(task_id) WHERE task_id != '';
 CREATE UNIQUE INDEX idx_reviews_chat ON reviews(chat_id) WHERE chat_id != '';
 
+-- Every Review decision, for the decision timing (docs/design/factory.md, "Decision
+-- timing"): how long work waited in Review before a person decided, and whether the
+-- decision was the first on that work (subject: the issue, else the task a follow-up
+-- session continues, else the task). round: 1 + the decisions on the subject before it.
+-- decision: approved | changes_requested.
+CREATE TABLE review_decisions (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id      TEXT NOT NULL,
+    issue_id     TEXT NOT NULL DEFAULT '',
+    project_id   TEXT NOT NULL DEFAULT '',
+    subject      TEXT NOT NULL,
+    decision     TEXT NOT NULL,
+    round        INTEGER NOT NULL,
+    decided_by   TEXT NOT NULL DEFAULT '',
+    available_at TEXT NOT NULL,
+    decided_at   TEXT NOT NULL
+);
+CREATE INDEX idx_review_decisions_time ON review_decisions(decided_at);
+CREATE INDEX idx_review_decisions_subject ON review_decisions(subject);
+
 -- Persisted deduplication of PR/MR review comments already delivered to the agent.
 CREATE TABLE review_seen_comments (
     task_id    TEXT NOT NULL,

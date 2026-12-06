@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/decision"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -113,6 +115,7 @@ func (h *Hub) ReviewTask(ctx context.Context, svc *FleetService, taskID, decisio
 	if err != nil {
 		return res, err
 	}
+	h.recordReviewDecision(ctx, t, cur)
 	verb := "Approved"
 	if decision == store.ReviewChangesRequested {
 		verb = "Changes requested: " + oneLine(note, 200)
@@ -143,6 +146,84 @@ func (h *Hub) ReviewTask(ctx context.Context, svc *FleetService, taskID, decisio
 	}
 
 	return h.deliverApproved(ctx, svc, t, cur)
+}
+
+// recordReviewDecision keeps a Review decision for the decision timing
+// (docs/design/factory.md, "Decision timing"; plan decision 10 is revisited on it): how
+// long the work waited in Review and whether this is the first decision on it. The work
+// is the issue, else the task whose requested changes this follow-up session carries,
+// else the task. It became available when the session's last turn ended (or it
+// completed), or when an earlier decision on this task was made, whichever came later.
+// A failure is logged: the decision itself stands.
+func (h *Hub) recordReviewDecision(ctx context.Context, t store.Task, r store.Review) {
+	if r.DecidedAt == nil {
+		return
+	}
+	d := store.ReviewDecision{TaskID: t.ID, IssueID: t.IssueID, ProjectID: t.ProjectID, Subject: t.IssueID, Decision: r.Decision,
+		DecidedBy: r.DecidedBy, DecidedAt: *r.DecidedAt}
+	if d.Subject == "" {
+		d.Subject = h.reviewSubject(ctx, t.ID)
+	}
+	d.AvailableAt = t.CreatedAt
+	for _, at := range []*time.Time{t.StartedAt, t.CompletedAt, t.TurnEndedAt} {
+		if at != nil && at.After(d.AvailableAt) {
+			d.AvailableAt = *at
+		}
+	}
+	if prev, err := h.store.ListReviewDecisions(ctx, store.ReviewDecisionFilter{Since: d.AvailableAt}); err == nil {
+		for _, p := range prev {
+			if p.TaskID == t.ID && p.DecidedAt.After(d.AvailableAt) && p.DecidedAt.Before(d.DecidedAt) {
+				d.AvailableAt = p.DecidedAt
+			}
+		}
+	}
+	d.AvailableAt = minTime(d.AvailableAt, d.DecidedAt)
+	if _, err := h.store.AddReviewDecision(context.WithoutCancel(ctx), d); err != nil {
+		h.logger.Warn("record a review decision failed", "task_id", t.ID, "err", err)
+	}
+}
+
+// reviewSubject is the work a task's Review decides: the subject of the session whose
+// requested changes taskID carries (a follow-up session), else taskID itself.
+func (h *Hub) reviewSubject(ctx context.Context, taskID string) string {
+	all, err := h.store.ListReviews(ctx)
+	if err != nil {
+		return taskID
+	}
+	for _, r := range all {
+		if r.TaskID == "" || r.FollowUpTaskID != taskID {
+			continue
+		}
+		if prev, err := h.store.GetTask(ctx, r.TaskID); err == nil && prev.IssueID != "" {
+			return prev.IssueID
+		}
+		return h.reviewSubject(ctx, r.TaskID)
+	}
+	return taskID
+}
+
+func minTime(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// ReviewDecisionSummary summarizes the Review decisions of the window before now (a
+// project's, or every project's for projectID ""): how many, how long the work waited,
+// and how often the first look approved it without changes.
+func (h *Hub) ReviewDecisionSummary(ctx context.Context, projectID string, window time.Duration) (decision.Summary, error) {
+	since := time.Now().UTC().Add(-window)
+	ds, err := h.store.ListReviewDecisions(ctx, store.ReviewDecisionFilter{ProjectID: projectID, Since: since})
+	if err != nil {
+		return decision.Summary{}, err
+	}
+	samples := make([]decision.Sample, 0, len(ds))
+	for _, d := range ds {
+		samples = append(samples, decision.Sample{Waited: d.DecidedAt.Sub(d.AvailableAt), Approved: d.Decision == store.ReviewApproved,
+			FirstLook: d.Round == 1})
+	}
+	return decision.Summarize(since, samples), nil
 }
 
 // deliverChanges hands requested changes to the agent the way a human message reaches a
@@ -311,6 +392,27 @@ func (s *Server) handleListReviews(w http.ResponseWriter, r *http.Request) {
 		all = []store.Review{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"reviews": all})
+}
+
+// GET /api/review-decisions?project=&days= (decision.Summary; 30 days by default)
+func (s *Server) handleReviewDecisions(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	projectID := ""
+	if ref := strings.TrimSpace(r.URL.Query().Get("project")); ref != "" {
+		p, err := s.hub.resolveProject(ctx, ref)
+		if err != nil {
+			writeReviewError(w, err)
+			return
+		}
+		projectID = p.ID
+	}
+	days, _ := strconv.Atoi(r.URL.Query().Get("days")) // absent or not a number: the default window
+	sum, err := s.hub.ReviewDecisionSummary(ctx, projectID, decision.Window(days))
+	if err != nil {
+		writeReviewError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sum)
 }
 
 // POST /api/tasks/{id}/review {"decision": "approved"|"changes_requested", "note": "…"}
