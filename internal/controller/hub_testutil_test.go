@@ -283,6 +283,11 @@ func (th *testHub) connectWorker(t *testing.T, info protocol.WorkerInfo, active 
 	fw := th.dialWorker(t, info, active)
 	waitFor(t, 5*time.Second, "worker "+wantID+" to connect", func() bool { return th.h.IsWorkerConnected(wantID) })
 	waitFor(t, 5*time.Second, "worker "+wantID+" vitals", func() bool { return th.h.WorkerMetrics(wantID) != nil })
+	// The hello heartbeat is applied to the end (its load is computed last, from the
+	// machine's policy as read then): a test that changes the policy next must not race it,
+	// or a control-only policy read by that heartbeat leaves the machine's load at 100%
+	// memory for the smoothing's release time and holds automatic work.
+	waitFor(t, 5*time.Second, "worker "+wantID+" load", func() bool { return th.h.workerLoad(wantID) != nil })
 	return fw
 }
 
