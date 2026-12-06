@@ -22,6 +22,7 @@ export const SID_PREFIXES = [
   'mc', // machine credential
   'dr', // policy directive
   'pp', // policy proposal
+  'pl', // pipeline run
 ] as const;
 
 export type SidPrefix = (typeof SID_PREFIXES)[number];
@@ -96,6 +97,7 @@ export function resolveSidRoute(sid: string, options: { phone?: boolean } = {}):
     case 'rv':
     case 'p':
     case 'r':
+    case 'pl':
       return phone ? '/inbox' : '/plan';
     case 'q':
     case 'rq':

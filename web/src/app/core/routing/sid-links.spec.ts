@@ -82,7 +82,7 @@ describe('sid-links', () => {
       expect(resolveSidRoute('mc7qk3m', { phone: false })).toBe('/fleet');
       expect(resolveSidRoute('mc7qk3m', { phone: true })).toBe('/fleet');
 
-      for (const prefix of ['rv', 'p', 'r'] as const) {
+      for (const prefix of ['rv', 'p', 'r', 'pl'] as const) {
         expect(resolveSidRoute(`${prefix}7qk3m`, { phone: false })).toBe('/plan');
         expect(resolveSidRoute(`${prefix}7qk3m`, { phone: true })).toBe('/inbox');
       }

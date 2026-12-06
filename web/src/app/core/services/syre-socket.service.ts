@@ -37,6 +37,8 @@ import { SessionActivity, SessionStall, ShellReminder } from '../models/activity
 import { Review } from '../models/review.models';
 import { Device } from '../models/device.models';
 import { DevicesStore } from '../state/devices.store';
+import { PipelineStore } from '../state/pipeline.store';
+import type { PipelineRun } from '../models/pipeline.models';
 import { ActivityStore } from '../state/activity.store';
 import { StallStore } from '../state/stall.store';
 import { AgentAccountsStore } from '../state/agent-accounts.store';
@@ -87,6 +89,7 @@ export class SyreSocketService {
   private readonly notifications = inject(NotificationService);
   private readonly auth = inject(AuthService);
   private readonly devices = inject(DevicesStore);
+  private readonly pipelines = inject(PipelineStore);
   private readonly vault = inject(CredentialVaultStore);
   private readonly agentProfiles = inject(AgentProfilesStore);
   private readonly updates = inject(UpdateStore);
@@ -315,6 +318,7 @@ export class SyreSocketService {
           chat_scope?: ChatScopeView;
           person?: Person;
           observed_adopt?: ObservedAdoptUpdate;
+          pipeline_run?: PipelineRun;
         } | undefined;
         if (!p) return;
         if (p.kind === 'credentials' && Array.isArray(p.credentials)) {
@@ -347,6 +351,8 @@ export class SyreSocketService {
           this.stalls.forget(p.deleted_id);
         } else if (p.kind === 'review' && p.review) {
           this.fleetStore.upsertReview(p.review);
+        } else if (p.kind === 'pipeline_run' && p.pipeline_run) {
+          this.pipelines.apply(p.pipeline_run);
         } else if (p.kind === 'device' && p.device) {
           this.devices.apply(p.device);
         } else if (p.kind === 'device_revoked' && p.deleted_id) {

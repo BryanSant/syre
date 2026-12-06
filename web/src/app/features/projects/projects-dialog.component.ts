@@ -9,6 +9,7 @@ import { ApiClientService, ApiError } from '../../core/services/api-client.servi
 import { FleetStore } from '../../core/state/fleet.store';
 import { ProjectDiscoveryStore } from '../../core/state/project-discovery.store';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
+import { PipelineRunsDialogComponent } from '../pipeline/pipeline-runs-dialog.component';
 import { IconComponent } from '../../shared/icon.component';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
@@ -21,7 +22,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
   selector: 'sy-projects-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ModalDialogComponent, IconComponent, TooltipDirective, BranchTemplateInputComponent],
+  imports: [FormsModule, ModalDialogComponent, IconComponent, TooltipDirective, BranchTemplateInputComponent, PipelineRunsDialogComponent],
   template: `
     <app-modal-dialog labelledBy="sy-projects-title" panelClass="w-full max-w-2xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 max-h-[86vh] overflow-y-auto" (close)="close.emit()">
       <div data-dialog-header class="flex items-start gap-3 mb-4">
@@ -243,6 +244,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                       <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)]">({{ r.default_branch }})</span>
                     }
                     <span class="flex-1"></span>
+                    <button type="button" class="sy-btn sy-btn-sm" [attr.data-testid]="'repo-pipeline-runs-' + r.sid" (click)="runsOf.set({ project: p, repo: r })" [attr.aria-label]="'Pipeline runs of ' + r.name">Runs</button>
                     <button type="button" class="sy-btn sy-btn-sm" (click)="startChat(p, r)" [attr.aria-label]="'Start a chat in ' + r.name">Chat here</button>
                     <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Remove repo ' + r.name" [syTooltip]="isShared(r) ? 'Detach from this project (kept in other projects)' : 'Remove the repo from the project'" (click)="deleteRepo(p, r)"><app-icon name="close" [size]="12" /></button>
                   </div>
@@ -323,6 +325,9 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
         </details>
       }
     </app-modal-dialog>
+    @if (runsOf(); as o) {
+      <sy-pipeline-runs-dialog [project]="o.project" [repo]="o.repo" (close)="runsOf.set(null)" />
+    }
   `,
 })
 export class ProjectsDialogComponent implements OnInit {
@@ -342,6 +347,8 @@ export class ProjectsDialogComponent implements OnInit {
   readonly attachRepoId = signal('');
   readonly busy = signal(false);
   readonly error = signal('');
+  /** The repo whose pipeline runs are open (over this dialog). */
+  readonly runsOf = signal<{ project: Project; repo: Repo } | null>(null);
   readonly deliveryModeChoices = DELIVERY_MODE_OPTIONS.filter((o) => o.value !== '');
   readonly mergeStyleChoices = MERGE_STYLE_OPTIONS;
   readonly questionAutonomyChoices = QUESTION_AUTONOMY_OPTIONS;
