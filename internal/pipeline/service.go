@@ -314,7 +314,7 @@ func (s *Service) finish(ctx context.Context, run Run, steps []Step, end RunEnd)
 	ev := RunFinished{
 		RunID: run.ID, RunSID: run.SID, ProjectID: run.ProjectID, RepoID: run.RepoID, Ref: run.Ref,
 		SHA: cmp.Or(end.SHA, run.SHA), Trigger: run.Trigger, TaskID: run.TaskID, MachineID: run.WorkerID,
-		State: end.State, Error: end.Error, Artifacts: end.Artifacts, FinishedAt: end.At,
+		State: end.State, Error: end.Error, Artifacts: end.Artifacts, DeployFile: end.DeployFile, FinishedAt: end.At,
 	}
 	if repo, err := s.repos.Repo(ctx, run.RepoID); err == nil {
 		ev.Repo, ev.DefaultBranch = repo.Name, TriggerBranch(repo.DefaultBranch, run.Ref, "")

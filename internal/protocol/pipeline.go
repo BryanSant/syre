@@ -148,10 +148,18 @@ type PipelineResult struct {
 	Digest *RunDigest `json:"digest,omitzero"`
 	// Artifacts are a passed run's artifacts, every one already in the hub's blob store:
 	// syred sends a passed result only after the hub confirmed each upload.
-	Artifacts  []PipelineArtifact `json:"artifacts,omitempty"`
-	StartedAt  time.Time          `json:"started_at,omitzero"`
-	FinishedAt time.Time          `json:"finished_at,omitzero"`
+	Artifacts []PipelineArtifact `json:"artifacts,omitempty"`
+	// DeployFile is the repo's .syre/deploy.toml at the run's commit ("" when it has
+	// none), as read from the commit: the hub builds releases from it (it has no copy of
+	// the repo), so a release pins exactly the file of the commit that was built. At most
+	// DeployFileMax bytes, plus one when the file is larger (the hub refuses it then).
+	DeployFile string    `json:"deploy_file,omitempty"`
+	StartedAt  time.Time `json:"started_at,omitzero"`
+	FinishedAt time.Time `json:"finished_at,omitzero"`
 }
+
+// DeployFileMax bounds the deploy file a pipeline.result carries.
+const DeployFileMax = 64 << 10
 
 // PipelineArtifact is one file a step of a passed run declared in its artifacts.
 type PipelineArtifact struct {

@@ -160,6 +160,8 @@ type RunEnd struct {
 	DigestJSON string
 	At         time.Time
 	Artifacts  []ArtifactFile
+	// DeployFile is the repo's deploy file at the commit, as the machine read it ("" none).
+	DeployFile string
 }
 
 // RunFinished is published once when a run ends, in the transaction that ends it. A
@@ -185,7 +187,10 @@ type RunFinished struct {
 	Error      string         `json:"error,omitempty"`
 	FailedStep string         `json:"failed_step,omitempty"`
 	Artifacts  []ArtifactFile `json:"artifacts,omitempty"`
-	FinishedAt time.Time      `json:"finished_at"`
+	// DeployFile is the repo's .syre/deploy.toml at the commit ("" none, or the run did
+	// not get as far as reading the commit). The deploy domain builds releases from it.
+	DeployFile string    `json:"deploy_file,omitempty"`
+	FinishedAt time.Time `json:"finished_at"`
 }
 
 func (RunFinished) EventType() string { return "pipeline.run_finished" }

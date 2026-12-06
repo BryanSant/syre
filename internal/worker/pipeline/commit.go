@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	deployspec "github.com/BryanSant/syre/internal/deploy/spec"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/pipeline/spec"
@@ -135,6 +136,7 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 		return end(protocol.PipelineError, err.Error())
 	}
 	res.SHA = sha
+	res.DeployFile = commitDeployFile(gctx, cr.RepoRoot, sha)
 
 	p, found, src, err := commitPipeline(gctx, cr.RepoRoot, sha, run.Pipeline)
 	if err != nil {
@@ -258,6 +260,21 @@ func commitPipeline(ctx context.Context, repoRoot, sha, hubStored string) (spec.
 	}
 	p, err := spec.Parse(data)
 	return p, err == nil, src, err
+}
+
+// commitDeployFile is the repo's deploy file at the commit, read from the commit itself
+// ("" when it has none): the hub builds a release from exactly the file of the commit the
+// run built. A file over protocol.DeployFileMax is cut one byte past it, so the hub
+// refuses it as too large.
+func commitDeployFile(ctx context.Context, repoRoot, sha string) string {
+	data, found, err := gitutil.ShowFile(ctx, repoRoot, sha, deployspec.Path)
+	if err != nil || !found {
+		return ""
+	}
+	if len(data) > protocol.DeployFileMax+1 {
+		data = data[:protocol.DeployFileMax+1]
+	}
+	return string(data)
 }
 
 func finishStep(r *protocol.PipelineStepReport, sr StepResult) {

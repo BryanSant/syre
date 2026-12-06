@@ -194,7 +194,11 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 	if at.IsZero() {
 		at = time.Now()
 	}
-	end := RunEnd{ID: run.ID, State: p.State, SHA: p.SHA, Error: p.Error, DigestJSON: digestJSON, At: at.UTC()}
+	deployFile := p.DeployFile
+	if len(deployFile) > protocol.DeployFileMax+1 {
+		deployFile = deployFile[:protocol.DeployFileMax+1]
+	}
+	end := RunEnd{ID: run.ID, State: p.State, SHA: p.SHA, Error: p.Error, DigestJSON: digestJSON, At: at.UTC(), DeployFile: deployFile}
 	if p.State == protocol.PipelinePassed && len(p.Artifacts) > 0 {
 		arts, err := s.runArtifacts(ctx, p.Artifacts)
 		if err != nil {
