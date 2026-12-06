@@ -148,6 +148,8 @@ func (h *Hub) compose(disk blob.Store, maxBlob int64, incidents incident.Config)
 	events.On(bus, "incident.note-resolved", incs.OnIncidentResolved)
 	events.On(bus, "incident.record-fix", incs.OnMergeLanded)
 	events.On(bus, "incident.forget-deleted-project", incs.OnProjectDeleted)
+	events.On(bus, "incident.resolve-removed-services", incs.OnDeployFinished)
+	events.On(bus, "autopilot.resume-for-incident", h.resumeAutopilotForIncident)
 	events.On(bus, "pulse.incident-opened", h.onIncidentResponded)
 	events.On(bus, "pulse.incident-resolved", h.onIncidentResolved)
 
@@ -159,6 +161,12 @@ func (h *Hub) compose(disk blob.Store, maxBlob int64, incidents incident.Config)
 				return store.CompactBatchResult{}, fmt.Errorf("%w: %w", errRetentionSkip, err)
 			}
 			return store.CompactBatchResult{Rows: res.Rows, Items: res.Items, Done: res.Done}, err
+		}}, {name: "deploys", batch: func(ctx context.Context, _ time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
+			res, err := deploys.Compact(ctx, deploy.DefaultRetention, limit)
+			return store.CompactBatchResult{Rows: res.Rows, Items: res.Items, Done: res.Done}, err
+		}}, {name: "incidents", batch: func(ctx context.Context, _ time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
+			n, done, err := incs.Compact(ctx, incident.DefaultRetention, limit)
+			return store.CompactBatchResult{Rows: int64(n), Items: n, Done: done}, err
 		}}},
 		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs)},
 	}

@@ -13,6 +13,7 @@ var domainPackages = []string{
 	"internal/fleet",
 	"internal/blob",
 	"internal/blob/blobhttp",
+	"internal/decision",
 	"internal/deploy",
 	"internal/deploy/spec",
 	"internal/deploy/deployhttp",

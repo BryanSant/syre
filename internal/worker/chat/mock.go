@@ -44,7 +44,9 @@ import (
 //	(anything else)        thought, message deltas, a tool call, message, usage, turn_end
 //
 // Issue runs also take lower-case mock_* tokens (mock_edit_file, mock_commit_change, ...)
-// from the issue's text. It also forks sessions (AgentChatOpen.ForkFrom), answers Syre's
+// from the issue's text. A bug issue an incident filed ("Syre filed this issue for
+// incident ...") is fixed like mock_commit_change: one commit in the worktree, so the
+// scripted closed loop (controller TestClosedLoopM1) has a fix to review and deliver. It also forks sessions (AgentChatOpen.ForkFrom), answers Syre's
 // side-conversation, summary and delegation prompts (see mock_questions.go).
 type MockEngine struct {
 	// StepDelay separates scripted events (default 20 ms).
@@ -550,7 +552,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
-	case s.opts.IssueSID != "" && strings.Contains(text, "mock_commit_change"):
+	case s.opts.IssueSID != "" && (strings.Contains(text, "mock_commit_change") || strings.Contains(text, "filed this issue for incident")):
 		reply := "Committed change."
 		dest := s.opts.Cwd
 		if len(s.opts.EngineWorktrees) >= 1 && s.opts.EngineWorktrees[0].WorktreePath != "" {

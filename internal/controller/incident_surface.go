@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/incident"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
 )
 
 // The Orchestrator's surface of the incident domain (internal/incident): inspect
@@ -50,6 +52,32 @@ func (h *Hub) onIncidentResponded(ctx context.Context, _ events.Meta, ev inciden
 		s += "; " + ev.IssueRef + " stays canceled"
 	}
 	h.recordIncidentPulse(ctx, protocol.PulseTriggerIncidentOpened, ev.ProjectID, s)
+	return nil
+}
+
+// resumeAutopilotForIncident subscribes to incident.IncidentResponded: an incident that
+// filed its issue (or sent a done issue back to the queue) in a project whose Autopilot
+// finished by itself for lack of work turns Play back on, so Autopilot takes the bug as
+// the loop intends (docs/design/factory.md, "The loop, and who is asked"). A project a
+// person paused stays paused, and one that never played does not start: the issue waits
+// in the queue and the pulse tells the Orchestrator. That Autopilot finished is known
+// until the hub restarts (autopilotRuntimeState). Resuming twice is resuming once.
+func (h *Hub) resumeAutopilotForIncident(ctx context.Context, _ events.Meta, ev incident.IncidentResponded) error {
+	if ev.Issue != incident.IssueFiled && ev.Issue != incident.IssueReopened {
+		return nil
+	}
+	if !h.isProjectAutopilotFinished(ev.ProjectID) {
+		return nil
+	}
+	sysCtx := withCause(withAuditActor(ctx, "system", "incident"),
+		store.Cause{Actor: store.ActorSystem, Source: "incident", Confidence: store.ConfidenceCertain})
+	if _, err := h.SetProjectAutopilot(sysCtx, ev.ProjectID, true); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil // the project was deleted
+		}
+		return err
+	}
+	h.logger.Info("autopilot resumed for an incident's issue", "project_id", ev.ProjectID, "incident", ev.IncidentSID, "issue", ev.IssueRef)
 	return nil
 }
 
