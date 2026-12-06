@@ -75,6 +75,8 @@ describe('SessionChatComponent', () => {
 
     const root = fixture.nativeElement as HTMLElement;
     expect(root.querySelector('sy-chat-composer')).toBeTruthy();
+    expect(root.querySelector('sy-chat-composer')?.closest('.sy-chat-band')).toBeTruthy();
+    expect(root.querySelector('sy-background-jobs')?.closest('.sy-chat-band')).toBeTruthy();
     expect(root.querySelector('[data-testid="composer-input"]')).toBeTruthy();
     expect(root.querySelector('[data-testid="session-reply"]')).toBeNull();
     expect(root.querySelector('sy-model-picker')).toBeTruthy();

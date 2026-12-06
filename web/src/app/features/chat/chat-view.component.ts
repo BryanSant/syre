@@ -311,7 +311,7 @@ export function chatTitleFrom(text: string): string {
       }
 
       @if (hostBanner(); as b) {
-        <div class="relative sy-chat-channel w-full mx-auto px-4">
+        <div class="relative sy-chat-band">
           <div role="status" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12 text-[var(--sy-amber)]" data-testid="orchestrator-host-banner">
             <app-icon name="alert" [size]="13" />
             <span class="flex-1">{{ b }}</span>
@@ -319,7 +319,7 @@ export function chatTitleFrom(text: string): string {
         </div>
       }
       @if (bannerError()) {
-        <div class="relative sy-chat-channel w-full mx-auto px-4">
+        <div class="relative sy-chat-band">
           <div role="alert" class="flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[var(--sy-red)]">
             <app-icon name="alert" [size]="13" />
             <span class="flex-1">{{ bannerError() }}</span>
@@ -331,46 +331,44 @@ export function chatTitleFrom(text: string): string {
       }
 
       <!-- Composer -->
-      <div class="relative px-3 sm:px-4 pb-3 pt-2 shrink-0">
-        <div class="sy-chat-channel mx-auto">
-          @if (active(); as a) {
-            @if (isReleased()) {
-              <sy-released-banner [chatId]="a.id" [sessionId]="a.agent_session_id || ''" [cwd]="a.cwd || ''" />
-            } @else {
-              @if (dormant()) {
-                <div role="status" class="mb-2 flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-1.5 fs-11.5 text-[var(--sy-text-muted)]" data-testid="dormant-banner">
-                  <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-text-muted)] opacity-60 shrink-0"></span>
-                  <span>Session dormant — no agent running. Send a message to revive.</span>
-                </div>
-              }
-              <sy-background-jobs [activity]="activityStore.forChat(a.id)" sessionKind="chat" [sessionId]="a.id" />
+      <div class="relative sy-chat-band pb-3 pt-2 shrink-0">
+        @if (active(); as a) {
+          @if (isReleased()) {
+            <sy-released-banner [chatId]="a.id" [sessionId]="a.agent_session_id || ''" [cwd]="a.cwd || ''" />
+          } @else {
+            @if (dormant()) {
+              <div role="status" class="mb-2 flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-1.5 fs-11.5 text-[var(--sy-text-muted)]" data-testid="dormant-banner">
+                <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-text-muted)] opacity-60 shrink-0"></span>
+                <span>Session dormant — no agent running. Send a message to revive.</span>
+              </div>
             }
+            <sy-background-jobs [activity]="activityStore.forChat(a.id)" sessionKind="chat" [sessionId]="a.id" />
           }
-          @if (!isReleased()) {
-            <sy-chat-composer
-              [accounts]="composerAccounts()"
-              [(selection)]="selection"
-              [mode]="isApiChat() ? 'api' : 'agent'"
-              [busy]="busy()"
-              [contextLocked]="!!active()"
-              [scopeMode]="isOrchestratorChat()"
-              [scope]="scope()"
-              (scopeChange)="onScopeChange($event)"
-              [workFolder]="workFolder()"
-              (workFolderChange)="onWorkFolderChange($event)"
-              [sessionId]="orch.activeSessionId()"
-              [approvalNote]="active() ? 'Changes apply live when the agent supports it, otherwise from the next turn.' : ''"
-              [blockedReason]="creating() ? 'Starting the chat…' : status() === 'suspended' ? 'Suspended: resume the chat to continue' : ''"
-              [commands]="slashCommands()"
-              (submitted)="submit($event)"
-              (command)="onSlashCommand($event)"
-              (stop)="stopTurn()"
-              (controlChange)="onControlChange($event)"
-              (refreshAccounts)="accounts.refresh()"
-              (showRelogin)="showRelogin($event)"
-            />
-          }
-        </div>
+        }
+        @if (!isReleased()) {
+          <sy-chat-composer
+            [accounts]="composerAccounts()"
+            [(selection)]="selection"
+            [mode]="isApiChat() ? 'api' : 'agent'"
+            [busy]="busy()"
+            [contextLocked]="!!active()"
+            [scopeMode]="isOrchestratorChat()"
+            [scope]="scope()"
+            (scopeChange)="onScopeChange($event)"
+            [workFolder]="workFolder()"
+            (workFolderChange)="onWorkFolderChange($event)"
+            [sessionId]="orch.activeSessionId()"
+            [approvalNote]="active() ? 'Changes apply live when the agent supports it, otherwise from the next turn.' : ''"
+            [blockedReason]="creating() ? 'Starting the chat…' : status() === 'suspended' ? 'Suspended: resume the chat to continue' : ''"
+            [commands]="slashCommands()"
+            (submitted)="submit($event)"
+            (command)="onSlashCommand($event)"
+            (stop)="stopTurn()"
+            (controlChange)="onControlChange($event)"
+            (refreshAccounts)="accounts.refresh()"
+            (showRelogin)="showRelogin($event)"
+          />
+        }
       </div>
     </div>
   `,

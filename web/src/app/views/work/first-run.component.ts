@@ -25,7 +25,7 @@ export const FIRST_RUN_SUGGESTIONS = [
   imports: [IconComponent],
   host: { class: 'flex flex-col min-h-0 h-full overflow-y-auto' },
   template: `
-    <div class="flex-1 w-full max-w-[760px] mx-auto px-6 pt-10 pb-4 flex flex-col gap-5" data-testid="first-run">
+    <div class="flex-1 sy-chat-band pt-10 pb-4 flex flex-col gap-5" data-testid="first-run">
       <h1 class="m-0 fs-26 font-semibold tracking-tight text-[var(--sy-text)]">Welcome to Syre</h1>
       <p class="m-0 fs-15 leading-relaxed text-[var(--sy-text-secondary)]">
         Syre runs coding agents on your own machines with the subscriptions you already have. You chat with the orchestrator here; it sends
@@ -76,7 +76,7 @@ export const FIRST_RUN_SUGGESTIONS = [
       </div>
     </div>
 
-    <form class="w-full max-w-[760px] mx-auto px-6 pb-5 shrink-0" (submit)="$event.preventDefault(); submit()">
+    <form class="sy-chat-band pb-5 shrink-0" (submit)="$event.preventDefault(); submit()">
       <div class="rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] px-4 py-3 shadow-[var(--sy-shadow-composer)]" [class.opacity-60]="!online()">
         <label class="sy-sr-only" for="sy-first-run-composer">Message the orchestrator</label>
         <textarea

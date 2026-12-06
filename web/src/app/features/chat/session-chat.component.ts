@@ -73,35 +73,33 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
         />
       }
       @if (released()) {
-        <div class="shrink-0" [class.px-4]="!compact()" [class.pb-3]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()">
-          <sy-released-banner class="mx-auto" [class.sy-chat-channel]="!compact()" [chatId]="s.id" [sessionId]="s.agent_session_id || ''" [cwd]="s.cwd || ''" />
+        <div class="shrink-0" [class.sy-chat-band]="!compact()" [class.pb-3]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()">
+          <sy-released-banner [chatId]="s.id" [sessionId]="s.agent_session_id || ''" [cwd]="s.cwd || ''" />
         </div>
       } @else if (readOnly()) {
-        <div class="shrink-0" [class.px-3]="!compact()" [class.sm:px-4]="!compact()" [class.pb-3]="!compact()" [class.pt-1]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()">
-          <div class="mx-auto" [class.sy-chat-channel]="!compact()">
-            <sy-background-jobs
-              [activity]="activity()"
-              sessionKind="chat"
-              [sessionId]="s.id"
-              [focusedJobId]="focusedJobId()"
-              [canInspectTranscript]="!compact()"
-              (openSubagent)="focusSubagent($event)"
-            />
-            <div
-              class="flex items-center justify-between gap-2 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] border border-[var(--sy-hairline)] px-3 py-1.5 fs-12 text-[var(--sy-text-secondary)]"
-              data-testid="session-readonly-bar"
+        <div class="shrink-0" [class.sy-chat-band]="!compact()" [class.pb-3]="!compact()" [class.pt-1]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()">
+          <sy-background-jobs
+            [activity]="activity()"
+            sessionKind="chat"
+            [sessionId]="s.id"
+            [focusedJobId]="focusedJobId()"
+            [canInspectTranscript]="!compact()"
+            (openSubagent)="focusSubagent($event)"
+          />
+          <div
+            class="flex items-center justify-between gap-2 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] border border-[var(--sy-hairline)] px-3 py-1.5 fs-12 text-[var(--sy-text-secondary)]"
+            data-testid="session-readonly-bar"
+          >
+            <span class="truncate">{{ readOnlyNote() }}</span>
+            <button
+              type="button"
+              class="sy-btn sy-btn-sm shrink-0"
+              data-testid="readonly-take-control"
+              (click)="takeControl.emit()"
             >
-              <span class="truncate">{{ readOnlyNote() }}</span>
-              <button
-                type="button"
-                class="sy-btn sy-btn-sm shrink-0"
-                data-testid="readonly-take-control"
-                (click)="takeControl.emit()"
-              >
-                <app-icon name="hand" [size]="11" />
-                Take control
-              </button>
-            </div>
+              <app-icon name="hand" [size]="11" />
+              Take control
+            </button>
           </div>
         </div>
       } @else if (compact()) {
@@ -135,50 +133,48 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
           }
         </form>
       } @else {
-        <div class="px-3 sm:px-4 pb-3 pt-2 shrink-0" [class.sy-composer-slide-up]="animateComposer()">
-          <div class="sy-chat-channel mx-auto">
-            @if (error()) {
-              <div role="alert" class="mb-2 flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[var(--sy-red)]">
-                <app-icon name="alert" [size]="13" />
-                <span class="flex-1">{{ error() }}</span>
-                <button type="button" class="sy-icon-btn sy-icon-btn-sm" aria-label="Dismiss" (click)="agentChat.error.set('')">
-                  <app-icon name="close" [size]="11" />
-                </button>
-              </div>
-            }
-            @if (dormant()) {
-              <div role="status" class="mb-2 flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-1.5 fs-11.5 text-[var(--sy-text-muted)]" data-testid="dormant-banner">
-                <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-text-muted)] opacity-60 shrink-0"></span>
-                <span>Session dormant — no agent running. Send a message to revive.</span>
-              </div>
-            }
-            <sy-background-jobs
-              [activity]="activity()"
-              sessionKind="chat"
-              [sessionId]="s.id"
-              [focusedJobId]="focusedJobId()"
-              [canInspectTranscript]="!compact()"
-              (openSubagent)="focusSubagent($event)"
-            />
-            <sy-chat-composer
-              [accounts]="composerAccounts()"
-              [(selection)]="selection"
-              mode="agent"
-              [busy]="busy()"
-              [contextLocked]="true"
-              [sessionId]="s.id"
-              [placeholder]="placeholder()"
-              approvalNote="Changes apply live when the agent supports it, otherwise from the next turn."
-              [blockedReason]="blocked() ? 'Suspended: resume the chat to continue' : ''"
-              [commands]="slashCommands()"
-              (submitted)="submitComposer($event)"
-              (command)="onSlashCommand($event)"
-              (stop)="stopTurn()"
-              (controlChange)="onControlChange($event)"
-              (refreshAccounts)="accounts.refresh()"
-              (showRelogin)="showRelogin($event)"
-            />
-          </div>
+        <div class="sy-chat-band pb-3 pt-2 shrink-0" [class.sy-composer-slide-up]="animateComposer()">
+          @if (error()) {
+            <div role="alert" class="mb-2 flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3 py-2 fs-12 text-[var(--sy-red)]">
+              <app-icon name="alert" [size]="13" />
+              <span class="flex-1">{{ error() }}</span>
+              <button type="button" class="sy-icon-btn sy-icon-btn-sm" aria-label="Dismiss" (click)="agentChat.error.set('')">
+                <app-icon name="close" [size]="11" />
+              </button>
+            </div>
+          }
+          @if (dormant()) {
+            <div role="status" class="mb-2 flex items-center gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-1.5 fs-11.5 text-[var(--sy-text-muted)]" data-testid="dormant-banner">
+              <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-text-muted)] opacity-60 shrink-0"></span>
+              <span>Session dormant — no agent running. Send a message to revive.</span>
+            </div>
+          }
+          <sy-background-jobs
+            [activity]="activity()"
+            sessionKind="chat"
+            [sessionId]="s.id"
+            [focusedJobId]="focusedJobId()"
+            [canInspectTranscript]="!compact()"
+            (openSubagent)="focusSubagent($event)"
+          />
+          <sy-chat-composer
+            [accounts]="composerAccounts()"
+            [(selection)]="selection"
+            mode="agent"
+            [busy]="busy()"
+            [contextLocked]="true"
+            [sessionId]="s.id"
+            [placeholder]="placeholder()"
+            approvalNote="Changes apply live when the agent supports it, otherwise from the next turn."
+            [blockedReason]="blocked() ? 'Suspended: resume the chat to continue' : ''"
+            [commands]="slashCommands()"
+            (submitted)="submitComposer($event)"
+            (command)="onSlashCommand($event)"
+            (stop)="stopTurn()"
+            (controlChange)="onControlChange($event)"
+            (refreshAccounts)="accounts.refresh()"
+            (showRelogin)="showRelogin($event)"
+          />
         </div>
       }
     } @else {

@@ -161,8 +161,10 @@
      Applied to chat transcripts and composers via .sy-chat-scale. */
   --sy-chat-font-size: 14;
   --sy-chat-scale: calc(var(--sy-chat-font-size) / 13);
-  /* Chat reading/composer column width (~20% wider than Tailwind max-w-3xl / 48rem). */
+  /* Chat reading/composer column width (~20% wider than Tailwind max-w-3xl / 48rem)
+     and shared horizontal gutter so transcript, shell dock, banners, and composer align. */
   --sy-chat-max-w: 58rem;
+  --sy-chat-gutter: 1rem;
   /* Control heights: buttons and chips, small buttons, the round send button. */
   --sy-ctl: 30px;
   --sy-ctl-sm: 26px;
@@ -285,8 +287,29 @@
   --sy-fs: calc(var(--sy-fs-base) * var(--sy-chat-scale));
 }
 
+@media (min-width: 640px) {
+  :root {
+    --sy-chat-gutter: 1.5rem;
+  }
+}
+
+.sy-chat-gutter {
+  padding-inline: var(--sy-chat-gutter);
+}
+
 .sy-chat-channel {
+  width: 100%;
   max-width: var(--sy-chat-max-w);
+  margin-inline: auto;
+}
+
+/* Self-padded chat column: border-box padding sits outside --sy-chat-max-w so the
+   inner card/composer width is always min(100% - 2 * gutter, --sy-chat-max-w). */
+.sy-chat-band {
+  width: 100%;
+  max-width: calc(var(--sy-chat-max-w) + 2 * var(--sy-chat-gutter));
+  padding-inline: var(--sy-chat-gutter);
+  margin-inline: auto;
 }
 
 html, body {

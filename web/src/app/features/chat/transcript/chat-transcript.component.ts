@@ -110,6 +110,9 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
     '(keydown)': 'onHostKey($event)',
   },
   styles: `
+    .sy-transcript-scroller {
+      scrollbar-gutter: stable both-edges;
+    }
     /* Each turn is one unit: a hairline and room above every turn but the first. */
     .sy-turn-next {
       border-top: 1px solid var(--sy-hairline);
@@ -138,7 +141,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
     <div class="relative flex-1 min-w-0 h-full">
     <div
       #scroller
-      class="sy-chat-scale h-full overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-6 pb-0 [overflow-anchor:none] outline-none"
+      class="sy-chat-scale sy-chat-gutter sy-transcript-scroller h-full overflow-y-auto overflow-x-hidden pt-6 pb-0 [overflow-anchor:none] outline-none"
       role="log"
       tabindex="0"
       aria-label="Conversation"
@@ -149,7 +152,7 @@ export function usageLine(u: AgentTokenUsage | undefined): string {
       (scrollend)="onScrollEnd()"
       (keydown)="onKey($event)"
     >
-      <div #channel class="sy-chat-channel mx-auto w-full min-w-0" [class.pb-12]="paging().after === 0" data-testid="transcript-channel">
+      <div #channel class="sy-chat-channel min-w-0" [class.pb-12]="paging().after === 0" data-testid="transcript-channel">
         <div
           aria-hidden="true"
           data-testid="transcript-spacer-top"

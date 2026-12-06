@@ -48,7 +48,7 @@ import { ViewUiStore } from '../view-ui.store';
             <sy-chat-transcript class="flex-1 min-h-0" [items]="v.transcript.items" [status]="v.transcript.status" [agent]="agent()" [source]="{ scope: 'tasks', id: taskId() }" />
           }
           <sy-background-jobs
-            class="shrink-0 px-4 sy-chat-channel w-full mx-auto"
+            class="shrink-0 sy-chat-band"
             [activity]="activity()"
             sessionKind="task"
             [sessionId]="taskId()"

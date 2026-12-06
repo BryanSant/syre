@@ -102,7 +102,7 @@ const PREVIEW_MAX_ROWS = 4;
   `,
   template: `
     <div
-      class="group/activity min-w-0 rounded-[var(--sy-radius-md)] transition-colors"
+      class="group/activity min-w-0 rounded-[var(--sy-radius-lg)] transition-colors"
       [class.bg-[var(--sy-surface-1)]]="previewOpen()"
       [class.border]="previewOpen()"
       [class.border-[var(--sy-hairline)]]="previewOpen()"
