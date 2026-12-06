@@ -1,6 +1,9 @@
 package protocol
 
-import "time"
+import (
+	"strconv"
+	"time"
+)
 
 // Session activity: what an agent session is doing right now (thinking, running a tool,
 // writing its reply, waiting for the user, ...), for the live-work views. syred derives
@@ -233,6 +236,158 @@ func SameJobs(a, b []BackgroundJob) bool {
 	for i := range a {
 		x, y := a[i], b[i]
 		if x.ID != y.ID || x.Kind != y.Kind || x.State != y.State || x.Label != y.Label || x.Title != y.Title || x.Command != y.Command ||
+			x.PID != y.PID || x.Dangling != y.Dangling || x.HasOutput != y.HasOutput || x.AgentTaskID != y.AgentTaskID ||
+			x.AgentType != y.AgentType || x.Background != y.Background ||
+			(x.ExitCode == nil) != (y.ExitCode == nil) || x.ExitCode != nil && *x.ExitCode != *y.ExitCode {
+			return false
+		}
+	}
+	return true
+}
+
+// The ownership tree (docs/design/activity.md, "The ownership tree"): everything a
+// session's agent runs beside its main loop, as nodes that each name their parent. A node
+// whose ParentID is "" hangs directly under the session's own row; any other ParentID is
+// the ID of another node of the same session. syred builds the tree (internal/worker/
+// ownership) and never sends a node whose parent it does not send; the hub and the web
+// render it as it is.
+
+// NodeKind is what a node of a session's ownership tree is.
+type NodeKind string
+
+const (
+	// NodeSubagent is an in-process sub-agent of the session's agent (claude's Agent
+	// call, agy's invoke_subagent, a codex thread): Title, AgentType, its live State and
+	// Label.
+	NodeSubagent NodeKind = "subagent"
+	// NodeAgent is another agent CLI process started under the session's agent (claude
+	// running `grok -p` in a shell): Agent names it; its own shells hang under it.
+	NodeAgent NodeKind = "agent"
+	// NodeShell is a shell process: a tool call's, or one left running in the background.
+	NodeShell NodeKind = "shell"
+	// NodeServer is a long-lived helper the agent runs for its own use (an MCP or LSP
+	// server), not a command.
+	NodeServer NodeKind = "server"
+)
+
+// NodeState is where a node is. A running sub-agent's (or nested agent's) is what it
+// does: thinking, working, speaking, asking.
+type NodeState string
+
+const (
+	NodeRunning  NodeState = "running"  // a shell runs a command; a process whose detail is unknown runs
+	NodeIdle     NodeState = "idle"     // a shell or agent waits (nothing running in it)
+	NodeThinking NodeState = "thinking" // an agent reasons, or waits on its model
+	NodeWorking  NodeState = "working"  // an agent runs a tool call (Label)
+	NodeSpeaking NodeState = "speaking" // an agent writes its reply
+	NodeAsking   NodeState = "asking"   // an agent waits for the user (Label: the question)
+	NodeDone     NodeState = "done"     // finished normally (ExitCode 0 for a shell)
+	NodeFailed   NodeState = "failed"   // finished with an error or a non-zero exit code
+	NodeKilled   NodeState = "killed"   // stopped by the agent, the user or Syre
+)
+
+// NodeSource says who reported a node.
+type NodeSource string
+
+const (
+	NodeSourceAgent   NodeSource = "agent"   // only the agent reported it (a sub-agent, a shell not matched to a process yet)
+	NodeSourceProcess NodeSource = "process" // only seen in the process tree
+	NodeSourceBoth    NodeSource = "both"    // reported by the agent and matched to its process
+)
+
+// MaxNodes caps a session's ownership tree (activity frames go to every browser). When
+// there are more, finished leaves go first, then the newest leaves: a node is never sent
+// without its parent.
+const MaxNodes = 32
+
+// ActivityNode is one node of a session's ownership tree.
+type ActivityNode struct {
+	// ID is stable for the node's life: the tool call that started it (a sub-agent, a
+	// background shell the agent reported), else "pid:<pid>:<start unix ms>" for a
+	// process.
+	ID string `json:"id"`
+	// ParentID is the node it hangs under; "" for the session's own row.
+	ParentID string   `json:"parent_id,omitempty"`
+	Kind     NodeKind `json:"kind"`
+	// Title is the readable line: a sub-agent's description, a nested agent's
+	// conversation title; else the hub's Summary of Command.
+	Title string `json:"title,omitempty"`
+	// Command is a process's command line (cleaned, capped); Summary its readable line,
+	// set by the hub with internal/nowline.
+	Command string    `json:"command,omitempty"`
+	Summary string    `json:"summary,omitempty"`
+	State   NodeState `json:"state"`
+	// Label says what a running agent does now ("Grep: SetShells"), or what it asks.
+	Label string `json:"label,omitempty"`
+	// Agent names a NodeAgent's CLI ("grok").
+	Agent string `json:"agent,omitempty"`
+	// ConversationID is a NodeAgent's current conversation, when its agent's store is
+	// read: its detail (MsgNodeDetail) is that conversation.
+	ConversationID string `json:"conversation_id,omitempty"`
+	// StartedAt is when the node started: the process's start, the tool call's time. Zero
+	// when unknown: never shown as an age.
+	StartedAt time.Time `json:"started_at,omitzero"`
+	// Since is when State last changed; EndedAt is set once it finished.
+	Since   time.Time `json:"since,omitzero"`
+	EndedAt time.Time `json:"ended_at,omitzero"`
+	// ExitCode is a finished shell's exit status, when the agent said.
+	ExitCode *int `json:"exit_code,omitempty"`
+	// ToolCallID is the agent's tool call that started it; AgentTaskID the agent's own id
+	// for it (claude's background task or agent id).
+	ToolCallID  string `json:"tool_call_id,omitempty"`
+	AgentTaskID string `json:"agent_task_id,omitempty"`
+	// AgentType is a sub-agent's type ("general-purpose", "Explore").
+	AgentType string `json:"agent_type,omitempty"`
+	// Background: it runs on after its tool call returned.
+	Background bool `json:"background,omitzero"`
+	// PID and ProcStartedAt identify the node's process (Kill), when it has one.
+	PID           int       `json:"pid,omitzero"`
+	ProcStartedAt time.Time `json:"proc_started_at,omitzero"`
+	// Dangling: the process outlived its session (or the agent let go of it).
+	Dangling bool `json:"dangling,omitzero"`
+	// HasOutput: the worker can read the node's output (a shell's output file) or its
+	// transcript (an agent), for MsgNodeDetail.
+	HasOutput bool       `json:"has_output,omitzero"`
+	Source    NodeSource `json:"source,omitempty"`
+}
+
+// Finished reports whether the node ended.
+func (n ActivityNode) Finished() bool {
+	switch n.State {
+	case NodeDone, NodeFailed, NodeKilled:
+		return true
+	case NodeRunning, NodeIdle, NodeThinking, NodeWorking, NodeSpeaking, NodeAsking:
+	}
+	return false
+}
+
+// IsAgent reports whether the node is an agent (a sub-agent or a nested agent process).
+func (n ActivityNode) IsAgent() bool {
+	switch n.Kind {
+	case NodeSubagent, NodeAgent:
+		return true
+	case NodeShell, NodeServer:
+	}
+	return false
+}
+
+// ProcNodeID is the ID of a node only the process tree shows.
+func ProcNodeID(pid int, start time.Time) string {
+	if start.IsZero() {
+		return "pid:" + strconv.Itoa(pid)
+	}
+	return "pid:" + strconv.Itoa(pid) + ":" + strconv.FormatInt(start.UnixMilli(), 10)
+}
+
+// SameNodes reports whether a and b show the same tree (ignoring timestamps).
+func SameNodes(a, b []ActivityNode) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		x, y := a[i], b[i]
+		if x.ID != y.ID || x.ParentID != y.ParentID || x.Kind != y.Kind || x.State != y.State || x.Label != y.Label ||
+			x.Title != y.Title || x.Command != y.Command || x.Agent != y.Agent || x.ConversationID != y.ConversationID ||
 			x.PID != y.PID || x.Dangling != y.Dangling || x.HasOutput != y.HasOutput || x.AgentTaskID != y.AgentTaskID ||
 			x.AgentType != y.AgentType || x.Background != y.Background ||
 			(x.ExitCode == nil) != (y.ExitCode == nil) || x.ExitCode != nil && *x.ExitCode != *y.ExitCode {

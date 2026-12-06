@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 	"github.com/BryanSant/syre/internal/worker/procs"
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
@@ -89,7 +90,7 @@ func (w *procWatch) observe(smp procs.Sample, agent map[int]bool) []protocol.Pro
 func sshShells(smp procs.Sample, byPID map[int]procs.Proc, agent map[int]bool) []protocol.SSHShell {
 	var out []protocol.SSHShell
 	for _, p := range smp.Procs {
-		if p.TTY == 0 || agent[p.PID] || !shells.IsShell(p.Name) || !underSSHD(p, byPID) {
+		if p.TTY == 0 || agent[p.PID] || !ownership.IsShell(p.Name) || !underSSHD(p, byPID) {
 			continue
 		}
 		s := protocol.SSHShell{PID: p.PID, Name: p.Name}

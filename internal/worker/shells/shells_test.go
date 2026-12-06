@@ -348,19 +348,6 @@ func TestIgnoresMCPServerShells(t *testing.T) {
 	}
 }
 
-func TestIsShell(t *testing.T) {
-	for _, n := range []string{"sh", "bash", "-zsh", "/bin/zsh", "fish", "dash", "pwsh", "powershell.exe", "cmd.exe", "CMD.EXE", "bash.exe"} {
-		if !IsShell(n) {
-			t.Errorf("%q is a shell", n)
-		}
-	}
-	for _, n := range []string{"node", "claude", "sleep", "bashful", "python"} {
-		if IsShell(n) {
-			t.Errorf("%q is not a shell", n)
-		}
-	}
-}
-
 func TestCleanCommand(t *testing.T) {
 	cases := []struct {
 		argv []string
