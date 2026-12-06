@@ -88,6 +88,9 @@ type Daemon struct {
 	pendingRestart *selfupdate.Restarter
 	stopRun        context.CancelFunc
 
+	// pipelines are the pipeline runs in progress here (daemon_pipeline.go).
+	pipelines pipelineRuns
+
 	// spool keeps every hub-bound message that matters on disk until the hub applied it
 	// (daemon_spool.go); nil when it could not be opened.
 	spool         *spool.Spool
@@ -704,8 +707,9 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 			Hostname:       osHostname(),
 			TransferPubKey: d.transferPubKey(),
 		},
-		ActiveTasks: d.runner.ActiveTasks(),
-		ActiveChats: d.activeChats(),
+		ActiveTasks:        d.runner.ActiveTasks(),
+		ActiveChats:        d.activeChats(),
+		ActivePipelineRuns: d.pipelines.ids(),
 	}
 	if d.spool != nil {
 		first, last := d.spool.Bounds()
@@ -990,6 +994,9 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		return
 	}
 	if d.handleGuestMessage(daemonCtx, env) {
+		return
+	}
+	if d.handlePipelineMessage(daemonCtx, env) {
 		return
 	}
 	switch env.Type {

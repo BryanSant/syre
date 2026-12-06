@@ -12,6 +12,9 @@ const (
 	// ClonesDir is MetaDir's subdirectory of bare clones used when a binding has
 	// no local checkout.
 	ClonesDir = "clones"
+	// PipelinesDir is MetaDir's subdirectory of pipeline runs' worktrees, one directory
+	// per run, removed when the run ends.
+	PipelinesDir = "pipelines"
 )
 
 // IssueWorkdir is <root>/.syre/issues/<issueSID>, the parent of that issue's
@@ -23,4 +26,10 @@ func IssueWorkdir(root, issueSID string) string {
 // CloneDir is <root>/.syre/clones/<repoName>.
 func CloneDir(root, repoName string) string {
 	return filepath.Join(root, MetaDir, ClonesDir, repoName)
+}
+
+// PipelineWorkdir is <root>/.syre/pipelines/<runSID>, the parent of that pipeline run's
+// worktree.
+func PipelineWorkdir(root, runSID string) string {
+	return filepath.Join(root, MetaDir, PipelinesDir, runSID)
 }

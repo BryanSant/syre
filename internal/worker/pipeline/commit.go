@@ -1,0 +1,310 @@
+package pipeline
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/BryanSant/syre/internal/gitutil"
+	spec "github.com/BryanSant/syre/internal/pipeline"
+	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/worker/digest"
+	"github.com/BryanSant/syre/internal/worker/launch"
+)
+
+// A pipeline run at a commit (docs/design/factory.md, "Pipeline runs"): syred resolves
+// the commit in a checkout of the repo (fetching it when needed), reads the pipeline at
+// that commit (or takes the hub-stored one), checks the machine meets its requires, adds
+// a detached worktree at the commit, runs every step in needs order and removes the
+// worktree. Each step is reported as it is planned, starts and ends; the result carries
+// every step's outcome and a digest.
+
+// gitTimeout bounds resolving and fetching the commit and adding the worktree.
+const gitTimeout = 10 * time.Minute
+
+// Machine is what this machine offers a pipeline's requires.
+type Machine struct {
+	ID, Name, HostGroup string
+	OS, Arch            string
+	RAMMB               uint64
+	// GPU: a GPU for compute work (not a small integrated one).
+	GPU   bool
+	Tools map[string]string
+}
+
+// Unmet says which of requires machine m does not meet ("" when it meets them all).
+func Unmet(r store.IssueHints, m Machine) string {
+	var miss []string
+	if v := strings.TrimSpace(r.Machine); v != "" && !strings.EqualFold(v, m.Name) && !strings.EqualFold(v, m.ID) && !strings.EqualFold(v, m.HostGroup) {
+		miss = append(miss, "machine "+v)
+	}
+	if v := strings.TrimSpace(r.OS); v != "" && normalizeOS(v) != normalizeOS(m.OS) {
+		miss = append(miss, "os "+v)
+	}
+	if v := strings.TrimSpace(r.Arch); v != "" && !strings.EqualFold(v, m.Arch) {
+		miss = append(miss, "arch "+v)
+	}
+	if r.GPU && !m.GPU {
+		miss = append(miss, "a GPU")
+	}
+	if r.MinRAMGB > 0 && m.RAMMB < uint64(r.MinRAMGB)*1024 {
+		miss = append(miss, fmt.Sprintf("%d GB of RAM", r.MinRAMGB))
+	}
+	for _, t := range r.Tools {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			continue
+		}
+		found := false
+		for name := range m.Tools {
+			if strings.EqualFold(name, t) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			miss = append(miss, "tool "+t)
+		}
+	}
+	if len(miss) == 0 {
+		return ""
+	}
+	return "this machine does not have " + strings.Join(miss, ", ")
+}
+
+func normalizeOS(s string) string {
+	switch s = strings.ToLower(strings.TrimSpace(s)); s {
+	case "mac", "macos", "osx":
+		return "darwin"
+	case "win", "win32":
+		return "windows"
+	}
+	return s
+}
+
+// RequiresOf converts a pipeline's requires for the protocol.
+func RequiresOf(h store.IssueHints) *protocol.PipelineRequires {
+	r := protocol.PipelineRequires{Machine: h.Machine, OS: h.OS, Arch: h.Arch, GPU: h.GPU, MinRAMGB: h.MinRAMGB, Tools: slices.Clone(h.Tools)}
+	return &r
+}
+
+// CommitRun is one pipeline run at a commit as this machine runs it.
+type CommitRun struct {
+	Run protocol.PipelineRun
+	// RepoRoot is the checkout (or clone) of the repo the worktree is added to.
+	RepoRoot string
+	// Workdir is the run's own directory (<workdir root>/.syre/pipelines/<run sid>); the
+	// worktree is Workdir/<repo name>. It is removed when the run ends.
+	Workdir string
+	Machine Machine
+	// Guard runs the steps as managed sessions (guardrails, the project's container).
+	Guard *launch.Spec
+}
+
+// RunAtCommit runs cr and reports each step as it is planned, starts and ends. A
+// canceled ctx stops the run (state canceled). It never panics on a bad repo or
+// pipeline: those end the run in error, a commit without a pipeline is skipped, and a
+// machine that does not meet the pipeline's requires refuses it.
+func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.PipelineStepReport)) protocol.PipelineResult {
+	run := cr.Run
+	started := time.Now().UTC()
+	res := protocol.PipelineResult{RunID: run.RunID, SHA: run.SHA, StartedAt: started}
+	end := func(state, msg string) protocol.PipelineResult {
+		res.State, res.Error, res.FinishedAt = state, msg, time.Now().UTC()
+		if state == protocol.PipelineError && ctx.Err() != nil {
+			res.State, res.Error = protocol.PipelineCanceled, ""
+		}
+		return res
+	}
+
+	gctx, gcancel := context.WithTimeout(ctx, gitTimeout)
+	defer gcancel()
+	sha, err := gitutil.ResolveCommit(gctx, cr.RepoRoot, run.Ref, run.SHA)
+	if err != nil {
+		return end(protocol.PipelineError, err.Error())
+	}
+	res.SHA = sha
+
+	p, found, src, err := commitPipeline(gctx, cr.RepoRoot, sha, run.Pipeline)
+	if err != nil {
+		return end(protocol.PipelineError, fmt.Sprintf("%s: %v", src, err))
+	}
+	if !found {
+		return end(protocol.PipelineSkipped, fmt.Sprintf("no %s at %s", spec.Path, short(sha)))
+	}
+	req := p.Requires()
+	res.Requires = RequiresOf(req)
+	if why := Unmet(req, cr.Machine); why != "" {
+		return end(protocol.PipelineRefused, why)
+	}
+
+	steps := make([]protocol.PipelineStepReport, len(p.Steps))
+	for i, s := range p.Steps {
+		steps[i] = protocol.PipelineStepReport{RunID: run.RunID, SHA: sha, Index: i, Name: s.Name, Run: s.Run, Release: s.Release, State: protocol.StepPending}
+		report(steps[i])
+	}
+	res.Steps = steps
+
+	wt := filepath.Join(cr.Workdir, run.RepoName)
+	info, err := gitutil.CreateDetachedWorktreeAt(gctx, cr.RepoRoot, wt, sha)
+	if err != nil {
+		_ = os.RemoveAll(cr.Workdir)
+		return end(protocol.PipelineError, err.Error())
+	}
+	defer func() {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		_ = gitutil.RemoveWorktree(cctx, info.RepoRoot, info.Path)
+		_ = os.RemoveAll(cr.Workdir)
+	}()
+
+	timeout := time.Duration(run.TimeoutS) * time.Second
+	env := []string{"SYRE_PIPELINE_RUN=" + run.RunSID, "SYRE_COMMIT=" + sha}
+	if run.Ref != "" {
+		env = append(env, "SYRE_REF="+run.Ref)
+	}
+	toRun := make([]Step, len(p.Steps))
+	for i, s := range p.Steps {
+		toRun[i] = Step{Name: s.Name, Run: s.Run, Dir: info.Path, Env: env, Timeout: timeout}
+	}
+	result := Run(ctx, toRun, Options{
+		Guard: cr.Guard,
+		OnStart: func(i int) {
+			steps[i].State, steps[i].StartedAt = protocol.StepRunning, time.Now().UTC()
+			report(steps[i])
+		},
+		OnDone: func(i int, sr StepResult) {
+			finishStep(&steps[i], sr)
+			report(steps[i])
+		},
+	})
+	for i := range steps {
+		if steps[i].State == protocol.StepPending || steps[i].State == protocol.StepRunning {
+			steps[i].State = protocol.StepSkipped
+			if !steps[i].StartedAt.IsZero() {
+				steps[i].FinishedAt = time.Now().UTC()
+			}
+		}
+	}
+	switch {
+	case result.Canceled:
+		return end(protocol.PipelineCanceled, "")
+	case result.Shed != nil:
+		return end(protocol.PipelineError, "the machine shed the run under memory pressure; it says nothing about the code")
+	}
+	// A step that could not start for a run-wide deadline is in result but was not
+	// reported as done.
+	for i, sr := range result.Steps {
+		if steps[i].State != protocol.StepPassed && steps[i].State != protocol.StepFailed {
+			finishStep(&steps[i], sr)
+		}
+	}
+	res.Digest = commitDigest(cr, sha, result)
+	if result.Failure() != nil {
+		return end(protocol.PipelineFailed, "")
+	}
+	return end(protocol.PipelinePassed, "")
+}
+
+// commitPipeline reads the run's pipeline: the hub-stored one, else the commit's file.
+func commitPipeline(ctx context.Context, repoRoot, sha, hubStored string) (spec.Pipeline, bool, string, error) {
+	if strings.TrimSpace(hubStored) != "" {
+		p, err := spec.Parse([]byte(hubStored))
+		return p, err == nil, "the hub's pipeline for the repo", err
+	}
+	src := fmt.Sprintf("%s at %s", spec.Path, short(sha))
+	data, found, err := gitutil.ShowFile(ctx, repoRoot, sha, spec.Path)
+	if err != nil || !found {
+		return spec.Pipeline{}, false, src, err
+	}
+	p, err := spec.Parse(data)
+	return p, err == nil, src, err
+}
+
+func finishStep(r *protocol.PipelineStepReport, sr StepResult) {
+	r.State = protocol.StepPassed
+	if !sr.OK() {
+		r.State = protocol.StepFailed
+	}
+	r.Exit, r.DurationMS = sr.Exit, sr.Duration.Milliseconds()
+	r.FinishedAt = time.Now().UTC()
+	if r.StartedAt.IsZero() {
+		r.StartedAt = r.FinishedAt.Add(-sr.Duration)
+	}
+	r.Tail = Tail(sr.Output, protocol.PipelineTailMax)
+}
+
+// Tail is the end of out, at most max bytes, starting on a line and on a whole rune.
+func Tail(out []byte, max int) string {
+	if len(out) <= max {
+		return string(out)
+	}
+	t := out[len(out)-max:]
+	if i := strings.IndexByte(string(t), '\n'); i >= 0 && i < len(t)-1 {
+		t = t[i+1:]
+	}
+	for len(t) > 0 && !utf8.RuneStart(t[0]) {
+		t = t[1:]
+	}
+	return string(t)
+}
+
+// commitDigest is the run's digest: the failing step's command, exit, failing tests and
+// output tail, or the commands that passed.
+func commitDigest(cr CommitRun, sha string, r Result) *protocol.RunDigest {
+	var dur time.Duration
+	for _, s := range r.Steps {
+		dur += s.Duration
+	}
+	in := digest.Input{
+		TaskStatus: protocol.TaskStatusCompleted,
+		Machine:    cmpOr(cr.Machine.Name, cr.Machine.ID),
+		Duration:   dur,
+		Verify:     r.Digest(),
+	}
+	run := cr.Run
+	where := run.RepoName + " at " + short(sha)
+	if run.Ref != "" {
+		where += " (" + run.Ref + ")"
+	}
+	fail := r.Failure()
+	if fail == nil {
+		in.Summary = fmt.Sprintf("Pipeline run %s of %s passed %d steps.", run.RunSID, where, len(r.Steps))
+		d := digest.Build(in)
+		return &d
+	}
+	in.TaskStatus = protocol.TaskStatusFailed
+	in.ExitCode, in.TimedOut = fail.Exit, fail.TimedOut
+	in.FailureCategory = protocol.ErrKindVerify
+	in.Output = fail.Output
+	how := fmt.Sprintf("exit %d", fail.Exit)
+	if fail.TimedOut {
+		how = "timed out"
+	}
+	in.Summary = fmt.Sprintf("Pipeline run %s of %s: step %s failed (%s).", run.RunSID, where, fail.Name, how)
+	d := digest.Build(in)
+	if d.Failure != nil && len(fail.Tests) > 0 {
+		d.Failure.Tests = fail.Tests
+	}
+	return &d
+}
+
+func short(sha string) string {
+	if len(sha) > 12 {
+		return sha[:12]
+	}
+	return sha
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}

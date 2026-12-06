@@ -1,5 +1,5 @@
 // Package pipeline runs pipeline steps on a machine: the issue gate when an agent's turn
-// ends, and (later) a pipeline run at a commit. A step is a shell command in a working
+// ends, and a pipeline run at a commit (commit.go). A step is a shell command in a working
 // directory. Steps run in order under the machine's guardrails, each with a timeout and
 // its process group killed when it runs over; the first failing step stops the run.
 // Output is redacted, capped and parsed for test results (internal/worker/digest).
@@ -151,13 +151,17 @@ func (r Result) Tests() []string {
 type Options struct {
 	// Guard runs every step as a managed session (guardrails, container).
 	Guard *launch.Spec
+	// OnStart, when set, is called as step index (of the steps passed to Run) starts;
+	// OnDone with its result when it ended (not when the run was canceled or shed).
+	OnStart func(index int)
+	OnDone  func(index int, res StepResult)
 }
 
 // Run runs steps in order and stops at the first that fails. A canceled ctx stops the
 // run with Canceled; a ctx deadline fails the running (or next) step as timed out.
 func Run(ctx context.Context, steps []Step, opts Options) Result {
 	var res Result
-	for _, step := range steps {
+	for i, step := range steps {
 		step.Run = strings.TrimSpace(step.Run)
 		step.Name = strings.TrimSpace(step.Name)
 		if step.Timeout <= 0 {
@@ -173,12 +177,18 @@ func Run(ctx context.Context, steps []Step, opts Options) Result {
 			})
 			return res
 		}
+		if opts.OnStart != nil {
+			opts.OnStart(i)
+		}
 		sr, canceled, shed := runStep(ctx, step, opts)
 		if canceled {
 			return Result{Canceled: true}
 		}
 		if shed != nil {
 			return Result{Shed: shed}
+		}
+		if opts.OnDone != nil {
+			opts.OnDone(i, sr)
 		}
 		res.Steps = append(res.Steps, sr)
 		if !sr.OK() {
@@ -206,7 +216,7 @@ func runStep(ctx context.Context, step Step, opts Options) (StepResult, bool, *g
 	defer cancel()
 
 	bin, args := shellCommand(defaultShellEnv(), step.Run)
-	cmd, l, err := launch.Command(opts.Guard, bin, args, step.Dir, nil)
+	cmd, l, err := launch.Command(opts.Guard, bin, args, step.Dir, step.Env)
 	if err != nil {
 		return fail(fmt.Sprintf("the step failed to start: %v\n", err))
 	}
