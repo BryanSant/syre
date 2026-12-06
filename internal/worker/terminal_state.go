@@ -21,7 +21,7 @@ import (
 // terminalStates remembers what was last published per terminal, so only changes go out.
 type terminalStates struct {
 	mu    sync.Mutex
-	state map[string]string // task id -> working / done
+	state map[string]protocol.ActivityState // task id -> working / done
 	// fromMarks: the last state came from the shell's own command events, not the process
 	// table.
 	fromMarks map[string]bool
@@ -37,10 +37,10 @@ func (d *Daemon) terminalCommand(p protocol.OperatorCommandPayload) {
 	d.publishTerminal(p.TaskID, protocol.ActivityDone, "", true)
 }
 
-func (d *Daemon) publishTerminal(taskID, state, label string, fromMarks bool) {
+func (d *Daemon) publishTerminal(taskID string, state protocol.ActivityState, label string, fromMarks bool) {
 	d.termStates.mu.Lock()
 	if d.termStates.state == nil {
-		d.termStates.state = map[string]string{}
+		d.termStates.state = map[string]protocol.ActivityState{}
 		d.termStates.fromMarks = map[string]bool{}
 	}
 	prev := d.termStates.state[taskID]

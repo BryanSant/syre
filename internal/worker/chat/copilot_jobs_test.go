@@ -26,7 +26,7 @@ func TestCopilotACPJobs(t *testing.T) {
 		switch ev.Kind {
 		case protocol.EventJob:
 			j := ev.Job
-			line := "job " + j.ToolCallID + "/" + j.TaskID + " " + j.Kind + " " + j.Status
+			line := "job " + j.ToolCallID + "/" + j.TaskID + " " + string(j.Kind) + " " + string(j.Status)
 			if j.ExitCode != nil {
 				line += fmt.Sprintf(" exit=%d", *j.ExitCode)
 			}

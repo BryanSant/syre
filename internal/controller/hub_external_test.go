@@ -239,7 +239,7 @@ func TestExternalSubagentFoldingAndParentLinks(t *testing.T) {
 	act, ok := th.h.sessionActivity("task:" + parent.ID)
 	// The folded child is an agent job on the parent's activity.
 	if !ok || len(act.Jobs) != 1 || act.Jobs[0].ID != "ext:child-claude-p" || act.Jobs[0].Kind != protocol.JobAgent ||
-		act.Jobs[0].State != protocol.ActivityWorking || act.Jobs[0].Label != "Bash: jt.sh" {
+		act.Jobs[0].State != protocol.JobWorking || act.Jobs[0].Label != "Bash: jt.sh" {
 		t.Fatalf("expected 1 folded agent job on parent activity, got ok=%v jobs=%+v", ok, act.Jobs)
 	}
 	// A worker's jobs report for the parent keeps the folded job beside its own.

@@ -50,14 +50,15 @@ type runningTool struct {
 
 // subagent is the live state of one sub-agent, keyed by the parent's tool call id.
 type subagent struct {
-	id, title    string
-	taskID       string
-	agentType    string
-	state, label string
-	startedAt    time.Time
-	since        time.Time
-	tools        []runningTool
-	pending      map[string]string // open elicitations: id → question
+	id, title string
+	taskID    string
+	agentType string
+	state     protocol.ActivityState
+	label     string
+	startedAt time.Time
+	since     time.Time
+	tools     []runningTool
+	pending   map[string]string // open elicitations: id → question
 	// background: it runs on after its Task call returns and after the turn, until the
 	// agent reports it done (EventSubagent).
 	background bool
@@ -78,8 +79,9 @@ const maxTurnMsgBuf = 16 * 1024
 type Chat struct {
 	chatID string
 
-	state, tool, label, settlement string
-	since                          time.Time
+	state                   protocol.ActivityState
+	tool, label, settlement string
+	since                   time.Time
 
 	turnLastMsg string
 	turnMsgBuf  strings.Builder
@@ -396,7 +398,7 @@ func (c *Chat) dropSub(id string) {
 	}
 }
 
-func (s *subagent) set(state, label string, now time.Time) {
+func (s *subagent) set(state protocol.ActivityState, label string, now time.Time) {
 	label = oneLine(label)
 	if s.state != state {
 		s.since = now
@@ -429,7 +431,7 @@ func (c *Chat) subsSig() string {
 		b.WriteByte(0)
 		b.WriteString(s.title)
 		b.WriteByte(0)
-		b.WriteString(s.state)
+		b.WriteString(string(s.state))
 		b.WriteByte(0)
 		b.WriteString(s.label)
 		b.WriteByte(1)
@@ -450,7 +452,7 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 			if ev.Text != "" && c.state == protocol.ActivityThinking {
 				c.label = oneLine(ev.Text)
 			}
-		default:
+		case protocol.ActivityBlocked, protocol.ActivityQueued, protocol.ActivityDone, protocol.ActivityError, "":
 			c.clearTurnText()
 			c.tools = nil
 			c.pending = map[string]string{}
@@ -608,7 +610,7 @@ func (c *Chat) waiting() bool {
 	return true
 }
 
-func (c *Chat) set(state, tool, label string) {
+func (c *Chat) set(state protocol.ActivityState, tool, label string) {
 	c.state, c.tool, c.label = state, tool, oneLine(label)
 	if state != protocol.ActivityDone {
 		c.settlement = ""
@@ -676,7 +678,10 @@ func (c *Chat) rate(now time.Time) float64 {
 	return float64(int(tps*10+0.5)) / 10
 }
 
-type view struct{ state, tool, label, settlement string }
+type view struct {
+	state                   protocol.ActivityState
+	tool, label, settlement string
+}
 
 func (c *Chat) view() view { return view{c.state, c.tool, c.label, c.settlement} }
 
@@ -712,7 +717,7 @@ func (c *Chat) Activity(now time.Time) protocol.SessionActivity {
 				// one row, which shows what the sub-agent does now while it runs.
 				j := &a.Jobs[i]
 				if !j.Finished() && s.state != "" {
-					j.State, j.Label, j.Since = s.state, s.label, s.since.UTC()
+					j.State, j.Label, j.Since = protocol.SubagentJobState(s.state), s.label, s.since.UTC()
 				}
 				j.Title = cmp.Or(j.Title, s.title)
 				j.AgentType = cmp.Or(j.AgentType, s.agentType)
@@ -733,7 +738,7 @@ func (c *Chat) Activity(now time.Time) protocol.SessionActivity {
 				Title:       s.title,
 				AgentType:   s.agentType,
 				Background:  s.background,
-				State:       s.state,
+				State:       protocol.SubagentJobState(s.state),
 				Label:       s.label,
 				StartedAt:   startedAt.UTC(),
 				Since:       s.since.UTC(),
@@ -807,6 +812,8 @@ func (c *Chat) onJob(e *protocol.AgentJob, now time.Time) bool {
 			n := *e.ExitCode
 			j.ExitCode = &n
 		}
+	case protocol.JobRunning, protocol.JobIdle, protocol.JobThinking, protocol.JobWorking, protocol.JobSpeaking,
+		protocol.JobAsking:
 	}
 	return true
 }

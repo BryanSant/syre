@@ -197,11 +197,12 @@ func (sj *sessionJobs) apply(ev protocol.AgentChatEvent) bool {
 		if j.job.Finished() { // an agent resumed with a new message
 			j.job.State, j.job.Since, j.job.EndedAt, j.job.ExitCode = protocol.JobRunning, ev.At, time.Time{}, nil
 		}
+	case protocol.JobIdle, protocol.JobThinking, protocol.JobWorking, protocol.JobSpeaking, protocol.JobAsking:
 	}
 	return true
 }
 
-func (j *observedJob) finish(state string, exit *int, at time.Time) {
+func (j *observedJob) finish(state protocol.JobState, exit *int, at time.Time) {
 	j.job.State, j.job.Since, j.job.EndedAt, j.job.Label = state, at, at, ""
 	if exit != nil {
 		n := *exit
@@ -297,7 +298,7 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 
 	// Shells: poll outside the lock, apply under it.
 	type polled struct {
-		state string
+		state protocol.JobState
 		exit  *int
 		ok    bool
 	}
@@ -365,11 +366,11 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 		}
 		if r.Version != j.version && r.State != "" {
 			j.version = r.Version
-			if r.State != j.job.State || r.Label != j.job.Label {
-				if r.State != j.job.State {
+			if st := protocol.SubagentJobState(r.State); st != j.job.State || r.Label != j.job.Label {
+				if st != j.job.State {
 					j.job.Since = now
 				}
-				j.job.State, j.job.Label, l.sj.dirty = r.State, r.Label, true
+				j.job.State, j.job.Label, l.sj.dirty = st, r.Label, true
 			}
 		}
 	}

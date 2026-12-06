@@ -117,7 +117,7 @@ func TestExternalActivityIsCoarse(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		p     protocol.ExternalSessionPayload
-		state string
+		state protocol.ActivityState
 		tool  string
 	}{
 		{protocol.ExternalSessionPayload{Status: "working", Source: "hook", Event: "PreToolUse", Tool: "Bash", Summary: "Bash: go test"}, protocol.ActivityWorking, "Bash"},

@@ -10,7 +10,7 @@ import (
 
 type step struct {
 	ev    protocol.AgentChatEvent
-	state string
+	state protocol.ActivityState
 	tool  string
 	label string
 }

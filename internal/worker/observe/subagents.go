@@ -29,14 +29,14 @@ const (
 
 // SubagentSnap is the live state of one sub-agent polled from its backing store on disk.
 type SubagentSnap struct {
-	Found     bool   // true once the sub-agent's backing store was located
-	HasOutput bool   // true when ReadSubagent can read its prompt/steps
-	State     string // protocol.ActivityWorking / Thinking / Speaking ("" when unchanged)
+	Found     bool                   // true once the sub-agent's backing store was located
+	HasOutput bool                   // true when ReadSubagent can read its prompt/steps
+	State     protocol.ActivityState // working, thinking or speaking ("" when unchanged)
 	Label     string
 	AgentType string
 	Finished  bool
-	Status    string // protocol.JobDone / JobFailed / JobKilled when Finished
-	Version   int64  // monotonic size/mtime fingerprint so unchanged files aren't re-parsed
+	Status    protocol.JobState // done, failed or killed when Finished
+	Version   int64             // monotonic size/mtime fingerprint so unchanged files aren't re-parsed
 }
 
 // SubagentDetail is a sub-agent's prompt and normalized transcript events (for MsgJobDetail).
@@ -102,7 +102,7 @@ func ReadSubagent(ctx context.Context, agent, sessionPath, sessionID string, j p
 
 // SubagentNowFromEvents derives a sub-agent's live state (working/speaking/thinking) and
 // current tool label from the tail of its normalized events.
-func SubagentNowFromEvents(evs []protocol.AgentChatEvent) (state, label string) {
+func SubagentNowFromEvents(evs []protocol.AgentChatEvent) (state protocol.ActivityState, label string) {
 	running := map[string]*protocol.AgentToolCall{}
 	var order []string
 	last := ""

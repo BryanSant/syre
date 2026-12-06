@@ -177,7 +177,7 @@ func TestClaudeSubagentLines(t *testing.T) {
 		subs := a.ActiveAgents()
 		maxSubs = max(maxSubs, len(subs))
 		for _, sa := range subs {
-			if sa.State == protocol.ActivityAsking && sa.Title == "Docs for cache flags" && a.State == protocol.ActivityAsking {
+			if sa.State == protocol.JobAsking && sa.Title == "Docs for cache flags" && a.State == protocol.ActivityAsking {
 				asked = true
 			}
 		}

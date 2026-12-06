@@ -108,10 +108,12 @@ func NewPublisher(opts PublisherOptions, send func(protocol.SessionActivity)) *P
 
 // transient states are debounced; the others (a human is needed, the turn ended, it
 // can't run) are published as soon as the minimum interval allows.
-func transient(state string) bool {
+func transient(state protocol.ActivityState) bool {
 	switch state {
 	case protocol.ActivityThinking, protocol.ActivityWorking, protocol.ActivitySpeaking:
 		return true
+	case protocol.ActivityAsking, protocol.ActivityBlocked, protocol.ActivityQueued, protocol.ActivityDone,
+		protocol.ActivityError:
 	}
 	return false
 }
@@ -286,7 +288,8 @@ func (p *Publisher) takeLocked(key string, e *pubEntry, now time.Time) protocol.
 			rem = max(0, e.lastSpeakingAt.Add(p.opts.SpeakingQuiet).Sub(now))
 		}
 		p.armQuietLocked(key, e, rem)
-	default:
+	case protocol.ActivityThinking, protocol.ActivityAsking, protocol.ActivityBlocked, protocol.ActivityQueued,
+		protocol.ActivityDone, protocol.ActivityError, "":
 		e.workingUntil = time.Time{}
 		p.stopQuietLocked(e)
 	}

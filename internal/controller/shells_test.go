@@ -27,7 +27,7 @@ func TestActivityShellsAndSubagents(t *testing.T) {
 	base := time.Now().UTC().Add(-time.Minute)
 	a := protocol.SessionActivity{TaskID: "t1", State: protocol.ActivityThinking, At: base,
 		Shells: 2, ShellsBusy: 1, ShellList: shellList(),
-		Jobs: []protocol.BackgroundJob{{ID: "A", Kind: protocol.JobAgent, Title: "Docs", State: protocol.ActivityWorking, Label: "Run: make"}}}
+		Jobs: []protocol.BackgroundJob{{ID: "A", Kind: protocol.JobAgent, Title: "Docs", State: protocol.JobWorking, Label: "Run: make"}}}
 	h.setActivity(a)
 	got, _ := h.sessionActivity("task:t1")
 	if got.Shells != 2 || got.ShellList[0].Summary != "starting the dev server" {

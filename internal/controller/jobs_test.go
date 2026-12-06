@@ -32,7 +32,7 @@ func TestObservedSessionJobsStayOnItsActivity(t *testing.T) {
 		ShellList: []protocol.ShellInfo{{PID: 41, Command: "go test ./...", StartedAt: now, Busy: true, Since: now}},
 		Jobs: []protocol.BackgroundJob{
 			{ID: "tb", Kind: protocol.JobShell, Command: "go test ./...", State: protocol.JobRunning, PID: 41, StartedAt: now, Source: protocol.JobSourceBoth},
-			{ID: "ta", Kind: protocol.JobAgent, Title: "Survey code", State: protocol.ActivityWorking, StartedAt: now},
+			{ID: "ta", Kind: protocol.JobAgent, Title: "Survey code", State: protocol.JobWorking, StartedAt: now},
 		},
 	}
 	raw, err := protocol.NewEnvelope(protocol.MsgExternalSessionJobs, "", jobs)

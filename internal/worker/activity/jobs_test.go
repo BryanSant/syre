@@ -17,7 +17,7 @@ func TestMergeJobs(t *testing.T) {
 		{ID: "tl", Kind: protocol.JobShell, Command: long, State: protocol.JobRunning, StartedAt: t0},
 		{ID: "tn", Kind: protocol.JobShell, Command: "make e2e", State: protocol.JobRunning, StartedAt: t0},
 		{ID: "ta", Kind: protocol.JobAgent, Title: "Survey", State: protocol.JobRunning, StartedAt: t0},
-		{ID: "tz", Kind: protocol.JobAgent, Title: "Docs", State: protocol.ActivityThinking, StartedAt: t0, Since: t0},
+		{ID: "tz", Kind: protocol.JobAgent, Title: "Docs", State: protocol.JobThinking, StartedAt: t0, Since: t0},
 	}
 	shells := []protocol.ShellInfo{
 		{PID: 10, Command: "go test ./...", StartedAt: t0.Add(-time.Hour), Busy: true},               // an older run: not this job's
@@ -28,7 +28,7 @@ func TestMergeJobs(t *testing.T) {
 	got := MergeJobs(reported, shells)
 	var lines []string
 	for _, j := range got {
-		lines = append(lines, j.ID+" "+j.State+" "+j.Source+" pid="+itoa(j.PID))
+		lines = append(lines, j.ID+" "+string(j.State)+" "+string(j.Source)+" pid="+itoa(j.PID))
 	}
 	want := []string{
 		"tb idle both pid=11",

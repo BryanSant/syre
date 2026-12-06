@@ -53,7 +53,7 @@ func (f *jobsFixture) tick() []protocol.BackgroundJob {
 func jobLines(jobs []protocol.BackgroundJob) string {
 	var out []string
 	for _, j := range jobs {
-		s := j.ID + " " + j.Kind + " " + j.State
+		s := j.ID + " " + string(j.Kind) + " " + string(j.State)
 		if j.Label != "" {
 			s += " (" + j.Label + ")"
 		}
@@ -327,7 +327,7 @@ func TestObservedJobsHydrateAfterRestart(t *testing.T) {
 		t.Fatalf("expected 1 hydrated active sub-agent, got %+v", sent)
 	}
 	j := sent[0].Jobs[0]
-	if j.ID != "ta" || j.Kind != protocol.JobAgent || j.State != protocol.ActivityWorking || j.Label != "Search: checker" || j.AgentType != "general-purpose" {
+	if j.ID != "ta" || j.Kind != protocol.JobAgent || j.State != protocol.JobWorking || j.Label != "Search: checker" || j.AgentType != "general-purpose" {
 		t.Fatalf("unexpected hydrated job: %+v", j)
 	}
 	detail := o.JobDetail(context.Background(), protocol.JobDetailRequest{ExternalID: "sess1", JobID: "ta"})

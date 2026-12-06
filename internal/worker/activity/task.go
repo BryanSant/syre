@@ -12,9 +12,10 @@ import (
 // record whole messages, not streamed deltas, so "speaking" is never reported and short
 // states can be missed: every activity is marked Coarse. Not safe for concurrent use.
 type Task struct {
-	taskID             string
-	state, tool, label string
-	since              time.Time
+	taskID      string
+	state       protocol.ActivityState
+	tool, label string
+	since       time.Time
 }
 
 // NewTask returns a deriver for taskID.
@@ -93,7 +94,7 @@ func (t *Task) ObserveStatus(p protocol.TaskStatusPayload, now time.Time) bool {
 	return false
 }
 
-func (t *Task) set(state, tool, label string, now time.Time) bool {
+func (t *Task) set(state protocol.ActivityState, tool, label string, now time.Time) bool {
 	label = oneLine(label)
 	if state == t.state && tool == t.tool && label == t.label {
 		return false

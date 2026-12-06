@@ -1309,7 +1309,7 @@ func interruptNote(a protocol.SessionActivity, version string, at time.Time, mac
 		fmt.Fprintf(&b, " Your previous turn was interrupted during: %s.", strings.TrimSuffix(a.Label, "."))
 	case a.Tool != "":
 		fmt.Fprintf(&b, " Your previous turn was interrupted while running %s.", a.Tool)
-	case a.State == "working" || a.State == "thinking" || a.State == "speaking":
+	case a.State == protocol.ActivityWorking || a.State == protocol.ActivityThinking || a.State == protocol.ActivitySpeaking:
 		b.WriteString(" Your previous turn was interrupted.")
 	}
 	var shells, subs []string

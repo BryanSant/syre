@@ -403,18 +403,20 @@ func (tc *AgentToolCall) StripDetail() (*AgentToolCall, bool) {
 	return &cp, true
 }
 
-// Sub-agent statuses (AgentSubagent.Status).
+// SubagentStatus is where a sub-agent is (AgentSubagent.Status).
+type SubagentStatus string
+
 const (
-	SubagentRunning = "running"
-	SubagentDone    = "done"
+	SubagentRunning SubagentStatus = "running"
+	SubagentDone    SubagentStatus = "done"
 )
 
 // AgentSubagent is one sub-agent's lifecycle event (EventSubagent).
 type AgentSubagent struct {
 	// ID is the parent's tool call id that started it.
-	ID     string `json:"id"`
-	Title  string `json:"title,omitempty"`
-	Status string `json:"status"`
+	ID     string         `json:"id"`
+	Title  string         `json:"title,omitempty"`
+	Status SubagentStatus `json:"status"`
 	// Label is what it does now ("Running List files…"), when the agent says.
 	Label string `json:"label,omitempty"`
 	// TaskID is the agent's own id for the sub-agent (claude's task/agent id, codex's
@@ -431,17 +433,17 @@ type AgentSubagent struct {
 type AgentJob struct {
 	// ToolCallID is the tool call that started it; TaskID the agent's id for it
 	// (claude's background task id or agent id).
-	ToolCallID string `json:"tool_call_id,omitempty"`
-	TaskID     string `json:"task_id,omitempty"`
-	Kind       string `json:"kind,omitempty"` // JobShell or JobAgent, on start
-	Title      string `json:"title,omitempty"`
-	Command    string `json:"command,omitempty"`
-	AgentType  string `json:"agent_type,omitempty"`
-	Background bool   `json:"background,omitzero"`
+	ToolCallID string  `json:"tool_call_id,omitempty"`
+	TaskID     string  `json:"task_id,omitempty"`
+	Kind       JobKind `json:"kind,omitempty"` // on start
+	Title      string  `json:"title,omitempty"`
+	Command    string  `json:"command,omitempty"`
+	AgentType  string  `json:"agent_type,omitempty"`
+	Background bool    `json:"background,omitzero"`
 	// Status is JobRunning on start, a finished state (JobDone, JobFailed, JobKilled)
 	// at the end, "" for a step that only adds ids.
-	Status   string `json:"status,omitempty"`
-	ExitCode *int   `json:"exit_code,omitempty"`
+	Status   JobState `json:"status,omitempty"`
+	ExitCode *int     `json:"exit_code,omitempty"`
 	// OutputFile is where a background shell's output goes (on the agent's machine).
 	OutputFile string `json:"output_file,omitempty"`
 	// PID is the shell's process when the agent says (grok 2.0): the process tree's shell

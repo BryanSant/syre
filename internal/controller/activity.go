@@ -143,7 +143,7 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 // sameActivityClock reports whether two activity sources are stamped on the same host's
 // clock (both hub-originated, or both worker-originated) so clock skew between hub and
 // worker never drops a fresh report.
-func sameActivityClock(a, b string) bool {
+func sameActivityClock(a, b protocol.ActivitySource) bool {
 	return (a == protocol.ActivitySourceHub) == (b == protocol.ActivitySourceHub)
 }
 

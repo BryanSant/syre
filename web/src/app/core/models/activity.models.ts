@@ -17,7 +17,11 @@ export type ActivityState =
   | 'done'
   | 'error';
 
-/** Where an activity came from, from the most to the least precise. */
+/**
+ * Where an activity came from, from the most to the least precise (ActivitySource in Go).
+ * 'status' is the browser's own: an activity it derived from a task's or chat's status
+ * before the hub sent one.
+ */
 export type ActivitySource = 'stream' | 'session_log' | 'hook' | 'passive' | 'hub' | 'status';
 
 /** One session's live activity (fleet.update kind "activity"; GET /api/fleet `activity`). */
@@ -48,7 +52,7 @@ export interface SessionActivity {
   tokens_per_sec?: number;
   /** Best-effort state from a weak signal (session log, hooks, process inspection). */
   coarse?: boolean;
-  source?: ActivitySource | string;
+  source?: ActivitySource;
   /** The parent only waits on its sub-agents (every running tool call starts one). */
   waiting?: boolean;
   /**
@@ -70,18 +74,23 @@ export interface SessionActivity {
   at: string;
 }
 
-export type BackgroundJobState = 'running' | 'idle' | 'done' | 'failed' | 'killed' | SubagentState;
+/** What a background job is (JobKind in Go). */
+export type JobKind = 'shell' | 'agent';
+/** Where a background job is (JobState in Go): a running sub-agent's is what it does. */
+export type JobState = 'running' | 'idle' | 'done' | 'failed' | 'killed' | SubagentState;
+/** Who reported a background job (JobSource in Go). */
+export type JobSource = 'agent' | 'process' | 'both';
 
 /** One background shell or sub-agent of a session (SessionActivity.jobs). */
 export interface BackgroundJob {
   /** The tool call that started it, else "pid:<pid>:<start ms>". */
   id: string;
-  kind: 'shell' | 'agent';
+  kind: JobKind;
   title?: string;
   command?: string;
   /** The shell's readable line (hub, internal/nowline). */
   summary?: string;
-  state: BackgroundJobState;
+  state: JobState;
   /** What a running sub-agent does now. */
   label?: string;
   started_at: string;
@@ -97,7 +106,7 @@ export interface BackgroundJob {
   dangling?: boolean;
   /** Its output (shell) or transcript (sub-agent) can be read: GET /api/{tasks,chats}/{id}/jobs/{job}. */
   has_output?: boolean;
-  source?: 'agent' | 'process' | 'both';
+  source?: JobSource;
 }
 
 /** Whether a background job has ended. */
@@ -111,7 +120,7 @@ export function activeSubagentJobs(a: Pick<SessionActivity, 'jobs'> | null | und
 }
 
 /** Map a sub-agent job's state onto one of the four live SubagentState values. */
-export function subagentStateOfJob(state: BackgroundJobState): SubagentState {
+export function subagentStateOfJob(state: JobState): SubagentState {
   if (state === 'thinking' || state === 'working' || state === 'speaking' || state === 'asking') {
     return state;
   }

@@ -169,18 +169,18 @@ func externalReopens(prev store.Task, p protocol.ExternalSessionPayload) bool {
 
 // foldedSubagentState maps an external child session's status to an agent job's state,
 // or "" when the child is no longer active (idle/done/failed: the job goes).
-func foldedSubagentState(p protocol.ExternalSessionPayload) string {
+func foldedSubagentState(p protocol.ExternalSessionPayload) protocol.JobState {
 	switch p.Status {
 	case protocol.ChatStatusWorking:
 		if p.Tool != "" {
-			return protocol.ActivityWorking
+			return protocol.JobWorking
 		}
 		if strings.EqualFold(p.Event, "PostToolUse") || strings.EqualFold(p.Event, "UserPromptSubmit") {
-			return protocol.ActivityThinking
+			return protocol.JobThinking
 		}
-		return protocol.ActivityWorking
+		return protocol.JobWorking
 	case protocol.ChatStatusAwaitingDecision:
-		return protocol.ActivityAsking
+		return protocol.JobAsking
 	case protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusFailed, protocol.ChatStatusStarting,
 		protocol.ChatStatusCancelled, protocol.ChatStatusSuspended, protocol.ChatStatusReleased, "":
 	}

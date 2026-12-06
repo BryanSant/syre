@@ -237,7 +237,7 @@ func TestGrokEventsJobs(t *testing.T) {
 			t.Fatalf("unexpected %s event", ev.Kind)
 		}
 		j := ev.Job
-		s := j.ToolCallID + "/" + j.TaskID + " " + j.Kind + " " + j.Status
+		s := j.ToolCallID + "/" + j.TaskID + " " + string(j.Kind) + " " + string(j.Status)
 		if j.ExitCode != nil {
 			s += fmt.Sprintf(" exit=%d", *j.ExitCode)
 		}

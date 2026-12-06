@@ -39,7 +39,7 @@ import (
 func init() {
 	// grok 2.0's agent host writes its shells' terminals here; grok 1.x's go to
 	// sessions/…/terminal/<id>.log (grok.go), which has no poller.
-	RegisterJobPoller("grok", func(_ protocol.BackgroundJob, file string) (string, *int, bool) {
+	RegisterJobPoller("grok", func(_ protocol.BackgroundJob, file string) (protocol.JobState, *int, bool) {
 		if !cursorTerminalFile.MatchString(filepath.ToSlash(file)) {
 			return "", nil, false
 		}
@@ -253,7 +253,7 @@ func cursorNotificationJobs(text string) (jobs []*protocol.AgentJob, ok bool) {
 
 // cursorEndState maps how cursor-agent says a job ended to a job state ("" for a state
 // it doesn't name an end with).
-func cursorEndState(status string, exit *int) string {
+func cursorEndState(status string, exit *int) protocol.JobState {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "success", "succeeded", "completed", "done":
 		if exit != nil && *exit != 0 {
@@ -273,7 +273,7 @@ const cursorTerminalPeek = 4 << 10
 
 // cursorTerminalState reads a background shell's terminal file: the header's status says
 // running or how it ended; the footer, written when it ends, its exit code.
-func cursorTerminalState(path string) (state string, exit *int, ok bool) {
+func cursorTerminalState(path string) (state protocol.JobState, exit *int, ok bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", nil, false

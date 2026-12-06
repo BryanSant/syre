@@ -20,10 +20,10 @@ func (l *activityLog) add(a protocol.SessionActivity) {
 	l.mu.Unlock()
 }
 
-func (l *activityLog) states() []string {
+func (l *activityLog) states() []protocol.ActivityState {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	var out []string
+	var out []protocol.ActivityState
 	for _, a := range l.all {
 		if len(out) == 0 || out[len(out)-1] != a.State {
 			out = append(out, a.State)
@@ -32,7 +32,9 @@ func (l *activityLog) states() []string {
 	return out
 }
 
-func (l *activityLog) seen(state string) bool { return slices.Contains(l.states(), state) }
+func (l *activityLog) seen(state protocol.ActivityState) bool {
+	return slices.Contains(l.states(), state)
+}
 
 // The mock engine drives every activity state through the manager (for tests of the hub
 // and UI): queued, thinking, working, speaking, done ("activity"), asking ("ask"),
@@ -46,7 +48,7 @@ func TestMockDrivesEveryActivityState(t *testing.T) {
 
 	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "SHOW_ACTIVITY"})
 	tm.col.waitFor(t, 0, "turn_end", func(e protocol.AgentChatEvent) bool { return e.Kind == protocol.EventTurnEnd && e.TurnID == "t1" })
-	want := []string{protocol.ActivityQueued, protocol.ActivityThinking, protocol.ActivityWorking, protocol.ActivityThinking, protocol.ActivitySpeaking, protocol.ActivityThinking, protocol.ActivityDone}
+	want := []protocol.ActivityState{protocol.ActivityQueued, protocol.ActivityThinking, protocol.ActivityWorking, protocol.ActivityThinking, protocol.ActivitySpeaking, protocol.ActivityThinking, protocol.ActivityDone}
 	waitUntil(t, "done", func() bool { return log.seen(protocol.ActivityDone) })
 	got := log.states()
 	if !containsInOrder(got, want) {
@@ -128,7 +130,7 @@ func TestManagerSubagentActivity(t *testing.T) {
 }
 
 // containsInOrder reports whether want appears in got as a subsequence.
-func containsInOrder(got, want []string) bool {
+func containsInOrder(got, want []protocol.ActivityState) bool {
 	i := 0
 	for _, g := range got {
 		if i < len(want) && g == want[i] {

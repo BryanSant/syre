@@ -86,14 +86,14 @@ func newTestPublisher() (*Publisher, *fakeClock, *[]sent) {
 	return p, clk, out
 }
 
-func act(state, tool string) protocol.SessionActivity {
+func act(state protocol.ActivityState, tool string) protocol.SessionActivity {
 	return protocol.SessionActivity{ChatID: "c1", State: state, Tool: tool}
 }
 
 func states(out []sent) []string {
 	var s []string
 	for _, x := range out {
-		s = append(s, x.a.State+":"+x.a.Tool)
+		s = append(s, string(x.a.State)+":"+x.a.Tool)
 	}
 	return s
 }

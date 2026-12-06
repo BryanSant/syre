@@ -13,25 +13,30 @@ import "time"
 // fleet.update of kind "activity".
 const MsgSessionActivity = "session.activity"
 
-// Activity states (SessionActivity.State).
+// ActivityState is what a session is doing (SessionActivity.State).
+type ActivityState string
+
 const (
-	ActivityThinking = "thinking" // the model is reasoning, or a turn waits on the model
-	ActivityWorking  = "working"  // a tool call is running (Tool, Label)
-	ActivitySpeaking = "speaking" // the model streams its reply (TokensPerSec)
-	ActivityAsking   = "asking"   // waiting for the user: question, permission, ask_user
-	ActivityBlocked  = "blocked"  // suspended, paused or held: it can't continue on its own
-	ActivityQueued   = "queued"   // accepted but not running yet (no machine yet, engine starting)
-	ActivityDone     = "done"     // the turn or task ended normally
-	ActivityError    = "error"    // the turn or task failed (Label says why)
+	ActivityThinking ActivityState = "thinking" // the model is reasoning, or a turn waits on the model
+	ActivityWorking  ActivityState = "working"  // a tool call is running (Tool, Label)
+	ActivitySpeaking ActivityState = "speaking" // the model streams its reply (TokensPerSec)
+	ActivityAsking   ActivityState = "asking"   // waiting for the user: question, permission, ask_user
+	ActivityBlocked  ActivityState = "blocked"  // suspended, paused or held: it can't continue on its own
+	ActivityQueued   ActivityState = "queued"   // accepted but not running yet (no machine yet, engine starting)
+	ActivityDone     ActivityState = "done"     // the turn or task ended normally
+	ActivityError    ActivityState = "error"    // the turn or task failed (Label says why)
 )
 
-// Activity sources (SessionActivity.Source), from the most to the least precise.
+// ActivitySource is where a session's activity came from (SessionActivity.Source), from
+// the most to the least precise.
+type ActivitySource string
+
 const (
-	ActivitySourceStream  = "stream"      // the engine's structured event stream (chat sessions)
-	ActivitySourceLog     = "session_log" // the agent's session log and PTY output (PTY tasks)
-	ActivitySourceHook    = "hook"        // agent hooks of a session started outside Syre
-	ActivitySourcePassive = "passive"     // process/transcript inspection of an observed session
-	ActivitySourceHub     = "hub"         // derived by the hub from task/chat status
+	ActivitySourceStream  ActivitySource = "stream"      // the engine's structured event stream (chat sessions)
+	ActivitySourceLog     ActivitySource = "session_log" // the agent's session log and PTY output (PTY tasks)
+	ActivitySourceHook    ActivitySource = "hook"        // agent hooks of a session started outside Syre
+	ActivitySourcePassive ActivitySource = "passive"     // process/transcript inspection of an observed session
+	ActivitySourceHub     ActivitySource = "hub"         // derived by the hub from task/chat status
 )
 
 // SessionActivity is the live activity of one session: a chat (ChatID) or a task (TaskID).
@@ -41,7 +46,7 @@ type SessionActivity struct {
 	// WorkerID is set by the hub (the reporting worker).
 	WorkerID string `json:"worker_id,omitempty"`
 
-	State string `json:"state"`
+	State ActivityState `json:"state"`
 	// Tool is the running tool's name (working) and Label a short human line: the tool
 	// call's title ("Run: go test ./..."), the question being asked, the error.
 	// Tool calls running at the same time are joined in Label with nowline.Separator.
@@ -60,8 +65,8 @@ type SessionActivity struct {
 	TokensPerSec float64 `json:"tokens_per_sec,omitzero"`
 	// Coarse marks a best-effort state from a weak signal (session log, hooks, process
 	// inspection): transitions may be late or skipped.
-	Coarse bool   `json:"coarse,omitzero"`
-	Source string `json:"source,omitempty"`
+	Coarse bool           `json:"coarse,omitzero"`
+	Source ActivitySource `json:"source,omitempty"`
 
 	// Waiting marks a parent that only waits on its sub-agents (every running tool call
 	// is a sub-agent's): the views draw a plain grey ring and let the sub-agent dots move.
@@ -93,42 +98,70 @@ const MaxShellList = 12
 // MaxJobs caps SessionActivity.Jobs.
 const MaxJobs = 16
 
-// Job kinds (BackgroundJob.Kind).
+// JobKind is what a background job is (BackgroundJob.Kind, AgentJob.Kind).
+type JobKind string
+
 const (
-	JobShell = "shell"
-	JobAgent = "agent"
+	JobShell JobKind = "shell"
+	JobAgent JobKind = "agent" // a sub-agent
 )
 
-// Job states (BackgroundJob.State) besides the sub-agent states (thinking, working,
-// speaking, asking).
+// JobState is where a background job is (BackgroundJob.State, AgentJob.Status). A
+// running sub-agent's is what it does, as its ActivityState names it (thinking,
+// working, speaking, asking).
+type JobState string
+
 const (
-	JobRunning = "running" // a shell runs a command, or a job whose detail is unknown runs
-	JobIdle    = "idle"    // a shell waits (no command running in it)
-	JobDone    = "done"    // finished normally (ExitCode 0 for a shell)
-	JobFailed  = "failed"  // finished with an error or a non-zero exit code
-	JobKilled  = "killed"  // stopped by the agent, the user or Syre
+	JobRunning  JobState = "running"  // a shell runs a command, or a job whose detail is unknown runs
+	JobIdle     JobState = "idle"     // a shell waits (no command running in it)
+	JobThinking JobState = "thinking" // a sub-agent: ActivityThinking
+	JobWorking  JobState = "working"  // a sub-agent: ActivityWorking
+	JobSpeaking JobState = "speaking" // a sub-agent: ActivitySpeaking
+	JobAsking   JobState = "asking"   // a sub-agent: ActivityAsking
+	JobDone     JobState = "done"     // finished normally (ExitCode 0 for a shell)
+	JobFailed   JobState = "failed"   // finished with an error or a non-zero exit code
+	JobKilled   JobState = "killed"   // stopped by the agent, the user or Syre
 )
 
-// Job sources (BackgroundJob.Source).
+// SubagentJobState is the job state of a sub-agent doing a: "" for an activity a running
+// sub-agent does not report (blocked, queued, done, error).
+func SubagentJobState(a ActivityState) JobState {
+	switch a {
+	case ActivityThinking:
+		return JobThinking
+	case ActivityWorking:
+		return JobWorking
+	case ActivitySpeaking:
+		return JobSpeaking
+	case ActivityAsking:
+		return JobAsking
+	case ActivityBlocked, ActivityQueued, ActivityDone, ActivityError:
+	}
+	return ""
+}
+
+// JobSource is who reported a background job (BackgroundJob.Source).
+type JobSource string
+
 const (
-	JobSourceAgent   = "agent"   // only the agent reported it (no process seen yet, or a sub-agent)
-	JobSourceProcess = "process" // only seen in the process tree
-	JobSourceBoth    = "both"    // reported by the agent and matched to a process
+	JobSourceAgent   JobSource = "agent"   // only the agent reported it (no process seen yet, or a sub-agent)
+	JobSourceProcess JobSource = "process" // only seen in the process tree
+	JobSourceBoth    JobSource = "both"    // reported by the agent and matched to a process
 )
 
 // BackgroundJob is one shell or sub-agent a session runs beside its main loop.
 type BackgroundJob struct {
 	// ID is stable for the job's life: the tool call that started it, else
 	// "pid:<pid>:<start unix ms>" for a shell only the process tree shows.
-	ID   string `json:"id"`
-	Kind string `json:"kind"`
+	ID   string  `json:"id"`
+	Kind JobKind `json:"kind"`
 	// Title is the readable line: the call's description, else the shell's summary.
 	Title string `json:"title,omitempty"`
 	// Command is a shell job's command line (capped); Summary its readable line, set by
 	// the hub with internal/nowline.
-	Command string `json:"command,omitempty"`
-	Summary string `json:"summary,omitempty"`
-	State   string `json:"state"`
+	Command string   `json:"command,omitempty"`
+	Summary string   `json:"summary,omitempty"`
+	State   JobState `json:"state"`
 	// Label says what a running sub-agent does now ("Grep: SetShells").
 	Label     string    `json:"label,omitempty"`
 	StartedAt time.Time `json:"started_at"`
@@ -152,8 +185,8 @@ type BackgroundJob struct {
 	Dangling bool `json:"dangling,omitzero"`
 	// HasOutput: the worker can read the job's output (a shell's output file) or its
 	// transcript (a sub-agent), for MsgJobDetail.
-	HasOutput bool   `json:"has_output,omitzero"`
-	Source    string `json:"source,omitempty"`
+	HasOutput bool      `json:"has_output,omitzero"`
+	Source    JobSource `json:"source,omitempty"`
 }
 
 // Finished reports whether the job ended.
@@ -283,7 +316,7 @@ func (k SessionShellKill) Key() string {
 }
 
 // ActivityTerminal reports whether state ends the turn or task (done, error).
-func ActivityTerminal(state string) bool {
+func ActivityTerminal(state ActivityState) bool {
 	return state == ActivityDone || state == ActivityError
 }
 

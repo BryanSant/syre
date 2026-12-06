@@ -50,10 +50,11 @@ func (h *Hub) onExternalSessionJobs(ctx context.Context, wc *workerConn, env pro
 // keepsDetail reports whether an activity from source says nothing about the session's
 // processes, so the shells and jobs already known stay: the hub's own (from task
 // status) and an observed session's status reports (its jobs come apart).
-func keepsDetail(source string) bool {
+func keepsDetail(source protocol.ActivitySource) bool {
 	switch source {
 	case protocol.ActivitySourceHub, protocol.ActivitySourcePassive, protocol.ActivitySourceHook:
 		return true
+	case protocol.ActivitySourceStream, protocol.ActivitySourceLog:
 	}
 	return false
 }

@@ -16,7 +16,7 @@ func codexJobSteps(evs []protocol.AgentChatEvent) []string {
 		switch ev.Kind {
 		case protocol.EventJob:
 			j := ev.Job
-			s := "job " + j.ToolCallID + "/" + j.TaskID + " " + j.Kind + " " + j.Status
+			s := "job " + j.ToolCallID + "/" + j.TaskID + " " + string(j.Kind) + " " + string(j.Status)
 			if j.ExitCode != nil {
 				s += fmt.Sprintf(" exit=%d", *j.ExitCode)
 			}

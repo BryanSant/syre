@@ -140,9 +140,9 @@ type stallAction struct {
 // at work); an idle shell is not unfinished work.
 func unfinishedJob(j protocol.JobProgress) bool {
 	switch j.State {
-	case protocol.JobRunning, protocol.ActivityThinking, protocol.ActivityWorking, protocol.ActivitySpeaking,
-		protocol.ActivityAsking:
+	case protocol.JobRunning, protocol.JobThinking, protocol.JobWorking, protocol.JobSpeaking, protocol.JobAsking:
 		return true
+	case protocol.JobIdle, protocol.JobDone, protocol.JobFailed, protocol.JobKilled, "":
 	}
 	return false
 }
@@ -462,7 +462,7 @@ func stallFacts(in stallInput, jobs []protocol.JobProgress, q time.Duration, now
 		}
 		name := protocol.QuoteCommand(j.Command)
 		if j.Command == "" {
-			name = "a " + j.Kind + " job"
+			name = "a " + string(j.Kind) + " job"
 		}
 		if !j.StartedAt.IsZero() {
 			name += " (started " + clockHHMM(j.StartedAt) + ")"
@@ -471,7 +471,7 @@ func stallFacts(in stallInput, jobs []protocol.JobProgress, q time.Duration, now
 	}
 	subject = protocol.QuoteCommand(jobs[0].Command)
 	if jobs[0].Command == "" {
-		subject = "a background " + jobs[0].Kind
+		subject = "a background " + string(jobs[0].Kind)
 	}
 	what := "background job " + names[0]
 	if len(jobs) > 1 {
