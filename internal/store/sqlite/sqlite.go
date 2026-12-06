@@ -86,6 +86,11 @@ func (s *SQLiteStore) Close() error {
 	return s.db.Close()
 }
 
+// DB is the hub's database, for the factory domains' own stores (their tables are in
+// their own schema files, RegisterSchema). It is one connection: a domain store keeps
+// its transactions short, like this store does.
+func (s *SQLiteStore) DB() *sql.DB { return s.db }
+
 // timeLayout is a fixed-width UTC timestamp layout. Unlike time.RFC3339Nano it
 // never strips trailing fractional zeros, so stored values sort correctly as
 // text (RFC3339Nano would order "...05.5Z" before "...05Z" because '.' < 'Z').

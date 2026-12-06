@@ -1,0 +1,34 @@
+package events
+
+// Events the hub's legacy core (projects, repos, delivery; internal/controller) emits.
+// Factory domains define their own events in their packages; these live here until the
+// core they come from is a domain package of its own.
+
+// MergeLanded: delivery merged a task's work into Branch of a repo at SHA (a direct
+// merge, a PR/MR Syre merged, or one the delivery poll saw merged). SHA is "" when the
+// forge did not say which commit; DeliveryDefault is the delivery's default branch, for
+// a repo that names none.
+type MergeLanded struct {
+	ProjectID       string `json:"project_id"`
+	RepoID          string `json:"repo_id"`
+	TaskID          string `json:"task_id,omitempty"`
+	Branch          string `json:"branch"`
+	DeliveryDefault string `json:"delivery_default,omitempty"`
+	SHA             string `json:"sha,omitempty"`
+}
+
+func (MergeLanded) EventType() string { return "delivery.merge_landed" }
+
+// RepoDeleted: a repo was deleted (unlinked from its last project, or with its project).
+type RepoDeleted struct {
+	RepoID string `json:"repo_id"`
+}
+
+func (RepoDeleted) EventType() string { return "work.repo_deleted" }
+
+// ProjectDeleted: a project was deleted.
+type ProjectDeleted struct {
+	ProjectID string `json:"project_id"`
+}
+
+func (ProjectDeleted) EventType() string { return "work.project_deleted" }
