@@ -29,6 +29,7 @@ import {
   whereFrom,
 } from './devices-logic';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
+import { GitSshKeysComponent } from '../githost/git-ssh-keys.component';
 
 export type DevicesView = 'list' | 'add' | 'mcp';
 
@@ -40,7 +41,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
   selector: 'sy-devices-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, FormsModule, IconComponent, ModalDialogComponent, PushSettingsComponent],
+  imports: [DisplayIdPipe, FormsModule, GitSshKeysComponent, IconComponent, ModalDialogComponent, PushSettingsComponent],
   template: `
     <app-modal-dialog
       labelledBy="devices-title"
@@ -276,6 +277,7 @@ export type DevicesView = 'list' | 'add' | 'mcp';
                 }
               }
             </ul>
+            <sy-git-ssh-keys />
             <p class="mt-4 fs-11.5 leading-snug text-[var(--sy-text-muted)]">
               Devices stay signed in while they are used at least every {{ store.idleDays() }} days
               (change it in Settings). Revoking signs a device out immediately.

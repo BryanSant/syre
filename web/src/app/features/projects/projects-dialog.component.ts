@@ -11,6 +11,7 @@ import { ProjectDiscoveryStore } from '../../core/state/project-discovery.store'
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { PipelineRunsDialogComponent } from '../pipeline/pipeline-runs-dialog.component';
 import { credentialHelperCommand, deliveryChoicesFor, isHostedRepo, repoLocation } from '../githost/githost';
+import { RepoGitComponent } from '../githost/repo-git.component';
 import { IconComponent } from '../../shared/icon.component';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
@@ -23,7 +24,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
   selector: 'sy-projects-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ModalDialogComponent, IconComponent, TooltipDirective, BranchTemplateInputComponent, PipelineRunsDialogComponent],
+  imports: [FormsModule, ModalDialogComponent, IconComponent, TooltipDirective, BranchTemplateInputComponent, PipelineRunsDialogComponent, RepoGitComponent],
   template: `
     <app-modal-dialog labelledBy="sy-projects-title" panelClass="w-full max-w-2xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 max-h-[86vh] overflow-y-auto" (close)="close.emit()">
       <div data-dialog-header class="flex items-start gap-3 mb-4">
@@ -281,6 +282,9 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                       Clone: <span class="font-mono-ide select-all">git clone {{ r.clone_url }}</span>. Sign git in with your Syre login once:
                       <span class="font-mono-ide select-all">{{ helperCommand(r) }}</span>
                     </p>
+                  }
+                  @if (isHosted(r)) {
+                    <sy-repo-git class="block ml-5 mb-1" [repo]="r" />
                   }
                   <details class="ml-5 mb-1 fs-11 text-[var(--sy-text-muted)]" [attr.data-testid]="'repo-pipeline-' + r.sid" [open]="!!r.pipeline">
                     <summary class="cursor-pointer">Pipeline: {{ r.pipeline ? 'stored in Syre' : 'the repo’s .syre/pipeline.toml' }}</summary>

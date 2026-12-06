@@ -1,5 +1,6 @@
 import { DELIVERY_MODE_OPTIONS, DeliveryMode } from '../../core/models/review.models';
-import { Repo } from '../../core/models/syre.models';
+import { Repo, RepoMirror } from '../../core/models/syre.models';
+import { ago } from '../auth/devices-logic';
 
 /**
  * Repos the hub hosts (docs/design/githost.md): served over git's smart HTTP at
@@ -26,6 +27,26 @@ export function deliveryChoicesFor(
 export function repoLocation(r: Pick<Repo, 'identity' | 'remote_url' | 'clone_url'>): string {
   return isHostedRepo(r) ? (r.clone_url ?? '') : r.remote_url;
 }
+
+/** One line about a hosted repo's mirror: where, and how far behind the hub it is. */
+export function mirrorSummary(m: RepoMirror, now = Date.now()): string {
+  const where = `Mirrored on ${m.machine || m.machine_id}`;
+  switch (m.state) {
+    case 'synced':
+      return `${where}: in sync${m.synced_at ? `, ${ago(m.synced_at, now)}` : ''}`;
+    case 'pending':
+      return `${where}: catching up${m.requested_at ? ` since ${ago(m.requested_at, now)}` : ''}${
+        m.synced_at ? ` (last in sync ${ago(m.synced_at, now)})` : ''
+      }`;
+    case 'failed':
+      return `${where}: the last sync failed${m.error ? `: ${m.error}` : ''}${
+        m.synced_at ? ` (last in sync ${ago(m.synced_at, now)})` : ''
+      }`;
+  }
+}
+
+/** The command that prints a public key a person can paste (the add-key hint). */
+export const SSH_KEY_HINT = 'cat ~/.ssh/id_ed25519.pub';
 
 /** The git config line that lets `syre git-credential` sign git in to the hub at cloneUrl. */
 export function credentialHelperCommand(cloneUrl: string): string {
