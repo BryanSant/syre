@@ -1,8 +1,8 @@
 # Factory modules: domains behind contracts (design)
 
-Status: built (F2.5). The pipeline and blob domains follow it; every later factory
-phase (release and deploy, check and incident, git host, registry, runbooks, alerts)
-starts from it. Linked from [factory.md](factory.md).
+Status: built (F2.5). The pipeline, blob and deploy domains follow it; every later
+factory phase (check and incident, git host, registry, runbooks, alerts) starts from it.
+Linked from [factory.md](factory.md).
 
 The open-source product ships as two binaries, `syre` (the hub) and `syred` (the machine
 daemon), and stays that way. Syre Cloud may later run the same features as separate
@@ -27,15 +27,22 @@ A domain `D` (by example, `pipeline`) owns:
 
 | Package | What | Example |
 |---|---|---|
-| `internal/D` | Types, the `Service`, the `Store` interface it needs, the events it emits, the interfaces it needs from others, its event subscribers | `internal/pipeline` (`service.go`, `store.go`, `dispatch.go`, `subscribers.go`, `retention.go`, `view.go`) |
-| `internal/D/Dsql` | The SQLite `Store`, its schema file | `internal/pipeline/pipelinesql` (`schema.sql`) |
-| `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp` |
-| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` |
-| `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go` |
-| `web/src/app/features/D` | Models, API service, store, components | `features/pipeline` |
+| `internal/D` | Types, the `Service`, the `Store` interface it needs, the events it emits, the interfaces it needs from others, its event subscribers | `internal/pipeline` (`service.go`, `store.go`, `dispatch.go`, `subscribers.go`, `retention.go`, `view.go`), `internal/deploy` |
+| `internal/D/Dsql` | The SQLite `Store`, its schema file | `internal/pipeline/pipelinesql` (`schema.sql`), `internal/deploy/deploysql` |
+| `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp`, `internal/deploy/deployhttp` |
+| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads) |
+| `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go`, `deploy.go` |
+| `web/src/app/features/D` | Models, API service, store, components | `features/pipeline`, `features/deploy` |
 
 A file format the domain reads on both sides goes in its own package so syred does not
-link the hub's code: `internal/pipeline/spec` is the pipeline file's parser.
+link the hub's code: `internal/pipeline/spec` is the pipeline file's parser,
+`internal/deploy/spec` the deploy file's.
+
+**Where a domain's edge goes** is decided by asking whether Syre Cloud would run the two
+halves as separate services. Environments, targets and secret sets are not a domain of
+their own: a deploy joins a release and an environment, and approving, superseding,
+choosing targets and decrypting a secret set are one piece of state, so `internal/deploy`
+holds them all (factory.md, "Deploys").
 
 `internal/D` must not import `internal/controller`, `internal/store`,
 `internal/store/sqlite`, `internal/worker` or another domain's internals (its exported
@@ -101,7 +108,10 @@ credential, or either). The hub mounts every route behind the authentication it 
 (`(*Server).mountModules`), so the domain never sees sessions, devices or machine
 credentials. JSON in and out goes through `hubapi.WriteJSON`, `WriteError`, `DecodeJSON`;
 the handler maps the domain's errors to status codes. Path ids are resolved by the
-domain (an id or sid; a project's name through `Repos`).
+domain (an id or sid; a project's name through `Repos`). A person's routes get who the
+person is from `hubapi.PersonName(ctx)` (the deploy domain records an approver with it);
+MCP credentials never pass a person's authentication, so a route that must be a person's
+(approving a deploy) is one by being a `hubapi.Person` route.
 
 ## Consumer-side interfaces
 
@@ -114,7 +124,13 @@ own package, and the composition root satisfies it:
 | `pipeline.Blobs` (`Stat`) | pipeline | the blob store |
 | `pipeline.Updates` (browser `fleet.update`) | pipeline | `browserUpdates` |
 | `blob.UploadScope` (`AcceptsUpload(machine, run)`) | blob | `pipeline.Service` |
-| `blob.Referrer` (`ReferencedDigests`) | blob | `pipeline.Service` (artifact rows); `blob.Pins` (F3 adds releases) |
+| `blob.DownloadScope` (`AcceptsDownload(machine, scope, digest)`) | blob | `deploy.Service` (a deploy applying on that machine whose release pins the digest) |
+| `blob.Referrer` (`ReferencedDigests`) | blob | `pipeline.Service` (artifact rows); `blob.Pins` with `deploy.Service` (live releases) |
+| `deploy.Projects` (project, find, a project's repos) | deploy | `coreProjects` |
+| `deploy.Machines` (a machine's role, whether it allows deploy work) | deploy | `coreMachines` (the machine policy, as the placement gate reads it) |
+| `deploy.Artifacts` (`FindArtifact`) | deploy | `pipeline.Service` |
+| `deploy.Sealer` (seal and open a secret set) | deploy | `hubSealer` (the hub's secret key, bound with `secrets.SecretSet`) |
+| `deploy.Audit` | deploy | `hubAudit` (the audit log) |
 
 Interfaces at a service boundary are the contract, and a test's fake is their second
 implementation; the rule against single-implementation interfaces is about third-party
@@ -172,7 +188,10 @@ Events of today:
 |---|---|---|
 | `events.MergeLanded` | delivery (direct merge, PR merged or seen merged) | pipeline: queue a run on the default branch |
 | `events.RepoDeleted`, `events.ProjectDeleted` | the work API | pipeline: delete the runs |
-| `pipeline.RunFinished` | pipeline, with the run's end | controller: the `pipeline_failed` pulse trigger; F3: build a release |
+| `pipeline.RunFinished` | pipeline, with the run's end (and the commit's deploy file) | controller: the `pipeline_failed` pulse trigger; deploy: record the repo's head, build a release |
+| `deploy.ReleaseCreated` | deploy, with the release | deploy: ask for a deploy in the first environment |
+| `deploy.DeployRequested` | deploy, with the deploy | controller: the `deploy_awaiting_approval` pulse trigger |
+| `deploy.DeployFinished` | deploy, with the deploy's end | deploy: promote a success to the next environment; controller: the `deploy_rolled_back` pulse trigger |
 
 The legacy core's events live in `internal/events` (`core.go`) until that core is a
 domain of its own. A domain's events live in its package.
@@ -188,6 +207,7 @@ type Dispatcher interface {
 	Kick()                           // ask for a pass soon
 	Send(machine, msgType string, payload any) error              // current link, no wait
 	Reply(ctx context.Context, to Link, msgType string, payload any) error // that link, waits
+	ReplyFrame(ctx context.Context, to Link, frame []byte) error   // a binary frame on that link
 	Handle(msgType string, h Handler)       // machines' messages by type
 	HandleFrame(kind byte, h FrameHandler)  // binary frames by first byte
 	Watch(kind string, w Watcher)           // Linked / Current / Unlinked
@@ -247,7 +267,9 @@ func NewModule(r *hublink.Registry, host Host, logger *slog.Logger) *Module {
 ```
 
 `OnLink(fn)` gives a domain that streams frames of its own each hub link
-(`hublink.Link`: push a message or frame, done when it ends); the blob uploader uses it.
+(`hublink.Link`: push a message or frame, done when it ends); the blob uploader and
+downloader use it. `HandleFrame(kind, fn)` routes the hub's binary frames by their first
+byte (the downloader's blob data frames).
 Handlers must not block: long work goes in a goroutine bounded by the context they get.
 What the module needs of the daemon it declares as a small `Host` (send, admission,
 the workdir root, this machine's facts, uploads), which the daemon adapts
@@ -303,7 +325,7 @@ controller keeps `h.mods` (bus, services, pins) for the surfaces that are its ow
    `hublink.Registry`; declare a `Host`; attach it in `internal/worker/daemon_modules.go`.
 6. `compose.go`: build the store and Service, satisfy its interfaces (adapters of the
    legacy core, other domains' Services), subscribe its handlers, add its retention step,
-   add its REST handler, add what it pins to `Pins` (F3: live releases).
+   add its REST handler, add what it pins to `Pins` (the deploy domain: live releases).
 7. MCP, `inspect` and pulse text in the controller call the Service only.
 8. `web/src/app/features/D`: models, an API service on `ApiClientService.request`, a
    store, components.

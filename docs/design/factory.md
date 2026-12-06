@@ -1,7 +1,8 @@
 # Software factory: build, ship and operate (design)
 
 Status: groundwork (F0), pipelines (F1: the pipeline file, the issue gate from it,
-pipeline runs at a commit) and blobs and artifacts (F2) built, as domains behind their own
+pipeline runs at a commit), blobs and artifacts (F2) and the hub's side of deploys (F3
+part a: environments, releases, deploys, the protocol) built, as domains behind their own
 contracts (F2.5, [modules.md](modules.md)); the rest is design. Syre already plans and builds: the
 Orchestrator splits work into issues, Autopilot runs them, the verify gate and Review
 check them, delivery merges them. This document covers what comes after the merge: a
@@ -17,8 +18,8 @@ The first slice runs that whole loop on a workstation plus one cheap Linux VPS w
 builtins only. Git hosting, an OCI registry, host provisioning and third-party adapters
 come after it.
 
-Factory code is built in per-domain packages (pipeline, blob, and from F3 on release and
-deploy, check and incident, ...), each with its own Service, store, schema file, REST
+Factory code is built in per-domain packages (pipeline, blob, deploy, and later check and
+incident, ...), each with its own Service, store, schema file, REST
 handler and syred side, joined by events and a few small interfaces in one composition
 root, so that Syre Cloud can later run a domain as a service of its own. How, and the
 checklist for a new domain: [modules.md](modules.md).
@@ -277,8 +278,8 @@ never joined. Deleting a repo or project deletes its runs (the domain subscribes
 
 **After a run.** A run's end publishes `pipeline.RunFinished` (state, failing step,
 whether it ran the default branch, a passed run's artifacts) in the transaction that ends
-it. The pulse trigger is a subscriber; F3 subscribes to build a release when every bound
-repo's latest run on its default branch passed.
+it. The pulse trigger is a subscriber; the deploy domain subscribes to build a release
+when every bound repo's latest run on its default branch passed ([Deploys](#deploys)).
 
 **Retention.** Each repo keeps its last N passed runs (Settings → Storage, 10 by default)
 whatever their age; other ended runs go with their steps a while after they end (90 days
@@ -353,8 +354,8 @@ or project.
 
 **Finding one.** `pipeline.Service.FindArtifact(repo, commit, name)` returns the artifact
 of that name of the newest run of the repo at the commit that has one; `Artifacts` filters by
-run, repo, commit, name or digest. F3 builds a release from a repo's latest passed run on
-its default branch and pins each service's artifact digest.
+run, repo, commit, name or digest. The deploy domain builds a release from a repo's
+latest passed run on its default branch and pins each service's artifact digest.
 
 **REST.**
 
@@ -371,8 +372,8 @@ its default branch and pins each service's artifact digest.
 
 **Retention** ([retention.md](retention.md)). Each repo keeps the artifacts of its last N
 passed runs (`retention_artifact_runs`, 10) and any artifact whose blob something else
-still needs: a domain adds a `blob.Referrer` to the composition root's `Pins` (F3's live
-releases), whose digests are kept with the artifacts that name them. Other artifact rows
+still needs: a domain adds a `blob.Referrer` to the composition root's `Pins` (the
+deploy domain's live releases), whose digests are kept with the artifacts that name them. Other artifact rows
 go. Then the blob domain's sweep deletes blobs no Referrer names (the pipeline domain names
 its artifacts' blobs; Pins name the rest) once they are a day old and were not just
 confirmed to a machine (an upload whose result has not arrived yet). A Referrer that fails
@@ -404,6 +405,152 @@ worktree can change how a service runs, which is reviewed like any code. It cann
 where it runs or who approves it. Secret sets go from the hub to the target syred at apply
 time only, written `0600`; they never appear in a packet, digest, worktree, log or MCP
 payload.
+
+Releases, environments and the deploys built from this file: [Deploys](#deploys). The
+parser is `internal/deploy/spec`: unknown keys are refused, every problem is reported, a
+key that would name a machine, an environment or approval says those live in the hub, and
+only `binary` services are deployable yet (`compose` comes with container services).
+
+## Deploys
+
+A release of a project goes to its environments one after the other: by itself to the
+first (staging), then, once it succeeded there, to the next, where production waits for a
+person's approval. The hub decides what to deploy where; the target machine's syred
+applies it, gates it on its health checks and rolls back by itself when the gate fails
+(decision 3: syred applies, agents author).
+
+**One domain.** Environments, their targets and secret sets, releases and deploys are one
+domain, `internal/deploy` (its store `deploysql` with its own schema file, its REST
+handler `deployhttp`, its file `deploy/spec`; syred's applier is `internal/worker/deploy`).
+Asked whether Syre Cloud would split them: no. A deploy is the join of a release and an
+environment, and approving it, superseding a waiting one, choosing the targets and
+decrypting the secret set are one transaction's worth of the same state; split, every
+deploy would be a cross-service saga. A Cloud "deploys" service holds all of it, as the
+domain does.
+
+**Environments** (Settings → Environments, REST under `/api/projects/{id}/environments`
+and `/api/environments/{id}`). A project's environments have a name, a kind (`staging` or
+`production`), whether a deploy there waits for approval (production yes, staging no, both
+changeable) and a position (promotion order). Their **targets** are machines; every
+target must allow `deploy` work (its policy), and **a production environment takes only
+machines with the `serving` role**: adding any other is refused with a message saying a
+machine that runs agent sessions or pipeline runs must not run production (decision 12),
+and an environment with such a target cannot be made production. A staging environment
+takes a dedicated machine. Their **secret sets** are named sets of key/value pairs (keys
+are environment variable names); the values are sealed with the hub's secret key, bound to
+the set (`secrets.SecretSet`), and **write-only**: the API, the web app and fleet updates
+show a set's name and keys, and an edit sets or removes keys without showing the others.
+
+**The deploy file is read at the commit.** The hub has no copy of a repo in general, and
+a release must pin the file of the commit that was built, not whatever a checkout has
+later. So the machine that runs a pipeline at a commit reads `.syre/deploy.toml` from that
+commit (`git show <sha>:.syre/deploy.toml`, never the worktree) and sends it, unparsed,
+with `pipeline.result` (`PipelineResult.DeployFile`, at most 64 KiB); the pipeline domain
+carries it on `pipeline.RunFinished`. A repo whose pipeline the hub stores (it cannot carry
+`.syre/`) has no deploy file.
+
+**Releases.** When a run on a repo's default branch ends passed or failed, the domain
+records it as the repo's **head** in the project (`deploy_heads`; a canceled, errored or
+skipped run says nothing about the code and changes nothing; an older run arriving late
+is ignored). Then, when every repo bound to the project whose head carries a deploy file
+has a head that passed, it builds a **release**: each service of each deploy file pinned
+to the head's commit, the pipeline run that passed it and its artifact's digest and size
+(found with the pipeline domain's `FindArtifact`), with the file's content (run, health,
+log matchers, the secret set's name) pinned as `deploy.apply` will send it. A deploy never
+reads a repo or a deploy file again. A release with the same content is not built twice.
+A head that cannot be released records why (`Head.Problem`: the file does not parse, an
+artifact it names was not built by a passed run of that commit, two repos declare the same
+service), and `inspect kind=deploy` shows it. **Live releases keep their blobs**: each
+project's latest release, each environment's current and previous release and those of
+deploys that have not ended are a `blob.Referrer`, so retention keeps their artifacts and
+the blob sweep keeps their blobs.
+
+**Deploys.** A deploy is a release applied to an environment, on each of its targets.
+
+| State | Meaning |
+|---|---|
+| `awaiting_approval` | the environment requires approval: a card in Decisions waits for a person |
+| `queued` | its targets are waiting to be placed (the machine is offline, busy, or held) |
+| `applying` | a target got `deploy.apply` and is fetching and starting the release |
+| `health_check` | every started target is gating on the services' health |
+| `succeeded` | every target runs the release; it is the environment's current release |
+| `failed` | a target could not apply it (an artifact, a service that would not start); every target is back on its previous release |
+| `rolled_back` | a health gate failed; every target is back on its previous release |
+| `canceled` | denied, or superseded by a newer release while it waited |
+
+- A new release is asked for in the project's first environment (`TriggerRelease`); a
+  deploy that succeeded (and was not a rollback) is asked for in the next environment
+  (`TriggerPromote`). Each is keyed by what caused it, so a redelivered event asks once.
+- Asking for a deploy supersedes the environment's deploys still waiting (for approval or
+  a machine) for an older release. One deploy applies in an environment at a time.
+- **Approval** is a person's REST call (`POST /api/deploys/{id}/approve` or `/deny`, from
+  a session or device): MCP credentials never reach the REST API, and no MCP tool approves.
+  The Orchestrator's `manage_work action=promote` (id: the environment) asks for the
+  previous environment's release there and `action=rollback` for the release the
+  environment ran before; both answer that a deploy that waits is a person's to approve. A
+  person can ask for the same from Settings → Environments' REST routes. Health-gate
+  rollbacks need no approval: the target does them by itself.
+- **The approval card** (Decisions, desktop and phone) shows the release and what it
+  replaces, each repo's commit range since the environment's current release with the
+  pipeline run that passed it, the services that change, and who asked.
+- **Placement.** Each target is placed by the scheduler through `fleet.Dispatcher` as work
+  of class `deploy` on that machine (`Requires.Machine`), so the placement gate's policy,
+  holds and admission apply; a target holds a slot while it applies. The hub records the
+  environment's current release as the deploy's previous release when its first target
+  starts.
+
+**The protocol** (`internal/protocol/deploy.go`; the applier is part b's
+`internal/worker/deploy`):
+
+| Message | Direction | Payload |
+|---|---|---|
+| `deploy.apply` | hub → syred | deploy id/sid, project, environment, release id/sid, `release_dir` (the release's sid), every service (name, kind, repo, commit, artifact name/digest/size, `run` with `{bin}`, health check, log matchers, secret set name and its values), the previous release (`previous`, nil for none) |
+| `deploy.status` | syred → hub, spooled (task event) | deploy id, state `applying` or `health_check`, a note |
+| `deploy.result` | syred → hub, spooled (final status) | deploy id, state `succeeded`, `failed` or `rolled_back`, the health verdict (`passed`, `failed`, `none`), whether it rolled back, error, each service's outcome, the failing service's log tail (redacted, at most 4 KiB) |
+| `deploy.rollback` | hub → syred | deploy id: return to the release that machine ran before it; answered by a `deploy.result` of state `rolled_back` |
+
+When one target of a deploy fails, the hub asks the targets that succeeded to roll back
+and ends the deploy once they answered. A target its machine lost (syred restarted
+mid-apply and does not list the deploy in `worker.hello`'s `active["deploy"]`) fails.
+
+**Artifacts are fetched over the link**, like uploads (machines the hub attaches to have
+no route to its HTTP port): `blob.get` (download id, scope = the deploy's id, digest) →
+`blob.get.ready` (size, or why not) → binary data frames `0x12` (`[id 36][seq u64][≤256
+KiB]`, each acked with `blob.get.ack`, at most 8 unacked) → `blob.get.done` (frames and
+bytes sent). The hub serves a blob only to a machine applying a deploy whose release (or
+previous release) pins it. syred's `blob.Downloader` writes to a temporary file and names
+it only once the bytes match the digest.
+
+**Secrets reach the target only.** The hub decrypts a service's secret set when it sends
+`deploy.apply`, for that apply only; the values are nowhere else (not in a release, a
+deploy, a view, a fleet update, a packet, a digest, `inspect`, pulse or a log).
+`protocol.SecretValues` prints its keys, never its values, wherever it is formatted or
+logged. The hub also replaces any of the set's values in what a machine reports (a status
+note, an error, a log tail) with `[redacted]` before storing it. A test drives the whole
+loop and looks for the values in all of those.
+
+**The Orchestrator's surface.** `inspect kind=deploy` with a project shows each
+environment (kind, approval, targets, the release it runs), the repo heads with any
+problem, and the recent deploys; with a deploy's sid it shows where and why, each
+target's state and health, the commit range, the services that change, the error and the
+log tail's end; with a release's sid its repos and services. Pulse triggers:
+`deploy_awaiting_approval` and `deploy_rolled_back` (also for a deploy that failed).
+
+| REST route (a person's) | |
+|---|---|
+| `GET/POST /api/projects/{id}/environments` | list (targets with role, secret set names and keys, current release, last deploy), add |
+| `PATCH/DELETE /api/environments/{id}` | change, delete (refused while a deploy applies) |
+| `POST /api/environments/{id}/targets`, `DELETE …/targets/{machine}` | add a target (refusals say why), remove one |
+| `PUT/DELETE /api/environments/{id}/secret-sets/{name}` | set or remove keys (`{values, remove}`), delete a set |
+| `POST /api/environments/{id}/promote`, `…/rollback` (`?project=` for a name) | ask for a deploy |
+| `GET /api/projects/{id}/releases`, `GET /api/releases/{id}` | releases |
+| `GET /api/deploys?project=&environment=&state=`, `GET /api/deploys/{id}` | deploys with their approval card's data |
+| `POST /api/deploys/{id}/approve`, `…/deny` | decide a deploy awaiting approval |
+
+Left for later: retention of old releases and deploys (they are small and kept); a
+deploy file stored in the hub for a repo that cannot carry one; compose and static
+services (refused by the parser); the guardrail exclusions and the applier itself (F3
+part b).
 
 ## Machine roles
 
@@ -480,7 +627,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | F0 Groundwork | The queue rename; the `serving` role and the `pipeline` and `deploy` work classes in policy, the placement gate and the machine policy UI; this document | Build and tests green; nothing calls the queue a pipeline |
 | F1 Pipelines (built) | `internal/pipeline` (TOML schema, parser, `needs` ordering); the runner moves out of the chat gate into `internal/worker/pipeline`; the gate runs from the file; pipeline runs on a commit (`pipeline.run`, `pipeline.step`, `pipeline.result`, spooled), triggered by delivery; `inspect kind=pipeline`; run list in the web app ([Pipeline runs](#pipeline-runs)) | A merge starts a run on an eligible machine; a failing step shows a digest under 250 tokens |
 | F2 Blobs and artifacts (built) | `internal/blob` (disk store under `<home>/blobs/sha256/`); `PUT`/`GET /api/blobs/{digest}`; artifacts uploaded over the link after a passing run, recorded with its end; retention of artifacts, runs and blobs ([Blobs and artifacts](#blobs-and-artifacts)) | A release step's binary is in the blob store and downloadable by digest |
-| F3 Deploy | Environments, targets, secret sets, releases, deploys; `internal/deploy` and the syred applier (`internal/worker/deploy`: release directories, systemd user units, health gate, rollback); `deploy.*` messages; the production approval card | A merged change reaches staging by itself and production after one tap; a failed health gate rolls back |
+| F3 Deploy (hub built: [Deploys](#deploys)) | Environments, targets, secret sets, releases, deploys; `internal/deploy` and the syred applier (`internal/worker/deploy`: release directories, systemd user units, health gate, rollback); `deploy.*` messages; the production approval card | A merged change reaches staging by itself and production after one tap; a failed health gate rolls back |
 | F4 Checks and incidents | `check.state`; incidents by fingerprint; rollback in the watch window; bug issues; pulse triggers; a minimal Ship view | A broken release on a VPS is rolled back, files one bug, is fixed by Autopilot, and the incident resolves after Review and one approval |
 | F5 Git host | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; backup and mirror | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
 | F6 Registry and containers | `/v2/` over the blob store; `[[image]]` steps; `compose` services pinned by digest; blob GC | A container service is built, stored, deployed and monitored with no external forge or registry |

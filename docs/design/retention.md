@@ -20,7 +20,7 @@ policy in plain words, editable periods and **Compact now**).
 | `machine_vitals`, `machine_vitals_rollup` | Raw 15-second samples 12 hours, hourly roll-ups 30 days, daily roll-ups 365 days (SYR-WY5F2, `RollupVitals`). |
 | `metric_samples` | Per-session and agent/other load (SYR-PEEBE): 1-minute rows **2 days** (`retention_metrics_minute_days`, 1–14), hourly roll-ups **30 days** (`retention_metrics_hourly_days`, 7–365: at least the timeline's 1-week range). Rolled up and pruned hourly with the vitals (`RollupMetrics`). Tasks keep their peaks (`tasks.peak_rss_mb`, `peak_cpu_pct`). |
 | `audit_log` | 90 days, at most 100,000 rows (`AuditRetention`, pruned inline). |
-| `artifacts` (a passed pipeline run's files, [factory.md](factory.md#blobs-and-artifacts)) | Each repo keeps the artifacts of its **last 10 passed runs** (`retention_artifact_runs`, 1–1000), whatever their age, and every artifact whose digest a pinned `blob.Referrer` names (F3: what a live release pins). Other artifact rows are deleted. |
+| `artifacts` (a passed pipeline run's files, [factory.md](factory.md#blobs-and-artifacts)) | Each repo keeps the artifacts of its **last 10 passed runs** (`retention_artifact_runs`, 1–1000), whatever their age, and every artifact whose digest a pinned `blob.Referrer` names (the deploy domain: what a live release pins). Other artifact rows are deleted. |
 | `pipeline_runs`, `pipeline_steps` | Queued and running runs are never touched. Each repo's last N passed runs (the same N) are kept; other ended runs that still hold an artifact are kept with it; the rest are deleted with their steps **90 days** after they ended (`retention_pipeline_days`, 7–3650). |
 | Blob store (`<home>/blobs`, outside the database) | A blob no `blob.Referrer` names (the pipeline domain's artifact rows, the pinned ones) is deleted once it is a day old and was not confirmed to a machine in the last day (an upload whose run result has not been recorded yet). |
 | `devices`, `pairing_codes`, `machine_join_codes` | Expired codes and revoked devices pruned after a day (`PruneAuth`, join-code creation). |
@@ -68,8 +68,8 @@ their own after them in the hub's composition root ([modules.md](modules.md)), e
 batching over its own tables. The pipeline domain's `pipeline` step
 (`pipeline.Service.Compact`) first drops the artifact rows that are not kept, then the
 ended runs that are not kept and hold no artifact (their steps go with them). It keeps the
-digests the root's `Pins` name (the `blob.Referrer`s other domains add; none until F3
-adds live releases). If one fails, the step is skipped this pass, and so is the blob
+digests the root's `Pins` name (the `blob.Referrer`s other domains add: the deploy
+domain's live releases, factory.md "Deploys"). If one fails, the step is skipped this pass, and so is the blob
 sweep: nothing an unanswered Referrer might need is deleted.
 
 When the database steps completed, the `blobs` step (`blob.Service.Sweep`) walks the blob
