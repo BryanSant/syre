@@ -351,9 +351,12 @@ func (s *Service) OnIncidentResolved(ctx context.Context, _ events.Meta, ev Inci
 	if ev.ReleaseSID != "" {
 		body += " (release " + ev.ReleaseSID + " was the one that failed)"
 	}
-	if ev.By != "" {
+	switch {
+	case ev.By != "":
 		body = fmt.Sprintf("Incident %s was resolved by %s at %s.", ev.IncidentSID, ev.By, ev.At.UTC().Format("2006-01-02 15:04 UTC"))
-	} else {
+	case ev.Note != "":
+		body = fmt.Sprintf("Incident %s resolved at %s: %s.", ev.IncidentSID, ev.At.UTC().Format("2006-01-02 15:04 UTC"), ev.Note)
+	default:
 		body += "."
 	}
 	body += " Syre does not close this issue: close it once the cause is dealt with."

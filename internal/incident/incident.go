@@ -275,9 +275,12 @@ type IncidentResolved struct {
 	IssueRef    string             `json:"issue_ref,omitempty"`
 	ReleaseSID  string             `json:"release_sid,omitempty"`
 	GreenSince  time.Time          `json:"green_since"`
-	// By is the person who resolved it ("" Syre, after its check stayed green).
-	By string    `json:"by,omitempty"`
-	At time.Time `json:"at"`
+	// By is the person who resolved it ("" Syre, after its check stayed green, or Note).
+	By string `json:"by,omitempty"`
+	// Note says why Syre resolved it when its check did not turn green (its service was
+	// removed from what the environment runs).
+	Note string    `json:"note,omitempty"`
+	At   time.Time `json:"at"`
 }
 
 func (IncidentResolved) EventType() string { return "incident.resolved" }

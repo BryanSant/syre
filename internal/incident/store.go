@@ -32,6 +32,9 @@ type Store interface {
 	AddFix(ctx context.Context, id string, f Fix) (bool, error)
 	// Fixes returns the merges that claim to fix an incident.
 	Fixes(ctx context.Context, id string) ([]Fix, error)
+	// Delete deletes incidents (with their machines, timelines and fixes) by id and
+	// returns how many went.
+	Delete(ctx context.Context, ids []string) (int, error)
 	// DeleteProject deletes a project's incidents.
 	DeleteProject(ctx context.Context, projectID string) error
 }

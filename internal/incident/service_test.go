@@ -548,3 +548,79 @@ func TestReportRefusals(t *testing.T) {
 		t.Fatalf("an unknown state: %v", err)
 	}
 }
+
+// A deploy that succeeded with a release that no longer has a service resolves the
+// service's open incidents with a note on the issue: its check stopped with it and would
+// never turn green. A release that still has it changes nothing.
+func TestRemovedServiceResolvesItsIncident(t *testing.T) {
+	w := newWorld(t, incident.Config{WatchWindow: -1})
+	ctx := context.Background()
+	inc := w.report(t, "m1", report(protocol.CheckFailing, "2", w.at(0)))
+	if inc.State != incident.StateOpen || inc.IssueID == "" {
+		t.Fatalf("incident %+v", inc)
+	}
+	w.deploys.mu.Lock()
+	w.deploys.releases["rel-3"] = deploy.Release{ID: "rel-3", SID: "rl3", ProjectID: "proj-1", Services: []protocol.DeployService{{Name: "web", Repo: "web"}}}
+	w.deploys.mu.Unlock()
+	still := deploy.DeployFinished{DeployID: "d2", DeploySID: "dp2", ProjectID: "proj-1", EnvironmentID: "env-stg", Environment: "staging",
+		ReleaseID: "rel-2", ReleaseSID: "rl2", State: protocol.DeploySucceeded}
+	if err := w.svc.OnDeployFinished(ctx, events.Meta{}, still); err != nil {
+		t.Fatal(err)
+	}
+	failed := still
+	failed.ReleaseID, failed.State = "rel-3", protocol.DeployFailed
+	if err := w.svc.OnDeployFinished(ctx, events.Meta{}, failed); err != nil {
+		t.Fatal(err)
+	}
+	if cur, _ := w.svc.Get(ctx, inc.ID); cur.State != incident.StateOpen {
+		t.Fatal("resolved while the environment still runs the service")
+	}
+	gone := still
+	gone.DeployID, gone.DeploySID, gone.ReleaseID, gone.ReleaseSID = "d3", "dp3", "rel-3", "rl3"
+	for range 2 { // a redelivered event resolves once
+		if err := w.svc.OnDeployFinished(ctx, events.Meta{}, gone); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.flush(t)
+	cur, _ := w.svc.Get(ctx, inc.ID)
+	if cur.State != incident.StateResolved {
+		t.Fatalf("incident %+v", cur)
+	}
+	tl, _ := w.svc.Timeline(ctx, inc.ID, 10)
+	if last := tl[len(tl)-1]; last.Kind != incident.TimelineResolved || !strings.Contains(last.Note, "service removed: rl3 does not run it") {
+		t.Fatalf("timeline %+v", tl)
+	}
+	w.issues.mu.Lock()
+	notes := w.issues.comments[inc.IssueID]
+	w.issues.mu.Unlock()
+	if len(notes) != 1 || !strings.Contains(notes[0], "service `api` is no longer deployed to staging (release rl3, deploy dp3, does not have it)") {
+		t.Fatalf("notes %q", notes)
+	}
+}
+
+// Retention keeps every open incident and each project's last N resolved ones.
+func TestIncidentRetention(t *testing.T) {
+	w := newWorld(t, incident.Config{WatchWindow: -1})
+	ctx := context.Background()
+	var ids []string
+	for i := range 4 {
+		rep := report(protocol.CheckFailing, "2", w.at(time.Duration(i)*time.Hour))
+		rep.Kind, rep.Signature = protocol.CheckLog, fmt.Sprintf("panic: case %c", 'a'+i)
+		inc := w.report(t, "m1", rep)
+		ids = append(ids, inc.ID)
+		if i < 3 {
+			if _, err := w.svc.ResolveByPerson(ctx, inc.ID, "bryan"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	n, done, err := w.svc.Compact(ctx, incident.Retention{Resolved: 1}, 100)
+	if err != nil || n != 2 || !done {
+		t.Fatalf("compact %d %v %v", n, done, err)
+	}
+	left, _ := w.svc.List(ctx, incident.Filter{})
+	if len(left) != 2 || left[0].ID != ids[3] || left[1].ID != ids[2] {
+		t.Fatalf("left %+v", left)
+	}
+}

@@ -370,6 +370,12 @@ func (s *Service) Sweep(ctx context.Context, now time.Time) {
 
 // resolve resolves an open incident. Callers hold s.mu.
 func (s *Service) resolve(ctx context.Context, inc Incident, now time.Time, by, note string) error {
+	return s.resolveWith(ctx, inc, now, by, note, "")
+}
+
+// resolveWith is resolve; why (when not "") is the issue note's reason (the check did
+// not turn green: its service went). Callers hold s.mu.
+func (s *Service) resolveWith(ctx context.Context, inc Incident, now time.Time, by, note, why string) error {
 	green := now
 	if inc.GreenSince != nil {
 		green = *inc.GreenSince
@@ -377,7 +383,7 @@ func (s *Service) resolve(ctx context.Context, inc Incident, now time.Time, by, 
 	inc.State, inc.ResolvedAt, inc.UpdatedAt, inc.Decision = StateResolved, &now, now, DecisionNone
 	if err := s.store.Update(ctx, inc, nil, []TimelineEntry{{At: now, Kind: TimelineResolved, Note: note}}, IncidentResolved{
 		IncidentID: inc.ID, IncidentSID: inc.SID, ProjectID: inc.ProjectID, Environment: inc.Environment, Service: inc.Service,
-		Kind: inc.Kind, IssueID: inc.IssueID, IssueRef: inc.IssueRef, ReleaseSID: inc.ReleaseSID, GreenSince: green, By: by, At: now,
+		Kind: inc.Kind, IssueID: inc.IssueID, IssueRef: inc.IssueRef, ReleaseSID: inc.ReleaseSID, GreenSince: green, By: by, Note: why, At: now,
 	}); err != nil {
 		return err
 	}

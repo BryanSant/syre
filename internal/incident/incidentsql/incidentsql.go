@@ -408,6 +408,29 @@ func (s *Store) Fixes(ctx context.Context, id string) ([]incident.Fix, error) {
 
 // DeleteProject deletes a project's incidents (their machines, timelines and fixes
 // cascade).
+// Delete deletes incidents by id, with their machines, timelines and fixes.
+func (s *Store) Delete(ctx context.Context, ids []string) (int, error) {
+	n := 0
+	for len(ids) > 0 {
+		batch := ids[:min(len(ids), 200)]
+		ids = ids[len(batch):]
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			args[i] = id
+		}
+		res, err := s.db.ExecContext(ctx, `DELETE FROM incidents WHERE id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")+`)`, args...)
+		if err != nil {
+			return n, err
+		}
+		k, err := res.RowsAffected()
+		if err != nil {
+			return n, err
+		}
+		n += int(k)
+	}
+	return n, nil
+}
+
 func (s *Store) DeleteProject(ctx context.Context, projectID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM incidents WHERE project_id = ?`, projectID)
 	return err
