@@ -1,7 +1,7 @@
 # Factory modules: domains behind contracts (design)
 
-Status: built (F2.5). The pipeline, blob and deploy domains follow it; every later
-factory phase (check and incident, git host, registry, runbooks, alerts) starts from it.
+Status: built (F2.5). The pipeline, blob, deploy and incident domains follow it; every
+later factory phase (git host, registry, runbooks, alerts) starts from it.
 Linked from [factory.md](factory.md).
 
 The open-source product ships as two binaries, `syre` (the hub) and `syred` (the machine
@@ -27,22 +27,27 @@ A domain `D` (by example, `pipeline`) owns:
 
 | Package | What | Example |
 |---|---|---|
-| `internal/D` | Types, the `Service`, the `Store` interface it needs, the events it emits, the interfaces it needs from others, its event subscribers | `internal/pipeline` (`service.go`, `store.go`, `dispatch.go`, `subscribers.go`, `retention.go`, `view.go`), `internal/deploy` |
-| `internal/D/Dsql` | The SQLite `Store`, its schema file | `internal/pipeline/pipelinesql` (`schema.sql`), `internal/deploy/deploysql` |
-| `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp`, `internal/deploy/deployhttp` |
-| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads), `internal/worker/deploy` (the applier) |
-| `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go`, `deploy.go` |
+| `internal/D` | Types, the `Service`, the `Store` interface it needs, the events it emits, the interfaces it needs from others, its event subscribers | `internal/pipeline` (`service.go`, `store.go`, `dispatch.go`, `subscribers.go`, `retention.go`, `view.go`), `internal/deploy`, `internal/incident` (`service.go`, `respond.go`) |
+| `internal/D/Dsql` | The SQLite `Store`, its schema file | `internal/pipeline/pipelinesql` (`schema.sql`), `internal/deploy/deploysql`, `internal/incident/incidentsql` |
+| `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp`, `internal/deploy/deployhttp`, `internal/incident/incidenthttp` |
+| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads), `internal/worker/deploy` (the applier), `internal/worker/check` (the checks of deployed services) |
+| `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go`, `deploy.go`, `check.go` |
 | `web/src/app/features/D` | Models, API service, store, components | `features/pipeline`, `features/deploy` |
 
 A file format the domain reads on both sides goes in its own package so syred does not
 link the hub's code: `internal/pipeline/spec` is the pipeline file's parser,
-`internal/deploy/spec` the deploy file's.
+`internal/deploy/spec` the deploy file's, `internal/incident/signature` the log-line
+normalization the checks and the incidents share.
 
 **Where a domain's edge goes** is decided by asking whether Syre Cloud would run the two
 halves as separate services. Environments, targets and secret sets are not a domain of
 their own: a deploy joins a release and an environment, and approving, superseding,
 choosing targets and decrypting a secret set are one piece of state, so `internal/deploy`
-holds them all (factory.md, "Deploys").
+holds them all (factory.md, "Deploys"). Checks and incidents are two halves of one
+domain on the two sides of the link: syred's checks (`internal/worker/check`) know only
+what runs on their machine and report state changes; the hub's incident domain
+(`internal/incident`) owns everything after (fingerprints, rollbacks, issues). The check
+side reads what the applier runs through the deploy worker's read-only `Deployed`.
 
 `internal/D` must not import `internal/controller`, `internal/store`,
 `internal/store/sqlite`, `internal/worker` or another domain's internals (its exported
@@ -142,11 +147,20 @@ own package, and the composition root satisfies it:
 | `deploy.Artifacts` (`FindArtifact`) | deploy | `pipeline.Service` |
 | `deploy.Sealer` (seal and open a secret set) | deploy | `hubSealer` (the hub's secret key, bound with `secrets.SecretSet`) |
 | `deploy.Audit` | deploy | `hubAudit` (the audit log) |
+| `incident.Deploys` (find a project, environment, release; list deploys; `RollbackDeploy`; `Redactor`) | incident | `deploy.Service` |
+| `incident.IssueFiler` (file a bug issue, read, comment, reopen, hold, count open incident issues) | incident | `coreIssues`, the legacy core's issues, holds and comments (`compose.go`) |
+| `incident.Updates` (browser `fleet.update`) | incident | `browserUpdates` |
 
 Interfaces at a service boundary are the contract, and a test's fake is their second
 implementation; the rule against single-implementation interfaces is about third-party
 drivers and adapters. Store errors of the legacy core reach a domain as its own errors
 (`pipelineErr` keeps the message and makes it match `pipeline.ErrNotFound`).
+
+An event says what happened and lets others react in any order; a call through a
+consumer's interface is for when one domain decides what another does next and in what
+order. The incident domain rolls a deploy back *before* it files the issue, so its own
+subscriber to `IncidentOpened` calls `incident.Deploys.RollbackDeploy`, then
+`IssueFiler.File`; two subscribers of one event would not keep that order.
 
 ## Events
 
@@ -197,12 +211,15 @@ Events of today:
 
 | Event | Published by | Subscribers |
 |---|---|---|
-| `events.MergeLanded` | delivery (direct merge, PR merged or seen merged) | pipeline: queue a run on the default branch |
-| `events.RepoDeleted`, `events.ProjectDeleted` | the work API | pipeline: delete the runs |
+| `events.MergeLanded` (with the issue the task delivered) | delivery (direct merge, PR merged or seen merged) | pipeline: queue a run on the default branch; incident: record the fix of the incidents that filed the issue |
+| `events.RepoDeleted`, `events.ProjectDeleted` | the work API | pipeline: delete the runs; deploy: forget heads and the project; incident: delete a project's incidents |
 | `pipeline.RunFinished` | pipeline, with the run's end (and the commit's deploy file) | controller: the `pipeline_failed` pulse trigger; deploy: record the repo's head, build a release |
 | `deploy.ReleaseCreated` | deploy, with the release | deploy: ask for a deploy in the first environment |
 | `deploy.DeployRequested` | deploy, with the deploy | controller: the `deploy_awaiting_approval` pulse trigger |
 | `deploy.DeployFinished` | deploy, with the deploy's end | deploy: promote a success to the next environment; controller: the `deploy_rolled_back` pulse trigger |
+| `incident.IncidentOpened` | incident, with the opening (new or reopened) | incident: respond (the watch window's rollback through `incident.Deploys`, then the issue through `IssueFiler`; idempotent per opening) |
+| `incident.IncidentResponded` | incident, once it responded | controller: the `incident_opened` pulse trigger |
+| `incident.IncidentResolved` | incident, when its check stayed green | incident: a note on its issue; controller: the `incident_resolved` pulse trigger |
 
 The legacy core's events live in `internal/events` (`core.go`) until that core is a
 domain of its own. A domain's events live in its package.

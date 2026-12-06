@@ -1,9 +1,11 @@
 # Software factory: build, ship and operate (design)
 
 Status: groundwork (F0), pipelines (F1: the pipeline file, the issue gate from it,
-pipeline runs at a commit), blobs and artifacts (F2) and deploys (F3: environments,
-releases, deploys and the protocol on the hub; the applier on Linux targets) built, as
-domains behind their own contracts (F2.5, [modules.md](modules.md)); the rest is design. Syre already plans and builds: the
+pipeline runs at a commit), blobs and artifacts (F2), deploys (F3: environments,
+releases, deploys and the protocol on the hub; the applier on Linux targets) and checks
+and incidents (F4 part a: syred's checks, incidents, the watch window's rollback, bug
+issues, the loop guard) built, as domains behind their own contracts (F2.5,
+[modules.md](modules.md)); the Ship view and the rest are design. Syre already plans and builds: the
 Orchestrator splits work into issues, Autopilot runs them, the verify gate and Review
 check them, delivery merges them. This document covers what comes after the merge: a
 pipeline run on the commit, its artifacts, a deploy, checks on the running service, and an
@@ -626,10 +628,10 @@ passes if its unit is then active. A service with one is probed: an HTTP GET of
 three times; it passes at the first 2xx answer while its unit is active, and fails after
 three probes that did not pass, or at once when its unit is not active (it exited, or
 systemd is restarting it after a crash). So a service has at most
-`start_grace + 2 � interval + timeout` to become healthy (20 s + 60 s + 3 s with the
+`start_grace + 2 × interval + timeout` to become healthy (20 s + 60 s + 3 s with the
 defaults). The verdict is `passed` when every service passed and any declares a check,
 `none` when none does, `failed` otherwise. Log matchers are not part of the gate; they
-are F4's checks.
+are [checks](#checks-and-incidents), which start once the gate is over.
 
 **When the gate fails** syred switches back to the release before and restarts it, with
 no one asked (decision 8), and reports `rolled_back` with the failing service's error
@@ -660,6 +662,157 @@ the user manager's, not syred's children.
 **Secrets** are written at apply time to the release's secrets file only: never to
 `release.json`, `state.json`, a unit file, a log line, a status note, an error or a log
 tail (the applier's tests look for the values in all of them).
+
+## Checks and incidents
+
+Once a release runs, its target keeps checking it, and a failure becomes an
+**incident**: deduplicated, rolled back when it follows a deploy closely, and filed as
+one bug issue that Autopilot can fix. Two domains do it: the **check** side on syred
+(`internal/worker/check`) and the **incident** domain on the hub (`internal/incident`,
+its store `incidentsql` with its own schema file, its REST handler `incidenthttp`;
+`internal/incident/signature` is the log-line normalization both sides share). The
+controller keeps only `inspect kind=incident` and the pulse text
+(`controller/incident_surface.go`).
+
+**Checks** (syred). For every service the applier runs (it reads them from the
+environments' `state.json` and `release.json`, `wdeploy.Deployed`), syred runs three
+kinds of check locally:
+
+| Kind | What | How often |
+|---|---|---|
+| `health` | a GET of the deploy file's `health.http` within `timeout` answers 2xx | every `health.interval`, judged only while the unit is active (a unit that is down is the unit check's failure, so one crash is one incident) |
+| `unit` | `systemctl --user is-active` says `active` | every interval (the health interval, else the deploy file's default, 30 s) |
+| `log` | a line the service printed matches one of its `[[service.*.log]]` matchers; each matching line's **signature** is a check of its own | the journal is read by cursor (`journalctl --user _SYSTEMD_USER_UNIT=<unit> -o json`, the service's own output only, never systemd's lines about it) every 5 s or interval, whichever is shorter |
+
+Checks start once an apply's health gate is over (an environment with an operation in
+progress is left alone: the gate judges a release being applied), follow the `current`
+release (a rollback included; the journal is read from the moment that release was
+switched to, so what another release printed is never blamed on it), and stop when a
+service or an environment goes. Their state is kept beside the environment's
+(`checks.json`: what each check last reported, the journal cursors), so a restarted
+syred neither loses a failing check nor reports it twice. An apply or a rollback that
+ends kicks a look at once.
+
+**State changes only, debounced.** syred sends `check.state` (spooled, so a failure seen
+while the hub sleeps arrives when it wakes) only when a check's state changes:
+
+- a health or unit check reports a new state once it saw it on **2 observations in a
+  row** (one bad probe, or a restart in flight, is not an incident);
+- a log check fails at the **first** matching line (a panic is not a blip) and is ok
+  again once its signature has not matched for a whole interval;
+- a check that changed state **4 times within 10 intervals is flapping**: its next
+  failure says so, and it is ok again only after **10** good observations in a row (for
+  a log signature, 10 quiet intervals);
+- a service tracks at most 20 log signatures at once; a new one beyond that is only
+  logged on the machine.
+
+`check.state` (`internal/protocol/check.go`, syred → hub): project, environment and
+service; the release it runs; the kind (`health`, `unit`, `log`); the state (`ok`,
+`failing`); a log check's signature; the detail (the probe's answer, the unit's state,
+the matching line); on a failure the unit's last 30 journal lines; the check's interval;
+whether it is flapping; when it was observed. Every line that leaves the machine has
+the service's secret values (read from its secrets file) and anything that looks like a
+credential replaced (`internal/worker/redact`); the signature is computed from the
+redacted line.
+
+**Signatures** (`internal/incident/signature`). A log line is normalized so the same
+failure printed again, at another time, for another request, is one signature: ANSI
+escapes and control characters go; timestamps (ISO 8601, Go's log format, syslog, a time
+of day) become `<ts>`; UUIDs `<uuid>`; IPv4 addresses (with a port) `<ip>`; in a path,
+each segment holding a digit becomes `*` (`/srv/releases/rl8x9k2/api` and
+`/tmp/go-build123/b001` vary there); `0x…` numbers and words of 8 or more hex digits
+with a digit `<hex>`; other words of 6 or more letters, digits, `_` and `-` mixing
+letters and digits `<id>`; every other number `<n>`; white space collapses; at most 200
+bytes. `panic: runtime error: index out of range [5] with length 3` becomes
+`panic: runtime error: index out of range [<n>] with length <n>`. It is idempotent, so
+the hub normalizes what a machine sent again.
+
+**Incidents** (hub). An incident is keyed by its **fingerprint**: the project, the
+environment, the service, the check's kind and its signature (`""` for health and unit
+checks). Table `incidents` (state `open` or `resolved`, a count, how many times it
+opened, the latest detail and log tail, the release, its issue, what it rolled back, a
+decision waiting for a person), with `incident_machines` (each machine's last report),
+`incident_timeline` (what happened, its latest 200 entries) and `incident_fixes` (the
+merges that delivered its issue), in `internal/incident/incidentsql/schema.sql`.
+
+- A failing report with no incident opens one (`incident.IncidentOpened`, in the
+  transaction that records it).
+- A failing report of an **open** incident, from that machine or another target, is a
+  repeat: its count goes up, its last seen and detail are updated, and **nothing else
+  happens** (no issue, no event).
+- A failing report of a **resolved** incident reopens it (`IncidentOpened`, reopened).
+- An ok report counts toward resolving: once every machine that reported it failing
+  reports it ok, it is green from then; it **resolves after its check stayed green for
+  N intervals** (`resolve_after`, 3 by default; the hub looks every 5 s), with
+  `incident.IncidentResolved`. Its issue gets a note and is **never closed by Syre**.
+  A person may also resolve one by hand (`POST /api/incidents/{id}/resolve`), say for a
+  service that was removed.
+- The hub scrubs the environment's secret values from every report before it stores it
+  (`deploy.Service.Redactor`, as for deploy reports).
+
+**The response** to an opening (the domain's own subscriber to `IncidentOpened`,
+idempotent per opening: the rollback is keyed by it, the issue by a marker line in its
+body), in this order:
+
+1. **Rollback first, in the watch window.** When the environment's latest deploy that
+   succeeded brought the release that fails and ended at most the **watch window**
+   (`watch_window_minutes`, 10 by default, hub-wide) before the incident opened, that
+   deploy is rolled back: the deploy domain's `RollbackDeploy` asks for a deploy of the
+   release the environment ran before it, **with no approval** even in production (as a
+   failed health gate's rollback), keyed by the incident's opening, and cancels the
+   promotions of the bad release from there that have not started (a release rolled back
+   is not promoted). A deploy still applying in the environment, a rollback deploy (a
+   rollback is never rolled back: two bad releases would bounce), or a deploy with
+   nothing before it is not rolled back; the timeline says why.
+2. **Then the issue.** A new incident files one **bug issue** through `IssueFiler`
+   (adapted to the hub's issues in the composition root): kind bug, label `incident`,
+   priority P1, ready for Autopilot, the service's repo bound (from the release), and a
+   body with the check, the signature, the release, the rollback, the **redacted log
+   tail** and the environment's **recent deploys with their commits**. A project holds at
+   most `max_open_issues` (5 by default) open incident issues: beyond that the incident
+   is recorded without one (decision `capped`), the pulse says so, and a person may file
+   it (`POST /api/incidents/{id}/file`).
+3. **A reopened incident** with an issue: when the release it reopened on **claims to fix
+   it** (it pins the commit that delivered the issue, or was built after that merge
+   landed: releases are built from each repo's latest default-branch run), the **loop
+   guard** holds the issue instead of sending it back to Autopilot: an issue hold (shown
+   in Decisions, with what happened; Autopilot dispatches no held issue), the issue back
+   in the queue so releasing the hold is all a person does to let Autopilot try again,
+   a note on the issue, decision `loop_guard`. Otherwise an issue still open gets a note;
+   a done issue whose fix landed but is not in the release yet gets a note (another fix
+   would fix it twice); a done issue with no fix goes back to the queue (Autopilot takes
+   it again); a canceled one gets a note and stays canceled. The fix is recorded when a
+   merge delivers the issue (`events.MergeLanded` carries the issue; branches under
+   `syre/` are stacked work and fix nothing that deploys).
+
+The response publishes `incident.IncidentResponded` (what was rolled back, what happened
+to the issue), which the pulse reports.
+
+**The Orchestrator's surface.** Pulse triggers `incident_opened`
+(`incident: api health in staging (nc7qk3m); rolled back dp8k2m3; filed I7QK3M`, or
+`…; not filed: the project is at its cap of open incident issues`, or `… reopened; …;
+its release has the fix: I7QK3M held, a person decides`) and `incident_resolved`.
+`inspect kind=incident` with a project lists its open incidents one line each; with an
+incident's sid it shows what fails, the counts, the issue, the latest timeline and the
+log tail's end (both within the 250-token digest budget).
+
+| REST route (a person's) | |
+|---|---|
+| `GET /api/incidents?project=&environment=&state=&limit=` | incidents, newest opened first (with the project's name) |
+| `GET /api/incidents/{id}` | one incident with its machines, timeline and fixes |
+| `POST /api/incidents/{id}/file` | file its issue now, whatever the cap |
+| `POST /api/incidents/{id}/resolve` | resolve it by hand |
+
+Browsers get `fleet.update` of kind `incident` on every change.
+
+**Configuration** (`hub.toml`):
+
+```toml
+[incidents]
+watch_window_minutes = 10   # -1: an incident never rolls a deploy back
+resolve_after = 3           # intervals the check stays green before an incident resolves
+max_open_issues = 5         # per project; beyond it incidents wait for a person
+```
 
 ## Machine roles
 
@@ -710,7 +863,9 @@ merge on the default branch            (delivery event; a polled ref change late
   deploy back first, then files one bug issue (label `incident`, the service's repo bound,
   the check, the log tail and the recent deploys). A repeat of an open fingerprint updates
   its count and files nothing. An incident resolves after the check stays green for a
-  while; its issue gets a note and is not closed automatically.
+  while; its issue gets a note and is not closed automatically. An incident that reopens
+  on the release that claims to fix it goes to a person (its issue held), not back to
+  Autopilot ([Checks and incidents](#checks-and-incidents)).
 - **The Orchestrator cannot approve a production deploy**, by the same rule that stops it
   approving an override: no MCP tool does it, and MCP credentials cannot reach the REST
   endpoint. `manage_work action=promote|rollback` requests a deploy; it does not approve
@@ -737,7 +892,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | F1 Pipelines (built) | `internal/pipeline` (TOML schema, parser, `needs` ordering); the runner moves out of the chat gate into `internal/worker/pipeline`; the gate runs from the file; pipeline runs on a commit (`pipeline.run`, `pipeline.step`, `pipeline.result`, spooled), triggered by delivery; `inspect kind=pipeline`; run list in the web app ([Pipeline runs](#pipeline-runs)) | A merge starts a run on an eligible machine; a failing step shows a digest under 250 tokens |
 | F2 Blobs and artifacts (built) | `internal/blob` (disk store under `<home>/blobs/sha256/`); `PUT`/`GET /api/blobs/{digest}`; artifacts uploaded over the link after a passing run, recorded with its end; retention of artifacts, runs and blobs ([Blobs and artifacts](#blobs-and-artifacts)) | A release step's binary is in the blob store and downloadable by digest |
 | F3 Deploy (built: [Deploys](#deploys), [The applier](#the-applier)) | Environments, targets, secret sets, releases, deploys; `internal/deploy` and the syred applier (`internal/worker/deploy`: release directories, systemd user units, health gate, rollback); `deploy.*` messages; the production approval card | A merged change reaches staging by itself and production after one tap; a failed health gate rolls back |
-| F4 Checks and incidents | `check.state`; incidents by fingerprint; rollback in the watch window; bug issues; pulse triggers; a minimal Ship view | A broken release on a VPS is rolled back, files one bug, is fixed by Autopilot, and the incident resolves after Review and one approval |
+| F4 Checks and incidents (part a built: [Checks and incidents](#checks-and-incidents)) | `check.state`; incidents by fingerprint; rollback in the watch window; bug issues; the loop guard; pulse triggers; a minimal Ship view | A broken release on a VPS is rolled back, files one bug, is fixed by Autopilot, and the incident resolves after Review and one approval |
 | F5 Git host | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; backup and mirror | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
 | F6 Registry and containers | `/v2/` over the blob store; `[[image]]` steps; `compose` services pinned by digest; blob GC | A container service is built, stored, deployed and monitored with no external forge or registry |
 | F7 Runbooks and maintenance | `.syre/host.toml` (check, apply, check; privileged steps under a per-environment grant); runbooks proven on a disposable guest; threshold checks on a schedule | A fresh VPS is taken from bare to serving by a reviewed runbook |
