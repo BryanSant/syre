@@ -300,9 +300,6 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if autopilotChanged {
 		s.hub.setProjectAutopilotFinished(proj.ID, false)
-		if proj.Autopilot {
-			s.hub.markProjectActive(proj.ID)
-		}
 	}
 	s.hub.broadcastFleetUpdate("project", proj)
 	s.hub.broadcastAutopilotUpdate(r.Context())

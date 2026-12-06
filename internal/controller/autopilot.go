@@ -261,9 +261,6 @@ func (h *Hub) SetProjectAutopilot(ctx context.Context, projectID string, play bo
 		return AutopilotProjectState{}, err
 	}
 	h.setProjectAutopilotFinished(proj.ID, false)
-	if play {
-		h.markProjectActive(proj.ID)
-	}
 
 	cause := causeFrom(ctx)
 	auditAction := AuditAutopilotPause
@@ -312,13 +309,6 @@ func (h *Hub) SetGlobalAutopilot(ctx context.Context, play bool) (AutopilotState
 	}
 	if play {
 		h.clearAllAutopilotFinished()
-		if projects, err := h.store.ListProjects(ctx); err == nil {
-			for _, p := range projects {
-				if !p.AutopilotPaused {
-					h.markProjectActive(p.ID)
-				}
-			}
-		}
 	}
 
 	cause := causeFrom(ctx)
@@ -356,8 +346,9 @@ func (h *Hub) SetGlobalAutopilot(ctx context.Context, play bool) (AutopilotState
 }
 
 // finishProjectAutopilot turns Play off automatically for proj when no dispatchable,
-// running, or awaiting_decision issues remain, and records an audit + fleet event.
-func (h *Hub) finishProjectAutopilot(ctx context.Context, proj store.Project) {
+// running, or awaiting_decision issues remain, and records an audit + fleet event. It
+// reports false, having recorded nothing, when Play could not be stored off.
+func (h *Hub) finishProjectAutopilot(ctx context.Context, proj store.Project) bool {
 	wctx := context.WithoutCancel(ctx)
 	globalOn := h.autopilotGlobal(wctx)
 	proj.Autopilot = false
@@ -367,6 +358,7 @@ func (h *Hub) finishProjectAutopilot(ctx context.Context, proj store.Project) {
 	}
 	if err := h.store.UpdateProject(wctx, proj); err != nil {
 		h.logger.Warn("auto-disable autopilot on idle failed", "project_id", proj.ID, "err", err)
+		return false
 	}
 	h.setProjectAutopilotFinished(proj.ID, true)
 	h.broadcastFleetUpdate("project", proj)
@@ -393,6 +385,7 @@ func (h *Hub) finishProjectAutopilot(ctx context.Context, proj store.Project) {
 		Summary:  msg,
 		MetaJSON: meta,
 	})
+	return true
 }
 
 // resolveProject resolves a project reference by UUID, SID (p…), or case-insensitive name.

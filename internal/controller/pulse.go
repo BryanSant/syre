@@ -39,7 +39,10 @@ type pulseState struct {
 	mcpCursor        int64
 	mcpServers       []*mcp.Server
 	decomposedPulsed map[string]bool
-	idlePulsed       map[string]bool
+	// idleMu makes checkProjectBoardIdle one step: reading the project's Play, looking at
+	// its board and turning Play off. The stored Play is the only record that a project
+	// was finished, so a second check always sees it.
+	idleMu           sync.Mutex
 	issueCreatorChat map[string]string          // issueID -> chatID that created/updated it via MCP
 	deferredDecomp   map[string]map[string]bool // chatID -> set of issueIDs deferred while mid-turn
 	issuePulsedTask  map[string]time.Time       // taskID -> last issue-transition pulse time (dedupes task pulse)
@@ -361,7 +364,6 @@ func (h *Hub) startOrchestratorIssueTask(ctx context.Context, t store.Task) {
 		return
 	}
 	h.broadcastFleetUpdate("issue", updated)
-	h.markProjectActive(updated.ProjectID)
 }
 
 // finishOrchestratorIssueTask transitions an unleased issue linked to a non-direct task
@@ -666,20 +668,6 @@ func (h *Hub) scanIssuesAwaitingDecomposition(ctx context.Context, autopilotProj
 	}
 }
 
-// markProjectActive clears the board_idle latch when new work is dispatched or becomes
-// active in projectID.
-func (h *Hub) markProjectActive(projectID string) {
-	if projectID == "" {
-		return
-	}
-	h.pulse.mu.Lock()
-	delete(h.pulse.idlePulsed, projectID)
-	h.pulse.mu.Unlock()
-}
-
-// checkProjectBoardIdle triggers a project-level board_idle pulse and turns Play off
-// automatically when an autopilot project has no dispatchable, running, or awaiting_decision
-// issues left (review does not count as work left for autopilot).
 // projectHasWaitingIssues reports whether a ready, repo-bound issue in projectID can
 // still run: either dispatchable now or waiting on a blocker that may finish (e.g. one in
 // review). Only a failed or canceled blocker makes it unrunnable. Counting dispatchable
@@ -720,49 +708,46 @@ func (h *Hub) projectHasWaitingIssues(ctx context.Context, projectID string) (bo
 	return false, nil
 }
 
+// checkProjectBoardIdle finishes an autopilot project whose board is idle: when it has no
+// dispatchable, running or awaiting_decision issue left and none waiting on a blocker
+// (review does not count as work left), it turns Play off and records one board_idle
+// pulse.
+//
+// It runs one at a time and reads Play inside that step. Play being off, as stored, is
+// what says a project was finished: a check that waited for another one sees it and
+// does nothing. Turning Play on again over a board that is still idle finishes the
+// project again.
 func (h *Hub) checkProjectBoardIdle(ctx context.Context, projectID string) {
 	if h == nil || h.store == nil || projectID == "" {
 		return
 	}
+	h.pulse.idleMu.Lock()
+	defer h.pulse.idleMu.Unlock()
 	proj, err := h.store.GetProject(ctx, projectID)
 	if err != nil || !isProjectAutopilotPlaying(proj, h.autopilotGlobal(ctx), h.fleetPaused(ctx), h.projectDirectivePaused(ctx, proj.ID)) {
-		h.markProjectActive(projectID)
 		return
 	}
 	if disp, err := h.store.ListDispatchableIssues(ctx, projectID, 1); err != nil || len(disp) > 0 {
-		h.markProjectActive(projectID)
 		return
 	}
 	if running, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Status: store.IssueStatusRunning, Limit: 1}); err != nil || len(running) > 0 {
-		h.markProjectActive(projectID)
 		return
 	}
 	if needs, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Status: store.IssueStatusAwaitingDecision, Limit: 1}); err != nil || len(needs) > 0 {
-		h.markProjectActive(projectID)
 		return
 	}
 	// Work waiting on a blocker that is still in review (or otherwise unfinished) is not
 	// finished: keep Play on so the dependent dispatches once the blocker is done.
 	if waiting, err := h.projectHasWaitingIssues(ctx, projectID); err != nil || waiting {
-		h.markProjectActive(projectID)
 		return
 	}
 
-	h.pulse.mu.Lock()
-	if h.pulse.idlePulsed == nil {
-		h.pulse.idlePulsed = map[string]bool{}
-	}
-	if h.pulse.idlePulsed[projectID] {
-		h.pulse.mu.Unlock()
+	// Play goes off before the final pulse is recorded, so the pulse shows the final
+	// autopilot state. If that could not be stored the project is not finished: no pulse
+	// claims it is, and the next check tries again.
+	if !h.finishProjectAutopilot(ctx, proj) {
 		return
 	}
-	h.pulse.idlePulsed[projectID] = true
-	h.pulse.mu.Unlock()
-
-	// Turn Play off before recording the final pulse so the delivered pulse reflects
-	// the final autopilot state.
-	h.finishProjectAutopilot(ctx, proj)
-
 	h.recordPulseTrigger(ctx, pulseTriggerMeta{
 		Kind:         protocol.PulseTriggerBoardIdle,
 		ProjectID:    proj.ID,

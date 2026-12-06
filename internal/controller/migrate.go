@@ -1170,7 +1170,6 @@ func (m *migration) startChat(ctx context.Context, old store.Task, note string) 
 	if cur, err := h.store.GetIssue(ctx, tk.ID); err == nil {
 		h.broadcastFleetUpdate("issue", cur)
 	}
-	h.markProjectActive(tk.ProjectID)
 	return nil
 }
 

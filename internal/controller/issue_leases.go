@@ -680,7 +680,6 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 			h.broadcastFleetUpdate("task", updatedTask)
 		}
 		h.broadcastFleetUpdate("issue", claimedTk)
-		h.markProjectActive(claimedTk.ProjectID)
 	}
 }
 
