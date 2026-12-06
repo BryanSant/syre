@@ -1,0 +1,209 @@
+import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
+import { createSignal, flush } from 'solid-js';
+import { describe, expect, it, vi } from 'vitest';
+import type { Worker } from '../core/models/syre.models';
+import { ActivitySpinner, LoadAvatar } from './ActivitySpinner';
+import { CapacityBar } from './CapacityBar';
+import { ChipTrigger } from './ChipTrigger';
+import { DictateButton } from './DictateButton';
+import { displayId } from './DisplayId';
+import { PathChip } from './file-path/PathChip';
+import { Icon } from './Icon';
+import { IssueId } from './IssueId';
+import { MarkdownView, fileTarget } from './MarkdownView';
+import { ModalDialog } from './ModalDialog';
+import { PeopleContext, PersonBadge } from './PersonBadge';
+import { Popover } from './Popover';
+import { SessionTokenMeter } from './SessionTokenMeter';
+import { ShareDial } from './ShareDial';
+import { SpinnerLegend } from './SpinnerLegend';
+import { Tooltip } from './Tooltip';
+import { UsageRing } from './UsageRing';
+
+describe('Shared UI primitives (Solid 2.0)', () => {
+  it('renders Icon for built-in SVGs, filled bookmark, agent marks, and fallback', () => {
+    const { container, unmount } = render(() => (
+      <div>
+        <Icon name="search" size={16} />
+        <Icon name="bookmark" filled={true} />
+        <Icon name="claude" />
+        <Icon name="agy-c" size={20} />
+        <Icon name="unknown-icon" />
+      </div>
+    ));
+    expect(container.querySelectorAll('svg').length).toBe(4);
+    expect(container.querySelector('img[src="agents/antigravity-c.svg"]')).not.toBeNull();
+    expect(container.querySelector('img')?.getAttribute('draggable')).toBe('false');
+    unmount();
+  });
+
+  it('renders ModalDialog with title and updates open state', async () => {
+    const [open, setOpen] = createSignal(true);
+    const { unmount } = render(() => (
+      <ModalDialog open={open()} onOpenChange={setOpen} title="Test Modal" testId="test-modal">
+        <p>Modal body</p>
+      </ModalDialog>
+    ));
+    expect(screen.getByTestId('test-modal')).toHaveTextContent('Test Modal');
+    expect(screen.getByTestId('test-modal')).toHaveTextContent('Modal body');
+    setOpen(false);
+    flush();
+    await waitFor(() => expect(screen.queryByTestId('test-modal')).toBeNull());
+    unmount();
+  });
+
+  it('renders Popover and toggles content on click', () => {
+    const { unmount } = render(() => (
+      <Popover
+        label="Actions"
+        role="menu"
+        trigger="Open Menu"
+        triggerTestId="pop-trig"
+        panelTestId="pop-panel"
+      >
+        <button type="button" role="menuitem">
+          Item 1
+        </button>
+      </Popover>
+    ));
+    expect(screen.queryByTestId('pop-panel')).toBeNull();
+    fireEvent.click(screen.getByTestId('pop-trig'));
+    flush();
+    expect(screen.getByTestId('pop-panel')).toHaveTextContent('Item 1');
+    unmount();
+  });
+
+  it('renders Tooltip cleanly around buttons without nested buttons', () => {
+    const { container, unmount } = render(() => (
+      <div>
+        <Tooltip text="Save changes">
+          <button type="button">Save</button>
+        </Tooltip>
+        <Tooltip text="">
+          <button type="button">No tip</button>
+        </Tooltip>
+      </div>
+    ));
+    expect(container.querySelectorAll('button button').length).toBe(0);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'No tip' })).toBeInTheDocument();
+    unmount();
+  });
+
+  it('renders ActivitySpinner, LoadAvatar, and SpinnerLegend', () => {
+    const { unmount } = render(() => (
+      <div>
+        <ActivitySpinner
+          state="working"
+          machines={[{ name: 'mini-pc', load: 0.45, cause: 'cpu', os: 'darwin' }]}
+          detail={{ shells: 2, shellsBusy: 1, subs: ['thinking', 'working'] }}
+        />
+        <LoadAvatar machine={{ name: 'desk', load: 0.8, os: 'linux' }} osMark={true} />
+        <SpinnerLegend />
+      </div>
+    ));
+    expect(screen.getByTestId('spinner-shells')).toHaveTextContent('❯2');
+    expect(screen.getByTestId('spinner-orbit')).toBeInTheDocument();
+    expect(screen.getByTestId('spinner-legend')).toHaveTextContent('what the spinners mean');
+    unmount();
+  });
+
+  it('renders CapacityBar, UsageRing, SessionTokenMeter, and ShareDial', async () => {
+    const patchSpy = vi.fn().mockResolvedValue(undefined);
+    const worker: Worker = {
+      id: 'w-1',
+      name: 'desk',
+      os: 'linux',
+      arch: 'amd64',
+      status: 'online',
+      agents: [],
+      share: {
+        share_pct: 50,
+        effective_share_pct: 50,
+        boost_when_away: false,
+        boost_active: false,
+        away_share_pct: 100,
+        away_after_s: 300,
+      },
+    } as unknown as Worker;
+
+    const { unmount } = render(() => (
+      <div>
+        <CapacityBar totalMB={16384} usedMB={8192} syreMB={4096} reservedMB={2048} />
+        <UsageRing percent={75} tone="warning" />
+        <SessionTokenMeter totals={{ input: 1200, output: 300 }} />
+        <ShareDial worker={worker} onPatchShare={patchSpy} />
+      </div>
+    ));
+
+    expect(screen.getByTestId('capacity-bar')).toBeInTheDocument();
+    expect(screen.getByTestId('session-token-meter')).toHaveTextContent('1.2k in · 300 out');
+
+    fireEvent.click(screen.getByTestId('share-dial-trigger'));
+    flush();
+    expect(screen.getByTestId('share-dial-popover')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('share-preset-generous'));
+    expect(patchSpy).toHaveBeenCalledWith('w-1', { share_pct: 75 });
+    unmount();
+  });
+
+  it('renders DisplayId, IssueId, ChipTrigger, PersonBadge, DictateButton, and PathChip', () => {
+    const people = () => ({ bsant: { display_name: 'Bryan Sant' } });
+    const { unmount } = render(() => (
+      <PeopleContext value={people}>
+        <div>
+          <span>{displayId('t81wcj')}</span>
+          <IssueId issue={{ sid: 'i7qk3m', slug: 'auth-retry' }} />
+          <ChipTrigger tone="amber" data-testid="chip-btn">
+            Full Access
+          </ChipTrigger>
+          <PersonBadge login="bsant" />
+          <DictateButton base="hello" onText={() => {}} />
+          <PathChip
+            path="/Users/bryan/src/syre/web-solid/src/shared/Icon.tsx"
+            roots={{ home: '/Users/bryan', roots: [{ path: '/Users/bryan/src/syre', name: 'syre' }] }}
+            chars={28}
+          />
+        </div>
+      </PeopleContext>
+    ));
+
+    expect(screen.getByText('T81WCJ')).toBeInTheDocument();
+    expect(screen.getByText('I7QK3M-auth-retry')).toBeInTheDocument();
+    expect(screen.getByTestId('chip-btn')).toHaveClass('sy-chip', 'sy-chip-amber');
+    expect(screen.getByTestId('person')).toHaveTextContent('Bryan Sant');
+    expect(screen.getByTestId('path-text')).toHaveTextContent('Icon.tsx');
+    unmount();
+  });
+
+  it('renders MarkdownView safely with zero innerHTML, file chips, tables, and copy code', () => {
+    const onOpenFile = vi.fn();
+    const md = [
+      '# Hello',
+      '',
+      'Raw <script>alert(1)</script> text and [open](/repo/src/app.ts#L42).',
+      '',
+      '| Col A | Col B |',
+      '| --- | ---: |',
+      '| 1 | 2 |',
+      '',
+      '```ts',
+      'const x = 1;',
+      '```',
+    ].join('\n');
+
+    expect(fileTarget('/repo/src/app.ts#L42')).toEqual({ path: '/repo/src/app.ts', line: 42 });
+
+    const { container, unmount } = render(() => (
+      <MarkdownView content={md} onOpenFile={onOpenFile} />
+    ));
+
+    expect(container.querySelector('script')).toBeNull();
+    expect(screen.getByTestId('md-table')).toBeInTheDocument();
+    const fileBtn = screen.getByTestId('md-file');
+    expect(fileBtn.tagName).toBe('BUTTON');
+    fireEvent.click(fileBtn);
+    expect(onOpenFile).toHaveBeenCalledWith('/repo/src/app.ts', 42);
+    unmount();
+  });
+});

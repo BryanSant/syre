@@ -1,0 +1,105 @@
+import { Dialog } from '@kobalte/core/dialog';
+import { Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { Icon } from './Icon';
+
+export type ModalAlign = 'center' | 'top' | 'sheet';
+
+export interface ModalDialogProps {
+  /** Controlled open state. */
+  open: boolean;
+  /** Called when the dialog opens or closes (Escape, backdrop click, or close button). */
+  onOpenChange: (open: boolean) => void;
+  /** Optional visible heading rendered inside a standard header with a close button. */
+  title?: string;
+  /** Accessible name when there is no visible `title` or `labelledBy`. */
+  label?: string;
+  /** id of a heading element inside `children` that names the dialog. */
+  labelledBy?: string;
+  /** id of an element inside `children` that describes the dialog. */
+  describedBy?: string;
+  /** Extra classes for the visible modal panel (width, padding, colors). */
+  panelClass?: string;
+  /** Layout alignment: centered modal, top-offset palette, or mobile bottom sheet. Default: 'center'. */
+  align?: ModalAlign;
+  /** Optional `data-testid` on the modal content surface. */
+  testId?: string;
+  children?: JSX.Element;
+}
+
+/**
+ * Accessible modal / bottom-sheet shell built on `@kobalte/core/dialog`.
+ * Provides inert background, focus trap, Escape & backdrop dismissal, focus restoration,
+ * and `[data-dialog-focus]` / `[autofocus]` initial focus preference.
+ */
+export function ModalDialog(props: ModalDialogProps) {
+  let contentEl: HTMLElement | undefined;
+
+  const align = () => props.align ?? 'center';
+
+  const handleOpenAutoFocus = (event: Event) => {
+    const panel = contentEl;
+    if (!panel) return;
+    const explicit = panel.querySelector<HTMLElement>('[data-dialog-focus], [autofocus]');
+    if (explicit && !explicit.matches(':disabled')) {
+      event.preventDefault();
+      explicit.focus({ preventScroll: true });
+    }
+  };
+
+  return (
+    <Dialog open={props.open} onOpenChange={(next) => props.onOpenChange(next)} modal={true}>
+      <Dialog.Portal>
+        <Dialog.Overlay class="sy-backdrop fixed inset-0 z-40" />
+        <Dialog.Content
+          ref={(el) => {
+            contentEl = el;
+          }}
+          aria-label={!props.title ? props.label || undefined : undefined}
+          aria-labelledby={!props.title ? props.labelledBy || undefined : undefined}
+          aria-describedby={props.describedBy || undefined}
+          data-testid={props.testId}
+          onOpenAutoFocus={handleOpenAutoFocus}
+          class={[
+            'fixed z-50 outline-none',
+            {
+              'sy-modal top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] overflow-y-auto':
+                align() === 'center',
+              'sy-modal top-[12vh] left-1/2 -translate-x-1/2 max-h-[82dvh] max-w-[calc(100vw-2rem)] overflow-y-auto':
+                align() === 'top',
+              'inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-[22px] bg-[var(--sy-surface-2)] shadow-[var(--sy-modal-shadow)] sy-drawer-bottom sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:max-h-[calc(100dvh-2rem)] sm:max-w-[calc(100vw-2rem)] sm:rounded-[var(--sy-radius-xl)] sm:sy-modal':
+                align() === 'sheet',
+            },
+            props.panelClass,
+          ]}
+        >
+          <Show when={align() === 'sheet'}>
+            <div
+              class="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-[var(--sy-raised-strong)] sm:hidden"
+              aria-hidden="true"
+            />
+          </Show>
+          <Show when={props.title}>
+            {(title) => (
+              <header
+                class="flex items-center justify-between gap-3 border-b border-[var(--sy-hairline)] px-4 py-3"
+                data-dialog-header=""
+              >
+                <Dialog.Title class="m-0 truncate fs-14 font-semibold text-[var(--sy-text)]">
+                  {title()}
+                </Dialog.Title>
+                <Dialog.CloseButton class="sy-icon-btn sy-icon-btn-sm" aria-label="Close">
+                  <Icon name="close" size={14} />
+                </Dialog.CloseButton>
+              </header>
+            )}
+          </Show>
+          {props.children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog>
+  );
+}
+
+export { Dialog };
+export default ModalDialog;

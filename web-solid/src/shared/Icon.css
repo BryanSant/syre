@@ -1,0 +1,29 @@
+.sy-icon > svg,
+.sy-icon > img {
+  width: calc(var(--sy-fs, 1px) * var(--sy-icon, 14));
+  height: calc(var(--sy-fs, 1px) * var(--sy-icon, 14));
+}
+
+.sy-thinking-brain > .sy-icon > svg {
+  transform-origin: center;
+  will-change: transform;
+  animation: sy-brain-breathe 1.8s ease-in-out infinite;
+}
+
+.sy-working-wrench > .sy-icon > svg {
+  transform-origin: 70% 30%;
+  will-change: transform;
+  animation: sy-wrench-turn 1.6s ease-in-out infinite;
+}
+
+.sy-menu-reason > .sy-icon {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sy-thinking-brain > .sy-icon > svg,
+  .sy-working-wrench > .sy-icon > svg {
+    animation: none !important;
+  }
+}

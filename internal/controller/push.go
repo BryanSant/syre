@@ -200,26 +200,28 @@ func pushTopic(tag string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// pushPayload is the notification as Angular's service worker shows it: a click opens
-// (or focuses) the PWA at the URL.
+// pushNotificationPayload is the flat JSON payload consumed by the PWA service worker
+// (web-solid/src/sw.ts): clicking the notification focuses or opens URL.
+type pushNotificationPayload struct {
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	Icon     string `json:"icon"`
+	Badge    string `json:"badge"`
+	Tag      string `json:"tag,omitempty"`
+	Renotify bool   `json:"renotify,omitzero"`
+	URL      string `json:"url"`
+}
+
 func pushPayload(m pushMessage) ([]byte, error) {
-	n := map[string]any{
-		"title": m.Title,
-		"body":  m.Body,
-		"icon":  "/logo.svg",
-		"badge": "/logo.svg",
-		"tag":   m.Tag,
-		"data": map[string]any{
-			"url": m.URL,
-			"onActionClick": map[string]any{
-				"default": map[string]any{"operation": "navigateLastFocusedOrOpen", "url": m.URL},
-			},
-		},
-	}
-	if m.Tag != "" {
-		n["renotify"] = true
-	}
-	return json.Marshal(map[string]any{"notification": n})
+	return json.Marshal(pushNotificationPayload{
+		Title:    m.Title,
+		Body:     m.Body,
+		Icon:     "/logo.svg",
+		Badge:    "/logo.svg",
+		Tag:      m.Tag,
+		Renotify: m.Tag != "",
+		URL:      m.URL,
+	})
 }
 
 // notifyDevices sends m to every subscribed device that wants it, in the background.

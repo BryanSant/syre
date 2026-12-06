@@ -1,44 +1,40 @@
 import { For, Loading, Show, createMemo, createSignal, lazy } from 'solid-js';
-import { toast } from 'solid-sonner';
 import { useApp } from '../../core/app-context';
 import type { SupportedLang } from '../../components/ui/shiki-highlight';
 
 const LazyCodeSheet = lazy(() => import('../../components/ui/CodeSheet'));
 
-const SAMPLE_DIFF = `// Solid 2.0 draft-first store update (zero map clone)
-setState((draft) => {
-  const current = ensureDraft(draft, chatId, 'working');
-  const last = current.items[current.items.length - 1];
-  if (last?.kind === 'assistant' && last.streaming) {
-    last.text += delta;
+const SAMPLE_DIFF = `// Solid 2.0 fine-grained store update (zero parent map clone)
+setTranscripts((draft) => {
+  const cur = draft[chatId];
+  const last = cur?.items[cur.items.length - 1];
+  if (last?.type === 'assistant' && last.streaming) {
+    last.text += ev.text;
   }
 });`;
 
 /**
- * Phase 0 mobile-first Inbox view (idiomatic Solid 2.0 + Tailwind v4 + Kobalte 2 + solid-sonner).
- * Demonstrates fine-grained streaming state, lazy Shiki code preview sheet, and swipeable toasts.
+ * Temporary Phase 1 mobile inbox wired to the real AppContainer stores
+ * (`decisions`, `work`, `control`, `agentChat`, `ui`, `toast`). Full mobile views
+ * are expanded in Phase 2.
  */
 export default function MobileInbox() {
   const app = useApp();
   const [sheetOpen, setSheetOpen] = createSignal(false);
   const [sheetFile, setSheetFile] = createSignal<{ title: string; code: string; lang: SupportedLang }>({
-    title: 'chat.store.ts',
+    title: 'agent-chat.store.ts',
     code: SAMPLE_DIFF,
-    lang: 'ts',
+    lang: 'typescript',
   });
 
-  const pending = createMemo(() => app.inbox.pendingDecisions());
-  const workingCount = createMemo(() => app.inbox.workingCount());
+  const entries = createMemo(() => app.decisions.entries());
+  const workingCount = createMemo(() => app.work.counts().working);
+  const workingItems = createMemo(() => app.work.items().filter((i) => i.column === 'running'));
   const fleetLabel = createMemo(() => {
-    if (app.inbox.state.fleetPaused) return 'FLEET: PAUSED';
-    if (app.socket.state() === 'connected') return 'FLEET: RUNNING';
-    return `FLEET: ${app.socket.state().toUpperCase()}`;
+    if (app.control.paused()) return 'FLEET: PAUSED';
+    if (app.ui.firstRun()) return 'FLEET: no machines';
+    return 'FLEET: RUNNING';
   });
-
-  function decide(id: string, choice: string) {
-    app.inbox.answerDecision(id, choice);
-    toast.success(`Decision recorded: ${choice}`);
-  }
 
   function openCodePreview(title: string, code: string, lang: SupportedLang) {
     setSheetFile({ title, code, lang });
@@ -53,8 +49,8 @@ export default function MobileInbox() {
           class={[
             'font-mono-ide text-[11px]',
             {
-              'text-[var(--sy-violet)]': app.inbox.state.fleetPaused,
-              'text-[var(--sy-text-muted)]': !app.inbox.state.fleetPaused,
+              'text-[var(--sy-violet)]': app.control.paused(),
+              'text-[var(--sy-text-muted)]': !app.control.paused(),
             },
           ]}
           data-testid="mobile-fleet-state"
@@ -67,19 +63,19 @@ export default function MobileInbox() {
         class={[
           'mx-4 mt-1 rounded-[var(--sy-radius-md)] px-3 py-2.5 text-[14px]',
           {
-            'bg-[var(--sy-amber-soft)]': pending().length > 0,
-            'bg-[var(--sy-surface-1)]': pending().length === 0,
+            'bg-[var(--sy-amber-soft)]': app.decisions.count() > 0,
+            'bg-[var(--sy-surface-1)]': app.decisions.count() === 0,
           },
         ]}
         role="status"
         data-testid="mobile-banner"
       >
         <Show
-          when={pending().length > 0}
+          when={app.decisions.count() > 0}
           fallback={<span class="text-[var(--sy-text-secondary)]">No pending decisions</span>}
         >
           <b>
-            ▲ {pending().length} decision{pending().length === 1 ? '' : 's'}
+            ▲ {app.decisions.count()} decision{app.decisions.count() === 1 ? '' : 's'}
           </b>
         </Show>
         <span> · {workingCount()} working</span>
@@ -94,35 +90,20 @@ export default function MobileInbox() {
         </h2>
         <ul class="m-0 list-none space-y-2 p-0" aria-labelledby="sy-inbox-decisions" data-testid="mobile-decisions">
           <For
-            each={pending()}
+            each={entries()}
             fallback={
               <li class="py-3 text-[13px] text-[var(--sy-text-muted)]">
                 When an agent needs a decision, it shows up here.
               </li>
             }
           >
-            {(item) => (
+            {(entry) => (
               <li class="rounded-[var(--sy-radius-lg)] border border-[var(--sy-border)] bg-[var(--sy-surface-1)] p-3.5">
                 <div class="flex items-center justify-between gap-2 text-[12px] text-[var(--sy-text-secondary)]">
-                  <span class="font-mono-ide">{item.sid}</span>
-                  <span>
-                    {item.agent} · {item.machine}
-                  </span>
+                  <span class="font-mono-ide">{entry.key}</span>
+                  <span>{entry.kind}</span>
                 </div>
-                <p class="mt-1.5 mb-3 text-[13.5px] leading-snug text-[var(--sy-text)]">{item.prompt}</p>
-                <div class="flex flex-wrap gap-2">
-                  <For each={item.options}>
-                    {(opt) => (
-                      <button
-                        type="button"
-                        class="sy-btn sy-btn-soft h-[40px] flex-1"
-                        onClick={() => decide(item.id, opt)}
-                      >
-                        {opt}
-                      </button>
-                    )}
-                  </For>
-                </div>
+                <p class="mt-1.5 mb-0 text-[13.5px] leading-snug text-[var(--sy-text)]">{entry.title}</p>
               </li>
             )}
           </For>
@@ -133,12 +114,12 @@ export default function MobileInbox() {
         </h2>
         <ul class="m-0 list-none space-y-2 p-0" data-testid="mobile-sessions">
           <For
-            each={app.inbox.state.sessions}
+            each={workingItems()}
             fallback={<li class="py-2 text-[13px] text-[var(--sy-text-muted)]">No active sessions.</li>}
           >
             {(session) => {
               const latestText = createMemo(() => {
-                const t = app.chat.state.transcripts[session.id];
+                const t = app.agentChat.transcripts()[session.id];
                 const last = t?.items[t.items.length - 1];
                 return last && last.type === 'assistant' ? last.text : session.now;
               });
@@ -170,20 +151,9 @@ export default function MobileInbox() {
             type="button"
             class="sy-btn sy-btn-soft h-[44px] flex-1"
             data-testid="open-code-preview"
-            onClick={() => openCodePreview('chat.store.ts', SAMPLE_DIFF, 'ts')}
+            onClick={() => openCodePreview('agent-chat.store.ts', SAMPLE_DIFF, 'typescript')}
           >
             Inspect Diff (Lazy Shiki)
-          </button>
-          <button
-            type="button"
-            class="sy-btn sy-btn-soft h-[44px]"
-            data-testid="toggle-fleet-pause"
-            onClick={() => {
-              app.inbox.toggleFleetPause();
-              toast(app.inbox.state.fleetPaused ? 'Fleet resumed' : 'Fleet paused');
-            }}
-          >
-            {app.inbox.state.fleetPaused ? 'Resume' : 'Pause'}
           </button>
         </div>
       </main>

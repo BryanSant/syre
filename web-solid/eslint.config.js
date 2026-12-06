@@ -20,15 +20,27 @@ export default tseslint.config(
     },
   },
   {
-    // Pure logic/model files copied from Angular may have legacy helper patterns; keep strict Solid rules on TSX & stores.
-    files: ['src/core/models/**/*.ts', 'src/core/logic/**/*.ts', 'src/core/routing/**/*.ts', 'src/shared/**/*.ts'],
+    // Copied framework-agnostic models/logic files keep strict Solid checks out of pure helpers.
+    files: [
+      'src/core/models/**/*.ts',
+      'src/core/state/**/*.ts',
+      'src/core/routing/**/*.ts',
+      'src/shared/**/*.ts',
+      'src/features/**/*.ts',
+      'src/views/**/*.ts',
+    ],
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',
     },
   },
   {
-    // agent-text.ts intentionally strips ANSI escape codes (\x1b, \x07, etc.).
-    files: ['src/core/logic/agent-text.ts'],
+    // ANSI escape & NUL validators intentionally match control bytes (\x00, \x1b, \x07, etc.).
+    files: [
+      'src/core/state/agent-text.ts',
+      'src/features/terminal/ansi-line.ts',
+      'src/features/chat/transcript/tool-view.ts',
+      'src/shared/work-context/branch-template.ts',
+    ],
     rules: {
       'no-control-regex': 'off',
     },

@@ -39,11 +39,10 @@ type pushRecorder struct {
 }
 
 func (r *pushRecorder) send(_ context.Context, payload []byte, s *webpush.Subscription, o *webpush.Options) (*http.Response, error) {
-	var p struct {
-		Notification map[string]any `json:"notification"`
+	var n map[string]any
+	if err := json.Unmarshal(payload, &n); err != nil || n == nil {
+		n = map[string]any{}
 	}
-	_ = json.Unmarshal(payload, &p)
-	n := p.Notification
 	n["_topic"], n["_urgency"], n["_endpoint"] = o.Topic, string(o.Urgency), s.Endpoint
 	r.mu.Lock()
 	r.sent = append(r.sent, n)
@@ -136,7 +135,7 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 	waitFor(t, 3*time.Second, "push", func() bool { return len(rec.all()) == 1 })
 	n := rec.all()[0]
 	if n["title"] != "Fix the cache waits for you" || n["_urgency"] != "high" || n["tag"] != "session:t-1" || n["_topic"] == "" ||
-		!strings.Contains(asJSON(n), `"url":"/work/tpush1"`) {
+		n["url"] != "/work/tpush1" || n["icon"] != "/logo.svg" || n["badge"] != "/logo.svg" || n["renotify"] != true {
 		t.Fatalf("waiting push: %+v", n)
 	}
 	// Scratch sessions and shells never push.
@@ -181,6 +180,54 @@ func TestPushRoutingPrefsPresenceAndGoneSubscriptions(t *testing.T) {
 		subs, _ := cs.st.ListPushSubscriptions(ctx, "")
 		return len(subs) == 0
 	})
+}
+
+func TestPushPayload(t *testing.T) {
+	t.Parallel()
+	raw, err := pushPayload(pushMessage{
+		Title: "Fix the cache waits for you",
+		Body:  "Needs approval",
+		URL:   "/work/tpush1",
+		Tag:   "session:t-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("unmarshal %s: %v", raw, err)
+	}
+	if _, nested := got["notification"]; nested {
+		t.Fatalf("expected flat payload, got nested: %s", raw)
+	}
+	if got["title"] != "Fix the cache waits for you" || got["body"] != "Needs approval" ||
+		got["icon"] != "/logo.svg" || got["badge"] != "/logo.svg" ||
+		got["tag"] != "session:t-1" || got["renotify"] != true || got["url"] != "/work/tpush1" {
+		t.Fatalf("tagged payload: %s", raw)
+	}
+
+	rawNoTag, err := pushPayload(pushMessage{
+		Title: "Syre",
+		Body:  "Ready",
+		URL:   "/",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotNoTag map[string]any
+	if err := json.Unmarshal(rawNoTag, &gotNoTag); err != nil {
+		t.Fatalf("unmarshal %s: %v", rawNoTag, err)
+	}
+	if _, hasTag := gotNoTag["tag"]; hasTag {
+		t.Fatalf("expected tag omitted: %s", rawNoTag)
+	}
+	if _, hasRenotify := gotNoTag["renotify"]; hasRenotify {
+		t.Fatalf("expected renotify omitted: %s", rawNoTag)
+	}
+	if gotNoTag["title"] != "Syre" || gotNoTag["body"] != "Ready" ||
+		gotNoTag["icon"] != "/logo.svg" || gotNoTag["badge"] != "/logo.svg" || gotNoTag["url"] != "/" {
+		t.Fatalf("untagged payload: %s", rawNoTag)
+	}
 }
 
 func asJSON(v any) string {

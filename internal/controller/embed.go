@@ -17,7 +17,7 @@ import (
 //go:embed all:webdist
 var embeddedWebFS embed.FS
 
-// SPAHandler serves the embedded Angular PWA static assets with index.html SPA fallback.
+// SPAHandler serves the embedded Solid 2.0 / Vite PWA static assets with index.html SPA fallback.
 // Text assets go out gzip-compressed to browsers that accept it (SYR-3PQ3G): the PWA is
 // often used from a phone over cellular or Tailscale, and the JS bundles shrink 3-4x.
 func SPAHandler() http.Handler {
@@ -47,7 +47,7 @@ func SPAHandler() http.Handler {
 			}
 		}
 
-		// Fallback to index.html for Angular client-side routes. It names the current
+		// Fallback to index.html for client-side routes. It names the current
 		// build's hashed bundles, so it is never stored in HTTP caches.
 		setAssetCacheHeaders(w.Header(), "index.html")
 		if gz.serve(w, r, "index.html") {
@@ -67,9 +67,9 @@ func SPAHandler() http.Handler {
 }
 
 // setAssetCacheHeaders sets explicit HTTP caching rules so WebViews and browsers never
-// keep stale HTML or unhashed assets across Syre upgrades. Content-hashed Angular
-// bundles (outputHashing: "all") are immutable; everything else (index.html, icons,
-// manifest, ngsw.json, monaco) is never stored in HTTP disk caches.
+// keep stale HTML or unhashed assets across Syre upgrades. Content-hashed Vite build
+// chunks under assets/ are immutable; everything else (index.html, sw.js, icons,
+// manifest) is never stored in HTTP disk caches.
 func setAssetCacheHeaders(h http.Header, cleanPath string) {
 	if isHashedAsset(cleanPath) {
 		h.Set("Cache-Control", "public, max-age=31536000, immutable")
@@ -79,30 +79,28 @@ func setAssetCacheHeaders(h http.Header, cleanPath string) {
 	h.Set("Pragma", "no-cache")
 }
 
-// isHashedAsset reports whether cleanPath is a top-level content-hashed Angular output
-// file (e.g. "main-AV5PXOIR.js", "styles-4PNTKCMK.css").
+// isHashedAsset reports whether cleanPath is a content-hashed Vite build chunk
+// directly under assets/ (e.g. "assets/index-DyPWoa1m.js", "assets/index-PCK0JL8O.css",
+// "assets/typescript-bsJCZSQ-.js").
 func isHashedAsset(cleanPath string) bool {
-	if strings.Contains(cleanPath, "/") || cleanPath == "ngsw-worker.js" {
+	name, ok := strings.CutPrefix(cleanPath, "assets/")
+	if !ok || strings.Contains(name, "/") {
 		return false
 	}
-	ext := path.Ext(cleanPath)
+	ext := path.Ext(name)
 	switch ext {
 	case ".js", ".mjs", ".css", ".woff2", ".woff", ".ttf":
 	default:
 		return false
 	}
-	stem := strings.TrimSuffix(cleanPath, ext)
-	i := strings.LastIndexByte(stem, '-')
-	if i <= 0 {
+	stem := strings.TrimSuffix(name, ext)
+	if len(stem) <= 9 || stem[len(stem)-9] != '-' {
 		return false
 	}
-	hash := stem[i+1:]
-	if len(hash) != 8 {
-		return false
-	}
-	for j := 0; j < len(hash); j++ {
-		c := hash[j]
-		if !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+	hash := stem[len(stem)-8:]
+	for i := range len(hash) {
+		c := hash[i]
+		if !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == '-') {
 			return false
 		}
 	}

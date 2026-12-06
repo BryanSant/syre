@@ -93,21 +93,30 @@ func TestSPAServesCompressedAssets(t *testing.T) {
 func TestIsHashedAsset(t *testing.T) {
 	t.Parallel()
 	cases := map[string]bool{
-		"main-AV5PXOIR.js":                      true,
-		"styles-4PNTKCMK.css":                   true,
-		"chunk-Ab12Cd34.mjs":                    true,
-		"swimlanesDiagram-UCCPES4V-RBexpdf6.js": true,
-		"index.html":                            false,
-		"ngsw-worker.js":                        false,
-		"ngsw.json":                             false,
-		"favicon.ico":                           false,
-		"logo.svg":                              false,
-		"manifest.webmanifest":                  false,
-		"agents/claude.svg":                     false,
-		"monaco/vs/loader.js":                   false,
-		"monaco/vs/editor-12345678.js":          false,
-		"app-short.js":                          false,
-		"main-1234567_.js":                      false,
+		"assets/index-DyPWoa1m.js":        true,
+		"assets/index-PCK0JL8O.css":       true,
+		"assets/go-rLFTqkRN.js":           true,
+		"assets/typescript-bsJCZSQ-.js":   true,
+		"assets/css-C8fQr_0Q.js":          true,
+		"assets/chunk-Ab12Cd34.mjs":       true,
+		"assets/inter-400-Ab12_c-4.woff2": true,
+		"assets/font-12345678.woff":       true,
+		"assets/mono-12345678.ttf":        true,
+		"index.html":                      false,
+		"sw.js":                           false,
+		"sw.mjs":                          false,
+		"workbox-12345678.js":             false,
+		"manifest.webmanifest":            false,
+		"favicon.ico":                     false,
+		"logo.svg":                        false,
+		"agents/claude.svg":               false,
+		"index-DyPWoa1m.js":               false,
+		"assets/sub/index-DyPWoa1m.js":    false,
+		"assets/-12345678.js":             false,
+		"assets/app-short.js":             false,
+		"assets/index-1234567!.js":        false,
+		"assets/logo-12345678.svg":        false,
+		"assets/index-DyPWoa1m.js.map":    false,
 	}
 	for p, want := range cases {
 		if got := isHashedAsset(p); got != want {
@@ -135,6 +144,39 @@ func TestSPACacheHeaders(t *testing.T) {
 		}
 		if got := r.Header.Get("Pragma"); got != "no-cache" {
 			t.Errorf("GET %s Pragma = %q, want no-cache", p, got)
+		}
+	}
+
+	// Vite hashed assets under assets/ are immutable; unhashed PWA files are no-store.
+	for _, p := range []string{
+		"assets/index-DyPWoa1m.js",
+		"assets/index-PCK0JL8O.css",
+		"assets/typescript-bsJCZSQ-.js",
+		"assets/css-C8fQr_0Q.js",
+	} {
+		hdr := make(http.Header)
+		setAssetCacheHeaders(hdr, p)
+		if got := hdr.Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+			t.Errorf("setAssetCacheHeaders(%q) Cache-Control = %q, want immutable", p, got)
+		}
+	}
+	for _, p := range []string{
+		"index.html",
+		"sw.js",
+		"sw.mjs",
+		"workbox-12345678.js",
+		"manifest.webmanifest",
+		"favicon.ico",
+		"logo.svg",
+		"agents/claude.svg",
+	} {
+		hdr := make(http.Header)
+		setAssetCacheHeaders(hdr, p)
+		if got := hdr.Get("Cache-Control"); got != "no-store, no-cache, must-revalidate" {
+			t.Errorf("setAssetCacheHeaders(%q) Cache-Control = %q, want no-store", p, got)
+		}
+		if got := hdr.Get("Pragma"); got != "no-cache" {
+			t.Errorf("setAssetCacheHeaders(%q) Pragma = %q, want no-cache", p, got)
 		}
 	}
 

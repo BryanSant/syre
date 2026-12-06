@@ -1,0 +1,63 @@
+.sy-md-root {
+  display: block;
+  min-width: 0;
+}
+
+.md-blocks > * + * {
+  margin-top: 0.625rem;
+}
+
+.md-li > .md-blocks > * + * {
+  margin-top: 0.25rem;
+}
+
+.md-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  vertical-align: bottom;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 6px;
+  margin: 0 1px;
+  background: var(--sy-raised);
+  color: var(--sy-text);
+  font-size: 0.9em;
+  line-height: 1.6;
+}
+
+button.md-file {
+  cursor: pointer;
+}
+
+button.md-file:hover {
+  background: var(--sy-raised-strong);
+  color: var(--sy-text);
+}
+
+button.md-file:focus-visible {
+  outline: none;
+  background-color: var(--sy-focus-bg);
+}
+
+@keyframes md-stream-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.sy-md-streaming .sy-md-block-enter {
+  animation: md-stream-in 150ms var(--sy-ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sy-md-streaming .sy-md-block-enter {
+    animation: none !important;
+  }
+}

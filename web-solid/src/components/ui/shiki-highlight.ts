@@ -1,20 +1,116 @@
 import { createHighlighterCore, type HighlighterCore, type LanguageRegistration } from 'shiki/core';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
 
-export type SupportedLang = 'ts' | 'tsx' | 'go' | 'json' | 'bash' | 'markdown' | 'css' | 'text';
+type GrammarLoader = () => Promise<{ default: LanguageRegistration[] }>;
 
-const LANG_LOADERS: Record<Exclude<SupportedLang, 'text'>, () => Promise<{ default: LanguageRegistration[] }>> = {
-  ts: () => import('@shikijs/langs/typescript'),
-  tsx: () => import('@shikijs/langs/tsx'),
-  go: () => import('@shikijs/langs/go'),
-  json: () => import('@shikijs/langs/json'),
-  bash: () => import('@shikijs/langs/bash'),
-  markdown: () => import('@shikijs/langs/markdown'),
+/**
+ * Curated on-demand Shiki grammar registry covering ~55 developer languages & config formats.
+ * Every entry code-splits into its own Vite chunk and is fetched only when a file of that
+ * language is opened. Unknown languages gracefully fall back to plaintext.
+ */
+const GRAMMAR_LOADERS: Record<string, GrammarLoader> = {
+  astro: () => import('@shikijs/langs/astro'),
+  bat: () => import('@shikijs/langs/bat'),
+  c: () => import('@shikijs/langs/c'),
+  clojure: () => import('@shikijs/langs/clojure'),
+  cmake: () => import('@shikijs/langs/cmake'),
+  cpp: () => import('@shikijs/langs/cpp'),
+  csharp: () => import('@shikijs/langs/csharp'),
   css: () => import('@shikijs/langs/css'),
+  dart: () => import('@shikijs/langs/dart'),
+  diff: () => import('@shikijs/langs/diff'),
+  dockerfile: () => import('@shikijs/langs/dockerfile'),
+  elixir: () => import('@shikijs/langs/elixir'),
+  go: () => import('@shikijs/langs/go'),
+  graphql: () => import('@shikijs/langs/graphql'),
+  groovy: () => import('@shikijs/langs/groovy'),
+  haskell: () => import('@shikijs/langs/haskell'),
+  hcl: () => import('@shikijs/langs/hcl'),
+  html: () => import('@shikijs/langs/html'),
+  ini: () => import('@shikijs/langs/ini'),
+  java: () => import('@shikijs/langs/java'),
+  javascript: () => import('@shikijs/langs/javascript'),
+  json: () => import('@shikijs/langs/json'),
+  jsonc: () => import('@shikijs/langs/jsonc'),
+  jsx: () => import('@shikijs/langs/jsx'),
+  kotlin: () => import('@shikijs/langs/kotlin'),
+  less: () => import('@shikijs/langs/less'),
+  lua: () => import('@shikijs/langs/lua'),
+  makefile: () => import('@shikijs/langs/makefile'),
+  markdown: () => import('@shikijs/langs/markdown'),
+  mdx: () => import('@shikijs/langs/mdx'),
+  nginx: () => import('@shikijs/langs/nginx'),
+  nix: () => import('@shikijs/langs/nix'),
+  'objective-c': () => import('@shikijs/langs/objective-c'),
+  perl: () => import('@shikijs/langs/perl'),
+  php: () => import('@shikijs/langs/php'),
+  powershell: () => import('@shikijs/langs/powershell'),
+  prisma: () => import('@shikijs/langs/prisma'),
+  proto: () => import('@shikijs/langs/proto'),
+  python: () => import('@shikijs/langs/python'),
+  r: () => import('@shikijs/langs/r'),
+  ruby: () => import('@shikijs/langs/ruby'),
+  rust: () => import('@shikijs/langs/rust'),
+  scala: () => import('@shikijs/langs/scala'),
+  scss: () => import('@shikijs/langs/scss'),
+  shellscript: () => import('@shikijs/langs/shellscript'),
+  sql: () => import('@shikijs/langs/sql'),
+  svelte: () => import('@shikijs/langs/svelte'),
+  swift: () => import('@shikijs/langs/swift'),
+  terraform: () => import('@shikijs/langs/terraform'),
+  toml: () => import('@shikijs/langs/toml'),
+  tsx: () => import('@shikijs/langs/tsx'),
+  typescript: () => import('@shikijs/langs/typescript'),
+  vue: () => import('@shikijs/langs/vue'),
+  xml: () => import('@shikijs/langs/xml'),
+  yaml: () => import('@shikijs/langs/yaml'),
+  zig: () => import('@shikijs/langs/zig'),
 };
+
+/** Common Markdown fenced-code aliases → canonical grammar keys. */
+const ALIASES: Record<string, string> = {
+  ts: 'typescript',
+  js: 'javascript',
+  py: 'python',
+  rb: 'ruby',
+  rs: 'rust',
+  kt: 'kotlin',
+  cs: 'csharp',
+  sh: 'shellscript',
+  bash: 'shellscript',
+  zsh: 'shellscript',
+  shell: 'shellscript',
+  yml: 'yaml',
+  md: 'markdown',
+  protobuf: 'proto',
+  tf: 'terraform',
+  ps1: 'powershell',
+  pwsh: 'powershell',
+  objc: 'objective-c',
+  'c++': 'cpp',
+  cc: 'cpp',
+  cxx: 'cpp',
+  docker: 'dockerfile',
+  make: 'makefile',
+  patch: 'diff',
+  text: 'plaintext',
+  txt: 'plaintext',
+};
+
+export type SupportedLang = keyof typeof GRAMMAR_LOADERS | 'plaintext' | (string & {});
+
+export function normalizeShikiLang(raw: string | undefined): string {
+  const key = (raw ?? '').trim().toLowerCase();
+  if (!key) return 'plaintext';
+  const mapped = ALIASES[key] ?? key;
+  return mapped in GRAMMAR_LOADERS ? mapped : 'plaintext';
+}
+
+export const REGISTERED_SHIKI_LANGS = Object.keys(GRAMMAR_LOADERS);
 
 let highlighterPromise: Promise<HighlighterCore> | null = null;
 const loadedLangs = new Set<string>();
+const inflightLangs = new Map<string, Promise<void>>();
 
 async function getHighlighter(): Promise<HighlighterCore> {
   highlighterPromise ??= (async () => {
@@ -25,11 +121,28 @@ async function getHighlighter(): Promise<HighlighterCore> {
     return createHighlighterCore({
       themes: [darkTheme.default, lightTheme.default],
       langs: [],
-      // Pure JS regex engine — zero Oniguruma WASM binary in the bundle.
-      engine: createJavaScriptRegexEngine(),
+      // Pure JS regex engine (forgiving mode handles rare Oniguruma extensions without WASM).
+      engine: createJavaScriptRegexEngine({ forgiving: true }),
     });
   })();
   return highlighterPromise;
+}
+
+async function ensureLang(hl: HighlighterCore, lang: string): Promise<void> {
+  if (loadedLangs.has(lang)) return;
+  let pending = inflightLangs.get(lang);
+  if (!pending) {
+    const loader = GRAMMAR_LOADERS[lang];
+    if (!loader) return;
+    pending = loader().then(async (mod) => {
+      await hl.loadLanguage(mod.default);
+      loadedLangs.add(lang);
+    }).finally(() => {
+      inflightLangs.delete(lang);
+    });
+    inflightLangs.set(lang, pending);
+  }
+  await pending;
 }
 
 export interface HighlightToken {
@@ -38,7 +151,7 @@ export interface HighlightToken {
 }
 
 /**
- * Lazy-highlights source code into token lines (no innerHTML injection required).
+ * Lazy-highlights source code into token lines (zero innerHTML injection).
  * Each language grammar is code-split and fetched on first use.
  */
 export async function highlightCodeLines(
@@ -46,18 +159,19 @@ export async function highlightCodeLines(
   lang: SupportedLang,
   theme: 'dark' | 'light' = 'dark',
 ): Promise<HighlightToken[][]> {
-  if (lang === 'text') {
+  const canonical = normalizeShikiLang(lang);
+  if (canonical === 'plaintext') {
     return code.split('\n').map((line) => [{ content: line }]);
   }
-  const hl = await getHighlighter();
-  if (!loadedLangs.has(lang)) {
-    const mod = await LANG_LOADERS[lang]();
-    await hl.loadLanguage(mod.default);
-    loadedLangs.add(lang);
+  try {
+    const hl = await getHighlighter();
+    await ensureLang(hl, canonical);
+    const res = hl.codeToTokens(code, {
+      lang: canonical,
+      theme: theme === 'dark' ? 'github-dark-default' : 'github-light-default',
+    });
+    return res.tokens.map((line) => line.map((t) => ({ content: t.content, color: t.color })));
+  } catch {
+    return code.split('\n').map((line) => [{ content: line }]);
   }
-  const res = hl.codeToTokens(code, {
-    lang: lang === 'ts' ? 'typescript' : lang,
-    theme: theme === 'dark' ? 'github-dark-default' : 'github-light-default',
-  });
-  return res.tokens.map((line) => line.map((t) => ({ content: t.content, color: t.color })));
 }

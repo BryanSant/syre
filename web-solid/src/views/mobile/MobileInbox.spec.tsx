@@ -1,59 +1,53 @@
-import { fireEvent, render, screen } from '@solidjs/testing-library';
+import { render, screen } from '@solidjs/testing-library';
 import { flush } from 'solid-js';
 import { describe, expect, it } from 'vitest';
-import { AppContext, createAppStores } from '../../core/app-context';
+import { AppContext, createAppContainer } from '../../core/app-context';
+import { AGENT_EVENT } from '../../core/models/agent-chat.models';
 import MobileInbox from './MobileInbox';
 
-describe('MobileInbox (Phase 0 vertical slice)', () => {
-  it('renders pending decisions, answers them, and streams session deltas cleanly', () => {
-    const stores = createAppStores({ host: null });
-    stores.inbox.seed({
-      sessions: [
-        {
-          id: 'chat-1',
-          sid: 'c1ab2c',
-          title: 'Refactor auth middleware',
-          agent: 'claude',
-          machine: 'mac-mini',
-          status: 'working',
-          now: 'Running tests…',
-        },
-      ],
-      decisions: [
-        {
-          id: 'dec-1',
-          sessionId: 'chat-1',
-          sid: 'c1ab2c',
-          agent: 'claude',
-          machine: 'mac-mini',
-          prompt: 'Allow running `go test -race ./...`?',
-          options: ['Allow', 'Deny'],
-          kind: 'approval',
-        },
-      ],
-    });
+describe('MobileInbox (wired to full AppContainer)', () => {
+  it('renders live fleet state and fine-grained streaming deltas from real stores', () => {
+    const app = createAppContainer({ hostWindow: null });
+    app.orchestrator.sessions.set([
+      {
+        id: 'chat-1',
+        sid: 'c1ab2c',
+        title: 'Refactor auth middleware',
+        provider: 'anthropic',
+        model: 'claude',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        backend: 'agent',
+        worker_id: 'w-1',
+        agent: 'claude',
+        status: 'working',
+      },
+    ]);
+    flush();
 
     const { unmount } = render(() => (
-      <AppContext value={stores}>
+      <AppContext value={app}>
         <MobileInbox />
       </AppContext>
     ));
 
-    expect(screen.getByTestId('mobile-banner')).toHaveTextContent('1 decision');
+    expect(screen.getByTestId('mobile-banner')).toHaveTextContent('No pending decisions');
     expect(screen.getByTestId('mobile-banner')).toHaveTextContent('1 working');
-    expect(screen.getByTestId('session-stream-chat-1')).toHaveTextContent('Running tests…');
 
-    // Stream token delta directly into fine-grained Solid 2.0 store.
-    stores.chat.appendTextDelta('chat-1', 't-1', 'All 42 tests passed.');
+    // Push a real AgentChatEvent message_delta into AgentChatStore.
+    app.agentChat.onEvent({
+      chat_id: 'chat-1',
+      turn_id: 'turn-1',
+      seq: 1,
+      kind: AGENT_EVENT.messageDelta,
+      at: new Date().toISOString(),
+      text: 'All 42 tests passed.',
+    });
     flush();
+
     expect(screen.getByTestId('session-stream-chat-1')).toHaveTextContent('All 42 tests passed.');
 
-    // Answer pending decision.
-    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
-    flush();
-    expect(screen.getByTestId('mobile-banner')).toHaveTextContent('No pending decisions');
-
     unmount();
-    stores.dispose();
+    app.dispose();
   });
 });

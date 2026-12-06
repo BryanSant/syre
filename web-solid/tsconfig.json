@@ -8,6 +8,7 @@
     "noUncheckedIndexedAccess": false,
     "noEmit": true,
     "isolatedModules": true,
+    "resolveJsonModule": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
     "jsx": "preserve",
