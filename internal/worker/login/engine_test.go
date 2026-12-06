@@ -149,7 +149,7 @@ func waitTerminated(t *testing.T, p *fakePty, why string) {
 	}
 }
 
-func expectEvent(t *testing.T, ch <-chan protocol.AgentLoginEvent, kind string, timeout time.Duration) protocol.AgentLoginEvent {
+func expectEvent(t *testing.T, ch <-chan protocol.AgentLoginEvent, kind protocol.LoginEventKind, timeout time.Duration) protocol.AgentLoginEvent {
 	t.Helper()
 	deadline := time.After(timeout)
 	for {

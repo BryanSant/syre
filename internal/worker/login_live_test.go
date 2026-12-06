@@ -164,6 +164,7 @@ func runLiveLoginTest(t *testing.T, envVar string, want liveLoginExpect) {
 				t.Fatalf("unexpected handover before reaching sign-in prompt: %s", ev.Message)
 			case protocol.LoginEventError:
 				t.Fatalf("unexpected error before reaching sign-in prompt: %s", ev.Message)
+			case protocol.LoginEventDone:
 			}
 		case <-deadline:
 			t.Fatalf("timed out waiting for %s login events (url=%v code=%v needs_code=%v)",

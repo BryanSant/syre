@@ -99,7 +99,7 @@ func TestBuiltinFlowCodexDeviceAuth(t *testing.T) {
 	tests := []struct {
 		name       string
 		probeEmail string
-		wantKind   string
+		wantKind   protocol.LoginEventKind
 	}{
 		{name: "signed in", probeEmail: "alice@example.com", wantKind: protocol.LoginEventDone},
 	}
