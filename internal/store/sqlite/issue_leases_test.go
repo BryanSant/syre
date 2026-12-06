@@ -324,3 +324,51 @@ func TestRenewAndExpireLeases(t *testing.T) {
 		t.Fatalf("renewed issue should still be running with extended lease: %+v", gotRen)
 	}
 }
+
+// A run that ended releases the issue only while its own task still holds the lease: a
+// migration that took the lease for the task carrying the work on keeps it (the hub
+// handles a run's end some time after it read the lease).
+func TestReleaseIssueFromTaskLeavesAnotherTasksLease(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	proj, repo := setupIssueLeaseFixture(t, st, false)
+	tk, err := st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "Moved while its run failed", Status: store.IssueStatusReady})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if _, ok, err := st.ClaimIssue(ctx, tk.ID, "w-small", "task-old", now, 5*time.Minute); err != nil || !ok {
+		t.Fatalf("claim: %v %v", ok, err)
+	}
+	if _, ok, err := st.MoveIssueLease(ctx, tk.ID, "task-old", "w-big", "task-new", store.IssueStatusRunning, now, 5*time.Minute); err != nil || !ok {
+		t.Fatalf("move: %v %v", ok, err)
+	}
+
+	// The old run's end: nothing changes.
+	got, changed, err := st.ReleaseIssueFromTask(ctx, tk.ID, "task-old", store.IssueStatusReady)
+	if err != nil || changed || got.Status != store.IssueStatusRunning || got.Lease == nil || got.Lease.TaskID != "task-new" {
+		t.Fatalf("old run's release: changed=%v status=%s lease=%+v err=%v", changed, got.Status, got.Lease, err)
+	}
+	// The new run's end releases it.
+	got, changed, err = st.ReleaseIssueFromTask(ctx, tk.ID, "task-new", store.IssueStatusReview)
+	if err != nil || !changed || got.Status != store.IssueStatusReview || got.Lease != nil {
+		t.Fatalf("new run's release: changed=%v status=%s lease=%+v err=%v", changed, got.Status, got.Lease, err)
+	}
+	// With no lease left, a run's end still sets the status (a follow-up turn from review).
+	if got, changed, err = st.ReleaseIssueFromTask(ctx, tk.ID, "task-new", store.IssueStatusFailed); err != nil || !changed || got.Status != store.IssueStatusFailed {
+		t.Fatalf("unleased release: changed=%v status=%s err=%v", changed, got.Status, err)
+	}
+	// ReleaseIssue releases whoever holds the lease.
+	if _, _, err := st.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := st.ClaimIssue(ctx, tk.ID, "w-small", "task-3", now, 5*time.Minute); err != nil || !ok {
+		t.Fatalf("claim again: %v %v", ok, err)
+	}
+	if got, changed, err = st.ReleaseIssue(ctx, tk.ID, store.IssueStatusReady); err != nil || !changed || got.Lease != nil {
+		t.Fatalf("unconditional release: changed=%v lease=%+v err=%v", changed, got.Lease, err)
+	}
+}

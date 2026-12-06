@@ -220,6 +220,12 @@ func (s *SQLiteStore) RenewExternalLease(ctx context.Context, sessionID string, 
 // ReleaseIssue clears an issue's lease and optionally transitions it to nextStatus.
 // Returns the updated issue and whether the issue's lease or status changed.
 func (s *SQLiteStore) ReleaseIssue(ctx context.Context, issueID, nextStatus string) (store.Issue, bool, error) {
+	return s.ReleaseIssueFromTask(ctx, issueID, "", nextStatus)
+}
+
+// ReleaseIssueFromTask releases the issue's lease and sets nextStatus unless a task
+// other than taskID holds the lease (see store.Store).
+func (s *SQLiteStore) ReleaseIssueFromTask(ctx context.Context, issueID, taskID, nextStatus string) (store.Issue, bool, error) {
 	nextStatus = strings.ToLower(strings.TrimSpace(nextStatus))
 	if nextStatus != "" && !store.ValidIssueStatus(nextStatus) {
 		return store.Issue{}, false, fmt.Errorf("%w: unknown status %q", store.ErrInvalidWork, nextStatus)
@@ -233,6 +239,10 @@ func (s *SQLiteStore) ReleaseIssue(ctx context.Context, issueID, nextStatus stri
 	cur, err := scanIssue(tx.QueryRowContext(ctx, `SELECT `+issueColumns+` FROM issues WHERE id = ?`, issueID))
 	if err != nil {
 		return store.Issue{}, false, err
+	}
+	if taskID != "" && cur.Lease != nil && cur.Lease.TaskID != "" && cur.Lease.TaskID != taskID {
+		// The lease moved to another task: its run decides the issue's status now.
+		return cur, false, nil
 	}
 	targetStatus := cur.Status
 	if nextStatus != "" {

@@ -1049,7 +1049,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 		switch ev.StopReason {
 		case "cancelled":
 			h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptCanceled, protocol.ErrKindCanceled, nil, 0)
-			if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusCanceled); err == nil && changed {
+			if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusCanceled); err == nil && changed {
 				h.broadcastFleetUpdate("issue", updated)
 				h.checkProjectBoardIdle(ctx, updated.ProjectID)
 			}
@@ -1060,7 +1060,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 		case "error":
 			errCode := 1
 			h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptFailed, "", &errCode, 0)
-			if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusFailed); err == nil && changed {
+			if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusFailed); err == nil && changed {
 				h.broadcastFleetUpdate("issue", updated)
 				h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindAgentError)
 			}
@@ -1123,7 +1123,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 				// Retries exhausted (or repair dispatch failed). The failed row was
 				// recorded above; exitCode is the verify command's exit.
 				if escalateOnBlocker {
-					if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusAwaitingDecision); err == nil && changed {
+					if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusAwaitingDecision); err == nil && changed {
 						h.broadcastFleetUpdate("issue", updated)
 						h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
 						h.kickScheduler()
@@ -1135,7 +1135,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 					}
 					return
 				}
-				if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusFailed); err == nil && changed {
+				if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusFailed); err == nil && changed {
 					h.broadcastFleetUpdate("issue", updated)
 					h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindVerify)
 					h.kickScheduler()
@@ -1162,7 +1162,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 		if ev.Error != nil && ev.Error.Kind == protocol.ErrKindConflict {
 			errCode := 1
 			h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptAwaitingDecision, protocol.ErrKindConflict, &errCode, 0)
-			if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusAwaitingDecision); err == nil && changed {
+			if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusAwaitingDecision); err == nil && changed {
 				h.broadcastFleetUpdate("issue", updated)
 				h.pulseIssueTransition(ctx, updated, task, mergedDig, protocol.ErrKindConflict)
 				h.kickScheduler()
@@ -1201,7 +1201,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 		if next == store.IssueStatusFailed && pulseKind != protocol.ErrKindAgentError {
 			pulseKind = protocol.ErrKindAgentError
 		}
-		if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, next); err == nil && changed {
+		if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, next); err == nil && changed {
 			h.broadcastFleetUpdate("issue", updated)
 			if next != store.IssueStatusReady {
 				h.pulseIssueTransition(ctx, updated, task, mergedDig, pulseKind)
@@ -1397,7 +1397,7 @@ func (h *Hub) completeIssueRun(ctx context.Context, tk store.Issue, cs store.Cha
 	}
 	okCode := 0
 	h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, okStatus, "", &okCode, 0)
-	if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusReview); err == nil && changed {
+	if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusReview); err == nil && changed {
 		h.broadcastFleetUpdate("issue", updated)
 		h.pulseIssueTransition(ctx, updated, task, mergedDig, "")
 		h.kickScheduler()

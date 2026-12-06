@@ -178,7 +178,7 @@ func (h *Hub) handleIssueShed(ctx context.Context, tk store.Issue, cs store.Chat
 	} else {
 		summary += fmt.Sprintf(" Shed %d times: it may need more memory than these machines have.", sheds)
 	}
-	if updated, changed, err := h.store.ReleaseIssue(ctx, tk.ID, next); err == nil && changed {
+	if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, next); err == nil && changed {
 		h.broadcastFleetUpdate("issue", updated)
 		if next == store.IssueStatusAwaitingDecision {
 			h.pulseIssueTransition(ctx, updated, task, dig, protocol.ErrKindMemoryPressureShed)
