@@ -462,6 +462,9 @@ func (s *Server) startWorker(ctx context.Context, w store.Worker) error {
 		}
 		if err != nil {
 			s.logger.Warn("starting syred failed", "worker_id", w.ID, "launch", w.Launch, "err", err)
+			// The start is over before its failure shows: Start pressed the moment it
+			// fails starts again instead of finding this start still in flight.
+			s.launch.end(w.ID)
 			s.setLaunchState(hctx, waitID, store.LaunchStateFailed, err.Error())
 			return
 		}
@@ -496,6 +499,7 @@ func (s *Server) awaitConnect(ctx context.Context, workerID, deferred string, fa
 		}
 		if failed != nil {
 			if f, ok := failed(); ok {
+				s.launch.end(workerID) // over before the failure shows (startWorker)
 				s.setLaunchState(ctx, workerID, store.LaunchStateFailed, f.Message("syred"))
 				return
 			}
@@ -508,6 +512,7 @@ func (s *Server) awaitConnect(ctx context.Context, workerID, deferred string, fa
 			if msg == "" {
 				msg = fmt.Sprintf("syred was started but has not connected within %s; check `syred status` and its logs on that machine", s.launch.connectTimeout)
 			}
+			s.launch.end(workerID) // over before the failure shows (startWorker)
 			s.setLaunchState(ctx, workerID, store.LaunchStateFailed, msg)
 			return
 		case <-tick.C:
