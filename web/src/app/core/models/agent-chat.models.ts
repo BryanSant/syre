@@ -188,7 +188,8 @@ export interface AgentRateLimit {
   observed_at?: string;
 }
 
-export type AgentErrorKind =
+/** What kind of failure it was (ErrorKind in Go): a chat error's kind, an attempt's failure category. */
+export type ErrorKind =
   | 'auth'
   | 'usage_limit'
   | 'rate_limit'
@@ -197,10 +198,22 @@ export type AgentErrorKind =
   | 'model'
   | 'timeout'
   | 'protocol'
-  | 'other';
+  | 'other'
+  | 'oom'
+  | 'disk_full'
+  | 'missing_tool'
+  | 'verify'
+  | 'agent_error'
+  | 'canceled'
+  | 'lost'
+  | 'conflict'
+  | 'stalled'
+  | 'memory_pressure_shed'
+  | 'host_memory_full'
+  | 'migration';
 
 export interface AgentChatError {
-  kind: AgentErrorKind | (string & {});
+  kind: ErrorKind;
   message: string;
   exit_code?: number;
   stderr?: string;

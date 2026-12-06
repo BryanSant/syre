@@ -605,42 +605,48 @@ type AgentRateLimit struct {
 	ObservedAt *time.Time `json:"observed_at,omitzero"`
 }
 
-// Error kinds (AgentChatError.Kind and RunDigest.Failure.Category).
+// ErrorKind classifies a failure: AgentChatError.Kind and RunDigest.Failure.Category
+// (the attempt's failure category).
+type ErrorKind string
+
 const (
-	ErrKindAuth        = "auth"        // not logged in / token expired: re-login needed
-	ErrKindUsageLimit  = "usage_limit" // subscription window exhausted: wait until ResetsAt
-	ErrKindRateLimit   = "rate_limit"  // transient throttling: retry shortly
-	ErrKindExit        = "exit"        // engine process exited unexpectedly (ExitCode, Stderr)
-	ErrKindNotFound    = "not_installed"
-	ErrKindModel       = "model"   // unknown/unavailable model
-	ErrKindTimeout     = "timeout" // a command or request timed out
-	ErrKindProtocol    = "protocol"
-	ErrKindOther       = "other"
-	ErrKindOOM         = "oom"          // out of memory (SIGKILL/137, Windows job memory)
-	ErrKindDiskFull    = "disk_full"    // ENOSPC / out of disk space
-	ErrKindMissingTool = "missing_tool" // command not found / exit 127
-	ErrKindVerify      = "verify"       // verification command failed (reserved)
-	ErrKindAgentError  = "agent_error"  // generic agent/task failure
-	ErrKindCanceled    = "canceled"     // task was canceled
-	ErrKindLost        = "lost"         // worker disappeared; the attempt was requeued or failed
-	ErrKindConflict    = "conflict"     // git merge conflict while stacking blocker branches
+	ErrKindAuth        ErrorKind = "auth"        // not logged in / token expired: re-login needed
+	ErrKindUsageLimit  ErrorKind = "usage_limit" // subscription window exhausted: wait until ResetsAt
+	ErrKindRateLimit   ErrorKind = "rate_limit"  // transient throttling: retry shortly
+	ErrKindExit        ErrorKind = "exit"        // engine process exited unexpectedly (ExitCode, Stderr)
+	ErrKindNotFound    ErrorKind = "not_installed"
+	ErrKindModel       ErrorKind = "model"   // unknown/unavailable model
+	ErrKindTimeout     ErrorKind = "timeout" // a command or request timed out
+	ErrKindProtocol    ErrorKind = "protocol"
+	ErrKindOther       ErrorKind = "other"
+	ErrKindOOM         ErrorKind = "oom"          // out of memory (SIGKILL/137, Windows job memory)
+	ErrKindDiskFull    ErrorKind = "disk_full"    // ENOSPC / out of disk space
+	ErrKindMissingTool ErrorKind = "missing_tool" // command not found / exit 127
+	ErrKindVerify      ErrorKind = "verify"       // verification command failed (reserved)
+	ErrKindAgentError  ErrorKind = "agent_error"  // generic agent/task failure
+	ErrKindCanceled    ErrorKind = "canceled"     // task was canceled
+	ErrKindLost        ErrorKind = "lost"         // worker disappeared; the attempt was requeued or failed
+	ErrKindConflict    ErrorKind = "conflict"     // git merge conflict while stacking blocker branches
 	// ErrKindStalled: the hub ended the attempt because the session made no progress
 	// through the whole stall ladder (docs/design/stall-handling.md).
-	ErrKindStalled = "stalled"
+	ErrKindStalled ErrorKind = "stalled"
 	// ErrKindMemoryPressureShed: the machine's guardrails shed the session to keep the
 	// host alive (docs/design/guardrails.md). Not a failure of the work: the hub
 	// requeues it without spending a retry. Distinct from oom, which is the job itself
 	// running out of memory.
-	ErrKindMemoryPressureShed = "memory_pressure_shed"
+	ErrKindMemoryPressureShed ErrorKind = "memory_pressure_shed"
+	// ErrKindMigration is the category of an attempt whose migration to another machine
+	// failed (migrate.go).
+	ErrKindMigration ErrorKind = "migration"
 	// FailureHostMemoryFull is the attempt category for a shed whose session held
 	// little of the memory in use (ShedEvidence.Bystander): the machine was full for
 	// other reasons. Requeued like any shed, but not counted toward escalation.
-	FailureHostMemoryFull = "host_memory_full"
+	FailureHostMemoryFull ErrorKind = "host_memory_full"
 )
 
 // AgentChatError explains why a turn or session failed, with what the user can do.
 type AgentChatError struct {
-	Kind     string     `json:"kind"`
+	Kind     ErrorKind  `json:"kind"`
 	Message  string     `json:"message"`
 	ExitCode *int       `json:"exit_code,omitzero"`
 	Stderr   string     `json:"stderr,omitempty"`   // tail, secrets redacted

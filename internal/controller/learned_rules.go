@@ -39,12 +39,17 @@ const learnedFrom = "the hub (learned from a migration)"
 
 // learnableFailure reports whether category is a classified failure a machine
 // change can fix, and whether it points at RAM.
-func learnableFailure(category string) (ok, ram bool) {
+func learnableFailure(category protocol.ErrorKind) (ok, ram bool) {
 	switch category {
 	case protocol.ErrKindOOM, protocol.ErrKindMemoryPressureShed:
 		return true, true
 	case protocol.ErrKindDiskFull, protocol.ErrKindTimeout, protocol.ErrKindMissingTool:
 		return true, false
+	case protocol.ErrKindAuth, protocol.ErrKindUsageLimit, protocol.ErrKindRateLimit, protocol.ErrKindExit,
+		protocol.ErrKindNotFound, protocol.ErrKindModel, protocol.ErrKindProtocol, protocol.ErrKindOther,
+		protocol.ErrKindVerify, protocol.ErrKindAgentError, protocol.ErrKindCanceled, protocol.ErrKindLost,
+		protocol.ErrKindConflict, protocol.ErrKindStalled, protocol.ErrKindMigration,
+		protocol.FailureHostMemoryFull:
 	}
 	return false, false
 }
@@ -104,7 +109,7 @@ func (h *Hub) migrationOrigin(ctx context.Context, a store.Attempt) (store.Attem
 
 // learnedTarget is the rule target for a failure of category that moved from source
 // (class sc) to target (class tc).
-func learnedTarget(category, target, sc, tc string) (kind, value string) {
+func learnedTarget(category protocol.ErrorKind, target, sc, tc string) (kind, value string) {
 	if _, ram := learnableFailure(category); ram {
 		ts, ss := strings.Split(tc, "/"), strings.Split(sc, "/")
 		if len(ts) >= 3 {

@@ -50,17 +50,17 @@ type pulseState struct {
 
 // pulseTriggerMeta is stored in FleetEvent.MetaJSON for EventKindPulse rows.
 type pulseTriggerMeta struct {
-	Kind          string   `json:"kind"`
-	ProjectID     string   `json:"project_id,omitempty"`
-	ProjectName   string   `json:"project_name,omitempty"`
-	IssueID       string   `json:"issue_id,omitempty"`
-	IssueSID      string   `json:"issue_sid,omitempty"`
-	UnblockedSIDs []string `json:"unblocked_sids,omitempty"`
-	Followups     int      `json:"followups,omitzero"`
-	Category      string   `json:"category,omitempty"`
-	Summary       string   `json:"summary,omitempty"`
-	ProjectLevel  bool     `json:"project_level,omitzero"`
-	Autopilot     bool     `json:"autopilot,omitzero"`
+	Kind          string             `json:"kind"`
+	ProjectID     string             `json:"project_id,omitempty"`
+	ProjectName   string             `json:"project_name,omitempty"`
+	IssueID       string             `json:"issue_id,omitempty"`
+	IssueSID      string             `json:"issue_sid,omitempty"`
+	UnblockedSIDs []string           `json:"unblocked_sids,omitempty"`
+	Followups     int                `json:"followups,omitzero"`
+	Category      protocol.ErrorKind `json:"category,omitempty"`
+	Summary       string             `json:"summary,omitempty"`
+	ProjectLevel  bool               `json:"project_level,omitzero"`
+	Autopilot     bool               `json:"autopilot,omitzero"`
 }
 
 func (h *Hub) pulseClock() time.Time {
@@ -205,7 +205,7 @@ func metaToProtocolTrigger(m pulseTriggerMeta) protocol.PulseTrigger {
 // pulseIssueTransition records a pulse trigger when an issue transitions to an actionable
 // state (review, failed, awaiting_decision) or has followups in its digest, and checks whether the
 // project's autopilot board went idle.
-func (h *Hub) pulseIssueTransition(ctx context.Context, tk store.Issue, task *store.Task, dig *protocol.RunDigest, fallbackCategory string) {
+func (h *Hub) pulseIssueTransition(ctx context.Context, tk store.Issue, task *store.Task, dig *protocol.RunDigest, fallbackCategory protocol.ErrorKind) {
 	if h == nil || h.store == nil {
 		return
 	}
@@ -239,7 +239,7 @@ func (h *Hub) pulseIssueTransition(ctx context.Context, tk store.Issue, task *st
 	}
 
 	var kind string
-	var category string
+	var category protocol.ErrorKind
 	var summary string
 	var unblocked []string
 	switch tk.Status {
@@ -248,20 +248,20 @@ func (h *Hub) pulseIssueTransition(ctx context.Context, tk store.Issue, task *st
 		unblocked = h.unblockedIssueSIDs(ctx, tk.ID, proj)
 	case store.IssueStatusFailed:
 		kind = protocol.PulseTriggerFailed
-		if dig != nil && dig.Failure != nil && strings.TrimSpace(dig.Failure.Category) != "" {
-			category = strings.TrimSpace(dig.Failure.Category)
+		if dig != nil && dig.Failure != nil && dig.Failure.Category != "" {
+			category = dig.Failure.Category
 		} else {
-			category = strings.TrimSpace(fallbackCategory)
+			category = fallbackCategory
 		}
 	case store.IssueStatusAwaitingDecision:
 		kind = protocol.PulseTriggerAwaitingDecision
 		if dig != nil && dig.Question != nil && strings.TrimSpace(dig.Question.Text) != "" {
 			summary = protocol.FormatPulseAwaitingDecisionExcerpt(dig.Question.Text)
 		}
-		if dig != nil && dig.Failure != nil && strings.TrimSpace(dig.Failure.Category) != "" {
-			category = strings.TrimSpace(dig.Failure.Category)
+		if dig != nil && dig.Failure != nil && dig.Failure.Category != "" {
+			category = dig.Failure.Category
 		} else {
-			category = strings.TrimSpace(fallbackCategory)
+			category = fallbackCategory
 		}
 	default:
 		if followups > 0 {
@@ -392,7 +392,8 @@ func (h *Hub) finishOrchestratorIssueTask(ctx context.Context, t store.Task) boo
 			dig = &d
 		}
 	}
-	nextStatus, pulseKind := store.IssueStatusReview, ""
+	nextStatus := store.IssueStatusReview
+	var pulseKind protocol.ErrorKind
 	if t.Status == protocol.TaskStatusFailed {
 		nextStatus, pulseKind = store.IssueStatusFailed, protocol.ErrKindAgentError
 	}

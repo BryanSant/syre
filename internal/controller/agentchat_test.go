@@ -888,7 +888,7 @@ func TestValidClientTurnID(t *testing.T) {
 // handling does, docs/design/stall-handling.md), so a timeout is a real failure.
 func TestEveryChatErrorFailsTheChat(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []string{protocol.ErrKindTimeout, protocol.ErrKindExit, protocol.ErrKindStalled} {
+	for _, kind := range []protocol.ErrorKind{protocol.ErrKindTimeout, protocol.ErrKindExit, protocol.ErrKindStalled} {
 		cs := store.ChatSession{Status: protocol.ChatStatusWorking}
 		applyEventToSession(&cs, protocol.AgentChatEvent{Kind: protocol.EventError, Error: &protocol.AgentChatError{Kind: kind}})
 		if cs.Status != protocol.ChatStatusFailed {

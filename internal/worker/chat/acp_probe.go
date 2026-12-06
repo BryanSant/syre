@@ -146,7 +146,12 @@ func (e *acpEngine) probe(ctx context.Context, acct Account) protocol.AgentAccou
 		case protocol.ErrKindNotFound:
 			out.Auth = protocol.AgentAuthStatus{State: protocol.AuthUnknown, Detail: ce.Message}
 			out.ChatSupported = false
-		default:
+		case protocol.ErrKindUsageLimit, protocol.ErrKindRateLimit, protocol.ErrKindExit, protocol.ErrKindModel,
+			protocol.ErrKindTimeout, protocol.ErrKindProtocol, protocol.ErrKindOther, protocol.ErrKindOOM,
+			protocol.ErrKindDiskFull, protocol.ErrKindMissingTool, protocol.ErrKindVerify,
+			protocol.ErrKindAgentError, protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict,
+			protocol.ErrKindStalled, protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration,
+			protocol.FailureHostMemoryFull, "":
 			out.Auth = protocol.AgentAuthStatus{State: protocol.AuthUnknown, Detail: ce.Message}
 		}
 		if len(e.ad.FallbackModels) > 0 {

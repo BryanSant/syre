@@ -238,7 +238,7 @@ func TestIssueHeartbeatRenewalAndStatusTransitions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.RecoveryPolicy = &store.RecoveryPolicy{Ladders: map[string][]store.RecoveryStep{
+	p.RecoveryPolicy = &store.RecoveryPolicy{Ladders: map[protocol.ErrorKind][]store.RecoveryStep{
 		protocol.ErrKindAgentError: {{Action: store.RecoveryActionGiveUp}},
 	}}
 	if err := th.st.UpdateProject(ctx, p); err != nil {

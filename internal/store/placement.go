@@ -1,6 +1,10 @@
 package store
 
-import "time"
+import (
+	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
+)
 
 // Placement rule scopes, effects, targets and provenances (SYR-880CP).
 const (
@@ -48,15 +52,15 @@ func (r PlacementRule) Active(now time.Time) bool {
 // failure on the source machine, was migrated, and succeeded on the target. Summary
 // says it in one line.
 type LearnedEvidence struct {
-	Summary            string `json:"summary"`
-	WorkKey            string `json:"work_key"`
-	FailureCategory    string `json:"failure_category"`
-	FailedAttemptID    string `json:"failed_attempt_id"`
-	SucceededAttemptID string `json:"succeeded_attempt_id"`
-	SourceMachine      string `json:"source_machine"`
-	SourceClass        string `json:"source_class,omitempty"`
-	TargetMachine      string `json:"target_machine"`
-	TargetClass        string `json:"target_class,omitempty"`
+	Summary            string             `json:"summary"`
+	WorkKey            string             `json:"work_key"`
+	FailureCategory    protocol.ErrorKind `json:"failure_category"`
+	FailedAttemptID    string             `json:"failed_attempt_id"`
+	SucceededAttemptID string             `json:"succeeded_attempt_id"`
+	SourceMachine      string             `json:"source_machine"`
+	SourceClass        string             `json:"source_class,omitempty"`
+	TargetMachine      string             `json:"target_machine"`
+	TargetClass        string             `json:"target_class,omitempty"`
 	// ReviewBy is when the rule lapses unless it is learned again (its ExpiresAt).
 	ReviewBy time.Time `json:"review_by,omitzero"`
 }

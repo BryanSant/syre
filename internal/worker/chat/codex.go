@@ -1585,11 +1585,17 @@ func (s *codexSession) turnError(te codexTurnError) *protocol.AgentChatError {
 			m += " until " + cerr.ResetsAt.UTC().Format("2006-01-02 15:04 MST")
 		}
 		cerr.Message = m + " (" + msg + ")"
+	case protocol.ErrKindRateLimit, protocol.ErrKindExit, protocol.ErrKindNotFound, protocol.ErrKindModel,
+		protocol.ErrKindTimeout, protocol.ErrKindProtocol, protocol.ErrKindOther, protocol.ErrKindOOM,
+		protocol.ErrKindDiskFull, protocol.ErrKindMissingTool, protocol.ErrKindVerify,
+		protocol.ErrKindAgentError, protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict,
+		protocol.ErrKindStalled, protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration,
+		protocol.FailureHostMemoryFull:
 	}
 	return cerr
 }
 
-func codexClassifyText(text string) (string, bool) {
+func codexClassifyText(text string) (protocol.ErrorKind, bool) {
 	if k := digest.ClassifyText(text); k != "" {
 		return k, k == protocol.ErrKindRateLimit
 	}

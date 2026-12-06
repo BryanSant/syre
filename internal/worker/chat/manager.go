@@ -1616,7 +1616,7 @@ func (m *Manager) emitDetached(chatID, turnID string, ev protocol.AgentChatEvent
 	m.emitDetachedTurn(c, turnID, ev)
 }
 
-func errEvent(kind, msg string, retryable bool) protocol.AgentChatEvent {
+func errEvent(kind protocol.ErrorKind, msg string, retryable bool) protocol.AgentChatEvent {
 	return protocol.AgentChatEvent{
 		Kind:  protocol.EventError,
 		Error: &protocol.AgentChatError{Kind: kind, Message: msg, Retryable: retryable},

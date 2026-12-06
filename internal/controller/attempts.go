@@ -61,7 +61,7 @@ func (h *Hub) abandonAttempt(ctx context.Context, issueID, taskID string, n int)
 
 // finishIssueAttempt writes the outcome of one issue-chat attempt.
 // attemptN 0 uses the digest's attempt, or the issue's current attempt.
-func (h *Hub) finishIssueAttempt(ctx context.Context, tk store.Issue, cs store.ChatSession, task *store.Task, dig *protocol.RunDigest, status, category string, exitCode *int, attemptN int) {
+func (h *Hub) finishIssueAttempt(ctx context.Context, tk store.Issue, cs store.ChatSession, task *store.Task, dig *protocol.RunDigest, status string, category protocol.ErrorKind, exitCode *int, attemptN int) {
 	if task == nil || task.ID == "" {
 		return
 	}
@@ -234,10 +234,11 @@ func (h *Hub) recordAdHocAttempt(ctx context.Context, task store.Task, workerID 
 
 // adHocAttemptOutcome is the attempt status and failure category of a run that
 // ended with taskStatus and dig.
-func adHocAttemptOutcome(dig protocol.RunDigest, taskStatus string) (string, string) {
+func adHocAttemptOutcome(dig protocol.RunDigest, taskStatus string) (string, protocol.ErrorKind) {
 	status := dig.Status
 	switch status {
-	case store.AttemptReview, store.AttemptAwaitingDecision, store.AttemptFailed, store.AttemptCompleted, store.AttemptCanceled:
+	case store.AttemptReview, store.AttemptAwaitingDecision, store.AttemptFailed, store.AttemptCompleted,
+		store.AttemptCanceled:
 	default:
 		switch taskStatus {
 		case protocol.TaskStatusCanceled:
@@ -248,7 +249,7 @@ func adHocAttemptOutcome(dig protocol.RunDigest, taskStatus string) (string, str
 			status = store.AttemptCompleted
 		}
 	}
-	cat := ""
+	var cat protocol.ErrorKind
 	if dig.Failure != nil {
 		cat = dig.Failure.Category
 	}
@@ -540,10 +541,10 @@ func attemptStatusLabel(a store.Attempt) string {
 		return "-"
 	}
 	if a.FailureCategory == protocol.ErrKindMemoryPressureShed || a.FailureCategory == protocol.FailureHostMemoryFull {
-		return "requeued/" + a.FailureCategory
+		return "requeued/" + string(a.FailureCategory)
 	}
 	if a.FailureCategory != "" {
-		return a.Status + "/" + a.FailureCategory
+		return a.Status + "/" + string(a.FailureCategory)
 	}
 	return a.Status
 }

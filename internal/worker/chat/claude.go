@@ -1678,6 +1678,12 @@ func (s *claudeSession) resultError(l *claudeLine, lastText string, rejected *pr
 		if detail != "" {
 			cerr.Message += " (claude: " + detail + ")"
 		}
+	case protocol.ErrKindRateLimit, protocol.ErrKindExit, protocol.ErrKindNotFound, protocol.ErrKindModel,
+		protocol.ErrKindTimeout, protocol.ErrKindProtocol, protocol.ErrKindOther, protocol.ErrKindOOM,
+		protocol.ErrKindDiskFull, protocol.ErrKindMissingTool, protocol.ErrKindVerify,
+		protocol.ErrKindAgentError, protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict,
+		protocol.ErrKindStalled, protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration,
+		protocol.FailureHostMemoryFull:
 	}
 	return cerr
 }
@@ -1992,6 +1998,11 @@ func (s *claudeSession) handleExit(gen, code int, stderr string) {
 		if rejected != nil {
 			cerr.Window, cerr.ResetsAt = rejected.Window, rejected.ResetsAt
 		}
+	case protocol.ErrKindRateLimit, protocol.ErrKindExit, protocol.ErrKindNotFound, protocol.ErrKindModel,
+		protocol.ErrKindTimeout, protocol.ErrKindProtocol, protocol.ErrKindOOM, protocol.ErrKindDiskFull,
+		protocol.ErrKindMissingTool, protocol.ErrKindVerify, protocol.ErrKindAgentError,
+		protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict, protocol.ErrKindStalled,
+		protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration, protocol.FailureHostMemoryFull:
 	}
 	s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: t.id, Error: cerr})
 }
@@ -1999,7 +2010,7 @@ func (s *claudeSession) handleExit(gen, code int, stderr string) {
 // --- Classification ---------------------------------------------------------------------
 
 // claudeClassify maps error text (and an HTTP status when known) to an error kind.
-func claudeClassify(text string, status int) (kind string, retryable bool) {
+func claudeClassify(text string, status int) (kind protocol.ErrorKind, retryable bool) {
 	if status == 401 || status == 403 {
 		return protocol.ErrKindAuth, false
 	}

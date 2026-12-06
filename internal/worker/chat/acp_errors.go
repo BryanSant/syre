@@ -25,7 +25,7 @@ var (
 
 // classifyText decides an error kind from free text ("" = no match).
 // Delegates to the shared classifier in internal/worker/digest.
-func classifyText(s string) string {
+func classifyText(s string) protocol.ErrorKind {
 	return digest.ClassifyText(s)
 }
 
@@ -208,6 +208,11 @@ func (ec errContext) classify(err error) *protocol.AgentChatError {
 		out.Retryable = false
 	case protocol.ErrKindRateLimit:
 		out.Retryable = true
+	case protocol.ErrKindExit, protocol.ErrKindNotFound, protocol.ErrKindModel, protocol.ErrKindTimeout,
+		protocol.ErrKindProtocol, protocol.ErrKindOther, protocol.ErrKindOOM, protocol.ErrKindDiskFull,
+		protocol.ErrKindMissingTool, protocol.ErrKindVerify, protocol.ErrKindAgentError,
+		protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict, protocol.ErrKindStalled,
+		protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration, protocol.FailureHostMemoryFull:
 	}
 	if out.Kind == protocol.ErrKindExit || stderr != "" && out.Kind != protocol.ErrKindNotFound {
 		out.Stderr = stderr

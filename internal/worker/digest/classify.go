@@ -28,7 +28,7 @@ const (
 
 // ClassifyText decides an error kind from free text ("" = no match).
 // Shared by chat engines (claude, codex, ACP) and task failure classification.
-func ClassifyText(s string) string {
+func ClassifyText(s string) protocol.ErrorKind {
 	switch {
 	case s == "":
 		return ""
@@ -56,7 +56,7 @@ type FailureClassInput struct {
 }
 
 // ClassifyTaskFailure maps a failed/canceled task's signals to a canonical failure category.
-func ClassifyTaskFailure(in FailureClassInput) string {
+func ClassifyTaskFailure(in FailureClassInput) protocol.ErrorKind {
 	if in.Lost {
 		return protocol.ErrKindLost
 	}
@@ -89,6 +89,11 @@ func ClassifyTaskFailure(in FailureClassInput) string {
 		switch kind {
 		case protocol.ErrKindAuth, protocol.ErrKindUsageLimit, protocol.ErrKindRateLimit:
 			return kind
+		case protocol.ErrKindExit, protocol.ErrKindNotFound, protocol.ErrKindModel, protocol.ErrKindTimeout,
+			protocol.ErrKindProtocol, protocol.ErrKindOther, protocol.ErrKindOOM, protocol.ErrKindDiskFull,
+			protocol.ErrKindMissingTool, protocol.ErrKindVerify, protocol.ErrKindAgentError,
+			protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict, protocol.ErrKindStalled,
+			protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration, protocol.FailureHostMemoryFull:
 		}
 	}
 	if strings.Contains(strings.ToLower(text), "signal: killed") {

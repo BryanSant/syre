@@ -27,7 +27,7 @@ type Input struct {
 	Canceled        bool
 	OOM             bool
 	WaitErr         error
-	FailureCategory string                          // optional explicit failure category (e.g. from AgentChatError.Kind)
+	FailureCategory protocol.ErrorKind              // optional explicit failure category (e.g. from AgentChatError.Kind)
 	Summary         string                          // from drv.ExtractSummary or agent final message
 	FinalMessage    string                          // optional agent final message for interface extraction
 	Question        string                          // worker's question text when waiting_input / awaiting_decision
@@ -81,7 +81,7 @@ func Build(in Input) protocol.RunDigest {
 				classText = in.Summary
 			}
 		}
-		cat := strings.TrimSpace(in.FailureCategory)
+		cat := in.FailureCategory
 		if cat == "" {
 			cat = ClassifyTaskFailure(FailureClassInput{
 				ExitCode: in.ExitCode,

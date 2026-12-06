@@ -255,7 +255,7 @@ func (e *acpEngine) Open(ctx context.Context, acct Account, opts protocol.AgentC
 
 type acpOpenError struct{ chatErr *protocol.AgentChatError }
 
-func (e *acpOpenError) Error() string { return e.chatErr.Kind + ": " + e.chatErr.Message }
+func (e *acpOpenError) Error() string { return string(e.chatErr.Kind) + ": " + e.chatErr.Message }
 
 func (s *acpSession) ecFor(conn *acpConn, phase string) errContext {
 	ec := errContext{ad: s.ad, acct: s.acct, phase: phase}

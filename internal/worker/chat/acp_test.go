@@ -334,8 +334,9 @@ func TestACPUnexpectedExitDuringTurn(t *testing.T) {
 
 func TestACPTurnErrorsClassified(t *testing.T) {
 	cases := []struct {
-		scenario, kind string
-		check          func(*testing.T, *protocol.AgentChatError)
+		scenario string
+		kind     protocol.ErrorKind
+		check    func(*testing.T, *protocol.AgentChatError)
 	}{
 		{"exit0_auth", protocol.ErrKindAuth, nil},
 		{"usage", protocol.ErrKindUsageLimit, func(t *testing.T, e *protocol.AgentChatError) {

@@ -80,7 +80,7 @@ func kind(k protocol.ChatEventKind) func(protocol.AgentChatEvent) bool {
 	return func(e protocol.AgentChatEvent) bool { return e.Kind == k }
 }
 
-func errKind(k string) func(protocol.AgentChatEvent) bool {
+func errKind(k protocol.ErrorKind) func(protocol.AgentChatEvent) bool {
 	return func(e protocol.AgentChatEvent) bool {
 		return e.Kind == protocol.EventError && e.Error != nil && e.Error.Kind == k
 	}

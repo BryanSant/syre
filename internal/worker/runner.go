@@ -853,7 +853,7 @@ func (r *Runner) superviseTask(ctx context.Context, rt *runningTask, drv drivers
 	if timedOut {
 		summary = "task timed out; " + summary
 	}
-	failureCat := ""
+	var failureCat protocol.ErrorKind
 	if usage.Shed != nil && !wasCanceled {
 		summary = chat.ShedMessage(*usage.Shed)
 		failureCat = protocol.ErrKindMemoryPressureShed

@@ -293,7 +293,7 @@ func TestShedCooldownsSurviveRestart(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	n := 0
-	add := func(worker, status, category string, ago time.Duration) {
+	add := func(worker, status string, category protocol.ErrorKind, ago time.Duration) {
 		t.Helper()
 		n++
 		taskID := fmt.Sprintf("task-%d", n)

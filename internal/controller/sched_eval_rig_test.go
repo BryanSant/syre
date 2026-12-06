@@ -248,12 +248,12 @@ func (f *evalFleet) playRun(m *evalMachine, taskID, agent, account, prompt strin
 	}
 	if mm := needMBRe.FindStringSubmatch(prompt); mm != nil {
 		if need, _ := strconv.ParseUint(mm[1], 10, 64); need > prof.RAMMB {
-			outcome = protocol.ErrKindOOM
+			outcome = string(protocol.ErrKindOOM)
 		}
 	}
 	if mm := needToolRe.FindStringSubmatch(prompt); outcome == "completed" && mm != nil {
 		if _, ok := prof.Tools[mm[1]]; !ok {
-			outcome = protocol.ErrKindMissingTool
+			outcome = string(protocol.ErrKindMissingTool)
 		}
 	}
 	exhausted := false
@@ -261,7 +261,7 @@ func (f *evalFleet) playRun(m *evalMachine, taskID, agent, account, prompt strin
 		a := &m.p.Accounts[idx]
 		switch {
 		case a.RunsLeft == 0:
-			outcome, exhausted = protocol.ErrKindUsageLimit, true
+			outcome, exhausted = string(protocol.ErrKindUsageLimit), true
 			resets := time.Now().Add(3 * time.Hour).UTC()
 			a.Usage = []protocol.AgentRateLimit{{Window: "five_hour", UsedPercent: 100, State: "exhausted", ResetsAt: &resets}}
 		case a.RunsLeft > 0:
@@ -288,7 +288,7 @@ func (f *evalFleet) runChat(m *evalMachine, o protocol.AgentChatOpen, p protocol
 	outcome, _ := f.playRun(m, taskID, o.Agent, o.AccountID, p.Text)
 	if outcome != "completed" {
 		m.fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: o.ChatID, Seq: 1, TurnID: p.TurnID, Kind: protocol.EventError,
-			Error: &protocol.AgentChatError{Kind: outcome, Message: "failed: " + outcome}})
+			Error: &protocol.AgentChatError{Kind: protocol.ErrorKind(outcome), Message: "failed: " + outcome}})
 		return
 	}
 	m.mu.Lock()
@@ -311,7 +311,7 @@ func (f *evalFleet) run(m *evalMachine, p protocol.TaskStartPayload) {
 		code = 1
 		status = protocol.TaskStatusFailed
 		dig.Status, dig.Summary = store.AttemptFailed, "failed: "+outcome
-		dig.Failure = &protocol.DigestFailure{Category: outcome}
+		dig.Failure = &protocol.DigestFailure{Category: protocol.ErrorKind(outcome)}
 	}
 	m.fw.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: p.TaskID, Status: status, ExitCode: &code, Summary: dig.Summary, Digest: dig})
 }

@@ -1210,7 +1210,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 		}
 		// What failed decides what happens next (SYR-DNFEV): the classifier's category
 		// when the digest has one, else the error's kind.
-		category := ""
+		var category protocol.ErrorKind
 		if mergedDig != nil && mergedDig.Failure != nil {
 			category = mergedDig.Failure.Category
 		}
@@ -1402,7 +1402,7 @@ func (h *Hub) breakIssueLease(ctx context.Context, issueID, nextStatus, auditAct
 // broadcasts it, raises the issue's pulse trigger and wakes the scheduler. It is how a
 // run that isn't (or is no longer) leased moves its issue: a follow-up turn from
 // review, and a direct session ending (direct_issue.go).
-func (h *Hub) setUnleasedIssueStatus(ctx context.Context, tk store.Issue, status string, task *store.Task, dig *protocol.RunDigest, pulseKind string) (store.Issue, bool) {
+func (h *Hub) setUnleasedIssueStatus(ctx context.Context, tk store.Issue, status string, task *store.Task, dig *protocol.RunDigest, pulseKind protocol.ErrorKind) (store.Issue, bool) {
 	tk.Status = status
 	updated, err := h.store.UpdateIssue(ctx, tk)
 	if err != nil {

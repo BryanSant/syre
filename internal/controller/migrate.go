@@ -65,8 +65,8 @@ type MigrateRequest struct {
 	// last run's). Given for a task that is still running, it is recorded on the
 	// attempt the stop closes (as failed with that category), so a migration that then
 	// succeeds teaches a placement rule (learned_rules.go).
-	Reason          string `json:"reason,omitempty"`
-	FailureCategory string `json:"failure_category,omitempty"`
+	Reason          string             `json:"reason,omitempty"`
+	FailureCategory protocol.ErrorKind `json:"failure_category,omitempty"`
 	// Paths and DirectTarget are passed to the transfer channel (MoveRequest).
 	Paths        []string `json:"paths,omitempty"`
 	DirectTarget string   `json:"direct_target,omitempty"`
@@ -329,7 +329,7 @@ type migration struct {
 	n                int           // this attempt's number
 	res              *MigrateResult
 	reason           string
-	category         string
+	category         protocol.ErrorKind
 	repos            []*migrateRepo
 	// stopped: this migration stopped a live session on A.
 	stopped bool
@@ -764,7 +764,7 @@ func (m *migration) closeChatAttempt(ctx context.Context) {
 		a := store.Attempt{IssueID: m.issue.ID, TaskID: m.task.ID, Attempt: r.Attempt, EndedAt: &now,
 			Status: store.AttemptCanceled, FailureCategory: protocol.ErrKindCanceled,
 			Detail: oneLine("Stopped to migrate to "+m.toName, 500)}
-		if cat := strings.TrimSpace(m.req.FailureCategory); cat != "" {
+		if cat := m.req.FailureCategory; cat != "" {
 			a.Status, a.FailureCategory = store.AttemptFailed, cat
 		}
 		if _, err := h.store.UpsertAttempt(ctx, a); err != nil {
@@ -780,7 +780,7 @@ func (m *migration) closeChatAttempt(ctx context.Context) {
 // (learned_rules.go) sees the failure the migration moved away from. An issue chat's
 // attempt is closed with it already (closeChatAttempt).
 func (m *migration) recordStopCategory(ctx context.Context) {
-	cat := strings.TrimSpace(m.req.FailureCategory)
+	cat := m.req.FailureCategory
 	if cat == "" || !m.stopped || m.chat != nil || m.prev.ID == "" || m.prev.TaskID != m.task.ID {
 		return
 	}
@@ -789,7 +789,7 @@ func (m *migration) recordStopCategory(ctx context.Context) {
 	}
 	now := time.Now().UTC()
 	a := store.Attempt{IssueID: m.prev.IssueID, TaskID: m.prev.TaskID, Attempt: m.prev.Attempt,
-		Status: store.AttemptFailed, FailureCategory: cat, Detail: oneLine("Stopped to migrate to "+m.toName+" after "+cat, 500)}
+		Status: store.AttemptFailed, FailureCategory: cat, Detail: oneLine("Stopped to migrate to "+m.toName+" after "+string(cat), 500)}
 	if m.prev.EndedAt == nil {
 		a.EndedAt = &now
 	}
@@ -803,8 +803,8 @@ func (m *migration) recordStopCategory(ctx context.Context) {
 }
 
 // why is the reason and the failure category the migration records.
-func (m *migration) why(ctx context.Context, t store.Task) (string, string) {
-	category := strings.TrimSpace(m.req.FailureCategory)
+func (m *migration) why(ctx context.Context, t store.Task) (string, protocol.ErrorKind) {
+	category := m.req.FailureCategory
 	if category == "" && t.Status == protocol.TaskStatusFailed {
 		if d := taskDigest(t); d != nil && d.Failure != nil {
 			category = d.Failure.Category
@@ -818,7 +818,7 @@ func (m *migration) why(ctx context.Context, t store.Task) (string, string) {
 	reason := strings.TrimSpace(m.req.Reason)
 	if reason == "" {
 		if category != "" {
-			reason = "the run on " + m.fromName + " failed with " + category
+			reason = "the run on " + m.fromName + " failed with " + string(category)
 		} else {
 			reason = describeActor(m.cause) + " moved it"
 		}

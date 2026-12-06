@@ -265,7 +265,7 @@ func TestMigrateIssueChatAfterOOMTeachesTheLargerClass(t *testing.T) {
 			failed = rows[0]
 		}
 		return failed.Status == store.AttemptFailed
-	}, func() string { return failed.Status + "/" + failed.FailureCategory })
+	}, func() string { return failed.Status + "/" + string(failed.FailureCategory) })
 	if failed.FailureCategory != protocol.ErrKindOOM || failed.WorkerID != r.a {
 		t.Fatalf("failed attempt %+v", failed)
 	}

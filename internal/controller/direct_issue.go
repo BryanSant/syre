@@ -105,7 +105,8 @@ func (h *Hub) endDirectIssueSession(ctx context.Context, t store.Task) {
 		from = store.IssueStatusBacklog
 	}
 
-	next, why, pulseKind := from, "without changes", ""
+	next, why := from, "without changes"
+	var pulseKind protocol.ErrorKind
 	switch {
 	case changes:
 		next, why = store.IssueStatusReview, "with changes to review"

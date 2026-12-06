@@ -116,7 +116,7 @@ func liveSummary(evs []protocol.AgentChatEvent) string {
 		s := string(e.Kind)
 		switch {
 		case e.Error != nil:
-			s += "(" + e.Error.Kind + ": " + e.Error.Message + ")"
+			s += "(" + string(e.Error.Kind) + ": " + e.Error.Message + ")"
 		case e.StopReason != "":
 			s += "(" + string(e.StopReason) + ")"
 		case e.ToolCall != nil:

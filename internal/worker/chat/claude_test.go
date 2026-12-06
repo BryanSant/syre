@@ -784,7 +784,7 @@ func TestClaudeClassify(t *testing.T) {
 	for _, tc := range []struct {
 		text   string
 		status int
-		kind   string
+		kind   protocol.ErrorKind
 		retry  bool
 	}{
 		{"Not logged in · Please run /login", 0, protocol.ErrKindAuth, false},

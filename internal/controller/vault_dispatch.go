@@ -196,7 +196,7 @@ func (h *Hub) ReleaseVaultLease(ctx context.Context, ownerKey string) {
 // HandleVaultRunFailure applies deterministic zero-token failover state transitions
 // when a task or chat using a vaulted profile fails with rate_limit, usage_limit, or auth.
 // Returns true if another active sibling profile exists for the same provider.
-func (h *Hub) HandleVaultRunFailure(ctx context.Context, ownerKey, failureCategory, reason string, resetsAt *time.Time) bool {
+func (h *Hub) HandleVaultRunFailure(ctx context.Context, ownerKey string, failureCategory protocol.ErrorKind, reason string, resetsAt *time.Time) bool {
 	if h == nil || h.store == nil || ownerKey == "" {
 		return false
 	}
@@ -213,7 +213,11 @@ func (h *Hub) HandleVaultRunFailure(ctx context.Context, ownerKey, failureCatego
 	now := time.Now().UTC()
 	switch failureCategory {
 	case protocol.ErrKindUsageLimit, protocol.ErrKindRateLimit, protocol.ErrKindAuth:
-	default:
+	case protocol.ErrKindExit, protocol.ErrKindNotFound, protocol.ErrKindModel, protocol.ErrKindTimeout,
+		protocol.ErrKindProtocol, protocol.ErrKindOther, protocol.ErrKindOOM, protocol.ErrKindDiskFull,
+		protocol.ErrKindMissingTool, protocol.ErrKindVerify, protocol.ErrKindAgentError,
+		protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict, protocol.ErrKindStalled,
+		protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration, protocol.FailureHostMemoryFull, "":
 		return false
 	}
 	// Only the status columns change, on the row as it is when written: a refresh or an
@@ -229,7 +233,7 @@ func (h *Hub) HandleVaultRunFailure(ctx context.Context, ownerKey, failureCatego
 			}
 			p.Status = store.CredStatusCoolingDown
 			p.CooldownUntil = &until
-			p.CooldownReason = cmp.Or(strings.TrimSpace(reason), failureCategory)
+			p.CooldownReason = cmp.Or(strings.TrimSpace(reason), string(failureCategory))
 		}
 		p.UpdatedAt = now
 		return true, nil
