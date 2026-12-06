@@ -1,9 +1,9 @@
-import { OTHER_WORK_KEY, ProjectGroup, WorkItem as ActivityItem, WorkerLoad } from '../../core/models/activity.models';
+import { OTHER_WORK_KEY, ProjectGroup, WorkItem as ActivityItem, WorkerLoad, activeSubagentJobs, subagentStateOfJob } from '../../core/models/activity.models';
 import { QueueItem, Worker } from '../../core/models/syre.models';
 import { SessionActivity, SessionStall } from '../../core/models/activity.models';
 import { loadLevelOf } from '../../core/state/activity-logic';
 import { WorkItem, sessionStallLine } from '../../core/state/work-logic';
-import { SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, agentDisplayName, formatElapsed, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
+import { SPINNER_WORDS, SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, agentDisplayName, formatElapsed, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
 
 /**
  * Work's "Queue" story (signed-off design): per project its name, the orchestrator's
@@ -129,7 +129,9 @@ export interface StoryLine {
   terminal: boolean;
   /** Owning parent task ID when this session was spawned inside another session's process tree. */
   parentTaskId?: string;
-  /** Real, transcript-backed child sessions spawned by this session (rendered indented/collapsible). */
+  /** When set, this child line represents a running sub-agent job inside its parent session. */
+  subagentJobId?: string;
+  /** Real child sessions and running sub-agents spawned by this session (rendered indented/collapsible). */
   children?: StoryLine[];
   /** The mode-UI item (to open its tab); absent for items the tab strip can't show. */
   item?: WorkItem;
@@ -234,7 +236,8 @@ function isIdle(it: ActivityItem): boolean {
 
 function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine {
   const mi = inp.items[it.id];
-  const aliveDone = isIdle(it);
+  const activeSubs = activeSubagentJobs(it.activity);
+  const aliveDone = isIdle(it) && activeSubs.length === 0;
   let state = spinnerStateOf(it.activity, mi?.control);
   const at = doneAt(it, mi, inp);
   const age = at > 0 ? Math.max(0, inp.now - at) : Infinity;
@@ -254,7 +257,7 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     } else if (state === 'done' || state === 'error') {
       state = 'idle';
     }
-  } else if (it.bucket === 'done') {
+  } else if (it.bucket === 'done' && activeSubs.length === 0) {
     if (age < DONE_HOLD_MS) {
       opacity = 1;
       if (at > 0) doneUntil = at + DONE_HOLD_MS;
@@ -301,6 +304,42 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     nowTitle = stall?.facts || stallLine;
     nowWrap = undefined;
   }
+  const machines = machinesFor(it.workerId, inp);
+  const agent = it.agent || mi?.agent || '';
+  const subChildren: StoryLine[] | undefined = activeSubs.length
+    ? activeSubs.map((j) => {
+        const subState = subagentStateOfJob(j.state);
+        const startMs = Date.parse(j.started_at || j.since || '') || 0;
+        const elapsed = startMs > 0 ? formatElapsed(inp.now - startMs) : '';
+        const baseNow = j.label || SPINNER_WORDS[subState];
+        const subNow = elapsed ? `${baseNow} · ${elapsed}` : baseNow;
+        const title = j.title || (j.agent_type ? `${j.agent_type} sub-agent` : 'Sub-agent');
+        return {
+          key: `${it.kind}:${it.id}:sub:${j.id}`,
+          id: it.id,
+          sid: it.sid,
+          kind: it.kind,
+          title,
+          now: subNow,
+          nowTitle: j.label || title,
+          nowByOrchestrator: false,
+          state: subState,
+          doneFading: false,
+          settled: false,
+          coarse: false,
+          agent,
+          workerId: it.workerId || '',
+          project,
+          machines,
+          detail: null,
+          opacity: 1,
+          observed: it.observed,
+          terminal: false,
+          subagentJobId: j.id,
+          item: mi,
+        };
+      })
+    : undefined;
   return {
     key: `${it.kind}:${it.id}`,
     id: it.id,
@@ -318,15 +357,16 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     doneUntil,
     coarse: !!it.activity.coarse && it.observed,
     tps: it.activity.state === 'speaking' ? it.activity.tokens_per_sec : undefined,
-    agent: it.agent || mi?.agent || '',
+    agent,
     workerId: it.workerId || '',
     project,
-    machines: machinesFor(it.workerId, inp),
+    machines,
     detail,
     opacity,
     observed: it.observed,
     terminal: false,
     parentTaskId: mi?.parentTaskId,
+    children: subChildren,
     item: mi,
   };
 }
@@ -370,7 +410,8 @@ export function nestChildLines(lines: readonly StoryLine[]): StoryLine[] {
   if (lines.length < 2) return [...lines];
   const byTaskId = new Map<string, StoryLine>();
   const cloned = lines.map((l) => {
-    const copy: StoryLine = { ...l, children: undefined };
+    const subOnly = l.children?.filter((c) => !!c.subagentJobId);
+    const copy: StoryLine = { ...l, children: subOnly?.length ? subOnly : undefined };
     if (copy.kind === 'task') byTaskId.set(copy.id, copy);
     return copy;
   });
@@ -401,6 +442,7 @@ function flattenLines(lines: readonly StoryLine[]): StoryLine[] {
   const out: StoryLine[] = [];
   const visit = (list: readonly StoryLine[]) => {
     for (const l of list) {
+      if (l.subagentJobId) continue;
       out.push(l);
       if (l.children?.length) visit(l.children);
     }
@@ -455,18 +497,23 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
       const ts = itemTimestampMs(it, mi, inp);
       atByKey.set(`${it.kind}:${it.id}`, ts);
       if (isIdle(it)) {
-        // Still open, between turns: listed for as long as the session exists.
+        // Still open, between turns (or running background sub-agents): listed for as long as the session exists.
         inFlight.push(lineFor(it, g.name, inp));
         continue;
       }
       if (it.bucket === 'done') {
         const at = doneAt(it, mi, inp);
-        // Shells still running after the end keep the line until they exit.
-        const running = (it.activity.shells ?? 0) > 0 || !!it.activity.subagents?.length;
+        // Shells or sub-agents still running after the end keep the line until they exit.
+        const hasSubs = activeSubagentJobs(it.activity).length > 0;
+        const running = (it.activity.shells ?? 0) > 0 || hasSubs;
         // Any non-observed finished task or closed chat within the sliding 24h window enters the Done scoreboard.
         if (at >= windowStart && !it.observed) {
           const doneLine = lineFor(it, g.name, inp);
           scoreboard.done.push(scoreboardItemFromLine(doneLine, 'done', at));
+        }
+        if (hasSubs) {
+          inFlight.push(lineFor(it, g.name, inp));
+          continue;
         }
         // A closed/dormant chat belongs in History, not Queue (unless its shells are still running).
         if (it.kind === 'chat') {

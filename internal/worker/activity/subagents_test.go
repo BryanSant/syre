@@ -14,7 +14,7 @@ func sub(parent string, ev protocol.AgentChatEvent) protocol.AgentChatEvent {
 
 func subStates(a protocol.SessionActivity) []string {
 	var out []string
-	for _, s := range a.Subagents {
+	for _, s := range a.ActiveAgents() {
 		out = append(out, s.Title+"="+s.State+":"+s.Label)
 	}
 	return out
@@ -95,20 +95,21 @@ func TestChatBackgroundSubagentOutlivesItsTaskAndTheTurn(t *testing.T) {
 	c.Observe(tool("A", "Agent", "", "completed"), now)
 	c.Observe(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "end_turn"}, now)
 	a := c.Activity(now)
-	if a.State != protocol.ActivityDone || len(a.Subagents) != 1 || a.Subagents[0].Title != "Watch the build" {
+	subs := a.ActiveAgents()
+	if a.State != protocol.ActivityDone || len(subs) != 1 || subs[0].Title != "Watch the build" {
 		t.Fatalf("after the turn: %+v", a)
 	}
 	// claude's progress line says what it does; then it finishes.
 	if !c.Observe(protocol.AgentChatEvent{Kind: protocol.EventSubagent, Subagent: &protocol.AgentSubagent{ID: "A", Status: protocol.SubagentRunning, Label: "Running go build"}}, now) {
 		t.Fatal("progress is a change")
 	}
-	if s := c.Activity(now).Subagents[0]; s.State != protocol.ActivityWorking || s.Label != "Running go build" {
+	if s := c.Activity(now).ActiveAgents()[0]; s.State != protocol.ActivityWorking || s.Label != "Running go build" {
 		t.Fatalf("progress: %+v", s)
 	}
 	if !c.Observe(protocol.AgentChatEvent{Kind: protocol.EventSubagent, Subagent: &protocol.AgentSubagent{ID: "A", Status: protocol.SubagentDone}}, now) {
 		t.Fatal("done is a change")
 	}
-	if n := len(c.Activity(now).Subagents); n != 0 {
+	if n := len(c.Activity(now).ActiveAgents()); n != 0 {
 		t.Fatalf("%d sub-agents after done", n)
 	}
 	// A foreground one (task_started without background) still ends with its Task result.
@@ -116,7 +117,7 @@ func TestChatBackgroundSubagentOutlivesItsTaskAndTheTurn(t *testing.T) {
 	c.Observe(tool("B", "Agent", "Agent: Count files", "running"), now)
 	c.Observe(protocol.AgentChatEvent{Kind: protocol.EventSubagent, Subagent: &protocol.AgentSubagent{ID: "B", Title: "Count files", Status: protocol.SubagentRunning}}, now)
 	c.Observe(tool("B", "Agent", "", "completed"), now)
-	if n := len(c.Activity(now).Subagents); n != 0 {
+	if n := len(c.Activity(now).ActiveAgents()); n != 0 {
 		t.Fatalf("foreground sub-agent kept: %d", n)
 	}
 }
@@ -130,7 +131,8 @@ func TestChatSubagentWithoutKnownParentTool(t *testing.T) {
 		t.Fatal("a new sub-agent is a change")
 	}
 	a := c.Activity(now)
-	if len(a.Subagents) != 1 || a.Subagents[0].ID != "X" || a.Subagents[0].State != protocol.ActivityThinking || a.State != protocol.ActivityThinking {
+	subs := a.ActiveAgents()
+	if len(subs) != 1 || subs[0].ID != "X" || subs[0].State != protocol.ActivityThinking || a.State != protocol.ActivityThinking {
 		t.Fatalf("got %+v", a)
 	}
 }
@@ -142,7 +144,29 @@ func TestChatCapsSubagents(t *testing.T) {
 	for i := range 40 {
 		c.Observe(tool(string(rune('a'+i)), "Task", "Agent: x", "running"), now)
 	}
-	if n := len(c.Activity(now).Subagents); n != protocol.MaxSubagents {
+	if n := len(c.Activity(now).ActiveAgents()); n != protocol.MaxJobs {
 		t.Fatalf("%d sub-agents listed", n)
+	}
+}
+
+// A sub-agent the agent also reports as a job (a background Agent call) is one row,
+// which shows what the sub-agent does now while it runs and its result once it ends.
+func TestReportedAgentJobShowsItsSubagentState(t *testing.T) {
+	c := NewChat("c1")
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c.Observe(status(protocol.ChatStatusWorking), now)
+	c.Observe(tool("A", "Agent", "Agent: Docs for cache flags", "running"), now)
+	c.Observe(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: &protocol.AgentJob{ToolCallID: "A", TaskID: "agent-7",
+		Kind: protocol.JobAgent, Title: "Docs for cache flags", Background: true}}, now)
+	c.Observe(sub("A", tool("A1", "Read", "Read cache.go", "running")), now.Add(time.Second))
+	a := c.Activity(now.Add(time.Second))
+	if len(a.Jobs) != 1 || a.Jobs[0].State != protocol.ActivityWorking || a.Jobs[0].Label != "Read cache.go" || a.Jobs[0].AgentTaskID != "agent-7" {
+		t.Fatalf("jobs %+v", a.Jobs)
+	}
+	c.Observe(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: &protocol.AgentJob{ToolCallID: "A", TaskID: "agent-7",
+		Kind: protocol.JobAgent, Status: protocol.JobDone}}, now.Add(2*time.Second))
+	a = c.Activity(now.Add(2 * time.Second))
+	if len(a.Jobs) != 1 || a.Jobs[0].State != protocol.JobDone {
+		t.Fatalf("finished jobs %+v", a.Jobs)
 	}
 }

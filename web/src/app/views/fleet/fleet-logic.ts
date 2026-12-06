@@ -1,4 +1,4 @@
-import { LoadHistory, LoadSample, ProjectGroup, ShellInfo, SubagentActivity, WorkerLoad } from '../../core/models/activity.models';
+import { BackgroundJob, LoadHistory, LoadSample, ProjectGroup, ShellInfo, WorkerLoad, activeSubagentJobs, subagentStateOfJob } from '../../core/models/activity.models';
 import { MachineRole, PolicyDirective, Task, Worker } from '../../core/models/syre.models';
 import { formatResetTime } from '../../core/models/agent-usage';
 import { loadLevelOf } from '../../core/state/activity-logic';
@@ -373,7 +373,7 @@ export interface MachineSession {
   detail: SpinnerDetail | null;
   /** The shells in detail (up to 12; detail.shells is the exact count). */
   shellList: ShellInfo[];
-  subagents: SubagentActivity[];
+  subagents: BackgroundJob[];
 }
 
 /** A shell row on a Fleet session card. */
@@ -428,9 +428,10 @@ export function subagentChip(d: SpinnerDetail | null): string {
 }
 
 /** A sub-agent row's text: "S3 client tests · running go test" (title, then what it does). */
-export function subagentText(s: SubagentActivity): string {
-  const doing = s.label || (s.state === 'speaking' ? 'outputting' : s.state);
-  return [s.title || 'sub-agent', doing].filter(Boolean).join(' · ');
+export function subagentText(s: Pick<BackgroundJob, 'title' | 'agent_type' | 'state' | 'label'>): string {
+  const st = subagentStateOfJob(s.state);
+  const doing = s.label || (st === 'speaking' ? 'outputting' : st);
+  return [s.title || s.agent_type || 'sub-agent', doing].filter(Boolean).join(' · ');
 }
 
 /**
@@ -503,7 +504,7 @@ export function machineRows(inp: RowInputs): MachineRow[] {
         if (it.observed) continue;
         const at = Date.parse(mi?.finishedAt || it.activity.since || '') || 0;
         // Shells left running (or background sub-agents) keep the card until they end.
-        if (inp.now - at >= FLEET_DONE_MS && !(it.activity.shells ?? 0) && !it.activity.subagents?.length) continue;
+        if (inp.now - at >= FLEET_DONE_MS && !(it.activity.shells ?? 0) && !activeSubagentJobs(it.activity).length) continue;
       }
       let state = spinnerStateOf(it.activity, mi?.control);
       if (idle && (state === 'done' || state === 'error')) state = 'idle';
@@ -530,7 +531,7 @@ export function machineRows(inp: RowInputs): MachineRow[] {
         kind: it.kind,
         detail: spinnerDetailOf(it.activity),
         shellList: it.activity.shell_list ?? [],
-        subagents: it.activity.subagents ?? [],
+        subagents: activeSubagentJobs(it.activity),
       });
     }
   }

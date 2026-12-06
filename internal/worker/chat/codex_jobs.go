@@ -247,7 +247,7 @@ func (s *codexSession) subagentActivity(tid string, it codexItem) {
 	switch it.Kind {
 	case "started":
 		if it.ID != "" && s.startSub(it.AgentThreadID, it.ID) {
-			sa = &protocol.AgentSubagent{ID: it.ID, Title: codexAgentName(it.AgentPath), Status: protocol.SubagentRunning, Background: true}
+			sa = &protocol.AgentSubagent{ID: it.ID, Title: codexAgentName(it.AgentPath), TaskID: it.AgentThreadID, Status: protocol.SubagentRunning, Background: true}
 		}
 	case "interacted":
 		// A new message: a finished sub-agent works again.
@@ -280,7 +280,7 @@ func (s *codexSession) collabCall(tid string, it codexItem) {
 		}
 		for _, thread := range it.ReceiverThreadIDs {
 			if s.subs[thread] == "" && s.startSub(thread, it.ID) {
-				evs = append(evs, &protocol.AgentSubagent{ID: it.ID, Title: title, Status: protocol.SubagentRunning, Background: true})
+				evs = append(evs, &protocol.AgentSubagent{ID: it.ID, Title: title, TaskID: thread, Status: protocol.SubagentRunning, Background: true})
 				break // one card per spawn call
 			}
 		}

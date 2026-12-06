@@ -453,7 +453,7 @@ func (d *Daemon) stopForUpdate(version string, grace time.Duration) ([]protocol.
 			if a.ChatID == "" {
 				continue
 			}
-			if busy[a.ChatID] || len(a.Jobs) > 0 || len(a.Subagents) > 0 || a.ShellsBusy > 0 {
+			if busy[a.ChatID] || len(a.Jobs) > 0 || a.ShellsBusy > 0 {
 				busy[a.ChatID] = true
 				interrupted = append(interrupted, a)
 			}

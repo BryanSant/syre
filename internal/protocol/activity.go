@@ -75,14 +75,11 @@ type SessionActivity struct {
 	ShellsBusy int         `json:"shells_busy,omitzero"`
 	ShellList  []ShellInfo `json:"shell_list,omitempty"`
 
-	// Subagents are the session's running sub-agents (claude Task/Agent calls), each with
-	// its own state. State above stays the parent loop's state.
-	Subagents []SubagentActivity `json:"subagents,omitempty"`
-
 	// Jobs are the session's background shells and sub-agents as one list (SYR-G96YR):
-	// what the agent reports (a background Bash call, an Agent call) matched with the
-	// shells of the process tree, which every agent has. A shell no agent reported is a
-	// job too. Finished jobs stay a short while with their result. At most MaxJobs.
+	// what the agent reports (a background Bash call, an Agent/Task call, or a folded child
+	// process) matched with the shells of the process tree, which every agent has. A shell
+	// no agent reported is a job too. Finished jobs stay a short while with their result.
+	// At most MaxJobs.
 	Jobs []BackgroundJob `json:"jobs,omitempty"`
 
 	// Since is when the current State (and Tool) began; At is when this was derived.
@@ -92,9 +89,6 @@ type SessionActivity struct {
 
 // MaxShellList caps SessionActivity.ShellList (activity frames go to every browser).
 const MaxShellList = 12
-
-// MaxSubagents caps SessionActivity.Subagents.
-const MaxSubagents = 16
 
 // MaxJobs caps SessionActivity.Jobs.
 const MaxJobs = 16
@@ -167,6 +161,32 @@ func (j BackgroundJob) Finished() bool {
 	return j.State == JobDone || j.State == JobFailed || j.State == JobKilled
 }
 
+// ActiveAgent reports whether j is a running (non-finished) sub-agent job.
+func (j BackgroundJob) ActiveAgent() bool {
+	return j.Kind == JobAgent && !j.Finished()
+}
+
+// ActiveAgents returns the running sub-agent jobs on a.
+func (a SessionActivity) ActiveAgents() []BackgroundJob {
+	var out []BackgroundJob
+	for _, j := range a.Jobs {
+		if j.ActiveAgent() {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+// HasActiveAgents reports whether any sub-agent job is currently running on a.
+func (a SessionActivity) HasActiveAgents() bool {
+	for _, j := range a.Jobs {
+		if j.ActiveAgent() {
+			return true
+		}
+	}
+	return false
+}
+
 // SameJobs reports whether a and b show the same jobs (ignoring timestamps).
 func SameJobs(a, b []BackgroundJob) bool {
 	if len(a) != len(b) {
@@ -174,8 +194,9 @@ func SameJobs(a, b []BackgroundJob) bool {
 	}
 	for i := range a {
 		x, y := a[i], b[i]
-		if x.ID != y.ID || x.State != y.State || x.Label != y.Label || x.Title != y.Title || x.Command != y.Command ||
+		if x.ID != y.ID || x.Kind != y.Kind || x.State != y.State || x.Label != y.Label || x.Title != y.Title || x.Command != y.Command ||
 			x.PID != y.PID || x.Dangling != y.Dangling || x.HasOutput != y.HasOutput || x.AgentTaskID != y.AgentTaskID ||
+			x.AgentType != y.AgentType || x.Background != y.Background ||
 			(x.ExitCode == nil) != (y.ExitCode == nil) || x.ExitCode != nil && *x.ExitCode != *y.ExitCode {
 			return false
 		}
@@ -202,38 +223,18 @@ type ShellInfo struct {
 	Dangling bool `json:"dangling,omitzero"`
 }
 
-// SubagentActivity is the live state of one sub-agent.
-type SubagentActivity struct {
-	// ID is the parent's tool call id that started the sub-agent.
-	ID string `json:"id"`
-	// Title is the sub-agent's description ("Docs for cache flags").
-	Title string `json:"title,omitempty"`
-	// State is thinking, working, speaking or asking; Label the running tool call or
-	// the question.
-	State string    `json:"state"`
-	Label string    `json:"label,omitempty"`
-	Since time.Time `json:"since"`
-}
-
-// SameDetail reports whether a and b show the same shells, sub-agents and jobs
-// (ignoring timestamps).
+// SameDetail reports whether a and b show the same shells and jobs (ignoring timestamps).
 func (a SessionActivity) SameDetail(b SessionActivity) bool {
 	if !SameJobs(a.Jobs, b.Jobs) {
 		return false
 	}
 	if a.Waiting != b.Waiting || a.Shells != b.Shells || a.ShellsBusy != b.ShellsBusy ||
-		len(a.ShellList) != len(b.ShellList) || len(a.Subagents) != len(b.Subagents) {
+		len(a.ShellList) != len(b.ShellList) {
 		return false
 	}
 	for i := range a.ShellList {
 		x, y := a.ShellList[i], b.ShellList[i]
 		if x.PID != y.PID || x.Busy != y.Busy || x.Dangling != y.Dangling || x.Command != y.Command {
-			return false
-		}
-	}
-	for i := range a.Subagents {
-		x, y := a.Subagents[i], b.Subagents[i]
-		if x.ID != y.ID || x.State != y.State || x.Label != y.Label || x.Title != y.Title {
 			return false
 		}
 	}
@@ -307,9 +308,11 @@ type ExternalSessionJobs struct {
 // sub-agent's prompt and steps.
 const MsgJobDetail = "session.job.detail"
 
-// JobDetailRequest names the job: an observed session by ExternalID, and the job's ID.
+// JobDetailRequest names the job: an observed session by ExternalID, or a managed chat
+// by ChatID, plus the job's ID.
 type JobDetailRequest struct {
-	ExternalID string `json:"external_id"`
+	ExternalID string `json:"external_id,omitempty"`
+	ChatID     string `json:"chat_id,omitempty"`
 	JobID      string `json:"job_id"`
 }
 

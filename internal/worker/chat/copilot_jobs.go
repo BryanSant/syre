@@ -98,7 +98,7 @@ func (c *copilotACPJobs) update(u *acpUpdate) []protocol.AgentChatEvent {
 			if _, seen := c.tasks[id]; !seen && len(c.tasks) < copilotTrackMax {
 				bg := in.Mode == "background"
 				c.tasks[id] = bg
-				sub(&protocol.AgentSubagent{ID: id, Title: firstNonEmpty(in.Description, in.Name), Status: protocol.SubagentRunning, Background: bg})
+				sub(&protocol.AgentSubagent{ID: id, Title: firstNonEmpty(in.Description, in.Name), AgentType: in.AgentType, Status: protocol.SubagentRunning, Background: bg})
 			}
 		case in.Command != "":
 			if len(c.fg) < copilotTrackMax {
@@ -149,6 +149,7 @@ func (c *copilotACPJobs) update(u *acpUpdate) []protocol.AgentChatEvent {
 		m := copilotAgentStarted.FindStringSubmatch(out.Content)
 		if bg && st == "completed" && m != nil && len(c.agents) < copilotTrackMax {
 			c.agents[m[1]] = id
+			sub(&protocol.AgentSubagent{ID: id, TaskID: m[1], Status: protocol.SubagentRunning, Background: true})
 		} else {
 			sub(&protocol.AgentSubagent{ID: id, Status: protocol.SubagentDone})
 		}

@@ -186,8 +186,30 @@ describe('BackgroundJobsComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(jobDetail).toHaveBeenCalledWith('t1', 'tb');
+    expect(jobDetail).toHaveBeenCalledWith('task', 't1', 'tb');
     expect(el.querySelector('[data-testid="background-job-output"]')?.textContent).toContain('FAIL pkg/b');
+    fixture.destroy();
+  });
+
+  it('reads sub-agent detail for Syre-owned chats, shows the waiting banner, and emits openSubagent', async () => {
+    const jobDetail = vi.fn().mockResolvedValue({ job_id: 'ta', available: true, prompt: 'Run checks', agent_type: 'general-purpose', events: [] });
+    TestBed.configureTestingModule({ imports: [BackgroundJobsComponent], providers: [{ provide: ApiClientService, useValue: { jobDetail } }] });
+    const fixture = TestBed.createComponent(BackgroundJobsComponent);
+    fixture.componentRef.setInput('activity', activity({ jobs: [agent('ta', { title: 'F4a checks', label: 'Run: go test', has_output: true })] }));
+    fixture.componentRef.setInput('sessionKind', 'chat');
+    fixture.componentRef.setInput('sessionId', 'c1');
+    fixture.componentRef.setInput('canInspectTranscript', true);
+    const opened: Array<string | null> = [];
+    fixture.componentInstance.openSubagent.subscribe((id) => opened.push(id));
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="background-agents-waiting"]')?.textContent).toContain('Waiting for 1 background sub-agent to finish');
+    el.querySelector<HTMLButtonElement>('[data-testid="background-job"] button')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(jobDetail).toHaveBeenCalledWith('chat', 'c1', 'ta');
+    el.querySelector<HTMLButtonElement>('[data-testid="background-job-open-transcript"]')!.click();
+    expect(opened).toEqual(['ta']);
     fixture.destroy();
   });
 

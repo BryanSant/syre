@@ -51,7 +51,7 @@ import {
   machineRole,
   MACHINE_ROLES,
 } from './fleet-logic';
-import { SubagentActivity } from '../../core/models/activity.models';
+import { BackgroundJob, SubagentState, subagentStateOfJob } from '../../core/models/activity.models';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
 const WAKE_REASON = 'Keep Awake from the Syre dashboard';
@@ -359,11 +359,12 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                                 </li>
                               }
                               @for (a of s.subagents; track a.id) {
+                                @let st = subState(a);
                                 <li class="sy-row" data-testid="subagent-row" [attr.data-subagent]="a.id">
-                                  <span class="sy-row-dot sy-row-sub" [attr.data-dot]="a.state" aria-hidden="true"></span>
-                                  <span class="sy-row-kind" [style.color]="colors[a.state]">sub-agent</span>
-                                  <span class="sy-row-text" [syTooltip]="subText(a)"><span class="sy-sr-only">{{ words[a.state] }}: </span>{{ subText(a) }}</span>
-                                  <span class="sy-row-age">{{ ageOf(a.since) }}</span>
+                                  <span class="sy-row-dot sy-row-sub" [attr.data-dot]="st" aria-hidden="true"></span>
+                                  <span class="sy-row-kind" [style.color]="colors[st]">sub-agent</span>
+                                  <span class="sy-row-text" [syTooltip]="subText(a)"><span class="sy-sr-only">{{ words[st] }}: </span>{{ subText(a) }}</span>
+                                  <span class="sy-row-age">{{ ageOf(a.started_at || a.since) }}</span>
                                 </li>
                               }
                             </ul>
@@ -946,7 +947,11 @@ export class FleetViewComponent {
     return shellRows(s.shellList, this.clock());
   }
 
-  subText(a: SubagentActivity): string {
+  subState(a: BackgroundJob): SubagentState {
+    return subagentStateOfJob(a.state);
+  }
+
+  subText(a: BackgroundJob): string {
     return subagentText(a);
   }
 

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { JobDetail, SessionActivity } from '../../../core/models/activity.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
 import { askAvailability } from '../../../views/fleet/fleet-logic';
@@ -26,25 +26,53 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
   template: `
     @if (rows().length) {
       <section class="sy-jobs" [attr.aria-label]="'Running in the background: ' + summary()" data-testid="background-jobs">
+        @if (waitingBanner(); as msg) {
+          <div class="sy-jobs-banner" role="status" data-testid="background-agents-waiting">
+            <span class="sy-job-ind" data-state="working" aria-hidden="true"></span>
+            <span class="truncate">{{ msg }}</span>
+          </div>
+        }
         <ul class="m-0 p-0 list-none">
           @for (r of view().shown; track r.key) {
-            <li class="sy-job" [attr.data-kind]="r.kind" [attr.data-state]="r.state" [attr.data-failed]="r.failed ? 'true' : null" data-testid="background-job" [attr.data-key]="r.key">
-              <button type="button" class="sy-job-head" [attr.aria-expanded]="open() === r.key" [attr.aria-controls]="detailId(r)" (click)="toggle(r.key)">
-                <span class="sy-job-ind" [attr.data-state]="r.state" [attr.data-failed]="r.failed ? 'true' : null" aria-hidden="true">
-                  @if (r.state === 'ended') {
-                    <app-icon [name]="r.failed ? 'x' : 'check'" [size]="9" />
+            <li
+              class="sy-job"
+              [class.sy-job-focused]="focusedJobId() === r.job.id"
+              [attr.data-kind]="r.kind"
+              [attr.data-state]="r.state"
+              [attr.data-failed]="r.failed ? 'true' : null"
+              data-testid="background-job"
+              [attr.data-key]="r.key"
+            >
+              <div class="sy-job-row-wrap">
+                <button type="button" class="sy-job-head" [attr.aria-expanded]="open() === r.key" [attr.aria-controls]="detailId(r)" (click)="toggle(r.key)">
+                  <span class="sy-job-ind" [attr.data-state]="r.state" [attr.data-failed]="r.failed ? 'true' : null" aria-hidden="true">
+                    @if (r.state === 'ended') {
+                      <app-icon [name]="r.failed ? 'x' : 'check'" [size]="9" />
+                    }
+                  </span>
+                  <app-icon class="sy-job-icon" [name]="r.kind === 'shell' ? 'shell' : 'sparkle'" [size]="12" />
+                  <span class="sy-sr-only">{{ r.kind === 'shell' ? 'Shell' : 'Sub-agent' }}:</span>
+                  <span class="sy-job-title" [class.sy-job-grow]="!r.line">{{ r.title }}</span>
+                  @if (r.line) {
+                    <span class="sy-job-line">{{ r.line }}</span>
                   }
-                </span>
-                <app-icon class="sy-job-icon" [name]="r.kind === 'shell' ? 'shell' : 'sparkle'" [size]="12" />
-                <span class="sy-sr-only">{{ r.kind === 'shell' ? 'Shell' : 'Sub-agent' }}:</span>
-                <span class="sy-job-title" [class.sy-job-grow]="!r.line">{{ r.title }}</span>
-                @if (r.line) {
-                  <span class="sy-job-line">{{ r.line }}</span>
+                  <span class="sy-job-word" data-testid="background-job-state">{{ r.word }}</span>
+                  <span class="sy-job-age" [attr.aria-label]="'for ' + age(r)">{{ age(r) }}</span>
+                  <app-icon class="sy-job-chev" name="chevron-right" [size]="11" />
+                </button>
+                @if (r.kind === 'agent' && sessionId() && canInspectTranscript()) {
+                  <button
+                    type="button"
+                    class="sy-job-open-btn"
+                    [class.sy-job-open-active]="focusedJobId() === r.job.id"
+                    data-testid="background-job-open-transcript"
+                    [syTooltip]="focusedJobId() === r.job.id ? 'Back to main conversation' : 'Open sub-agent transcript'"
+                    (click)="inspectAgent(r.job.id)"
+                  >
+                    {{ focusedJobId() === r.job.id ? 'Main' : 'Inspect' }}
+                  </button>
                 }
-                <span class="sy-job-word" data-testid="background-job-state">{{ r.word }}</span>
-                <span class="sy-job-age" [attr.aria-label]="'for ' + age(r)">{{ age(r) }}</span>
-                <app-icon class="sy-job-chev" name="chevron-right" [size]="11" />
-              </button>
+              </div>
               @if (open() === r.key) {
                 <div class="sy-job-detail" [id]="detailId(r)" data-testid="background-job-detail">
                   @let j = r.job;
@@ -144,11 +172,29 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
     .sy-job + .sy-job {
       border-top: 1px solid var(--sy-hairline);
     }
+    .sy-jobs-banner {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border-bottom: 1px solid var(--sy-hairline);
+      background: var(--sy-surface-2);
+      color: var(--sy-text-secondary);
+      font-size: calc(var(--sy-fs) * 11.5);
+    }
+    .sy-job-focused {
+      background: var(--sy-raised);
+    }
+    .sy-job-row-wrap {
+      display: flex;
+      align-items: stretch;
+      min-width: 0;
+    }
     .sy-job-head {
       display: flex;
       align-items: center;
       gap: 8px;
-      width: 100%;
+      flex: 1;
       min-width: 0;
       min-height: max(30px, var(--sy-hit, 30px));
       padding: 4px 10px;
@@ -157,6 +203,21 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
       color: var(--sy-text);
       text-align: left;
       cursor: pointer;
+    }
+    .sy-job-open-btn {
+      flex: none;
+      padding: 0 10px;
+      border: 0;
+      border-left: 1px solid var(--sy-hairline);
+      background: none;
+      color: var(--sy-text-secondary);
+      font-size: calc(var(--sy-fs) * 11);
+      cursor: pointer;
+    }
+    .sy-job-open-btn:hover,
+    .sy-job-open-active {
+      background: var(--sy-raised);
+      color: var(--sy-blue);
     }
     .sy-job-head:hover {
       background: var(--sy-raised);
@@ -424,9 +485,15 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
 export class BackgroundJobsComponent {
   /** The session's live activity (ActivityStore.forChat / forTask). */
   readonly activity = input<SessionActivity | null | undefined>(null);
-  /** The session, for Ask to stop and Kill; without an id the dock is read-only. */
+  /** The session, for Ask to stop, Kill and JobDetail; without an id the dock is read-only. */
   readonly sessionKind = input<'task' | 'chat'>('chat');
   readonly sessionId = input('');
+  /** Currently focused sub-agent job id (when the parent chat pane supports switching). */
+  readonly focusedJobId = input<string | null>(null);
+  /** True when the host supports opening a sub-agent's full transcript view. */
+  readonly canInspectTranscript = input(false);
+  /** Emits the sub-agent job id to inspect (or null to return to main). */
+  readonly openSubagent = output<string | null>();
 
   private readonly api = inject(ApiClientService);
   private readonly confirmDialog = inject(ConfirmDialogService);
@@ -444,6 +511,14 @@ export class BackgroundJobsComponent {
 
   readonly view = computed(() => visibleJobs(this.rows(), this.showAll()));
   readonly summary = computed(() => jobsSummary(this.rows()));
+  /** Shown when background sub-agents are running so the chat never looks falsely idle. */
+  readonly waitingBanner = computed(() => {
+    const liveAgents = this.rows().filter((r) => r.kind === 'agent' && r.state !== 'ended');
+    if (!liveAgents.length) return '';
+    return liveAgents.length === 1
+      ? 'Waiting for 1 background sub-agent to finish'
+      : `Waiting for ${liveAgents.length} background sub-agents to finish`;
+  });
   readonly ask = computed(() => {
     const a = this.activity();
     const state = spinnerStateOf(a ?? undefined);
@@ -505,14 +580,19 @@ export class BackgroundJobsComponent {
     return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   }
 
-  /** The job's machine can show more of it (a session started outside Syre). */
+  inspectAgent(jobId: string): void {
+    this.openSubagent.emit(this.focusedJobId() === jobId ? null : jobId);
+  }
+
+  /** The job's machine can show more of it (both managed chats and observed sessions). */
   canRead(r: JobRow): boolean {
-    return !!r.job.has_output && this.sessionKind() === 'task' && !!this.sessionId();
+    if (!this.sessionId()) return false;
+    return !!r.job.has_output || r.kind === 'agent';
   }
 
   private async loadDetail(r: JobRow): Promise<void> {
     try {
-      const data = await this.api.jobDetail(this.sessionId(), r.job.id);
+      const data = await this.api.jobDetail(this.sessionKind(), this.sessionId(), r.job.id);
       this.details.update((d) => ({ ...d, [r.key]: { data } }));
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);

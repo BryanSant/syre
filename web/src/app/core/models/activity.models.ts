@@ -59,8 +59,6 @@ export interface SessionActivity {
   shells?: number;
   shells_busy?: number;
   shell_list?: ShellInfo[];
-  /** Running sub-agents (claude Task calls), each with its own state. */
-  subagents?: SubagentActivity[];
   /**
    * Background shells and sub-agents as one list (SYR-G96YR): what the agent reported
    * matched with the process tree's shells; finished jobs stay a short while.
@@ -97,12 +95,30 @@ export interface BackgroundJob {
   pid?: number;
   proc_started_at?: string;
   dangling?: boolean;
-  /** Its output (shell) or transcript (sub-agent) can be read: GET /api/tasks/{id}/jobs/{job}. */
+  /** Its output (shell) or transcript (sub-agent) can be read: GET /api/{tasks,chats}/{id}/jobs/{job}. */
   has_output?: boolean;
   source?: 'agent' | 'process' | 'both';
 }
 
-/** A background job's detail (GET /api/tasks/{id}/jobs/{job}). */
+/** Whether a background job has ended. */
+export function isJobFinished(j: Pick<BackgroundJob, 'state'>): boolean {
+  return j.state === 'done' || j.state === 'failed' || j.state === 'killed';
+}
+
+/** Running (non-finished) sub-agent jobs on an activity. */
+export function activeSubagentJobs(a: Pick<SessionActivity, 'jobs'> | null | undefined): BackgroundJob[] {
+  return (a?.jobs ?? []).filter((j) => j.kind === 'agent' && !isJobFinished(j));
+}
+
+/** Map a sub-agent job's state onto one of the four live SubagentState values. */
+export function subagentStateOfJob(state: BackgroundJobState): SubagentState {
+  if (state === 'thinking' || state === 'working' || state === 'speaking' || state === 'asking') {
+    return state;
+  }
+  return 'working';
+}
+
+/** A background job's detail (GET /api/{tasks,chats}/{id}/jobs/{job}). */
 export interface JobDetail {
   job_id: string;
   available: boolean;
@@ -166,17 +182,6 @@ export interface ShellReminder {
 
 /** The states a sub-agent reports. */
 export type SubagentState = 'thinking' | 'working' | 'speaking' | 'asking';
-
-/** One running sub-agent (SessionActivity.subagents). */
-export interface SubagentActivity {
-  /** The parent's tool call id that started it. */
-  id: string;
-  title?: string;
-  state: SubagentState;
-  /** The tool call it runs, or its question. */
-  label?: string;
-  since: string;
-}
 
 export type LoadLevel = 'light' | 'medium' | 'heavy';
 export type LoadCause = 'cpu' | 'mem' | 'gpu' | 'disk';

@@ -78,7 +78,7 @@ func TestPublisherBoundsAShellAndSubagentFlood(t *testing.T) {
 		} else {
 			a := act(protocol.ActivityWorking, "Task")
 			a.Waiting = true
-			a.Subagents = []protocol.SubagentActivity{{ID: "A", State: []string{protocol.ActivityThinking, protocol.ActivityWorking, protocol.ActivitySpeaking}[i%3]}}
+			a.Jobs = []protocol.BackgroundJob{{ID: "A", Kind: protocol.JobAgent, State: []string{protocol.ActivityThinking, protocol.ActivityWorking, protocol.ActivitySpeaking}[i%3]}}
 			p.Update(a)
 		}
 		clk.advance(time.Millisecond)
@@ -95,7 +95,8 @@ func TestPublisherBoundsAShellAndSubagentFlood(t *testing.T) {
 	// The latest of both lands: i=1998 set shells (1998%7=3, 1998%3=0); i=1999 the
 	// sub-agent (1999%3=1 → working).
 	last := (*out)[len(*out)-1].a
-	if last.Shells != 3 || last.ShellsBusy != 0 || len(last.Subagents) != 1 || last.Subagents[0].State != protocol.ActivityWorking || !last.Waiting {
+	subs := last.ActiveAgents()
+	if last.Shells != 3 || last.ShellsBusy != 0 || len(subs) != 1 || subs[0].State != protocol.ActivityWorking || !last.Waiting {
 		t.Fatalf("last published %+v", last)
 	}
 }

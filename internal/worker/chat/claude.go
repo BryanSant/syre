@@ -1233,7 +1233,7 @@ func (s *claudeSession) handleTaskEvent(l *claudeLine) {
 			return
 		}
 		s.agentTasks[ev.TaskID] = id
-		sa.Status, sa.Title, sa.Background = protocol.SubagentRunning, ev.Description, ev.Background
+		sa.Status, sa.Title, sa.TaskID, sa.AgentType, sa.Background = protocol.SubagentRunning, ev.Description, ev.TaskID, ev.SubagentType, ev.Background
 	case "task_progress":
 		if _, ok := s.agentTasks[ev.TaskID]; !ok {
 			s.mu.Unlock()

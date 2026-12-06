@@ -616,7 +616,11 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task) (str
 			parent_task_id = CASE WHEN excluded.parent_task_id != '' THEN excluded.parent_task_id ELSE tasks.parent_task_id END,
 			status = excluded.status,
 			title = CASE WHEN excluded.title != '' THEN excluded.title ELSE tasks.title END,
-			summary = CASE WHEN excluded.summary != '' THEN excluded.summary ELSE tasks.summary END,
+			summary = CASE
+				WHEN excluded.summary != '' THEN excluded.summary
+				WHEN tasks.status != excluded.status AND excluded.status IN ('running', 'idle', 'waiting_input') THEN ''
+				ELSE tasks.summary
+			END,
 			git_summary_json = CASE WHEN excluded.git_summary_json != '' THEN excluded.git_summary_json ELSE tasks.git_summary_json END,
 			completed_at = CASE WHEN excluded.completed_at IS NOT NULL THEN excluded.completed_at ELSE tasks.completed_at END,
 			compacted_at = CASE WHEN excluded.completed_at IS NULL THEN NULL ELSE tasks.compacted_at END

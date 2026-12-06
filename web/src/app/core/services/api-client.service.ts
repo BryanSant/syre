@@ -640,9 +640,10 @@ export class ApiClientService {
     return this.request(`/api/tasks/${encodeURIComponent(taskId)}/transcript`);
   }
 
-  /** One background job's detail, read on its machine: a shell's output, a sub-agent's steps. */
-  jobDetail(taskId: string, jobId: string): Promise<JobDetail> {
-    return this.request(`/api/tasks/${encodeURIComponent(taskId)}/jobs/${encodeURIComponent(jobId)}`);
+  /** One background job's detail, read on its machine: a shell's output, a sub-agent's transcript. */
+  jobDetail(kind: 'task' | 'chat', sessionId: string, jobId: string): Promise<JobDetail> {
+    const scope = kind === 'chat' ? 'chats' : 'tasks';
+    return this.request(`/api/${scope}/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(jobId)}`);
   }
 
   /** A range of a terminal's scrollback read on its machine, or the lines matching q. */

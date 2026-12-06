@@ -36,7 +36,11 @@ func TestCopilotACPJobs(t *testing.T) {
 			got = append(got, line)
 		case protocol.EventSubagent:
 			sa := ev.Subagent
-			got = append(got, fmt.Sprintf("sub %s %s %q bg=%v", sa.ID, sa.Status, sa.Title, sa.Background))
+			line := fmt.Sprintf("sub %s %s %q bg=%v", sa.ID, sa.Status, sa.Title, sa.Background)
+			if sa.TaskID != "" {
+				line += " task=" + sa.TaskID
+			}
+			got = append(got, line)
 		default:
 			got = append(got, "other "+ev.Kind)
 		}
@@ -56,6 +60,7 @@ func TestCopilotACPJobs(t *testing.T) {
 		`job /1  killed`,
 		`job /0  failed exit=4`,
 		`sub call_task_bg running "Reply with one word" bg=true`,
+		`sub call_task_bg running "" bg=true task=aaaaaaaa-0000-4000-8000-000000000001`,
 		`sub call_task_bg done "" bg=false`,
 		`sub call_task_fg running "Reply ok" bg=false`,
 		`sub call_task_fg done "" bg=false`,

@@ -369,11 +369,11 @@ function loadView(): QueueView {
     }
 
     <ng-template #lineTpl let-l>
-      <div class="sy-queue-line" [class.sy-queue-active]="activeId() === l.id" [attr.data-work-item]="l.sid" [attr.data-state]="l.state" [syContextMenu]="lineMenuFor(l)">
+      <div class="sy-queue-line" [class.sy-queue-active]="activeId() === l.id && !focusedSub(l.id)" [attr.data-work-item]="l.sid" [attr.data-state]="l.state" [syContextMenu]="lineMenuFor(l)">
         <button
           type="button"
           class="sy-focusable sy-queue-open"
-          [attr.aria-current]="activeId() === l.id ? 'true' : null"
+          [attr.aria-current]="activeId() === l.id && !focusedSub(l.id) ? 'true' : null"
           [disabled]="!l.item"
           (click)="openLine(l)"
         >
@@ -441,11 +441,19 @@ function loadView(): QueueView {
     </ng-template>
 
     <ng-template #childLineTpl let-c>
-      <div class="sy-queue-line sy-queue-child-line" [class.sy-queue-active]="activeId() === c.id" [attr.data-work-item]="c.sid" [attr.data-state]="c.state" data-testid="child-line" [syContextMenu]="lineMenuFor(c)">
+      <div
+        class="sy-queue-line sy-queue-child-line"
+        [class.sy-queue-active]="isChildActive(c)"
+        [attr.data-work-item]="c.sid"
+        [attr.data-state]="c.state"
+        [attr.data-subagent-job]="c.subagentJobId ?? null"
+        data-testid="child-line"
+        [syContextMenu]="lineMenuFor(c)"
+      >
         <button
           type="button"
           class="sy-focusable sy-queue-open sy-queue-child-open"
-          [attr.aria-current]="activeId() === c.id ? 'true' : null"
+          [attr.aria-current]="isChildActive(c) ? 'true' : null"
           [disabled]="!c.item"
           (click)="openLine(c)"
         >
@@ -1223,13 +1231,15 @@ export class QueueRailComponent {
 
   /**
    * Spinner detail for a row: when its real child sessions are collapsed, merge any
-   * active children into the orbiting dots so hidden child activity stays visible.
+   * active non-subagent child sessions into the orbiting dots so hidden child activity
+   * stays visible (sub-agent jobs are already reflected in `l.detail.subs`).
    */
   spinnerDetailFor(l: StoryLine): SpinnerDetail | null {
     const base = l.detail;
     if (!l.children?.length || !this.isChildrenCollapsed(l.key)) return base;
     const childDots: SubagentState[] = [];
     for (const c of l.children) {
+      if (c.subagentJobId) continue;
       if (c.state === 'thinking' || c.state === 'working' || c.state === 'speaking' || c.state === 'asking') {
         childDots.push(c.state);
       }
@@ -1240,6 +1250,16 @@ export class QueueRailComponent {
       shellsBusy: base?.shellsBusy ?? 0,
       subs: [...(base?.subs ?? []), ...childDots],
     };
+  }
+
+  focusedSub(sessionId: string): string | null {
+    return this.ui.focusedSubagent()[sessionId] ?? null;
+  }
+
+  isChildActive(c: StoryLine): boolean {
+    if (this.activeId() !== c.id) return false;
+    if (c.subagentJobId) return this.focusedSub(c.id) === c.subagentJobId;
+    return !this.focusedSub(c.id);
   }
 
   queued(p: StoryGroup): string {
@@ -1260,7 +1280,10 @@ export class QueueRailComponent {
   }
 
   openLine(l: StoryLine): void {
-    if (l.item) this.open.emit(l.item);
+    if (l.item) {
+      this.ui.focusSubagent(l.id, l.subagentJobId ?? null);
+      this.open.emit(l.item);
+    }
   }
 
   openDecision(l: StoryLine): void {

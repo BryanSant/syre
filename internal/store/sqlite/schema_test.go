@@ -325,3 +325,40 @@ func TestUpsertExternalTaskTitleAndRetitle(t *testing.T) {
 		t.Fatalf("retitle = %q, want Updated title", got.Title)
 	}
 }
+
+func TestUpsertExternalTaskClearsStaleSummaryOnReopen(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	wid := ids.UUID()
+	if err := st.UpsertWorker(ctx, store.Worker{ID: wid, Name: "w", HostGroup: "w", OS: "linux", Arch: "amd64", Status: "online"}); err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := st.UpsertExternalTask(ctx, store.Task{
+		WorkerID:   wid,
+		ExternalID: "ext-reopen",
+		Agent:      "claude",
+		Status:     "completed",
+		Title:      "Syre impl",
+		Summary:    "session ended before reconnect",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Worker reconnects and re-reports the session as running with an empty summary.
+	if _, _, err := st.UpsertExternalTask(ctx, store.Task{
+		WorkerID:   wid,
+		ExternalID: "ext-reopen",
+		Agent:      "claude",
+		Status:     "running",
+		Title:      "Syre impl",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetTask(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "running" || got.Summary != "" {
+		t.Fatalf("expected reopened running task with cleared summary, got status=%q summary=%q", got.Status, got.Summary)
+	}
+}

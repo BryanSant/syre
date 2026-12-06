@@ -1314,18 +1314,15 @@ func interruptNote(a protocol.SessionActivity, version string, at time.Time, mac
 	}
 	var shells, subs []string
 	for _, j := range a.Jobs {
-		if j.State != protocol.JobRunning && j.State != protocol.JobIdle {
+		if j.Finished() {
 			continue
 		}
-		label := strings.TrimSpace(cmpStr(j.Title, j.Command))
+		label := strings.TrimSpace(cmpStr(j.Title, cmpStr(j.Command, j.ID)))
 		if j.Kind == protocol.JobAgent {
 			subs = append(subs, label)
 		} else {
 			shells = append(shells, label)
 		}
-	}
-	for _, s := range a.Subagents {
-		subs = append(subs, strings.TrimSpace(cmpStr(s.Title, s.ID)))
 	}
 	if len(shells) > 0 {
 		fmt.Fprintf(&b, " Background shells that were stopped: %s.", quoteList(shells))

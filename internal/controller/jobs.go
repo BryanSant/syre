@@ -96,12 +96,44 @@ func (h *Hub) JobDetail(ctx context.Context, taskID, jobID string) (protocol.Job
 	return protocol.DecodePayload[protocol.JobDetail](env)
 }
 
+// ChatJobDetail asks the worker running chatID for one background job's detail.
+func (h *Hub) ChatJobDetail(ctx context.Context, chatID, jobID string) (protocol.JobDetail, error) {
+	cs, err := h.store.GetChatSession(ctx, chatID)
+	if err != nil {
+		return protocol.JobDetail{}, err
+	}
+	if cs.WorkerID == "" || !h.IsWorkerConnected(cs.WorkerID) {
+		return protocol.JobDetail{JobID: jobID, Reason: h.workerLabel(ctx, cs.WorkerID) + " isn't connected, so the job's detail can't be read now."}, nil
+	}
+	rctx, cancel := context.WithTimeout(ctx, jobDetailTimeout)
+	defer cancel()
+	env, err := h.RequestWorker(rctx, cs.WorkerID, protocol.MsgJobDetail, protocol.JobDetailRequest{ChatID: chatID, JobID: jobID})
+	if err != nil {
+		return protocol.JobDetail{JobID: jobID, Reason: "The machine didn't answer: " + err.Error()}, nil
+	}
+	return protocol.DecodePayload[protocol.JobDetail](env)
+}
+
 // handleJobDetail serves GET /api/tasks/{id}/jobs/{job}: one background job's detail.
 func (s *Server) handleJobDetail(w http.ResponseWriter, r *http.Request) {
 	res, err := s.hub.JobDetail(r.Context(), r.PathValue("id"), r.PathValue("job"))
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
+	case err != nil:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+	default:
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+// handleChatJobDetail serves GET /api/chats/{id}/jobs/{job}: one background job's detail
+// for a Syre-owned agent chat.
+func (s *Server) handleChatJobDetail(w http.ResponseWriter, r *http.Request) {
+	res, err := s.hub.ChatJobDetail(r.Context(), r.PathValue("id"), r.PathValue("job"))
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat not found"})
 	case err != nil:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 	default:

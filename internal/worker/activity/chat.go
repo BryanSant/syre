@@ -4,6 +4,7 @@
 package activity
 
 import (
+	"cmp"
 	"regexp"
 	"strings"
 	"time"
@@ -50,7 +51,10 @@ type runningTool struct {
 // subagent is the live state of one sub-agent, keyed by the parent's tool call id.
 type subagent struct {
 	id, title    string
+	taskID       string
+	agentType    string
 	state, label string
+	startedAt    time.Time
 	since        time.Time
 	tools        []runningTool
 	pending      map[string]string // open elicitations: id → question
@@ -223,6 +227,12 @@ func (c *Chat) onSubagentEvent(sa *protocol.AgentSubagent, now time.Time) {
 	if t := oneLine(sa.Title); t != "" {
 		s.title = t
 	}
+	if sa.TaskID != "" {
+		s.taskID = sa.TaskID
+	}
+	if sa.AgentType != "" {
+		s.agentType = sa.AgentType
+	}
 	if sa.Background {
 		s.background = true
 	}
@@ -337,7 +347,7 @@ func (c *Chat) sub(id string, now time.Time) *subagent {
 			title = subagentTitle(t.label)
 		}
 	}
-	s := &subagent{id: id, title: title, state: protocol.ActivityThinking, since: now, pending: map[string]string{}}
+	s := &subagent{id: id, title: title, state: protocol.ActivityThinking, startedAt: now, since: now, pending: map[string]string{}}
 	c.subs = append(c.subs, s)
 	return s
 }
@@ -672,16 +682,55 @@ func (c *Chat) Activity(now time.Time) protocol.SessionActivity {
 		Since:        c.since.UTC(),
 		At:           now.UTC(),
 	}
-	if len(c.jobs) > 0 {
-		// The reported jobs as they are: the publisher matches them with the process
-		// tree's shells (activity.MergeJobs).
-		a.Jobs = append([]protocol.BackgroundJob(nil), c.jobs...)
-	}
-	for _, s := range c.subs {
-		if len(a.Subagents) == protocol.MaxSubagents {
-			break
+	if len(c.jobs) > 0 || len(c.subs) > 0 {
+		// The reported jobs and sub-agents as one list: the publisher merges them with the
+		// process tree's shells (activity.MergeJobs).
+		at := make(map[string]int, len(c.jobs))
+		a.Jobs = make([]protocol.BackgroundJob, 0, len(c.jobs)+len(c.subs))
+		for _, j := range c.jobs {
+			at[j.ID] = len(a.Jobs)
+			if j.ToolCallID != "" {
+				at[j.ToolCallID] = len(a.Jobs)
+			}
+			a.Jobs = append(a.Jobs, j)
 		}
-		a.Subagents = append(a.Subagents, protocol.SubagentActivity{ID: s.id, Title: s.title, State: s.state, Label: s.label, Since: s.since.UTC()})
+		for _, s := range c.subs {
+			if i, ok := at[s.id]; ok {
+				// The agent reported the sub-agent as a job too (a background Agent call):
+				// one row, which shows what the sub-agent does now while it runs.
+				j := &a.Jobs[i]
+				if !j.Finished() && s.state != "" {
+					j.State, j.Label, j.Since = s.state, s.label, s.since.UTC()
+				}
+				j.Title = cmp.Or(j.Title, s.title)
+				j.AgentType = cmp.Or(j.AgentType, s.agentType)
+				j.AgentTaskID = cmp.Or(j.AgentTaskID, s.taskID)
+				j.HasOutput = true
+				continue
+			}
+			if len(a.Jobs) >= protocol.MaxJobs {
+				break
+			}
+			startedAt := s.startedAt
+			if startedAt.IsZero() {
+				startedAt = s.since
+			}
+			a.Jobs = append(a.Jobs, protocol.BackgroundJob{
+				ID:          s.id,
+				Kind:        protocol.JobAgent,
+				Title:       s.title,
+				AgentType:   s.agentType,
+				Background:  s.background,
+				State:       s.state,
+				Label:       s.label,
+				StartedAt:   startedAt.UTC(),
+				Since:       s.since.UTC(),
+				ToolCallID:  s.id,
+				AgentTaskID: s.taskID,
+				HasOutput:   true,
+				Source:      protocol.JobSourceAgent,
+			})
+		}
 	}
 	return a
 }
@@ -728,12 +777,16 @@ func (c *Chat) onJob(e *protocol.AgentJob, now time.Time) bool {
 		id := firstNonEmpty(e.ToolCallID, e.TaskID)
 		c.jobs = append(c.jobs, protocol.BackgroundJob{ID: id, Kind: e.Kind, Title: e.Title, Command: e.Command,
 			AgentType: e.AgentType, Background: e.Background, State: protocol.JobRunning, StartedAt: now.UTC(),
-			Since: now.UTC(), ToolCallID: e.ToolCallID, AgentTaskID: e.TaskID})
+			Since: now.UTC(), ToolCallID: e.ToolCallID, AgentTaskID: e.TaskID,
+			HasOutput: e.Kind == protocol.JobAgent || e.OutputFile != ""})
 		i = len(c.jobs) - 1
 	}
 	j := &c.jobs[i]
 	if e.TaskID != "" {
 		j.AgentTaskID = e.TaskID
+	}
+	if e.OutputFile != "" {
+		j.HasOutput = true
 	}
 	switch e.Status {
 	case protocol.JobDone, protocol.JobFailed, protocol.JobKilled:

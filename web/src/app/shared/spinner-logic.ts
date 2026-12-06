@@ -1,4 +1,4 @@
-import { ActivityState, LoadCause, SessionActivity, SubagentState, WorkerLoad } from '../core/models/activity.models';
+import { ActivityState, LoadCause, SessionActivity, SubagentState, WorkerLoad, activeSubagentJobs, subagentStateOfJob } from '../core/models/activity.models';
 import { loadLevelOf } from '../core/state/activity-logic';
 import { ControlLabel } from '../core/state/work-logic';
 import { AGENT_MARKS } from './agent-marks';
@@ -78,26 +78,28 @@ export const SPINNER_LABEL_COLORS: Record<SpinnerState, string> = {
 /**
  * The ring state for a session from its activity and its control annunciator. A sub-agent
  * asking turns the whole ring amber (asking); a parent that only waits on its sub-agents
- * shows a plain grey ring (waiting) and lets the dots carry the motion.
+ * (or finished its own turn while background sub-agents keep running) shows a plain grey
+ * ring (waiting) and lets the dots carry the motion.
  */
-export function spinnerStateOf(activity: Pick<SessionActivity, 'state' | 'waiting' | 'subagents'> | undefined, control?: ControlLabel): SpinnerState {
+export function spinnerStateOf(activity: Pick<SessionActivity, 'state' | 'waiting' | 'jobs'> | undefined, control?: ControlLabel): SpinnerState {
   if (control === 'YOU') return 'you';
   if (control === 'HELD' || control === 'SUSPENDED') return 'held';
   const s: ActivityState = activity?.state ?? 'done';
   if (s === 'blocked') return 'held';
+  const subs = activeSubagentJobs(activity);
+  if (subs.some((x) => x.state === 'asking') && s !== 'error' && s !== 'queued') return 'asking';
+  if (s === 'done' && subs.length > 0) return 'waiting';
   if (control === 'IDLE' && s === 'done') return 'idle';
   if (s === 'done' || s === 'error' || s === 'queued') return s;
-  if (activity?.subagents?.some((x) => x.state === 'asking')) return 'asking';
   if (s === 'working' && activity?.waiting) return 'waiting';
   return s;
 }
 
 /** The shells and sub-agents of a session for its spinner; null when it has none. */
-export function spinnerDetailOf(a: Pick<SessionActivity, 'state' | 'shells' | 'shells_busy' | 'subagents'> | undefined | null): SpinnerDetail | null {
+export function spinnerDetailOf(a: Pick<SessionActivity, 'state' | 'shells' | 'shells_busy' | 'jobs'> | undefined | null): SpinnerDetail | null {
   if (!a) return null;
   const shells = a.shells ?? 0;
-  // After the turn only background sub-agents remain (syred drops the others).
-  const subs = (a.subagents ?? []).map((s) => s.state);
+  const subs = activeSubagentJobs(a).map((j) => subagentStateOfJob(j.state));
   if (!shells && !subs.length) return null;
   return { shells, shellsBusy: Math.min(a.shells_busy ?? 0, shells), subs };
 }

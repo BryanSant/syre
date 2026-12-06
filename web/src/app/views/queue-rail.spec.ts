@@ -116,8 +116,10 @@ describe('spinner logic', () => {
     expect(spinnerStateOf(undefined)).toBe('done');
     // A parent waiting on its sub-agents: a plain grey ring; a sub-agent asking: amber.
     expect(spinnerStateOf({ state: 'working', waiting: true })).toBe('waiting');
-    expect(spinnerStateOf({ state: 'working', waiting: true, subagents: [{ id: 'a', state: 'asking', since: '' }] })).toBe('asking');
-    expect(spinnerStateOf({ state: 'done', subagents: [{ id: 'a', state: 'asking', since: '' }] })).toBe('done');
+    expect(spinnerStateOf({ state: 'working', waiting: true, jobs: [{ id: 'a', kind: 'agent', state: 'asking', started_at: '', since: '' }] })).toBe('asking');
+    expect(spinnerStateOf({ state: 'done', jobs: [{ id: 'a', kind: 'agent', state: 'asking', started_at: '', since: '' }] })).toBe('asking');
+    expect(spinnerStateOf({ state: 'done', jobs: [{ id: 'a', kind: 'agent', state: 'working', started_at: '', since: '' }] })).toBe('waiting');
+    expect(spinnerStateOf({ state: 'done', jobs: [{ id: 'a', kind: 'agent', state: 'done', started_at: '', since: '' }] })).toBe('done');
   });
 
   it('derives shells and sub-agents for the badge, dots and words', () => {
@@ -126,9 +128,9 @@ describe('spinner logic', () => {
       state: 'thinking',
       shells: 3,
       shells_busy: 2,
-      subagents: [
-        { id: 'a', state: 'working', since: '' },
-        { id: 'b', state: 'speaking', since: '' },
+      jobs: [
+        { id: 'a', kind: 'agent', state: 'working', started_at: '', since: '' },
+        { id: 'b', kind: 'agent', state: 'speaking', started_at: '', since: '' },
       ],
     });
     expect(d).toEqual({ shells: 3, shellsBusy: 2, subs: ['working', 'speaking'] });
@@ -139,7 +141,7 @@ describe('spinner logic', () => {
     );
     expect(describeActivity('thinking', { agent: 'agy', detail: d })).toBe('Antigravity · thinking · 3 shells (2 busy) · 2 sub-agents');
     // Done: shells left running and background sub-agents stay.
-    expect(spinnerDetailOf({ state: 'done', shells: 1, subagents: [{ id: 'a', state: 'working', since: '' }] })).toEqual({ shells: 1, shellsBusy: 0, subs: ['working'] });
+    expect(spinnerDetailOf({ state: 'done', shells: 1, jobs: [{ id: 'a', kind: 'agent', state: 'working', started_at: '', since: '' }] })).toEqual({ shells: 1, shellsBusy: 0, subs: ['working'] });
     // Four dots, then "+N".
     const o = orbitDots(['working', 'working', 'thinking', 'speaking', 'working', 'thinking']);
     expect(o.dots.length).toBe(4);
@@ -643,7 +645,7 @@ describe('fleet machine rows', () => {
         shells: 2,
         shells_busy: 1,
         shell_list: shells,
-        subagents: [{ id: 's1', title: 'S3 client tests', state: 'working', label: 'Run: go test', since: iso(NOW - 120_000) }],
+        jobs: [{ id: 's1', kind: 'agent', title: 'S3 client tests', state: 'working', label: 'Run: go test', started_at: iso(NOW - 120_000), since: iso(NOW - 120_000) }],
       }),
       'task:d': act('d', 'done', { shells: 1, shell_list: [{ ...shells[0], dangling: true }] }),
       'task:e': act('e', 'done'),
@@ -1148,5 +1150,42 @@ describe('stall line in the Work view', () => {
     expect(line.nowTitle).toBe('the facts');
     const plain = storyFor([task('a', 'running')], [act('a', 'working', { label: 'Run: npm test' })]).flatMap((p) => p.inFlight).find((l) => l.id === 'a')!;
     expect(plain.now).not.toContain('Quiet');
+  });
+});
+
+describe('sub-agent child rows in the Work Queue', () => {
+  it('renders running sub-agents as indented child rows and keeps the parent active when its turn ended', () => {
+    const extTask = task('ext1', 'idle', { origin: 'external', title: 'Syre impl plan' });
+    const extAct = act('ext1', 'done', {
+      jobs: [
+        {
+          id: 'ta',
+          kind: 'agent',
+          title: 'F4a checks and incidents',
+          agent_type: 'general-purpose',
+          state: 'working',
+          label: 'Formatting checker.go',
+          started_at: iso(NOW - 17 * 60_000),
+          since: iso(NOW - 60_000),
+          background: true,
+          has_output: true,
+        },
+      ],
+    });
+    const story = storyFor([extTask], [extAct]);
+    const parent = story.flatMap((p) => p.inFlight).find((l) => l.id === 'ext1')!;
+    expect(parent).toBeDefined();
+    expect(parent.state).toBe('waiting');
+    expect(parent.settled).toBe(false);
+    expect(parent.detail?.subs).toEqual(['working']);
+    expect(parent.children?.length).toBe(1);
+    expect(parent.children![0]).toMatchObject({
+      id: 'ext1',
+      subagentJobId: 'ta',
+      title: 'F4a checks and incidents',
+      state: 'working',
+    });
+    expect(parent.children![0].now).toContain('Formatting checker.go');
+    expect(parent.children![0].now).toContain('17m');
   });
 });

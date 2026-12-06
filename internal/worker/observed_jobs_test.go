@@ -280,3 +280,58 @@ func TestObservedJobsGrokSubagent(t *testing.T) {
 		t.Fatalf("finished: %q", got)
 	}
 }
+
+// Reproduces syred restarting mid-run while a Claude background sub-agent is still active:
+// observe.Registry resumes from its persisted byte offset (u.Carried == true) with no new
+// events, and hydrateJobs replays the session from offset 0 to recover the running
+// sub-agent while dropping historical sub-agents that finished long ago.
+func TestObservedJobsHydrateAfterRestart(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 11, 29, 16, 10, 0, 0, time.UTC)
+	sessPath := filepath.Join(dir, "sess1.jsonl")
+	oldDoneAgent := `{"type":"assistant","message":{"id":"m0","content":[{"type":"tool_use","id":"told","name":"Agent","input":{"description":"Old task","prompt":"done long ago","run_in_background":true}}]},"timestamp":"2026-11-29T16:00:00Z"}`
+	oldDoneNotif := notification("a0", "told", "completed", `Agent \"Old task\" finished`)
+	if err := os.WriteFile(sessPath, []byte(strings.Join([]string{oldDoneAgent, oldDoneNotif, bgAgent, agentRes}, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(dir, "sess1", "subagents")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	subLines := strings.Join([]string{
+		`{"type":"user","isSidechain":true,"message":{"role":"user","content":"Implement F4a"},"timestamp":"2026-11-29T16:00:02Z"}`,
+		`{"type":"assistant","isSidechain":true,"message":{"id":"s1","content":[{"type":"tool_use","id":"g1","name":"Grep","input":{"pattern":"checker"}}]},"timestamp":"2026-11-29T16:05:00Z"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(sub, "agent-a7.jsonl"), []byte(subLines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "agent-a7.meta.json"), []byte(`{"agentType":"general-purpose","toolUseId":"ta"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(sessPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := &observedSessions{
+		now:     func() time.Time { return now },
+		st:      map[string]*observedState{},
+		sources: []observe.Source{&observe.ClaudeSource{}},
+		emit:    func(protocol.ExternalSessionPayload) {},
+	}
+	s := observe.Session{Agent: "claude", ID: "sess1", Path: sessPath, Size: info.Size(), ModTime: now, Status: protocol.ChatStatusWorking}
+	o.handle(observe.Update{Kind: observe.UpdateEvents, Session: s, Carried: true})
+
+	var sent []protocol.ExternalSessionJobs
+	o.tickJobs(func(m protocol.ExternalSessionJobs) { sent = append(sent, m) })
+	if len(sent) != 1 || len(sent[0].Jobs) != 1 {
+		t.Fatalf("expected 1 hydrated active sub-agent, got %+v", sent)
+	}
+	j := sent[0].Jobs[0]
+	if j.ID != "ta" || j.Kind != protocol.JobAgent || j.State != protocol.ActivityWorking || j.Label != "Search: checker" || j.AgentType != "general-purpose" {
+		t.Fatalf("unexpected hydrated job: %+v", j)
+	}
+	detail := o.JobDetail(context.Background(), protocol.JobDetailRequest{ExternalID: "sess1", JobID: "ta"})
+	if !detail.Available || detail.Prompt != "Implement F4a" || len(detail.Events) != 1 {
+		t.Fatalf("unexpected hydrated job detail: %+v", detail)
+	}
+}

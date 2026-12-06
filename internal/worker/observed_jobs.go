@@ -1,7 +1,6 @@
 package worker
 
 import (
-	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -41,12 +40,11 @@ const (
 	// jobPollEvery bounds how often a running shell's output file is polled for its end,
 	// for an agent that registered a poller (observe.RegisterJobPoller).
 	jobPollEvery = 2 * time.Second
-	// subagentTailBytes is how much of a sub-agent's transcript is read for its state.
-	subagentTailBytes = 64 << 10
-	// jobOutputTail and jobDetailMaxEvents bound a job detail reply.
-	jobOutputTail      = 16 << 10
-	jobDetailMaxEvents = 200
-	jobDetailMaxRead   = 4 << 20
+	// jobOutputTail bounds a shell job detail reply.
+	jobOutputTail = 16 << 10
+	// hydrateMaxChunks bounds how many Read chunks startup job hydration scans for one
+	// carried live session (8 * 4 MiB = 32 MiB for JSONL transcripts).
+	hydrateMaxChunks = 8
 	// maxBashCalls bounds the running Bash calls remembered per session.
 	maxBashCalls = 64
 )
@@ -79,13 +77,12 @@ type bashCall struct {
 
 type observedJob struct {
 	// agent is the session's agent ("claude", "agy", …): its rule says which output
-	// files may be read (observe.JobOutputOK).
+	// files may be read (observe.JobOutputOK) and which SubagentReader polls/reads it.
 	agent      string
 	job        protocol.BackgroundJob
 	outputFile string
-	// transcript is a sub-agent's transcript, once found; size its last read size.
-	transcript string
-	size       int64
+	// version is the last file fingerprint observed by observe.PollSubagent.
+	version int64
 	// lookedAt is when a sub-agent's transcript was last looked for or a shell's output
 	// file last polled.
 	lookedAt time.Time
@@ -322,60 +319,57 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 	}
 	o.mu.Unlock()
 
-	// Sub-agents: read outside the lock, apply under it.
-	type seen struct {
-		path, state, label string
-		size               int64
-		finished           bool
-		agentType          string
+	// Sub-agents: poll each agent's SubagentReader outside the lock, apply under it.
+	type subPoll struct {
+		agent, sessionPath, sessionID string
+		job                           protocol.BackgroundJob
+		prevVersion                   int64
 	}
-	results := make([]seen, len(looks))
+	subPolls := make([]subPoll, len(looks))
+	o.mu.Lock()
 	for i, l := range looks {
-		o.mu.Lock()
-		job, tr, size := l.j.job, l.j.transcript, l.j.size
-		o.mu.Unlock()
-		results[i] = seen{path: tr, size: size}
-		if tr == "" {
-			tr = findSubagentTranscript(paths[i], job)
-			results[i].path = tr
+		subPolls[i] = subPoll{
+			agent:       l.sj.agent,
+			sessionPath: paths[i],
+			sessionID:   l.sj.extID,
+			job:         l.j.job,
+			prevVersion: l.j.version,
 		}
-		if tr == "" {
-			continue
-		}
-		if meta := readSubagentMeta(tr); meta.Finished && job.Background {
-			results[i].finished = true
-		} else if meta.AgentType != "" {
-			results[i].agentType = meta.AgentType
-		}
-		info, err := os.Stat(tr)
-		if err != nil || info.Size() == size {
-			continue
-		}
-		results[i].size = info.Size()
-		results[i].state, results[i].label = subagentNow(tr, info.Size())
+	}
+	o.mu.Unlock()
+	results := make([]observe.SubagentSnap, len(looks))
+	for i, sp := range subPolls {
+		results[i] = observe.PollSubagent(context.Background(), sp.agent, sp.sessionPath, sp.sessionID, sp.job, sp.prevVersion)
 	}
 
 	o.mu.Lock()
 	for i, l := range looks {
 		r, j := results[i], l.j
-		if r.path != "" && j.transcript == "" {
-			j.transcript, j.job.HasOutput, l.sj.dirty = r.path, true, true
+		if !r.Found {
+			continue
 		}
-		if r.agentType != "" && j.job.AgentType == "" {
-			j.job.AgentType, l.sj.dirty = r.agentType, true
+		if r.HasOutput && !j.job.HasOutput {
+			j.job.HasOutput, l.sj.dirty = true, true
 		}
-		if r.finished && !j.job.Finished() {
-			j.finish(protocol.JobDone, nil, now)
+		if r.AgentType != "" && j.job.AgentType == "" {
+			j.job.AgentType, l.sj.dirty = r.AgentType, true
+		}
+		if r.Finished && !j.job.Finished() {
+			st := r.Status
+			if st == "" {
+				st = protocol.JobDone
+			}
+			j.finish(st, nil, now)
 			l.sj.dirty = true
 			continue
 		}
-		if r.size != j.size && r.state != "" {
-			j.size = r.size
-			if r.state != j.job.State || r.label != j.job.Label {
-				if r.state != j.job.State {
+		if r.Version != j.version && r.State != "" {
+			j.version = r.Version
+			if r.State != j.job.State || r.Label != j.job.Label {
+				if r.State != j.job.State {
 					j.job.Since = now
 				}
-				j.job.State, j.job.Label, l.sj.dirty = r.state, r.label, true
+				j.job.State, j.job.Label, l.sj.dirty = r.State, r.Label, true
 			}
 		}
 	}
@@ -436,7 +430,7 @@ func (sj *sessionJobs) report() protocol.ExternalSessionJobs {
 	for _, id := range sj.order {
 		reported = append(reported, sj.jobs[id].job)
 	}
-	jobs := activity.MergeJobs(reported, sj.shells.List, nil)
+	jobs := activity.MergeJobs(reported, sj.shells.List)
 	if len(jobs) == 0 {
 		jobs = nil
 	}
@@ -446,7 +440,7 @@ func (sj *sessionJobs) report() protocol.ExternalSessionJobs {
 
 // shellMatched reports whether a process of the session runs j's command.
 func shellMatched(sj *sessionJobs, j protocol.BackgroundJob) bool {
-	for _, m := range activity.MergeJobs([]protocol.BackgroundJob{j}, sj.shells.List, nil) {
+	for _, m := range activity.MergeJobs([]protocol.BackgroundJob{j}, sj.shells.List) {
 		if m.ID == j.ID {
 			return m.PID > 0
 		}
@@ -458,90 +452,6 @@ func sameExternalJobs(a, b protocol.ExternalSessionJobs) bool {
 	x := protocol.SessionActivity{Shells: a.Shells, ShellsBusy: a.ShellsBusy, ShellList: a.ShellList, Jobs: a.Jobs}
 	y := protocol.SessionActivity{Shells: b.Shells, ShellsBusy: b.ShellsBusy, ShellList: b.ShellList, Jobs: b.Jobs}
 	return x.SameDetail(y)
-}
-
-// subagentsDir is where claude keeps the sub-agents of the session at path.
-func subagentsDir(path string) string {
-	return filepath.Join(strings.TrimSuffix(path, ".jsonl"), "subagents")
-}
-
-// subagentMeta is the part of claude's agent-<id>.meta.json used here.
-type subagentMeta struct {
-	AgentType string `json:"agentType"`
-	ToolUseID string `json:"toolUseId"`
-	Finished  bool   `json:"finished"`
-}
-
-func readSubagentMeta(transcript string) subagentMeta {
-	var m subagentMeta
-	if b, err := os.ReadFile(strings.TrimSuffix(transcript, ".jsonl") + ".meta.json"); err == nil {
-		_ = json.Unmarshal(b, &m)
-	}
-	return m
-}
-
-// findSubagentTranscript finds a sub-agent's transcript: by its agent id, else by the
-// tool call that started it (a foreground agent's id is only known when it ends).
-func findSubagentTranscript(sessionPath string, j protocol.BackgroundJob) string {
-	if sessionPath == "" {
-		return ""
-	}
-	dir := subagentsDir(sessionPath)
-	if j.AgentTaskID != "" {
-		p := filepath.Join(dir, "agent-"+j.AgentTaskID+".jsonl")
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-	if j.ToolCallID == "" {
-		return "" // keyed by its own id only (grok's), with no tool call to match
-	}
-	metas, _ := filepath.Glob(filepath.Join(dir, "agent-*.meta.json"))
-	for _, m := range metas {
-		tr := strings.TrimSuffix(m, ".meta.json") + ".jsonl"
-		if readSubagentMeta(tr).ToolUseID == j.ToolCallID {
-			if _, err := os.Stat(tr); err == nil {
-				return tr
-			}
-		}
-	}
-	return ""
-}
-
-// subagentNow is what a sub-agent does now, from the end of its transcript: running a
-// tool (working, with the call's title), writing (speaking), else thinking.
-func subagentNow(path string, size int64) (state, label string) {
-	b, err := readTail(path, size, subagentTailBytes)
-	if err != nil {
-		return "", ""
-	}
-	evs := observe.ClaudeSidechainEvents("", b)
-	running := map[string]*protocol.AgentToolCall{}
-	var order []string
-	last := ""
-	for _, ev := range evs {
-		switch ev.Kind {
-		case protocol.EventToolCall:
-			if ev.ToolCall.Status == "running" {
-				running[ev.ToolCall.ID] = ev.ToolCall
-				order = append(order, ev.ToolCall.ID)
-			} else {
-				delete(running, ev.ToolCall.ID)
-			}
-			last = "tool"
-		case protocol.EventMessage:
-			last = "message"
-		}
-	}
-	for i := len(order) - 1; i >= 0; i-- {
-		if tc := running[order[i]]; tc != nil {
-			return protocol.ActivityWorking, chat.Truncate(cmp.Or(tc.Title, tc.Name), 160)
-		}
-	}
-	if last == "message" {
-		return protocol.ActivitySpeaking, ""
-	}
-	return protocol.ActivityThinking, ""
 }
 
 // readTail reads up to limit bytes from the end of path (of size bytes), starting at a
@@ -570,16 +480,77 @@ func readTail(path string, size, limit int64) ([]byte, error) {
 // ansiEscape matches terminal escape sequences in a shell's output.
 var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)`)
 
+// hydrateJobs replays s from offset 0 (bounded by hydrateMaxChunks) to rebuild any
+// background shells and sub-agents that were already running before syred restarted.
+// Must be called without o.mu held.
+func (o *observedSessions) hydrateJobs(ctx context.Context, s observe.Session) {
+	src := o.source(s.Agent)
+	if src == nil || s.Path == "" {
+		return
+	}
+	var collected []protocol.AgentChatEvent
+	var offset int64
+	for range hydrateMaxChunks {
+		if ctx.Err() != nil {
+			break
+		}
+		evs, next, err := src.Read(ctx, s, offset)
+		if err != nil || next <= offset {
+			break
+		}
+		for _, ev := range evs {
+			if ev.Kind == protocol.EventJob || ev.Kind == protocol.EventToolCall {
+				collected = append(collected, ev)
+			}
+		}
+		offset = next
+		if s.Size > 0 && offset >= s.Size {
+			break
+		}
+	}
+	if len(collected) == 0 {
+		return
+	}
+	now := o.now()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.applyJobEvents(s, collected)
+	// Immediately drop historical jobs that finished well before restart so they never
+	// flash as lingering finished rows on the hub.
+	if sj := o.jobs[s.ID]; sj != nil {
+		keep := sj.order[:0]
+		for _, id := range sj.order {
+			j := sj.jobs[id]
+			if j.job.Finished() && now.Sub(j.job.EndedAt) >= jobLinger {
+				delete(sj.jobs, id)
+				if j.job.AgentTaskID != "" {
+					delete(sj.byTask, j.job.AgentTaskID)
+				}
+				continue
+			}
+			keep = append(keep, id)
+		}
+		sj.order = keep
+		if len(sj.order) == 0 && sj.shells.Count == 0 {
+			delete(o.jobs, s.ID)
+		} else {
+			sj.dirty = true
+		}
+	}
+}
+
 // JobDetail reads one job's detail for MsgJobDetail.
-func (o *observedSessions) JobDetail(_ context.Context, req protocol.JobDetailRequest) protocol.JobDetail {
+func (o *observedSessions) JobDetail(ctx context.Context, req protocol.JobDetailRequest) protocol.JobDetail {
 	res := protocol.JobDetail{JobID: req.JobID}
 	o.mu.Lock()
 	var j observedJob
+	var sessionPath, sessionID string
 	found := false
 	if sj := o.jobs[req.ExternalID]; sj != nil {
 		if p := sj.jobs[req.JobID]; p != nil {
 			j, found = *p, true
 			j.agent = sj.agent
+			sessionPath, sessionID = sj.path, sj.extID
 		}
 		if !found {
 			res.Reason = "Only the process is known for this shell: its output goes to the agent's terminal."
@@ -596,7 +567,14 @@ func (o *observedSessions) JobDetail(_ context.Context, req protocol.JobDetailRe
 	case protocol.JobShell:
 		return shellJobDetail(res, j)
 	case protocol.JobAgent:
-		return agentJobDetail(res, j)
+		d := observe.ReadSubagent(ctx, j.agent, sessionPath, sessionID, j.job)
+		res.Available = d.Available
+		res.Reason = d.Reason
+		res.Prompt = d.Prompt
+		res.AgentType = d.AgentType
+		res.Events = d.Events
+		res.EventsTruncated = d.Truncated
+		return res
 	}
 	res.Reason = "No detail for this job."
 	return res
@@ -621,60 +599,5 @@ func shellJobDetail(res protocol.JobDetail, j observedJob) protocol.JobDetail {
 	res.Available = true
 	res.OutputTruncated = info.Size() > int64(len(b))
 	res.Output = chat.Redact(ansiEscape.ReplaceAllString(strings.ToValidUTF8(string(b), "�"), ""))
-	return res
-}
-
-func agentJobDetail(res protocol.JobDetail, j observedJob) protocol.JobDetail {
-	if j.transcript == "" {
-		res.Reason = "Its transcript hasn't been found yet."
-		return res
-	}
-	info, err := os.Stat(j.transcript)
-	if err != nil {
-		res.Reason = "Its transcript can't be read: " + err.Error()
-		return res
-	}
-	b, err := readTail(j.transcript, info.Size(), jobDetailMaxRead)
-	if err != nil {
-		res.Reason = "Its transcript can't be read: " + err.Error()
-		return res
-	}
-	res.Available = true
-	res.AgentType = cmp.Or(j.job.AgentType, readSubagentMeta(j.transcript).AgentType)
-	res.EventsTruncated = info.Size() > int64(len(b))
-	var steps []protocol.AgentChatEvent
-	for _, ev := range observe.ClaudeSidechainEvents("", b) {
-		switch ev.Kind {
-		case protocol.EventUserMessage:
-			if res.Prompt == "" && !res.EventsTruncated {
-				res.Prompt = ev.Text
-				continue
-			}
-		case protocol.EventMessage, protocol.EventToolCall:
-		default:
-			continue
-		}
-		steps = append(steps, ev)
-	}
-	// A tool call's result replaces its start (same id): keep each call once, last state.
-	at := map[string]int{}
-	var out []protocol.AgentChatEvent
-	for _, ev := range steps {
-		if ev.Kind == protocol.EventToolCall {
-			if i, ok := at[ev.ToolCall.ID]; ok {
-				out[i] = ev
-				continue
-			}
-			at[ev.ToolCall.ID] = len(out)
-		}
-		out = append(out, ev)
-	}
-	if len(out) > jobDetailMaxEvents {
-		out, res.EventsTruncated = out[len(out)-jobDetailMaxEvents:], true
-	}
-	for i := range out {
-		out[i].Seq = int64(i + 1)
-	}
-	res.Events = out
 	return res
 }

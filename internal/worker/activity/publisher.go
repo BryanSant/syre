@@ -128,8 +128,8 @@ type Shells struct {
 
 func (s Shells) apply(a *protocol.SessionActivity, reported []protocol.BackgroundJob) {
 	a.Shells, a.ShellsBusy, a.ShellList = s.Count, s.Busy, s.List
-	// The reported jobs, shells and sub-agents as one job list (the dock reads it).
-	a.Jobs = MergeJobs(reported, a.ShellList, a.Subagents)
+	// The reported jobs (shells and sub-agents) and process-tree shells as one list.
+	a.Jobs = MergeJobs(reported, a.ShellList)
 	if len(a.Jobs) == 0 {
 		a.Jobs = nil
 	}

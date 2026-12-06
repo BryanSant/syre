@@ -237,23 +237,17 @@ func TestExternalSubagentFoldingAndParentLinks(t *testing.T) {
 		t.Fatalf("expected no standalone task for transcript-less child session")
 	}
 	act, ok := th.h.sessionActivity("task:" + parent.ID)
-	if !ok || len(act.Subagents) != 1 {
-		t.Fatalf("expected 1 folded subagent on parent activity, got ok=%v subagents=%+v", ok, act.Subagents)
-	}
-	if act.Subagents[0].ID != "ext:child-claude-p" || act.Subagents[0].State != protocol.ActivityWorking {
-		t.Fatalf("unexpected folded subagent: %+v", act.Subagents[0])
-	}
-	// The jobs dock reads activity.jobs: the folded child is an agent job there too.
-	if len(act.Jobs) != 1 || act.Jobs[0].ID != "ext:child-claude-p" || act.Jobs[0].Kind != protocol.JobAgent ||
+	// The folded child is an agent job on the parent's activity.
+	if !ok || len(act.Jobs) != 1 || act.Jobs[0].ID != "ext:child-claude-p" || act.Jobs[0].Kind != protocol.JobAgent ||
 		act.Jobs[0].State != protocol.ActivityWorking || act.Jobs[0].Label != "Bash: jt.sh" {
-		t.Fatalf("expected the folded child as an agent job, got %+v", act.Jobs)
+		t.Fatalf("expected 1 folded agent job on parent activity, got ok=%v jobs=%+v", ok, act.Jobs)
 	}
 	// A worker's jobs report for the parent keeps the folded job beside its own.
 	if got := withFoldedJobs([]protocol.BackgroundJob{{ID: "call-1", Kind: protocol.JobShell}}, act.Jobs); len(got) != 2 || got[1].ID != "ext:child-claude-p" {
 		t.Fatalf("worker jobs report dropped the folded job: %+v", got)
 	}
 
-	// 3. Parent status update preserves folded subagents (keepDetail).
+	// 3. Parent status update preserves folded sub-agent jobs (keepDetail).
 	th.h.handleExternalSession(ctx, "w-boca", protocol.ExternalSessionPayload{
 		ExternalID:    "parent-claude",
 		Agent:         "claude",
@@ -264,14 +258,11 @@ func TestExternalSubagentFoldingAndParentLinks(t *testing.T) {
 		HasTranscript: true,
 	})
 	act, _ = th.h.sessionActivity("task:" + parent.ID)
-	if len(act.Subagents) != 1 || act.Subagents[0].ID != "ext:child-claude-p" {
-		t.Fatalf("expected parent status update to preserve folded subagents, got %+v", act.Subagents)
-	}
 	if len(act.Jobs) != 1 || act.Jobs[0].ID != "ext:child-claude-p" {
 		t.Fatalf("expected parent status update to preserve the folded job, got %+v", act.Jobs)
 	}
 
-	// 4. Child finishes (idle/done) -> removed from parent's Subagents.
+	// 4. Child finishes (idle/done) -> removed from parent's Jobs.
 	th.h.handleExternalSession(ctx, "w-boca", protocol.ExternalSessionPayload{
 		ExternalID:       "child-claude-p",
 		ParentExternalID: "parent-claude",
@@ -282,9 +273,6 @@ func TestExternalSubagentFoldingAndParentLinks(t *testing.T) {
 		HasTranscript:    false,
 	})
 	act, _ = th.h.sessionActivity("task:" + parent.ID)
-	if len(act.Subagents) != 0 {
-		t.Fatalf("expected folded subagent to be removed on done, got %+v", act.Subagents)
-	}
 	if len(act.Jobs) != 0 {
 		t.Fatalf("expected the folded job to be removed on done, got %+v", act.Jobs)
 	}

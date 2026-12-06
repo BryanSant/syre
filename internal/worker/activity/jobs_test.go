@@ -17,6 +17,7 @@ func TestMergeJobs(t *testing.T) {
 		{ID: "tl", Kind: protocol.JobShell, Command: long, State: protocol.JobRunning, StartedAt: t0},
 		{ID: "tn", Kind: protocol.JobShell, Command: "make e2e", State: protocol.JobRunning, StartedAt: t0},
 		{ID: "ta", Kind: protocol.JobAgent, Title: "Survey", State: protocol.JobRunning, StartedAt: t0},
+		{ID: "tz", Kind: protocol.JobAgent, Title: "Docs", State: protocol.ActivityThinking, StartedAt: t0, Since: t0},
 	}
 	shells := []protocol.ShellInfo{
 		{PID: 10, Command: "go test ./...", StartedAt: t0.Add(-time.Hour), Busy: true},               // an older run: not this job's
@@ -24,11 +25,7 @@ func TestMergeJobs(t *testing.T) {
 		{PID: 12, Command: string([]rune(normCommand(long))[:299]) + "…", StartedAt: t0, Busy: true}, // capped by the tracker
 		{PID: 13, Command: "npx ng serve", StartedAt: t0.Add(-time.Minute), Busy: true},
 	}
-	subs := []protocol.SubagentActivity{
-		{ID: "ta", Title: "Survey", State: protocol.ActivityWorking},
-		{ID: "tz", Title: "Docs", State: protocol.ActivityThinking, Since: t0},
-	}
-	got := MergeJobs(reported, shells, subs)
+	got := MergeJobs(reported, shells)
 	var lines []string
 	for _, j := range got {
 		lines = append(lines, j.ID+" "+j.State+" "+j.Source+" pid="+itoa(j.PID))
@@ -57,7 +54,7 @@ func TestMergeJobsCapsFinishedFirst(t *testing.T) {
 		}
 		reported = append(reported, j)
 	}
-	got := MergeJobs(reported, nil, nil)
+	got := MergeJobs(reported, nil)
 	if len(got) != protocol.MaxJobs || got[0].ID != "j3" || got[1].ID != "j4" {
 		t.Fatalf("kept %d jobs starting %s %s; want %d starting j3 j4 (the oldest finished dropped)", len(got), got[0].ID, got[1].ID, protocol.MaxJobs)
 	}
@@ -113,8 +110,7 @@ func TestMergeJobsByPID(t *testing.T) {
 	t0 := time.Date(2026, 11, 29, 16, 0, 0, 0, time.UTC)
 	got := MergeJobs(
 		[]protocol.BackgroundJob{{ID: "tc", Kind: protocol.JobShell, Command: "sleep 5; exit 2", State: protocol.JobRunning, StartedAt: t0, PID: 4242}},
-		[]protocol.ShellInfo{{PID: 4242, Command: "zsh -c IFS= builtin read -r line <&5", StartedAt: t0, Busy: true}},
-		nil)
+		[]protocol.ShellInfo{{PID: 4242, Command: "zsh -c IFS= builtin read -r line <&5", StartedAt: t0, Busy: true}})
 	if len(got) != 1 || got[0].ID != "tc" || got[0].Source != protocol.JobSourceBoth || got[0].Command != "sleep 5; exit 2" {
 		t.Fatalf("jobs: %+v", got)
 	}

@@ -254,6 +254,13 @@ func (o *observedSessions) handle(u observe.Update) {
 	now := o.now()
 	o.mu.Lock()
 	st := o.st[key]
+	needsHydrate := u.Kind == observe.UpdateEvents && st == nil && u.Carried && s.Live() && o.jobs[s.ID] == nil
+	o.mu.Unlock()
+	if needsHydrate {
+		o.hydrateJobs(context.Background(), s)
+	}
+	o.mu.Lock()
+	st = o.st[key]
 	if u.Kind == observe.UpdateRetract {
 		delete(o.st, key)
 		o.mu.Unlock()
@@ -389,6 +396,96 @@ func (o *observedSessions) handle(u observe.Update) {
 	if !quiet {
 		o.emit(out)
 	}
+}
+
+// SessionPath locates an agent session's on-disk transcript/database path by agent and
+// session id (used by managed chats to read on-disk sub-agent transcripts via
+// observe.ReadSubagent). Returns "" when no matching file exists.
+func (o *observedSessions) SessionPath(agent, sessionID, cwd string) string {
+	if sessionID == "" || strings.ContainsAny(sessionID, `/\`) {
+		return ""
+	}
+	o.mu.Lock()
+	if s, ok := o.known[sessionID]; ok && s.Agent == agent && s.Path != "" {
+		o.mu.Unlock()
+		return s.Path
+	}
+	o.mu.Unlock()
+	switch agent {
+	case "claude":
+		if o.claudeDirs == nil {
+			return ""
+		}
+		for _, d := range o.claudeDirs() {
+			if d.Dir == "" {
+				continue
+			}
+			if m, _ := filepath.Glob(filepath.Join(d.Dir, "projects", "*", sessionID+".jsonl")); len(m) > 0 {
+				return m[0]
+			}
+		}
+	case "codex":
+		if o.codexDirs == nil {
+			return ""
+		}
+		for _, d := range o.codexDirs() {
+			if d.Dir == "" {
+				continue
+			}
+			if m, _ := filepath.Glob(filepath.Join(d.Dir, "sessions", "*", "*", "*", "rollout-*-"+sessionID+".jsonl")); len(m) > 0 {
+				return m[0]
+			}
+		}
+	case "copilot":
+		if o.copilotDirs == nil {
+			return ""
+		}
+		for _, d := range o.copilotDirs() {
+			if d.Dir == "" {
+				continue
+			}
+			p := filepath.Join(d.Dir, "session-state", sessionID, "events.jsonl")
+			if _, err := os.Stat(p); err == nil {
+				return p
+			}
+		}
+	case "grok":
+		if o.grokDirs == nil {
+			return ""
+		}
+		for _, d := range o.grokDirs() {
+			if d.Dir == "" {
+				continue
+			}
+			sp := filepath.Join(d.Dir, "agent-host", "sessions", sessionID, "session.sqlite")
+			if _, err := os.Stat(sp); err == nil {
+				return sp
+			}
+			if cwd != "" {
+				up := filepath.Join(d.Dir, "sessions", chat.GrokCwdDir(cwd), sessionID, "updates.jsonl")
+				if _, err := os.Stat(up); err == nil {
+					return up
+				}
+			}
+			if m, _ := filepath.Glob(filepath.Join(d.Dir, "sessions", "*", sessionID, "updates.jsonl")); len(m) > 0 {
+				return m[0]
+			}
+		}
+	case "agy":
+		if o.agyDirs == nil {
+			return ""
+		}
+		for _, d := range o.agyDirs() {
+			if d.Dir == "" {
+				continue
+			}
+			p := filepath.Join(d.Dir, "conversations", sessionID+".db")
+			if _, err := os.Stat(p); err == nil {
+				return p
+			}
+		}
+	}
+	return ""
 }
 
 // markEnded remembers a session that ended (o.mu held). Entries older than the

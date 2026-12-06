@@ -115,14 +115,14 @@ func TestManagerSubagentActivity(t *testing.T) {
 	var askLabel string
 	var waiting bool
 	for _, a := range log.all {
-		maxSubs = max(maxSubs, len(a.Subagents))
+		maxSubs = max(maxSubs, len(a.ActiveAgents()))
 		waiting = waiting || a.Waiting
 		if a.State == protocol.ActivityAsking {
 			askLabel = a.Label
 		}
 	}
 	last := log.all[len(log.all)-1]
-	if maxSubs != 2 || !waiting || askLabel != "Sub-agent “Docs for cache flags” asks: Allow Write: docs/flags.md?" || len(last.Subagents) != 0 {
+	if maxSubs != 2 || !waiting || askLabel != "Sub-agent “Docs for cache flags” asks: Allow Write: docs/flags.md?" || last.HasActiveAgents() {
 		t.Fatalf("max %d sub-agents, waiting %v, ask label %q, last %+v", maxSubs, waiting, askLabel, last)
 	}
 }

@@ -10,17 +10,15 @@ import (
 )
 
 // MergeJobs makes a session's job list (SYR-G96YR): the jobs the agent reported
-// (reported, in their order) matched with the shells of its process tree, then the
-// sub-agents only the engine stream reports, then the shells no job claimed. A reported
-// shell job takes the pid, busy state and command of the process running its command; a
-// running shell job with no process yet shows as running. At most protocol.MaxJobs,
-// keeping running jobs before finished ones.
-func MergeJobs(reported []protocol.BackgroundJob, shells []protocol.ShellInfo, subagents []protocol.SubagentActivity) []protocol.BackgroundJob {
+// (reported, in their order — both shells and sub-agents) matched with the shells of its
+// process tree, then the shells no job claimed. A reported shell job takes the pid, busy
+// state and command of the process running its command; a running shell job with no
+// process yet shows as running. At most protocol.MaxJobs, keeping running jobs before
+// finished ones.
+func MergeJobs(reported []protocol.BackgroundJob, shells []protocol.ShellInfo) []protocol.BackgroundJob {
 	used := make([]bool, len(shells))
-	out := make([]protocol.BackgroundJob, 0, len(reported)+len(subagents)+len(shells))
-	seen := map[string]bool{}
+	out := make([]protocol.BackgroundJob, 0, len(reported)+len(shells))
 	for _, j := range reported {
-		seen[j.ID] = true
 		if j.Kind == protocol.JobShell && !j.Finished() {
 			if i := matchShell(j, shells, used); i >= 0 {
 				used[i] = true
@@ -42,13 +40,6 @@ func MergeJobs(reported []protocol.BackgroundJob, shells []protocol.ShellInfo, s
 			j.Source = protocol.JobSourceAgent
 		}
 		out = append(out, j)
-	}
-	for _, s := range subagents {
-		if seen[s.ID] {
-			continue
-		}
-		out = append(out, protocol.BackgroundJob{ID: s.ID, Kind: protocol.JobAgent, Title: s.Title, State: s.State,
-			Label: s.Label, StartedAt: s.Since, Since: s.Since, ToolCallID: s.ID, Source: protocol.JobSourceAgent})
 	}
 	for i, sh := range shells {
 		if used[i] {

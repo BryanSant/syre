@@ -189,9 +189,9 @@ func foldedSubagentState(p protocol.ExternalSessionPayload) string {
 const foldedJobPrefix = "ext:"
 
 // updateFoldedSubagent folds a transcript-less child session into its parent task's
-// activity: a SessionActivity.Subagents entry (an orbiting dot on the parent's spinner)
-// and an agent job in SessionActivity.Jobs (a row in the jobs dock). Both go once the
-// child finishes or goes idle.
+// activity as an agent job in SessionActivity.Jobs (shown on the parent's spinner,
+// Work Queue child rows, Fleet, and the chat jobs dock). Removed once the child finishes
+// or goes idle.
 func (h *Hub) updateFoldedSubagent(parent store.Task, workerID string, p protocol.ExternalSessionPayload) {
 	subID := foldedJobPrefix + p.ExternalID
 	state := foldedSubagentState(p)
@@ -214,15 +214,6 @@ func (h *Hub) updateFoldedSubagent(parent store.Task, workerID string, p protoco
 		}
 	}
 
-	next := make([]protocol.SubagentActivity, 0, len(a.Subagents)+1)
-	var existingSince time.Time
-	for _, s := range a.Subagents {
-		if s.ID == subID {
-			existingSince = s.Since
-			continue
-		}
-		next = append(next, s)
-	}
 	jobs := make([]protocol.BackgroundJob, 0, len(a.Jobs)+1)
 	var prevJob *protocol.BackgroundJob
 	for _, j := range a.Jobs {
@@ -233,28 +224,19 @@ func (h *Hub) updateFoldedSubagent(parent store.Task, workerID string, p protoco
 		jobs = append(jobs, j)
 	}
 	if state != "" {
-		if existingSince.IsZero() {
-			existingSince = now
+		startedAt := now
+		if prevJob != nil && !prevJob.StartedAt.IsZero() {
+			startedAt = prevJob.StartedAt
 		}
 		title := oneLine(firstNonEmpty(p.Title, p.Agent), 80)
 		label := oneLine(firstNonEmpty(p.Waiting, p.Summary, p.Tool), 160)
-		next = append(next, protocol.SubagentActivity{
-			ID:    subID,
-			Title: title,
-			State: state,
-			Label: label,
-			Since: existingSince,
-		})
-		if len(next) > protocol.MaxSubagents {
-			next = next[len(next)-protocol.MaxSubagents:]
-		}
 		job := protocol.BackgroundJob{
 			ID:        subID,
 			Kind:      protocol.JobAgent,
 			Title:     title,
 			State:     state,
 			Label:     label,
-			StartedAt: existingSince,
+			StartedAt: startedAt,
 			Since:     now,
 			Source:    protocol.JobSourceProcess,
 		}
@@ -267,7 +249,6 @@ func (h *Hub) updateFoldedSubagent(parent store.Task, workerID string, p protoco
 		}
 	}
 	a.WorkerID = workerID
-	a.Subagents = next
 	a.Jobs = jobs
 	a.At = now
 	h.storeActivity(a, false)

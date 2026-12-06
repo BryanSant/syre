@@ -11,7 +11,9 @@ import { ActivityStore } from '../../core/state/activity.store';
 import { chatAlive } from '../../core/state/activity-logic';
 import { FleetStore } from '../../core/state/fleet.store';
 import { ViewUiStore } from '../../views/view-ui.store';
+import { BackgroundJob } from '../../core/models/activity.models';
 import { BackgroundJobsComponent } from './background-jobs/background-jobs.component';
+import { SubagentTranscriptComponent } from './background-jobs/subagent-transcript.component';
 import { ChatComposerComponent, ComposerSubmit } from './composer/chat-composer.component';
 import { ComposerSelection, emptySelection, findModel, normalizeSelection } from './composer/composer-logic';
 import {
@@ -34,30 +36,42 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
   selector: 'sy-session-chat',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BackgroundJobsComponent, ChatComposerComponent, ChatTranscriptComponent, IconComponent, ReleasedBannerComponent],
+  imports: [BackgroundJobsComponent, ChatComposerComponent, ChatTranscriptComponent, IconComponent, ReleasedBannerComponent, SubagentTranscriptComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     @if (session(); as s) {
-      <sy-chat-transcript
-        class="flex-1"
-        [items]="transcript().items"
-        [status]="transcript().status"
-        [subtitle]="displaySubtitle()"
-        [thinking]="activity()?.state === 'thinking'"
-        [source]="{ scope: 'chats', id: s.id }"
-        [agent]="s.agent || ''"
-        [accountLabel]="account()?.label || s.account_id || ''"
-        [accountId]="s.account_id || ''"
-        [alternatives]="alternatives()"
-        [compactedAt]="s.compacted_at"
-        [compactedBefore]="s.compacted_before"
-        [pager]="agentChat.pager(s.id)"
-        (answer)="respond($event)"
-        (retry)="retryTurn()"
-        (switchAccount)="switchTo($event)"
-        (keepWaiting)="agentChat.dismissError(s.id, $event)"
-        (stop)="stopTurn()"
-      />
+      @if (focusedJobId(); as subId) {
+        <sy-subagent-transcript
+          class="flex-1 min-h-0"
+          sessionKind="chat"
+          [sessionId]="s.id"
+          [jobId]="subId"
+          [job]="focusedJob()"
+          [agent]="s.agent || ''"
+          (back)="focusSubagent(null)"
+        />
+      } @else {
+        <sy-chat-transcript
+          class="flex-1"
+          [items]="transcript().items"
+          [status]="transcript().status"
+          [subtitle]="displaySubtitle()"
+          [thinking]="activity()?.state === 'thinking'"
+          [source]="{ scope: 'chats', id: s.id }"
+          [agent]="s.agent || ''"
+          [accountLabel]="account()?.label || s.account_id || ''"
+          [accountId]="s.account_id || ''"
+          [alternatives]="alternatives()"
+          [compactedAt]="s.compacted_at"
+          [compactedBefore]="s.compacted_before"
+          [pager]="agentChat.pager(s.id)"
+          (answer)="respond($event)"
+          (retry)="retryTurn()"
+          (switchAccount)="switchTo($event)"
+          (keepWaiting)="agentChat.dismissError(s.id, $event)"
+          (stop)="stopTurn()"
+        />
+      }
       @if (released()) {
         <div class="shrink-0" [class.px-4]="!compact()" [class.pb-3]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()">
           <sy-released-banner class="mx-auto" [class.sy-chat-channel]="!compact()" [chatId]="s.id" [sessionId]="s.agent_session_id || ''" [cwd]="s.cwd || ''" />
@@ -65,7 +79,14 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
       } @else if (readOnly()) {
         <div class="shrink-0" [class.px-3]="!compact()" [class.sm:px-4]="!compact()" [class.pb-3]="!compact()" [class.pt-1]="!compact()" [class.px-2.5]="compact()" [class.pb-2]="compact()">
           <div class="mx-auto" [class.sy-chat-channel]="!compact()">
-            <sy-background-jobs [activity]="activity()" sessionKind="chat" [sessionId]="s.id" />
+            <sy-background-jobs
+              [activity]="activity()"
+              sessionKind="chat"
+              [sessionId]="s.id"
+              [focusedJobId]="focusedJobId()"
+              [canInspectTranscript]="!compact()"
+              (openSubagent)="focusSubagent($event)"
+            />
             <div
               class="flex items-center justify-between gap-2 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] border border-[var(--sy-hairline)] px-3 py-1.5 fs-12 text-[var(--sy-text-secondary)]"
               data-testid="session-readonly-bar"
@@ -131,7 +152,14 @@ import { ChatTranscriptComponent } from './transcript/chat-transcript.component'
                 <span>Session dormant — no agent running. Send a message to revive.</span>
               </div>
             }
-            <sy-background-jobs [activity]="activity()" sessionKind="chat" [sessionId]="s.id" />
+            <sy-background-jobs
+              [activity]="activity()"
+              sessionKind="chat"
+              [sessionId]="s.id"
+              [focusedJobId]="focusedJobId()"
+              [canInspectTranscript]="!compact()"
+              (openSubagent)="focusSubagent($event)"
+            />
             <sy-chat-composer
               [accounts]="composerAccounts()"
               [(selection)]="selection"
@@ -226,6 +254,22 @@ export class SessionChatComponent {
   readonly session = computed(() => this.orch.sessions().find((s) => s.id === this.chatId()) ?? null);
   readonly transcript = computed(() => this.agentChat.transcript(this.chatId()));
   readonly activity = computed(() => this.activityStore.forChat(this.chatId()));
+  private readonly localFocused = signal<string | null>(null);
+  private readonly lastJob = signal<BackgroundJob | null>(null);
+  readonly focusedJobId = computed(() => (this.ui ? (this.ui.focusedSubagent()[this.chatId()] ?? null) : this.localFocused()));
+  readonly focusedJob = computed(() => {
+    const id = this.focusedJobId();
+    if (!id) return null;
+    const live = (this.activity()?.jobs ?? []).find((j) => j.id === id);
+    if (live) return live;
+    const prev = this.lastJob();
+    return prev && prev.id === id ? prev : null;
+  });
+
+  focusSubagent(jobId: string | null): void {
+    if (this.ui) this.ui.focusSubagent(this.chatId(), jobId);
+    else this.localFocused.set(jobId);
+  }
   readonly displaySubtitle = computed(() => activityTranscriptSubtitle(this.activity(), this.transcript().subtitle));
   readonly busy = computed(() => ['working', 'starting'].includes(this.transcript().status));
   readonly turnRunning = computed(() => {
@@ -262,6 +306,11 @@ export class SessionChatComponent {
   });
 
   constructor() {
+    effect(() => {
+      const id = this.focusedJobId();
+      const live = id ? (this.activity()?.jobs ?? []).find((j) => j.id === id) : undefined;
+      if (live) untracked(() => this.lastJob.set(live));
+    });
     // Follow the chat's live events while shown; load what we missed first.
     let stop: (() => void) | null = null;
     let prevChatId: string | null = null;

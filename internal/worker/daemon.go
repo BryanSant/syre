@@ -1083,9 +1083,12 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		}
 		reqID := env.ID
 		go func() {
-			res := protocol.JobDetail{JobID: req.JobID, Reason: "this machine doesn't read observed sessions"}
-			if obs := d.observed(); obs != nil {
-				res = obs.JobDetail(context.Background(), req)
+			res := protocol.JobDetail{JobID: req.JobID, Reason: "this machine doesn't track that session's jobs"}
+			switch {
+			case req.ChatID != "":
+				res = d.chatJobDetail(context.Background(), req)
+			case d.observed() != nil:
+				res = d.observed().JobDetail(context.Background(), req)
 			}
 			d.sendJSONWithID(protocol.MsgJobDetail, reqID, res)
 		}()

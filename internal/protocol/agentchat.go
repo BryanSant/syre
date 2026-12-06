@@ -381,6 +381,11 @@ type AgentSubagent struct {
 	Status string `json:"status"`
 	// Label is what it does now ("Running List files…"), when the agent says.
 	Label string `json:"label,omitempty"`
+	// TaskID is the agent's own id for the sub-agent (claude's task/agent id, codex's
+	// thread id, copilot's agent id), used to locate its transcript for JobDetail.
+	TaskID string `json:"task_id,omitempty"`
+	// AgentType is the sub-agent's type ("general-purpose", "Explore").
+	AgentType string `json:"agent_type,omitempty"`
 	// Background: it runs on after its Task call returns (and after the turn).
 	Background bool `json:"background,omitzero"`
 }

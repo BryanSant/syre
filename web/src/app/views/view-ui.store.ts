@@ -146,6 +146,15 @@ export class ViewUiStore {
   readonly hiddenPanels = signal<ReadonlySet<string>>(loadHiddenPanels());
   /** User-resized side panel widths in px, keyed by "<view>:<side>"; remembered across visits. */
   readonly panelWidths = signal<Readonly<Record<string, number>>>(loadPanelWidths());
+  /** Focused sub-agent job id per session id (null/absent = main conversation). */
+  readonly focusedSubagent = signal<Readonly<Record<string, string | null>>>({});
+
+  /** Focus a specific sub-agent (or null for main) inside a session's chat view. */
+  focusSubagent(sessionId: string, jobId: string | null): void {
+    if (!sessionId) return;
+    if ((this.focusedSubagent()[sessionId] ?? null) === jobId) return;
+    this.focusedSubagent.update((m) => ({ ...m, [sessionId]: jobId }));
+  }
 
   /** No machines at all once the fleet has loaded: first run. */
   readonly firstRun = computed(() => this.fleetLoaded() && this.fleet.workers().length === 0);

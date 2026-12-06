@@ -36,7 +36,7 @@ func TestClaudeTaskEvents(t *testing.T) {
 			subs = append(subs, *ev.Subagent)
 		}
 	}
-	if len(subs) != 3 || subs[0] != (protocol.AgentSubagent{ID: "toolu_A", Title: "Count files", Status: protocol.SubagentRunning, Background: true}) ||
+	if len(subs) != 3 || subs[0] != (protocol.AgentSubagent{ID: "toolu_A", Title: "Count files", TaskID: "a5229", AgentType: "general-purpose", Status: protocol.SubagentRunning, Background: true}) ||
 		subs[1].ID != "toolu_C" || subs[2] != (protocol.AgentSubagent{ID: "toolu_C", Status: protocol.SubagentDone}) {
 		t.Fatalf("subagent events %+v", subs)
 	}
@@ -174,14 +174,15 @@ func TestClaudeSubagentLines(t *testing.T) {
 	for _, ev := range append(seen, seen2...) {
 		act.Observe(ev, now)
 		a := act.Activity(now)
-		maxSubs = max(maxSubs, len(a.Subagents))
-		for _, sa := range a.Subagents {
+		subs := a.ActiveAgents()
+		maxSubs = max(maxSubs, len(subs))
+		for _, sa := range subs {
 			if sa.State == protocol.ActivityAsking && sa.Title == "Docs for cache flags" && a.State == protocol.ActivityAsking {
 				asked = true
 			}
 		}
 	}
-	if final := act.Activity(now); maxSubs != 1 || !asked || len(final.Subagents) != 0 {
-		t.Fatalf("max %d sub-agents, asked %v, final %+v", maxSubs, asked, final.Subagents)
+	if final := act.Activity(now); maxSubs != 1 || !asked || final.HasActiveAgents() {
+		t.Fatalf("max %d sub-agents, asked %v, final %+v", maxSubs, asked, final.Jobs)
 	}
 }

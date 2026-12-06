@@ -167,6 +167,10 @@ type chatState struct {
 	shed *guard.Evidence
 	// act derives the chat's live activity from the events it emits.
 	act *activity.Chat
+	// subLogs and jobOutputs retain per-sub-agent live events and background shell
+	// output paths for MsgJobDetail on managed chats.
+	subLogs    map[string]*subagentLog
+	jobOutputs map[string]string
 
 	// Issue-backed chat state (worktree provisioning + per-turn digest signals).
 	effectiveDir     string
@@ -1504,6 +1508,7 @@ func (m *Manager) emitLocked(c *chatState, ev protocol.AgentChatEvent) {
 	case protocol.EventTurnEnd, protocol.EventError:
 		c.lastStatus = ""
 	}
+	c.recordSubagentEvent(ev, m.opts.Now())
 	if subagentChatter(ev) {
 		// A sub-agent's streamed text and thoughts only feed its live state: the
 		// transcript shows the parent's Task call and the sub-agent's tool calls.

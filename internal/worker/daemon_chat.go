@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/chat"
+	"github.com/BryanSant/syre/internal/worker/observe"
 )
 
 // Agent chat wiring: hub messages → chat.Manager; events and capabilities → hub as
@@ -485,6 +487,73 @@ func usageCachePath(dir string) string {
 		return ""
 	}
 	return filepath.Join(dir, "usage-cache.json")
+}
+
+// chatJobDetail reads one background job's detail for a Syre-owned agent chat:
+// background shells read their output file (checked against the agent's output rule);
+// sub-agents combine the agent's on-disk transcript (observe.ReadSubagent) with live
+// wire events buffered in chat.Manager.
+func (d *Daemon) chatJobDetail(ctx context.Context, req protocol.JobDetailRequest) protocol.JobDetail {
+	res := protocol.JobDetail{JobID: req.JobID}
+	if d.chat == nil {
+		res.Reason = "This machine is not running agent chats."
+		return res
+	}
+	info := d.chat.ChatJobInfo(req.ChatID, req.JobID)
+	if !info.Found {
+		res.Reason = "This machine no longer tracks that chat."
+		return res
+	}
+	var job protocol.BackgroundJob
+	hasJob := false
+	if d.activity != nil {
+		for _, j := range d.activity.Jobs("chat:" + req.ChatID) {
+			if j.ID == req.JobID || (j.ToolCallID != "" && j.ToolCallID == req.JobID) || (j.AgentTaskID != "" && j.AgentTaskID == req.JobID) {
+				job, hasJob = j, true
+				break
+			}
+		}
+	}
+	if hasJob && job.Kind == protocol.JobShell {
+		if info.OutputFile == "" && job.AgentTaskID != "" {
+			info.OutputFile = d.chat.ChatJobInfo(req.ChatID, job.AgentTaskID).OutputFile
+		}
+		return shellJobDetail(res, observedJob{agent: info.Agent, job: job, outputFile: info.OutputFile})
+	}
+	if !hasJob {
+		job = protocol.BackgroundJob{ID: req.JobID, ToolCallID: req.JobID, Kind: protocol.JobAgent, AgentType: info.AgentType}
+	}
+	var disk observe.SubagentDetail
+	if obs := d.observed(); obs != nil && info.AgentSessionID != "" {
+		if sp := obs.SessionPath(info.Agent, info.AgentSessionID, info.Cwd); sp != "" {
+			disk = observe.ReadSubagent(ctx, info.Agent, sp, info.AgentSessionID, job)
+		}
+	}
+	// Prefer whichever source (on-disk transcript vs in-memory live wire stream) has more
+	// events; merge prompt and agent type from both so neither is lost.
+	if disk.Available && (len(disk.Events) >= len(info.Events) && (len(disk.Events) > 0 || disk.Prompt != "")) {
+		res.Available = true
+		res.Prompt = cmp.Or(disk.Prompt, info.Prompt)
+		res.AgentType = cmp.Or(disk.AgentType, info.AgentType, job.AgentType)
+		res.Events = disk.Events
+		res.EventsTruncated = disk.Truncated
+		return res
+	}
+	if len(info.Events) > 0 || info.Prompt != "" {
+		res.Available = true
+		res.Prompt = cmp.Or(info.Prompt, disk.Prompt)
+		res.AgentType = cmp.Or(info.AgentType, disk.AgentType, job.AgentType)
+		res.Events = info.Events
+		res.EventsTruncated = info.Truncated
+		return res
+	}
+	if disk.Available {
+		res.Available = true
+		res.AgentType = cmp.Or(disk.AgentType, info.AgentType, job.AgentType)
+		return res
+	}
+	res.Reason = cmp.Or(disk.Reason, "No steps recorded for this sub-agent yet.")
+	return res
 }
 
 // userMessage is an error whose text is a complete sentence shown to the user.
