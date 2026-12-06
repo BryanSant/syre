@@ -286,24 +286,33 @@ func (h *Hub) onBlobPutClose(wc *workerConn, p protocol.BlobPutClose) {
 	if p.Chunks != u.seq || p.Bytes != u.bytes {
 		why := fmt.Sprintf("the hub received %d chunks of %d bytes, not %d of %d", u.seq, u.bytes, p.Chunks, p.Bytes)
 		u.pw.CloseWithError(errors.New(why))
-		h.sendWorkerJSON(wc, protocol.MsgBlobPutDone, protocol.BlobPutDone{ID: u.id, Error: why})
+		h.answerUpload(wc, protocol.BlobPutDone{ID: u.id, Error: why})
 		return
 	}
-	var err error
-	if u.stored {
-		err = nil
-	} else {
-		_ = u.pw.Close()
-		err = <-u.result
-	}
-	done := protocol.BlobPutDone{ID: u.id, OK: err == nil}
-	if err != nil {
-		done.Error = err.Error()
-		h.logger.Warn("blob upload failed", "worker_id", wc.id, "digest", u.digest, "err", err)
-	} else {
-		h.noteBlob(u.digest)
-	}
-	h.sendWorkerJSON(wc, protocol.MsgBlobPutDone, done)
+	// The store checks the digest and fsyncs: off the link's read loop.
+	go func() {
+		var err error
+		if !u.stored {
+			_ = u.pw.Close()
+			err = <-u.result
+		}
+		done := protocol.BlobPutDone{ID: u.id, OK: err == nil}
+		if err != nil {
+			done.Error = err.Error()
+			h.logger.Warn("blob upload failed", "worker_id", wc.id, "digest", u.digest, "err", err)
+		} else {
+			h.noteBlob(u.digest)
+		}
+		h.answerUpload(wc, done)
+	}()
+}
+
+// answerUpload tells the machine how an upload ended, waiting a while for room on its
+// link (a lost answer would leave syred waiting for it).
+func (h *Hub) answerUpload(wc *workerConn, done protocol.BlobPutDone) {
+	ctx, cancel := context.WithTimeout(h.ctx, blobAckTimeout)
+	defer cancel()
+	_ = h.sendWorkerJSONCtx(ctx, wc, protocol.MsgBlobPutDone, done)
 }
 
 // failUpload ends an upload with an error the machine is told.
