@@ -1,9 +1,9 @@
 # Software factory: build, ship and operate (design)
 
 Status: groundwork (F0), pipelines (F1: the pipeline file, the issue gate from it,
-pipeline runs at a commit), blobs and artifacts (F2) and the hub's side of deploys (F3
-part a: environments, releases, deploys, the protocol) built, as domains behind their own
-contracts (F2.5, [modules.md](modules.md)); the rest is design. Syre already plans and builds: the
+pipeline runs at a commit), blobs and artifacts (F2) and deploys (F3: environments,
+releases, deploys and the protocol on the hub; the applier on Linux targets) built, as
+domains behind their own contracts (F2.5, [modules.md](modules.md)); the rest is design. Syre already plans and builds: the
 Orchestrator splits work into issues, Autopilot runs them, the verify gate and Review
 check them, delivery merges them. This document covers what comes after the merge: a
 pipeline run on the commit, its artifacts, a deploy, checks on the running service, and an
@@ -499,8 +499,8 @@ the blob sweep keeps their blobs.
   environment's current release as the deploy's previous release when its first target
   starts.
 
-**The protocol** (`internal/protocol/deploy.go`; the applier is part b's
-`internal/worker/deploy`):
+**The protocol** (`internal/protocol/deploy.go`; the target's side is
+[the applier](#the-applier)):
 
 | Message | Direction | Payload |
 |---|---|---|
@@ -549,8 +549,117 @@ log tail's end; with a release's sid its repos and services. Pulse triggers:
 
 Left for later: retention of old releases and deploys (they are small and kept); a
 deploy file stored in the hub for a repo that cannot carry one; compose and static
-services (refused by the parser); the guardrail exclusions and the applier itself (F3
-part b).
+services (refused by the parser).
+
+## The applier
+
+The target's syred applies a deploy (`internal/worker/deploy`, registered with the
+daemon's handler registry like every domain's syred side). It is the only code that
+touches a deploy target (decision 3): deterministic, with no agent and no prompt. It
+follows the self-update's swap, confirm and roll back (`internal/selfupdate`), except that
+what it swaps is a link, so the release before is still on disk and a rollback is a
+switch and a restart.
+
+**Linux only**, through container services: a service runs as a **systemd user unit**,
+and every other OS refuses a deploy with a message that says so (the package builds
+everywhere). It needs a systemd user manager for syred's user, and **lingering** on for
+that user, so the services run without a login and start at boot. syred checks both before
+each apply; when lingering is off it runs `loginctl enable-linger` (allowed for a user on
+most distributions), and when that is refused the deploy fails with what to run once on
+the machine: `sudo loginctl enable-linger <user>`. syred never uses sudo. A syred started
+outside a login session finds the user manager through `/run/user/<uid>` when
+`$XDG_RUNTIME_DIR` is unset.
+
+**Where things are** on the target (`<state>` is syred's state directory, `~/.syre` by
+default):
+
+```
+<state>/deploys/<project>/<environment>/
+    state.json                      what runs, the operation in progress, the last 20 deploys
+    current -> releases/<release>   the release the units run
+    releases/<release>/             the release's sid
+        release.json                its services as deploy.apply sent them, no secret values
+        <service>/<artifact>        the binary (0755), fetched by digest over the link
+        <service>/secrets.env       its secret set (0600), when it reads one
+~/.config/systemd/user/syre-deploy-<project>.<environment>.<service>.service
+```
+
+`<project>` is the project's name when it is lower-case letters, digits, `-` and `_`,
+else a cleaned form with a short hash. The environment directory is `0700`; the
+secrets file is created `0600` and holds `KEY='value'` lines for the unit's
+`EnvironmentFile`. The unit runs `/bin/sh -c "exec <run>"` with `{bin}` replaced by
+`current/<service>/<artifact>`, so switching the link switches every service at once; its
+working directory is `current/<service>`; it sets `SYRE_RELEASE` and `SYRE_SERVICE`;
+`Restart=on-failure`; `WantedBy=default.target`; and **`Slice=syre-deploys.slice`**, never
+the worker slice that holds agent sessions ([guardrails.md](guardrails.md#deployed-services)).
+Its output goes to the user journal (`journalctl --user -u <unit>`). An environment keeps
+three release directories (the current, the previous and the newest other); older ones go
+with their secrets file.
+
+**Applying** (`deploy.apply`). syred admits it like any new work (directives and the
+machine policy, class `deploy`), checks the payload (plain names, binary services, `{bin}`
+in `run`, variable-name secret keys) and then, one operation per environment at a time:
+
+1. finishes an operation a stopped syred left in the environment (below);
+2. answers at once when the release already runs here, passed its gate here and every
+   unit is active: a re-apply is a no-op success;
+3. checks the user manager and lingering;
+4. records the operation (`applying`, "fetching") in `state.json`, reports `applying`,
+   lays the release out: each artifact fetched over the link (`blob.get`, scoped to the
+   deploy; a file already there with the digest is kept), made executable; each secrets
+   file written; the manifest last;
+5. records "switching" and switches: units of services the release no longer has are
+   stopped, disabled and removed; its units are written; the current link is replaced
+   (a new link renamed over it, atomic); `systemctl --user daemon-reload`; each unit is
+   enabled and restarted;
+6. records "gating", reports `health_check` and runs the **health gate**;
+7. records the outcome, sends `deploy.result`, ends the operation, and prunes old
+   releases.
+
+A fetch that fails changes nothing (`failed`). A start that fails (systemd refuses a unit)
+switches back to the release before (`failed`, rolled back).
+
+**The health gate.** Each service waits its `start_grace` from the switch (a service with
+no health check waits the deploy file's default, 20 s). A service with no health check
+passes if its unit is then active. A service with one is probed: an HTTP GET of
+`health.http` within `timeout`, at the end of the grace and then every `interval`, at most
+three times; it passes at the first 2xx answer while its unit is active, and fails after
+three probes that did not pass, or at once when its unit is not active (it exited, or
+systemd is restarting it after a crash). So a service has at most
+`start_grace + 2 × interval + timeout` to become healthy (20 s + 60 s + 3 s with the
+defaults). The verdict is `passed` when every service passed and any declares a check,
+`none` when none does, `failed` otherwise. Log matchers are not part of the gate; they
+are F4's checks.
+
+**When the gate fails** syred switches back to the release before and restarts it, with
+no one asked (decision 8), and reports `rolled_back` with the failing service's error
+and **log tail**: its last 30 journal lines since the switch, with every secret value of
+the apply and anything that looks like a credential replaced (`internal/worker/redact`),
+at most 4 KiB. The rollback itself is not gated. A first release on the machine (nothing
+ran before) is stopped instead: its units are disabled and removed and the deploy is
+`failed`.
+
+**Rolling back** (`deploy.rollback`, when another target of the deploy failed). syred
+finds the deploy in its records and switches to the release that ran before it, or stops
+the services when none did, and answers `rolled_back`. It is idempotent: an environment
+already back answers `rolled_back` again without restarting anything (the hub asks on
+every relink until it has the answer). A machine that runs a third release by then, or
+has no record of the deploy, answers `failed` and changes nothing.
+
+**A stopped syred.** Each step that changes what runs is written to `state.json`
+(atomically) before it is taken, with the release that ran before. When syred starts it
+lists the deploys left in progress as active in `worker.hello` (so the hub waits for
+them instead of taking them for lost) and finishes them: an apply stopped while
+fetching changed nothing and is reported `failed`; one stopped while switching or gating
+puts the release before back and is reported `failed`; a rollback is done again; an
+outcome that was decided but maybe not sent is sent again (the hub takes a result once).
+When that cannot be done at start (no user manager yet), the next apply or rollback of the
+environment does it first. A self-update of syred leaves the services running: they are
+the user manager's, not syred's children.
+
+**Secrets** are written at apply time to the release's secrets file only: never to
+`release.json`, `state.json`, a unit file, a log line, a status note, an error or a log
+tail (the applier's tests look for the values in all of them).
 
 ## Machine roles
 
@@ -579,7 +688,7 @@ role sets the work classes it runs when `allowed_work` lists none
 - Adding a non-`serving` machine to a production environment is refused with a message
   that says why. A staging environment may target a `dedicated` machine.
 - Services syred deploys are outside session scopes: the guardrails never shed them, and
-  admission counts them as other load.
+  admission counts them as other load ([guardrails.md](guardrails.md#deployed-services)).
 
 ## The loop, and who is asked
 
@@ -627,7 +736,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | F0 Groundwork | The queue rename; the `serving` role and the `pipeline` and `deploy` work classes in policy, the placement gate and the machine policy UI; this document | Build and tests green; nothing calls the queue a pipeline |
 | F1 Pipelines (built) | `internal/pipeline` (TOML schema, parser, `needs` ordering); the runner moves out of the chat gate into `internal/worker/pipeline`; the gate runs from the file; pipeline runs on a commit (`pipeline.run`, `pipeline.step`, `pipeline.result`, spooled), triggered by delivery; `inspect kind=pipeline`; run list in the web app ([Pipeline runs](#pipeline-runs)) | A merge starts a run on an eligible machine; a failing step shows a digest under 250 tokens |
 | F2 Blobs and artifacts (built) | `internal/blob` (disk store under `<home>/blobs/sha256/`); `PUT`/`GET /api/blobs/{digest}`; artifacts uploaded over the link after a passing run, recorded with its end; retention of artifacts, runs and blobs ([Blobs and artifacts](#blobs-and-artifacts)) | A release step's binary is in the blob store and downloadable by digest |
-| F3 Deploy (hub built: [Deploys](#deploys)) | Environments, targets, secret sets, releases, deploys; `internal/deploy` and the syred applier (`internal/worker/deploy`: release directories, systemd user units, health gate, rollback); `deploy.*` messages; the production approval card | A merged change reaches staging by itself and production after one tap; a failed health gate rolls back |
+| F3 Deploy (built: [Deploys](#deploys), [The applier](#the-applier)) | Environments, targets, secret sets, releases, deploys; `internal/deploy` and the syred applier (`internal/worker/deploy`: release directories, systemd user units, health gate, rollback); `deploy.*` messages; the production approval card | A merged change reaches staging by itself and production after one tap; a failed health gate rolls back |
 | F4 Checks and incidents | `check.state`; incidents by fingerprint; rollback in the watch window; bug issues; pulse triggers; a minimal Ship view | A broken release on a VPS is rolled back, files one bug, is fixed by Autopilot, and the incident resolves after Review and one approval |
 | F5 Git host | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; backup and mirror | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
 | F6 Registry and containers | `/v2/` over the blob store; `[[image]]` steps; `compose` services pinned by digest; blob GC | A container service is built, stored, deployed and monitored with no external forge or registry |
