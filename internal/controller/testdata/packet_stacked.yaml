@@ -7,5 +7,5 @@ stacked:
 objective: Add Sub function to calc package.
 acceptance:
   - Sub returns a - b
-verify: demo: go test ./...
+verify: demo: .syre/pipeline.toml
 tools: issue_get, issue_check, issue_comment, issue_followup, ask_user

@@ -52,11 +52,17 @@ acceptance:
   - Web fetch wrapper retries once on 401.
 contracts:
   - "SYR-7QK1A (done): POST /v2/auth/refresh returns {access_token, refresh_token, expires_in}"
-verify: api: go test ./pkg/auth/...; web: npm --prefix web test
+verify: go test ./pkg/auth/rotate/...; api: .syre/pipeline.toml; web/test: npm --prefix web test
 tools: issue_get, issue_check, issue_comment, issue_followup, ask_user
 ```
 
 `contracts` come from the digests (`interface_digest`) of done issues this one is blocked by.
+
+`verify` is what the gate runs when the agent's turn ends, in order: the issue's
+`verify_cmd`, bare, then each repo's pipeline gate steps. The hub cannot read a repo's own
+`.syre/pipeline.toml`, so such a repo is listed by the file's path; a repo with a pipeline
+stored in the hub lists its gate steps as `repo/step: run`. The line is capped at 240
+characters.
 
 ## Post-run digest (daemon → hub → Orchestrator)
 
@@ -70,7 +76,7 @@ status: review            # review | awaiting_decision | failed
 machine: bocabox (claude, opus)
 duration_s: 412
 git: {api: "2 files, +74 -9", web: "1 file, +28 -4"}
-verify: {cmd: "api: go test ./pkg/auth/...; web: npm --prefix web test", exit: 0, passed: 41, failed: 0}
+verify: {cmd: "api/test: go test ./pkg/auth/...; web/test: npm --prefix web test", exit: 0, passed: 41, failed: 0}
 interface: "RefreshHandler rotates tokens; api/pkg/auth/handler.go"
 followups: ["/v1/token still issues static refresh tokens"]
 summary: Rotation with reuse detection and a single 401 retry; tests pass.
@@ -93,20 +99,31 @@ payload is capped; `inspect_git_status`'s uncapped per-file diffs are replaced b
 
 1. The worker finishes (one-shot exit 0, or a chat turn ends with the issue's acceptance
    items checked or the agent saying it's done).
-2. `syred` runs verification under the machine's resource envelope and one shared timeout.
-   When the issue's `verify_cmd` is empty, each bound repo runs its own `verify_cmd`, or
-   the project's `verify_cmd` when the repo has none. The working directory is that repo's
-   worktree (`<workdir root>/.syre/issues/<issue sid>/<repo>`). Every command must pass.
-   An issue-level `verify_cmd` is a single command: with exactly one binding it runs in
-   that worktree; with several bindings, or with none, it runs once in the issue workdir
-   (`<workdir root>/.syre/issues/<issue sid>`).
-   The digest records the failing repo's command and exit. Passed and failed counts are
-   summed across the commands that ran. The failure tail is labelled with the repo name.
+2. `syred` runs the issue gate under the machine's resource envelope and one shared
+   timeout (`internal/worker/pipeline`). Its steps, in order:
+   - the issue's `verify_cmd`, when it has one (step `issue`): with exactly one binding it
+     runs in that worktree; with several bindings, or with none, once in the issue workdir
+     (`<workdir root>/.syre/issues/<issue sid>`);
+   - then, for each bound repo by name, the gate steps of its pipeline (steps without
+     `release = true`, ordered by `needs`; step `<repo>/<step>`), in that repo's worktree
+     (`<workdir root>/.syre/issues/<issue sid>/<repo>`). The pipeline is the one the hub
+     stores for the repo when it has one, else `.syre/pipeline.toml` as it is in the
+     worktree's base commit ([factory.md](factory.md), "The pipeline file").
+
+   The first failing step stops the gate. A pipeline that cannot be read (bad TOML, an
+   unknown key, a cycle) fails the gate with the parser's error. With no `verify_cmd` and
+   no pipeline there is no gate. The digest records the failing step's command, name
+   (`verify.step`) and exit; passed and failed counts are summed across the steps that ran,
+   and the failure tail is labelled with the step name. When the run changed `.syre/`, the
+   digest lists the repos in `syre_changed`.
 3. **Fail** and `attempt < retry_limit` (default 2): `syred` sends the compact failure tail
    back into the same agent session as the next prompt. No Orchestrator tokens.
 4. **Fail**, retries exhausted: issue → `failed` (or `awaiting_decision` when `escalate_on_blocker`),
    digest pushed.
-5. **Pass**: issue → `review`. With `autonomy.cross_review` (issue, else project), the
+5. **Pass**: issue → `review`. A run that changed `.syre/` sets the issue's
+   `syre_changed` and leaves an issue comment: only a person's Approve accepts it, and
+   `optimistic_chaining` does not count it as a satisfied blocker until then. With
+   `autonomy.cross_review` (issue, else project), the
    issue stays `running` (lease held) and the hub opens a reviewer chat on the same machine:
    a different agent when one is available, else the same agent on another model, in its
    lowest-risk (read-only) mode with no issue tools. Its prompt carries the acceptance items

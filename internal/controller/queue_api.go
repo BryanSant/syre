@@ -150,10 +150,7 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 				if !ok {
 					continue
 				}
-				if blk.Status == store.IssueStatusDone {
-					continue
-				}
-				if optimistic && blk.Status == store.IssueStatusReview {
+				if blockerSatisfied(blk, optimistic) {
 					continue
 				}
 				blocked = true

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/launch"
 )
 
 // Stall handling directives (docs/design/stall-handling.md). They run real processes, so
@@ -85,7 +86,7 @@ func (s *mockSession) startHelper(argv []string) (*Proc, error) {
 // killHelper ends a helper's whole tree at once (the outer shell first would orphan
 // its command).
 func killHelper(p *Proc) {
-	killGroup(p.Cmd, true)
+	launch.KillGroup(p.Cmd, true)
 	p.Kill(0)
 }
 

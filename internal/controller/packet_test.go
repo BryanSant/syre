@@ -26,31 +26,35 @@ func readPacketGolden(t *testing.T, name string) string {
 	return strings.TrimRight(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
 }
 
-func TestResolveVerifySteps(t *testing.T) {
+const (
+	apiPipeline = "[[step]]\nname = \"test\"\nrun = \"go test ./pkg/auth/...\"\n\n[[step]]\nname = \"build\"\nrun = \"make dist\"\nneeds = [\"test\"]\nrelease = true\n"
+	webPipeline = "[[step]]\nname = \"test\"\nrun = \"npm --prefix web test\"\n"
+)
+
+func TestFormatVerifyLine(t *testing.T) {
 	t.Parallel()
-	repos := []verifyRepo{{Name: "api", Cmd: "go test ./pkg/auth/..."}, {Name: "web", Cmd: ""}}
-	steps := resolveVerifySteps("", "make test", repos)
-	line := formatVerifyLine(steps)
-	if line != "api: go test ./pkg/auth/...; web: make test" {
-		t.Fatalf("per-repo line = %q", line)
+	api := store.Repo{Name: "api", Pipeline: apiPipeline}
+	web := store.Repo{Name: "web"}
+	cases := []struct {
+		name  string
+		issue string
+		repos []store.Repo
+		want  string
+	}{
+		{"nothing", "", nil, ""},
+		{"issue only", "go test ./...", nil, "go test ./..."},
+		{"repo file", "", []store.Repo{web}, "web: .syre/pipeline.toml"},
+		{"hub pipeline gate steps only", "", []store.Repo{api}, "api/test: go test ./pkg/auth/..."},
+		{"issue first", "go test ./pkg/x/...", []store.Repo{api, web}, "go test ./pkg/x/...; api/test: go test ./pkg/auth/...; web: .syre/pipeline.toml"},
 	}
-	one := resolveVerifySteps("go test ./...", "make test", repos[:1])
-	if len(one) != 1 || one[0].RepoName != "api" || one[0].Cmd != "go test ./..." {
-		t.Fatalf("one binding issue cmd = %+v", one)
+	for _, tc := range cases {
+		if got := formatVerifyLine(tc.issue, tc.repos); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
 	}
-	if formatVerifyLine(one) != "api: go test ./..." {
-		t.Fatalf("one binding line = %q", formatVerifyLine(one))
-	}
-	many := resolveVerifySteps("go test ./...", "make test", repos)
-	if len(many) != 1 || many[0].RepoName != "" || many[0].Cmd != "go test ./..." {
-		t.Fatalf("several bindings issue cmd = %+v", many)
-	}
-	if formatVerifyLine(many) != "go test ./..." {
-		t.Fatalf("several bindings line = %q", formatVerifyLine(many))
-	}
-	none := resolveVerifySteps("go test ./...", "", nil)
-	if formatVerifyLine(none) != "go test ./..." {
-		t.Fatalf("no bindings line = %q", formatVerifyLine(none))
+	long := formatVerifyLine(strings.Repeat("x", 400), nil)
+	if n := len([]rune(long)); n != maxVerifyLine || !strings.HasSuffix(long, "…") {
+		t.Fatalf("long line not capped: %d runes", n)
 	}
 }
 
@@ -59,10 +63,7 @@ func TestCompileDispatchPacketGoldenSimple(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 
-	if err := th.st.CreateProject(ctx, store.Project{
-		Name:      "billing",
-		VerifyCmd: "go test ./pkg/auth/...",
-	}); err != nil {
+	if err := th.st.CreateProject(ctx, store.Project{Name: "billing"}); err != nil {
 		t.Fatal(err)
 	}
 	projs, _ := th.st.ListProjects(ctx)
@@ -88,7 +89,8 @@ func TestCompileDispatchPacketGoldenSimple(t *testing.T) {
 			{Text: "Already done item must be omitted", Done: true},
 			{Text: "Rotate on /auth/refresh; invalidate the token family on reuse.", Done: false},
 		},
-		Status: store.IssueStatusReady,
+		VerifyCmd: "go test ./pkg/auth/...",
+		Status:    store.IssueStatusReady,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -116,19 +118,6 @@ func TestCompileDispatchPacketGoldenSimple(t *testing.T) {
 		t.Fatalf("simple packet tokens = %d > %d", tokens, protocol.PacketMaxTokens)
 	}
 	t.Logf("packet_simple tokens=%d chars=%d", tokens, len(got))
-
-	// One binding: an issue-level verify_cmd runs in that repo's worktree and is labelled.
-	tk.VerifyCmd = "go test ./..."
-	if _, err := th.st.UpdateIssue(ctx, tk); err != nil {
-		t.Fatal(err)
-	}
-	pkt2, err := th.h.CompileDispatchPacket(ctx, tk.ID, PacketOptions{WorkdirRoot: "/work"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pkt2.Verify != "api: go test ./..." {
-		t.Fatalf("one-binding issue verify_cmd: got %q, want %q", pkt2.Verify, "api: go test ./...")
-	}
 }
 
 func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
@@ -136,10 +125,7 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 
-	if err := th.st.CreateProject(ctx, store.Project{
-		Name:      "billing",
-		VerifyCmd: "make test",
-	}); err != nil {
+	if err := th.st.CreateProject(ctx, store.Project{Name: "billing"}); err != nil {
 		t.Fatal(err)
 	}
 	projs, _ := th.st.ListProjects(ctx)
@@ -149,7 +135,7 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 		ProjectIDs: []string{proj.ID},
 		Name:       "api",
 		RemoteURL:  "https://github.com/acme/api.git",
-		VerifyCmd:  "go test ./pkg/auth/...",
+		Pipeline:   apiPipeline,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +143,7 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 		ProjectIDs: []string{proj.ID},
 		Name:       "web",
 		RemoteURL:  "https://github.com/acme/web.git",
-		VerifyCmd:  "npm --prefix web test",
+		Pipeline:   webPipeline,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -277,9 +263,8 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 	}
 	t.Logf("packet_multi_repo_contracts tokens=%d chars=%d", tokens, len(got))
 
-	// Several bindings: an issue-level verify_cmd is one command in the issue workdir,
-	// so the packet line stays the bare command.
-	tk.VerifyCmd = "go test ./..."
+	// An issue verify_cmd runs first, before the repos' gate steps.
+	tk.VerifyCmd = "go test ./pkg/auth/rotate/..."
 	if _, err := th.st.UpdateIssue(ctx, tk); err != nil {
 		t.Fatal(err)
 	}
@@ -287,8 +272,8 @@ func TestCompileDispatchPacketGoldenMultiRepoWithContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pkt2.Verify != "go test ./..." {
-		t.Fatalf("issue verify_cmd with several bindings: got %q, want %q", pkt2.Verify, "go test ./...")
+	if want := "go test ./pkg/auth/rotate/...; api/test: go test ./pkg/auth/...; web/test: npm --prefix web test"; pkt2.Verify != want {
+		t.Fatalf("verify line: got %q, want %q", pkt2.Verify, want)
 	}
 }
 
@@ -353,6 +338,10 @@ func TestSchedulerUsesCompiledPacketPrompt(t *testing.T) {
 	ctx := context.Background()
 
 	proj, repo := createProjectAndRepo(t, th.st, "Billing", true, false)
+	repo.Pipeline = webPipeline
+	if err := th.st.UpdateRepo(ctx, repo); err != nil {
+		t.Fatal(err)
+	}
 	tk, err := th.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
 		Kind:      store.IssueKindFeature,
@@ -387,8 +376,11 @@ func TestSchedulerUsesCompiledPacketPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(open.Verifies) != 1 || open.Verifies[0].RepoName != repo.Name || open.Verifies[0].Cmd != "go test ./..." {
-		t.Fatalf("open verifies = %+v, want [{%s go test ./...}]", open.Verifies, repo.Name)
+	if open.VerifyCmd != "go test ./..." {
+		t.Fatalf("open verify_cmd = %q, want the issue's", open.VerifyCmd)
+	}
+	if len(open.Bindings) != 1 || open.Bindings[0].Pipeline != repo.Pipeline {
+		t.Fatalf("open bindings = %+v, want the repo's hub pipeline", open.Bindings)
 	}
 	env := fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
 	p, err := protocol.DecodePayload[protocol.AgentChatPrompt](env)
@@ -502,10 +494,7 @@ func TestCompileDispatchPacketGoldenStacked(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 
-	if err := th.st.CreateProject(ctx, store.Project{
-		Name:      "calc",
-		VerifyCmd: "go test ./...",
-	}); err != nil {
+	if err := th.st.CreateProject(ctx, store.Project{Name: "calc"}); err != nil {
 		t.Fatal(err)
 	}
 	projs, _ := th.st.ListProjects(ctx)

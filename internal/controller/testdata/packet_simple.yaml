@@ -5,5 +5,5 @@ repos:
 objective: Rotate refresh tokens every 15m and revoke reused families.
 acceptance:
   - Rotate on /auth/refresh; invalidate the token family on reuse.
-verify: api: go test ./pkg/auth/...
+verify: go test ./pkg/auth/...; api: .syre/pipeline.toml
 tools: issue_get, issue_check, issue_comment, issue_followup, ask_user

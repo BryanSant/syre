@@ -83,8 +83,8 @@ func appendTurnToolOutput(b *strings.Builder, s string) {
 
 // buildTurnDigestLocked builds a compact RunDigest for issue-backed chat events.
 // c.mu must be held.
-func (m *Manager) buildTurnDigestLocked(c *chatState, ev protocol.AgentChatEvent, gitByRepo map[string]*protocol.GitSummary, vr *VerifyResult) *protocol.RunDigest {
-	d := m.buildTurnDigestBaseLocked(c, ev, gitByRepo, vr)
+func (m *Manager) buildTurnDigestLocked(c *chatState, ev protocol.AgentChatEvent, gitByRepo map[string]*protocol.GitSummary, gate *gateOutcome) *protocol.RunDigest {
+	d := m.buildTurnDigestBaseLocked(c, ev, gitByRepo, gate)
 	if d != nil && (ev.Kind == protocol.EventTurnEnd || ev.Kind == protocol.EventError) {
 		annotateTermination(d, c.id, ev)
 	}
@@ -115,7 +115,7 @@ func annotateTermination(d *protocol.RunDigest, chatID string, ev protocol.Agent
 	}
 }
 
-func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatEvent, gitByRepo map[string]*protocol.GitSummary, vr *VerifyResult) *protocol.RunDigest {
+func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatEvent, gitByRepo map[string]*protocol.GitSummary, gate *gateOutcome) *protocol.RunDigest {
 	issueSID := strings.TrimSpace(c.opts.IssueSID)
 	if issueSID == "" {
 		return nil
@@ -148,12 +148,12 @@ func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatE
 			outText = finalMsg
 		}
 		var verifyRes *protocol.DigestVerify
-		if vr != nil && !vr.Skipped && vr.Verify != nil {
-			verifyRes = vr.Verify
-			if vr.Verify.Exit != 0 {
+		if gate != nil {
+			verifyRes = gate.result.Digest()
+			if gate.result.Failure() != nil {
 				taskStatus = protocol.TaskStatusFailed
 				failureCat = protocol.ErrKindVerify
-				outText = string(vr.Output)
+				outText = string(gate.result.Output())
 			}
 		}
 		d := digest.Build(digest.Input{
@@ -172,10 +172,13 @@ func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatE
 			Git:             gitByRepo,
 			Verify:          verifyRes,
 		})
-		// Build re-parses Output. Repo-labelled lines hide "--- FAIL:" from that
+		// Build re-parses Output. Step-labelled lines hide "--- FAIL:" from that
 		// parse, so keep the names captured from each step's raw output.
-		if vr != nil && len(vr.Tests) > 0 && d.Failure != nil {
-			d.Failure.Tests = append([]string(nil), vr.Tests...)
+		if gate != nil {
+			if tests := gate.result.Tests(); len(tests) > 0 && d.Failure != nil {
+				d.Failure.Tests = tests
+			}
+			d.SyreChanged = gate.syreChanged
 		}
 		return &d
 

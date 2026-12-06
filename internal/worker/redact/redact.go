@@ -1,0 +1,55 @@
+// Package redact removes credentials from text that leaves a machine: engine stderr,
+// error messages and pipeline step output.
+package redact
+
+import (
+	"regexp"
+	"strings"
+)
+
+// secretPatterns match credentials that commonly leak into CLI stderr and error text.
+var secretPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{8,}`),
+	regexp.MustCompile(`(?i)([?&](?:key|api_key|apikey|access_token|refresh_token|token|code)=)[^&\s"']+`),
+	regexp.MustCompile(`(?i)(\b(?:api_?key|access_token|refresh_token|id_token|token|secret|password)=)[^&\s"']{4,}`),
+	regexp.MustCompile(`(?i)((?:x-goog-api-key|x-api-key|authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)["']?\s*[:=]\s*["']?)[^\s"',}]{4,}`),
+	regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{8,}`),
+	regexp.MustCompile(`\bxai-[A-Za-z0-9_-]{16,}`),
+	regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{20,}`),
+	regexp.MustCompile(`\bya29\.[0-9A-Za-z_-]{20,}`),
+	regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`),
+	regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), // JWT
+}
+
+// Mark replaces each redacted value.
+const Mark = "[REDACTED]"
+
+// Secrets removes the given secret values and anything that looks like a credential.
+func Secrets(s string, secrets ...string) string {
+	for _, sec := range secrets {
+		if sec = strings.TrimSpace(sec); len(sec) >= 6 {
+			s = strings.ReplaceAll(s, sec, Mark)
+		}
+	}
+	for _, re := range secretPatterns {
+		if re.NumSubexp() > 0 {
+			s = re.ReplaceAllString(s, "${1}"+Mark)
+		} else {
+			s = re.ReplaceAllString(s, Mark)
+		}
+	}
+	return s
+}
+
+var secretEnvKey = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|AUTH)`)
+
+// EnvSecrets returns the values of env entries whose names look secret.
+func EnvSecrets(env map[string]string) []string {
+	var out []string
+	for k, v := range env {
+		if v != "" && secretEnvKey.MatchString(k) {
+			out = append(out, v)
+		}
+	}
+	return out
+}

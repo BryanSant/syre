@@ -303,11 +303,15 @@ type Issue struct {
 	SteeringNote string           `json:"steering_note,omitempty"`
 	QueueRank    int              `json:"queue_rank,omitzero"`
 	VerifyCmd    string           `json:"verify_cmd,omitempty"`
-	Autonomy     AutonomyPolicy   `json:"autonomy,omitzero"`
-	Attempt      int              `json:"attempt,omitzero"`
-	Lease        *IssueLease      `json:"lease,omitzero"`
-	CreatedAt    time.Time        `json:"created_at"`
-	UpdatedAt    time.Time        `json:"updated_at"`
+	// SyreChanged: the issue's latest run changed .syre/ (RunDigest.SyreChanged). Its
+	// gate ran the base commit's pipeline; only a person's Approve accepts it, and
+	// optimistic chaining does not count it as a satisfied blocker.
+	SyreChanged bool           `json:"syre_changed,omitzero"`
+	Autonomy    AutonomyPolicy `json:"autonomy,omitzero"`
+	Attempt     int            `json:"attempt,omitzero"`
+	Lease       *IssueLease    `json:"lease,omitzero"`
+	CreatedAt   time.Time      `json:"created_at"`
+	UpdatedAt   time.Time      `json:"updated_at"`
 	// DisplayID is the ID part of the issue's reference (IssueDisplayID): ExternalID, else
 	// its primary external ref's ID (KanArtist SYR-A1B23, Jira PLAT-1043), else the upper-case
 	// SID (I7QK3M). Computed when the issue is read; never stored. URLs and APIs keep ID/SID.

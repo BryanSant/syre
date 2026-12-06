@@ -451,3 +451,37 @@ func TestIssueLeaseBreakRESTAndAutopilotPatch(t *testing.T) {
 		t.Fatalf("expected %s and %s in audit log, got %+v", AuditIssueRequeue, AuditIssueCancel, audits)
 	}
 }
+
+// A run that changed .syre/ waits for a person's Approve whatever the autonomy policy
+// says: under optimistic_chaining a review blocker normally lets its dependents start,
+// but not one flagged syre_changed (docs/design/factory.md).
+func TestOptimisticChainingWaitsForApproveOfASyreChange(t *testing.T) {
+	t.Parallel()
+	opt := true
+	proj := store.Project{ID: "p1", Autonomy: store.AutonomyPolicy{OptimisticChaining: &opt}}
+	projs := map[string]store.Project{proj.ID: proj}
+	dep := store.Issue{ID: "dep", ProjectID: proj.ID, Status: store.IssueStatusReady}
+	edges := []store.IssueEdge{{IssueID: dep.ID, BlockedByID: "blk"}}
+	for _, tc := range []struct {
+		status      string
+		syreChanged bool
+		optimistic  bool
+		blocked     bool
+	}{
+		{store.IssueStatusReview, false, true, false},
+		{store.IssueStatusReview, true, true, true},
+		{store.IssueStatusReview, false, false, true},
+		{store.IssueStatusDone, true, true, false},
+		{store.IssueStatusRunning, false, true, true},
+	} {
+		blk := store.Issue{ID: "blk", ProjectID: proj.ID, Status: tc.status, SyreChanged: tc.syreChanged}
+		o := tc.optimistic
+		projs[proj.ID] = store.Project{ID: proj.ID, Autonomy: store.AutonomyPolicy{OptimisticChaining: &o}}
+		if got := isIssueBlocked(dep, edges, map[string]store.Issue{blk.ID: blk}, projs); got != tc.blocked {
+			t.Errorf("blocker %s syre_changed=%v optimistic=%v: blocked = %v, want %v", tc.status, tc.syreChanged, tc.optimistic, got, tc.blocked)
+		}
+		if got := blockerSatisfied(blk, tc.optimistic); got == tc.blocked {
+			t.Errorf("blockerSatisfied(%s, syre_changed=%v, optimistic=%v) = %v", tc.status, tc.syreChanged, tc.optimistic, got)
+		}
+	}
+}

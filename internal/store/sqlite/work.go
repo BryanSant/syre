@@ -119,7 +119,7 @@ func unmarshalRecoveryPolicy(raw string) *store.RecoveryPolicy {
 	return store.NormalizeRecoveryPolicy(&p)
 }
 
-const projectColumns = `id, sid, name, is_default, headline, headline_at, verify_cmd, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, dispatch_unit, epic_affinity, routing_policy_json, recovery_policy_json, created_at`
+const projectColumns = `id, sid, name, is_default, headline, headline_at, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, dispatch_unit, epic_affinity, routing_policy_json, recovery_policy_json, created_at`
 
 func nullableBoolToSQL(b *bool) any {
 	if b == nil {
@@ -143,7 +143,7 @@ func scanProject(scanner interface{ Scan(...any) error }) (store.Project, error)
 	)
 	if err := scanner.Scan(
 		&p.ID, &p.SID, &p.Name, &isDef, &p.Headline, &headlineAt,
-		&p.VerifyCmd, &autonomyJSON, &autopilot, &autopilotPaused, &p.DeliveryMode, &p.MergeStyle, &p.MaxConcurrent, &p.ContainerImage, &p.Containerfile, &p.BranchTemplate, &p.DispatchUnit, &epicAffinity, &routingPolicyJSON, &recoveryPolicyJSON, &createdAt,
+		&autonomyJSON, &autopilot, &autopilotPaused, &p.DeliveryMode, &p.MergeStyle, &p.MaxConcurrent, &p.ContainerImage, &p.Containerfile, &p.BranchTemplate, &p.DispatchUnit, &epicAffinity, &routingPolicyJSON, &recoveryPolicyJSON, &createdAt,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.Project{}, store.ErrNotFound
@@ -199,9 +199,9 @@ func (s *SQLiteStore) CreateProject(ctx context.Context, p store.Project) error 
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO projects (id, sid, name, is_default, verify_cmd, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, dispatch_unit, epic_affinity, routing_policy_json, recovery_policy_json, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, p.ID, p.SID, p.Name, boolToInt(p.IsDefault), p.VerifyCmd, autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), routingPolicyJSON, recoveryPolicyJSON, formatTime(p.CreatedAt))
+		INSERT INTO projects (id, sid, name, is_default, autonomy_json, autopilot, autopilot_paused, delivery_mode, merge_style, max_concurrent, container_image, containerfile, branch_template, dispatch_unit, epic_affinity, routing_policy_json, recovery_policy_json, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, p.ID, p.SID, p.Name, boolToInt(p.IsDefault), autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), routingPolicyJSON, recoveryPolicyJSON, formatTime(p.CreatedAt))
 	if isUniqueConstraint(err) {
 		return fmt.Errorf("%w: project %q already exists", store.ErrDuplicate, p.Name)
 	}
@@ -242,9 +242,9 @@ func (s *SQLiteStore) UpdateProject(ctx context.Context, p store.Project) error 
 	}
 	err = s.execOne(ctx, `
 		UPDATE projects
-		SET name = ?, verify_cmd = ?, autonomy_json = ?, autopilot = ?, autopilot_paused = ?, delivery_mode = ?, merge_style = ?, max_concurrent = ?, container_image = ?, containerfile = ?, branch_template = ?, dispatch_unit = ?, epic_affinity = ?, routing_policy_json = ?, recovery_policy_json = ?
+		SET name = ?, autonomy_json = ?, autopilot = ?, autopilot_paused = ?, delivery_mode = ?, merge_style = ?, max_concurrent = ?, container_image = ?, containerfile = ?, branch_template = ?, dispatch_unit = ?, epic_affinity = ?, routing_policy_json = ?, recovery_policy_json = ?
 		WHERE id = ?
-	`, p.Name, p.VerifyCmd, autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), routingPolicyJSON, recoveryPolicyJSON, p.ID)
+	`, p.Name, autonomyJSON, boolToInt(p.Autopilot), boolToInt(p.AutopilotPaused), p.DeliveryMode, p.MergeStyle, p.MaxConcurrent, p.ContainerImage, p.Containerfile, p.BranchTemplate, p.DispatchUnit, nullableBoolToSQL(p.EpicAffinity), routingPolicyJSON, recoveryPolicyJSON, p.ID)
 	if isUniqueConstraint(err) {
 		return fmt.Errorf("%w: project %q already exists", store.ErrDuplicate, p.Name)
 	}
@@ -350,7 +350,7 @@ func (s *SQLiteStore) DeleteProject(ctx context.Context, id string) error {
 
 // --- Repos (fleet-wide registry keyed by remote_url, linked M:N via project_repos) ---
 
-const repoColumns = `r.id, r.sid, r.name, r.remote_url, r.default_branch, r.verify_cmd, r.delivery_mode, r.merge_style, r.created_at`
+const repoColumns = `r.id, r.sid, r.name, r.remote_url, r.default_branch, r.pipeline, r.delivery_mode, r.merge_style, r.created_at`
 
 func scanRepo(scanner interface{ Scan(...any) error }) (store.Repo, error) {
 	var (
@@ -359,7 +359,7 @@ func scanRepo(scanner interface{ Scan(...any) error }) (store.Repo, error) {
 	)
 	if err := scanner.Scan(
 		&r.ID, &r.SID, &r.Name, &r.RemoteURL,
-		&r.DefaultBranch, &r.VerifyCmd, &r.DeliveryMode, &r.MergeStyle, &createdAt,
+		&r.DefaultBranch, &r.Pipeline, &r.DeliveryMode, &r.MergeStyle, &createdAt,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.Repo{}, store.ErrNotFound
@@ -493,9 +493,9 @@ func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
 
 	now := formatTime(r.CreatedAt)
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO repos (id, sid, name, remote_url, default_branch, verify_cmd, delivery_mode, merge_style, created_at)
+		INSERT INTO repos (id, sid, name, remote_url, default_branch, pipeline, delivery_mode, merge_style, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, r.ID, r.SID, r.Name, r.RemoteURL, r.DefaultBranch, r.VerifyCmd, r.DeliveryMode, r.MergeStyle, now); err != nil {
+	`, r.ID, r.SID, r.Name, r.RemoteURL, r.DefaultBranch, r.Pipeline, r.DeliveryMode, r.MergeStyle, now); err != nil {
 		if isUniqueConstraint(err) {
 			return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, r.RemoteURL)
 		}
@@ -577,9 +577,9 @@ func (s *SQLiteStore) UpdateRepo(ctx context.Context, r store.Repo) error {
 	}
 	err := s.execOne(ctx, `
 		UPDATE repos
-		SET name = ?, remote_url = ?, default_branch = ?, verify_cmd = ?, delivery_mode = ?, merge_style = ?
+		SET name = ?, remote_url = ?, default_branch = ?, pipeline = ?, delivery_mode = ?, merge_style = ?
 		WHERE id = ?
-	`, r.Name, r.RemoteURL, r.DefaultBranch, r.VerifyCmd, r.DeliveryMode, r.MergeStyle, r.ID)
+	`, r.Name, r.RemoteURL, r.DefaultBranch, r.Pipeline, r.DeliveryMode, r.MergeStyle, r.ID)
 	if isUniqueConstraint(err) {
 		return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, r.RemoteURL)
 	}
@@ -737,9 +737,9 @@ func primaryRefColumn(tbl string) string {
 		WHERE r.issue_id = ` + tbl + `.id ORDER BY r.synced_at DESC, r.tracker ASC, r.external_id ASC LIMIT 1), '')`
 }
 
-var issueColumns = `id, sid, slug, external_id, project_id, parent_id, kind, title, body, acceptance_json, labels_json, priority, status, assignee, orphan_policy, hints_json, steering_note, queue_rank, verify_cmd, autonomy_json, attempt, lease_holder_type, lease_actor, lease_session_id, lease_worker_id, lease_task_id, lease_expires_at, lease_heartbeat_at, created_at, updated_at, ` + primaryRefColumn("issues")
+var issueColumns = `id, sid, slug, external_id, project_id, parent_id, kind, title, body, acceptance_json, labels_json, priority, status, assignee, orphan_policy, hints_json, steering_note, queue_rank, verify_cmd, syre_changed, autonomy_json, attempt, lease_holder_type, lease_actor, lease_session_id, lease_worker_id, lease_task_id, lease_expires_at, lease_heartbeat_at, created_at, updated_at, ` + primaryRefColumn("issues")
 
-var issueColumnsAliased = `t.id, t.sid, t.slug, t.external_id, t.project_id, t.parent_id, t.kind, t.title, t.body, t.acceptance_json, t.labels_json, t.priority, t.status, t.assignee, t.orphan_policy, t.hints_json, t.steering_note, t.queue_rank, t.verify_cmd, t.autonomy_json, t.attempt, t.lease_holder_type, t.lease_actor, t.lease_session_id, t.lease_worker_id, t.lease_task_id, t.lease_expires_at, t.lease_heartbeat_at, t.created_at, t.updated_at, ` + primaryRefColumn("t")
+var issueColumnsAliased = `t.id, t.sid, t.slug, t.external_id, t.project_id, t.parent_id, t.kind, t.title, t.body, t.acceptance_json, t.labels_json, t.priority, t.status, t.assignee, t.orphan_policy, t.hints_json, t.steering_note, t.queue_rank, t.verify_cmd, t.syre_changed, t.autonomy_json, t.attempt, t.lease_holder_type, t.lease_actor, t.lease_session_id, t.lease_worker_id, t.lease_task_id, t.lease_expires_at, t.lease_heartbeat_at, t.created_at, t.updated_at, ` + primaryRefColumn("t")
 
 func scanIssue(scanner interface{ Scan(...any) error }) (store.Issue, error) {
 	var (
@@ -756,6 +756,7 @@ func scanIssue(scanner interface{ Scan(...any) error }) (store.Issue, error) {
 		leaseTaskID      string
 		leaseExpiresAt   sql.NullString
 		leaseHeartbeatAt sql.NullString
+		syreChanged      int
 		createdAt        string
 		updatedAt        string
 		primaryRef       string
@@ -763,7 +764,7 @@ func scanIssue(scanner interface{ Scan(...any) error }) (store.Issue, error) {
 	if err := scanner.Scan(
 		&t.ID, &t.SID, &t.Slug, &t.ExternalID, &t.ProjectID, &parentID, &t.Kind, &t.Title, &t.Body,
 		&acceptanceJSON, &labelsJSON, &t.Priority, &t.Status, &t.Assignee, &t.OrphanPolicy,
-		&hintsJSON, &t.SteeringNote, &t.QueueRank, &t.VerifyCmd, &autonomyJSON, &t.Attempt,
+		&hintsJSON, &t.SteeringNote, &t.QueueRank, &t.VerifyCmd, &syreChanged, &autonomyJSON, &t.Attempt,
 		&leaseHolderType, &leaseActor, &leaseSessionID, &leaseWorkerID, &leaseTaskID, &leaseExpiresAt, &leaseHeartbeatAt,
 		&createdAt, &updatedAt, &primaryRef,
 	); err != nil {
@@ -773,6 +774,7 @@ func scanIssue(scanner interface{ Scan(...any) error }) (store.Issue, error) {
 		return store.Issue{}, err
 	}
 	t.ParentID = parentID.String
+	t.SyreChanged = syreChanged != 0
 	if parts := strings.SplitN(primaryRef, "\x1f", 3); len(parts) == 3 && parts[1] != "" {
 		t.Ref = &store.ExternalRef{IssueID: t.ID, Tracker: parts[0], ExternalID: parts[1], URL: parts[2]}
 	}
@@ -911,11 +913,11 @@ func (s *SQLiteStore) CreateIssue(ctx context.Context, t store.Issue) (store.Iss
 		INSERT INTO issues (
 			id, sid, slug, external_id, project_id, parent_id, kind, title, body,
 			acceptance_json, labels_json, priority, status, assignee, orphan_policy,
-			hints_json, steering_note, queue_rank, verify_cmd, autonomy_json, attempt, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			hints_json, steering_note, queue_rank, verify_cmd, syre_changed, autonomy_json, attempt, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, t.ID, t.SID, t.Slug, t.ExternalID, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
 		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.Assignee, t.OrphanPolicy,
-		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, autonomyJSON, t.Attempt, formatTime(t.CreatedAt), formatTime(t.UpdatedAt)); err != nil {
+		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, boolToInt(t.SyreChanged), autonomyJSON, t.Attempt, formatTime(t.CreatedAt), formatTime(t.UpdatedAt)); err != nil {
 		if isExternalIDConflict(err) {
 			return store.Issue{}, fmt.Errorf("%w: external_id %q already exists in project", store.ErrDuplicate, t.ExternalID)
 		}
@@ -1031,11 +1033,11 @@ func (s *SQLiteStore) UpdateIssue(ctx context.Context, t store.Issue) (store.Iss
 		UPDATE issues
 		SET slug = ?, external_id = ?, project_id = ?, parent_id = ?, kind = ?, title = ?, body = ?,
 		    acceptance_json = ?, labels_json = ?, priority = ?, status = ?, assignee = ?, orphan_policy = ?,
-		    hints_json = ?, steering_note = ?, queue_rank = ?, verify_cmd = ?, autonomy_json = ?, attempt = ?, updated_at = ?
+		    hints_json = ?, steering_note = ?, queue_rank = ?, verify_cmd = ?, syre_changed = ?, autonomy_json = ?, attempt = ?, updated_at = ?
 		WHERE id = ?
 	`, t.Slug, t.ExternalID, t.ProjectID, parentVal, t.Kind, t.Title, t.Body,
 		string(acceptanceJSON), string(labelsJSON), t.Priority, t.Status, t.Assignee, t.OrphanPolicy,
-		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, autonomyJSON, t.Attempt, nowStr, t.ID); err != nil {
+		string(hintsJSON), t.SteeringNote, t.QueueRank, t.VerifyCmd, boolToInt(t.SyreChanged), autonomyJSON, t.Attempt, nowStr, t.ID); err != nil {
 		if isExternalIDConflict(err) {
 			return store.Issue{}, fmt.Errorf("%w: external_id %q already exists in project", store.ErrDuplicate, t.ExternalID)
 		}

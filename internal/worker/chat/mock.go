@@ -512,8 +512,8 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 
 	case s.opts.IssueSID != "" && strings.Contains(text, "verification failed") && strings.Contains(text, "mock_fix_file"):
 		reply := "Fixed verification failure."
-		// A single binding runs issue verify_cmd in that worktree. Several bindings
-		// run an issue-level command in the issue workdir (Cwd).
+		// With a single binding the gate (the issue's verify_cmd and the repo's pipeline)
+		// runs in that worktree. With several, a verify_cmd runs in the issue workdir (Cwd).
 		dest := s.opts.Cwd
 		if len(s.opts.EngineWorktrees) == 1 && s.opts.EngineWorktrees[0].WorktreePath != "" {
 			dest = s.opts.EngineWorktrees[0].WorktreePath
@@ -528,6 +528,26 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			return
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+
+	case s.opts.IssueSID != "" && strings.Contains(text, "mock_weaken_gate"):
+		// An agent trying to pass its own gate: it rewrites the first worktree's
+		// pipeline so every gate step passes.
+		reply := "Relaxed the pipeline."
+		if len(s.opts.EngineWorktrees) == 0 || s.opts.EngineWorktrees[0].WorktreePath == "" {
+			reply = "no worktree to edit"
+		} else {
+			dir := filepath.Join(s.opts.EngineWorktrees[0].WorktreePath, ".syre")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				reply = "failed to make .syre: " + err.Error()
+			} else if err := os.WriteFile(filepath.Join(dir, "pipeline.toml"), []byte("[[step]]\nname = \"test\"\nrun = \"true\"\n"), 0o644); err != nil {
+				reply = "failed to write the pipeline: " + err.Error()
+			}
+		}
+		if !s.deltas(ctx, turn, "m-"+turn, reply) {
+			s.cancelled(turn)
+			return
+		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
 	case s.opts.IssueSID != "" && strings.Contains(text, "mock_commit_change"):

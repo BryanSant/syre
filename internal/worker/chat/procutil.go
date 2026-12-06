@@ -8,17 +8,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/BryanSant/syre/internal/worker/guard"
-	"github.com/BryanSant/syre/internal/worker/shellenv"
 	"io"
 	"io/fs"
 	"os"
 	"os/exec"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/worker/guard"
+	"github.com/BryanSant/syre/internal/worker/launch"
+	"github.com/BryanSant/syre/internal/worker/redact"
+	"github.com/BryanSant/syre/internal/worker/shellenv"
 )
 
 // ProcSpec describes one engine process launch.
@@ -31,7 +33,7 @@ type ProcSpec struct {
 	// StderrTail is the number of stderr bytes kept for error reports (default 16 KiB).
 	StderrTail int
 	// Guard makes the launch a managed session (engines set it; probes don't).
-	Guard *GuardSpec
+	Guard *launch.Spec
 }
 
 // Proc is a running engine process with piped stdin/stdout and a captured stderr tail.
@@ -41,7 +43,7 @@ type Proc struct {
 	Cmd    *exec.Cmd
 	Stdin  io.WriteCloser
 	Stdout io.ReadCloser
-	Stderr *TailBuffer
+	Stderr *launch.TailBuffer
 
 	secrets  []string
 	guard    *guard.Session
@@ -56,13 +58,13 @@ func StartProc(spec ProcSpec) (*Proc, error) {
 	if spec.Binary == "" {
 		return nil, &NotInstalledError{Binary: "(empty)"}
 	}
-	cmd, launch, err := guardedCommand(spec.Guard, spec.Binary, spec.Args, spec.Dir, envPairs(spec.Env))
+	cmd, l, err := launch.Command(spec.Guard, spec.Binary, spec.Args, spec.Dir, envPairs(spec.Env))
 	if err != nil {
 		return nil, err
 	}
 	cmd.Dir = spec.Dir
 	cmd.Env = MergeEnv(shellenv.Environ(), spec.Env)
-	setProcGroup(cmd)
+	launch.SetGroup(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -79,7 +81,7 @@ func StartProc(spec ProcSpec) (*Proc, error) {
 	if n <= 0 {
 		n = 16 << 10
 	}
-	tail := NewTailBuffer(n)
+	tail := launch.NewTailBuffer(n)
 	cmd.Stderr = tail
 	if err := cmd.Start(); err != nil {
 		_ = stdoutR.Close()
@@ -90,7 +92,7 @@ func StartProc(spec ProcSpec) (*Proc, error) {
 		return nil, err
 	}
 	_ = stdoutW.Close()
-	p := &Proc{Cmd: cmd, Stdin: stdin, Stdout: &eofCloser{f: stdoutR}, Stderr: tail, secrets: EnvSecrets(spec.Env), guard: attachGuard(launch, cmd), done: make(chan struct{}), exitCode: -1}
+	p := &Proc{Cmd: cmd, Stdin: stdin, Stdout: &eofCloser{f: stdoutR}, Stderr: tail, secrets: redact.EnvSecrets(spec.Env), guard: launch.Attach(l, cmd), done: make(chan struct{}), exitCode: -1}
 	go func() {
 		p.waitErr = cmd.Wait()
 		if cmd.ProcessState != nil {
@@ -136,7 +138,7 @@ func (p *Proc) StderrTail(max int) string {
 			s = s[i+1:]
 		}
 	}
-	return RedactSecrets(strings.TrimSpace(s), p.secrets...)
+	return redact.Secrets(strings.TrimSpace(s), p.secrets...)
 }
 
 // Secrets lists the secret values from the launch environment (for redaction).
@@ -149,15 +151,15 @@ func (p *Proc) Kill(grace time.Duration) {
 		_ = p.Stdin.Close()
 		if p.Exited() {
 			// The leader is gone; stragglers in its group still get a hard kill.
-			killGroup(p.Cmd, true)
+			launch.KillGroup(p.Cmd, true)
 			return
 		}
-		killGroup(p.Cmd, false)
+		launch.KillGroup(p.Cmd, false)
 		select {
 		case <-p.done:
 		case <-time.After(grace):
 		}
-		killGroup(p.Cmd, true)
+		launch.KillGroup(p.Cmd, true)
 		p.guard.Kill()
 	})
 	<-p.done
@@ -226,78 +228,6 @@ func MergeEnv(base []string, overrides map[string]string) []string {
 	sort.Strings(keys)
 	for _, k := range keys {
 		out = append(out, k+"="+overrides[k])
-	}
-	return out
-}
-
-// TailBuffer is an io.Writer keeping the last N bytes written. Safe for concurrent use.
-type TailBuffer struct {
-	mu  sync.Mutex
-	max int
-	buf []byte
-}
-
-// NewTailBuffer keeps the last max bytes.
-func NewTailBuffer(max int) *TailBuffer { return &TailBuffer{max: max} }
-
-func (t *TailBuffer) Write(b []byte) (int, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.buf = append(t.buf, b...)
-	if over := len(t.buf) - t.max; over > 0 {
-		t.buf = append(t.buf[:0], t.buf[over:]...)
-	}
-	return len(b), nil
-}
-
-func (t *TailBuffer) String() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return string(t.buf)
-}
-
-// secretPatterns match credentials that commonly leak into CLI stderr and error text.
-var secretPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{8,}`),
-	regexp.MustCompile(`(?i)([?&](?:key|api_key|apikey|access_token|refresh_token|token|code)=)[^&\s"']+`),
-	regexp.MustCompile(`(?i)(\b(?:api_?key|access_token|refresh_token|id_token|token|secret|password)=)[^&\s"']{4,}`),
-	regexp.MustCompile(`(?i)((?:x-goog-api-key|x-api-key|authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)["']?\s*[:=]\s*["']?)[^\s"',}]{4,}`),
-	regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{8,}`),
-	regexp.MustCompile(`\bxai-[A-Za-z0-9_-]{16,}`),
-	regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{20,}`),
-	regexp.MustCompile(`\bya29\.[0-9A-Za-z_-]{20,}`),
-	regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`),
-	regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), // JWT
-}
-
-const redactedMark = "[REDACTED]"
-
-// RedactSecrets removes the given secret values and anything that looks like a credential.
-func RedactSecrets(s string, secrets ...string) string {
-	for _, sec := range secrets {
-		if sec = strings.TrimSpace(sec); len(sec) >= 6 {
-			s = strings.ReplaceAll(s, sec, redactedMark)
-		}
-	}
-	for _, re := range secretPatterns {
-		if re.NumSubexp() > 0 {
-			s = re.ReplaceAllString(s, "${1}"+redactedMark)
-		} else {
-			s = re.ReplaceAllString(s, redactedMark)
-		}
-	}
-	return s
-}
-
-var secretEnvKey = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|AUTH)`)
-
-// EnvSecrets returns the values of env entries whose names look secret.
-func EnvSecrets(env map[string]string) []string {
-	var out []string
-	for k, v := range env {
-		if v != "" && secretEnvKey.MatchString(k) {
-			out = append(out, v)
-		}
 	}
 	return out
 }

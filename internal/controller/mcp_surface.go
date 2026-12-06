@@ -784,7 +784,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 		return p.ID, nil
 	}
 
-	if err := checkIssueRepoField(action, in.Items); err != nil {
+	if err := checkWorkItemFields(action, in.Items); err != nil {
 		return out, err
 	}
 
@@ -1065,7 +1065,6 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 				ID:           ids.UUID(),
 				SID:          sid,
 				Name:         name,
-				VerifyCmd:    strings.TrimSpace(item.VerifyCmd),
 				DeliveryMode: deliveryMode,
 				CreatedAt:    time.Now().UTC(),
 			}
@@ -1121,7 +1120,6 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 				Name:          name,
 				RemoteURL:     remoteURL,
 				DefaultBranch: strings.TrimSpace(item.DefaultBranch),
-				VerifyCmd:     strings.TrimSpace(item.VerifyCmd),
 				DeliveryMode:  strings.TrimSpace(item.DeliveryMode),
 				CreatedAt:     time.Now().UTC(),
 			}
@@ -1604,7 +1602,7 @@ func (c *RemoteFleetClient) Backlog(ctx context.Context, in BacklogInput) (Backl
 func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) (ManageWorkResult, error) {
 	action := strings.ToLower(strings.TrimSpace(in.Action))
 	out := ManageWorkResult{Action: action, Results: make([]any, 0, len(in.Items))}
-	if err := checkIssueRepoField(action, in.Items); err != nil {
+	if err := checkWorkItemFields(action, in.Items); err != nil {
 		return out, err
 	}
 	for _, item := range in.Items {
@@ -1684,7 +1682,7 @@ func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) 
 		case "create_project":
 			var p store.Project
 			if err := c.doJSON(ctx, http.MethodPost, "/api/projects", map[string]any{
-				"name": firstNonEmpty(item.Title, item.Project), "verify_cmd": item.VerifyCmd, "delivery_mode": item.DeliveryMode,
+				"name": firstNonEmpty(item.Title, item.Project), "delivery_mode": item.DeliveryMode,
 			}, &p); err != nil {
 				return out, err
 			}
@@ -1694,7 +1692,7 @@ func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) 
 			proj := firstNonEmpty(item.Project, store.DefaultProjectID)
 			if err := c.doJSON(ctx, http.MethodPost, "/api/projects/"+url.PathEscape(proj)+"/repos", map[string]any{
 				"name": firstNonEmpty(item.Title, item.Repo), "remote_url": item.RemoteURL,
-				"default_branch": item.DefaultBranch, "verify_cmd": item.VerifyCmd,
+				"default_branch": item.DefaultBranch,
 			}, &r); err != nil {
 				return out, err
 			}
@@ -2025,10 +2023,19 @@ func registerSurfaceToolsWithProfile(srv *mcp.Server, b SurfaceBackend, confirm 
 	}
 }
 
-// checkIssueRepoField refuses an issue create or update that sets repo: issues bind
-// repos through repos (a list), and repo (dispatch, explain, add_repo) would otherwise
-// be dropped without a word, leaving the issue unbound.
-func checkIssueRepoField(action string, items []WorkItemInput) error {
+// checkWorkItemFields refuses fields an action would otherwise drop without a word: an
+// issue create or update that sets repo (issues bind repos through repos, a list;
+// repo is for dispatch, explain and add_repo), and verify_cmd on create_project or
+// add_repo (only an issue has one; a repo's gate is its pipeline).
+func checkWorkItemFields(action string, items []WorkItemInput) error {
+	if action == "create_project" || action == "add_repo" {
+		for _, item := range items {
+			if strings.TrimSpace(item.VerifyCmd) != "" {
+				return fmt.Errorf("%w: verify_cmd belongs to an issue; a repo's gate is its .syre/pipeline.toml (docs/design/factory.md)", store.ErrInvalidWork)
+			}
+		}
+		return nil
+	}
 	if action != "create" && action != "update" {
 		return nil
 	}

@@ -92,7 +92,7 @@ See [design/work.md](design/work.md) for the full schema and sync design.
 - **[have]** Tasks with agent, model, account, approval mode, effort, repo/worktree, prompt, and a selector (worker, name, host group, OS, virtualization, required tool versions, required auth, min RAM, min free disk, tags).
 - **[partial]** Read-only `ka` enrichment of issue titles and acceptance items.
 - **[gap]** Hierarchy: `Project > Initiative > Epic > Issue` following the `ka` data model (IDs, kinds, acceptance items, comments, questions). Rollups are computed, never stored. Ad-hoc tasks without an issue remain allowed under a project.
-- **[gap]** Repo registry (per project, keyed by remote URL, with defaults for verify command, delivery mode and merge style) and per-issue repo bindings (`1..n`), with one worktree provisioned per binding under an issue workdir.
+- **[gap]** Repo registry (per project, keyed by remote URL, with defaults for delivery mode and merge style, and a hub-stored pipeline for a repo that cannot carry `.syre/pipeline.toml`) and per-issue repo bindings (`1..n`), with one worktree provisioned per binding under an issue workdir.
 - **[gap]** `blocked_by` DAG (cycles rejected) and issue statuses (`backlog`, `ready`, `running`, `awaiting_decision`, `review`, `done`, `failed`, `canceled`). An issue is dispatchable when `ready`, all blockers are `done` (or `review` under optimistic chaining), at least one repo binding exists, and no hold applies.
 - **[gap]** Atomic issue leases (one issue per lease, renewed on daemon heartbeat, orphan policy on expiry, attributed lease breaking by user or orchestrator).
 - **[gap]** Tracker sync adapters on a common interface: `ka` first (two-way via embedded `ka` library), then GitHub Projects, GitLab issues, Jira, Linear and Obsidian. Field ownership resolves conflicts; projects with no external tracker use Syre's tables directly.
@@ -167,9 +167,9 @@ Users mostly answer questions agents are unsure about, not do complex steering. 
 See [design/autopilot.md](design/autopilot.md).
 
 - **[have]** Pause everything stays the emergency control that also suspends running work, distinct from Autopilot Play/Pause.
-- **[gap]** Dispatch packet: hub compiles a compact issue packet (target 150-300 tokens) with repos, objective, acceptance items, upstream contracts and verify command; workers read files themselves.
+- **[gap]** Dispatch packet: hub compiles a compact issue packet (target 150-300 tokens) with repos, objective, acceptance items, upstream contracts and the gate's verify line; workers read files themselves.
 - **[gap]** Post-run digest and artifacts: `syred` extracts a compact digest (target 100-250 tokens) with git summary, verify result, interface digest and followups; full diffs, logs and transcripts stay on the daemon and are fetched capped through `inspect`.
-- **[gap]** Verification gate and self-repair: `syred` runs `verify_cmd` on completion and feeds compact failure output back into the same worker session up to `retry_limit` at zero orchestrator token cost.
+- **[gap]** Verification gate and self-repair: `syred` runs the issue gate (the issue's `verify_cmd`, then each repo's pipeline gate steps) on completion and feeds compact failure output back into the same worker session up to `retry_limit` at zero orchestrator token cost.
 - **[gap]** Cross-agent review: when `cross_review` is enabled, passing work is reviewed by a different agent or model against acceptance items; requested changes loop back to the author session.
 - **[gap]** Board pulse: debounced push to the orchestrator (and MCP notification/resource for external orchestrators) only on actionable transitions, replacing polling.
 - **[gap]** Play/Pause loop: per-project or global Autopilot dispatches ready issues in priority order, batches `needs_decomposition` items to the orchestrator, triages followups (auto-creating in-scope issues when `expand_scope` is on), and stops when the project is idle.

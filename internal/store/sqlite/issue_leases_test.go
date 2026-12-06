@@ -193,6 +193,23 @@ func TestDispatchableBlockersAndOptimisticChaining(t *testing.T) {
 	if err := st.AddIssueEdge(ctx, optDep.ID, optBlocker.ID); err != nil {
 		t.Fatal(err)
 	}
+	// A blocker whose latest run changed .syre/ waits for a person's Approve: optimistic
+	// chaining does not build on it.
+	optBlocker.SyreChanged = true
+	if optBlocker, err = st.UpdateIssue(ctx, optBlocker); err != nil || !optBlocker.SyreChanged {
+		t.Fatalf("syre_changed not stored: %+v (%v)", optBlocker, err)
+	}
+	list, err = st.ListDispatchableIssues(ctx, pOpt.ID, 10)
+	if err != nil || len(list) != 0 {
+		t.Fatalf("a review blocker that changed .syre/ must still block, got %+v (%v)", list, err)
+	}
+	if _, ok, err := st.ClaimIssue(ctx, optDep.ID, "w1", "t-opt0", time.Now().UTC(), 5*time.Minute); err != nil || ok {
+		t.Fatalf("blocked issue must not be claimable: ok=%v err=%v", ok, err)
+	}
+	optBlocker.SyreChanged = false
+	if _, err := st.UpdateIssue(ctx, optBlocker); err != nil {
+		t.Fatal(err)
+	}
 	list, err = st.ListDispatchableIssues(ctx, pOpt.ID, 10)
 	if err != nil || len(list) != 1 || list[0].ID != optDep.ID {
 		t.Fatalf("expected optimistic chaining to unblock review blocker, got %+v (%v)", list, err)

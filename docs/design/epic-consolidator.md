@@ -62,7 +62,7 @@ When child issue `T` completes on worker `W != consolidator` (and passes its iss
 
 ### 4. Final Gate & Single Remote Push
 
-- When all child issues of the epic reach `review` / `done`, the consolidator runs the epic/project **integration gate** (`verify_cmd` on the consolidated branch) on its own native filesystem.
+- When all child issues of the epic reach `review` / `done`, the consolidator runs the epic/project **integration gate** (the repos' pipeline gate steps on the consolidated branch) on its own native filesystem.
 - Only when ready for delivery (per project `delivery_mode`: PR or push) does the consolidator execute the **single `git push`** to `origin`.
 - Intermediate issues never touch `origin`, never trigger redundant CI runs, and never leave orphaned remote branches.
 

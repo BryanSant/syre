@@ -618,6 +618,10 @@ type TaskRepoBinding struct {
 	// StackOn lists unmerged blocker branches (in dependency order) that this binding's
 	// worktree must stack on top of instead of branching directly from BaseBranch.
 	StackOn []string `json:"stack_on,omitempty"`
+	// Pipeline is the repo's hub-stored pipeline (TOML, internal/pipeline), sent for a
+	// repo that cannot carry .syre/pipeline.toml. When set, it is the repo's pipeline
+	// and the file is not read.
+	Pipeline string `json:"pipeline,omitempty"`
 }
 
 // TaskWorktree records a provisioned git worktree for one repo binding of a task.

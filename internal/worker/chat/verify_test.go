@@ -2,8 +2,8 @@ package chat
 
 import (
 	"context"
-	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -14,128 +14,6 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 )
-
-func TestVerifyShellCommand(t *testing.T) {
-	t.Run("unix uses sh -c", func(t *testing.T) {
-		bin, args := verifyShellCommand(verifyShellEnv{goos: "linux"}, "go test ./...")
-		if bin != "sh" || !slices.Equal(args, []string{"-c", "go test ./..."}) {
-			t.Fatalf("got (%q, %v), want (sh, [-c go test ./...])", bin, args)
-		}
-	})
-
-	t.Run("windows prefers Git Bash", func(t *testing.T) {
-		bin, args := verifyShellCommand(verifyShellEnv{
-			goos:          "windows",
-			detectGitBash: func() (string, bool) { return `C:\Program Files\Git\bin\bash.exe`, true },
-			lookPath:      func(string) (string, error) { return "", errors.New("not found") },
-		}, "go test ./...")
-		if bin != `C:\Program Files\Git\bin\bash.exe` || !slices.Equal(args, []string{"-c", "go test ./..."}) {
-			t.Fatalf("got (%q, %v)", bin, args)
-		}
-	})
-
-	t.Run("windows falls back to pwsh then powershell", func(t *testing.T) {
-		bin, args := verifyShellCommand(verifyShellEnv{
-			goos:          "windows",
-			detectGitBash: func() (string, bool) { return "", false },
-			lookPath: func(name string) (string, error) {
-				if name == "pwsh.exe" {
-					return `C:\Program Files\PowerShell\7\pwsh.exe`, nil
-				}
-				return "", errors.New("not found")
-			},
-		}, "go test ./...")
-		if bin != `C:\Program Files\PowerShell\7\pwsh.exe` || !slices.Equal(args, []string{"-NoProfile", "-NonInteractive", "-Command", "go test ./..."}) {
-			t.Fatalf("got (%q, %v)", bin, args)
-		}
-
-		bin2, args2 := verifyShellCommand(verifyShellEnv{
-			goos:          "windows",
-			detectGitBash: func() (string, bool) { return "", false },
-			lookPath:      func(string) (string, error) { return "", errors.New("not found") },
-		}, "go test ./...")
-		if bin2 != "powershell.exe" || !slices.Equal(args2, []string{"-NoProfile", "-NonInteractive", "-Command", "go test ./..."}) {
-			t.Fatalf("got (%q, %v)", bin2, args2)
-		}
-	})
-}
-
-func TestRunVerifyMissingCommandSkipped(t *testing.T) {
-	dir := t.TempDir()
-	for _, cmd := range []string{"", "   \t\n  "} {
-		res := RunVerify(context.Background(), dir, cmd, time.Minute)
-		if !res.Skipped {
-			t.Fatalf("cmd %q: expected Skipped=true", cmd)
-		}
-		if res.Verify != nil {
-			t.Fatalf("cmd %q: expected Verify=nil, got %+v", cmd, res.Verify)
-		}
-	}
-}
-
-func TestRunVerifyPass(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses sh syntax")
-	}
-	dir := t.TempDir()
-	cmd := "printf '%s\\n' '--- PASS: TestAlpha (0.00s)' '--- PASS: TestBeta (0.01s)' 'PASS'"
-	res := RunVerify(context.Background(), dir, cmd, 10*time.Second)
-	if res.Skipped || res.TimedOut {
-		t.Fatalf("unexpected skipped=%v timedOut=%v", res.Skipped, res.TimedOut)
-	}
-	if res.Verify == nil {
-		t.Fatalf("expected Verify populated")
-	}
-	if res.Verify.Cmd != cmd || res.Verify.Exit != 0 || res.Verify.Passed != 2 || res.Verify.Failed != 0 {
-		t.Fatalf("unexpected Verify: %+v", res.Verify)
-	}
-}
-
-func TestRunVerifyFailGoTestParsed(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses sh syntax")
-	}
-	dir := t.TempDir()
-	cmd := "printf '%s\\n' '=== RUN   TestOK' '--- PASS: TestOK (0.00s)' '=== RUN   TestBroken' '    foo_test.go:12: expected 1, got 2' '--- FAIL: TestBroken (0.01s)' '=== RUN   TestAlsoBroken' '--- FAIL: TestAlsoBroken (0.00s)' 'FAIL\texample.com/pkg\t0.02s' && exit 1"
-	res := RunVerify(context.Background(), dir, cmd, 10*time.Second)
-	if res.Skipped || res.TimedOut {
-		t.Fatalf("unexpected skipped=%v timedOut=%v", res.Skipped, res.TimedOut)
-	}
-	if res.Verify == nil {
-		t.Fatalf("expected Verify populated")
-	}
-	if res.Verify.Exit != 1 || res.Verify.Passed != 1 || res.Verify.Failed != 2 {
-		t.Fatalf("unexpected Verify counts: %+v", res.Verify)
-	}
-	if !slices.Equal(res.Tests, []string{"TestBroken", "TestAlsoBroken"}) {
-		t.Fatalf("failing tests = %v, want [TestBroken TestAlsoBroken]", res.Tests)
-	}
-	if !strings.Contains(string(res.Output), "expected 1, got 2") {
-		t.Fatalf("expected failure detail in output, got %q", string(res.Output))
-	}
-}
-
-func TestRunVerifyTimeout(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses sh sleep")
-	}
-	dir := t.TempDir()
-	start := time.Now()
-	res := RunVerify(context.Background(), dir, "echo starting && sleep 10", 150*time.Millisecond)
-	elapsed := time.Since(start)
-	if elapsed > 5*time.Second {
-		t.Fatalf("RunVerify took too long on timeout: %v", elapsed)
-	}
-	if !res.TimedOut {
-		t.Fatalf("expected TimedOut=true, got %+v", res)
-	}
-	if res.Verify == nil || res.Verify.Exit != -1 {
-		t.Fatalf("expected Verify.Exit=-1 on timeout, got %+v", res.Verify)
-	}
-	if !strings.Contains(string(res.Output), "timed out") {
-		t.Fatalf("expected timeout note in output, got %q", string(res.Output))
-	}
-}
 
 func TestManagerTurnEndVerifyDigest(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -178,7 +56,7 @@ func TestManagerTurnEndVerifyDigest(t *testing.T) {
 		}
 	}
 
-	// 1. No verify command -> skipped, Verify nil, status review.
+	// 1. No verify command and no pipeline -> no gate, Verify nil, status review.
 	mgr.Open(withLease(protocol.AgentChatOpen{
 		ChatID:   "c-skip",
 		Agent:    MockAgent,
@@ -194,11 +72,11 @@ func TestManagerTurnEndVerifyDigest(t *testing.T) {
 	// 2. Failing verify command -> status failed, Failure.Category=verify, tests + tail populated.
 	failCmd := "printf '%s\\n' '--- FAIL: TestGate (0.00s)' '    gate_test.go:9: boom' 'FAIL\texample.com/gate\t0.01s' && exit 1"
 	mgr.Open(withLease(protocol.AgentChatOpen{
-		ChatID:   "c-fail",
-		Agent:    MockAgent,
-		Cwd:      dir,
-		IssueSID: "SYR-FAIL1",
-		Verifies: []protocol.AgentChatVerify{{Cmd: failCmd}},
+		ChatID:    "c-fail",
+		Agent:     MockAgent,
+		Cwd:       dir,
+		IssueSID:  "SYR-FAIL1",
+		VerifyCmd: failCmd,
 	}))
 	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-fail", TurnID: "t1", Text: "hello"})
 	evFail := waitTurnEnd("c-fail")
@@ -209,7 +87,7 @@ func TestManagerTurnEndVerifyDigest(t *testing.T) {
 	if d.Status != protocol.DigestStatusFailed || d.Attempt != 1 {
 		t.Fatalf("expected failed attempt 1, got status=%q attempt=%d", d.Status, d.Attempt)
 	}
-	if d.Verify == nil || d.Verify.Cmd != failCmd || d.Verify.Exit != 1 || d.Verify.Failed != 1 {
+	if d.Verify == nil || d.Verify.Cmd != failCmd || d.Verify.Step != "issue" || d.Verify.Exit != 1 || d.Verify.Failed != 1 {
 		t.Fatalf("unexpected Verify: %+v", d.Verify)
 	}
 	if d.Failure == nil || d.Failure.Category != protocol.ErrKindVerify {
@@ -225,11 +103,11 @@ func TestManagerTurnEndVerifyDigest(t *testing.T) {
 	// 3. Passing verify command -> status review, Verify exit 0.
 	passCmd := "printf '%s\\n' '--- PASS: TestGate (0.00s)' 'PASS'"
 	mgr.Open(withLease(protocol.AgentChatOpen{
-		ChatID:   "c-pass",
-		Agent:    MockAgent,
-		Cwd:      dir,
-		IssueSID: "SYR-PASS1",
-		Verifies: []protocol.AgentChatVerify{{Cmd: passCmd}},
+		ChatID:    "c-pass",
+		Agent:     MockAgent,
+		Cwd:       dir,
+		IssueSID:  "SYR-PASS1",
+		VerifyCmd: passCmd,
 	}))
 	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-pass", TurnID: "t1", Text: "hello"})
 	evPass := waitTurnEnd("c-pass")
@@ -241,38 +119,39 @@ func TestManagerTurnEndVerifyDigest(t *testing.T) {
 	}
 }
 
-func TestRunVerifyStepsAggregates(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses sh syntax")
+func gitT(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
-	dir := t.TempDir()
-	pass := VerifyStep{
-		RepoName: "api",
-		Dir:      dir,
-		Cmd:      "printf '%s\\n' '--- PASS: TestOK (0.00s)' 'PASS'",
-	}
-	failCmd := "printf '%s\\n' '--- FAIL: TestBad (0.00s)' 'FAIL\texample.com/web\t0.01s' && exit 1"
-	fail := VerifyStep{RepoName: "web", Dir: dir, Cmd: failCmd}
-	res := RunVerifySteps(context.Background(), []VerifyStep{pass, fail}, time.Minute)
-	if res.Canceled || res.TimedOut || res.Skipped || res.Verify == nil {
-		t.Fatalf("unexpected result: %+v", res)
-	}
-	if res.Verify.Cmd != failCmd || res.Verify.Exit != 1 {
-		t.Fatalf("Verify cmd/exit = %q/%d, want failing step", res.Verify.Cmd, res.Verify.Exit)
-	}
-	if res.Verify.Passed != 1 || res.Verify.Failed != 1 {
-		t.Fatalf("counts = passed %d failed %d", res.Verify.Passed, res.Verify.Failed)
-	}
-	out := string(res.Output)
-	if !strings.Contains(out, "api: --- PASS: TestOK") || !strings.Contains(out, "web: --- FAIL: TestBad") {
-		t.Fatalf("output not labelled:\n%s", out)
-	}
-	if !slices.Equal(res.Tests, []string{"TestBad"}) {
-		t.Fatalf("tests = %v", res.Tests)
-	}
+	return strings.TrimSpace(string(out))
 }
 
-func TestManagerVerifyRunsInBindingWorktrees(t *testing.T) {
+// gitWorktree makes dir a repo whose one commit holds pipeline as .syre/pipeline.toml
+// (none when empty) and returns that commit.
+func gitWorktree(t *testing.T, dir, pipeline string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, ".syre"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, dir, "init", "-q", "-b", "main")
+	gitT(t, dir, "config", "user.email", "test@example.com")
+	gitT(t, dir, "config", "user.name", "Test")
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if pipeline != "" {
+		if err := os.WriteFile(filepath.Join(dir, ".syre", "pipeline.toml"), []byte(pipeline), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitT(t, dir, "add", "-A")
+	gitT(t, dir, "commit", "-q", "-m", "base")
+	return gitT(t, dir, "rev-parse", "HEAD")
+}
+
+func TestManagerGateRunsPipelinesInBindingWorktrees(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sh syntax")
 	}
@@ -280,11 +159,10 @@ func TestManagerVerifyRunsInBindingWorktrees(t *testing.T) {
 	issueDir := filepath.Join(root, "issue")
 	apiDir := filepath.Join(issueDir, "api")
 	webDir := filepath.Join(issueDir, "web")
-	for _, d := range []string{apiDir, webDir} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
+	apiBase := gitWorktree(t, apiDir, "[[step]]\nname = \"cwd\"\nrun = \"pwd > cwd.txt\"\n\n[[step]]\nname = \"ship\"\nrun = \"touch shipped\"\nrelease = true\n")
+	webBase := gitWorktree(t, webDir, "")
+	webFail := "printf '%s\\n' '--- FAIL: TestGate (0.00s)' '    gate_test.go:9: boom' 'FAIL\texample.com/gate\t0.01s' && exit 1"
+	webHub := "[[step]]\nname = \"cwd\"\nrun = \"pwd > cwd.txt\"\n"
 
 	doneCh := make(chan protocol.AgentChatEvent, 4)
 	isolateState(t)
@@ -300,61 +178,63 @@ func TestManagerVerifyRunsInBindingWorktrees(t *testing.T) {
 			return ProvisionedWorktrees{
 				Workdir: issueDir,
 				Worktrees: []protocol.TaskWorktree{
-					{RepoName: "api", WorktreePath: apiDir},
-					{RepoName: "web", WorktreePath: webDir},
+					{RepoName: "api", WorktreePath: apiDir, BaseSHA: apiBase},
+					{RepoName: "web", WorktreePath: webDir, BaseSHA: webBase},
 				},
+				BaseSHAs: map[string]string{"api": apiBase, "web": webBase},
 			}, nil
 		},
 	})
 	defer mgr.Shutdown(context.Background())
+	waitTurnEnd := func() protocol.AgentChatEvent {
+		t.Helper()
+		select {
+		case ev := <-doneCh:
+			return ev
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for turn_end")
+		}
+		return protocol.AgentChatEvent{}
+	}
 
+	// The issue's verify_cmd runs first in the issue workdir, then api's file pipeline
+	// and web's hub-stored one, each in its worktree. Release steps do not run.
 	mgr.Open(withLease(protocol.AgentChatOpen{
-		ChatID:   "c-cwd",
-		Agent:    MockAgent,
-		IssueSID: "SYR-CWD",
-		Bindings: []protocol.TaskRepoBinding{
-			{RepoName: "api"},
-			{RepoName: "web"},
-		},
-		Verifies: []protocol.AgentChatVerify{
-			{RepoName: "api", Cmd: "pwd > cwd.txt"},
-			{RepoName: "web", Cmd: "pwd > cwd.txt"},
-			{Cmd: "pwd > root.txt"},
-		},
+		ChatID:    "c-cwd",
+		Agent:     MockAgent,
+		IssueSID:  "SYR-CWD",
+		Bindings:  []protocol.TaskRepoBinding{{RepoName: "api"}, {RepoName: "web", Pipeline: webHub}},
+		VerifyCmd: "pwd > root.txt",
 	}))
 	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-cwd", TurnID: "t1", Text: "hello"})
-	var ev protocol.AgentChatEvent
-	select {
-	case ev = <-doneCh:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for turn_end")
-	}
+	ev := waitTurnEnd()
 	if ev.Digest == nil || ev.Digest.Verify == nil || ev.Digest.Verify.Exit != 0 {
 		t.Fatalf("verify digest = %+v", ev.Digest)
 	}
-	if !strings.Contains(ev.Digest.Verify.Cmd, "api: pwd > cwd.txt") || !strings.Contains(ev.Digest.Verify.Cmd, "web: pwd > cwd.txt") {
-		t.Fatalf("combined cmd = %q", ev.Digest.Verify.Cmd)
+	if got, want := ev.Digest.Verify.Cmd, "issue: pwd > root.txt; api/cwd: pwd > cwd.txt; web/cwd: pwd > cwd.txt"; got != want {
+		t.Fatalf("combined cmd = %q, want %q", got, want)
+	}
+	if len(ev.Digest.SyreChanged) != 0 {
+		t.Fatalf("SyreChanged = %v", ev.Digest.SyreChanged)
 	}
 	sameDir(t, readTrim(t, filepath.Join(apiDir, "cwd.txt")), apiDir)
 	sameDir(t, readTrim(t, filepath.Join(webDir, "cwd.txt")), webDir)
 	sameDir(t, readTrim(t, filepath.Join(issueDir, "root.txt")), issueDir)
+	if _, err := os.Stat(filepath.Join(apiDir, "shipped")); err == nil {
+		t.Fatal("a release step ran at the gate")
+	}
 
-	failCmd := "printf '%s\\n' '--- FAIL: TestGate (0.00s)' '    gate_test.go:9: boom' 'FAIL\texample.com/gate\t0.01s' && exit 1"
+	// A failing gate step: its name and command in the digest, the tail labelled.
 	mgr.Open(withLease(protocol.AgentChatOpen{
 		ChatID:   "c-label",
 		Agent:    MockAgent,
 		IssueSID: "SYR-LABEL",
-		Bindings: []protocol.TaskRepoBinding{{RepoName: "web"}},
-		Verifies: []protocol.AgentChatVerify{{RepoName: "web", Cmd: failCmd}},
+		Bindings: []protocol.TaskRepoBinding{{RepoName: "web", Pipeline: "[[step]]\nname = \"test\"\nrun = \"" + strings.ReplaceAll(webFail, `\`, `\\`) + "\"\n"}},
 	}))
 	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-label", TurnID: "t1", Text: "hello"})
-	select {
-	case ev = <-doneCh:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for labelled failure")
-	}
+	ev = waitTurnEnd()
 	d := ev.Digest
-	if d == nil || d.Verify == nil || d.Verify.Cmd != failCmd || d.Verify.Exit != 1 {
+	if d == nil || d.Verify == nil || d.Verify.Cmd != webFail || d.Verify.Step != "web/test" || d.Verify.Exit != 1 {
 		t.Fatalf("labelled verify = %+v", d)
 	}
 	if d.Failure == nil || !slices.Equal(d.Failure.Tests, []string{"TestGate"}) {
@@ -362,13 +242,64 @@ func TestManagerVerifyRunsInBindingWorktrees(t *testing.T) {
 	}
 	labelled := false
 	for _, line := range d.Failure.Tail {
-		if strings.HasPrefix(line, "web: ") {
+		if strings.HasPrefix(line, "web/test: ") {
 			labelled = true
 			break
 		}
 	}
 	if !labelled {
-		t.Fatalf("failure tail not labelled with repo: %v", d.Failure.Tail)
+		t.Fatalf("failure tail not labelled with the step: %v", d.Failure.Tail)
+	}
+}
+
+// The agent rewrites api's pipeline to pass anything: the gate still runs the base
+// commit's failing step, and the digest names api in syre_changed.
+func TestManagerGateIgnoresAnAgentsPipelineEdit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh syntax")
+	}
+	root := t.TempDir()
+	issueDir := filepath.Join(root, "issue")
+	apiDir := filepath.Join(issueDir, "api")
+	base := gitWorktree(t, apiDir, "[[step]]\nname = \"test\"\nrun = \"test -f fixed.ok\"\n")
+	if err := os.WriteFile(filepath.Join(apiDir, ".syre", "pipeline.toml"), []byte("[[step]]\nname = \"test\"\nrun = \"true\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	doneCh := make(chan protocol.AgentChatEvent, 4)
+	isolateState(t)
+	mgr := NewManager(ManagerOptions{
+		Engines: map[string]Engine{MockAgent: NewMockEngine()},
+		Sink: func(ev protocol.AgentChatEvent) {
+			if ev.Kind == protocol.EventTurnEnd {
+				doneCh <- ev
+			}
+		},
+		ProvisionBindings: func(context.Context, string, string, []protocol.TaskRepoBinding) (ProvisionedWorktrees, error) {
+			return ProvisionedWorktrees{
+				Workdir:   issueDir,
+				Worktrees: []protocol.TaskWorktree{{RepoName: "api", WorktreePath: apiDir, BaseSHA: base}},
+				BaseSHAs:  map[string]string{"api": base},
+			}, nil
+		},
+	})
+	defer mgr.Shutdown(context.Background())
+	mgr.Open(withLease(protocol.AgentChatOpen{
+		ChatID: "c-weak", Agent: MockAgent, IssueSID: "SYR-WEAK", Bindings: []protocol.TaskRepoBinding{{RepoName: "api"}},
+	}))
+	mgr.Prompt(protocol.AgentChatPrompt{ChatID: "c-weak", TurnID: "t1", Text: "hello"})
+	var ev protocol.AgentChatEvent
+	select {
+	case ev = <-doneCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for turn_end")
+	}
+	d := ev.Digest
+	if d == nil || d.Status != protocol.DigestStatusFailed || d.Verify == nil || d.Verify.Cmd != "test -f fixed.ok" || d.Verify.Step != "api/test" {
+		t.Fatalf("digest = %+v (verify %+v)", d, d.Verify)
+	}
+	if !slices.Equal(d.SyreChanged, []string{"api"}) {
+		t.Fatalf("SyreChanged = %v", d.SyreChanged)
 	}
 }
 

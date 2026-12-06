@@ -11,6 +11,7 @@ import (
 	"errors"
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/worker/guard"
+	"github.com/BryanSant/syre/internal/worker/launch"
 	"github.com/BryanSant/syre/internal/worker/shellenv"
 	"io"
 	"os/exec"
@@ -28,7 +29,7 @@ type ccSpec struct {
 	Env    []string // full environment (KEY=VALUE)
 	Dir    string
 	// Guard makes the launch a managed session (engines set it; probes don't).
-	Guard *GuardSpec
+	Guard *launch.Spec
 }
 
 // ccProcess is a running engine process. Tests substitute an in-memory fake.
@@ -63,7 +64,7 @@ type ccExecProcess struct {
 }
 
 func ccExecLaunch(_ context.Context, spec ccSpec) (ccProcess, error) {
-	cmd, launch, err := guardedCommand(spec.Guard, spec.Binary, spec.Args, spec.Dir, spec.Env)
+	cmd, l, err := launch.Command(spec.Guard, spec.Binary, spec.Args, spec.Dir, spec.Env)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +84,7 @@ func ccExecLaunch(_ context.Context, spec ccSpec) (ccProcess, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	p := &ccExecProcess{cmd: cmd, stdin: stdin, stdout: stdout, tail: tail, guard: attachGuard(launch, cmd), done: make(chan struct{})}
+	p := &ccExecProcess{cmd: cmd, stdin: stdin, stdout: stdout, tail: tail, guard: launch.Attach(l, cmd), done: make(chan struct{})}
 	go p.wait()
 	return p, nil
 }

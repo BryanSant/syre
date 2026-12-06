@@ -21,6 +21,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/worker/activity"
+	"github.com/BryanSant/syre/internal/worker/pipeline"
 )
 
 // Sink receives every stamped event (ChatID, Seq and At set). It must not block: syred
@@ -86,7 +87,7 @@ type ManagerOptions struct {
 	OnOpenChatsChange func()
 	// MachineName is included in post-turn RunDigests for issue-backed chats.
 	MachineName string
-	// VerifyTimeout overrides the default 20m verification command timeout when
+	// VerifyTimeout overrides the default 20m timeout of an issue gate's steps when
 	// AgentChatOpen.VerifyTimeoutSeconds is not set.
 	VerifyTimeout time.Duration
 	// ProvisionBindings, when set, provisions per-repo issue worktrees before opening
@@ -202,7 +203,7 @@ func NewManager(opts ManagerOptions) *Manager {
 		opts.CancelGrace = DefaultCancelGrace
 	}
 	if opts.VerifyTimeout <= 0 {
-		opts.VerifyTimeout = DefaultVerifyTimeout
+		opts.VerifyTimeout = pipeline.DefaultTimeout
 	}
 	if opts.SweepInterval <= 0 {
 		opts.SweepInterval = defaultSweepInterval
@@ -1323,7 +1324,7 @@ func (m *Manager) notifyOpenChatsChange() {
 func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEvent) {
 	var (
 		gitByRepo map[string]*protocol.GitSummary
-		verifyRes *VerifyResult
+		gateRes   *gateOutcome
 	)
 	if ev.Kind == protocol.EventTurnEnd || ev.Kind == protocol.EventError {
 		c.mu.Lock()
@@ -1331,7 +1332,8 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		issueSID := strings.TrimSpace(c.opts.IssueSID)
 		wts := append([]protocol.TaskWorktree(nil), c.worktrees...)
 		baseSHAs := c.worktreeBaseSHAs
-		verifies := append([]protocol.AgentChatVerify(nil), c.opts.Verifies...)
+		bindings := append([]protocol.TaskRepoBinding(nil), c.opts.Bindings...)
+		verifyCmd := c.opts.VerifyCmd
 		verifyDir := c.effectiveDir
 		fallbackCwd := c.opts.Cwd
 		timeoutSec := c.opts.VerifyTimeoutSeconds
@@ -1343,45 +1345,22 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		if issueSID != "" && len(wts) > 0 {
 			gitByRepo = captureWorktreeGit(wts, baseSHAs)
 		}
-		steps := verifySteps(verifies, wts, verifyDir)
-		if ev.Kind == protocol.EventTurnEnd && ev.StopReason != "cancelled" && ev.StopReason != "error" && issueSID != "" && len(steps) > 0 {
+		if ev.Kind == protocol.EventTurnEnd && ev.StopReason != "cancelled" && ev.StopReason != "error" && issueSID != "" {
 			if verifyDir == "" {
 				verifyDir, _ = ResolveCwd(fallbackCwd)
-				steps = verifySteps(verifies, wts, verifyDir)
 			}
 			timeout := m.opts.VerifyTimeout
 			if timeoutSec > 0 {
 				timeout = time.Duration(timeoutSec) * time.Second
 			}
-			vctx, vcancel := context.WithCancel(context.Background())
-			c.mu.Lock()
-			if c.gen != gen {
-				c.mu.Unlock()
-				vcancel()
+			out, ok := m.runIssueGate(c, gen, verifyCmd, verifyDir, gateRepos(wts, baseSHAs, bindings), timeout, ctrSpec)
+			if !ok {
 				return
 			}
-			c.verifying = true
-			c.verifyCancel = vcancel
-			c.mu.Unlock()
-
-			res := RunVerifySteps(withGuard(vctx, &GuardSpec{
-				Owner: verifyOwner(c.id), Kind: "verify", Priority: guard.PriorityIssue, Headless: true,
-				Agent: "verify", Container: ctrSpec,
-			}), steps, timeout)
-			vcancel()
-
-			c.mu.Lock()
-			c.verifying = false
-			c.verifyCancel = nil
-			stillValid := c.gen == gen
-			c.mu.Unlock()
-			if !stillValid {
-				return
-			}
-			if res.Canceled {
+			if out.result.Canceled {
 				ev.StopReason = "cancelled"
 			} else {
-				verifyRes = &res
+				gateRes = &out
 			}
 		}
 	}
@@ -1394,7 +1373,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 	if (ev.Kind == protocol.EventTurnEnd || ev.Kind == protocol.EventError) && c.shed != nil {
 		ev = shedChatEvent(ev, *c.shed)
 		c.shed = nil
-		verifyRes = nil
+		gateRes = nil
 	}
 	engineDied := ev.Kind == protocol.EventError && ev.Error != nil && ev.Error.Kind == protocol.ErrKindExit
 	if engineDied && ownerOOMKilled(c.id) {
@@ -1451,7 +1430,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		c.turnActive = false
 		c.pending = map[string]bool{}
 		if ev.Digest == nil {
-			ev.Digest = m.buildTurnDigestLocked(c, ev, gitByRepo, verifyRes)
+			ev.Digest = m.buildTurnDigestLocked(c, ev, gitByRepo, gateRes)
 		}
 	case protocol.EventError:
 		if ev.TurnID == "" && c.turnActive {

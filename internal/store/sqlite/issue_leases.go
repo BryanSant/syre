@@ -14,7 +14,8 @@ import (
 // An issue is dispatchable only if:
 //   - status = 'ready', non-container kind, and not currently leased;
 //   - it has at least one repo binding;
-//   - every blocked_by issue is done (or review when the project's autonomy has optimistic_chaining=true);
+//   - every blocked_by issue is done (or review when the project's autonomy has optimistic_chaining=true
+//     and the blocker's latest run did not change .syre/);
 //   - no active hold applies to workerID or to any task linked to the issue (unless lifted by an active approved override).
 func (s *SQLiteStore) ClaimIssue(ctx context.Context, issueID, workerID, taskID string, now time.Time, ttl time.Duration) (store.Issue, bool, error) {
 	if strings.TrimSpace(issueID) == "" || strings.TrimSpace(workerID) == "" || strings.TrimSpace(taskID) == "" {
@@ -71,6 +72,7 @@ func (s *SQLiteStore) ClaimIssue(ctx context.Context, issueID, workerID, taskID 
 		        AND blk.status != 'done'
 		        AND NOT (
 		            blk.status = 'review'
+		            AND blk.syre_changed = 0
 		            AND COALESCE(json_extract(p.autonomy_json, '$.optimistic_chaining'), 0) = 1
 		        )
 		  )
@@ -164,6 +166,7 @@ func (s *SQLiteStore) ClaimIssueExternal(ctx context.Context, issueID, actor, se
 		        AND blk.status != 'done'
 		        AND NOT (
 		            blk.status = 'review'
+		            AND blk.syre_changed = 0
 		            AND COALESCE(json_extract(p.autonomy_json, '$.optimistic_chaining'), 0) = 1
 		        )
 		  )
@@ -487,6 +490,7 @@ func (s *SQLiteStore) ListDispatchableIssues(ctx context.Context, projectID stri
 			  AND blk.status != 'done'
 			  AND NOT (
 			      blk.status = 'review'
+			      AND blk.syre_changed = 0
 			      AND COALESCE(json_extract(p.autonomy_json, '$.optimistic_chaining'), 0) = 1
 			  )
 		)`,

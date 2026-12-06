@@ -501,15 +501,21 @@ func isIssueBlocked(tk store.Issue, edges []store.IssueEdge, byID map[string]sto
 		if !ok {
 			continue
 		}
-		if blk.Status == store.IssueStatusDone {
-			continue
-		}
-		if optChain && blk.Status == store.IssueStatusReview {
+		if blockerSatisfied(blk, optChain) {
 			continue
 		}
 		return true
 	}
 	return false
+}
+
+// blockerSatisfied reports whether blk no longer blocks the issues it blocks: it is
+// done, or it is in review under optimistic_chaining and its latest run did not change
+// .syre/. A run that changed .syre/ waits for a person's Approve whatever the autonomy
+// policy says, so nothing is built on it before then (docs/design/factory.md).
+func blockerSatisfied(blk store.Issue, optimistic bool) bool {
+	return blk.Status == store.IssueStatusDone ||
+		(optimistic && blk.Status == store.IssueStatusReview && !blk.SyreChanged)
 }
 
 func acceptanceProgress(items []store.AcceptanceItem) string {

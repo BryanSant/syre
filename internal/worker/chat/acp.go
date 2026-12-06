@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/launch"
 	"github.com/BryanSant/syre/internal/worker/proctree"
 )
 
@@ -90,7 +91,7 @@ func (e *acpEngine) binary(acct Account) string {
 }
 
 // start launches the agent and runs initialize. handler receives agent→client traffic.
-func (e *acpEngine) start(ctx context.Context, acct Account, cwd string, l acpLaunch, gs *GuardSpec, handler rpcHandler) (*acpConn, error) {
+func (e *acpEngine) start(ctx context.Context, acct Account, cwd string, l acpLaunch, gs *launch.Spec, handler rpcHandler) (*acpConn, error) {
 	argv := append(append([]string{}, acct.ArgsPrefix...), e.ad.argv(l)...)
 	proc, err := StartProc(ProcSpec{Binary: e.binary(acct), Args: argv, Dir: cwd, Env: acct.Env, Guard: gs})
 	if err != nil {

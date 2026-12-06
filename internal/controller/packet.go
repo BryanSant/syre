@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -44,7 +45,7 @@ func FormatDispatchPrompt(pkt protocol.DispatchPacket) string {
 
 // CompileDispatchPacket builds a protocol.DispatchPacket for issueID from store state
 // (project, bound repos, unchecked acceptance items, done blocker interface digests,
-// verify command precedence, and tool list).
+// the issue gate, and tool list).
 func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts PacketOptions) (protocol.DispatchPacket, error) {
 	tk, err := h.store.GetIssue(ctx, issueID)
 	if err != nil {
@@ -110,7 +111,7 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 
 	repos := make([]protocol.DispatchPacketRepo, 0, len(bound))
 	var stacked []string
-	verifyRepos := make([]verifyRepo, 0, len(bound))
+	gateRepos := make([]store.Repo, 0, len(bound))
 	for _, br := range bound {
 		baseBranch := strings.TrimSpace(br.binding.BaseBranch)
 		if baseBranch == "" {
@@ -134,7 +135,7 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 				stacked = append(stacked, line)
 			}
 		}
-		verifyRepos = append(verifyRepos, verifyRepo{Name: br.repo.Name, Cmd: br.repo.VerifyCmd})
+		gateRepos = append(gateRepos, br.repo)
 	}
 
 	// Acceptance: unchecked items only.
@@ -162,9 +163,7 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 		}
 	}
 
-	// Each binding verifies in its own worktree. An issue-level command is one step:
-	// that worktree when the issue has exactly one binding, otherwise the issue root.
-	verifyCmd := formatVerifyLine(resolveVerifySteps(tk.VerifyCmd, proj.VerifyCmd, verifyRepos))
+	verifyCmd := formatVerifyLine(tk.VerifyCmd, gateRepos)
 
 	return protocol.DispatchPacket{
 		IssueRef:     store.IssueRef(tk),
@@ -273,95 +272,33 @@ func firstParagraph(body string) string {
 	return singleLine(strings.Join(parts, " "))
 }
 
-// verifyRepo is one bound repo's name and its own verify_cmd (maybe empty).
-type verifyRepo struct {
-	Name string
-	Cmd  string
-}
+// maxVerifyLine caps the packet's verify line (about 60 tokens).
+const maxVerifyLine = 240
 
-// resolveVerifySteps chooses the commands syred runs for an issue.
-// A non-empty issue command is a single step: the one binding's worktree when the
-// issue has exactly one repo, otherwise the issue workdir (empty RepoName).
-// With no issue command, each repo runs its verify_cmd, or the project command when
-// the repo has none. Empty commands are skipped. repos is already sorted by name.
-func resolveVerifySteps(issueCmd, projectCmd string, repos []verifyRepo) []protocol.AgentChatVerify {
-	issueCmd = singleLine(issueCmd)
-	projectCmd = singleLine(projectCmd)
-	if issueCmd != "" {
-		if len(repos) == 1 {
-			return []protocol.AgentChatVerify{{RepoName: repos[0].Name, Cmd: issueCmd}}
-		}
-		return []protocol.AgentChatVerify{{Cmd: issueCmd}}
+// formatVerifyLine is the packet's verify line: what the issue gate runs when the agent's
+// turn ends, in order. The issue's verify_cmd comes first, bare. A repo with a
+// hub-stored pipeline lists its gate steps as "repo/step: run". A repo without one is
+// gated by its own .syre/pipeline.toml, which the hub cannot read, so the line points
+// the agent at it. repos is sorted by name.
+func formatVerifyLine(issueCmd string, repos []store.Repo) string {
+	var parts []string
+	if cmd := singleLine(issueCmd); cmd != "" {
+		parts = append(parts, cmd)
 	}
-	var steps []protocol.AgentChatVerify
 	for _, r := range repos {
-		cmd := singleLine(r.Cmd)
-		if cmd == "" {
-			cmd = projectCmd
-		}
-		if cmd == "" {
+		if strings.TrimSpace(r.Pipeline) == "" {
+			parts = append(parts, r.Name+": "+pipeline.Path)
 			continue
 		}
-		steps = append(steps, protocol.AgentChatVerify{RepoName: r.Name, Cmd: cmd})
-	}
-	return steps
-}
-
-// formatVerifyLine is the packet's verify line. An issue-root command stays bare.
-// Every other step is "repo: cmd", joined with "; ".
-func formatVerifyLine(steps []protocol.AgentChatVerify) string {
-	if len(steps) == 0 {
-		return ""
-	}
-	if len(steps) == 1 && strings.TrimSpace(steps[0].RepoName) == "" {
-		return steps[0].Cmd
-	}
-	parts := make([]string, 0, len(steps))
-	for _, s := range steps {
-		if name := strings.TrimSpace(s.RepoName); name != "" {
-			parts = append(parts, name+": "+s.Cmd)
-		} else if s.Cmd != "" {
-			parts = append(parts, s.Cmd)
+		p, err := pipeline.Parse([]byte(r.Pipeline))
+		if err != nil {
+			continue
+		}
+		for _, s := range p.GateSteps() {
+			parts = append(parts, r.Name+"/"+s.Name+": "+singleLine(s.Run))
 		}
 	}
-	return strings.Join(parts, "; ")
-}
-
-// issueVerifies resolves the verification steps for issueID. The packet line and
-// the commands syred runs come from the same steps.
-func (h *Hub) issueVerifies(ctx context.Context, issueID string) []protocol.AgentChatVerify {
-	if issueID == "" {
-		return nil
-	}
-	tk, err := h.store.GetIssue(ctx, issueID)
-	if err != nil {
-		return nil
-	}
-	var repos []verifyRepo
-	if bindings, err := h.store.ListIssueRepoBindings(ctx, tk.ID); err == nil && len(bindings) > 0 {
-		loaded := make([]store.Repo, 0, len(bindings))
-		for _, b := range bindings {
-			if r, rErr := h.store.GetRepo(ctx, b.RepoID); rErr == nil {
-				loaded = append(loaded, r)
-			}
-		}
-		sort.Slice(loaded, func(i, j int) bool {
-			if loaded[i].Name != loaded[j].Name {
-				return loaded[i].Name < loaded[j].Name
-			}
-			return loaded[i].ID < loaded[j].ID
-		})
-		for _, r := range loaded {
-			repos = append(repos, verifyRepo{Name: r.Name, Cmd: r.VerifyCmd})
-		}
-	}
-	var projCmd string
-	if tk.ProjectID != "" {
-		if p, err := h.store.GetProject(ctx, tk.ProjectID); err == nil {
-			projCmd = p.VerifyCmd
-		}
-	}
-	return resolveVerifySteps(tk.VerifyCmd, projCmd, repos)
+	return oneLine(strings.Join(parts, "; "), maxVerifyLine)
 }
 
 func singleLine(s string) string {

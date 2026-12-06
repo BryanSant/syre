@@ -747,6 +747,7 @@ func (h *Hub) issueChatBindings(ctx context.Context, issueID, workerID string) (
 			BaseBranch:   baseBranch,
 			TargetBranch: targetBranch,
 			StackOn:      stackOn,
+			Pipeline:     br.repo.Pipeline,
 		})
 	}
 	return tk.SID, out
@@ -1384,6 +1385,34 @@ func (h *Hub) setUnleasedIssueStatus(ctx context.Context, tk store.Issue, status
 	return updated, true
 }
 
+// noteSyreChanged records on the issue whether the run that reached review changed
+// .syre/ (RunDigest.SyreChanged), and comments when it did. Such a run's gate ran the
+// pipeline of its base commit, and only a person's Approve accepts it: no autonomy
+// policy lets work build on it or deliver it first (blockerSatisfied). It returns the
+// recorded value.
+func (h *Hub) noteSyreChanged(ctx context.Context, issueID string, dig *protocol.RunDigest) bool {
+	var repos []string
+	if dig != nil {
+		repos = dig.SyreChanged
+	}
+	changed := len(repos) > 0
+	cur, err := h.store.GetIssue(ctx, issueID)
+	if err != nil || cur.SyreChanged == changed {
+		return changed
+	}
+	cur.SyreChanged = changed
+	if _, err := h.store.UpdateIssue(ctx, cur); err != nil {
+		h.logger.Warn("could not record a .syre/ change on the issue", "issue_id", issueID, "err", err)
+		return changed
+	}
+	if changed {
+		body := fmt.Sprintf("This run changed .syre/ in %s. Its gate ran the pipeline from the base commit, and a person must approve it in Review before anything builds on it.",
+			strings.Join(repos, ", "))
+		_, _ = h.store.CreateIssueComment(ctx, store.IssueComment{IssueID: issueID, Author: "syre", Body: body, CreatedAt: time.Now().UTC()})
+	}
+	return changed
+}
+
 // completeIssueRun records a verified, successful run and moves the issue to review
 // (releasing its lease), or back to review after a follow-up turn.
 func (h *Hub) completeIssueRun(ctx context.Context, tk store.Issue, cs store.ChatSession, task *store.Task, mergedDig *protocol.RunDigest, summary string) {
@@ -1396,6 +1425,7 @@ func (h *Hub) completeIssueRun(ctx context.Context, tk store.Issue, cs store.Cha
 	}
 	okCode := 0
 	h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, okStatus, "", &okCode, 0)
+	tk.SyreChanged = h.noteSyreChanged(ctx, tk.ID, mergedDig)
 	if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusReview); err == nil && changed {
 		h.broadcastFleetUpdate("issue", updated)
 		h.pulseIssueTransition(ctx, updated, task, mergedDig, "")

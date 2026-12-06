@@ -90,8 +90,7 @@ CREATE TABLE projects (
     -- headline is the project's current goal, set by the orchestrator (set_narration).
     headline      TEXT NOT NULL DEFAULT '',
     headline_at   TEXT,
-    -- Verification and autonomy defaults (docs/design/work.md).
-    verify_cmd    TEXT NOT NULL DEFAULT '',
+    -- Autonomy defaults (docs/design/work.md).
     autonomy_json TEXT NOT NULL DEFAULT '{}',
     -- Autopilot Play toggle and explicit pause override (blocks global autopilot when 1).
     autopilot        INTEGER NOT NULL DEFAULT 0,
@@ -130,7 +129,9 @@ CREATE TABLE repos (
     name           TEXT NOT NULL,
     remote_url     TEXT NOT NULL,
     default_branch TEXT NOT NULL DEFAULT '',
-    verify_cmd     TEXT NOT NULL DEFAULT '',
+    -- The repo's pipeline (TOML, internal/pipeline) for a repo that cannot carry
+    -- .syre/pipeline.toml; '' = the repo's own file, if any (docs/design/factory.md).
+    pipeline       TEXT NOT NULL DEFAULT '',
     -- Delivery overrides (SYR-H50YW): '' inherits project / global default.
     delivery_mode  TEXT NOT NULL DEFAULT '',
     merge_style    TEXT NOT NULL DEFAULT '',
@@ -174,6 +175,9 @@ CREATE TABLE issues (
     steering_note      TEXT NOT NULL DEFAULT '',
     queue_rank         INTEGER NOT NULL DEFAULT 0,
     verify_cmd         TEXT NOT NULL DEFAULT '',
+    -- 1 when the issue's latest run changed .syre/: only a person's Approve accepts it,
+    -- and optimistic chaining does not treat it as a satisfied blocker.
+    syre_changed       INTEGER NOT NULL DEFAULT 0,
     autonomy_json      TEXT NOT NULL DEFAULT '{}',
     attempt            INTEGER NOT NULL DEFAULT 0,
     lease_worker_id    TEXT NOT NULL DEFAULT '',

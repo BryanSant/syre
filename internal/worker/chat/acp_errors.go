@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/digest"
+	"github.com/BryanSant/syre/internal/worker/redact"
 )
 
 var (
@@ -114,7 +115,7 @@ func (ec errContext) classify(err error) *protocol.AgentChatError {
 	if ec.proc != nil {
 		secrets = ec.proc.Secrets()
 	} else {
-		secrets = EnvSecrets(ec.acct.Env)
+		secrets = redact.EnvSecrets(ec.acct.Env)
 	}
 	label := ec.ad.Label
 	if ec.acct.Label != "" {
@@ -211,7 +212,7 @@ func (ec errContext) classify(err error) *protocol.AgentChatError {
 	if out.Kind == protocol.ErrKindExit || stderr != "" && out.Kind != protocol.ErrKindNotFound {
 		out.Stderr = stderr
 	}
-	out.Message = RedactSecrets(truncate(out.Message, 1000), secrets...)
+	out.Message = redact.Secrets(truncate(out.Message, 1000), secrets...)
 	return out
 }
 

@@ -84,12 +84,13 @@ type AgentChatOpen struct {
 	// worktrees.
 	IssueSID string            `json:"issue_sid,omitempty"`
 	Bindings []TaskRepoBinding `json:"bindings,omitempty"`
-	// Verifies are the verification commands syred runs when an issue chat's turn
-	// ends OK. Each RepoName selects that binding's worktree as cwd; an empty
-	// RepoName runs Cmd once in the issue workdir (an issue-level verify_cmd when
-	// the issue has several bindings). Empty skips verification. All must pass.
-	Verifies []AgentChatVerify `json:"verifies,omitempty"`
-	// VerifyTimeoutSeconds bounds a single verification run (0 uses syred's default 20m).
+	// VerifyCmd is the issue's own verify_cmd. When an issue chat's turn ends OK syred
+	// runs the issue gate: this command first (in the worktree when the issue has one
+	// binding, else in the issue workdir), then each binding's pipeline gate steps
+	// (TaskRepoBinding.Pipeline, else .syre/pipeline.toml at the worktree's base
+	// commit). Every step must pass; with neither there is no gate.
+	VerifyCmd string `json:"verify_cmd,omitempty"`
+	// VerifyTimeoutSeconds bounds the whole gate run (0 uses syred's default 20m).
 	VerifyTimeoutSeconds int `json:"verify_timeout_seconds,omitzero"`
 	// AutoApproveWorkdir instructs syred (for ACP and tool-prompting engines) to
 	// automatically approve permission requests whose targets stay inside the issue
@@ -105,14 +106,6 @@ type AgentChatOpen struct {
 	// machine-local workspace root boundaries resolved for this session's Cwd
 	// (SYR-QMZXW). The hub does not send it.
 	EngineWorkspaceRoots []string `json:"-"`
-}
-
-// AgentChatVerify is one verification command for an issue chat.
-type AgentChatVerify struct {
-	// RepoName is the binding whose worktree is the command's cwd.
-	// Empty means the issue workdir (parent of the per-repo worktrees).
-	RepoName string `json:"repo_name,omitempty"`
-	Cmd      string `json:"cmd"`
 }
 
 // AgentSkill is one agent skill: Name is its folder (lower-case letters, digits and

@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -49,19 +50,31 @@ func TestWorkModelRESTEndpoints(t *testing.T) {
 		return resp.StatusCode, out
 	}
 
-	// Create & update project with verify_cmd and autonomy defaults.
-	code, proj := req(http.MethodPost, "/api/projects", `{"name":"Billing","verify_cmd":"go test ./...","autonomy":{"retry_limit":2,"cross_review":true}}`)
-	if code != http.StatusCreated || proj["verify_cmd"] != "go test ./..." {
+	// Create & update project with autonomy defaults.
+	code, proj := req(http.MethodPost, "/api/projects", `{"name":"Billing","autonomy":{"retry_limit":2,"cross_review":true}}`)
+	if _, has := proj["verify_cmd"]; code != http.StatusCreated || has {
 		t.Fatalf("POST /api/projects = %d %v", code, proj)
 	}
 	projID := proj["id"].(string)
 
-	// Register repo under /api/projects/{id}/repos.
-	code, repo := req(http.MethodPost, "/api/projects/"+projID+"/repos", `{"name":"api","remote_url":"https://github.com/acme/api.git","default_branch":"main","verify_cmd":"go test ./pkg/..."}`)
-	if code != http.StatusCreated || repo["remote_url"] != "https://github.com/acme/api.git" {
+	// Register repo under /api/projects/{id}/repos, with a hub-stored pipeline.
+	const pipelineJSON = `"[[step]]\nname = \"test\"\nrun = \"go test ./pkg/...\"\n"`
+	code, repo := req(http.MethodPost, "/api/projects/"+projID+"/repos", `{"name":"api","remote_url":"https://github.com/acme/api.git","default_branch":"main","pipeline":`+pipelineJSON+`}`)
+	if code != http.StatusCreated || repo["remote_url"] != "https://github.com/acme/api.git" || repo["pipeline"] != "[[step]]\nname = \"test\"\nrun = \"go test ./pkg/...\"\n" {
 		t.Fatalf("POST repo = %d %v", code, repo)
 	}
 	repoID := repo["id"].(string)
+
+	// The hub-stored pipeline goes through the pipeline parser: a bad one is refused
+	// with the parser's error, and "" clears it.
+	code, bad := req(http.MethodPatch, "/api/projects/"+projID+"/repos/"+repoID, `{"pipeline":"[[step]]\nname = \"test\"\nrun = \"\"\n"}`)
+	if code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(bad["error"]), `step "test" has an empty run`) {
+		t.Fatalf("PATCH bad pipeline = %d %v", code, bad)
+	}
+	code, cleared := req(http.MethodPatch, "/api/projects/"+projID+"/repos/"+repoID, `{"pipeline":""}`)
+	if _, has := cleared["pipeline"]; code != http.StatusOK || has {
+		t.Fatalf("PATCH clear pipeline = %d %v", code, cleared)
+	}
 
 	// Duplicate remote_url returns 409 Conflict.
 	code, _ = req(http.MethodPost, "/api/projects/"+projID+"/repos", `{"name":"api2","remote_url":"https://github.com/acme/api.git"}`)

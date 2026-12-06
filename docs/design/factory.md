@@ -85,18 +85,57 @@ containerfile = "Containerfile"
 ```
 
 - Steps without `release = true` are the **verification gate**. They run in the agent's
-  worktree when a turn ends, where `verify_cmd` runs today, and feed self-repair.
+  worktree when a turn ends and feed self-repair ([autopilot.md](autopilot.md),
+  "Verification gate and self-repair").
 - A **pipeline run** at a commit runs every step.
-- `requires` uses the vocabulary of issue hints and goes through the same placement gate.
+- `requires` uses the vocabulary of issue hints (`os`, `arch`, `gpu`, `min_ram_gb`,
+  `tools`, `machine`; not `agent`, `model` or `effort`) and goes through the same placement
+  gate.
 - A repo that cannot carry the file (someone else's repo) stores the same TOML in the hub
-  as the repo's pipeline. Same format, one parser.
+  as the repo's pipeline: `repos.pipeline`, edited in Projects and repos (each repo's
+  Pipeline section) or with `pipeline` on `POST /api/projects/{id}/repos` and
+  `PATCH /api/projects/{id}/repos/{repo}`. Same format, one parser; the hub refuses a text
+  the parser refuses, and `""` clears it. When set, it is the repo's pipeline and the
+  file is not read. The hub sends it to syred on the issue's repo binding
+  (`TaskRepoBinding.Pipeline`).
 - The pipeline file replaces the project and repo `verify_cmd` fields, which are deleted.
-  `issues.verify_cmd` stays: it runs as a focused extra step before the pipeline's gate
-  steps, because it lets the Orchestrator narrow a check to the issue.
+  `issues.verify_cmd` stays: it runs as a focused extra step (named `issue`) before the
+  pipeline's gate steps, because it lets the Orchestrator narrow a check to the issue.
+  With neither a pipeline nor a `verify_cmd` there is no gate.
 
-**An agent cannot weaken its own gate.** When a run's diff touches `.syre/`, the gate uses
-the pipeline from the worktree's base commit, the digest flags the change, and the issue
-cannot skip human review whatever its autonomy policy says.
+**Parsing** (`internal/pipeline`, `Parse`). Unknown keys are refused, so a misspelt key
+cannot silently drop a check, and every problem is reported at once: a step without a
+name or with a duplicate one, an empty `run`, `needs` naming an unknown step or the step
+itself, a gate step that needs a release step, a cycle (named `a -> b -> a`), and an
+artifact or Containerfile path that is absolute or leaves the repo. Steps run in `needs`
+order, otherwise in file order; that order is deterministic. The text is at most 64 KiB.
+
+**Running** (`internal/worker/pipeline`, `Run`). A step is a name, a shell command, a
+working directory, extra environment and a timeout. Steps run in order under the machine's
+guardrails (and the project's container, when it names one), each in its own process group
+that is killed when it runs over. The first failing step stops the run. Output is redacted,
+capped at 256 KiB per step and parsed for test results; the result has each step's exit,
+duration, output and failing tests, and a digest (`protocol.DigestVerify`: the failing
+step's command, name and exit, test counts summed).
+
+**An agent cannot weaken its own gate.** syred reads each repo's pipeline from the
+worktree's base commit (`git show <base>:.syre/pipeline.toml`), never from the working
+tree. While the run leaves `.syre/` alone that is the worktree's own file. When the run's
+diff touches `.syre/` (a commit since the base, a staged or unstaged edit, or a new file,
+ignored ones included), the gate therefore still runs the base commit's pipeline: an agent
+that rewrites a step to `true`, deletes the file or adds a new one changes nothing about
+its own gate. The digest names the repo in `syre_changed`, the hub sets the issue's
+`syre_changed` when the run reaches review and comments on the issue, and the issue cannot
+skip human review whatever its autonomy policy says: only a person's Approve delivers it
+(no policy delivers without one, decision 10), and `optimistic_chaining`, the one autonomy
+policy that builds on work still in review, does not treat such an issue as a satisfied
+blocker (`blockerSatisfied` in the hub, the same condition in the store's dispatch
+queries). Any later policy that lets work deliver or build on unreviewed work must check
+`syre_changed` the same way.
+
+The hub cannot read a repo's own pipeline file, so the dispatch packet's `verify:` line
+lists the issue's `verify_cmd`, the gate steps of hub-stored pipelines (`repo/step: run`),
+and `repo: .syre/pipeline.toml` for repos that carry their own.
 
 ## The deploy file
 

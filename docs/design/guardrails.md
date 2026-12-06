@@ -97,7 +97,7 @@ on Windows, and on a machine without a runtime.
 
 ### Linux
 
-Every managed session (agent task PTY, chat engine, verify command) runs in its own
+Every managed session (agent task PTY, chat engine, issue gate step) runs in its own
 transient user scope, `syre-<kind>-<syred pid>-<n>.scope`. All the scopes sit inside one
 shared `syre-workers.slice`. Syred launches through
 `systemd-run --user --scope --slice=syre-workers.slice`, which registers the scope and
@@ -297,7 +297,7 @@ command's output says it was killed by the out-of-memory killer. That is a new e
 category, distinct from `oom`: `oom` is the job itself running out of memory, while a shed
 means the host was full.
 
-- **Issue chats.** The chat manager reports the engine's (or the verify command's) exit
+- **Issue chats.** The chat manager reports the engine's (or a gate step's) exit
   as `memory_pressure_shed`, with evidence. The hub records the attempt as
   `requeued/memory_pressure_shed` and releases the issue to **ready**. Shed attempts
   don't count against the self-repair retry budget.

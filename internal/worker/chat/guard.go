@@ -1,83 +1,21 @@
 package chat
 
 import (
-	"context"
 	"fmt"
-	"os/exec"
 
-	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
-	"github.com/BryanSant/syre/internal/worker/container"
 	"github.com/BryanSant/syre/internal/worker/guard"
+	"github.com/BryanSant/syre/internal/worker/launch"
 )
-
-// GuardSpec marks a launch as a managed session for the machine's guardrails
-// (internal/worker/guard): contained, deprioritised and sheddable under memory
-// pressure. Probes and quick commands launch without one.
-type GuardSpec struct {
-	// Owner is the chat id ("verify:<chat id>" for verify commands).
-	Owner    string
-	Kind     string // "chat" or "verify"
-	Priority guard.Priority
-	Headless bool
-	// Agent and Container: the chat's project names a container image
-	// (hermetic_container, SYR-4HJ5Q), or the machine's guardrail mode does.
-	Agent     string
-	Container *protocol.ContainerSpec
-}
 
 // chatGuard is the guard spec for a chat's engine: issue runs are shed before a
 // person's own chat.
-func chatGuard(opts protocol.AgentChatOpen) *GuardSpec {
-	g := &GuardSpec{Owner: opts.ChatID, Kind: "chat", Priority: guard.PriorityInteractive, Agent: opts.Agent, Container: opts.Container}
+func chatGuard(opts protocol.AgentChatOpen) *launch.Spec {
+	g := &launch.Spec{Owner: opts.ChatID, Kind: "chat", Priority: guard.PriorityInteractive, Agent: opts.Agent, Container: opts.Container}
 	if opts.IssueSID != "" {
 		g.Priority, g.Headless = guard.PriorityIssue, true
 	}
 	return g
-}
-
-// guardedCommand builds the command for binary/args, prepared by the guard when gs is
-// set (on Linux that may wrap it in a systemd scope). When an image applies
-// (hermetic_container) the command runs in a container: dir is mounted and env (what
-// Syre sets) passed in. Call attach after Start.
-func guardedCommand(gs *GuardSpec, binary string, args []string, dir string, env []string) (*exec.Cmd, *guard.Launch, error) {
-	if gs == nil {
-		return executil.Command(binary, args...), nil, nil
-	}
-	ls := guard.LaunchSpec{
-		Binary: binary, Args: args, Owner: gs.Owner, Kind: gs.Kind, Priority: gs.Priority, Headless: gs.Headless,
-	}
-	cl, err := container.Default().Prepare(context.Background(), container.Request{
-		Spec: gs.Container, Agent: gs.Agent, Owner: gs.Owner, Kind: gs.Kind,
-		Binary: binary, Args: args, Dir: dir, Env: env,
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	if cl != nil {
-		ls.Binary, ls.Args, ls.Container = cl.Binary, cl.Args, cl.Ref
-	}
-	l := guard.Default().Prepare(ls)
-	return executil.Command(l.Binary, l.Args...), l, nil
-}
-
-func attachGuard(l *guard.Launch, cmd *exec.Cmd) *guard.Session {
-	if l == nil || cmd.Process == nil {
-		return nil
-	}
-	return l.Attach(cmd.Process.Pid)
-}
-
-type guardCtxKey struct{}
-
-// withGuard attaches a guard spec for commands started under ctx (verify steps).
-func withGuard(ctx context.Context, gs *GuardSpec) context.Context {
-	return context.WithValue(ctx, guardCtxKey{}, gs)
-}
-
-func guardFrom(ctx context.Context) *GuardSpec {
-	gs, _ := ctx.Value(guardCtxKey{}).(*GuardSpec)
-	return gs
 }
 
 func verifyOwner(chatID string) string { return "verify:" + chatID }

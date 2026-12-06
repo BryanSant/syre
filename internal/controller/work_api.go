@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -64,7 +65,6 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name           string                `json:"name"`
-		VerifyCmd      string                `json:"verify_cmd"`
 		Autonomy       store.AutonomyPolicy  `json:"autonomy"`
 		Autopilot      bool                  `json:"autopilot"`
 		DeliveryMode   string                `json:"delivery_mode"`
@@ -125,7 +125,6 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		SID:            projectSID,
 		Name:           name,
 		IsDefault:      false,
-		VerifyCmd:      strings.TrimSpace(body.VerifyCmd),
 		Autonomy:       body.Autonomy,
 		Autopilot:      body.Autopilot,
 		DeliveryMode:   body.DeliveryMode,
@@ -154,7 +153,6 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Name         *string               `json:"name"`
-		VerifyCmd    *string               `json:"verify_cmd"`
 		Autonomy     *store.AutonomyPolicy `json:"autonomy"`
 		Autopilot    *bool                 `json:"autopilot"`
 		DeliveryMode *string               `json:"delivery_mode"`
@@ -223,9 +221,6 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name cannot be empty"})
 			return
 		}
-	}
-	if body.VerifyCmd != nil {
-		proj.VerifyCmd = strings.TrimSpace(*body.VerifyCmd)
 	}
 	if body.Autonomy != nil {
 		body.Autonomy.ApprovalMode = strings.ToLower(strings.TrimSpace(body.Autonomy.ApprovalMode))
@@ -369,7 +364,7 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 		Name          string `json:"name"`
 		RemoteURL     string `json:"remote_url"`
 		DefaultBranch string `json:"default_branch"`
-		VerifyCmd     string `json:"verify_cmd"`
+		Pipeline      string `json:"pipeline"`
 		DeliveryMode  string `json:"delivery_mode"`
 		MergeStyle    string `json:"merge_style"`
 	}
@@ -422,6 +417,11 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid merge_style"})
 		return
 	}
+	pipelineText, err := normalizeRepoPipeline(body.Pipeline)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 
 	// If a repo with the same normalized remote_url is already registered in the fleet,
 	// link it to this project (or return 409 if already linked to this project).
@@ -463,7 +463,7 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 		Name:          name,
 		RemoteURL:     body.RemoteURL,
 		DefaultBranch: strings.TrimSpace(body.DefaultBranch),
-		VerifyCmd:     strings.TrimSpace(body.VerifyCmd),
+		Pipeline:      pipelineText,
 		DeliveryMode:  body.DeliveryMode,
 		MergeStyle:    body.MergeStyle,
 		CreatedAt:     time.Now().UTC(),
@@ -474,6 +474,19 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 	}
 	s.hub.broadcastFleetUpdate("repo", repo)
 	writeJSON(w, http.StatusCreated, repo)
+}
+
+// normalizeRepoPipeline checks a repo's hub-stored pipeline with the parser the gate
+// uses ("" clears it: the repo's own .syre/pipeline.toml applies).
+func normalizeRepoPipeline(text string) (string, error) {
+	if strings.TrimSpace(text) == "" {
+		return "", nil
+	}
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	if _, err := pipeline.Parse([]byte(text)); err != nil {
+		return "", fmt.Errorf("invalid pipeline: %v", err)
+	}
+	return text, nil
 }
 
 func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request) {
@@ -496,7 +509,7 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 		Name          *string `json:"name"`
 		RemoteURL     *string `json:"remote_url"`
 		DefaultBranch *string `json:"default_branch"`
-		VerifyCmd     *string `json:"verify_cmd"`
+		Pipeline      *string `json:"pipeline"`
 		DeliveryMode  *string `json:"delivery_mode"`
 		MergeStyle    *string `json:"merge_style"`
 	}
@@ -512,8 +525,13 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 	if body.DefaultBranch != nil {
 		repo.DefaultBranch = strings.TrimSpace(*body.DefaultBranch)
 	}
-	if body.VerifyCmd != nil {
-		repo.VerifyCmd = strings.TrimSpace(*body.VerifyCmd)
+	if body.Pipeline != nil {
+		text, err := normalizeRepoPipeline(*body.Pipeline)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		repo.Pipeline = text
 	}
 	if body.DeliveryMode != nil {
 		mode := strings.TrimSpace(*body.DeliveryMode)

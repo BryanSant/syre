@@ -16,11 +16,10 @@ func TestProjectsAndReposRegistry(t *testing.T) {
 	ctx := context.Background()
 	st := openTestStore(t)
 
-	// Project with verify_cmd and autonomy defaults.
+	// Project with autonomy defaults.
 	proj := store.Project{
-		ID:        ids.UUID(),
-		Name:      "Billing",
-		VerifyCmd: "go test ./...",
+		ID:   ids.UUID(),
+		Name: "Billing",
 		Autonomy: store.AutonomyPolicy{
 			RetryLimit:        intPtr(3),
 			CrossReview:       boolPtr(true),
@@ -37,20 +36,19 @@ func TestProjectsAndReposRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetProject: %v", err)
 	}
-	if gotP.VerifyCmd != "go test ./..." || gotP.Autonomy.RetryLimit == nil || *gotP.Autonomy.RetryLimit != 3 ||
+	if gotP.Autonomy.RetryLimit == nil || *gotP.Autonomy.RetryLimit != 3 ||
 		gotP.Autonomy.CrossReview == nil || !*gotP.Autonomy.CrossReview ||
 		gotP.Autonomy.EscalateOnBlocker == nil || *gotP.Autonomy.EscalateOnBlocker ||
 		gotP.DeliveryMode != "pr_merge" || gotP.MergeStyle != "squash" {
 		t.Fatalf("unexpected project roundtrip: %+v", gotP)
 	}
 
-	gotP.VerifyCmd = "make test"
 	gotP.Autonomy.RetryLimit = intPtr(1)
 	if err := st.UpdateProject(ctx, gotP); err != nil {
 		t.Fatalf("UpdateProject: %v", err)
 	}
 	gotP2, _ := st.GetProject(ctx, proj.ID)
-	if gotP2.VerifyCmd != "make test" || *gotP2.Autonomy.RetryLimit != 1 {
+	if *gotP2.Autonomy.RetryLimit != 1 {
 		t.Fatalf("UpdateProject did not persist: %+v", gotP2)
 	}
 
@@ -66,7 +64,7 @@ func TestProjectsAndReposRegistry(t *testing.T) {
 		Name:          "api",
 		RemoteURL:     "https://github.com/acme/api.git",
 		DefaultBranch: "main",
-		VerifyCmd:     "go test ./pkg/...",
+		Pipeline:      "[[step]]\nname = \"test\"\nrun = \"go test ./pkg/...\"\n",
 		DeliveryMode:  "direct",
 		MergeStyle:    "rebase",
 	}
@@ -98,17 +96,17 @@ func TestProjectsAndReposRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetRepo: %v", err)
 	}
-	if gotR.DefaultBranch != "main" || gotR.VerifyCmd != "go test ./pkg/..." || gotR.RemoteURL != r1.RemoteURL {
+	if gotR.DefaultBranch != "main" || gotR.Pipeline != r1.Pipeline || gotR.RemoteURL != r1.RemoteURL {
 		t.Fatalf("unexpected repo roundtrip: %+v", gotR)
 	}
 
 	gotR.DefaultBranch = "trunk"
-	gotR.VerifyCmd = "go test ./..."
+	gotR.Pipeline = ""
 	if err := st.UpdateRepo(ctx, gotR); err != nil {
 		t.Fatalf("UpdateRepo: %v", err)
 	}
 	gotR2, _ := st.GetRepo(ctx, r1.ID)
-	if gotR2.DefaultBranch != "trunk" || gotR2.VerifyCmd != "go test ./..." {
+	if gotR2.DefaultBranch != "trunk" || gotR2.Pipeline != "" {
 		t.Fatalf("UpdateRepo did not persist: %+v", gotR2)
 	}
 

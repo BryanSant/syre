@@ -41,8 +41,8 @@ Project ── Initiative ── Epic ── Issue
    └── repos (registry)           └── repo bindings, runs (tasks), digests
 ```
 
-- **Project**: the conceptual product. Owns a repo registry, defaults (verify command, delivery
-  mode, merge style, autonomy policy) and its tracker links. A project can add, drop, rename or
+- **Project**: the conceptual product. Owns a repo registry, defaults (delivery mode, merge
+  style, autonomy policy) and its tracker links. A project can add, drop, rename or
   fork repos without restructuring its work.
 - **Initiative, Epic**: containers (ka kinds `initiative`, `epic`) linked by `parent`. Rollups
   (done/total, blocked, running) are computed, never stored.
@@ -56,8 +56,10 @@ locality) instead of taxonomy rows.
 
 ## Repo registry and bindings
 
-- **Repo** (per project): `id`, `sid`, `name`, `remote_url`, `default_branch`, `verify_cmd`,
-  `delivery_mode`, `merge_style`. Identity is the remote URL, not a path.
+- **Repo** (per project): `id`, `sid`, `name`, `remote_url`, `default_branch`, `pipeline`,
+  `delivery_mode`, `merge_style`. Identity is the remote URL, not a path. `pipeline` is the
+  repo's pipeline stored in the hub, for a repo that cannot carry `.syre/pipeline.toml`
+  ([factory.md](factory.md), "The pipeline file").
 - **Checkout** (reported by daemons): `repo_id`, `worker_id`, `path`, `branch`, `last_fetch`.
 - **Repo binding** (per issue, 1..n): `repo_id`, `base_branch`, `target_branch`. The daemon
   provisions one worktree per binding under one issue workdir:
@@ -123,7 +125,8 @@ ka fields, plus Syre's runtime fields:
 | `blocked_by[]` | human / tracker / Orchestrator | DAG; cycles rejected |
 | `repo_bindings[]` | human / Orchestrator | |
 | `hints` | human / Orchestrator | `machine`, `agent`, `model`, `effort`, `os`, `arch`, `gpu`, `min_ram_gb`, `tools[]` |
-| `verify_cmd` | human / Orchestrator | issue-level command; how it runs is in [autopilot.md](autopilot.md). When it is empty, each repo's `verify_cmd` runs in that repo's worktree |
+| `verify_cmd` | human / Orchestrator | a focused check for this issue that the gate runs before each repo's pipeline gate steps; how the gate runs is in [autopilot.md](autopilot.md) |
+| `syre_changed` | Syre | the latest run that reached review changed `.syre/`: only a person's Approve accepts it ([factory.md](factory.md)) |
 | `autonomy` | project default, per-issue override | `retry_limit`, `cross_review`, `escalate_on_blocker`, `expand_scope`, `optimistic_chaining`, `approval_mode` (`autonomous` default \| `ask`) |
 | `status` | Syre | see below |
 | `lease` | Syre | `holder_type` (`fleet` \| `external`), `actor`, `session_id`, `worker_id`, `task_id`, `expires_at`, `heartbeat_at` |

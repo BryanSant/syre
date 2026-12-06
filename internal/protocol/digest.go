@@ -20,9 +20,13 @@ const (
 // DigestMaxTokens is the hard token budget for RunDigest.Text() (docs/design/autopilot.md).
 const DigestMaxTokens = tokenbudget.Digest
 
-// DigestVerify holds verification command results (populated in a later issue).
+// DigestVerify is the issue gate's result: the failing step's command, name and exit (or
+// the commands that passed), with test counts summed over the steps that ran.
 type DigestVerify struct {
-	Cmd    string `json:"cmd,omitempty"`
+	Cmd string `json:"cmd,omitempty"`
+	// Step names the failing step: "issue" for the issue's verify_cmd, else
+	// "<repo>/<step>" for a pipeline gate step.
+	Step   string `json:"step,omitempty"`
 	Exit   int    `json:"exit,omitzero"`
 	Passed int    `json:"passed,omitzero"`
 	Failed int    `json:"failed,omitzero"`
@@ -52,11 +56,14 @@ type RunDigest struct {
 	DurationS int64             `json:"duration_s,omitzero"`
 	Git       map[string]string `json:"git,omitempty"`
 	Verify    *DigestVerify     `json:"verify,omitzero"`
-	Interface string            `json:"interface,omitempty"`
-	Followups []string          `json:"followups,omitempty"`
-	Summary   string            `json:"summary,omitempty"`
-	Failure   *DigestFailure    `json:"failure,omitzero"`
-	Question  *DigestQuestion   `json:"question,omitzero"`
+	// SyreChanged lists the repos whose diff touches .syre/. Their gate ran the pipeline
+	// from the worktree's base commit, and only a person's Approve accepts the issue.
+	SyreChanged []string        `json:"syre_changed,omitempty"`
+	Interface   string          `json:"interface,omitempty"`
+	Followups   []string        `json:"followups,omitempty"`
+	Summary     string          `json:"summary,omitempty"`
+	Failure     *DigestFailure  `json:"failure,omitzero"`
+	Question    *DigestQuestion `json:"question,omitzero"`
 	// TerminationReason is set when the run did not end normally: timeout, user_stop,
 	// memory_pressure_shed or oom.
 	TerminationReason string `json:"termination_reason,omitempty"`

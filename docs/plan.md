@@ -418,7 +418,7 @@ Phases 1–4 of the original roadmap (daemon and PTY core; hub, store, scheduler
 
 ### Phase A1: Work model (issues, repo registry, leases, DAG; Plan board on issues)
 
-- Hub SQLite schema for `projects`, `repos` (per-project repo registry keyed by remote URL with verify/delivery/merge defaults), `issues` (ka hierarchy `Project > Initiative > Epic > Issue`, acceptance items, comments, questions, hints, autonomy settings, statuses), `issue_edges` (`blocked_by` DAG with cycle rejection), and `leases`.
+- Hub SQLite schema for `projects`, `repos` (per-project repo registry keyed by remote URL with delivery/merge defaults and an optional hub-stored pipeline), `issues` (ka hierarchy `Project > Initiative > Epic > Issue`, acceptance items, comments, questions, hints, autonomy settings, statuses), `issue_edges` (`blocked_by` DAG with cycle rejection), and `leases`.
 - Remove `Space` and `Workspace` taxonomy tables (pre-1.0, no migration); keep ad-hoc tasks allowed under a project without a lease or DAG.
 - Atomic SQLite lease claim in the scheduler (`status=running`, TTL default 10m), lease renewal on daemon heartbeat, orphan policy on expiry, and attributed lease breaking by user or Orchestrator.
 - Per-issue repo bindings (`1..n`) with one worktree provisioned per binding under `<workdir root>/.syre/issues/<issue sid>/<repo name>` (clones at `<workdir root>/.syre/clones/<repo name>`), cleaned up on `done` delivery or after failed retention.
@@ -434,7 +434,7 @@ Phases 1–4 of the original roadmap (daemon and PTY core; hub, store, scheduler
 
 ### Phase A3: Packets, digests and artifacts (incl. attempts, failure classifier for tasks, test-output parsers, inspect, capping inspect_git_status)
 
-- Dispatch packet compiler on the hub (target 150–300 tokens) combining issue objective, acceptance items, repo bindings, `verify_cmd`, tool list, and `contracts` pulled from `interface_digest` of done `blocked_by` issues.
+- Dispatch packet compiler on the hub (target 150–300 tokens) combining issue objective, acceptance items, repo bindings, the gate's verify line, tool list, and `contracts` pulled from `interface_digest` of done `blocked_by` issues.
 - `attempts` table recording machine, account, agent, model, timings, exit, failure category, verify result, tokens and cost; daemon-side failure classifier for tasks (OOM, timeout, disk full, missing tool, verify, agent error, canceled, plus chat-engine auth/usage_limit/rate_limit).
 - Post-run digest extractor on `syred` (target 100–250 tokens) with test-output parsers for common runners (`go test`, jest/vitest, pytest, cargo, gradle, maven, dotnet) and ANSI-stripped tails on failure or `awaiting_decision`.
 - Edge artifact store (`diff_stat`, `diff`, `stderr`, `log`, `transcript`, `file`) with hub `artifacts` index, fetched on demand with line/byte caps via `inspect`; replace `inspect_git_status`'s uncapped per-file diffs with capped `inspect`.
@@ -442,7 +442,7 @@ Phases 1–4 of the original roadmap (daemon and PTY core; hub, store, scheduler
 
 ### Phase A4: Verification gate, self-repair and cross-agent review
 
-- Daemon verification gate: when a worker finishes and the issue `verify_cmd` is empty, `syred` runs each binding's `verify_cmd` (repo command, else the project command) in that repo's worktree. An issue-level `verify_cmd` with one binding runs in that worktree; with several bindings it runs once in `<workdir root>/.syre/issues/<issue sid>`. All commands must pass. The digest records the failing repo's command and exit, with passed/failed summed and the failure tail labelled with the repo name.
+- Daemon verification gate: when a worker finishes, `syred` runs the issue's `verify_cmd` (in the one binding's worktree, else once in `<workdir root>/.syre/issues/<issue sid>`), then each binding's pipeline gate steps (the repo's hub-stored pipeline, else `.syre/pipeline.toml` at the worktree's base commit) in that repo's worktree, stopping at the first failure. The digest records the failing step's command, name and exit, with passed/failed summed and the failure tail labelled with the step name ([design/factory.md](./design/factory.md)).
 - Self-repair loop: on verification failure with `attempt < retry_limit` (default 2), `syred` sends the compact failure tail back into the same worker session as the next prompt at zero Orchestrator token cost; on exhausted retries, transition to `failed` (or `awaiting_decision` when `escalate_on_blocker`) and push the digest.
 - Cross-agent review: when `cross_review` is enabled and verification passes, dispatch a review run on a different agent or model to check the diff against acceptance items; `changes-requested` loops back to the author session like a verify failure, and `approve` proceeds to delivery ([design/delivery.md](./design/delivery.md)).
 

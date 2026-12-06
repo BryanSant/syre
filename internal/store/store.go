@@ -142,7 +142,6 @@ type Project struct {
 	// the UI falls back to facts). HeadlineAt is when it was set.
 	Headline        string         `json:"headline,omitempty"`
 	HeadlineAt      *time.Time     `json:"headline_at,omitzero"`
-	VerifyCmd       string         `json:"verify_cmd,omitempty"`
 	Autonomy        AutonomyPolicy `json:"autonomy,omitzero"`
 	Autopilot       bool           `json:"autopilot"`
 	AutopilotPaused bool           `json:"autopilot_paused"`
@@ -174,16 +173,19 @@ type Project struct {
 // linked many-to-many to Projects via project_repos; ProjectIDs holds all linked project IDs.
 // Per-machine checkouts and worktrees are reported as daemon facts, not stored here.
 type Repo struct {
-	ID            string    `json:"id"`
-	SID           string    `json:"sid"`
-	ProjectIDs    []string  `json:"project_ids"`
-	Name          string    `json:"name"`
-	RemoteURL     string    `json:"remote_url"`
-	DefaultBranch string    `json:"default_branch,omitempty"`
-	VerifyCmd     string    `json:"verify_cmd,omitempty"`
-	DeliveryMode  string    `json:"delivery_mode,omitempty"`
-	MergeStyle    string    `json:"merge_style,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
+	ID            string   `json:"id"`
+	SID           string   `json:"sid"`
+	ProjectIDs    []string `json:"project_ids"`
+	Name          string   `json:"name"`
+	RemoteURL     string   `json:"remote_url"`
+	DefaultBranch string   `json:"default_branch,omitempty"`
+	// Pipeline is the repo's hub-stored pipeline (TOML, internal/pipeline) for a repo
+	// that cannot carry .syre/pipeline.toml (someone else's repo). "" = the repo's own
+	// file, if any.
+	Pipeline     string    `json:"pipeline,omitempty"`
+	DeliveryMode string    `json:"delivery_mode,omitempty"`
+	MergeStyle   string    `json:"merge_style,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 // HasProject reports whether the repo is linked to projectID.

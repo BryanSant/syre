@@ -228,7 +228,7 @@ func TestSurfaceBacklogManageWorkControlMemoryInspect(t *testing.T) {
 	// 1. manage_work: create_project + add_repo + batch create issues with blocked_by, repos, hints
 	projRes, err := th.svc.ManageWork(ctx, ManageWorkInput{
 		Action: "create_project",
-		Items:  []WorkItemInput{{Title: "Billing", VerifyCmd: "go test ./..."}},
+		Items:  []WorkItemInput{{Title: "Billing"}},
 	})
 	if err != nil || len(projRes.Results) != 1 {
 		t.Fatalf("create_project: %v %+v", err, projRes)
@@ -515,5 +515,22 @@ func TestExecutorMCPOmitsSetPolicyWhenPolicyWritesNoneAndRebuilds(t *testing.T) 
 	}
 	if got := listTools(); !slices.Contains(got, "set_policy") {
 		t.Fatalf("expected set_policy restored when policy_writes=tighten, got %v", got)
+	}
+}
+
+// Only an issue has a verify_cmd: a project's or repo's gate is the repo's pipeline, so
+// manage_work refuses one on create_project and add_repo rather than drop it.
+func TestManageWorkRefusesProjectAndRepoVerifyCmd(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	for _, in := range []ManageWorkInput{
+		{Action: "create_project", Items: []WorkItemInput{{Title: "Billing", VerifyCmd: "go test ./..."}}},
+		{Action: "add_repo", Items: []WorkItemInput{{Title: "api", RemoteURL: "https://example.com/api.git", VerifyCmd: "go test ./..."}}},
+	} {
+		_, err := th.svc.ManageWork(ctx, in)
+		if err == nil || !strings.Contains(err.Error(), "verify_cmd belongs to an issue") {
+			t.Fatalf("%s with verify_cmd: err = %v", in.Action, err)
+		}
 	}
 }

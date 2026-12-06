@@ -27,10 +27,7 @@ func TestControllerTokenBudgets(t *testing.T) {
 				th := newTestHub(t)
 				ctx := context.Background()
 
-				if err := th.st.CreateProject(ctx, store.Project{
-					Name:      "billing-platform",
-					VerifyCmd: "make test",
-				}); err != nil {
+				if err := th.st.CreateProject(ctx, store.Project{Name: "billing-platform"}); err != nil {
 					t.Fatal(err)
 				}
 				projs, _ := th.st.ListProjects(ctx)
@@ -51,7 +48,9 @@ func TestControllerTokenBudgets(t *testing.T) {
 						ProjectIDs: []string{proj.ID},
 						Name:       rd.name,
 						RemoteURL:  "https://github.com/acme/" + rd.name + ".git",
-						VerifyCmd:  rd.verify,
+						// Hub-stored pipelines with several gate steps: the packet's
+						// verify line lists them all, up to its cap.
+						Pipeline: fmt.Sprintf("[[step]]\nname = \"test\"\nrun = %q\n\n[[step]]\nname = \"lint\"\nrun = \"make lint-%s\"\n\n[[step]]\nname = \"vet\"\nrun = \"go vet ./%s/...\"\n", rd.verify, rd.name, rd.name),
 					}); err != nil {
 						t.Fatal(err)
 					}

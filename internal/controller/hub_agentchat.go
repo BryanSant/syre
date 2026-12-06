@@ -1104,7 +1104,9 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 	if cs.IssueID != "" && cs.QuestionID == "" {
 		open.Container = h.issueContainerSpec(ctx, cs.IssueID)
 		open.IssueSID, open.Bindings = h.issueChatBindings(ctx, cs.IssueID, cs.WorkerID)
-		open.Verifies = h.issueVerifies(ctx, cs.IssueID)
+		if tk, err := h.store.GetIssue(ctx, cs.IssueID); err == nil {
+			open.VerifyCmd = singleLine(tk.VerifyCmd)
+		}
 		open.VerifyTimeoutSeconds = int(h.verifyTimeout(ctx) / time.Second)
 		if !strings.EqualFold(strings.TrimSpace(open.ApprovalMode), protocol.ApprovalModePlan) &&
 			h.issueApprovalPolicy(ctx, cs.IssueID) != store.AutonomyApprovalAsk {

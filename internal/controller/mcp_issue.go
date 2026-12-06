@@ -96,7 +96,7 @@ func (h *Hub) addChatIssueTools(srv *mcp.Server, cs store.ChatSession) {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "issue_get",
-		Description: "Return the compiled dispatch packet for this session's issue (objective, unchecked acceptance items, contracts, repos, verify command).",
+		Description: "Return the compiled dispatch packet for this session's issue (objective, unchecked acceptance items, contracts, repos, the gate's verify line).",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in issueGetInput) (*mcp.CallToolResult, any, error) {
 		curCS, tk, task, err := h.sessionIssueScope(ctx, chatID, in.IssueID)

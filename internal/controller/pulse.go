@@ -486,10 +486,7 @@ func (h *Hub) unblockedIssueSIDs(ctx context.Context, issueID string, proj store
 				allSatisfied = false
 				break
 			}
-			if blk.Status == store.IssueStatusDone {
-				continue
-			}
-			if blk.Status == store.IssueStatusReview && optimistic {
+			if blockerSatisfied(blk, optimistic) {
 				continue
 			}
 			allSatisfied = false
