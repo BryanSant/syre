@@ -1,0 +1,168 @@
+package pipeline
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func names(steps []Step) []string {
+	out := make([]string, 0, len(steps))
+	for _, s := range steps {
+		out = append(out, s.Name)
+	}
+	return out
+}
+
+func TestParsePlanExample(t *testing.T) {
+	p, err := Parse([]byte(`
+# .syre/pipeline.toml
+[[step]]
+name = "test"
+run = "go test ./..."
+
+[[step]]
+name = "build"
+run = "make dist"
+needs = ["test"]
+release = true
+requires = { os = "linux", arch = "amd64" }
+artifacts = ["dist/api-linux-amd64"]
+
+[[image]]
+name = "api"
+containerfile = "Containerfile"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(p.Steps); !slices.Equal(got, []string{"test", "build"}) {
+		t.Fatalf("steps = %v", got)
+	}
+	if got := names(p.GateSteps()); !slices.Equal(got, []string{"test"}) {
+		t.Fatalf("gate steps = %v", got)
+	}
+	build, ok := p.Step("build")
+	if !ok || !build.Release || build.Requires.OS != "linux" || build.Requires.Arch != "amd64" ||
+		!slices.Equal(build.Artifacts, []string{"dist/api-linux-amd64"}) || build.Run != "make dist" {
+		t.Fatalf("build = %+v", build)
+	}
+	if len(p.Images) != 1 || p.Images[0].Name != "api" || p.Images[0].Containerfile != "Containerfile" {
+		t.Fatalf("images = %+v", p.Images)
+	}
+}
+
+func TestParseOrdersByNeedsStably(t *testing.T) {
+	p, err := Parse([]byte(`
+[[step]]
+name = "e2e"
+run = "make e2e"
+needs = ["build", "lint"]
+
+[[step]]
+name = "lint"
+run = "make lint"
+
+[[step]]
+name = "build"
+run = "make build"
+needs = ["gen"]
+
+[[step]]
+name = "gen"
+run = "make gen"
+
+[[step]]
+name = "docs"
+run = "make docs"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"lint", "gen", "build", "e2e", "docs"}
+	if got := names(p.Steps); !slices.Equal(got, want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+	// Ordering is deterministic.
+	for range 20 {
+		again, _ := Parse([]byte(`
+[[step]]
+name = "b"
+run = "x"
+[[step]]
+name = "a"
+run = "y"
+`))
+		if got := names(again.Steps); !slices.Equal(got, []string{"b", "a"}) {
+			t.Fatalf("independent steps keep file order, got %v", got)
+		}
+	}
+}
+
+func TestParseRequiresUsesHintVocabulary(t *testing.T) {
+	p, err := Parse([]byte(`
+[[step]]
+name = "cuda"
+run = "make cuda"
+requires = { os = "linux", gpu = true, min_ram_gb = 32, tools = ["nvcc"], machine = "big" }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := p.Steps[0].Requires
+	if r.OS != "linux" || !r.GPU || r.MinRAMGB != 32 || !slices.Equal(r.Tools, []string{"nvcc"}) || r.Machine != "big" {
+		t.Fatalf("requires = %+v", r)
+	}
+}
+
+func TestParseRefuses(t *testing.T) {
+	cases := []struct {
+		name, toml, want string
+	}{
+		{"empty", ``, "no [[step]]"},
+		{"unknown top key", "foo = 1\n[[step]]\nname = \"a\"\nrun = \"x\"\n", "unknown key foo"},
+		{"unknown step key", "[[step]]\nname = \"a\"\nrun = \"x\"\ntimeout = \"5m\"\n", "line 4: unknown key step.timeout"},
+		{"unknown requires key", "[[step]]\nname = \"a\"\nrun = \"x\"\nrequires = { cpu = 4 }\n", "unknown key step.requires.cpu"},
+		{"no name", "[[step]]\nrun = \"x\"\n", "step 1 has no name"},
+		{"bad name", "[[step]]\nname = \"a b\"\nrun = \"x\"\n", `step "a b": a name uses`},
+		{"duplicate", "[[step]]\nname = \"a\"\nrun = \"x\"\n[[step]]\nname = \"a\"\nrun = \"y\"\n", `two steps are named "a"`},
+		{"empty run", "[[step]]\nname = \"a\"\nrun = \"  \"\n", `step "a" has an empty run`},
+		{"unknown need", "[[step]]\nname = \"a\"\nrun = \"x\"\nneeds = [\"b\"]\n", `step "a" needs unknown step "b"`},
+		{"self need", "[[step]]\nname = \"a\"\nrun = \"x\"\nneeds = [\"a\"]\n", `step "a" needs itself`},
+		{"gate needs release", "[[step]]\nname = \"b\"\nrun = \"x\"\nrelease = true\n[[step]]\nname = \"a\"\nrun = \"y\"\nneeds = [\"b\"]\n", "a gate step can only need gate steps"},
+		{"cycle", "[[step]]\nname = \"a\"\nrun = \"x\"\nneeds = [\"c\"]\n[[step]]\nname = \"b\"\nrun = \"y\"\nneeds = [\"a\"]\n[[step]]\nname = \"c\"\nrun = \"z\"\nneeds = [\"b\"]\n", "a -> c -> b -> a"},
+		{"artifact escapes", "[[step]]\nname = \"a\"\nrun = \"x\"\nartifacts = [\"../secret\"]\n", `artifact "../secret" leaves the repo`},
+		{"artifact escapes after clean", "[[step]]\nname = \"a\"\nrun = \"x\"\nartifacts = [\"dist/../../x\"]\n", "leaves the repo"},
+		{"artifact absolute", "[[step]]\nname = \"a\"\nrun = \"x\"\nartifacts = [\"/etc/passwd\"]\n", "is absolute"},
+		{"artifact drive", "[[step]]\nname = \"a\"\nrun = \"x\"\nartifacts = [\"C:\\\\x\"]\n", "is absolute"},
+		{"agent requirement", "[[step]]\nname = \"a\"\nrun = \"x\"\nrequires = { agent = \"claude\" }\n", "not an agent"},
+		{"image without containerfile", "[[image]]\nname = \"api\"\n", `image "api" has no containerfile`},
+		{"image escapes", "[[image]]\nname = \"api\"\ncontainerfile = \"../Containerfile\"\n", "leaves the repo"},
+		{"syntax", "[[step]\nname = \"a\"\n", "line 1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.toml))
+			if err == nil {
+				t.Fatalf("Parse accepted %q", tc.toml)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %q, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseReportsEveryProblem(t *testing.T) {
+	_, err := Parse([]byte("[[step]]\nname = \"a\"\nrun = \"\"\n[[step]]\nname = \"b\"\nrun = \"x\"\nneeds = [\"zz\"]\n"))
+	if err == nil || !strings.Contains(err.Error(), "empty run") || !strings.Contains(err.Error(), `unknown step "zz"`) {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestParseRefusesOversize(t *testing.T) {
+	big := "[[step]]\nname = \"a\"\nrun = \"" + strings.Repeat("x", MaxSize) + "\"\n"
+	if _, err := Parse([]byte(big)); err == nil || !strings.Contains(err.Error(), "at most") {
+		t.Fatalf("error = %v", err)
+	}
+}

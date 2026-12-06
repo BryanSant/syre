@@ -1,0 +1,329 @@
+// Package pipeline reads a repo's pipeline: the ordered steps that verify a change and
+// build its artifacts (docs/design/factory.md, "The pipeline file"). A repo carries it as
+// .syre/pipeline.toml; a repo that cannot carry the file has the same TOML stored in the
+// hub. Both go through Parse.
+//
+//	[[step]]
+//	name = "test"
+//	run = "go test ./..."
+//
+//	[[step]]
+//	name = "build"
+//	run = "make dist"
+//	needs = ["test"]
+//	release = true                       # runs on a commit, not at the issue gate
+//	requires = { os = "linux", arch = "amd64" }
+//	artifacts = ["dist/api-linux-amd64"]
+//
+//	[[image]]
+//	name = "api"
+//	containerfile = "Containerfile"
+//
+// Steps without release = true are the issue gate: syred runs them in the agent's
+// worktree when a turn ends. A pipeline run at a commit runs every step.
+package pipeline
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+
+	"github.com/BryanSant/syre/internal/store"
+)
+
+// Dir is the repo directory that holds Syre's spec files. A run whose diff touches it
+// cannot weaken its own gate: the gate reads the pipeline from the run's base commit.
+const Dir = ".syre"
+
+// Path is where a repo carries its pipeline, relative to the repo root.
+const Path = Dir + "/pipeline.toml"
+
+// MaxSize bounds a pipeline's TOML text (the file or the hub-stored copy).
+const MaxSize = 64 << 10
+
+// Pipeline is a parsed, valid pipeline.
+type Pipeline struct {
+	// Steps are every step in run order: each step after the steps it needs, otherwise
+	// in file order.
+	Steps []Step
+	// Images are the container images the pipeline builds (F6), in file order.
+	Images []Image
+}
+
+// Step is one shell command of a pipeline.
+type Step struct {
+	Name string `toml:"name"`
+	// Run is the shell command (sh -c on Unix; Git Bash, else PowerShell, on Windows).
+	Run string `toml:"run"`
+	// Needs names steps that must pass first.
+	Needs []string `toml:"needs"`
+	// Release marks a step that runs on a pipeline run at a commit only, never at the
+	// issue gate.
+	Release bool `toml:"release"`
+	// Requires is what the machine running the step must have, in the vocabulary of
+	// issue hints (os, arch, gpu, min_ram_gb, tools, machine).
+	Requires store.IssueHints `toml:"requires"`
+	// Artifacts are repo-relative paths the step produces.
+	Artifacts []string `toml:"artifacts"`
+}
+
+// Image is a container image the pipeline builds (F6).
+type Image struct {
+	Name string `toml:"name"`
+	// Containerfile is the repo-relative path of its Containerfile (Dockerfile).
+	Containerfile string `toml:"containerfile"`
+}
+
+// GateSteps returns the steps that verify a change at the issue gate (those without
+// release = true), in run order.
+func (p Pipeline) GateSteps() []Step {
+	var out []Step
+	for _, s := range p.Steps {
+		if !s.Release {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Step returns the step called name.
+func (p Pipeline) Step(name string) (Step, bool) {
+	for _, s := range p.Steps {
+		if s.Name == name {
+			return s, true
+		}
+	}
+	return Step{}, false
+}
+
+type file struct {
+	Steps  []Step  `toml:"step"`
+	Images []Image `toml:"image"`
+}
+
+// Parse decodes and validates a pipeline. Unknown keys are refused, so a misspelt key
+// cannot silently drop a check. The error lists every problem found.
+func Parse(data []byte) (Pipeline, error) {
+	if len(data) > MaxSize {
+		return Pipeline{}, fmt.Errorf("the pipeline is %d bytes; at most %d", len(data), MaxSize)
+	}
+	var f file
+	dec := toml.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&f); err != nil {
+		return Pipeline{}, decodeError(err)
+	}
+	return build(f)
+}
+
+func decodeError(err error) error {
+	var strict *toml.StrictMissingError
+	if errors.As(err, &strict) {
+		var errs []error
+		for _, e := range strict.Errors {
+			row, _ := e.Position()
+			errs = append(errs, fmt.Errorf("line %d: unknown key %s", row, strings.Join(e.Key(), ".")))
+		}
+		return errors.Join(errs...)
+	}
+	var de *toml.DecodeError
+	if errors.As(err, &de) {
+		row, col := de.Position()
+		return fmt.Errorf("line %d, column %d: %s", row, col, strings.TrimPrefix(de.Error(), "toml: "))
+	}
+	return err
+}
+
+var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+const nameRule = "letters, digits, '.', '_' and '-', starting with a letter or digit, at most 64 characters"
+
+func build(f file) (Pipeline, error) {
+	var errs []error
+	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+
+	if len(f.Steps) == 0 && len(f.Images) == 0 {
+		bad("the pipeline has no [[step]]")
+	}
+	index := make(map[string]int, len(f.Steps))
+	for i := range f.Steps {
+		s := &f.Steps[i]
+		s.Name = strings.TrimSpace(s.Name)
+		s.Run = strings.TrimSpace(s.Run)
+		label := fmt.Sprintf("step %d", i+1)
+		if s.Name != "" {
+			label = fmt.Sprintf("step %q", s.Name)
+		}
+		switch {
+		case s.Name == "":
+			bad("%s has no name", label)
+		case !nameRe.MatchString(s.Name):
+			bad("%s: a name uses %s", label, nameRule)
+		default:
+			if _, dup := index[s.Name]; dup {
+				bad("two steps are named %q", s.Name)
+			} else {
+				index[s.Name] = i
+			}
+		}
+		if s.Run == "" {
+			bad("%s has an empty run", label)
+		}
+		r := s.Requires
+		if r.Agent != "" || r.Model != "" || r.Effort != "" {
+			bad("%s: requires names a machine (os, arch, gpu, min_ram_gb, tools, machine), not an agent, model or effort", label)
+		}
+		if r.MinRAMGB < 0 {
+			bad("%s: requires.min_ram_gb is negative", label)
+		}
+		for _, a := range s.Artifacts {
+			if msg := repoPathProblem(a); msg != "" {
+				bad("%s: artifact %q %s", label, a, msg)
+			}
+		}
+	}
+	for i := range f.Steps {
+		s := f.Steps[i]
+		seen := map[string]bool{}
+		for _, n := range s.Needs {
+			j, ok := index[n]
+			switch {
+			case n == s.Name:
+				bad("step %q needs itself", s.Name)
+			case seen[n]:
+				bad("step %q needs %q twice", s.Name, n)
+			case !ok:
+				bad("step %q needs unknown step %q", s.Name, n)
+			case !s.Release && f.Steps[j].Release:
+				bad("step %q is a gate step but needs release step %q; a gate step can only need gate steps", s.Name, n)
+			}
+			seen[n] = true
+		}
+	}
+	imgSeen := map[string]bool{}
+	for i := range f.Images {
+		im := &f.Images[i]
+		im.Name = strings.TrimSpace(im.Name)
+		im.Containerfile = strings.TrimSpace(im.Containerfile)
+		label := fmt.Sprintf("image %d", i+1)
+		if im.Name != "" {
+			label = fmt.Sprintf("image %q", im.Name)
+		}
+		switch {
+		case im.Name == "":
+			bad("%s has no name", label)
+		case !nameRe.MatchString(im.Name):
+			bad("%s: a name uses %s", label, nameRule)
+		case imgSeen[im.Name]:
+			bad("two images are named %q", im.Name)
+		}
+		imgSeen[im.Name] = true
+		if im.Containerfile == "" {
+			bad("%s has no containerfile", label)
+		} else if msg := repoPathProblem(im.Containerfile); msg != "" {
+			bad("%s: containerfile %q %s", label, im.Containerfile, msg)
+		}
+	}
+	if len(errs) > 0 {
+		return Pipeline{}, errors.Join(errs...)
+	}
+	steps, err := order(f.Steps)
+	if err != nil {
+		return Pipeline{}, err
+	}
+	return Pipeline{Steps: steps, Images: f.Images}, nil
+}
+
+// repoPathProblem says why p is not a path inside the repo ("" when it is).
+func repoPathProblem(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return "is empty"
+	}
+	s := strings.ReplaceAll(p, `\`, "/")
+	if strings.HasPrefix(s, "/") || (len(s) >= 2 && s[1] == ':') {
+		return "is absolute; use a path relative to the repo root"
+	}
+	c := path.Clean(s)
+	if c == ".." || strings.HasPrefix(c, "../") {
+		return "leaves the repo"
+	}
+	if c == "." {
+		return "names the repo root, not a file in it"
+	}
+	return ""
+}
+
+// order sorts steps so each comes after the steps it needs, keeping file order among
+// steps that are free to run (Kahn's algorithm, always taking the earliest ready step).
+func order(steps []Step) ([]Step, error) {
+	placed := make(map[string]bool, len(steps))
+	out := make([]Step, 0, len(steps))
+	for len(out) < len(steps) {
+		progressed := false
+		for _, s := range steps {
+			if placed[s.Name] {
+				continue
+			}
+			ready := true
+			for _, n := range s.Needs {
+				if !placed[n] {
+					ready = false
+					break
+				}
+			}
+			if ready {
+				placed[s.Name] = true
+				out = append(out, s)
+				progressed = true
+				break
+			}
+		}
+		if !progressed {
+			return nil, fmt.Errorf("steps %s need each other in a cycle", cycle(steps, placed))
+		}
+	}
+	return out, nil
+}
+
+// cycle names one cycle among the steps not yet placed, as "a -> b -> a".
+func cycle(steps []Step, placed map[string]bool) string {
+	needs := make(map[string][]string, len(steps))
+	var start string
+	for _, s := range steps {
+		if placed[s.Name] {
+			continue
+		}
+		if start == "" {
+			start = s.Name
+		}
+		needs[s.Name] = s.Needs
+	}
+	// Every unplaced step needs at least one unplaced step, so walking unplaced needs
+	// from any of them must revisit a step.
+	var walk []string
+	at := map[string]int{}
+	cur := start
+	for {
+		if i, ok := at[cur]; ok {
+			loop := append(slices.Clone(walk[i:]), cur)
+			return strings.Join(loop, " -> ")
+		}
+		at[cur] = len(walk)
+		walk = append(walk, cur)
+		next := ""
+		for _, n := range needs[cur] {
+			if !placed[n] {
+				next = n
+				break
+			}
+		}
+		cur = next
+	}
+}

@@ -266,17 +266,18 @@ type ExpiredIssueLease struct {
 	TaskID      string `json:"task_id,omitempty"`
 }
 
-// IssueHints are optional placement hints for Autopilot scheduling.
+// IssueHints are optional placement hints for Autopilot scheduling. A pipeline step's
+// requires (internal/pipeline) uses the same vocabulary, hence the toml keys.
 type IssueHints struct {
-	Machine  string   `json:"machine,omitempty"`
-	Agent    string   `json:"agent,omitempty"`
-	Model    string   `json:"model,omitempty"`
-	Effort   string   `json:"effort,omitempty"`
-	OS       string   `json:"os,omitempty"`
-	Arch     string   `json:"arch,omitempty"`
-	GPU      bool     `json:"gpu,omitzero"`
-	MinRAMGB int      `json:"min_ram_gb,omitzero"`
-	Tools    []string `json:"tools,omitempty"`
+	Machine  string   `json:"machine,omitempty" toml:"machine"`
+	Agent    string   `json:"agent,omitempty" toml:"agent"`
+	Model    string   `json:"model,omitempty" toml:"model"`
+	Effort   string   `json:"effort,omitempty" toml:"effort"`
+	OS       string   `json:"os,omitempty" toml:"os"`
+	Arch     string   `json:"arch,omitempty" toml:"arch"`
+	GPU      bool     `json:"gpu,omitzero" toml:"gpu"`
+	MinRAMGB int      `json:"min_ram_gb,omitzero" toml:"min_ram_gb"`
+	Tools    []string `json:"tools,omitempty" toml:"tools"`
 }
 
 // Issue is a work item in Syre's work model (docs/design/work.md):
