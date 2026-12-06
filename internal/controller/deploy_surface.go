@@ -33,7 +33,12 @@ func (h *Hub) onDeployRequested(ctx context.Context, _ events.Meta, ev deploy.De
 // onDeployFinished subscribes to deploy.DeployFinished: a deploy that failed or was rolled
 // back is a pulse trigger.
 func (h *Hub) onDeployFinished(ctx context.Context, _ events.Meta, ev deploy.DeployFinished) error {
-	if ev.State != protocol.DeployRolledBack && ev.State != protocol.DeployFailed {
+	switch ev.State {
+	case protocol.DeployRolledBack, protocol.DeployFailed:
+	case protocol.DeploySucceeded, protocol.DeployCanceled, protocol.DeployAwaitingApproval, protocol.DeployQueued,
+		protocol.DeployApplying, protocol.DeployHealthCheck:
+		return nil
+	default:
 		return nil
 	}
 	s := fmt.Sprintf("%s in %s (%s)", ev.ReleaseSID, ev.Environment, ev.DeploySID)
@@ -122,7 +127,11 @@ func (s *FleetService) inspectDeploy(ctx context.Context, req InspectRequest) (I
 	if err != nil {
 		return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no deploy, release or project " + target}
 	}
-	applyPage(&res, protocol.PageText(s.hub.projectDeployText(ctx, deps, proj), req.MaxLines, req.Offset))
+	text, err := s.hub.projectDeployText(ctx, deps, proj)
+	if err != nil {
+		return InspectResult{}, err
+	}
+	applyPage(&res, protocol.PageText(text, req.MaxLines, req.Offset))
 	return res, nil
 }
 
@@ -131,7 +140,7 @@ func (s *FleetService) inspectDeploy(ctx context.Context, req InspectRequest) (I
 func (h *Hub) deployText(ctx context.Context, v deploy.DeployView) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "deploy: %s %s → %s (%s, by %s)", v.SID, v.ReleaseSID, v.Environment, v.Trigger, v.Requester)
-	b.WriteString("\nstate: " + v.State)
+	b.WriteString("\nstate: " + string(v.State))
 	if v.Approver != "" {
 		b.WriteString(", approved by " + v.Approver)
 	}
@@ -142,9 +151,9 @@ func (h *Hub) deployText(ctx context.Context, v deploy.DeployView) string {
 	if len(v.Targets) > 0 {
 		parts := make([]string, 0, len(v.Targets))
 		for _, t := range v.Targets {
-			p := t.Machine + " " + t.State
+			p := t.Machine + " " + string(t.State)
 			if t.Health != "" {
-				p += " health " + t.Health
+				p += " health " + string(t.Health)
 			}
 			if t.Error != "" {
 				p += ": " + oneLine(t.Error, 120)
@@ -174,7 +183,7 @@ func (h *Hub) deployText(ctx context.Context, v deploy.DeployView) string {
 	if len(v.Services) > 0 {
 		parts := make([]string, 0, len(v.Services))
 		for _, sv := range v.Services {
-			parts = append(parts, sv.Name+" "+sv.Change)
+			parts = append(parts, sv.Name+" "+string(sv.Change))
 		}
 		b.WriteString("\nservices: " + strings.Join(parts, ", "))
 	}
@@ -224,9 +233,12 @@ func releaseText(rel deploy.Release) string {
 // projectDeployText is a project's deploy state for inspect: each environment with the
 // release it runs and its targets, the repo heads a release is built from (with why one
 // cannot be), and the recent deploys.
-func (h *Hub) projectDeployText(ctx context.Context, deps *deploy.Service, proj deploy.Project) string {
+func (h *Hub) projectDeployText(ctx context.Context, deps *deploy.Service, proj deploy.Project) (string, error) {
 	var b strings.Builder
-	envs, _ := deps.Environments(ctx, proj.ID)
+	envs, err := deps.Environments(ctx, proj.ID)
+	if err != nil {
+		return "", err
+	}
 	if len(envs) == 0 {
 		b.WriteString("environments: none (Settings → Environments)")
 	}
@@ -249,14 +261,21 @@ func (h *Hub) projectDeployText(ctx context.Context, deps *deploy.Service, proj 
 			if hd.DeployFile == "" && hd.Problem == "" {
 				continue
 			}
-			fmt.Fprintf(&b, "head %s@%s %s (%s)", hd.Repo, shortSHA(hd.SHA), hd.State, hd.RunSID)
+			state := protocol.PipelineFailed
+			if hd.Passed {
+				state = protocol.PipelinePassed
+			}
+			fmt.Fprintf(&b, "head %s@%s %s (%s)", hd.Repo, shortSHA(hd.SHA), state, hd.RunSID)
 			if hd.Problem != "" {
 				b.WriteString(": " + oneLine(hd.Problem, 160))
 			}
 			b.WriteString("\n")
 		}
 	}
-	ds, _ := deps.Deploys(ctx, deploy.DeployFilter{ProjectID: proj.ID, Limit: deployListLimit})
+	ds, err := deps.Deploys(ctx, deploy.DeployFilter{ProjectID: proj.ID, Limit: deployListLimit})
+	if err != nil {
+		return "", err
+	}
 	if len(ds) > 0 {
 		envName := map[string]string{}
 		for _, e := range envs {
@@ -271,5 +290,5 @@ func (h *Hub) projectDeployText(ctx context.Context, deps *deploy.Service, proj 
 			fmt.Fprintf(&b, "\n%s %s → %s %s %s", d.SID, rel, envName[d.EnvironmentID], d.State, d.CreatedAt.Local().Format("01-02 15:04"))
 		}
 	}
-	return strings.TrimRight(b.String(), "\n")
+	return strings.TrimRight(b.String(), "\n"), nil
 }

@@ -543,7 +543,7 @@ func TestReleaseToStagingThenApprovedProduction(t *testing.T) {
 	}
 	w.result(t, "m-dev", protocol.DeployResult{DeployID: a.DeployID, State: protocol.DeploySucceeded})
 	w.flush(t)
-	prod, _ = w.svc.Deploys(ctx, deploy.DeployFilter{EnvironmentID: production.ID, States: []string{protocol.DeployAwaitingApproval}})
+	prod, _ = w.svc.Deploys(ctx, deploy.DeployFilter{EnvironmentID: production.ID, States: []protocol.DeployState{protocol.DeployAwaitingApproval}})
 	if len(prod) != 1 {
 		t.Fatalf("production awaiting %+v", prod)
 	}
@@ -615,7 +615,7 @@ func TestOneFailedTargetRollsBackTheOthers(t *testing.T) {
 	if len(rb) != 1 || rb[0].machine != "m-serve" || rb[0].payload.(protocol.DeployRollback).DeployID != id {
 		t.Fatalf("rollbacks %+v", rb)
 	}
-	if d, _ := w.svc.Deploy(ctx, id); protocol.DeployFinal(d.State) {
+	if d, _ := w.svc.Deploy(ctx, id); d.State.Final() {
 		t.Fatalf("ended before the rollback: %+v", d)
 	}
 	w.result(t, "m-serve", protocol.DeployResult{DeployID: id, State: protocol.DeployRolledBack, RolledBack: true})

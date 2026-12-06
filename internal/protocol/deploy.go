@@ -31,48 +31,72 @@ const (
 	MsgDeployResult = "deploy.result"
 )
 
-// Deploy states. A deploy waits for a person's approval (production, unless the
-// environment opts out), is queued until its targets are placed, applies, gates on the
-// services' health, then ends in one of the final states.
+// DeployState is where a deploy (or one target of it) is. A deploy waits for a person's
+// approval (production, unless the environment opts out), is queued until its targets
+// are placed, applies, gates on the services' health, then ends in one of the final
+// states. On the wire it is the plain lower-case string.
+type DeployState string
+
 const (
-	DeployAwaitingApproval = "awaiting_approval"
-	DeployQueued           = "queued"
-	DeployApplying         = "applying"
-	DeployHealthCheck      = "health_check"
-	DeploySucceeded        = "succeeded"
+	DeployAwaitingApproval DeployState = "awaiting_approval"
+	DeployQueued           DeployState = "queued"
+	DeployApplying         DeployState = "applying"
+	DeployHealthCheck      DeployState = "health_check"
+	DeploySucceeded        DeployState = "succeeded"
 	// DeployFailed: the release could not be applied (an artifact could not be fetched, a
 	// service would not start) and the target is back on its previous release, or has none.
-	DeployFailed = "failed"
+	DeployFailed DeployState = "failed"
 	// DeployRolledBack: the release was applied and failed its health gate (or another
 	// target's did), and the target runs its previous release again.
-	DeployRolledBack = "rolled_back"
-	DeployCanceled   = "canceled"
+	DeployRolledBack DeployState = "rolled_back"
+	DeployCanceled   DeployState = "canceled"
 )
 
-// DeployFinal reports whether state is one a deploy ends in.
-func DeployFinal(state string) bool {
-	switch state {
+// DeployStates lists every deploy state.
+var DeployStates = []DeployState{DeployAwaitingApproval, DeployQueued, DeployApplying, DeployHealthCheck,
+	DeploySucceeded, DeployFailed, DeployRolledBack, DeployCanceled}
+
+// Final reports whether s is a state a deploy ends in.
+func (s DeployState) Final() bool {
+	switch s {
 	case DeploySucceeded, DeployFailed, DeployRolledBack, DeployCanceled:
+		return true
+	case DeployAwaitingApproval, DeployQueued, DeployApplying, DeployHealthCheck:
+		return false
+	}
+	return false // not a deploy state
+}
+
+// Valid reports whether s is a deploy state.
+func (s DeployState) Valid() bool {
+	switch s {
+	case DeployAwaitingApproval, DeployQueued, DeployApplying, DeployHealthCheck,
+		DeploySucceeded, DeployFailed, DeployRolledBack, DeployCanceled:
 		return true
 	}
 	return false
 }
 
-// Health gate verdicts in a deploy.result.
+// HealthVerdict is a deploy's health gate verdict in a deploy.result ("" when the gate
+// was not reached).
+type HealthVerdict string
+
 const (
-	HealthPassed = "passed"
-	HealthFailed = "failed"
+	HealthPassed HealthVerdict = "passed"
+	HealthFailed HealthVerdict = "failed"
 	// HealthNone: no service of the release declares a health check; the gate passed
 	// once each service was running for its start grace.
-	HealthNone = "none"
+	HealthNone HealthVerdict = "none"
 )
 
-// Service kinds of a deploy file. Only binary services are applied today; compose
-// services arrive with container services.
+// ServiceKind is the kind of a deploy file's service. Only binary services are applied
+// today; compose services arrive with container services.
+type ServiceKind string
+
 const (
-	ServiceBinary  = "binary"
-	ServiceCompose = "compose"
-	ServiceStatic  = "static"
+	ServiceBinary  ServiceKind = "binary"
+	ServiceCompose ServiceKind = "compose"
+	ServiceStatic  ServiceKind = "static"
 )
 
 // DeployTailMax caps the log tail of a deploy.result (its last bytes, redacted).
@@ -110,7 +134,7 @@ type DeployPrevious struct {
 type DeployService struct {
 	Name string `json:"name"`
 	// Kind is ServiceBinary (the only kind applied today).
-	Kind string `json:"kind"`
+	Kind ServiceKind `json:"kind"`
 	// Repo and SHA say where the service's code came from.
 	Repo string `json:"repo"`
 	SHA  string `json:"sha"`
@@ -158,19 +182,19 @@ type DeployRollback struct {
 // DeployStatus is the payload of deploy.status: a deploy moved to State (applying or
 // health_check) on this machine; Note says what it is doing ("fetching api-linux-amd64").
 type DeployStatus struct {
-	DeployID string    `json:"deploy_id"`
-	State    string    `json:"state"`
-	Note     string    `json:"note,omitempty"`
-	At       time.Time `json:"at"`
+	DeployID string      `json:"deploy_id"`
+	State    DeployState `json:"state"`
+	Note     string      `json:"note,omitempty"`
+	At       time.Time   `json:"at"`
 }
 
 // DeployResult is the payload of deploy.result.
 type DeployResult struct {
 	DeployID string `json:"deploy_id"`
 	// State is DeploySucceeded, DeployFailed or DeployRolledBack.
-	State string `json:"state"`
-	// Health is the health gate's verdict (Health*; "" when the gate was not reached).
-	Health string `json:"health,omitempty"`
+	State DeployState `json:"state"`
+	// Health is the health gate's verdict ("" when the gate was not reached).
+	Health HealthVerdict `json:"health,omitempty"`
 	// RolledBack: the machine runs the previous release again (or none, when there was
 	// none).
 	RolledBack bool   `json:"rolled_back,omitzero"`
@@ -185,9 +209,9 @@ type DeployResult struct {
 
 // DeployServiceResult is one service's outcome on a machine.
 type DeployServiceResult struct {
-	Name   string `json:"name"`
-	Health string `json:"health,omitempty"`
-	Error  string `json:"error,omitempty"`
+	Name   string        `json:"name"`
+	Health HealthVerdict `json:"health,omitempty"`
+	Error  string        `json:"error,omitempty"`
 }
 
 // SecretValues are a secret set's values (key → value). They travel in deploy.apply

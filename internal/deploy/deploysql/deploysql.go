@@ -53,7 +53,7 @@ const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
 
 func parseTime(s string) time.Time {
-	t, _ := time.Parse(timeLayout, s)
+	t, _ := time.Parse(timeLayout, s) // written by formatTime: a zero time means the column was empty
 	return t
 }
 
@@ -119,15 +119,25 @@ func (s *Store) resolve(ctx context.Context, table string, k ids.Kind, ref, what
 	return id, notFound(err, what+" "+ref)
 }
 
-// appendEvents records evs in tx.
-func (s *Store) appendEvents(ctx context.Context, tx *sql.Tx, evs []events.Event) error {
+// appendEvents records the domain's events in tx.
+func (s *Store) appendEvents(ctx context.Context, tx *sql.Tx, evs []deploy.Event) error {
 	if len(evs) == 0 {
 		return nil
 	}
 	if s.outbox == nil {
 		return errors.New("the deploy store has no event outbox")
 	}
-	return s.outbox.AppendTx(ctx, tx, evs...)
+	out := make([]events.Event, len(evs))
+	for i, ev := range evs {
+		out[i] = ev
+	}
+	return s.outbox.AppendTx(ctx, tx, out...)
+}
+
+// rollback abandons tx: deferred by every transaction, it does nothing once Commit ran
+// (the error it then returns, sql.ErrTxDone, says only that).
+func rollback(tx *sql.Tx) {
+	_ = tx.Rollback() // nothing to report: committed already, or the change is abandoned
 }
 
 // --- environments -----------------------------------------------------------------
@@ -270,13 +280,12 @@ func (s *Store) ListEnvironments(ctx context.Context, projectID string) ([]deplo
 	for rows.Next() {
 		e, err := scanEnv(rows)
 		if err != nil {
-			_ = rows.Close()
-			return nil, err
+			return nil, errors.Join(err, rows.Close())
 		}
 		out = append(out, e)
 	}
-	_ = rows.Close()
-	if err := rows.Err(); err != nil {
+	// Closed before targetsOf queries: the hub's database has one connection.
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err
 	}
 	return out, s.targetsOf(ctx, out)
@@ -305,7 +314,9 @@ func scanSet(sc interface{ Scan(...any) error }) (deploy.SecretSet, error) {
 	if err := sc.Scan(&set.ID, &set.EnvironmentID, &set.Name, &keys, &set.Sealed, &updated); err != nil {
 		return set, notFound(err, "secret set")
 	}
-	_ = json.Unmarshal([]byte(keys), &set.Keys)
+	if err := json.Unmarshal([]byte(keys), &set.Keys); err != nil {
+		return set, fmt.Errorf("secret set %s: keys: %w", set.Name, err)
+	}
 	if set.Keys == nil {
 		set.Keys = []string{}
 	}
@@ -358,18 +369,18 @@ func (s *Store) DeleteSecretSet(ctx context.Context, envID, name string) (bool, 
 
 // --- heads ------------------------------------------------------------------------
 
-const headCols = `project_id, repo_id, repo, run_id, run_sid, sha, state, deploy_file, problem, finished_at`
+const headCols = `project_id, repo_id, repo, run_id, run_sid, sha, passed, deploy_file, problem, finished_at`
 
 // PutHead records a repo's latest run, unless the head on record is of another run that
 // finished later.
 func (s *Store) PutHead(ctx context.Context, h deploy.Head) (bool, error) {
 	return affected(s.db.ExecContext(ctx, `INSERT INTO deploy_heads (`+headCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?)
 		ON CONFLICT (project_id, repo_id) DO UPDATE SET repo = excluded.repo, run_id = excluded.run_id, run_sid = excluded.run_sid,
-		sha = excluded.sha, state = excluded.state, deploy_file = excluded.deploy_file,
+		sha = excluded.sha, passed = excluded.passed, deploy_file = excluded.deploy_file,
 		problem = CASE WHEN deploy_heads.run_id = excluded.run_id THEN deploy_heads.problem ELSE '' END,
 		finished_at = excluded.finished_at
 		WHERE deploy_heads.run_id = excluded.run_id OR deploy_heads.finished_at <= excluded.finished_at`,
-		h.ProjectID, h.RepoID, h.Repo, h.RunID, h.RunSID, h.SHA, h.State, h.DeployFile, formatTime(h.FinishedAt)))
+		h.ProjectID, h.RepoID, h.Repo, h.RunID, h.RunSID, h.SHA, boolInt(h.Passed), h.DeployFile, formatTime(h.FinishedAt)))
 }
 
 // SetHeadProblem records why a head cannot be released.
@@ -389,12 +400,13 @@ func (s *Store) ListHeads(ctx context.Context, projectID string) ([]deploy.Head,
 	for rows.Next() {
 		var (
 			h        deploy.Head
+			passed   int
 			finished string
 		)
-		if err := rows.Scan(&h.ProjectID, &h.RepoID, &h.Repo, &h.RunID, &h.RunSID, &h.SHA, &h.State, &h.DeployFile, &h.Problem, &finished); err != nil {
+		if err := rows.Scan(&h.ProjectID, &h.RepoID, &h.Repo, &h.RunID, &h.RunSID, &h.SHA, &passed, &h.DeployFile, &h.Problem, &finished); err != nil {
 			return nil, err
 		}
-		h.FinishedAt = parseTime(finished)
+		h.Passed, h.FinishedAt = passed != 0, parseTime(finished)
 		out = append(out, h)
 	}
 	return out, rows.Err()
@@ -423,7 +435,7 @@ func scanRelease(sc interface{ Scan(...any) error }) (deploy.Release, error) {
 }
 
 // CreateRelease inserts a release, or returns the project's release with its key.
-func (s *Store) CreateRelease(ctx context.Context, r deploy.Release, evs func(deploy.Release) []events.Event) (deploy.Release, bool, error) {
+func (s *Store) CreateRelease(ctx context.Context, r deploy.Release, evs func(deploy.Release) []deploy.Event) (deploy.Release, bool, error) {
 	if r.ProjectID == "" || r.Key == "" {
 		return r, false, errors.New("a release names its project and has a content key")
 	}
@@ -458,7 +470,7 @@ func (s *Store) CreateRelease(ctx context.Context, r deploy.Release, evs func(de
 	if err != nil {
 		return r, false, err
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer rollback(tx)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO releases (`+releaseCols+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.SID, r.ProjectID, r.Key, string(repos), string(services), formatTime(r.CreatedAt)); err != nil {
 		return r, false, err
@@ -539,7 +551,7 @@ func insertTargets(ctx context.Context, tx *sql.Tx, deployID string, targets []s
 }
 
 // CreateDeploy inserts a deploy with its targets, or returns the deploy with its key.
-func (s *Store) CreateDeploy(ctx context.Context, d deploy.Deploy, targets []string, evs func(deploy.Deploy) []events.Event) (deploy.Deploy, bool, error) {
+func (s *Store) CreateDeploy(ctx context.Context, d deploy.Deploy, targets []string, evs func(deploy.Deploy) []deploy.Event) (deploy.Deploy, bool, error) {
 	if d.Key != "" {
 		prev, err := scanDeploy(s.db.QueryRowContext(ctx, `SELECT `+deployCols+` FROM deploys WHERE request_key = ?`, d.Key))
 		if err == nil {
@@ -564,7 +576,7 @@ func (s *Store) CreateDeploy(ctx context.Context, d deploy.Deploy, targets []str
 	if err != nil {
 		return d, false, err
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer rollback(tx)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO deploys (`+deployCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)`,
 		d.ID, d.SID, d.ProjectID, d.ReleaseID, d.EnvironmentID, d.State, d.Trigger, d.Key, d.Requester, d.Approver,
 		d.PreviousReleaseID, d.Error, formatTime(now), formatTime(now)); err != nil {
@@ -670,7 +682,7 @@ func (s *Store) ApproveDeploy(ctx context.Context, id, approver string, at time.
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer rollback(tx)
 	ok, err := affected(tx.ExecContext(ctx, `UPDATE deploys SET state = ?, approver = ?, approved_at = ?, updated_at = ?
 		WHERE id = ? AND state = ?`, protocol.DeployQueued, approver, formatTime(at), formatTime(at), id, protocol.DeployAwaitingApproval))
 	if err != nil || !ok {
@@ -694,22 +706,22 @@ func (s *Store) StartDeploy(ctx context.Context, id, previousReleaseID string, a
 var finalStates = []any{protocol.DeploySucceeded, protocol.DeployFailed, protocol.DeployRolledBack, protocol.DeployCanceled}
 
 // SetDeployState moves a deploy that has not ended to state.
-func (s *Store) SetDeployState(ctx context.Context, id, state string) error {
+func (s *Store) SetDeployState(ctx context.Context, id string, state protocol.DeployState) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE deploys SET state = ?, updated_at = ? WHERE id = ? AND state NOT IN (`+placeholders(len(finalStates))+`)`,
 		append([]any{state, formatTime(time.Now()), id}, finalStates...)...)
 	return err
 }
 
 // FinishDeploy ends a deploy that has not ended, with evs.
-func (s *Store) FinishDeploy(ctx context.Context, id, state, errMsg string, at time.Time, evs ...events.Event) (bool, error) {
-	if !protocol.DeployFinal(state) {
-		return false, errors.New("not a final deploy state: " + state)
+func (s *Store) FinishDeploy(ctx context.Context, id string, state protocol.DeployState, errMsg string, at time.Time, evs ...deploy.Event) (bool, error) {
+	if !state.Final() {
+		return false, errors.New("not a final deploy state: " + string(state))
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer rollback(tx)
 	now := formatTime(at)
 	ok, err := affected(tx.ExecContext(ctx, `UPDATE deploys SET state = ?, error = ?, finished_at = ?, updated_at = ?
 		WHERE id = ? AND state NOT IN (`+placeholders(len(finalStates))+`)`,
@@ -741,7 +753,7 @@ func (s *Store) RequeueTarget(ctx context.Context, deployID, machineID, note str
 }
 
 // UpdateTarget records a progress report of a target that has not ended.
-func (s *Store) UpdateTarget(ctx context.Context, deployID, machineID, state, note string) error {
+func (s *Store) UpdateTarget(ctx context.Context, deployID, machineID string, state protocol.DeployState, note string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE deploy_targets SET state = ?, note = ? WHERE deploy_id = ? AND machine_id = ? AND state IN (?, ?)`,
 		state, note, deployID, machineID, protocol.DeployApplying, protocol.DeployHealthCheck)
 	return err
@@ -764,7 +776,7 @@ func (s *Store) SetTargetRollback(ctx context.Context, deployID, machineID strin
 }
 
 // ListTargets returns targets in these states (on machineID, or every machine for "").
-func (s *Store) ListTargets(ctx context.Context, machineID string, states ...string) ([]deploy.Target, error) {
+func (s *Store) ListTargets(ctx context.Context, machineID string, states ...protocol.DeployState) ([]deploy.Target, error) {
 	var (
 		where []string
 		args  []any
@@ -804,7 +816,7 @@ func (s *Store) DeleteProject(ctx context.Context, projectID string) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer rollback(tx)
 	for _, q := range []string{
 		`DELETE FROM deploys WHERE project_id = ?`,
 		`DELETE FROM releases WHERE project_id = ?`,

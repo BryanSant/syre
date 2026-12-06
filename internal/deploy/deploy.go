@@ -32,6 +32,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -44,21 +45,34 @@ var (
 	ErrConflict = errors.New("conflict")
 )
 
-// Environment kinds.
+// EnvironmentKind is what an environment is for.
+type EnvironmentKind string
+
 const (
-	KindStaging    = "staging"
-	KindProduction = "production"
+	KindStaging    EnvironmentKind = "staging"
+	KindProduction EnvironmentKind = "production"
 )
 
-// Deploy triggers.
+// Valid reports whether k is an environment kind.
+func (k EnvironmentKind) Valid() bool {
+	switch k {
+	case KindStaging, KindProduction:
+		return true
+	}
+	return false
+}
+
+// Trigger is why a deploy was asked for.
+type Trigger string
+
 const (
 	// TriggerRelease: a new release is deployed to the project's first environment.
-	TriggerRelease = "release"
+	TriggerRelease Trigger = "release"
 	// TriggerPromote: a release that succeeded in one environment goes to the next (by
 	// itself, or asked for by a person or the Orchestrator).
-	TriggerPromote = "promote"
+	TriggerPromote Trigger = "promote"
 	// TriggerRollback: an environment goes back to the release it ran before (asked for).
-	TriggerRollback = "rollback"
+	TriggerRollback Trigger = "rollback"
 )
 
 // Requesters that are not a person.
@@ -71,12 +85,11 @@ const (
 
 // Environment is a named place a project runs.
 type Environment struct {
-	ID        string `json:"id"`
-	SID       string `json:"sid"`
-	ProjectID string `json:"project_id"`
-	Name      string `json:"name"`
-	// Kind is KindStaging or KindProduction.
-	Kind string `json:"kind"`
+	ID        string          `json:"id"`
+	SID       string          `json:"sid"`
+	ProjectID string          `json:"project_id"`
+	Name      string          `json:"name"`
+	Kind      EnvironmentKind `json:"kind"`
 	// RequiresApproval: a deploy here waits for a person's Approve (default: production
 	// yes, staging no).
 	RequiresApproval bool `json:"requires_approval"`
@@ -138,16 +151,16 @@ func (r Release) Repo(repoID string) (ReleaseRepo, bool) {
 // Deploy is one release applied to one environment. States are the protocol.Deploy*
 // constants.
 type Deploy struct {
-	ID            string `json:"id"`
-	SID           string `json:"sid"`
-	ProjectID     string `json:"project_id"`
-	ReleaseID     string `json:"release_id"`
-	EnvironmentID string `json:"environment_id"`
-	State         string `json:"state"`
-	// Trigger is why it was asked for (Trigger*); Key makes asking idempotent
-	// ("release:<release id>", "promote:<deploy id>").
-	Trigger string `json:"trigger"`
-	Key     string `json:"-"`
+	ID            string               `json:"id"`
+	SID           string               `json:"sid"`
+	ProjectID     string               `json:"project_id"`
+	ReleaseID     string               `json:"release_id"`
+	EnvironmentID string               `json:"environment_id"`
+	State         protocol.DeployState `json:"state"`
+	// Trigger is why it was asked for; Key makes asking idempotent ("release:<release
+	// id>", "promote:<deploy id>").
+	Trigger Trigger `json:"trigger"`
+	Key     string  `json:"-"`
 	// Requester asked for it (a person, RequesterSyre, RequesterOrchestrator); Approver
 	// approved it ("" when the environment needs no approval).
 	Requester string `json:"requester"`
@@ -170,10 +183,10 @@ type Target struct {
 	DeployID  string `json:"deploy_id"`
 	MachineID string `json:"machine_id"`
 	// State is queued, applying, health_check or a final deploy state.
-	State string `json:"state"`
-	// Health is the health gate's verdict (protocol.Health*).
-	Health     string `json:"health,omitempty"`
-	RolledBack bool   `json:"rolled_back,omitzero"`
+	State protocol.DeployState `json:"state"`
+	// Health is the health gate's verdict.
+	Health     protocol.HealthVerdict `json:"health,omitempty"`
+	RolledBack bool                   `json:"rolled_back,omitzero"`
 	// Rollback: the hub asked the machine to return to its previous release (another
 	// target failed) and waits for its answer.
 	Rollback bool `json:"rollback,omitzero"`
@@ -191,7 +204,7 @@ type DeployFilter struct {
 	EnvironmentID string
 	ReleaseID     string
 	// States limits the deploys to these states (none: any).
-	States []string
+	States []protocol.DeployState
 	Limit  int
 }
 
@@ -204,8 +217,9 @@ type Head struct {
 	RunID     string `json:"run_id"`
 	RunSID    string `json:"run_sid"`
 	SHA       string `json:"sha"`
-	// State is the run's final state (passed or failed).
-	State string `json:"state"`
+	// Passed: the run passed (else it failed; runs that say nothing about the code are
+	// not heads).
+	Passed bool `json:"passed"`
 	// DeployFile is the repo's .syre/deploy.toml at that commit ("" none).
 	DeployFile string `json:"-"`
 	// Problem says why the head cannot be released (its deploy file does not parse, an
@@ -214,7 +228,18 @@ type Head struct {
 	FinishedAt time.Time `json:"finished_at"`
 }
 
-// Events.
+// Event is an event the deploy domain publishes: the store records only these, in the
+// transaction of the change they report.
+//
+//sumtype:decl
+type Event interface {
+	events.Event
+	isDeployEvent()
+}
+
+func (ReleaseCreated) isDeployEvent()  {}
+func (DeployRequested) isDeployEvent() {}
+func (DeployFinished) isDeployEvent()  {}
 
 // ReleaseCreated is published once when a release is built, in the transaction that
 // records it.
@@ -232,16 +257,16 @@ func (ReleaseCreated) EventType() string { return "deploy.release_created" }
 // DeployRequested is published once when a deploy is asked for, in the transaction that
 // records it. State is awaiting_approval (a pulse trigger) or queued.
 type DeployRequested struct {
-	DeployID      string `json:"deploy_id"`
-	DeploySID     string `json:"deploy_sid"`
-	ProjectID     string `json:"project_id"`
-	EnvironmentID string `json:"environment_id"`
-	Environment   string `json:"environment"`
-	ReleaseID     string `json:"release_id"`
-	ReleaseSID    string `json:"release_sid"`
-	State         string `json:"state"`
-	Trigger       string `json:"trigger"`
-	Requester     string `json:"requester"`
+	DeployID      string               `json:"deploy_id"`
+	DeploySID     string               `json:"deploy_sid"`
+	ProjectID     string               `json:"project_id"`
+	EnvironmentID string               `json:"environment_id"`
+	Environment   string               `json:"environment"`
+	ReleaseID     string               `json:"release_id"`
+	ReleaseSID    string               `json:"release_sid"`
+	State         protocol.DeployState `json:"state"`
+	Trigger       Trigger              `json:"trigger"`
+	Requester     string               `json:"requester"`
 }
 
 func (DeployRequested) EventType() string { return "deploy.requested" }
@@ -251,18 +276,56 @@ func (e DeployRequested) AwaitsApproval() bool { return e.State == protocol.Depl
 
 // DeployFinished is published once when a deploy ends, in the transaction that ends it.
 type DeployFinished struct {
-	DeployID        string    `json:"deploy_id"`
-	DeploySID       string    `json:"deploy_sid"`
-	ProjectID       string    `json:"project_id"`
-	EnvironmentID   string    `json:"environment_id"`
-	Environment     string    `json:"environment"`
-	EnvironmentKind string    `json:"environment_kind"`
-	ReleaseID       string    `json:"release_id"`
-	ReleaseSID      string    `json:"release_sid"`
-	Trigger         string    `json:"trigger"`
-	State           string    `json:"state"`
-	Error           string    `json:"error,omitempty"`
-	FinishedAt      time.Time `json:"finished_at"`
+	DeployID        string               `json:"deploy_id"`
+	DeploySID       string               `json:"deploy_sid"`
+	ProjectID       string               `json:"project_id"`
+	EnvironmentID   string               `json:"environment_id"`
+	Environment     string               `json:"environment"`
+	EnvironmentKind EnvironmentKind      `json:"environment_kind"`
+	ReleaseID       string               `json:"release_id"`
+	ReleaseSID      string               `json:"release_sid"`
+	Trigger         Trigger              `json:"trigger"`
+	State           protocol.DeployState `json:"state"`
+	Error           string               `json:"error,omitempty"`
+	FinishedAt      time.Time            `json:"finished_at"`
+}
+
+// Outcome is how a deploy ends: the final state and what it carries.
+//
+//sumtype:decl
+type Outcome interface{ isOutcome() }
+
+// Succeeded: every target runs the release.
+type Succeeded struct{}
+
+// Failed: a target could not apply the release (or the hub could not send it); Error
+// says why. Every target is back on its previous release.
+type Failed struct{ Error string }
+
+// RolledBack: a health gate failed; every target is back on its previous release.
+type RolledBack struct{ Reason string }
+
+// Canceled: denied, superseded, or ended before a target started.
+type Canceled struct{ Reason string }
+
+func (Succeeded) isOutcome()  {}
+func (Failed) isOutcome()     {}
+func (RolledBack) isOutcome() {}
+func (Canceled) isOutcome()   {}
+
+// outcomeState is an outcome's final state and message.
+func outcomeState(o Outcome) (protocol.DeployState, string) {
+	switch o := o.(type) {
+	case Succeeded:
+		return protocol.DeploySucceeded, ""
+	case Failed:
+		return protocol.DeployFailed, o.Error
+	case RolledBack:
+		return protocol.DeployRolledBack, o.Reason
+	case Canceled:
+		return protocol.DeployCanceled, o.Reason
+	}
+	panic("deploy: unknown outcome")
 }
 
 func (DeployFinished) EventType() string { return "deploy.finished" }

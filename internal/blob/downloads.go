@@ -51,6 +51,7 @@ func (s *Service) onGet(ctx context.Context, from fleet.Link, env protocol.Envel
 		return
 	}
 	refuse := func(format string, args ...any) {
+		// A lost answer only makes the machine wait out its stall timer and ask again.
 		_ = s.fleet.Reply(ctx, from, protocol.MsgBlobGetReady, protocol.BlobGetReady{ID: p.ID, Error: fmt.Sprintf(format, args...)})
 	}
 	switch {
@@ -91,7 +92,7 @@ func (s *Service) onGet(ctx context.Context, from fleet.Link, env protocol.Envel
 	s.mu.Unlock()
 	if dup || open >= downloadsPerLink {
 		cancel()
-		_ = rc.Close()
+		_ = rc.Close() // opened for reading only: closing it cannot lose data
 		if dup {
 			refuse("download %s is already open", p.ID)
 		} else {
@@ -101,7 +102,7 @@ func (s *Service) onGet(ctx context.Context, from fleet.Link, env protocol.Envel
 	}
 	if err := s.fleet.Reply(ctx, from, protocol.MsgBlobGetReady, protocol.BlobGetReady{ID: p.ID, Size: info.Size}); err != nil {
 		s.endGet(dl)
-		_ = rc.Close()
+		_ = rc.Close() // opened for reading only: closing it cannot lose data
 		return
 	}
 	go s.stream(dctx, dl, rc)
@@ -110,13 +111,14 @@ func (s *Service) onGet(ctx context.Context, from fleet.Link, env protocol.Envel
 // stream sends a blob's bytes in data frames, keeping at most downloadWindow unacked,
 // then blob.get.done.
 func (s *Service) stream(ctx context.Context, dl *download, rc io.ReadCloser) {
-	defer rc.Close()
+	defer func() { _ = rc.Close() }() // opened for reading only: closing it cannot lose data
 	defer s.endGet(dl)
 	done := protocol.BlobGetDone{ID: dl.id}
 	finish := func(errMsg string) {
 		done.Error = errMsg
 		rctx, cancel := context.WithTimeout(s.lifetime, ackTimeout)
 		defer cancel()
+		// A lost answer only makes the machine wait out its stall timer and ask again.
 		_ = s.fleet.Reply(rctx, dl.link, protocol.MsgBlobGetDone, done)
 	}
 	buf := make([]byte, protocol.MaxBlobChunk)

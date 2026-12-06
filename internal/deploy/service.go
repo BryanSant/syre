@@ -157,10 +157,10 @@ func (s *Service) FindProject(ctx context.Context, ref string) (Project, error) 
 // EnvironmentInput creates or changes an environment. Nil fields are left as they are
 // (on create: RequiresApproval follows the kind, Position goes last).
 type EnvironmentInput struct {
-	Name             *string `json:"name"`
-	Kind             *string `json:"kind"`
-	RequiresApproval *bool   `json:"requires_approval"`
-	Position         *int    `json:"position"`
+	Name             *string          `json:"name"`
+	Kind             *EnvironmentKind `json:"kind"`
+	RequiresApproval *bool            `json:"requires_approval"`
+	Position         *int             `json:"position"`
 }
 
 // CreateEnvironment adds an environment to a project.
@@ -172,7 +172,7 @@ func (s *Service) CreateEnvironment(ctx context.Context, projectRef string, in E
 	if in.Name == nil || in.Kind == nil {
 		return Environment{}, fmt.Errorf("%w: an environment has a name and a kind (%s or %s)", ErrInvalid, KindStaging, KindProduction)
 	}
-	e := Environment{ProjectID: proj.ID, Name: strings.TrimSpace(*in.Name), Kind: strings.TrimSpace(*in.Kind)}
+	e := Environment{ProjectID: proj.ID, Name: strings.TrimSpace(*in.Name), Kind: EnvironmentKind(strings.TrimSpace(string(*in.Kind)))}
 	e.RequiresApproval = e.Kind == KindProduction
 	if in.RequiresApproval != nil {
 		e.RequiresApproval = *in.RequiresApproval
@@ -205,7 +205,7 @@ func validEnvironment(e Environment) error {
 	if !spec.ValidName(e.Name) {
 		errs = append(errs, fmt.Errorf("%w: an environment's name is lower-case letters, digits, '-' and '_' (at most 63)", ErrInvalid))
 	}
-	if e.Kind != KindStaging && e.Kind != KindProduction {
+	if !e.Kind.Valid() {
 		errs = append(errs, fmt.Errorf("%w: kind %q is not %s or %s", ErrInvalid, e.Kind, KindStaging, KindProduction))
 	}
 	if e.Position < 0 || e.Position > 1000 {
@@ -249,7 +249,7 @@ func (s *Service) UpdateEnvironment(ctx context.Context, ref string, in Environm
 		e.Name = strings.TrimSpace(*in.Name)
 	}
 	if in.Kind != nil {
-		e.Kind = strings.TrimSpace(*in.Kind)
+		e.Kind = EnvironmentKind(strings.TrimSpace(string(*in.Kind)))
 	}
 	if in.RequiresApproval != nil {
 		e.RequiresApproval = *in.RequiresApproval
@@ -284,7 +284,7 @@ func (s *Service) DeleteEnvironment(ctx context.Context, ref string) error {
 	if err != nil {
 		return err
 	}
-	live, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: e.ID, States: []string{protocol.DeployApplying, protocol.DeployHealthCheck}})
+	live, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: e.ID, States: []protocol.DeployState{protocol.DeployApplying, protocol.DeployHealthCheck}})
 	if err != nil {
 		return err
 	}
@@ -531,7 +531,7 @@ func (s *Service) Deploys(ctx context.Context, f DeployFilter) ([]Deploy, error)
 // CurrentRelease is the release an environment runs: the release of its latest deploy
 // that succeeded ("" none).
 func (s *Service) CurrentRelease(ctx context.Context, envID string) (string, error) {
-	ds, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: envID, States: []string{protocol.DeploySucceeded}, Limit: 1})
+	ds, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: envID, States: []protocol.DeployState{protocol.DeploySucceeded}, Limit: 1})
 	if err != nil || len(ds) == 0 {
 		return "", err
 	}
@@ -540,7 +540,7 @@ func (s *Service) CurrentRelease(ctx context.Context, envID string) (string, err
 
 // previousRelease is the release an environment ran before its current one ("" none).
 func (s *Service) previousRelease(ctx context.Context, envID string) (string, error) {
-	ds, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: envID, States: []string{protocol.DeploySucceeded}, Limit: 50})
+	ds, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: envID, States: []protocol.DeployState{protocol.DeploySucceeded}, Limit: 50})
 	if err != nil || len(ds) == 0 {
 		return "", err
 	}
@@ -575,7 +575,11 @@ func (s *Service) Promote(ctx context.Context, projectRef, envRef, requester str
 	if relID == "" {
 		return Deploy{}, fmt.Errorf("%w: %s runs no release yet", ErrInvalid, from.Name)
 	}
-	if cur, _ := s.CurrentRelease(ctx, e.ID); cur == relID {
+	cur, err := s.CurrentRelease(ctx, e.ID)
+	if err != nil {
+		return Deploy{}, err
+	}
+	if cur == relID {
 		return Deploy{}, fmt.Errorf("%w: %s already runs the release %s runs", ErrInvalid, e.Name, from.Name)
 	}
 	rel, err := s.store.GetRelease(ctx, relID)
@@ -608,7 +612,7 @@ func (s *Service) Rollback(ctx context.Context, projectRef, envRef, requester st
 
 // request asks for a deploy of rel into e. Deploys of e still waiting (for approval or a
 // machine) are superseded. With key set, asking twice returns the first deploy.
-func (s *Service) request(ctx context.Context, rel Release, e Environment, trigger, requester, key string) (Deploy, error) {
+func (s *Service) request(ctx context.Context, rel Release, e Environment, trigger Trigger, requester, key string) (Deploy, error) {
 	if rel.ProjectID != e.ProjectID {
 		return Deploy{}, fmt.Errorf("%w: release %s is not of the environment's project", ErrInvalid, rel.SID)
 	}
@@ -630,8 +634,8 @@ func (s *Service) request(ctx context.Context, rel Release, e Environment, trigg
 	} else {
 		targets = e.Targets
 	}
-	d, created, err := s.store.CreateDeploy(ctx, d, targets, func(d Deploy) []events.Event {
-		return []events.Event{DeployRequested{DeployID: d.ID, DeploySID: d.SID, ProjectID: d.ProjectID, EnvironmentID: e.ID,
+	d, created, err := s.store.CreateDeploy(ctx, d, targets, func(d Deploy) []Event {
+		return []Event{DeployRequested{DeployID: d.ID, DeploySID: d.SID, ProjectID: d.ProjectID, EnvironmentID: e.ID,
 			Environment: e.Name, ReleaseID: rel.ID, ReleaseSID: rel.SID, State: d.State, Trigger: trigger, Requester: d.Requester}}
 	})
 	if err != nil {
@@ -643,7 +647,7 @@ func (s *Service) request(ctx context.Context, rel Release, e Environment, trigg
 	s.kick()
 	s.logger.Info("deploy requested", "deploy", d.SID, "release", rel.SID, "env", e.Name, "state", d.State, "trigger", trigger, "requester", d.Requester)
 	if d.State == protocol.DeployQueued && len(targets) == 0 {
-		s.finish(ctx, d, protocol.DeployFailed, fmt.Sprintf("%s has no target machines; add one in Settings → Environments", e.Name))
+		s.finish(ctx, d, Failed{Error: fmt.Sprintf("%s has no target machines; add one in Settings → Environments", e.Name)})
 		return s.store.GetDeploy(ctx, d.ID)
 	}
 	s.broadcast(ctx, d.ID)
@@ -654,7 +658,7 @@ func (s *Service) request(ctx context.Context, rel Release, e Environment, trigg
 // supersede cancels e's deploys still waiting for approval or a machine: rel replaces
 // them.
 func (s *Service) supersede(ctx context.Context, e Environment, rel Release) {
-	waiting, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: e.ID, States: []string{protocol.DeployAwaitingApproval, protocol.DeployQueued}})
+	waiting, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: e.ID, States: []protocol.DeployState{protocol.DeployAwaitingApproval, protocol.DeployQueued}})
 	if err != nil {
 		return
 	}
@@ -663,7 +667,7 @@ func (s *Service) supersede(ctx context.Context, e Environment, rel Release) {
 		if err != nil || slices.ContainsFunc(full.Targets, func(t Target) bool { return t.State != protocol.DeployQueued }) {
 			continue // a target already started
 		}
-		s.finish(ctx, full, protocol.DeployCanceled, "superseded by release "+rel.SID)
+		s.finish(ctx, full, Canceled{Reason: "superseded by release " + rel.SID})
 	}
 }
 
@@ -694,15 +698,20 @@ func (s *Service) Approve(ctx context.Context, ref, person string) (Deploy, erro
 	if !ok {
 		return d, fmt.Errorf("%w: deploy %s was decided already", ErrConflict, d.SID)
 	}
-	rel, _ := s.store.GetRelease(ctx, d.ReleaseID)
+	rel, err := s.store.GetRelease(ctx, d.ReleaseID)
+	if err != nil {
+		rel.SID = d.ReleaseID // named by id in the log and the audit entry
+	}
 	s.logger.Info("deploy approved", "deploy", d.SID, "release", rel.SID, "env", e.Name, "by", person)
 	if s.audit != nil {
 		s.audit.Record(ctx, "deploy.approve", fmt.Sprintf("Approved deploy %s of release %s to %s", d.SID, rel.SID, e.Name),
 			map[string]any{"deploy_id": d.ID, "release_id": d.ReleaseID, "environment_id": e.ID})
 	}
 	if len(e.Targets) == 0 {
-		d, _ = s.store.GetDeploy(ctx, d.ID)
-		s.finish(ctx, d, protocol.DeployFailed, fmt.Sprintf("%s has no target machines; add one in Settings → Environments", e.Name))
+		if cur, err := s.store.GetDeploy(ctx, d.ID); err == nil {
+			d = cur
+		}
+		s.finish(ctx, d, Failed{Error: fmt.Sprintf("%s has no target machines; add one in Settings → Environments", e.Name)})
 	} else {
 		s.broadcast(ctx, d.ID)
 		s.fleet.Kick()
@@ -723,7 +732,7 @@ func (s *Service) Deny(ctx context.Context, ref, person, note string) (Deploy, e
 	if note = strings.TrimSpace(note); note != "" {
 		why += ": " + note
 	}
-	s.finish(ctx, d, protocol.DeployCanceled, why)
+	s.finish(ctx, d, Canceled{Reason: why})
 	if s.audit != nil {
 		s.audit.Record(ctx, "deploy.deny", fmt.Sprintf("Denied deploy %s", d.SID), map[string]any{"deploy_id": d.ID, "note": note})
 	}
@@ -731,9 +740,18 @@ func (s *Service) Deny(ctx context.Context, ref, person, note string) (Deploy, e
 }
 
 // finish ends a deploy (once) with its DeployFinished event and tells browsers.
-func (s *Service) finish(ctx context.Context, d Deploy, state, msg string) {
-	e, _ := s.store.GetEnvironment(ctx, d.EnvironmentID)
-	rel, _ := s.store.GetRelease(ctx, d.ReleaseID)
+func (s *Service) finish(ctx context.Context, d Deploy, o Outcome) {
+	state, msg := outcomeState(o)
+	// The event names the environment and release for its readers; a lookup that fails
+	// leaves the names out, never the event.
+	e, err := s.store.GetEnvironment(ctx, d.EnvironmentID)
+	if err != nil {
+		s.logger.Warn("read a deploy's environment failed", "deploy", d.SID, "err", err)
+	}
+	rel, err := s.store.GetRelease(ctx, d.ReleaseID)
+	if err != nil {
+		s.logger.Warn("read a deploy's release failed", "deploy", d.SID, "err", err)
+	}
 	now := time.Now().UTC()
 	ev := DeployFinished{DeployID: d.ID, DeploySID: d.SID, ProjectID: d.ProjectID, EnvironmentID: d.EnvironmentID,
 		Environment: e.Name, EnvironmentKind: e.Kind, ReleaseID: d.ReleaseID, ReleaseSID: rel.SID, Trigger: d.Trigger,

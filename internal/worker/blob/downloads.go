@@ -180,6 +180,8 @@ func (d *Downloader) get(ctx context.Context, link *blobLink, scope string, dg b
 	kept := false
 	defer func() {
 		if !kept {
+			// The attempt failed: the partial file is thrown away, and a leftover is
+			// harmless (it never takes the destination's name).
 			_ = f.Close()
 			_ = os.Remove(tmp)
 		}
@@ -194,7 +196,7 @@ func (d *Downloader) get(ctx context.Context, link *blobLink, scope string, dg b
 		if _, err := f.Write(fr.data); err != nil {
 			return err
 		}
-		_, _ = h.Write(fr.data)
+		_, _ = h.Write(fr.data) // a hash never fails to take bytes
 		seq, got = fr.seq, got+int64(len(fr.data))
 		if !link.sendJSON(protocol.MsgBlobGetAck, protocol.BlobGetAck{ID: id, Seq: seq}) {
 			return errBlobLinkGone

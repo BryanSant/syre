@@ -111,10 +111,10 @@ func passRun(t *testing.T, cs *chatServer, build *fakeWorker, sha string, binary
 }
 
 // waitDeploy waits for the deploy of env in state and returns it.
-func waitDeploy(t *testing.T, cs *chatServer, envID, state string) deploy.Deploy {
+func waitDeploy(t *testing.T, cs *chatServer, envID string, state protocol.DeployState) deploy.Deploy {
 	t.Helper()
 	var d deploy.Deploy
-	waitFor(t, 5*time.Second, "a deploy "+state, func() bool {
+	waitFor(t, 5*time.Second, "a deploy "+string(state), func() bool {
 		flushEvents(t, cs.testHub)
 		ds, _ := cs.h.mods.deploys.Deploys(context.Background(), deploy.DeployFilter{EnvironmentID: envID, Limit: 1})
 		if len(ds) == 1 && ds[0].State == state {

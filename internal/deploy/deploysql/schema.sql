@@ -41,9 +41,10 @@ CREATE TABLE secret_sets (
     UNIQUE (environment_id, name)
 );
 
--- A repo's latest run on its default branch in a project, as pipeline.RunFinished told
--- it: what the next release is built from. deploy_file is the repo's .syre/deploy.toml at
--- that commit ('' none); problem says why it cannot be released.
+-- A repo's latest run on its default branch in a project that passed or failed, as
+-- pipeline.RunFinished told it: what the next release is built from. deploy_file is the
+-- repo's .syre/deploy.toml at that commit ('' none); problem says why it cannot be
+-- released.
 CREATE TABLE deploy_heads (
     project_id  TEXT NOT NULL,
     repo_id     TEXT NOT NULL,
@@ -51,7 +52,7 @@ CREATE TABLE deploy_heads (
     run_id      TEXT NOT NULL,
     run_sid     TEXT NOT NULL,
     sha         TEXT NOT NULL,
-    state       TEXT NOT NULL,
+    passed      INTEGER NOT NULL,
     deploy_file TEXT NOT NULL DEFAULT '',
     problem     TEXT NOT NULL DEFAULT '',
     finished_at TEXT NOT NULL,

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Store persists environments, their targets and secret sets, repo heads, releases and
@@ -51,7 +51,7 @@ type Store interface {
 	// CreateRelease inserts a release (id and sid minted when empty) and the events evs
 	// makes of it, unless the project has a release with its Key: then that release is
 	// returned and created is false.
-	CreateRelease(ctx context.Context, r Release, evs func(Release) []events.Event) (rel Release, created bool, err error)
+	CreateRelease(ctx context.Context, r Release, evs func(Release) []Event) (rel Release, created bool, err error)
 	// GetRelease returns a release.
 	GetRelease(ctx context.Context, id string) (Release, error)
 	// ResolveRelease returns the id of the release ref names (its id or sid).
@@ -62,7 +62,7 @@ type Store interface {
 	// CreateDeploy inserts a deploy (id and sid minted when empty) with its targets (none
 	// while it awaits approval) and the events evs makes of it, unless a deploy has its
 	// Key: then that deploy is returned and created is false.
-	CreateDeploy(ctx context.Context, d Deploy, targets []string, evs func(Deploy) []events.Event) (dep Deploy, created bool, err error)
+	CreateDeploy(ctx context.Context, d Deploy, targets []string, evs func(Deploy) []Event) (dep Deploy, created bool, err error)
 	// GetDeploy returns a deploy with its targets.
 	GetDeploy(ctx context.Context, id string) (Deploy, error)
 	// ResolveDeploy returns the id of the deploy ref names (its id or sid).
@@ -76,11 +76,11 @@ type Store interface {
 	// started (once) and moves the deploy from queued to applying.
 	StartDeploy(ctx context.Context, id, previousReleaseID string, at time.Time) error
 	// SetDeployState moves a deploy that has not ended to state (applying, health_check).
-	SetDeployState(ctx context.Context, id, state string) error
+	SetDeployState(ctx context.Context, id string, state protocol.DeployState) error
 	// FinishDeploy ends a deploy that has not ended and records evs in the same
 	// transaction; its targets that have not ended end canceled. False (nothing recorded)
 	// when it had ended already.
-	FinishDeploy(ctx context.Context, id, state, errMsg string, at time.Time, evs ...events.Event) (bool, error)
+	FinishDeploy(ctx context.Context, id string, state protocol.DeployState, errMsg string, at time.Time, evs ...Event) (bool, error)
 
 	// ClaimTarget moves a queued target to applying; false when it was not queued.
 	ClaimTarget(ctx context.Context, deployID, machineID string, at time.Time) (bool, error)
@@ -88,14 +88,14 @@ type Store interface {
 	RequeueTarget(ctx context.Context, deployID, machineID, note string) error
 	// UpdateTarget records a progress report of a target that has not ended (state
 	// applying or health_check, its note).
-	UpdateTarget(ctx context.Context, deployID, machineID, state, note string) error
+	UpdateTarget(ctx context.Context, deployID, machineID string, state protocol.DeployState, note string) error
 	// FinishTarget records how a target ended: a target that had not ended, or a
 	// succeeded one the hub asked to roll back. False when neither.
 	FinishTarget(ctx context.Context, t Target, at time.Time) (bool, error)
 	// SetTargetRollback records that the hub asked a succeeded target to roll back.
 	SetTargetRollback(ctx context.Context, deployID, machineID string) error
 	// ListTargets returns the targets in these states (any for none), by deploy.
-	ListTargets(ctx context.Context, machineID string, states ...string) ([]Target, error)
+	ListTargets(ctx context.Context, machineID string, states ...protocol.DeployState) ([]Target, error)
 
 	// DeleteProject deletes everything of a project; DeleteRepoHeads a repo's heads.
 	DeleteProject(ctx context.Context, projectID string) error

@@ -32,6 +32,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/hubapi"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 const (
@@ -263,7 +264,12 @@ func (h *Handler) listDeploys(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, st := range strings.Split(q.Get("state"), ",") {
 		if st = strings.TrimSpace(st); st != "" {
-			f.States = append(f.States, st)
+			state := protocol.DeployState(st)
+			if !state.Valid() {
+				hubapi.WriteError(w, http.StatusBadRequest, "unknown deploy state "+st)
+				return
+			}
+			f.States = append(f.States, state)
 		}
 	}
 	ds, err := h.svc.Deploys(ctx, f)

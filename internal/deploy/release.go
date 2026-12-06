@@ -41,7 +41,7 @@ func (s *Service) OnRunFinished(ctx context.Context, _ events.Meta, ev pipeline.
 		return nil
 	}
 	newer, err := s.store.PutHead(ctx, Head{ProjectID: ev.ProjectID, RepoID: ev.RepoID, Repo: ev.Repo, RunID: ev.RunID,
-		RunSID: ev.RunSID, SHA: ev.SHA, State: ev.State, DeployFile: ev.DeployFile, FinishedAt: ev.FinishedAt})
+		RunSID: ev.RunSID, SHA: ev.SHA, Passed: ev.Passed(), DeployFile: ev.DeployFile, FinishedAt: ev.FinishedAt})
 	if err != nil {
 		return err
 	}
@@ -89,24 +89,24 @@ func (s *Service) buildRelease(ctx context.Context, projectID string) (Release, 
 		if !bound[h.RepoID] || strings.TrimSpace(h.DeployFile) == "" {
 			continue
 		}
-		if h.State != protocol.PipelinePassed {
+		if !h.Passed {
 			return Release{}, fmt.Errorf("%w: %s's latest run on its default branch (%s) did not pass", errNoRelease, h.Repo, h.RunSID)
 		}
 		svcs, problem := s.pin(ctx, h)
 		if problem != "" {
 			if h.Problem != problem {
-				_ = s.store.SetHeadProblem(ctx, projectID, h.RepoID, problem)
+				s.setProblem(ctx, projectID, h.RepoID, problem)
 				s.logger.Warn("release not built", "project_id", projectID, "repo", h.Repo, "sha", h.SHA, "problem", problem)
 			}
 			return Release{}, fmt.Errorf("%w: %s", errNoRelease, problem)
 		}
 		if h.Problem != "" {
-			_ = s.store.SetHeadProblem(ctx, projectID, h.RepoID, "")
+			s.setProblem(ctx, projectID, h.RepoID, "")
 		}
 		for _, sv := range svcs {
 			if other, dup := owner[sv.Name]; dup {
 				problem := fmt.Sprintf("service %s is declared by both %s and %s", sv.Name, other, h.Repo)
-				_ = s.store.SetHeadProblem(ctx, projectID, h.RepoID, problem)
+				s.setProblem(ctx, projectID, h.RepoID, problem)
 				return Release{}, fmt.Errorf("%w: %s", errNoRelease, problem)
 			}
 			owner[sv.Name] = h.Repo
@@ -120,12 +120,12 @@ func (s *Service) buildRelease(ctx context.Context, projectID string) (Release, 
 	slices.SortFunc(rel.Repos, func(a, b ReleaseRepo) int { return strings.Compare(a.RepoID, b.RepoID) })
 	slices.SortFunc(rel.Services, func(a, b protocol.DeployService) int { return strings.Compare(a.Name, b.Name) })
 	rel.Key = releaseKey(rel)
-	rel, created, err := s.store.CreateRelease(ctx, rel, func(r Release) []events.Event {
+	rel, created, err := s.store.CreateRelease(ctx, rel, func(r Release) []Event {
 		names := make([]string, len(r.Services))
 		for i, sv := range r.Services {
 			names[i] = sv.Name
 		}
-		return []events.Event{ReleaseCreated{ReleaseID: r.ID, ReleaseSID: r.SID, ProjectID: r.ProjectID, Repos: r.Repos,
+		return []Event{ReleaseCreated{ReleaseID: r.ID, ReleaseSID: r.SID, ProjectID: r.ProjectID, Repos: r.Repos,
 			Services: names, CreatedAt: r.CreatedAt}}
 	})
 	if err != nil {
@@ -139,6 +139,14 @@ func (s *Service) buildRelease(ctx context.Context, projectID string) (Release, 
 		}
 	}
 	return rel, nil
+}
+
+// setProblem records why a head cannot be released (a failure is logged: the release is
+// tried again on the next run's end).
+func (s *Service) setProblem(ctx context.Context, projectID, repoID, problem string) {
+	if err := s.store.SetHeadProblem(ctx, projectID, repoID, problem); err != nil {
+		s.logger.Warn("record a release problem failed", "project_id", projectID, "repo_id", repoID, "err", err)
+	}
 }
 
 // pin parses a head's deploy file and pins each service to its artifact; the problem
@@ -171,6 +179,7 @@ func (s *Service) pin(ctx context.Context, h Head) ([]protocol.DeployService, st
 
 // releaseKey is a release's content: its repos' commits and its pinned services.
 func releaseKey(r Release) string {
+	// Plain data: marshaling cannot fail.
 	b, _ := json.Marshal(struct {
 		Repos    []ReleaseRepo
 		Services []protocol.DeployService

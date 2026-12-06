@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 const example = `
@@ -37,7 +39,7 @@ func TestParseTheExample(t *testing.T) {
 		t.Fatalf("services %+v", f.Services)
 	}
 	api, ok := f.Service("api")
-	if !ok || api.Kind != KindBinary || api.Artifact != "api-linux-amd64" || api.Run != "{bin} serve --port 8080" || api.Secrets != "api" {
+	if !ok || api.Kind != protocol.ServiceBinary || api.Artifact != "api-linux-amd64" || api.Run != "{bin} serve --port 8080" || api.Secrets != "api" {
 		t.Fatalf("api %+v", api)
 	}
 	if h := api.Health; h == nil || h.HTTP != "http://127.0.0.1:8080/healthz" || h.Interval != 30*time.Second || h.Timeout != 3*time.Second || h.StartGrace != 20*time.Second {

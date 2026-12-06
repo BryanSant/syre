@@ -13,10 +13,10 @@ import (
 // passed them, and which services change.
 type DeployView struct {
 	Deploy
-	Project         string `json:"project"`
-	Environment     string `json:"environment"`
-	EnvironmentKind string `json:"environment_kind"`
-	ReleaseSID      string `json:"release_sid"`
+	Project         string          `json:"project"`
+	Environment     string          `json:"environment"`
+	EnvironmentKind EnvironmentKind `json:"environment_kind"`
+	ReleaseSID      string          `json:"release_sid"`
 	// FromReleaseSID is the release the environment runs (a deploy that has not started)
 	// or ran when the deploy started ("" none).
 	FromReleaseSID string `json:"from_release_sid,omitempty"`
@@ -41,19 +41,21 @@ type RepoChange struct {
 	RunSID string `json:"run_sid"`
 }
 
-// Service changes.
+// Change is how a service changes between two releases.
+type Change string
+
 const (
-	ChangeAdded     = "added"
-	ChangeChanged   = "changed"
-	ChangeRemoved   = "removed"
-	ChangeUnchanged = "unchanged"
+	ChangeAdded     Change = "added"
+	ChangeChanged   Change = "changed"
+	ChangeRemoved   Change = "removed"
+	ChangeUnchanged Change = "unchanged"
 )
 
 // ServiceChange is how a service changes: its artifact's digest before and after.
 type ServiceChange struct {
 	Name   string `json:"name"`
 	Repo   string `json:"repo,omitempty"`
-	Change string `json:"change"`
+	Change Change `json:"change"`
 	From   string `json:"from,omitempty"`
 	To     string `json:"to,omitempty"`
 }
@@ -87,7 +89,11 @@ func (s *Service) View(ctx context.Context, d Deploy) DeployView {
 	v.ReleaseSID = rel.SID
 	fromID := d.PreviousReleaseID
 	if d.StartedAt == nil {
-		fromID, _ = s.CurrentRelease(ctx, d.EnvironmentID)
+		cur, err := s.CurrentRelease(ctx, d.EnvironmentID)
+		if err != nil {
+			s.logger.Warn("read an environment's release failed", "environment_id", d.EnvironmentID, "err", err)
+		}
+		fromID = cur
 	}
 	var from Release
 	if fromID != "" {

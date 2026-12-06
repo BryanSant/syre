@@ -35,6 +35,8 @@ import (
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Path is where a repo carries its deploy file, relative to the repo root.
@@ -42,13 +44,6 @@ const Path = ".syre/deploy.toml"
 
 // MaxSize bounds a deploy file's TOML text.
 const MaxSize = 64 << 10
-
-// Service kinds.
-const (
-	KindBinary  = "binary"
-	KindCompose = "compose"
-	KindStatic  = "static"
-)
 
 // BinToken stands for the artifact's path on the target in a binary service's run.
 const BinToken = "{bin}"
@@ -75,8 +70,8 @@ type File struct {
 // Service is one deployable.
 type Service struct {
 	Name string
-	// Kind is KindBinary (the only kind deployed today).
-	Kind string
+	// Kind is protocol.ServiceBinary (the only kind deployed today).
+	Kind protocol.ServiceKind
 	// Artifact names the file a pipeline run of the same commit produced (its base name).
 	Artifact string
 	// Run is the command line; BinToken stands for the artifact's path.
@@ -199,10 +194,10 @@ func build(f file) (File, error) {
 		if !ValidName(name) {
 			bad("%s: a service name is lower-case letters, digits, '-' and '_' (at most 63)", where)
 		}
-		s := Service{Name: name, Kind: strings.TrimSpace(fs.Kind), Artifact: strings.TrimSpace(fs.Artifact),
+		s := Service{Name: name, Kind: protocol.ServiceKind(strings.TrimSpace(fs.Kind)), Artifact: strings.TrimSpace(fs.Artifact),
 			Run: strings.TrimSpace(fs.Run), Secrets: strings.TrimSpace(fs.Secrets)}
 		switch s.Kind {
-		case KindBinary:
+		case protocol.ServiceBinary:
 			switch {
 			case s.Artifact == "":
 				bad("%s: a binary service names its artifact (the file a release step of the pipeline builds)", where)
@@ -215,14 +210,16 @@ func build(f file) (File, error) {
 			case !strings.Contains(s.Run, BinToken):
 				bad("%s: run must start the artifact: write %s where its path goes", where, BinToken)
 			}
-		case KindCompose:
-			bad("%s: kind %q is not deployable yet (container services come later); use kind = %q", where, s.Kind, KindBinary)
-		case KindStatic:
-			bad("%s: kind %q is not deployable yet; use kind = %q", where, s.Kind, KindBinary)
-		case "":
-			bad("%s: kind is required (%q)", where, KindBinary)
+		case protocol.ServiceCompose:
+			bad("%s: kind %q is not deployable yet (container services come later); use kind = %q", where, s.Kind, protocol.ServiceBinary)
+		case protocol.ServiceStatic:
+			bad("%s: kind %q is not deployable yet; use kind = %q", where, s.Kind, protocol.ServiceBinary)
 		default:
-			bad("%s: unknown kind %q (%q, %q or %q)", where, s.Kind, KindBinary, KindCompose, KindStatic)
+			if s.Kind == "" {
+				bad("%s: kind is required (%q)", where, protocol.ServiceBinary)
+			} else {
+				bad("%s: unknown kind %q (%q, %q or %q)", where, s.Kind, protocol.ServiceBinary, protocol.ServiceCompose, protocol.ServiceStatic)
+			}
 		}
 		if s.Secrets != "" && !ValidName(s.Secrets) {
 			bad("%s: secrets %q: a secret set's name is lower-case letters, digits, '-' and '_'", where, s.Secrets)

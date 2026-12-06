@@ -62,6 +62,17 @@ interfaces. There is no domain logic in an MCP handler: `inspect kind=pipeline`
 (`internal/controller/pipeline_surface.go`) formats what `Service.Get`, `List` and `View`
 return.
 
+**Finite states are typed.** Every state, kind or outcome a domain or its protocol
+messages have is a named string type with a const block (`protocol.DeployState`,
+`deploy.EnvironmentKind`, `deploy.Trigger`, `protocol.ServiceKind`,
+`protocol.HealthVerdict`), never a bare `string`; the wire carries the plain lower-case
+value. A switch over one names every value (the `exhaustive` linter, with `default` not
+counting). A closed set of variants that carry different data is a sealed interface
+marked `//sumtype:decl` for `gochecksumtype` (`deploy.Outcome`: succeeded, failed with an
+error, rolled back or canceled with a reason; `deploy.Event`, the events the domain
+publishes). Errors are compared with `errors.Is`/`errors.As`, and an error dropped in
+plumbing carries a one-line reason.
+
 `New(Deps)` builds a Service from what it needs, each a field: its store, the interfaces
 it declares, the Dispatcher, the bus, a logger. A domain attaches itself to the
 Dispatcher in `New` (its queue, its message handlers, its machine watchers).

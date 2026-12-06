@@ -9,7 +9,6 @@ import (
 
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/deploy/deploysql"
-	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store/sqlite"
@@ -59,7 +58,7 @@ func TestStoreOnceAndCascades(t *testing.T) {
 	}
 	rel := deploy.Release{ProjectID: "p1", Key: "k1", Repos: []deploy.ReleaseRepo{{RepoID: "r1", Repo: "api", SHA: "abc"}},
 		Services: []protocol.DeployService{{Name: "api", Kind: protocol.ServiceBinary, Secrets: protocol.SecretValues{"K": "never stored"}}}}
-	mk := func(r deploy.Release) []events.Event { return []events.Event{deploy.ReleaseCreated{ReleaseID: r.ID}} }
+	mk := func(r deploy.Release) []deploy.Event { return []deploy.Event{deploy.ReleaseCreated{ReleaseID: r.ID}} }
 	r1, created, err := st.CreateRelease(ctx, rel, mk)
 	if err != nil || !created {
 		t.Fatalf("release %v %v", created, err)
@@ -118,7 +117,8 @@ func TestHeadsKeepTheLatestRun(t *testing.T) {
 	ctx := context.Background()
 	t0 := time.Now().UTC()
 	put := func(run, state string, at time.Time) bool {
-		ok, err := st.PutHead(ctx, deploy.Head{ProjectID: "p1", RepoID: "r1", Repo: "api", RunID: run, RunSID: run, SHA: run, State: state, FinishedAt: at})
+		passed := state == protocol.PipelinePassed
+		ok, err := st.PutHead(ctx, deploy.Head{ProjectID: "p1", RepoID: "r1", Repo: "api", RunID: run, RunSID: run, SHA: run, Passed: passed, FinishedAt: at})
 		if err != nil {
 			t.Fatal(err)
 		}

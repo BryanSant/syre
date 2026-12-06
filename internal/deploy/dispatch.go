@@ -40,7 +40,7 @@ func (s *Service) Schedule(ctx context.Context, p fleet.Placer) {
 			continue
 		}
 		d, err := s.store.GetDeploy(ctx, t.DeployID)
-		if err != nil || protocol.DeployFinal(d.State) || d.State == protocol.DeployAwaitingApproval {
+		if err != nil || d.State.Final() || d.State == protocol.DeployAwaitingApproval {
 			continue
 		}
 		deps[d.ID] = d
@@ -48,7 +48,7 @@ func (s *Service) Schedule(ctx context.Context, p fleet.Placer) {
 	}
 	slices.SortFunc(order, func(a, b string) int { return deps[a].CreatedAt.Compare(deps[b].CreatedAt) })
 	busy := map[string]string{} // environment → the deploy applying there
-	if live, err := s.store.ListDeploys(ctx, DeployFilter{States: []string{protocol.DeployApplying, protocol.DeployHealthCheck}}); err == nil {
+	if live, err := s.store.ListDeploys(ctx, DeployFilter{States: []protocol.DeployState{protocol.DeployApplying, protocol.DeployHealthCheck}}); err == nil {
 		for _, d := range live {
 			busy[d.EnvironmentID] = d.ID
 		}
@@ -97,12 +97,26 @@ func (s *Service) start(ctx context.Context, d Deploy, machine string) bool {
 	if claimed, err := s.store.ClaimTarget(ctx, d.ID, machine, now); err != nil || !claimed {
 		return false
 	}
+	requeue := func(note string) {
+		if err := s.store.RequeueTarget(ctx, d.ID, machine, note); err != nil {
+			s.logger.Warn("requeue a deploy target failed", "deploy", d.SID, "machine", machine, "err", err)
+		}
+	}
 	if d.StartedAt == nil {
-		prev, _ := s.CurrentRelease(ctx, d.EnvironmentID)
-		_ = s.store.StartDeploy(ctx, d.ID, prev, now)
+		// The release the environment runs now is the one its targets return to.
+		prev, err := s.CurrentRelease(ctx, d.EnvironmentID)
+		if err == nil {
+			err = s.store.StartDeploy(ctx, d.ID, prev, now)
+		}
+		if err != nil {
+			s.logger.Warn("start a deploy failed", "deploy", d.SID, "err", err)
+			requeue("the hub could not record the release the environment runs; placed again")
+			return false
+		}
 	}
 	cur, err := s.store.GetDeploy(ctx, d.ID)
 	if err != nil {
+		requeue("the hub could not read the deploy; placed again")
 		return false
 	}
 	apply, err := s.applyPayload(ctx, cur)
@@ -113,7 +127,7 @@ func (s *Service) start(ctx context.Context, d Deploy, machine string) bool {
 	s.markActive(machine, d.ID)
 	if err := s.fleet.Send(machine, protocol.MsgDeployApply, apply); err != nil {
 		s.forget(machine, d.ID)
-		_ = s.store.RequeueTarget(ctx, d.ID, machine, "the machine's link was busy; placed again")
+		requeue("the machine's link was busy; placed again")
 		return false
 	}
 	s.logger.Info("deploy sent", "deploy", d.SID, "machine", machine, "release", apply.ReleaseSID, "env", apply.Environment)
@@ -132,7 +146,10 @@ func (s *Service) applyPayload(ctx context.Context, d Deploy) (protocol.DeployAp
 	if err != nil {
 		return protocol.DeployApply{}, err
 	}
-	proj, _ := s.projects.Project(ctx, d.ProjectID)
+	proj, err := s.projects.Project(ctx, d.ProjectID)
+	if err != nil {
+		return protocol.DeployApply{}, err
+	}
 	out := protocol.DeployApply{DeployID: d.ID, DeploySID: d.SID, Project: cmp.Or(proj.Name, d.ProjectID), Environment: e.Name,
 		ReleaseID: rel.ID, ReleaseSID: rel.SID, ReleaseDir: rel.SID}
 	if d.PreviousReleaseID != "" {
@@ -200,7 +217,12 @@ func (s *Service) onStatus(ctx context.Context, from fleet.Link, env protocol.En
 	if err != nil {
 		return
 	}
-	if p.State != protocol.DeployApplying && p.State != protocol.DeployHealthCheck {
+	switch p.State {
+	case protocol.DeployApplying, protocol.DeployHealthCheck:
+	case protocol.DeployAwaitingApproval, protocol.DeployQueued, protocol.DeploySucceeded, protocol.DeployFailed,
+		protocol.DeployRolledBack, protocol.DeployCanceled:
+		return // not progress: the outcome comes as deploy.result
+	default:
 		return
 	}
 	s.mu.Lock()
@@ -210,6 +232,7 @@ func (s *Service) onStatus(ctx context.Context, from fleet.Link, env protocol.En
 		return
 	}
 	if err := s.store.UpdateTarget(ctx, d.ID, t.MachineID, p.State, s.redactor(ctx, d)(oneLine(p.Note))); err != nil {
+		s.logger.Warn("record deploy progress failed", "deploy", d.SID, "machine", t.MachineID, "err", err)
 		return
 	}
 	cur, err := s.store.GetDeploy(ctx, d.ID)
@@ -223,8 +246,10 @@ func (s *Service) onStatus(ctx context.Context, from fleet.Link, env protocol.En
 			state = protocol.DeployApplying
 		}
 	}
-	if state != cur.State && !protocol.DeployFinal(cur.State) {
-		_ = s.store.SetDeployState(ctx, d.ID, state)
+	if state != cur.State && !cur.State.Final() {
+		if err := s.store.SetDeployState(ctx, d.ID, state); err != nil {
+			s.logger.Warn("record deploy state failed", "deploy", d.SID, "err", err)
+		}
 	}
 	s.broadcast(ctx, d.ID)
 }
@@ -244,8 +269,11 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 	}
 	switch p.State {
 	case protocol.DeploySucceeded, protocol.DeployFailed, protocol.DeployRolledBack:
+	case protocol.DeployAwaitingApproval, protocol.DeployQueued, protocol.DeployApplying, protocol.DeployHealthCheck,
+		protocol.DeployCanceled:
+		p.State, p.Error = protocol.DeployFailed, cmp.Or(p.Error, "the machine reported the deploy "+string(p.State)+" as its outcome")
 	default:
-		p.State, p.Error = protocol.DeployFailed, cmp.Or(p.Error, "the machine reported an unknown state "+p.State)
+		p.State, p.Error = protocol.DeployFailed, cmp.Or(p.Error, "the machine reported an unknown state "+string(p.State))
 	}
 	if t.Rollback && t.State == protocol.DeploySucceeded && p.State == protocol.DeploySucceeded {
 		return // the answer to the apply, not to the rollback
@@ -327,15 +355,25 @@ func (s *Service) endTarget(ctx context.Context, d Deploy, t Target) {
 				if x.Rollback {
 					continue
 				}
-				_ = s.store.SetTargetRollback(ctx, cur.ID, x.MachineID)
+				if err := s.store.SetTargetRollback(ctx, cur.ID, x.MachineID); err != nil {
+					s.logger.Warn("record a rollback request failed", "deploy", cur.SID, "machine", x.MachineID, "err", err)
+					continue
+				}
 				if err := s.fleet.Send(x.MachineID, protocol.MsgDeployRollback, protocol.DeployRollback{DeployID: cur.ID,
 					Reason: "another target of the deploy failed"}); err != nil {
 					s.logger.Warn("ask a deploy target to roll back failed; it is asked again when it links", "deploy", cur.SID, "machine", x.MachineID, "err", err)
 				}
 			case protocol.DeployQueued:
 				// Never started: nothing to roll back.
-				_, _ = s.store.FinishTarget(ctx, Target{DeployID: cur.ID, MachineID: x.MachineID, State: protocol.DeployCanceled,
-					Error: "another target of the deploy failed first"}, time.Now().UTC())
+				if _, err := s.store.FinishTarget(ctx, Target{DeployID: cur.ID, MachineID: x.MachineID, State: protocol.DeployCanceled,
+					Error: "another target of the deploy failed first"}, time.Now().UTC()); err != nil {
+					s.logger.Warn("cancel a deploy target failed", "deploy", cur.SID, "machine", x.MachineID, "err", err)
+				}
+			case protocol.DeployApplying, protocol.DeployHealthCheck:
+				// Still applying: its own gate or failure answers; once it ends it is asked
+				// to roll back too if it succeeded.
+			case protocol.DeployFailed, protocol.DeployRolledBack, protocol.DeployCanceled, protocol.DeployAwaitingApproval:
+				// Back on its previous release already, or never started.
 			}
 		}
 		cur, err = s.store.GetDeploy(ctx, d.ID)
@@ -344,27 +382,40 @@ func (s *Service) endTarget(ctx context.Context, d Deploy, t Target) {
 		}
 	}
 	for _, x := range cur.Targets {
-		if !protocol.DeployFinal(x.State) || (x.Rollback && x.State == protocol.DeploySucceeded) {
+		if !x.State.Final() || (x.Rollback && x.State == protocol.DeploySucceeded) {
 			s.broadcast(ctx, cur.ID)
 			return
 		}
 	}
-	state, msg := protocol.DeploySucceeded, ""
-	for _, x := range cur.Targets {
-		switch {
-		case x.State == protocol.DeployFailed:
-			state, msg = protocol.DeployFailed, cmp.Or(msg, s.machineLabel(ctx, x.MachineID)+": "+x.Error)
-		case x.State == protocol.DeployRolledBack && state != protocol.DeployFailed:
-			state = protocol.DeployRolledBack
+	s.finish(ctx, cur, s.outcomeOf(ctx, cur))
+}
+
+// outcomeOf is how a deploy whose targets all ended ended: failed when a target could
+// not apply the release, rolled back when a health gate failed, else succeeded.
+func (s *Service) outcomeOf(ctx context.Context, d Deploy) Outcome {
+	var failed, rolledBack string
+	anyRolledBack := false
+	for _, x := range d.Targets {
+		why := s.machineLabel(ctx, x.MachineID) + ": " + x.Error
+		switch x.State {
+		case protocol.DeployFailed:
+			failed = cmp.Or(failed, why)
+		case protocol.DeployRolledBack:
+			anyRolledBack = true
 			if x.Error != "" && !x.Rollback {
-				msg = cmp.Or(msg, s.machineLabel(ctx, x.MachineID)+": "+x.Error)
+				rolledBack = cmp.Or(rolledBack, why)
 			}
+		case protocol.DeploySucceeded, protocol.DeployCanceled, protocol.DeployAwaitingApproval, protocol.DeployQueued,
+			protocol.DeployApplying, protocol.DeployHealthCheck:
 		}
 	}
-	if state == protocol.DeployRolledBack {
-		msg = cmp.Or(msg, "the health gate failed; the targets run the previous release")
+	switch {
+	case failed != "":
+		return Failed{Error: failed}
+	case anyRolledBack:
+		return RolledBack{Reason: cmp.Or(rolledBack, "the health gate failed; the targets run the previous release")}
 	}
-	s.finish(ctx, cur, state, msg)
+	return Succeeded{}
 }
 
 // machineLabel names a machine in a deploy's error.
@@ -421,8 +472,10 @@ func (s *Service) current(ctx context.Context, link fleet.Link) {
 		switch {
 		case t.State == protocol.DeploySucceeded:
 			if t.Rollback {
-				_ = s.fleet.Send(t.MachineID, protocol.MsgDeployRollback, protocol.DeployRollback{DeployID: t.DeployID,
-					Reason: "another target of the deploy failed"})
+				if err := s.fleet.Send(t.MachineID, protocol.MsgDeployRollback, protocol.DeployRollback{DeployID: t.DeployID,
+					Reason: "another target of the deploy failed"}); err != nil {
+					s.logger.Warn("ask a deploy target to roll back failed; it is asked again when it links", "deploy_id", t.DeployID, "machine", t.MachineID, "err", err)
+				}
 			}
 		case !s.isActive(link.Machine, t.DeployID):
 			d, err := s.store.GetDeploy(ctx, t.DeployID)
@@ -482,7 +535,7 @@ func (s *Service) ReferencedDigests(ctx context.Context) ([]blob.Digest, error) 
 		return nil, err
 	}
 	for _, e := range envs {
-		ds, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: e.ID, States: []string{protocol.DeploySucceeded}, Limit: 50})
+		ds, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: e.ID, States: []protocol.DeployState{protocol.DeploySucceeded}, Limit: 50})
 		if err != nil {
 			return nil, err
 		}
@@ -495,7 +548,7 @@ func (s *Service) ReferencedDigests(ctx context.Context) ([]blob.Digest, error) 
 			live[d.ReleaseID] = true
 		}
 	}
-	open, err := s.store.ListDeploys(ctx, DeployFilter{States: []string{protocol.DeployAwaitingApproval, protocol.DeployQueued,
+	open, err := s.store.ListDeploys(ctx, DeployFilter{States: []protocol.DeployState{protocol.DeployAwaitingApproval, protocol.DeployQueued,
 		protocol.DeployApplying, protocol.DeployHealthCheck}})
 	if err != nil {
 		return nil, err

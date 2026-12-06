@@ -347,7 +347,7 @@ func (b *Uploader) attempt(ctx context.Context, link *blobLink, runID string, a 
 			}
 			sent += int64(n)
 		}
-		if rerr == io.EOF || rerr == io.ErrUnexpectedEOF {
+		if errors.Is(rerr, io.EOF) || errors.Is(rerr, io.ErrUnexpectedEOF) {
 			break
 		}
 		if rerr != nil {
