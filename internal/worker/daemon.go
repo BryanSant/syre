@@ -1519,7 +1519,7 @@ func (d *Daemon) handleWorktreeScan(req protocol.WorktreeScanRequest) protocol.W
 	baseDepth := strings.Count(filepath.Clean(validRoot), string(filepath.Separator))
 	_ = filepath.WalkDir(validRoot, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil || !entry.IsDir() {
-			return nil
+			return nil //nolint:nilerr // an unreadable entry is skipped
 		}
 		name := entry.Name()
 		if path != validRoot {

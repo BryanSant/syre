@@ -426,7 +426,7 @@ func NormalizeIssueSlug(slug, title, fallbackKind string) (string, error) {
 	if s := strings.TrimSpace(slug); s != "" {
 		norm, err := kaspec.NormalizeSlug(s)
 		if err != nil {
-			return "", fmt.Errorf("%w: invalid slug: %v (%s)", ErrInvalidWork, err, kaspec.SlugRule)
+			return "", fmt.Errorf("%w: invalid slug: %w (%s)", ErrInvalidWork, err, kaspec.SlugRule)
 		}
 		return norm, nil
 	}

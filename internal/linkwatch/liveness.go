@@ -140,6 +140,7 @@ func (l *Liveness) Run(ctx context.Context, ticks <-chan time.Time, keepalive, d
 			case Dead:
 				dead()
 				return
+			case None:
 			}
 		}
 	}

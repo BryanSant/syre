@@ -411,7 +411,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 // handleLogout serves POST /api/auth/logout: signing out revokes this device.
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if id, ok := s.auth.Authenticate(r); ok && id.Device != nil {
-		s.revokeDevice(withAuditActor(r.Context(), id.User, restAuditSource(r)), *id.Device, "Signed out")
+		if _, err := s.revokeDevice(withAuditActor(r.Context(), id.User, restAuditSource(r)), *id.Device, "Signed out"); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "sign out: " + err.Error()})
+			return
+		}
 	}
 	auth.ClearSessionCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

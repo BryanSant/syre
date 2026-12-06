@@ -223,6 +223,7 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 				stages = append(stages, BootstrapStage{Stage: StageHostKeyConfirmation, Label: "Confirm host key", Status: "ok", Detail: "trusted " + key.Fingerprint + " for this run (known_hosts not updated: " + perr.Error() + ")"})
 			}
 		}
+	case hostKeyOK:
 	}
 	rOS, rArch, ok := parseUname(unameOut)
 	if err != nil || !ok || isWindowsUname(rOS) {

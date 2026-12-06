@@ -146,7 +146,7 @@ func (s *Setup) binLinkStep(link, target string) *step {
 		remove: func(context.Context) error {
 			got, err := os.Readlink(link)
 			if err != nil || !s.ourBinary(got) {
-				return nil // not ours
+				return nil //nolint:nilerr // not ours
 			}
 			return os.Remove(link)
 		},
@@ -300,7 +300,7 @@ func (s *Setup) rcStep(rc rcFile, dir string) *step {
 		remove: func(context.Context) error {
 			b, err := os.ReadFile(rc.path)
 			if err != nil {
-				return nil
+				return nil //nolint:nilerr // no rc file: nothing to remove
 			}
 			if rc.fish {
 				if bytes.Contains(b, []byte("`syre setup`")) {

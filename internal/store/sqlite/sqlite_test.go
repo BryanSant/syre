@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -109,7 +110,7 @@ func TestSQLiteStoreCRUDAndWAL(t *testing.T) {
 	if err := st.DeleteWorker(ctx, "w1"); err != nil {
 		t.Fatalf("DeleteWorker failed: %v", err)
 	}
-	if _, err := st.GetWorker(ctx, "w1"); err != store.ErrNotFound {
+	if _, err := st.GetWorker(ctx, "w1"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound after DeleteWorker, got %v", err)
 	}
 	gotTAfter, err := st.GetTask(ctx, "t1")
@@ -134,7 +135,7 @@ func TestProjectDefaultsReposAndFacts(t *testing.T) {
 	if len(projects) != 1 || projects[0].ID != store.DefaultProjectID || !projects[0].IsDefault {
 		t.Fatalf("expected built-in Default project, got %+v", projects)
 	}
-	if err := st.DeleteProject(ctx, store.DefaultProjectID); err != store.ErrProtectedDefault {
+	if err := st.DeleteProject(ctx, store.DefaultProjectID); !errors.Is(err, store.ErrProtectedDefault) {
 		t.Fatalf("expected ErrProtectedDefault deleting default project, got %v", err)
 	}
 

@@ -327,7 +327,13 @@ func (s *FleetService) adHocLineage(ctx context.Context, taskID string) ([]store
 			break
 		}
 		prev, err := s.store.GetAttempt(ctx, prevID)
-		if err != nil || seen[prev.TaskID] || prev.IssueID != "" {
+		if errors.Is(err, store.ErrNotFound) {
+			break // the attempt it continues was pruned: the lineage starts here
+		}
+		if err != nil {
+			return nil, err
+		}
+		if seen[prev.TaskID] || prev.IssueID != "" {
 			break
 		}
 		seen[prev.TaskID] = true

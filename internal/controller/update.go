@@ -698,7 +698,7 @@ func (u *updateMgr) applyHubBinary(ctx context.Context, s *stagedRelease) error 
 	}
 	newBin := filepath.Join(bin, name)
 	if out, err := selfupdate.BinaryVersion(ctx, newBin); err != nil || !strings.Contains(out, s.version) {
-		return fmt.Errorf("the new syre does not run here (%v): %s", err, out)
+		return fmt.Errorf("the new syre does not run here (%w): %s", err, out)
 	}
 	if err := u.sameSchema(ctx, newBin, s.version); err != nil {
 		return err

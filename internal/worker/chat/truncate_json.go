@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"io"
 	"strings"
 	"unicode/utf8"
@@ -62,7 +63,7 @@ func parseJSONNode(s string) (jsonNode, bool) {
 	if !ok {
 		return jsonNode{}, false
 	}
-	if _, err := dec.ReadToken(); err != io.EOF {
+	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
 		return jsonNode{}, false
 	}
 	return n, true

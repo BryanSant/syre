@@ -364,7 +364,7 @@ func Validate(p *protocol.MachinePolicy) error {
 			return fmt.Errorf("quiet hours need a time zone (e.g. America/Denver)")
 		}
 		if _, err := time.LoadLocation(p.TimeZone); err != nil {
-			return fmt.Errorf("time zone %q: %v", p.TimeZone, err)
+			return fmt.Errorf("time zone %q: %w", p.TimeZone, err)
 		}
 	}
 	for _, w := range p.QuietHours {

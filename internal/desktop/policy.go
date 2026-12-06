@@ -28,6 +28,7 @@ func (a Action) String() string {
 		return "external"
 	case Launcher:
 		return "launcher"
+	case Ignore:
 	}
 	return "ignore"
 }

@@ -335,7 +335,7 @@ func WriteVerified(r io.Reader, total int64, wantHash, dst string, progress Prog
 				progress(done, total)
 			}
 		}
-		if rerr == io.EOF {
+		if errors.Is(rerr, io.EOF) {
 			break
 		}
 		if rerr != nil {

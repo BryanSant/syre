@@ -1584,7 +1584,7 @@ func (h *Hub) updateChatSettings(ctx context.Context, chatID string, p ChatSetti
 			proj, perr := h.resolveProject(ctx, ref)
 			if perr != nil {
 				rt.mu.Unlock()
-				return cs, fmt.Errorf("%w: %v", errInvalidProject, perr)
+				return cs, fmt.Errorf("%w: %w", errInvalidProject, perr)
 			}
 			cs.ProjectID = proj.ID
 		}

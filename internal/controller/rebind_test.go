@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -79,7 +80,7 @@ func TestSwapListenerRebindAndShutdown(t *testing.T) {
 	}
 	select {
 	case err := <-done:
-		if err != nil && err != http.ErrServerClosed {
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			t.Fatalf("Serve error: %v", err)
 		}
 	case <-time.After(3 * time.Second):

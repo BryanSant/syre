@@ -194,6 +194,7 @@ func FilterSpellingMenuItems(kinds []MenuItemKind) (removeDesc []int, kept int) 
 			if seenSpelling && pendingSep < 0 {
 				pendingSep = i
 			}
+		case MenuItemOther:
 		}
 	}
 	for i := len(kinds) - 1; i >= 0; i-- {

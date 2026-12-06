@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -204,19 +205,19 @@ func TestSpoolGuardRefusesAppliedRecords(t *testing.T) {
 	if _, err := th.st.AppendEvent(mark(5), store.TaskEvent{TaskID: "t-g", Kind: "log", Message: "a"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := th.st.AppendEvent(mark(5), store.TaskEvent{TaskID: "t-g", Kind: "log", Message: "a"}); err != store.ErrSpoolDuplicate {
+	if _, err := th.st.AppendEvent(mark(5), store.TaskEvent{TaskID: "t-g", Kind: "log", Message: "a"}); !errors.Is(err, store.ErrSpoolDuplicate) {
 		t.Fatalf("duplicate task event: %v", err)
 	}
-	if err := th.st.RecordUsage(mark(4), store.UsageEvent{Provider: "p", InputTokens: 1}); err != store.ErrSpoolDuplicate {
+	if err := th.st.RecordUsage(mark(4), store.UsageEvent{Provider: "p", InputTokens: 1}); !errors.Is(err, store.ErrSpoolDuplicate) {
 		t.Fatalf("older usage record: %v", err)
 	}
 	if err := th.st.RecordUsage(mark(6), store.UsageEvent{Provider: "p", InputTokens: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := th.st.AppendChatEvent(mark(6), store.ChatEvent{ChatID: "x", Seq: 1, Kind: "k", JSON: "{}"}); err != store.ErrSpoolDuplicate {
+	if _, err := th.st.AppendChatEvent(mark(6), store.ChatEvent{ChatID: "x", Seq: 1, Kind: "k", JSON: "{}"}); !errors.Is(err, store.ErrSpoolDuplicate) {
 		t.Fatalf("duplicate chat event: %v", err)
 	}
-	if err := th.st.UpsertVitals(mark(6), []store.VitalsSample{{WorkerID: "w-g", At: time.Now(), N: 1}}); err != store.ErrSpoolDuplicate {
+	if err := th.st.UpsertVitals(mark(6), []store.VitalsSample{{WorkerID: "w-g", At: time.Now(), N: 1}}); !errors.Is(err, store.ErrSpoolDuplicate) {
 		t.Fatalf("duplicate vitals: %v", err)
 	}
 	// One record may append several rows: only the first write claims it.

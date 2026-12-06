@@ -153,7 +153,7 @@ func (in *Installer) LogonServiceStatus(ctx context.Context, def LogonService) (
 		if err != nil {
 			st.Detail = "not loaded"
 			st.Current = false
-			return st, nil
+			return st, nil //nolint:nilerr // launchctl print fails when the job is not loaded
 		}
 		if m := launchdStateRe.FindStringSubmatch(out); m != nil {
 			st.Detail = "state " + m[1]
@@ -162,7 +162,7 @@ func (in *Installer) LogonServiceStatus(ctx context.Context, def LogonService) (
 	case "windows":
 		out, err := in.Runner.Run(ctx, "", "schtasks", "/Query", "/TN", path, "/FO", "CSV", "/NH")
 		if err != nil {
-			return st, nil
+			return st, nil //nolint:nilerr // schtasks /Query fails when there is no task
 		}
 		st.Installed = true
 		if _, state := parseSchtasksQuery(out, path); state != "" {

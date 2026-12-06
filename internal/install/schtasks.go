@@ -348,7 +348,7 @@ func (s schtasksBackend) status(ctx context.Context, in *Installer, instance str
 	}
 	out, err := in.Runner.Run(ctx, "", "schtasks", "/Query", "/TN", name, "/FO", "CSV", "/NH")
 	if err != nil {
-		return st, nil
+		return st, nil //nolint:nilerr // schtasks /Query fails when there is no task
 	}
 	st.Installed = true
 	if _, state := parseSchtasksQuery(out, name); state != "" {

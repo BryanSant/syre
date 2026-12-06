@@ -139,6 +139,7 @@ func Navigate(origin string, req Request, uri string) Step {
 		return Step{External: uri}
 	case desktop.Launcher:
 		return Step{SignIn: true}
+	case desktop.Ignore:
 	}
 	return Step{}
 }

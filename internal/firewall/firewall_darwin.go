@@ -28,7 +28,7 @@ func Open(exePath string, port int, _ OpenOptions) error {
 	}
 	cmd := exec.Command("sudo", socketfilterfw, "--add", exePath, "--unblockapp", exePath)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("socketfilterfw failed: %v (%s)", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("socketfilterfw failed: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

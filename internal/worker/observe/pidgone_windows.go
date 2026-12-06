@@ -2,7 +2,10 @@
 
 package observe
 
-import "golang.org/x/sys/windows"
+import (
+	"errors"
+	"golang.org/x/sys/windows"
+)
 
 // pidGone reports that pid no longer runs (it can't be opened, or it has an exit code):
 // the registry's cheap check of live sessions' processes between discoveries.
@@ -13,7 +16,7 @@ func pidGone(pid int) bool {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
 		// Access denied means it exists (another user's); anything else: gone.
-		return err != windows.ERROR_ACCESS_DENIED
+		return !errors.Is(err, windows.ERROR_ACCESS_DENIED)
 	}
 	defer windows.CloseHandle(h)
 	var code uint32

@@ -232,7 +232,7 @@ func (r *idleReader) Read(p []byte) (int, error) {
 	if r.timer != nil && n > 0 {
 		r.timer.Reset(r.timeout)
 	}
-	if err != nil && err != io.EOF && r.fired.Load() {
+	if err != nil && !errors.Is(err, io.EOF) && r.fired.Load() {
 		return n, fmt.Errorf("%w (%s)", ErrStreamIdle, r.timeout)
 	}
 	return n, err

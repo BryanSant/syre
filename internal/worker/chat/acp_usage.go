@@ -173,7 +173,7 @@ func (c *usageClient) do(ctx context.Context, key, method, u, body string, heade
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {
-			return nil, fmt.Errorf("usage request failed: %v", ue.Err) // the URL may carry nothing secret, but say less
+			return nil, fmt.Errorf("usage request failed: %w", ue.Err) // the URL may carry nothing secret, but say less
 		}
 		return nil, errors.New("usage request failed")
 	}

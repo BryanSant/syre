@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/v2"
+	"errors"
 	"math"
 	"slices"
 	"strings"
@@ -431,7 +432,7 @@ func (s *SQLiteStore) UpsertChatToolDetail(ctx context.Context, d store.ChatTool
 	err = tx.QueryRowContext(ctx, `SELECT input, input_truncated, files_json, bytes FROM chat_tool_details WHERE chat_id = ? AND tool_call_id = ?`,
 		d.ChatID, d.ToolCallID).Scan(&input, &trunc, &files, &oldBytes)
 	switch {
-	case err == sql.ErrNoRows:
+	case errors.Is(err, sql.ErrNoRows):
 		exists = false
 	case err != nil:
 		return false, err
@@ -471,7 +472,7 @@ func (s *SQLiteStore) GetChatToolDetail(ctx context.Context, chatID, toolCallID 
 	var at string
 	err := s.db.QueryRowContext(ctx, `SELECT seq, input, input_truncated, files_json, updated_at FROM chat_tool_details WHERE chat_id = ? AND tool_call_id = ?`,
 		chatID, toolCallID).Scan(&d.Seq, &d.Input, &d.InputTruncated, &d.FilesJSON, &at)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return d, store.ErrNotFound
 	}
 	if err != nil {
@@ -485,7 +486,7 @@ func (s *SQLiteStore) GetChatToolDetail(ctx context.Context, chatID, toolCallID 
 func (s *SQLiteStore) HasChatToolDetail(ctx context.Context, chatID, toolCallID string) (bool, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM chat_tool_details WHERE chat_id = ? AND tool_call_id = ?`, chatID, toolCallID).Scan(&n)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	return err == nil, err
@@ -507,7 +508,7 @@ func (s *SQLiteStore) PutChatImage(ctx context.Context, img store.ChatImage, bud
 	var existing int
 	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM chat_images WHERE chat_id = ? AND image_id = ?`, img.ChatID, img.ImageID).Scan(&existing); err == nil {
 		return true, nil
-	} else if err != sql.ErrNoRows {
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
 	size := int64(len(img.Data))
@@ -533,7 +534,7 @@ func (s *SQLiteStore) GetChatImage(ctx context.Context, chatID, imageID string) 
 	var at string
 	err := s.db.QueryRowContext(ctx, `SELECT seq, media_type, data, created_at FROM chat_images WHERE chat_id = ? AND image_id = ?`,
 		chatID, imageID).Scan(&img.Seq, &img.MediaType, &img.Data, &at)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return img, store.ErrNotFound
 	}
 	if err != nil {

@@ -201,7 +201,7 @@ func (s *Service) CompleteOneShot(ctx context.Context, system, userPrompt string
 	s.mu.RUnlock()
 
 	if provErr != nil || prov == nil {
-		return "", "", false, nil
+		return "", "", false, nil //nolint:nilerr // no usable provider: the one-shot is skipped (ok=false)
 	}
 	model := strings.TrimSpace(cfg.Model)
 	if model == "" {

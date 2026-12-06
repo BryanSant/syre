@@ -56,6 +56,7 @@ func (h PortHolder) String() string {
 		return "your hub"
 	case PortOtherHub:
 		return "another Syre hub"
+	case PortOther:
 	}
 	return "another program"
 }

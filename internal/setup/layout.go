@@ -74,7 +74,7 @@ func (l Layout) HubLogPath() string { return filepath.Join(l.LogDir, "hub.log") 
 func DefaultLayout(goos, configDir string) (Layout, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
-		return Layout{}, fmt.Errorf("cannot determine your home directory: %v", err)
+		return Layout{}, fmt.Errorf("cannot determine your home directory: %w", err)
 	}
 	l := Layout{GOOS: goos, Home: home, ConfigDir: configDir, HubDir: configDir, LogDir: filepath.Join(configDir, "logs")}
 	switch goos {

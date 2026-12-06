@@ -600,7 +600,7 @@ func (s *session) run() {
 	}()
 	defer func() {
 		s.killPty()
-		_ = s.screen.Close()
+		s.screen.Close()
 		auxWG.Wait()
 	}()
 

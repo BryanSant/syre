@@ -74,7 +74,7 @@ func resolveWorkdirRootOpts(requested string, allowedRoots []string, allowHome, 
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
-		return os.TempDir(), nil
+		return os.TempDir(), nil //nolint:nilerr // no home directory: fall back to the temp dir
 	}
 	return ensureWorkdirRoot(filepath.Join(home, "src"), allowedRoots, create)
 }
@@ -84,7 +84,7 @@ func resolveWorkdirRootOpts(requested string, allowedRoots []string, allowHome, 
 func ensureWorkdirRoot(root string, allowedRoots []string, create bool) (string, error) {
 	if !create {
 		if _, err := os.Stat(root); err != nil {
-			return root, nil
+			return root, nil //nolint:nilerr // a missing root is returned as it is
 		}
 		return gitutil.ValidateWorkdir(root, allowedRoots)
 	}

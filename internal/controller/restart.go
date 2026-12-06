@@ -181,6 +181,7 @@ func (t *restartTracker) view(id string) *WorkerRestartView {
 		v.State = "unreachable"
 	case sshutil.AttachInUse:
 		v.State = "in_use"
+	case sshutil.AttachDaemonDown, sshutil.AttachFailureOther:
 	}
 	if !st.nextAt.IsZero() {
 		n := st.nextAt.UTC()

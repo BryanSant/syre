@@ -75,9 +75,10 @@ func (f *fakeAgent) send(v any) {
 	b, _ := json.Marshal(v)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.out.Write(b)
-	f.out.WriteByte('\n')
-	f.out.Flush()
+	// A write to a closed client fails; the test sees the missing reply.
+	_, _ = f.out.Write(b)
+	_ = f.out.WriteByte('\n')
+	_ = f.out.Flush()
 }
 
 func (f *fakeAgent) result(id jsontext.Value, v any) {

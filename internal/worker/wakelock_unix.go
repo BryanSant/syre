@@ -98,7 +98,7 @@ func (h *procWakeHolder) Err() error {
 	msg := strings.TrimSpace(h.stderr.String())
 	switch {
 	case msg != "" && h.waitErr != nil:
-		return fmt.Errorf("%s exited (%v): %s", h.name, h.waitErr, msg)
+		return fmt.Errorf("%s exited (%w): %s", h.name, h.waitErr, msg)
 	case msg != "":
 		return fmt.Errorf("%s exited: %s", h.name, msg)
 	case h.waitErr != nil:

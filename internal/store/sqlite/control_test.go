@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -123,7 +124,7 @@ func TestTaskCauseSuspendAndParentChat(t *testing.T) {
 	if got, _ := st.GetTask(ctx, task.ID); got.SuspendedBy != "" {
 		t.Fatalf("suspended_by kept: %+v", got)
 	}
-	if _, err := st.UpdateTaskStatus(ctx, "missing", "running", "", "", nil, user); err != store.ErrNotFound {
+	if _, err := st.UpdateTaskStatus(ctx, "missing", "running", "", "", nil, user); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("missing task: %v", err)
 	}
 }

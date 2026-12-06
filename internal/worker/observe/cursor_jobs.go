@@ -3,6 +3,7 @@ package observe
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -293,7 +294,7 @@ func cursorTerminalState(path string) (state string, exit *int, ok bool) {
 	tail := head
 	if info.Size() > int64(len(head)) {
 		tail = make([]byte, min(info.Size(), cursorTerminalPeek))
-		if _, err := f.ReadAt(tail, info.Size()-int64(len(tail))); err != nil && err != io.EOF {
+		if _, err := f.ReadAt(tail, info.Size()-int64(len(tail))); err != nil && !errors.Is(err, io.EOF) {
 			return "", nil, false
 		}
 	}

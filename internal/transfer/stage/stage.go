@@ -230,7 +230,7 @@ func VerifyBundle(ctx context.Context, file string) error {
 	}
 	defer os.RemoveAll(tmp)
 	if out, err := gitCmd(ctx, tmp, "init", "-q", "--bare").CombinedOutput(); err != nil {
-		return fmt.Errorf("git init: %v: %s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("git init: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	abs, err := filepath.Abs(file)
 	if err != nil {
@@ -294,11 +294,11 @@ func VerifyTar(file string) (TarStats, error) {
 	tr := tar.NewReader(bufio.NewReader(f))
 	for {
 		h, err := tr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return st, nil
 		}
 		if err != nil {
-			return st, fmt.Errorf("%w: %v", ErrBadTar, err)
+			return st, fmt.Errorf("%w: %w", ErrBadTar, err)
 		}
 		if err := SafeTarEntry(h); err != nil {
 			return st, err
@@ -306,7 +306,7 @@ func VerifyTar(file string) (TarStats, error) {
 		if h.Typeflag == tar.TypeReg {
 			n, err := io.Copy(io.Discard, tr)
 			if err != nil {
-				return st, fmt.Errorf("%w: %v", ErrBadTar, err)
+				return st, fmt.Errorf("%w: %w", ErrBadTar, err)
 			}
 			st.Files++
 			st.Bytes += n

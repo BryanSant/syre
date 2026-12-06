@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -44,7 +45,8 @@ func (s *SwapListener) acceptLoop(ln net.Listener, retired *atomic.Bool) {
 				return
 			default:
 			}
-			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() {
 				if tempDelay == 0 {
 					tempDelay = 5 * time.Millisecond
 				} else {

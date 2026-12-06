@@ -43,7 +43,7 @@ func Open(exePath string, port int, opts OpenOptions) error {
 	if out, err := executil.Command("netsh", addArgs...).CombinedOutput(); err == nil {
 		return nil
 	} else if !isElevationError(string(out)) {
-		return fmt.Errorf("netsh failed: %v (%s)", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("netsh failed: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 
 	// Not elevated: trigger a single UAC prompt via PowerShell Start-Process -Verb RunAs.
@@ -54,7 +54,7 @@ func Open(exePath string, port int, opts OpenOptions) error {
 	)
 	cmd := executil.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("elevated firewall update failed (did you decline the UAC prompt?): %v %s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("elevated firewall update failed (did you decline the UAC prompt?): %w %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

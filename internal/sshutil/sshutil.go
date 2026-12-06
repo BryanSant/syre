@@ -22,7 +22,7 @@ type SSHHost struct {
 func DiscoverHosts() ([]SSHHost, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
-		return []SSHHost{}, nil
+		return []SSHHost{}, nil //nolint:nilerr // no home directory: no ssh config
 	}
 	return ParseSSHConfigFile(filepath.Join(home, ".ssh", "config"))
 }

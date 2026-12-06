@@ -95,9 +95,9 @@ func (d *DeviceFlowClient) clientIDFor(host string, kind Kind) (string, error) {
 			return "", fmt.Errorf("%w: no GitLab OAuth client ID configured", ErrDeviceFlowUnavailable)
 		}
 		return id, nil
-	default:
-		return "", fmt.Errorf("%w: %s does not support device sign-in", ErrDeviceFlowUnavailable, kind)
+	case Forgejo:
 	}
+	return "", fmt.Errorf("%w: %s does not support device sign-in", ErrDeviceFlowUnavailable, kind)
 }
 
 func (d *DeviceFlowClient) httpClient() *http.Client {
@@ -140,6 +140,7 @@ func (d *DeviceFlowClient) Start(ctx context.Context, host string, kind Kind) (D
 	case GitLab:
 		endpoint = d.scheme() + "://" + host + "/oauth/authorize_device"
 		scope = "api"
+	case Forgejo: // refused by the client ID lookup above
 	}
 
 	form := url.Values{}
@@ -226,6 +227,7 @@ func (d *DeviceFlowClient) Poll(ctx context.Context, host string, kind Kind, dev
 		endpoint = d.scheme() + "://" + host + "/login/oauth/access_token"
 	case GitLab:
 		endpoint = d.scheme() + "://" + host + "/oauth/token"
+	case Forgejo: // refused by the client ID lookup above
 	}
 
 	form := url.Values{}

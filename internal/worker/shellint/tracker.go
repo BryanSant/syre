@@ -222,6 +222,7 @@ func (t *Tracker) handle(m Mark) {
 			events = append(events, t.endLocked(nil))
 		}
 		t.pending = nil
+	case MarkPromptEnd:
 	}
 	t.mu.Unlock()
 	for _, c := range events {

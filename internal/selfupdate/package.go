@@ -57,7 +57,7 @@ func (p Package) RunUpgrade(ctx context.Context) (string, error) {
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return string(out), fmt.Errorf("%s: %v: %s", p.Upgrade, err, lastLine(string(out)))
+		return string(out), fmt.Errorf("%s: %w: %s", p.Upgrade, err, lastLine(string(out)))
 	}
 	return string(out), nil
 }

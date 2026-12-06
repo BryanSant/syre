@@ -212,6 +212,7 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 			unfinished := a.unfinished[c.s.Path]
 			a.mu.Unlock()
 			alive = c.proc != nil || c.wasAlive && unfinished && len(procs) > 0
+		case agyLockFree:
 		}
 		if !alive && !c.candidate {
 			continue

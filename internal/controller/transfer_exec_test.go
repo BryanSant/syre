@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -102,7 +103,8 @@ func fakeSSHD(args []string) int {
 		cmd.Env = slices.DeleteFunc(cmd.Env, func(kv string) bool { return strings.HasPrefix(kv, fakeSSHDEnv+"=") })
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
-			if ee, ok := err.(*exec.ExitError); ok {
+			var ee *exec.ExitError
+			if errors.As(err, &ee) {
 				return ee.ExitCode()
 			}
 			return 255
@@ -285,7 +287,7 @@ func tarNames(t *testing.T, path string) []string {
 	tr := tar.NewReader(f)
 	for {
 		h, err := tr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
@@ -512,14 +514,14 @@ func (r *transferRig) moveNoPeerLine(t *testing.T) (MoveResult, error) {
 		PrepareID: res.MoveID, Grant: sg, Relay: true, Direct: &protocol.TransferDirect{Target: "receiver.test"},
 	}, time.Minute)
 	if err != nil || !sent.OK {
-		return res, fmt.Errorf("send %+v %v", sent, err)
+		return res, fmt.Errorf("send %+v %w", sent, err)
 	}
 	res.Path = sent.Path
 	res.Attempts = []TransferAttempt{{Path: "direct", Error: sent.DirectError}, {Path: "relay"}}
 	c, err := requestAs[protocol.TransferCommitResult](ctx, h, r.b, protocol.MsgTransferCommit,
 		protocol.TransferCommitPayload{TransferID: g.TransferID, Dest: g.Dest, SHA256: prep.SHA256}, time.Minute)
 	if err != nil || !c.OK {
-		return res, fmt.Errorf("commit %+v %v", c, err)
+		return res, fmt.Errorf("commit %+v %w", c, err)
 	}
 	res.StagedPath = c.Path
 	return res, nil

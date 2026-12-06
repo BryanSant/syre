@@ -22,7 +22,7 @@ const serviceStopTimeout = 25 * time.Second
 func RunAsServiceIfNeeded(run func(context.Context) error) (handled bool, err error) {
 	isService, err := svc.IsWindowsService()
 	if err != nil || !isService {
-		return false, nil
+		return false, nil //nolint:nilerr // not under the SCM: the caller runs the daemon itself
 	}
 	h := &serviceHandler{run: run}
 	if err := svc.Run(BaseName, h); err != nil {
@@ -61,7 +61,7 @@ func (h *serviceHandler) Execute(_ []string, req <-chan svc.ChangeRequest, statu
 			// refusal (running.Refusal: no credential, an invalid config) stops cleanly,
 			// so they do not restart it into the same refusal.
 			h.err = err
-			if err != nil && err != context.Canceled && !running.IsRefusal(err) {
+			if err != nil && !errors.Is(err, context.Canceled) && !running.IsRefusal(err) {
 				return true, 1
 			}
 			return false, 0
@@ -73,7 +73,8 @@ func (h *serviceHandler) Execute(_ []string, req <-chan svc.ChangeRequest, statu
 				status <- svc.Status{State: svc.StopPending, WaitHint: uint32((serviceStopTimeout + 5*time.Second) / time.Millisecond)}
 				cancel(serviceStopCause(c.Cmd))
 				select {
-				case <-done:
+				case err := <-done:
+					_ = err // stopped as asked: its error is the cancellation
 				case <-time.After(serviceStopTimeout):
 				}
 				return false, 0

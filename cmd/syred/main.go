@@ -517,7 +517,7 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig, logge
 // it (a signal, its service, a stop request, its task's console host ending), else
 // that it ended by itself (removed from the fleet).
 func stopLine(cause error) string {
-	if cause == nil || cause == context.Canceled {
+	if cause == nil || errors.Is(cause, context.Canceled) {
 		return "syred stopped"
 	}
 	return "syred stopped: " + cause.Error()

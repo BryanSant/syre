@@ -246,7 +246,7 @@ func (d *Daemon) runPackageUpdate(req protocol.WorkerUpdate, pkg selfupdate.Pack
 	stable := pkg.Syred
 	out, err := selfupdate.BinaryVersion(context.Background(), stable)
 	if err != nil {
-		return fmt.Errorf("%s after the upgrade: %v", stable, err)
+		return fmt.Errorf("%s after the upgrade: %w", stable, err)
 	}
 	if !strings.Contains(out, release.Normalize(req.Version)) {
 		return fmt.Errorf("%s has no %s yet (it reports %q); the update is retried later", pkg.Manager, req.Version, out)
@@ -350,7 +350,7 @@ func cmpOr(v, def string) string {
 func checkNewBinary(bin, version string) error {
 	out, err := executil.ProbeCombined(context.Background(), 20*time.Second, bin, "--version")
 	if err != nil {
-		return fmt.Errorf("the new syred does not run here: %v: %s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("the new syred does not run here: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	if !strings.Contains(string(out), release.Normalize(version)) {
 		return fmt.Errorf("the new syred reports %q, not %s", strings.TrimSpace(string(out)), version)
@@ -372,7 +372,10 @@ func (d *Daemon) downloadUpdate(req protocol.WorkerUpdate, hash, dst string) err
 	lastReport := time.Time{}
 	fail := func(err error) error {
 		pw.CloseWithError(err)
-		<-errc
+		// The writer fails on err itself; anything else it hit is reported too.
+		if werr := <-errc; werr != nil && !errors.Is(werr, err) {
+			return errors.Join(err, werr)
+		}
 		return err
 	}
 	for {

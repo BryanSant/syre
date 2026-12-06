@@ -55,7 +55,9 @@ func grokHostSession(t *testing.T, home, id, title, cwd string, msgs ...any) str
 	if err := os.WriteFile(filepath.Join(dir, "meta.json"), meta, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(filepath.Join(dir, "grok-session-model"), []byte("grok-4.7\n"), 0o600)
+	if err := os.WriteFile(filepath.Join(dir, "grok-session-model"), []byte("grok-4.7\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return dir
 }
 
@@ -76,8 +78,12 @@ func TestGrokHostDiscoverAndRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	lease := filepath.Join(home, "agent-host", "session-leases", id+".lock")
-	os.MkdirAll(filepath.Dir(lease), 0o700)
-	os.WriteFile(lease, []byte("9\n"), 0o600)
+	if err := os.MkdirAll(filepath.Dir(lease), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lease, []byte("9\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	open := []string{lease}
 	procs := &argvProcs{fakeProcs: fakeProcs{procs: []shells.Proc{{PID: 9, PPID: 1, Name: "grok"}}}}
@@ -137,8 +143,12 @@ func TestGrokHostSubagentJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.Exec(`CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)`)
-	db.Exec(`INSERT INTO ItemTable VALUES (?, ?)`, "agentHostDaemon:subagentChild:"+id+":"+call, []byte(`"`+child+`"`))
+	if _, err := db.Exec(`CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO ItemTable VALUES (?, ?)`, "agentHostDaemon:subagentChild:"+id+":"+call, []byte(`"`+child+`"`)); err != nil {
+		t.Fatal(err)
+	}
 	db.Close()
 	src := &GrokSource{Dirs: func() []GrokDir { return []GrokDir{{Dir: home}} }, Procs: &argvProcs{}, ListEvery: time.Hour, ProcTTL: -1}
 	read := func() []protocol.AgentJob {
@@ -159,13 +169,19 @@ func TestGrokHostSubagentJob(t *testing.T) {
 		t.Fatalf("before the sub-agent: %+v", jobs)
 	}
 	sub := filepath.Join(host, "projects", "work-demo", "agent-transcripts", id, "subagents", child)
-	os.MkdirAll(sub, 0o700)
+	if err := os.MkdirAll(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	tr := filepath.Join(sub, child+".jsonl")
-	os.WriteFile(tr, nil, 0o600) // the dir and file come before the prompt line
+	if err := os.WriteFile(tr, nil, 0o600); err != nil { // the dir and file come before the prompt line
+		t.Fatal(err)
+	}
 	if jobs := read(); len(jobs) != 0 {
 		t.Fatalf("before its prompt: %+v", jobs)
 	}
-	os.WriteFile(tr, []byte(`{"role":"user","message":{"content":[{"type":"text","text":"<user_query>\nRead a.txt and report\n</user_query>"}]}}`+"\n"), 0o600)
+	if err := os.WriteFile(tr, []byte(`{"role":"user","message":{"content":[{"type":"text","text":"<user_query>\nRead a.txt and report\n</user_query>"}]}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	jobs := read()
 	if len(jobs) != 1 || jobs[0].Kind != protocol.JobAgent || jobs[0].Status != protocol.JobRunning || jobs[0].TaskID != child || jobs[0].ToolCallID != call || jobs[0].Title != "Read a.txt and report" {
 		t.Fatalf("running: %+v", jobs)
@@ -173,8 +189,13 @@ func TestGrokHostSubagentJob(t *testing.T) {
 	if jobs := read(); len(jobs) != 0 {
 		t.Fatalf("unchanged, reported again: %+v", jobs)
 	}
-	f, _ := os.OpenFile(tr, os.O_APPEND|os.O_WRONLY, 0)
-	f.WriteString(`{"type":"turn_ended","status":"success"}` + "\n")
+	f, err := os.OpenFile(tr, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"type":"turn_ended","status":"success"}` + "\n"); err != nil {
+		t.Fatal(err)
+	}
 	f.Close()
 	jobs = read()
 	if len(jobs) != 1 || jobs[0].Status != protocol.JobDone || jobs[0].ToolCallID != call {
@@ -189,8 +210,12 @@ func TestGrokHostLeasePidWithoutOpenFiles(t *testing.T) {
 	const id = "71ddaba2-aba1-43fd-bdbc-0552fdc1768f"
 	grokHostSession(t, home, id, "T", "/work/demo", cursorUser("hi", ""))
 	lease := filepath.Join(home, "agent-host", "session-leases", id+".lock")
-	os.MkdirAll(filepath.Dir(lease), 0o700)
-	os.WriteFile(lease, []byte("9\n/h/.grok/agent-host/daemon-9.sock\n10\n1796073061722938\n"), 0o600)
+	if err := os.MkdirAll(filepath.Dir(lease), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lease, []byte("9\n/h/.grok/agent-host/daemon-9.sock\n10\n1796073061722938\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	procs := &argvProcs{fakeProcs: fakeProcs{procs: []shells.Proc{{PID: 9, PPID: 1, Name: "grok"}}}}
 	src := &GrokSource{Dirs: func() []GrokDir { return []GrokDir{{Dir: home}} }, Procs: procs, ListEvery: time.Hour, ProcTTL: -1}
 	got, _ := src.Discover(context.Background(), time.Now().Add(-time.Hour))

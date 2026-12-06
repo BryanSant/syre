@@ -2,6 +2,7 @@ package tray
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,7 +84,7 @@ func TestLockIsPerHome(t *testing.T) {
 	if !Locked(home) {
 		t.Fatal("a held lock is not reported")
 	}
-	if _, err := Lock(home); err != ErrLocked {
+	if _, err := Lock(home); !errors.Is(err, ErrLocked) {
 		t.Fatalf("second lock: %v", err)
 	}
 	rel()

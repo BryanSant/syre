@@ -321,15 +321,27 @@ var openPorts = func(dir string) setup.Ports {
 // movedHub is where `syre open` put this home's hub, and why ("" URL: not moved).
 type movedHub struct{ URL, Why string }
 
+// urlPort is the port of an http://host:port hub URL, or 0 when it names none.
+func urlPort(hubURL string) int {
+	_, ps, err := net.SplitHostPort(strings.TrimPrefix(hubURL, "http://"))
+	if err != nil {
+		return 0
+	}
+	port, err := strconv.Atoi(ps)
+	if err != nil {
+		return 0
+	}
+	return port
+}
+
 // ensureOwnHubPort applies setup's port rule (setup.ChooseHubPort) when the home has no
 // hub config: a port held by a hub that does not accept this user's recovery key, or by
 // another program, is not this user's hub, so it picks the first free port from the
 // default and writes it to <home>/hub.toml as listen_addr, where `syre serve`, the CLI
 // and later runs find it. A free port, or this user's own hub, changes nothing.
 func ensureOwnHubPort(ctx context.Context, dir, hubURL string) (movedHub, error) {
-	_, ps, err := net.SplitHostPort(strings.TrimPrefix(hubURL, "http://"))
-	port, perr := strconv.Atoi(ps)
-	if err != nil || perr != nil || port <= 0 {
+	port := urlPort(hubURL)
+	if port <= 0 {
 		return movedHub{}, nil
 	}
 	ports := openPorts(dir)

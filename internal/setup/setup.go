@@ -80,6 +80,7 @@ func (s State) verb() string {
 		return "update"
 	case Warn:
 		return "warning"
+	case OK:
 	}
 	return "ok"
 }

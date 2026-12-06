@@ -62,9 +62,9 @@ func Strictness(m Mode) int {
 		return 1
 	case ModeAdaptiveStrict:
 		return 2
-	default:
-		return -1
+	case ModeAuto, ModeHermeticContainer:
 	}
+	return -1
 }
 
 // DefaultMode is the mode for a MachineFacts.Virtualization class.

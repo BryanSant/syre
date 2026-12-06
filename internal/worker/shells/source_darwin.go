@@ -89,7 +89,7 @@ func (sysctlSource) Snapshot() ([]Proc, error) {
 // unless syred runs as root (CPU and I/O stay unknown).
 func (sysctlSource) Details(p *Proc) {
 	var buf [512]byte // rusage_info_v4 is 296 bytes
-	//lint:ignore SA1019 x/sys has no proc_pid_rusage wrapper, and syred builds without cgo.
+	//nolint:staticcheck // SA1019: x/sys has no proc_pid_rusage wrapper, and syred builds without cgo.
 	_, _, errno := unix.Syscall6(unix.SYS_PROC_INFO, procInfoCallPIDRusage, uintptr(p.PID), rusageInfoV4, 0,
 		uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
 	if errno != 0 {

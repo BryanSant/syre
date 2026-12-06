@@ -131,6 +131,7 @@ func Redact(cmd string) string {
 				awaitHdr = true
 			case nextUser:
 				awaitUser = true
+			case nextNone:
 			}
 			continue
 		}

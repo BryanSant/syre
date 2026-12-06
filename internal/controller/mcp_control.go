@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/BryanSant/syre/internal/ids"
@@ -303,8 +304,9 @@ func (h *Hub) addChatControlTools(srv *mcp.Server, cs store.ChatSession, fleet H
 func (s *Server) handleRecentEvents(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	in := RecentEventsInput{Machine: q.Get("machine"), TaskID: q.Get("task_id"), All: q.Get("all") == "1"}
-	fmt.Sscan(q.Get("since_minutes"), &in.SinceMinutes)
-	fmt.Sscan(q.Get("limit"), &in.Limit)
+	// Absent or not a number: 0, the default.
+	in.SinceMinutes, _ = strconv.Atoi(q.Get("since_minutes"))
+	in.Limit, _ = strconv.Atoi(q.Get("limit"))
 	res, err := s.hub.RecentEvents(r.Context(), in, nil)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})

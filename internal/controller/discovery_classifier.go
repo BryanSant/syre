@@ -656,7 +656,7 @@ func (s *Server) disambiguateSharedRepo(ctx context.Context, req SharedRepoDisam
 
 	raw, model, effort, err := s.runDiscoveryClassifier(ctx, disambiguateSharedRepoSystemPrompt, string(payloadBytes))
 	if err != nil {
-		return SharedRepoDisambiguateResponse{
+		return SharedRepoDisambiguateResponse{ //nolint:nilerr // a classifier failure falls back to the deterministic answer, with the reason
 			Mode:           "deterministic",
 			Model:          model,
 			Effort:         effort,

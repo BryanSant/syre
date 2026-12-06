@@ -299,8 +299,12 @@ func TestGrokHostTelemetry(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	os.WriteFile(filepath.Join(tdir, sid+".jsonl"), readGrokFixture(t, "host.transcript.jsonl"), 0o600)
-	os.WriteFile(filepath.Join(sdir, "usage.json"), readGrokFixture(t, "host.usage.json"), 0o600)
+	if err := os.WriteFile(filepath.Join(tdir, sid+".jsonl"), readGrokFixture(t, "host.transcript.jsonl"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sdir, "usage.json"), readGrokFixture(t, "host.usage.json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	events := runGrokWatch(t, d, "h")
 	if want := []string{"tool_call", "usage", "milestone"}; !slices.Equal(kinds(events), want) {
 		t.Fatalf("event kinds = %v, want %v: %+v", kinds(events), want, events)

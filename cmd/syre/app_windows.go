@@ -219,7 +219,9 @@ func windowsConsole() bool {
 
 func (a *app) run() error {
 	// The app's own `syre open --json` never starts the app again (no loop).
-	os.Setenv(desktop.EnvApp, "1")
+	if err := os.Setenv(desktop.EnvApp, "1"); err != nil {
+		return err
+	}
 	ensureHiddenConsole()
 	procSetProcessDpiAwarenessContext.Call(dpiAwarenessPerMonitorV2)
 	procSetCurrentProcessAppID.Call(uintptr(unsafe.Pointer(utf16(setup.AppUserModelID))))

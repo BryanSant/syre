@@ -400,7 +400,7 @@ func (s *Server) handlePollForgeDevice(w http.ResponseWriter, r *http.Request) {
 			"status": res.Status,
 			"error":  res.Error,
 		})
-	default:
+	case forge.DevicePending, forge.DeviceSlowDown:
 		if res.Interval > flow.Interval {
 			s.forges.mu.Lock()
 			if cur, exists := s.forges.pending[flowID]; exists {

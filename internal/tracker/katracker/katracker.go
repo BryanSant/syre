@@ -72,7 +72,7 @@ func Open(ctx context.Context, cfg Config, dir string) (*Tracker, error) {
 			return nil, err
 		}
 		if out, err := executil.CommandContext(ctx, "git", "clone", "-q", cfg.StoreURL, clone).CombinedOutput(); err != nil {
-			return nil, fmt.Errorf("clone ka store: %v: %s", err, strings.TrimSpace(string(out)))
+			return nil, fmt.Errorf("clone ka store: %w: %s", err, strings.TrimSpace(string(out)))
 		}
 	}
 	ws := filepath.Join(dir, "workspace.yml")

@@ -137,6 +137,7 @@ func maybeElevate(cmd *cobra.Command, op elevate.Op, noElevate bool, args []stri
 		return false, nil
 	case elevate.Refuse:
 		return true, errors.New(elevate.Message(op, sit, commandLine))
+	case elevate.Elevate:
 	}
 	req := elevate.Request{Args: args}
 	req.Dir, _ = os.Getwd()

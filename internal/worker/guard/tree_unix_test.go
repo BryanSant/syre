@@ -62,7 +62,8 @@ func TestKillTakesOtherGroupsAndOrphans(t *testing.T) {
 	if leafPID == 0 {
 		t.Fatal("no leaf reported")
 	}
-	defer syscall.Kill(leafPID, syscall.SIGKILL)
+	// Gone already when the test passes.
+	defer func() { _ = syscall.Kill(leafPID, syscall.SIGKILL) }()
 	g.plat.rss(s)                       // the watchdog's scans learn the tree while mid lives
 	time.Sleep(2500 * time.Millisecond) // mid exits; the leaf is reparented
 	if pgid, _ := syscall.Getpgid(leafPID); pgid == root.Process.Pid {

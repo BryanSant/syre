@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   lint:
-    name: Go Lint, Vet, Tidy & Vulnerability Scan
+    name: Go Lint (golangci-lint), Vet, Tidy & Vulnerability Scan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,8 +35,14 @@ jobs:
           GOOS=windows go vet ./internal/worker/... ./internal/gitutil/... ./cmd/syred/...
           GOOS=darwin go vet ./...
 
-      - name: staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      # .golangci.toml; the version matches the Makefile's. Installed rather than run with
+      # `go run`, since GOOS would cross-build the linter itself.
+      - name: golangci-lint (all target OSes)
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+          golangci-lint run ./...
+          GOOS=windows golangci-lint run ./...
+          GOOS=darwin golangci-lint run ./...
 
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...

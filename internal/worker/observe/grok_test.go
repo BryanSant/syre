@@ -111,8 +111,12 @@ func TestGrokDiscoverAndReadAcrossPolls(t *testing.T) {
 	half := len(raw) / 2
 	half = strings.LastIndexByte(string(raw[:half]), '\n') + 1
 	path := filepath.Join(dir, "updates.jsonl")
-	os.WriteFile(path, raw[:half], 0o644)
-	os.WriteFile(filepath.Join(dir, "summary.json"), []byte(`{"info":{"cwd":"/work/demo"},"session_summary":"Install claude","current_model_id":"grok-4.7"}`), 0o644)
+	if err := os.WriteFile(path, raw[:half], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "summary.json"), []byte(`{"info":{"cwd":"/work/demo"},"session_summary":"Install claude","current_model_id":"grok-4.7"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	procs := &argvProcs{fakeProcs: fakeProcs{procs: []shells.Proc{{PID: 9, PPID: 1, Name: "grok"}}}}
 	src := &GrokSource{Dirs: func() []GrokDir { return []GrokDir{{Dir: home}} }, Procs: procs,
 		OpenFiles: func(pid int) []string { return []string{filepath.Join(dir, "updates.jsonl.lock")} }, ListEvery: time.Hour, ProcTTL: -1}
@@ -124,7 +128,9 @@ func TestGrokDiscoverAndReadAcrossPolls(t *testing.T) {
 	if err != nil || next != int64(half) {
 		t.Fatalf("read 1: %v %d", err, next)
 	}
-	os.WriteFile(path, raw, 0o644)
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	got, _ = src.Discover(context.Background(), time.Now().Add(-time.Hour))
 	evs2, _, _ := src.Read(context.Background(), got[0], next)
 	all := grokSummary(append(evs1, evs2...))
@@ -170,11 +176,19 @@ func TestCopilotEventsFromSession(t *testing.T) {
 func TestCopilotDiscoverUsesTheHoldFile(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, "session-state", "0452f1ef-0f0d-45f7-b54a-0235c95c06df")
-	os.MkdirAll(dir, 0o700)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	raw, _ := os.ReadFile("testdata/copilot-events.jsonl")
-	os.WriteFile(filepath.Join(dir, "events.jsonl"), raw, 0o600)
-	os.WriteFile(filepath.Join(dir, "inuse.4242.hold"), nil, 0o600)
-	os.WriteFile(filepath.Join(dir, "workspace.yaml"), []byte("id: 0452f1ef\ncwd: /work/demo\nclient_name: vscode-agent-host\nlast_client_name: github/cli\n"), 0o600)
+	if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "inuse.4242.hold"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "workspace.yaml"), []byte("id: 0452f1ef\ncwd: /work/demo\nclient_name: vscode-agent-host\nlast_client_name: github/cli\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	procs := &fakeProcs{procs: []shells.Proc{{PID: 1}, {PID: 40, PPID: 1, Name: "zsh"}, {PID: 4242, PPID: 40, Name: "MainThread", Start: time.Now().Add(-time.Minute)}}}
 	src := &CopilotSource{Dirs: func() []CopilotDir { return []CopilotDir{{Dir: home}} }, Procs: procs, ProcTTL: -1}
 	got, _ := src.Discover(context.Background(), time.Now().Add(-time.Hour))
@@ -290,8 +304,12 @@ func TestGrokDiscoverSkipsSubagentSessions(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		os.WriteFile(filepath.Join(dir, "updates.jsonl"), []byte("{}\n"), 0o644)
-		os.WriteFile(filepath.Join(dir, "summary.json"), []byte(`{"info":{"cwd":"/work/demo"}`+kind+`}`), 0o644)
+		if err := os.WriteFile(filepath.Join(dir, "updates.jsonl"), []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "summary.json"), []byte(`{"info":{"cwd":"/work/demo"}`+kind+`}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	src := &GrokSource{Dirs: func() []GrokDir { return []GrokDir{{Dir: home}} }, Procs: &argvProcs{}, ListEvery: time.Hour, ProcTTL: -1}
 	got, _ := src.Discover(context.Background(), time.Now().Add(-time.Hour))

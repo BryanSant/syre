@@ -153,7 +153,7 @@ func ParseRemoteURL(remoteURL string) (host, owner, name string, err error) {
 
 	owner, name, err = splitRepoPath(rawPath)
 	if err != nil {
-		return "", "", "", fmt.Errorf("%w: %v", ErrUnknownForge, err)
+		return "", "", "", fmt.Errorf("%w: %w", ErrUnknownForge, err)
 	}
 	return host, owner, name, nil
 }

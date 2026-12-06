@@ -224,7 +224,9 @@ func TestRunServeAnnouncesSignInLink(t *testing.T) {
 		t.Fatal("server did not start")
 	}
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatalf("runServe: %v", err)
+	}
 	m := regexp.MustCompile(`msg="Sign in: (http://127\.0\.0\.1:\d+/pair/[0-9A-Z]{4}-[0-9A-Z]{4}) \(10 min, loopback\)"`).FindStringSubmatch(logs.String())
 	if m == nil || !strings.Contains(m[1], addr.String()) {
 		t.Fatalf("no sign-in line for %s in:\n%s", addr, logs.String())

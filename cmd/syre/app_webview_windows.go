@@ -101,7 +101,7 @@ func (a *app) controllerCompleted(code uintptr, ctl unsafe.Pointer) uintptr {
 	a.controller = ctl
 	wv, err := comGetPtr(ctl, ctlGetCoreWebView2)
 	if err != nil || wv == nil {
-		a.fail(fmt.Errorf("WebView2: %v", err))
+		a.fail(fmt.Errorf("WebView2: %w", err))
 		return 0
 	}
 	a.webview = wv // get_CoreWebView2 hands us a reference
@@ -414,7 +414,7 @@ func (a *app) act(action desktop.Action, uri string, newWindow bool) {
 	case desktop.Launcher:
 		a.showPage("Signing in…", "")
 		go a.signIn()
-	default:
+	case desktop.Ignore:
 		a.logf("ignored a navigation to %s", redactURL(uri))
 	}
 }

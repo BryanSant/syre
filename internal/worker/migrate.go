@@ -692,7 +692,7 @@ func restoreTarball(ctx context.Context, dir, file string) (restored, removed in
 	tr := tar.NewReader(bufio.NewReader(f))
 	for {
 		h, err := tr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

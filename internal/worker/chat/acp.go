@@ -967,7 +967,7 @@ func mergeToolCallOpts(tc *protocol.AgentToolCall, u *acpUpdate, allowInlineImag
 			tc.Output = ""
 		case rawOutMetaOnly:
 			// Metadata-only envelope (e.g. {durationMs,isBackground}): keep any prior output.
-		default:
+		case rawOutJSON:
 			tc.Output = TruncateJSON(compactJSON(u.RawOutput), acpToolTextMax)
 		}
 	}

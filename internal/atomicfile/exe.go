@@ -73,7 +73,7 @@ func ReplaceExecutable(from, to string) error {
 	// A running image may be renamed; a scanner holding it a moment is waited out.
 	if err := Replace(to, aside); err != nil {
 		_ = os.Remove(tmp)
-		return fmt.Errorf("replace %s: it cannot be overwritten (%v) nor moved aside to %s (%v); a process holds %s open: end it and try again",
+		return fmt.Errorf("replace %s: it cannot be overwritten (%w) nor moved aside to %s (%w); a process holds %s open: end it and try again",
 			to, rerr, aside, err, to)
 	}
 	if err := Replace(tmp, to); err != nil {

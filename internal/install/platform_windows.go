@@ -15,7 +15,7 @@ import (
 func DefaultEnv() (Env, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
-		return Env{}, fmt.Errorf("cannot determine your profile directory: %v", err)
+		return Env{}, fmt.Errorf("cannot determine your profile directory: %w", err)
 	}
 	local := os.Getenv("LOCALAPPDATA")
 	if local == "" {

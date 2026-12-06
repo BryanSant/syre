@@ -2,6 +2,7 @@ package signals
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -82,7 +83,7 @@ func TestSendReadAckAndReap(t *testing.T) {
 	if err != nil || got.Seq != bSig.Seq {
 		t.Fatalf("broadcast should survive ack reap: %v", err)
 	}
-	if _, err := st.Get(ctx, dSig.Seq); err != ErrNotFound {
+	if _, err := st.Get(ctx, dSig.Seq); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("directed signal should be gone, got err=%v", err)
 	}
 

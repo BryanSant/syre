@@ -127,7 +127,7 @@ func (r *Remote) serve(ctx context.Context, cancel context.CancelFunc, p protoco
 	func() {
 		defer func() {
 			if v := recover(); v != nil {
-				if v == http.ErrAbortHandler {
+				if err, ok := v.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 					failed = "aborted"
 				} else {
 					failed = fmt.Sprint("handler panic: ", v)

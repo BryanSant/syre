@@ -204,6 +204,7 @@ func (f AttachFailure) String() string {
 		return "daemon_down"
 	case AttachInUse:
 		return "in_use"
+	case AttachFailureOther:
 	}
 	return "other"
 }

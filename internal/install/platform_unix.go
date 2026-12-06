@@ -16,7 +16,7 @@ import (
 func DefaultEnv() (Env, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
-		return Env{}, fmt.Errorf("cannot determine your home directory: %v", err)
+		return Env{}, fmt.Errorf("cannot determine your home directory: %w", err)
 	}
 	env := Env{
 		Home:       home,

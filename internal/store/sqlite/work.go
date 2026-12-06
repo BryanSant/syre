@@ -175,10 +175,10 @@ func (s *SQLiteStore) CreateProject(ctx context.Context, p store.Project) error 
 		return fmt.Errorf("%w: invalid dispatch_unit %q", store.ErrInvalidWork, p.DispatchUnit)
 	}
 	if err := store.ValidateRoutingPolicy(p.RoutingPolicy); err != nil {
-		return fmt.Errorf("%w: %v", store.ErrInvalidWork, err)
+		return fmt.Errorf("%w: %w", store.ErrInvalidWork, err)
 	}
 	if err := store.ValidateRecoveryPolicy(p.RecoveryPolicy); err != nil {
-		return fmt.Errorf("%w: %v", store.ErrInvalidWork, err)
+		return fmt.Errorf("%w: %w", store.ErrInvalidWork, err)
 	}
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = time.Now().UTC()
@@ -223,10 +223,10 @@ func (s *SQLiteStore) UpdateProject(ctx context.Context, p store.Project) error 
 		return fmt.Errorf("%w: invalid dispatch_unit %q", store.ErrInvalidWork, p.DispatchUnit)
 	}
 	if err := store.ValidateRoutingPolicy(p.RoutingPolicy); err != nil {
-		return fmt.Errorf("%w: %v", store.ErrInvalidWork, err)
+		return fmt.Errorf("%w: %w", store.ErrInvalidWork, err)
 	}
 	if err := store.ValidateRecoveryPolicy(p.RecoveryPolicy); err != nil {
-		return fmt.Errorf("%w: %v", store.ErrInvalidWork, err)
+		return fmt.Errorf("%w: %w", store.ErrInvalidWork, err)
 	}
 	autonomyJSON, err := marshalAutonomy(p.Autonomy)
 	if err != nil {

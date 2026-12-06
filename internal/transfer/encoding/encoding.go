@@ -155,7 +155,7 @@ func (c *capReader) Read(p []byte) (int, error) {
 }
 
 func (c *capReader) note(err error) error {
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		c.err = err
 	}
 	return err
@@ -181,7 +181,7 @@ func (d *decodedReader) Read(p []byte) (int, error) {
 		switch {
 		case n > 0:
 			d.err = ErrTooLarge
-		case err == io.EOF:
+		case errors.Is(err, io.EOF):
 			return 0, io.EOF
 		default:
 			d.err = d.classify(err)
@@ -193,7 +193,7 @@ func (d *decodedReader) Read(p []byte) (int, error) {
 	}
 	n, err := d.r.Read(p)
 	d.left -= int64(n)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		d.err = d.classify(err)
 		return n, d.err
 	}
@@ -209,7 +209,7 @@ func (d *decodedReader) classify(err error) error {
 	case d.src.err != nil && errors.Is(err, d.src.err):
 		return err // the transport failed, not the stream
 	}
-	return fmt.Errorf("%w: %v", ErrCorrupt, err)
+	return fmt.Errorf("%w: %w", ErrCorrupt, err)
 }
 
 func (d *decodedReader) Close() error {

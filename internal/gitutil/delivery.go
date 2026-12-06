@@ -162,7 +162,10 @@ func commitIfDirty(ctx context.Context, dir, msg string) error {
 		return nil
 	}
 	st, err := runGit(ctx, dir, "status", "--porcelain")
-	if err != nil || st == "" {
+	if err != nil {
+		return fmt.Errorf("git status: %w", err)
+	}
+	if st == "" {
 		return nil
 	}
 	if !IsSyreTaskWorktree(ctx, dir) {

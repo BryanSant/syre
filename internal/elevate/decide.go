@@ -121,6 +121,7 @@ func (a Action) String() string {
 		return "run here"
 	case Elevate:
 		return "elevate"
+	case Refuse:
 	}
 	return "refuse"
 }
@@ -157,7 +158,7 @@ func Message(op Op, s Situation, command string) string {
 	switch op {
 	case OpInstall:
 		b.WriteString("Installing a Windows service needs administrator rights.")
-	default:
+	case OpUninstall:
 		b.WriteString("Removing this Windows service needs administrator rights: this account was not granted the right to remove it.")
 	}
 	switch {

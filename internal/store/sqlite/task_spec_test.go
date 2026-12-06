@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -28,7 +29,7 @@ func TestTaskStartSpecClaimAndRequeue(t *testing.T) {
 	if err := st.CreateTaskWithStartSpec(ctx, store.Task{ID: "t1", Agent: "mock", Workdir: "/r", Status: protocol.TaskStatusQueued}, want); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.GetTaskStartSpec(ctx, "missing"); err != store.ErrNotFound {
+	if _, err := st.GetTaskStartSpec(ctx, "missing"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 	_ = st.Close()

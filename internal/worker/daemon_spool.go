@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"path/filepath"
 	"sync"
 	"time"
@@ -149,7 +150,7 @@ func (d *Daemon) spoolMessage(class spool.Class, key string, raw []byte) bool {
 		return false
 	}
 	if _, err := d.spool.Append(class, key, raw); err != nil {
-		if err == spool.ErrFull {
+		if errors.Is(err, spool.ErrFull) {
 			return true // dropped on purpose (counted in the spool status)
 		}
 		d.spoolWarnOnce.Do(func() {

@@ -58,14 +58,13 @@ func tcpListenerTable(family uint32) []byte {
 		r, _, _ := procGetExtendedTcpTable.Call(
 			uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0,
 			uintptr(family), tcpTableOwnerPIDListener, 0)
-		switch windows.Errno(r) {
-		case 0:
+		if r == 0 {
 			return buf[:size]
-		case windows.ERROR_INSUFFICIENT_BUFFER:
-			continue // size now holds what the table needs
-		default:
+		}
+		if windows.Errno(r) != windows.ERROR_INSUFFICIENT_BUFFER {
 			return nil
 		}
+		// size now holds what the table needs
 	}
 	return nil
 }

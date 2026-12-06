@@ -3,6 +3,7 @@ package observe
 import (
 	"bytes"
 	"encoding/json/v2"
+	"errors"
 	"io"
 	"os"
 	"time"
@@ -78,7 +79,7 @@ func (h *agyHistory) update() {
 	}
 	buf := make([]byte, n)
 	got, err := f.ReadAt(buf, h.offset)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return
 	}
 	buf = buf[:got]

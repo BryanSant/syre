@@ -35,16 +35,16 @@ func Open(_ string, port int, _ OpenOptions) error {
 	if _, err := exec.LookPath("ufw"); err == nil {
 		out, err := exec.Command("sudo", "ufw", "allow", pSpec).CombinedOutput()
 		if err != nil {
-			return fmt.Errorf("ufw allow %s failed: %v (%s)", pSpec, err, strings.TrimSpace(string(out)))
+			return fmt.Errorf("ufw allow %s failed: %w (%s)", pSpec, err, strings.TrimSpace(string(out)))
 		}
 		return nil
 	}
 	if _, err := exec.LookPath("firewall-cmd"); err == nil {
 		if out, err := exec.Command("sudo", "firewall-cmd", "--add-port="+pSpec, "--permanent").CombinedOutput(); err != nil {
-			return fmt.Errorf("firewall-cmd failed: %v (%s)", err, strings.TrimSpace(string(out)))
+			return fmt.Errorf("firewall-cmd failed: %w (%s)", err, strings.TrimSpace(string(out)))
 		}
 		if out, err := exec.Command("sudo", "firewall-cmd", "--reload").CombinedOutput(); err != nil {
-			return fmt.Errorf("firewall-cmd --reload failed: %v (%s)", err, strings.TrimSpace(string(out)))
+			return fmt.Errorf("firewall-cmd --reload failed: %w (%s)", err, strings.TrimSpace(string(out)))
 		}
 		return nil
 	}

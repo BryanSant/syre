@@ -505,8 +505,6 @@ func (s *claudeSession) emitStartError(err error) {
 			if se.exitCode != nil && *se.exitCode >= 0 {
 				cerr.Message = fmt.Sprintf("claude exited with code %d during startup", *se.exitCode)
 			}
-			if kind == protocol.ErrKindAuth {
-			}
 		}
 	}
 	s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, Error: cerr})

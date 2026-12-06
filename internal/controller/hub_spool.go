@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -330,7 +331,7 @@ func (h *Hub) storeLateVitals(ctx context.Context, wc *workerConn, p protocol.Wo
 		g := *m.GPUPercent
 		s.GPU, s.GPUN = &g, s.N
 	}
-	if err := h.store.StoreLateVitals(ctx, []store.VitalsSample{s}, time.Now()); err != nil && err != store.ErrSpoolDuplicate {
+	if err := h.store.StoreLateVitals(ctx, []store.VitalsSample{s}, time.Now()); err != nil && !errors.Is(err, store.ErrSpoolDuplicate) {
 		h.logger.Warn("store replayed vitals failed", "worker_id", wc.id, "at", p.At, "err", err)
 	}
 }

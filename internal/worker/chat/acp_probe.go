@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/jsontext"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -268,7 +269,8 @@ func (p *probeErr) Unwrap() error { return p.err }
 
 // classifyPlain classifies a probe error, using the probe process when available.
 func (ec errContext) classifyPlain(err error) *protocol.AgentChatError {
-	if pe, ok := err.(*probeErr); ok && pe.conn != nil {
+	var pe *probeErr
+	if errors.As(err, &pe) && pe.conn != nil {
 		ec.proc = pe.conn.proc
 		return ec.classify(pe.err)
 	}

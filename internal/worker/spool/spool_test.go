@@ -2,6 +2,7 @@ package spool
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -341,6 +342,7 @@ func TestCompactionOrder(t *testing.T) {
 					chat++
 				case ClassFinalStatus:
 					status++
+				case ClassOther, ClassQuestion, ClassTaskEvent, ClassStatus, ClassReport:
 				}
 			}
 		}
@@ -421,7 +423,7 @@ func TestCompactionOrder(t *testing.T) {
 	if ch != len(chats) || st != len(chats) {
 		t.Fatalf("full spool dropped transcript or statuses: chat=%d status=%d", ch, st)
 	}
-	if _, err := s.Append(ClassVitals, "", []byte("v:1")); err != ErrFull {
+	if _, err := s.Append(ClassVitals, "", []byte("v:1")); !errors.Is(err, ErrFull) {
 		t.Fatalf("vitals appended to a full spool: %v", err)
 	}
 	mustAppend(t, s, ClassChat, "", "still kept")
@@ -525,7 +527,7 @@ func TestBackgroundSync(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Append(ClassChat, "", []byte("y")); err != ErrClosed {
+	if _, err := s.Append(ClassChat, "", []byte("y")); !errors.Is(err, ErrClosed) {
 		t.Fatalf("append after close: %v", err)
 	}
 }

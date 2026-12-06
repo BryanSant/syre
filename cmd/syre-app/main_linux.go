@@ -758,6 +758,7 @@ func (a *app) windowDoubleClick() {
 		}
 	case host.DoubleClickMinimize:
 		gtkWindowMinimize(a.win)
+	case host.DoubleClickNone:
 	}
 }
 

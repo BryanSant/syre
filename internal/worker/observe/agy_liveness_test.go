@@ -321,7 +321,9 @@ func TestAgyCwdFromProcessUsesAFreshList(t *testing.T) {
 	src := &AgySource{Dirs: func() []AgyDir { return []AgyDir{{Dir: dir}} }, Procs: procs, ProcTTL: time.Hour,
 		Cwd: func(pid int) string { return cwds[pid] }, LockProbe: locks.probe}
 	ctx, since := context.Background(), time.Now().Add(-time.Hour)
-	src.Discover(ctx, since) // caches [usage]
+	if _, err := src.Discover(ctx, since); err != nil { // caches [usage]
+		t.Fatal(err)
+	}
 
 	procs.procs = append(procs.procs, shells.Proc{PID: 50, PPID: 1, Name: "agy"})
 	f := newAgyFixture(t, dir, "c1", "")
@@ -402,7 +404,9 @@ func TestAgyDiscoverDoesNotReopenUnchangedConversations(t *testing.T) {
 		t.Fatalf("first poll opened %d databases, want 3", opens)
 	}
 	for range 5 {
-		src.Discover(context.Background(), since)
+		if _, err := src.Discover(context.Background(), since); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if src.metaOpens != opens {
 		t.Fatalf("unchanged conversations reopened: %d opens after %d", src.metaOpens, opens)

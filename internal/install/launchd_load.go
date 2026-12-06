@@ -54,7 +54,7 @@ func (in *Installer) launchdBootstrap(ctx context.Context, label, path string) e
 func (in *Installer) launchdWaitGone(ctx context.Context, target string) error {
 	for waited := time.Duration(0); waited < launchdGoneWait; waited += launchdPoll {
 		if _, err := in.Runner.Run(ctx, "", "launchctl", "print", target); err != nil {
-			return nil
+			return nil //nolint:nilerr // launchctl print fails once the label is gone
 		}
 		if err := in.sleep(ctx, launchdPoll); err != nil {
 			return err

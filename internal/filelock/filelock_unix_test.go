@@ -3,6 +3,7 @@
 package filelock
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,7 +39,7 @@ func TestALockOfARemovedFileIsNotCurrent(t *testing.T) {
 	if current(waiter, path) {
 		t.Fatal("a lock of the removed file counts as the path's lock")
 	}
-	if _, err := TryLock(path); err != ErrLocked {
+	if _, err := TryLock(path); !errors.Is(err, ErrLocked) {
 		t.Fatalf("TryLock beside the newcomer: %v", err)
 	}
 }

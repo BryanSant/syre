@@ -164,7 +164,7 @@ func TestKillTakesEscapedChildren(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer windows.CloseHandle(child)
-	defer windows.TerminateProcess(child, 1)
+	defer func() { _ = windows.TerminateProcess(child, 1) }() // gone already when the test passes
 	var in int32
 	procIsProcessInJob.Call(uintptr(child), uintptr(s.Job()), uintptr(unsafe.Pointer(&in)))
 	if in != 0 {

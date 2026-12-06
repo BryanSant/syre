@@ -38,7 +38,7 @@ func EnsureHomeWorkdir(workdir string, allowedRoots []string) error {
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
-		return nil
+		return nil //nolint:nilerr // no home directory: nothing to create
 	}
 	target := filepath.Join(home, rel)
 	if _, err := os.Stat(target); err == nil {
@@ -90,7 +90,7 @@ func ValidateWorkdir(workdir string, allowedRoots []string) (string, error) {
 	}
 	absDir, err := filepath.Abs(workdir)
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrWorkdirInvalid, err)
+		return "", fmt.Errorf("%w: %w", ErrWorkdirInvalid, err)
 	}
 	info, err := os.Stat(absDir)
 	if err != nil || !info.IsDir() {
@@ -98,7 +98,7 @@ func ValidateWorkdir(workdir string, allowedRoots []string) (string, error) {
 	}
 	resolved, err := filepath.EvalSymlinks(absDir)
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrWorkdirInvalid, err)
+		return "", fmt.Errorf("%w: %w", ErrWorkdirInvalid, err)
 	}
 	if isWSL() && isWSLWindowsMount(resolved) {
 		return "", fmt.Errorf("%w: %w: %s (use a native Linux filesystem path on WSL, e.g. ~/src)", ErrWorkdirInvalid, ErrWSLWindowsMount, resolved)
@@ -189,7 +189,7 @@ func IsGitRepo(ctx context.Context, dir string) (string, bool) {
 func CurrentSHA(ctx context.Context, dir string) (string, error) {
 	out, err := runGit(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
-		return "", nil
+		return "", nil //nolint:nilerr // rev-parse fails when there are no commits yet
 	}
 	return out, nil
 }
@@ -821,12 +821,12 @@ func CommitChanges(ctx context.Context, dir, message string, stageAll bool) (*pr
 	}
 	if stageAll {
 		if _, err := runGit(ctx, dir, "add", "-A"); err != nil {
-			return &protocol.GitCommitResult{OK: false, Error: err.Error()}, nil
+			return &protocol.GitCommitResult{OK: false, Error: err.Error()}, nil //nolint:nilerr // the failure is reported in the result
 		}
 	}
 	out, err := runGitAs(ctx, dir, "commit", "-m", message)
 	if err != nil {
-		return &protocol.GitCommitResult{OK: false, Error: err.Error()}, nil
+		return &protocol.GitCommitResult{OK: false, Error: err.Error()}, nil //nolint:nilerr // the failure is reported in the result
 	}
 	sha, _ := runGit(ctx, dir, "rev-parse", "--short", "HEAD")
 	return &protocol.GitCommitResult{

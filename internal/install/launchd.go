@@ -157,7 +157,7 @@ func (l launchdBackend) status(ctx context.Context, in *Installer, instance stri
 	out, err := in.Runner.Run(ctx, "", "launchctl", "print", in.domain()+"/"+label)
 	if err != nil {
 		st.Detail = "not loaded"
-		return st, nil
+		return st, nil //nolint:nilerr // launchctl print fails when the job is not loaded
 	}
 	if m := launchdStateRe.FindStringSubmatch(out); m != nil {
 		st.Detail = "state " + m[1]

@@ -147,7 +147,7 @@ func (p *unixPtyProcess) TerminateWithGrace(grace time.Duration) error {
 			deadline := time.Now().Add(sigtermGrace)
 			for time.Now().Before(deadline) {
 				if syscall.Kill(-p.pgid, 0) != nil {
-					return nil
+					return nil //nolint:nilerr // the probe fails once the group has exited
 				}
 				time.Sleep(50 * time.Millisecond)
 			}

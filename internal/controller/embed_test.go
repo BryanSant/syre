@@ -142,7 +142,7 @@ func TestSPACacheHeaders(t *testing.T) {
 	var hashed, unhashed string
 	_ = fs.WalkDir(embeddedWebFS, "webdist", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
-			return nil
+			return nil //nolint:nilerr // an unreadable entry is skipped
 		}
 		rel := strings.TrimPrefix(p, "webdist/")
 		if rel == ".gitkeep" {

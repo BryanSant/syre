@@ -38,12 +38,16 @@ func TestGrokLoginExpiredOrMissing(t *testing.T) {
 		t.Fatalf("missing: %q", note)
 	}
 	soon := time.Now().Add(2 * time.Minute).UTC().Format(time.RFC3339Nano)
-	os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"https://auth.x.ai::abc":{"key":"k1","user_id":"u","expires_at":"`+soon+`"}}`), 0o600)
+	if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"https://auth.x.ai::abc":{"key":"k1","user_id":"u","expires_at":"`+soon+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if a, note := grokLogin(acct, time.Now()); a.Key != "" || !strings.Contains(note, "run grok once") {
 		t.Fatalf("expiring: %+v %q", a, note)
 	}
 	later := time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)
-	os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"https://auth.x.ai":{"key":"k2","user_id":"u2","expires_at":"`+later+`"}}`), 0o600)
+	if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"https://auth.x.ai":{"key":"k2","user_id":"u2","expires_at":"`+later+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if a, _ := grokLogin(acct, time.Now()); a.Key != "k2" || a.UserID != "u2" {
 		t.Fatalf("valid: %+v", a)
 	}
@@ -63,7 +67,9 @@ func TestGrokCursorSessionUsage(t *testing.T) {
 	home := t.TempDir()
 	past := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)
 	later := time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339Nano)
-	os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"cursor::session":{"key":"cur-key","user_id":"u","expires_at":"`+later+`"},"https://auth.x.ai::abc":{"key":"x-old","expires_at":"`+past+`"}}`), 0o600)
+	if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"cursor::session":{"key":"cur-key","user_id":"u","expires_at":"`+later+`"},"https://auth.x.ai::abc":{"key":"x-old","expires_at":"`+past+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	acct := Account{ID: "grok", Env: map[string]string{"GROK_HOME": home}}
 	if a, note := grokLogin(acct, time.Now()); a.Key != "cur-key" || !a.Cursor || note != "" {
 		t.Fatalf("login: %+v %q", a, note)
@@ -73,7 +79,9 @@ func TestGrokCursorSessionUsage(t *testing.T) {
 		t.Fatalf("usage: %+v auth ok=%v", u, f.auth == "Bearer cur-key")
 	}
 	// An expired Cursor session with no other login says so.
-	os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"cursor::session":{"key":"cur-key","expires_at":"`+past+`"}}`), 0o600)
+	if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"cursor::session":{"key":"cur-key","expires_at":"`+past+`"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if a, note := grokLogin(acct, time.Now()); a.Key != "" || !strings.Contains(note, "expired") {
 		t.Fatalf("expired: %+v %q", a, note)
 	}

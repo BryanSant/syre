@@ -410,7 +410,7 @@ func (m *Machine) ensureImage(ctx context.Context, rt protocol.ContainerRuntime,
 		c, cancel := context.WithTimeout(ctx, pullTimeout)
 		defer cancel()
 		if out, err := executil.CommandContext(c, rt.Path, "pull", img).CombinedOutput(); err != nil {
-			return "", fmt.Errorf("hermetic_container: pulling image %s failed: %v: %s", img, err, lastLine(out))
+			return "", fmt.Errorf("hermetic_container: pulling image %s failed: %w: %s", img, err, lastLine(out))
 		}
 		return img, nil
 	}
@@ -436,7 +436,7 @@ func (m *Machine) ensureImage(ctx context.Context, rt protocol.ContainerRuntime,
 		m.Logger.Info("hermetic_container: building image", "containerfile", file, "tag", tag)
 	}
 	if out, err := executil.CommandContext(c, rt.Path, BuildArgs(tag, file, ctxDir)...).CombinedOutput(); err != nil {
-		return "", fmt.Errorf("hermetic_container: building %s failed: %v: %s", spec.Containerfile, err, lastLine(out))
+		return "", fmt.Errorf("hermetic_container: building %s failed: %w: %s", spec.Containerfile, err, lastLine(out))
 	}
 	return tag, nil
 }

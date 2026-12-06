@@ -21,13 +21,21 @@ func TestSysfsGPUs(t *testing.T) {
 	root := t.TempDir()
 	card := func(n, vendor, vram, name string) {
 		dev := filepath.Join(root, "card"+n, "device")
-		os.MkdirAll(dev, 0o755)
-		os.WriteFile(filepath.Join(dev, "vendor"), []byte(vendor+"\n"), 0o644)
+		if err := os.MkdirAll(dev, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dev, "vendor"), []byte(vendor+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		if vram != "" {
-			os.WriteFile(filepath.Join(dev, "mem_info_vram_total"), []byte(vram+"\n"), 0o644)
+			if err := os.WriteFile(filepath.Join(dev, "mem_info_vram_total"), []byte(vram+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if name != "" {
-			os.WriteFile(filepath.Join(dev, "product_name"), []byte(name+"\n"), 0o644)
+			if err := os.WriteFile(filepath.Join(dev, "product_name"), []byte(name+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	card("1", "0x1002", "8539602944", "Radeon RX 9060 XT") // discrete, 8 GB
@@ -57,8 +65,12 @@ func TestParseIORegCores(t *testing.T) {
 
 func TestDeclaredProbes(t *testing.T) {
 	dir := t.TempDir()
-	os.MkdirAll(filepath.Join(dir, "sdk", "platform-tools"), 0o755)
-	os.WriteFile(filepath.Join(dir, "sdk", "platform-tools", "adb"), nil, 0o755)
+	if err := os.MkdirAll(filepath.Join(dir, "sdk", "platform-tools"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sdk", "platform-tools", "adb"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	// The command probes run the test binary as a fake tool, never the host's git.
 	t.Setenv(probeHelperEnv, "version")
 	f := protocol.MachineFacts{}

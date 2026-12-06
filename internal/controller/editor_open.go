@@ -390,7 +390,7 @@ func pruneRemoteCopies(root string, now time.Time) {
 	var dirs []string
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // an unreadable entry is left alone
 		}
 		if d.IsDir() {
 			if p != root {
@@ -398,11 +398,7 @@ func pruneRemoteCopies(root string, now time.Time) {
 			}
 			return nil
 		}
-		fi, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		if now.Sub(fi.ModTime()) > remoteCopyMaxAge {
+		if fi, err := d.Info(); err == nil && now.Sub(fi.ModTime()) > remoteCopyMaxAge {
 			_ = os.Chmod(p, 0o644)
 			_ = os.Remove(p)
 		}

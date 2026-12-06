@@ -1,0 +1,89 @@
+# golangci-lint v2. `make lint` runs the pinned version; CI runs it for every target OS.
+version = "2"
+
+[linters]
+default = "none"
+enable = [
+  "bodyclose",
+  "errcheck",
+  "errorlint",
+  "exhaustive",
+  "gochecksumtype",
+  "govet",
+  "nilerr",
+  "staticcheck",
+  "unused",
+]
+
+[linters.settings.errcheck]
+# Best-effort calls whose error has no useful handling at the call site.
+exclude-functions = [
+  # Output to a terminal or an HTTP response: a failed write there has no recovery.
+  "fmt.Fprint",
+  "fmt.Fprintf",
+  "fmt.Fprintln",
+  "(net/http.ResponseWriter).Write",
+  # Fail only on a malformed key (empty, or holding "=" or NUL).
+  "os.Setenv",
+  "os.Unsetenv",
+  # Releasing a resource after its last use. Where a Close finishes a write whose data
+  # matters, the code checks it.
+  "(io.Closer).Close",
+  "(*os.File).Close",
+  "(*os.Root).Close",
+  "(*archive/zip.ReadCloser).Close",
+  "(*compress/gzip.Reader).Close",
+  "(*io.PipeWriter).Close",
+  "(*github.com/godbus/dbus/v5.Conn).Close",
+  "(net.Conn).Close",
+  "(net.Listener).Close",
+  "(*github.com/coder/websocket.Conn).Close",
+  "(*github.com/coder/websocket.Conn).CloseNow",
+  "(*database/sql.DB).Close",
+  "(*database/sql.Rows).Close",
+  "(*database/sql.Stmt).Close",
+  # Deferred after Commit, where it returns sql.ErrTxDone.
+  "(*database/sql.Tx).Rollback",
+  "golang.org/x/sys/unix.Close",
+  "golang.org/x/sys/windows.CloseHandle",
+  "(golang.org/x/sys/windows/registry.Key).Close",
+  # Cleanup of temporary files and directories.
+  "os.Remove",
+  "os.RemoveAll",
+  # Win32 calls through LazyProc.Call: the returned error is GetLastError, set whether
+  # or not the call failed; callers that care read the return value.
+  "(*golang.org/x/sys/windows.LazyProc).Call",
+]
+
+[linters.settings.exhaustive]
+default-signifies-exhaustive = false
+# Open code sets from other modules, not closed enums: a switch handles the codes it
+# cares about.
+ignore-types = '^(github\.com/coder/websocket\.StatusCode|golang\.org/x/sys/windows/svc\.Cmd|encoding/json/jsontext\.Kind)$'
+
+[linters.settings.staticcheck]
+# staticcheck's own defaults, as the standalone staticcheck run had them. The QF
+# quick-fix refactorings (De Morgan, tagged switch, ...) are editor suggestions, not
+# findings.
+checks = ["all", "-ST1000", "-ST1003", "-ST1016", "-ST1020", "-ST1021", "-ST1022", "-ST1023", "-QF*"]
+
+# coder/websocket: "You never need to close resp.Body yourself."
+[[linters.exclusions.rules]]
+linters = ["bodyclose"]
+source = 'websocket\.Dial\('
+
+# Tests: the request helpers (doReq, call) close the body themselves, and recorder
+# results hold no connection.
+[[linters.exclusions.rules]]
+path = '_test\.go$'
+linters = ["bodyclose"]
+
+# Tests: deferred Close of stores, sessions and servers torn down with the test.
+[[linters.exclusions.rules]]
+path = '_test\.go$'
+linters = ["errcheck"]
+text = '\.Close` is not checked'
+
+[issues]
+max-issues-per-linter = 0
+max-same-issues = 0

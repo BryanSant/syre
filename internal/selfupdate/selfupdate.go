@@ -151,6 +151,7 @@ func (r Restarter) Prepare() (exit bool, err error) {
 			return false, fmt.Errorf("restart on the new binary: %w", err)
 		}
 		return false, nil // tests only: a real exec does not return
+	case PlanHelperService, PlanHelperSpawn: // the restart-after helper, below
 	}
 	args := []string{"restart-after", "--pid", strconv.Itoa(os.Getpid()), "--run-home", r.Home}
 	args = append(args, r.Watch.args()...)

@@ -806,8 +806,6 @@ func (s *codexSession) ensureProc(ctx context.Context) error {
 			kind = k
 		}
 		cerr := &protocol.AgentChatError{Kind: kind, Message: "codex " + method + " failed: " + ccRedact(err.Error(), s.acct.Env)}
-		if kind == protocol.ErrKindAuth {
-		}
 		return fail(cerr)
 	}
 	var tr struct {
@@ -913,8 +911,6 @@ func (s *codexSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) e
 			kind = protocol.ErrKindProtocol
 		}
 		cerr := &protocol.AgentChatError{Kind: kind, Message: "codex turn/start failed: " + ccRedact(err.Error(), s.acct.Env), Retryable: retry}
-		if kind == protocol.ErrKindAuth {
-		}
 		s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: p.TurnID, Error: cerr})
 		return err
 	}
@@ -1202,8 +1198,6 @@ func (s *codexSession) handleExit(gen, code int, stderr string) {
 	cerr := &protocol.AgentChatError{Kind: kind, Message: fmt.Sprintf("codex exited with code %d", code), ExitCode: &code, Stderr: tail, Retryable: retry}
 	if kind == protocol.ErrKindOther {
 		cerr.Kind = protocol.ErrKindExit
-	}
-	if cerr.Kind == protocol.ErrKindAuth {
 	}
 	s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: t.id, Error: cerr})
 }

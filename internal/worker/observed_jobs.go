@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -554,7 +555,7 @@ func readTail(path string, size, limit int64) ([]byte, error) {
 	from := max(size-limit, 0)
 	b := make([]byte, size-from)
 	n, err := f.ReadAt(b, from)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
 	b = b[:n]

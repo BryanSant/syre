@@ -312,10 +312,10 @@ func (c *Scripted) failure(ctx context.Context, s Situation) (Outcome, error) {
 		return Outcome{Summary: "asked the user: " + ans, Actions: []string{"ask_user"}}, nil
 	case RespNothing:
 		return Outcome{Summary: "Syre handles " + failed.FailureCategory + " itself"}, nil
-	default:
-		_ = c.inspect(ctx, "digest", s.Target, nil)
-		return Outcome{Summary: "the work itself failed (" + failed.FailureCategory + "): a new machine won't help", Actions: []string{"investigate"}}, nil
+	case RespInvestigate:
 	}
+	_ = c.inspect(ctx, "digest", s.Target, nil)
+	return Outcome{Summary: "the work itself failed (" + failed.FailureCategory + "): a new machine won't help", Actions: []string{"investigate"}}, nil
 }
 
 // fits says whether m could fix a failure of category that happened on from.

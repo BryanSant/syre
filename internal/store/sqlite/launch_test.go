@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -52,7 +53,7 @@ func TestEnsureWorkerPreCreatesAndHelloKeepsLaunch(t *testing.T) {
 	if got.Name != "box" || got.Status != "online" || got.Launch != store.LaunchLocal || got.SSHTarget != "" || got.SID != w.SID {
 		t.Fatalf("re-ensure = %+v", got)
 	}
-	if err := st.SetWorkerLaunchState(ctx, "missing", "", "", time.Time{}); err != store.ErrNotFound {
+	if err := st.SetWorkerLaunchState(ctx, "missing", "", "", time.Time{}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown worker: %v", err)
 	}
 }

@@ -192,11 +192,11 @@ func RevertToDecisionCheckpoint(ctx context.Context, dir, ref string) error {
 func checkCheckpointNotMerged(ctx context.Context, dir, baseHeadSHA string) error {
 	curHead, err := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD")
 	if err != nil || curHead == "" || curHead == baseHeadSHA {
-		return nil
+		return nil //nolint:nilerr // no HEAD: nothing can be merged
 	}
 	curBranch, err := runGit(ctx, dir, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil || curBranch == "" || curBranch == "HEAD" {
-		return nil
+		return nil //nolint:nilerr // detached or unreadable HEAD: no branch to check
 	}
 	defBranch := detectDefaultBranchName(ctx, dir)
 	if defBranch == "" || defBranch == curBranch {
@@ -237,7 +237,10 @@ func ReapDecisionCheckpoints(ctx context.Context, dir string) error {
 		return nil
 	}
 	out, err := runGit(ctx, dir, "for-each-ref", "--format=%(refname)", DecisionCheckpointRefPrefix)
-	if err != nil || strings.TrimSpace(out) == "" {
+	if err != nil {
+		return fmt.Errorf("list decision checkpoints: %w", err)
+	}
+	if strings.TrimSpace(out) == "" {
 		return nil
 	}
 	var firstErr error

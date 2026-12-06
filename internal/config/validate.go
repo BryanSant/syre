@@ -137,7 +137,7 @@ func (w WorkerConfig) Validate() error {
 func validateListenAddr(addr string) error {
 	_, port, err := net.SplitHostPort(addr)
 	if err != nil {
-		return fmt.Errorf("listen_addr %q is invalid: %v", addr, err)
+		return fmt.Errorf("listen_addr %q is invalid: %w", addr, err)
 	}
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 0 || n > 65535 {
@@ -149,7 +149,7 @@ func validateListenAddr(addr string) error {
 func validateURL(field, raw string, schemes ...string) error {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
-		return fmt.Errorf("%s %q is not a valid URL: %v", field, raw, err)
+		return fmt.Errorf("%s %q is not a valid URL: %w", field, raw, err)
 	}
 	ok := false
 	for _, s := range schemes {
@@ -181,7 +181,7 @@ func validateOriginPattern(o string) error {
 		pattern = u.Scheme + "://" + u.Host
 	}
 	if _, err := path.Match(pattern, ""); err != nil {
-		return fmt.Errorf("allowed_origins entry %q is not a valid pattern: %v", o, err)
+		return fmt.Errorf("allowed_origins entry %q is not a valid pattern: %w", o, err)
 	}
 	return nil
 }

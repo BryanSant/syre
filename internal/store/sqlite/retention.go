@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -168,7 +169,7 @@ func (s *SQLiteStore) compactChats(ctx context.Context, now, cutoff time.Time, l
 		var u sql.NullInt64
 		if err := tx.QueryRowContext(ctx, `
 			SELECT seq FROM chat_events WHERE chat_id = ? AND seq > ? AND created_at >= ? ORDER BY seq LIMIT 1
-		`, c.id, c.lo, cut).Scan(&u); err != nil && err != sql.ErrNoRows {
+		`, c.id, c.lo, cut).Scan(&u); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return res, err
 		}
 		if u.Valid {

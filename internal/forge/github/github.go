@@ -491,12 +491,13 @@ func (c *Client) enableAutoMerge(ctx context.Context, nodeID string, method forg
 	if nodeID == "" {
 		return errors.New("github: PR node_id is missing; cannot enable auto-merge")
 	}
-	gqlMethod := "SQUASH"
+	gqlMethod := "SQUASH" // also for an unset method
 	switch method {
 	case forge.Merge:
 		gqlMethod = "MERGE"
 	case forge.Rebase:
 		gqlMethod = "REBASE"
+	case forge.Squash:
 	}
 	vars := map[string]any{
 		"id":     nodeID,

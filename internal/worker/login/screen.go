@@ -72,11 +72,10 @@ func (s *Screen) Read(p []byte) (int, error) {
 
 // Close closes the underlying VT emulator's input pipe to unblock any pending Read
 // without racing on Emulator's unguarded closed flag.
-func (s *Screen) Close() error {
+func (s *Screen) Close() {
 	if c, ok := s.emu.InputPipe().(io.Closer); ok {
-		return c.Close()
+		c.Close()
 	}
-	return nil
 }
 
 // Resize updates the VT emulator dimensions.

@@ -19,7 +19,6 @@ const containerListTimeout = 2 * time.Second
 type cliContainerDriver struct {
 	kind   Kind
 	bin    string
-	isMac  bool
 	lookFn func(string) (string, error)
 }
 
@@ -29,10 +28,6 @@ func newDockerDriver() *cliContainerDriver {
 
 func newPodmanDriver() *cliContainerDriver {
 	return &cliContainerDriver{kind: KindPodman, bin: "podman", lookFn: exec.LookPath}
-}
-
-func newAppleContainerDriver() *cliContainerDriver {
-	return &cliContainerDriver{kind: KindAppleContainer, bin: "container", isMac: true, lookFn: exec.LookPath}
 }
 
 func (d *cliContainerDriver) Kind() Kind { return d.kind }
@@ -58,10 +53,9 @@ func (d *cliContainerDriver) List(ctx context.Context) ([]DiscoveredGuest, error
 	lctx, cancel := context.WithTimeout(ctx, containerListTimeout)
 	defer cancel()
 	var args []string
-	switch d.kind {
-	case KindAppleContainer:
+	if d.kind == KindAppleContainer {
 		args = []string{"ls", "--all", "--format", "json"}
-	default:
+	} else {
 		args = []string{"ps", "-a", "--format", "json"}
 	}
 	out, err := executil.Probe(lctx, containerListTimeout, bin, args...)
@@ -73,9 +67,10 @@ func (d *cliContainerDriver) List(ctx context.Context) ([]DiscoveredGuest, error
 		return parseAppleContainerList(out)
 	case KindPodman:
 		return parsePodmanPS(out)
-	default:
-		return parseDockerPS(out)
+	case KindDocker: // docker ps, below
+	case KindWSL, KindLima, KindOrbStack, KindPodmanMachine: // not CLI container drivers
 	}
+	return parseDockerPS(out)
 }
 
 func (d *cliContainerDriver) execBaseArgs(target, user string) []string {

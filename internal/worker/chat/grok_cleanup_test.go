@@ -20,8 +20,12 @@ func TestGrokRemoveHostSessionFiles(t *testing.T) {
 			}
 			return
 		}
-		os.MkdirAll(filepath.Dir(p), 0o700)
-		os.WriteFile(p, []byte("x"), 0o600)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	tr := filepath.Join(host, "projects", "private-var-tmp-x", "agent-transcripts", id)
 	for _, i := range []string{id, child, other} {

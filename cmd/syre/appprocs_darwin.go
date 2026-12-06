@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -56,7 +57,7 @@ func execPath(pid int) string {
 // tray helper quits it through NSRunningApplication, which a process without AppKit
 // cannot use, and an Apple Event would need the user's permission to control it.
 func quitAppProcess(_ string, p setup.Proc) error {
-	if err := syscall.Kill(p.PID, syscall.SIGTERM); err != nil && err != syscall.ESRCH {
+	if err := syscall.Kill(p.PID, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
 		return err
 	}
 	return nil

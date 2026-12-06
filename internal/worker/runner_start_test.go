@@ -184,7 +184,8 @@ func TestRunnerCancelDuringSlowSetup(t *testing.T) {
 		t.Fatalf("cancel during setup: %v", err)
 	}
 	select {
-	case <-errCh:
+	case err := <-errCh:
+		_ = err // aborted: how it reports the cancel is not under test
 	case <-time.After(5 * time.Second):
 		t.Fatal("start did not abort after cancel")
 	}

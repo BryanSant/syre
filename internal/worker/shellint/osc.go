@@ -152,6 +152,7 @@ func (p *Parser) Flush() []byte {
 		}
 	case stOSCSkipE:
 		out = []byte{0x1b}
+	case stGround, stOSCSkip:
 	}
 	p.st, p.held, p.strip, p.payload = stGround, false, false, p.payload[:0]
 	return out
@@ -272,6 +273,7 @@ func parseMark(payload []byte, syre bool) (Mark, bool) {
 			}
 		}
 		return m, true
+	case MarkCommandLine, MarkCwd: // OSC 633 only
 	}
 	return Mark{}, false
 }

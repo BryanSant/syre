@@ -509,11 +509,11 @@ func cgroupPIDs(dir string) []int {
 	var out []int
 	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
-			return nil
+			return nil //nolint:nilerr // an unreadable cgroup is skipped
 		}
 		raw, err := os.ReadFile(filepath.Join(path, "cgroup.procs"))
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // the cgroup went away
 		}
 		for f := range strings.FieldsSeq(string(raw)) {
 			if pid, err := strconv.Atoi(f); err == nil && pid > 0 {

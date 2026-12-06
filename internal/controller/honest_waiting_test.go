@@ -228,7 +228,7 @@ func TestHonestWaitingPermissionAndProseQuestions(t *testing.T) {
 	// lock waits until the hub has applied it.
 	rt := cs.h.chatRT(chatProse.ID)
 	rt.mu.Lock()
-	//lint:ignore SA2001 the lock is taken only as a barrier: acquiring it waits for the hub
+	//nolint:staticcheck // SA2001: the lock is taken only as a barrier: acquiring it waits for the hub
 	rt.mu.Unlock()
 	cs.h.failInterruptedChats(ctx, &workerConn{id: "worker-honest-2", activeTasks: map[string]bool{}})
 	if s := mustSession(t, cs.st, chatProse.ID); s.Status != protocol.ChatStatusAwaitingDecision || s.LastErrorJSON != "" {
