@@ -1,7 +1,8 @@
 # Software factory: build, ship and operate (design)
 
 Status: groundwork (F0), pipelines (F1: the pipeline file, the issue gate from it,
-pipeline runs at a commit) and blobs and artifacts (F2) built; the rest is design. Syre already plans and builds: the
+pipeline runs at a commit) and blobs and artifacts (F2) built, as domains behind their own
+contracts (F2.5, [modules.md](modules.md)); the rest is design. Syre already plans and builds: the
 Orchestrator splits work into issues, Autopilot runs them, the verify gate and Review
 check them, delivery merges them. This document covers what comes after the merge: a
 pipeline run on the commit, its artifacts, a deploy, checks on the running service, and an
@@ -15,6 +16,12 @@ rollback) -> checks -> incident -> bug issue -> (back to the start)
 The first slice runs that whole loop on a workstation plus one cheap Linux VPS with
 builtins only. Git hosting, an OCI registry, host provisioning and third-party adapters
 come after it.
+
+Factory code is built in per-domain packages (pipeline, blob, and from F3 on release and
+deploy, check and incident, ...), each with its own Service, store, schema file, REST
+handler and syred side, joined by events and a few small interfaces in one composition
+root, so that Syre Cloud can later run a domain as a service of its own. How, and the
+checklist for a new domain: [modules.md](modules.md).
 
 ## Decisions
 
@@ -104,7 +111,7 @@ containerfile = "Containerfile"
   pipeline's gate steps, because it lets the Orchestrator narrow a check to the issue.
   With neither a pipeline nor a `verify_cmd` there is no gate.
 
-**Parsing** (`internal/pipeline`, `Parse`). Unknown keys are refused, so a misspelt key
+**Parsing** (`internal/pipeline/spec`, `Parse`). Unknown keys are refused, so a misspelt key
 cannot silently drop a check, and every problem is reported at once: a step without a
 name or with a duplicate one, an empty `run`, `needs` naming an unknown step or the step
 itself, a gate step that needs a release step, a cycle (named `a -> b -> a`), an
@@ -143,12 +150,16 @@ and `repo: .syre/pipeline.toml` for repos that carry their own.
 ## Pipeline runs
 
 A **pipeline run** is one run of every step of a repo's pipeline (gate and release steps)
-at one commit, on one machine (`internal/controller/pipeline_runs.go` on the hub,
-`internal/worker/daemon_pipeline.go` and `internal/worker/pipeline/commit.go` on syred).
+at one commit, on one machine. It is the pipeline domain's ([modules.md](modules.md)):
+`internal/pipeline` (the Service: queue, placement through `fleet.Dispatcher`, step
+reports and results, retention), `pipelinesql` (its tables, in its own schema file),
+`pipelinehttp` (REST) on the hub; `internal/worker/pipeline` (`Module` and `RunAtCommit`)
+on syred. The controller keeps only `inspect kind=pipeline` and the pulse text.
 
 **What starts one.**
 
-- The delivery event: a merge into the repo's **default branch** (the repo's
+- The delivery event (`events.MergeLanded`, to which the pipeline domain subscribes): a
+  merge into the repo's **default branch** (the repo's
   `default_branch`, else the one delivery resolved). That is a direct merge
   (`deliverDirect`, at the merge commit it reports), a PR/MR Syre merged (`deliverPRMerge`,
   at the forge's merge commit), or a PR/MR the delivery poll sees merged (`pollOnePR`, and
@@ -163,10 +174,11 @@ at one commit, on one machine (`internal/controller/pipeline_runs.go` on the hub
   re-running is REST only. The Orchestrator reads runs with `inspect kind=pipeline`.
 
 A second run of a repo at a commit that is still queued or running is not created; the live
-one is returned.
+one is returned. A merge event delivered twice queues one run (the run is keyed by the
+event).
 
 **Placement.** A run is automatic work of class `pipeline`, placed by the scheduler pass
-(`schedulePipelineRuns`, after queued tasks and before new issue runs) through the
+(the domain's `fleet.Queue`, after queued tasks and before new issue runs) through the
 placement gate like an issue run: holds, the machine policy (a `serving` machine, or one
 whose `allowed_work` leaves out `pipeline`, never gets one), explicit caps and admission.
 The machine must meet the pipeline's `requires`: **the union over its steps** (M1: one
@@ -226,7 +238,7 @@ work), then:
 
 Step reports and results are spooled ([spool.md](spool.md)), applied once each, and the
 applied seq is stored at once, so a run that ends while the hub sleeps is recorded when it
-wakes. `worker.hello` lists the runs syred still runs (`active_pipeline_runs`); once the
+wakes. `worker.hello` lists the runs syred still runs (`active.pipeline`); once the
 machine's replay is in, a run the hub placed there that is neither listed nor ended is
 ended in `error` (syred restarted). A report for a run that is not running on that machine
 (ended, canceled while it was offline, placed elsewhere) is ignored.
@@ -238,9 +250,12 @@ says nothing about the code: no commit, a bad pipeline, a lost machine, a memory
 
 **Tables** (hub SQLite): `pipeline_runs` (id, sid `pl…`, project, repo, ref, sha,
 `triggered_by` merge or manual, the delivered task, machine, state, error, `requires_json`,
-refusals, `digest_json`, created, started, finished, updated) and `pipeline_steps` (run,
-index, name, command, release, state, exit, duration, started, finished, output tail).
-Deleting a repo or project deletes its runs.
+refusals, `digest_json`, `trigger_key` (what makes queuing idempotent), created, started,
+finished, updated) and `pipeline_steps` (run, index, name, command, release, state, exit,
+duration, started, finished, output tail), in the domain's own schema file
+(`internal/pipeline/pipelinesql/schema.sql`): projects, repos and machines are named by id,
+never joined. Deleting a repo or project deletes its runs (the domain subscribes to
+`events.RepoDeleted` and `events.ProjectDeleted`).
 
 **Surfaces.**
 
@@ -260,8 +275,9 @@ Deleting a repo or project deletes its runs.
   failed, a passed run's artifacts with download links, Run pipeline at a ref or commit,
   and Cancel. Live from `fleet.update` kind `pipeline_run`.
 
-**After a run.** `onPipelineRunFinished` runs once when a run ends, after a passed run's
-artifacts are recorded; later phases hook there: F3 builds a release when every bound
+**After a run.** A run's end publishes `pipeline.RunFinished` (state, failing step,
+whether it ran the default branch, a passed run's artifacts) in the transaction that ends
+it. The pulse trigger is a subscriber; F3 subscribes to build a release when every bound
 repo's latest run on its default branch passed.
 
 **Retention.** Each repo keeps its last N passed runs (Settings → Storage, 10 by default)
@@ -275,7 +291,8 @@ After a passing run at a commit they are kept in the hub's **blob store** and re
 the run's **artifacts**, so a later deploy (F3) takes a release's binaries from the hub
 by digest, whichever machine built them.
 
-**The blob store** (`internal/blob`). Content-addressed bytes: a blob is named by its
+**The blob store** (`internal/blob`, the blob domain: the store, the link uploads, the
+REST handler `blobhttp`, the sweep; syred's side is `internal/worker/blob`). Content-addressed bytes: a blob is named by its
 SHA-256 digest, `sha256:<64 lower-case hex>`. `blob.Store` is an interface (put, get,
 stat, delete, walk) because an S3-compatible backend is planned (F8); the OCI registry
 (F6) serves its layers and manifests from the same store, so the store knows nothing
@@ -326,15 +343,16 @@ in `error`. syred sends the passed `pipeline.result`, listing each artifact's st
 repo path, digest and size, only after the hub confirmed every upload.
 
 **Recorded with the run's end.** The hub checks every listed blob is in the store and
-records the artifacts in the same transaction that ends the run passed
-(`store.FinishPipelineRun` with `PipelineRunEnd.Artifacts`), so a passed run is never
+records the artifacts in the same transaction that ends the run passed (the pipeline
+store's `FinishRun` with `RunEnd.Artifacts`; artifact rows are the pipeline domain's), so a
+passed run is never
 seen without its artifacts; a result naming a blob the store lacks ends the run in
 `error` ("run the pipeline again"). Table `artifacts`: id, run, project, repo, commit,
 step, name, path, digest, size, created; unique (run, name); deleted with their run, repo
 or project.
 
-**Finding one.** `store.FindArtifact(repo, commit, name)` returns the artifact of that
-name of the newest run of the repo at the commit that has one; `ListArtifacts` filters by
+**Finding one.** `pipeline.Service.FindArtifact(repo, commit, name)` returns the artifact
+of that name of the newest run of the repo at the commit that has one; `Artifacts` filters by
 run, repo, commit, name or digest. F3 builds a release from a repo's latest passed run on
 its default branch and pins each service's artifact digest.
 
@@ -353,11 +371,12 @@ its default branch and pins each service's artifact digest.
 
 **Retention** ([retention.md](retention.md)). Each repo keeps the artifacts of its last N
 passed runs (`retention_artifact_runs`, 10) and any artifact whose blob something else
-still needs: a hub component registers a `BlobRefs` provider (`Hub.AddBlobRefs`; F3's
-live releases), whose digests are kept with the artifacts that name them. Other artifact
-rows go. Then blobs that no artifact row and no provider names are deleted once they are
-a day old and were not just confirmed to a machine (an upload whose result has not
-arrived yet). A provider that fails stops the pass from deleting any artifact or blob.
+still needs: a domain adds a `blob.Referrer` to the composition root's `Pins` (F3's live
+releases), whose digests are kept with the artifacts that name them. Other artifact rows
+go. Then the blob domain's sweep deletes blobs no Referrer names (the pipeline domain names
+its artifacts' blobs; Pins name the rest) once they are a day old and were not just
+confirmed to a machine (an upload whose result has not arrived yet). A Referrer that fails
+stops the pass from deleting any artifact or blob.
 Settings → Storage shows the blob store's size.
 
 ## The deploy file

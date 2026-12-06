@@ -1,0 +1,312 @@
+# Factory modules: domains behind contracts (design)
+
+Status: built (F2.5). The pipeline and blob domains follow it; every later factory
+phase (release and deploy, check and incident, git host, registry, runbooks, alerts)
+starts from it. Linked from [factory.md](factory.md).
+
+The open-source product ships as two binaries, `syre` (the hub) and `syred` (the machine
+daemon), and stays that way. Syre Cloud may later run the same features as separate
+services: an issue tracker, a git host, an OCI registry, a fleet manager, pipelines,
+deploys, incidents. Factory code is written so that such a split is a wiring change, not
+a rewrite:
+
+- each **domain** is a package tree with one contract (its `Service`), its own store and
+  tables, its own REST handler and its own syred side;
+- domains meet only through **small interfaces the consumer declares**, **typed events**
+  delivered from a durable outbox, and **`fleet.Dispatcher`** for running work on
+  machines;
+- one **composition root** in the hub builds them and adapts the legacy core (projects,
+  repos, issues, chats, the fleet) to the interfaces they declare.
+
+Today every seam is an in-process call. In Cloud a seam becomes a typed client of the
+same contract; nothing else in the domain changes.
+
+## A domain's packages
+
+A domain `D` (by example, `pipeline`) owns:
+
+| Package | What | Example |
+|---|---|---|
+| `internal/D` | Types, the `Service`, the `Store` interface it needs, the events it emits, the interfaces it needs from others, its event subscribers | `internal/pipeline` (`service.go`, `store.go`, `dispatch.go`, `subscribers.go`, `retention.go`, `view.go`) |
+| `internal/D/Dsql` | The SQLite `Store`, its schema file | `internal/pipeline/pipelinesql` (`schema.sql`) |
+| `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp` |
+| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` |
+| `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go` |
+| `web/src/app/features/D` | Models, API service, store, components | `features/pipeline` |
+
+A file format the domain reads on both sides goes in its own package so syred does not
+link the hub's code: `internal/pipeline/spec` is the pipeline file's parser.
+
+`internal/D` must not import `internal/controller`, `internal/store`,
+`internal/store/sqlite`, `internal/worker` or another domain's internals (its exported
+contract is fine: the pipeline domain uses `blob.Digest` and `blob.Referrer`). Its logic
+is tested against fakes with no hub running (`internal/pipeline/service_test.go`: a fake
+Dispatcher and fake Repos over the domain's own SQLite store).
+`TestDomainsDoNotDependOnTheHub` (`internal/controller/compose_test.go`) checks the
+dependencies of every domain package; a new domain adds its packages to its list.
+
+## The Service
+
+`Service` is the domain's contract: exported methods taking a `context.Context`, plain
+data in and out, typed errors (`pipeline.ErrNotFound`, `pipeline.ErrInvalid`; wrapped with
+what was wrong). Everything outside the domain calls these methods only: its REST handler,
+the controller's MCP tools, `inspect` kinds and pulse text, other domains through their own
+interfaces. There is no domain logic in an MCP handler: `inspect kind=pipeline`
+(`internal/controller/pipeline_surface.go`) formats what `Service.Get`, `List` and `View`
+return.
+
+`New(Deps)` builds a Service from what it needs, each a field: its store, the interfaces
+it declares, the Dispatcher, the bus, a logger. A domain attaches itself to the
+Dispatcher in `New` (its queue, its message handlers, its machine watchers).
+
+## Stores and schema files
+
+A domain's `Store` interface is declared in `internal/D`, small, with no method of another
+domain. Its SQLite implementation shares the hub's database (`SQLiteStore.DB()`: one
+connection, so transactions stay short) and keeps its tables in its **own schema file**,
+embedded in the `Dsql` package and registered from an init func:
+
+```go
+//go:embed schema.sql
+var schema string
+
+func init() {
+	sqlite.RegisterSchema(sqlite.Schema{File: "pipeline.sql", SQL: schema, Storage: []sqlite.StorageKind{{
+		Kind: "pipeline_runs", Label: "Pipeline runs", RowBytes: 600,
+		Tables: []string{"pipeline_runs", "pipeline_steps", "artifacts"}}}})
+}
+```
+
+Every database is created with the base schema and every registered file and recorded in
+`schema_migrations` with their checksums; a database that records another set or another
+checksum is refused, exactly as for the base schema. `sqlite.SchemaChecksum` covers them
+all, so a self-update that changes a domain's tables is a schema change. Schema files are
+edited in place: there are no migrations. `Storage` puts the tables on their own line of
+Settings → Storage.
+
+**No SQL joins and no foreign keys to another domain's tables.** Other domains' rows
+(projects, repos, machines, tasks) are named by id only. What a cascade used to do is an
+event: deleting a repo publishes `events.RepoDeleted` and the pipeline domain deletes that
+repo's runs. Foreign keys inside a domain are fine (`pipeline_steps` → `pipeline_runs`).
+
+A domain's sids (`pl…` for pipeline runs) are minted and resolved by its own store
+(`ids.New` against its table); the base store's `ResolveID` knows only the base schema's
+kinds.
+
+## One http.Handler per domain
+
+`Dhttp.New(svc)` returns an `http.Handler` that also lists its routes and who may call
+each (`hubapi.Module`, `hubapi.Route{Pattern, Access}`; `Access` is a person, a machine
+credential, or either). The hub mounts every route behind the authentication it names
+(`(*Server).mountModules`), so the domain never sees sessions, devices or machine
+credentials. JSON in and out goes through `hubapi.WriteJSON`, `WriteError`, `DecodeJSON`;
+the handler maps the domain's errors to status codes. Path ids are resolved by the
+domain (an id or sid; a project's name through `Repos`).
+
+## Consumer-side interfaces
+
+A domain that needs something of another declares the smallest interface it can, in its
+own package, and the composition root satisfies it:
+
+| Interface | Declared by | Satisfied by |
+|---|---|---|
+| `pipeline.Repos` (repo, project, find by ref) | pipeline | `coreRepos`, the legacy core's projects and repos (`compose.go`) |
+| `pipeline.Blobs` (`Stat`) | pipeline | the blob store |
+| `pipeline.Updates` (browser `fleet.update`) | pipeline | `browserUpdates` |
+| `blob.UploadScope` (`AcceptsUpload(machine, run)`) | blob | `pipeline.Service` |
+| `blob.Referrer` (`ReferencedDigests`) | blob | `pipeline.Service` (artifact rows); `blob.Pins` (F3 adds releases) |
+
+Interfaces at a service boundary are the contract, and a test's fake is their second
+implementation; the rule against single-implementation interfaces is about third-party
+drivers and adapters. Store errors of the legacy core reach a domain as its own errors
+(`pipelineErr` keeps the message and makes it match `pipeline.ErrNotFound`).
+
+## Events
+
+Cross-domain reactions go through typed events on the hub's bus (`internal/events`),
+never through a call into the reacting domain or a read of another domain's tables.
+
+```go
+// An event: a struct with a stable type name, stored as JSON.
+type RunFinished struct{ RunID, RepoID, State string; Artifacts []ArtifactFile; ... }
+func (RunFinished) EventType() string { return "pipeline.run_finished" }
+
+// Publish from code that is not in a store transaction.
+bus.Publish(ctx, events.MergeLanded{RepoID: id, Branch: "main", SHA: sha})
+
+// Publish in the transaction of the change: an event exists if and only if it committed.
+func (s *Store) FinishRun(ctx context.Context, end pipeline.RunEnd, evs ...events.Event) (bool, error) {
+	// ... update the run, insert its artifacts, then:
+	if err := s.outbox.AppendTx(ctx, tx, evs...); err != nil { return false, err }
+	return true, tx.Commit()
+}
+// ... and kick the bus after the commit: bus.Kick().
+
+// Subscribe a named handler (in the composition root).
+events.On(bus, "pipeline.run-merged-commit", pipes.OnMergeLanded)
+```
+
+**Delivery.** Events go to the `event_outbox` table (`internal/events/eventsql`, its own
+schema file) and the bus delivers each to every subscriber of its type, in process, one
+event at a time. A handler that returns an error (or panics) is retried alone, with
+backoff from 1 s doubling to 10 minutes; subscribers that handled the event are not called
+again. After 50 failed attempts the bus gives up on the event and logs it. Delivered events
+are kept a week, given-up ones a month.
+
+**At least once: handlers are idempotent.** The hub can stop after a handler ran and
+before the outbox recorded it, so a handler may see an event twice, and after a retry
+events may arrive out of order. Key what a handler creates by the event (`events.Meta.ID`:
+`OnMergeLanded` queues the run with `Key: "merge:<id>"`, a unique column), make it a no-op
+when its effect is there already (`OnRepoDeleted` deletes what is left), or say in a
+comment why a repeat is harmless (the pulse subscriber: a trigger shown twice). A handler
+returns an error only for what a retry can fix (the database was busy); a request that
+can never succeed (a repo deleted since) is logged and dropped.
+
+Subscriber names are stable (the outbox records which names handled an event), unique,
+and say who reacts to what: `<domain>.<what it does>`. Subscribe everything before the
+bus runs.
+
+Events of today:
+
+| Event | Published by | Subscribers |
+|---|---|---|
+| `events.MergeLanded` | delivery (direct merge, PR merged or seen merged) | pipeline: queue a run on the default branch |
+| `events.RepoDeleted`, `events.ProjectDeleted` | the work API | pipeline: delete the runs |
+| `pipeline.RunFinished` | pipeline, with the run's end | controller: the `pipeline_failed` pulse trigger; F3: build a release |
+
+The legacy core's events live in `internal/events` (`core.go`) until that core is a
+domain of its own. A domain's events live in its package.
+
+## fleet.Dispatcher
+
+`internal/fleet` is the seam a domain uses to run work on machines. It never sees the
+hub's WebSocket links, spool or placement code:
+
+```go
+type Dispatcher interface {
+	AddQueue(q Queue)                // placed in every scheduler pass
+	Kick()                           // ask for a pass soon
+	Send(machine, msgType string, payload any) error              // current link, no wait
+	Reply(ctx context.Context, to Link, msgType string, payload any) error // that link, waits
+	Handle(msgType string, h Handler)       // machines' messages by type
+	HandleFrame(kind byte, h FrameHandler)  // binary frames by first byte
+	Watch(kind string, w Watcher)           // Linked / Current / Unlinked
+	Machine(ctx context.Context, id string) (Machine, bool)
+}
+
+type Queue interface {
+	Schedule(ctx context.Context, p Placer)       // place what it can
+	Running(ctx context.Context) ([]Slot, error)  // each holds a slot on its machine
+}
+
+type Placer interface {
+	Place(ctx context.Context, ask Ask, start func(Placement) bool) bool
+}
+```
+
+- **Placing.** In every scheduler pass, after queued tasks and before new issue runs, the
+  hub calls each queue's `Schedule`. For each piece of queued work the domain builds an
+  `Ask`: its work class (`protocol.Work*`, which the machine policy and admission judge),
+  its `Requires` (`fleet.Requires`: machine, os, arch, gpu, min RAM, tools), whether it
+  needs a container, what holds match, its project/repo/ref (placement rules), and the repo
+  it reads (machines with a checkout are preferred; a repo without a remote runs only on
+  those). `Place` runs the placement gate and scorer; when a machine takes it, `start`
+  claims the work in the domain's store and `Send`s it, and only when that succeeds is the
+  placement booked (log, slot, launch reserve). Work no machine can take is noted as
+  waiting and the scheduler runs again when a gate opens.
+- **Slots.** `Running` lists the domain's work running on machines; each holds one of its
+  machine's slots like an issue run.
+- **Replies.** `Handle(type, h)` routes a machine's messages to the domain. Spooled
+  messages are applied at most once, in order, and the spool's applied seq advances at
+  once for a domain's message types. `HandleFrame` does the same for binary frames.
+- **Machines.** `Watch(kind, w)`: `Linked` with the work of `kind` the machine's
+  `worker.hello` lists as still running (`WorkerHelloPayload.Active[kind]`), `Current` once
+  everything it spooled before that link is applied (what it neither runs nor reported is
+  lost: the pipeline domain ends such runs in `error`), `Unlinked` when the link ends (the
+  blob domain aborts that link's uploads). A `Link` is a machine and a connection number,
+  so per-link state ends with its link.
+
+The hub's implementation is `fleetDispatcher` (`internal/controller/fleet_dispatch.go`)
+over its links, spool, placement gate and slot count.
+
+## The syred handler registry
+
+On syred, a domain's side registers with the daemon's `hublink.Registry`
+(`internal/worker/hublink`) instead of growing the daemon's message switch:
+
+```go
+func NewModule(r *hublink.Registry, host Host, logger *slog.Logger) *Module {
+	m := &Module{host: host, logger: logger}
+	r.Handle(protocol.MsgPipelineRun, m.onRun)          // hub messages by type
+	r.Handle(protocol.MsgPipelineCancel, m.onCancel)
+	r.Spool(protocol.MsgPipelineStep, spool.ClassTaskEvent)    // outgoing, spooled
+	r.Spool(protocol.MsgPipelineResult, spool.ClassFinalStatus)
+	r.ReportActive(ActiveKind, m.runs.ids)              // worker.hello's active work
+	return m
+}
+```
+
+`OnLink(fn)` gives a domain that streams frames of its own each hub link
+(`hublink.Link`: push a message or frame, done when it ends); the blob uploader uses it.
+Handlers must not block: long work goes in a goroutine bounded by the context they get.
+What the module needs of the daemon it declares as a small `Host` (send, admission,
+the workdir root, this machine's facts, uploads), which the daemon adapts
+(`internal/worker/daemon_modules.go`, the one place a domain's syred side is attached).
+
+## The composition root
+
+`internal/controller/compose.go` is the one place the hub builds and wires the domains:
+
+1. the event bus over its outbox in the hub's database;
+2. the blob store from configuration, and `blob.Pins` (Referrers other domains add);
+3. each domain's store and `Service` (`pipeline.New`, `blob.New`), with the Dispatcher
+   and the adapters of the legacy core;
+4. every event subscription, by name;
+5. the domains' retention steps (run after the base schema's in each compaction pass; a
+   step whose Referrers fail is skipped that pass);
+6. the domains' REST handlers, mounted with `mountModules`.
+
+`NewServer` composes from configuration; the test hub composes with no blob store. The
+controller keeps `h.mods` (bus, services, pins) for the surfaces that are its own: MCP,
+`inspect`, pulse, Settings → Storage. Code outside the root reaches a domain through its
+`Service` only.
+
+## Deliberately not done
+
+- **No network layer.** No gRPC, no service discovery, no second binary. In-process calls
+  through interfaces are the seam; JSON on the existing link and spool is the wire.
+- **The legacy core is not extracted.** Projects, repos, issues, chats, tasks, delivery,
+  the fleet and the god `store.Store` stay in the controller and the base schema. They are
+  adapted to the factory's interfaces in the root; factory code never imports them. No new
+  method goes on `store.Store` for a factory domain.
+- **One database, one connection.** Domains share the hub's SQLite file and its single
+  connection; "own tables" means no joins and no foreign keys across domains, not a
+  separate database.
+- **Delivery order.** The bus delivers events one at a time per hub with no ordering
+  guarantee after a retry; no domain needs more yet.
+
+## Adding a domain (checklist)
+
+1. `internal/D`: types; `Service` and `New(Deps)`; the `Store` interface; typed errors;
+   the events it emits (`EventType() string`); the interfaces it needs from others,
+   declared here, small; its subscribers (idempotent, keyed by `Meta.ID` or by the facts).
+2. `internal/D/Dsql`: the store; `schema.sql` with no foreign keys or joins to other
+   domains' tables; `sqlite.RegisterSchema` in an init func (with its Storage line);
+   events appended with `eventsql.Outbox.AppendTx` in the transaction of the change; sids
+   minted against its own table.
+3. `internal/D/Dhttp`: the handler, its routes and their `hubapi.Access`; the domain's
+   errors mapped to status codes.
+4. Work on machines: a `fleet.Queue` (Schedule, Running) added in `New`; message
+   handlers with `Handle`; `Watch` with the hello kind it reports; protocol messages in
+   `internal/protocol/D.go`.
+5. `internal/worker/D`: register handlers, spooled messages and active work with the
+   `hublink.Registry`; declare a `Host`; attach it in `internal/worker/daemon_modules.go`.
+6. `compose.go`: build the store and Service, satisfy its interfaces (adapters of the
+   legacy core, other domains' Services), subscribe its handlers, add its retention step,
+   add its REST handler, add what it pins to `Pins` (F3: live releases).
+7. MCP, `inspect` and pulse text in the controller call the Service only.
+8. `web/src/app/features/D`: models, an API service on `ApiClientService.request`, a
+   store, components.
+9. Tests: the Service against fakes; the store with its schema; a controller e2e with
+   the fake machine; add the packages to `TestDomainsDoNotDependOnTheHub`.
+10. Docs: a section in [factory.md](factory.md) or a focused doc linked from it.
