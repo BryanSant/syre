@@ -85,11 +85,11 @@ func TestChatEventsPersistAndCoalesce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var kinds []string
+	var kinds []protocol.ChatEventKind
 	for _, e := range evs {
 		kinds = append(kinds, e.Kind)
 	}
-	want := []string{protocol.EventThoughtDelta, protocol.EventMessage, protocol.EventTurnEnd, protocol.EventMessage}
+	want := []protocol.ChatEventKind{protocol.EventThoughtDelta, protocol.EventMessage, protocol.EventTurnEnd, protocol.EventMessage}
 	if len(kinds) != len(want) {
 		t.Fatalf("kinds after coalesce = %v, want %v", kinds, want)
 	}

@@ -168,7 +168,8 @@ func (s *SQLiteStore) SearchChatEvents(ctx context.Context, chatID, query string
 	)
 	for rows.Next() {
 		var seq int64
-		var turnID, kind, raw string
+		var turnID, raw string
+		var kind protocol.ChatEventKind
 		if err := rows.Scan(&seq, &turnID, &kind, &raw); err != nil {
 			return res, err
 		}
@@ -224,6 +225,10 @@ func (s *SQLiteStore) SearchChatEvents(ctx context.Context, chatID, query string
 				}
 				matches = append(matches, store.ChatEventMatch{Seq: seq, Offset: pos, Kind: kind, TurnID: turnID})
 			}
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventThoughtDelta, protocol.EventPlan,
+			protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
+			protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob, protocol.EventError,
+			protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -321,7 +326,7 @@ func (s *SQLiteStore) CoalesceChatTurn(ctx context.Context, chatID, turnID strin
 
 // foldDeltas concatenates the text of a turn's deltaKind events into the first
 // one (rewritten as kind intoKind) and deletes the rest.
-func foldDeltas(ctx context.Context, tx *sql.Tx, chatID, turnID, deltaKind, intoKind string) error {
+func foldDeltas(ctx context.Context, tx *sql.Tx, chatID, turnID string, deltaKind, intoKind protocol.ChatEventKind) error {
 	rows, err := tx.QueryContext(ctx, `SELECT seq, json FROM chat_events
 		WHERE chat_id = ? AND turn_id = ? AND kind = ? ORDER BY seq ASC`, chatID, turnID, deltaKind)
 	if err != nil {

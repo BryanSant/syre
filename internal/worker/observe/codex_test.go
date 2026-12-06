@@ -33,7 +33,7 @@ func TestCodexEventsFromRollout(t *testing.T) {
 		if ev.AgentSessionID != "sess-1" || ev.At.IsZero() {
 			t.Fatalf("event without session or time: %+v", ev)
 		}
-		s := ev.Kind
+		s := string(ev.Kind)
 		switch ev.Kind {
 		case protocol.EventStatus:
 			s += ":" + string(ev.Status)
@@ -45,6 +45,10 @@ func TestCodexEventsFromRollout(t *testing.T) {
 			s += ":" + ev.StopReason
 		case protocol.EventUsage:
 			s += ":" + ev.MessageID[:5]
+		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
+			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventRateLimit,
+			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
+			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 		got = append(got, s)
 	}

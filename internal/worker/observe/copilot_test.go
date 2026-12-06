@@ -149,6 +149,11 @@ func TestCopilotPermissionShowsACard(t *testing.T) {
 				asked = append(asked, ev)
 			case protocol.EventElicitationOK:
 				resolved = append(resolved, ev)
+			case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
+				protocol.EventMessage, protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan,
+				protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
+				protocol.EventJob, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
+				protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 			}
 		}
 		if len(asked) != 1 || len(resolved) != 1 {
@@ -182,7 +187,7 @@ func TestCopilotOpenPromptResolvesOnAbort(t *testing.T) {
 	var kinds []string
 	for _, ev := range CopilotEvents("c1", lines) {
 		if ev.Kind == protocol.EventElicitation || ev.Kind == protocol.EventElicitationOK {
-			kinds = append(kinds, ev.Kind+":"+ev.Elicitation.ID)
+			kinds = append(kinds, string(ev.Kind)+":"+ev.Elicitation.ID)
 		}
 	}
 	if strings.Join(kinds, " ") != "elicitation:r1 elicitation_resolved:r1" {

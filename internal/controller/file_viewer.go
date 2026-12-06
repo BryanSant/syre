@@ -472,7 +472,7 @@ func (h *Hub) keepChatImages(ctx context.Context, chatID string, ev protocol.Age
 }
 
 // stagedImageCache holds recently uploaded image attachment bytes until chat.send
-// emits eventUserMessage and keepChatImages persists them in chat_images (SYR-XA8SV).
+// emits protocol.EventUserMessage and keepChatImages persists them in chat_images (SYR-XA8SV).
 const (
 	stagedImageTTL        = 30 * time.Minute
 	stagedImageMaxEntries = 32
@@ -512,7 +512,7 @@ func sniffSafeImageMIME(filename string, data []byte) string {
 }
 
 // Stage caches an uploaded image by its worker remote_path so a subsequent chat.send
-// can attach it as an inline AgentImage on eventUserMessage. Returns mediaType and true
+// can attach it as an inline AgentImage on protocol.EventUserMessage. Returns mediaType and true
 // when data is a safe image format.
 func (c *stagedImageCache) Stage(remotePath, filename string, data []byte) (string, bool) {
 	if remotePath == "" || len(data) == 0 {

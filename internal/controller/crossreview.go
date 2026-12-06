@@ -248,6 +248,11 @@ func (h *Hub) onCrossReviewEvent(ctx context.Context, cs store.ChatSession, ev p
 	case protocol.EventError:
 		h.logger.Warn("cross-review: reviewer failed; completing without review", "issue_id", st.issueID)
 		h.endCrossReview(ctx, st, true, "", "")
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+		protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 }
 
@@ -278,7 +283,7 @@ func (h *Hub) lastAssistantText(ctx context.Context, chatID string) string {
 	var deltas strings.Builder
 	last := ""
 	for _, e := range evs {
-		if e.Kind == eventUserMessage {
+		if e.Kind == protocol.EventUserMessage {
 			deltas.Reset()
 			last = ""
 			continue
@@ -288,7 +293,7 @@ func (h *Hub) lastAssistantText(ctx context.Context, chatID string) string {
 			continue
 		}
 		switch ev.Kind {
-		case eventUserMessage:
+		case protocol.EventUserMessage:
 			deltas.Reset()
 			last = ""
 		case protocol.EventMessage:
@@ -296,6 +301,11 @@ func (h *Hub) lastAssistantText(ctx context.Context, chatID string) string {
 			deltas.Reset()
 		case protocol.EventMessageDelta:
 			deltas.WriteString(ev.Text)
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventThoughtDelta,
+			protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK,
+			protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
+			protocol.EventJob, protocol.EventError, protocol.EventTitle, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	if last == "" {

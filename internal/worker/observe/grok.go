@@ -402,6 +402,11 @@ func grokEvents(sessionID string, lines []byte, st *grokReplay) []protocol.Agent
 				ev.Text = redactCut(ev.Text, claudePromptMax)
 			case protocol.EventMessage:
 				ev.Text = redactCut(ev.Text, claudeMessageMax)
+			case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
+				protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+				protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
+				protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
+				protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 			}
 			out = append(out, ev)
 		}

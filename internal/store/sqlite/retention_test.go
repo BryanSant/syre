@@ -58,13 +58,13 @@ func taskKinds(t *testing.T, st *SQLiteStore, id string) []string {
 	return out
 }
 
-func chatKinds(t *testing.T, st *SQLiteStore, id string) []string {
+func chatKinds(t *testing.T, st *SQLiteStore, id string) []protocol.ChatEventKind {
 	t.Helper()
 	evs, err := st.ListChatEvents(context.Background(), id, 0, 5000)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out []string
+	var out []protocol.ChatEventKind
 	for _, e := range evs {
 		out = append(out, e.Kind)
 	}
@@ -150,7 +150,7 @@ func TestCompactTasksKeepsMilestonesAndSkipsLiveWork(t *testing.T) {
 	}
 }
 
-func appendChat(t *testing.T, st *SQLiteStore, chatID string, seq *int64, at time.Time, kinds ...string) {
+func appendChat(t *testing.T, st *SQLiteStore, chatID string, seq *int64, at time.Time, kinds ...protocol.ChatEventKind) {
 	t.Helper()
 	for _, k := range kinds {
 		*seq++
@@ -161,7 +161,8 @@ func appendChat(t *testing.T, st *SQLiteStore, chatID string, seq *int64, at tim
 	}
 }
 
-var turnKinds = []string{"user_message", "status", "thought_delta", "tool_call", "tool_call", "plan", "usage", "message", "turn_end"}
+var turnKinds = []protocol.ChatEventKind{protocol.EventUserMessage, protocol.EventStatus, protocol.EventThoughtDelta,
+	protocol.EventToolCall, protocol.EventToolCall, protocol.EventPlan, protocol.EventUsage, protocol.EventMessage, protocol.EventTurnEnd}
 
 func seedChat(t *testing.T, st *SQLiteStore, status protocol.ChatStatus) (string, *int64) {
 	t.Helper()
@@ -197,7 +198,7 @@ func TestCompactChatsKeepsTranscript(t *testing.T) {
 	}
 
 	rows, _ := compactAll(t, st, store.CompactChats, p, 3)
-	transcript := []string{"user_message", "message", "turn_end"}
+	transcript := []protocol.ChatEventKind{protocol.EventUserMessage, protocol.EventMessage, protocol.EventTurnEnd}
 	want := slices.Concat(transcript, transcript, turnKinds)
 	if got := chatKinds(t, st, idle); !slices.Equal(got, want) {
 		t.Fatalf("idle chat kinds = %v\nwant %v", got, want)
@@ -373,9 +374,9 @@ func TestIncrementalVacuumShrinksFile(t *testing.T) {
 	big := strings.Repeat("y", 4000)
 	for i := range 2000 {
 		*seq++
-		k := "tool_call"
+		k := protocol.EventToolCall
 		if i%10 == 0 {
-			k = "message"
+			k = protocol.EventMessage
 		}
 		if _, err := st.AppendChatEvent(ctx, store.ChatEvent{ChatID: id, Seq: *seq, Kind: k, JSON: `{"text":"` + big + `"}`, CreatedAt: daysAgo(60)}); err != nil {
 			t.Fatal(err)
@@ -434,9 +435,9 @@ func TestStorageStatsSplitsConversationsFromSessionDetail(t *testing.T) {
 	tool := strings.Repeat("t", 3000)
 	for i := range 400 {
 		*seq++
-		k, body := "tool_call", tool
+		k, body := protocol.EventToolCall, tool
 		if i%4 == 0 {
-			k, body = "message", reply
+			k, body = protocol.EventMessage, reply
 		}
 		if _, err := st.AppendChatEvent(ctx, store.ChatEvent{ChatID: id, Seq: *seq, Kind: k, JSON: `{"text":"` + body + `"}`, CreatedAt: daysAgo(1)}); err != nil {
 			t.Fatal(err)

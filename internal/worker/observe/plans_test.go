@@ -120,7 +120,7 @@ func TestGrokThoughtChunksBecomeOneThought(t *testing.T) {
 	var kinds []string
 	for _, e := range evs {
 		if e.Kind != protocol.EventStatus {
-			kinds = append(kinds, e.Kind+":"+e.Text)
+			kinds = append(kinds, string(e.Kind)+":"+e.Text)
 		}
 	}
 	got := strings.Join(kinds, "|")
@@ -151,7 +151,7 @@ func TestCopilotReasoningBecomesAThought(t *testing.T) {
 	var order []string
 	for _, e := range evs {
 		if e.Kind == protocol.EventThoughtDelta || e.Kind == protocol.EventMessage {
-			order = append(order, e.Kind)
+			order = append(order, string(e.Kind))
 		}
 	}
 	if strings.Join(order, " ") != "thought_delta message message" {

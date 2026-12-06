@@ -120,7 +120,7 @@ func (f *agyFixture) step(idx, typ, status int, payload []byte, errDetails []byt
 func agyKinds(evs []protocol.AgentChatEvent) string {
 	var out []string
 	for _, e := range evs {
-		k := e.Kind
+		k := string(e.Kind)
 		switch {
 		case e.Kind == protocol.EventStatus:
 			k += ":" + string(e.Status)

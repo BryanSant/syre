@@ -305,6 +305,10 @@ func (h *Hub) chatEventCause(ctx context.Context, cs store.ChatSession, ev proto
 		if ev.Status == protocol.ChatStatusWorking || ev.Status == protocol.ChatStatusAwaitingDecision {
 			return agent
 		}
+	case protocol.EventMessageDelta, protocol.EventMessage, protocol.EventThoughtDelta, protocol.EventToolCall,
+		protocol.EventPlan, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
+		protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 	return causeWorker
 }

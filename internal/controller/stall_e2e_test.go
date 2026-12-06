@@ -93,7 +93,7 @@ func (cs *chatServer) stallView(chatID string) protocol.SessionStall {
 }
 
 // chatTexts returns the chat's events of kind with their text.
-func (cs *chatServer) chatTexts(t *testing.T, chatID, kind string) []string {
+func (cs *chatServer) chatTexts(t *testing.T, chatID string, kind protocol.ChatEventKind) []string {
 	t.Helper()
 	evs, err := cs.st.ListChatEvents(context.Background(), chatID, 0, 1000)
 	if err != nil {
@@ -157,7 +157,7 @@ func TestStallE2EBackgroundJobAfterTurnEnd(t *testing.T) {
 		return v.Shape == protocol.StallBetweenTurns && v.Subject != ""
 	})
 	waitFor(t, 30*time.Second, "the note as a new message", func() bool {
-		return hasText(cs.chatTexts(t, chat.ID, eventUserMessage), "[Syre] No progress for")
+		return hasText(cs.chatTexts(t, chat.ID, protocol.EventUserMessage), "[Syre] No progress for")
 	})
 	if v := cs.stallView(chat.ID); v.Automatic {
 		t.Fatalf("a user's chat counted as automatic: %+v", v)
@@ -238,9 +238,9 @@ func TestStallE2EInertCommandIsInterrupted(t *testing.T) {
 	})
 	waitFor(t, 30*time.Second, "the interrupt", func() bool { return len(cs.audits(t, AuditStallInterrupt)) == 1 })
 	waitFor(t, 20*time.Second, "the note as a new turn", func() bool {
-		return hasText(cs.chatTexts(t, chat.ID, eventUserMessage), "Syre interrupted your turn")
+		return hasText(cs.chatTexts(t, chat.ID, protocol.EventUserMessage), "Syre interrupted your turn")
 	})
-	if !hasText(cs.chatTexts(t, chat.ID, eventSyreNote), "[Syre] No progress for") {
+	if !hasText(cs.chatTexts(t, chat.ID, protocol.EventSyreNote), "[Syre] No progress for") {
 		t.Fatal("the first note was not steered into the turn")
 	}
 	waitFor(t, 30*time.Second, "the run finishes normally", func() bool {
@@ -296,7 +296,7 @@ func TestStallE2EDeclaredCIWaitIsNotProdded(t *testing.T) {
 	ff.pr.Checks = forge.ChecksPassed
 	ff.mu.Unlock()
 	waitFor(t, 20*time.Second, "the wake message", func() bool {
-		return hasText(cs.chatTexts(t, chat.ID, eventUserMessage), "wait_for: CI checks of PR 12 met")
+		return hasText(cs.chatTexts(t, chat.ID, protocol.EventUserMessage), "wait_for: CI checks of PR 12 met")
 	})
 	waitFor(t, 20*time.Second, "the woken run finishes", func() bool {
 		cur, _ := cs.st.GetIssue(context.Background(), tk.ID)
@@ -363,7 +363,7 @@ func TestStallE2EAutomaticRunStalledAndRetriedWithLesson(t *testing.T) {
 			return false
 		}
 		c, err := cs.st.GetChatSessionByTaskID(ctx, cur.Lease.TaskID)
-		return err == nil && hasText(cs.chatTexts(t, c.ID, eventUserMessage), "previous attempt: Stalled: no progress")
+		return err == nil && hasText(cs.chatTexts(t, c.ID, protocol.EventUserMessage), "previous attempt: Stalled: no progress")
 	})
 	if pulses := cs.pulseTriggers(t, protocol.PulseTriggerStalledSession); len(pulses) != 1 || !strings.Contains(pulses[0], "3 notes") {
 		t.Fatalf("stalled_session pulses = %v", pulses)

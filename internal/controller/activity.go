@@ -321,7 +321,11 @@ func (h *Hub) hubChatActivity(cs store.ChatSession, ev protocol.AgentChatEvent) 
 		} else {
 			return
 		}
-	default:
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+		protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
+		protocol.EventUserMessage, protocol.EventTitle, protocol.EventSyreNote, protocol.EventNotice,
+		protocol.EventSteerHeard:
 		return
 	}
 	h.setActivity(a)

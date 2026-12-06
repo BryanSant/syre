@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
-import { AgentChatEvent } from '../core/models/agent-chat.models';
+import { AgentChatEvent, ChatEventKind } from '../core/models/agent-chat.models';
 import { applyEvents, emptyTranscript } from '../core/state/chat-transcript';
 import { ChatTranscriptComponent } from '../features/chat/transcript/chat-transcript.component';
 import { ToolCallCardComponent } from '../features/chat/transcript/tool-call-card.component';
@@ -8,7 +8,7 @@ import { TOOL_FIXTURES } from '../../testing/agent-output.fixtures';
 import { FileViewerHostComponent } from '../shared/file-viewer/file-viewer-host.component';
 
 let seq = 0;
-function ev(kind: string, fields: Partial<AgentChatEvent> = {}): AgentChatEvent {
+function ev(kind: ChatEventKind, fields: Partial<AgentChatEvent> = {}): AgentChatEvent {
   seq++;
   return { chat_id: 'gallery', turn_id: 't1', seq, kind, at: new Date(Date.UTC(2026, 10, 29, 20, 0, seq * 7)).toISOString(), ...fields };
 }

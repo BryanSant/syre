@@ -74,6 +74,11 @@ func TestCopilotEventsJobs(t *testing.T) {
 			msgs++
 		case protocol.EventTurnEnd:
 			ends++
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
+			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
+			protocol.EventJob, protocol.EventError, protocol.EventTitle, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	if users != 1 || msgs != 1 || ends != 1 || evs[len(evs)-1].Status != protocol.ChatStatusIdle {

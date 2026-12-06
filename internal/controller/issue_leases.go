@@ -996,6 +996,11 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 					Failure:  &protocol.DigestFailure{Category: cat},
 				}
 			}
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitationOK,
+			protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
+			protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	// Keep merged digest around for pulse triggers below.
@@ -1253,6 +1258,10 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 			_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, msg, "", code, causeScheduler)
 		}
 		h.closeChat(ctx, cs.ID)
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventUsage,
+		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage,
+		protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 }
 

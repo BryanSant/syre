@@ -163,7 +163,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
   const at = ev.at || new Date().toISOString();
 
   switch (ev.kind) {
-    case CHAT_PROTOCOL.userMessageKind: {
+    case AGENT_EVENT.userMessage: {
       // Wrappers the agent CLI wrote around its own notes are not the user's words: a
       // task notification becomes a notice, the rest is dropped.
       const clean = splitWrappers(stripTerminal(ev.text ?? ''));

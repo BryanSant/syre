@@ -343,6 +343,10 @@ func (o *observedSessions) handle(u observe.Update) {
 			if ok && tc.Status == protocol.ToolCompleted && now.Sub(ev.At) < observedRecentEdit {
 				p.ChangedFiles = append(p.ChangedFiles, paths...)
 			}
+		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
+			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
+			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
+			protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	st.live = s.Live()

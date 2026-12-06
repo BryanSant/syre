@@ -140,7 +140,8 @@ type stallAction struct {
 // at work); an idle shell is not unfinished work.
 func unfinishedJob(j protocol.JobProgress) bool {
 	switch j.State {
-	case protocol.JobRunning, protocol.ActivityThinking, protocol.ActivityWorking, protocol.ActivitySpeaking, protocol.ActivityAsking:
+	case protocol.JobRunning, protocol.ActivityThinking, protocol.ActivityWorking, protocol.ActivitySpeaking,
+		protocol.ActivityAsking:
 		return true
 	}
 	return false
@@ -877,8 +878,11 @@ func (h *Hub) stallAttempt(ctx context.Context, d *stallDoc, cs store.ChatSessio
 // clock; the end of a turn Syre interrupted sends the note; a steered note is heard.
 func (h *Hub) stallOnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent) {
 	switch ev.Kind {
-	case eventUserMessage, protocol.EventTurnEnd, protocol.EventError, protocol.EventSteerHeard:
-	default:
+	case protocol.EventUserMessage, protocol.EventTurnEnd, protocol.EventError, protocol.EventSteerHeard:
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventTitle, protocol.EventSyreNote, protocol.EventNotice:
 		return
 	}
 	if cs.QuestionID != "" {
@@ -888,7 +892,7 @@ func (h *Hub) stallOnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent)
 	h.stalls.mu.Lock()
 	var send string
 	switch ev.Kind {
-	case eventUserMessage:
+	case protocol.EventUserMessage:
 		r := h.stallRecLocked(cs.ID)
 		d := &r.doc
 		if ev.TurnID != "" && ev.TurnID == d.SyreTurn {
@@ -902,7 +906,11 @@ func (h *Hub) stallOnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent)
 		if r := h.stalls.recs[cs.ID]; r != nil && ev.MessageID != "" && ev.MessageID == r.doc.SteerID {
 			r.doc.View.NoteHeard = true
 		}
-	default:
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
+		protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
+		protocol.EventSyreNote, protocol.EventNotice:
 		r := h.stalls.recs[cs.ID]
 		if r == nil {
 			break

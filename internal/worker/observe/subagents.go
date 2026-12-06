@@ -123,6 +123,10 @@ func SubagentNowFromEvents(evs []protocol.AgentChatEvent) (state, label string) 
 			last = "message"
 		case protocol.EventThoughtDelta:
 			last = "thought"
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
+			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventUserMessage,
+			protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	for i := len(order) - 1; i >= 0; i-- {
@@ -154,7 +158,11 @@ func SubagentDetailFromEvents(evs []protocol.AgentChatEvent, agentType string, t
 				continue
 			}
 		case protocol.EventMessage, protocol.EventToolCall:
-		default:
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
+			protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
+			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
+			protocol.EventSyreNote, protocol.EventNotice, protocol.EventSteerHeard:
 			continue
 		}
 		steps = append(steps, ev)

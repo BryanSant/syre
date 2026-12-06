@@ -119,6 +119,11 @@ func TestAgyEventsJobs(t *testing.T) {
 			}
 		case protocol.EventToolCall:
 			calls[ev.ToolCall.ID] = ev.ToolCall
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+			protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
+			protocol.EventSubagent, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
+			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	want := []string{

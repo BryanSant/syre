@@ -113,7 +113,7 @@ func (r *liveRec) until(t *testing.T, timeout time.Duration, pred func(protocol.
 func liveSummary(evs []protocol.AgentChatEvent) string {
 	var parts []string
 	for _, e := range evs {
-		s := e.Kind
+		s := string(e.Kind)
 		switch {
 		case e.Error != nil:
 			s += "(" + e.Error.Kind + ": " + e.Error.Message + ")"
@@ -235,6 +235,11 @@ func TestLiveClaudeDefault(t *testing.T) {
 			msg = ev.Text
 		case protocol.EventUsage:
 			usage = ev.Usage
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventThoughtDelta,
+			protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK,
+			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
+			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	if !strings.Contains(deltas, "OK") || !strings.Contains(msg, "OK") || usage == nil || usage.OutputTokens == 0 {

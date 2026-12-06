@@ -170,7 +170,7 @@ func TestInspect(t *testing.T) {
 			Kind:     protocol.EventToolCall,
 			ToolCall: &protocol.AgentToolCall{ID: "run", Name: "Bash", Title: "still going", Status: "running", Output: "RUNNING-SENTINEL"},
 		})
-		appendInspectEvent(t, th, cs.ID, 3, protocol.AgentChatEvent{Kind: eventUserMessage, Text: "hello\nthere"})
+		appendInspectEvent(t, th, cs.ID, 3, protocol.AgentChatEvent{Kind: protocol.EventUserMessage, Text: "hello\nthere"})
 		appendInspectEvent(t, th, cs.ID, 4, protocol.AgentChatEvent{
 			Kind:     protocol.EventToolCall,
 			ToolCall: &protocol.AgentToolCall{ID: "done", Name: "Bash", Title: "Run tests", Status: "completed", Output: "SENTINEL-OUTPUT"},

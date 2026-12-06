@@ -172,42 +172,48 @@ type AgentChatClose struct {
 	GraceS     int  `json:"grace_s,omitzero"`
 }
 
-// Event kinds.
+// ChatEventKind is what an AgentChatEvent says.
+type ChatEventKind string
+
 const (
-	EventSessionReady  = "session_ready" // engine up; AgentSessionID, Models/Modes may be set
-	EventStatus        = "status"        // Status changed (see ChatStatus*)
-	EventMessageDelta  = "message_delta" // streamed assistant text chunk
-	EventMessage       = "message"       // complete assistant message (replaces deltas of the same MessageID)
-	EventThoughtDelta  = "thought_delta" // streamed reasoning/thinking text
-	EventToolCall      = "tool_call"     // tool call started or updated (same ToolCall.ID)
-	EventPlan          = "plan"          // agent plan / todo list
-	EventElicitation   = "elicitation"   // the agent needs the user: permission or question
-	EventElicitationOK = "elicitation_resolved"
-	EventUsage         = "usage"      // token usage for the turn
-	EventRateLimit     = "rate_limit" // subscription window state (from the CLI's own stream)
-	EventTurnEnd       = "turn_end"   // the turn finished (StopReason)
+	EventSessionReady  ChatEventKind = "session_ready" // engine up; AgentSessionID, Models/Modes may be set
+	EventStatus        ChatEventKind = "status"        // Status changed (see ChatStatus*)
+	EventMessageDelta  ChatEventKind = "message_delta" // streamed assistant text chunk
+	EventMessage       ChatEventKind = "message"       // complete assistant message (replaces deltas of the same MessageID)
+	EventThoughtDelta  ChatEventKind = "thought_delta" // streamed reasoning/thinking text
+	EventToolCall      ChatEventKind = "tool_call"     // tool call started or updated (same ToolCall.ID)
+	EventPlan          ChatEventKind = "plan"          // agent plan / todo list
+	EventElicitation   ChatEventKind = "elicitation"   // the agent needs the user: permission or question
+	EventElicitationOK ChatEventKind = "elicitation_resolved"
+	EventUsage         ChatEventKind = "usage"      // token usage for the turn
+	EventRateLimit     ChatEventKind = "rate_limit" // subscription window state (from the CLI's own stream)
+	EventTurnEnd       ChatEventKind = "turn_end"   // the turn finished (StopReason)
 	// EventSubagent reports a sub-agent's lifecycle from the agent's own task events
 	// (Subagent): started (with its title, and whether it runs in the background, i.e.
 	// may outlive its Task call and the turn), progress, done. Live activity only: the
 	// chat manager keeps it out of the transcript.
-	EventSubagent = "subagent"
+	EventSubagent ChatEventKind = "subagent"
 	// EventJob reports a background job's lifecycle as the agent's own records tell it
 	// (Job): a background shell or a sub-agent started, got its agent-side id or output
 	// file, or finished. Observed sessions only; never part of the transcript.
-	EventJob   = "job"
-	EventError = "error" // classified failure (Error)
-	// EventUserMessage is a prompt the user typed (Text, MessageID), and EventTitle the
-	// session title the agent derived (Text). Only observed sessions carry them: a
-	// managed chat's prompts come from the hub, and its title is the chat's.
-	EventUserMessage = "user_message"
-	EventTitle       = "title"
+	EventJob   ChatEventKind = "job"
+	EventError ChatEventKind = "error" // classified failure (Error)
+	// EventUserMessage is a prompt the user typed (Text, MessageID): an observed
+	// session's from its records, a managed chat's recorded by the hub (Text, TurnID).
+	// EventTitle is the session title the agent derived (Text); only observed sessions
+	// carry it, as a managed chat's title is the chat's.
+	EventUserMessage ChatEventKind = "user_message"
+	EventTitle       ChatEventKind = "title"
+	// EventSyreNote is the hub's note about fleet events (user actions, holds,
+	// requests) put before the agent's prompt (Text, TurnID).
+	EventSyreNote ChatEventKind = "syre_note"
 	// EventNotice is something the user should know about the chat that is neither the
 	// agent's words nor a failure (Text), e.g. a side conversation that had to restart
 	// from the asking session. The transcript shows it as a muted line.
-	EventNotice = "notice"
+	EventNotice ChatEventKind = "notice"
 	// EventSteerHeard says the agent saw a message delivered into its running turn
 	// (AgentChatPrompt.Steer): MessageID is the steer's SteerID.
-	EventSteerHeard = "steer_heard"
+	EventSteerHeard ChatEventKind = "steer_heard"
 )
 
 // ChatStatus is where an agent chat is (the chat window's "working / awaiting decision /
@@ -228,11 +234,11 @@ const (
 
 // AgentChatEvent is the single normalized event stream for every agent CLI.
 type AgentChatEvent struct {
-	ChatID string    `json:"chat_id"`
-	TurnID string    `json:"turn_id,omitempty"`
-	Seq    int64     `json:"seq"` // per-chat, monotonically increasing (worker-assigned)
-	Kind   string    `json:"kind"`
-	At     time.Time `json:"at"`
+	ChatID string        `json:"chat_id"`
+	TurnID string        `json:"turn_id,omitempty"`
+	Seq    int64         `json:"seq"` // per-chat, monotonically increasing (worker-assigned)
+	Kind   ChatEventKind `json:"kind"`
+	At     time.Time     `json:"at"`
 
 	Status ChatStatus `json:"status,omitempty"`
 	// ParentToolCallID marks an event of a sub-agent: the parent's tool call that

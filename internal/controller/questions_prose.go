@@ -492,7 +492,7 @@ func (h *Hub) turnAssistantText(ctx context.Context, chatID string, ev protocol.
 		if ev.TurnID != "" && ce.TurnID != "" && ce.TurnID != ev.TurnID {
 			break
 		}
-		if ce.Kind == protocol.EventTurnEnd || ce.Kind == eventUserMessage || ce.Kind == protocol.EventError {
+		if ce.Kind == protocol.EventTurnEnd || ce.Kind == protocol.EventUserMessage || ce.Kind == protocol.EventError {
 			break
 		}
 		if ce.Kind != protocol.EventMessage && ce.Kind != protocol.EventMessageDelta {

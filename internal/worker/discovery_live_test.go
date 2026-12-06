@@ -70,6 +70,11 @@ func TestLiveReplayAllSessions(t *testing.T) {
 				if ev.Text == "" {
 					odd += " empty-message"
 				}
+			case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
+				protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
+				protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
+				protocol.EventError, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+				protocol.EventSyreNote:
 			}
 		}
 		n := 0

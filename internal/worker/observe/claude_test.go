@@ -27,8 +27,8 @@ func readFixture(t *testing.T) []byte {
 	return raw
 }
 
-func kinds(evs []protocol.AgentChatEvent) map[string]int {
-	m := map[string]int{}
+func kinds(evs []protocol.AgentChatEvent) map[protocol.ChatEventKind]int {
+	m := map[protocol.ChatEventKind]int{}
 	for _, ev := range evs {
 		m[ev.Kind]++
 	}
@@ -72,6 +72,11 @@ func TestClaudeEventsFixture(t *testing.T) {
 			if ev.Model != "claude-fable-5-2" || !strings.HasPrefix(ev.Text, "All 12 tests pass") {
 				t.Fatalf("message = %+v", ev)
 			}
+		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
+			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
+			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
+			protocol.EventError, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+			protocol.EventSyreNote:
 		}
 	}
 	if got := strings.Join(statuses, ","); got != "working,idle" {
@@ -99,7 +104,7 @@ func TestClaudeEventsResultsAndInterrupt(t *testing.T) {
 	evs := ClaudeEvents("sid", []byte(lines))
 	var got []string
 	for _, ev := range evs {
-		s := ev.Kind
+		s := string(ev.Kind)
 		switch ev.Kind {
 		case protocol.EventStatus:
 			s += ":" + string(ev.Status)
@@ -107,6 +112,11 @@ func TestClaudeEventsResultsAndInterrupt(t *testing.T) {
 			s += ":" + ev.ToolCall.Name + ":" + string(ev.ToolCall.Status)
 		case protocol.EventTurnEnd:
 			s += ":" + ev.StopReason
+		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventMessage,
+			protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
+			protocol.EventJob, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
+			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 		got = append(got, s)
 	}
@@ -302,6 +312,11 @@ func TestClaudeEventsTaskNotification(t *testing.T) {
 			t.Fatalf("a task notification became a user message: %q", ev.Text)
 		case protocol.EventNotice:
 			notices = append(notices, ev.Text)
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
+			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	want := []string{

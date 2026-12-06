@@ -266,7 +266,7 @@ func TestClaudeTurnMapping(t *testing.T) {
 	var msg protocol.AgentChatEvent
 	var rl *protocol.AgentRateLimit
 	for _, ev := range seen {
-		kinds = append(kinds, ev.Kind)
+		kinds = append(kinds, string(ev.Kind))
 		switch ev.Kind {
 		case protocol.EventMessageDelta:
 			deltas += ev.Text
@@ -283,6 +283,10 @@ func TestClaudeTurnMapping(t *testing.T) {
 			msg = ev
 		case protocol.EventRateLimit:
 			rl = ev.RateLimit
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventElicitationOK, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
+			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	if deltas != "DONE" || thought != "Need to write the file." || msg.Text != "DONE" || msg.MessageID != "msg_2" {

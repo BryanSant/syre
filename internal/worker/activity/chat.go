@@ -192,7 +192,9 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 		c.clearTurnText()
 		c.endTurn()
 		c.set(protocol.ActivityError, "", label)
-	default:
+	case protocol.EventSessionReady, protocol.EventPlan, protocol.EventUsage, protocol.EventRateLimit,
+		protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle,
+		protocol.EventSyreNote, protocol.EventNotice, protocol.EventSteerHeard:
 		return false
 	}
 	if c.state == "" {
@@ -245,8 +247,12 @@ func (c *Chat) onSubagentEvent(sa *protocol.AgentSubagent, now time.Time) {
 // that are not about a sub-agent's live state (they take the normal path).
 func (c *Chat) onSubagent(ev protocol.AgentChatEvent, now time.Time) bool {
 	switch ev.Kind {
-	case protocol.EventThoughtDelta, protocol.EventMessageDelta, protocol.EventMessage, protocol.EventToolCall, protocol.EventElicitation:
-	default:
+	case protocol.EventThoughtDelta, protocol.EventMessageDelta, protocol.EventMessage, protocol.EventToolCall,
+		protocol.EventElicitation:
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventPlan, protocol.EventElicitationOK,
+		protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
+		protocol.EventSyreNote, protocol.EventNotice, protocol.EventSteerHeard:
 		return false
 	}
 	s := c.sub(ev.ParentToolCallID, now)
@@ -305,6 +311,10 @@ func (c *Chat) onSubagent(ev protocol.AgentChatEvent, now time.Time) bool {
 		c.pending[el.ID] = main
 		s.settle(now)
 		c.settle()
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventPlan, protocol.EventElicitationOK,
+		protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
+		protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 	return true
 }

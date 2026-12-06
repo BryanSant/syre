@@ -19,11 +19,18 @@ export const AGENT_EVENT = {
   rateLimit: 'rate_limit',
   title: 'title',
   turnEnd: 'turn_end',
+  subagent: 'subagent',
+  job: 'job',
   error: 'error',
+  userMessage: 'user_message',
+  /** The hub's note about fleet events, put before the agent's prompt. */
+  syreNote: 'syre_note',
   /** Something the user should know that is neither the agent's words nor a failure. */
   notice: 'notice',
+  steerHeard: 'steer_heard',
 } as const;
-export type AgentEventKind = (typeof AGENT_EVENT)[keyof typeof AGENT_EVENT] | (string & {});
+/** What an AgentChatEvent says (ChatEventKind in Go). */
+export type ChatEventKind = (typeof AGENT_EVENT)[keyof typeof AGENT_EVENT];
 
 /** Chat statuses (ChatStatus* in Go): the chat window's status pill. */
 export type ChatStatus =
@@ -41,7 +48,7 @@ export interface AgentChatEvent {
   chat_id: string;
   turn_id?: string;
   seq: number;
-  kind: AgentEventKind;
+  kind: ChatEventKind;
   at: string;
 
   /** Parent tool call that started this sub-agent's event, when any. */

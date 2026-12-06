@@ -423,9 +423,9 @@ func renderTranscriptEvent(e store.ChatEvent) string {
 
 func compactEventLine(ev protocol.AgentChatEvent) string {
 	switch ev.Kind {
-	case eventUserMessage:
+	case protocol.EventUserMessage:
 		return labeledLine("user", ev.Text)
-	case eventSyreNote:
+	case protocol.EventSyreNote:
 		return labeledLine("note", ev.Text)
 	case protocol.EventMessage:
 		return labeledLine("assistant", ev.Text)
@@ -467,9 +467,12 @@ func compactEventLine(ev protocol.AgentChatEvent) string {
 			return "turn_end"
 		}
 		return "turn_end: " + flattenLine(ev.StopReason)
-	default:
-		return ""
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
+		protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitationOK, protocol.EventUsage,
+		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventTitle,
+		protocol.EventNotice, protocol.EventSteerHeard:
 	}
+	return ""
 }
 
 func labeledLine(label, text string) string {

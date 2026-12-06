@@ -542,12 +542,12 @@ type ChatSession struct {
 
 // ChatEvent is one stored agent chat event: JSON is the protocol.AgentChatEvent.
 type ChatEvent struct {
-	ChatID    string    `json:"chat_id"`
-	Seq       int64     `json:"seq"`
-	TurnID    string    `json:"turn_id,omitempty"`
-	Kind      string    `json:"kind"`
-	JSON      string    `json:"json"`
-	CreatedAt time.Time `json:"created_at"`
+	ChatID    string                 `json:"chat_id"`
+	Seq       int64                  `json:"seq"`
+	TurnID    string                 `json:"turn_id,omitempty"`
+	Kind      protocol.ChatEventKind `json:"kind"`
+	JSON      string                 `json:"json"`
+	CreatedAt time.Time              `json:"created_at"`
 }
 
 // ChatToolDetail is one tool call's detail kept apart from its chat events (SYR-3K9GB,
@@ -591,10 +591,10 @@ type ChatEventSpan struct {
 // ChatEventMatch is one search hit in a chat's stored events (SYR-FHWRV): its seq and
 // 0-based position in the chat's ordered events, so the UI can seek straight to it.
 type ChatEventMatch struct {
-	Seq    int64  `json:"seq"`
-	Offset int64  `json:"offset"`
-	Kind   string `json:"kind"`
-	TurnID string `json:"turn_id,omitempty"`
+	Seq    int64                  `json:"seq"`
+	Offset int64                  `json:"offset"`
+	Kind   protocol.ChatEventKind `json:"kind"`
+	TurnID string                 `json:"turn_id,omitempty"`
 }
 
 // ChatEventSearchResult is the result of searching a chat's stored events.

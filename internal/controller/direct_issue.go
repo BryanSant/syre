@@ -299,6 +299,11 @@ func (h *Hub) syncDirectChatSession(ctx context.Context, cs store.ChatSession, t
 		turnOver = true
 	case protocol.EventError:
 		turnOver = true
+	case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+		protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 	if !turnOver || t.Status == protocol.TaskStatusIdle {
 		return
@@ -314,6 +319,11 @@ func (h *Hub) syncDirectChatSession(ctx context.Context, cs store.ChatSession, t
 		if ev.Error != nil {
 			summary = strings.TrimSpace(ev.Error.Message)
 		}
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+		protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 	at := ev.At
 	if at.IsZero() {

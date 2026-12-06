@@ -1458,6 +1458,9 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		if ev.Digest == nil {
 			ev.Digest = m.buildTurnDigestLocked(c, ev, gitByRepo, nil)
 		}
+	case protocol.EventStatus, protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventUsage,
+		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage,
+		protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 	if ev.TurnID == "" && c.turnActive && ev.Kind != protocol.EventSessionReady {
 		ev.TurnID = c.turnID
@@ -1507,6 +1510,11 @@ func (m *Manager) emitLocked(c *chatState, ev protocol.AgentChatEvent) {
 		c.lastStatus = ev.Status
 	case protocol.EventTurnEnd, protocol.EventError:
 		c.lastStatus = ""
+	case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+		protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 	c.recordSubagentEvent(ev, m.opts.Now())
 	if subagentChatter(ev) {
@@ -1549,6 +1557,11 @@ func subagentChatter(ev protocol.AgentChatEvent) bool {
 	switch ev.Kind {
 	case protocol.EventMessageDelta, protocol.EventMessage, protocol.EventThoughtDelta:
 		return true
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventToolCall, protocol.EventPlan,
+		protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
+		protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob, protocol.EventError,
+		protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+		protocol.EventSyreNote:
 	}
 	return false
 }

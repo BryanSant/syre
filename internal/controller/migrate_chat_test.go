@@ -213,7 +213,7 @@ func (r *chatMigrateRig) checkMovedChat(t *testing.T, tk store.Issue, old store.
 	first := ""
 	for _, e := range evs {
 		var ev protocol.AgentChatEvent
-		if json.Unmarshal([]byte(e.JSON), &ev, protocol.JSONOptions) == nil && ev.Kind == eventUserMessage {
+		if json.Unmarshal([]byte(e.JSON), &ev, protocol.JSONOptions) == nil && ev.Kind == protocol.EventUserMessage {
 			first = ev.Text
 			break
 		}

@@ -206,7 +206,7 @@ func TestIssueVerifySelfRepairEndToEnd(t *testing.T) {
 	evsRepair, _ := cs.st.ListChatEvents(ctx, chatsRepair[0].ID, 0, 500)
 	sawRepairPrompt := false
 	for _, ce := range evsRepair {
-		if ce.Kind == eventUserMessage && strings.Contains(ce.JSON, "Verification failed (attempt 1/2).") && strings.Contains(ce.JSON, "app/test") {
+		if ce.Kind == protocol.EventUserMessage && strings.Contains(ce.JSON, "Verification failed (attempt 1/2).") && strings.Contains(ce.JSON, "app/test") {
 			sawRepairPrompt = true
 			break
 		}

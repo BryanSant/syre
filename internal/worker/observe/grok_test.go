@@ -16,7 +16,7 @@ import (
 func grokSummary(evs []protocol.AgentChatEvent) []string {
 	var got []string
 	for _, ev := range evs {
-		s := ev.Kind
+		s := string(ev.Kind)
 		switch ev.Kind {
 		case protocol.EventStatus:
 			s += ":" + string(ev.Status)
@@ -26,6 +26,10 @@ func grokSummary(evs []protocol.AgentChatEvent) []string {
 			s += ":" + string(ev.ToolCall.Status) + ":" + string(ev.ToolCall.Kind) + ":" + firstWords(ev.ToolCall.Title, 4)
 		case protocol.EventTurnEnd:
 			s += ":" + ev.StopReason
+		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventPlan,
+			protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
+			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 		got = append(got, s)
 	}

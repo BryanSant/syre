@@ -1,3 +1,5 @@
+import type { ChatEventKind } from '../models/agent-chat.models';
+
 /**
  * Every browser <-> hub name the agent chat UI depends on, in one place, so integration
  * with the hub only has to adjust this file.
@@ -48,11 +50,6 @@ export const CHAT_PROTOCOL = {
   restAccounts: '/api/agents/accounts',
   restAccountsRefresh: '/api/agents/accounts/refresh',
 
-  /**
-   * Assumed event kind for the user's own prompt in the events log ({turn_id, text}), so the
-   * transcript can be rebuilt from events alone. The UI also inserts it optimistically.
-   */
-  userMessageKind: 'user_message',
 } as const;
 
 /** Which page of a chat's events to fetch: after a seq, before a seq (0 = the end), or at a position. */
@@ -67,7 +64,7 @@ export interface ChatEventsQuery {
 export interface ChatEventMatch {
   seq: number;
   offset: number;
-  kind: string;
+  kind: ChatEventKind;
   turn_id?: string;
 }
 

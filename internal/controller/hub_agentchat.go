@@ -44,13 +44,6 @@ const (
 	msgChatControl = "chat.control"
 	msgChatClose   = "chat.close"
 
-	// eventUserMessage is a hub-generated AgentChatEvent kind recording the user's
-	// prompt (Text, TurnID) in the transcript.
-	eventUserMessage = "user_message"
-	// eventSyreNote is a hub-generated AgentChatEvent kind recording the note about
-	// fleet events (user actions, holds, requests) prepended to the agent's prompt.
-	eventSyreNote = "syre_note"
-
 	// defaultAskUserTimeout bounds how long ask_user waits for the user.
 	defaultAskUserTimeout = 30 * time.Minute
 
@@ -204,7 +197,7 @@ type emitOpts struct {
 func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.AgentChatEvent, o emitOpts) (protocol.AgentChatEvent, bool) {
 	ctx = context.WithoutCancel(ctx)
 	cs, out, ok := h.emitChatEventLocked(ctx, chatID, ev, o)
-	if ok && out.Kind == eventUserMessage && cs.QuestionID == "" {
+	if ok && out.Kind == protocol.EventUserMessage && cs.QuestionID == "" {
 		h.closeProseQuestionsOnTurnStart(ctx, chatID, out.Text, causeFrom(ctx))
 	}
 	if ok && out.Kind == protocol.EventTurnEnd && cs.QuestionID == "" {
@@ -289,6 +282,11 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		if updated, err := h.setTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, msg, "", nil, causeFrom(ctx)); err == nil {
 			h.notifyTaskDone(updated)
 		}
+	case protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage, protocol.EventThoughtDelta,
+		protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK,
+		protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
+		protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+		protocol.EventSyreNote:
 	}
 }
 
@@ -363,7 +361,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	// parked waiting sessions (awaiting_decision with an open question) know when the engine turn
 	// is actually idle and ready to be woken.
 	switch ev.Kind {
-	case eventUserMessage:
+	case protocol.EventUserMessage:
 		rt.turnActive = true
 		if ev.TurnID != "" && rt.turnID == "" {
 			rt.turnID = ev.TurnID
@@ -386,6 +384,11 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 		if rt.turnID == ev.TurnID || ev.TurnID == "" {
 			rt.turnID = ""
 		}
+	case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+		protocol.EventSyreNote:
 	}
 
 	before := cs
@@ -421,6 +424,11 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 				// settle to done rather than flipping to working with no active turn.
 				cs.Status = protocol.ChatStatusDone
 			}
+		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventMessage,
+			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
+			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	// A chat stays suspended until the user resumes it, whatever the (frozen) engine
@@ -556,6 +564,9 @@ func applyEventToSession(cs *store.ChatSession, ev protocol.AgentChatEvent) {
 				cs.LastErrorJSON = string(b)
 			}
 		}
+	case protocol.EventMessageDelta, protocol.EventMessage, protocol.EventThoughtDelta, protocol.EventToolCall,
+		protocol.EventPlan, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
+		protocol.EventUserMessage, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 }
 
@@ -1329,7 +1340,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 	// A turn in a chat the user started on an issue runs its session (or a new one).
 	h.beginDirectChatTurn(ctx, cs)
 	userEv := protocol.AgentChatEvent{
-		Kind:        eventUserMessage,
+		Kind:        protocol.EventUserMessage,
 		TurnID:      turnID,
 		Text:        req.Content,
 		Attachments: req.Attachments,
@@ -1355,17 +1366,17 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 	text := req.Content
 	// What an update cut off, when the chat did not resume on its own (update.go).
 	if note := h.updates.takeNote(ctx, cs.ID); note != "" {
-		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: eventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
+		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
 		text = note + "\n\n" + text
 	}
 	if note := h.takeNote(ctx, cs.ID, turnID); note != "" {
-		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: eventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
+		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
 		text = note + "\n\n" + text
 	}
 	// Answers to questions the agent stopped waiting for go with its next prompt.
 	if cs.QuestionID == "" && !strings.HasPrefix(req.Content, eventNotePrefix+" Answer to your earlier question") && !strings.HasPrefix(req.Content, eventNotePrefix+" Correction to your question") {
 		if note := h.takeAnswerNotes(ctx, cs.ID); note != "" {
-			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: eventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
+			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
 			text = note + "\n\n" + text
 		}
 	}

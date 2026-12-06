@@ -348,6 +348,10 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 			ev.ChatID = cs.ID
 			ev.Seq = 0
 			h.emitChatEvent(ctx, cs.ID, ev, emitOpts{})
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
+			protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
+			protocol.EventSubagent, protocol.EventJob, protocol.EventTitle, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	notice := "Adopted into Syre."

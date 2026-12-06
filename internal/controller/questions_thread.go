@@ -249,7 +249,7 @@ func (h *Hub) contextPack(ctx context.Context, q store.Question) string {
 			continue
 		}
 		switch ev.Kind {
-		case eventUserMessage:
+		case protocol.EventUserMessage:
 			t := ev.Text
 			if strings.HasPrefix(t, eventNotePrefix) {
 				continue
@@ -270,6 +270,11 @@ func (h *Hub) contextPack(ctx context.Context, q store.Question) string {
 					}
 				}
 			}
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
+			protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
+			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
+			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	if goal != "" {
@@ -371,6 +376,11 @@ func (h *Hub) onThreadChatEvent(ctx context.Context, cs store.ChatSession, ev pr
 		if err == nil {
 			h.broadcastQuestion(ctx, q)
 		}
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+		protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 }
 

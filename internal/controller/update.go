@@ -1435,7 +1435,7 @@ func (u *updateMgr) hold(ctx context.Context, cs store.ChatSession, req chatSend
 	u.queued[cs.WorkerID] = append(u.queued[cs.WorkerID], queuedSend{chatID: cs.ID, req: req, cause: causeFrom(ctx)})
 	u.mu.Unlock()
 	machine := u.h.workerLabel(ctx, cs.WorkerID)
-	u.h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: eventSyreNote,
+	u.h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote,
 		Text: fmt.Sprintf("Syre is updating %s. Your message is sent as soon as it is back on the new version.", machine)}, emitOpts{})
 	u.broadcast()
 	return true

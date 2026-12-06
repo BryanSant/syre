@@ -138,7 +138,7 @@ func (cs *chatServer) connectAgentWorker(t *testing.T, id, name string, accts ..
 	return fw
 }
 
-func expectChatEvent(t *testing.T, fw *fakeWorker, kind string) protocol.AgentChatEvent {
+func expectChatEvent(t *testing.T, fw *fakeWorker, kind protocol.ChatEventKind) protocol.AgentChatEvent {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -195,7 +195,7 @@ func TestAgentChatRoundTripPersistenceAndResume(t *testing.T) {
 	if prompt.Text != "hi" || prompt.TurnID == "" {
 		t.Fatalf("unexpected prompt: %+v", prompt)
 	}
-	if ev := expectChatEvent(t, b, eventUserMessage); ev.Text != "hi" || ev.Seq != 1 || ev.TurnID != prompt.TurnID {
+	if ev := expectChatEvent(t, b, protocol.EventUserMessage); ev.Text != "hi" || ev.Seq != 1 || ev.TurnID != prompt.TurnID {
 		t.Fatalf("user message event: %+v", ev)
 	}
 
@@ -234,7 +234,7 @@ func TestAgentChatRoundTripPersistenceAndResume(t *testing.T) {
 	_ = json.Unmarshal(raw, &tr)
 	var kinds []string
 	for _, e := range tr.Events {
-		kinds = append(kinds, e.Kind)
+		kinds = append(kinds, string(e.Kind))
 	}
 	if code != 200 || strings.Join(kinds, ",") != "user_message,session_ready,status,message,turn_end" || tr.LastSeq != 7 {
 		t.Fatalf("transcript %d %v last=%d", code, kinds, tr.LastSeq)
