@@ -218,6 +218,39 @@ func TestControllerTokenBudgets(t *testing.T) {
 			},
 		},
 		{
+			// inspect kind=pipeline on a failed run: the failing step's digest, from a
+			// build that failed 40 tests with a long output.
+			name:   "failing_pipeline_step_digest",
+			budget: tokenbudget.Digest,
+			render: func(t *testing.T) string {
+				th := newTestHub(t)
+				ctx := context.Background()
+				if err := th.st.UpsertWorker(ctx, store.Worker{ID: "w-build", Name: "builder", Status: "offline", LastSeenAt: time.Now()}); err != nil {
+					t.Fatal(err)
+				}
+				f := newPipelineFixture(t, th.st, "w-build")
+				run, err := th.h.QueuePipelineRun(ctx, PipelineRunRequest{ProjectID: f.proj.ID, RepoID: f.repo.ID, SHA: "4f2a9c1d7e3b5a6c8d9e0f1a2b3c4d5e6f7a8b9c"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ok, err := th.st.ClaimPipelineRun(ctx, run.ID, "w-build", time.Now()); !ok || err != nil {
+					t.Fatalf("claim %v %v", ok, err)
+				}
+				_, dig := longFailure(run.SID, run.SHA)
+				raw, _ := json.Marshal(dig, protocol.JSONOptions)
+				th.h.finishPipelineRun(ctx, run.ID, protocol.PipelineFailed, "", "", string(raw), time.Now())
+				res, err := th.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindPipeline, Target: run.SID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, digest, ok := strings.Cut(res.Text, "digest:\n")
+				if !ok {
+					t.Fatalf("no digest in:\n%s", res.Text)
+				}
+				return digest
+			},
+		},
+		{
 			name:   "busiest_hub_pulse",
 			budget: tokenbudget.Pulse,
 			render: func(t *testing.T) string {

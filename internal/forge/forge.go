@@ -84,6 +84,9 @@ type PR struct {
 	Checks    ChecksState
 	AutoMerge bool // the forge will merge it when checks pass
 	MergedAt  *time.Time
+	// MergeSHA is the commit the merge put on Base ("" until merged, or when the forge
+	// does not say).
+	MergeSHA string
 }
 
 // OpenPRRequest opens a PR/MR. HeadOwner is set when the head branch lives in a fork.

@@ -44,6 +44,7 @@ One spool per daemon identity: `<state dir>/spool/<worker id>/` (`~/.syre` or
 | external-session reports and terminal operator commands (`report`) | per-chat MCP relay traffic (request/response) |
 | session activity, shells and sub-agents included (`activity`, collapse key = the session) | |
 | heartbeat vitals, with their sample time (`vitals`) | |
+| pipeline run step reports (`task_event`) and results (`final_status`, fsynced at once; [factory.md](factory.md#pipeline-runs)) | |
 
 Vitals are sampled for the daemon's whole lifetime, connected or not (every 10 s while a
 session runs, otherwise every minute), so the gap has vitals too.
@@ -123,7 +124,7 @@ How the applied seq is made durable, per record type:
 | task events, task usage reports | same transaction as the `task_events` / `usage_events` row |
 | replayed vitals | same transaction as the `machine_vitals` / roll-up rows |
 | live vitals | with the 15-second bucket that holds them: the bucket's highest seq is stored in the transaction that writes it (once a minute) |
-| task statuses, external sessions, operator commands | stored right after they are applied (a replay must not roll a status back) |
+| task statuses, external sessions, operator commands, pipeline step reports and results | stored right after they are applied (a replay must not roll a status back) |
 | activity | with the next ack (≤ 1 s); activity is in-memory state, so re-applying it is harmless |
 
 So a replay after a reconnect, or after a hub crash, never duplicates chat events, usage

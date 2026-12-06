@@ -277,3 +277,13 @@ func TestGitHubClient(t *testing.T) {
 		t.Fatalf("GHE auto-merge failed: res=%+v called=%v err=%v", res, autoMergeCalled, err)
 	}
 }
+
+// A merged PR names its merge commit; an open one's test-merge commit is not reported.
+func TestPRMergeSHA(t *testing.T) {
+	if pr := (ghPR{Merged: true, MergeSHA: "1a2b3c"}).toForgePR(forge.ChecksNone); pr.State != forge.PRMerged || pr.MergeSHA != "1a2b3c" {
+		t.Fatalf("merged: %+v", pr)
+	}
+	if pr := (ghPR{State: "open", MergeSHA: "testmerge"}).toForgePR(forge.ChecksNone); pr.MergeSHA != "" {
+		t.Fatalf("open: %+v", pr)
+	}
+}

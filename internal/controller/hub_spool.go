@@ -102,6 +102,10 @@ func (h *Hub) startSpool(ctx, connCtx context.Context, wc *workerConn, hello pro
 			wc.activeChats[c.ChatID] = true
 		}
 	}
+	wc.activePipelines = map[string]bool{}
+	for _, id := range hello.ActivePipelineRuns {
+		wc.activePipelines[id] = true
+	}
 	wc.mu.Unlock()
 	if hello.Spool == nil || h.store == nil {
 		wc.replayDone.Store(true)
@@ -173,7 +177,8 @@ func (h *Hub) handleWorkerEnvelope(ctx context.Context, wc *workerConn, env prot
 // once (rather than with the next acknowledgement).
 func spoolPersistNow(msgType string) bool {
 	switch msgType {
-	case protocol.MsgTaskStatus, protocol.MsgExternalSession, protocol.MsgOperatorCommand, protocol.MsgWorkerUpdateStatus:
+	case protocol.MsgTaskStatus, protocol.MsgExternalSession, protocol.MsgOperatorCommand, protocol.MsgWorkerUpdateStatus,
+		protocol.MsgPipelineStep, protocol.MsgPipelineResult:
 		return true
 	}
 	return false
@@ -202,7 +207,8 @@ func (h *Hub) onSpoolCaughtUp(ctx context.Context, wc *workerConn, env protocol.
 }
 
 // finishReplay runs once the daemon's replay is done: chats whose turn did not survive
-// are failed now that every event they had is in.
+// are failed, and pipeline runs the machine lost are ended, now that every event and
+// result it had is in.
 func (h *Hub) finishReplay(ctx context.Context, wc *workerConn, dups uint64) {
 	if !wc.replayDone.CompareAndSwap(false, true) {
 		return
@@ -210,6 +216,7 @@ func (h *Hub) finishReplay(ctx context.Context, wc *workerConn, dups uint64) {
 	close(wc.replayDoneCh)
 	h.logger.Info("machine finished replaying what it spooled", "worker_id", wc.id, "skipped_duplicates", dups)
 	h.failInterruptedChats(context.WithoutCancel(ctx), wc)
+	h.failLostPipelineRuns(context.WithoutCancel(ctx), wc)
 	h.updates.onWorkerCurrent(context.WithoutCancel(ctx), wc)
 	h.ackSpool(ctx, wc)
 	h.broadcastWorker(ctx, wc.id)

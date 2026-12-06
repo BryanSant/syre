@@ -28,8 +28,8 @@ import (
 //     scheduler should look again when the machine reports (a wait).
 //
 // The paths are DispatchTask (PTY or agent chat), the queued-task scheduler
-// (SchedulePending), the issue scheduler (scheduleDispatchableIssues) and its preview
-// (buildQueue). They differ only in who asks (placementAsk.automatic) and in
+// (SchedulePending), the pipeline run scheduler (schedulePipelineRuns), the issue
+// scheduler (scheduleDispatchableIssues) and its preview (buildQueue). They differ only in who asks (placementAsk.automatic) and in
 // the work (its class, hold text, launch reserve), never in the rules.
 
 // placementAsk is who asks to start work and what the work is.
@@ -162,7 +162,8 @@ func (f *placementFleet) worker(id string) (store.Worker, bool) {
 //   - its PTY tasks: the heartbeat's active tasks, and the tasks sent to it since;
 //   - its chat-backed tasks that have not ended: the Orchestrator's one-shot work run
 //     as an agent chat and autopilot's issue runs;
-//   - the issues leased to it (the lease's task; one count with the run's task).
+//   - the issues leased to it (the lease's task; one count with the run's task);
+//   - the pipeline runs running on it.
 //
 // A chat the user opened is not counted, with or without an issue (the task behind a chat
 // started on an issue stays open for the life of the chat: direct_issue.go): the design
@@ -208,6 +209,7 @@ func (h *Hub) slotHolders(ctx context.Context) map[string]map[string]bool {
 				add(workerID, id)
 			}
 		}
+		h.pipelineSlotHolders(ctx, add)
 	}
 	return held
 }

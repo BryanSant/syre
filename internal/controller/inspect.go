@@ -16,7 +16,7 @@ import (
 )
 
 // inspectToolDescription is the shared MCP and orchestrator description of inspect.
-const inspectToolDescription = "Read a capped page (200 lines default, max 2000) of an issue/task record. kind: digest, diff_stat, diff, stderr, log, transcript, file, result; events, audit (target: machine, task or none); placement (why it went where), profile (work key resource use per machine class), attempts (runs, failures, migrations), rules (placement rules; target optional). offset=next_offset pages on."
+const inspectToolDescription = "Read a capped page (200 lines default, max 2000) of an issue/task record. kind: digest, diff_stat, diff, stderr, log, transcript, file, result; events, audit (target: machine, task or none); placement (why it went where), profile (work key resource use per machine class), attempts (runs, failures, migrations), rules (placement rules; target optional), pipeline (target: project, repo or run; repo optional). offset=next_offset pages on."
 
 const (
 	transcriptBatch    = 5000
@@ -100,6 +100,9 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 	}
 	if req.Kind == protocol.InspectKindRules {
 		return s.inspectRules(ctx, req)
+	}
+	if req.Kind == protocol.InspectKindPipeline {
+		return s.inspectPipeline(ctx, req)
 	}
 	if req.Target == "" {
 		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "target is required"}
@@ -199,7 +202,7 @@ func validInspectKind(kind string) bool {
 		protocol.InspectKindStderr, protocol.InspectKindLog, protocol.InspectKindTranscript,
 		protocol.InspectKindFile, protocol.InspectKindResult, protocol.InspectKindEvents,
 		protocol.InspectKindAudit, protocol.InspectKindProfile, protocol.InspectKindPlacement,
-		protocol.InspectKindAttempts, protocol.InspectKindRules:
+		protocol.InspectKindAttempts, protocol.InspectKindRules, protocol.InspectKindPipeline:
 		return true
 	default:
 		return false

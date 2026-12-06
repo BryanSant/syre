@@ -116,6 +116,10 @@ func (h *Hub) pollRepoPRs(ctx context.Context, resolver forge.Resolver, r store.
 			if fRepo, err := resolver.Detect(ctx, p.RemoteURL); err == nil {
 				if client, err := resolver.Client(ctx, fRepo); err == nil {
 					if pr, err := client.GetPR(ctx, fRepo, p.Number); err == nil {
+						if pr.State == forge.PRMerged && p.State != string(forge.PRMerged) {
+							// This repo's PR merged: its delivery event (pipeline_runs.go).
+							h.onMerged(ctx, store.Task{ID: r.TaskID}, h.repoOfRemote(ctx, store.Task{}, p.RemoteURL), pr.Base, "", pr.MergeSHA)
+						}
 						if string(pr.State) != p.State || string(pr.Checks) != p.Checks {
 							p.State, p.Checks, changed = string(pr.State), string(pr.Checks), true
 							if pr.URL != "" {

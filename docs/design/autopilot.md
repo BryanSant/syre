@@ -143,7 +143,9 @@ placement (PRD §5.4–5.6).
 
 A pulse is pushed only on actionable transitions: a batch of completions, `awaiting_decision`,
 retries exhausted, followups awaiting triage, a backlog item needing decomposition, a
-directive expiring, the board going idle. Routine progress is not a trigger.
+directive expiring, the board going idle, a stalled session, a pipeline run that failed on a
+repo's default branch (`pipeline_failed`, rendered `pipeline failed: api@1a2b3c4d5e6f build
+(pl7qk3m)`; [factory.md](factory.md#pipeline-runs)). Routine progress is not a trigger.
 
 ```
 [SYRE PULSE | autopilot on | 14:32]
@@ -305,6 +307,7 @@ which calls the REST twin.
 | Profiles | `inspect kind=profile target=<task, issue or work key>` | `GET /api/work-profiles?target=` or `?work_key=` | see runs, success rate, duration and peak memory per machine class |
 | Attempts | `inspect kind=attempts target=<task or issue>` | `GET /api/tasks/{id}/attempts`, `GET /api/issues/{id}/attempts` | read each run's machine, agent, outcome, failure category, cause and `prev_attempt_id`. An ad-hoc task's lineage is followed back through the tasks it was migrated from |
 | Rules | `inspect kind=rules [target=<task, issue or work key>]` | `GET /api/placement/rules[?target=]` | read the active placement rules, all of them or only those covering a piece of work, with machine names |
+| Pipeline runs | `inspect kind=pipeline target=<project, repo or run> [repo=]` | `GET /api/projects/{id}/pipeline-runs[?repo=]`, `GET /api/pipeline-runs/{id}` | list a project's or repo's recent runs at a commit, or read one run's steps and its failing step's digest (at most 250 tokens); see [factory.md](factory.md#pipeline-runs) |
 | Requeue | `manage_work action=requeue items=[{id}]` | `POST /api/issues/{id}/requeue`, `POST /api/tasks/{id}/requeue` | send an issue back to ready, or an ad-hoc task stranded on a machine that went away back to the queue. A task that ended, or that its connected machine still runs, is refused: stop it or migrate it |
 | Migrate | `manage_work action=migrate items=[{id, machine, note}]` | `POST /api/tasks/{id}/migrate` | stop a task, move its branch and uncommitted work to `machine` and start it there with a handoff note (see transfer-channel.md, "Task migration"). `id` may be an issue (its latest task); the result is a compact summary |
 | Break glass | `request_override(scope, …, duration_minutes, reason)` | `POST /api/overrides` | ask the user for a time-boxed exception: a hold lifted, or machine policy rules suspended (`scope=policy`, `rules`) |

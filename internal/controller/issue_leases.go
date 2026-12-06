@@ -217,28 +217,35 @@ func (h *Hub) issueLeaseTTL(ctx context.Context) time.Duration {
 
 // issueWorkerSelector maps an issue's placement hints onto a WorkerSelector.
 func (h *Hub) issueWorkerSelector(ctx context.Context, tk store.Issue) WorkerSelector {
+	sel := h.hintsSelector(ctx, tk.Hints)
+	// A project that names a container image runs its issues in one (SYR-4HJ5Q).
+	sel.Container = h.projectContainerSpec(ctx, tk.ProjectID) != nil
+	// A run that ran out of memory, disk or time asks for a larger machine (SYR-DNFEV).
+	h.largerClass(ctx, tk, &sel)
+	return sel
+}
+
+// hintsSelector maps the machine part of placement hints (an issue's hints, a
+// pipeline's requires) onto a WorkerSelector: os, arch, machine, min_ram_gb, gpu, tools.
+func (h *Hub) hintsSelector(ctx context.Context, hints store.IssueHints) WorkerSelector {
 	sel := WorkerSelector{
-		OS:   strings.TrimSpace(tk.Hints.OS),
-		Arch: strings.TrimSpace(tk.Hints.Arch),
+		OS:   strings.TrimSpace(hints.OS),
+		Arch: strings.TrimSpace(hints.Arch),
 	}
-	if m := strings.TrimSpace(tk.Hints.Machine); m != "" {
+	if m := strings.TrimSpace(hints.Machine); m != "" {
 		if id, err := h.store.ResolveID(ctx, ids.Machine, m); err == nil {
 			sel.WorkerID = id
 		} else {
 			sel.Name = m
 		}
 	}
-	if tk.Hints.MinRAMGB > 0 {
-		sel.MinRAMMB = uint64(tk.Hints.MinRAMGB) * 1024
+	if hints.MinRAMGB > 0 {
+		sel.MinRAMMB = uint64(hints.MinRAMGB) * 1024
 	}
-	sel.GPU = tk.Hints.GPU
-	// A project that names a container image runs its issues in one (SYR-4HJ5Q).
-	sel.Container = h.projectContainerSpec(ctx, tk.ProjectID) != nil
-	// A run that ran out of memory, disk or time asks for a larger machine (SYR-DNFEV).
-	h.largerClass(ctx, tk, &sel)
-	if len(tk.Hints.Tools) > 0 {
-		sel.RequiredTools = make(map[string]string, len(tk.Hints.Tools))
-		for _, tool := range tk.Hints.Tools {
+	sel.GPU = hints.GPU
+	if len(hints.Tools) > 0 {
+		sel.RequiredTools = make(map[string]string, len(hints.Tools))
+		for _, tool := range hints.Tools {
 			if t := strings.TrimSpace(tool); t != "" {
 				sel.RequiredTools[t] = ""
 			}

@@ -313,6 +313,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST /api/projects/{id}/repos", s.requireBrowserAuth(s.byRef(ids.Project, s.handleCreateProjectRepo)))
 	s.mux.Handle("PATCH /api/projects/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleUpdateProjectRepo)))
 	s.mux.Handle("DELETE /api/projects/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleDeleteProjectRepo)))
+	s.registerPipelineRoutes()
 	s.mux.Handle("GET /api/issues", s.requireBrowserAuth(s.handleListIssues))
 	s.mux.Handle("POST /api/issues", s.requireBrowserAuth(s.handleCreateIssue))
 	s.mux.Handle("GET /api/issues/{id}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleGetIssue)))

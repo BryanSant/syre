@@ -161,6 +161,9 @@ func (h *Hub) SchedulePending(ctx context.Context) {
 	if !h.scheduleQueuedTasks(ctx, &waits) {
 		return
 	}
+	// Pipeline runs at merged commits (pipeline_runs.go): automatic work, placed before
+	// new issue runs so the build of what merged is not starved by more work.
+	h.schedulePipelineRuns(ctx, &waits)
 	// Ready queue: after queued tasks, claim and dispatch ready issues for projects with autopilot enabled.
 	h.scheduleDispatchableIssues(ctx, &waits)
 }

@@ -63,6 +63,9 @@ type workerConn struct {
 	// activeChats are the chats whose turn still runs on the daemon (from hello, or
 	// started on this connection while its spool replay is still in flight). Guarded by mu.
 	activeChats map[string]bool
+	// activePipelines are the pipeline runs the daemon still runs (from hello, or sent on
+	// this connection). Guarded by mu.
+	activePipelines map[string]bool
 	// wg tracks per-connection helper goroutines (writer, linkwatch, spool ack) so
 	// ServeWorkerConn waits for them to exit after canceling connCtx.
 	wg *sync.WaitGroup

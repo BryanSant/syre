@@ -217,6 +217,7 @@ type fjPR struct {
 	Draft    bool       `json:"draft"`
 	Merged   bool       `json:"merged"`
 	MergedAt *time.Time `json:"merged_at"`
+	MergeSHA string     `json:"merge_commit_sha"`
 	Head     struct {
 		Ref  string `json:"ref"`
 		SHA  string `json:"sha"`
@@ -240,7 +241,7 @@ func (p fjPR) toForgePR(checks forge.ChecksState) forge.PR {
 		state = forge.PROpen
 	}
 	draft := p.Draft || strings.HasPrefix(p.Title, "WIP:")
-	return forge.PR{
+	pr := forge.PR{
 		Number:   p.Number,
 		URL:      p.HTMLURL,
 		State:    state,
@@ -250,6 +251,10 @@ func (p fjPR) toForgePR(checks forge.ChecksState) forge.PR {
 		Checks:   checks,
 		MergedAt: p.MergedAt,
 	}
+	if state == forge.PRMerged {
+		pr.MergeSHA = p.MergeSHA
+	}
+	return pr
 }
 
 func (c *Client) OpenPR(ctx context.Context, r forge.Repo, req forge.OpenPRRequest) (forge.PR, error) {

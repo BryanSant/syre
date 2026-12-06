@@ -289,6 +289,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	// every spooled event is in (finishReplay).
 	if wc.replayDone.Load() {
 		h.failInterruptedChats(ctx, wc)
+		h.failLostPipelineRuns(ctx, wc)
 		h.updates.onWorkerCurrent(ctx, wc)
 	}
 
@@ -492,6 +493,10 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		h.onTaskStatus(ctx, wc, env)
 	case protocol.MsgTaskEvent:
 		h.onTaskEvent(ctx, wc, env)
+	case protocol.MsgPipelineStep:
+		h.onPipelineStep(ctx, wc, env)
+	case protocol.MsgPipelineResult:
+		h.onPipelineResult(ctx, wc, env)
 	case protocol.MsgHostWakeLockState:
 		h.onHostWakeLockState(ctx, wc, env)
 	case protocol.MsgAgentChatEvent:

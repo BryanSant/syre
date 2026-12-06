@@ -353,7 +353,7 @@ var (
 		"type": "object",
 		"properties": map[string]any{
 			"target":    map[string]any{"type": "string"},
-			"kind":      map[string]any{"type": "string", "enum": []any{"digest", "diff_stat", "diff", "stderr", "log", "transcript", "file", "result", "events", "audit", "profile", "placement", "attempts", "rules"}},
+			"kind":      map[string]any{"type": "string", "enum": []any{"digest", "diff_stat", "diff", "stderr", "log", "transcript", "file", "result", "events", "audit", "profile", "placement", "attempts", "rules", "pipeline"}},
 			"repo":      map[string]any{"type": "string"},
 			"path":      map[string]any{"type": "string"},
 			"max_lines": map[string]any{"type": "integer"},
@@ -1893,6 +1893,11 @@ func (c *RemoteFleetClient) Inspect(ctx context.Context, req InspectRequest) (In
 	case protocol.InspectKindRules:
 		if strings.TrimSpace(req.Target) == "" {
 			return c.remoteRules(ctx, req)
+		}
+		return c.remoteInspect(ctx, kind, req)
+	case protocol.InspectKindPipeline:
+		if strings.TrimSpace(req.Target) == "" {
+			return InspectResult{}, errors.New("inspect kind=pipeline needs a target: a project, a repo or a run")
 		}
 		return c.remoteInspect(ctx, kind, req)
 	case protocol.InspectKindResult:

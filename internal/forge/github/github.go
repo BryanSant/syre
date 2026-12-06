@@ -228,6 +228,7 @@ type ghPR struct {
 	Draft     bool       `json:"draft"`
 	Merged    bool       `json:"merged"`
 	MergedAt  *time.Time `json:"merged_at"`
+	MergeSHA  string     `json:"merge_commit_sha"`
 	AutoMerge any        `json:"auto_merge"`
 	Head      struct {
 		Ref string `json:"ref"`
@@ -256,7 +257,17 @@ func (p ghPR) toForgePR(checks forge.ChecksState) forge.PR {
 		Checks:    checks,
 		AutoMerge: p.AutoMerge != nil,
 		MergedAt:  p.MergedAt,
+		MergeSHA:  mergedSHA(state, p.MergeSHA),
 	}
+}
+
+// mergedSHA is a merged PR's merge commit (GitHub fills merge_commit_sha with a test
+// merge while the PR is open).
+func mergedSHA(state forge.PRState, sha string) string {
+	if state != forge.PRMerged {
+		return ""
+	}
+	return sha
 }
 
 func (c *Client) OpenPR(ctx context.Context, r forge.Repo, req forge.OpenPRRequest) (forge.PR, error) {

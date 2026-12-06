@@ -200,3 +200,16 @@ func TestGitLabClient(t *testing.T) {
 		t.Fatalf("unexpected comment[1]: %+v", comments[1])
 	}
 }
+
+// A merged MR names its merge commit, or its squash commit when it has no merge commit.
+func TestMRMergeSHA(t *testing.T) {
+	if pr := (glMR{State: "merged", SquashCommitSHA: "5q5q"}).toForgePR(forge.ChecksNone); pr.MergeSHA != "5q5q" {
+		t.Fatalf("squash: %+v", pr)
+	}
+	if pr := (glMR{State: "merged", MergeCommitSHA: "m3r6", SquashCommitSHA: "5q5q"}).toForgePR(forge.ChecksNone); pr.MergeSHA != "m3r6" {
+		t.Fatalf("merge commit: %+v", pr)
+	}
+	if pr := (glMR{State: "opened", MergeCommitSHA: "m3r6"}).toForgePR(forge.ChecksNone); pr.MergeSHA != "" {
+		t.Fatalf("open: %+v", pr)
+	}
+}

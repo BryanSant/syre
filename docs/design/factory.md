@@ -1,6 +1,7 @@
 # Software factory: build, ship and operate (design)
 
-Status: groundwork (F0) built; the rest is design. Syre already plans and builds: the
+Status: groundwork (F0) and pipelines (F1: the pipeline file, the issue gate from it,
+pipeline runs at a commit) built; the rest is design. Syre already plans and builds: the
 Orchestrator splits work into issues, Autopilot runs them, the verify gate and Review
 check them, delivery merges them. This document covers what comes after the merge: a
 pipeline run on the commit, its artifacts, a deploy, checks on the running service, and an
@@ -137,6 +138,127 @@ The hub cannot read a repo's own pipeline file, so the dispatch packet's `verify
 lists the issue's `verify_cmd`, the gate steps of hub-stored pipelines (`repo/step: run`),
 and `repo: .syre/pipeline.toml` for repos that carry their own.
 
+## Pipeline runs
+
+A **pipeline run** is one run of every step of a repo's pipeline (gate and release steps)
+at one commit, on one machine (`internal/controller/pipeline_runs.go` on the hub,
+`internal/worker/daemon_pipeline.go` and `internal/worker/pipeline/commit.go` on syred).
+
+**What starts one.**
+
+- The delivery event: a merge into the repo's **default branch** (the repo's
+  `default_branch`, else the one delivery resolved). That is a direct merge
+  (`deliverDirect`, at the merge commit it reports), a PR/MR Syre merged (`deliverPRMerge`,
+  at the forge's merge commit), or a PR/MR the delivery poll sees merged (`pollOnePR`, and
+  each repo's PR of a multi-repo issue), at the forge's merge commit (`forge.PR.MergeSHA`;
+  when the forge does not name one, as for a GitLab fast-forward, the run takes the
+  branch's head and reports the commit it ran). A merge into any other branch, and every
+  branch under `syre/` (a stacked PR merged into its blocker's branch), starts nothing.
+- A person: `POST /api/projects/{id}/repos/{repo}/pipeline-runs` with `{ref}` (a branch or
+  tag) or `{sha}`; neither runs the default branch. The web app's Runs dialog does this.
+- There is no MCP action to start a run: `manage_work action=run_pipeline` and its ref field
+  do not fit the MCP schema budget (2,494 of 2,500 tokens with `inspect kind=pipeline`), so
+  re-running is REST only. The Orchestrator reads runs with `inspect kind=pipeline`.
+
+A second run of a repo at a commit that is still queued or running is not created; the live
+one is returned.
+
+**Placement.** A run is automatic work of class `pipeline`, placed by the scheduler pass
+(`schedulePipelineRuns`, after queued tasks and before new issue runs) through the
+placement gate like an issue run: holds, the machine policy (a `serving` machine, or one
+whose `allowed_work` leaves out `pipeline`, never gets one), explicit caps and admission.
+The machine must meet the pipeline's `requires`: **the union over its steps** (M1: one
+machine runs every step, so steps that name different `os`, `arch` or `machine` values are
+refused by the parser; `gpu` if any step needs it, the largest `min_ram_gb`, every tool),
+mapped onto the same selector as issue hints. A project that names a container needs a
+machine with a container runtime. Machines with a checkout of the repo are preferred; a
+repo with no remote runs only where it is checked out. With no eligible machine online the
+run stays queued and is placed when one appears (the scheduler looks again when a refusing
+machine's heartbeat says it would admit it, and on every hello). A running run holds one of
+its machine's slots. Where it went and why is in the placement log (subject
+`pipeline:<run id>`).
+
+The hub knows the requires of a hub-stored pipeline. It cannot read a repo's own file, so it
+places a repo's run by what a machine last read from it (the latest ended run's requires),
+and syred checks the requires it reads at the commit itself: a machine that does not meet
+them **refuses** the run (`pipeline.result` state `refused`, with the requires). The hub
+puts the run back in the queue placed by them; after three refusals it ends in `error`.
+
+**On the machine.** syred admits the run (directives and the machine policy, as for any
+work), then:
+
+1. finds the checkout the hub named, else clones the remote under
+   `<workdir root>/.syre/clones/<repo>` (shared with issue runs; a clone there is fetched);
+2. resolves the commit, fetching it from the primary remote when the checkout does not have
+   it (a ref is the remote's branch, not a stale local one); a commit that cannot be had
+   ends the run in `error`;
+3. reads the pipeline at that commit (`git show <sha>:.syre/pipeline.toml`) or takes the
+   hub-stored one. No pipeline at the commit: the run is `skipped`. A pipeline that does not
+   parse: `error`. Unmet requires: `refused`. None of these makes a worktree;
+4. reports every step `pending`, then adds a **detached worktree at the commit** under
+   `<workdir root>/.syre/pipelines/<run sid>/<repo>` (the workdir root follows the native
+   filesystem rules: never a Windows mount on WSL);
+5. runs every step in `needs` order with the pipeline runner (guardrails as kind
+   `pipeline`, the project's container, each step's timeout, redacted output), reporting
+   each as it starts and ends, with the end of its output (4 KiB). Steps see
+   `SYRE_PIPELINE_RUN`, `SYRE_COMMIT` and `SYRE_REF`. The first failing step fails the run;
+   the steps after it are `skipped`;
+6. removes the worktree and the run's directory, and reports the result: every step's
+   outcome and the run's digest (`protocol.RunDigest`: for a failed run the failing step's
+   command, exit, failing tests and output tail, which as text stays within the 250-token
+   digest budget).
+
+`pipeline.cancel` stops a run (its steps' process groups are killed); syred reports it
+`canceled`. A run that syred's own shutdown stopped is reported `error`, not canceled.
+
+**Protocol** (JSON on the machine link; `internal/protocol/pipeline.go`):
+
+| Message | Direction | Payload |
+|---|---|---|
+| `pipeline.run` | hub → syred | run id and sid, project, repo name, remote URL, the checkout the hub knows on that machine, ref, commit (empty: the ref's head), the hub-stored pipeline TOML, the project's container |
+| `pipeline.cancel` | hub → syred | run id |
+| `pipeline.step` | syred → hub, spooled | run id, commit, index, name, command, release, state, exit, duration, start and end, output tail |
+| `pipeline.result` | syred → hub, spooled (fsynced like a final status) | run id, commit, state, error, requires, every step, digest, start and end |
+
+Step reports and results are spooled ([spool.md](spool.md)), applied once each, and the
+applied seq is stored at once, so a run that ends while the hub sleeps is recorded when it
+wakes. `worker.hello` lists the runs syred still runs (`active_pipeline_runs`); once the
+machine's replay is in, a run the hub placed there that is neither listed nor ended is
+ended in `error` (syred restarted). A report for a run that is not running on that machine
+(ended, canceled while it was offline, placed elsewhere) is ignored.
+
+**States.** Run: `queued`, `running`, then `passed`, `failed`, `canceled`, `error` (the run
+says nothing about the code: no commit, a bad pipeline, a lost machine, a memory shed) or
+`skipped` (no pipeline at the commit). Step: `pending`, `running`, `passed`, `failed`,
+`skipped`.
+
+**Tables** (hub SQLite): `pipeline_runs` (id, sid `pl…`, project, repo, ref, sha,
+`triggered_by` merge or manual, the delivered task, machine, state, error, `requires_json`,
+refusals, `digest_json`, created, started, finished, updated) and `pipeline_steps` (run,
+index, name, command, release, state, exit, duration, started, finished, output tail).
+Deleting a repo or project deletes its runs.
+
+**Surfaces.**
+
+- `inspect kind=pipeline`: with a run as target, the run (repo, ref@commit, trigger, state,
+  machine, each step's state and duration) and, when it failed, the failing step's digest;
+  with a project or repo as target (or `repo=` within the project), its recent runs one line
+  each (`pl7qk3m api main@1a2b3c4d5e6f failed (build) on node-01 12-06 14:02`).
+- Pulse: a failed run on the repo's default branch is a `pipeline_failed` trigger for the
+  designated Orchestrator: `pipeline failed: api@1a2b3c4d5e6f build (pl7qk3m)`.
+- REST: `GET /api/projects/{id}/pipeline-runs[?repo=&limit=]`,
+  `POST /api/projects/{id}/repos/{repo}/pipeline-runs`, `GET /api/pipeline-runs/{id}` (steps
+  without their tails), `GET /api/pipeline-runs/{id}/steps/{index}/tail`,
+  `POST /api/pipeline-runs/{id}/cancel`.
+- Web: Projects and repos, a repo's **Runs**: its runs newest first, and the selected run's
+  steps (state, duration, exit, the output tail on opening a step), its digest when it
+  failed, Run pipeline at a ref or commit, and Cancel. Live from `fleet.update` kind
+  `pipeline_run`.
+
+**After a run.** `onPipelineRunFinished` runs once when a run ends; later phases hook there:
+F2 uploads a passing run's step `artifacts`, F3 builds a release when every bound repo's
+latest run on its default branch passed.
+
 ## The deploy file
 
 ```toml
@@ -236,7 +358,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | Phase | What it adds | Done when |
 |---|---|---|
 | F0 Groundwork | The queue rename; the `serving` role and the `pipeline` and `deploy` work classes in policy, the placement gate and the machine policy UI; this document | Build and tests green; nothing calls the queue a pipeline |
-| F1 Pipelines | `internal/pipeline` (TOML schema, parser, `needs` ordering); the runner moves out of the chat gate into `internal/worker/pipeline`; the gate runs from the file; pipeline runs on a commit (`pipeline.run`, `pipeline.step`, `pipeline.result`, spooled), triggered by delivery; `inspect kind=pipeline`; run list in the web app | A merge starts a run on an eligible machine; a failing step shows a digest under 250 tokens |
+| F1 Pipelines (built) | `internal/pipeline` (TOML schema, parser, `needs` ordering); the runner moves out of the chat gate into `internal/worker/pipeline`; the gate runs from the file; pipeline runs on a commit (`pipeline.run`, `pipeline.step`, `pipeline.result`, spooled), triggered by delivery; `inspect kind=pipeline`; run list in the web app ([Pipeline runs](#pipeline-runs)) | A merge starts a run on an eligible machine; a failing step shows a digest under 250 tokens |
 | F2 Blobs and artifacts | `internal/blob` (disk store under `<home>/blobs/sha256/`); `PUT`/`GET /api/blobs/{digest}`; artifacts uploaded after a passing run; retention | A release step's binary is in the blob store and downloadable by digest |
 | F3 Deploy | Environments, targets, secret sets, releases, deploys; `internal/deploy` and the syred applier (`internal/worker/deploy`: release directories, systemd user units, health gate, rollback); `deploy.*` messages; the production approval card | A merged change reaches staging by itself and production after one tap; a failed health gate rolls back |
 | F4 Checks and incidents | `check.state`; incidents by fingerprint; rollback in the watch window; bug issues; pulse triggers; a minimal Ship view | A broken release on a VPS is rolled back, files one bug, is fixed by Autopilot, and the incident resolves after Review and one approval |

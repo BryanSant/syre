@@ -4,6 +4,7 @@ package gitlab
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -263,7 +264,7 @@ func (m glMR) toForgePR(checks forge.ChecksState) forge.PR {
 	case "merged":
 		state = forge.PRMerged
 	}
-	return forge.PR{
+	pr := forge.PR{
 		Number:    m.IID,
 		URL:       m.WebURL,
 		State:     state,
@@ -274,6 +275,12 @@ func (m glMR) toForgePR(checks forge.ChecksState) forge.PR {
 		AutoMerge: m.MergeWhenPipelineSucceeds || m.AutoMergeEnabled,
 		MergedAt:  m.MergedAt,
 	}
+	if state == forge.PRMerged {
+		// A squash merge's commit; a fast-forward has no merge commit and GitLab says
+		// neither (the run then takes the target branch's head).
+		pr.MergeSHA = cmp.Or(m.MergeCommitSHA, m.SquashCommitSHA)
+	}
+	return pr
 }
 
 func (c *Client) OpenPR(ctx context.Context, r forge.Repo, req forge.OpenPRRequest) (forge.PR, error) {

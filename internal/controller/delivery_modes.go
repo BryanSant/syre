@@ -546,6 +546,7 @@ func (h *Hub) deliverDirect(ctx context.Context, svc *FleetService, t store.Task
 		meta["local_behind"] = true
 	}
 	h.recordDeliveryOutcome(ctx, t, store.DeliveryModeDirect, store.DeliveryStatusDelivered, msg, meta)
+	h.onMerged(ctx, t, h.repoOfRemote(ctx, t, cfg.remoteURL), target, cfg.defaultBranch, mRes.MergeSHA)
 	res.Review = rv
 	return res, sErr
 }
@@ -712,6 +713,9 @@ func (h *Hub) deliverPRMerge(ctx context.Context, t store.Task, cur store.Review
 		"merge_sha":    mergeRes.SHA,
 		"auto_merge":   mergeRes.AutoMergeSet,
 	})
+	if mergeRes.Merged {
+		h.onMerged(ctx, t, h.repoOfRemote(ctx, t, remoteURL), cmpOr(pr.Base, cfg.defaultBranch), cfg.defaultBranch, mergeRes.SHA)
+	}
 	res.Review = rv
 	return res, sErr
 }
@@ -1110,6 +1114,11 @@ func (h *Hub) pollOnePR(ctx context.Context, resolver forge.Resolver, r store.Re
 		})
 		if msg != "" && taskErr == nil {
 			h.recordDeliveryOutcome(ctx, task, r.DeliveryMode, status, msg, map[string]any{"pr_number": pr.Number, "pr_url": pr.URL})
+		}
+		// The delivery event of a PR merged outside Syre's own merge (by a person, or by
+		// the forge's auto-merge): a merge into the default branch starts a pipeline run.
+		if pr.State == forge.PRMerged && r.PRState != string(forge.PRMerged) && taskErr == nil {
+			h.onMerged(ctx, task, h.repoOfRemote(ctx, task, r.PRRemoteURL), cmpOr(pr.Base, r.PRBase), "", pr.MergeSHA)
 		}
 	}
 
