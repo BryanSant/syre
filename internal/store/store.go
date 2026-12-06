@@ -85,7 +85,7 @@ type MachineCredential struct {
 	ID            string     `json:"id"`
 	SID           string     `json:"sid"`
 	WorkerID      string     `json:"worker_id"`
-	Source        string     `json:"source"` // MachineCredJoin, MachineCredRotate
+	Source        string     `json:"source"` // MachineCredJoin, MachineCredRotate, MachineCredGit
 	CreatedAt     time.Time  `json:"created_at"`
 	LastUsedAt    *time.Time `json:"last_used_at,omitzero"`
 	RevokedAt     *time.Time `json:"revoked_at,omitzero"`
@@ -96,6 +96,9 @@ type MachineCredential struct {
 const (
 	MachineCredJoin   = "join"   // traded for a join code (syred join)
 	MachineCredRotate = "rotate" // pushed to a connected syred by a rotation
+	// MachineCredGit: minted for a machine the hub attaches to itself (no join), sent
+	// over its link when it links, for git to fetch and push the hub's hosted repos.
+	MachineCredGit = "git"
 )
 
 // MachineJoinCode is a short-lived, single-use code a machine trades for a credential.
@@ -173,12 +176,15 @@ type Project struct {
 // linked many-to-many to Projects via project_repos; ProjectIDs holds all linked project IDs.
 // Per-machine checkouts and worktrees are reported as daemon facts, not stored here.
 type Repo struct {
-	ID            string   `json:"id"`
-	SID           string   `json:"sid"`
-	ProjectIDs    []string `json:"project_ids"`
-	Name          string   `json:"name"`
-	RemoteURL     string   `json:"remote_url"`
-	DefaultBranch string   `json:"default_branch,omitempty"`
+	ID         string   `json:"id"`
+	SID        string   `json:"sid"`
+	ProjectIDs []string `json:"project_ids"`
+	Name       string   `json:"name"`
+	// Identity is what the repo is known by: its remote URL, or the hub that hosts it
+	// (RemoteURL is then empty; machines get a URL on the hub's current address).
+	Identity      RepoIdentity `json:"identity"`
+	RemoteURL     string       `json:"remote_url"`
+	DefaultBranch string       `json:"default_branch,omitempty"`
 	// Pipeline is the repo's hub-stored pipeline (TOML, internal/pipeline/spec) for a repo
 	// that cannot carry .syre/pipeline.toml (someone else's repo). "" = the repo's own
 	// file, if any.
@@ -187,6 +193,31 @@ type Repo struct {
 	MergeStyle   string    `json:"merge_style,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
 }
+
+// RepoIdentity is what a repo is known by.
+type RepoIdentity string
+
+const (
+	// RepoIdentityRemote: the repo is its remote URL (a forge, another server, or a
+	// path on a machine for a repo that lives only in checkouts).
+	RepoIdentityRemote RepoIdentity = "remote"
+	// RepoIdentityHosted: the hub hosts the repo (internal/githost). It has no remote URL
+	// of its own: each machine is given one on the hub's current address when work is
+	// dispatched, so a new hub address does not orphan it.
+	RepoIdentityHosted RepoIdentity = "hosted"
+)
+
+// Valid reports whether i is a known identity.
+func (i RepoIdentity) Valid() bool {
+	switch i {
+	case RepoIdentityRemote, RepoIdentityHosted:
+		return true
+	}
+	return false
+}
+
+// Hosted reports whether the hub hosts the repo.
+func (r Repo) Hosted() bool { return r.Identity == RepoIdentityHosted }
 
 // HasProject reports whether the repo is linked to projectID.
 func (r Repo) HasProject(projectID string) bool {
