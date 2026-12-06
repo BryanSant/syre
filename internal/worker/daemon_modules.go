@@ -3,11 +3,13 @@ package worker
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"runtime"
 
 	"github.com/coder/websocket"
 
 	wblob "github.com/BryanSant/syre/internal/worker/blob"
+	wdeploy "github.com/BryanSant/syre/internal/worker/deploy"
 	"github.com/BryanSant/syre/internal/worker/hublink"
 	wpipeline "github.com/BryanSant/syre/internal/worker/pipeline"
 )
@@ -15,14 +17,14 @@ import (
 // The factory domains' syred sides (docs/design/modules.md, "The syred handler
 // registry"). Each registers its hub messages, its spooled messages and the work it
 // still runs with d.handlers; the daemon adapts itself to the small Host each declares.
-// A new domain's syred side (F3's deploy applier) is attached here and nowhere else in
-// the daemon.
+// A new domain's syred side is attached here and nowhere else in the daemon.
 
 // attachModules builds the domains' syred sides and registers them.
 func (d *Daemon) attachModules() {
 	d.blobs = wblob.New(&d.handlers, d.logger)
 	d.downloads = wblob.NewDownloader(&d.handlers, d.logger)
 	d.pipelines = wpipeline.NewModule(&d.handlers, pipelineHost{d}, d.logger)
+	d.deploys = wdeploy.NewModule(&d.handlers, deployHost{d}, wdeploy.Config{Root: filepath.Join(d.stateDir(), "deploys")}, d.logger)
 }
 
 // hubLink is one hub connection as a domain streaming frames sees it.
@@ -79,4 +81,15 @@ func (h pipelineHost) Upload(ctx context.Context, runID string, arts []wpipeline
 		}
 	}
 	return nil
+}
+
+// deployHost is the daemon as the deploy applier needs it.
+type deployHost struct{ d *Daemon }
+
+func (h deployHost) Send(msgType string, payload any) { h.d.sendJSON(msgType, payload) }
+
+func (h deployHost) Refusal(work string) string { return h.d.admissionRefusal(work, "") }
+
+func (h deployHost) Download(ctx context.Context, scope, digest, dst string) (int64, error) {
+	return h.d.downloads.Download(ctx, scope, digest, dst)
 }

@@ -31,6 +31,7 @@ import (
 	"github.com/BryanSant/syre/internal/worker/activity"
 	wblob "github.com/BryanSant/syre/internal/worker/blob"
 	"github.com/BryanSant/syre/internal/worker/chat"
+	wdeploy "github.com/BryanSant/syre/internal/worker/deploy"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/guard"
 	"github.com/BryanSant/syre/internal/worker/hublink"
@@ -93,12 +94,14 @@ type Daemon struct {
 	stopRun        context.CancelFunc
 
 	// handlers routes the hub's messages to the factory domains' syred sides, which
-	// register with it (daemon_modules.go): pipeline runs, artifact uploads.
+	// register with it (daemon_modules.go): pipeline runs, artifact uploads, deploys.
 	handlers  hublink.Registry
 	pipelines *wpipeline.Module
 	blobs     *wblob.Uploader
 	// downloads fetches blobs from the hub's blob store (a deploy's artifacts).
 	downloads *wblob.Downloader
+	// deploys applies the hub's deploys on this machine (Linux).
+	deploys *wdeploy.Module
 
 	// spool keeps every hub-bound message that matters on disk until the hub applied it
 	// (daemon_spool.go); nil when it could not be opened.
@@ -503,6 +506,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 		d.spoolDisconnectedLoop(bgCtx)
 	}()
 	d.bgWG.Go(func() { d.confirmUpdateLoop(bgCtx) })
+	// A deploy a stopped syred left half applied goes back to its previous release (and is
+	// reported) before the hub could take it for lost.
+	d.deploys.Start(ctx)
 	if strings.TrimSpace(d.cfg.ControllerURL) == "" {
 		return d.runLocal(ctx)
 	}

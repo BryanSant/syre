@@ -87,6 +87,12 @@ const (
 // deploy file.
 func passRun(t *testing.T, cs *chatServer, build *fakeWorker, sha string, binary []byte) pipeline.Run {
 	t.Helper()
+	return passRunWith(t, cs, build, sha, binary, deployTestFile)
+}
+
+// passRunWith is passRun with the commit's deploy file.
+func passRunWith(t *testing.T, cs *chatServer, build *fakeWorker, sha string, binary []byte, deployFile string) pipeline.Run {
+	t.Helper()
 	sent, err := protocol.DecodePayload[protocol.PipelineRun](build.expect(protocol.MsgPipelineRun, 5*time.Second))
 	if err != nil || sent.SHA != sha {
 		t.Fatalf("pipeline.run %+v %v", sent, err)
@@ -100,7 +106,7 @@ func passRun(t *testing.T, cs *chatServer, build *fakeWorker, sha string, binary
 		RunID: sent.RunID, SHA: sha, State: protocol.PipelinePassed,
 		Steps:      []protocol.PipelineStepReport{{RunID: sent.RunID, SHA: sha, Name: "build", Run: "make dist", Release: true, State: protocol.StepPassed}},
 		Artifacts:  []protocol.PipelineArtifact{{Step: "build", Name: "api-linux-amd64", Path: "dist/api-linux-amd64", Digest: string(dg), Size: int64(len(binary))}},
-		DeployFile: deployTestFile, StartedAt: now, FinishedAt: now,
+		DeployFile: deployFile, StartedAt: now, FinishedAt: now,
 	})
 	var run pipeline.Run
 	waitFor(t, 5*time.Second, "the run passed", func() bool {
@@ -113,8 +119,14 @@ func passRun(t *testing.T, cs *chatServer, build *fakeWorker, sha string, binary
 // waitDeploy waits for the deploy of env in state and returns it.
 func waitDeploy(t *testing.T, cs *chatServer, envID string, state protocol.DeployState) deploy.Deploy {
 	t.Helper()
+	return waitDeployWithin(t, cs, envID, state, 5*time.Second)
+}
+
+// waitDeployWithin is waitDeploy with its own timeout.
+func waitDeployWithin(t *testing.T, cs *chatServer, envID string, state protocol.DeployState, within time.Duration) deploy.Deploy {
+	t.Helper()
 	var d deploy.Deploy
-	waitFor(t, 5*time.Second, "a deploy "+string(state), func() bool {
+	waitFor(t, within, "a deploy "+string(state), func() bool {
 		flushEvents(t, cs.testHub)
 		ds, _ := cs.h.mods.deploys.Deploys(context.Background(), deploy.DeployFilter{EnvironmentID: envID, Limit: 1})
 		if len(ds) == 1 && ds[0].State == state {
