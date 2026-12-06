@@ -921,24 +921,26 @@ func formatToolCallLine(tc protocol.AgentToolCall) string {
 	}
 	if tc.ExitCode != nil && *tc.ExitCode != 0 {
 		line += fmt.Sprintf(" (exit %d)", *tc.ExitCode)
-	} else if strings.EqualFold(tc.Status, "failed") {
+	} else if tc.Status == protocol.ToolFailed {
 		line += " (failed)"
 	}
 	return line
 }
 
 func toolCallVerb(tc protocol.AgentToolCall) string {
-	switch strings.ToLower(strings.TrimSpace(tc.Kind)) {
-	case "execute":
+	switch tc.Kind {
+	case protocol.ToolExecute:
 		return "Ran"
-	case "edit":
+	case protocol.ToolEdit:
 		return "Edited"
-	case "read":
+	case protocol.ToolRead:
 		return "Read"
-	case "search":
+	case protocol.ToolSearch:
 		return "Searched"
-	case "fetch":
+	case protocol.ToolFetch:
 		return "Fetched"
+	case protocol.ToolThink, protocol.ToolOther, "":
+		// Named by the tool, below.
 	}
 	name := strings.ToLower(strings.TrimSpace(tc.Name))
 	switch {
@@ -960,7 +962,7 @@ func toolCallVerb(tc protocol.AgentToolCall) string {
 }
 
 func isEditToolCall(tc protocol.AgentToolCall) bool {
-	if strings.EqualFold(strings.TrimSpace(tc.Kind), "edit") {
+	if tc.Kind == protocol.ToolEdit {
 		return true
 	}
 	return isEditToolName(strings.ToLower(strings.TrimSpace(tc.Name)))

@@ -264,18 +264,44 @@ type AgentChatEvent struct {
 	Digest *RunDigest `json:"digest,omitzero"`
 }
 
+// ToolCallKind is what a tool call does (AgentToolCall.Kind), the ACP tool kinds Syre
+// shows: the transcript picks the card's icon by it and the guards their rules. "" when
+// the agent did not say.
+type ToolCallKind string
+
+const (
+	ToolRead    ToolCallKind = "read"    // read files
+	ToolEdit    ToolCallKind = "edit"    // create, edit, move or delete files
+	ToolExecute ToolCallKind = "execute" // run a shell command
+	ToolSearch  ToolCallKind = "search"  // search files or the web
+	ToolFetch   ToolCallKind = "fetch"   // fetch a URL
+	ToolThink   ToolCallKind = "think"   // plan, reason, or run a sub-agent
+	ToolOther   ToolCallKind = "other"   // anything else (MCP tools)
+)
+
+// ToolCallStatus is where a tool call is (AgentToolCall.Status). "" when the agent did
+// not say.
+type ToolCallStatus string
+
+const (
+	ToolPending   ToolCallStatus = "pending"   // announced, not started (or awaiting permission)
+	ToolRunning   ToolCallStatus = "running"   // started
+	ToolCompleted ToolCallStatus = "completed" // finished
+	ToolFailed    ToolCallStatus = "failed"    // finished with an error
+)
+
 // AgentToolCall is a tool invocation shown as a card in the transcript.
 type AgentToolCall struct {
-	ID       string       `json:"id"`
-	Name     string       `json:"name"`             // e.g. Bash, Edit, read_file
-	Kind     string       `json:"kind,omitempty"`   // read, edit, execute, search, fetch, think, other
-	Title    string       `json:"title,omitempty"`  // human summary, e.g. "Run: go test ./..."
-	Status   string       `json:"status,omitempty"` // pending, running, completed, failed
-	Input    string       `json:"input,omitempty"`  // truncated JSON/text
-	Output   string       `json:"output,omitempty"` // truncated text
-	ExitCode *int         `json:"exit_code,omitzero"`
-	Paths    []string     `json:"paths,omitempty"`
-	Images   []AgentImage `json:"images,omitempty"`
+	ID       string         `json:"id"`
+	Name     string         `json:"name"` // e.g. Bash, Edit, read_file
+	Kind     ToolCallKind   `json:"kind,omitempty"`
+	Title    string         `json:"title,omitempty"` // human summary, e.g. "Run: go test ./..."
+	Status   ToolCallStatus `json:"status,omitempty"`
+	Input    string         `json:"input,omitempty"`  // truncated JSON/text
+	Output   string         `json:"output,omitempty"` // truncated text
+	ExitCode *int           `json:"exit_code,omitzero"`
+	Paths    []string       `json:"paths,omitempty"`
+	Images   []AgentImage   `json:"images,omitempty"`
 	// HasDetail: the hub (or, for an observed session, its machine) holds the call's
 	// full input or file snapshots, served by the tool call's detail route (SYR-3K9GB).
 	HasDetail bool `json:"has_detail,omitzero"`

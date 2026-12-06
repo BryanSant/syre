@@ -261,7 +261,7 @@ func (h *Hub) contextPack(ctx context.Context, q store.Question) string {
 		case protocol.EventMessage:
 			lines = append(lines, "Agent: "+oneLine(ev.Text, 600))
 		case protocol.EventToolCall:
-			if ev.ToolCall != nil && (ev.ToolCall.Status == "completed" || ev.ToolCall.Status == "failed") {
+			if ev.ToolCall != nil && (ev.ToolCall.Status == protocol.ToolCompleted || ev.ToolCall.Status == protocol.ToolFailed) {
 				lines = append(lines, "Tool: "+oneLine(firstNonEmpty(ev.ToolCall.Title, ev.ToolCall.Name), 160))
 				for _, p := range ev.ToolCall.Paths {
 					if !files[p] {

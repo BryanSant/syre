@@ -1,6 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
-import { AgentToolCall } from '../../../core/models/agent-chat.models';
+import { ShownToolCall } from '../../../core/models/agent-chat.models';
 import { stripTerminal } from '../../../core/state/agent-text';
 import type { ToolItem } from '../../../core/state/chat-transcript';
 import { IconComponent } from '../../../shared/icon.component';
@@ -398,7 +398,7 @@ export class ToolCallCardComponent {
   private readonly host = inject(TRANSCRIPT_HOST, { optional: true });
   private readonly rootsStore = inject(PathRootsStore);
   private readonly viewer = inject(FileViewerService);
-  readonly call = input.required<AgentToolCall>();
+  readonly call = input.required<ShownToolCall>();
   /** Sub-agent tool calls nested under this call (parent_tool_call_id === call.id). */
   readonly children = input<ToolItem[]>([]);
   /** Rendered inside a parent tool card. */

@@ -65,10 +65,11 @@ func (c *chatState) noteProgress(ev protocol.AgentChatEvent, now time.Time) {
 			return
 		}
 		switch tc.Status {
-		case "completed", "failed":
+		case protocol.ToolCompleted, protocol.ToolFailed:
 			c.toolDoneAt = now
 			delete(c.commands, tc.ID)
 			return
+		case protocol.ToolPending, protocol.ToolRunning, "":
 		}
 		if ev.ParentToolCallID != "" || !isCommandCall(tc) {
 			return
@@ -92,7 +93,7 @@ func (c *chatState) noteProgress(ev protocol.AgentChatEvent, now time.Time) {
 
 // isCommandCall reports a tool call that runs a command (a shell).
 func isCommandCall(tc *protocol.AgentToolCall) bool {
-	if tc.Kind == "execute" {
+	if tc.Kind == protocol.ToolExecute {
 		return true
 	}
 	switch strings.ToLower(tc.Name) {

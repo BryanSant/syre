@@ -327,9 +327,9 @@ func (o *observedSessions) handle(u observe.Update) {
 			}
 		case protocol.EventToolCall:
 			tc := ev.ToolCall
-			if tc.Status == "running" {
+			if tc.Status == protocol.ToolRunning {
 				p.Tool = tc.Name
-				if tc.Kind == "edit" && len(tc.Paths) > 0 && len(st.edits) < maxPendingEdits {
+				if tc.Kind == protocol.ToolEdit && len(tc.Paths) > 0 && len(st.edits) < maxPendingEdits {
 					if st.edits == nil {
 						st.edits = map[string][]string{}
 					}
@@ -340,7 +340,7 @@ func (o *observedSessions) handle(u observe.Update) {
 			p.Tool = ""
 			paths, ok := st.edits[tc.ID]
 			delete(st.edits, tc.ID)
-			if ok && tc.Status == "completed" && now.Sub(ev.At) < observedRecentEdit {
+			if ok && tc.Status == protocol.ToolCompleted && now.Sub(ev.At) < observedRecentEdit {
 				p.ChangedFiles = append(p.ChangedFiles, paths...)
 			}
 		}

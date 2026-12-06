@@ -434,8 +434,8 @@ func compactEventLine(ev protocol.AgentChatEvent) string {
 			return ""
 		}
 		switch ev.ToolCall.Status {
-		case "", "completed", "failed":
-		default:
+		case "", protocol.ToolCompleted, protocol.ToolFailed:
+		case protocol.ToolPending, protocol.ToolRunning:
 			return ""
 		}
 		name := flattenLine(ev.ToolCall.Name)

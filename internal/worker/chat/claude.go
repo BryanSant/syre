@@ -1426,7 +1426,7 @@ func (s *claudeSession) handleAssistant(l *claudeLine) {
 				}
 			}
 			tc := claudeToolCall(b.ID, b.Name, b.Input)
-			tc.Status = "running"
+			tc.Status = protocol.ToolRunning
 			SetFullInput(tc, string(b.Input), claudeInputMax, s.redact)
 			t.tools[b.ID] = tc
 			if sub {
@@ -1468,16 +1468,16 @@ func (s *claudeSession) handleUser(l *claudeLine) {
 		if tc == nil {
 			tc = &protocol.AgentToolCall{ID: b.ToolUseID, Name: "tool"}
 		}
-		tc.Status = "completed"
+		tc.Status = protocol.ToolCompleted
 		if b.IsError {
-			tc.Status = "failed"
+			tc.Status = protocol.ToolFailed
 		}
 		rawText, imgs := claudeToolResult(b.Content, tc.Paths, s.opts.Cwd, true)
-		if tc.Kind == "execute" || tc.Name == "tool" {
+		if tc.Kind == protocol.ToolExecute || tc.Name == "tool" {
 			if code, ok := claudeToolExitCode(rawText); ok {
 				tc.ExitCode = &code
 				if code != 0 {
-					tc.Status = "failed"
+					tc.Status = protocol.ToolFailed
 				}
 			}
 		}
@@ -1830,7 +1830,7 @@ func (s *claudeSession) handleControlRequest(l *claudeLine) {
 		return
 	}
 	tc := claudeToolCall(req.ToolUseID, req.ToolName, req.Input)
-	tc.Status = "pending"
+	tc.Status = protocol.ToolPending
 	p := &claudePending{id: l.RequestID, kind: protocol.ElicitPermission, toolName: req.ToolName, input: req.Input, suggestions: req.Suggestions}
 	el := &protocol.AgentElicitation{ID: l.RequestID, Kind: protocol.ElicitPermission, ToolCall: tc}
 	if req.ToolName == "AskUserQuestion" {
@@ -2048,7 +2048,7 @@ func claudeToolCall(id, name string, input jsontext.Value) *protocol.AgentToolCa
 		}
 		return ""
 	}
-	tc := &protocol.AgentToolCall{ID: id, Name: name, Kind: "other", Input: TruncateJSON(string(input), claudeInputMax)}
+	tc := &protocol.AgentToolCall{ID: id, Name: name, Kind: protocol.ToolOther, Input: TruncateJSON(string(input), claudeInputMax)}
 	firstLine := func(s string) string {
 		s = strings.TrimSpace(s)
 		if i := strings.IndexByte(s, '\n'); i >= 0 {
@@ -2065,26 +2065,26 @@ func claudeToolCall(id, name string, input jsontext.Value) *protocol.AgentToolCa
 	}
 	switch name {
 	case "Bash", "PowerShell":
-		tc.Kind, tc.Title = "execute", "Run: "+firstLine(str("command"))
+		tc.Kind, tc.Title = protocol.ToolExecute, "Run: "+firstLine(str("command"))
 	case "Read":
-		tc.Kind, tc.Title = "read", "Read: "+path
+		tc.Kind, tc.Title = protocol.ToolRead, "Read: "+path
 	case "Write":
-		tc.Kind, tc.Title = "edit", "Write: "+path
+		tc.Kind, tc.Title = protocol.ToolEdit, "Write: "+path
 	case "Edit", "MultiEdit", "NotebookEdit":
-		tc.Kind, tc.Title = "edit", "Edit: "+path
+		tc.Kind, tc.Title = protocol.ToolEdit, "Edit: "+path
 	case "Glob", "Grep":
-		tc.Kind, tc.Title = "search", "Search: "+firstLine(str("pattern"))
+		tc.Kind, tc.Title = protocol.ToolSearch, "Search: "+firstLine(str("pattern"))
 		if p := str("path"); p != "" {
 			tc.Paths = []string{p}
 		}
 	case "WebFetch":
-		tc.Kind, tc.Title = "fetch", "Fetch: "+str("url")
+		tc.Kind, tc.Title = protocol.ToolFetch, "Fetch: "+str("url")
 	case "WebSearch":
-		tc.Kind, tc.Title = "fetch", "Search the web: "+firstLine(str("query"))
+		tc.Kind, tc.Title = protocol.ToolFetch, "Search the web: "+firstLine(str("query"))
 	case "Task", "Agent":
-		tc.Kind, tc.Title = "think", "Agent: "+firstLine(str("description"))
+		tc.Kind, tc.Title = protocol.ToolThink, "Agent: "+firstLine(str("description"))
 	case "TodoWrite":
-		tc.Kind, tc.Title = "think", "Update plan"
+		tc.Kind, tc.Title = protocol.ToolThink, "Update plan"
 	default:
 		if strings.HasPrefix(name, "mcp__") {
 			parts := strings.SplitN(strings.TrimPrefix(name, "mcp__"), "__", 2)

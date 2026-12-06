@@ -171,7 +171,7 @@ func (s *codexSession) endTurnExecs(t *codexTurn) {
 		if e.turn != t.id {
 			continue
 		}
-		tc := &protocol.AgentToolCall{ID: id, Name: "exec", Kind: "execute", Title: "Run: " + ccTruncate(strings.TrimSpace(e.command), 200)}
+		tc := &protocol.AgentToolCall{ID: id, Name: "exec", Kind: protocol.ToolExecute, Title: "Run: " + ccTruncate(strings.TrimSpace(e.command), 200)}
 		if prev := t.items[id]; prev != nil {
 			cp := *prev
 			tc = &cp

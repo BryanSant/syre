@@ -32,7 +32,7 @@ func status(st string) protocol.AgentChatEvent {
 	return protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: st}
 }
 
-func tool(id, name, title, st string) protocol.AgentChatEvent {
+func tool(id, name, title string, st protocol.ToolCallStatus) protocol.AgentChatEvent {
 	return protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &protocol.AgentToolCall{ID: id, Name: name, Title: title, Status: st}}
 }
 

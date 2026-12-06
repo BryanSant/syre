@@ -108,7 +108,7 @@ func TestGrokHostDiscoverAndRead(t *testing.T) {
 		case protocol.EventTitle, protocol.EventUserMessage, protocol.EventMessage:
 			k += ":" + ev.Text
 		case protocol.EventToolCall:
-			k += ":" + ev.ToolCall.Name + ":" + ev.ToolCall.Status
+			k += ":" + ev.ToolCall.Name + ":" + string(ev.ToolCall.Status)
 		case protocol.EventStatus:
 			k += ":" + ev.Status
 		}

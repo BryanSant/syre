@@ -672,7 +672,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		}})
 
 	case tok[MockAskPermissionOutside]:
-		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: "execute", Title: "Run: rm -rf /etc/important", Status: "pending", Input: `{"command":"rm -rf /etc/important"}`}
+		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: rm -rf /etc/important", Status: protocol.ToolPending, Input: `{"command":"rm -rf /etc/important"}`}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
 		s.mu.Lock()
 		fullAccess := protocol.IsFullAccessApproval(s.mode)
@@ -698,7 +698,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		if strings.HasPrefix(ans.OptionID, "allow") {
 			done.Status, done.Output, reply = "completed", "ok", "Done."
 		} else {
-			done.Status = "failed"
+			done.Status = protocol.ToolFailed
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: &done})
 		if !s.deltas(ctx, turn, "m-"+turn, reply) {
@@ -708,7 +708,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
 
 	case tok[MockAskPermission]:
-		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: "execute", Title: "Run: rm -rf build/", Status: "pending", Input: `{"command":"rm -rf build/"}`}
+		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: rm -rf build/", Status: protocol.ToolPending, Input: `{"command":"rm -rf build/"}`}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
 		s.mu.Lock()
 		mode := s.mode
@@ -739,7 +739,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		if strings.HasPrefix(ans.OptionID, "allow") {
 			done.Status, done.Output, reply = "completed", "removed build/", "Done: build/ was removed."
 		} else {
-			done.Status = "failed"
+			done.Status = protocol.ToolFailed
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: &done})
 		if !s.deltas(ctx, turn, "m-"+turn, reply) {
@@ -778,7 +778,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			s.cancelled(turn)
 			return
 		}
-		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: "execute", Title: "Run: go test ./...", Status: "running", Input: `{"command":"go test ./..."}`}
+		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: go test ./...", Status: protocol.ToolRunning, Input: `{"command":"go test ./..."}`}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
 		if !s.sleep(ctx, hold) {
 			s.cancelled(turn)
@@ -826,7 +826,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			s.cancelled(turn)
 			return
 		}
-		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Read", Kind: "read", Title: "Read README.md", Status: "running", Paths: []string{"README.md"}}
+		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Read", Kind: protocol.ToolRead, Title: "Read README.md", Status: protocol.ToolRunning, Paths: []string{"README.md"}}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
 		if !s.sleep(ctx, step) {
 			s.cancelled(turn)
@@ -868,7 +868,7 @@ func (s *mockSession) editFile(ctx context.Context, turn string) bool {
 		raw, _ := json.Marshal(input)
 		e := claudeEditStart(name, raw, s.opts.Cwd)
 		tc := claudeToolCall(id, name, raw)
-		tc.Status = "running"
+		tc.Status = protocol.ToolRunning
 		SetFullInput(tc, string(raw), claudeInputMax, Redact)
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tc})
 		if !s.sleep(ctx, s.eng.step()) {
@@ -912,9 +912,9 @@ func (s *mockSession) subagents(ctx context.Context, turn string) bool {
 		hold = 1200 * time.Millisecond
 	}
 	emit := func(ev protocol.AgentChatEvent) { ev.TurnID = turn; s.emitEv(ev) }
-	toolEv := func(parent, id, name, title, status string) protocol.AgentChatEvent {
+	toolEv := func(parent, id, name, title string, status protocol.ToolCallStatus) protocol.AgentChatEvent {
 		return protocol.AgentChatEvent{Kind: protocol.EventToolCall, ParentToolCallID: parent,
-			ToolCall: &protocol.AgentToolCall{ID: id, Name: name, Kind: "execute", Title: title, Status: status}}
+			ToolCall: &protocol.AgentToolCall{ID: id, Name: name, Kind: protocol.ToolExecute, Title: title, Status: status}}
 	}
 	a, b := "task-a-"+turn, "task-b-"+turn
 	emit(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: "Splitting the work."})

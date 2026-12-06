@@ -121,7 +121,7 @@ func (s *mockSession) runStallTurn(ctx context.Context, p protocol.AgentChatProm
 		s.mu.Lock()
 		s.jobProc = proc
 		s.mu.Unlock()
-		tc := &protocol.AgentToolCall{ID: "job-" + turn, Name: "Bash", Kind: "execute", Title: "Run: " + command + " &", Status: "running"}
+		tc := &protocol.AgentToolCall{ID: "job-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: " + command + " &", Status: protocol.ToolRunning}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tc})
 		done := *tc
 		done.Status, done.Output = "completed", "started in the background"
@@ -176,11 +176,11 @@ func (s *mockSession) answerNote(ctx context.Context, turn string) {
 		s.jobProc = nil
 		s.mu.Unlock()
 		if job != nil {
-			tc := &protocol.AgentToolCall{ID: "kill-" + turn, Name: "Bash", Kind: "execute", Title: "Run: kill the stuck job", Status: "running"}
+			tc := &protocol.AgentToolCall{ID: "kill-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: kill the stuck job", Status: protocol.ToolRunning}
 			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tc})
 			killHelper(job)
 			done := *tc
-			done.Status = "completed"
+			done.Status = protocol.ToolCompleted
 			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: &done})
 		}
 		if !s.deltas(ctx, turn, "m-"+turn, "Stopped the stuck job.") {
@@ -196,7 +196,7 @@ func (s *mockSession) answerNote(ctx context.Context, turn string) {
 func (s *mockSession) hang(ctx context.Context, turn, kind string) {
 	command := mockHelperCommand(kind)
 	argv := mockHelperArgv(command)
-	tc := &protocol.AgentToolCall{ID: "cmd-" + turn, Name: "Bash", Kind: "execute", Title: "Run: " + command, Status: "running",
+	tc := &protocol.AgentToolCall{ID: "cmd-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: " + command, Status: protocol.ToolRunning,
 		Input: `{"command":"` + strings.ReplaceAll(command, `"`, `\"`) + `"}`}
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tc})
 	proc, err := s.startHelper(argv)
@@ -218,9 +218,9 @@ func (s *mockSession) hang(ctx context.Context, turn, kind string) {
 	s.inCommand = false
 	s.mu.Unlock()
 	done := *tc
-	done.Status = "failed"
+	done.Status = protocol.ToolFailed
 	if ctx.Err() == nil {
-		done.Status = "completed"
+		done.Status = protocol.ToolCompleted
 	}
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: &done})
 	if ctx.Err() != nil {

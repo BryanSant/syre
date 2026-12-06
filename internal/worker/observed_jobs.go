@@ -127,7 +127,7 @@ func (o *observedSessions) applyJobEvents(s observe.Session, evs []protocol.Agen
 func (sj *sessionJobs) apply(ev protocol.AgentChatEvent) bool {
 	if ev.Kind == protocol.EventToolCall {
 		tc := ev.ToolCall
-		if tc.Status == "running" {
+		if tc.Status == protocol.ToolRunning {
 			if tc.Name == "Bash" && len(sj.bash) < maxBashCalls {
 				sj.bash[tc.ID] = bashCall{command: bashCommand(tc), at: ev.At}
 			}
@@ -137,7 +137,7 @@ func (sj *sessionJobs) apply(ev protocol.AgentChatEvent) bool {
 		// A foreground sub-agent ends with its call.
 		if j := sj.jobs[tc.ID]; j != nil && j.job.Kind == protocol.JobAgent && !j.job.Background && !j.job.Finished() {
 			st := protocol.JobDone
-			if tc.Status == "failed" {
+			if tc.Status == protocol.ToolFailed {
 				st = protocol.JobFailed
 			}
 			j.finish(st, nil, ev.At)

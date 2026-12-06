@@ -878,16 +878,16 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 						tc = &protocol.AgentToolCall{ID: b.ToolUseID}
 					}
 					delete(tools, b.ToolUseID)
-					tc.Status = "completed"
+					tc.Status = protocol.ToolCompleted
 					if b.IsError {
-						tc.Status = "failed"
+						tc.Status = protocol.ToolFailed
 					}
 					rawText, imgs := chat.ClaudeToolResult(b.Content, tc.Paths)
-					if tc.Kind == "execute" || tc.Name == "" {
+					if tc.Kind == protocol.ToolExecute || tc.Name == "" {
 						if code, ok := chat.ClaudeExitCode(rawText); ok {
 							tc.ExitCode = &code
 							if code != 0 {
-								tc.Status = "failed"
+								tc.Status = protocol.ToolFailed
 							}
 						}
 					}
@@ -969,7 +969,7 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 					}
 					tc := chat.ClaudeToolCall(b.ID, b.Name, b.Input)
 					tc.Input = chat.Redact(tc.Input)
-					tc.Status = "running"
+					tc.Status = protocol.ToolRunning
 					chat.SetFullInput(tc, string(b.Input), chat.ClaudeInputMax, chat.Redact)
 					tools[b.ID] = tc
 					cp := *tc

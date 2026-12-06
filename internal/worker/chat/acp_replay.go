@@ -80,11 +80,11 @@ func (r *ACPReplay) Update(raw jsontext.Value) ([]protocol.AgentChatEvent, strin
 		cp := *tc
 		tc.FullInput, tc.FullInputTruncated = "", false // once
 		cp.Input, cp.Output = Redact(cp.Input), Redact(cp.Output)
-		if cp.Status == "pending" {
-			cp.Status = "running" // recorded, so started
+		if cp.Status == protocol.ToolPending {
+			cp.Status = protocol.ToolRunning // recorded, so started
 		}
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp})
-		if cp.Status == "completed" || cp.Status == "failed" {
+		if cp.Status == protocol.ToolCompleted || cp.Status == protocol.ToolFailed {
 			delete(r.turn.tools, u.ToolCallID)
 		}
 	case "plan":
@@ -107,9 +107,9 @@ func (r *ACPReplay) Flush(stopReason string) []protocol.AgentChatEvent {
 	for id, tc := range r.turn.tools {
 		delete(r.turn.tools, id)
 		cp := *tc
-		cp.Status = "completed"
+		cp.Status = protocol.ToolCompleted
 		if stopReason != "" && stopReason != "end_turn" {
-			cp.Status = "failed"
+			cp.Status = protocol.ToolFailed
 		}
 		cp.Input, cp.Output = Redact(cp.Input), Redact(cp.Output)
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp})

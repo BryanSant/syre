@@ -369,7 +369,7 @@ func (p *copilotPermission) elicitation(id string) *protocol.AgentElicitation {
 	raw, _ := json.Marshal(args)
 	callID := cmpOr(p.ToolCallID, id)
 	tc := copilotToolCall(callID, name, "", raw)
-	tc.Status = "pending"
+	tc.Status = protocol.ToolPending
 	if len(args) == 0 {
 		tc.Input = ""
 	}
@@ -438,7 +438,7 @@ func copilotShellExitCode(s string) (int, bool) {
 
 // copilotToolCall describes a tool call from its name and arguments.
 func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.AgentToolCall {
-	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: cmpOr(title, name),
+	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: protocol.ToolRunning, Kind: protocol.ToolOther, Title: cmpOr(title, name),
 		Input: chat.Redact(chat.TruncateJSON(string(args), 4000))}
 	var a struct {
 		Command     string `json:"command"`
@@ -448,28 +448,28 @@ func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.Agen
 	_ = json.Unmarshal(args, &a)
 	switch name {
 	case "bash", "powershell", "shell", "write_bash", "write_powershell":
-		tc.Kind = "execute"
+		tc.Kind = protocol.ToolExecute
 		if a.Command != "" {
 			tc.Title = "Run: " + chat.Redact(chat.Truncate(a.Command, 200))
 		}
 	case "edit", "create", "str_replace_editor", "str_replace", "write", "apply_patch":
-		tc.Kind = "edit"
+		tc.Kind = protocol.ToolEdit
 		if a.Path != "" {
 			tc.Paths = []string{a.Path}
 			tc.Title = "Edit: " + a.Path
 		}
 	case "view", "read", "read_file":
-		tc.Kind = "read"
+		tc.Kind = protocol.ToolRead
 		if a.Path != "" {
 			tc.Paths = []string{a.Path}
 			tc.Title = "Read: " + a.Path
 		}
 	case "grep", "glob", "search":
-		tc.Kind = "search"
+		tc.Kind = protocol.ToolSearch
 	case "web_fetch", "fetch":
-		tc.Kind = "fetch"
+		tc.Kind = protocol.ToolFetch
 	case "task", "agent":
-		tc.Kind = "think"
+		tc.Kind = protocol.ToolThink
 		if a.Description != "" && title == "" {
 			tc.Title = "Agent: " + chat.Truncate(a.Description, 200)
 		}
@@ -656,21 +656,21 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 				tc = &protocol.AgentToolCall{ID: d.ToolCallID, Name: "tool"}
 			}
 			delete(tools, d.ToolCallID)
-			tc.Status = "completed"
+			tc.Status = protocol.ToolCompleted
 			if d.Success != nil && !*d.Success {
-				tc.Status = "failed"
+				tc.Status = protocol.ToolFailed
 			}
 			if d.ShellExecution != nil && d.ShellExecution.ExitCode != nil {
 				n := *d.ShellExecution.ExitCode
 				tc.ExitCode = &n
 				if n != 0 {
-					tc.Status = "failed"
+					tc.Status = protocol.ToolFailed
 				}
-			} else if tc.Kind == "execute" && d.Result != nil {
+			} else if tc.Kind == protocol.ToolExecute && d.Result != nil {
 				if code, ok := copilotShellExitCode(d.Result.Content); ok {
 					tc.ExitCode = &code
 					if code != 0 {
-						tc.Status = "failed"
+						tc.Status = protocol.ToolFailed
 					}
 				}
 			}
@@ -682,7 +682,7 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 			}
 			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ParentToolCallID: d.ParentToolCallID, ToolCall: tc}, at)
 			// A sub-agent's todos don't replace the session's plan card.
-			if plan := todos.done(d.ToolCallID, tc.Status == "completed"); plan != nil && d.ParentToolCallID == "" {
+			if plan := todos.done(d.ToolCallID, tc.Status == protocol.ToolCompleted); plan != nil && d.ParentToolCallID == "" {
 				add(protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan}, at)
 			}
 			if slices.ContainsFunc(prompts, func(p copilotPrompt) bool { return p.id == "tool:"+d.ToolCallID }) {

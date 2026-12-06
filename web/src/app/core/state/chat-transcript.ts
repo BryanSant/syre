@@ -13,6 +13,7 @@ import {
   AgentTokenUsage,
   AgentToolCall,
   ChatStatus,
+  ShownToolCall,
 } from '../models/agent-chat.models';
 import { CHAT_PROTOCOL } from '../services/chat-protocol';
 import { cleanProse, splitWrappers, stripTerminal } from './agent-text';
@@ -53,7 +54,7 @@ export interface ToolItem {
   type: 'tool';
   key: string;
   turnId: string;
-  call: AgentToolCall;
+  call: ShownToolCall;
   /** Sub-agent tool calls nested under this call (parent_tool_call_id === call.id). */
   children?: ToolItem[];
   at: string;
@@ -297,7 +298,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       const call = ev.tool_call;
       if (!call?.id) return s;
       const parentId = ev.parent_tool_call_id || '';
-      const applyRunning = (items: TranscriptItem[], merged: AgentToolCall): TranscriptState => {
+      const applyRunning = (items: TranscriptItem[], merged: ShownToolCall): TranscriptState => {
         const running = merged.status === 'running' || merged.status === 'pending';
         const next = { ...s, items };
         if (running) {
@@ -326,7 +327,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
 
       const items = closeThoughts(s.items, turnId);
       const idx = items.findIndex((i) => i.type === 'tool' && i.call.id === call.id);
-      let merged: AgentToolCall;
+      let merged: ShownToolCall;
       if (idx >= 0) {
         const cur = items[idx] as ToolItem;
         merged = mergeToolCall(cur.call, call);
@@ -604,14 +605,14 @@ function upsertNestedTool(
   call: AgentToolCall,
   turnId: string,
   at: string,
-): { items: TranscriptItem[]; merged: AgentToolCall } | null {
+): { items: TranscriptItem[]; merged: ShownToolCall } | null {
   for (let n = 0; n < items.length; n++) {
     const it = items[n];
     if (it.type !== 'tool') continue;
     if (it.call.id === parentId) {
       const children = [...(it.children ?? [])];
       const ci = children.findIndex((c) => c.call.id === call.id);
-      let merged: AgentToolCall;
+      let merged: ShownToolCall;
       if (ci >= 0) {
         merged = mergeToolCall(children[ci].call, call);
         children[ci] = { ...children[ci], call: merged };
@@ -640,7 +641,7 @@ function updateExistingNestedTool(
   items: TranscriptItem[],
   call: AgentToolCall,
   inChild = false,
-): { items: TranscriptItem[]; merged: AgentToolCall } | null {
+): { items: TranscriptItem[]; merged: ShownToolCall } | null {
   for (let n = 0; n < items.length; n++) {
     const it = items[n];
     if (it.type !== 'tool') continue;
@@ -662,7 +663,7 @@ function updateExistingNestedTool(
   return null;
 }
 
-function mergeToolCall(cur: AgentToolCall, upd: AgentToolCall): AgentToolCall {
+function mergeToolCall(cur: ShownToolCall, upd: AgentToolCall): ShownToolCall {
   return {
     ...cur,
     // Keep the call's real name when a later result carries no name or the generic "tool" fallback (SYR-CR4RZ).

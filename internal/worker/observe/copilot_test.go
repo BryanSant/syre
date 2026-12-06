@@ -22,7 +22,7 @@ func copilotStatuses(evs []protocol.AgentChatEvent) []string {
 		case ev.Kind == protocol.EventTurnEnd:
 			got = append(got, "turn_end:"+ev.StopReason)
 		case ev.Kind == protocol.EventToolCall && ev.ToolCall.Status != "running":
-			got = append(got, "tool:"+ev.ToolCall.Status)
+			got = append(got, "tool:"+string(ev.ToolCall.Status))
 		}
 	}
 	return got

@@ -983,7 +983,7 @@ func (m *migration) lastUpdates(ctx context.Context, t store.Task) []string {
 				switch {
 				case ev.Kind == protocol.EventMessage:
 					add("message", ev.Text)
-				case ev.Kind == protocol.EventToolCall && ev.ToolCall != nil && ev.ToolCall.Status == "completed":
+				case ev.Kind == protocol.EventToolCall && ev.ToolCall != nil && ev.ToolCall.Status == protocol.ToolCompleted:
 					add("tool call", ev.ToolCall.Title)
 				case ev.Kind == protocol.EventError && ev.Error != nil:
 					add("error", ev.Error.Message)

@@ -40,7 +40,7 @@ func TestCodexEventsFromRollout(t *testing.T) {
 		case protocol.EventUserMessage, protocol.EventMessage:
 			s += ":" + ev.Text
 		case protocol.EventToolCall:
-			s += ":" + ev.ToolCall.Status + ":" + ev.ToolCall.Kind + ":" + ev.ToolCall.Title
+			s += ":" + string(ev.ToolCall.Status) + ":" + string(ev.ToolCall.Kind) + ":" + ev.ToolCall.Title
 		case protocol.EventTurnEnd:
 			s += ":" + ev.StopReason
 		case protocol.EventUsage:

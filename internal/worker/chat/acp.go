@@ -902,11 +902,42 @@ func (t *acpTurn) toolCall(u *acpUpdate) *protocol.AgentToolCall {
 	}
 	tc := t.tools[u.ToolCallID]
 	if tc == nil {
-		tc = &protocol.AgentToolCall{ID: u.ToolCallID, Status: "pending"}
+		tc = &protocol.AgentToolCall{ID: u.ToolCallID, Status: protocol.ToolPending}
 		t.tools[u.ToolCallID] = tc
 	}
 	mergeToolCallOpts(tc, u, !t.replay)
 	return tc
+}
+
+// acpToolKind maps an ACP tool kind to Syre's: delete and move change files (edit),
+// switch_mode and kinds ACP may add later are other.
+func acpToolKind(kind string) protocol.ToolCallKind {
+	switch k := protocol.ToolCallKind(kind); k {
+	case protocol.ToolRead, protocol.ToolEdit, protocol.ToolExecute, protocol.ToolSearch,
+		protocol.ToolFetch, protocol.ToolThink, protocol.ToolOther:
+		return k
+	}
+	switch kind {
+	case "delete", "move":
+		return protocol.ToolEdit
+	}
+	return protocol.ToolOther
+}
+
+// acpToolStatus maps an ACP tool call status to Syre's; false for "" or a status ACP
+// may add later (the call keeps the status it had).
+func acpToolStatus(status string) (protocol.ToolCallStatus, bool) {
+	switch status {
+	case "pending":
+		return protocol.ToolPending, true
+	case "in_progress":
+		return protocol.ToolRunning, true
+	case "completed":
+		return protocol.ToolCompleted, true
+	case "failed":
+		return protocol.ToolFailed, true
+	}
+	return "", false
 }
 
 // mergeToolCall applies a tool_call / tool_call_update (or a permission's toolCall).
@@ -918,28 +949,26 @@ func mergeToolCallOpts(tc *protocol.AgentToolCall, u *acpUpdate, allowInlineImag
 	if u.Title != nil && *u.Title != "" {
 		tc.Title = *u.Title
 	}
-	prevKind := tc.Kind
+	prevKind := string(tc.Kind)
+	rawKind := prevKind
 	if u.Kind != nil && *u.Kind != "" {
-		tc.Kind = *u.Kind
+		rawKind = *u.Kind
+		tc.Kind = acpToolKind(rawKind)
 	}
 	if u.Status != nil {
-		switch *u.Status {
-		case "in_progress":
-			tc.Status = "running"
-		case "":
-		default:
-			tc.Status = *u.Status
+		if st, ok := acpToolStatus(*u.Status); ok {
+			tc.Status = st
 		}
 	}
 	if tc.Name == "" || tc.Name == prevKind {
 		if name := acpToolName(u); name != "" {
 			tc.Name = name
 		} else {
-			tc.Name = tc.Kind
+			tc.Name = rawKind
 		}
 	}
-	if (tc.Kind == "" || tc.Kind == "other") && isACPSubagentTool(tc.Name) {
-		tc.Kind = "think"
+	if (tc.Kind == "" || tc.Kind == protocol.ToolOther) && isACPSubagentTool(tc.Name) {
+		tc.Kind = protocol.ToolThink
 	}
 	if len(u.RawInput) > 0 && string(u.RawInput) != "null" {
 		raw := compactJSON(u.RawInput)
@@ -976,13 +1005,13 @@ func mergeToolCallOpts(tc *protocol.AgentToolCall, u *acpUpdate, allowInlineImag
 			tc.ExitCode = &code
 		}
 	}
-	if tc.ExitCode == nil && tc.Kind == "execute" && out != "" {
+	if tc.ExitCode == nil && tc.Kind == protocol.ToolExecute && out != "" {
 		if code, ok := acpContentExitCode(out); ok {
 			tc.ExitCode = &code
 		}
 	}
-	if tc.ExitCode != nil && *tc.ExitCode != 0 && tc.Status == "completed" {
-		tc.Status = "failed"
+	if tc.ExitCode != nil && *tc.ExitCode != 0 && tc.Status == protocol.ToolCompleted {
+		tc.Status = protocol.ToolFailed
 	}
 	for _, p := range content.diffPaths {
 		if !contains(tc.Paths, p) {
@@ -1186,7 +1215,7 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 	}
 	var u acpUpdate
 	_ = unmarshal(p.ToolCall, &u)
-	tc := &protocol.AgentToolCall{ID: u.ToolCallID, Status: "pending"}
+	tc := &protocol.AgentToolCall{ID: u.ToolCallID, Status: protocol.ToolPending}
 	mergeToolCall(tc, &u)
 
 	s.mu.Lock()

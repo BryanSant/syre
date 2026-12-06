@@ -730,7 +730,7 @@ func AgyEvents(sessionID string, steps []agyStep, offset int64) ([]protocol.Agen
 			tc := agyToolCall(st.Payload)
 			switch st.Status {
 			case agyDone:
-				tc.Status = "completed"
+				tc.Status = protocol.ToolCompleted
 				if tc.Name == "update_steps" {
 					if plan := agyPlan(pbBytes(st.Payload, 5, 4, 3)); plan != nil {
 						add(protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan}, at)
@@ -738,19 +738,19 @@ func AgyEvents(sessionID string, steps []agyStep, offset int64) ([]protocol.Agen
 				}
 				rawOut := pbString(st.Payload, 140, 2, 1)
 				tc.Output = chat.Redact(chat.Truncate(rawOut, 4000))
-				if tc.Kind == "execute" {
+				if tc.Kind == protocol.ToolExecute {
 					if code, ok := agyOutputExitCode(rawOut); ok {
 						tc.ExitCode = &code
 						if code != 0 {
-							tc.Status = "failed"
+							tc.Status = protocol.ToolFailed
 						}
 					}
 				}
 			case agyFailed:
-				tc.Status = "failed"
+				tc.Status = protocol.ToolFailed
 				tc.Output = chat.Redact(chat.Truncate(pbString(st.Error, 2), 4000))
 			case agyCancelled:
-				tc.Status = "failed"
+				tc.Status = protocol.ToolFailed
 				tc.Output = "cancelled"
 			default:
 				add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, at)
@@ -810,7 +810,7 @@ func agyToolCall(p []byte) *protocol.AgentToolCall { return agyCallFrom(pbBytes(
 // agyCallFrom describes a tool call (1 id, 2 name, 3 JSON args), status running.
 func agyCallFrom(call []byte) *protocol.AgentToolCall {
 	id, name, args := pbString(call, 1), pbString(call, 2), pbBytes(call, 3)
-	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: name,
+	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: protocol.ToolRunning, Kind: protocol.ToolOther, Title: name,
 		Input: chat.Redact(chat.TruncateJSON(string(args), 4000))}
 	var a struct {
 		CommandLine string `json:"CommandLine"`
@@ -825,31 +825,31 @@ func agyCallFrom(call []byte) *protocol.AgentToolCall {
 	}
 	switch name {
 	case "run_command":
-		tc.Kind = "execute"
+		tc.Kind = protocol.ToolExecute
 		if a.CommandLine != "" {
 			tc.Title = "Run: " + chat.Redact(chat.Truncate(a.CommandLine, 200))
 		}
 	case "edit_file", "write_file", "replace_file_content", "multi_replace_file_content":
-		tc.Kind = "edit"
+		tc.Kind = protocol.ToolEdit
 		if a.Path != "" {
 			tc.Paths, tc.Title = []string{a.Path}, "Edit: "+a.Path
 		}
 	case "read_file", "view_file":
-		tc.Kind = "read"
+		tc.Kind = protocol.ToolRead
 		if a.Path != "" {
 			tc.Paths, tc.Title = []string{a.Path}, "Read: "+a.Path
 		}
 	case "grep_search", "find_by_name", "list_dir", "codebase_search":
-		tc.Kind = "search"
+		tc.Kind = protocol.ToolSearch
 	case "search_web", "read_url_content":
-		tc.Kind = "fetch"
+		tc.Kind = protocol.ToolFetch
 		if a.Query != "" {
 			tc.Title = "Search: " + chat.Truncate(a.Query, 160)
 		}
 	case "update_steps":
-		tc.Kind = "think"
+		tc.Kind = protocol.ToolThink
 	case "invoke_subagent":
-		tc.Kind = "think"
+		tc.Kind = protocol.ToolThink
 		if a.Role != "" && a.Summary == "" {
 			tc.Title = "Agent: " + chat.Truncate(a.Role, 200)
 		}

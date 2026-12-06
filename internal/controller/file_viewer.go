@@ -635,7 +635,7 @@ func (h *Hub) keepToolDetail(ctx context.Context, chatID string, ev protocol.Age
 	}
 	out, had := tc.StripDetail()
 	if !had {
-		if tc.Kind != "edit" {
+		if tc.Kind != protocol.ToolEdit {
 			return ev
 		}
 		cp := *tc

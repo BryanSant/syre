@@ -396,9 +396,9 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 		for _, id := range slices.Sorted(maps.Keys(st.tools)) {
 			tc := st.tools[id]
 			delete(st.tools, id)
-			tc.Status = "completed"
+			tc.Status = protocol.ToolCompleted
 			if failed {
-				tc.Status = "failed"
+				tc.Status = protocol.ToolFailed
 			}
 			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
 		}
@@ -506,9 +506,9 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 					continue // a call read in an earlier pass
 				}
 				delete(st.tools, id)
-				tc.Status = "completed"
+				tc.Status = protocol.ToolCompleted
 				if res.IsError || len(res.Error) > 0 && string(res.Error) != "null" {
-					tc.Status = "failed"
+					tc.Status = protocol.ToolFailed
 				}
 				tc.Output = redactCut(cmpOr(res.Text, museOutputText(res.Output)), chat.ClaudeOutputMax)
 				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
@@ -577,7 +577,7 @@ func museToolCall(id, rawName, input string) *protocol.AgentToolCall {
 			name = name[i+len(sep):]
 		}
 	}
-	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: name,
+	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: protocol.ToolRunning, Kind: protocol.ToolOther, Title: name,
 		Input: chat.Redact(chat.TruncateJSON(input, museInputMax))}
 	var args map[string]any
 	_ = json.Unmarshal([]byte(input), &args)
@@ -592,7 +592,7 @@ func museToolCall(id, rawName, input string) *protocol.AgentToolCall {
 	path := str("path", "file_path", "target_path", "target", "filename")
 	switch name {
 	case "apply_patch", "edit_file", "write_file", "delete_file":
-		tc.Kind = "edit"
+		tc.Kind = protocol.ToolEdit
 		if path != "" {
 			tc.Paths = []string{path}
 		}
@@ -603,12 +603,12 @@ func museToolCall(id, rawName, input string) *protocol.AgentToolCall {
 			tc.Title = "Edit: " + strings.Join(tc.Paths, ", ")
 		}
 	case "bash", "exec_command", "shell":
-		tc.Kind = "execute"
+		tc.Kind = protocol.ToolExecute
 		if cmd := str("cmd", "command"); cmd != "" {
 			tc.Title = "Run: " + chat.Redact(chat.Truncate(cmd, 200))
 		}
 	case "read_file":
-		tc.Kind = "read"
+		tc.Kind = protocol.ToolRead
 		if path != "" {
 			tc.Paths = []string{path}
 			tc.Title = "Read: " + path

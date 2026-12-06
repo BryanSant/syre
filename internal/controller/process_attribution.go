@@ -78,7 +78,7 @@ func pruneRecent[T any](list []T, now time.Time, at func(T) time.Time) []T {
 // noteAgentCommand records an agent's shell tool call (from its chat events).
 func (h *Hub) noteAgentCommand(workerID string, cs store.ChatSession, ev protocol.AgentChatEvent) {
 	tc := ev.ToolCall
-	if tc == nil || tc.Kind != "execute" || tc.Status != "running" {
+	if tc == nil || tc.Kind != protocol.ToolExecute || tc.Status != protocol.ToolRunning {
 		return
 	}
 	text := strings.TrimSpace(strings.TrimPrefix(tc.Title, "Run: "))

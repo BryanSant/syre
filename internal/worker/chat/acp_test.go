@@ -845,7 +845,7 @@ func TestACPMergeToolCallNames(t *testing.T) {
 		name     string
 		updates  []acpUpdate
 		wantName string
-		wantKind string
+		wantKind protocol.ToolCallKind
 	}{
 		{
 			name: "grok rawInput.variant Bash",

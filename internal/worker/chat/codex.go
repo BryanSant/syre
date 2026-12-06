@@ -1626,7 +1626,7 @@ func (s *codexSession) handleItem(t *codexTurn, it codexItem, completed bool) {
 		return
 	}
 	if completed && it.Type == "subAgentActivity" {
-		tc.Status = "completed" // the item has no status of its own
+		tc.Status = protocol.ToolCompleted // the item has no status of its own
 	}
 	change := it.Type == "fileChange"
 	var reads map[string]fileState
@@ -1668,7 +1668,7 @@ func (s *codexSession) handleItem(t *codexTurn, it codexItem, completed bool) {
 			// The whole patch goes once, with the item's first event.
 			SetFullInput(tc, codexChangeDiffs(it), claudeInputMax, s.redact)
 		}
-		if completed && tc.Status == "completed" {
+		if completed && tc.Status == protocol.ToolCompleted {
 			tc.Files = s.changeFiles(it, starts)
 		}
 	}
@@ -1723,23 +1723,23 @@ func (s *codexSession) changeFiles(it codexItem, starts map[string]fileState) []
 	return out
 }
 
-func codexStatus(st string) string {
+// codexStatus maps a codex item's status to a tool call's; a status codex may add later
+// reads as running.
+func codexStatus(st string) protocol.ToolCallStatus {
 	switch st {
-	case "inProgress", "":
-		return "running"
 	case "completed":
-		return "completed"
+		return protocol.ToolCompleted
 	case "failed", "declined":
-		return "failed"
+		return protocol.ToolFailed
 	}
-	return st
+	return protocol.ToolRunning
 }
 
 func codexToolCall(it codexItem) *protocol.AgentToolCall {
 	tc := &protocol.AgentToolCall{ID: it.ID, Status: codexStatus(it.Status)}
 	switch it.Type {
 	case "commandExecution":
-		tc.Name, tc.Kind = "exec", "execute"
+		tc.Name, tc.Kind = "exec", protocol.ToolExecute
 		tc.Title = "Run: " + ccTruncate(strings.TrimSpace(it.Command), 200)
 		tc.Input = ccTruncate(it.Command, claudeInputMax)
 		if it.AggregatedOutput != nil {
@@ -1748,15 +1748,15 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 		if it.ExitCode != nil {
 			n := *it.ExitCode
 			tc.ExitCode = &n
-			if n != 0 && tc.Status == "completed" {
-				tc.Status = "failed"
+			if n != 0 && tc.Status == protocol.ToolCompleted {
+				tc.Status = protocol.ToolFailed
 			}
 		}
-		if it.ExitCode != nil && tc.Output == "" && tc.Status != "running" {
+		if it.ExitCode != nil && tc.Output == "" && tc.Status != protocol.ToolRunning {
 			tc.Output = fmt.Sprintf("exit code %d", *it.ExitCode)
 		}
 	case "fileChange":
-		tc.Name, tc.Kind = "patch", "edit"
+		tc.Name, tc.Kind = "patch", protocol.ToolEdit
 		var diffs []string
 		for _, c := range it.Changes {
 			tc.Paths = append(tc.Paths, c.Path)
@@ -1771,7 +1771,7 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 			tc.Output = "declined"
 		}
 	case "mcpToolCall":
-		tc.Name, tc.Kind = it.Server+"."+it.Tool, "other"
+		tc.Name, tc.Kind = it.Server+"."+it.Tool, protocol.ToolOther
 		tc.Title = it.Server + ": " + it.Tool
 		tc.Input = TruncateJSON(string(it.Arguments), claudeInputMax)
 		if it.Error != nil {
@@ -1780,15 +1780,15 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 			tc.Output, tc.Images = codexMCPResult(it.Result)
 		}
 	case "dynamicToolCall":
-		tc.Name, tc.Kind, tc.Title = it.Tool, "other", it.Tool
+		tc.Name, tc.Kind, tc.Title = it.Tool, protocol.ToolOther, it.Tool
 		tc.Input = TruncateJSON(string(it.Arguments), claudeInputMax)
 	case "webSearch":
-		tc.Name, tc.Kind, tc.Title = "web_search", "fetch", "Search the web: "+it.Query
+		tc.Name, tc.Kind, tc.Title = "web_search", protocol.ToolFetch, "Search the web: "+it.Query
 		if len(it.Action) > 0 && string(it.Action) != "null" {
 			tc.Output = `{"action":` + string(it.Action) + `}`
 		}
 	case "imageView":
-		tc.Name, tc.Kind, tc.Title = "view_image", "read", "View: "+it.Path
+		tc.Name, tc.Kind, tc.Title = "view_image", protocol.ToolRead, "View: "+it.Path
 		if it.Path != "" {
 			tc.Paths = []string{it.Path}
 			tc.Images = []protocol.AgentImage{{
@@ -1798,7 +1798,7 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 			}}
 		}
 	case "collabAgentToolCall":
-		tc.Name, tc.Kind, tc.Title = it.Type, "think", codexCollabTitle(it)
+		tc.Name, tc.Kind, tc.Title = it.Type, protocol.ToolThink, codexCollabTitle(it)
 		if it.Prompt != nil {
 			tc.Input = ccTruncate(*it.Prompt, claudeInputMax)
 		}
@@ -1806,7 +1806,7 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 		if it.Kind != "started" {
 			return nil // its end, a message to it: the sub-agent's own state, no card
 		}
-		tc.Name, tc.Kind, tc.Title = it.Type, "think", "Sub-agent: "+codexAgentName(it.AgentPath)
+		tc.Name, tc.Kind, tc.Title = it.Type, protocol.ToolThink, "Sub-agent: "+codexAgentName(it.AgentPath)
 	default:
 		return nil
 	}
@@ -1881,7 +1881,7 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 		if common.Cwd != nil {
 			cwd = *common.Cwd
 		}
-		tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "exec", Kind: "execute", Status: "pending", Title: "Run: " + ccTruncate(cmd, 200), Input: ccTruncate(cmd, claudeInputMax)}
+		tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "exec", Kind: protocol.ToolExecute, Status: protocol.ToolPending, Title: "Run: " + ccTruncate(cmd, 200), Input: ccTruncate(cmd, claudeInputMax)}
 		if t != nil {
 			s.mu.Lock()
 			if prev := t.items[common.ItemID]; prev != nil && cmd == "" {
@@ -1899,13 +1899,13 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 		}
 		protocol.NormalizePermission(el)
 	case "item/fileChange/requestApproval":
-		tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "patch", Kind: "edit", Status: "pending", Title: "Edit files"}
+		tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "patch", Kind: protocol.ToolEdit, Status: protocol.ToolPending, Title: "Edit files"}
 		if t != nil {
 			s.mu.Lock()
 			if prev := t.items[common.ItemID]; prev != nil {
 				cp := *prev
 				tc = &cp
-				tc.Status = "pending"
+				tc.Status = protocol.ToolPending
 			}
 			s.mu.Unlock()
 		}

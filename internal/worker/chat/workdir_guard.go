@@ -122,12 +122,12 @@ func evaluateWorkdirPermissionWithHome(workdir string, worktrees []protocol.Task
 		return WorkdirDecision{}
 	}
 
-	kind := strings.ToLower(strings.TrimSpace(tc.Kind))
+	kind := tc.Kind
 	name := strings.ToLower(strings.TrimSpace(tc.Name))
 
 	// Never auto-approve network/web fetch tools as "in-workspace".
 	// (Not a hard-stop safety valve — escalates normally.)
-	if kind == "fetch" || name == "webfetch" || name == "websearch" {
+	if kind == protocol.ToolFetch || name == "webfetch" || name == "websearch" {
 		return WorkdirDecision{}
 	}
 
@@ -171,7 +171,7 @@ func evaluateWorkdirPermissionWithHome(workdir string, worktrees []protocol.Task
 
 	// Check shell commands.
 	cmd := firstNonEmptyMapString(fields, "CommandLine", "command", "cmd")
-	isExec := kind == "execute" || isShellToolName(name)
+	isExec := kind == protocol.ToolExecute || isShellToolName(name)
 	if cmd == "" && isExec {
 		cmd = commandFromTitle(tc.Title)
 	}
@@ -184,12 +184,12 @@ func evaluateWorkdirPermissionWithHome(workdir string, worktrees []protocol.Task
 	}
 
 	// File-mutating tools must have at least one verified in-workspace path.
-	if kind == "edit" || kind == "delete" || kind == "move" || isEditToolName(name) {
+	if kind == protocol.ToolEdit || isEditToolName(name) {
 		return WorkdirDecision{Allowed: len(paths) > 0}
 	}
 
 	// Read / search / think tools with no outside paths are safe in-workspace.
-	if kind == "read" || kind == "search" || kind == "think" || isReadToolName(name) {
+	if kind == protocol.ToolRead || kind == protocol.ToolSearch || kind == protocol.ToolThink || isReadToolName(name) {
 		return WorkdirDecision{Allowed: true}
 	}
 

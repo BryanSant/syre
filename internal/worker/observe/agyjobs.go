@@ -172,11 +172,11 @@ func agyMessageJob(sessionID string, p []byte) (*protocol.AgentJob, *protocol.Ag
 				n := *j.ExitCode
 				tc.ExitCode = &n
 				if n != 0 {
-					tc.Status = "failed"
+					tc.Status = protocol.ToolFailed
 				}
 			}
 			if j.Status == protocol.JobKilled {
-				tc.Status = "failed"
+				tc.Status = protocol.ToolFailed
 			}
 		}
 		return j, tc

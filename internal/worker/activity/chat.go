@@ -273,11 +273,11 @@ func (c *Chat) onSubagent(ev protocol.AgentChatEvent, now time.Time) bool {
 			}
 		}
 		switch tc.Status {
-		case "completed", "failed":
+		case protocol.ToolCompleted, protocol.ToolFailed:
 			if idx >= 0 {
 				s.tools = append(s.tools[:idx], s.tools[idx+1:]...)
 			}
-		default:
+		case protocol.ToolPending, protocol.ToolRunning, "":
 			rt := runningTool{id: tc.ID, name: tc.Name, label: firstNonEmpty(tc.Title, tc.Name)}
 			if idx >= 0 {
 				s.tools[idx] = rt
@@ -491,7 +491,7 @@ func (c *Chat) onTool(tc *protocol.AgentToolCall, now time.Time) {
 		}
 	}
 	switch tc.Status {
-	case "completed", "failed":
+	case protocol.ToolCompleted, protocol.ToolFailed:
 		if idx >= 0 {
 			c.tools = append(c.tools[:idx], c.tools[idx+1:]...)
 		}
@@ -504,7 +504,7 @@ func (c *Chat) onTool(tc *protocol.AgentToolCall, now time.Time) {
 			c.set(protocol.ActivityThinking, "", "")
 			return
 		}
-	default: // pending, running, ""
+	case protocol.ToolPending, protocol.ToolRunning, "":
 		rt := runningTool{id: tc.ID, name: tc.Name, label: firstNonEmpty(tc.Title, tc.Name), asks: IsUserTool(tc.Name) || IsUserTool(tc.Title), subagent: IsSubagentTool(tc.Name)}
 		if idx >= 0 {
 			c.tools[idx] = rt

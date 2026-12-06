@@ -104,7 +104,7 @@ func TestClaudeEventsResultsAndInterrupt(t *testing.T) {
 		case protocol.EventStatus:
 			s += ":" + ev.Status
 		case protocol.EventToolCall:
-			s += ":" + ev.ToolCall.Name + ":" + ev.ToolCall.Status
+			s += ":" + ev.ToolCall.Name + ":" + string(ev.ToolCall.Status)
 		case protocol.EventTurnEnd:
 			s += ":" + ev.StopReason
 		}

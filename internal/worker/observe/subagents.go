@@ -112,7 +112,7 @@ func SubagentNowFromEvents(evs []protocol.AgentChatEvent) (state, label string) 
 			if ev.ToolCall == nil {
 				continue
 			}
-			if ev.ToolCall.Status == "running" || ev.ToolCall.Status == "pending" || ev.ToolCall.Status == "" {
+			if ev.ToolCall.Status == protocol.ToolRunning || ev.ToolCall.Status == protocol.ToolPending || ev.ToolCall.Status == "" {
 				running[ev.ToolCall.ID] = ev.ToolCall
 				order = append(order, ev.ToolCall.ID)
 			} else {
@@ -421,21 +421,21 @@ func copilotSubagentEvents(lines []byte, agentID, parentToolCallID string) []pro
 				tc = &protocol.AgentToolCall{ID: d.ToolCallID}
 			}
 			delete(tools, d.ToolCallID)
-			tc.Status = "completed"
+			tc.Status = protocol.ToolCompleted
 			if d.Success != nil && !*d.Success {
-				tc.Status = "failed"
+				tc.Status = protocol.ToolFailed
 			}
 			if d.ShellExecution != nil && d.ShellExecution.ExitCode != nil {
 				n := *d.ShellExecution.ExitCode
 				tc.ExitCode = &n
 				if n != 0 {
-					tc.Status = "failed"
+					tc.Status = protocol.ToolFailed
 				}
-			} else if tc.Kind == "execute" && d.Result != nil {
+			} else if tc.Kind == protocol.ToolExecute && d.Result != nil {
 				if code, ok := copilotShellExitCode(d.Result.Content); ok {
 					tc.ExitCode = &code
 					if code != 0 {
-						tc.Status = "failed"
+						tc.Status = protocol.ToolFailed
 					}
 				}
 			}

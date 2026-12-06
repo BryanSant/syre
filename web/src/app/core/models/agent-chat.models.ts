@@ -69,15 +69,17 @@ export interface AgentChatEvent {
   approval_mode?: string;
 }
 
-export type ToolKind = 'read' | 'edit' | 'execute' | 'search' | 'fetch' | 'think' | 'other' | (string & {});
-export type ToolStatus = 'pending' | 'running' | 'completed' | 'failed' | (string & {});
+/** What a tool call does (ToolCallKind in Go). */
+export type ToolCallKind = 'read' | 'edit' | 'execute' | 'search' | 'fetch' | 'think' | 'other';
+/** Where a tool call is (ToolCallStatus in Go). */
+export type ToolCallStatus = 'pending' | 'running' | 'completed' | 'failed';
 
 export interface AgentToolCall {
   id: string;
   name: string;
-  kind?: ToolKind;
+  kind?: ToolCallKind;
   title?: string;
-  status?: ToolStatus;
+  status?: ToolCallStatus;
   input?: string;
   output?: string;
   exit_code?: number;
@@ -86,6 +88,12 @@ export interface AgentToolCall {
   /** The hub holds this call's full input or file snapshots (GET .../tool-calls/{id}/detail). */
   has_detail?: boolean;
 }
+
+/**
+ * A tool call as the transcript shows it: a call still pending or running when its turn
+ * ended reads as cancelled. 'cancelled' is the transcript's own; the wire never carries it.
+ */
+export type ShownToolCall = Omit<AgentToolCall, 'status'> & { status?: ToolCallStatus | 'cancelled' };
 
 /** A reference to an image an agent read or returned (fetched through GET .../image). */
 export interface AgentImage {

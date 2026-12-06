@@ -24,7 +24,7 @@ const binarySniff = 8 << 10
 // is longer than cardMax, what the card's input keeps; past protocol.ToolFullInputMax
 // only its head is kept.
 func SetFullInput(tc *protocol.AgentToolCall, raw string, cardMax int, redact func(string) string) {
-	if tc == nil || tc.Kind != "edit" || len(raw) <= cardMax {
+	if tc == nil || tc.Kind != protocol.ToolEdit || len(raw) <= cardMax {
 		return
 	}
 	full := redact(raw)
