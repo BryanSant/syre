@@ -305,7 +305,7 @@ describe('WorkStore + ActivityStore', () => {
         sid: 'rsolo',
         project_ids: ['p1', DEFAULT_PROJECT_ID],
         name: 'solo',
-        remote_url: 'https://github.com/acme/solo.git',
+        identity: 'remote', remote_url: 'https://github.com/acme/solo.git',
         created_at: '',
       },
       {
@@ -313,7 +313,7 @@ describe('WorkStore + ActivityStore', () => {
         sid: 'rshared',
         project_ids: ['p1', 'p2'],
         name: 'shared',
-        remote_url: 'https://github.com/acme/shared.git',
+        identity: 'remote', remote_url: 'https://github.com/acme/shared.git',
         created_at: '',
       },
     ];
@@ -373,8 +373,8 @@ describe('WorkStore + ActivityStore', () => {
   it('FleetStore.removeProject keeps shared repos linked to remaining projects', () => {
     fleet.projects.set([proj(DEFAULT_PROJECT_ID, 'Ad-hoc', { is_default: true }), proj('p1', 'Alpha'), proj('p2', 'Beta')]);
     fleet.repos.set([
-      { id: 'r-shared', sid: 'rs', project_ids: ['p1', 'p2'], name: 'shared', remote_url: 'https://github.com/acme/shared.git', created_at: '' },
-      { id: 'r-only', sid: 'ro', project_ids: ['p1'], name: 'only', remote_url: 'https://github.com/acme/only.git', created_at: '' },
+      { id: 'r-shared', sid: 'rs', project_ids: ['p1', 'p2'], name: 'shared', identity: 'remote', remote_url: 'https://github.com/acme/shared.git', created_at: '' },
+      { id: 'r-only', sid: 'ro', project_ids: ['p1'], name: 'only', identity: 'remote', remote_url: 'https://github.com/acme/only.git', created_at: '' },
     ]);
     fleet.removeProject('p1');
     expect(fleet.repos().map((r) => ({ id: r.id, project_ids: r.project_ids }))).toEqual([

@@ -20,7 +20,7 @@ const repo = (id: string, projectId: string, name: string, remoteUrl: string, pr
   sid: `r${id}`,
   project_ids: projectIds ?? [projectId],
   name,
-  remote_url: remoteUrl,
+  identity: 'remote', remote_url: remoteUrl,
   created_at: '',
 });
 
@@ -132,6 +132,39 @@ describe('ProjectsDialogComponent', () => {
 
     expect(api.createRepo).toHaveBeenCalledWith('p2', { repo_id: 'r2' });
     expect(comp.reposOf('p2').map((r) => r.id)).toEqual(['r1', 'r2']);
+  });
+
+  it('creates a repo hosted by Syre and offers it no PR delivery', async () => {
+    const hosted: Repo = {
+      ...repo('r9', 'p1', 'api', ''),
+      identity: 'hosted',
+      clone_url: 'http://hub.example:8420/git/Syre/api.git',
+    };
+    api.createRepo.mockResolvedValueOnce(hosted);
+    const fixture = TestBed.createComponent(ProjectsDialogComponent);
+    const comp = fixture.componentInstance;
+    fixture.detectChanges();
+
+    comp.startForm('repo', 'p1');
+    comp.hosted.set(true);
+    expect(comp.canSubmitRepo()).toBe(false);
+    comp.name.set('api');
+    comp.importUrl.set('https://github.com/acme/api.git');
+    expect(comp.canSubmitRepo()).toBe(true);
+    await comp.submit();
+    fixture.detectChanges();
+
+    expect(api.createRepo).toHaveBeenCalledWith('p1', {
+      hosted: true,
+      name: 'api',
+      default_branch: undefined,
+      import_url: 'https://github.com/acme/api.git',
+    });
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="repo-hosted-badge-rr9"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="repo-location-rr9"]')?.textContent).toContain('http://hub.example:8420/git/Syre/api.git');
+    expect(el.querySelector('[data-testid="repo-clone-help-rr9"]')?.textContent).toContain('!syre git-credential');
+    expect(comp.repoDeliveryChoices(hosted).map((o) => o.value)).toEqual(['direct', 'keep_branch']);
   });
 
   it('detaches a shared repo from one project without removing it from other projects', async () => {

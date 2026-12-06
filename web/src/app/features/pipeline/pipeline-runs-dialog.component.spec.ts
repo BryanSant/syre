@@ -7,7 +7,7 @@ import { PipelineStore } from './pipeline.store';
 import { PipelineRunsDialogComponent } from './pipeline-runs-dialog.component';
 
 const project: Project = { id: 'p1', sid: 'p1abcd', name: 'Factory', is_default: false, created_at: '' };
-const repo: Repo = { id: 'r1', sid: 'r1abcd', project_ids: ['p1'], name: 'api', remote_url: 'https://example.com/acme/api.git', default_branch: 'main', created_at: '' };
+const repo: Repo = { id: 'r1', sid: 'r1abcd', project_ids: ['p1'], name: 'api', identity: 'remote', remote_url: 'https://example.com/acme/api.git', default_branch: 'main', created_at: '' };
 
 const failed: PipelineRun = {
   id: 'run-1',

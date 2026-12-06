@@ -256,8 +256,8 @@ describe('SessionDispatchModalComponent (shared composer)', () => {
       const fleet = TestBed.inject(FleetStore);
       fleet.projects.set([{ id: 'p1', sid: 'p1', name: 'Syre', is_default: false, created_at: '' }]);
       fleet.repos.set([
-        { id: 'r1', sid: 'r1', project_ids: ['p1'], name: 'syre', remote_url: 'github.com/acme/syre', created_at: '' },
-        { id: 'r2', sid: 'r2', project_ids: ['p1'], name: 'syre-web', remote_url: 'github.com/acme/syre-web', created_at: '' },
+        { id: 'r1', sid: 'r1', project_ids: ['p1'], name: 'syre', identity: 'remote', remote_url: 'github.com/acme/syre', created_at: '' },
+        { id: 'r2', sid: 'r2', project_ids: ['p1'], name: 'syre-web', identity: 'remote', remote_url: 'github.com/acme/syre-web', created_at: '' },
       ]);
       fleet.upsertWorker({
         ...worker(FIXTURE_WORKER_ID, 'studio'),

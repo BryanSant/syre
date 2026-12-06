@@ -76,9 +76,9 @@ describe('WorkContextComponent', () => {
       { id: 'p2', sid: 'p2', name: 'jk', is_default: false, created_at: '' },
     ]);
     fleet.repos.set([
-      { id: 'r1', sid: 'r1', project_ids: ['p1'], name: 'syre', remote_url: 'github.com/acme/syre', created_at: '' },
-      { id: 'r2', sid: 'r2', project_ids: ['p1'], name: 'syre-web', remote_url: 'github.com/acme/syre-web', created_at: '' },
-      { id: 'r3', sid: 'r3', project_ids: ['p2'], name: 'jk', remote_url: 'github.com/acme/jk', created_at: '' },
+      { id: 'r1', sid: 'r1', project_ids: ['p1'], name: 'syre', identity: 'remote', remote_url: 'github.com/acme/syre', created_at: '' },
+      { id: 'r2', sid: 'r2', project_ids: ['p1'], name: 'syre-web', identity: 'remote', remote_url: 'github.com/acme/syre-web', created_at: '' },
+      { id: 'r3', sid: 'r3', project_ids: ['p2'], name: 'jk', identity: 'remote', remote_url: 'github.com/acme/jk', created_at: '' },
     ]);
     fleet.upsertWorker(worker('w-studio', 'studio'));
     fleet.upsertWorker(worker('w-boca', 'bocabox', [{ path: '/src/syre', remote_url: 'https://github.com/acme/syre.git' }]));

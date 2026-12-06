@@ -10,6 +10,7 @@ import { FleetStore } from '../../core/state/fleet.store';
 import { ProjectDiscoveryStore } from '../../core/state/project-discovery.store';
 import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog.service';
 import { PipelineRunsDialogComponent } from '../pipeline/pipeline-runs-dialog.component';
+import { credentialHelperCommand, deliveryChoicesFor, isHostedRepo, repoLocation } from '../githost/githost';
 import { IconComponent } from '../../shared/icon.component';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
@@ -208,17 +209,27 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                     <select name="attach_repo_id" class="sy-field sy-field-sm" [attr.data-testid]="'attach-repo-select-' + p.sid" [ngModel]="attachRepoId()" (ngModelChange)="attachRepoId.set($event)">
                       <option value="">Register a new repository URL…</option>
                       @for (existing of attachableRepos(p.id); track existing.id) {
-                        <option [value]="existing.id">{{ existing.name }} ({{ existing.remote_url }})</option>
+                        <option [value]="existing.id">{{ existing.name }} ({{ location(existing) }})</option>
                       }
                     </select>
                   </label>
                 }
                 @if (!attachRepoId()) {
-                  <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)] col-span-2">Remote URL
-                    <input name="remote_url" class="sy-field sy-field-sm font-mono-ide" autofocus placeholder="https://github.com/org/repo.git" [ngModel]="remoteUrl()" (ngModelChange)="remoteUrl.set($event)" />
+                  <label class="col-span-2 flex items-center gap-2 fs-11 text-[var(--sy-text-muted)]">
+                    <input type="checkbox" name="hosted" data-testid="repo-hosted-toggle" [ngModel]="hosted()" (ngModelChange)="hosted.set($event)" />
+                    Hosted by Syre: the hub keeps the repo, with no other remote
                   </label>
-                  <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)]">Name (optional)
-                    <input name="name" class="sy-field sy-field-sm" placeholder="Defaults to repo name" [ngModel]="name()" (ngModelChange)="name.set($event)" />
+                  @if (hosted()) {
+                    <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)] col-span-2">Import from (optional)
+                      <input name="import_url" class="sy-field sy-field-sm font-mono-ide" placeholder="A repository URL or a path on the hub; empty starts empty" [ngModel]="importUrl()" (ngModelChange)="importUrl.set($event)" />
+                    </label>
+                  } @else {
+                    <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)] col-span-2">Remote URL
+                      <input name="remote_url" class="sy-field sy-field-sm font-mono-ide" autofocus placeholder="https://github.com/org/repo.git" [ngModel]="remoteUrl()" (ngModelChange)="remoteUrl.set($event)" />
+                    </label>
+                  }
+                  <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)]">{{ hosted() ? 'Name' : 'Name (optional)' }}
+                    <input name="name" class="sy-field sy-field-sm" [placeholder]="hosted() ? 'Letters, digits, . _ -' : 'Defaults to repo name'" [ngModel]="name()" (ngModelChange)="name.set($event)" />
                   </label>
                   <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)]">Default branch (optional)
                     <input name="default_branch" class="sy-field sy-field-sm font-mono-ide" placeholder="main" [ngModel]="defaultBranch()" (ngModelChange)="defaultBranch.set($event)" />
@@ -226,7 +237,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                 }
                 <div class="col-span-2 flex justify-end gap-2">
                   <button type="button" class="sy-btn sy-btn-sm" (click)="form.set(null)">Cancel</button>
-                  <button type="submit" class="sy-btn sy-btn-sm sy-btn-primary" [disabled]="(!attachRepoId() && !remoteUrl().trim()) || busy()">{{ attachRepoId() ? 'Attach repo' : 'Add repo' }}</button>
+                  <button type="submit" class="sy-btn sy-btn-sm sy-btn-primary" [disabled]="!canSubmitRepo() || busy()">{{ attachRepoId() ? 'Attach repo' : 'Add repo' }}</button>
                 </div>
               </form>
             }
@@ -239,7 +250,10 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                     @if (isShared(r)) {
                       <span class="rounded px-1.5 py-0.5 fs-10 bg-[var(--sy-raised)] text-[var(--sy-text-muted)]" data-testid="repo-shared-badge" [syTooltip]="'Shared across ' + sharedCount(r) + ' projects'">shared</span>
                     }
-                    <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)] truncate">{{ r.remote_url }}</span>
+                    @if (isHosted(r)) {
+                      <span class="rounded px-1.5 py-0.5 fs-10 bg-[var(--sy-raised)] text-[var(--sy-text-muted)]" [attr.data-testid]="'repo-hosted-badge-' + r.sid" syTooltip="Hosted by Syre: clone it from the hub">hosted</span>
+                    }
+                    <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)] truncate" [attr.data-testid]="'repo-location-' + r.sid">{{ location(r) }}</span>
                     @if (r.default_branch) {
                       <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)]">({{ r.default_branch }})</span>
                     }
@@ -250,8 +264,8 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                   </div>
                   <div class="ml-5 mb-1 flex flex-wrap items-center gap-2 fs-11 text-[var(--sy-text-muted)]">
                     <select class="sy-field sy-field-sm fs-11 py-0.5" [attr.aria-label]="'Delivery mode for repo ' + r.name" [ngModel]="r.delivery_mode || ''" (ngModelChange)="updateRepoDelivery(p, r, $event, r.merge_style || '')">
-                      <option value="">Inherit project</option>
-                      @for (opt of deliveryModeChoices; track opt.value) {
+                      <option value="">{{ isHosted(r) ? 'Inherit project (direct if it opens PRs)' : 'Inherit project' }}</option>
+                      @for (opt of repoDeliveryChoices(r); track opt.value) {
                         <option [value]="opt.value">{{ opt.label }}</option>
                       }
                     </select>
@@ -262,6 +276,12 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                       }
                     </select>
                   </div>
+                  @if (isHosted(r) && r.clone_url) {
+                    <p class="ml-5 mb-1 mt-0 fs-11 text-[var(--sy-text-muted)]" [attr.data-testid]="'repo-clone-help-' + r.sid">
+                      Clone: <span class="font-mono-ide select-all">git clone {{ r.clone_url }}</span>. Sign git in with your Syre login once:
+                      <span class="font-mono-ide select-all">{{ helperCommand(r) }}</span>
+                    </p>
+                  }
                   <details class="ml-5 mb-1 fs-11 text-[var(--sy-text-muted)]" [attr.data-testid]="'repo-pipeline-' + r.sid" [open]="!!r.pipeline">
                     <summary class="cursor-pointer">Pipeline: {{ r.pipeline ? 'stored in Syre' : 'the repo’s .syre/pipeline.toml' }}</summary>
                     <p class="m-0 mt-1">
@@ -345,6 +365,9 @@ export class ProjectsDialogComponent implements OnInit {
   readonly remoteUrl = signal('');
   readonly defaultBranch = signal('');
   readonly attachRepoId = signal('');
+  /** The new repo is hosted by Syre (no remote URL; optionally imported). */
+  readonly hosted = signal(false);
+  readonly importUrl = signal('');
   readonly busy = signal(false);
   readonly error = signal('');
   /** The repo whose pipeline runs are open (over this dialog). */
@@ -434,6 +457,27 @@ export class ProjectsDialogComponent implements OnInit {
     return this.fleet.repos().filter((r) => !repoBelongsToProject(r, projectId));
   }
 
+  isHosted(r: Repo): boolean {
+    return isHostedRepo(r);
+  }
+
+  location(r: Repo): string {
+    return repoLocation(r);
+  }
+
+  repoDeliveryChoices(r: Repo): ReadonlyArray<{ value: string; label: string }> {
+    return deliveryChoicesFor(r);
+  }
+
+  helperCommand(r: Repo): string {
+    return credentialHelperCommand(r.clone_url ?? '');
+  }
+
+  canSubmitRepo(): boolean {
+    if (this.attachRepoId()) return true;
+    return this.hosted() ? !!this.name().trim() : !!this.remoteUrl().trim();
+  }
+
   isShared(r: Repo): boolean {
     return isSharedRepo(r);
   }
@@ -454,6 +498,8 @@ export class ProjectsDialogComponent implements OnInit {
     this.remoteUrl.set('');
     this.defaultBranch.set('');
     this.attachRepoId.set('');
+    this.hosted.set(false);
+    this.importUrl.set('');
   }
 
   async submit(): Promise<void> {
@@ -467,6 +513,15 @@ export class ProjectsDialogComponent implements OnInit {
         this.fleet.upsertProject(await this.api.createProject({ name }));
       } else if (this.attachRepoId()) {
         this.fleet.upsertRepo(await this.api.createRepo(this.parentId(), { repo_id: this.attachRepoId() }));
+      } else if (this.hosted()) {
+        this.fleet.upsertRepo(
+          await this.api.createRepo(this.parentId(), {
+            hosted: true,
+            name,
+            default_branch: this.defaultBranch().trim() || undefined,
+            import_url: this.importUrl().trim() || undefined,
+          }),
+        );
       } else {
         this.fleet.upsertRepo(
           await this.api.createRepo(this.parentId(), {

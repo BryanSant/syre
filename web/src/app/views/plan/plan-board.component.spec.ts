@@ -222,7 +222,7 @@ describe('NewIssueDialogComponent', () => {
 
   it('binds a repo before the issue becomes ready', async () => {
     TestBed.inject(FleetStore).repos.set([
-      { id: 'r1', sid: 'r1', project_ids: ['p1'], name: 'api', remote_url: 'https://example.invalid/api.git', created_at: '' },
+      { id: 'r1', sid: 'r1', project_ids: ['p1'], name: 'api', identity: 'remote', remote_url: 'https://example.invalid/api.git', created_at: '' },
     ]);
     const { fixture, el } = await open();
     setInput(el, 'nt-title', 'Bound');
