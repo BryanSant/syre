@@ -1,9 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PipelineRun, artifactDownloadUrl, formatPipelineDuration, pipelineAt } from '../../core/models/pipeline.models';
+import { PipelineRun, artifactDownloadUrl, formatPipelineDuration, pipelineAt } from './pipeline.models';
 import { Project, Repo } from '../../core/models/syre.models';
-import { ApiClientService } from '../../core/services/api-client.service';
-import { PipelineStore } from '../../core/state/pipeline.store';
+import { PipelineApiService } from './pipeline-api.service';
+import { PipelineStore } from './pipeline.store';
 import { PipelineRunsDialogComponent } from './pipeline-runs-dialog.component';
 
 const project: Project = { id: 'p1', sid: 'p1abcd', name: 'Factory', is_default: false, created_at: '' };
@@ -37,15 +37,15 @@ describe('PipelineRunsDialogComponent', () => {
 
   beforeEach(() => {
     api = {
-      listPipelineRuns: vi.fn().mockResolvedValue([failed]),
-      getPipelineStepTail: vi.fn().mockResolvedValue({ run_id: 'run-1', index: 1, name: 'build', state: 'failed', tail: '--- FAIL: TestBuild\n' }),
-      runPipeline: vi.fn(),
-      cancelPipelineRun: vi.fn(),
-      getPipelineRun: vi.fn(),
+      listRuns: vi.fn().mockResolvedValue([failed]),
+      getStepTail: vi.fn().mockResolvedValue({ run_id: 'run-1', index: 1, name: 'build', state: 'failed', tail: '--- FAIL: TestBuild\n' }),
+      run: vi.fn(),
+      cancelRun: vi.fn(),
+      getRun: vi.fn(),
     };
     TestBed.configureTestingModule({
       imports: [PipelineRunsDialogComponent],
-      providers: [{ provide: ApiClientService, useValue: api }],
+      providers: [{ provide: PipelineApiService, useValue: api }],
     });
   });
 
@@ -64,7 +64,7 @@ describe('PipelineRunsDialogComponent', () => {
   it("lists a repo's runs and shows the selected run's steps and digest", async () => {
     const fixture = await render();
     const el = fixture.nativeElement as HTMLElement;
-    expect(api['listPipelineRuns']).toHaveBeenCalledWith('p1', 'r1');
+    expect(api['listRuns']).toHaveBeenCalledWith('p1', 'r1');
     expect(el.querySelector('[data-run="pl1abcd"]')?.textContent).toContain('main@4f2a9c1d7e3b');
     expect(el.querySelector('[data-testid="pipeline-run-state"]')?.textContent?.trim()).toBe('failed');
     const steps = Array.from(el.querySelectorAll('li[data-step]')).map((li) => li.getAttribute('data-step'));
@@ -81,7 +81,7 @@ describe('PipelineRunsDialogComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(api['getPipelineStepTail']).toHaveBeenCalledWith('run-1', 1);
+    expect(api['getStepTail']).toHaveBeenCalledWith('run-1', 1);
     expect(el.querySelector('[data-testid="pipeline-step-tail-1"]')?.textContent).toContain('--- FAIL: TestBuild');
 
     // The hub pushes the run again with the step in a new state: its tail is re-read.
@@ -89,28 +89,28 @@ describe('PipelineRunsDialogComponent', () => {
     store.apply({ ...failed, steps: failed.steps!.map((s) => (s.index === 1 ? { ...s, state: 'running' as const } : s)) });
     fixture.detectChanges();
     await fixture.whenStable();
-    expect(api['getPipelineStepTail']).toHaveBeenCalledTimes(2);
+    expect(api['getStepTail']).toHaveBeenCalledTimes(2);
   });
 
   it('runs the pipeline at a ref or commit and cancels a live run', async () => {
     const queued: PipelineRun = { ...failed, id: 'run-2', sid: 'pl2abcd', state: 'queued', created_at: '2026-12-06T10:00:00Z', steps: [], digest_text: '' };
-    api['runPipeline'].mockResolvedValue(queued);
-    api['cancelPipelineRun'].mockResolvedValue({ ...queued, state: 'canceled' });
+    api['run'].mockResolvedValue(queued);
+    api['cancelRun'].mockResolvedValue({ ...queued, state: 'canceled' });
     const fixture = await render();
     const comp = fixture.componentInstance;
     comp.at.set('4f2a9c1d');
     await comp.start();
-    expect(api['runPipeline']).toHaveBeenCalledWith('p1', 'r1', { sha: '4f2a9c1d' });
+    expect(api['run']).toHaveBeenCalledWith('p1', 'r1', { sha: '4f2a9c1d' });
     comp.at.set('release/1.2');
     await comp.start();
-    expect(api['runPipeline']).toHaveBeenLastCalledWith('p1', 'r1', { ref: 'release/1.2' });
+    expect(api['run']).toHaveBeenLastCalledWith('p1', 'r1', { ref: 'release/1.2' });
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('[data-testid="pipeline-run-state"]')?.textContent?.trim()).toBe('queued');
     (el.querySelector('[data-testid="pipeline-run-cancel"]') as HTMLButtonElement).click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(api['cancelPipelineRun']).toHaveBeenCalledWith('run-2');
+    expect(api['cancelRun']).toHaveBeenCalledWith('run-2');
     expect(el.querySelector('[data-testid="pipeline-run-state"]')?.textContent?.trim()).toBe('canceled');
   });
 
@@ -123,7 +123,7 @@ describe('PipelineRunsDialogComponent', () => {
       steps: failed.steps!.map((s) => ({ ...s, state: 'passed' as const })),
       artifacts: [{ id: 'a1', run_id: 'run-1', step: 'build', name: 'api-linux-amd64', path: 'dist/api-linux-amd64', digest, size: 12582912 }],
     };
-    api['listPipelineRuns'].mockResolvedValue([passed]);
+    api['listRuns'].mockResolvedValue([passed]);
     const fixture = await render();
     const el = fixture.nativeElement as HTMLElement;
     const link = el.querySelector('[data-testid="pipeline-artifact-api-linux-amd64"]') as HTMLAnchorElement;

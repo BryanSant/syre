@@ -1579,7 +1579,7 @@ export interface CompactionRun {
   error?: string;
 }
 
-/** The hub's blob store (pipeline artifacts): internal/controller/hub_blob.go BlobStoreStats. */
+/** The hub's blob store (pipeline artifacts): internal/blob Stats. */
 export interface BlobStoreStats {
   available: boolean;
   dir?: string;

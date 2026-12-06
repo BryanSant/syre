@@ -37,8 +37,8 @@ import { SessionActivity, SessionStall, ShellReminder } from '../models/activity
 import { Review } from '../models/review.models';
 import { Device } from '../models/device.models';
 import { DevicesStore } from '../state/devices.store';
-import { PipelineStore } from '../state/pipeline.store';
-import type { PipelineRun } from '../models/pipeline.models';
+import { PipelineStore } from '../../features/pipeline/pipeline.store';
+import type { PipelineRun } from '../../features/pipeline/pipeline.models';
 import { ActivityStore } from '../state/activity.store';
 import { StallStore } from '../state/stall.store';
 import { AgentAccountsStore } from '../state/agent-accounts.store';

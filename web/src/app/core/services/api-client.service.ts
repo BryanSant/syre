@@ -11,7 +11,6 @@ import type {
 } from '../models/credential.models';
 import type { CurrentFile, EditorAvailability, EditorOpenResult, EditorSettings, PathRoots, SaveSessionResult, ToolCallDetail, TranscriptSource } from '../models/file-view.models';
 import type { UpdateSettings, UpdateStatus } from '../models/update.models';
-import type { PipelineRun, PipelineStepTail } from '../models/pipeline.models';
 import type { Person } from '../state/people.store';
 import type { WorkspaceFolders } from '../../shared/machines/workspace-folder';
 import type {
@@ -264,7 +263,8 @@ export class ApiClientService {
     return res;
   }
 
-  private async request<T>(path: string, init?: RequestInit): Promise<T> {
+  /** A JSON request; a domain's own API service (features/pipeline) builds on it. */
+  async request<T>(path: string, init?: RequestInit): Promise<T> {
     const res = await this.send(path, init);
     return (await res.json()) as T;
   }
@@ -1511,35 +1511,6 @@ export class ApiClientService {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
-  }
-
-  /** A project's pipeline runs (one repo's when repo is set), newest first. */
-  listPipelineRuns(projectId: string, repo?: string, limit?: number): Promise<PipelineRun[]> {
-    const sp = new URLSearchParams();
-    if (repo) sp.set('repo', repo);
-    if (limit) sp.set('limit', String(limit));
-    const qs = sp.toString();
-    return this.request(`/api/projects/${encodeURIComponent(projectId)}/pipeline-runs${qs ? '?' + qs : ''}`);
-  }
-
-  /** Runs a repo's pipeline at a ref or commit (neither: its default branch). */
-  runPipeline(projectId: string, repoId: string, at: { ref?: string; sha?: string }): Promise<PipelineRun> {
-    return this.request(`/api/projects/${encodeURIComponent(projectId)}/repos/${encodeURIComponent(repoId)}/pipeline-runs`, {
-      method: 'POST',
-      body: JSON.stringify(at),
-    });
-  }
-
-  getPipelineRun(id: string): Promise<PipelineRun> {
-    return this.request(`/api/pipeline-runs/${encodeURIComponent(id)}`);
-  }
-
-  getPipelineStepTail(id: string, index: number): Promise<PipelineStepTail> {
-    return this.request(`/api/pipeline-runs/${encodeURIComponent(id)}/steps/${index}/tail`);
-  }
-
-  cancelPipelineRun(id: string): Promise<PipelineRun> {
-    return this.request(`/api/pipeline-runs/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
   }
 
   deleteRepo(projectId: string, repoId: string): Promise<{ ok: boolean; id: string; deleted?: boolean; repo?: Repo }> {

@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { PipelineRun, PipelineStepTail } from '../models/pipeline.models';
-import { ApiClientService } from '../services/api-client.service';
+import { PipelineApiService } from './pipeline-api.service';
+import { PipelineRun, PipelineStepTail } from './pipeline.models';
 
 /** Newest first, like the hub's list. */
 function newestFirst(a: PipelineRun, b: PipelineRun): number {
@@ -14,7 +14,7 @@ function newestFirst(a: PipelineRun, b: PipelineRun): number {
  */
 @Injectable({ providedIn: 'root' })
 export class PipelineStore {
-  private readonly api = inject(ApiClientService);
+  private readonly api = inject(PipelineApiService);
 
   private readonly byId = signal<Record<string, PipelineRun>>({});
   readonly error = signal('');
@@ -33,7 +33,7 @@ export class PipelineStore {
   /** Loads a project's (or one repo's) recent runs. */
   async load(projectId: string, repoId?: string): Promise<void> {
     try {
-      const runs = await this.api.listPipelineRuns(projectId, repoId);
+      const runs = await this.api.listRuns(projectId, repoId);
       this.byId.update((m) => {
         const next = { ...m };
         for (const r of runs) next[r.id] = { ...next[r.id], ...r };
@@ -51,20 +51,20 @@ export class PipelineStore {
   }
 
   async start(projectId: string, repoId: string, at: { ref?: string; sha?: string }): Promise<PipelineRun> {
-    const run = await this.api.runPipeline(projectId, repoId, at);
+    const run = await this.api.run(projectId, repoId, at);
     this.apply(run);
     return run;
   }
 
   async cancel(id: string): Promise<void> {
-    this.apply(await this.api.cancelPipelineRun(id));
+    this.apply(await this.api.cancelRun(id));
   }
 
   async refresh(id: string): Promise<void> {
-    this.apply(await this.api.getPipelineRun(id));
+    this.apply(await this.api.getRun(id));
   }
 
   stepTail(id: string, index: number): Promise<PipelineStepTail> {
-    return this.api.getPipelineStepTail(id, index);
+    return this.api.getStepTail(id, index);
   }
 }

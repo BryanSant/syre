@@ -1,8 +1,8 @@
 /**
  * Pipeline runs at a commit (docs/design/factory.md, "Pipeline runs"): one run of a
  * repo's pipeline at one commit on one machine, pushed to every client as fleet.update
- * kind "pipeline_run" (steps without their output tails). Mirrors internal/store/pipeline.go
- * and internal/controller/pipeline_runs.go (PipelineRunView).
+ * kind "pipeline_run" (steps without their output tails). Mirrors internal/pipeline
+ * (Run, Step, Artifact, RunView) and pipelinehttp (StepTail).
  */
 
 export type PipelineRunState = 'queued' | 'running' | 'passed' | 'failed' | 'canceled' | 'error' | 'skipped';

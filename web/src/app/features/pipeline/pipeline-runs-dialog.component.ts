@@ -13,9 +13,9 @@ import {
   pipelineRunDuration,
   pipelineRunLive,
   shortDigest,
-} from '../../core/models/pipeline.models';
+} from './pipeline.models';
 import { Project, Repo } from '../../core/models/syre.models';
-import { PipelineStore } from '../../core/state/pipeline.store';
+import { PipelineStore } from './pipeline.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { formatBytes } from '../../shared/machines/machine-specs';
