@@ -10,37 +10,55 @@ import { E2E_STATE_FILE } from './global-setup';
  * Runs lists the repo's runs, a run started from the dialog appears at once and follows the
  * hub's updates to its end: a repo whose remote does not exist ends in error and says why;
  * a repo with a .syre/pipeline.toml runs its steps on the suite's machine, and the failing
- * step's output and the run's digest show. Set SYRE_SHOTS_DIR to save screenshots.
+ * step's output and the run's digest show; a passing run lists the artifact its release
+ * step built, and its link downloads the blob. Set SYRE_SHOTS_DIR to save screenshots.
  */
 
 /** A git repo whose pipeline passes a test step and fails a build step. */
 function pipelineRepo(): string {
+  return gitRepo([
+    '[[step]]',
+    'name = "test"',
+    'run = "echo all tests pass"',
+    '',
+    '[[step]]',
+    'name = "build"',
+    'run = "echo \'--- FAIL: TestBuildArtifact (0.00s)\' && echo \'dist/api missing\' && exit 2"',
+    'needs = ["test"]',
+    '',
+    '[[step]]',
+    'name = "ship"',
+    'run = "echo shipped"',
+    'needs = ["build"]',
+    'release = true',
+    '',
+  ]);
+}
+
+/** What the passing pipeline's release step writes to dist/api. */
+const ARTIFACT_TEXT = 'api release binary';
+
+/** A git repo whose pipeline passes and builds dist/api, which it declares an artifact. */
+function artifactRepo(): string {
+  return gitRepo([
+    '[[step]]',
+    'name = "build"',
+    `run = "mkdir -p dist && echo ${ARTIFACT_TEXT} > dist/api"`,
+    'release = true',
+    'artifacts = ["dist/api"]',
+    '',
+  ]);
+}
+
+/** A git repo on main whose .syre/pipeline.toml is lines. */
+function gitRepo(lines: string[]): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'syre-e2e-pipeline-'));
   const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'e2e@example.com');
   git('config', 'user.name', 'E2E');
   fs.mkdirSync(path.join(dir, '.syre'));
-  fs.writeFileSync(
-    path.join(dir, '.syre', 'pipeline.toml'),
-    [
-      '[[step]]',
-      'name = "test"',
-      'run = "echo all tests pass"',
-      '',
-      '[[step]]',
-      'name = "build"',
-      'run = "echo \'--- FAIL: TestBuildArtifact (0.00s)\' && echo \'dist/api missing\' && exit 2"',
-      'needs = ["test"]',
-      '',
-      '[[step]]',
-      'name = "ship"',
-      'run = "echo shipped"',
-      'needs = ["build"]',
-      'release = true',
-      '',
-    ].join('\n'),
-  );
+  fs.writeFileSync(path.join(dir, '.syre', 'pipeline.toml'), lines.join('\n'));
   git('add', '-A');
   git('commit', '-q', '-m', 'pipeline');
   return dir;
@@ -146,6 +164,36 @@ test.describe('Pipeline runs', () => {
       await detail.locator('li[data-step="build"] button').click();
       await expect(page.getByTestId('pipeline-step-tail-1')).toContainText('dist/api missing');
       await shot(page, 'pipeline-run-failed-1440.png');
+    } finally {
+      await api(page, 'DELETE', `/api/projects/${proj.id}`);
+      fs.rmSync(origin, { recursive: true, force: true });
+    }
+  });
+
+  test("a passed run lists its artifact, and the link downloads the blob's bytes", async ({ page }) => {
+    const env = loadEnv();
+    await login(page, env, '/plan');
+    const origin = artifactRepo();
+    const proj = await api<{ id: string; sid: string }>(page, 'POST', '/api/projects', { name: `Pipeline artifacts ${Date.now()}` });
+    try {
+      const repo = await api<{ id: string; sid: string }>(page, 'POST', `/api/projects/${proj.id}/repos`, {
+        name: 'api',
+        remote_url: origin,
+        default_branch: 'main',
+      });
+      await page.getByTestId('open-projects').click();
+      await page.getByTestId(`repo-pipeline-runs-${repo.sid}`).click();
+      await page.getByTestId('pipeline-run-start').click();
+
+      await expect(page.getByTestId('pipeline-run-state')).toHaveText('passed', { timeout: 60_000 });
+      await expect(page.getByTestId('pipeline-run-artifacts')).toContainText('sha256:');
+      const link = page.getByTestId('pipeline-artifact-api');
+      await expect(link).toBeVisible();
+      await shot(page, 'pipeline-run-artifacts-1440.png');
+
+      const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
+      expect(download.suggestedFilename()).toBe('api');
+      expect(fs.readFileSync(await download.path(), 'utf8').trim()).toBe(ARTIFACT_TEXT);
     } finally {
       await api(page, 'DELETE', `/api/projects/${proj.id}`);
       fs.rmSync(origin, { recursive: true, force: true });
