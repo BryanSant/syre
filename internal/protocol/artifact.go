@@ -7,39 +7,43 @@ import (
 	"strings"
 )
 
-// Inspect kinds. digest and transcript are served by the hub; the rest are read
-// from the daemon that ran the work (edge principle).
+// InspectKind is what `inspect` reads. digest and transcript are served by the hub; the
+// rest are read from the daemon that ran the work (edge principle).
+type InspectKind string
+
 const (
-	InspectKindDigest     = "digest"
-	InspectKindDiffStat   = "diff_stat"
-	InspectKindDiff       = "diff"
-	InspectKindStderr     = "stderr"
-	InspectKindLog        = "log"
-	InspectKindTranscript = "transcript"
-	InspectKindFile       = "file"
-	InspectKindResult     = "result"
-	InspectKindEvents     = "events"
-	InspectKindAudit      = "audit"
+	InspectKindDigest     InspectKind = "digest"
+	InspectKindDiffStat   InspectKind = "diff_stat"
+	InspectKindDiff       InspectKind = "diff"
+	InspectKindStderr     InspectKind = "stderr"
+	InspectKindLog        InspectKind = "log"
+	InspectKindTranscript InspectKind = "transcript"
+	InspectKindFile       InspectKind = "file"
+	InspectKindResult     InspectKind = "result"
+	InspectKindEvents     InspectKind = "events"
+	InspectKindAudit      InspectKind = "audit"
 	// InspectKindProfile returns the work profiles of a target's work key (or of the
 	// work key given as the target), per machine class.
-	InspectKindProfile = "profile"
+	InspectKindProfile InspectKind = "profile"
 	// InspectKindPlacement returns where a task or issue was placed and why (SYR-QY2TG).
-	InspectKindPlacement = "placement"
+	InspectKindPlacement InspectKind = "placement"
 	// InspectKindAttempts returns an issue's or task's attempt lineage (SYR-QGCRG).
-	InspectKindAttempts = "attempts"
+	InspectKindAttempts InspectKind = "attempts"
 	// InspectKindRules returns the placement rules, all or those covering a target's
 	// work (read-only; SYR-QGCRG).
-	InspectKindRules = "rules"
+	InspectKindRules InspectKind = "rules"
 	// InspectKindPipeline returns a project's or repo's recent pipeline runs, or one run
 	// with its steps and the failing step's digest (docs/design/factory.md).
-	InspectKindPipeline = "pipeline"
+	InspectKindPipeline InspectKind = "pipeline"
 	// InspectKindDeploy returns a project's environments (the release each runs, its
 	// targets) and recent deploys, or one deploy or release (docs/design/factory.md).
-	InspectKindDeploy = "deploy"
+	InspectKindDeploy InspectKind = "deploy"
 	// InspectKindIncident returns the open incidents (of a project, or of every project
 	// with no target), or one incident with its timeline (docs/design/factory.md).
-	InspectKindIncident = "incident"
+	InspectKindIncident InspectKind = "incident"
+)
 
+const (
 	// InspectDefaultMaxLines is the page size when the caller omits max_lines.
 	InspectDefaultMaxLines = 200
 	// InspectMaxLinesLimit is the hard ceiling on max_lines.
@@ -51,13 +55,13 @@ const (
 
 // ArtifactFetchRequest is the hub → daemon request for one edge artifact.
 type ArtifactFetchRequest struct {
-	TaskID   string `json:"task_id,omitempty"`
-	ChatID   string `json:"chat_id,omitempty"`
-	Kind     string `json:"kind"`
-	Workdir  string `json:"workdir,omitempty"`
-	Path     string `json:"path,omitempty"`
-	MaxLines int    `json:"max_lines,omitempty"`
-	Offset   int    `json:"offset,omitempty"`
+	TaskID   string      `json:"task_id,omitempty"`
+	ChatID   string      `json:"chat_id,omitempty"`
+	Kind     InspectKind `json:"kind"`
+	Workdir  string      `json:"workdir,omitempty"`
+	Path     string      `json:"path,omitempty"`
+	MaxLines int         `json:"max_lines,omitempty"`
+	Offset   int         `json:"offset,omitempty"`
 	// Base, for diff and diff_stat, diffs the working tree against this commit (e.g. the
 	// worktree's base SHA, covering the agent's commits too) instead of HEAD.
 	Base string `json:"base,omitempty"`
@@ -65,14 +69,14 @@ type ArtifactFetchRequest struct {
 
 // ArtifactFetchResult is one capped page of an artifact.
 type ArtifactFetchResult struct {
-	Kind       string `json:"kind"`
-	Text       string `json:"text"`
-	Truncated  bool   `json:"truncated"`
-	Offset     int    `json:"offset"`
-	NextOffset int    `json:"next_offset,omitempty"`
-	MaxLines   int    `json:"max_lines"`
-	Note       string `json:"note,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Kind       InspectKind `json:"kind"`
+	Text       string      `json:"text"`
+	Truncated  bool        `json:"truncated"`
+	Offset     int         `json:"offset"`
+	NextOffset int         `json:"next_offset,omitempty"`
+	MaxLines   int         `json:"max_lines"`
+	Note       string      `json:"note,omitempty"`
+	Error      string      `json:"error,omitempty"`
 }
 
 // TextPage is one capped slice of text. NextOffset is the offset to pass to
@@ -158,7 +162,7 @@ func PageReader(r io.Reader, maxLines, offset int) TextPage {
 }
 
 // ToArtifact copies a page into a daemon reply.
-func (p TextPage) ToArtifact(kind string) ArtifactFetchResult {
+func (p TextPage) ToArtifact(kind InspectKind) ArtifactFetchResult {
 	return ArtifactFetchResult{
 		Kind:       kind,
 		Text:       p.Text,

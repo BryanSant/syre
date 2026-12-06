@@ -1887,7 +1887,7 @@ func (c *RemoteFleetClient) Memory(ctx context.Context, in MemoryInput) (any, er
 }
 
 func (c *RemoteFleetClient) Inspect(ctx context.Context, req InspectRequest) (InspectResult, error) {
-	kind := strings.ToLower(strings.TrimSpace(req.Kind))
+	kind := protocol.InspectKind(strings.ToLower(strings.TrimSpace(string(req.Kind))))
 	switch kind {
 	case protocol.InspectKindEvents:
 		ev, err := c.RecentEvents(ctx, RecentEventsInput{Machine: req.Target, Limit: req.MaxLines})
@@ -1950,15 +1950,18 @@ func (c *RemoteFleetClient) Inspect(ctx context.Context, req InspectRequest) (In
 		res := InspectResult{Target: req.Target, Kind: kind, TaskID: tr.TaskID, TaskSID: tr.TaskSID}
 		applyPage(&res, protocol.PageText(string(b), req.MaxLines, req.Offset))
 		return res, nil
-	default:
-		return c.remoteInspect(ctx, kind, req)
+	case protocol.InspectKindDigest, protocol.InspectKindDiffStat, protocol.InspectKindDiff,
+		protocol.InspectKindStderr, protocol.InspectKindLog, protocol.InspectKindTranscript,
+		protocol.InspectKindFile, protocol.InspectKindProfile, protocol.InspectKindPlacement:
+		// The hub's inspect route reads them.
 	}
+	return c.remoteInspect(ctx, kind, req)
 }
 
 // remoteInspect is GET /api/issues/{target}/inspect (the target may be an issue or a task).
-func (c *RemoteFleetClient) remoteInspect(ctx context.Context, kind string, req InspectRequest) (InspectResult, error) {
+func (c *RemoteFleetClient) remoteInspect(ctx context.Context, kind protocol.InspectKind, req InspectRequest) (InspectResult, error) {
 	q := url.Values{}
-	q.Set("kind", kind)
+	q.Set("kind", string(kind))
 	if req.Repo != "" {
 		q.Set("repo", req.Repo)
 	}

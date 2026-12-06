@@ -28,7 +28,7 @@ type ArtifactHost struct {
 // FetchArtifact reads one edge artifact and caps it (lines and bytes). The byte
 // cap is applied here, on the daemon, before anything is sent to the hub.
 func FetchArtifact(ctx context.Context, host ArtifactHost, req protocol.ArtifactFetchRequest) protocol.ArtifactFetchResult {
-	kind := strings.TrimSpace(req.Kind)
+	kind := req.Kind
 	switch kind {
 	case protocol.InspectKindDiff, protocol.InspectKindDiffStat, protocol.InspectKindFile:
 		return fetchWorktree(ctx, host, req, kind)
@@ -36,12 +36,17 @@ func FetchArtifact(ctx context.Context, host ArtifactHost, req protocol.Artifact
 		return pageRetained(kind, req.ChatID, req.MaxLines, req.Offset, host.Stderr, "no retained stderr for this session")
 	case protocol.InspectKindLog:
 		return pageRetained(kind, req.TaskID, req.MaxLines, req.Offset, host.Log, "no retained log for this session")
+	case protocol.InspectKindDigest, protocol.InspectKindTranscript, protocol.InspectKindResult,
+		protocol.InspectKindEvents, protocol.InspectKindAudit, protocol.InspectKindProfile,
+		protocol.InspectKindPlacement, protocol.InspectKindAttempts, protocol.InspectKindRules,
+		protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident:
+		return protocol.ArtifactFetchResult{Kind: kind, Error: fmt.Sprintf("the hub serves artifact kind %q", kind)}
 	default:
 		return protocol.ArtifactFetchResult{Kind: kind, Error: fmt.Sprintf("unknown artifact kind %q", kind)}
 	}
 }
 
-func pageRetained(kind, id string, maxLines, offset int, read func(string) (string, bool), missing string) protocol.ArtifactFetchResult {
+func pageRetained(kind protocol.InspectKind, id string, maxLines, offset int, read func(string) (string, bool), missing string) protocol.ArtifactFetchResult {
 	if read == nil || strings.TrimSpace(id) == "" {
 		return protocol.ArtifactFetchResult{Kind: kind, Error: missing}
 	}
@@ -52,7 +57,7 @@ func pageRetained(kind, id string, maxLines, offset int, read func(string) (stri
 	return protocol.PageText(text, maxLines, offset).ToArtifact(kind)
 }
 
-func fetchWorktree(ctx context.Context, host ArtifactHost, req protocol.ArtifactFetchRequest, kind string) protocol.ArtifactFetchResult {
+func fetchWorktree(ctx context.Context, host ArtifactHost, req protocol.ArtifactFetchRequest, kind protocol.InspectKind) protocol.ArtifactFetchResult {
 	dir, err := gitutil.ValidateWorkdir(req.Workdir, host.AllowedRoots)
 	if err != nil {
 		if errors.Is(err, gitutil.ErrWorkdirInvalid) {
@@ -64,8 +69,7 @@ func fetchWorktree(ctx context.Context, host ArtifactHost, req protocol.Artifact
 	if err != nil {
 		return protocol.ArtifactFetchResult{Kind: kind, Error: err.Error()}
 	}
-	switch kind {
-	case protocol.InspectKindFile:
+	if kind == protocol.InspectKindFile {
 		if rel == "" {
 			return protocol.ArtifactFetchResult{Kind: kind, Error: "path is required for kind file"}
 		}
@@ -75,19 +79,13 @@ func fetchWorktree(ctx context.Context, host ArtifactHost, req protocol.Artifact
 		}
 		defer f.Close()
 		return protocol.PageReader(f, req.MaxLines, req.Offset).ToArtifact(kind)
-	case protocol.InspectKindDiffStat:
-		page, gErr := gitDiffPage(ctx, dir, req.MaxLines, req.Offset, true, rel, req.Base)
-		if gErr != nil {
-			return protocol.ArtifactFetchResult{Kind: kind, Error: gErr.Error()}
-		}
-		return page.ToArtifact(kind)
-	default:
-		page, gErr := gitDiffPage(ctx, dir, req.MaxLines, req.Offset, false, rel, req.Base)
-		if gErr != nil {
-			return protocol.ArtifactFetchResult{Kind: kind, Error: gErr.Error()}
-		}
-		return page.ToArtifact(kind)
 	}
+	// diff or diff_stat
+	page, gErr := gitDiffPage(ctx, dir, req.MaxLines, req.Offset, kind == protocol.InspectKindDiffStat, rel, req.Base)
+	if gErr != nil {
+		return protocol.ArtifactFetchResult{Kind: kind, Error: gErr.Error()}
+	}
+	return page.ToArtifact(kind)
 }
 
 func gitDiffPage(ctx context.Context, dir string, maxLines, offset int, stat bool, rel, base string) (protocol.TextPage, error) {
