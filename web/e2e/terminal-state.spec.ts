@@ -172,7 +172,10 @@ test('a task says why it runs where it does (SYR-QY2TG)', async ({ page }) => {
     await page.getByTestId('placement-why').click();
     const panel = page.getByTestId('placement-explanation');
     await expect(panel.getByTestId('placement-summary')).toContainText(/Placed on .+ by you/);
-    await expect(panel.getByTestId('placement-candidate').first()).toContainText(/fits · fit/);
+    // Whether it fits depends on the host's real free memory and on launches in the
+    // last seconds (each reserves memory until the machine reports the session): the
+    // line says one or the other, with the score.
+    await expect(panel.getByTestId('placement-candidate').first()).toContainText(/(fits|doesn't fit) · fit/);
   } finally {
     await api(page, 'POST', `/api/tasks/${task.id}/cancel`).catch(() => undefined);
   }
