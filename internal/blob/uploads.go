@@ -226,7 +226,7 @@ func (s *Service) take(link fleet.Link, id string) *upload {
 	return u
 }
 
-// abortLink drops the uploads of a link that ended.
+// abortLink drops the uploads and downloads of a link that ended.
 func (s *Service) abortLink(_ context.Context, link fleet.Link) {
 	s.mu.Lock()
 	var gone []*upload
@@ -234,6 +234,11 @@ func (s *Service) abortLink(_ context.Context, link fleet.Link) {
 		if u.link == link {
 			gone = append(gone, u)
 			delete(s.uploads, id)
+		}
+	}
+	for _, dl := range s.gets {
+		if dl.link == link {
+			dl.cancel()
 		}
 	}
 	s.mu.Unlock()

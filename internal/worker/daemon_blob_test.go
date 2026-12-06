@@ -29,6 +29,13 @@ type fakeBlobSink struct {
 	chunks   int
 	// dropAfterChunk, when > 0, closes the connection after that many chunks (once).
 	dropAfterChunk int
+	// gets counts downloads; getScopes are the scopes the hub serves; corrupt, when set,
+	// flips a byte of every download; dropGet, when set, closes the connection after the
+	// first data frame of the next download (once).
+	gets      int
+	getScopes map[string]bool
+	corrupt   bool
+	dropGet   bool
 }
 
 type fakeUpload struct {
@@ -81,6 +88,36 @@ func (s *fakeBlobSink) handle(c *websocket.Conn, env protocol.Envelope) bool {
 	case protocol.MsgBlobPutAbort:
 		p, _ := protocol.DecodePayload[protocol.BlobPutAbort](env)
 		delete(s.uploads, p.ID)
+	case protocol.MsgBlobGet:
+		p, _ := protocol.DecodePayload[protocol.BlobGet](env)
+		s.gets++
+		data, ok := s.blobs[p.Digest]
+		switch {
+		case !s.getScopes[p.Scope]:
+			s.reply(c, protocol.MsgBlobGetReady, protocol.BlobGetReady{ID: p.ID, Error: "not a blob that work " + p.Scope + " on this machine needs"})
+			return true
+		case !ok:
+			s.reply(c, protocol.MsgBlobGetReady, protocol.BlobGetReady{ID: p.ID, Error: "not in the hub's blob store"})
+			return true
+		}
+		s.reply(c, protocol.MsgBlobGetReady, protocol.BlobGetReady{ID: p.ID, Size: int64(len(data))})
+		if s.corrupt {
+			data = append([]byte(nil), data...)
+			data[len(data)/2] ^= 0xff
+		}
+		var seq uint64
+		for off := 0; off < len(data); off += protocol.MaxBlobChunk {
+			seq++
+			frame, _ := protocol.EncodeBlobData(p.ID, seq, data[off:min(off+protocol.MaxBlobChunk, len(data))])
+			_ = c.Write(context.Background(), websocket.MessageBinary, frame)
+			if s.dropGet {
+				s.dropGet = false
+				_ = c.Close(websocket.StatusGoingAway, "the hub went to sleep")
+				return true
+			}
+		}
+		s.reply(c, protocol.MsgBlobGetDone, protocol.BlobGetDone{ID: p.ID, Chunks: seq, Bytes: int64(len(data))})
+	case protocol.MsgBlobGetAck, protocol.MsgBlobGetAbort:
 	default:
 		return false
 	}
@@ -200,5 +237,80 @@ func TestArtifactUploadOverTheLink(t *testing.T) {
 	ccancel()
 	if err := (pipelineHost{d}).Upload(cctx, "run-5", []pipeline.Artifact{big}); err == nil {
 		t.Fatal("a canceled upload succeeded")
+	}
+}
+
+// syred fetches a blob from the hub over its link into a file that appears only once its
+// bytes match the digest; a link that drops mid-download starts it again on the next
+// link; bytes that do not match, and a hub that refuses the scope, fail it after a few
+// attempts and leave no file.
+func TestBlobDownloadOverTheLink(t *testing.T) {
+	hub := newFakeHub(t)
+	sink := newFakeBlobSink()
+	sink.getScopes = map[string]bool{"deploy-1": true}
+	hub.blobs = sink
+	d, _ := startTestDaemon(t, hub, nil)
+	c := hub.accept(t)
+	c.waitFor(t, 10*time.Second, "worker.hello", isType(protocol.MsgWorkerHello))
+	d.downloads.RetryMin = 10 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	data := make([]byte, 700<<10+5) // three frames
+	_, _ = rand.Read(data)
+	dg := blob.DigestOf(data)
+	sink.mu.Lock()
+	sink.blobs[string(dg)] = data
+	sink.mu.Unlock()
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "releases", "rl1", "api")
+	n, err := d.downloads.Download(ctx, "deploy-1", string(dg), dst)
+	if err != nil || n != int64(len(data)) {
+		t.Fatalf("download: %d %v", n, err)
+	}
+	if got, _ := os.ReadFile(dst); !bytes.Equal(got, data) {
+		t.Fatalf("downloaded %d bytes, want %d", len(got), len(data))
+	}
+
+	// The link drops after the first frame: the download starts again on the next link.
+	sink.mu.Lock()
+	sink.dropGet = true
+	sink.mu.Unlock()
+	dst2 := filepath.Join(dir, "again")
+	if _, err := d.downloads.Download(ctx, "deploy-1", string(dg), dst2); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(dst2); !bytes.Equal(got, data) {
+		t.Fatal("after the drop: wrong bytes")
+	}
+
+	// Bytes that do not match the digest are never kept.
+	sink.mu.Lock()
+	sink.corrupt = true
+	before := sink.gets
+	sink.mu.Unlock()
+	dst3 := filepath.Join(dir, "corrupt")
+	if _, err := d.downloads.Download(ctx, "deploy-1", string(dg), dst3); err == nil || !strings.Contains(err.Error(), "do not match") {
+		t.Fatalf("corrupt download: %v", err)
+	}
+	if _, err := os.Stat(dst3); !os.IsNotExist(err) {
+		t.Fatalf("a corrupt download was kept: %v", err)
+	}
+	sink.mu.Lock()
+	if sink.gets-before != 5 {
+		t.Errorf("corrupt download tried %d times", sink.gets-before)
+	}
+	sink.corrupt = false
+	sink.mu.Unlock()
+
+	// A scope the hub does not serve is refused.
+	if _, err := d.downloads.Download(ctx, "deploy-2", string(dg), filepath.Join(dir, "x")); err == nil || !strings.Contains(err.Error(), "deploy-2") {
+		t.Fatalf("refused download: %v", err)
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.Contains(e.Name(), ".part-") {
+			t.Fatalf("a partial download was left: %s", e.Name())
+		}
 	}
 }

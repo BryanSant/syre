@@ -80,11 +80,65 @@ func (l *blobLink) sendJSON(msgType string, payload any) bool {
 	return l.push(websocket.MessageText, raw)
 }
 
+// links follows the daemon's current hub link.
+type links struct {
+	mu   sync.Mutex
+	link *blobLink
+	up   chan struct{} // closed while link is set
+}
+
+// set makes hl the current link until it ends.
+func (k *links) set(hl hublink.Link) {
+	l := &blobLink{l: hl, done: hl.Done()}
+	k.mu.Lock()
+	if k.up == nil {
+		k.up = make(chan struct{})
+	}
+	if k.link == nil {
+		close(k.up)
+	}
+	k.link = l
+	k.mu.Unlock()
+	go func() {
+		<-l.done
+		k.mu.Lock()
+		if k.link == l {
+			k.link = nil
+			k.up = make(chan struct{})
+		}
+		k.mu.Unlock()
+	}()
+}
+
+// wait returns the current link, waiting for one.
+func (k *links) wait(ctx context.Context) (*blobLink, error) {
+	for {
+		k.mu.Lock()
+		if k.up == nil {
+			k.up = make(chan struct{})
+		}
+		l, up := k.link, k.up
+		k.mu.Unlock()
+		if l != nil && !l.gone() {
+			return l, nil
+		}
+		retry := time.After(50 * time.Millisecond)
+		if l == nil {
+			retry = nil
+		}
+		select {
+		case <-up:
+		case <-retry:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
 // Uploader is the daemon's upload state: the current link and the open attempts.
 type Uploader struct {
+	links  links
 	mu     sync.Mutex
-	link   *blobLink
-	up     chan struct{} // closed while link is set
 	active map[string]*blobAttempt
 	logger *slog.Logger
 	// RetryMin overrides the shortest wait between attempts (tests).
@@ -102,7 +156,7 @@ func New(r *hublink.Registry, logger *slog.Logger) *Uploader {
 	for _, t := range []string{protocol.MsgBlobPutReady, protocol.MsgBlobPutAck, protocol.MsgBlobPutDone} {
 		r.Handle(t, func(_ context.Context, env protocol.Envelope) { b.deliver(env) })
 	}
-	r.OnLink(b.setLink)
+	r.OnLink(b.links.set)
 	return b
 }
 
@@ -116,55 +170,8 @@ type blobAttempt struct {
 }
 
 func (b *Uploader) init() {
-	if b.up == nil {
-		b.up = make(chan struct{})
-	}
 	if b.active == nil {
 		b.active = map[string]*blobAttempt{}
-	}
-}
-
-// setLink makes hl the uploads' link until it ends.
-func (b *Uploader) setLink(hl hublink.Link) {
-	l := &blobLink{l: hl, done: hl.Done()}
-	b.mu.Lock()
-	b.init()
-	if b.link == nil {
-		close(b.up)
-	}
-	b.link = l
-	b.mu.Unlock()
-	go func() {
-		<-l.done
-		b.mu.Lock()
-		if b.link == l {
-			b.link = nil
-			b.up = make(chan struct{})
-		}
-		b.mu.Unlock()
-	}()
-}
-
-// waitLink returns the current link, waiting for one.
-func (b *Uploader) waitLink(ctx context.Context) (*blobLink, error) {
-	for {
-		b.mu.Lock()
-		b.init()
-		l, up := b.link, b.up
-		b.mu.Unlock()
-		if l != nil && !l.gone() {
-			return l, nil
-		}
-		retry := time.After(50 * time.Millisecond)
-		if l == nil {
-			retry = nil
-		}
-		select {
-		case <-up:
-		case <-retry:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
 	}
 }
 
@@ -233,7 +240,7 @@ func (b *Uploader) Upload(ctx context.Context, scope string, f File) error {
 	}
 	refusals := 0
 	for {
-		link, err := b.waitLink(ctx)
+		link, err := b.links.wait(ctx)
 		if err != nil {
 			return err
 		}

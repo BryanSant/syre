@@ -141,6 +141,9 @@ type Dispatcher interface {
 	Send(machine, msgType string, payload any) error
 	// Reply queues a message on link, waiting for room until ctx ends.
 	Reply(ctx context.Context, to Link, msgType string, payload any) error
+	// ReplyFrame queues a binary frame on link (its first byte names its kind), waiting
+	// for room until ctx ends.
+	ReplyFrame(ctx context.Context, to Link, frame []byte) error
 	// Handle routes the messages of msgType machines send to h.
 	Handle(msgType string, h Handler)
 	// HandleFrame routes the binary frames whose first byte is kind to h.

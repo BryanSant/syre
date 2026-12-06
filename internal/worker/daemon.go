@@ -97,6 +97,8 @@ type Daemon struct {
 	handlers  hublink.Registry
 	pipelines *wpipeline.Module
 	blobs     *wblob.Uploader
+	// downloads fetches blobs from the hub's blob store (a deploy's artifacts).
+	downloads *wblob.Downloader
 
 	// spool keeps every hub-bound message that matters on disk until the hub applied it
 	// (daemon_spool.go); nil when it could not be opened.
@@ -856,6 +858,9 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 		case websocket.MessageBinary:
 			if protocol.IsTransferChunk(data) {
 				d.handleTransferChunk(data)
+				continue
+			}
+			if d.handlers.DispatchFrame(connCtx, data) {
 				continue
 			}
 			ft, taskID, payload, decErr := protocol.DecodeFrame(data)

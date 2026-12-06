@@ -53,6 +53,7 @@ func (f *fakeFleet) Send(machine, msgType string, payload any) error {
 	return nil
 }
 func (f *fakeFleet) Reply(context.Context, fleet.Link, string, any) error { return nil }
+func (f *fakeFleet) ReplyFrame(context.Context, fleet.Link, []byte) error { return nil }
 func (f *fakeFleet) Handle(msgType string, h fleet.Handler)               { f.handlers[msgType] = h }
 func (f *fakeFleet) HandleFrame(byte, fleet.FrameHandler)                 {}
 func (f *fakeFleet) Watch(kind string, w fleet.Watcher)                   { f.watchers[kind] = w }

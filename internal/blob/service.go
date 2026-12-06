@@ -79,9 +79,11 @@ type Deps struct {
 	Store Store
 	// MaxSize is the largest blob accepted (0: no limit).
 	MaxSize int64
-	// Fleet carries uploads over machine links; Scope admits them.
-	Fleet fleet.Dispatcher
-	Scope UploadScope
+	// Fleet carries uploads and downloads over machine links; Scope admits uploads and
+	// Downloads admits downloads.
+	Fleet     fleet.Dispatcher
+	Scope     UploadScope
+	Downloads DownloadScope
 	// Referrers name the blobs the sweep keeps.
 	Referrers []Referrer
 	// Lifetime bounds background work (a blob still being written when an upload ends).
@@ -95,29 +97,35 @@ type Service struct {
 	max       int64
 	fleet     fleet.Dispatcher
 	scope     UploadScope
+	downloads DownloadScope
 	referrers []Referrer
 	lifetime  context.Context
 	logger    *slog.Logger
 
 	mu      sync.Mutex
 	uploads map[string]*upload // upload id
+	gets    map[string]*download
 	// recent are digests confirmed to machines (stored or already there) recently: the
 	// sweep leaves them while their run's result may still be on its way.
 	recent map[Digest]time.Time
 }
 
 // New builds the Service and attaches it to d.Fleet: it handles blob.put,
-// blob.put.close, blob.put.abort and blob chunk frames, and aborts a link's uploads when
-// the link ends.
+// blob.put.close, blob.put.abort and blob chunk frames (uploads), blob.get, blob.get.ack
+// and blob.get.abort (downloads), and ends a link's uploads and downloads when the link
+// ends.
 func New(d Deps) *Service {
-	s := &Service{store: d.Store, max: d.MaxSize, fleet: d.Fleet, scope: d.Scope, referrers: d.Referrers,
+	s := &Service{store: d.Store, max: d.MaxSize, fleet: d.Fleet, scope: d.Scope, downloads: d.Downloads, referrers: d.Referrers,
 		lifetime: cmp.Or[context.Context](d.Lifetime, context.Background()), logger: cmp.Or(d.Logger, slog.Default()),
-		uploads: map[string]*upload{}, recent: map[Digest]time.Time{}}
+		uploads: map[string]*upload{}, gets: map[string]*download{}, recent: map[Digest]time.Time{}}
 	if d.Fleet != nil {
 		d.Fleet.Handle(protocol.MsgBlobPut, s.onPut)
 		d.Fleet.Handle(protocol.MsgBlobPutClose, s.onPutClose)
 		d.Fleet.Handle(protocol.MsgBlobPutAbort, s.onPutAbort)
 		d.Fleet.HandleFrame(protocol.FrameBlobChunk, s.onChunk)
+		d.Fleet.Handle(protocol.MsgBlobGet, s.onGet)
+		d.Fleet.Handle(protocol.MsgBlobGetAck, s.onGetAck)
+		d.Fleet.Handle(protocol.MsgBlobGetAbort, s.onGetAbort)
 		d.Fleet.Watch("", fleet.Watcher{Unlinked: s.abortLink})
 	}
 	return s

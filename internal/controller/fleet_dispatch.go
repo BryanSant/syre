@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/coder/websocket"
+
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -66,6 +68,20 @@ func (d *fleetDispatcher) Reply(ctx context.Context, to fleet.Link, msgType stri
 		return fleet.ErrNoLink
 	}
 	return d.h.sendWorkerJSONCtx(ctx, wc, msgType, payload)
+}
+
+// ReplyFrame queues a binary frame on link, waiting for room until ctx ends.
+func (d *fleetDispatcher) ReplyFrame(ctx context.Context, to fleet.Link, frame []byte) error {
+	wc := d.h.workerConnFor(to.Machine)
+	if wc == nil || wc.linkSeq != to.Seq {
+		return fleet.ErrNoLink
+	}
+	select {
+	case wc.sendCh <- wsFrame{msgType: websocket.MessageBinary, data: frame}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // Handle routes the messages of msgType machines send to fn.

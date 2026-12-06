@@ -21,6 +21,10 @@ import (
 // goroutine.
 type Handler func(ctx context.Context, env protocol.Envelope)
 
+// FrameHandler handles one binary frame the hub sent (its first byte names its kind).
+// It must not block.
+type FrameHandler func(ctx context.Context, frame []byte)
+
 // Sender sends messages to the hub. A message type registered with Spool goes through
 // the daemon's spool, so it reaches the hub even across a disconnect; any other is sent
 // on the current link, or dropped while there is none.
@@ -41,6 +45,7 @@ type Link interface {
 type Registry struct {
 	mu       sync.RWMutex
 	handlers map[string]Handler
+	frames   map[byte]FrameHandler
 	active   map[string]func() []string
 	spooled  map[string]spool.Class
 	links    []func(Link)
@@ -69,6 +74,36 @@ func (r *Registry) Dispatch(ctx context.Context, env protocol.Envelope) bool {
 		return false
 	}
 	h(ctx, env)
+	return true
+}
+
+// HandleFrame routes the hub's binary frames whose first byte is kind to h. It panics on
+// a second handler of a kind.
+func (r *Registry) HandleFrame(kind byte, h FrameHandler) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.frames == nil {
+		r.frames = map[byte]FrameHandler{}
+	}
+	if _, dup := r.frames[kind]; dup {
+		panic("hublink: two handlers of a frame kind")
+	}
+	r.frames[kind] = h
+}
+
+// DispatchFrame hands a binary frame to its handler; false when no domain handles its
+// kind.
+func (r *Registry) DispatchFrame(ctx context.Context, frame []byte) bool {
+	if len(frame) == 0 {
+		return false
+	}
+	r.mu.RLock()
+	h := r.frames[frame[0]]
+	r.mu.RUnlock()
+	if h == nil {
+		return false
+	}
+	h(ctx, frame)
 	return true
 }
 

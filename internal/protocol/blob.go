@@ -110,3 +110,87 @@ func DecodeBlobChunk(raw []byte) (uploadID string, seq uint64, data []byte, err 
 	}
 	return string(raw[1 : 1+FrameTaskIDSize]), binary.BigEndian.Uint64(raw[1+FrameTaskIDSize:]), raw[TransferChunkHeaderSize:], nil
 }
+
+// Blob downloads over the machine link: a deploy's target fetches each service's artifact
+// from the hub's blob store on its link, whatever the transport (an attached machine has
+// no route to the hub's HTTP port, so the link is the one path every machine has).
+//
+//  1. blob.get (syred → hub): a download id, the scope it is for (a deploy applying on
+//     this machine: the hub serves only the blobs that deploy's release pins) and the
+//     digest.
+//  2. blob.get.ready (hub → syred): the blob's size, or Error (and nothing follows).
+//  3. blob data frames (hub → syred): FrameBlobData, numbered from 1, at most
+//     MaxBlobChunk bytes each; syred acks each with blob.get.ack (the hub keeps a few
+//     frames in flight).
+//  4. blob.get.done (hub → syred): the number of frames and bytes sent, or Error. syred
+//     checks the bytes against the digest before it uses them.
+//
+// blob.get.abort (syred → hub) ends a download early; a link that drops ends its
+// downloads. None of these messages is spooled: syred asks again on the next link.
+const (
+	MsgBlobGet      = "blob.get"
+	MsgBlobGetReady = "blob.get.ready"
+	MsgBlobGetAck   = "blob.get.ack"
+	MsgBlobGetDone  = "blob.get.done"
+	MsgBlobGetAbort = "blob.get.abort"
+)
+
+// BlobGet starts a download. ID is syred's download id (a 36-character UUID, the data
+// frames' header); Scope the work it is for (a deploy's id).
+type BlobGet struct {
+	ID     string `json:"id"`
+	Scope  string `json:"scope"`
+	Digest string `json:"digest"`
+}
+
+// BlobGetReady answers blob.get: the blob's size, or why the hub will not send it.
+type BlobGetReady struct {
+	ID    string `json:"id"`
+	Size  int64  `json:"size"`
+	Error string `json:"error,omitempty"`
+}
+
+// BlobGetAck acknowledges the data frames up to Seq.
+type BlobGetAck struct {
+	ID  string `json:"id"`
+	Seq uint64 `json:"seq"`
+}
+
+// BlobGetDone ends a download: Chunks frames of Bytes bytes were sent, or Error.
+type BlobGetDone struct {
+	ID     string `json:"id"`
+	Chunks uint64 `json:"chunks"`
+	Bytes  int64  `json:"bytes"`
+	Error  string `json:"error,omitempty"`
+}
+
+// BlobGetAbort ends a download early.
+type BlobGetAbort struct {
+	ID    string `json:"id"`
+	Error string `json:"error,omitempty"`
+}
+
+// FrameBlobData is the binary frame of one download chunk, laid out like an upload
+// chunk: [0x12][download id: 36 bytes][seq: 8 bytes big-endian][bytes].
+const FrameBlobData byte = 0x12
+
+// EncodeBlobData builds a blob data frame.
+func EncodeBlobData(downloadID string, seq uint64, data []byte) ([]byte, error) {
+	frame, err := EncodeBlobChunk(downloadID, seq, data)
+	if err != nil {
+		return nil, err
+	}
+	frame[0] = FrameBlobData
+	return frame, nil
+}
+
+// IsBlobData reports whether raw is a blob data frame (by its first byte).
+func IsBlobData(raw []byte) bool { return len(raw) > 0 && raw[0] == FrameBlobData }
+
+// DecodeBlobData parses a blob data frame; data aliases raw.
+func DecodeBlobData(raw []byte) (downloadID string, seq uint64, data []byte, err error) {
+	if !IsBlobData(raw) || len(raw) < TransferChunkHeaderSize || len(raw)-TransferChunkHeaderSize > MaxBlobChunk {
+		return "", 0, nil, ErrBadBlobChunk
+	}
+	return string(raw[1 : 1+FrameTaskIDSize]), binary.BigEndian.Uint64(raw[1+FrameTaskIDSize:]), raw[TransferChunkHeaderSize:], nil
+}

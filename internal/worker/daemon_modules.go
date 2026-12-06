@@ -21,6 +21,7 @@ import (
 // attachModules builds the domains' syred sides and registers them.
 func (d *Daemon) attachModules() {
 	d.blobs = wblob.New(&d.handlers, d.logger)
+	d.downloads = wblob.NewDownloader(&d.handlers, d.logger)
 	d.pipelines = wpipeline.NewModule(&d.handlers, pipelineHost{d}, d.logger)
 }
 
