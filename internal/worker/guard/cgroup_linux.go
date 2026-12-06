@@ -32,3 +32,10 @@ func (p *linuxPlat) oomKills() (uint64, bool) {
 	}
 	return statField(raw, "oom_kill")
 }
+
+// DeployedPIDs are the processes of the services syred deployed on this machine: every
+// process in the user manager's deploy slice (nil when nothing is deployed). The load
+// split counts them as other load whatever their ancestry.
+func DeployedPIDs() map[int]bool {
+	return cgroupProcs(deploySliceDir(cgroupRoot, os.Getuid()))
+}

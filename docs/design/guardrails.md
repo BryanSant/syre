@@ -239,6 +239,39 @@ bystander check) is the tree's `phys_footprint` (`proc_pid_rusage`), which count
 compressed and swapped pages. Resident memory does not: live on bocamacmini, a hog
 holding 10 GiB showed 921 MiB of RSS and was wrongly called a bystander.
 
+## Deployed services
+
+Services syred deploys ([factory.md](factory.md#the-applier)) are the machine's own
+work, not agent work, and the guardrails leave them alone:
+
+- **Outside session scopes.** A deployed service runs as a systemd user unit,
+  `syre-deploy-<project>.<environment>.<service>.service`, in its own slice,
+  **`syre-deploys.slice`**, beside `syre-workers.slice` and never in it
+  (`guard.DeploySlice`, `guard.IsDeployUnit`). The worker slice's `MemoryHigh`, swap cap,
+  CPU weight and quota never bind it, and the pool-stall watch (the worker slice's PSI)
+  never counts it.
+- **Never shed.** The watchdog's candidates are the sessions syred launched through the
+  guard (`Prepare`/`Attach`); a deployed service is never one, so no trip freezes or
+  kills it, even when its memory is what made the host short: the agent session beside it
+  goes instead, recorded as a bystander. The stale-scope sweep at startup stops only
+  `syre-*.scope` units of a gone syred, never a deployed `.service`. Workers keep their
+  `oom_score_adj +300` and deployed services the default 0, so the kernel's OOM killer
+  prefers agent work too.
+- **Other load.** The user's systemd starts the units, so their processes are not
+  syred's descendants, and the load split (`procs.AgentPIDs`) excludes every process in
+  the deploy slice (`guard.DeployedPIDs`, read from
+  `/sys/fs/cgroup/user.slice/user-<uid>.slice/user@<uid>.service/syre-deploys.slice`)
+  from agent load whatever its ancestry. Admission sees them as what they are: memory
+  and CPU the machine is already using (the heartbeat's available memory, the other-load
+  figures), not sessions with a budget, a slot or an expected peak. Applying a deploy
+  holds one slot and 256 MiB of expected peak on the hub while it runs; the running
+  service holds neither.
+
+Tests: `TestWatchdogNeverShedsDeployedServices`, `TestDeployedPIDsAreTheDeploySlicesProcesses`,
+`TestDeployedServicesAreNotSessionScopes` (guard), `TestDeployedServicesAreOtherLoad`
+(procs), `TestUnitFile` (worker/deploy: the slice), and `TestDeployWithRealSyred`
+(controller, Linux with a user manager: the running unit's slice).
+
 ## Control-plane priority
 
 Under full load, syred and sshd must stay responsive. Unprivileged daemons can't raise

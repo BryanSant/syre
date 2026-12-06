@@ -272,6 +272,9 @@ func (p *linuxPlat) stopStaleScopes() {
 // staleScope reports whether unit (syre-<kind>-<pid>-<seq>.scope) belongs to a syred
 // that no longer runs.
 func staleScope(unit, selfExe string) bool {
+	if IsDeployUnit(unit) || !strings.HasSuffix(unit, ".scope") {
+		return false // a deployed service is never a session's leftover
+	}
 	name := strings.TrimSuffix(unit, ".scope")
 	parts := strings.Split(name, "-")
 	if len(parts) < 4 || parts[0] != "syre" {

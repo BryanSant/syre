@@ -73,3 +73,20 @@ func TestStaleScopeExe(t *testing.T) {
 		}
 	}
 }
+
+// A deployed service's unit is never a stale session scope, and sessions' scopes go to
+// the worker slice, never the deploy slice.
+func TestDeployedServicesAreNotSessionScopes(t *testing.T) {
+	for _, unit := range []string{"syre-deploy-shop.prod.api.service", "syre-deploy-1-2.service"} {
+		if staleScope(unit, "/usr/bin/syred") {
+			t.Fatalf("%s taken for a stale scope", unit)
+		}
+	}
+	args := scopeArgs("syre-task-1-1.scope", "/bin/agent", nil, nil)
+	if !slices.Contains(args, "--slice="+workerSlice) || slices.Contains(args, "--slice="+DeploySlice) {
+		t.Fatalf("scope args %v", args)
+	}
+	if workerSlice == DeploySlice {
+		t.Fatal("one slice for sessions and services")
+	}
+}

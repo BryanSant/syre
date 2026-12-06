@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/guard"
 	"github.com/BryanSant/syre/internal/worker/procs"
 )
 
@@ -29,8 +30,10 @@ func (d *Daemon) loadLoop(ctx context.Context) {
 // attribute splits a sample among the sessions and keeps the result for heartbeats.
 func (d *Daemon) attribute(smp procs.Sample) {
 	usage := d.attrib.Attribute(smp, d.loadRoots())
-	sp := procs.SplitLoad(smp, usage, os.Getpid(), topOtherProcs)
-	for _, ex := range d.procWatch.observe(smp, agentPIDs(smp, usage, os.Getpid())) {
+	// Deployed services are other load (docs/design/guardrails.md, "Deployed services").
+	agent := procs.AgentPIDs(smp, usage, os.Getpid(), guard.DeployedPIDs())
+	sp := procs.SplitLoad(smp, agent, topOtherProcs)
+	for _, ex := range d.procWatch.observe(smp, agent) {
 		d.sendJSON(protocol.MsgProcessExit, ex)
 	}
 	load := &protocol.MachineLoad{
@@ -86,31 +89,3 @@ func (d *Daemon) loadRoots() []procs.Root {
 const topOtherProcs = 5
 
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
-
-// agentPIDs are the processes of sessions and of syred's own tree.
-func agentPIDs(smp procs.Sample, usage []procs.SessionUsage, self int) map[int]bool {
-	out := map[int]bool{}
-	for _, u := range usage {
-		for _, pid := range u.PIDs {
-			out[pid] = true
-		}
-	}
-	kids := map[int][]int{}
-	for _, p := range smp.Procs {
-		kids[p.PPID] = append(kids[p.PPID], p.PID)
-	}
-	var mark func(int)
-	mark = func(pid int) {
-		if out[pid] && pid != self {
-			return
-		}
-		out[pid] = true
-		for _, c := range kids[pid] {
-			if c != pid {
-				mark(c)
-			}
-		}
-	}
-	mark(self)
-	return out
-}

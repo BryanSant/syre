@@ -167,7 +167,7 @@ func TestLiveProcessExits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, ex := range w.observe(smp, agentPIDs(smp, nil, os.Getpid())) {
+		for _, ex := range w.observe(smp, procs.AgentPIDs(smp, nil, os.Getpid(), nil)) {
 			b, _ := json.Marshal(ex)
 			t.Logf("%s exit %s", time.Now().Format("15:04:05"), b)
 		}

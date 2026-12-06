@@ -3,7 +3,8 @@ package procs
 import "sort"
 
 // Split is a sample's load divided between agent work (the attributed sessions, plus
-// syred itself and its helpers) and everything else on the machine.
+// syred itself and its helpers) and everything else on the machine, deployed services
+// included.
 type Split struct {
 	AgentCPUPercent, OtherCPUPercent float64
 	AgentRSS, OtherRSS               uint64
@@ -14,13 +15,18 @@ type Split struct {
 	Unreported int
 }
 
-// SplitLoad divides smp: usage is the attribution of the same sample and self the
-// daemon's PID (its descendants that belong to no session are agent work too).
-func SplitLoad(smp Sample, usage []SessionUsage, self, topN int) Split {
+// AgentPIDs are the processes of agent work in smp: every attributed session's (usage),
+// and self (the daemon's PID) with its descendants that belong to no session. The
+// processes of services syred deployed (deployed) are never agent work, whatever their
+// ancestry: they are the machine's other load (docs/design/guardrails.md, "Deployed
+// services").
+func AgentPIDs(smp Sample, usage []SessionUsage, self int, deployed map[int]bool) map[int]bool {
 	agent := map[int]bool{}
 	for _, u := range usage {
 		for _, pid := range u.PIDs {
-			agent[pid] = true
+			if !deployed[pid] {
+				agent[pid] = true
+			}
 		}
 	}
 	kids := map[int][]int{}
@@ -31,7 +37,7 @@ func SplitLoad(smp Sample, usage []SessionUsage, self, topN int) Split {
 	}
 	var mark func(int)
 	mark = func(pid int) {
-		if agent[pid] && pid != self {
+		if deployed[pid] || (agent[pid] && pid != self) {
 			return
 		}
 		agent[pid] = true
@@ -42,6 +48,12 @@ func SplitLoad(smp Sample, usage []SessionUsage, self, topN int) Split {
 	if self > 0 {
 		mark(self)
 	}
+	return agent
+}
+
+// SplitLoad divides smp: agent are the processes of agent work (AgentPIDs); everything
+// else is other load.
+func SplitLoad(smp Sample, agent map[int]bool, topN int) Split {
 	var sp Split
 	var other []Proc
 	for _, p := range smp.Procs {
