@@ -27,6 +27,9 @@ const (
 	// notes, a declared wait passed its deadline without progress, or it reached the cap
 	// on declared waiting (docs/design/stall-handling.md). Summary is its fact sheet.
 	PulseTriggerStalledSession = "stalled_session"
+	// PulseTriggerPipelineFailed: a pipeline run on a repo's default branch failed
+	// (docs/design/factory.md). Summary names the repo, the failing step and the run.
+	PulseTriggerPipelineFailed = "pipeline_failed"
 )
 
 // PulseTrigger describes one actionable change summarized on the Trigger line.
@@ -303,6 +306,8 @@ func formatPulseTrigger(tr PulseTrigger) string {
 			s += ": " + sum
 		}
 		return s
+	case PulseTriggerPipelineFailed:
+		return "pipeline failed: " + strings.TrimSpace(tr.Summary)
 	case PulseTriggerBoardIdle:
 		if p := strings.TrimSpace(tr.Project); p != "" {
 			return p + " board idle"

@@ -29,6 +29,7 @@ var idTables = map[ids.Kind]string{
 	ids.MachineCredential: "machine_credentials",
 	ids.Directive:         "directives",
 	ids.Policy:            "policy_proposals",
+	ids.PipelineRun:       "pipeline_runs",
 }
 
 // NewSID mints a unique short ID of the given kind, checking candidates against its

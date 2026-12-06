@@ -405,6 +405,9 @@ type WorkerHelloPayload struct {
 	ActiveTasks []ActiveTaskInfo `json:"active_tasks,omitempty"`
 	// ActiveChats are the agent chats open on the daemon.
 	ActiveChats []ActiveChatInfo `json:"active_chats,omitempty"`
+	// ActivePipelineRuns are the pipeline runs still running on the daemon: a run the hub
+	// placed here that is not listed (and whose result did not replay) was lost.
+	ActivePipelineRuns []string `json:"active_pipeline_runs,omitempty"`
 	// Spool describes the daemon's durable outbound spool; the hub answers with
 	// worker.spool.resume (nil: the daemon does not spool).
 	Spool *SpoolHello `json:"spool,omitzero"`
@@ -892,6 +895,9 @@ type FleetUpdatePayload struct {
 	Labels        any `json:"labels,omitzero"`
 	MachineGroups any `json:"machine_groups,omitzero"`
 	ChatScope     any `json:"chat_scope,omitzero"`
+	// PipelineRun carries a pipeline run with its steps (no output tails) when Kind is
+	// "pipeline_run".
+	PipelineRun any `json:"pipeline_run,omitzero"`
 	// Person carries a login's display name when Kind is "person" (SYR-98VFV).
 	Person any `json:"person,omitzero"`
 	// Stall carries a session's stall state (protocol.SessionStall) when Kind is "stall";

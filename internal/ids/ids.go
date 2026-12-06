@@ -13,9 +13,9 @@
 //     t7qk3m task, cyvp2f chat, m… machine, p… project, r… repo, i… issue,
 //     h… hold, rq… user request, q… question, o… override request, v… veto, rv… review,
 //     dv… device credential, pc… pairing code, mc… machine credential,
-//     dr… policy directive, pp… policy proposal. The hub checks each candidate against
-//     the database, so a short suffix is safe; it grows by one character when collisions
-//     get frequent.
+//     dr… policy directive, pp… policy proposal, pl… pipeline run. The hub checks each
+//     candidate against the database, so a short suffix is safe; it grows by one character
+//     when collisions get frequent.
 package ids
 
 import (
@@ -54,10 +54,13 @@ const (
 	Directive Kind = "dr"
 	// Policy is an Orchestrator set_policy change waiting for the user to approve it.
 	Policy Kind = "pp"
+	// PipelineRun is one run of a repo's pipeline at a commit (docs/design/factory.md).
+	// "l" is not in the alphabet, so no one-letter kind's id can start with "pl".
+	PipelineRun Kind = "pl"
 )
 
 // Kinds lists every user-facing kind.
-var Kinds = []Kind{Task, Chat, Machine, Project, Repo, Issue, Hold, Request, Question, Override, Veto, Review, Device, PairingCode, MachineCredential, Directive, Policy}
+var Kinds = []Kind{Task, Chat, Machine, Project, Repo, Issue, Hold, Request, Question, Override, Veto, Review, Device, PairingCode, MachineCredential, Directive, Policy, PipelineRun}
 
 // Alphabet is lower-case Crockford base32: digits and letters without i, l, o, u.
 // IDs are stored lower case because they appear in URLs (https://…/plan/i7qk3m).

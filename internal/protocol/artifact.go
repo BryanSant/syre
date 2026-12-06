@@ -30,6 +30,9 @@ const (
 	// InspectKindRules returns the placement rules, all or those covering a target's
 	// work (read-only; SYR-QGCRG).
 	InspectKindRules = "rules"
+	// InspectKindPipeline returns a project's or repo's recent pipeline runs, or one run
+	// with its steps and the failing step's digest (docs/design/factory.md).
+	InspectKindPipeline = "pipeline"
 
 	// InspectDefaultMaxLines is the page size when the caller omits max_lines.
 	InspectDefaultMaxLines = 200

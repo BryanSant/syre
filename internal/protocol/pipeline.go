@@ -1,0 +1,151 @@
+package protocol
+
+import "time"
+
+// Pipeline runs at a commit (docs/design/factory.md, "Pipeline runs"). The hub places a
+// run on one machine as automatic work and sends pipeline.run; syred provisions a
+// detached worktree at the commit, reads the repo's pipeline from it (or uses the
+// hub-stored one), runs every step in needs order and reports each step and the outcome.
+// Step reports and the result are spooled, so a run that ends while the hub sleeps is
+// still recorded when it wakes.
+const (
+	// MsgPipelineRun (hub → worker): run a repo's pipeline at a commit (PipelineRun).
+	MsgPipelineRun = "pipeline.run"
+	// MsgPipelineCancel (hub → worker): stop a run (PipelineCancel). The worker answers
+	// with a pipeline.result whose state is canceled.
+	MsgPipelineCancel = "pipeline.cancel"
+	// MsgPipelineStep (worker → hub, spooled): a step was planned, started or finished
+	// (PipelineStepReport).
+	MsgPipelineStep = "pipeline.step"
+	// MsgPipelineResult (worker → hub, spooled): how the run ended (PipelineResult).
+	MsgPipelineResult = "pipeline.result"
+)
+
+// Pipeline run states. A run is queued until the hub places it, running on its machine,
+// then one of the final states.
+const (
+	PipelineQueued   = "queued"
+	PipelineRunning  = "running"
+	PipelinePassed   = "passed"
+	PipelineFailed   = "failed"
+	PipelineCanceled = "canceled"
+	// PipelineError: the run could not run its steps (the commit could not be fetched,
+	// the pipeline does not parse, the machine was lost). It says nothing about the code.
+	PipelineError = "error"
+	// PipelineSkipped: the repo has no pipeline at that commit; nothing ran.
+	PipelineSkipped = "skipped"
+)
+
+// PipelineRefused is the state of a pipeline.result from a machine that does not meet
+// the pipeline's requires (or whose policy refuses pipeline work). It is not a final
+// state: the hub queues the run again, placed by the requires the result names.
+const PipelineRefused = "refused"
+
+// PipelineFinal reports whether state is one a run ends in.
+func PipelineFinal(state string) bool {
+	switch state {
+	case PipelinePassed, PipelineFailed, PipelineCanceled, PipelineError, PipelineSkipped:
+		return true
+	}
+	return false
+}
+
+// Pipeline step states.
+const (
+	StepPending = "pending"
+	StepRunning = "running"
+	StepPassed  = "passed"
+	StepFailed  = "failed"
+	// StepSkipped: the step did not run because an earlier step failed or the run was
+	// canceled.
+	StepSkipped = "skipped"
+)
+
+// PipelineTailMax caps a step's output tail in a report (its last bytes, redacted).
+const PipelineTailMax = 4 << 10
+
+// PipelineRequires is what a machine must have to run a pipeline: the union of its
+// steps' requires (internal/pipeline), in the vocabulary of issue hints.
+type PipelineRequires struct {
+	Machine  string   `json:"machine,omitempty"`
+	OS       string   `json:"os,omitempty"`
+	Arch     string   `json:"arch,omitempty"`
+	GPU      bool     `json:"gpu,omitzero"`
+	MinRAMGB int      `json:"min_ram_gb,omitzero"`
+	Tools    []string `json:"tools,omitempty"`
+}
+
+// IsZero reports requires that any machine meets.
+func (r PipelineRequires) IsZero() bool {
+	return r.Machine == "" && r.OS == "" && r.Arch == "" && !r.GPU && r.MinRAMGB == 0 && len(r.Tools) == 0
+}
+
+// PipelineRun is the payload of pipeline.run.
+type PipelineRun struct {
+	RunID  string `json:"run_id"`
+	RunSID string `json:"run_sid"`
+	// Project names the run's project (for logs and the digest).
+	Project string `json:"project,omitempty"`
+	// RepoName names the repo; RemoteURL is its identity and where the commit is fetched
+	// from; CheckoutPath is a checkout of it on this machine the hub knows of ("" none:
+	// syred clones RemoteURL).
+	RepoName     string `json:"repo_name"`
+	RemoteURL    string `json:"remote_url,omitempty"`
+	CheckoutPath string `json:"checkout_path,omitempty"`
+	// Ref is the branch the commit is on (the repo's default branch for a merge). SHA is
+	// the commit; empty, syred runs Ref's head after fetching and reports the commit.
+	Ref string `json:"ref,omitempty"`
+	SHA string `json:"sha,omitempty"`
+	// Pipeline is the repo's hub-stored pipeline (TOML). When set it is the pipeline
+	// and the commit's .syre/pipeline.toml is not read.
+	Pipeline string `json:"pipeline,omitempty"`
+	// Container is the project's container image (hermetic_container): every step runs in it.
+	Container *ContainerSpec `json:"container,omitzero"`
+	// TimeoutS bounds each step (0: the runner's default).
+	TimeoutS int `json:"timeout_s,omitzero"`
+}
+
+// PipelineCancel is the payload of pipeline.cancel.
+type PipelineCancel struct {
+	RunID string `json:"run_id"`
+}
+
+// PipelineStepReport is the payload of pipeline.step, and one step of a pipeline.result.
+type PipelineStepReport struct {
+	RunID string `json:"run_id"`
+	// SHA is the commit the run is at (resolved from the ref when the hub sent none).
+	SHA string `json:"sha,omitempty"`
+	// Index is the step's place in run order (0-based).
+	Index   int    `json:"index"`
+	Name    string `json:"name"`
+	Run     string `json:"run,omitempty"`
+	Release bool   `json:"release,omitzero"`
+	State   string `json:"state"`
+	// Exit is the command's exit code; -1 when it could not start or timed out.
+	Exit       int       `json:"exit,omitzero"`
+	DurationMS int64     `json:"duration_ms,omitzero"`
+	StartedAt  time.Time `json:"started_at,omitzero"`
+	FinishedAt time.Time `json:"finished_at,omitzero"`
+	// Tail is the end of the step's output, redacted, at most PipelineTailMax bytes.
+	Tail string `json:"tail,omitempty"`
+}
+
+// PipelineResult is the payload of pipeline.result.
+type PipelineResult struct {
+	RunID string `json:"run_id"`
+	SHA   string `json:"sha,omitempty"`
+	// State is a final state (PipelineFinal) or PipelineRefused.
+	State string `json:"state"`
+	// Error says why a run ended in error, was skipped or refused.
+	Error string `json:"error,omitempty"`
+	// Requires is the pipeline's requires (the union over its steps), when it was read:
+	// the hub places the repo's next runs by it.
+	Requires *PipelineRequires `json:"requires,omitzero"`
+	// Steps are every step of the pipeline in run order, with their final states.
+	Steps []PipelineStepReport `json:"steps,omitempty"`
+	// Digest is the run's digest: for a failed run, the failing step's command, exit,
+	// failing tests and output tail (at most DigestMaxTokens as text).
+	Digest     *RunDigest `json:"digest,omitzero"`
+	StartedAt  time.Time  `json:"started_at,omitzero"`
+	FinishedAt time.Time  `json:"finished_at,omitzero"`
+}

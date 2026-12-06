@@ -115,6 +115,39 @@ requires = { os = "linux", gpu = true, min_ram_gb = 32, tools = ["nvcc"], machin
 	}
 }
 
+// Requires is the union of the steps' requires: a pipeline run places one machine for
+// every step.
+func TestPipelineRequiresIsTheUnion(t *testing.T) {
+	p, err := Parse([]byte(`
+[[step]]
+name = "test"
+run = "go test ./..."
+requires = { tools = ["go"], min_ram_gb = 8 }
+
+[[step]]
+name = "cuda"
+run = "make cuda"
+requires = { os = "linux", gpu = true, min_ram_gb = 32, tools = ["nvcc", "go"] }
+
+[[step]]
+name = "pkg"
+run = "make pkg"
+release = true
+requires = { os = "Linux", arch = "amd64" }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := p.Requires()
+	if r.OS != "linux" || r.Arch != "amd64" || !r.GPU || r.MinRAMGB != 32 || !slices.Equal(r.Tools, []string{"go", "nvcc"}) || r.Machine != "" {
+		t.Fatalf("union = %+v", r)
+	}
+	plain, _ := Parse([]byte("[[step]]\nname = \"a\"\nrun = \"x\"\n"))
+	if u := plain.Requires(); u.OS != "" || u.GPU || len(u.Tools) != 0 || u.MinRAMGB != 0 {
+		t.Fatalf("no requires gave %+v", u)
+	}
+}
+
 func TestParseRefuses(t *testing.T) {
 	cases := []struct {
 		name, toml, want string
@@ -139,6 +172,8 @@ func TestParseRefuses(t *testing.T) {
 		{"image without containerfile", "[[image]]\nname = \"api\"\n", `image "api" has no containerfile`},
 		{"image escapes", "[[image]]\nname = \"api\"\ncontainerfile = \"../Containerfile\"\n", "leaves the repo"},
 		{"syntax", "[[step]\nname = \"a\"\n", "line 1"},
+		{"os disagrees", "[[step]]\nname = \"a\"\nrun = \"x\"\nrequires = { os = \"linux\" }\n[[step]]\nname = \"b\"\nrun = \"y\"\nrequires = { os = \"windows\" }\n", `steps "a" and "b" require different os (linux, windows)`},
+		{"machine disagrees", "[[step]]\nname = \"a\"\nrun = \"x\"\nrequires = { machine = \"m1\" }\n[[step]]\nname = \"b\"\nrun = \"y\"\nrequires = { machine = \"m2\" }\n", "one machine runs a whole pipeline run"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

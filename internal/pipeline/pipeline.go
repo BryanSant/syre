@@ -25,6 +25,7 @@ package pipeline
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"path"
@@ -90,6 +91,29 @@ func (p Pipeline) GateSteps() []Step {
 		}
 	}
 	return out
+}
+
+// Requires is what a machine must have to run the whole pipeline: the union of its
+// steps' requires. A pipeline run at a commit runs every step on one machine, so os,
+// arch and machine are the one value the steps that name them agree on (Parse refuses
+// steps that disagree), gpu is needed when any step needs it, min_ram_gb is the largest
+// and tools are every tool any step names, in first-seen order.
+func (p Pipeline) Requires() store.IssueHints {
+	var u store.IssueHints
+	for _, s := range p.Steps {
+		r := s.Requires
+		u.OS = cmp.Or(u.OS, strings.TrimSpace(r.OS))
+		u.Arch = cmp.Or(u.Arch, strings.TrimSpace(r.Arch))
+		u.Machine = cmp.Or(u.Machine, strings.TrimSpace(r.Machine))
+		u.GPU = u.GPU || r.GPU
+		u.MinRAMGB = max(u.MinRAMGB, r.MinRAMGB)
+		for _, t := range r.Tools {
+			if t = strings.TrimSpace(t); t != "" && !slices.Contains(u.Tools, t) {
+				u.Tools = append(u.Tools, t)
+			}
+		}
+	}
+	return u
 }
 
 // Step returns the step called name.
@@ -204,6 +228,28 @@ func build(f file) (Pipeline, error) {
 				bad("step %q is a gate step but needs release step %q; a gate step can only need gate steps", s.Name, n)
 			}
 			seen[n] = true
+		}
+	}
+	// One machine runs a whole pipeline run, so steps that name an os, arch or machine
+	// must name the same one.
+	for _, key := range []struct {
+		name string
+		get  func(store.IssueHints) string
+	}{
+		{"os", func(h store.IssueHints) string { return h.OS }},
+		{"arch", func(h store.IssueHints) string { return h.Arch }},
+		{"machine", func(h store.IssueHints) string { return h.Machine }},
+	} {
+		first, firstStep := "", ""
+		for _, s := range f.Steps {
+			v := strings.TrimSpace(key.get(s.Requires))
+			switch {
+			case v == "":
+			case first == "":
+				first, firstStep = v, s.Name
+			case !strings.EqualFold(v, first):
+				bad("steps %q and %q require different %s (%s, %s); one machine runs a whole pipeline run", firstStep, s.Name, key.name, first, v)
+			}
 		}
 	}
 	imgSeen := map[string]bool{}

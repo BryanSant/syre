@@ -94,6 +94,26 @@ func TestBoardPulseGolden(t *testing.T) {
 			}, "\n"),
 		},
 		{
+			name: "pipeline_failed_on_default_branch",
+			pulse: BoardPulse{
+				AutopilotState: "on",
+				Time:           "09:15",
+				FleetUp:        2,
+				FleetTotal:     2,
+				Review:         1,
+				Triggers: []PulseTrigger{
+					{Kind: PulseTriggerReview, IssueSID: "iq7k3m"},
+					{Kind: PulseTriggerPipelineFailed, Project: "billing", Summary: "api@1a2b3c4d5e6f build (pl7qk3m)"},
+				},
+			},
+			want: strings.Join([]string{
+				"[SYRE PULSE | autopilot on | 09:15]",
+				"Fleet: 2/2 up",
+				"Board: 0 ready · 0 running · 0 awaiting decision · 1 review",
+				"Trigger: iq7k3m → review; pipeline failed: api@1a2b3c4d5e6f build (pl7qk3m)",
+			}, "\n"),
+		},
+		{
 			name: "awaiting_decision_with_permission_excerpt",
 			pulse: BoardPulse{
 				AutopilotState:       "on",
