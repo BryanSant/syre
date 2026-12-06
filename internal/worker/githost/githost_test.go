@@ -16,6 +16,12 @@ func (s *saved) SaveCredential(c string) error {
 	return nil
 }
 
+func (s *saved) Send(string, any) {}
+
+func (s *saved) Download(context.Context, string, string, string) (int64, error) { return 0, nil }
+
+func (s *saved) StateDir() string { return "" }
+
 // The credential the hub sends a machine it attaches to is kept; an empty one is not.
 func TestKeepsTheHubsCredential(t *testing.T) {
 	var r hublink.Registry

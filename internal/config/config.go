@@ -95,6 +95,9 @@ type GitConfig struct {
 	MaxRequestMB int `toml:"max_request_mb,omitempty"`
 	// TimeoutMinutes bounds one git request (0: DefaultGitTimeoutMinutes).
 	TimeoutMinutes int `toml:"timeout_minutes,omitempty"`
+	// SSHListen is where the hub serves its hosted repos over SSH (e.g. ":2222"). Empty,
+	// the default, serves no SSH.
+	SSHListen string `toml:"ssh_listen,omitempty"`
 }
 
 // Defaults of [git].

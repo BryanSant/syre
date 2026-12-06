@@ -25,7 +25,7 @@ var schema string
 
 func init() {
 	sqlite.RegisterSchema(sqlite.Schema{File: "githost.sql", SQL: schema, Storage: []sqlite.StorageKind{{
-		Kind: "hosted_repos", Label: "Hosted repos", RowBytes: 400, Tables: []string{"hosted_repos"},
+		Kind: "hosted_repos", Label: "Hosted repos", RowBytes: 400, Tables: []string{"hosted_repos", "git_ssh_keys", "hosted_repo_mirrors"},
 	}}})
 }
 

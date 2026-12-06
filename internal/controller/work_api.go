@@ -332,8 +332,12 @@ type repoView struct {
 	store.Repo `json:",inline"`
 	// CloneURL is a hosted repo's URL on the hub's address (its public URL, else the one
 	// the request used).
-	CloneURL  string            `json:"clone_url,omitempty"`
-	Checkouts []MachineCheckout `json:"checkouts,omitempty"`
+	CloneURL string `json:"clone_url,omitempty"`
+	// SSHURL is its SSH URL on the same host, when the hub serves SSH ([git] ssh_listen).
+	SSHURL string `json:"ssh_url,omitempty"`
+	// Mirror is a hosted repo's mirror on a machine (nil: none).
+	Mirror    *githost.MirrorView `json:"mirror,omitempty"`
+	Checkouts []MachineCheckout   `json:"checkouts,omitempty"`
 }
 
 // repoViews are list's repos with a hosted repo's clone URL, and, withCheckouts, the
@@ -357,8 +361,15 @@ func (s *Server) repoViews(r *http.Request, list []store.Repo, withCheckouts boo
 		v := repoView{Repo: repo, Checkouts: byRepo[gitutil.NormalizeRemoteURL(repo.RemoteURL)]}
 		if repo.Hosted() {
 			v.Checkouts = byHosted[repo.ID]
-			if u, err := s.hub.hostedURL(ctx, repo.ID, s.hub.requestBase(r)); err == nil {
+			base := s.hub.requestBase(r)
+			if u, err := s.hub.hostedURL(ctx, repo.ID, base); err == nil {
 				v.CloneURL = u
+			}
+			v.SSHURL = s.hub.hostedSSHURL(ctx, repo.ID, base)
+			if gh := s.hub.mods.githost; gh != nil {
+				if m, ok, err := gh.Mirror(ctx, repo.ID); err == nil && ok {
+					v.Mirror = &m
+				}
 			}
 		}
 		views = append(views, v)

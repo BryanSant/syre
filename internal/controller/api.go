@@ -24,6 +24,7 @@ import (
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/firewall"
+	"github.com/BryanSant/syre/internal/githost/githostssh"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/openeditor"
 	"github.com/BryanSant/syre/internal/orchestrator"
@@ -103,6 +104,10 @@ type Server struct {
 	forges *forgeManager
 	// mcpServers holds the Streamable HTTP MCP servers so Shutdown closes their sessions.
 	mcpServers []*mcp.Server
+	// gitSSH are the SSH servers of the hosted repos (ServeGitSSH); Shutdown closes them.
+	gitSSHMu     sync.Mutex
+	gitSSH       []*githostssh.Server
+	gitSSHClosed bool
 }
 
 // NewServer creates a fully wired Syre controller HTTP handler. Persisted settings are

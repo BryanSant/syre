@@ -22,6 +22,8 @@ var domainPackages = []string{
 	"internal/incident/incidenthttp",
 	"internal/githost",
 	"internal/githost/githosthttp",
+	"internal/githost/githostssh",
+	"internal/githost/githostapi",
 	"internal/pipeline",
 	"internal/pipeline/spec",
 	"internal/pipeline/pipelinehttp",

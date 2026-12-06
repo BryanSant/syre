@@ -21,6 +21,7 @@ import (
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
 	"github.com/BryanSant/syre/internal/githost"
+	"github.com/BryanSant/syre/internal/githost/githostapi"
 	"github.com/BryanSant/syre/internal/githost/githostsql"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/incident"
@@ -148,18 +149,22 @@ func (h *Hub) compose(cc composeConfig) error {
 		Events: bus, Config: incidents, Logger: h.logger,
 	})
 	gitDeps := githost.Deps{
-		Store: githostsql.New(db, outbox), Repos: coreHostedRepos{h}, Events: bus, Fleet: h.dispatch,
+		Store: githostsql.New(db, outbox), Repos: coreHostedRepos{h}, Events: bus, Fleet: h.dispatch, Machines: coreGitMachines{h},
 		Dir: cc.gitDir, Config: cc.git, Logger: h.logger,
 	}
 	if cc.credentials != nil {
 		gitDeps.Credentials = cc.credentials
 	}
+	if disk != nil {
+		gitDeps.Blobs = disk // the bundles mirrors fetch
+	}
 	git, err := githost.New(gitDeps)
 	if err != nil {
 		return fmt.Errorf("open the git host: %w", err)
 	}
+	pins.Add("mirrors", git)
 	blobs := blob.New(blob.Deps{
-		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: pipes, Downloads: deploys,
+		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: pipes, Downloads: downloadScopes{deploys, git},
 		Referrers: []blob.Referrer{pipes, pins}, Lifetime: h.ctx, Logger: h.logger,
 	})
 
@@ -167,6 +172,7 @@ func (h *Hub) compose(cc composeConfig) error {
 	events.On(bus, "pipeline.run-merged-commit", pipes.OnMergeLanded)
 	events.On(bus, "pipeline.run-pushed-commit", pipes.OnRefsUpdated)
 	events.On(bus, "githost.keep-deleted-repo", git.OnRepoDeleted)
+	events.On(bus, "githost.mirror-pushed-refs", git.OnRefsUpdated)
 	events.On(bus, "pipeline.forget-deleted-repo", pipes.OnRepoDeleted)
 	events.On(bus, "pipeline.forget-deleted-project", pipes.OnProjectDeleted)
 	events.On(bus, "pulse.pipeline-failed", h.onPipelineRunFinished)
@@ -201,7 +207,7 @@ func (h *Hub) compose(cc composeConfig) error {
 			n, done, err := incs.Compact(ctx, incident.DefaultRetention, limit)
 			return store.CompactBatchResult{Rows: int64(n), Items: n, Done: done}, err
 		}}},
-		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs)},
+		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs), githostapi.New(git)},
 	}
 	h.goBackground(bus.Run)
 	h.goBackground(incs.Run)
@@ -346,6 +352,19 @@ func (c coreRepos) FindRepo(ctx context.Context, projectID, ref string) (pipelin
 		return pipeline.Repo{}, pipelineErr(err)
 	}
 	return pipelineRepo(r), nil
+}
+
+// downloadScopes admits a machine's blob download when any domain does: a deploy's
+// artifact, a mirror's bundle.
+type downloadScopes []blob.DownloadScope
+
+func (d downloadScopes) AcceptsDownload(ctx context.Context, machine, scope string, dg blob.Digest) bool {
+	for _, s := range d {
+		if s.AcceptsDownload(ctx, machine, scope, dg) {
+			return true
+		}
+	}
+	return false
 }
 
 // browserUpdates tells the web app about a domain's records (fleet.update).

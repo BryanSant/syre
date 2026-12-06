@@ -88,7 +88,7 @@ const (
 
 var proj = githost.Project{ID: "proj-1", SID: "p7qk3m", Name: "Factory"}
 
-func newWorld(t *testing.T) *world {
+func newWorld(t *testing.T, opts ...func(*githost.Deps)) *world {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
@@ -105,8 +105,12 @@ func newWorld(t *testing.T) *world {
 		{ID: "repo-1", SID: "r8x2k1", Name: "api", DefaultBranch: "main", Hosted: true, Projects: []githost.Project{proj}},
 		{ID: "repo-2", SID: "r9m3n4", Name: "web", Hosted: false, Projects: []githost.Project{proj}},
 	}}
-	svc, err := githost.New(githost.Deps{Store: githostsql.New(db.DB(), ob), Repos: repos, Events: bus,
-		Dir: filepath.Join(t.TempDir(), "git"), Config: githost.Config{MaxRequestBytes: 64 << 20}})
+	deps := githost.Deps{Store: githostsql.New(db.DB(), ob), Repos: repos, Events: bus,
+		Dir: filepath.Join(t.TempDir(), "git"), Config: githost.Config{MaxRequestBytes: 64 << 20}}
+	for _, o := range opts {
+		o(&deps)
+	}
+	svc, err := githost.New(deps)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,12 +7,18 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/githost"
 	"github.com/BryanSant/syre/internal/githost/githosthttp"
+	"github.com/BryanSant/syre/internal/githost/githostssh"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/store"
@@ -171,6 +177,139 @@ func (s *Server) mountGitHost() {
 	s.mux.Handle(githosthttp.Prefix, githosthttp.New(s.hub.mods.githost, gitAuth{s}, s.logger))
 }
 
+// coreGitMachines is githost.Machines over the hub's fleet: a machine by reference, and
+// the machine whose transfer key (its fleet identity, from worker.hello) has a key's
+// fingerprint. A removed machine's transfer key is deleted with it.
+type coreGitMachines struct{ h *Hub }
+
+func (c coreGitMachines) Machine(ctx context.Context, ref string) (fleet.Machine, error) {
+	ref = strings.TrimSpace(ref)
+	w, err := c.h.store.GetWorker(ctx, c.h.resolveMachine(ctx, ref))
+	if err != nil {
+		return fleet.Machine{}, fmt.Errorf("%w: no machine %s", githost.ErrNotFound, ref)
+	}
+	return fleet.Machine{ID: w.ID, Name: w.Name}, nil
+}
+
+func (c coreGitMachines) ByKey(ctx context.Context, fingerprint string) (fleet.Machine, bool, error) {
+	keys, err := c.h.store.ListTransferKeys(ctx)
+	if err != nil {
+		return fleet.Machine{}, false, err
+	}
+	for _, k := range keys {
+		if k.Fingerprint != fingerprint {
+			continue
+		}
+		w, err := c.h.store.GetWorker(ctx, k.WorkerID)
+		if errors.Is(err, store.ErrNotFound) {
+			return fleet.Machine{}, false, nil
+		}
+		if err != nil {
+			return fleet.Machine{}, false, err
+		}
+		if transportForWorker(w) == TransportOutbound {
+			// A machine that joined with a code is in the fleet while one of its
+			// credentials is: revoked ones sign nothing in, over HTTP or SSH.
+			creds, err := c.h.store.ListMachineCredentials(ctx, w.ID)
+			if err != nil {
+				return fleet.Machine{}, false, err
+			}
+			active := false
+			for _, cr := range creds {
+				active = active || cr.RevokedAt == nil
+			}
+			if !active {
+				return fleet.Machine{}, false, nil
+			}
+		}
+		return fleet.Machine{ID: w.ID, Name: w.Name}, true, nil
+	}
+	return fleet.Machine{}, false, nil
+}
+
+// gitSSHAuth is githostssh.Authenticator: with --no-auth any key is the person "local"
+// (as any HTTP request is); otherwise the git host decides (a machine's fleet key, a
+// person's added key). There is no MCP principal over SSH.
+type gitSSHAuth struct{ s *Server }
+
+func (a gitSSHAuth) Principal(ctx context.Context, key ssh.PublicKey) (githost.Principal, error) {
+	if a.s.auth.NoAuth() {
+		return githost.Principal{Kind: githost.PrincipalPerson, Name: "local"}, nil
+	}
+	return a.s.hub.mods.githost.PrincipalForKey(ctx, ssh.FingerprintSHA256(key))
+}
+
+// ServeGitSSH serves the hosted repos over SSH on ln ([git] ssh_listen) until the server
+// shuts down. The host key is made once, next to the database (githostssh.HostKeyFileName),
+// and shown under Settings → Devices.
+func (s *Server) ServeGitSSH(ln net.Listener) error {
+	serving := false
+	defer func() {
+		if !serving {
+			_ = ln.Close() // nothing serves it
+		}
+	}()
+	gh := s.hub.mods.githost
+	if gh == nil || gh.Dir() == "" {
+		return errors.New("this hub hosts no repos")
+	}
+	s.cfgMu.RLock()
+	db := s.cfg.DBPath
+	s.cfgMu.RUnlock()
+	if db == "" {
+		return errors.New("the hub has no Syre home to keep its SSH host key in")
+	}
+	key, err := githostssh.LoadOrCreateHostKey(filepath.Join(filepath.Dir(db), githostssh.HostKeyFileName))
+	if err != nil {
+		return err
+	}
+	srv := githostssh.New(gh, gitSSHAuth{s}, key, githostssh.Options{Logger: s.logger, Track: func(start bool) {
+		// The hub waits for git sessions (WaitIdle) before it closes its database.
+		if start {
+			s.inflight.add()
+		} else {
+			s.inflight.done()
+		}
+	}})
+	s.gitSSHMu.Lock()
+	if s.gitSSHClosed {
+		s.gitSSHMu.Unlock()
+		return nil
+	}
+	s.gitSSH = append(s.gitSSH, srv)
+	s.gitSSHMu.Unlock()
+	serving = true
+	info := githostssh.Info(ln.Addr(), key)
+	gh.SetSSH(info)
+	s.logger.Info("Git over SSH on "+info.Listen, "host_key", info.Fingerprint)
+	return srv.Serve(ln)
+}
+
+// GitSSH asks the hub about its git SSH server (GET /api/git/ssh): ok false when it
+// serves none.
+func (c *RemoteFleetClient) GitSSH(ctx context.Context) (githost.SSHInfo, bool, error) {
+	var v struct {
+		Enabled         bool `json:"enabled"`
+		githost.SSHInfo `json:",inline"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/api/git/ssh", nil, &v); err != nil {
+		return githost.SSHInfo{}, false, err
+	}
+	return v.SSHInfo, v.Enabled, nil
+}
+
+// closeGitSSH stops the SSH servers and waits for their sessions.
+func (s *Server) closeGitSSH() {
+	s.gitSSHMu.Lock()
+	s.gitSSHClosed = true
+	list := s.gitSSH
+	s.gitSSH = nil
+	s.gitSSHMu.Unlock()
+	for _, srv := range list {
+		_ = srv.Close() // never fails
+	}
+}
+
 // hubBaseFor is the hub's base URL as machine workerID reaches it: the URL a machine that
 // connects out dialed for its current link; for the hub's own machine its loopback
 // address; for a machine it reaches over SSH its public URL, else its address on the
@@ -243,6 +382,28 @@ func (h *Hub) hostedURL(ctx context.Context, repoID, base string) (string, error
 		return "", err
 	}
 	return base + p, nil
+}
+
+// hostedSSHURL is a hosted repo's SSH URL on base's host and the SSH server's port
+// ("ssh://<host>:<port>/<project>/<repo>.git"; "" when the hub serves no SSH).
+func (h *Hub) hostedSSHURL(ctx context.Context, repoID, base string) string {
+	gh := h.mods.githost
+	if gh == nil {
+		return ""
+	}
+	info := gh.SSH()
+	if info.Port == 0 {
+		return ""
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	p, err := gh.SSHPath(ctx, repoID)
+	if err != nil {
+		return ""
+	}
+	return "ssh://" + net.JoinHostPort(u.Hostname(), strconv.Itoa(info.Port)) + p
 }
 
 // repoRemote is the remote machine workerID uses for repo: the repo's remote URL, or a

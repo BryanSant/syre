@@ -44,6 +44,11 @@ func (c ControllerConfig) Validate() error {
 	if c.Git.MaxRequestMB < 0 || c.Git.TimeoutMinutes < 0 {
 		errs = append(errs, fmt.Errorf("git.max_request_mb and git.timeout_minutes must not be negative"))
 	}
+	if c.Git.SSHListen != "" {
+		if err := validateListenAddr(c.Git.SSHListen); err != nil {
+			errs = append(errs, fmt.Errorf("git.ssh_listen: %w", err))
+		}
+	}
 	if c.Incidents.WatchWindowMinutes < -1 {
 		errs = append(errs, fmt.Errorf("incidents.watch_window_minutes %d is below -1 (never)", c.Incidents.WatchWindowMinutes))
 	}

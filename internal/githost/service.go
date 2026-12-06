@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -18,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/fleet"
@@ -72,6 +74,11 @@ type Deps struct {
 	Fleet fleet.Dispatcher
 	// Credentials mints machines' credentials (nil: none are handed out).
 	Credentials Credentials
+	// Machines finds mirrors' machines and machines by their fleet key (nil: no mirrors,
+	// and no machine signs in over SSH).
+	Machines Machines
+	// Blobs keeps the bundles mirrors fetch over their link (nil: no mirrors).
+	Blobs blob.Store
 	// Dir is the git directory, absolute ("": the hub hosts no repos).
 	Dir    string
 	Config Config
@@ -81,26 +88,32 @@ type Deps struct {
 // Service is the git host's contract: the controller's repo REST and dispatch, the
 // smart HTTP handler (githosthttp) and the SSH server call these methods only.
 type Service struct {
-	store  Store
-	repos  Repos
-	bus    *events.Bus
-	fleet  fleet.Dispatcher
-	creds  Credentials
-	dir    string
-	cfg    Config
-	logger *slog.Logger
+	store    Store
+	repos    Repos
+	bus      *events.Bus
+	fleet    fleet.Dispatcher
+	creds    Credentials
+	machines Machines
+	blobs    blob.Store
+	dir      string
+	cfg      Config
+	logger   *slog.Logger
 
 	// locks serializes the writes to each repo (pushes, imports): the refs recorded
-	// before and after one are its own.
+	// before and after one are its own. Mirror syncs of a repo are serialized under the
+	// key "mirror:<repo id>".
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
+	// ssh is the hub's SSH server (SetSSH).
+	ssh SSHInfo
 }
 
 // New builds the Service. With a Fleet and Credentials it hands each machine the hub
-// attaches to a credential when it links (protocol githost.credential).
+// attaches to a credential when it links (protocol githost.credential); with a Fleet,
+// Machines and Blobs it keeps hosted repos' mirrors on machines (mirror.go).
 func New(d Deps) (*Service, error) {
-	s := &Service{store: d.Store, repos: d.Repos, bus: d.Events, fleet: d.Fleet, creds: d.Credentials,
-		dir: d.Dir, cfg: d.Config, logger: cmp.Or(d.Logger, slog.Default()), locks: map[string]*sync.Mutex{}}
+	s := &Service{store: d.Store, repos: d.Repos, bus: d.Events, fleet: d.Fleet, creds: d.Credentials, machines: d.Machines,
+		blobs: d.Blobs, dir: d.Dir, cfg: d.Config, logger: cmp.Or(d.Logger, slog.Default()), locks: map[string]*sync.Mutex{}}
 	if s.cfg.Timeout <= 0 {
 		s.cfg.Timeout = DefaultTimeout
 	}
@@ -114,6 +127,10 @@ func New(d Deps) (*Service, error) {
 	}
 	if d.Fleet != nil && d.Credentials != nil {
 		d.Fleet.Watch("", fleet.Watcher{Linked: s.linked})
+	}
+	if s.mirrors() {
+		d.Fleet.Handle(protocol.MsgGitMirrorSynced, s.onMirrorSynced)
+		d.Fleet.Watch("", fleet.Watcher{Linked: s.mirrorLinked})
 	}
 	return s, nil
 }
@@ -203,17 +220,9 @@ func (s *Service) Create(ctx context.Context, repoID, projectID, defaultBranch s
 	if err := os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
 		return Repo{}, fmt.Errorf("create %s: %w", filepath.Dir(abs), err)
 	}
-	if _, err := s.git(ctx, "", nil, "init", "--bare", "--quiet", "--initial-branch="+branch, abs); err != nil {
+	if err := InitBare(ctx, abs, branch); err != nil {
+		_ = os.RemoveAll(abs) // a half-made repo must not stay behind; the create failed
 		return Repo{}, err
-	}
-	// Reflogs in a bare repository are off by default: the hub may be the only copy, so
-	// every ref update is logged (git reflog recovers a forced push). Pushed objects are
-	// checked before they are kept.
-	for _, kv := range [][2]string{{"core.logAllRefUpdates", "always"}, {"receive.fsckObjects", "true"}, {"gc.auto", "0"}} {
-		if _, err := s.git(ctx, abs, nil, "config", kv[0], kv[1]); err != nil {
-			_ = os.RemoveAll(abs) // a half-made repo must not stay behind; the create failed
-			return Repo{}, err
-		}
 	}
 	if err := s.store.Create(ctx, r); err != nil {
 		_ = os.RemoveAll(abs) // the row is the repo's record: without it the directory is junk
@@ -294,9 +303,7 @@ func (s *Service) setHead(ctx context.Context, dir, branch string) error {
 }
 
 // head is the bare repository's HEAD branch.
-func (s *Service) head(ctx context.Context, dir string) (string, error) {
-	return s.git(ctx, dir, nil, "symbolic-ref", "--quiet", "--short", "HEAD")
-}
+func (s *Service) head(ctx context.Context, dir string) (string, error) { return Head(ctx, dir) }
 
 // Get returns the hosted repo of the core's repo repoID.
 func (s *Service) Get(ctx context.Context, repoID string) (Repo, error) {
@@ -404,6 +411,9 @@ type Session struct {
 	Stdout   io.Writer
 }
 
+// waitDelay is how long a session waits for its streams once git exited.
+const waitDelay = 5 * time.Second
+
 // gitProtocol is what may pass through to GIT_PROTOCOL.
 var gitProtocol = regexp.MustCompile(`^[A-Za-z0-9=:._,-]{1,200}$`)
 
@@ -441,9 +451,15 @@ func (s *Service) Serve(ctx context.Context, sess Session) error {
 	cmd := executil.CommandContext(ctx, "git", args...)
 	cmd.Env = gitEnv(env)
 	cmd.Stdin, cmd.Stdout = sess.Stdin, sess.Stdout
+	// Once git exits, a client that keeps its side of the stream open does not hold the
+	// session: the copy of its input stops after a moment.
+	cmd.WaitDelay = waitDelay
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
+	if errors.Is(runErr, exec.ErrWaitDelay) {
+		runErr = nil // git exited cleanly; only the client's open input was cut off
+	}
 	if push {
 		// What landed is recorded even when receive-pack failed part way (some refs
 		// accepted, the client gone): the refs on disk are the truth.
@@ -458,20 +474,7 @@ func (s *Service) Serve(ctx context.Context, sess Session) error {
 }
 
 // Snapshot reads every ref of the bare repository dir.
-func (s *Service) Snapshot(ctx context.Context, dir string) (Refs, error) {
-	out, err := s.git(ctx, dir, nil, "for-each-ref", "--format=%(objectname) %(refname)")
-	if err != nil {
-		return nil, err
-	}
-	refs := Refs{}
-	for line := range strings.SplitSeq(out, "\n") {
-		obj, name, ok := strings.Cut(strings.TrimSpace(line), " ")
-		if ok && name != "" {
-			refs[name] = obj
-		}
-	}
-	return refs, nil
-}
+func (s *Service) Snapshot(ctx context.Context, dir string) (Refs, error) { return snapshot(ctx, dir) }
 
 // record compares r's refs on disk with the ones recorded and, when they differ, records
 // them with a RefsUpdated event in one transaction. Callers hold r's lock.
@@ -592,17 +595,7 @@ func (s *Service) linked(ctx context.Context, link fleet.Link, _ []string) {
 // git runs git in dir ("" for none) with extra environment and returns its trimmed
 // output.
 func (s *Service) git(ctx context.Context, dir string, env []string, args ...string) (string, error) {
-	if dir != "" {
-		args = append([]string{"-C", dir}, args...)
-	}
-	cmd := executil.CommandContext(ctx, "git", args...)
-	cmd.Env = gitEnv(env)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	return strings.TrimSpace(stdout.String()), nil
+	return runGit(ctx, dir, env, nil, args...)
 }
 
 // gitEnv is the hub's environment for git, without what would point it elsewhere, with

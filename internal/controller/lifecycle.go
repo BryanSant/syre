@@ -49,6 +49,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if s == nil {
 		return nil
 	}
+	s.closeGitSSH()
 	for _, ms := range s.mcpServers {
 		closeMCPServerSessions(ms)
 	}

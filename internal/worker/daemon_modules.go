@@ -66,6 +66,14 @@ func (h gitHost) SaveCredential(cred string) error {
 	return SaveCredential(h.d.stateDir(), h.d.cfg.WorkerID, cred)
 }
 
+func (h gitHost) Send(msgType string, payload any) { h.d.sendJSON(msgType, payload) }
+
+func (h gitHost) Download(ctx context.Context, scope, digest, dst string) (int64, error) {
+	return h.d.downloads.Download(ctx, scope, digest, dst)
+}
+
+func (h gitHost) StateDir() string { return h.d.stateDir() }
+
 // cloner clones the repos work names that this machine has no checkout of.
 func (d *Daemon) cloner() repoCloner { return repoCloner{gitHelper: d.cfg.GitCredentialHelper} }
 

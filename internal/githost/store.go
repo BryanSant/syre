@@ -2,6 +2,7 @@ package githost
 
 import (
 	"context"
+	"time"
 
 	"github.com/BryanSant/syre/internal/events"
 )
@@ -21,4 +22,28 @@ type Store interface {
 	// RecordRefs records the repo's refs and appends evs to the event outbox, in one
 	// transaction.
 	RecordRefs(ctx context.Context, repoID string, refs Refs, evs ...events.Event) error
+
+	// AddSSHKey records a person's key (ErrInvalid when its fingerprint is taken).
+	AddSSHKey(ctx context.Context, k SSHKey) error
+	GetSSHKey(ctx context.Context, id string) (SSHKey, error)
+	// ListSSHKeys lists the keys, oldest first.
+	ListSSHKeys(ctx context.Context) ([]SSHKey, error)
+	DeleteSSHKey(ctx context.Context, id string) error
+	SSHKeyByFingerprint(ctx context.Context, fingerprint string) (SSHKey, error)
+	// TouchSSHKey records that a key signed in at.
+	TouchSSHKey(ctx context.Context, id string, at time.Time) error
+
+	// GetMirror is a hosted repo's mirror.
+	GetMirror(ctx context.Context, repoID string) (Mirror, error)
+	ListMirrors(ctx context.Context) ([]Mirror, error)
+	// SetMirror mirrors a hosted repo to a machine. Another machine than before starts
+	// with nothing synced.
+	SetMirror(ctx context.Context, repoID, machineID string) error
+	// DeleteMirror stops mirroring a repo (none is fine).
+	DeleteMirror(ctx context.Context, repoID string) error
+	// RequestMirror records a sync asked for (state pending).
+	RequestMirror(ctx context.Context, repoID string, req MirrorRequest) error
+	// FinishMirror records how sync syncID ended ("" for a failure before any was asked
+	// for), unless another sync replaced it.
+	FinishMirror(ctx context.Context, repoID, syncID string, res MirrorResult) error
 }

@@ -102,6 +102,21 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 	go func() { serveErr <- httpSrv.Serve(ln) }()
 
 	logger.Info("Listening on " + ln.Addr().String())
+	if addr := cfg.Git.SSHListen; addr != "" {
+		// Git over SSH ([git] ssh_listen; off until set).
+		sshLn, err := net.Listen("tcp", addr)
+		if err != nil {
+			_ = httpSrv.Close() // the hub does not start half-way
+			cancelLife()
+			bg.Wait()
+			return fmt.Errorf("git.ssh_listen %s: %w", addr, err)
+		}
+		bg.Go(func() {
+			if err := srv.ServeGitSSH(sshLn); err != nil {
+				logger.Error("git over SSH stopped", "err", err)
+			}
+		})
+	}
 	logger.Debug("controller config", "db", cfg.DBPath, "mcp_http", cfg.EnableMCPHTTP, "auth_enabled", !cfg.NoAuth)
 	if cfg.SyredHome != "" {
 		logger.Info("This machine's syred uses the Syre home " + cfg.SyredHome + " (syred_home / $" + syrehome.SyredHomeEnv + ")")
