@@ -100,7 +100,7 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
       await expect(page).toHaveURL(new RegExp(`/inbox/${taskSid}$`));
       await page.getByRole('link', { name: 'Open full view' }).click();
     } else {
-      await page.locator(`aside[aria-label="Queue"] [data-work-item="${taskSid}"] button.sy-queue-open`).click();
+      await page.locator(`aside[aria-label="Work Queue"] [data-work-item="${taskSid}"] button.sy-queue-open`).click();
     }
     await expect(page).toHaveURL(new RegExp(`/work/${taskSid}$`));
     await expect(page.getByTestId('work-tabs').locator(`[data-tab="${taskSid}"]`).getByRole('tab')).toHaveAttribute('aria-selected', 'true');

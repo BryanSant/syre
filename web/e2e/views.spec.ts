@@ -197,9 +197,9 @@ test.describe('Mode UI (desktop)', () => {
     const env = loadEnv();
     await signIn(page, env, '/work');
     const layout = page.getByRole('group', { name: 'Layout' });
-    const left = layout.getByRole('button', { name: 'Queue panel' });
+    const left = layout.getByRole('button', { name: 'Work Queue panel' });
     const right = layout.getByRole('button', { name: 'Decisions panel' });
-    const queue = page.getByRole('complementary', { name: 'Queue' });
+    const queue = page.getByRole('complementary', { name: 'Work Queue' });
     await expect(left).toHaveAttribute('aria-pressed', 'true');
     await expect(right).toHaveAttribute('aria-pressed', 'true');
     await expect(queue).toBeVisible();
@@ -242,7 +242,7 @@ test.describe('Mode UI (desktop)', () => {
     try {
       // Queue is the project story: the line sits in its project's section with the
       // spinner; a task waiting for input is asking and offers "→ Decisions".
-      const queue = page.locator('aside[aria-label="Queue"]');
+      const queue = page.locator('aside[aria-label="Work Queue"]');
       const row = queue.locator(`[data-project] [data-work-item="${task.sid}"]`);
       await expect(row).toContainText('Tidy the release notes');
       await expect(row).toHaveAttribute('data-state', 'asking');
@@ -358,7 +358,7 @@ test.describe('Mode UI (desktop)', () => {
     // The rail lists it as the shared compact item; the left pane carries none.
     const item = rail(page).locator(`sy-decision-item [data-question="${sid}"]`);
     await expect(item).toContainText(QUESTION);
-    await expect(page.locator('aside[aria-label="Queue"] [data-decision]')).toHaveCount(0);
+    await expect(page.locator('aside[aria-label="Work Queue"] [data-decision]')).toHaveCount(0);
 
     // The rail item opens the dialog on that question, with its position in the queue.
     await item.click();

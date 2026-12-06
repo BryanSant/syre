@@ -83,7 +83,7 @@ function loginPtyIdFromTab(id: string): string {
         <aside
           class="relative hidden lg:flex flex-col shrink-0 bg-[var(--sy-bg-chrome)] border-r border-[var(--sy-hairline)]"
           [style.width.px]="leftWidth()"
-          aria-label="Queue"
+          aria-label="Work Queue"
         >
           <sy-queue-rail class="flex-1" [activeId]="activeId() === orchestrator ? orch.activeSessionId() : activeId()" (open)="openItem($event)" />
         </aside>

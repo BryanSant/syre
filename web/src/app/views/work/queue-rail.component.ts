@@ -52,7 +52,7 @@ function loadView(): QueueView {
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
-      <h2 class="m-0 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]" id="sy-queue-heading">Queue</h2>
+      <h2 class="m-0 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]" id="sy-queue-heading">Work Queue</h2>
       @if (!ui.firstRun()) {
         <div class="sy-queue-seg" role="group" aria-label="Group queue by" data-testid="queue-view">
           @for (v of views; track v.id) {

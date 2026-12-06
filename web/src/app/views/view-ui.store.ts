@@ -32,7 +32,7 @@ export const MIN_MAIN_WIDTH = 360;
  */
 export const VIEW_PANELS: Readonly<Record<string, Partial<Record<PanelSide, ViewPanel>>>> = {
   work: {
-    left: { label: 'Queue', min: 'lg', defaultWidth: 340, minWidth: 340, maxWidth: 340, resizable: false },
+    left: { label: 'Work Queue', min: 'lg', defaultWidth: 340, minWidth: 340, maxWidth: 340, resizable: false },
     right: { label: 'Decisions', min: 'md', defaultWidth: 320, minWidth: 240, maxWidth: 560 },
   },
   plan: {

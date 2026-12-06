@@ -1046,10 +1046,10 @@ describe('view shell', () => {
     const el = fixture.nativeElement as HTMLElement;
     const buttons = () => Array.from(el.querySelectorAll<HTMLButtonElement>('[data-testid="layout-buttons"] button'));
     expect(buttons().map((b) => [b.dataset['panel'], b.getAttribute('aria-label'), b.getAttribute('aria-pressed')])).toEqual([
-      ['left', 'Queue panel', 'true'],
+      ['left', 'Work Queue panel', 'true'],
       ['right', 'Decisions panel', 'true'],
     ]);
-    // Each shows at the widths its panel does: Queue from lg, Decisions from md.
+    // Each shows at the widths its panel does: Work Queue from lg, Decisions from md.
     expect(buttons()[0].className).toContain('lg:inline-flex');
     expect(buttons()[1].className).not.toContain('lg:inline-flex');
     // VS Code's keys, named for assistive tech (jsdom isn't a Mac: Ctrl).
