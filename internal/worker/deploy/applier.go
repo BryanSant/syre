@@ -53,7 +53,10 @@ type Config struct {
 	// NoHealthGrace is how long a service without a health check must stay up before it
 	// passes the gate (0: the deploy file's default start grace).
 	NoHealthGrace time.Duration
-	Logger        *slog.Logger
+	// Changed is told when an operation ended, so what runs here may have changed (the
+	// checks look again at once; nil: nobody is told).
+	Changed func()
+	Logger  *slog.Logger
 }
 
 // Applier applies deploys on this machine.
@@ -64,6 +67,7 @@ type Applier struct {
 	download      Downloader
 	report        func(protocol.DeployResult)
 	status        func(protocol.DeployStatus)
+	changed       func()
 	noHealthGrace time.Duration
 	logger        *slog.Logger
 	now           func() time.Time
@@ -80,7 +84,7 @@ type Applier struct {
 func NewApplier(cfg Config) *Applier {
 	a := &Applier{
 		root: cfg.Root, unitDir: cfg.UnitDir, run: cfg.Runner, download: cfg.Download, report: cfg.Report, status: cfg.Status,
-		noHealthGrace: cfg.NoHealthGrace, logger: cfg.Logger, now: time.Now, refusal: platformRefusal(),
+		changed: cfg.Changed, noHealthGrace: cfg.NoHealthGrace, logger: cfg.Logger, now: time.Now, refusal: platformRefusal(),
 		locks: map[string]*sync.Mutex{},
 		// Health URLs are the machine's own services: never through a proxy, never kept open.
 		http: &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}},
@@ -89,7 +93,7 @@ func NewApplier(cfg Config) *Applier {
 		a.unitDir = defaultUnitDir()
 	}
 	if a.run == nil {
-		a.run = newExecRunner()
+		a.run = NewRunner()
 	}
 	if a.noHealthGrace <= 0 {
 		a.noHealthGrace = spec.DefaultStartGrace
@@ -102,6 +106,9 @@ func NewApplier(cfg Config) *Applier {
 	}
 	if a.status == nil {
 		a.status = func(protocol.DeployStatus) {}
+	}
+	if a.changed == nil {
+		a.changed = func() {}
 	}
 	if u, err := user.Current(); err == nil && u.Username != "" {
 		a.user = u.Username
@@ -153,6 +160,7 @@ func (a *Applier) finish(e envDir, st *State, res protocol.DeployResult, rec Rec
 	if err := prune(e, *st); err != nil {
 		a.logger.Warn("deploy: removing old releases failed", "dir", e.dir, "err", err)
 	}
+	a.changed()
 }
 
 // Apply applies p and reports its outcome (deploy.result). It returns without one when
@@ -671,7 +679,7 @@ func (a *Applier) activate(ctx context.Context, e envDir, st *State, rel string,
 	if err := switchCurrent(e, rel); err != nil {
 		return err
 	}
-	st.Current, st.Units = rel, units
+	st.Current, st.Units, st.Since = rel, units, a.now().UTC()
 	if err := systemctl("daemon-reload"); err != nil {
 		return err
 	}

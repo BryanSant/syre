@@ -18,13 +18,14 @@ type Runner interface {
 	Run(ctx context.Context, name string, args ...string) ([]byte, error)
 }
 
-// execRunner runs the commands on this machine. The user manager is reached through
-// $XDG_RUNTIME_DIR: a syred started outside a login session (over SSH, by a system
-// service) may not have it, so it is set to the user's runtime directory when that
-// exists.
+// execRunner runs the commands on this machine.
 type execRunner struct{ env []string }
 
-func newExecRunner() execRunner {
+// NewRunner runs the commands on this machine (the applier's, and the checks'
+// systemctl and journalctl). The user manager is reached through $XDG_RUNTIME_DIR: a
+// syred started outside a login session (over SSH, by a system service) may not have
+// it, so it is set to the user's runtime directory when that exists.
+func NewRunner() Runner {
 	if os.Getenv("XDG_RUNTIME_DIR") != "" {
 		return execRunner{}
 	}

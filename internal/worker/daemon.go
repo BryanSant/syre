@@ -31,6 +31,7 @@ import (
 	"github.com/BryanSant/syre/internal/worker/activity"
 	wblob "github.com/BryanSant/syre/internal/worker/blob"
 	"github.com/BryanSant/syre/internal/worker/chat"
+	wcheck "github.com/BryanSant/syre/internal/worker/check"
 	wdeploy "github.com/BryanSant/syre/internal/worker/deploy"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/guard"
@@ -102,6 +103,8 @@ type Daemon struct {
 	downloads *wblob.Downloader
 	// deploys applies the hub's deploys on this machine (Linux).
 	deploys *wdeploy.Module
+	// checks runs the checks of the services deployed here and reports their changes.
+	checks *wcheck.Module
 
 	// spool keeps every hub-bound message that matters on disk until the hub applied it
 	// (daemon_spool.go); nil when it could not be opened.
@@ -509,6 +512,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	// A deploy a stopped syred left half applied goes back to its previous release (and is
 	// reported) before the hub could take it for lost.
 	d.deploys.Start(ctx)
+	// The deployed services' checks run whether or not a hub is connected (check.state is
+	// spooled).
+	d.bgWG.Go(func() { d.checks.Run(bgCtx) })
 	if strings.TrimSpace(d.cfg.ControllerURL) == "" {
 		return d.runLocal(ctx)
 	}

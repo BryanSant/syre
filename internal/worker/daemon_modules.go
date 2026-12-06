@@ -9,6 +9,7 @@ import (
 	"github.com/coder/websocket"
 
 	wblob "github.com/BryanSant/syre/internal/worker/blob"
+	wcheck "github.com/BryanSant/syre/internal/worker/check"
 	wdeploy "github.com/BryanSant/syre/internal/worker/deploy"
 	"github.com/BryanSant/syre/internal/worker/hublink"
 	wpipeline "github.com/BryanSant/syre/internal/worker/pipeline"
@@ -24,7 +25,14 @@ func (d *Daemon) attachModules() {
 	d.blobs = wblob.New(&d.handlers, d.logger)
 	d.downloads = wblob.NewDownloader(&d.handlers, d.logger)
 	d.pipelines = wpipeline.NewModule(&d.handlers, pipelineHost{d}, d.logger)
-	d.deploys = wdeploy.NewModule(&d.handlers, deployHost{d}, wdeploy.Config{Root: filepath.Join(d.stateDir(), "deploys")}, d.logger)
+	// The checks look again at once when an apply or a rollback ended.
+	changed := func() {
+		if d.checks != nil {
+			d.checks.Kick()
+		}
+	}
+	d.deploys = wdeploy.NewModule(&d.handlers, deployHost{d}, wdeploy.Config{Root: filepath.Join(d.stateDir(), "deploys"), Changed: changed}, d.logger)
+	d.checks = wcheck.NewModule(&d.handlers, checkHost{d}, wcheck.Config{Deployed: d.deploys.Deployed}, d.logger)
 }
 
 // hubLink is one hub connection as a domain streaming frames sees it.
@@ -93,3 +101,8 @@ func (h deployHost) Refusal(work string) string { return h.d.admissionRefusal(wo
 func (h deployHost) Download(ctx context.Context, scope, digest, dst string) (int64, error) {
 	return h.d.downloads.Download(ctx, scope, digest, dst)
 }
+
+// checkHost is the daemon as the checks need it.
+type checkHost struct{ d *Daemon }
+
+func (h checkHost) Send(msgType string, payload any) { h.d.sendJSON(msgType, payload) }

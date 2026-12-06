@@ -80,6 +80,8 @@ type State struct {
 	Previous string `json:"previous,omitempty"`
 	// Units are the systemd user units installed for Current, one per service.
 	Units []string `json:"units,omitempty"`
+	// Since is when Current was switched to here (its services' journal starts there).
+	Since time.Time `json:"since,omitzero"`
 	// Health is Current's health gate verdict and Services its services' outcomes, from
 	// the apply that started it (a re-apply of a running release answers with them).
 	Health   protocol.HealthVerdict         `json:"health,omitempty"`
