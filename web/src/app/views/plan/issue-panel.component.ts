@@ -2,6 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { Attempt, ExternalRef, RunDigest, Issue, IssueComment, IssueRepoBinding, IssueStatus, repoBelongsToProject } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { FleetStore } from '../../core/state/fleet.store';
+import { OrchestratorStore } from '../../core/state/orchestrator.store';
+import { EndSessionButtonComponent, openIssueSession } from '../../features/control/end-session-button.component';
 import { IssueStore } from '../../core/state/issue.store';
 import { IconComponent } from '../../shared/icon.component';
 import { IssueIdComponent } from '../../shared/issue-id.component';
@@ -28,7 +30,7 @@ function errText(err: unknown): string {
   selector: 'sy-issue-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, IssueIdComponent, MachineTargetPickerComponent, PersonComponent],
+  imports: [EndSessionButtonComponent, IconComponent, IssueIdComponent, MachineTargetPickerComponent, PersonComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 flex flex-col gap-3" data-testid="issue-panel" [attr.data-issue]="issue().sid">
@@ -67,6 +69,20 @@ function errText(err: unknown): string {
           Work on it
         </button>
       </div>
+      @if (openSessions().length) {
+        <section data-testid="issue-sessions">
+          <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Sessions</h3>
+          <ul class="m-0 p-0 list-none space-y-1">
+            @for (o of openSessions(); track o.chat.id) {
+              <li class="flex items-center gap-2 fs-12.5" [attr.data-session-chat]="o.chat.sid">
+                <button type="button" class="sy-focusable flex-1 min-w-0 truncate text-left text-[var(--sy-text)] hover:underline rounded-sm" data-testid="issue-session-open" (click)="openChat(o.chat.sid)">{{ o.chat.title }}</button>
+                <span class="shrink-0 fs-11 text-[var(--sy-text-muted)]">{{ o.task.status === 'idle' ? 'Waiting for you' : 'Working' }}</span>
+                <sy-end-session-button [chatId]="o.chat.id" />
+              </li>
+            }
+          </ul>
+        </section>
+      }
 
       <section class="grid grid-cols-2 gap-2" data-testid="issue-identity">
         <label class="block fs-11 text-[var(--sy-text-muted)]">Slug
@@ -296,6 +312,7 @@ export class IssuePanelComponent {
   private readonly issues = inject(IssueStore);
   private readonly router = inject(Router);
   private readonly ui = inject(ViewUiStore);
+  private readonly orch = inject(OrchestratorStore);
 
   readonly statuses = STATUSES;
   readonly busy = signal(false);
@@ -327,6 +344,18 @@ export class IssuePanelComponent {
   /** Drafts reload only when a different issue is opened, so a live upsert does not wipe an edit. */
   private loadedFor = '';
 
+  /** The chats the user started on this issue that hold an open session on it. */
+  readonly openSessions = computed(() => {
+    const id = this.issue().id;
+    const tasks = this.fleet.tasksById();
+    return this.orch
+      .sessions()
+      .filter((c) => c.issue_id === id)
+      .flatMap((chat) => {
+        const task = openIssueSession(chat, chat.task_id ? tasks[chat.task_id] : null);
+        return task ? [{ chat, task }] : [];
+      });
+  });
   readonly container = computed(() => isContainerKind(this.issue().kind));
   readonly doneCount = computed(() => this.issue().acceptance.filter((a) => a.done).length);
   readonly digestText = computed(() => compactDigest(this.digest()));
@@ -445,6 +474,10 @@ export class IssuePanelComponent {
 
   close(): void {
     void this.router.navigate(['/plan']);
+  }
+
+  openChat(sid: string): void {
+    void this.router.navigate(['/work', sid]);
   }
 
   /** Work on it: a New session for this issue, its project and its repos; asks where and which agent. */

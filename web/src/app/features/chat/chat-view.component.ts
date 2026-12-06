@@ -23,6 +23,7 @@ import { causeLine } from '../../core/models/control.models';
 import { SessionControlsComponent } from '../control/session-controls.component';
 import { ReleaseButtonComponent } from '../control/release-button.component';
 import { KeepToggleComponent } from '../control/keep-toggle.component';
+import { EndSessionButtonComponent } from '../control/end-session-button.component';
 import { BackgroundJobsComponent } from './background-jobs/background-jobs.component';
 import { ReleasedBannerComponent } from './released-banner.component';
 import { ChatComposerComponent, ComposerSubmit } from './composer/chat-composer.component';
@@ -83,6 +84,7 @@ export function chatTitleFrom(text: string): string {
     ReleaseButtonComponent,
     ReleasedBannerComponent,
     KeepToggleComponent,
+    EndSessionButtonComponent,
   ],
   template: `
     <div class="relative flex flex-col h-full w-full bg-[var(--sy-surface-0)]">
@@ -209,6 +211,7 @@ export function chatTitleFrom(text: string): string {
           @if (active(); as s) {
             @if (isAgent()) {
               <sy-session-controls kind="chat" [sessionId]="s.id" [status]="status()" [compact]="true" />
+              <sy-end-session-button [chatId]="s.id" />
             }
             @if (causeText()) {
               <span class="hidden lg:inline truncate fs-11 text-[var(--sy-text-muted)]" data-testid="header-cause">{{ causeText() }}</span>

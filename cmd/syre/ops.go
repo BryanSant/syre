@@ -105,8 +105,14 @@ func newCancelCmd() *cobra.Command {
 	var url, token string
 	var asJSON bool
 	cmd := &cobra.Command{
-		Use:     "cancel <task-id>",
-		Short:   "Cancel a queued or running task",
+		Use:   "cancel <task-id>",
+		Short: "Cancel a queued or running task",
+		Long: "Cancel a queued or running task. A task that backs a chat (an agent chat's\n" +
+			"session) stops the chat's turn, if one runs, and ends that session; the chat stays.\n" +
+			"A session you started on an issue (a terminal, or a chat started on the issue)\n" +
+			"ends canceled, and its issue moves on once no other session of yours is on it:\n" +
+			"to review if the session left changes, else back to where it was before the\n" +
+			"session started. An issue autopilot holds moves by autopilot's rules.",
 		Example: "  syre cancel t7qk3m",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

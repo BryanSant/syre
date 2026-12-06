@@ -698,6 +698,17 @@ export class ApiClientService {
     return this.request(`/api/chats/${encodeURIComponent(chatId)}/stop`, { method: 'POST' });
   }
 
+  /**
+   * Ends the chat's session (a grace makes the stop end it, not just its turn): any turn
+   * is stopped within graceS, and a session on an issue ends and moves the issue on.
+   */
+  endChatSession(chatId: string, graceS: number): Promise<ChatActionResult> {
+    return this.request(`/api/chats/${encodeURIComponent(chatId)}/stop`, {
+      method: 'POST',
+      body: JSON.stringify({ grace_s: graceS }),
+    });
+  }
+
   vetoChat(chatId: string, reason: VetoReason, note?: string): Promise<ChatActionResult> {
     return this.request(`/api/chats/${encodeURIComponent(chatId)}/veto`, {
       method: 'POST',

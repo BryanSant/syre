@@ -13,6 +13,7 @@ import { AdoptButtonComponent } from '../../features/control/adopt-button.compon
 import { ReleaseButtonComponent } from '../../features/control/release-button.component';
 import { SessionControlsComponent } from '../../features/control/session-controls.component';
 import { KeepToggleComponent } from '../../features/control/keep-toggle.component';
+import { EndSessionButtonComponent } from '../../features/control/end-session-button.component';
 import { WorkStore } from '../../core/state/work.store';
 import { XtermPaneComponent } from '../../features/terminal/xterm-pane.component';
 import { IconComponent } from '../../shared/icon.component';
@@ -37,7 +38,7 @@ import { tokensFromChat } from '../../shared/token-format';
   selector: 'sy-session-tab',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, NgTemplateOutlet, ItemSpinnerComponent, ControlLabelComponent, SessionControlsComponent, AdoptButtonComponent, ReleaseButtonComponent, KeepToggleComponent, XtermPaneComponent, SessionChatComponent, ObservedTranscriptComponent, PlacementWhyComponent, IconComponent, TooltipDirective, SessionTokenMeterComponent],
+  imports: [DisplayIdPipe, NgTemplateOutlet, ItemSpinnerComponent, ControlLabelComponent, SessionControlsComponent, AdoptButtonComponent, ReleaseButtonComponent, KeepToggleComponent, EndSessionButtonComponent, XtermPaneComponent, SessionChatComponent, ObservedTranscriptComponent, PlacementWhyComponent, IconComponent, TooltipDirective, SessionTokenMeterComponent],
   host: { class: 'flex flex-col min-h-0 h-full' },
   template: `
     @let it = item();
@@ -63,6 +64,9 @@ import { tokensFromChat } from '../../shared/token-format';
             <app-icon name="stop" [size]="10" />
             Stop
           </button>
+        }
+        @if (it.kind === 'chat') {
+          <sy-end-session-button [chatId]="it.id" />
         }
         @if ((it.kind === 'task' && it.live && !it.observed) || managedChat()) {
           <button

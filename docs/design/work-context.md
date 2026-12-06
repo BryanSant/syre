@@ -137,6 +137,22 @@ Phone, one step per screen, a summary line that grows:
   retention only compacts their events, so nothing else ends one. A turn the user sends
   to a chat whose session ended starts a new session: a new task, and the issue runs again
   from where the last session left it.
+- **End session** ends the session, not the chat. The web app shows it while a chat holds
+  an open session on an issue (the chat is an agent chat with `issue_id` and `task_id`,
+  and that task is the chat's own direct chat session, `mode` chat and `origin` direct
+  with `parent_chat_id` the chat, not yet ended), so never on plain chats, autopilot's
+  issue chats or Orchestrator chats: in the chat's header (the Work tab's session strip
+  and the chat view), and in the issue panel's Sessions list next to each open session.
+  It calls `POST /api/chats/{id}/stop` with `grace_s` 10 (Stop everything's grace; without
+  a grace the same route only stops the turn, which is the chat's Stop). Between turns it
+  acts at once and the task ends `completed`; during a turn it first asks "Stop the
+  current turn and end the session?", the turn is stopped within the grace and the task
+  ends `canceled`. The hub's message shows beside the control when it refuses. However a
+  chat's session ends, the hub writes a notice line into its transcript: "Session ended:
+  issue moved to Review." (the status the issue moved to), "Session ended: the issue
+  stays Running while another session is on it." or "Session ended." (an issue autopilot
+  holds, or one the user already moved). The composer stays usable; the next message
+  starts a new session, the issue runs again and End session comes back.
 - A hub restart or a machine that drops off and comes back does not end the session: a
   chat task is no PTY session the machine lists, so neither the lost-task reconcile nor
   the orphan policies touch it, and a turn the machine lost fails in the chat

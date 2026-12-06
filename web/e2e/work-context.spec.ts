@@ -473,8 +473,8 @@ test.describe('Work context (desktop)', () => {
     await expect(panel.getByTestId('issue-repos')).toContainText(fx.repo.name);
 
     // The chat is one session on the issue for as long as it is open: the agent's reply
-    // leaves the card in Running, waiting for you, and stopping the chat settles it (back
-    // to the backlog: the turn changed nothing).
+    // leaves the card in Running, waiting for you, and the chat's End session settles it
+    // (back to the backlog: the turn changed nothing).
     expect(body.task_id).toBeTruthy();
     const session = async () => (await hub<{ status: string }>(env, 'GET', `/api/tasks/${body.task_id}`)).status;
     expect(await session()).toBe('idle');
@@ -491,10 +491,44 @@ test.describe('Work context (desktop)', () => {
     await expect(card.getByTestId('card-waiting')).toHaveText('Waiting for you');
     expect((await hub<{ issue: { status: string } }>(env, 'GET', `/api/issues/${body.issue_id}`)).issue.status).toBe('running');
 
-    await hub(env, 'POST', `/api/chats/${body.id}/stop`, { grace_s: 1 });
-    await expect.poll(async () => (await hub<{ issue: { status: string } }>(env, 'GET', `/api/issues/${body.issue_id}`)).issue.status).toBe('backlog');
-    await expect(card).toHaveCount(0); // the backlog column is hidden
+    // The issue panel lists the open session, with End session beside it.
+    await card.click();
+    await expect(panel.getByTestId('issue-sessions')).toContainText('Waiting for you');
+    await expect(panel.getByTestId('issue-sessions').getByTestId('end-session')).toBeVisible();
+
+    // End session in the chat: between turns it acts at once (no confirmation), the chat
+    // and its transcript stay, and the transcript says where the issue went.
+    const issueStatus = async () => (await hub<{ issue: { status: string } }>(env, 'GET', `/api/issues/${body.issue_id}`)).issue.status;
+    await page.goto(`${env.baseURL}/work/${body.sid}`);
+    const tab = page.locator('sy-session-tab');
+    const endSession = tab.getByTestId('end-session');
+    await expect(endSession).toBeVisible();
+    const stopped = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/chats/${body.id}/stop`);
+    await endSession.click();
+    const stopRes = await stopped;
+    expect(stopRes.status(), await stopRes.text()).toBe(200);
+    expect(stopRes.request().postDataJSON()).toEqual({ grace_s: 10 });
+    await expect(page.getByRole('dialog', { name: 'End session?' })).toHaveCount(0);
+    await expect.poll(issueStatus).toBe('backlog');
     expect(await session()).toBe('completed');
+    await expect(tab.getByTestId('chat-notice').filter({ hasText: 'Session ended: issue moved to Backlog.' })).toBeVisible();
+    await expect(endSession).toHaveCount(0);
+    await expect(tab.getByText('Have a look around').first()).toBeVisible();
+    await page.goto(`${env.baseURL}/plan`);
+    await expect(page.getByTestId('work-board')).toBeVisible();
+    await expect(card).toHaveCount(0); // the card left Running (the backlog column is hidden)
+
+    // Another message starts a new session: the issue runs again and End session is back.
+    await page.goto(`${env.baseURL}/work/${body.sid}`);
+    await composer.fill('One more thing');
+    await composer.press('Enter');
+    await expect.poll(issueStatus, { timeout: 20_000 }).toBe('running');
+    const next = (await hub<{ task_id?: string }>(env, 'GET', `/api/chats/${body.id}`)).task_id;
+    expect(next).toBeTruthy();
+    expect(next).not.toBe(body.task_id);
+    await expect(endSession).toBeVisible();
+    await page.goto(`${env.baseURL}/plan`);
+    await expect.poll(() => card.evaluate((el) => el.closest('[data-cell]')?.getAttribute('data-cell') ?? '')).toBe('running');
   });
 
   test("a chat's Terminal opens a shell on its machine in the chat's folder at once", async ({ page }) => {

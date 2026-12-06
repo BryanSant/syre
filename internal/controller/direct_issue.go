@@ -59,9 +59,14 @@ func (h *Hub) startDirectIssue(ctx context.Context, taskID, issueID string) (sto
 // interactive exit code is not a verdict on the issue, so never failed); else back to
 // the status it came from (backlog when unknown). An issue that holds a lease, or that
 // is no longer running or awaiting_decision (the user or autopilot moved it), is left alone.
+// A chat's session also tells its chat how it ended and where the issue went.
 func (h *Hub) endDirectIssueSession(ctx context.Context, t store.Task) {
 	if t.IssueID == "" || !isDirectIssueSession(t) {
 		return
+	}
+	note := "Session ended."
+	if isDirectChatSession(t) && t.ParentChatID != "" {
+		defer func() { h.noteDirectChatSessionEnd(t.ParentChatID, note) }()
 	}
 	tk, err := h.store.GetIssue(ctx, t.IssueID)
 	if err != nil || tk.Lease != nil {
@@ -76,6 +81,7 @@ func (h *Hub) endDirectIssueSession(ctx context.Context, t store.Task) {
 	}
 	for _, o := range tasks {
 		if o.ID != t.ID && isDirectIssueSession(o) && !protocol.IsTerminalTaskStatus(o.Status) {
+			note = "Session ended: the issue stays Running while another session is on it."
 			return // another session is still on it: its end moves the issue
 		}
 	}
@@ -110,9 +116,29 @@ func (h *Hub) endDirectIssueSession(ctx context.Context, t store.Task) {
 	if !ok {
 		return
 	}
+	note = "Session ended: issue moved to " + issueStatusLabel(updated.Status) + "."
 	body := fmt.Sprintf("Session %s (%s) %s %s: moved to %s.", t.SID, t.Agent, directSessionEnd(t), why, updated.Status)
 	_, _ = h.store.CreateIssueComment(ctx, store.IssueComment{IssueID: tk.ID, Author: "syre", Body: body, CreatedAt: time.Now().UTC()})
 	h.logger.Info("direct session ended; issue moved", "issue_sid", tk.SID, "task_sid", t.SID, "task_status", t.Status, "issue_status", updated.Status)
+}
+
+// noteDirectChatSessionEnd writes note into the transcript of the chat whose session
+// just ended (a notice line), so the chat says the session ended and where its issue
+// went. It runs apart from the caller, which may hold the chat's lock; a chat deleted
+// meanwhile gets nothing.
+func (h *Hub) noteDirectChatSessionEnd(chatID, note string) {
+	h.goBackground(func(ctx context.Context) {
+		if _, err := h.store.GetChatSession(ctx, chatID); err != nil {
+			return
+		}
+		h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{Kind: protocol.EventNotice, Text: note}, emitOpts{})
+	})
+}
+
+// issueStatusLabel names an issue status as the board does ("awaiting_decision" is
+// "Awaiting decision").
+func issueStatusLabel(status string) string {
+	return capitalize(strings.ReplaceAll(status, "_", " "))
 }
 
 // A direct session can also be an agent chat the user starts on an issue (POST

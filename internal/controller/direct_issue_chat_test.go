@@ -112,6 +112,24 @@ func (d *directChatHarness) stop(t *testing.T, chat store.ChatSession) {
 	}
 }
 
+// waitNotice waits for the chat's transcript to carry a notice line containing want
+// (the session's end writes one).
+func (d *directChatHarness) waitNotice(t *testing.T, chat store.ChatSession, want string) {
+	t.Helper()
+	waitFor(t, 5*time.Second, "a notice "+want, func() bool {
+		evs, err := d.cs.st.ListChatEvents(context.Background(), chat.ID, 0, 1000)
+		if err != nil {
+			return false
+		}
+		for _, ev := range evs {
+			if ev.Kind == protocol.EventNotice && strings.Contains(ev.JSON, want) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
 func (d *directChatHarness) waitIssue(t *testing.T, id, want string) store.Issue {
 	t.Helper()
 	var tk store.Issue
@@ -247,6 +265,74 @@ func TestDirectChatSessionStaysRunningAcrossTurns(t *testing.T) {
 	if c := d.lastComment(t, chat.IssueID); !strings.Contains(c, "ended with changes to review") {
 		t.Fatalf("comment %q: want it to say why", c)
 	}
+	d.waitNotice(t, chat, "Session ended: issue moved to Review.")
+}
+
+// Ending the session (the chat's End session: POST /api/chats/{id}/stop with a grace)
+// while a turn runs stops the turn and ends the session canceled; the issue settles by
+// the same rules and the chat says where it went. The chat stays usable: its next turn
+// starts a new session and the issue runs again.
+func TestDirectChatEndSessionDuringATurn(t *testing.T) {
+	t.Parallel()
+	d := newDirectChatHarness(t)
+
+	// Mid-turn, nothing changed: canceled, back to ready.
+	ready := d.readyIssue(t, "Ended mid-turn")
+	chat := d.start(t, "", ready.ID)
+	d.waitIssue(t, ready.ID, store.IssueStatusRunning)
+	first := d.turn(t, chat, "go")
+	d.waitTask(t, chat.TaskID, protocol.TaskStatusRunning)
+	d.stop(t, chat)
+	cl, err := protocol.DecodePayload[protocol.AgentChatClose](d.fw.expect(protocol.MsgAgentChatClose, 3*time.Second))
+	if err != nil || !cl.CancelTurn || cl.GraceS != 1 {
+		t.Fatalf("close sent to the machine = %+v (%v), want the turn canceled with the grace", cl, err)
+	}
+	d.endTurn(t, chat, first, "cancelled", nil) // the machine reports the stopped turn
+	d.waitTask(t, chat.TaskID, protocol.TaskStatusCanceled)
+	d.waitIssue(t, ready.ID, store.IssueStatusReady)
+	if c := d.lastComment(t, ready.ID); !strings.Contains(c, "was stopped without changes") {
+		t.Fatalf("comment %q", c)
+	}
+	d.waitNotice(t, chat, "Session ended: issue moved to Ready.")
+
+	// The chat goes on: its next turn is a new session, and the issue runs again.
+	turn := d.turn(t, chat, "one more thing")
+	d.waitIssue(t, ready.ID, store.IssueStatusRunning)
+	next := d.taskOf(t, chat)
+	if next == chat.TaskID {
+		t.Fatal("the new session reused the ended one's task")
+	}
+	d.waitTask(t, next, protocol.TaskStatusRunning)
+	d.endTurn(t, chat, turn, "end_turn", nil)
+	d.waitTask(t, next, protocol.TaskStatusIdle)
+
+	// Mid-turn after a turn that left changes: review.
+	changed := d.readyIssue(t, "Ended mid-turn with changes")
+	chat = d.start(t, "", changed.ID)
+	d.fullTurn(t, chat, chatChanges)
+	d.turn(t, chat, "and more")
+	d.waitTask(t, chat.TaskID, protocol.TaskStatusRunning)
+	d.stop(t, chat)
+	d.waitTask(t, chat.TaskID, protocol.TaskStatusCanceled)
+	d.waitIssue(t, changed.ID, store.IssueStatusReview)
+	if c := d.lastComment(t, changed.ID); !strings.Contains(c, "was stopped with changes to review") {
+		t.Fatalf("comment %q", c)
+	}
+	d.waitNotice(t, chat, "Session ended: issue moved to Review.")
+}
+
+// A session that ends while another is still on its issue says the issue stays running.
+func TestDirectChatEndSessionWhileAnotherIsOnTheIssue(t *testing.T) {
+	t.Parallel()
+	d := newDirectChatHarness(t)
+	shared := d.readyIssue(t, "Shared end")
+	first := d.start(t, "", shared.ID)
+	d.start(t, "", shared.ID)
+	d.waitIssue(t, shared.ID, store.IssueStatusRunning)
+	d.stop(t, first)
+	d.waitTask(t, first.TaskID, protocol.TaskStatusCompleted)
+	d.waitNotice(t, first, "Session ended: the issue stays Running while another session is on it.")
+	d.waitIssue(t, shared.ID, store.IssueStatusRunning)
 }
 
 // Stopping the chat, canceling its task or deleting it ends the session and settles the
