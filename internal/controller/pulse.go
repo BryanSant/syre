@@ -30,6 +30,9 @@ const (
 )
 
 type pulseState struct {
+	// deliverMu serializes deliverPulses: a delivery reads the cursor, builds the pulse
+	// and only then moves the cursor, so two at once would send the same triggers twice.
+	deliverMu        sync.Mutex
 	mu               sync.Mutex
 	pending          bool
 	latest           string
@@ -926,6 +929,12 @@ func coalescePulseTriggers(events []store.FleetEvent) []protocol.PulseTrigger {
 //   - starts a turn in every idle internal Orchestrator chat whose work or projects are affected
 //     (busy orchestrators receive it prepended to their next prompt via takeNote).
 func (h *Hub) deliverPulses(ctx context.Context) {
+	// One delivery at a time. A trigger recorded just as the debounce of earlier ones ran
+	// out schedules a delivery of its own; when the first is slower than the debounce the
+	// two would overlap, both read the cursor before either moved it, and an external
+	// orchestrator would get the same pulse twice.
+	h.pulse.deliverMu.Lock()
+	defer h.pulse.deliverMu.Unlock()
 	// 1. External MCP orchestrators + latest pulse snapshot.
 	h.pulse.mu.Lock()
 	afterID := h.pulse.mcpCursor
