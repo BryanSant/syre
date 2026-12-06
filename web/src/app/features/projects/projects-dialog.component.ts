@@ -260,6 +260,34 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
                       }
                     </select>
                   </div>
+                  <details class="ml-5 mb-1 fs-11 text-[var(--sy-text-muted)]" [attr.data-testid]="'repo-pipeline-' + r.sid" [open]="!!r.pipeline">
+                    <summary class="cursor-pointer">Pipeline: {{ r.pipeline ? 'stored in Syre' : 'the repo’s .syre/pipeline.toml' }}</summary>
+                    <p class="m-0 mt-1">
+                      For a repo that cannot carry <span class="font-mono-ide">.syre/pipeline.toml</span> (someone else’s repo), store the same TOML here. When set, it is the repo’s pipeline and the file is not read. Leave it empty to use the file.
+                    </p>
+                    <label class="sy-sr-only" [attr.for]="'sy-repo-pipeline-' + r.sid">Pipeline for repo {{ r.name }}</label>
+                    <textarea
+                      [id]="'sy-repo-pipeline-' + r.sid"
+                      class="sy-field sy-field-sm font-mono-ide fs-11 mt-1 w-full"
+                      rows="7"
+                      spellcheck="false"
+                      [attr.data-testid]="'repo-pipeline-text-' + r.sid"
+                      [placeholder]="pipelinePlaceholder"
+                      [value]="pipelineDraft(r)"
+                      (input)="setPipelineDraft(r, $any($event.target).value)"
+                    ></textarea>
+                    <div class="mt-1 flex justify-end gap-2">
+                      <button
+                        type="button"
+                        class="sy-btn sy-btn-sm"
+                        [attr.data-testid]="'repo-pipeline-save-' + r.sid"
+                        [disabled]="busy() || !pipelineDirty(r)"
+                        (click)="saveRepoPipeline(p, r)"
+                      >
+                        Save pipeline
+                      </button>
+                    </div>
+                  </details>
                 </li>
               } @empty {
                 <li class="px-2 fs-12 text-[var(--sy-text-muted)]">No repos yet.</li>
@@ -519,6 +547,36 @@ export class ProjectsDialogComponent implements OnInit {
     });
   }
 
+  readonly pipelinePlaceholder = PIPELINE_PLACEHOLDER;
+  /** Unsaved pipeline edits by repo id. */
+  private readonly pipelineDrafts = signal<Record<string, string>>({});
+
+  pipelineDraft(r: Repo): string {
+    return this.pipelineDrafts()[r.id] ?? r.pipeline ?? '';
+  }
+
+  setPipelineDraft(r: Repo, text: string): void {
+    this.pipelineDrafts.update((cur) => ({ ...cur, [r.id]: text }));
+  }
+
+  pipelineDirty(r: Repo): boolean {
+    const draft = this.pipelineDrafts()[r.id];
+    return draft !== undefined && draft !== (r.pipeline ?? '');
+  }
+
+  /** Stores the repo's pipeline in Syre (the hub checks it with the gate's parser); empty clears it. */
+  async saveRepoPipeline(p: Project, r: Repo): Promise<void> {
+    const pipeline = this.pipelineDraft(r);
+    await this.run(async () => {
+      this.fleet.upsertRepo(await this.api.updateRepo(p.id, r.id, { pipeline }));
+      this.pipelineDrafts.update((cur) => {
+        const next = { ...cur };
+        delete next[r.id];
+        return next;
+      });
+    });
+  }
+
   async deleteRepo(p: Project, r: Repo): Promise<void> {
     await this.run(async () => {
       const res = await this.api.deleteRepo(p.id, r.id);
@@ -543,6 +601,9 @@ export class ProjectsDialogComponent implements OnInit {
     }
   }
 }
+
+/** An example hub-stored pipeline (the .syre/pipeline.toml format). */
+export const PIPELINE_PLACEHOLDER = '[[step]]\nname = "test"\nrun = "go test ./..."';
 
 /** Formats project/repo API errors, turning 409 duplicate-name conflicts into clear messages. */
 export function formatProjectError(err: unknown, fallback: string, conflictName?: string): string {

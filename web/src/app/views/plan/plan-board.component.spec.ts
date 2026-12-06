@@ -299,6 +299,15 @@ describe('IssuePanelComponent', () => {
     (el.querySelector('[data-testid="issue-move"]') as HTMLButtonElement).click();
     await fixture.whenStable();
     expect(api['updateIssue']).toHaveBeenCalledWith('b', { status: 'done' });
+    expect(el.querySelector('[data-testid="issue-syre-changed"]')).toBeNull();
+  });
+
+  it('says when the latest run changed .syre/ and needs approval', async () => {
+    const fixture = TestBed.createComponent(IssuePanelComponent);
+    fixture.componentRef.setInput('issue', { ...current, status: 'review', syre_changed: true });
+    fixture.detectChanges();
+    const note = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="issue-syre-changed"]');
+    expect(note?.textContent).toContain('base commit');
   });
 
   it('lists attempts under the digest', async () => {

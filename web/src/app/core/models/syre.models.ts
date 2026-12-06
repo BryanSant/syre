@@ -637,7 +637,6 @@ export interface Project {
   /** The project's current goal as the orchestrator states it (set_narration). */
   headline?: string;
   headline_at?: string;
-  verify_cmd?: string;
   autonomy?: AutonomyPolicy;
   autopilot?: boolean;
   autopilot_paused?: boolean;
@@ -662,7 +661,11 @@ export interface Repo {
   name: string;
   remote_url: string;
   default_branch?: string;
-  verify_cmd?: string;
+  /**
+   * The repo's pipeline stored in Syre (the .syre/pipeline.toml format), for a repo that
+   * cannot carry the file. Absent: the repo's own file, if any.
+   */
+  pipeline?: string;
   delivery_mode?: DeliveryMode;
   merge_style?: MergeStyle;
   created_at: string;
@@ -742,6 +745,11 @@ export interface Issue {
   steering_note?: string;
   queue_rank?: number;
   verify_cmd?: string;
+  /**
+   * The issue's latest run changed .syre/: its gate ran the base commit's pipeline, and
+   * only a person's Approve accepts it.
+   */
+  syre_changed?: boolean;
   autonomy?: AutonomyPolicy;
   /** How many times Autopilot has attempted this issue. */
   attempt?: number;

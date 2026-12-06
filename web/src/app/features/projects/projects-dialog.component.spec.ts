@@ -30,6 +30,7 @@ describe('ProjectsDialogComponent', () => {
     createProject: ReturnType<typeof vi.fn>;
     updateProject: ReturnType<typeof vi.fn>;
     createRepo: ReturnType<typeof vi.fn>;
+    updateRepo: ReturnType<typeof vi.fn>;
     deleteRepo: ReturnType<typeof vi.fn>;
     getProjectDiscovery: ReturnType<typeof vi.fn>;
     applyProjectDiscovery: ReturnType<typeof vi.fn>;
@@ -42,6 +43,7 @@ describe('ProjectsDialogComponent', () => {
       createProject: vi.fn(),
       updateProject: vi.fn(),
       createRepo: vi.fn(),
+      updateRepo: vi.fn(),
       deleteRepo: vi.fn(),
       getProjectDiscovery: vi.fn().mockResolvedValue({
         workspace_roots: [],
@@ -206,5 +208,36 @@ describe('ProjectsDialogComponent', () => {
     // Restore ignored repo.
     await comp.unignoreRepo('github.com/acme/old');
     expect(api.unignoreDiscoveredRepo).toHaveBeenCalledWith('github.com/acme/old');
+  });
+
+  it("edits a repo's hub-stored pipeline and shows the parser's error", async () => {
+    const r = repo('r1', 'p1', 'upstream-lib', 'https://github.com/other/lib.git');
+    fleet.repos.set([r]);
+    const p1 = fleet.projects().find((p) => p.id === 'p1')!;
+    const fixture = TestBed.createComponent(ProjectsDialogComponent);
+    const comp = fixture.componentInstance;
+    fixture.detectChanges();
+
+    const summary = fixture.nativeElement.querySelector('[data-testid="repo-pipeline-rr1"] summary') as HTMLElement;
+    expect(summary.textContent).toContain('.syre/pipeline.toml');
+    expect(comp.pipelineDirty(r)).toBe(false);
+
+    const text = '[[step]]\nname = "test"\nrun = "make check"\n';
+    comp.setPipelineDraft(r, text);
+    expect(comp.pipelineDirty(r)).toBe(true);
+    api.updateRepo.mockRejectedValueOnce(new ApiError('invalid pipeline: step "test" has an empty run', 400));
+    await comp.saveRepoPipeline(p1, r);
+    fixture.detectChanges();
+    expect((fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement).textContent).toContain('empty run');
+    expect(comp.pipelineDirty(r)).toBe(true);
+
+    api.updateRepo.mockResolvedValueOnce({ ...r, pipeline: text });
+    await comp.saveRepoPipeline(p1, r);
+    fixture.detectChanges();
+    expect(api.updateRepo).toHaveBeenLastCalledWith('p1', 'r1', { pipeline: text });
+    const saved = fleet.repos().find((x) => x.id === 'r1')!;
+    expect(saved.pipeline).toBe(text);
+    expect(comp.pipelineDirty(saved)).toBe(false);
+    expect((fixture.nativeElement.querySelector('[data-testid="repo-pipeline-rr1"] summary') as HTMLElement).textContent).toContain('stored in Syre');
   });
 });

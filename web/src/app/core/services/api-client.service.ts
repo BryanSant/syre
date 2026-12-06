@@ -1397,7 +1397,6 @@ export class ApiClientService {
 
   createProject(req: {
     name: string;
-    verify_cmd?: string;
     autonomy?: AutonomyPolicy;
     delivery_mode?: string;
     merge_style?: string;
@@ -1412,7 +1411,6 @@ export class ApiClientService {
     id: string,
     patch: {
       name?: string;
-      verify_cmd?: string;
       autonomy?: AutonomyPolicy;
       delivery_mode?: string;
       merge_style?: string;
@@ -1485,7 +1483,7 @@ export class ApiClientService {
       remote_url?: string;
       name?: string;
       default_branch?: string;
-      verify_cmd?: string;
+      pipeline?: string;
       delivery_mode?: string;
       merge_style?: string;
     },
@@ -1503,7 +1501,7 @@ export class ApiClientService {
       name?: string;
       remote_url?: string;
       default_branch?: string;
-      verify_cmd?: string;
+      pipeline?: string;
       delivery_mode?: string;
       merge_style?: string;
     },

@@ -204,9 +204,14 @@ function errText(err: unknown): string {
       <section>
         <h3 class="m-0 mb-1 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]">Verify</h3>
         <div class="flex gap-1.5">
-          <input class="sy-field sy-field-sm flex-1" data-testid="issue-verify" [value]="verify()" (input)="verify.set($any($event.target).value)" placeholder="Command (empty uses each repo's)" />
+          <input class="sy-field sy-field-sm flex-1" data-testid="issue-verify" [value]="verify()" (input)="verify.set($any($event.target).value)" placeholder="Extra check, run before each repo's pipeline gate" />
           <button type="button" class="sy-btn sy-btn-sm" data-testid="save-verify" [disabled]="busy()" (click)="saveVerify()">Save</button>
         </div>
+        @if (issue().syre_changed) {
+          <p class="m-0 mt-1.5 fs-11.5 text-[var(--sy-amber)]" data-testid="issue-syre-changed">
+            The latest run changed <span class="font-mono-ide">.syre/</span>. Its gate ran the pipeline from the base commit, and it needs your approval in Review before anything builds on it.
+          </p>
+        }
       </section>
 
       <section>
