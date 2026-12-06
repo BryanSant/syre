@@ -69,6 +69,10 @@ export class DeployApiService {
     return this.api.request(`/api/projects/${encodeURIComponent(projectId)}/releases${limit ? `?limit=${limit}` : ''}`);
   }
 
+  getRelease(id: string): Promise<Release> {
+    return this.api.request(`/api/releases/${encodeURIComponent(id)}`);
+  }
+
   listDeploys(filter: { project?: string; environment?: string; state?: string; limit?: number } = {}): Promise<DeployView[]> {
     const sp = new URLSearchParams();
     for (const [k, v] of Object.entries(filter)) if (v !== undefined && v !== '') sp.set(k, String(v));

@@ -18,6 +18,9 @@ export type DeployState =
   | 'rolled_back'
   | 'canceled';
 
+/** What asked for a deploy: a new release, a promotion from the previous environment, a rollback. */
+export type DeployTrigger = 'release' | 'promote' | 'rollback';
+
 /** A secret set: its name and keys. Its values are write-only and never come back. */
 export interface SecretSet {
   id: string;
@@ -42,7 +45,7 @@ export interface Deploy {
   release_id: string;
   environment_id: string;
   state: DeployState;
-  trigger: 'release' | 'promote' | 'rollback';
+  trigger: DeployTrigger;
   /** A person, "syre" (by itself) or "orchestrator". */
   requester: string;
   approver?: string;
@@ -154,6 +157,46 @@ export function deployStateLabel(state: DeployState): string {
 /** A commit's short form. */
 export function shortSha(sha: string | undefined): string {
   return (sha ?? '').slice(0, 12);
+}
+
+/** An artifact digest's short form: `sha256:1a2b3c4d5e6f`. */
+export function shortDigest(digest: string | undefined): string {
+  const d = digest ?? '';
+  const colon = d.indexOf(':');
+  return colon < 0 ? d.slice(0, 12) : d.slice(0, colon + 1) + d.slice(colon + 1, colon + 13);
+}
+
+/** How a deploy's state reads at a glance: ended well, ended badly, waits for a person, under way, or dropped. */
+export type DeployTone = 'ok' | 'bad' | 'waiting' | 'active' | 'muted';
+
+export function deployTone(state: DeployState): DeployTone {
+  switch (state) {
+    case 'succeeded':
+      return 'ok';
+    case 'failed':
+    case 'rolled_back':
+      return 'bad';
+    case 'awaiting_approval':
+      return 'waiting';
+    case 'queued':
+    case 'applying':
+    case 'health_check':
+      return 'active';
+    case 'canceled':
+      return 'muted';
+  }
+}
+
+/** What asked for a deploy, in words. */
+export function deployTriggerLabel(trigger: DeployTrigger): string {
+  switch (trigger) {
+    case 'release':
+      return 'new release';
+    case 'promote':
+      return 'promotion';
+    case 'rollback':
+      return 'rollback';
+  }
 }
 
 /** "a1b2c3d4e5f6..0f9e8d7c6b5a", or the one commit when the repo is new. */

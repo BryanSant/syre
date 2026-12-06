@@ -551,7 +551,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
   `,
 })
 export class SettingsModalComponent implements OnInit {
-  readonly focusSection = input<'forges' | 'orchestrator' | 'autopilot' | null>(null);
+  readonly focusSection = input<'forges' | 'orchestrator' | 'autopilot' | 'environments' | null>(null);
   readonly close = output<void>();
   /** Opens Settings → Devices on a view. */
   readonly openDevices = output<DevicesView>();

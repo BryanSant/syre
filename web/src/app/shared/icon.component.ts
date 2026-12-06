@@ -465,6 +465,13 @@ import { AGENT_MARKS } from './agent-marks';
           <path d="M9 4v16M15 4v16M5.5 8.5h1M5.5 12h1M11.5 8.5h1M11.5 12h1M11.5 15.5h1M17.5 8.5h1"/>
         </svg>
       }
+      @case ('nav-ship') {
+        <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="shrink-0">
+          <path d="M12 3.5v9.5M8.5 7 12 3.5 15.5 7"/>
+          <path d="M3.5 12.5v5.5a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-5.5"/>
+          <path d="M3.5 12.5h4.3l1.2 2.5h6l1.2-2.5h4.3"/>
+        </svg>
+      }
       @case ('nav-fleet') {
         <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="shrink-0">
           <rect x="3.5" y="4" width="17" height="6.5" rx="1.8"/>

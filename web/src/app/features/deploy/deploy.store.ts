@@ -1,6 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { DeployApiService, EnvironmentInput } from './deploy-api.service';
-import { DeployView, Environment } from './deploy.models';
+import { DeployView, Environment, Release } from './deploy.models';
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -13,8 +13,9 @@ function byPosition(a: Environment, b: Environment): number {
 
 /**
  * Deploys in the web app: the deploys waiting for a person's approval (each one a card in
- * Decisions, on the desktop and the phone) and the environments a view loaded, kept live
- * by fleet.update frames of kind "deploy" and "environment".
+ * Decisions, on the desktop and the phone), the recent deploys and environments a view
+ * loaded, kept live by fleet.update frames of kind "deploy" and "environment", and the
+ * releases a view fetched.
  */
 @Injectable({ providedIn: 'root' })
 export class DeployStore {
@@ -22,6 +23,8 @@ export class DeployStore {
 
   private readonly deploysById = signal<Record<string, DeployView>>({});
   private readonly envsById = signal<Record<string, Environment>>({});
+  private readonly releasesById = signal<Record<string, Release>>({});
+  private readonly releaseFetches = new Set<string>();
   readonly error = signal('');
   /** Deploys a call is in flight for, by id. */
   readonly busy = signal<Record<string, boolean>>({});
@@ -35,6 +38,47 @@ export class DeployStore {
 
   deploy(id: string): DeployView | undefined {
     return this.deploysById()[id];
+  }
+
+  /** A project's most recent deploys the store holds, newest first. */
+  deploysFor(projectId: string, limit: number): DeployView[] {
+    return Object.values(this.deploysById())
+      .filter((d) => d.project_id === projectId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))
+      .slice(0, limit);
+  }
+
+  /** Loads a project's most recent deploys (they stay live through fleet.update). */
+  async loadDeploys(projectId: string, limit: number): Promise<void> {
+    try {
+      const list = await this.api.listDeploys({ project: projectId, limit });
+      this.deploysById.update((m) => {
+        const next = { ...m };
+        for (const d of list) next[d.id] = d;
+        return next;
+      });
+    } catch (err) {
+      this.error.set(errorText(err, 'Could not load deploys'));
+    }
+  }
+
+  /** A release the store fetched (releases never change). */
+  release(id: string): Release | undefined {
+    return this.releasesById()[id];
+  }
+
+  /** Fetches a release once, unless the store has it or a fetch is in flight. */
+  async ensureRelease(id: string): Promise<void> {
+    if (!id || this.releasesById()[id] || this.releaseFetches.has(id)) return;
+    this.releaseFetches.add(id);
+    try {
+      const r = await this.api.getRelease(id);
+      this.releasesById.update((m) => ({ ...m, [r.id]: r }));
+    } catch {
+      // the environment still shows the release's sid; a later look fetches it again
+    } finally {
+      this.releaseFetches.delete(id);
+    }
   }
 
   /** A project's environments the store holds, in promotion order. */

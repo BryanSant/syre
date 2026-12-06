@@ -41,6 +41,9 @@ import { PipelineStore } from '../../features/pipeline/pipeline.store';
 import type { PipelineRun } from '../../features/pipeline/pipeline.models';
 import { DeployStore } from '../../features/deploy/deploy.store';
 import type { DeployView, Environment } from '../../features/deploy/deploy.models';
+import { IncidentStore } from '../../features/incident/incident.store';
+import type { Incident } from '../../features/incident/incident.models';
+import { ShipStore } from '../../features/ship/ship.store';
 import { ActivityStore } from '../state/activity.store';
 import { StallStore } from '../state/stall.store';
 import { AgentAccountsStore } from '../state/agent-accounts.store';
@@ -93,6 +96,8 @@ export class SyreSocketService {
   private readonly devices = inject(DevicesStore);
   private readonly pipelines = inject(PipelineStore);
   private readonly deploys = inject(DeployStore);
+  private readonly incidents = inject(IncidentStore);
+  private readonly ship = inject(ShipStore);
   private readonly vault = inject(CredentialVaultStore);
   private readonly agentProfiles = inject(AgentProfilesStore);
   private readonly updates = inject(UpdateStore);
@@ -325,6 +330,7 @@ export class SyreSocketService {
           pipeline_run?: PipelineRun;
           deploy?: DeployView;
           environment?: Environment;
+          incident?: Incident;
         } | undefined;
         if (!p) return;
         if (p.kind === 'credentials' && Array.isArray(p.credentials)) {
@@ -357,12 +363,16 @@ export class SyreSocketService {
           this.stalls.forget(p.deleted_id);
         } else if (p.kind === 'review' && p.review) {
           this.fleetStore.upsertReview(p.review);
+          this.ship.decisionsChanged();
         } else if (p.kind === 'pipeline_run' && p.pipeline_run) {
           this.pipelines.apply(p.pipeline_run);
         } else if (p.kind === 'deploy' && p.deploy) {
           this.deploys.applyDeploy(p.deploy);
+          this.ship.decisionsChanged();
         } else if (p.kind === 'environment' && p.environment) {
           this.deploys.applyEnvironment(p.environment);
+        } else if (p.kind === 'incident' && p.incident) {
+          this.incidents.apply(p.incident);
         } else if (p.kind === 'device' && p.device) {
           this.devices.apply(p.device);
         } else if (p.kind === 'device_revoked' && p.deleted_id) {

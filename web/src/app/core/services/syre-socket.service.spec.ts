@@ -12,6 +12,8 @@ import { AuditStore } from '../state/audit.store';
 import { FleetStore } from '../state/fleet.store';
 import { IssueStore } from '../state/issue.store';
 import { OrchestratorStore } from '../state/orchestrator.store';
+import { DeployStore } from '../../features/deploy/deploy.store';
+import { IncidentStore } from '../../features/incident/incident.store';
 import { AuthService } from './auth.service';
 import {
   HANDSHAKE_FAILURES_BEFORE_AUTH_CHECK,
@@ -201,6 +203,29 @@ describe('SyreSocketService', () => {
       expect(fleet.workersById()['w1']?.name).toBe('box');
       ws.receiveJSON('fleet.update', { kind: 'worker_deleted', deleted_id: 'w1' });
       expect(fleet.workersById()['w1']).toBeUndefined();
+    });
+
+    it('applies deploy, environment and incident frames to the Ship view\'s stores', () => {
+      socket.connect();
+      const ws = FakeWebSocket.last;
+      ws.open();
+      const deploys = TestBed.inject(DeployStore);
+      const incidents = TestBed.inject(IncidentStore);
+      ws.receiveJSON('fleet.update', {
+        kind: 'environment',
+        environment: { id: 'e1', sid: 'en1abcd', project_id: 'p1', name: 'staging', kind: 'staging', requires_approval: false, position: 0, targets: [], secret_sets: [], created_at: '', updated_at: '' },
+      });
+      ws.receiveJSON('fleet.update', {
+        kind: 'deploy',
+        deploy: { id: 'd1', sid: 'dp1abcd', project_id: 'p1', release_id: 'r1', environment_id: 'e1', state: 'applying', trigger: 'release', requester: 'syre', created_at: '2026-12-06T10:00:00Z', updated_at: '', project: 'Factory', environment: 'staging', environment_kind: 'staging', release_sid: 'rl1abcd', commits: [], services: [], targets: [] },
+      });
+      const inc = { id: 'n1', sid: 'nc1abcd', fingerprint: 'f', project_id: 'p1', environment_id: 'e1', environment: 'staging', service: 'api', kind: 'health', state: 'open', count: 1, opens: 1, interval_ms: 30000, first_seen: '', last_seen: '', opened_at: '2026-12-06T10:05:00Z', updated_at: '' };
+      ws.receiveJSON('fleet.update', { kind: 'incident', incident: inc });
+      expect(deploys.environmentsFor('p1').map((e) => e.name)).toEqual(['staging']);
+      expect(deploys.deploysFor('p1', 10).map((d) => d.state)).toEqual(['applying']);
+      expect(incidents.openFor('p1').map((i) => i.sid)).toEqual(['nc1abcd']);
+      ws.receiveJSON('fleet.update', { kind: 'incident', incident: { ...inc, state: 'resolved' } });
+      expect(incidents.openFor('p1')).toEqual([]);
     });
 
     it('forwards fleet.update audit entries to AuditStore subscribers', () => {

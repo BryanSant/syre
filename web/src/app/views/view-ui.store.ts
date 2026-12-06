@@ -132,7 +132,7 @@ export class ViewUiStore {
   readonly settingsOpen = signal(false);
   /** The Update dialog (Check for Updates…; SYR-AXR9K). */
   readonly updatesOpen = signal(false);
-  readonly settingsSection = signal<'forges' | 'orchestrator' | null>(null);
+  readonly settingsSection = signal<'forges' | 'orchestrator' | 'environments' | null>(null);
   /** The Machines dialog and the mode it shows (browse, select, add); null when closed. */
   readonly machinesDialog = signal<MachinesDialogState | null>(null);
   readonly sessionRequest = signal<SessionDispatchRequest | null>(null);
@@ -261,7 +261,7 @@ export class ViewUiStore {
     this.machinesDialog.set({ mode, ...opts });
   }
 
-  openSettings(section: 'forges' | 'orchestrator' | null = null): void {
+  openSettings(section: 'forges' | 'orchestrator' | 'environments' | null = null): void {
     this.settingsSection.set(section);
     this.settingsOpen.set(true);
   }

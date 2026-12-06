@@ -173,8 +173,9 @@ test.describe('Mode UI (desktop)', () => {
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     for (const [key, view] of [
       ['2', 'plan'],
-      ['3', 'fleet'],
-      ['4', 'observe'],
+      ['3', 'ship'],
+      ['4', 'fleet'],
+      ['5', 'observe'],
       ['1', 'work'],
     ]) {
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

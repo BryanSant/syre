@@ -528,6 +528,8 @@ func (h *Hub) broadcastFleetUpdate(kind string, item any) {
 		p.Environment = item
 	case "release":
 		p.Release = item
+	case "incident":
+		p.Incident = item
 	case "issue_deleted", "space_deleted", "worker_deleted", "workspace_deleted", "project_deleted", "repo_deleted", "worktree_deleted", "chat_session_deleted", "device_revoked", "stall_deleted":
 		if id, ok := item.(string); ok {
 			p.DeletedID = id

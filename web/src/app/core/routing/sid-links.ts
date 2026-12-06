@@ -102,10 +102,13 @@ export function resolveSidRoute(sid: string, options: { phone?: boolean } = {}):
     case 'p':
     case 'r':
     case 'pl':
-    case 'en':
-    case 'rl':
-    case 'nc':
       return phone ? '/inbox' : '/plan';
+    case 'nc':
+    case 'en':
+      // An incident or an environment: Ship, outlined there.
+      return phone ? '/inbox/ship' : `/ship/${canonical}`;
+    case 'rl':
+      return phone ? '/inbox/ship' : '/ship';
     case 'dp':
       // A deploy waiting for approval is a Decisions card.
     case 'q':
@@ -139,7 +142,7 @@ export function sidUrl(sid: string, origin = typeof location === 'undefined' ? '
  * The app's own top-level paths, which are never short links: `observe` reads as an override
  * request ID (`o` + `bserve`), and the view must open, not a redirect for an ID nobody has.
  */
-const APP_PATHS: ReadonlySet<string> = new Set(['work', 'plan', 'fleet', 'observe', 'inbox', 'updates', 'settings', 'pair', 'approve']);
+const APP_PATHS: ReadonlySet<string> = new Set(['work', 'plan', 'ship', 'fleet', 'observe', 'inbox', 'updates', 'settings', 'pair', 'approve']);
 
 /** Matches a single top-level `/<sid>` segment for any known short ID prefix (or issue ID-slug). */
 export function sidMatcher(segments: UrlSegment[]): UrlMatchResult | null {

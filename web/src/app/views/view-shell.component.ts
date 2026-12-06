@@ -22,7 +22,7 @@ import { UpdateBannerComponent } from '../features/update/update-banner.componen
 import { ariaShortcut, isApplePlatform, shortcutLabel } from '../layout/hotkey.service';
 import { VIEW_PANELS, ViewUiStore, PanelSide } from './view-ui.store';
 
-/** Keys 1–4 switch views unless the user is typing or a dialog is open. */
+/** Keys 1–5 switch views unless the user is typing or a dialog is open. */
 export function viewForKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'target' | 'defaultPrevented'>): string | null {
   if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey || ev.defaultPrevented) return null;
   if (fromTextField(ev.target)) return null;
@@ -56,10 +56,10 @@ const PANEL_MIN_WIDTH = { md: '(min-width: 768px)', lg: '(min-width: 1024px)' } 
 /**
  * The frame around every desktop view, laid out like VS Code: the top bar (Syre mark,
  * search, decisions count, fleet state, Pause all; the desktop app's title bar), the
- * left-most Nav Bar for views 1 Work / 2 Plan / 3 Fleet / 4 Observe (keys 1–4) with
+ * left-most Nav Bar for views 1 Work / 2 Plan / 3 Ship / 4 Fleet / 5 Observe (keys 1–5) with
  * Settings at its foot, and the full-width status bar (connection, machines, usage). The
- * header's layout buttons, or ⌘B / ⌥⌘B, show and hide the view's side panels (VIEW_PANELS). Plan, Fleet
- * and Observe also get the one-line status banner; Work has its Decisions rail instead.
+ * header's layout buttons, or ⌘B / ⌥⌘B, show and hide the view's side panels (VIEW_PANELS). Plan,
+ * Ship, Fleet and Observe also get the one-line status banner; Work has its Decisions rail instead.
  */
 @Component({
   selector: 'sy-view-shell',

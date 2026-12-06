@@ -913,11 +913,13 @@ describe('review', () => {
 });
 
 describe('view shell', () => {
-  it('maps keys 1–4 to views unless typing, modified or in a dialog/terminal', () => {
+  it('maps keys 1–5 to views unless typing, modified or in a dialog/terminal', () => {
     const base = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, defaultPrevented: false, target: document.body };
     expect(viewForKey({ ...base, key: '2' })).toBe('plan');
-    expect(viewForKey({ ...base, key: '4' })).toBe('observe');
-    expect(viewForKey({ ...base, key: '5' })).toBeNull();
+    expect(viewForKey({ ...base, key: '3' })).toBe('ship');
+    expect(viewForKey({ ...base, key: '4' })).toBe('fleet');
+    expect(viewForKey({ ...base, key: '5' })).toBe('observe');
+    expect(viewForKey({ ...base, key: '6' })).toBeNull();
     expect(viewForKey({ ...base, key: '1', metaKey: true })).toBeNull();
     expect(viewForKey({ ...base, key: '1', target: document.createElement('textarea') })).toBeNull();
   });
@@ -994,9 +996,9 @@ describe('view shell', () => {
     expect(header.contains(bar)).toBe(false);
 
     const links = Array.from(bar.querySelectorAll<HTMLAnchorElement>('a[data-view]'));
-    expect(links.map((a) => a.getAttribute('data-view'))).toEqual(['work', 'plan', 'fleet', 'observe']);
-    expect(links.map((a) => a.getAttribute('aria-label'))).toEqual(['Work', 'Plan', 'Fleet', 'Observe']);
-    expect(links.map((a) => a.getAttribute('aria-keyshortcuts'))).toEqual(['1', '2', '3', '4']);
+    expect(links.map((a) => a.getAttribute('data-view'))).toEqual(['work', 'plan', 'ship', 'fleet', 'observe']);
+    expect(links.map((a) => a.getAttribute('aria-label'))).toEqual(['Work', 'Plan', 'Ship', 'Fleet', 'Observe']);
+    expect(links.map((a) => a.getAttribute('aria-keyshortcuts'))).toEqual(['1', '2', '3', '4', '5']);
     for (const link of links) {
       const svg = link.querySelector('svg');
       expect(svg).toBeTruthy();

@@ -41,11 +41,12 @@ export function openDialog(which: 'updates' | 'settings'): CanActivateFn {
 
 const viewShell = () => import('./views/view-shell.component').then((m) => m.ViewShellComponent);
 
-export const VIEWS: ReadonlyArray<{ id: 'work' | 'plan' | 'fleet' | 'observe'; key: string; label: string; icon: string }> = [
+export const VIEWS: ReadonlyArray<{ id: 'work' | 'plan' | 'ship' | 'fleet' | 'observe'; key: string; label: string; icon: string }> = [
   { id: 'work', key: '1', label: 'Work', icon: 'nav-work' },
   { id: 'plan', key: '2', label: 'Plan', icon: 'nav-plan' },
-  { id: 'fleet', key: '3', label: 'Fleet', icon: 'nav-fleet' },
-  { id: 'observe', key: '4', label: 'Observe', icon: 'nav-observe' },
+  { id: 'ship', key: '3', label: 'Ship', icon: 'nav-ship' },
+  { id: 'fleet', key: '4', label: 'Fleet', icon: 'nav-fleet' },
+  { id: 'observe', key: '5', label: 'Observe', icon: 'nav-observe' },
 ];
 
 const viewRoutes: Route[] = [
@@ -58,6 +59,11 @@ const viewRoutes: Route[] = [
     matcher: viewMatcher('plan'),
     title: 'Plan · Syre',
     loadComponent: () => import('./views/plan/plan-view.component').then((m) => m.PlanViewComponent),
+  },
+  {
+    matcher: viewMatcher('ship'),
+    title: 'Ship · Syre',
+    loadComponent: () => import('./features/ship/ship-view.component').then((m) => m.ShipViewComponent),
   },
   {
     matcher: viewMatcher('fleet'),
@@ -107,6 +113,11 @@ export const routes: Routes = [
         path: 'inbox/fleet',
         title: 'Fleet · Syre',
         loadComponent: () => import('./views/mobile/mobile-fleet.component').then((m) => m.MobileFleetComponent),
+      },
+      {
+        path: 'inbox/ship',
+        title: 'Ship · Syre',
+        loadComponent: () => import('./views/mobile/mobile-ship.component').then((m) => m.MobileShipComponent),
       },
       {
         path: 'inbox/:sid',

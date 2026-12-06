@@ -87,6 +87,15 @@ describe('sid-links', () => {
         expect(resolveSidRoute(`${prefix}7qk3m`, { phone: true })).toBe('/inbox');
       }
 
+      // Incidents and environments open outlined in Ship; releases open Ship.
+      expect(resolveSidRoute('nc7qk3m', { phone: false })).toBe('/ship/nc7qk3m');
+      expect(resolveSidRoute('NC7QK3M', { phone: false })).toBe('/ship/nc7qk3m');
+      expect(resolveSidRoute('en7qk3m', { phone: false })).toBe('/ship/en7qk3m');
+      expect(resolveSidRoute('rl7qk3m', { phone: false })).toBe('/ship');
+      for (const prefix of ['nc', 'en', 'rl'] as const) {
+        expect(resolveSidRoute(`${prefix}7qk3m`, { phone: true })).toBe('/inbox/ship');
+      }
+
       for (const prefix of ['q', 'rq', 'o', 'v', 'h', 'dv', 'pc', 'dr', 'pp'] as const) {
         expect(resolveSidRoute(`${prefix}7qk3m`, { phone: false })).toBe('/work');
         expect(resolveSidRoute(`${prefix}7qk3m`, { phone: true })).toBe('/inbox');
@@ -121,7 +130,7 @@ describe('sid-links', () => {
     it("leaves the app's own paths to their routes, even one shaped like an ID", () => {
       // `observe` parses as an override request (o + bserve): the view must still open.
       expect(parseSid('observe')).not.toBeNull();
-      for (const path of ['observe', 'Observe', 'work', 'plan', 'fleet', 'inbox', 'updates', 'settings']) {
+      for (const path of ['observe', 'Observe', 'work', 'plan', 'ship', 'fleet', 'inbox', 'updates', 'settings']) {
         expect(sidMatcher(segs(path))).toBeNull();
       }
     });
@@ -178,6 +187,9 @@ describe('sid-links', () => {
             { path: 'fleet', component: DummyComponent },
             { path: 'plan/:sid', component: DummyComponent },
             { path: 'plan', component: DummyComponent },
+            { path: 'ship/:sid', component: DummyComponent },
+            { path: 'ship', component: DummyComponent },
+            { path: 'inbox/ship', component: DummyComponent },
             { path: 'inbox/:sid', component: DummyComponent },
             { path: 'inbox', component: DummyComponent },
             { path: '**', redirectTo: 'work' },
@@ -204,6 +216,9 @@ describe('sid-links', () => {
 
       await router.navigateByUrl('/rvab12c');
       expect(router.url).toBe('/plan');
+
+      await router.navigateByUrl('/nc7qk3m');
+      expect(router.url).toBe('/ship/nc7qk3m');
     });
 
     it('redirects /<sid> to /inbox/<sid> for tasks and chats on phone width', async () => {
@@ -217,6 +232,9 @@ describe('sid-links', () => {
 
       await router.navigateByUrl('/mk4n8p');
       expect(router.url).toBe('/fleet/mk4n8p');
+
+      await router.navigateByUrl('/nc7qk3m');
+      expect(router.url).toBe('/inbox/ship');
     });
   });
 });

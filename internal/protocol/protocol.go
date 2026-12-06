@@ -906,6 +906,8 @@ type FleetUpdatePayload struct {
 	Deploy      any `json:"deploy,omitzero"`
 	Environment any `json:"environment,omitzero"`
 	Release     any `json:"release,omitzero"`
+	// Incident carries an incident (incident.Incident) when Kind is "incident".
+	Incident any `json:"incident,omitzero"`
 	// Person carries a login's display name when Kind is "person" (SYR-98VFV).
 	Person any `json:"person,omitzero"`
 	// Stall carries a session's stall state (protocol.SessionStall) when Kind is "stall";

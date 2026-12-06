@@ -69,8 +69,9 @@ import { DecisionItemComponent } from '../../features/decisions/decision-item.co
       <div class="grid grid-cols-2 gap-2 mt-5" role="group" aria-label="More">
         <button type="button" class="sy-btn sy-btn-soft h-[44px]" [attr.aria-expanded]="open() === 'working'" data-testid="mobile-working" (click)="toggle('working')">Working {{ work.counts().working }}</button>
         <button type="button" class="sy-btn sy-btn-soft h-[44px]" [attr.aria-expanded]="open() === 'review'" (click)="toggle('review')">Review {{ work.counts().review }}</button>
-        <button type="button" class="sy-btn sy-btn-soft h-[44px]" [attr.aria-expanded]="open() === 'actions'" (click)="toggle('actions')">Actions</button>
+        <a class="sy-btn sy-btn-soft h-[44px] no-underline" routerLink="/inbox/ship" data-testid="mobile-ship-link">Ship</a>
         <a class="sy-btn sy-btn-soft h-[44px] no-underline" routerLink="/inbox/fleet" data-testid="mobile-fleet-link">Fleet</a>
+        <button type="button" class="sy-btn sy-btn-soft h-[44px] col-span-2" [attr.aria-expanded]="open() === 'actions'" (click)="toggle('actions')">Actions</button>
       </div>
 
       @if (open() === 'working' || open() === 'review') {
