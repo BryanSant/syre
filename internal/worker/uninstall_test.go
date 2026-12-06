@@ -39,6 +39,8 @@ type sharedAccount struct {
 	// removedServices records their removal ("instance self=true").
 	winServices     []install.InstalledConfig
 	removedServices []string
+	// decommissioned are the deploy roots Decommission was asked to stop.
+	decommissioned []string
 }
 
 func newSharedAccount(t *testing.T) *sharedAccount {
@@ -87,6 +89,23 @@ func (a *sharedAccount) uninstaller(self bool) *Uninstaller {
 		},
 		Executable:   func() (string, error) { return a.in.ManagedBinPath(), nil },
 		OtherRunning: func(string) (bool, error) { return false, nil },
+		Decommission: func(_ context.Context, root string) ([]string, error) {
+			a.decommissioned = append(a.decommissioned, root)
+			return []string{"the deployed service syre-deploy-shop.prod.api.service (stopped and disabled)"}, nil
+		},
+	}
+}
+
+// deployed records a deploy of shop's api in env under the account's state, as the
+// applier does.
+func (a *sharedAccount) deployed(env string) {
+	a.t.Helper()
+	dir := filepath.Join(a.state, "deploys", "shop", env)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		a.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"units":["syre-deploy-shop.`+env+`.api.service"]}`), 0o600); err != nil {
+		a.t.Fatal(err)
 	}
 }
 
@@ -408,5 +427,45 @@ func TestRemoveIdentityWindowsService(t *testing.T) {
 	}
 	if a.removedServices[1] != "other self=true" || a.hooksRm != 1 {
 		t.Errorf("self removal: %v hooks=%d", a.removedServices, a.hooksRm)
+	}
+}
+
+// The services syred deployed go with the last identity on the account: stopped and
+// removed, and the report lists them. With --keep-deploys they keep running and the
+// report says they are unmanaged; while another identity remains they are kept for it.
+func TestRemoveIdentityStopsDeployedServices(t *testing.T) {
+	a := newSharedAccount(t)
+	host, box := a.identity("host"), a.identity("box")
+	a.service("", "host")
+	a.nohup("box", 4500)
+	a.deployed("prod")
+
+	rep, err := a.uninstaller(false).RemoveIdentity(context.Background(), box, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.decommissioned) != 0 || !strings.Contains(strings.Join(rep.Kept, "\n"), "the deployed services (syre-deploy-shop.prod.api.service): still managed by host") {
+		t.Fatalf("decommissioned %v, kept %q", a.decommissioned, rep.Kept)
+	}
+
+	keep := a.uninstaller(false)
+	keep.KeepDeploys = true
+	rep, err = keep.RemoveIdentity(context.Background(), host, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.decommissioned) != 0 || !strings.Contains(strings.Join(rep.Lines(), "\n"), "Kept the deployed services (--keep-deploys): syre-deploy-shop.prod.api.service keep running, managed by nothing") {
+		t.Fatalf("decommissioned %v, lines %q", a.decommissioned, rep.Lines())
+	}
+
+	solo := a.identity("solo")
+	a.service("", "solo")
+	rep, err = a.uninstaller(false).RemoveIdentity(context.Background(), solo, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.decommissioned) != 1 || a.decommissioned[0] != filepath.Join(a.state, "deploys") ||
+		!strings.Contains(strings.Join(rep.Lines(), "\n"), "Removed the deployed service syre-deploy-shop.prod.api.service (stopped and disabled)") {
+		t.Fatalf("decommissioned %v, lines %q", a.decommissioned, rep.Lines())
 	}
 }

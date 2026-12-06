@@ -13,7 +13,7 @@ func TestUnitFile(t *testing.T) {
 	e := envDir{dir: "/home/u/.syre/deploys/shop/prod", project: "shop", environment: "prod"}
 	sv := protocol.DeployService{Name: "api", Kind: protocol.ServiceBinary, Artifact: protocol.DeployArtifact{Name: "api-linux-amd64"},
 		Run: `{bin} serve --dsn "$DSN" --rate 50% --path 'a b' \x`, SecretSet: "api"}
-	text := unitFile(e, sv, "rl7")
+	text := unitFile(e, sv, "rl7", 100)
 	for _, want := range []string{
 		"Description=Syre deploy shop/prod: api\n",
 		"Slice=syre-deploys.slice\n",
@@ -33,7 +33,7 @@ func TestUnitFile(t *testing.T) {
 		t.Fatalf("a deployed service in the worker slice:\n%s", text)
 	}
 	sv.SecretSet = ""
-	if strings.Contains(unitFile(e, sv, "rl7"), "EnvironmentFile") {
+	if strings.Contains(unitFile(e, sv, "rl7", 0), "EnvironmentFile") {
 		t.Fatal("an EnvironmentFile for a service without secrets")
 	}
 	// A quote in the artifact's path is shell-quoted.

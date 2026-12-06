@@ -33,12 +33,20 @@ func binPath(e envDir, sv protocol.DeployService) string {
 	return filepath.Join(e.serviceDir(sv.Name), sv.Artifact.Name)
 }
 
+// DeployedOOMAdj is the oom_score_adj a deployed service asks for: when memory runs
+// out, the kernel kills agent sessions (+300, guard's worker setting) long before a
+// deployed service. A user manager cannot give a unit less than its own score (an
+// unprivileged process may not lower it; systemd ignores the refusal and the unit runs
+// at the manager's score: 0, or 100 on systemd 250 and later), so the applier writes the
+// lowest the manager can grant: its own score, at least DeployedOOMAdj.
+const DeployedOOMAdj = -100
+
 // unitFile is the text of a service's unit. ExecStart runs `run` through /bin/sh with
 // {bin} replaced by the artifact's path (shell-quoted), exec'd so the service is the
 // unit's main process; its secret set's values come from an EnvironmentFile only it
 // can read. Restart=on-failure brings a crashed service back; the health gate fails a
-// release whose service does not stay up.
-func unitFile(e envDir, sv protocol.DeployService, releaseSID string) string {
+// release whose service does not stay up. OOMScoreAdjust is oomAdj (oomScoreAdj).
+func unitFile(e envDir, sv protocol.DeployService, releaseSID string, oomAdj int) string {
 	cmd := "exec " + strings.ReplaceAll(sv.Run, spec.BinToken, shellQuote(binPath(e, sv)))
 	var b strings.Builder
 	b.WriteString("# Written by syred for a deploy (docs/design/factory.md, \"The applier\").\n")

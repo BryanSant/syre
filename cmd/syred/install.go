@@ -237,7 +237,14 @@ installed it, and empty syre directories) are removed only when no other syred
 identity remains on this account (hosts sharing a home directory, such as a container and
 its host, share them); pass --keep-hooks to keep the agent hooks regardless. The rest of
 ~/.claude/settings.json, ~/.syre/machine-id, and any files syred did not create are
-left untouched.`,
+left untouched.
+
+The services syred deployed on this account (Linux: systemd user units
+syre-deploy-*.service, with their releases under ~/.syre/deploys) go with the last
+identity: each is stopped, disabled and removed, and the output lists them. Nothing
+would apply, check or roll them back once syred is gone, so they are never left running
+silently: pass --keep-deploys to leave them running anyway (the output says they are
+unmanaged).`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			err := runUninstall(cmd.Context(), cmd.OutOrStdout(), o)
@@ -255,14 +262,15 @@ left untouched.`,
 	cmd.Flags().StringVar(&o.workerID, "worker", "", "Remove everything installed for this syred identity (worker id)")
 	cmd.Flags().StringVar(&o.hubID, "hub", "", "With --worker: also remove this hub's key grant for the identity")
 	cmd.Flags().BoolVar(&o.keepHooks, "keep-hooks", false, "Keep the agent hooks install-hooks added")
+	cmd.Flags().BoolVar(&o.keepDeploys, "keep-deploys", false, "Leave the services syred deployed here running (unmanaged) instead of stopping and removing them")
 	cmd.Flags().BoolVar(&o.service, "service", false, "Windows: remove the native service instead of the logon task (no elevation needed: install granted the account the right)")
 	cmd.Flags().BoolVar(&o.noElevate, "no-elevate", false, "Windows --service: never ask for approval (UAC) when the account may not remove the service; print what to do instead")
 	return cmd
 }
 
 type uninstallOptions struct {
-	name, workerID, hubID         string
-	keepHooks, service, noElevate bool
+	name, workerID, hubID                      string
+	keepHooks, keepDeploys, service, noElevate bool
 }
 
 // args is the uninstall command line for the elevated child.
@@ -279,6 +287,9 @@ func (o uninstallOptions) args() []string {
 	}
 	if o.keepHooks {
 		args = append(args, "--keep-hooks")
+	}
+	if o.keepDeploys {
+		args = append(args, "--keep-deploys")
 	}
 	if o.service {
 		args = append(args, "--service")
@@ -301,7 +312,7 @@ func runUninstall(ctx context.Context, out io.Writer, o uninstallOptions) error 
 		}
 		o.workerID = ""
 	}
-	u := &worker.Uninstaller{Installer: in, KeepHooks: o.keepHooks}
+	u := &worker.Uninstaller{Installer: in, KeepHooks: o.keepHooks, KeepDeploys: o.keepDeploys}
 	workerID := strings.TrimSpace(o.workerID)
 	if workerID == "" && !o.service {
 		workerID, _ = worker.LookupWorkerID(config.WorkerConfig{Name: o.name})
@@ -325,11 +336,11 @@ func runUninstall(ctx context.Context, out io.Writer, o uninstallOptions) error 
 					rep.Removed = append(rep.Removed, lp)
 				}
 			}
-			err = u.RemoveSharedIfLast(&rep)
+			err = u.RemoveSharedIfLast(ctx, &rep)
 		}
 	default:
 		rep.Found = true
-		err = u.RemoveSharedIfLast(&rep)
+		err = u.RemoveSharedIfLast(ctx, &rep)
 	}
 	for _, l := range rep.Lines() {
 		fmt.Fprintln(out, l)

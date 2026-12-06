@@ -78,6 +78,24 @@ type Applier struct {
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex // per environment directory
+	// oomAdj is what units ask for as OOMScoreAdjust, once known (oomScoreAdj).
+	oomAdj *int
+}
+
+// oomScoreAdj is the OOMScoreAdjust a deployed unit asks for: DeployedOOMAdj, or the
+// user manager's own score when that is higher (a unit cannot have less; managerOOMAdj
+// reads it). Asked once.
+func (a *Applier) oomScoreAdj(ctx context.Context) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.oomAdj == nil {
+		v := DeployedOOMAdj
+		if m, ok := managerOOMAdj(ctx, a.run); ok {
+			v = max(v, m)
+		}
+		a.oomAdj = &v
+	}
+	return *a.oomAdj
 }
 
 // NewApplier returns an applier.
@@ -672,7 +690,7 @@ func (a *Applier) activate(ctx context.Context, e envDir, st *State, rel string,
 	}
 	for _, sv := range man.Services {
 		u := UnitName(e.project, e.environment, sv.Name)
-		if err := atomicfile.Write(filepath.Join(a.unitDir, u), []byte(unitFile(e, sv, man.ReleaseSID)), 0o644); err != nil {
+		if err := atomicfile.Write(filepath.Join(a.unitDir, u), []byte(unitFile(e, sv, man.ReleaseSID, a.oomScoreAdj(ctx))), 0o644); err != nil {
 			return err
 		}
 	}

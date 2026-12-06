@@ -3,8 +3,13 @@
 package deploy
 
 import (
+	"context"
+	"fmt"
+	"os"
 	"os/user"
 	"path/filepath"
+	"strconv"
+	"strings"
 )
 
 // platformRefusal is why this machine cannot apply deploys ("" it can: Linux, with a
@@ -20,4 +25,23 @@ func defaultUnitDir() string {
 		return ""
 	}
 	return filepath.Join(u.HomeDir, ".config", "systemd", "user")
+}
+
+// managerOOMAdj reads the oom_score_adj of this user's systemd manager
+// (user@<uid>.service), which its units cannot go below; false when it cannot be read.
+func managerOOMAdj(ctx context.Context, run Runner) (int, bool) {
+	out, err := run.Run(ctx, "systemctl", "show", fmt.Sprintf("user@%d.service", os.Getuid()), "--property=MainPID", "--value")
+	if err != nil {
+		return 0, false
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || pid <= 0 {
+		return 0, false
+	}
+	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/oom_score_adj", pid))
+	if err != nil {
+		return 0, false
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	return v, err == nil
 }

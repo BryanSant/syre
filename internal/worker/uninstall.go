@@ -23,6 +23,7 @@ import (
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/transferkey"
 	"github.com/BryanSant/syre/internal/worker/chat"
+	wdeploy "github.com/BryanSant/syre/internal/worker/deploy"
 )
 
 // Removing a machine uninstalls syred from it (SYR-AV0YT, SYR-RVNBH). Both the hub
@@ -51,6 +52,11 @@ type Uninstaller struct {
 	Self bool
 	// KeepHooks keeps the agent hooks even when no other identity needs them.
 	KeepHooks bool
+	// KeepDeploys leaves the services syred deployed on this account running when the
+	// last identity goes (they are no longer managed by anything; the report says so).
+	// Without it they are stopped, disabled and removed with their releases
+	// (wdeploy.Decommission).
+	KeepDeploys bool
 	// LockWait bounds the wait for another removal on this account (default 30 s).
 	LockWait time.Duration
 
@@ -70,6 +76,9 @@ type Uninstaller struct {
 	// ScheduleDelete schedules deletion of a locked executable (and optional empty parent
 	// dir) after exit on Windows.
 	ScheduleDelete func(exePath, emptyDir string) error
+	// Decommission stops and removes the deployed services under root (default
+	// wdeploy.Decommission with this machine's user manager).
+	Decommission func(ctx context.Context, root string) ([]string, error)
 }
 
 // UninstallReport says what a removal did.
@@ -296,7 +305,7 @@ func (u *Uninstaller) RemoveIdentity(ctx context.Context, workerID, hubID string
 	u.removeEmptyStateSubdirs(&rep)
 
 	if (daemonFound || identityFileRemoved) && len(errs) == 0 {
-		u.removeSharedIfLast(&rep, workerID, releaseLock, &errs)
+		u.removeSharedIfLast(ctx, &rep, workerID, releaseLock, &errs)
 	}
 	return rep, errors.Join(errs...)
 }
@@ -353,9 +362,9 @@ func (u *Uninstaller) removeService(ctx context.Context, instance string) error 
 // RemoveSharedIfLast removes the agent hooks and shared files/directories unless another
 // identity on the account remains (`syred uninstall --name` or `--service`, which
 // removes one instance without a worker id).
-func (u *Uninstaller) RemoveSharedIfLast(rep *UninstallReport) error {
+func (u *Uninstaller) RemoveSharedIfLast(ctx context.Context, rep *UninstallReport) error {
 	var errs []error
-	u.removeSharedIfLast(rep, "", nil, &errs)
+	u.removeSharedIfLast(ctx, rep, "", nil, &errs)
 	return errors.Join(errs...)
 }
 
@@ -404,14 +413,21 @@ func (u *Uninstaller) otherIdentities(workerID string) ([]string, error) {
 	return slices.Compact(others), nil
 }
 
-func (u *Uninstaller) removeSharedIfLast(rep *UninstallReport, workerID string, releaseLock func(), errs *[]error) {
+func (u *Uninstaller) removeSharedIfLast(ctx context.Context, rep *UninstallReport, workerID string, releaseLock func(), errs *[]error) {
 	others, err := u.otherIdentities(workerID)
 	if err != nil {
 		*errs = append(*errs, err)
 		return
 	}
+	deploysRoot := ""
+	if dir := u.stateDir(); dir != "" {
+		deploysRoot = filepath.Join(dir, "deploys")
+	}
 	if len(others) > 0 {
 		otherList := strings.Join(others, ", ")
+		if units := wdeploy.Deployments(deploysRoot); len(units) > 0 {
+			rep.Kept = append(rep.Kept, fmt.Sprintf("the deployed services (%s): still managed by %s on this account", strings.Join(units, ", "), otherList))
+		}
 		if u.KeepHooks {
 			rep.Kept = append(rep.Kept, "the agent hooks (--keep-hooks)")
 		} else {
@@ -420,6 +436,10 @@ func (u *Uninstaller) removeSharedIfLast(rep *UninstallReport, workerID string, 
 		rep.Kept = append(rep.Kept, "shared files and syred binary: still used by "+otherList+" on this account")
 		return
 	}
+
+	// 0. What syred deployed here: no syred is left to apply, check or roll it back, so
+	// it stops unless the person asked to keep it running.
+	u.removeDeploys(ctx, rep, deploysRoot, errs)
 
 	// 1. Agent hooks.
 	if u.KeepHooks {
@@ -518,6 +538,32 @@ func (u *Uninstaller) removeSharedIfLast(rep *UninstallReport, workerID string, 
 			}
 			rep.Kept = append(rep.Kept, dir+": not empty (other files present)")
 		}
+	}
+}
+
+// removeDeploys stops and removes the services syred deployed under root, or with
+// KeepDeploys says plainly that they keep running unmanaged.
+func (u *Uninstaller) removeDeploys(ctx context.Context, rep *UninstallReport, root string, errs *[]error) {
+	if root == "" {
+		return
+	}
+	if u.KeepDeploys {
+		if units := wdeploy.Deployments(root); len(units) > 0 {
+			rep.Kept = append(rep.Kept, fmt.Sprintf("the deployed services (--keep-deploys): %s keep running, managed by nothing (no health gate, checks or rollback); their releases stay in %s",
+				strings.Join(units, ", "), root))
+		}
+		return
+	}
+	decommission := u.Decommission
+	if decommission == nil {
+		decommission = func(ctx context.Context, root string) ([]string, error) {
+			return wdeploy.Decommission(ctx, root, "", nil)
+		}
+	}
+	removed, err := decommission(ctx, root)
+	rep.Removed = append(rep.Removed, removed...)
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("stop the deployed services: %w", err))
 	}
 }
 
