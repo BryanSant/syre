@@ -1386,11 +1386,7 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 		if unmarshal(params, &n) == nil && len(n.Plan) > 0 {
 			plan := make([]protocol.AgentPlanItem, 0, len(n.Plan))
 			for _, p := range n.Plan {
-				st := p.Status
-				if st == "inProgress" {
-					st = "in_progress"
-				}
-				plan = append(plan, protocol.AgentPlanItem{Text: p.Step, Status: st})
+				plan = append(plan, protocol.AgentPlanItem{Text: p.Step, Status: PlanStatus(p.Status)})
 			}
 			s.emit(protocol.AgentChatEvent{Kind: protocol.EventPlan, TurnID: t.id, Plan: plan})
 		}

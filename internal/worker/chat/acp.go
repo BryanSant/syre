@@ -866,7 +866,7 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 	case "plan":
 		plan := make([]protocol.AgentPlanItem, 0, len(u.Entries))
 		for _, e := range u.Entries {
-			plan = append(plan, protocol.AgentPlanItem{Text: e.Content, Status: e.Status})
+			plan = append(plan, protocol.AgentPlanItem{Text: e.Content, Status: PlanStatus(e.Status)})
 		}
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan})
 	case "usage_update":

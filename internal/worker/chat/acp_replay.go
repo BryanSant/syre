@@ -91,7 +91,7 @@ func (r *ACPReplay) Update(raw jsontext.Value) ([]protocol.AgentChatEvent, strin
 		evs = append(evs, r.flushPrompt()...)
 		plan := make([]protocol.AgentPlanItem, 0, len(u.Entries))
 		for _, e := range u.Entries {
-			plan = append(plan, protocol.AgentPlanItem{Text: e.Content, Status: e.Status})
+			plan = append(plan, protocol.AgentPlanItem{Text: e.Content, Status: PlanStatus(e.Status)})
 		}
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan})
 	}

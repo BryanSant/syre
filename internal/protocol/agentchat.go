@@ -451,10 +451,19 @@ type AgentJob struct {
 	PID int `json:"pid,omitzero"`
 }
 
+// PlanItemStatus is where a plan entry is (AgentPlanItem.Status).
+type PlanItemStatus string
+
+const (
+	PlanPending    PlanItemStatus = "pending"
+	PlanInProgress PlanItemStatus = "in_progress"
+	PlanCompleted  PlanItemStatus = "completed"
+)
+
 // AgentPlanItem is one entry of the agent's plan / todo list.
 type AgentPlanItem struct {
-	Text   string `json:"text"`
-	Status string `json:"status,omitempty"` // pending, in_progress, completed
+	Text   string         `json:"text"`
+	Status PlanItemStatus `json:"status,omitempty"`
 }
 
 // ElicitationKind is what an elicitation asks of the user (AgentElicitation.Kind).

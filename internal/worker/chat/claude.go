@@ -2111,7 +2111,7 @@ func claudePlan(input jsontext.Value) []protocol.AgentPlanItem {
 	}
 	out := make([]protocol.AgentPlanItem, 0, len(in.Todos))
 	for _, t := range in.Todos {
-		out = append(out, protocol.AgentPlanItem{Text: t.Content, Status: t.Status})
+		out = append(out, protocol.AgentPlanItem{Text: t.Content, Status: PlanStatus(t.Status)})
 	}
 	return out
 }

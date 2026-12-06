@@ -11,25 +11,13 @@ import (
 // planItemMax bounds one plan item's text.
 const planItemMax = 300
 
-// planStatus maps an agent's own step status to the plan card's: pending, in_progress,
-// completed.
-func planStatus(s string) string {
-	switch strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(s, "-", "_"), " ", "_")) {
-	case "done", "complete", "completed", "finished", "success", "succeeded":
-		return "completed"
-	case "in_progress", "inprogress", "active", "running", "started":
-		return "in_progress"
-	}
-	return "pending"
-}
-
 // planItem is one plan card entry; ok is false for an empty text.
 func planItem(text, status string) (protocol.AgentPlanItem, bool) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return protocol.AgentPlanItem{}, false
 	}
-	return protocol.AgentPlanItem{Text: chat.Redact(chat.Truncate(text, planItemMax)), Status: planStatus(status)}, true
+	return protocol.AgentPlanItem{Text: chat.Redact(chat.Truncate(text, planItemMax)), Status: chat.PlanStatus(status)}, true
 }
 
 // agyPlan is the plan an update_steps call sets: steps[{status,title}] (nil when none).

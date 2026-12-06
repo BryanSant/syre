@@ -112,9 +112,12 @@ export interface AgentImage {
   too_large?: boolean;
 }
 
+/** Where a plan entry is (PlanItemStatus in Go). */
+export type PlanItemStatus = 'pending' | 'in_progress' | 'completed';
+
 export interface AgentPlanItem {
   text: string;
-  status?: 'pending' | 'in_progress' | 'completed' | (string & {});
+  status?: PlanItemStatus;
 }
 
 export type ElicitationKind = 'permission' | 'question';

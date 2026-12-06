@@ -22,7 +22,7 @@ func plansOf(evs []protocol.AgentChatEvent) [][]protocol.AgentPlanItem {
 func planText(p []protocol.AgentPlanItem) string {
 	var s []string
 	for _, i := range p {
-		s = append(s, i.Status+":"+i.Text)
+		s = append(s, string(i.Status)+":"+i.Text)
 	}
 	return strings.Join(s, "|")
 }
