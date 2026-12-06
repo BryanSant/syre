@@ -238,7 +238,7 @@ func TestControllerTokenBudgets(t *testing.T) {
 				}
 				_, dig := longFailure(run.SID, run.SHA)
 				raw, _ := json.Marshal(dig, protocol.JSONOptions)
-				th.h.finishPipelineRun(ctx, run.ID, protocol.PipelineFailed, "", "", string(raw), time.Now())
+				th.h.finishPipelineRun(ctx, store.PipelineRunEnd{ID: run.ID, State: protocol.PipelineFailed, DigestJSON: string(raw), At: time.Now()})
 				res, err := th.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindPipeline, Target: run.SID})
 				if err != nil {
 					t.Fatal(err)

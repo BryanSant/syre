@@ -46,6 +46,8 @@ const (
 	settingRetentionUsageDaily   = "retention_usage_daily_days"
 	settingRetentionMetrics      = "retention_metrics_minute_days"
 	settingRetentionMetricsHour  = "retention_metrics_hourly_days"
+	settingRetentionArtifactRuns = "retention_artifact_runs"
+	settingRetentionPipeline     = "retention_pipeline_days"
 )
 
 // AuditStorageCompact and AuditStorageRetention are the audit actions of Compact now and
@@ -55,7 +57,8 @@ const (
 	AuditStorageRetention = "storage.retention"
 )
 
-// RetentionDays is the retention policy in whole days (the settings and API form).
+// RetentionDays is the retention policy in whole days (the settings and API form), and
+// how many passed pipeline runs per repo keep their artifacts.
 type RetentionDays struct {
 	DetailDays       int `json:"detail_days"`
 	FleetDays        int `json:"fleet_days"`
@@ -65,6 +68,10 @@ type RetentionDays struct {
 	// Per-session and agent/other load history: minute rows, then hourly rows.
 	MetricsDays       int `json:"metrics_days"`
 	MetricsHourlyDays int `json:"metrics_hourly_days"`
+	// ArtifactRuns: each repo keeps the artifacts of its last this many passed pipeline
+	// runs; PipelineDays: other ended runs are deleted this long after they end.
+	ArtifactRuns int `json:"artifact_runs"`
+	PipelineDays int `json:"pipeline_days"`
 }
 
 func daysOf(d time.Duration) int { return int(d / (24 * time.Hour)) }
@@ -75,6 +82,7 @@ func (r RetentionDays) policy() store.RetentionPolicy {
 		Detail: d(r.DetailDays), Fleet: d(r.FleetDays), FleetSummary: d(r.FleetSummaryDays),
 		UsageRaw: d(r.UsageDays), UsageDaily: d(r.UsageDailyDays),
 		MetricsMinute: d(r.MetricsDays), MetricsHourly: d(r.MetricsHourlyDays),
+		ArtifactRuns: r.ArtifactRuns, PipelineRuns: d(r.PipelineDays),
 	}
 }
 
@@ -84,6 +92,7 @@ func defaultRetentionDays() RetentionDays {
 		DetailDays: daysOf(p.Detail), FleetDays: daysOf(p.Fleet), FleetSummaryDays: daysOf(p.FleetSummary),
 		UsageDays: daysOf(p.UsageRaw), UsageDailyDays: daysOf(p.UsageDaily),
 		MetricsDays: daysOf(p.MetricsMinute), MetricsHourlyDays: daysOf(p.MetricsHourly),
+		ArtifactRuns: p.ArtifactRuns, PipelineDays: daysOf(p.PipelineRuns),
 	}
 }
 
@@ -106,6 +115,8 @@ func (r *RetentionDays) fields() []struct {
 		{settingRetentionUsageDaily, &r.UsageDailyDays, b.UsageDaily},
 		{settingRetentionMetrics, &r.MetricsDays, b.MetricsMinute},
 		{settingRetentionMetricsHour, &r.MetricsHourlyDays, b.MetricsHourly},
+		{settingRetentionArtifactRuns, &r.ArtifactRuns, b.ArtifactRuns},
+		{settingRetentionPipeline, &r.PipelineDays, b.PipelineRuns},
 	}
 }
 
@@ -114,7 +125,11 @@ func (r *RetentionDays) fields() []struct {
 func (r RetentionDays) validate() error {
 	for _, f := range r.fields() {
 		if *f.v < f.bound.Min || *f.v > f.bound.Max {
-			return fmt.Errorf("%s must be between %d and %d days", f.key, f.bound.Min, f.bound.Max)
+			unit := "days"
+			if f.key == settingRetentionArtifactRuns {
+				unit = "runs"
+			}
+			return fmt.Errorf("%s must be between %d and %d %s", f.key, f.bound.Min, f.bound.Max, unit)
 		}
 	}
 	if r.FleetSummaryDays < r.FleetDays {
@@ -159,6 +174,7 @@ func (r RetentionDays) RetentionText() []string {
 		fmt.Sprintf("Token usage is kept per call for %d days, then as daily totals for %d days.", r.UsageDays, r.UsageDailyDays),
 		VitalsRetentionText,
 		fmt.Sprintf("Load per session and agent vs other load are kept per minute for %d days, then hourly for %d days.", r.MetricsDays, r.MetricsHourlyDays),
+		fmt.Sprintf("Each repo keeps the artifacts of its last %d passed pipeline runs, and any a live release uses; other pipeline runs are kept %d days after they end. Blobs no artifact uses are deleted.", r.ArtifactRuns, r.PipelineDays),
 		"The audit log keeps 90 days. Sessions marked Keep are never compacted.",
 	}
 }
@@ -180,6 +196,8 @@ type CompactionRun struct {
 	Batches    int              `json:"batches"`
 	Rows       int64            `json:"rows"`
 	FreedBytes int64            `json:"freed_bytes"`
+	// FreedBlobBytes is what deleting unused blobs freed (outside the database).
+	FreedBlobBytes int64 `json:"freed_blob_bytes"`
 	// LongestBatchMS is the longest single batch (one write transaction).
 	LongestBatchMS float64    `json:"longest_batch_ms"`
 	StartedAt      time.Time  `json:"started_at"`
@@ -196,6 +214,7 @@ type retentionState struct {
 	running bool
 	run     *CompactionRun // current or last pass
 	stats   *store.StorageStats
+	blobs   *BlobStoreStats
 }
 
 // retentionLoop runs a bounded pass shortly after start and then every retentionEvery.
@@ -219,6 +238,10 @@ func (h *Hub) retentionLoop(ctx context.Context) {
 }
 
 var errCompactionRunning = errors.New("a compaction pass is already running")
+
+// compactBlobs is the pass's last step before vacuum: deleting the blobs no artifact
+// (or BlobRefs provider) names any more (sweepBlobs).
+const compactBlobs = "blobs"
 
 // StartCompaction starts a full pass in the background (Compact now). It returns the
 // initial state, or errCompactionRunning.
@@ -294,6 +317,7 @@ func (h *Hub) runCompactionNotify(ctx context.Context, trigger string, full bool
 	}
 	h.retention.running = false
 	h.retention.stats = nil // re-measure on next view
+	h.retention.blobs = nil
 	out := *run
 	h.retention.mu.Unlock()
 	h.logger.Info("history retention pass", "trigger", trigger, "rows", out.Rows, "batches", out.Batches,
@@ -308,6 +332,13 @@ func (h *Hub) compactionPass(ctx context.Context, run *CompactionRun, full bool)
 		return err
 	}
 	policy := retentionFromSettings(kv).policy()
+	// Blobs a live release pins (F3) keep their artifacts; without the full list nothing
+	// pipeline-related is deleted this pass.
+	keep, refsErr := h.blobRefDigests(ctx)
+	if refsErr != nil {
+		h.logger.Warn("blob references unavailable; keeping every artifact and blob this pass", "err", refsErr)
+	}
+	policy.KeepDigests = keep
 	h.prunePlacementLog(ctx) // fixed window, apart from the configurable steps below
 	batch := h.RetentionBatch
 	if batch <= 0 {
@@ -321,6 +352,9 @@ func (h *Hub) compactionPass(ctx context.Context, run *CompactionRun, full bool)
 	budget := retentionTickBatches
 	complete := true
 	for _, step := range store.CompactSteps {
+		if step == store.CompactPipeline && refsErr != nil {
+			continue
+		}
 		update(func() {
 			run.Step = step
 			run.Steps = append(run.Steps, CompactionStep{Step: step})
@@ -353,6 +387,21 @@ func (h *Hub) compactionPass(ctx context.Context, run *CompactionRun, full bool)
 				return err
 			}
 		}
+	}
+	if refsErr == nil && (full || complete) {
+		update(func() {
+			run.Step = compactBlobs
+			run.Steps = append(run.Steps, CompactionStep{Step: compactBlobs})
+		})
+		n, freed, err := h.sweepBlobs(ctx, keep)
+		if err != nil {
+			return fmt.Errorf("%s: %w", compactBlobs, err)
+		}
+		update(func() {
+			s := &run.Steps[len(run.Steps)-1]
+			s.Rows, s.Items, s.Done = n, int(n), true
+			run.FreedBlobBytes += freed
+		})
 	}
 	update(func() { run.Step = "vacuum" })
 	for i := 0; full || i < retentionTickVacuumSteps; i++ {
@@ -409,4 +458,19 @@ func (h *Hub) StorageStats(ctx context.Context, fresh bool) (store.StorageStats,
 	h.retention.stats = &st
 	h.retention.mu.Unlock()
 	return st, nil
+}
+
+// BlobStats returns the (cached) blob store size.
+func (h *Hub) BlobStats(ctx context.Context, fresh bool) BlobStoreStats {
+	h.retention.mu.Lock()
+	cached := h.retention.blobs
+	h.retention.mu.Unlock()
+	if !fresh && cached != nil && time.Since(cached.MeasuredAt) < storageStatsTTL {
+		return *cached
+	}
+	st := h.measureBlobs(ctx)
+	h.retention.mu.Lock()
+	h.retention.blobs = &st
+	h.retention.mu.Unlock()
+	return st
 }

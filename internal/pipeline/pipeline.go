@@ -70,7 +70,10 @@ type Step struct {
 	// Requires is what the machine running the step must have, in the vocabulary of
 	// issue hints (os, arch, gpu, min_ram_gb, tools, machine).
 	Requires store.IssueHints `toml:"requires"`
-	// Artifacts are repo-relative paths the step produces.
+	// Artifacts are the files the step produces: repo-relative paths or glob patterns
+	// (path.Match syntax per path segment: *, ?, [a-z]). After a passing pipeline run at a
+	// commit each matched file is uploaded to the hub's blob store as an artifact named by
+	// its file name (ArtifactName); a path that matches no file fails the step.
 	Artifacts []string `toml:"artifacts"`
 }
 
@@ -176,6 +179,7 @@ func build(f file) (Pipeline, error) {
 		bad("the pipeline has no [[step]]")
 	}
 	index := make(map[string]int, len(f.Steps))
+	artifactNames := map[string]string{} // name -> the path that names it
 	for i := range f.Steps {
 		s := &f.Steps[i]
 		s.Name = strings.TrimSpace(s.Name)
@@ -209,7 +213,21 @@ func build(f file) (Pipeline, error) {
 		for _, a := range s.Artifacts {
 			if msg := repoPathProblem(a); msg != "" {
 				bad("%s: artifact %q %s", label, a, msg)
+				continue
 			}
+			if _, err := path.Match(slashPath(a), ""); err != nil {
+				bad("%s: artifact %q is not a valid glob pattern", label, a)
+				continue
+			}
+			if IsArtifactGlob(a) {
+				continue
+			}
+			name := ArtifactName(a)
+			if prev, dup := artifactNames[name]; dup {
+				bad("%s: artifacts %q and %q are both named %q; an artifact is named by its file name, which is unique in a pipeline", label, prev, a, name)
+				continue
+			}
+			artifactNames[name] = a
 		}
 	}
 	for i := range f.Steps {
@@ -285,6 +303,18 @@ func build(f file) (Pipeline, error) {
 	}
 	return Pipeline{Steps: steps, Images: f.Images}, nil
 }
+
+// IsArtifactGlob reports whether an artifact path is a glob pattern.
+func IsArtifactGlob(p string) bool { return strings.ContainsAny(p, "*?[") }
+
+// ArtifactName is the name of the artifact at repo path p: its file name. A deploy file
+// refers to an artifact by it (artifact = "api-linux-amd64" for dist/api-linux-amd64).
+func ArtifactName(p string) string { return path.Base(path.Clean(slashPath(p))) }
+
+// ArtifactPath is p as a clean, slash-separated repo path.
+func ArtifactPath(p string) string { return path.Clean(slashPath(p)) }
+
+func slashPath(p string) string { return strings.ReplaceAll(strings.TrimSpace(p), `\`, "/") }
 
 // repoPathProblem says why p is not a path inside the repo ("" when it is).
 func repoPathProblem(p string) string {

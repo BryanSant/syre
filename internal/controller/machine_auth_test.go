@@ -48,10 +48,19 @@ const machineAdminTok = "admin-tok"
 
 func newMachineAuthServer(t *testing.T) (*Server, *httptest.Server, *time.Time) {
 	t.Helper()
+	return newMachineAuthServerWith(t, nil)
+}
+
+// newMachineAuthServerWith is newMachineAuthServer with mutate applied to its config.
+func newMachineAuthServerWith(t *testing.T, mutate func(*config.ControllerConfig)) (*Server, *httptest.Server, *time.Time) {
+	t.Helper()
 	srv, ts := newSecurityTestServer(t, func(c *config.ControllerConfig) {
 		c.NoAuth = false
 		c.RecoveryKey = machineAdminTok
 		c.PublicURL = "https://hub.example.ts.net"
+		if mutate != nil {
+			mutate(c)
+		}
 	})
 	now := time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
 	srv.machines.now = func() time.Time { return now }

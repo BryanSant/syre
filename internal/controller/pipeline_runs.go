@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"net/http"
 
+	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
@@ -30,9 +32,11 @@ import (
 //   - syred reports each step (pipeline.step) and the outcome (pipeline.result); both are
 //     spooled. A machine that does not meet the requires it read from the commit refuses
 //     the run and the run is placed again by them.
+//   - A passed run's artifacts are already in the blob store when its result arrives
+//     (syred uploads them first, hub_blob.go); they are recorded with the run's end.
 //   - A failed run on the default branch is a pulse trigger. Later phases hook a run's
-//     end in onPipelineRunFinished (F2 uploads a passing run's artifacts; F3 builds a
-//     release when every bound repo's latest default-branch run passed).
+//     end in onPipelineRunFinished (F3 builds a release when every bound repo's latest
+//     default-branch run passed).
 
 // maxPipelineRefusals is how many machines may refuse a run for its requires before it
 // ends in error instead of being placed again.
@@ -358,33 +362,71 @@ func (h *Hub) onPipelineResult(ctx context.Context, wc *workerConn, env protocol
 	if at.IsZero() {
 		at = time.Now()
 	}
-	h.finishPipelineRun(ctx, run.ID, p.State, p.SHA, p.Error, digestJSON, at.UTC())
+	end := store.PipelineRunEnd{ID: run.ID, State: p.State, SHA: p.SHA, Error: p.Error, DigestJSON: digestJSON, At: at.UTC()}
+	if p.State == protocol.PipelinePassed && len(p.Artifacts) > 0 {
+		arts, err := h.runArtifacts(ctx, p.Artifacts)
+		if err != nil {
+			end.State, end.Error = protocol.PipelineError, err.Error()+"; run the pipeline again"
+		} else {
+			end.Artifacts = arts
+		}
+	}
+	h.finishPipelineRun(ctx, end)
 }
 
-// finishPipelineRun ends a run (once) and runs what follows a run's end.
-func (h *Hub) finishPipelineRun(ctx context.Context, runID, state, sha, errText, digestJSON string, at time.Time) {
-	ended, err := h.store.FinishPipelineRun(ctx, runID, state, sha, errText, digestJSON, at)
+// runArtifacts checks a passed result's artifacts (each named once, its blob in the
+// store) and converts them for the store.
+func (h *Hub) runArtifacts(ctx context.Context, in []protocol.PipelineArtifact) ([]store.Artifact, error) {
+	st := h.BlobStore()
+	if st == nil {
+		return nil, errors.New("the run has artifacts but this hub has no blob store")
+	}
+	seen := map[string]bool{}
+	out := make([]store.Artifact, 0, len(in))
+	for _, a := range in {
+		name := strings.TrimSpace(a.Name)
+		if name == "" || strings.ContainsAny(name, "/\\") || seen[name] {
+			return nil, fmt.Errorf("artifact name %q is empty, a path or used twice", a.Name)
+		}
+		seen[name] = true
+		dg, err := blob.ParseDigest(a.Digest)
+		if err != nil {
+			return nil, fmt.Errorf("artifact %s: %w", name, err)
+		}
+		info, err := st.Stat(ctx, dg)
+		if err != nil {
+			return nil, fmt.Errorf("artifact %s (%s) is not in the hub's blob store", name, dg)
+		}
+		out = append(out, store.Artifact{Step: a.Step, Name: name, Path: a.Path, Digest: string(dg), Size: info.Size})
+	}
+	return out, nil
+}
+
+// finishPipelineRun ends a run (once), with its artifacts, and runs what follows a
+// run's end.
+func (h *Hub) finishPipelineRun(ctx context.Context, end store.PipelineRunEnd) {
+	ended, err := h.store.FinishPipelineRun(ctx, end)
 	if err != nil {
-		h.logger.Warn("finish pipeline run failed", "run_id", runID, "err", err)
+		h.logger.Warn("finish pipeline run failed", "run_id", end.ID, "err", err)
 		return
 	}
 	if !ended {
 		return
 	}
-	run, err := h.store.GetPipelineRun(ctx, runID)
+	run, err := h.store.GetPipelineRun(ctx, end.ID)
 	if err != nil {
 		return
 	}
-	h.logger.Info("pipeline run ended", "run", run.SID, "state", run.State, "sha", run.SHA, "err", run.Error)
+	h.logger.Info("pipeline run ended", "run", run.SID, "state", run.State, "sha", run.SHA, "artifacts", len(end.Artifacts), "err", run.Error)
 	h.broadcastPipelineRun(ctx, run)
 	h.onPipelineRunFinished(ctx, run)
 	h.kickScheduler()
 }
 
-// onPipelineRunFinished runs once when a run ends: a failed run on the repo's default
-// branch is a pulse trigger. This is where later phases hook a run's end (F2: upload a
-// passing run's artifacts; F3: build a release when every bound repo's latest
-// default-branch run passed).
+// onPipelineRunFinished runs once when a run ends (a passed run's artifacts are
+// recorded by then): a failed run on the repo's default branch is a pulse trigger. This
+// is where later phases hook a run's end (F3: build a release when every bound repo's
+// latest default-branch run passed; an artifact is found with store.FindArtifact).
 func (h *Hub) onPipelineRunFinished(ctx context.Context, run store.PipelineRun) {
 	if run.State != protocol.PipelineFailed {
 		return
@@ -448,12 +490,13 @@ func (h *Hub) CancelPipelineRun(ctx context.Context, runID string) (store.Pipeli
 	}
 	switch run.State {
 	case protocol.PipelineQueued:
-		h.finishPipelineRun(ctx, run.ID, protocol.PipelineCanceled, "", "", "", time.Now().UTC())
+		h.finishPipelineRun(ctx, store.PipelineRunEnd{ID: run.ID, State: protocol.PipelineCanceled, At: time.Now().UTC()})
 	case protocol.PipelineRunning:
 		if wc := h.workerConnFor(run.WorkerID); wc != nil && h.sendWorkerJSON(wc, protocol.MsgPipelineCancel, protocol.PipelineCancel{RunID: run.ID}) {
 			return run, nil
 		}
-		h.finishPipelineRun(ctx, run.ID, protocol.PipelineCanceled, "", "the machine was offline when the run was canceled", "", time.Now().UTC())
+		h.finishPipelineRun(ctx, store.PipelineRunEnd{ID: run.ID, State: protocol.PipelineCanceled,
+			Error: "the machine was offline when the run was canceled", At: time.Now().UTC()})
 	default:
 		return run, fmt.Errorf("%w: run %s already ended (%s)", store.ErrInvalidWork, run.SID, run.State)
 	}
@@ -471,7 +514,8 @@ func (h *Hub) failLostPipelineRuns(ctx context.Context, wc *workerConn) {
 		if wc.isPipelineActive(r.ID) {
 			continue
 		}
-		h.finishPipelineRun(ctx, r.ID, protocol.PipelineError, "", "the machine lost the run (syred restarted); it says nothing about the code", "", time.Now().UTC())
+		h.finishPipelineRun(ctx, store.PipelineRunEnd{ID: r.ID, State: protocol.PipelineError,
+			Error: "the machine lost the run (syred restarted); it says nothing about the code", At: time.Now().UTC()})
 	}
 }
 
@@ -519,6 +563,9 @@ type PipelineRunView struct {
 	Repo       string `json:"repo"`
 	Machine    string `json:"machine,omitempty"`
 	DigestText string `json:"digest_text,omitempty"`
+	// Artifacts are a passed run's artifacts, by name (GET /api/blobs/{digest} serves
+	// each).
+	Artifacts []store.Artifact `json:"artifacts,omitempty"`
 }
 
 // pipelineRunView decorates run; tails drops the steps' output tails (the step tail
@@ -536,6 +583,12 @@ func (h *Hub) pipelineRunView(ctx context.Context, run store.PipelineRun, tails 
 	}
 	if d := pipelineDigest(run); d != nil && run.State == protocol.PipelineFailed {
 		v.DigestText = d.Text()
+	}
+	if run.State == protocol.PipelinePassed {
+		if arts, err := h.store.ListArtifacts(ctx, store.ArtifactFilter{RunID: run.ID}); err == nil {
+			slices.SortFunc(arts, func(a, b store.Artifact) int { return strings.Compare(a.Name, b.Name) })
+			v.Artifacts = arts
+		}
 	}
 	if !tails && len(run.Steps) > 0 {
 		v.Steps = slices.Clone(run.Steps)
@@ -692,6 +745,9 @@ func (h *Hub) pipelineRunText(ctx context.Context, run store.PipelineRun) string
 		}
 		b.WriteString("\nsteps: " + strings.Join(parts, "; "))
 	}
+	if len(v.Artifacts) > 0 {
+		b.WriteString("\nartifacts: " + artifactsLine(v.Artifacts))
+	}
 	if run.Error != "" {
 		b.WriteString("\nerror: " + oneLine(run.Error, 300))
 	}
@@ -699,4 +755,25 @@ func (h *Hub) pipelineRunText(ctx context.Context, run store.PipelineRun) string
 		b.WriteString("\ndigest:\n" + v.DigestText)
 	}
 	return b.String()
+}
+
+// maxInspectArtifacts bounds the artifacts a run's inspect text names.
+const maxInspectArtifacts = 8
+
+// artifactsLine names a run's artifacts for inspect: "api-linux-amd64 12.3 MiB
+// sha256:1a2b3c4d5e6f (build); …", at most maxInspectArtifacts and how many more.
+func artifactsLine(arts []store.Artifact) string {
+	parts := make([]string, 0, min(len(arts), maxInspectArtifacts)+1)
+	for i, a := range arts {
+		if i == maxInspectArtifacts {
+			parts = append(parts, fmt.Sprintf("+%d more", len(arts)-i))
+			break
+		}
+		dg := a.Digest
+		if len(dg) > len("sha256:")+12 {
+			dg = dg[:len("sha256:")+12]
+		}
+		parts = append(parts, fmt.Sprintf("%s %s %s (%s)", a.Name, humanBytes(a.Size), dg, a.Step))
+	}
+	return strings.Join(parts, "; ")
 }

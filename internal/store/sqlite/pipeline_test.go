@@ -114,16 +114,16 @@ func TestPipelineRunLifecycle(t *testing.T) {
 	}
 
 	// Finish: only once, and only from queued or running.
-	if _, err := st.FinishPipelineRun(ctx, run.ID, protocol.PipelineRunning, "", "", "", fin); err == nil {
+	if _, err := st.FinishPipelineRun(ctx, store.PipelineRunEnd{ID: run.ID, State: protocol.PipelineRunning, At: fin}); err == nil {
 		t.Fatal("finished in a non-final state")
 	}
 	if ok, _ := st.ClaimPipelineRun(ctx, run.ID, "w3", at); !ok {
 		t.Fatal("requeued run not claimable")
 	}
-	if ok, err := st.FinishPipelineRun(ctx, run.ID, protocol.PipelineFailed, "", "", `{"status":"failed"}`, fin); err != nil || !ok {
+	if ok, err := st.FinishPipelineRun(ctx, store.PipelineRunEnd{ID: run.ID, State: protocol.PipelineFailed, DigestJSON: `{"status":"failed"}`, At: fin}); err != nil || !ok {
 		t.Fatalf("finish: %v %v", ok, err)
 	}
-	if ok, _ := st.FinishPipelineRun(ctx, run.ID, protocol.PipelinePassed, "", "", "", fin); ok {
+	if ok, _ := st.FinishPipelineRun(ctx, store.PipelineRunEnd{ID: run.ID, State: protocol.PipelinePassed, At: fin}); ok {
 		t.Fatal("a finished run was finished again")
 	}
 	got, _ = st.GetPipelineRun(ctx, run.ID)
@@ -189,4 +189,151 @@ func TestPipelineRunListFiltersAndSHA(t *testing.T) {
 	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pipeline_steps`).Scan(&steps); err != nil || steps != 0 {
 		t.Fatalf("steps outlived their run: %d %v", steps, err)
 	}
+}
+
+// passedRun makes a run of repo at sha that passed at the given time with artifacts.
+func passedRun(t *testing.T, st *SQLiteStore, proj store.Project, repo store.Repo, sha string, at time.Time, arts ...store.Artifact) store.PipelineRun {
+	t.Helper()
+	ctx := context.Background()
+	r, err := st.CreatePipelineRun(ctx, store.PipelineRun{ProjectID: proj.ID, RepoID: repo.ID, Ref: "main", SHA: sha, CreatedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.ClaimPipelineRun(ctx, r.ID, "w1", at); !ok || err != nil {
+		t.Fatalf("claim %v %v", ok, err)
+	}
+	if ok, err := st.FinishPipelineRun(ctx, store.PipelineRunEnd{ID: r.ID, State: protocol.PipelinePassed, At: at.Add(time.Minute), Artifacts: arts}); !ok || err != nil {
+		t.Fatalf("finish %v %v", ok, err)
+	}
+	got, _ := st.GetPipelineRun(ctx, r.ID)
+	return got
+}
+
+func digestOf(c byte) string {
+	b := make([]byte, 64)
+	for i := range b {
+		b[i] = c
+	}
+	return "sha256:" + string(b)
+}
+
+// A passed run's artifacts are recorded with its end, found by (repo, commit, name), and
+// go with their run; only a passed run has artifacts.
+func TestArtifactsRecordedWithTheRunsEnd(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	proj, repo := pipelineTestRepo(t, st)
+	at := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	api := store.Artifact{Step: "build", Name: "api-linux-amd64", Path: "dist/api-linux-amd64", Digest: digestOf('a'), Size: 4096}
+	docs := store.Artifact{Step: "docs", Name: "api.pdf", Path: "docs/api.pdf", Digest: digestOf('d'), Size: 10}
+	first := passedRun(t, st, proj, repo, "1111", at, api, docs)
+	rebuilt := api
+	rebuilt.Digest = digestOf('b')
+	again := passedRun(t, st, proj, repo, "1111", at.Add(time.Hour), rebuilt)
+
+	arts, err := st.ListArtifacts(ctx, store.ArtifactFilter{RunID: first.ID})
+	if err != nil || len(arts) != 2 || arts[0].Name != "api-linux-amd64" || arts[1].Name != "api.pdf" {
+		t.Fatalf("run's artifacts %+v %v", arts, err)
+	}
+	a := arts[0]
+	if a.RunID != first.ID || a.ProjectID != proj.ID || a.RepoID != repo.ID || a.SHA != "1111" || a.Step != "build" ||
+		a.Path != "dist/api-linux-amd64" || a.Size != 4096 || a.ID == "" || a.CreatedAt.IsZero() {
+		t.Fatalf("artifact %+v", a)
+	}
+	// The newest run at the commit wins.
+	if got, err := st.FindArtifact(ctx, repo.ID, "1111", "api-linux-amd64"); err != nil || got.RunID != again.ID || got.Digest != digestOf('b') {
+		t.Fatalf("FindArtifact = %+v %v", got, err)
+	}
+	if got, err := st.FindArtifact(ctx, repo.ID, "1111", "api.pdf"); err != nil || got.RunID != first.ID {
+		t.Fatalf("FindArtifact docs = %+v %v", got, err)
+	}
+	if _, err := st.FindArtifact(ctx, repo.ID, "2222", "api-linux-amd64"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("FindArtifact at another commit = %v", err)
+	}
+	if digests, _ := st.ArtifactDigests(ctx); len(digests) != 3 {
+		t.Fatalf("digests %v", digests)
+	}
+	if byDigest, _ := st.ListArtifacts(ctx, store.ArtifactFilter{Digest: digestOf('d')}); len(byDigest) != 1 {
+		t.Fatalf("by digest %+v", byDigest)
+	}
+
+	// A failed run cannot carry artifacts, and an ended run records none.
+	r, _ := st.CreatePipelineRun(ctx, store.PipelineRun{ProjectID: proj.ID, RepoID: repo.ID, SHA: "3333"})
+	if _, err := st.FinishPipelineRun(ctx, store.PipelineRunEnd{ID: r.ID, State: protocol.PipelineFailed, At: at, Artifacts: []store.Artifact{api}}); err == nil {
+		t.Fatal("a failed run recorded artifacts")
+	}
+	if ok, _ := st.FinishPipelineRun(ctx, store.PipelineRunEnd{ID: first.ID, State: protocol.PipelinePassed, At: at, Artifacts: []store.Artifact{docs}}); ok {
+		t.Fatal("an ended run was finished again")
+	}
+	if n, _ := st.ListArtifacts(ctx, store.ArtifactFilter{RunID: first.ID}); len(n) != 2 {
+		t.Fatalf("a refused finish added artifacts: %+v", n)
+	}
+
+	if err := st.DeleteRepo(ctx, repo.ID); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := st.ListArtifacts(ctx, store.ArtifactFilter{}); len(left) != 0 {
+		t.Fatalf("artifacts outlived their repo: %+v", left)
+	}
+}
+
+// Retention keeps each repo's last N passed runs with their artifacts, and artifacts a
+// live release references; it drops the other artifacts, then old ended runs. Running
+// runs are never touched.
+func TestCompactPipeline(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	proj, repo := pipelineTestRepo(t, st)
+	now := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	old := now.Add(-200 * 24 * time.Hour)
+	var passed []store.PipelineRun
+	for i := range 4 {
+		c := byte('a' + i)
+		passed = append(passed, passedRun(t, st, proj, repo, string(c), old.Add(time.Duration(i)*time.Hour),
+			store.Artifact{Step: "build", Name: "api", Path: "dist/api", Digest: digestOf(c), Size: 1}))
+	}
+	failed, _ := st.CreatePipelineRun(ctx, store.PipelineRun{ProjectID: proj.ID, RepoID: repo.ID, SHA: "f", CreatedAt: old})
+	_, _ = st.FinishPipelineRun(ctx, store.PipelineRunEnd{ID: failed.ID, State: protocol.PipelineFailed, At: old})
+	recentFail, _ := st.CreatePipelineRun(ctx, store.PipelineRun{ProjectID: proj.ID, RepoID: repo.ID, SHA: "g", CreatedAt: now})
+	_, _ = st.FinishPipelineRun(ctx, store.PipelineRunEnd{ID: recentFail.ID, State: protocol.PipelineFailed, At: now})
+	running, _ := st.CreatePipelineRun(ctx, store.PipelineRun{ProjectID: proj.ID, RepoID: repo.ID, SHA: "h", CreatedAt: old})
+	_, _ = st.ClaimPipelineRun(ctx, running.ID, "w1", old)
+
+	p := store.DefaultRetention
+	p.ArtifactRuns = 2
+	p.KeepDigests = []string{digestOf('a')} // a live release pins the oldest build
+	total := int64(0)
+	for range 10 {
+		res, err := st.CompactHistory(ctx, store.CompactPipeline, now, p, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += res.Rows
+		if res.Done {
+			break
+		}
+	}
+	// Dropped: run b's artifact (not among the last two passed, not pinned), then runs b
+	// (no artifacts left) and the old failed run.
+	if total != 3 {
+		t.Fatalf("rows dropped = %d", total)
+	}
+	left := map[string]bool{}
+	runs, _ := st.ListPipelineRuns(ctx, store.PipelineRunFilter{})
+	for _, r := range runs {
+		left[r.SHA] = true
+	}
+	for sha, want := range map[string]bool{"a": true, "b": false, "c": true, "d": true, "f": false, "g": true, "h": true} {
+		if left[sha] != want {
+			t.Errorf("run at %s kept = %v, want %v", sha, left[sha], want)
+		}
+	}
+	digests, _ := st.ArtifactDigests(ctx)
+	if len(digests) != 3 {
+		t.Fatalf("artifact digests left %v", digests)
+	}
+	if res, _ := st.CompactHistory(ctx, store.CompactPipeline, now, p, 500); res.Rows != 0 || !res.Done {
+		t.Fatalf("a second pass dropped %+v", res)
+	}
+	_ = passed
 }

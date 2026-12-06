@@ -168,6 +168,8 @@ func TestParseRefuses(t *testing.T) {
 		{"artifact escapes after clean", "[[step]]\nname = \"a\"\nrun = \"x\"\nartifacts = [\"dist/../../x\"]\n", "leaves the repo"},
 		{"artifact absolute", "[[step]]\nname = \"a\"\nrun = \"x\"\nartifacts = [\"/etc/passwd\"]\n", "is absolute"},
 		{"artifact drive", "[[step]]\nname = \"a\"\nrun = \"x\"\nartifacts = [\"C:\\\\x\"]\n", "is absolute"},
+		{"artifact bad glob", "[[step]]\nname = \"a\"\nrun = \"x\"\nartifacts = [\"dist/[a-\"]\n", "not a valid glob pattern"},
+		{"artifact names clash", "[[step]]\nname = \"a\"\nrun = \"x\"\nartifacts = [\"dist/api\"]\n[[step]]\nname = \"b\"\nrun = \"y\"\nartifacts = [\"other/api\"]\n", `artifacts "dist/api" and "other/api" are both named "api"`},
 		{"agent requirement", "[[step]]\nname = \"a\"\nrun = \"x\"\nrequires = { agent = \"claude\" }\n", "not an agent"},
 		{"image without containerfile", "[[image]]\nname = \"api\"\n", `image "api" has no containerfile`},
 		{"image escapes", "[[image]]\nname = \"api\"\ncontainerfile = \"../Containerfile\"\n", "leaves the repo"},
@@ -199,5 +201,31 @@ func TestParseRefusesOversize(t *testing.T) {
 	big := "[[step]]\nname = \"a\"\nrun = \"" + strings.Repeat("x", MaxSize) + "\"\n"
 	if _, err := Parse([]byte(big)); err == nil || !strings.Contains(err.Error(), "at most") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+// An artifact is named by its file name; globs are accepted and named per matched file.
+func TestArtifactNames(t *testing.T) {
+	p, err := Parse([]byte("[[step]]\nname = \"build\"\nrun = \"make\"\nartifacts = [\"dist/api-linux-amd64\", \"dist/*.tar.gz\", \"./docs//api.pdf\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Steps[0].Artifacts; len(got) != 3 {
+		t.Fatalf("artifacts %v", got)
+	}
+	for _, tc := range []struct{ path, name, clean string }{
+		{"dist/api-linux-amd64", "api-linux-amd64", "dist/api-linux-amd64"},
+		{"./docs//api.pdf", "api.pdf", "docs/api.pdf"},
+		{`bin\syre.exe`, "syre.exe", "bin/syre.exe"},
+	} {
+		if n := ArtifactName(tc.path); n != tc.name {
+			t.Errorf("ArtifactName(%q) = %q, want %q", tc.path, n, tc.name)
+		}
+		if c := ArtifactPath(tc.path); c != tc.clean {
+			t.Errorf("ArtifactPath(%q) = %q, want %q", tc.path, c, tc.clean)
+		}
+	}
+	if !IsArtifactGlob("dist/*.tar.gz") || !IsArtifactGlob("dist/api-[ab]") || IsArtifactGlob("dist/api") {
+		t.Fatal("IsArtifactGlob")
 	}
 }

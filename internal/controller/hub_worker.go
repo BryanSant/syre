@@ -360,6 +360,10 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 				h.onTransferChunk(connCtx, wc, data)
 				continue
 			}
+			if protocol.IsBlobChunk(data) {
+				h.onBlobChunk(connCtx, wc, data)
+				continue
+			}
 			h.handleWorkerBinary(data)
 		case websocket.MessageText:
 			env, decErr := protocol.DecodeEnvelope(data)
@@ -375,6 +379,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 
 	// Disconnect cleanup: remove active conn, keep DB status until reaper marks offline
 	// OR if no active tasks, mark offline promptly while preserving restart re-adoption window.
+	h.abortBlobUploads(wc)
 	h.checkWake(time.Now())
 	h.mu.Lock()
 	current := h.workers[wModel.ID] == wc
@@ -476,6 +481,9 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		return
 	}
 	if h.handleTransferRelay(ctx, wc, env) {
+		return
+	}
+	if h.handleBlobMessage(ctx, wc, env) {
 		return
 	}
 	switch env.Type {

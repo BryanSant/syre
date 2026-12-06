@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/firewall"
 	"github.com/BryanSant/syre/internal/ids"
@@ -201,6 +202,14 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 			logger.Warn("signals.db unavailable; falling back to in-memory signal store", "path", sigPath, "err", err)
 		}
 	}
+	// The blob store (pipeline artifacts) lives in [blobs] dir, else next to the database.
+	if dir := blobsDir(cfg); dir != "" {
+		bs, err := blob.NewDisk(dir, cfg.Blobs.MaxBytes())
+		if err != nil {
+			return nil, fmt.Errorf("open the blob store: %w", err)
+		}
+		hub.SetBlobStore(bs, cfg.Blobs.MaxBytes())
+	}
 	s.registerRoutes()
 	s.handler = s.guard(s.mux)
 	return s, nil
@@ -314,6 +323,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("PATCH /api/projects/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleUpdateProjectRepo)))
 	s.mux.Handle("DELETE /api/projects/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleDeleteProjectRepo)))
 	s.registerPipelineRoutes()
+	s.registerBlobRoutes()
 	s.mux.Handle("GET /api/issues", s.requireBrowserAuth(s.handleListIssues))
 	s.mux.Handle("POST /api/issues", s.requireBrowserAuth(s.handleCreateIssue))
 	s.mux.Handle("GET /api/issues/{id}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleGetIssue)))

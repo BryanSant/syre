@@ -215,6 +215,8 @@ type Hub struct {
 	// xfer holds transfer execution state: relay routes and the reachability cache
 	// (transfer_exec.go).
 	xfer hubTransfers
+	// blobs is the blob store and its uploads over machine links (hub_blob.go).
+	blobs hubBlobs
 
 	schedMu sync.Mutex
 	// reviewMu serializes review read-modify-writes (reviews.go).

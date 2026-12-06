@@ -1018,6 +1018,29 @@ CREATE TABLE pipeline_steps (
     PRIMARY KEY (run_id, idx)
 ) WITHOUT ROWID;
 
+-- Artifacts (docs/design/factory.md, "Blobs and artifacts"): the files a passed pipeline
+-- run's steps declared, each a blob in the hub's blob store named by digest
+-- ("sha256:<hex>"). name is the file's base name, unique within a run (a deploy file
+-- names an artifact by it); path its repo path; step the step that declared it.
+-- Recorded with the run's end; retention keeps each repo's last passed runs' artifacts
+-- and those a live release references.
+CREATE TABLE artifacts (
+    id         TEXT PRIMARY KEY,
+    run_id     TEXT NOT NULL REFERENCES pipeline_runs(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    repo_id    TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+    sha        TEXT NOT NULL,
+    step       TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    path       TEXT NOT NULL,
+    digest     TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (run_id, name)
+);
+CREATE INDEX idx_artifacts_repo_sha ON artifacts(repo_id, sha, name);
+CREATE INDEX idx_artifacts_digest ON artifacts(digest);
+
 -- The Default project (ids.DefaultProjectID, sid ids.DefaultProjectSID) is seeded by
 -- EnsureDefaultProject.
 

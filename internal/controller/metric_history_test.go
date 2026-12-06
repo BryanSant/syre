@@ -97,7 +97,7 @@ func TestRetentionPutRequiresFullBody(t *testing.T) {
 	}
 	code, raw := cs.api(t, http.MethodPut, "/api/storage/retention", map[string]any{
 		"detail_days": 30, "fleet_days": 90, "fleet_summary_days": 365, "usage_days": 30, "usage_daily_days": 365,
-		"metrics_days": 3, "metrics_hourly_days": 45,
+		"metrics_days": 3, "metrics_hourly_days": 45, "artifact_runs": 10, "pipeline_days": 90,
 	})
 	if code != http.StatusOK {
 		t.Fatalf("put: %d %s", code, raw)
@@ -108,7 +108,7 @@ func TestRetentionPutRequiresFullBody(t *testing.T) {
 	}
 	code, _ = cs.api(t, http.MethodPut, "/api/storage/retention", map[string]any{
 		"detail_days": 30, "fleet_days": 90, "fleet_summary_days": 365, "usage_days": 30, "usage_daily_days": 365,
-		"metrics_days": 2, "metrics_hourly_days": 3,
+		"metrics_days": 2, "metrics_hourly_days": 3, "artifact_runs": 10, "pipeline_days": 90,
 	})
 	if code != http.StatusBadRequest {
 		t.Fatalf("hourly history under a week accepted: %d", code)

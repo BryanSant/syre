@@ -631,6 +631,7 @@ type Store interface {
 	RetentionStore
 	SpoolStore
 	PipelineStore
+	ArtifactStore
 
 	// NewSID mints a unique short ID (sid) of the given kind (see internal/ids). Create*
 	// methods mint one themselves when the record's SID is empty; callers that need the sid

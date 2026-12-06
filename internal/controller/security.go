@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
@@ -125,11 +126,19 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		}
 
 		limit := int64(maxJSONBodyBytes)
+		// A blob upload is raw bytes up to the blob store's limit, from a machine
+		// credential (a bearer, never a browser session: no cross-site risk).
+		isBlob := isAPI && strings.HasPrefix(r.URL.Path, "/api/blobs/")
 		switch {
 		case isMCP:
 			limit = maxMCPBodyBytes
 		case r.URL.Path == "/api/attachments":
 			limit = maxAttachmentBodyBytes
+		case isBlob:
+			limit = s.hub.blobMax()
+			if limit <= 0 {
+				limit = math.MaxInt64
+			}
 		}
 		if r.ContentLength > limit {
 			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large"})
@@ -154,7 +163,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			return
 		}
 
-		if isAPI && requestHasBody(r) && r.Header.Get(csrfHeader) == "" {
+		if isAPI && !isBlob && requestHasBody(r) && r.Header.Get(csrfHeader) == "" {
 			mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 			ok := mt == "application/json" ||
 				(mt == "multipart/form-data" && r.Method == http.MethodPost && r.URL.Path == "/api/attachments")

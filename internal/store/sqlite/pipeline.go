@@ -194,16 +194,111 @@ func (s *SQLiteStore) SetPipelineRunSHA(ctx context.Context, id, sha string) err
 	return err
 }
 
-// FinishPipelineRun ends a queued or running run.
-func (s *SQLiteStore) FinishPipelineRun(ctx context.Context, id, state, sha, errText, digestJSON string, at time.Time) (bool, error) {
-	if !protocol.PipelineFinal(state) {
-		return false, errors.New("not a final pipeline run state: " + state)
+// FinishPipelineRun ends a queued or running run and records its artifacts.
+func (s *SQLiteStore) FinishPipelineRun(ctx context.Context, end store.PipelineRunEnd) (bool, error) {
+	if !protocol.PipelineFinal(end.State) {
+		return false, errors.New("not a final pipeline run state: " + end.State)
 	}
-	now := formatTime(at)
-	res, err := s.db.ExecContext(ctx, `UPDATE pipeline_runs SET state = ?, sha = CASE WHEN ? != '' THEN ? ELSE sha END,
+	if len(end.Artifacts) > 0 && end.State != protocol.PipelinePassed {
+		return false, errors.New("only a passed run has artifacts")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := formatTime(end.At)
+	res, err := tx.ExecContext(ctx, `UPDATE pipeline_runs SET state = ?, sha = CASE WHEN ? != '' THEN ? ELSE sha END,
 		error = ?, digest_json = ?, finished_at = ?, updated_at = ? WHERE id = ? AND state IN (?, ?)`,
-		state, sha, sha, errText, digestJSON, now, now, id, protocol.PipelineQueued, protocol.PipelineRunning)
-	return affected(res, err)
+		end.State, end.SHA, end.SHA, end.Error, end.DigestJSON, now, now, end.ID, protocol.PipelineQueued, protocol.PipelineRunning)
+	if ok, err := affected(res, err); err != nil || !ok {
+		return ok, err
+	}
+	if len(end.Artifacts) > 0 {
+		var projectID, repoID, sha string
+		if err := tx.QueryRowContext(ctx, `SELECT project_id, repo_id, sha FROM pipeline_runs WHERE id = ?`, end.ID).Scan(&projectID, &repoID, &sha); err != nil {
+			return false, err
+		}
+		for _, a := range end.Artifacts {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO artifacts (`+artifactCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				ids.UUID(), end.ID, projectID, repoID, sha, a.Step, a.Name, a.Path, a.Digest, a.Size, now); err != nil {
+				return false, err
+			}
+		}
+	}
+	return true, tx.Commit()
+}
+
+const artifactCols = `id, run_id, project_id, repo_id, sha, step, name, path, digest, size, created_at`
+
+func scanArtifact(sc interface{ Scan(...any) error }) (store.Artifact, error) {
+	var (
+		a       store.Artifact
+		created string
+	)
+	if err := sc.Scan(&a.ID, &a.RunID, &a.ProjectID, &a.RepoID, &a.SHA, &a.Step, &a.Name, &a.Path, &a.Digest, &a.Size, &created); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return store.Artifact{}, store.ErrNotFound
+		}
+		return store.Artifact{}, err
+	}
+	a.CreatedAt = parseTime(created)
+	return a, nil
+}
+
+// ListArtifacts returns artifacts, the newest run's first, then by name.
+func (s *SQLiteStore) ListArtifacts(ctx context.Context, f store.ArtifactFilter) ([]store.Artifact, error) {
+	var (
+		where []string
+		args  []any
+	)
+	for _, c := range []struct{ col, v string }{{"run_id", f.RunID}, {"repo_id", f.RepoID}, {"sha", f.SHA}, {"name", f.Name}, {"digest", f.Digest}} {
+		if c.v != "" {
+			where, args = append(where, c.col+" = ?"), append(args, c.v)
+		}
+	}
+	q := `SELECT ` + artifactCols + ` FROM artifacts`
+	if len(where) > 0 {
+		q += ` WHERE ` + strings.Join(where, " AND ")
+	}
+	limit := f.Limit
+	if limit <= 0 || limit > 5000 {
+		limit = 5000
+	}
+	q += ` ORDER BY created_at DESC, run_id DESC, name LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []store.Artifact
+	for rows.Next() {
+		a, err := scanArtifact(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// FindArtifact returns the artifact called name of the newest run of repoID at sha.
+func (s *SQLiteStore) FindArtifact(ctx context.Context, repoID, sha, name string) (store.Artifact, error) {
+	if repoID == "" || sha == "" || name == "" {
+		return store.Artifact{}, store.ErrNotFound
+	}
+	return scanArtifact(s.db.QueryRowContext(ctx, `SELECT `+artifactCols+` FROM artifacts
+		WHERE repo_id = ? AND sha = ? AND name = ? ORDER BY created_at DESC, run_id DESC LIMIT 1`, repoID, sha, name))
+}
+
+// ArtifactDigests returns every digest an artifact names, once each.
+func (s *SQLiteStore) ArtifactDigests(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT digest FROM artifacts`)
+	if err != nil {
+		return nil, err
+	}
+	return scanStrings(rows)
 }
 
 const pipelineStepCols = `run_id, idx, name, run, release, state, exit_code, duration_ms, started_at, finished_at, output_tail`

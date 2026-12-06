@@ -101,9 +101,10 @@ type PipelineStore interface {
 	SetPipelineRunRequires(ctx context.Context, id string, requires IssueHints) error
 	// SetPipelineRunSHA records the commit a run resolved its ref to, when it has none.
 	SetPipelineRunSHA(ctx context.Context, id, sha string) error
-	// FinishPipelineRun ends a queued or running run in a final state; false when it had
-	// already ended.
-	FinishPipelineRun(ctx context.Context, id, state, sha, errText, digestJSON string, at time.Time) (bool, error)
+	// FinishPipelineRun ends a queued or running run in a final state and records its
+	// artifacts in the same transaction; false (and nothing recorded) when it had already
+	// ended.
+	FinishPipelineRun(ctx context.Context, end PipelineRunEnd) (bool, error)
 	// UpsertPipelineStep inserts or replaces one step of a run, keyed by (run, index).
 	UpsertPipelineStep(ctx context.Context, s PipelineStep) error
 	// GetPipelineStep returns one step with its output tail (ErrNotFound when none).

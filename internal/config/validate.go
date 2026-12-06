@@ -38,6 +38,9 @@ func (c ControllerConfig) Validate() error {
 	} else if !filepath.IsAbs(c.DBPath) {
 		errs = append(errs, fmt.Errorf("db_path %q is not absolute", c.DBPath))
 	}
+	if c.Blobs.MaxSizeMB < 0 {
+		errs = append(errs, fmt.Errorf("blobs.max_size_mb %d is negative", c.Blobs.MaxSizeMB))
+	}
 	if c.PublicURL != "" {
 		if err := validateURL("public_url", c.PublicURL, "http", "https"); err != nil {
 			errs = append(errs, err)

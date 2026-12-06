@@ -145,7 +145,23 @@ type PipelineResult struct {
 	Steps []PipelineStepReport `json:"steps,omitempty"`
 	// Digest is the run's digest: for a failed run, the failing step's command, exit,
 	// failing tests and output tail (at most DigestMaxTokens as text).
-	Digest     *RunDigest `json:"digest,omitzero"`
-	StartedAt  time.Time  `json:"started_at,omitzero"`
-	FinishedAt time.Time  `json:"finished_at,omitzero"`
+	Digest *RunDigest `json:"digest,omitzero"`
+	// Artifacts are a passed run's artifacts, every one already in the hub's blob store:
+	// syred sends a passed result only after the hub confirmed each upload.
+	Artifacts  []PipelineArtifact `json:"artifacts,omitempty"`
+	StartedAt  time.Time          `json:"started_at,omitzero"`
+	FinishedAt time.Time          `json:"finished_at,omitzero"`
+}
+
+// PipelineArtifact is one file a step of a passed run declared in its artifacts.
+type PipelineArtifact struct {
+	// Step is the step that declared it.
+	Step string `json:"step"`
+	// Name is the file's base name: what a deploy file's artifact = "…" names. It is
+	// unique within a run.
+	Name string `json:"name"`
+	// Path is the file's path in the repo (slash-separated).
+	Path   string `json:"path"`
+	Digest string `json:"digest"`
+	Size   int64  `json:"size"`
 }

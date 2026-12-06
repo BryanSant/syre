@@ -16,6 +16,7 @@ import (
 // StorageResponse is the GET /api/storage response.
 type StorageResponse struct {
 	Stats         store.StorageStats `json:"stats"`
+	Blobs         BlobStoreStats     `json:"blobs"`
 	Retention     RetentionDays      `json:"retention"`
 	Defaults      RetentionDays      `json:"defaults"`
 	Bounds        retentionBoundsDTO `json:"bounds"`
@@ -31,11 +32,14 @@ type retentionBoundsDTO struct {
 	UsageDailyDays    store.RetentionBound `json:"usage_daily_days"`
 	MetricsDays       store.RetentionBound `json:"metrics_days"`
 	MetricsHourlyDays store.RetentionBound `json:"metrics_hourly_days"`
+	ArtifactRuns      store.RetentionBound `json:"artifact_runs"`
+	PipelineDays      store.RetentionBound `json:"pipeline_days"`
 }
 
 func retentionBounds() retentionBoundsDTO {
 	b := store.RetentionBounds
-	return retentionBoundsDTO{b.Detail, b.Fleet, b.FleetSummary, b.UsageRaw, b.UsageDaily, b.MetricsMinute, b.MetricsHourly}
+	return retentionBoundsDTO{b.Detail, b.Fleet, b.FleetSummary, b.UsageRaw, b.UsageDaily, b.MetricsMinute, b.MetricsHourly,
+		b.ArtifactRuns, b.PipelineRuns}
 }
 
 func (s *Server) storageResponse(r *http.Request, fresh bool) (StorageResponse, error) {
@@ -49,7 +53,7 @@ func (s *Server) storageResponse(r *http.Request, fresh bool) (StorageResponse, 
 	}
 	ret := retentionFromSettings(kv)
 	return StorageResponse{
-		Stats: stats, Retention: ret, Defaults: defaultRetentionDays(), Bounds: retentionBounds(),
+		Stats: stats, Blobs: s.hub.BlobStats(r.Context(), fresh), Retention: ret, Defaults: defaultRetentionDays(), Bounds: retentionBounds(),
 		RetentionText: ret.RetentionText(), Compaction: s.hub.CompactionState(),
 	}, nil
 }
@@ -91,8 +95,8 @@ func (s *Server) handlePutRetention(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.recordAudit(r.Context(), store.AuditEvent{
 		Action: AuditStorageRetention,
-		Message: fmt.Sprintf("Retention: details %d days, fleet timeline %d/%d days, usage %d/%d days",
-			body.DetailDays, body.FleetDays, body.FleetSummaryDays, body.UsageDays, body.UsageDailyDays),
+		Message: fmt.Sprintf("Retention: details %d days, fleet timeline %d/%d days, usage %d/%d days, artifacts of the last %d passed runs, pipeline runs %d days",
+			body.DetailDays, body.FleetDays, body.FleetSummaryDays, body.UsageDays, body.UsageDailyDays, body.ArtifactRuns, body.PipelineDays),
 		MetaJSON: auditMeta(map[string]any{"retention": body}),
 	})
 	res, err := s.storageResponse(r, false)

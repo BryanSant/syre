@@ -50,9 +50,34 @@ type ControllerConfig struct {
 	// on the hub (SYR-3HRV2). Empty defaults to <home>/sessions (~/.syre/sessions);
 	// overridable via --sessions-dir or $SYRE_SESSIONS_DIR.
 	SessionsDir  string             `toml:"sessions_dir,omitempty"`
+	Blobs        BlobsConfig        `toml:"blobs"`
 	Orchestrator OrchestratorConfig `toml:"orchestrator"`
 	Forges       ForgesConfig       `toml:"forges"`
 	Editor       EditorConfig       `toml:"editor"`
+}
+
+// BlobsConfig configures the hub's blob store (docs/design/factory.md, "Blobs and
+// artifacts"): where pipeline artifacts (and, later, registry blobs) are kept.
+type BlobsConfig struct {
+	// Dir holds the blobs (<dir>/sha256/…). Empty defaults to <home>/blobs, next to the
+	// database; overridable via $SYRE_BLOBS_DIR. In hub.toml a relative path is relative
+	// to the file.
+	Dir string `toml:"dir,omitempty"`
+	// MaxSizeMB is the largest blob the hub accepts, in MiB (0: DefaultBlobMaxSizeMB).
+	MaxSizeMB int `toml:"max_size_mb,omitempty"`
+}
+
+// DefaultBlobMaxSizeMB is the largest blob a hub accepts unless [blobs] max_size_mb says
+// otherwise: 2 GiB, enough for a release binary or archive.
+const DefaultBlobMaxSizeMB = 2048
+
+// MaxBytes is the largest blob the hub accepts, in bytes.
+func (b BlobsConfig) MaxBytes() int64 {
+	mb := b.MaxSizeMB
+	if mb <= 0 {
+		mb = DefaultBlobMaxSizeMB
+	}
+	return int64(mb) << 20
 }
 
 // EditorConfig configures "Open in editor" (SYR-KQNW8, SYR-1KFC1). Settings → Editor
@@ -290,6 +315,9 @@ func applyControllerEnv(cfg *ControllerConfig) {
 	}
 	if v := strings.TrimSpace(os.Getenv("SYRE_SESSIONS_DIR")); v != "" {
 		cfg.SessionsDir = v
+	}
+	if v := strings.TrimSpace(os.Getenv("SYRE_BLOBS_DIR")); v != "" {
+		cfg.Blobs.Dir = v
 	}
 	if v := strings.TrimSpace(os.Getenv("SYRE_EDITOR_COMMAND")); v != "" {
 		cfg.Editor.Command = v

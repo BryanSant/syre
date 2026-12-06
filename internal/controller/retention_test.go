@@ -121,15 +121,15 @@ func TestCompactionPassAndStorageAPI(t *testing.T) {
 	if err := json.Unmarshal(body, &sr); err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("storage: %d %s %v", resp.StatusCode, body, err)
 	}
-	if sr.Stats.FileBytes <= 0 || len(sr.Stats.Breakdown) != 7 || sr.Retention.DetailDays != 30 || len(sr.RetentionText) == 0 || sr.Compaction.Rows != 27 {
+	if sr.Stats.FileBytes <= 0 || len(sr.Stats.Breakdown) != 8 || sr.Retention.DetailDays != 30 || len(sr.RetentionText) == 0 || sr.Compaction.Rows != 27 {
 		t.Fatalf("storage response %+v", sr)
 	}
 
-	resp = doReq(t, http.MethodPut, ts.URL+"/api/storage/retention", strings.NewReader(`{"detail_days":3,"fleet_days":90,"fleet_summary_days":365,"usage_days":30,"usage_daily_days":365,"metrics_days":2,"metrics_hourly_days":30}`), jsonHdr)
+	resp = doReq(t, http.MethodPut, ts.URL+"/api/storage/retention", strings.NewReader(`{"detail_days":3,"fleet_days":90,"fleet_summary_days":365,"usage_days":30,"usage_daily_days":365,"metrics_days":2,"metrics_hourly_days":30,"artifact_runs":10,"pipeline_days":90}`), jsonHdr)
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("out-of-bounds retention: %d", resp.StatusCode)
 	}
-	resp = doReq(t, http.MethodPut, ts.URL+"/api/storage/retention", strings.NewReader(`{"detail_days":60,"fleet_days":90,"fleet_summary_days":365,"usage_days":30,"usage_daily_days":365,"metrics_days":2,"metrics_hourly_days":30}`), jsonHdr)
+	resp = doReq(t, http.MethodPut, ts.URL+"/api/storage/retention", strings.NewReader(`{"detail_days":60,"fleet_days":90,"fleet_summary_days":365,"usage_days":30,"usage_daily_days":365,"metrics_days":2,"metrics_hourly_days":30,"artifact_runs":10,"pipeline_days":90}`), jsonHdr)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("retention: %d", resp.StatusCode)
 	}

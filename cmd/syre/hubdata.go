@@ -15,6 +15,7 @@ import (
 // the Syre home (SYR-EBTWV): ~/.syre, or --home / $SYRE_HOME (or $SYRE_CONFIG_DIR), flat:
 //
 //	<home>/syre.db, syre-tokens.json, syre-secret.key   the hub's data
+//	<home>/blobs                                         the hub's blob store
 //	<home>/hub.toml                                      read by `syre serve` without --config
 //
 // No default is ever relative, and a relative path given explicitly (a flag, an env
@@ -46,6 +47,16 @@ func defaultSessionsDir() string {
 	return filepath.Join(dir, "sessions")
 }
 
+// defaultBlobsDir is where the hub keeps blobs without [blobs] dir or $SYRE_BLOBS_DIR
+// ("" when the home is unknown).
+func defaultBlobsDir() string {
+	dir, err := hubDataDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "blobs")
+}
+
 // defaultHubConfig is <home>/hub.toml when it exists ("" otherwise).
 func defaultHubConfig() string {
 	dir, err := configDir()
@@ -69,6 +80,7 @@ func loadServeConfig(configPath string) (config.ControllerConfig, error) {
 	base := config.DefaultControllerConfig()
 	base.DBPath = defaultDBPath()
 	base.SessionsDir = defaultSessionsDir()
+	base.Blobs.Dir = defaultBlobsDir()
 	cfg, err := config.LoadControllerConfigOver(configPath, base)
 	if err != nil {
 		return cfg, err
@@ -80,7 +92,7 @@ func loadServeConfig(configPath string) (config.ControllerConfig, error) {
 			p   *string
 			env string
 		}{{&cfg.DBPath, "SYRE_DB_PATH"}, {&cfg.TokensFile, "SYRE_TOKENS_FILE"}, {&cfg.SecretKeyFile, "SYRE_SECRET_KEY_FILE"},
-			{&cfg.SyredHome, syrehome.SyredHomeEnv}, {&cfg.SessionsDir, "SYRE_SESSIONS_DIR"}} {
+			{&cfg.SyredHome, syrehome.SyredHomeEnv}, {&cfg.SessionsDir, "SYRE_SESSIONS_DIR"}, {&cfg.Blobs.Dir, "SYRE_BLOBS_DIR"}} {
 			if *f.p != "" && !filepath.IsAbs(*f.p) && strings.TrimSpace(os.Getenv(f.env)) == "" {
 				*f.p = filepath.Join(dir, *f.p)
 			}
@@ -111,6 +123,7 @@ func absServePaths(cfg *config.ControllerConfig, note func(string)) {
 	cfg.SecretKeyFile = absPath(cfg.SecretKeyFile, "the secret key file", note)
 	cfg.SyredHome = absPath(cfg.SyredHome, "syred_home", note)
 	cfg.SessionsDir = absPath(cfg.SessionsDir, "the sessions directory", note)
+	cfg.Blobs.Dir = absPath(cfg.Blobs.Dir, "the blobs directory", note)
 }
 
 // errNoHome is serve's error when neither the home nor --db is known.
