@@ -264,7 +264,7 @@ func TestRemoveMachineForgetsAdmissionAndAIMD(t *testing.T) {
 	now := time.Now()
 	for _, id := range []string{remoteID, otherID} {
 		h.admission.recordLaunch(id, 512, now)
-		h.aimd.onShed(id, 4, 8, now)
+		h.aimd.onShed(id, 4, nil, 0, now)
 	}
 
 	if code, _ := lt.do(t, http.MethodDelete, "/api/workers/"+remoteID); code != 200 {

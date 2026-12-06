@@ -448,7 +448,7 @@
         <article class="row">
           <div class="row-copy">
             <h3>Work goes to the machine best able to finish it.</h3>
-            <p>Hard requirements always hold: OS, installed tools and versions, logins, minimum free memory and disk. Among the machines that qualify, Syre ranks by free slots, disk and recency, and a task whose machine disappears goes back in the queue.</p>
+            <p>Hard requirements always hold: OS, installed tools and versions, logins, minimum free memory and disk. Among the machines that qualify, Syre ranks by free capacity, disk and recency, and a task whose machine disappears goes back in the queue.</p>
             <p>Next up: placement that learns how big each kind of work is, prefers machines that already have the repo checked out, respects subscription quotas, and explains every decision.</p>
             <div class="avail"><span class="have">Eligibility and ranking: today</span><span class="soon">Learned profiles, locality, quotas: roadmap</span></div>
           </div>
@@ -458,7 +458,7 @@
 <span class="er">✗</span> mini-pc    <span class="d">claude is not logged in</span>
 <span class="ok">✓</span> desk       <span class="d">eligible, 2 of 4 slots used</span>
 <span class="ok">✓</span> box-1      <span class="d">eligible, 0 of 2 slots used</span>
-<span class="g">→ box-1</span>      <span class="d">most free slots</span></div>
+<span class="g">→ box-1</span>      <span class="d">most free capacity</span></div>
           </div>
         </article>
 
@@ -693,7 +693,7 @@ Sign in: <span class="k">http://desk:8420/pair/7KQ2-M9TX</span> <span class="d">
       var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       if (reduce) {
         say('<span class="who">executor ›</span> dispatch SYR-42 <span class="d">linux, go, claude</span>');
-        say('<span class="t">syre</span> placed on box-1 <span class="d">most free slots</span>');
+        say('<span class="t">syre</span> placed on box-1 <span class="d">most free capacity</span>');
         say('<span class="ok">✓ SYR-42 done</span> <span class="d">exit 0 · 4 files · +118 −31</span>');
         why(ms.box, "placed", "pick");
         addChip(); chip.classList.remove("new");
@@ -707,7 +707,7 @@ Sign in: <span class="k">http://desk:8420/pair/7KQ2-M9TX</span> <span class="d">
         [900, function () { why(ms.mac, "not linux", "skip-m"); say('<span class="t">syre</span> mac-mini <span class="d">not linux</span>'); }],
         [900, function () { why(ms.mini, "no claude login", "skip-m"); say('<span class="t">syre</span> mini-pc <span class="d">claude not logged in</span>'); }],
         [900, function () { why(ms.desk, "2 of 4 slots", null); why(ms.box, "0 of 2 slots", null); }],
-        [800, function () { why(ms.box, "placed", "pick"); say('<span class="t">syre</span> placed on <span class="ok">box-1</span> <span class="d">most free slots</span>'); addChip(); boxA.style.width = "34%"; boxMeta.textContent = "agents 34%"; }],
+        [800, function () { why(ms.box, "placed", "pick"); say('<span class="t">syre</span> placed on <span class="ok">box-1</span> <span class="d">most free capacity</span>'); addChip(); boxA.style.width = "34%"; boxMeta.textContent = "agents 34%"; }],
         [1600, function () { if (chip) chip.querySelector(".tag").textContent = "6m"; }],
         [1200, function () {
           if (chip) { chip.classList.remove("new"); chip.querySelector(".dot").className = "dot done"; chip.querySelector(".tag").textContent = "done"; }

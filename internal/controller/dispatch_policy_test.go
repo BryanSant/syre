@@ -175,14 +175,9 @@ func TestDispatchUnitEndToEnd_ScheduleDispatchableIssues(t *testing.T) {
 				}
 			}
 
-			// Single worker with 1 slot -> only the top-ordered ready issue will be claimed!
+			// Single worker capped at 1 session -> only the top-ordered ready issue will be claimed!
 			fw := cs.connectAgentWorker(t, "w-one", "box-one", mockAccount("mock", true))
-			wRow, err := cs.st.GetWorker(ctx, "w-one")
-			if err != nil {
-				t.Fatal(err)
-			}
-			wRow.MaxConcurrent = 1
-			if err := cs.st.UpsertWorker(ctx, wRow); err != nil {
+			if err := cs.st.SetWorkerPolicy(ctx, "w-one", `{"max_sessions":1}`); err != nil {
 				t.Fatal(err)
 			}
 
@@ -233,19 +228,9 @@ func TestPlacementEpicAffinityAndFallback(t *testing.T) {
 		}
 	}
 
-	// Connect two identical workers, each with 2 slots.
+	// Connect two identical workers.
 	fwA := cs.connectAgentWorker(t, "w-a", "box-a", mockAccount("mock", true))
 	fwB := cs.connectAgentWorker(t, "w-b", "box-b", mockAccount("mock", true))
-	for _, wid := range []string{"w-a", "w-b"} {
-		wRow, err := cs.st.GetWorker(ctx, wid)
-		if err != nil {
-			t.Fatal(err)
-		}
-		wRow.MaxConcurrent = 2
-		if err := cs.st.UpsertWorker(ctx, wRow); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	// Lease sib1 onto w-a so w-a has 1/2 slots used and hosts the epic.
 	if _, claimed, err := cs.st.ClaimIssue(ctx, sib1.ID, "w-a", "task-sib1", time.Now().UTC(), 10*time.Minute); err != nil || !claimed {
@@ -309,15 +294,13 @@ func TestPlacementEpicAffinityAndFallback(t *testing.T) {
 		t.Fatalf("expected EpicAffinity.Enabled=false, got %+v", exOff.Placement.EpicAffinity)
 	}
 
-	// 3. Re-enable epic_affinity, make w-a FULL (MaxConcurrent=1 while hosting sib1) -> falls back to idle w-b!
+	// 3. Re-enable epic_affinity, cap w-a at 1 session while hosting sib1 -> falls back to idle w-b!
 	affOn := true
 	proj.EpicAffinity = &affOn
 	if err := cs.st.UpdateProject(ctx, proj); err != nil {
 		t.Fatal(err)
 	}
-	wA, _ := cs.st.GetWorker(ctx, "w-a")
-	wA.MaxConcurrent = 1
-	if err := cs.st.UpsertWorker(ctx, wA); err != nil {
+	if err := cs.st.SetWorkerPolicy(ctx, "w-a", `{"max_sessions":1}`); err != nil {
 		t.Fatal(err)
 	}
 	exFull, err := cs.svc.DispatchTask(ctx, DispatchRequest{
@@ -486,11 +469,6 @@ func TestExplainPlacementREST_RecentSiblingAttemptAffinity(t *testing.T) {
 
 	_ = cs.connectAgentWorker(t, "w-a", "box-a", mockAccount("mock", true))
 	_ = cs.connectAgentWorker(t, "w-b", "box-b", mockAccount("mock", true))
-	for _, wid := range []string{"w-a", "w-b"} {
-		wRow, _ := cs.st.GetWorker(ctx, wid)
-		wRow.MaxConcurrent = 2
-		_ = cs.st.UpsertWorker(ctx, wRow)
-	}
 
 	// Record a completed attempt for sibDone on w-b (no active lease).
 	if err := cs.st.CreateTask(ctx, store.Task{

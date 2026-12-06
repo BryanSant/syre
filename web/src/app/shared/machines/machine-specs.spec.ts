@@ -24,7 +24,6 @@ function worker(over: Partial<Worker> = {}): Worker {
     permission_mode: 'full_access',
     agents: ['claude'],
     tags: {},
-    max_concurrent: 4,
     status: 'online',
     last_seen_at: '',
     ...over,

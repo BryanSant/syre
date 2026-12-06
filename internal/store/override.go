@@ -6,9 +6,6 @@ import "time"
 
 // Override scopes: what an approved override lifts for its duration.
 const (
-	// OverrideScopeMachineSlots lets a machine run ExtraSlots more sessions at once than
-	// its slot limit (max_concurrent).
-	OverrideScopeMachineSlots = "machine_slots"
 	// OverrideScopeHold stops one hold (HoldID) from blocking automatic actions.
 	OverrideScopeHold = "hold"
 	// OverrideScopeSession stops the session holds on one task (TaskID) or chat
@@ -42,7 +39,6 @@ type Override struct {
 	TaskID       string `json:"task_id,omitempty"`
 	TargetChatID string `json:"target_chat_id,omitempty"`
 	HoldID       string `json:"hold_id,omitempty"`
-	ExtraSlots   int    `json:"extra_slots,omitzero"`
 	// DurationSeconds is how long the override lasts once approved.
 	DurationSeconds int    `json:"duration_seconds"`
 	Reason          string `json:"reason"`

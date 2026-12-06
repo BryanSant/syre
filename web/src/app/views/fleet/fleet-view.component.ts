@@ -60,7 +60,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
  * 3 Fleet, machines first (signed-off design): each row is a machine (load avatar, name,
  * spec, state badge, load word and cause, Drain / Suspend / Details) with the sessions
  * running on it as cards (the same spinner, the agent's mark in the centre since the row is
- * the machine), its load and free slots, and its load strip over the chosen range (12 h
+ * the machine), its load and active sessions, and its load strip over the chosen range (12 h
  * default, 24 h, 3 days, 1 week; from the hub's load history). Below: the queue and why
  * each task is waiting.
  */
@@ -1037,17 +1037,15 @@ export class FleetViewComponent {
 
   machineCapacityChip(w: Worker): string {
     const active = w.active_tasks ?? 0;
-    const eff = w.admission?.effective_max ?? Math.max(w.max_concurrent || 1, 1);
-    const cap = w.admission?.hard_cap ?? eff;
+    const eff = w.admission?.effective_max ?? 2;
     const ramFree = w.headroom ? formatGB(Math.max(0, w.headroom.ram_mb)) : null;
-    const capSuffix = cap > eff ? ` (cap ${cap})` : '';
-    const slotRoom = Math.max(0, eff - active);
-    const est = w.headroom ? Math.min(slotRoom, Math.max(0, Math.floor(w.headroom.ram_mb / 3072))) : slotRoom;
+    const ceilingRoom = Math.max(0, eff - active);
+    const est = w.headroom ? Math.min(ceilingRoom, Math.max(0, Math.floor(w.headroom.ram_mb / 3072))) : ceilingRoom;
     const st = w.drained ? 'drained' : (w.admission?.state ?? 'accepting');
     if (st === 'accepting') {
-      return `~${est} more · ${active}/${eff}${capSuffix}${ramFree ? ` · ${ramFree} free` : ''}`;
+      return `~${est} more · ${active}/${eff}${ramFree ? ` · ${ramFree} free` : ''}`;
     }
-    return `${this.admissionLabel(w)} · ${active}/${eff}${capSuffix}${ramFree ? ` · ${ramFree} free` : ''}`;
+    return `${this.admissionLabel(w)} · ${active}/${eff}${ramFree ? ` · ${ramFree} free` : ''}`;
   }
 
   private note(key: string, text: string, error = false): void {

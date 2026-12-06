@@ -84,7 +84,6 @@ func TestSchedulerRespectsMachinePolicy(t *testing.T) {
 	cs := newChatServer(t)
 	ctx := context.Background()
 	info := testWorkerInfo("w1", "box")
-	info.MaxConcurrent = 4
 	fw := cs.connectWorker(t, info, nil, "w1")
 
 	// Control-only: nothing is placed there.

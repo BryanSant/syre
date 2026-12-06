@@ -114,7 +114,6 @@ type WorkerConfig struct {
 	AllowedRoots     []string          `toml:"allowed_roots,omitempty"`
 	CheckoutRoots    []string          `toml:"checkout_roots,omitempty"`
 	Tags             map[string]string `toml:"tags,omitempty"`
-	MaxConcurrent    int               `toml:"max_concurrent,omitempty"`
 	EnableMockDriver bool              `toml:"enable_mock_driver,omitempty"`
 	// InheritShellEnv controls whether syred captures the user's login-shell
 	// environment (macOS/Linux) or fresh registry environment (Windows) for chat
@@ -224,12 +223,11 @@ func DefaultWorkerConfig() WorkerConfig {
 		host = "worker"
 	}
 	return WorkerConfig{
-		Name:          host,
-		HostGroup:     host,
-		Isolation:     detectIsolation(),
-		Sandbox:       false, // Full-Access ("YOLO") by default
-		MaxConcurrent: 2,
-		Tags:          map[string]string{},
+		Name:      host,
+		HostGroup: host,
+		Isolation: detectIsolation(),
+		Sandbox:   false, // Full-Access ("YOLO") by default
+		Tags:      map[string]string{},
 	}
 }
 
@@ -353,9 +351,6 @@ func LoadWorkerConfig(path string) (WorkerConfig, error) {
 	applyWorkerEnv(&cfg)
 	if cfg.Tags == nil {
 		cfg.Tags = map[string]string{}
-	}
-	if cfg.MaxConcurrent <= 0 {
-		cfg.MaxConcurrent = 2
 	}
 	return cfg, nil
 }

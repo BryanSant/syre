@@ -53,7 +53,6 @@ const worker = (id: string, name: string, checkouts: { path: string; remote_url:
   permission_mode: 'full_access',
   agents: [],
   tags: {},
-  max_concurrent: 4,
   status,
   last_seen_at: '',
   facts: { cpu_cores: 8, ram_total_mb: 1, swap_total_mb: 0, swap_used_mb: 0, disk_total_gb: 100, disk_free_gb: 18, tmp_is_tmpfs: false, is_wsl: false, is_container: false, is_mac_container: false, is_vm: false, checkouts },

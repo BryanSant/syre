@@ -3,6 +3,7 @@
 package worker
 
 import (
+	"os"
 	"unsafe"
 
 	"github.com/BryanSant/syre/internal/protocol"
@@ -69,6 +70,17 @@ func (s *vitalsSampler) sample(m *protocol.WorkerMetrics) {
 			if committed > usedPhys {
 				m.SwapUsedMB = min((committed-usedPhys)/(1<<20), m.SwapTotalMB)
 			}
+		}
+	}
+	drive := os.Getenv("SystemDrive")
+	if drive == "" {
+		drive = "C:"
+	}
+	if p, err := windows.UTF16PtrFromString(drive + `\`); err == nil {
+		var freeAvail, totalBytes, totalFree uint64
+		if err := windows.GetDiskFreeSpaceEx(p, &freeAvail, &totalBytes, &totalFree); err == nil {
+			m.DiskTotalGB = totalBytes >> 30
+			m.DiskFreeGB = freeAvail >> 30
 		}
 	}
 }

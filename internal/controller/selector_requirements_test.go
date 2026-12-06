@@ -14,13 +14,13 @@ func TestRequirementMismatchIsNeverPlaced(t *testing.T) {
 	t.Parallel()
 	facts := func(f protocol.MachineFacts) string { raw, _ := json.Marshal(f); return string(raw) }
 	workers := []store.Worker{
-		{ID: "mac", OS: "darwin", Arch: "arm64", Status: "online", MaxConcurrent: 4, Agents: []string{"mock"},
+		{ID: "mac", OS: "darwin", Arch: "arm64", Status: "online", Agents: []string{"mock"},
 			FactsJSON: facts(protocol.MachineFacts{RAMTotalMB: 16384, GPUs: []protocol.GPU{{Vendor: "apple", Model: "Apple M4", VRAMMB: 16384, Unified: true}},
 				Tools: map[string]string{"xcode": "26.1"}})},
-		{ID: "amd", OS: "linux", Arch: "amd64", Status: "online", MaxConcurrent: 4, Agents: []string{"mock"},
+		{ID: "amd", OS: "linux", Arch: "amd64", Status: "online", Agents: []string{"mock"},
 			FactsJSON: facts(protocol.MachineFacts{RAMTotalMB: 32768, GPUs: []protocol.GPU{
 				{Vendor: "amd", Model: "Radeon RX 9060 XT", VRAMMB: 8144}, {Vendor: "amd", Model: "Radeon 610M", VRAMMB: 512, Integrated: true}}})},
-		{ID: "igpu", OS: "linux", Arch: "amd64", Status: "online", MaxConcurrent: 4, Agents: []string{"mock"},
+		{ID: "igpu", OS: "linux", Arch: "amd64", Status: "online", Agents: []string{"mock"},
 			FactsJSON: facts(protocol.MachineFacts{RAMTotalMB: 16384, GPUs: []protocol.GPU{{Vendor: "intel", VRAMMB: 256, Integrated: true}}})},
 	}
 	pick := func(r WorkRequirements) string {
@@ -98,15 +98,13 @@ func TestInteractiveRoleGatesAutomaticWorkOnly(t *testing.T) {
 }
 
 // Dispatch ranks machines with the placement scorer: work known to peak at 8 GB goes
-// to the machine with room for it, though the other has more free slots (SYR-YCQQ1).
+// to the machine with room for it, though the other has more free capacity (SYR-YCQQ1).
 func TestDispatchPlacesKnownWorkWhereItFits(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := t.Context()
 	small := testWorkerInfo("w-a-small", "small")
-	small.MaxConcurrent = 8
 	big := testWorkerInfo("w-z-big", "big")
-	big.MaxConcurrent = 2
 	// big connects first: every tie-break (seen last, id) favours small.
 	th.connectWorker(t, big, nil, "w-z-big")
 	time.Sleep(10 * time.Millisecond)

@@ -161,7 +161,8 @@ func (h *Hub) handleIssueShed(ctx context.Context, tk store.Issue, cs store.Chat
 		now := time.Now()
 		wait := h.shedCooldown.start(cs.WorkerID, now)
 		if w, err := h.store.GetWorker(ctx, cs.WorkerID); err == nil {
-			h.aimd.onShed(cs.WorkerID, h.slotUse(ctx)[cs.WorkerID], h.aimdHardCap(w, w.MaxConcurrent), now)
+			f := h.fleetOf(ctx, []store.Worker{w})
+			h.aimd.onShed(cs.WorkerID, f.occupied[cs.WorkerID], decodeWorkerFacts(w.FactsJSON), f.explicitCap[cs.WorkerID], now)
 		}
 		time.AfterFunc(wait+time.Second, h.kickScheduler)
 	}
@@ -219,23 +220,30 @@ func (h *Hub) throttleAfterShed(ctx context.Context, workerID string, ev *protoc
 	if err != nil {
 		return
 	}
-	limit := max(w.MaxConcurrent, 1)
+	limit := 0
 	if ev != nil && ev.ActiveSessions > 0 {
-		limit = min(limit, ev.ActiveSessions)
+		limit = ev.ActiveSessions
+	} else {
+		limit, _ = h.aimd.ceiling(workerID, decodeWorkerFacts(w.FactsJSON), 0)
 	}
 	capN := max(limit-1, 1)
 	now := h.directiveClock()
-	effective := max(w.MaxConcurrent, 1)
+	effective := 0
+	if p := workerPolicy(w); p != nil && p.MaxSessions > 0 {
+		effective = p.MaxSessions
+	}
 	if list, err := h.store.ListDirectives(ctx, store.DirectiveFilter{
 		Target: workerID, Kind: store.DirectiveMachineThrottle, ActiveOnly: true, Now: now, Limit: 50,
 	}); err == nil {
 		for _, d := range list {
 			if d.ActiveAt(now) && d.Params.MaxConcurrency != nil {
-				effective = min(effective, *d.Params.MaxConcurrency)
+				if effective <= 0 || *d.Params.MaxConcurrency < effective {
+					effective = *d.Params.MaxConcurrency
+				}
 			}
 		}
 	}
-	if capN >= effective {
+	if effective > 0 && capN >= effective {
 		return
 	}
 	until := now.Add(shedThrottleFor)

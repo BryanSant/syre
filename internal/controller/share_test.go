@@ -17,7 +17,7 @@ func TestPatchWorkerShareAndBoostWhenAway(t *testing.T) {
 	facts, _ := json.Marshal(protocol.MachineFacts{RAMTotalMB: 32768, CPUCores: 24, SurvivalReserveMB: 2048}, protocol.JSONOptions)
 	w := store.Worker{
 		ID: "w-share", Name: "daybreak", OS: "windows", Arch: "amd64",
-		Status: "online", MaxConcurrent: 2, FactsJSON: string(facts), LastSeenAt: time.Now().UTC(),
+		Status: "online", FactsJSON: string(facts), LastSeenAt: time.Now().UTC(),
 	}
 	if err := cs.st.UpsertWorker(t.Context(), w); err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestPatchWorkerShareAndBoostWhenAway(t *testing.T) {
 		t.Fatalf("active user share = %+v", resp.Share)
 	}
 
-	// Simulate user stepping away for 6 minutes -> boosts to 100%, expanding headroom & hardCap.
+	// Simulate user stepping away for 6 minutes -> boosts to 100%, expanding RAM headroom.
 	away := int64(360)
 	cs.h.workerMetrics["w-share"].Load.UserIdleS = &away
 	updated, _ := cs.st.GetWorker(t.Context(), "w-share")
@@ -56,16 +56,16 @@ func TestPatchWorkerShareAndBoostWhenAway(t *testing.T) {
 	if !share.BoostActive || share.EffectiveSharePct != 100 {
 		t.Fatalf("away share = %+v", share)
 	}
-	hardBoosted := cs.h.aimdHardCap(updated, updated.MaxConcurrent)
-	if hardBoosted != 8 {
-		t.Fatalf("boosted hardCap = %d, want 8", hardBoosted)
+	hrBoosted := cs.h.workerHeadroom(t.Context(), updated)
+	if hrBoosted == nil || hrBoosted.PolicyReserveMB != 0 {
+		t.Fatalf("boosted headroom = %+v, want PolicyReserveMB=0", hrBoosted)
 	}
 
-	// User returns -> reverts to 50%, hardCap scales to 4.
+	// User returns -> reverts to 50%, restoring the 50% policy RAM reserve.
 	back := int64(2)
 	cs.h.workerMetrics["w-share"].Load.UserIdleS = &back
-	hardBack := cs.h.aimdHardCap(updated, updated.MaxConcurrent)
-	if hardBack != 4 {
-		t.Fatalf("returned hardCap = %d, want 4", hardBack)
+	hrBack := cs.h.workerHeadroom(t.Context(), updated)
+	if hrBack == nil || hrBack.PolicyReserveMB <= 0 || hrBack.RAMMB >= hrBoosted.RAMMB {
+		t.Fatalf("returned headroom = %+v (boosted %+v)", hrBack, hrBoosted)
 	}
 }

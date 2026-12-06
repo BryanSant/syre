@@ -60,7 +60,7 @@ func TestWireNilCollections(t *testing.T) {
 		{"fs list", FSListResult{CurrentDir: "/"}, `{"current_dir":"/","entries":[]}`},
 		{"git inspect", GitInspectResult{}, `{"is_git_repo":false,"is_worktree":false,"added":0,"deleted":0,"files":[]}`},
 		{"heartbeat", WorkerHeartbeatPayload{}, `{"active_task_ids":[]}`},
-		{"worker info agents/tags", WorkerInfo{ID: "w"}, `{"id":"w","name":"","host_group":"","os":"","arch":"","isolation":"","permission_mode":"","agents":[],"tags":{},"max_concurrent":0}`},
+		{"worker info agents/tags", WorkerInfo{ID: "w"}, `{"id":"w","name":"","host_group":"","os":"","arch":"","isolation":"","permission_mode":"","agents":[],"tags":{}}`},
 		{"accounts report", AgentCapabilitiesReport{}, `{"accounts":[]}`},
 	}
 	for _, tc := range cases {

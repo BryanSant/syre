@@ -28,6 +28,10 @@ const SmallClassPeakMB = 1024
 // repo's real peak is learned.
 const UnknownTaskPeakMB = 3072
 
+// DiskSurvivalReserveGB is the minimum free root-volume disk space kept as a survival
+// floor so worktrees, builds, and logs cannot fill the disk.
+const DiskSurvivalReserveGB = 5
+
 // ShedWeight is the weight of a machine cooling down after a shed.
 const ShedWeight = 0.25
 
@@ -56,7 +60,12 @@ type Inputs struct {
 	LoadAvg    float64
 	CPUPercent float64
 	ReserveCPU float64
-	Sessions   []Session
+	// DiskTotalGB and DiskFreeGB are root-volume space (DiskTotalGB == 0: unknown).
+	// DiskSurvivalReserveGB defaults to DiskSurvivalReserveGB constant when <= 0.
+	DiskTotalGB           int
+	DiskFreeGB            int
+	DiskSurvivalReserveGB int
+	Sessions              []Session
 	// ShedCooldownUntil is when the machine's shed cooldown ends (zero: none).
 	ShedCooldownUntil time.Time
 	Now               time.Time
@@ -68,6 +77,11 @@ type Headroom struct {
 	RAMMB int `json:"ram_mb"`
 	// CPU is the free cores (negative: oversubscribed); nil when the load is unknown.
 	CPU *float64 `json:"cpu,omitzero"`
+	// DiskHeadroomGB is free root-volume space above the survival reserve (negative: low
+	// disk); nil when disk figures are unknown.
+	DiskHeadroomGB *int `json:"disk_headroom_gb,omitzero"`
+	DiskFreeGB     int  `json:"disk_free_gb,omitzero"`
+	DiskTotalGB    int  `json:"disk_total_gb,omitzero"`
 	// TotalRAMMB and CPUs echo the host's physical totals for downstream consumers.
 	TotalRAMMB int `json:"total_ram_mb,omitzero"`
 	CPUs       int `json:"cpus,omitzero"`
@@ -120,6 +134,16 @@ func Compute(in Inputs) (Headroom, bool) {
 			h.CPU = &free
 		}
 	}
+	if in.DiskTotalGB > 0 {
+		reserve := in.DiskSurvivalReserveGB
+		if reserve <= 0 {
+			reserve = DiskSurvivalReserveGB
+		}
+		dh := in.DiskFreeGB - reserve
+		h.DiskHeadroomGB = &dh
+		h.DiskFreeGB = in.DiskFreeGB
+		h.DiskTotalGB = in.DiskTotalGB
+	}
 	if !in.ShedCooldownUntil.IsZero() && in.Now.Before(in.ShedCooldownUntil) {
 		h.Weight = ShedWeight
 		until := in.ShedCooldownUntil
@@ -134,5 +158,11 @@ func (h Headroom) Fits(peakMB uint64) bool {
 	if peakMB == 0 {
 		peakMB = SmallClassPeakMB
 	}
-	return h.RAMMB >= int(peakMB)
+	return h.RAMMB >= int(peakMB) && h.DiskFits()
+}
+
+// DiskFits reports whether the machine has free disk space above its survival reserve
+// (true when disk space is unknown).
+func (h Headroom) DiskFits() bool {
+	return h.DiskHeadroomGB == nil || *h.DiskHeadroomGB >= 0
 }

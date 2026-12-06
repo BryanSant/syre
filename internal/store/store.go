@@ -38,7 +38,6 @@ type Worker struct {
 	PermissionMode PermissionMode    `json:"permission_mode"` // "full_access" | "sandboxed"
 	Agents         []string          `json:"agents"`
 	Tags           map[string]string `json:"tags"`
-	MaxConcurrent  int               `json:"max_concurrent"`
 	Status         string            `json:"status"` // "online", "offline"
 	LastSeenAt     time.Time         `json:"last_seen_at"`
 	FactsJSON      string            `json:"facts_json,omitempty"`

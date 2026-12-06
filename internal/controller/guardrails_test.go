@@ -113,7 +113,7 @@ func TestThrottleAfterShed(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
-	upsertBox(t, th.st, "w1", "box") // MaxConcurrent 4
+	upsertBox(t, th.st, "w1", "box")
 
 	th.h.throttleAfterShed(ctx, "w1", &protocol.ShedEvidence{ActiveSessions: 3})
 	list, err := th.st.ListDirectives(ctx, store.DirectiveFilter{Target: "w1", Kind: store.DirectiveMachineThrottle, ActiveOnly: true, Limit: 10})
@@ -132,11 +132,9 @@ func TestThrottleAfterShed(t *testing.T) {
 	if list, _ := th.st.ListDirectives(ctx, store.DirectiveFilter{Target: "w1", Kind: store.DirectiveMachineThrottle, ActiveOnly: true, Limit: 10}); len(list) != 1 {
 		t.Fatalf("duplicate throttle filed: %+v", list)
 	}
-	// One session running: a cap of 1 does not tighten a one-session machine.
+	// One session running: a cap of 1 does not tighten a machine already capped at 1 by policy.
 	upsertBox(t, th.st, "w2", "small")
-	w2, _ := th.st.GetWorker(ctx, "w2")
-	w2.MaxConcurrent = 1
-	_ = th.st.UpsertWorker(ctx, w2)
+	_ = th.st.SetWorkerPolicy(ctx, "w2", `{"max_sessions":1}`)
 	th.h.throttleAfterShed(ctx, "w2", &protocol.ShedEvidence{ActiveSessions: 1})
 	if list, _ := th.st.ListDirectives(ctx, store.DirectiveFilter{Target: "w2", Kind: store.DirectiveMachineThrottle, ActiveOnly: true, Limit: 10}); len(list) != 0 {
 		t.Fatalf("no-op throttle filed: %+v", list)

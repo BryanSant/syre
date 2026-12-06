@@ -23,7 +23,6 @@ const worker = (id: string, name: string): Worker => ({
   permission_mode: 'full_access',
   agents: ['claude', 'shell'],
   tags: {},
-  max_concurrent: 4,
   status: 'online',
   last_seen_at: '',
 });

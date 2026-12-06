@@ -42,7 +42,6 @@ type WorkerAdmission struct {
 	NextAdmitAt   *time.Time `json:"next_admit_at,omitzero"`
 	CooldownUntil *time.Time `json:"cooldown_until,omitzero"`
 	EffectiveMax  int        `json:"effective_max,omitzero"`
-	HardCap       int        `json:"hard_cap,omitzero"`
 }
 
 type provisionalLaunch struct {
@@ -176,11 +175,11 @@ func pruneProvisionals(in []provisionalLaunch, now time.Time) []provisionalLaunc
 	return out
 }
 
-// evaluateAdmission computes a machine's deterministic AdmissionState given its active
-// count, dynamic ceiling, headroom, smoothed load, and next task's expected peak.
+// evaluate computes a machine's deterministic AdmissionState given its active count,
+// dynamic AIMD ceiling, headroom, smoothed load, and next task's expected peak.
 func (a *admissionTracker) evaluate(
 	workerID string,
-	active, effectiveMax, hardCap int,
+	active, effectiveMax int,
 	hr *capacity.Headroom,
 	load *WorkerLoad,
 	nextReserveMB int,
@@ -189,16 +188,12 @@ func (a *admissionTracker) evaluate(
 	if effectiveMax <= 0 {
 		effectiveMax = 1
 	}
-	if hardCap < effectiveMax {
-		hardCap = effectiveMax
-	}
 	if nextReserveMB <= 0 {
 		nextReserveMB = capacity.UnknownTaskPeakMB
 	}
 	wa := WorkerAdmission{
 		State:        AdmissionAccepting,
 		EffectiveMax: effectiveMax,
-		HardCap:      hardCap,
 	}
 	if hr != nil && hr.ShedCooldownUntil != nil && now.Before(*hr.ShedCooldownUntil) {
 		return wa.coolingDown(*hr.ShedCooldownUntil, now)
@@ -206,6 +201,11 @@ func (a *admissionTracker) evaluate(
 	if active >= effectiveMax {
 		wa.State = AdmissionFull
 		wa.Reason = fmt.Sprintf("at concurrency ceiling (%d/%d)", active, effectiveMax)
+		return wa
+	}
+	if hr != nil && !hr.DiskFits() {
+		wa.State = AdmissionHolding
+		wa.Reason = fmt.Sprintf("holding: disk free %d GB below survival reserve %d GB", hr.DiskFreeGB, capacity.DiskSurvivalReserveGB)
 		return wa
 	}
 	if hr != nil && hr.RAMMB < nextReserveMB {
@@ -226,8 +226,9 @@ func (a *admissionTracker) evaluate(
 				// headroom is not known yet (its first heartbeat has not arrived) is
 				// paced, and that heartbeat runs the scheduler again.
 				plentyRAM := hr != nil && hr.TotalRAMMB > 0 && hr.RAMMB > hr.TotalRAMMB/2
+				diskOK := hr == nil || hr.DiskFits()
 				lightLoad := load == nil || load.holdScore() < LoadMediumAt
-				if !(plentyRAM && lightLoad) {
+				if !(plentyRAM && diskOK && lightLoad) {
 					wa.State = AdmissionPacing
 					wa.NextAdmitAt = &next
 					wa.Reason = fmt.Sprintf("pacing launches for warmup (%s left)", next.Sub(now).Round(time.Second))
@@ -257,8 +258,8 @@ func (a WorkerAdmission) coolingDown(until, now time.Time) WorkerAdmission {
 }
 
 // workerAdmission computes w's deterministic admission state for automatic work with
-// active slots in use, under the slot limit limit (extra of it from slot overrides).
-func (h *Hub) workerAdmission(ctx context.Context, w store.Worker, active, nextReserveMB, limit, extra int) WorkerAdmission {
+// active sessions in use, under an optional explicitCap (0 = unbounded, discovered by AIMD).
+func (h *Hub) workerAdmission(ctx context.Context, w store.Worker, active, nextReserveMB, explicitCap int) WorkerAdmission {
 	share := h.workerShare(w)
 	if share.EffectiveSharePct <= 0 {
 		return WorkerAdmission{
@@ -268,35 +269,12 @@ func (h *Hub) workerAdmission(ctx context.Context, w store.Worker, active, nextR
 	}
 	now := time.Now()
 	hr := h.workerHeadroom(ctx, w)
-	eff, hard := h.workerConcurrencyLimits(w, limit, extra)
+	eff, _ := h.aimd.ceiling(w.ID, decodeWorkerFacts(w.FactsJSON), explicitCap)
 	if hr == nil {
 		// No headroom measured yet: the shed cooldown still holds.
 		if until, ok := h.shedCooldown.until(w.ID); ok {
-			return WorkerAdmission{EffectiveMax: eff, HardCap: hard}.coolingDown(until, now)
+			return WorkerAdmission{EffectiveMax: eff}.coolingDown(until, now)
 		}
 	}
-	return h.admission.evaluate(w.ID, active, eff, hard, hr, h.workerLoad(w.ID), nextReserveMB, now)
-}
-
-// aimdHardCap is the AIMD hard cap of w (SYR-3BTDC, SYR-6KKCC): derived from its
-// hardware (base, its configured slot limit, when it reported no facts) and scaled by
-// its effective Syre Share; 0 when Share pauses it.
-func (h *Hub) aimdHardCap(w store.Worker, base int) int {
-	hardCap := deriveHardwareHardCap(decodeWorkerFacts(w.FactsJSON), workerPolicy(w))
-	if hardCap <= 0 {
-		hardCap = max(base, 1)
-	}
-	return policy.ScaleHardCap(hardCap, h.workerShare(w).EffectiveSharePct)
-}
-
-// workerConcurrencyLimits returns (effectiveMax, hardCap) for automatic work on w: the
-// AIMD ceiling and hard cap, plus the slots overrides add (extra), never above the
-// machine's slot limit (limit: configured, overrides, max_sessions, throttle).
-func (h *Hub) workerConcurrencyLimits(w store.Worker, limit, extra int) (int, int) {
-	hardCap := h.aimdHardCap(w, limit-extra)
-	if hardCap <= 0 {
-		return 0, 0
-	}
-	eff, hard, _ := h.aimd.limits(w.ID, hardCap)
-	return min(eff+extra, limit), min(hard+extra, limit)
+	return h.admission.evaluate(w.ID, active, eff, hr, h.workerLoad(w.ID), nextReserveMB, now)
 }

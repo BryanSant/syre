@@ -221,7 +221,7 @@ func TestSchedulingSurfaceMatchesOverRESTAndMCP(t *testing.T) {
 		{"inspect", map[string]any{"kind": "attempts"}, "target is required"},
 		{"request_override", map[string]any{"scope": "policy", "machine": "big", "rules": []any{"quiet_hours"}, "duration_minutes": 30, "reason": " "}, "reason is required"},
 		{"request_override", map[string]any{"scope": "policy", "rules": []any{"quiet_hours"}, "duration_minutes": 30, "reason": "x"}, "machine is required for scope policy"},
-		{"request_override", map[string]any{"scope": "machine_slots", "machine": "big", "duration_minutes": 5000, "reason": "x"}, "duration_minutes must be between"},
+		{"request_override", map[string]any{"scope": "policy", "machine": "big", "rules": []string{"max_sessions"}, "duration_minutes": 5000, "reason": "x"}, "duration_minutes must be between"},
 	} {
 		d, r, dErr, rErr := callBoth(t, direct, remote, c.name, c.args)
 		if !dErr || !rErr || !strings.Contains(d, c.want) || !strings.Contains(r, c.want) {

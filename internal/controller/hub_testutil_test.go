@@ -132,15 +132,14 @@ type fakeWorker struct {
 
 func testWorkerInfo(id, name string) protocol.WorkerInfo {
 	return protocol.WorkerInfo{
-		ID:            id,
-		Name:          name,
-		HostGroup:     name,
-		OS:            "linux",
-		Arch:          "amd64",
-		Isolation:     "host",
-		Agents:        []string{"mock"},
-		MaxConcurrent: 4,
-		Facts:         testMachineFacts(),
+		ID:        id,
+		Name:      name,
+		HostGroup: name,
+		OS:        "linux",
+		Arch:      "amd64",
+		Isolation: "host",
+		Agents:    []string{"mock"},
+		Facts:     testMachineFacts(),
 	}
 }
 
@@ -156,8 +155,7 @@ func withChatAgents(info protocol.WorkerInfo, accts ...protocol.AgentAccount) pr
 }
 
 // testMachineFacts are the facts a fake syred reports in worker.hello (every syred
-// reports some): 16 cores and 64 GiB, a hardware hard cap of 8 and an AIMD starting
-// ceiling of 4 (testWorkerInfo's MaxConcurrent).
+// reports some): 16 cores and 64 GiB, an AIMD starting ceiling of 4.
 func testMachineFacts() *protocol.MachineFacts {
 	return &protocol.MachineFacts{OSName: "linux", CPUCores: 16, RAMTotalMB: 65536}
 }

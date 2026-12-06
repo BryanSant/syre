@@ -169,7 +169,7 @@ from **Pause everything**, which is the emergency control that also suspends run
 6. **Done** when nothing is dispatchable, running or waiting in the project: final pulse,
    Play turns off.
 
-## Placement, slots and admission
+## Placement, capacity and admission
 
 Every path that puts work on a machine makes the same decision, implemented once in
 `internal/controller/placement_gate.go`: an immediate dispatch (`DispatchTask`, as a PTY task
@@ -179,15 +179,16 @@ The paths differ only in the work (its class, requirements, scopes, agent and ac
 who asks; the rules are the same.
 
 **The machines** (`placementFleet`): connected, online, not drained and not updating, not
-paused or drained by a directive. Each one's **slot limit** is its configured `max_concurrent`
-(at least 1), raised by approved `machine_slots` overrides, then capped by its policy's
-`max_sessions` (unless a policy override lifts it) and by `machine.throttle` directives
-(`max_concurrency` 0 drops the machine).
+paused or drained by a directive. Machines have **no hardcoded static slot cap**: concurrency
+is governed by live resources (RAM, CPU/load, disk) and an unbounded proactive slow-start
+AIMD ceiling. A user may optionally set an explicit cap via machine policy `max_sessions`
+(unless lifted by a policy override) or a `machine.throttle` directive (`max_concurrency` 0
+drops the machine).
 
-**What takes a slot** (`slotUse`): every live task on the machine. That is its PTY tasks
+**What counts as active work** (`slotUse`): every live task on the machine. That is its PTY tasks
 (its heartbeat's active tasks and the tasks sent to it since), its chat-backed tasks that have
 not ended (the Orchestrator's one-shot work run as an agent chat, issue runs, and the task
-behind a chat the user started on an issue), and the issues leased to it (one slot with their
+behind a chat the user started on an issue), and the issues leased to it (one count with their
 run). A plain chat the user opened, with no task behind it, takes none. The vault's run slots
 (`max_concurrent_slots`, [credential-vault.md](credential-vault.md)) are a separate count. The
 fleet views show this count as a machine's active sessions.
@@ -196,17 +197,20 @@ fleet views show this count as a machine's active sessions.
 
 1. Holds (automatic work only): machine, resource (the work's text names it), task and chat holds.
 2. The machine policy: role, in use (automatic work only), allowed work, quiet hours,
-   max sessions, load average, CPU and RAM reserves.
-3. The slot limit: `every slot is busy (n/limit)`.
+   optional `max_sessions`, load average, CPU and RAM reserves.
+3. Optional explicit concurrency cap (when set by `machine.throttle` or `policy.max_sessions`):
+   `at concurrency cap (n/limit)`.
 4. Admission (automatic work only, SYR-YQW8V): Syre Share 0% pauses the machine; shed
-   cooldown; the AIMD ceiling (the hardware cap scaled by Syre Share, plus override slots,
-   never above the slot limit); the RAM hold band (headroom below the work's launch reserve);
-   the load hold band (smoothed load at or above 70%, not counting the "never cooler than
-   heavy" display floor); launch pacing.
+   cooldown; the proactive slow-start AIMD ceiling (seeds conservatively from hardware facts,
+   discovers upward `+1` per clean window with no hardcoded cap while resources stay healthy,
+   backs off multiplicatively on shed); disk headroom (below survival reserve); the RAM hold
+   band (headroom below the work's launch reserve); the load hold band (smoothed resource load
+   at or above 70%, excluding display floors); launch pacing.
 
 **Who asks.** Work is *automatic* unless a person started it: issue runs, the Orchestrator's
 and agents' dispatches, and a queued task whose cause was not the user. A person's work (a
-session, a terminal, a task they queued) is held only by the slot limit and the machine policy:
+session, a terminal, a task they queued) is held only by the machine policy and an explicit
+concurrency cap, when the user set one:
 holds and admission protect the user's machines from work nobody asked for just now. Pause
 everything stops the scheduler outright, a person's queued tasks included; only a person
 starting work by hand gets past it. Project caps (SYR-WZGZ6) hold automatic work only.
@@ -215,8 +219,8 @@ starting work by hand gets past it. Project caps (SYR-WZGZ6) hold automatic work
 refusal instead of queuing: those end on the user's say. Any other refusal queues the task.
 
 **Starting.** Placements are serialized (`DispatchTask` takes the scheduler's lock), so each
-one sees the slots the last one took. A start records the launch (pacing and the provisional
-RAM reserve apply at once), takes the slot for the rest of the pass, and counts the overrides
+one sees the sessions the last one started. A start records the launch (pacing and the provisional
+RAM reserve apply at once), counts on its machine for the rest of the pass, and counts the overrides
 that let it through as used.
 
 **Waiting.** A task or issue left waiting has its refusals written to the placement log when
@@ -241,7 +245,7 @@ enforced by the scheduler and the daemon.
 
 - **Tighten vs loosen.** Directives that only restrict apply immediately when the Orchestrator
   sets them, attributed "user via Orchestrator", with a receipt and one-click undo. Anything that
-  loosens operator policy (more slots, lifting caps or quiet hours) goes through
+  loosens operator policy (lifting caps or quiet hours) goes through
   `request_override` and user approval.
 - **Setting** `orchestrator_policy_writes`: `tighten` (default), `confirm` (every change is an
   approval card), `none` (read-only).
@@ -284,7 +288,7 @@ which calls the REST twin.
 | Rules | `inspect kind=rules [target=<task, issue or work key>]` | `GET /api/placement/rules[?target=]` | read the active placement rules, all of them or only those covering a piece of work, with machine names |
 | Requeue | `manage_work action=requeue items=[{id}]` | `POST /api/issues/{id}/requeue`, `POST /api/tasks/{id}/requeue` | send an issue back to ready, or an ad-hoc task stranded on a machine that went away back to the queue. A task that ended, or that its connected machine still runs, is refused: stop it or migrate it |
 | Migrate | `manage_work action=migrate items=[{id, machine, note}]` | `POST /api/tasks/{id}/migrate` | stop a task, move its branch and uncommitted work to `machine` and start it there with a handoff note (see transfer-channel.md, "Task migration"). `id` may be an issue (its latest task); the result is a compact summary |
-| Break glass | `request_override(scope, …, duration_minutes, reason)` | `POST /api/overrides` | ask the user for a time-boxed exception: extra slots, a hold lifted, or machine policy rules suspended (`scope=policy`, `rules`) |
+| Break glass | `request_override(scope, …, duration_minutes, reason)` | `POST /api/overrides` | ask the user for a time-boxed exception: a hold lifted, or machine policy rules suspended (`scope=policy`, `rules`) |
 
 Permissions:
 

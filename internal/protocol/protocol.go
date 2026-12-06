@@ -376,7 +376,6 @@ type WorkerInfo struct {
 	PermissionMode string            `json:"permission_mode"`
 	Agents         []string          `json:"agents"`
 	Tags           map[string]string `json:"tags"`
-	MaxConcurrent  int               `json:"max_concurrent"`
 	Facts          *MachineFacts     `json:"facts,omitzero"`
 	// Version is syred's build version (ldflags main.version). Empty or "dev"
 	// means unknown and never counts as a mismatch with the hub.
@@ -428,6 +427,9 @@ type WorkerMetrics struct {
 	MemTotalMB  uint64  `json:"mem_total_mb"`
 	SwapUsedMB  uint64  `json:"swap_used_mb,omitzero"`
 	SwapTotalMB uint64  `json:"swap_total_mb,omitzero"`
+	// DiskFreeGB and DiskTotalGB report live root-volume space (0 when unknown).
+	DiskFreeGB  uint64 `json:"disk_free_gb,omitzero"`
+	DiskTotalGB uint64 `json:"disk_total_gb,omitzero"`
 	// LoadAvg is the 1-minute load average (0 on Windows, which has none).
 	LoadAvg float64 `json:"loadavg"`
 	// GPUPercent is GPU utilization 0-100 when the platform reports it (macOS
@@ -984,7 +986,7 @@ type MachinePolicy struct {
 	// AllowedWork limits the work classes the machine runs (empty: all).
 	AllowedWork []string `json:"allowed_work,omitempty"`
 	// SharePct is the Syre Share availability dial (0..100; nil = 100% Dedicated).
-	// Compiles deterministically into RAM/CPU reserves and hard_cap (SYR-6KKCC).
+	// Compiles deterministically into RAM/CPU reserves (SYR-6KKCC); 0 pauses the machine.
 	SharePct *int `json:"share_pct,omitempty"`
 	// BoostWhenAway promotes effective_share_pct to AwaySharePct (default 100) after
 	// AwayAfterS (default 300s) of user input inactivity (UserIdleS).

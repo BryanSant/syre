@@ -82,7 +82,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		_ = conn.Close(websocket.StatusProtocolError, "invalid worker.hello")
 		return
 	}
-	// Admission derives a machine's capacity from these facts (deriveHardwareHardCap).
+	// Admission derives a machine's capacity from these facts (initialSlowStartCeiling).
 	if f := hello.Worker.Facts; f == nil || (f.CPUCores <= 0 && f.RAMTotalMB <= 0) {
 		h.logger.Error("rejecting syred: worker.hello carries no machine facts", "worker_id", hello.Worker.ID, "name", hello.Worker.Name)
 		_ = conn.Close(websocket.StatusProtocolError, "worker.hello carries no machine facts")
@@ -154,7 +154,6 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		PermissionMode: store.PermissionMode(hello.Worker.PermissionMode),
 		Agents:         hello.Worker.Agents,
 		Tags:           hello.Worker.Tags,
-		MaxConcurrent:  hello.Worker.MaxConcurrent,
 		Status:         "online",
 		LastSeenAt:     now,
 		FactsJSON:      factsJSON,
@@ -605,31 +604,21 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 		if metrics == nil {
 			metrics = h.WorkerMetrics(wc.id)
 		}
+		facts := decodeWorkerFacts(w.FactsJSON)
 		cores := 0
-		if f := decodeWorkerFacts(w.FactsJSON); f != nil {
-			cores = f.CPUCores
+		if facts != nil {
+			cores = facts.CPUCores
 		}
 		hr := h.workerHeadroom(ctx, w)
-		// The slots in use and the ceiling are the placement gate's (placement_gate.go).
 		f := h.fleetOf(ctx, []store.Worker{w})
 		occupied := f.occupied[w.ID]
-		limit := max(w.MaxConcurrent, 1)
-		if fw, ok := f.worker(w.ID); ok {
-			limit = fw.MaxConcurrent
-		}
-		extra := f.slots.extra(w.ID)
-		// The load's slots component weighs the slots in use against the AIMD ceiling (with
-		// the slots overrides add): the configured limit is the gate's own check, and a
-		// load held high by it would keep the hold band shut long after a slot frees.
-		hardCap := h.aimdHardCap(w, limit-extra)
-		aimdMax := 0
-		if hardCap > 0 {
-			aimdMax, _, _ = h.aimd.limits(w.ID, hardCap)
-			aimdMax += extra
-		}
-		load := h.updateLoadWithHeadroom(wc.id, metrics, hr, cores, occupied, aimdMax, time.Now(), env.Seq)
-		cooling := hr != nil && hr.ShedCooldownUntil != nil && time.Now().Before(*hr.ShedCooldownUntil)
-		h.aimd.onHeartbeat(wc.id, occupied, hardCap, &load, cooling, time.Now())
+		explicitCap := f.explicitCap[w.ID]
+		aimdMax, _ := h.aimd.ceiling(w.ID, facts, explicitCap)
+		full := occupied >= aimdMax || (explicitCap > 0 && occupied >= explicitCap)
+		now := time.Now()
+		load := h.updateLoadWithHeadroom(wc.id, metrics, hr, cores, full, now, env.Seq)
+		cooling := hr != nil && hr.ShedCooldownUntil != nil && now.Before(*hr.ShedCooldownUntil)
+		h.aimd.onHeartbeat(wc.id, occupied, facts, explicitCap, hr, &load, cooling, now)
 		h.broadcastFleetUpdate("worker", toWorkerView(w, occupied, p.Metrics))
 		h.rescheduleIfAdmitted(ctx, w)
 	}

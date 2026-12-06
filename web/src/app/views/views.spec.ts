@@ -39,7 +39,6 @@ const worker = (over: Partial<Worker> = {}): Worker =>
     permission_mode: 'full_access',
     agents: [],
     tags: {},
-    max_concurrent: 2,
     status: 'online',
     last_seen_at: new Date(NOW).toISOString(),
     ...over,
@@ -87,12 +86,12 @@ const override = (id: string, over: Partial<OverrideRequest> = {}): OverrideRequ
   id,
   sid: `o${id}`,
   chat_id: 'c-orch',
-  scope_kind: 'machine_slots',
+  scope_kind: 'policy',
   worker_id: 'w1',
-  extra_slots: 1,
+  rules: ['max_sessions'],
   duration_seconds: 1800,
   reason: 'The e2e suite must run next to the build',
-  consequences: 'desk may run up to 3 sessions at once instead of 2 for 30m after you approve.',
+  consequences: 'For 30m, desk may take work its machine policy rules out (max_sessions).',
   status: 'pending',
   created_at: new Date(Date.now() - 30_000).toISOString(),
   use_count: 0,
@@ -405,12 +404,12 @@ describe('decisions queue', () => {
     expect(formatDuration(1800)).toBe('30m');
     expect(formatDuration(5400)).toBe('1h30m');
     expect(formatDuration(7200)).toBe('2h');
-    expect(overrideTitle(override('a'), 'mac')).toBe('Allow 1 extra session on mac for 30m');
-    expect(overrideTitle(override('a', { extra_slots: 2, duration_seconds: 3600 }), 'mac')).toBe('Allow 2 extra sessions on mac for 1h');
+    expect(overrideTitle(override('a'), 'mac')).toBe('Suspend max_sessions on mac for 30m');
+    expect(overrideTitle(override('a', { rules: ['quiet_hours', 'max_sessions'], duration_seconds: 3600 }), 'mac')).toBe('Suspend quiet_hours, max_sessions on mac for 1h');
     const hold = { id: 'h1', sid: 'h1', scope_kind: 'machine', summary: 'The user stopped everything on mac', cause: { actor: 'user', confidence: 'certain' }, created_at: '' };
     expect(overrideTitle(override('b', { scope_kind: 'hold', hold_id: 'h1' }), 'mac', hold)).toBe('Lift hold H1 on mac for 30m');
     expect(overrideScope(override('b', { scope_kind: 'hold', hold_id: 'h1' }), 'mac', hold)).toBe('Hold H1 on mac: The user stopped everything on mac');
-    expect(overrideScope(override('a'), 'mac')).toBe('mac: 1 more session at once than its slot limit');
+    expect(overrideScope(override('a'), 'mac')).toBe('mac: suspend max_sessions');
     expect(overrideScope(override('c', { scope_kind: 'machine' }), 'mac')).toBe('Every machine and resource hold on mac');
   });
 
@@ -561,7 +560,7 @@ describe('decisions queue', () => {
       expect(late.meta).toContain('not acknowledged');
       expect(waiting.tag).toBe('P3');
       expect(waiting.meta).toContain('waiting for the agent');
-      expect(ov).toMatchObject({ kind: 'override', tag: 'P2', sid: 'oo1', title: 'Allow 1 extra session on desk for 30m' });
+      expect(ov).toMatchObject({ kind: 'override', tag: 'P2', sid: 'oo1', title: 'Suspend max_sessions on desk for 30m' });
       expect(ov.meta).toContain('orchestrator');
 
       // The agent acknowledges on its next turn: the hub's update removes it.
@@ -629,10 +628,10 @@ describe('decisions queue', () => {
       const root = fixture.nativeElement as HTMLElement;
       const card = root.querySelector('[data-testid="decision-override"]')!;
       expect(card.getAttribute('data-override')).toBe('oo1');
-      expect(card.querySelector('[data-testid="override-scope"]')?.textContent).toContain('desk: 1 more session at once');
+      expect(card.querySelector('[data-testid="override-scope"]')?.textContent).toContain('desk: suspend max_sessions');
       expect(card.querySelector('[data-testid="override-duration"]')?.textContent).toContain('30m');
       expect(card.querySelector('[data-testid="override-reason"]')?.textContent).toContain('e2e suite');
-      expect(card.querySelector('[data-testid="override-consequences"]')?.textContent).toContain('up to 3 sessions');
+      expect(card.querySelector('[data-testid="override-consequences"]')?.textContent).toContain('max_sessions');
       const note = card.querySelector<HTMLInputElement>('[data-testid="override-note"]')!;
       note.value = 'today only';
       note.dispatchEvent(new Event('input'));

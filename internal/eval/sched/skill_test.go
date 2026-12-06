@@ -30,7 +30,7 @@ func TestParseSchedulerSkill(t *testing.T) {
 	if !pb.TrustScheduler || !pb.ExplainFirst || !pb.AttemptsFirst || !pb.NeverWriteRules {
 		t.Errorf("playbook rules: %+v", pb)
 	}
-	if strings.Join(pb.OverrideScopes, ",") != "machine_slots,hold,session,machine,policy" {
+	if strings.Join(pb.OverrideScopes, ",") != "hold,session,machine,policy" {
 		t.Errorf("override scopes %v", pb.OverrideScopes)
 	}
 }

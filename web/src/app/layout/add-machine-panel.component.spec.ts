@@ -23,7 +23,6 @@ function localWorker(status: string, extra: Partial<Worker> = {}): Worker {
     permission_mode: 'full_access',
     agents: [],
     tags: {},
-    max_concurrent: 2,
     status,
     last_seen_at: new Date().toISOString(),
     launch: 'local',

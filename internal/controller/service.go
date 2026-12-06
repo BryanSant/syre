@@ -45,7 +45,6 @@ type WorkerStatusView struct {
 	PermissionMode string                  `json:"permission_mode"`
 	Agents         []string                `json:"agents"`
 	Tags           map[string]string       `json:"tags"`
-	MaxConcurrent  int                     `json:"max_concurrent"`
 	Status         string                  `json:"status"`
 	ActiveTasks    int                     `json:"active_tasks"`
 	LastSeenAt     time.Time               `json:"last_seen_at"`
@@ -122,7 +121,6 @@ func toWorkerView(w store.Worker, active int, metrics *protocol.WorkerMetrics) W
 		PermissionMode:   string(w.PermissionMode),
 		Agents:           w.Agents,
 		Tags:             w.Tags,
-		MaxConcurrent:    w.MaxConcurrent,
 		Status:           w.Status,
 		ActiveTasks:      active,
 		LastSeenAt:       w.LastSeenAt,
@@ -579,7 +577,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		s.hub.schedMu.Lock()
 		defer s.hub.schedMu.Unlock()
 	}
-	// The machines that take new work now, with their slot limits and what occupies them
+	// The machines that take new work now, with any explicit concurrency caps and their active sessions
 	// (placement_gate.go).
 	fleet, err := s.hub.placementFleet(ctx)
 	if err != nil {
@@ -719,8 +717,8 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		popts = s.hub.withAccounts(ctx, popts, req.Agent, req.AccountID, automatic)
 	}
 	// The placement gate (placement_gate.go) asks the same as for the scheduler's work,
-	// as whoever dispatched it: a person's work is held only by the slot limit and the
-	// machine policy; automatic work also by holds and admission.
+	// as whoever dispatched it: a person's work is held only by the machine policy and an
+	// explicit concurrency cap; automatic work also by holds and admission.
 	reserve := peak
 	if reserve == 0 && req.Agent != "shell" && sessionKind != "terminal" {
 		reserve = capacity.UnknownTaskPeakMB
@@ -1444,8 +1442,8 @@ func (s *FleetService) BuildCompactContext(ctx context.Context, sessionID string
 	if err == nil && len(fs.Workers) > 0 {
 		b.WriteString("Machines:\n")
 		for _, w := range fs.Workers {
-			line := fmt.Sprintf("- %s (id=%s, %s, %s/%s, active=%d/%d, agents=[%s]",
-				w.Name, cmp.Or(w.SID, w.ID), w.Status, w.OS, w.Arch, w.ActiveTasks, w.MaxConcurrent, strings.Join(w.Agents, ","))
+			line := fmt.Sprintf("- %s (id=%s, %s, %s/%s, active=%d, agents=[%s]",
+				w.Name, cmp.Or(w.SID, w.ID), w.Status, w.OS, w.Arch, w.ActiveTasks, strings.Join(w.Agents, ","))
 			if w.Facts != nil {
 				line += fmt.Sprintf(", virt=%s, %dc/%dGB RAM, %dGB free",
 					w.Facts.Virtualization, w.Facts.CPUCores, w.Facts.RAMTotalMB/1024, w.Facts.DiskFreeGB)

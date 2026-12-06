@@ -14,8 +14,8 @@ import (
 )
 
 // Override requests (break-glass, PRD §5.8a): an orchestrator asks the user for a
-// time-boxed exception — one more session on a machine than its slot limit, or a hold
-// lifted for a while — with request_override. The request shows in Needs you with what
+// time-boxed exception — machine policy rules suspended, or a hold lifted for a
+// while — with request_override. The request shows in Needs you with what
 // approving allows. Approval is enforced (the scheduler, dispatch, steer, cancel,
 // restarts and fan-out honour it for its scope) until it expires, and measured (every
 // action it lets through is counted). The decision, and the expiry, reach the
@@ -36,13 +36,12 @@ var errOverrideDecided = errors.New("the override request was already decided")
 
 // requestOverrideInput is the request_override MCP tool input (and POST /api/overrides).
 type requestOverrideInput struct {
-	Scope           string   `json:"scope" jsonschema:"machine_slots: run more sessions at once on a machine than its slot limit; hold: lift one hold (h…) for a while; session: lift the session holds on one task or chat; machine: lift the machine and resource holds on a machine; policy: suspend machine policy rules (rules) on a machine"`
+	Scope           string   `json:"scope" jsonschema:"hold: lift one hold (h…) for a while; session: lift the session holds on one task or chat; machine: lift the machine and resource holds on a machine; policy: suspend machine policy rules (rules) on a machine"`
 	Rules           []string `json:"rules,omitempty" jsonschema:"For policy: the machine policy rules to suspend: role, allowed_work, quiet_hours, max_sessions, max_loadavg, reserve_cpu, min_free_ram"`
-	Machine         string   `json:"machine,omitempty" jsonschema:"For machine_slots and machine: the machine (id, sid m… or name)"`
+	Machine         string   `json:"machine,omitempty" jsonschema:"For machine and policy: the machine (id, sid m… or name)"`
 	HoldID          string   `json:"hold_id,omitempty" jsonschema:"For hold: the hold id or sid (h…)"`
 	TaskID          string   `json:"task_id,omitempty" jsonschema:"For session: the task id or sid (t…)"`
 	ChatID          string   `json:"chat_id,omitempty" jsonschema:"For session: the agent chat id or sid (c…)"`
-	ExtraSlots      int      `json:"extra_slots,omitzero" jsonschema:"For machine_slots: sessions allowed beyond the limit (default 1, max 8)"`
 	DurationMinutes int      `json:"duration_minutes" jsonschema:"How long the override lasts once approved, in minutes (1-1440)"`
 	Reason          string   `json:"reason" jsonschema:"Why you need it, in one or two sentences the user can judge"`
 }
@@ -59,7 +58,7 @@ func (h *Hub) createOverride(ctx context.Context, chatID string, in requestOverr
 	}
 	o := store.Override{ChatID: chatID, ScopeKind: strings.TrimSpace(in.Scope), DurationSeconds: in.DurationMinutes * 60, Reason: reason}
 	switch o.ScopeKind {
-	case store.OverrideScopeMachineSlots, store.OverrideScopeMachine, store.OverrideScopePolicy:
+	case store.OverrideScopeMachine, store.OverrideScopePolicy:
 		m := strings.TrimSpace(in.Machine)
 		if m == "" {
 			return store.Override{}, fmt.Errorf("machine is required for scope %s", o.ScopeKind)
@@ -75,15 +74,6 @@ func (h *Hub) createOverride(ctx context.Context, chatID string, in requestOverr
 				return store.Override{}, err
 			}
 			o.Rules = rules
-		}
-		if o.ScopeKind == store.OverrideScopeMachineSlots {
-			o.ExtraSlots = in.ExtraSlots
-			if o.ExtraSlots == 0 {
-				o.ExtraSlots = 1
-			}
-			if o.ExtraSlots < 1 || o.ExtraSlots > 8 {
-				return store.Override{}, errors.New("extra_slots must be between 1 and 8")
-			}
 		}
 	case store.OverrideScopeHold:
 		ref := strings.TrimSpace(in.HoldID)
@@ -113,7 +103,7 @@ func (h *Hub) createOverride(ctx context.Context, chatID string, in requestOverr
 			return store.Override{}, errors.New("task_id or chat_id is required for scope session")
 		}
 	default:
-		return store.Override{}, fmt.Errorf("unknown scope %q (want machine_slots, hold, session, machine or policy)", in.Scope)
+		return store.Override{}, fmt.Errorf("unknown scope %q (want hold, session, machine or policy)", in.Scope)
 	}
 	o.Consequences = h.overrideConsequences(ctx, o)
 	o, err := h.store.CreateOverride(context.WithoutCancel(ctx), o)
@@ -150,8 +140,6 @@ func (h *Hub) overrideScopeLabel(ctx context.Context, o store.Override) string {
 	switch o.ScopeKind {
 	case store.OverrideScopePolicy:
 		return fmt.Sprintf("suspend %s on %s", strings.Join(o.Rules, ", "), where)
-	case store.OverrideScopeMachineSlots:
-		return fmt.Sprintf("run %d extra session%s at once on %s", o.ExtraSlots, plural(o.ExtraSlots), where)
 	case store.OverrideScopeHold:
 		if hd, err := h.store.GetHold(ctx, o.HoldID); err == nil {
 			return fmt.Sprintf("lift hold %s on %s", hd.SID, h.holdScopeLabel(ctx, hd))
@@ -182,13 +170,6 @@ func (h *Hub) overrideConsequences(ctx context.Context, o store.Override) string
 	case store.OverrideScopePolicy:
 		return fmt.Sprintf("For %s, %s may take work its machine policy rules out (%s): the hub and the machine both let it through. The rules apply again when the override expires.",
 			dur, where, strings.Join(o.Rules, ", "))
-	case store.OverrideScopeMachineSlots:
-		limit := 1
-		if w, err := h.store.GetWorker(ctx, o.WorkerID); err == nil && w.MaxConcurrent > 0 {
-			limit = w.MaxConcurrent
-		}
-		return fmt.Sprintf("%s may run up to %d sessions at once instead of %d for %s after you approve. It may run hotter and slower; the limit comes back by itself when the override expires.",
-			where, limit+o.ExtraSlots, limit, dur)
 	case store.OverrideScopeHold:
 		label := o.HoldID
 		if hd, err := h.store.GetHold(ctx, o.HoldID); err == nil {
@@ -360,53 +341,6 @@ func (h *Hub) useOverride(ctx context.Context, o store.Override) {
 			MetaJSON: auditMeta(map[string]any{"override_sid": cur.SID}),
 		})
 	}
-}
-
-// slotPlan applies the approved machine_slots overrides to a worker list for placement.
-type slotPlan struct {
-	base map[string]int
-	ovs  map[string][]store.Override
-}
-
-// extra is the slots the approved overrides add to workerID's limit.
-func (p slotPlan) extra(workerID string) int {
-	n := 0
-	for _, o := range p.ovs[workerID] {
-		n += o.ExtraSlots
-	}
-	return n
-}
-
-// applySlotOverrides returns workers with their slot limits raised by the machine_slots
-// overrides in force, and the plan to measure their use with.
-func (h *Hub) applySlotOverrides(ctx context.Context, workers []store.Worker) ([]store.Worker, slotPlan) {
-	plan := slotPlan{base: map[string]int{}, ovs: map[string][]store.Override{}}
-	for _, o := range h.activeOverrides(ctx, time.Now().UTC()) {
-		if o.ScopeKind == store.OverrideScopeMachineSlots {
-			plan.ovs[o.WorkerID] = append(plan.ovs[o.WorkerID], o)
-		}
-	}
-	if len(plan.ovs) == 0 {
-		return workers, plan
-	}
-	out := make([]store.Worker, len(workers))
-	for i, w := range workers {
-		limit := max(w.MaxConcurrent, 1)
-		plan.base[w.ID] = limit
-		w.MaxConcurrent = limit + plan.extra(w.ID)
-		out[i] = w
-	}
-	return out, plan
-}
-
-// placed measures a placement on workerID that found active sessions there: when the
-// machine was at (or over) its own limit, the slot override made it possible.
-func (h *Hub) placed(ctx context.Context, p slotPlan, workerID string, active int) {
-	ovs := p.ovs[workerID]
-	if len(ovs) == 0 || active < p.base[workerID] {
-		return
-	}
-	h.useOverride(ctx, ovs[0])
 }
 
 // expireOverrides ends the approved overrides whose time is up and tells the

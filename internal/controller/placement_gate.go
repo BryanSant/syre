@@ -19,11 +19,11 @@ import (
 // same three things, implemented once here:
 //
 //   - placementFleet: which machines may take new work at all (connected, online, not
-//     drained or updating, not paused or drained by a directive) and each one's slot
-//     limit: its configured max_concurrent (at least 1), raised by approved
-//     machine_slots overrides, lowered by the machine policy's max_sessions (unless an
-//     override lifts it) and by machine.throttle directives.
-//   - slotUse: what occupies each machine's slots.
+//     drained or updating, not paused or drained by a directive) and any explicit user
+//     concurrency cap from machine policy max_sessions (unless lifted by a policy
+//     override) or machine.throttle directives (0 means unbounded; AIMD discovers the
+//     machine's concurrency ceiling from live resources).
+//   - slotUse: what occupies each machine's active sessions.
 //   - gate: may this work start on this machine now, and if not, why and whether the
 //     scheduler should look again when the machine reports (a wait).
 //
@@ -40,8 +40,8 @@ type placementAsk struct {
 	// bands, shed cooldown, launch pacing) apply to automatic work only, as does the
 	// machine policy's in-use rule: they protect the user's machines from work nobody
 	// asked for just now. Work a person starts (a terminal, a session, a task they
-	// queued) is held only by the machine's slot limit and its policy, the limits the
-	// user set for every piece of work.
+	// queued) is held only by the machine's policy and any concurrency cap the user set
+	// (max_sessions, a throttle), the limits that apply to every piece of work.
 	automatic bool
 	// work is the work class the machine policy's allowed_work checks (protocol.Work*);
 	// subject names it in the policy block counters.
@@ -77,13 +77,14 @@ type gateVerdict struct {
 type placementFleet struct {
 	// all is every machine (a machine named outside a chat's scope is refused by name).
 	all []store.Worker
-	// workers may take new work; each one's MaxConcurrent is its slot limit.
+	// workers may take new work.
 	workers []store.Worker
-	// occupied counts what holds each machine's slots (slotUse), plus the work started
-	// since the snapshot.
+	// occupied counts active managed sessions on each machine (slotUse), plus work
+	// started since the snapshot.
 	occupied map[string]int
-	// slots measures the machine_slots overrides that raised a limit.
-	slots slotPlan
+	// explicitCap holds an optional user-set concurrency cap per machine from policy
+	// max_sessions (unless lifted) or machine.throttle directives (0 = unbounded).
+	explicitCap map[string]int
 	// dropped are the machines that take no new work now, and why.
 	dropped []Rejection
 }
@@ -117,24 +118,26 @@ func (h *Hub) fleetOf(ctx context.Context, all []store.Worker) placementFleet {
 			f.dropped = append(f.dropped, Rejection{WorkerID: w.ID, WorkerName: w.Name, Reason: why})
 			continue
 		}
-		if w.MaxConcurrent <= 0 {
-			w.MaxConcurrent = 1
-		}
 		open = append(open, w)
 	}
-	// Approved machine_slots overrides raise a machine's limit while they last; its
-	// policy's max_sessions and a throttle directive then cap it (an override cannot
-	// lift a cap the user set; a policy override that lifts max_sessions can).
-	limited, slots := h.applySlotOverrides(ctx, open)
+	// Optional explicit caps: machine policy max_sessions (unless a policy override lifts
+	// it) and machine.throttle directives. 0 means unbounded (AIMD + resources govern).
+	caps := map[string]int{}
 	lifts := h.policyLifts(ctx, h.directiveClock())
-	for i, w := range limited {
+	for _, w := range open {
 		if p := workerPolicy(w); p != nil && p.MaxSessions > 0 && !lifts[w.ID].rules[policy.RuleMaxSessions] {
-			limited[i].MaxConcurrent = min(w.MaxConcurrent, p.MaxSessions)
+			caps[w.ID] = p.MaxSessions
 		}
 	}
-	f.workers = h.applyMachineDirectives(ctx, limited)
-	f.dropped = append(f.dropped, droppedBy(limited, f.workers, "a directive (pause, drain or throttle)")...)
-	f.slots = slots
+	var throttleCaps map[string]int
+	f.workers, throttleCaps = h.applyMachineDirectives(ctx, open)
+	for id, tc := range throttleCaps {
+		if tc > 0 && (caps[id] <= 0 || tc < caps[id]) {
+			caps[id] = tc
+		}
+	}
+	f.dropped = append(f.dropped, droppedBy(open, f.workers, "a directive (pause, drain or throttle)")...)
+	f.explicitCap = caps
 	f.occupied = h.slotUse(ctx)
 	return f
 }
@@ -149,16 +152,16 @@ func (f *placementFleet) worker(id string) (store.Worker, bool) {
 	return store.Worker{}, false
 }
 
-// slotUse counts what occupies each machine's slots. A slot is held by every live
-// task on the machine (docs/design/activity.md: slots are active tasks against
-// max_concurrent; docs/prd.md §5.6: max concurrent managed sessions):
+// slotUse counts each machine's active sessions: every live task on the machine
+// (docs/prd.md §5.6: concurrent managed sessions). The count is what an explicit cap
+// and the AIMD ceiling are compared with:
 //
 //   - its PTY tasks: the heartbeat's active tasks, and the tasks sent to it since;
 //   - its chat-backed tasks that have not ended: the Orchestrator's one-shot work run
 //     as an agent chat and autopilot's issue runs;
-//   - the issues leased to it (the lease's task; one slot with the run's task).
+//   - the issues leased to it (the lease's task; one count with the run's task).
 //
-// A chat the user opened takes no slot, with or without an issue (the task behind a chat
+// A chat the user opened is not counted, with or without an issue (the task behind a chat
 // started on an issue stays open for the life of the chat: direct_issue.go): the design
 // is silent on user chats and placement never counted one. (The vault's run slots are a separate
 // count: docs/design/credential-vault.md.)
@@ -210,7 +213,8 @@ func (h *Hub) slotHolders(ctx context.Context) map[string]map[string]bool {
 // The checks run in a fixed order and the first refusal is the answer.
 func (h *Hub) gate(ctx context.Context, f *placementFleet, w store.Worker, ask placementAsk) gateVerdict {
 	occupied := f.occupied[w.ID]
-	v := gateVerdict{slots: max(w.MaxConcurrent, 1)}
+	explicitCap := f.explicitCap[w.ID]
+	v := gateVerdict{slots: explicitCap}
 	// 1. Holds refuse automatic work on their machine, resource, task or chat.
 	if ask.automatic {
 		hc := ask.hold
@@ -233,19 +237,27 @@ func (h *Hub) gate(ctx context.Context, f *placementFleet, w store.Worker, ask p
 		return v
 	}
 	v.policyLift = lift
-	// 3. The slot limit (placementFleet), for everyone.
-	if occupied >= v.slots {
-		v.reason, v.wait = fmt.Sprintf("every slot is busy (%d/%d)", occupied, v.slots), true
+	// 3. Optional explicit concurrency cap (from policy max_sessions or machine.throttle).
+	if explicitCap > 0 && occupied >= explicitCap {
+		v.reason, v.wait = fmt.Sprintf("at concurrency cap (%d/%d)", occupied, explicitCap), true
 		return v
 	}
 	if !ask.automatic {
+		if v.slots <= 0 {
+			eff, _ := h.aimd.ceiling(w.ID, decodeWorkerFacts(w.FactsJSON), explicitCap)
+			v.slots = max(eff, occupied+1)
+		}
 		return v
 	}
 	// 4. Admission for automatic work (SYR-YQW8V): Syre Share, shed cooldown, the AIMD
-	// ceiling, the RAM and load hold bands, launch pacing.
-	adm := h.workerAdmission(ctx, w, occupied, ask.reserveMB, v.slots, f.slots.extra(w.ID))
+	// discovered ceiling, disk/RAM/load hold bands, launch pacing.
+	adm := h.workerAdmission(ctx, w, occupied, ask.reserveMB, explicitCap)
 	if adm.EffectiveMax > 0 {
-		v.slots = min(v.slots, adm.EffectiveMax)
+		if v.slots > 0 {
+			v.slots = min(v.slots, adm.EffectiveMax)
+		} else {
+			v.slots = adm.EffectiveMax
+		}
 	}
 	if adm.State != AdmissionAccepting {
 		v.reason, v.wait = adm.Reason, true
@@ -297,7 +309,6 @@ func (g *gateRun) started(workerID string) {
 	if v.policyLift != nil {
 		g.h.useOverride(g.ctx, *v.policyLift)
 	}
-	g.h.placed(g.ctx, g.fleet.slots, workerID, g.fleet.occupied[workerID])
 	g.h.admission.recordLaunch(workerID, uint64(max(g.ask.reserveMB, 0)), time.Now())
 	if g.fleet.occupied == nil {
 		g.fleet.occupied = map[string]int{}
@@ -356,7 +367,7 @@ func (h *Hub) machineAdmission(ctx context.Context, w store.Worker) (int, Worker
 	if !ok {
 		return occupied, WorkerAdmission{State: AdmissionPaused, Reason: "takes no new work now"}
 	}
-	return occupied, h.workerAdmission(ctx, fw, occupied, capacity.UnknownTaskPeakMB, fw.MaxConcurrent, f.slots.extra(w.ID))
+	return occupied, h.workerAdmission(ctx, fw, occupied, capacity.UnknownTaskPeakMB, f.explicitCap[w.ID])
 }
 
 // waitLog remembers, per waiting task or issue, the refusals last written to the

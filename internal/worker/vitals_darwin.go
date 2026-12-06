@@ -114,6 +114,12 @@ func (s *vitalsSampler) sample(m *protocol.WorkerMetrics) {
 		m.SwapTotalMB = binary.NativeEndian.Uint64(raw[0:8]) / (1 << 20)
 		m.SwapUsedMB = binary.NativeEndian.Uint64(raw[16:24]) / (1 << 20)
 	}
+	var st unix.Statfs_t
+	if err := unix.Statfs("/", &st); err == nil && st.Bsize > 0 {
+		bsize := uint64(st.Bsize)
+		m.DiskTotalGB = (st.Blocks * bsize) >> 30
+		m.DiskFreeGB = (st.Bavail * bsize) >> 30
+	}
 }
 
 // memUsed is Activity Monitor's "Memory Used": app memory (anonymous pages that are not

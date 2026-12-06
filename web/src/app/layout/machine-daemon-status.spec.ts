@@ -17,7 +17,6 @@ function worker(status: string): Worker {
     permission_mode: 'full_access',
     agents: ['claude'],
     tags: {},
-    max_concurrent: 2,
     status,
     last_seen_at: new Date().toISOString(),
     launch: 'ssh',

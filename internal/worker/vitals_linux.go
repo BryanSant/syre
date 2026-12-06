@@ -7,6 +7,7 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+	"syscall"
 
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -63,6 +64,12 @@ func (s *vitalsSampler) sample(m *protocol.WorkerMetrics) {
 	}
 	if raw := s.read("meminfo"); len(raw) > 0 {
 		parseMeminfo(raw, m)
+	}
+	var st syscall.Statfs_t
+	if err := syscall.Statfs("/", &st); err == nil && st.Bsize > 0 {
+		bsize := uint64(st.Bsize)
+		m.DiskTotalGB = (st.Blocks * bsize) >> 30
+		m.DiskFreeGB = (st.Bavail * bsize) >> 30
 	}
 }
 

@@ -248,7 +248,8 @@ test.describe('Human control (mock engine)', () => {
     const env = loadEnv();
     const ask = (reason: string) =>
       postJSON<{ id: string; sid: string }>(page, '/api/overrides', {
-        scope: 'machine_slots',
+        scope: 'policy',
+        rules: ['max_sessions'],
         machine: env.workerSid,
         duration_minutes: 30,
         reason,
@@ -262,7 +263,7 @@ test.describe('Human control (mock engine)', () => {
     // Both show in Work's Decisions rail; the item opens the dialog on its card.
     const rail = page.getByTestId('decisions-rail');
     await expect(rail.locator(`[data-override="${first.sid}"]`)).toContainText(
-      `Allow 1 extra session on ${env.workerName} for 30m`,
+      `Suspend max_sessions on ${env.workerName} for 30m`,
     );
     await expect(rail.locator(`[data-override="${second.sid}"]`)).toBeVisible();
     await rail.locator(`[data-override="${first.sid}"]`).click();
@@ -271,12 +272,12 @@ test.describe('Human control (mock engine)', () => {
       .locator(`[data-testid="decision-override"][data-override="${first.sid}"]`);
     await expect(card).toBeVisible();
     await expect(card.getByTestId('override-scope')).toContainText(
-      `${env.workerName}: 1 more session at once than its slot limit`,
+      `${env.workerName}: suspend max_sessions`,
     );
     await expect(card.getByTestId('override-duration')).toContainText('30m');
     await expect(card.getByTestId('override-reason')).toContainText('finish before the release');
     await expect(card.getByTestId('override-consequences')).toContainText(
-      'sessions at once instead of',
+      'may take work its machine policy rules out (max_sessions)',
     );
     await card.getByTestId('override-note').fill('today only');
     await card.getByTestId('override-approve').click();

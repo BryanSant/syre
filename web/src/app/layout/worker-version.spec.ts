@@ -20,7 +20,6 @@ function worker(id: string, version?: string): Worker {
     permission_mode: 'full_access',
     agents: ['claude'],
     tags: {},
-    max_concurrent: 2,
     status: 'online',
     last_seen_at: new Date().toISOString(),
     version,

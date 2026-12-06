@@ -421,7 +421,6 @@ a credential exits with a pointer to `syred join`, unless the hub runs `--no-aut
 # /etc/syre/syred.toml
 controller_url = "wss://syre-hub.example-tailnet.ts.net/ws/worker"
 name = "bocabox"
-max_concurrent = 2
 # sandbox = true          # opt-in: no YOLO/skip-permissions flags, shell driver refused
 # allowed_roots = ["/home/me/src"]
 

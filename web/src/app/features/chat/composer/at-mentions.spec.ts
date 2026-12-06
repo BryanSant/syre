@@ -22,7 +22,6 @@ function worker(id: string, name: string, overrides: Partial<Worker> = {}): Work
     isolation: 'host',
     agents: ['agy'],
     status: 'online',
-    max_concurrent: 4,
     active_tasks: 0,
     last_seen_at: '',
     ...overrides,

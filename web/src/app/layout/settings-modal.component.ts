@@ -408,7 +408,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
           </p>
           <label class="flex items-start gap-2 pt-1 fs-12 text-[var(--sy-text)]">
             <input type="checkbox" class="mt-0.5" data-testid="settings-override-self-approve" [ngModel]="overrideSelfApprove()" (ngModelChange)="overrideSelfApprove.set($event)" name="overrideSelfApprove" />
-            <span>Let the Orchestrator approve its own overrides<span class="block fs-11.5 text-[var(--sy-text-muted)]">Off by default: every break-glass request (more sessions, a lifted hold, a suspended machine rule) waits for you. On, the Orchestrator's requests take effect at once and are reported as its own decision.</span></span>
+            <span>Let the Orchestrator approve its own overrides<span class="block fs-11.5 text-[var(--sy-text-muted)]">Off by default: every break-glass request (a lifted hold, a suspended machine rule) waits for you. On, the Orchestrator's requests take effect at once and are reported as its own decision.</span></span>
           </label>
         </div>
 

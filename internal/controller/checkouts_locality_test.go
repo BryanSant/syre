@@ -14,9 +14,9 @@ import (
 // spills to the other machines, least loaded first (SYR-WCH0N).
 func TestLocalityPreferredUntilSaturated(t *testing.T) {
 	t.Parallel()
-	local := store.Worker{ID: "w-local", Name: "local", Status: "online", MaxConcurrent: 2, Agents: []string{"mock"}}
-	remote := store.Worker{ID: "w-remote", Name: "remote", Status: "online", MaxConcurrent: 2, Agents: []string{"mock"}}
-	far := store.Worker{ID: "w-far", Name: "far", Status: "online", MaxConcurrent: 2, Agents: []string{"mock"}}
+	local := store.Worker{ID: "w-local", Name: "local", Status: "online", Agents: []string{"mock"}}
+	remote := store.Worker{ID: "w-remote", Name: "remote", Status: "online", Agents: []string{"mock"}}
+	far := store.Worker{ID: "w-far", Name: "far", Status: "online", Agents: []string{"mock"}}
 	workers := []store.Worker{remote, far, local}
 	locality := func(w store.Worker) (int, bool, bool) {
 		if w.ID == "w-local" {
@@ -25,12 +25,13 @@ func TestLocalityPreferredUntilSaturated(t *testing.T) {
 		return 0, false, true // the repo has a remote: others can clone it
 	}
 	counts := map[string]int{}
-	// The placement gate's slot limit, alone.
+	// The placement gate's concurrency ceiling, alone.
+	const ceiling = 2
 	slots := func(w store.Worker) gateVerdict {
-		if counts[w.ID] >= w.MaxConcurrent {
-			return gateVerdict{reason: "every slot is busy"}
+		if counts[w.ID] >= ceiling {
+			return gateVerdict{reason: "at concurrency ceiling"}
 		}
-		return gateVerdict{slots: w.MaxConcurrent}
+		return gateVerdict{slots: ceiling}
 	}
 	var got []string
 	for range 6 {

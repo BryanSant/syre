@@ -179,7 +179,7 @@ export interface SubagentActivity {
 }
 
 export type LoadLevel = 'light' | 'medium' | 'heavy';
-export type LoadCause = 'cpu' | 'mem' | 'gpu' | 'slots';
+export type LoadCause = 'cpu' | 'mem' | 'gpu' | 'disk';
 
 /** A machine's smoothed 0..1 load score (Worker.load). */
 export interface WorkerLoad {

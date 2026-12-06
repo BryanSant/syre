@@ -33,7 +33,7 @@ var schtasks = &running.Service{Mechanism: running.Schtasks, Name: `\syred-box`}
 func TestAnInvalidConfigIsRefusedUntilItChanges(t *testing.T) {
 	home := refusalHome(t)
 	cfgPath := filepath.Join(home, "syred-box.toml")
-	if err := os.WriteFile(cfgPath, []byte("max_concurrent = \"many\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte("sandbox = \"maybe\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	o := runOptions{configPath: cfgPath}
@@ -73,7 +73,7 @@ func TestAnInvalidConfigIsRefusedUntilItChanges(t *testing.T) {
 	}
 	// The config was edited: the service's next start runs.
 	later := time.Now().Add(time.Minute)
-	if err := os.WriteFile(cfgPath, []byte("max_concurrent = 3\n"), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte("sandbox = false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_ = os.Chtimes(cfgPath, later, later)

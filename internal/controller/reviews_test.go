@@ -68,10 +68,12 @@ func TestExpeditedQueuedTaskIsPlacedFirst(t *testing.T) {
 		env = browser.expect(protocol.MsgFleetUpdate, 3*time.Second)
 	}
 
-	// One slot: the expedited task goes first even though it is the newest.
+	// One session cap: the expedited task goes first even though it is the newest.
 	info := testWorkerInfo("w-1", "one")
-	info.MaxConcurrent = 1
 	w := th.connectWorker(t, info, nil, "w-1")
+	if err := th.st.SetWorkerPolicy(ctx, "w-1", `{"max_sessions":1}`); err != nil {
+		t.Fatal(err)
+	}
 	th.h.SchedulePending(ctx)
 	start := w.expect(protocol.MsgTaskStart, 3*time.Second)
 	p, _ := protocol.DecodePayload[protocol.TaskStartPayload](start)

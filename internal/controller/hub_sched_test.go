@@ -66,12 +66,10 @@ func TestQueuedTaskWithoutStartSpecIsSkipped(t *testing.T) {
 func TestSchedulePendingConcurrentRunsNeverDoubleDispatch(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
-	// The biggest machine the hardware cap allows (MaxDerivedHardCap), with more slots
-	// configured than that: its AIMD ceiling is what one machine admits, so the passes
-	// race over more work than it takes.
+	// A big machine (64c / 512G): its slow-start AIMD ceiling is what one machine admits,
+	// so the passes race over more work than it takes.
 	info := testWorkerInfo("w-big", "big")
 	info.Facts = &protocol.MachineFacts{OSName: "linux", CPUCores: 64, RAMTotalMB: 512 * 1024}
-	info.MaxConcurrent = 2 * MaxDerivedHardCap
 	fw := th.connectWorker(t, info, nil, "w-big")
 	w, err := th.st.GetWorker(context.Background(), "w-big")
 	if err != nil {
@@ -210,7 +208,7 @@ func installStuckWorker(t *testing.T, th *testHub, id string) {
 	t.Helper()
 	if err := th.st.UpsertWorker(context.Background(), store.Worker{
 		ID: id, Name: id, HostGroup: id, OS: "linux", Arch: "amd64", Agents: []string{"mock"},
-		MaxConcurrent: 4, Status: "online", LastSeenAt: time.Now().UTC(),
+		Status: "online", LastSeenAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatal(err)
 	}

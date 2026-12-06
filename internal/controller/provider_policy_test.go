@@ -470,19 +470,19 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 	if err := th.st.SetSettings(ctx, map[string]string{orchestratorPolicyWritesSetting: policyWritesTighten}); err != nil {
 		t.Fatal(err)
 	}
-	high := 8
-	raised, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
-		Target: "box", Directive: store.DirectiveMachineThrottle, Constraints: &PolicyConstraints{MaxConcurrency: &high},
-	})
-	if err != nil || !raised.Loosens || !strings.Contains(raised.Message, "request_override") || raised.Applied != nil {
-		t.Fatalf("raise cap: %+v %v", raised, err)
-	}
 	low := 1
 	capped, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
 		Target: "box", Directive: store.DirectiveMachineThrottle, Constraints: &PolicyConstraints{MaxConcurrency: &low},
 	})
 	if err != nil || capped.Applied == nil || capped.Applied.Target != "w1" || capped.Applied.Params.MaxConcurrency == nil || *capped.Applied.Params.MaxConcurrency != 1 {
 		t.Fatalf("lower cap: %+v %v", capped, err)
+	}
+	high := 8
+	raised, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{
+		Target: "box", Directive: store.DirectiveMachineThrottle, Constraints: &PolicyConstraints{MaxConcurrency: &high},
+	})
+	if err != nil || !raised.Loosens || !strings.Contains(raised.Message, "request_override") || raised.Applied != nil {
+		t.Fatalf("raise cap: %+v %v", raised, err)
 	}
 }
 

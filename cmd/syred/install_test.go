@@ -33,7 +33,6 @@ func TestBuildInstallConfigPersistsRunFlags(t *testing.T) {
 		"--tag", "gpu=yes", "--tag", "zone = a ",
 		"--allowed-roots", "/src,/work",
 		"--checkout-roots", "/src",
-		"--max-concurrent", "4",
 		"--no-linger", "--dry-run", // install-only flags: never persisted
 	)
 	cfg, extra, err := buildInstallConfig(fs)
@@ -41,7 +40,7 @@ func TestBuildInstallConfigPersistsRunFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.ControllerURL != "wss://hub.example/ws/worker" || cfg.Name != "builder" ||
-		!cfg.Sandbox || cfg.MaxConcurrent != 4 || cfg.Tags["gpu"] != "yes" || cfg.Tags["zone"] != "a" ||
+		!cfg.Sandbox || cfg.Tags["gpu"] != "yes" || cfg.Tags["zone"] != "a" ||
 		strings.Join(cfg.AllowedRoots, ",") != "/src,/work" ||
 		strings.Join(cfg.CheckoutRoots, ",") != "/src" {
 		t.Errorf("cfg = %+v", cfg)
@@ -51,7 +50,7 @@ func TestBuildInstallConfigPersistsRunFlags(t *testing.T) {
 	}
 	// Unset flags (e.g. --controller's default, --isolation) are not persisted.
 	cfg2, _, _ := buildInstallConfig(parseInstall(t))
-	if cfg2.ControllerURL != "" || cfg2.Isolation != "" || cfg2.MaxConcurrent != 0 {
+	if cfg2.ControllerURL != "" || cfg2.Isolation != "" {
 		t.Errorf("defaults leaked into the persisted config: %+v", cfg2)
 	}
 }
@@ -91,7 +90,7 @@ func TestBuildInstallConfigRejectsBadTag(t *testing.T) {
 }
 
 func TestValidateInstalledConfig(t *testing.T) {
-	if cfg, err := installedRunConfig([]byte("controller_url = \"ws://h/ws/worker\"\n")); err != nil || cfg.MaxConcurrent != 2 || cfg.Name == "" {
+	if cfg, err := installedRunConfig([]byte("controller_url = \"ws://h/ws/worker\"\n")); err != nil || cfg.Name == "" {
 		t.Errorf("valid config rejected or defaults missing: %+v %v", cfg, err)
 	}
 	if _, err := installedRunConfig([]byte("isolation = \"bogus\"\n")); err == nil {

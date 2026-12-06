@@ -113,7 +113,6 @@ describe('activity logic', () => {
         permission_mode: 'full_access',
         agents: ['claude'],
         tags: {},
-        max_concurrent: 4,
         status: 'online',
         last_seen_at: '',
         facts: {

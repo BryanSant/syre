@@ -56,7 +56,6 @@ func newChatMigrateRig(t *testing.T, repoNames ...string) *chatMigrateRig {
 		cfg.WorkerID, cfg.Name, cfg.StateDir = id, name, state
 		cfg.AllowedRoots = []string{root}
 		cfg.EnableMockDriver = true
-		cfg.MaxConcurrent = 4
 		d := newTestDaemon(t, cfg, drivers.DefaultRegistry, nil)
 		d.Prober = worker.StaticProber(protocol.MachineFacts{OSName: runtime.GOOS, CPUCores: runtime.NumCPU(), RAMTotalMB: ramMB})
 		d.HeartbeatInterval, d.FactsInterval = time.Hour, time.Hour

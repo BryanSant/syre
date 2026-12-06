@@ -146,7 +146,6 @@ func TestHeartbeatReportsLoadToBrowsers(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	info := testWorkerInfo("w-h", "hot")
-	info.MaxConcurrent = 2
 	info.Facts = &protocol.MachineFacts{CPUCores: 8}
 	w := th.connectWorker(t, info, nil, "w-h")
 	browser := th.dialBrowser(t)

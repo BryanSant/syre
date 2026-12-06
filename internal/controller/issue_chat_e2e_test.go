@@ -53,7 +53,6 @@ func startIssueTestDaemon(t *testing.T, cs *chatServer, workdirRoot string) (*wo
 	wCfg.Name = "issue-e2e"
 	wCfg.HostGroup = "issue-e2e"
 	wCfg.EnableMockDriver = true
-	wCfg.MaxConcurrent = 4
 	wCfg.AllowedRoots = []string{workdirRoot}
 	daemon := newTestDaemon(t, wCfg, drivers.DefaultRegistry, nil)
 	done := make(chan struct{})

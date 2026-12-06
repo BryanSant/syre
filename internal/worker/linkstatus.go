@@ -56,12 +56,11 @@ type LinkStatus struct {
 }
 
 // LinkLoad is the machine's load as the tray shows it: its latest metrics, CPU cores,
-// and active sessions out of max_concurrent.
+// and active sessions.
 type LinkLoad struct {
 	Metrics *protocol.WorkerMetrics `json:"metrics,omitzero"`
 	Cores   int                     `json:"cores,omitzero"`
 	Active  int                     `json:"active"`
-	Max     int                     `json:"max"`
 }
 
 // LinkStatusPath is where the daemon with workerID keeps its link state ("" without a

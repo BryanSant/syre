@@ -326,7 +326,7 @@ export function loadText(w: Worker, load: WorkerLoad | undefined): string {
   if (w.status !== 'online') return 'no load data while offline';
   if (!load) return 'no load data yet';
   const comps = load.components ?? {};
-  const order = [load.cause, ...(['cpu', 'mem', 'gpu', 'slots'] as const).filter((c) => c !== load.cause)];
+  const order = [load.cause, ...(['cpu', 'mem', 'gpu', 'disk'] as const).filter((c) => c !== load.cause)];
   const rawMemPct =
     w.metrics && w.metrics.mem_total_mb > 0
       ? Math.round((w.metrics.mem_used_mb / w.metrics.mem_total_mb) * 100)
@@ -643,7 +643,7 @@ export function queueReasons(tasks: readonly Task[], workers: readonly Worker[],
     // The browser's count can run ahead of the hub's admission verdict.
     const cap = w.admission?.effective_max ?? 0;
     if (cap > 0 && n >= cap) {
-      const heavy = w.load && loadLevelOf(w.load.score) === 'heavy' && w.load.cause !== 'slots' ? ' and heavy' : '';
+      const heavy = w.load && loadLevelOf(w.load.score) === 'heavy' ? ' and heavy' : '';
       return { text: `${w.name} FULL (${n}/${cap})${heavy}`, tone: 'warn' };
     }
     return null;

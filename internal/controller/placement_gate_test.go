@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -85,48 +86,48 @@ func occupyChat(t *testing.T, th *testHub) {
 
 type gateScenario struct {
 	name     string
-	slots    int // the machine's configured max_concurrent
+	maxSess  int // optional policy max_sessions cap (0 = unbounded)
 	setup    func(t *testing.T, th *testHub, fw *fakeWorker)
 	starts   bool
 	whyWaits string // the refusal the explain/inspect surfaces show
 }
 
 var gateScenarios = []gateScenario{
-	{name: "free machine", slots: 2, starts: true},
-	{name: "chat task holds the only slot", slots: 1, whyWaits: "every slot is busy (1/1)",
+	{name: "free machine", starts: true},
+	{name: "chat task holds the policy cap", maxSess: 1, whyWaits: "at most 1 sessions at once",
 		setup: func(t *testing.T, th *testHub, _ *fakeWorker) { occupyChat(t, th) }},
-	{name: "PTY task holds the only slot", slots: 1, whyWaits: "every slot is busy (1/1)",
+	{name: "PTY task holds the policy cap", maxSess: 1, whyWaits: "at most 1 sessions at once",
 		setup: func(t *testing.T, th *testHub, fw *fakeWorker) { occupyPTY(t, th, fw) }},
-	{name: "slot override adds a slot", slots: 1, starts: true,
+	{name: "policy override lifts max_sessions", maxSess: 1, starts: true,
 		setup: func(t *testing.T, th *testHub, fw *fakeWorker) {
 			occupyPTY(t, th, fw)
-			approveSlotOverride(t, th, "w1", 1)
+			approvePolicyOverride(t, th, "w1", "max_sessions")
 		}},
-	{name: "throttle directive caps the machine", slots: 4, whyWaits: "every slot is busy (1/1)",
+	{name: "throttle directive caps the machine", whyWaits: "at concurrency cap (1/1)",
 		setup: func(t *testing.T, th *testHub, fw *fakeWorker) {
 			occupyPTY(t, th, fw)
 			mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachineThrottle, Target: "w1", Params: store.DirectiveParams{MaxConcurrency: intPtr(1)}})
 		}},
-	{name: "Syre Share 0%", slots: 4, whyWaits: "Syre Share is set to 0%",
+	{name: "Syre Share 0%", whyWaits: "Syre Share is set to 0%",
 		setup: func(t *testing.T, th *testHub, _ *fakeWorker) {
 			if err := th.st.SetWorkerPolicy(context.Background(), "w1", `{"share_pct":0}`); err != nil {
 				t.Fatal(err)
 			}
 		}},
-	{name: "AIMD ceiling after a shed", slots: 4, whyWaits: "at concurrency ceiling (1/1)",
+	{name: "AIMD ceiling after a shed", whyWaits: "at concurrency ceiling (1/1)",
 		setup: func(t *testing.T, th *testHub, fw *fakeWorker) {
 			occupyPTY(t, th, fw)
-			th.h.aimd.onShed("w1", 2, 8, time.Now())
+			th.h.aimd.onShed("w1", 2, testMachineFacts(), 0, time.Now())
 		}},
-	{name: "shed cooldown", slots: 4, whyWaits: "cooling down after memory-pressure shed",
+	{name: "shed cooldown", whyWaits: "cooling down after memory-pressure shed",
 		setup: func(t *testing.T, th *testHub, _ *fakeWorker) { th.h.shedCooldown.start("w1", time.Now()) }},
 }
 
-// approveSlotOverride approves a machine_slots override of extra slots on workerID.
-func approveSlotOverride(t *testing.T, th *testHub, workerID string, extra int) {
+// approvePolicyOverride approves a policy override lifting rules on workerID.
+func approvePolicyOverride(t *testing.T, th *testHub, workerID string, rules ...string) {
 	t.Helper()
 	ctx := context.Background()
-	o, err := th.st.CreateOverride(ctx, store.Override{ScopeKind: store.OverrideScopeMachineSlots, WorkerID: workerID, ExtraSlots: extra,
+	o, err := th.st.CreateOverride(ctx, store.Override{ScopeKind: store.OverrideScopePolicy, WorkerID: workerID, Rules: rules,
 		DurationSeconds: 3600, Reason: "test", Status: store.OverridePending, CreatedAt: time.Now().UTC()})
 	if err != nil {
 		t.Fatal(err)
@@ -149,8 +150,12 @@ func TestPlacementGateSameDecisionOnEveryPath(t *testing.T) {
 					th.markChatCapable(t)
 				}
 				info := testWorkerInfo("w1", "box")
-				info.MaxConcurrent = sc.slots
 				fw := th.connectWorker(t, info, nil, "w1")
+				if sc.maxSess > 0 {
+					if err := th.st.SetWorkerPolicy(context.Background(), "w1", fmt.Sprintf(`{"max_sessions":%d}`, sc.maxSess)); err != nil {
+						t.Fatal(err)
+					}
+				}
 				if sc.setup != nil {
 					sc.setup(t, th, fw)
 				}
@@ -176,7 +181,7 @@ func TestPlacementGateSameDecisionOnEveryPath(t *testing.T) {
 }
 
 // Who asks is the one explicit difference: a person's work (a dispatch they make, a task
-// they queued) is held only by the slot limit and the machine policy; automatic work
+// they queued) is held only by the machine policy and an explicit cap; automatic work
 // also by admission (here Syre Share 0%) and holds.
 func TestPlacementGatePersonAndAutomatic(t *testing.T) {
 	t.Parallel()
@@ -191,16 +196,21 @@ func TestPlacementGatePersonAndAutomatic(t *testing.T) {
 			}
 		}
 	}
-	setup := func(t *testing.T, slots int) (*testHub, *fakeWorker) {
+	setup := func(t *testing.T, maxSess int) (*testHub, *fakeWorker) {
 		th := newTestHub(t)
 		info := testWorkerInfo("w1", "box")
-		info.MaxConcurrent = slots
-		return th, th.connectWorker(t, info, nil, "w1")
+		fw := th.connectWorker(t, info, nil, "w1")
+		if maxSess > 0 {
+			if err := th.st.SetWorkerPolicy(context.Background(), "w1", fmt.Sprintf(`{"max_sessions":%d}`, maxSess)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return th, fw
 	}
 
 	t.Run("Syre Share 0% holds automatic work only", func(t *testing.T) {
 		t.Parallel()
-		th, _ := setup(t, 4)
+		th, _ := setup(t, 0)
 		if err := th.st.SetWorkerPolicy(context.Background(), "w1", `{"share_pct":0}`); err != nil {
 			t.Fatal(err)
 		}
@@ -223,7 +233,7 @@ func TestPlacementGatePersonAndAutomatic(t *testing.T) {
 		}
 	})
 
-	t.Run("the slot limit holds everyone", func(t *testing.T) {
+	t.Run("an explicit cap holds everyone", func(t *testing.T) {
 		t.Parallel()
 		th, _ := setup(t, 1)
 		occupyChat(t, th)
@@ -246,8 +256,10 @@ func TestWaitingIssueStartsWhenChatTaskFreesSlot(t *testing.T) {
 	th := newTestHub(t)
 	th.markChatCapable(t)
 	info := testWorkerInfo("w1", "box")
-	info.MaxConcurrent = 1
 	th.connectWorker(t, info, nil, "w1")
+	if err := th.st.SetWorkerPolicy(context.Background(), "w1", `{"max_sessions":1}`); err != nil {
+		t.Fatal(err)
+	}
 	occupyChat(t, th)
 	i := slices.IndexFunc(gatePaths, func(p gatePath) bool { return p.name == "issue_run" })
 	ref, started := gatePaths[i].run(t, th)

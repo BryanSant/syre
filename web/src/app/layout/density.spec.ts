@@ -25,7 +25,6 @@ const worker: Worker = {
   permission_mode: 'full_access',
   agents: ['claude', 'shell'],
   tags: {},
-  max_concurrent: 2,
   status: 'online',
   last_seen_at: new Date().toISOString(),
 };

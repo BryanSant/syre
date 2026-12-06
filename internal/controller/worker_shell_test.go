@@ -139,7 +139,6 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 
 	info := testWorkerInfo("w-win-gb", "winbox")
 	info.OS = "windows"
-	info.MaxConcurrent = 4
 	info.Agents = []string{"claude", "shell"}
 	info.Facts = &protocol.MachineFacts{
 		CPUCores:   8,
@@ -170,7 +169,7 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 		t.Fatalf("buildChatOpen default UseGitBash = %v (err=%v), want true", openOn.UseGitBash, err)
 	}
 
-	// The sessions below are a person's (userCtx): the slot limit holds them, not the
+	// The sessions below are a person's (userCtx): an explicit cap holds them, not the
 	// AIMD ceiling automatic work starts under (this machine's hardware allows 2 at first).
 
 	// Agent session receives UseGitBash=true by default.
@@ -224,7 +223,7 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 	// Setting survives a subsequent UpsertWorker (worker reconnect).
 	if err := th.st.UpsertWorker(ctx, store.Worker{
 		ID: "w-win-gb", Name: "winbox", HostGroup: "winbox", OS: "windows", Arch: "amd64",
-		Agents: []string{"claude", "shell"}, MaxConcurrent: 4, Status: "online", LastSeenAt: time.Now().UTC(),
+		Agents: []string{"claude", "shell"}, Status: "online", LastSeenAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatal(err)
 	}

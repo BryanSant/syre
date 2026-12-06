@@ -81,8 +81,8 @@ type PlacementOpts struct {
 	// exhausted (the machine is ruled out until a reset).
 	Account func(w store.Worker) (accountID string, quota float64, known bool, why string)
 	// Gate is the placement gate (placement_gate.go): may the work start on the machine
-	// now (holds, machine policy, slot limit, admission). A machine it refuses is ruled
-	// out with its reason; the slots it reports are what the scorer weighs use against.
+	// now (holds, machine policy, an explicit concurrency cap, admission). A machine it refuses is ruled
+	// out with its reason; the ceiling it reports is what the scorer weighs use against.
 	Gate func(w store.Worker) gateVerdict
 	// EpicAffinity returns 0..1 when the machine is already running or recently hosted
 	// a sibling issue of the same epic (SYR-RMP1P).
@@ -197,7 +197,7 @@ func SelectWorkerScored(
 			reject(w, "a placement rule requires "+requires[0].Target)
 			continue
 		}
-		c := placement.Candidate{ID: w.ID, Active: activeCounts[w.ID], Slots: max(w.MaxConcurrent, 1), LastSeen: w.LastSeenAt}
+		c := placement.Candidate{ID: w.ID, Active: activeCounts[w.ID], Slots: max(activeCounts[w.ID]+1, 2), LastSeen: w.LastSeenAt}
 		if opts.Locality != nil {
 			matched, hasAll, ok := opts.Locality(w)
 			if !ok {

@@ -122,7 +122,6 @@ that loosens is `request_override(scope, ..., duration_minutes, reason)`:
 
 | scope | lifts | with |
 |---|---|---|
-| `machine_slots` | the machine's session cap, by `extra_slots` | `machine`, `extra_slots` |
 | `hold` | one hold blocking automatic actions | `hold_id` |
 | `session` | the session holds on one task or chat | `task_id` or `chat_id` |
 | `machine` | the machine and resource holds on a machine | `machine` |

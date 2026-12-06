@@ -598,9 +598,10 @@ func TestDirectChatBetweenTurnsHoldsNoCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	slots := w.MaxConcurrent
+	_, adm := d.cs.h.machineAdmission(ctx, w)
+	slots := adm.EffectiveMax
 	if slots <= 0 {
-		t.Fatalf("w1 has %d slots", slots)
+		t.Fatalf("w1 has %d ceiling", slots)
 	}
 	d.proj.MaxConcurrent = slots
 	if err := d.cs.st.UpdateProject(ctx, d.proj); err != nil {

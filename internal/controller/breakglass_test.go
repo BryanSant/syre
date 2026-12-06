@@ -16,7 +16,6 @@ func breakGlassSetup(t *testing.T) (*chatServer, *fakeWorker) {
 	t.Helper()
 	cs := newChatServer(t)
 	info := testWorkerInfo("w1", "box")
-	info.MaxConcurrent = 4
 	fw := cs.connectWorker(t, info, nil, "w1")
 	setPolicy(t, cs, "w1", protocol.MachinePolicy{AllowedWork: []string{protocol.WorkChat}})
 	fw.drain(protocol.MsgWorkerDirectives, 300*time.Millisecond)

@@ -32,12 +32,11 @@ func decodeChatClosePayload(t *testing.T, env protocol.Envelope) protocol.AgentC
 func connectStopWorker(t *testing.T, th *testHub, id, name string) *fakeWorker {
 	t.Helper()
 	return th.connectWorker(t, protocol.WorkerInfo{
-		ID:            id,
-		Name:          name,
-		OS:            "linux",
-		Arch:          "amd64",
-		Agents:        []string{"mock", "claude"},
-		MaxConcurrent: 4,
+		ID:     id,
+		Name:   name,
+		OS:     "linux",
+		Arch:   "amd64",
+		Agents: []string{"mock", "claude"},
 	}, nil, id)
 }
 

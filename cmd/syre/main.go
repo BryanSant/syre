@@ -444,9 +444,9 @@ func newStatusCmd() *cobra.Command {
 				if controller.VersionMismatch(res.ControllerVersion, wk.Version) {
 					mismatches++
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s/%s\t%s\t%s\t%v\t%d/%d\t%s\t%s\n",
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s/%s\t%s\t%s\t%v\t%d\t%s\t%s\n",
 					cmp.Or(wk.SID, wk.ID), wk.Name, wk.HostGroup, wk.OS, wk.Arch, wk.Isolation, wk.PermissionMode,
-					wk.Agents, wk.ActiveTasks, wk.MaxConcurrent, wk.Status,
+					wk.Agents, wk.ActiveTasks, wk.Status,
 					workerVersionLabel(res.ControllerVersion, wk.Version))
 			}
 			if err := w.Flush(); err != nil {

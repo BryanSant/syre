@@ -19,7 +19,6 @@ func TestSelectWorkerCapabilitiesAndIsolation(t *testing.T) {
 			PermissionMode: store.PermissionSandboxed,
 			Agents:         []string{"claude", "agy"},
 			Tags:           map[string]string{"env": "host"},
-			MaxConcurrent:  4,
 			Status:         "online",
 			LastSeenAt:     now,
 		},
@@ -31,7 +30,6 @@ func TestSelectWorkerCapabilitiesAndIsolation(t *testing.T) {
 			PermissionMode: store.PermissionFullAccess,
 			Agents:         []string{"claude", "grok"},
 			Tags:           map[string]string{"env": "podman", "gpu": "rtx4090"},
-			MaxConcurrent:  4,
 			Status:         "online",
 			LastSeenAt:     now.Add(-5 * time.Second),
 		},
@@ -43,7 +41,6 @@ func TestSelectWorkerCapabilitiesAndIsolation(t *testing.T) {
 			PermissionMode: store.PermissionFullAccess,
 			Agents:         []string{"claude", "grok"},
 			Tags:           map[string]string{"env": "podman"},
-			MaxConcurrent:  2,
 			Status:         "online",
 			LastSeenAt:     now,
 		},
@@ -54,7 +51,6 @@ func TestSelectWorkerCapabilitiesAndIsolation(t *testing.T) {
 			OS:             "linux",
 			PermissionMode: store.PermissionFullAccess,
 			Agents:         []string{"claude"},
-			MaxConcurrent:  4,
 			Status:         "offline",
 			LastSeenAt:     now,
 		},
@@ -77,8 +73,8 @@ func TestSelectWorkerCapabilitiesAndIsolation(t *testing.T) {
 		t.Fatalf("expected w-podman-1, got %+v ok=%v", w, ok)
 	}
 
-	// Utilization ranking: w-podman-1 has 1/4 = 0.25, w-podman-2 has 1/2 = 0.50 -> pick w-podman-1.
-	counts := map[string]int{"w-podman-1": 1, "w-podman-2": 1}
+	// Utilization ranking: w-podman-1 has 1 active, w-podman-2 has 2 active -> pick w-podman-1.
+	counts := map[string]int{"w-podman-1": 1, "w-podman-2": 2}
 	w, ok = SelectWorker(workers, counts, WorkerSelector{OS: "linux"}, "claude", store.PermissionFullAccess)
 	if !ok || w.ID != "w-podman-1" {
 		t.Fatalf("expected lower utilization w-podman-1, got %+v ok=%v", w, ok)
@@ -98,7 +94,6 @@ func TestSelectWorkerFactAwareRouting(t *testing.T) {
 			OS:             "darwin",
 			PermissionMode: store.PermissionFullAccess,
 			Agents:         []string{"claude", "agy"},
-			MaxConcurrent:  4,
 			Status:         "online",
 			LastSeenAt:     now,
 			FactsJSON:      `{"os_name":"macOS","cpu_cores":16,"ram_total_mb":65536,"disk_free_gb":400,"virtualization":"bare_metal","tools":{"go":"1.27.2","node":"26.11.1"},"auth_ready":{"gh":true}}`,
@@ -110,7 +105,6 @@ func TestSelectWorkerFactAwareRouting(t *testing.T) {
 			OS:             "linux",
 			PermissionMode: store.PermissionFullAccess,
 			Agents:         []string{"claude", "agy"},
-			MaxConcurrent:  4,
 			Status:         "online",
 			LastSeenAt:     now,
 			FactsJSON:      `{"os_name":"Fedora Linux","cpu_cores":32,"ram_total_mb":131072,"disk_free_gb":900,"tmp_is_tmpfs":true,"virtualization":"bare_metal","tools":{"postgres":"18.1","podman":"5.4.0"},"auth_ready":{"podman":true}}`,
@@ -122,7 +116,6 @@ func TestSelectWorkerFactAwareRouting(t *testing.T) {
 			OS:             "linux",
 			PermissionMode: store.PermissionFullAccess,
 			Agents:         []string{"claude", "agy"},
-			MaxConcurrent:  4,
 			Status:         "online",
 			LastSeenAt:     now,
 			FactsJSON:      `{"os_name":"Ubuntu","cpu_cores":8,"ram_total_mb":16384,"disk_free_gb":120,"virtualization":"vm","tools":{"gcloud":"512.0.0","kubectl":"1.32.0"},"auth_ready":{"gcloud":true,"kubectl":true}}`,

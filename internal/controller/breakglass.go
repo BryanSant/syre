@@ -170,14 +170,11 @@ type PolicyReport struct {
 }
 
 // overrideRuleKeys maps an override to the report rules it answers: a policy override
-// to the rules it lifts, a slot override to max sessions and throttles, a hold
-// override to holds.
+// to the rules it lifts, a hold override to holds.
 func overrideRuleKeys(o store.Override) []string {
 	switch o.ScopeKind {
 	case store.OverrideScopePolicy:
 		return o.Rules
-	case store.OverrideScopeMachineSlots:
-		return []string{policy.RuleMaxSessions, store.DirectiveMachineThrottle}
 	default:
 		return []string{"hold"}
 	}

@@ -46,41 +46,30 @@ func TestResolveSharePresetsAndBoostWhenAway(t *testing.T) {
 	}
 }
 
-func TestEffectiveReservesAndHardCapScaling(t *testing.T) {
+func TestEffectiveReserves(t *testing.T) {
 	t.Parallel()
 	// Daybreak: 32768 MB total, 2048 MB survival reserve -> 30720 MB usable, 24 cores.
 	p := &protocol.MachinePolicy{SharePct: intPtr(50), BoostWhenAway: true}
 
-	// Active (50%): reserves ~15360 MB and 12 cores; hardCap 8 -> 4.
+	// Active (50%): reserves ~15360 MB and 12 cores.
 	if got := EffectiveReserveRAMMB(p, 32768, 2048, 10); got != 15360 {
 		t.Fatalf("50%% RAM reserve = %d, want 15360", got)
 	}
 	if got := EffectiveReserveCPU(p, 24, 10); got != 12 {
 		t.Fatalf("50%% CPU reserve = %v, want 12", got)
 	}
-	if got := ScaleHardCap(8, 50); got != 4 {
-		t.Fatalf("50%% hardCap = %d, want 4", got)
-	}
 
-	// Away (boosted to 100%): reserves drop to 0; hardCap 8 -> 8.
+	// Away (boosted to 100%): reserves drop to 0.
 	if got := EffectiveReserveRAMMB(p, 32768, 2048, 600); got != 0 {
 		t.Fatalf("boosted RAM reserve = %d, want 0", got)
 	}
 	if got := EffectiveReserveCPU(p, 24, 600); got != 0 {
 		t.Fatalf("boosted CPU reserve = %v, want 0", got)
 	}
-	if got := ScaleHardCap(8, 100); got != 8 {
-		t.Fatalf("boosted hardCap = %d, want 8", got)
-	}
 
 	// Explicit advanced override takes precedence when stricter than share reserve.
 	pOverride := &protocol.MachinePolicy{SharePct: intPtr(75), MinFreeRAMMB: 20000}
 	if got := EffectiveReserveRAMMB(pOverride, 32768, 2048, 10); got != 20000 {
 		t.Fatalf("explicit override RAM reserve = %d, want 20000", got)
-	}
-
-	// Paused (0%) scales hardCap to 0.
-	if got := ScaleHardCap(8, 0); got != 0 {
-		t.Fatalf("0%% hardCap = %d, want 0", got)
 	}
 }

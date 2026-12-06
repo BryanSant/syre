@@ -41,7 +41,8 @@ type Candidate struct {
 	ID string
 	// Headroom is nil when unknown (no heartbeat yet).
 	Headroom *capacity.Headroom
-	// Active and Slots are its running sessions and slot limit.
+	// Active and Slots are its running sessions and its concurrency ceiling (an explicit
+	// cap or the discovered AIMD ceiling).
 	Active, Slots int
 	// LocalityMatched of LocalityTotal bound repos have a checkout there (0/0: no repos).
 	LocalityMatched, LocalityTotal int
@@ -67,7 +68,7 @@ type Scored struct {
 	Fit      float64 `json:"fit"`      // -1 (doesn't fit) … 1 (plenty of room); 0 unknown
 	CPUFit   float64 `json:"cpu_fit"`  // -1 (oversubscribed) … 1 (plenty of free cores); 0 unknown
 	Locality float64 `json:"locality"` // 0 … 1
-	Spread   float64 `json:"spread"`   // 0 … 1, free slots
+	Spread   float64 `json:"spread"`   // 0 … 1, free share of the concurrency ceiling
 	Weight   float64 `json:"weight"`   // the headroom's weight (a shed down-weights)
 	Rule     float64 `json:"rule,omitzero"`
 	Fits     bool    `json:"fits"`

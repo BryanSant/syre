@@ -141,8 +141,8 @@ func TestQueuedDispatchStartsAsChatWhenPlaced(t *testing.T) {
 	ctx := context.Background()
 	info := withChatAgents(testWorkerInfo("w1", "box"), claudeAccount("claude", true))
 	info.Agents = []string{"claude", "mock"}
-	info.MaxConcurrent = 1
 	w := cs.connectWorker(t, info, nil, "w1")
+	mustDirective(t, cs.h, DirectiveInput{Kind: store.DirectiveMachineThrottle, Target: "w1", Params: store.DirectiveParams{MaxConcurrency: intPtr(1)}})
 	first := startTask(t, cs.svc, w, ctx, "w1", "build", nil) // mock: a PTY task, the machine's one slot
 
 	res, err := cs.svc.DispatchTask(ctx, DispatchRequest{

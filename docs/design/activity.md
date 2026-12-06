@@ -266,12 +266,13 @@ heartbeat metrics (`internal/controller/load.go`):
 | `cpu` | max(CPU% / 100, load average / cores) |
 | `mem` | memory pressure: used/total mapped from 30 % → 0 to 95 % → 1; swap in use above 80 % used adds half the swap share |
 | `gpu` | GPU utilization / 100, where known (macOS `ioreg` IOAccelerator statistics, `nvidia-smi` on Linux) |
-| `slots` | slots in use (every live task, PTY or chat-backed: [autopilot.md](autopilot.md#placement-slots-and-admission)) / the machine's AIMD ceiling for automatic work (its configured slot limit is the placement gate's own check) |
+| `disk` | 1 when the root volume's free space is below the 5 GB survival reserve, the line the placement gate holds at ([autopilot.md](autopilot.md#placement-capacity-and-admission)); absent otherwise (free space above the reserve is not load) |
 
 Raw score = the maximum component; `cause` = that component. The score is an EWMA with a 30 s
 time constant (α = 1 − e^(−Δt/30 s) per heartbeat), so a 10 s spike stays light and a minute at
-full load is heavy. **A machine at its AIMD ceiling is shown heavy immediately** (`full: true`,
-cause `slots`), as is one whose RAM is saturated or that is cooling down after a shed. That floor
+full load is heavy. A machine at its concurrency ceiling is marked `full: true` but its load is
+not raised for it (the ceiling is discovered while resources stay healthy). **A machine whose RAM
+or disk is exhausted, or that is cooling down after a shed, is shown heavy immediately.** That floor
 is for display: admission's hold band weighs the smoothed score without it, since the gate checks
 those conditions itself. Levels: **light < 0.4, medium 0.4–0.75, heavy > 0.75**.
 
@@ -414,7 +415,7 @@ The signed-off design (SYR-K2GAD) renders all three with one **spinner**
 fill is the machine (a slowly drifting gradient by load, light blue/teal →
 amber → red, heavy drifts faster), the ring around it is the activity. In Pipeline, the
 machine's OS mark sits to the left (with a multi-line tooltip showing hostname, agent, load
-level, slots, free memory and normalized free CPU) and the agent's mark sits inside the load
+level, active sessions, free memory and normalized free CPU) and the agent's mark sits inside the load
 circle (with a focused activity tooltip).
 
 | Ring state | Comes from | Ring |

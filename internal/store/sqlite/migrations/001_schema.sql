@@ -25,7 +25,6 @@ CREATE TABLE workers (
     permission_mode  TEXT NOT NULL DEFAULT 'full_access',
     agents_json      TEXT NOT NULL,
     tags_json        TEXT NOT NULL,
-    max_concurrent   INTEGER NOT NULL DEFAULT 2,
     status           TEXT NOT NULL,
     version          TEXT NOT NULL DEFAULT '',
     facts_json       TEXT NOT NULL DEFAULT '',
@@ -973,19 +972,18 @@ CREATE TABLE review_seen_comments (
 -- EnsureDefaultProject.
 
 -- Override requests (break-glass): an orchestrator asks the user for a time-boxed
--- exception to a slot limit or hold. Approved ones are enforced until expires_at and
+-- exception to a hold or machine policy rules. Approved ones are enforced until expires_at and
 -- measured (use_count). Scope 'policy' lifts named machine policy rules (rules_json, a
 -- JSON array of rule names).
 CREATE TABLE override_requests (
     id               TEXT PRIMARY KEY,
     sid              TEXT NOT NULL UNIQUE, -- o…
     chat_id          TEXT NOT NULL DEFAULT '', -- the requesting orchestrator chat
-    scope_kind       TEXT NOT NULL, -- machine_slots | hold | session | machine
+    scope_kind       TEXT NOT NULL, -- hold | session | machine | policy
     worker_id        TEXT NOT NULL DEFAULT '',
     task_id          TEXT NOT NULL DEFAULT '',
     target_chat_id   TEXT NOT NULL DEFAULT '',
     hold_id          TEXT NOT NULL DEFAULT '',
-    extra_slots      INTEGER NOT NULL DEFAULT 0,
     duration_seconds INTEGER NOT NULL,
     reason           TEXT NOT NULL,
     consequences     TEXT NOT NULL DEFAULT '',

@@ -74,7 +74,7 @@ const NOW = Date.parse('2026-11-23T15:00:00Z');
 const iso = (ms: number) => new Date(ms).toISOString();
 
 const worker = (id: string, name: string, over: Partial<Worker> = {}): Worker =>
-  ({ id, sid: `m${id}`, name, host_group: '', os: 'linux', arch: 'amd64', isolation: 'host', permission_mode: 'full_access', agents: ['claude', 'codex'], tags: {}, max_concurrent: 2, status: 'online', last_seen_at: iso(NOW), ...over }) as Worker;
+  ({ id, sid: `m${id}`, name, host_group: '', os: 'linux', arch: 'amd64', isolation: 'host', permission_mode: 'full_access', agents: ['claude', 'codex'], tags: {}, status: 'online', last_seen_at: iso(NOW), ...over }) as Worker;
 
 const task = (id: string, status: Task['status'], over: Partial<Task> = {}): Task =>
   ({ id, sid: `t${id}`, worker_id: 'w1', agent: 'claude', status, prompt: `Do ${id}`, title: `Task ${id}`, workdir: '/src/jk', effective_dir: '', origin: 'orchestrator', project_id: 'p1', created_at: iso(NOW - 3600_000), started_at: iso(NOW - 3000_000), ...over }) as Task;
@@ -235,7 +235,6 @@ describe('spinner logic', () => {
   it('formats the multi-line OS machine tooltip with normalized free CPU and memory', () => {
     const w: Worker = {
       ...worker('w1', 'Daybreak'),
-      max_concurrent: 4,
       metrics: { cpu_percent: 18, mem_used_mb: 20480, mem_total_mb: 32768, loadavg: 1.2 },
     };
     const tip = formatMachineOsTooltip(w, { score: 0.29, raw: 0.29, level: 'light', cause: 'cpu', updated_at: '' }, 'agy', 1);
@@ -539,7 +538,7 @@ describe('pipeline machine view (SYR-HQ2YG)', () => {
 });
 
 describe('fleet machine rows', () => {
-  it('lists each machine with its sessions, free slots, next queued and badge', () => {
+  it('lists each machine with its sessions, active count, next queued and badge', () => {
     const workers = [
       worker('w1', 'desk', { admission: { state: 'accepting', effective_max: 3 }, metrics: { cpu_percent: 45.2, mem_used_mb: 7000, mem_total_mb: 10000, loadavg: 3.24 } }),
       worker('w2', 'mac', { status: 'offline' }),
@@ -551,8 +550,8 @@ describe('fleet machine rows', () => {
     expect(rows[0]).toMatchObject({ badge: 'OK', running: 1, free: 2, next: 'Task q', usage: 'cpu 45% · mem 70% · load avg 3.2' });
     expect(rows[0].sessions.map((s) => [s.title, s.project, s.state])).toEqual([['Task a', 'JumpKick', 'thinking']]);
     expect(rows[1]).toMatchObject({ badge: 'OFFLINE', free: 0, usage: '', loadText: 'no load data while offline' });
-    // FULL comes from the hub's admission state, never the static max_concurrent.
-    expect(machineBadge(worker('x', 'x', { max_concurrent: 1 }), 1)).toBe('OK');
+    // FULL comes from the hub's admission state.
+    expect(machineBadge(worker('x', 'x'), 1)).toBe('OK');
     expect(machineBadge(worker('x', 'x', { admission: { state: 'full', effective_max: 4 } }), 4)).toBe('FULL');
     expect(machineBadge(worker('x', 'x', { drained: true }), 0)).toBe('DRAINING');
     expect(machineBadge(worker('x', 'x', { status: 'offline', reconnecting_after_sleep: true }), 0)).toBe('RECONNECTING');
@@ -632,7 +631,7 @@ describe('fleet machine rows', () => {
   });
 
   it('spells out shells and sub-agents, and keeps a finished session while its shells run', () => {
-    const workers = [worker('w1', 'desk', { max_concurrent: 3 })];
+    const workers = [worker('w1', 'desk')];
     const tasks = [task('a', 'running'), task('d', 'completed', { completed_at: iso(NOW - 3600_000) }), task('e', 'completed', { completed_at: iso(NOW - 3600_000) })];
     const shells = [
       { pid: 41, command: 'npm run dev', started_at: iso(NOW - 720_000), since: iso(NOW - 600_000), busy: false },
@@ -673,7 +672,7 @@ describe('fleet machine rows', () => {
 
   it('describes load with the dominant cause first', () => {
     const w = worker('w1', 'mac');
-    expect(loadText(w, { score: 0.88, raw: 0.9, level: 'heavy', cause: 'cpu', components: { cpu: 0.88, mem: 0.71, slots: 0.5 }, updated_at: '' })).toBe('heavy 88% · cpu 88% · mem 71%');
+    expect(loadText(w, { score: 0.88, raw: 0.9, level: 'heavy', cause: 'cpu', components: { cpu: 0.88, mem: 0.71, disk: 0.1 }, updated_at: '' })).toBe('heavy 88% · cpu 88% · mem 71%');
     expect(loadText(w, undefined)).toBe('no load data yet');
   });
 

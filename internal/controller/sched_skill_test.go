@@ -73,7 +73,7 @@ func TestSchedulerSkillCoversTheSchedulingSurface(t *testing.T) {
 		want[r] = true
 	}
 	for _, s := range []string{"fleet_status", "manage_work", "inspect", "request_override", "set_policy", "ask_user",
-		"duration_minutes", "extra_slots", "hold_id", "prev_attempt_id", "retry_limit", "note"} {
+		"duration_minutes", "hold_id", "prev_attempt_id", "retry_limit", "note"} {
 		want[s] = true
 	}
 	// Every failure category an attempt can carry that calls for a response.

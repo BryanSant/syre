@@ -12,7 +12,7 @@ import (
 func TestOverrideLifecycle(t *testing.T) {
 	ctx := context.Background()
 	st := openControlStore(t)
-	o, err := st.CreateOverride(ctx, store.Override{ScopeKind: store.OverrideScopeMachineSlots, WorkerID: "w1", ExtraSlots: 1, DurationSeconds: 1800, Reason: "release"})
+	o, err := st.CreateOverride(ctx, store.Override{ScopeKind: store.OverrideScopeMachine, WorkerID: "w1", DurationSeconds: 1800, Reason: "release"})
 	if err != nil {
 		t.Fatal(err)
 	}

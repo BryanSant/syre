@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -14,7 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// orchestratorSetup connects an agent worker (slot limit maxConcurrent), opens a browser
+// orchestratorSetup connects an agent worker (policy max_sessions maxConcurrent, when positive), opens a browser
 // and creates the orchestrator chat, idle after a first turn. finish ends a chat turn
 // normally and waits until the hub has applied it.
 type orchestratorSetup struct {
@@ -31,11 +32,15 @@ func newOrchestratorSetup(t *testing.T, maxConcurrent int) orchestratorSetup {
 	t.Cleanup(func() { deliveryDebounce = old })
 	cs := newChatServer(t)
 	info := testWorkerInfo("w1", "box")
-	info.MaxConcurrent = maxConcurrent
 	info.Agents = []string{"mock", "claude"}
 	info.ChatAgents = []string{"claude"}
 	addAccountProfiles(t, cs.h, claudeAccount("claude", true))
 	w := cs.connectWorker(t, info, nil, "w1")
+	if maxConcurrent > 0 {
+		if err := cs.st.SetWorkerPolicy(context.Background(), "w1", fmt.Sprintf(`{"max_sessions":%d}`, maxConcurrent)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	reportKept(t, cs.h, w, "w1", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)
 	var seq atomic.Int64
@@ -127,7 +132,7 @@ func TestOverrideSlotsRequestedEnforcedMeasuredAndExpired(t *testing.T) {
 	cs, w := o.cs, o.w
 	octx := orchestratorCtx(o.orch.ID)
 	startTask(t, cs.svc, w, octx, "w1", "build the site", nil)
-	second, err := dispatchOn(t, cs, octx, "run the e2e suite")
+	second, err := cs.svc.DispatchTask(octx, DispatchRequest{Agent: "mock", Prompt: "run the e2e suite", RepoPath: "/repo"})
 	if err != nil || second.Status != protocol.TaskStatusQueued {
 		t.Fatalf("second task on a full machine: %+v %v", second, err)
 	}
@@ -140,7 +145,7 @@ func TestOverrideSlotsRequestedEnforcedMeasuredAndExpired(t *testing.T) {
 	}
 	defer sess.Close()
 	res, err := sess.CallTool(context.Background(), &mcp.CallToolParams{Name: "request_override", Arguments: map[string]any{
-		"scope": "machine_slots", "machine": "box", "duration_minutes": 30, "reason": "The e2e suite must run next to the build to finish before the release",
+		"scope": "policy", "machine": "box", "rules": []string{"max_sessions"}, "duration_minutes": 30, "reason": "The e2e suite must run next to the build to finish before the release",
 	}})
 	if err != nil || res.IsError {
 		t.Fatalf("request_override: %v %+v", err, res)
@@ -156,13 +161,13 @@ func TestOverrideSlotsRequestedEnforcedMeasuredAndExpired(t *testing.T) {
 		t.Fatalf("pending overrides: %d %s", code, raw)
 	}
 	ov := list.Overrides[0]
-	if ov.ChatID != o.orch.ID || ov.ScopeKind != store.OverrideScopeMachineSlots || ov.WorkerID != "w1" || ov.ExtraSlots != 1 ||
-		ov.DurationSeconds != 1800 || !strings.Contains(ov.Consequences, "up to 2 sessions at once instead of 1") || ov.Status != store.OverridePending {
+	if ov.ChatID != o.orch.ID || ov.ScopeKind != store.OverrideScopePolicy || ov.WorkerID != "w1" ||
+		ov.DurationSeconds != 1800 || !strings.Contains(ov.Consequences, "max_sessions") || ov.Status != store.OverridePending {
 		t.Fatalf("override: %+v", ov)
 	}
 	// Bad requests are refused with a reason the agent can act on.
 	res, _ = sess.CallTool(context.Background(), &mcp.CallToolParams{Name: "request_override", Arguments: map[string]any{
-		"scope": "machine_slots", "machine": "box", "duration_minutes": 0, "reason": "x",
+		"scope": "policy", "machine": "box", "rules": []string{"max_sessions"}, "duration_minutes": 0, "reason": "x",
 	}})
 	if res == nil || !res.IsError || !strings.Contains(toolText(res), "duration_minutes") {
 		t.Fatalf("zero duration accepted: %+v", res)
@@ -207,7 +212,7 @@ func TestOverrideSlotsRequestedEnforcedMeasuredAndExpired(t *testing.T) {
 	o.finish(o.orch.ID, p.TurnID)
 	w.send(protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: second.TaskID, Status: protocol.TaskStatusCompleted})
 	waitFor(t, 3*time.Second, "second done", func() bool { return mustTask(t, cs.st, second.TaskID).Status == protocol.TaskStatusCompleted })
-	third, err := dispatchOn(t, cs, octx, "lint")
+	third, err := cs.svc.DispatchTask(octx, DispatchRequest{Agent: "mock", Prompt: "lint", RepoPath: "/repo"})
 	if err != nil || third.Status != protocol.TaskStatusQueued {
 		t.Fatalf("third task after expiry (one slot, one running): %+v %v", third, err)
 	}
@@ -250,8 +255,8 @@ func TestOverrideHoldDeniedThenApprovedAndExpired(t *testing.T) {
 	for _, bad := range []map[string]any{
 		{"scope": "bogus", "duration_minutes": 5, "reason": "x"},
 		{"scope": "hold", "hold_id": "hzzzzz", "duration_minutes": 5, "reason": "x"},
-		{"scope": "machine_slots", "machine": "box", "duration_minutes": 5},
-		{"scope": "machine_slots", "machine": "box", "duration_minutes": 5000, "reason": "x"},
+		{"scope": "policy", "machine": "box", "rules": []string{"max_sessions"}, "duration_minutes": 5},
+		{"scope": "policy", "machine": "box", "rules": []string{"max_sessions"}, "duration_minutes": 5000, "reason": "x"},
 	} {
 		if code, raw := cs.api(t, http.MethodPost, "/api/overrides", bad); code != http.StatusBadRequest {
 			t.Fatalf("bad override %v accepted: %d %s", bad, code, raw)
@@ -322,7 +327,7 @@ func TestOverrideLifts(t *testing.T) {
 		{store.Override{ScopeKind: store.OverrideScopeMachine, WorkerID: "w1"}, resource, true},
 		{store.Override{ScopeKind: store.OverrideScopeMachine, WorkerID: "w1"}, session, false},
 		{store.Override{ScopeKind: store.OverrideScopeMachine, WorkerID: "w2"}, machine, false},
-		{store.Override{ScopeKind: store.OverrideScopeMachineSlots, WorkerID: "w1"}, machine, false},
+		{store.Override{ScopeKind: store.OverrideScopePolicy, WorkerID: "w1", Rules: []string{"max_sessions"}}, machine, false},
 	}
 	for i, c := range cases {
 		if got := overrideLifts(c.o, c.hd); got != c.want {

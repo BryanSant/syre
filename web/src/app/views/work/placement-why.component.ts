@@ -27,7 +27,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
           <ul class="m-0 p-0 list-none space-y-0.5">
             @for (r of e.detail.ranked; track r.ID) {
               <li class="font-mono-ide fs-11" [class.text-[var(--sy-text)]]="r.ID === e.worker_id" [class.text-[var(--sy-text-muted)]]="r.ID !== e.worker_id" data-testid="placement-candidate">
-                {{ name(r.ID) }}: {{ r.fits ? 'fits' : "doesn't fit" }} · fit {{ r.fit.toFixed(2) }} · locality {{ r.locality.toFixed(2) }} · free slots {{ r.spread.toFixed(2) }}{{ r.rule ? ' · rule ' + (r.rule > 0 ? '+' : '') + r.rule : '' }}{{ r.weight < 1 ? ' · cooling down after a shed' : '' }}
+                {{ name(r.ID) }}: {{ r.fits ? 'fits' : "doesn't fit" }} · fit {{ r.fit.toFixed(2) }} · locality {{ r.locality.toFixed(2) }} · free capacity {{ r.spread.toFixed(2) }}{{ r.rule ? ' · rule ' + (r.rule > 0 ? '+' : '') + r.rule : '' }}{{ r.weight < 1 ? ' · cooling down after a shed' : '' }}
               </li>
             }
             @for (r of e.detail.rejected ?? []; track r.worker_id) {

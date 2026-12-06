@@ -61,3 +61,14 @@ func TestHeadroomShedCooldownDownWeights(t *testing.T) {
 		t.Fatalf("cooldown over: %+v", h)
 	}
 }
+
+func TestHeadroomDiskReserve(t *testing.T) {
+	h, ok := Compute(Inputs{TotalRAMMB: 16384, AvailRAMMB: 12000, DiskTotalGB: 500, DiskFreeGB: 50})
+	if !ok || h.DiskHeadroomGB == nil || *h.DiskHeadroomGB != 50-DiskSurvivalReserveGB || !h.DiskFits() || !h.Fits(2048) {
+		t.Fatalf("plenty disk: %+v", h)
+	}
+	low, ok := Compute(Inputs{TotalRAMMB: 16384, AvailRAMMB: 12000, DiskTotalGB: 500, DiskFreeGB: 3})
+	if !ok || low.DiskHeadroomGB == nil || *low.DiskHeadroomGB >= 0 || low.DiskFits() || low.Fits(2048) {
+		t.Fatalf("low disk should not fit: %+v", low)
+	}
+}

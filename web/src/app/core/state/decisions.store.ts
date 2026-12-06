@@ -130,15 +130,13 @@ export function vetoEscalated(v: Veto, now = Date.now()): boolean {
   return !!v.escalated_at || (!v.acked_at && !v.dismissed_at && !!v.ack_deadline && now >= Date.parse(v.ack_deadline));
 }
 
-/** One line for what an override request asks: "Allow 1 extra session on mac for 30m". */
+/** One line for what an override request asks: "Lift hold h… on mac for 30m". */
 export function overrideTitle(o: OverrideRequest, machine?: string, hold?: Hold): string {
   const where = machine || 'the machine';
   const dur = formatDuration(o.duration_seconds);
   switch (o.scope_kind) {
-    case 'machine_slots': {
-      const n = o.extra_slots || 1;
-      return `Allow ${n} extra session${n === 1 ? '' : 's'} on ${where} for ${dur}`;
-    }
+    case 'policy':
+      return `Suspend ${o.rules?.join(', ') || 'policy rules'} on ${where} for ${dur}`;
     case 'hold':
       return hold ? `Lift hold ${displayId(hold.sid)} on ${where} for ${dur}` : `Lift a hold on ${where} for ${dur}`;
     case 'session':
@@ -153,10 +151,8 @@ export function overrideTitle(o: OverrideRequest, machine?: string, hold?: Hold)
 export function overrideScope(o: OverrideRequest, machine?: string, hold?: Hold, session?: string): string {
   const where = machine || 'the machine';
   switch (o.scope_kind) {
-    case 'machine_slots': {
-      const n = o.extra_slots || 1;
-      return `${where}: ${n} more session${n === 1 ? '' : 's'} at once than its slot limit`;
-    }
+    case 'policy':
+      return `${where}: suspend ${o.rules?.join(', ') || 'machine policy rules'}`;
     case 'hold':
       return hold ? `Hold ${displayId(hold.sid)} on ${where}: ${hold.summary}` : `A hold on ${where}`;
     case 'session':

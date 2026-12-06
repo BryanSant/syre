@@ -28,7 +28,7 @@ func TestSpokeTraySnapshot(t *testing.T) {
 	ls := worker.LinkStatus{
 		WorkerID: "01890a5d-ac96-774b-bcce-b302099a8057", Name: "pi", PID: os.Getpid(),
 		State: worker.LinkConnected, Transport: "outbound", Peer: "wss://desk.example:8420/ws/worker",
-		Load: &worker.LinkLoad{Metrics: &protocol.WorkerMetrics{CPUPercent: 90}, Cores: 4, Active: 1, Max: 2},
+		Load: &worker.LinkLoad{Metrics: &protocol.WorkerMetrics{CPUPercent: 90}, Cores: 4, Active: 1},
 	}
 	raw, _ := json.Marshal(ls)
 	if err := os.WriteFile(filepath.Join(running.RunDir(home), ls.WorkerID+".link.json"), raw, 0o600); err != nil {

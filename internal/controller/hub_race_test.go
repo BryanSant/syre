@@ -16,7 +16,6 @@ func TestWorkerFactsDuringDispatchRace(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	info := testWorkerInfo("w-race", "race-box")
-	info.MaxConcurrent = 500
 	fw := th.connectWorker(t, info, nil, "w-race")
 
 	const n = 100

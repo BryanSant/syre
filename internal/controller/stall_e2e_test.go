@@ -31,7 +31,6 @@ func startStallDaemon(t *testing.T, cs *chatServer, workerID, root string) *work
 	wCfg.Name = workerID
 	wCfg.HostGroup = workerID
 	wCfg.EnableMockDriver = true
-	wCfg.MaxConcurrent = 4
 	if root != "" {
 		wCfg.AllowedRoots = []string{root}
 	}

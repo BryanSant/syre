@@ -107,7 +107,7 @@ export function requestImpact(r: Pick<UserRequest, 'impact' | 'orchestrator'>): 
   return r.orchestrator ? 3 : 1;
 }
 
-export type OverrideScope = 'machine_slots' | 'hold' | 'session' | 'machine';
+export type OverrideScope = 'hold' | 'session' | 'machine' | 'policy';
 export type OverrideStatus = 'pending' | 'approved' | 'denied' | 'expired';
 
 /**
@@ -125,7 +125,7 @@ export interface OverrideRequest {
   task_id?: string;
   target_chat_id?: string;
   hold_id?: string;
-  extra_slots?: number;
+  rules?: string[];
   duration_seconds: number;
   reason: string;
   /** What approving allows, in Syre's words. */

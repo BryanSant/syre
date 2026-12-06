@@ -40,9 +40,13 @@ func (h *Hub) workerHeadroom(ctx context.Context, w store.Worker) *capacity.Head
 	}
 	now := time.Now()
 	in := capacity.Inputs{TotalRAMMB: int(m.MemTotalMB), AvailRAMMB: int(m.MemTotalMB) - int(m.MemUsedMB),
-		LoadAvg: m.LoadAvg, CPUPercent: m.CPUPercent, Now: now}
+		LoadAvg: m.LoadAvg, CPUPercent: m.CPUPercent,
+		DiskTotalGB: int(m.DiskTotalGB), DiskFreeGB: int(m.DiskFreeGB), Now: now}
 	if f := decodeWorkerFacts(w.FactsJSON); f != nil {
 		in.CPUs, in.SurvivalReserveMB = f.CPUCores, int(f.SurvivalReserveMB)
+		if in.DiskTotalGB == 0 && f.DiskTotalGB > 0 {
+			in.DiskTotalGB, in.DiskFreeGB = int(f.DiskTotalGB), int(f.DiskFreeGB)
+		}
 	}
 	userIdleS := int64(-1)
 	if m.Load != nil && m.Load.UserIdleS != nil {

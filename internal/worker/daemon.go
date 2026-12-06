@@ -228,9 +228,6 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 	if cfg.Credential == "" {
 		cfg.Credential, _ = LoadCredential(stateDir, cfg.WorkerID)
 	}
-	if cfg.MaxConcurrent <= 0 {
-		cfg.MaxConcurrent = 2
-	}
 	// In-process tests construct WorkerConfig directly and skip LoadWorkerConfig,
 	// which is where these env vars are normally applied.
 	if len(cfg.AllowedRoots) == 0 {
@@ -702,7 +699,6 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 			Agents:         d.advertisedAgents(),
 			ChatAgents:     d.chat.Agents(),
 			Tags:           d.cfg.Tags,
-			MaxConcurrent:  d.cfg.MaxConcurrent,
 			Facts:          &initialFacts,
 			Version:        d.version,
 			Hostname:       osHostname(),
@@ -904,7 +900,7 @@ func (d *Daemon) heartbeatLoop(ctx context.Context, kick <-chan struct{}, maxIdl
 		if f, ok := d.cachedFacts(); ok {
 			cores = f.CPUCores
 		}
-		d.link.setLoad(LinkLoad{Metrics: m, Cores: cores, Active: len(ids), Max: d.cfg.MaxConcurrent})
+		d.link.setLoad(LinkLoad{Metrics: m, Cores: cores, Active: len(ids)})
 		d.sendJSON(protocol.MsgWorkerHeartbeat, protocol.WorkerHeartbeatPayload{
 			ActiveTaskIDs: ids,
 			ActiveChatIDs: chatIDs,

@@ -61,7 +61,6 @@ func setupPipelineFixtures(t *testing.T) (*chatServer, store.Project, store.Repo
 		Isolation:      "host",
 		PermissionMode: store.PermissionFullAccess,
 		Agents:         []string{"claude", "codex"},
-		MaxConcurrent:  4,
 		Status:         "online",
 		LastSeenAt:     time.Now().UTC(),
 	}
@@ -426,7 +425,6 @@ func TestPipelineSteerAndPacketSteeringNote(t *testing.T) {
 		Isolation:      "host",
 		PermissionMode: store.PermissionFullAccess,
 		Agents:         []string{"codex", "claude"},
-		MaxConcurrent:  4,
 		Status:         "online",
 		LastSeenAt:     time.Now().UTC(),
 	}

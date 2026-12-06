@@ -588,18 +588,17 @@ func (h *Hub) projectDirectivePaused(ctx context.Context, projectID string) bool
 	return err == nil && len(list) > 0
 }
 
-// applyMachineDirectives drops paused or drained machines and caps throttled ones.
-// Slot overrides have already raised MaxConcurrent; a throttle only tightens it.
-// max_concurrency 0 removes the machine (the scheduler treats MaxConcurrent <= 0 as 1).
+// applyMachineDirectives drops paused, drained, or 0-throttled machines and returns any
+// active machine.throttle max_concurrency caps per worker ID.
 // workers.drained is a separate flag and is not changed here.
-func (h *Hub) applyMachineDirectives(ctx context.Context, workers []store.Worker) []store.Worker {
+func (h *Hub) applyMachineDirectives(ctx context.Context, workers []store.Worker) ([]store.Worker, map[string]int) {
 	if len(workers) == 0 {
-		return workers
+		return workers, nil
 	}
 	list, err := h.store.ListDirectives(ctx, store.DirectiveFilter{ActiveOnly: true, Now: h.directiveClock(), Limit: 1000})
 	if err != nil {
 		h.logger.Warn("list directives for scheduling failed", "err", err)
-		return nil
+		return nil, nil
 	}
 	type cap struct {
 		skip bool
@@ -629,9 +628,10 @@ func (h *Hub) applyMachineDirectives(ctx context.Context, workers []store.Worker
 		}
 	}
 	if len(byID) == 0 {
-		return workers
+		return workers, nil
 	}
 	out := make([]store.Worker, 0, len(workers))
+	caps := map[string]int{}
 	for _, w := range workers {
 		c := byID[w.ID]
 		if c == nil {
@@ -646,13 +646,11 @@ func (h *Hub) applyMachineDirectives(ctx context.Context, workers []store.Worker
 			if *c.max <= 0 {
 				continue
 			}
-			if w.MaxConcurrent <= 0 || *c.max < w.MaxConcurrent {
-				w.MaxConcurrent = *c.max
-			}
+			caps[w.ID] = *c.max
 		}
 		out = append(out, w)
 	}
-	return out
+	return out, caps
 }
 
 func (h *Hub) machineSuspendsRunning(ctx context.Context, workerID string) bool {

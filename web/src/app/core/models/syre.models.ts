@@ -219,7 +219,6 @@ export interface Worker {
   permission_mode: PermissionMode;
   agents: string[];
   tags: Record<string, string>;
-  max_concurrent: number;
   status: 'online' | 'offline' | string;
   active_tasks?: number;
   last_seen_at: string;
@@ -279,6 +278,9 @@ export interface Worker {
 export interface WorkerHeadroom {
   ram_mb: number;
   cpu?: number;
+  disk_headroom_gb?: number;
+  disk_free_gb?: number;
+  disk_total_gb?: number;
   total_ram_mb?: number;
   cpus?: number;
   avail_ram_mb: number;
@@ -297,7 +299,6 @@ export interface WorkerAdmission {
   next_admit_at?: string;
   cooldown_until?: string;
   effective_max?: number;
-  hard_cap?: number;
 }
 
 export interface ShareResolution {
@@ -328,7 +329,6 @@ export interface NodeCapacitySummary {
   admittable_now: number;
   admittable_after_pacing: number;
   effective_max: number;
-  hard_cap: number;
   admission_state: AdmissionState | string;
   admission_reason?: string;
   ram_total_mb: number;
@@ -346,7 +346,6 @@ export interface FleetCapacity {
   admittable_now: number;
   admittable_after_pacing: number;
   effective_ceiling: number;
-  hard_ceiling: number;
   ram_total_mb: number;
   ram_used_mb: number;
   ram_syre_mb: number;

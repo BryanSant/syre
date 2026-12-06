@@ -20,13 +20,14 @@ import (
 //     clamp(total * 0.25, min(4096, total*0.45), 8192) MB with a gentle curve (^1.2),
 //     raised by swap in use while headroom is below comfort
 //   - gpu:   GPU utilization / 100, where the platform reports it
-//   - slots: active tasks / max_concurrent; 1 when the concurrency ceiling is reached
+//   - disk:  1 when the root volume's free space is below the survival reserve (a floor,
+//     not a gradient: free space above the reserve is not load)
 //
 // The raw score is smoothed with an asymmetric EWMA (fast attack LoadTauUp = 4 s with
 // instant snap upward at >= LoadSnapAt, slow release LoadTauDown = 35 s) so spikes
-// register immediately and cool down smoothly. A machine whose slots are full, whose RAM
-// headroom cannot fit a small task, or that is in shed cooldown is never shown cooler
-// than heavy. Levels: light < 0.4, medium 0.4–0.75, heavy > 0.75.
+// register immediately and cool down smoothly. A machine whose RAM or disk headroom is
+// exhausted or that is in shed cooldown is never shown cooler than heavy. Levels:
+// light < 0.4, medium 0.4–0.75, heavy > 0.75.
 
 // Load levels and thresholds.
 const (
@@ -40,10 +41,10 @@ const (
 
 // Load causes.
 const (
-	LoadCauseCPU   = "cpu"
-	LoadCauseMem   = "mem"
-	LoadCauseGPU   = "gpu"
-	LoadCauseSlots = "slots"
+	LoadCauseCPU  = "cpu"
+	LoadCauseMem  = "mem"
+	LoadCauseGPU  = "gpu"
+	LoadCauseDisk = "disk"
 )
 
 // Asymmetric EWMA time constants (SYR-AFM5H): fast attack on rising load, slow release
@@ -60,11 +61,11 @@ type WorkerLoad struct {
 	Score float64 `json:"score"`
 	Raw   float64 `json:"raw"`
 	Level string  `json:"level"` // light | medium | heavy
-	// Cause is the component that dominates the raw score: cpu, mem, gpu or slots.
+	// Cause is the component that dominates the raw score: cpu, mem, gpu or disk.
 	Cause string `json:"cause"`
 	// Components are the latest 0..1 component values (absent when unknown).
 	Components map[string]float64 `json:"components,omitempty"`
-	// Full is set when the scheduler considers the machine full (active >= max_concurrent).
+	// Full is set when the machine has reached its current concurrency ceiling.
 	Full      bool      `json:"full,omitzero"`
 	UpdatedAt time.Time `json:"updated_at"`
 
@@ -125,15 +126,15 @@ func comfortableHeadroomMB(totalMB uint64) float64 {
 	return c
 }
 
-// LoadComponents computes the 0..1 components of one sample without hub headroom context
-// (used by syred's tray and spool replay).
-func LoadComponents(m *protocol.WorkerMetrics, cores, active, maxConcurrent int) map[string]float64 {
-	return LoadComponentsWithHeadroom(m, nil, cores, active, maxConcurrent)
+// LoadComponents computes the 0..1 resource components of one sample without hub headroom
+// context (used by syred's tray and spool replay).
+func LoadComponents(m *protocol.WorkerMetrics, cores int) map[string]float64 {
+	return LoadComponentsWithHeadroom(m, nil, cores)
 }
 
-// LoadComponentsWithHeadroom computes the 0..1 components of one sample using the hub's
-// capacity.Headroom when available, falling back to available physical RAM from metrics.
-func LoadComponentsWithHeadroom(m *protocol.WorkerMetrics, hr *capacity.Headroom, cores, active, maxConcurrent int) map[string]float64 {
+// LoadComponentsWithHeadroom computes the 0..1 resource components of one sample using
+// the hub's capacity.Headroom when available, falling back to raw metrics.
+func LoadComponentsWithHeadroom(m *protocol.WorkerMetrics, hr *capacity.Headroom, cores int) map[string]float64 {
 	c := map[string]float64{}
 	if m != nil {
 		c[LoadCauseCPU] = clamp01(m.CPUPercent / 100)
@@ -164,17 +165,24 @@ func LoadComponentsWithHeadroom(m *protocol.WorkerMetrics, hr *capacity.Headroom
 			c[LoadCauseGPU] = clamp01(*m.GPUPercent / 100)
 		}
 	}
-	if maxConcurrent <= 0 {
-		maxConcurrent = 1
+	// Disk is a floor, not a gradient: free space is not load, so it counts only when the
+	// root volume is below the survival reserve, the same line the admission gate holds at
+	// (capacity.Headroom.DiskFits).
+	switch {
+	case hr != nil && hr.DiskHeadroomGB != nil:
+		if !hr.DiskFits() {
+			c[LoadCauseDisk] = 1
+		}
+	case m != nil && m.DiskTotalGB > 0 && int(m.DiskFreeGB) < capacity.DiskSurvivalReserveGB:
+		c[LoadCauseDisk] = 1
 	}
-	c[LoadCauseSlots] = clamp01(float64(active) / float64(maxConcurrent))
 	return c
 }
 
-// rawLoad is the maximum component and its name (ties: cpu, mem, gpu, slots).
+// rawLoad is the maximum component and its name (ties: cpu, mem, gpu, disk).
 func rawLoad(c map[string]float64) (float64, string) {
 	best, cause := -1.0, LoadCauseCPU
-	for _, k := range []string{LoadCauseCPU, LoadCauseMem, LoadCauseGPU, LoadCauseSlots} {
+	for _, k := range []string{LoadCauseCPU, LoadCauseMem, LoadCauseGPU, LoadCauseDisk} {
 		if v, ok := c[k]; ok && v > best {
 			best, cause = v, k
 		}
@@ -223,22 +231,22 @@ type loadState struct {
 }
 
 // updateLoad folds a heartbeat into a worker's load without headroom context.
-func (h *Hub) updateLoad(workerID string, m *protocol.WorkerMetrics, cores, active, maxConcurrent int, now time.Time, spoolSeq ...uint64) WorkerLoad {
-	return h.updateLoadWithHeadroom(workerID, m, nil, cores, active, maxConcurrent, now, spoolSeq...)
+func (h *Hub) updateLoad(workerID string, m *protocol.WorkerMetrics, cores int, full bool, now time.Time, spoolSeq ...uint64) WorkerLoad {
+	return h.updateLoadWithHeadroom(workerID, m, nil, cores, full, now, spoolSeq...)
 }
 
 // updateLoadWithHeadroom folds a heartbeat and its computed capacity.Headroom into a
 // worker's load and returns it. The heartbeat's vitals and smoothed score are also folded
 // into the worker's current history bucket; a finished bucket waits in pending for flush.
-func (h *Hub) updateLoadWithHeadroom(workerID string, m *protocol.WorkerMetrics, hr *capacity.Headroom, cores, active, maxConcurrent int, now time.Time, spoolSeq ...uint64) WorkerLoad {
+func (h *Hub) updateLoadWithHeadroom(workerID string, m *protocol.WorkerMetrics, hr *capacity.Headroom, cores int, full bool, now time.Time, spoolSeq ...uint64) WorkerLoad {
 	var seq uint64
 	if len(spoolSeq) > 0 {
 		seq = spoolSeq[0]
 	}
-	comps := LoadComponentsWithHeadroom(m, hr, cores, active, maxConcurrent)
+	comps := LoadComponentsWithHeadroom(m, hr, cores)
 	raw, cause := rawLoad(comps)
-	full := comps[LoadCauseSlots] >= 1
 	ramSaturated := (hr != nil && hr.RAMMB < capacity.SmallClassPeakMB) || comps[LoadCauseMem] >= 0.90
+	diskSaturated := (hr != nil && !hr.DiskFits()) || comps[LoadCauseDisk] >= 1
 	coolingDown := hr != nil && hr.ShedCooldownUntil != nil && now.Before(*hr.ShedCooldownUntil)
 	if coolingDown && cause == LoadCauseCPU && comps[LoadCauseCPU] < LoadHeavyAt {
 		cause = LoadCauseMem
@@ -251,8 +259,8 @@ func (h *Hub) updateLoadWithHeadroom(workerID string, m *protocol.WorkerMetrics,
 	prev, had := h.load.workers[workerID]
 	score := SmoothLoad(prev.load.Score, had, raw, now.Sub(prev.at))
 	demand := math.Round(clamp01(SmoothLoad(prev.demand, had, raw, now.Sub(prev.at)))*1000) / 1000
-	if (full || ramSaturated || coolingDown) && score <= LoadHeavyAt {
-		// Unschedulable (full, RAM saturated, or cooling down after shed): never cooler than heavy.
+	if (ramSaturated || diskSaturated || coolingDown) && score <= LoadHeavyAt {
+		// Unschedulable due to resource exhaustion or shed cooldown: never cooler than heavy.
 		score = math.Max(score, LoadHeavyAt+0.01)
 	}
 	score = math.Round(clamp01(score)*1000) / 1000

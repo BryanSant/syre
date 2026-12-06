@@ -37,7 +37,7 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 
 	// Offline host shouldn't add to online compute pool.
 	if err := cs.st.UpsertWorker(t.Context(), store.Worker{
-		ID: "w-off", Name: "offline-box", OS: "linux", Arch: "amd64", Status: "offline", MaxConcurrent: 4, LastSeenAt: now.Add(-time.Hour),
+		ID: "w-off", Name: "offline-box", OS: "linux", Arch: "amd64", Status: "offline", LastSeenAt: now.Add(-time.Hour),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -60,9 +60,9 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 	if fc.MachineStates["offline"] != 1 || fc.MachineStates[AdmissionAccepting] != 2 {
 		t.Fatalf("machine states = %+v", fc.MachineStates)
 	}
-	// desktop: hardware cap 8, held to its 4 configured slots; laptop: hardware cap 2.
-	if fc.AdmittableNow < 4 || fc.HardCeiling != 6 {
-		t.Fatalf("expected admittable>=4 and hardCeiling=6, got %+v", fc)
+	// desktop: slow-start ceiling 4; laptop: slow-start ceiling 2 -> effective ceiling 6.
+	if fc.AdmittableNow < 4 || fc.EffectiveCeiling != 6 {
+		t.Fatalf("expected admittable>=4 and effectiveCeiling=6, got %+v", fc)
 	}
 	if fc.Bottleneck != BottleneckNone {
 		t.Fatalf("expected bottleneck none, got %s (%s)", fc.Bottleneck, fc.BottleneckSummary)

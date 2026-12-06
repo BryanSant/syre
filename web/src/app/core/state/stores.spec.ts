@@ -29,7 +29,6 @@ describe('FleetStore (Zoneless Signals)', () => {
       permission_mode: 'full_access',
       agents: ['claude', 'agy', 'shell'],
       tags: {},
-      max_concurrent: 2,
       status: 'online',
       last_seen_at: new Date().toISOString(),
       metrics: {
@@ -99,7 +98,6 @@ describe('FleetStore (Zoneless Signals)', () => {
       permission_mode: 'full_access',
       agents: ['shell', 'claude', 'agy'],
       tags: { local: 'true' },
-      max_concurrent: 4,
       status: 'online',
       last_seen_at: new Date().toISOString(),
     };
@@ -162,7 +160,6 @@ describe('FleetStore (Zoneless Signals)', () => {
       permission_mode: 'full_access',
       agents: ['shell', 'mock', 'muse'],
       tags: { local: 'true' },
-      max_concurrent: 4,
       status: 'online',
       last_seen_at: new Date().toISOString(),
     });

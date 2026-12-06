@@ -159,7 +159,6 @@ export class FleetStore {
     let admittableNow = 0;
     let admittableAfterPacing = 0;
     let effectiveCeiling = 0;
-    let hardCeiling = 0;
     let ramTotalMB = 0;
     let ramUsedMB = 0;
     let ramSyreMB = 0;
@@ -179,12 +178,10 @@ export class FleetStore {
       onlineCount++;
       const active = w.active_tasks ?? 0;
       activeSessions += active;
-      const effMax = w.admission?.effective_max ?? Math.max(w.max_concurrent || 1, 1);
-      const hardCap = w.admission?.hard_cap ?? effMax;
+      const effMax = w.admission?.effective_max ?? 2;
       const st = w.drained ? 'paused' : (w.admission?.state ?? 'accepting');
       states[st] = (states[st] ?? 0) + 1;
       effectiveCeiling += effMax;
-      hardCeiling += hardCap;
 
       const total = w.metrics?.mem_total_mb ?? w.headroom?.total_ram_mb ?? w.facts?.ram_total_mb ?? 0;
       const used = w.metrics?.mem_used_mb ?? 0;
@@ -209,8 +206,11 @@ export class FleetStore {
         if (cores > 0) cpuUsedCores += Math.max(0, cores - free);
       }
 
-      const slotRoom = Math.max(0, effMax - active);
-      const ramRoom = w.headroom ? (w.headroom.ram_mb <= 0 ? 0 : Math.min(slotRoom, Math.floor(w.headroom.ram_mb / standardTaskMB))) : slotRoom;
+      const ceilingRoom = Math.max(0, effMax - active);
+      const diskOK = w.headroom?.disk_headroom_gb == null || w.headroom.disk_headroom_gb >= 0;
+      const ramRoom = w.headroom
+        ? (w.headroom.ram_mb <= 0 || !diskOK ? 0 : Math.min(ceilingRoom, Math.floor(w.headroom.ram_mb / standardTaskMB)))
+        : ceilingRoom;
       if (st === 'accepting') {
         admittableNow += ramRoom;
         admittableAfterPacing += ramRoom;
@@ -251,7 +251,6 @@ export class FleetStore {
       admittable_now: admittableNow,
       admittable_after_pacing: admittableAfterPacing,
       effective_ceiling: effectiveCeiling,
-      hard_ceiling: hardCeiling,
       ram_total_mb: ramTotalMB,
       ram_used_mb: ramUsedMB,
       ram_syre_mb: ramSyreMB,

@@ -33,7 +33,6 @@ func TestSQLiteStoreCRUDAndWAL(t *testing.T) {
 		PermissionMode: store.PermissionFullAccess,
 		Agents:         []string{"claude", "agy"},
 		Tags:           map[string]string{"env": "podman"},
-		MaxConcurrent:  4,
 		Status:         "online",
 		LastSeenAt:     now.Add(-60 * time.Second),
 	}

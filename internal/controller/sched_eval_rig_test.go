@@ -158,7 +158,7 @@ func (f *evalFleet) add(p evalProfile) *evalMachine {
 		p.FreeMB = p.RAMMB * 3 / 4
 	}
 	info := testWorkerInfo(p.ID, p.Name)
-	info.OS, info.Arch, info.Agents, info.MaxConcurrent = p.OS, p.Arch, p.Agents, 4
+	info.OS, info.Arch, info.Agents = p.OS, p.Arch, p.Agents
 	facts := &protocol.MachineFacts{RAMTotalMB: p.RAMMB, CPUCores: 8, DiskFreeGB: 200, DiskTotalGB: 500, Tools: p.Tools, Checkouts: p.Checkouts}
 	if p.GPU {
 		facts.GPUs = []protocol.GPU{{Vendor: "nvidia", Model: "RTX 4090", VRAMMB: 24576}}

@@ -20,6 +20,7 @@ const (
 	BottleneckOffline        = "offline"
 	BottleneckRAM            = "ram"
 	BottleneckCPU            = "cpu"
+	BottleneckDisk           = "disk"
 	BottleneckPacing         = "pacing"
 	BottleneckCooldown       = "cooldown"
 	BottleneckConcurrencyCap = "concurrency_cap"
@@ -35,7 +36,6 @@ type FleetCapacity struct {
 	AdmittableNow         int `json:"admittable_now"`
 	AdmittableAfterPacing int `json:"admittable_after_pacing"`
 	EffectiveCeiling      int `json:"effective_ceiling"`
-	HardCeiling           int `json:"hard_ceiling"`
 
 	// Aggregate compute pool (Kubernetes Node Allocatable style).
 	RAMTotalMB           int     `json:"ram_total_mb"`
@@ -92,7 +92,6 @@ type NodeCapacitySummary struct {
 	AdmittableNow         int                     `json:"admittable_now"`
 	AdmittableAfterPacing int                     `json:"admittable_after_pacing"`
 	EffectiveMax          int                     `json:"effective_max"`
-	HardCap               int                     `json:"hard_cap"`
 	AdmissionState        string                  `json:"admission_state"`
 	AdmissionReason       string                  `json:"admission_reason,omitempty"`
 	RAMTotalMB            int                     `json:"ram_total_mb"`
@@ -115,7 +114,7 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 	standardTaskMB := capacity.UnknownTaskPeakMB
 	onlineCount := 0
 	var cpuFreeSum, cpuUsedSum float64
-	holdingRAM, holdingCPU := 0, 0
+	holdingRAM, holdingCPU, holdingDisk := 0, 0, 0
 
 	// Deduplicate accounts by (agent, accountID) across workers so shared accounts aren't double-counted.
 	type acctKey struct{ agent, id string }
@@ -142,11 +141,9 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 			node.AdmissionState = v.Admission.State
 			node.AdmissionReason = v.Admission.Reason
 			node.EffectiveMax = v.Admission.EffectiveMax
-			node.HardCap = v.Admission.HardCap
 		} else {
 			node.AdmissionState = AdmissionAccepting
-			node.EffectiveMax = max(v.MaxConcurrent, 1)
-			node.HardCap = node.EffectiveMax
+			node.EffectiveMax = initialSlowStartCeiling(v.Facts, 0)
 		}
 		if v.Drained {
 			node.AdmissionState = AdmissionPaused
@@ -154,7 +151,6 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 		}
 		fc.MachineStates[node.AdmissionState]++
 		fc.EffectiveCeiling += node.EffectiveMax
-		fc.HardCeiling += node.HardCap
 
 		if v.Metrics != nil {
 			node.RAMTotalMB = int(v.Metrics.MemTotalMB)
@@ -201,13 +197,13 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 		}
 
 		// Estimate how many standard tasks this node can admit.
-		slotRoom := max(0, node.EffectiveMax-node.Active)
-		ramRoom := slotRoom
+		ceilingRoom := max(0, node.EffectiveMax-node.Active)
+		ramRoom := ceilingRoom
 		if v.Headroom != nil {
-			if v.Headroom.RAMMB <= 0 {
+			if v.Headroom.RAMMB <= 0 || !v.Headroom.DiskFits() {
 				ramRoom = 0
 			} else {
-				ramRoom = min(slotRoom, v.Headroom.RAMMB/standardTaskMB)
+				ramRoom = min(ceilingRoom, v.Headroom.RAMMB/standardTaskMB)
 			}
 		}
 		switch node.AdmissionState {
@@ -218,9 +214,12 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 			node.AdmittableNow = 0
 			node.AdmittableAfterPacing = ramRoom
 		case AdmissionHolding:
-			if v.Load != nil && v.Load.Cause == LoadCauseCPU {
+			switch {
+			case v.Headroom != nil && !v.Headroom.DiskFits():
+				holdingDisk++
+			case v.Load != nil && v.Load.Cause == LoadCauseCPU:
 				holdingCPU++
-			} else {
+			default:
 				holdingRAM++
 			}
 		}
@@ -312,6 +311,9 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 	case fc.MachineStates[AdmissionCoolingDown] > 0:
 		fc.Bottleneck = BottleneckCooldown
 		fc.BottleneckSummary = "cooling down after memory-pressure shed"
+	case holdingDisk > 0:
+		fc.Bottleneck = BottleneckDisk
+		fc.BottleneckSummary = "disk space low across online machines"
 	case holdingRAM > 0:
 		fc.Bottleneck = BottleneckRAM
 		fc.BottleneckSummary = "RAM headroom tight across online machines"

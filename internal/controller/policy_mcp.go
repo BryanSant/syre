@@ -244,9 +244,9 @@ func (h *Hub) policyLoosens(ctx context.Context, d store.Directive) bool {
 	if err != nil {
 		return false
 	}
-	effective := w.MaxConcurrent
-	if effective <= 0 {
-		effective = 1
+	effective := 0
+	if p := workerPolicy(w); p != nil && p.MaxSessions > 0 {
+		effective = p.MaxSessions
 	}
 	now := h.directiveClock()
 	list, err := h.store.ListDirectives(ctx, store.DirectiveFilter{
@@ -257,12 +257,12 @@ func (h *Hub) policyLoosens(ctx context.Context, d store.Directive) bool {
 			if !cur.ActiveAt(now) || cur.Params.MaxConcurrency == nil {
 				continue
 			}
-			if *cur.Params.MaxConcurrency < effective {
+			if effective <= 0 || *cur.Params.MaxConcurrency < effective {
 				effective = *cur.Params.MaxConcurrency
 			}
 		}
 	}
-	return *d.Params.MaxConcurrency > effective
+	return effective > 0 && *d.Params.MaxConcurrency > effective
 }
 
 // effectiveGuardrails is a machine's guardrail mode now: the newest active

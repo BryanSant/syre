@@ -19,7 +19,7 @@ import { IssuePanelComponent } from './plan/issue-panel.component';
 import { PlanViewComponent } from './plan/plan-view.component';
 
 const worker = (id: string, over: Partial<Worker> = {}): Worker =>
-  ({ id, sid: `m${id}`, name: `node-${id}`, host_group: 'lab', os: 'linux', arch: 'amd64', isolation: 'host', permission_mode: 'full_access', agents: ['claude', 'shell'], tags: {}, max_concurrent: 2, status: 'online', last_seen_at: new Date().toISOString(), ...over }) as Worker;
+  ({ id, sid: `m${id}`, name: `node-${id}`, host_group: 'lab', os: 'linux', arch: 'amd64', isolation: 'host', permission_mode: 'full_access', agents: ['claude', 'shell'], tags: {}, status: 'online', last_seen_at: new Date().toISOString(), ...over }) as Worker;
 
 const tk = (over: Partial<Issue> = {}): Issue => ({
   id: 't1',

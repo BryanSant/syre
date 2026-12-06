@@ -14,7 +14,7 @@ import (
 
 // --- override requests ------------------------------------------------------------------
 
-const overrideCols = `id, sid, chat_id, scope_kind, worker_id, task_id, target_chat_id, hold_id, extra_slots,
+const overrideCols = `id, sid, chat_id, scope_kind, worker_id, task_id, target_chat_id, hold_id,
 	duration_seconds, reason, consequences, status, created_at, decided_at, decided_by, decision_note,
 	approved_at, expires_at, ended_at, use_count, first_used_at, last_used_at, rules_json`
 
@@ -25,7 +25,7 @@ func scanOverride(sc interface{ Scan(...any) error }) (store.Override, error) {
 		decided, approved, expires, ended, firstUsed, lastUsed sql.NullString
 		rules                                                  string
 	)
-	if err := sc.Scan(&o.ID, &o.SID, &o.ChatID, &o.ScopeKind, &o.WorkerID, &o.TaskID, &o.TargetChatID, &o.HoldID, &o.ExtraSlots,
+	if err := sc.Scan(&o.ID, &o.SID, &o.ChatID, &o.ScopeKind, &o.WorkerID, &o.TaskID, &o.TargetChatID, &o.HoldID,
 		&o.DurationSeconds, &o.Reason, &o.Consequences, &o.Status, &cAt, &decided, &o.DecidedBy, &o.DecisionNote,
 		&approved, &expires, &ended, &o.UseCount, &firstUsed, &lastUsed, &rules); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -59,8 +59,8 @@ func (s *SQLiteStore) CreateOverride(ctx context.Context, o store.Override) (sto
 		o.Status = store.OverridePending
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO override_requests (`+overrideCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		o.ID, o.SID, o.ChatID, o.ScopeKind, o.WorkerID, o.TaskID, o.TargetChatID, o.HoldID, o.ExtraSlots,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		o.ID, o.SID, o.ChatID, o.ScopeKind, o.WorkerID, o.TaskID, o.TargetChatID, o.HoldID,
 		o.DurationSeconds, o.Reason, o.Consequences, o.Status, formatTime(o.CreatedAt), nullTime(o.DecidedAt), o.DecidedBy, o.DecisionNote,
 		nullTime(o.ApprovedAt), nullTime(o.ExpiresAt), nullTime(o.EndedAt), o.UseCount, nullTime(o.FirstUsedAt), nullTime(o.LastUsedAt), rulesJSON(o.Rules))
 	return o, err

@@ -542,8 +542,6 @@ func buildInstallConfig(fs *pflag.FlagSet) (config.WorkerConfig, []string, error
 			cfg.AllowedRoots, err = fs.GetStringSlice(f.Name)
 		case "checkout-roots":
 			cfg.CheckoutRoots, err = fs.GetStringSlice(f.Name)
-		case "max-concurrent":
-			cfg.MaxConcurrent, err = fs.GetInt(f.Name)
 		case "enable-mock-driver":
 			cfg.EnableMockDriver, err = fs.GetBool(f.Name)
 		case "guardrails":
@@ -589,9 +587,6 @@ func installedRunConfig(data []byte) (config.WorkerConfig, error) {
 	full := config.DefaultWorkerConfig()
 	if err := toml.Unmarshal(data, &full); err != nil {
 		return full, err
-	}
-	if full.MaxConcurrent <= 0 {
-		full.MaxConcurrent = 2
 	}
 	if full.Tags == nil {
 		full.Tags = map[string]string{}

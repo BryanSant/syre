@@ -50,18 +50,17 @@ type FleetSummaryResult struct {
 }
 
 type MachineDetailRow struct {
-	WorkerID      string                 `json:"worker_id"`
-	WorkerSID     string                 `json:"worker_sid"`
-	WorkerName    string                 `json:"worker_name"`
-	Labels        []string               `json:"labels,omitempty"`
-	Status        string                 `json:"status"`
-	OS            string                 `json:"os"`
-	Arch          string                 `json:"arch"`
-	Agents        []string               `json:"agents,omitempty"`
-	ActiveTasks   int                    `json:"active_tasks"`
-	MaxConcurrent int                    `json:"max_concurrent"`
-	Drained       bool                   `json:"drained,omitzero"`
-	Facts         *protocol.MachineFacts `json:"facts,omitzero"`
+	WorkerID    string                 `json:"worker_id"`
+	WorkerSID   string                 `json:"worker_sid"`
+	WorkerName  string                 `json:"worker_name"`
+	Labels      []string               `json:"labels,omitempty"`
+	Status      string                 `json:"status"`
+	OS          string                 `json:"os"`
+	Arch        string                 `json:"arch"`
+	Agents      []string               `json:"agents,omitempty"`
+	ActiveTasks int                    `json:"active_tasks"`
+	Drained     bool                   `json:"drained,omitzero"`
+	Facts       *protocol.MachineFacts `json:"facts,omitzero"`
 	// Policy is the machine policy the user set (read-only here).
 	Policy *protocol.MachinePolicy `json:"policy,omitzero"`
 	// Load is the latest split of its processes: per session, agent vs other, the
@@ -78,7 +77,7 @@ func machineRow(w WorkerStatusView) MachineDetailRow {
 	r := MachineDetailRow{
 		WorkerID: w.ID, WorkerSID: w.SID, WorkerName: w.Name, Labels: w.Labels, Status: w.Status,
 		OS: w.OS, Arch: w.Arch, Agents: w.Agents, ActiveTasks: w.ActiveTasks,
-		MaxConcurrent: w.MaxConcurrent, Drained: w.Drained, Facts: w.Facts, Policy: w.Policy,
+		Drained: w.Drained, Facts: w.Facts, Policy: w.Policy,
 		Headroom: w.Headroom, Admission: w.Admission, Share: w.Share,
 	}
 	if w.Metrics != nil {
@@ -378,13 +377,12 @@ var (
 	requestOverrideSchema = map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"scope":            map[string]any{"type": "string", "enum": []any{"machine_slots", "hold", "session", "machine", "policy"}},
+			"scope":            map[string]any{"type": "string", "enum": []any{"hold", "session", "machine", "policy"}},
 			"rules":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "policy: role, allowed_work, quiet_hours, max_sessions, max_loadavg, reserve_cpu, min_free_ram"},
 			"machine":          map[string]any{"type": "string"},
 			"hold_id":          map[string]any{"type": "string"},
 			"task_id":          map[string]any{"type": "string"},
 			"chat_id":          map[string]any{"type": "string"},
-			"extra_slots":      map[string]any{"type": "integer"},
 			"duration_minutes": map[string]any{"type": "integer", "description": "1-1440, from approval"},
 			"reason":           map[string]any{"type": "string"},
 		},
@@ -412,7 +410,7 @@ const (
 	controlDesc         = "Pause, resume, stop, drain, undrain, suspend, veto, allow_wait (a stalled session may wait minutes more), or toggle autopilot at issue, session, machine, project, or fleet scope. Resume/undrain require user confirmation."
 	replyDesc           = "Steer a running task/session or answer a delegated question (only via answer_question rules)."
 	memoryDesc          = "Save or recall concise fleet/project/session memory entries."
-	requestOverrideDesc = "Break glass: ask the user for a time-boxed exception to a limit, hold or machine policy rules (scope: machine_slots, hold, session, machine, policy). Returns at once; applies only once the user approves."
+	requestOverrideDesc = "Break glass: ask the user for a time-boxed exception to a hold or machine policy rules (scope: hold, session, machine, policy). Returns at once; applies only once the user approves."
 	setPolicyDesc       = "Set a tightening policy directive (machine.pause, machine.throttle, machine.drain, machine.guardrails, provider.disable, autopilot.pause). Loosening (directive=end, raising caps, a less strict guardrail mode) requires request_override."
 )
 

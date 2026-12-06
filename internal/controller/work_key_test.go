@@ -77,8 +77,8 @@ func TestDeclaredProbeIsSelectable(t *testing.T) {
 		return string(raw)
 	}
 	workers := []store.Worker{
-		{ID: "plain", Status: "online", MaxConcurrent: 2, Agents: []string{"mock"}, FactsJSON: facts(map[string]string{"git": "2.50"})},
-		{ID: "mac", Status: "online", MaxConcurrent: 2, Agents: []string{"mock"}, FactsJSON: facts(map[string]string{"git": "2.50", "xcode": "26.1", "android-sdk": "installed"})},
+		{ID: "plain", Status: "online", Agents: []string{"mock"}, FactsJSON: facts(map[string]string{"git": "2.50"})},
+		{ID: "mac", Status: "online", Agents: []string{"mock"}, FactsJSON: facts(map[string]string{"git": "2.50", "xcode": "26.1", "android-sdk": "installed"})},
 	}
 	var sel WorkerSelector
 	WorkRequirements{Tools: map[string]string{"xcode": "26", "android-sdk": ""}}.apply(&sel)

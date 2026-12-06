@@ -163,18 +163,17 @@ func TestFleetStatusSummary20MachineTokenBudgetAndDetail(t *testing.T) {
 			DiskFreeGB: 200,
 		}, protocol.JSONOptions)
 		w := store.Worker{
-			ID:            fmt.Sprintf("w-%02d", i),
-			SID:           fmt.Sprintf("m%02d", i),
-			Name:          fmt.Sprintf("node-%02d", i),
-			OS:            osName,
-			Arch:          arch,
-			Agents:        []string{"claude", "codex"},
-			Tags:          tags,
-			MaxConcurrent: 2,
-			Status:        "offline",
-			Drained:       i == 20,
-			FactsJSON:     string(factsRaw),
-			LastSeenAt:    now,
+			ID:         fmt.Sprintf("w-%02d", i),
+			SID:        fmt.Sprintf("m%02d", i),
+			Name:       fmt.Sprintf("node-%02d", i),
+			OS:         osName,
+			Arch:       arch,
+			Agents:     []string{"claude", "codex"},
+			Tags:       tags,
+			Status:     "offline",
+			Drained:    i == 20,
+			FactsJSON:  string(factsRaw),
+			LastSeenAt: now,
 		}
 		if err := th.st.UpsertWorker(ctx, w); err != nil {
 			t.Fatal(err)

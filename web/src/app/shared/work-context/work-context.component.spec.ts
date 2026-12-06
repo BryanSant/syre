@@ -34,7 +34,6 @@ const worker = (id: string, name: string, checkouts: { path: string; remote_url:
   permission_mode: 'full_access',
   agents: ['shell'],
   tags: {},
-  max_concurrent: 4,
   status: 'online',
   last_seen_at: '',
   facts: facts(checkouts),

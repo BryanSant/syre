@@ -128,9 +128,6 @@ func (w WorkerConfig) Validate() error {
 	if !found {
 		errs = append(errs, fmt.Errorf("isolation %q is not supported (want one of %s)", w.Isolation, strings.Join(SupportedIsolation, ", ")))
 	}
-	if w.MaxConcurrent <= 0 {
-		errs = append(errs, fmt.Errorf("max_concurrent must be positive, got %d", w.MaxConcurrent))
-	}
 	return errors.Join(errs...)
 }
 

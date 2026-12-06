@@ -128,7 +128,6 @@ type Worker struct {
 	PermissionMode PermissionMode    `json:"permission_mode"` // "full_access" | "sandboxed"
 	Agents         []string          `json:"agents"`
 	Tags           map[string]string `json:"tags"`
-	MaxConcurrent  int               `json:"max_concurrent"`
 	Status         string            `json:"status"` // "online", "offline"
 	LastSeenAt     time.Time         `json:"last_seen_at"`
 }
@@ -367,9 +366,9 @@ All three entrypoints—**REST API**, **MCP Server**, and **Built-in Orchestrato
 - `CancelTask(ctx, taskID)`
 
 ### 6.2 Capability-Based Scheduler (`internal/controller/scheduler.go`)
-Matches `worker_selector` against online workers where `active_tasks < max_concurrent`:
+Matches `worker_selector` against the online workers the placement gate admits (see [design/autopilot.md](design/autopilot.md#placement-capacity-and-admission)):
 1. Filter by `worker_id` (if specified), `host_group`, `os`, required `agent` in `worker.Agents`, all requested `tags`, and compatible `permission_mode` (a `sandboxed` worker cannot run `full_access` tasks).
-2. Rank matching workers by lowest utilization ratio (`active_tasks / max_concurrent`), tie-breaking by most recent heartbeat.
+2. Rank matching workers with the placement scorer (fit, locality, free share of the machine's concurrency ceiling), tie-breaking by most recent heartbeat.
 3. If no worker currently has capacity, leave task in `queued` and re-evaluate whenever a task completes or a worker connects.
 
 Under Autopilot (Phases A1–A7), the scheduler extends this loop to claim dispatchable issues from the `blocked_by` DAG with atomic SQLite leases, enforce active policy directives (pause, throttle, drain, provider disable), and push debounced board pulses to the Orchestrator on actionable transitions rather than having the Orchestrator poll or block on `GetTaskResult`.

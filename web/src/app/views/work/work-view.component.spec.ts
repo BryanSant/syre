@@ -177,7 +177,6 @@ describe('WorkViewComponent session tabs (SYR-54VXE)', () => {
     permission_mode: 'full_access',
     agents: ['claude', 'codex', 'shell'],
     tags: {},
-    max_concurrent: 4,
     status: 'online',
     last_seen_at: '2026-11-30T00:00:00Z',
   } as Worker;

@@ -120,7 +120,6 @@ type runOptions struct {
 	allowedRoots     []string
 	checkoutRoots    []string
 	tags             []string
-	maxConcurrent    int
 	enableMockDriver bool
 	guardrails       string
 	logFile          string
@@ -138,7 +137,6 @@ func (o *runOptions) bind(fs *pflag.FlagSet) {
 	fs.StringSliceVar(&o.allowedRoots, "allowed-roots", nil, "Opt-in comma-separated list of allowed workdir roots")
 	fs.StringSliceVar(&o.checkoutRoots, "checkout-roots", nil, "Directories to scan for git checkouts (default: allowed roots plus ~/src)")
 	fs.StringSliceVar(&o.tags, "tag", nil, "Worker tags in key=value format (repeatable)")
-	fs.IntVar(&o.maxConcurrent, "max-concurrent", 2, "Maximum concurrent tasks on this worker")
 	fs.BoolVar(&o.enableMockDriver, "enable-mock-driver", false, "Expose the built-in deterministic mock driver")
 	fs.StringVar(&o.guardrails, "guardrails", "", "Guardrail mode: auto (default: from the environment), passthrough, adaptive or adaptive_strict")
 	fs.StringVar(&o.logFile, "log-file", "", "Append logs to this file instead of stderr (used by the Windows logon task and service)")
@@ -175,9 +173,6 @@ func (o *runOptions) resolve(fs *pflag.FlagSet) (config.WorkerConfig, error) {
 	}
 	if fs.Changed("checkout-roots") {
 		cfg.CheckoutRoots = o.checkoutRoots
-	}
-	if fs.Changed("max-concurrent") {
-		cfg.MaxConcurrent = o.maxConcurrent
 	}
 	if fs.Changed("enable-mock-driver") {
 		cfg.EnableMockDriver = o.enableMockDriver

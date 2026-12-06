@@ -110,22 +110,6 @@ func EffectiveReserveCPU(p *protocol.MachinePolicy, cpus int, userIdleS int64) f
 	return explicit
 }
 
-// ScaleHardCap scales a machine's hardware hard_cap by its effective Syre Share %.
-// Returns 0 when effSharePct <= 0 (paused / control-only).
-func ScaleHardCap(hardCap, effSharePct int) int {
-	if effSharePct <= 0 {
-		return 0
-	}
-	if hardCap <= 1 || effSharePct >= 100 {
-		return max(hardCap, 1)
-	}
-	scaled := int(math.Round(float64(hardCap) * float64(effSharePct) / 100.0))
-	if scaled < 1 {
-		return 1
-	}
-	return scaled
-}
-
 // State is what Check needs to know about the machine at admission. Unknown values
 // are negative (load average, RAM) or zero (CPUs): rules that need them don't apply.
 type State struct {

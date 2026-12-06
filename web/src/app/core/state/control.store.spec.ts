@@ -167,7 +167,7 @@ describe('ControlStore', () => {
       setWorkerDrained: vi.fn(async () => ({ ok: true, worker_id: 'w1', drained: true })),
       listOverrides: vi.fn(async () => ({
         overrides: [
-          { id: 'o1', sid: 'o1', scope_kind: 'machine_slots', duration_seconds: 1800, reason: 'r', consequences: 'c', status: 'pending', created_at: '2026-11-23T10:00:00Z', use_count: 0 },
+          { id: 'o1', sid: 'o1', scope_kind: 'policy', rules: ['max_sessions'], duration_seconds: 1800, reason: 'r', consequences: 'c', status: 'pending', created_at: '2026-11-23T10:00:00Z', use_count: 0 },
           { id: 'o2', sid: 'o2', scope_kind: 'hold', duration_seconds: 600, reason: 'r', consequences: 'c', status: 'approved', created_at: '2026-11-23T09:00:00Z', use_count: 1 },
         ],
       })),

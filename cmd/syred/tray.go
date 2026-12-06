@@ -20,7 +20,7 @@ import (
 
 // The system tray on a machine (SYR-RREKJ): `syred run` starts `syred tray` for the
 // home when no tray runs; on a spoke (no hub here) its menu reads `syred tray-status
-// --json`: this machine, its load, filled slots and hub link.
+// --json`: this machine, its load, active sessions and hub link.
 
 func newTrayCmd() *cobra.Command {
 	return &cobra.Command{
@@ -42,7 +42,7 @@ func newTrayStatusCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:    "tray-status",
-		Short:  "Print what the tray shows on this machine: its load, filled slots and hub link",
+		Short:  "Print what the tray shows on this machine: its load, active sessions and hub link",
 		Hidden: true,
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -103,7 +103,7 @@ func spokeTraySnapshot(home string) tray.Snapshot {
 	if l := ls.Load; l != nil {
 		m.Active = l.Active
 		if l.Metrics != nil {
-			score, cause := controller.RawLoad(controller.LoadComponents(l.Metrics, l.Cores, l.Active, l.Max))
+			score, cause := controller.RawLoad(controller.LoadComponents(l.Metrics, l.Cores))
 			m.LoadScore, m.LoadLevel, m.LoadCause = score, controller.LoadLevel(score), cause
 		}
 		// A spoke's own row shows its load even while the link is down.

@@ -36,7 +36,7 @@ func upsertBox(t *testing.T, st store.Store, id, name string) {
 	t.Helper()
 	if err := st.UpsertWorker(context.Background(), store.Worker{
 		ID: id, Name: name, HostGroup: name, OS: "linux", Arch: "amd64",
-		Agents: []string{"mock"}, MaxConcurrent: 4, Status: "online", LastSeenAt: time.Now().UTC(),
+		Agents: []string{"mock"}, Status: "online", LastSeenAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,6 @@ func TestSchedulerSkipsPausedAndDrainedMachines(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 	info := testWorkerInfo("w1", "box")
-	info.MaxConcurrent = 4
 	fw := th.connectWorker(t, info, nil, "w1")
 
 	pause := mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachinePause, Target: "box"})
@@ -241,7 +240,6 @@ func TestSchedulerCapsThrottledMachines(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 	info := testWorkerInfo("w1", "box")
-	info.MaxConcurrent = 4
 	fw := th.connectWorker(t, info, nil, "w1")
 
 	zero := mustDirective(t, th.h, DirectiveInput{

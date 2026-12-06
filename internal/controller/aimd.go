@@ -4,37 +4,40 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // DefaultAIMDRecoveryWindow is the duration of clean, healthy operation under demand
-// required before AIMD increments a machine's effective_max by 1.
+// required before AIMD increments a machine's discovered concurrency ceiling by 1.
 const DefaultAIMDRecoveryWindow = 15 * time.Minute
 
-// MaxDerivedHardCap is the upper sanity bound for hardware-derived hard_cap.
-const MaxDerivedHardCap = 12
-
-// deriveHardwareHardCap computes a machine's concurrency hard_cap from its hardware
-// facts and manual policy cap (SYR-3BTDC). Every syred reports its facts in
-// worker.hello; a machine without them (no CPU cores and no RAM) gets 0 and is not
-// admitted. Policy max_sessions clamps downward when set.
-func deriveHardwareHardCap(facts *protocol.MachineFacts, pol *protocol.MachinePolicy) int {
-	if facts == nil || (facts.CPUCores <= 0 && facts.RAMTotalMB <= 0) {
-		return 0
+// initialSlowStartCeiling computes a machine's conservative initial concurrency probe
+// from its hardware facts. There is no hardcoded upper cap: AIMD discovers the true
+// ceiling upward while real resources (RAM, CPU/load, disk) remain healthy, unless the
+// user explicitly sets a cap via machine policy max_sessions or machine.throttle.
+func initialSlowStartCeiling(facts *protocol.MachineFacts, explicitCap int) int {
+	seed := 2
+	if facts != nil && (facts.CPUCores > 0 || facts.RAMTotalMB > 0) {
+		cpuEst := max(1, facts.CPUCores/2)
+		ramEst := max(1, int(facts.RAMTotalMB/4096))
+		if facts.CPUCores == 0 {
+			cpuEst = ramEst
+		}
+		if facts.RAMTotalMB == 0 {
+			ramEst = cpuEst
+		}
+		base := max(min(cpuEst, ramEst), 1)
+		if base <= 1 {
+			seed = 1
+		} else {
+			seed = max(2, base/2)
+		}
 	}
-	cpuCap := max(1, facts.CPUCores/2)
-	ramCap := max(1, int(facts.RAMTotalMB/4096))
-	if facts.CPUCores == 0 {
-		cpuCap = ramCap
+	if explicitCap > 0 && seed > explicitCap {
+		seed = explicitCap
 	}
-	if facts.RAMTotalMB == 0 {
-		ramCap = cpuCap
-	}
-	hardCap := min(max(min(cpuCap, ramCap), 1), MaxDerivedHardCap)
-	if pol != nil && pol.MaxSessions > 0 && pol.MaxSessions < hardCap {
-		hardCap = pol.MaxSessions
-	}
-	return max(hardCap, 1)
+	return max(seed, 1)
 }
 
 type aimdEntry struct {
@@ -57,37 +60,17 @@ func (a *aimdTracker) window() time.Duration {
 	return DefaultAIMDRecoveryWindow
 }
 
-func initialEffectiveMax(hardCap int) int {
-	if hardCap <= 1 {
-		return 1
-	}
-	init := hardCap / 2
-	if init < 2 {
-		init = 2
-	}
-	if init > hardCap {
-		init = hardCap
-	}
-	return init
-}
-
-func (a *aimdTracker) ensureLocked(workerID string, hardCap int) *aimdEntry {
+func (a *aimdTracker) ensureLocked(workerID string, facts *protocol.MachineFacts) *aimdEntry {
 	if a.workers == nil {
 		a.workers = map[string]*aimdEntry{}
 	}
 	e, ok := a.workers[workerID]
 	if !ok {
 		e = &aimdEntry{
-			effectiveMax:     initialEffectiveMax(hardCap),
+			effectiveMax:     initialSlowStartCeiling(facts, 0),
 			lastAdjustReason: "initial slow-start ceiling",
 		}
 		a.workers[workerID] = e
-	}
-	if hardCap < 1 {
-		hardCap = 1
-	}
-	if e.effectiveMax > hardCap {
-		e.effectiveMax = hardCap
 	}
 	if e.effectiveMax < 1 {
 		e.effectiveMax = 1
@@ -95,63 +78,63 @@ func (a *aimdTracker) ensureLocked(workerID string, hardCap int) *aimdEntry {
 	return e
 }
 
-// limits returns (effectiveMax, hardCap, lastAdjustReason) for workerID.
-func (a *aimdTracker) limits(workerID string, hardCap int) (int, int, string) {
-	if hardCap < 1 {
-		hardCap = 1
+func clampExplicitCap(v, explicitCap int) int {
+	if explicitCap > 0 && v > explicitCap {
+		return explicitCap
 	}
+	return max(v, 1)
+}
+
+// ceiling returns (effectiveMax, lastAdjustReason) for workerID. explicitCap <= 0 means
+// no user-configured upper cap; AIMD discovers the ceiling dynamically. Temporary caps
+// clamp the returned value without permanently lowering the discovered ceiling.
+func (a *aimdTracker) ceiling(workerID string, facts *protocol.MachineFacts, explicitCap int) (int, string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	e := a.ensureLocked(workerID, hardCap)
-	return e.effectiveMax, hardCap, e.lastAdjustReason
+	e := a.ensureLocked(workerID, facts)
+	return clampExplicitCap(e.effectiveMax, explicitCap), e.lastAdjustReason
 }
 
 // onShed applies multiplicative backoff on a memory-pressure shed, setting
 // effective_max = max(1, activeAtShed-1) (or max(1, current/2) if activeAtShed <= 0)
 // and resetting the clean recovery window.
-func (a *aimdTracker) onShed(workerID string, activeAtShed, hardCap int, now time.Time) int {
-	if hardCap < 1 {
-		hardCap = 1
-	}
+func (a *aimdTracker) onShed(workerID string, activeAtShed int, facts *protocol.MachineFacts, explicitCap int, now time.Time) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	e := a.ensureLocked(workerID, hardCap)
+	e := a.ensureLocked(workerID, facts)
 	var next int
 	if activeAtShed > 0 {
 		next = max(1, activeAtShed-1)
 	} else {
 		next = max(1, e.effectiveMax/2)
 	}
-	if next > hardCap {
-		next = hardCap
-	}
 	e.effectiveMax = next
 	e.cleanSince = time.Time{}
 	e.lastAdjustReason = "memory-pressure shed backoff"
 	e.lastAdjustAt = now
-	return e.effectiveMax
+	return clampExplicitCap(e.effectiveMax, explicitCap)
 }
 
-// onHeartbeat evaluates demand-gated additive recovery: when active >= effective_max,
-// load is healthy (< HoldLoadThreshold), and not cooling down for at least recoveryWindow,
-// effective_max increments by 1 up to hardCap.
-func (a *aimdTracker) onHeartbeat(workerID string, active, hardCap int, load *WorkerLoad, coolingDown bool, now time.Time) int {
-	if hardCap < 1 {
-		hardCap = 1
-	}
+// onHeartbeat evaluates demand-gated additive discovery: when active >= effective_max,
+// load is healthy (< HoldLoadThreshold), RAM and disk headroom are healthy, and not
+// cooling down for at least recoveryWindow, effective_max increments by 1 (unbounded
+// unless explicitCap > 0).
+func (a *aimdTracker) onHeartbeat(workerID string, active int, facts *protocol.MachineFacts, explicitCap int, hr *capacity.Headroom, load *WorkerLoad, coolingDown bool, now time.Time) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	e := a.ensureLocked(workerID, hardCap)
-	healthy := !coolingDown && (load == nil || load.holdScore() < HoldLoadThreshold)
+	e := a.ensureLocked(workerID, facts)
+	headroomHealthy := hr == nil || (hr.RAMMB >= capacity.UnknownTaskPeakMB && hr.DiskFits())
+	healthy := !coolingDown && headroomHealthy && (load == nil || load.holdScore() < HoldLoadThreshold)
 	if !healthy {
 		e.cleanSince = time.Time{}
-		return e.effectiveMax
+		return clampExplicitCap(e.effectiveMax, explicitCap)
 	}
-	if e.effectiveMax < hardCap && active >= e.effectiveMax {
+	canGrow := explicitCap <= 0 || e.effectiveMax < explicitCap
+	if canGrow && active >= e.effectiveMax {
 		if e.cleanSince.IsZero() {
 			e.cleanSince = now
 		} else if now.Sub(e.cleanSince) >= a.window() {
-			e.effectiveMax = min(hardCap, e.effectiveMax+1)
+			e.effectiveMax++
 			e.cleanSince = now
 			e.lastAdjustReason = "clean window additive recovery"
 			e.lastAdjustAt = now
@@ -159,7 +142,7 @@ func (a *aimdTracker) onHeartbeat(workerID string, active, hardCap int, load *Wo
 	} else if active < e.effectiveMax {
 		e.cleanSince = time.Time{}
 	}
-	return e.effectiveMax
+	return clampExplicitCap(e.effectiveMax, explicitCap)
 }
 
 func (a *aimdTracker) forget(workerID string) {
