@@ -27,3 +27,14 @@ Everything Syre does to coordinate distributed work, files, builds, and machines
 - **Never rely on an LLM to "do the right thing" for plumbing.** If a reasoning model has to spend tokens remembering to avoid `/mnt/c`, sync a repo, ship a patch/bundle, pick the right model after a provider swap, or consolidate branches across machines, Syre adds no value over a standalone CLI agent with a skill.
 - **Automate the mechanics in Go before the agent runs (and after it finishes).** Worktree provisioning, native-filesystem enforcement, delta bundle fan-out/fan-in, provider substitution, and epic consolidation belong in deterministic hub/daemon code so dispatched agents spend their tokens exclusively on the actual engineering task.
 - **Optimize for wall time and zero wasted retries.** Fail fast on invariant violations, avoid redundant network/remote hops (e.g. direct/relay transfers over git remote pushes, local fast paths for same-host guests), and never leave an agent burning tokens on a misconfigured environment.
+
+## Verification
+
+Before calling a change done, run `go build ./...`, `go test -race` for the touched packages (or the scoped set), and `make lint` (golangci-lint, configured in `.golangci.toml`). `make lint` covers this OS's files; CI also lints with `GOOS=windows` and `GOOS=darwin`, so after touching OS-specific files, run an installed golangci-lint (the Makefile's version) with `GOOS` set for those OSes too.
+
+The linters enforce these; write code that passes them rather than suppressing them:
+
+- **Finite states are typed enums**: a named type with a `const` block, never a bare `string`/`int` whose values live in comments; a `switch` on one lists every value (`exhaustive`). In the Angular models, the same set is a string-literal union type.
+- **Closed variant sets are sealed interfaces**: an unexported marker method, and `//sumtype:decl` on the interface declaration (`gochecksumtype`).
+- **Errors compare with `errors.Is` and `errors.As`**, never `==` or a type assertion, and wrap with `%w` (`errorlint`).
+- A `//nolint:<linter>` names the linter and says why on the same line.
