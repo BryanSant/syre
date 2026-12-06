@@ -63,9 +63,9 @@ type workerConn struct {
 	// activeChats are the chats whose turn still runs on the daemon (from hello, or
 	// started on this connection while its spool replay is still in flight). Guarded by mu.
 	activeChats map[string]bool
-	// activePipelines are the pipeline runs the daemon still runs (from hello, or sent on
-	// this connection). Guarded by mu.
-	activePipelines map[string]bool
+	// linkSeq numbers this connection among all the hub's links (fleet.Link.Seq): state a
+	// domain keeps per link ends with it.
+	linkSeq uint64
 	// wg tracks per-connection helper goroutines (writer, linkwatch, spool ack) so
 	// ServeWorkerConn waits for them to exit after canceling connCtx.
 	wg *sync.WaitGroup
@@ -215,8 +215,12 @@ type Hub struct {
 	// xfer holds transfer execution state: relay routes and the reachability cache
 	// (transfer_exec.go).
 	xfer hubTransfers
-	// blobs is the blob store and its uploads over machine links (hub_blob.go).
-	blobs hubBlobs
+	// dispatch is the fleet.Dispatcher the factory domains run work on machines
+	// through (fleet_dispatch.go); mods are the domains (compose.go); linkSeqs numbers
+	// the links.
+	dispatch *fleetDispatcher
+	mods     modules
+	linkSeqs atomic.Uint64
 
 	schedMu sync.Mutex
 	// reviewMu serializes review read-modify-writes (reviews.go).
@@ -411,6 +415,7 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 	}
 	h.setDirectiveClock(time.Now)
 	h.questions.init()
+	h.dispatch = newFleetDispatcher(h)
 	// Machine history: periodic flush, hourly roll-up and retention (load_history.go).
 	h.goBackground(h.vitalsLoop)
 	// History retention: bounded compaction passes (retention.go).

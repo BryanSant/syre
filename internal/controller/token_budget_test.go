@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tokenbudget"
@@ -229,16 +230,16 @@ func TestControllerTokenBudgets(t *testing.T) {
 					t.Fatal(err)
 				}
 				f := newPipelineFixture(t, th.st, "w-build")
-				run, err := th.h.QueuePipelineRun(ctx, PipelineRunRequest{ProjectID: f.proj.ID, RepoID: f.repo.ID, SHA: "4f2a9c1d7e3b5a6c8d9e0f1a2b3c4d5e6f7a8b9c"})
+				run, err := th.h.mods.pipelines.Queue(ctx, pipeline.Request{ProjectID: f.proj.ID, RepoID: f.repo.ID, SHA: "4f2a9c1d7e3b5a6c8d9e0f1a2b3c4d5e6f7a8b9c"})
 				if err != nil {
 					t.Fatal(err)
 				}
-				if ok, err := th.st.ClaimPipelineRun(ctx, run.ID, "w-build", time.Now()); !ok || err != nil {
+				if ok, err := pipeStore(th).ClaimRun(ctx, run.ID, "w-build", time.Now()); !ok || err != nil {
 					t.Fatalf("claim %v %v", ok, err)
 				}
 				_, dig := longFailure(run.SID, run.SHA)
 				raw, _ := json.Marshal(dig, protocol.JSONOptions)
-				th.h.finishPipelineRun(ctx, store.PipelineRunEnd{ID: run.ID, State: protocol.PipelineFailed, DigestJSON: string(raw), At: time.Now()})
+				_, _ = pipeStore(th).FinishRun(ctx, pipeline.RunEnd{ID: run.ID, State: protocol.PipelineFailed, DigestJSON: string(raw), At: time.Now()})
 				res, err := th.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindPipeline, Target: run.SID})
 				if err != nil {
 					t.Fatal(err)

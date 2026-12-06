@@ -405,9 +405,10 @@ type WorkerHelloPayload struct {
 	ActiveTasks []ActiveTaskInfo `json:"active_tasks,omitempty"`
 	// ActiveChats are the agent chats open on the daemon.
 	ActiveChats []ActiveChatInfo `json:"active_chats,omitempty"`
-	// ActivePipelineRuns are the pipeline runs still running on the daemon: a run the hub
-	// placed here that is not listed (and whose result did not replay) was lost.
-	ActivePipelineRuns []string `json:"active_pipeline_runs,omitempty"`
+	// Active lists, by kind ("pipeline"), the factory domains' work still running on the
+	// daemon (its handlers report it): work the hub placed here that is not listed (and
+	// whose result did not replay) was lost.
+	Active map[string][]string `json:"active,omitempty"`
 	// Spool describes the daemon's durable outbound spool; the hub answers with
 	// worker.spool.resume (nil: the daemon does not spool).
 	Spool *SpoolHello `json:"spool,omitzero"`
@@ -621,7 +622,7 @@ type TaskRepoBinding struct {
 	// StackOn lists unmerged blocker branches (in dependency order) that this binding's
 	// worktree must stack on top of instead of branching directly from BaseBranch.
 	StackOn []string `json:"stack_on,omitempty"`
-	// Pipeline is the repo's hub-stored pipeline (TOML, internal/pipeline), sent for a
+	// Pipeline is the repo's hub-stored pipeline (TOML, internal/pipeline/spec), sent for a
 	// repo that cannot carry .syre/pipeline.toml. When set, it is the repo's pipeline
 	// and the file is not read.
 	Pipeline string `json:"pipeline,omitempty"`

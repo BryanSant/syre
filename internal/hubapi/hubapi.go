@@ -1,0 +1,72 @@
+// Package hubapi is what a domain's REST handler shares with the hub that mounts it
+// (docs/design/modules.md, "One http.Handler per domain"): who may call each route, and
+// the JSON helpers every Syre endpoint uses. A domain's handler is a plain http.Handler
+// with its routes; the hub mounts each route behind the authentication its Access
+// names, so the domain never sees sessions, devices or machine credentials.
+package hubapi
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/BryanSant/syre/internal/protocol"
+)
+
+// Access is who may call a route.
+type Access int
+
+const (
+	// Person: a person's session or device (the web app, the CLI); MCP credentials too
+	// where the hub admits them for browser routes.
+	Person Access = iota
+	// Machine: a machine credential only.
+	Machine
+	// MachineOrPerson: a machine credential, or what Person admits.
+	MachineOrPerson
+)
+
+// Route is one REST route (a net/http ServeMux pattern) and who may call it.
+type Route struct {
+	Pattern string
+	Access  Access
+}
+
+// Module is a domain's REST surface.
+type Module interface {
+	http.Handler
+	// Routes lists the patterns the handler serves.
+	Routes() []Route
+}
+
+// WriteJSON writes v as the JSON response with status.
+func WriteJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.MarshalWrite(w, v, protocol.JSONOptions)
+}
+
+// WriteError writes {"error": msg} with status.
+func WriteError(w http.ResponseWriter, status int, msg string) {
+	WriteJSON(w, status, map[string]string{"error": msg})
+}
+
+// DecodeJSON reads the request body as one JSON value into v; false (answered) when it
+// is not one or is too large.
+func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	b, err := io.ReadAll(r.Body)
+	if err == nil {
+		err = json.Unmarshal(b, v)
+	}
+	if err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			WriteError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return false
+		}
+		WriteError(w, http.StatusBadRequest, "invalid json")
+		return false
+	}
+	return true
+}

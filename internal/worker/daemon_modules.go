@@ -1,0 +1,81 @@
+package worker
+
+import (
+	"context"
+	"fmt"
+	"runtime"
+
+	"github.com/coder/websocket"
+
+	wblob "github.com/BryanSant/syre/internal/worker/blob"
+	"github.com/BryanSant/syre/internal/worker/hublink"
+	wpipeline "github.com/BryanSant/syre/internal/worker/pipeline"
+)
+
+// The factory domains' syred sides (docs/design/modules.md, "The syred handler
+// registry"). Each registers its hub messages, its spooled messages and the work it
+// still runs with d.handlers; the daemon adapts itself to the small Host each declares.
+// A new domain's syred side (F3's deploy applier) is attached here and nowhere else in
+// the daemon.
+
+// attachModules builds the domains' syred sides and registers them.
+func (d *Daemon) attachModules() {
+	d.blobs = wblob.New(&d.handlers, d.logger)
+	d.pipelines = wpipeline.NewModule(&d.handlers, pipelineHost{d}, d.logger)
+}
+
+// hubLink is one hub connection as a domain streaming frames sees it.
+type hubLink struct {
+	q    *connQueues
+	done <-chan struct{}
+}
+
+func (l hubLink) Push(msgType websocket.MessageType, data []byte) bool {
+	select {
+	case <-l.done:
+		return false
+	default:
+	}
+	return l.q.push(outboundMsg{msgType: msgType, data: data})
+}
+
+func (l hubLink) Done() <-chan struct{} { return l.done }
+
+var _ hublink.Link = hubLink{}
+
+// pipelineHost is the daemon as the pipeline module needs it.
+type pipelineHost struct{ d *Daemon }
+
+func (h pipelineHost) Send(msgType string, payload any) { h.d.sendJSON(msgType, payload) }
+
+func (h pipelineHost) Refusal(work string) string { return h.d.admissionRefusal(work, "") }
+
+func (h pipelineHost) WorkdirRoot() (string, []string, error) {
+	root, err := resolveWorkdirRoot("", h.d.cfg.AllowedRoots)
+	return root, h.d.cfg.AllowedRoots, err
+}
+
+// Machine is this machine as a pipeline's requires see it.
+func (h pipelineHost) Machine() wpipeline.Machine {
+	d := h.d
+	m := wpipeline.Machine{ID: d.cfg.WorkerID, Name: d.cfg.Name, HostGroup: d.cfg.HostGroup, OS: runtime.GOOS, Arch: runtime.GOARCH}
+	if f, ok := d.cachedFacts(); ok {
+		m.RAMMB, m.Tools = f.RAMTotalMB, f.Tools
+		for _, g := range f.GPUs {
+			if !g.Integrated {
+				m.GPU = true
+			}
+		}
+	}
+	return m
+}
+
+// Upload puts a passed run's artifacts into the hub's blob store.
+func (h pipelineHost) Upload(ctx context.Context, runID string, arts []wpipeline.Artifact) error {
+	for _, a := range arts {
+		if err := h.d.blobs.Upload(ctx, runID, wblob.File{Name: a.Name, Path: a.Path, File: a.File, Digest: string(a.Digest), Size: a.Size}); err != nil {
+			return fmt.Errorf("%s: %w", a.Name, err)
+		}
+	}
+	return nil
+}

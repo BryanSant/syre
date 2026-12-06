@@ -121,6 +121,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		hostname:    hello.Worker.Hostname,
 		chatAgents:  make(map[string]bool, len(hello.Worker.ChatAgents)),
 		wg:          &connWG,
+		linkSeq:     h.linkSeqs.Add(1),
 	}
 	for _, a := range hello.Worker.ChatAgents {
 		wc.chatAgents[a] = true
@@ -289,7 +290,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	// every spooled event is in (finishReplay).
 	if wc.replayDone.Load() {
 		h.failInterruptedChats(ctx, wc)
-		h.failLostPipelineRuns(ctx, wc)
+		h.dispatch.current(ctx, wc)
 		h.updates.onWorkerCurrent(ctx, wc)
 	}
 
@@ -360,8 +361,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 				h.onTransferChunk(connCtx, wc, data)
 				continue
 			}
-			if protocol.IsBlobChunk(data) {
-				h.onBlobChunk(connCtx, wc, data)
+			if h.dispatch.frame(connCtx, wc, data) {
 				continue
 			}
 			h.handleWorkerBinary(data)
@@ -379,7 +379,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 
 	// Disconnect cleanup: remove active conn, keep DB status until reaper marks offline
 	// OR if no active tasks, mark offline promptly while preserving restart re-adoption window.
-	h.abortBlobUploads(wc)
+	h.dispatch.unlinked(context.WithoutCancel(ctx), wc)
 	h.checkWake(time.Now())
 	h.mu.Lock()
 	current := h.workers[wModel.ID] == wc
@@ -483,7 +483,7 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 	if h.handleTransferRelay(ctx, wc, env) {
 		return
 	}
-	if h.handleBlobMessage(ctx, wc, env) {
+	if h.dispatch.message(ctx, wc, env) {
 		return
 	}
 	switch env.Type {
@@ -501,10 +501,6 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		h.onTaskStatus(ctx, wc, env)
 	case protocol.MsgTaskEvent:
 		h.onTaskEvent(ctx, wc, env)
-	case protocol.MsgPipelineStep:
-		h.onPipelineStep(ctx, wc, env)
-	case protocol.MsgPipelineResult:
-		h.onPipelineResult(ctx, wc, env)
 	case protocol.MsgHostWakeLockState:
 		h.onHostWakeLockState(ctx, wc, env)
 	case protocol.MsgAgentChatEvent:

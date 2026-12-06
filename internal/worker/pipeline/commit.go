@@ -11,10 +11,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/gitutil"
-	spec "github.com/BryanSant/syre/internal/pipeline"
+	"github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
-	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/launch"
 )
@@ -41,7 +41,7 @@ type Machine struct {
 }
 
 // Unmet says which of requires machine m does not meet ("" when it meets them all).
-func Unmet(r store.IssueHints, m Machine) string {
+func Unmet(r fleet.Requires, m Machine) string {
 	var miss []string
 	if v := strings.TrimSpace(r.Machine); v != "" && !strings.EqualFold(v, m.Name) && !strings.EqualFold(v, m.ID) && !strings.EqualFold(v, m.HostGroup) {
 		miss = append(miss, "machine "+v)
@@ -91,7 +91,7 @@ func normalizeOS(s string) string {
 }
 
 // RequiresOf converts a pipeline's requires for the protocol.
-func RequiresOf(h store.IssueHints) *protocol.PipelineRequires {
+func RequiresOf(h fleet.Requires) *protocol.PipelineRequires {
 	r := protocol.PipelineRequires{Machine: h.Machine, OS: h.OS, Arch: h.Arch, GPU: h.GPU, MinRAMGB: h.MinRAMGB, Tools: slices.Clone(h.Tools)}
 	return &r
 }

@@ -5,15 +5,16 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"github.com/BryanSant/syre/internal/branchtpl"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/branchtpl"
+	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
-	"github.com/BryanSant/syre/internal/pipeline"
+	"github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -306,10 +307,19 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	// The repos only this project had are deleted with it.
+	repos, _ := s.store.ListRepos(r.Context(), id)
 	if err := s.store.DeleteProject(r.Context(), id); err != nil {
 		writeWorkError(w, err)
 		return
 	}
+	evs := []events.Event{events.ProjectDeleted{ProjectID: id}}
+	for _, repo := range repos {
+		if _, err := s.store.GetRepo(r.Context(), repo.ID); errors.Is(err, store.ErrNotFound) {
+			evs = append(evs, events.RepoDeleted{RepoID: repo.ID})
+		}
+	}
+	s.hub.publish(r.Context(), evs...)
 	s.hub.broadcastFleetUpdate("project_deleted", id)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
@@ -483,7 +493,7 @@ func normalizeRepoPipeline(text string) (string, error) {
 		return "", nil
 	}
 	text = strings.ReplaceAll(text, "\r\n", "\n")
-	if _, err := pipeline.Parse([]byte(text)); err != nil {
+	if _, err := spec.Parse([]byte(text)); err != nil {
 		return "", fmt.Errorf("invalid pipeline: %v", err)
 	}
 	return text, nil
@@ -579,6 +589,7 @@ func (s *Server) handleDeleteProjectRepo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if deleted {
+		s.hub.publish(r.Context(), events.RepoDeleted{RepoID: repoID})
 		s.hub.broadcastFleetUpdate("repo_deleted", repoID)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": repoID, "deleted": true})
 		return

@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/executil"
@@ -27,15 +29,17 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/worker/activity"
+	wblob "github.com/BryanSant/syre/internal/worker/blob"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/guard"
+	"github.com/BryanSant/syre/internal/worker/hublink"
 	"github.com/BryanSant/syre/internal/worker/login"
 	"github.com/BryanSant/syre/internal/worker/observe"
+	wpipeline "github.com/BryanSant/syre/internal/worker/pipeline"
 	"github.com/BryanSant/syre/internal/worker/procs"
 	"github.com/BryanSant/syre/internal/worker/shells"
 	"github.com/BryanSant/syre/internal/worker/spool"
-	"github.com/coder/websocket"
 )
 
 // Daemon connects outbound to syre, handles reconnects with exponential backoff,
@@ -88,11 +92,11 @@ type Daemon struct {
 	pendingRestart *selfupdate.Restarter
 	stopRun        context.CancelFunc
 
-	// pipelines are the pipeline runs in progress here (daemon_pipeline.go).
-	pipelines pipelineRuns
-	// blobs uploads artifacts to the hub's blob store over the current link
-	// (daemon_blob.go).
-	blobs blobUploads
+	// handlers routes the hub's messages to the factory domains' syred sides, which
+	// register with it (daemon_modules.go): pipeline runs, artifact uploads.
+	handlers  hublink.Registry
+	pipelines *wpipeline.Module
+	blobs     *wblob.Uploader
 
 	// spool keeps every hub-bound message that matters on disk until the hub applied it
 	// (daemon_spool.go); nil when it could not be opened.
@@ -344,6 +348,7 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 		}, d.discovery.emitIfChanged)
 		d.discovery.sendObserved = func(p protocol.ObservedEvents) { d.sendJSON(protocol.MsgObservedEvents, p) }
 	}
+	d.attachModules()
 
 	return d
 }
@@ -710,9 +715,9 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 			Hostname:       osHostname(),
 			TransferPubKey: d.transferPubKey(),
 		},
-		ActiveTasks:        d.runner.ActiveTasks(),
-		ActiveChats:        d.activeChats(),
-		ActivePipelineRuns: d.pipelines.ids(),
+		ActiveTasks: d.runner.ActiveTasks(),
+		ActiveChats: d.activeChats(),
+		Active:      d.handlers.Active(),
 	}
 	if d.spool != nil {
 		first, last := d.spool.Bounds()
@@ -737,7 +742,7 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 		d.sendJSON(protocol.MsgSessionActivity, a)
 	}
 	d.linkMCPRelay(connCtx, queues)
-	d.blobs.setLink(connCtx, queues)
+	d.handlers.Linked(hubLink{q: queues, done: connCtx.Done()})
 	d.link.upHub(peer.transport, peer.addr, peer.hubID)
 	// Up and linked to the hub: the binary works, confirm an update at once.
 	d.confirmUpdate()
@@ -1000,10 +1005,7 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 	if d.handleGuestMessage(daemonCtx, env) {
 		return
 	}
-	if d.handlePipelineMessage(daemonCtx, env) {
-		return
-	}
-	if d.blobs.deliver(env) {
+	if d.handlers.Dispatch(daemonCtx, env) {
 		return
 	}
 	switch env.Type {
@@ -1683,6 +1685,9 @@ func (d *Daemon) sendJSONWithID(msgType, id string, payload any) {
 		return
 	}
 	if id == "" {
+		if class, ok := d.handlers.SpoolClass(msgType); ok && d.spoolMessage(class, "", raw) {
+			return
+		}
 		if class, key, ok := spoolClass(msgType, payload); ok && d.spoolMessage(class, key, raw) {
 			return
 		}

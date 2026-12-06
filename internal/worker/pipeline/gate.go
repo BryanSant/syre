@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/gitutil"
-	spec "github.com/BryanSant/syre/internal/pipeline"
+	"github.com/BryanSant/syre/internal/pipeline/spec"
 )
 
 // IssueVerifyStep names the issue's own verify_cmd among a gate's steps.

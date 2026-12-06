@@ -65,7 +65,7 @@ const (
 const PipelineTailMax = 4 << 10
 
 // PipelineRequires is what a machine must have to run a pipeline: the union of its
-// steps' requires (internal/pipeline), in the vocabulary of issue hints.
+// steps' requires (internal/pipeline/spec), in the vocabulary of issue hints.
 type PipelineRequires struct {
 	Machine  string   `json:"machine,omitempty"`
 	OS       string   `json:"os,omitempty"`

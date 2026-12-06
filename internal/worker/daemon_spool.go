@@ -48,7 +48,8 @@ func (d *Daemon) openSpool(cfg config.WorkerConfig) *spool.Spool {
 	return sp
 }
 
-// spoolClass reports whether a worker → hub message is spooled and how.
+// spoolClass reports whether a worker → hub message of the core is spooled and how (a
+// domain's messages say so with hublink.Registry.Spool).
 func spoolClass(msgType string, payload any) (spool.Class, string, bool) {
 	switch msgType {
 	case protocol.MsgAgentChatEvent:
@@ -65,10 +66,6 @@ func spoolClass(msgType string, payload any) (spool.Class, string, bool) {
 		return spool.ClassStatus, "", true
 	case protocol.MsgExternalSession, protocol.MsgOperatorCommand:
 		return spool.ClassReport, "", true
-	case protocol.MsgPipelineStep:
-		return spool.ClassTaskEvent, "", true
-	case protocol.MsgPipelineResult:
-		return spool.ClassFinalStatus, "", true
 	case protocol.MsgSessionActivity:
 		key := ""
 		if a, ok := payload.(protocol.SessionActivity); ok {

@@ -65,6 +65,10 @@ func newTestHubAt(t *testing.T, dbPath string) *testHub {
 		t.Fatal(err)
 	}
 	h := NewHub(st, nil)
+	// The factory domains, as NewServer composes them (no blob store).
+	if err := h.compose(nil, 0); err != nil {
+		t.Fatal(err)
+	}
 	// The vault key lives beside the database, as a real hub's does, so a restarted hub
 	// (newTestHubAt on the same file) still opens its subscriptions.
 	box, err := secrets.Load(filepath.Join(filepath.Dir(dbPath), "hub-secret.key"))

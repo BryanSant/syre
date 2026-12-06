@@ -28,7 +28,7 @@ import (
 //     scheduler should look again when the machine reports (a wait).
 //
 // The paths are DispatchTask (PTY or agent chat), the queued-task scheduler
-// (SchedulePending), the pipeline run scheduler (schedulePipelineRuns), the issue
+// (SchedulePending), the factory domains' queues (fleet_dispatch.go), the issue
 // scheduler (scheduleDispatchableIssues) and its preview (buildQueue). They differ only in who asks (placementAsk.automatic) and in
 // the work (its class, hold text, launch reserve), never in the rules.
 
@@ -209,7 +209,7 @@ func (h *Hub) slotHolders(ctx context.Context) map[string]map[string]bool {
 				add(workerID, id)
 			}
 		}
-		h.pipelineSlotHolders(ctx, add)
+		h.dispatch.slots(ctx, add)
 	}
 	return held
 }

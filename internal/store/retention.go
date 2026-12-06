@@ -28,17 +28,6 @@ type RetentionPolicy struct {
 	// kept in 1-minute rows this long, and in hourly rows MetricsHourly.
 	MetricsMinute time.Duration
 	MetricsHourly time.Duration
-	// ArtifactRuns: each repo keeps the artifacts (and the runs) of its last ArtifactRuns
-	// passed pipeline runs, whatever their age.
-	ArtifactRuns int
-	// PipelineRuns: other ended pipeline runs are deleted with their steps this long after
-	// they ended, and their artifacts as soon as the run is not among its repo's last
-	// ArtifactRuns passed runs.
-	PipelineRuns time.Duration
-	// KeepDigests are blob digests something besides artifact rows still needs (a live
-	// release, F3): artifacts with these digests, and their runs, are kept. The hub fills
-	// it for each pass; it is not a setting.
-	KeepDigests []string
 }
 
 const day = 24 * time.Hour
@@ -52,17 +41,14 @@ var DefaultRetention = RetentionPolicy{
 	UsageDaily:    365 * day,
 	MetricsMinute: 2 * day,
 	MetricsHourly: 30 * day,
-	ArtifactRuns:  10,
-	PipelineRuns:  90 * day,
 }
 
-// RetentionBound is the accepted range of one retention setting, in its unit: days, or
-// runs for ArtifactRuns.
+// RetentionBound is the accepted range of one retention setting, in its unit (days).
 type RetentionBound struct{ Min, Max int }
 
 // RetentionBounds are the sane limits of each period (Settings → Storage).
 var RetentionBounds = struct {
-	Detail, Fleet, FleetSummary, UsageRaw, UsageDaily, MetricsMinute, MetricsHourly, ArtifactRuns, PipelineRuns RetentionBound
+	Detail, Fleet, FleetSummary, UsageRaw, UsageDaily, MetricsMinute, MetricsHourly RetentionBound
 }{
 	Detail:        RetentionBound{7, 365},
 	Fleet:         RetentionBound{14, 365},
@@ -72,8 +58,6 @@ var RetentionBounds = struct {
 	MetricsMinute: RetentionBound{1, 14},
 	// At least a week of hourly history: the fleet timeline's longest range.
 	MetricsHourly: RetentionBound{7, 365},
-	ArtifactRuns:  RetentionBound{1, 1000},
-	PipelineRuns:  RetentionBound{7, 3650},
 }
 
 // TaskEventKeepKinds are the task_events kinds compaction keeps: milestones, the
@@ -120,13 +104,11 @@ const (
 	CompactChats = "chats" // drop bulky chat_events of old chat turns
 	CompactFleet = "fleet" // fleet timeline tiers
 	CompactUsage = "usage" // fold per-call usage into daily totals, prune old totals
-	// CompactPipeline drops the artifacts of runs that are not among their repo's last
-	// passed runs, then old ended runs with their steps.
-	CompactPipeline = "pipeline"
 )
 
-// CompactSteps lists every step in pass order.
-var CompactSteps = []string{CompactTasks, CompactChats, CompactFleet, CompactUsage, CompactPipeline}
+// CompactSteps lists every step of the base schema's history in pass order. The factory
+// domains' own steps follow them (the hub's composition root registers those).
+var CompactSteps = []string{CompactTasks, CompactChats, CompactFleet, CompactUsage}
 
 // CompactBatchResult is what one bounded compaction batch did.
 type CompactBatchResult struct {
@@ -157,10 +139,9 @@ const (
 	StorageFleet         = "fleet_timeline"
 	StorageUsage         = "usage"
 	StorageMachine       = "machine_history"
-	// StoragePipeline is pipeline runs, their steps and their artifact rows (the
-	// artifacts' bytes are in the blob store, outside the database).
-	StoragePipeline = "pipeline_runs"
-	StorageOther    = "other"
+	// StorageOther is every table no kind names. Factory domains add kinds of their own
+	// with their schema files (sqlite.Schema.Storage).
+	StorageOther = "other"
 )
 
 // StorageStats describes the database files and what uses the space.

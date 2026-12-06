@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/blob"
-	spec "github.com/BryanSant/syre/internal/pipeline"
+	"github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 

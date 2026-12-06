@@ -266,8 +266,8 @@ type ExpiredIssueLease struct {
 	TaskID      string `json:"task_id,omitempty"`
 }
 
-// IssueHints are optional placement hints for Autopilot scheduling. A pipeline step's
-// requires (internal/pipeline) uses the same vocabulary, hence the toml keys.
+// IssueHints are optional placement hints for Autopilot scheduling. Their machine part
+// is fleet.Requires, which a pipeline step's requires (internal/pipeline/spec) uses.
 type IssueHints struct {
 	Machine  string   `json:"machine,omitempty" toml:"machine"`
 	Agent    string   `json:"agent,omitempty" toml:"agent"`

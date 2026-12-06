@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -225,9 +226,16 @@ func (h *Hub) issueWorkerSelector(ctx context.Context, tk store.Issue) WorkerSel
 	return sel
 }
 
-// hintsSelector maps the machine part of placement hints (an issue's hints, a
-// pipeline's requires) onto a WorkerSelector: os, arch, machine, min_ram_gb, gpu, tools.
+// hintsSelector maps the machine part of an issue's placement hints onto a
+// WorkerSelector (requiresSelector).
 func (h *Hub) hintsSelector(ctx context.Context, hints store.IssueHints) WorkerSelector {
+	return h.requiresSelector(ctx, fleet.Requires{Machine: hints.Machine, OS: hints.OS, Arch: hints.Arch, GPU: hints.GPU,
+		MinRAMGB: hints.MinRAMGB, Tools: hints.Tools})
+}
+
+// requiresSelector maps what work requires of a machine (an issue's hints, a domain's
+// fleet.Ask) onto a WorkerSelector: os, arch, machine, min_ram_gb, gpu, tools.
+func (h *Hub) requiresSelector(ctx context.Context, hints fleet.Requires) WorkerSelector {
 	sel := WorkerSelector{
 		OS:   strings.TrimSpace(hints.OS),
 		Arch: strings.TrimSpace(hints.Arch),

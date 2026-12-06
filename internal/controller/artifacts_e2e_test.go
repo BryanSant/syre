@@ -16,14 +16,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tokenbudget"
 	"github.com/BryanSant/syre/internal/worker/drivers"
-	"github.com/coder/websocket"
 )
 
 // linkUpload puts data into the hub's blob store over fw's link as syred does (blob.put,
@@ -120,13 +122,13 @@ func TestPipelineArtifactsEndToEnd(t *testing.T) {
 		StartedAt: start, FinishedAt: start.Add(3 * time.Second),
 	})
 	waitFor(t, 5*time.Second, "run passed", func() bool {
-		r, _ := cs.st.GetPipelineRun(ctx, sent.RunID)
+		r, _ := cs.h.mods.pipelines.Get(ctx, sent.RunID)
 		return r.State == protocol.PipelinePassed
 	})
-	run, _ := cs.st.GetPipelineRun(ctx, sent.RunID)
+	run, _ := cs.h.mods.pipelines.Get(ctx, sent.RunID)
 
 	// The row: found by (repo, commit, name), as a deploy file names it.
-	art, err := cs.st.FindArtifact(ctx, f.repo.ID, mergeSHA, "api-linux-amd64")
+	art, err := cs.h.mods.pipelines.FindArtifact(ctx, f.repo.ID, mergeSHA, "api-linux-amd64")
 	if err != nil || art.RunID != run.ID || art.Digest != string(dg) || art.Size != int64(len(binary)) || art.Step != "build" ||
 		art.Path != "dist/api-linux-amd64" || art.ProjectID != f.proj.ID {
 		t.Fatalf("artifact %+v %v", art, err)
@@ -134,7 +136,7 @@ func TestPipelineArtifactsEndToEnd(t *testing.T) {
 
 	// The run's detail lists it.
 	code, raw := cs.api(t, http.MethodGet, "/api/pipeline-runs/"+run.SID, nil)
-	var view PipelineRunView
+	var view pipeline.RunView
 	if code != http.StatusOK || json.Unmarshal(raw, &view) != nil || len(view.Artifacts) != 1 || view.Artifacts[0].Digest != string(dg) {
 		t.Fatalf("run detail: %d %s", code, raw)
 	}
@@ -169,12 +171,12 @@ func TestBlobLinkUploadRefusals(t *testing.T) {
 	ctx := context.Background()
 	build := cs.connectWorker(t, testWorkerInfo("w-build", "builder"), nil, "w-build")
 	f := newPipelineFixture(t, cs.st, "w-build")
-	run, err := cs.h.QueuePipelineRun(ctx, PipelineRunRequest{ProjectID: f.proj.ID, RepoID: f.repo.ID, SHA: "1111111111"})
+	run, err := cs.h.mods.pipelines.Queue(ctx, pipeline.Request{ProjectID: f.proj.ID, RepoID: f.repo.ID, SHA: "1111111111"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	build.expect(protocol.MsgPipelineRun, 5*time.Second)
-	st := cs.h.BlobStore()
+	st := cs.h.mods.blobs.Store()
 
 	want := []byte("the real bytes")
 	_, done := linkUpload(t, build, run.ID, []byte("other bytes!!!"), 4, blob.DigestOf(want))
@@ -203,37 +205,35 @@ func TestBlobLinkUploadRefusals(t *testing.T) {
 	build.expect(protocol.MsgBlobPutAck, 5*time.Second)
 	build.close()
 	waitFor(t, 5*time.Second, "the upload dropped", func() bool {
-		cs.h.blobs.mu.Lock()
-		defer cs.h.blobs.mu.Unlock()
-		return len(cs.h.blobs.uploads) == 0
+		return cs.h.mods.blobs.OpenUploads() == 0
 	})
 	if _, err := st.Stat(ctx, blob.DigestOf(want)); err == nil {
 		t.Fatal("a partial upload was kept")
 	}
 
 	// A passed result whose artifact is not in the store: the run ends in error.
-	build = cs.dialWorkerHello(t, protocol.WorkerHelloPayload{Worker: testWorkerInfo("w-build", "builder"), ActivePipelineRuns: []string{run.ID}})
+	build = cs.dialWorkerHello(t, protocol.WorkerHelloPayload{Worker: testWorkerInfo("w-build", "builder"), Active: map[string][]string{pipeline.ActiveKind: {run.ID}}})
 	build.send(protocol.MsgPipelineResult, protocol.PipelineResult{RunID: run.ID, SHA: "1111111111", State: protocol.PipelinePassed,
 		Artifacts: []protocol.PipelineArtifact{{Step: "build", Name: "api", Path: "dist/api", Digest: string(blob.DigestOf(want)), Size: int64(len(want))}}})
 	waitFor(t, 5*time.Second, "run ended", func() bool {
-		r, _ := cs.st.GetPipelineRun(ctx, run.ID)
+		r, _ := cs.h.mods.pipelines.Get(ctx, run.ID)
 		return r.State != protocol.PipelineRunning
 	})
-	r, _ := cs.st.GetPipelineRun(ctx, run.ID)
+	r, _ := cs.h.mods.pipelines.Get(ctx, run.ID)
 	if r.State != protocol.PipelineError || !strings.Contains(r.Error, "not in the hub's blob store") {
 		t.Fatalf("run %s: %s", r.State, r.Error)
 	}
-	if arts, _ := cs.st.ListArtifacts(ctx, store.ArtifactFilter{RunID: run.ID}); len(arts) != 0 {
+	if arts, _ := cs.h.mods.pipelines.Artifacts(ctx, pipeline.ArtifactFilter{RunID: run.ID}); len(arts) != 0 {
 		t.Fatalf("artifacts recorded for an errored run: %+v", arts)
 	}
 }
 
-// Retention keeps the blobs artifacts (or a BlobRefs provider) name, and those a
-// machine was just told are stored; it deletes the others once they are old.
+// Retention keeps the blobs artifacts (or a pinned Referrer, F3's releases) name, and
+// those a machine was just told are stored; it deletes the others once they are old.
 func TestRetentionSweepsUnusedBlobs(t *testing.T) {
 	cs := newChatServer(t)
 	ctx := context.Background()
-	st := cs.h.BlobStore()
+	st := cs.h.mods.blobs.Store()
 	put := func(s string) blob.Digest {
 		d := blob.DigestOf([]byte(s))
 		if _, err := st.Put(ctx, d, -1, strings.NewReader(s)); err != nil {
@@ -244,14 +244,14 @@ func TestRetentionSweepsUnusedBlobs(t *testing.T) {
 	cs.connectWorker(t, testWorkerInfo("w-x", "box"), nil, "w-x")
 	f := newPipelineFixture(t, cs.st, "w-x")
 	named, pinned, orphan, fresh := put("named"), put("pinned"), put("orphan"), put("fresh")
-	run, _ := cs.st.CreatePipelineRun(ctx, store.PipelineRun{ProjectID: f.proj.ID, RepoID: f.repo.ID, SHA: "abc"})
-	_, _ = cs.st.ClaimPipelineRun(ctx, run.ID, "w-x", time.Now())
-	if ok, err := cs.st.FinishPipelineRun(ctx, store.PipelineRunEnd{ID: run.ID, State: protocol.PipelinePassed, At: time.Now(),
-		Artifacts: []store.Artifact{{Step: "build", Name: "named", Path: "named", Digest: string(named), Size: 5}}}); !ok || err != nil {
+	run, _ := pipeStore(cs.testHub).CreateRun(ctx, pipeline.Run{ProjectID: f.proj.ID, RepoID: f.repo.ID, SHA: "abc"})
+	_, _ = pipeStore(cs.testHub).ClaimRun(ctx, run.ID, "w-x", time.Now())
+	if ok, err := pipeStore(cs.testHub).FinishRun(ctx, pipeline.RunEnd{ID: run.ID, State: protocol.PipelinePassed, At: time.Now(),
+		Artifacts: []pipeline.ArtifactFile{{Step: "build", Name: "named", Path: "named", Digest: string(named), Size: 5}}}); !ok || err != nil {
 		t.Fatalf("finish %v %v", ok, err)
 	}
-	cs.h.AddBlobRefs("releases", func(context.Context) ([]string, error) { return []string{string(pinned)}, nil })
-	cs.h.noteBlob(fresh)
+	cs.h.mods.pins.Add("releases", digestsFunc(func(context.Context) ([]blob.Digest, error) { return []blob.Digest{pinned}, nil }))
+	cs.h.mods.blobs.Confirmed(fresh)
 	cs.h.retentionNow = func() time.Time { return time.Now().Add(48 * time.Hour) }
 	pass, err := cs.h.runCompaction(ctx, "manual", true)
 	if err != nil {
@@ -268,7 +268,7 @@ func TestRetentionSweepsUnusedBlobs(t *testing.T) {
 	}
 	// A provider that fails keeps everything.
 	gone := put("gone")
-	cs.h.AddBlobRefs("broken", func(context.Context) ([]string, error) { return nil, context.DeadlineExceeded })
+	cs.h.mods.pins.Add("broken", digestsFunc(func(context.Context) ([]blob.Digest, error) { return nil, context.DeadlineExceeded }))
 	if _, err := cs.h.runCompaction(ctx, "manual", true); err != nil {
 		t.Fatal(err)
 	}
@@ -280,6 +280,11 @@ func TestRetentionSweepsUnusedBlobs(t *testing.T) {
 		t.Fatalf("blob stats %+v", stats)
 	}
 }
+
+// digestsFunc is a blob.Referrer.
+type digestsFunc func(context.Context) ([]blob.Digest, error)
+
+func (f digestsFunc) ReferencedDigests(ctx context.Context) ([]blob.Digest, error) { return f(ctx) }
 
 // The F2 exit criterion with a real syred: a pipeline run at a commit builds a release
 // binary, syred uploads it over its link before removing the worktree, the hub records
@@ -354,19 +359,19 @@ artifacts = ["dist/api-linux-amd64"]
 	}()
 	waitFor(t, 10*time.Second, "syred to connect", func() bool { return cs.h.IsWorkerConnected("worker-build-e2e") })
 
-	run, err := cs.h.QueuePipelineRun(ctx, PipelineRunRequest{ProjectID: proj.ID, RepoID: repos[0].ID, Ref: "main", SHA: sha})
+	run, err := cs.h.mods.pipelines.Queue(ctx, pipeline.Request{ProjectID: proj.ID, RepoID: repos[0].ID, Ref: "main", SHA: sha})
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, 60*time.Second, "the run to end", func() bool {
-		r, _ := cs.st.GetPipelineRun(ctx, run.ID)
+		r, _ := cs.h.mods.pipelines.Get(ctx, run.ID)
 		return protocol.PipelineFinal(r.State)
 	})
-	run, _ = cs.st.GetPipelineRun(ctx, run.ID)
+	run, _ = cs.h.mods.pipelines.Get(ctx, run.ID)
 	if run.State != protocol.PipelinePassed {
 		t.Fatalf("run %s: %s (steps %+v)", run.State, run.Error, run.Steps)
 	}
-	art, err := cs.st.FindArtifact(ctx, repos[0].ID, sha, "api-linux-amd64")
+	art, err := cs.h.mods.pipelines.FindArtifact(ctx, repos[0].ID, sha, "api-linux-amd64")
 	if err != nil {
 		t.Fatal(err)
 	}

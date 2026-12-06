@@ -10,10 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
+	"github.com/BryanSant/syre/internal/events/eventsql"
+	"github.com/BryanSant/syre/internal/pipeline"
+	"github.com/BryanSant/syre/internal/pipeline/pipelinesql"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tokenbudget"
-	"github.com/coder/websocket"
 )
 
 // pipelineFixture is a project with one repo delivered directly, and a reviewed task of
@@ -26,6 +30,21 @@ type pipelineFixture struct {
 }
 
 const pipelineTestRemote = "https://example.com/acme/api.git"
+
+// pipeStore is the pipeline domain's store in th's database, for a test that writes
+// what a machine would have reported.
+func pipeStore(th *testHub) *pipelinesql.Store {
+	return pipelinesql.New(th.st.DB(), eventsql.New(th.st.DB()))
+}
+
+// flushEvents delivers the events published so far (a merge's run, a failed run's
+// pulse) now instead of when the bus gets to them.
+func flushEvents(t *testing.T, th *testHub) {
+	t.Helper()
+	if err := th.h.mods.bus.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func newPipelineFixture(t *testing.T, st store.Store, hostID string) pipelineFixture {
 	t.Helper()
@@ -169,16 +188,16 @@ func TestPipelineRunAfterMergeEndToEnd(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("approve: %d %s", code, raw)
 	}
-	var run store.PipelineRun
+	var run pipeline.Run
 	waitFor(t, 5*time.Second, "a pipeline run queued at the merged commit", func() bool {
-		runs, _ := cs.st.ListPipelineRuns(ctx, store.PipelineRunFilter{RepoID: f.repo.ID})
+		runs, _ := cs.h.mods.pipelines.List(ctx, pipeline.RunFilter{RepoID: f.repo.ID})
 		if len(runs) == 1 {
 			run = runs[0]
 			return true
 		}
 		return false
 	})
-	if run.SHA != mergeSHA || run.Ref != "main" || run.Trigger != store.PipelineTriggerMerge || run.TaskID != f.task.ID || run.ProjectID != f.proj.ID {
+	if run.SHA != mergeSHA || run.Ref != "main" || run.Trigger != pipeline.TriggerMerge || run.TaskID != f.task.ID || run.ProjectID != f.proj.ID {
 		t.Fatalf("queued run %+v", run)
 	}
 
@@ -192,7 +211,7 @@ func TestPipelineRunAfterMergeEndToEnd(t *testing.T) {
 		sent.RemoteURL != pipelineTestRemote || sent.Project != "Factory" {
 		t.Fatalf("pipeline.run %+v", sent)
 	}
-	run, _ = cs.st.GetPipelineRun(ctx, run.ID)
+	run, _ = cs.h.mods.pipelines.Get(ctx, run.ID)
 	if run.State != protocol.PipelineRunning || run.WorkerID != "w-build" {
 		t.Fatalf("placed run %+v", run)
 	}
@@ -202,7 +221,7 @@ func TestPipelineRunAfterMergeEndToEnd(t *testing.T) {
 	if got := serve.drain(protocol.MsgPipelineRun, 300*time.Millisecond); len(got) != 0 {
 		t.Fatalf("the serving machine got a pipeline run: %+v", got)
 	}
-	log, err := cs.st.ListPlacementLog(ctx, store.PlacementLogFilter{Subject: pipelineSubject(run.ID)})
+	log, err := cs.st.ListPlacementLog(ctx, store.PlacementLogFilter{Subject: pipeline.Subject(run.ID)})
 	if err != nil || len(log) == 0 || log[0].WorkerID != "w-build" ||
 		!strings.Contains(log[0].DetailJSON, "w-dev") || !strings.Contains(log[0].DetailJSON, "serving") {
 		t.Fatalf("placement log %+v %v", log, err)
@@ -225,7 +244,7 @@ func TestPipelineRunAfterMergeEndToEnd(t *testing.T) {
 	build.send(protocol.MsgPipelineStep, step(0, "test", protocol.StepPassed, 0, "ok  \texample.com/acme/api\t1.2s\n"))
 	build.send(protocol.MsgPipelineStep, step(1, "build", protocol.StepRunning, 0, ""))
 	waitFor(t, 5*time.Second, "steps stored", func() bool {
-		r, _ := cs.st.GetPipelineRun(ctx, run.ID)
+		r, _ := cs.h.mods.pipelines.Get(ctx, run.ID)
 		return len(r.Steps) == 3 && r.Steps[0].State == protocol.StepPassed && r.Steps[1].State == protocol.StepRunning
 	})
 	tail := output[len(output)-protocol.PipelineTailMax:]
@@ -240,10 +259,10 @@ func TestPipelineRunAfterMergeEndToEnd(t *testing.T) {
 		StartedAt: start, FinishedAt: start.Add(74 * time.Second),
 	})
 	waitFor(t, 5*time.Second, "run failed", func() bool {
-		r, _ := cs.st.GetPipelineRun(ctx, run.ID)
+		r, _ := cs.h.mods.pipelines.Get(ctx, run.ID)
 		return r.State == protocol.PipelineFailed
 	})
-	run, _ = cs.st.GetPipelineRun(ctx, run.ID)
+	run, _ = cs.h.mods.pipelines.Get(ctx, run.ID)
 	if run.Steps[1].State != protocol.StepFailed || run.Steps[1].Exit != 2 || run.Steps[1].OutputTail != tail || run.Steps[2].State != protocol.StepSkipped ||
 		run.FinishedAt == nil || run.DigestJSON == "" {
 		t.Fatalf("finished run %+v", run)
@@ -301,33 +320,8 @@ func TestPipelineRunAfterMergeEndToEnd(t *testing.T) {
 	// (ended) and a re-sent result changes nothing.
 	build.send(protocol.MsgPipelineResult, protocol.PipelineResult{RunID: run.ID, SHA: mergeSHA, State: protocol.PipelinePassed})
 	time.Sleep(100 * time.Millisecond)
-	if r, _ := cs.st.GetPipelineRun(ctx, run.ID); r.State != protocol.PipelineFailed {
+	if r, _ := cs.h.mods.pipelines.Get(ctx, run.ID); r.State != protocol.PipelineFailed {
 		t.Fatalf("a late result changed an ended run: %s", r.State)
-	}
-}
-
-// Only a merge into the repo's default branch triggers a run; a branch under syre/
-// never does.
-func TestPipelineTriggerBranch(t *testing.T) {
-	repo := store.Repo{DefaultBranch: "main"}
-	for _, tc := range []struct {
-		branch, deliveryDefault string
-		want                    bool
-	}{
-		{"main", "", true},
-		{"develop", "", false},
-		{"syre/i7qk3m", "", false},
-		{"", "", false},
-		{"main", "trunk", true},
-	} {
-		if got := pipelineTriggerBranch(repo, tc.branch, tc.deliveryDefault); got != tc.want {
-			t.Errorf("branch %q: %v, want %v", tc.branch, got, tc.want)
-		}
-	}
-	noDefault := store.Repo{}
-	if !pipelineTriggerBranch(noDefault, "trunk", "trunk") || pipelineTriggerBranch(noDefault, "trunk", "") ||
-		pipelineTriggerBranch(store.Repo{DefaultBranch: "syre/x"}, "syre/x", "") {
-		t.Fatal("a repo without a default branch uses the delivery's; syre/ never triggers")
 	}
 }
 
@@ -340,7 +334,7 @@ func TestPipelineRunRefusedIsPlacedByTheFilesRequires(t *testing.T) {
 	amd := cs.connectWorker(t, testWorkerInfo("w-amd", "amd"), nil, "w-amd")
 	f := newPipelineFixture(t, cs.st, "w-amd")
 
-	run, err := cs.h.QueuePipelineRun(ctx, PipelineRunRequest{ProjectID: f.proj.ID, RepoID: f.repo.ID, Ref: "main"})
+	run, err := cs.h.mods.pipelines.Queue(ctx, pipeline.Request{ProjectID: f.proj.ID, RepoID: f.repo.ID, Ref: "main"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,10 +342,10 @@ func TestPipelineRunRefusedIsPlacedByTheFilesRequires(t *testing.T) {
 	amd.send(protocol.MsgPipelineResult, protocol.PipelineResult{RunID: run.ID, SHA: "abcdef1234", State: protocol.PipelineRefused,
 		Error: "this machine does not have arch arm64", Requires: &protocol.PipelineRequires{OS: "linux", Arch: "arm64"}})
 	waitFor(t, 5*time.Second, "refused run back in the queue", func() bool {
-		r, _ := cs.st.GetPipelineRun(ctx, run.ID)
+		r, _ := cs.h.mods.pipelines.Get(ctx, run.ID)
 		return r.State == protocol.PipelineQueued && r.Requires.Arch == "arm64"
 	})
-	r, _ := cs.st.GetPipelineRun(ctx, run.ID)
+	r, _ := cs.h.mods.pipelines.Get(ctx, run.ID)
 	if r.Refusals != 1 || r.SHA != "abcdef1234" || r.WorkerID != "" || !strings.Contains(r.Error, "amd refused it") {
 		t.Fatalf("requeued %+v", r)
 	}
@@ -370,11 +364,11 @@ func TestPipelineRunRefusedIsPlacedByTheFilesRequires(t *testing.T) {
 	arm.send(protocol.MsgPipelineResult, protocol.PipelineResult{RunID: run.ID, SHA: "abcdef1234", State: protocol.PipelinePassed,
 		Requires: &protocol.PipelineRequires{OS: "linux", Arch: "arm64"}})
 	waitFor(t, 5*time.Second, "run passed", func() bool {
-		r, _ := cs.st.GetPipelineRun(ctx, run.ID)
+		r, _ := cs.h.mods.pipelines.Get(ctx, run.ID)
 		return r.State == protocol.PipelinePassed
 	})
-	if req := cs.h.pipelineRequiresFor(ctx, f.repo); req.Arch != "arm64" {
-		t.Fatalf("the repo's next runs are placed by %+v", req)
+	if next, err := cs.h.mods.pipelines.Queue(ctx, pipeline.Request{ProjectID: f.proj.ID, RepoID: f.repo.ID, Ref: "main"}); err != nil || next.Requires.Arch != "arm64" {
+		t.Fatalf("the repo's next runs are placed by %+v (%v)", next.Requires, err)
 	}
 	// A passed run is not a pulse trigger.
 	evs, _ := cs.st.ListFleetEvents(ctx, store.FleetEventFilter{Limit: 200})
@@ -394,12 +388,12 @@ func TestPipelineRunLostAndCanceled(t *testing.T) {
 	w := cs.connectWorker(t, testWorkerInfo("w-1", "box"), nil, "w-1")
 	f := newPipelineFixture(t, cs.st, "w-1")
 
-	lost, _ := cs.h.QueuePipelineRun(ctx, PipelineRunRequest{ProjectID: f.proj.ID, RepoID: f.repo.ID, SHA: "1111111111"})
+	lost, _ := cs.h.mods.pipelines.Queue(ctx, pipeline.Request{ProjectID: f.proj.ID, RepoID: f.repo.ID, SHA: "1111111111"})
 	w.expect(protocol.MsgPipelineRun, 5*time.Second)
-	kept, _ := cs.h.QueuePipelineRun(ctx, PipelineRunRequest{ProjectID: f.proj.ID, RepoID: f.repo.ID, SHA: "2222222222"})
+	kept, _ := cs.h.mods.pipelines.Queue(ctx, pipeline.Request{ProjectID: f.proj.ID, RepoID: f.repo.ID, SHA: "2222222222"})
 	w.expect(protocol.MsgPipelineRun, 5*time.Second)
 	// The same commit again is the live run, not a second one.
-	if again, _ := cs.h.QueuePipelineRun(ctx, PipelineRunRequest{ProjectID: f.proj.ID, RepoID: f.repo.ID, SHA: "2222222222"}); again.ID != kept.ID {
+	if again, _ := cs.h.mods.pipelines.Queue(ctx, pipeline.Request{ProjectID: f.proj.ID, RepoID: f.repo.ID, SHA: "2222222222"}); again.ID != kept.ID {
 		t.Fatalf("a second run of a running commit: %+v", again)
 	}
 
@@ -407,15 +401,15 @@ func TestPipelineRunLostAndCanceled(t *testing.T) {
 	w.close()
 	waitFor(t, 5*time.Second, "w-1 gone", func() bool { return !cs.h.IsWorkerConnected("w-1") })
 	info := testWorkerInfo("w-1", "box")
-	w = cs.dialWorkerHello(t, protocol.WorkerHelloPayload{Worker: info, ActivePipelineRuns: []string{kept.ID}})
+	w = cs.dialWorkerHello(t, protocol.WorkerHelloPayload{Worker: info, Active: map[string][]string{pipeline.ActiveKind: {kept.ID}}})
 	waitFor(t, 5*time.Second, "lost run ended", func() bool {
-		r, _ := cs.st.GetPipelineRun(ctx, lost.ID)
+		r, _ := cs.h.mods.pipelines.Get(ctx, lost.ID)
 		return r.State == protocol.PipelineError
 	})
-	if r, _ := cs.st.GetPipelineRun(ctx, kept.ID); r.State != protocol.PipelineRunning {
+	if r, _ := cs.h.mods.pipelines.Get(ctx, kept.ID); r.State != protocol.PipelineRunning {
 		t.Fatalf("the run still running was ended: %+v", r)
 	}
-	if r, _ := cs.st.GetPipelineRun(ctx, lost.ID); !strings.Contains(r.Error, "lost the run") {
+	if r, _ := cs.h.mods.pipelines.Get(ctx, lost.ID); !strings.Contains(r.Error, "lost the run") {
 		t.Fatalf("lost run %+v", r)
 	}
 
@@ -430,7 +424,7 @@ func TestPipelineRunLostAndCanceled(t *testing.T) {
 	}
 	w.send(protocol.MsgPipelineResult, protocol.PipelineResult{RunID: kept.ID, State: protocol.PipelineCanceled})
 	waitFor(t, 5*time.Second, "canceled", func() bool {
-		r, _ := cs.st.GetPipelineRun(ctx, kept.ID)
+		r, _ := cs.h.mods.pipelines.Get(ctx, kept.ID)
 		return r.State == protocol.PipelineCanceled
 	})
 
@@ -438,14 +432,14 @@ func TestPipelineRunLostAndCanceled(t *testing.T) {
 	if _, err := cs.h.PauseEverything(ctx); err != nil {
 		t.Fatal(err)
 	}
-	queued, _ := cs.h.QueuePipelineRun(ctx, PipelineRunRequest{ProjectID: f.proj.ID, RepoID: f.repo.ID, Ref: "main"})
-	if got, err := cs.h.CancelPipelineRun(ctx, queued.ID); err != nil || got.State != protocol.PipelineCanceled {
+	queued, _ := cs.h.mods.pipelines.Queue(ctx, pipeline.Request{ProjectID: f.proj.ID, RepoID: f.repo.ID, Ref: "main"})
+	if got, err := cs.h.mods.pipelines.Cancel(ctx, queued.ID); err != nil || got.State != protocol.PipelineCanceled {
 		t.Fatalf("cancel queued: %+v %v", got, err)
 	}
-	if _, err := cs.h.CancelPipelineRun(ctx, queued.ID); err == nil {
+	if _, err := cs.h.mods.pipelines.Cancel(ctx, queued.ID); err == nil {
 		t.Fatal("canceled an ended run")
 	}
-	var view PipelineRunView
+	var view pipeline.RunView
 	code, raw = cs.api(t, http.MethodGet, "/api/pipeline-runs/"+queued.SID, nil)
 	if code != http.StatusOK || json.Unmarshal(raw, &view) != nil || view.State != protocol.PipelineCanceled || view.Repo != "api" {
 		t.Fatalf("detail: %d %s", code, raw)

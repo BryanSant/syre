@@ -1,0 +1,250 @@
+package blob
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/protocol"
+)
+
+// Uploads machines make into the store over their links (protocol/blob.go).
+//
+// syred puts a passing pipeline run's artifacts here before it reports the run passed,
+// on whatever link it has: blob.put names the digest and size and the scope it is for
+// (an upload is accepted only for a run running on that machine: UploadScope), the hub
+// answers whether it already has the blob, then writes each chunk frame into the store
+// as it arrives (through a pipe into Store.Put, which hashes as it writes) and acks it,
+// and on blob.put.close answers blob.put.done once the bytes matched the digest and the
+// blob is in place. A link that drops aborts its uploads; nothing partial is kept.
+
+// uploadsPerLink bounds the uploads one machine link may have open at once.
+const uploadsPerLink = 4
+
+// ackTimeout bounds how long acking a chunk may wait for room on the link.
+const ackTimeout = 10 * time.Second
+
+type upload struct {
+	id     string
+	link   fleet.Link
+	digest Digest
+	size   int64
+	pw     *io.PipeWriter
+	result chan error // the store's Put outcome, once
+	seq    uint64
+	bytes  int64
+	// stored: the store already finished (another upload of the digest won); further
+	// chunks are acknowledged and dropped.
+	stored bool
+}
+
+// onPut opens an upload, or answers that the blob is there already or why not.
+func (s *Service) onPut(ctx context.Context, from fleet.Link, env protocol.Envelope) {
+	p, err := protocol.DecodePayload[protocol.BlobPut](env)
+	if err != nil {
+		return
+	}
+	answer := func(r protocol.BlobPutReady) {
+		r.ID = p.ID
+		_ = s.fleet.Reply(ctx, from, protocol.MsgBlobPutReady, r)
+	}
+	refuse := func(format string, args ...any) { answer(protocol.BlobPutReady{Error: fmt.Sprintf(format, args...)}) }
+	switch {
+	case s.store == nil:
+		refuse("this hub has no blob store")
+		return
+	case len(p.ID) != protocol.FrameTaskIDSize:
+		refuse("an upload id is %d characters", protocol.FrameTaskIDSize)
+		return
+	}
+	dg, err := ParseDigest(p.Digest)
+	if err != nil {
+		refuse("%v", err)
+		return
+	}
+	if s.scope == nil || !s.scope.AcceptsUpload(ctx, from.Machine, p.RunID) {
+		refuse("pipeline run %s is not running on this machine", p.RunID)
+		return
+	}
+	if p.Size < 0 || s.max > 0 && p.Size > s.max {
+		refuse("the blob is %d bytes; this hub accepts at most %d", p.Size, s.max)
+		return
+	}
+	if _, err := s.store.Stat(ctx, dg); err == nil {
+		s.Confirmed(dg)
+		answer(protocol.BlobPutReady{Have: true})
+		return
+	}
+	pr, pw := io.Pipe()
+	u := &upload{id: p.ID, link: from, digest: dg, size: p.Size, pw: pw, result: make(chan error, 1)}
+	s.mu.Lock()
+	open := 0
+	for _, o := range s.uploads {
+		if o.link == from {
+			open++
+		}
+	}
+	_, dup := s.uploads[p.ID]
+	if !dup && open < uploadsPerLink {
+		s.uploads[p.ID] = u
+	}
+	s.mu.Unlock()
+	switch {
+	case dup:
+		refuse("upload %s is already open", p.ID)
+		return
+	case open >= uploadsPerLink:
+		refuse("this machine already has %d uploads open", open)
+		return
+	}
+	go func() {
+		_, err := s.store.Put(s.lifetime, dg, p.Size, pr)
+		if err == nil {
+			err = errPutEnded
+		}
+		pr.CloseWithError(err)
+		if errors.Is(err, errPutEnded) {
+			err = nil
+		}
+		u.result <- err
+	}()
+	answer(protocol.BlobPutReady{})
+}
+
+// errPutEnded closes an upload's pipe once the store finished reading it.
+var errPutEnded = errors.New("the blob is stored")
+
+// onChunk writes one chunk of an open upload into the store and acks it.
+func (s *Service) onChunk(ctx context.Context, from fleet.Link, raw []byte) {
+	id, seq, data, err := protocol.DecodeBlobChunk(raw)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	u := s.uploads[id]
+	s.mu.Unlock()
+	if u == nil || u.link != from {
+		return
+	}
+	if seq != u.seq+1 {
+		s.fail(ctx, u, fmt.Sprintf("chunk %d arrived after chunk %d", seq, u.seq))
+		return
+	}
+	u.seq, u.bytes = seq, u.bytes+int64(len(data))
+	if !u.stored {
+		if _, err := u.pw.Write(data); err != nil {
+			// The store stopped reading: it has the blob already, or it failed.
+			if perr := <-u.result; perr != nil {
+				s.fail(ctx, u, perr.Error())
+				return
+			}
+			u.stored = true
+		}
+	}
+	actx, cancel := context.WithTimeout(ctx, ackTimeout)
+	defer cancel()
+	if s.fleet.Reply(actx, from, protocol.MsgBlobPutAck, protocol.BlobPutAck{ID: id, Seq: seq}) != nil {
+		s.fail(ctx, u, "the machine's link is not taking acks")
+	}
+}
+
+// onPutClose finishes an upload: the store checks the bytes against the digest and the
+// machine is told the outcome.
+func (s *Service) onPutClose(_ context.Context, from fleet.Link, env protocol.Envelope) {
+	p, err := protocol.DecodePayload[protocol.BlobPutClose](env)
+	if err != nil {
+		return
+	}
+	u := s.take(from, p.ID)
+	if u == nil {
+		return
+	}
+	if p.Chunks != u.seq || p.Bytes != u.bytes {
+		why := fmt.Sprintf("the hub received %d chunks of %d bytes, not %d of %d", u.seq, u.bytes, p.Chunks, p.Bytes)
+		u.pw.CloseWithError(errors.New(why))
+		s.answer(from, protocol.BlobPutDone{ID: u.id, Error: why})
+		return
+	}
+	// The store checks the digest and fsyncs: off the link's read loop.
+	go func() {
+		var err error
+		if !u.stored {
+			_ = u.pw.Close()
+			err = <-u.result
+		}
+		done := protocol.BlobPutDone{ID: u.id, OK: err == nil}
+		if err != nil {
+			done.Error = err.Error()
+			s.logger.Warn("blob upload failed", "worker_id", from.Machine, "digest", u.digest, "err", err)
+		} else {
+			s.Confirmed(u.digest)
+		}
+		s.answer(from, done)
+	}()
+}
+
+// onPutAbort drops an upload the machine gave up on.
+func (s *Service) onPutAbort(_ context.Context, from fleet.Link, env protocol.Envelope) {
+	p, err := protocol.DecodePayload[protocol.BlobPutAbort](env)
+	if err != nil {
+		return
+	}
+	if u := s.take(from, p.ID); u != nil {
+		u.pw.CloseWithError(errors.New("the machine aborted the upload: " + p.Error))
+	}
+}
+
+// answer tells the machine how an upload ended, waiting a while for room on its link (a
+// lost answer would leave syred waiting for it).
+func (s *Service) answer(to fleet.Link, done protocol.BlobPutDone) {
+	ctx, cancel := context.WithTimeout(s.lifetime, ackTimeout)
+	defer cancel()
+	_ = s.fleet.Reply(ctx, to, protocol.MsgBlobPutDone, done)
+}
+
+// fail ends an upload with an error the machine is told.
+func (s *Service) fail(ctx context.Context, u *upload, why string) {
+	if s.take(u.link, u.id) == nil {
+		return
+	}
+	u.pw.CloseWithError(errors.New(why))
+	_ = s.fleet.Reply(ctx, u.link, protocol.MsgBlobPutDone, protocol.BlobPutDone{ID: u.id, Error: why})
+}
+
+// take removes and returns link's upload id (nil when it has none).
+func (s *Service) take(link fleet.Link, id string) *upload {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.uploads[id]
+	if u == nil || u.link != link {
+		return nil
+	}
+	delete(s.uploads, id)
+	return u
+}
+
+// abortLink drops the uploads of a link that ended.
+func (s *Service) abortLink(_ context.Context, link fleet.Link) {
+	s.mu.Lock()
+	var gone []*upload
+	for id, u := range s.uploads {
+		if u.link == link {
+			gone = append(gone, u)
+			delete(s.uploads, id)
+		}
+	}
+	s.mu.Unlock()
+	for _, u := range gone {
+		u.pw.CloseWithError(errors.New("the machine's link ended"))
+	}
+}
+
+// OpenUploads is how many uploads are in progress.
+func (s *Service) OpenUploads() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.uploads)
+}

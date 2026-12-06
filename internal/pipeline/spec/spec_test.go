@@ -1,4 +1,4 @@
-package pipeline
+package spec
 
 import (
 	"slices"

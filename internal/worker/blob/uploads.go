@@ -1,23 +1,7 @@
-package worker
-
-import (
-	"context"
-	"errors"
-	"fmt"
-	"io"
-	"os"
-	"sync"
-	"time"
-
-	"github.com/BryanSant/syre/internal/ids"
-	"github.com/BryanSant/syre/internal/protocol"
-	"github.com/BryanSant/syre/internal/worker/pipeline"
-	"github.com/coder/websocket"
-)
-
-// Artifact uploads to the hub's blob store (docs/design/factory.md, "Blobs and
-// artifacts"; protocol/blob.go). A passed pipeline run's artifacts go over the current
-// hub link, whatever its transport: blob.put (the hub answers whether it has the blob
+// Package blob is the blob domain's syred side: uploads to the hub's blob store
+// (docs/design/factory.md, "Blobs and artifacts"; protocol/blob.go; the hub's side is
+// internal/blob). A passed pipeline run's artifacts go over the current hub link,
+// whatever its transport: blob.put (the hub answers whether it has the blob
 // already: then nothing is sent), chunk frames with a few in flight, blob.put.close, and
 // the hub's blob.put.done once the bytes matched the digest. The run reports passed only
 // after every upload was confirmed.
@@ -26,6 +10,24 @@ import (
 // waits for the next link and starts again, without counting it against the attempts.
 // A hub that refuses an upload is retried with backoff blobUploadAttempts times. The
 // run's context bounds it all: cancel or syred stopping ends the run.
+package blob
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/hublink"
+)
 
 const (
 	// blobWindow is how many chunks may be in flight before the hub acked them.
@@ -49,7 +51,7 @@ func (e *blobRefused) Error() string { return "the hub refused the upload: " + e
 
 // blobLink is one hub link as uploads see it.
 type blobLink struct {
-	q    *connQueues
+	l    hublink.Link
 	done <-chan struct{}
 }
 
@@ -67,7 +69,7 @@ func (l *blobLink) push(msgType websocket.MessageType, data []byte) bool {
 	if l.gone() {
 		return false
 	}
-	return l.q.push(outboundMsg{msgType: msgType, data: data})
+	return l.l.Push(msgType, data)
 }
 
 func (l *blobLink) sendJSON(msgType string, payload any) bool {
@@ -78,14 +80,30 @@ func (l *blobLink) sendJSON(msgType string, payload any) bool {
 	return l.push(websocket.MessageText, raw)
 }
 
-// blobUploads is the daemon's upload state: the current link and the open attempts.
-type blobUploads struct {
+// Uploader is the daemon's upload state: the current link and the open attempts.
+type Uploader struct {
 	mu     sync.Mutex
 	link   *blobLink
 	up     chan struct{} // closed while link is set
 	active map[string]*blobAttempt
-	// retryMin overrides blobRetryMin (tests).
-	retryMin time.Duration
+	logger *slog.Logger
+	// RetryMin overrides the shortest wait between attempts (tests).
+	RetryMin time.Duration
+}
+
+// New returns the uploader, registered with r: it takes the hub's blob.put.ready,
+// blob.put.ack and blob.put.done, and each new hub link.
+func New(r *hublink.Registry, logger *slog.Logger) *Uploader {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	b := &Uploader{logger: logger}
+	b.init()
+	for _, t := range []string{protocol.MsgBlobPutReady, protocol.MsgBlobPutAck, protocol.MsgBlobPutDone} {
+		r.Handle(t, func(_ context.Context, env protocol.Envelope) { b.deliver(env) })
+	}
+	r.OnLink(b.setLink)
+	return b
 }
 
 // blobAttempt is one upload attempt's answers from the hub.
@@ -97,7 +115,7 @@ type blobAttempt struct {
 	signal chan struct{} // capacity 1: acked changed
 }
 
-func (b *blobUploads) init() {
+func (b *Uploader) init() {
 	if b.up == nil {
 		b.up = make(chan struct{})
 	}
@@ -106,9 +124,9 @@ func (b *blobUploads) init() {
 	}
 }
 
-// setLink makes q the uploads' link until connCtx ends.
-func (b *blobUploads) setLink(connCtx context.Context, q *connQueues) {
-	l := &blobLink{q: q, done: connCtx.Done()}
+// setLink makes hl the uploads' link until it ends.
+func (b *Uploader) setLink(hl hublink.Link) {
+	l := &blobLink{l: hl, done: hl.Done()}
 	b.mu.Lock()
 	b.init()
 	if b.link == nil {
@@ -117,7 +135,7 @@ func (b *blobUploads) setLink(connCtx context.Context, q *connQueues) {
 	b.link = l
 	b.mu.Unlock()
 	go func() {
-		<-connCtx.Done()
+		<-l.done
 		b.mu.Lock()
 		if b.link == l {
 			b.link = nil
@@ -128,7 +146,7 @@ func (b *blobUploads) setLink(connCtx context.Context, q *connQueues) {
 }
 
 // waitLink returns the current link, waiting for one.
-func (b *blobUploads) waitLink(ctx context.Context) (*blobLink, error) {
+func (b *Uploader) waitLink(ctx context.Context) (*blobLink, error) {
 	for {
 		b.mu.Lock()
 		b.init()
@@ -151,7 +169,7 @@ func (b *blobUploads) waitLink(ctx context.Context) (*blobLink, error) {
 }
 
 // deliver routes the hub's answers to their attempt; it reports whether env was one.
-func (b *blobUploads) deliver(env protocol.Envelope) bool {
+func (b *Uploader) deliver(env protocol.Envelope) bool {
 	var id string
 	var apply func(a *blobAttempt)
 	switch env.Type {
@@ -197,19 +215,19 @@ func trySend[T any](ch chan T, v T) {
 	}
 }
 
-// uploadArtifacts puts a passed run's artifacts into the hub's blob store.
-func (d *Daemon) uploadArtifacts(ctx context.Context, runID string, arts []pipeline.Artifact) error {
-	for _, a := range arts {
-		if err := d.blobs.upload(ctx, d, runID, a); err != nil {
-			return fmt.Errorf("%s: %w", a.Name, err)
-		}
-	}
-	return nil
+// File is one file to put into the hub's blob store: its name (for messages), repo
+// path, absolute path on this machine, digest ("sha256:…") and size.
+type File struct {
+	Name, Path, File string
+	Digest           string
+	Size             int64
 }
 
-// upload puts one artifact, waiting for links and retrying refusals with backoff.
-func (b *blobUploads) upload(ctx context.Context, d *Daemon, runID string, a pipeline.Artifact) error {
-	wait := b.retryMin
+// Upload puts f into the hub's blob store for scope (the pipeline run it belongs to:
+// the hub accepts uploads only for work running here), waiting for links and retrying
+// refusals with backoff. It returns once the hub confirmed the blob.
+func (b *Uploader) Upload(ctx context.Context, scope string, f File) error {
+	wait := b.RetryMin
 	if wait <= 0 {
 		wait = blobRetryMin
 	}
@@ -219,7 +237,7 @@ func (b *blobUploads) upload(ctx context.Context, d *Daemon, runID string, a pip
 		if err != nil {
 			return err
 		}
-		err = b.attempt(ctx, link, runID, a)
+		err = b.attempt(ctx, link, scope, f)
 		if err == nil {
 			return nil
 		}
@@ -232,7 +250,7 @@ func (b *blobUploads) upload(ctx context.Context, d *Daemon, runID string, a pip
 				return err
 			}
 		}
-		d.logger.Info("artifact upload interrupted; retrying", "run_id", runID, "artifact", a.Name, "err", err, "in", wait)
+		b.logger.Info("artifact upload interrupted; retrying", "run_id", scope, "artifact", f.Name, "err", err, "in", wait)
 		select {
 		case <-time.After(wait):
 		case <-ctx.Done():
@@ -243,7 +261,7 @@ func (b *blobUploads) upload(ctx context.Context, d *Daemon, runID string, a pip
 }
 
 // attempt is one try at uploading a on link.
-func (b *blobUploads) attempt(ctx context.Context, link *blobLink, runID string, a pipeline.Artifact) error {
+func (b *Uploader) attempt(ctx context.Context, link *blobLink, runID string, a File) error {
 	id := ids.UUID()
 	at := &blobAttempt{ready: make(chan protocol.BlobPutReady, 1), done: make(chan protocol.BlobPutDone, 1), signal: make(chan struct{}, 1)}
 	b.mu.Lock()
@@ -259,7 +277,7 @@ func (b *blobUploads) attempt(ctx context.Context, link *blobLink, runID string,
 		link.sendJSON(protocol.MsgBlobPutAbort, protocol.BlobPutAbort{ID: id, Error: err.Error()})
 		return err
 	}
-	if !link.sendJSON(protocol.MsgBlobPut, protocol.BlobPut{ID: id, RunID: runID, Digest: string(a.Digest), Size: a.Size}) {
+	if !link.sendJSON(protocol.MsgBlobPut, protocol.BlobPut{ID: id, RunID: runID, Digest: a.Digest, Size: a.Size}) {
 		return errBlobLinkGone
 	}
 	stall := time.NewTimer(blobStall)

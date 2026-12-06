@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -16,7 +17,7 @@ import (
 // StorageResponse is the GET /api/storage response.
 type StorageResponse struct {
 	Stats         store.StorageStats `json:"stats"`
-	Blobs         BlobStoreStats     `json:"blobs"`
+	Blobs         blob.Stats         `json:"blobs"`
 	Retention     RetentionDays      `json:"retention"`
 	Defaults      RetentionDays      `json:"defaults"`
 	Bounds        retentionBoundsDTO `json:"bounds"`
@@ -39,7 +40,7 @@ type retentionBoundsDTO struct {
 func retentionBounds() retentionBoundsDTO {
 	b := store.RetentionBounds
 	return retentionBoundsDTO{b.Detail, b.Fleet, b.FleetSummary, b.UsageRaw, b.UsageDaily, b.MetricsMinute, b.MetricsHourly,
-		b.ArtifactRuns, b.PipelineRuns}
+		pipelineBounds.ArtifactRuns, pipelineBounds.PipelineDays}
 }
 
 func (s *Server) storageResponse(r *http.Request, fresh bool) (StorageResponse, error) {

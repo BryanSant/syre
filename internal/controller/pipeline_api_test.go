@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/forge"
+	"github.com/BryanSant/syre/internal/pipeline"
+	"github.com/BryanSant/syre/internal/pipeline/pipelinehttp"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -46,38 +48,38 @@ func TestPipelineRunREST(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("run api: %d %s", code, raw)
 	}
-	var apiRun PipelineRunView
+	var apiRun pipeline.RunView
 	if err := json.Unmarshal(raw, &apiRun); err != nil || apiRun.SHA != "1a2b3c4d" || apiRun.Repo != "api" ||
-		apiRun.State != protocol.PipelineQueued || apiRun.Trigger != store.PipelineTriggerManual {
+		apiRun.State != protocol.PipelineQueued || apiRun.Trigger != pipeline.TriggerManual {
 		t.Fatalf("api run %s %v", raw, err)
 	}
 	code, raw = cs.api(t, http.MethodPost, base+"/repos/web/pipeline-runs", map[string]any{})
-	var webRun PipelineRunView
+	var webRun pipeline.RunView
 	if code != http.StatusCreated || json.Unmarshal(raw, &webRun) != nil || webRun.Ref != "trunk" || webRun.Repo != "web" {
 		t.Fatalf("run web: %d %s", code, raw)
 	}
 
-	var all []PipelineRunView
+	var all []pipeline.RunView
 	code, raw = cs.api(t, http.MethodGet, base+"/pipeline-runs", nil)
 	if code != http.StatusOK || json.Unmarshal(raw, &all) != nil || len(all) != 2 || all[0].ID != webRun.ID {
 		t.Fatalf("list: %d %s", code, raw)
 	}
-	var apiOnly []PipelineRunView
+	var apiOnly []pipeline.RunView
 	code, raw = cs.api(t, http.MethodGet, base+"/pipeline-runs?repo=api&limit=5", nil)
 	if code != http.StatusOK || json.Unmarshal(raw, &apiOnly) != nil || len(apiOnly) != 1 || apiOnly[0].ID != apiRun.ID {
 		t.Fatalf("list api: %d %s", code, raw)
 	}
 
 	// A step with a tail: the run detail omits it, the tail endpoint serves it.
-	if err := cs.st.UpsertPipelineStep(ctx, store.PipelineStep{RunID: apiRun.ID, Index: 0, Name: "test", State: protocol.StepFailed, Exit: 1, OutputTail: "--- FAIL: TestX\n"}); err != nil {
+	if err := pipeStore(cs.testHub).UpsertStep(ctx, pipeline.Step{RunID: apiRun.ID, Index: 0, Name: "test", State: protocol.StepFailed, Exit: 1, OutputTail: "--- FAIL: TestX\n"}); err != nil {
 		t.Fatal(err)
 	}
-	var detail PipelineRunView
+	var detail pipeline.RunView
 	code, raw = cs.api(t, http.MethodGet, "/api/pipeline-runs/"+apiRun.SID, nil)
 	if code != http.StatusOK || json.Unmarshal(raw, &detail) != nil || len(detail.Steps) != 1 || detail.Steps[0].OutputTail != "" || detail.Steps[0].State != protocol.StepFailed {
 		t.Fatalf("detail: %d %s", code, raw)
 	}
-	var tail PipelineStepTail
+	var tail pipelinehttp.StepTail
 	code, raw = cs.api(t, http.MethodGet, "/api/pipeline-runs/"+apiRun.SID+"/steps/0/tail", nil)
 	if code != http.StatusOK || json.Unmarshal(raw, &tail) != nil || tail.Tail != "--- FAIL: TestX\n" || tail.Name != "test" {
 		t.Fatalf("tail: %d %s", code, raw)
@@ -109,13 +111,15 @@ func TestPipelineRunAfterPRSeenMerged(t *testing.T) {
 		t.Fatal(err)
 	}
 	th.h.PollOpenPRs(ctx)
-	runs, _ := th.st.ListPipelineRuns(ctx, store.PipelineRunFilter{RepoID: f.repo.ID})
-	if len(runs) != 1 || runs[0].SHA != ff.pr.MergeSHA || runs[0].Ref != "main" || runs[0].Trigger != store.PipelineTriggerMerge || runs[0].TaskID != f.task.ID {
+	flushEvents(t, th)
+	runs, _ := th.h.mods.pipelines.List(ctx, pipeline.RunFilter{RepoID: f.repo.ID})
+	if len(runs) != 1 || runs[0].SHA != ff.pr.MergeSHA || runs[0].Ref != "main" || runs[0].Trigger != pipeline.TriggerMerge || runs[0].TaskID != f.task.ID {
 		t.Fatalf("runs after the merge %+v", runs)
 	}
 	// Polling again (the PR is merged now) starts nothing more.
 	th.h.PollOpenPRs(ctx)
-	if again, _ := th.st.ListPipelineRuns(ctx, store.PipelineRunFilter{RepoID: f.repo.ID}); len(again) != 1 {
+	flushEvents(t, th)
+	if again, _ := th.h.mods.pipelines.List(ctx, pipeline.RunFilter{RepoID: f.repo.ID}); len(again) != 1 {
 		t.Fatalf("a second poll queued another run: %+v", again)
 	}
 
@@ -133,7 +137,8 @@ func TestPipelineRunAfterPRSeenMerged(t *testing.T) {
 		t.Fatal(err)
 	}
 	th.h.PollOpenPRs(ctx)
-	if after, _ := th.st.ListPipelineRuns(ctx, store.PipelineRunFilter{RepoID: f.repo.ID}); len(after) != 1 {
+	flushEvents(t, th)
+	if after, _ := th.h.mods.pipelines.List(ctx, pipeline.RunFilter{RepoID: f.repo.ID}); len(after) != 1 {
 		t.Fatalf("a merge into a syre/ branch queued a run: %+v", after)
 	}
 }

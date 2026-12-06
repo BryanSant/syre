@@ -17,7 +17,7 @@ import (
 	"github.com/coder/websocket"
 )
 
-// fakeBlobSink answers blob uploads like the hub's blob store (controller hub_blob.go).
+// fakeBlobSink answers blob uploads like the hub's blob store (internal/blob uploads.go).
 type fakeBlobSink struct {
 	mu      sync.Mutex
 	blobs   map[string][]byte
@@ -147,12 +147,12 @@ func TestArtifactUploadOverTheLink(t *testing.T) {
 	d, _ := startTestDaemon(t, hub, nil)
 	c := hub.accept(t)
 	c.waitFor(t, 10*time.Second, "worker.hello", isType(protocol.MsgWorkerHello))
-	d.blobs.retryMin = 10 * time.Millisecond
+	d.blobs.RetryMin = 10 * time.Millisecond
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
 	app, data := testArtifact(t, "app", 700<<10) // three chunks
-	if err := d.uploadArtifacts(ctx, "run-1", []pipeline.Artifact{app}); err != nil {
+	if err := (pipelineHost{d}).Upload(ctx, "run-1", []pipeline.Artifact{app}); err != nil {
 		t.Fatal(err)
 	}
 	if got := sink.get(app.Digest); !bytes.Equal(got, data) {
@@ -163,7 +163,7 @@ func TestArtifactUploadOverTheLink(t *testing.T) {
 	}
 
 	// The hub has it: blob.put is answered and nothing is sent.
-	if err := d.uploadArtifacts(ctx, "run-2", []pipeline.Artifact{app}); err != nil {
+	if err := (pipelineHost{d}).Upload(ctx, "run-2", []pipeline.Artifact{app}); err != nil {
 		t.Fatal(err)
 	}
 	if puts, chunks, _ := sink.counts(); puts != 2 || chunks != 3 {
@@ -175,7 +175,7 @@ func TestArtifactUploadOverTheLink(t *testing.T) {
 	sink.dropAfterChunk = 5
 	sink.mu.Unlock()
 	lib, libData := testArtifact(t, "lib.so", 1<<20+17)
-	if err := d.uploadArtifacts(ctx, "run-3", []pipeline.Artifact{lib}); err != nil {
+	if err := (pipelineHost{d}).Upload(ctx, "run-3", []pipeline.Artifact{lib}); err != nil {
 		t.Fatal(err)
 	}
 	if got := sink.get(lib.Digest); !bytes.Equal(got, libData) {
@@ -187,18 +187,18 @@ func TestArtifactUploadOverTheLink(t *testing.T) {
 	sink.refuse = "the blob is larger than this hub accepts"
 	sink.mu.Unlock()
 	big, _ := testArtifact(t, "big", 10)
-	err := d.uploadArtifacts(ctx, "run-4", []pipeline.Artifact{big})
+	err := (pipelineHost{d}).Upload(ctx, "run-4", []pipeline.Artifact{big})
 	if err == nil || !strings.Contains(err.Error(), "larger than this hub accepts") || !strings.HasPrefix(err.Error(), "big: ") {
 		t.Fatalf("refused upload: %v", err)
 	}
-	if _, _, refusals := sink.counts(); refusals != blobUploadAttempts {
+	if _, _, refusals := sink.counts(); refusals != 5 /* the uploader's attempts */ {
 		t.Fatalf("refusals %d", refusals)
 	}
 
 	// A canceled run stops waiting.
 	cctx, ccancel := context.WithCancel(ctx)
 	ccancel()
-	if err := d.uploadArtifacts(cctx, "run-5", []pipeline.Artifact{big}); err == nil {
+	if err := (pipelineHost{d}).Upload(cctx, "run-5", []pipeline.Artifact{big}); err == nil {
 		t.Fatal("a canceled upload succeeded")
 	}
 }

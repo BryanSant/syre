@@ -3,10 +3,11 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -54,8 +55,6 @@ func (s *SQLiteStore) CompactHistory(ctx context.Context, step string, now time.
 		return s.compactFleet(ctx, now.Add(-p.Fleet), now.Add(-p.FleetSummary), limit)
 	case store.CompactUsage:
 		return s.compactUsage(ctx, now, p, limit)
-	case store.CompactPipeline:
-		return s.compactPipeline(ctx, now.Add(-p.PipelineRuns), p, limit)
 	}
 	return store.CompactBatchResult{}, fmt.Errorf("unknown compaction step %q", step)
 }
@@ -303,69 +302,6 @@ func (s *SQLiteStore) compactUsage(ctx context.Context, now time.Time, p store.R
 	return res, tx.Commit()
 }
 
-// keptPassedRuns selects the ids of each repo's last n passed pipeline runs (n is the
-// query's first argument).
-const keptPassedRuns = `SELECT id FROM (
-	SELECT id, ROW_NUMBER() OVER (PARTITION BY repo_id ORDER BY created_at DESC, id DESC) AS rn
-	FROM pipeline_runs WHERE state = '` + protocol.PipelinePassed + `') WHERE rn <= ?`
-
-// finalPipelineStates is the SQL list of the states a run ends in.
-var finalPipelineStates = sqlList([]string{protocol.PipelinePassed, protocol.PipelineFailed, protocol.PipelineCanceled,
-	protocol.PipelineError, protocol.PipelineSkipped})
-
-// compactPipeline drops the artifacts of runs that are not among their repo's last
-// p.ArtifactRuns passed runs (unless a live release references the digest:
-// p.KeepDigests), then ended runs that finished before cutoff, are not among those
-// passed runs and hold no artifact, with their steps. Queued and running runs are never
-// touched. Blobs are the hub's: it deletes the ones no artifact names any more.
-func (s *SQLiteStore) compactPipeline(ctx context.Context, cutoff time.Time, p store.RetentionPolicy, limit int) (store.CompactBatchResult, error) {
-	var res store.CompactBatchResult
-	keepRuns := max(p.ArtifactRuns, 0)
-	digests := p.KeepDigests
-	if digests == nil {
-		digests = []string{}
-	}
-	keepJSON, err := json.Marshal(digests)
-	if err != nil {
-		return res, err
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return res, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	r, err := tx.ExecContext(ctx, `
-		DELETE FROM artifacts WHERE id IN (
-			SELECT a.id FROM artifacts a
-			WHERE a.run_id NOT IN (`+keptPassedRuns+`)
-			  AND a.digest NOT IN (SELECT value FROM json_each(?))
-			LIMIT ?)
-	`, keepRuns, string(keepJSON), limit)
-	if err != nil {
-		return res, err
-	}
-	n, _ := r.RowsAffected()
-	res.Rows += n
-	if budget := int64(limit) - n; budget > 0 {
-		r, err := tx.ExecContext(ctx, `
-			DELETE FROM pipeline_runs WHERE id IN (
-				SELECT pr.id FROM pipeline_runs pr
-				WHERE pr.state IN `+finalPipelineStates+` AND pr.finished_at IS NOT NULL AND pr.finished_at < ?
-				  AND pr.id NOT IN (`+keptPassedRuns+`)
-				  AND NOT EXISTS (SELECT 1 FROM artifacts a WHERE a.run_id = pr.id)
-				ORDER BY pr.finished_at LIMIT ?)
-		`, formatTime(cutoff), keepRuns, budget)
-		if err != nil {
-			return res, err
-		}
-		m, _ := r.RowsAffected()
-		res.Rows += m
-		res.Items += int(m)
-		res.Done = m < budget
-	}
-	return res, tx.Commit()
-}
-
 // IncrementalVacuum frees up to pages free pages and returns the bytes it returned to
 // the file system and how many free pages remain.
 func (s *SQLiteStore) IncrementalVacuum(ctx context.Context, pages int) (int64, int64, error) {
@@ -427,25 +363,38 @@ var storageKindOf = map[string]string{
 	"usage_daily":           store.StorageUsage,
 	"machine_vitals":        store.StorageMachine,
 	"machine_vitals_rollup": store.StorageMachine,
-	"pipeline_runs":         store.StoragePipeline,
-	"pipeline_steps":        store.StoragePipeline,
-	"artifacts":             store.StoragePipeline,
 }
 
-// storageKinds lists the breakdown in display order with labels and the typical row
-// size the estimate falls back to (bytes, indexes included).
-var storageKinds = []struct {
+type storageKindRow struct {
 	kind, label string
 	rowBytes    int64
-}{
+}
+
+// storageKinds lists the base schema's breakdown in display order with labels and the
+// typical row size the estimate falls back to (bytes, indexes included).
+var storageKinds = []storageKindRow{
 	{store.StorageConversations, "Conversations", 900},
 	{store.StorageSessionDetail, "Session detail", chatEventRowBytes},
 	{store.StorageTaskEvents, "Task events", 250},
 	{store.StorageFleet, "Fleet timeline and audit log", 350},
 	{store.StorageUsage, "Usage", 90},
 	{store.StorageMachine, "Machine history", 120},
-	{store.StoragePipeline, "Pipeline runs", 600},
-	{store.StorageOther, "Other", 0},
+}
+
+// storageBreakdown is the breakdown's kinds in display order (the base schema's, then
+// the registered domain schemas', then Other) and the kind of each table.
+func storageBreakdown() ([]storageKindRow, map[string]string) {
+	kinds := slices.Clone(storageKinds)
+	tables := maps.Clone(storageKindOf)
+	for _, sc := range schemaFiles()[1:] {
+		for _, k := range sc.Storage {
+			kinds = append(kinds, storageKindRow{k.Kind, k.Label, k.RowBytes})
+			for _, t := range k.Tables {
+				tables[t] = k.Kind
+			}
+		}
+	}
+	return append(kinds, storageKindRow{store.StorageOther, "Other", 0}), tables
 }
 
 // StorageStats measures the files and the space each kind of history uses: exact page
@@ -485,6 +434,7 @@ func (s *SQLiteStore) StorageStats(ctx context.Context) (store.StorageStats, err
 		st.FileBytes = pageCount * st.PageSize
 	}
 	used := (pageCount - free) * st.PageSize
+	kinds, kindOf := storageBreakdown()
 
 	bytes := map[string]int64{}
 	rowsBy := map[string]int64{}
@@ -511,7 +461,7 @@ func (s *SQLiteStore) StorageStats(ctx context.Context) (store.StorageStats, err
 			if tbl == "" {
 				tbl = name
 			}
-			kind, ok := storageKindOf[tbl]
+			kind, ok := kindOf[tbl]
 			if !ok {
 				kind = store.StorageOther
 			}
@@ -528,7 +478,7 @@ func (s *SQLiteStore) StorageStats(ctx context.Context) (store.StorageStats, err
 		st.Method = "estimate"
 		clear(bytes)
 		clear(rowsBy)
-		for tbl, kind := range storageKindOf {
+		for tbl, kind := range kindOf {
 			var n int64
 			if err := s.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM `+tbl).Scan(&n); err != nil {
 				return st, err
@@ -536,7 +486,7 @@ func (s *SQLiteStore) StorageStats(ctx context.Context) (store.StorageStats, err
 			rowsBy[kind] += n
 		}
 		var known int64
-		for _, k := range storageKinds {
+		for _, k := range kinds {
 			bytes[k.kind] = rowsBy[k.kind] * k.rowBytes
 			known += bytes[k.kind]
 		}
@@ -549,7 +499,7 @@ func (s *SQLiteStore) StorageStats(ctx context.Context) (store.StorageStats, err
 	if err := s.splitChatEvents(ctx, bytes, rowsBy); err != nil {
 		return st, err
 	}
-	for _, k := range storageKinds {
+	for _, k := range kinds {
 		st.Breakdown = append(st.Breakdown, store.StorageKind{Kind: k.kind, Label: k.label, Bytes: bytes[k.kind], Rows: rowsBy[k.kind]})
 	}
 	return st, nil

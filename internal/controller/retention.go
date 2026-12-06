@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/blob"
+	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -82,18 +84,23 @@ func (r RetentionDays) policy() store.RetentionPolicy {
 		Detail: d(r.DetailDays), Fleet: d(r.FleetDays), FleetSummary: d(r.FleetSummaryDays),
 		UsageRaw: d(r.UsageDays), UsageDaily: d(r.UsageDailyDays),
 		MetricsMinute: d(r.MetricsDays), MetricsHourly: d(r.MetricsHourlyDays),
-		ArtifactRuns: r.ArtifactRuns, PipelineRuns: d(r.PipelineDays),
 	}
 }
 
 func defaultRetentionDays() RetentionDays {
-	p := store.DefaultRetention
+	p, pl := store.DefaultRetention, pipeline.DefaultRetention
 	return RetentionDays{
 		DetailDays: daysOf(p.Detail), FleetDays: daysOf(p.Fleet), FleetSummaryDays: daysOf(p.FleetSummary),
 		UsageDays: daysOf(p.UsageRaw), UsageDailyDays: daysOf(p.UsageDaily),
 		MetricsDays: daysOf(p.MetricsMinute), MetricsHourlyDays: daysOf(p.MetricsHourly),
-		ArtifactRuns: p.ArtifactRuns, PipelineDays: daysOf(p.PipelineRuns),
+		ArtifactRuns: pl.KeepPassed, PipelineDays: daysOf(pl.EndedFor),
 	}
+}
+
+// pipelineBounds are the pipeline domain's retention settings' bounds.
+var pipelineBounds = struct{ ArtifactRuns, PipelineDays store.RetentionBound }{
+	ArtifactRuns: store.RetentionBound{Min: pipeline.MinKeepPassed, Max: pipeline.MaxKeepPassed},
+	PipelineDays: store.RetentionBound{Min: pipeline.MinEndedForDays, Max: pipeline.MaxEndedForDays},
 }
 
 // fields pairs each period with its settings key and bounds.
@@ -115,8 +122,8 @@ func (r *RetentionDays) fields() []struct {
 		{settingRetentionUsageDaily, &r.UsageDailyDays, b.UsageDaily},
 		{settingRetentionMetrics, &r.MetricsDays, b.MetricsMinute},
 		{settingRetentionMetricsHour, &r.MetricsHourlyDays, b.MetricsHourly},
-		{settingRetentionArtifactRuns, &r.ArtifactRuns, b.ArtifactRuns},
-		{settingRetentionPipeline, &r.PipelineDays, b.PipelineRuns},
+		{settingRetentionArtifactRuns, &r.ArtifactRuns, pipelineBounds.ArtifactRuns},
+		{settingRetentionPipeline, &r.PipelineDays, pipelineBounds.PipelineDays},
 	}
 }
 
@@ -214,7 +221,7 @@ type retentionState struct {
 	running bool
 	run     *CompactionRun // current or last pass
 	stats   *store.StorageStats
-	blobs   *BlobStoreStats
+	blobs   *blob.Stats
 }
 
 // retentionLoop runs a bounded pass shortly after start and then every retentionEvery.
@@ -239,8 +246,8 @@ func (h *Hub) retentionLoop(ctx context.Context) {
 
 var errCompactionRunning = errors.New("a compaction pass is already running")
 
-// compactBlobs is the pass's last step before vacuum: deleting the blobs no artifact
-// (or BlobRefs provider) names any more (sweepBlobs).
+// compactBlobs is the pass's last step before vacuum: deleting the blobs nothing names
+// any more (blob.Service.Sweep).
 const compactBlobs = "blobs"
 
 // StartCompaction starts a full pass in the background (Compact now). It returns the
@@ -331,14 +338,8 @@ func (h *Hub) compactionPass(ctx context.Context, run *CompactionRun, full bool)
 	if err != nil {
 		return err
 	}
-	policy := retentionFromSettings(kv).policy()
-	// Blobs a live release pins (F3) keep their artifacts; without the full list nothing
-	// pipeline-related is deleted this pass.
-	keep, refsErr := h.blobRefDigests(ctx)
-	if refsErr != nil {
-		h.logger.Warn("blob references unavailable; keeping every artifact and blob this pass", "err", refsErr)
-	}
-	policy.KeepDigests = keep
+	days := retentionFromSettings(kv)
+	policy := days.policy()
 	h.prunePlacementLog(ctx) // fixed window, apart from the configurable steps below
 	batch := h.RetentionBatch
 	if batch <= 0 {
@@ -351,10 +352,16 @@ func (h *Hub) compactionPass(ctx context.Context, run *CompactionRun, full bool)
 	}
 	budget := retentionTickBatches
 	complete := true
-	for _, step := range store.CompactSteps {
-		if step == store.CompactPipeline && refsErr != nil {
-			continue
-		}
+	// The base schema's steps, then the factory domains' (compose.go).
+	steps := make([]retentionStep, 0, len(store.CompactSteps)+len(h.mods.retention))
+	for _, name := range store.CompactSteps {
+		steps = append(steps, retentionStep{name: name, batch: func(ctx context.Context, now time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
+			return h.store.CompactHistory(ctx, name, now, policy, limit)
+		}})
+	}
+	steps = append(steps, h.mods.retention...)
+	for _, st := range steps {
+		step := st.name
 		update(func() {
 			run.Step = step
 			run.Steps = append(run.Steps, CompactionStep{Step: step})
@@ -366,8 +373,14 @@ func (h *Hub) compactionPass(ctx context.Context, run *CompactionRun, full bool)
 			}
 			budget--
 			t0 := time.Now()
-			res, err := h.store.CompactHistory(ctx, step, h.retentionNow(), policy, batch)
+			res, err := st.batch(ctx, h.retentionNow(), days, batch)
 			took := time.Since(t0)
+			if errors.Is(err, errRetentionSkip) {
+				// What the step must keep is unknown: it deletes nothing this pass.
+				h.logger.Warn("retention step skipped this pass", "step", step, "err", err)
+				update(func() { run.Steps = run.Steps[:len(run.Steps)-1] })
+				break
+			}
 			if err != nil {
 				return fmt.Errorf("%s: %w", step, err)
 			}
@@ -388,20 +401,25 @@ func (h *Hub) compactionPass(ctx context.Context, run *CompactionRun, full bool)
 			}
 		}
 	}
-	if refsErr == nil && (full || complete) {
+	if blobs := h.mods.blobs; blobs != nil && (full || complete) {
 		update(func() {
 			run.Step = compactBlobs
 			run.Steps = append(run.Steps, CompactionStep{Step: compactBlobs})
 		})
-		n, freed, err := h.sweepBlobs(ctx, keep)
-		if err != nil {
+		n, freed, err := blobs.Sweep(ctx, h.retentionNow())
+		switch {
+		case errors.Is(err, blob.ErrReferrersUnavailable):
+			h.logger.Warn("blob references unavailable; keeping every blob this pass", "err", err)
+			update(func() { run.Steps = run.Steps[:len(run.Steps)-1] })
+		case err != nil:
 			return fmt.Errorf("%s: %w", compactBlobs, err)
+		default:
+			update(func() {
+				s := &run.Steps[len(run.Steps)-1]
+				s.Rows, s.Items, s.Done = n, int(n), true
+				run.FreedBlobBytes += freed
+			})
 		}
-		update(func() {
-			s := &run.Steps[len(run.Steps)-1]
-			s.Rows, s.Items, s.Done = n, int(n), true
-			run.FreedBlobBytes += freed
-		})
 	}
 	update(func() { run.Step = "vacuum" })
 	for i := 0; full || i < retentionTickVacuumSteps; i++ {
@@ -461,14 +479,17 @@ func (h *Hub) StorageStats(ctx context.Context, fresh bool) (store.StorageStats,
 }
 
 // BlobStats returns the (cached) blob store size.
-func (h *Hub) BlobStats(ctx context.Context, fresh bool) BlobStoreStats {
+func (h *Hub) BlobStats(ctx context.Context, fresh bool) blob.Stats {
 	h.retention.mu.Lock()
 	cached := h.retention.blobs
 	h.retention.mu.Unlock()
 	if !fresh && cached != nil && time.Since(cached.MeasuredAt) < storageStatsTTL {
 		return *cached
 	}
-	st := h.measureBlobs(ctx)
+	st := blob.Stats{MeasuredAt: time.Now().UTC()}
+	if h.mods.blobs != nil {
+		st = h.mods.blobs.Stats(ctx)
+	}
 	h.retention.mu.Lock()
 	h.retention.blobs = &st
 	h.retention.mu.Unlock()

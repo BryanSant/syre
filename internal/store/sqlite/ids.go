@@ -10,7 +10,9 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// idTables maps each entity kind to its table (id UUIDv7 primary key + unique sid).
+// idTables maps each entity kind of the base schema to its table (id UUIDv7 primary key
+// + unique sid). A factory domain's kinds (ids.PipelineRun) are minted and resolved by
+// the domain's own store.
 var idTables = map[ids.Kind]string{
 	ids.Task:              "tasks",
 	ids.Chat:              "chat_sessions",
@@ -29,7 +31,6 @@ var idTables = map[ids.Kind]string{
 	ids.MachineCredential: "machine_credentials",
 	ids.Directive:         "directives",
 	ids.Policy:            "policy_proposals",
-	ids.PipelineRun:       "pipeline_runs",
 }
 
 // NewSID mints a unique short ID of the given kind, checking candidates against its

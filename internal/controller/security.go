@@ -135,7 +135,10 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		case r.URL.Path == "/api/attachments":
 			limit = maxAttachmentBodyBytes
 		case isBlob:
-			limit = s.hub.blobMax()
+			limit = 0
+			if blobs := s.hub.mods.blobs; blobs != nil {
+				limit = blobs.MaxSize()
+			}
 			if limit <= 0 {
 				limit = math.MaxInt64
 			}

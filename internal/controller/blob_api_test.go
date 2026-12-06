@@ -44,7 +44,7 @@ func TestBlobAPI(t *testing.T) {
 	if r := put(cred, []byte("tampered"), string(dg)); r.StatusCode != http.StatusBadRequest {
 		t.Fatalf("mismatched put: %d", r.StatusCode)
 	}
-	if _, err := srv.hub.BlobStore().Stat(context.Background(), dg); err == nil {
+	if _, err := srv.hub.mods.blobs.Store().Stat(context.Background(), dg); err == nil {
 		t.Fatal("a mismatched upload was kept")
 	}
 	if r := put(cred, data, "sha256:nothex"); r.StatusCode != http.StatusBadRequest {

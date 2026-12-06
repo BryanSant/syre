@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/gitutil"
-	"github.com/BryanSant/syre/internal/pipeline"
+	"github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -287,10 +287,10 @@ func formatVerifyLine(issueCmd string, repos []store.Repo) string {
 	}
 	for _, r := range repos {
 		if strings.TrimSpace(r.Pipeline) == "" {
-			parts = append(parts, r.Name+": "+pipeline.Path)
+			parts = append(parts, r.Name+": "+spec.Path)
 			continue
 		}
-		p, err := pipeline.Parse([]byte(r.Pipeline))
+		p, err := spec.Parse([]byte(r.Pipeline))
 		if err != nil {
 			continue
 		}

@@ -18,8 +18,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/BryanSant/syre/internal/auth"
-	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/firewall"
 	"github.com/BryanSant/syre/internal/ids"
@@ -32,8 +34,6 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/transferkey"
 	"github.com/BryanSant/syre/internal/worker"
-	"github.com/coder/websocket"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Server wires together HTTP REST API, Browser WS, Worker WS, MCP HTTP, and Embedded PWA.
@@ -202,13 +202,9 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 			logger.Warn("signals.db unavailable; falling back to in-memory signal store", "path", sigPath, "err", err)
 		}
 	}
-	// The blob store (pipeline artifacts) lives in [blobs] dir, else next to the database.
-	if dir := blobsDir(cfg); dir != "" {
-		bs, err := blob.NewDisk(dir, cfg.Blobs.MaxBytes())
-		if err != nil {
-			return nil, fmt.Errorf("open the blob store: %w", err)
-		}
-		hub.SetBlobStore(bs, cfg.Blobs.MaxBytes())
+	// The factory domains: pipelines, blobs, the event bus (compose.go).
+	if err := s.compose(cfg); err != nil {
+		return nil, err
 	}
 	s.registerRoutes()
 	s.handler = s.guard(s.mux)
@@ -322,8 +318,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST /api/projects/{id}/repos", s.requireBrowserAuth(s.byRef(ids.Project, s.handleCreateProjectRepo)))
 	s.mux.Handle("PATCH /api/projects/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleUpdateProjectRepo)))
 	s.mux.Handle("DELETE /api/projects/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleDeleteProjectRepo)))
-	s.registerPipelineRoutes()
-	s.registerBlobRoutes()
+	s.mountModules()
 	s.mux.Handle("GET /api/issues", s.requireBrowserAuth(s.handleListIssues))
 	s.mux.Handle("POST /api/issues", s.requireBrowserAuth(s.handleCreateIssue))
 	s.mux.Handle("GET /api/issues/{id}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleGetIssue)))

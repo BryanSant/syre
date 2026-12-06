@@ -733,17 +733,22 @@ func (s *FleetService) Backlog(ctx context.Context, in BacklogInput) (BacklogRes
 }
 
 func (s *FleetService) resolveRepoInProject(ctx context.Context, projectID, ref string) (store.Repo, error) {
+	return resolveRepoIn(ctx, s.store, projectID, ref)
+}
+
+// resolveRepoIn finds a repo by id, sid, or name within projectID.
+func resolveRepoIn(ctx context.Context, st store.Store, projectID, ref string) (store.Repo, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return store.Repo{}, store.ErrNotFound
 	}
-	if id, err := s.store.ResolveID(ctx, ids.Repo, ref); err == nil {
-		return s.store.GetRepo(ctx, id)
+	if id, err := st.ResolveID(ctx, ids.Repo, ref); err == nil {
+		return st.GetRepo(ctx, id)
 	}
-	if r, err := s.store.GetRepo(ctx, ref); err == nil {
+	if r, err := st.GetRepo(ctx, ref); err == nil {
 		return r, nil
 	}
-	repos, err := s.store.ListRepos(ctx, projectID)
+	repos, err := st.ListRepos(ctx, projectID)
 	if err != nil {
 		return store.Repo{}, err
 	}

@@ -179,7 +179,7 @@ type Repo struct {
 	Name          string   `json:"name"`
 	RemoteURL     string   `json:"remote_url"`
 	DefaultBranch string   `json:"default_branch,omitempty"`
-	// Pipeline is the repo's hub-stored pipeline (TOML, internal/pipeline) for a repo
+	// Pipeline is the repo's hub-stored pipeline (TOML, internal/pipeline/spec) for a repo
 	// that cannot carry .syre/pipeline.toml (someone else's repo). "" = the repo's own
 	// file, if any.
 	Pipeline     string    `json:"pipeline,omitempty"`
@@ -630,8 +630,6 @@ type UsageSummary struct {
 type Store interface {
 	RetentionStore
 	SpoolStore
-	PipelineStore
-	ArtifactStore
 
 	// NewSID mints a unique short ID (sid) of the given kind (see internal/ids). Create*
 	// methods mint one themselves when the record's SID is empty; callers that need the sid

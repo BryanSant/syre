@@ -129,7 +129,7 @@ CREATE TABLE repos (
     name           TEXT NOT NULL,
     remote_url     TEXT NOT NULL,
     default_branch TEXT NOT NULL DEFAULT '',
-    -- The repo's pipeline (TOML, internal/pipeline) for a repo that cannot carry
+    -- The repo's pipeline (TOML, internal/pipeline/spec) for a repo that cannot carry
     -- .syre/pipeline.toml; '' = the repo's own file, if any (docs/design/factory.md).
     pipeline       TEXT NOT NULL DEFAULT '',
     -- Delivery overrides (SYR-H50YW): '' inherits project / global default.
@@ -971,75 +971,6 @@ CREATE TABLE review_seen_comments (
     seen_at    TEXT NOT NULL,
     PRIMARY KEY (task_id, comment_id)
 ) WITHOUT ROWID;
-
--- Pipeline runs at a commit (docs/design/factory.md, "Pipeline runs"): one run of a repo's
--- pipeline at one commit on one machine. state: queued | running | passed | failed |
--- canceled | error | skipped. requires_json is the union of the steps' requires
--- (store.IssueHints) the run is placed by; refusals counts machines that refused it for
--- them. digest_json is the run's protocol.RunDigest.
-CREATE TABLE pipeline_runs (
-    id           TEXT PRIMARY KEY,
-    sid          TEXT NOT NULL UNIQUE, -- pl…
-    project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    repo_id      TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
-    ref          TEXT NOT NULL DEFAULT '',
-    sha          TEXT NOT NULL DEFAULT '',
-    triggered_by TEXT NOT NULL,            -- merge | manual
-    task_id      TEXT NOT NULL DEFAULT '', -- the delivered task of a merge
-    worker_id    TEXT NOT NULL DEFAULT '',
-    state        TEXT NOT NULL,
-    error        TEXT NOT NULL DEFAULT '',
-    requires_json TEXT NOT NULL DEFAULT '{}',
-    refusals     INTEGER NOT NULL DEFAULT 0,
-    digest_json  TEXT NOT NULL DEFAULT '',
-    created_at   TEXT NOT NULL,
-    started_at   TEXT,
-    finished_at  TEXT,
-    updated_at   TEXT NOT NULL
-);
-CREATE INDEX idx_pipeline_runs_repo ON pipeline_runs(repo_id, created_at);
-CREATE INDEX idx_pipeline_runs_project ON pipeline_runs(project_id, created_at);
-CREATE INDEX idx_pipeline_runs_state ON pipeline_runs(state, created_at);
-
--- A run's steps in run order. state: pending | running | passed | failed | skipped.
--- output_tail is the end of the step's redacted output (at most 4 KiB).
-CREATE TABLE pipeline_steps (
-    run_id      TEXT NOT NULL REFERENCES pipeline_runs(id) ON DELETE CASCADE,
-    idx         INTEGER NOT NULL,
-    name        TEXT NOT NULL,
-    run         TEXT NOT NULL DEFAULT '',
-    release     INTEGER NOT NULL DEFAULT 0,
-    state       TEXT NOT NULL,
-    exit_code   INTEGER NOT NULL DEFAULT 0,
-    duration_ms INTEGER NOT NULL DEFAULT 0,
-    started_at  TEXT,
-    finished_at TEXT,
-    output_tail TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (run_id, idx)
-) WITHOUT ROWID;
-
--- Artifacts (docs/design/factory.md, "Blobs and artifacts"): the files a passed pipeline
--- run's steps declared, each a blob in the hub's blob store named by digest
--- ("sha256:<hex>"). name is the file's base name, unique within a run (a deploy file
--- names an artifact by it); path its repo path; step the step that declared it.
--- Recorded with the run's end; retention keeps each repo's last passed runs' artifacts
--- and those a live release references.
-CREATE TABLE artifacts (
-    id         TEXT PRIMARY KEY,
-    run_id     TEXT NOT NULL REFERENCES pipeline_runs(id) ON DELETE CASCADE,
-    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    repo_id    TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
-    sha        TEXT NOT NULL,
-    step       TEXT NOT NULL,
-    name       TEXT NOT NULL,
-    path       TEXT NOT NULL,
-    digest     TEXT NOT NULL,
-    size       INTEGER NOT NULL,
-    created_at TEXT NOT NULL,
-    UNIQUE (run_id, name)
-);
-CREATE INDEX idx_artifacts_repo_sha ON artifacts(repo_id, sha, name);
-CREATE INDEX idx_artifacts_digest ON artifacts(digest);
 
 -- The Default project (ids.DefaultProjectID, sid ids.DefaultProjectSID) is seeded by
 -- EnsureDefaultProject.

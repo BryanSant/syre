@@ -1,405 +1,194 @@
-// Package pipeline reads a repo's pipeline: the ordered steps that verify a change and
-// build its artifacts (docs/design/factory.md, "The pipeline file"). A repo carries it as
-// .syre/pipeline.toml; a repo that cannot carry the file has the same TOML stored in the
-// hub. Both go through Parse.
+// Package pipeline is the pipeline domain (docs/design/factory.md, "Pipeline runs";
+// docs/design/modules.md): runs of a repo's pipeline at a commit, their steps and the
+// artifacts a passed run produced. The pipeline file itself is internal/pipeline/spec.
 //
-//	[[step]]
-//	name = "test"
-//	run = "go test ./..."
+//   - A merge into a repo's default branch (events.MergeLanded) queues a run at the
+//     merged commit; a person can ask for one at any ref or commit (REST). A branch
+//     under syre/ never triggers a run.
+//   - The hub's scheduler places queued runs (Service.Schedule) as automatic work of
+//     class pipeline through the fleet.Dispatcher: the placement gate (holds, machine
+//     policy, caps, admission), the pipeline's requires, the project's container, near
+//     a checkout of the repo. The machine gets pipeline.run.
+//   - syred reports each step (pipeline.step) and the outcome (pipeline.result); both
+//     are spooled. A machine that does not meet the requires it read from the commit
+//     refuses the run, and the run is placed again by them.
+//   - A passed run's artifacts are already in the blob store when its result arrives
+//     (syred uploads them first, internal/blob); they are recorded in the same
+//     transaction that ends the run, with the RunFinished event.
 //
-//	[[step]]
-//	name = "build"
-//	run = "make dist"
-//	needs = ["test"]
-//	release = true                       # runs on a commit, not at the issue gate
-//	requires = { os = "linux", arch = "amd64" }
-//	artifacts = ["dist/api-linux-amd64"]
-//
-//	[[image]]
-//	name = "api"
-//	containerfile = "Containerfile"
-//
-// Steps without release = true are the issue gate: syred runs them in the agent's
-// worktree when a turn ends. A pipeline run at a commit runs every step.
+// The package knows nothing of the hub's links, store or controller: it reaches the
+// legacy core through Repos, machines through fleet.Dispatcher, blobs through Blobs,
+// browsers through Updates, and other domains through events.
 package pipeline
 
 import (
-	"bytes"
-	"cmp"
 	"errors"
-	"fmt"
-	"path"
-	"regexp"
-	"slices"
-	"strings"
+	"time"
 
-	"github.com/pelletier/go-toml/v2"
-
-	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// Dir is the repo directory that holds Syre's spec files. A run whose diff touches it
-// cannot weaken its own gate: the gate reads the pipeline from the run's base commit.
-const Dir = ".syre"
+// Errors of the Service. Wrapped errors say what was wrong.
+var (
+	ErrNotFound = errors.New("not found")
+	ErrInvalid  = errors.New("invalid pipeline run request")
+)
 
-// Path is where a repo carries its pipeline, relative to the repo root.
-const Path = Dir + "/pipeline.toml"
+// Run triggers.
+const (
+	// TriggerMerge: a delivery merged into the repo's default branch (a direct merge, or
+	// a PR/MR Syre merged or saw merged).
+	TriggerMerge = "merge"
+	// TriggerManual: a person (REST) asked for a run at a ref or commit.
+	TriggerManual = "manual"
+)
 
-// MaxSize bounds a pipeline's TOML text (the file or the hub-stored copy).
-const MaxSize = 64 << 10
-
-// Pipeline is a parsed, valid pipeline.
-type Pipeline struct {
-	// Steps are every step in run order: each step after the steps it needs, otherwise
-	// in file order.
-	Steps []Step
-	// Images are the container images the pipeline builds (F6), in file order.
-	Images []Image
+// Run is one run of a repo's pipeline at a commit, on one machine. States are the
+// protocol.Pipeline* constants (queued, running, passed, failed, canceled, error,
+// skipped); step states the protocol.Step* constants.
+type Run struct {
+	ID        string `json:"id"`
+	SID       string `json:"sid"`
+	ProjectID string `json:"project_id"`
+	RepoID    string `json:"repo_id"`
+	// Ref is the branch the commit is on; SHA the commit ("" until the machine resolved
+	// the ref, for a run asked for by ref).
+	Ref string `json:"ref,omitempty"`
+	SHA string `json:"sha,omitempty"`
+	// Trigger is what queued it (Trigger*); TaskID the delivered task of a merge.
+	Trigger string `json:"trigger"`
+	TaskID  string `json:"task_id,omitempty"`
+	// Key makes queuing idempotent: a second request with the same key returns the run
+	// the first made ("merge:<event id>" for a merge).
+	Key string `json:"-"`
+	// WorkerID is the machine it was placed on ("" while queued).
+	WorkerID string `json:"worker_id,omitempty"`
+	State    string `json:"state"`
+	// Error says why a run ended in error or was skipped, or why a machine refused it.
+	Error string `json:"error,omitempty"`
+	// Requires is what the machine must have: the union of the pipeline's steps'
+	// requires (from the hub-stored pipeline, or as a machine last read the repo's file).
+	Requires fleet.Requires `json:"requires"`
+	// Refusals counts machines that refused the run for its requires; past a few the run
+	// ends in error instead of being placed again.
+	Refusals int `json:"refusals,omitzero"`
+	// DigestJSON is the run's protocol.RunDigest (for a failed run, the failing step's).
+	DigestJSON string     `json:"digest_json,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	StartedAt  *time.Time `json:"started_at,omitzero"`
+	FinishedAt *time.Time `json:"finished_at,omitzero"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	// Steps are filled by Store.GetRun only, in run order.
+	Steps []Step `json:"steps,omitempty"`
 }
 
-// Step is one shell command of a pipeline.
+// Step is one step of a run.
 type Step struct {
-	Name string `toml:"name"`
-	// Run is the shell command (sh -c on Unix; Git Bash, else PowerShell, on Windows).
-	Run string `toml:"run"`
-	// Needs names steps that must pass first.
-	Needs []string `toml:"needs"`
-	// Release marks a step that runs on a pipeline run at a commit only, never at the
-	// issue gate.
-	Release bool `toml:"release"`
-	// Requires is what the machine running the step must have, in the vocabulary of
-	// issue hints (os, arch, gpu, min_ram_gb, tools, machine).
-	Requires store.IssueHints `toml:"requires"`
-	// Artifacts are the files the step produces: repo-relative paths or glob patterns
-	// (path.Match syntax per path segment: *, ?, [a-z]). After a passing pipeline run at a
-	// commit each matched file is uploaded to the hub's blob store as an artifact named by
-	// its file name (ArtifactName); a path that matches no file fails the step.
-	Artifacts []string `toml:"artifacts"`
+	RunID   string `json:"run_id"`
+	Index   int    `json:"index"`
+	Name    string `json:"name"`
+	Run     string `json:"run,omitempty"`
+	Release bool   `json:"release,omitzero"`
+	State   string `json:"state"`
+	// Exit is the command's exit code (-1: it could not start or timed out).
+	Exit       int        `json:"exit,omitzero"`
+	DurationMS int64      `json:"duration_ms,omitzero"`
+	StartedAt  *time.Time `json:"started_at,omitzero"`
+	FinishedAt *time.Time `json:"finished_at,omitzero"`
+	// OutputTail is the end of the step's redacted output (protocol.PipelineTailMax).
+	OutputTail string `json:"output_tail,omitempty"`
 }
 
-// Image is a container image the pipeline builds (F6).
-type Image struct {
-	Name string `toml:"name"`
-	// Containerfile is the repo-relative path of its Containerfile (Dockerfile).
-	Containerfile string `toml:"containerfile"`
+// RunFilter selects runs, newest first.
+type RunFilter struct {
+	ProjectID string
+	RepoID    string
+	WorkerID  string
+	Ref       string
+	// States limits the runs to these states (none: any).
+	States []string
+	Limit  int
 }
 
-// GateSteps returns the steps that verify a change at the issue gate (those without
-// release = true), in run order.
-func (p Pipeline) GateSteps() []Step {
-	var out []Step
-	for _, s := range p.Steps {
-		if !s.Release {
-			out = append(out, s)
-		}
-	}
-	return out
+// Artifact is one file a passed run produced, stored as a blob in the hub's blob store
+// (internal/blob) and named by its file name, unique within a run. F3's deploy file
+// names one (artifact = "api-linux-amd64") and finds it with Service.FindArtifact.
+type Artifact struct {
+	ID        string `json:"id"`
+	RunID     string `json:"run_id"`
+	ProjectID string `json:"project_id"`
+	RepoID    string `json:"repo_id"`
+	// SHA is the commit the run built.
+	SHA string `json:"sha"`
+	// Step is the step that declared it; Name its file name; Path its repo path.
+	Step string `json:"step"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+	// Digest names its blob ("sha256:…"); Size is in bytes.
+	Digest    string    `json:"digest"`
+	Size      int64     `json:"size"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
-// Requires is what a machine must have to run the whole pipeline: the union of its
-// steps' requires. A pipeline run at a commit runs every step on one machine, so os,
-// arch and machine are the one value the steps that name them agree on (Parse refuses
-// steps that disagree), gpu is needed when any step needs it, min_ram_gb is the largest
-// and tools are every tool any step names, in first-seen order.
-func (p Pipeline) Requires() store.IssueHints {
-	var u store.IssueHints
-	for _, s := range p.Steps {
-		r := s.Requires
-		u.OS = cmp.Or(u.OS, strings.TrimSpace(r.OS))
-		u.Arch = cmp.Or(u.Arch, strings.TrimSpace(r.Arch))
-		u.Machine = cmp.Or(u.Machine, strings.TrimSpace(r.Machine))
-		u.GPU = u.GPU || r.GPU
-		u.MinRAMGB = max(u.MinRAMGB, r.MinRAMGB)
-		for _, t := range r.Tools {
-			if t = strings.TrimSpace(t); t != "" && !slices.Contains(u.Tools, t) {
-				u.Tools = append(u.Tools, t)
-			}
-		}
-	}
-	return u
+// ArtifactFile is an artifact as a run's end names it (before it is recorded).
+type ArtifactFile struct {
+	Step   string `json:"step"`
+	Name   string `json:"name"`
+	Path   string `json:"path"`
+	Digest string `json:"digest"`
+	Size   int64  `json:"size"`
 }
 
-// Step returns the step called name.
-func (p Pipeline) Step(name string) (Step, bool) {
-	for _, s := range p.Steps {
-		if s.Name == name {
-			return s, true
-		}
-	}
-	return Step{}, false
+// ArtifactFilter selects artifacts (empty fields match any).
+type ArtifactFilter struct {
+	RunID  string
+	RepoID string
+	SHA    string
+	Name   string
+	Digest string
+	Limit  int
 }
 
-type file struct {
-	Steps  []Step  `toml:"step"`
-	Images []Image `toml:"image"`
+// RunEnd is how a run ended: its final state, the commit, why (error), its digest
+// (protocol.RunDigest JSON) and, for a passed run, its artifacts.
+type RunEnd struct {
+	ID         string
+	State      string
+	SHA        string
+	Error      string
+	DigestJSON string
+	At         time.Time
+	Artifacts  []ArtifactFile
 }
 
-// Parse decodes and validates a pipeline. Unknown keys are refused, so a misspelt key
-// cannot silently drop a check. The error lists every problem found.
-func Parse(data []byte) (Pipeline, error) {
-	if len(data) > MaxSize {
-		return Pipeline{}, fmt.Errorf("the pipeline is %d bytes; at most %d", len(data), MaxSize)
-	}
-	var f file
-	dec := toml.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&f); err != nil {
-		return Pipeline{}, decodeError(err)
-	}
-	return build(f)
+// RunFinished is published once when a run ends, in the transaction that ends it. A
+// passed run's artifacts are recorded by then. F3 builds a release from it when every
+// bound repo's latest default-branch run passed.
+type RunFinished struct {
+	RunID     string `json:"run_id"`
+	RunSID    string `json:"run_sid"`
+	ProjectID string `json:"project_id"`
+	RepoID    string `json:"repo_id"`
+	// Repo is the repo's name when the run ended.
+	Repo string `json:"repo"`
+	Ref  string `json:"ref,omitempty"`
+	SHA  string `json:"sha,omitempty"`
+	// DefaultBranch: Ref is the repo's default branch.
+	DefaultBranch bool   `json:"default_branch,omitzero"`
+	Trigger       string `json:"trigger"`
+	TaskID        string `json:"task_id,omitempty"`
+	MachineID     string `json:"machine_id,omitempty"`
+	// State is the final state (protocol.Pipeline*); FailedStep names the failing step of
+	// a failed run.
+	State      string         `json:"state"`
+	Error      string         `json:"error,omitempty"`
+	FailedStep string         `json:"failed_step,omitempty"`
+	Artifacts  []ArtifactFile `json:"artifacts,omitempty"`
+	FinishedAt time.Time      `json:"finished_at"`
 }
 
-func decodeError(err error) error {
-	var strict *toml.StrictMissingError
-	if errors.As(err, &strict) {
-		var errs []error
-		for _, e := range strict.Errors {
-			row, _ := e.Position()
-			errs = append(errs, fmt.Errorf("line %d: unknown key %s", row, strings.Join(e.Key(), ".")))
-		}
-		return errors.Join(errs...)
-	}
-	var de *toml.DecodeError
-	if errors.As(err, &de) {
-		row, col := de.Position()
-		return fmt.Errorf("line %d, column %d: %s", row, col, strings.TrimPrefix(de.Error(), "toml: "))
-	}
-	return err
-}
+func (RunFinished) EventType() string { return "pipeline.run_finished" }
 
-var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-
-const nameRule = "letters, digits, '.', '_' and '-', starting with a letter or digit, at most 64 characters"
-
-func build(f file) (Pipeline, error) {
-	var errs []error
-	bad := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
-
-	if len(f.Steps) == 0 && len(f.Images) == 0 {
-		bad("the pipeline has no [[step]]")
-	}
-	index := make(map[string]int, len(f.Steps))
-	artifactNames := map[string]string{} // name -> the path that names it
-	for i := range f.Steps {
-		s := &f.Steps[i]
-		s.Name = strings.TrimSpace(s.Name)
-		s.Run = strings.TrimSpace(s.Run)
-		label := fmt.Sprintf("step %d", i+1)
-		if s.Name != "" {
-			label = fmt.Sprintf("step %q", s.Name)
-		}
-		switch {
-		case s.Name == "":
-			bad("%s has no name", label)
-		case !nameRe.MatchString(s.Name):
-			bad("%s: a name uses %s", label, nameRule)
-		default:
-			if _, dup := index[s.Name]; dup {
-				bad("two steps are named %q", s.Name)
-			} else {
-				index[s.Name] = i
-			}
-		}
-		if s.Run == "" {
-			bad("%s has an empty run", label)
-		}
-		r := s.Requires
-		if r.Agent != "" || r.Model != "" || r.Effort != "" {
-			bad("%s: requires names a machine (os, arch, gpu, min_ram_gb, tools, machine), not an agent, model or effort", label)
-		}
-		if r.MinRAMGB < 0 {
-			bad("%s: requires.min_ram_gb is negative", label)
-		}
-		for _, a := range s.Artifacts {
-			if msg := repoPathProblem(a); msg != "" {
-				bad("%s: artifact %q %s", label, a, msg)
-				continue
-			}
-			if _, err := path.Match(slashPath(a), ""); err != nil {
-				bad("%s: artifact %q is not a valid glob pattern", label, a)
-				continue
-			}
-			if IsArtifactGlob(a) {
-				continue
-			}
-			name := ArtifactName(a)
-			if prev, dup := artifactNames[name]; dup {
-				bad("%s: artifacts %q and %q are both named %q; an artifact is named by its file name, which is unique in a pipeline", label, prev, a, name)
-				continue
-			}
-			artifactNames[name] = a
-		}
-	}
-	for i := range f.Steps {
-		s := f.Steps[i]
-		seen := map[string]bool{}
-		for _, n := range s.Needs {
-			j, ok := index[n]
-			switch {
-			case n == s.Name:
-				bad("step %q needs itself", s.Name)
-			case seen[n]:
-				bad("step %q needs %q twice", s.Name, n)
-			case !ok:
-				bad("step %q needs unknown step %q", s.Name, n)
-			case !s.Release && f.Steps[j].Release:
-				bad("step %q is a gate step but needs release step %q; a gate step can only need gate steps", s.Name, n)
-			}
-			seen[n] = true
-		}
-	}
-	// One machine runs a whole pipeline run, so steps that name an os, arch or machine
-	// must name the same one.
-	for _, key := range []struct {
-		name string
-		get  func(store.IssueHints) string
-	}{
-		{"os", func(h store.IssueHints) string { return h.OS }},
-		{"arch", func(h store.IssueHints) string { return h.Arch }},
-		{"machine", func(h store.IssueHints) string { return h.Machine }},
-	} {
-		first, firstStep := "", ""
-		for _, s := range f.Steps {
-			v := strings.TrimSpace(key.get(s.Requires))
-			switch {
-			case v == "":
-			case first == "":
-				first, firstStep = v, s.Name
-			case !strings.EqualFold(v, first):
-				bad("steps %q and %q require different %s (%s, %s); one machine runs a whole pipeline run", firstStep, s.Name, key.name, first, v)
-			}
-		}
-	}
-	imgSeen := map[string]bool{}
-	for i := range f.Images {
-		im := &f.Images[i]
-		im.Name = strings.TrimSpace(im.Name)
-		im.Containerfile = strings.TrimSpace(im.Containerfile)
-		label := fmt.Sprintf("image %d", i+1)
-		if im.Name != "" {
-			label = fmt.Sprintf("image %q", im.Name)
-		}
-		switch {
-		case im.Name == "":
-			bad("%s has no name", label)
-		case !nameRe.MatchString(im.Name):
-			bad("%s: a name uses %s", label, nameRule)
-		case imgSeen[im.Name]:
-			bad("two images are named %q", im.Name)
-		}
-		imgSeen[im.Name] = true
-		if im.Containerfile == "" {
-			bad("%s has no containerfile", label)
-		} else if msg := repoPathProblem(im.Containerfile); msg != "" {
-			bad("%s: containerfile %q %s", label, im.Containerfile, msg)
-		}
-	}
-	if len(errs) > 0 {
-		return Pipeline{}, errors.Join(errs...)
-	}
-	steps, err := order(f.Steps)
-	if err != nil {
-		return Pipeline{}, err
-	}
-	return Pipeline{Steps: steps, Images: f.Images}, nil
-}
-
-// IsArtifactGlob reports whether an artifact path is a glob pattern.
-func IsArtifactGlob(p string) bool { return strings.ContainsAny(p, "*?[") }
-
-// ArtifactName is the name of the artifact at repo path p: its file name. A deploy file
-// refers to an artifact by it (artifact = "api-linux-amd64" for dist/api-linux-amd64).
-func ArtifactName(p string) string { return path.Base(path.Clean(slashPath(p))) }
-
-// ArtifactPath is p as a clean, slash-separated repo path.
-func ArtifactPath(p string) string { return path.Clean(slashPath(p)) }
-
-func slashPath(p string) string { return strings.ReplaceAll(strings.TrimSpace(p), `\`, "/") }
-
-// repoPathProblem says why p is not a path inside the repo ("" when it is).
-func repoPathProblem(p string) string {
-	p = strings.TrimSpace(p)
-	if p == "" {
-		return "is empty"
-	}
-	s := strings.ReplaceAll(p, `\`, "/")
-	if strings.HasPrefix(s, "/") || (len(s) >= 2 && s[1] == ':') {
-		return "is absolute; use a path relative to the repo root"
-	}
-	c := path.Clean(s)
-	if c == ".." || strings.HasPrefix(c, "../") {
-		return "leaves the repo"
-	}
-	if c == "." {
-		return "names the repo root, not a file in it"
-	}
-	return ""
-}
-
-// order sorts steps so each comes after the steps it needs, keeping file order among
-// steps that are free to run (Kahn's algorithm, always taking the earliest ready step).
-func order(steps []Step) ([]Step, error) {
-	placed := make(map[string]bool, len(steps))
-	out := make([]Step, 0, len(steps))
-	for len(out) < len(steps) {
-		progressed := false
-		for _, s := range steps {
-			if placed[s.Name] {
-				continue
-			}
-			ready := true
-			for _, n := range s.Needs {
-				if !placed[n] {
-					ready = false
-					break
-				}
-			}
-			if ready {
-				placed[s.Name] = true
-				out = append(out, s)
-				progressed = true
-				break
-			}
-		}
-		if !progressed {
-			return nil, fmt.Errorf("steps %s need each other in a cycle", cycle(steps, placed))
-		}
-	}
-	return out, nil
-}
-
-// cycle names one cycle among the steps not yet placed, as "a -> b -> a".
-func cycle(steps []Step, placed map[string]bool) string {
-	needs := make(map[string][]string, len(steps))
-	var start string
-	for _, s := range steps {
-		if placed[s.Name] {
-			continue
-		}
-		if start == "" {
-			start = s.Name
-		}
-		needs[s.Name] = s.Needs
-	}
-	// Every unplaced step needs at least one unplaced step, so walking unplaced needs
-	// from any of them must revisit a step.
-	var walk []string
-	at := map[string]int{}
-	cur := start
-	for {
-		if i, ok := at[cur]; ok {
-			loop := append(slices.Clone(walk[i:]), cur)
-			return strings.Join(loop, " -> ")
-		}
-		at[cur] = len(walk)
-		walk = append(walk, cur)
-		next := ""
-		for _, n := range needs[cur] {
-			if !placed[n] {
-				next = n
-				break
-			}
-		}
-		cur = next
-	}
-}
+// Passed reports whether the run passed.
+func (e RunFinished) Passed() bool { return e.State == protocol.PipelinePassed }

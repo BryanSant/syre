@@ -102,11 +102,9 @@ func (h *Hub) startSpool(ctx, connCtx context.Context, wc *workerConn, hello pro
 			wc.activeChats[c.ChatID] = true
 		}
 	}
-	wc.activePipelines = map[string]bool{}
-	for _, id := range hello.ActivePipelineRuns {
-		wc.activePipelines[id] = true
-	}
 	wc.mu.Unlock()
+	// What the domains' work this machine still runs (before its replay is applied).
+	h.dispatch.linked(ctx, wc, hello.Active)
 	if hello.Spool == nil || h.store == nil {
 		wc.replayDone.Store(true)
 		close(wc.replayDoneCh)
@@ -165,7 +163,7 @@ func (h *Hub) handleWorkerEnvelope(ctx context.Context, wc *workerConn, env prot
 	ws.applied = env.Seq
 	if written {
 		ws.persisted = max(ws.persisted, env.Seq)
-	} else if spoolPersistNow(env.Type) {
+	} else if spoolPersistNow(env.Type) || h.dispatch.handles(env.Type) {
 		// Statuses and session reports change state that a replay must not roll back.
 		if err := h.store.AdvanceSpoolApplied(context.WithoutCancel(ctx), wc.id, env.Seq); err == nil {
 			ws.persisted = max(ws.persisted, env.Seq)
@@ -177,8 +175,7 @@ func (h *Hub) handleWorkerEnvelope(ctx context.Context, wc *workerConn, env prot
 // once (rather than with the next acknowledgement).
 func spoolPersistNow(msgType string) bool {
 	switch msgType {
-	case protocol.MsgTaskStatus, protocol.MsgExternalSession, protocol.MsgOperatorCommand, protocol.MsgWorkerUpdateStatus,
-		protocol.MsgPipelineStep, protocol.MsgPipelineResult:
+	case protocol.MsgTaskStatus, protocol.MsgExternalSession, protocol.MsgOperatorCommand, protocol.MsgWorkerUpdateStatus:
 		return true
 	}
 	return false
@@ -216,7 +213,7 @@ func (h *Hub) finishReplay(ctx context.Context, wc *workerConn, dups uint64) {
 	close(wc.replayDoneCh)
 	h.logger.Info("machine finished replaying what it spooled", "worker_id", wc.id, "skipped_duplicates", dups)
 	h.failInterruptedChats(context.WithoutCancel(ctx), wc)
-	h.failLostPipelineRuns(context.WithoutCancel(ctx), wc)
+	h.dispatch.current(context.WithoutCancel(ctx), wc)
 	h.updates.onWorkerCurrent(context.WithoutCancel(ctx), wc)
 	h.ackSpool(ctx, wc)
 	h.broadcastWorker(ctx, wc.id)
