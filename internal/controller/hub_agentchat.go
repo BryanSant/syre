@@ -210,6 +210,9 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 	if ok && out.Kind == protocol.EventTurnEnd && cs.QuestionID == "" {
 		h.detectAndCreateProseQuestion(ctx, cs, out)
 	}
+	if ok {
+		h.stallOnChatEvent(cs, out)
+	}
 	if ok && o.fromWorker != nil {
 		// The agent reported something: the user's open session on an issue records it.
 		h.noteDirectChatActivity(ctx, cs, out.At, out.Kind == protocol.EventTurnEnd || out.Kind == protocol.EventError)
@@ -250,6 +253,12 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		if ev.StopReason != "cancelled" && ev.StopReason != "error" && cs.Status == protocol.ChatStatusAwaitingDecision {
 			return
 		}
+		if ev.StopReason == "cancelled" && h.stallInterrupted(cs.ID, ev.TurnID) {
+			return // Syre interrupted the turn (stall handling): the task goes on with its note
+		}
+		if ev.StopReason != "cancelled" && ev.StopReason != "error" && h.stallHoldsRun(cs.ID) {
+			return // a declared wait_for: Syre wakes the session, the task stays open
+		}
 		status := protocol.TaskStatusCompleted
 		// Agents report the turn's text in message events; turn_end rarely carries it.
 		summary := strings.TrimSpace(ev.Text)
@@ -270,9 +279,6 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		}
 	case protocol.EventError:
 		if protocol.IsTerminalTaskStatus(t.Status) {
-			return
-		}
-		if ev.Error != nil && ev.Error.Kind == protocol.ErrKindTimeout {
 			return
 		}
 		msg := "chat turn failed"
@@ -376,11 +382,9 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 			rt.turnID = ""
 		}
 	case protocol.EventError:
-		if ev.Error == nil || ev.Error.Kind != protocol.ErrKindTimeout {
-			rt.turnActive = false
-			if rt.turnID == ev.TurnID || ev.TurnID == "" {
-				rt.turnID = ""
-			}
+		rt.turnActive = false
+		if rt.turnID == ev.TurnID || ev.TurnID == "" {
+			rt.turnID = ""
 		}
 	}
 
@@ -488,7 +492,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 		// The turn that carried a veto ended normally: the agent acknowledged it.
 		h.ackVetoes(ctx, chatID, ev.TurnID)
 	}
-	if ev.Kind == protocol.EventTurnEnd || (ev.Kind == protocol.EventError && (ev.Error == nil || ev.Error.Kind != protocol.ErrKindTimeout)) {
+	if ev.Kind == protocol.EventTurnEnd || ev.Kind == protocol.EventError {
 		h.takeFollowUpsLocked(rt, chatID)
 	}
 	if keepAsking != nil {
@@ -546,11 +550,7 @@ func applyEventToSession(cs *store.ChatSession, ev protocol.AgentChatEvent) {
 			cs.CacheCreateTokens += ev.Usage.CacheCreateTokens
 		}
 	case protocol.EventError:
-		// The worker's watchdog reports a quiet turn as ErrKindTimeout but keeps it
-		// running (the user may wait or stop): that is not a failure.
-		if ev.Error == nil || ev.Error.Kind != protocol.ErrKindTimeout {
-			cs.Status = protocol.ChatStatusFailed
-		}
+		cs.Status = protocol.ChatStatusFailed
 		if ev.Error != nil {
 			if b, err := json.Marshal(ev.Error, protocol.JSONOptions); err == nil {
 				cs.LastErrorJSON = string(b)
@@ -578,6 +578,12 @@ func (h *Hub) onAgentChatEvent(ctx context.Context, wc *workerConn, env protocol
 	cs, err := h.store.GetChatSession(ctx, ev.ChatID)
 	if err != nil || cs.Backend != store.ChatBackendAgent || cs.WorkerID != wc.id {
 		h.logger.Debug("dropping agent.chat.event for a chat this worker does not host", "chat_id", ev.ChatID, "worker_id", wc.id)
+		return
+	}
+	if ev.Kind == protocol.EventSteerHeard {
+		// A note Syre delivered into the running turn reached the agent: stall handling
+		// only, never part of the transcript.
+		h.stallOnChatEvent(cs, ev)
 		return
 	}
 	if el := ev.Elicitation; el != nil && el.ToolCall != nil {

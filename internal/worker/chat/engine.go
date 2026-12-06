@@ -5,7 +5,6 @@ package chat
 
 import (
 	"context"
-	"strings"
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/drivers"
@@ -88,20 +87,12 @@ type Session interface {
 	Close() error
 }
 
-// syreToolRunning reports whether one of Syre's own MCP tools (ask_user,
-// request_user_action) is still running in a turn: it waits for the user, which is not
-// a stalled turn, so the watchdog stays quiet.
-func syreToolRunning(tools map[string]*protocol.AgentToolCall) bool {
-	for _, tc := range tools {
-		if tc == nil || (tc.Status != "pending" && tc.Status != "running" && tc.Status != "") {
-			continue
-		}
-		name := strings.ToLower(tc.Name + " " + tc.Title)
-		if strings.Contains(name, "syre") && (strings.Contains(name, "ask_user") || strings.Contains(name, "request_user_action")) {
-			return true
-		}
-	}
-	return false
+// Steerer is implemented by sessions that take a message while a turn runs, without
+// interrupting it (protocol.EngineCanSteer): the agent sees it at its next model request,
+// and the session emits EventSteerHeard (MessageID = p.SteerID) then. Steer returns an
+// error when no turn runs or the agent refused it.
+type Steerer interface {
+	Steer(ctx context.Context, p protocol.AgentChatPrompt) error
 }
 
 // UsageRefresher is implemented by engines that can read an account's subscription

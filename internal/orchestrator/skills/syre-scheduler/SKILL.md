@@ -61,7 +61,8 @@ The category is on the attempt (`kind=attempts`) and in the pulse.
 |---|---|---|
 | `oom` | the work ran out of memory | a machine with more RAM: migrate, or let the retry pick a larger class |
 | `disk_full` | the disk filled | a machine with free disk: migrate |
-| `timeout` | no progress within the watchdog | a faster machine if the profile shows it is slow there; otherwise read stderr, it may be stuck |
+| `timeout` | a command or request timed out | a faster machine if the profile shows it is slow there; otherwise read stderr |
+| `stalled` | Syre ended the attempt: no progress through its notes and your wake | the retry's packet says what stalled it; if it stalls again, re-plan or `ask_user` |
 | `missing_tool` | a command is not on that machine | migrate to a machine whose facts list the tool; if none has it, `ask_user` |
 | `memory_pressure_shed`, `host_memory_full` | the machine's guardrails shed the session to protect the host | nothing: Syre requeues it without spending a retry |
 | `lost` | the machine went away mid-run | issues are requeued; an ad-hoc task stranded on it: `manage_work action=requeue` |
@@ -70,6 +71,18 @@ The category is on the attempt (`kind=attempts`) and in the pulse.
 | `conflict` | git conflict while stacking blocker branches | the user or a coding agent resolves it; not a machine problem |
 | `verify`, `agent_error`, `exit`, `protocol`, `other` | the work itself failed | read `kind=digest` and `kind=stderr`; steer with `reply` or re-plan. A new machine won't help |
 | `canceled` | someone stopped it | check `kind=events`; don't restart without asking |
+
+## 4a. A stalled session (`stalled_session` pulse)
+
+Syre woke you once: an automatic session showed no progress after three notes, or a deadline
+it declared passed. The pulse carries the facts (quiet for, last progress, what it waits on
+and whether that command is inert or polling, notes sent, tokens, diff). In 30 minutes Syre
+ends the attempt as `stalled` unless something moves. Pick one:
+
+- It waits on something real and slow (CI, a deploy, another issue): `control scope=session
+  action=allow_wait minutes=N reason=…` (issue scope works too). No notes until then.
+- It is stuck on a wrong assumption: `reply` with the fact it is missing.
+- It is hopeless: `control action=stop`. Doing nothing lets Syre end it and retry once.
 
 ## 5. Migrate or requeue
 

@@ -402,6 +402,23 @@ func (p *Publisher) Snapshot() []protocol.SessionActivity {
 	return out
 }
 
+// Jobs returns session key's latest job list (published or held back): the jobs it
+// reported merged with its shells (stall handling reads their states).
+func (p *Publisher) Jobs(key string) []protocol.BackgroundJob {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e := p.entries[key]
+	switch {
+	case e == nil:
+		return nil
+	case e.pending != nil:
+		return append([]protocol.BackgroundJob(nil), e.pending.Jobs...)
+	case e.hasSent:
+		return append([]protocol.BackgroundJob(nil), e.sent.Jobs...)
+	}
+	return nil
+}
+
 // Prune drops sessions whose last activity is terminal and older than age (bounds memory
 // on long-running daemons).
 func (p *Publisher) Prune(age time.Duration) {

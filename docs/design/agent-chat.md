@@ -61,8 +61,10 @@ PWA ◀──ws agent.chat.event (fan-out)── hub ◀────────
 | `failed` | EventError ended the turn |
 | `cancelled` | the user interrupted |
 
-Watchdog: a turn with no events for 10 min emits `ErrKindTimeout` (the engine stays alive;
-the user can cancel or wait). "Working" also shows the latest tool-call title as a subtitle.
+No engine watches for quiet turns: the manager reports each chat's progress (last engine
+event, last tool call completed, the running command and its last output) in every heartbeat
+and the hub decides ([stall-handling.md](stall-handling.md)). "Working" also shows the latest
+tool-call title as a subtitle.
 
 ## Elicitation: how the agent asks the user
 
@@ -116,8 +118,7 @@ the user can cancel or wait). "Working" also shows the latest tool-call title as
   | copilot | per-server `timeout` (ms) in its own MCP config; no deadline on tool calls by default (inferred) | none needed |
   | agy | 180 s (`timeoutSeconds` in its `mcp_config.json` only) | the hub returns "still open" after 170 s |
 
-  While a Syre tool (`ask_user`, `request_user_action`) runs, the engines' no-progress
-  watchdog stays quiet.
+  While a question waits for the user, the hub's stall clock stops.
 * **Side conversation ("Ask about this").** A hidden agent chat (`chat_sessions.question_id`)
   answers the user's clarifying questions; it runs through the normal chat machinery and is
   never listed. When the asking account reports `AgentAccount.Fork`, it is a read-only fork
@@ -159,7 +160,8 @@ Engines classify every failure into `AgentChatError.Kind` with actionable fields
 | `exit` | process exited unexpectedly: exit code + stderr tail (redacted) | "claude exited with code 1: ..." |
 | `not_installed` | binary missing | install hint |
 | `model` | unknown model id | pick another model |
-| `timeout` | watchdog | cancel / keep waiting |
+| `timeout` | a command or request timed out (classified from the agent's error) | retry |
+| `stalled` | the hub ended an automatic attempt after its stall ladder | the retry policy |
 | `protocol` | malformed protocol output | bug report detail |
 
 Zero exit with an error inside the stream (e.g. claude `result.is_error=true`) is still a

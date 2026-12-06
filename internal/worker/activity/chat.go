@@ -185,11 +185,6 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 		if ev.Error != nil && ev.Error.Message != "" {
 			label = ev.Error.Message
 		}
-		if ev.Error != nil && ev.Error.Kind == protocol.ErrKindTimeout {
-			// The watchdog: the turn keeps running, nothing arrived for a long time.
-			c.set(protocol.ActivityError, "", label)
-			break
-		}
 		c.clearTurnText()
 		c.endTurn()
 		c.set(protocol.ActivityError, "", label)

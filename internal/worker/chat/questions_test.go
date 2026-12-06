@@ -90,23 +90,6 @@ func fileGone(p string) bool {
 	return os.IsNotExist(err)
 }
 
-func TestSyreToolRunning(t *testing.T) {
-	tools := map[string]*protocol.AgentToolCall{
-		"a": {Name: "Read", Status: "running"},
-		"b": {Name: "mcp__syre__ask_user", Status: "completed"},
-	}
-	if syreToolRunning(tools) {
-		t.Fatal("no Syre tool is running")
-	}
-	tools["c"] = &protocol.AgentToolCall{Name: "mcp__syre__ask_user", Status: "running"}
-	if !syreToolRunning(tools) {
-		t.Fatal("ask_user is running: the watchdog must stay quiet")
-	}
-	if !syreToolRunning(map[string]*protocol.AgentToolCall{"x": {Title: "Run mcp_syre_ask_user", Status: "pending"}}) {
-		t.Fatal("ACP-style title not recognized")
-	}
-}
-
 func TestMockForkRemembersTheOriginal(t *testing.T) {
 	e := &MockEngine{StepDelay: 1}
 	var evs []protocol.AgentChatEvent

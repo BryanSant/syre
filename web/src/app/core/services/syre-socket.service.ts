@@ -33,11 +33,12 @@ import type { CredentialProfileMeta } from '../models/credential.models';
 import type { AgentProfile } from '../models/agent-profile.models';
 import { CredentialVaultStore } from '../state/credential-vault.store';
 import { AgentProfilesStore } from '../state/agent-profiles.store';
-import { SessionActivity, ShellReminder } from '../models/activity.models';
+import { SessionActivity, SessionStall, ShellReminder } from '../models/activity.models';
 import { Review } from '../models/review.models';
 import { Device } from '../models/device.models';
 import { DevicesStore } from '../state/devices.store';
 import { ActivityStore } from '../state/activity.store';
+import { StallStore } from '../state/stall.store';
 import { AgentAccountsStore } from '../state/agent-accounts.store';
 import { AgentChatStore } from '../state/agent-chat.store';
 import { AuditStore } from '../state/audit.store';
@@ -82,6 +83,7 @@ export class SyreSocketService {
   private readonly observed = inject(ObservedTranscriptStore);
   private readonly agentAccounts = inject(AgentAccountsStore);
   private readonly activity = inject(ActivityStore);
+  private readonly stalls = inject(StallStore);
   private readonly notifications = inject(NotificationService);
   private readonly auth = inject(AuthService);
   private readonly devices = inject(DevicesStore);
@@ -299,6 +301,7 @@ export class SyreSocketService {
           pause?: FleetPause;
           question?: QuestionView;
           activity?: SessionActivity;
+          stall?: SessionStall;
           review?: Review;
           device?: Device;
           shell_reminder?: ShellReminder;
@@ -338,6 +341,10 @@ export class SyreSocketService {
           this.activity.forget(`chat:${p.deleted_id}`);
         } else if (p.kind === 'activity' && p.activity) {
           this.activity.apply(p.activity);
+        } else if (p.kind === 'stall' && p.stall) {
+          this.stalls.apply(p.stall);
+        } else if (p.kind === 'stall_deleted' && p.deleted_id) {
+          this.stalls.forget(p.deleted_id);
         } else if (p.kind === 'review' && p.review) {
           this.fleetStore.upsertReview(p.review);
         } else if (p.kind === 'device' && p.device) {

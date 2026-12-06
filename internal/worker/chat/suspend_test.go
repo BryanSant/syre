@@ -7,10 +7,10 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// Suspending a chat mid-turn freezes the engine (no events), keeps the watchdog quiet
-// however long it stays suspended, refuses new turns, and resuming continues the turn.
+// Suspending a chat mid-turn freezes the engine (no events) however long it stays
+// suspended, refuses new turns, and resuming continues the turn.
 func TestManagerSuspendResumeMidTurn(t *testing.T) {
-	tm := newTestManager(t, func(o *ManagerOptions) { o.TurnWatchdog = time.Minute })
+	tm := newTestManager(t, nil)
 	tm.mock.SlowDuration = 2 * time.Second
 	cwd := t.TempDir()
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent, Cwd: cwd})
@@ -31,12 +31,12 @@ func TestManagerSuspendResumeMidTurn(t *testing.T) {
 		}
 	}
 
-	// The watchdog never fires while suspended, however long.
+	// Nothing is reported while suspended, however long.
 	tm.clock.Advance(time.Hour)
 	tm.Sweep()
 	for _, e := range tm.col.all()[si:] {
 		if e.Kind == protocol.EventError {
-			t.Fatalf("watchdog or error while suspended: %+v", e)
+			t.Fatalf("error while suspended: %+v", e)
 		}
 	}
 	// No new turn while suspended.
@@ -56,13 +56,6 @@ func TestManagerSuspendResumeMidTurn(t *testing.T) {
 	end, _ := tm.col.waitFor(t, ri, "turn_end", kind(protocol.EventTurnEnd))
 	if end.TurnID != "t1" || end.StopReason != "end_turn" {
 		t.Fatalf("resumed turn did not finish normally: %+v", end)
-	}
-	// Resume restarted the watchdog clock: no stale timeout right after.
-	tm.Sweep()
-	for _, e := range tm.col.all()[ri:] {
-		if e.Kind == protocol.EventError && e.Error != nil && e.Error.Kind == protocol.ErrKindTimeout {
-			t.Fatalf("watchdog fired after resume: %+v", e)
-		}
 	}
 }
 

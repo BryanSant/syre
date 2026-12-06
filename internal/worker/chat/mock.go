@@ -39,6 +39,8 @@ import (
 //	SLOW_TURN              streams a delta per step for SlowDuration; cancellable
 //	ASK_USER_VAGUE         calls Syre's ask_user under-specified (rejected), then properly
 //	ASK_USER               calls Syre's ask_user (MCP) with a well-formed question and reports the answer
+//	HANG_INERT, HANG_POLLING, LEAVE_SILENT_JOB, DECLARE_WAIT_CI, DECLARE_ON_PROD,
+//	IGNORE_PRODS           stall handling (see mock_stall.go)
 //	(anything else)        thought, message deltas, a tool call, message, usage, turn_end
 //
 // Issue runs also take lower-case mock_* tokens (mock_edit_file, mock_commit_change, ...)
@@ -256,6 +258,14 @@ type mockSession struct {
 
 	// thaw is non-nil while the session is suspended; closed on resume.
 	thaw chan struct{}
+
+	// Stall directives (mock_stall.go): the running foreground command, a background job
+	// left after the turn, whether the turn is blocked in a command, and steers not yet
+	// taken in.
+	cmdProc   *Proc
+	jobProc   *Proc
+	inCommand bool
+	steers    []string
 }
 
 // Suspend freezes the mock "process": scripted events stop until Resume (Suspender).
@@ -390,9 +400,17 @@ func (s *mockSession) Close() error {
 	}
 	mc := s.mcpSess
 	s.mcpSess = nil
+	job, cmd := s.jobProc, s.cmdProc
+	s.jobProc, s.cmdProc = nil, nil
 	s.mu.Unlock()
+	if cmd != nil {
+		killHelper(cmd)
+	}
 	if mc != nil {
 		_ = mc.Close()
+	}
+	if job != nil {
+		killHelper(job)
 	}
 	s.wg.Wait()
 	s.doneOnce.Do(func() { close(s.done) })
@@ -407,7 +425,14 @@ func (s *mockSession) sleep(ctx context.Context, d time.Duration) bool {
 	case <-ctx.Done():
 		return false
 	case <-t.C:
-		return s.frozen(ctx)
+		if !s.frozen(ctx) {
+			return false
+		}
+		s.mu.Lock()
+		turn := s.turn
+		s.mu.Unlock()
+		s.hearSteers(turn)
+		return true
 	}
 }
 
@@ -447,6 +472,9 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	tok := mockTokens(text)
 	text = strings.ToLower(text)
 	if s.runQuestionTurn(ctx, p, tok) {
+		return
+	}
+	if s.runStallTurn(ctx, p, tok) {
 		return
 	}
 	turn := p.TurnID

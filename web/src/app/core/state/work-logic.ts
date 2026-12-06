@@ -1,4 +1,4 @@
-import { DEFAULT_WORK_NAME, SessionActivity } from '../models/activity.models';
+import { DEFAULT_WORK_NAME, SessionActivity, SessionStall, WaitCondition } from '../models/activity.models';
 import { Hold } from '../models/control.models';
 import { ChatSession, DEFAULT_PROJECT_ID, GitSummary, Project, Repo, Task, Worker, unambiguousRepoProjectId } from '../models/syre.models';
 import { QuestionView, isPending } from '../models/question.models';
@@ -125,6 +125,77 @@ export function occupiesSlot(t: Pick<Task, 'status' | 'origin'> & Partial<Pick<T
 export function sessionWaitsForUser(t: Pick<Task, 'status' | 'agent'>, activity?: SessionActivity): boolean {
   if (t.status === 'idle' || t.status === 'waiting_input') return true;
   return t.status === 'running' && t.agent === 'shell' && activity?.state !== 'working';
+}
+
+/** A duration as the hub writes it in stall facts: "45s", "12m", "1h05m". */
+export function stallDuration(ms: number): string {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  if (sec < 60) return `${sec}s`;
+  const m = Math.floor(sec / 60);
+  if (m < 60) return `${m}m`;
+  return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`;
+}
+
+/** A moment as a local wall clock "15:40". */
+export function stallClock(iso: string | undefined): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(t)) return '';
+  const d = new Date(t);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** A wait condition in a few words (mirrors protocol.WaitCondition.Text). */
+export function waitConditionText(c: WaitCondition): string {
+  switch (c.kind) {
+    case 'time':
+      return stallClock(c.at);
+    case 'job':
+      return `job \`${(c.job ?? '').trim()}\` to exit`;
+    case 'issue':
+      return c.status ? `issue ${c.issue} to reach ${c.status}` : `issue ${c.issue} to finish`;
+    case 'ci_checks':
+      return `CI checks of PR ${c.pr}`;
+  }
+  return c.kind;
+}
+
+/**
+ * The one line the Plan board card and the Work view show for a session's stall record
+ * (docs/design/stall-handling.md), or undefined when there is nothing to say (active,
+ * waiting for the user, paused). The hub broadcasts state changes only: the quiet time
+ * runs on here from quiet_since.
+ */
+export function sessionStallLine(stall: SessionStall | undefined, nowMs = Date.now()): string | undefined {
+  if (!stall) return undefined;
+  switch (stall.state) {
+    case 'declared': {
+      const w = stall.wait;
+      if (!w) return undefined;
+      let label = (w.what ?? '').trim();
+      if (w.condition && w.condition.kind !== 'time') label = waitConditionText(w.condition);
+      else if (!label && w.condition) label = `until ${waitConditionText(w.condition)}`;
+      return `Waiting on ${label || 'a declared wait'} until ${stallClock(w.until)}`;
+    }
+    case 'interrupted': {
+      const since = Date.parse(stall.quiet_since ?? '');
+      const at = Date.parse(stall.interrupted_at ?? '');
+      const after = !Number.isNaN(since) && !Number.isNaN(at) ? ` after ${stallDuration(at - since)}` : '';
+      return `Interrupted${after} of no activity`;
+    }
+    case 'stalled':
+      return 'Stalled: attempt ended';
+    case 'quiet': {
+      const since = Date.parse(stall.quiet_since ?? '');
+      const quietMs = Number.isNaN(since) ? 0 : nowMs - since;
+      const head = `Quiet ${stallDuration(quietMs)}`;
+      if (stall.shape === 'mid_turn' && (!stall.subject || stall.subject === 'the agent')) return `${head}: the agent is silent`;
+      const subject = stall.subject || 'its jobs';
+      const plural = /^\d+ background jobs$/.test(subject);
+      const what = stall.command_state === 'polling' ? 'I/O only' : 'no CPU or output';
+      return `${head}: ${subject} ${plural ? 'show' : 'shows'} ${what}`;
+    }
+  }
+  return undefined;
 }
 
 /** Whether a chat's status actively occupies a machine concurrency slot (not idle/done/failed/cancelled/suspended, even with open questions). */

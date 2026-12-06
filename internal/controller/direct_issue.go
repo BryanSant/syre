@@ -298,8 +298,7 @@ func (h *Hub) syncDirectChatSession(ctx context.Context, cs store.ChatSession, t
 	case protocol.EventTurnEnd:
 		turnOver = true
 	case protocol.EventError:
-		// The watchdog's quiet-turn report leaves the turn running.
-		turnOver = ev.Error == nil || ev.Error.Kind != protocol.ErrKindTimeout
+		turnOver = true
 	}
 	if !turnOver || t.Status == protocol.TaskStatusIdle {
 		return

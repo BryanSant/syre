@@ -1,8 +1,8 @@
 import { OTHER_WORK_KEY, ProjectGroup, WorkItem as ActivityItem, WorkerLoad } from '../../core/models/activity.models';
 import { PipelineQueueItem, Worker } from '../../core/models/syre.models';
-import { SessionActivity } from '../../core/models/activity.models';
+import { SessionActivity, SessionStall } from '../../core/models/activity.models';
 import { loadLevelOf } from '../../core/state/activity-logic';
-import { WorkItem } from '../../core/state/work-logic';
+import { WorkItem, sessionStallLine } from '../../core/state/work-logic';
 import { SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, agentDisplayName, formatElapsed, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
 
 /**
@@ -197,6 +197,8 @@ export interface StoryInputs {
   today: number;
   /** A terminal's activity (task:<id>): working while a command runs, else at its prompt. */
   terminalActivity?: (taskId: string) => SessionActivity | undefined;
+  /** A session's stall record by "chat:<id>" / "task:<id>" (stall handling). */
+  stallOf?: (key: string) => SessionStall | undefined;
 }
 
 /** A user terminal's ring and line: you, held, running a command, or idle at the prompt. */
@@ -290,6 +292,14 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     const sinceMs = Date.parse(it.activity.since || '') || 0;
     const elapsed = sinceMs > 0 ? formatElapsed(inp.now - sinceMs) : '';
     if (elapsed && now) now = `${now} · ${elapsed}`;
+  }
+  // A quiet, waiting, interrupted or stalled session says so (the same line as the board).
+  const stall = inp.stallOf?.(`${it.kind}:${it.id}`);
+  const stallLine = sessionStallLine(stall, inp.now);
+  if (stallLine) {
+    now = stallLine;
+    nowTitle = stall?.facts || stallLine;
+    nowWrap = undefined;
   }
   return {
     key: `${it.kind}:${it.id}`,

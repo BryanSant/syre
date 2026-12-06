@@ -2,7 +2,7 @@ import { formatResetTime } from '../core/models/agent-usage';
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { signal } from '@angular/core';
-import { LoadHistory, SessionActivity } from '../core/models/activity.models';
+import { LoadHistory, SessionActivity, SessionStall } from '../core/models/activity.models';
 import { ChatSession, PipelineQueueItem, PolicyDirective, Project, Task, Worker } from '../core/models/syre.models';
 import { ApiClientService } from '../core/services/api-client.service';
 import { ControlStore } from '../core/state/control.store';
@@ -83,7 +83,7 @@ const act = (task_id: string, state: SessionActivity['state'], over: Partial<Ses
 
 const project: Project = { id: 'p1', sid: 'p1', name: 'JumpKick', headline: 'Adding remote cache capabilities' } as Project;
 
-function storyFor(tasks: Task[], acts: SessionActivity[], chats: ChatSession[] = [], workers = [worker('w1', 'desk'), worker('w2', 'mini-pc')], now = NOW) {
+function storyFor(tasks: Task[], acts: SessionActivity[], chats: ChatSession[] = [], workers = [worker('w1', 'desk'), worker('w2', 'mini-pc')], now = NOW, stallOf?: (key: string) => SessionStall | undefined) {
   const byKey = Object.fromEntries(acts.map((a) => [a.chat_id ? `chat:${a.chat_id}` : `task:${a.task_id}`, a]));
   const groups = groupWork({ projects: [project], repos: [], workers, tasks, chats, activityOf: (k) => byKey[k] });
   const wById = Object.fromEntries(workers.map((w) => [w.id, w]));
@@ -96,6 +96,7 @@ function storyFor(tasks: Task[], acts: SessionActivity[], chats: ChatSession[] =
     load: { w1: { score: 0.58, raw: 0.6, level: 'medium', cause: 'cpu', updated_at: iso(now) } },
     now,
     today: now - 10 * 3600_000,
+    stallOf,
   });
 }
 
@@ -1134,5 +1135,17 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
         steering_note: 'Use Fable 5.2',
       }),
     );
+  });
+});
+
+describe('stall line in the Work view', () => {
+  it('shows the same line as the board card for a quiet session, the facts as its title', () => {
+    const stall: SessionStall = { task_id: 'a', chat_id: 'c', state: 'quiet', shape: 'mid_turn', subject: '`npm test`', command_state: 'inert', quiet_since: iso(NOW - 12 * 60_000), at: iso(NOW), facts: 'the facts' };
+    const story = storyFor([task('a', 'running')], [act('a', 'working', { label: 'Run: npm test' })], [], undefined, NOW, (k) => (k === 'task:a' ? stall : undefined));
+    const line = story.flatMap((p) => p.inFlight).find((l) => l.id === 'a')!;
+    expect(line.now).toBe('Quiet 12m: `npm test` shows no CPU or output');
+    expect(line.nowTitle).toBe('the facts');
+    const plain = storyFor([task('a', 'running')], [act('a', 'working', { label: 'Run: npm test' })]).flatMap((p) => p.inFlight).find((l) => l.id === 'a')!;
+    expect(plain.now).not.toContain('Quiet');
   });
 });

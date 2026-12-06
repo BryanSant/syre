@@ -56,6 +56,7 @@ func mapChatErrorCategory(e *protocol.AgentChatError) string {
 		protocol.ErrKindLost,
 		protocol.ErrKindModel,
 		protocol.ErrKindAgentError,
+		protocol.ErrKindStalled,
 		protocol.ErrKindMemoryPressureShed:
 		return e.Kind
 	case protocol.ErrKindNotFound:
@@ -179,10 +180,6 @@ func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatE
 		return &d
 
 	case protocol.EventError:
-		if ev.Error != nil && ev.Error.Kind == protocol.ErrKindTimeout && c.turnActive {
-			// Watchdog warning keeps the turn running; not a terminal failure digest.
-			return nil
-		}
 		var (
 			errMsg   string
 			stderr   string

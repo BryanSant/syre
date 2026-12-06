@@ -36,7 +36,6 @@ type BinaryFinder interface {
 // Defaults for ManagerOptions.
 const (
 	DefaultIdleTimeout   = 15 * time.Minute
-	DefaultTurnWatchdog  = 10 * time.Minute
 	DefaultCancelGrace   = 15 * time.Second
 	DefaultOpenTimeout   = 2 * time.Minute
 	DefaultCloseTimeout  = 10 * time.Second
@@ -55,13 +54,13 @@ type ManagerOptions struct {
 	// IdleTimeout closes an engine with no turn running after this long (resumed on the
 	// next prompt). Default 15 min.
 	IdleTimeout time.Duration
-	// TurnWatchdog emits ErrKindTimeout when a running turn produced no event for this
-	// long (elicitations waiting for the user do not count). Default 10 min.
-	TurnWatchdog time.Duration
+	// KeepOpen, when set, keeps an idle engine open while it reports true for the chat
+	// (its process tree still runs commands: closing the engine would end them).
+	KeepOpen func(chatID string) bool
 	// CancelGrace is how long a cancelled turn may take to end before the manager ends it
 	// itself with StopReason "cancelled". Default 15 s.
 	CancelGrace time.Duration
-	// SweepInterval is how often idle sessions and watchdogs are checked. Default 30 s.
+	// SweepInterval is how often idle sessions and cancel grace are checked. Default 30 s.
 	SweepInterval time.Duration
 	// OnFailure is called (on its own goroutine) for every EventError, e.g. to refresh
 	// capabilities after auth or usage_limit failures.
@@ -106,7 +105,8 @@ type ManagerOptions struct {
 }
 
 // Manager owns every chat session on this worker: ChatID → engine session, per-chat Seq,
-// one turn at a time, a turn watchdog, idle close with resume, and shutdown.
+// one turn at a time, idle close with resume, and shutdown. Whether a turn is stuck is the
+// hub's call (docs/design/stall-handling.md); the manager reports progress (Progress).
 //
 // All operations of one chat run in order on that chat's own goroutine, so callers (the
 // daemon's read loop) never block on an engine.
@@ -150,13 +150,16 @@ type chatState struct {
 	turnID         string
 	turnActive     bool
 	cancelAt       time.Time // when a cancel was requested for the running turn
-	lastEvent      time.Time // last event (or user response) of the running turn
-	timedOut       bool      // watchdog fired for the current quiet period
 	lastActivity   time.Time
-	pending        map[string]bool // open elicitations
-	errorSeen      bool            // an EventError was emitted by the current open attempt
-	// suspended: the user froze this chat's engine process tree. No watchdog, idle close
-	// or new turns until Resume.
+	// Progress signals (Progress): the engine's last event, the last tool call it
+	// completed, and the running command tool calls of the main agent.
+	streamAt   time.Time
+	toolDoneAt time.Time
+	commands   map[string]*runningCommand
+	pending    map[string]bool // open elicitations
+	errorSeen  bool            // an EventError was emitted by the current open attempt
+	// suspended: the user froze this chat's engine process tree. No idle close or new
+	// turns until Resume.
 	suspended bool
 	// shed is set when the guardrails shed this chat's engine or verify command; the
 	// next turn end or error is reported as memory_pressure_shed.
@@ -194,9 +197,6 @@ func NewManager(opts ManagerOptions) *Manager {
 	}
 	if opts.IdleTimeout <= 0 {
 		opts.IdleTimeout = DefaultIdleTimeout
-	}
-	if opts.TurnWatchdog <= 0 {
-		opts.TurnWatchdog = DefaultTurnWatchdog
 	}
 	if opts.CancelGrace <= 0 {
 		opts.CancelGrace = DefaultCancelGrace
@@ -367,6 +367,10 @@ func (m *Manager) Prompt(p protocol.AgentChatPrompt) {
 	if c == nil {
 		return
 	}
+	if p.Steer {
+		m.enqueue(c, func() { m.doSteer(c, p) })
+		return
+	}
 	m.enqueue(c, func() { m.doPrompt(c, p) })
 }
 
@@ -417,7 +421,7 @@ func (m *Manager) Suspend(chatID string) {
 }
 
 // Resume thaws a suspended chat. A turn that was running continues (status working, or
-// awaiting_decision while an elicitation waits); the watchdog restarts from now.
+// awaiting_decision while an elicitation waits).
 func (m *Manager) Resume(chatID string) {
 	c := m.chat(chatID, false)
 	if c == nil {
@@ -439,7 +443,7 @@ func (m *Manager) Resume(chatID string) {
 	c.mu.Lock()
 	c.suspended = false
 	now := m.opts.Now()
-	c.lastEvent, c.lastActivity, c.timedOut = now, now, false
+	c.lastActivity = now
 	switch {
 	case c.turnActive && len(c.pending) > 0:
 		m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: c.turnID, Status: protocol.ChatStatusAwaitingDecision})
@@ -1117,10 +1121,9 @@ func (m *Manager) doPrompt(c *chatState, p protocol.AgentChatPrompt) {
 	c.turnMessageBuf.Reset()
 	c.turnLastMessage = ""
 	c.turnToolOutput.Reset()
-	c.lastEvent = now
-	c.timedOut = false
 	c.cancelAt = time.Time{}
 	c.pending = map[string]bool{}
+	c.commands = nil
 	m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: p.TurnID, Status: protocol.ChatStatusWorking})
 	c.mu.Unlock()
 
@@ -1138,9 +1141,7 @@ func (m *Manager) doRespond(c *chatState, r protocol.AgentChatRespond) {
 	c.mu.Lock()
 	sess := c.sess
 	if sess != nil {
-		c.lastEvent = m.opts.Now()
-		c.timedOut = false
-		c.lastActivity = c.lastEvent
+		c.lastActivity = m.opts.Now()
 	}
 	c.mu.Unlock()
 	if sess == nil {
@@ -1478,11 +1479,8 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 	if ev.TurnID == "" && c.turnActive && ev.Kind != protocol.EventSessionReady {
 		ev.TurnID = c.turnID
 	}
-	if c.turnActive {
-		c.lastEvent = m.opts.Now()
-		c.timedOut = false
-	}
 	c.lastActivity = m.opts.Now()
+	c.noteProgress(ev, c.lastActivity)
 	m.emitLocked(c, ev)
 	acctID := c.acct.ID
 	c.mu.Unlock()
@@ -1628,7 +1626,7 @@ func errEvent(kind, msg string, retryable bool) protocol.AgentChatEvent {
 	}
 }
 
-// --- sweeper: watchdog, cancel grace, idle close --------------------------------------
+// --- sweeper: cancel grace, idle close ----------------------------------------------------
 
 func (m *Manager) sweepLoop() {
 	defer m.wg.Done()
@@ -1644,8 +1642,8 @@ func (m *Manager) sweepLoop() {
 	}
 }
 
-// Sweep runs one watchdog / idle pass (the sweeper calls it periodically; tests call it
-// directly with a fake clock).
+// Sweep runs one cancel-grace / idle pass (the sweeper calls it periodically; tests call
+// it directly with a fake clock).
 func (m *Manager) Sweep() {
 	m.mu.Lock()
 	if m.closed {
@@ -1661,7 +1659,7 @@ func (m *Manager) Sweep() {
 	for _, c := range chats {
 		c.mu.Lock()
 		if c.suspended {
-			// Frozen by the user: no watchdog, no cancel grace, no idle close.
+			// Frozen by the user: no cancel grace, no idle close.
 			c.mu.Unlock()
 			continue
 		}
@@ -1672,21 +1670,12 @@ func (m *Manager) Sweep() {
 			c.turnActive = false
 			c.pending = map[string]bool{}
 			m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "cancelled"})
-		case c.turnActive && !c.verifying && len(c.pending) == 0 && !c.timedOut && now.Sub(c.lastEvent) >= m.opts.TurnWatchdog:
-			// The turn stays running (the user may cancel or keep waiting).
-			c.timedOut = true
-			mins := int(m.opts.TurnWatchdog.Round(time.Minute) / time.Minute)
-			msg := fmt.Sprintf("no progress from %s for %d minutes; cancel the turn or keep waiting", c.opts.Agent, mins)
-			if mins < 1 {
-				msg = fmt.Sprintf("no progress from %s for %s; cancel the turn or keep waiting", c.opts.Agent, m.opts.TurnWatchdog)
-			}
-			m.emitLocked(c, protocol.AgentChatEvent{
-				Kind: protocol.EventError, TurnID: c.turnID,
-				Error: &protocol.AgentChatError{Kind: protocol.ErrKindTimeout, Message: msg, Retryable: true},
-			})
 		}
 		idle := c.sess != nil && !c.turnActive && now.Sub(c.lastActivity) >= m.opts.IdleTimeout
 		c.mu.Unlock()
+		if idle && m.opts.KeepOpen != nil && m.opts.KeepOpen(c.id) {
+			idle = false // its commands still run: closing the engine would end them
+		}
 		if idle {
 			m.enqueue(c, func() {
 				c.mu.Lock()

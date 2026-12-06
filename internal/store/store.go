@@ -1028,6 +1028,13 @@ type Store interface {
 	GetAllSettings(ctx context.Context) (map[string]string, error)
 	SetSettings(ctx context.Context, kv map[string]string) error
 
+	// Stall handling (docs/design/stall-handling.md): the hub's stall record of an agent
+	// chat, as JSON. PutSessionStall stores (replaces) it, ListSessionStalls returns every
+	// record (chat id → JSON), DeleteSessionStall drops one.
+	PutSessionStall(ctx context.Context, chatID, stallJSON string, at time.Time) error
+	ListSessionStalls(ctx context.Context) (map[string]string, error)
+	DeleteSessionStall(ctx context.Context, chatID string) error
+
 	// Human control: drain, fleet timeline, holds and open requests.
 	SetWorkerDrained(ctx context.Context, id string, drained bool, at time.Time) error
 	SetWorkerDefaultShell(ctx context.Context, id, shell string) error

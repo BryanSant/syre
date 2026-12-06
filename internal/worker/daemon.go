@@ -888,6 +888,7 @@ func (d *Daemon) heartbeatLoop(ctx context.Context, kick <-chan struct{}, maxIdl
 	var lastIDs []string
 	var lastChatIDs []string
 	var lastAt time.Time
+	var lastActive bool
 	send := func(ids, chatIDs []string, active bool) {
 		now := time.Now()
 		m := d.metrics.collect(ctx, active, now)
@@ -910,6 +911,7 @@ func (d *Daemon) heartbeatLoop(ctx context.Context, kick <-chan struct{}, maxIdl
 			LoadAvg:       m.LoadAvg,
 			Metrics:       m,
 			At:            now.UTC(),
+			Progress:      d.sessionProgress(),
 		})
 		lastIDs, lastChatIDs, lastAt = ids, chatIDs, now
 	}
@@ -926,9 +928,12 @@ func (d *Daemon) heartbeatLoop(ctx context.Context, kick <-chan struct{}, maxIdl
 			ids := d.runner.ActiveTaskIDs()
 			chatIDs := d.activeChatIDs()
 			active := d.sessionsActive(ids)
-			if active || !slices.Equal(ids, lastIDs) || !slices.Equal(chatIDs, lastChatIDs) || time.Since(lastAt) >= maxIdle {
+			// The heartbeat after the last busy one says the sessions went quiet (their
+			// progress, for stall handling, is no older than the cadence).
+			if active || lastActive || !slices.Equal(ids, lastIDs) || !slices.Equal(chatIDs, lastChatIDs) || time.Since(lastAt) >= maxIdle {
 				send(ids, chatIDs, active)
 			}
+			lastActive = active
 		case <-kick:
 			ids := d.runner.ActiveTaskIDs()
 			chatIDs := d.activeChatIDs()
@@ -937,7 +942,8 @@ func (d *Daemon) heartbeatLoop(ctx context.Context, kick <-chan struct{}, maxIdl
 	}
 }
 
-// sessionsActive reports whether anything is running: a PTY task or an agent chat turn.
+// sessionsActive reports whether anything is running: a PTY task, an agent chat turn, or
+// the commands of a chat between turns.
 func (d *Daemon) sessionsActive(activeTaskIDs []string) bool {
 	if len(activeTaskIDs) > 0 {
 		return true
@@ -946,7 +952,9 @@ func (d *Daemon) sessionsActive(activeTaskIDs []string) bool {
 		return false
 	}
 	for _, c := range d.chat.Chats() {
-		if c.TurnActive {
+		// A chat between turns whose commands still run is live too: its progress
+		// goes to the hub at the busy cadence (stall handling).
+		if c.TurnActive || d.keepChatOpen(c.ChatID) {
 			return true
 		}
 	}

@@ -1044,6 +1044,7 @@ export class PipelineRailComponent {
       now,
       today: startOfToday(now),
       terminalActivity: (id) => this.work.taskActivity(id),
+      stallOf: (key) => this.work.stallOf(key),
     });
   });
 

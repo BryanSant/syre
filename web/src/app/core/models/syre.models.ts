@@ -1,6 +1,6 @@
 import type { MachineGroup } from '../../shared/machines/machine-target';
 import type { Device } from './device.models';
-import type { SessionActivity, WorkerLoad } from './activity.models';
+import type { SessionActivity, SessionStall, WorkerLoad } from './activity.models';
 import { Cause, FleetPause } from './control.models';
 import type { DeliveryMode, MergeStyle, Review } from './review.models';
 
@@ -986,7 +986,21 @@ export interface SSHHostKey {
 /** Bootstrap stage reported when an unknown host key needs operator confirmation. */
 export const SSH_STAGE_HOST_KEY_CONFIRMATION = 'host_key_confirmation';
 
+/** The stall handling ladder (docs/design/stall-handling.md), in minutes. */
+export interface StallSettings {
+  quiet_minutes: number;
+  interrupt_minutes: number;
+  second_note_minutes: number;
+  third_note_minutes: number;
+  orchestrator_minutes: number;
+  end_minutes: number;
+  max_wait_minutes: number;
+  note_user_sessions: boolean;
+}
+
 export interface AppSettings {
+  /** Stall handling thresholds (GET /api/settings; PUT takes the whole object). */
+  stall?: StallSettings;
   llm_provider: string;
   llm_model: string;
   llm_base_url: string;
@@ -1377,6 +1391,8 @@ export interface FleetSnapshotResponse {
   autopilot?: AutopilotState;
   /** Latest activity of every known session. */
   activity?: SessionActivity[];
+  /** Stall records of agent sessions (docs/design/stall-handling.md). */
+  stalls?: SessionStall[];
   /** Review decisions and Expedite flags (SYR-BM8JR). */
   reviews?: Review[];
   /** Active policy directives (machine pause, throttle, drain, autopilot pause). */

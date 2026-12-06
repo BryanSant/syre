@@ -320,9 +320,6 @@ func (h *Hub) onThreadChatEvent(ctx context.Context, cs store.ChatSession, ev pr
 		h.questions.threadText[cs.ID] = msgs
 		h.questions.mu.Unlock()
 	case protocol.EventTurnEnd, protocol.EventError:
-		if ev.Kind == protocol.EventError && ev.Error != nil && ev.Error.Kind == protocol.ErrKindTimeout {
-			return // the answerer is slow, not failed
-		}
 		h.questions.mu.Lock()
 		h.questions.init()
 		var parts []string

@@ -34,7 +34,6 @@ type codexEngine struct {
 	launch      ccLauncher
 	run         ccRunner
 	now         func() time.Time
-	watchdog    time.Duration
 	initTimeout time.Duration
 	cancelGrace time.Duration
 	probeDir    string
@@ -49,7 +48,6 @@ func newCodexEngine() *codexEngine {
 		launch:      ccExecLaunch,
 		run:         ccExecRun,
 		now:         time.Now,
-		watchdog:    claudeDefaultWatchdog,
 		initTimeout: codexInitTimeout,
 		cancelGrace: claudeCancelGrace,
 		probeDir:    os.TempDir(),
@@ -532,7 +530,6 @@ func (e *codexEngine) Open(ctx context.Context, acct Account, opts protocol.Agen
 		_ = s.Close()
 		return nil, err
 	}
-	go s.watchdogLoop()
 	s.mu.Lock()
 	ready := protocol.AgentChatEvent{Kind: protocol.EventSessionReady, AgentSessionID: s.threadID, Model: s.reportedModel, Effort: s.reportedEffort, ApprovalMode: s.mode}
 	s.mu.Unlock()
@@ -636,6 +633,9 @@ type codexTurn struct {
 	items        map[string]*protocol.AgentToolCall
 	// starts are the files of running file changes as read when they started (SYR-4BX4X).
 	starts map[string]map[string]fileState
+	// steers are the steer ids delivered into this turn (turn/steer) the agent has not
+	// taken in yet: its userMessage item carries the id as clientId once it has.
+	steers map[string]bool
 }
 
 type codexSession struct {
@@ -661,9 +661,7 @@ type codexSession struct {
 	lastLimits     []protocol.AgentRateLimit
 	hasUsageTotal  bool
 	usageTotal     codexTokenCounts
-	lastActivity   time.Time
-	watchdogFired  bool
-	suspended      bool // process tree frozen by the user; the watchdog does not run
+	suspended      bool // process tree frozen by the user
 	closed         bool
 	retainedStderr string // stderr tail captured when the process is closed
 	stop           chan struct{}
@@ -730,16 +728,8 @@ func (s *codexSession) ensureProc(ctx context.Context) error {
 	conn.trace = s.eng.trace
 	conn.onNotify = func(m string, p jsontext.Value) { s.onNotify(gen, m, p) }
 	conn.onRequest = func(id jsontext.Value, m string, p jsontext.Value) { s.onRequest(gen, id, m, p) }
-	conn.onActive = func() {
-		s.mu.Lock()
-		if gen == s.procGen {
-			s.lastActivity = s.eng.now()
-		}
-		s.mu.Unlock()
-	}
 	s.mu.Lock()
 	s.proc, s.conn = proc, conn
-	s.lastActivity = s.eng.now()
 	s.mu.Unlock()
 	go func() {
 		conn.serve()
@@ -894,8 +884,6 @@ func (s *codexSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) e
 	}
 	t := &codexTurn{id: p.TurnID, items: map[string]*protocol.AgentToolCall{}}
 	s.turn = t
-	s.lastActivity = s.eng.now()
-	s.watchdogFired = false
 	approval, sandbox := codexMode(s.mode)
 	params := map[string]any{
 		"threadId":       s.threadID,
@@ -942,6 +930,53 @@ func (s *codexSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) e
 	}
 	s.mu.Unlock()
 	return nil
+}
+
+// Steer delivers p.Text into the running turn with turn/steer (Steerer). codex takes it
+// in at its next model request (after the running command returns) and records it as a
+// userMessage item whose clientId is p.SteerID: EventSteerHeard is emitted then.
+func (s *codexSession) Steer(ctx context.Context, p protocol.AgentChatPrompt) error {
+	s.mu.Lock()
+	t := s.turn
+	if s.closed || t == nil || t.codexID == "" || s.conn == nil {
+		s.mu.Unlock()
+		return errors.New("no codex turn is running")
+	}
+	if t.steers == nil {
+		t.steers = map[string]bool{}
+	}
+	t.steers[p.SteerID] = true
+	params := map[string]any{
+		"threadId":            s.threadID,
+		"expectedTurnId":      t.codexID,
+		"input":               []map[string]any{{"type": "text", "text": p.Text, "text_elements": []any{}}},
+		"clientUserMessageId": p.SteerID,
+	}
+	conn := s.conn
+	s.mu.Unlock()
+	cctx, cancel := context.WithTimeout(ctx, codexCallTimeout)
+	defer cancel()
+	if _, err := conn.call(cctx, "turn/steer", params); err != nil {
+		s.mu.Lock()
+		delete(t.steers, p.SteerID)
+		s.mu.Unlock()
+		return fmt.Errorf("codex turn/steer: %s", ccRedact(err.Error(), s.acct.Env))
+	}
+	return nil
+}
+
+// steerHeard reports a steer the agent took in (a userMessage item with its clientId).
+func (s *codexSession) steerHeard(t *codexTurn, it codexItem) {
+	if it.ClientID == "" {
+		return
+	}
+	s.mu.Lock()
+	ok := t.steers[it.ClientID]
+	delete(t.steers, it.ClientID)
+	s.mu.Unlock()
+	if ok {
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventSteerHeard, TurnID: t.id, MessageID: it.ClientID})
+	}
 }
 
 func fileExt(p string) string {
@@ -1139,38 +1174,6 @@ func (s *codexSession) Close() error {
 	return nil
 }
 
-func (s *codexSession) watchdogLoop() {
-	period := s.eng.watchdog / 10
-	if period > 30*time.Second {
-		period = 30 * time.Second
-	}
-	if period < 10*time.Millisecond {
-		period = 10 * time.Millisecond
-	}
-	tick := time.NewTicker(period)
-	defer tick.Stop()
-	for {
-		select {
-		case <-s.stop:
-			return
-		case <-tick.C:
-		}
-		s.mu.Lock()
-		fire := s.turn != nil && !s.watchdogFired && !s.suspended && len(s.pending) == 0 && !syreToolRunning(s.turn.items) && s.eng.now().Sub(s.lastActivity) >= s.eng.watchdog
-		tid := ""
-		if fire {
-			s.watchdogFired = true
-			tid = s.turn.id
-		}
-		s.mu.Unlock()
-		if fire {
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: tid, Error: &protocol.AgentChatError{
-				Kind: protocol.ErrKindTimeout, Message: fmt.Sprintf("codex has made no progress for %s; cancel the turn or keep waiting", s.eng.watchdog.Round(time.Second)),
-			}})
-		}
-	}
-}
-
 func (s *codexSession) handleExit(gen, code int, stderr string) {
 	s.mu.Lock()
 	if gen != s.procGen {
@@ -1210,6 +1213,7 @@ func (s *codexSession) handleExit(gen, code int, stderr string) {
 type codexItem struct {
 	Type             string         `json:"type"`
 	ID               string         `json:"id"`
+	ClientID         string         `json:"clientId"` // userMessage: the steer's clientUserMessageId
 	Text             string         `json:"text"`
 	Command          string         `json:"command"`
 	Cwd              string         `json:"cwd"`
@@ -1617,7 +1621,10 @@ func (s *codexSession) handleItem(t *codexTurn, it codexItem, completed bool) {
 			s.emit(protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: t.id, MessageID: it.ID, Text: it.Text})
 		}
 		return
-	case "reasoning", "userMessage", "hookPrompt", "contextCompaction", "plan":
+	case "userMessage":
+		s.steerHeard(t, it)
+		return
+	case "reasoning", "hookPrompt", "contextCompaction", "plan":
 		return
 	}
 	tc := codexToolCall(it)
@@ -2020,7 +2027,7 @@ func (s *codexSession) Suspend() error {
 	return nil
 }
 
-// Resume thaws the app-server process tree; the watchdog restarts from now (Suspender).
+// Resume thaws the app-server process tree (Suspender).
 func (s *codexSession) Resume() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2033,6 +2040,5 @@ func (s *codexSession) Resume() error {
 		}
 	}
 	s.suspended = false
-	s.lastActivity = s.eng.now()
 	return nil
 }

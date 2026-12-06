@@ -261,3 +261,23 @@ describe('waiting for you', () => {
     expect(cardOf([session('run', { origin: 'orchestrator', status: 'waiting_input' })]).waiting).toBe(false);
   });
 });
+
+describe('stall line on the card', () => {
+  const now = Date.parse('2026-12-05T14:00:00Z');
+  const quiet = { chat_id: 'c', task_id: 't1', issue_id: 'r', state: 'quiet', shape: 'mid_turn', subject: '`npm test`', command_state: 'inert', quiet_since: new Date(now - 12 * 60_000).toISOString(), at: new Date(now).toISOString(), facts: 'npm test (started 13:48) has shown nothing' } as const;
+  const cardIn = (status: Issue['status'], column: 'running' | 'queued' | 'review', s?: object) =>
+    board({ issues: [issue({ id: 'r', title: 'Hung', status, lease: { worker_id: 'w', task_id: 't1' } as never })], laneBy: 'project', issueStall: () => s as never, now }).lanes.find((l) => l.key === 'p:proj')!.cells[column][0];
+
+  it('shows the stall line of the issue’s session, with the facts as its title', () => {
+    const card = cardIn('running', 'running', quiet);
+    expect(card.stall).toBe('Quiet 12m: `npm test` shows no CPU or output');
+    expect(card.stallTitle).toBe(quiet.facts);
+    expect(cardIn('ready', 'queued', { ...quiet, state: 'stalled' }).stall).toBe('Stalled: attempt ended');
+  });
+
+  it('shows nothing for a session that is fine or an issue in review', () => {
+    expect(cardIn('running', 'running', { ...quiet, state: 'active' }).stall).toBeUndefined();
+    expect(cardIn('running', 'running').stall).toBeUndefined();
+    expect(cardIn('review', 'review', quiet).stall).toBeUndefined();
+  });
+});

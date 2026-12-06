@@ -11,9 +11,12 @@ import (
 )
 
 // toolhelpSource reads the process table with a Toolhelp snapshot (pid, parent, image
-// name). Start time, CPU and the command line need a process handle, so they are read
+// name). Start time, CPU, I/O and the command line need a process handle, so they are read
 // only for processes in a session's tree (Details, Argv). Windows has no process groups.
 type toolhelpSource struct{}
+
+// procGetProcessIoCounters is kernel32's GetProcessIoCounters (x/sys has no wrapper).
+var procGetProcessIoCounters = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessIoCounters")
 
 // OSSource returns the process table of this machine.
 func OSSource() Source { return toolhelpSource{} }
@@ -54,6 +57,12 @@ func (toolhelpSource) Details(p *Proc) {
 		return time.Duration(int64(f.HighDateTime)<<32|int64(f.LowDateTime)) * 100
 	}
 	p.CPU, p.CPUKnown = ft(kernel)+ft(user), true
+	// Read, write and other transfers: files, pipes, and sockets (AFD requests count as
+	// other transfers).
+	var ioc windows.IO_COUNTERS
+	if r, _, _ := procGetProcessIoCounters.Call(uintptr(h), uintptr(unsafe.Pointer(&ioc))); r != 0 {
+		p.IO, p.IOKnown = ioc.ReadTransferCount+ioc.WriteTransferCount+ioc.OtherTransferCount, true
+	}
 }
 
 // Argv reads the command line with NtQueryInformationProcess

@@ -310,6 +310,18 @@ type Hub struct {
 	shellPolicy      shellPolicyState
 	ShellPolicyEvery time.Duration
 	shellNow         func() time.Time
+
+	// Stall handling (stall.go): the record of every agent chat, the ladder override
+	// (tests; zero fields use the settings) and the clock (nil: time.Now).
+	stalls   stallMonitor
+	Stall    StallTimings
+	stallNow func() time.Time
+	// StallMinute, when set, is the length of one minute of the stall settings (the
+	// e2e suites run the ladder in seconds; StallMinuteEnv); the sweep runs four times
+	// per such minute.
+	StallMinute time.Duration
+	// stallCIPoll overrides how often a CI-checks condition reads the forge (tests).
+	stallCIPoll time.Duration
 	// KaPath is the ka CLI used to resolve issue references ("" = ka on PATH).
 	KaPath string
 	// kaShowFn and ghPRFn replace ka/gh in tests.

@@ -846,7 +846,7 @@ func (h *Hub) stopIssueChatsWithGrace(ctx context.Context, issueID string, grace
 // task (or the chat session running it) is currently active in the worker's heartbeat.
 // Fleet leases always carry their task id (ClaimIssue and MoveIssueLease require it).
 func (h *Hub) renewWorkerIssueLeases(ctx context.Context, workerID string, activeTaskIDs, activeChatIDs []string, now time.Time) {
-	if workerID == "" || (len(activeTaskIDs) == 0 && len(activeChatIDs) == 0) {
+	if workerID == "" {
 		return
 	}
 	leased, err := h.store.ListLeasedIssuesByWorker(ctx, workerID)
@@ -868,7 +868,8 @@ func (h *Hub) renewWorkerIssueLeases(ctx context.Context, workerID string, activ
 		}
 		var alive bool
 		if cs, err := h.store.GetChatSessionByTaskID(ctx, tk.Lease.TaskID); err == nil {
-			alive = activeChats[cs.ID]
+			// A run Syre holds open for a declared wait_for lives while its machine does.
+			alive = activeChats[cs.ID] || h.stallHoldsRun(cs.ID)
 		} else {
 			alive = activeTasks[tk.Lease.TaskID]
 		}
@@ -958,7 +959,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 					Model:    cs.Model,
 					Question: &protocol.DigestQuestion{Text: ev.Error.Message},
 				}
-			} else if ev.Error != nil && (ev.Error.Kind != protocol.ErrKindTimeout || cs.Status == protocol.ChatStatusFailed) {
+			} else if ev.Error != nil {
 				cat := ev.Error.Kind
 				if cat == "" || cat == protocol.ErrKindExit || cat == protocol.ErrKindOther || cat == protocol.ErrKindProtocol {
 					cat = protocol.ErrKindAgentError
@@ -1037,6 +1038,10 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 		if tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusAwaitingDecision {
 			return
 		}
+		if ev.StopReason == "cancelled" && h.stallInterrupted(cs.ID, ev.TurnID) {
+			// Syre interrupted the turn (stall handling): the run goes on with its note.
+			return
+		}
 		summary := ""
 		if dig != nil {
 			summary = dig.Summary
@@ -1066,6 +1071,11 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 			h.closeChat(ctx, cs.ID)
 		default:
 			if cs.Status == protocol.ChatStatusAwaitingDecision {
+				return
+			}
+			if h.stallHoldsRun(cs.ID) {
+				// The session declared wait_for and ended its turn: Syre waits and wakes it,
+				// and the run (lease, slots) stays open meanwhile.
 				return
 			}
 			if isVerifyFailureDigest(dig) {
@@ -1146,10 +1156,6 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 		}
 
 	case protocol.EventError:
-		// Watchdog timeout keeps the turn running; ignore unless chat actually failed.
-		if ev.Error != nil && ev.Error.Kind == protocol.ErrKindTimeout && cs.Status != protocol.ChatStatusFailed {
-			return
-		}
 		if tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusAwaitingDecision {
 			return
 		}

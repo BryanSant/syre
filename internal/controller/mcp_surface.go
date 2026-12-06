@@ -230,6 +230,8 @@ type ControlInput struct {
 	Action string `json:"action"`
 	Reason string `json:"reason,omitempty"`
 	GraceS int    `json:"grace_s,omitzero"`
+	// Minutes is how much longer a stalled session may wait (action allow_wait).
+	Minutes int `json:"minutes,omitzero"`
 }
 
 type ReplyInput struct {
@@ -330,9 +332,10 @@ var (
 		"properties": map[string]any{
 			"scope":   map[string]any{"type": "string", "enum": []any{"issue", "session", "machine", "project", "fleet"}},
 			"target":  map[string]any{"type": "string"},
-			"action":  map[string]any{"type": "string", "enum": []any{"pause", "resume", "stop", "drain", "undrain", "suspend", "veto", "autopilot_play", "autopilot_pause"}},
+			"action":  map[string]any{"type": "string", "enum": []any{"pause", "resume", "stop", "drain", "undrain", "suspend", "veto", "allow_wait", "autopilot_play", "autopilot_pause"}},
 			"reason":  map[string]any{"type": "string"},
 			"grace_s": map[string]any{"type": "integer"},
+			"minutes": map[string]any{"type": "integer", "description": "allow_wait: how many more minutes the session (or issue run) may wait"},
 		},
 		"required": []any{"scope", "action"},
 	}
@@ -406,7 +409,7 @@ const (
 	fleetStatusDesc     = "Fleet summary grouped by capability (default) with directives and holds; per-machine facts, headroom, policy (read-only) and current load (per session, agent vs other, user idle) when detail=machines or machine is set; load history of a session or machine with detail=history."
 	backlogDesc         = "Compact table of projects/repos, issues (sid, title, status, lease, blockers), and ad-hoc tasks."
 	manageWorkDesc      = "Batch create/update/cancel/requeue issues or tasks; dispatch tasks (kind, requirements); explain (dispatch dry run: where and why, nothing starts); migrate (id, machine, note: move a task and its work to that machine); create projects/repos; (un)label/(un)group machines (machine: a,b)."
-	controlDesc         = "Pause, resume, stop, drain, undrain, suspend, veto, or toggle autopilot at issue, session, machine, project, or fleet scope. Resume/undrain require user confirmation."
+	controlDesc         = "Pause, resume, stop, drain, undrain, suspend, veto, allow_wait (a stalled session may wait minutes more), or toggle autopilot at issue, session, machine, project, or fleet scope. Resume/undrain require user confirmation."
 	replyDesc           = "Steer a running task/session or answer a delegated question (only via answer_question rules)."
 	memoryDesc          = "Save or recall concise fleet/project/session memory entries."
 	requestOverrideDesc = "Break glass: ask the user for a time-boxed exception to a limit, hold or machine policy rules (scope: machine_slots, hold, session, machine, policy). Returns at once; applies only once the user approves."
@@ -1232,6 +1235,13 @@ func (s *FleetService) Control(ctx context.Context, in ControlInput, confirm con
 			return nil, errors.New("target (task or chat id/sid) is required for scope session")
 		}
 		taskID := resolveRef(ctx, s.store, ids.Task, target)
+		if action == "allow_wait" {
+			chatID := resolveRef(ctx, s.store, ids.Chat, target)
+			if cs, err := s.store.GetChatSessionByTaskID(ctx, taskID); err == nil {
+				chatID = cs.ID
+			}
+			return s.hub.stallAllowWait(ctx, chatID, in.Minutes, in.Reason)
+		}
 		if t, err := s.store.GetTask(ctx, taskID); err == nil {
 			switch action {
 			case "suspend", "pause":
@@ -1286,6 +1296,15 @@ func (s *FleetService) Control(ctx context.Context, in ControlInput, confirm con
 			return nil, err
 		}
 		switch action {
+		case "allow_wait":
+			if tk.Lease == nil || tk.Lease.TaskID == "" {
+				return nil, fmt.Errorf("issue %s has no running session", tk.SID)
+			}
+			cs, err := s.store.GetChatSessionByTaskID(ctx, tk.Lease.TaskID)
+			if err != nil {
+				return nil, fmt.Errorf("issue %s runs no agent chat", tk.SID)
+			}
+			return s.hub.stallAllowWait(ctx, cs.ID, in.Minutes, in.Reason)
 		case "stop":
 			return s.hub.CancelIssueWithGrace(ctx, tk.ID, in.Reason, in.GraceS)
 		case "pause", "suspend":

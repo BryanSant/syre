@@ -311,7 +311,13 @@ skill (SYR-BPFVN):
 - Failure categories: `oom`, `disk_full` and `timeout` mean a bigger machine (migrate, or let the
   retry pick a larger class); `missing_tool` a machine whose facts list the tool, else the user;
   `usage_limit` and `rate_limit` mean another account or agent; `auth`, `model` and
-  `not_installed` mean the user (`ask_user`).
+  `not_installed` mean the user (`ask_user`); `stalled` means Syre's stall ladder ended the
+  attempt ([stall-handling.md](stall-handling.md)): retried once with what stalled it in the
+  packet's `previous attempt:` line, then Decisions.
+- A `stalled_session` pulse trigger wakes the Orchestrator once per quiet spell of automatic
+  work (three unanswered notes, a declared deadline passed, or the cap on declared waiting):
+  `reply` to steer, `control action=allow_wait minutes=N` to allow a longer wait, or `control
+  action=stop`. With no move and no progress, the hub ends the attempt 30 minutes later.
 
 ### Scheduler skill
 

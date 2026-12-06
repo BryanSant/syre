@@ -26,10 +26,13 @@ type DispatchPacket struct {
 	Stacked      []string             `json:"stacked,omitempty"`
 	Objective    string               `json:"objective"`
 	SteeringNote string               `json:"steering_note,omitempty"`
-	Acceptance   []string             `json:"acceptance,omitempty"`
-	Contracts    []string             `json:"contracts,omitempty"`
-	Verify       string               `json:"verify,omitempty"`
-	Tools        []string             `json:"tools,omitempty"`
+	// Lesson says what ended the previous attempt when Syre knows it deterministically
+	// (a stalled attempt: which command, how long; docs/design/stall-handling.md).
+	Lesson     string   `json:"lesson,omitempty"`
+	Acceptance []string `json:"acceptance,omitempty"`
+	Contracts  []string `json:"contracts,omitempty"`
+	Verify     string   `json:"verify,omitempty"`
+	Tools      []string `json:"tools,omitempty"`
 }
 
 // Text serializes the dispatch packet as compact YAML (docs/design/autopilot.md),
@@ -162,6 +165,9 @@ func (p DispatchPacket) renderText() string {
 	}
 	if p.SteeringNote != "" {
 		writeLine("steering: " + p.SteeringNote)
+	}
+	if p.Lesson != "" {
+		writeLine("previous attempt: " + p.Lesson)
 	}
 	if len(p.Acceptance) > 0 {
 		writeLine("acceptance:")

@@ -884,18 +884,16 @@ func TestValidClientTurnID(t *testing.T) {
 	}
 }
 
-// The worker's watchdog reports a quiet turn as a timeout error but keeps the turn
-// running: the chat must not be shown as failed.
-func TestTimeoutErrorDoesNotFailChat(t *testing.T) {
+// Every error ends the turn: no engine reports a quiet turn any more (the hub's stall
+// handling does, docs/design/stall-handling.md), so a timeout is a real failure.
+func TestEveryChatErrorFailsTheChat(t *testing.T) {
 	t.Parallel()
-	cs := store.ChatSession{Status: protocol.ChatStatusWorking}
-	applyEventToSession(&cs, protocol.AgentChatEvent{Kind: protocol.EventError, Error: &protocol.AgentChatError{Kind: protocol.ErrKindTimeout, Message: "no progress"}})
-	if cs.Status != protocol.ChatStatusWorking {
-		t.Fatalf("status after watchdog timeout = %q, want working", cs.Status)
-	}
-	applyEventToSession(&cs, protocol.AgentChatEvent{Kind: protocol.EventError, Error: &protocol.AgentChatError{Kind: protocol.ErrKindExit}})
-	if cs.Status != protocol.ChatStatusFailed {
-		t.Fatalf("status after exit error = %q, want failed", cs.Status)
+	for _, kind := range []string{protocol.ErrKindTimeout, protocol.ErrKindExit, protocol.ErrKindStalled} {
+		cs := store.ChatSession{Status: protocol.ChatStatusWorking}
+		applyEventToSession(&cs, protocol.AgentChatEvent{Kind: protocol.EventError, Error: &protocol.AgentChatError{Kind: kind}})
+		if cs.Status != protocol.ChatStatusFailed {
+			t.Fatalf("status after a %s error = %q, want failed", kind, cs.Status)
+		}
 	}
 }
 

@@ -43,7 +43,8 @@ export type RecoveryCategory =
   | 'auth'
   | 'model'
   | 'not_installed'
-  | 'missing_tool';
+  | 'missing_tool'
+  | 'stalled';
 
 export type RecoveryAction =
   | 'retry_same'
@@ -112,7 +113,7 @@ export const ROUTING_EXHAUSTION_OPTIONS: ReadonlyArray<{ value: RoutingOnExhaust
 export const RECOVERY_CATEGORIES: ReadonlyArray<{ id: RecoveryCategory; label: string; hint: string }> = [
   { id: 'verify', label: 'Verification failure', hint: 'Tests or verify command failed' },
   { id: 'agent_error', label: 'Agent error', hint: 'Unexpected agent exit or crash' },
-  { id: 'timeout', label: 'Timeout', hint: 'Run exceeded watchdog timeout' },
+  { id: 'timeout', label: 'Timeout', hint: 'A command or request timed out' },
   { id: 'oom', label: 'Out of memory', hint: 'Process killed due to memory limit' },
   { id: 'disk_full', label: 'Disk full', hint: 'Machine ran out of disk space' },
   { id: 'usage_limit', label: 'Usage limit', hint: 'Subscription usage window exhausted' },
@@ -121,6 +122,7 @@ export const RECOVERY_CATEGORIES: ReadonlyArray<{ id: RecoveryCategory; label: s
   { id: 'model', label: 'Model unavailable', hint: 'Requested model not found or unavailable' },
   { id: 'not_installed', label: 'Agent not installed', hint: 'Agent CLI missing on worker' },
   { id: 'missing_tool', label: 'Missing tool', hint: 'Required CLI tool not installed' },
+  { id: 'stalled', label: 'Stalled', hint: 'No progress through the stall notes; the hub ended the attempt' },
 ];
 
 export const RECOVERY_ACTION_OPTIONS: ReadonlyArray<{ value: RecoveryAction; label: string }> = [

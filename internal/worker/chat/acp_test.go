@@ -67,16 +67,6 @@ func (r *evRecorder) waitKind(t *testing.T, kind string) protocol.AgentChatEvent
 	return r.wait(t, kind, func(ev protocol.AgentChatEvent) bool { return ev.Kind == kind })
 }
 
-func (r *evRecorder) count(kind string) int {
-	n := 0
-	for _, ev := range r.all() {
-		if ev.Kind == kind {
-			n++
-		}
-	}
-	return n
-}
-
 func dumpEvents(evs []protocol.AgentChatEvent) string {
 	var b strings.Builder
 	for _, ev := range evs {
@@ -616,25 +606,6 @@ func TestACPRefusesFsRequests(t *testing.T) {
 	turnEnd(t, rec)
 	if m := rec.waitKind(t, protocol.EventMessage); !strings.Contains(m.Text, "-32601") {
 		t.Errorf("fs request answered with %q", m.Text)
-	}
-}
-
-func TestACPWatchdog(t *testing.T) {
-	oldW, oldT := acpWatchdog, acpWatchdogTick
-	acpWatchdog, acpWatchdogTick = 200*time.Millisecond, 50*time.Millisecond
-	t.Cleanup(func() { acpWatchdog, acpWatchdogTick = oldW, oldT })
-	s, rec, _ := openFake(t, fakeOpts{agent: "grok", fixture: "grok", scenario: "hang"}, protocol.AgentChatOpen{})
-	_ = s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "x"})
-	if e := rec.waitKind(t, protocol.EventError).Error; e.Kind != protocol.ErrKindTimeout || !e.Retryable {
-		t.Fatalf("watchdog error = %+v", e)
-	}
-	time.Sleep(300 * time.Millisecond)
-	if n := rec.count(protocol.EventError); n != 1 {
-		t.Errorf("watchdog fired %d times", n)
-	}
-	_ = s.Control(context.Background(), protocol.AgentChatControl{Cancel: true})
-	if end := turnEnd(t, rec); end.StopReason != "cancelled" {
-		t.Errorf("stop = %q", end.StopReason)
 	}
 }
 

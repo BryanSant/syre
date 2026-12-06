@@ -1,7 +1,7 @@
 import { displayId } from '../../core/models/issue-label';
 import { Project, RunDigest, Task, Issue, IssueDigestLine, IssueEdge, IssueRollup, IssueStatus, Worker } from '../../core/models/syre.models';
-import { SessionActivity } from '../../core/models/activity.models';
-import { WorkColumn, WorkItem, sessionWaitsForUser } from '../../core/state/work-logic';
+import { SessionActivity, SessionStall } from '../../core/models/activity.models';
+import { WorkColumn, WorkItem, sessionStallLine, sessionWaitsForUser } from '../../core/state/work-logic';
 import { issueInternalNote, issueLabel } from '../../core/models/issue-label';
 
 /** Board column. Backlog is hidden until the user asks for it. */
@@ -36,6 +36,12 @@ export interface BoardCard {
   blocked: boolean;
   /** Running, and every session the user has open on it waits for the user (a chat between turns, a terminal at its prompt). */
   waiting: boolean;
+  /**
+   * What stall handling says of its session (sessionStallLine): quiet, in a declared wait,
+   * interrupted, stalled; the facts are its hover title.
+   */
+  stall?: string;
+  stallTitle?: string;
   blockers: BoardBlocker[];
   acceptanceDone: number;
   acceptanceTotal: number;
@@ -78,6 +84,10 @@ export interface BoardInputs {
   /** What a task's session is doing (task:<id>), for a shell at its prompt. */
   taskActivity?: (taskId: string) => SessionActivity | undefined;
   expedited: (id: string) => boolean;
+  /** The stall record of an issue's session (its leased task's chat, else its latest). */
+  issueStall?: (issue: Issue) => SessionStall | undefined;
+  /** The clock the quiet time runs on. */
+  now?: number;
   laneBy: SwimlaneBy;
   showBacklog: boolean;
   showClosed: boolean;
@@ -287,6 +297,8 @@ export function buildIssueBoard(inp: BoardInputs): IssueBoard {
     const machine = worker?.name || digest?.machine || '';
     const agent = leased?.agent || digest?.agent || '';
     const acceptance = t.acceptance ?? [];
+    const stall = column !== 'review' && column !== 'done' ? inp.issueStall?.(t) : undefined;
+    const stallLine = sessionStallLine(stall, inp.now ?? Date.now());
     placed.push({
       issue: t,
       rollupId: lane.rollupId,
@@ -302,6 +314,8 @@ export function buildIssueBoard(inp: BoardInputs): IssueBoard {
         priority: t.priority,
         blocked: column === 'queued' && blockers.length > 0,
         waiting: column === 'running' && !t.lease && waitsForUser(t.id, inp.tasks, inp.taskActivity),
+        stall: stallLine,
+        stallTitle: stallLine ? stall?.facts || stallLine : undefined,
         blockers,
         acceptanceDone: acceptance.filter((a) => a.done).length,
         acceptanceTotal: acceptance.length,

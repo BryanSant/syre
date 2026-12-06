@@ -19,6 +19,9 @@ const (
 	RecoveryCategoryModel        = "model"
 	RecoveryCategoryNotInstalled = "not_installed"
 	RecoveryCategoryMissingTool  = "missing_tool"
+	// RecoveryCategoryStalled: the hub ended the attempt after its stall ladder
+	// (docs/design/stall-handling.md).
+	RecoveryCategoryStalled = "stalled"
 )
 
 // RecoveryCategories is the canonical ordered list of failure categories in RecoveryPolicy.
@@ -34,6 +37,7 @@ var RecoveryCategories = []string{
 	RecoveryCategoryModel,
 	RecoveryCategoryNotInstalled,
 	RecoveryCategoryMissingTool,
+	RecoveryCategoryStalled,
 }
 
 // Recovery actions that may appear in a failure recovery ladder (SYR-8D5WZ).
@@ -123,6 +127,12 @@ func DefaultRecoveryPolicy() *RecoveryPolicy {
 			},
 			RecoveryCategoryAgentError: {
 				{Action: RecoveryActionRetrySame, MaxAttempts: 2},
+				{Action: RecoveryActionEscalateToDecisions},
+			},
+			// A stalled attempt is retried once (its packet says what stalled it), then
+			// the user decides.
+			RecoveryCategoryStalled: {
+				{Action: RecoveryActionRetrySame, MaxAttempts: 1},
 				{Action: RecoveryActionEscalateToDecisions},
 			},
 		},

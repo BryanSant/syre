@@ -46,7 +46,6 @@ type codexConn struct {
 
 	onNotify  func(method string, params jsontext.Value)
 	onRequest func(id jsontext.Value, method string, params jsontext.Value)
-	onActive  func() // any line received
 }
 
 func newCodexConn(proc ccProcess) *codexConn {
@@ -67,9 +66,6 @@ func (c *codexConn) serve() {
 		var w codexWire
 		if unmarshal(line, &w) != nil {
 			continue
-		}
-		if c.onActive != nil {
-			c.onActive()
 		}
 		switch {
 		case w.Method != "" && len(w.ID) > 0:

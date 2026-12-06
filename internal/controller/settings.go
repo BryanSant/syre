@@ -85,6 +85,9 @@ type SettingsUpdate struct {
 	RoutingPolicy *store.RoutingPolicy `json:"routing_policy"`
 	// RecoveryPolicy configures fleet-default per-category failure recovery ladders (SYR-8D5WZ).
 	RecoveryPolicy *store.RecoveryPolicy `json:"recovery_policy"`
+	// Stall is the stall handling ladder, replaced as a whole
+	// (docs/design/stall-handling.md).
+	Stall *StallSettings `json:"stall"`
 }
 
 // applySettings validates, persists and activates a settings change in one place:
@@ -133,6 +136,11 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 
 	if u.DefaultAgent != nil {
 		updates["default_agent"] = strings.TrimSpace(*u.DefaultAgent)
+	}
+	if u.Stall != nil {
+		if err := applyStallSettings(*u.Stall, updates); err != nil {
+			return err
+		}
 	}
 	if u.RetryLimit != nil {
 		if *u.RetryLimit < 0 || *u.RetryLimit > maxRetryLimitValue {

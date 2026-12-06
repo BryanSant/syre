@@ -79,6 +79,11 @@ func runServe(ctx context.Context, cfg config.ControllerConfig, logger *slog.Log
 	}
 	var bg sync.WaitGroup
 	bg.Go(srv.PruneRemoteCopies) // read-only copies of other machines' files, after 7 days
+	if v := os.Getenv(controller.StallMinuteEnv); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			srv.Hub().StallMinute = d
+		}
+	}
 	bg.Go(func() { srv.Hub().RunReaper(lifeCtx) })
 
 	rawLn, err := net.Listen("tcp", cfg.ListenAddr)

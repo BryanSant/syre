@@ -14,7 +14,7 @@ import (
 
 // DispatchStandingInstruction is appended as one standing line after the compiled
 // dispatch packet when dispatching an issue task.
-const DispatchStandingInstruction = "Work only in the repos listed. Use issue_check as you complete acceptance items, issue_followup for out-of-scope findings, ask_user when blocked."
+const DispatchStandingInstruction = "Work only in the repos listed. Use issue_check as you complete acceptance items, issue_followup for out-of-scope findings, ask_user when blocked. To wait for something slow (CI, another issue, a job), call wait_for and end your turn; if you keep your own watcher, declare it with waiting_on."
 
 // DefaultIssueTools is the agent-facing issue tool set advertised in a dispatch packet.
 var DefaultIssueTools = []string{
@@ -173,11 +173,35 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 		Stacked:      stacked,
 		Objective:    buildPacketObjective(tk.Title, tk.Body),
 		SteeringNote: singleLine(tk.SteeringNote),
+		Lesson:       h.previousAttemptLesson(ctx, tk.ID),
 		Acceptance:   acceptance,
 		Contracts:    contracts,
 		Verify:       verifyCmd,
 		Tools:        append([]string(nil), DefaultIssueTools...),
 	}, nil
+}
+
+// previousAttemptLesson says what stalled the issue's last ended attempt ("" when it did
+// not stall): its record's detail, written by the hub when it ended it.
+func (h *Hub) previousAttemptLesson(ctx context.Context, issueID string) string {
+	rows, err := h.store.ListAttempts(ctx, issueID, "")
+	if err != nil {
+		return ""
+	}
+	var last *store.Attempt
+	for i := range rows {
+		r := &rows[i]
+		if r.EndedAt == nil {
+			continue
+		}
+		if last == nil || r.EndedAt.After(*last.EndedAt) {
+			last = r
+		}
+	}
+	if last == nil || last.FailureCategory != protocol.ErrKindStalled {
+		return ""
+	}
+	return oneLine(cmpOr(last.Detail, "it stalled: no progress through Syre's notes"), 240)
 }
 
 func (h *Hub) workerWorkdirRoot(ctx context.Context, workerID string) string {

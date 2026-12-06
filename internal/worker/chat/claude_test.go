@@ -556,22 +556,6 @@ func TestClaudeCrashThenResume(t *testing.T) {
 	}
 }
 
-func TestClaudeWatchdog(t *testing.T) {
-	e, _ := newTestClaude(t, fakeClaudeOpts{})
-	e.watchdog = 50 * time.Millisecond
-	rec := newCCRecorder()
-	s, err := e.Open(context.Background(), Account{ID: "claude"}, protocol.AgentChatOpen{Cwd: t.TempDir()}, rec.emit)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = s.Close() }()
-	_ = s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t", Text: "hang"})
-	ev, _ := rec.wait(t, isKind(protocol.EventError))
-	if ev.Error.Kind != protocol.ErrKindTimeout || ev.TurnID != "t" {
-		t.Fatalf("error = %+v", ev)
-	}
-}
-
 func TestClaudeControl(t *testing.T) {
 	e, l := newTestClaude(t, fakeClaudeOpts{onUser: func(p *ccFakeProc, _ map[string]any, _ int) {
 		p.send(`{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn"}`)

@@ -37,12 +37,11 @@ import (
 )
 
 const (
-	claudeDefaultWatchdog = 10 * time.Minute
-	claudeInitTimeout     = 90 * time.Second
-	claudeCtlTimeout      = 30 * time.Second
-	claudeCancelGrace     = 15 * time.Second
-	claudeInputMax        = 2000
-	claudeOutputMax       = 4000
+	claudeInitTimeout = 90 * time.Second
+	claudeCtlTimeout  = 30 * time.Second
+	claudeCancelGrace = 15 * time.Second
+	claudeInputMax    = 2000
+	claudeOutputMax   = 4000
 )
 
 // claudeDropEnv are inherited variables that must not leak into a child claude: nested
@@ -63,7 +62,6 @@ type claudeEngine struct {
 	httpClient  *http.Client
 	usageURL    string
 	now         func() time.Time
-	watchdog    time.Duration
 	initTimeout time.Duration
 	cancelGrace time.Duration
 	probeDir    string
@@ -85,7 +83,6 @@ func newClaudeEngine() *claudeEngine {
 		httpClient:  &http.Client{Timeout: 15 * time.Second},
 		usageURL:    claudeUsageURL,
 		now:         time.Now,
-		watchdog:    claudeDefaultWatchdog,
 		initTimeout: claudeInitTimeout,
 		cancelGrace: claudeCancelGrace,
 		probeDir:    os.TempDir(),
@@ -177,7 +174,6 @@ func (e *claudeEngine) Open(ctx context.Context, acct Account, opts protocol.Age
 		_ = s.Close()
 		return nil, err
 	}
-	go s.watchdogLoop()
 	s.mu.Lock()
 	ready := protocol.AgentChatEvent{
 		Kind:           protocol.EventSessionReady,
@@ -267,11 +263,9 @@ type claudeSession struct {
 	// shellTasks maps claude's task ids of running background shells to their Bash
 	// tool_use id (SYR-5N1G2).
 	shellTasks     map[string]string
-	lastActivity   time.Time
-	watchdogFired  bool
 	lastRejected   *protocol.AgentRateLimit
 	mcpFile        string
-	suspended      bool // process tree frozen by the user; the watchdog does not run
+	suspended      bool // process tree frozen by the user
 	closed         bool
 	retainedStderr string // stderr tail captured when the process is closed
 	stop           chan struct{}
@@ -459,7 +453,6 @@ func (s *claudeSession) ensureProc(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	s.proc = proc
-	s.lastActivity = s.eng.now()
 	s.mu.Unlock()
 	go s.readLoop(proc, gen)
 
@@ -623,8 +616,6 @@ func (s *claudeSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) 
 		return errors.New("a turn is already running")
 	}
 	s.turn = &claudeTurn{id: p.TurnID, msgText: map[string]string{}, tools: map[string]*protocol.AgentToolCall{}, subOf: map[string]string{}}
-	s.lastActivity = s.eng.now()
-	s.watchdogFired = false
 	s.lastRejected = nil
 	s.mu.Unlock()
 	msg := map[string]any{
@@ -968,41 +959,6 @@ func (s *claudeSession) Close() error {
 	return nil
 }
 
-// watchdogLoop reports a turn that made no progress for the watchdog period.
-func (s *claudeSession) watchdogLoop() {
-	period := s.eng.watchdog / 10
-	if period > 30*time.Second {
-		period = 30 * time.Second
-	}
-	if period < 10*time.Millisecond {
-		period = 10 * time.Millisecond
-	}
-	tick := time.NewTicker(period)
-	defer tick.Stop()
-	for {
-		select {
-		case <-s.stop:
-			return
-		case <-tick.C:
-		}
-		s.mu.Lock()
-		fire := s.turn != nil && !s.watchdogFired && !s.suspended && len(s.pending) == 0 &&
-			!syreToolRunning(s.turn.tools) && s.eng.now().Sub(s.lastActivity) >= s.eng.watchdog
-		var tid string
-		if fire {
-			s.watchdogFired = true
-			tid = s.turn.id
-		}
-		s.mu.Unlock()
-		if fire {
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: tid, Error: &protocol.AgentChatError{
-				Kind:    protocol.ErrKindTimeout,
-				Message: fmt.Sprintf("claude has made no progress for %s; cancel the turn or keep waiting", s.eng.watchdog.Round(time.Second)),
-			}})
-		}
-	}
-}
-
 // --- Reading the stream ---------------------------------------------------------------
 
 type claudeLine struct {
@@ -1123,9 +1079,6 @@ func (s *claudeSession) readLoop(proc ccProcess, gen int) {
 		}
 		s.mu.Lock()
 		current := gen == s.procGen
-		if current {
-			s.lastActivity = s.eng.now()
-		}
 		s.mu.Unlock()
 		if !current {
 			continue
@@ -2305,7 +2258,7 @@ func (s *claudeSession) Suspend() error {
 	return nil
 }
 
-// Resume thaws the claude process tree; the watchdog restarts from now (Suspender).
+// Resume thaws the claude process tree (Suspender).
 func (s *claudeSession) Resume() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2318,6 +2271,5 @@ func (s *claudeSession) Resume() error {
 		}
 	}
 	s.suspended = false
-	s.lastActivity = s.eng.now()
 	return nil
 }

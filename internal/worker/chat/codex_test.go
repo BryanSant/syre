@@ -91,6 +91,12 @@ func (f *fakeCodex) handler(p *ccFakeProc, msg map[string]any) {
 		if f.onTurn != nil {
 			go f.onTurn(p, n)
 		}
+	case "turn/steer":
+		// codex takes the steer in at its next model request: its userMessage item.
+		params, _ := msg["params"].(map[string]any)
+		reply(map[string]any{"turnId": params["expectedTurnId"]})
+		p.send(map[string]any{"method": "item/started", "params": map[string]any{"threadId": "thr_1", "turnId": "turn_1",
+			"item": map[string]any{"type": "userMessage", "id": "u1", "clientId": params["clientUserMessageId"], "content": []any{}}}})
 	case "turn/interrupt":
 		reply(map[string]any{})
 		p.send(`{"method":"turn/completed","params":{"threadId":"thr_1","turn":{"id":"turn_1","items":[],"status":"interrupted","error":null}}}`)
@@ -555,5 +561,28 @@ func TestCodexTokenUsageMultiStepAndMultiTurn(t *testing.T) {
 	// Turn 2 delta: total input = 500 (300 cached -> 200 uncached), output = 40 + 10 = 50.
 	if u2 == nil || u2.InputTokens != 200 || u2.CacheReadTokens != 300 || u2.OutputTokens != 50 {
 		t.Fatalf("turn 2 usage = %+v, want in=200 cacheRead=300 out=50", u2)
+	}
+}
+
+// A note steered into a running codex turn goes as turn/steer on that turn and is
+// reported heard when codex records it as a userMessage with the steer's id.
+func TestCodexSteer(t *testing.T) {
+	e, f, _ := newTestCodex(t, true)
+	f.onTurn = func(p *ccFakeProc, n int) {
+		p.send(`{"method":"item/agentMessage/delta","params":{"threadId":"thr_1","turnId":"turn_1","itemId":"m","delta":"one"}}`)
+	}
+	s, rec := openCodex(t, e, protocol.AgentChatOpen{Cwd: "/w"})
+	_ = s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "count"})
+	rec.wait(t, isKind(protocol.EventMessageDelta))
+	if err := s.(Steerer).Steer(context.Background(), protocol.AgentChatPrompt{TurnID: "t1", Text: "[Syre] note", Steer: true, SteerID: "steer-1"}); err != nil {
+		t.Fatal(err)
+	}
+	heard, _ := rec.wait(t, isKind(protocol.EventSteerHeard))
+	if heard.MessageID != "steer-1" || heard.TurnID != "t1" {
+		t.Fatalf("heard = %+v", heard)
+	}
+	sp := f.lastCall("turn/steer")["params"].(map[string]any)
+	if sp["expectedTurnId"] != "turn_1" || sp["clientUserMessageId"] != "steer-1" {
+		t.Fatalf("turn/steer = %v", sp)
 	}
 }

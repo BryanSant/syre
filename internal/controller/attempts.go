@@ -141,6 +141,10 @@ func (h *Hub) finishIssueAttempt(ctx context.Context, tk store.Issue, cs store.C
 			a.VerifyFailed = &failed
 		}
 	}
+	if category == protocol.ErrKindStalled && dig != nil {
+		// What stalled it (which command, for how long), for the next attempt's packet.
+		a.Detail = oneLine(dig.Summary, 300)
+	}
 	if attemptTerminal(status) {
 		now := time.Now().UTC()
 		a.EndedAt = &now

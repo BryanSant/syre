@@ -351,36 +351,30 @@ func (s *silentSession) Close() error {
 	return nil
 }
 
-func TestManagerWatchdogAndCancelGrace(t *testing.T) {
+// A quiet turn is the hub's call (docs/design/stall-handling.md): the manager never
+// reports or ends one, however long it stays quiet, and its progress says when the agent
+// was last heard from. A cancel the engine ignores ends after the grace period.
+func TestManagerQuietTurnAndCancelGrace(t *testing.T) {
 	eng := &silentEngine{closed: make(chan struct{})}
 	tm := newTestManager(t, func(o *ManagerOptions) {
 		o.Engines = map[string]Engine{"silent": eng}
-		o.TurnWatchdog = 10 * time.Minute
 	})
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: "silent"})
 	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "hi"})
-	_, i := tm.col.waitFor(t, 0, "working", func(e protocol.AgentChatEvent) bool { return e.Status == protocol.ChatStatusWorking })
+	_, j := tm.col.waitFor(t, 0, "working", func(e protocol.AgentChatEvent) bool { return e.Status == protocol.ChatStatusWorking })
 
-	tm.clock.Advance(9 * time.Minute)
+	tm.clock.Advance(3 * time.Hour)
 	tm.Sweep()
-	tm.clock.Advance(2 * time.Minute)
-	tm.Sweep()
-	tm.Sweep() // fires once per quiet period
-	ev, j := tm.col.waitFor(t, i, "timeout", errKind(protocol.ErrKindTimeout))
-	if ev.TurnID != "t1" {
-		t.Fatalf("timeout = %+v", ev)
-	}
-	n := 0
 	for _, e := range tm.col.all() {
 		if e.Kind == protocol.EventError {
-			n++
+			t.Fatalf("the manager reported a quiet turn: %+v", e)
 		}
 	}
-	if n != 1 {
-		t.Fatalf("watchdog fired %d times", n)
-	}
 	if !tm.chatInfo("c1").TurnActive {
-		t.Fatal("the watchdog must keep the turn running (the user can wait or cancel)")
+		t.Fatal("the quiet turn must keep running")
+	}
+	if p := tm.Progress()["c1"]; !p.TurnActive || !p.StreamAt.IsZero() {
+		t.Fatalf("progress = %+v, want a running turn the agent never reported on", p)
 	}
 
 	// The engine ignores the cancel: the manager ends the turn after the grace period.
@@ -394,7 +388,7 @@ func TestManagerWatchdogAndCancelGrace(t *testing.T) {
 	}
 }
 
-func TestManagerElicitationSuspendsWatchdog(t *testing.T) {
+func TestManagerElicitationWaitsForTheUser(t *testing.T) {
 	tm := newTestManager(t, nil)
 	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent})
 	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "needs ASK_PERMISSION"})
@@ -626,4 +620,22 @@ func TestManagerOnOpenChatsChange(t *testing.T) {
 	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t2", Text: "revive"})
 	tm.col.waitFor(t, idx+1, "second turn_end", kind(protocol.EventTurnEnd))
 	waitUntil(t, "reopen callback fired", func() bool { return tm.chatInfo("c1").Open && count() > beforeReopen })
+}
+
+// A note steered into a running turn (stall handling) reaches an engine that takes it and
+// comes back as steer_heard; with no turn running it is dropped.
+func TestManagerSteer(t *testing.T) {
+	tm := newTestManager(t, nil)
+	tm.mock.SlowDuration = 2 * time.Second
+	tm.Open(protocol.AgentChatOpen{ChatID: "c1", Agent: MockAgent, Cwd: t.TempDir()})
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "SLOW_TURN"})
+	_, i := tm.col.waitFor(t, 0, "first delta", kind(protocol.EventMessageDelta))
+	tm.Prompt(protocol.AgentChatPrompt{ChatID: "c1", TurnID: "t1", Text: "[Syre] note", Steer: true, SteerID: "s1"})
+	heard, _ := tm.col.waitFor(t, i, "steer heard", kind(protocol.EventSteerHeard))
+	if heard.MessageID != "s1" || heard.TurnID != "t1" {
+		t.Fatalf("heard = %+v", heard)
+	}
+	if p := tm.Progress()["c1"]; p.StreamAt.IsZero() || !p.TurnActive {
+		t.Fatalf("progress = %+v", p)
+	}
 }

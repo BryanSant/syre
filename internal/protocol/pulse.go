@@ -23,6 +23,10 @@ const (
 	PulseTriggerTaskCompleted      = "task_completed"
 	PulseTriggerTaskFailed         = "task_failed"
 	PulseTriggerTaskWaitingInput   = "task_waiting_input"
+	// PulseTriggerStalledSession: an automatic session made no progress through Syre's
+	// notes, a declared wait passed its deadline without progress, or it reached the cap
+	// on declared waiting (docs/design/stall-handling.md). Summary is its fact sheet.
+	PulseTriggerStalledSession = "stalled_session"
 )
 
 // PulseTrigger describes one actionable change summarized on the Trigger line.
@@ -289,6 +293,16 @@ func formatPulseTrigger(tr PulseTrigger) string {
 			return s
 		}
 		return "directive expiring"
+	case PulseTriggerStalledSession:
+		s := tr.IssueSID
+		if s == "" {
+			s = "session"
+		}
+		s += " stalled"
+		if sum := strings.TrimSpace(tr.Summary); sum != "" {
+			s += ": " + sum
+		}
+		return s
 	case PulseTriggerBoardIdle:
 		if p := strings.TrimSpace(tr.Project); p != "" {
 			return p + " board idle"

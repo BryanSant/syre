@@ -26,6 +26,7 @@ import { BoardCard, BoardColumn, SwimlaneBy, buildIssueBoard, defaultLaneBy } fr
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
 import { IssueIdComponent } from '../../shared/issue-id.component';
 import { isApplePlatform, shortcutLabel } from '../../layout/hotkey.service';
+import { StallStore } from '../../core/state/stall.store';
 
 export const COLUMN_LABELS: Record<BoardColumn, string> = {
   backlog: 'Backlog',
@@ -160,6 +161,8 @@ const LANE_KEY = 'syre.plan.lanes';
                         @if (card.kind === 'issue') {
                           @if (card.waiting) {
                             <span class="block mt-0.5 fs-11 text-[var(--sy-amber)]" data-testid="card-waiting">Waiting for you</span>
+                          } @else if (card.stall) {
+                            <span class="block mt-0.5 fs-11 text-[var(--sy-amber)] line-clamp-2" data-testid="card-stall" [title]="card.stallTitle">{{ card.stall }}</span>
                           }
                           @if (card.leaseMachine || card.leaseAgent) {
                             <span class="block mt-0.5 fs-11 text-[var(--sy-text-muted)] truncate" data-testid="lease">{{ leaseLine(card) }}</span>
@@ -228,7 +231,7 @@ const LANE_KEY = 'syre.plan.lanes';
                     <td class="text-[var(--sy-text-secondary)]">{{ card.priority === 'P0' || (card.work && work.isExpedited(card.id)) ? '⚑ ' : '' }}{{ card.laneName }}</td>
                     <td class="text-[var(--sy-text-secondary)]">{{ card.agent }}</td>
                     <td class="text-[var(--sy-text-secondary)]">{{ card.machine || card.leaseMachine }}</td>
-                    <td class="text-[var(--sy-text-muted)] max-w-[320px] truncate">{{ card.waiting ? 'Waiting for you' : card.digest || card.now }}</td>
+                    <td class="text-[var(--sy-text-muted)] max-w-[320px] truncate">{{ card.waiting ? 'Waiting for you' : card.stall || card.digest || card.now }}</td>
                   </tr>
                 }
               </tbody>
@@ -354,6 +357,7 @@ export class PlanViewComponent {
   readonly ui = inject(ViewUiStore);
   private readonly decisions = inject(DecisionsStore);
   private readonly fleet = inject(FleetStore);
+  private readonly stalls = inject(StallStore);
   readonly discovery = inject(ProjectDiscoveryStore);
   readonly discoveryPreviewNames = computed(() => {
     const names = this.discovery.proposals().map((p) => p.suggested_name || p.key);
@@ -381,6 +385,8 @@ export class PlanViewComponent {
       tasks: this.fleet.tasks(),
       adHoc: this.work.items(),
       taskActivity: (id) => this.work.taskActivity(id),
+      issueStall: (tk) => (tk.lease?.task_id ? this.stalls.forTask(tk.lease.task_id) : undefined) ?? this.stalls.byIssue()[tk.id],
+      now: this.stalls.now(),
       expedited: (id) => this.work.isExpedited(id),
       laneBy: this.laneBy(),
       showBacklog: this.showBacklog(),

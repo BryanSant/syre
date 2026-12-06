@@ -94,6 +94,7 @@ func (d *Daemon) initChat() {
 		OnRateLimit:       d.onChatRateLimit,
 		OnActivity:        d.activity.Update,
 		OnOpenChatsChange: d.kickHeartbeat,
+		KeepOpen:          d.keepChatOpen,
 		MachineName:       d.cfg.Name,
 		// The orchestrator's skills (SYR-BPFVN), kept in syred's state dir.
 		SkillPluginDir:        chat.SkillPluginDir(d.stateDir()),

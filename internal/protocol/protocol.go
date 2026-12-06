@@ -549,6 +549,9 @@ type WorkerHeartbeatPayload struct {
 	// Samples is how many heartbeats Metrics averages (0 or 1: one). The spool compacts
 	// old vitals into 1-minute and 1-hour means when it runs out of room.
 	Samples int `json:"samples,omitzero"`
+	// Progress is what the machine saw of each hosted session's progress (stall
+	// handling, docs/design/stall-handling.md): one entry per hosted chat and agent task.
+	Progress []SessionProgress `json:"progress,omitempty"`
 }
 
 // ExternalSessionPayload reports a coding agent session launched outside Syre
@@ -885,6 +888,9 @@ type FleetUpdatePayload struct {
 	ChatScope     any `json:"chat_scope,omitzero"`
 	// Person carries a login's display name when Kind is "person" (SYR-98VFV).
 	Person any `json:"person,omitzero"`
+	// Stall carries a session's stall state (protocol.SessionStall) when Kind is "stall";
+	// "stall_deleted" uses DeletedID (the chat id).
+	Stall any `json:"stall,omitzero"`
 }
 
 // Policy directive kinds.

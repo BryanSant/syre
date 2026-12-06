@@ -599,6 +599,7 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 		return
 	}
 	h.renewWorkerIssueLeases(ctx, wc.id, p.ActiveTaskIDs, p.ActiveChatIDs, now)
+	h.stallOnProgress(ctx, wc.id, p.Progress, p.At, h.stallClock())
 	if w, err := h.store.GetWorker(ctx, wc.id); err == nil {
 		metrics := p.Metrics
 		if metrics == nil {

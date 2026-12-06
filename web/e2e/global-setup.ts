@@ -301,6 +301,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         SYRE_DISABLE_AGENT_DISCOVERY: '1',
         // Check for Updates reads an empty local release site, never syre.dev.
         SYRE_DOWNLOAD_URL: pathToFileURL(path.join(tmpDir, 'releases')).href,
+        // One stall-settings minute lasts 5 s: stall.spec.ts runs the ladder in seconds.
+        SYRE_STALL_MINUTE: '5s',
       }),
     },
   );

@@ -599,6 +599,7 @@ func (s *Server) handleGetFleet(w http.ResponseWriter, r *http.Request) {
 		"pause":              res.Pause,
 		"autopilot":          s.hub.AutopilotState(r.Context()),
 		"activity":           s.hub.activityList(),
+		"stalls":             s.hub.stallList(r.Context()),
 		"reviews":            reviews,
 		"directives":         directives,
 		"machine_groups":     s.hub.machineGroups(r.Context()),
@@ -941,6 +942,8 @@ type settingsResponse struct {
 	RoutingPolicy *store.RoutingPolicy `json:"routing_policy,omitzero"`
 	// RecoveryPolicy is the fleet default per-category failure recovery policy (SYR-8D5WZ).
 	RecoveryPolicy *store.RecoveryPolicy `json:"recovery_policy,omitzero"`
+	// Stall is the stall handling ladder (docs/design/stall-handling.md).
+	Stall StallSettings `json:"stall"`
 	// OrchestratorWorkerID is the machine new Orchestrator chats run on ("" = the hub's own).
 	OrchestratorWorkerID string `json:"orchestrator_worker_id"`
 	// RetryLimit is how many times an issue run failing for a retryable reason runs again.
@@ -1018,6 +1021,7 @@ func (s *Server) buildSettingsResponse(ctx context.Context) settingsResponse {
 		EpicAffinity:             fleetEpicAffinityFromMap(saved),
 		RoutingPolicy:            fleetRoutingPolicyFromMap(saved),
 		RecoveryPolicy:           mergeRecoveryPolicies(fleetRecoveryPolicyFromMap(saved), nil),
+		Stall:                    stallSettingsFrom(saved),
 		OrchestratorPolicyWrites: s.hub.orchestratorPolicyWrites(ctx),
 		OverrideSelfApprove:      s.hub.overrideSelfApprove(ctx),
 		OrchestratorBackend:      store.ChatBackendAgent,

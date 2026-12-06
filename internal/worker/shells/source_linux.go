@@ -96,7 +96,36 @@ func parseStat(pid int, raw []byte, boot time.Time) (Proc, bool) {
 	return p, true
 }
 
-func (s *procSource) Details(*Proc) {}
+// Details reads /proc/<pid>/io: rchar + wchar count every read and write syscall
+// (files, pipes, sockets, terminals), so a command talking to a remote service shows.
+func (s *procSource) Details(p *Proc) {
+	raw, err := os.ReadFile(s.root + "/" + strconv.Itoa(p.PID) + "/io")
+	if err != nil {
+		return // exited, or another user's process
+	}
+	if io, ok := parseIO(raw); ok {
+		p.IO, p.IOKnown = io, true
+	}
+}
+
+// parseIO sums rchar and wchar of a /proc/<pid>/io file.
+func parseIO(raw []byte) (uint64, bool) {
+	var sum uint64
+	n := 0
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		k, v, ok := strings.Cut(line, ":")
+		if !ok || (k != "rchar" && k != "wchar") {
+			continue
+		}
+		x, err := strconv.ParseUint(strings.TrimSpace(v), 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		sum += x
+		n++
+	}
+	return sum, n == 2
+}
 
 func (s *procSource) Argv(pid int) []string {
 	raw, err := os.ReadFile(s.root + "/" + strconv.Itoa(pid) + "/cmdline")

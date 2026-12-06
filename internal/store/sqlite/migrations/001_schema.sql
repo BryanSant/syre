@@ -460,6 +460,16 @@ CREATE INDEX idx_chat_sessions_project ON chat_sessions(project_id, updated_at D
 
 -- A chat's scope limits where the Orchestrator may send work (SYR-FJA2T); no row means
 -- all machines.
+-- Stall handling (docs/design/stall-handling.md): the hub's record of one agent chat's
+-- quiet clock, declared wait and stall ladder (notes sent, interrupt, Orchestrator wake,
+-- stalled ending), as JSON. It survives hub restarts so a declared wait is still honoured
+-- and a ladder does not start over.
+CREATE TABLE session_stalls (
+    chat_id    TEXT PRIMARY KEY REFERENCES chat_sessions(id) ON DELETE CASCADE,
+    stall_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE chat_scopes (
     chat_id     TEXT PRIMARY KEY REFERENCES chat_sessions(id) ON DELETE CASCADE,
     scope_json  TEXT NOT NULL,

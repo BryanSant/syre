@@ -599,6 +599,11 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 			}
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: ans}}}, nil, nil
 		})
+		// Declared waits (stall handling): every session Syre runs may declare one (the
+		// Orchestrator waits on pulses instead).
+		if !cs.FleetTools {
+			h.addStallTools(srv, chatID)
+		}
 		if issueID != "" {
 			h.addChatIssueTools(srv, cs)
 		} else if !cs.FleetTools {

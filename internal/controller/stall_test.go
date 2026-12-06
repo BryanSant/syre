@@ -1,0 +1,387 @@
+package controller
+
+import (
+	"encoding/json/v2"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
+)
+
+// The stall ladder's decisions on a fake clock (docs/design/stall-handling.md).
+
+var stallT0 = time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+
+func testStallConfig() stallConfig {
+	return stallConfig{
+		quiet: 10 * time.Minute, interrupt: 30 * time.Minute, secondNote: 30 * time.Minute, thirdNote: 90 * time.Minute,
+		orchestrator: 30 * time.Minute, end: 30 * time.Minute, maxWait: 4 * time.Hour, noteUser: true,
+	}
+}
+
+// stallRun drives one record minute by minute and collects what it decided, by minute.
+type stallRun struct {
+	t    *testing.T
+	doc  stallDoc
+	in   stallInput
+	acts map[int][]stallAction
+}
+
+func newStallRun(t *testing.T, in stallInput) *stallRun {
+	in.cfg = testStallConfig()
+	in.canInterrupt = true
+	return &stallRun{t: t, in: in, acts: map[int][]stallAction{}}
+}
+
+// at runs the decision at minute m (progress and inputs as set).
+func (r *stallRun) at(m int) []stallAction {
+	r.in.now = stallT0.Add(time.Duration(m) * time.Minute)
+	acts := stallDecide(&r.doc, r.in)
+	if len(acts) > 0 {
+		r.acts[m] = append(r.acts[m], acts...)
+	}
+	return acts
+}
+
+// through runs minutes from..to.
+func (r *stallRun) through(from, to int) {
+	for m := from; m <= to; m++ {
+		r.at(m)
+	}
+}
+
+// kinds lists what was decided, as "minute:kind" in order.
+func (r *stallRun) kinds() []string {
+	var out []string
+	for m := 0; m <= 24*60; m++ {
+		for _, a := range r.acts[m] {
+			name := map[stallActKind]string{actNote: "note", actInterrupt: "interrupt", actWake: "wake", actTell: "tell", actOrchestrator: "orchestrator", actEnd: "end"}[a.kind]
+			if a.kind == actNote {
+				name += "/" + a.mode
+			}
+			out = append(out, itoaMin(m)+":"+name)
+		}
+	}
+	return out
+}
+
+func itoaMin(m int) string { return (time.Duration(m) * time.Minute).String() }
+
+func inertCommand(started time.Time) *protocol.CommandProgress {
+	return &protocol.CommandProgress{ToolCallID: "t1", Command: "npm test", StartedAt: started,
+		ProcessProgress: protocol.ProcessProgress{PID: 42, CPUKnown: true, IOKnown: true}}
+}
+
+func sameKinds(t *testing.T, got, want []string) {
+	t.Helper()
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("ladder:\n got  %v\n want %v", got, want)
+	}
+}
+
+// Automatic work, mid-turn, an inert foreground command on an engine that takes no
+// message during a turn: notes are held, the turn is interrupted at 30m and the note goes
+// as a new turn; then the widening notes, one Orchestrator wake and the stalled ending.
+func TestStallLadderAutomaticInertCommand(t *testing.T) {
+	r := newStallRun(t, stallInput{automatic: true, turnActive: true,
+		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
+	r.at(0)
+	if r.doc.View.State != protocol.StallActive {
+		t.Fatalf("state at 0 = %q, want active", r.doc.View.State)
+	}
+	r.through(1, 300)
+	sameKinds(t, r.kinds(), []string{
+		// After the interrupt the note runs as a turn of its own: later notes are held
+		// like the first (this engine takes no message during a turn).
+		"10m0s:note/held", "30m0s:interrupt", "2h0m0s:note/held", "2h30m0s:orchestrator", "3h0m0s:end",
+	})
+	v := r.doc.View
+	if v.State != protocol.StallStalled || v.CommandState != protocol.CommandInert || v.Subject != "`npm test`" {
+		t.Fatalf("final view = %+v", v)
+	}
+	if !strings.Contains(v.Facts, "`npm test` (started") || !strings.Contains(v.Facts, "no CPU, no I/O and no output") {
+		t.Fatalf("facts = %q", v.Facts)
+	}
+	end := r.acts[180][0]
+	if !strings.HasPrefix(end.text, "Stalled: no progress for 3h0") || !strings.Contains(end.text, "`npm test`") {
+		t.Fatalf("stalled reason = %q", end.text)
+	}
+	if note := r.acts[30][0].text; !strings.Contains(note, "interrupted your turn") || !strings.Contains(note, "ended only the watcher") || !strings.Contains(note, "wait_for") {
+		t.Fatalf("interrupt note = %q", note)
+	}
+}
+
+// A command that keeps doing I/O without CPU is polling something: notes, but never an
+// interrupt; three notes without progress wake the Orchestrator once, then it ends.
+func TestStallPollingCommandIsNeverInterrupted(t *testing.T) {
+	r := newStallRun(t, stallInput{automatic: true, turnActive: true, canSteer: true})
+	for m := 0; m <= 300; m++ {
+		fg := inertCommand(stallT0)
+		fg.IOAt = stallT0.Add(time.Duration(m) * time.Minute) // I/O every minute
+		r.in.progress = protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: fg}
+		r.at(m)
+		if m == 15 && r.doc.View.CommandState != protocol.CommandPolling {
+			t.Fatalf("command state = %q, want polling", r.doc.View.CommandState)
+		}
+	}
+	sameKinds(t, r.kinds(), []string{
+		"10m0s:note/steer", "40m0s:note/steer", "2h10m0s:note/steer", "2h40m0s:orchestrator", "3h10m0s:end",
+	})
+	if !r.doc.View.InterruptedAt.IsZero() {
+		t.Fatal("a polling command was interrupted")
+	}
+}
+
+// A polling command is judged as of its report, not of the sweep: a report as old as the
+// window (the heartbeat's cadence) never turns it inert.
+func TestStallPollingJudgedAsOfItsReport(t *testing.T) {
+	fg := inertCommand(stallT0)
+	fg.IOAt = stallT0.Add(29 * time.Minute)
+	r := newStallRun(t, stallInput{automatic: true, turnActive: true,
+		progress:   protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: fg},
+		reportedAt: stallT0.Add(29*time.Minute + 30*time.Second)})
+	r.through(0, 45)
+	if r.doc.View.CommandState != protocol.CommandPolling || !r.doc.View.InterruptedAt.IsZero() {
+		t.Fatalf("view = %+v", r.doc.View)
+	}
+}
+
+// A note steered into the turn and heard: no interrupt (the session heard the facts).
+func TestStallHeardNoteIsNotInterrupted(t *testing.T) {
+	r := newStallRun(t, stallInput{automatic: true, turnActive: true, canSteer: true,
+		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
+	r.through(0, 10)
+	r.doc.View.NoteHeard = true // EventSteerHeard
+	r.through(11, 60)
+	for _, k := range r.kinds() {
+		if strings.Contains(k, "interrupt") {
+			t.Fatalf("interrupted after the note was heard: %v", r.kinds())
+		}
+	}
+}
+
+// A session the user drives: notes at 10m, 40m and 130m, never an interrupt, an
+// Orchestrator wake or an ending, however long it stays quiet.
+func TestStallUserSessionOnlyNotes(t *testing.T) {
+	r := newStallRun(t, stallInput{automatic: false, turnActive: true,
+		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
+	r.through(0, 24*60)
+	sameKinds(t, r.kinds(), []string{"10m0s:note/held", "40m0s:note/held", "2h10m0s:note/held"})
+
+	// Between turns with a silent background job: the notes are new messages.
+	r = newStallRun(t, stallInput{automatic: false, turnActive: false,
+		progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
+			Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.JobShell, State: protocol.JobRunning, Command: "npm run e2e", StartedAt: stallT0}}}})
+	r.through(0, 24*60)
+	sameKinds(t, r.kinds(), []string{"10m0s:note/new_turn", "40m0s:note/new_turn", "2h10m0s:note/new_turn"})
+	if v := r.doc.View; v.Shape != protocol.StallBetweenTurns || v.Subject != "`npm run e2e`" {
+		t.Fatalf("view = %+v", v)
+	}
+
+	// Notes to the user's own sessions turned off: nothing is sent.
+	r = newStallRun(t, stallInput{automatic: false, turnActive: false,
+		progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
+			Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.JobShell, State: protocol.JobRunning, Command: "x"}}}})
+	r.in.cfg.noteUser = false
+	r.through(0, 60)
+	sameKinds(t, r.kinds(), []string{"10m0s:note/off", "40m0s:note/off"})
+}
+
+// Between turns with nothing left running, the session waits for the user: no ladder.
+func TestStallBetweenTurnsWithoutJobsWaitsForUser(t *testing.T) {
+	r := newStallRun(t, stallInput{automatic: false, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
+		Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.JobShell, State: protocol.JobIdle}}}})
+	r.through(0, 300)
+	if len(r.kinds()) != 0 || r.doc.View.State != protocol.StallWaitingUser {
+		t.Fatalf("state %q, decided %v", r.doc.View.State, r.kinds())
+	}
+}
+
+// Progress (CPU, output, a job's state, the agent's own stream) restarts the clock and
+// the ladder; I/O alone and the agent's answer to a note do not.
+func TestStallProgressResetsTheLadder(t *testing.T) {
+	r := newStallRun(t, stallInput{automatic: true, turnActive: true,
+		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
+	r.through(0, 12)
+	if r.doc.View.Notes != 1 {
+		t.Fatalf("notes = %d", r.doc.View.Notes)
+	}
+	r.in.progress.CPUAt = stallT0.Add(12 * time.Minute)
+	r.at(13)
+	if v := r.doc.View; v.Notes != 0 || v.State != protocol.StallActive {
+		t.Fatalf("after CPU: %+v", v)
+	}
+	r.in.progress.IOAt = stallT0.Add(20 * time.Minute) // I/O alone
+	r.through(14, 23)
+	if r.doc.View.Notes != 1 {
+		t.Fatalf("I/O alone must not reset the ladder (notes %d)", r.doc.View.Notes)
+	}
+	// The agent answers a note Syre started as a turn: not progress.
+	r.doc.SyreTurn, r.doc.SyreFrom = "syre-turn", stallT0.Add(23*time.Minute)
+	r.in.progress.StreamAt = stallT0.Add(24 * time.Minute)
+	r.at(24)
+	if r.doc.View.Notes != 1 {
+		t.Fatalf("the answer to a note reset the ladder (notes %d)", r.doc.View.Notes)
+	}
+	r.doc.SyreTurn, r.doc.SyreUntil = "", stallT0.Add(24*time.Minute+30*time.Second)
+	r.at(25) // the heartbeat after the turn still reports the answer's stream
+	if r.doc.View.Notes != 1 {
+		t.Fatalf("the answer counted as progress once its turn ended (notes %d)", r.doc.View.Notes)
+	}
+	r.in.progress.StreamAt = stallT0.Add(25 * time.Minute)
+	r.at(25)
+	if r.doc.View.Notes != 0 {
+		t.Fatalf("the agent's own stream must reset the ladder (notes %d)", r.doc.View.Notes)
+	}
+}
+
+// The clock stops while suspended, while the machine is offline and while a question
+// waits for the user; it resumes where it stopped.
+func TestStallClockStopsWhilePaused(t *testing.T) {
+	for _, pause := range []string{"suspended", "offline", "question"} {
+		r := newStallRun(t, stallInput{automatic: true, turnActive: true,
+			progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
+		r.through(0, 5)
+		switch pause {
+		case "suspended":
+			r.in.suspended = true
+		case "offline":
+			r.in.offline = true
+		case "question":
+			r.in.question = true
+		}
+		r.through(6, 120)
+		if len(r.kinds()) != 0 || r.doc.View.Paused != pause {
+			t.Fatalf("%s: decided %v (paused %q)", pause, r.kinds(), r.doc.View.Paused)
+		}
+		r.in.suspended, r.in.offline, r.in.question = false, false, false
+		r.through(121, 125) // quiet 5m before + 5m after = 10m at minute 125
+		sameKinds(t, r.kinds(), []string{"2h5m0s:note/held"})
+	}
+}
+
+// A declared wait holds off every note and interrupt until its deadline. A waiting_on
+// deadline that passes with no progress wakes the Orchestrator (automatic work).
+func TestStallDeclaredWaitSuppressesTheLadder(t *testing.T) {
+	r := newStallRun(t, stallInput{automatic: true, turnActive: true,
+		progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
+	r.at(0)
+	until := stallT0.Add(90 * time.Minute)
+	r.doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitingOn, What: "the release build", DeclaredAt: stallT0, Until: until}
+	r.doc.Floor = stallT0
+	r.through(1, 89)
+	if len(r.kinds()) != 0 || r.doc.View.State != protocol.StallDeclared {
+		t.Fatalf("decided %v in a declared wait (state %q)", r.kinds(), r.doc.View.State)
+	}
+	// The deadline: the wait checker marks it timed out.
+	w := r.doc.View.Wait
+	w.ResolvedAt, w.Outcome = until, protocol.WaitTimedOut
+	r.through(90, 91)
+	sameKinds(t, r.kinds(), []string{"1h30m0s:orchestrator", "1h30m0s:note/held"})
+	r.through(92, 200)
+	sameKinds(t, r.kinds(), []string{"1h30m0s:orchestrator", "1h30m0s:note/held", "2h0m0s:note/held", "2h1m0s:end"})
+	if !strings.Contains(r.acts[90][0].text, "declared wait on the release build passed its deadline") {
+		t.Fatalf("orchestrator reason = %q", r.acts[90][0].text)
+	}
+}
+
+// A wait_for that resolves wakes the session with the facts; a waiting_on condition that
+// resolves while the session still waits is told at once.
+func TestStallWaitResolutionWakesOrTells(t *testing.T) {
+	r := newStallRun(t, stallInput{automatic: true, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0}})
+	r.at(0)
+	r.doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitFor, DeclaredAt: stallT0, Until: stallT0.Add(2 * time.Hour),
+		Condition: &protocol.WaitCondition{Kind: protocol.ConditionCIChecks, Repo: "r", PR: 12}}
+	r.through(1, 40)
+	w := r.doc.View.Wait
+	w.ResolvedAt, w.Outcome, w.Detail = stallT0.Add(41*time.Minute), protocol.WaitMet, "the CI checks of PR 12 are passed"
+	acts := r.at(41)
+	if len(acts) != 1 || acts[0].kind != actWake || !strings.Contains(acts[0].text, "wait_for: CI checks of PR 12 met") {
+		t.Fatalf("wake = %+v", acts)
+	}
+	if r.at(42) != nil {
+		t.Fatal("woke twice")
+	}
+
+	r = newStallRun(t, stallInput{automatic: false, turnActive: true, progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0}})
+	r.at(0)
+	r.doc.View.Wait = &protocol.DeclaredWait{Kind: protocol.WaitingOn, What: "CI", DeclaredAt: stallT0, Until: stallT0.Add(2 * time.Hour),
+		Condition: &protocol.WaitCondition{Kind: protocol.ConditionIssue, Issue: "i7", Status: "done"}}
+	r.doc.View.Wait.ResolvedAt, r.doc.View.Wait.Outcome, r.doc.View.Wait.Detail = stallT0.Add(5*time.Minute), protocol.WaitMet, "issue i7 is done"
+	acts = r.at(5)
+	if len(acts) != 1 || acts[0].kind != actTell || !strings.Contains(acts[0].text, "issue i7 to reach done") || !strings.Contains(acts[0].text, "issue i7 is done") {
+		t.Fatalf("tell = %+v", acts)
+	}
+}
+
+// A silent agent with no command running counts as inert (nothing survives to wait on).
+func TestStallSilentAgentIsInterrupted(t *testing.T) {
+	r := newStallRun(t, stallInput{automatic: true, turnActive: true, progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0}})
+	r.through(0, 31)
+	sameKinds(t, r.kinds(), []string{"10m0s:note/held", "30m0s:interrupt"})
+	if r.doc.View.Subject != "the agent" {
+		t.Fatalf("subject = %q", r.doc.View.Subject)
+	}
+	// Unknown I/O (the OS does not say) is never treated as inert.
+	r = newStallRun(t, stallInput{automatic: true, turnActive: true})
+	fg := inertCommand(stallT0)
+	fg.IOKnown = false
+	r.in.progress = protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: fg}
+	r.through(0, 60)
+	sameKinds(t, r.kinds(), []string{"10m0s:note/held", "40m0s:note/held"})
+}
+
+// A foreground command whose process already exited: inert, and the facts say when.
+func TestStallExitedCommandFacts(t *testing.T) {
+	fg := inertCommand(stallT0)
+	fg.ExitedAt = stallT0.Add(2 * time.Minute)
+	r := newStallRun(t, stallInput{automatic: true, turnActive: true, progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: fg}})
+	r.through(0, 10)
+	if v := r.doc.View; v.CommandState != protocol.CommandInert || !strings.Contains(v.Facts, "its process exited at") {
+		t.Fatalf("view = %+v", v)
+	}
+}
+
+// The record and its view round-trip through JSON (the store and the browsers).
+func TestStallDocJSON(t *testing.T) {
+	d := stallDoc{View: protocol.SessionStall{ChatID: "c1", State: protocol.StallQuiet, Quiet: 3 * time.Second,
+		Wait: &protocol.DeclaredWait{Kind: protocol.WaitFor, Until: stallT0}}, PausedFor: time.Second, NoteQ: time.Minute,
+		OrchQ: time.Minute, WaitedFor: time.Hour, WaitGrant: time.Hour}
+	raw, err := d.encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := decodeStallDoc(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := json.Marshal(d.View, protocol.JSONOptions); err != nil {
+		t.Fatal(err)
+	}
+	if back.View.Quiet != 3*time.Second || back.WaitedFor != time.Hour || back.View.Wait == nil {
+		t.Fatalf("round trip: %+v", back)
+	}
+}
+
+// Answers to successive notes between turns never count as progress, even when the
+// heartbeat at the next note still reports the previous answer's stream.
+func TestStallSuccessiveAnswersAreNotProgress(t *testing.T) {
+	r := newStallRun(t, stallInput{automatic: false, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
+		Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.JobShell, State: protocol.JobRunning, Command: "x"}}}})
+	answer := func(m int) {
+		// Syre's note turn at m: the agent answers within the minute, the turn ends.
+		if r.doc.SyreFrom.IsZero() {
+			r.doc.SyreFrom = stallT0.Add(time.Duration(m) * time.Minute)
+		}
+		r.doc.SyreTurn = "n"
+		r.in.progress.StreamAt = stallT0.Add(time.Duration(m)*time.Minute + 30*time.Second)
+		r.doc.SyreTurn, r.doc.SyreUntil = "", stallT0.Add(time.Duration(m)*time.Minute+40*time.Second)
+	}
+	for m := 0; m <= 300; m++ {
+		if acts := r.at(m); len(acts) > 0 && acts[0].kind == actNote {
+			answer(m)
+		}
+	}
+	sameKinds(t, r.kinds(), []string{"10m0s:note/new_turn", "40m0s:note/new_turn", "2h10m0s:note/new_turn"})
+}

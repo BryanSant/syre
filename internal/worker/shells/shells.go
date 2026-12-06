@@ -36,7 +36,12 @@ type Proc struct {
 	// CPU is the cumulative user + system time, when CPUKnown.
 	CPU      time.Duration
 	CPUKnown bool
-	Zombie   bool
+	// IO is the cumulative bytes the process read and wrote, of every kind the OS counts
+	// (see the sources: files, pipes and sockets on Linux and Windows, disk only on
+	// macOS), when IOKnown.
+	IO      uint64
+	IOKnown bool
+	Zombie  bool
 }
 
 // Source reads the process table.
@@ -44,7 +49,8 @@ type Source interface {
 	// Snapshot lists every process.
 	Snapshot() ([]Proc, error)
 	// Details fills in what Snapshot leaves out because it is costly for every process
-	// (start time and CPU on Windows). Called only for processes of a session's tree.
+	// (start time and CPU on Windows, I/O everywhere, CPU on macOS). Called only for
+	// processes of a session's tree.
 	Details(p *Proc)
 	// Argv is pid's command line ("" entries where unknown).
 	Argv(pid int) []string
@@ -96,6 +102,9 @@ type Tracker struct {
 	sessions map[string]*session
 	argv     map[procID]string // cleaned command lines by process
 	lastTick time.Time
+	// exited are each session's shells whose process ended within exitedKeep (oldest
+	// first). They outlive the session's record but never cause a snapshot.
+	exited map[string][]ExitedShell
 }
 
 type procID struct {
@@ -111,6 +120,9 @@ type session struct {
 	hasReport bool
 }
 
+// exitedKeep is how long a shell that exited is remembered (Progress.Exited).
+const exitedKeep = 10 * time.Minute
+
 type shell struct {
 	id       procID
 	start    time.Time
@@ -121,6 +133,14 @@ type shell struct {
 	dangling bool
 	cpu      time.Duration // the tree's CPU at the last tick
 	cpuKnown bool
+
+	// Stall detection (Progress): the last tick the tree used the CPU (at least busyCPU
+	// of the tick) and did I/O (its summed I/O grew, or a process joined the tree).
+	cpuAt, ioAt time.Time
+	io          uint64 // the tree's summed I/O at the last tick
+	ioKnown     bool
+	sampled     bool          // io and pids hold a previous tick's values
+	pids        map[int]int64 // the tree's processes at the last tick (pid → start key)
 }
 
 // New returns a tracker reading the OS process table (or opts.Source).
@@ -137,7 +157,7 @@ func New(opts Options) *Tracker {
 	if opts.AfterFunc == nil {
 		opts.AfterFunc = func(d time.Duration, f func()) { time.AfterFunc(d, f) }
 	}
-	return &Tracker{opts: opts, sessions: map[string]*session{}, argv: map[procID]string{}}
+	return &Tracker{opts: opts, sessions: map[string]*session{}, argv: map[procID]string{}, exited: map[string][]ExitedShell{}}
 }
 
 // table is one snapshot indexed by pid and parent.
@@ -180,7 +200,7 @@ func (t *table) get(pid int) *Proc {
 	}
 	if !t.filled[pid] {
 		t.filled[pid] = true
-		if p.Start.IsZero() || !p.CPUKnown {
+		if p.Start.IsZero() || !p.CPUKnown || !p.IOKnown {
 			t.src.Details(p)
 		}
 	}
@@ -371,30 +391,45 @@ func isMCPServerArgv(argv []string) bool {
 // busy reports whether the shell runs a command: a live non-shell process under it, or
 // (where CPU time is known) the tree used the CPU since the last tick. A process counted
 // directly (an orphaned background job) is its own command.
-func (t *table) busy(top *Proc, sh *shell, dt time.Duration) (bool, time.Duration, bool) {
+func (t *table) busy(top *Proc, sh *shell, dt time.Duration) treeSample {
 	tree := t.subtree(top)
-	running := !IsShell(top.Name)
-	var cpu time.Duration
-	known := true
+	s := treeSample{running: !IsShell(top.Name), cpuKnown: true, ioKnown: true, pids: make(map[int]int64, len(tree))}
 	for _, p := range tree {
 		if p.Zombie {
 			continue
 		}
+		s.pids[p.PID] = startKey(p.Start)
 		if p != top && !IsShell(p.Name) {
-			running = true
+			s.running = true
 		}
 		if p.CPUKnown {
-			cpu += p.CPU
+			s.cpu += p.CPU
 		} else {
-			known = false
+			s.cpuKnown = false
+		}
+		if p.IOKnown {
+			s.io += p.IO
+		} else {
+			s.ioKnown = false
 		}
 	}
-	if !running && known && sh.cpuKnown && dt > 0 {
-		if used := cpu - sh.cpu; used > 0 && float64(used) >= busyCPU*float64(dt) {
-			running = true
+	if s.cpuKnown && sh.cpuKnown && dt > 0 {
+		if used := s.cpu - sh.cpu; used > 0 && float64(used) >= busyCPU*float64(dt) {
+			s.usedCPU = true
+			s.running = true
 		}
 	}
-	return running, cpu, known
+	return s
+}
+
+// treeSample is one tick's reading of a shell's process tree.
+type treeSample struct {
+	running           bool
+	cpu               time.Duration
+	cpuKnown, usedCPU bool
+	io                uint64
+	ioKnown           bool
+	pids              map[int]int64
 }
 
 // Tick takes one process snapshot, updates every session's shells and returns the
@@ -466,6 +501,7 @@ func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Shells {
 			}
 			p, ok := t.alive(id)
 			if !ok {
+				tr.exited[key] = append(tr.exited[key], ExitedShell{PID: id.pid, StartedAt: sh.start.UTC(), Command: sh.cmd, At: now.UTC()})
 				delete(s.shells, id)
 				continue
 			}
@@ -486,6 +522,7 @@ func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Shells {
 			delete(tr.sessions, key)
 		}
 	}
+	tr.pruneExitedLocked(now)
 	for id := range tr.argv {
 		if !usedArgv[id] {
 			delete(tr.argv, id)
@@ -495,11 +532,28 @@ func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Shells {
 }
 
 func (tr *Tracker) update(t *table, p *Proc, sh *shell, now time.Time, dt time.Duration) {
-	busy, cpu, known := t.busy(p, sh, dt)
-	if busy != sh.busy {
-		sh.busy, sh.since = busy, now
+	s := t.busy(p, sh, dt)
+	if s.running != sh.busy {
+		sh.busy, sh.since = s.running, now
 	}
-	sh.cpu, sh.cpuKnown = cpu, known
+	if s.usedCPU {
+		sh.cpuAt = now
+	}
+	if sh.sampled {
+		// Only growth counts: a sum drops when a process of the tree exits.
+		if s.ioKnown && sh.ioKnown && s.io > sh.io {
+			sh.ioAt = now
+		}
+		// A process that joined the tree (a polling loop's probe) is activity too.
+		for pid, start := range s.pids {
+			if old, ok := sh.pids[pid]; !ok || old != start {
+				sh.ioAt = now
+				break
+			}
+		}
+	}
+	sh.cpu, sh.cpuKnown = s.cpu, s.cpuKnown
+	sh.io, sh.ioKnown, sh.pids, sh.sampled = s.io, s.ioKnown, s.pids, true
 }
 
 // argvSettle is how old a process must be before an argument-less command line is
@@ -630,5 +684,99 @@ func (tr *Tracker) Kill(key string, idents []protocol.ShellIdent) ([]int, error)
 func (tr *Tracker) Forget(key string) {
 	tr.mu.Lock()
 	delete(tr.sessions, key)
+	delete(tr.exited, key)
 	tr.mu.Unlock()
+}
+
+// ProcProgress is one shell's activity, for stall detection
+// (docs/design/stall-handling.md).
+type ProcProgress struct {
+	PID       int
+	StartedAt time.Time
+	Command   string
+	Busy      bool
+	Dangling  bool
+	// CPUAt and IOAt are the last tick its process tree used the CPU (at least busyCPU of
+	// the tick) and did I/O (its summed I/O grew, or a process joined the tree); zero
+	// when not seen since the tracker found it.
+	CPUAt, IOAt time.Time
+	// CPUKnown and IOKnown: the OS reports CPU / I/O for every process of its tree.
+	CPUKnown, IOKnown bool
+}
+
+// ExitedShell is a shell whose process ended (At: the first tick it was gone).
+type ExitedShell struct {
+	PID       int
+	StartedAt time.Time
+	Command   string
+	At        time.Time
+}
+
+// Progress is a session's shells with their activity.
+type Progress struct {
+	// Shells are the live shells, oldest first, at most protocol.MaxJobs.
+	Shells []ProcProgress
+	// Exited are the shells that exited within the last 10 minutes, oldest first.
+	Exited []ExitedShell
+}
+
+// Progress returns session key's shells with their activity (false: the tracker knows
+// none).
+func (tr *Tracker) Progress(key string) (Progress, bool) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	tr.pruneExitedLocked(tr.opts.Now())
+	s := tr.sessions[key]
+	exited := tr.exited[key]
+	if s == nil && len(exited) == 0 {
+		return Progress{}, false
+	}
+	var out Progress
+	out.Exited = append([]ExitedShell(nil), exited...)
+	if s == nil {
+		return out, true
+	}
+	list := make([]*shell, 0, len(s.shells))
+	for _, sh := range s.shells {
+		list = append(list, sh)
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if !list[i].start.Equal(list[j].start) {
+			return list[i].start.Before(list[j].start)
+		}
+		return list[i].id.pid < list[j].id.pid
+	})
+	for _, sh := range list {
+		if len(out.Shells) >= protocol.MaxJobs {
+			break
+		}
+		out.Shells = append(out.Shells, ProcProgress{
+			PID: sh.id.pid, StartedAt: sh.start.UTC(), Command: sh.cmd, Busy: sh.busy, Dangling: sh.dangling,
+			CPUAt: utcOrZero(sh.cpuAt), IOAt: utcOrZero(sh.ioAt), CPUKnown: sh.cpuKnown, IOKnown: sh.ioKnown,
+		})
+	}
+	return out, true
+}
+
+func utcOrZero(t time.Time) time.Time {
+	if t.IsZero() {
+		return t
+	}
+	return t.UTC()
+}
+
+// pruneExitedLocked drops exited shells older than exitedKeep.
+func (tr *Tracker) pruneExitedLocked(now time.Time) {
+	for key, list := range tr.exited {
+		i := 0
+		for i < len(list) && now.Sub(list[i].At) >= exitedKeep {
+			i++
+		}
+		switch {
+		case i == len(list):
+			delete(tr.exited, key)
+		case i > 0:
+			tr.exited[key] = append([]ExitedShell(nil), list[i:]...)
+		}
+	}
 }

@@ -29,8 +29,6 @@ var (
 	acpInitTimeout    = 60 * time.Second
 	acpSessionTimeout = 90 * time.Second
 	acpControlTimeout = 30 * time.Second
-	acpWatchdog       = 10 * time.Minute
-	acpWatchdogTick   = 30 * time.Second
 	acpKillGrace      = 3 * time.Second
 	acpProbeTTL       = 5 * time.Minute
 )
@@ -182,9 +180,7 @@ type acpTurn struct {
 	msgID     string
 	text      strings.Builder
 	images    []protocol.AgentImage
-	lastEvent time.Time
 	cancelled bool
-	timedOut  bool
 	replay    bool
 	usage     *protocol.AgentTokenUsage
 	costUSD   float64
@@ -205,7 +201,7 @@ type acpSession struct {
 	opMu sync.Mutex
 
 	mu          sync.Mutex
-	suspended   bool // process tree frozen by the user; the watchdog does not run
+	suspended   bool // process tree frozen by the user
 	conn        *acpConn
 	sessionID   string
 	sess        acpSessionResult
@@ -227,16 +223,12 @@ type acpSession struct {
 	closed      bool
 	dead        bool // process exited outside a turn
 	connecting  bool // connect is running: its own calls report an exit
-	stopWatch   chan struct{}
-	// watchdog settings, captured at Open.
-	wdAfter, wdTick time.Duration
 }
 
 // Open starts (or resumes) a session.
 func (e *acpEngine) Open(ctx context.Context, acct Account, opts protocol.AgentChatOpen, emit Emit) (Session, error) {
 	acct = accountWithGitBash(acct, e.ad.Agent, opts.UseGitBash)
-	s := &acpSession{eng: e, ad: e.ad, acct: acct, opts: opts, emit: emit, perms: map[string]*acpPerm{}, stopWatch: make(chan struct{}),
-		wdAfter: acpWatchdog, wdTick: acpWatchdogTick}
+	s := &acpSession{eng: e, ad: e.ad, acct: acct, opts: opts, emit: emit, perms: map[string]*acpPerm{}}
 	ap, ok := e.ad.approval(opts.ApprovalMode)
 	if !ok {
 		ce := &protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: fmt.Sprintf("%s has no approval mode %q", e.ad.Label, opts.ApprovalMode)}
@@ -255,7 +247,6 @@ func (e *acpEngine) Open(ctx context.Context, acct Account, opts protocol.AgentC
 		s.fail(err.chatErr)
 		return nil, err
 	}
-	go s.watchdog()
 	s.emitReady()
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle})
 	return s, nil
@@ -832,7 +823,6 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 		}
 		return
 	}
-	t.lastEvent = time.Now()
 	turnID := t.id
 	var evs []protocol.AgentChatEvent
 	switch u.SessionUpdate {
@@ -1210,7 +1200,6 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 	var flush []protocol.AgentChatEvent
 	if s.turn != nil {
 		turnID = s.turn.id
-		s.turn.lastEvent = time.Now()
 		if ev, ok := s.turn.flushMessage(); ok {
 			flush = append(flush, ev)
 		}
@@ -1380,7 +1369,7 @@ func (s *acpSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) err
 	if turnID == "" {
 		turnID = fmt.Sprintf("t%d", time.Now().UnixNano())
 	}
-	t := &acpTurn{id: turnID, lastEvent: time.Now()}
+	t := &acpTurn{id: turnID}
 	s.turn = t
 	conn, sid := s.conn, s.sessionID
 	s.sysPending = ""
@@ -1556,7 +1545,6 @@ func (s *acpSession) Respond(ctx context.Context, r protocol.AgentChatRespond) e
 	turnID := ""
 	if s.turn != nil {
 		turnID = s.turn.id
-		s.turn.lastEvent = time.Now()
 	}
 	pending := len(s.perms)
 	s.mu.Unlock()
@@ -1691,32 +1679,6 @@ func (s *acpSession) restart(ctx context.Context) *acpOpenError {
 	return s.connect(ctx, sid)
 }
 
-// watchdog reports a turn with no agent activity for acpWatchdog (once per turn).
-func (s *acpSession) watchdog() {
-	tick := time.NewTicker(s.wdTick)
-	defer tick.Stop()
-	for {
-		select {
-		case <-s.stopWatch:
-			return
-		case <-tick.C:
-		}
-		s.mu.Lock()
-		t := s.turn
-		fire := t != nil && !t.timedOut && !s.suspended && len(s.perms) == 0 && !syreToolRunning(t.tools) && time.Since(t.lastEvent) > s.wdAfter
-		if fire {
-			t.timedOut = true
-		}
-		s.mu.Unlock()
-		if fire {
-			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: t.id, Error: &protocol.AgentChatError{
-				Kind: protocol.ErrKindTimeout, Retryable: true,
-				Message: fmt.Sprintf("%s has shown no progress for %s. Cancel the turn or keep waiting.", s.ad.Label, s.wdAfter.Round(time.Second)),
-			}})
-		}
-	}
-}
-
 // Close kills the process group and waits for it. The agent session stays resumable.
 func (s *acpSession) Close() error {
 	s.mu.Lock()
@@ -1726,7 +1688,6 @@ func (s *acpSession) Close() error {
 	}
 	s.closed = true
 	conn := s.conn
-	close(s.stopWatch)
 	s.mu.Unlock()
 	if conn != nil {
 		conn.kill()
@@ -1781,7 +1742,7 @@ func (s *acpSession) Suspend() error {
 	return nil
 }
 
-// Resume thaws the agent's process tree; the watchdog restarts from now (Suspender).
+// Resume thaws the agent's process tree (Suspender).
 func (s *acpSession) Resume() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1794,8 +1755,5 @@ func (s *acpSession) Resume() error {
 		}
 	}
 	s.suspended = false
-	if s.turn != nil {
-		s.turn.lastEvent = time.Now()
-	}
 	return nil
 }

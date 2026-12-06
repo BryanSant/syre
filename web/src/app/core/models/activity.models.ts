@@ -292,3 +292,58 @@ export const DEFAULT_WORK_KEY = 'default';
 export const DEFAULT_WORK_NAME = 'Ad-hoc';
 export const OTHER_WORK_KEY = 'other';
 export const OTHER_WORK_NAME = 'External Agents';
+
+/**
+ * Stall handling (docs/design/stall-handling.md): the hub's record of one agent session
+ * (fleet.update kind "stall", "stall_deleted"; GET /api/fleet `stalls`). Mirrors
+ * protocol.SessionStall.
+ */
+export type StallState = 'active' | 'waiting_user' | 'declared' | 'quiet' | 'paused' | 'interrupted' | 'stalled';
+
+export interface WaitCondition {
+  kind: 'time' | 'job' | 'issue' | 'ci_checks' | string;
+  at?: string;
+  job?: string;
+  job_id?: string;
+  issue?: string;
+  status?: string;
+  repo?: string;
+  pr?: number;
+}
+
+export interface DeclaredWait {
+  kind: 'wait_for' | 'waiting_on' | string;
+  what?: string;
+  condition?: WaitCondition;
+  declared_at: string;
+  until: string;
+  extensions?: { at: string; until: string }[];
+  capped?: boolean;
+  resolved_at?: string;
+  outcome?: string;
+  detail?: string;
+  told?: boolean;
+}
+
+export interface SessionStall {
+  chat_id?: string;
+  task_id?: string;
+  issue_id?: string;
+  automatic?: boolean;
+  state: StallState;
+  shape?: 'between_turns' | 'mid_turn';
+  quiet_since?: string;
+  subject?: string;
+  command_state?: 'working' | 'polling' | 'inert' | 'unknown' | '';
+  facts?: string;
+  paused?: string;
+  wait?: DeclaredWait;
+  notes?: number;
+  last_note_at?: string;
+  note_delivered?: boolean;
+  note_heard?: boolean;
+  interrupted_at?: string;
+  orchestrator_at?: string;
+  stalled_at?: string;
+  at: string;
+}

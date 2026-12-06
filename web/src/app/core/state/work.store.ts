@@ -1,8 +1,9 @@
 import { Injectable, computed, inject } from '@angular/core';
-import { ProjectGroup as ActivityProjectGroup, SessionActivity, WorkItem as ActivityWorkItem } from '../models/activity.models';
+import { ProjectGroup as ActivityProjectGroup, SessionActivity, SessionStall, WorkItem as ActivityWorkItem } from '../models/activity.models';
 import { Review, ReviewDecision, ReviewResult } from '../models/review.models';
 import { ApiClientService } from '../services/api-client.service';
 import { ActivityStore } from './activity.store';
+import { StallStore } from './stall.store';
 import { activityFromChatStatus, activityFromTaskStatus, groupWork } from './activity-logic';
 import { ControlStore } from './control.store';
 import { FleetStore } from './fleet.store';
@@ -12,7 +13,7 @@ import { TakenControlStore } from './taken-control.store';
 import { AgentChatStore } from './agent-chat.store';
 import { terminalState } from '../../views/work/pipeline-logic';
 import { SPINNER_WORDS, SpinnerDetail, SpinnerMachine, SpinnerState, spinnerDetailOf, spinnerMachine, spinnerStateOf } from '../../shared/spinner-logic';
-import { ProjectGroup, WorkColumn, WorkItem, buildWorkItems, groupByProject } from './work-logic';
+import { ProjectGroup, WorkColumn, WorkItem, buildWorkItems, groupByProject, sessionStallLine } from './work-logic';
 
 /** The spinner inputs for one work item. */
 export interface ItemSpinner {
@@ -41,6 +42,7 @@ export class WorkStore {
   private readonly control = inject(ControlStore);
   private readonly taken = inject(TakenControlStore);
   private readonly activity = inject(ActivityStore);
+  private readonly stalls = inject(StallStore);
   private readonly api = inject(ApiClientService);
 
   // --- pipeline view model (activity, narration; feat/activity-data) ---
@@ -85,6 +87,16 @@ export class WorkStore {
     return t ? activityFromTaskStatus(t) : undefined;
   }
 
+  /**
+   * A session's stall record by "chat:<id>" / "task:<id>" (stall handling): a chat's own,
+   * or the record of the chat backing a task.
+   */
+  stallOf(key: string): SessionStall | undefined {
+    if (key.startsWith('chat:')) return this.stalls.forChat(key.slice(5));
+    if (key.startsWith('task:')) return this.stalls.forTask(key.slice(5));
+    return undefined;
+  }
+
   /** A chat's activity: the reported one, else a coarse one from its status pill. */
   chatActivity(chatId: string): SessionActivity | undefined {
     const a = this.activity.forChat(chatId);
@@ -120,8 +132,13 @@ export class WorkStore {
       chatStatus: (id) => summaries[id]?.status,
       chatNow: (id) => summaries[id]?.subtitle ?? '',
     });
-    // Pipeline says what it is doing now: the orchestrator's narration or the live activity.
+    // Pipeline says what it is doing now: the orchestrator's narration or the live activity;
+    // a quiet, waiting, interrupted or stalled session says that instead (stall handling).
+    const now = this.stalls.now();
     return built.map((it) => {
+      const stall = it.live ? this.stallOf(`${it.kind}:${it.id}`) : undefined;
+      const line = sessionStallLine(stall, now);
+      if (line) return { ...it, now: line, nowTitle: stall?.facts || line };
       const a = narrated[`${it.kind}:${it.id}`];
       if (!a || !it.live || (a.nowSource !== 'orchestrator' && a.nowSource !== 'activity') || !a.now) return it;
       return { ...it, now: a.now, nowTitle: a.nowTitle };

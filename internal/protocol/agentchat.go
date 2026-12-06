@@ -141,6 +141,11 @@ type AgentChatPrompt struct {
 	TurnID      string   `json:"turn_id"`
 	Text        string   `json:"text"`
 	Attachments []string `json:"attachments,omitempty"` // worker-local file paths
+	// Steer delivers Text into the running turn TurnID without interrupting it (engines
+	// with EngineCanSteer); SteerID names it in the EventSteerHeard that follows once the
+	// agent saw it. A steer that finds no running turn starts one, as a plain prompt.
+	Steer   bool   `json:"steer,omitzero"`
+	SteerID string `json:"steer_id,omitempty"`
 }
 
 // AgentChatRespond answers an elicitation raised by an EventElicitation.
@@ -207,6 +212,9 @@ const (
 	// agent's words nor a failure (Text), e.g. a side conversation that had to restart
 	// from the asking session. The transcript shows it as a muted line.
 	EventNotice = "notice"
+	// EventSteerHeard says the agent saw a message delivered into its running turn
+	// (AgentChatPrompt.Steer): MessageID is the steer's SteerID.
+	EventSteerHeard = "steer_heard"
 )
 
 // Chat statuses (the chat window's "working / awaiting decision / done / failed" pill).
@@ -523,7 +531,7 @@ const (
 	ErrKindExit        = "exit"        // engine process exited unexpectedly (ExitCode, Stderr)
 	ErrKindNotFound    = "not_installed"
 	ErrKindModel       = "model"   // unknown/unavailable model
-	ErrKindTimeout     = "timeout" // no progress within the watchdog
+	ErrKindTimeout     = "timeout" // a command or request timed out
 	ErrKindProtocol    = "protocol"
 	ErrKindOther       = "other"
 	ErrKindOOM         = "oom"          // out of memory (SIGKILL/137, Windows job memory)
@@ -534,6 +542,9 @@ const (
 	ErrKindCanceled    = "canceled"     // task was canceled
 	ErrKindLost        = "lost"         // worker disappeared; the attempt was requeued or failed
 	ErrKindConflict    = "conflict"     // git merge conflict while stacking blocker branches
+	// ErrKindStalled: the hub ended the attempt because the session made no progress
+	// through the whole stall ladder (docs/design/stall-handling.md).
+	ErrKindStalled = "stalled"
 	// ErrKindMemoryPressureShed: the machine's guardrails shed the session to keep the
 	// host alive (docs/design/guardrails.md). Not a failure of the work: the hub
 	// requeues it without spending a retry. Distinct from oom, which is the job itself

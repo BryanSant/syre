@@ -17,6 +17,7 @@ import { MachineGroup } from '../../shared/machines/machine-target';
 import { Review, reviewKey } from '../models/review.models';
 import { ApiClientService } from '../services/api-client.service';
 import { ActivityStore } from './activity.store';
+import { StallStore } from './stall.store';
 import { ControlStore } from './control.store';
 
 /** The agent order when nothing else decides: a new chat's guess, and the footer's ties. */
@@ -38,6 +39,7 @@ export class FleetStore {
   private readonly api = inject(ApiClientService);
   private readonly control = inject(ControlStore);
   private readonly activity = inject(ActivityStore);
+  private readonly stalls = inject(StallStore);
 
   readonly workers = signal<Worker[]>([]);
   /** Fleet-wide capacity pool from GET /api/fleet and GET /api/fleet/capacity (SYR-R3J1R). */
@@ -306,6 +308,7 @@ export class FleetStore {
       if (snap.activity) {
         this.activity.applySnapshot(snap.activity);
       }
+      this.stalls.applySnapshot(snap.stalls);
       if (snap.reviews) {
         this.reviews.set(Object.fromEntries(snap.reviews.map((r) => [reviewKey(r), r])));
       }

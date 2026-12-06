@@ -187,6 +187,15 @@ binding, no hold applies, it has no active lease, and `assignee` is empty or `ag
   without releasing) follows the issue's orphan policy (`requeue` to `ready` or `failed`) and
   appends a `issue_events` entry. Users and the Orchestrator can break a lease (cancel, requeue,
   move); the action is attributed like every other intervention.
+- **A healthy machine does not keep a hung run forever.** The heartbeat renews the lease of a
+  live session whatever it does; the hub's stall handling ([stall-handling.md](stall-handling.md))
+  notices a quiet run, prods it, interrupts an inert command, wakes the Orchestrator once and
+  finally ends the attempt as `stalled` through the normal end-of-run path (lease, machine slot
+  and subscription run slot released, retry policy applied). A run whose session declared
+  `wait_for` and ended its turn keeps its lease (renewed while its machine is up) until Syre
+  wakes it. The Plan board card and the Work view show the state ("Quiet 12m: `npm test`
+  shows no CPU or output", "Waiting on CI checks of PR 12 until 15:40", "Interrupted after
+  30m of no activity", "Stalled: attempt ended") from the same code as "Waiting for you".
 
 ## Universal `syred` MCP (fleet and external agents)
 
