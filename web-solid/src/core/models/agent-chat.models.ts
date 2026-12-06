@@ -1,0 +1,351 @@
+/**
+ * Agent chat on subscriptions: TypeScript mirror of internal/protocol/agentchat.go.
+ * Field names are the Go JSON tags; times are RFC 3339 strings; `omitempty` fields are
+ * optional. Keep this file in lockstep with the Go protocol.
+ */
+
+/** Event kinds (AgentChatEvent.kind). */
+export const AGENT_EVENT = {
+  sessionReady: 'session_ready',
+  status: 'status',
+  messageDelta: 'message_delta',
+  message: 'message',
+  thoughtDelta: 'thought_delta',
+  toolCall: 'tool_call',
+  plan: 'plan',
+  elicitation: 'elicitation',
+  elicitationResolved: 'elicitation_resolved',
+  usage: 'usage',
+  rateLimit: 'rate_limit',
+  title: 'title',
+  turnEnd: 'turn_end',
+  error: 'error',
+  /** Something the user should know that is neither the agent's words nor a failure. */
+  notice: 'notice',
+} as const;
+export type AgentEventKind = (typeof AGENT_EVENT)[keyof typeof AGENT_EVENT] | (string & {});
+
+/** Chat statuses (ChatStatus* in Go): the chat window's status pill. */
+export type ChatStatus =
+  | 'starting'
+  | 'idle'
+  | 'working'
+  | 'awaiting_decision'
+  | 'done'
+  | 'failed'
+  | 'cancelled'
+  | 'suspended'
+  | 'released';
+
+export interface AgentChatEvent {
+  chat_id: string;
+  turn_id?: string;
+  seq: number;
+  kind: AgentEventKind;
+  at: string;
+
+  /** Parent tool call that started this sub-agent's event, when any. */
+  parent_tool_call_id?: string;
+
+  status?: ChatStatus | string;
+  agent_session_id?: string;
+  message_id?: string;
+  text?: string;
+
+  tool_call?: AgentToolCall;
+  attachments?: string[];
+  images?: AgentImage[];
+  plan?: AgentPlanItem[];
+  elicitation?: AgentElicitation;
+  usage?: AgentTokenUsage;
+  rate_limit?: AgentRateLimit;
+  error?: AgentChatError;
+
+  /** On turn_end: end_turn, max_tokens, refusal, cancelled, error. */
+  stop_reason?: string;
+
+  model?: string;
+  effort?: string;
+  approval_mode?: string;
+}
+
+export type ToolKind = 'read' | 'edit' | 'execute' | 'search' | 'fetch' | 'think' | 'other' | (string & {});
+export type ToolStatus = 'pending' | 'running' | 'completed' | 'failed' | (string & {});
+
+export interface AgentToolCall {
+  id: string;
+  name: string;
+  kind?: ToolKind;
+  title?: string;
+  status?: ToolStatus;
+  input?: string;
+  output?: string;
+  exit_code?: number;
+  paths?: string[];
+  images?: AgentImage[];
+  /** The hub holds this call's full input or file snapshots (GET .../tool-calls/{id}/detail). */
+  has_detail?: boolean;
+}
+
+/** A reference to an image an agent read or returned (fetched through GET .../image). */
+export interface AgentImage {
+  id?: string;
+  path?: string;
+  media_type?: string;
+  name?: string;
+  size?: number;
+  too_large?: boolean;
+}
+
+export interface AgentPlanItem {
+  text: string;
+  status?: 'pending' | 'in_progress' | 'completed' | (string & {});
+}
+
+export type ElicitationKind = 'permission' | 'question';
+
+export type PermissionAction = 'run' | 'edit' | 'read' | 'fetch' | 'other';
+
+export interface AgentPermission {
+  action: PermissionAction | (string & {});
+  summary?: string;
+  command?: string;
+  paths?: string[];
+  url?: string;
+  tool?: string;
+  cwd?: string;
+  note?: string;
+  raw?: string;
+}
+
+export interface AgentElicitation {
+  id: string;
+  kind: ElicitationKind | (string & {});
+  title: string;
+  detail?: string;
+  permission?: AgentPermission;
+  tool_call?: AgentToolCall;
+  options?: AgentElicitationOption[];
+  allow_text?: boolean;
+  /** The hub's question (q…) this card shows; answered through the question queue. */
+  question_id?: string;
+}
+
+export interface AgentElicitationOption {
+  id: string;
+  label: string;
+  /** allow_once, allow_always, reject_once, reject_always, choice */
+  kind?: string;
+  /** What happens if the user picks it (ask_user questions). */
+  consequence?: string;
+  recommended?: boolean;
+}
+
+export interface AgentTokenUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_tokens?: number;
+  cache_create_tokens?: number;
+  cost_usd?: number;
+}
+
+export interface AgentRateLimit {
+  /** five_hour, seven_day, seven_day_opus, monthly, daily, ... */
+  window: string;
+  used_percent?: number;
+  resets_at?: string;
+  /** ok, warning, exhausted */
+  state?: 'ok' | 'warning' | 'exhausted' | (string & {});
+  /** The vendor's name for a bucket ("Gemini Models"); shown in place of the window's name. */
+  label?: string;
+  window_minutes?: number;
+  /** When the numbers were read (a fetch or a session's report). */
+  observed_at?: string;
+}
+
+export type AgentErrorKind =
+  | 'auth'
+  | 'usage_limit'
+  | 'rate_limit'
+  | 'exit'
+  | 'not_installed'
+  | 'model'
+  | 'timeout'
+  | 'protocol'
+  | 'other';
+
+export interface AgentChatError {
+  kind: AgentErrorKind | (string & {});
+  message: string;
+  exit_code?: number;
+  stderr?: string;
+  resets_at?: string;
+  window?: string;
+  retryable?: boolean;
+}
+
+// --- Agent interactive sign-in (protocol/agentlogin.go) -----------------------------
+
+export type AgentLoginEventKind = 'url' | 'user_code' | 'needs_code' | 'done' | 'error' | 'handover';
+
+export interface AgentLoginStart {
+  login_id?: string;
+  worker_id?: string;
+  account_id?: string;
+  provider?: string;
+  profile_name?: string;
+}
+
+export interface AgentLoginCallback {
+  login_id: string;
+  worker_id?: string;
+  callback_url: string;
+}
+
+export interface AgentLoginCode {
+  login_id?: string;
+  worker_id?: string;
+  account_id?: string;
+  code: string;
+}
+
+export interface AgentLoginCancel {
+  login_id?: string;
+  worker_id?: string;
+  account_id?: string;
+}
+
+/**
+ * One event streamed from the worker's sign-in engine. URL and user_code are
+ * sensitive: never store them in localStorage, logs, or console output.
+ */
+export interface AgentLoginEvent {
+  login_id: string;
+  worker_id?: string;
+  account_id: string;
+  kind: AgentLoginEventKind | (string & {});
+  url?: string;
+  user_code?: string;
+  needs_code?: boolean;
+  pty_id?: string;
+  message?: string;
+  at: string;
+}
+
+// --- Capabilities -------------------------------------------------------------------
+
+export interface AgentCapabilitiesReport {
+  accounts: AgentAccount[];
+}
+
+export type AuthState = 'ok' | 'logged_out' | 'expiring' | 'unknown';
+
+export interface AgentAccount {
+  id: string;
+  agent: string;
+  label: string;
+  is_default: boolean;
+  version?: string;
+
+  auth: AgentAuthStatus;
+  plan?: string;
+  models?: AgentModel[];
+  models_source?: string;
+  default_model?: string;
+  approval_modes?: AgentApprovalMode[];
+  default_approval_mode?: string;
+  usage?: AgentRateLimit[];
+  usage_note?: string;
+  checked_at: string;
+  chat_supported: boolean;
+  /** The plan's prepaid credit balance, when it has one (codex). */
+  credits?: { balance?: string; unlimited?: boolean; currency?: string };
+  /** A management key is stored on the hub for this Grok account (never the key; SYR-WKC7A). */
+  xai_management_key?: boolean;
+  /** Why the xAI prepaid balance is missing, when a management key is set. */
+  balance_note?: string;
+  /** An API-key account's cost so far (no subscription windows; SYR-BA6HV). */
+  spend?: { today_usd: number; month_usd: number; as_of?: string };
+}
+
+export interface AgentAuthStatus {
+  state: AuthState | (string & {});
+  method?: string;
+  email?: string;
+  expires_at?: string;
+  detail?: string;
+}
+
+export interface AgentModel {
+  id: string;
+  display_name: string;
+  description?: string;
+  is_default?: boolean;
+  efforts?: AgentEffort[];
+  default_effort?: string;
+  context_tokens?: number;
+}
+
+export interface AgentEffort {
+  id: string;
+  label: string;
+  short?: string;
+}
+
+export interface AgentApprovalMode {
+  id: string;
+  label: string;
+  description?: string;
+  /** 0 read-only/plan, 1 asks, 2 accepts edits, 3 auto/approve-for-me, 4 full access. */
+  risk: number;
+  /** hand, edit, shield-check, shield-alert, eye */
+  icon?: string;
+  /**
+   * When non-empty, the mode can't be used on this worker and this is why (e.g. syred
+   * runs with --sandbox, which refuses full-access modes).
+   */
+  disabled?: string;
+}
+
+/**
+ * One vaulted subscription as the hub lists it (SYR-2Q6YJ): one per credential profile,
+ * usable on every machine with its CLI. worker_id is its keeper, the machine that reads its
+ * login and usage ("" while none with the CLI is connected).
+ */
+export interface FleetAccount extends AgentAccount {
+  worker_id: string;
+  worker_name?: string;
+  worker_online?: boolean;
+}
+
+// --- Hub chat sessions (browser-facing) ---------------------------------------------
+
+/** Fields the PWA sends when creating an agent chat. */
+export interface AgentChatCreateRequest {
+  title?: string;
+  title_source?: 'default' | 'prompt' | 'agent' | 'user' | string;
+  worker_id?: string;
+  agent?: string;
+  account_id?: string;
+  model?: string;
+  effort?: string;
+  approval_mode?: string;
+  cwd?: string;
+  fleet_tools?: boolean;
+  project_id?: string;
+  issue_id?: string;
+  repo_id?: string;
+  branch?: string;
+  use_worktree?: boolean;
+  new_task?: { title: string; kind?: string; repo_ids?: string[] };
+}
+
+/** PATCH /api/chats/{id}: rename or change session settings. */
+export interface AgentChatPatch {
+  title?: string;
+  model?: string;
+  effort?: string;
+  approval_mode?: string;
+  account_id?: string;
+  cwd?: string;
+}

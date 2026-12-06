@@ -1,0 +1,1452 @@
+@import "tailwindcss";
+
+@layer base {
+  :focus-visible {
+    outline: none;
+  }
+
+  /* Apply the subtle focus fill only to interactive controls, never to large scroll or
+     dialog containers (e.g. the chat transcript log or tabindex="-1" regions). */
+  :where(
+    a[href],
+    button,
+    input,
+    select,
+    textarea,
+    summary,
+    [role='button'],
+    [role='tab'],
+    [role='menuitem'],
+    [role='menuitemradio'],
+    [role='menuitemcheckbox'],
+    [role='option'],
+    [role='radio'],
+    [role='switch'],
+    [role='checkbox'],
+    [role='combobox'],
+    [role='link']
+  ):focus-visible {
+    background-color: var(--sy-focus-bg);
+  }
+}
+
+:root {
+  /* Surfaces, by elevation (dark mode default) */
+  --sy-bg-canvas: #111214;
+  --sy-bg-chrome: #16171a;
+  --sy-bg-surface: #1c1d21;
+  --sy-bg-elevated: #222328;
+  --sy-bg-hover: #282a30;
+  --sy-surface-0: #111214; /* canvas */
+  --sy-surface-1: #17181c; /* panels, composer */
+  --sy-surface-2: #1e1f24; /* cards */
+  --sy-surface-3: #26282e; /* popovers, raised hover */
+  --sy-surface-card: rgba(0, 0, 0, 0.22); /* nested section cards inside modals */
+  --sy-surface-well: rgba(0, 0, 0, 0.3); /* recessed wells / code blocks */
+  --sy-raised: rgba(255, 255, 255, 0.07);
+  --sy-raised-strong: rgba(255, 255, 255, 0.11);
+  --sy-pressed: rgba(255, 255, 255, 0.14);
+  --sy-border: #26282e;
+  --sy-border-subtle: rgba(255, 255, 255, 0.06);
+  --sy-hairline: rgba(255, 255, 255, 0.07);
+
+  /* Text */
+  --sy-text: #ececed;
+  --sy-text-secondary: #9a9ca4;
+  --sy-text-muted: #8f9199; /* >= 4.5:1 on surfaces up to the raised hover */
+  --sy-text-code: #c9cbd2; /* mono output inside wells */
+
+  /* Status hues */
+  --sy-green: #69b879;
+  --sy-amber: #e0a84c;
+  --sy-amber-fg: #f0c27a;
+  --sy-amber-border: rgba(224, 168, 76, 0.35);
+  --sy-red: #e86b6b;
+  --sy-blue: #6aaefa;
+  --sy-amber-soft: rgba(224, 168, 76, 0.14);
+  --sy-amber-soft-hover: rgba(224, 168, 76, 0.22);
+  --sy-red-soft: rgba(232, 107, 107, 0.13);
+  --sy-green-soft: rgba(105, 184, 121, 0.13);
+  --sy-blue-soft: rgba(106, 174, 250, 0.13);
+  --sy-accent-tab: #0365b3; /* logo median blue lifted to 3:1 contrast on dark chrome */
+  --sy-orchestrator-tab-bg: rgba(3, 101, 179, 0.16);
+  --sy-orchestrator-tab-bg-hover: rgba(3, 101, 179, 0.24);
+  --sy-orchestrator-tab-bg-active: rgba(3, 101, 179, 0.3);
+  --sy-orchestrator-tab-bg-focus: rgba(3, 101, 179, 0.34);
+  --sy-orchestrator-tab-accent: var(--sy-blue);
+  --sy-nav-active-bg: rgba(255, 255, 255, 0.09);
+  --sy-nav-active-fg: #ffffff;
+  /* Suspended (frozen by the user / Pause everything) */
+  --sy-violet: #b4a7f5;
+  --sy-violet-soft: rgba(180, 167, 245, 0.14);
+  --sy-thinking-pink: #f472b6;
+  --sy-thinking-pink-soft: rgba(244, 114, 182, 0.14);
+  --sy-thinking-glow: rgba(244, 114, 182, 0.55);
+  --sy-working-glow: rgba(106, 174, 250, 0.52);
+  --sy-load-light: #9ec5ff;
+  --sy-load-medium: #e9c27f;
+  --sy-load-heavy: #f3a3a3;
+
+  /* Component surface & control tokens */
+  --sy-primary-bg: #e6e6e8;
+  --sy-primary-bg-hover: #ffffff;
+  --sy-primary-fg: #111214;
+  --sy-danger-fg: #f0a0a0;
+  --sy-danger-fg-hover: #f6b8b8;
+  --sy-amber-fg-hover: #f0c27a;
+  --sy-field-bg: rgba(255, 255, 255, 0.045);
+  --sy-field-bg-hover: rgba(255, 255, 255, 0.065);
+  --sy-field-bg-focus: rgba(255, 255, 255, 0.1);
+  --sy-field-placeholder: #80828a;
+  --sy-menu-bg: rgba(30, 31, 36, 0.97);
+  --sy-menu-desc: #a0a2aa;
+  --sy-menu-reason: #c9a46a;
+  --sy-backdrop-bg: rgba(8, 9, 11, 0.42);
+  --sy-modal-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --sy-context-menu-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.3),
+    0 1px 3px rgba(0, 0, 0, 0.2),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
+  --sy-scrollbar-thumb: rgba(255, 255, 255, 0.1);
+  --sy-scrollbar-thumb-hover: rgba(255, 255, 255, 0.18);
+  --sy-kbd-bg: #22242a;
+  --sy-kbd-border: #30323b;
+  --sy-kbd-fg: #b4b6be;
+  --sy-tip-bg: #ececee;
+  --sy-tip-fg: #141518;
+
+  /* Spacing scale (4px base) */
+  --sy-space-1: 4px;
+  --sy-space-2: 8px;
+  --sy-space-3: 12px;
+  --sy-space-4: 16px;
+  --sy-space-5: 20px;
+  --sy-space-6: 24px;
+  --sy-space-8: 32px;
+
+  /* Radii */
+  --sy-radius-sm: 6px;
+  --sy-radius-md: 8px;
+  --sy-radius-lg: 12px;
+  --sy-radius-xl: 18px;
+  --sy-radius-pill: 9999px;
+
+  /* Shadows */
+  --sy-shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --sy-shadow-popover: 0 14px 34px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --sy-shadow-composer: 0 10px 30px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.06);
+
+  /* Highlight / focus: subtle background lift instead of a blue outline */
+  --sy-focus-bg: rgba(255, 255, 255, 0.1);
+  --sy-focus-ring: none;
+  --sy-watermark-opacity: 0.036;
+
+  /* Motion */
+  --sy-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --sy-dur-fast: 120ms;
+  --sy-dur-base: 160ms;
+  --sy-dur-slow: 220ms;
+  /* Tooltips and context menus: the fly-in, and the quicker fade-out. */
+  --sy-dur-pop: 200ms;
+  --sy-dur-exit: 120ms;
+
+  /* Sizing. Text, icons and controls are written at their desktop size and scale with
+     these tokens on touch screens and phones (below), so components need no per-device
+     overrides. --sy-fs is one desktop pixel of type: `fs-12` is 12 × --sy-fs, and an
+     <app-icon [size]="14"> is 14 × --sy-fs. */
+  --sy-fs-base: 1px;
+  --sy-fs: var(--sy-fs-base);
+  /* Chat font size in desktop px (default 14px, scaled relative to the 13px baseline).
+     Applied to chat transcripts and composers via .sy-chat-scale. */
+  --sy-chat-font-size: 14;
+  --sy-chat-scale: calc(var(--sy-chat-font-size) / 13);
+  /* Chat reading/composer column width (~20% wider than Tailwind max-w-3xl / 48rem)
+     and shared horizontal gutter so transcript, shell dock, banners, and composer align. */
+  --sy-chat-max-w: 58rem;
+  --sy-chat-gutter: 1rem;
+  /* Control heights: buttons and chips, small buttons, the round send button. */
+  --sy-ctl: 30px;
+  --sy-ctl-sm: 26px;
+  --sy-ctl-send: 32px;
+  /* The smallest hit area a control may have (0: no floor on desktop). */
+  --sy-hit: 0px;
+}
+
+:root[data-theme='light'] {
+  --sy-bg-canvas: #eef0f5;
+  --sy-bg-chrome: #d8dce6;
+  --sy-bg-surface: #ffffff;
+  --sy-bg-elevated: #ffffff;
+  --sy-bg-hover: #cfd5e0;
+  --sy-surface-0: #eef0f5;
+  --sy-surface-1: #dfe2ea;
+  --sy-surface-2: #ffffff;
+  --sy-surface-3: #d0d5e0;
+  --sy-surface-card: rgba(0, 0, 0, 0.06);
+  --sy-surface-well: rgba(0, 0, 0, 0.084);
+  --sy-raised: rgba(0, 0, 0, 0.075);
+  --sy-raised-strong: rgba(0, 0, 0, 0.132);
+  --sy-pressed: rgba(0, 0, 0, 0.188);
+  --sy-border: #bdc4d0;
+  --sy-border-subtle: rgba(0, 0, 0, 0.112);
+  --sy-hairline: rgba(0, 0, 0, 0.148);
+  --sy-nav-active-bg: rgba(3, 101, 179, 0.14);
+  --sy-nav-active-fg: #035596;
+
+  --sy-text: #111318;
+  --sy-text-secondary: #353840;
+  --sy-text-muted: #4b4f58;
+  --sy-text-code: #2b2e35;
+
+  --sy-green: #1b6b33;
+  --sy-amber: #7a4400;
+  --sy-amber-fg: #7a4400;
+  --sy-amber-border: rgba(122, 68, 0, 0.32);
+  --sy-red: #b82626;
+  --sy-blue: #1558ad;
+  --sy-amber-soft: rgba(143, 86, 0, 0.15);
+  --sy-amber-soft-hover: rgba(143, 86, 0, 0.24);
+  --sy-red-soft: rgba(184, 38, 38, 0.11);
+  --sy-green-soft: rgba(27, 107, 51, 0.11);
+  --sy-blue-soft: rgba(21, 88, 173, 0.11);
+  --sy-accent-tab: #0365b3;
+  --sy-orchestrator-tab-bg: rgba(3, 101, 179, 0.1);
+  --sy-orchestrator-tab-bg-hover: rgba(3, 101, 179, 0.16);
+  --sy-orchestrator-tab-bg-active: rgba(3, 101, 179, 0.22);
+  --sy-orchestrator-tab-bg-focus: rgba(3, 101, 179, 0.26);
+  --sy-orchestrator-tab-accent: var(--sy-accent-tab);
+  --sy-violet: #553ec2;
+  --sy-violet-soft: rgba(85, 62, 194, 0.12);
+  --sy-thinking-pink: #be185d;
+  --sy-thinking-pink-soft: rgba(190, 24, 93, 0.12);
+  --sy-thinking-glow: rgba(190, 24, 93, 0.38);
+  --sy-working-glow: rgba(21, 88, 173, 0.36);
+  --sy-load-light: #1558ad;
+  --sy-load-medium: #7a4400;
+  --sy-load-heavy: #b82626;
+
+  --sy-primary-bg: #1c1d21;
+  --sy-primary-bg-hover: #000000;
+  --sy-primary-fg: #ffffff;
+  --sy-danger-fg: #b82626;
+  --sy-danger-fg-hover: #8f1b1b;
+  --sy-amber-fg-hover: #5c3300;
+  --sy-field-bg: rgba(0, 0, 0, 0.045);
+  --sy-field-bg-hover: rgba(0, 0, 0, 0.07);
+  --sy-field-bg-focus: rgba(0, 0, 0, 0.1);
+  --sy-field-placeholder: #5a5e68;
+  --sy-menu-bg: rgba(255, 255, 255, 0.97);
+  --sy-menu-desc: #464a54;
+  --sy-menu-reason: #7d4c05;
+  --sy-backdrop-bg: rgba(17, 18, 20, 0.28);
+  --sy-modal-shadow: 0 16px 40px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.08);
+  --sy-context-menu-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.14),
+    0 1px 3px rgba(0, 0, 0, 0.08),
+    0 0 0 1px rgba(0, 0, 0, 0.08);
+  --sy-scrollbar-thumb: rgba(0, 0, 0, 0.2);
+  --sy-scrollbar-thumb-hover: rgba(0, 0, 0, 0.34);
+  --sy-kbd-bg: #d8dce6;
+  --sy-kbd-border: #b9c0cc;
+  --sy-kbd-fg: #2b2e35;
+  --sy-tip-bg: #1e1f24;
+  --sy-tip-fg: #f5f6f8;
+
+  --sy-shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  --sy-shadow-popover: 0 14px 34px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.08);
+  --sy-shadow-composer: 0 8px 24px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.08);
+
+  --sy-focus-bg: rgba(0, 0, 0, 0.085);
+  --sy-focus-ring: none;
+  --sy-watermark-opacity: 0.0315;
+}
+
+/* Touch screens and phone widths: 13px type becomes 16px (iOS doesn't zoom into a 16px
+   field), icons grow with it, and every control is at least 44x44 (Apple HIG). Rem-based
+   spacing follows the root size. */
+@media (pointer: coarse), (max-width: 767px) {
+  :root {
+    --sy-fs-base: calc(16px / 13);
+    --sy-chat-scale: calc(var(--sy-chat-font-size) / 14);
+    --sy-ctl: 44px;
+    --sy-ctl-sm: 44px;
+    --sy-ctl-send: 44px;
+    --sy-hit: 44px;
+  }
+}
+
+/* Font size in desktop pixels that scales on touch screens: fs-12, fs-11.5. */
+@utility fs-* {
+  font-size: calc(var(--sy-fs) * --value(number));
+}
+
+/* Scales chat transcript and composer typography proportionally to the user's chat font
+   size setting (default 14px on desktop, 16px on touch/phone). */
+.sy-chat-scale {
+  --sy-fs: calc(var(--sy-fs-base) * var(--sy-chat-scale));
+}
+
+@media (min-width: 640px) {
+  :root {
+    --sy-chat-gutter: 1.5rem;
+  }
+}
+
+.sy-chat-gutter {
+  padding-inline: var(--sy-chat-gutter);
+}
+
+.sy-chat-channel {
+  width: 100%;
+  max-width: var(--sy-chat-max-w);
+  margin-inline: auto;
+}
+
+/* Self-padded chat column: border-box padding sits outside --sy-chat-max-w so the
+   inner card/composer width is always min(100% - 2 * gutter, --sy-chat-max-w). */
+.sy-chat-band {
+  width: 100%;
+  max-width: calc(var(--sy-chat-max-w) + 2 * var(--sy-chat-gutter));
+  padding-inline: var(--sy-chat-gutter);
+  margin-inline: auto;
+}
+
+html, body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--sy-bg-canvas);
+  color: var(--sy-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  font-size: calc(var(--sy-fs) * 13);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+body.sy-resizing-col,
+body.sy-resizing-col * {
+  cursor: col-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+.font-mono-ide {
+  font-family: "JetBrainsMono Nerd Font Mono", "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Ultra-subtle desktop scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--sy-scrollbar-thumb);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--sy-scrollbar-thumb-hover);
+}
+
+.xterm {
+  height: 100%;
+  padding: 8px 10px;
+}
+
+.xterm-viewport {
+  background-color: var(--sy-bg-canvas) !important;
+}
+
+@keyframes sy-spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sy-ring-spin {
+  animation: sy-spin-slow 1.6s linear infinite;
+}
+
+/* Subtle Herdr/macOS-style micro-animations & glass transitions */
+@keyframes sy-backdrop-in {
+  from {
+    opacity: 0;
+    backdrop-filter: blur(0px);
+  }
+  to {
+    opacity: 1;
+    backdrop-filter: blur(2.5px);
+  }
+}
+
+@keyframes sy-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sy-slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.sy-backdrop {
+  background: var(--sy-backdrop-bg);
+  backdrop-filter: blur(2.5px);
+  -webkit-backdrop-filter: blur(2.5px);
+  animation: sy-backdrop-in var(--sy-dur-base) var(--sy-ease-out) both;
+}
+
+.sy-modal:focus {
+  outline: none;
+}
+
+@layer components {
+  .sy-modal {
+    background: var(--sy-surface-2);
+    border-radius: var(--sy-radius-xl);
+    box-shadow: var(--sy-modal-shadow);
+    animation: sy-modal-in var(--sy-dur-base) var(--sy-ease-out) both;
+  }
+}
+
+@keyframes sy-dialog-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sy-modal-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+dialog.sy-dialog.sy-dialog-leaving {
+  pointer-events: none;
+  animation: sy-dialog-out var(--sy-dur-exit) ease-in both;
+}
+
+dialog.sy-dialog.sy-dialog-leaving .sy-modal {
+  animation: sy-modal-out var(--sy-dur-exit) ease-in both;
+}
+
+@keyframes sy-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sy-toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.sy-toast-enter {
+  animation: sy-toast-in var(--sy-dur-pop) var(--sy-ease-out) both;
+}
+
+.sy-toast-leave {
+  pointer-events: none;
+  animation: sy-toast-out var(--sy-dur-exit) ease-in both;
+}
+
+/* Native <dialog> used by app-modal-dialog: transparent full-viewport host in the top
+   layer; the .sy-backdrop / .sy-modal children provide the visuals. */
+dialog.sy-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: hidden;
+}
+dialog.sy-dialog::backdrop {
+  background: transparent;
+}
+
+/* Visually hidden but available to assistive technology. */
+.sy-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.sy-drawer-bottom {
+  animation: sy-slide-up 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sy-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--sy-kbd-border);
+  background: var(--sy-kbd-bg);
+  color: var(--sy-kbd-fg);
+  font-family: "JetBrainsMono Nerd Font Mono", "JetBrainsMono Nerd Font", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: calc(var(--sy-fs) * 10);
+  line-height: 1.4;
+}
+
+/* Preflight makes the <svg> inside an icon display:block, so a bare <app-icon> in running
+   text would break the line before the text. Keep icons inline; utilities still override. */
+@layer base {
+  app-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    vertical-align: -0.125em;
+  }
+  /* An icon's [size] is in desktop pixels; it scales with the text on touch screens.
+     (--sy-icon is set by app-icon from its size input.) */
+  app-icon > svg,
+  app-icon > img {
+    width: calc(var(--sy-fs) * var(--sy-icon, 14));
+    height: calc(var(--sy-fs) * var(--sy-icon, 14));
+  }
+}
+
+/* Component classes live in the components layer so Tailwind utilities (hidden, sm:*, h-*)
+   can override them per use. */
+@layer components {
+/* ---------- Buttons: flat until hover ---------- */
+.sy-btn,
+.sy-icon-btn,
+.sy-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--sy-text-secondary);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--sy-dur-fast) var(--sy-ease-out),
+    color var(--sy-dur-fast) var(--sy-ease-out),
+    box-shadow var(--sy-dur-fast) var(--sy-ease-out),
+    transform var(--sy-dur-fast) var(--sy-ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+.sy-btn {
+  height: var(--sy-ctl);
+  padding: 0 12px;
+  border-radius: var(--sy-radius-md);
+  font-size: calc(var(--sy-fs) * 12);
+}
+.sy-btn-sm {
+  height: var(--sy-ctl-sm);
+  padding: 0 9px;
+  font-size: calc(var(--sy-fs) * 11.5);
+}
+.sy-icon-btn {
+  width: var(--sy-ctl);
+  height: var(--sy-ctl);
+  border-radius: var(--sy-radius-md);
+  flex-shrink: 0;
+}
+.sy-icon-btn.sy-icon-btn-sm {
+  width: var(--sy-ctl-sm);
+  height: var(--sy-ctl-sm);
+  border-radius: var(--sy-radius-sm);
+}
+.sy-chip {
+  height: var(--sy-ctl);
+  padding: 0 8px 0 9px;
+  border-radius: var(--sy-radius-pill);
+  font-size: calc(var(--sy-fs) * 12);
+}
+.sy-btn:hover:not(:disabled),
+.sy-icon-btn:hover:not(:disabled),
+.sy-chip:hover:not(:disabled),
+.sy-btn[aria-pressed='true'],
+.sy-icon-btn[aria-pressed='true'],
+.sy-btn[aria-expanded='true'],
+.sy-icon-btn[aria-expanded='true'],
+.sy-chip[aria-expanded='true'] {
+  background: var(--sy-raised);
+  box-shadow: var(--sy-shadow-raised);
+  color: var(--sy-text);
+}
+.sy-btn:active:not(:disabled),
+.sy-icon-btn:active:not(:disabled),
+.sy-chip:active:not(:disabled) {
+  background: var(--sy-pressed);
+  transform: translateY(0.5px);
+}
+.sy-btn:disabled,
+.sy-icon-btn:disabled,
+.sy-chip:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.sy-btn:focus-visible,
+.sy-icon-btn:focus-visible,
+.sy-chip:focus-visible,
+.sy-focusable:focus-visible {
+  outline: none;
+  background-color: var(--sy-focus-bg);
+  color: var(--sy-text);
+}
+/* The hit-area floor on touch screens: buttons, chips, fields and menu items, plus any
+   other control marked .sy-hit. Only inside the query, so desktop keeps the flex items'
+   automatic minimum size. Utilities (h-*, min-w-*) still override per use. */
+@media (pointer: coarse), (max-width: 767px) {
+  .sy-btn,
+  .sy-chip,
+  .sy-hit {
+    min-width: var(--sy-hit);
+  }
+  .sy-field,
+  .sy-menu-item,
+  .sy-hit {
+    min-height: var(--sy-hit);
+  }
+}
+/* Quiet filled button for secondary actions inside cards. */
+.sy-btn-soft {
+  background: var(--sy-raised);
+  color: var(--sy-text);
+}
+.sy-btn-soft:hover:not(:disabled),
+.sy-btn-soft:focus-visible {
+  background: var(--sy-raised-strong);
+}
+/* Primary: inverted high-contrast fill. */
+.sy-btn-primary {
+  background: var(--sy-primary-bg);
+  color: var(--sy-primary-fg);
+  font-weight: 600;
+}
+.sy-btn-primary:hover:not(:disabled),
+.sy-btn-primary:focus-visible {
+  background: var(--sy-primary-bg-hover);
+  color: var(--sy-primary-fg);
+}
+.sy-btn-danger {
+  color: var(--sy-danger-fg);
+}
+.sy-btn-danger:hover:not(:disabled),
+.sy-btn-danger:focus-visible {
+  background: var(--sy-red-soft);
+  color: var(--sy-danger-fg-hover);
+}
+.sy-chip-amber {
+  color: var(--sy-amber-fg);
+  background: var(--sy-amber-soft);
+  box-shadow: inset 0 0 0 1px var(--sy-amber-border);
+}
+.sy-chip-amber:hover:not(:disabled),
+.sy-chip-amber:focus-visible,
+.sy-chip-amber[aria-expanded='true'] {
+  color: var(--sy-amber-fg-hover);
+  background: var(--sy-amber-soft-hover);
+}
+.sy-chip-red {
+  color: var(--sy-danger-fg);
+}
+.sy-chip-red:hover:not(:disabled),
+.sy-chip-red:focus-visible {
+  background: var(--sy-red-soft);
+}
+/* Round send button. */
+.sy-send-btn {
+  width: var(--sy-ctl-send);
+  height: var(--sy-ctl-send);
+  border-radius: var(--sy-radius-pill);
+  border: 0;
+  background: var(--sy-primary-bg);
+  color: var(--sy-primary-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--sy-dur-fast) var(--sy-ease-out), transform var(--sy-dur-fast) var(--sy-ease-out);
+}
+.sy-send-btn:hover:not(:disabled),
+.sy-send-btn:focus-visible {
+  outline: none;
+  background: var(--sy-primary-bg-hover);
+  transform: scale(1.04);
+}
+.sy-send-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+/* ---------- Form fields: filled, borderless, lighter highlight on focus ---------- */
+.sy-field {
+  display: block;
+  border: 0;
+  border-radius: var(--sy-radius-md);
+  background: var(--sy-field-bg);
+  color: var(--sy-text);
+  font: inherit;
+  font-size: calc(var(--sy-fs) * 12);
+  line-height: 1.35;
+  padding: 8px 11px;
+  transition: background-color var(--sy-dur-fast) var(--sy-ease-out), box-shadow var(--sy-dur-fast) var(--sy-ease-out);
+}
+.sy-field::placeholder {
+  color: var(--sy-field-placeholder);
+}
+.sy-field:hover:not(:disabled) {
+  background: var(--sy-field-bg-hover);
+}
+.sy-field:focus-visible {
+  outline: none;
+  background: var(--sy-field-bg-focus);
+}
+.sy-field:disabled {
+  opacity: 0.5;
+}
+.sy-field-sm {
+  padding: 6px 10px;
+  font-size: calc(var(--sy-fs) * 11.5);
+}
+select.sy-field {
+  padding-right: 28px;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%239a9ca4' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  cursor: pointer;
+}
+select.sy-field option {
+  background: var(--sy-surface-2);
+  color: var(--sy-text);
+}
+
+/* ---------- Popover / menu ---------- */
+.sy-menu {
+  min-width: 220px;
+  padding: 6px;
+  border-radius: var(--sy-radius-lg);
+  background: var(--sy-menu-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--sy-shadow-popover);
+  color: var(--sy-text);
+  /* Below its anchor by default: starts a little higher and drops into place. */
+  --sy-menu-dy: -6px;
+  animation: sy-menu-in var(--sy-dur-pop) var(--sy-ease-out) both;
+}
+/* Above its anchor (a picker over the composer, the footer's usage panel, a right-click
+   menu flipped above the click): starts a little lower and rises into place. */
+.sy-menu.sy-menu-up {
+  --sy-menu-dy: 6px;
+}
+/* A closing right-click menu fades out (pickers close at once). */
+.sy-menu.sy-menu-leaving {
+  pointer-events: none;
+  animation: sy-menu-out var(--sy-dur-exit) ease-in both;
+}
+/* Menus and pickers fade in while sliding away from what opened them (--sy-menu-dy is
+   where they start: toward the anchor) and growing slightly from the anchor's corner (the
+   transform-origin popover.component and context-menu-host set). */
+@keyframes sy-menu-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--sy-menu-dy);
+    scale: 0.97;
+  }
+}
+@keyframes sy-menu-out {
+  to {
+    opacity: 0;
+  }
+}
+/* The right-click menu: the same dark pane with a softer shadow. */
+.sy-menu.sy-context-menu {
+  box-shadow: var(--sy-context-menu-shadow);
+}
+.sy-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--sy-radius-md);
+  background: transparent;
+  color: var(--sy-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--sy-dur-fast) var(--sy-ease-out);
+}
+.sy-menu-item:hover:not([aria-disabled='true']),
+.sy-menu-item:focus-visible,
+.sy-menu-item.sy-active {
+  outline: none;
+  background: var(--sy-raised);
+}
+.sy-menu-item[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+/* Grey the label/icon only, so the reason below stays readable (contrast >= 4.5:1). */
+.sy-menu-item[aria-disabled='true'] > :first-child,
+.sy-menu-item[aria-disabled='true'] .sy-menu-label {
+  color: var(--sy-text-muted);
+}
+.sy-menu-item[aria-disabled='true'] .sy-menu-desc {
+  color: var(--sy-text-muted);
+}
+.sy-menu-reason {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: calc(var(--sy-fs) * 11.5);
+  line-height: 1.35;
+  color: var(--sy-menu-reason);
+}
+.sy-menu-reason > app-icon {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.sy-menu-label {
+  font-size: calc(var(--sy-fs) * 12.5);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.sy-menu-desc {
+  font-size: calc(var(--sy-fs) * 11.5);
+  line-height: 1.35;
+  color: var(--sy-menu-desc); /* stays >= 4.5:1 on the hovered/active row */
+}
+.sy-menu-sep {
+  height: 1px;
+  margin: 5px 6px;
+  background: var(--sy-hairline);
+}
+.sy-menu-heading {
+  padding: 6px 10px 4px;
+  font-size: calc(var(--sy-fs) * 10.5);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--sy-text-muted);
+}
+
+/* ---------- Tooltip ----------
+   A light pill with a chevron pointing at its control. It fades in while flying a few
+   pixels away from the control (opposite the chevron) and fades back toward it on hide.
+   tooltip.directive.ts sets data-side and --sy-tip-arrow (the chevron's offset from the
+   centre when the pill is pushed sideways to stay on screen). */
+@keyframes sy-tooltip-in {
+  from {
+    opacity: 0;
+    translate: var(--sy-tip-dx) var(--sy-tip-dy);
+  }
+}
+@keyframes sy-tooltip-out {
+  to {
+    opacity: 0;
+    translate: var(--sy-tip-dx) var(--sy-tip-dy);
+  }
+}
+.sy-tooltip {
+  --sy-tip-arrow: 0px;
+  /* Where the pill starts from: toward the control. */
+  --sy-tip-dx: 0px;
+  --sy-tip-dy: 5px;
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  max-width: 280px;
+  padding: 5px 10px;
+  border-radius: var(--sy-radius-pill);
+  background: var(--sy-tip-bg);
+  color: var(--sy-tip-fg);
+  font-size: calc(var(--sy-fs) * 11.5);
+  font-weight: 500;
+  line-height: 1.3;
+  /* drop-shadow (not box-shadow) so the chevron shares the pill's shadow. */
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.38));
+  transform: translate(-50%, 0);
+}
+.sy-tooltip[hidden] {
+  display: none;
+}
+.sy-tooltip-title {
+  display: block;
+  font-size: calc(var(--sy-fs) * 12.5);
+  font-weight: 700;
+  line-height: 1.3;
+  margin-bottom: 3px;
+}
+.sy-tooltip-title[hidden] {
+  display: none;
+}
+.sy-tooltip-text {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sy-tooltip-text[hidden] {
+  display: none;
+}
+/* The chevron: a 12x6 triangle in the pill's colour, centred on the control. */
+.sy-tooltip::after {
+  content: '';
+  position: absolute;
+  left: calc(50% + var(--sy-tip-arrow));
+  top: calc(100% - 0.5px);
+  width: 12px;
+  height: 6px;
+  margin-left: -6px;
+  background: var(--sy-tip-bg);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.sy-tooltip[data-side='bottom'] {
+  --sy-tip-dy: -5px;
+}
+.sy-tooltip[data-side='bottom']::after {
+  top: auto;
+  bottom: calc(100% - 0.5px);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.sy-tooltip[data-side='right'] {
+  --sy-tip-dx: -5px;
+  --sy-tip-dy: 0px;
+  transform: translate(0, -50%);
+}
+.sy-tooltip[data-side='right']::after {
+  left: auto;
+  right: calc(100% - 0.5px);
+  top: calc(50% + var(--sy-tip-arrow));
+  width: 6px;
+  height: 12px;
+  margin: -6px 0 0;
+  clip-path: polygon(100% 0, 100% 100%, 0 50%);
+}
+.sy-tooltip.sy-tooltip-multiline {
+  max-width: 360px;
+  padding: 7px 11px;
+  border-radius: var(--sy-radius-md);
+}
+.sy-tooltip.sy-tooltip-multiline .sy-tooltip-text {
+  white-space: pre-line;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.sy-tooltip.sy-tooltip-wrap {
+  max-width: min(520px, calc(100vw - 24px));
+  padding: 7px 11px;
+  border-radius: var(--sy-radius-md);
+}
+.sy-tooltip.sy-tooltip-wrap .sy-tooltip-text {
+  white-space: pre-wrap;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.sy-tooltip.sy-tooltip-animate {
+  animation: sy-tooltip-in var(--sy-dur-pop) var(--sy-ease-out) both;
+}
+.sy-tooltip.sy-tooltip-leaving {
+  animation: sy-tooltip-out var(--sy-dur-exit) ease-in both;
+}
+
+/* ---------- Spinner ---------- */
+.sy-spinner {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  animation: sy-spin-slow 0.9s linear infinite;
+}
+
+@keyframes sy-pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.sy-pulse {
+  animation: sy-pulse-dot 1.4s ease-in-out infinite;
+}
+
+/* Thinking brain indicator: tight pulsing pink puff + subtle breathe for both thinking modes. */
+@keyframes sy-brain-puff {
+  0%, 100% {
+    opacity: 0.15;
+    transform: scale(0.82);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.05);
+  }
+}
+@keyframes sy-brain-breathe {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.11);
+  }
+}
+.sy-thinking-brain {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--sy-thinking-pink);
+  isolation: isolate;
+}
+.sy-thinking-brain::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, var(--sy-thinking-glow) 0%, transparent 70%);
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: -1;
+  will-change: opacity, transform;
+  animation: sy-brain-puff 1.8s ease-in-out infinite;
+}
+.sy-thinking-brain > app-icon > svg {
+  transform-origin: center;
+  will-change: transform;
+  animation: sy-brain-breathe 1.8s ease-in-out infinite;
+}
+
+/* Working wrench indicator: tight pulsing blue glow + bolt-tightening oscillation. */
+@keyframes sy-wrench-turn {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  28% {
+    transform: rotate(22deg);
+  }
+  46% {
+    transform: rotate(20deg);
+  }
+  76% {
+    transform: rotate(-8deg);
+  }
+}
+.sy-working-wrench {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--sy-blue);
+  isolation: isolate;
+}
+.sy-working-wrench::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, var(--sy-working-glow) 0%, transparent 70%);
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: -1;
+  will-change: opacity, transform;
+  animation: sy-brain-puff 1.8s ease-in-out infinite;
+}
+.sy-working-wrench > app-icon > svg {
+  transform-origin: 70% 30%;
+  will-change: transform;
+  animation: sy-wrench-turn 1.6s ease-in-out infinite;
+}
+
+/* Mic button while dictating: red, with a soft pulsing ring. */
+@keyframes sy-mic-ring {
+  0% { box-shadow: 0 0 0 0 rgba(232, 107, 107, 0.45); }
+  70% { box-shadow: 0 0 0 7px rgba(232, 107, 107, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(232, 107, 107, 0); }
+}
+.sy-icon-btn.sy-mic-recording,
+.sy-icon-btn.sy-mic-recording:hover:not(:disabled) {
+  color: #f6b8b8;
+  background: var(--sy-red-soft);
+  animation: sy-mic-ring 1.5s var(--sy-ease-out) infinite;
+}
+
+/* ---------- Universal content motion primitives ---------- */
+.sy-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+}
+.sy-row > * {
+  min-width: 0;
+  min-height: 0;
+}
+
+.sy-tab-slot {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+.sy-tab-slot > .sy-tab-inner {
+  min-width: 0;
+}
+
+@keyframes sy-row-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(-4px);
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes sy-row-out {
+  from {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(-4px);
+    margin-top: 0;
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}
+
+@keyframes sy-tab-in {
+  from {
+    grid-template-columns: 0fr;
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    grid-template-columns: 1fr;
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes sy-tab-out {
+  from {
+    grid-template-columns: 1fr;
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    grid-template-columns: 0fr;
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes sy-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes sy-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Only animate inside containers that have passed initial paint (.sy-motion-ready). */
+.sy-motion-ready .sy-row-enter {
+  animation: sy-row-in 180ms var(--sy-ease-out) both;
+}
+.sy-motion-ready .sy-row-enter > *,
+.sy-motion-ready .sy-row-leave > * {
+  overflow: hidden;
+}
+.sy-motion-ready .sy-row-leave {
+  pointer-events: none;
+  animation: sy-row-out var(--sy-dur-exit) var(--sy-ease-out) both;
+}
+
+.sy-motion-ready .sy-tab-enter {
+  animation: sy-tab-in 170ms var(--sy-ease-out) both;
+}
+.sy-motion-ready .sy-tab-enter > .sy-tab-inner,
+.sy-motion-ready .sy-tab-leave > .sy-tab-inner {
+  overflow: hidden;
+}
+.sy-motion-ready .sy-tab-leave {
+  pointer-events: none;
+  animation: sy-tab-out var(--sy-dur-exit) var(--sy-ease-out) both;
+}
+
+.sy-motion-ready .sy-fade-enter {
+  animation: sy-fade-in var(--sy-dur-base) var(--sy-ease-out) both;
+}
+.sy-motion-ready .sy-fade-leave {
+  pointer-events: none;
+  animation: sy-fade-out var(--sy-dur-exit) ease-in both;
+}
+}
+
+/* Decisions high-visibility attention cues: Tier 1 arrival & Tier 2 escalation */
+@keyframes sy-attention-jiggle {
+  0%, 100% {
+    transform: translateX(0) rotate(0deg);
+  }
+  18% {
+    transform: translateX(-2px) rotate(-1deg);
+  }
+  36% {
+    transform: translateX(2px) rotate(1deg);
+  }
+  54% {
+    transform: translateX(-1.5px) rotate(-0.6deg);
+  }
+  72% {
+    transform: translateX(1.5px) rotate(0.6deg);
+  }
+}
+
+@keyframes sy-attention-glow {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sy-amber) 55%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 7px color-mix(in srgb, var(--sy-amber) 0%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sy-amber) 0%, transparent);
+  }
+}
+
+@keyframes sy-escalated-jiggle {
+  0%, 100% {
+    transform: translateX(0) rotate(0deg);
+  }
+  15% {
+    transform: translateX(-3px) rotate(-1.8deg);
+  }
+  30% {
+    transform: translateX(3px) rotate(1.8deg);
+  }
+  45% {
+    transform: translateX(-2.5px) rotate(-1.2deg);
+  }
+  60% {
+    transform: translateX(2.5px) rotate(1.2deg);
+  }
+  75% {
+    transform: translateX(-1px) rotate(-0.5deg);
+  }
+}
+
+@keyframes sy-escalated-glow {
+  0%, 100% {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sy-amber) 75%, transparent), 0 0 10px color-mix(in srgb, var(--sy-amber) 28%, transparent);
+  }
+  50% {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--sy-red) 85%, transparent), 0 0 16px color-mix(in srgb, var(--sy-amber) 50%, transparent);
+  }
+}
+
+.sy-dec-arrived {
+  animation: sy-attention-jiggle 650ms var(--sy-ease-out) 1, sy-attention-glow 1.4s ease-out 2;
+}
+
+.sy-dec-escalated {
+  box-shadow: inset 0 0 0 1.5px var(--sy-amber);
+  animation: sy-escalated-jiggle 700ms ease-in-out 2, sy-escalated-glow 1.6s ease-in-out infinite;
+}
+
+.sy-grace-bar {
+  position: relative;
+  height: 4px;
+  width: 100%;
+  border-radius: var(--sy-radius-pill);
+  background: var(--sy-raised-strong);
+  overflow: hidden;
+}
+
+.sy-grace-bar.sy-grace-bar-track-held {
+  background: color-mix(in srgb, var(--sy-violet) 20%, var(--sy-raised-strong));
+}
+
+.sy-grace-bar-fill {
+  height: 100%;
+  border-radius: var(--sy-radius-pill);
+  background: var(--sy-amber);
+  transition: width 250ms linear, background-color 150ms ease;
+}
+
+.sy-grace-bar-fill.sy-grace-bar-urgent {
+  background: var(--sy-red);
+}
+
+.sy-grace-bar-fill.sy-grace-bar-held {
+  background: var(--sy-violet);
+  transition: none;
+}
+
+.sy-hard-stop-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: var(--sy-radius-pill);
+  background: var(--sy-raised);
+  color: var(--sy-text-secondary);
+  font-size: calc(var(--sy-fs) * 10.5);
+  line-height: 1.35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sy-pulse,
+  .sy-thinking-brain::before,
+  .sy-thinking-brain > app-icon > svg,
+  .sy-working-wrench::before,
+  .sy-working-wrench > app-icon > svg,
+  .sy-mic-recording,
+  .sy-dec-arrived,
+  .sy-dec-escalated,
+  .sy-grace-bar-fill,
+  .sy-btn,
+  .sy-icon-btn,
+  .sy-chip,
+  .sy-send-btn,
+  .sy-backdrop,
+  .sy-modal,
+  .sy-drawer-bottom,
+  .sy-row-enter,
+  .sy-row-leave,
+  .sy-tab-enter,
+  .sy-tab-leave,
+  .sy-fade-enter,
+  .sy-fade-leave,
+  .sy-toast-enter,
+  .sy-toast-leave,
+  dialog.sy-dialog.sy-dialog-leaving,
+  dialog.sy-dialog.sy-dialog-leaving .sy-modal {
+    animation: none !important;
+    transition: none !important;
+  }
+  /* Tooltips, menus and pickers still fade, without moving. */
+  @keyframes sy-tooltip-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes sy-tooltip-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes sy-menu-in {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+/* Touch screens and phones: fields are at least 16px so iOS Safari doesn't zoom into them
+   on focus, and at least the hit-area floor tall. Checkboxes and radios grow, and the
+   label around one is the 44px target. Unlayered, so it wins over per-use utilities. */
+@media (pointer: coarse), (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']),
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+    min-height: var(--sy-hit);
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 20px;
+    height: 20px;
+  }
+  input[type='range'] {
+    min-height: var(--sy-hit);
+  }
+  label:has(> input[type='checkbox']),
+  label:has(> input[type='radio']) {
+    min-height: var(--sy-hit);
+  }
+}
+
+/* Phones: an anchored popover (menu, picker) opens as a sheet along the bottom, in thumb
+   reach and always on screen, instead of hanging off its trigger past the screen edge.
+   Unlayered, so it wins over the panel's placement and width utilities. */
+@media (max-width: 767px) {
+  .sy-popover-panel {
+    position: fixed;
+    inset: auto 8px calc(8px + env(safe-area-inset-bottom, 0px)) 8px;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    max-height: 70vh;
+    margin: 0;
+    overflow-y: auto;
+    /* A sheet always rises from the bottom edge. */
+    --sy-menu-dy: 10px;
+    transform-origin: 50% 100% !important;
+  }
+}
