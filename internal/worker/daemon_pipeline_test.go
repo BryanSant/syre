@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -50,7 +52,16 @@ func pipelineOrigin(t *testing.T, pipeline string) (string, string) {
 // connection the fake hub drives it on, and the root.
 func startPipelineDaemon(t *testing.T) (*hubConn, string) {
 	t.Helper()
+	c, root, _ := startPipelineDaemonBlobs(t)
+	return c, root
+}
+
+// startPipelineDaemonBlobs is startPipelineDaemon whose fake hub also takes blob
+// uploads (returned).
+func startPipelineDaemonBlobs(t *testing.T) (*hubConn, string, *fakeBlobSink) {
+	t.Helper()
 	hub := newFakeHub(t)
+	hub.blobs = newFakeBlobSink()
 	root := t.TempDir()
 	startTestDaemon(t, hub, func(c *config.WorkerConfig) { c.AllowedRoots = []string{root} })
 	c := hub.accept(t)
@@ -60,7 +71,7 @@ func startPipelineDaemon(t *testing.T) (*hubConn, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c, resolved
+	return c, resolved, hub.blobs
 }
 
 // collectPipeline gathers the step reports of runID until its result.
@@ -248,5 +259,87 @@ func TestPipelineRunSkipsAndRefuses(t *testing.T) {
 	_, res = collectPipeline(t, c, "run-p", 10*time.Second)
 	if res.State != protocol.PipelineRefused || !strings.Contains(res.Error, "serving") {
 		t.Fatalf("serving machine: %+v", res)
+	}
+}
+
+// A passed run uploads its steps' artifacts (a path and a glob) before the worktree goes,
+// and its result lists them with their digests; a second run of the commit finds them on
+// the hub and sends nothing. A step whose declared artifact is missing fails, though its
+// command exited 0: the run fails there and uploads nothing.
+func TestPipelineRunUploadsArtifacts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh pipeline steps")
+	}
+	origin, sha := pipelineOrigin(t, `
+[[step]]
+name = "test"
+run = "true"
+
+[[step]]
+name = "build"
+run = "mkdir -p dist && printf 'binary-%s' $SYRE_COMMIT > dist/app && printf notes > dist/notes.txt && printf more > dist/more.txt"
+needs = ["test"]
+release = true
+artifacts = ["dist/app", "dist/*.txt"]
+`)
+	c, root, sink := startPipelineDaemonBlobs(t)
+	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-a", RunSID: "pl8abcd", RepoName: "app", RemoteURL: origin, Ref: "main", SHA: sha})
+	_, res := collectPipeline(t, c, "run-a", 60*time.Second)
+	if res.State != protocol.PipelinePassed || len(res.Artifacts) != 3 {
+		t.Fatalf("result %+v", res)
+	}
+	byName := map[string]protocol.PipelineArtifact{}
+	for _, a := range res.Artifacts {
+		byName[a.Name] = a
+	}
+	app := byName["app"]
+	want := []byte("binary-" + sha)
+	if app.Step != "build" || app.Path != "dist/app" || app.Size != int64(len(want)) || app.Digest != string(blob.DigestOf(want)) {
+		t.Fatalf("app artifact %+v", app)
+	}
+	if got := sink.get(blob.Digest(app.Digest)); !bytes.Equal(got, want) {
+		t.Fatalf("the hub got %q", got)
+	}
+	if byName["notes.txt"].Path != "dist/notes.txt" || byName["more.txt"].Path != "dist/more.txt" || sink.get(blob.Digest(byName["notes.txt"].Digest)) == nil {
+		t.Fatalf("glob artifacts %+v", byName)
+	}
+	if _, err := os.Stat(gitutil.PipelineWorkdir(root, "pl8abcd")); !os.IsNotExist(err) {
+		t.Fatalf("run directory left behind: %v", err)
+	}
+	puts, chunks, _ := sink.counts()
+
+	// The same commit again: the hub has every blob, nothing is sent.
+	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-b", RunSID: "pl9abcd", RepoName: "app", RemoteURL: origin, Ref: "main", SHA: sha})
+	if _, res := collectPipeline(t, c, "run-b", 60*time.Second); res.State != protocol.PipelinePassed || len(res.Artifacts) != 3 {
+		t.Fatalf("second run %+v", res)
+	}
+	if p2, c2, _ := sink.counts(); p2 != puts+3 || c2 != chunks {
+		t.Fatalf("second run sent chunks: puts %d->%d chunks %d->%d", puts, p2, chunks, c2)
+	}
+
+	// A declared artifact the step did not produce fails that step.
+	missing, missingSHA := pipelineOrigin(t, `
+[[step]]
+name = "build"
+run = "echo built"
+artifacts = ["dist/app"]
+
+[[step]]
+name = "ship"
+run = "true"
+needs = ["build"]
+release = true
+`)
+	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-m", RunSID: "plmabcd", RepoName: "missing", RemoteURL: missing, SHA: missingSHA})
+	_, res = collectPipeline(t, c, "run-m", 60*time.Second)
+	if res.State != protocol.PipelineFailed || len(res.Artifacts) != 0 || res.Steps[0].State != protocol.StepFailed || res.Steps[0].Exit != 0 ||
+		!strings.Contains(res.Steps[0].Tail, "artifact dist/app is missing") || res.Steps[1].State != protocol.StepSkipped {
+		t.Fatalf("missing artifact: %+v", res)
+	}
+	if d := res.Digest; d == nil || d.Verify == nil || d.Verify.Step != "build" || !strings.Contains(d.Summary, "artifact dist/app is missing") {
+		t.Fatalf("digest %+v", res.Digest)
+	}
+	if p3, _, _ := sink.counts(); p3 != puts+3 {
+		t.Fatalf("a failed run uploaded: puts %d", p3)
 	}
 }

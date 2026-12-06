@@ -34,6 +34,9 @@ type fakeHub struct {
 	applied    atomic.Uint64
 	resumeFrom atomic.Int64
 	stop       chan struct{}
+	// blobs, when set, answers blob uploads like the hub's blob store; their messages
+	// and chunk frames do not reach the connection's msgs.
+	blobs *fakeBlobSink
 }
 
 // hubConn is one accepted worker connection with its decoded text envelopes.
@@ -93,9 +96,15 @@ func newFakeHub(t *testing.T) *fakeHub {
 				return
 			}
 			if typ != websocket.MessageText {
+				if h.blobs != nil && protocol.IsBlobChunk(data) {
+					h.blobs.chunk(c, data)
+				}
 				continue
 			}
 			if env, err := protocol.DecodeEnvelope(data); err == nil {
+				if h.blobs != nil && h.blobs.handle(c, env) {
+					continue
+				}
 				if env.Type == protocol.MsgWorkerHello && !h.noResume.Load() {
 					h.resume(c, env)
 				}

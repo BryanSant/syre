@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,9 +22,10 @@ import (
 // A pipeline run at a commit (docs/design/factory.md, "Pipeline runs"): syred resolves
 // the commit in a checkout of the repo (fetching it when needed), reads the pipeline at
 // that commit (or takes the hub-stored one), checks the machine meets its requires, adds
-// a detached worktree at the commit, runs every step in needs order and removes the
-// worktree. Each step is reported as it is planned, starts and ends; the result carries
-// every step's outcome and a digest.
+// a detached worktree at the commit, runs every step in needs order, uploads a passed
+// run's artifacts (artifacts.go) and removes the worktree. Each step is reported as it is
+// planned, starts and ends; the result carries every step's outcome, a digest and the
+// artifacts.
 
 // gitTimeout bounds resolving and fetching the commit and adding the worktree.
 const gitTimeout = 10 * time.Minute
@@ -105,6 +107,9 @@ type CommitRun struct {
 	Machine Machine
 	// Guard runs the steps as managed sessions (guardrails, the project's container).
 	Guard *launch.Spec
+	// Upload puts a passed run's artifacts (hashed) into the hub's blob store; it returns
+	// once the hub confirmed every one. It runs before the worktree is removed.
+	Upload func(ctx context.Context, arts []Artifact) error
 }
 
 // RunAtCommit runs cr and reports each step as it is planned, starts and ends. A
@@ -169,9 +174,13 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 	if run.Ref != "" {
 		env = append(env, "SYRE_REF="+run.Ref)
 	}
+	arts := &artifactSet{worktree: info.Path}
 	toRun := make([]Step, len(p.Steps))
 	for i, s := range p.Steps {
 		toRun[i] = Step{Name: s.Name, Run: s.Run, Dir: info.Path, Env: env, Timeout: timeout}
+		if len(s.Artifacts) > 0 {
+			toRun[i].Check = func() error { return arts.collect(s.Name, s.Artifacts) }
+		}
 	}
 	result := Run(ctx, toRun, Options{
 		Guard: cr.Guard,
@@ -209,7 +218,31 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 	if result.Failure() != nil {
 		return end(protocol.PipelineFailed, "")
 	}
+	if len(arts.list) > 0 {
+		if err := uploadArtifacts(ctx, cr.Upload, arts.list); err != nil {
+			return end(protocol.PipelineError, err.Error())
+		}
+		for _, a := range arts.list {
+			res.Artifacts = append(res.Artifacts, a.Protocol())
+		}
+	}
 	return end(protocol.PipelinePassed, "")
+}
+
+// uploadArtifacts hashes a passed run's artifacts and puts them in the hub's blob store.
+func uploadArtifacts(ctx context.Context, upload func(context.Context, []Artifact) error, arts []Artifact) error {
+	if upload == nil {
+		return errors.New("the run has artifacts but this machine has no way to upload them")
+	}
+	for i := range arts {
+		if err := arts[i].Hash(); err != nil {
+			return fmt.Errorf("artifact %s: %w", arts[i].Path, err)
+		}
+	}
+	if err := upload(ctx, arts); err != nil {
+		return fmt.Errorf("uploading the artifacts to the hub failed: %w", err)
+	}
+	return nil
 }
 
 // commitPipeline reads the run's pipeline: the hub-stored one, else the commit's file.
@@ -284,8 +317,11 @@ func commitDigest(cr CommitRun, sha string, r Result) *protocol.RunDigest {
 	in.FailureCategory = protocol.ErrKindVerify
 	in.Output = fail.Output
 	how := fmt.Sprintf("exit %d", fail.Exit)
-	if fail.TimedOut {
+	switch {
+	case fail.TimedOut:
 		how = "timed out"
+	case fail.Problem != "":
+		how = fail.Problem
 	}
 	in.Summary = fmt.Sprintf("Pipeline run %s of %s: step %s failed (%s).", run.RunSID, where, fail.Name, how)
 	d := digest.Build(in)

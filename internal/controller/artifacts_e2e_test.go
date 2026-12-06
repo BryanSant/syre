@@ -6,6 +6,10 @@ import (
 	"encoding/json/v2"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -13,10 +17,12 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/blob"
+	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tokenbudget"
+	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/coder/websocket"
 )
 
@@ -272,5 +278,112 @@ func TestRetentionSweepsUnusedBlobs(t *testing.T) {
 	stats := cs.h.BlobStats(ctx, true)
 	if !stats.Available || stats.Blobs != 4 || stats.Bytes == 0 {
 		t.Fatalf("blob stats %+v", stats)
+	}
+}
+
+// The F2 exit criterion with a real syred: a pipeline run at a commit builds a release
+// binary, syred uploads it over its link before removing the worktree, the hub records
+// the artifact with the passed run, and the blob is downloadable by digest.
+func TestPipelineArtifactsWithRealSyred(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh pipeline steps")
+	}
+	cs := newChatServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	origin := filepath.Join(t.TempDir(), "api")
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", origin}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if err := os.MkdirAll(filepath.Join(origin, ".syre"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git("init", "-q", "-b", "main")
+	git("config", "user.email", "t@example.com")
+	git("config", "user.name", "T")
+	pipelineTOML := `[[step]]
+name = "build"
+run = "mkdir -p dist && yes a | head -c 300000 > dist/api-linux-amd64 && echo $SYRE_COMMIT >> dist/api-linux-amd64"
+release = true
+artifacts = ["dist/api-linux-amd64"]
+`
+	if err := os.WriteFile(filepath.Join(origin, ".syre", "pipeline.toml"), []byte(pipelineTOML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-q", "-m", "init")
+	sha := git("rev-parse", "HEAD")
+
+	if err := cs.st.CreateProject(ctx, store.Project{Name: "Factory"}); err != nil {
+		t.Fatal(err)
+	}
+	projs, _ := cs.st.ListProjects(ctx)
+	var proj store.Project
+	for _, p := range projs {
+		if p.Name == "Factory" {
+			proj = p
+		}
+	}
+	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: "api", RemoteURL: origin, DefaultBranch: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	repos, _ := cs.st.ListRepos(ctx, proj.ID)
+
+	root := t.TempDir()
+	wCfg := config.DefaultWorkerConfig()
+	wCfg.ControllerURL = cs.wsURL("/ws/worker")
+	wCfg.WorkerID = "worker-build-e2e"
+	wCfg.Name = "build-e2e"
+	wCfg.HostGroup = "build-e2e"
+	wCfg.AllowedRoots = []string{root}
+	daemon := newTestDaemon(t, wCfg, drivers.DefaultRegistry, nil)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = daemon.Run(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	waitFor(t, 10*time.Second, "syred to connect", func() bool { return cs.h.IsWorkerConnected("worker-build-e2e") })
+
+	run, err := cs.h.QueuePipelineRun(ctx, PipelineRunRequest{ProjectID: proj.ID, RepoID: repos[0].ID, Ref: "main", SHA: sha})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 60*time.Second, "the run to end", func() bool {
+		r, _ := cs.st.GetPipelineRun(ctx, run.ID)
+		return protocol.PipelineFinal(r.State)
+	})
+	run, _ = cs.st.GetPipelineRun(ctx, run.ID)
+	if run.State != protocol.PipelinePassed {
+		t.Fatalf("run %s: %s (steps %+v)", run.State, run.Error, run.Steps)
+	}
+	art, err := cs.st.FindArtifact(ctx, repos[0].ID, sha, "api-linux-amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append(bytes.Repeat([]byte("a\n"), 150000), []byte(sha+"\n")...)
+	if art.Size != int64(len(want)) || art.Digest != string(blob.DigestOf(want)) || art.Step != "build" {
+		t.Fatalf("artifact %+v", art)
+	}
+	resp, err := http.Get(cs.ts.URL + "/api/blobs/" + art.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !bytes.Equal(got, want) {
+		t.Fatalf("GET blob: %d, %d bytes", resp.StatusCode, len(got))
+	}
+	if _, err := os.Stat(filepath.Join(root, ".syre", "pipelines", run.SID)); !os.IsNotExist(err) {
+		t.Fatalf("the run's worktree is still there: %v", err)
 	}
 }

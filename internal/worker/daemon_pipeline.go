@@ -19,7 +19,9 @@ import (
 // Pipeline runs at a commit on this machine (docs/design/factory.md, "Pipeline runs";
 // the run itself is internal/worker/pipeline RunAtCommit). pipeline.run starts one in
 // the background, pipeline.cancel stops it; its step reports and result go through the
-// spool, so a run that ends while the hub is away is reported when it is back.
+// spool, so a run that ends while the hub is away is reported when it is back. A passed
+// run's artifacts are uploaded over the link first (daemon_blob.go): the run stays
+// active, its worktree in place, until the hub confirmed them.
 
 // pipelineRuns are the runs in progress here.
 type pipelineRuns struct {
@@ -160,6 +162,9 @@ func (d *Daemon) runPipeline(ctx context.Context, p protocol.PipelineRun) protoc
 		Guard: &launch.Spec{
 			Owner: "pipeline:" + p.RunID, Kind: "pipeline", Priority: guard.PriorityIssue, Headless: true,
 			Agent: "pipeline", Container: p.Container,
+		},
+		Upload: func(ctx context.Context, arts []pipeline.Artifact) error {
+			return d.uploadArtifacts(ctx, p.RunID, arts)
 		},
 	}, func(r protocol.PipelineStepReport) { d.sendJSON(protocol.MsgPipelineStep, r) })
 }

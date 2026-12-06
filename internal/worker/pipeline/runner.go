@@ -45,6 +45,10 @@ type Step struct {
 	Env []string
 	// Timeout bounds the step (0: DefaultTimeout). A deadline on Run's ctx bounds it too.
 	Timeout time.Duration
+	// Check, when set, runs after the command exited 0: an error fails the step (its
+	// message is the step's Problem and the last line of its output). A pipeline run
+	// checks the step's declared artifacts are there.
+	Check func() error
 }
 
 // StepResult is how one step ended.
@@ -62,10 +66,13 @@ type StepResult struct {
 	// the failing ones.
 	Passed, Failed int
 	Tests          []string
+	// Problem is why the step failed although its command exited 0: its Check failed
+	// (a declared artifact is missing).
+	Problem string
 }
 
 // OK reports whether the step passed.
-func (s StepResult) OK() bool { return s.Exit == 0 && !s.TimedOut }
+func (s StepResult) OK() bool { return s.Exit == 0 && !s.TimedOut && s.Problem == "" }
 
 // Result is how a run of steps ended.
 type Result struct {
@@ -268,6 +275,12 @@ func runStep(ctx context.Context, step Step, opts Options) (StepResult, bool, *g
 	out := redact.Secrets(buf.String())
 	if sr.TimedOut {
 		out = withLine(out, fmt.Sprintf("the step timed out after %s", step.Timeout))
+	}
+	if sr.Exit == 0 && !sr.TimedOut && step.Check != nil {
+		if err := step.Check(); err != nil {
+			sr.Problem = err.Error()
+			out = withLine(out, sr.Problem)
+		}
 	}
 	if usage.OOMKilled {
 		out = withLine(out, "the step was killed by the out-of-memory killer")

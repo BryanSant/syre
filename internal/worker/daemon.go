@@ -90,6 +90,9 @@ type Daemon struct {
 
 	// pipelines are the pipeline runs in progress here (daemon_pipeline.go).
 	pipelines pipelineRuns
+	// blobs uploads artifacts to the hub's blob store over the current link
+	// (daemon_blob.go).
+	blobs blobUploads
 
 	// spool keeps every hub-bound message that matters on disk until the hub applied it
 	// (daemon_spool.go); nil when it could not be opened.
@@ -734,6 +737,7 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 		d.sendJSON(protocol.MsgSessionActivity, a)
 	}
 	d.linkMCPRelay(connCtx, queues)
+	d.blobs.setLink(connCtx, queues)
 	d.link.upHub(peer.transport, peer.addr, peer.hubID)
 	// Up and linked to the hub: the binary works, confirm an update at once.
 	d.confirmUpdate()
@@ -997,6 +1001,9 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		return
 	}
 	if d.handlePipelineMessage(daemonCtx, env) {
+		return
+	}
+	if d.blobs.deliver(env) {
 		return
 	}
 	switch env.Type {
