@@ -88,6 +88,13 @@ func loadServeConfig(configPath string) (config.ControllerConfig, error) {
 	if configPath == "" {
 		configPath = defaultHubConfig()
 	}
+	return loadServeConfigIn(configPath, filepath.Dir(configPath))
+}
+
+// loadServeConfigIn is loadServeConfig with the relative paths of the file at
+// configPath ("" for none) taken relative to relDir (a restore reads the backup's
+// hub.toml before it is in its place).
+func loadServeConfigIn(configPath, relDir string) (config.ControllerConfig, error) {
 	base := config.DefaultControllerConfig()
 	base.DBPath = defaultDBPath()
 	base.SessionsDir = defaultSessionsDir()
@@ -99,7 +106,7 @@ func loadServeConfig(configPath string) (config.ControllerConfig, error) {
 	}
 	// A path in the file is relative to the file, never to the working directory.
 	if configPath != "" {
-		dir := filepath.Dir(configPath)
+		dir := relDir
 		for _, f := range []struct {
 			p   *string
 			env string

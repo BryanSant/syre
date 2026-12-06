@@ -115,6 +115,8 @@ func newRootCmd() *cobra.Command {
 		newLogoutCmd(),
 		newMCPCmd(),
 		newGitCredentialCmd(),
+		newBackupCmd(),
+		newRestoreCmd(),
 		newTokenCmd(),
 		newStatusCmd(),
 		newDispatchCmd(),
@@ -437,7 +439,11 @@ func newStatusCmd() *cobra.Command {
 			if ctrlVersion == "" {
 				ctrlVersion = "unknown"
 			}
-			fmt.Fprintf(out, "Controller version: %s\n\n", ctrlVersion)
+			fmt.Fprintf(out, "Controller version: %s\n", ctrlVersion)
+			if info, ok, err := client.GitSSH(cmd.Context()); err == nil && ok {
+				fmt.Fprintf(out, "Git over SSH: port %d, host key %s\n", info.Port, info.Fingerprint)
+			}
+			fmt.Fprintln(out)
 			mismatches := 0
 			w := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
 			fmt.Fprintln(w, "ID\tNAME\tHOST_GROUP\tOS/ARCH\tISOLATION\tPERMISSION\tAGENTS\tACTIVE\tSTATUS\tVERSION")
