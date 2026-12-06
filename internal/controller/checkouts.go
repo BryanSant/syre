@@ -138,7 +138,9 @@ func (h *Hub) repoForPath(ctx context.Context, workerID, cwd string) (store.Repo
 	}
 	// Index registered repos by normalized remote URL. Prefer repos linked to non-default projects on collision.
 	byRemote := make(map[string]store.Repo, len(repos))
+	byID := make(map[string]store.Repo, len(repos))
 	for _, r := range repos {
+		byID[r.ID] = r
 		norm := gitutil.NormalizeRemoteURL(r.RemoteURL)
 		if norm == "" {
 			continue
@@ -147,6 +149,8 @@ func (h *Hub) repoForPath(ctx context.Context, workerID, cwd string) (store.Repo
 			byRemote[norm] = r
 		}
 	}
+	// A clone of a hosted repo has the hub's URL, on whatever address it was cloned from.
+	hosted := h.hostedKeys(ctx, repos)
 
 	var (
 		bestRepo store.Repo
@@ -158,6 +162,9 @@ func (h *Hub) repoForPath(ctx context.Context, workerID, cwd string) (store.Repo
 			continue
 		}
 		r, ok := byRemote[co.RemoteURL]
+		if id, isHosted := hosted[hostedPathKey(co.RemoteURL)]; !ok && isHosted {
+			r, ok = byID[id], true
+		}
 		if !ok {
 			continue
 		}

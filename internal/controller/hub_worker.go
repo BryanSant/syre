@@ -116,6 +116,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		cancel:      cancel,
 		activeTasks: make(map[string]bool),
 		loopback:    isLoopbackAddr(workerRemoteAddrFrom(ctx)) || workerTransportFrom(ctx) == TransportLocal,
+		hubBase:     workerHubBaseFrom(ctx),
 		name:        hello.Worker.Name,
 		hostGroup:   hello.Worker.HostGroup,
 		hostname:    hello.Worker.Hostname,

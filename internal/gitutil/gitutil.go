@@ -284,6 +284,67 @@ func RemoveTaskWorktree(ctx context.Context, info WorktreeInfo) error {
 	return err
 }
 
+// CloneOptions tune CloneRepoWith.
+type CloneOptions struct {
+	// CredentialHelper, when set, is the clone's only credential helper (its own
+	// credential.helper, after an empty one that drops the user's), for the clone and
+	// every fetch and push in it: `syred git-credential` for a repo the hub hosts.
+	CredentialHelper string
+}
+
+// CloneRepoWith clones remoteURL into destDir like CloneRepo, configured by o. A clone
+// already there gets remoteURL as its origin (the hub's address or the repo's name
+// changed since) and o's helper, then a best-effort fetch.
+func CloneRepoWith(ctx context.Context, remoteURL, destDir string, o CloneOptions) error {
+	if strings.TrimSpace(remoteURL) == "" {
+		return fmt.Errorf("remote_url is required to clone")
+	}
+	configure := func() error {
+		if h := o.CredentialHelper; h != "" {
+			// Unset fails when there is none to unset: that is the state wanted.
+			_, _ = runGit(ctx, destDir, "config", "--local", "--unset-all", "credential.helper") //nolint:errcheck // nothing to unset is fine
+			for _, v := range []string{"", h} {
+				if _, err := runGit(ctx, destDir, "config", "--local", "--add", "credential.helper", v); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if _, ok := IsGitRepo(ctx, destDir); ok {
+		if cur, err := runGit(ctx, destDir, "remote", "get-url", "origin"); err != nil || cur != remoteURL {
+			if _, err := runGit(ctx, destDir, "remote", "set-url", "origin", remoteURL); err != nil {
+				return err
+			}
+		}
+		if err := configure(); err != nil {
+			return err
+		}
+		_, _ = runGit(ctx, destDir, "fetch", "--all", "--prune") //nolint:errcheck // best effort, as CloneRepo: work at the commit fetches what it needs
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(destDir), 0o755); err != nil {
+		return fmt.Errorf("create clone parent: %w", err)
+	}
+	var args []string
+	if h := o.CredentialHelper; h != "" {
+		// For the clone itself; configure keeps it in the clone after.
+		args = append(args, "-c", "credential.helper=", "-c", "credential.helper="+h)
+	}
+	cmd := executil.CommandContext(ctx, "git", append(args, "clone", "--", remoteURL, destDir)...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("git clone %s: %s", remoteURL, msg)
+	}
+	return configure()
+}
+
 // CloneRepo clones remoteURL into destDir (creating parent directories as needed).
 // If destDir is already a git repository, it performs a best-effort fetch instead.
 func CloneRepo(ctx context.Context, remoteURL, destDir string) error {

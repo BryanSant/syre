@@ -102,7 +102,7 @@ func (d *Daemon) initChat() {
 		SkillPluginDir:        chat.SkillPluginDir(d.stateDir()),
 		ResolveWorkspaceRoots: d.workspaceRootConfig,
 		ProvisionBindings: func(ctx context.Context, issueSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (chat.ProvisionedWorktrees, error) {
-			prov, err := provisionBindings(ctx, d.cfg.AllowedRoots, requestedRoot, issueSID, bindings, true, d.logger)
+			prov, err := provisionBindings(ctx, d.cfg.AllowedRoots, requestedRoot, issueSID, bindings, true, d.cloner(), d.logger)
 			if err != nil {
 				return chat.ProvisionedWorktrees{}, err
 			}

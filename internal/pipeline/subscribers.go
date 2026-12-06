@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/githost"
 )
 
 // Subscribers: what the domain does when other domains' events arrive. The composition
@@ -29,6 +30,10 @@ func (s *Service) OnMergeLanded(ctx context.Context, m events.Meta, ev events.Me
 	if err != nil {
 		return err
 	}
+	if repo.Hosted {
+		// The merge's push reaches the git host, whose RefsUpdated queues the run.
+		return nil
+	}
 	if !TriggerBranch(repo.DefaultBranch, ev.Branch, ev.DeliveryDefault) {
 		return nil
 	}
@@ -46,6 +51,45 @@ func (s *Service) OnMergeLanded(ctx context.Context, m events.Meta, ev events.Me
 		return nil
 	}
 	return err
+}
+
+// OnRefsUpdated queues a run at the new head of a hosted repo's default branch when a
+// push (any push: a delivery's, a person's, an import) moved it. A deleted branch, a
+// tag, another branch and every branch under syre/ start nothing. The run is keyed by
+// the event, so a redelivery returns the run the first delivery queued.
+func (s *Service) OnRefsUpdated(ctx context.Context, m events.Meta, ev githost.RefsUpdated) error {
+	if ev.RepoID == "" {
+		return nil
+	}
+	repo, err := s.repos.Repo(ctx, ev.RepoID)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, c := range ev.Changes {
+		branch := c.Branch()
+		if c.New == "" || !TriggerBranch(repo.DefaultBranch, branch, ev.DefaultBranch) {
+			continue
+		}
+		projectID := ev.ProjectID
+		if !repo.HasProject(projectID) && len(repo.ProjectIDs) > 0 {
+			projectID = repo.ProjectIDs[0]
+		}
+		_, err := s.Queue(context.WithoutCancel(ctx), Request{
+			ProjectID: projectID, RepoID: repo.ID, Ref: branch, SHA: c.New, Trigger: TriggerPush,
+			Key: "push:" + strconv.FormatInt(m.ID, 10) + ":" + branch,
+		})
+		if errors.Is(err, ErrInvalid) || errors.Is(err, ErrNotFound) {
+			s.logger.Warn("queue pipeline run after push failed", "repo", repo.Name, "ref", branch, "err", err)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // OnRepoDeleted deletes a deleted repo's runs, with their steps and artifacts (their

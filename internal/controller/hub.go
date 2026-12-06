@@ -42,6 +42,10 @@ type workerConn struct {
 	// hostGroup and hostname from its hello, it identifies a daemon on the hub's host.
 	loopback                  bool
 	name, hostGroup, hostname string
+	// hubBase is the hub's URL as a machine that connects out dialed it
+	// ("http(s)://host:port"; "" for a link the hub dialed): how that machine reaches the
+	// hub's git host.
+	hubBase string
 	// chatAgents are the agents the daemon runs as agent chats (its hello's chat_agents;
 	// read-only after registration): runsAsChat decides from them.
 	chatAgents map[string]bool
@@ -157,9 +161,12 @@ type Hub struct {
 	clients       map[*browserClient]struct{}
 	// push is the Web Push state (VAPID keys; push.go). publicURL is the hub's public
 	// URL, the VAPID contact.
-	push              pushState
-	pushedQuestions   pushQuestions
-	publicURL         string
+	push            pushState
+	pushedQuestions pushQuestions
+	publicURL       string
+	// listenAddr is the address the hub's HTTP server is bound to (nil: unknown, a test
+	// hub); the git host's URL for its own machine is on it.
+	listenAddr        func() string
 	taskWorker        map[string]string                  // taskID -> workerID
 	ptySubs           map[string]map[*browserClient]bool // taskID -> client -> needsSnapshot
 	waiters           map[string][]chan store.Task

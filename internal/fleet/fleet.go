@@ -67,15 +67,16 @@ type Ask struct {
 	RepoID    string
 	Ref       string
 	// Checkout, when set, is the repo the work reads: machines with a checkout of it are
-	// preferred, and a repo without a remote runs only on those.
+	// preferred, and a repo that cannot be cloned (no remote, not hosted) runs only on
+	// those.
 	Checkout *Checkout
 	// PeakMB is the work's expected peak memory (0: unknown, the small class).
 	PeakMB uint64
 }
 
-// Checkout names the repo a piece of work reads.
+// Checkout names the repo a piece of work reads (the legacy core's repo id).
 type Checkout struct {
-	RemoteURL string
+	RepoID string
 }
 
 // Placement is the machine chosen for an Ask.
@@ -83,6 +84,10 @@ type Placement struct {
 	Machine Machine
 	// CheckoutPath is that machine's checkout of Ask.Checkout ("" when it has none).
 	CheckoutPath string
+	// RemoteURL is the remote that machine clones and fetches Ask.Checkout from: the
+	// repo's remote URL, or a hosted repo's URL on the hub's address as that machine
+	// reaches it.
+	RemoteURL string
 }
 
 // Placer places queued work during one scheduler pass. The pass's view of the fleet

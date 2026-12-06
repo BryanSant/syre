@@ -11,6 +11,7 @@ import (
 	wblob "github.com/BryanSant/syre/internal/worker/blob"
 	wcheck "github.com/BryanSant/syre/internal/worker/check"
 	wdeploy "github.com/BryanSant/syre/internal/worker/deploy"
+	wgithost "github.com/BryanSant/syre/internal/worker/githost"
 	"github.com/BryanSant/syre/internal/worker/hublink"
 	wpipeline "github.com/BryanSant/syre/internal/worker/pipeline"
 )
@@ -25,6 +26,7 @@ func (d *Daemon) attachModules() {
 	d.blobs = wblob.New(&d.handlers, d.logger)
 	d.downloads = wblob.NewDownloader(&d.handlers, d.logger)
 	d.pipelines = wpipeline.NewModule(&d.handlers, pipelineHost{d}, d.logger)
+	wgithost.NewModule(&d.handlers, gitHost{d}, d.logger)
 	// The checks look again at once when an apply or a rollback ended.
 	changed := func() {
 		if d.checks != nil {
@@ -54,10 +56,27 @@ func (l hubLink) Done() <-chan struct{} { return l.done }
 
 var _ hublink.Link = hubLink{}
 
+// gitHost is the daemon as the git host's side needs it.
+type gitHost struct{ d *Daemon }
+
+// SaveCredential keeps the credential the hub minted for this machine's git with its
+// identity, where `syred git-credential` reads it. The local socket and SSH transports
+// never use it to link.
+func (h gitHost) SaveCredential(cred string) error {
+	return SaveCredential(h.d.stateDir(), h.d.cfg.WorkerID, cred)
+}
+
+// cloner clones the repos work names that this machine has no checkout of.
+func (d *Daemon) cloner() repoCloner { return repoCloner{gitHelper: d.cfg.GitCredentialHelper} }
+
 // pipelineHost is the daemon as the pipeline module needs it.
 type pipelineHost struct{ d *Daemon }
 
 func (h pipelineHost) Send(msgType string, payload any) { h.d.sendJSON(msgType, payload) }
+
+func (h pipelineHost) Clone(ctx context.Context, remoteURL, dir string, hosted bool) error {
+	return h.d.cloner().clone(ctx, remoteURL, dir, hosted)
+}
 
 func (h pipelineHost) Refusal(work string) string { return h.d.admissionRefusal(work, "") }
 

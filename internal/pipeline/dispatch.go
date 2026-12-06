@@ -43,7 +43,7 @@ func (s *Service) place(ctx context.Context, p fleet.Placer, run Run) {
 		Subject: Subject(run.ID), Seed: run.ID, Work: protocol.WorkPipeline,
 		Requires: run.Requires, Container: proj.Container != nil, Hold: repo.Name + " pipeline",
 		ProjectID: run.ProjectID, RepoID: run.RepoID, Ref: run.Ref,
-		Checkout: &fleet.Checkout{RemoteURL: repo.RemoteURL},
+		Checkout: &fleet.Checkout{RepoID: repo.ID},
 	}
 	p.Place(ctx, ask, func(pl fleet.Placement) bool {
 		if claimed, err := s.store.ClaimRun(ctx, run.ID, pl.Machine.ID, time.Now().UTC()); err != nil || !claimed {
@@ -52,7 +52,7 @@ func (s *Service) place(ctx context.Context, p fleet.Placer, run Run) {
 		s.markActive(pl.Machine.ID, run.ID)
 		if err := s.fleet.Send(pl.Machine.ID, protocol.MsgPipelineRun, protocol.PipelineRun{
 			RunID: run.ID, RunSID: run.SID, Project: proj.Name,
-			RepoName: repo.Name, RemoteURL: repo.RemoteURL, CheckoutPath: pl.CheckoutPath,
+			RepoName: repo.Name, RemoteURL: pl.RemoteURL, Hosted: repo.Hosted, CheckoutPath: pl.CheckoutPath,
 			Ref: run.Ref, SHA: run.SHA, Pipeline: repo.Pipeline, Container: proj.Container,
 		}); err != nil {
 			_, _ = s.store.RequeueRun(ctx, run.ID, run.Requires, "the machine's link was busy; placed again", 0)

@@ -11,8 +11,9 @@ import (
 // taskRepoBindings is the worktree binding of a task dispatched for a project repo
 // (task.RepoID) that the issue-chat path does not already provision: an ad-hoc task,
 // or a PTY run for an issue. syred provisions <root>/.syre/issues/<task sid>/<repo>
-// from the machine's checkout (cloning RemoteURL when it has none), on the requested
-// branch, else the issue's branch, else syre/<task sid>. The agent then starts inside
+// from the machine's checkout (cloning its remote, or the hub's URL of a hosted repo,
+// when it has none), on the requested branch, else the issue's branch, else
+// syre/<task sid>. The agent then starts inside
 // that worktree instead of the home folder. Nil when the task names no repo, or names
 // its own folder (a path the caller chose wins).
 func (h *Hub) taskRepoBindings(ctx context.Context, t store.Task, workerID string) []protocol.TaskRepoBinding {
@@ -26,7 +27,7 @@ func (h *Hub) taskRepoBindings(ctx context.Context, t store.Task, workerID strin
 	if err != nil {
 		return nil
 	}
-	checkout, _ := h.WorkerCheckoutPath(ctx, workerID, repo.RemoteURL)
+	checkout, _ := h.repoCheckoutPath(ctx, workerID, repo)
 	target := strings.TrimSpace(t.Branch)
 	if target == "" && t.IssueID != "" {
 		if tk, tErr := h.store.GetIssue(ctx, t.IssueID); tErr == nil {
@@ -38,7 +39,8 @@ func (h *Hub) taskRepoBindings(ctx context.Context, t store.Task, workerID strin
 	}
 	return []protocol.TaskRepoBinding{{
 		RepoName:     repo.Name,
-		RemoteURL:    repo.RemoteURL,
+		RemoteURL:    h.repoRemote(ctx, repo, workerID),
+		Hosted:       repo.Hosted(),
 		CheckoutPath: checkout,
 		BaseBranch:   strings.TrimSpace(repo.DefaultBranch),
 		TargetBranch: target,

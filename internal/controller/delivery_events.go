@@ -45,7 +45,9 @@ func (h *Hub) onMerged(ctx context.Context, t store.Task, repoID, branch, delive
 // repoOfRemote finds the repo a PR's remote names (the task's own repo first).
 func (h *Hub) repoOfRemote(ctx context.Context, t store.Task, remoteURL string) string {
 	if t.RepoID != "" {
-		if r, err := h.store.GetRepo(ctx, t.RepoID); err == nil && (remoteURL == "" || gitutil.NormalizeRemoteURL(r.RemoteURL) == gitutil.NormalizeRemoteURL(remoteURL)) {
+		// A hosted repo's remote is the hub, on whatever address the machine reached it.
+		if r, err := h.store.GetRepo(ctx, t.RepoID); err == nil && (remoteURL == "" || r.Hosted() ||
+			gitutil.NormalizeRemoteURL(r.RemoteURL) == gitutil.NormalizeRemoteURL(remoteURL)) {
 			return r.ID
 		}
 	}

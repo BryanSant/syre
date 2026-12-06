@@ -312,6 +312,7 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 			d.enqueue(outboundMsg{msgType: websocket.MessageBinary, data: frame, droppable: frameType == protocol.FramePtyData})
 		},
 	}, logger)
+	d.runner.cloner = d.cloner()
 
 	d.runner.SetMachineName(cfg.Name)
 	d.runner.SetScrollbackDir(scrollbackDir(d.stateDir(), cfg.WorkerID))

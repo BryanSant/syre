@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
-	"github.com/BryanSant/syre/internal/incident"
 	"github.com/BryanSant/syre/internal/mcprelay"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
@@ -67,7 +66,7 @@ func newTestHubAt(t *testing.T, dbPath string) *testHub {
 	}
 	h := NewHub(st, nil)
 	// The factory domains, as NewServer composes them (no blob store).
-	if err := h.compose(nil, 0, incident.Config{}); err != nil {
+	if err := h.compose(composeConfig{gitDir: filepath.Join(filepath.Dir(dbPath), "git")}); err != nil {
 		t.Fatal(err)
 	}
 	// The vault key lives beside the database, as a real hub's does, so a restarted hub

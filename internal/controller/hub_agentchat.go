@@ -1068,6 +1068,18 @@ func workerRemoteAddrFrom(ctx context.Context) string {
 	return s
 }
 
+type workerHubBaseKey struct{}
+
+// withWorkerHubBase records the hub's URL as an outbound syred dialed it.
+func withWorkerHubBase(ctx context.Context, base string) context.Context {
+	return context.WithValue(ctx, workerHubBaseKey{}, base)
+}
+
+func workerHubBaseFrom(ctx context.Context) string {
+	s, _ := ctx.Value(workerHubBaseKey{}).(string)
+	return s
+}
+
 // buildChatOpen builds the idempotent agent.chat.open for a session.
 func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol.AgentChatOpen, error) {
 	open := protocol.AgentChatOpen{

@@ -617,6 +617,9 @@ type TaskRepoBinding struct {
 	RepoName     string `json:"repo_name"`
 	RemoteURL    string `json:"remote_url,omitempty"`
 	CheckoutPath string `json:"checkout_path,omitempty"`
+	// Hosted: the hub hosts the repo; RemoteURL is on the hub's address as this machine
+	// reaches it, and syred's clone asks it for its machine credential.
+	Hosted       bool   `json:"hosted,omitzero"`
 	BaseBranch   string `json:"base_branch,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`
 	// StackOn lists unmerged blocker branches (in dependency order) that this binding's

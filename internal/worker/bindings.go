@@ -97,6 +97,24 @@ func ensureWorkdirRoot(root string, allowedRoots []string, create bool) (string,
 // provisionBindings creates (or, when reuseExisting is true, reuses) per-repo worktrees
 // under <root>/.syre/issues/<issueDirName>/<repoName> for every binding. On error it
 // cleans up any worktrees created earlier in the same call.
+// repoCloner clones the repos a binding or a pipeline run names when the machine has
+// no checkout of them.
+type repoCloner struct {
+	// gitHelper is the credential helper of clones of the hub's hosted repos
+	// (WorkerConfig.GitCredentialHelper; "" for none).
+	gitHelper string
+}
+
+// clone clones remoteURL into dir (or brings a clone there up to date). A hosted repo's
+// clone asks syred for the machine credential (`syred git-credential`), so the agent's
+// fetches and the delivery's push authenticate as the machine.
+func (c repoCloner) clone(ctx context.Context, remoteURL, dir string, hosted bool) error {
+	if hosted {
+		return gitutil.CloneRepoWith(ctx, remoteURL, dir, gitutil.CloneOptions{CredentialHelper: c.gitHelper})
+	}
+	return gitutil.CloneRepo(ctx, remoteURL, dir)
+}
+
 func provisionBindings(
 	ctx context.Context,
 	allowedRoots []string,
@@ -104,6 +122,7 @@ func provisionBindings(
 	issueDirName string,
 	bindings []protocol.TaskRepoBinding,
 	reuseExisting bool,
+	cloner repoCloner,
 	logger *slog.Logger,
 ) (*provisionedBindings, error) {
 	workdirRoot, err := resolveWorkdirRoot(requestedRoot, allowedRoots)
@@ -151,7 +170,7 @@ func provisionBindings(
 				return nil, fmt.Errorf("binding %s has neither checkout_path nor remote_url", repoName)
 			}
 			cloneDir := gitutil.CloneDir(workdirRoot, repoName)
-			if cloneErr := gitutil.CloneRepo(ctx, b.RemoteURL, cloneDir); cloneErr != nil {
+			if cloneErr := cloner.clone(ctx, b.RemoteURL, cloneDir, b.Hosted); cloneErr != nil {
 				res.undo(logger, issueDirName)
 				return nil, fmt.Errorf("git clone failed for %s: %w", repoName, cloneErr)
 			}

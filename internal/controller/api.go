@@ -172,6 +172,7 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 		forges:           newForgeManager(cfg.Forges, st, box),
 	}
 	s.attach = newAttacher(s)
+	hub.listenAddr = s.listenAddr
 	// The transfer channel's grant key (SYR-DRQAZ) lives next to the database, loaded on
 	// first use; without one the hub signs with a key that lasts as long as the process.
 	hub.transferSignerLoad = func() ed25519.PrivateKey {
@@ -319,6 +320,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("PATCH /api/projects/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleUpdateProjectRepo)))
 	s.mux.Handle("DELETE /api/projects/{id}/repos/{repoId}", s.requireBrowserAuth(s.byRef(ids.Project, s.handleDeleteProjectRepo)))
 	s.mountModules()
+	s.mountGitHost()
 	s.mux.Handle("GET /api/issues", s.requireBrowserAuth(s.handleListIssues))
 	s.mux.Handle("POST /api/issues", s.requireBrowserAuth(s.handleCreateIssue))
 	s.mux.Handle("GET /api/issues/{id}", s.requireBrowserAuth(s.byRef(ids.Issue, s.handleGetIssue)))
@@ -601,7 +603,7 @@ func (s *Server) handleGetFleet(w http.ResponseWriter, r *http.Request) {
 		"active_tasks_count": res.ActiveTasksCount,
 		"tasks":              tasks,
 		"projects":           projects,
-		"repos":              repos,
+		"repos":              s.repoViews(r, repos, false),
 		"usage":              usage,
 		"controller_version": s.version,
 		"pause":              res.Pause,
@@ -1504,7 +1506,7 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close(websocket.StatusCode(protocol.WSCloseWorkerRemoved), "worker removed from fleet")
 		return
 	}
-	ctx := withWorkerRemoteAddr(r.Context(), r.RemoteAddr)
+	ctx := withWorkerHubBase(withWorkerRemoteAddr(r.Context(), r.RemoteAddr), dialedBase(r))
 	if bound.workerID != "" {
 		ctx = withBoundMachine(ctx, bound)
 	}

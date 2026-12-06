@@ -127,6 +127,8 @@ func (s *Server) collectProjectDiscovery(ctx context.Context) (ProjectDiscoveryR
 			registeredRemotes[norm] = true
 		}
 	}
+	// A clone of a hosted repo has the hub's URL (on whatever address) as its remote.
+	hosted := s.hub.hostedKeys(ctx, repos)
 
 	ignoredSet := make(map[string]bool, len(ignored)*2)
 	for _, ir := range ignored {
@@ -186,6 +188,9 @@ func (s *Server) collectProjectDiscovery(ctx context.Context) (ProjectDiscoveryR
 		for _, co := range s.hub.workerCheckouts(ctx, worker.ID) {
 			norm := gitutil.NormalizeRemoteURL(co.RemoteURL)
 			if norm != "" && registeredRemotes[norm] {
+				continue
+			}
+			if _, ok := hosted[hostedPathKey(norm)]; ok {
 				continue
 			}
 			key := norm

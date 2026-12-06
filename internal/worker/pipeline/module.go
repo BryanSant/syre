@@ -39,6 +39,9 @@ type Host interface {
 	// Upload puts a passed run's hashed artifacts into the hub's blob store, returning
 	// once the hub confirmed every one.
 	Upload(ctx context.Context, runID string, arts []Artifact) error
+	// Clone clones remoteURL into dir, or brings a clone there up to date (hosted: the
+	// hub hosts the repo, and the clone asks syred for the machine credential).
+	Clone(ctx context.Context, remoteURL, dir string, hosted bool) error
 }
 
 // cloneTimeout bounds cloning a repo that has no checkout here.
@@ -194,7 +197,7 @@ func (m *Module) run(ctx context.Context, p protocol.PipelineRun) protocol.Pipel
 	if err != nil {
 		return fail(fmt.Errorf("workdir root: %w", err))
 	}
-	repoRoot, err := checkout(ctx, root, allowed, p)
+	repoRoot, err := checkout(ctx, root, allowed, p, m.host.Clone)
 	if err != nil {
 		return fail(err)
 	}
@@ -216,7 +219,8 @@ func (m *Module) run(ctx context.Context, p protocol.PipelineRun) protocol.Pipel
 // checkout is the repository a run's worktree is added to: the checkout the hub named,
 // else a clone of the remote under <workdir root>/.syre/clones (shared with issue runs,
 // fetched when it is there already).
-func checkout(ctx context.Context, workdirRoot string, allowedRoots []string, p protocol.PipelineRun) (string, error) {
+func checkout(ctx context.Context, workdirRoot string, allowedRoots []string, p protocol.PipelineRun,
+	clone func(ctx context.Context, remoteURL, dir string, hosted bool) error) (string, error) {
 	if c := strings.TrimSpace(p.CheckoutPath); c != "" {
 		dir, err := gitutil.ValidateWorkdir(c, allowedRoots)
 		if err != nil {
@@ -234,7 +238,7 @@ func checkout(ctx context.Context, workdirRoot string, allowedRoots []string, p 
 	dir := gitutil.CloneDir(workdirRoot, p.RepoName)
 	cctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
-	if err := gitutil.CloneRepo(cctx, p.RemoteURL, dir); err != nil {
+	if err := clone(cctx, p.RemoteURL, dir, p.Hosted); err != nil {
 		return "", err
 	}
 	top, ok := gitutil.IsGitRepo(ctx, dir)

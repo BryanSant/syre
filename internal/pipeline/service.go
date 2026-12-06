@@ -26,6 +26,9 @@ type Repo struct {
 	ID        string
 	Name      string
 	RemoteURL string
+	// Hosted: the hub hosts the repo (internal/githost). Its runs start from the git
+	// host's ref changes, which see every push to it, not from merges.
+	Hosted bool
 	// DefaultBranch is the repo's default branch ("" when it names none).
 	DefaultBranch string
 	// Pipeline is the hub-stored pipeline (TOML) of a repo that cannot carry

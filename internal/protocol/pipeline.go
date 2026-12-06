@@ -92,6 +92,9 @@ type PipelineRun struct {
 	RepoName     string `json:"repo_name"`
 	RemoteURL    string `json:"remote_url,omitempty"`
 	CheckoutPath string `json:"checkout_path,omitempty"`
+	// Hosted: the hub hosts the repo; RemoteURL is on the hub's address, and syred's clone
+	// asks it for its machine credential (syred git-credential).
+	Hosted bool `json:"hosted,omitzero"`
 	// Ref is the branch the commit is on (the repo's default branch for a merge). SHA is
 	// the commit; empty, syred runs Ref's head after fetching and reports the commit.
 	Ref string `json:"ref,omitempty"`

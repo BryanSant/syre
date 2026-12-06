@@ -289,7 +289,7 @@ func (h *Hub) ciChecks(ctx context.Context, c protocol.WaitCondition) (forge.Che
 		}
 		remote = ""
 		for _, r := range repos {
-			if strings.EqualFold(r.Name, c.Repo) {
+			if strings.EqualFold(r.Name, c.Repo) && !r.Hosted() {
 				remote = r.RemoteURL
 			}
 		}

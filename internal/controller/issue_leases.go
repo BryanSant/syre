@@ -441,9 +441,9 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 		localityFn := func(w store.Worker) (int, bool, bool) {
 			matched := 0
 			for _, rb := range resolved {
-				if _, ok := h.WorkerCheckoutPath(ctx, w.ID, rb.repo.RemoteURL); ok {
+				if _, ok := h.repoCheckoutPath(ctx, w.ID, rb.repo); ok {
 					matched++
-				} else if strings.TrimSpace(rb.repo.RemoteURL) == "" {
+				} else if !repoCloneable(rb.repo) {
 					return 0, false, false
 				}
 			}
@@ -734,7 +734,7 @@ func (h *Hub) issueChatBindings(ctx context.Context, issueID, workerID string) (
 	for _, br := range bound {
 		checkoutPath := ""
 		if workerID != "" {
-			checkoutPath, _ = h.WorkerCheckoutPath(ctx, workerID, br.repo.RemoteURL)
+			checkoutPath, _ = h.repoCheckoutPath(ctx, workerID, br.repo)
 			if checkoutPath == "" {
 				// A migrated chat's checkout, until the machine reports it (SYR-RWCFE).
 				checkoutPath = h.migrating.checkout(workerID, tk.ID, br.repo.Name)
@@ -755,9 +755,14 @@ func (h *Hub) issueChatBindings(ctx context.Context, issueID, workerID string) (
 				stackOn = append(stackOn, sb.Branch)
 			}
 		}
+		remote := br.repo.RemoteURL
+		if workerID != "" {
+			remote = h.repoRemote(ctx, br.repo, workerID)
+		}
 		out = append(out, protocol.TaskRepoBinding{
 			RepoName:     br.repo.Name,
-			RemoteURL:    br.repo.RemoteURL,
+			RemoteURL:    remote,
+			Hosted:       br.repo.Hosted(),
 			CheckoutPath: checkoutPath,
 			BaseBranch:   baseBranch,
 			TargetBranch: targetBranch,

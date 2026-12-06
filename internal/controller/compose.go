@@ -20,6 +20,8 @@ import (
 	"github.com/BryanSant/syre/internal/deploy/deploysql"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
+	"github.com/BryanSant/syre/internal/githost"
+	"github.com/BryanSant/syre/internal/githost/githostsql"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/incident"
 	"github.com/BryanSant/syre/internal/incident/incidenthttp"
@@ -56,6 +58,7 @@ type modules struct {
 	blobs     *blob.Service
 	deploys   *deploy.Service
 	incidents *incident.Service
+	githost   *githost.Service
 	// pins are the blobs something besides artifact rows still needs (the deploy
 	// domain's live releases): retention keeps them and the artifacts that name them.
 	pins *blob.Pins
@@ -86,7 +89,25 @@ func (s *Server) compose(cfg config.ControllerConfig) error {
 		}
 		disk, maxBlob = bs, cfg.Blobs.MaxBytes()
 	}
-	return s.hub.compose(disk, maxBlob, incidentConfig(cfg.Incidents))
+	return s.hub.compose(composeConfig{
+		blobs: disk, maxBlob: maxBlob, incidents: incidentConfig(cfg.Incidents),
+		gitDir: gitDir(cfg), git: githost.Config{MaxRequestBytes: cfg.Git.MaxRequestBytes(), Timeout: cfg.Git.Timeout()},
+		credentials: machineGitCredentials{s},
+	})
+}
+
+// composeConfig is what the hub's domains are built from besides its database.
+type composeConfig struct {
+	// blobs is the blob store (nil: the hub has none), taking blobs of at most maxBlob bytes.
+	blobs   blob.Store
+	maxBlob int64
+	// incidents tunes the incident domain.
+	incidents incident.Config
+	// gitDir holds the hosted repos ("": the hub hosts none); git tunes the git host.
+	gitDir string
+	git    githost.Config
+	// credentials mints the git credential of a machine the hub attaches to (nil: none).
+	credentials githost.Credentials
 }
 
 // incidentConfig is the incident domain's configuration from hub.toml [incidents].
@@ -101,10 +122,9 @@ func incidentConfig(c config.IncidentsConfig) incident.Config {
 	return out
 }
 
-// compose builds the factory domains over the hub's database, with disk as the blob
-// store (nil: the hub has none) taking blobs of at most maxBlob bytes, and the incident
-// domain tuned by incidents.
-func (h *Hub) compose(disk blob.Store, maxBlob int64, incidents incident.Config) error {
+// compose builds the factory domains over the hub's database.
+func (h *Hub) compose(cc composeConfig) error {
+	disk, maxBlob, incidents := cc.blobs, cc.maxBlob, cc.incidents
 	sq, ok := h.store.(interface{ DB() *sql.DB })
 	if !ok {
 		return errors.New("the hub's factory domains need its SQLite database")
@@ -127,6 +147,17 @@ func (h *Hub) compose(disk blob.Store, maxBlob int64, incidents incident.Config)
 		Store: incidentsql.New(db, outbox), Deploys: deploys, Issues: coreIssues{h}, Fleet: h.dispatch, Updates: browserUpdates{h},
 		Events: bus, Config: incidents, Logger: h.logger,
 	})
+	gitDeps := githost.Deps{
+		Store: githostsql.New(db, outbox), Repos: coreHostedRepos{h}, Events: bus, Fleet: h.dispatch,
+		Dir: cc.gitDir, Config: cc.git, Logger: h.logger,
+	}
+	if cc.credentials != nil {
+		gitDeps.Credentials = cc.credentials
+	}
+	git, err := githost.New(gitDeps)
+	if err != nil {
+		return fmt.Errorf("open the git host: %w", err)
+	}
 	blobs := blob.New(blob.Deps{
 		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: pipes, Downloads: deploys,
 		Referrers: []blob.Referrer{pipes, pins}, Lifetime: h.ctx, Logger: h.logger,
@@ -134,6 +165,8 @@ func (h *Hub) compose(disk blob.Store, maxBlob int64, incidents incident.Config)
 
 	// Subscriptions. Names are stable: the outbox records which handled each event.
 	events.On(bus, "pipeline.run-merged-commit", pipes.OnMergeLanded)
+	events.On(bus, "pipeline.run-pushed-commit", pipes.OnRefsUpdated)
+	events.On(bus, "githost.keep-deleted-repo", git.OnRepoDeleted)
 	events.On(bus, "pipeline.forget-deleted-repo", pipes.OnRepoDeleted)
 	events.On(bus, "pipeline.forget-deleted-project", pipes.OnProjectDeleted)
 	events.On(bus, "pulse.pipeline-failed", h.onPipelineRunFinished)
@@ -154,7 +187,7 @@ func (h *Hub) compose(disk blob.Store, maxBlob int64, incidents incident.Config)
 	events.On(bus, "pulse.incident-resolved", h.onIncidentResolved)
 
 	h.mods = modules{
-		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, pins: pins,
+		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, githost: git, pins: pins,
 		retention: []retentionStep{{name: "pipeline", batch: func(ctx context.Context, now time.Time, days RetentionDays, limit int) (store.CompactBatchResult, error) {
 			res, err := pipes.Compact(ctx, now, pipeline.Retention{KeepPassed: days.ArtifactRuns, EndedFor: time.Duration(days.PipelineDays) * 24 * time.Hour}, limit)
 			if errors.Is(err, pipeline.ErrKeepUnavailable) {
@@ -172,6 +205,13 @@ func (h *Hub) compose(disk blob.Store, maxBlob int64, incidents incident.Config)
 	}
 	h.goBackground(bus.Run)
 	h.goBackground(incs.Run)
+	h.goBackground(func(ctx context.Context) {
+		// A push recorded on disk but not in the database (the hub stopped between the
+		// two) is published now.
+		if err := git.Reconcile(ctx); err != nil {
+			h.logger.Warn("reconcile the hosted repos' refs failed", "err", err)
+		}
+	})
 	return nil
 }
 
@@ -224,6 +264,18 @@ func (s *Server) requireMachineOrBrowser(next http.HandlerFunc) http.Handler {
 	})
 }
 
+// gitDir is where the hub keeps the repos it hosts: [git] dir, else next to the database
+// ("" for a hub without either).
+func gitDir(cfg config.ControllerConfig) string {
+	if d := strings.TrimSpace(cfg.Git.Dir); d != "" {
+		return d
+	}
+	if cfg.DBPath == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(cfg.DBPath), "git")
+}
+
 // blobsDir is where the hub keeps blobs: [blobs] dir, else next to the database ("" for
 // a hub without either, such as an in-memory test hub).
 func blobsDir(cfg config.ControllerConfig) string {
@@ -256,7 +308,7 @@ func pipelineErr(err error) error {
 type coreRepos struct{ h *Hub }
 
 func pipelineRepo(r store.Repo) pipeline.Repo {
-	return pipeline.Repo{ID: r.ID, Name: r.Name, RemoteURL: r.RemoteURL, DefaultBranch: r.DefaultBranch,
+	return pipeline.Repo{ID: r.ID, Name: r.Name, RemoteURL: r.RemoteURL, Hosted: r.Hosted(), DefaultBranch: r.DefaultBranch,
 		Pipeline: r.Pipeline, ProjectIDs: r.ProjectIDs}
 }
 

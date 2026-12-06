@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/githost"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/pipeline/pipelinesql"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -89,7 +90,8 @@ type placer struct {
 
 func (p *placer) Place(_ context.Context, ask fleet.Ask, start func(fleet.Placement) bool) bool {
 	p.asks = append(p.asks, ask)
-	return start(fleet.Placement{Machine: fleet.Machine{ID: p.machine, Name: "box-" + p.machine}, CheckoutPath: "/src/api"})
+	return start(fleet.Placement{Machine: fleet.Machine{ID: p.machine, Name: "box-" + p.machine}, CheckoutPath: "/src/api",
+		RemoteURL: "http://hub.example:8420/git/Factory/api.git"})
 }
 
 // fakeRepos is one project with one repo whose default branch is main.
@@ -116,6 +118,7 @@ type world struct {
 	fleet *fakeFleet
 	bus   *events.Bus
 	ob    *eventsql.Outbox
+	store *pipelinesql.Store
 	repo  pipeline.Repo
 }
 
@@ -130,8 +133,9 @@ func newWorld(t *testing.T) world {
 	bus := events.New(ob, nil)
 	repo := pipeline.Repo{ID: "repo-1", Name: "api", RemoteURL: "https://example.com/acme/api.git", DefaultBranch: "main", ProjectIDs: []string{"proj-1"}}
 	ff := newFakeFleet()
-	svc := pipeline.New(pipeline.Deps{Store: pipelinesql.New(db.DB(), ob), Repos: fakeRepos{repo}, Fleet: ff, Events: bus})
-	return world{svc: svc, fleet: ff, bus: bus, ob: ob, repo: repo}
+	st := pipelinesql.New(db.DB(), ob)
+	svc := pipeline.New(pipeline.Deps{Store: st, Repos: fakeRepos{repo}, Fleet: ff, Events: bus})
+	return world{svc: svc, fleet: ff, bus: bus, ob: ob, store: st, repo: repo}
 }
 
 // Only a merge into the repo's default branch triggers a run; a branch under syre/
@@ -201,7 +205,8 @@ func TestScheduleSendsTheRun(t *testing.T) {
 	}
 	sent := w.fleet.lastSent()
 	pr, ok := sent.payload.(protocol.PipelineRun)
-	if sent.machine != "m1" || sent.msgType != protocol.MsgPipelineRun || !ok || pr.RunID != run.ID || pr.CheckoutPath != "/src/api" || pr.RepoName != "api" {
+	if sent.machine != "m1" || sent.msgType != protocol.MsgPipelineRun || !ok || pr.RunID != run.ID || pr.CheckoutPath != "/src/api" || pr.RepoName != "api" ||
+		pr.RemoteURL != "http://hub.example:8420/git/Factory/api.git" {
 		t.Fatalf("sent %+v", sent)
 	}
 	if r, _ := w.svc.Get(ctx, run.ID); r.State != protocol.PipelineRunning || r.WorkerID != "m1" {
@@ -279,6 +284,40 @@ func TestRepoDeletedForgetsItsRuns(t *testing.T) {
 		}
 	}
 	if runs, _ := w.svc.List(ctx, pipeline.RunFilter{}); len(runs) != 0 {
+		t.Fatalf("runs %+v", runs)
+	}
+}
+
+// A hosted repo's runs start from the git host's ref changes: a push that moves the
+// default branch queues one run at the new head (once, however often the event is
+// delivered); another branch, a branch under syre/, a tag or a deleted branch queue
+// nothing; and its merges (whose push the git host sees) queue nothing themselves.
+func TestPushToAHostedRepoQueuesOneRun(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	hosted := pipeline.Repo{ID: "repo-h", Name: "svc", Hosted: true, DefaultBranch: "main", ProjectIDs: []string{"proj-1"}}
+	svc := pipeline.New(pipeline.Deps{Store: w.store, Repos: fakeRepos{hosted}, Fleet: newFakeFleet(), Events: w.bus})
+
+	if err := svc.OnMergeLanded(ctx, events.Meta{ID: 1}, events.MergeLanded{RepoID: "repo-h", Branch: "main", SHA: "aaaa1111"}); err != nil {
+		t.Fatal(err)
+	}
+	ev := githost.RefsUpdated{RepoID: "repo-h", ProjectID: "proj-1", DefaultBranch: "main", Changes: []githost.RefChange{
+		{Ref: "refs/heads/main", Old: "aaaa1111", New: "bbbb2222"},
+		{Ref: "refs/heads/feature", New: "cccc3333"},
+		{Ref: "refs/heads/syre/i7qk3m", New: "dddd4444"},
+		{Ref: "refs/tags/v1", New: "bbbb2222"},
+	}}
+	for range 2 {
+		if err := svc.OnRefsUpdated(ctx, events.Meta{ID: 7}, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := svc.OnRefsUpdated(ctx, events.Meta{ID: 8}, githost.RefsUpdated{RepoID: "repo-h", Changes: []githost.RefChange{
+		{Ref: "refs/heads/main", Old: "bbbb2222"}}}); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ := svc.List(ctx, pipeline.RunFilter{})
+	if len(runs) != 1 || runs[0].SHA != "bbbb2222" || runs[0].Ref != "main" || runs[0].Trigger != pipeline.TriggerPush {
 		t.Fatalf("runs %+v", runs)
 	}
 }

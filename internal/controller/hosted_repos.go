@@ -1,0 +1,447 @@
+package controller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/githost"
+	"github.com/BryanSant/syre/internal/githost/githosthttp"
+	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/store"
+)
+
+// Repos the hub hosts (internal/githost, docs/design/githost.md): the controller's side.
+// A hosted repo has no remote URL of its own (store.RepoIdentityHosted). Wherever the
+// hub hands a machine a repo's remote (worktree bindings, pipeline runs, delivery), a
+// hosted repo's is the git host's path on the hub's address as that machine reaches
+// it, worked out when the work is dispatched (hubBaseFor): a new hub address never
+// orphans a hosted repo.
+
+// coreHostedRepos is githost.Repos over the hub's projects and repos.
+type coreHostedRepos struct{ h *Hub }
+
+func githostErr(err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return domainErr{err: err, kind: githost.ErrNotFound}
+	}
+	return err
+}
+
+func (c coreHostedRepos) coreRepo(ctx context.Context, r store.Repo) (githost.CoreRepo, error) {
+	out := githost.CoreRepo{ID: r.ID, SID: r.SID, Name: r.Name, DefaultBranch: r.DefaultBranch, Hosted: r.Hosted()}
+	for _, pid := range r.ProjectIDs {
+		p, err := c.h.store.GetProject(ctx, pid)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				continue
+			}
+			return githost.CoreRepo{}, err
+		}
+		out.Projects = append(out.Projects, githost.Project{ID: p.ID, SID: p.SID, Name: p.Name})
+	}
+	return out, nil
+}
+
+func (c coreHostedRepos) Repo(ctx context.Context, id string) (githost.CoreRepo, error) {
+	r, err := c.h.store.GetRepo(ctx, id)
+	if err != nil {
+		return githost.CoreRepo{}, githostErr(err)
+	}
+	return c.coreRepo(ctx, r)
+}
+
+func (c coreHostedRepos) Find(ctx context.Context, projectRef, repoRef string) (githost.CoreRepo, error) {
+	p, err := c.h.resolveProject(ctx, projectRef)
+	if err != nil {
+		return githost.CoreRepo{}, githostErr(err)
+	}
+	r, err := resolveRepoIn(ctx, c.h.store, p.ID, repoRef)
+	if err != nil {
+		return githost.CoreRepo{}, githostErr(err)
+	}
+	if !r.HasProject(p.ID) {
+		return githost.CoreRepo{}, fmt.Errorf("%w: repo %s is not in project %s", githost.ErrNotFound, repoRef, p.Name)
+	}
+	return c.coreRepo(ctx, r)
+}
+
+// machineGitCredentials is githost.Credentials: a machine the hub attaches to itself
+// (its own, or over SSH) has no credential of its own, so it gets one minted for git
+// each time it links, and the git credentials it was given before are revoked. A
+// machine that joined with a code (or has any credential that is not one of these)
+// already has its credential; a hub without authentication needs none.
+type machineGitCredentials struct{ s *Server }
+
+func (m machineGitCredentials) ForMachine(ctx context.Context, machineID string) (string, bool, error) {
+	s := m.s
+	if s.auth.NoAuth() {
+		return "", false, nil
+	}
+	w, err := s.store.GetWorker(ctx, machineID)
+	if err != nil {
+		return "", false, err
+	}
+	if transportForWorker(w) == TransportOutbound {
+		return "", false, nil
+	}
+	creds, err := s.store.ListMachineCredentials(ctx, machineID)
+	if err != nil {
+		return "", false, err
+	}
+	for _, c := range creds {
+		if c.RevokedAt == nil && c.Source != store.MachineCredGit {
+			// It has a credential of its own (it joined once): git uses that.
+			return "", false, nil
+		}
+	}
+	tok, cred, err := s.mintMachineCredential(ctx, machineID, store.MachineCredGit)
+	if err != nil {
+		return "", false, err
+	}
+	for _, c := range creds {
+		if c.RevokedAt == nil && c.ID != cred.ID {
+			if err := s.store.RevokeMachineCredential(ctx, c.ID, "replaced by the git credential of a new link", s.machines.clock()); err != nil {
+				s.logger.Warn("revoke a machine's earlier git credential failed", "worker_id", machineID, "credential", c.SID, "err", err)
+			}
+		}
+	}
+	return tok, true, nil
+}
+
+// gitAuth is githosthttp.Authenticator over the hub's credentials: HTTP Basic (git's
+// credential helpers; the password is the token, the user name is ignored) or a bearer
+// token. A machine credential is a machine; a device credential, the recovery key or a
+// trusted Tailscale identity a person; an MCP credential reads only. A browser session
+// never authenticates a git request.
+type gitAuth struct{ s *Server }
+
+func (a gitAuth) Principal(r *http.Request) (githost.Principal, error) {
+	s := a.s
+	if s.auth.NoAuth() {
+		return githost.Principal{Kind: githost.PrincipalPerson, Name: "local"}, nil
+	}
+	tok := ""
+	if user, pw, ok := r.BasicAuth(); ok {
+		tok = strings.TrimSpace(pw)
+		if tok == "" {
+			tok = strings.TrimSpace(user) // https://<token>@hub/…
+		}
+	} else {
+		tok = auth.BearerToken(r)
+	}
+	if tok == "" {
+		return githost.Principal{}, githost.ErrUnauthorized
+	}
+	if _, _, isMachine := auth.ParseMachineCredential(tok); isMachine {
+		b, ok := s.authenticateMachineToken(r.Context(), tok)
+		if !ok || b.removed != nil || b.workerID == "" {
+			return githost.Principal{}, githost.ErrUnauthorized
+		}
+		return githost.Principal{Kind: githost.PrincipalMachine, Name: s.workerSID(r.Context(), b.workerID), MachineID: b.workerID}, nil
+	}
+	// The token as a bearer, never the request's cookies.
+	rr := r.Clone(r.Context())
+	rr.Header = http.Header{"Authorization": {"Bearer " + tok}}
+	if v := r.Header.Get("Tailscale-User-Login"); v != "" {
+		rr.Header.Set("Tailscale-User-Login", v)
+	}
+	id, ok := s.auth.Authenticate(rr)
+	if !ok {
+		return githost.Principal{}, githost.ErrUnauthorized
+	}
+	if id.Device != nil && id.Device.Kind == store.DeviceKindMCP {
+		return githost.Principal{Kind: githost.PrincipalMCP, Name: id.User}, nil
+	}
+	return githost.Principal{Kind: githost.PrincipalPerson, Name: id.User}, nil
+}
+
+// mountGitHost serves the hosted repos over smart HTTP under /git/.
+func (s *Server) mountGitHost() {
+	if s.hub.mods.githost == nil {
+		return
+	}
+	s.mux.Handle(githosthttp.Prefix, githosthttp.New(s.hub.mods.githost, gitAuth{s}, s.logger))
+}
+
+// hubBaseFor is the hub's base URL as machine workerID reaches it: the URL a machine that
+// connects out dialed for its current link; for the hub's own machine its loopback
+// address; for a machine it reaches over SSH its public URL, else its address on the
+// network (an error when the hub listens on loopback only).
+func (h *Hub) hubBaseFor(ctx context.Context, workerID string) (string, error) {
+	if wc := h.workerConnFor(workerID); wc != nil && wc.hubBase != "" {
+		return wc.hubBase, nil
+	}
+	listen := ""
+	if h.listenAddr != nil {
+		listen = h.listenAddr()
+	}
+	w, err := h.store.GetWorker(ctx, workerID)
+	if err != nil {
+		return "", err
+	}
+	if transportForWorker(w) == TransportLocal {
+		return loopbackBase(listen), nil
+	}
+	if h.publicURL != "" {
+		return strings.TrimRight(h.publicURL, "/"), nil
+	}
+	cands, _ := ReachableCandidates(listen, "", "")
+	for _, c := range cands {
+		if c.BaseURL != "" {
+			return c.BaseURL, nil
+		}
+	}
+	return "", fmt.Errorf("%s cannot reach the hub's git host: the hub listens on this machine only; turn on network access or set public_url", h.workerLabel(ctx, workerID))
+}
+
+// loopbackBase is the hub's URL on this machine for its listen address.
+func loopbackBase(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil || port == "" || port == "0" {
+		host, port = "", "8420"
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if host == "" || strings.EqualFold(host, "localhost") || (ip != nil && (ip.IsUnspecified() || ip.IsLoopback())) {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(strings.Trim(host, "[]"), port)
+}
+
+// requestBase is the hub's base URL for a person (its public URL when set, else as the
+// request reached it).
+func (h *Hub) requestBase(r *http.Request) string {
+	if h.publicURL != "" {
+		return strings.TrimRight(h.publicURL, "/")
+	}
+	return dialedBase(r)
+}
+
+// dialedBase is the hub's base URL as a request reached it.
+func dialedBase(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
+// hostedURL is a hosted repo's URL on base.
+func (h *Hub) hostedURL(ctx context.Context, repoID, base string) (string, error) {
+	if h.mods.githost == nil {
+		return "", errors.New("this hub hosts no repos")
+	}
+	p, err := h.mods.githost.URLPath(ctx, repoID)
+	if err != nil {
+		return "", err
+	}
+	return base + p, nil
+}
+
+// repoRemote is the remote machine workerID uses for repo: the repo's remote URL, or a
+// hosted repo's URL on the hub's address as that machine reaches it ("" when there is
+// none; the reason is logged).
+func (h *Hub) repoRemote(ctx context.Context, repo store.Repo, workerID string) string {
+	if !repo.Hosted() {
+		return repo.RemoteURL
+	}
+	u, err := h.repoRemoteErr(ctx, repo, workerID)
+	if err != nil {
+		h.logger.Warn("no URL of a hosted repo for a machine", "repo", repo.Name, "worker_id", workerID, "err", err)
+	}
+	return u
+}
+
+func (h *Hub) repoRemoteErr(ctx context.Context, repo store.Repo, workerID string) (string, error) {
+	if !repo.Hosted() {
+		return repo.RemoteURL, nil
+	}
+	base, err := h.hubBaseFor(ctx, workerID)
+	if err != nil {
+		return "", err
+	}
+	return h.hostedURL(ctx, repo.ID, base)
+}
+
+// repoCheckoutPath is machine workerID's checkout of repo ("" when it has none).
+func (h *Hub) repoCheckoutPath(ctx context.Context, workerID string, repo store.Repo) (string, bool) {
+	remote := repo.RemoteURL
+	if repo.Hosted() {
+		if remote = h.repoRemote(ctx, repo, workerID); remote == "" {
+			return "", false
+		}
+	}
+	return h.WorkerCheckoutPath(ctx, workerID, remote)
+}
+
+// repoCloneable reports whether a machine without a checkout of repo can get one: it has
+// a remote, or the hub hosts it.
+func repoCloneable(repo store.Repo) bool {
+	return repo.Hosted() || strings.TrimSpace(repo.RemoteURL) != ""
+}
+
+// hostedPathKey is the key of a hosted repo's URL path, whatever the host:
+// "git/<project>/<repo>" lower-cased, from a normalized remote URL ("" when it is not one).
+func hostedPathKey(normalizedURL string) string {
+	_, p, ok := strings.Cut(normalizedURL, "/")
+	if !ok {
+		return ""
+	}
+	parts := strings.Split(p, "/")
+	if len(parts) != 3 || parts[0] != "git" || parts[1] == "" || parts[2] == "" {
+		return ""
+	}
+	return strings.ToLower(p)
+}
+
+// hostedKeys maps each hosted repo's path key to its id.
+func (h *Hub) hostedKeys(ctx context.Context, repos []store.Repo) map[string]string {
+	out := map[string]string{}
+	if h.mods.githost == nil {
+		return out
+	}
+	for _, r := range repos {
+		if !r.Hosted() {
+			continue
+		}
+		if p, err := h.mods.githost.URLPath(ctx, r.ID); err == nil {
+			if raw, err := url.PathUnescape(p); err == nil {
+				// Normalized remote URLs carry the path unescaped.
+				p = raw
+			}
+			out[hostedPathKey(gitutil.NormalizeRemoteURL("http://hub"+p))] = r.ID
+		}
+	}
+	return out
+}
+
+// hostedRepoRequest is a new hosted repo (POST /api/projects/{id}/repos with hosted).
+type hostedRepoRequest struct {
+	Name, DefaultBranch, Pipeline, DeliveryMode, MergeStyle string
+	// ImportURL, when set, is fetched into the new repo once: every branch and tag.
+	ImportURL string
+	// RemoteURL must be empty: a hosted repo has none.
+	RemoteURL string
+}
+
+// createHostedRepo creates a repo the hub hosts in project projectID: the core's repo
+// (identity hosted, no remote URL) and its bare repository, optionally filled from
+// ImportURL. Either both exist afterwards or neither.
+func (s *Server) createHostedRepo(w http.ResponseWriter, r *http.Request, projectID string, req hostedRepoRequest) {
+	ctx := r.Context()
+	gh := s.hub.mods.githost
+	if gh == nil || gh.Dir() == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "this hub has no git directory, so it hosts no repos"})
+		return
+	}
+	if strings.TrimSpace(req.RemoteURL) != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a repo Syre hosts has no remote_url (import_url fills it from another repository)"})
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if !githost.ValidName(name) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a hosted repo needs a name that is one URL segment: letters, digits, '.', '_' and '-'"})
+		return
+	}
+	existing, err := s.store.ListRepos(ctx, projectID)
+	if err != nil {
+		writeWorkError(w, err)
+		return
+	}
+	for _, e := range existing {
+		if strings.EqualFold(e.Name, name) {
+			writeWorkError(w, fmt.Errorf("%w: the project has a repo named %s", store.ErrDuplicate, e.Name))
+			return
+		}
+	}
+	mode, style := strings.TrimSpace(req.DeliveryMode), strings.TrimSpace(req.MergeStyle)
+	if !store.ValidDeliveryMode(mode) || !store.ValidMergeStyle(style) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid delivery_mode or merge_style"})
+		return
+	}
+	if !hostedDeliveryMode(mode) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": errHostedPRMode.Error()})
+		return
+	}
+	pipelineText, err := normalizeRepoPipeline(req.Pipeline)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	branch := strings.TrimSpace(req.DefaultBranch)
+	if branch == "" {
+		branch = "main"
+	}
+	if !githost.ValidBranch(branch) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid default_branch " + branch})
+		return
+	}
+	sid, err := s.store.NewSID(ctx, ids.Repo)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	repo := store.Repo{
+		ID: ids.UUID(), SID: sid, ProjectIDs: []string{projectID}, Name: name, Identity: store.RepoIdentityHosted,
+		DefaultBranch: branch, Pipeline: pipelineText, DeliveryMode: mode, MergeStyle: style, CreatedAt: time.Now().UTC(),
+	}
+	if err := s.store.CreateRepo(ctx, repo); err != nil {
+		writeWorkError(w, err)
+		return
+	}
+	undo := func() {
+		if err := gh.Discard(context.WithoutCancel(ctx), repo.ID); err != nil {
+			s.logger.Warn("discard a hosted repo whose creation failed", "repo", name, "err", err)
+		}
+		if err := s.store.DeleteRepo(context.WithoutCancel(ctx), repo.ID); err != nil {
+			s.logger.Warn("delete a hosted repo whose creation failed", "repo", name, "err", err)
+		}
+	}
+	if _, err := gh.Create(ctx, repo.ID, projectID, branch); err != nil {
+		undo()
+		writeGitHostError(w, err)
+		return
+	}
+	if src := strings.TrimSpace(req.ImportURL); src != "" {
+		imported, err := gh.Import(ctx, repo.ID, src)
+		if err != nil {
+			undo()
+			writeGitHostError(w, err)
+			return
+		}
+		if imported != "" && imported != repo.DefaultBranch {
+			repo.DefaultBranch = imported
+			if err := s.store.UpdateRepo(ctx, repo); err != nil {
+				s.logger.Warn("record an imported repo's default branch failed", "repo", name, "err", err)
+			}
+		}
+	}
+	created, err := s.store.GetRepo(ctx, repo.ID)
+	if err != nil {
+		writeWorkError(w, err)
+		return
+	}
+	s.hub.recordAudit(ctx, store.AuditEvent{Action: "repo.hosted.create", Message: "Created hosted repo " + name,
+		MetaJSON: auditMeta(map[string]any{"repo": created.SID, "imported": strings.TrimSpace(req.ImportURL) != ""})})
+	s.hub.broadcastFleetUpdate("repo", created)
+	writeJSON(w, http.StatusCreated, s.repoViews(r, []store.Repo{created}, false)[0])
+}
+
+// writeGitHostError maps the git host's errors to status codes.
+func writeGitHostError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, githost.ErrNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+	case errors.Is(err, githost.ErrInvalid):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+	default:
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+	}
+}

@@ -42,6 +42,9 @@ const (
 	TriggerMerge = "merge"
 	// TriggerManual: a person (REST) asked for a run at a ref or commit.
 	TriggerManual = "manual"
+	// TriggerPush: a push (or an import) changed the default branch of a repo the hub
+	// hosts (githost.RefsUpdated).
+	TriggerPush = "push"
 )
 
 // Run is one run of a repo's pipeline at a commit, on one machine. States are the

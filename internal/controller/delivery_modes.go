@@ -45,7 +45,9 @@ type DeliveryPlan struct {
 }
 
 type resolvedDelivery struct {
-	mode          string
+	mode string
+	// hosted: the hub hosts the repo; delivery is direct (or keep_branch) and pushes to it.
+	hosted        bool
 	mergeStyle    string
 	hasRemote     bool
 	remoteURL     string
@@ -130,6 +132,13 @@ func (h *Hub) resolveDelivery(ctx context.Context, t store.Task, queryWorker boo
 		out.remoteURL = repo.RemoteURL
 		out.hasRemote = true
 	}
+	if hasRepo && repo.Hosted() {
+		// The checkout's origin is the hub: a direct merge pushes to it.
+		out.hosted, out.hasRemote = true, true
+		if t.WorkerID != "" {
+			out.remoteURL = h.repoRemote(ctx, repo, t.WorkerID)
+		}
+	}
 
 	if queryWorker && dir != "" && t.WorkerID != "" && h.IsWorkerConnected(t.WorkerID) {
 		rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -145,8 +154,10 @@ func (h *Hub) resolveDelivery(ctx context.Context, t store.Task, queryWorker boo
 				}
 				if info.HasRemote && info.RemoteURL != "" {
 					out.hasRemote = true
-					out.remoteURL = info.RemoteURL
 					out.remoteName = info.RemoteName
+					if !out.hosted {
+						out.remoteURL = info.RemoteURL
+					}
 				}
 			}
 		}
@@ -175,8 +186,27 @@ func (h *Hub) resolveDelivery(ctx context.Context, t store.Task, queryWorker boo
 			out.mode = store.DeliveryModeDirect
 		}
 	}
+	if out.hosted && !hostedDeliveryMode(out.mode) {
+		// Pull requests need a forge; a hosted repo's review is Syre's Review panel. A
+		// project's or the fleet's PR mode does not apply to it (a repo's own is refused
+		// when it is set).
+		out.mode = store.DeliveryModeDirect
+	}
 	return out
 }
+
+// hostedDeliveryMode reports whether a repo the hub hosts can deliver with mode ("" is
+// the default): direct or keep_branch; pull request modes need a forge.
+func hostedDeliveryMode(mode string) bool {
+	switch mode {
+	case "", store.DeliveryModeDirect, store.DeliveryModeKeepBranch:
+		return true
+	}
+	return false
+}
+
+// errHostedPRMode is the refusal of a PR delivery mode on a hosted repo.
+var errHostedPRMode = errors.New("a repo Syre hosts delivers direct (or keeps the branch): pull request modes need a forge, and its review is Syre's Review panel")
 
 // TaskDeliveryPlan computes the delivery preview shown in the Review panel.
 func (h *Hub) TaskDeliveryPlan(ctx context.Context, t store.Task) DeliveryPlan {
