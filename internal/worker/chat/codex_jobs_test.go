@@ -32,7 +32,7 @@ func codexJobSteps(evs []protocol.AgentChatEvent) []string {
 		case protocol.EventMessage:
 			out = append(out, fmt.Sprintf("message %q parent=%s", ev.Text, ev.ParentToolCallID))
 		case protocol.EventTurnEnd:
-			out = append(out, "turn_end "+ev.TurnID+" "+ev.StopReason)
+			out = append(out, "turn_end "+ev.TurnID+" "+string(ev.StopReason))
 		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
 			protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation,
 			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventError,

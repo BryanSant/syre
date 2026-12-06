@@ -1129,7 +1129,7 @@ func (s *codexSession) cancel(ctx context.Context) error {
 		s.mu.Unlock()
 		if stuck {
 			proc.Kill()
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "cancelled"})
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
 		}
 	}()
 	if err != nil {
@@ -1187,7 +1187,7 @@ func (s *codexSession) handleExit(gen, code int, stderr string) {
 		return
 	}
 	if t.cancelled {
-		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "cancelled"})
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
 		return
 	}
 	if t.errored {
@@ -1475,7 +1475,7 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 		}
 		switch {
 		case n.Turn.Status == "interrupted" || cancelled:
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "cancelled"})
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
 		case n.Turn.Status == "failed":
 			if !errored {
 				te := codexTurnError{Message: "codex turn failed"}
@@ -1486,7 +1486,7 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 			}
 		default:
 			if !errored {
-				s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "end_turn"})
+				s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopEndTurn})
 			}
 		}
 	}

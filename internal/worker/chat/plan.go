@@ -17,3 +17,22 @@ func PlanStatus(s string) protocol.PlanItemStatus {
 	}
 	return protocol.PlanPending
 }
+
+// StopReasonOf maps an agent's own word for why a turn ended (the Anthropic API's
+// stop_reason, ACP's stopReason, an observed session's record) to Syre's. "",
+// stop_sequence, tool_use and a word it does not know read as end_turn.
+func StopReasonOf(reason string) protocol.StopReason {
+	switch reason {
+	case "max_tokens":
+		return protocol.StopMaxTokens
+	case "max_turns", "max_turn_requests":
+		return protocol.StopMaxTurns
+	case "refusal":
+		return protocol.StopRefusal
+	case "cancelled", "canceled", "interrupted", "aborted":
+		return protocol.StopCancelled
+	case "error", "failed":
+		return protocol.StopError
+	}
+	return protocol.StopEndTurn
+}

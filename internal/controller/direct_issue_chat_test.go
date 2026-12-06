@@ -77,7 +77,7 @@ func (d *directChatHarness) turn(t *testing.T, chat store.ChatSession, text stri
 
 // endTurn reports the turn's end from the worker, with the digest syred attaches to an
 // issue chat's turn (git lines name the changes).
-func (d *directChatHarness) endTurn(t *testing.T, chat store.ChatSession, turn, stopReason string, git map[string]string) {
+func (d *directChatHarness) endTurn(t *testing.T, chat store.ChatSession, turn string, stopReason protocol.StopReason, git map[string]string) {
 	t.Helper()
 	dig := &protocol.RunDigest{Status: protocol.DigestStatusCompleted, Agent: "claude", Git: git}
 	d.fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: chat.ID, TurnID: turn, Kind: protocol.EventTurnEnd, StopReason: stopReason, Digest: dig})

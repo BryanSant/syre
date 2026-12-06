@@ -720,10 +720,10 @@ func AgyEvents(sessionID string, steps []agyStep, offset int64) ([]protocol.Agen
 			}
 			switch {
 			case st.Status == agyCancelled:
-				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "cancelled"}, at)
+				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: protocol.StopCancelled}, at)
 				add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle}, at)
 			case len(pbAll(resp, 7)) == 0:
-				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "end_turn"}, at)
+				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: protocol.StopEndTurn}, at)
 				add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle}, at)
 			}
 		case 132:

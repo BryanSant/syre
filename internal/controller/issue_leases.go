@@ -1063,7 +1063,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 		if tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusAwaitingDecision {
 			return
 		}
-		if ev.StopReason == "cancelled" && h.stallInterrupted(cs.ID, ev.TurnID) {
+		if ev.StopReason == protocol.StopCancelled && h.stallInterrupted(cs.ID, ev.TurnID) {
 			// Syre interrupted the turn (stall handling): the run goes on with its note.
 			return
 		}
@@ -1072,7 +1072,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 			summary = dig.Summary
 		}
 		switch ev.StopReason {
-		case "cancelled":
+		case protocol.StopCancelled:
 			h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptCanceled, protocol.ErrKindCanceled, nil, 0)
 			if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusCanceled); err == nil && changed {
 				h.broadcastFleetUpdate("issue", updated)
@@ -1094,7 +1094,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, summary, "", &code, causeScheduler)
 			}
 			h.closeChat(ctx, cs.ID)
-		default:
+		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, "":
 			if cs.Status == protocol.ChatStatusAwaitingDecision {
 				return
 			}

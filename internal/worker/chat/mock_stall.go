@@ -102,7 +102,7 @@ func (s *mockSession) runStallTurn(ctx context.Context, p protocol.AgentChatProm
 			s.cancelled(turn)
 			return true
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 		return true
 	case tok[MockHangInert], tok[MockHangPolling]:
 		kind := "inert"
@@ -130,7 +130,7 @@ func (s *mockSession) runStallTurn(ctx context.Context, p protocol.AgentChatProm
 			s.cancelled(turn)
 			return true
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 		return true
 	case tok[MockDeclareWaitCI]:
 		out, ok := s.callSyre(ctx, turn, "wait_for", map[string]any{
@@ -146,7 +146,7 @@ func (s *mockSession) runStallTurn(ctx context.Context, p protocol.AgentChatProm
 			s.cancelled(turn)
 			return true
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 		return true
 	}
 	return false
@@ -188,7 +188,7 @@ func (s *mockSession) answerNote(ctx context.Context, turn string) {
 			return
 		}
 	}
-	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 }
 
 // hang runs a foreground command that blocks the turn until it is cancelled (the
@@ -228,7 +228,7 @@ func (s *mockSession) hang(ctx context.Context, turn, kind string) {
 		return
 	}
 	s.hearSteers(turn)
-	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 }
 
 // Steer queues a message into the running turn (Steerer). The mock takes it in at its

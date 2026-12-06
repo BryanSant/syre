@@ -323,7 +323,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 			// A batch that continues a turn starts with no status: its final step still
 			// ends the turn.
 			if calls == 0 && status != protocol.ChatStatusIdle {
-				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "end_turn"})
+				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: protocol.StopEndTurn})
 				set(protocol.ChatStatusIdle)
 			}
 		case "tool":

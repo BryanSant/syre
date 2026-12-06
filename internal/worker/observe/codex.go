@@ -546,7 +546,7 @@ func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol
 	working := func(at time.Time) {
 		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, at)
 	}
-	turnEnd := func(reason string, at time.Time) {
+	turnEnd := func(reason protocol.StopReason, at time.Time) {
 		for id, tc := range tools {
 			delete(tools, id)
 			tc.Status = protocol.ToolCompleted

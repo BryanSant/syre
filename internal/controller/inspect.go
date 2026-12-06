@@ -466,10 +466,10 @@ func compactEventLine(ev protocol.AgentChatEvent) string {
 		}
 		return labeledLine("elicitation", msg)
 	case protocol.EventTurnEnd:
-		if strings.TrimSpace(ev.StopReason) == "" {
+		if ev.StopReason == "" {
 			return "turn_end"
 		}
-		return "turn_end: " + flattenLine(ev.StopReason)
+		return "turn_end: " + string(ev.StopReason)
 	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
 		protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitationOK, protocol.EventUsage,
 		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventTitle,

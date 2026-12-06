@@ -309,7 +309,7 @@ func (h *Hub) hubChatActivity(cs store.ChatSession, ev protocol.AgentChatEvent) 
 			return // parked waiting on an open question; keep ActivityAsking
 		}
 		a.State = protocol.ActivityDone
-		if ev.StopReason == "cancelled" {
+		if ev.StopReason == protocol.StopCancelled {
 			a.Label = "Cancelled"
 		}
 		if ev.Text != "" {

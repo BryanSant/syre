@@ -530,7 +530,7 @@ func (h *Hub) detectAndCreateProseQuestion(ctx context.Context, cs store.ChatSes
 	if cs.QuestionID != "" || cs.Backend != store.ChatBackendAgent {
 		return
 	}
-	if ev.StopReason != "" && ev.StopReason != "end_turn" {
+	if ev.StopReason != "" && ev.StopReason != protocol.StopEndTurn {
 		return
 	}
 	if _, isReviewer := h.cross.forReviewer(cs.ID); isReviewer {

@@ -111,7 +111,7 @@ func TestClaudeEventsResultsAndInterrupt(t *testing.T) {
 		case protocol.EventToolCall:
 			s += ":" + ev.ToolCall.Name + ":" + string(ev.ToolCall.Status)
 		case protocol.EventTurnEnd:
-			s += ":" + ev.StopReason
+			s += ":" + string(ev.StopReason)
 		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventMessage,
 			protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation,
 			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,

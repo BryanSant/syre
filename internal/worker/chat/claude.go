@@ -910,7 +910,7 @@ func (s *claudeSession) cancel(ctx context.Context) error {
 		s.mu.Unlock()
 		if stuck {
 			proc.Kill()
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "cancelled"})
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
 		}
 	}()
 	if err != nil {
@@ -1622,17 +1622,17 @@ func (s *claudeSession) handleResult(l *claudeLine) {
 		}})
 	}
 	if cancelled || l.TerminalReason == "aborted_streaming" || l.TerminalReason == "aborted_tools" {
-		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: "cancelled"})
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: protocol.StopCancelled})
 		return
 	}
 	failed := l.IsError || (l.Subtype != "" && l.Subtype != "success") || claudeFailingTerminal[l.TerminalReason]
 	if !failed {
-		stop := "end_turn"
-		if l.StopReason != nil && *l.StopReason != "" {
-			stop = *l.StopReason
+		stop := protocol.StopEndTurn
+		if l.StopReason != nil {
+			stop = StopReasonOf(*l.StopReason)
 		}
 		if l.TerminalReason == "max_turns" {
-			stop = "max_turns"
+			stop = protocol.StopMaxTurns
 		}
 		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: stop})
 		return
@@ -1972,7 +1972,7 @@ func (s *claudeSession) handleExit(gen, code int, stderr string) {
 		return // idle exit: the next Prompt restarts with --resume
 	}
 	if t.cancelled {
-		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "cancelled"})
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
 		return
 	}
 	if t.errored {

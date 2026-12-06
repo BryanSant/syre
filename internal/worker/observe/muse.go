@@ -522,11 +522,8 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 						OutputTokens: u.OutputTokens, CacheReadTokens: cached, CacheCreateTokens: u.CacheWrite}}, at)
 			}
 		case "terminal":
-			reason := "end_turn"
-			if ev.Terminal != "" && ev.Terminal != "completed" {
-				reason = ev.Terminal
-			}
-			finishTools(reason == "cancelled" || reason == "failed", at)
+			reason := chat.StopReasonOf(ev.Terminal) // completed: end_turn
+			finishTools(reason == protocol.StopCancelled || reason == protocol.StopError, at)
 			if st.status != protocol.ChatStatusIdle {
 				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason}, at)
 			}

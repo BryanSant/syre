@@ -442,7 +442,7 @@ func grokEvents(sessionID string, lines []byte, st *grokReplay) []protocol.Agent
 		}
 		switch {
 		case kind == "turn_completed":
-			reason := cmpOr(u.StopReason, "end_turn")
+			reason := chat.StopReasonOf(u.StopReason)
 			add(at, st.r.Flush(reason)...)
 			if st.status != protocol.ChatStatusIdle {
 				add(at, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason})

@@ -259,8 +259,8 @@ type AgentChatEvent struct {
 	RateLimit   *AgentRateLimit   `json:"rate_limit,omitzero"`
 	Error       *AgentChatError   `json:"error,omitzero"`
 
-	// StopReason on turn_end: end_turn, max_tokens, refusal, cancelled, error.
-	StopReason string `json:"stop_reason,omitempty"`
+	// StopReason says why a turn ended (on turn_end).
+	StopReason StopReason `json:"stop_reason,omitempty"`
 
 	// Session details on session_ready (current model/mode as the agent reports them).
 	Model        string `json:"model,omitempty"`
@@ -298,6 +298,18 @@ const (
 	ToolRunning   ToolCallStatus = "running"   // started
 	ToolCompleted ToolCallStatus = "completed" // finished
 	ToolFailed    ToolCallStatus = "failed"    // finished with an error
+)
+
+// StopReason is why a turn ended (AgentChatEvent.StopReason on turn_end).
+type StopReason string
+
+const (
+	StopEndTurn   StopReason = "end_turn"   // the agent finished its reply
+	StopMaxTokens StopReason = "max_tokens" // the reply hit the output limit
+	StopMaxTurns  StopReason = "max_turns"  // the agent hit its limit of model requests for one turn
+	StopRefusal   StopReason = "refusal"    // the model declined
+	StopCancelled StopReason = "cancelled"  // the user (or Syre) cancelled the turn
+	StopError     StopReason = "error"      // the turn failed (an EventError says why)
 )
 
 // AgentToolCall is a tool invocation shown as a card in the transcript.

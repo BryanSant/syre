@@ -1456,7 +1456,7 @@ func (s *acpSession) runTurn(conn *acpConn, t *acpTurn, sid string, blocks []any
 	if err != nil {
 		ce := ec.classify(err)
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: t.id, Error: ce})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "error"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopError})
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: t.id, Status: protocol.ChatStatusFailed})
 		return
 	}
@@ -1472,15 +1472,12 @@ func (s *acpSession) runTurn(conn *acpConn, t *acpTurn, sid string, blocks []any
 	if usage != nil {
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: t.id, Usage: usage})
 	}
-	stop := res.StopReason
-	if stop == "" {
-		stop = "end_turn"
-	}
-	if cancelled && stop != "cancelled" && stop != "end_turn" {
-		stop = "cancelled"
+	stop := StopReasonOf(res.StopReason)
+	if cancelled && stop != protocol.StopCancelled && stop != protocol.StopEndTurn {
+		stop = protocol.StopCancelled
 	}
 	status := protocol.ChatStatusDone
-	if stop == "cancelled" || cancelled {
+	if stop == protocol.StopCancelled || cancelled {
 		status = protocol.ChatStatusCancelled
 	}
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: stop})

@@ -243,13 +243,13 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		if protocol.IsTerminalTaskStatus(t.Status) {
 			return
 		}
-		if ev.StopReason != "cancelled" && ev.StopReason != "error" && cs.Status == protocol.ChatStatusAwaitingDecision {
+		if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && cs.Status == protocol.ChatStatusAwaitingDecision {
 			return
 		}
-		if ev.StopReason == "cancelled" && h.stallInterrupted(cs.ID, ev.TurnID) {
+		if ev.StopReason == protocol.StopCancelled && h.stallInterrupted(cs.ID, ev.TurnID) {
 			return // Syre interrupted the turn (stall handling): the task goes on with its note
 		}
-		if ev.StopReason != "cancelled" && ev.StopReason != "error" && h.stallHoldsRun(cs.ID) {
+		if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && h.stallHoldsRun(cs.ID) {
 			return // a declared wait_for: Syre wakes the session, the task stays open
 		}
 		status := protocol.TaskStatusCompleted
@@ -259,10 +259,11 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 			summary = strings.TrimSpace(h.turnAssistantText(ctx, cs.ID, ev))
 		}
 		switch ev.StopReason {
-		case "cancelled":
+		case protocol.StopCancelled:
 			status = protocol.TaskStatusCanceled
-		case "error":
+		case protocol.StopError:
 			status = protocol.TaskStatusFailed
+		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, "":
 		}
 		// The attempt is recorded before the task ends, as for a PTY task (onTaskStatus):
 		// whoever sees the task end (wait_for, a status poll) finds its attempt.
@@ -402,7 +403,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	if cs.QuestionID == "" {
 		switch ev.Kind {
 		case protocol.EventTurnEnd:
-			if ev.StopReason != "cancelled" && ev.StopReason != "error" {
+			if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError {
 				if pq, ok := h.pendingChatQuestion(ctx, chatID); ok {
 					cs.Status = protocol.ChatStatusAwaitingDecision
 					keepAsking = &pq
@@ -496,7 +497,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 			rt.turnID = ""
 		}
 	}
-	if ev.Kind == protocol.EventTurnEnd && ev.TurnID != "" && ev.StopReason != "cancelled" && ev.StopReason != "error" {
+	if ev.Kind == protocol.EventTurnEnd && ev.TurnID != "" && ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError {
 		// The turn that carried a veto ended normally: the agent acknowledged it.
 		h.ackVetoes(ctx, chatID, ev.TurnID)
 	}
@@ -536,11 +537,11 @@ func applyEventToSession(cs *store.ChatSession, ev protocol.AgentChatEvent) {
 		}
 	case protocol.EventTurnEnd:
 		switch ev.StopReason {
-		case "cancelled":
+		case protocol.StopCancelled:
 			cs.Status = protocol.ChatStatusCancelled
-		case "error":
+		case protocol.StopError:
 			cs.Status = protocol.ChatStatusFailed
-		default:
+		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, "":
 			cs.Status = protocol.ChatStatusDone
 		}
 	case protocol.EventTitle:

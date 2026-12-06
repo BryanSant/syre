@@ -171,18 +171,18 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 		settlement := c.consumeSettlement()
 		c.endTurn()
 		switch ev.StopReason {
-		case "error":
+		case protocol.StopError:
 			c.set(protocol.ActivityError, "", "The turn failed")
-		case "cancelled":
+		case protocol.StopCancelled:
 			c.set(protocol.ActivityDone, "", "Cancelled")
 			c.settlement = settlement
-		case "max_tokens":
+		case protocol.StopMaxTokens:
 			c.set(protocol.ActivityDone, "", "Stopped at the output limit")
 			c.settlement = settlement
-		case "refusal":
+		case protocol.StopRefusal:
 			c.set(protocol.ActivityDone, "", "The model declined")
 			c.settlement = settlement
-		default:
+		case protocol.StopEndTurn, protocol.StopMaxTurns, "":
 			c.set(protocol.ActivityDone, "", "")
 			c.settlement = settlement
 		}

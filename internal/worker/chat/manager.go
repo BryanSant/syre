@@ -1225,7 +1225,7 @@ func (m *Manager) closeSession(c *chatState, why string) {
 	c.turnActive = false
 	c.pending = map[string]bool{}
 	if wasTurn {
-		m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "cancelled"})
+		m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopCancelled})
 	}
 	if s != nil {
 		m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle, Text: why})
@@ -1349,7 +1349,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		if issueSID != "" && len(wts) > 0 {
 			gitByRepo = captureWorktreeGit(wts, baseSHAs)
 		}
-		if ev.Kind == protocol.EventTurnEnd && ev.StopReason != "cancelled" && ev.StopReason != "error" && issueSID != "" {
+		if ev.Kind == protocol.EventTurnEnd && ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && issueSID != "" {
 			if verifyDir == "" {
 				verifyDir, _ = ResolveCwd(fallbackCwd)
 			}
@@ -1362,7 +1362,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 				return
 			}
 			if out.result.Canceled {
-				ev.StopReason = "cancelled"
+				ev.StopReason = protocol.StopCancelled
 			} else {
 				gateRes = &out
 			}
@@ -1666,7 +1666,7 @@ func (m *Manager) Sweep() {
 			turn := c.turnID
 			c.turnActive = false
 			c.pending = map[string]bool{}
-			m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "cancelled"})
+			m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopCancelled})
 		}
 		idle := c.sess != nil && !c.turnActive && now.Sub(c.lastActivity) >= m.opts.IdleTimeout
 		c.mu.Unlock()

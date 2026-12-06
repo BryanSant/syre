@@ -14,6 +14,7 @@ import {
   AgentToolCall,
   ChatStatus,
   ShownToolCall,
+  StopReason,
 } from '../models/agent-chat.models';
 import { CHAT_PROTOCOL } from '../services/chat-protocol';
 import { cleanProse, splitWrappers, stripTerminal } from './agent-text';
@@ -91,7 +92,7 @@ export interface TurnEndItem {
   type: 'turn_end';
   key: string;
   turnId: string;
-  stopReason: string;
+  stopReason: StopReason;
   usage?: AgentTokenUsage;
   /** The turn's last assistant message ends with a question. */
   repliedWithQuestion: boolean;
@@ -385,7 +386,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       return ev.rate_limit ? { ...s, rateLimit: ev.rate_limit } : s;
 
     case AGENT_EVENT.turnEnd: {
-      const stop = ev.stop_reason || 'end_turn';
+      const stop: StopReason = ev.stop_reason || 'end_turn';
       const items = finishTurn(s.items, turnId);
       const lastAssistant = findLastIndex(items, (i) => i.type === 'assistant' && i.turnId === turnId);
       const text = lastAssistant >= 0 ? (items[lastAssistant] as AssistantItem).text : '';

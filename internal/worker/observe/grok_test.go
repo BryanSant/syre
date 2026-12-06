@@ -25,7 +25,7 @@ func grokSummary(evs []protocol.AgentChatEvent) []string {
 		case protocol.EventToolCall:
 			s += ":" + string(ev.ToolCall.Status) + ":" + string(ev.ToolCall.Kind) + ":" + firstWords(ev.ToolCall.Title, 4)
 		case protocol.EventTurnEnd:
-			s += ":" + ev.StopReason
+			s += ":" + string(ev.StopReason)
 		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventPlan,
 			protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
 			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventNotice,

@@ -201,6 +201,6 @@ func (s *mockSession) runQuestionTurn(ctx context.Context, p protocol.AgentChatP
 		s.cancelled(turn)
 		return true
 	}
-	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 	return true
 }

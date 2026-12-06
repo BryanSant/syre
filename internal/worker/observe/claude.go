@@ -830,7 +830,7 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 		}
 		out = append(out, ev)
 	}
-	turnEnd := func(reason string, at time.Time) {
+	turnEnd := func(reason protocol.StopReason, at time.Time) {
 		if status == protocol.ChatStatusIdle {
 			return
 		}
@@ -987,7 +987,7 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 			if !usedTool && hadText {
 				switch m.StopReason {
 				case "end_turn", "max_tokens", "stop_sequence", "refusal":
-					turnEnd(m.StopReason, r.Timestamp)
+					turnEnd(chat.StopReasonOf(m.StopReason), r.Timestamp)
 				}
 			}
 		}

@@ -567,7 +567,7 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 			}
 		}
 	}
-	turnEnd := func(reason string, at time.Time) {
+	turnEnd := func(reason protocol.StopReason, at time.Time) {
 		if status == protocol.ChatStatusIdle || status == protocol.ChatStatusDone {
 			return
 		}
