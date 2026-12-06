@@ -39,7 +39,7 @@ One spool per daemon identity: `<state dir>/spool/<worker id>/` (`~/.syre` or
 | Spooled (class) | Not spooled |
 |---|---|
 | agent chat events: the transcript, usage, plan, tool calls (`chat`); elicitations (`question`) | raw PTY bytes: each task's output also goes to a bounded on-disk scrollback instead (below) |
-| task events, including usage and quota reports (`task_event`) | request results (`git.*.result`, `fs.list.result`, ports replies...): meaningless on a new connection |
+| task events, including usage and quota reports (`task_event`) | request results (`git.*.result`, `fs.list.result`, ports replies...): meaningless on a new connection; blob uploads (`blob.put*` and chunk frames): an upload cut by a dropped link starts again on the next one, and the run's result waits for it ([factory.md](factory.md#blobs-and-artifacts)) |
 | task statuses; terminal ones fsynced at once (`status`, `final_status`) — this replaced the old status outbox | agent capabilities, quotas, machine facts, wake lock state: current state, re-sent on every connection |
 | external-session reports and terminal operator commands (`report`) | per-chat MCP relay traffic (request/response) |
 | session activity, shells and sub-agents included (`activity`, collapse key = the session) | |

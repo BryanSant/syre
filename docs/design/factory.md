@@ -1,7 +1,7 @@
 # Software factory: build, ship and operate (design)
 
-Status: groundwork (F0) and pipelines (F1: the pipeline file, the issue gate from it,
-pipeline runs at a commit) built; the rest is design. Syre already plans and builds: the
+Status: groundwork (F0), pipelines (F1: the pipeline file, the issue gate from it,
+pipeline runs at a commit) and blobs and artifacts (F2) built; the rest is design. Syre already plans and builds: the
 Orchestrator splits work into issues, Autopilot runs them, the verify gate and Review
 check them, delivery merges them. This document covers what comes after the merge: a
 pipeline run on the commit, its artifacts, a deploy, checks on the running service, and an
@@ -107,8 +107,10 @@ containerfile = "Containerfile"
 **Parsing** (`internal/pipeline`, `Parse`). Unknown keys are refused, so a misspelt key
 cannot silently drop a check, and every problem is reported at once: a step without a
 name or with a duplicate one, an empty `run`, `needs` naming an unknown step or the step
-itself, a gate step that needs a release step, a cycle (named `a -> b -> a`), and an
-artifact or Containerfile path that is absolute or leaves the repo. Steps run in `needs`
+itself, a gate step that needs a release step, a cycle (named `a -> b -> a`), an
+artifact or Containerfile path that is absolute or leaves the repo, an artifact glob that
+does not parse, and two literal artifact paths with the same file name (an artifact is
+named by its file name: [Blobs and artifacts](#blobs-and-artifacts)). Steps run in `needs`
 order, otherwise in file order; that order is deterministic. The text is at most 64 KiB.
 
 **Running** (`internal/worker/pipeline`, `Run`). A step is a name, a shell command, a
@@ -203,10 +205,12 @@ work), then:
    each as it starts and ends, with the end of its output (4 KiB). Steps see
    `SYRE_PIPELINE_RUN`, `SYRE_COMMIT` and `SYRE_REF`. The first failing step fails the run;
    the steps after it are `skipped`;
-6. removes the worktree and the run's directory, and reports the result: every step's
-   outcome and the run's digest (`protocol.RunDigest`: for a failed run the failing step's
+6. when every step passed, uploads the steps' artifacts to the hub's blob store and waits
+   until the hub confirmed each ([Blobs and artifacts](#blobs-and-artifacts));
+7. removes the worktree and the run's directory, and reports the result: every step's
+   outcome, the run's digest (`protocol.RunDigest`: for a failed run the failing step's
    command, exit, failing tests and output tail, which as text stays within the 250-token
-   digest budget).
+   digest budget) and a passed run's artifacts.
 
 `pipeline.cancel` stops a run (its steps' process groups are killed); syred reports it
 `canceled`. A run that syred's own shutdown stopped is reported `error`, not canceled.
@@ -218,7 +222,7 @@ work), then:
 | `pipeline.run` | hub → syred | run id and sid, project, repo name, remote URL, the checkout the hub knows on that machine, ref, commit (empty: the ref's head), the hub-stored pipeline TOML, the project's container |
 | `pipeline.cancel` | hub → syred | run id |
 | `pipeline.step` | syred → hub, spooled | run id, commit, index, name, command, release, state, exit, duration, start and end, output tail |
-| `pipeline.result` | syred → hub, spooled (fsynced like a final status) | run id, commit, state, error, requires, every step, digest, start and end |
+| `pipeline.result` | syred → hub, spooled (fsynced like a final status) | run id, commit, state, error, requires, every step, digest, a passed run's artifacts (step, name, path, digest, size), start and end |
 
 Step reports and results are spooled ([spool.md](spool.md)), applied once each, and the
 applied seq is stored at once, so a run that ends while the hub sleeps is recorded when it
@@ -241,7 +245,8 @@ Deleting a repo or project deletes its runs.
 **Surfaces.**
 
 - `inspect kind=pipeline`: with a run as target, the run (repo, ref@commit, trigger, state,
-  machine, each step's state and duration) and, when it failed, the failing step's digest;
+  machine, each step's state and duration, a passed run's artifacts: name, size, short
+  digest and step, at most eight) and, when it failed, the failing step's digest;
   with a project or repo as target (or `repo=` within the project), its recent runs one line
   each (`pl7qk3m api main@1a2b3c4d5e6f failed (build) on node-01 12-06 14:02`).
 - Pulse: a failed run on the repo's default branch is a `pipeline_failed` trigger for the
@@ -252,12 +257,108 @@ Deleting a repo or project deletes its runs.
   `POST /api/pipeline-runs/{id}/cancel`.
 - Web: Projects and repos, a repo's **Runs**: its runs newest first, and the selected run's
   steps (state, duration, exit, the output tail on opening a step), its digest when it
-  failed, Run pipeline at a ref or commit, and Cancel. Live from `fleet.update` kind
-  `pipeline_run`.
+  failed, a passed run's artifacts with download links, Run pipeline at a ref or commit,
+  and Cancel. Live from `fleet.update` kind `pipeline_run`.
 
-**After a run.** `onPipelineRunFinished` runs once when a run ends; later phases hook there:
-F2 uploads a passing run's step `artifacts`, F3 builds a release when every bound repo's
-latest run on its default branch passed.
+**After a run.** `onPipelineRunFinished` runs once when a run ends, after a passed run's
+artifacts are recorded; later phases hook there: F3 builds a release when every bound
+repo's latest run on its default branch passed.
+
+**Retention.** Each repo keeps its last N passed runs (Settings → Storage, 10 by default)
+whatever their age; other ended runs go with their steps a while after they end (90 days
+by default). See [retention.md](retention.md).
+
+## Blobs and artifacts
+
+A pipeline's steps declare the files they build (`artifacts = ["dist/api-linux-amd64"]`).
+After a passing run at a commit they are kept in the hub's **blob store** and recorded as
+the run's **artifacts**, so a later deploy (F3) takes a release's binaries from the hub
+by digest, whichever machine built them.
+
+**The blob store** (`internal/blob`). Content-addressed bytes: a blob is named by its
+SHA-256 digest, `sha256:<64 lower-case hex>`. `blob.Store` is an interface (put, get,
+stat, delete, walk) because an S3-compatible backend is planned (F8); the OCI registry
+(F6) serves its layers and manifests from the same store, so the store knows nothing
+about artifacts. The disk store keeps a blob at `<dir>/sha256/<first two hex>/<hex>`;
+`<dir>` is `[blobs] dir` in `hub.toml` (`$SYRE_BLOBS_DIR`), by default `<home>/blobs`
+next to the database. A put streams into a temporary file beside the final name, hashing
+as it writes, fsyncs, checks the digest and the announced size, and renames it into
+place: a blob is only ever visible complete and correct; a mismatch, or more bytes than
+`[blobs] max_size_mb` (2 GiB by default), leaves nothing. Concurrent puts of one digest
+each write their own temporary file and the first rename wins. Temporary files a crash
+left behind are removed when the hub opens the store.
+
+**Artifacts.** When a step's command exits 0, every path it declared must be in the
+worktree. A path may be a glob (`dist/*.tar.gz`, `path.Match` syntax per segment), which
+names every file it matches (directories are skipped). Each file is an artifact named by
+its **file name** (`dist/api-linux-amd64` is `api-linux-amd64`), the name a deploy file
+uses (`artifact = "api-linux-amd64"`); a name is unique in a run, and the parser already
+refuses two literal paths with the same file name. A declared path that matches no file,
+names a directory, leads out of the worktree through a symlink, or repeats a name **fails
+that step** although its command succeeded: the run fails there like any failing step
+(later steps skipped, no artifact uploaded) and the digest says which artifact is missing,
+because the code did not build what it promised. Only a passed run has artifacts.
+
+**Upload.** After the whole run passed, and before the worktree is removed, syred hashes
+each artifact and uploads it **over its hub link**, not over HTTP: machines the hub
+attaches to over SSH or its local socket have no route to the hub's port and no machine
+credential, so the link is the one path every machine has (`protocol/blob.go`):
+
+| Message | Direction | Payload |
+|---|---|---|
+| `blob.put` | syred → hub | upload id, pipeline run id, digest, size |
+| `blob.put.ready` | hub → syred | `have` (the hub has the blob: nothing is sent), or an error |
+| chunk frame `0x11` | syred → hub | upload id, chunk number, at most 256 KiB |
+| `blob.put.ack` | hub → syred | the chunk number written (syred keeps at most 8 in flight) |
+| `blob.put.close` | syred → hub | chunks and bytes sent |
+| `blob.put.done` | hub → syred | ok once the bytes matched the digest and the blob is in place, else the error |
+| `blob.put.abort` | syred → hub | stops an upload |
+
+The hub writes each chunk into the store as it arrives (a pipe into `Store.Put`, which
+hashes as it writes) and accepts an upload only for a pipeline run running on that
+machine, at most four at once per link. A link that ends aborts its uploads and nothing
+partial is kept. None of these messages is spooled: a link that drops (the hub slept,
+the network changed) fails the attempt, and syred waits for the next link and starts the
+upload again, without limit while the run lasts; the run stays active on the machine
+(listed in `worker.hello`), so the hub does not take it for lost. A hub that refuses an
+upload is asked again with backoff (1 s doubling to 30 s), five times; then the run ends
+in `error`. syred sends the passed `pipeline.result`, listing each artifact's step, name,
+repo path, digest and size, only after the hub confirmed every upload.
+
+**Recorded with the run's end.** The hub checks every listed blob is in the store and
+records the artifacts in the same transaction that ends the run passed
+(`store.FinishPipelineRun` with `PipelineRunEnd.Artifacts`), so a passed run is never
+seen without its artifacts; a result naming a blob the store lacks ends the run in
+`error` ("run the pipeline again"). Table `artifacts`: id, run, project, repo, commit,
+step, name, path, digest, size, created; unique (run, name); deleted with their run, repo
+or project.
+
+**Finding one.** `store.FindArtifact(repo, commit, name)` returns the artifact of that
+name of the newest run of the repo at the commit that has one; `ListArtifacts` filters by
+run, repo, commit, name or digest. F3 builds a release from a repo's latest passed run on
+its default branch and pins each service's artifact digest.
+
+**REST.**
+
+- `PUT /api/blobs/{digest}`: a **machine credential** only (`Authorization: Bearer
+  smc_…`, as `/ws/worker` takes it; any request with `--no-auth`). The body is streamed
+  into the store and checked against the digest: a mismatch is 400 and nothing is kept,
+  more than the limit 413; 201 when stored, 200 when the hub had it. It is not syred's
+  path (the link is); it serves tools and machines that reach the hub over HTTP.
+- `GET` and `HEAD /api/blobs/{digest}`: a machine credential, or a person's session (the
+  web app's downloads). Streamed with ranges, `ETag` and `Docker-Content-Digest` set to the
+  digest; `?name=` makes it a download under that file name.
+- A run's detail (`GET /api/pipeline-runs/{id}`, the run list, `fleet.update`) carries a
+  passed run's `artifacts`.
+
+**Retention** ([retention.md](retention.md)). Each repo keeps the artifacts of its last N
+passed runs (`retention_artifact_runs`, 10) and any artifact whose blob something else
+still needs: a hub component registers a `BlobRefs` provider (`Hub.AddBlobRefs`; F3's
+live releases), whose digests are kept with the artifacts that name them. Other artifact
+rows go. Then blobs that no artifact row and no provider names are deleted once they are
+a day old and were not just confirmed to a machine (an upload whose result has not
+arrived yet). A provider that fails stops the pass from deleting any artifact or blob.
+Settings → Storage shows the blob store's size.
 
 ## The deploy file
 
@@ -359,7 +460,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 |---|---|---|
 | F0 Groundwork | The queue rename; the `serving` role and the `pipeline` and `deploy` work classes in policy, the placement gate and the machine policy UI; this document | Build and tests green; nothing calls the queue a pipeline |
 | F1 Pipelines (built) | `internal/pipeline` (TOML schema, parser, `needs` ordering); the runner moves out of the chat gate into `internal/worker/pipeline`; the gate runs from the file; pipeline runs on a commit (`pipeline.run`, `pipeline.step`, `pipeline.result`, spooled), triggered by delivery; `inspect kind=pipeline`; run list in the web app ([Pipeline runs](#pipeline-runs)) | A merge starts a run on an eligible machine; a failing step shows a digest under 250 tokens |
-| F2 Blobs and artifacts | `internal/blob` (disk store under `<home>/blobs/sha256/`); `PUT`/`GET /api/blobs/{digest}`; artifacts uploaded after a passing run; retention | A release step's binary is in the blob store and downloadable by digest |
+| F2 Blobs and artifacts (built) | `internal/blob` (disk store under `<home>/blobs/sha256/`); `PUT`/`GET /api/blobs/{digest}`; artifacts uploaded over the link after a passing run, recorded with its end; retention of artifacts, runs and blobs ([Blobs and artifacts](#blobs-and-artifacts)) | A release step's binary is in the blob store and downloadable by digest |
 | F3 Deploy | Environments, targets, secret sets, releases, deploys; `internal/deploy` and the syred applier (`internal/worker/deploy`: release directories, systemd user units, health gate, rollback); `deploy.*` messages; the production approval card | A merged change reaches staging by itself and production after one tap; a failed health gate rolls back |
 | F4 Checks and incidents | `check.state`; incidents by fingerprint; rollback in the watch window; bug issues; pulse triggers; a minimal Ship view | A broken release on a VPS is rolled back, files one bug, is fixed by Autopilot, and the incident resolves after Review and one approval |
 | F5 Git host | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; backup and mirror | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
