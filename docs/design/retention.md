@@ -23,6 +23,9 @@ policy in plain words, editable periods and **Compact now**).
 | `artifacts` (a passed pipeline run's files, [factory.md](factory.md#blobs-and-artifacts)) | Each repo keeps the artifacts of its **last 10 passed runs** (`retention_artifact_runs`, 1–1000), whatever their age, and every artifact whose digest a pinned `blob.Referrer` names (the deploy domain: what a live release pins). Other artifact rows are deleted. |
 | `pipeline_runs`, `pipeline_steps` | Queued and running runs are never touched. Each repo's last N passed runs (the same N) are kept; other ended runs that still hold an artifact are kept with it; the rest are deleted with their steps **90 days** after they ended (`retention_pipeline_days`, 7–3650). |
 | Blob store (`<home>/blobs`, outside the database) | A blob no `blob.Referrer` names (the pipeline domain's artifact rows, the pinned ones) is deleted once it is a day old and was not confirmed to a machine in the last day (an upload whose run result has not been recorded yet). |
+| `releases`, `deploys`, `deploy_targets` ([factory.md](factory.md#retention-of-releases-deploys-and-incidents)) | What is live is kept (each project's latest release, each environment's current and previous release and the deploys that say so, deploys that have not ended and the releases they apply or return to); besides that each project keeps its **last 20 releases** and each environment its **last 50 deploys**. A release goes with its deploys, a deploy with its targets. `deploy_decisions` are kept (the decision timing). |
+| `incidents` and their timelines, machines and fixes | Every open incident; each project's **last 50 resolved** ones (by when they resolved). |
+| `review_decisions` | Kept, like reviews: a row per Review decision ([factory.md](factory.md#decision-timing)). |
 | `devices`, `pairing_codes`, `machine_join_codes` | Expired codes and revoked devices pruned after a day (`PruneAuth`, join-code creation). |
 | Everything else (questions, holds, requests, overrides, vetoes, reviews, settings, memory) | Small; kept until the related work or machine is deleted. |
 
@@ -55,7 +58,8 @@ than the detail they summarise) and stored in `settings`.
 ## How it runs
 
 The hub runs a pass three minutes after start and then hourly (`retentionLoop`). A pass
-walks the steps `tasks`, `chats`, `fleet`, `usage`, `pipeline` (`store.CompactSteps`),
+walks the steps `tasks`, `chats`, `fleet`, `usage` (`store.CompactSteps`), then the
+factory domains' `pipeline`, `deploys` and `incidents`,
 each in batches of at most 500 rows, one short transaction per batch (`CompactHistory`),
 and sleeps 20 ms between batches so other writers get the hub's single SQLite connection.
 A periodic pass stops after 1,000 batches; the next pass continues. Every batch is atomic
@@ -70,7 +74,10 @@ batching over its own tables. The pipeline domain's `pipeline` step
 ended runs that are not kept and hold no artifact (their steps go with them). It keeps the
 digests the root's `Pins` name (the `blob.Referrer`s other domains add: the deploy
 domain's live releases, factory.md "Deploys"). If one fails, the step is skipped this pass, and so is the blob
-sweep: nothing an unanswered Referrer might need is deleted.
+sweep: nothing an unanswered Referrer might need is deleted. The deploy domain's `deploys`
+step (`deploy.Service.Compact`) and the incident domain's `incidents` step
+(`incident.Service.Compact`) delete by count, not age (see the table); a release they
+delete stops pinning its artifacts, which the next pass's `pipeline` step may then drop.
 
 When the database steps completed, the `blobs` step (`blob.Service.Sweep`) walks the blob
 store and deletes the blobs no Referrer names (see the table), recording how many and the

@@ -255,8 +255,10 @@ work, not agent work, and the guardrails leave them alone:
   kills it, even when its memory is what made the host short: the agent session beside it
   goes instead, recorded as a bystander. The stale-scope sweep at startup stops only
   `syre-*.scope` units of a gone syred, never a deployed `.service`. Workers keep their
-  `oom_score_adj +300` and deployed services the default 0, so the kernel's OOM killer
-  prefers agent work too.
+  `oom_score_adj +300`; a deployed unit asks for `OOMScoreAdjust=-100` and gets the
+  lowest its user manager can grant (the manager's own score: 0, or 100 on systemd 250
+  and later; [factory.md](factory.md#the-applier)), so the kernel's OOM killer prefers
+  agent work too.
 - **Other load.** The user's systemd starts the units, so their processes are not
   syred's descendants, and the load split (`procs.AgentPIDs`) excludes every process in
   the deploy slice (`guard.DeployedPIDs`, read from

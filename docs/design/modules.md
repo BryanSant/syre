@@ -32,10 +32,12 @@ A domain `D` (by example, `pipeline`) owns:
 | `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp`, `internal/deploy/deployhttp`, `internal/incident/incidenthttp` |
 | `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads), `internal/worker/deploy` (the applier), `internal/worker/check` (the checks of deployed services) |
 | `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go`, `deploy.go`, `check.go` |
-| `web/src/app/features/D` | Models, API service, store, components | `features/pipeline`, `features/deploy` |
+| `web/src/app/features/D` | Models, API service, store, components | `features/pipeline`, `features/deploy`, `features/incident`; `features/ship` (the Ship view) reads the deploy and incident features |
 
-A file format the domain reads on both sides goes in its own package so syred does not
-link the hub's code: `internal/pipeline/spec` is the pipeline file's parser,
+A small pure package two sides share is fine too: `internal/decision` summarizes
+decision timing for both the hub's Review code and the deploy domain (factory.md,
+"Decision timing"). A file format the domain reads on both sides goes in its own package
+so syred does not link the hub's code: `internal/pipeline/spec` is the pipeline file's parser,
 `internal/deploy/spec` the deploy file's, `internal/incident/signature` the log-line
 normalization the checks and the incidents share.
 
@@ -216,9 +218,9 @@ Events of today:
 | `pipeline.RunFinished` | pipeline, with the run's end (and the commit's deploy file) | controller: the `pipeline_failed` pulse trigger; deploy: record the repo's head, build a release |
 | `deploy.ReleaseCreated` | deploy, with the release | deploy: ask for a deploy in the first environment |
 | `deploy.DeployRequested` | deploy, with the deploy | controller: the `deploy_awaiting_approval` pulse trigger |
-| `deploy.DeployFinished` | deploy, with the deploy's end | deploy: promote a success to the next environment; controller: the `deploy_rolled_back` pulse trigger |
+| `deploy.DeployFinished` | deploy, with the deploy's end | deploy: promote a success to the next environment; incident: resolve the open incidents of services the deployed release no longer has; controller: the `deploy_rolled_back` pulse trigger |
 | `incident.IncidentOpened` | incident, with the opening (new or reopened) | incident: respond (the watch window's rollback through `incident.Deploys`, then the issue through `IssueFiler`; idempotent per opening) |
-| `incident.IncidentResponded` | incident, once it responded | controller: the `incident_opened` pulse trigger |
+| `incident.IncidentResponded` | incident, once it responded | controller: the `incident_opened` pulse trigger; controller: Play again for a project whose Autopilot finished, when the response filed or requeued an issue |
 | `incident.IncidentResolved` | incident, when its check stayed green | incident: a note on its issue; controller: the `incident_resolved` pulse trigger |
 
 The legacy core's events live in `internal/events` (`core.go`) until that core is a
@@ -313,7 +315,7 @@ the workdir root, this machine's facts, uploads), which the daemon adapts
    and the adapters of the legacy core;
 4. every event subscription, by name;
 5. the domains' retention steps (run after the base schema's in each compaction pass; a
-   step whose Referrers fail is skipped that pass);
+   step whose Referrers fail is skipped that pass): pipeline, deploys, incidents;
 6. the domains' REST handlers, mounted with `mountModules`.
 
 `NewServer` composes from configuration; the test hub composes with no blob store. The

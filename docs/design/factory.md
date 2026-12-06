@@ -1,13 +1,32 @@
 # Software factory: build, ship and operate (design)
 
-Status: groundwork (F0), pipelines (F1: the pipeline file, the issue gate from it,
-pipeline runs at a commit), blobs and artifacts (F2), deploys (F3: environments,
-releases, deploys and the protocol on the hub; the applier on Linux targets) and checks
-and incidents (F4 part a: syred's checks, incidents, the watch window's rollback, bug
-issues, the loop guard) built, as domains behind their own contracts (F2.5,
-[modules.md](modules.md)); the Ship view and the rest are design. Syre already plans and builds: the
-Orchestrator splits work into issues, Autopilot runs them, the verify gate and Review
-check them, delivery merges them. This document covers what comes after the merge: a
+## Status
+
+**M1, the closed loop (F0 to F4), is implemented.** Pipelines run at a commit and keep
+their artifacts; releases go to staging by themselves and to production after one
+approval; syred applies them as systemd user units behind a health gate, checks them and
+reports failures; an incident rolls a fresh deploy back, files one bug issue, and
+Autopilot takes it; the fix goes through Review and one approval, and the incident
+resolves. The Ship view shows it, and every Review and deploy approval is timed
+([Decision timing](#decision-timing)). The loop runs as a scripted e2e
+(`TestClosedLoopM1`: a real syred with the mock agent, fake build, staging and
+production machines) and can be run by hand ([Try the loop](#try-the-loop)). Each part
+is a domain behind its own contract (F2.5, [modules.md](modules.md)).
+
+Deliberately not in M1: a hosted git server, an OCI registry and container services
+(F5, F6: repos need an external remote, services are single binaries); host
+provisioning, runbooks and scheduled maintenance (F7); third-party trackers, CI, alert
+sources and blob backends (F8); deploy targets other than Linux; charts in the Ship view;
+delivery without a person's Approve (decision 10, revisited with the decision timing);
+agents and production on one machine (decision 12); the incident card kind in Decisions
+(a capped incident is filed from the Ship view); per-service users and resource limits on
+deployed units; resumable artifact uploads; a hub-stored deploy file for repos that
+cannot carry `.syre/`.
+
+## What this covers
+
+Syre already plans and builds: the Orchestrator splits work into issues, Autopilot runs
+them, the verify gate and Review check them, delivery merges them. This document covers what comes after the merge: a
 pipeline run on the commit, its artifacts, a deploy, checks on the running service, and an
 incident that files its own bug issue, so the loop closes:
 
@@ -20,8 +39,8 @@ The first slice runs that whole loop on a workstation plus one cheap Linux VPS w
 builtins only. Git hosting, an OCI registry, host provisioning and third-party adapters
 come after it.
 
-Factory code is built in per-domain packages (pipeline, blob, deploy, and later check and
-incident, ...), each with its own Service, store, schema file, REST
+Factory code is built in per-domain packages (pipeline, blob, deploy, incident, and
+later git host, registry, ...), each with its own Service, store, schema file, REST
 handler and syred side, joined by events and a few small interfaces in one composition
 root, so that Syre Cloud can later run a domain as a service of its own. How, and the
 checklist for a new domain: [modules.md](modules.md).
@@ -549,9 +568,9 @@ log tail's end; with a release's sid its repos and services. Pulse triggers:
 | `GET /api/deploys?project=&environment=&state=`, `GET /api/deploys/{id}` | deploys with their approval card's data |
 | `POST /api/deploys/{id}/approve`, `…/deny` | decide a deploy awaiting approval |
 
-Left for later: retention of old releases and deploys (they are small and kept); a
-deploy file stored in the hub for a repo that cannot carry one; compose and static
-services (refused by the parser).
+Left for later: a deploy file stored in the hub for a repo that cannot carry one;
+compose and static services (refused by the parser). Old releases and deploys go by
+[retention](#retention-of-releases-deploys-and-incidents).
 
 ## The applier
 
@@ -592,8 +611,15 @@ secrets file is created `0600` and holds `KEY='value'` lines for the unit's
 `EnvironmentFile`. The unit runs `/bin/sh -c "exec <run>"` with `{bin}` replaced by
 `current/<service>/<artifact>`, so switching the link switches every service at once; its
 working directory is `current/<service>`; it sets `SYRE_RELEASE` and `SYRE_SERVICE`;
-`Restart=on-failure`; `WantedBy=default.target`; and **`Slice=syre-deploys.slice`**, never
-the worker slice that holds agent sessions ([guardrails.md](guardrails.md#deployed-services)).
+`Restart=on-failure`; `WantedBy=default.target`; **`Slice=syre-deploys.slice`**, never
+the worker slice that holds agent sessions ([guardrails.md](guardrails.md#deployed-services));
+and **`OOMScoreAdjust`** below every agent session's +300, so when memory runs out the
+kernel kills an agent long before a deployed service. It asks for -100, but a user
+manager cannot give a unit less than its own score (an unprivileged process may not
+lower it, and systemd then runs the unit at the manager's score), so syred writes the
+lowest the manager grants: its own score (`user@<uid>.service`'s, read once; 0, or 100
+on systemd 250 and later), at least -100. Measured on systemd 259: a unit asking for
+-100, 0 or 50 runs at 100, one asking for 200 at 200.
 Its output goes to the user journal (`journalctl --user -u <unit>`). An environment keeps
 three release directories (the current, the previous and the newest other); older ones go
 with their secrets file.
@@ -658,6 +684,18 @@ outcome that was decided but maybe not sent is sent again (the hub takes a resul
 When that cannot be done at start (no user manager yet), the next apply or rollback of the
 environment does it first. A self-update of syred leaves the services running: they are
 the user manager's, not syred's children.
+
+**Uninstalling syred stops what it deployed.** Once syred is gone nothing would apply,
+gate, check or roll back those services, so `syred uninstall` (and the removal the hub
+runs when a machine is removed) never leaves them running silently: when the last syred
+identity on the account goes, every unit an environment's `state.json` names is
+stopped, disabled and its file removed, the user manager reloads, and
+`<state>/deploys` (the releases and their secrets files) is deleted; the output lists
+each service it stopped (`wdeploy.Decommission`). A unit that will not stop keeps its
+release on disk and the uninstall reports the error. `--keep-deploys` leaves them
+running, and the output says they are now managed by nothing. While another identity
+remains on the account (a shared home), they are kept for it, and the output says so.
+Only units syred's state names are touched, never another `syre-deploy-*` unit.
 
 **Secrets** are written at apply time to the release's secrets file only: never to
 `release.json`, `state.json`, a unit file, a log line, a status note, an error or a log
@@ -745,8 +783,13 @@ merges that delivered its issue), in `internal/incident/incidentsql/schema.sql`.
   reports it ok, it is green from then; it **resolves after its check stayed green for
   N intervals** (`resolve_after`, 3 by default; the hub looks every 5 s), with
   `incident.IncidentResolved`. Its issue gets a note and is **never closed by Syre**.
-  A person may also resolve one by hand (`POST /api/incidents/{id}/resolve`), say for a
-  service that was removed.
+  A person may also resolve one by hand (`POST /api/incidents/{id}/resolve`).
+- **A service that goes resolves its incidents.** When a deploy succeeds with a release
+  that no longer has a service (removed from the deploy file, or a rollback to a release
+  without it), the service's open incidents in that environment resolve: their checks
+  stopped with the service and would never turn green. The timeline says `service
+  removed`, and the issue's note says which release and deploy dropped it (the domain's
+  subscriber to `deploy.DeployFinished`).
 - The hub scrubs the environment's secret values from every report before it stores it
   (`deploy.Service.Redactor`, as for deploy reports).
 
@@ -814,6 +857,87 @@ resolve_after = 3           # intervals the check stays green before an incident
 max_open_issues = 5         # per project; beyond it incidents wait for a person
 ```
 
+## Retention of releases, deploys and incidents
+
+Each compaction pass (Settings → Storage, [retention.md](retention.md)) runs the deploy
+and incident domains' steps after the pipeline's. What is live is never deleted:
+
+- **Releases** (`deploy.DefaultRetention`): each project's latest release, each
+  environment's current and previous release, and the releases of deploys that have not
+  ended (and what they return to) are kept; so are each project's **last 20**. Older
+  releases go with their deploys. Their artifacts' blobs are then unpinned and go by the
+  pipeline's retention.
+- **Deploys**: every deploy that has not ended, each environment's latest success and the
+  latest success of the release before it (what makes "current" and "previous"), and each
+  environment's **last 50** are kept; older ones go with their targets.
+- **Decisions on deploys** ([Decision timing](#decision-timing)) are not deleted with
+  their deploys: they are the record the timing is read from (a few rows a week), and go
+  with their project.
+- **Incidents** (`incident.DefaultRetention`): every open incident, and each project's
+  **last 50 resolved** ones (by when they resolved), with their timelines, are kept;
+  older resolved ones go. A failure that comes back after its incident went opens a new
+  one and files a new issue.
+
+The counts are fixed in code (no setting): the rows are small, and "what runs and what ran
+just before" is what a person or the Orchestrator looks at.
+
+## The Ship view
+
+The web app's **Ship** view (`/ship`, key 3, between Plan and Fleet; on the phone
+`/inbox/ship` from the inbox's More) shows, for each project with environments
+(`web/src/app/features/ship`, with the incident models in `features/incident`):
+
+- the **decision timing** line at the top ([Decision timing](#decision-timing)): "Last 30
+  days · Review: 12 decisions, median 4m, 83% approved without changes · Deploy
+  approvals: 5, median 2m, 100% approved";
+- each **environment** in promotion order: kind, whether it waits for approval, its
+  target machines, and the **current release** with its services (repo, commit, artifact
+  name and short digest) and repos' commits;
+- **deploys awaiting approval**, each opening its approval card in Decisions (approving
+  stays there);
+- **open incidents**: the check, count, last seen, the detail, what it rolled back, its
+  issue (a link to it in Plan), and a **File issue** button for one the project's cap
+  left unfiled;
+- **recent deploys**: release → environment, state, trigger, who asked and approved, when.
+
+It reads the REST routes of the deploy and incident domains (`GET
+/api/projects/{id}/environments`, `/api/releases/{id}`, `/api/deploys`, `/api/incidents`)
+and the two decision summaries, and stays live from `fleet.update` kinds `deploy`,
+`environment` and `incident`. Incident, environment and release sids (`nc…`, `en…`,
+`rl…`) open it. No charts.
+
+## Decision timing
+
+Through M1 a person approves every Review and every production deploy (decision 10).
+Whether to add an autonomy policy later (starting with incident fixes that pass cross
+review) is decided on data, so each decision is recorded when it is made:
+
+- **Review** (the hub's review code, table `review_decisions` in the base schema,
+  `store.ReviewDecision`): the task, its issue and project, the decision (`approved` or
+  `changes_requested`), who decided, when the work became **available** (the session's
+  last turn end or completion, or an earlier decision on that task, whichever is later)
+  and when it was **decided**, and its **round** on the work: 1 for the first decision on
+  the issue (or on the task, for work without one; a follow-up session that carries
+  requested changes counts as the same work), 2 after one change request, and so on.
+- **Deploy approvals** (the deploy domain, table `deploy_decisions`, `deploy.Decision`):
+  the deploy, project, environment and its kind, the verdict (`approved` or `denied`), the
+  person, when the deploy was asked for (available) and when it was decided, written in
+  the transaction that approves or denies it. A deploy superseded before anyone decided is
+  not a decision.
+
+Both answer one summary (`internal/decision`, `decision.Summary`): decisions in the
+window, approved, rejected (changes requested / denied), **first looks** (round 1; every
+deploy approval) and how many of those approved (a Review **approved without
+changes**), and the **median time to decision**.
+
+| REST route (a person's) | |
+|---|---|
+| `GET /api/review-decisions?project=&days=` | Review decisions (30 days by default, 1–365) |
+| `GET /api/deploy-decisions?project=&days=` | deploy approvals |
+
+High first-look approval with short waits says the tap is a rubber stamp; long waits or
+frequent change requests say it is doing work.
+
 ## Machine roles
 
 A machine's policy (`protocol.MachinePolicy`, `internal/policy`) names its role, and the
@@ -870,16 +994,66 @@ merge on the default branch            (delivery event; a polled ref change late
   approving an override: no MCP tool does it, and MCP credentials cannot reach the REST
   endpoint. `manage_work action=promote|rollback` requests a deploy; it does not approve
   one.
+- **Autopilot takes the bug.** An incident files its issue ready for Autopilot. A
+  project whose Autopilot finished by itself (it ran out of work) plays again when an
+  incident files an issue or sends a done issue back to the queue, so the fix starts
+  without a person; a project a person paused stays paused, and one that never played
+  does not start (the issue waits, and the pulse tells the Orchestrator). That Autopilot
+  finished is known until the hub restarts.
 - **A person still approves Review.** No policy lets an issue deliver without a human
   Approve, incident fixes included. So the loop has two taps: Review, then the production
-  deploy. How long each tap took and whether changes were requested are recorded, so an
-  autonomy policy (starting with incident fixes that pass cross review) can be weighed on
-  data.
+  deploy. How long each tap took and whether changes were requested are recorded
+  ([Decision timing](#decision-timing)), so an autonomy policy (starting with incident
+  fixes that pass cross review) can be weighed on data.
 
 Factory features reach the Orchestrator as actions and `inspect` kinds on its existing MCP
 tools and as pulse triggers (a failed run on the default branch, an incident opened, a
 deploy rolled back, a deploy awaiting approval), never as new tools: the MCP schema
 budget holds.
+
+## Try the loop
+
+M1 by hand, on a workstation that runs the hub and agents plus one Linux VPS (systemd,
+any distribution with a user manager), with real agents:
+
+1. **The hub and the workstation.** `syre setup` on the workstation (the hub and its own
+   syred, with an agent signed in). The workstation runs agents, pipeline runs and the
+   staging environment: its role stays `dedicated`.
+2. **Join the VPS as a serving machine.** In the web app, Fleet → Add machine → Manual
+   gives a code; on the VPS, as the user the services will run as:
+   `syred join https://<hub address> <code>`. Then, from the workstation:
+   `syre policy <vps> --set role=serving` (it now refuses agent sessions and pipeline
+   runs, whatever an override says, and accepts deploys).
+3. **Lingering on the VPS.** Deployed services are that user's systemd units and must
+   outlive its sessions: `sudo loginctl enable-linger <user>` once (syred tries
+   `loginctl enable-linger` itself and says this when it is refused). Check with
+   `loginctl show-user <user> --property=Linger`.
+4. **A repo with the two files.** Add a project and its repo (Projects and repos), with a
+   remote both machines can reach, delivery `direct` or a PR mode. On the default branch,
+   commit `.syre/pipeline.toml` with a `release = true` step that builds a Linux binary
+   into a declared artifact, and `.syre/deploy.toml` naming that artifact, how to run it
+   (`{bin} …`) and an HTTP health check (examples: [The pipeline file](#the-pipeline-file),
+   [The deploy file](#the-deploy-file)). The workstation must be able to build for the
+   VPS (`requires = { os = "linux", arch = "amd64" }` places the run on a machine that is).
+5. **Environments.** Settings → Environments: `staging` (kind staging, target the
+   workstation) and `production` (kind production, target the VPS, approval on); a
+   secret set `api` in each if the deploy file names one.
+6. **Merge a change.** Create an issue for a small change (or let the Orchestrator plan
+   one) with Autopilot playing; when it reaches Review, Approve. The merge starts a
+   pipeline run; when it passes, a release is built and deployed to staging by itself.
+7. **Approve production.** The approval card appears in Decisions (desktop and phone):
+   Approve. The VPS fetches the binary, starts it as `syre-deploy-<project>.production.<service>`
+   and gates it on its health check. The Ship view shows each environment's release.
+8. **Break it.** Merge a change that passes its health gate but fails afterwards (its
+   health endpoint starts answering 500 after a minute, or it logs a line the deploy
+   file's `[[service.*.log]]` matches). Within the watch window (10 minutes) the
+   incident rolls staging (or production) back, files one bug issue, and Autopilot
+   takes it. Review the fix, Approve it, approve its production deploy; once its checks
+   stay green for 3 intervals the incident resolves and the issue gets a note (close it
+   yourself).
+
+`syred uninstall` on the VPS stops and removes the services it deployed (or
+`--keep-deploys` to leave them running, unmanaged).
 
 ## Phases
 
@@ -892,7 +1066,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | F1 Pipelines (built) | `internal/pipeline` (TOML schema, parser, `needs` ordering); the runner moves out of the chat gate into `internal/worker/pipeline`; the gate runs from the file; pipeline runs on a commit (`pipeline.run`, `pipeline.step`, `pipeline.result`, spooled), triggered by delivery; `inspect kind=pipeline`; run list in the web app ([Pipeline runs](#pipeline-runs)) | A merge starts a run on an eligible machine; a failing step shows a digest under 250 tokens |
 | F2 Blobs and artifacts (built) | `internal/blob` (disk store under `<home>/blobs/sha256/`); `PUT`/`GET /api/blobs/{digest}`; artifacts uploaded over the link after a passing run, recorded with its end; retention of artifacts, runs and blobs ([Blobs and artifacts](#blobs-and-artifacts)) | A release step's binary is in the blob store and downloadable by digest |
 | F3 Deploy (built: [Deploys](#deploys), [The applier](#the-applier)) | Environments, targets, secret sets, releases, deploys; `internal/deploy` and the syred applier (`internal/worker/deploy`: release directories, systemd user units, health gate, rollback); `deploy.*` messages; the production approval card | A merged change reaches staging by itself and production after one tap; a failed health gate rolls back |
-| F4 Checks and incidents (part a built: [Checks and incidents](#checks-and-incidents)) | `check.state`; incidents by fingerprint; rollback in the watch window; bug issues; the loop guard; pulse triggers; a minimal Ship view | A broken release on a VPS is rolled back, files one bug, is fixed by Autopilot, and the incident resolves after Review and one approval |
+| F4 Checks and incidents (built: [Checks and incidents](#checks-and-incidents), [The Ship view](#the-ship-view), [Decision timing](#decision-timing)) | `check.state`; incidents by fingerprint; rollback in the watch window; bug issues; the loop guard; pulse triggers; a minimal Ship view; decision timing; retention of releases, deploys and incidents; `syred uninstall` stops deployed services | A broken release on a VPS is rolled back, files one bug, is fixed by Autopilot, and the incident resolves after Review and one approval |
 | F5 Git host | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; backup and mirror | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
 | F6 Registry and containers | `/v2/` over the blob store; `[[image]]` steps; `compose` services pinned by digest; blob GC | A container service is built, stored, deployed and monitored with no external forge or registry |
 | F7 Runbooks and maintenance | `.syre/host.toml` (check, apply, check; privileged steps under a per-environment grant); runbooks proven on a disposable guest; threshold checks on a schedule | A fresh VPS is taken from bare to serving by a reviewed runbook |
