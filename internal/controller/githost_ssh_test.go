@@ -58,7 +58,8 @@ func (k sshKeyFile) line() string { return strings.TrimSpace(string(ssh.MarshalA
 // sshGit runs git with key as its only SSH identity, trusting only the host key known.
 func sshGit(t *testing.T, key sshKeyFile, known, dir string, args ...string) (string, bool) {
 	t.Helper()
-	sshCmd := fmt.Sprintf("ssh -F none -i '%s' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='%s'",
+	// The known hosts file is quoted inside the option: ssh splits its value on spaces.
+	sshCmd := fmt.Sprintf("ssh -F none -i '%s' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o 'UserKnownHostsFile=\"%s\"'",
 		filepath.ToSlash(key.file), filepath.ToSlash(known))
 	cmd := exec.Command("git", append([]string{"-c", "user.name=P", "-c", "user.email=p@example.com"}, args...)...)
 	cmd.Dir = dir
