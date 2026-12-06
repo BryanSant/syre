@@ -1,9 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { MachinePolicy, Worker } from '../../core/models/syre.models';
+import { MachinePolicy, WorkClass, Worker } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { CapacityBarComponent, formatGB } from '../../shared/capacity-bar.component';
 import { SHARE_PRESETS } from '../../shared/share-dial.component';
-import { DAYS, PolicyDraft, WORK_CLASSES, draftFromPolicy, policyFromDraft, timeZones } from './machine-policy';
+import { DAYS, PolicyDraft, WORK_CLASSES, draftFromPolicy, policyFromDraft, roleAllows, roleWork, timeZones } from './machine-policy';
 
 /**
  * A machine's policy (SYR-V4RER): every field of protocol.MachinePolicy but the role,
@@ -131,13 +131,18 @@ import { DAYS, PolicyDraft, WORK_CLASSES, draftFromPolicy, policyFromDraft, time
       </div>
       <p class="m-0 text-[var(--sy-text-muted)]">RAM kept free comes on top of the guardrails' survival reserve, never instead of it.</p>
 
-      <fieldset class="flex flex-wrap items-center gap-3 m-0 p-0 border-0">
+      <fieldset class="flex flex-wrap items-center gap-3 m-0 p-0 border-0" data-testid="policy-work">
         <legend class="text-[var(--sy-text-muted)] mb-1">Runs</legend>
         @for (c of workClasses; track c.id) {
-          <label class="inline-flex items-center gap-1.5 text-[var(--sy-text)]">
-            <input type="checkbox" [attr.data-testid]="'policy-work-' + c.id" [checked]="workOn(c.id)" (change)="toggleWork(c.id, $any($event.target).checked)" />
+          <label class="inline-flex items-center gap-1.5" [class.text-[var(--sy-text)]]="canRun(c.id)" [class.text-[var(--sy-text-muted)]]="!canRun(c.id)">
+            <input type="checkbox" [attr.data-testid]="'policy-work-' + c.id" [checked]="workOn(c.id)" [disabled]="!canRun(c.id)" (change)="toggleWork(c.id, $any($event.target).checked)" />
             {{ c.label }}
           </label>
+        }
+        @if (role() === 'serving') {
+          <span class="basis-full fs-10.5 text-[var(--sy-text-muted)]" data-testid="policy-work-note">A serving machine takes deploys only.</span>
+        } @else if (role() === 'control_only') {
+          <span class="basis-full fs-10.5 text-[var(--sy-text-muted)]" data-testid="policy-work-note">A control-only machine runs no work.</span>
         }
       </fieldset>
 
@@ -197,6 +202,8 @@ export class MachinePolicyEditorComponent {
   readonly formatGB = formatGB;
   readonly Math = Math;
   readonly d = signal<PolicyDraft>(draftFromPolicy(null));
+  /** The role (edited on machine detail's own row): it sets the default work. */
+  readonly role = computed(() => this.worker().policy?.role || 'dedicated');
   readonly previewTotalMB = computed(() => this.worker().metrics?.mem_total_mb ?? this.worker().facts?.ram_total_mb ?? 0);
   readonly previewReservedMB = computed(() => {
     const total = this.previewTotalMB();
@@ -220,6 +227,15 @@ export class MachinePolicyEditorComponent {
         this.error.set('');
       });
     });
+    // A role change resets the allowed work (machine detail drops it): show the new
+    // role's defaults rather than the old role's list.
+    effect(() => {
+      this.role();
+      untracked(() => {
+        const work = this.worker().policy?.allowed_work ?? [];
+        this.d.update((d) => ({ ...d, allowedWork: [...work] }));
+      });
+    });
   }
 
   set<K extends keyof PolicyDraft>(key: K, value: PolicyDraft[K]): void {
@@ -227,17 +243,24 @@ export class MachinePolicyEditorComponent {
     this.saved.set(false);
   }
 
-  /** No class picked means all of them. */
-  workOn(id: string): boolean {
-    const w = this.d().allowedWork;
-    return w.length === 0 || w.includes(id);
+  /** Whether the role lets the machine run id at all. */
+  canRun(id: WorkClass): boolean {
+    return roleAllows(this.role(), id);
   }
 
-  toggleWork(id: string, on: boolean): void {
-    const all = WORK_CLASSES.map((c) => c.id as string);
-    const cur = this.d().allowedWork.length ? this.d().allowedWork : all;
-    const next = on ? [...new Set([...cur, id])] : cur.filter((x) => x !== id);
-    this.set('allowedWork', next.length === all.length ? [] : next);
+  /** No class picked means the role's defaults. */
+  workOn(id: WorkClass): boolean {
+    if (!this.canRun(id)) return false;
+    const w = this.d().allowedWork;
+    return (w.length ? w : roleWork(this.role())).includes(id);
+  }
+
+  toggleWork(id: WorkClass, on: boolean): void {
+    const defaults = roleWork(this.role());
+    const cur = this.d().allowedWork.length ? this.d().allowedWork : defaults;
+    const next = WORK_CLASSES.map((c) => c.id).filter((x) => (x === id ? on : cur.includes(x)) && this.canRun(x));
+    const same = next.length === defaults.length && next.every((x) => defaults.includes(x));
+    this.set('allowedWork', same ? [] : next);
   }
 
   addWindow(): void {

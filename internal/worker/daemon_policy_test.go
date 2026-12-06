@@ -35,6 +35,16 @@ func TestDaemonRefusesWorkThatBreaksThePolicy(t *testing.T) {
 	})
 	assertRefused(t, c, "t-pol2", "control-only")
 
+	// A serving machine takes deploys only: the daemon refuses an agent task too.
+	c.send(t, protocol.MsgWorkerDirectives, "", protocol.WorkerDirectivesPayload{
+		Directives: []protocol.WorkerDirective{},
+		Policy:     &protocol.MachinePolicy{Role: protocol.MachineRoleServing},
+	})
+	c.send(t, protocol.MsgTaskStart, "", protocol.TaskStartPayload{
+		TaskID: "t-pol-srv", Agent: "mock", Workdir: t.TempDir(), Prompt: "EXIT=0", Mode: protocol.TaskModeOneshot,
+	})
+	assertRefused(t, c, "t-pol-srv", "this machine is serving")
+
 	// Cleared: work runs again.
 	sendDirectives(t, c)
 	c.send(t, protocol.MsgTaskStart, "", protocol.TaskStartPayload{

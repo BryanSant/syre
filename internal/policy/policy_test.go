@@ -25,6 +25,11 @@ func TestCheckRules(t *testing.T) {
 		{"interactive runs work", protocol.MachinePolicy{Role: protocol.MachineRoleInteractive}, nil, ""},
 		{"work class refused", protocol.MachinePolicy{AllowedWork: []string{protocol.WorkChat}}, nil, RuleAllowedWork},
 		{"work class allowed", protocol.MachinePolicy{AllowedWork: []string{protocol.WorkChat, protocol.WorkTask}}, nil, ""},
+		{"serving runs no tasks", protocol.MachinePolicy{Role: protocol.MachineRoleServing}, nil, RuleRole},
+		{"serving takes deploys", protocol.MachinePolicy{Role: protocol.MachineRoleServing}, func(s *State) { s.Work = protocol.WorkDeploy }, ""},
+		{"interactive refuses deploys", protocol.MachinePolicy{Role: protocol.MachineRoleInteractive}, func(s *State) { s.Work = protocol.WorkDeploy }, RuleAllowedWork},
+		{"interactive deploys when allowed", protocol.MachinePolicy{Role: protocol.MachineRoleInteractive, AllowedWork: []string{protocol.WorkDeploy}}, func(s *State) { s.Work = protocol.WorkDeploy }, ""},
+		{"dedicated runs pipelines", protocol.MachinePolicy{Role: protocol.MachineRoleDedicated}, func(s *State) { s.Work = protocol.WorkPipeline }, ""},
 		{"sessions under cap", protocol.MachinePolicy{MaxSessions: 2}, func(s *State) { s.Hosted = 1 }, ""},
 		{"sessions at cap", protocol.MachinePolicy{MaxSessions: 2}, func(s *State) { s.Hosted = 2 }, RuleMaxSessions},
 		{"load average over", protocol.MachinePolicy{MaxLoadAvg: 4}, func(s *State) { s.LoadAvg = 4.5 }, RuleMaxLoadAvg},
@@ -91,6 +96,8 @@ func TestValidate(t *testing.T) {
 		{Role: "server"},
 		{MaxSessions: -1},
 		{AllowedWork: []string{"build"}},
+		{Role: protocol.MachineRoleServing, AllowedWork: []string{protocol.WorkDeploy, protocol.WorkChat}},
+		{Role: protocol.MachineRoleServing, AllowedWork: []string{protocol.WorkPipeline}},
 		{QuietHours: []protocol.QuietWindow{{Start: "22:00", End: "07:00"}}}, // no zone
 		{TimeZone: "Mars/Olympus", QuietHours: []protocol.QuietWindow{{Start: "22:00", End: "07:00"}}},
 		{TimeZone: "UTC", QuietHours: []protocol.QuietWindow{{Start: "25:00", End: "07:00"}}},
@@ -118,6 +125,15 @@ func TestValidate(t *testing.T) {
 		WorkspaceRoots: []string{"~/Projects", `D:\code`, "/srv/work"}}
 	if err := Validate(&good); err != nil {
 		t.Fatal(err)
+	}
+	for _, ok := range []protocol.MachinePolicy{
+		{Role: protocol.MachineRoleServing},
+		{Role: protocol.MachineRoleServing, AllowedWork: []string{protocol.WorkDeploy}},
+		{Role: protocol.MachineRoleInteractive, AllowedWork: []string{protocol.WorkChat, protocol.WorkPipeline, protocol.WorkDeploy}},
+	} {
+		if err := Validate(&ok); err != nil {
+			t.Errorf("refused %+v: %v", ok, err)
+		}
 	}
 	if ExtraReserveMB(&protocol.MachinePolicy{MinFreeRAMMB: 512, ReserveRAMMB: 4096}) != 4608 || ExtraReserveMB(nil) != 0 {
 		t.Fatal("extra reserve")
@@ -168,5 +184,66 @@ func TestInteractiveMachineHoldsAutomaticWorkWhileInUse(t *testing.T) {
 	}
 	if v := Check(&protocol.MachinePolicy{Role: protocol.MachineRoleDedicated}, State{Automatic: true, UserIdleS: 5, LoadAvg: -1, AvailRAMMB: -1}); v != nil {
 		t.Fatalf("dedicated: %+v", v)
+	}
+}
+
+// Each role's default work (docs/design/factory.md, "Machine roles"): who runs agent
+// work, pipeline runs and deploys when the policy lists no work classes.
+func TestRoleWorkDefaults(t *testing.T) {
+	agent := []string{protocol.WorkChat, protocol.WorkTask, protocol.WorkIssue}
+	cases := []struct {
+		role                     string
+		agent, pipeline, deploys bool
+	}{
+		{"", true, true, true},
+		{protocol.MachineRoleDedicated, true, true, true},
+		{protocol.MachineRoleInteractive, true, true, false},
+		{protocol.MachineRoleServing, false, false, true},
+		{protocol.MachineRoleControlOnly, false, false, false},
+	}
+	for _, c := range cases {
+		p := &protocol.MachinePolicy{Role: c.role}
+		runs := func(work string) bool {
+			st := base()
+			st.Work = work
+			return Check(p, st) == nil
+		}
+		for _, w := range agent {
+			if runs(w) != c.agent {
+				t.Errorf("role %q, %s work: runs=%v, want %v", c.role, w, !c.agent, c.agent)
+			}
+		}
+		if runs(protocol.WorkPipeline) != c.pipeline {
+			t.Errorf("role %q, pipeline: want %v", c.role, c.pipeline)
+		}
+		if runs(protocol.WorkDeploy) != c.deploys {
+			t.Errorf("role %q, deploy: want %v", c.role, c.deploys)
+		}
+	}
+	if got := AllowedWork(nil); len(got) != len(protocol.WorkClasses) {
+		t.Fatalf("no policy: %v", got)
+	}
+	// An explicit list replaces the role's defaults.
+	if got := AllowedWork(&protocol.MachinePolicy{Role: protocol.MachineRoleInteractive, AllowedWork: []string{protocol.WorkDeploy}}); len(got) != 1 || got[0] != protocol.WorkDeploy {
+		t.Fatalf("explicit list: %v", got)
+	}
+}
+
+// No override lets agent or pipeline work onto a serving machine; a lifted role on a
+// control-only machine runs it as dedicated for the override's duration.
+func TestServingRoleIsNotLifted(t *testing.T) {
+	st := base()
+	st.Lifted = map[string]bool{RuleRole: true, RuleAllowedWork: true}
+	serving := &protocol.MachinePolicy{Role: protocol.MachineRoleServing}
+	for _, w := range []string{protocol.WorkChat, protocol.WorkTask, protocol.WorkIssue, protocol.WorkPipeline, ""} {
+		st.Work = w
+		if v := Check(serving, st); v == nil || v.Rule != RuleRole || !strings.Contains(v.Message, "serving") {
+			t.Errorf("%q work on a serving machine with every rule lifted: %+v", w, v)
+		}
+	}
+	st.Work = protocol.WorkTask
+	st.Lifted = map[string]bool{RuleRole: true}
+	if v := Check(&protocol.MachinePolicy{Role: protocol.MachineRoleControlOnly}, st); v != nil {
+		t.Fatalf("control-only with its role lifted: %+v", v)
 	}
 }

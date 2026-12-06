@@ -197,7 +197,9 @@ fleet views show this count as a machine's active sessions.
 
 1. Holds (automatic work only): machine, resource (the work's text names it), task and chat holds.
 2. The machine policy: role, in use (automatic work only), allowed work, quiet hours,
-   optional `max_sessions`, load average, CPU and RAM reserves.
+   optional `max_sessions`, load average, CPU and RAM reserves. The role sets the default
+   work classes (a `serving` machine takes deploys only, and no override lifts that;
+   [factory.md](factory.md), "Machine roles").
 3. Optional explicit concurrency cap (when set by `machine.throttle` or `policy.max_sessions`):
    `at concurrency cap (n/limit)`.
 4. Admission (automatic work only, SYR-YQW8V): Syre Share 0% pauses the machine; shed

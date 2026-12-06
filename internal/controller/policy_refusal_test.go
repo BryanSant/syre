@@ -22,6 +22,7 @@ func TestPolicyRefusalOnTheMachineView(t *testing.T) {
 		{"no policy", nil, "", ""},
 		{"takes work", &protocol.MachinePolicy{MaxSessions: 4}, "", ""},
 		{"control only", &protocol.MachinePolicy{Role: protocol.MachineRoleControlOnly}, "role", "control-only"},
+		{"serving", &protocol.MachinePolicy{Role: protocol.MachineRoleServing}, "role", "serving: it takes deploys and runs their checks, never agent or pipeline work"},
 		{"quiet hours", &protocol.MachinePolicy{QuietHours: []protocol.QuietWindow{{Start: "11:00", End: "13:00"}}, TimeZone: "UTC"}, "quiet_hours", "quiet hours (11:00 to 13:00 UTC)"},
 		{"ram floor", &protocol.MachinePolicy{MinFreeRAMMB: 2048}, "min_free_ram", "2384 MB available, below the 3072 MB kept free"},
 		{"sessions", &protocol.MachinePolicy{MaxSessions: 2}, "max_sessions", "at most 2 sessions"},

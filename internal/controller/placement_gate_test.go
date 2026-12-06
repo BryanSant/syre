@@ -121,6 +121,83 @@ var gateScenarios = []gateScenario{
 		}},
 	{name: "shed cooldown", whyWaits: "cooling down after memory-pressure shed",
 		setup: func(t *testing.T, th *testHub, _ *fakeWorker) { th.h.shedCooldown.start("w1", time.Now()) }},
+	{name: "serving machine runs no agent work", whyWaits: "this machine is serving",
+		setup: func(t *testing.T, th *testHub, _ *fakeWorker) { setRole(t, th, "w1", protocol.MachineRoleServing) }},
+	{name: "no override lifts the serving role", whyWaits: "this machine is serving",
+		setup: func(t *testing.T, th *testHub, _ *fakeWorker) {
+			setRole(t, th, "w1", protocol.MachineRoleServing)
+			approvePolicyOverride(t, th, "w1", "role", "allowed_work")
+		}},
+}
+
+// setRole stores a policy naming only role on workerID.
+func setRole(t *testing.T, th *testHub, workerID, role string) {
+	t.Helper()
+	if err := th.st.SetWorkerPolicy(context.Background(), workerID, `{"role":"`+role+`"}`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The gate places each work class only where the machine's role (or its explicit
+// allowed_work) lets it run: agent work never on a serving machine, pipeline runs only
+// where pipeline is allowed, deploys only where deploy is (docs/design/factory.md,
+// "Machine roles"). Pipeline and deploy work have no placement path yet; the gate rules
+// are what those paths will ask.
+func TestPlacementGateWorkClassesByRole(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	machines := []struct{ id, role, allowed string }{
+		{"w-ded", protocol.MachineRoleDedicated, ""},
+		{"w-int", protocol.MachineRoleInteractive, ""},
+		{"w-int-deploy", protocol.MachineRoleInteractive, `"chat","task","issue","pipeline","deploy"`},
+		{"w-srv", protocol.MachineRoleServing, ""},
+		{"w-ctl", protocol.MachineRoleControlOnly, ""},
+		{"w-none", "", ""}, // no policy: a dedicated machine
+	}
+	for _, m := range machines {
+		th.connectWorker(t, testWorkerInfo(m.id, m.id), nil, m.id)
+		switch {
+		case m.allowed != "":
+			if err := th.st.SetWorkerPolicy(context.Background(), m.id, `{"role":"`+m.role+`","allowed_work":[`+m.allowed+`]}`); err != nil {
+				t.Fatal(err)
+			}
+		case m.role != "":
+			setRole(t, th, m.id, m.role)
+		}
+	}
+	// Who may run what: agent work (chat, task, issue), pipeline runs, deploys.
+	want := map[string][3]bool{
+		"w-ded":        {true, true, true},
+		"w-int":        {true, true, false},
+		"w-int-deploy": {true, true, true},
+		"w-srv":        {false, false, true},
+		"w-ctl":        {false, false, false},
+		"w-none":       {true, true, true},
+	}
+	ctx := withDryRun(context.Background())
+	fleet, err := th.h.placementFleet(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range machines {
+		w, ok := fleet.worker(m.id)
+		if !ok {
+			t.Fatalf("%s is not in the placement fleet: %+v", m.id, fleet.dropped)
+		}
+		for i, works := range [][]string{
+			{protocol.WorkChat, protocol.WorkTask, protocol.WorkIssue},
+			{protocol.WorkPipeline},
+			{protocol.WorkDeploy},
+		} {
+			for _, work := range works {
+				// A person's ask: admission and the in-use hold are for automatic work.
+				v := th.h.gate(ctx, &fleet, w, placementAsk{work: work, subject: work})
+				if runs := v.reason == ""; runs != want[m.id][i] {
+					t.Errorf("%s (%s) %s work: runs=%v (%q), want %v", m.id, cmpOr(m.role, "no policy"), work, runs, v.reason, want[m.id][i])
+				}
+			}
+		}
+	}
 }
 
 // approvePolicyOverride approves a policy override lifting rules on workerID.

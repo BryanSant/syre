@@ -180,14 +180,29 @@ func check(p *protocol.MachinePolicy, st State, v func(rule, format string, args
 			return vi
 		}
 	}
+	// A serving machine runs deployed services next to nothing else: no override lifts
+	// this, so an agent can never share a production host (docs/design/factory.md).
+	if p.Role == protocol.MachineRoleServing && st.Work != protocol.WorkDeploy {
+		what := "agent or pipeline"
+		if st.Work != "" {
+			what = st.Work
+		}
+		return &Violation{Rule: RuleRole, Message: "machine policy: this machine is serving: it takes deploys and runs their checks, never " + what + " work"}
+	}
 	if p.Role == protocol.MachineRoleInteractive && st.Automatic && st.UserIdleS >= 0 && st.UserIdleS < InteractiveAwayS {
 		if vi := v(RuleUserActive, "someone is using this machine (last input %ds ago): automatic work waits until they have been away %d minutes",
 			st.UserIdleS, InteractiveAwayS/60); vi != nil {
 			return vi
 		}
 	}
-	if len(p.AllowedWork) > 0 && st.Work != "" && !slices.Contains(p.AllowedWork, st.Work) {
-		if vi := v(RuleAllowedWork, "this machine runs only %s work, not %s", strings.Join(p.AllowedWork, ", "), st.Work); vi != nil {
+	allowed := AllowedWork(p)
+	if p.Role == protocol.MachineRoleControlOnly && len(p.AllowedWork) == 0 {
+		// Reached only when an override lifted the role rule: the machine runs as
+		// dedicated for the override's duration.
+		allowed = DefaultAllowedWork(protocol.MachineRoleDedicated)
+	}
+	if st.Work != "" && !slices.Contains(allowed, st.Work) {
+		if vi := v(RuleAllowedWork, "this machine runs only %s work, not %s", strings.Join(allowed, ", "), st.Work); vi != nil {
 			return vi
 		}
 	}
@@ -222,6 +237,39 @@ func check(p *protocol.MachinePolicy, st State, v func(rule, format string, args
 		}
 	}
 	return nil
+}
+
+// DefaultAllowedWork is the work a machine in role runs when its policy lists none:
+//
+//   - dedicated (or no role): everything, including pipeline runs and deploys (a staging
+//     environment may target a dedicated machine);
+//   - interactive: agent work and pipeline runs, but no deploys unless the user lists
+//     deploy in allowed_work;
+//   - serving: deploys only (the role rule refuses anything else whatever the list says);
+//   - control_only: nothing.
+func DefaultAllowedWork(role string) []string {
+	switch role {
+	case protocol.MachineRoleControlOnly:
+		return nil
+	case protocol.MachineRoleServing:
+		return []string{protocol.WorkDeploy}
+	case protocol.MachineRoleInteractive:
+		return []string{protocol.WorkChat, protocol.WorkTask, protocol.WorkIssue, protocol.WorkPipeline}
+	default:
+		return slices.Clone(protocol.WorkClasses)
+	}
+}
+
+// AllowedWork is the work classes p lets the machine run: its explicit allowed_work,
+// else its role's defaults.
+func AllowedWork(p *protocol.MachinePolicy) []string {
+	if p == nil {
+		return DefaultAllowedWork("")
+	}
+	if len(p.AllowedWork) > 0 {
+		return p.AllowedWork
+	}
+	return DefaultAllowedWork(p.Role)
 }
 
 // ExtraReserveMB is the memory the policy keeps free on top of the survival reserve:
@@ -287,9 +335,9 @@ func Validate(p *protocol.MachinePolicy) error {
 		return nil
 	}
 	switch p.Role {
-	case "", protocol.MachineRoleDedicated, protocol.MachineRoleInteractive, protocol.MachineRoleControlOnly:
+	case "", protocol.MachineRoleDedicated, protocol.MachineRoleInteractive, protocol.MachineRoleServing, protocol.MachineRoleControlOnly:
 	default:
-		return fmt.Errorf("role %q: use dedicated, interactive or control_only", p.Role)
+		return fmt.Errorf("role %q: use dedicated, interactive, serving or control_only", p.Role)
 	}
 	if p.MaxSessions < 0 || p.MaxLoadAvg < 0 || p.ReserveCPU < 0 || p.MinFreeRAMMB < 0 || p.ReserveRAMMB < 0 {
 		return fmt.Errorf("limits cannot be negative")
@@ -304,8 +352,11 @@ func Validate(p *protocol.MachinePolicy) error {
 		return fmt.Errorf("away_after_s cannot be negative")
 	}
 	for _, w := range p.AllowedWork {
-		if w != protocol.WorkChat && w != protocol.WorkTask && w != protocol.WorkIssue {
-			return fmt.Errorf("work class %q: use chat, task or issue", w)
+		if !slices.Contains(protocol.WorkClasses, w) {
+			return fmt.Errorf("work class %q: use %s", w, strings.Join(protocol.WorkClasses, ", "))
+		}
+		if p.Role == protocol.MachineRoleServing && w != protocol.WorkDeploy {
+			return fmt.Errorf("work class %q: a serving machine takes deploys only", w)
 		}
 	}
 	if len(p.QuietHours) > 0 {

@@ -802,7 +802,10 @@ export class MachineDetailModalComponent {
     }
   }
 
-  /** Sets the machine's role, keeping the rest of its policy. */
+  /**
+   * Sets the machine's role, keeping the rest of its policy but its allowed work: that
+   * was chosen against the old role's defaults, so the new role's defaults apply.
+   */
   async setRole(role: MachineRole): Promise<void> {
     if (role === this.role()) return;
     this.roleBusy.set(true);
@@ -811,6 +814,7 @@ export class MachineDetailModalComponent {
       const { policy } = await this.api.getWorkerPolicy(this.worker().id);
       const next: MachinePolicy = { ...policy, role: role === 'dedicated' ? undefined : role };
       if (!next.role) delete next.role;
+      delete next.allowed_work;
       await this.api.setWorkerPolicy(this.worker().id, next);
     } catch (e) {
       this.roleError.set(e instanceof Error ? e.message : String(e));

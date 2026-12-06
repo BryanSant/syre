@@ -672,11 +672,16 @@ export function queueReasons(tasks: readonly Task[], workers: readonly Worker[],
 
 /** Machine roles as the UI offers them (SYR-FSQP8). */
 export const MACHINE_ROLES: readonly { id: MachineRole; label: string; hint: string }[] = [
-  { id: 'dedicated', label: 'Dedicated', hint: 'Runs any work.' },
+  { id: 'dedicated', label: 'Dedicated', hint: 'Runs any work: agents, pipeline runs and deploys.' },
   {
     id: 'interactive',
     label: 'Interactive',
-    hint: 'Someone works here: automatic work waits while they use it, and starts once they have been away 5 minutes.',
+    hint: 'Someone works here: automatic work waits while they use it, and starts once they have been away 5 minutes. No deploys unless you allow them.',
+  },
+  {
+    id: 'serving',
+    label: 'Serving',
+    hint: 'Runs deployed services: takes deploys and runs their checks, never agent sessions or pipeline runs.',
   },
   { id: 'control_only', label: 'Control only', hint: 'Runs no work: a hub, a phone or a laptop on the go.' },
 ];
@@ -684,7 +689,7 @@ export const MACHINE_ROLES: readonly { id: MachineRole; label: string; hint: str
 /** The machine's role ('dedicated' when its policy names none). */
 export function machineRole(w: Pick<Worker, 'policy'>): MachineRole {
   const r = w.policy?.role;
-  return r === 'interactive' || r === 'control_only' ? r : 'dedicated';
+  return r === 'interactive' || r === 'serving' || r === 'control_only' ? r : 'dedicated';
 }
 
 /** The fleet row badge for a non-default role, or null. */
@@ -692,6 +697,8 @@ export function roleBadge(w: Pick<Worker, 'policy'>): string | null {
   switch (machineRole(w)) {
     case 'interactive':
       return 'INTERACTIVE';
+    case 'serving':
+      return 'SERVING';
     case 'control_only':
       return 'CONTROL ONLY';
     default:

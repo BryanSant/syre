@@ -945,19 +945,26 @@ type PolicyLift struct {
 	Until       time.Time `json:"until"`
 }
 
-// Machine roles (MachinePolicy.Role).
+// Machine roles (MachinePolicy.Role). Each role has default work classes
+// (policy.DefaultAllowedWork) that an explicit AllowedWork replaces.
 const (
 	MachineRoleDedicated   = "dedicated"    // runs any work (the default)
-	MachineRoleInteractive = "interactive"  // someone works here: the user-active signal will gate heavy work (SYR-PSDFB)
+	MachineRoleInteractive = "interactive"  // someone works here: automatic work waits while they use it; no deploys unless allowed
+	MachineRoleServing     = "serving"      // runs deployed services: takes deploys and runs their checks, never agent sessions or pipeline runs
 	MachineRoleControlOnly = "control_only" // runs no work: hub, phone, laptop on the go
 )
 
 // Work classes (MachinePolicy.AllowedWork).
 const (
-	WorkChat  = "chat"  // an agent chat
-	WorkTask  = "task"  // a dispatched task or terminal
-	WorkIssue = "issue" // an issue run (task or chat working an issue)
+	WorkChat     = "chat"     // an agent chat
+	WorkTask     = "task"     // a dispatched task or terminal
+	WorkIssue    = "issue"    // an issue run (task or chat working an issue)
+	WorkPipeline = "pipeline" // a pipeline run: build and test steps at a commit (docs/design/factory.md)
+	WorkDeploy   = "deploy"   // applying a release to the machine (docs/design/factory.md)
 )
+
+// WorkClasses is every work class, in the order the UI lists them.
+var WorkClasses = []string{WorkChat, WorkTask, WorkIssue, WorkPipeline, WorkDeploy}
 
 // MachinePolicy is a machine's standing rules for new work, set by the user in the UI
 // or CLI (audited) and enforced twice: the hub admits no work that breaks it, and the
@@ -983,7 +990,8 @@ type MachinePolicy struct {
 	// name, required with quiet hours).
 	QuietHours []QuietWindow `json:"quiet_hours,omitempty"`
 	TimeZone   string        `json:"time_zone,omitempty"`
-	// AllowedWork limits the work classes the machine runs (empty: all).
+	// AllowedWork limits the work classes the machine runs (empty: the role's defaults,
+	// policy.DefaultAllowedWork).
 	AllowedWork []string `json:"allowed_work,omitempty"`
 	// SharePct is the Syre Share availability dial (0..100; nil = 100% Dedicated).
 	// Compiles deterministically into RAM/CPU reserves (SYR-6KKCC); 0 pauses the machine.

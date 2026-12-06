@@ -24,13 +24,13 @@ func newPolicyCmd() *cobra.Command {
 			"The hub admits no work that breaks it, and the machine refuses such work too.\n" +
 			"Every change is audited. Agents read the policy but cannot change it.\n\n" +
 			"Keys:\n" +
-			"  role             dedicated | interactive | control_only\n" +
+			"  role             dedicated | interactive | serving | control_only\n" +
 			"  max_sessions     managed sessions at once (0: no cap)\n" +
 			"  max_loadavg      refuse new work above this 1-minute load average\n" +
 			"  reserve_cpu      cores kept for the user\n" +
 			"  min_free_ram_mb  memory kept free, on top of the guardrails' survival reserve\n" +
 			"  reserve_ram_mb   memory reserved for the user, on top of that too\n" +
-			"  allowed_work     comma list of chat, task, issue (empty: all)\n" +
+			"  allowed_work     comma list of chat, task, issue, pipeline, deploy (empty: the role's defaults)\n" +
 			"  quiet_hours      ;-separated windows HH:MM-HH:MM[@mon,tue,...] (empty: none)\n" +
 			"  time_zone        IANA zone for quiet hours, e.g. America/Denver",
 		Example: "  syre policy bocabox\n" +

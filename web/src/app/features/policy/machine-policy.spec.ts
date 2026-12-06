@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { draftFromPolicy, policyChangeLines, policyFromDraft, validateWorkspaceRoot } from './machine-policy';
+import { MachinePolicy } from '../../core/models/syre.models';
+import { allowedWork, draftFromPolicy, policyChangeLines, policyFromDraft, roleAllows, roleWork, validateWorkspaceRoot } from './machine-policy';
 
 describe('machine policy editor', () => {
   it('round-trips a policy and keeps the role', () => {
-    const p = {
-      role: 'interactive' as const,
+    const p: MachinePolicy = {
+      role: 'interactive',
       max_sessions: 2,
       min_free_ram_mb: 2048,
       quiet_hours: [{ start: '22:00', end: '07:00', days: ['mon', 'tue'] }],
@@ -15,10 +16,10 @@ describe('machine policy editor', () => {
     expect(back.policy).toEqual(p);
   });
 
-  it('clears empty and zero limits, all days, and every work class', () => {
+  it('clears empty and zero limits, all days, and work equal to the role defaults', () => {
     const d = draftFromPolicy({ max_sessions: 2, allowed_work: ['chat'] });
     d.maxSessions = '0';
-    d.allowedWork = ['chat', 'task', 'issue'];
+    d.allowedWork = ['chat', 'task', 'issue', 'pipeline', 'deploy'];
     d.quietHours = [
       { start: '22:00', end: '06:00', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] },
     ];
@@ -27,6 +28,34 @@ describe('machine policy editor', () => {
       quiet_hours: [{ start: '22:00', end: '06:00' }],
       time_zone: 'UTC',
     });
+  });
+
+  it('defaults each role to the work it runs (internal/policy.DefaultAllowedWork)', () => {
+    expect(roleWork(undefined)).toEqual(['chat', 'task', 'issue', 'pipeline', 'deploy']);
+    expect(roleWork('dedicated')).toEqual(['chat', 'task', 'issue', 'pipeline', 'deploy']);
+    expect(roleWork('interactive')).toEqual(['chat', 'task', 'issue', 'pipeline']);
+    expect(roleWork('serving')).toEqual(['deploy']);
+    expect(roleWork('control_only')).toEqual([]);
+    expect(allowedWork({ role: 'interactive', allowed_work: ['chat', 'deploy'] })).toEqual(['chat', 'deploy']);
+    expect(allowedWork(null)).toEqual(roleWork('dedicated'));
+    expect(roleAllows('serving', 'issue')).toBe(false);
+    expect(roleAllows('serving', 'deploy')).toBe(true);
+    expect(roleAllows('interactive', 'deploy')).toBe(true);
+    expect(roleAllows('control_only', 'chat')).toBe(false);
+  });
+
+  it('saves allowed work against the role: deploys on an interactive machine, nothing else on a serving one', () => {
+    const interactive: MachinePolicy = { role: 'interactive' };
+    const d = draftFromPolicy(interactive);
+    d.allowedWork = ['chat', 'task', 'issue', 'pipeline'];
+    expect(policyFromDraft(d, interactive).policy).toEqual({ role: 'interactive' });
+    d.allowedWork = ['chat', 'task', 'issue', 'pipeline', 'deploy'];
+    expect(policyFromDraft(d, interactive).policy?.allowed_work).toEqual(['chat', 'task', 'issue', 'pipeline', 'deploy']);
+
+    const serving: MachinePolicy = { role: 'serving' };
+    const s = draftFromPolicy(serving);
+    s.allowedWork = ['chat', 'deploy'];
+    expect(policyFromDraft(s, serving).policy).toEqual({ role: 'serving' });
   });
 
   it('refuses bad numbers and times before asking the hub', () => {

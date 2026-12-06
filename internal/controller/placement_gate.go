@@ -43,8 +43,11 @@ type placementAsk struct {
 	// queued) is held only by the machine's policy and any concurrency cap the user set
 	// (max_sessions, a throttle), the limits that apply to every piece of work.
 	automatic bool
-	// work is the work class the machine policy's allowed_work checks (protocol.Work*);
-	// subject names it in the policy block counters.
+	// work is the work class the machine policy checks (protocol.Work*): its role and
+	// allowed_work, whose defaults come from the role (policy.DefaultAllowedWork). Agent
+	// work (chat, task, issue) never goes to a serving machine, pipeline runs only where
+	// pipeline is allowed, deploys only where deploy is. subject names it in the policy
+	// block counters.
 	work, subject string
 	// hold is what the holds are checked against (the task, its chat, its text); the
 	// gate fills in the machine.
@@ -229,8 +232,9 @@ func (h *Hub) gate(ctx context.Context, f *placementFleet, w store.Worker, ask p
 		}
 		v.holdLift = lift
 	}
-	// 2. The machine policy: role, in-use (automatic work), allowed work, quiet hours,
-	// max sessions, load, CPU and RAM reserves.
+	// 2. The machine policy: role (a serving machine takes deploys only, and no override
+	// changes that), in-use (automatic work), allowed work (the role's defaults unless
+	// the policy lists its own), quiet hours, max sessions, load, CPU and RAM reserves.
 	vi, lift := h.policyViolation(ctx, w, ask.work, occupied, ask.subject, ask.automatic)
 	if vi != nil {
 		v.policy, v.reason, v.wait = vi, vi.Message, true

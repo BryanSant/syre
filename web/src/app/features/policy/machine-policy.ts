@@ -1,12 +1,47 @@
-import { MachinePolicy } from '../../core/models/syre.models';
+import { MachinePolicy, MachineRole, WorkClass } from '../../core/models/syre.models';
 
 /** Machine policy in the PWA (SYR-V4RER): pure helpers for the editor and the audit log. */
 
-export const WORK_CLASSES = [
+export const WORK_CLASSES: readonly { id: WorkClass; label: string }[] = [
   { id: 'chat', label: 'Agent chats' },
   { id: 'task', label: 'Tasks and terminals' },
   { id: 'issue', label: 'Issue runs' },
-] as const;
+  { id: 'pipeline', label: 'Pipeline runs' },
+  { id: 'deploy', label: 'Deploys' },
+];
+
+/**
+ * The work a machine in role runs when its policy lists none (mirrors
+ * internal/policy.DefaultAllowedWork): dedicated everything, interactive everything but
+ * deploys, serving deploys only, control_only nothing.
+ */
+export function roleWork(role: MachineRole | '' | undefined): WorkClass[] {
+  switch (role) {
+    case 'control_only':
+      return [];
+    case 'serving':
+      return ['deploy'];
+    case 'interactive':
+      return ['chat', 'task', 'issue', 'pipeline'];
+    default:
+      return WORK_CLASSES.map((c) => c.id);
+  }
+}
+
+/**
+ * The work classes role may be allowed at all: a serving machine never runs agent or
+ * pipeline work, and control_only runs nothing whatever its list says.
+ */
+export function roleAllows(role: MachineRole | '' | undefined, work: WorkClass): boolean {
+  if (role === 'control_only') return false;
+  if (role === 'serving') return work === 'deploy';
+  return true;
+}
+
+/** The work classes p lets its machine run: its own list, else its role's defaults. */
+export function allowedWork(p: MachinePolicy | undefined | null): WorkClass[] {
+  return p?.allowed_work?.length ? [...p.allowed_work] : roleWork(p?.role);
+}
 
 export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 
@@ -29,7 +64,8 @@ export interface PolicyDraft {
   reserveRamMb: string;
   quietHours: QuietWindowDraft[];
   timeZone: string;
-  allowedWork: string[];
+  /** Empty: the role's defaults. */
+  allowedWork: WorkClass[];
 }
 
 export function browserTimeZone(): string {
@@ -80,7 +116,8 @@ export function draftFromPolicy(p: MachinePolicy | undefined | null): PolicyDraf
 
 /**
  * The policy to PUT, keeping fields the editor does not show (role), or the first problem
- * found before asking the hub (which validates again).
+ * found before asking the hub (which validates again). Allowed work equal to the role's
+ * defaults is stored as none, so a later role change brings that role's defaults.
  */
 export function policyFromDraft(
   d: PolicyDraft,
@@ -138,8 +175,10 @@ export function policyFromDraft(
     delete out.quiet_hours;
     delete out.time_zone;
   }
-  const work = WORK_CLASSES.map((c) => c.id).filter((id) => d.allowedWork.includes(id));
-  if (work.length && work.length < WORK_CLASSES.length) out.allowed_work = work;
+  const work = WORK_CLASSES.map((c) => c.id).filter((id) => d.allowedWork.includes(id) && roleAllows(out.role, id));
+  const defaults = roleWork(out.role);
+  const same = work.length === defaults.length && work.every((w) => defaults.includes(w));
+  if (work.length && !same) out.allowed_work = work;
   else delete out.allowed_work;
   return { policy: out };
 }
@@ -161,7 +200,7 @@ const LABELS: [string, (p: MachinePolicy) => string][] = [
   ['Free RAM', (p) => (p.min_free_ram_mb ? `${p.min_free_ram_mb} MB` : 'none')],
   ['Reserved RAM', (p) => (p.reserve_ram_mb ? `${p.reserve_ram_mb} MB` : 'none')],
   ['Quiet hours', quietText],
-  ['Allowed work', (p) => (p.allowed_work?.length ? p.allowed_work.join(', ') : 'all')],
+  ['Allowed work', (p) => (p.allowed_work?.length ? p.allowed_work.join(', ') : 'role defaults')],
   ['Workspace roots', (p) => (p.workspace_roots?.length ? p.workspace_roots.join(', ') : 'auto-detected')],
 ];
 

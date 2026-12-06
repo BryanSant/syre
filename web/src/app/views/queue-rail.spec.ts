@@ -780,6 +780,8 @@ describe('machine roles (SYR-FSQP8)', () => {
     expect(roleBadge({ policy: { role: 'dedicated' } })).toBeNull();
     expect(roleBadge({ policy: { role: 'interactive' } })).toBe('INTERACTIVE');
     expect(roleBadge({ policy: { role: 'control_only' } })).toBe('CONTROL ONLY');
+    expect(machineRole({ policy: { role: 'serving' } })).toBe('serving');
+    expect(roleBadge({ policy: { role: 'serving' } })).toBe('SERVING');
   });
 });
 

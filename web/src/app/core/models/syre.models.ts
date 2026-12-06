@@ -361,8 +361,15 @@ export interface FleetCapacity {
   nodes?: NodeCapacitySummary[];
 }
 
-/** A machine's role: dedicated runs any work; interactive holds automatic work while someone uses it; control_only runs none. */
-export type MachineRole = 'dedicated' | 'interactive' | 'control_only';
+/**
+ * A machine's role: dedicated runs any work; interactive holds automatic work while someone
+ * uses it and takes no deploys unless allowed; serving takes deploys only (no agent sessions,
+ * no pipeline runs); control_only runs none.
+ */
+export type MachineRole = 'dedicated' | 'interactive' | 'serving' | 'control_only';
+
+/** A work class a machine policy allows (protocol.Work*). */
+export type WorkClass = 'chat' | 'task' | 'issue' | 'pipeline' | 'deploy';
 
 /** The user's rules for what work a machine takes (internal/protocol MachinePolicy). */
 export interface MachinePolicy {
@@ -374,7 +381,8 @@ export interface MachinePolicy {
   reserve_ram_mb?: number;
   quiet_hours?: { start: string; end: string; days?: string[] }[];
   time_zone?: string;
-  allowed_work?: string[];
+  /** Empty: the role's defaults (roleWork in features/policy/machine-policy.ts). */
+  allowed_work?: WorkClass[];
   share_pct?: number;
   boost_when_away?: boolean;
   away_share_pct?: number;
