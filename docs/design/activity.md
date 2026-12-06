@@ -27,8 +27,7 @@ and what runs beside the main loop (see [Shells and sub-agents](#shells-and-sub-
 | `shells` | shell processes under the session's agent, from its process tree (background ones included; dangling ones after the session ended too) |
 | `shells_busy` | how many of them run a command |
 | `shell_list` | up to 12 of them: `pid`, `command` (cleaned), `summary` (hub, nowline), `started_at`, `busy`, `since` (busy last changed), `dangling` |
-| `subagents` | running sub-agents: `id` (the parent's tool call id), `title`, `state` (thinking / working / speaking / asking), `label`, `since` |
-| `jobs` | shells and sub-agents as one list (SYR-G96YR), at most 16: `id` (the tool call, else `pid:<pid>:<start ms>`), `kind` (shell / agent), `title`, `command`, `summary` (hub), `state` (running / idle / done / failed / killed, or a sub-agent state), `label`, `started_at`, `since`, `ended_at`, `exit_code`, `agent_task_id`, `agent_type`, `background`, `pid` + `proc_started_at`, `dangling`, `has_output`, `source` (agent / process / both) |
+| `jobs` | shells and sub-agents as one list (SYR-G96YR; a running sub-agent is a job of kind `agent` with its own state), at most 16: `id` (the tool call, else `pid:<pid>:<start ms>`), `kind` (shell / agent), `title`, `command`, `summary` (hub), `state` (running / idle / done / failed / killed, or a sub-agent state), `label`, `started_at`, `since`, `ended_at`, `exit_code`, `agent_task_id`, `agent_type`, `background`, `pid` + `proc_started_at`, `dangling`, `has_output`, `source` (agent / process / both) |
 | `waiting` | the parent only waits on its sub-agents (every running tool call starts one) |
 
 `state` stays the parent loop's state, with one exception: a sub-agent waiting for the user
@@ -186,8 +185,9 @@ tracker's capped command a prefix of it, started no earlier than the call); a sh
 job claims is a job of its own (`source: process`); finished jobs stay ~15 s with their
 result, then leave.
 
-- **Managed sessions:** the publisher builds `jobs` from `shell_list` and `subagents`,
-  plus the jobs the chat reports: a managed claude chat's background shells come from
+- **Managed sessions:** the chat's deriver reports its sub-agents as agent jobs (a
+  sub-agent the agent also reports as a job is one row with the sub-agent's live state),
+  and the publisher merges them with `shell_list` and the jobs the chat reports: a managed claude chat's background shells come from
   claude's own task events (`task_type: local_bash`: started with the command, ended by
   `task_updated` / `task_notification` with status, exit code from the summary and the
   output file; killed when claude exits), SYR-5N1G2. The publisher keeps the reported
@@ -199,16 +199,23 @@ result, then leave.
   code; "waiting on its own background work" doesn't), as does `TaskStop`. A foreground
   Bash call moved to the background mid-run becomes a job when its result names an output
   file. The observed session's agent process is a shell-tracker root (key `ext:<session
-  id>`), so its shells count too; sub-agents' state comes from their own transcripts
-  (`<session>/subagents/agent-<id>.jsonl`, `.meta.json` for type and `finished`). syred
+  id>`), so its shells count too; sub-agents' state comes from their own transcripts, read by the
+  agent's `observe.SubagentReader` (claude: `<session>/subagents/agent-<id>.jsonl`, with
+  `.meta.json` for type and `finished`; codex: the child thread's rollout; copilot: the
+  session's events by agent id; grok: the child session; agy: the child conversation
+  database). After a restart syred replays a live session it finds to rebuild the shells
+  and sub-agents it was already running. syred
   sends shells and jobs apart from the status (`worker.external_session.jobs`); the hub
   keeps them on the task's activity across status reports (sources hub, passive, hook
   keep the known detail). Kill names the session by `external_id`.
-- **Detail on expand:** `GET /api/tasks/{id}/jobs/{job}` asks the worker
-  (`session.job.detail`): a shell's last 16 KB of output (redacted, escapes stripped; only
-  a file named like claude's own `…/claude-*/…/tasks/<task id>.output`), or a sub-agent's
-  prompt, type and latest 200 steps. Observed sessions only; the dock re-reads it every
-  3 s while the job runs.
+- **Detail on expand:** `GET /api/tasks/{id}/jobs/{job}` (an observed session) or
+  `GET /api/chats/{id}/jobs/{job}` (a Syre chat) asks the worker (`session.job.detail`,
+  by `external_id` or `chat_id`): a shell's last 16 KB of output (redacted, escapes
+  stripped; only a file the agent's output rule allows, like claude's own
+  `…/claude-*/…/tasks/<task id>.output`), or a sub-agent's prompt, type and latest 200
+  steps. For a chat these come from the agent's transcript on disk, else from the live
+  events syred buffered from the chat's stream (the latest 200 per sub-agent, 32
+  sub-agents per chat). The dock re-reads it every 3 s while the job runs.
 
 ### Rate limiting
 

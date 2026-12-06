@@ -166,8 +166,8 @@ func externalReopens(prev store.Task, p protocol.ExternalSessionPayload) bool {
 	return prev.Cause == nil || !strings.HasPrefix(prev.Cause.Source, "observed:")
 }
 
-// foldedSubagentState maps an external child session's status to a SubagentActivity
-// state, or "" when the child is no longer active (idle/done/failed -> remove dot).
+// foldedSubagentState maps an external child session's status to an agent job's state,
+// or "" when the child is no longer active (idle/done/failed: the job goes).
 func foldedSubagentState(p protocol.ExternalSessionPayload) string {
 	switch strings.ToLower(strings.TrimSpace(p.Status)) {
 	case "working", "running":
