@@ -4,7 +4,7 @@ import { formatResetTime } from '../../core/models/agent-usage';
 import { loadLevelOf } from '../../core/state/activity-logic';
 import { WorkItem, countWorkerSlots, occupiesSlot } from '../../core/state/work-logic';
 import { SessionActivity } from '../../core/models/activity.models';
-import { terminalState } from '../work/pipeline-logic';
+import { terminalState } from '../work/queue-logic';
 import { SpinnerDetail, SpinnerState, activityPhrase, loadSolid, spinnerDetailOf, spinnerStateOf } from '../../shared/spinner-logic';
 import { usageText, machineSpec } from '../../shared/machines/machine-specs';
 

@@ -13,7 +13,7 @@ import { PaneSashComponent } from './pane-sash.component';
   template: `
     <sy-pane-sash
       [side]="side()"
-      label="Pipeline"
+      label="Queue"
       [width]="width()"
       [minWidth]="minWidth()"
       [maxWidth]="maxWidth()"
@@ -105,17 +105,17 @@ describe('ViewUiStore panel widths', () => {
   it('defaults to computed panel bounds, clamps updates, persists across runs, and resets', () => {
     const ui = TestBed.inject(ViewUiStore);
     const metrics = TestBed.inject(PanelMetricsService);
-    const pipelineW = metrics.pipelineWidth();
+    const queueW = metrics.queueWidth();
     const decisionsMin = metrics.decisionsMinWidth();
     const decisionsDefault = Math.max(320, decisionsMin);
 
-    expect(ui.panelWidth('work', 'left')).toBe(pipelineW);
+    expect(ui.panelWidth('work', 'left')).toBe(queueW);
     expect(ui.panelWidth('work', 'right')).toBe(decisionsDefault);
     expect(ui.panelWidth('plan', 'right')).toBe(400);
 
-    // Fixed-width Pipeline panel ignores resize attempts.
+    // Fixed-width Queue panel ignores resize attempts.
     ui.setPanelWidth('work', 'left', 480);
-    expect(ui.panelWidth('work', 'left')).toBe(pipelineW);
+    expect(ui.panelWidth('work', 'left')).toBe(queueW);
     expect(localStorage.getItem(PANEL_WIDTHS_KEY)).toBeNull();
 
     // Drag updates in memory without writing until persistPanelWidths().
@@ -142,7 +142,7 @@ describe('ViewUiStore panel widths', () => {
       ],
     });
     const ui2 = TestBed.inject(ViewUiStore);
-    expect(ui2.panelWidth('work', 'left')).toBe(pipelineW);
+    expect(ui2.panelWidth('work', 'left')).toBe(queueW);
     expect(ui2.panelWidth('work', 'right')).toBe(decisionsMin);
     expect(ui2.panelWidth('plan', 'right')).toBe(720);
 

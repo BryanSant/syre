@@ -9,7 +9,7 @@ Make **Autopilot** a first-class, calm, deterministic fleet control plane organi
 
 ```
 ┌───────────────────────────┬─────────────────────────────┬───────────────────────────┐
-│  LEFT RAIL: Pipeline      │  CENTER: Active Session     │  RIGHT RAIL: Decisions    │
+│  LEFT RAIL: Queue      │  CENTER: Active Session     │  RIGHT RAIL: Decisions    │
 │  (Track 1: Execution)     │  (Chat / Terminal / Diff)   │  (Track 2: Judgment)      │
 │                           │                             │                           │
 │  • Running work           │  • Session permission mode  │  • Waiting on you         │
@@ -24,7 +24,7 @@ Make **Autopilot** a first-class, calm, deterministic fleet control plane organi
 3. **Two-track Autopilot:**
    - **Track 1 (Execution / Left):** Deterministic scheduling granularity, model/subscription routing, exhaustion rules, verification targets, failure recovery, and conveyor-belt pre-flight steering.
    - **Track 2 (Decisions / Right):** Opt-in question autopilot (default 10m configurable grace window), tiered routing (local agent vs. Orchestrator vs. human), deterministic queue prioritization, escalation gates, and lightweight decision checkpoints.
-4. **Honest Work-view naming (pre-1.0.0 clean break):** Repurpose and rename `Live work` → **`Pipeline`**, `Needs you` → **`Decisions`**, and `Your actions` → **`Actions`**.
+4. **Honest Work-view naming (pre-1.0.0 clean break):** Repurpose and rename `Live work` → **`Queue`**, `Needs you` → **`Decisions`**, and `Your actions` → **`Actions`**.
 
 ---
 
@@ -85,7 +85,7 @@ Rename the Work view's two side panels and action history across the full stack 
 
 | Current | New (Locked) | Purpose |
 |---|---|---|
-| **Live work** (left rail) | **Pipeline** | Linear view of work in flight (**Running** at top) plus upcoming/queued/re-queued epics & issues (**Up next** below) that can be steered before scheduler pickup. |
+| **Live work** (left rail) | **Queue** | Linear view of work in flight (**Running** at top) plus upcoming/queued/re-queued epics & issues (**Up next** below) that can be steered before scheduler pickup. |
 | **Needs you** (right rail) | **Decisions** | Unified queue of items needing judgment—whether waiting on the human, counting down under `Auto` or Track 2 Autopilot, or recently decided. |
 | **Your actions** (timeline) | **Actions** | Honest, attributable history of actions taken across the fleet—tagging the actor (`You`, `Auto`, `Autopilot`, `Orchestrator`) with one-click undo/override. |
 | `needs_you` (status enum) | **`awaiting_decision`** | Full-stack rename across Go `protocol`/`store`/SQLite schema, REST/WS/MCP contracts, Angular models/stores/components, CSS tokens, tests, and docs (pre-1.0.0 clean break, no compatibility aliases). |
@@ -95,7 +95,7 @@ Rename the Work view's two side panels and action history across the full stack 
   - *Waiting on you* (no countdown)
   - *Auto-approving / Auto-deciding* (shrinking countdown line + Hold/Deny/Override)
   - *Recent decisions* (expandable receipts + Override / Revert)
-- The **Plan** view remains the backlog/DAG authoring view; **Pipeline** is the operational conveyor belt showing what is running now and what is scheduled next.
+- The **Plan** view remains the backlog/DAG authoring view; **Queue** is the operational conveyor belt showing what is running now and what is scheduled next.
 
 ---
 
@@ -159,13 +159,13 @@ So users working across many parallel projects always answer the highest-impact 
 
 ---
 
-## 4. Track 1 (Left-Side Autopilot): Pipeline Steering & Execution Policy
+## 4. Track 1 (Left-Side Autopilot): Queue Steering & Execution Policy
 
-Rather than building a heavy visual CI DAG graph editor, Track 1 combines **conveyor-belt steering in the Pipeline rail** with **4 deterministic, composable policy blocks** (fleet defaults, overridable per project and per epic, editable in Settings UI and exportable/editable as declarative config).
+Rather than building a heavy visual CI DAG graph editor, Track 1 combines **conveyor-belt steering in the Queue rail** with **4 deterministic, composable policy blocks** (fleet defaults, overridable per project and per epic, editable in Settings UI and exportable/editable as declarative config).
 
-### 4.1 Pipeline Rail: Conveyor-Belt View & Pre-Flight Steering
+### 4.1 Queue Rail: Conveyor-Belt View & Pre-Flight Steering
 
-Expand the left rail (**Pipeline**) from active-only rows into two clear bands:
+Expand the left rail (**Queue**) from active-only rows into two clear bands:
 1. **Running** — live active sessions/issues (existing project/machine grouping, status, telemetry).
 2. **Up next (Queued / Re-queued)** — linear ordered preview of ready epics/issues the scheduler will dispatch next, showing predicted placement (`machine · agent · model`).
 
@@ -218,9 +218,9 @@ Tracked under Initiative **`SYR-A5V6S-autopilot-control-plane`**, structured int
 4. **`SYR-71V7T-countdown-bar-calm-queue` — Shrinking Countdown Bar & Calm Manual Queue:** Render the shrinking countdown bar on permission/auto-override cards; remove the 2-minute `BLOCKING_ESCALATION_MS` escalation nag on manual questions. *(blocked by `SYR-1DDSY`)*
 5. **`SYR-A95Z7-honest-waiting-status` — Honest Waiting Status (Hide Agent Dormancy):** Track underlying engine turn activity separately from `cs.Status`; keep sessions in `awaiting_decision` / `asking` across `agy` (170s), `muse` (120s), and 30m `ask_user` turn ends and idle closes; update `deliverAnswer` and `failInterruptedChats` for seamless wake-up and reconnect safety.
 
-### Epic 2 (`SYR-27AYY-work-control-room-rename`) — Work Control-Room Rename (`Pipeline`, `Decisions`, `Actions`, `awaiting_decision`)
+### Epic 2 (`SYR-27AYY-work-control-room-rename`) — Work Control-Room Rename (`Queue`, `Decisions`, `Actions`, `awaiting_decision`)
 1. **`SYR-31XAX-rename-awaiting-decision` — Status Enum Clean Break (`needs_you` → `awaiting_decision`):** Full-stack rename across Go `protocol`, `store`, SQLite schema, REST/WS/MCP contracts, Angular models/stores/components, CSS tokens, tests, and docs (clean break, no aliases). *(blocked by `SYR-A95Z7`)*
-2. **`SYR-83J35-rename-pipeline-rail` — Left Rail Rename (`Live work` → `Pipeline`):** Full-stack rename of labels, components, stores, layout keys, tests, and docs. *(blocked by `SYR-31XAX`)*
+2. **`SYR-83J35-rename-pipeline-rail` — Left Rail Rename (`Live work` → `Queue`):** Full-stack rename of labels, components, stores, layout keys, tests, and docs. *(blocked by `SYR-31XAX`)*
 3. **`SYR-M15G6-rename-decisions-rail` — Right Rail Rename (`Needs you` → `Decisions`):** Full-stack rename of panel/dialog/rail labels, components, stores, and docs; clear visual badges separating *Waiting on you*, *Auto-deciding*, and *Decided*. *(blocked by `SYR-71V7T`, `SYR-31XAX`)*
 4. **`SYR-R3TZ7-rename-actions-log` — Timeline Rename (`Your actions` → `Actions`):** Full-stack rename and explicit actor attribution pills (`You`, `Auto`, `Autopilot`, `Orchestrator`) on every action entry. *(blocked by `SYR-31XAX`)*
 
@@ -231,8 +231,8 @@ Tracked under Initiative **`SYR-A5V6S-autopilot-control-plane`**, structured int
 4. **`SYR-6J16V-deterministic-queue-rank` — Deterministic Queue Ranking:** Add `impact` and `reversibility` fields to `ask_user` and implement zero-token deterministic sorting (imminent countdown → downstream blocks → impact/reversibility → age). *(blocked by `SYR-M15G6`)*
 5. **`SYR-7RDXB-decision-checkpoints` — Lightweight Decision Checkpoints:** Capture worktree `HEAD` / `refs/syre/decisions/<question sid>` on auto-decision commit in `syred`; store checkpoint metadata on `questions`; add **Revert to checkpoint & re-run** alongside default **Override (roll forward)** in the Decisions/Actions UI. *(blocked by `SYR-QVX9R`, `SYR-R3TZ7`)*
 
-### Epic 4 (`SYR-WJSFB-track1-pipeline-policy`) — Track 1: Pipeline Conveyor-Belt Steering & Execution Policy
-1. **`SYR-0BC4D-pipeline-up-next-steer` — Pipeline "Up Next" Queue & Pre-Flight Steering:** Surface queued/re-queued epics & issues below Running in the Pipeline rail with predicted placement, reorder/bump, hold/veto, and inline steering notes/overrides (model, agent, OS/machine, custom note). *(blocked by `SYR-83J35`)*
+### Epic 4 (`SYR-WJSFB-track1-pipeline-policy`) — Track 1: Queue Conveyor-Belt Steering & Execution Policy
+1. **`SYR-0BC4D-pipeline-up-next-steer` — "Up Next" Queue & Pre-Flight Steering:** Surface queued/re-queued epics & issues below Running in the Queue rail with predicted placement, reorder/bump, hold/veto, and inline steering notes/overrides (model, agent, OS/machine, custom note). *(blocked by `SYR-83J35`)*
 2. **`SYR-RMP1P-dispatch-unit-affinity` — Scheduling Granularity & Affinity:** Implement `dispatch_unit` (`initiative | epic | issue`, default `epic`) and epic machine affinity in `scheduler.go`.
 3. **`SYR-7PHCM-model-routing-policy` — Declarative Model/Subscription Routing Policy:** Implement per-stage (`plan`, `implement`, `verify`, `review`, `orchestrate`) routing waterfalls, strategies (`priority_order`, `load_balance_even`, `best_on_machine`), and exhaustion behavior (`fallback_to_next` vs. `wait_for_reset`), wired into `provider_policy.go` and `crossreview.go`. *(blocked by `SYR-RMP1P`)*
 4. **`SYR-8D5WZ-failure-ladder-policy-ui` — Configurable Failure Recovery & Policy UI:** Generalize `retry_policy.go` into configurable recovery ladders (`retry_same`, `switch_model_or_agent`, `migrate_machine`, `escalate_to_decisions`, `give_up`) and build the Fleet/Project Autopilot Policy editor (Track 1 + Track 2 tabs) in Settings with declarative config import/export. *(blocked by `SYR-7PHCM`, `SYR-EVMCR`)*
@@ -241,7 +241,7 @@ Tracked under Initiative **`SYR-A5V6S-autopilot-control-plane`**, structured int
 
 ## 6. Locked Design Decisions
 
-1. **Panel & log names:** **`Pipeline`** (left rail), **`Decisions`** (right rail), **`Actions`** (action history).
+1. **Panel & log names:** **`Queue`** (left rail), **`Decisions`** (right rail), **`Actions`** (action history).
 2. **Status enum:** Rename `needs_you` → **`awaiting_decision`** across the entire stack (pre-1.0.0 clean break; existing local DBs/state wiped rather than migrated).
 3. **`Auto` permission timer:** Configurable via Settings range picker: **`Off` (disabled, waits forever), `10s`, `30s`, `60s`, `90s` (default), `2m`, `5m`**.
 4. **Per-machine workspace-root sandbox boundary:** Relax safe auto-approve boundaries from the single worktree to **each machine's locally resolved workspace/projects root** (`allowed_roots` / `checkout_roots` / locally probed `WorkspaceRoots` such as `~/src` on Linux/Windows or `~/Projects` on macOS, plus `<workdirRoot>` for managed runs — never forcing one directory name across the fleet, and never promoting `$HOME`/`/`/drive roots). Expose per-machine overrides in Machine Settings. Keep outside-workspace-root paths, root deletions, `sudo`, and protected-branch force-pushes as manual hard-stops in `Auto` (bypassed only in `Full Access`).

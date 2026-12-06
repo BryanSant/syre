@@ -197,23 +197,23 @@ test.describe('Mode UI (desktop)', () => {
     const env = loadEnv();
     await signIn(page, env, '/work');
     const layout = page.getByRole('group', { name: 'Layout' });
-    const left = layout.getByRole('button', { name: 'Pipeline panel' });
+    const left = layout.getByRole('button', { name: 'Queue panel' });
     const right = layout.getByRole('button', { name: 'Decisions panel' });
-    const pipeline = page.getByRole('complementary', { name: 'Pipeline' });
+    const queue = page.getByRole('complementary', { name: 'Queue' });
     await expect(left).toHaveAttribute('aria-pressed', 'true');
     await expect(right).toHaveAttribute('aria-pressed', 'true');
-    await expect(pipeline).toBeVisible();
+    await expect(queue).toBeVisible();
     await expect(rail(page)).toBeVisible();
 
     await left.click();
     await expect(left).toHaveAttribute('aria-pressed', 'false');
-    await expect(pipeline).toHaveCount(0);
+    await expect(queue).toHaveCount(0);
     await right.click();
     await expect(rail(page)).toHaveCount(0);
     // The conversation takes the room, and the choice survives a reload.
     await page.reload();
     await expect(left).toHaveAttribute('aria-pressed', 'false');
-    await expect(pipeline).toHaveCount(0);
+    await expect(queue).toHaveCount(0);
     await expect(rail(page)).toHaveCount(0);
 
     // Work's Review panel is its own; Fleet has no side panels.
@@ -227,7 +227,7 @@ test.describe('Mode UI (desktop)', () => {
     // VS Code's keys: ⌘B / ⌥⌘B on a Mac, Ctrl+B / Ctrl+Alt+B elsewhere.
     await page.keyboard.press('ControlOrMeta+KeyB');
     await expect(left).toHaveAttribute('aria-pressed', 'true');
-    await expect(pipeline).toBeVisible();
+    await expect(queue).toBeVisible();
     await page.keyboard.press('ControlOrMeta+Alt+KeyB');
     await expect(right).toHaveAttribute('aria-pressed', 'true');
     await expect(rail(page)).toBeVisible();
@@ -240,15 +240,15 @@ test.describe('Mode UI (desktop)', () => {
     await signIn(page, env);
     const task = await dispatchWaiting(page, env, 'Tidy the release notes');
     try {
-      // Pipeline is the project story: the line sits in its project's section with the
+      // Queue is the project story: the line sits in its project's section with the
       // spinner; a task waiting for input is asking and offers "→ Decisions".
-      const pipeline = page.locator('aside[aria-label="Pipeline"]');
-      const row = pipeline.locator(`[data-project] [data-work-item="${task.sid}"]`);
+      const queue = page.locator('aside[aria-label="Queue"]');
+      const row = queue.locator(`[data-project] [data-work-item="${task.sid}"]`);
       await expect(row).toContainText('Tidy the release notes');
       await expect(row).toHaveAttribute('data-state', 'asking');
       await expect(row.locator('sy-spinner[data-spinner="asking"]')).toBeVisible();
       await expect(row.getByTestId('line-decisions')).toBeVisible();
-      await row.locator('button.sy-pl-open').click();
+      await row.locator('button.sy-queue-open').click();
       await expect(page).toHaveURL(new RegExp(`/work/${task.sid}$`));
 
       const tab = page.getByTestId('work-tabs').locator(`[data-tab="${task.sid}"]`);
@@ -358,7 +358,7 @@ test.describe('Mode UI (desktop)', () => {
     // The rail lists it as the shared compact item; the left pane carries none.
     const item = rail(page).locator(`sy-decision-item [data-question="${sid}"]`);
     await expect(item).toContainText(QUESTION);
-    await expect(page.locator('aside[aria-label="Pipeline"] [data-decision]')).toHaveCount(0);
+    await expect(page.locator('aside[aria-label="Queue"] [data-decision]')).toHaveCount(0);
 
     // The rail item opens the dialog on that question, with its position in the queue.
     await item.click();

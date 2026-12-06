@@ -11,7 +11,7 @@ import { OrchestratorStore } from './orchestrator.store';
 import { QuestionsStore } from './questions.store';
 import { TakenControlStore } from './taken-control.store';
 import { AgentChatStore } from './agent-chat.store';
-import { terminalState } from '../../views/work/pipeline-logic';
+import { terminalState } from '../../views/work/queue-logic';
 import { SPINNER_WORDS, SpinnerDetail, SpinnerMachine, SpinnerState, spinnerDetailOf, spinnerMachine, spinnerStateOf } from '../../shared/spinner-logic';
 import { ProjectGroup, WorkColumn, WorkItem, buildWorkItems, groupByProject, sessionStallLine } from './work-logic';
 
@@ -29,7 +29,7 @@ export interface ItemSpinner {
 
 /**
  * Selectors over every store for the mode UI: the work list (tasks and agent chats as
- * WorkItems), pipeline by project, the board, counts. Views read these instead of the
+ * WorkItems), queue by project, the board, counts. Views read these instead of the
  * raw stores so richer sources (activity state, machine load, narration) can be swapped
  * in here.
  */
@@ -45,7 +45,7 @@ export class WorkStore {
   private readonly stalls = inject(StallStore);
   private readonly api = inject(ApiClientService);
 
-  // --- pipeline view model (activity, narration; feat/activity-data) ---
+  // --- queue view model (activity, narration; feat/activity-data) ---
 
   /**
    * Every task and agent chat grouped by project with counts (running / queued / awaiting decision /
@@ -63,7 +63,7 @@ export class WorkStore {
     });
   });
 
-  /** Every pipeline item by "task:<id>" / "chat:<id>". */
+  /** Every queue item by "task:<id>" / "chat:<id>". */
   readonly itemsByKey = computed(() => {
     const out: Record<string, ActivityWorkItem> = {};
     for (const g of this.projectGroups()) for (const it of g.items) out[`${it.kind}:${it.id}`] = it;
@@ -132,7 +132,7 @@ export class WorkStore {
       chatStatus: (id) => summaries[id]?.status,
       chatNow: (id) => summaries[id]?.subtitle ?? '',
     });
-    // Pipeline says what it is doing now: the orchestrator's narration or the live activity;
+    // Queue says what it is doing now: the orchestrator's narration or the live activity;
     // a quiet, waiting, interrupted or stalled session says that instead (stall handling).
     const now = this.stalls.now();
     return built.map((it) => {
@@ -146,7 +146,7 @@ export class WorkStore {
   });
 
   /**
-   * The pipeline spinner for each item (ring state from activity + control, the machine's
+   * The activity spinner for each item (ring state from activity + control, the machine's
    * load in the avatar): Work cards, Wall tiles, session headers.
    */
   readonly spinnerById = computed(() => {

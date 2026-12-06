@@ -28,7 +28,7 @@ import { FileViewRequest } from '../../shared/file-viewer/file-view-model';
 import { pathParts } from '../../shared/file-path/path-display';
 import { PathRootsStore } from '../../core/state/path-roots.store';
 import { FirstRunComponent } from './first-run.component';
-import { PipelineRailComponent } from './pipeline-rail.component';
+import { QueueRailComponent } from './queue-rail.component';
 import { DecisionsRailComponent } from './decisions-rail.component';
 import { SessionTabComponent } from './session-tab.component';
 import { TerminalTabComponent } from './terminal-tab.component';
@@ -51,7 +51,7 @@ function loginPtyIdFromTab(id: string): string {
 }
 
 /**
- * 1 Work, the desktop default: chatting with the orchestrator is the main job. Pipeline
+ * 1 Work, the desktop default: chatting with the orchestrator is the main job. Queue
  * on the left, the conversation tabs in the centre (the orchestrator pinned, any
  * agent session as another tab), the unified Decisions rail on the right, the fleet/quota
  * strip at the bottom. The header's layout buttons hide either side panel. On a fresh hub the orchestrator tab is the welcome.
@@ -62,7 +62,7 @@ function loginPtyIdFromTab(id: string): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DisplayIdPipe, RouterLink, CapacityBarComponent,
     ChatViewComponent,
-    PipelineRailComponent,
+    QueueRailComponent,
     DecisionsRailComponent,
     SessionTabComponent,
     TerminalTabComponent,
@@ -83,9 +83,9 @@ function loginPtyIdFromTab(id: string): string {
         <aside
           class="relative hidden lg:flex flex-col shrink-0 bg-[var(--sy-bg-chrome)] border-r border-[var(--sy-hairline)]"
           [style.width.px]="leftWidth()"
-          aria-label="Pipeline"
+          aria-label="Queue"
         >
-          <sy-pipeline-rail class="flex-1" [activeId]="activeId() === orchestrator ? orch.activeSessionId() : activeId()" (open)="openItem($event)" />
+          <sy-queue-rail class="flex-1" [activeId]="activeId() === orchestrator ? orch.activeSessionId() : activeId()" (open)="openItem($event)" />
         </aside>
       }
 

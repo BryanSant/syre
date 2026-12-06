@@ -13,7 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func doPipelineJSON(t *testing.T, srv http.Handler, method, path string, body any) *httptest.ResponseRecorder {
+func doQueueJSON(t *testing.T, srv http.Handler, method, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	var buf bytes.Buffer
 	if body != nil {
@@ -28,14 +28,14 @@ func doPipelineJSON(t *testing.T, srv http.Handler, method, path string, body an
 	return rr
 }
 
-func setupPipelineFixtures(t *testing.T) (*chatServer, store.Project, store.Repo, store.Worker) {
+func setupQueueFixtures(t *testing.T) (*chatServer, store.Project, store.Repo, store.Worker) {
 	t.Helper()
 	cs := newChatServer(t)
 	ctx := context.Background()
 
 	proj := store.Project{
 		ID:        "proj-pipe",
-		Name:      "PipelineApp",
+		Name:      "QueueApp",
 		Autopilot: true,
 		CreatedAt: time.Now().UTC(),
 	}
@@ -83,9 +83,9 @@ func setupPipelineFixtures(t *testing.T) (*chatServer, store.Project, store.Repo
 	return cs, proj, repo, wk
 }
 
-func TestPipelineQueueOrderingAndPlacementPreview(t *testing.T) {
+func TestQueueQueueOrderingAndPlacementPreview(t *testing.T) {
 	t.Parallel()
-	cs, proj, repo, wk := setupPipelineFixtures(t)
+	cs, proj, repo, wk := setupQueueFixtures(t)
 	ctx := context.Background()
 
 	// Create an in-progress epic with one running sibling and one ready sibling,
@@ -141,12 +141,12 @@ func TestPipelineQueueOrderingAndPlacementPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rr := doPipelineJSON(t, cs.srv, http.MethodGet, "/api/pipeline/queue", nil)
+	rr := doQueueJSON(t, cs.srv, http.MethodGet, "/api/queue", nil)
 	if rr.Code != http.StatusOK {
-		t.Fatalf("GET /api/pipeline/queue status=%d body=%s", rr.Code, rr.Body.String())
+		t.Fatalf("GET /api/queue status=%d body=%s", rr.Code, rr.Body.String())
 	}
 	var resp struct {
-		Items []PipelineQueueItem `json:"items"`
+		Items []QueueItem `json:"items"`
 	}
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
@@ -173,9 +173,9 @@ func TestPipelineQueueOrderingAndPlacementPreview(t *testing.T) {
 	}
 }
 
-func TestPipelineQueueWaitForResetPreview(t *testing.T) {
+func TestQueueQueueWaitForResetPreview(t *testing.T) {
 	t.Parallel()
-	cs, proj, repo, _ := setupPipelineFixtures(t)
+	cs, proj, repo, _ := setupQueueFixtures(t)
 	ctx := context.Background()
 
 	// Configure a routing policy with on_exhaustion: wait_for_reset on claude.
@@ -225,12 +225,12 @@ func TestPipelineQueueWaitForResetPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rr := doPipelineJSON(t, cs.srv, http.MethodGet, "/api/pipeline/queue", nil)
+	rr := doQueueJSON(t, cs.srv, http.MethodGet, "/api/queue", nil)
 	if rr.Code != http.StatusOK {
-		t.Fatalf("GET /api/pipeline/queue status=%d body=%s", rr.Code, rr.Body.String())
+		t.Fatalf("GET /api/queue status=%d body=%s", rr.Code, rr.Body.String())
 	}
 	var resp struct {
-		Items []PipelineQueueItem `json:"items"`
+		Items []QueueItem `json:"items"`
 	}
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
@@ -247,9 +247,9 @@ func TestPipelineQueueWaitForResetPreview(t *testing.T) {
 	}
 }
 
-func TestPipelineReorderBumpAndExplicitOrder(t *testing.T) {
+func TestQueueReorderBumpAndExplicitOrder(t *testing.T) {
 	t.Parallel()
-	cs, proj, repo, _ := setupPipelineFixtures(t)
+	cs, proj, repo, _ := setupQueueFixtures(t)
 	ctx := context.Background()
 
 	t1, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, Kind: store.IssueKindFeature, Title: "First P0", Priority: "P0", Status: store.IssueStatusReady})
@@ -271,13 +271,13 @@ func TestPipelineReorderBumpAndExplicitOrder(t *testing.T) {
 	}
 
 	// Bump P3 issue (t3) to top.
-	rr := doPipelineJSON(t, cs.srv, http.MethodPost, "/api/pipeline/reorder", map[string]any{"bump_issue_id": t3.SID})
+	rr := doQueueJSON(t, cs.srv, http.MethodPost, "/api/queue/reorder", map[string]any{"bump_issue_id": t3.SID})
 	if rr.Code != http.StatusOK {
 		t.Fatalf("bump status=%d body=%s", rr.Code, rr.Body.String())
 	}
 	var resp struct {
-		OK    bool                `json:"ok"`
-		Items []PipelineQueueItem `json:"items"`
+		OK    bool        `json:"ok"`
+		Items []QueueItem `json:"items"`
 	}
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
@@ -287,7 +287,7 @@ func TestPipelineReorderBumpAndExplicitOrder(t *testing.T) {
 	}
 
 	// Bump t2 to top -> t2=1, t3=2, t1=0 (unpinned).
-	rr = doPipelineJSON(t, cs.srv, http.MethodPost, "/api/pipeline/reorder", map[string]any{"bump_issue_id": t2.ID})
+	rr = doQueueJSON(t, cs.srv, http.MethodPost, "/api/queue/reorder", map[string]any{"bump_issue_id": t2.ID})
 	if rr.Code != http.StatusOK {
 		t.Fatalf("bump2 status=%d body=%s", rr.Code, rr.Body.String())
 	}
@@ -301,7 +301,7 @@ func TestPipelineReorderBumpAndExplicitOrder(t *testing.T) {
 	}
 
 	// Explicit reorder: [t1, t3, t2].
-	rr = doPipelineJSON(t, cs.srv, http.MethodPost, "/api/pipeline/reorder", map[string]any{"issue_ids": []string{t1.ID, t3.ID, t2.ID}})
+	rr = doQueueJSON(t, cs.srv, http.MethodPost, "/api/queue/reorder", map[string]any{"issue_ids": []string{t1.ID, t3.ID, t2.ID}})
 	if rr.Code != http.StatusOK {
 		t.Fatalf("explicit reorder status=%d body=%s", rr.Code, rr.Body.String())
 	}
@@ -315,7 +315,7 @@ func TestPipelineReorderBumpAndExplicitOrder(t *testing.T) {
 	}
 
 	// Clear pin on t1 -> t3 (rank 2), t2 (rank 3), then t1 (unpinned).
-	rr = doPipelineJSON(t, cs.srv, http.MethodPost, "/api/pipeline/reorder", map[string]any{"clear_issue_id": t1.ID})
+	rr = doQueueJSON(t, cs.srv, http.MethodPost, "/api/queue/reorder", map[string]any{"clear_issue_id": t1.ID})
 	if rr.Code != http.StatusOK {
 		t.Fatalf("clear pin status=%d body=%s", rr.Code, rr.Body.String())
 	}
@@ -327,9 +327,9 @@ func TestPipelineReorderBumpAndExplicitOrder(t *testing.T) {
 	}
 }
 
-func TestPipelineIssueHoldAndResume(t *testing.T) {
+func TestQueueIssueHoldAndResume(t *testing.T) {
 	t.Parallel()
-	cs, proj, repo, wk := setupPipelineFixtures(t)
+	cs, proj, repo, wk := setupQueueFixtures(t)
 	ctx := context.Background()
 
 	tk, err := cs.st.CreateIssue(ctx, store.Issue{
@@ -347,7 +347,7 @@ func TestPipelineIssueHoldAndResume(t *testing.T) {
 	}
 
 	// Place an issue hold via POST /api/holds.
-	rr := doPipelineJSON(t, cs.srv, http.MethodPost, "/api/holds", map[string]any{
+	rr := doQueueJSON(t, cs.srv, http.MethodPost, "/api/holds", map[string]any{
 		"issue_id": tk.SID,
 		"note":     "waiting for design sign-off",
 	})
@@ -378,27 +378,27 @@ func TestPipelineIssueHoldAndResume(t *testing.T) {
 		t.Fatalf("ClaimIssue succeeded on held issue")
 	}
 
-	// Pipeline queue still surfaces the held issue with held=true and wait_reason="held".
-	rr = doPipelineJSON(t, cs.srv, http.MethodGet, "/api/pipeline/queue", nil)
+	// The queue still surfaces the held issue with held=true and wait_reason="held".
+	rr = doQueueJSON(t, cs.srv, http.MethodGet, "/api/queue", nil)
 	if rr.Code != http.StatusOK {
-		t.Fatalf("GET /api/pipeline/queue status=%d body=%s", rr.Code, rr.Body.String())
+		t.Fatalf("GET /api/queue status=%d body=%s", rr.Code, rr.Body.String())
 	}
 	var resp struct {
-		Items []PipelineQueueItem `json:"items"`
+		Items []QueueItem `json:"items"`
 	}
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
 	if len(resp.Items) != 1 || !resp.Items[0].Held || resp.Items[0].HoldID != hd.ID || resp.Items[0].WaitReason != "held" {
-		t.Fatalf("expected held item in pipeline queue, got %+v", resp.Items)
+		t.Fatalf("expected held item in the queue, got %+v", resp.Items)
 	}
 
 	// Release hold -> issue becomes dispatchable again.
-	rr = doPipelineJSON(t, cs.srv, http.MethodPost, "/api/holds/"+hd.ID+"/release", map[string]any{"note": "approved"})
+	rr = doQueueJSON(t, cs.srv, http.MethodPost, "/api/holds/"+hd.ID+"/release", map[string]any{"note": "approved"})
 	if rr.Code != http.StatusOK {
 		t.Fatalf("release hold status=%d body=%s", rr.Code, rr.Body.String())
 	}
-	rr = doPipelineJSON(t, cs.srv, http.MethodGet, "/api/pipeline/queue", nil)
+	rr = doQueueJSON(t, cs.srv, http.MethodGet, "/api/queue", nil)
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
@@ -411,9 +411,9 @@ func TestPipelineIssueHoldAndResume(t *testing.T) {
 	}
 }
 
-func TestPipelineSteerAndPacketSteeringNote(t *testing.T) {
+func TestQueueSteerAndPacketSteeringNote(t *testing.T) {
 	t.Parallel()
-	cs, proj, repo, _ := setupPipelineFixtures(t)
+	cs, proj, repo, _ := setupQueueFixtures(t)
 	ctx := context.Background()
 
 	// Add a second Windows worker to verify OS/machine steering updates predicted placement.
@@ -456,7 +456,7 @@ func TestPipelineSteerAndPacketSteeringNote(t *testing.T) {
 	}
 
 	// Pre-flight steer via POST /api/issues/{id}/steer.
-	rr := doPipelineJSON(t, cs.srv, http.MethodPost, "/api/issues/"+tk.SID+"/steer", map[string]any{
+	rr := doQueueJSON(t, cs.srv, http.MethodPost, "/api/issues/"+tk.SID+"/steer", map[string]any{
 		"agent":         "codex",
 		"model":         "gpt-5.2",
 		"effort":        "high",
@@ -478,12 +478,12 @@ func TestPipelineSteerAndPacketSteeringNote(t *testing.T) {
 	}
 
 	// Queue preview reflects the steered placement and steering note.
-	rr = doPipelineJSON(t, cs.srv, http.MethodGet, "/api/pipeline/queue", nil)
+	rr = doQueueJSON(t, cs.srv, http.MethodGet, "/api/queue", nil)
 	if rr.Code != http.StatusOK {
-		t.Fatalf("GET /api/pipeline/queue status=%d body=%s", rr.Code, rr.Body.String())
+		t.Fatalf("GET /api/queue status=%d body=%s", rr.Code, rr.Body.String())
 	}
 	var resp struct {
-		Items []PipelineQueueItem `json:"items"`
+		Items []QueueItem `json:"items"`
 	}
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)

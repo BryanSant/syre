@@ -8,7 +8,7 @@ import { E2E_STATE_FILE } from './global-setup';
  * runs: the real syred's shell integration marks (or its process-table fallback) drive
  * the activity the hub reports for it, which Work reads when the terminal's tab closes
  * (a running command asks first). Terminals are utility tabs (SYR-82KQ8): no Fleet card
- * and no Pipeline line. On Windows the terminal's shell is PowerShell.
+ * and no Queue line. On Windows the terminal's shell is PowerShell.
  */
 
 interface E2EEnv {

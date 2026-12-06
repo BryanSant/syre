@@ -46,7 +46,7 @@ import {
   PolicyProposal,
   GitCommitResult,
   GitInspectResult,
-  PipelineQueueItem,
+  QueueItem,
   Project,
   Repo,
   IssueSteerRequest,
@@ -1627,18 +1627,18 @@ export class ApiClientService {
     });
   }
 
-  getPipelineQueue(projectId?: string): Promise<{ items: PipelineQueueItem[] }> {
+  getQueue(projectId?: string): Promise<{ items: QueueItem[] }> {
     const qs = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
-    return this.request(`/api/pipeline/queue${qs}`);
+    return this.request(`/api/queue${qs}`);
   }
 
-  reorderPipeline(body: {
+  reorderQueue(body: {
     bump_issue_id?: string;
     clear_issue_id?: string;
     issue_ids?: string[];
     project_id?: string;
-  }): Promise<{ ok: boolean; items: PipelineQueueItem[] }> {
-    return this.request('/api/pipeline/reorder', {
+  }): Promise<{ ok: boolean; items: QueueItem[] }> {
+    return this.request('/api/queue/reorder', {
       method: 'POST',
       body: JSON.stringify(body),
     });

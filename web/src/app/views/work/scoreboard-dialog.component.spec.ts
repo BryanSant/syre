@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ScoreboardItem, StoryProject } from './pipeline-logic';
+import { ScoreboardItem, StoryProject } from './queue-logic';
 import { ScoreboardDialogComponent } from './scoreboard-dialog.component';
 
 const NOW = Date.parse('2026-12-03T16:50:00Z');

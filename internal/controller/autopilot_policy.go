@@ -19,7 +19,7 @@ type AutopilotPolicyBundle struct {
 	ProjectID   string `json:"project_id,omitempty"`
 	ProjectName string `json:"project_name,omitempty"`
 
-	// Track 1 · Pipeline & Routing
+	// Track 1 · Queue & Routing
 	DispatchUnit   string                `json:"dispatch_unit"`
 	EpicAffinity   bool                  `json:"epic_affinity"`
 	RoutingPolicy  *store.RoutingPolicy  `json:"routing_policy,omitzero"`

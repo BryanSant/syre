@@ -5,7 +5,7 @@ import { ControlStore } from '../../core/state/control.store';
 import { DecisionsStore } from '../../core/state/decisions.store';
 import { IssueStore } from '../../core/state/issue.store';
 import { ApiClientService } from '../../core/services/api-client.service';
-import { PipelineQueueItem } from '../../core/models/syre.models';
+import { QueueItem } from '../../core/models/syre.models';
 import { LabeledIssue } from '../../core/models/issue-label';
 import { WorkItem, countWorkerSlots, startOfToday } from '../../core/state/work-logic';
 import { WorkStore } from '../../core/state/work.store';
@@ -23,12 +23,12 @@ import { SPINNER_LABEL_COLORS, SPINNER_WORDS, SpinnerDetail, osMarkIcon } from '
 import { SubagentState } from '../../core/models/activity.models';
 import { ViewUiStore } from '../view-ui.store';
 import { loadLevelOf } from '../../core/state/activity-logic';
-import { MachineOsTooltip, PipelineView, SCOREBOARD_CATEGORIES, ScoreboardCategory, ScoreboardItem, StoryGroup, StoryLine, StoryMachine, StoryProject, buildMachineStory, buildStory, formatMachineOsTooltip, formatPredictedPlacement, formatWaitBadge, nextStoryTransitionAt, queuedLabel } from './pipeline-logic';
+import { MachineOsTooltip, QueueView, SCOREBOARD_CATEGORIES, ScoreboardCategory, ScoreboardItem, StoryGroup, StoryLine, StoryMachine, StoryProject, buildMachineStory, buildStory, formatMachineOsTooltip, formatPredictedPlacement, formatWaitBadge, nextStoryTransitionAt, queuedLabel } from './queue-logic';
 import { ScoreboardDialogComponent } from './scoreboard-dialog.component';
 
-const VIEW_KEY = 'syre.pipeline.view';
+const VIEW_KEY = 'syre.queue.view';
 
-function loadView(): PipelineView {
+function loadView(): QueueView {
   try {
     return localStorage.getItem(VIEW_KEY) === 'machine' ? 'machine' : 'project';
   } catch {
@@ -37,7 +37,7 @@ function loadView(): PipelineView {
 }
 
 /**
- * Work's left pane, "Pipeline": the project story. Per project its name, the
+ * Work's left pane, "Queue": the project story. Per project its name, the
  * orchestrator's headline (✦ marks orchestrator-written text), a segmented progress bar,
  * "N in flight on M machines · K queued", the in-flight lines (spinner, title, the 'now'
  * line coloured by state, the agent), the queue collapsed, and done lines fading out.
@@ -45,42 +45,42 @@ function loadView(): PipelineView {
  * right rail: an asking line links to the shared Decisions dialog instead.
  */
 @Component({
-  selector: 'sy-pipeline-rail',
+  selector: 'sy-queue-rail',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [NgTemplateOutlet, TooltipDirective, IconComponent, IssueIdComponent, ActivitySpinnerComponent, LoadAvatarComponent, ContextMenuDirective, SyMotionReadyDirective, SyFlipGroupDirective, ScoreboardDialogComponent],
   host: { class: 'flex flex-col min-h-0' },
   template: `
     <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
-      <h2 class="m-0 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]" id="sy-pipeline-heading">Pipeline</h2>
+      <h2 class="m-0 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]" id="sy-queue-heading">Queue</h2>
       @if (!ui.firstRun()) {
-        <div class="sy-pl-seg" role="group" aria-label="Group pipeline by" data-testid="pipeline-view">
+        <div class="sy-queue-seg" role="group" aria-label="Group queue by" data-testid="queue-view">
           @for (v of views; track v.id) {
-            <button type="button" class="sy-focusable sy-pl-seg-btn" [attr.aria-pressed]="view() === v.id" [attr.data-view]="v.id" (click)="setView(v.id)">{{ v.label }}</button>
+            <button type="button" class="sy-focusable sy-queue-seg-btn" [attr.aria-pressed]="view() === v.id" [attr.data-view]="v.id" (click)="setView(v.id)">{{ v.label }}</button>
           }
         </div>
       }
     </div>
     @if (ui.firstRun()) {
-      <p class="px-4 fs-13 leading-relaxed text-[var(--sy-text-secondary)]" data-testid="pipeline-empty">
+      <p class="px-4 fs-13 leading-relaxed text-[var(--sy-text-secondary)]" data-testid="queue-empty">
         Every agent session on your machines shows up here, whether the orchestrator started it or you did, grouped by project or machine.
       </p>
     } @else if (story().length === 0 && upNext().length === 0) {
-      <p class="px-4 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]" data-testid="pipeline-empty">
+      <p class="px-4 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]" data-testid="queue-empty">
         Nothing is running. Ask the orchestrator for something, or start a session.
       </p>
       <div class="px-3 pt-2 flex flex-wrap gap-1.5">
         <button type="button" class="sy-btn sy-btn-sm sy-btn-soft" (click)="ui.newSession('chat')"><app-icon name="plus" [size]="12" />Agent chat</button>
       </div>
     } @else {
-      <nav class="sy-pl-scroll flex-1 min-h-0 overflow-y-auto px-2 pb-3" aria-labelledby="sy-pipeline-heading" data-testid="pipeline" syMotionReady [syMotionReset]="view()" syFlipGroup [syFlipTrigger]="groups()" [syFlipReset]="view()" [syFlipFadeNew]="false">
+      <nav class="sy-queue-scroll flex-1 min-h-0 overflow-y-auto px-2 pb-3" aria-labelledby="sy-queue-heading" data-testid="queue" syMotionReady [syMotionReset]="view()" syFlipGroup [syFlipTrigger]="groups()" [syFlipReset]="view()" [syFlipFadeNew]="false">
         @if (groups().length > 0) {
-          <div class="sy-pl-band-hdr" data-testid="pipeline-running-section">
-            <span class="sy-pl-band-title">Running</span>
+          <div class="sy-queue-band-hdr" data-testid="queue-running-section">
+            <span class="sy-queue-band-title">Running</span>
           </div>
         }
         @for (p of groups(); track p.key) {
-          <section class="sy-pl-project sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave" [attr.aria-labelledby]="'sy-pl-' + p.key" [attr.data-project]="view() === 'project' ? p.name : null" [attr.data-machine]="view() === 'machine' ? p.name : null">
+          <section class="sy-queue-project sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave" [attr.aria-labelledby]="'sy-queue-' + p.key" [attr.data-project]="view() === 'project' ? p.name : null" [attr.data-machine]="view() === 'machine' ? p.name : null">
             <div class="sy-row-inner">
             <div class="px-2 flex flex-col gap-[3px]">
               <div class="flex items-center gap-2">
@@ -89,7 +89,7 @@ function loadView(): PipelineView {
                     <sy-load-avatar [machine]="m.machine" [size]="16" shape="round" />
                   }
                 }
-                <h3 class="m-0 fs-13.5 font-semibold text-[var(--sy-text)] truncate" [id]="'sy-pl-' + p.key">{{ p.name }}</h3>
+                <h3 class="m-0 fs-13.5 font-semibold text-[var(--sy-text)] truncate" [id]="'sy-queue-' + p.key">{{ p.name }}</h3>
                 @if (machineOf(p); as m) {
                   @if (statusText(m); as st) {
                     <span class="fs-11 text-[var(--sy-text-muted)] shrink-0" data-testid="machine-status">{{ st }}</span>
@@ -108,20 +108,20 @@ function loadView(): PipelineView {
                   }
                 </p>
               }
-              <div class="sy-pl-cats" role="group" [attr.aria-label]="p.name + ' status counts (last 24 hours)'" data-testid="project-scoreboard-strip">
+              <div class="sy-queue-cats" role="group" [attr.aria-label]="p.name + ' status counts (last 24 hours)'" data-testid="project-scoreboard-strip">
                 @for (cat of categories; track cat.id) {
                   @let count = p.counts[cat.id];
                   <button
                     type="button"
-                    class="sy-focusable sy-pl-cat"
-                    [class]="'sy-focusable sy-pl-cat sy-pl-cat-' + cat.id + (count > 0 ? ' sy-pl-cat-nonzero' : ' sy-pl-cat-zero')"
+                    class="sy-focusable sy-queue-cat"
+                    [class]="'sy-focusable sy-queue-cat sy-queue-cat-' + cat.id + (count > 0 ? ' sy-queue-cat-nonzero' : ' sy-queue-cat-zero')"
                     [attr.data-category]="cat.id"
                     [attr.aria-label]="cat.label + ': ' + count + ' in the last 24 hours'"
                     (click)="openScoreboard(p, cat.id)"
                   >
-                    <span class="sy-pl-cat-label">{{ cat.label }}</span>
+                    <span class="sy-queue-cat-label">{{ cat.label }}</span>
                     @if (count > 0) {
-                      <span class="sy-pl-cat-badge font-mono-ide" [attr.data-testid]="'cat-count-' + cat.id" aria-hidden="true">{{ formatBadgeCount(count) }}</span>
+                      <span class="sy-queue-cat-badge font-mono-ide" [attr.data-testid]="'cat-count-' + cat.id" aria-hidden="true">{{ formatBadgeCount(count) }}</span>
                     }
                   </button>
                 }
@@ -140,9 +140,9 @@ function loadView(): PipelineView {
                   <div class="sy-row-inner">
                     <button
                       type="button"
-                      class="sy-focusable sy-pl-more"
+                      class="sy-focusable sy-queue-more"
                       [attr.aria-expanded]="isExpanded(p.key)"
-                      [attr.aria-controls]="'sy-pl-q-' + p.key"
+                      [attr.aria-controls]="'sy-queue-q-' + p.key"
                       data-testid="queued-toggle"
                       (click)="toggle(p.key)"
                     >
@@ -152,7 +152,7 @@ function loadView(): PipelineView {
                   </div>
                 </li>
                 @if (isExpanded(p.key)) {
-                  <li class="sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave" [id]="'sy-pl-q-' + p.key">
+                  <li class="sy-row" animate.enter="sy-row-enter" animate.leave="sy-row-leave" [id]="'sy-queue-q-' + p.key">
                     <div class="sy-row-inner">
                       <ul class="m-0 p-0 list-none flex flex-col gap-px">
                         @for (l of p.queued; track l.key) {
@@ -180,47 +180,47 @@ function loadView(): PipelineView {
         }
 
         @if (upNext().length > 0) {
-          <section class="sy-pl-upnext" aria-labelledby="sy-pl-upnext-heading" data-testid="pipeline-up-next-section">
+          <section class="sy-queue-upnext" aria-labelledby="sy-queue-upnext-heading" data-testid="queue-up-next-section">
             <button
               type="button"
-              class="sy-focusable sy-pl-upnext-toggle"
+              class="sy-focusable sy-queue-upnext-toggle"
               [attr.aria-expanded]="upNextOpen()"
-              aria-controls="sy-pl-upnext-list"
+              aria-controls="sy-queue-upnext-list"
               data-testid="up-next-toggle"
               (click)="upNextOpen.set(!upNextOpen())"
             >
               <span aria-hidden="true">{{ upNextOpen() ? '▾' : '▸' }}</span>
-              <span id="sy-pl-upnext-heading" class="sy-pl-band-title">Up next</span>
-              <span class="sy-pl-upnext-count font-mono-ide" data-testid="up-next-count">{{ upNext().length }}</span>
+              <span id="sy-queue-upnext-heading" class="sy-queue-band-title">Up next</span>
+              <span class="sy-queue-upnext-count font-mono-ide" data-testid="up-next-count">{{ upNext().length }}</span>
             </button>
 
             @if (upNextOpen()) {
-              <ul id="sy-pl-upnext-list" class="m-0 mt-1 p-0 list-none flex flex-col gap-1" data-testid="up-next-list">
+              <ul id="sy-queue-upnext-list" class="m-0 mt-1 p-0 list-none flex flex-col gap-1" data-testid="up-next-list">
                 @for (item of upNext(); track item.issue_id; let idx = $index) {
                   @let placement = predictedPlacement(item);
                   @let wait = waitBadge(item);
-                  <li class="sy-pl-un-item" [class.sy-pl-un-held]="item.held" [attr.data-issue-sid]="item.sid" data-testid="up-next-item">
-                    <div class="sy-pl-un-top">
-                      <sy-issue-id class="sy-pl-un-sid" [issue]="labeledIssue(item)" data-testid="up-next-sid" />
-                      <span class="sy-pl-un-prio font-mono-ide">{{ item.priority }}</span>
+                  <li class="sy-queue-un-item" [class.sy-queue-un-held]="item.held" [attr.data-issue-sid]="item.sid" data-testid="up-next-item">
+                    <div class="sy-queue-un-top">
+                      <sy-issue-id class="sy-queue-un-sid" [issue]="labeledIssue(item)" data-testid="up-next-sid" />
+                      <span class="sy-queue-un-prio font-mono-ide">{{ item.priority }}</span>
                       @if (item.requeued) {
-                        <span class="sy-pl-un-pill sy-pl-un-pill-muted" data-testid="up-next-requeued">re-queued</span>
+                        <span class="sy-queue-un-pill sy-queue-un-pill-muted" data-testid="up-next-requeued">re-queued</span>
                       }
                       @if (item.queue_rank && item.queue_rank > 0) {
-                        <span class="sy-pl-un-pill sy-pl-un-pill-blue" data-testid="up-next-pinned">#{{ item.queue_rank }}</span>
+                        <span class="sy-queue-un-pill sy-queue-un-pill-blue" data-testid="up-next-pinned">#{{ item.queue_rank }}</span>
                       }
-                      <span class="sy-pl-un-title truncate" [syTooltip]="item.title" data-testid="up-next-title">{{ item.title }}</span>
+                      <span class="sy-queue-un-title truncate" [syTooltip]="item.title" data-testid="up-next-title">{{ item.title }}</span>
                     </div>
 
-                    <div class="sy-pl-un-meta">
+                    <div class="sy-queue-un-meta">
                       @if (placement) {
-                        <span class="sy-pl-un-placement truncate" data-testid="up-next-placement" [syTooltip]="'Predicted placement: ' + placement">{{ placement }}</span>
+                        <span class="sy-queue-un-placement truncate" data-testid="up-next-placement" [syTooltip]="'Predicted placement: ' + placement">{{ placement }}</span>
                       }
                       @if (wait) {
                         <span
-                          class="sy-pl-un-pill"
-                          [class.sy-pl-un-pill-amber]="wait.tone === 'amber'"
-                          [class.sy-pl-un-pill-muted]="wait.tone === 'muted'"
+                          class="sy-queue-un-pill"
+                          [class.sy-queue-un-pill-amber]="wait.tone === 'amber'"
+                          [class.sy-queue-un-pill-muted]="wait.tone === 'muted'"
                           [syTooltip]="wait.title"
                           data-testid="up-next-wait"
                         >{{ wait.label }}</span>
@@ -228,15 +228,15 @@ function loadView(): PipelineView {
                     </div>
 
                     @if (item.steering_note) {
-                      <div class="sy-pl-un-note truncate" [syTooltip]="item.steering_note" data-testid="up-next-steering-note">
+                      <div class="sy-queue-un-note truncate" [syTooltip]="item.steering_note" data-testid="up-next-steering-note">
                         Steer: {{ item.steering_note }}
                       </div>
                     }
 
-                    <div class="sy-pl-un-actions">
+                    <div class="sy-queue-un-actions">
                       <button
                         type="button"
-                        class="sy-focusable sy-pl-un-btn"
+                        class="sy-focusable sy-queue-un-btn"
                         [disabled]="queueBusy() || (idx === 0 && !!item.queue_rank)"
                         data-testid="up-next-bump"
                         (click)="bumpToTop(item)"
@@ -244,7 +244,7 @@ function loadView(): PipelineView {
                       @if (item.held && item.hold_id) {
                         <button
                           type="button"
-                          class="sy-focusable sy-pl-un-btn sy-pl-un-btn-amber"
+                          class="sy-focusable sy-queue-un-btn sy-queue-un-btn-amber"
                           [disabled]="queueBusy()"
                           data-testid="up-next-resume"
                           (click)="resumeIssue(item)"
@@ -252,7 +252,7 @@ function loadView(): PipelineView {
                       } @else {
                         <button
                           type="button"
-                          class="sy-focusable sy-pl-un-btn"
+                          class="sy-focusable sy-queue-un-btn"
                           [disabled]="queueBusy()"
                           data-testid="up-next-hold"
                           (click)="holdIssue(item)"
@@ -260,17 +260,17 @@ function loadView(): PipelineView {
                       }
                       <button
                         type="button"
-                        class="sy-focusable sy-pl-un-btn"
-                        [class.sy-pl-un-btn-active]="steeringIssueId() === item.issue_id"
+                        class="sy-focusable sy-queue-un-btn"
+                        [class.sy-queue-un-btn-active]="steeringIssueId() === item.issue_id"
                         data-testid="up-next-steer"
                         (click)="toggleSteerForm(item)"
                       >Steer</button>
                     </div>
 
                     @if (steeringIssueId() === item.issue_id) {
-                      <form class="sy-pl-un-form" data-testid="up-next-steer-form" (submit)="saveSteer(item, $event)">
-                        <div class="sy-pl-un-grid">
-                          <label class="sy-pl-un-field">
+                      <form class="sy-queue-un-form" data-testid="up-next-steer-form" (submit)="saveSteer(item, $event)">
+                        <div class="sy-queue-un-grid">
+                          <label class="sy-queue-un-field">
                             <span>Agent</span>
                             <select
                               [value]="steerAgent()"
@@ -283,7 +283,7 @@ function loadView(): PipelineView {
                               }
                             </select>
                           </label>
-                          <label class="sy-pl-un-field">
+                          <label class="sy-queue-un-field">
                             <span>Model</span>
                             <input
                               type="text"
@@ -293,7 +293,7 @@ function loadView(): PipelineView {
                               (input)="steerModel.set(inputValue($event))"
                             />
                           </label>
-                          <label class="sy-pl-un-field">
+                          <label class="sy-queue-un-field">
                             <span>Effort</span>
                             <select
                               [value]="steerEffort()"
@@ -306,7 +306,7 @@ function loadView(): PipelineView {
                               <option value="high">high</option>
                             </select>
                           </label>
-                          <label class="sy-pl-un-field">
+                          <label class="sy-queue-un-field">
                             <span>OS</span>
                             <select
                               [value]="steerOS()"
@@ -320,7 +320,7 @@ function loadView(): PipelineView {
                             </select>
                           </label>
                         </div>
-                        <label class="sy-pl-un-field">
+                        <label class="sy-queue-un-field">
                           <span>Machine</span>
                           <select
                             [value]="steerMachine()"
@@ -333,7 +333,7 @@ function loadView(): PipelineView {
                             }
                           </select>
                         </label>
-                        <label class="sy-pl-un-field">
+                        <label class="sy-queue-un-field">
                           <span>Steering note</span>
                           <input
                             type="text"
@@ -343,9 +343,9 @@ function loadView(): PipelineView {
                             (input)="steerNote.set(inputValue($event))"
                           />
                         </label>
-                        <div class="sy-pl-un-form-actions">
-                          <button type="submit" class="sy-focusable sy-pl-un-btn sy-pl-un-btn-primary" [disabled]="queueBusy()" data-testid="steer-save">Save</button>
-                          <button type="button" class="sy-focusable sy-pl-un-btn" (click)="closeSteerForm()" data-testid="steer-cancel">Cancel</button>
+                        <div class="sy-queue-un-form-actions">
+                          <button type="submit" class="sy-focusable sy-queue-un-btn sy-queue-un-btn-primary" [disabled]="queueBusy()" data-testid="steer-save">Save</button>
+                          <button type="button" class="sy-focusable sy-queue-un-btn" (click)="closeSteerForm()" data-testid="steer-cancel">Cancel</button>
                         </div>
                       </form>
                     }
@@ -369,16 +369,16 @@ function loadView(): PipelineView {
     }
 
     <ng-template #lineTpl let-l>
-      <div class="sy-pl-line" [class.sy-pl-active]="activeId() === l.id" [attr.data-work-item]="l.sid" [attr.data-state]="l.state" [syContextMenu]="lineMenuFor(l)">
+      <div class="sy-queue-line" [class.sy-queue-active]="activeId() === l.id" [attr.data-work-item]="l.sid" [attr.data-state]="l.state" [syContextMenu]="lineMenuFor(l)">
         <button
           type="button"
-          class="sy-focusable sy-pl-open"
+          class="sy-focusable sy-queue-open"
           [attr.aria-current]="activeId() === l.id ? 'true' : null"
           [disabled]="!l.item"
           (click)="openLine(l)"
         >
           @let tip = osTip(l);
-          <span class="sy-pl-os" [syTooltipTitle]="tip.title" [syTooltip]="tip.body" data-testid="live-os">
+          <span class="sy-queue-os" [syTooltipTitle]="tip.title" [syTooltip]="tip.body" data-testid="live-os">
             @if (osIcon(l); as icon) {
               <app-icon [name]="icon" [size]="15" />
             } @else {
@@ -393,8 +393,8 @@ function loadView(): PipelineView {
               <span class="block truncate fs-11 text-[var(--sy-text-muted)]" data-testid="live-project">{{ l.project }}</span>
             }
             <span
-              class="sy-pl-now block truncate fs-11.5"
-              [class.sy-pl-now-fading]="l.doneFading"
+              class="sy-queue-now block truncate fs-11.5"
+              [class.sy-queue-now-fading]="l.doneFading"
               [attr.data-done-fading]="l.doneFading ? 'true' : null"
               [style.color]="colorOf(l)"
               [syTooltipTitle]="l.nowTooltipTitle"
@@ -412,7 +412,7 @@ function loadView(): PipelineView {
         @if (l.children?.length) {
           <button
             type="button"
-            class="sy-focusable sy-pl-child-toggle"
+            class="sy-focusable sy-queue-child-toggle"
             [attr.aria-expanded]="!isChildrenCollapsed(l.key)"
             [attr.aria-label]="(isChildrenCollapsed(l.key) ? 'Expand ' : 'Collapse ') + l.children.length + ' child ' + (l.children.length === 1 ? 'session' : 'sessions')"
             [syTooltip]="isChildrenCollapsed(l.key) ? 'Show ' + l.children.length + ' child ' + (l.children.length === 1 ? 'session' : 'sessions') : 'Hide child sessions'"
@@ -426,11 +426,11 @@ function loadView(): PipelineView {
           </button>
         }
         @if (l.state === 'asking') {
-          <button type="button" class="sy-focusable sy-pl-ask" data-testid="line-decisions" [attr.aria-label]="'Decisions: ' + l.title" (click)="openDecision(l)">→ Decisions</button>
+          <button type="button" class="sy-focusable sy-queue-ask" data-testid="line-decisions" [attr.aria-label]="'Decisions: ' + l.title" (click)="openDecision(l)">→ Decisions</button>
         }
       </div>
       @if (l.children?.length && !isChildrenCollapsed(l.key)) {
-        <ul class="sy-pl-children" data-testid="child-lines">
+        <ul class="sy-queue-children" data-testid="child-lines">
           @for (c of l.children; track c.key) {
             <li>
               <ng-container *ngTemplateOutlet="childLineTpl; context: { $implicit: c }" />
@@ -441,10 +441,10 @@ function loadView(): PipelineView {
     </ng-template>
 
     <ng-template #childLineTpl let-c>
-      <div class="sy-pl-line sy-pl-child-line" [class.sy-pl-active]="activeId() === c.id" [attr.data-work-item]="c.sid" [attr.data-state]="c.state" data-testid="child-line" [syContextMenu]="lineMenuFor(c)">
+      <div class="sy-queue-line sy-queue-child-line" [class.sy-queue-active]="activeId() === c.id" [attr.data-work-item]="c.sid" [attr.data-state]="c.state" data-testid="child-line" [syContextMenu]="lineMenuFor(c)">
         <button
           type="button"
-          class="sy-focusable sy-pl-open sy-pl-child-open"
+          class="sy-focusable sy-queue-open sy-queue-child-open"
           [attr.aria-current]="activeId() === c.id ? 'true' : null"
           [disabled]="!c.item"
           (click)="openLine(c)"
@@ -453,8 +453,8 @@ function loadView(): PipelineView {
           <span class="flex-1 min-w-0">
             <span class="block truncate fs-12 text-[var(--sy-text-secondary)]" [syTooltip]="c.title">{{ c.title }}</span>
             <span
-              class="sy-pl-now block truncate fs-11"
-              [class.sy-pl-now-fading]="c.doneFading"
+              class="sy-queue-now block truncate fs-11"
+              [class.sy-queue-now-fading]="c.doneFading"
               [style.color]="colorOf(c)"
               [syTooltipTitle]="c.nowTooltipTitle"
               [syTooltip]="c.nowTitle"
@@ -468,7 +468,7 @@ function loadView(): PipelineView {
         @if (c.children?.length) {
           <button
             type="button"
-            class="sy-focusable sy-pl-child-toggle"
+            class="sy-focusable sy-queue-child-toggle"
             [attr.aria-expanded]="!isChildrenCollapsed(c.key)"
             [attr.aria-label]="(isChildrenCollapsed(c.key) ? 'Expand ' : 'Collapse ') + c.children.length + ' child ' + (c.children.length === 1 ? 'session' : 'sessions')"
             data-testid="children-toggle"
@@ -481,11 +481,11 @@ function loadView(): PipelineView {
           </button>
         }
         @if (c.state === 'asking') {
-          <button type="button" class="sy-focusable sy-pl-ask" data-testid="line-decisions" [attr.aria-label]="'Decisions: ' + c.title" (click)="openDecision(c)">→ Decisions</button>
+          <button type="button" class="sy-focusable sy-queue-ask" data-testid="line-decisions" [attr.aria-label]="'Decisions: ' + c.title" (click)="openDecision(c)">→ Decisions</button>
         }
       </div>
       @if (c.children?.length && !isChildrenCollapsed(c.key)) {
-        <ul class="sy-pl-children" data-testid="child-lines">
+        <ul class="sy-queue-children" data-testid="child-lines">
           @for (gc of c.children; track gc.key) {
             <li>
               <ng-container *ngTemplateOutlet="childLineTpl; context: { $implicit: gc }" />
@@ -496,10 +496,10 @@ function loadView(): PipelineView {
     </ng-template>
   `,
   styles: `
-    .sy-pl-scroll {
+    .sy-queue-scroll {
       scrollbar-gutter: stable;
     }
-    .sy-pl-os {
+    .sy-queue-os {
       display: inline-flex;
       flex: none;
       align-items: center;
@@ -507,14 +507,14 @@ function loadView(): PipelineView {
       width: 16px;
       color: var(--sy-text-secondary);
     }
-    .sy-pl-seg {
+    .sy-queue-seg {
       display: inline-flex;
       padding: 2px;
       gap: 2px;
       border-radius: var(--sy-radius-md);
       background: rgba(255, 255, 255, 0.05);
     }
-    .sy-pl-seg-btn {
+    .sy-queue-seg-btn {
       padding: 2px 8px;
       border: 0;
       border-radius: var(--sy-radius-sm);
@@ -523,19 +523,19 @@ function loadView(): PipelineView {
       font-size: calc(var(--sy-fs) * 11.5);
       cursor: pointer;
     }
-    .sy-pl-seg-btn[aria-pressed='true'] {
+    .sy-queue-seg-btn[aria-pressed='true'] {
       background: var(--sy-blue-soft);
       color: var(--sy-text);
     }
-    .sy-pl-project {
+    .sy-queue-project {
       padding: 10px 0 6px;
       border-top: 1px solid rgba(255, 255, 255, 0.05);
     }
-    .sy-pl-project:first-child {
+    .sy-queue-project:first-child {
       border-top: 0;
       padding-top: 2px;
     }
-    .sy-pl-cats {
+    .sy-queue-cats {
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 4px;
@@ -543,7 +543,7 @@ function loadView(): PipelineView {
       margin-top: 8px;
       margin-bottom: 2px;
     }
-    .sy-pl-cat {
+    .sy-queue-cat {
       position: relative;
       display: flex;
       align-items: center;
@@ -563,28 +563,28 @@ function loadView(): PipelineView {
       cursor: pointer;
       transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
     }
-    :host-context([data-theme='light']) .sy-pl-cat {
+    :host-context([data-theme='light']) .sy-queue-cat {
       border-color: rgba(0, 0, 0, 0.09);
       background: rgba(0, 0, 0, 0.025);
     }
-    .sy-pl-cat:hover {
+    .sy-queue-cat:hover {
       background: var(--sy-raised);
       color: var(--sy-text);
     }
-    .sy-pl-cat-zero {
+    .sy-queue-cat-zero {
       opacity: 0.6;
     }
-    .sy-pl-cat-zero:hover {
+    .sy-queue-cat-zero:hover {
       opacity: 1;
     }
-    .sy-pl-cat-label {
+    .sy-queue-cat-label {
       display: block;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .sy-pl-cat-badge {
+    .sy-queue-cat-badge {
       position: absolute;
       top: -7px;
       right: -2px;
@@ -605,65 +605,65 @@ function loadView(): PipelineView {
       color: var(--sy-text);
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
     }
-    .sy-pl-cat-needsYou.sy-pl-cat-nonzero {
+    .sy-queue-cat-needsYou.sy-queue-cat-nonzero {
       background: var(--sy-amber-soft);
       border-color: var(--sy-amber-border);
       color: var(--sy-amber-fg);
     }
-    .sy-pl-cat-needsYou .sy-pl-cat-badge {
+    .sy-queue-cat-needsYou .sy-queue-cat-badge {
       background: var(--sy-amber);
       color: #1b1406;
     }
-    .sy-pl-cat-active.sy-pl-cat-nonzero {
+    .sy-queue-cat-active.sy-queue-cat-nonzero {
       background: var(--sy-blue-soft);
       border-color: rgba(96, 165, 250, 0.35);
       color: var(--sy-blue);
     }
-    .sy-pl-cat-active .sy-pl-cat-badge {
+    .sy-queue-cat-active .sy-queue-cat-badge {
       background: var(--sy-blue);
       color: #ffffff;
     }
-    .sy-pl-cat-queued.sy-pl-cat-nonzero {
+    .sy-queue-cat-queued.sy-queue-cat-nonzero {
       background: var(--sy-raised);
       border-color: var(--sy-raised-strong);
       color: var(--sy-text-secondary);
     }
-    .sy-pl-cat-idle.sy-pl-cat-nonzero {
+    .sy-queue-cat-idle.sy-queue-cat-nonzero {
       background: var(--sy-raised);
       border-color: var(--sy-raised-strong);
       color: var(--sy-text-secondary);
     }
-    .sy-pl-cat-done.sy-pl-cat-nonzero {
+    .sy-queue-cat-done.sy-queue-cat-nonzero {
       background: var(--sy-green-soft);
       border-color: rgba(74, 222, 128, 0.3);
       color: #a8dbb3;
     }
-    .sy-pl-cat-done .sy-pl-cat-badge {
+    .sy-queue-cat-done .sy-queue-cat-badge {
       background: var(--sy-green);
       color: #0b2413;
     }
-    :host-context([data-theme='light']) .sy-pl-cat-done.sy-pl-cat-nonzero {
+    :host-context([data-theme='light']) .sy-queue-cat-done.sy-queue-cat-nonzero {
       color: #145328;
     }
-    :host-context([data-theme='light']) .sy-pl-cat-done .sy-pl-cat-badge {
+    :host-context([data-theme='light']) .sy-queue-cat-done .sy-queue-cat-badge {
       color: #ffffff;
     }
-    :host-context([data-theme='light']) .sy-pl-cat-needsYou .sy-pl-cat-badge {
+    :host-context([data-theme='light']) .sy-queue-cat-needsYou .sy-queue-cat-badge {
       color: #ffffff;
     }
-    .sy-pl-line {
+    .sy-queue-line {
       display: flex;
       align-items: center;
       border-radius: var(--sy-radius-md);
     }
-    .sy-pl-line:hover,
-    .sy-pl-line.sy-pl-active {
+    .sy-queue-line:hover,
+    .sy-queue-line.sy-queue-active {
       background: rgba(255, 255, 255, 0.05);
     }
-    .sy-pl-line.sy-pl-active {
+    .sy-queue-line.sy-queue-active {
       background: var(--sy-blue-soft);
     }
-    .sy-pl-open {
+    .sy-queue-open {
       flex: 1;
       min-width: 0;
       display: flex;
@@ -676,10 +676,10 @@ function loadView(): PipelineView {
       text-align: left;
       cursor: pointer;
     }
-    .sy-pl-open:disabled {
+    .sy-queue-open:disabled {
       cursor: default;
     }
-    .sy-pl-ask {
+    .sy-queue-ask {
       flex: none;
       margin-right: 6px;
       padding: 3px 7px;
@@ -692,11 +692,11 @@ function loadView(): PipelineView {
       white-space: nowrap;
       cursor: pointer;
     }
-    .sy-pl-ask:hover {
+    .sy-queue-ask:hover {
       background: var(--sy-amber-soft-hover);
       color: var(--sy-amber-fg-hover);
     }
-    .sy-pl-more {
+    .sy-queue-more {
       display: flex;
       align-items: center;
       gap: 6px;
@@ -710,10 +710,10 @@ function loadView(): PipelineView {
       text-align: left;
       cursor: pointer;
     }
-    .sy-pl-more:hover {
+    .sy-queue-more:hover {
       background: rgba(255, 255, 255, 0.05);
     }
-    .sy-pl-child-toggle {
+    .sy-queue-child-toggle {
       flex: none;
       display: inline-flex;
       align-items: center;
@@ -727,11 +727,11 @@ function loadView(): PipelineView {
       font-size: calc(var(--sy-fs) * 11);
       cursor: pointer;
     }
-    .sy-pl-child-toggle:hover {
+    .sy-queue-child-toggle:hover {
       background: rgba(255, 255, 255, 0.07);
       color: var(--sy-text);
     }
-    .sy-pl-children {
+    .sy-queue-children {
       margin: 1px 0 3px 26px;
       padding: 0 0 0 8px;
       list-style: none;
@@ -740,40 +740,40 @@ function loadView(): PipelineView {
       flex-direction: column;
       gap: 1px;
     }
-    .sy-pl-child-open {
+    .sy-queue-child-open {
       gap: 8px;
       padding: 4px 8px 4px 6px;
     }
-    .sy-pl-now {
+    .sy-queue-now {
       transition: opacity 550ms ease-out;
     }
-    .sy-pl-now.sy-pl-now-fading {
+    .sy-queue-now.sy-queue-now-fading {
       opacity: 0;
     }
     @media (prefers-reduced-motion: reduce) {
-      .sy-pl-now {
+      .sy-queue-now {
         transition: none;
       }
     }
-    .sy-pl-band-hdr {
+    .sy-queue-band-hdr {
       display: flex;
       align-items: center;
       gap: 6px;
       padding: 4px 8px 2px;
     }
-    .sy-pl-band-title {
+    .sy-queue-band-title {
       font-size: calc(var(--sy-fs) * 10.5);
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--sy-text-muted);
     }
-    .sy-pl-upnext {
+    .sy-queue-upnext {
       margin-top: 8px;
       padding-top: 8px;
       border-top: 1px solid rgba(255, 255, 255, 0.07);
     }
-    .sy-pl-upnext-toggle {
+    .sy-queue-upnext-toggle {
       display: flex;
       align-items: center;
       gap: 6px;
@@ -786,11 +786,11 @@ function loadView(): PipelineView {
       cursor: pointer;
       text-align: left;
     }
-    .sy-pl-upnext-toggle:hover {
+    .sy-queue-upnext-toggle:hover {
       background: rgba(255, 255, 255, 0.04);
       color: var(--sy-text);
     }
-    .sy-pl-upnext-count {
+    .sy-queue-upnext-count {
       margin-left: auto;
       padding: 1px 6px;
       border-radius: 999px;
@@ -798,7 +798,7 @@ function loadView(): PipelineView {
       color: var(--sy-text-secondary);
       font-size: calc(var(--sy-fs) * 10);
     }
-    .sy-pl-un-item {
+    .sy-queue-un-item {
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -807,22 +807,22 @@ function loadView(): PipelineView {
       border: 1px solid rgba(255, 255, 255, 0.06);
       background: rgba(255, 255, 255, 0.02);
     }
-    .sy-pl-un-item.sy-pl-un-held {
+    .sy-queue-un-item.sy-queue-un-held {
       border-color: var(--sy-amber-border);
       background: rgba(245, 158, 11, 0.05);
     }
-    .sy-pl-un-top {
+    .sy-queue-un-top {
       display: flex;
       align-items: center;
       gap: 5px;
       min-width: 0;
     }
-    .sy-pl-un-sid {
+    .sy-queue-un-sid {
       flex: none;
       font-size: calc(var(--sy-fs) * 10.5);
       color: var(--sy-text-muted);
     }
-    .sy-pl-un-prio {
+    .sy-queue-un-prio {
       flex: none;
       font-size: calc(var(--sy-fs) * 9.5);
       padding: 0 4px;
@@ -830,24 +830,24 @@ function loadView(): PipelineView {
       background: rgba(255, 255, 255, 0.07);
       color: var(--sy-text-secondary);
     }
-    .sy-pl-un-title {
+    .sy-queue-un-title {
       flex: 1;
       min-width: 0;
       font-size: calc(var(--sy-fs) * 12);
       color: var(--sy-text);
     }
-    .sy-pl-un-meta {
+    .sy-queue-un-meta {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
       gap: 5px;
       min-width: 0;
     }
-    .sy-pl-un-placement {
+    .sy-queue-un-placement {
       font-size: calc(var(--sy-fs) * 11);
       color: var(--sy-text-secondary);
     }
-    .sy-pl-un-pill {
+    .sy-queue-un-pill {
       display: inline-flex;
       align-items: center;
       padding: 1px 5px;
@@ -856,33 +856,33 @@ function loadView(): PipelineView {
       font-weight: 500;
       white-space: nowrap;
     }
-    .sy-pl-un-pill-amber {
+    .sy-queue-un-pill-amber {
       background: var(--sy-amber-soft);
       color: var(--sy-amber-fg);
       box-shadow: inset 0 0 0 1px var(--sy-amber-border);
     }
-    .sy-pl-un-pill-blue {
+    .sy-queue-un-pill-blue {
       background: var(--sy-blue-soft);
       color: var(--sy-blue);
     }
-    .sy-pl-un-pill-muted {
+    .sy-queue-un-pill-muted {
       background: rgba(255, 255, 255, 0.07);
       color: var(--sy-text-secondary);
     }
-    .sy-pl-un-note {
+    .sy-queue-un-note {
       font-size: calc(var(--sy-fs) * 11);
       color: var(--sy-blue);
       padding: 2px 6px;
       border-radius: var(--sy-radius-sm);
       background: var(--sy-blue-soft);
     }
-    .sy-pl-un-actions {
+    .sy-queue-un-actions {
       display: flex;
       align-items: center;
       gap: 4px;
       margin-top: 2px;
     }
-    .sy-pl-un-btn {
+    .sy-queue-un-btn {
       padding: 2px 7px;
       border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: var(--sy-radius-sm);
@@ -891,26 +891,26 @@ function loadView(): PipelineView {
       font-size: calc(var(--sy-fs) * 10.5);
       cursor: pointer;
     }
-    .sy-pl-un-btn:hover:not(:disabled) {
+    .sy-queue-un-btn:hover:not(:disabled) {
       background: rgba(255, 255, 255, 0.1);
       color: var(--sy-text);
     }
-    .sy-pl-un-btn:disabled {
+    .sy-queue-un-btn:disabled {
       opacity: 0.45;
       cursor: default;
     }
-    .sy-pl-un-btn-amber {
+    .sy-queue-un-btn-amber {
       background: var(--sy-amber-soft);
       border-color: var(--sy-amber-border);
       color: var(--sy-amber-fg);
     }
-    .sy-pl-un-btn-active,
-    .sy-pl-un-btn-primary {
+    .sy-queue-un-btn-active,
+    .sy-queue-un-btn-primary {
       background: var(--sy-blue-soft);
       border-color: rgba(96, 165, 250, 0.4);
       color: var(--sy-text);
     }
-    .sy-pl-un-form {
+    .sy-queue-un-form {
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -920,23 +920,23 @@ function loadView(): PipelineView {
       background: rgba(0, 0, 0, 0.2);
       border: 1px solid rgba(255, 255, 255, 0.08);
     }
-    .sy-pl-un-grid {
+    .sy-queue-un-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 5px;
     }
-    .sy-pl-un-field {
+    .sy-queue-un-field {
       display: flex;
       flex-direction: column;
       gap: 2px;
       min-width: 0;
     }
-    .sy-pl-un-field span {
+    .sy-queue-un-field span {
       font-size: calc(var(--sy-fs) * 10);
       color: var(--sy-text-muted);
     }
-    .sy-pl-un-field input,
-    .sy-pl-un-field select {
+    .sy-queue-un-field input,
+    .sy-queue-un-field select {
       width: 100%;
       min-width: 0;
       padding: 3px 6px;
@@ -946,7 +946,7 @@ function loadView(): PipelineView {
       color: var(--sy-text);
       font-size: calc(var(--sy-fs) * 11);
     }
-    .sy-pl-un-form-actions {
+    .sy-queue-un-form-actions {
       display: flex;
       justify-content: flex-end;
       gap: 5px;
@@ -954,7 +954,7 @@ function loadView(): PipelineView {
     }
   `,
 })
-export class PipelineRailComponent {
+export class QueueRailComponent {
   readonly activeId = input('');
   readonly open = output<WorkItem>();
   readonly ui = inject(ViewUiStore);
@@ -1008,8 +1008,8 @@ export class PipelineRailComponent {
   readonly words = SPINNER_WORDS;
   readonly categories = SCOREBOARD_CATEGORIES;
 
-  /** Ordered "Up next" ready/re-queued issues with predicted placement (GET /api/pipeline/queue). */
-  readonly upNext = signal<PipelineQueueItem[]>([]);
+  /** Ordered "Up next" ready/re-queued issues with predicted placement (GET /api/queue). */
+  readonly upNext = signal<QueueItem[]>([]);
   readonly upNextOpen = signal(true);
   readonly queueBusy = signal(false);
   readonly steeringIssueId = signal<string | null>(null);
@@ -1049,8 +1049,8 @@ export class PipelineRailComponent {
   });
 
   /** The grouping, a per-viewer preference that survives reloads. */
-  readonly view = signal<PipelineView>(loadView());
-  readonly views: { id: PipelineView; label: string }[] = [
+  readonly view = signal<QueueView>(loadView());
+  readonly views: { id: QueueView; label: string }[] = [
     { id: 'project', label: 'Project' },
     { id: 'machine', label: 'Machine' },
   ];
@@ -1082,7 +1082,7 @@ export class PipelineRailComponent {
 
   async refreshUpNext(): Promise<void> {
     try {
-      const res = await this.api.getPipelineQueue();
+      const res = await this.api.getQueue();
       this.upNext.set(res.items ?? []);
     } catch {
       // Keep last known queue on transient network errors.
@@ -1090,29 +1090,29 @@ export class PipelineRailComponent {
   }
 
   /** An Up Next item as an issue for <sy-issue-id> (the shared <ID>-<slug> label). */
-  labeledIssue(item: PipelineQueueItem): LabeledIssue {
+  labeledIssue(item: QueueItem): LabeledIssue {
     return { sid: item.sid, slug: item.slug, external_id: item.external_id, display_id: item.display_id };
   }
 
-  predictedPlacement(item: PipelineQueueItem): string {
+  predictedPlacement(item: QueueItem): string {
     return formatPredictedPlacement(item);
   }
 
-  waitBadge(item: PipelineQueueItem) {
+  waitBadge(item: QueueItem) {
     return formatWaitBadge(item);
   }
 
-  async bumpToTop(item: PipelineQueueItem): Promise<void> {
+  async bumpToTop(item: QueueItem): Promise<void> {
     this.queueBusy.set(true);
     try {
-      const res = await this.api.reorderPipeline({ bump_issue_id: item.issue_id });
+      const res = await this.api.reorderQueue({ bump_issue_id: item.issue_id });
       this.upNext.set(res.items ?? []);
     } finally {
       this.queueBusy.set(false);
     }
   }
 
-  async holdIssue(item: PipelineQueueItem): Promise<void> {
+  async holdIssue(item: QueueItem): Promise<void> {
     this.queueBusy.set(true);
     try {
       await this.api.createHold({ issue_id: item.issue_id });
@@ -1122,7 +1122,7 @@ export class PipelineRailComponent {
     }
   }
 
-  async resumeIssue(item: PipelineQueueItem): Promise<void> {
+  async resumeIssue(item: QueueItem): Promise<void> {
     if (!item.hold_id) return;
     this.queueBusy.set(true);
     try {
@@ -1133,7 +1133,7 @@ export class PipelineRailComponent {
     }
   }
 
-  toggleSteerForm(item: PipelineQueueItem): void {
+  toggleSteerForm(item: QueueItem): void {
     if (this.steeringIssueId() === item.issue_id) {
       this.closeSteerForm();
       return;
@@ -1151,7 +1151,7 @@ export class PipelineRailComponent {
     this.steeringIssueId.set(null);
   }
 
-  async saveSteer(item: PipelineQueueItem, event: Event): Promise<void> {
+  async saveSteer(item: QueueItem, event: Event): Promise<void> {
     event.preventDefault();
     this.queueBusy.set(true);
     try {
@@ -1178,7 +1178,7 @@ export class PipelineRailComponent {
     return (event.target as HTMLSelectElement | null)?.value ?? '';
   }
 
-  setView(v: PipelineView): void {
+  setView(v: QueueView): void {
     this.view.set(v);
     try {
       localStorage.setItem(VIEW_KEY, v);

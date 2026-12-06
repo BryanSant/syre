@@ -57,7 +57,7 @@ const DEFAULT_QUESTION_SETTINGS: QuestionSettings = {
 
 /**
  * Two-Track Autopilot Policy Settings UI (SYR-8D5WZ):
- * - Track 1 · Pipeline & Routing: dispatch_unit, epic_affinity, per-stage routing_policy, recovery_policy ladders.
+ * - Track 1 · Queue & Routing: dispatch_unit, epic_affinity, per-stage routing_policy, recovery_policy ladders.
  * - Track 2 · Decisions: autonomy_level, delegation_grace_seconds, auto_permission_timeout_seconds,
  *   category_routes, auto_answer_hard_to_reverse, safety_valve_categories.
  * Supports fleet default and per-project scopes plus declarative JSON Export / Import.
@@ -78,7 +78,7 @@ const DEFAULT_QUESTION_SETTINGS: QuestionSettings = {
             Autopilot Policy
           </div>
           <p class="m-0 mt-0.5 fs-11.5 text-[var(--sy-text-secondary)]">
-            Declarative two-track fleet &amp; project policy for Pipeline execution and Decisions judgment.
+            Declarative two-track fleet &amp; project policy for Queue execution and Decisions judgment.
           </p>
         </div>
 
@@ -192,7 +192,7 @@ const DEFAULT_QUESTION_SETTINGS: QuestionSettings = {
           [attr.aria-selected]="activeTab() === 'track1'"
           (click)="activeTab.set('track1')"
         >
-          Track 1 · Pipeline &amp; Routing
+          Track 1 · Queue &amp; Routing
         </button>
         <button
           type="button"
@@ -212,7 +212,7 @@ const DEFAULT_QUESTION_SETTINGS: QuestionSettings = {
       @if (loading()) {
         <p class="text-[var(--sy-text-muted)]">Loading Autopilot policy…</p>
       } @else if (activeTab() === 'track1') {
-        <!-- TRACK 1: Pipeline & Routing -->
+        <!-- TRACK 1: Queue & Routing -->
         <div class="space-y-4" data-testid="track1-panel">
           <!-- Block A: Scheduling Granularity & Affinity -->
           <fieldset class="space-y-2.5 pt-1">

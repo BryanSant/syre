@@ -3,7 +3,7 @@ import { expect, Page, test } from '@playwright/test';
 import { E2E_STATE_FILE } from './global-setup';
 
 /**
- * Pipeline data end to end (SYR-NAYVC, SYR-RJ8P7): a mock chat turn with the SHOW_ACTIVITY
+ * Activity data end to end (SYR-NAYVC, SYR-RJ8P7): a mock chat turn with the SHOW_ACTIVITY
  * directive walks thinking -> working -> speaking -> done, and syred's rate-limited
  * session.activity reaches the browser as fleet.update kind "activity"; the fleet snapshot
  * carries the activity set and every online machine's load. No UI is asserted: this is the

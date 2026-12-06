@@ -188,7 +188,7 @@ describe('work items (work-logic)', () => {
     expect(buildWorkItems(inputs({ tasks: [t], reviewed: { v: 'approved' } }))[0].column).toBe('done');
   });
 
-  it('groups pipeline work by project, attention first', () => {
+  it('groups queue work by project, attention first', () => {
     const projects = [
       { id: 'p-web', sid: 'pweb', name: 'web', is_default: false, created_at: '' },
       { id: 'p-api', sid: 'papi', name: 'api', is_default: false, created_at: '' },
@@ -749,8 +749,8 @@ describe('decisions queue', () => {
       TestBed.inject(FleetStore).upsertWorker(worker());
       TestBed.inject(FleetStore).upsertTask(task('a', 'running'));
       const { DecisionsRailComponent } = await import('./work/decisions-rail.component');
-      const { PipelineRailComponent } = await import('./work/pipeline-rail.component');
-      for (const cmp of [DecisionsRailComponent, PipelineRailComponent, DecisionsDialogComponent]) {
+      const { QueueRailComponent } = await import('./work/queue-rail.component');
+      for (const cmp of [DecisionsRailComponent, QueueRailComponent, DecisionsDialogComponent]) {
         if (cmp === DecisionsDialogComponent) TestBed.inject(DecisionsStore).open('q:a');
         const fixture = TestBed.createComponent(cmp as never);
         fixture.detectChanges();
@@ -764,15 +764,15 @@ describe('decisions queue', () => {
       }
     });
 
-    it('pipeline toggles Project and Machine grouping and remembers the choice (SYR-HQ2YG)', async () => {
-      localStorage.removeItem('syre.pipeline.view');
+    it('queue toggles Project and Machine grouping and remembers the choice (SYR-HQ2YG)', async () => {
+      localStorage.removeItem('syre.queue.view');
       TestBed.inject(FleetStore).upsertWorker(worker());
       TestBed.inject(FleetStore).upsertTask(task('a', 'running'));
-      const { PipelineRailComponent } = await import('./work/pipeline-rail.component');
-      const fixture = TestBed.createComponent(PipelineRailComponent);
+      const { QueueRailComponent } = await import('./work/queue-rail.component');
+      const fixture = TestBed.createComponent(QueueRailComponent);
       fixture.detectChanges();
       const root = fixture.nativeElement as HTMLElement;
-      const btn = (v: string) => root.querySelector<HTMLButtonElement>(`[data-testid="pipeline-view"] [data-view="${v}"]`)!;
+      const btn = (v: string) => root.querySelector<HTMLButtonElement>(`[data-testid="queue-view"] [data-view="${v}"]`)!;
       expect(btn('project').getAttribute('aria-pressed')).toBe('true');
       expect(btn('machine').getAttribute('aria-pressed')).toBe('false');
       expect(root.querySelector('[data-project]')).toBeTruthy();
@@ -783,17 +783,17 @@ describe('decisions queue', () => {
       expect(root.querySelector('[data-project]')).toBeNull();
       expect(root.querySelector('[data-machine]')).toBeTruthy();
       expect(root.querySelector('[data-testid="live-project"]')).toBeTruthy();
-      expect(localStorage.getItem('syre.pipeline.view')).toBe('machine');
+      expect(localStorage.getItem('syre.queue.view')).toBe('machine');
       fixture.destroy();
-      const again = TestBed.createComponent(PipelineRailComponent);
+      const again = TestBed.createComponent(QueueRailComponent);
       again.detectChanges();
       expect(again.componentInstance.view()).toBe('machine');
       again.destroy();
-      localStorage.removeItem('syre.pipeline.view');
+      localStorage.removeItem('syre.queue.view');
     });
 
-    it('pipeline renders collapsible indented child rows and orbits active children when collapsed (SYR-J8JNK)', async () => {
-      localStorage.removeItem('syre.pipeline.view');
+    it('queue renders collapsible indented child rows and orbits active children when collapsed (SYR-J8JNK)', async () => {
+      localStorage.removeItem('syre.queue.view');
       const fleet = TestBed.inject(FleetStore);
       fleet.upsertWorker(worker());
       fleet.upsertTask(task('p-parent', 'running', { origin: 'external', project_id: '', agent: 'claude', title: 'Main claude session' }));
@@ -806,8 +806,8 @@ describe('decisions queue', () => {
           parent_task_id: 'p-parent',
         }),
       );
-      const { PipelineRailComponent } = await import('./work/pipeline-rail.component');
-      const fixture = TestBed.createComponent(PipelineRailComponent);
+      const { QueueRailComponent } = await import('./work/queue-rail.component');
+      const fixture = TestBed.createComponent(QueueRailComponent);
       const opened: string[] = [];
       fixture.componentInstance.open.subscribe((it) => opened.push(it.id));
       fixture.detectChanges();
@@ -818,7 +818,7 @@ describe('decisions queue', () => {
       expect(childLines[0].textContent).toContain('Driven grok session');
 
       // Clicking the child row opens the child session.
-      childLines[0].querySelector<HTMLButtonElement>('button.sy-pl-open')!.click();
+      childLines[0].querySelector<HTMLButtonElement>('button.sy-queue-open')!.click();
       expect(opened).toEqual(['p-child']);
 
       // Collapsing hides the child list and shows an orbiting dot on the parent spinner.
@@ -893,7 +893,7 @@ describe('wall', () => {
     TestBed.resetTestingModule();
   });
 
-  it('suggests asking and running pipeline work, never observed or queued sessions', () => {
+  it('suggests asking and running queue work, never observed or queued sessions', () => {
     const items = buildWorkItems(
       inputs({ tasks: [task('r', 'running'), task('w', 'waiting_input'), task('q', 'queued'), task('o', 'running', { origin: 'external' })] }),
     );
@@ -1046,10 +1046,10 @@ describe('view shell', () => {
     const el = fixture.nativeElement as HTMLElement;
     const buttons = () => Array.from(el.querySelectorAll<HTMLButtonElement>('[data-testid="layout-buttons"] button'));
     expect(buttons().map((b) => [b.dataset['panel'], b.getAttribute('aria-label'), b.getAttribute('aria-pressed')])).toEqual([
-      ['left', 'Pipeline panel', 'true'],
+      ['left', 'Queue panel', 'true'],
       ['right', 'Decisions panel', 'true'],
     ]);
-    // Each shows at the widths its panel does: Pipeline from lg, Decisions from md.
+    // Each shows at the widths its panel does: Queue from lg, Decisions from md.
     expect(buttons()[0].className).toContain('lg:inline-flex');
     expect(buttons()[1].className).not.toContain('lg:inline-flex');
     // VS Code's keys, named for assistive tech (jsdom isn't a Mac: Ctrl).

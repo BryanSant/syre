@@ -13,7 +13,7 @@ field is a guess. People think in projects and work items, not in folders and br
 
 | Entry point | Where | Knows | Asks |
 |---|---|---|---|
-| Pipeline: Agent chat / Terminal | Work, left rail | nothing | everything, defaults from recent use |
+| Queue: Agent chat / Terminal | Work, left rail | nothing | everything, defaults from recent use |
 | Orchestrator tab `+` menu | Work, tabs | nothing | as above |
 | Orchestrator chat header: Terminal | Work, chat header | the chat's machines (scope) and folder | project (optional) |
 | Palette: New agent chat… / New terminal… | everywhere (⌘K) | the current view: a selected project or issue on Plan, a machine on Fleet | what the view doesn't say |
@@ -21,7 +21,7 @@ field is a guess. People think in projects and work items, not in folders and br
 | Issue panel: Work on it (new) | Plan, issue panel | project, issue, its repo bindings | where (machine), agent |
 | Projects and repos: Chat on a repo | Projects dialog | project, repo | work item (optional) |
 | Machine detail: Terminal / New chat | Fleet, machine detail | the machine | project (optional) |
-| Phone: inbox | Mobile | nothing (phone sessions are rare) | as Pipeline, one screen at a time |
+| Phone: inbox | Mobile | nothing (phone sessions are rare) | as Queue, one screen at a time |
 
 Observe shows sessions only and has no New session entry.
 
@@ -45,7 +45,7 @@ line at the top.
 5. **Where and what**: machine (the scorer's suggestion first: checkout locality, headroom,
    machine policy), then Agent (account, model) or Terminal (shell).
 
-**Plain shell stays one click.** Terminal from Pipeline, the palette or a machine opens a
+**Plain shell stays one click.** Terminal from Queue, the palette or a machine opens a
 shell in the home folder at once, with no project. The dialog only opens when the user
 holds ⌥ (or picks "Terminal in a project…" from the menu next to the button).
 
@@ -68,7 +68,7 @@ Desktop, opened from an issue (project, issue and repo known):
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-Desktop, opened from Pipeline with ⌥ (nothing known):
+Desktop, opened from Queue with ⌥ (nothing known):
 
 ```
 ┌ New session ─────────────────────────────────────────────────────────┐

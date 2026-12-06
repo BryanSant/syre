@@ -15,7 +15,7 @@ import { DecisionGroupComponent } from '../../features/decisions/decision-group.
 import { DecisionItemComponent } from '../../features/decisions/decision-item.component';
 
 /**
- * The phone default: watch and answer. Pending decisions, a glance at the pipeline
+ * The phone default: watch and answer. Pending decisions, a glance at the queue
  * and reviews, the orchestrator one tap away, and the quiet emergency brake at the bottom.
  * No board, wall or placement editing on a phone.
  */

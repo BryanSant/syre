@@ -92,7 +92,7 @@ type SettingsUpdate struct {
 
 // applySettings validates, persists and activates a settings change in one place:
 // it updates s.cfg under cfgMu, writes SQLite, and hot-reloads the orchestrator.
-// Settings that have their own Hub writer (global Autopilot and the fleet pipeline
+// Settings that have their own Hub writer (global Autopilot and the fleet queue
 // policy) are validated here with everything else and then written through that writer,
 // so every surface audits them and records them on the fleet timeline the same way.
 func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
@@ -307,8 +307,8 @@ func (s *Server) applySettings(ctx context.Context, u SettingsUpdate) error {
 
 // --- One writer per fleet setting ---
 //
-// Global Autopilot (SetGlobalAutopilot) and the fleet pipeline policy below are written
-// only through these Hub methods, whatever the surface (PUT /api/settings,
+// Global Autopilot (SetGlobalAutopilot) and the fleet queue policy below (dispatch unit,
+// routing) are written only through these Hub methods, whatever the surface (PUT /api/settings,
 // PUT /api/autopilot/policy, the MCP control tool, RemoteFleetClient), so each change is
 // validated, normalized, stored, audited and put on the fleet timeline the same way.
 

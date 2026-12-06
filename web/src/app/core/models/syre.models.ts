@@ -747,8 +747,8 @@ export interface Issue {
   ref?: ExternalRef;
 }
 
-/** One ready/re-queued issue in GET /api/pipeline/queue with predicted placement and hold/steering state. */
-export interface PipelineQueueItem {
+/** One ready/re-queued issue in GET /api/queue with predicted placement and hold/steering state. */
+export interface QueueItem {
   issue_id: string;
   sid: string;
   slug: string;

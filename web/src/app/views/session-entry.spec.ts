@@ -7,7 +7,7 @@ import { FleetStore } from '../core/state/fleet.store';
 import { IssueStore } from '../core/state/issue.store';
 import { MachineDetailModalComponent } from '../layout/machine-detail-modal.component';
 import { resetTooltipWarmState } from '../shared/tooltip.directive';
-import { PipelineRailComponent } from './work/pipeline-rail.component';
+import { QueueRailComponent } from './work/queue-rail.component';
 import { FleetViewComponent } from './fleet/fleet-view.component';
 import { QuickPaletteComponent } from './quick-palette.component';
 import { ViewUiStore } from './view-ui.store';
@@ -141,13 +141,13 @@ describe('Terminal entry points', () => {
     });
   });
 
-  describe('Pipeline', () => {
+  describe('Queue', () => {
     function render() {
       const fleet = TestBed.inject(FleetStore);
       fleet.upsertWorker(worker('w1'));
       const ui = TestBed.inject(ViewUiStore);
       ui.fleetLoaded.set(true);
-      const fixture = TestBed.createComponent(PipelineRailComponent);
+      const fixture = TestBed.createComponent(QueueRailComponent);
       document.body.appendChild(fixture.nativeElement);
       fixture.detectChanges();
       return { fixture, ui, el: fixture.nativeElement as HTMLElement };
@@ -155,7 +155,7 @@ describe('Terminal entry points', () => {
 
     it('empty state offers Agent chat only (no fleet-wide Terminal button)', () => {
       const { fixture, el } = render();
-      expect(el.querySelector('[data-testid="pipeline-terminal"]')).toBeNull();
+      expect(el.querySelector('[data-testid="queue-terminal"]')).toBeNull();
       fixture.nativeElement.remove();
     });
   });

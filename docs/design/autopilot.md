@@ -174,7 +174,7 @@ from **Pause everything**, which is the emergency control that also suspends run
 Every path that puts work on a machine makes the same decision, implemented once in
 `internal/controller/placement_gate.go`: an immediate dispatch (`DispatchTask`, as a PTY task
 or as an agent chat), a queued task (`SchedulePending`), an issue run
-(`scheduleDispatchableIssues`), and the Up next preview of issue runs (`/api/pipeline/queue`).
+(`scheduleDispatchableIssues`), and the Up next preview of issue runs (`/api/queue`).
 The paths differ only in the work (its class, requirements, scopes, agent and account) and in
 who asks; the rules are the same.
 

@@ -34,7 +34,7 @@ export function statusLook(status: ChatStatus | string): PillLook {
 
 /**
  * Fine-grained pill look and detail from SessionActivity while a turn is active,
- * keeping the chat header consistent with Pipeline. Falls back to statusLook when
+ * keeping the chat header consistent with Queue. Falls back to statusLook when
  * no live activity is reported.
  */
 export function activityPillLook(

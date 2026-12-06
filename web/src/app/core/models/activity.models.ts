@@ -1,5 +1,5 @@
 /**
- * Pipeline data: session activity (SYR-NAYVC), machine load (SYR-RJ8P7) and project
+ * Activity data: session activity (SYR-NAYVC), machine load (SYR-RJ8P7) and project
  * narration (SYR-H5BXK). Wire shapes mirror internal/protocol/activity.go and
  * internal/controller/load.go; see docs/design/activity.md.
  */
@@ -41,7 +41,7 @@ export interface SessionActivity {
   summary?: string;
   /**
    * The last paragraph of the agent's final reply when a turn completes (state === 'done'),
-   * cleaned of Markdown. Shown on Pipeline done rows and in their hover tooltip.
+   * cleaned of Markdown. Shown on Queue done rows and in their hover tooltip.
    */
   settlement?: string;
   /** Output rate while speaking (estimated, ~4 characters per token). */
@@ -247,7 +247,7 @@ export interface WorkCounts {
 /** Where a narration line came from. */
 export type NarrationSource = 'orchestrator' | 'activity' | 'title' | 'issue' | 'prompt' | 'agent' | 'counts' | 'project';
 
-/** One task or chat in the pipeline views. */
+/** One task or chat in the queue views. */
 export interface WorkItem {
   kind: 'task' | 'chat';
   id: string;
@@ -261,7 +261,7 @@ export interface WorkItem {
   nowSource: NarrationSource;
   /** The full tool line behind a summarised now (hover title); absent when not working. */
   nowTitle?: string;
-  /** The last paragraph of the session's final reply when done, for Pipeline done rows and hover tooltips. */
+  /** The last paragraph of the session's final reply when done, for Queue done rows and hover tooltips. */
   settlement?: string;
   issueId?: string;
   issueTitle?: string;

@@ -1,12 +1,12 @@
 import { OTHER_WORK_KEY, ProjectGroup, WorkItem as ActivityItem, WorkerLoad } from '../../core/models/activity.models';
-import { PipelineQueueItem, Worker } from '../../core/models/syre.models';
+import { QueueItem, Worker } from '../../core/models/syre.models';
 import { SessionActivity, SessionStall } from '../../core/models/activity.models';
 import { loadLevelOf } from '../../core/state/activity-logic';
 import { WorkItem, sessionStallLine } from '../../core/state/work-logic';
 import { SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, agentDisplayName, formatElapsed, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
 
 /**
- * Work's "Pipeline" story (signed-off design): per project its name, the orchestrator's
+ * Work's "Queue" story (signed-off design): per project its name, the orchestrator's
  * headline, a segmented progress bar, "N in flight on M machines · K queued", the in-flight
  * lines, the queue collapsed, and done lines that fade out over a few minutes. Pure; the
  * component wires it to WorkStore / FleetStore.
@@ -21,7 +21,7 @@ export const DONE_FADE_OUT_MS = 600;
 /** Terminated (non-alive) done lines stay this long before dropping out (ms). */
 export const DONE_FADE_MS = 5 * 60_000;
 
-/** Sliding window for Pipeline scoreboard counts and the Scoreboard dialog (ms). */
+/** Sliding window for Queue scoreboard counts and the Scoreboard dialog (ms). */
 export const SCOREBOARD_WINDOW_MS = 24 * 60 * 60_000;
 
 export type ScoreboardCategory = 'needsYou' | 'active' | 'queued' | 'idle' | 'done';
@@ -142,7 +142,7 @@ export interface StoryProject {
   headlineByOrchestrator: boolean;
   /** Segment counts for the bar: done (recent), running (incl. held), needs you, queued. */
   bar: { done: number; running: number; needsYou: number; queued: number };
-  /** 24-hour sliding window counts for the 5-column Pipeline badge strip. */
+  /** 24-hour sliding window counts for the 5-column Queue badge strip. */
   counts: ScoreboardCounts;
   /** 24-hour sliding window items by category for the Scoreboard dialog. */
   scoreboard: ScoreboardBuckets;
@@ -179,7 +179,7 @@ export interface StoryMachine {
 
 export type StoryGroup = StoryProject | StoryMachine;
 
-export type PipelineView = 'project' | 'machine';
+export type QueueView = 'project' | 'machine';
 
 export const UNASSIGNED_KEY = 'machine:none';
 export const UNASSIGNED_NAME = 'No machine yet';
@@ -188,7 +188,7 @@ export interface StoryInputs {
   groups: readonly ProjectGroup[];
   /** Mode-UI items by id (control label, terminals, finished time). */
   items: Record<string, WorkItem>;
-  /** Every mode-UI item (for live terminals, which aren't pipeline items). */
+  /** Every mode-UI item (for live terminals, which aren't queue items). */
   allItems: readonly WorkItem[];
   workers: Record<string, Worker>;
   load: Record<string, WorkerLoad>;
@@ -468,7 +468,7 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
           const doneLine = lineFor(it, g.name, inp);
           scoreboard.done.push(scoreboardItemFromLine(doneLine, 'done', at));
         }
-        // A closed/dormant chat belongs in History, not Pipeline (unless its shells are still running).
+        // A closed/dormant chat belongs in History, not Queue (unless its shells are still running).
         if (it.kind === 'chat') {
           if (running) done.push(lineFor(it, g.name, inp));
           continue;
@@ -656,7 +656,7 @@ export function formatFreeMem(totalMB: number, usedMB: number): string {
 }
 
 /**
- * Multi-line tooltip for the OS icon in Pipeline:
+ * Multi-line tooltip for the OS icon in Queue:
  *   Daybreak · Antigravity
  *   Load: light · Active: 1
  *   Mem: 12 GiB free · CPU: 82% free
@@ -700,7 +700,7 @@ export interface UpNextWaitBadge {
 }
 
 /** Formats predicted placement for an Up next conveyor-belt row: "daybreak · Claude · opus". */
-export function formatPredictedPlacement(item: Pick<PipelineQueueItem, 'predicted_machine' | 'predicted_agent' | 'predicted_model' | 'predicted_effort'>): string {
+export function formatPredictedPlacement(item: Pick<QueueItem, 'predicted_machine' | 'predicted_agent' | 'predicted_model' | 'predicted_effort'>): string {
   const parts: string[] = [];
   if (item.predicted_machine) parts.push(item.predicted_machine);
   if (item.predicted_agent) parts.push(agentDisplayName(item.predicted_agent) || item.predicted_agent);
@@ -713,7 +713,7 @@ export function formatPredictedPlacement(item: Pick<PipelineQueueItem, 'predicte
 }
 
 /** Formats the held or wait-reason indicator for an Up next row (null when ready to pick up). */
-export function formatWaitBadge(item: Pick<PipelineQueueItem, 'held' | 'wait_reason' | 'wait_detail' | 'resets_at'>): UpNextWaitBadge | null {
+export function formatWaitBadge(item: Pick<QueueItem, 'held' | 'wait_reason' | 'wait_detail' | 'resets_at'>): UpNextWaitBadge | null {
   if (item.held || item.wait_reason === 'held') {
     return { label: 'Held', tone: 'amber', title: item.wait_detail || 'Held before scheduler pickup' };
   }

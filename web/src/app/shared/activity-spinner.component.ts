@@ -4,7 +4,7 @@ import { TooltipDirective } from './tooltip.directive';
 import { SpinnerDetail, SpinnerMachine, SpinnerState, describeActivity, describeMachine, describeSpinner, loadFill, machineInitials, orbitDots, osMarkIcon, rippleSeconds } from './spinner-logic';
 
 /**
- * The pipeline spinner (signed-off design, style A). The avatar fill is the machine and
+ * The activity spinner (signed-off design, style A). The avatar fill is the machine and
  * how hot it runs (a slowly drifting gradient, cool blue/teal → amber → red, hot drifts
  * faster); the ring around it is what the agent is doing:
  *
@@ -477,7 +477,7 @@ export class ActivitySpinnerComponent {
   readonly agent = input('');
   /** Show the agent's mark in the centre on a neutral grey fill (Fleet rows). */
   readonly glyph = input(false);
-  /** Show the agent's mark in the centre on the machine's load fill (Pipeline), with a focused activity tooltip. */
+  /** Show the agent's mark in the centre on the machine's load fill (Queue), with a focused activity tooltip. */
   readonly agentMark = input(false);
   /** The centre shows the machine's OS mark (Apple, Windows, Linux) instead of its initials, on the same load fill. */
   readonly osMark = input(false);

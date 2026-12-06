@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { signal } from '@angular/core';
 import { LoadHistory, SessionActivity, SessionStall } from '../core/models/activity.models';
-import { ChatSession, PipelineQueueItem, PolicyDirective, Project, Task, Worker } from '../core/models/syre.models';
+import { ChatSession, QueueItem, PolicyDirective, Project, Task, Worker } from '../core/models/syre.models';
 import { ApiClientService } from '../core/services/api-client.service';
 import { ControlStore } from '../core/state/control.store';
 import { FleetStore } from '../core/state/fleet.store';
@@ -11,7 +11,7 @@ import { DecisionsStore } from '../core/state/decisions.store';
 import { IssueStore } from '../core/state/issue.store';
 import { WorkStore } from '../core/state/work.store';
 import { ViewUiStore } from './view-ui.store';
-import { PipelineRailComponent } from './work/pipeline-rail.component';
+import { QueueRailComponent } from './work/queue-rail.component';
 import { extractLastParagraph, groupWork } from '../core/state/activity-logic';
 import { WorkItem, buildWorkItems } from '../core/state/work-logic';
 import { ActivitySpinnerComponent, LoadAvatarComponent } from '../shared/activity-spinner.component';
@@ -43,7 +43,7 @@ import {
   formatWaitBadge,
   nextStoryTransitionAt,
   queuedLabel,
-} from './work/pipeline-logic';
+} from './work/queue-logic';
 import {
   askAvailability,
   clockSkewNote,
@@ -259,7 +259,7 @@ describe('spinner logic', () => {
   });
 });
 
-describe('pipeline story', () => {
+describe('queue story', () => {
   it('tells each project: headline, bar, summary, in-flight, queued, fading done', () => {
     const tasks = [
       task('a', 'running'),
@@ -345,7 +345,7 @@ describe('pipeline story', () => {
     const lines = story.flatMap((p) => [...p.inFlight, ...p.done]);
     expect(lines.find((l) => l.id === 'open')?.state).toBe('idle');
     expect(lines.some((l) => l.id === 'closed')).toBe(false);
-    // A chat whose engine just closed leaves Pipeline immediately (belongs in History, not fading done).
+    // A chat whose engine just closed leaves Queue immediately (belongs in History, not fading done).
     expect(lines.some((l) => l.id === 'just-closed')).toBe(false);
     expect(story[0].bar.done).toBe(0);
   });
@@ -469,7 +469,7 @@ describe('pipeline story', () => {
   });
 });
 
-describe('pipeline machine view (SYR-HQ2YG)', () => {
+describe('queue machine view (SYR-HQ2YG)', () => {
   const ids = (ls: { key: string }[]) => ls.map((l) => l.key).sort();
 
   it('regroups the project story by machine and lists the same items', () => {
@@ -783,7 +783,7 @@ describe('machine roles (SYR-FSQP8)', () => {
   });
 });
 
-describe('pipeline row marks (SYR-YCT3G)', () => {
+describe('queue row marks (SYR-YCT3G)', () => {
   it('maps a machine’s OS to its mark', async () => {
     const { osMarkIcon } = await import('../shared/spinner-logic');
     expect(['darwin', 'windows', 'linux', 'freebsd', undefined].map(osMarkIcon)).toEqual(['os-darwin', 'os-windows', 'os-linux', '', '']);
@@ -888,7 +888,7 @@ describe('nested child sessions (SYR-J8JNK)', () => {
   });
 });
 
-describe('pipeline scoreboard (24h sliding window)', () => {
+describe('queue scoreboard (24h sliding window)', () => {
   it('formats relative ages as min ago / hours ago', () => {
     expect(formatRelativeAge(NOW - 20_000, NOW)).toBe('just now');
     expect(formatRelativeAge(NOW - 15 * 60_000, NOW)).toBe('15 min ago');
@@ -958,7 +958,7 @@ describe('pipeline scoreboard (24h sliding window)', () => {
 
     expect(story.length).toBe(1);
     const p = story[0];
-    // Counts-only fallback headline ("3 done") is suppressed in Pipeline.
+    // Counts-only fallback headline ("3 done") is suppressed in Queue.
     expect(p.headline).toBe('');
     // Idle chat is only in idle; done includes the 13h closed chat and 20h task, excluding the >24h items.
     expect(p.counts).toEqual({ needsYou: 0, active: 0, queued: 0, idle: 1, done: 2 });
@@ -971,7 +971,7 @@ describe('pipeline scoreboard (24h sliding window)', () => {
   });
 });
 
-describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D)', () => {
+describe('queue Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D)', () => {
   it('formats predicted placement and wait/hold badges cleanly', () => {
     expect(
       formatPredictedPlacement({
@@ -1003,7 +1003,7 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
   });
 
   it('renders Up Next items and wires Bump, Hold/Resume, and inline Steer actions', async () => {
-    const q1: PipelineQueueItem = {
+    const q1: QueueItem = {
       issue_id: 'issue-1',
       sid: 'i11111',
       slug: 'windows-installer',
@@ -1021,7 +1021,7 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
       steering_note: 'Build and test on Windows',
       hints: { agent: 'codex', model: 'gpt-5.2', os: 'windows', machine: 'winbox' },
     };
-    const q2: PipelineQueueItem = {
+    const q2: QueueItem = {
       issue_id: 'issue-2',
       sid: 'i22222',
       slug: 'cache-timeout',
@@ -1042,15 +1042,15 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
     };
 
     const apiMock = {
-      getPipelineQueue: vi.fn().mockResolvedValue({ items: [q1, q2] }),
-      reorderPipeline: vi.fn().mockResolvedValue({ ok: true, items: [{ ...q2, queue_rank: 1 }, q1] }),
+      getQueue: vi.fn().mockResolvedValue({ items: [q1, q2] }),
+      reorderQueue: vi.fn().mockResolvedValue({ ok: true, items: [{ ...q2, queue_rank: 1 }, q1] }),
       createHold: vi.fn().mockResolvedValue({ id: 'hold-1' }),
       releaseHold: vi.fn().mockResolvedValue({ id: 'hold-2' }),
       steerIssue: vi.fn().mockResolvedValue({ id: 'issue-1' }),
     };
 
     TestBed.configureTestingModule({
-      imports: [PipelineRailComponent],
+      imports: [QueueRailComponent],
       providers: [
         { provide: ApiClientService, useValue: apiMock },
         { provide: ViewUiStore, useValue: { firstRun: signal(false), newSession: vi.fn() } },
@@ -1078,14 +1078,14 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
       ],
     });
 
-    const fixture = TestBed.createComponent(PipelineRailComponent);
+    const fixture = TestBed.createComponent(QueueRailComponent);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(apiMock.getPipelineQueue).toHaveBeenCalled();
-    expect(el.querySelector('[data-testid="pipeline-up-next-section"]')).not.toBeNull();
+    expect(apiMock.getQueue).toHaveBeenCalled();
+    expect(el.querySelector('[data-testid="queue-up-next-section"]')).not.toBeNull();
     const rows = el.querySelectorAll('[data-testid="up-next-item"]');
     expect(rows.length).toBe(2);
     expect(rows[0].querySelector('[data-testid="up-next-sid"]')?.textContent?.trim()).toBe('SYR-11111-windows-installer');
@@ -1094,11 +1094,11 @@ describe('pipeline Up Next conveyor belt & inline pre-flight steering (SYR-0BC4D
     expect(rows[0].querySelector('[data-testid="up-next-steering-note"]')?.textContent).toContain('Build and test on Windows');
     expect(rows[1].querySelector('[data-testid="up-next-wait"]')?.textContent?.trim()).toBe('Held');
 
-    // Click Bump on second item -> calls reorderPipeline({ bump_issue_id: 'issue-2' }).
+    // Click Bump on second item -> calls reorderQueue({ bump_issue_id: 'issue-2' }).
     (rows[1].querySelector('[data-testid="up-next-bump"]') as HTMLButtonElement).click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(apiMock.reorderPipeline).toHaveBeenCalledWith({ bump_issue_id: 'issue-2' });
+    expect(apiMock.reorderQueue).toHaveBeenCalledWith({ bump_issue_id: 'issue-2' });
 
     // Click Resume on held item -> calls releaseHold('hold-2').
     const updatedRows = el.querySelectorAll('[data-testid="up-next-item"]');

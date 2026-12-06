@@ -29,7 +29,7 @@ import (
 //
 // The paths are DispatchTask (PTY or agent chat), the queued-task scheduler
 // (SchedulePending), the issue scheduler (scheduleDispatchableIssues) and its preview
-// (buildPipelineQueue). They differ only in who asks (placementAsk.automatic) and in
+// (buildQueue). They differ only in who asks (placementAsk.automatic) and in
 // the work (its class, hold text, launch reserve), never in the rules.
 
 // placementAsk is who asks to start work and what the work is.

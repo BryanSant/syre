@@ -9,7 +9,7 @@ export function isAgentChat(s: ChatSession | undefined | null): boolean {
 
 /**
  * Is this an orchestrator chat (belongs in the pinned Orchestrator tab, not a standalone
- * agent session tab in Pipeline)?
+ * agent session tab in Queue)?
  */
 export function isOrchestratorChat(s: ChatSession | undefined | null): boolean {
   return !!s && (!isAgentChat(s) || !!s.fleet_tools);
@@ -81,7 +81,7 @@ export class OrchestratorStore {
 
   /**
    * Loads the chat list without opening one, so views other than the orchestrator chat
-   * (Pipeline, Fleet, Work, Wall, the phone inbox) know every chat on a direct load.
+   * (Queue, Fleet, Work, Wall, the phone inbox) know every chat on a direct load.
    */
   async loadSessions(): Promise<void> {
     try {

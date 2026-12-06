@@ -1,4 +1,4 @@
-# Pipeline data: session activity, machine load, project narration (design)
+# Activity data: session activity, machine load, project narration (design)
 
 Status: active (pre-alpha). Issues: SYR-NAYVC (activity), SYR-RJ8P7 (load), SYR-H5BXK
 (narration), SYR-ZAY87 (shells and sub-agents), SYR-G8WA3 (vitals heartbeat, link liveness), SYR-WY5F2 (machine history retention), under the UI rebuild SYR-88NN9. This is the data layer only; the Work, Command
@@ -413,7 +413,7 @@ tooltip of the "Load over the last" label and is repeated in Settings → Machin
 The signed-off design (SYR-K2GAD) renders all three with one **spinner**
 (`web/src/app/shared/activity-spinner.component.ts`, logic in `spinner-logic.ts`): the avatar
 fill is the machine (a slowly drifting gradient by load, light blue/teal →
-amber → red, heavy drifts faster), the ring around it is the activity. In Pipeline, the
+amber → red, heavy drifts faster), the ring around it is the activity. In Queue, the
 machine's OS mark sits to the left (with a multi-line tooltip showing hostname, agent, load
 level, active sessions, free memory and normalized free CPU) and the agent's mark sits inside the load
 circle (with a focused activity tooltip).
@@ -442,7 +442,7 @@ thinking · 3 shells (2 busy) · 2 sub-agents"). Fleet session cards spell it ou
 shell (command, how long it has run a command or "idle", **Ask to stop** / **Kill** with a
 confirmation) and per sub-agent (state dot, title · label, age), and **Clean up all** /
 **Ask the agent to clean up** with two or more shells. A finished session with shells still
-running keeps its card (and its Work line) until they exit. Work's Pipeline lines
+running keeps its card (and its Work line) until they exit. Work's Queue lines
 use the compact badges and mention the counts ("3 shells · 2 sub-agents", "done 3m ago · 1
 shell left running").
 
@@ -453,7 +453,7 @@ machine(s), load % and cause; every caller also shows a text label, never colour
 `prefers-reduced-motion` stops all animation (static rings and fills; no orbit, no pulse, no blink). Fleet rows put the
 agent's mark in the centre instead of initials, since the row is the machine.
 
-Used in Work's Pipeline (the project story, `views/work/pipeline-logic.ts`: project
+Used in Work's Queue (the project story, `views/work/queue-logic.ts`: project
 name, orchestrator headline marked ✦, progress bar done today / running / needs you /
 queued, "N in flight on M machines · K queued", in-flight lines, the queue collapsed, done
 lines fading out over 5 minutes; Other work holds observed sessions and your terminals),

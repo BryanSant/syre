@@ -13,9 +13,9 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// PipelineQueueItem is one ready/re-queued issue in the Pipeline "Up next"
+// QueueItem is one ready/re-queued issue in the queue's "Up next"
 // conveyor-belt view with its deterministic placement preview and hold/steering state (SYR-0BC4D).
-type PipelineQueueItem struct {
+type QueueItem struct {
 	IssueID            string           `json:"issue_id"`
 	SID                string           `json:"sid"`
 	Slug               string           `json:"slug"`
@@ -51,10 +51,10 @@ type PipelineQueueItem struct {
 	ResetsAt           *time.Time       `json:"resets_at,omitzero"`
 }
 
-// buildPipelineQueue returns the ordered list of ready/re-queued dispatchable issues
+// buildQueue returns the ordered list of ready/re-queued dispatchable issues
 // (including held ready issues so operators can inspect and resume them) along with
 // a deterministic placement preview for each issue.
-func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]PipelineQueueItem, error) {
+func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, error) {
 	projects, err := h.store.ListProjects(ctx)
 	if err != nil {
 		return nil, err
@@ -73,7 +73,7 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 		return nil, err
 	}
 	if len(ready) == 0 {
-		return []PipelineQueueItem{}, nil
+		return []QueueItem{}, nil
 	}
 
 	// Preload all issues per represented project for DAG blocker checks,
@@ -168,7 +168,7 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 	}
 
 	if len(candidates) == 0 {
-		return []PipelineQueueItem{}, nil
+		return []QueueItem{}, nil
 	}
 
 	saved, _ := h.store.GetAllSettings(ctx)
@@ -198,11 +198,11 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 
 	idx, _ := h.loadProviderIndex(ctx)
 	passEpicWorkers := map[string]string{}
-	out := make([]PipelineQueueItem, 0, len(ordered))
+	out := make([]QueueItem, 0, len(ordered))
 
 	for _, tk := range ordered {
 		proj := projByID[tk.ProjectID]
-		item := PipelineQueueItem{
+		item := QueueItem{
 			IssueID:      tk.ID,
 			SID:          tk.SID,
 			Slug:         tk.Slug,
@@ -431,10 +431,10 @@ func (h *Hub) buildPipelineQueue(ctx context.Context, projectID string) ([]Pipel
 	return out, nil
 }
 
-// handlePipelineQueue serves GET /api/pipeline/queue.
-func (s *Server) handlePipelineQueue(w http.ResponseWriter, r *http.Request) {
+// handleQueue serves GET /api/queue.
+func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
 	projectID := resolveRef(r.Context(), s.store, ids.Project, strings.TrimSpace(r.URL.Query().Get("project_id")))
-	items, err := s.hub.buildPipelineQueue(r.Context(), projectID)
+	items, err := s.hub.buildQueue(r.Context(), projectID)
 	if err != nil {
 		writeWorkError(w, err)
 		return
@@ -497,12 +497,12 @@ func (s *Server) handleSteerIssue(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
-// handlePipelineReorder serves POST /api/pipeline/reorder.
+// handleQueueReorder serves POST /api/queue/reorder.
 // Supports:
 //   - {"bump_issue_id": "..."}: pins the issue at queue_rank=1 and shifts existing pinned ready issues down.
 //   - {"issue_ids": ["...", "..."]}: assigns queue_rank = 1, 2, ... in the supplied order.
 //   - {"clear_issue_id": "..."}: clears queue_rank back to 0 (default policy order).
-func (s *Server) handlePipelineReorder(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleQueueReorder(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		BumpIssueID  string   `json:"bump_issue_id"`
 		ClearIssueID string   `json:"clear_issue_id"`
@@ -595,7 +595,7 @@ func (s *Server) handlePipelineReorder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	projectID := resolveRef(ctx, s.store, ids.Project, strings.TrimSpace(body.ProjectID))
-	items, err := s.hub.buildPipelineQueue(ctx, projectID)
+	items, err := s.hub.buildQueue(ctx, projectID)
 	if err != nil {
 		writeWorkError(w, err)
 		return
