@@ -36,6 +36,9 @@ const (
 	// InspectKindDeploy returns a project's environments (the release each runs, its
 	// targets) and recent deploys, or one deploy or release (docs/design/factory.md).
 	InspectKindDeploy = "deploy"
+	// InspectKindIncident returns the open incidents (of a project, or of every project
+	// with no target), or one incident with its timeline (docs/design/factory.md).
+	InspectKindIncident = "incident"
 
 	// InspectDefaultMaxLines is the page size when the caller omits max_lines.
 	InspectDefaultMaxLines = 200

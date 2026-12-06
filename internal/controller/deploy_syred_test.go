@@ -12,12 +12,14 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/deploy"
+	"github.com/BryanSant/syre/internal/incident"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -28,7 +30,8 @@ import (
 
 // healthServerSource is the deployed service of TestDeployWithRealSyred: an HTTP server
 // whose /healthz answers 200 with its release, or 500 with -unhealthy (after printing
-// its secret, which must reach no report unredacted).
+// its secret, which must reach no report unredacted); with -panic-after it stays healthy
+// but starts printing a failure (and its secret) after a while.
 const healthServerSource = `package main
 
 import (
@@ -36,15 +39,26 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"time"
 )
 
 func main() {
 	port := flag.Int("port", 0, "")
 	unhealthy := flag.Bool("unhealthy", false, "")
+	panicAfter := flag.Duration("panic-after", 0, "")
 	flag.Parse()
 	fmt.Println("starting release", os.Getenv("SYRE_RELEASE"))
 	if *unhealthy {
 		fmt.Println("panic: dial db: password", os.Getenv("DB_PASSWORD"), "rejected")
+	}
+	if *panicAfter > 0 {
+		go func() {
+			time.Sleep(*panicAfter)
+			for {
+				fmt.Println("panic: lost the db: password", os.Getenv("DB_PASSWORD"), "rejected")
+				time.Sleep(300 * time.Millisecond)
+			}
+		}()
 	}
 	http.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		if *unhealthy {
@@ -90,6 +104,10 @@ func systemdUserOrSkip(t *testing.T) {
 // a serving machine, which fetches its binary over the link, runs it as a user unit in
 // the deploy slice and passes its health gate; the next release fails its gate and the
 // machine puts the first back by itself, with the failing service's log tail redacted.
+// A third passes its gate but then logs a failure: syred's checks report it, the hub
+// opens an incident in the deploy's watch window, rolls the deploy back (the machine runs
+// the first release again), files a bug issue, and resolves the incident once the log
+// stays quiet.
 func TestDeployWithRealSyred(t *testing.T) {
 	systemdUserOrSkip(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -130,6 +148,9 @@ http = "http://127.0.0.1:%d/healthz"
 interval = "1s"
 timeout = "500ms"
 start_grace = "500ms"
+
+[[service.api.log]]
+match = "panic:"
 `, port, flags, port)
 	}
 
@@ -281,4 +302,45 @@ start_grace = "500ms"
 	if cur, _ := cs.h.mods.deploys.CurrentRelease(ctx, staging.ID); cur != rel1.ID {
 		t.Fatalf("staging runs %q", cur)
 	}
+
+	// Release 3 passes its gate, then logs a failure: an incident in its watch window
+	// rolls it back, files one issue, and resolves once the log is quiet again.
+	const sha3 = "3333aaaa8888bbbb7777cccc6666dddd5555eeee"
+	if _, err := cs.h.mods.pipelines.Queue(ctx, pipeline.Request{ProjectID: proj.ID, RepoID: repos[0].ID, Ref: "main", SHA: sha3, Trigger: pipeline.TriggerMerge}); err != nil {
+		t.Fatal(err)
+	}
+	passRunWith(t, cs, builder, sha3, binary, deployFile(" -panic-after 3s"))
+	d3 := finalDeploy(d2.ID)
+	if d3.State != protocol.DeploySucceeded {
+		t.Fatalf("deploy 3 %s: %+v", d3.State, d3.Targets)
+	}
+	var inc incident.Incident
+	waitFor(t, 60*time.Second, "an incident to roll release 3 back and file its issue", func() bool {
+		flushEvents(t, cs.testHub)
+		list, _ := cs.h.mods.incidents.List(ctx, incident.Filter{ProjectID: proj.ID})
+		if len(list) != 1 || list[0].IssueID == "" {
+			return false
+		}
+		inc = list[0]
+		return true
+	})
+	if inc.Kind != protocol.CheckLog || inc.RolledBackID != d3.ID || inc.ReleaseID != d3.ReleaseID ||
+		inc.Signature != "panic: lost the db: password [REDACTED] rejected" || strings.Contains(inc.Detail+inc.LogTail, stagingSecret) {
+		t.Fatalf("incident %+v", inc)
+	}
+	waitFor(t, 60*time.Second, "release 1 to run again", func() bool {
+		flushEvents(t, cs.testHub)
+		cur, _ := cs.h.mods.deploys.CurrentRelease(ctx, staging.ID)
+		code, body := healthz()
+		return cur == rel1.ID && code == http.StatusOK && body == rel1.SID
+	})
+	bug, err := cs.st.GetIssue(ctx, inc.IssueID)
+	if err != nil || !slices.Contains(bug.Labels, incident.Label) || !strings.Contains(bug.Body, "panic: lost the db") || strings.Contains(bug.Body, stagingSecret) {
+		t.Fatalf("issue %+v %v", bug, err)
+	}
+	waitFor(t, 60*time.Second, "the incident to resolve", func() bool {
+		flushEvents(t, cs.testHub)
+		cur, _ := cs.h.mods.incidents.Get(ctx, inc.ID)
+		return cur.State == incident.StateResolved
+	})
 }

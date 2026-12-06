@@ -354,7 +354,7 @@ var (
 		"type": "object",
 		"properties": map[string]any{
 			"target":    map[string]any{"type": "string"},
-			"kind":      map[string]any{"type": "string", "enum": []any{"digest", "diff_stat", "diff", "stderr", "log", "transcript", "file", "result", "events", "audit", "profile", "placement", "attempts", "rules", "pipeline", "deploy"}},
+			"kind":      map[string]any{"type": "string", "enum": []any{"digest", "diff_stat", "diff", "stderr", "log", "transcript", "file", "result", "events", "audit", "profile", "placement", "attempts", "rules", "pipeline", "deploy", "incident"}},
 			"repo":      map[string]any{"type": "string"},
 			"path":      map[string]any{"type": "string"},
 			"max_lines": map[string]any{"type": "integer"},
@@ -1931,6 +1931,11 @@ func (c *RemoteFleetClient) Inspect(ctx context.Context, req InspectRequest) (In
 	case protocol.InspectKindDeploy:
 		if strings.TrimSpace(req.Target) == "" {
 			return InspectResult{}, errors.New("inspect kind=deploy needs a target: a project, a deploy or a release")
+		}
+		return c.remoteInspect(ctx, kind, req)
+	case protocol.InspectKindIncident:
+		if strings.TrimSpace(req.Target) == "" {
+			return InspectResult{}, errors.New(incidentTargetMsg)
 		}
 		return c.remoteInspect(ctx, kind, req)
 	case protocol.InspectKindResult:

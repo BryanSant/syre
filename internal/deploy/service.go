@@ -610,9 +610,83 @@ func (s *Service) Rollback(ctx context.Context, projectRef, envRef, requester st
 	return s.request(ctx, rel, e, TriggerRollback, requester, "")
 }
 
-// request asks for a deploy of rel into e. Deploys of e still waiting (for approval or a
-// machine) are superseded. With key set, asking twice returns the first deploy.
+// RollbackDeploy rolls back a deploy that succeeded and is what its environment runs:
+// it asks for a deploy of the release the environment ran before it, with no approval
+// (an incident in the deploy's watch window asks: docs/design/factory.md, "Checks and
+// incidents"; a person approves no more than they would a health gate's rollback). The
+// deploys that would promote the release on from there and have not started are
+// canceled: a release rolled back is not promoted. With key set, asking twice returns
+// the first rollback.
+func (s *Service) RollbackDeploy(ctx context.Context, ref, requester, key string) (Deploy, error) {
+	d, err := s.Deploy(ctx, ref)
+	if err != nil {
+		return d, err
+	}
+	if key != "" {
+		if prev, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: d.EnvironmentID, Limit: 20}); err == nil {
+			for _, x := range prev {
+				if x.Key == key {
+					return s.store.GetDeploy(ctx, x.ID)
+				}
+			}
+		}
+	}
+	if d.State != protocol.DeploySucceeded {
+		return d, fmt.Errorf("%w: deploy %s is %s; only a deploy that succeeded is rolled back", ErrConflict, d.SID, d.State)
+	}
+	cur, err := s.CurrentRelease(ctx, d.EnvironmentID)
+	if err != nil {
+		return d, err
+	}
+	e, err := s.store.GetEnvironment(ctx, d.EnvironmentID)
+	if err != nil {
+		return d, err
+	}
+	if cur != d.ReleaseID {
+		return d, fmt.Errorf("%w: %s runs another release than deploy %s's now", ErrConflict, e.Name, d.SID)
+	}
+	if d.PreviousReleaseID == "" {
+		return d, fmt.Errorf("%w: %s ran no release before deploy %s, so there is nothing to roll back to", ErrInvalid, e.Name, d.SID)
+	}
+	prev, err := s.store.GetRelease(ctx, d.PreviousReleaseID)
+	if err != nil {
+		return d, err
+	}
+	rel, err := s.store.GetRelease(ctx, d.ReleaseID)
+	if err != nil {
+		return d, err
+	}
+	// The promotions of the release from here that have not started go.
+	if waiting, err := s.store.ListDeploys(ctx, DeployFilter{ReleaseID: d.ReleaseID,
+		States: []protocol.DeployState{protocol.DeployAwaitingApproval, protocol.DeployQueued}}); err == nil {
+		for _, w := range waiting {
+			if w.Key != "promote:"+d.ID {
+				continue
+			}
+			full, err := s.store.GetDeploy(ctx, w.ID)
+			if err != nil || slices.ContainsFunc(full.Targets, func(t Target) bool { return t.State != protocol.DeployQueued }) {
+				continue // a target already started
+			}
+			s.finish(ctx, full, Canceled{Reason: fmt.Sprintf("release %s was rolled back in %s", rel.SID, e.Name)})
+		}
+	}
+	rb, err := s.requestDeploy(ctx, prev, e, TriggerRollback, requester, key, false)
+	if err == nil {
+		s.logger.Info("deploy rolled back", "deploy", d.SID, "release", rel.SID, "env", e.Name, "to", prev.SID, "rollback", rb.SID, "requester", requester)
+	}
+	return rb, err
+}
+
+// request asks for a deploy of rel into e, which waits for a person's approval where e
+// requires it. Deploys of e still waiting (for approval or a machine) are superseded.
+// With key set, asking twice returns the first deploy.
 func (s *Service) request(ctx context.Context, rel Release, e Environment, trigger Trigger, requester, key string) (Deploy, error) {
+	return s.requestDeploy(ctx, rel, e, trigger, requester, key, e.RequiresApproval)
+}
+
+// requestDeploy is request, waiting for approval only when approval says so (a rollback
+// an incident asks for needs none, like a health gate's).
+func (s *Service) requestDeploy(ctx context.Context, rel Release, e Environment, trigger Trigger, requester, key string, approval bool) (Deploy, error) {
 	if rel.ProjectID != e.ProjectID {
 		return Deploy{}, fmt.Errorf("%w: release %s is not of the environment's project", ErrInvalid, rel.SID)
 	}
@@ -629,7 +703,7 @@ func (s *Service) request(ctx context.Context, rel Release, e Environment, trigg
 	d := Deploy{ProjectID: e.ProjectID, ReleaseID: rel.ID, EnvironmentID: e.ID, State: protocol.DeployQueued,
 		Trigger: trigger, Key: key, Requester: cmp.Or(requester, RequesterSyre)}
 	var targets []string
-	if e.RequiresApproval {
+	if approval {
 		d.State = protocol.DeployAwaitingApproval
 	} else {
 		targets = e.Targets

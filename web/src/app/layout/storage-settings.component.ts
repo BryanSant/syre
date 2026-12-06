@@ -15,6 +15,7 @@ const KIND_COLORS: Record<string, string> = {
   machine_history: '#f7768e',
   pipeline_runs: '#73daca',
   deploys: '#ff9e64',
+  incidents: '#db4b4b',
   other: '#6b6f7a',
 };
 
@@ -30,6 +31,7 @@ export const KIND_HINTS: Record<string, string> = {
   machine_history: 'Machine vitals samples and their roll-ups.',
   pipeline_runs: 'Pipeline runs, their steps and output tails, and their artifact records (the artifacts themselves are in the blob store).',
   deploys: 'Environments with their targets and sealed secret sets, releases, and deploys with their outcome on each machine.',
+  incidents: 'Incidents of deployed services: their failing checks, the machines that reported them, their timelines and the fixes that landed for them.',
   other: 'Everything else: tasks, chats, settings, machines, indexes and free pages.',
 };
 

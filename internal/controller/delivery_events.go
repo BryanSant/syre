@@ -30,8 +30,15 @@ func (h *Hub) onMerged(ctx context.Context, t store.Task, repoID, branch, delive
 	if repoID == "" {
 		return
 	}
+	if t.IssueID == "" && t.ID != "" {
+		// A caller that names the task by id only: the issue it worked on is the task's.
+		if full, err := h.store.GetTask(ctx, t.ID); err == nil {
+			t.IssueID = full.IssueID
+			t.ProjectID = cmpOr(t.ProjectID, full.ProjectID)
+		}
+	}
 	h.publish(ctx, events.MergeLanded{
-		ProjectID: t.ProjectID, RepoID: repoID, TaskID: t.ID, Branch: branch, DeliveryDefault: deliveryDefault, SHA: sha,
+		ProjectID: t.ProjectID, RepoID: repoID, TaskID: t.ID, IssueID: t.IssueID, Branch: branch, DeliveryDefault: deliveryDefault, SHA: sha,
 	})
 }
 

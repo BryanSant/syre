@@ -107,6 +107,9 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 	if req.Kind == protocol.InspectKindDeploy {
 		return s.inspectDeploy(ctx, req)
 	}
+	if req.Kind == protocol.InspectKindIncident {
+		return s.inspectIncident(ctx, req)
+	}
 	if req.Target == "" {
 		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "target is required"}
 	}
@@ -205,7 +208,7 @@ func validInspectKind(kind string) bool {
 		protocol.InspectKindStderr, protocol.InspectKindLog, protocol.InspectKindTranscript,
 		protocol.InspectKindFile, protocol.InspectKindResult, protocol.InspectKindEvents,
 		protocol.InspectKindAudit, protocol.InspectKindProfile, protocol.InspectKindPlacement,
-		protocol.InspectKindAttempts, protocol.InspectKindRules, protocol.InspectKindPipeline, protocol.InspectKindDeploy:
+		protocol.InspectKindAttempts, protocol.InspectKindRules, protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident:
 		return true
 	default:
 		return false

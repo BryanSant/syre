@@ -41,6 +41,12 @@ func (c ControllerConfig) Validate() error {
 	if c.Blobs.MaxSizeMB < 0 {
 		errs = append(errs, fmt.Errorf("blobs.max_size_mb %d is negative", c.Blobs.MaxSizeMB))
 	}
+	if c.Incidents.WatchWindowMinutes < -1 {
+		errs = append(errs, fmt.Errorf("incidents.watch_window_minutes %d is below -1 (never)", c.Incidents.WatchWindowMinutes))
+	}
+	if c.Incidents.ResolveAfter < 0 || c.Incidents.MaxOpenIssues < 0 {
+		errs = append(errs, errors.New("incidents.resolve_after and incidents.max_open_issues must not be negative"))
+	}
 	if c.PublicURL != "" {
 		if err := validateURL("public_url", c.PublicURL, "http", "https"); err != nil {
 			errs = append(errs, err)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +21,9 @@ import (
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
 	"github.com/BryanSant/syre/internal/hubapi"
+	"github.com/BryanSant/syre/internal/incident"
+	"github.com/BryanSant/syre/internal/incident/incidenthttp"
+	"github.com/BryanSant/syre/internal/incident/incidentsql"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/pipeline/pipelinehttp"
 	"github.com/BryanSant/syre/internal/pipeline/pipelinesql"
@@ -40,7 +44,7 @@ import (
 //   - adapters from the legacy core (projects, repos, browsers) to the small interfaces
 //     the domains declare, and the domains' retention steps.
 //
-// A new domain (deploy, F4 check and incident, ...) is added here and nowhere else in the controller: build
+// A new domain (deploy, incident, ...) is added here and nowhere else in the controller: build
 // its store and Service, subscribe its handlers, mount its handler, add its retention
 // step, and register what it needs from other domains (Pins for blobs a release keeps).
 
@@ -51,6 +55,7 @@ type modules struct {
 	pipelines *pipeline.Service
 	blobs     *blob.Service
 	deploys   *deploy.Service
+	incidents *incident.Service
 	// pins are the blobs something besides artifact rows still needs (the deploy
 	// domain's live releases): retention keeps them and the artifacts that name them.
 	pins *blob.Pins
@@ -81,12 +86,25 @@ func (s *Server) compose(cfg config.ControllerConfig) error {
 		}
 		disk, maxBlob = bs, cfg.Blobs.MaxBytes()
 	}
-	return s.hub.compose(disk, maxBlob)
+	return s.hub.compose(disk, maxBlob, incidentConfig(cfg.Incidents))
+}
+
+// incidentConfig is the incident domain's configuration from hub.toml [incidents].
+func incidentConfig(c config.IncidentsConfig) incident.Config {
+	out := incident.Config{ResolveAfter: c.ResolveAfter, MaxOpenIssues: c.MaxOpenIssues}
+	switch {
+	case c.WatchWindowMinutes < 0:
+		out.WatchWindow = -1 // never
+	case c.WatchWindowMinutes > 0:
+		out.WatchWindow = time.Duration(c.WatchWindowMinutes) * time.Minute
+	}
+	return out
 }
 
 // compose builds the factory domains over the hub's database, with disk as the blob
-// store (nil: the hub has none) taking blobs of at most maxBlob bytes.
-func (h *Hub) compose(disk blob.Store, maxBlob int64) error {
+// store (nil: the hub has none) taking blobs of at most maxBlob bytes, and the incident
+// domain tuned by incidents.
+func (h *Hub) compose(disk blob.Store, maxBlob int64, incidents incident.Config) error {
 	sq, ok := h.store.(interface{ DB() *sql.DB })
 	if !ok {
 		return errors.New("the hub's factory domains need its SQLite database")
@@ -105,6 +123,10 @@ func (h *Hub) compose(disk blob.Store, maxBlob int64) error {
 		Fleet: h.dispatch, Secrets: hubSealer{h}, Audit: hubAudit{h}, Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
 	})
 	pins.Add("releases", deploys)
+	incs := incident.New(incident.Deps{
+		Store: incidentsql.New(db, outbox), Deploys: deploys, Issues: coreIssues{h}, Fleet: h.dispatch, Updates: browserUpdates{h},
+		Events: bus, Config: incidents, Logger: h.logger,
+	})
 	blobs := blob.New(blob.Deps{
 		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: pipes, Downloads: deploys,
 		Referrers: []blob.Referrer{pipes, pins}, Lifetime: h.ctx, Logger: h.logger,
@@ -122,9 +144,15 @@ func (h *Hub) compose(disk blob.Store, maxBlob int64) error {
 	events.On(bus, "deploy.forget-deleted-project", deploys.OnProjectDeleted)
 	events.On(bus, "pulse.deploy-awaiting-approval", h.onDeployRequested)
 	events.On(bus, "pulse.deploy-rolled-back", h.onDeployFinished)
+	events.On(bus, "incident.respond-opened", incs.OnIncidentOpened)
+	events.On(bus, "incident.note-resolved", incs.OnIncidentResolved)
+	events.On(bus, "incident.record-fix", incs.OnMergeLanded)
+	events.On(bus, "incident.forget-deleted-project", incs.OnProjectDeleted)
+	events.On(bus, "pulse.incident-opened", h.onIncidentResponded)
+	events.On(bus, "pulse.incident-resolved", h.onIncidentResolved)
 
 	h.mods = modules{
-		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, pins: pins,
+		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, pins: pins,
 		retention: []retentionStep{{name: "pipeline", batch: func(ctx context.Context, now time.Time, days RetentionDays, limit int) (store.CompactBatchResult, error) {
 			res, err := pipes.Compact(ctx, now, pipeline.Retention{KeepPassed: days.ArtifactRuns, EndedFor: time.Duration(days.PipelineDays) * 24 * time.Hour}, limit)
 			if errors.Is(err, pipeline.ErrKeepUnavailable) {
@@ -132,9 +160,10 @@ func (h *Hub) compose(disk blob.Store, maxBlob int64) error {
 			}
 			return store.CompactBatchResult{Rows: res.Rows, Items: res.Items, Done: res.Done}, err
 		}}},
-		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys)},
+		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs)},
 	}
 	h.goBackground(bus.Run)
+	h.goBackground(incs.Run)
 	return nil
 }
 
@@ -349,4 +378,155 @@ type hubAudit struct{ h *Hub }
 
 func (a hubAudit) Record(ctx context.Context, action, message string, meta map[string]any) {
 	a.h.recordAudit(ctx, store.AuditEvent{Action: action, Message: message, MetaJSON: auditMeta(meta)})
+}
+
+// coreIssues is incident.IssueFiler over the hub's issues (the legacy core's tracker):
+// the bug issues incidents file, their notes, their holds.
+type coreIssues struct{ h *Hub }
+
+// incidentCaller is who incidents act as on issues.
+var incidentCaller = IssueCaller{Actor: "agent/syre", IsOperator: true}
+
+func incidentIssue(tk store.Issue) incident.Issue {
+	st := incident.IssueActive
+	switch tk.Status {
+	case store.IssueStatusDone:
+		st = incident.IssueDone
+	case store.IssueStatusCanceled:
+		st = incident.IssueCanceled
+	}
+	return incident.Issue{ID: tk.ID, Ref: store.IssueDisplayID(tk), Status: st}
+}
+
+func incidentErr(err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return domainErr{err: err, kind: incident.ErrNotFound}
+	}
+	return err
+}
+
+// File files a bug issue, ready for Autopilot, with the service's repo bound. An issue
+// holding bug.Marker was filed by an earlier try of the same response: it is returned.
+func (c coreIssues) File(ctx context.Context, bug incident.Bug) (incident.Issue, error) {
+	h := c.h
+	ctx = context.WithoutCancel(ctx)
+	if existing, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: bug.ProjectID, Kind: store.IssueKindBug, Limit: 1000}); err == nil {
+		for _, tk := range existing {
+			if slices.Contains(tk.Labels, incident.Label) && strings.Contains(tk.Body, bug.Marker) {
+				return incidentIssue(tk), nil
+			}
+		}
+	}
+	acc := make([]store.AcceptanceItem, 0, len(bug.Acceptance))
+	for _, a := range bug.Acceptance {
+		acc = append(acc, store.AcceptanceItem{Text: a})
+	}
+	tk, err := h.store.CreateIssue(ctx, store.Issue{ProjectID: bug.ProjectID, Kind: store.IssueKindBug, Title: bug.Title, Body: bug.Body,
+		Acceptance: acc, Labels: []string{incident.Label}, Priority: "P1", Status: store.IssueStatusReady})
+	if err != nil {
+		return incident.Issue{}, incidentErr(err)
+	}
+	if bug.RepoID != "" {
+		if err := h.store.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: bug.RepoID}); err != nil {
+			h.logger.Warn("bind an incident's issue to its repo failed", "issue", tk.SID, "repo_id", bug.RepoID, "err", err)
+		}
+	}
+	h.appendIssueEvent(ctx, tk.ID, incidentCaller, store.IssueEventCreated, map[string]any{
+		"title": tk.Title, "kind": tk.Kind, "status": tk.Status, "priority": tk.Priority, "labels": tk.Labels,
+	})
+	h.broadcastFleetUpdate("issue", tk)
+	h.kickScheduler()
+	return incidentIssue(tk), nil
+}
+
+func (c coreIssues) Issue(ctx context.Context, id string) (incident.Issue, error) {
+	tk, err := c.h.store.GetIssue(ctx, id)
+	if err != nil {
+		return incident.Issue{}, incidentErr(err)
+	}
+	return incidentIssue(tk), nil
+}
+
+func (c coreIssues) Comment(ctx context.Context, issueID, body string) error {
+	ctx = context.WithoutCancel(ctx)
+	created, err := c.h.store.CreateIssueComment(ctx, store.IssueComment{IssueID: issueID, Kind: store.CommentKindNote, Author: "syre",
+		Body: body, CreatedAt: time.Now().UTC()})
+	if err != nil {
+		return incidentErr(err)
+	}
+	c.h.appendIssueEvent(ctx, issueID, incidentCaller, store.IssueEventCommented, map[string]any{"comment_id": created.ID, "kind": created.Kind})
+	c.h.issueCommented(ctx, issueID)
+	return nil
+}
+
+// Reopen puts a finished issue back in the queue with a note.
+func (c coreIssues) Reopen(ctx context.Context, issueID, note string) error {
+	if err := c.requeue(ctx, issueID); err != nil {
+		return err
+	}
+	return c.Comment(ctx, issueID, note)
+}
+
+// requeue moves a finished issue to ready (an unfinished one stays as it is).
+func (c coreIssues) requeue(ctx context.Context, issueID string) error {
+	h := c.h
+	ctx = context.WithoutCancel(ctx)
+	tk, err := h.store.GetIssue(ctx, issueID)
+	if err != nil {
+		return incidentErr(err)
+	}
+	switch tk.Status {
+	case store.IssueStatusDone, store.IssueStatusCanceled, store.IssueStatusFailed:
+	default:
+		return nil
+	}
+	prev := tk.Status
+	tk.Status = store.IssueStatusReady
+	updated, err := h.store.UpdateIssue(ctx, tk)
+	if err != nil {
+		return incidentErr(err)
+	}
+	h.appendIssueEvent(ctx, tk.ID, incidentCaller, store.IssueEventTransitioned, map[string]any{"from": prev, "to": updated.Status})
+	h.broadcastFleetUpdate("issue", updated)
+	h.kickScheduler()
+	return nil
+}
+
+// Hold places a hold on the issue (Decisions shows it; a person releases it), then puts
+// the issue back in the queue when it was finished: releasing the hold sends it to
+// Autopilot. An active hold on the issue is kept, not doubled.
+func (c coreIssues) Hold(ctx context.Context, issueID, summary string) error {
+	h := c.h
+	ctx = context.WithoutCancel(ctx)
+	if _, ok := h.findEqualHold(ctx, holdSpec{scope: store.HoldScopeIssue, issueID: issueID}); !ok {
+		cause := store.Cause{Actor: store.ActorSystem, Source: "incident", Confidence: store.ConfidenceCertain}
+		hd, err := h.store.CreateHold(ctx, store.Hold{ScopeKind: store.HoldScopeIssue, IssueID: issueID, Summary: summary, Cause: cause})
+		if err != nil {
+			return incidentErr(err)
+		}
+		h.broadcastFleetUpdate("hold", hd)
+		ec := cause
+		ec.HoldID = hd.ID
+		h.recordFleetEvent(ctx, store.FleetEvent{
+			Kind: store.EventKindHold, Action: "created", Cause: ec,
+			Summary:  fmt.Sprintf("Hold %s placed on %s: %s", hd.SID, h.holdScopeLabel(ctx, hd), hd.Summary),
+			MetaJSON: auditMeta(map[string]any{"hold_sid": hd.SID, "scope": hd.ScopeKind}),
+		})
+	}
+	return c.requeue(ctx, issueID)
+}
+
+// OpenIncidentIssues counts a project's incident issues that are not done or canceled.
+func (c coreIssues) OpenIncidentIssues(ctx context.Context, projectID string) (int, error) {
+	issues, err := c.h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Kind: store.IssueKindBug, Limit: 5000})
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, tk := range issues {
+		if slices.Contains(tk.Labels, incident.Label) && tk.Status != store.IssueStatusDone && tk.Status != store.IssueStatusCanceled {
+			n++
+		}
+	}
+	return n, nil
 }

@@ -51,6 +51,7 @@ type ControllerConfig struct {
 	// overridable via --sessions-dir or $SYRE_SESSIONS_DIR.
 	SessionsDir  string             `toml:"sessions_dir,omitempty"`
 	Blobs        BlobsConfig        `toml:"blobs"`
+	Incidents    IncidentsConfig    `toml:"incidents"`
 	Orchestrator OrchestratorConfig `toml:"orchestrator"`
 	Forges       ForgesConfig       `toml:"forges"`
 	Editor       EditorConfig       `toml:"editor"`
@@ -78,6 +79,21 @@ func (b BlobsConfig) MaxBytes() int64 {
 		mb = DefaultBlobMaxSizeMB
 	}
 	return int64(mb) << 20
+}
+
+// IncidentsConfig tunes how the hub turns failing checks of deployed services into
+// incidents (docs/design/factory.md, "Checks and incidents"). Zero fields take the
+// defaults.
+type IncidentsConfig struct {
+	// WatchWindowMinutes is how long after a deploy succeeded an incident that opens
+	// rolls it back first (default 10; -1: never).
+	WatchWindowMinutes int `toml:"watch_window_minutes,omitempty"`
+	// ResolveAfter is how many of its check's intervals an incident's check must stay ok
+	// before the incident resolves (default 3).
+	ResolveAfter int `toml:"resolve_after,omitempty"`
+	// MaxOpenIssues is how many open incident issues a project holds before new
+	// incidents are recorded without one and wait for a person (default 5).
+	MaxOpenIssues int `toml:"max_open_issues,omitempty"`
 }
 
 // EditorConfig configures "Open in editor" (SYR-KQNW8, SYR-1KFC1). Settings → Editor

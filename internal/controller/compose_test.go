@@ -16,11 +16,16 @@ var domainPackages = []string{
 	"internal/deploy",
 	"internal/deploy/spec",
 	"internal/deploy/deployhttp",
+	"internal/incident",
+	"internal/incident/signature",
+	"internal/incident/incidenthttp",
 	"internal/pipeline",
 	"internal/pipeline/spec",
 	"internal/pipeline/pipelinehttp",
 	"internal/worker/hublink",
 	"internal/worker/blob",
+	"internal/worker/check",
+	"internal/worker/deploy",
 	"internal/worker/pipeline",
 }
 

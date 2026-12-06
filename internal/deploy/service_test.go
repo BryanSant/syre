@@ -3,6 +3,7 @@ package deploy_test
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -670,5 +671,69 @@ func TestSupersedePromoteRollbackAndLost(t *testing.T) {
 	w.fleet.watchers[deploy.ActiveKind].Current(ctx, fleet.Link{Machine: "m-dev", Seq: 2})
 	if d, _ := w.svc.Deploy(ctx, a.DeployID); d.State != protocol.DeployFailed || !strings.Contains(d.Error, "lost the deploy") {
 		t.Fatalf("lost %+v", d)
+	}
+}
+
+// An incident in a deploy's watch window rolls it back: a deploy of the release before
+// it, needing no approval even where the environment requires it, asked for once per
+// key; the promotion of the bad release from there that waits is canceled. A deploy that
+// is not what its environment runs, or had nothing before it, is not rolled back.
+func TestRollbackDeploy(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	staging, production := setUp(t, w)
+	t0 := time.Now()
+	var ds []deploy.Deploy
+	for i, sha := range []string{shaA, shaB} {
+		release(t, w, sha, "binary "+sha[:1], t0.Add(time.Duration(i)*time.Minute))
+		w.flush(t)
+		a := w.apply(t)["m-dev"]
+		w.result(t, "m-dev", protocol.DeployResult{DeployID: a.DeployID, State: protocol.DeploySucceeded})
+		w.flush(t)
+		d, _ := w.svc.Deploy(ctx, a.DeployID)
+		ds = append(ds, d)
+	}
+	if _, err := w.svc.RollbackDeploy(ctx, ds[0].ID, "incident nc1", "incident:1:1"); !errors.Is(err, deploy.ErrConflict) {
+		t.Fatalf("rolled back a deploy staging no longer runs: %v", err)
+	}
+	// Staging now requires approval: the incident's rollback still needs none.
+	yes := true
+	if _, err := w.svc.UpdateEnvironment(ctx, staging.SID, deploy.EnvironmentInput{RequiresApproval: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	rb, err := w.svc.RollbackDeploy(ctx, ds[1].SID, "incident nc1", "incident:1:1")
+	if err != nil || rb.State != protocol.DeployQueued || rb.Trigger != deploy.TriggerRollback || rb.ReleaseID != ds[0].ReleaseID ||
+		rb.Requester != "incident nc1" || rb.EnvironmentID != staging.ID {
+		t.Fatalf("rollback %+v %v", rb, err)
+	}
+	if again, err := w.svc.RollbackDeploy(ctx, ds[1].SID, "incident nc1", "incident:1:1"); err != nil || again.ID != rb.ID {
+		t.Fatalf("asked twice: %+v %v", again, err)
+	}
+	prod, _ := w.svc.Deploys(ctx, deploy.DeployFilter{EnvironmentID: production.ID, ReleaseID: ds[1].ReleaseID})
+	if len(prod) != 1 || prod[0].State != protocol.DeployCanceled || !strings.Contains(prod[0].Error, "was rolled back in staging") {
+		t.Fatalf("the bad release's promotion %+v", prod)
+	}
+	a := w.apply(t)["m-dev"]
+	if a.DeployID != rb.ID || a.ReleaseID != ds[0].ReleaseID {
+		t.Fatalf("rollback apply %+v", a)
+	}
+	w.result(t, "m-dev", protocol.DeployResult{DeployID: a.DeployID, State: protocol.DeploySucceeded})
+	if cur, _ := w.svc.CurrentRelease(ctx, staging.ID); cur != ds[0].ReleaseID {
+		t.Fatalf("staging runs %s", cur)
+	}
+	w.flush(t)
+	if after, _ := w.svc.Deploys(ctx, deploy.DeployFilter{EnvironmentID: production.ID, ReleaseID: ds[0].ReleaseID,
+		States: []protocol.DeployState{protocol.DeployAwaitingApproval}}); len(after) != 0 {
+		t.Fatalf("a rollback was promoted: %+v", after)
+	}
+	// The first release here had nothing before it.
+	w2 := newWorld(t)
+	setUp(t, w2)
+	release(t, w2, shaA, "binary A", t0)
+	w2.flush(t)
+	a = w2.apply(t)["m-dev"]
+	w2.result(t, "m-dev", protocol.DeployResult{DeployID: a.DeployID, State: protocol.DeploySucceeded})
+	if _, err := w2.svc.RollbackDeploy(ctx, a.DeployID, "incident nc2", "incident:2:1"); !errors.Is(err, deploy.ErrInvalid) {
+		t.Fatalf("rolled back the first release: %v", err)
 	}
 }

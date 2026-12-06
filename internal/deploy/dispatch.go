@@ -231,7 +231,7 @@ func (s *Service) onStatus(ctx context.Context, from fleet.Link, env protocol.En
 	if !ok || (t.State != protocol.DeployApplying && t.State != protocol.DeployHealthCheck) {
 		return
 	}
-	if err := s.store.UpdateTarget(ctx, d.ID, t.MachineID, p.State, s.redactor(ctx, d)(oneLine(p.Note))); err != nil {
+	if err := s.store.UpdateTarget(ctx, d.ID, t.MachineID, p.State, s.Redactor(ctx, d.EnvironmentID, d.ReleaseID)(oneLine(p.Note))); err != nil {
 		s.logger.Warn("record deploy progress failed", "deploy", d.SID, "machine", t.MachineID, "err", err)
 		return
 	}
@@ -284,7 +284,7 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 	}
 	// syred redacts what it sends; a service that prints a secret value is redacted here
 	// too, before anything is stored where an agent can read it.
-	redact := s.redactor(ctx, d)
+	redact := s.Redactor(ctx, d.EnvironmentID, d.ReleaseID)
 	s.endTarget(ctx, d, Target{DeployID: d.ID, MachineID: t.MachineID, State: p.State, Health: p.Health,
 		RolledBack: p.RolledBack || p.State == protocol.DeployRolledBack, Error: redact(p.Error), LogTail: redact(tail)})
 }
@@ -292,29 +292,35 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 // Redacted replaces a secret value in a machine's report.
 const Redacted = "[redacted]"
 
-// redactor returns a func that replaces the values of the secret sets d's release reads
-// (values shorter than 4 bytes are left: they would redact ordinary text).
-func (s *Service) redactor(ctx context.Context, d Deploy) func(string) string {
-	var values []string
-	if rel, err := s.store.GetRelease(ctx, d.ReleaseID); err == nil {
+// Redactor returns a func that replaces, in what a machine reports, the values of the
+// secret sets of environment envID that release releaseID reads, or of every secret set
+// of the environment when the release is unknown (values shorter than 4 bytes are left:
+// they would redact ordinary text). The incident domain scrubs check reports with it.
+func (s *Service) Redactor(ctx context.Context, envID, releaseID string) func(string) string {
+	var sets []SecretSet
+	if rel, err := s.store.GetRelease(ctx, releaseID); err == nil {
 		seen := map[string]bool{}
 		for _, sv := range rel.Services {
 			if sv.SecretSet == "" || seen[sv.SecretSet] {
 				continue
 			}
 			seen[sv.SecretSet] = true
-			set, err := s.store.GetSecretSet(ctx, d.EnvironmentID, sv.SecretSet)
-			if err != nil {
-				continue
+			if set, err := s.store.GetSecretSet(ctx, envID, sv.SecretSet); err == nil {
+				sets = append(sets, set)
 			}
-			m, err := s.openSet(set)
-			if err != nil {
-				continue
-			}
-			for _, v := range m {
-				if len(v) >= 4 {
-					values = append(values, v)
-				}
+		}
+	} else if all, err := s.store.ListSecretSets(ctx, envID); err == nil {
+		sets = all
+	}
+	var values []string
+	for _, set := range sets {
+		m, err := s.openSet(set)
+		if err != nil {
+			continue
+		}
+		for _, v := range m {
+			if len(v) >= 4 {
+				values = append(values, v)
 			}
 		}
 	}

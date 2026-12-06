@@ -36,6 +36,12 @@ const (
 	// PulseTriggerDeployRolledBack: a deploy failed (its health gate, or applying it) and
 	// its targets run the previous release again.
 	PulseTriggerDeployRolledBack = "deploy_rolled_back"
+	// PulseTriggerIncidentOpened: a deployed service's check failed and an incident opened
+	// (or reopened); Summary says what was rolled back and what happened to its issue.
+	PulseTriggerIncidentOpened = "incident_opened"
+	// PulseTriggerIncidentResolved: an incident's check stayed ok long enough; its issue
+	// stays open.
+	PulseTriggerIncidentResolved = "incident_resolved"
 )
 
 // PulseTrigger describes one actionable change summarized on the Trigger line.
@@ -318,6 +324,10 @@ func formatPulseTrigger(tr PulseTrigger) string {
 		return "deploy awaiting approval: " + strings.TrimSpace(tr.Summary)
 	case PulseTriggerDeployRolledBack:
 		return "deploy rolled back: " + strings.TrimSpace(tr.Summary)
+	case PulseTriggerIncidentOpened:
+		return "incident: " + strings.TrimSpace(tr.Summary)
+	case PulseTriggerIncidentResolved:
+		return "incident resolved: " + strings.TrimSpace(tr.Summary)
 	case PulseTriggerBoardIdle:
 		if p := strings.TrimSpace(tr.Project); p != "" {
 			return p + " board idle"

@@ -7,11 +7,12 @@ package events
 // MergeLanded: delivery merged a task's work into Branch of a repo at SHA (a direct
 // merge, a PR/MR Syre merged, or one the delivery poll saw merged). SHA is "" when the
 // forge did not say which commit; DeliveryDefault is the delivery's default branch, for
-// a repo that names none.
+// a repo that names none. IssueID is the issue the task worked on ("" none).
 type MergeLanded struct {
 	ProjectID       string `json:"project_id"`
 	RepoID          string `json:"repo_id"`
 	TaskID          string `json:"task_id,omitempty"`
+	IssueID         string `json:"issue_id,omitempty"`
 	Branch          string `json:"branch"`
 	DeliveryDefault string `json:"delivery_default,omitempty"`
 	SHA             string `json:"sha,omitempty"`
