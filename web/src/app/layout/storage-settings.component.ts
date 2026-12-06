@@ -14,6 +14,7 @@ const KIND_COLORS: Record<string, string> = {
   usage: '#7dcfff',
   machine_history: '#f7768e',
   pipeline_runs: '#73daca',
+  deploys: '#ff9e64',
   other: '#6b6f7a',
 };
 
@@ -28,6 +29,7 @@ export const KIND_HINTS: Record<string, string> = {
   usage: 'Token usage per call, and daily totals.',
   machine_history: 'Machine vitals samples and their roll-ups.',
   pipeline_runs: 'Pipeline runs, their steps and output tails, and their artifact records (the artifacts themselves are in the blob store).',
+  deploys: 'Environments with their targets and sealed secret sets, releases, and deploys with their outcome on each machine.',
   other: 'Everything else: tasks, chats, settings, machines, indexes and free pages.',
 };
 

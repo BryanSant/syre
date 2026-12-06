@@ -24,6 +24,7 @@ import { ForgeSettingsComponent } from './forge-settings.component';
 import { CredentialVaultSettingsComponent } from './credential-vault-settings.component';
 import { AgentProfilesSettingsComponent } from './agent-profiles-settings.component';
 import { StorageSettingsComponent } from './storage-settings.component';
+import { EnvironmentsSettingsComponent } from '../features/deploy/environments-settings.component';
 import { ShellPolicySettingsComponent } from './shell-policy-settings.component';
 import { StallSettingsComponent } from './stall-settings.component';
 import { EditorSettingsComponent } from './editor-settings.component';
@@ -33,7 +34,7 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
 @Component({
   selector: 'app-settings-modal',
   standalone: true,
-  imports: [FormsModule, IconComponent, ModalDialogComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent, BranchTemplateInputComponent, QuestionInsightsComponent, AutopilotPolicySettingsComponent, MachineCredentialsSecurityComponent, ForgeSettingsComponent, CredentialVaultSettingsComponent, AgentProfilesSettingsComponent, StorageSettingsComponent, ShellPolicySettingsComponent, StallSettingsComponent, EditorSettingsComponent, PolicyReportComponent],
+  imports: [FormsModule, IconComponent, ModalDialogComponent, MachineTargetPickerComponent, WorkspaceFolderInputComponent, BranchTemplateInputComponent, QuestionInsightsComponent, AutopilotPolicySettingsComponent, MachineCredentialsSecurityComponent, ForgeSettingsComponent, CredentialVaultSettingsComponent, AgentProfilesSettingsComponent, StorageSettingsComponent, EnvironmentsSettingsComponent, ShellPolicySettingsComponent, StallSettingsComponent, EditorSettingsComponent, PolicyReportComponent],
   template: `
     <app-modal-dialog labelledBy="settings-title" panelClass="w-full max-w-lg md:max-w-3xl lg:max-w-5xl xl:max-w-6xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] backdrop-blur-xl max-h-[88vh] flex flex-col overflow-hidden" (close)="close.emit()">
       <div data-dialog-header class="shrink-0 flex items-center justify-between px-6 pt-6 pb-4">
@@ -415,6 +416,9 @@ import { MachineCredentialsSecurityComponent } from './machine-credentials-secur
         <!-- Weekly policy report: blocks and the overrides that followed (SYR-ADQZX) -->
         <sy-policy-report class="block" />
 
+        <!-- Environments, their machines and secret sets (docs/design/factory.md, "Deploys") -->
+        <sy-environments-settings class="block" />
+
         <!-- Shells left running by finished sessions (SYR-DCEZV) -->
         <sy-shell-policy-settings id="settings-shells" class="block" />
         <sy-editor-settings id="settings-editor" class="block" />
@@ -613,6 +617,7 @@ export class SettingsModalComponent implements OnInit {
     { id: 'workspace', label: 'Fleet' },
     { id: 'autopilot', label: 'Autopilot' },
     { id: 'policy', label: 'Policy' },
+    { id: 'environments', label: 'Environments' },
     { id: 'shells', label: 'Shells' },
     { id: 'editor', label: 'Editor' },
     { id: 'storage', label: 'Storage' },

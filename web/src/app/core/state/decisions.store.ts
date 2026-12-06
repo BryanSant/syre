@@ -28,6 +28,8 @@ import { WorkStore } from './work.store';
 import { IssueStore } from './issue.store';
 import { parseSid } from '../routing/sid-links';
 import { displayId } from '../../core/models/issue-label';
+import { DeployStore } from '../../features/deploy/deploy.store';
+import { DeployView } from '../../features/deploy/deploy.models';
 
 /** How long an answered item's receipt shows before the dialog moves on. */
 export const ADVANCE_DELAY_MS = 1200;
@@ -36,7 +38,7 @@ export const CAUGHT_UP_MS = 1600;
 /** Max number of recent decided receipts shown in the Decisions rail. */
 export const RECENT_DECIDED_LIMIT = 5;
 
-export type DecisionKind = 'question' | 'request' | 'veto' | 'review' | 'override' | 'policy' | 'shells';
+export type DecisionKind = 'question' | 'request' | 'veto' | 'review' | 'override' | 'policy' | 'shells' | 'deploy';
 
 /** Ownership state of a decision item in the Decisions rail and dialog. */
 export type DecisionOwnership = 'waiting_on_you' | 'auto_approving' | 'auto_deciding' | 'decided';
@@ -57,7 +59,7 @@ export function decisionOwnershipLabel(ownership: DecisionOwnership): string {
 
 /** One item in the Decisions queue, as every list and the dialog show it. */
 export interface DecisionEntry {
-  /** q:<question id> · r:<request id> · v:<veto id> · o:<override id> · rv:<work item id> · sh:<session key> */
+  /** q:<question id> · r:<request id> · v:<veto id> · o:<override id> · rv:<work item id> · sh:<session key> · d:<deploy id> */
   key: string;
   kind: DecisionKind;
   /** Ownership badge/segment distinguishing human-gated, auto-countdown, and resolved receipts. */
@@ -112,6 +114,13 @@ export interface DecisionEntry {
   policy?: PolicyProposal;
   review?: WorkItem;
   shells?: ShellReminder;
+  /** A deploy waiting for a person's approval (production, by default). */
+  deploy?: DeployView;
+}
+
+/** One line for a deploy awaiting approval: "Deploy rl7qk3m to production". */
+export function deployTitle(d: DeployView): string {
+  return `Deploy ${displayId(d.release_sid)} to ${d.environment}`;
 }
 
 /** One line for a shells reminder's list: machine, how long idle, and the policy note. */
@@ -420,6 +429,7 @@ export class DecisionsStore {
   /** Whether a Syre issue ID mentioned in a question's text names a known issue. */
   private readonly isIssue = (sid: string): boolean => this.issues.issues().some((t) => t.sid === sid);
   private readonly fleet = inject(FleetStore);
+  private readonly deployStore = inject(DeployStore);
 
   /** Clock for "blocked 12m" and veto escalation; ticked by views that show it. */
   readonly now = signal(Date.now());
@@ -434,6 +444,8 @@ export class DecisionsStore {
   readonly overrides = computed(() => this.control.overrides());
   /** Confirm-mode policy changes waiting for the user. */
   readonly proposals = computed(() => this.control.proposals());
+  /** Deploys waiting for a person's approval (the orchestrator cannot approve them). */
+  readonly deploys = computed(() => this.deployStore.awaiting());
 
   /**
    * Pending entries in priority order: vetoes nobody acknowledged, questions, requests,
@@ -487,6 +499,20 @@ export class DecisionsStore {
         pending: true,
         sessionId: o.task_id || o.target_chat_id || undefined,
         override: o,
+      });
+    }
+    for (const d of this.deploys()) {
+      out.push({
+        key: `d:${d.id}`,
+        kind: 'deploy',
+        ownership: 'waiting_on_you',
+        tag: 'P2',
+        title: deployTitle(d),
+        meta: ['deploy', d.project, d.requester === 'syre' ? undefined : d.requester, ago(d.created_at)].filter(Boolean).join(' · '),
+        at: d.created_at,
+        sid: d.sid,
+        pending: true,
+        deploy: d,
       });
     }
     for (const p of this.proposals()) {
@@ -815,6 +841,11 @@ export class DecisionsStore {
   /** Dismisses a veto the agent never acknowledged (it leaves Decisions). */
   dismissVeto(v: Veto): Promise<boolean> {
     return this.control.dismissVeto(v);
+  }
+
+  /** Approves or denies a deploy awaiting approval (a REST call from this session). */
+  decideDeploy(d: DeployView, decision: 'approve' | 'deny', note?: string): Promise<boolean> {
+    return this.deployStore.decide(d, decision, note);
   }
 
   /** Approves or denies an override request; the orchestrator is told either way. */

@@ -18,13 +18,14 @@ import { SideConversationComponent } from '../questions/side-conversation.compon
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
 import { displayId } from '../../core/models/issue-label';
+import { DeployApprovalCardComponent } from '../deploy/deploy-approval-card.component';
 
 /**
  * The one Decisions dialog every page opens: a carousel over the whole queue that starts on
  * the item you picked, shows where you are ("2 of 5" and a strip of dots), and moves on to
  * the next unanswered item once you answer (or snooze, or let the orchestrator decide).
  * Questions get the full card with Ask about this inside it; requests, override requests,
- * vetoes and reviews their own body in the same shell. j/k or arrows (swipe on a phone) move, 1–9 pick an
+ * deploys awaiting approval, vetoes and reviews their own body in the same shell. j/k or arrows (swipe on a phone) move, 1–9 pick an
  * option, ? asks, o hands it to the orchestrator; Esc or × close and focus goes back to
  * where you came from. On a phone it is a full-screen sheet.
  */
@@ -32,7 +33,7 @@ import { displayId } from '../../core/models/issue-label';
   selector: 'sy-decisions-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DisplayIdPipe, ModalDialogComponent, IconComponent, PermissionCardComponent, QuestionCardComponent, SideConversationComponent, ReviewPanelComponent, TooltipDirective],
+  imports: [DisplayIdPipe, ModalDialogComponent, IconComponent, PermissionCardComponent, QuestionCardComponent, SideConversationComponent, ReviewPanelComponent, TooltipDirective, DeployApprovalCardComponent],
   template: `
     <app-modal-dialog
       labelledBy="sy-decisions-dialog-heading"
@@ -255,6 +256,14 @@ import { displayId } from '../../core/models/issue-label';
                           </div>
                         }
                       </article>
+                    }
+                    @case ('deploy') {
+                      <sy-deploy-approval-card
+                        [deploy]="e.deploy!"
+                        [pending]="e.pending"
+                        [decided]="decided()[e.key]"
+                        (decision)="decidedDeploy(e, $event)"
+                      />
                     }
                     @case ('shells') {
                       @let r = e.shells!;
@@ -553,6 +562,12 @@ export class DecisionsDialogComponent {
       this.decided.update((d) => ({ ...d, [e.key]: decision }));
       this.forward(() => this.store.advance(e.key));
     }
+  }
+
+  /** A deploy card's decision went through: show its receipt, then move on. */
+  decidedDeploy(e: DecisionEntry, decision: 'approve' | 'deny'): void {
+    this.decided.update((d) => ({ ...d, [e.key]: decision }));
+    this.forward(() => this.store.advance(e.key));
   }
 
   async dismiss(e: DecisionEntry): Promise<void> {

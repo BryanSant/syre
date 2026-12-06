@@ -23,6 +23,9 @@ export const SID_PREFIXES = [
   'dr', // policy directive
   'pp', // policy proposal
   'pl', // pipeline run
+  'en', // environment
+  'rl', // release
+  'dp', // deploy
 ] as const;
 
 export type SidPrefix = (typeof SID_PREFIXES)[number];
@@ -98,7 +101,11 @@ export function resolveSidRoute(sid: string, options: { phone?: boolean } = {}):
     case 'p':
     case 'r':
     case 'pl':
+    case 'en':
+    case 'rl':
       return phone ? '/inbox' : '/plan';
+    case 'dp':
+      // A deploy waiting for approval is a Decisions card.
     case 'q':
     case 'rq':
     case 'o':
