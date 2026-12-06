@@ -737,3 +737,119 @@ func TestRollbackDeploy(t *testing.T) {
 		t.Fatalf("rolled back the first release: %v", err)
 	}
 }
+
+// Every decision on a deploy that waited for approval is kept for the decision timing
+// (approved or denied, by whom, how long it waited), and the summary counts them; a
+// deploy superseded before anyone decided is not a decision.
+func TestApprovalDecisionsAreRecorded(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	_, production := setUp(t, w)
+	t0 := time.Now().UTC()
+	for i, sha := range []string{shaA, shaB} {
+		release(t, w, sha, "binary "+sha[:1], t0.Add(time.Duration(i)*time.Minute))
+		w.flush(t)
+		a := w.apply(t)["m-dev"]
+		w.result(t, "m-dev", protocol.DeployResult{DeployID: a.DeployID, State: protocol.DeploySucceeded})
+		w.flush(t)
+	}
+	waiting, _ := w.svc.Deploys(ctx, deploy.DeployFilter{EnvironmentID: production.ID, States: []protocol.DeployState{protocol.DeployAwaitingApproval}})
+	if len(waiting) != 1 {
+		t.Fatalf("waiting %+v", waiting)
+	}
+	if _, err := w.svc.Deny(ctx, waiting[0].SID, "", "no"); err == nil {
+		t.Fatal("denied without a person")
+	}
+	if _, err := w.svc.Deny(ctx, waiting[0].SID, "bryan", "not today"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.Deny(ctx, waiting[0].SID, "bryan", "again"); err == nil {
+		t.Fatal("denied twice")
+	}
+	d, err := w.svc.Promote(ctx, "Factory", "production", "bryan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.Approve(ctx, d.SID, "ana"); err != nil {
+		t.Fatal(err)
+	}
+	ds, err := w.svc.Decisions(ctx, deploy.DecisionFilter{})
+	if err != nil || len(ds) != 2 {
+		t.Fatalf("decisions %+v %v", ds, err)
+	}
+	approved, denied := ds[0], ds[1]
+	if approved.DeployID != d.ID || approved.Verdict != deploy.VerdictApproved || approved.Person != "ana" ||
+		approved.EnvironmentKind != deploy.KindProduction || approved.ProjectID != "proj-1" || approved.AvailableAt.After(approved.DecidedAt) {
+		t.Fatalf("approved %+v", approved)
+	}
+	if denied.DeployID != waiting[0].ID || denied.Verdict != deploy.VerdictDenied || denied.Person != "bryan" {
+		t.Fatalf("denied %+v", denied)
+	}
+	if got, _ := w.svc.Deploy(ctx, waiting[0].ID); got.State != protocol.DeployCanceled || got.Error != "denied by bryan: not today" {
+		t.Fatalf("the denied deploy %+v", got)
+	}
+	sum, err := w.svc.DecisionSummary(ctx, "proj-1", 24*time.Hour)
+	if err != nil || sum.Decisions != 2 || sum.Approved != 1 || sum.Rejected != 1 || sum.FirstLooks != 2 || sum.ApprovedFirstLook != 1 {
+		t.Fatalf("summary %+v %v", sum, err)
+	}
+	if other, _ := w.svc.DecisionSummary(ctx, "proj-2", 24*time.Hour); other.Decisions != 0 {
+		t.Fatalf("another project's summary %+v", other)
+	}
+}
+
+// Retention keeps what is live (each environment's current and previous release and the
+// deploys that say so, deploys that have not ended, the project's latest release) and the
+// last N of each, and deletes the rest: a release with its deploys.
+func TestRetentionKeepsWhatIsLive(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	staging, production := setUp(t, w)
+	t0 := time.Now().UTC().Add(-time.Hour)
+	var rels []deploy.Release
+	for i := range 6 {
+		sha := strings.Repeat(string(rune('a'+i)), 40)
+		rels = append(rels, release(t, w, sha, "binary "+sha[:1], t0.Add(time.Duration(i)*time.Minute)))
+		w.flush(t)
+		a := w.apply(t)["m-dev"]
+		w.result(t, "m-dev", protocol.DeployResult{DeployID: a.DeployID, State: protocol.DeploySucceeded})
+		w.flush(t)
+		if i == 1 {
+			// Production runs the second release, and nothing after it.
+			waiting, _ := w.svc.Deploys(ctx, deploy.DeployFilter{EnvironmentID: production.ID, States: []protocol.DeployState{protocol.DeployAwaitingApproval}})
+			if _, err := w.svc.Approve(ctx, waiting[0].SID, "bryan"); err != nil {
+				t.Fatal(err)
+			}
+			a := w.apply(t)["m-serve"]
+			w.result(t, "m-serve", protocol.DeployResult{DeployID: a.DeployID, State: protocol.DeploySucceeded})
+			w.flush(t)
+		}
+	}
+	res, err := w.svc.Compact(ctx, deploy.Retention{Releases: 1, Deploys: 1}, 100)
+	if err != nil || !res.Done || res.Items == 0 {
+		t.Fatalf("compact %+v %v", res, err)
+	}
+	left, _ := w.svc.Releases(ctx, "proj-1", 0)
+	var sids []string
+	for _, r := range left {
+		sids = append(sids, r.SID)
+	}
+	// Kept: the latest (6th, staging's current), staging's previous (5th), production's
+	// current (2nd); and production's waiting promotion of the 6th.
+	want := []string{rels[5].SID, rels[4].SID, rels[1].SID}
+	if !slices.Equal(sids, want) {
+		t.Fatalf("releases left %v, want %v", sids, want)
+	}
+	if cur, _ := w.svc.CurrentRelease(ctx, staging.ID); cur != rels[5].ID {
+		t.Fatalf("staging runs %s", cur)
+	}
+	if cur, _ := w.svc.CurrentRelease(ctx, production.ID); cur != rels[1].ID {
+		t.Fatalf("production runs %s", cur)
+	}
+	sd, _ := w.svc.Deploys(ctx, deploy.DeployFilter{EnvironmentID: staging.ID})
+	if len(sd) != 2 || sd[0].ReleaseID != rels[5].ID || sd[1].ReleaseID != rels[4].ID {
+		t.Fatalf("staging deploys %+v", sd)
+	}
+	if again, err := w.svc.Compact(ctx, deploy.Retention{Releases: 1, Deploys: 1}, 100); err != nil || again.Items != 0 || !again.Done {
+		t.Fatalf("again %+v %v", again, err)
+	}
+}

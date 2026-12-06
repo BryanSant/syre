@@ -103,6 +103,23 @@ CREATE INDEX idx_deploys_project ON deploys(project_id, created_at);
 CREATE INDEX idx_deploys_state ON deploys(state, created_at);
 CREATE UNIQUE INDEX idx_deploys_key ON deploys(request_key) WHERE request_key != '';
 
+-- A person's decision on a deploy that waited for approval (docs/design/factory.md,
+-- "Decision timing"): available_at is when the deploy was asked for, decided_at when the
+-- person approved or denied it. verdict: approved | denied. Not a foreign key to deploys:
+-- the decision outlives its deploy's retention; a project's go with the project.
+CREATE TABLE deploy_decisions (
+    deploy_id        TEXT PRIMARY KEY,
+    project_id       TEXT NOT NULL,
+    environment_id   TEXT NOT NULL,
+    environment_kind TEXT NOT NULL,
+    verdict          TEXT NOT NULL,
+    person           TEXT NOT NULL,
+    available_at     TEXT NOT NULL,
+    decided_at       TEXT NOT NULL
+);
+CREATE INDEX idx_deploy_decisions_time ON deploy_decisions(decided_at);
+CREATE INDEX idx_deploy_decisions_project ON deploy_decisions(project_id, decided_at);
+
 -- A deploy on one machine. state: queued | applying | health_check | a final deploy
 -- state. health: the gate's verdict. rollback_asked: the hub asked a succeeded target to return
 -- to its previous release (another target failed). log_tail: the failing service's

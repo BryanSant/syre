@@ -69,9 +69,16 @@ type Store interface {
 	ResolveDeploy(ctx context.Context, ref string) (string, error)
 	// ListDeploys returns deploys without their targets, newest first.
 	ListDeploys(ctx context.Context, f DeployFilter) ([]Deploy, error)
-	// ApproveDeploy moves a deploy awaiting approval to queued with its targets; false
-	// when it no longer awaited approval.
-	ApproveDeploy(ctx context.Context, id, approver string, at time.Time, targets []string) (bool, error)
+	// ApproveDeploy moves the deploy awaiting approval that dec decides to queued with its
+	// targets, approved by dec.Person at dec.DecidedAt, and records dec in the same
+	// transaction; false (nothing recorded) when it no longer awaited approval.
+	ApproveDeploy(ctx context.Context, dec Decision, targets []string) (bool, error)
+	// DenyDeploy ends the deploy awaiting approval that dec decides canceled with reason,
+	// records dec and evs in the same transaction; false (nothing recorded) when it no
+	// longer awaited approval.
+	DenyDeploy(ctx context.Context, dec Decision, reason string, evs ...Event) (bool, error)
+	// ListDecisions returns people's decisions on deploys, newest first.
+	ListDecisions(ctx context.Context, f DecisionFilter) ([]Decision, error)
 	// StartDeploy records the release the environment ran when the deploy's first target
 	// started (once) and moves the deploy from queued to applying.
 	StartDeploy(ctx context.Context, id, previousReleaseID string, at time.Time) error
@@ -96,6 +103,11 @@ type Store interface {
 	SetTargetRollback(ctx context.Context, deployID, machineID string) error
 	// ListTargets returns the targets in these states (any for none), by deploy.
 	ListTargets(ctx context.Context, machineID string, states ...protocol.DeployState) ([]Target, error)
+
+	// DeleteDeploys deletes deploys (with their targets) by id; DeleteReleases releases
+	// (with their deploys). Each returns how many rows went.
+	DeleteDeploys(ctx context.Context, ids []string) (int, error)
+	DeleteReleases(ctx context.Context, ids []string) (int, error)
 
 	// DeleteProject deletes everything of a project; DeleteRepoHeads a repo's heads.
 	DeleteProject(ctx context.Context, projectID string) error

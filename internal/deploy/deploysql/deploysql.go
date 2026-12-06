@@ -32,7 +32,7 @@ const StorageKind = "deploys"
 func init() {
 	sqlite.RegisterSchema(sqlite.Schema{File: "deploy.sql", SQL: schema, Storage: []sqlite.StorageKind{{
 		Kind: StorageKind, Label: "Releases and deploys", RowBytes: 800,
-		Tables: []string{"environments", "environment_targets", "secret_sets", "deploy_heads", "releases", "deploys", "deploy_targets"},
+		Tables: []string{"environments", "environment_targets", "secret_sets", "deploy_heads", "releases", "deploys", "deploy_targets", "deploy_decisions"},
 	}}})
 }
 
@@ -676,22 +676,120 @@ func (s *Store) ListDeploys(ctx context.Context, f deploy.DeployFilter) ([]deplo
 	return out, rows.Err()
 }
 
-// ApproveDeploy moves a deploy awaiting approval to queued with its targets.
-func (s *Store) ApproveDeploy(ctx context.Context, id, approver string, at time.Time, targets []string) (bool, error) {
+// ApproveDeploy moves a deploy awaiting approval to queued with its targets, and records
+// the decision.
+func (s *Store) ApproveDeploy(ctx context.Context, dec deploy.Decision, targets []string) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer rollback(tx)
+	at := formatTime(dec.DecidedAt)
 	ok, err := affected(tx.ExecContext(ctx, `UPDATE deploys SET state = ?, approver = ?, approved_at = ?, updated_at = ?
-		WHERE id = ? AND state = ?`, protocol.DeployQueued, approver, formatTime(at), formatTime(at), id, protocol.DeployAwaitingApproval))
+		WHERE id = ? AND state = ?`, protocol.DeployQueued, dec.Person, at, at, dec.DeployID, protocol.DeployAwaitingApproval))
 	if err != nil || !ok {
 		return ok, err
 	}
-	if err := insertTargets(ctx, tx, id, targets); err != nil {
+	if err := insertTargets(ctx, tx, dec.DeployID, targets); err != nil {
+		return false, err
+	}
+	if err := insertDecision(ctx, tx, dec); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
+}
+
+// DenyDeploy ends a deploy awaiting approval canceled, with evs, and records the decision.
+func (s *Store) DenyDeploy(ctx context.Context, dec deploy.Decision, reason string, evs ...deploy.Event) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer rollback(tx)
+	at := formatTime(dec.DecidedAt)
+	ok, err := affected(tx.ExecContext(ctx, `UPDATE deploys SET state = ?, error = ?, finished_at = ?, updated_at = ?
+		WHERE id = ? AND state = ?`, protocol.DeployCanceled, reason, at, at, dec.DeployID, protocol.DeployAwaitingApproval))
+	if err != nil || !ok {
+		return ok, err
+	}
+	if err := insertDecision(ctx, tx, dec); err != nil {
+		return false, err
+	}
+	if err := s.appendEvents(ctx, tx, evs); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+func insertDecision(ctx context.Context, tx *sql.Tx, dec deploy.Decision) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO deploy_decisions (deploy_id, project_id, environment_id, environment_kind, verdict, person,
+		available_at, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, dec.DeployID, dec.ProjectID, dec.EnvironmentID, dec.EnvironmentKind,
+		dec.Verdict, dec.Person, formatTime(dec.AvailableAt), formatTime(dec.DecidedAt))
+	return err
+}
+
+// ListDecisions returns decisions on deploys, newest first.
+func (s *Store) ListDecisions(ctx context.Context, f deploy.DecisionFilter) ([]deploy.Decision, error) {
+	q, args := `SELECT deploy_id, project_id, environment_id, environment_kind, verdict, person, available_at, decided_at
+		FROM deploy_decisions WHERE decided_at >= ?`, []any{formatTime(f.Since)}
+	if f.ProjectID != "" {
+		q, args = q+` AND project_id = ?`, append(args, f.ProjectID)
+	}
+	q += ` ORDER BY decided_at DESC, deploy_id`
+	if f.Limit > 0 {
+		q += fmt.Sprintf(` LIMIT %d`, f.Limit)
+	}
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []deploy.Decision
+	for rows.Next() {
+		var (
+			d                  deploy.Decision
+			available, decided string
+		)
+		if err := rows.Scan(&d.DeployID, &d.ProjectID, &d.EnvironmentID, &d.EnvironmentKind, &d.Verdict, &d.Person, &available, &decided); err != nil {
+			return nil, err
+		}
+		d.AvailableAt, d.DecidedAt = parseTime(available), parseTime(decided)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// deleteByID deletes the rows of table whose id is in ids, in batches.
+func (s *Store) deleteByID(ctx context.Context, table string, ids []string) (int, error) {
+	n := 0
+	for len(ids) > 0 {
+		batch := ids[:min(len(ids), 200)]
+		ids = ids[len(batch):]
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			args[i] = id
+		}
+		res, err := s.db.ExecContext(ctx, `DELETE FROM `+table+` WHERE id IN (`+placeholders(len(batch))+`)`, args...)
+		if err != nil {
+			return n, err
+		}
+		k, err := res.RowsAffected()
+		if err != nil {
+			return n, err
+		}
+		n += int(k)
+	}
+	return n, nil
+}
+
+// DeleteDeploys deletes deploys and their targets.
+func (s *Store) DeleteDeploys(ctx context.Context, ids []string) (int, error) {
+	return s.deleteByID(ctx, "deploys", ids)
+}
+
+// DeleteReleases deletes releases and their deploys.
+func (s *Store) DeleteReleases(ctx context.Context, ids []string) (int, error) {
+	return s.deleteByID(ctx, "releases", ids)
 }
 
 // StartDeploy records the environment's release when the deploy started (once).
@@ -819,6 +917,7 @@ func (s *Store) DeleteProject(ctx context.Context, projectID string) error {
 	defer rollback(tx)
 	for _, q := range []string{
 		`DELETE FROM deploys WHERE project_id = ?`,
+		`DELETE FROM deploy_decisions WHERE project_id = ?`,
 		`DELETE FROM releases WHERE project_id = ?`,
 		`DELETE FROM environments WHERE project_id = ?`,
 		`DELETE FROM deploy_heads WHERE project_id = ?`,

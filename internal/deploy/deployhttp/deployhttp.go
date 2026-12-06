@@ -17,6 +17,7 @@
 //	GET    /api/deploys/{id}                               one deploy
 //	POST   /api/deploys/{id}/approve                       approve a deploy awaiting approval
 //	POST   /api/deploys/{id}/deny                          turn it down {note?}
+//	GET    /api/deploy-decisions?project=&days=            how people decided approvals (decision.Summary; 30 days)
 //
 // {id} is an id or sid (a project's name too). Every route is a person's: the hub mounts
 // them behind a person's authentication, which MCP credentials never pass, so the
@@ -30,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/decision"
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -70,6 +72,7 @@ func New(svc *deploy.Service) *Handler {
 		{"GET /api/deploys/{id}", h.getDeploy},
 		{"POST /api/deploys/{id}/approve", h.approve},
 		{"POST /api/deploys/{id}/deny", h.deny},
+		{"GET /api/deploy-decisions", h.decisions},
 	} {
 		h.mux.HandleFunc(rt.pattern, rt.fn)
 		h.routes = append(h.routes, hubapi.Route{Pattern: rt.pattern})
@@ -307,4 +310,24 @@ func (h *Handler) deny(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := h.svc.Deny(r.Context(), r.PathValue("id"), hubapi.PersonName(r.Context()), body.Note)
 	h.deployView(w, r, d, err, http.StatusOK)
+}
+
+func (h *Handler) decisions(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	projectID := ""
+	if ref := strings.TrimSpace(r.URL.Query().Get("project")); ref != "" {
+		proj, err := h.svc.FindProject(ctx, ref)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		projectID = proj.ID
+	}
+	days, _ := strconv.Atoi(r.URL.Query().Get("days")) // absent or not a number: the default window
+	sum, err := h.svc.DecisionSummary(ctx, projectID, decision.Window(days))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	hubapi.WriteJSON(w, http.StatusOK, sum)
 }

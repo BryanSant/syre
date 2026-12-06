@@ -198,6 +198,36 @@ type Target struct {
 	FinishedAt *time.Time `json:"finished_at,omitzero"`
 }
 
+// Verdict is how a person decided a deploy that waited for approval.
+type Verdict string
+
+const (
+	VerdictApproved Verdict = "approved"
+	VerdictDenied   Verdict = "denied"
+)
+
+// Decision is a person's decision on a deploy that waited for approval, kept for the
+// decision timing (docs/design/factory.md, "Decision timing"): when the deploy became
+// available to decide (it was asked for), when it was decided, and how. Decisions are
+// kept when retention deletes their deploy.
+type Decision struct {
+	DeployID        string          `json:"deploy_id"`
+	ProjectID       string          `json:"project_id"`
+	EnvironmentID   string          `json:"environment_id"`
+	EnvironmentKind EnvironmentKind `json:"environment_kind"`
+	Verdict         Verdict         `json:"verdict"`
+	Person          string          `json:"person"`
+	AvailableAt     time.Time       `json:"available_at"`
+	DecidedAt       time.Time       `json:"decided_at"`
+}
+
+// DecisionFilter selects decisions made at or after Since, newest first.
+type DecisionFilter struct {
+	ProjectID string
+	Since     time.Time
+	Limit     int
+}
+
 // DeployFilter selects deploys, newest first.
 type DeployFilter struct {
 	ProjectID     string

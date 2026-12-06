@@ -524,46 +524,13 @@ func (s *Service) AcceptsDownload(ctx context.Context, machine, scope string, d 
 // latest release, each environment's current and previous release, and the releases of
 // deploys that have not ended (and what they return to).
 func (s *Service) ReferencedDigests(ctx context.Context) ([]blob.Digest, error) {
-	live := map[string]bool{}
+	live, err := s.liveReleases(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rels, err := s.store.ListReleases(ctx, "", 0)
 	if err != nil {
 		return nil, err
-	}
-	latest := map[string]bool{}
-	for _, r := range rels { // newest first
-		if !latest[r.ProjectID] {
-			latest[r.ProjectID] = true
-			live[r.ID] = true
-		}
-	}
-	envs, err := s.store.ListEnvironments(ctx, "")
-	if err != nil {
-		return nil, err
-	}
-	for _, e := range envs {
-		ds, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: e.ID, States: []protocol.DeployState{protocol.DeploySucceeded}, Limit: 50})
-		if err != nil {
-			return nil, err
-		}
-		ran := map[string]bool{} // the current release, then the one before it
-		for _, d := range ds {
-			if len(ran) == 2 {
-				break
-			}
-			ran[d.ReleaseID] = true
-			live[d.ReleaseID] = true
-		}
-	}
-	open, err := s.store.ListDeploys(ctx, DeployFilter{States: []protocol.DeployState{protocol.DeployAwaitingApproval, protocol.DeployQueued,
-		protocol.DeployApplying, protocol.DeployHealthCheck}})
-	if err != nil {
-		return nil, err
-	}
-	for _, d := range open {
-		live[d.ReleaseID] = true
-		if d.PreviousReleaseID != "" {
-			live[d.PreviousReleaseID] = true
-		}
 	}
 	var out []blob.Digest
 	for _, r := range rels {

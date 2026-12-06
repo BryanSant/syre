@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/decision"
 	"github.com/BryanSant/syre/internal/deploy/spec"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/fleet"
@@ -764,7 +765,7 @@ func (s *Service) Approve(ctx context.Context, ref, person string) (Deploy, erro
 		return d, err
 	}
 	s.mu.Lock()
-	ok, err := s.store.ApproveDeploy(ctx, d.ID, person, time.Now().UTC(), e.Targets)
+	ok, err := s.store.ApproveDeploy(ctx, decisionOn(d, e, VerdictApproved, person), e.Targets)
 	s.mu.Unlock()
 	if err != nil {
 		return d, err
@@ -802,44 +803,97 @@ func (s *Service) Deny(ctx context.Context, ref, person, note string) (Deploy, e
 	if d.State != protocol.DeployAwaitingApproval {
 		return d, fmt.Errorf("%w: deploy %s is %s, not awaiting approval", ErrConflict, d.SID, d.State)
 	}
-	why := "denied by " + cmp.Or(strings.TrimSpace(person), "a person")
+	person = strings.TrimSpace(person)
+	if person == "" {
+		return Deploy{}, fmt.Errorf("%w: only a person denies a deploy", ErrInvalid)
+	}
+	why := "denied by " + person
 	if note = strings.TrimSpace(note); note != "" {
 		why += ": " + note
 	}
-	s.finish(ctx, d, Canceled{Reason: why})
+	e, err := s.store.GetEnvironment(ctx, d.EnvironmentID)
+	if err != nil {
+		return d, err
+	}
+	ev, rel := s.finishedEvent(ctx, d, Canceled{Reason: why}, e)
+	s.mu.Lock()
+	ok, err := s.store.DenyDeploy(ctx, decisionOn(d, e, VerdictDenied, person), why, ev)
+	s.mu.Unlock()
+	if err != nil {
+		return d, err
+	}
+	if !ok {
+		return d, fmt.Errorf("%w: deploy %s was decided already", ErrConflict, d.SID)
+	}
+	s.ended(ctx, d, rel, e, ev)
 	if s.audit != nil {
 		s.audit.Record(ctx, "deploy.deny", fmt.Sprintf("Denied deploy %s", d.SID), map[string]any{"deploy_id": d.ID, "note": note})
 	}
 	return s.store.GetDeploy(ctx, d.ID)
 }
 
-// finish ends a deploy (once) with its DeployFinished event and tells browsers.
-func (s *Service) finish(ctx context.Context, d Deploy, o Outcome) {
-	state, msg := outcomeState(o)
-	// The event names the environment and release for its readers; a lookup that fails
-	// leaves the names out, never the event.
-	e, err := s.store.GetEnvironment(ctx, d.EnvironmentID)
+// decisionOn is person's decision on d (in e), made now: available since d was asked for.
+func decisionOn(d Deploy, e Environment, v Verdict, person string) Decision {
+	return Decision{DeployID: d.ID, ProjectID: d.ProjectID, EnvironmentID: e.ID, EnvironmentKind: e.Kind, Verdict: v, Person: person,
+		AvailableAt: d.CreatedAt, DecidedAt: time.Now().UTC()}
+}
+
+// DecisionSummary summarizes people's decisions on deploys that waited for approval in
+// the window before now (a project's, or every project's for projectID "").
+func (s *Service) DecisionSummary(ctx context.Context, projectID string, window time.Duration) (decision.Summary, error) {
+	since := time.Now().UTC().Add(-window)
+	ds, err := s.store.ListDecisions(ctx, DecisionFilter{ProjectID: projectID, Since: since})
 	if err != nil {
-		s.logger.Warn("read a deploy's environment failed", "deploy", d.SID, "err", err)
+		return decision.Summary{}, err
 	}
+	samples := make([]decision.Sample, 0, len(ds))
+	for _, d := range ds {
+		// A deploy is decided once: every decision is a first look.
+		samples = append(samples, decision.Sample{Waited: d.DecidedAt.Sub(d.AvailableAt), Approved: d.Verdict == VerdictApproved, FirstLook: true})
+	}
+	return decision.Summarize(since, samples), nil
+}
+
+// Decisions returns people's decisions on deploys, newest first.
+func (s *Service) Decisions(ctx context.Context, f DecisionFilter) ([]Decision, error) {
+	return s.store.ListDecisions(ctx, f)
+}
+
+// finishedEvent is the DeployFinished d ends with on o (in e), and d's release. The event
+// names the environment and release for its readers; a lookup that fails leaves the
+// names out, never the event.
+func (s *Service) finishedEvent(ctx context.Context, d Deploy, o Outcome, e Environment) (DeployFinished, Release) {
+	state, msg := outcomeState(o)
 	rel, err := s.store.GetRelease(ctx, d.ReleaseID)
 	if err != nil {
 		s.logger.Warn("read a deploy's release failed", "deploy", d.SID, "err", err)
 	}
-	now := time.Now().UTC()
-	ev := DeployFinished{DeployID: d.ID, DeploySID: d.SID, ProjectID: d.ProjectID, EnvironmentID: d.EnvironmentID,
+	return DeployFinished{DeployID: d.ID, DeploySID: d.SID, ProjectID: d.ProjectID, EnvironmentID: d.EnvironmentID,
 		Environment: e.Name, EnvironmentKind: e.Kind, ReleaseID: d.ReleaseID, ReleaseSID: rel.SID, Trigger: d.Trigger,
-		State: state, Error: msg, FinishedAt: now}
-	ended, err := s.store.FinishDeploy(ctx, d.ID, state, msg, now, ev)
+		State: state, Error: msg, FinishedAt: time.Now().UTC()}, rel
+}
+
+// finish ends a deploy (once) with its DeployFinished event and tells browsers.
+func (s *Service) finish(ctx context.Context, d Deploy, o Outcome) {
+	e, err := s.store.GetEnvironment(ctx, d.EnvironmentID)
+	if err != nil {
+		s.logger.Warn("read a deploy's environment failed", "deploy", d.SID, "err", err)
+	}
+	ev, rel := s.finishedEvent(ctx, d, o, e)
+	ended, err := s.store.FinishDeploy(ctx, d.ID, ev.State, ev.Error, ev.FinishedAt, ev)
 	if err != nil {
 		s.logger.Warn("finish deploy failed", "deploy", d.SID, "err", err)
 		return
 	}
-	if !ended {
-		return
+	if ended {
+		s.ended(ctx, d, rel, e, ev)
 	}
+}
+
+// ended follows a deploy's end: the bus, the log, browsers, the scheduler.
+func (s *Service) ended(ctx context.Context, d Deploy, rel Release, e Environment, ev DeployFinished) {
 	s.kick()
-	s.logger.Info("deploy ended", "deploy", d.SID, "release", rel.SID, "env", e.Name, "state", state, "err", msg)
+	s.logger.Info("deploy ended", "deploy", d.SID, "release", rel.SID, "env", e.Name, "state", ev.State, "err", ev.Error)
 	s.broadcast(ctx, d.ID)
 	s.fleet.Kick()
 }
