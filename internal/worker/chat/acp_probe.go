@@ -101,7 +101,10 @@ func (e *acpEngine) probe(ctx context.Context, acct Account) protocol.AgentAccou
 	defer pruneNewProbeDirs(acct)()
 
 	// Optional cheap CLI status check, in parallel with the ACP handshake.
-	type status struct{ state, email, detail string }
+	type status struct {
+		state         protocol.AuthState
+		email, detail string
+	}
 	var stCh chan status
 	if e.ad.statusCheck != nil {
 		stCh = make(chan status, 1)
@@ -165,7 +168,7 @@ func (e *acpEngine) probe(ctx context.Context, acct Account) protocol.AgentAccou
 		}
 	}
 	if out.Auth.State == protocol.AuthOK && out.Auth.Method == "" {
-		out.Auth.Method = "oauth"
+		out.Auth.Method = protocol.AuthOAuth
 	}
 	out.CheckedAt = time.Now()
 	return out

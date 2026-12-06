@@ -247,6 +247,8 @@ export interface AgentCapabilitiesReport {
 }
 
 export type AuthState = 'ok' | 'logged_out' | 'expiring' | 'unknown';
+/** How an account signs in (AuthMethod in Go). */
+export type AuthMethod = 'oauth' | 'setup_token' | 'api_key';
 
 export interface AgentAccount {
   id: string;
@@ -277,8 +279,8 @@ export interface AgentAccount {
 }
 
 export interface AgentAuthStatus {
-  state: AuthState | (string & {});
-  method?: string;
+  state: AuthState;
+  method?: AuthMethod;
   email?: string;
   expires_at?: string;
   detail?: string;

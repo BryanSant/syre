@@ -110,7 +110,7 @@ func (e *claudeEngine) Probe(ctx context.Context, acct Account) protocol.AgentAc
 
 	// A long-lived token cannot read /api/oauth/usage or get_usage (SYR-SC0PQ): its windows
 	// come from chats and from RefreshUsage.
-	tokenMode := auth.Method == "setup_token"
+	tokenMode := auth.Method == protocol.AuthSetupToken
 	init, usage, initErr := e.probeInit(ctx, acct, auth.State == protocol.AuthOK && !tokenMode && UsageWanted(ctx) && e.usageDue(acct.ID))
 	if initErr == nil && len(init.Models) > 0 {
 		out.Models, out.DefaultModel = claudeModels(init.Models)
@@ -130,7 +130,7 @@ func (e *claudeEngine) Probe(ctx context.Context, acct Account) protocol.AgentAc
 		out.UsageNote = "Sign in to see usage."
 		return out
 	}
-	if auth.Method == "api_key" {
+	if auth.Method == protocol.AuthAPIKey {
 		// Pay per token: no subscription windows; the hub shows what chats spent.
 		out.UsageNote = "API billing: pay per token, no subscription windows."
 		return out
@@ -175,16 +175,7 @@ func claudeParseAuth(stdout []byte, code int, acct Account, now time.Time) claud
 		return claudeAuth{AgentAuthStatus: protocol.AgentAuthStatus{State: protocol.AuthUnknown, Detail: "could not parse claude auth status"}}
 	}
 	a := claudeAuth{AgentAuthStatus: protocol.AgentAuthStatus{State: protocol.AuthOK, Email: st.Email}, plan: st.SubscriptionType}
-	switch st.AuthMethod {
-	case "claude.ai", "oauth":
-		a.Method = "oauth"
-	case "oauth_token":
-		a.Method = "setup_token"
-	case "api_key", "console", "apiKey":
-		a.Method = "api_key"
-	default:
-		a.Method = st.AuthMethod
-	}
+	a.Method = claudeAuthMethod(st.AuthMethod)
 	if st.LoginExpiresAt != nil && *st.LoginExpiresAt != "" {
 		if ts, err := time.Parse(time.RFC3339, *st.LoginExpiresAt); err == nil {
 			ts = ts.UTC()
@@ -685,20 +676,34 @@ func claudeRetryAfter(v string, now time.Time) time.Duration {
 // "oauth" (an interactive subscription login), "setup_token" (a long-lived subscription
 // token, CLAUDE_CODE_OAUTH_TOKEN) and "api_key" (pay per token). The token prefix is
 // only checked locally, never logged or sent.
-func claudeAuthMode(reported string, acct Account) string {
+func claudeAuthMode(reported protocol.AuthMethod, acct Account) protocol.AuthMethod {
 	if t := ccEnvValue(acct.Env, "CLAUDE_CODE_OAUTH_TOKEN"); t != "" {
 		if strings.HasPrefix(t, "sk-ant-api") {
-			return "api_key" // an API key put in the token variable
+			return protocol.AuthAPIKey // an API key put in the token variable
 		}
-		return "setup_token"
+		return protocol.AuthSetupToken
 	}
-	if reported == "oauth" || reported == "setup_token" {
+	if reported == protocol.AuthOAuth || reported == protocol.AuthSetupToken {
 		return reported
 	}
-	if ccEnvValue(acct.Env, "ANTHROPIC_API_KEY") != "" || reported == "api_key" {
-		return "api_key"
+	if ccEnvValue(acct.Env, "ANTHROPIC_API_KEY") != "" || reported == protocol.AuthAPIKey {
+		return protocol.AuthAPIKey
 	}
 	return reported
+}
+
+// claudeAuthMethod maps the authMethod `claude auth status` reports; "" for one Syre
+// does not know.
+func claudeAuthMethod(reported string) protocol.AuthMethod {
+	switch reported {
+	case "claude.ai", "oauth":
+		return protocol.AuthOAuth
+	case "oauth_token":
+		return protocol.AuthSetupToken
+	case "api_key", "console", "apiKey":
+		return protocol.AuthAPIKey
+	}
+	return ""
 }
 
 // --- Usage probe for setup-token accounts (SYR-SC0PQ) -----------------------------------

@@ -32,7 +32,7 @@ func TestClaudeAuthModes(t *testing.T) {
 	for _, c := range []struct {
 		fixture string
 		env     map[string]string
-		want    string
+		want    protocol.AuthMethod
 		plan    string
 	}{
 		{"auth_status_oauth.json", nil, "oauth", "max"},

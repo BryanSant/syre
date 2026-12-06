@@ -416,9 +416,9 @@ func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAcc
 	default:
 		out.Auth = protocol.AgentAuthStatus{State: protocol.AuthOK, Detail: text}
 		if strings.Contains(strings.ToLower(text), "api key") {
-			out.Auth.Method = "api_key"
+			out.Auth.Method = protocol.AuthAPIKey
 		} else {
-			out.Auth.Method = "oauth"
+			out.Auth.Method = protocol.AuthOAuth
 		}
 	}
 
@@ -457,9 +457,9 @@ func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAcc
 				out.Auth.Email = ar.Account.Email
 				switch ar.Account.Type {
 				case "chatgpt":
-					out.Auth.Method = "oauth"
+					out.Auth.Method = protocol.AuthOAuth
 				case "apiKey":
-					out.Auth.Method = "api_key"
+					out.Auth.Method = protocol.AuthAPIKey
 				}
 			}
 		}

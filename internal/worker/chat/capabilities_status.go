@@ -29,7 +29,7 @@ func CLIStatus(ctx context.Context, acct Account) protocol.AgentAccount {
 			SubscriptionType string  `json:"subscriptionType"`
 		}
 		if jerr := unmarshal(out, &st); jerr == nil {
-			a.Auth.Method = st.AuthMethod
+			a.Auth.Method = claudeAuthMethod(st.AuthMethod)
 			a.Plan = st.SubscriptionType
 			if st.LoggedIn {
 				a.Auth.State = protocol.AuthOK

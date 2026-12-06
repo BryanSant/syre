@@ -729,7 +729,7 @@ func (h *Hub) agentAccountViews(ctx context.Context) ([]AgentAccountView, error)
 		if u, ok := exhaustedWindow(a, time.Now()); ok {
 			v.Exhausted, v.ExhaustedWindow, v.ExhaustedUntil = true, u.Window, u.ResetsAt
 		}
-		if a.Auth.Method == "api_key" {
+		if a.Auth.Method == protocol.AuthAPIKey {
 			sp := h.accountSpend(ctx, a.ID)
 			v.Spend = &sp
 		}

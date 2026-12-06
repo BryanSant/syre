@@ -112,7 +112,7 @@ func TestParseMuseStatus(t *testing.T) {
 	for _, tc := range []struct {
 		name, out string
 		code      int
-		want      string
+		want      protocol.AuthState
 	}{
 		{"signed in, nothing observed", `{"allowance":null,"hint":null,"reason":"no_allowance","schemaVersion":1}`, 0, protocol.AuthOK},
 		{"signed in with api key", `{"allowance":null,"hint":null,"reason":"api_key","schemaVersion":1}`, 0, protocol.AuthOK},

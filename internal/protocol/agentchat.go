@@ -633,12 +633,23 @@ type AgentCapabilitiesReport struct {
 	Accounts []AgentAccount `json:"accounts"`
 }
 
-// Auth states.
+// AuthState is an account's login state (AgentAuthStatus.State).
+type AuthState string
+
 const (
-	AuthOK        = "ok"
-	AuthLoggedOut = "logged_out"
-	AuthExpiring  = "expiring" // valid but expires soon
-	AuthUnknown   = "unknown"
+	AuthOK        AuthState = "ok"
+	AuthLoggedOut AuthState = "logged_out"
+	AuthExpiring  AuthState = "expiring" // valid but expires soon
+	AuthUnknown   AuthState = "unknown"
+)
+
+// AuthMethod is how an account signs in (AgentAuthStatus.Method); "" when unknown.
+type AuthMethod string
+
+const (
+	AuthOAuth      AuthMethod = "oauth"       // a subscription login in the browser
+	AuthSetupToken AuthMethod = "setup_token" // a long-lived token (claude setup-token)
+	AuthAPIKey     AuthMethod = "api_key"     // an API key: pay per token
 )
 
 // AgentAccount is one vaulted subscription (or API key) of one agent CLI, usable on every
@@ -672,9 +683,9 @@ type AgentAccount struct {
 
 // AgentAuthStatus is an account's login state.
 type AgentAuthStatus struct {
-	State     string     `json:"state"`            // AuthOK, AuthLoggedOut, AuthExpiring, AuthUnknown
-	Method    string     `json:"method,omitempty"` // oauth, setup_token, api_key, keychain
-	Email     string     `json:"email,omitempty"`  // shown to the owner only; may be empty
+	State     AuthState  `json:"state"`
+	Method    AuthMethod `json:"method,omitempty"`
+	Email     string     `json:"email,omitempty"` // shown to the owner only; may be empty
 	ExpiresAt *time.Time `json:"expires_at,omitzero"`
 	Detail    string     `json:"detail,omitempty"`
 }

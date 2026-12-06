@@ -163,7 +163,7 @@ func (e *MockEngine) Probe(_ context.Context, acct Account) protocol.AgentAccoun
 	week := now.Add(4 * 24 * time.Hour).Truncate(time.Hour)
 	out := protocol.AgentAccount{
 		ID: acct.ID, Agent: MockAgent, Label: acct.Label, Version: "mock-1.0",
-		Auth:   protocol.AgentAuthStatus{State: protocol.AuthOK, Method: "oauth", Email: "mock@example.com"},
+		Auth:   protocol.AgentAuthStatus{State: protocol.AuthOK, Method: protocol.AuthOAuth, Email: "mock@example.com"},
 		Plan:   "max",
 		Models: append([]protocol.AgentModel(nil), mockModels...), ModelsSource: "discovered", DefaultModel: "mock-smart",
 		Approvals: append([]protocol.AgentApprovalMode(nil), mockApprovals...), DefaultApproval: protocol.ApprovalModeAuto,
