@@ -46,7 +46,9 @@ func newBus(t *testing.T) (*events.Bus, *eventsql.Outbox, *sql.DB, *clock) {
 	t.Cleanup(func() { _ = st.Close() })
 	ob := eventsql.New(st.DB())
 	b := events.New(ob, nil)
-	c := &clock{t: time.Now()}
+	// Ahead of the wall clock the outbox stamps appends with, so what is published now is
+	// due on the bus's clock.
+	c := &clock{t: time.Now().Add(time.Minute)}
 	b.Now = c.now
 	b.RetryMin, b.RetryMax, b.MaxAttempts = time.Second, 4*time.Second, 4
 	return b, ob, st.DB(), c
