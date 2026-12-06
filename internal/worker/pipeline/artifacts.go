@@ -89,7 +89,7 @@ func (s *artifactSet) match(root, declared string) ([]string, error) {
 	if spec.IsArtifactGlob(declared) {
 		m, err := filepath.Glob(pattern)
 		if err != nil {
-			return nil, fmt.Errorf("artifact %s: %v", declared, err)
+			return nil, fmt.Errorf("artifact %s: %w", declared, err)
 		}
 		candidates = m
 	} else if _, err := os.Lstat(pattern); err == nil {
@@ -99,7 +99,7 @@ func (s *artifactSet) match(root, declared string) ([]string, error) {
 	for _, c := range candidates {
 		real, err := filepath.EvalSymlinks(c)
 		if err != nil {
-			return nil, fmt.Errorf("artifact %s: %v", relSlash(root, c), err)
+			return nil, fmt.Errorf("artifact %s: %w", relSlash(root, c), err)
 		}
 		if rel, err := filepath.Rel(root, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return nil, fmt.Errorf("artifact %s leaves the worktree", relSlash(root, c))

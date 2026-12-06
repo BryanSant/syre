@@ -195,11 +195,11 @@ func (d *Disk) Walk(ctx context.Context, fn func(Info) error) error {
 // sweepTemp removes temporary files last written before cutoff (a crash mid-put).
 func (d *Disk) sweepTemp(cutoff time.Time) {
 	_ = filepath.WalkDir(d.root, func(p string, e fs.DirEntry, err error) error {
-		if err != nil || e.IsDir() || !strings.HasPrefix(e.Name(), ".") || !strings.Contains(e.Name(), ".tmp-") {
-			return nil
-		}
-		if fi, err := e.Info(); err == nil && fi.ModTime().Before(cutoff) {
-			_ = os.Remove(p)
+		// An unreadable entry is left alone.
+		if err == nil && !e.IsDir() && strings.HasPrefix(e.Name(), ".") && strings.Contains(e.Name(), ".tmp-") {
+			if fi, err := e.Info(); err == nil && fi.ModTime().Before(cutoff) {
+				_ = os.Remove(p)
+			}
 		}
 		return nil
 	})

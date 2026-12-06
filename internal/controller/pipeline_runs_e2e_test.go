@@ -137,10 +137,7 @@ func longFailure(runSID, sha string) (string, *protocol.RunDigest) {
 		fmt.Fprintf(&out, "--- FAIL: %s (0.01s)\n    manifest_test.go:%d: dist/api-linux-amd64 missing from manifest (want sha256 for every platform)\n", name, 100+i)
 	}
 	out.WriteString("FAIL\texample.com/acme/api/dist\t0.42s\n")
-	var tail []string
-	for _, l := range strings.Split(strings.TrimSpace(out.String()), "\n") {
-		tail = append(tail, l)
-	}
+	tail := strings.Split(strings.TrimSpace(out.String()), "\n")
 	d := &protocol.RunDigest{
 		Status:    protocol.DigestStatusFailed,
 		Machine:   "builder",

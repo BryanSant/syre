@@ -267,7 +267,7 @@ func (s *Service) UpdateEnvironment(ctx context.Context, ref string, in Environm
 				continue
 			}
 			if why := productionRefusal(m); why != "" {
-				return e, fmt.Errorf("%w: %s Remove it from %s first.", ErrInvalid, why, e.Name)
+				return e, fmt.Errorf("%w: %s Remove it from %s first", ErrInvalid, why, e.Name)
 			}
 		}
 	}

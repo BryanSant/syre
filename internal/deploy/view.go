@@ -170,7 +170,7 @@ func (s *Service) EnvironmentView(ctx context.Context, e Environment) Environmen
 	for _, id := range e.Targets {
 		tm := TargetMachine{ID: id, Name: id}
 		if m, err := s.machines.Machine(ctx, id); err == nil {
-			tm = TargetMachine{ID: m.ID, Name: m.Name, Role: m.Role, AllowsDeploy: m.AllowsDeploy}
+			tm = TargetMachine(m)
 		}
 		v.Targets = append(v.Targets, tm)
 	}

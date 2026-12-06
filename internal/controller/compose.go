@@ -155,7 +155,7 @@ func (s *Server) mountModules() {
 				next = s.requireMachine(m.ServeHTTP)
 			case hubapi.MachineOrPerson:
 				next = s.requireMachineOrBrowser(withPerson)
-			default:
+			case hubapi.Person:
 				next = s.requireBrowserAuth(withPerson)
 			}
 			s.mux.Handle(r.Pattern, next)

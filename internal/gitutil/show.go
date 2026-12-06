@@ -18,7 +18,7 @@ func ShowFile(ctx context.Context, dir, rev, path string) (data []byte, found bo
 		return nil, false, fmt.Errorf("commit %s is not in %s", rev, dir)
 	}
 	if _, err := runGit(ctx, dir, "cat-file", "-e", rev+":"+path); err != nil {
-		return nil, false, nil
+		return nil, false, nil //nolint:nilerr // cat-file -e fails when the commit has no such file
 	}
 	out, err := runGitRaw(ctx, dir, "show", rev+":"+path)
 	if err != nil {

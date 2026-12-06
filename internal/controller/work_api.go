@@ -494,7 +494,7 @@ func normalizeRepoPipeline(text string) (string, error) {
 	}
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	if _, err := spec.Parse([]byte(text)); err != nil {
-		return "", fmt.Errorf("invalid pipeline: %v", err)
+		return "", fmt.Errorf("invalid pipeline: %w", err)
 	}
 	return text, nil
 }
