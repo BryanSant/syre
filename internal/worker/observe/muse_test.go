@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -189,19 +190,19 @@ func TestMuseApprovalAndUserInputStatus(t *testing.T) {
 	}, "\n") + "\n"
 
 	evs := MuseEvents("s1", []byte(lines))
-	var statuses []string
+	var statuses []protocol.ChatStatus
 	for _, ev := range evs {
 		if ev.Kind == protocol.EventStatus {
 			statuses = append(statuses, ev.Status)
 		}
 	}
-	want := []string{
+	want := []protocol.ChatStatus{
 		protocol.ChatStatusWorking,
 		protocol.ChatStatusAwaitingDecision, protocol.ChatStatusWorking,
 		protocol.ChatStatusAwaitingDecision, protocol.ChatStatusWorking,
 		protocol.ChatStatusAwaitingDecision, protocol.ChatStatusWorking,
 	}
-	if strings.Join(statuses, ",") != strings.Join(want, ",") {
+	if !slices.Equal(statuses, want) {
 		t.Fatalf("statuses = %v, want %v", statuses, want)
 	}
 }

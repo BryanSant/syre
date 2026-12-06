@@ -1,6 +1,7 @@
 import type { MachineGroup } from '../../shared/machines/machine-target';
 import type { Device } from './device.models';
 import type { SessionActivity, SessionStall, WorkerLoad } from './activity.models';
+import type { ChatStatus } from './agent-chat.models';
 import { Cause, FleetPause } from './control.models';
 import type { DeliveryMode, MergeStyle, Review } from './review.models';
 import type { BlobCollection, RegistryCounts } from '../../features/registry/registry.models';
@@ -1310,8 +1311,7 @@ export interface ChatSession {
   /** Orchestrator chat that spawned this session, when origin === 'orchestrator'. */
   parent_chat_id?: string;
   agent_session_id?: string;
-  /** ChatStatus of the last turn (starting, idle, working, awaiting_decision, done, failed, cancelled). */
-  status?: string;
+  status?: ChatStatus;
   fleet_tools?: boolean;
   /** Last seq the hub persisted for this chat (for catch-up). */
   last_seq?: number;

@@ -509,7 +509,7 @@ func hasNeedsDecompositionLabel(labels []string) bool {
 	return false
 }
 
-func chatMidTurn(status string) bool {
+func chatMidTurn(status protocol.ChatStatus) bool {
 	return status == protocol.ChatStatusWorking || status == protocol.ChatStatusStarting
 }
 

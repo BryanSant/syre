@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -56,19 +57,19 @@ func TestManagedMarkerDoesNotMutateAccount(t *testing.T) {
 
 // Seen live: "starting" and "working" were each reported twice (engine and manager).
 func TestManagerDropsRepeatedStatus(t *testing.T) {
-	var got []string
+	var got []protocol.ChatStatus
 	m := NewManager(ManagerOptions{Sink: func(ev protocol.AgentChatEvent) {
 		if ev.Kind == protocol.EventStatus {
 			got = append(got, ev.Status)
 		}
 	}})
 	c := &chatState{id: "c"}
-	for _, st := range []string{"starting", "starting", "working", "working"} {
+	for _, st := range []protocol.ChatStatus{"starting", "starting", "working", "working"} {
 		m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: st})
 	}
 	m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd})
 	m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: "working"})
-	if strings.Join(got, ",") != "starting,working,working" {
+	if want := []protocol.ChatStatus{"starting", "working", "working"}; !slices.Equal(got, want) {
 		t.Fatalf("statuses = %v", got)
 	}
 }

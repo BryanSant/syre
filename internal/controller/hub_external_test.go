@@ -18,7 +18,7 @@ func TestObservedSessionStaysDoneWithoutNewActivity(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")
-	report := func(id, status, activity string) string {
+	report := func(id string, status protocol.ChatStatus, activity string) string {
 		t.Helper()
 		th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
 			ExternalID: id, Agent: "agy", Cwd: "/w", Status: status, Source: "transcript", Activity: activity,

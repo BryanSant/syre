@@ -657,7 +657,8 @@ func (h *Hub) failInterruptedChats(ctx context.Context, wc *workerConn) {
 		// machine replays its spool is new work, not an interrupted turn (SYR-DZBS6).
 		switch cs.Status {
 		case protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision:
-		default:
+		case protocol.ChatStatusStarting, protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusFailed,
+			protocol.ChatStatusCancelled, protocol.ChatStatusSuspended, protocol.ChatStatusReleased, "":
 			continue
 		}
 		if wc.isChatActive(cs.ID) {
@@ -1728,7 +1729,7 @@ func (h *Hub) controlChat(ctx context.Context, req chatControlRequest) error {
 				return err
 			}
 		}
-		h.setPendingCause("chat:"+cs.ID, protocol.ChatStatusCancelled, cause)
+		h.setPendingCause("chat:"+cs.ID, string(protocol.ChatStatusCancelled), cause)
 		h.resolveAsks(cs.ID, "the user cancelled the turn", true)
 		if wc := h.workerConnFor(cs.WorkerID); wc != nil {
 			h.sendWorkerJSON(wc, protocol.MsgAgentChatControl, protocol.AgentChatControl{ChatID: cs.ID, Cancel: true})

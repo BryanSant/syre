@@ -668,7 +668,7 @@ func agyModel(b []byte) string {
 // it runs on while the model goes on, and its end comes as a message.
 func AgyEvents(sessionID string, steps []agyStep, offset int64) ([]protocol.AgentChatEvent, int64) {
 	var out []protocol.AgentChatEvent
-	status := ""
+	var status protocol.ChatStatus
 	next := offset
 	add := func(ev protocol.AgentChatEvent, at time.Time) {
 		ev.At, ev.AgentSessionID = at, sessionID

@@ -1662,7 +1662,7 @@ func (s *acpSession) Control(ctx context.Context, c protocol.AgentChatControl) e
 	return nil
 }
 
-func (s *acpSession) currentStatus() string {
+func (s *acpSession) currentStatus() protocol.ChatStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.turn != nil {

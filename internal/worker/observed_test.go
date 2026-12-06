@@ -286,7 +286,7 @@ func TestObservedSessionStaysEndedAfterLateRecords(t *testing.T) {
 	var got []protocol.ExternalSessionPayload
 	o := newObservedSessions(observedConfig{}, func(p protocol.ExternalSessionPayload) { got = append(got, p) })
 	s := observe.Session{Agent: "copilot", ID: "c1", Cwd: "/w", Client: "vscode-agent-host", Alive: true, ModTime: time.Now()}
-	ev := func(kind, status, text string) protocol.AgentChatEvent {
+	ev := func(kind string, status protocol.ChatStatus, text string) protocol.AgentChatEvent {
 		return protocol.AgentChatEvent{Kind: kind, Status: status, Text: text, At: time.Now()}
 	}
 	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
@@ -313,7 +313,7 @@ func TestObservedSessionTitleAndRetitle(t *testing.T) {
 	disc := NewSessionDiscovery(t.TempDir(), nil, func(p protocol.ExternalSessionPayload) { got = append(got, p) })
 	o := newObservedSessions(observedConfig{}, disc.emitIfChanged)
 	s := observe.Session{Agent: "claude", ID: "s-title", Cwd: "/w", Alive: true, ModTime: time.Now()}
-	ev := func(kind, status, text string) protocol.AgentChatEvent {
+	ev := func(kind string, status protocol.ChatStatus, text string) protocol.AgentChatEvent {
 		return protocol.AgentChatEvent{Kind: kind, Status: status, Text: text, At: time.Now()}
 	}
 
@@ -369,7 +369,7 @@ func TestObservedWaitingFromRecords(t *testing.T) {
 	var got []protocol.ExternalSessionPayload
 	o := newObservedSessions(observedConfig{}, func(p protocol.ExternalSessionPayload) { got = append(got, p) })
 	s := observe.Session{Agent: "copilot", ID: "c1", Cwd: "/w", Alive: true, ModTime: time.Now()}
-	status := func(st, text string) protocol.AgentChatEvent {
+	status := func(st protocol.ChatStatus, text string) protocol.AgentChatEvent {
 		return protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: st, Text: text, At: time.Now()}
 	}
 	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
@@ -388,7 +388,7 @@ func TestObservedSettlementPopulatedOnIdleAndClearedOnNextTurn(t *testing.T) {
 	var got []protocol.ExternalSessionPayload
 	o := newObservedSessions(observedConfig{}, func(p protocol.ExternalSessionPayload) { got = append(got, p) })
 	s := observe.Session{Agent: "claude", ID: "s-settle", Cwd: "/w", Alive: true, ModTime: time.Now()}
-	ev := func(kind, status, text string) protocol.AgentChatEvent {
+	ev := func(kind string, status protocol.ChatStatus, text string) protocol.AgentChatEvent {
 		return protocol.AgentChatEvent{Kind: kind, Status: status, Text: text, At: time.Now()}
 	}
 

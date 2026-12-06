@@ -232,7 +232,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 		}
 	}
 	at := mod
-	status := ""
+	var status protocol.ChatStatus
 	tools := map[string]*protocol.AgentToolCall{}
 	made := map[string]cursorToolUse{} // tool calls of this batch, for their results' jobs
 	add := func(ev protocol.AgentChatEvent) {
@@ -245,7 +245,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 		}
 		out = append(out, ev)
 	}
-	set := func(s string) { add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}) }
+	set := func(s protocol.ChatStatus) { add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}) }
 	if title != "" {
 		add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: chat.Truncate(title, 200)})
 	}

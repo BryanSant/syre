@@ -19,7 +19,7 @@ func grokSummary(evs []protocol.AgentChatEvent) []string {
 		s := ev.Kind
 		switch ev.Kind {
 		case protocol.EventStatus:
-			s += ":" + ev.Status
+			s += ":" + string(ev.Status)
 		case protocol.EventUserMessage, protocol.EventMessage, protocol.EventTitle, protocol.EventThoughtDelta:
 			s += ":" + firstWords(ev.Text, 6)
 		case protocol.EventToolCall:

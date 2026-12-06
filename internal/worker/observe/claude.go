@@ -250,7 +250,7 @@ func isDir(path string) bool {
 }
 
 // claudeLiveStatus maps a sessions/<pid>.json status to a chat status.
-func claudeLiveStatus(s string) string {
+func claudeLiveStatus(s string) protocol.ChatStatus {
 	switch s {
 	case "busy", "shell": // shell: a shell command runs in the session
 		return protocol.ChatStatusWorking
@@ -815,7 +815,7 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 	if tools == nil {
 		tools = map[string]*protocol.AgentToolCall{}
 	}
-	status := ""
+	var status protocol.ChatStatus
 	var lastAt time.Time
 	add := func(ev protocol.AgentChatEvent, at time.Time) {
 		if at.IsZero() {

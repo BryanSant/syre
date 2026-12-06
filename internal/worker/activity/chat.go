@@ -477,6 +477,8 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 		c.endTurn()
 		c.set(protocol.ActivityDone, "", "Cancelled")
 		c.settlement = settlement
+	case protocol.ChatStatusReleased, "":
+		// Released is the hub's, after syred closed the engine.
 	}
 }
 

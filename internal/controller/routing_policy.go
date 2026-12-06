@@ -698,8 +698,7 @@ func (h *Hub) activeRoutingCounts(ctx context.Context) map[string]int {
 			if cs.Backend != store.ChatBackendAgent {
 				continue
 			}
-			switch cs.Status {
-			case protocol.ChatStatusStarting, protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision:
+			if chatBusy(cs.Status) {
 				if id := strings.TrimSpace(cs.AccountID); id != "" {
 					counts[id]++
 				}

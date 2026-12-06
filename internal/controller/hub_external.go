@@ -34,17 +34,18 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 	}
 
 	status := protocol.TaskStatusIdle
-	switch strings.ToLower(strings.TrimSpace(p.Status)) {
-	case "working", "running":
+	switch p.Status {
+	case protocol.ChatStatusWorking:
 		status = protocol.TaskStatusRunning
-	case "idle":
-		status = protocol.TaskStatusIdle
-	case "awaiting_decision", "waiting_input":
+	case protocol.ChatStatusAwaitingDecision:
 		status = protocol.TaskStatusWaitingInput
-	case "done", "completed":
+	case protocol.ChatStatusDone:
 		status = protocol.TaskStatusCompleted
-	case "fail", "failed":
+	case protocol.ChatStatusFailed:
 		status = protocol.TaskStatusFailed
+	case protocol.ChatStatusIdle, protocol.ChatStatusStarting, protocol.ChatStatusCancelled,
+		protocol.ChatStatusSuspended, protocol.ChatStatusReleased, "":
+		// Idle; the others are not reported for an observed session.
 	}
 
 	if !protocol.IsTerminalTaskStatus(status) {
@@ -169,8 +170,8 @@ func externalReopens(prev store.Task, p protocol.ExternalSessionPayload) bool {
 // foldedSubagentState maps an external child session's status to an agent job's state,
 // or "" when the child is no longer active (idle/done/failed: the job goes).
 func foldedSubagentState(p protocol.ExternalSessionPayload) string {
-	switch strings.ToLower(strings.TrimSpace(p.Status)) {
-	case "working", "running":
+	switch p.Status {
+	case protocol.ChatStatusWorking:
 		if p.Tool != "" {
 			return protocol.ActivityWorking
 		}
@@ -178,11 +179,12 @@ func foldedSubagentState(p protocol.ExternalSessionPayload) string {
 			return protocol.ActivityThinking
 		}
 		return protocol.ActivityWorking
-	case "awaiting_decision", "waiting_input":
+	case protocol.ChatStatusAwaitingDecision:
 		return protocol.ActivityAsking
-	default:
-		return ""
+	case protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusFailed, protocol.ChatStatusStarting,
+		protocol.ChatStatusCancelled, protocol.ChatStatusSuspended, protocol.ChatStatusReleased, "":
 	}
+	return ""
 }
 
 // foldedJobPrefix starts the ID of a folded child session's sub-agent and job.

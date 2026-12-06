@@ -28,7 +28,7 @@ func runSteps(t *testing.T, c *Chat, steps []step) {
 	}
 }
 
-func status(st string) protocol.AgentChatEvent {
+func status(st protocol.ChatStatus) protocol.AgentChatEvent {
 	return protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: st}
 }
 

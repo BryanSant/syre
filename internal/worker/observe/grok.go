@@ -75,7 +75,7 @@ type grokMeta struct {
 type grokReplay struct {
 	next   int64
 	r      *chat.ACPReplay
-	status string
+	status protocol.ChatStatus
 	title  string
 }
 
@@ -406,7 +406,7 @@ func grokEvents(sessionID string, lines []byte, st *grokReplay) []protocol.Agent
 			out = append(out, ev)
 		}
 	}
-	status := func(s string) protocol.AgentChatEvent {
+	status := func(s protocol.ChatStatus) protocol.AgentChatEvent {
 		return protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}
 	}
 	for line := range bytes.Lines(lines) {

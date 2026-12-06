@@ -45,7 +45,7 @@ func (h *Hub) pushTaskTransition(t store.Task, from string) {
 }
 
 // pushChatTransition pushes an agent chat that needs you or failed.
-func (h *Hub) pushChatTransition(cs store.ChatSession, from string) {
+func (h *Hub) pushChatTransition(cs store.ChatSession, from protocol.ChatStatus) {
 	if cs.Status == from || cs.QuestionID != "" {
 		return
 	}
@@ -56,7 +56,8 @@ func (h *Hub) pushChatTransition(cs store.ChatSession, from string) {
 		m.Category, m.Title, m.Body, m.Urgency = PushWaiting, name+" waits for you", cs.Agent+" needs your answer", webpush.UrgencyHigh
 	case protocol.ChatStatusFailed:
 		m.Category, m.Title, m.Body = PushFailed, name+" failed", cs.Agent+" stopped with an error"
-	default:
+	case protocol.ChatStatusStarting, protocol.ChatStatusIdle, protocol.ChatStatusWorking, protocol.ChatStatusDone,
+		protocol.ChatStatusCancelled, protocol.ChatStatusSuspended, protocol.ChatStatusReleased, "":
 		return
 	}
 	h.notifyDevices(m)

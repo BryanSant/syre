@@ -139,7 +139,7 @@ func (s *SessionDiscovery) Resync() {
 	s.mu.Lock()
 	var live []protocol.ExternalSessionPayload
 	for _, p := range s.activeExternal {
-		if p.Status != "done" {
+		if p.Status != protocol.ChatStatusDone {
 			live = append(live, p)
 		}
 	}
@@ -162,7 +162,7 @@ func (s *SessionDiscovery) observedPIDs() map[string]int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, p := range s.activeExternal {
-		if p.Status == "done" {
+		if p.Status == protocol.ChatStatusDone {
 			continue
 		}
 		if p.Source == "passive" {
@@ -256,7 +256,7 @@ func (s *SessionDiscovery) PollHookEvents(ctx context.Context) {
 		if !ok {
 			continue
 		}
-		s.recordHookMeta(payload.ExternalID, ev, payload.Status == "done")
+		s.recordHookMeta(payload.ExternalID, ev, payload.Status == protocol.ChatStatusDone)
 		if payload.Cwd != "" && payload.Branch == "" {
 			if b := quickGitBranch(ctx, payload.Cwd); b != "" {
 				payload.Branch = b
@@ -359,18 +359,18 @@ func parseHookEvent(line string) (HookEvent, protocol.ExternalSessionPayload, bo
 	}, true
 }
 
-func normalizeHookStatus(ev string) string {
+func normalizeHookStatus(ev string) protocol.ChatStatus {
 	switch strings.ToLower(strings.TrimSpace(ev)) {
 	case "stop", "idle":
-		return "idle"
+		return protocol.ChatStatusIdle
 	case "done", "completed", "sessionend":
-		return "done"
+		return protocol.ChatStatusDone
 	case "notification", "awaiting_decision", "waiting_input", "permissionrequest":
-		return "awaiting_decision"
+		return protocol.ChatStatusAwaitingDecision
 	case "fail", "failed", "error":
-		return "fail"
+		return protocol.ChatStatusFailed
 	default:
-		return "working"
+		return protocol.ChatStatusWorking
 	}
 }
 
@@ -595,7 +595,7 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 	s.mu.Lock()
 	hookCovered := make(map[string]bool)
 	for _, prev := range s.activeExternal {
-		if (prev.Source == "hook" || prev.Source == "transcript") && prev.Status != "done" && prev.Cwd != "" {
+		if (prev.Source == "hook" || prev.Source == "transcript") && prev.Status != protocol.ChatStatusDone && prev.Cwd != "" {
 			hookCovered[prev.Agent+"|"+filepath.Clean(prev.Cwd)] = true
 		}
 	}
@@ -647,9 +647,9 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 		}
 		seenNow[extID] = true
 
-		status := "idle"
+		status := protocol.ChatStatusIdle
 		if p.pcpu >= passiveActiveCPUThreshold {
-			status = "working"
+			status = protocol.ChatStatusWorking
 		}
 
 		branch := quickGitBranch(ctx, cwd)
@@ -683,17 +683,17 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 	}
 	var finished []protocol.ExternalSessionPayload
 	for id, prev := range s.activeExternal {
-		if prev.Status == "done" {
+		if prev.Status == protocol.ChatStatusDone {
 			continue
 		}
 		if prev.Source == "passive" && !seenNow[id] {
-			prev.Status = "done"
+			prev.Status = protocol.ChatStatusDone
 			s.activeExternal[id] = prev
 			delete(s.passiveAncestors, id)
 			finished = append(finished, prev)
 		} else if prev.Source == "hook" {
 			if meta, ok := s.hookMeta[id]; ok && meta.pid > 0 && !allLivePIDs[meta.pid] {
-				prev.Status = "done"
+				prev.Status = protocol.ChatStatusDone
 				s.activeExternal[id] = prev
 				delete(s.hookMeta, id)
 				finished = append(finished, prev)
@@ -796,7 +796,7 @@ func (s *SessionDiscovery) emitIfChanged(p protocol.ExternalSessionPayload) {
 	s.resolveParentAndTranscript(&p)
 	s.mu.Lock()
 	prev, exists := s.activeExternal[p.ExternalID]
-	if p.ParentExternalID == "" && exists && prev.ParentExternalID != "" && p.Status == "done" {
+	if p.ParentExternalID == "" && exists && prev.ParentExternalID != "" && p.Status == protocol.ChatStatusDone {
 		// Preserve parent link on final done transition (hookMeta/passiveAncestors may have been cleared).
 		p.ParentExternalID = prev.ParentExternalID
 	}

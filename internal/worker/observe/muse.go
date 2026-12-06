@@ -65,7 +65,7 @@ type museMeta struct{ cwd, model string }
 // museReplay carries a session's read state across chunks, while they continue each other.
 type museReplay struct {
 	next   int64
-	status string
+	status protocol.ChatStatus
 	model  string
 	tools  map[string]*protocol.AgentToolCall // calls without a result yet
 }
@@ -387,7 +387,7 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 		}
 		out = append(out, ev)
 	}
-	status := func(s string, at time.Time) {
+	status := func(s protocol.ChatStatus, at time.Time) {
 		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}, at)
 	}
 	// finishTools completes the calls still waiting for a result (failed when the run was

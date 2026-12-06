@@ -263,8 +263,8 @@ func externalActivity(taskID, workerID string, p protocol.ExternalSessionPayload
 	if p.Source == "hook" {
 		a.Source = protocol.ActivitySourceHook
 	}
-	switch strings.ToLower(strings.TrimSpace(p.Status)) {
-	case "working", "running":
+	switch p.Status {
+	case protocol.ChatStatusWorking:
 		switch {
 		case p.Tool != "":
 			a.State, a.Tool, a.Label = protocol.ActivityWorking, p.Tool, p.Summary
@@ -273,16 +273,20 @@ func externalActivity(taskID, workerID string, p protocol.ExternalSessionPayload
 		default:
 			a.State, a.Label = protocol.ActivityWorking, p.Summary // process seen busy: we can't tell more
 		}
-	case "awaiting_decision", "waiting_input":
+	case protocol.ChatStatusAwaitingDecision:
 		a.State, a.Label = protocol.ActivityAsking, p.Summary
 		if p.Waiting != "" {
 			a.Label = p.Waiting
 		}
-	case "idle", "done", "completed":
+	case protocol.ChatStatusIdle, protocol.ChatStatusDone:
 		a.State = protocol.ActivityDone
 		a.Settlement = protocol.ExtractLastParagraph(firstNonEmpty(p.Settlement, p.Summary), protocol.MaxSettlementRunes)
-	case "fail", "failed":
+	case protocol.ChatStatusFailed:
 		a.State, a.Label = protocol.ActivityError, p.Summary
+	case protocol.ChatStatusStarting, protocol.ChatStatusCancelled, protocol.ChatStatusSuspended,
+		protocol.ChatStatusReleased, "":
+		// Not reported for an observed session.
+		return a, false
 	default:
 		return a, false
 	}

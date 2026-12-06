@@ -59,7 +59,7 @@ func TestClaudeEventsFixture(t *testing.T) {
 		}
 		switch ev.Kind {
 		case protocol.EventStatus:
-			statuses = append(statuses, ev.Status)
+			statuses = append(statuses, string(ev.Status))
 		case protocol.EventUserMessage:
 			if ev.Text != "Run the unit tests and tell me what fails." {
 				t.Fatalf("prompt = %q", ev.Text)
@@ -102,7 +102,7 @@ func TestClaudeEventsResultsAndInterrupt(t *testing.T) {
 		s := ev.Kind
 		switch ev.Kind {
 		case protocol.EventStatus:
-			s += ":" + ev.Status
+			s += ":" + string(ev.Status)
 		case protocol.EventToolCall:
 			s += ":" + ev.ToolCall.Name + ":" + string(ev.ToolCall.Status)
 		case protocol.EventTurnEnd:

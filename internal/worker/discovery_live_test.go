@@ -59,7 +59,7 @@ func TestLiveReplayAllSessions(t *testing.T) {
 	}
 	check := func(agent, path string, evs []protocol.AgentChatEvent) (odd string) {
 		running := map[string]bool{}
-		last := ""
+		var last protocol.ChatStatus
 		for _, ev := range evs {
 			switch ev.Kind {
 			case protocol.EventStatus:

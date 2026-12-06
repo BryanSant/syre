@@ -126,7 +126,7 @@ func TestExternalActivityIsCoarse(t *testing.T) {
 		{protocol.ExternalSessionPayload{Status: "awaiting_decision", Source: "hook", Summary: "Claude needs your permission"}, protocol.ActivityAsking, ""},
 		{protocol.ExternalSessionPayload{Status: "awaiting_decision", Source: "transcript", Summary: "Fix the build", Waiting: "approve Bash"}, protocol.ActivityAsking, ""},
 		{protocol.ExternalSessionPayload{Status: "idle", Source: "hook"}, protocol.ActivityDone, ""},
-		{protocol.ExternalSessionPayload{Status: "fail", Source: "hook"}, protocol.ActivityError, ""},
+		{protocol.ExternalSessionPayload{Status: protocol.ChatStatusFailed, Source: "hook"}, protocol.ActivityError, ""},
 	}
 	for _, c := range cases {
 		a, ok := externalActivity("t1", "w1", c.p)

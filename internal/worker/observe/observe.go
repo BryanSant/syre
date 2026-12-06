@@ -46,7 +46,7 @@ type Session struct {
 	// this session. Waiting says what an awaiting_decision session waits for
 	// ("approve Bash"). A change of either is reported even when the transcript did not
 	// grow.
-	Status  string
+	Status  protocol.ChatStatus
 	Waiting string
 	// Alive marks a session a running agent process holds although the agent publishes
 	// no status (codex): its status still comes from the records, but it doesn't age out

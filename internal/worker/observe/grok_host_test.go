@@ -110,7 +110,7 @@ func TestGrokHostDiscoverAndRead(t *testing.T) {
 		case protocol.EventToolCall:
 			k += ":" + ev.ToolCall.Name + ":" + string(ev.ToolCall.Status)
 		case protocol.EventStatus:
-			k += ":" + ev.Status
+			k += ":" + string(ev.Status)
 		}
 		kinds = append(kinds, k)
 	}

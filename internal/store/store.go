@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 var (
@@ -491,25 +492,25 @@ type ChatSession struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 
 	// Agent chat fields. Backend is ChatBackendAgent unless set.
-	Backend        string `json:"backend"`
-	WorkerID       string `json:"worker_id,omitempty"`
-	Agent          string `json:"agent,omitempty"`
-	AccountID      string `json:"account_id,omitempty"`
-	Effort         string `json:"effort,omitempty"`
-	ApprovalMode   string `json:"approval_mode,omitempty"`
-	Cwd            string `json:"cwd,omitempty"`
-	AgentSessionID string `json:"agent_session_id,omitempty"`
-	Status         string `json:"status,omitempty"`
-	FleetTools     bool   `json:"fleet_tools"`
-	LastErrorJSON  string `json:"last_error_json,omitempty"`
+	Backend        string              `json:"backend"`
+	WorkerID       string              `json:"worker_id,omitempty"`
+	Agent          string              `json:"agent,omitempty"`
+	AccountID      string              `json:"account_id,omitempty"`
+	Effort         string              `json:"effort,omitempty"`
+	ApprovalMode   string              `json:"approval_mode,omitempty"`
+	Cwd            string              `json:"cwd,omitempty"`
+	AgentSessionID string              `json:"agent_session_id,omitempty"`
+	Status         protocol.ChatStatus `json:"status,omitempty"`
+	FleetTools     bool                `json:"fleet_tools"`
+	LastErrorJSON  string              `json:"last_error_json,omitempty"`
 	// MCPTokenHash is the SHA-256 hex of the chat's MCP bearer token; never serialized.
 	MCPTokenHash string `json:"-"`
 	// Cause attributes the last status transition.
 	Cause *Cause `json:"cause,omitzero"`
 	// SuspendedBy is "user" or "pause" while the chat is suspended; SuspendedPrev is the
 	// status restored on resume.
-	SuspendedBy   string `json:"suspended_by"`
-	SuspendedPrev string `json:"suspended_prev,omitempty"`
+	SuspendedBy   string              `json:"suspended_by"`
+	SuspendedPrev protocol.ChatStatus `json:"suspended_prev,omitempty"`
 	// NotesCursor is the last fleet event id delivered to this chat as a note.
 	NotesCursor int64 `json:"-"`
 	// QuestionID marks a hidden side-conversation chat answering about that question;

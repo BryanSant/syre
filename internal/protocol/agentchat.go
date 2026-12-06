@@ -210,16 +210,20 @@ const (
 	EventSteerHeard = "steer_heard"
 )
 
-// Chat statuses (the chat window's "working / awaiting decision / done / failed" pill).
+// ChatStatus is where an agent chat is (the chat window's "working / awaiting decision /
+// done / failed" pill): AgentChatEvent.Status and the stored chat's status.
+type ChatStatus string
+
 const (
-	ChatStatusStarting         = "starting"          // engine process launching / authenticating
-	ChatStatusIdle             = "idle"              // ready for the user's next message
-	ChatStatusWorking          = "working"           // a turn is in flight
-	ChatStatusAwaitingDecision = "awaiting_decision" // blocked on an elicitation or decision
-	ChatStatusDone             = "done"              // last turn ended normally
-	ChatStatusFailed           = "failed"            // last turn failed (see Error)
-	ChatStatusCancelled        = "cancelled"         // last turn was cancelled by the user
-	ChatStatusReleased         = "released"          // Syre closed its engine so another client can open it
+	ChatStatusStarting         ChatStatus = "starting"          // engine process launching / authenticating
+	ChatStatusIdle             ChatStatus = "idle"              // ready for the user's next message
+	ChatStatusWorking          ChatStatus = "working"           // a turn is in flight
+	ChatStatusAwaitingDecision ChatStatus = "awaiting_decision" // blocked on an elicitation or decision
+	ChatStatusDone             ChatStatus = "done"              // last turn ended normally
+	ChatStatusFailed           ChatStatus = "failed"            // last turn failed (see Error)
+	ChatStatusCancelled        ChatStatus = "cancelled"         // last turn was cancelled by the user
+	ChatStatusSuspended        ChatStatus = "suspended"         // its engine's process tree is frozen (control.go)
+	ChatStatusReleased         ChatStatus = "released"          // Syre closed its engine so another client can open it
 )
 
 // AgentChatEvent is the single normalized event stream for every agent CLI.
@@ -230,7 +234,7 @@ type AgentChatEvent struct {
 	Kind   string    `json:"kind"`
 	At     time.Time `json:"at"`
 
-	Status string `json:"status,omitempty"`
+	Status ChatStatus `json:"status,omitempty"`
 	// ParentToolCallID marks an event of a sub-agent: the parent's tool call that
 	// started it (claude's parent_tool_use_id). Empty for the main agent.
 	ParentToolCallID string `json:"parent_tool_call_id,omitempty"`
@@ -838,21 +842,21 @@ type ObservedAdoptRequest struct {
 
 // ObservedAdoptResult reports live state and/or completion of an observed adopt step.
 type ObservedAdoptResult struct {
-	OK         bool   `json:"ok"`
-	ExternalID string `json:"external_id"`
-	Agent      string `json:"agent,omitempty"`
-	Account    string `json:"account,omitempty"`
-	Cwd        string `json:"cwd,omitempty"`
-	Model      string `json:"model,omitempty"`
-	Client     string `json:"client,omitempty"`
-	Live       bool   `json:"live,omitzero"`
-	PID        int    `json:"pid,omitzero"`
-	Status     string `json:"status,omitempty"` // idle, working, awaiting_decision, done
-	ActiveJobs int    `json:"active_jobs,omitzero"`
-	LockHeld   bool   `json:"lock_held,omitzero"`
-	CanStop    bool   `json:"can_stop,omitzero"`
-	StoppedPID int    `json:"stopped_pid,omitzero"`
-	Reason     string `json:"reason,omitempty"`
+	OK         bool       `json:"ok"`
+	ExternalID string     `json:"external_id"`
+	Agent      string     `json:"agent,omitempty"`
+	Account    string     `json:"account,omitempty"`
+	Cwd        string     `json:"cwd,omitempty"`
+	Model      string     `json:"model,omitempty"`
+	Client     string     `json:"client,omitempty"`
+	Live       bool       `json:"live,omitzero"`
+	PID        int        `json:"pid,omitzero"`
+	Status     ChatStatus `json:"status,omitempty"`
+	ActiveJobs int        `json:"active_jobs,omitzero"`
+	LockHeld   bool       `json:"lock_held,omitzero"`
+	CanStop    bool       `json:"can_stop,omitzero"`
+	StoppedPID int        `json:"stopped_pid,omitzero"`
+	Reason     string     `json:"reason,omitempty"`
 }
 
 // AgentChatReleaseRequest asks a worker to close a chat's engine, release its locks,

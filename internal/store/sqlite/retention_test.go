@@ -163,7 +163,7 @@ func appendChat(t *testing.T, st *SQLiteStore, chatID string, seq *int64, at tim
 
 var turnKinds = []string{"user_message", "status", "thought_delta", "tool_call", "tool_call", "plan", "usage", "message", "turn_end"}
 
-func seedChat(t *testing.T, st *SQLiteStore, status string) (string, *int64) {
+func seedChat(t *testing.T, st *SQLiteStore, status protocol.ChatStatus) (string, *int64) {
 	t.Helper()
 	cs := store.ChatSession{ID: ids.UUID(), Title: "c", Provider: "claude", Model: "m", Status: status, CreatedAt: daysAgo(90)}
 	if err := st.CreateChatSession(context.Background(), cs); err != nil {

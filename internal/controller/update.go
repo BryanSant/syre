@@ -1387,8 +1387,7 @@ func (u *updateMgr) resumeInterrupted(ctx context.Context, workerID string) {
 		if cs.WorkerID != workerID {
 			continue
 		}
-		switch cs.Status {
-		case protocol.ChatStatusReleased, protocol.ChatStatusSuspended:
+		if cs.Status == protocol.ChatStatusReleased || cs.Status == protocol.ChatStatusSuspended {
 			continue // the note goes with the next message
 		}
 		note := u.takeNote(ctx, chatID)

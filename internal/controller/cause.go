@@ -207,11 +207,11 @@ func (h *Hub) recordTaskTransition(ctx context.Context, t store.Task, from strin
 }
 
 // recordChatTransition records a chat status change in the fleet timeline.
-func (h *Hub) recordChatTransition(ctx context.Context, cs store.ChatSession, from string, cause store.Cause) {
+func (h *Hub) recordChatTransition(ctx context.Context, cs store.ChatSession, from protocol.ChatStatus, cause store.Cause) {
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindStatus, Action: "chat", Cause: cause,
-		WorkerID: cs.WorkerID, ChatID: cs.ID, FromStatus: from, ToStatus: cs.Status,
-		Summary: fmt.Sprintf("Chat %s (%s) %s → %s by %s", cs.SID, cs.Title, statusLabel(from), statusLabel(cs.Status), describeActor(cause)),
+		WorkerID: cs.WorkerID, ChatID: cs.ID, FromStatus: string(from), ToStatus: string(cs.Status),
+		Summary: fmt.Sprintf("Chat %s (%s) %s → %s by %s", cs.SID, cs.Title, statusLabel(string(from)), statusLabel(string(cs.Status)), describeActor(cause)),
 	})
 	h.pushChatTransition(cs, from)
 }
@@ -289,7 +289,7 @@ func (h *Hub) chatEventCause(ctx context.Context, cs store.ChatSession, ev proto
 	if o.cause != nil {
 		return *o.cause
 	}
-	if c, ok := h.takePendingCause("chat:"+cs.ID, cs.Status); ok {
+	if c, ok := h.takePendingCause("chat:"+cs.ID, string(cs.Status)); ok {
 		return c
 	}
 	if o.fromWorker == nil {

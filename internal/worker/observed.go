@@ -63,12 +63,12 @@ type observedSessions struct {
 
 type observedState struct {
 	p         protocol.ExternalSessionPayload
-	recStatus string    // status from the records
-	titled    bool      // Title is the agent's title, not a prompt
-	live      bool      // a live process publishes the status
-	pid       int       // its process, when known
-	ancestors []int     // parent PID chain, nearest first
-	lastWrite time.Time // the transcript's mtime
+	recStatus protocol.ChatStatus // status from the records
+	titled    bool                // Title is the agent's title, not a prompt
+	live      bool                // a live process publishes the status
+	pid       int                 // its process, when known
+	ancestors []int               // parent PID chain, nearest first
+	lastWrite time.Time           // the transcript's mtime
 	emitted   bool
 	// recWaiting is what an awaiting_decision status from the records waits for (its Text).
 	recWaiting string
@@ -549,7 +549,7 @@ func (o *observedSessions) hasTranscript(extID string) bool {
 }
 
 // recordStatusAt ages a status that comes from the records alone.
-func recordStatusAt(status string, lastWrite, now time.Time) string {
+func recordStatusAt(status protocol.ChatStatus, lastWrite, now time.Time) protocol.ChatStatus {
 	if lastWrite.IsZero() || status == protocol.ChatStatusDone {
 		return status
 	}

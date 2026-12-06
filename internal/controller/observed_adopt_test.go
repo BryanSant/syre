@@ -13,7 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func seedExternalTask(t *testing.T, th *testHub, w *fakeWorker, extID, agent, status, client string) store.Task {
+func seedExternalTask(t *testing.T, th *testHub, w *fakeWorker, extID, agent string, status protocol.ChatStatus, client string) store.Task {
 	t.Helper()
 	w.send(protocol.MsgExternalSession, protocol.ExternalSessionPayload{
 		ExternalID: extID,

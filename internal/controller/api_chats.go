@@ -107,7 +107,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		if cs.IssueID == "" {
 			cs.IssueID = resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID))
 		}
-		cs.Status = "idle"
+		cs.Status = protocol.ChatStatusIdle
 		// An Orchestrator chat runs where Settings → Orchestrator says (SYR-CNMDK).
 		if cs.FleetTools {
 			if host, _ := s.hub.orchestratorHost(ctx); host != "" && host != cs.WorkerID {

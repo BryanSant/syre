@@ -235,7 +235,7 @@ func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.Question
 		}
 	case "chat":
 		if cs, err := h.store.GetChatSession(ctx, resolveRef(ctx, h.store, ids.Chat, r.Ref)); err == nil {
-			r.Title, r.Status, r.Resolved = cs.Title, cs.Status, true
+			r.Title, r.Status, r.Resolved = cs.Title, string(cs.Status), true
 			r.Excerpt = agentLabel(cs) + " on " + h.workerLabel(ctx, cs.WorkerID)
 		}
 	case "machine":

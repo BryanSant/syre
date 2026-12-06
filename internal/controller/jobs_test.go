@@ -16,7 +16,7 @@ func TestObservedSessionJobsStayOnItsActivity(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")
-	status := func(s string) {
+	status := func(s protocol.ChatStatus) {
 		th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
 			ExternalID: "s1", Agent: "claude", Cwd: "/w", Status: s, Source: "transcript", Activity: protocol.ActivityNew,
 		})

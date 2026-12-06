@@ -123,7 +123,7 @@ func agyKinds(evs []protocol.AgentChatEvent) string {
 		k := e.Kind
 		switch {
 		case e.Kind == protocol.EventStatus:
-			k += ":" + e.Status
+			k += ":" + string(e.Status)
 		case e.ToolCall != nil:
 			k += ":" + string(e.ToolCall.Status)
 		}

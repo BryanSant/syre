@@ -522,7 +522,8 @@ func CodexEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 // codexEvents is CodexEvents with the job state kept from the rollout's earlier chunks.
 func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol.AgentChatEvent {
 	var out []protocol.AgentChatEvent
-	status, model := "", ""
+	var status protocol.ChatStatus
+	model := ""
 	tools := map[string]*protocol.AgentToolCall{}
 	add := func(ev protocol.AgentChatEvent, at time.Time) {
 		ev.At, ev.AgentSessionID = at, sessionID

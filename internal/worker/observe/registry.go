@@ -92,11 +92,12 @@ type tracked struct {
 	readSize  int64 // the size and mtime when last read
 	readMod   time.Time
 	// status and waiting are the live status last reported.
-	status, waiting string
-	alive           bool
-	cwd             string // the cwd last reported: one learnt later is reported too
-	reported        bool
-	managed         bool
+	status   protocol.ChatStatus
+	waiting  string
+	alive    bool
+	cwd      string // the cwd last reported: one learnt later is reported too
+	reported bool
+	managed  bool
 	// carried marks a session an earlier run read (its offset persisted): its first
 	// report in this run is flagged Carried.
 	carried bool

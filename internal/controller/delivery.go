@@ -385,10 +385,12 @@ func (h *Hub) orchestratorChats(ctx context.Context) []store.ChatSession {
 }
 
 // chatIdle reports whether a chat can take a new turn now.
-func chatIdle(status string) bool {
+func chatIdle(status protocol.ChatStatus) bool {
 	switch status {
 	case "", protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusFailed, protocol.ChatStatusCancelled:
 		return true
+	case protocol.ChatStatusStarting, protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision,
+		protocol.ChatStatusSuspended, protocol.ChatStatusReleased:
 	}
 	return false
 }

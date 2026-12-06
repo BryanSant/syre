@@ -506,7 +506,8 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 // copilotEvents is CopilotEvents with the todo list kept from the file's earlier chunks.
 func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protocol.AgentChatEvent {
 	var out []protocol.AgentChatEvent
-	status, waiting, model := "", "", ""
+	var status protocol.ChatStatus
+	waiting, model := "", ""
 	final := false
 	tools := map[string]*protocol.AgentToolCall{}
 	// prompts are the prompts still open in these lines, oldest first (copilot can ask
@@ -525,7 +526,9 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 		}
 		out = append(out, ev)
 	}
-	set := func(s string, at time.Time) { add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}, at) }
+	set := func(s protocol.ChatStatus, at time.Time) {
+		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}, at)
+	}
 	needsYou := func(at time.Time) {
 		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusAwaitingDecision, Text: prompts[0].what}, at)
 	}

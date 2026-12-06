@@ -88,7 +88,7 @@ func sendAllRecordTypes(fw *fakeWorker, chatID, taskID string, now time.Time) {
 	fw.sendSeq(4, protocol.MsgTaskEvent, protocol.TaskEventPayload{TaskID: taskID, Kind: "usage",
 		Meta: map[string]any{"provider": "claude", "model": "haiku", "input_tokens": float64(100), "output_tokens": float64(7)}})
 	fw.sendSeq(5, protocol.MsgTaskStatus, protocol.TaskStatusPayload{TaskID: taskID, Status: protocol.TaskStatusWaitingInput})
-	fw.sendSeq(6, protocol.MsgExternalSession, protocol.ExternalSessionPayload{ExternalID: "pid-1", Agent: "claude", Status: "running"})
+	fw.sendSeq(6, protocol.MsgExternalSession, protocol.ExternalSessionPayload{ExternalID: "pid-1", Agent: "claude", Status: protocol.ChatStatusWorking})
 	fw.sendSeq(7, protocol.MsgOperatorCommand, protocol.OperatorCommandPayload{TaskID: taskID, CommandID: "cmd-1", Command: "ls"})
 	fw.sendSeq(8, protocol.MsgSessionActivity, protocol.SessionActivity{ChatID: chatID, State: protocol.ActivityThinking, At: now})
 	m := &protocol.WorkerMetrics{CPUPercent: 50, MemUsedMB: 1000, MemTotalMB: 8000, LoadAvg: 1}

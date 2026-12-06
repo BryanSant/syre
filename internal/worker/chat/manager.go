@@ -134,7 +134,7 @@ type chatState struct {
 
 	// lastStatus is the last EventStatus emitted, to drop repeats (engines and the
 	// manager both report starting/working); reset by turn_end and error.
-	lastStatus string
+	lastStatus protocol.ChatStatus
 
 	qmu     sync.Mutex
 	queue   []func()
