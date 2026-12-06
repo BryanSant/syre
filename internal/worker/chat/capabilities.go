@@ -233,7 +233,7 @@ func (c *Capabilities) saveOverlaysLocked() {
 	file := usageCacheFile{Overlays: []persistedOverlay{}, Accounts: map[string]savedAcct{}}
 	for acct, m := range c.overlays {
 		for _, o := range m {
-			if o.rl.State == "exhausted" && now.Before(o.until) {
+			if o.rl.State == protocol.RateLimitExhausted && now.Before(o.until) {
 				file.Overlays = append(file.Overlays, persistedOverlay{Account: acct, Limit: o.rl, Until: o.until})
 			}
 		}
@@ -367,7 +367,7 @@ func (c *Capabilities) NoteRateLimit(accountID string, rl protocol.AgentRateLimi
 		return false // an older reading than the one held (a transcript read late)
 	}
 	o := overlay{rl: rl, seen: seen}
-	if rl.State == "exhausted" {
+	if rl.State == protocol.RateLimitExhausted {
 		if rl.UsedPercent == 0 {
 			o.rl.UsedPercent = 100
 		}
@@ -382,7 +382,7 @@ func (c *Capabilities) NoteRateLimit(accountID string, rl protocol.AgentRateLimi
 	// Usage that came with the agent's own traffic: no poll needed for a while.
 	c.sched.Rider(accountID, seen)
 	changed := !had || !sameRateLimit(prev.rl, o.rl)
-	if changed && (o.rl.State == "exhausted" || prev.rl.State == "exhausted") {
+	if changed && (o.rl.State == protocol.RateLimitExhausted || prev.rl.State == protocol.RateLimitExhausted) {
 		c.saveOverlaysLocked()
 	} else {
 		c.saveSoonLocked()
@@ -477,7 +477,7 @@ func (c *Capabilities) Exhausted(accountID string) (time.Time, bool) {
 	defer c.mu.Unlock()
 	var until time.Time
 	for _, o := range c.overlays[accountID] {
-		if o.rl.State == "exhausted" && now.Before(o.until) && o.until.After(until) {
+		if o.rl.State == protocol.RateLimitExhausted && now.Before(o.until) && o.until.After(until) {
 			until = o.until
 		}
 	}
@@ -769,7 +769,7 @@ func (c *Capabilities) applyOverlaysLocked(a protocol.AgentAccount) protocol.Age
 	sort.Strings(windows)
 	for _, w := range windows {
 		o := m[w]
-		if o.rl.State == "exhausted" {
+		if o.rl.State == protocol.RateLimitExhausted {
 			if !now.Before(o.until) {
 				delete(m, w) // reset time passed: trust the probe again
 				continue

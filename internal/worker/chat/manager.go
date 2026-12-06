@@ -1492,7 +1492,7 @@ func rateLimitOf(ev protocol.AgentChatEvent) (protocol.AgentRateLimit, bool) {
 		if w == "" {
 			w = "unknown"
 		}
-		return protocol.AgentRateLimit{Window: w, UsedPercent: 100, ResetsAt: ev.Error.ResetsAt, State: "exhausted"}, true
+		return protocol.AgentRateLimit{Window: w, UsedPercent: 100, ResetsAt: ev.Error.ResetsAt, State: protocol.RateLimitExhausted}, true
 	}
 	return protocol.AgentRateLimit{}, false
 }

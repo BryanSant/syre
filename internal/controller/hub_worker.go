@@ -685,7 +685,7 @@ func quotasFromAccounts(accounts []protocol.AgentAccount, workerID string, now t
 				continue
 			}
 			pct := min(max(u.UsedPercent, 0), 100)
-			if u.State == "exhausted" && pct < 100 {
+			if u.State == protocol.RateLimitExhausted && pct < 100 {
 				pct = 100
 			}
 			out = append(out, store.SubscriptionQuota{

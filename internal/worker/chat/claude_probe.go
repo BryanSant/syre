@@ -114,7 +114,7 @@ func (e *claudeEngine) Probe(ctx context.Context, acct Account) protocol.AgentAc
 	init, usage, initErr := e.probeInit(ctx, acct, auth.State == protocol.AuthOK && !tokenMode && UsageWanted(ctx) && e.usageDue(acct.ID))
 	if initErr == nil && len(init.Models) > 0 {
 		out.Models, out.DefaultModel = claudeModels(init.Models)
-		out.ModelsSource = "discovered"
+		out.ModelsSource = protocol.ModelsDiscovered
 		if out.Plan == "" {
 			out.Plan = init.Account.SubscriptionType
 		}
@@ -123,7 +123,7 @@ func (e *claudeEngine) Probe(ctx context.Context, acct Account) protocol.AgentAc
 		}
 	} else {
 		out.Models, out.DefaultModel = claudeFallbackModels()
-		out.ModelsSource = "fallback"
+		out.ModelsSource = protocol.ModelsFallback
 	}
 
 	if auth.State != protocol.AuthOK {
@@ -420,10 +420,10 @@ func claudeMergeLimits(ent claudeUsageEntry, now time.Time) []protocol.AgentRate
 			continue // that window has reset since
 		}
 		cur, ok := byWin[w]
-		if ok && !ent.streamAt[w].After(ent.fetchedAt) && l.State != "exhausted" {
+		if ok && !ent.streamAt[w].After(ent.fetchedAt) && l.State != protocol.RateLimitExhausted {
 			continue
 		}
-		if ok && l.UsedPercent == 0 && cur.UsedPercent > 0 && l.State != "exhausted" {
+		if ok && l.UsedPercent == 0 && cur.UsedPercent > 0 && l.State != protocol.RateLimitExhausted {
 			l.UsedPercent = cur.UsedPercent
 		}
 		if !ok {
@@ -479,14 +479,14 @@ func claudeBucketLimit(window string, b *claudeUsageBucket) (protocol.AgentRateL
 	return rl, true
 }
 
-func claudePercentState(pct float64) string {
+func claudePercentState(pct float64) protocol.RateLimitState {
 	switch {
 	case pct >= 100:
-		return "exhausted"
+		return protocol.RateLimitExhausted
 	case pct >= 80:
-		return "warning"
+		return protocol.RateLimitWarning
 	}
-	return "ok"
+	return protocol.RateLimitOK
 }
 
 // claudeParseUsageBuckets maps the /api/oauth/usage shape (also inside get_usage's

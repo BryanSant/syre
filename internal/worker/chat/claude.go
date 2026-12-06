@@ -1704,7 +1704,7 @@ func (s *claudeSession) handleRateLimit(l *claudeLine) {
 		resets = &ts
 	}
 	s.mu.Lock()
-	s.lastRejected = &protocol.AgentRateLimit{Window: window, ResetsAt: resets, State: "exhausted"}
+	s.lastRejected = &protocol.AgentRateLimit{Window: window, ResetsAt: resets, State: protocol.RateLimitExhausted}
 	t := s.turn
 	report := t != nil && !t.errored
 	if report {
@@ -1760,14 +1760,14 @@ func claudeRateLimits(info *claudeRateLimitInfo) []protocol.AgentRateLimit {
 	return out
 }
 
-func claudeLimitState(status string) string {
+func claudeLimitState(status string) protocol.RateLimitState {
 	switch status {
 	case "allowed":
-		return "ok"
+		return protocol.RateLimitOK
 	case "allowed_warning":
-		return "warning"
+		return protocol.RateLimitWarning
 	case "rejected":
-		return "exhausted"
+		return protocol.RateLimitExhausted
 	}
 	return ""
 }

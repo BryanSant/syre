@@ -157,13 +157,15 @@ export interface AgentTokenUsage {
   cost_usd?: number;
 }
 
+/** How much of a usage window is left (RateLimitState in Go). */
+export type RateLimitState = 'ok' | 'warning' | 'exhausted';
+
 export interface AgentRateLimit {
   /** five_hour, seven_day, seven_day_opus, monthly, daily, ... */
   window: string;
   used_percent?: number;
   resets_at?: string;
-  /** ok, warning, exhausted */
-  state?: 'ok' | 'warning' | 'exhausted' | (string & {});
+  state?: RateLimitState;
   /** The vendor's name for a bucket ("Gemini Models"); shown in place of the window's name. */
   label?: string;
   window_minutes?: number;
@@ -247,6 +249,8 @@ export interface AgentCapabilitiesReport {
 }
 
 export type AuthState = 'ok' | 'logged_out' | 'expiring' | 'unknown';
+/** Where an account's model list came from (ModelsSource in Go). */
+export type ModelsSource = 'discovered' | 'fallback';
 /** How an account signs in (AuthMethod in Go). */
 export type AuthMethod = 'oauth' | 'setup_token' | 'api_key';
 
@@ -260,7 +264,7 @@ export interface AgentAccount {
   auth: AgentAuthStatus;
   plan?: string;
   models?: AgentModel[];
-  models_source?: string;
+  models_source?: ModelsSource;
   default_model?: string;
   approval_modes?: AgentApprovalMode[];
   default_approval_mode?: string;

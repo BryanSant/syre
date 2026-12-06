@@ -341,7 +341,7 @@ func codexLimits(s *codexRateSnapshot) []protocol.AgentRateLimit {
 					best = i
 				}
 			}
-			out[best].State = "exhausted"
+			out[best].State = protocol.RateLimitExhausted
 		}
 	}
 	return out
@@ -426,7 +426,7 @@ func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAcc
 	defer cancel()
 	proc, err := e.launch(cctx, e.spec(acct, e.probeDir, "app-server"))
 	if err != nil {
-		out.ModelsSource = "fallback"
+		out.ModelsSource = protocol.ModelsFallback
 		out.UsageNote = "codex app-server did not start."
 		return out
 	}
@@ -438,7 +438,7 @@ func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAcc
 	}
 	go conn.serve()
 	if err := codexHandshake(cctx, conn); err != nil {
-		out.ModelsSource = "fallback"
+		out.ModelsSource = protocol.ModelsFallback
 		out.UsageNote = "codex app-server did not answer."
 		return out
 	}
@@ -465,9 +465,9 @@ func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAcc
 		}
 	}
 	if models, def, err := codexListModels(cctx, conn); err == nil && len(models) > 0 {
-		out.Models, out.DefaultModel, out.ModelsSource = models, def, "discovered"
+		out.Models, out.DefaultModel, out.ModelsSource = models, def, protocol.ModelsDiscovered
 	} else {
-		out.ModelsSource = "fallback"
+		out.ModelsSource = protocol.ModelsFallback
 	}
 	if out.Auth.State != protocol.AuthOK {
 		out.UsageNote = "Sign in to see usage."
@@ -1576,7 +1576,7 @@ func (s *codexSession) turnError(te codexTurnError) *protocol.AgentChatError {
 		limits := s.lastLimits
 		s.mu.Unlock()
 		for _, l := range limits {
-			if l.State == "exhausted" {
+			if l.State == protocol.RateLimitExhausted {
 				cerr.Window, cerr.ResetsAt = l.Window, l.ResetsAt
 				break
 			}

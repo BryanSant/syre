@@ -535,17 +535,26 @@ type AgentCredits struct {
 	Unlimited bool   `json:"unlimited,omitzero"`
 }
 
+// RateLimitState is how much of a window is left (AgentRateLimit.State); "" when the
+// vendor does not say.
+type RateLimitState string
+
+const (
+	RateLimitOK        RateLimitState = "ok"
+	RateLimitWarning   RateLimitState = "warning"   // approaching the limit
+	RateLimitExhausted RateLimitState = "exhausted" // requests rejected until ResetsAt
+)
+
 type AgentRateLimit struct {
 	Window string `json:"window"` // five_hour, seven_day, seven_day_opus, monthly, daily, ...
 	// Label is the vendor's name for a bucket ("Gemini Models", "Other Models"); the
 	// UI shows it in place of the window's own name. WindowMinutes is the window's
 	// length when the vendor gives it.
-	Label         string     `json:"label,omitempty"`
-	WindowMinutes int        `json:"window_minutes,omitzero"`
-	UsedPercent   float64    `json:"used_percent,omitzero"` // 0-100
-	ResetsAt      *time.Time `json:"resets_at,omitzero"`
-	// State: ok, warning (approaching), exhausted (requests rejected until ResetsAt).
-	State string `json:"state,omitempty"`
+	Label         string         `json:"label,omitempty"`
+	WindowMinutes int            `json:"window_minutes,omitzero"`
+	UsedPercent   float64        `json:"used_percent,omitzero"` // 0-100
+	ResetsAt      *time.Time     `json:"resets_at,omitzero"`
+	State         RateLimitState `json:"state,omitempty"`
 	// ObservedAt is when the numbers were read (a fetch, or a session's in-stream
 	// report), so a stale snapshot says how old it is (SYR-BA6HV).
 	ObservedAt *time.Time `json:"observed_at,omitzero"`
@@ -652,6 +661,14 @@ const (
 	AuthAPIKey     AuthMethod = "api_key"     // an API key: pay per token
 )
 
+// ModelsSource is where an account's model list came from (AgentAccount.ModelsSource).
+type ModelsSource string
+
+const (
+	ModelsDiscovered ModelsSource = "discovered" // the CLI listed them
+	ModelsFallback   ModelsSource = "fallback"   // Syre's built-in list: the CLI could not say
+)
+
 // AgentAccount is one vaulted subscription (or API key) of one agent CLI, usable on every
 // machine that has the CLI installed.
 type AgentAccount struct {
@@ -664,7 +681,7 @@ type AgentAccount struct {
 	Auth            AgentAuthStatus     `json:"auth"`
 	Plan            string              `json:"plan,omitempty"` // e.g. max, pro, team (when known)
 	Models          []AgentModel        `json:"models,omitempty"`
-	ModelsSource    string              `json:"models_source,omitempty"` // discovered, cache, fallback
+	ModelsSource    ModelsSource        `json:"models_source,omitempty"`
 	DefaultModel    string              `json:"default_model,omitempty"`
 	Approvals       []AgentApprovalMode `json:"approval_modes,omitempty"`
 	DefaultApproval string              `json:"default_approval_mode,omitempty"`

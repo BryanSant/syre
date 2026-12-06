@@ -165,7 +165,7 @@ func (e *MockEngine) Probe(_ context.Context, acct Account) protocol.AgentAccoun
 		ID: acct.ID, Agent: MockAgent, Label: acct.Label, Version: "mock-1.0",
 		Auth:   protocol.AgentAuthStatus{State: protocol.AuthOK, Method: protocol.AuthOAuth, Email: "mock@example.com"},
 		Plan:   "max",
-		Models: append([]protocol.AgentModel(nil), mockModels...), ModelsSource: "discovered", DefaultModel: "mock-smart",
+		Models: append([]protocol.AgentModel(nil), mockModels...), ModelsSource: protocol.ModelsDiscovered, DefaultModel: "mock-smart",
 		Approvals: append([]protocol.AgentApprovalMode(nil), mockApprovals...), DefaultApproval: protocol.ApprovalModeAuto,
 		Usage: []protocol.AgentRateLimit{
 			{Window: "five_hour", UsedPercent: 12, ResetsAt: &five, State: "ok"},
@@ -177,7 +177,7 @@ func (e *MockEngine) Probe(_ context.Context, acct Account) protocol.AgentAccoun
 		out.Plan = "pro"
 		out.Auth.Email = "mock2@example.com"
 		out.Usage = []protocol.AgentRateLimit{
-			{Window: "five_hour", UsedPercent: 87, ResetsAt: &five, State: "warning"},
+			{Window: "five_hour", UsedPercent: 87, ResetsAt: &five, State: protocol.RateLimitWarning},
 			{Window: "seven_day", UsedPercent: 65, ResetsAt: &week, State: "ok"},
 		}
 	}
@@ -185,7 +185,7 @@ func (e *MockEngine) Probe(_ context.Context, acct Account) protocol.AgentAccoun
 		u := until.UTC()
 		for i := range out.Usage {
 			if out.Usage[i].Window == "seven_day" {
-				out.Usage[i] = protocol.AgentRateLimit{Window: "seven_day", UsedPercent: 100, ResetsAt: &u, State: "exhausted"}
+				out.Usage[i] = protocol.AgentRateLimit{Window: "seven_day", UsedPercent: 100, ResetsAt: &u, State: protocol.RateLimitExhausted}
 			}
 		}
 	}
@@ -666,7 +666,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		// The account's weekly window shows as exhausted in later probes.
 		s.eng.markExhausted(s.acct.ID, s.eng.now().UTC().Add(3*time.Hour).Truncate(time.Minute))
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventRateLimit, TurnID: turn, RateLimit: &protocol.AgentRateLimit{
-			Window: "five_hour", UsedPercent: 100, ResetsAt: &resets, State: "exhausted"}})
+			Window: "five_hour", UsedPercent: 100, ResetsAt: &resets, State: protocol.RateLimitExhausted}})
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turn, Error: &protocol.AgentChatError{
 			Kind: protocol.ErrKindUsageLimit, Message: "5-hour usage limit reached (mock)", Window: "five_hour", ResetsAt: &resets,
 		}})

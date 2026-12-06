@@ -1868,7 +1868,7 @@ func (h *Hub) RefreshAgentCapabilities(workerID, accountID, usage string) ([]str
 // is still in the future (or unknown), if any.
 func exhaustedWindow(a protocol.AgentAccount, now time.Time) (protocol.AgentRateLimit, bool) {
 	for _, u := range a.Usage {
-		if u.State == "exhausted" && (u.ResetsAt == nil || u.ResetsAt.After(now)) {
+		if u.State == protocol.RateLimitExhausted && (u.ResetsAt == nil || u.ResetsAt.After(now)) {
 			return u, true
 		}
 	}
