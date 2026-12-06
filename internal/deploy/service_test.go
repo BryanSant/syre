@@ -1,0 +1,674 @@
+package deploy_test
+
+import (
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/BryanSant/syre/internal/blob"
+	"github.com/BryanSant/syre/internal/deploy"
+	"github.com/BryanSant/syre/internal/deploy/deploysql"
+	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/events/eventsql"
+	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/pipeline"
+	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store/sqlite"
+)
+
+// The deploy domain against fakes of everything it reaches outside itself (the legacy
+// core's projects and machines, the pipeline domain's artifacts, the fleet, the secret
+// key), over its own SQLite store: no hub runs.
+
+type sentMsg struct {
+	machine, msgType string
+	payload          any
+}
+
+// fakeFleet is a fleet.Dispatcher that records what the domain sends and lets the test
+// deliver machine messages.
+type fakeFleet struct {
+	mu       sync.Mutex
+	queues   []fleet.Queue
+	handlers map[string]fleet.Handler
+	watchers map[string]fleet.Watcher
+	sent     []sentMsg
+}
+
+func (f *fakeFleet) AddQueue(q fleet.Queue) { f.queues = append(f.queues, q) }
+func (f *fakeFleet) Kick()                  {}
+func (f *fakeFleet) Send(machine, msgType string, payload any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent = append(f.sent, sentMsg{machine, msgType, payload})
+	return nil
+}
+func (f *fakeFleet) Reply(context.Context, fleet.Link, string, any) error { return nil }
+func (f *fakeFleet) ReplyFrame(context.Context, fleet.Link, []byte) error { return nil }
+func (f *fakeFleet) Handle(msgType string, h fleet.Handler)               { f.handlers[msgType] = h }
+func (f *fakeFleet) HandleFrame(byte, fleet.FrameHandler)                 {}
+func (f *fakeFleet) Watch(kind string, w fleet.Watcher)                   { f.watchers[kind] = w }
+func (f *fakeFleet) Machine(_ context.Context, id string) (fleet.Machine, bool) {
+	return fleet.Machine{ID: id, Name: "box-" + id}, true
+}
+
+func (f *fakeFleet) deliver(t *testing.T, machine, msgType string, payload any) {
+	t.Helper()
+	raw, err := protocol.NewEnvelope(msgType, "", payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := protocol.DecodeEnvelope(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.handlers[msgType](context.Background(), fleet.Link{Machine: machine, Seq: 1}, env)
+}
+
+// take returns and forgets what was sent of msgType.
+func (f *fakeFleet) take(msgType string) []sentMsg {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out, rest []sentMsg
+	for _, m := range f.sent {
+		if m.msgType == msgType {
+			out = append(out, m)
+		} else {
+			rest = append(rest, m)
+		}
+	}
+	f.sent = rest
+	return out
+}
+
+// placer places every ask on the machine it requires.
+type placer struct{ asks []fleet.Ask }
+
+func (p *placer) Place(_ context.Context, ask fleet.Ask, start func(fleet.Placement) bool) bool {
+	p.asks = append(p.asks, ask)
+	return start(fleet.Placement{Machine: fleet.Machine{ID: ask.Requires.Machine}})
+}
+
+type fakeProjects struct{ repos []deploy.Repo }
+
+func (p fakeProjects) Project(_ context.Context, id string) (deploy.Project, error) {
+	if id != "proj-1" {
+		return deploy.Project{}, fmt.Errorf("%w: project %s", deploy.ErrNotFound, id)
+	}
+	return deploy.Project{ID: id, Name: "Factory"}, nil
+}
+func (p fakeProjects) FindProject(ctx context.Context, ref string) (deploy.Project, error) {
+	if ref == "Factory" {
+		ref = "proj-1"
+	}
+	return p.Project(ctx, ref)
+}
+func (p fakeProjects) Repos(context.Context, string) ([]deploy.Repo, error) { return p.repos, nil }
+
+// machines: m-dev runs agents (dedicated), m-serve and m-serve2 are serving, m-ctl is
+// control-only (no deploy work).
+type fakeMachines struct{}
+
+func (fakeMachines) Machine(_ context.Context, ref string) (deploy.Machine, error) {
+	switch ref {
+	case "m-dev", "dev":
+		return deploy.Machine{ID: "m-dev", Name: "dev", Role: protocol.MachineRoleDedicated, AllowsDeploy: true}, nil
+	case "m-serve", "serve":
+		return deploy.Machine{ID: "m-serve", Name: "serve", Role: protocol.MachineRoleServing, AllowsDeploy: true}, nil
+	case "m-serve2", "serve2":
+		return deploy.Machine{ID: "m-serve2", Name: "serve2", Role: protocol.MachineRoleServing, AllowsDeploy: true}, nil
+	case "m-ctl", "ctl":
+		return deploy.Machine{ID: "m-ctl", Name: "ctl", Role: protocol.MachineRoleControlOnly}, nil
+	}
+	return deploy.Machine{}, fmt.Errorf("%w: machine %s", deploy.ErrNotFound, ref)
+}
+
+// fakeArtifacts knows the artifacts of (repo, sha, name).
+type fakeArtifacts map[string]pipeline.Artifact
+
+func (a fakeArtifacts) FindArtifact(_ context.Context, repoID, sha, name string) (pipeline.Artifact, error) {
+	if art, ok := a[repoID+"@"+sha+"/"+name]; ok {
+		return art, nil
+	}
+	return pipeline.Artifact{}, fmt.Errorf("%w: artifact %s", pipeline.ErrNotFound, name)
+}
+
+func (a fakeArtifacts) add(repoID, sha, name, content string) pipeline.Artifact {
+	art := pipeline.Artifact{RepoID: repoID, SHA: sha, Name: name, Digest: string(blob.DigestOf([]byte(content))), Size: int64(len(content))}
+	a[repoID+"@"+sha+"/"+name] = art
+	return art
+}
+
+// fakeSealer seals reversibly, bound to the set.
+type fakeSealer struct{}
+
+func (fakeSealer) Seal(id, pt string) (string, error) {
+	b := []byte(pt)
+	for i := range b {
+		b[i] ^= 0x5a
+	}
+	return fmt.Sprintf("sealed:%s:%x", id, b), nil
+}
+func (fakeSealer) Open(id, sealed string) (string, error) {
+	var hexed string
+	if _, err := fmt.Sscanf(sealed, "sealed:"+id+":%s", &hexed); err != nil {
+		return "", fmt.Errorf("not sealed for %s", id)
+	}
+	var b []byte
+	if _, err := fmt.Sscanf(hexed, "%x", &b); err != nil {
+		return "", err
+	}
+	for i := range b {
+		b[i] ^= 0x5a
+	}
+	return string(b), nil
+}
+
+type world struct {
+	svc   *deploy.Service
+	fleet *fakeFleet
+	bus   *events.Bus
+	db    *sqlite.SQLiteStore
+	arts  fakeArtifacts
+	// got are the events the bus delivered, by type.
+	mu  sync.Mutex
+	got map[string][]any
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	db, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ob := eventsql.New(db.DB())
+	bus := events.New(ob, nil)
+	ff := &fakeFleet{handlers: map[string]fleet.Handler{}, watchers: map[string]fleet.Watcher{}}
+	w := &world{fleet: ff, bus: bus, db: db, arts: fakeArtifacts{}, got: map[string][]any{}}
+	w.svc = deploy.New(deploy.Deps{Store: deploysql.New(db.DB(), ob), Fleet: ff, Events: bus,
+		Projects: fakeProjects{repos: []deploy.Repo{{ID: "repo-api", Name: "api"}, {ID: "repo-web", Name: "web"}}},
+		Machines: fakeMachines{}, Artifacts: w.arts, Secrets: fakeSealer{}})
+	events.On(bus, "deploy.release-passed-runs", w.svc.OnRunFinished)
+	events.On(bus, "deploy.deploy-new-release", w.svc.OnReleaseCreated)
+	events.On(bus, "deploy.promote-succeeded", w.svc.OnDeployFinished)
+	events.On(bus, "test.requested", func(_ context.Context, _ events.Meta, ev deploy.DeployRequested) error {
+		w.record(ev.EventType(), ev)
+		return nil
+	})
+	events.On(bus, "test.finished", func(_ context.Context, _ events.Meta, ev deploy.DeployFinished) error {
+		w.record(ev.EventType(), ev)
+		return nil
+	})
+	return w
+}
+
+func (w *world) record(typ string, ev any) {
+	w.mu.Lock()
+	w.got[typ] = append(w.got[typ], ev)
+	w.mu.Unlock()
+}
+
+func (w *world) flush(t *testing.T) {
+	t.Helper()
+	for range 4 { // a handler's event is delivered on the next flush
+		if err := w.bus.Flush(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (w *world) schedule() *placer {
+	p := &placer{}
+	w.svc.Schedule(context.Background(), p)
+	return p
+}
+
+const apiDeployFile = `
+[service.api]
+kind = "binary"
+artifact = "api-linux-amd64"
+run = "{bin} serve --port 8080"
+secrets = "api"
+
+[service.api.health]
+http = "http://127.0.0.1:8080/healthz"
+interval = "10s"
+timeout = "2s"
+start_grace = "5s"
+
+[[service.api.log]]
+match = "panic:"
+`
+
+const shaA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const shaB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+func runEnded(repoID, repo, sha, state, deployFile string, at time.Time) pipeline.RunFinished {
+	return pipeline.RunFinished{RunID: "run-" + sha[:4], RunSID: "pl" + sha[:5], ProjectID: "proj-1", RepoID: repoID, Repo: repo,
+		Ref: "main", SHA: sha, DefaultBranch: true, State: state, DeployFile: deployFile, FinishedAt: at}
+}
+
+// setUp makes staging (on dev) and production (on serve) with the api secret set in both.
+func setUp(t *testing.T, w *world) (staging, production deploy.Environment) {
+	t.Helper()
+	ctx := context.Background()
+	name, kind := "staging", deploy.KindStaging
+	staging, err := w.svc.CreateEnvironment(ctx, "Factory", deploy.EnvironmentInput{Name: &name, Kind: &kind})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, kind = "production", deploy.KindProduction
+	production, err = w.svc.CreateEnvironment(ctx, "Factory", deploy.EnvironmentInput{Name: &name, Kind: &kind})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if staging, err = w.svc.AddTarget(ctx, staging.SID, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if production, err = w.svc.AddTarget(ctx, production.SID, "serve"); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []deploy.Environment{staging, production} {
+		if _, err := w.svc.PutSecretSet(ctx, e.ID, "api", deploy.SecretSetInput{Values: map[string]string{"DB_PASSWORD": "hunter2-" + e.Name}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return staging, production
+}
+
+// Environments and their targets: production defaults to approval and takes only serving
+// machines, with a message that says why; every target must allow deploy work; a staging
+// environment takes a machine that runs agents.
+func TestEnvironmentsAndTargets(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	staging, production := setUp(t, w)
+	if staging.RequiresApproval || !production.RequiresApproval || staging.Position != 0 || production.Position != 1 {
+		t.Fatalf("defaults: staging %+v production %+v", staging, production)
+	}
+	_, err := w.svc.AddTarget(ctx, production.ID, "dev")
+	if err == nil || !strings.Contains(err.Error(), "dev is a dedicated machine, and a production environment accepts only serving machines") ||
+		!strings.Contains(err.Error(), "agent sessions") {
+		t.Fatalf("a dedicated machine as a production target: %v", err)
+	}
+	if _, err := w.svc.AddTarget(ctx, staging.ID, "ctl"); err == nil || !strings.Contains(err.Error(), "does not allow deploy work") {
+		t.Fatalf("a machine without deploy work: %v", err)
+	}
+	// Staging cannot become production while it targets an agent machine.
+	kind := deploy.KindProduction
+	if _, err := w.svc.UpdateEnvironment(ctx, staging.ID, deploy.EnvironmentInput{Kind: &kind}); err == nil || !strings.Contains(err.Error(), "accepts only serving machines") {
+		t.Fatalf("staging made production with a dedicated target: %v", err)
+	}
+	// A production environment that opts out of approval.
+	off := false
+	p, err := w.svc.UpdateEnvironment(ctx, production.ID, deploy.EnvironmentInput{RequiresApproval: &off})
+	if err != nil || p.RequiresApproval || p.Kind != deploy.KindProduction || !slices.Equal(p.Targets, []string{"m-serve"}) {
+		t.Fatalf("opt out: %+v %v", p, err)
+	}
+	name := "production"
+	if _, err := w.svc.CreateEnvironment(ctx, "Factory", deploy.EnvironmentInput{Name: &name, Kind: &kind}); err == nil {
+		t.Fatal("a second environment called production")
+	}
+	if _, err := w.svc.Environment(ctx, "Factory", "production"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Secret sets are write-only: the list shows names and keys, stored values are sealed,
+// and an edit sets and removes keys while keeping the others.
+func TestSecretSetsAreWriteOnly(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	_, production := setUp(t, w)
+	if _, err := w.svc.PutSecretSet(ctx, production.ID, "api", deploy.SecretSetInput{Values: map[string]string{"API_TOKEN": "tok-s3cr3t"}}); err != nil {
+		t.Fatal(err)
+	}
+	sets, err := w.svc.SecretSets(ctx, production.ID)
+	if err != nil || len(sets) != 1 || !slices.Equal(sets[0].Keys, []string{"API_TOKEN", "DB_PASSWORD"}) {
+		t.Fatalf("sets %+v %v", sets, err)
+	}
+	raw, _ := json.Marshal(w.svc.EnvironmentView(ctx, production))
+	if strings.Contains(string(raw), "hunter2") || strings.Contains(string(raw), "tok-s3cr3t") || !strings.Contains(string(raw), "API_TOKEN") {
+		t.Fatalf("environment view: %s", raw)
+	}
+	var sealed string
+	if err := w.db.DB().QueryRow(`SELECT sealed FROM secret_sets WHERE name = 'api' AND environment_id = ?`, production.ID).Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(sealed, "hunter2") || !strings.HasPrefix(sealed, "sealed:") {
+		t.Fatalf("stored %q", sealed)
+	}
+	if _, err := w.svc.PutSecretSet(ctx, production.ID, "api", deploy.SecretSetInput{Remove: []string{"API_TOKEN"}}); err != nil {
+		t.Fatal(err)
+	}
+	if sets, _ := w.svc.SecretSets(ctx, production.ID); !slices.Equal(sets[0].Keys, []string{"DB_PASSWORD"}) {
+		t.Fatalf("after remove %+v", sets)
+	}
+	for _, bad := range []map[string]string{{"not a key": "x"}, {"K": strings.Repeat("x", 70<<10)}} {
+		if _, err := w.svc.PutSecretSet(ctx, production.ID, "api", deploy.SecretSetInput{Values: bad}); err == nil {
+			t.Fatalf("accepted %v", slices.Collect(func(yield func(string) bool) {
+				for k := range bad {
+					yield(k)
+				}
+			}))
+		}
+	}
+}
+
+// A release is built when every repo with a deploy file has a latest default-branch run
+// that passed: pinned to the commit and the artifact's digest, once per content. A repo
+// whose head cannot be released records why.
+func TestReleasesFromPassingHeads(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	t0 := time.Now().UTC()
+	art := w.arts.add("repo-api", shaA, "api-linux-amd64", "binary A")
+
+	// The api's run failed: nothing to release.
+	if err := w.svc.OnRunFinished(ctx, events.Meta{}, runEnded("repo-api", "api", shaA, protocol.PipelineFailed, apiDeployFile, t0)); err != nil {
+		t.Fatal(err)
+	}
+	if rels, _ := w.svc.Releases(ctx, "proj-1", 0); len(rels) != 0 {
+		t.Fatalf("released after a failed run: %+v", rels)
+	}
+	// It passed later: a release. web has no deploy file: not in it.
+	if err := w.svc.OnRunFinished(ctx, events.Meta{}, runEnded("repo-web", "web", shaB, protocol.PipelinePassed, "", t0.Add(time.Second))); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.svc.OnRunFinished(ctx, events.Meta{}, runEnded("repo-api", "api", shaA, protocol.PipelinePassed, apiDeployFile, t0.Add(2*time.Second))); err != nil {
+		t.Fatal(err)
+	}
+	rels, _ := w.svc.Releases(ctx, "proj-1", 0)
+	if len(rels) != 1 {
+		t.Fatalf("releases %+v", rels)
+	}
+	rel := rels[0]
+	if len(rel.Repos) != 1 || rel.Repos[0].SHA != shaA || rel.Repos[0].RunSID != "pl"+shaA[:5] || len(rel.Services) != 1 {
+		t.Fatalf("release %+v", rel)
+	}
+	sv := rel.Services[0]
+	if sv.Name != "api" || sv.Artifact.Digest != art.Digest || sv.Artifact.Size != art.Size || sv.Run != "{bin} serve --port 8080" ||
+		sv.SecretSet != "api" || sv.Secrets != nil || sv.Health == nil || sv.Health.IntervalMS != 10000 || sv.Health.StartGraceMS != 5000 ||
+		!slices.Equal(sv.Logs, []string{"panic:"}) || sv.Repo != "api" || sv.SHA != shaA {
+		t.Fatalf("pinned service %+v", sv)
+	}
+	// The same run again, or an older run arriving late, builds nothing more.
+	_ = w.svc.OnRunFinished(ctx, events.Meta{}, runEnded("repo-api", "api", shaA, protocol.PipelinePassed, apiDeployFile, t0.Add(2*time.Second)))
+	_ = w.svc.OnRunFinished(ctx, events.Meta{}, runEnded("repo-api", "api", shaB, protocol.PipelinePassed, apiDeployFile, t0))
+	if rels, _ := w.svc.Releases(ctx, "proj-1", 0); len(rels) != 1 {
+		t.Fatalf("releases after repeats: %d", len(rels))
+	}
+	// A commit whose deploy file names an artifact no run built: the head says why.
+	if err := w.svc.OnRunFinished(ctx, events.Meta{}, runEnded("repo-api", "api", shaB, protocol.PipelinePassed, apiDeployFile, t0.Add(3*time.Second))); err != nil {
+		t.Fatal(err)
+	}
+	heads, _ := w.svc.Heads(ctx, "proj-1")
+	i := slices.IndexFunc(heads, func(h deploy.Head) bool { return h.RepoID == "repo-api" })
+	if i < 0 || heads[i].SHA != shaB || !strings.Contains(heads[i].Problem, "names artifact api-linux-amd64, which no passed run of api") {
+		t.Fatalf("heads %+v", heads)
+	}
+	// A deploy file that does not parse: the head says so.
+	_ = w.svc.OnRunFinished(ctx, events.Meta{}, runEnded("repo-api", "api", shaB, protocol.PipelinePassed, "[service.api]\nmachine = \"x\"\n", t0.Add(4*time.Second)))
+	heads, _ = w.svc.Heads(ctx, "proj-1")
+	if i := slices.IndexFunc(heads, func(h deploy.Head) bool { return h.RepoID == "repo-api" }); !strings.Contains(heads[i].Problem, "set in the hub") {
+		t.Fatalf("problem %q", heads[i].Problem)
+	}
+}
+
+// release builds a release of the api at sha with a binary of content.
+func release(t *testing.T, w *world, sha, content string, at time.Time) deploy.Release {
+	t.Helper()
+	w.arts.add("repo-api", sha, "api-linux-amd64", content)
+	if err := w.svc.OnRunFinished(context.Background(), events.Meta{}, runEnded("repo-api", "api", sha, protocol.PipelinePassed, apiDeployFile, at)); err != nil {
+		t.Fatal(err)
+	}
+	rels, _ := w.svc.Releases(context.Background(), "proj-1", 1)
+	if len(rels) == 0 || rels[0].Repos[0].SHA != sha {
+		t.Fatalf("no release at %s: %+v", sha, rels)
+	}
+	return rels[0]
+}
+
+// apply places queued targets and returns the deploy.apply each machine got.
+func (w *world) apply(t *testing.T) map[string]protocol.DeployApply {
+	t.Helper()
+	w.schedule()
+	out := map[string]protocol.DeployApply{}
+	for _, m := range w.fleet.take(protocol.MsgDeployApply) {
+		out[m.machine] = m.payload.(protocol.DeployApply)
+	}
+	return out
+}
+
+func (w *world) result(t *testing.T, machine string, r protocol.DeployResult) {
+	t.Helper()
+	w.fleet.deliver(t, machine, protocol.MsgDeployResult, r)
+}
+
+// The loop: a new release goes to staging by itself (with the secret values of staging's
+// set, decrypted for the apply), succeeds there, and goes on to production, which waits
+// for a person; once approved it applies there, with the release it replaces to return
+// to. A failed health gate rolls production back.
+func TestReleaseToStagingThenApprovedProduction(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	staging, production := setUp(t, w)
+	t0 := time.Now().UTC()
+	rel1 := release(t, w, shaA, "binary A", t0)
+	w.flush(t)
+
+	ds, _ := w.svc.Deploys(ctx, deploy.DeployFilter{EnvironmentID: staging.ID})
+	if len(ds) != 1 || ds[0].State != protocol.DeployQueued || ds[0].Trigger != deploy.TriggerRelease || ds[0].Requester != deploy.RequesterSyre {
+		t.Fatalf("staging deploys %+v", ds)
+	}
+	applies := w.apply(t)
+	a, ok := applies["m-dev"]
+	if !ok || a.ReleaseSID != rel1.SID || a.ReleaseDir != rel1.SID || a.Environment != "staging" || a.Project != "Factory" || a.Previous != nil ||
+		len(a.Services) != 1 || a.Services[0].Secrets["DB_PASSWORD"] != "hunter2-staging" || a.Services[0].Artifact.Digest != rel1.Services[0].Artifact.Digest {
+		t.Fatalf("deploy.apply %+v", a)
+	}
+	if got := fmt.Sprintf("%v %+v", a, a); strings.Contains(got, "hunter2") {
+		t.Fatalf("a printed deploy.apply shows a secret value: %s", got)
+	}
+	d, _ := w.svc.Deploy(ctx, a.DeployID)
+	if d.State != protocol.DeployApplying || d.Targets[0].State != protocol.DeployApplying {
+		t.Fatalf("applying %+v", d)
+	}
+	// Only the deploy's own blobs are served to that machine.
+	if !w.svc.AcceptsDownload(ctx, "m-dev", d.ID, blob.Digest(a.Services[0].Artifact.Digest)) ||
+		w.svc.AcceptsDownload(ctx, "m-serve", d.ID, blob.Digest(a.Services[0].Artifact.Digest)) ||
+		w.svc.AcceptsDownload(ctx, "m-dev", d.ID, blob.DigestOf([]byte("other"))) {
+		t.Fatal("download scope")
+	}
+	w.fleet.deliver(t, "m-dev", protocol.MsgDeployStatus, protocol.DeployStatus{DeployID: d.ID, State: protocol.DeployHealthCheck, Note: "waiting for api's health (hunter2-staging)"})
+	if d, _ = w.svc.Deploy(ctx, d.ID); d.State != protocol.DeployHealthCheck || strings.Contains(d.Targets[0].Note, "hunter2") {
+		t.Fatalf("health check %+v", d)
+	}
+	w.result(t, "m-dev", protocol.DeployResult{DeployID: d.ID, State: protocol.DeploySucceeded, Health: protocol.HealthPassed})
+	if d, _ = w.svc.Deploy(ctx, d.ID); d.State != protocol.DeploySucceeded {
+		t.Fatalf("staging deploy %+v", d)
+	}
+	w.flush(t)
+
+	// Production waits for a person.
+	prod, _ := w.svc.Deploys(ctx, deploy.DeployFilter{EnvironmentID: production.ID})
+	if len(prod) != 1 || prod[0].State != protocol.DeployAwaitingApproval || prod[0].Trigger != deploy.TriggerPromote {
+		t.Fatalf("production deploys %+v", prod)
+	}
+	if len(w.apply(t)) != 0 {
+		t.Fatal("a deploy awaiting approval was applied")
+	}
+	w.mu.Lock()
+	req := w.got[deploy.DeployRequested{}.EventType()]
+	w.mu.Unlock()
+	if len(req) != 2 || !req[1].(deploy.DeployRequested).AwaitsApproval() || req[1].(deploy.DeployRequested).DeploySID != prod[0].SID {
+		t.Fatalf("requested events %+v", req)
+	}
+	v := w.svc.View(ctx, prod[0])
+	if v.Environment != "production" || v.ReleaseSID != rel1.SID || v.FromReleaseSID != "" || len(v.Commits) != 1 || v.Commits[0].To != shaA ||
+		v.Commits[0].From != "" || len(v.Services) != 1 || v.Services[0].Change != deploy.ChangeAdded {
+		t.Fatalf("approval view %+v", v)
+	}
+	if _, err := w.svc.Approve(ctx, prod[0].SID, ""); err == nil {
+		t.Fatal("approved with no person")
+	}
+	if d, err := w.svc.Approve(ctx, prod[0].SID, "bryan"); err != nil || d.State != protocol.DeployQueued || d.Approver != "bryan" || len(d.Targets) != 1 {
+		t.Fatalf("approve %+v %v", d, err)
+	}
+	if _, err := w.svc.Approve(ctx, prod[0].SID, "bryan"); err == nil {
+		t.Fatal("approved twice")
+	}
+	a = w.apply(t)["m-serve"]
+	if a.Services[0].Secrets["DB_PASSWORD"] != "hunter2-production" {
+		t.Fatalf("production apply %+v", a)
+	}
+	w.result(t, "m-serve", protocol.DeployResult{DeployID: a.DeployID, State: protocol.DeploySucceeded, Health: protocol.HealthPassed})
+	if cur, _ := w.svc.CurrentRelease(ctx, production.ID); cur != rel1.ID {
+		t.Fatalf("production runs %q", cur)
+	}
+
+	// A second release: staging, then production, which fails its health gate.
+	rel2 := release(t, w, shaB, "binary B", t0.Add(time.Minute))
+	w.flush(t)
+	a = w.apply(t)["m-dev"]
+	if a.Previous == nil || a.Previous.ReleaseSID != rel1.SID {
+		t.Fatalf("staging apply of rel2 %+v", a)
+	}
+	w.result(t, "m-dev", protocol.DeployResult{DeployID: a.DeployID, State: protocol.DeploySucceeded})
+	w.flush(t)
+	prod, _ = w.svc.Deploys(ctx, deploy.DeployFilter{EnvironmentID: production.ID, States: []string{protocol.DeployAwaitingApproval}})
+	if len(prod) != 1 {
+		t.Fatalf("production awaiting %+v", prod)
+	}
+	v = w.svc.View(ctx, prod[0])
+	if v.FromReleaseSID != rel1.SID || v.Commits[0].From != shaA || v.Commits[0].To != shaB || v.Services[0].Change != deploy.ChangeChanged {
+		t.Fatalf("approval view of rel2 %+v", v)
+	}
+	if _, err := w.svc.Approve(ctx, prod[0].ID, "bryan"); err != nil {
+		t.Fatal(err)
+	}
+	a = w.apply(t)["m-serve"]
+	if a.ReleaseSID != rel2.SID || a.Previous == nil || a.Previous.ReleaseDir != rel1.SID {
+		t.Fatalf("production apply of rel2 %+v", a)
+	}
+	w.result(t, "m-serve", protocol.DeployResult{DeployID: a.DeployID, State: protocol.DeployRolledBack, Health: protocol.HealthFailed, RolledBack: true,
+		Error: "api failed its health check: GET /healthz: 500", LogTail: "panic: connecting with password hunter2-production\n"})
+	d, _ = w.svc.Deploy(ctx, a.DeployID)
+	if d.State != protocol.DeployRolledBack || !d.Targets[0].RolledBack || d.Targets[0].Health != protocol.HealthFailed ||
+		strings.Contains(d.Targets[0].LogTail, "hunter2") || !strings.Contains(d.Targets[0].LogTail, deploy.Redacted) {
+		t.Fatalf("rolled back %+v", d)
+	}
+	if cur, _ := w.svc.CurrentRelease(ctx, production.ID); cur != rel1.ID {
+		t.Fatalf("production runs %q after the rollback", cur)
+	}
+	w.flush(t)
+	w.mu.Lock()
+	fin := w.got[deploy.DeployFinished{}.EventType()]
+	w.mu.Unlock()
+	last := fin[len(fin)-1].(deploy.DeployFinished)
+	if last.State != protocol.DeployRolledBack || last.Environment != "production" || last.ReleaseSID != rel2.SID {
+		t.Fatalf("finished %+v", last)
+	}
+	// Live releases keep their blobs: production's current (rel1) and rel2.
+	ds2, err := w.svc.ReferencedDigests(ctx)
+	if err != nil || !slices.Contains(ds2, blob.Digest(rel1.Services[0].Artifact.Digest)) || !slices.Contains(ds2, blob.Digest(rel2.Services[0].Artifact.Digest)) {
+		t.Fatalf("referenced %v %v", ds2, err)
+	}
+}
+
+// When one target of a deploy fails, the targets that succeeded are asked to roll back,
+// and the deploy ends once they did.
+func TestOneFailedTargetRollsBackTheOthers(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	staging, production := setUp(t, w)
+	if _, err := w.svc.RemoveTarget(ctx, staging.ID, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	if _, err := w.svc.UpdateEnvironment(ctx, production.ID, deploy.EnvironmentInput{RequiresApproval: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.svc.DeleteEnvironment(ctx, staging.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.AddTarget(ctx, production.ID, "serve2"); err != nil {
+		t.Fatal(err)
+	}
+	release(t, w, shaA, "binary A", time.Now())
+	w.flush(t)
+	applies := w.apply(t)
+	if len(applies) != 2 {
+		t.Fatalf("applies %v", applies)
+	}
+	id := applies["m-serve"].DeployID
+	w.result(t, "m-serve", protocol.DeployResult{DeployID: id, State: protocol.DeploySucceeded, Health: protocol.HealthPassed})
+	w.result(t, "m-serve2", protocol.DeployResult{DeployID: id, State: protocol.DeployFailed, Error: "fetching api-linux-amd64 failed"})
+	rb := w.fleet.take(protocol.MsgDeployRollback)
+	if len(rb) != 1 || rb[0].machine != "m-serve" || rb[0].payload.(protocol.DeployRollback).DeployID != id {
+		t.Fatalf("rollbacks %+v", rb)
+	}
+	if d, _ := w.svc.Deploy(ctx, id); protocol.DeployFinal(d.State) {
+		t.Fatalf("ended before the rollback: %+v", d)
+	}
+	w.result(t, "m-serve", protocol.DeployResult{DeployID: id, State: protocol.DeployRolledBack, RolledBack: true})
+	d, _ := w.svc.Deploy(ctx, id)
+	if d.State != protocol.DeployFailed || !strings.Contains(d.Error, "box-m-serve2: fetching api-linux-amd64 failed") {
+		t.Fatalf("deploy %+v", d)
+	}
+}
+
+// A newer release supersedes a deploy still waiting for approval; promote and rollback
+// ask for deploys (they never approve); a machine that lost a deploy fails it.
+func TestSupersedePromoteRollbackAndLost(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	staging, production := setUp(t, w)
+	t0 := time.Now()
+	for i, sha := range []string{shaA, shaB} {
+		release(t, w, sha, "binary "+sha[:1], t0.Add(time.Duration(i)*time.Minute))
+		w.flush(t)
+		a := w.apply(t)["m-dev"]
+		w.result(t, "m-dev", protocol.DeployResult{DeployID: a.DeployID, State: protocol.DeploySucceeded})
+		w.flush(t)
+	}
+	waiting, _ := w.svc.Deploys(ctx, deploy.DeployFilter{EnvironmentID: production.ID})
+	if len(waiting) != 2 || waiting[0].State != protocol.DeployAwaitingApproval || waiting[1].State != protocol.DeployCanceled ||
+		!strings.Contains(waiting[1].Error, "superseded by release") {
+		t.Fatalf("production %+v", waiting)
+	}
+	if _, err := w.svc.Deny(ctx, waiting[0].SID, "bryan", "not today"); err != nil {
+		t.Fatal(err)
+	}
+	// Promote production from staging again: awaiting approval, requested by the Orchestrator.
+	d, err := w.svc.Promote(ctx, "Factory", "production", deploy.RequesterOrchestrator)
+	if err != nil || d.State != protocol.DeployAwaitingApproval || d.Requester != deploy.RequesterOrchestrator {
+		t.Fatalf("promote %+v %v", d, err)
+	}
+	if _, err := w.svc.Promote(ctx, "Factory", "staging", deploy.RequesterOrchestrator); err == nil {
+		t.Fatal("promoted into the first environment")
+	}
+	// Roll staging back: to the release before (no approval in staging).
+	rb, err := w.svc.Rollback(ctx, "", staging.SID, deploy.RequesterOrchestrator)
+	if err != nil || rb.Trigger != deploy.TriggerRollback || rb.State != protocol.DeployQueued {
+		t.Fatalf("rollback %+v %v", rb, err)
+	}
+	rels, _ := w.svc.Releases(ctx, "proj-1", 0)
+	if rb.ReleaseID != rels[1].ID {
+		t.Fatalf("rolled back to %s, want %s", rb.ReleaseID, rels[1].SID)
+	}
+	a := w.apply(t)["m-dev"]
+	// syred restarted without the deploy: once its spool replayed, the deploy is lost.
+	w.fleet.watchers[deploy.ActiveKind].Linked(ctx, fleet.Link{Machine: "m-dev", Seq: 2}, nil)
+	w.fleet.watchers[deploy.ActiveKind].Current(ctx, fleet.Link{Machine: "m-dev", Seq: 2})
+	if d, _ := w.svc.Deploy(ctx, a.DeployID); d.State != protocol.DeployFailed || !strings.Contains(d.Error, "lost the deploy") {
+		t.Fatalf("lost %+v", d)
+	}
+}

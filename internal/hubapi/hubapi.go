@@ -6,6 +6,7 @@
 package hubapi
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -38,6 +39,21 @@ type Module interface {
 	http.Handler
 	// Routes lists the patterns the handler serves.
 	Routes() []Route
+}
+
+type personKey struct{}
+
+// WithPersonName attaches the person a request was authenticated as (the hub does it for
+// Person routes; MCP credentials never reach them).
+func WithPersonName(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, personKey{}, name)
+}
+
+// PersonName is the person a request was authenticated as ("" for none: a machine
+// credential, or a context the hub did not authenticate).
+func PersonName(ctx context.Context) string {
+	name, _ := ctx.Value(personKey{}).(string)
+	return name
 }
 
 // WriteJSON writes v as the JSON response with status.

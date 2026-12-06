@@ -66,6 +66,7 @@ const (
 	kindCredentialProfile = "credential_profile"
 	kindAgentProfileMCP   = "agent_profile_mcp"
 	kindSetting           = "setting"
+	kindSecretSet         = "secret_set"
 )
 
 // Binding names the record a sealed value belongs to: the kind of record and its
@@ -86,6 +87,10 @@ func AgentProfileMCPSecrets(id string) Binding { return Binding{kindAgentProfile
 
 // Setting binds a value in the settings table to its key.
 func Setting(key string) Binding { return Binding{kindSetting, key} }
+
+// SecretSet binds an environment's secret set (its values, sealed as one) to the set's
+// id.
+func SecretSet(id string) Binding { return Binding{kindSecretSet, id} }
 
 // String names the record, for errors and logs. It holds no secret material.
 func (b Binding) String() string { return fmt.Sprintf("%s %q", b.kind, b.id) }

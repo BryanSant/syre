@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -285,7 +286,7 @@ var (
 		"properties": map[string]any{
 			"action": map[string]any{
 				"type": "string",
-				"enum": []any{"create", "update", "cancel", "requeue", "dispatch", "explain", "migrate", "create_project", "add_repo", "label", "unlabel", "group", "ungroup"},
+				"enum": []any{"create", "update", "cancel", "requeue", "dispatch", "explain", "migrate", "create_project", "add_repo", "label", "unlabel", "group", "ungroup", "promote", "rollback"},
 			},
 			"items": map[string]any{
 				"type": "array",
@@ -313,7 +314,7 @@ var (
 						"machine":        map[string]any{"type": "string"},
 						"repo":           map[string]any{"type": "string", "description": "dispatch/explain/add_repo only (issues use repos)"},
 						"prompt":         map[string]any{"type": "string"},
-						"mode":           map[string]any{"type": "string", "enum": []any{"oneshot", "interactive"}, "description": "dispatch: oneshot (default) runs the prompt to completion, as an agent chat where the machine runs the agent as one; interactive opens a steerable session of the agent that stays open until it exits"},
+						"mode":           map[string]any{"type": "string", "enum": []any{"oneshot", "interactive"}, "description": "dispatch: oneshot (default) runs the prompt to completion (as an agent chat where the machine can); interactive opens a steerable session that stays open until the agent exits"},
 						"remote_url":     map[string]any{"type": "string"},
 						"default_branch": map[string]any{"type": "string"},
 						"delivery_mode":  map[string]any{"type": "string"},
@@ -353,7 +354,7 @@ var (
 		"type": "object",
 		"properties": map[string]any{
 			"target":    map[string]any{"type": "string"},
-			"kind":      map[string]any{"type": "string", "enum": []any{"digest", "diff_stat", "diff", "stderr", "log", "transcript", "file", "result", "events", "audit", "profile", "placement", "attempts", "rules", "pipeline"}},
+			"kind":      map[string]any{"type": "string", "enum": []any{"digest", "diff_stat", "diff", "stderr", "log", "transcript", "file", "result", "events", "audit", "profile", "placement", "attempts", "rules", "pipeline", "deploy"}},
 			"repo":      map[string]any{"type": "string"},
 			"path":      map[string]any{"type": "string"},
 			"max_lines": map[string]any{"type": "integer"},
@@ -404,14 +405,14 @@ var (
 )
 
 const (
-	fleetStatusDesc     = "Fleet summary grouped by capability (default) with directives and holds; per-machine facts, headroom, policy (read-only) and current load (per session, agent vs other, user idle) when detail=machines or machine is set; load history of a session or machine with detail=history."
+	fleetStatusDesc     = "Fleet summary by capability (default) with directives and holds; detail=machines (or machine set): per-machine facts, headroom, policy (read-only), current load (per session, agent vs other, user idle); detail=history: a session's or machine's load history."
 	backlogDesc         = "Compact table of projects/repos, issues (sid, title, status, lease, blockers), and ad-hoc tasks."
-	manageWorkDesc      = "Batch create/update/cancel/requeue issues or tasks; dispatch tasks (kind, requirements); explain (dispatch dry run: where and why, nothing starts); migrate (id, machine, note: move a task and its work to that machine); create projects/repos; (un)label/(un)group machines (machine: a,b)."
+	manageWorkDesc      = "Batch create/update/cancel/requeue issues or tasks; dispatch tasks (kind, requirements); explain (dispatch dry run: where and why, nothing starts); migrate (id, machine, note: move a task and its work there); create projects/repos; (un)label/(un)group machines (machine: a,b); promote/rollback (project, id: environment) request a deploy, which only a person approves."
 	controlDesc         = "Pause, resume, stop, drain, undrain, suspend, veto, allow_wait (a stalled session may wait minutes more), or toggle autopilot at issue, session, machine, project, or fleet scope. Resume/undrain require user confirmation."
 	replyDesc           = "Steer a running task/session or answer a delegated question (only via answer_question rules)."
 	memoryDesc          = "Save or recall concise fleet/project/session memory entries."
 	requestOverrideDesc = "Break glass: ask the user for a time-boxed exception to a hold or machine policy rules (scope: hold, session, machine, policy). Returns at once; applies only once the user approves."
-	setPolicyDesc       = "Set a tightening policy directive (machine.pause, machine.throttle, machine.drain, machine.guardrails, provider.disable, autopilot.pause). Loosening (directive=end, raising caps, a less strict guardrail mode) requires request_override."
+	setPolicyDesc       = "Set a tightening policy directive (see directive). Loosening (directive=end, raising caps, a less strict guardrail mode) requires request_override."
 )
 
 // --- FleetService implementation of SurfaceBackend ---
@@ -989,6 +990,15 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			if req.DryRun && res.Placement != nil {
 				out.Results = append(out.Results, res.Placement)
 				continue
+			}
+			out.Results = append(out.Results, res)
+		}
+
+	case "promote", "rollback":
+		for _, item := range in.Items {
+			res, err := s.deployRequest(ctx, action, item)
+			if err != nil {
+				return out, err
 			}
 			out.Results = append(out.Results, res)
 		}
@@ -1658,6 +1668,19 @@ func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) 
 				return out, err
 			}
 			out.Results = append(out.Results, res)
+		case "promote", "rollback":
+			if strings.TrimSpace(item.ID) == "" {
+				return out, fmt.Errorf("%s needs id: the environment (and project when id is its name)", action)
+			}
+			q := ""
+			if p := firstNonEmpty(item.Project, item.ProjectID); p != "" {
+				q = "?project=" + url.QueryEscape(p)
+			}
+			var v deploy.DeployView
+			if err := c.doJSON(ctx, http.MethodPost, "/api/environments/"+url.PathEscape(strings.TrimSpace(item.ID))+"/"+action+q, map[string]any{}, &v); err != nil {
+				return out, err
+			}
+			out.Results = append(out.Results, deployResult(v))
 		case "dispatch", "explain":
 			req := DispatchRequest{
 				ProjectID:      item.Project,
@@ -1903,6 +1926,11 @@ func (c *RemoteFleetClient) Inspect(ctx context.Context, req InspectRequest) (In
 	case protocol.InspectKindPipeline:
 		if strings.TrimSpace(req.Target) == "" {
 			return InspectResult{}, errors.New("inspect kind=pipeline needs a target: a project, a repo or a run")
+		}
+		return c.remoteInspect(ctx, kind, req)
+	case protocol.InspectKindDeploy:
+		if strings.TrimSpace(req.Target) == "" {
+			return InspectResult{}, errors.New("inspect kind=deploy needs a target: a project, a deploy or a release")
 		}
 		return c.remoteInspect(ctx, kind, req)
 	case protocol.InspectKindResult:

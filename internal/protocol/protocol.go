@@ -899,6 +899,13 @@ type FleetUpdatePayload struct {
 	// PipelineRun carries a pipeline run with its steps (no output tails) when Kind is
 	// "pipeline_run".
 	PipelineRun any `json:"pipeline_run,omitzero"`
+	// Deploy carries a deploy with what it changes and its targets (deploy.DeployView)
+	// when Kind is "deploy"; Environment an environment with its targets and secret set
+	// names and keys, never values (deploy.EnvironmentView; {id, project_id, deleted} once
+	// deleted) when Kind is "environment"; Release a release when Kind is "release".
+	Deploy      any `json:"deploy,omitzero"`
+	Environment any `json:"environment,omitzero"`
+	Release     any `json:"release,omitzero"`
 	// Person carries a login's display name when Kind is "person" (SYR-98VFV).
 	Person any `json:"person,omitzero"`
 	// Stall carries a session's stall state (protocol.SessionStall) when Kind is "stall";

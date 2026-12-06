@@ -13,7 +13,8 @@
 //     t7qk3m task, cyvp2f chat, m… machine, p… project, r… repo, i… issue,
 //     h… hold, rq… user request, q… question, o… override request, v… veto, rv… review,
 //     dv… device credential, pc… pairing code, mc… machine credential,
-//     dr… policy directive, pp… policy proposal, pl… pipeline run. The hub checks each
+//     dr… policy directive, pp… policy proposal, pl… pipeline run, en… environment,
+//     rl… release, dp… deploy. The hub checks each
 //     candidate against the database, so a short suffix is safe; it grows by one character
 //     when collisions get frequent.
 package ids
@@ -57,10 +58,17 @@ const (
 	// PipelineRun is one run of a repo's pipeline at a commit (docs/design/factory.md).
 	// "l" is not in the alphabet, so no one-letter kind's id can start with "pl".
 	PipelineRun Kind = "pl"
+	// Environment is a named place a project runs (staging, production).
+	Environment Kind = "en"
+	// Release is a project's services pinned to commits and artifact digests. "l" is not
+	// in the alphabet, so no repo's id can start with "rl".
+	Release Kind = "rl"
+	// Deploy is one release applied to one environment.
+	Deploy Kind = "dp"
 )
 
 // Kinds lists every user-facing kind.
-var Kinds = []Kind{Task, Chat, Machine, Project, Repo, Issue, Hold, Request, Question, Override, Veto, Review, Device, PairingCode, MachineCredential, Directive, Policy, PipelineRun}
+var Kinds = []Kind{Task, Chat, Machine, Project, Repo, Issue, Hold, Request, Question, Override, Veto, Review, Device, PairingCode, MachineCredential, Directive, Policy, PipelineRun, Environment, Release, Deploy}
 
 // Alphabet is lower-case Crockford base32: digits and letters without i, l, o, u.
 // IDs are stored lower case because they appear in URLs (https://…/plan/i7qk3m).

@@ -1,0 +1,776 @@
+package deploy
+
+import (
+	"cmp"
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/BryanSant/syre/internal/deploy/spec"
+	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/pipeline"
+	"github.com/BryanSant/syre/internal/protocol"
+)
+
+// Project is a project as the domain needs it. Projects belong to the hub's legacy core;
+// Projects adapts them.
+type Project struct {
+	ID   string
+	Name string
+}
+
+// Repo is a repo bound to a project.
+type Repo struct {
+	ID   string
+	Name string
+}
+
+// Projects is what the domain needs of the legacy core's projects and repos. Errors wrap
+// ErrNotFound for what does not exist.
+type Projects interface {
+	Project(ctx context.Context, id string) (Project, error)
+	// FindProject finds a project by id, sid or name.
+	FindProject(ctx context.Context, ref string) (Project, error)
+	// Repos are the repos bound to a project.
+	Repos(ctx context.Context, projectID string) ([]Repo, error)
+}
+
+// Machine is a machine as targets need it: its role and whether its policy allows deploy
+// work (protocol.WorkDeploy).
+type Machine struct {
+	ID           string
+	Name         string
+	Role         string
+	AllowsDeploy bool
+}
+
+// Machines finds machines (the legacy core's fleet). Errors wrap ErrNotFound.
+type Machines interface {
+	// Machine finds a machine by id, sid or name.
+	Machine(ctx context.Context, ref string) (Machine, error)
+}
+
+// Artifacts finds the artifact a deploy file names: the pipeline domain's Service.
+// Errors wrap pipeline.ErrNotFound when there is none.
+type Artifacts interface {
+	FindArtifact(ctx context.Context, repoID, sha, name string) (pipeline.Artifact, error)
+}
+
+// Sealer seals a secret set's values at rest, bound to the set's id (the hub's secret
+// key, internal/secrets).
+type Sealer interface {
+	Seal(setID, plaintext string) (string, error)
+	Open(setID, sealed string) (string, error)
+}
+
+// Audit records what a person did (an approval) in the hub's audit log.
+type Audit interface {
+	Record(ctx context.Context, action, message string, meta map[string]any)
+}
+
+// Updates tells browsers about the domain's records (a fleet.update of kind "deploy").
+type Updates interface {
+	Broadcast(kind string, item any)
+}
+
+// Deps is what a Service is built from.
+type Deps struct {
+	Store     Store
+	Projects  Projects
+	Machines  Machines
+	Artifacts Artifacts
+	Fleet     fleet.Dispatcher
+	// Secrets seals secret sets (nil: the hub has no secret key; secret sets refuse).
+	Secrets Sealer
+	Audit   Audit
+	Updates Updates
+	// Events is kicked after a change put an event in the outbox.
+	Events *events.Bus
+	Logger *slog.Logger
+}
+
+// Service is the deploy domain's contract: the REST handler (deployhttp), the
+// controller's MCP actions, inspect and pulse, and other domains call these methods only.
+type Service struct {
+	store     Store
+	projects  Projects
+	machines  Machines
+	artifacts Artifacts
+	fleet     fleet.Dispatcher
+	secrets   Sealer
+	audit     Audit
+	updates   Updates
+	bus       *events.Bus
+	logger    *slog.Logger
+
+	// mu serializes changes to a deploy's state (two targets' results arriving at once).
+	mu sync.Mutex
+	// active are the deploys each machine applies (from its hello, or sent since).
+	amu    sync.Mutex
+	active map[string]map[string]bool
+}
+
+// New builds the Service and attaches it to d.Fleet: its queue is placed in every
+// scheduler pass, it handles deploy.status and deploy.result, and it watches machines
+// link (the deploys they still apply) and catch up (the deploys they lost, the rollbacks
+// they still owe).
+func New(d Deps) *Service {
+	s := &Service{store: d.Store, projects: d.Projects, machines: d.Machines, artifacts: d.Artifacts, fleet: d.Fleet,
+		secrets: d.Secrets, audit: d.Audit, updates: d.Updates, bus: d.Events, logger: cmp.Or(d.Logger, slog.Default()),
+		active: map[string]map[string]bool{}}
+	d.Fleet.AddQueue(s)
+	d.Fleet.Handle(protocol.MsgDeployStatus, s.onStatus)
+	d.Fleet.Handle(protocol.MsgDeployResult, s.onResult)
+	d.Fleet.Watch(ActiveKind, fleet.Watcher{Linked: s.linked, Current: s.current})
+	return s
+}
+
+// ActiveKind keys the deploys a machine lists as still applying in worker.hello.
+const ActiveKind = "deploy"
+
+// kick tells the bus an event is in the outbox.
+func (s *Service) kick() {
+	if s.bus != nil {
+		s.bus.Kick()
+	}
+}
+
+// --- projects ---------------------------------------------------------------------
+
+// FindProject resolves the project a request names (id, sid or name).
+func (s *Service) FindProject(ctx context.Context, ref string) (Project, error) {
+	return s.projects.FindProject(ctx, strings.TrimSpace(ref))
+}
+
+// --- environments -----------------------------------------------------------------
+
+// EnvironmentInput creates or changes an environment. Nil fields are left as they are
+// (on create: RequiresApproval follows the kind, Position goes last).
+type EnvironmentInput struct {
+	Name             *string `json:"name"`
+	Kind             *string `json:"kind"`
+	RequiresApproval *bool   `json:"requires_approval"`
+	Position         *int    `json:"position"`
+}
+
+// CreateEnvironment adds an environment to a project.
+func (s *Service) CreateEnvironment(ctx context.Context, projectRef string, in EnvironmentInput) (Environment, error) {
+	proj, err := s.FindProject(ctx, projectRef)
+	if err != nil {
+		return Environment{}, err
+	}
+	if in.Name == nil || in.Kind == nil {
+		return Environment{}, fmt.Errorf("%w: an environment has a name and a kind (%s or %s)", ErrInvalid, KindStaging, KindProduction)
+	}
+	e := Environment{ProjectID: proj.ID, Name: strings.TrimSpace(*in.Name), Kind: strings.TrimSpace(*in.Kind)}
+	e.RequiresApproval = e.Kind == KindProduction
+	if in.RequiresApproval != nil {
+		e.RequiresApproval = *in.RequiresApproval
+	}
+	envs, err := s.store.ListEnvironments(ctx, proj.ID)
+	if err != nil {
+		return Environment{}, err
+	}
+	e.Position = len(envs)
+	for _, o := range envs {
+		e.Position = max(e.Position, o.Position+1)
+	}
+	if in.Position != nil {
+		e.Position = *in.Position
+	}
+	if err := validEnvironment(e); err != nil {
+		return Environment{}, err
+	}
+	e, err = s.store.CreateEnvironment(ctx, e)
+	if err != nil {
+		return Environment{}, err
+	}
+	s.logger.Info("environment created", "env", e.SID, "project", proj.Name, "name", e.Name, "kind", e.Kind)
+	s.broadcastEnvironment(ctx, e)
+	return e, nil
+}
+
+func validEnvironment(e Environment) error {
+	var errs []error
+	if !spec.ValidName(e.Name) {
+		errs = append(errs, fmt.Errorf("%w: an environment's name is lower-case letters, digits, '-' and '_' (at most 63)", ErrInvalid))
+	}
+	if e.Kind != KindStaging && e.Kind != KindProduction {
+		errs = append(errs, fmt.Errorf("%w: kind %q is not %s or %s", ErrInvalid, e.Kind, KindStaging, KindProduction))
+	}
+	if e.Position < 0 || e.Position > 1000 {
+		errs = append(errs, fmt.Errorf("%w: position %d is outside 0..1000", ErrInvalid, e.Position))
+	}
+	return errors.Join(errs...)
+}
+
+// Environment returns an environment by id or sid, or by name within a project
+// (projectRef may be "").
+func (s *Service) Environment(ctx context.Context, projectRef, ref string) (Environment, error) {
+	projectID := ""
+	if strings.TrimSpace(projectRef) != "" {
+		p, err := s.FindProject(ctx, projectRef)
+		if err != nil {
+			return Environment{}, err
+		}
+		projectID = p.ID
+	}
+	id, err := s.store.ResolveEnvironment(ctx, projectID, strings.TrimSpace(ref))
+	if err != nil {
+		return Environment{}, err
+	}
+	return s.store.GetEnvironment(ctx, id)
+}
+
+// Environments returns a project's environments in promotion order (every project's for
+// projectID "").
+func (s *Service) Environments(ctx context.Context, projectID string) ([]Environment, error) {
+	return s.store.ListEnvironments(ctx, projectID)
+}
+
+// UpdateEnvironment changes an environment. Making it production is refused while one of
+// its targets is not a serving machine.
+func (s *Service) UpdateEnvironment(ctx context.Context, ref string, in EnvironmentInput) (Environment, error) {
+	e, err := s.Environment(ctx, "", ref)
+	if err != nil {
+		return e, err
+	}
+	if in.Name != nil {
+		e.Name = strings.TrimSpace(*in.Name)
+	}
+	if in.Kind != nil {
+		e.Kind = strings.TrimSpace(*in.Kind)
+	}
+	if in.RequiresApproval != nil {
+		e.RequiresApproval = *in.RequiresApproval
+	}
+	if in.Position != nil {
+		e.Position = *in.Position
+	}
+	if err := validEnvironment(e); err != nil {
+		return e, err
+	}
+	if e.Kind == KindProduction {
+		for _, id := range e.Targets {
+			m, err := s.machines.Machine(ctx, id)
+			if err != nil {
+				continue
+			}
+			if why := productionRefusal(m); why != "" {
+				return e, fmt.Errorf("%w: %s Remove it from %s first.", ErrInvalid, why, e.Name)
+			}
+		}
+	}
+	if err := s.store.UpdateEnvironment(ctx, e); err != nil {
+		return e, err
+	}
+	s.broadcastEnvironment(ctx, e)
+	return s.store.GetEnvironment(ctx, e.ID)
+}
+
+// DeleteEnvironment deletes an environment with its secret sets and deploys.
+func (s *Service) DeleteEnvironment(ctx context.Context, ref string) error {
+	e, err := s.Environment(ctx, "", ref)
+	if err != nil {
+		return err
+	}
+	live, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: e.ID, States: []string{protocol.DeployApplying, protocol.DeployHealthCheck}})
+	if err != nil {
+		return err
+	}
+	if len(live) > 0 {
+		return fmt.Errorf("%w: deploy %s is applying in %s; wait for it to end", ErrConflict, live[0].SID, e.Name)
+	}
+	if err := s.store.DeleteEnvironment(ctx, e.ID); err != nil {
+		return err
+	}
+	s.logger.Info("environment deleted", "env", e.SID, "name", e.Name)
+	if s.updates != nil {
+		s.updates.Broadcast("environment", map[string]any{"id": e.ID, "project_id": e.ProjectID, "deleted": true})
+	}
+	return nil
+}
+
+// productionRefusal says why m cannot be a production target ("" when it can): it must
+// have the serving role (a machine that runs agents or pipeline runs must not run
+// production) and allow deploy work.
+func productionRefusal(m Machine) string {
+	if m.Role != protocol.MachineRoleServing {
+		role := cmp.Or(m.Role, protocol.MachineRoleDedicated)
+		return fmt.Sprintf("%s is a %s machine, and a production environment accepts only serving machines: a machine that runs agent sessions or pipeline runs must not run production, so nothing an agent does there can reach it. Give %s the serving role (its policy in Fleet), or add it to a staging environment.", m.Name, role, m.Name)
+	}
+	return ""
+}
+
+// AddTarget adds a machine (id, sid or name) to an environment. A production environment
+// takes only serving machines; every target must allow deploy work.
+func (s *Service) AddTarget(ctx context.Context, envRef, machineRef string) (Environment, error) {
+	e, err := s.Environment(ctx, "", envRef)
+	if err != nil {
+		return e, err
+	}
+	m, err := s.machines.Machine(ctx, strings.TrimSpace(machineRef))
+	if err != nil {
+		return e, err
+	}
+	if e.Kind == KindProduction {
+		if why := productionRefusal(m); why != "" {
+			return e, fmt.Errorf("%w: %s", ErrInvalid, why)
+		}
+	}
+	if !m.AllowsDeploy {
+		return e, fmt.Errorf("%w: %s's policy does not allow deploy work; add deploy to its allowed work (its policy in Fleet) first", ErrInvalid, m.Name)
+	}
+	if err := s.store.AddTarget(ctx, e.ID, m.ID); err != nil {
+		return e, err
+	}
+	s.logger.Info("environment target added", "env", e.SID, "name", e.Name, "machine", m.Name)
+	e, err = s.store.GetEnvironment(ctx, e.ID)
+	if err == nil {
+		s.broadcastEnvironment(ctx, e)
+	}
+	return e, err
+}
+
+// RemoveTarget removes a machine from an environment.
+func (s *Service) RemoveTarget(ctx context.Context, envRef, machineRef string) (Environment, error) {
+	e, err := s.Environment(ctx, "", envRef)
+	if err != nil {
+		return e, err
+	}
+	id := strings.TrimSpace(machineRef)
+	if m, err := s.machines.Machine(ctx, id); err == nil {
+		id = m.ID
+	}
+	ok, err := s.store.RemoveTarget(ctx, e.ID, id)
+	if err != nil {
+		return e, err
+	}
+	if !ok {
+		return e, fmt.Errorf("%w: %s is not a target of %s", ErrNotFound, machineRef, e.Name)
+	}
+	e, err = s.store.GetEnvironment(ctx, e.ID)
+	if err == nil {
+		s.broadcastEnvironment(ctx, e)
+	}
+	return e, err
+}
+
+// --- secret sets ------------------------------------------------------------------
+
+// Bounds of a secret set.
+const (
+	maxSecretKeys     = 100
+	maxSecretValue    = 64 << 10
+	maxSecretSetBytes = 256 << 10
+)
+
+// secretKeyRe is a secret's key: an environment variable's name.
+var secretKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+
+// SecretSetInput changes a secret set: Values sets (adds or replaces) keys, Remove
+// deletes keys; keys neither names keep their values.
+type SecretSetInput struct {
+	Values map[string]string `json:"values"`
+	Remove []string          `json:"remove"`
+}
+
+// PutSecretSet creates or changes an environment's secret set. The values are sealed at
+// rest and never returned.
+func (s *Service) PutSecretSet(ctx context.Context, envRef, name string, in SecretSetInput) (SecretSet, error) {
+	if s.secrets == nil {
+		return SecretSet{}, fmt.Errorf("%w: this hub has no secret key, so it cannot keep secrets", ErrInvalid)
+	}
+	e, err := s.Environment(ctx, "", envRef)
+	if err != nil {
+		return SecretSet{}, err
+	}
+	name = strings.TrimSpace(name)
+	if !spec.ValidName(name) {
+		return SecretSet{}, fmt.Errorf("%w: a secret set's name is lower-case letters, digits, '-' and '_' (at most 63)", ErrInvalid)
+	}
+	set, err := s.store.GetSecretSet(ctx, e.ID, name)
+	values := map[string]string{}
+	switch {
+	case err == nil:
+		if values, err = s.openSet(set); err != nil {
+			return SecretSet{}, err
+		}
+	case errors.Is(err, ErrNotFound):
+		set = SecretSet{ID: ids.UUID(), EnvironmentID: e.ID, Name: name}
+	default:
+		return SecretSet{}, err
+	}
+	for k, v := range in.Values {
+		if !secretKeyRe.MatchString(k) {
+			return SecretSet{}, fmt.Errorf("%w: secret key %q is not an environment variable name (letters, digits, '_')", ErrInvalid, k)
+		}
+		if len(v) > maxSecretValue {
+			return SecretSet{}, fmt.Errorf("%w: the value of %s is longer than %d bytes", ErrInvalid, k, maxSecretValue)
+		}
+		values[k] = v
+	}
+	for _, k := range in.Remove {
+		delete(values, k)
+	}
+	if len(values) > maxSecretKeys {
+		return SecretSet{}, fmt.Errorf("%w: a secret set holds at most %d keys", ErrInvalid, maxSecretKeys)
+	}
+	raw, err := json.Marshal(values, json.Deterministic(true))
+	if err != nil {
+		return SecretSet{}, err
+	}
+	if len(raw) > maxSecretSetBytes {
+		return SecretSet{}, fmt.Errorf("%w: the secret set is larger than %d bytes", ErrInvalid, maxSecretSetBytes)
+	}
+	if set.Sealed, err = s.secrets.Seal(set.ID, string(raw)); err != nil {
+		return SecretSet{}, err
+	}
+	set.Keys = slices.Sorted(maps.Keys(values))
+	set.UpdatedAt = time.Now().UTC()
+	if err := s.store.PutSecretSet(ctx, set); err != nil {
+		return SecretSet{}, err
+	}
+	s.logger.Info("secret set saved", "env", e.SID, "set", name, "keys", len(set.Keys))
+	s.broadcastEnvironment(ctx, e)
+	set.Sealed = ""
+	return set, nil
+}
+
+// SecretSets lists an environment's secret sets: names and keys, never values.
+func (s *Service) SecretSets(ctx context.Context, envID string) ([]SecretSet, error) {
+	sets, err := s.store.ListSecretSets(ctx, envID)
+	for i := range sets {
+		sets[i].Sealed = ""
+	}
+	return sets, err
+}
+
+// DeleteSecretSet deletes an environment's secret set.
+func (s *Service) DeleteSecretSet(ctx context.Context, envRef, name string) error {
+	e, err := s.Environment(ctx, "", envRef)
+	if err != nil {
+		return err
+	}
+	ok, err := s.store.DeleteSecretSet(ctx, e.ID, strings.TrimSpace(name))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("%w: %s has no secret set %s", ErrNotFound, e.Name, name)
+	}
+	s.broadcastEnvironment(ctx, e)
+	return nil
+}
+
+// openSet decrypts a secret set's values.
+func (s *Service) openSet(set SecretSet) (map[string]string, error) {
+	if s.secrets == nil {
+		return nil, errors.New("this hub has no secret key")
+	}
+	pt, err := s.secrets.Open(set.ID, set.Sealed)
+	if err != nil {
+		return nil, fmt.Errorf("secret set %s: %w", set.Name, err)
+	}
+	values := map[string]string{}
+	if pt != "" {
+		if err := json.Unmarshal([]byte(pt), &values); err != nil {
+			return nil, fmt.Errorf("secret set %s does not hold key/value pairs", set.Name)
+		}
+	}
+	return values, nil
+}
+
+// --- releases ---------------------------------------------------------------------
+
+// Release returns a release by id or sid.
+func (s *Service) Release(ctx context.Context, ref string) (Release, error) {
+	id, err := s.store.ResolveRelease(ctx, strings.TrimSpace(ref))
+	if err != nil {
+		return Release{}, err
+	}
+	return s.store.GetRelease(ctx, id)
+}
+
+// Releases returns a project's releases, newest first.
+func (s *Service) Releases(ctx context.Context, projectID string, limit int) ([]Release, error) {
+	return s.store.ListReleases(ctx, projectID, limit)
+}
+
+// Heads returns a project's repo heads (what the next release is built from).
+func (s *Service) Heads(ctx context.Context, projectID string) ([]Head, error) {
+	return s.store.ListHeads(ctx, projectID)
+}
+
+// --- deploys ----------------------------------------------------------------------
+
+// Deploy returns a deploy, with its targets, by id or sid.
+func (s *Service) Deploy(ctx context.Context, ref string) (Deploy, error) {
+	id, err := s.store.ResolveDeploy(ctx, strings.TrimSpace(ref))
+	if err != nil {
+		return Deploy{}, err
+	}
+	return s.store.GetDeploy(ctx, id)
+}
+
+// Deploys returns deploys without their targets, newest first.
+func (s *Service) Deploys(ctx context.Context, f DeployFilter) ([]Deploy, error) {
+	return s.store.ListDeploys(ctx, f)
+}
+
+// CurrentRelease is the release an environment runs: the release of its latest deploy
+// that succeeded ("" none).
+func (s *Service) CurrentRelease(ctx context.Context, envID string) (string, error) {
+	ds, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: envID, States: []string{protocol.DeploySucceeded}, Limit: 1})
+	if err != nil || len(ds) == 0 {
+		return "", err
+	}
+	return ds[0].ReleaseID, nil
+}
+
+// previousRelease is the release an environment ran before its current one ("" none).
+func (s *Service) previousRelease(ctx context.Context, envID string) (string, error) {
+	ds, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: envID, States: []string{protocol.DeploySucceeded}, Limit: 50})
+	if err != nil || len(ds) == 0 {
+		return "", err
+	}
+	for _, d := range ds[1:] {
+		if d.ReleaseID != ds[0].ReleaseID {
+			return d.ReleaseID, nil
+		}
+	}
+	return "", nil
+}
+
+// Promote asks for a deploy of the release the environment before env (in promotion
+// order) runs into env (id, sid, or name within projectRef). It does not approve it.
+func (s *Service) Promote(ctx context.Context, projectRef, envRef, requester string) (Deploy, error) {
+	e, err := s.Environment(ctx, projectRef, envRef)
+	if err != nil {
+		return Deploy{}, err
+	}
+	envs, err := s.store.ListEnvironments(ctx, e.ProjectID)
+	if err != nil {
+		return Deploy{}, err
+	}
+	i := slices.IndexFunc(envs, func(o Environment) bool { return o.ID == e.ID })
+	if i <= 0 {
+		return Deploy{}, fmt.Errorf("%w: %s is the project's first environment; new releases reach it by themselves", ErrInvalid, e.Name)
+	}
+	from := envs[i-1]
+	relID, err := s.CurrentRelease(ctx, from.ID)
+	if err != nil {
+		return Deploy{}, err
+	}
+	if relID == "" {
+		return Deploy{}, fmt.Errorf("%w: %s runs no release yet", ErrInvalid, from.Name)
+	}
+	if cur, _ := s.CurrentRelease(ctx, e.ID); cur == relID {
+		return Deploy{}, fmt.Errorf("%w: %s already runs the release %s runs", ErrInvalid, e.Name, from.Name)
+	}
+	rel, err := s.store.GetRelease(ctx, relID)
+	if err != nil {
+		return Deploy{}, err
+	}
+	return s.request(ctx, rel, e, TriggerPromote, requester, "")
+}
+
+// Rollback asks for a deploy of the release env ran before its current one. It does not
+// approve it.
+func (s *Service) Rollback(ctx context.Context, projectRef, envRef, requester string) (Deploy, error) {
+	e, err := s.Environment(ctx, projectRef, envRef)
+	if err != nil {
+		return Deploy{}, err
+	}
+	prev, err := s.previousRelease(ctx, e.ID)
+	if err != nil {
+		return Deploy{}, err
+	}
+	if prev == "" {
+		return Deploy{}, fmt.Errorf("%w: %s has no earlier release to go back to", ErrInvalid, e.Name)
+	}
+	rel, err := s.store.GetRelease(ctx, prev)
+	if err != nil {
+		return Deploy{}, err
+	}
+	return s.request(ctx, rel, e, TriggerRollback, requester, "")
+}
+
+// request asks for a deploy of rel into e. Deploys of e still waiting (for approval or a
+// machine) are superseded. With key set, asking twice returns the first deploy.
+func (s *Service) request(ctx context.Context, rel Release, e Environment, trigger, requester, key string) (Deploy, error) {
+	if rel.ProjectID != e.ProjectID {
+		return Deploy{}, fmt.Errorf("%w: release %s is not of the environment's project", ErrInvalid, rel.SID)
+	}
+	if key != "" {
+		if prev, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: e.ID, ReleaseID: rel.ID}); err == nil {
+			for _, d := range prev {
+				if d.Key == key {
+					return d, nil
+				}
+			}
+		}
+	}
+	s.supersede(ctx, e, rel)
+	d := Deploy{ProjectID: e.ProjectID, ReleaseID: rel.ID, EnvironmentID: e.ID, State: protocol.DeployQueued,
+		Trigger: trigger, Key: key, Requester: cmp.Or(requester, RequesterSyre)}
+	var targets []string
+	if e.RequiresApproval {
+		d.State = protocol.DeployAwaitingApproval
+	} else {
+		targets = e.Targets
+	}
+	d, created, err := s.store.CreateDeploy(ctx, d, targets, func(d Deploy) []events.Event {
+		return []events.Event{DeployRequested{DeployID: d.ID, DeploySID: d.SID, ProjectID: d.ProjectID, EnvironmentID: e.ID,
+			Environment: e.Name, ReleaseID: rel.ID, ReleaseSID: rel.SID, State: d.State, Trigger: trigger, Requester: d.Requester}}
+	})
+	if err != nil {
+		return d, err
+	}
+	if !created {
+		return d, nil
+	}
+	s.kick()
+	s.logger.Info("deploy requested", "deploy", d.SID, "release", rel.SID, "env", e.Name, "state", d.State, "trigger", trigger, "requester", d.Requester)
+	if d.State == protocol.DeployQueued && len(targets) == 0 {
+		s.finish(ctx, d, protocol.DeployFailed, fmt.Sprintf("%s has no target machines; add one in Settings → Environments", e.Name))
+		return s.store.GetDeploy(ctx, d.ID)
+	}
+	s.broadcast(ctx, d.ID)
+	s.fleet.Kick()
+	return s.store.GetDeploy(ctx, d.ID)
+}
+
+// supersede cancels e's deploys still waiting for approval or a machine: rel replaces
+// them.
+func (s *Service) supersede(ctx context.Context, e Environment, rel Release) {
+	waiting, err := s.store.ListDeploys(ctx, DeployFilter{EnvironmentID: e.ID, States: []string{protocol.DeployAwaitingApproval, protocol.DeployQueued}})
+	if err != nil {
+		return
+	}
+	for _, d := range waiting {
+		full, err := s.store.GetDeploy(ctx, d.ID)
+		if err != nil || slices.ContainsFunc(full.Targets, func(t Target) bool { return t.State != protocol.DeployQueued }) {
+			continue // a target already started
+		}
+		s.finish(ctx, full, protocol.DeployCanceled, "superseded by release "+rel.SID)
+	}
+}
+
+// Approve approves a deploy awaiting approval (REST only, from a person's session): it is
+// queued for the environment's targets.
+func (s *Service) Approve(ctx context.Context, ref, person string) (Deploy, error) {
+	person = strings.TrimSpace(person)
+	if person == "" {
+		return Deploy{}, fmt.Errorf("%w: only a person approves a deploy", ErrInvalid)
+	}
+	d, err := s.Deploy(ctx, ref)
+	if err != nil {
+		return d, err
+	}
+	if d.State != protocol.DeployAwaitingApproval {
+		return d, fmt.Errorf("%w: deploy %s is %s, not awaiting approval", ErrConflict, d.SID, d.State)
+	}
+	e, err := s.store.GetEnvironment(ctx, d.EnvironmentID)
+	if err != nil {
+		return d, err
+	}
+	s.mu.Lock()
+	ok, err := s.store.ApproveDeploy(ctx, d.ID, person, time.Now().UTC(), e.Targets)
+	s.mu.Unlock()
+	if err != nil {
+		return d, err
+	}
+	if !ok {
+		return d, fmt.Errorf("%w: deploy %s was decided already", ErrConflict, d.SID)
+	}
+	rel, _ := s.store.GetRelease(ctx, d.ReleaseID)
+	s.logger.Info("deploy approved", "deploy", d.SID, "release", rel.SID, "env", e.Name, "by", person)
+	if s.audit != nil {
+		s.audit.Record(ctx, "deploy.approve", fmt.Sprintf("Approved deploy %s of release %s to %s", d.SID, rel.SID, e.Name),
+			map[string]any{"deploy_id": d.ID, "release_id": d.ReleaseID, "environment_id": e.ID})
+	}
+	if len(e.Targets) == 0 {
+		d, _ = s.store.GetDeploy(ctx, d.ID)
+		s.finish(ctx, d, protocol.DeployFailed, fmt.Sprintf("%s has no target machines; add one in Settings → Environments", e.Name))
+	} else {
+		s.broadcast(ctx, d.ID)
+		s.fleet.Kick()
+	}
+	return s.store.GetDeploy(ctx, d.ID)
+}
+
+// Deny turns down a deploy awaiting approval (REST only, from a person's session).
+func (s *Service) Deny(ctx context.Context, ref, person, note string) (Deploy, error) {
+	d, err := s.Deploy(ctx, ref)
+	if err != nil {
+		return d, err
+	}
+	if d.State != protocol.DeployAwaitingApproval {
+		return d, fmt.Errorf("%w: deploy %s is %s, not awaiting approval", ErrConflict, d.SID, d.State)
+	}
+	why := "denied by " + cmp.Or(strings.TrimSpace(person), "a person")
+	if note = strings.TrimSpace(note); note != "" {
+		why += ": " + note
+	}
+	s.finish(ctx, d, protocol.DeployCanceled, why)
+	if s.audit != nil {
+		s.audit.Record(ctx, "deploy.deny", fmt.Sprintf("Denied deploy %s", d.SID), map[string]any{"deploy_id": d.ID, "note": note})
+	}
+	return s.store.GetDeploy(ctx, d.ID)
+}
+
+// finish ends a deploy (once) with its DeployFinished event and tells browsers.
+func (s *Service) finish(ctx context.Context, d Deploy, state, msg string) {
+	e, _ := s.store.GetEnvironment(ctx, d.EnvironmentID)
+	rel, _ := s.store.GetRelease(ctx, d.ReleaseID)
+	now := time.Now().UTC()
+	ev := DeployFinished{DeployID: d.ID, DeploySID: d.SID, ProjectID: d.ProjectID, EnvironmentID: d.EnvironmentID,
+		Environment: e.Name, EnvironmentKind: e.Kind, ReleaseID: d.ReleaseID, ReleaseSID: rel.SID, Trigger: d.Trigger,
+		State: state, Error: msg, FinishedAt: now}
+	ended, err := s.store.FinishDeploy(ctx, d.ID, state, msg, now, ev)
+	if err != nil {
+		s.logger.Warn("finish deploy failed", "deploy", d.SID, "err", err)
+		return
+	}
+	if !ended {
+		return
+	}
+	s.kick()
+	s.logger.Info("deploy ended", "deploy", d.SID, "release", rel.SID, "env", e.Name, "state", state, "err", msg)
+	s.broadcast(ctx, d.ID)
+	s.fleet.Kick()
+}
+
+// broadcast tells browsers about a deploy.
+func (s *Service) broadcast(ctx context.Context, deployID string) {
+	if s.updates == nil {
+		return
+	}
+	d, err := s.store.GetDeploy(ctx, deployID)
+	if err != nil {
+		return
+	}
+	s.updates.Broadcast("deploy", s.View(ctx, d))
+}
+
+// broadcastEnvironment tells browsers about an environment.
+func (s *Service) broadcastEnvironment(ctx context.Context, e Environment) {
+	if s.updates == nil {
+		return
+	}
+	if cur, err := s.store.GetEnvironment(ctx, e.ID); err == nil {
+		e = cur
+	}
+	s.updates.Broadcast("environment", s.EnvironmentView(ctx, e))
+}

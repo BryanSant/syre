@@ -1,6 +1,10 @@
 package pipeline
 
 import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -41,5 +45,48 @@ func TestTailKeepsTheEndOnALine(t *testing.T) {
 	got := Tail([]byte(out), 4096)
 	if len(got) > 4096 || !strings.HasPrefix(got, "ünïcode line\n") || !strings.HasSuffix(got, "ünïcode line\n") || !utf8.ValidString(got) {
 		t.Fatalf("tail of %d bytes starts %q", len(got), got[:20])
+	}
+}
+
+// The deploy file a run reports is the one in the commit, not whatever the checkout has.
+func TestCommitDeployFileIsReadFromTheCommit(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main")
+	git("config", "user.email", "t@example.com")
+	git("config", "user.name", "T")
+	if err := os.WriteFile(filepath.Join(dir, "README"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-q", "-m", "no deploy file")
+	without := git("rev-parse", "HEAD")
+	const file = "[service.api]\nkind = \"binary\"\nartifact = \"api\"\nrun = \"{bin}\"\n"
+	if err := os.MkdirAll(filepath.Join(dir, ".syre"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".syre", "deploy.toml"), []byte(file), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "-A")
+	git("commit", "-q", "-m", "deploy file")
+	with := git("rev-parse", "HEAD")
+	// An uncommitted edit is not what the commit holds.
+	if err := os.WriteFile(filepath.Join(dir, ".syre", "deploy.toml"), []byte("edited"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if got := commitDeployFile(ctx, dir, with); strings.TrimSpace(got) != strings.TrimSpace(file) {
+		t.Fatalf("deploy file at %s: %q", with, got)
+	}
+	if got := commitDeployFile(ctx, dir, without); got != "" {
+		t.Fatalf("deploy file at %s: %q", without, got)
 	}
 }

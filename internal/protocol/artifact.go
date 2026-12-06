@@ -33,6 +33,9 @@ const (
 	// InspectKindPipeline returns a project's or repo's recent pipeline runs, or one run
 	// with its steps and the failing step's digest (docs/design/factory.md).
 	InspectKindPipeline = "pipeline"
+	// InspectKindDeploy returns a project's environments (the release each runs, its
+	// targets) and recent deploys, or one deploy or release (docs/design/factory.md).
+	InspectKindDeploy = "deploy"
 
 	// InspectDefaultMaxLines is the page size when the caller omits max_lines.
 	InspectDefaultMaxLines = 200

@@ -119,6 +119,9 @@ type fakeWorker struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	frames chan protocol.Envelope
+	// binary are the binary frames the hub sent (blob data of a download), dropped when
+	// nothing reads them.
+	binary chan []byte
 	done   chan struct{}
 
 	mu       sync.Mutex
@@ -227,7 +230,7 @@ func (th *testHub) dialPeer(t *testing.T, path string, paused bool) *fakeWorker 
 		t.Fatal(err)
 	}
 	conn.SetReadLimit(20 * 1024 * 1024)
-	fw := &fakeWorker{t: t, conn: conn, ctx: ctx, cancel: cancel, frames: make(chan protocol.Envelope, 1024), done: make(chan struct{})}
+	fw := &fakeWorker{t: t, conn: conn, ctx: ctx, cancel: cancel, frames: make(chan protocol.Envelope, 1024), binary: make(chan []byte, 256), done: make(chan struct{})}
 	if paused {
 		fw.startRead = make(chan struct{})
 	}
@@ -249,6 +252,10 @@ func (th *testHub) dialPeer(t *testing.T, path string, paused bool) *fakeWorker 
 				return
 			}
 			if mt != websocket.MessageText {
+				select {
+				case fw.binary <- data:
+				default:
+				}
 				continue
 			}
 			env, err := protocol.DecodeEnvelope(data)

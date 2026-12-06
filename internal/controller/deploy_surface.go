@@ -1,0 +1,275 @@
+package controller
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/BryanSant/syre/internal/deploy"
+	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/protocol"
+)
+
+// The Orchestrator's surface of the deploy domain (internal/deploy): manage_work
+// action=promote|rollback (which ask for a deploy and never approve one), inspect
+// kind=deploy, and the deploy_awaiting_approval and deploy_rolled_back pulse triggers.
+// All of it calls the domain's Service or reads its events.
+
+// onDeployRequested subscribes to deploy.DeployRequested: a deploy waiting for a
+// person's approval is a pulse trigger (the Orchestrator can tell the user; it cannot
+// approve). A redelivered event records the trigger again, which is harmless.
+func (h *Hub) onDeployRequested(ctx context.Context, _ events.Meta, ev deploy.DeployRequested) error {
+	if !ev.AwaitsApproval() {
+		return nil
+	}
+	h.recordDeployPulse(ctx, protocol.PulseTriggerDeployAwaitingApproval, ev.ProjectID,
+		fmt.Sprintf("%s → %s (%s)", ev.ReleaseSID, ev.Environment, ev.DeploySID))
+	return nil
+}
+
+// onDeployFinished subscribes to deploy.DeployFinished: a deploy that failed or was rolled
+// back is a pulse trigger.
+func (h *Hub) onDeployFinished(ctx context.Context, _ events.Meta, ev deploy.DeployFinished) error {
+	if ev.State != protocol.DeployRolledBack && ev.State != protocol.DeployFailed {
+		return nil
+	}
+	s := fmt.Sprintf("%s in %s (%s)", ev.ReleaseSID, ev.Environment, ev.DeploySID)
+	if ev.State == protocol.DeployFailed {
+		s += " failed to apply"
+	}
+	if ev.Error != "" {
+		s += ": " + oneLine(ev.Error, 120)
+	}
+	h.recordDeployPulse(ctx, protocol.PulseTriggerDeployRolledBack, ev.ProjectID, s)
+	return nil
+}
+
+func (h *Hub) recordDeployPulse(ctx context.Context, kind, projectID, summary string) {
+	meta := pulseTriggerMeta{Kind: kind, ProjectID: projectID, ProjectLevel: true, Summary: summary}
+	if p, err := h.store.GetProject(ctx, projectID); err == nil {
+		meta.ProjectName = p.Name
+	}
+	h.recordPulseTrigger(ctx, meta, "", "", "")
+}
+
+// deployRequest answers manage_work action=promote|rollback for one item: project names
+// the project, id the environment. It asks for a deploy; a person approves it where the
+// environment requires approval.
+func (s *FleetService) deployRequest(ctx context.Context, action string, item WorkItemInput) (any, error) {
+	deps := s.hub.mods.deploys
+	if deps == nil {
+		return nil, errors.New("this hub does not deploy")
+	}
+	env := strings.TrimSpace(item.ID)
+	if env == "" {
+		return nil, fmt.Errorf("%s needs id: the environment (and project when id is its name)", action)
+	}
+	project := cmp.Or(strings.TrimSpace(item.Project), strings.TrimSpace(item.ProjectID))
+	var (
+		d   deploy.Deploy
+		err error
+	)
+	if action == "promote" {
+		d, err = deps.Promote(ctx, project, env, deploy.RequesterOrchestrator)
+	} else {
+		d, err = deps.Rollback(ctx, project, env, deploy.RequesterOrchestrator)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return deployResult(deps.View(ctx, d)), nil
+}
+
+// deployResult is a deploy as manage_work answers it.
+func deployResult(v deploy.DeployView) map[string]any {
+	out := map[string]any{"deploy": v.SID, "release": v.ReleaseSID, "environment": v.Environment, "state": v.State}
+	if v.State == protocol.DeployAwaitingApproval {
+		out["note"] = "waits for a person's approval in Decisions; you cannot approve it"
+	}
+	if v.Error != "" {
+		out["error"] = v.Error
+	}
+	return out
+}
+
+// deployListLimit bounds the deploys inspect lists.
+const deployListLimit = 10
+
+// inspectDeploy answers inspect kind=deploy: one deploy (target a deploy's id or sid) or
+// release (a release's), else a project's environments, repo heads and recent deploys.
+func (s *FleetService) inspectDeploy(ctx context.Context, req InspectRequest) (InspectResult, error) {
+	deps := s.hub.mods.deploys
+	if deps == nil {
+		return InspectResult{}, &inspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub does not deploy"}
+	}
+	res := InspectResult{Target: req.Target, Kind: req.Kind}
+	target := strings.TrimSpace(req.Target)
+	if target == "" {
+		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "inspect kind=deploy needs a target: a project, a deploy or a release"}
+	}
+	if d, err := deps.Deploy(ctx, target); err == nil {
+		applyPage(&res, protocol.PageText(s.hub.deployText(ctx, deps.View(ctx, d)), req.MaxLines, req.Offset))
+		return res, nil
+	}
+	if rel, err := deps.Release(ctx, target); err == nil {
+		applyPage(&res, protocol.PageText(releaseText(rel), req.MaxLines, req.Offset))
+		return res, nil
+	}
+	proj, err := deps.FindProject(ctx, target)
+	if err != nil {
+		return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no deploy, release or project " + target}
+	}
+	applyPage(&res, protocol.PageText(s.hub.projectDeployText(ctx, deps, proj), req.MaxLines, req.Offset))
+	return res, nil
+}
+
+// deployText is one deploy for inspect: where, why, its state on each target, what it
+// changes, and the failing service's log tail (its end).
+func (h *Hub) deployText(ctx context.Context, v deploy.DeployView) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "deploy: %s %s → %s (%s, by %s)", v.SID, v.ReleaseSID, v.Environment, v.Trigger, v.Requester)
+	b.WriteString("\nstate: " + v.State)
+	if v.Approver != "" {
+		b.WriteString(", approved by " + v.Approver)
+	}
+	if v.FromReleaseSID != "" {
+		b.WriteString("; from " + v.FromReleaseSID)
+	}
+	var tail string
+	if len(v.Targets) > 0 {
+		parts := make([]string, 0, len(v.Targets))
+		for _, t := range v.Targets {
+			p := t.Machine + " " + t.State
+			if t.Health != "" {
+				p += " health " + t.Health
+			}
+			if t.Error != "" {
+				p += ": " + oneLine(t.Error, 120)
+			}
+			parts = append(parts, p)
+			if tail == "" && t.LogTail != "" {
+				tail = t.LogTail
+			}
+		}
+		b.WriteString("\ntargets: " + strings.Join(parts, "; "))
+	}
+	if len(v.Commits) > 0 {
+		parts := make([]string, 0, len(v.Commits))
+		for _, c := range v.Commits {
+			p := c.Repo + " "
+			if c.From != "" && c.From != c.To {
+				p += shortSHA(c.From) + ".."
+			}
+			p += shortSHA(c.To) + " (" + c.RunSID + " passed)"
+			if c.From == c.To {
+				p += " unchanged"
+			}
+			parts = append(parts, p)
+		}
+		b.WriteString("\ncommits: " + strings.Join(parts, "; "))
+	}
+	if len(v.Services) > 0 {
+		parts := make([]string, 0, len(v.Services))
+		for _, sv := range v.Services {
+			parts = append(parts, sv.Name+" "+sv.Change)
+		}
+		b.WriteString("\nservices: " + strings.Join(parts, ", "))
+	}
+	if v.Error != "" {
+		b.WriteString("\nerror: " + oneLine(v.Error, 200))
+	}
+	if tail != "" {
+		b.WriteString("\nlog tail:\n" + lastLines(tail, 6, 480))
+	}
+	return b.String()
+}
+
+// lastLines is the end of s: at most n lines and max bytes.
+func lastLines(s string, n, max int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	out := strings.Join(lines, "\n")
+	if len(out) > max {
+		out = out[len(out)-max:]
+	}
+	return out
+}
+
+// releaseText is one release for inspect.
+func releaseText(rel deploy.Release) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "release: %s %s", rel.SID, rel.CreatedAt.Local().Format("01-02 15:04"))
+	parts := make([]string, 0, len(rel.Repos))
+	for _, r := range rel.Repos {
+		parts = append(parts, r.Repo+"@"+shortSHA(r.SHA)+" ("+r.RunSID+")")
+	}
+	b.WriteString("\nrepos: " + strings.Join(parts, "; "))
+	parts = parts[:0]
+	for _, sv := range rel.Services {
+		dg := sv.Artifact.Digest
+		if len(dg) > len("sha256:")+12 {
+			dg = dg[:len("sha256:")+12]
+		}
+		parts = append(parts, sv.Name+" "+sv.Artifact.Name+" "+dg)
+	}
+	b.WriteString("\nservices: " + strings.Join(parts, "; "))
+	return b.String()
+}
+
+// projectDeployText is a project's deploy state for inspect: each environment with the
+// release it runs and its targets, the repo heads a release is built from (with why one
+// cannot be), and the recent deploys.
+func (h *Hub) projectDeployText(ctx context.Context, deps *deploy.Service, proj deploy.Project) string {
+	var b strings.Builder
+	envs, _ := deps.Environments(ctx, proj.ID)
+	if len(envs) == 0 {
+		b.WriteString("environments: none (Settings → Environments)")
+	}
+	for _, e := range envs {
+		v := deps.EnvironmentView(ctx, e)
+		approval := "auto"
+		if e.RequiresApproval {
+			approval = "approval"
+		}
+		names := make([]string, 0, len(v.Targets))
+		for _, t := range v.Targets {
+			names = append(names, t.Name)
+		}
+		fmt.Fprintf(&b, "env %s (%s, %s) on %s: runs %s", e.Name, e.Kind, approval, cmp.Or(strings.Join(names, ","), "no machines"),
+			cmp.Or(v.CurrentReleaseSID, "nothing"))
+		b.WriteString("\n")
+	}
+	if heads, err := deps.Heads(ctx, proj.ID); err == nil {
+		for _, hd := range heads {
+			if hd.DeployFile == "" && hd.Problem == "" {
+				continue
+			}
+			fmt.Fprintf(&b, "head %s@%s %s (%s)", hd.Repo, shortSHA(hd.SHA), hd.State, hd.RunSID)
+			if hd.Problem != "" {
+				b.WriteString(": " + oneLine(hd.Problem, 160))
+			}
+			b.WriteString("\n")
+		}
+	}
+	ds, _ := deps.Deploys(ctx, deploy.DeployFilter{ProjectID: proj.ID, Limit: deployListLimit})
+	if len(ds) > 0 {
+		envName := map[string]string{}
+		for _, e := range envs {
+			envName[e.ID] = e.Name
+		}
+		b.WriteString("deploys:")
+		for _, d := range ds {
+			rel := ""
+			if r, err := deps.Release(ctx, d.ReleaseID); err == nil {
+				rel = r.SID
+			}
+			fmt.Fprintf(&b, "\n%s %s → %s %s %s", d.SID, rel, envName[d.EnvironmentID], d.State, d.CreatedAt.Local().Format("01-02 15:04"))
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
+}

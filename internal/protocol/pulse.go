@@ -30,6 +30,12 @@ const (
 	// PulseTriggerPipelineFailed: a pipeline run on a repo's default branch failed
 	// (docs/design/factory.md). Summary names the repo, the failing step and the run.
 	PulseTriggerPipelineFailed = "pipeline_failed"
+	// PulseTriggerDeployAwaitingApproval: a deploy waits for a person's approval in
+	// Decisions (the Orchestrator cannot approve it; it can tell the user).
+	PulseTriggerDeployAwaitingApproval = "deploy_awaiting_approval"
+	// PulseTriggerDeployRolledBack: a deploy failed (its health gate, or applying it) and
+	// its targets run the previous release again.
+	PulseTriggerDeployRolledBack = "deploy_rolled_back"
 )
 
 // PulseTrigger describes one actionable change summarized on the Trigger line.
@@ -308,6 +314,10 @@ func formatPulseTrigger(tr PulseTrigger) string {
 		return s
 	case PulseTriggerPipelineFailed:
 		return "pipeline failed: " + strings.TrimSpace(tr.Summary)
+	case PulseTriggerDeployAwaitingApproval:
+		return "deploy awaiting approval: " + strings.TrimSpace(tr.Summary)
+	case PulseTriggerDeployRolledBack:
+		return "deploy rolled back: " + strings.TrimSpace(tr.Summary)
 	case PulseTriggerBoardIdle:
 		if p := strings.TrimSpace(tr.Project); p != "" {
 			return p + " board idle"
