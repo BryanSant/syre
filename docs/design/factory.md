@@ -13,8 +13,13 @@ resolves. The Ship view shows it, and every Review and deploy approval is timed
 production machines) and can be run by hand ([Try the loop](#try-the-loop)). Each part
 is a domain behind its own contract (F2.5, [modules.md](modules.md)).
 
-Deliberately not in M1: a hosted git server, an OCI registry and container services
-(F5, F6: repos need an external remote, services are single binaries); host
+**F5, the git host, has begun:** the hub hosts repos itself over smart HTTP, so a project
+needs no external remote: a push to a hosted repo starts its pipeline run, machines
+clone it from the hub with their own credential, and delivery is direct
+([githost.md](githost.md)). SSH, `syre backup` and mirroring are next.
+
+Deliberately not in M1: an OCI registry and container services (F6: services are
+single binaries); host
 provisioning, runbooks and scheduled maintenance (F7); third-party trackers, CI, alert
 sources and blob backends (F8); deploy targets other than Linux; charts in the Ship view;
 delivery without a person's Approve (decision 10, revisited with the decision timing);
@@ -39,8 +44,8 @@ The first slice runs that whole loop on a workstation plus one cheap Linux VPS w
 builtins only. Git hosting, an OCI registry, host provisioning and third-party adapters
 come after it.
 
-Factory code is built in per-domain packages (pipeline, blob, deploy, incident, and
-later git host, registry, ...), each with its own Service, store, schema file, REST
+Factory code is built in per-domain packages (pipeline, blob, deploy, incident, git
+host, and later registry, ...), each with its own Service, store, schema file, REST
 handler and syred side, joined by events and a few small interfaces in one composition
 root, so that Syre Cloud can later run a domain as a service of its own. How, and the
 checklist for a new domain: [modules.md](modules.md).
@@ -180,7 +185,10 @@ on syred. The controller keeps only `inspect kind=pipeline` and the pulse text.
 
 **What starts one.**
 
-- The delivery event (`events.MergeLanded`, to which the pipeline domain subscribes): a
+- For a repo the hub hosts, a push that moves its default branch (`githost.RefsUpdated`):
+  any push, a delivery's direct merge included, at the new head (trigger `push`; the
+  merge event itself starts no run for a hosted repo, [githost.md](githost.md)).
+- For any other repo, the delivery event (`events.MergeLanded`, to which the pipeline domain subscribes): a
   merge into the repo's **default branch** (the repo's
   `default_branch`, else the one delivery resolved). That is a direct merge
   (`deliverDirect`, at the merge commit it reports), a PR/MR Syre merged (`deliverPRMerge`,
@@ -970,7 +978,8 @@ role sets the work classes it runs when `allowed_work` lists none
 ## The loop, and who is asked
 
 ```
-merge on the default branch            (delivery event; a polled ref change later)
+merge on the default branch            (delivery event; a push to a hosted repo; a polled
+                                        ref change later)
   -> pipeline run                      (automatic work, placement gate)
   -> release                           (hub, when every bound repo's run passed)
   -> deploy to staging                 (automatic)
@@ -1067,7 +1076,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | F2 Blobs and artifacts (built) | `internal/blob` (disk store under `<home>/blobs/sha256/`); `PUT`/`GET /api/blobs/{digest}`; artifacts uploaded over the link after a passing run, recorded with its end; retention of artifacts, runs and blobs ([Blobs and artifacts](#blobs-and-artifacts)) | A release step's binary is in the blob store and downloadable by digest |
 | F3 Deploy (built: [Deploys](#deploys), [The applier](#the-applier)) | Environments, targets, secret sets, releases, deploys; `internal/deploy` and the syred applier (`internal/worker/deploy`: release directories, systemd user units, health gate, rollback); `deploy.*` messages; the production approval card | A merged change reaches staging by itself and production after one tap; a failed health gate rolls back |
 | F4 Checks and incidents (built: [Checks and incidents](#checks-and-incidents), [The Ship view](#the-ship-view), [Decision timing](#decision-timing)) | `check.state`; incidents by fingerprint; rollback in the watch window; bug issues; the loop guard; pulse triggers; a minimal Ship view; decision timing; retention of releases, deploys and incidents; `syred uninstall` stops deployed services | A broken release on a VPS is rolled back, files one bug, is fixed by Autopilot, and the incident resolves after Review and one approval |
-| F5 Git host | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; backup and mirror | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
+| F5 Git host (smart HTTP built: [githost.md](githost.md); SSH, backup, mirror next) | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; backup and mirror | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
 | F6 Registry and containers | `/v2/` over the blob store; `[[image]]` steps; `compose` services pinned by digest; blob GC | A container service is built, stored, deployed and monitored with no external forge or registry |
 | F7 Runbooks and maintenance | `.syre/host.toml` (check, apply, check; privileged steps under a per-environment grant); runbooks proven on a disposable guest; threshold checks on a schedule | A fresh VPS is taken from bare to serving by a reviewed runbook |
 | F8 Adapters | Trackers (GitHub Issues, Linear, Jira), Bitbucket, commit checks from external CI, ref polling, external registries, alert sources, S3 and GCS blob backends, `gitops` deployer | Each on demand |
