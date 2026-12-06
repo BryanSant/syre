@@ -13,6 +13,7 @@ const KIND_COLORS: Record<string, string> = {
   fleet_timeline: '#9ece6a',
   usage: '#7dcfff',
   machine_history: '#f7768e',
+  pipeline_runs: '#73daca',
   other: '#6b6f7a',
 };
 
@@ -26,6 +27,7 @@ export const KIND_HINTS: Record<string, string> = {
   fleet_timeline: 'The fleet timeline and the audit log.',
   usage: 'Token usage per call, and daily totals.',
   machine_history: 'Machine vitals samples and their roll-ups.',
+  pipeline_runs: 'Pipeline runs, their steps and output tails, and their artifact records (the artifacts themselves are in the blob store).',
   other: 'Everything else: tasks, chats, settings, machines, indexes and free pages.',
 };
 
@@ -34,18 +36,23 @@ const STEP_LABELS: Record<string, string> = {
   chats: 'Chats',
   fleet: 'Fleet timeline',
   usage: 'Usage',
+  pipeline: 'Pipeline runs and artifacts',
+  blobs: 'Unused blobs',
   vacuum: 'Reclaiming space',
 };
 
 interface PeriodField {
   key: keyof RetentionDays;
   label: string;
+  /** What the number counts (days unless said). */
+  unit?: string;
 }
 
 /**
  * Settings → Storage (SYR-CSCWP): the database file size, what each kind of history
- * uses, the retention policy in plain words and as editable periods, and Compact now
- * (a full pass in the background, with progress).
+ * uses, the blob store's size (pipeline artifacts), the retention policy in plain words
+ * and as editable periods, and Compact now (a full pass in the background, with
+ * progress).
  */
 @Component({
   selector: 'sy-storage-settings',
@@ -68,6 +75,12 @@ interface PeriodField {
             <span class="ml-1 text-[var(--sy-text-muted)]">database</span>
           </div>
           <span class="text-[var(--sy-text-secondary)]">file {{ fmt(d.stats.file_bytes) }} · WAL {{ fmt(d.stats.wal_bytes) }} · free inside {{ fmt(d.stats.free_bytes) }}</span>
+          @if (d.blobs?.available) {
+            <div data-testid="storage-blobs" [title]="d.blobs.dir ?? ''">
+              <span class="fs-14 font-semibold text-[var(--sy-text)]">{{ fmt(d.blobs.bytes) }}</span>
+              <span class="ml-1 text-[var(--sy-text-muted)]">blob store · {{ d.blobs.blobs }} {{ d.blobs.blobs === 1 ? 'blob' : 'blobs' }} (pipeline artifacts), each at most {{ fmt(d.blobs.max_blob_bytes) }}</span>
+            </div>
+          }
         </div>
 
         <div class="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--sy-surface-2)]" role="img" [attr.aria-label]="barLabel()">
@@ -110,7 +123,7 @@ interface PeriodField {
                   [value]="draft()[f.key]"
                   (input)="setDraft(f.key, $any($event.target).value)"
                 />
-                <span class="w-24 fs-10.5 text-[var(--sy-text-muted)]">days ({{ d.bounds[f.key].Min }}–{{ d.bounds[f.key].Max }})</span>
+                <span class="w-24 fs-10.5 text-[var(--sy-text-muted)]">{{ f.unit ?? 'days' }} ({{ d.bounds[f.key].Min }}–{{ d.bounds[f.key].Max }})</span>
               </label>
             }
             <div class="flex items-center gap-2 pt-1">
@@ -144,7 +157,17 @@ export class StorageSettingsComponent implements OnInit {
 
   readonly data = signal<StorageResponse | null>(null);
   readonly run = signal<CompactionRun | null>(null);
-  readonly draft = signal<RetentionDays>({ detail_days: 30, fleet_days: 90, fleet_summary_days: 365, usage_days: 30, usage_daily_days: 365, metrics_days: 2, metrics_hourly_days: 30 });
+  readonly draft = signal<RetentionDays>({
+    detail_days: 30,
+    fleet_days: 90,
+    fleet_summary_days: 365,
+    usage_days: 30,
+    usage_daily_days: 365,
+    metrics_days: 2,
+    metrics_hourly_days: 30,
+    artifact_runs: 10,
+    pipeline_days: 90,
+  });
   readonly error = signal('');
   readonly saving = signal(false);
   readonly savedNote = signal('');
@@ -158,6 +181,8 @@ export class StorageSettingsComponent implements OnInit {
     { key: 'usage_daily_days', label: 'Daily usage totals kept for' },
     { key: 'metrics_days', label: 'Load per minute kept for' },
     { key: 'metrics_hourly_days', label: 'Hourly load history kept for' },
+    { key: 'artifact_runs', label: 'Each repo keeps the artifacts of its last', unit: 'passed runs' },
+    { key: 'pipeline_days', label: 'Other pipeline runs kept for' },
   ];
 
   readonly running = computed(() => !!this.run()?.running);
@@ -190,7 +215,8 @@ export class StorageSettingsComponent implements OnInit {
     if (r.error) return `Last pass failed: ${r.error}`;
     const when = r.finished_at ? new Date(r.finished_at).toLocaleString() : '';
     const secs = ((r.duration_ms ?? 0) / 1000).toFixed(1);
-    return `Last pass (${r.trigger === 'manual' ? 'Compact now' : 'scheduled'}) ${when}: ${r.rows ?? 0} rows compacted, ${formatBytes(r.freed_bytes ?? 0)} returned to disk in ${secs}s.`;
+    const blobs = r.freed_blob_bytes ? `, ${formatBytes(r.freed_blob_bytes)} of unused blobs deleted` : '';
+    return `Last pass (${r.trigger === 'manual' ? 'Compact now' : 'scheduled'}) ${when}: ${r.rows ?? 0} rows compacted, ${formatBytes(r.freed_bytes ?? 0)} returned to disk${blobs} in ${secs}s.`;
   });
 
   constructor() {

@@ -10,7 +10,17 @@ import { StorageSettingsComponent } from './storage-settings.component';
 import { formatBytes } from '../shared/machines/machine-specs';
 
 function storage(over: Partial<StorageResponse> = {}): StorageResponse {
-  const days = { detail_days: 30, fleet_days: 90, fleet_summary_days: 365, usage_days: 30, usage_daily_days: 365, metrics_days: 2, metrics_hourly_days: 30 };
+  const days = {
+    detail_days: 30,
+    fleet_days: 90,
+    fleet_summary_days: 365,
+    usage_days: 30,
+    usage_daily_days: 365,
+    metrics_days: 2,
+    metrics_hourly_days: 30,
+    artifact_runs: 10,
+    pipeline_days: 90,
+  };
   const b = { Min: 7, Max: 365 };
   return {
     stats: {
@@ -28,9 +38,20 @@ function storage(over: Partial<StorageResponse> = {}): StorageResponse {
         { kind: 'other', label: 'Other', bytes: 9 * 1024 * 1024, rows: 0 },
       ],
     },
+    blobs: { available: true, dir: '/var/lib/syre/blobs', blobs: 3, bytes: 120 * 1024 * 1024, max_blob_bytes: 2048 * 1024 * 1024, measured_at: new Date().toISOString() },
     retention: days,
     defaults: days,
-    bounds: { detail_days: b, fleet_days: b, fleet_summary_days: { Min: 30, Max: 3650 }, usage_days: b, usage_daily_days: { Min: 30, Max: 3650 }, metrics_days: { Min: 1, Max: 14 }, metrics_hourly_days: { Min: 7, Max: 365 } },
+    bounds: {
+      detail_days: b,
+      fleet_days: b,
+      fleet_summary_days: { Min: 30, Max: 3650 },
+      usage_days: b,
+      usage_daily_days: { Min: 30, Max: 3650 },
+      metrics_days: { Min: 1, Max: 14 },
+      metrics_hourly_days: { Min: 7, Max: 365 },
+      artifact_runs: { Min: 1, Max: 1000 },
+      pipeline_days: { Min: 7, Max: 3650 },
+    },
     retention_text: ['Running work and work finished in the last 30 days keeps every detail.'],
     compaction: { running: false },
     ...over,
@@ -97,6 +118,10 @@ describe('StorageSettingsComponent', () => {
     expect(tip(conv)).toContain('Compaction keeps these');
     expect(tip(root.querySelector('[data-kind="session_detail"]'))).toContain('Tool calls');
     expect(root.querySelector('[data-testid="storage-retention-text"]')?.textContent).toContain('30 days');
+    const blobs = root.querySelector('[data-testid="storage-blobs"]')?.textContent ?? '';
+    expect(blobs).toContain('120 MB');
+    expect(blobs).toContain('3 blobs');
+    expect(blobs).toContain('at most 2.0 GB');
   });
 
   it('runs Compact now, polls progress and re-measures when done', async () => {
@@ -118,6 +143,18 @@ describe('StorageSettingsComponent', () => {
     cmp.setDraft('detail_days', '60');
     await cmp.saveRetention();
     expect(api['setRetention']).toHaveBeenCalledWith(expect.objectContaining({ detail_days: 60, fleet_days: 90 }));
+  });
+
+  it('edits how many passed runs keep their artifacts, counted in runs', async () => {
+    const { fixture, cmp, root } = await setup();
+    (root.querySelector('[data-testid="storage-retention-edit"]') as HTMLDetailsElement).open = true;
+    fixture.detectChanges();
+    const input = root.querySelector('[data-testid="retention-artifact_runs"]') as HTMLInputElement;
+    expect(input.closest('label')?.textContent).toContain('passed runs (1–1000)');
+    cmp.setDraft('artifact_runs', '25');
+    cmp.setDraft('pipeline_days', '30');
+    await cmp.saveRetention();
+    expect(api['setRetention']).toHaveBeenCalledWith(expect.objectContaining({ artifact_runs: 25, pipeline_days: 30 }));
   });
 });
 

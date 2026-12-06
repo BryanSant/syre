@@ -1,20 +1,24 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
+  PipelineArtifact,
   PipelineRun,
   PipelineRunState,
   PipelineStep,
   PipelineStepState,
+  artifactDownloadUrl,
   formatPipelineDuration,
   pipelineAt,
   pipelineFailingStep,
   pipelineRunDuration,
   pipelineRunLive,
+  shortDigest,
 } from '../../core/models/pipeline.models';
 import { Project, Repo } from '../../core/models/syre.models';
 import { PipelineStore } from '../../core/state/pipeline.store';
 import { IconComponent } from '../../shared/icon.component';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
+import { formatBytes } from '../../shared/machines/machine-specs';
 
 const STATE_TONE: Record<PipelineRunState | PipelineStepState, string> = {
   queued: 'var(--sy-text-muted)',
@@ -30,8 +34,9 @@ const STATE_TONE: Record<PipelineRunState | PipelineStepState, string> = {
 /**
  * A project's (or one repo's) pipeline runs at a commit (docs/design/factory.md): the runs
  * newest first, and the selected run's steps with their states, durations and output
- * tails, live as the hub pushes them. With a repo, a person can run its pipeline at a ref
- * or commit, and cancel a run that has not ended.
+ * tails, live as the hub pushes them, and a passed run's artifacts with download links.
+ * With a repo, a person can run its pipeline at a ref or commit, and cancel a run that has
+ * not ended.
  */
 @Component({
   selector: 'sy-pipeline-runs-dialog',
@@ -153,6 +158,29 @@ const STATE_TONE: Record<PipelineRunState | PipelineStepState, string> = {
                   <li class="fs-11.5 text-[var(--sy-text-muted)]">{{ live(run) ? 'Waiting for the machine to read the pipeline…' : 'No steps ran.' }}</li>
                 }
               </ol>
+              @if (run.artifacts?.length) {
+                <div class="mt-2" data-testid="pipeline-run-artifacts">
+                  <div class="mb-1 fs-11 text-[var(--sy-text-muted)]">Artifacts</div>
+                  <ul class="m-0 p-0 list-none flex flex-col gap-1" aria-label="Artifacts">
+                    @for (a of run.artifacts; track a.name) {
+                      <li class="flex items-center gap-2 px-2 fs-12 min-w-0" [attr.data-artifact]="a.name">
+                        <a
+                          class="font-medium text-[var(--sy-blue)] hover:underline truncate"
+                          [href]="downloadUrl(a)"
+                          [attr.download]="a.name"
+                          [attr.data-testid]="'pipeline-artifact-' + a.name"
+                          [title]="'Download ' + a.path"
+                          >{{ a.name }}</a
+                        >
+                        <span class="fs-11 text-[var(--sy-text-muted)] shrink-0">{{ size(a.size) }}</span>
+                        <span class="font-mono-ide fs-10.5 text-[var(--sy-text-muted)] truncate" [title]="a.digest">{{ short(a.digest) }}</span>
+                        <span class="flex-1"></span>
+                        <span class="fs-11 text-[var(--sy-text-muted)] shrink-0">{{ a.step }}</span>
+                      </li>
+                    }
+                  </ul>
+                </div>
+              }
               @if (run.digest_text) {
                 <details class="mt-2 fs-11.5" open>
                   <summary class="cursor-pointer text-[var(--sy-text-secondary)]">Digest (what the Orchestrator reads)</summary>
@@ -208,6 +236,12 @@ export class PipelineRunsDialogComponent implements OnInit {
   readonly at$ = pipelineAt;
   readonly live = pipelineRunLive;
   readonly failingStep = pipelineFailingStep;
+  readonly short = shortDigest;
+  readonly size = formatBytes;
+
+  downloadUrl(a: PipelineArtifact): string {
+    return artifactDownloadUrl(a);
+  }
 
   tone(state: PipelineRunState | PipelineStepState): string {
     return STATE_TONE[state] ?? 'var(--sy-text-muted)';

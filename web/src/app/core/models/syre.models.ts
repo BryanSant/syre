@@ -1543,6 +1543,10 @@ export interface RetentionDays {
   // Per-session and agent/other load history: per minute, then hourly.
   metrics_days: number;
   metrics_hourly_days: number;
+  // Each repo keeps the artifacts of its last artifact_runs passed pipeline runs; other
+  // ended runs are kept pipeline_days.
+  artifact_runs: number;
+  pipeline_days: number;
 }
 
 export interface RetentionBound {
@@ -1565,6 +1569,8 @@ export interface CompactionRun {
   batches?: number;
   rows?: number;
   freed_bytes?: number;
+  /** What deleting unused blobs freed (outside the database). */
+  freed_blob_bytes?: number;
   longest_batch_ms?: number;
   started_at?: string;
   finished_at?: string;
@@ -1573,8 +1579,19 @@ export interface CompactionRun {
   error?: string;
 }
 
+/** The hub's blob store (pipeline artifacts): internal/controller/hub_blob.go BlobStoreStats. */
+export interface BlobStoreStats {
+  available: boolean;
+  dir?: string;
+  blobs: number;
+  bytes: number;
+  max_blob_bytes: number;
+  measured_at: string;
+}
+
 export interface StorageResponse {
   stats: StorageStats;
+  blobs: BlobStoreStats;
   retention: RetentionDays;
   defaults: RetentionDays;
   bounds: Record<keyof RetentionDays, RetentionBound>;

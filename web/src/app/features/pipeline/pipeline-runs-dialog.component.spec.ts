@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PipelineRun, formatPipelineDuration, pipelineAt } from '../../core/models/pipeline.models';
+import { PipelineRun, artifactDownloadUrl, formatPipelineDuration, pipelineAt } from '../../core/models/pipeline.models';
 import { Project, Repo } from '../../core/models/syre.models';
 import { ApiClientService } from '../../core/services/api-client.service';
 import { PipelineStore } from '../../core/state/pipeline.store';
@@ -112,6 +112,28 @@ describe('PipelineRunsDialogComponent', () => {
     fixture.detectChanges();
     expect(api['cancelPipelineRun']).toHaveBeenCalledWith('run-2');
     expect(el.querySelector('[data-testid="pipeline-run-state"]')?.textContent?.trim()).toBe('canceled');
+  });
+
+  it("lists a passed run's artifacts with a download link to their blob", async () => {
+    const digest = 'sha256:' + 'ab'.repeat(32);
+    const passed: PipelineRun = {
+      ...failed,
+      state: 'passed',
+      digest_text: '',
+      steps: failed.steps!.map((s) => ({ ...s, state: 'passed' as const })),
+      artifacts: [{ id: 'a1', run_id: 'run-1', step: 'build', name: 'api-linux-amd64', path: 'dist/api-linux-amd64', digest, size: 12582912 }],
+    };
+    api['listPipelineRuns'].mockResolvedValue([passed]);
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const link = el.querySelector('[data-testid="pipeline-artifact-api-linux-amd64"]') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe(`/api/blobs/${digest}?name=api-linux-amd64&ngsw-bypass=`);
+    expect(link.getAttribute('download')).toBe('api-linux-amd64');
+    const row = el.querySelector('li[data-artifact="api-linux-amd64"]')?.textContent ?? '';
+    expect(row).toContain('12.0 MB');
+    expect(row).toContain('sha256:abababababab');
+    expect(row).toContain('build');
+    expect(artifactDownloadUrl({ digest, name: 'a b.tar.gz' })).toBe(`/api/blobs/${digest}?name=a+b.tar.gz&ngsw-bypass=`);
   });
 
   it('formats run positions and durations', () => {

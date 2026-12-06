@@ -21,6 +21,23 @@ export interface PipelineStep {
   finished_at?: string;
 }
 
+/**
+ * A file a passed run's step declared, stored as a blob in the hub's blob store
+ * (docs/design/factory.md, "Blobs and artifacts"; internal/store/artifact.go).
+ */
+export interface PipelineArtifact {
+  id: string;
+  run_id: string;
+  step: string;
+  /** The file's name: what a deploy file names. */
+  name: string;
+  /** Its path in the repo. */
+  path: string;
+  /** "sha256:<hex>": GET /api/blobs/{digest} serves it. */
+  digest: string;
+  size: number;
+}
+
 export interface PipelineRun {
   id: string;
   sid: string;
@@ -44,6 +61,8 @@ export interface PipelineRun {
   finished_at?: string;
   updated_at: string;
   steps?: PipelineStep[];
+  /** A passed run's artifacts, by name. */
+  artifacts?: PipelineArtifact[];
 }
 
 export interface PipelineStepTail {
@@ -87,4 +106,16 @@ export function pipelineRunDuration(r: PipelineRun, now = Date.now()): number {
   if (!r.started_at) return 0;
   const end = r.finished_at ? Date.parse(r.finished_at) : now;
   return Math.max(0, end - Date.parse(r.started_at));
+}
+
+/** Where an artifact downloads from: its blob, saved under the artifact's name. */
+export function artifactDownloadUrl(a: Pick<PipelineArtifact, 'digest' | 'name'>): string {
+  // Original bytes stream straight from the hub, past the service worker.
+  const query = new URLSearchParams({ name: a.name, 'ngsw-bypass': '' });
+  return `/api/blobs/${a.digest}?${query}`;
+}
+
+/** "sha256:1a2b3c4d5e6f": a digest short enough to show. */
+export function shortDigest(digest: string): string {
+  return digest.slice(0, 'sha256:'.length + 12);
 }
