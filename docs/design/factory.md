@@ -80,6 +80,20 @@ polled for what fires, and an alert mapped to a project's service is an incident
 failing check: same fingerprint, rollback, issue and resolution
 ([alerts.md](alerts.md)).
 
+**F8 part c, blob backends, gitops and OpenTofu, is built, and with it M4:** the blob
+store can live in an S3-compatible bucket (Amazon S3, MinIO, R2, B2) or a Cloud Storage
+bucket, with the disk store's guarantee that a blob is visible only once its bytes
+matched its digest, and the same collector ([blobs.md](blobs.md)); an environment can
+deploy by **gitops**, where the hub commits a release's image digests into a manifests
+repo for Argo CD or Flux (kustomize and yaml edit rules, Argo CD's health as the gate,
+rollback by commit) behind the deploy domain's apply seam, whose other implementation is
+syred ([gitops.md](gitops.md)); and a runbook step can be an **OpenTofu** module, planned
+on the target before a person approves it and applied from that plan
+([runbooks.md](runbooks.md#opentofu-steps)). **M4, meet users where they are (F8), is
+built:** trackers, forges and external CI, ref polling, external registries, alert
+sources, bucket blob stores and gitops environments, none of them asked for by a project
+that does not use them.
+
 **M3, Day 2 (F7), is built** with one caveat: taking a fresh VPS from bare to serving by
 a reviewed runbook is proven on fresh Ubuntu 24.04 and Debian 12 guests (every step
 applied, then satisfied on a second pass), not yet on a real VPS with public DNS and a
@@ -101,9 +115,9 @@ hub's shadow repo ([review.md](review.md)). The review drawer is to be built in 
 app.
 
 Deliberately not yet: static services (the parser refuses them); the runbook and
-maintenance screens in the web app (left for the Solid app); the rest of F8 (blob
-backends, the `gitops` deployer); the external registries' and alert sources' screens
-(left for the Solid app); deploy targets other than Linux; charts in the Ship view;
+maintenance screens in the web app (left for the Solid app); the external registries',
+alert sources', blob store's, gitops environments' and tofu plans' screens (left for the
+Solid app); a cluster client (Kubernetes stays a handoff: [gitops.md](gitops.md)); deploy targets other than Linux; charts in the Ship view;
 delivery without a person's Approve (decision 10, revisited with the decision timing);
 agents and production on one machine (decision 12); the incident card kind in Decisions
 (a capped incident is filed from the Ship view); per-service users and resource limits on
@@ -137,7 +151,8 @@ checklist for a new domain: [modules.md](modules.md).
 - **Hub-native core plus adapters.** The hub's SQLite is the source of truth. There are no
   symmetric driver interfaces for trackers, CI, registries and alerting; a third party is a
   sync adapter or a thin client. An interface is added only where two real implementations
-  exist (the blob store, with disk and S3).
+  exist (the blob store, with disk and a bucket; the deploy domain's apply seam, with
+  syred and gitops).
 - **syred applies, agents author.** Only deterministic syred code touches a production
   host. Agents write and test pipeline files, deploy files and runbooks in a worktree, and
   never get a shell on a production machine.
@@ -419,7 +434,8 @@ by digest, whichever machine built them.
 **The blob store** (`internal/blob`, the blob domain: the store, the link uploads, the
 REST handler `blobhttp`, the sweep; syred's side is `internal/worker/blob`). Content-addressed bytes: a blob is named by its
 SHA-256 digest, `sha256:<64 lower-case hex>`. `blob.Store` is an interface (put, get,
-stat, delete, walk) because an S3-compatible backend is planned (F8); the OCI registry
+stat, delete, walk) with two implementations: the disk, and a bucket
+([blobs.md](blobs.md): S3-compatible or Cloud Storage, `[blobs] backend`); the OCI registry
 (F6) serves its layers and manifests from the same store, so the store knows nothing
 about artifacts. The disk store keeps a blob at `<dir>/sha256/<first two hex>/<hex>`;
 `<dir>` is `[blobs] dir` in `hub.toml` (`$SYRE_BLOBS_DIR`), by default `<home>/blobs`
@@ -584,7 +600,7 @@ survives the collector** even once its tag and its run are gone.
 ```toml
 # .syre/deploy.toml
 [service.api]
-kind = "binary"                      # binary | compose (static: not yet)
+kind = "binary"                      # binary | compose | image (static: not yet)
 artifact = "api-linux-amd64"
 run = "{bin} serve --port 8080"
 secrets = "api"                      # name of a hub-held secret set, never values
@@ -616,7 +632,9 @@ parser is `internal/deploy/spec`: unknown keys are refused, every problem is rep
 key that would name a machine, an environment or approval says those live in the hub, a
 binary service needs `artifact` and a `run` with `{bin}` (and no `compose`/`images`), a
 compose service needs `compose` and at least one `images` entry (and no `artifact`/`run`),
-and `static` is not deployable yet.
+and `static` is not deployable yet. A `kind = "image"` service names one image (a pipeline
+image, or an external one pinned by digest) and nothing a machine runs: only a gitops
+environment deploys it, by writing its digest into manifests ([gitops.md](gitops.md)).
 
 ## Deploys
 
@@ -625,6 +643,13 @@ first (staging), then, once it succeeded there, to the next, where production wa
 person's approval. The hub decides what to deploy where; the target machine's syred
 applies it, gates it on its health checks and rolls back by itself when the gate fails
 (decision 3: syred applies, agents author).
+
+**Two deployers.** An environment's deploys are applied by its target machines' syred
+(below and [the applier](#the-applier)), or, for a `gitops` environment, by a commit the
+hub makes to a manifests repo that Argo CD or Flux applies ([gitops.md](gitops.md)). Both
+sit behind one seam, `deploy.Applier` (the targets a deploy is queued with, the releases
+it refuses, how a queued deploy starts); approval, promotion, superseding and rollback
+are the same for both.
 
 **One domain.** Environments, their targets and secret sets, releases and deploys are one
 domain, `internal/deploy` (its store `deploysql` with its own schema file, its REST
@@ -1440,7 +1465,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | F5 Git host (built: [githost.md](githost.md)) | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; `syre backup` / `syre restore`; a mirror of a repo on a machine, synced over its link | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
 | F6 Registry and containers (built: [registry.md](registry.md), [Images](#images), [Compose services](#compose-services)) | `/v2/` over the blob store, conformance in CI; Syre's OCI client; blob GC by mark and sweep; `[[image]]` builds pushed over the link into the hub's registry; `compose` services pinned by digest, pulled over the link | A container service is built, stored, deployed and monitored with no external forge or registry |
 | F7 Runbooks and maintenance (built: [runbooks.md](runbooks.md), [maintenance.md](maintenance.md)) | `.syre/host.toml` (check, apply, check; privileged steps under a per-environment grant); runbooks proven on a disposable guest; threshold checks on a schedule, run by hub timers, filing one issue per check and target | A fresh VPS is taken from bare to serving by a reviewed runbook |
-| F8 Adapters (parts a and b built: [trackers.md](trackers.md), [forges.md](forges.md), [External CI](#external-ci-and-the-release-gate), [githost.md](githost.md#pushes-made-outside-syre), [registry.md](registry.md#external-registries), [alerts.md](alerts.md)) | Trackers (GitHub Issues, Linear, Jira), Bitbucket, commit checks from external CI and the release gate on them, ref polling; external registries (GHCR, Docker Hub, ECR, GAR: pushes and pinned pulls); alert sources (Alertmanager, Datadog, Grafana) into incidents; later: S3 and GCS blob backends, `gitops` deployer | Each on demand |
+| F8 Adapters (built: [trackers.md](trackers.md), [forges.md](forges.md), [External CI](#external-ci-and-the-release-gate), [githost.md](githost.md#pushes-made-outside-syre), [registry.md](registry.md#external-registries), [alerts.md](alerts.md), [blobs.md](blobs.md), [gitops.md](gitops.md), [runbooks.md](runbooks.md#opentofu-steps)) | Trackers (GitHub Issues, Linear, Jira), Bitbucket, commit checks from external CI and the release gate on them, ref polling; external registries (GHCR, Docker Hub, ECR, GAR: pushes and pinned pulls); alert sources (Alertmanager, Datadog, Grafana) into incidents; S3-compatible and Cloud Storage blob stores; `gitops` environments (Argo CD, Flux); OpenTofu runbook steps | Each on demand |
 
 ## Risks
 

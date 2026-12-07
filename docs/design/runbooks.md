@@ -1,8 +1,9 @@
 # Runbooks: host preparation that syred applies (design)
 
-Status: built (F7 part a). Scheduled maintenance checks, part b, are
-[maintenance.md](maintenance.md); its drift check runs a runbook's checks again. Linked
-from [factory.md](factory.md) and [modules.md](modules.md).
+Status: built (F7 part a; OpenTofu steps in F8 part c, [below](#opentofu-steps)).
+Scheduled maintenance checks, part b, are [maintenance.md](maintenance.md); its drift
+check runs a runbook's checks again. Linked from [factory.md](factory.md) and
+[modules.md](modules.md).
 
 A **runbook** is a repo's `.syre/host.toml`: ordered, idempotent steps that take a host
 from what it is to what the project needs (a reverse proxy, a database, a firewall, what
@@ -46,9 +47,65 @@ Scripts see `SYRE_RUNBOOK_STEP` (the step), `SYRE_RUNBOOK_DIR` (where the script
 host, the guest's user in a proof; a privileged step uses it to set something up for that
 user, such as lingering). They run with `/bin/sh` in the scripts' directory.
 
+A step may instead be an OpenTofu module (`kind = "tofu"`, [OpenTofu steps](#opentofu-steps)).
+
 An example that takes a fresh Debian or Ubuntu VPS from bare to serving (Caddy with
 automatic TLS in front of a deployed service, PostgreSQL, ufw, lingering for syred's
 user) is in [`docs/examples/runbook-vps`](../examples/runbook-vps/.syre/host.toml).
+
+## OpenTofu steps
+
+A step of `kind = "tofu"` (the default kind is `"script"`) applies an OpenTofu module
+from the repo, for what a host needs outside itself: a DNS record, a cloud firewall, a
+bucket, a managed database.
+
+```toml
+[[step]]
+name = "dns"
+kind = "tofu"
+dir = "infra/dns"                                   # the module's directory in the repo
+vars = { zone = "acme.dev", ttl = "300" }           # -var name=value (plain values)
+backend = { bucket = "acme-tfstate", key = "dns" }  # -backend-config key=value at init
+secrets = "dns"                                     # the environment's secret set
+timeout = "20m"                                     # each of init, plan and apply
+```
+
+- Its **check** is `tofu init` then `tofu plan -detailed-exitcode -out=<plan file>`: exit 0
+  (no changes) is **satisfied**; 2 (changes) goes on to apply; anything else fails the
+  step. Its **apply** is `tofu apply -auto-approve <plan file>`: exactly the plan the check
+  made, never a fresh one; then the check again, which must find no changes.
+- It runs **where the runbook is applied**, on each target's syred, as syred's user:
+  `privileged`, `check` and `apply` are refused for it. The `tofu` binary comes from the
+  target's `PATH` (a script step earlier in the runbook can install it).
+- **Secrets** come from the environment's secret set (`secrets`, Settings → Environments):
+  its values go to the target in that `runbook.apply` only (never in a revision, a proof,
+  a grant or a report) and are tofu's environment, so a key `TF_VAR_token` sets
+  `var.token` and a key `CLOUDFLARE_API_TOKEN` reaches the provider. Every tail and plan
+  is redacted of them (and of anything that looks like a credential). `vars` and
+  `backend` are in the repo, so they hold no secret.
+- The module is **every file under `dir` at the commit** (subdirectories included: local
+  modules there work; a module that reaches outside `dir` does not), read with the
+  runbook and pinned in the revision's digest like scripts: a change to a `.tf` file is a
+  new digest, so a new approval, and the approval card diffs the module's files like
+  scripts. A directory with no `.tf` file is a problem of the revision. A runbook holds at
+  most 8 module directories, and 128 scripts and module files of 64 KiB, 2 MiB in all.
+- **Never proven on a guest**: a proof skips a tofu step (applying it twice from a guest
+  would change real infrastructure twice). Its review is its plan, below. Maintenance's
+  drift check skips it too.
+
+**A person approves the plan.** An application waits for a person under the same rules as
+any (privileged, the environment's approval, unproven; a grant of the digest needs no
+one). When it waits and has tofu steps, it first **plans** (state `planning`): each
+target gets `runbook.apply` with `plan` set and runs every step's check and nothing else.
+A script step whose check fails is reported `planned` (applying would run its script); a
+tofu step with changes is `planned` with its **plan** (`tofu plan`'s output, redacted, its
+last 32 KiB), and syred keeps its plan file under `<state>/runbooks/plans/<application>/`
+(0700). Once every target planned, the application awaits approval, and the card carries
+each target's plan (`plans`). After the approval the apply applies the **saved plan**, so
+what applies is what the person read; tofu refuses a plan made stale by a change to the
+infrastructure since (the step fails saying to apply again, which plans anew). Plans
+nobody applied are removed after a week. An application that needs no one plans and
+applies in one pass.
 
 ## Revisions: a reviewed commit, read at the commit
 
@@ -133,6 +190,7 @@ approved by the Orchestrator.
 | State | Meaning |
 |---|---|
 | `proving` | waiting for the proofs of its targets' OS images |
+| `planning` | it has tofu steps and waits for a person: its targets plan first ([OpenTofu steps](#opentofu-steps)) |
 | `awaiting_approval` | a card in Decisions waits for a person |
 | `queued` | its targets wait to be placed (offline, busy, held) |
 | `applying` | a target got `runbook.apply` |
@@ -161,7 +219,8 @@ commit, the environment and its targets, the reasons, every proof with both pass
 warning when unproven, and the files: on a **first apply** in the environment every file
 whole; otherwise each file against the revision last applied there with success:
 **added** (whole), **changed** (a unified diff), **removed**, or unchanged. Scripts a
-privileged step runs are marked.
+privileged step runs are marked. A runbook with tofu steps also shows each target's plan
+pass (`plans`: every step's outcome, each tofu plan).
 
 **Approving is a person's only.** Every runbook route is a `hubapi.Person` route, so MCP
 credentials never reach approve or deny (they get 403; `TestRunbookApprovalRefusesMCPCredentials`),
@@ -199,7 +258,7 @@ class `deploy`; Linux only, like deploy targets), then:
 
 Every step is reported as it moves (`runbook.step`) and the result lists them all
 (`runbook.result`), each with its outcome (`pending`, `running`, `satisfied`, `applied`,
-`failed`, `skipped`), a note saying why it was skipped or failed, the script's exit, its
+`failed`, `skipped`, and `planned` in a plan pass), a tofu step's plan, a note saying why it was skipped or failed, the script's exit, its
 duration and the end of its output (4 KiB, redacted with `internal/worker/redact`). A proof
 (`runbook.prove`) runs the same loop through a guest (`runbook.Guest`) and answers
 `runbook.proof`.
@@ -208,7 +267,7 @@ duration and the end of its output (4 KiB, redacted with `internal/worker/redact
 
 | Message | Direction | Payload |
 |---|---|---|
-| `runbook.apply` | hub → syred | application id/sid, project, repo, commit, digest, steps (name, check, apply, privileged, timeout, requires), scripts (path, digest, content) |
+| `runbook.apply` | hub → syred | application id/sid, project, repo, commit, digest, steps (name, kind, check, apply, privileged, timeout, requires; a tofu step's dir, vars, backend, secret set and its values), scripts and module files (path, digest, content), `plan` for a plan pass |
 | `runbook.step` | syred → hub, spooled (task event) | application id, one step's report |
 | `runbook.result` | syred → hub, spooled (final status) | application id, outcome `succeeded` or `failed`, error, every step |
 | `runbook.prove` | hub → syred | proof id/sid, image, arch, digest, steps, scripts |
@@ -253,8 +312,12 @@ REST routes and `fleet.update` above are what they read.
 
 ## Deliberately not done
 
-- Runbook variables and secrets: a runbook carries no secret (secret sets are the hub's,
-  sent at deploy time); per-host values (a domain name) live in the repo's scripts.
+- Runbook variables and secrets for script steps: a script carries no secret (secret sets
+  are the hub's, sent at deploy time, and to tofu steps); per-host values (a domain name)
+  live in the repo's scripts.
+- A tofu step's plan as drift (maintenance skips tofu steps); a shared provider plugin
+  cache between applications; tofu workspaces (one module, one state, as the backend
+  says).
 - Rollback of a runbook; runbooks are idempotent and re-applied, not undone.
 - Retention: revisions, proofs and applications are small and kept; a deleted repo or
   project takes its rows. Grants of a deleted environment stay (they cover nothing).

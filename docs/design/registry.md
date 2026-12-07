@@ -375,6 +375,9 @@ for these images (pipeline images keep coming over the link).
 
 Browsers get `fleet.update` of kind `registry_push` on every push change. No MCP surface.
 
+GAR's token comes from `internal/gcpauth` (the JWT bearer grant), which the blob store
+in a Cloud Storage bucket shares ([blobs.md](blobs.md)).
+
 ## Conformance
 
 The OCI distribution-spec conformance suite runs against a real hub in CI (job "Go Race

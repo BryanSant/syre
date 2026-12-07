@@ -53,7 +53,12 @@ backups with it, syred the rest). `internal/oci` (image formats, layouts,
 archives and Syre's one OCI client) is such a package too: the registry reads what
 clients push with its types, syred pushes and pulls images with its client, and the hub
 reaches external registries with it. `internal/sigv4` (AWS Signature Version 4, standard
-library only) signs the one AWS call Syre makes, ECR's `GetAuthorizationToken`.
+library only) signs the AWS calls Syre makes: ECR's `GetAuthorizationToken` and the S3
+protocol of a blob store in a bucket; `internal/gcpauth` trades a Google service account's
+key for an access token (GAR's password, a Cloud Storage blob store's token).
+`internal/deploy/gitops` is the gitops environments' edit rules and Argo CD client, pure
+of the hub ([gitops.md](gitops.md)); `internal/blob/objecttest` an in-memory S3 or Cloud
+Storage bucket for tests.
 
 **Where a domain's edge goes** is decided by asking whether Syre Cloud would run the two
 halves as separate services. Environments, targets and secret sets are not a domain of
@@ -186,6 +191,8 @@ own package, and the composition root satisfies it:
 | `deploy.Sealer` (seal and open a secret set) | deploy | `hubSealer` (the hub's secret key, bound with `secrets.SecretSet`) |
 | `deploy.Audit` | deploy | `hubAudit` (the audit log) |
 | `deploy.ExternalChecks` (`CommitChecks`: a commit's external CI, for the release gate) | deploy | `forgeChecks` (`external_checks.go`) over the repo's `forge.Client.CommitChecks` ([forges.md](forges.md#external-ci-commitchecks)) |
+| `deploy.ManifestRepos` (`Clone`, `Push`: a gitops environment's manifests repo, fast-forward only) | deploy | `manifestRepos` (`gitops_repos.go`): `githost.Service.Clone`/`PushFrom` for a hosted repo, git over HTTPS with the stored forge token for an external one ([gitops.md](gitops.md)) |
+| `deploy.Applier` (the apply seam: a deploy's targets, the releases it refuses, starting a queued deploy) | deploy (its own two implementations, not the root's) | `syredApplier` (machines' syred, dispatch.go) and `gitOpsApplier` (the hub's gitops runner) |
 | `incident.Deploys` (find a project, environment, release; list deploys; `RollbackDeploy`; `Redactor`) | incident | `deploy.Service` |
 | `incident.IssueFiler` (file a bug issue, read, comment, reopen, hold, count open incident issues) | incident | `coreIssues`, the legacy core's issues, holds and comments (`compose.go`) |
 | `incident.Updates` (browser `fleet.update`) | incident | `browserUpdates` |
@@ -194,7 +201,7 @@ own package, and the composition root satisfies it:
 | `githost.Machines` (a machine by reference; the machine whose fleet key has a fingerprint) | githost | `coreGitMachines` (the fleet's workers and `transfer_keys`) |
 | `githost.Remotes` (the repos with an external remote; the git environment, with a stored token, to read one) | githost | `coreRemotes` (`remote_polling.go`: the legacy core's repos, the forge token store) |
 | `runbook.Projects` (project, find a project or one of its repos) | runbook | `coreRunbookProjects` |
-| `runbook.Environments` (an environment's approval policy and targets) | runbook | `deployEnvironments` over `deploy.Service` |
+| `runbook.Environments` (an environment's approval policy and targets; a secret set's values for a tofu step) | runbook | `deployEnvironments` over `deploy.Service` (`Environment`, `SecretValues`) |
 | `runbook.Machines` (a machine's OS from its facts; the machines that can make disposable guests) | runbook | `coreRunbookMachines` |
 | `runbook.Updates` (browser `fleet.update`) | runbook | `browserUpdates` |
 | `maintenance.Projects`, `maintenance.Machines` (a machine by reference, its OS) | maintenance | `coreMaintenanceProjects`, `coreMaintenanceMachines` |
