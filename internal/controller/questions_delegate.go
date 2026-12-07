@@ -515,7 +515,7 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 	if asked.Status != store.QuestionOpen {
 		return asked, errQuestionClosed
 	}
-	orch, err := h.delegationTarget(ctx, asked.ChatID)
+	orch, err := h.delegationTarget(ctx, asked.ChatID, !auto)
 	if err != nil {
 		return asked, err
 	}
@@ -564,9 +564,11 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 // delegationTarget is the Orchestrator chat that decides a question asked in askerID: the
 // current Orchestrator chat (orchestratorChat), but never the asking chat and never a
 // detached one. When the current one asked the question itself, the most recently active
-// other live Orchestrator chat decides it; with none, Syre starts an Orchestrator chat for
-// it, so a delegation always has a chat that can take it.
-func (h *Hub) delegationTarget(ctx context.Context, askerID string) (store.ChatSession, error) {
+// other live Orchestrator chat decides it. With none, Syre starts an Orchestrator chat for
+// it when start is set (a person delegated it, or the chat it was handed to closed), so
+// such a delegation always has a chat that can take it; automatic routing (autopilot,
+// auto-delegate rules) leaves the question with the person instead.
+func (h *Hub) delegationTarget(ctx context.Context, askerID string, start bool) (store.ChatSession, error) {
 	h.delegationTargetMu.Lock() // one new chat for concurrent delegations, not one each
 	defer h.delegationTargetMu.Unlock()
 	if cs, ok := h.orchestratorChat(ctx); ok && cs.ID != askerID {
@@ -577,7 +579,7 @@ func (h *Hub) delegationTarget(ctx context.Context, askerID string) (store.ChatS
 			return cs, nil
 		}
 	}
-	if h.startOrchestratorChat == nil {
+	if !start || h.startOrchestratorChat == nil {
 		return store.ChatSession{}, errors.New("there is no orchestrator chat to decide; open the orchestrator first")
 	}
 	cs, err := h.startOrchestratorChat(ctx)
@@ -603,7 +605,7 @@ func (h *Hub) redirectDelegations(ctx context.Context, chatID string) {
 		if d := q.Delegation; d == nil || d.ChatID != chatID || d.State != store.DelegationPending {
 			continue
 		}
-		orch, err := h.delegationTarget(ctx, q.ChatID)
+		orch, err := h.delegationTarget(ctx, q.ChatID, true)
 		if err != nil {
 			h.delegationFailed(ctx, q.ID, "The orchestrator chat it was handed to closed and no other could take it ("+err.Error()+"); the question is back in your queue.")
 			continue

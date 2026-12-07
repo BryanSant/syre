@@ -172,7 +172,8 @@ tool-call title as a subtitle.
   Orchestrator chat, which must call `answer_question` (choice + rationale). A dormant chat
   is never handed one. When the current Orchestrator chat asked the question itself, the
   most recently active other live one decides it; with none, Syre starts an Orchestrator
-  chat for it. The decision is held for a grace
+  chat for a question the user delegated (autopilot and auto-delegate rules leave it open
+  for the user instead). The decision is held for a grace
   period (default 30 s) so the user can override it; a later override reaches the agent as a
   correction note. Per-category auto-delegation rules are off by default.
 * **References.** ka ids (`ka show <id> --json --offline` on the hub host), PR numbers (`gh pr
