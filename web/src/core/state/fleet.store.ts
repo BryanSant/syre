@@ -224,6 +224,7 @@ export class FleetStore {
       const workers = this.workers();
       const standardTaskMB = 3072;
       let activeSessions = 0;
+      let observedSessions = 0;
       let admittableNow = 0;
       let admittableAfterPacing = 0;
       let effectiveCeiling = 0;
@@ -256,6 +257,7 @@ export class FleetStore {
         let syre = 0;
         for (const s of w.metrics?.load?.sessions ?? []) {
           if (s.task_id || s.chat_id) syre += s.rss_mb ?? 0;
+          else if (s.external_id) observedSessions++;
         }
         const reserved = w.headroom ? w.headroom.survival_reserve_mb + (w.headroom.policy_reserve_mb ?? 0) : 0;
         const headroom = w.headroom ? w.headroom.ram_mb : Math.max(0, total - used);
@@ -316,6 +318,7 @@ export class FleetStore {
 
       return {
         active_sessions: activeSessions,
+        observed_sessions: observedSessions,
         admittable_now: admittableNow,
         admittable_after_pacing: admittableAfterPacing,
         effective_ceiling: effectiveCeiling,

@@ -1266,6 +1266,14 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
                   {formatMB(m().mem_used_mb)} / {formatMB(m().mem_total_mb)}
                 </span>
               </div>
+              <Show when={m().disk_total_gb}>
+                <div>
+                  <span class="text-[var(--sy-text-muted)] block fs-10">Disk Free</span>
+                  <span class="text-[var(--sy-text)]">
+                    {m().disk_free_gb ?? 0} / {m().disk_total_gb} GB
+                  </span>
+                </div>
+              </Show>
               <div>
                 <span class="text-[var(--sy-text-muted)] block fs-10">Load Avg</span>
                 <span class="text-[var(--sy-text)]">{m().loadavg.toFixed(2)}</span>
@@ -1353,7 +1361,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
                   </span>
                 </div>
               </Show>
-              <Show when={f().disk_total_gb}>
+              <Show when={diskText(props.worker)}>
                 <div>
                   <span class="text-[var(--sy-text-muted)]">Disk: </span>
                   <span class="font-mono-ide text-[var(--sy-text)]">{diskText(props.worker)}</span>

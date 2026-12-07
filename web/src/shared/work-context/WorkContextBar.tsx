@@ -12,6 +12,7 @@ import { usePhoneSignal } from '../../views/media';
 import { Icon } from '../Icon';
 import { IssueId } from '../IssueId';
 import { MachineTargetPicker } from '../machines/MachineTargetPicker';
+import { diskSpace } from '../machines/machine-specs';
 import {
   type PhoneScreen,
   type WorkContext,
@@ -341,7 +342,8 @@ export function WorkContextBar(props: WorkContextBarProps) {
   const whereHint = createMemo(() => {
     const p = problem();
     if (p) return p;
-    const free = worker()?.facts?.disk_free_gb;
+    const w = worker();
+    const free = w ? diskSpace(w)?.free : undefined;
     const freeText = free ? `${Math.round(free)} GB free` : '';
     const repo = selectedRepos()[0];
     const local = repo && checkoutPath(worker(), repo);

@@ -72,11 +72,19 @@ export function ramText(w: Worker): string {
   return w.facts?.ram_total_mb ? formatMB(w.facts.ram_total_mb) : '';
 }
 
-/** "120 GB free / 512 GB · ssd". */
-export function diskText(w: Worker): string {
+/** Root-volume space in GB: live from the heartbeat while online, else the machine's facts. */
+export function diskSpace(w: Pick<Worker, 'status' | 'metrics' | 'facts'>): { free: number; total: number } | null {
+  const m = w.status === 'online' ? w.metrics : undefined;
+  if (m?.disk_total_gb) return { free: m.disk_free_gb ?? 0, total: m.disk_total_gb };
   const f = w.facts;
-  if (!f?.disk_total_gb) return '';
-  return `${f.disk_free_gb} GB free / ${f.disk_total_gb} GB${f.storage_type ? ` · ${f.storage_type}` : ''}`;
+  return f?.disk_total_gb ? { free: f.disk_free_gb ?? 0, total: f.disk_total_gb } : null;
+}
+
+/** "120 GB free / 512 GB · ssd" (see diskSpace). */
+export function diskText(w: Worker): string {
+  const d = diskSpace(w);
+  if (!d) return '';
+  return `${d.free} GB free / ${d.total} GB${w.facts?.storage_type ? ` · ${w.facts.storage_type}` : ''}`;
 }
 
 /** "cpu 12% · mem 40% · gpu 3% · load avg 1.2" while online. */
@@ -116,7 +124,7 @@ export const machineSortKey = {
   os: (w: Worker) => osText(w).toLowerCase(),
   cpu: (w: Worker) => w.facts?.cpu_cores ?? 0,
   ram: (w: Worker) => w.facts?.ram_total_mb ?? w.metrics?.mem_total_mb ?? 0,
-  disk: (w: Worker) => w.facts?.disk_free_gb ?? 0,
+  disk: (w: Worker) => diskSpace(w)?.free ?? 0,
   load: (w: Worker) => (w.status === 'online' ? (w.metrics?.cpu_percent ?? 0) : -1),
   tasks: (w: Worker) => w.active_tasks ?? 0,
 } as const;

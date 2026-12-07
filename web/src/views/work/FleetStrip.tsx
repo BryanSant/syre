@@ -102,7 +102,9 @@ export function FleetStrip() {
               data-testid="footer-fleet-capacity"
             >
               <span class="font-mono-ide fs-11.5">
-                Fleet {fleetCap().active_sessions} active · ~{fleetCap().admittable_now} free
+                Fleet {fleetCap().active_sessions} active
+                {fleetCap().observed_sessions ? ` · ${fleetCap().observed_sessions} observed` : ''} · ~
+                {fleetCap().admittable_now} free
               </span>
               <Show when={fleetCap().ram_total_mb > 0}>
                 <CapacityBar

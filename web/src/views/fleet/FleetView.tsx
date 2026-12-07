@@ -124,7 +124,7 @@ function admissionLabel(w: Worker): string {
   return admissionWord(w) || 'accepting';
 }
 
-function machineCapacityChip(w: Worker): string {
+function machineCapacityChip(w: Worker, observed = 0): string {
   const active = w.active_tasks ?? 0;
   const eff = w.admission?.effective_max ?? 2;
   const ramFree = w.headroom ? formatGB(Math.max(0, w.headroom.ram_mb)) : null;
@@ -133,10 +133,11 @@ function machineCapacityChip(w: Worker): string {
     ? Math.min(ceilingRoom, Math.max(0, Math.floor(w.headroom.ram_mb / 3072)))
     : ceilingRoom;
   const st = w.drained ? 'drained' : (w.admission?.state ?? 'accepting');
+  const obsPart = observed > 0 ? ` · ${observed} observed` : '';
   if (st === 'accepting') {
-    return `~${est} more · ${active}/${eff}${ramFree ? ` · ${ramFree} free` : ''}`;
+    return `~${est} more · ${active}/${eff}${obsPart}${ramFree ? ` · ${ramFree} free` : ''}`;
   }
-  return `${admissionLabel(w)} · ${active}/${eff}${ramFree ? ` · ${ramFree} free` : ''}`;
+  return `${admissionLabel(w)} · ${active}/${eff}${obsPart}${ramFree ? ` · ${ramFree} free` : ''}`;
 }
 
 /**
@@ -506,7 +507,9 @@ export function FleetView() {
                 />
               </div>
               <span class="font-mono-ide text-[var(--sy-text)]" data-testid="fleet-capacity-summary">
-                {cap().active_sessions} active · ~{cap().admittable_now} admittable
+                {cap().active_sessions} active
+                {cap().observed_sessions ? ` · ${cap().observed_sessions} observed` : ''} · ~
+                {cap().admittable_now} admittable
                 <Show when={cap().admittable_after_pacing > cap().admittable_now}>
                   {' '}
                   <span class="text-[var(--sy-text-muted)]">
@@ -1114,7 +1117,7 @@ export function FleetView() {
                       <Show when={r.w.status === 'online'}>
                         <li class="sy-extra sy-extra-free" data-testid="machine-capacity-chip">
                           <Tooltip text={r.w.admission?.reason || 'Dynamic headroom estimate'}>
-                            <span>{machineCapacityChip(r.w)}</span>
+                            <span>{machineCapacityChip(r.w, r.observed)}</span>
                           </Tooltip>
                         </li>
                       </Show>

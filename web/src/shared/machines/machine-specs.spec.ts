@@ -80,6 +80,12 @@ describe('machine specs', () => {
     expect(machineSpec(w)).toBe('macOS · arm64 · 10c / 16G');
   });
 
+  it('shows live heartbeat disk space while online and falls back to facts while offline', () => {
+    const liveMetrics = { ...metrics!, disk_free_gb: 240, disk_total_gb: 930 };
+    expect(diskText(worker({ facts, metrics: liveMetrics }))).toBe('240 GB free / 930 GB · ssd');
+    expect(diskText(worker({ facts, metrics: liveMetrics, status: 'offline' }))).toBe('28 GB free / 228 GB · ssd');
+  });
+
   it('shows totals, not live use, while offline', () => {
     const w = worker({ facts, metrics, status: 'offline' });
     expect(cpuLiveText(w)).toBe('');
