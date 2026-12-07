@@ -594,15 +594,7 @@ func TestDirectChatBetweenTurnsHoldsNoCapacity(t *testing.T) {
 	t.Parallel()
 	d := newDirectChatHarness(t)
 	ctx := context.Background()
-	w, err := d.cs.st.GetWorker(ctx, "w1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, adm := d.cs.h.machineAdmission(ctx, w)
-	slots := adm.EffectiveMax
-	if slots <= 0 {
-		t.Fatalf("w1 has %d ceiling", slots)
-	}
+	const slots = 4
 	d.proj.MaxConcurrent = slots
 	if err := d.cs.st.UpdateProject(ctx, d.proj); err != nil {
 		t.Fatal(err)

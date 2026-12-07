@@ -104,7 +104,7 @@ func spokeTraySnapshot(home string) tray.Snapshot {
 		m.Active = l.Active
 		if l.Metrics != nil {
 			score, cause := controller.RawLoad(controller.LoadComponents(l.Metrics, l.Cores))
-			m.LoadScore, m.LoadLevel, m.LoadCause = score, controller.LoadLevel(score), cause
+			m.LoadScore, m.LoadLevel, m.LoadCause = score, string(controller.LoadLevelOf(score)), string(cause)
 		}
 		// A spoke's own row shows its load even while the link is down.
 		m.Status = "online"

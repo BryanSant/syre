@@ -325,7 +325,7 @@ func (h *Hub) storeLateVitals(ctx context.Context, wc *workerConn, p protocol.Wo
 	s := store.VitalsSample{
 		WorkerID: wc.id, At: wc.hubTime(p.At).UTC(), N: max(p.Samples, 1),
 		CPU: m.CPUPercent, LoadAvg: m.LoadAvg, Mem: float64(m.MemUsedMB), MemTotal: m.MemTotalMB, Swap: float64(m.SwapUsedMB),
-		Load: clamp01(score), LoadMax: clamp01(score), Cause: cause, SpoolSeq: seq,
+		Load: clamp01(score), LoadMax: clamp01(score), Cause: string(cause), SpoolSeq: seq,
 	}
 	if m.GPUPercent != nil {
 		g := *m.GPUPercent

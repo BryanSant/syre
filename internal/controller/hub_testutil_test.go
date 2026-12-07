@@ -168,7 +168,7 @@ func withChatAgents(info protocol.WorkerInfo, accts ...protocol.AgentAccount) pr
 }
 
 // testMachineFacts are the facts a fake syred reports in worker.hello (every syred
-// reports some): 16 cores and 64 GiB, an AIMD starting ceiling of 4.
+// reports some): 16 cores and 64 GiB.
 func testMachineFacts() *protocol.MachineFacts {
 	return &protocol.MachineFacts{OSName: "linux", CPUCores: 16, RAMTotalMB: 65536}
 }

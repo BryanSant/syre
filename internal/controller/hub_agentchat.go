@@ -1125,6 +1125,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		ApprovalMode:   cs.ApprovalMode,
 		AgentSessionID: cs.AgentSessionID,
 		SystemPrompt:   orchestrator.AgentSystemPrompt(cs.FleetTools, cs.Agent),
+		FleetTools:     cs.FleetTools,
 	}
 	lease, lErr := h.chatVaultLease(ctx, cs.Agent, cs.AccountID)
 	if lErr != nil {
@@ -1300,17 +1301,20 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 		h.hubError(ctx, cs.ID, e)
 		return errors.New(e.Message)
 	}
-	// A chat that isn't running there yet is new work: the machine policy decides.
-	if !wc.isChatActive(cs.ID) {
+	// A chat that isn't running there yet is new work: the machine policy decides. Not an
+	// Orchestrator chat (fleet_tools): the control plane is never refused for the machine's
+	// load or policy.
+	if !cs.FleetTools && !wc.isChatActive(cs.ID) {
 		if w, err := h.store.GetWorker(ctx, cs.WorkerID); err == nil {
 			work := protocol.WorkChat
 			if cs.IssueID != "" {
 				work = protocol.WorkIssue
 			}
-			// The sessions it hosts besides this chat's own task (already stored, and
+			// The sessions it hosts besides this chat itself (already stored, and
 			// admitted by the placement gate when placement started it).
 			hosted := h.slotHolders(ctx)[w.ID]
 			delete(hosted, cs.TaskID)
+			delete(hosted, cs.ID)
 			automatic := work == protocol.WorkIssue || isAutomatic(causeFrom(ctx))
 			v, by := h.policyViolation(ctx, w, work, len(hosted), chatSubject(cs.ID), automatic)
 			if v != nil {

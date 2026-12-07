@@ -1,0 +1,95 @@
+[
+  {
+    "name": "no machine online",
+    "blocked": false,
+    "machines": [],
+    "want": null
+  },
+  {
+    "name": "no load data yet",
+    "blocked": false,
+    "machines": [{ "score": null, "cause": "", "ram_mb": 32768, "paused": false }],
+    "want": null
+  },
+  {
+    "name": "one machine is the fleet",
+    "blocked": false,
+    "machines": [{ "score": 0.32, "cause": "cpu", "ram_mb": 32768, "paused": false }],
+    "want": { "score": 0.32, "level": "light", "cause": "cpu" }
+  },
+  {
+    "name": "weighted by RAM, cause by weighted load",
+    "blocked": false,
+    "machines": [
+      { "score": 0.2, "cause": "cpu", "ram_mb": 32768, "paused": false },
+      { "score": 0.9, "cause": "mem", "ram_mb": 8192, "paused": false }
+    ],
+    "want": { "score": 0.34, "level": "light", "cause": "mem" }
+  },
+  {
+    "name": "a paused machine does not count",
+    "blocked": false,
+    "machines": [
+      { "score": 0.9, "cause": "mem", "ram_mb": 16384, "paused": true },
+      { "score": 0.1, "cause": "cpu", "ram_mb": 16384, "paused": false }
+    ],
+    "want": { "score": 0.1, "level": "light", "cause": "cpu" }
+  },
+  {
+    "name": "every machine paused: all of them count",
+    "blocked": false,
+    "machines": [
+      { "score": 0.6, "cause": "gpu", "ram_mb": 16384, "paused": true },
+      { "score": 0.2, "cause": "cpu", "ram_mb": 16384, "paused": true }
+    ],
+    "want": { "score": 0.4, "level": "medium", "cause": "gpu" }
+  },
+  {
+    "name": "a machine without load data is left out",
+    "blocked": false,
+    "machines": [
+      { "score": null, "cause": "", "ram_mb": 8192, "paused": false },
+      { "score": 0.5, "cause": "cpu", "ram_mb": 32768, "paused": false }
+    ],
+    "want": { "score": 0.5, "level": "medium", "cause": "cpu" }
+  },
+  {
+    "name": "unknown RAM weighs one",
+    "blocked": false,
+    "machines": [
+      { "score": 0.4, "cause": "cpu", "ram_mb": 0, "paused": false },
+      { "score": 0.8, "cause": "disk", "ram_mb": 0, "paused": false }
+    ],
+    "want": { "score": 0.6, "level": "medium", "cause": "disk" }
+  },
+  {
+    "name": "no machine takes work: never cooler than heavy",
+    "blocked": true,
+    "machines": [{ "score": 0.3, "cause": "mem", "ram_mb": 32768, "paused": false }],
+    "want": { "score": 0.76, "level": "heavy", "cause": "mem" }
+  },
+  {
+    "name": "blocked and already hotter keeps its score",
+    "blocked": true,
+    "machines": [{ "score": 0.9, "cause": "cpu", "ram_mb": 32768, "paused": false }],
+    "want": { "score": 0.9, "level": "heavy", "cause": "cpu" }
+  },
+  {
+    "name": "a tie between causes goes to the first of cpu, mem, gpu, disk",
+    "blocked": false,
+    "machines": [
+      { "score": 0.5, "cause": "mem", "ram_mb": 16384, "paused": false },
+      { "score": 0.5, "cause": "cpu", "ram_mb": 16384, "paused": false }
+    ],
+    "want": { "score": 0.5, "level": "medium", "cause": "cpu" }
+  },
+  {
+    "name": "rounded to three places",
+    "blocked": false,
+    "machines": [
+      { "score": 0.3333, "cause": "cpu", "ram_mb": 1, "paused": false },
+      { "score": 0.3334, "cause": "cpu", "ram_mb": 1, "paused": false }
+    ],
+    "want": { "score": 0.333, "level": "light", "cause": "cpu" }
+  }
+]

@@ -112,6 +112,8 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 			a.Since = prev.Since
 		}
 	}
+	prevHadAgents := had && prev.HasActiveAgents()
+	nowHasAgents := a.HasActiveAgents()
 	if a.Since.IsZero() {
 		a.Since = a.At
 	}
@@ -121,6 +123,12 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 	}
 	h.activity.mu.Unlock()
 	h.broadcastFleetUpdate("activity", a)
+	if prevHadAgents != nowHasAgents && a.WorkerID != "" {
+		// Sub-agents starting or ending change the machine's active sessions (slotUse).
+		// Off this path: the count reads the store and the activity table again.
+		workerID := a.WorkerID
+		h.goBackground(func(ctx context.Context) { h.refreshWorkerActive(ctx, workerID) })
+	}
 }
 
 // sameActivityClock reports whether two activity sources are stamped on the same host's

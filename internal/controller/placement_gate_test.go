@@ -103,7 +103,7 @@ var gateScenarios = []gateScenario{
 			occupyPTY(t, th, fw)
 			approvePolicyOverride(t, th, "w1", "max_sessions")
 		}},
-	{name: "throttle directive caps the machine", whyWaits: "at concurrency cap (1/1)",
+	{name: "throttle directive caps the machine", whyWaits: "at configured throttle limit",
 		setup: func(t *testing.T, th *testHub, fw *fakeWorker) {
 			occupyPTY(t, th, fw)
 			mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachineThrottle, Target: "w1", Params: store.DirectiveParams{MaxConcurrency: intPtr(1)}})
@@ -113,11 +113,6 @@ var gateScenarios = []gateScenario{
 			if err := th.st.SetWorkerPolicy(context.Background(), "w1", `{"share_pct":0}`); err != nil {
 				t.Fatal(err)
 			}
-		}},
-	{name: "AIMD ceiling after a shed", whyWaits: "at concurrency ceiling (1/1)",
-		setup: func(t *testing.T, th *testHub, fw *fakeWorker) {
-			occupyPTY(t, th, fw)
-			th.h.aimd.onShed("w1", 2, testMachineFacts(), 0, time.Now())
 		}},
 	{name: "shed cooldown", whyWaits: "cooling down after memory-pressure shed",
 		setup: func(t *testing.T, th *testHub, _ *fakeWorker) { th.h.shedCooldown.start("w1", time.Now()) }},

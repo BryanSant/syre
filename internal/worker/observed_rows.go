@@ -272,6 +272,29 @@ func (o *observedSessions) pids() map[string]int {
 	return out
 }
 
+// activeIDs returns the row keys of observed sessions currently working, awaiting a
+// decision, or waiting on active background sub-agents.
+func (o *observedSessions) activeIDs() map[string]bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := map[string]bool{}
+	for key, rs := range o.out {
+		if rs.sent.Status == protocol.ChatStatusWorking || rs.sent.Status == protocol.ChatStatusAwaitingDecision {
+			out[key] = true
+			continue
+		}
+		if rj := o.rowJobs[key]; rj != nil {
+			for _, n := range rj.sent.Nodes {
+				if n.IsAgent() && !n.Finished() {
+					out[key] = true
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
 // conversation is the conversation extID names: a row's current one, else the
 // conversation with that id.
 func (o *observedSessions) conversation(extID string) (observe.Session, bool) {

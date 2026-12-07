@@ -9,10 +9,13 @@ import (
 )
 
 // chatGuard is the guard spec for a chat's engine: issue runs are shed before a
-// person's own chat.
+// person's own chat, and an Orchestrator chat (FleetTools) is never shed.
 func chatGuard(opts protocol.AgentChatOpen) *launch.Spec {
 	g := &launch.Spec{Owner: opts.ChatID, Kind: "chat", Priority: guard.PriorityInteractive, Agent: opts.Agent, Container: opts.Container}
-	if opts.IssueSID != "" {
+	switch {
+	case opts.FleetTools:
+		g.Priority = guard.PriorityControl
+	case opts.IssueSID != "":
 		g.Priority, g.Headless = guard.PriorityIssue, true
 	}
 	return g

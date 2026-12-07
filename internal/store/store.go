@@ -867,13 +867,12 @@ type Store interface {
 	// ListTasksPendingWorktreeCleanup returns issue-backed tasks with provisioned worktrees
 	// that have not yet been cleaned up.
 	ListTasksPendingWorktreeCleanup(ctx context.Context, limit int) ([]Task, error)
-	// ListChatSlotHolders returns, per machine, the ids of the tasks that hold one of its
-	// slots without a PTY there: chat-backed tasks (mode "chat") that have not ended, and
-	// the lease tasks of issues leased to it and still running or awaiting a decision.
-	// The task behind a chat the user started on an issue (origin "direct") is the user's
-	// own open chat: like every chat a user opens it holds no slot, during a turn or
-	// between turns.
-	ListChatSlotHolders(ctx context.Context) (map[string][]string, error)
+	// ListActiveSessionHolders returns, per machine, the ids of the sessions without a PTY
+	// there that are working: chat-backed automatic tasks that have not ended, observed
+	// sessions (origin external) running or waiting for input, agent chats mid-turn (by
+	// their task's id when they have one), and the lease tasks of issues running or
+	// awaiting a decision. Idle sessions and Orchestrator chats (fleet_tools) are left out.
+	ListActiveSessionHolders(ctx context.Context) (map[string][]string, error)
 	// UpdateTaskStatus sets the status (and summary, git summary, exit code when given)
 	// with the cause of the transition, and returns the previous status.
 	UpdateTaskStatus(ctx context.Context, id, status, summary, gitSummaryJSON string, exitCode *int, cause Cause) (string, error)

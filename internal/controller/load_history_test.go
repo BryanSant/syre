@@ -16,10 +16,10 @@ import (
 func TestBucketLoad(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	cell := func(m int, avg, mx float64, cause string) loadCell {
+	cell := func(m int, avg, mx float64, cause LoadCause) loadCell {
 		return loadCell{at: start.Add(time.Duration(m) * time.Minute), n: 4, sum: avg * 4, max: mx, cause: cause}
 	}
-	p := func(score, mx float64, cause string) *LoadPoint {
+	p := func(score, mx float64, cause LoadCause) *LoadPoint {
 		return &LoadPoint{Score: score, Max: mx, Cause: cause}
 	}
 	cases := []struct {
@@ -327,7 +327,7 @@ func TestVitalsBucketFlushedAndKeptAcrossShutdown(t *testing.T) {
 	th.h.updateLoad("w1", m, 8, false, t0.Add(20*time.Second))
 	th.h.flushVitals(ctx, false)
 	got, _ := th.st.ListVitals(ctx, t0, t0.Add(time.Hour))
-	if len(got) != 1 || got[0].N != 2 || got[0].LoadMax != 0.4 || got[0].CPU != 40 || got[0].Cause != LoadCauseCPU {
+	if len(got) != 1 || got[0].N != 2 || got[0].LoadMax != 0.4 || got[0].CPU != 40 || got[0].Cause != string(LoadCauseCPU) {
 		t.Fatalf("after flush: %+v", got)
 	}
 	// Shutdown flushes the in-progress bucket.

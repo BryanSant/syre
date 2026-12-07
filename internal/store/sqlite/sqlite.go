@@ -874,14 +874,25 @@ func (s *SQLiteStore) ListTasksPendingWorktreeCleanup(ctx context.Context, limit
 	return out, rows.Err()
 }
 
-// ListChatSlotHolders returns, per machine, the chat-backed tasks of automatic work that
-// have not ended and the lease tasks of its leased issues (see store.Store).
-func (s *SQLiteStore) ListChatSlotHolders(ctx context.Context) (map[string][]string, error) {
+// ListActiveSessionHolders returns, per machine, all actively working non-PTY sessions
+// across managed work, direct agent chats mid-turn, and external/observed agents
+// (excluding idle sessions and Orchestrator chats).
+func (s *SQLiteStore) ListActiveSessionHolders(ctx context.Context) (map[string][]string, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT worker_id, id FROM tasks
 		WHERE mode = 'chat' AND origin != 'direct'
 		  AND worker_id IS NOT NULL AND worker_id != ''
 		  AND status NOT IN ('completed', 'failed', 'canceled')
+		UNION
+		SELECT worker_id, id FROM tasks
+		WHERE origin = 'external'
+		  AND worker_id IS NOT NULL AND worker_id != ''
+		  AND status IN ('running', 'waiting_input')
+		UNION
+		SELECT worker_id, CASE WHEN task_id != '' THEN task_id ELSE id END FROM chat_sessions
+		WHERE backend = 'agent' AND fleet_tools = 0
+		  AND worker_id != ''
+		  AND status IN ('starting', 'working', 'awaiting_decision')
 		UNION
 		SELECT lease_worker_id, lease_task_id FROM issues
 		WHERE lease_worker_id != '' AND lease_task_id != ''

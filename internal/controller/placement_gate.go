@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/policy"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -21,9 +21,9 @@ import (
 //   - placementFleet: which machines may take new work at all (connected, online, not
 //     drained or updating, not paused or drained by a directive) and any explicit user
 //     concurrency cap from machine policy max_sessions (unless lifted by a policy
-//     override) or machine.throttle directives (0 means unbounded; AIMD discovers the
-//     machine's concurrency ceiling from live resources).
-//   - slotUse: what occupies each machine's active sessions.
+//     override) or machine.throttle directives (0 means unbounded: the machine's measured
+//     load and headroom decide).
+//   - slotUse: each machine's actively working sessions, whatever started them.
 //   - gate: may this work start on this machine now, and if not, why and whether the
 //     scheduler should look again when the machine reports (a wait).
 //
@@ -36,7 +36,7 @@ import (
 type placementAsk struct {
 	// automatic is work no person started now: the scheduler's issue runs, the
 	// Orchestrator's and agents' dispatches, and a queued task whose cause was not the
-	// user. Holds and admission (Syre Share, the AIMD ceiling, the RAM and load hold
+	// user. Holds and admission (Syre Share, the RAM, disk and load hold
 	// bands, shed cooldown, launch pacing) apply to automatic work only, as does the
 	// machine policy's in-use rule: they protect the user's machines from work nobody
 	// asked for just now. Work a person starts (a terminal, a session, a task they
@@ -124,7 +124,7 @@ func (h *Hub) fleetOf(ctx context.Context, all []store.Worker) placementFleet {
 		open = append(open, w)
 	}
 	// Optional explicit caps: machine policy max_sessions (unless a policy override lifts
-	// it) and machine.throttle directives. 0 means unbounded (AIMD + resources govern).
+	// it) and machine.throttle directives. 0 means unbounded (load and headroom govern).
 	caps := map[string]int{}
 	lifts := h.policyLifts(ctx, h.directiveClock())
 	for _, w := range open {
@@ -155,20 +155,23 @@ func (f *placementFleet) worker(id string) (store.Worker, bool) {
 	return store.Worker{}, false
 }
 
-// slotUse counts each machine's active sessions: every live task on the machine
-// (docs/prd.md §5.6: concurrent managed sessions). The count is what an explicit cap
-// and the AIMD ceiling are compared with:
+// slotUse counts each machine's actively working sessions, whatever started them. It is
+// what an explicit cap (machine policy max_sessions, a throttle) is compared with, and
+// the "N active" the fleet views show:
 //
 //   - its PTY tasks: the heartbeat's active tasks, and the tasks sent to it since;
-//   - its chat-backed tasks that have not ended: the Orchestrator's one-shot work run
-//     as an agent chat and autopilot's issue runs;
-//   - the issues leased to it (the lease's task; one count with the run's task);
-//   - the pipeline runs running on it.
+//   - its chat-backed automatic tasks that have not ended (the Orchestrator's one-shot
+//     work, autopilot's issue runs) and the issues leased to it;
+//   - the agent chats a person opened, while a turn runs (starting, working or awaiting
+//     a decision);
+//   - the agent sessions started outside Syre it observes, while running or waiting for
+//     input;
+//   - any of these whose own turn is over while its sub-agents still run;
+//   - the factory domains' work running on it (pipeline runs).
 //
-// A chat the user opened is not counted, with or without an issue (the task behind a chat
-// started on an issue stays open for the life of the chat: direct_issue.go): the design
-// is silent on user chats and placement never counted one. (The vault's run slots are a separate
-// count: docs/design/credential-vault.md.)
+// A session idle at its prompt holds nothing, and neither do Orchestrator chats
+// (fleet_tools): the control plane never takes a machine's room. (The vault's run slots
+// are a separate count: docs/design/credential-vault.md.)
 func (h *Hub) slotUse(ctx context.Context) map[string]int {
 	held := h.slotHolders(ctx)
 	out := make(map[string]int, len(held))
@@ -178,7 +181,7 @@ func (h *Hub) slotUse(ctx context.Context) map[string]int {
 	return out
 }
 
-// slotHolders is slotUse's tasks: per machine, the ids of the tasks holding its slots.
+// slotHolders is slotUse's sessions: per machine, the ids of the tasks and chats counted.
 func (h *Hub) slotHolders(ctx context.Context) map[string]map[string]bool {
 	held := map[string]map[string]bool{}
 	add := func(workerID, taskID string) {
@@ -200,16 +203,45 @@ func (h *Hub) slotHolders(ctx context.Context) map[string]map[string]bool {
 	}
 	h.mu.RUnlock()
 	if h.store != nil {
-		chats, err := h.store.ListChatSlotHolders(ctx)
+		sessions, err := h.store.ListActiveSessionHolders(ctx)
 		if err != nil {
-			h.logger.Warn("counting chat-backed work for machine slots failed", "err", err)
+			h.logger.Warn("counting active sessions per machine failed", "err", err)
 		}
-		for workerID, ids := range chats {
+		for workerID, ids := range sessions {
 			for _, id := range ids {
 				add(workerID, id)
 			}
 		}
 		h.dispatch.slots(ctx, add)
+	}
+	// A session whose own turn is over while its sub-agents run ("waiting on sub-agents")
+	// is still working on its machine.
+	for _, a := range h.activityList() {
+		if a.WorkerID == "" || !a.HasActiveAgents() {
+			continue
+		}
+		switch {
+		case a.TaskID != "":
+			if h.store != nil {
+				t, err := h.store.GetTask(ctx, a.TaskID)
+				if err != nil || protocol.IsTerminalTaskStatus(t.Status) {
+					continue
+				}
+			}
+			add(a.WorkerID, a.TaskID)
+		case a.ChatID != "":
+			if h.store != nil {
+				cs, err := h.store.GetChatSession(ctx, a.ChatID)
+				if err != nil || cs.FleetTools {
+					continue
+				}
+				if cs.TaskID != "" {
+					add(a.WorkerID, cs.TaskID)
+					continue
+				}
+			}
+			add(a.WorkerID, a.ChatID)
+		}
 	}
 	return held
 }
@@ -243,27 +275,22 @@ func (h *Hub) gate(ctx context.Context, f *placementFleet, w store.Worker, ask p
 		return v
 	}
 	v.policyLift = lift
-	// 3. Optional explicit concurrency cap (from policy max_sessions or machine.throttle).
+	// 3. Optional explicit operator throttle (from policy max_sessions or machine.throttle).
 	if explicitCap > 0 && occupied >= explicitCap {
-		v.reason, v.wait = fmt.Sprintf("at concurrency cap (%d/%d)", occupied, explicitCap), true
+		v.reason, v.wait = "at configured throttle limit", true
 		return v
 	}
 	if !ask.automatic {
 		if v.slots <= 0 {
-			eff, _ := h.aimd.ceiling(w.ID, decodeWorkerFacts(w.FactsJSON), explicitCap)
-			v.slots = max(eff, occupied+1)
+			v.slots = max(occupied+1, 2)
 		}
 		return v
 	}
-	// 4. Admission for automatic work (SYR-YQW8V): Syre Share, shed cooldown, the AIMD
-	// discovered ceiling, disk/RAM/load hold bands, launch pacing.
+	// 4. Admission for automatic work (SYR-YQW8V): Syre Share, shed cooldown,
+	// disk/RAM/load hold bands, and launch pacing.
 	adm := h.workerAdmission(ctx, w, occupied, ask.reserveMB, explicitCap)
-	if adm.EffectiveMax > 0 {
-		if v.slots > 0 {
-			v.slots = min(v.slots, adm.EffectiveMax)
-		} else {
-			v.slots = adm.EffectiveMax
-		}
+	if v.slots <= 0 {
+		v.slots = max(occupied+1, 2)
 	}
 	if adm.State != AdmissionAccepting {
 		v.reason, v.wait = adm.Reason, true
@@ -344,7 +371,7 @@ type placementWait struct {
 
 // rescheduleIfAdmitted runs the scheduler when machine w, whose gate refused work the
 // last pass left waiting, would now take some of it: a slot freed, a heartbeat measured
-// room, its load eased, AIMD raised its ceiling, or a policy window ended.
+// room, its load eased, or a policy window ended.
 func (h *Hub) rescheduleIfAdmitted(ctx context.Context, w store.Worker) {
 	waits := h.admission.waitingOn(w.ID)
 	if len(waits) == 0 {

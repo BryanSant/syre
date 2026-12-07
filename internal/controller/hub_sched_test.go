@@ -66,17 +66,15 @@ func TestQueuedTaskWithoutStartSpecIsSkipped(t *testing.T) {
 func TestSchedulePendingConcurrentRunsNeverDoubleDispatch(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
-	// A big machine (64c / 512G): its slow-start AIMD ceiling is what one machine admits,
-	// so the passes race over more work than it takes.
+	// A big machine (64c / 512G) with an explicit max_sessions policy cap of 8 so the
+	// concurrent passes race over more work than the machine accepts.
 	info := testWorkerInfo("w-big", "big")
 	info.Facts = &protocol.MachineFacts{OSName: "linux", CPUCores: 64, RAMTotalMB: 512 * 1024}
 	fw := th.connectWorker(t, info, nil, "w-big")
-	w, err := th.st.GetWorker(context.Background(), "w-big")
-	if err != nil {
+	const ceiling = 8
+	if err := th.st.SetWorkerPolicy(context.Background(), "w-big", fmt.Sprintf(`{"max_sessions":%d}`, ceiling)); err != nil {
 		t.Fatal(err)
 	}
-	_, adm := th.h.machineAdmission(context.Background(), w)
-	ceiling := adm.EffectiveMax
 
 	const n = 25
 	for i := 0; i < n; i++ {

@@ -250,8 +250,8 @@ func TestRemoveConnectedManualMachine(t *testing.T) {
 	}
 }
 
-// Removing a machine drops its admission pacing and AIMD entries; other machines keep theirs.
-func TestRemoveMachineForgetsAdmissionAndAIMD(t *testing.T) {
+// Removing a machine drops its admission pacing entries; other machines keep theirs.
+func TestRemoveMachineForgetsAdmission(t *testing.T) {
 	t.Parallel()
 	lt := newLaunchTest(t)
 	ctx := context.Background()
@@ -264,7 +264,6 @@ func TestRemoveMachineForgetsAdmissionAndAIMD(t *testing.T) {
 	now := time.Now()
 	for _, id := range []string{remoteID, otherID} {
 		h.admission.recordLaunch(id, 512, now)
-		h.aimd.onShed(id, 4, nil, 0, now)
 	}
 
 	if code, _ := lt.do(t, http.MethodDelete, "/api/workers/"+remoteID); code != 200 {
@@ -281,16 +280,6 @@ func TestRemoveMachineForgetsAdmissionAndAIMD(t *testing.T) {
 	}
 	if !otherLast {
 		t.Fatal("admission entry of another machine was dropped")
-	}
-	h.aimd.mu.Lock()
-	_, aimdGone := h.aimd.workers[remoteID]
-	_, aimdOther := h.aimd.workers[otherID]
-	h.aimd.mu.Unlock()
-	if aimdGone {
-		t.Fatal("AIMD entry kept for the removed machine")
-	}
-	if !aimdOther {
-		t.Fatal("AIMD entry of another machine was dropped")
 	}
 }
 

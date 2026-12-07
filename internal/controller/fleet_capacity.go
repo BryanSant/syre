@@ -2,14 +2,12 @@ package controller
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -28,15 +26,17 @@ const (
 	BottleneckProviderQuota  = "provider_quota"
 )
 
-// FleetCapacity aggregates compute headroom, dynamic concurrency ceilings, and AI
-// provider quotas across the fleet into a single logical pool (SYR-R3J1R).
+// FleetCapacity aggregates compute headroom, smoothed fleet load, and AI provider
+// quotas across the fleet into a single logical pool (SYR-R3J1R).
 type FleetCapacity struct {
-	// Logical task capacity across all online machines.
-	ActiveSessions        int `json:"active_sessions"`
-	ObservedSessions      int `json:"observed_sessions,omitzero"`
-	AdmittableNow         int `json:"admittable_now"`
-	AdmittableAfterPacing int `json:"admittable_after_pacing"`
-	EffectiveCeiling      int `json:"effective_ceiling"`
+	// ActiveSessions is the sessions working on the online machines, whatever started them
+	// (slotUse: Syre's work, chats mid-turn, observed sessions; never an Orchestrator chat).
+	ActiveSessions int `json:"active_sessions"`
+	// Load is the fleet's load on the machines' spectrum (fleetLoad); nil before any load
+	// data.
+	Load *FleetLoad `json:"load,omitzero"`
+	// Accepting reports whether an online machine takes new automatic work now.
+	Accepting bool `json:"accepting"`
 
 	// Aggregate compute pool (Kubernetes Node Allocatable style).
 	RAMTotalMB           int     `json:"ram_total_mb"`
@@ -86,24 +86,21 @@ type ProviderQuotaSummary struct {
 
 // NodeCapacitySummary is one machine's contribution to FleetCapacity.
 type NodeCapacitySummary struct {
-	WorkerID              string                  `json:"worker_id"`
-	WorkerName            string                  `json:"worker_name"`
-	Status                string                  `json:"status"`
-	Active                int                     `json:"active"`
-	Observed              int                     `json:"observed,omitzero"`
-	AdmittableNow         int                     `json:"admittable_now"`
-	AdmittableAfterPacing int                     `json:"admittable_after_pacing"`
-	EffectiveMax          int                     `json:"effective_max"`
-	AdmissionState        string                  `json:"admission_state"`
-	AdmissionReason       string                  `json:"admission_reason,omitempty"`
-	RAMTotalMB            int                     `json:"ram_total_mb"`
-	RAMUsedMB             int                     `json:"ram_used_mb"`
-	RAMSyreMB             int                     `json:"ram_syre_mb"`
-	RAMReservedMB         int                     `json:"ram_reserved_mb"`
-	RAMHeadroomMB         int                     `json:"ram_headroom_mb"`
-	CPUCores              int                     `json:"cpu_cores"`
-	CPUFreeCores          *float64                `json:"cpu_free_cores,omitzero"`
-	Share                 *policy.ShareResolution `json:"share,omitzero"`
+	WorkerID        string                  `json:"worker_id"`
+	WorkerName      string                  `json:"worker_name"`
+	Status          string                  `json:"status"`
+	Active          int                     `json:"active"`
+	Load            *WorkerLoad             `json:"load,omitzero"`
+	AdmissionState  string                  `json:"admission_state"`
+	AdmissionReason string                  `json:"admission_reason,omitempty"`
+	RAMTotalMB      int                     `json:"ram_total_mb"`
+	RAMUsedMB       int                     `json:"ram_used_mb"`
+	RAMSyreMB       int                     `json:"ram_syre_mb"`
+	RAMReservedMB   int                     `json:"ram_reserved_mb"`
+	RAMHeadroomMB   int                     `json:"ram_headroom_mb"`
+	CPUCores        int                     `json:"cpu_cores"`
+	CPUFreeCores    *float64                `json:"cpu_free_cores,omitzero"`
+	Share           *policy.ShareResolution `json:"share,omitzero"`
 }
 
 // computeFleetCapacity builds FleetCapacity from decorated WorkerStatusViews and the
@@ -113,7 +110,6 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 		MachineStates: map[string]int{},
 		Bottleneck:    BottleneckNone,
 	}
-	standardTaskMB := capacity.UnknownTaskPeakMB
 	onlineCount := 0
 	var cpuFreeSum, cpuUsedSum float64
 	holdingRAM, holdingCPU, holdingDisk := 0, 0, 0
@@ -128,6 +124,7 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 			WorkerName: v.Name,
 			Status:     v.Status,
 			Active:     v.ActiveTasks,
+			Load:       v.Load,
 			Share:      v.Share,
 		}
 		if v.Status != "online" {
@@ -142,17 +139,14 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 		if v.Admission != nil {
 			node.AdmissionState = v.Admission.State
 			node.AdmissionReason = v.Admission.Reason
-			node.EffectiveMax = v.Admission.EffectiveMax
 		} else {
 			node.AdmissionState = AdmissionAccepting
-			node.EffectiveMax = initialSlowStartCeiling(v.Facts, 0)
 		}
 		if v.Drained {
 			node.AdmissionState = AdmissionPaused
 			node.AdmissionReason = "machine is drained"
 		}
 		fc.MachineStates[node.AdmissionState]++
-		fc.EffectiveCeiling += node.EffectiveMax
 
 		if v.Metrics != nil {
 			node.RAMTotalMB = int(v.Metrics.MemTotalMB)
@@ -161,12 +155,9 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 				for _, sess := range v.Metrics.Load.Sessions {
 					if sess.TaskID != "" || sess.ChatID != "" {
 						node.RAMSyreMB += int(sess.RSSMB)
-					} else if sess.ExternalID != "" {
-						node.Observed++
 					}
 				}
 			}
-			fc.ObservedSessions += node.Observed
 		} else if v.Facts != nil {
 			node.RAMTotalMB = int(v.Facts.RAMTotalMB)
 		}
@@ -201,24 +192,7 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 			}
 		}
 
-		// Estimate how many standard tasks this node can admit.
-		ceilingRoom := max(0, node.EffectiveMax-node.Active)
-		ramRoom := ceilingRoom
-		if v.Headroom != nil {
-			if v.Headroom.RAMMB <= 0 || !v.Headroom.DiskFits() {
-				ramRoom = 0
-			} else {
-				ramRoom = min(ceilingRoom, v.Headroom.RAMMB/standardTaskMB)
-			}
-		}
-		switch node.AdmissionState {
-		case AdmissionAccepting:
-			node.AdmittableNow = ramRoom
-			node.AdmittableAfterPacing = ramRoom
-		case AdmissionPacing:
-			node.AdmittableNow = 0
-			node.AdmittableAfterPacing = ramRoom
-		case AdmissionHolding:
+		if node.AdmissionState == AdmissionHolding {
 			switch {
 			case v.Headroom != nil && !v.Headroom.DiskFits():
 				holdingDisk++
@@ -228,8 +202,6 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 				holdingRAM++
 			}
 		}
-		fc.AdmittableNow += node.AdmittableNow
-		fc.AdmittableAfterPacing += node.AdmittableAfterPacing
 		fc.Nodes = append(fc.Nodes, node)
 
 		if s.hub != nil {
@@ -247,6 +219,8 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 
 	fc.CPUFreeCores = math.Round(cpuFreeSum*10) / 10
 	fc.CPUUsedCores = math.Round(cpuUsedSum*10) / 10
+	fc.Accepting = fc.MachineStates[AdmissionAccepting] > 0
+	fc.Load = fleetLoadOf(views, fc.MachineStates, onlineCount)
 
 	// Aggregate provider quotas.
 	byAgent := map[string]*ProviderQuotaSummary{}
@@ -303,14 +277,14 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 	case len(exhaustedProviders) > 0 && len(exhaustedProviders) == len(fc.Providers):
 		fc.Bottleneck = BottleneckProviderQuota
 		fc.BottleneckSummary = formatExhaustedSummary(exhaustedProviders)
-	case fc.AdmittableNow > 0:
+	case fc.Accepting:
 		if len(exhaustedProviders) > 0 {
 			fc.Bottleneck = BottleneckProviderQuota
 			fc.BottleneckSummary = formatExhaustedSummary(exhaustedProviders)
 		} else {
 			fc.Bottleneck = BottleneckNone
 		}
-	case fc.AdmittableAfterPacing > 0:
+	case fc.MachineStates[AdmissionPacing] > 0:
 		fc.Bottleneck = BottleneckPacing
 		fc.BottleneckSummary = "pacing recent launches for warmup"
 	case fc.MachineStates[AdmissionCoolingDown] > 0:
@@ -327,7 +301,7 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 		fc.BottleneckSummary = "CPU load in hold band across online machines"
 	case fc.MachineStates[AdmissionFull] > 0:
 		fc.Bottleneck = BottleneckConcurrencyCap
-		fc.BottleneckSummary = fmt.Sprintf("at dynamic concurrency ceiling (%d/%d)", fc.ActiveSessions, fc.EffectiveCeiling)
+		fc.BottleneckSummary = "at configured throttle limit"
 	case fc.MachineStates[AdmissionPaused] == onlineCount:
 		fc.Bottleneck = BottleneckPaused
 		fc.BottleneckSummary = "all online machines paused or drained"

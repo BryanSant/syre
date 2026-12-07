@@ -29,23 +29,32 @@ import (
 // exhausted or that is in shed cooldown is never shown cooler than heavy. Levels:
 // light < 0.4, medium 0.4–0.75, heavy > 0.75.
 
+// LoadLevel is where a load score falls on the cool-to-hot spectrum.
+type LoadLevel string
+
 // Load levels and thresholds.
 const (
-	LoadLight  = "light"
-	LoadMedium = "medium"
-	LoadHeavy  = "heavy"
+	LoadLight  LoadLevel = "light"
+	LoadMedium LoadLevel = "medium"
+	LoadHeavy  LoadLevel = "heavy"
 
 	LoadMediumAt = 0.4
 	LoadHeavyAt  = 0.75
 )
 
-// Load causes.
+// LoadCause is the resource component that dominates a load score.
+type LoadCause string
+
+// Load causes, in the order a tie between components is broken.
 const (
-	LoadCauseCPU  = "cpu"
-	LoadCauseMem  = "mem"
-	LoadCauseGPU  = "gpu"
-	LoadCauseDisk = "disk"
+	LoadCauseCPU  LoadCause = "cpu"
+	LoadCauseMem  LoadCause = "mem"
+	LoadCauseGPU  LoadCause = "gpu"
+	LoadCauseDisk LoadCause = "disk"
 )
+
+// loadCauses lists every LoadCause in tie-break order.
+var loadCauses = []LoadCause{LoadCauseCPU, LoadCauseMem, LoadCauseGPU, LoadCauseDisk}
 
 // Asymmetric EWMA time constants (SYR-AFM5H): fast attack on rising load, slow release
 // on falling load, and instant snap upward at or above LoadSnapAt.
@@ -58,14 +67,15 @@ const (
 // WorkerLoad is a machine's load as shown in the fleet views.
 type WorkerLoad struct {
 	// Score is the smoothed 0..1 score; Raw the latest unsmoothed one.
-	Score float64 `json:"score"`
-	Raw   float64 `json:"raw"`
-	Level string  `json:"level"` // light | medium | heavy
-	// Cause is the component that dominates the raw score: cpu, mem, gpu or disk.
-	Cause string `json:"cause"`
+	Score float64   `json:"score"`
+	Raw   float64   `json:"raw"`
+	Level LoadLevel `json:"level"`
+	// Cause is the component that dominates the raw score.
+	Cause LoadCause `json:"cause"`
 	// Components are the latest 0..1 component values (absent when unknown).
-	Components map[string]float64 `json:"components,omitempty"`
-	// Full is set when the machine has reached its current concurrency ceiling.
+	Components map[LoadCause]float64 `json:"components,omitempty"`
+	// Full is set when the machine is at the session limit its user set (machine policy
+	// max_sessions or a throttle).
 	Full      bool      `json:"full,omitzero"`
 	UpdatedAt time.Time `json:"updated_at"`
 
@@ -87,10 +97,10 @@ func (l *WorkerLoad) holdScore() float64 {
 
 // RawLoad is the unsmoothed score of components and its dominant cause (syred's tray
 // computes its own machine's load with it).
-func RawLoad(c map[string]float64) (float64, string) { return rawLoad(c) }
+func RawLoad(c map[LoadCause]float64) (float64, LoadCause) { return rawLoad(c) }
 
-// LoadLevel maps a score to light / medium / heavy.
-func LoadLevel(score float64) string {
+// LoadLevelOf maps a score to light / medium / heavy.
+func LoadLevelOf(score float64) LoadLevel {
 	switch {
 	case score > LoadHeavyAt:
 		return LoadHeavy
@@ -128,14 +138,14 @@ func comfortableHeadroomMB(totalMB uint64) float64 {
 
 // LoadComponents computes the 0..1 resource components of one sample without hub headroom
 // context (used by syred's tray and spool replay).
-func LoadComponents(m *protocol.WorkerMetrics, cores int) map[string]float64 {
+func LoadComponents(m *protocol.WorkerMetrics, cores int) map[LoadCause]float64 {
 	return LoadComponentsWithHeadroom(m, nil, cores)
 }
 
 // LoadComponentsWithHeadroom computes the 0..1 resource components of one sample using
 // the hub's capacity.Headroom when available, falling back to raw metrics.
-func LoadComponentsWithHeadroom(m *protocol.WorkerMetrics, hr *capacity.Headroom, cores int) map[string]float64 {
-	c := map[string]float64{}
+func LoadComponentsWithHeadroom(m *protocol.WorkerMetrics, hr *capacity.Headroom, cores int) map[LoadCause]float64 {
+	c := map[LoadCause]float64{}
 	if m != nil {
 		c[LoadCauseCPU] = clamp01(m.CPUPercent / 100)
 		if m.MemTotalMB > 0 {
@@ -180,9 +190,9 @@ func LoadComponentsWithHeadroom(m *protocol.WorkerMetrics, hr *capacity.Headroom
 }
 
 // rawLoad is the maximum component and its name (ties: cpu, mem, gpu, disk).
-func rawLoad(c map[string]float64) (float64, string) {
+func rawLoad(c map[LoadCause]float64) (float64, LoadCause) {
 	best, cause := -1.0, LoadCauseCPU
-	for _, k := range []string{LoadCauseCPU, LoadCauseMem, LoadCauseGPU, LoadCauseDisk} {
+	for _, k := range loadCauses {
 		if v, ok := c[k]; ok && v > best {
 			best, cause = v, k
 		}
@@ -265,7 +275,7 @@ func (h *Hub) updateLoadWithHeadroom(workerID string, m *protocol.WorkerMetrics,
 	}
 	score = math.Round(clamp01(score)*1000) / 1000
 	wh := WorkerLoad{
-		Score: score, Raw: math.Round(raw*1000) / 1000, Level: LoadLevel(score), Cause: cause,
+		Score: score, Raw: math.Round(raw*1000) / 1000, Level: LoadLevelOf(score), Cause: cause,
 		Components: comps, Full: full, UpdatedAt: now.UTC(), demand: demand, demandKnown: true,
 	}
 	bucket, finished := prev.bucket.add(now, m, score, cause)
@@ -275,6 +285,96 @@ func (h *Hub) updateLoadWithHeadroom(workerID string, m *protocol.WorkerMetrics,
 		h.load.pending = append(h.load.pending, finished.sample(workerID))
 	}
 	return wh
+}
+
+// FleetLoad is the fleet's load on the machines' cool-to-hot spectrum (LoadLevelOf).
+type FleetLoad struct {
+	Score float64   `json:"score"`
+	Level LoadLevel `json:"level"`
+	Cause LoadCause `json:"cause,omitempty"`
+}
+
+// fleetLoadMachine is what one online machine contributes to the fleet's load.
+type fleetLoadMachine struct {
+	load *WorkerLoad
+	// ramMB weighs its load: a machine with more memory takes more of the fleet's work.
+	ramMB float64
+	// paused: drained or paused by a directive; its load counts only when every online
+	// machine is paused.
+	paused bool
+}
+
+// fleetLoad is the fleet's load: the RAM-weighted mean of its online machines' smoothed
+// loads (with one machine, exactly that machine's load), and its cause the component
+// that weighs most. Paused machines count only when every online machine is paused. Like
+// a machine's own load, it is never cooler than heavy while no online machine takes new
+// work for want of room (blocked; all of them paused is not that). nil without load data.
+func fleetLoad(machines []fleetLoadMachine, blocked bool) *FleetLoad {
+	pool := make([]fleetLoadMachine, 0, len(machines))
+	for _, m := range machines {
+		if m.load != nil && !m.paused {
+			pool = append(pool, m)
+		}
+	}
+	if len(pool) == 0 {
+		for _, m := range machines {
+			if m.load != nil {
+				pool = append(pool, m)
+			}
+		}
+	}
+	if len(pool) == 0 {
+		return nil
+	}
+	var weightSum, scoreSum float64
+	causeWeight := map[LoadCause]float64{}
+	for _, m := range pool {
+		w := m.ramMB
+		if w <= 0 {
+			w = 1
+		}
+		weightSum += w
+		scoreSum += w * m.load.Score
+		if m.load.Cause != "" {
+			causeWeight[m.load.Cause] += w * m.load.Score
+		}
+	}
+	score := scoreSum / weightSum
+	if blocked && score <= LoadHeavyAt {
+		score = LoadHeavyAt + 0.01
+	}
+	score = math.Round(clamp01(score)*1000) / 1000
+	var cause LoadCause
+	best := -1.0
+	for _, c := range loadCauses {
+		if cw, ok := causeWeight[c]; ok && cw > best {
+			cause, best = c, cw
+		}
+	}
+	return &FleetLoad{Score: score, Level: LoadLevelOf(score), Cause: cause}
+}
+
+// fleetLoadOf is fleetLoad over the fleet's status views and the count of each admission
+// state among its online machines.
+func fleetLoadOf(views []WorkerStatusView, states map[string]int, onlineCount int) *FleetLoad {
+	machines := make([]fleetLoadMachine, 0, len(views))
+	for _, v := range views {
+		if v.Status != "online" {
+			continue
+		}
+		m := fleetLoadMachine{load: v.Load, paused: v.Drained || (v.Admission != nil && v.Admission.State == AdmissionPaused)}
+		switch {
+		case v.Metrics != nil && v.Metrics.MemTotalMB > 0:
+			m.ramMB = float64(v.Metrics.MemTotalMB)
+		case v.Headroom != nil && v.Headroom.TotalRAMMB > 0:
+			m.ramMB = float64(v.Headroom.TotalRAMMB)
+		case v.Facts != nil && v.Facts.RAMTotalMB > 0:
+			m.ramMB = float64(v.Facts.RAMTotalMB)
+		}
+		machines = append(machines, m)
+	}
+	blocked := onlineCount > 0 && states[AdmissionAccepting] == 0 && states[AdmissionPaused] < onlineCount
+	return fleetLoad(machines, blocked)
 }
 
 // workerLoad returns a worker's latest load (nil before its first heartbeat).

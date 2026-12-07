@@ -41,7 +41,6 @@ type WorkerAdmission struct {
 	Reason        string     `json:"reason,omitempty"`
 	NextAdmitAt   *time.Time `json:"next_admit_at,omitzero"`
 	CooldownUntil *time.Time `json:"cooldown_until,omitzero"`
-	EffectiveMax  int        `json:"effective_max,omitzero"`
 }
 
 type provisionalLaunch struct {
@@ -175,32 +174,29 @@ func pruneProvisionals(in []provisionalLaunch, now time.Time) []provisionalLaunc
 	return out
 }
 
-// evaluate computes a machine's deterministic AdmissionState given its active count,
-// dynamic AIMD ceiling, headroom, smoothed load, and next task's expected peak.
+// evaluate computes a machine's deterministic AdmissionState given its active session
+// count, optional explicit operator cap (0 = unbounded, governed by load & headroom),
+// headroom, smoothed load, and next task's expected peak.
 func (a *admissionTracker) evaluate(
 	workerID string,
-	active, effectiveMax int,
+	active, explicitCap int,
 	hr *capacity.Headroom,
 	load *WorkerLoad,
 	nextReserveMB int,
 	now time.Time,
 ) WorkerAdmission {
-	if effectiveMax <= 0 {
-		effectiveMax = 1
-	}
 	if nextReserveMB <= 0 {
 		nextReserveMB = capacity.UnknownTaskPeakMB
 	}
 	wa := WorkerAdmission{
-		State:        AdmissionAccepting,
-		EffectiveMax: effectiveMax,
+		State: AdmissionAccepting,
 	}
 	if hr != nil && hr.ShedCooldownUntil != nil && now.Before(*hr.ShedCooldownUntil) {
 		return wa.coolingDown(*hr.ShedCooldownUntil, now)
 	}
-	if active >= effectiveMax {
+	if explicitCap > 0 && active >= explicitCap {
 		wa.State = AdmissionFull
-		wa.Reason = fmt.Sprintf("at concurrency ceiling (%d/%d)", active, effectiveMax)
+		wa.Reason = "at configured throttle limit"
 		return wa
 	}
 	if hr != nil && !hr.DiskFits() {
@@ -258,7 +254,8 @@ func (a WorkerAdmission) coolingDown(until, now time.Time) WorkerAdmission {
 }
 
 // workerAdmission computes w's deterministic admission state for automatic work with
-// active sessions in use, under an optional explicitCap (0 = unbounded, discovered by AIMD).
+// active sessions in use, under an optional explicitCap (0 = unbounded, governed by
+// measured load and headroom).
 func (h *Hub) workerAdmission(ctx context.Context, w store.Worker, active, nextReserveMB, explicitCap int) WorkerAdmission {
 	share := h.workerShare(w)
 	if share.EffectiveSharePct <= 0 {
@@ -269,12 +266,11 @@ func (h *Hub) workerAdmission(ctx context.Context, w store.Worker, active, nextR
 	}
 	now := time.Now()
 	hr := h.workerHeadroom(ctx, w)
-	eff, _ := h.aimd.ceiling(w.ID, decodeWorkerFacts(w.FactsJSON), explicitCap)
 	if hr == nil {
 		// No headroom measured yet: the shed cooldown still holds.
 		if until, ok := h.shedCooldown.until(w.ID); ok {
-			return WorkerAdmission{EffectiveMax: eff}.coolingDown(until, now)
+			return WorkerAdmission{}.coolingDown(until, now)
 		}
 	}
-	return h.admission.evaluate(w.ID, active, eff, hr, h.workerLoad(w.ID), nextReserveMB, now)
+	return h.admission.evaluate(w.ID, active, explicitCap, hr, h.workerLoad(w.ID), nextReserveMB, now)
 }

@@ -312,7 +312,6 @@ type Hub struct {
 	// waiting remembers why the scheduler last left each task or issue waiting
 	// (placement_gate.go: noteWaiting).
 	waiting waitLog
-	aimd    aimdTracker
 	metrics metricHistory
 	blocks  blockLog
 	recent  recentActions

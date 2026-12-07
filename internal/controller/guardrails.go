@@ -160,10 +160,6 @@ func (h *Hub) handleIssueShed(ctx context.Context, tk store.Issue, cs store.Chat
 	if cs.WorkerID != "" {
 		now := time.Now()
 		wait := h.shedCooldown.start(cs.WorkerID, now)
-		if w, err := h.store.GetWorker(ctx, cs.WorkerID); err == nil {
-			f := h.fleetOf(ctx, []store.Worker{w})
-			h.aimd.onShed(cs.WorkerID, f.occupied[cs.WorkerID], decodeWorkerFacts(w.FactsJSON), f.explicitCap[cs.WorkerID], now)
-		}
 		time.AfterFunc(wait+time.Second, h.kickScheduler)
 	}
 
@@ -224,7 +220,7 @@ func (h *Hub) throttleAfterShed(ctx context.Context, workerID string, ev *protoc
 	if ev != nil && ev.ActiveSessions > 0 {
 		limit = ev.ActiveSessions
 	} else {
-		limit, _ = h.aimd.ceiling(workerID, decodeWorkerFacts(w.FactsJSON), 0)
+		limit = max(h.slotUse(ctx)[workerID], 2)
 	}
 	capN := max(limit-1, 1)
 	now := h.directiveClock()

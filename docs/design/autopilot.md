@@ -200,19 +200,23 @@ The paths differ only in the work (its class, requirements, scopes, agent and ac
 who asks; the rules are the same.
 
 **The machines** (`placementFleet`): connected, online, not drained and not updating, not
-paused or drained by a directive. Machines have **no hardcoded static slot cap**: concurrency
-is governed by live resources (RAM, CPU/load, disk) and an unbounded proactive slow-start
-AIMD ceiling. A user may optionally set an explicit cap via machine policy `max_sessions`
-(unless lifted by a policy override) or a `machine.throttle` directive (`max_concurrency` 0
-drops the machine).
+paused or drained by a directive. Machines have **no slot count**: admission is load-only, so a
+machine takes automatic work while its measured load and headroom (RAM, CPU, disk) allow it. A
+user may optionally set an explicit cap via machine policy `max_sessions` (unless lifted by a
+policy override) or a `machine.throttle` directive (`max_concurrency` 0 drops the machine).
 
-**What counts as active work** (`slotUse`): every live task on the machine. That is its PTY tasks
-(its heartbeat's active tasks and the tasks sent to it since), its chat-backed tasks that have
-not ended (the Orchestrator's one-shot work run as an agent chat, issue runs, and the task
-behind a chat the user started on an issue), and the issues leased to it (one count with their
-run). A plain chat the user opened, with no task behind it, takes none. The vault's run slots
-(`max_concurrent_slots`, [credential-vault.md](credential-vault.md)) are a separate count. The
-fleet views show this count as a machine's active sessions.
+**What counts as active work** (`slotUse`): every session working on the machine, whatever
+started it. That is its PTY tasks (its heartbeat's active tasks and the tasks sent to it
+since), its chat-backed automatic tasks that have not ended (the Orchestrator's one-shot work
+run as an agent chat, issue runs) and the issues leased to it (one count with their run), the
+agent chats a person opened while a turn runs, the agent sessions started outside Syre it
+observes while they run or wait for input, any of these whose own turn is over while its
+sub-agents still run, and the factory domains' work running there (pipeline runs). A session
+idle at its prompt takes none, and neither does an Orchestrator chat (`fleet_tools`): the
+control plane never takes a machine's room, its machine's policy never refuses it, and syred's
+memory watchdog never sheds it. The vault's run slots (`max_concurrent_slots`,
+[credential-vault.md](credential-vault.md)) are a separate count. The fleet views show this
+count as a machine's active sessions, and the fleet's as their sum.
 
 **The gate** (`gate`), in order; the first refusal is the answer:
 
@@ -222,13 +226,13 @@ fleet views show this count as a machine's active sessions.
    work classes (a `serving` machine takes deploys only, and no override lifts that;
    [factory.md](factory.md), "Machine roles").
 3. Optional explicit concurrency cap (when set by `machine.throttle` or `policy.max_sessions`):
-   `at concurrency cap (n/limit)`.
+   `at configured throttle limit`.
 4. Admission (automatic work only, SYR-YQW8V): Syre Share 0% pauses the machine; shed
-   cooldown; the proactive slow-start AIMD ceiling (seeds conservatively from hardware facts,
-   discovers upward `+1` per clean window with no hardcoded cap while resources stay healthy,
-   backs off multiplicatively on shed); disk headroom (below survival reserve); the RAM hold
-   band (headroom below the work's launch reserve); the load hold band (smoothed resource load
-   at or above 70%, excluding display floors); launch pacing.
+   cooldown; disk headroom (below survival reserve); the RAM hold band (headroom below the
+   work's launch reserve); the load hold band (smoothed resource load at or above 70%,
+   excluding display floors); launch pacing. There is no concurrency ceiling to discover: a
+   shed starts the cooldown and throttles the machine to one session fewer than it ran
+   (`throttleAfterShed`), and load and headroom decide from there.
 
 **Who asks.** Work is *automatic* unless a person started it: issue runs, the Orchestrator's
 and agents' dispatches, and a queued task whose cause was not the user. A person's work (a

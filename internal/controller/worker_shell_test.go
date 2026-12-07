@@ -169,8 +169,8 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 		t.Fatalf("buildChatOpen default UseGitBash = %v (err=%v), want true", openOn.UseGitBash, err)
 	}
 
-	// The sessions below are a person's (userCtx): an explicit cap holds them, not the
-	// AIMD ceiling automatic work starts under (this machine's hardware allows 2 at first).
+	// The sessions below are a person's (userCtx): only an explicit cap holds them, not the
+	// admission automatic work passes.
 
 	// Agent session receives UseGitBash=true by default.
 	_, err = th.svc.DispatchTask(userCtx(), DispatchRequest{

@@ -23,11 +23,10 @@ import (
 
 // DisconnectWorker closes any active WebSocket session for workerID with WSCloseWorkerRemoved
 // so the remote syred exits cleanly instead of auto-reconnecting. The machine is leaving
-// the fleet, so its admission pacing and AIMD concurrency state are dropped as well.
+// the fleet, so its admission pacing state is dropped as well.
 func (h *Hub) DisconnectWorker(workerID string) {
 	h.disconnectWorkerWith(workerID, protocol.WSCloseWorkerRemoved, "worker removed from fleet")
 	h.admission.forget(workerID)
-	h.aimd.forget(workerID)
 }
 
 // disconnectWorkerWith closes workerID's WebSocket session with the given close code.
@@ -82,7 +81,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		_ = conn.Close(websocket.StatusProtocolError, "invalid worker.hello") // dropping the link: a failed close handshake changes nothing
 		return
 	}
-	// Admission derives a machine's capacity from these facts (initialSlowStartCeiling).
+	// Admission derives a machine's headroom from these facts.
 	if f := hello.Worker.Facts; f == nil || (f.CPUCores <= 0 && f.RAMTotalMB <= 0) {
 		h.logger.Error("rejecting syred: worker.hello carries no machine facts", "worker_id", hello.Worker.ID, "name", hello.Worker.Name)
 		_ = conn.Close(websocket.StatusProtocolError, "worker.hello carries no machine facts") // dropping the link: a failed close handshake changes nothing
@@ -628,12 +627,8 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 		f := h.fleetOf(ctx, []store.Worker{w})
 		occupied := f.occupied[w.ID]
 		explicitCap := f.explicitCap[w.ID]
-		aimdMax, _ := h.aimd.ceiling(w.ID, facts, explicitCap)
-		full := occupied >= aimdMax || (explicitCap > 0 && occupied >= explicitCap)
-		now := time.Now()
-		load := h.updateLoadWithHeadroom(wc.id, metrics, hr, cores, full, now, env.Seq)
-		cooling := hr != nil && hr.ShedCooldownUntil != nil && now.Before(*hr.ShedCooldownUntil)
-		h.aimd.onHeartbeat(wc.id, occupied, facts, explicitCap, hr, &load, cooling, now)
+		full := explicitCap > 0 && occupied >= explicitCap
+		h.updateLoadWithHeadroom(wc.id, metrics, hr, cores, full, time.Now(), env.Seq)
 		h.broadcastFleetUpdate("worker", toWorkerView(w, occupied, p.Metrics))
 		h.rescheduleIfAdmitted(ctx, w)
 	}

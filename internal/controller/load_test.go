@@ -11,10 +11,10 @@ import (
 
 func TestLoadLevelThresholds(t *testing.T) {
 	t.Parallel()
-	cases := map[float64]string{0: LoadLight, 0.39: LoadLight, 0.4: LoadMedium, 0.75: LoadMedium, 0.751: LoadHeavy, 1: LoadHeavy}
+	cases := map[float64]LoadLevel{0: LoadLight, 0.39: LoadLight, 0.4: LoadMedium, 0.75: LoadMedium, 0.751: LoadHeavy, 1: LoadHeavy}
 	for score, want := range cases {
-		if got := LoadLevel(score); got != want {
-			t.Errorf("LoadLevel(%v) = %s, want %s", score, got, want)
+		if got := LoadLevelOf(score); got != want {
+			t.Errorf("LoadLevelOf(%v) = %s, want %s", score, got, want)
 		}
 	}
 }
@@ -28,7 +28,7 @@ func TestLoadComponentsAndCause(t *testing.T) {
 		m         *protocol.WorkerMetrics
 		hr        *capacity.Headroom
 		cores     int
-		wantCause string
+		wantCause LoadCause
 		wantRaw   float64
 	}{
 		{"idle", &protocol.WorkerMetrics{CPUPercent: 5, MemUsedMB: 3000, MemTotalMB: 10000}, nil, 8, LoadCauseCPU, 0.05},
@@ -116,10 +116,10 @@ func TestHubLoadFloorsAndCooldown(t *testing.T) {
 		t.Fatalf("after cooldown and decay should be light: %+v", wh)
 	}
 
-	// Reaching the AIMD concurrency ceiling sets Full without inflating resource demand/load.
+	// Reaching the session limit the user set sets Full without inflating resource demand/load.
 	wh = h.updateLoadWithHeadroom("w1", idle, idleHR, 24, true, t0.Add(4*time.Minute+10*time.Second))
 	if !wh.Full || wh.Level != LoadLight || wh.holdScore() >= HoldLoadThreshold {
-		t.Fatalf("full machine with light resources should stay light for AIMD recovery: %+v", wh)
+		t.Fatalf("full machine with light resources should stay light: %+v", wh)
 	}
 
 	if got := h.workerLoad("w1"); got == nil || got.Score != wh.Score {

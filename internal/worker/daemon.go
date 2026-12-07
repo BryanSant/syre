@@ -956,7 +956,7 @@ func (d *Daemon) heartbeatLoop(ctx context.Context, kick <-chan struct{}, maxIdl
 		if f, ok := d.cachedFacts(); ok {
 			cores = f.CPUCores
 		}
-		d.link.setLoad(LinkLoad{Metrics: m, Cores: cores, Active: len(ids)})
+		d.link.setLoad(LinkLoad{Metrics: m, Cores: cores, Active: d.activeSessionCount(ids)})
 		d.sendJSON(protocol.MsgWorkerHeartbeat, protocol.WorkerHeartbeatPayload{
 			ActiveTaskIDs: ids,
 			ActiveChatIDs: chatIDs,
@@ -1000,6 +1000,39 @@ func (d *Daemon) hubConnected() bool {
 	connected := d.queues != nil
 	d.sendMu.RUnlock()
 	return connected
+}
+
+// activeSessionCount is the tray's "N active": the sessions working on this machine, as
+// the hub counts them (slotUse) from what syred sees: its PTY tasks, its chats mid-turn
+// or waiting on sub-agents, and the observed sessions that are working. Orchestrator
+// chats are not counted.
+func (d *Daemon) activeSessionCount(activeTaskIDs []string) int {
+	n := len(activeTaskIDs)
+	orchestrator := map[string]bool{}
+	activeChats := map[string]bool{}
+	if d.chat != nil {
+		for _, c := range d.chat.Chats() {
+			if c.FleetTools {
+				orchestrator[c.ChatID] = true
+				continue
+			}
+			if c.TurnActive {
+				activeChats[c.ChatID] = true
+			}
+		}
+	}
+	if d.activity != nil {
+		for _, a := range d.activity.Snapshot() {
+			if a.ChatID != "" && !orchestrator[a.ChatID] && a.HasActiveAgents() {
+				activeChats[a.ChatID] = true
+			}
+		}
+	}
+	n += len(activeChats)
+	if d.discovery != nil {
+		n += d.discovery.activeObservedCount()
+	}
+	return n
 }
 
 // hasObservedSessions reports whether an agent started outside Syre is running here.

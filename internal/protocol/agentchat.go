@@ -60,6 +60,9 @@ type AgentChatOpen struct {
 	AgentSessionID string `json:"agent_session_id,omitempty"`
 	// SystemPrompt is appended to the agent's own system prompt (e.g. orchestrator role).
 	SystemPrompt string `json:"system_prompt,omitempty"`
+	// FleetTools marks an Orchestrator chat, the control plane: syred's memory watchdog
+	// never sheds it (guard.PriorityControl).
+	FleetTools bool `json:"fleet_tools,omitzero"`
 	// MCPServers are extra MCP servers exposed to the agent (e.g. Syre fleet tools and
 	// ask_user, served by the hub with a per-chat bearer token and relayed by syred).
 	MCPServers []AgentMCPServer `json:"mcp_servers,omitempty"`

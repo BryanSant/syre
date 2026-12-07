@@ -181,6 +181,23 @@ func (s *SessionDiscovery) observedPIDs() map[string]int {
 	return out
 }
 
+// activeObservedCount returns the number of observed sessions currently actively working
+// (working, awaiting a decision, or with active background sub-agents).
+func (s *SessionDiscovery) activeObservedCount() int {
+	active := map[string]bool{}
+	if s.observed != nil {
+		active = s.observed.activeIDs()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, p := range s.activeExternal {
+		if p.Status == protocol.ChatStatusWorking || p.Status == protocol.ChatStatusAwaitingDecision {
+			active[id] = true
+		}
+	}
+	return len(active)
+}
+
 // PollObserved reads the agents' session stores once (see observedSessions).
 func (s *SessionDiscovery) PollObserved(ctx context.Context) {
 	if s.observed == nil || agentDiscoveryDisabled() {

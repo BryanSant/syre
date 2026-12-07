@@ -321,8 +321,8 @@ heartbeat metrics (`internal/controller/load.go`):
 
 Raw score = the maximum component; `cause` = that component. The score is an EWMA with a 30 s
 time constant (α = 1 − e^(−Δt/30 s) per heartbeat), so a 10 s spike stays light and a minute at
-full load is heavy. A machine at its concurrency ceiling is marked `full: true` but its load is
-not raised for it (the ceiling is discovered while resources stay healthy). **A machine whose RAM
+full load is heavy. A machine at the session limit its user set is marked `full: true` but its
+load is not raised for it. **A machine whose RAM
 or disk is exhausted, or that is cooling down after a shed, is shown heavy immediately.** That floor
 is for display: admission's hold band weighs the smoothed score without it, since the gate checks
 those conditions itself. Levels: **light < 0.4, medium 0.4–0.75, heavy > 0.75**.

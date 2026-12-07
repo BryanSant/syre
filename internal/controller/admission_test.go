@@ -73,10 +73,15 @@ func TestAdmissionWatermarkHysteresisAndCooldown(t *testing.T) {
 		t.Fatalf("shed cooldown should return cooling_down, got %+v", adm)
 	}
 
-	// Full ceiling.
+	// Explicit operator throttle limit (explicitCap > 0).
 	adm = tr.evaluate("w1", 4, 4, hr, &WorkerLoad{Score: 0.20, Cause: LoadCauseCPU}, capacity.UnknownTaskPeakMB, t0)
 	if adm.State != AdmissionFull {
-		t.Fatalf("active == effectiveMax should return full, got %+v", adm)
+		t.Fatalf("active == explicitCap should return full, got %+v", adm)
+	}
+	// With explicitCap == 0 (unbounded), load & headroom govern — 10 active on light load accepts.
+	adm = tr.evaluate("w1", 10, 0, hr, &WorkerLoad{Score: 0.20, Cause: LoadCauseCPU}, capacity.UnknownTaskPeakMB, t0)
+	if adm.State != AdmissionAccepting {
+		t.Fatalf("unbounded machine with healthy load/headroom should accept, got %+v", adm)
 	}
 }
 

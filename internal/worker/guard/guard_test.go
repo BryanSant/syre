@@ -216,6 +216,19 @@ func TestShedDebounceAndLIFO(t *testing.T) {
 	}
 }
 
+func TestControlPriorityNeverShed(t *testing.T) {
+	g, p, clk := testGuard(ModeAuto)
+	reserve := g.baseline.Reserve
+	attach(g, clk, 400, PriorityControl, "orchestrator")
+	p.set(Signal{Avail: reserve - 1, AvailOK: true})
+	g.tick()
+	clk.add(600 * time.Millisecond)
+	g.tick()
+	if len(p.killed) != 0 {
+		t.Fatalf("PriorityControl (the Orchestrator) was shed: killed=%v", p.killed)
+	}
+}
+
 // TestShedTakesTheHogAndMarksBystanders: within a priority the session using the most
 // memory goes first, and a victim holding little of the used memory is a bystander.
 func TestShedTakesTheHogAndMarksBystanders(t *testing.T) {

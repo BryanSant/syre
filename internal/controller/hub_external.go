@@ -94,9 +94,11 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		}
 		h.broadcastFleetUpdate("event", ev)
 	}
+	var activeChanged bool
 	if updated, err := h.store.GetTask(ctx, taskID); err == nil {
 		if prev != updated.Status {
 			h.recordTaskTransition(ctx, updated, prev, *t.Cause, "")
+			activeChanged = externalStatusActive(prev) != externalStatusActive(updated.Status)
 		}
 		h.broadcastFleetUpdate("task", updated)
 		h.onExternalSessionAdoptCheck(taskID, updated.Status)
@@ -104,6 +106,27 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 	if a, ok := externalActivity(taskID, workerID, p); ok {
 		h.setActivity(a)
 	}
+	if activeChanged && workerID != "" {
+		h.refreshWorkerActive(ctx, workerID)
+	}
+}
+
+func externalStatusActive(status string) bool {
+	return status == protocol.TaskStatusRunning || status == protocol.TaskStatusWaitingInput
+}
+
+// refreshWorkerActive broadcasts an updated worker view with fresh active session count
+// and wakes queued automatic work if the machine can now admit it.
+func (h *Hub) refreshWorkerActive(ctx context.Context, workerID string) {
+	if h.store == nil || workerID == "" {
+		return
+	}
+	w, err := h.store.GetWorker(ctx, workerID)
+	if err != nil {
+		return
+	}
+	h.broadcastFleetUpdate("worker", toWorkerView(w, h.slotUse(ctx)[workerID], h.WorkerMetrics(workerID)))
+	h.rescheduleIfAdmitted(ctx, w)
 }
 
 // isManagedChatSession reports whether a non-released agent chat on workerID already

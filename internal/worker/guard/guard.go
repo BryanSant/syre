@@ -20,6 +20,9 @@ const (
 	// PriorityInteractive is work a person is driving (a user chat). It is shed
 	// only when nothing else is left.
 	PriorityInteractive
+	// PriorityControl is the control plane (an Orchestrator chat): never shed by the
+	// memory watchdog.
+	PriorityControl
 )
 
 // Watchdog timing (docs/design/guardrails.md).
@@ -858,7 +861,7 @@ func pickVictim(sessions []*Session, rss func(*Session) uint64) *Session {
 		s.mu.Lock()
 		gone := s.shed != nil || s.released
 		s.mu.Unlock()
-		if gone {
+		if gone || s.spec.Priority == PriorityControl {
 			continue
 		}
 		if len(cands) > 0 && s.spec.Priority > cands[0].spec.Priority {

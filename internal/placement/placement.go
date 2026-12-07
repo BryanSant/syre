@@ -41,8 +41,8 @@ type Candidate struct {
 	ID string
 	// Headroom is nil when unknown (no heartbeat yet).
 	Headroom *capacity.Headroom
-	// Active and Slots are its running sessions and its concurrency ceiling (an explicit
-	// cap or the discovered AIMD ceiling).
+	// Active and Slots are its working sessions and the ceiling they are weighed against:
+	// the session limit its user set, else one more than it runs (at least 2).
 	Active, Slots int
 	// LocalityMatched of LocalityTotal bound repos have a checkout there (0/0: no repos).
 	LocalityMatched, LocalityTotal int

@@ -756,6 +756,7 @@ type ChatInfo struct {
 	AgentSessionID string
 	LastSeq        int64
 	Cancelling     bool // a cancel was requested for the running turn
+	FleetTools     bool // an Orchestrator chat (not counted as an active session)
 }
 
 // ProcessIDer is implemented by sessions backed by an agent process (every real engine),
@@ -802,6 +803,7 @@ func (m *Manager) Chats() []ChatInfo {
 			ChatID: c.id, Agent: c.opts.Agent, AccountID: c.acct.ID, Open: c.sess != nil,
 			TurnActive: c.turnActive, TurnID: c.turnID, AgentSessionID: c.agentSessionID, LastSeq: c.seq,
 			Cancelling: c.turnActive && !c.cancelAt.IsZero(),
+			FleetTools: c.opts.FleetTools,
 		})
 		c.mu.Unlock()
 	}

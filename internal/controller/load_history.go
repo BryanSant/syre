@@ -56,7 +56,7 @@ type vitalsBucket struct {
 	gpu                           float64 // sum over gpuN heartbeats
 	gpuN                          int
 	loadMax                       float64
-	cause                         string // cause at loadMax
+	cause                         LoadCause // cause at loadMax
 	// spoolSeq is the highest daemon spool seq folded in: storing the bucket advances the
 	// machine's applied seq with it (hub_spool.go).
 	spoolSeq uint64
@@ -64,7 +64,7 @@ type vitalsBucket struct {
 
 // add folds one heartbeat at now into the bucket. When now falls in a later bucket the
 // accumulated one is returned as finished (n > 0) and a new one starts.
-func (b vitalsBucket) add(now time.Time, m *protocol.WorkerMetrics, score float64, cause string) (cur, finished vitalsBucket) {
+func (b vitalsBucket) add(now time.Time, m *protocol.WorkerMetrics, score float64, cause LoadCause) (cur, finished vitalsBucket) {
 	start := now.UTC().Truncate(store.VitalsBucket)
 	if b.n > 0 && !b.start.Equal(start) {
 		finished, b = b, vitalsBucket{}
@@ -99,7 +99,7 @@ func (b vitalsBucket) sample(workerID string) store.VitalsSample {
 	s := store.VitalsSample{
 		WorkerID: workerID, At: b.start, N: b.n,
 		CPU: b.cpu / n, LoadAvg: b.loadAvg / n, Mem: b.mem / n, MemTotal: b.memTotal, Swap: b.swap / n,
-		Load: b.load / n, LoadMax: b.loadMax, Cause: b.cause, SpoolSeq: b.spoolSeq,
+		Load: b.load / n, LoadMax: b.loadMax, Cause: string(b.cause), SpoolSeq: b.spoolSeq,
 	}
 	if b.gpuN > 0 {
 		g := b.gpu / float64(b.gpuN)
@@ -197,9 +197,9 @@ func (h *Hub) liveVitals() []store.VitalsSample {
 // LoadPoint is one aggregated point of a load strip: the sample-weighted mean load, the
 // highest load and the cause at that maximum.
 type LoadPoint struct {
-	Score float64 `json:"score"`
-	Max   float64 `json:"max"`
-	Cause string  `json:"cause"`
+	Score float64   `json:"score"`
+	Max   float64   `json:"max"`
+	Cause LoadCause `json:"cause"`
 }
 
 // WorkerLoadHistory is one worker's load strip; a nil point has no data (offline, or
@@ -229,12 +229,12 @@ type loadCell struct {
 	n     int
 	sum   float64
 	max   float64
-	cause string
+	cause LoadCause
 }
 
 func cellOf(s store.VitalsSample) loadCell {
 	n := max(s.N, 1)
-	return loadCell{at: s.At, n: n, sum: s.Load * float64(n), max: s.LoadMax, cause: s.Cause}
+	return loadCell{at: s.At, n: n, sum: s.Load * float64(n), max: s.LoadMax, cause: LoadCause(s.Cause)}
 }
 
 func (a *loadCell) merge(b loadCell) {
@@ -351,7 +351,7 @@ func (h *Hub) LoadHistory(ctx context.Context, rangeName string, points int, now
 				continue
 			}
 			n := max(r.N, 1)
-			cells[r.WorkerID] = append(cells[r.WorkerID], loadCell{at: r.At, n: n, sum: r.Load.Avg * float64(n), max: r.Load.Max, cause: r.Cause})
+			cells[r.WorkerID] = append(cells[r.WorkerID], loadCell{at: r.At, n: n, sum: r.Load.Avg * float64(n), max: r.Load.Max, cause: LoadCause(r.Cause)})
 		}
 		for k, c := range hours {
 			cells[k.worker] = append(cells[k.worker], *c)

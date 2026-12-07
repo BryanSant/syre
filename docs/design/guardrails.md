@@ -316,7 +316,9 @@ memory for a commit trip): issue runs
 first, then dispatched tasks, then a person's own chat, which goes only when nothing else
 is left. Within a priority the session using the most memory goes, so a shed removes the
 pressure instead of a small run that happened to start last; the most recently started
-breaks a tie. Observed (unmanaged) sessions are never shed.
+breaks a tie. Observed (unmanaged) sessions are never shed, and neither is an Orchestrator
+chat (`PriorityControl`, from `AgentChatOpen.fleet_tools`): the control plane stays up to
+steer everything else.
 
 A victim holding under a quarter of the host's used memory is a **bystander**: the
 machine was full for other reasons (a browser, a person's own chat). The evidence and the
