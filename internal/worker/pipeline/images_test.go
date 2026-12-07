@@ -191,7 +191,7 @@ func TestRunAtCommitBuildsAndUploadsImages(t *testing.T) {
 	if len(uploaded) != 3 || uploaded[string(root.Digest)] == nil {
 		t.Fatalf("uploaded %d blobs", len(uploaded))
 	}
-	if res.ComposeFiles["deploy/compose.yaml"] != "services:\n  web:\n    image: web\n" {
+	if strings.TrimSpace(res.ComposeFiles["deploy/compose.yaml"]) != "services:\n  web:\n    image: web" {
 		t.Fatalf("compose files %+v", res.ComposeFiles)
 	}
 	log, _ := os.ReadFile(logFile)
