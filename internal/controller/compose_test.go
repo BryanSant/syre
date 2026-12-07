@@ -11,6 +11,7 @@ import (
 var domainPackages = []string{
 	"internal/events",
 	"internal/fleet",
+	"internal/sigv4",
 	"internal/blob",
 	"internal/blob/blobhttp",
 	"internal/decision",

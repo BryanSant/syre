@@ -21,6 +21,8 @@
 //	kind = "compose"                     # a compose project built from the repo's images
 //	compose = "deploy/compose.yaml"      # the compose file, a path in the repo
 //	images = { app = "web" }             # compose service -> [[image]] the pipeline builds
+//	                                     # or an external image pinned by digest:
+//	                                     # { db = "ghcr.io/acme/db@sha256:…" }
 //
 // Machines, environments and approval policy are not in this file: they live in the hub,
 // so an agent that edits the file can change how a service runs (reviewed like any code)
@@ -42,6 +44,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/BryanSant/syre/internal/oci"
 	pipelinespec "github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -87,7 +90,9 @@ type Service struct {
 	Run string
 	// Compose is the repo path of a compose service's compose file; Images maps each
 	// compose service the release pins to the pipeline image ([[image]] name) a run of the
-	// same commit built.
+	// same commit built, or to an external image pinned by digest
+	// ("ghcr.io/acme/db@sha256:…", ExternalImage), which the target pulls from its
+	// registry with a credential the hub mints.
 	Compose string
 	Images  map[string]string
 	// Secrets names the environment's secret set the service reads ("" none).
@@ -301,13 +306,27 @@ func composeImages(where string, s Service, images map[string]string, bad func(s
 		if !ValidComposeService(svc) {
 			bad("%s: images: %q is not a compose service name", where, svc)
 		}
-		if !pipelinespec.ValidImageName(img) {
-			bad("%s: images.%s: %q is not an image name of the pipeline ([[image]] name)", where, svc, img)
+		switch {
+		case ExternalImage(img):
+			ref, err := oci.ParseReference(img)
+			switch {
+			case err != nil:
+				bad("%s: images.%s: %v", where, svc, err)
+			case ref.Digest == "":
+				bad("%s: images.%s: an external image is pinned by digest (%s@sha256:…), so a release runs exactly it", where, svc, img)
+			}
+		case !pipelinespec.ValidImageName(img):
+			bad("%s: images.%s: %q is not an image name of the pipeline ([[image]] name) or an external image (host/name@sha256:…)", where, svc, img)
 		}
 		out[svc] = img
 	}
 	return out
 }
+
+// ExternalImage reports whether an images value names an external image (a registry
+// reference: it has a "/", which no pipeline image name has) rather than a pipeline
+// image.
+func ExternalImage(img string) bool { return strings.Contains(img, "/") }
 
 // repoPath says why p is not a path to a file in the repo ("" when it is).
 func repoPath(p string) string {

@@ -18,6 +18,7 @@ import (
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store/sqlite"
@@ -50,7 +51,9 @@ func (f *fakeFleet) Send(machine, msgType string, payload any) error {
 	f.sent = append(f.sent, sentMsg{machine, msgType, payload})
 	return nil
 }
-func (f *fakeFleet) Reply(context.Context, fleet.Link, string, any) error { return nil }
+func (f *fakeFleet) Reply(_ context.Context, to fleet.Link, msgType string, payload any) error {
+	return f.Send(to.Machine, msgType, payload)
+}
 func (f *fakeFleet) ReplyFrame(context.Context, fleet.Link, []byte) error { return nil }
 func (f *fakeFleet) Handle(msgType string, h fleet.Handler)               { f.handlers[msgType] = h }
 func (f *fakeFleet) HandleFrame(byte, fleet.FrameHandler)                 {}
@@ -97,6 +100,22 @@ func (p *placer) Place(_ context.Context, ask fleet.Ask, start func(fleet.Placem
 }
 
 type fakeProjects struct{ repos []deploy.Repo }
+
+// fakeRegistries mints a pull token per reference asked.
+type fakeRegistries struct {
+	mu    sync.Mutex
+	asked []string
+}
+
+func (r *fakeRegistries) PullCredential(_ context.Context, reference string) (oci.Credential, time.Time, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.asked = append(r.asked, reference)
+	if strings.HasPrefix(reference, "docker.io/") {
+		return oci.Credential{}, time.Time{}, false, nil
+	}
+	return oci.Credential{Token: "pull-token"}, time.Now().Add(5 * time.Minute), true, nil
+}
 
 func (p fakeProjects) Project(_ context.Context, id string) (deploy.Project, error) {
 	if id != "proj-1" {
@@ -218,6 +237,7 @@ func (c *fakeChecks) set(sha string, st deploy.ExternalCheck) {
 type world struct {
 	svc    *deploy.Service
 	checks *fakeChecks
+	regs   *fakeRegistries
 	fleet  *fakeFleet
 	bus    *events.Bus
 	db     *sqlite.SQLiteStore
@@ -239,7 +259,8 @@ func newWorld(t *testing.T) *world {
 	ff := &fakeFleet{handlers: map[string]fleet.Handler{}, watchers: map[string]fleet.Watcher{}}
 	w := &world{fleet: ff, bus: bus, db: db, arts: fakeArtifacts{}, got: map[string][]any{},
 		checks: &fakeChecks{state: map[string]deploy.ExternalCheck{}, errs: map[string]error{}}}
-	w.svc = deploy.New(deploy.Deps{Store: deploysql.New(db.DB(), ob), Fleet: ff, Events: bus, Checks: w.checks,
+	w.regs = &fakeRegistries{}
+	w.svc = deploy.New(deploy.Deps{Store: deploysql.New(db.DB(), ob), Fleet: ff, Events: bus, Checks: w.checks, Registries: w.regs,
 		Projects: fakeProjects{repos: []deploy.Repo{{ID: "repo-api", Name: "api"}, {ID: "repo-web", Name: "web"}}},
 		Machines: fakeMachines{}, Artifacts: w.arts, Secrets: fakeSealer{}})
 	events.On(bus, "deploy.release-passed-runs", w.svc.OnRunFinished)
@@ -1086,5 +1107,77 @@ func TestReleaseGateOnExternalChecks(t *testing.T) {
 	}
 	if h := head(); releases() != 1 || h.External.State != deploy.ExternalUnknown || !strings.Contains(h.Problem, "cannot read the external checks of bbbbbbbbbbbb: forge: no credential") {
 		t.Fatalf("unreadable: head %+v", h)
+	}
+}
+
+// A compose service may pin an external image by digest: the release names it by its
+// local name tagged with its digest, nothing of it is in the blob store, and the target
+// applying that release (only it) gets a pull credential for it on asking.
+func TestExternalImageInAComposeService(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	setUp(t, w)
+	t0 := time.Now().UTC()
+	const dbDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	const dbRef = "ghcr.io/acme/db@" + dbDigest
+	w.arts.addImage("repo-web", shaA, "web", "manifest A", string(blob.DigestOf([]byte("config A"))))
+	file := strings.Replace(shopDeployFile, `images = { web = "web" }`, `images = { web = "web", cache = "`+dbRef+`" }`, 1)
+	ev := runEnded("repo-web", "web", shaA, protocol.PipelinePassed, file, t0)
+	ev.ComposeFiles = map[string]string{"deploy/compose.yaml": shopCompose}
+	if err := w.svc.OnRunFinished(ctx, events.Meta{}, ev); err != nil {
+		t.Fatal(err)
+	}
+	rels, _ := w.svc.Releases(ctx, "proj-1", 0)
+	if len(rels) != 1 {
+		heads, _ := w.svc.Heads(ctx, "proj-1")
+		t.Fatalf("releases %+v heads %+v", rels, heads)
+	}
+	sv := rels[0].Services[0]
+	i := slices.IndexFunc(sv.Images, func(im protocol.DeployImage) bool { return im.External })
+	if i < 0 {
+		t.Fatalf("images %+v", sv.Images)
+	}
+	ext := sv.Images[i]
+	if ext.Service != "cache" || ext.Ref != "localhost/ghcr.io/acme/db" || ext.Reference != dbRef || ext.Digest != dbDigest ||
+		ext.Pinned() != "localhost/ghcr.io/acme/db:sha256-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" {
+		t.Fatalf("external image %+v", ext)
+	}
+	if !strings.Contains(sv.Compose, "image: "+ext.Pinned()) || strings.Contains(sv.Compose, "redis:7") {
+		t.Fatalf("compose:\n%s", sv.Compose)
+	}
+	if slices.Contains(sv.Digests(), dbDigest) {
+		t.Fatalf("an external image is not the blob store's: %v", sv.Digests())
+	}
+
+	w.flush(t)
+	a, ok := w.apply(t)["m-dev"]
+	if !ok {
+		t.Fatal("no deploy.apply")
+	}
+	ask := func(machine, deployID, ref string) protocol.DeployCredential {
+		t.Helper()
+		w.fleet.deliver(t, machine, protocol.MsgDeployCredential, protocol.DeployCredentialRequest{ID: "q1", DeployID: deployID, Reference: ref})
+		var got []sentMsg
+		deadline := time.Now().Add(5 * time.Second)
+		for len(got) == 0 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+			got = w.fleet.take(protocol.MsgDeployCredentialResult)
+		}
+		if len(got) != 1 || got[0].machine != machine {
+			t.Fatalf("answers %+v", got)
+		}
+		return got[0].payload.(protocol.DeployCredential)
+	}
+	if c := ask("m-dev", a.DeployID, dbRef); c.ID != "q1" || c.Token != "pull-token" || c.Error != "" || c.ExpiresAt.IsZero() {
+		t.Fatalf("credential %v", c)
+	}
+	if c := ask("m-serve", a.DeployID, dbRef); c.Error == "" || c.Token != "" {
+		t.Fatalf("another machine got %v", c)
+	}
+	if c := ask("m-dev", a.DeployID, "ghcr.io/acme/other@"+dbDigest); !strings.Contains(c.Error, "pins no external image") {
+		t.Fatalf("an image the release does not pin: %v", c)
+	}
+	if got := fmt.Sprintf("%v %+v %#v", protocol.DeployCredential{Token: "pull-token"}, protocol.DeployCredential{Password: "pw"}, protocol.DeployCredential{Token: "pull-token"}); strings.Contains(got, "pull-token") || strings.Contains(got, "pw") {
+		t.Fatalf("a printed credential shows its secret: %s", got)
 	}
 }

@@ -181,3 +181,22 @@ http = "http://127.0.0.1:8081/healthz"
 		t.Fatalf("a binary service with a compose file: %v", err)
 	}
 }
+
+// A compose service may pin an external image by digest; a tag alone is refused.
+func TestParseExternalImage(t *testing.T) {
+	const pinned = "ghcr.io/acme/db@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	f, err := Parse([]byte("[service.shop]\nkind = \"compose\"\ncompose = \"compose.yaml\"\nimages = { web = \"shop-web\", db = \"" + pinned + "\" }\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sv, _ := f.Service("shop")
+	if sv.Images["db"] != pinned || !ExternalImage(sv.Images["db"]) || ExternalImage(sv.Images["web"]) {
+		t.Fatalf("shop %+v", sv)
+	}
+	for _, bad := range []string{"ghcr.io/acme/db:16", "acme/db@sha256:0123", "ghcr.io/Acme/db@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"} {
+		_, err := Parse([]byte("[service.shop]\nkind = \"compose\"\ncompose = \"compose.yaml\"\nimages = { db = \"" + bad + "\" }\n"))
+		if err == nil || !strings.Contains(err.Error(), "images.db") {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+}

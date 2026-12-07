@@ -68,6 +68,7 @@ func (c *clock) advance(d time.Duration) { c.off.Add(int64(d)) }
 type world struct {
 	t     *testing.T
 	svc   *registry.Service
+	st    *registrysql.Store
 	blobs *blob.Service
 	disk  *blob.Disk
 	pins  *blob.Pins
@@ -101,7 +102,8 @@ func newWorld(t *testing.T) *world {
 		{ID: "proj-2", SID: "p9x2c4", Name: "Other Things"},
 		{ID: "proj-3", SID: "p3m4n5", Name: "other-things"},
 	}
-	w.svc, err = registry.New(registry.Deps{Store: registrysql.New(db.DB()), Projects: projects, Blobs: disk, Keeper: w.blobs,
+	w.st = registrysql.New(db.DB())
+	w.svc, err = registry.New(registry.Deps{Store: w.st, Projects: projects, Blobs: disk, Keeper: w.blobs,
 		MaxBlob: 64 << 20, UploadDir: filepath.Join(dir, "blobs", "uploads"), Now: w.clock.now})
 	if err != nil {
 		t.Fatal(err)

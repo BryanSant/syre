@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -135,7 +137,7 @@ func hasCompose(services []protocol.DeployService) bool {
 // an image it has (by digest) is tagged; otherwise it is fetched over the link into a
 // layout, written as an oci-archive and loaded.
 func (a *Applier) ensureImage(ctx context.Context, e envDir, deployID, rel string, im protocol.DeployImage, c Containers) error {
-	pinned := im.Ref + "@" + im.Digest
+	pinned := im.Pinned()
 	tagged := im.Ref + ":" + rel
 	if _, err := a.runtime(ctx, c, "image", "inspect", "--format", "{{.Id}}", pinned); err == nil {
 		if _, err := a.runtime(ctx, c, "tag", pinned, tagged); err != nil {
@@ -157,7 +159,15 @@ func (a *Applier) ensureImage(ctx context.Context, e envDir, deployID, rel strin
 	if err != nil {
 		return err
 	}
-	if err := a.fetchImage(ctx, deployID, l, root); err != nil {
+	name := tagged
+	if im.External {
+		// Pulled from its registry: only this machine's image of an index, which the
+		// runtime then knows by the image's own digest, so it is named by the pinned tag.
+		if root, err = a.pullExternal(ctx, deployID, im, l); err != nil {
+			return fmt.Errorf("pulling image %s: %w", im.Reference, err)
+		}
+		name = pinned
+	} else if err := a.fetchImage(ctx, deployID, l, root); err != nil {
 		return fmt.Errorf("fetching image %s: %w", im.Name, err)
 	}
 	if kind, _ := oci.KindOf(root.MediaType); kind == oci.KindImage {
@@ -170,7 +180,7 @@ func (a *Applier) ensureImage(ctx context.Context, e envDir, deployID, rel strin
 	if err != nil {
 		return err
 	}
-	err = oci.WriteArchive(ctx, f, l, root, tagged)
+	err = oci.WriteArchive(ctx, f, l, root, name)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -180,10 +190,65 @@ func (a *Applier) ensureImage(ctx context.Context, e envDir, deployID, rel strin
 	if _, err := a.runtime(ctx, c, "load", "-i", archive); err != nil {
 		return fmt.Errorf("loading image %s into %s: %w", im.Name, c.Runtime.Name, err)
 	}
+	if im.External {
+		if _, err := a.runtime(ctx, c, "tag", pinned, tagged); err != nil {
+			return fmt.Errorf("tagging image %s: %w", im.Name, err)
+		}
+	}
 	if _, err := a.runtime(ctx, c, "image", "inspect", "--format", "{{.Id}}", pinned); err != nil {
 		return fmt.Errorf("%s loaded image %s but does not find it by its digest (%s): Docker's classic image store drops a loaded image's digest; use Podman, or Docker's containerd image store", c.Runtime.Name, im.Name, im.Digest)
 	}
 	return nil
+}
+
+// pullExternal pulls an external image from its registry into the layout with Syre's
+// client, this machine's platform only, signing in with what the hub hands out for it
+// (asked again once it expires), and returns what it pulled (the image of an index).
+func (a *Applier) pullExternal(ctx context.Context, deployID string, im protocol.DeployImage, l *oci.Layout) (oci.Descriptor, error) {
+	ref, err := oci.ParseReference(im.Reference)
+	if err != nil {
+		return oci.Descriptor{}, err
+	}
+	if ref.Digest != oci.Digest(im.Digest) {
+		return oci.Descriptor{}, fmt.Errorf("%s is not pinned to %s", im.Reference, im.Digest)
+	}
+	c := &oci.Client{HTTP: a.registries, Credentials: &hubCredential{ask: a.credential, deployID: deployID, reference: im.Reference, now: a.now},
+		UserAgent: "syred"}
+	return c.Pull(ctx, ref, l, oci.PullOptions{Platform: &oci.Platform{OS: "linux", Architecture: runtime.GOARCH}})
+}
+
+// hubCredential is an external image's credential source on a target: what the hub
+// hands out for the image (deploy.credential), kept until shortly before it expires.
+type hubCredential struct {
+	ask       func(ctx context.Context, deployID, reference string) (protocol.DeployCredential, error)
+	deployID  string
+	reference string
+	now       func() time.Time
+
+	mu   sync.Mutex
+	have *protocol.DeployCredential
+}
+
+// hubCredentialMargin is how long before it expires a credential is asked for again.
+const hubCredentialMargin = 30 * time.Second
+
+func (h *hubCredential) Credential(ctx context.Context, _ string) (oci.Credential, bool, error) {
+	if h.ask == nil {
+		return oci.Credential{}, false, nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.have == nil || (!h.have.ExpiresAt.IsZero() && h.now().After(h.have.ExpiresAt.Add(-hubCredentialMargin))) {
+		c, err := h.ask(ctx, h.deployID, h.reference)
+		if err != nil {
+			return oci.Credential{}, false, err
+		}
+		h.have = &c
+	}
+	if h.have.Anonymous {
+		return oci.Credential{}, false, nil
+	}
+	return oci.Credential{Username: h.have.Username, Password: h.have.Password, Token: h.have.Token}, true, nil
 }
 
 // fetchImage downloads root and everything it reaches over the link, straight into the
@@ -283,12 +348,16 @@ func validateCompose(where string, sv protocol.DeployService) []error {
 		if _, err := oci.ParseDigest(im.Digest); err != nil {
 			errs = append(errs, fmt.Errorf("%s: image %s: %w", where, im.Name, err))
 		}
-		if _, ok := oci.KindOf(im.MediaType); !ok {
+		if im.External {
+			if ref, err := oci.ParseReference(im.Reference); err != nil || string(ref.Digest) != im.Digest {
+				errs = append(errs, fmt.Errorf("%s: image %s: %q is not a reference pinned to %s", where, im.Name, im.Reference, im.Digest))
+			}
+		} else if _, ok := oci.KindOf(im.MediaType); !ok {
 			errs = append(errs, fmt.Errorf("%s: image %s: %q is not a manifest type", where, im.Name, im.MediaType))
 		}
 		// The local name is never a registry the runtime could pull from instead.
-		if ref, err := oci.ParseReference(im.Ref + "@" + im.Digest); err != nil || ref.Registry != "localhost" || ref.Tag != "" {
-			errs = append(errs, fmt.Errorf("%s: image %s: %q is not a local name (localhost/<project>/<name>)", where, im.Name, im.Ref))
+		if ref, err := oci.ParseReference(im.Pinned()); err != nil || ref.Registry != "localhost" || im.Ref != ref.Registry+"/"+ref.Repository {
+			errs = append(errs, fmt.Errorf("%s: image %s: %q is not a local name (localhost/…)", where, im.Name, im.Ref))
 		}
 	}
 	return errs

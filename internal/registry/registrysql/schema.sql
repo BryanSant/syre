@@ -73,3 +73,61 @@ CREATE TABLE registry_uploads (
     started_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- External registries (docs/design/registry.md, "External registries"). A registry's
+-- credential, by host: kind ghcr | dockerhub | ecr | gar; what people may see of it in
+-- the clear (user name, ECR's access key id and region, GAR's service account); sealed its
+-- secrets (a token, a secret access key, a JSON key: one JSON value sealed with the hub's
+-- secret key, bound to the host); from_environment: ECR's or GAR's secret is read from
+-- the hub's environment when used. last_error and last_used_at are its latest use.
+CREATE TABLE registry_credentials (
+    host             TEXT PRIMARY KEY,
+    kind             TEXT NOT NULL,
+    username         TEXT NOT NULL DEFAULT '',
+    access_key_id    TEXT NOT NULL DEFAULT '',
+    region           TEXT NOT NULL DEFAULT '',
+    client_email     TEXT NOT NULL DEFAULT '',
+    from_environment INTEGER NOT NULL DEFAULT 0,
+    sealed           TEXT NOT NULL DEFAULT '',
+    last_error       TEXT NOT NULL DEFAULT '',
+    last_used_at     TEXT,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
+);
+
+-- A repository of an external registry ("ghcr.io/acme/api") a project's pipeline image
+-- is pushed to after every passed run on its repo's default branch.
+CREATE TABLE registry_push_targets (
+    id         TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    image      TEXT NOT NULL,
+    repository TEXT NOT NULL,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE (project_id, image, repository)
+);
+
+-- One push of a run's image to a target, tagged with its commit. state: queued | pushing
+-- | pushed | failed; a failure is tried again at next_at, a few times.
+CREATE TABLE registry_pushes (
+    id          TEXT PRIMARY KEY,
+    target_id   TEXT NOT NULL REFERENCES registry_push_targets(id) ON DELETE CASCADE,
+    project_id  TEXT NOT NULL,
+    run_id      TEXT NOT NULL,
+    run_sid     TEXT NOT NULL DEFAULT '',
+    image       TEXT NOT NULL,
+    commit_sha  TEXT NOT NULL,
+    digest      TEXT NOT NULL,
+    media_type  TEXT NOT NULL,
+    size        INTEGER NOT NULL,
+    destination TEXT NOT NULL,
+    state       TEXT NOT NULL,
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    next_at     TEXT NOT NULL,
+    error       TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    finished_at TEXT,
+    UNIQUE (target_id, run_id)
+);
+CREATE INDEX registry_pushes_due ON registry_pushes(state, next_at);

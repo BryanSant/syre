@@ -102,7 +102,10 @@ type Deps struct {
 	// Checks reads external CI for the release gate (nil: a gate that asks holds its
 	// head, saying the hub cannot read external CI).
 	Checks ExternalChecks
-	Fleet  fleet.Dispatcher
+	// Registries mints the credentials targets pull external images with (nil: a
+	// target's request is refused).
+	Registries Registries
+	Fleet      fleet.Dispatcher
 	// Secrets seals secret sets (nil: the hub has no secret key; secret sets refuse).
 	Secrets Sealer
 	Audit   Audit
@@ -115,17 +118,18 @@ type Deps struct {
 // Service is the deploy domain's contract: the REST handler (deployhttp), the
 // controller's MCP actions, inspect and pulse, and other domains call these methods only.
 type Service struct {
-	store     Store
-	projects  Projects
-	machines  Machines
-	artifacts Artifacts
-	checks    ExternalChecks
-	fleet     fleet.Dispatcher
-	secrets   Sealer
-	audit     Audit
-	updates   Updates
-	bus       *events.Bus
-	logger    *slog.Logger
+	store      Store
+	projects   Projects
+	machines   Machines
+	artifacts  Artifacts
+	checks     ExternalChecks
+	registries Registries
+	fleet      fleet.Dispatcher
+	secrets    Sealer
+	audit      Audit
+	updates    Updates
+	bus        *events.Bus
+	logger     *slog.Logger
 
 	// mu serializes changes to a deploy's state (two targets' results arriving at once).
 	mu sync.Mutex
@@ -139,12 +143,13 @@ type Service struct {
 // link (the deploys they still apply) and catch up (the deploys they lost, the rollbacks
 // they still owe).
 func New(d Deps) *Service {
-	s := &Service{store: d.Store, projects: d.Projects, machines: d.Machines, artifacts: d.Artifacts, checks: d.Checks, fleet: d.Fleet,
+	s := &Service{store: d.Store, projects: d.Projects, machines: d.Machines, artifacts: d.Artifacts, checks: d.Checks, registries: d.Registries, fleet: d.Fleet,
 		secrets: d.Secrets, audit: d.Audit, updates: d.Updates, bus: d.Events, logger: cmp.Or(d.Logger, slog.Default()),
 		active: map[string]map[string]bool{}}
 	d.Fleet.AddQueue(s)
 	d.Fleet.Handle(protocol.MsgDeployStatus, s.onStatus)
 	d.Fleet.Handle(protocol.MsgDeployResult, s.onResult)
+	d.Fleet.Handle(protocol.MsgDeployCredential, s.onCredential)
 	d.Fleet.Watch(ActiveKind, fleet.Watcher{Linked: s.linked, Current: s.current})
 	return s
 }

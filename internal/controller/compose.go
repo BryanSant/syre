@@ -174,6 +174,7 @@ func (h *Hub) compose(cc composeConfig) error {
 	bus := events.New(outbox, h.logger)
 	pins := &blob.Pins{}
 	images := &registryImages{} // the registry is built below (it needs the blob domain)
+	pulls := &registryPulls{}   // the external registries too
 
 	pipes := pipeline.New(pipeline.Deps{
 		Store: pipelinesql.New(db, outbox), Repos: coreRepos{h}, Fleet: h.dispatch, Updates: browserUpdates{h},
@@ -181,7 +182,7 @@ func (h *Hub) compose(cc composeConfig) error {
 	})
 	deploys := deploy.New(deploy.Deps{
 		Store: deploysql.New(db, outbox), Projects: coreProjects{h}, Machines: coreMachines{h}, Artifacts: pipes, Checks: forgeChecks{h},
-		Fleet: h.dispatch, Secrets: hubSealer{h}, Audit: hubAudit{h}, Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
+		Registries: pulls, Fleet: h.dispatch, Secrets: hubSealer{h}, Audit: hubAudit{h}, Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
 	})
 	pins.Add("releases", deploys)
 	incs := incident.New(incident.Deps{
@@ -240,6 +241,13 @@ func (h *Hub) compose(cc composeConfig) error {
 		events.On(bus, "registry.forget-deleted-project", reg.OnProjectDeleted)
 		images.reg = reg
 	}
+	extDeps := registry.ExternalDeps{Store: registrysql.New(db), Sealer: registrySealer{h}, Tokens: trackerCreds{h}, Projects: coreRegistryProjects{h},
+		Keeper: blobs, Updates: browserUpdates{h}, Logger: h.logger}
+	if disk != nil {
+		extDeps.Blobs = disk // the images pushed to external registries
+	}
+	externals := registry.NewExternals(extDeps)
+	pulls.ext = externals
 
 	// Subscriptions. Names are stable: the outbox records which handled each event.
 	events.On(bus, "pipeline.run-merged-commit", pipes.OnMergeLanded)
@@ -272,6 +280,8 @@ func (h *Hub) compose(cc composeConfig) error {
 	events.On(bus, "maintenance.note-recovered", maint.OnRecovered)
 	events.On(bus, "maintenance.forget-deleted-project", maint.OnProjectDeleted)
 	events.On(bus, "pulse.maintenance-tripped", h.onMaintenanceResponded)
+	events.On(bus, "registry.push-external-images", externals.OnRunFinished)
+	events.On(bus, "registry.forget-deleted-project-pushes", externals.OnProjectDeleted)
 	events.On(bus, "snapshot.clock-delivered-issue", snaps.OnMergeLanded)
 	events.On(bus, "snapshot.reap-deleted-chat", snaps.OnChatDeleted)
 	events.On(bus, "snapshot.reap-deleted-project", snaps.OnProjectDeleted)
@@ -300,7 +310,7 @@ func (h *Hub) compose(cc composeConfig) error {
 			return store.CompactBatchResult{Rows: res.Rows, Items: int(res.Rows), Done: res.Done}, err
 		}}},
 		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs), githostapi.New(git), runbookhttp.New(books),
-			maintenancehttp.New(maint), snapshothttp.New(snaps)},
+			maintenancehttp.New(maint), snapshothttp.New(snaps), registryapi.NewExternals(externals)},
 	}
 	if reg != nil {
 		// Before the blob collector (the pass's last step): what the registry forgets
@@ -314,6 +324,9 @@ func (h *Hub) compose(cc composeConfig) error {
 	h.goBackground(bus.Run)
 	h.goBackground(incs.Run)
 	h.goBackground(maint.Run)
+	if disk != nil {
+		h.goBackground(externals.RunPushes)
+	}
 	h.goBackground(func(ctx context.Context) { deploys.WatchExternal(ctx, cc.externalInterval) })
 	h.goBackground(git.RunPolls)
 	h.goBackground(func(ctx context.Context) {
@@ -487,6 +500,34 @@ func (r *registryImages) UntagImage(ctx context.Context, projectID, name, tag, d
 		return nil
 	}
 	return r.reg.UntagImage(ctx, projectID, name, tag, blob.Digest(digest))
+}
+
+// registryPulls is deploy.Registries over the external registries (set once they are
+// built, after the blob domain).
+type registryPulls struct{ ext *registry.Externals }
+
+func (r *registryPulls) PullCredential(ctx context.Context, reference string) (oci.Credential, time.Time, bool, error) {
+	if r.ext == nil {
+		return oci.Credential{}, time.Time{}, false, errors.New("the hub's external registries are not ready")
+	}
+	return r.ext.PullCredential(ctx, reference)
+}
+
+// registrySealer is registry.Sealer over the hub's secret key, bound to a registry host.
+type registrySealer struct{ h *Hub }
+
+func (s registrySealer) Seal(host, plaintext string) (string, error) {
+	if s.h.secretBox == nil {
+		return "", errors.New("this hub has no secret key")
+	}
+	return s.h.secretBox.Seal(secrets.RegistryCredential(host), plaintext)
+}
+
+func (s registrySealer) Open(host, sealed string) (string, error) {
+	if s.h.secretBox == nil {
+		return "", errors.New("this hub has no secret key")
+	}
+	return s.h.secretBox.Open(secrets.RegistryCredential(host), sealed)
 }
 
 // coreRegistryProjects is registry.Projects over the hub's projects.

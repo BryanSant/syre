@@ -223,6 +223,15 @@ func (s *Service) pinCompose(ctx context.Context, h Head, sv spec.Service, ds *p
 	refs := map[string]string{}
 	for _, svc := range slices.Sorted(maps.Keys(sv.Images)) {
 		name := sv.Images[svc]
+		if spec.ExternalImage(name) {
+			di, err := externalImage(svc, name)
+			if err != nil {
+				return fmt.Sprintf("service %s: image %s (compose service %s): %s", sv.Name, name, svc, err)
+			}
+			ds.Images = append(ds.Images, di)
+			refs[svc] = di.Pinned()
+			continue
+		}
 		img, err := s.artifacts.FindImage(ctx, h.RepoID, h.SHA, name)
 		if errors.Is(err, pipeline.ErrNotFound) {
 			return fmt.Sprintf("service %s runs image %s (compose service %s), which no passed run of %s at %s built", sv.Name, name, svc, h.Repo, short(h.SHA))
@@ -232,7 +241,7 @@ func (s *Service) pinCompose(ctx context.Context, h Head, sv spec.Service, ds *p
 		}
 		di := deployImage(svc, img)
 		ds.Images = append(ds.Images, di)
-		refs[svc] = di.Ref + "@" + di.Digest
+		refs[svc] = di.Pinned()
 	}
 	pinned, err := pinCompose(text, refs)
 	if err != nil {
