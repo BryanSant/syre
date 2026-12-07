@@ -208,6 +208,40 @@ export class AppUpdateService {
     this.setUnrecoverable(true);
   }
 
+  /**
+   * A lazy part of this build could not be loaded: the hub was upgraded under the page
+   * (its old chunks are gone). The page reloads into the new build at once (at most once
+   * a minute; else the "can no longer run" prompt stays up).
+   */
+  chunkFailed(): void {
+    this.markUnrecoverable();
+    this.reloadNow();
+  }
+
+  /**
+   * Turns failed dynamic imports into chunkFailed: Vite's preload errors and any
+   * unhandled rejection that is a failed import. Returns the disposer.
+   */
+  watchChunkErrors(): () => void {
+    if (typeof window === 'undefined') return () => undefined;
+    const onPreload = (ev: Event) => {
+      ev.preventDefault();
+      this.chunkFailed();
+    };
+    const onRejection = (ev: PromiseRejectionEvent) => {
+      if (isChunkLoadError(ev.reason)) {
+        ev.preventDefault();
+        this.chunkFailed();
+      }
+    };
+    window.addEventListener('vite:preloadError', onPreload);
+    window.addEventListener('unhandledrejection', onRejection);
+    return () => {
+      window.removeEventListener('vite:preloadError', onPreload);
+      window.removeEventListener('unhandledrejection', onRejection);
+    };
+  }
+
   dismiss(): void {
     this.setUpdateReady(false);
   }
@@ -218,7 +252,18 @@ interface HubIdentity {
   instance: string;
 }
 
-/** When the desktop app last reloaded itself (sessionStorage). */
+/**
+ * Whether err is a failed dynamic import (a lazy chunk the hub no longer has): the
+ * messages Chromium, Firefox and WebKit give, and Vite's preload error.
+ */
+export function isChunkLoadError(err: unknown): boolean {
+  const msg = err instanceof Error ? `${err.name} ${err.message}` : String(err ?? '');
+  return /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS|Failed to load module script/i.test(
+    msg,
+  );
+}
+
+/** When the page last reloaded itself (sessionStorage). */
 const RELOADED_AT_KEY = 'syre.reloadedAt';
 
 /** The hub's version and instance from /api/health (null when it can't be read). */

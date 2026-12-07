@@ -1,7 +1,7 @@
 import { createRoot, flush } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientService, ApiError, SYRE_REQUEST_HEADER } from './api-client.service';
-import { AppUpdateService, RECONNECTED_EVENT } from './app-update.service';
+import { AppUpdateService, RECONNECTED_EVENT, isChunkLoadError } from './app-update.service';
 import { AuthService, SESSION_EXPIRED_MESSAGE } from './auth.service';
 import {
   ACTIVITY_DISPLAY_STORAGE_KEY,
@@ -154,6 +154,36 @@ describe('Core services (Solid 2.0)', () => {
 
       host.openLink('https://example.com/docs');
       expect(posted.some((m) => m.includes('"openExternal"') && m.includes('https://example.com/docs'))).toBe(true);
+    } finally {
+      host.dispose();
+      dispose();
+    }
+  });
+
+  it('AppUpdateService reloads into the new build when a lazy chunk of the old one fails', () => {
+    expect(isChunkLoadError(new TypeError('Failed to fetch dynamically imported module: /assets/WorkView-AbCdEf12.js'))).toBe(true);
+    expect(isChunkLoadError(new TypeError('Importing a module script failed.'))).toBe(true);
+    expect(isChunkLoadError(new Error('error loading dynamically imported module'))).toBe(true);
+    expect(isChunkLoadError(new Error('boom'))).toBe(false);
+
+    const { update, host, dispose } = createRoot((d) => {
+      const hostSvc = new HostService(() => {}, null);
+      return { update: new AppUpdateService(hostSvc), host: hostSvc, dispose: d };
+    });
+    try {
+      const reloaded = vi.fn();
+      update.reloadPage = reloaded;
+      const stop = update.watchChunkErrors();
+      const ev = new Event('vite:preloadError', { cancelable: true });
+      window.dispatchEvent(ev);
+      flush();
+      expect(ev.defaultPrevented).toBe(true);
+      expect(update.unrecoverable()).toBe(true);
+      expect(reloaded).toHaveBeenCalledTimes(1);
+      // A second failure within a minute does not loop: the prompt stays up instead.
+      window.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+      expect(reloaded).toHaveBeenCalledTimes(1);
+      stop();
     } finally {
       host.dispose();
       dispose();

@@ -3,6 +3,7 @@ import { Errored, Loading, Match, Show, Switch, createSignal, lazy, onSettled } 
 import type { JSX } from '@solidjs/web';
 import { Toaster } from 'solid-sonner';
 import { AppContext, createAppContainer, useApp } from './core/app-context';
+import { isChunkLoadError } from './core/services/app-update.service';
 import { deepLinkFromSearch } from './core/routing/deep-link';
 import { codeFromPath, isLauncherLink } from './features/auth/device-name';
 import { Router } from './router';
@@ -61,10 +62,12 @@ export default function App() {
 
   onSettled(() => {
     const stopUpdates = container.appUpdate.start();
+    const stopChunkWatch = container.appUpdate.watchChunkErrors();
     const stopNotifs = container.notifications.start();
     void container.auth.checkAuth();
     return () => {
       stopUpdates();
+      stopChunkWatch();
       stopNotifs();
       container.dispose();
     };
@@ -74,7 +77,10 @@ export default function App() {
     <AppContext value={container}>
       <PeopleContext value={container.people.byLogin}>
         <Errored
-          fallback={(err, reset) => (
+          fallback={(err, reset) => {
+            // A lazy chunk of an older build: reload into the new one instead of failing.
+            if (isChunkLoadError(err())) queueMicrotask(() => container.appUpdate.chunkFailed());
+            return (
             <div
               class="fixed inset-0 z-[70] flex flex-col gap-3 items-center justify-center bg-[var(--sy-bg-canvas)] text-[var(--sy-red)] fs-13 p-6 text-center"
               role="alert"
@@ -100,7 +106,8 @@ export default function App() {
                 </button>
               </div>
             </div>
-          )}
+            );
+          }}
         >
           <Switch>
             <Match when={container.auth.loading()}>
