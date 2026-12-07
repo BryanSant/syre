@@ -20,6 +20,7 @@ import '../shared/MarkdownView.css';
 import { MachineTargetPicker } from '../shared/machines/MachineTargetPicker';
 import { WorkspaceFolderInput } from '../shared/machines/WorkspaceFolderInput';
 import { ModalDialog } from '../shared/ModalDialog';
+import { SegmentedRadio } from '../shared/SegmentedRadio';
 import { BranchTemplateInput } from '../shared/work-context/BranchTemplateInput';
 import { AgentProfilesSettings } from './AgentProfilesSettings';
 import { CredentialVaultSettings } from './CredentialVaultSettings';
@@ -479,36 +480,13 @@ export function SettingsModal(props: SettingsModalProps) {
                     </Show>
                   </p>
                 </div>
-                <div
-                  role="radiogroup"
-                  aria-labelledby="settings-theme-label"
-                  class="inline-flex items-center gap-0.5 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-1"
+                <SegmentedRadio
+                  options={THEME_OPTIONS}
+                  value={app.theme.preference()}
+                  onChange={(v) => app.theme.setPreference(v)}
+                  labelledBy="settings-theme-label"
                   data-testid="theme-toggle"
-                >
-                  <For each={THEME_OPTIONS}>
-                    {(opt) => (
-                      <button
-                        type="button"
-                        role="radio"
-                        class={[
-                          'sy-hit inline-flex items-center gap-1.5 rounded-[var(--sy-radius-sm)] px-3 py-1.5 fs-12 font-medium cursor-pointer transition-colors',
-                          {
-                            'bg-[var(--sy-surface-2)] text-[var(--sy-text)] shadow-[var(--sy-shadow-raised)]':
-                              app.theme.preference() === opt.value,
-                            'text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] hover:bg-[var(--sy-raised)]':
-                              app.theme.preference() !== opt.value,
-                          },
-                        ]}
-                        aria-checked={app.theme.preference() === opt.value ? 'true' : 'false'}
-                        data-theme-option={opt.value}
-                        onClick={() => app.theme.setPreference(opt.value)}
-                      >
-                        <Icon name={opt.icon} size={13} />
-                        <span>{opt.label}</span>
-                      </button>
-                    )}
-                  </For>
-                </div>
+                />
               </div>
 
               <div
@@ -533,42 +511,21 @@ export function SettingsModal(props: SettingsModalProps) {
                     . Saved on this device.
                   </p>
                 </div>
-                <div
-                  role="radiogroup"
-                  aria-labelledby="settings-code-accent-label"
-                  class="inline-flex items-center gap-0.5 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-1 shrink-0"
+                <SegmentedRadio
+                  options={CODE_ACCENT_OPTIONS}
+                  value={app.theme.codeAccent()}
+                  onChange={(v) => app.theme.setCodeAccent(v)}
+                  labelledBy="settings-code-accent-label"
+                  class="shrink-0"
                   data-testid="code-accent-toggle"
-                >
-                  <For each={CODE_ACCENT_OPTIONS}>
-                    {(opt) => (
-                      <button
-                        type="button"
-                        role="radio"
-                        class={[
-                          'sy-hit inline-flex items-center gap-1.5 rounded-[var(--sy-radius-sm)] px-3 py-1.5 fs-12 font-medium cursor-pointer transition-colors',
-                          {
-                            'bg-[var(--sy-surface-2)] text-[var(--sy-text)] shadow-[var(--sy-shadow-raised)]':
-                              app.theme.codeAccent() === opt.value,
-                            'text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] hover:bg-[var(--sy-raised)]':
-                              app.theme.codeAccent() !== opt.value,
-                          },
-                        ]}
-                        aria-checked={app.theme.codeAccent() === opt.value ? 'true' : 'false'}
-                        data-code-accent-option={opt.value}
-                        onClick={() => app.theme.setCodeAccent(opt.value)}
-                      >
-                        <span
-                          class="h-2.5 w-2.5 rounded-full shrink-0"
-                          style={{
-                            background: app.theme.isDark() ? opt.swatchDark : opt.swatchLight,
-                          }}
-                          aria-hidden="true"
-                        />
-                        <span>{opt.label}</span>
-                      </button>
-                    )}
-                  </For>
-                </div>
+                  lead={(opt) => (
+                    <span
+                      class="h-2.5 w-2.5 rounded-full shrink-0"
+                      style={{ background: app.theme.isDark() ? opt.swatchDark : opt.swatchLight }}
+                      aria-hidden="true"
+                    />
+                  )}
+                />
               </div>
 
               <div
@@ -594,36 +551,14 @@ export function SettingsModal(props: SettingsModalProps) {
                     </Show>
                   </p>
                 </div>
-                <div
-                  role="radiogroup"
-                  aria-labelledby="settings-activity-label"
-                  class="inline-flex items-center gap-0.5 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-1 shrink-0"
+                <SegmentedRadio
+                  options={ACTIVITY_DISPLAY_OPTIONS}
+                  value={app.chatActivityPref.mode()}
+                  onChange={(v) => app.chatActivityPref.setMode(v)}
+                  labelledBy="settings-activity-label"
+                  class="shrink-0"
                   data-testid="activity-display-toggle"
-                >
-                  <For each={ACTIVITY_DISPLAY_OPTIONS}>
-                    {(opt) => (
-                      <button
-                        type="button"
-                        role="radio"
-                        class={[
-                          'sy-hit inline-flex items-center gap-1.5 rounded-[var(--sy-radius-sm)] px-3 py-1.5 fs-12 font-medium cursor-pointer transition-colors',
-                          {
-                            'bg-[var(--sy-surface-2)] text-[var(--sy-text)] shadow-[var(--sy-shadow-raised)]':
-                              app.chatActivityPref.mode() === opt.value,
-                            'text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] hover:bg-[var(--sy-raised)]':
-                              app.chatActivityPref.mode() !== opt.value,
-                          },
-                        ]}
-                        aria-checked={app.chatActivityPref.mode() === opt.value ? 'true' : 'false'}
-                        data-activity-option={opt.value}
-                        onClick={() => app.chatActivityPref.setMode(opt.value)}
-                      >
-                        <Icon name={opt.icon} size={13} />
-                        <span>{opt.label}</span>
-                      </button>
-                    )}
-                  </For>
-                </div>
+                />
               </div>
             </div>
 

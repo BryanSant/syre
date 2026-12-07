@@ -15,6 +15,7 @@ import { IssueId } from './IssueId';
 import { MarkdownView, fileTarget } from './MarkdownView';
 import { ModalDialog } from './ModalDialog';
 import { PeopleContext, PersonBadge } from './PersonBadge';
+import { SegmentedRadio } from './SegmentedRadio';
 import { Popover } from './Popover';
 import { SessionTokenMeter } from './SessionTokenMeter';
 import { ShareDial } from './ShareDial';
@@ -338,6 +339,58 @@ describe('Shared UI primitives (Solid 2.0)', () => {
     expect(oversized.querySelectorAll('.md-code-line')).toHaveLength(1);
     expect(oversized.querySelector('span[style*="color"]')).toBeNull();
     expect(oversized.textContent).toContain('const v1599 = 1599;');
+    unmount();
+  });
+
+  it('SegmentedRadio is a radio group with a roving tab stop and arrow keys that choose', () => {
+    const [value, setValue] = createSignal<'a' | 'b' | 'c'>('b');
+    const { unmount } = render(() => (
+      <>
+        <span id="seg-label">Pick</span>
+        <SegmentedRadio
+          options={[
+            { value: 'a', label: 'A' },
+            { value: 'b', label: 'B' },
+            { value: 'c', label: 'C' },
+          ]}
+          value={value()}
+          onChange={setValue}
+          labelledBy="seg-label"
+        />
+      </>
+    ));
+    const group = screen.getByRole('radiogroup', { name: 'Pick' });
+    const radios = screen.getAllByRole('radio');
+    const tabStops = () => radios.map((r) => r.getAttribute('tabindex'));
+    const checked = () => radios.find((r) => r.getAttribute('aria-checked') === 'true')?.textContent;
+    expect(tabStops()).toEqual(['-1', '0', '-1']);
+    expect(radios[1]).toHaveAttribute('aria-checked', 'true');
+
+    radios[1].focus();
+    fireEvent.keyDown(radios[1], { key: 'ArrowRight' });
+    flush();
+    expect(checked()).toBe('C');
+    expect(document.activeElement).toBe(radios[2]);
+    expect(tabStops()).toEqual(['-1', '-1', '0']);
+
+    fireEvent.keyDown(radios[2], { key: 'ArrowDown' });
+    flush();
+    expect(checked()).toBe('A');
+    expect(document.activeElement).toBe(radios[0]);
+
+    fireEvent.keyDown(radios[0], { key: 'ArrowLeft' });
+    flush();
+    expect(checked()).toBe('C');
+    fireEvent.keyDown(radios[2], { key: 'Home' });
+    flush();
+    expect(checked()).toBe('A');
+    fireEvent.keyDown(radios[0], { key: 'End' });
+    flush();
+    expect(checked()).toBe('C');
+
+    fireEvent.keyDown(group, { key: 'x' });
+    flush();
+    expect(checked()).toBe('C');
     unmount();
   });
 });
