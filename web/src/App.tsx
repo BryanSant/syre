@@ -6,7 +6,7 @@ import { AppContext, createAppContainer, useApp } from './core/app-context';
 import { isChunkLoadError } from './core/services/app-update.service';
 import { deepLinkFromSearch } from './core/routing/deep-link';
 import { codeFromPath, isLauncherLink } from './features/auth/device-name';
-import { Router } from './router';
+import { Router, useDocumentTitle } from './router';
 import { ContextMenuHost } from './shared/context-menu/ContextMenuHost';
 import { PeopleContext } from './shared/PersonBadge';
 
@@ -17,6 +17,7 @@ const PairView = lazy(() => import('./features/auth/PairView'));
 function RouterBridge(props: { children?: JSX.Element }) {
   const app = useApp();
   const navigate = useNavigate();
+  useDocumentTitle();
 
   onSettled(() => {
     app.setNavigator((path: string) => {

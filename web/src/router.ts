@@ -1,5 +1,13 @@
-import { createRouter, defineRoutes, useLocation, useNavigate, useParams } from '@solidjs/router';
-import { lazy, onSettled } from 'solid-js';
+import {
+  type RouteInfo,
+  createRouter,
+  defineRoutes,
+  useLocation,
+  useNavigate,
+  useParams,
+  useRouteMatches,
+} from '@solidjs/router';
+import { createEffect, lazy, onSettled } from 'solid-js';
 import { useApp } from './core/app-context';
 import { isSidSegment, resolveSidRoute } from './core/routing/sid-links';
 import { isPhoneWidth } from './views/media';
@@ -7,6 +15,13 @@ import WorkspaceRoot from './views/WorkspaceRoot';
 import { contained } from './shared/Contained';
 
 export { VIEWS } from './views/nav-views';
+
+declare module '@solidjs/router' {
+  interface RouteInfo {
+    /** The page's name in the window title: `<title> · Syre`. */
+    title?: string;
+  }
+}
 
 // Every route component is lazy-loaded so unauthenticated login and mobile /inbox
 // download zero desktop view or modal JS on cold start.
@@ -82,6 +97,7 @@ export const routes = defineRoutes([
   {
     path: '/approve/:code',
     component: ApproveLogin,
+    info: { title: 'Approve sign-in' },
   },
   {
     component: WorkspaceRoot,
@@ -93,18 +109,22 @@ export const routes = defineRoutes([
       {
         path: '/inbox',
         component: MobileInbox,
+        info: { title: 'Decisions' },
       },
       {
         path: '/inbox/fleet',
         component: MobileFleet,
+        info: { title: 'Fleet' },
       },
       {
         path: '/inbox/ship',
         component: MobileShip,
+        info: { title: 'Ship' },
       },
       {
         path: '/inbox/:sid',
         component: MobileSession,
+        info: { title: 'Session' },
       },
       {
         path: '/updates',
@@ -120,22 +140,27 @@ export const routes = defineRoutes([
           {
             path: '/work/:sid?',
             component: WorkView,
+            info: { title: 'Work' },
           },
           {
             path: '/plan/:sid?',
             component: PlanView,
+            info: { title: 'Plan' },
           },
           {
             path: '/ship/:sid?',
             component: ShipView,
+            info: { title: 'Ship' },
           },
           {
             path: '/fleet/:sid?',
             component: FleetView,
+            info: { title: 'Fleet' },
           },
           {
             path: '/observe',
             component: ObserveView,
+            info: { title: 'Observe' },
           },
         ],
       },
@@ -154,3 +179,20 @@ export const routes = defineRoutes([
 
 export const Router = createRouter({ routes });
 export const { paths } = Router;
+
+/** The window title for a matched route chain (outermost first): the innermost route's title. */
+export function documentTitle(infos: ReadonlyArray<RouteInfo | undefined>): string {
+  const title = infos.findLast((info) => info?.title)?.title;
+  return title ? `${title} · Syre` : 'Syre';
+}
+
+/** Keeps `document.title` on the current route's title ("Work · Syre"). */
+export function useDocumentTitle(): void {
+  const matches = useRouteMatches();
+  createEffect(
+    () => documentTitle(matches().map((m) => m.route.info)),
+    (title) => {
+      document.title = title;
+    },
+  );
+}
