@@ -36,8 +36,13 @@ export function ObservedTranscript(props: ObservedTranscriptProps) {
   });
   const subPanelId = `sy-subpanel-${createUniqueId()}`;
 
+  // Fetched once per task: the hub's live events keep it current. The memo holds the id
+  // still while the row changes (a status, a title), which an effect does not: its compute
+  // reruns, and its apply with it, whenever the item behind props.taskId is replaced, and a
+  // refetch then could replace live events (a /clear's reset) with an older reply.
+  const taskId = createMemo(() => props.taskId);
   createEffect(
-    () => props.taskId,
+    taskId,
     (id) => {
       void app.observed.load(id);
       const timer = setInterval(() => void app.observed.load(id), OBSERVED_RENEW_MS);
