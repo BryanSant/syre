@@ -27,6 +27,20 @@ type Credential struct {
 	Token string
 }
 
+// String names the credential without its password or token (fmt, logs).
+func (c Credential) String() string {
+	switch {
+	case c.Token != "":
+		return "oci.Credential{token}"
+	case c.Username != "" || c.Password != "":
+		return "oci.Credential{user " + c.Username + "}"
+	}
+	return "oci.Credential{}"
+}
+
+// GoString is String (%#v).
+func (c Credential) GoString() string { return c.String() }
+
 // CredentialSource gives the credential for a registry host ("hub.example:8420",
 // "ghcr.io"). ok is false for a registry to use anonymously. The hub's credential is
 // one source; F8 adds one per external registry (GHCR, Docker Hub, ECR, GAR), which
@@ -135,7 +149,21 @@ func (c *Client) base(registry string) string {
 	if plain {
 		return "http://" + registry
 	}
-	return "https://" + registry
+	return "https://" + APIHost(registry)
+}
+
+// DockerHub is Docker Hub's registry name in references ("docker.io/library/postgres");
+// its API is at registry-1.docker.io. Credentials are looked up by the name.
+const DockerHub = "docker.io"
+
+// APIHost is the host a registry's API answers on: Docker Hub's names (docker.io,
+// index.docker.io) are registry-1.docker.io; every other registry is its own name.
+func APIHost(registry string) string {
+	switch registry {
+	case DockerHub, "index.docker.io":
+		return "registry-1.docker.io"
+	}
+	return registry
 }
 
 func isLoopback(registry string) bool {
@@ -268,7 +296,7 @@ func (c *Client) answer(ctx context.Context, registry string, a *hostAuth, scope
 			}
 			return nil
 		case "bearer":
-			tok, err := c.fetchToken(ctx, registry, params, scope)
+			tok, _, err := c.fetchToken(ctx, registry, params, scope)
 			if err != nil {
 				return err
 			}
@@ -281,15 +309,16 @@ func (c *Client) answer(ctx context.Context, registry string, a *hostAuth, scope
 	return fmt.Errorf("%w: %s answered 401 with no challenge Syre can answer (%q)", ErrUnauthorized, registry, challenges)
 }
 
-// fetchToken gets a bearer token from a challenge's realm (the Docker token protocol).
-func (c *Client) fetchToken(ctx context.Context, registry string, params map[string]string, scope string) (string, error) {
+// fetchToken gets a bearer token from a challenge's realm (the Docker token protocol),
+// and how long it lives (0: the token service did not say).
+func (c *Client) fetchToken(ctx context.Context, registry string, params map[string]string, scope string) (string, time.Duration, error) {
 	realm := params["realm"]
 	if realm == "" {
-		return "", fmt.Errorf("%w: %s's bearer challenge has no realm", ErrUnauthorized, registry)
+		return "", 0, fmt.Errorf("%w: %s's bearer challenge has no realm", ErrUnauthorized, registry)
 	}
 	u, err := url.Parse(realm)
 	if err != nil {
-		return "", fmt.Errorf("%w: realm %q: %w", ErrUnauthorized, realm, err)
+		return "", 0, fmt.Errorf("%w: realm %q: %w", ErrUnauthorized, realm, err)
 	}
 	q := u.Query()
 	if s := params["service"]; s != "" {
@@ -301,41 +330,98 @@ func (c *Client) fetchToken(ctx context.Context, registry string, params map[str
 	u.RawQuery = q.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	cred, ok, err := c.credential(ctx, registry)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if ok {
 		if cred.Token != "" {
-			return cred.Token, nil
+			return cred.Token, 0, nil
 		}
 		req.SetBasicAuth(cred.Username, cred.Password)
 	}
+	req.Header.Set("User-Agent", cmp.Or(c.UserAgent, "syre-oci"))
 	resp, err := c.http().Do(req)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer drain(resp)
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%w: the token service %s answered %d", ErrUnauthorized, u.Host, resp.StatusCode)
+		return "", 0, fmt.Errorf("%w: the token service %s answered %d", ErrUnauthorized, u.Host, resp.StatusCode)
 	}
 	var out struct {
 		Token       string `json:"token"`
 		AccessToken string `json:"access_token"`
+		ExpiresIn   int64  `json:"expires_in"`
 	}
 	b, err := readAllMax(resp.Body, 1<<20)
 	if err == nil {
 		err = json.Unmarshal(b, &out)
 	}
 	if err != nil {
-		return "", fmt.Errorf("the token service %s: %w", u.Host, err)
+		return "", 0, fmt.Errorf("the token service %s: %w", u.Host, err)
 	}
 	if tok := cmp.Or(out.Token, out.AccessToken); tok != "" {
-		return tok, nil
+		return tok, time.Duration(max(0, out.ExpiresIn)) * time.Second, nil
 	}
-	return "", fmt.Errorf("%w: the token service %s sent no token", ErrUnauthorized, u.Host)
+	return "", 0, fmt.Errorf("%w: the token service %s sent no token", ErrUnauthorized, u.Host)
+}
+
+// DefaultTokenLife is how long a bearer token lives when its token service does not say
+// (the Docker token protocol's default).
+const DefaultTokenLife = 60 * time.Second
+
+// PullCredential is the narrowest credential that pulls ref, for handing to another
+// client (a deploy target) instead of the credential this client signs in with: for a
+// registry that asks for a bearer token, a token for ref's repository with pull access
+// only, minted now with the client's credential, and when it expires; for a registry
+// that takes Basic, the client's own credential (expires zero: the source decides).
+// ok is false when the registry serves ref with no credential. Nothing is cached.
+func (c *Client) PullCredential(ctx context.Context, ref Reference) (Credential, time.Time, bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, c.repoURL(ref, "manifests/"+ref.Ref()), nil)
+	if err != nil {
+		return Credential{}, time.Time{}, false, err
+	}
+	req.Header.Set("Accept", acceptManifests)
+	req.Header.Set("User-Agent", cmp.Or(c.UserAgent, "syre-oci"))
+	resp, err := c.http().Do(req)
+	if err != nil {
+		return Credential{}, time.Time{}, false, err
+	}
+	drain(resp)
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return Credential{}, time.Time{}, false, nil
+	case http.StatusUnauthorized:
+	default:
+		return Credential{}, time.Time{}, false, failure(resp)
+	}
+	challenges := resp.Header.Values("WWW-Authenticate")
+	for _, ch := range challenges {
+		scheme, params := parseChallenge(ch)
+		switch strings.ToLower(scheme) {
+		case "bearer":
+			// The repository's pull scope, whatever scope the challenge names.
+			delete(params, "scope")
+			tok, life, err := c.fetchToken(ctx, ref.Registry, params, pullScope(ref.Repository))
+			if err != nil {
+				return Credential{}, time.Time{}, false, err
+			}
+			return Credential{Token: tok}, time.Now().Add(cmp.Or(life, DefaultTokenLife)), true, nil
+		case "basic":
+			cred, ok, err := c.credential(ctx, ref.Registry)
+			if err != nil {
+				return Credential{}, time.Time{}, false, err
+			}
+			if !ok {
+				return Credential{}, time.Time{}, false, fmt.Errorf("%w: %s asks for a user name and password", ErrUnauthorized, ref.Registry)
+			}
+			return cred, time.Time{}, true, nil
+		}
+	}
+	return Credential{}, time.Time{}, false, fmt.Errorf("%w: %s answered 401 with no challenge Syre can answer (%q)", ErrUnauthorized, ref.Registry, challenges)
 }
 
 // parseChallenge reads `Bearer realm="…",service="…",scope="…"`.
