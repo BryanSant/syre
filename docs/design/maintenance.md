@@ -222,5 +222,12 @@ Subscribers: `maintenance.respond-tripped`, `maintenance.note-recovered`,
   than Linux for `updates` and `drift`; package managers other than apt and dnf.
 - Scheduling `syre backup` itself: the backup check tells you it stopped; cron or a
   systemd timer runs it.
-- An MCP surface (above) and the web screens (to be built in the Solid app; the REST
-  routes and `fleet.update` above are what they read).
+- An MCP surface (above).
+
+The web app (`web/src/features/maintenance`): Settings → Maintenance makes, changes and
+deletes a project's checks (a kind picker, where it runs as the kind allows, the interval as
+written, and the kind's fields with the hub's defaults as placeholders; the form checks what
+the hub checks, and shows the hub's refusal as it says it). Ship lists each project's checks
+with their verdict (grey before the first run), summary, last and next run, the trip and its
+issue, File issue for a capped trip, Run now, and the recent results (a drift result's steps
+as chips). `/sc…` opens Ship on the check. Live through `fleet.update` kind `maintenance`.

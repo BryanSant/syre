@@ -161,6 +161,16 @@ Argo CD's last answer (sync, revision, health, message) and the rollback commit.
 kind=deploy` shows a gitops environment as `on gitops <repo>@<branch>` and a deploy's
 `gitops: commit <sha>; argo Synced Healthy at <sha>`.
 
+## The web app
+
+Settings → Environments makes an environment that deploys through gitops (a deployer
+switch, then the manifests repo: a repo of the project or a URL, its branch and directory,
+the edits, and optionally Argo CD with the secret set holding `ARGOCD_AUTH_TOKEN`), hides the
+machines of a gitops environment, and shows it as `gitops → repo@branch`. Ship shows the
+same line on the environment, and a gitops deploy's commit (linked to the forge for a repo
+with an external remote; a repo Syre hosts has no web page), its files, unchanged, failed
+tries, Argo CD's sync and health, and the rollback commit.
+
 ## Tests
 
 `internal/deploy/gitops` (the rules: in-place yaml edits that keep comments and quoting,

@@ -219,6 +219,13 @@ browser's hub address, and a button that deletes a tag. REST (person routes,
 repositories: [{id, name, path, tags: [{name, digest, media_type, size, updated_at}]}]}`),
 `DELETE /api/registry/repositories/{repo}/tags/{tag}`.
 
+The same view's **Publish to** lists where the project's pipeline images are pushed (an
+image and a repository), each target's recent pushes with their state and Retry on a failed
+one, live through `fleet.update` kind `registry_push`. Settings → **Registries** lists the
+outside registries with their credential's kind and public parts and sets a credential with
+the kind's own form (GHCR, Docker Hub, ECR, GAR's JSON key from a file, or the hub's
+environment); secrets are write-only ("stored"), and Check signs in now.
+
 There is no MCP surface: no `inspect` kind or `manage_work` action (the MCP schema is at
 2,492 of 2,500 tokens); images are a person's and a build's business.
 

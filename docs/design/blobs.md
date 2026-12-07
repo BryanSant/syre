@@ -137,6 +137,9 @@ WSL (MinIO no longer publishes free images). The controller's `TestBlobStoreInAB
 runs a hub whose `[blobs]` is an S3 bucket with a sealed key: a REST put lands in the
 bucket, a ranged get reads it back.
 
+Settings → Storage shows where the blobs are (the backend and its location) and, when
+listing the store failed, why; the backend is set in `hub.toml` only.
+
 ## Deliberately not done
 
 - No Azure Blob Storage (not S3-compatible); no IAM roles, instance metadata or workload

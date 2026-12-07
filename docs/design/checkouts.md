@@ -125,7 +125,10 @@ starts:
 - **A failure fails the dispatch** with a digest (`failure.category = "prepare"`, the
   script's last output lines), the checkout is removed, and the agent never starts in a
   half-prepared checkout. The `prepare` category's recovery ladder escalates to Decisions:
-  a retry fails the same way until the repo or the machine is fixed.
+  a retry fails the same way until the repo or the machine is fixed. The web app shows the
+  escalated issue in Decisions as a checkout-prep card with the redacted output (retry it
+  once fixed, or open it in Plan), the same note on the issue in Plan, and a run's prep
+  record (base, linked files with their kind, the script's exit, time and output).
 
 ## Restored checkouts (migration, machine switch, fork, epic)
 

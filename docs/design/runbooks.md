@@ -306,9 +306,18 @@ its proofs and each target's steps; both well inside the 250-token digest budget
 for one with `manage_work action=apply_runbook`. The MCP schema stays within its budget
 (2,498 of 2,500 tokens after this phase).
 
-**The web app**: the runbook screens (a Runbooks section in the Ship view and the approval
-card in Decisions) are to be built in the Solid app that replaces the Angular one; the
-REST routes and `fleet.update` above are what they read.
+**The web app** (`web/src/features/runbook`): Ship lists each project's runbooks (repo at
+the revision's commit, its steps, a privileged badge, a problem that keeps it from being
+applied, its proofs: an unavailable proof says it was not proven), and for each environment
+the latest application with every machine's steps as chips (satisfied, applied, failed,
+skipped, would change; a step's note on hover and its output's tail behind a click) and
+Apply. An application awaiting approval is a Decisions card (`ap:<id>`; the desktop dialog
+and the phone's full-screen sheet): the reasons in words, a warning when it is unproven,
+each proof with both passes, each target's plan with a tofu step's redacted plan colored by
+what it creates, changes or destroys, the grant approving gives (this environment, this
+repo, this digest), and the files: every one whole on a first apply, else the unified diff
+against the version last applied (unchanged files collapsed, scripts a privileged step runs
+badged). `/ap…` opens Ship on the application. Live through `fleet.update` kind `runbook`.
 
 ## Deliberately not done
 

@@ -131,8 +131,15 @@ is titled `Incident: api alert HighErrorRate in production`. The pulse trigger a
 `{id}` is an id or sid (`al…`). Unknown members of a body are refused (a misspelt key
 would otherwise drop a credential silently). MCP credentials get 403: what files issues
 and with what credentials is a person's to decide. Browsers get `fleet.update` of kind
-`alert_source` on every change. There is no MCP surface (the Orchestrator sees alerts as
-incidents).
+`alert_source` on every change (the frame carries the source, never its credentials).
+There is no MCP surface (the Orchestrator sees alerts as incidents).
+
+The web app (`web/src/features/alert`): Projects and repos → a project's **Alerts** lists its
+sources with their status line (last poll, failures, backoff, what fires and what is
+unmapped), Poll now, and what fires with its labels as chips and a link to its incident; the
+form takes the kind, URL, environment, interval, routes (matchers to an environment and a
+service) and the kind's credentials, which are write-only: a stored one shows as "stored"
+and an empty field keeps it. Ship lists each project's sources with their status.
 
 `AlertSource`: `id, sid, project_id, environment_id, name, kind, url, username, has_secret,
 interval_ms, routes, enabled, last_poll_at, last_ok_at, last_error, firing, unmapped,

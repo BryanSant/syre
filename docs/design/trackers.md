@@ -124,6 +124,15 @@ one client shared per kind of caller, so a host's limits hold all of its request
 - The syncer skips a tracker whose cycle hit a limit until it ends (its last error says
   until when); a person's sync now still asks and reports it.
 
+## The web app
+
+Projects and repos → a project's **Trackers** connects one with its kind's typed settings,
+shows its last pull and push and its last error (a rate limit says until when), pauses it,
+syncs it now, and pastes the token the hub keeps for its host (write-only, the forge token
+store). A repo's **Release** switch there sets its release gate on external CI, with its
+head's external state, the failed job's digest and a link to the CI; a pipeline run's
+detail and Ship show a commit's external CI too.
+
 ## Tests
 
 `internal/tracker/trackertest.Run` is the **contract** every adapter passes, through the real
