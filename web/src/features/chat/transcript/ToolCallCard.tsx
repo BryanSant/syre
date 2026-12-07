@@ -1,6 +1,7 @@
 import { For, Match, Show, Switch, createMemo, createSignal, createUniqueId } from 'solid-js';
 import { useApp } from '../../../core/app-context';
-import type { ShownToolCall } from '../../../core/models/agent-chat.models';
+import type { ShownToolCall, ToolCallKind } from '../../../core/models/agent-chat.models';
+import { toolCallTone, toolToneClass } from '../../../core/state/chat-activity';
 import { stripTerminal } from '../../../core/state/agent-text';
 import type { ToolItem } from '../../../core/state/chat-transcript';
 import { PathChip } from '../../../shared/file-path/PathChip';
@@ -24,56 +25,27 @@ import {
 import './ToolCallCard.css';
 import { safeHttpUrl } from '../../../shared/safe-url';
 
-export function toolIcon(kind: string | undefined, name = ''): string {
-  switch (kind) {
+export function toolIcon(kind: ToolCallKind | undefined, name = ''): string {
+  switch (toolCallTone(kind, name)) {
     case 'read':
       return 'file';
     case 'edit':
       return 'file-edit';
-    case 'execute':
+    case 'shell':
       return 'shell';
     case 'search':
       return 'search';
+    case 'websearch':
     case 'fetch':
       return 'globe';
     case 'think':
+    case 'agent':
       return 'brain';
+    case 'skill':
+      return 'sparkle';
+    case 'other':
+      return 'wrench';
   }
-  const n = name.toLowerCase();
-  if (/bash|shell|exec|run/.test(n)) return 'shell';
-  if (/edit|write|patch/.test(n)) return 'file-edit';
-  if (/read|view|cat/.test(n)) return 'file';
-  if (/grep|glob|search|find/.test(n)) return 'search';
-  if (/fetch|web|http/.test(n)) return 'globe';
-  if (/^(task|agent|spawn_agent|invoke_subagent|collabagenttoolcall|subagentactivity)$/.test(n))
-    return 'brain';
-  return 'wrench';
-}
-
-export function toolIconTone(kind: string | undefined, name = ''): string {
-  switch (kind) {
-    case 'read':
-      return 'text-[var(--sy-tool-read)]';
-    case 'edit':
-      return 'text-[var(--sy-tool-edit)]';
-    case 'execute':
-      return 'text-[var(--sy-tool-shell)]';
-    case 'search':
-      return 'text-[var(--sy-tool-search)]';
-    case 'fetch':
-      return 'text-[var(--sy-tool-fetch)]';
-    case 'think':
-      return 'text-[var(--sy-tool-think)]';
-  }
-  const n = name.toLowerCase();
-  if (/bash|shell|exec|run/.test(n)) return 'text-[var(--sy-tool-shell)]';
-  if (/edit|write|patch/.test(n)) return 'text-[var(--sy-tool-edit)]';
-  if (/read|view|cat/.test(n)) return 'text-[var(--sy-tool-read)]';
-  if (/grep|glob|search|find/.test(n)) return 'text-[var(--sy-tool-search)]';
-  if (/fetch|web|http/.test(n)) return 'text-[var(--sy-tool-fetch)]';
-  if (/^(task|agent|spawn_agent|invoke_subagent|collabagenttoolcall|subagentactivity)$/.test(n))
-    return 'text-[var(--sy-tool-think)]';
-  return 'text-[var(--sy-text-secondary)]';
 }
 
 type ToolBadge =
@@ -133,8 +105,8 @@ export function ToolCallCard(props: ToolCallCardProps) {
   const childItems = () => props.children ?? [];
   const roots = createMemo(() => app.pathRoots.peek(host?.source()));
   const view = createMemo<ToolView>(() => toolView(props.call));
+  const tone = createMemo(() => toolCallTone(props.call.kind, props.call.name));
   const icon = createMemo(() => toolIcon(props.call.kind, props.call.name));
-  const iconTone = createMemo(() => toolIconTone(props.call.kind, props.call.name));
 
   const header = createMemo<{ text: string; strong?: string; code?: string; path?: string }>(() => {
     const v = view();
@@ -341,7 +313,7 @@ export function ToolCallCard(props: ToolCallCardProps) {
           aria-controls={bodyId}
           onClick={() => setExpanded((v) => !v)}
         >
-          <span class={['shrink-0', iconTone()]}>
+          <span class={['shrink-0', toolToneClass(tone()) ?? 'text-[var(--sy-text-secondary)]']}>
             <Icon name={icon()} size={16} />
           </span>
           <Show

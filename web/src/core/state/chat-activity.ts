@@ -3,7 +3,7 @@
  * intermediate narration, notices) into humanized activity steps and compact coalesced
  * summaries shared by both Compact and Live Preview modes. No Angular.
  */
-import { ShownToolCall } from '../models/agent-chat.models';
+import { ShownToolCall, type ToolCallKind } from '../models/agent-chat.models';
 import { cleanProse, stripTerminal } from './agent-text';
 import { TranscriptItem } from './chat-transcript';
 import { TurnBlock, duration } from './chat-turns';
@@ -12,6 +12,70 @@ import { shortCommand, toolView } from '../../features/chat/transcript/tool-view
 export type ActivityStepKind = 'waiting' | 'thinking' | 'tool' | 'narration' | 'plan' | 'notice';
 export type ActivityStepStatus = 'running' | 'completed' | 'failed' | 'nonzero';
 export type ToolCategory = 'read' | 'edit' | 'shell' | 'search' | 'websearch' | 'fetch' | 'agent' | 'skill' | 'other';
+
+/** The hue of a tool's icon: its category, or think (reasoning, and think tool calls). */
+export type ToolTone = ToolCategory | 'think';
+
+/** The tone a tool call's kind gives it, or null for a kind that says nothing ('other'). */
+function kindTone(kind: ToolCallKind): ToolTone | null {
+  switch (kind) {
+    case 'read':
+      return 'read';
+    case 'edit':
+      return 'edit';
+    case 'execute':
+      return 'shell';
+    case 'search':
+      return 'search';
+    case 'fetch':
+      return 'fetch';
+    case 'think':
+      return 'think';
+    case 'other':
+      return null;
+  }
+}
+
+/** A tool call's tone from its kind, else from its name (`Bash`, `Edit`, `Grep`, `Task`). */
+export function toolCallTone(kind: ToolCallKind | undefined, name = ''): ToolTone {
+  const fromKind = kind ? kindTone(kind) : null;
+  if (fromKind) return fromKind;
+  const n = name.toLowerCase();
+  if (/bash|shell|exec|run/.test(n)) return 'shell';
+  if (/edit|write|patch/.test(n)) return 'edit';
+  if (/read|view|cat/.test(n)) return 'read';
+  if (/grep|glob|search|find/.test(n)) return 'search';
+  if (/fetch|web|http/.test(n)) return 'fetch';
+  if (/^(task|agent|spawn_agent|invoke_subagent|collabagenttoolcall|subagentactivity)$/.test(n)) return 'agent';
+  return 'other';
+}
+
+/**
+ * The text color class of a tone's icon (the --sy-tool-* tokens), or undefined for 'other':
+ * its icon keeps the color of where it sits.
+ */
+export function toolToneClass(tone: ToolTone): string | undefined {
+  switch (tone) {
+    case 'read':
+      return 'text-[var(--sy-tool-read)]';
+    case 'edit':
+      return 'text-[var(--sy-tool-edit)]';
+    case 'shell':
+      return 'text-[var(--sy-tool-shell)]';
+    case 'search':
+      return 'text-[var(--sy-tool-search)]';
+    case 'websearch':
+    case 'fetch':
+      return 'text-[var(--sy-tool-fetch)]';
+    case 'think':
+    case 'agent':
+      return 'text-[var(--sy-tool-think)]';
+    case 'skill':
+      return 'text-[var(--sy-md-code-fg)]';
+    case 'other':
+      return undefined;
+  }
+}
 
 export interface ActivityStep {
   key: string;

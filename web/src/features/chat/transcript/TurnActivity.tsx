@@ -15,6 +15,7 @@ import {
   activityCountLabel,
   activitySteps,
   summarizeTurnActivity,
+  toolToneClass,
 } from '../../../core/state/chat-activity';
 import type { TurnBlock } from '../../../core/state/chat-turns';
 import { Icon } from '../../../shared/Icon';
@@ -28,27 +29,9 @@ export const ELAPSED_SHOW_AFTER_S = 3;
 /** Maximum number of recent steps shown inside the capped live-preview viewport. */
 const PREVIEW_MAX_ROWS = 4;
 
-function stepIconTone(step: ActivityStep): string {
-  if (step.kind === 'thinking') return 'text-[var(--sy-tool-think)]';
-  switch (step.category) {
-    case 'read':
-      return 'text-[var(--sy-tool-read)]';
-    case 'edit':
-      return 'text-[var(--sy-tool-edit)]';
-    case 'shell':
-      return 'text-[var(--sy-tool-shell)]';
-    case 'search':
-      return 'text-[var(--sy-tool-search)]';
-    case 'websearch':
-    case 'fetch':
-      return 'text-[var(--sy-tool-fetch)]';
-    case 'agent':
-      return 'text-[var(--sy-tool-think)]';
-    case 'skill':
-      return 'text-[var(--sy-md-code-fg)]';
-    default:
-      return '';
-  }
+function stepIconTone(step: ActivityStep): string | undefined {
+  if (step.kind === 'thinking') return toolToneClass('think');
+  return step.category ? toolToneClass(step.category) : undefined;
 }
 
 export interface TurnActivityProps {

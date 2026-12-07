@@ -1,8 +1,9 @@
 import {  describe, expect, it } from 'vitest';
 import {  AgentChatError } from '../../../core/models/agent-chat.models';
+import { toolCallTone, toolToneClass } from '../../../core/state/chat-activity';
 import { statusLook } from '../StatusPill';
 import { errorCardView } from './ErrorCard';
-import { toolIconTone } from './ToolCallCard';
+import { toolIcon } from './ToolCallCard';
 
 const NOW = new Date(2026, 10, 23, 12, 0);
 
@@ -49,17 +50,28 @@ describe('status pill', () => {
 
 });
 
-describe('toolIconTone', () => {
-  it('assigns distinct semantic tones to coding tool kinds and names', () => {
-    expect(toolIconTone('read')).toContain('--sy-tool-read');
-    expect(toolIconTone('edit')).toContain('--sy-tool-edit');
-    expect(toolIconTone('execute')).toContain('--sy-tool-shell');
-    expect(toolIconTone('search')).toContain('--sy-tool-search');
-    expect(toolIconTone('fetch')).toContain('--sy-tool-fetch');
-    expect(toolIconTone('think')).toContain('--sy-tool-think');
-    expect(toolIconTone(undefined, 'Bash')).toContain('--sy-tool-shell');
-    expect(toolIconTone(undefined, 'Edit')).toContain('--sy-tool-edit');
-    expect(toolIconTone(undefined, 'Grep')).toContain('--sy-tool-search');
+describe('tool icon tones', () => {
+  it('gives tool kinds and names one category tone, which the icon and its color follow', () => {
+    expect(toolCallTone('read')).toBe('read');
+    expect(toolCallTone('edit')).toBe('edit');
+    expect(toolCallTone('execute')).toBe('shell');
+    expect(toolCallTone('search')).toBe('search');
+    expect(toolCallTone('fetch')).toBe('fetch');
+    expect(toolCallTone('think')).toBe('think');
+    expect(toolCallTone('other', 'Bash')).toBe('shell');
+    expect(toolCallTone(undefined, 'Edit')).toBe('edit');
+    expect(toolCallTone(undefined, 'Grep')).toBe('search');
+    expect(toolCallTone(undefined, 'Task')).toBe('agent');
+    expect(toolCallTone(undefined, 'mystery')).toBe('other');
+
+    expect(toolToneClass('read')).toContain('--sy-tool-read');
+    expect(toolToneClass('shell')).toContain('--sy-tool-shell');
+    expect(toolToneClass('websearch')).toContain('--sy-tool-fetch');
+    expect(toolToneClass('think')).toBe(toolToneClass('agent'));
+    expect(toolToneClass('other')).toBeUndefined();
+
+    expect(toolIcon('execute')).toBe('shell');
+    expect(toolIcon(undefined, 'Task')).toBe('brain');
+    expect(toolIcon('other', 'mystery')).toBe('wrench');
   });
 });
-
