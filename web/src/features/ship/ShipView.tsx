@@ -23,6 +23,9 @@ import {
 } from '../incident/incident.models';
 import { RECENT_DEPLOYS, absoluteTime, ago, decisionTimingLine } from './ship.models';
 import { safeHttpUrl } from '../../shared/safe-url';
+import { ShipOps, hasShipOps, useShipOpsLoad } from '../ops/ShipOps';
+import { GitOpsDeployInfo } from '../deploy/DeployOpsParts';
+import { gitopsSummary } from '../deploy/deploy.models';
 
 /** A glyph beside a deploy's state, so the state never rests on color alone. */
 export function deployGlyph(state: DeployState): string {
@@ -127,9 +130,11 @@ export function ShipView(props: ShipViewProps) {
         incidents: app.incidents.openFor(project.id),
         awaiting: awaiting.filter((d) => d.project_id === project.id),
       }))
-      .filter((p) => p.envs.length > 0)
+      .filter((p) => p.envs.length > 0 || hasShipOps(app, p.project.id))
       .sort((a, b) => a.project.name.localeCompare(b.project.name));
   });
+
+  useShipOpsLoad(() => app.fleet.projects().map((p) => p.id));
 
   onSettled(() => {
     const stopWatch = app.ship.watch();
@@ -168,7 +173,9 @@ export function ShipView(props: ShipViewProps) {
       if (!sid || !hasShipping || typeof document === 'undefined') return;
       const timer = setTimeout(() => {
         document
-          .querySelector(`[data-incident="${sid}"], [data-env-sid="${sid}"]`)
+          .querySelector(
+            `[data-incident="${sid}"], [data-env-sid="${sid}"], [data-application="${sid}"], [data-schedule="${sid}"], [data-source="${sid}"]`,
+          )
           ?.scrollIntoView({ block: 'nearest' });
       });
       return () => clearTimeout(timer);
@@ -436,6 +443,9 @@ export function ShipView(props: ShipViewProps) {
                 </div>
               </Show>
 
+              <ShipOps project={p().project} now={now()} selectedSid={selectedSid()} />
+
+              <Show when={p().envs.length > 0}>
               <div class="flex flex-col gap-1">
                 <h3 class="sy-ship-h3 m-0 fs-11.5 font-semibold uppercase tracking-[0.05em] text-[var(--sy-text-secondary)]">
                   Environments
@@ -485,9 +495,19 @@ export function ShipView(props: ShipViewProps) {
                             </span>
                           </div>
 
-                          <div class="text-[var(--sy-text-secondary)]" data-testid="env-machines">
-                            {env().targets.length ? `On ${targetNames(env())}` : 'No machines yet'}
-                          </div>
+                          <Show
+                            when={env().deployer === 'gitops'}
+                            fallback={
+                              <div class="text-[var(--sy-text-secondary)]" data-testid="env-machines">
+                                {env().targets.length ? `On ${targetNames(env())}` : 'No machines yet'}
+                              </div>
+                            }
+                          >
+                            <div class="font-mono-ide fs-11.5 text-[var(--sy-text-secondary)] break-all" data-testid="env-gitops">
+                              {gitopsSummary(env().gitops)}
+                              {env().gitops?.argocd ? ` · Argo CD ${env().gitops?.argocd?.application}` : ''}
+                            </div>
+                          </Show>
 
                           <Show
                             when={env().current_release_sid}
@@ -543,6 +563,12 @@ export function ShipView(props: ShipViewProps) {
                                               <span class="font-mono-ide" title={repo().sha}>
                                                 {shortSha(repo().sha)}
                                               </span>
+                                              <Show when={repo().external === 'passed'}>
+                                                {' '}
+                                                <span class="text-[var(--sy-green)]" data-testid="release-gate-passed">
+                                                  ✓ external CI passed
+                                                </span>
+                                              </Show>
                                             </li>
                                           )}
                                         </For>
@@ -648,12 +674,20 @@ export function ShipView(props: ShipViewProps) {
                               )}
                             </Show>
                           </span>
+                          <Show when={d().gitops}>
+                            {(g) => (
+                              <div class="basis-full pl-1">
+                                <GitOpsDeployInfo gitops={g()} env={p().envs.find((e) => e.id === d().environment_id)} />
+                              </div>
+                            )}
+                          </Show>
                         </li>
                       );
                     }}
                   </For>
                 </ul>
               </div>
+              </Show>
             </section>
           )}
         </For>

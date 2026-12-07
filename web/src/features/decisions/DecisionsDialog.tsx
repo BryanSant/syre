@@ -29,6 +29,9 @@ import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { Tooltip } from '../../shared/Tooltip';
 import { ReviewPanel } from '../../views/plan/ReviewPanel';
+import { Contained } from '../../shared/Contained';
+import { RunbookApprovalCard } from '../runbook/RunbookApprovalCard';
+import { PrepareDecisionCard } from '../checkout/PrepareDecisionCard';
 import './DecisionsDialog.css';
 
 const CHANGE_LABEL: Record<string, string> = {
@@ -1016,6 +1019,34 @@ export function DecisionsDialog() {
                             decided={decided()[e().key]}
                             onDecision={(decision) => decidedDeploy(e(), decision)}
                           />
+                        )}
+                      </Match>
+
+                      <Match when={e().kind === 'runbook' ? e().runbook : undefined}>
+                        {(a) => (
+                          <Contained name="This runbook card">
+                            <RunbookApprovalCard
+                              application={a()}
+                              pending={e().pending}
+                              decided={decided()[e().key]}
+                              onDecision={(decision) => decidedDeploy(e(), decision)}
+                            />
+                          </Contained>
+                        )}
+                      </Match>
+
+                      <Match when={e().kind === 'prepare' ? e().prepare : undefined}>
+                        {(f) => (
+                          <Contained name="This card">
+                            <PrepareDecisionCard
+                              failure={f()}
+                              pending={e().pending}
+                              onDone={() => {
+                                const key = e().key;
+                                forward(() => app.decisions.advance(key));
+                              }}
+                            />
+                          </Contained>
                         )}
                       </Match>
 

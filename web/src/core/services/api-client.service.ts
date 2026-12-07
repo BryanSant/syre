@@ -315,6 +315,11 @@ export class ApiClientService {
     return (await res.json()) as T;
   }
 
+  /** A request whose success has no body (204 No Content). */
+  async requestNoContent(path: string, init?: RequestInit): Promise<void> {
+    await this.send(path, init);
+  }
+
   getMe(): Promise<AuthMe> {
     return this.request<AuthMe>('/api/auth/me');
   }

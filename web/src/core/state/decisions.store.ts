@@ -45,6 +45,9 @@ import { parseSid } from '../routing/sid-links';
 import { displayId } from '../models/issue-label';
 import type { DeployStore } from '../../features/deploy/deploy.store';
 import type { DeployView } from '../../features/deploy/deploy.models';
+import type { RunbookStore } from '../../features/runbook/runbook.store';
+import type { ApplicationView } from '../../features/runbook/runbook.models';
+import { type PrepareFailure, prepareFailures } from '../../features/checkout/checkout-prep';
 
 /** How long an answered item's receipt shows before the dialog moves on. */
 export const ADVANCE_DELAY_MS = 1200;
@@ -53,7 +56,17 @@ export const CAUGHT_UP_MS = 1600;
 /** Max number of recent decided receipts shown in the Decisions rail. */
 export const RECENT_DECIDED_LIMIT = 5;
 
-export type DecisionKind = 'question' | 'request' | 'veto' | 'review' | 'override' | 'policy' | 'shells' | 'deploy';
+export type DecisionKind =
+  | 'question'
+  | 'request'
+  | 'veto'
+  | 'review'
+  | 'override'
+  | 'policy'
+  | 'shells'
+  | 'deploy'
+  | 'runbook'
+  | 'prepare';
 
 /** Ownership state of a decision item in the Decisions rail and dialog. */
 export type DecisionOwnership = 'waiting_on_you' | 'auto_approving' | 'auto_deciding' | 'decided';
@@ -74,7 +87,7 @@ export function decisionOwnershipLabel(ownership: DecisionOwnership): string {
 
 /** One item in the Decisions queue, as every list and the dialog show it. */
 export interface DecisionEntry {
-  /** q:<question id> · r:<request id> · v:<veto id> · o:<override id> · rv:<work item id> · sh:<session key> · d:<deploy id> */
+  /** q:<question id> · r:<request id> · v:<veto id> · o:<override id> · rv:<work item id> · sh:<session key> · d:<deploy id> · ap:<runbook application id> · pr:<issue id> */
   key: string;
   kind: DecisionKind;
   /** Ownership badge/segment distinguishing human-gated, auto-countdown, and resolved receipts. */
@@ -131,6 +144,15 @@ export interface DecisionEntry {
   shells?: ShellReminder;
   /** A deploy waiting for a person's approval (production, by default). */
   deploy?: DeployView;
+  /** A runbook application waiting for a person's approval. */
+  runbook?: ApplicationView;
+  /** An issue whose run failed in checkout prep (escalated to Decisions). */
+  prepare?: PrepareFailure;
+}
+
+/** One line for a runbook application awaiting approval: "Runbook api@1a2b3c4d to production". */
+export function runbookTitle(a: ApplicationView): string {
+  return `Runbook ${a.repo}@${a.sha.slice(0, 8)} to ${a.environment}`;
 }
 
 /** One line for a deploy awaiting approval: "Deploy rl7qk3m to production". */
@@ -454,6 +476,10 @@ export class DecisionsStore {
   readonly proposals: Accessor<PolicyProposal[]>;
   /** Deploys waiting for a person's approval (the orchestrator cannot approve them). */
   readonly deploys: Accessor<DeployView[]>;
+  /** Runbook applications waiting for a person's approval. */
+  readonly runbookApps: Accessor<ApplicationView[]>;
+  /** Issues whose run failed in checkout prep. */
+  readonly prepares: Accessor<PrepareFailure[]>;
 
   /**
    * Pending entries in priority order: vetoes nobody acknowledged, questions, requests,
@@ -508,6 +534,7 @@ export class DecisionsStore {
     private readonly issues: IssueStore,
     private readonly fleet: FleetStore,
     private readonly deployStore: DeployStore,
+    private readonly runbookStore: RunbookStore,
   ) {
     this.questions = createMemo(() => this.questionsStore.pending());
     this.requests = createMemo(() => this.control.requests());
@@ -517,6 +544,8 @@ export class DecisionsStore {
     this.overrides = createMemo(() => this.control.overrides());
     this.proposals = createMemo(() => this.control.proposals());
     this.deploys = createMemo(() => this.deployStore.awaiting());
+    this.runbookApps = createMemo(() => this.runbookStore.awaiting());
+    this.prepares = createMemo(() => prepareFailures(this.issues.issues(), this.fleet.tasks()));
 
     this.entries = createMemo<DecisionEntry[]>(() => {
       const now = this.now();
@@ -584,6 +613,36 @@ export class DecisionsStore {
           sid: d.sid,
           pending: true,
           deploy: d,
+        });
+      }
+      for (const a of this.runbookApps()) {
+        out.push({
+          key: `ap:${a.id}`,
+          kind: 'runbook',
+          ownership: 'waiting_on_you',
+          tag: 'P2',
+          title: runbookTitle(a),
+          meta: ['runbook', a.project, a.requester === 'orchestrator' ? 'orchestrator' : a.requester, ago(a.created_at)]
+            .filter(Boolean)
+            .join(' · '),
+          at: a.created_at,
+          sid: a.sid,
+          pending: true,
+          runbook: a,
+        });
+      }
+      for (const f of this.prepares()) {
+        out.push({
+          key: `pr:${f.issue.id}`,
+          kind: 'prepare',
+          ownership: 'waiting_on_you',
+          tag: 'P2',
+          title: `Checkout prep failed: ${f.issue.title}`,
+          meta: [displayId(f.issue.sid), 'checkout prep', f.machine, ago(f.at)].filter(Boolean).join(' · '),
+          at: f.at,
+          sid: f.issue.sid,
+          pending: true,
+          prepare: f,
         });
       }
       for (const p of this.proposals()) {

@@ -1,0 +1,68 @@
+/* Runbooks: script diffs, tofu plans and output (Decisions card and Ship); also maintenance results. */
+
+.sy-rb-code {
+  margin: 0;
+  max-height: 22rem;
+  overflow: auto;
+  border-radius: var(--sy-radius-md);
+  background: var(--sy-surface-well);
+  padding: 6px 0;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 4;
+}
+.sy-rb-code > span {
+  display: block;
+  padding: 0 10px;
+  min-width: max-content;
+}
+.sy-rb-code [data-line='add'],
+.sy-rb-code [data-line='create'] {
+  background: var(--sy-green-soft);
+  color: var(--sy-green);
+}
+.sy-rb-code [data-line='del'],
+.sy-rb-code [data-line='destroy'] {
+  background: var(--sy-red-soft);
+  color: var(--sy-red);
+}
+.sy-rb-code [data-line='update'],
+.sy-rb-code [data-line='replace'] {
+  background: var(--sy-amber-soft);
+  color: var(--sy-amber);
+}
+.sy-rb-code [data-line='hunk'] {
+  color: var(--sy-blue);
+}
+.sy-rb-code [data-line='header'] {
+  color: var(--sy-text-muted);
+}
+
+.sy-rb-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0;
+}
+.sy-rb-facts dt {
+  color: var(--sy-text-muted);
+}
+.sy-rb-facts dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--sy-text);
+}
+
+@media (max-width: 640px) {
+  .sy-rb-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .sy-rb-facts dd {
+    margin-bottom: 6px;
+  }
+  .sy-rb-code {
+    max-height: 16rem;
+  }
+}

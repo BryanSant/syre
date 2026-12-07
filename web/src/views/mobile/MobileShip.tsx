@@ -30,6 +30,9 @@ import { Icon } from '../../shared/Icon';
 import { IssueId } from '../../shared/IssueId';
 import './MobileShip.css';
 import { safeHttpUrl } from '../../shared/safe-url';
+import { ShipOps, hasShipOps, useShipOpsLoad } from '../../features/ops/ShipOps';
+import { GitOpsDeployInfo } from '../../features/deploy/DeployOpsParts';
+import { gitopsSummary } from '../../features/deploy/deploy.models';
 
 function deployGlyph(state: DeployState): string {
   switch (state) {
@@ -103,9 +106,11 @@ export function MobileShip() {
         incidents: app.incidents.openFor(project.id),
         awaiting: awaiting.filter((d) => d.project_id === project.id),
       }))
-      .filter((p) => p.envs.length > 0)
+      .filter((p) => p.envs.length > 0 || hasShipOps(app, p.project.id))
       .sort((a, b) => a.project.name.localeCompare(b.project.name));
   });
+
+  useShipOpsLoad(() => app.fleet.projects().map((p) => p.id));
 
   onSettled(() => {
     const stopWatch = app.ship.watch();
@@ -372,6 +377,9 @@ export function MobileShip() {
                   </div>
                 </Show>
 
+                <ShipOps project={p().project} now={now()} selectedSid={selectedSid()} />
+
+                <Show when={p().envs.length > 0}>
                 <div class="flex flex-col gap-1">
                   <h3 class="sy-ship-h3">Environments</h3>
                   <ul
@@ -419,11 +427,20 @@ export function MobileShip() {
                                 {env().requires_approval ? 'Approval required' : 'Deploys by itself'}
                               </span>
                             </div>
-                            <div class="text-[var(--sy-text-secondary)]" data-testid="env-machines">
-                              {env().targets.length
-                                ? `On ${env().targets.map((t) => t.name).join(', ')}`
-                                : 'No machines yet'}
-                            </div>
+                            <Show
+                              when={env().deployer === 'gitops'}
+                              fallback={
+                                <div class="text-[var(--sy-text-secondary)]" data-testid="env-machines">
+                                  {env().targets.length
+                                    ? `On ${env().targets.map((t) => t.name).join(', ')}`
+                                    : 'No machines yet'}
+                                </div>
+                              }
+                            >
+                              <div class="font-mono-ide fs-11.5 text-[var(--sy-text-secondary)] break-all" data-testid="env-gitops">
+                                {gitopsSummary(env().gitops)}
+                              </div>
+                            </Show>
                             <Show
                               when={env().current_release_sid}
                               fallback={
@@ -562,11 +579,19 @@ export function MobileShip() {
                               )}
                             </Show>
                           </span>
+                          <Show when={d().gitops}>
+                            {(g) => (
+                              <div class="basis-full">
+                                <GitOpsDeployInfo gitops={g()} env={p().envs.find((e) => e.id === d().environment_id)} />
+                              </div>
+                            )}
+                          </Show>
                         </li>
                       )}
                     </For>
                   </ul>
                 </div>
+                </Show>
               </section>
             )}
           </For>

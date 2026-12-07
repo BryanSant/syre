@@ -27,6 +27,129 @@ export type ServiceKind = 'binary' | 'compose' | 'image' | 'static';
 /** What asked for a deploy: a new release, a promotion from the previous environment, a rollback. */
 export type DeployTrigger = 'release' | 'promote' | 'rollback';
 
+/** How an environment's deploys reach where it runs (deploy.Deployer): each target's syred, or a manifests repo. */
+export type Deployer = 'syred' | 'gitops';
+
+/** How a gitops edit writes an image's digest (gitops.Kind). */
+export type GitOpsRule = 'kustomize' | 'yaml';
+
+/** One image service's digest written into one file of the manifests repo (deploy.GitOpsEdit). */
+export interface GitOpsEdit {
+  rule: GitOpsRule;
+  service: string;
+  /** Relative to the environment's path (kustomize: kustomization.yaml by default). */
+  file?: string;
+  /** The yaml rule's key path. */
+  key?: string;
+  /** The kustomize rule's images: entry (default: the repository). */
+  name?: string;
+  repository?: string;
+}
+
+/** The Argo CD application a gitops environment's commits feed (deploy.ArgoCD). */
+export interface ArgoCD {
+  url: string;
+  application: string;
+  /** The environment's secret set holding ARGOCD_AUTH_TOKEN. */
+  secret_set: string;
+  timeout_ms?: number;
+}
+
+/** The key of the secret set that holds Argo CD's API token. */
+export const ARGO_TOKEN_KEY = 'ARGOCD_AUTH_TOKEN';
+
+/** A gitops environment's manifests repo (deploy.GitOps): a repo of the project, or a URL. */
+export interface GitOps {
+  repo_id?: string;
+  /** The repo's name (on input, the repo by id, sid or name). */
+  repo?: string;
+  url?: string;
+  branch: string;
+  path?: string;
+  edits: GitOpsEdit[];
+  argocd?: ArgoCD;
+}
+
+/** Argo CD's sync status of an application (gitops.Sync). */
+export type ArgoSync = 'Synced' | 'OutOfSync' | 'Unknown';
+
+/** Argo CD's health status of an application (gitops.Health). */
+export type ArgoHealth = 'Healthy' | 'Progressing' | 'Degraded' | 'Suspended' | 'Missing' | 'Unknown';
+
+export interface ArgoStatus {
+  sync: ArgoSync;
+  revision?: string;
+  health: ArgoHealth;
+  message?: string;
+}
+
+/** What a gitops deploy did in its manifests repo (deploy.GitOpsApply). */
+export interface GitOpsApply {
+  commit?: string;
+  unchanged?: boolean;
+  files?: string[];
+  pushed_at?: string;
+  attempts?: number;
+  next_at?: string;
+  error?: string;
+  argo?: ArgoStatus;
+  checked_at?: string;
+  rollback_commit?: string;
+}
+
+/** A commit's external CI as the release gate records it (deploy.ExternalState; '' when the gate is off). */
+export type ExternalState = '' | 'none' | 'pending' | 'passed' | 'failed' | 'unknown';
+
+export interface ExternalCheck {
+  state: ExternalState;
+  summary?: string;
+  url?: string;
+  digest?: string;
+}
+
+/** Whether a repo's releases wait for its external CI (deploy.ReleaseGate). */
+export interface ReleaseGate {
+  project_id: string;
+  repo_id: string;
+  repo?: string;
+  external_checks: boolean;
+  updated_by?: string;
+  updated_at: string;
+}
+
+/** A repo's newest default-branch commit the release gate looks at (deploy.Head). */
+export interface Head {
+  project_id: string;
+  repo_id: string;
+  repo: string;
+  run_id: string;
+  run_sid: string;
+  sha: string;
+  passed: boolean;
+  problem?: string;
+  external?: ExternalCheck;
+  finished_at: string;
+}
+
+/** A forge's combined state of a commit's checks (forge.ChecksState). */
+export type ChecksState = 'none' | 'pending' | 'passed' | 'failed';
+
+export interface ForgeCheck {
+  name: string;
+  state: ChecksState;
+  url?: string;
+}
+
+/** GET /api/projects/{id}/repos/{repo}/commits/{sha}/checks. */
+export interface CommitStatus {
+  sha: string;
+  state: ChecksState;
+  checks?: ForgeCheck[];
+  failure?: { job: string; url?: string; digest: unknown };
+  /** The failed job's log digest as text. */
+  digest_text?: string;
+}
+
 /** A secret set: its name and keys. Its values are write-only and never come back. */
 export interface SecretSet {
   id: string;
@@ -62,6 +185,8 @@ export interface Deploy {
   started_at?: string;
   finished_at?: string;
   updated_at: string;
+  /** What a gitops environment's deploy did in its manifests repo. */
+  gitops?: GitOpsApply;
 }
 
 /** An environment as the hub shows it (GET /api/projects/{id}/environments). */
@@ -73,6 +198,8 @@ export interface Environment {
   kind: EnvironmentKind;
   requires_approval: boolean;
   position: number;
+  deployer: Deployer;
+  gitops?: GitOps;
   targets: TargetMachine[];
   secret_sets: SecretSet[];
   current_release_id?: string;
@@ -90,6 +217,8 @@ export interface ReleaseRepo {
   sha: string;
   run_id: string;
   run_sid: string;
+  /** The commit's external CI when the repo's release gate waits for it ('' or absent: off). */
+  external?: ExternalState;
 }
 
 export interface Release {
@@ -226,3 +355,171 @@ export function productionTargetRefusal(role: string | undefined): string {
 
 /** An environment variable's name, as a secret's key must be. */
 export const SECRET_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+
+/** "gitops → manifests@main /apps/api" (or the URL's repo): how a gitops environment reads at a glance. */
+export function gitopsSummary(g: GitOps | undefined): string {
+  if (!g) return 'gitops (not set up)';
+  const where = g.repo || (g.url ? g.url.replace(/^https?:\/\//, '').replace(/\.git$/, '') : '?');
+  return `gitops → ${where}@${g.branch}${g.path ? ` /${g.path.replace(/^\/+/, '')}` : ''}`;
+}
+
+export type GitOpsField = 'source' | 'branch' | 'edits' | 'argocd';
+
+/** Why a gitops configuration cannot be saved, field by field (empty: it can). */
+export function gitopsErrors(g: GitOps): Partial<Record<GitOpsField, string>> {
+  const out: Partial<Record<GitOpsField, string>> = {};
+  const repo = (g.repo ?? '').trim();
+  const url = (g.url ?? '').trim();
+  if (!!repo === !!url) out.source = 'Pick a repo of the project or give a git URL (one of them).';
+  else if (url && !/^https?:\/\/[^/\s]+\/\S+$/.test(url)) out.source = 'The URL is an http(s) git URL.';
+  if (!g.branch.trim()) out.branch = 'Name the branch Argo CD or Flux follows.';
+  if (g.edits.length === 0) out.edits = 'Add at least one edit: which image service goes into which file.';
+  for (const e of g.edits) {
+    if (!e.service.trim()) {
+      out.edits = 'Every edit names the image service whose digest it writes.';
+      break;
+    }
+    if (e.rule === 'yaml' && (!(e.file ?? '').trim() || !(e.key ?? '').trim())) {
+      out.edits = 'A yaml edit names its file and the key path it sets.';
+      break;
+    }
+  }
+  if (g.argocd) {
+    const a = g.argocd;
+    if (!/^https?:\/\/\S+$/.test(a.url.trim()) || !a.application.trim() || !a.secret_set.trim()) {
+      out.argocd = `Argo CD needs its URL, the application, and the secret set that holds ${ARGO_TOKEN_KEY}.`;
+    }
+  }
+  return out;
+}
+
+/** A gitops configuration as the hub takes it: trimmed, empty optionals left out. */
+export function gitopsInput(g: GitOps): GitOps {
+  const trim = (s: string | undefined) => (s ?? '').trim();
+  const out: GitOps = {
+    branch: trim(g.branch),
+    edits: g.edits.map((e) => {
+      const edit: GitOpsEdit = { rule: e.rule, service: trim(e.service) };
+      if (trim(e.file)) edit.file = trim(e.file);
+      if (e.rule === 'yaml' && trim(e.key)) edit.key = trim(e.key);
+      if (e.rule === 'kustomize' && trim(e.name)) edit.name = trim(e.name);
+      if (trim(e.repository)) edit.repository = trim(e.repository);
+      return edit;
+    }),
+  };
+  if (trim(g.repo)) out.repo = trim(g.repo);
+  else out.url = trim(g.url);
+  if (trim(g.path)) out.path = trim(g.path);
+  if (g.argocd) {
+    out.argocd = { url: trim(g.argocd.url), application: trim(g.argocd.application), secret_set: trim(g.argocd.secret_set) };
+    if (g.argocd.timeout_ms) out.argocd.timeout_ms = g.argocd.timeout_ms;
+  }
+  return out;
+}
+
+export function argoSyncTone(sync: ArgoSync): DeployTone {
+  switch (sync) {
+    case 'Synced':
+      return 'ok';
+    case 'OutOfSync':
+      return 'waiting';
+    case 'Unknown':
+      return 'muted';
+  }
+}
+
+export function argoHealthTone(health: ArgoHealth): DeployTone {
+  switch (health) {
+    case 'Healthy':
+      return 'ok';
+    case 'Degraded':
+    case 'Missing':
+      return 'bad';
+    case 'Progressing':
+      return 'active';
+    case 'Suspended':
+      return 'waiting';
+    case 'Unknown':
+      return 'muted';
+  }
+}
+
+/** A release gate's external CI in words ('' when the gate is off). */
+export function externalStateLabel(state: ExternalState | undefined): string {
+  const s: ExternalState = state ?? '';
+  switch (s) {
+    case '':
+      return '';
+    case 'none':
+      return 'external CI: none reported yet';
+    case 'pending':
+      return 'external CI running';
+    case 'passed':
+      return 'external CI passed';
+    case 'failed':
+      return 'external CI failed';
+    case 'unknown':
+      return 'external CI unknown';
+  }
+}
+
+export function externalStateTone(state: ExternalState | undefined): DeployTone {
+  const s: ExternalState = state ?? '';
+  switch (s) {
+    case 'passed':
+      return 'ok';
+    case 'failed':
+      return 'bad';
+    case 'none':
+    case 'unknown':
+      return 'waiting';
+    case 'pending':
+      return 'active';
+    case '':
+      return 'muted';
+  }
+}
+
+export function checksStateTone(state: ChecksState): DeployTone {
+  switch (state) {
+    case 'passed':
+      return 'ok';
+    case 'failed':
+      return 'bad';
+    case 'pending':
+      return 'active';
+    case 'none':
+      return 'muted';
+  }
+}
+
+export function checksStateLabel(state: ChecksState): string {
+  switch (state) {
+    case 'passed':
+      return 'passed';
+    case 'failed':
+      return 'failed';
+    case 'pending':
+      return 'running';
+    case 'none':
+      return 'no external CI';
+  }
+}
+
+/**
+ * A commit's page on the forge a git remote names (GitHub, GitLab, Forgejo, Bitbucket), or
+ * undefined when the remote is not an http(s) or scp-style URL of one (a repo Syre hosts has
+ * no web page).
+ */
+export function commitUrl(remote: string | undefined, sha: string): string | undefined {
+  const r = (remote ?? '').trim().replace(/\.git$/, '').replace(/\/+$/, '');
+  if (!/^[0-9a-f]{7,64}$/i.test(sha)) return undefined;
+  let web = r;
+  const scp = /^[\w.-]+@([\w.-]+):(.+)$/.exec(r);
+  if (scp) web = `https://${scp[1]}/${scp[2]}`;
+  if (!/^https?:\/\/[^/]+\/.+/.test(web)) return undefined;
+  const host = new URL(web).host.toLowerCase();
+  if (host.includes('gitlab')) return `${web}/-/commit/${sha}`;
+  if (host.includes('bitbucket')) return `${web}/commits/${sha}`;
+  return `${web}/commit/${sha}`;
+}

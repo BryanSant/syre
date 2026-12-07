@@ -14,6 +14,8 @@ export function forgeKindLabel(kind: string): string {
       return 'GitLab';
     case 'forgejo':
       return 'Forgejo';
+    case 'bitbucket':
+      return 'Bitbucket';
     default:
       return 'Unknown';
   }
@@ -66,7 +68,7 @@ interface ActiveDeviceFlow {
 }
 
 function deviceUnavailableText(kind: string): string {
-  if (kind === 'forgejo') {
+  if (kind === 'forgejo' || kind === 'bitbucket') {
     return 'Token auth only (device sign-in not supported)';
   }
   return 'Device sign-in needs an OAuth app configured';
@@ -75,6 +77,9 @@ function deviceUnavailableText(kind: string): string {
 function deviceUnavailableTooltip(kind: string): string {
   if (kind === 'forgejo') {
     return 'Forgejo does not support OAuth device sign-in; paste a personal access token instead.';
+  }
+  if (kind === 'bitbucket') {
+    return 'Bitbucket has no device sign-in; paste an access token, or user:app-password.';
   }
   return 'Configure forges.github_client_id or forges.gitlab_client_id on the hub to enable device sign-in.';
 }

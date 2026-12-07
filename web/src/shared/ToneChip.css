@@ -1,0 +1,49 @@
+/* A small status chip whose tone shows in color; its words carry the meaning. */
+.sy-tone-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 0;
+  border-radius: var(--sy-radius-pill);
+  font-size: 11.5px;
+  line-height: 1.3;
+  background: var(--sy-raised);
+  color: var(--sy-text-secondary);
+}
+.sy-tone-chip[data-tone='ok'] {
+  background: var(--sy-green-soft);
+  color: var(--sy-green);
+}
+.sy-tone-chip[data-tone='bad'] {
+  background: var(--sy-red-soft);
+  color: var(--sy-red);
+}
+.sy-tone-chip[data-tone='waiting'] {
+  background: var(--sy-amber-soft);
+  color: var(--sy-amber);
+}
+.sy-tone-chip[data-tone='active'] {
+  background: var(--sy-blue-soft);
+  color: var(--sy-blue);
+}
+button.sy-tone-chip {
+  cursor: pointer;
+}
+button.sy-tone-chip:focus-visible {
+  outline: 2px solid var(--sy-focus-ring);
+  outline-offset: 1px;
+}
+.sy-tone-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sy-text);
+}
+@media (pointer: coarse) {
+  button.sy-tone-chip {
+    min-height: 32px;
+  }
+}

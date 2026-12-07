@@ -4,6 +4,8 @@ import type { Project, Repo } from '../../core/models/syre.models';
 import { Icon } from '../../shared/Icon';
 import { formatBytes } from '../../shared/machines/machine-specs';
 import { ModalDialog } from '../../shared/ModalDialog';
+import { Contained } from '../../shared/Contained';
+import { CommitChecks } from '../deploy/DeployOpsParts';
 import {
   type PipelineArtifact,
   type PipelineRun,
@@ -355,6 +357,16 @@ export function PipelineRunsDialog(props: PipelineRunsDialogProps) {
                     <Show when={run().machine}>{(m) => <> · on {m()}</>}</Show>
                     <Show when={dur()}>{(d) => <> · {d()}</>}</Show>
                   </p>
+
+                  <Show when={run().sha && !pipelineRunLive(run()) ? run().sha : undefined}>
+                    {(sha) => (
+                      <div class="mt-2">
+                        <Contained name="External CI" inline>
+                          <CommitChecks projectId={run().project_id} repo={run().repo_id} sha={sha()} />
+                        </Contained>
+                      </div>
+                    )}
+                  </Show>
 
                   <Show when={run().error}>
                     {(err) => (

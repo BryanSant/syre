@@ -58,6 +58,16 @@ import type { PipelineStore } from '../../features/pipeline/pipeline.store';
 import type { DeployStore } from '../../features/deploy/deploy.store';
 import type { IncidentStore } from '../../features/incident/incident.store';
 import type { ShipStore } from '../../features/ship/ship.store';
+import type { RunbookStore } from '../../features/runbook/runbook.store';
+import type { RunbookUpdate } from '../../features/runbook/runbook.models';
+import type { MaintenanceStore } from '../../features/maintenance/maintenance.store';
+import type { MaintenanceUpdate } from '../../features/maintenance/maintenance.models';
+import type { AlertStore } from '../../features/alert/alert.store';
+import type { AlertSource } from '../../features/alert/alert.models';
+import type { ReleaseGateStore } from '../../features/deploy/release-gate.store';
+import type { Head } from '../../features/deploy/deploy.models';
+import type { RegistryPushStore } from '../../features/registry/registry-push.store';
+import type { ImagePush } from '../../features/registry/registry.models';
 import type { ActivityStore } from '../state/activity.store';
 import type { StallStore } from '../state/stall.store';
 import type { AgentAccountsStore } from '../state/agent-accounts.store';
@@ -116,6 +126,11 @@ export interface SyreSocketDeps {
   vault: CredentialVaultStore;
   agentProfiles: AgentProfilesStore;
   updates: UpdateStore;
+  runbooks: RunbookStore;
+  maintenance: MaintenanceStore;
+  alerts: AlertStore;
+  releaseGates: ReleaseGateStore;
+  registryPushes: RegistryPushStore;
 }
 
 export class SyreSocketService {
@@ -261,6 +276,7 @@ export class SyreSocketService {
       void this.deps.agentAccounts.load();
       void this.deps.handoffStore.loadPendingAdopts();
       void this.deps.deploys.loadAwaiting();
+      void this.deps.runbooks.loadAwaiting();
       if (isReconnect) {
         void this.deps.orchestratorStore.onReconnected();
         void this.deps.agentChat.onReconnected();
@@ -366,6 +382,11 @@ export class SyreSocketService {
               deploy?: DeployView;
               environment?: Environment;
               incident?: Incident;
+              runbook?: RunbookUpdate;
+              maintenance?: MaintenanceUpdate;
+              alert_source?: AlertSource;
+              deploy_head?: Head;
+              registry_push?: ImagePush;
             }
           | undefined;
         if (!p) return;
@@ -409,6 +430,16 @@ export class SyreSocketService {
           d.deploys.applyEnvironment(p.environment);
         } else if (p.kind === 'incident' && p.incident) {
           d.incidents.apply(p.incident);
+        } else if (p.kind === 'runbook' && p.runbook) {
+          d.runbooks.applyUpdate(p.runbook);
+        } else if (p.kind === 'maintenance' && p.maintenance) {
+          d.maintenance.applyUpdate(p.maintenance);
+        } else if (p.kind === 'alert_source' && p.alert_source) {
+          d.alerts.apply(p.alert_source);
+        } else if (p.kind === 'deploy_head' && p.deploy_head) {
+          d.releaseGates.applyHead(p.deploy_head);
+        } else if (p.kind === 'registry_push' && p.registry_push) {
+          d.registryPushes.apply(p.registry_push);
         } else if (p.kind === 'device' && p.device) {
           d.devices.apply(p.device);
         } else if (p.kind === 'device_revoked' && p.deleted_id) {

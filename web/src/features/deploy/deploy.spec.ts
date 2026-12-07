@@ -15,6 +15,7 @@ const production: Environment = {
   kind: 'production',
   requires_approval: true,
   position: 1,
+  deployer: 'syred',
   targets: [{ id: 'w-prod', name: 'prod', role: 'serving', allows_deploy: true }],
   secret_sets: [{ id: 's1', environment_id: 'e2', name: 'api', keys: ['DB_PASSWORD'], updated_at: '' }],
   current_release_sid: 'rl1abcd',

@@ -45,6 +45,13 @@ import { ShipApiService } from '../features/ship/ship-api.service';
 import { GithostApiService } from '../features/githost/githost-api.service';
 import { RegistryApiService } from '../features/registry/registry-api.service';
 import { ShipStore } from '../features/ship/ship.store';
+import { RunbookApiService } from '../features/runbook/runbook-api.service';
+import { RunbookStore } from '../features/runbook/runbook.store';
+import { MaintenanceApiService } from '../features/maintenance/maintenance-api.service';
+import { MaintenanceStore } from '../features/maintenance/maintenance.store';
+import { AlertApiService, AlertStore } from '../features/alert/alert.store';
+import { ReleaseGateStore } from '../features/deploy/release-gate.store';
+import { RegistryPushStore } from '../features/registry/registry-push.store';
 import { HotkeyService } from '../layout/hotkey.service';
 import { ConfirmDialogService } from '../shared/confirm-dialog/confirm-dialog.service';
 import { ContextMenuService } from '../shared/context-menu/context-menu.service';
@@ -108,6 +115,14 @@ export interface AppContainer {
   readonly githostApi: GithostApiService;
   readonly registryApi: RegistryApiService;
   readonly ship: ShipStore;
+  readonly runbookApi: RunbookApiService;
+  readonly runbooks: RunbookStore;
+  readonly maintenanceApi: MaintenanceApiService;
+  readonly maintenance: MaintenanceStore;
+  readonly alertApi: AlertApiService;
+  readonly alerts: AlertStore;
+  readonly releaseGates: ReleaseGateStore;
+  readonly registryPushes: RegistryPushStore;
   readonly relogin: ReloginService;
 
   // View & shared UI services
@@ -198,6 +213,14 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
     const githostApi = new GithostApiService(api);
     const registryApi = new RegistryApiService(api);
     const ship = new ShipStore(shipApi, deploys, incidents);
+    const runbookApi = new RunbookApiService(api);
+    const runbooks = new RunbookStore(runbookApi);
+    const maintenanceApi = new MaintenanceApiService(api);
+    const maintenance = new MaintenanceStore(maintenanceApi);
+    const alertApi = new AlertApiService(api);
+    const alerts = new AlertStore(alertApi);
+    const releaseGates = new ReleaseGateStore(deployApi);
+    const registryPushes = new RegistryPushStore(registryApi);
 
     // Late-bound socket reference breaks the ChatTransport <-> SyreSocket cycle cleanly.
     let socketRef: SyreSocketService | null = null;
@@ -205,7 +228,7 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
     const agentChat = new AgentChatStore(api, chatTransport, orchestrator);
 
     const work = new WorkStore(fleet, orchestrator, agentChat, questions, control, takenControl, activity, stalls, api);
-    const decisions = new DecisionsStore(questions, control, work, issues, fleet, deploys);
+    const decisions = new DecisionsStore(questions, control, work, issues, fleet, deploys, runbooks);
     const notifications = new NotificationService(host, navigate, {
       getSettings: () => fleet.settings(),
       pendingQuestions: () => questions.pending(),
@@ -238,6 +261,11 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
       vault,
       agentProfiles,
       updates,
+      runbooks,
+      maintenance,
+      alerts,
+      releaseGates,
+      registryPushes,
     });
     socketRef = socket;
 
@@ -303,6 +331,14 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
       githostApi,
       registryApi,
       ship,
+      runbookApi,
+      runbooks,
+      maintenanceApi,
+      maintenance,
+      alertApi,
+      alerts,
+      releaseGates,
+      registryPushes,
       relogin,
       observe,
       workTabs,

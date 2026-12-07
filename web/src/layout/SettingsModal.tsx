@@ -24,6 +24,9 @@ import { AgentProfilesSettings } from './AgentProfilesSettings';
 import { CredentialVaultSettings } from './CredentialVaultSettings';
 import { EditorSettings } from './EditorSettings';
 import { ForgeSettings } from './ForgeSettings';
+import { Contained } from '../shared/Contained';
+import { RegistriesSettings } from '../features/registry/RegistriesSettings';
+import { MaintenanceSettings } from '../features/maintenance/MaintenanceSettings';
 import { MachineCredentialsSecurity } from './MachineCredentialsSecurity';
 import { PolicyReport } from './PolicyReport';
 import { ShellPolicySettings } from './ShellPolicySettings';
@@ -45,7 +48,14 @@ const ACTIVITY_DISPLAY_OPTIONS: ReadonlyArray<{
   { value: 'compact', label: 'Compact', icon: 'activity' },
 ];
 
-export type SettingsFocusSection = 'forges' | 'orchestrator' | 'autopilot' | 'environments' | null;
+export type SettingsFocusSection =
+  | 'forges'
+  | 'registries'
+  | 'orchestrator'
+  | 'autopilot'
+  | 'environments'
+  | 'maintenance'
+  | null;
 
 export interface SettingsModalProps {
   /** Controlled open state; defaults to `true` when conditionally rendered. */
@@ -111,6 +121,7 @@ export function SettingsModal(props: SettingsModalProps) {
     { id: 'session', label: 'Session' },
     { id: 'delivery', label: 'Delivery' },
     { id: 'forges', label: 'Forges' },
+    { id: 'registries', label: 'Registries' },
     { id: 'credentials', label: 'Credentials' },
     { id: 'agent-profiles', label: 'Agent Profiles' },
     { id: 'devices', label: 'Devices' },
@@ -120,6 +131,7 @@ export function SettingsModal(props: SettingsModalProps) {
     { id: 'autopilot', label: 'Autopilot' },
     { id: 'policy', label: 'Policy' },
     { id: 'environments', label: 'Environments' },
+    { id: 'maintenance', label: 'Maintenance' },
     { id: 'shells', label: 'Shells' },
     { id: 'editor', label: 'Editor' },
     { id: 'storage', label: 'Storage' },
@@ -786,6 +798,11 @@ export function SettingsModal(props: SettingsModalProps) {
 
             {/* Forges, Credential Vault, Agent Profiles */}
             <ForgeSettings />
+
+            {/* Outside registries */}
+            <Contained name="Registries">
+              <RegistriesSettings />
+            </Contained>
             <CredentialVaultSettings />
             <AgentProfilesSettings />
 
@@ -1004,6 +1021,11 @@ export function SettingsModal(props: SettingsModalProps) {
 
             {/* Environments */}
             <EnvironmentsSettings />
+
+            {/* Scheduled maintenance */}
+            <Contained name="Maintenance">
+              <MaintenanceSettings />
+            </Contained>
 
             {/* Shells left running */}
             <div id="settings-shells">

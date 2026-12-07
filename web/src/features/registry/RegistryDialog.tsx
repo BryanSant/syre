@@ -4,6 +4,8 @@ import type { Project } from '../../core/models/syre.models';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { formatBytes } from '../../shared/machines/machine-specs';
+import { Contained } from '../../shared/Contained';
+import { PushTargets } from './PushTargets';
 import {
   type RegistryProject,
   type RegistryRepository,
@@ -182,6 +184,9 @@ export function RegistryDialog(props: RegistryDialogProps) {
               hub is an insecure registry. Machines of the fleet need neither: syred speaks to the
               hub itself.
             </p>
+            <Contained name="Publish to">
+              <PushTargets projectId={props.project.id} images={v().repositories.map((r) => r.path)} />
+            </Contained>
           </>
         )}
       </Show>

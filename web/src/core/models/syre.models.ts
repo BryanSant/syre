@@ -966,6 +966,7 @@ export interface GitInspectResult {
   is_git_repo: boolean;
   branch?: string;
   effective_dir?: string;
+  /** A checkout Syre made (`<root>/.syre/checkouts/<sid>/<repo>`), not the person's own clone. */
   is_worktree: boolean;
   added: number;
   deleted: number;
@@ -1160,6 +1161,27 @@ export interface AutopilotState {
   projects: AutopilotProjectState[];
 }
 
+/** How a linked file is linked into a checkout (protocol.LinkKind). */
+export type LinkKind = 'symlink' | 'hardlink';
+
+/** What syred did to a new checkout from its .syre/checkout.toml before the agent started (protocol.CheckoutPrep). */
+export interface CheckoutPrep {
+  /** The commit the file and the prepare script were read from. */
+  base: string;
+  linked?: { path: string; source: string; kind: LinkKind }[];
+  prepare?: { script: string; exit: number; timed_out?: boolean; duration_ms: number; output?: string };
+}
+
+/** One repo checkout of a task (store.TaskWorktree). */
+export interface TaskWorktree {
+  repo_name: string;
+  checkout_path: string;
+  worktree_path: string;
+  branch?: string;
+  base_sha?: string;
+  prep?: CheckoutPrep;
+}
+
 export interface Task {
   id: string;
   /** Short user-facing ID (shown in the UI); `id` (UUIDv7) keys all state. */
@@ -1185,6 +1207,8 @@ export interface Task {
   git_summary_json?: string;
   /** Latest run digest, when the task worked an issue. */
   digest_json?: string;
+  /** Its checkouts, one per repo, with how each was prepared. */
+  worktrees?: TaskWorktree[];
   exit_code?: number | null;
   created_at: string;
   started_at?: string | null;
@@ -1619,8 +1643,16 @@ export interface CompactionRun {
 }
 
 /** The hub's blob store (pipeline artifacts): internal/blob Stats. */
+/** Where the hub keeps its blobs (config.BlobBackend; hub.toml [blobs] backend). */
+export type BlobBackend = 'disk' | 's3' | 'gcs';
+
 export interface BlobStoreStats {
   available: boolean;
+  /** Where the blobs are kept, and the place: the directory, or s3://bucket/prefix/, gs://bucket/prefix/. */
+  backend?: BlobBackend;
+  location?: string;
+  /** Why the counts are short (the store could not be listed). */
+  error?: string;
   dir?: string;
   blobs: number;
   bytes: number;

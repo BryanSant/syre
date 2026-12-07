@@ -22,6 +22,7 @@ import { issueContext } from '../session-entry';
 import { compactDigest, isContainerKind } from './board-logic';
 import { safeHttpUrl } from '../../shared/safe-url';
 import { compareTimes } from '../../shared/time-order';
+import { IssueCheckoutPrep } from '../../features/checkout/IssueCheckoutPrep';
 
 const STATUSES: readonly IssueStatus[] = [
   'backlog',
@@ -955,6 +956,7 @@ export function IssuePanel(props: IssuePanelProps) {
           >
             {digestText() || 'No digest yet.'}
           </div>
+          <IssueCheckoutPrep issueId={props.issue.id} digest={digest()} />
           <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
             <Show when={repos().length > 1}>
               <select

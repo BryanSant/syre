@@ -1,5 +1,16 @@
 import type { ApiClientService } from '../../core/services/api-client.service';
-import type { DeployView, Environment, EnvironmentKind, Release, SecretSet } from './deploy.models';
+import type {
+  CommitStatus,
+  Deployer,
+  DeployView,
+  Environment,
+  EnvironmentKind,
+  GitOps,
+  Head,
+  Release,
+  ReleaseGate,
+  SecretSet,
+} from './deploy.models';
 
 /** The fields of an environment a person sets (POST/PATCH). */
 export interface EnvironmentInput {
@@ -7,6 +18,15 @@ export interface EnvironmentInput {
   kind?: EnvironmentKind;
   requires_approval?: boolean;
   position?: number;
+  deployer?: Deployer;
+  /** A gitops environment's manifests repo (only with deployer gitops). */
+  gitops?: GitOps;
+}
+
+/** GET /api/projects/{id}/release-gates. */
+export interface ReleaseGates {
+  gates: ReleaseGate[];
+  heads: Head[];
 }
 
 /**
@@ -125,5 +145,25 @@ export class DeployApiService {
       method: 'POST',
       body: JSON.stringify({ note: note ?? '' }),
     });
+  }
+
+  /** The repos' release gates and heads (with their external CI). */
+  releaseGates(projectId: string): Promise<ReleaseGates> {
+    return this.api.request(`/api/projects/${encodeURIComponent(projectId)}/release-gates`);
+  }
+
+  /** Makes a repo's releases wait for its external CI too (or not). */
+  setReleaseGate(projectId: string, repo: string, externalChecks: boolean): Promise<ReleaseGate> {
+    return this.api.request(
+      `/api/projects/${encodeURIComponent(projectId)}/repos/${encodeURIComponent(repo)}/release-gate`,
+      { method: 'PUT', body: JSON.stringify({ external_checks: externalChecks }) },
+    );
+  }
+
+  /** A commit's checks as the repo's forge reports them (502 with the reason when it cannot be asked). */
+  commitChecks(projectId: string, repo: string, sha: string): Promise<CommitStatus> {
+    return this.api.request(
+      `/api/projects/${encodeURIComponent(projectId)}/repos/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/checks`,
+    );
   }
 }

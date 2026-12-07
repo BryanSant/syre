@@ -25,6 +25,10 @@ export const SID_PREFIXES = [
   'rl', // release
   'dp', // deploy
   'nc', // incident
+  'ap', // runbook application
+  'gp', // runbook proof
+  'sc', // maintenance schedule
+  'al', // alert source
 ] as const;
 
 export type SidPrefix = (typeof SID_PREFIXES)[number];
@@ -103,9 +107,14 @@ export function resolveSidRoute(sid: string, options: { phone?: boolean } = {}):
       return phone ? '/inbox' : '/plan';
     case 'nc':
     case 'en':
-      // An incident or an environment: Ship, outlined there.
+    case 'ap':
+    case 'sc':
+    case 'al':
+      // An incident, an environment, a runbook application, a maintenance check or an
+      // alert source: Ship, outlined there.
       return phone ? '/inbox/ship' : `/ship/${canonical}`;
     case 'rl':
+    case 'gp':
       return phone ? '/inbox/ship' : '/ship';
     case 'dp':
     case 'q':

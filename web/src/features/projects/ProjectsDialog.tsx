@@ -25,6 +25,9 @@ import { PipelineRunsDialog } from '../pipeline/PipelineRunsDialog';
 import { credentialHelperCommand, deliveryChoicesFor, isHostedRepo, repoLocation } from '../githost/githost';
 import { RepoGit } from '../githost/RepoGit';
 import { RegistryDialog } from '../registry/RegistryDialog';
+import { TrackersDialog } from '../tracker/TrackersDialog';
+import { AlertSourcesDialog } from '../alert/AlertSourcesDialog';
+import { ReleaseGatePanel } from '../deploy/DeployOpsParts';
 
 /** An example hub-stored pipeline (the .syre/pipeline.toml format). */
 export const PIPELINE_PLACEHOLDER = '[[step]]\nname = "test"\nrun = "go test ./..."';
@@ -169,6 +172,8 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
   const [runsOf, setRunsOf] = createSignal<{ project: Project; repo: Repo } | null>(null);
   /** The project whose registry images are open (over this dialog). */
   const [registryOf, setRegistryOf] = createSignal<Project | null>(null);
+  /** The project whose trackers or alert sources dialog is open. */
+  const [opsOf, setOpsOf] = createSignal<{ project: Project; what: 'trackers' | 'alerts' } | null>(null);
   const [selectedTargets, setSelectedTargets] = createSignal<Record<string, string>>({});
   /** Unsaved pipeline edits by repo id. */
   const [pipelineDrafts, setPipelineDrafts] = createSignal<Record<string, string>>({});
@@ -452,9 +457,9 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
   return (
     <>
       <ModalDialog
-        open={(props.open ?? true) && !runsOf() && !registryOf()}
+        open={(props.open ?? true) && !runsOf() && !registryOf() && !opsOf()}
         onOpenChange={(next) => {
-          if (!next && !runsOf() && !registryOf()) props.onClose();
+          if (!next && !runsOf() && !registryOf() && !opsOf()) props.onClose();
         }}
         labelledBy="sy-projects-title"
         panelClass="w-full max-w-2xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 max-h-[86vh] overflow-y-auto"
@@ -646,6 +651,28 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
                         onClick={() => setRegistryOf(p())}
                       >
                         Images
+                      </button>
+                    </Tooltip>
+                    <Tooltip text="Sync the project's issues with GitHub Issues, Linear, Jira or ka">
+                      <button
+                        type="button"
+                        class="sy-btn sy-btn-sm"
+                        data-testid={`project-trackers-${p().sid}`}
+                        aria-label={`Trackers of ${p().name}`}
+                        onClick={() => setOpsOf({ project: p(), what: 'trackers' })}
+                      >
+                        Trackers
+                      </button>
+                    </Tooltip>
+                    <Tooltip text="Alertmanager, Datadog or Grafana alerts that become incidents">
+                      <button
+                        type="button"
+                        class="sy-btn sy-btn-sm"
+                        data-testid={`project-alerts-${p().sid}`}
+                        aria-label={`Alert sources of ${p().name}`}
+                        onClick={() => setOpsOf({ project: p(), what: 'alerts' })}
+                      >
+                        Alerts
                       </button>
                     </Tooltip>
                     <button
@@ -1013,6 +1040,9 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
                               </select>
                             </div>
 
+                            <div class="ml-5 mb-1">
+                              <ReleaseGatePanel projectId={p().id} repo={r()} />
+                            </div>
                             <Show when={isHostedRepo(r()) && r().clone_url}>
                               {(cloneUrl) => (
                                 <p
@@ -1125,6 +1155,16 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
       </Show>
       <Show when={registryOf()}>
         {(p) => <RegistryDialog project={p()} onClose={() => setRegistryOf(null)} />}
+      </Show>
+      <Show when={opsOf()}>
+        {(o) => (
+          <Show
+            when={o().what === 'trackers'}
+            fallback={<AlertSourcesDialog project={o().project} onClose={() => setOpsOf(null)} />}
+          >
+            <TrackersDialog project={o().project} onClose={() => setOpsOf(null)} />
+          </Show>
+        )}
       </Show>
     </>
   );

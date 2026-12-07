@@ -1,6 +1,6 @@
 import { For, Match, Show, Switch, createMemo, createSignal, onSettled } from 'solid-js';
 import { useApp } from '../core/app-context';
-import type { CompactionRun, RetentionDays, StorageResponse } from '../core/models/syre.models';
+import type { BlobStoreStats, CompactionRun, RetentionDays, StorageResponse } from '../core/models/syre.models';
 import { Tooltip } from '../shared/Tooltip';
 import { formatBytes } from '../shared/machines/machine-specs';
 import type { BlobCollection, RegistryCounts } from '../features/registry/registry.models';
@@ -17,6 +17,9 @@ const KIND_COLORS: Record<string, string> = {
   deploys: '#ff9e64',
   incidents: '#db4b4b',
   registry: '#2ac3de',
+  runbooks: '#c0caf5',
+  maintenance: '#b4f9f8',
+  alerts: '#ff007c',
   other: '#6b6f7a',
 };
 
@@ -39,6 +42,10 @@ export const KIND_HINTS: Record<string, string> = {
     'Incidents of deployed services: their failing checks, the machines that reported them, their timelines and the fixes that landed for them.',
   registry:
     'The OCI registry’s repositories, tags, manifests and uploads in progress (the images’ layers are in the blob store).',
+  runbooks:
+    'Runbook revisions (each repo’s host.toml and scripts at a reviewed commit), their proofs on disposable guests, and their applications to environments with every step’s outcome.',
+  maintenance: 'Maintenance schedules and their recent results (each schedule keeps its newest 100).',
+  alerts: 'Alert sources (their sealed credentials) and the alerts each has firing now.',
   other: 'Everything else: tasks, chats, settings, machines, indexes and free pages.',
 };
 
@@ -59,6 +66,19 @@ const STEP_LABELS: Record<string, string> = {
 export function registryText(r: RegistryCounts): string {
   const n = (v: number, one: string, many: string) => `${v} ${v === 1 ? one : many}`;
   return `${n(r.repositories, 'repository', 'repositories')}, ${n(r.tags, 'tag', 'tags')}, ${n(r.manifests, 'manifest', 'manifests')}`;
+}
+
+/** Where the blob store keeps blobs, in words ("On disk at …", "In S3: s3://bucket/prefix/"). */
+export function blobBackendText(b: Pick<BlobStoreStats, 'backend' | 'location' | 'dir'>): string {
+  const where = b.location || b.dir || '';
+  switch (b.backend ?? 'disk') {
+    case 'disk':
+      return `Blobs on the hub's disk${where ? ` at ${where}` : ''}`;
+    case 's3':
+      return `Blobs in an S3 bucket${where ? `: ${where}` : ''}`;
+    case 'gcs':
+      return `Blobs in a Google Cloud Storage bucket${where ? `: ${where}` : ''}`;
+  }
 }
 
 /** The blob collector's last run in words. */
@@ -290,7 +310,7 @@ export function StorageSettings() {
                 </span>
                 <Show when={d().blobs?.available ? d().blobs : null}>
                   {(blobs) => (
-                    <div data-testid="storage-blobs" title={blobs().dir ?? ''}>
+                    <div data-testid="storage-blobs" title={blobs().location || blobs().dir || ''}>
                       <span class="fs-14 font-semibold text-[var(--sy-text)]">
                         {formatBytes(blobs().bytes)}
                       </span>
@@ -310,6 +330,21 @@ export function StorageSettings() {
                   )}
                 </Show>
               </div>
+              <Show when={d().blobs?.available ? d().blobs : null}>
+                {(blobs) => (
+                  <p class="m-0 fs-11.5 text-[var(--sy-text-secondary)] break-all" data-testid="storage-blob-backend">
+                    {blobBackendText(blobs())}
+                    <span class="text-[var(--sy-text-muted)]"> (set in hub.toml [blobs])</span>
+                    <Show when={blobs().error}>
+                      {(e) => (
+                        <span class="block text-[var(--sy-red)]" role="alert">
+                          {e()}
+                        </span>
+                      )}
+                    </Show>
+                  </p>
+                )}
+              </Show>
               <Show when={d().blobs?.available}>
                 <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]" data-testid="storage-blob-gc">
                   {gcText(d().blob_gc)}

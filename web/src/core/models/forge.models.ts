@@ -1,4 +1,4 @@
-export type ForgeKind = 'github' | 'gitlab' | 'forgejo' | '';
+export type ForgeKind = 'github' | 'gitlab' | 'forgejo' | 'bitbucket' | '';
 
 export type ForgeCredentialSource = 'git-credential' | 'gh' | 'glab' | 'device' | 'pasted' | 'none';
 

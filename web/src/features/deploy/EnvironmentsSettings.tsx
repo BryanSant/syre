@@ -5,12 +5,16 @@ import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
 import { allowedWork } from '../policy/machine-policy';
 import {
+  type Deployer,
   type Environment,
   type EnvironmentKind,
+  type GitOps,
   SECRET_KEY_RE,
   deployStateLabel,
+  gitopsSummary,
   productionTargetRefusal,
 } from './deploy.models';
+import { GitOpsEditor } from './GitOpsEditor';
 
 /** A machine as a target picker offers it: whether it may be a target here, and why not. */
 export interface TargetOption {
@@ -55,6 +59,21 @@ export function EnvironmentsSettings() {
   const [picked, setPicked] = createSignal('');
   const [newName, setNewName] = createSignal('');
   const [newKind, setNewKind] = createSignal<EnvironmentKind>('staging');
+  const [newDeployer, setNewDeployer] = createSignal<Deployer>('syred');
+  /** The environment whose gitops settings are open ('new': the create form's). */
+  const [gitopsOpen, setGitopsOpen] = createSignal<string | null>(null);
+  /** The gitops settings the open editor started from (a snapshot: live updates do not reset it). */
+  const [gitopsInit, setGitopsInit] = createSignal<GitOps | undefined>(undefined);
+  const [saving, setSaving] = createSignal(false);
+
+  function toggleGitOps(env: Environment): void {
+    if (gitopsOpen() === env.id) {
+      setGitopsOpen(null);
+      return;
+    }
+    setGitopsInit(env.gitops ? structuredClone(env.gitops) : undefined);
+    setGitopsOpen(env.id);
+  }
   const [drafts, setDrafts] = createSignal<
     Record<string, { set: string; key: string; value: string }>
   >({});
@@ -83,6 +102,11 @@ export function EnvironmentsSettings() {
     event.preventDefault();
     const pid = projectId();
     if (!pid || !newName().trim()) return;
+    if (newDeployer() === 'gitops') {
+      setGitopsInit(undefined);
+      setGitopsOpen('new');
+      return;
+    }
     if (
       await app.deploys.createEnvironment(pid, {
         name: newName().trim(),
@@ -91,6 +115,35 @@ export function EnvironmentsSettings() {
     ) {
       setNewName('');
     }
+  }
+
+  async function createGitOps(gitops: GitOps): Promise<void> {
+    const pid = projectId();
+    if (!pid || !newName().trim()) return;
+    setSaving(true);
+    const ok = await app.deploys.createEnvironment(pid, {
+      name: newName().trim(),
+      kind: newKind(),
+      deployer: 'gitops',
+      gitops,
+    });
+    setSaving(false);
+    if (ok) {
+      setNewName('');
+      setNewDeployer('syred');
+      setGitopsOpen(null);
+    }
+  }
+
+  async function saveGitOps(env: Environment, gitops: GitOps): Promise<void> {
+    setSaving(true);
+    const ok = await app.deploys.updateEnvironment(env.id, { deployer: 'gitops', gitops });
+    setSaving(false);
+    if (ok) setGitopsOpen(null);
+  }
+
+  function useMachines(env: Environment): void {
+    void app.deploys.updateEnvironment(env.id, { deployer: 'syred' });
   }
 
   function setApproval(env: Environment, on: boolean): void {
@@ -177,7 +230,9 @@ export function EnvironmentsSettings() {
       <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]">
         Where a project&apos;s releases run. A new release goes to the first environment by itself,
         then on to the next once it succeeds. Production waits for your approval in Decisions unless
-        you turn that off, and takes only machines with the serving role.
+        you turn that off, and takes only machines with the serving role. A gitops environment has no
+        machines: the hub commits each release&apos;s image digests to its manifests repo, and Argo CD or
+        Flux applies them.
       </p>
 
       <div class="flex items-center gap-2">
@@ -286,6 +341,53 @@ export function EnvironmentsSettings() {
               A deploy here waits for a person&apos;s approval
             </label>
 
+            <div class="flex flex-wrap items-center gap-2" data-testid="env-deployer" data-deployer={env().deployer}>
+              <span class="fs-11 font-semibold text-[var(--sy-text-muted)]">Deploys by</span>
+              <Show
+                when={env().deployer === 'gitops'}
+                fallback={<span class="text-[var(--sy-text)]">its machines&apos; syred</span>}
+              >
+                <span class="font-mono-ide text-[var(--sy-text)]" data-testid="env-gitops-summary">
+                  {gitopsSummary(env().gitops)}
+                </span>
+                <Show when={env().gitops?.argocd}>
+                  {(a) => <span class="text-[var(--sy-text-muted)]">· Argo CD {a().application}</span>}
+                </Show>
+              </Show>
+              <span class="flex-1" />
+              <button
+                type="button"
+                class="sy-btn sy-btn-sm"
+                data-testid="env-gitops-edit"
+                aria-expanded={gitopsOpen() === env().id ? 'true' : 'false'}
+                onClick={() => toggleGitOps(env())}
+              >
+                {env().deployer === 'gitops' ? 'Edit gitops' : 'Deploy through gitops'}
+              </button>
+              <Show when={env().deployer === 'gitops'}>
+                <button type="button" class="sy-btn sy-btn-sm" onClick={() => useMachines(env())}>
+                  Deploy with machines
+                </button>
+              </Show>
+            </div>
+            <Show when={gitopsOpen() === env().id}>
+              <Show when={env().deployer !== 'gitops' && env().targets.length > 0}>
+                <p class="m-0 fs-11.5 text-[var(--sy-amber)]">
+                  A gitops environment has no machines: remove {env().name}&apos;s first.
+                </p>
+              </Show>
+              <GitOpsEditor
+                projectId={projectId()}
+                initial={gitopsInit()}
+                secretSets={env().secret_sets}
+                submitLabel="Save gitops"
+                busy={saving()}
+                onSave={(g) => void saveGitOps(env(), g)}
+                onCancel={() => setGitopsOpen(null)}
+              />
+            </Show>
+
+            <Show when={env().deployer !== 'gitops'}>
             <div class="space-y-1">
               <div class="fs-11 font-semibold text-[var(--sy-text-muted)]">Machines</div>
               <div class="flex flex-wrap gap-1.5" data-testid="env-targets">
@@ -335,6 +437,7 @@ export function EnvironmentsSettings() {
                 </For>
               </select>
             </div>
+            </Show>
 
             <div class="space-y-1">
               <div class="fs-11 font-semibold text-[var(--sy-text-muted)]">Secret sets</div>
@@ -456,15 +559,37 @@ export function EnvironmentsSettings() {
           <option value="staging">Staging</option>
           <option value="production">Production</option>
         </select>
+        <select
+          class="sy-field sy-field-sm"
+          aria-label="Deploys by"
+          data-testid="env-deployer-new"
+          value={newDeployer()}
+          onChange={(e) => {
+            setNewDeployer(e.currentTarget.value as Deployer);
+            if (e.currentTarget.value !== 'gitops' && gitopsOpen() === 'new') setGitopsOpen(null);
+          }}
+        >
+          <option value="syred">Deploys by its machines</option>
+          <option value="gitops">Deploys through gitops</option>
+        </select>
         <button
           type="submit"
           class="sy-btn sy-btn-sm sy-btn-soft"
           data-testid="env-add"
           disabled={!newName().trim() || !projectId()}
         >
-          Add environment
+          {newDeployer() === 'gitops' ? 'Next: manifests repo' : 'Add environment'}
         </button>
       </form>
+      <Show when={gitopsOpen() === 'new' && newDeployer() === 'gitops'}>
+        <GitOpsEditor
+          projectId={projectId()}
+          submitLabel={`Add ${newName().trim() || 'environment'}`}
+          busy={saving()}
+          onSave={(g) => void createGitOps(g)}
+          onCancel={() => setGitopsOpen(null)}
+        />
+      </Show>
 
       <Show when={app.deploys.error()}>
         {(err) => (

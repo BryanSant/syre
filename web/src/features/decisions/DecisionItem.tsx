@@ -29,6 +29,8 @@ export function DecisionItem(props: DecisionItemProps) {
       policy: 'Policy change',
       shells: 'Shells left running',
       deploy: 'Deploy awaiting approval',
+      runbook: 'Runbook awaiting approval',
+      prepare: 'Checkout prep failed',
     }[e.kind];
     return `${kind} (${decisionOwnershipLabel(e.ownership)}): ${e.title}. ${e.meta}`;
   });
@@ -60,6 +62,7 @@ export function DecisionItem(props: DecisionItemProps) {
       data-veto={props.entry.kind === 'veto' ? props.entry.sid : undefined}
       data-shells={props.entry.kind === 'shells' ? props.entry.sid : undefined}
       data-deploy={props.entry.kind === 'deploy' ? props.entry.sid : undefined}
+      data-runbook={props.entry.kind === 'runbook' ? props.entry.sid : undefined}
       aria-label={label()}
       onClick={() => app.decisions.open(props.entry.key)}
     >

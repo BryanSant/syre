@@ -36,7 +36,7 @@ export interface RoutingPolicy {
 /** The failure categories a recovery ladder can be set for (store.RecoveryCategories). */
 export type RecoveryCategory = Extract<
   ErrorKind,
-  'verify' | 'agent_error' | 'timeout' | 'oom' | 'disk_full' | 'usage_limit' | 'rate_limit' | 'auth' | 'model' | 'not_installed' | 'missing_tool' | 'stalled'
+  'verify' | 'agent_error' | 'timeout' | 'oom' | 'disk_full' | 'usage_limit' | 'rate_limit' | 'auth' | 'model' | 'not_installed' | 'missing_tool' | 'prepare' | 'stalled'
 >;
 
 export type RecoveryAction =
@@ -115,6 +115,7 @@ export const RECOVERY_CATEGORIES: ReadonlyArray<{ id: RecoveryCategory; label: s
   { id: 'model', label: 'Model unavailable', hint: 'Requested model not found or unavailable' },
   { id: 'not_installed', label: 'Agent not installed', hint: 'Agent CLI missing on worker' },
   { id: 'missing_tool', label: 'Missing tool', hint: 'Required CLI tool not installed' },
+  { id: 'prepare', label: 'Checkout prep', hint: "The repo's .syre/checkout.toml failed (prepare script or linked file)" },
   { id: 'stalled', label: 'Stalled', hint: 'No progress through the stall notes; the hub ended the attempt' },
 ];
 
