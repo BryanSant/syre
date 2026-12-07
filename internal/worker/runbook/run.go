@@ -94,10 +94,14 @@ func short(d string) string {
 	return d
 }
 
-// Env names the scripts and checks see.
+// Env names the scripts and checks see: the step, the directory the scripts are in, and
+// the unprivileged user the runbook is applied for (syred's user on a host, the guest's
+// user in a proof), which a privileged step names when it sets something up for it
+// (lingering, a home directory).
 const (
 	EnvStep = "SYRE_RUNBOOK_STEP"
 	EnvDir  = "SYRE_RUNBOOK_DIR"
+	EnvUser = "SYRE_RUNBOOK_USER"
 )
 
 // Apply runs steps through r: for each step whose requires the host meets, its check;
