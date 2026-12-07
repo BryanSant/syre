@@ -95,8 +95,12 @@ type Environment struct {
 	RequiresApproval bool `json:"requires_approval"`
 	// Position orders promotion: a release goes to the lowest first, then to the next.
 	Position int `json:"position"`
-	// Targets are the machines (ids) a deploy here is applied to.
-	Targets   []string  `json:"targets"`
+	// Targets are the machines (ids) a deploy here is applied to (a syred environment's).
+	Targets []string `json:"targets"`
+	// Deployer is how a deploy here is applied: by the targets' syred, or by a commit to
+	// the manifests repo GitOps names (docs/design/gitops.md).
+	Deployer  Deployer  `json:"deployer"`
+	GitOps    *GitOps   `json:"gitops,omitzero"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -233,8 +237,11 @@ type Deploy struct {
 	StartedAt         *time.Time `json:"started_at,omitzero"`
 	FinishedAt        *time.Time `json:"finished_at,omitzero"`
 	UpdatedAt         time.Time  `json:"updated_at"`
-	// Targets are filled by Store.GetDeploy only (none until the deploy is queued).
+	// Targets are filled by Store.GetDeploy only (none until the deploy is queued; none
+	// for a gitops environment's deploy).
 	Targets []Target `json:"targets,omitempty"`
+	// GitOps is what a gitops environment's deploy did in its manifests repo.
+	GitOps *GitOpsApply `json:"gitops,omitzero"`
 }
 
 // Target is a deploy on one machine.

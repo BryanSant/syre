@@ -97,13 +97,15 @@ const (
 )
 
 // ServiceKind is the kind of a deploy file's service: a binary run as a systemd user
-// unit, or a compose project of the repo's images. Static services are not deployable
-// yet.
+// unit, a compose project of the repo's images (both applied by syred on the target
+// machines), or an image a gitops environment's manifests run (applied by a commit to
+// its manifests repo, docs/design/gitops.md). Static services are not deployable yet.
 type ServiceKind string
 
 const (
 	ServiceBinary  ServiceKind = "binary"
 	ServiceCompose ServiceKind = "compose"
+	ServiceImage   ServiceKind = "image"
 	ServiceStatic  ServiceKind = "static"
 )
 
@@ -141,7 +143,7 @@ type DeployPrevious struct {
 // DeployService is one service of a release, as its deploy file pinned it.
 type DeployService struct {
 	Name string `json:"name"`
-	// Kind is ServiceBinary or ServiceCompose.
+	// Kind is ServiceBinary, ServiceCompose or ServiceImage.
 	Kind ServiceKind `json:"kind"`
 	// Repo and SHA say where the service's code came from.
 	Repo string `json:"repo"`
@@ -158,7 +160,8 @@ type DeployService struct {
 	Compose string `json:"compose,omitempty"`
 	// Images are the images a compose service's compose file pins, each fetched from the
 	// hub's blob store over the link (manifest, config and layers by digest) and loaded
-	// into the target's container runtime before the project starts.
+	// into the target's container runtime before the project starts; or an image
+	// service's one image, whose digest a gitops deploy writes into its manifests.
 	Images []DeployImage `json:"images,omitempty"`
 	// Health is the service's health check (nil: none).
 	Health *DeployHealth `json:"health,omitzero"`
@@ -241,13 +244,20 @@ func (im DeployImage) Pinned() string {
 // DigestTag is a tag naming a digest ("sha256:ab…" → "sha256-ab…").
 func DigestTag(digest string) string { return strings.Replace(digest, ":", "-", 1) }
 
-// Pin is what identifies the service's code in a release: its artifact's digest, or for
-// a compose service the digest of its compose file as it runs (which names every image by
-// digest). Two releases that pin a service alike run the same thing.
+// Pin is what identifies the service's code in a release: its artifact's digest, for a
+// compose service the digest of its compose file as it runs (which names every image by
+// digest), for an image service its image's digest. Two releases that pin a service alike
+// run the same thing.
 func (s DeployService) Pin() string {
-	if s.Kind == ServiceCompose {
+	switch s.Kind {
+	case ServiceCompose:
 		sum := sha256.Sum256([]byte(s.Compose))
 		return "sha256:" + hex.EncodeToString(sum[:])
+	case ServiceImage:
+		if len(s.Images) == 1 {
+			return s.Images[0].Digest
+		}
+	case ServiceBinary, ServiceStatic:
 	}
 	return s.Artifact.Digest
 }

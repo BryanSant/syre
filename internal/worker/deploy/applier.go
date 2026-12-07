@@ -594,6 +594,8 @@ func validateApply(root string, p protocol.DeployApply) (envDir, error) {
 			}
 		case protocol.ServiceCompose:
 			errs = append(errs, validateCompose(where, sv)...)
+		case protocol.ServiceImage:
+			errs = append(errs, fmt.Errorf("%s: an image service is deployed by a gitops environment's commit, not by syred", where))
 		case protocol.ServiceStatic:
 			errs = append(errs, fmt.Errorf("%s: syred does not deploy %s services yet", where, sv.Kind))
 		default:
@@ -654,7 +656,7 @@ func (a *Applier) layOut(ctx context.Context, e envDir, p protocol.DeployApply) 
 			if err := atomicfile.Write(filepath.Join(sdir, composeFile), []byte(sv.Compose), 0o600); err != nil {
 				return Manifest{}, err
 			}
-		case protocol.ServiceBinary, protocol.ServiceStatic:
+		case protocol.ServiceBinary, protocol.ServiceStatic, protocol.ServiceImage:
 			bin := filepath.Join(sdir, sv.Artifact.Name)
 			if !hasBlob(bin, sv.Artifact.Digest) {
 				a.sendStatus(p.DeployID, protocol.DeployApplying, "fetching "+sv.Artifact.Name)

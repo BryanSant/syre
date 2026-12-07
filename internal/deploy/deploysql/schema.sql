@@ -5,7 +5,9 @@
 -- events (events.ProjectDeleted, events.RepoDeleted).
 
 -- A named place a project runs. kind: staging | production. requires_approval: a deploy
--- here waits for a person's Approve. position orders promotion (lowest first).
+-- here waits for a person's Approve. position orders promotion (lowest first). deployer:
+-- syred (the targets' syred applies a deploy) | gitops (the hub commits it to the
+-- manifests repo gitops_json names: a deploy.GitOps; '' for syred).
 CREATE TABLE environments (
     id                TEXT PRIMARY KEY,
     sid               TEXT NOT NULL UNIQUE, -- en…
@@ -14,6 +16,8 @@ CREATE TABLE environments (
     kind              TEXT NOT NULL,
     requires_approval INTEGER NOT NULL,
     position          INTEGER NOT NULL,
+    deployer          TEXT NOT NULL,
+    gitops_json       TEXT NOT NULL DEFAULT '',
     created_at        TEXT NOT NULL,
     updated_at        TEXT NOT NULL,
     UNIQUE (project_id, name)
@@ -99,6 +103,8 @@ CREATE INDEX idx_releases_project ON releases(project_id, created_at);
 -- health_check | succeeded | failed | rolled_back | canceled. triggered_by: release |
 -- promote | rollback. request_key makes asking idempotent ('' for none).
 -- previous_release_id is the release the environment ran when the deploy started.
+-- gitops_json is what a gitops environment's deploy did in its manifests repo (a
+-- deploy.GitOpsApply; '' none).
 CREATE TABLE deploys (
     id                  TEXT PRIMARY KEY,
     sid                 TEXT NOT NULL UNIQUE, -- dp…
@@ -112,6 +118,7 @@ CREATE TABLE deploys (
     approver            TEXT NOT NULL DEFAULT '',
     previous_release_id TEXT NOT NULL DEFAULT '',
     error               TEXT NOT NULL DEFAULT '',
+    gitops_json         TEXT NOT NULL DEFAULT '',
     created_at          TEXT NOT NULL,
     approved_at         TEXT,
     started_at          TEXT,

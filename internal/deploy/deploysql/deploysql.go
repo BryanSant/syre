@@ -142,20 +142,36 @@ func rollback(tx *sql.Tx) {
 
 // --- environments -----------------------------------------------------------------
 
-const envCols = `id, sid, project_id, name, kind, requires_approval, position, created_at, updated_at`
+const envCols = `id, sid, project_id, name, kind, requires_approval, position, deployer, gitops_json, created_at, updated_at`
 
 func scanEnv(sc interface{ Scan(...any) error }) (deploy.Environment, error) {
 	var (
 		e                deploy.Environment
 		approval         int
+		gitops           string
 		created, updated string
 	)
-	if err := sc.Scan(&e.ID, &e.SID, &e.ProjectID, &e.Name, &e.Kind, &approval, &e.Position, &created, &updated); err != nil {
+	if err := sc.Scan(&e.ID, &e.SID, &e.ProjectID, &e.Name, &e.Kind, &approval, &e.Position, &e.Deployer, &gitops, &created, &updated); err != nil {
 		return e, notFound(err, "environment")
 	}
 	e.RequiresApproval = approval != 0
 	e.CreatedAt, e.UpdatedAt = parseTime(created), parseTime(updated)
+	if gitops != "" {
+		e.GitOps = &deploy.GitOps{}
+		if err := json.Unmarshal([]byte(gitops), e.GitOps); err != nil {
+			return e, fmt.Errorf("environment %s: gitops: %w", e.SID, err)
+		}
+	}
 	return e, nil
+}
+
+// gitOpsJSON is an environment's gitops column (empty for none).
+func gitOpsJSON(g *deploy.GitOps) (string, error) {
+	if g == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(g)
+	return string(b), err
 }
 
 // CreateEnvironment inserts an environment.
@@ -170,8 +186,12 @@ func (s *Store) CreateEnvironment(ctx context.Context, e deploy.Environment) (de
 	e.SID = sid
 	now := time.Now().UTC()
 	e.CreatedAt, e.UpdatedAt = now, now
-	_, err = s.db.ExecContext(ctx, `INSERT INTO environments (`+envCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		e.ID, e.SID, e.ProjectID, e.Name, e.Kind, boolInt(e.RequiresApproval), e.Position, formatTime(now), formatTime(now))
+	gitops, err := gitOpsJSON(e.GitOps)
+	if err != nil {
+		return e, err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO environments (`+envCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		e.ID, e.SID, e.ProjectID, e.Name, e.Kind, boolInt(e.RequiresApproval), e.Position, e.Deployer, gitops, formatTime(now), formatTime(now))
 	if isUnique(err) {
 		return e, fmt.Errorf("%w: the project has an environment called %s", deploy.ErrConflict, e.Name)
 	}
@@ -179,10 +199,16 @@ func (s *Store) CreateEnvironment(ctx context.Context, e deploy.Environment) (de
 	return e, err
 }
 
-// UpdateEnvironment replaces an environment's name, kind, approval and position.
+// UpdateEnvironment replaces an environment's name, kind, approval, position, deployer
+// and gitops configuration.
 func (s *Store) UpdateEnvironment(ctx context.Context, e deploy.Environment) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE environments SET name = ?, kind = ?, requires_approval = ?, position = ?, updated_at = ?
-		WHERE id = ?`, e.Name, e.Kind, boolInt(e.RequiresApproval), e.Position, formatTime(time.Now()), e.ID)
+	gitops, err := gitOpsJSON(e.GitOps)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE environments SET name = ?, kind = ?, requires_approval = ?, position = ?, deployer = ?,
+		gitops_json = ?, updated_at = ? WHERE id = ?`, e.Name, e.Kind, boolInt(e.RequiresApproval), e.Position, e.Deployer, gitops,
+		formatTime(time.Now()), e.ID)
 	if isUnique(err) {
 		return fmt.Errorf("%w: the project has an environment called %s", deploy.ErrConflict, e.Name)
 	}
@@ -599,20 +625,27 @@ func (s *Store) ListReleases(ctx context.Context, projectID string, limit int) (
 // --- deploys ----------------------------------------------------------------------
 
 const deployCols = `id, sid, project_id, release_id, environment_id, state, triggered_by, request_key, requester, approver,
-	previous_release_id, error, created_at, approved_at, started_at, finished_at, updated_at`
+	previous_release_id, error, gitops_json, created_at, approved_at, started_at, finished_at, updated_at`
 
 func scanDeploy(sc interface{ Scan(...any) error }) (deploy.Deploy, error) {
 	var (
 		d                          deploy.Deploy
+		gitops                     string
 		created, updated           string
 		approved, started, finised sql.NullString
 	)
 	if err := sc.Scan(&d.ID, &d.SID, &d.ProjectID, &d.ReleaseID, &d.EnvironmentID, &d.State, &d.Trigger, &d.Key, &d.Requester,
-		&d.Approver, &d.PreviousReleaseID, &d.Error, &created, &approved, &started, &finised, &updated); err != nil {
+		&d.Approver, &d.PreviousReleaseID, &d.Error, &gitops, &created, &approved, &started, &finised, &updated); err != nil {
 		return d, notFound(err, "deploy")
 	}
 	d.CreatedAt, d.UpdatedAt = parseTime(created), parseTime(updated)
 	d.ApprovedAt, d.StartedAt, d.FinishedAt = scanNullTime(approved), scanNullTime(started), scanNullTime(finised)
+	if gitops != "" {
+		d.GitOps = &deploy.GitOpsApply{}
+		if err := json.Unmarshal([]byte(gitops), d.GitOps); err != nil {
+			return d, fmt.Errorf("deploy %s: gitops: %w", d.SID, err)
+		}
+	}
 	return d, nil
 }
 
@@ -654,7 +687,7 @@ func (s *Store) CreateDeploy(ctx context.Context, d deploy.Deploy, targets []str
 		return d, false, err
 	}
 	defer rollback(tx)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO deploys (`+deployCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)`,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO deploys (`+deployCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, NULL, NULL, NULL, ?)`,
 		d.ID, d.SID, d.ProjectID, d.ReleaseID, d.EnvironmentID, d.State, d.Trigger, d.Key, d.Requester, d.Approver,
 		d.PreviousReleaseID, d.Error, formatTime(now), formatTime(now)); err != nil {
 		return d, false, err
@@ -874,6 +907,16 @@ func (s *Store) StartDeploy(ctx context.Context, id, previousReleaseID string, a
 	_, err := s.db.ExecContext(ctx, `UPDATE deploys SET previous_release_id = ?, started_at = ?, state = ?, updated_at = ?
 		WHERE id = ? AND started_at IS NULL AND state = ?`,
 		previousReleaseID, formatTime(at), protocol.DeployApplying, formatTime(at), id, protocol.DeployQueued)
+	return err
+}
+
+// SetDeployGitOps records what a gitops deploy did in its manifests repo.
+func (s *Store) SetDeployGitOps(ctx context.Context, id string, g deploy.GitOpsApply) error {
+	b, err := json.Marshal(g)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE deploys SET gitops_json = ?, updated_at = ? WHERE id = ?`, string(b), formatTime(time.Now()), id)
 	return err
 }
 

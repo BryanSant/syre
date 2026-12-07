@@ -3,6 +3,7 @@ package deploy
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -161,8 +162,8 @@ func (s *Service) applyPayload(ctx context.Context, d Deploy) (protocol.DeployAp
 	for _, sv := range rel.Services {
 		switch sv.Kind {
 		case protocol.ServiceBinary, protocol.ServiceCompose:
-		case protocol.ServiceStatic:
-			return out, fmt.Errorf("service %s is a %s service, which syred does not deploy yet", sv.Name, sv.Kind)
+		case protocol.ServiceStatic, protocol.ServiceImage:
+			return out, errors.New(syredApplier{s}.Refusal(Release{Services: []protocol.DeployService{sv}}))
 		}
 		if sv.SecretSet != "" {
 			vals, ok := opened[sv.SecretSet]

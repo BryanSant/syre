@@ -28,6 +28,9 @@ var (
 	ErrInvalid  = errors.New("invalid")
 	// ErrForbidden: a known principal that may not do this (HTTP 403).
 	ErrForbidden = errors.New("forbidden")
+	// ErrConflict: the branch moved on since the clone a push comes from (not a
+	// fast-forward); fetch again and redo the change.
+	ErrConflict = errors.New("conflict")
 )
 
 // Service names the two git services a client asks for.

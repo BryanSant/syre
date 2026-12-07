@@ -154,6 +154,15 @@ type composeConfig struct {
 	externalInterval time.Duration
 }
 
+// gitOpsWorkDir is where gitops deploys clone manifests repos while they commit: next to
+// the database ("": the system's temporary directory, for an in-memory hub).
+func gitOpsWorkDir(hubDir string) string {
+	if hubDir == "" {
+		return ""
+	}
+	return filepath.Join(hubDir, "gitops")
+}
+
 // hubDataDir is the directory of the hub's database ("" for an in-memory hub).
 func hubDataDir(cfg config.ControllerConfig) string {
 	if cfg.DBPath == "" {
@@ -185,8 +194,9 @@ func (h *Hub) compose(cc composeConfig) error {
 	outbox := eventsql.New(db)
 	bus := events.New(outbox, h.logger)
 	pins := &blob.Pins{}
-	images := &registryImages{} // the registry is built below (it needs the blob domain)
-	pulls := &registryPulls{}   // the external registries too
+	images := &registryImages{}       // the registry is built below (it needs the blob domain)
+	pulls := &registryPulls{}         // the external registries too
+	manifests := &manifestRepos{h: h} // and the git host, gitops environments' manifests repos
 
 	pipes := pipeline.New(pipeline.Deps{
 		Store: pipelinesql.New(db, outbox), Repos: coreRepos{h}, Fleet: h.dispatch, Updates: browserUpdates{h},
@@ -194,7 +204,8 @@ func (h *Hub) compose(cc composeConfig) error {
 	})
 	deploys := deploy.New(deploy.Deps{
 		Store: deploysql.New(db, outbox), Projects: coreProjects{h}, Machines: coreMachines{h}, Artifacts: pipes, Checks: forgeChecks{h},
-		Registries: pulls, Fleet: h.dispatch, Secrets: hubSealer{h}, Audit: hubAudit{h}, Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
+		Registries: pulls, Fleet: h.dispatch, Manifests: manifests, WorkDir: gitOpsWorkDir(cc.hubDir), Secrets: hubSealer{h}, Audit: hubAudit{h},
+		Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
 	})
 	pins.Add("releases", deploys)
 	incs := incident.New(incident.Deps{
@@ -216,6 +227,7 @@ func (h *Hub) compose(cc composeConfig) error {
 		return fmt.Errorf("open the git host: %w", err)
 	}
 	pins.Add("mirrors", git)
+	manifests.git = git
 	books := runbook.New(runbook.Deps{
 		Store: runbooksql.New(db, outbox), Projects: coreRunbookProjects{h}, Environments: deployEnvironments{deploys},
 		Machines: coreRunbookMachines{h}, Fleet: h.dispatch, Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
@@ -355,6 +367,7 @@ func (h *Hub) compose(cc composeConfig) error {
 		h.goBackground(externals.RunPushes)
 	}
 	h.goBackground(func(ctx context.Context) { deploys.WatchExternal(ctx, cc.externalInterval) })
+	h.goBackground(deploys.RunGitOps)
 	h.goBackground(git.RunPolls)
 	h.goBackground(func(ctx context.Context) {
 		// Reviewers that answered (or died) while the hub was down are processed now.

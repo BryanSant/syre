@@ -165,6 +165,24 @@ func (h *Hub) deployText(ctx context.Context, v deploy.DeployView) string {
 		}
 		b.WriteString("\ntargets: " + strings.Join(parts, "; "))
 	}
+	if g := v.GitOps; g != nil {
+		b.WriteString("\ngitops: ")
+		switch {
+		case g.Commit != "":
+			b.WriteString("commit " + shortSHA(g.Commit))
+			if g.Unchanged {
+				b.WriteString(" (already pinned)")
+			}
+		case g.Error != "":
+			fmt.Fprintf(&b, "try %d failed: %s", g.Attempts, oneLine(g.Error, 120))
+		}
+		if a := g.Argo; a != nil {
+			fmt.Fprintf(&b, "; argo %s %s at %s", a.Sync, a.Health, shortSHA(a.Revision))
+		}
+		if g.RollbackCommit != "" {
+			b.WriteString("; rolled back by " + shortSHA(g.RollbackCommit))
+		}
+	}
 	if len(v.Commits) > 0 {
 		parts := make([]string, 0, len(v.Commits))
 		for _, c := range v.Commits {
@@ -233,6 +251,10 @@ func releaseText(rel deploy.Release) string {
 				imgs = append(imgs, im.Service+"="+im.Name+"@"+short(im.Digest))
 			}
 			parts = append(parts, sv.Name+" compose "+strings.Join(imgs, ","))
+		case protocol.ServiceImage:
+			for _, im := range sv.Images {
+				parts = append(parts, sv.Name+" image "+im.Name+"@"+short(im.Digest))
+			}
 		case protocol.ServiceBinary, protocol.ServiceStatic:
 			parts = append(parts, sv.Name+" "+sv.Artifact.Name+" "+short(sv.Artifact.Digest))
 		}
@@ -263,8 +285,11 @@ func (h *Hub) projectDeployText(ctx context.Context, deps *deploy.Service, proj 
 		for _, t := range v.Targets {
 			names = append(names, t.Name)
 		}
-		fmt.Fprintf(&b, "env %s (%s, %s) on %s: runs %s", e.Name, e.Kind, approval, cmp.Or(strings.Join(names, ","), "no machines"),
-			cmp.Or(v.CurrentReleaseSID, "nothing"))
+		where := cmp.Or(strings.Join(names, ","), "no machines")
+		if g := e.GitOps; e.Deployer == deploy.DeployerGitOps && g != nil {
+			where = "gitops " + cmp.Or(g.Repo, g.URL) + "@" + g.Branch
+		}
+		fmt.Fprintf(&b, "env %s (%s, %s) on %s: runs %s", e.Name, e.Kind, approval, where, cmp.Or(v.CurrentReleaseSID, "nothing"))
 		b.WriteString("\n")
 	}
 	if heads, err := deps.Heads(ctx, proj.ID); err == nil {

@@ -249,6 +249,12 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	return newWorldWith(t, nil)
+}
+
+// newWorldWith is newWorld with deps changed by more (gitops' manifests repos).
+func newWorldWith(t *testing.T, more func(*deploy.Deps)) *world {
+	t.Helper()
 	db, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -260,9 +266,13 @@ func newWorld(t *testing.T) *world {
 	w := &world{fleet: ff, bus: bus, db: db, arts: fakeArtifacts{}, got: map[string][]any{},
 		checks: &fakeChecks{state: map[string]deploy.ExternalCheck{}, errs: map[string]error{}}}
 	w.regs = &fakeRegistries{}
-	w.svc = deploy.New(deploy.Deps{Store: deploysql.New(db.DB(), ob), Fleet: ff, Events: bus, Checks: w.checks, Registries: w.regs,
-		Projects: fakeProjects{repos: []deploy.Repo{{ID: "repo-api", Name: "api"}, {ID: "repo-web", Name: "web"}}},
-		Machines: fakeMachines{}, Artifacts: w.arts, Secrets: fakeSealer{}})
+	deps := deploy.Deps{Store: deploysql.New(db.DB(), ob), Fleet: ff, Events: bus, Checks: w.checks, Registries: w.regs,
+		Projects: fakeProjects{repos: []deploy.Repo{{ID: "repo-api", Name: "api"}, {ID: "repo-web", Name: "web"}, {ID: "repo-k8s", Name: "manifests"}}},
+		Machines: fakeMachines{}, Artifacts: w.arts, Secrets: fakeSealer{}}
+	if more != nil {
+		more(&deps)
+	}
+	w.svc = deploy.New(deps)
 	events.On(bus, "deploy.release-passed-runs", w.svc.OnRunFinished)
 	events.On(bus, "deploy.deploy-new-release", w.svc.OnReleaseCreated)
 	events.On(bus, "deploy.promote-succeeded", w.svc.OnDeployFinished)

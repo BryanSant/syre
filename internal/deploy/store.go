@@ -14,7 +14,8 @@ type Store interface {
 	// CreateEnvironment inserts an environment (id and sid minted); ErrConflict when the
 	// project has one of that name.
 	CreateEnvironment(ctx context.Context, e Environment) (Environment, error)
-	// UpdateEnvironment replaces an environment's name, kind, approval and position.
+	// UpdateEnvironment replaces an environment's name, kind, approval, position, deployer
+	// and gitops configuration.
 	UpdateEnvironment(ctx context.Context, e Environment) error
 	// DeleteEnvironment deletes an environment with its targets, secret sets and deploys.
 	DeleteEnvironment(ctx context.Context, id string) error
@@ -94,6 +95,8 @@ type Store interface {
 	StartDeploy(ctx context.Context, id, previousReleaseID string, at time.Time) error
 	// SetDeployState moves a deploy that has not ended to state (applying, health_check).
 	SetDeployState(ctx context.Context, id string, state protocol.DeployState) error
+	// SetDeployGitOps records what a gitops deploy did in its manifests repo.
+	SetDeployGitOps(ctx context.Context, id string, g GitOpsApply) error
 	// FinishDeploy ends a deploy that has not ended and records evs in the same
 	// transaction; its targets that have not ended end canceled. False (nothing recorded)
 	// when it had ended already.

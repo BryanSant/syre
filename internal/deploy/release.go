@@ -197,6 +197,12 @@ func (s *Service) pin(ctx context.Context, h Head) ([]protocol.DeployService, st
 			if problem := s.pinCompose(ctx, h, sv, &ds); problem != "" {
 				return nil, problem
 			}
+		case protocol.ServiceImage:
+			di, problem := s.pinImage(ctx, h, sv.Name, sv.Image)
+			if problem != "" {
+				return nil, fmt.Sprintf("service %s: %s", sv.Name, problem)
+			}
+			ds.Images = []protocol.DeployImage{di}
 		case protocol.ServiceStatic:
 			return nil, fmt.Sprintf("service %s: %s services are not deployable yet", sv.Name, sv.Kind)
 		}
@@ -249,6 +255,27 @@ func (s *Service) pinCompose(ctx context.Context, h Head, sv spec.Service, ds *p
 	}
 	ds.Compose = pinned
 	return ""
+}
+
+// pinImage pins one image a service runs: an external image as the deploy file pins it,
+// or the pipeline image of that name a passed run of the head's commit built. The
+// problem says why it cannot be pinned.
+func (s *Service) pinImage(ctx context.Context, h Head, service, name string) (protocol.DeployImage, string) {
+	if spec.ExternalImage(name) {
+		di, err := externalImage(service, name)
+		if err != nil {
+			return di, fmt.Sprintf("image %s: %s", name, err)
+		}
+		return di, ""
+	}
+	img, err := s.artifacts.FindImage(ctx, h.RepoID, h.SHA, name)
+	if errors.Is(err, pipeline.ErrNotFound) {
+		return protocol.DeployImage{}, fmt.Sprintf("image %s was built by no passed run of %s at %s", name, h.Repo, short(h.SHA))
+	}
+	if err != nil {
+		return protocol.DeployImage{}, err.Error()
+	}
+	return deployImage(service, img), ""
 }
 
 // releaseKey is a release's content: its repos' commits and its pinned services. What

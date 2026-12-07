@@ -400,6 +400,52 @@ func (s *Service) DefaultBranch(ctx context.Context, repoID string) (string, err
 	return s.head(ctx, s.Path(r))
 }
 
+// Clone clones branch of the hosted repo repoID into dir (which must not exist), for the
+// hub's own work on it (a gitops deploy's commit).
+func (s *Service) Clone(ctx context.Context, repoID, branch, dir string) error {
+	r, err := s.Get(ctx, repoID)
+	if err != nil {
+		return err
+	}
+	if !ValidBranch(branch) {
+		return fmt.Errorf("%w: branch %q", ErrInvalid, branch)
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+	if _, err := s.git(ctx, "", nil, "clone", "--quiet", "--no-local", "--branch", branch, "--single-branch", "--", s.Path(r), dir); err != nil {
+		return fmt.Errorf("clone branch %s: %w", branch, err)
+	}
+	return nil
+}
+
+// PushFrom updates branch of the hosted repo repoID to HEAD of src, a clone the hub made
+// (Clone) and committed to: a fast-forward only (ErrConflict when the branch moved on
+// since). It holds the repo's lock like a push and is recorded and published like one,
+// by by.
+func (s *Service) PushFrom(ctx context.Context, repoID, src, branch string, by hubapi.Principal) error {
+	r, err := s.Get(ctx, repoID)
+	if err != nil {
+		return err
+	}
+	if !ValidBranch(branch) {
+		return fmt.Errorf("%w: branch %q", ErrInvalid, branch)
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+	defer s.lock(repoID)()
+	_, perr := s.git(ctx, src, nil, "push", "--quiet", "--porcelain", s.Path(r), "HEAD:refs/heads/"+branch)
+	if err := s.record(context.WithoutCancel(ctx), r, by); err != nil {
+		s.logger.Warn("record a push failed; the hub publishes it when it starts", "repo_id", repoID, "err", err)
+	}
+	if perr != nil {
+		if strings.Contains(perr.Error(), "non-fast-forward") || strings.Contains(perr.Error(), "fetch first") || strings.Contains(perr.Error(), "[rejected]") {
+			return fmt.Errorf("%w: %s moved on: %w", ErrConflict, branch, perr)
+		}
+		return perr
+	}
+	return nil
+}
+
 // Session is one git request (smart HTTP) or conversation (SSH) on a hosted repo.
 type Session struct {
 	Principal hubapi.Principal
