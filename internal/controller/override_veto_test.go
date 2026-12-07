@@ -145,7 +145,7 @@ func TestOverrideSlotsRequestedEnforcedMeasuredAndExpired(t *testing.T) {
 	}
 	defer sess.Close()
 	res, err := sess.CallTool(context.Background(), &mcp.CallToolParams{Name: "request_override", Arguments: map[string]any{
-		"scope": "policy", "machine": "box", "rules": []string{"max_sessions"}, "duration_minutes": 30, "reason": "The e2e suite must run next to the build to finish before the release",
+		"scope": "policy", "target": "box", "rules": []string{"max_sessions"}, "duration_minutes": 30, "reason": "The e2e suite must run next to the build to finish before the release",
 	}})
 	if err != nil || res.IsError {
 		t.Fatalf("request_override: %v %+v", err, res)
@@ -167,7 +167,7 @@ func TestOverrideSlotsRequestedEnforcedMeasuredAndExpired(t *testing.T) {
 	}
 	// Bad requests are refused with a reason the agent can act on.
 	res, _ = sess.CallTool(context.Background(), &mcp.CallToolParams{Name: "request_override", Arguments: map[string]any{
-		"scope": "policy", "machine": "box", "rules": []string{"max_sessions"}, "duration_minutes": 0, "reason": "x",
+		"scope": "policy", "target": "box", "rules": []string{"max_sessions"}, "duration_minutes": 0, "reason": "x",
 	}})
 	if res == nil || !res.IsError || !strings.Contains(toolText(res), "duration_minutes") {
 		t.Fatalf("zero duration accepted: %+v", res)
@@ -242,7 +242,7 @@ func TestOverrideHoldDeniedThenApprovedAndExpired(t *testing.T) {
 	}
 	create := func() store.Override {
 		t.Helper()
-		code, raw := cs.api(t, http.MethodPost, "/api/overrides", map[string]any{"scope": "hold", "hold_id": hd.SID, "duration_minutes": 15, "reason": "hotfix must ship"})
+		code, raw := cs.api(t, http.MethodPost, "/api/overrides", map[string]any{"scope": "hold", "target": hd.SID, "duration_minutes": 15, "reason": "hotfix must ship"})
 		var o store.Override
 		if err := json.Unmarshal(raw, &o); code != 200 || err != nil {
 			t.Fatalf("create override: %d %s", code, raw)
@@ -254,9 +254,9 @@ func TestOverrideHoldDeniedThenApprovedAndExpired(t *testing.T) {
 	}
 	for _, bad := range []map[string]any{
 		{"scope": "bogus", "duration_minutes": 5, "reason": "x"},
-		{"scope": "hold", "hold_id": "hzzzzz", "duration_minutes": 5, "reason": "x"},
-		{"scope": "policy", "machine": "box", "rules": []string{"max_sessions"}, "duration_minutes": 5},
-		{"scope": "policy", "machine": "box", "rules": []string{"max_sessions"}, "duration_minutes": 5000, "reason": "x"},
+		{"scope": "hold", "target": "hzzzzz", "duration_minutes": 5, "reason": "x"},
+		{"scope": "policy", "target": "box", "rules": []string{"max_sessions"}, "duration_minutes": 5},
+		{"scope": "policy", "target": "box", "rules": []string{"max_sessions"}, "duration_minutes": 5000, "reason": "x"},
 	} {
 		if code, raw := cs.api(t, http.MethodPost, "/api/overrides", bad); code != http.StatusBadRequest {
 			t.Fatalf("bad override %v accepted: %d %s", bad, code, raw)

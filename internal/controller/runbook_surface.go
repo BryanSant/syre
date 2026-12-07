@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -113,7 +112,7 @@ func (s *FleetService) runbookRequest(ctx context.Context, item WorkItemInput) (
 	if strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Repo) == "" {
 		return nil, errors.New(runbookRequestMsg)
 	}
-	a, err := books.Apply(ctx, runbook.Request{Project: cmp.Or(strings.TrimSpace(item.Project), strings.TrimSpace(item.ProjectID)),
+	a, err := books.Apply(ctx, runbook.Request{Project: strings.TrimSpace(item.Project),
 		Repo: item.Repo, Environment: item.ID, Requester: runbook.RequesterOrchestrator})
 	if err != nil {
 		return nil, err

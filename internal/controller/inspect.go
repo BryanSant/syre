@@ -16,7 +16,7 @@ import (
 )
 
 // inspectToolDescription is the shared MCP and orchestrator description of inspect.
-const inspectToolDescription = "Read a capped page (200 lines default, max 2000) of an issue/task record. kind: digest, diff_stat, diff, stderr, log, transcript, file, result; events, audit (target: machine, task or none); placement (why it went where), profile (work key resource use per machine class), attempts (runs, failures, migrations), rules (placement rules; target optional), pipeline (target: project, repo or run; repo optional). offset=next_offset pages on."
+const inspectToolDescription = "Read a capped page (200 lines default, max 2000) of a record; offset=next_offset pages on. target: an issue or task (placement, attempts; profile: or a work key); events, audit: a machine, task or none; rules: optional; pipeline, deploy, incident, runbook: a project or one of its records."
 
 const (
 	transcriptBatch    = 5000

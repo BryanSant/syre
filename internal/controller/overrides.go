@@ -37,11 +37,8 @@ var errOverrideDecided = errors.New("the override request was already decided")
 // requestOverrideInput is the request_override MCP tool input (and POST /api/overrides).
 type requestOverrideInput struct {
 	Scope           string   `json:"scope" jsonschema:"hold: lift one hold (h…) for a while; session: lift the session holds on one task or chat; machine: lift the machine and resource holds on a machine; policy: suspend machine policy rules (rules) on a machine"`
-	Rules           []string `json:"rules,omitempty" jsonschema:"For policy: the machine policy rules to suspend: role, allowed_work, quiet_hours, max_sessions, max_loadavg, reserve_cpu, min_free_ram"`
-	Machine         string   `json:"machine,omitempty" jsonschema:"For machine and policy: the machine (id, sid m… or name)"`
-	HoldID          string   `json:"hold_id,omitempty" jsonschema:"For hold: the hold id or sid (h…)"`
-	TaskID          string   `json:"task_id,omitempty" jsonschema:"For session: the task id or sid (t…)"`
-	ChatID          string   `json:"chat_id,omitempty" jsonschema:"For session: the agent chat id or sid (c…)"`
+	Target          string   `json:"target" jsonschema:"hold: the hold id or sid (h…); session: the task (t…) or chat (c…); machine and policy: the machine (id, sid m… or name)"`
+	Rules           []string `json:"rules,omitempty" jsonschema:"For policy: the machine policy rules to suspend"`
 	DurationMinutes int      `json:"duration_minutes" jsonschema:"How long the override lasts once approved, in minutes (1-1440)"`
 	Reason          string   `json:"reason" jsonschema:"Why you need it, in one or two sentences the user can judge"`
 }
@@ -57,15 +54,18 @@ func (h *Hub) createOverride(ctx context.Context, chatID string, in requestOverr
 		return store.Override{}, fmt.Errorf("duration_minutes must be between 1 and %d", maxOverrideMinutes)
 	}
 	o := store.Override{ChatID: chatID, ScopeKind: strings.TrimSpace(in.Scope), DurationSeconds: in.DurationMinutes * 60, Reason: reason}
+	target := strings.TrimSpace(in.Target)
+	switch o.ScopeKind {
+	case store.OverrideScopeMachine, store.OverrideScopePolicy, store.OverrideScopeHold, store.OverrideScopeSession:
+		if target == "" {
+			return store.Override{}, fmt.Errorf("target is required for scope %s", o.ScopeKind)
+		}
+	}
 	switch o.ScopeKind {
 	case store.OverrideScopeMachine, store.OverrideScopePolicy:
-		m := strings.TrimSpace(in.Machine)
-		if m == "" {
-			return store.Override{}, fmt.Errorf("machine is required for scope %s", o.ScopeKind)
-		}
-		w, err := h.store.GetWorker(ctx, h.resolveMachine(ctx, m))
+		w, err := h.store.GetWorker(ctx, h.resolveMachine(ctx, target))
 		if err != nil {
-			return store.Override{}, fmt.Errorf("unknown machine %q", m)
+			return store.Override{}, fmt.Errorf("unknown machine %q", target)
 		}
 		o.WorkerID = w.ID
 		if o.ScopeKind == store.OverrideScopePolicy {
@@ -76,32 +76,24 @@ func (h *Hub) createOverride(ctx context.Context, chatID string, in requestOverr
 			o.Rules = rules
 		}
 	case store.OverrideScopeHold:
-		ref := strings.TrimSpace(in.HoldID)
-		hd, err := h.store.GetHold(ctx, resolveRef(ctx, h.store, ids.Hold, ref))
+		hd, err := h.store.GetHold(ctx, resolveRef(ctx, h.store, ids.Hold, target))
 		if err != nil {
-			return store.Override{}, fmt.Errorf("hold %q not found", ref)
+			return store.Override{}, fmt.Errorf("hold %q not found", target)
 		}
 		if !hd.Active() {
 			return store.Override{}, fmt.Errorf("hold %s was already released: nothing to override", hd.SID)
 		}
 		o.HoldID, o.WorkerID, o.TaskID, o.TargetChatID = hd.ID, hd.WorkerID, hd.TaskID, hd.ChatID
 	case store.OverrideScopeSession:
-		switch {
-		case strings.TrimSpace(in.TaskID) != "":
-			t, err := h.store.GetTask(ctx, resolveRef(ctx, h.store, ids.Task, strings.TrimSpace(in.TaskID)))
-			if err != nil {
-				return store.Override{}, fmt.Errorf("task %q not found", in.TaskID)
-			}
+		if t, err := h.store.GetTask(ctx, resolveRef(ctx, h.store, ids.Task, target)); err == nil {
 			o.TaskID, o.WorkerID = t.ID, t.WorkerID
-		case strings.TrimSpace(in.ChatID) != "":
-			cs, err := h.store.GetChatSession(ctx, resolveRef(ctx, h.store, ids.Chat, strings.TrimSpace(in.ChatID)))
-			if err != nil {
-				return store.Override{}, fmt.Errorf("chat %q not found", in.ChatID)
-			}
-			o.TargetChatID, o.WorkerID = cs.ID, cs.WorkerID
-		default:
-			return store.Override{}, errors.New("task_id or chat_id is required for scope session")
+			break
 		}
+		cs, err := h.store.GetChatSession(ctx, resolveRef(ctx, h.store, ids.Chat, target))
+		if err != nil {
+			return store.Override{}, fmt.Errorf("no task or chat %q", target)
+		}
+		o.TargetChatID, o.WorkerID = cs.ID, cs.WorkerID
 	default:
 		return store.Override{}, fmt.Errorf("unknown scope %q (want hold, session, machine or policy)", in.Scope)
 	}

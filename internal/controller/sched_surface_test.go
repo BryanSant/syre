@@ -219,9 +219,9 @@ func TestSchedulingSurfaceMatchesOverRESTAndMCP(t *testing.T) {
 		{"manage_work", map[string]any{"action": "migrate", "items": []any{map[string]any{"machine": "big"}}}, "id (the task or issue) is required"},
 		{"manage_work", map[string]any{"action": "migrate", "items": []any{map[string]any{"id": f.newTask.SID, "machine": "big"}}}, "already on that machine"},
 		{"inspect", map[string]any{"kind": "attempts"}, "target is required"},
-		{"request_override", map[string]any{"scope": "policy", "machine": "big", "rules": []any{"quiet_hours"}, "duration_minutes": 30, "reason": " "}, "reason is required"},
-		{"request_override", map[string]any{"scope": "policy", "rules": []any{"quiet_hours"}, "duration_minutes": 30, "reason": "x"}, "machine is required for scope policy"},
-		{"request_override", map[string]any{"scope": "policy", "machine": "big", "rules": []string{"max_sessions"}, "duration_minutes": 5000, "reason": "x"}, "duration_minutes must be between"},
+		{"request_override", map[string]any{"scope": "policy", "target": "big", "rules": []any{"quiet_hours"}, "duration_minutes": 30, "reason": " "}, "reason is required"},
+		{"request_override", map[string]any{"scope": "policy", "rules": []any{"quiet_hours"}, "duration_minutes": 30, "reason": "x"}, "target"},
+		{"request_override", map[string]any{"scope": "policy", "target": "big", "rules": []string{"max_sessions"}, "duration_minutes": 5000, "reason": "x"}, "duration_minutes must be between"},
 	} {
 		d, r, dErr, rErr := callBoth(t, direct, remote, c.name, c.args)
 		if !dErr || !rErr || !strings.Contains(d, c.want) || !strings.Contains(r, c.want) {
@@ -299,7 +299,7 @@ func TestRequestOverrideOnExternalMCPWaitsForTheUser(t *testing.T) {
 	direct, remote := schedSessions(t, cs)
 	for i, sess := range []*mcp.ClientSession{direct, remote} {
 		res := callTool(t, sess, "request_override", map[string]any{
-			"scope": "policy", "machine": "big", "rules": []any{"quiet_hours"}, "duration_minutes": 30,
+			"scope": "policy", "target": "big", "rules": []any{"quiet_hours"}, "duration_minutes": 30,
 			"reason": "the nightly build needs big tonight",
 		})
 		var out map[string]any

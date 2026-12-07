@@ -310,7 +310,7 @@ which calls the REST twin.
 | Pipeline runs | `inspect kind=pipeline target=<project, repo or run> [repo=]` | `GET /api/projects/{id}/pipeline-runs[?repo=]`, `GET /api/pipeline-runs/{id}` | list a project's or repo's recent runs at a commit, or read one run's steps and its failing step's digest (at most 250 tokens); see [factory.md](factory.md#pipeline-runs) |
 | Requeue | `manage_work action=requeue items=[{id}]` | `POST /api/issues/{id}/requeue`, `POST /api/tasks/{id}/requeue` | send an issue back to ready, or an ad-hoc task stranded on a machine that went away back to the queue. A task that ended, or that its connected machine still runs, is refused: stop it or migrate it |
 | Migrate | `manage_work action=migrate items=[{id, machine, note}]` | `POST /api/tasks/{id}/migrate` | stop a task, move its branch and uncommitted work to `machine` and start it there with a handoff note (see transfer-channel.md, "Task migration"). `id` may be an issue (its latest task); the result is a compact summary |
-| Break glass | `request_override(scope, …, duration_minutes, reason)` | `POST /api/overrides` | ask the user for a time-boxed exception: a hold lifted, or machine policy rules suspended (`scope=policy`, `rules`) |
+| Break glass | `request_override(scope, target, duration_minutes, reason)` | `POST /api/overrides` | ask the user for a time-boxed exception: a hold lifted, or machine policy rules suspended (`scope=policy`, `rules`) |
 
 Permissions:
 

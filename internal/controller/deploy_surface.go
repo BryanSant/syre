@@ -72,7 +72,7 @@ func (s *FleetService) deployRequest(ctx context.Context, action string, item Wo
 	if env == "" {
 		return nil, fmt.Errorf("%s needs id: the environment (and project when id is its name)", action)
 	}
-	project := cmp.Or(strings.TrimSpace(item.Project), strings.TrimSpace(item.ProjectID))
+	project := strings.TrimSpace(item.Project)
 	var (
 		d   deploy.Deploy
 		err error

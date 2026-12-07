@@ -153,7 +153,6 @@ type ManageWorkInput struct {
 type WorkItemInput struct {
 	ID            string            `json:"id,omitempty"`
 	Project       string            `json:"project,omitempty"`
-	ProjectID     string            `json:"project_id,omitempty"`
 	Parent        string            `json:"parent,omitempty"`
 	Kind          string            `json:"kind,omitempty"`
 	Title         string            `json:"title,omitempty"`
@@ -261,13 +260,22 @@ type SurfaceBackend interface {
 
 // --- Flat, compact JSON Schemas (shared by MCP and API-key Orchestrator) ---
 
+// anySlice is a JSON Schema enum of values.
+func anySlice[T any](values []T) []any {
+	out := make([]any, len(values))
+	for i, v := range values {
+		out[i] = v
+	}
+	return out
+}
+
 var (
 	fleetStatusSchema = map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"detail":  map[string]any{"type": "string", "enum": []any{"summary", "machines", "history"}},
-			"machine": map[string]any{"type": "string", "description": "Machine id, sid or name"},
-			"subject": map[string]any{"type": "string", "description": "detail=history: task:<id> or chat:<id> (default: the machine's agent and other load)"},
+			"machine": map[string]any{"type": "string"},
+			"subject": map[string]any{"type": "string", "description": "task:<id> or chat:<id>"},
 			"range":   map[string]any{"type": "string", "enum": []any{"1h", "12h", "24h", "3d", "1w"}},
 		},
 	}
@@ -296,7 +304,6 @@ var (
 					"properties": map[string]any{
 						"id":             map[string]any{"type": "string"},
 						"project":        map[string]any{"type": "string"},
-						"project_id":     map[string]any{"type": "string"},
 						"parent":         map[string]any{"type": "string"},
 						"kind":           map[string]any{"type": "string"},
 						"title":          map[string]any{"type": "string"},
@@ -306,16 +313,16 @@ var (
 						"acceptance":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 						"labels":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 						"blocked_by":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-						"repos":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create/update: the issue's repo bindings"},
+						"repos":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 						"verify_cmd":     map[string]any{"type": "string"},
 						"hints":          map[string]any{"type": "object"},
 						"note":           map[string]any{"type": "string"},
 						"agent":          map[string]any{"type": "string"},
 						"model":          map[string]any{"type": "string"},
 						"machine":        map[string]any{"type": "string"},
-						"repo":           map[string]any{"type": "string", "description": "dispatch/explain/add_repo/apply_runbook (issues use repos)"},
+						"repo":           map[string]any{"type": "string", "description": "Not for issues: they take repos"},
 						"prompt":         map[string]any{"type": "string"},
-						"mode":           map[string]any{"type": "string", "enum": []any{"oneshot", "interactive"}, "description": "dispatch: oneshot (default) runs the prompt to completion (an agent chat where the machine can); interactive opens a steerable session open until the agent exits"},
+						"mode":           map[string]any{"type": "string", "enum": []any{"oneshot", "interactive"}, "description": "dispatch: oneshot (default) runs to completion; interactive stays open to steer until the agent exits"},
 						"remote_url":     map[string]any{"type": "string"},
 						"default_branch": map[string]any{"type": "string"},
 						"delivery_mode":  map[string]any{"type": "string"},
@@ -336,7 +343,7 @@ var (
 			"action":  map[string]any{"type": "string", "enum": []any{"pause", "resume", "stop", "drain", "undrain", "suspend", "veto", "allow_wait", "autopilot_play", "autopilot_pause"}},
 			"reason":  map[string]any{"type": "string"},
 			"grace_s": map[string]any{"type": "integer"},
-			"minutes": map[string]any{"type": "integer", "description": "allow_wait: how many more minutes the session (or issue run) may wait"},
+			"minutes": map[string]any{"type": "integer"},
 		},
 		"required": []any{"scope", "action"},
 	}
@@ -344,7 +351,7 @@ var (
 	replySchema = map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"target":  map[string]any{"type": "string", "description": "Task, chat, issue, or delegated question id/sid"},
+			"target":  map[string]any{"type": "string"},
 			"message": map[string]any{"type": "string"},
 			"resume":  map[string]any{"type": "boolean"},
 		},
@@ -380,15 +387,12 @@ var (
 		"type": "object",
 		"properties": map[string]any{
 			"scope":            map[string]any{"type": "string", "enum": []any{"hold", "session", "machine", "policy"}},
-			"rules":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "policy: role, allowed_work, quiet_hours, max_sessions, max_loadavg, reserve_cpu, min_free_ram"},
-			"machine":          map[string]any{"type": "string"},
-			"hold_id":          map[string]any{"type": "string"},
-			"task_id":          map[string]any{"type": "string"},
-			"chat_id":          map[string]any{"type": "string"},
+			"target":           map[string]any{"type": "string", "description": "The hold, the task or chat, or the machine"},
+			"rules":            map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": anySlice(policy.Rules)}},
 			"duration_minutes": map[string]any{"type": "integer", "description": "1-1440, from approval"},
 			"reason":           map[string]any{"type": "string"},
 		},
-		"required": []any{"scope", "duration_minutes", "reason"},
+		"required": []any{"scope", "target", "duration_minutes", "reason"},
 	}
 
 	setPolicySchema = map[string]any{
@@ -397,7 +401,6 @@ var (
 			"target":      map[string]any{"type": "string"},
 			"directive":   map[string]any{"type": "string", "enum": []any{"machine.pause", "machine.throttle", "machine.drain", "machine.guardrails", "provider.disable", "autopilot.pause", "end"}},
 			"until":       map[string]any{"type": "string", "description": "RFC3339 expiry"},
-			"id":          map[string]any{"type": "string"},
 			"reason":      map[string]any{"type": "string"},
 			"constraints": map[string]any{"type": "object"},
 		},
@@ -406,14 +409,14 @@ var (
 )
 
 const (
-	fleetStatusDesc     = "Fleet summary by capability (default) with directives and holds; detail=machines (or machine set): per-machine facts, headroom, policy (read-only), current load (per session, agent vs other, user idle); detail=history: a session's or machine's load history."
+	fleetStatusDesc     = "Fleet summary by capability with directives and holds; detail=machines (or machine set): facts, headroom, policy (read-only), load per session; detail=history: a subject's or machine's load."
 	backlogDesc         = "Compact table of projects/repos, issues (sid, title, status, lease, blockers), and ad-hoc tasks."
-	manageWorkDesc      = "Batch create/update/cancel/requeue issues or tasks; dispatch tasks (kind, requirements); explain (dispatch dry run: where and why); migrate (id, machine, note: move a task and its work); create projects/repos; (un)label/(un)group machines (machine: a,b); promote/rollback/apply_runbook (project, id: environment, repo) request a deploy or runbook; only a person approves."
-	controlDesc         = "Pause, resume, stop, drain, undrain, suspend, veto, allow_wait (a stalled session may wait minutes more), or toggle autopilot at issue, session, machine, project, or fleet scope. Resume/undrain require user confirmation."
-	replyDesc           = "Steer a running task/session or answer a delegated question (only via answer_question rules)."
+	manageWorkDesc      = "Batch create/update/cancel/requeue issues or tasks. explain: dispatch dry run (where and why); migrate (id, machine, note) moves a task and its work; group: machine=a,b; promote/rollback/apply_runbook (project, id=environment, repo) only ask: a person approves."
+	controlDesc         = "Act on an issue, session, machine, project or fleet. allow_wait: a stalled session may wait minutes more. Resume/undrain need the user's confirmation."
+	replyDesc           = "Steer a running task, issue or chat with a message."
 	memoryDesc          = "Save or recall concise fleet/project/session memory entries."
-	requestOverrideDesc = "Break glass: ask the user for a time-boxed exception to a hold or machine policy rules (scope: hold, session, machine, policy). Returns at once; applies only once the user approves."
-	setPolicyDesc       = "Set a tightening policy directive (see directive). Loosening (directive=end, raising caps, a less strict guardrail mode) requires request_override."
+	requestOverrideDesc = "Break glass: ask the user for a time-boxed exception to holds or machine policy rules. Returns at once; applies only once the user approves."
+	setPolicyDesc       = "Set a tightening policy directive. Loosening (end, with the directive as target; raising caps; a less strict guardrail mode) needs request_override."
 )
 
 // --- FleetService implementation of SurfaceBackend ---
@@ -798,7 +801,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 	switch action {
 	case "create":
 		for _, item := range in.Items {
-			projID, err := resolveProjID(cmp.Or(strings.TrimSpace(item.ProjectID), strings.TrimSpace(item.Project)))
+			projID, err := resolveProjID(item.Project)
 			if err != nil {
 				return out, err
 			}
@@ -866,7 +869,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			}
 			prevStatus := tk.Status
 			prevProjectID := tk.ProjectID
-			if projRef := cmp.Or(strings.TrimSpace(item.ProjectID), strings.TrimSpace(item.Project)); projRef != "" {
+			if projRef := strings.TrimSpace(item.Project); projRef != "" {
 				projID, err := resolveProjID(projRef)
 				if err != nil {
 					return out, err
@@ -1652,7 +1655,12 @@ func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) 
 				applyWorkItemHints(&h, item)
 				item.Hints = &h
 			}
-			if err := c.doJSON(ctx, http.MethodPatch, "/api/issues/"+url.PathEscape(item.ID), item, &tk); err != nil {
+			// The REST patch moves an issue with project_id.
+			patch := struct {
+				WorkItemInput `json:",inline"`
+				ProjectID     string `json:"project_id,omitempty"`
+			}{item, item.Project}
+			if err := c.doJSON(ctx, http.MethodPatch, "/api/issues/"+url.PathEscape(item.ID), patch, &tk); err != nil {
 				return out, err
 			}
 			out.Results = append(out.Results, tk)
@@ -1683,7 +1691,7 @@ func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) 
 				return out, fmt.Errorf("%s needs id: the environment (and project when id is its name)", action)
 			}
 			q := ""
-			if p := firstNonEmpty(item.Project, item.ProjectID); p != "" {
+			if p := strings.TrimSpace(item.Project); p != "" {
 				q = "?project=" + url.QueryEscape(p)
 			}
 			var v deploy.DeployView
@@ -1696,7 +1704,7 @@ func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) 
 				return out, errors.New(runbookRequestMsg)
 			}
 			var v runbook.ApplicationView
-			path := "/api/projects/" + url.PathEscape(firstNonEmpty(item.Project, item.ProjectID)) + "/runbooks/" + url.PathEscape(strings.TrimSpace(item.Repo)) + "/apply"
+			path := "/api/projects/" + url.PathEscape(strings.TrimSpace(item.Project)) + "/runbooks/" + url.PathEscape(strings.TrimSpace(item.Repo)) + "/apply"
 			if err := c.doJSON(ctx, http.MethodPost, path, map[string]any{"environment": strings.TrimSpace(item.ID)}, &v); err != nil {
 				return out, err
 			}

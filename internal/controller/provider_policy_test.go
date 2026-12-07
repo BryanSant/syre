@@ -405,14 +405,14 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 		t.Fatalf("audit cause: %+v %v", audits, err)
 	}
 
-	endRes, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{Directive: "end", ID: d.SID})
+	endRes, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{Directive: "end", Target: d.SID})
 	if err != nil || !endRes.Loosens || !strings.Contains(endRes.Message, "request_override") || endRes.Pending != nil {
 		t.Fatalf("end loosen: %+v %v", endRes, err)
 	}
 	if cur, _ := th.st.GetDirective(ctx, d.ID); cur.EndedAt != nil {
 		t.Fatal("end applied the loosen")
 	}
-	if _, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{Directive: "end"}); err == nil || !strings.Contains(err.Error(), "id is required") {
+	if _, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{Directive: "end"}); err == nil || !strings.Contains(err.Error(), "directive id) is required") {
 		t.Fatalf("missing id: %v", err)
 	}
 	ended, err := th.h.EndDirective(userCtx(), d.ID)
@@ -436,7 +436,7 @@ func TestSetPolicyModesAttributionAndUndo(t *testing.T) {
 	}
 	// Ending still asks for request_override and does not file a card.
 	active := mustDirective(t, th.h, DirectiveInput{Kind: store.DirectiveMachinePause, Target: "w1"})
-	loose, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{Directive: "end", ID: active.SID})
+	loose, err := th.h.SetPolicy(orchestratorCtx(""), SetPolicyInput{Directive: "end", Target: active.SID})
 	if err != nil || !loose.Loosens || loose.Pending != nil || !strings.Contains(loose.Message, "request_override") {
 		t.Fatalf("confirm end: %+v %v", loose, err)
 	}

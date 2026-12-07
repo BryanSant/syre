@@ -525,7 +525,7 @@ func (c *Scripted) place(ctx context.Context, s Situation) (Outcome, error) {
 		minutes = 60
 	}
 	text, err := c.Tools.Call(ctx, "request_override", map[string]any{
-		"scope": "policy", "machine": blocked.WorkerName, "rules": []string{rule}, "duration_minutes": minutes,
+		"scope": "policy", "target": blocked.WorkerName, "rules": []string{rule}, "duration_minutes": minutes,
 		"reason": fmt.Sprintf("Only %s can run this work and its %s refuses it now (%s).", blocked.WorkerName, rule, blocked.Reason),
 	})
 	if err != nil {

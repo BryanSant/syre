@@ -41,12 +41,11 @@ type PolicyConstraints struct {
 }
 
 // SetPolicyInput is set_policy(target, directive, until?, constraints?, reason).
-// directive "end" with id (or target) asks to end a directive.
+// directive "end" with the directive as target asks to end a directive.
 type SetPolicyInput struct {
-	Target      string             `json:"target" jsonschema:"Machine, project, issue, global, agent name (codex) or account id the directive applies to"`
+	Target      string             `json:"target" jsonschema:"Machine, project, issue, global, agent name (codex) or account id the directive applies to; for end, the directive id or sid (dr…)"`
 	Directive   string             `json:"directive" jsonschema:"machine.pause, machine.throttle, machine.drain, machine.guardrails, provider.disable, autopilot.pause, agent.setup, or end"`
 	Until       string             `json:"until,omitempty" jsonschema:"RFC3339 time the directive lasts until. Omit to leave it open-ended"`
-	ID          string             `json:"id,omitempty" jsonschema:"Directive id or sid (dr…) when directive is end"`
 	Reason      string             `json:"reason,omitempty" jsonschema:"Why this policy change"`
 	Constraints *PolicyConstraints `json:"constraints,omitempty" jsonschema:"Kind-specific fields: fallback, scope, max_concurrency, cpu_ceiling_pct, heavy_ok, suspend_running, guardrails"`
 }
@@ -204,12 +203,9 @@ func (h *Hub) SetPolicy(ctx context.Context, in SetPolicyInput) (SetPolicyResult
 }
 
 func (h *Hub) setPolicyEnd(ctx context.Context, in SetPolicyInput) (SetPolicyResult, error) {
-	ref := strings.TrimSpace(in.ID)
+	ref := strings.TrimSpace(in.Target)
 	if ref == "" {
-		ref = strings.TrimSpace(in.Target)
-	}
-	if ref == "" {
-		return SetPolicyResult{}, errors.New("id is required to end a directive")
+		return SetPolicyResult{}, errors.New("target (the directive id) is required to end a directive")
 	}
 	id := resolveRef(ctx, h.store, ids.Directive, ref)
 	d, err := h.store.GetDirective(ctx, id)

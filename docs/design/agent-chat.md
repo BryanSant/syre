@@ -117,8 +117,9 @@ tool-call title as a subtitle.
 
 * **Validation.** `ask_user` takes `question`, `context` (what it is about, with issue/PR
   titles), `why_now` (what is blocked, what happens next), `options[]` of `{label,
-  consequence, recommended}`, `recommendation` + `rationale`, `allow_text`, `category`,
-  `blocks[]`. Missing context, why_now, a consequence, or the rationale for a recommendation
+  consequence, recommended}` (at most one recommended, which needs a `rationale`; a
+  "(recommended)" label suffix sets the flag), `allow_text`, `category`, `impact`,
+  `reversibility`, `blocks[]`. Missing context, why_now, a consequence, or the rationale for a recommendation
   returns a tool error listing exactly what to add (recorded in `question_rejects` for the
   quality metrics). The agents' own question and permission prompts are mirrored as
   questions too (no validation possible) and shown through the same card.
