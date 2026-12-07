@@ -92,8 +92,8 @@ func isDirWritable(dir string) bool {
 		return false
 	}
 	name := f.Name()
-	_ = f.Close()
-	_ = os.Remove(name)
+	_ = f.Close()       // an empty probe file: nothing to lose
+	_ = os.Remove(name) // a leftover probe is hidden and harmless
 	return true
 }
 
@@ -256,6 +256,15 @@ func (d *Daemon) runPackageUpdate(req protocol.WorkerUpdate, pkg selfupdate.Pack
 	return nil
 }
 
+// runsWork reports a session whose tree runs work an update would interrupt: a busy
+// shell or an agent (its servers are the agent's own, not work).
+func runsWork(a protocol.SessionActivity) bool {
+	if _, busy := a.ShellCount(); busy > 0 {
+		return true
+	}
+	return a.HasActiveAgents()
+}
+
 // restartUpdated reports what the update interrupted and makes Run end, so the process
 // restarts on exe. With prev (the saved old binary) a watch rolls target back to it when
 // the new binary does not confirm in time.
@@ -283,6 +292,8 @@ func (d *Daemon) restartUpdated(version, exe, target, prev string, interrupted [
 			Kind:       running.KindSyred,
 			Timeout:    selfupdate.WatchTimeout(),
 		}
+		// Confirmed compares the version: a marker left by an earlier update does not
+		// confirm this one, so a failed removal changes nothing.
 		_ = os.Remove(r.Watch.Confirm)
 	}
 	d.upd.mu.Lock()
@@ -330,7 +341,10 @@ func (d *Daemon) confirmUpdate() {
 		return
 	}
 	d.upd.confirmOnce.Do(func() {
-		_ = selfupdate.Confirm(d.updateConfirmPath(), release.Normalize(d.version))
+		if err := selfupdate.Confirm(d.updateConfirmPath(), release.Normalize(d.version)); err != nil {
+			// Unconfirmed, the rollback watch puts the previous binary back when it times out.
+			d.logger.Error("could not confirm the update; it will be rolled back", "version", d.version, "err", err)
+		}
 	})
 }
 
@@ -453,7 +467,7 @@ func (d *Daemon) stopForUpdate(version string, grace time.Duration) ([]protocol.
 			if a.ChatID == "" {
 				continue
 			}
-			if busy[a.ChatID] || len(a.Jobs) > 0 || a.ShellsBusy > 0 {
+			if busy[a.ChatID] || runsWork(a) {
 				busy[a.ChatID] = true
 				interrupted = append(interrupted, a)
 			}
@@ -482,7 +496,9 @@ func (d *Daemon) stopForUpdate(version string, grace time.Duration) ([]protocol.
 			wg.Go(func() {
 				ctx, cancel := context.WithTimeout(context.Background(), grace+15*time.Second)
 				defer cancel()
-				_ = d.chat.CloseChatWait(ctx, id, true, grace)
+				if err := d.chat.CloseChatWait(ctx, id, true, grace); err != nil {
+					d.logger.Warn("update: a chat did not close before the restart", "chat_id", id, "err", err)
+				}
 			})
 		}
 		wg.Wait()

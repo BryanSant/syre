@@ -232,7 +232,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 		}
 	}
 	at := mod
-	status := ""
+	var status protocol.ChatStatus
 	tools := map[string]*protocol.AgentToolCall{}
 	made := map[string]cursorToolUse{} // tool calls of this batch, for their results' jobs
 	add := func(ev protocol.AgentChatEvent) {
@@ -245,7 +245,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 		}
 		out = append(out, ev)
 	}
-	set := func(s string) { add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}) }
+	set := func(s protocol.ChatStatus) { add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}) }
 	if title != "" {
 		add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: chat.Truncate(title, 200)})
 	}
@@ -323,7 +323,7 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 			// A batch that continues a turn starts with no status: its final step still
 			// ends the turn.
 			if calls == 0 && status != protocol.ChatStatusIdle {
-				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "end_turn"})
+				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: protocol.StopEndTurn})
 				set(protocol.ChatStatusIdle)
 			}
 		case "tool":
@@ -348,19 +348,19 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 				delete(tools, p.ToolCallID)
 				delete(made, p.ToolCallID)
 				done := *tc
-				done.Status = "completed"
+				done.Status = protocol.ToolCompleted
 				if p.IsError {
-					done.Status = "failed"
+					done.Status = protocol.ToolFailed
 				}
 				var res string
 				if json.Unmarshal(p.Result, &res) != nil {
 					res = string(p.Result)
 				}
-				if done.Kind == "execute" {
+				if done.Kind == protocol.ToolExecute {
 					if code, ok := cursorOutputExitCode(res); ok {
 						done.ExitCode = &code
 						if code != 0 {
-							done.Status = "failed"
+							done.Status = protocol.ToolFailed
 						}
 					}
 				}
@@ -394,7 +394,7 @@ func cursorOutputExitCode(res string) (int, bool) {
 
 // cursorToolCall describes a cursor-agent tool call from its name and arguments.
 func cursorToolCall(id, name string, args jsontext.Value) *protocol.AgentToolCall {
-	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: name,
+	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: protocol.ToolRunning, Kind: protocol.ToolOther, Title: name,
 		Input: chat.Redact(chat.TruncateJSON(string(args), 4000))}
 	var a struct {
 		Command     string `json:"command"`
@@ -410,34 +410,34 @@ func cursorToolCall(id, name string, args jsontext.Value) *protocol.AgentToolCal
 	path := cmpOr(a.Path, cmpOr(a.FilePath, a.TargetFile))
 	switch strings.ToLower(name) {
 	case "shell", "bash", "run_terminal_cmd":
-		tc.Kind = "execute"
+		tc.Kind = protocol.ToolExecute
 		if a.Command != "" {
 			tc.Title = "Run: " + chat.Redact(chat.Truncate(a.Command, 200))
 		}
 	case "edit", "write", "strreplace", "str_replace", "multiedit", "edit_file", "search_replace", "delete", "delete_file", "applypatch", "apply_patch":
-		tc.Kind = "edit"
+		tc.Kind = protocol.ToolEdit
 		if path != "" {
 			tc.Paths = []string{path}
 			tc.Title = "Edit: " + path
 		}
 	case "read", "read_file":
-		tc.Kind = "read"
+		tc.Kind = protocol.ToolRead
 		if path != "" {
 			tc.Paths = []string{path}
 			tc.Title = "Read: " + path
 		}
 	case "grep", "glob", "codebase_search", "file_search", "list_dir", "ls":
-		tc.Kind = "search"
+		tc.Kind = protocol.ToolSearch
 		if q := cmpOr(a.Pattern, a.Glob); q != "" {
 			tc.Title = name + ": " + chat.Truncate(q, 120)
 		}
 	case "websearch", "web_search", "webfetch", "fetch":
-		tc.Kind = "fetch"
+		tc.Kind = protocol.ToolFetch
 		if a.URL != "" {
 			tc.Title = "Fetch: " + chat.Truncate(a.URL, 200)
 		}
 	case "task", "agent":
-		tc.Kind = "think"
+		tc.Kind = protocol.ToolThink
 		if a.Description != "" {
 			tc.Title = "Agent: " + chat.Truncate(a.Description, 200)
 		}

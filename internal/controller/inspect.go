@@ -28,30 +28,30 @@ const (
 
 // InspectRequest is one page of an issue/task artifact, task result, recent events, or audit log.
 type InspectRequest struct {
-	Target   string `json:"target,omitempty" jsonschema:"Issue, task, or machine id/sid (optional for events/audit)"`
-	Kind     string `json:"kind" jsonschema:"digest, diff_stat, diff, stderr, log, transcript, file, result, events, audit, or profile (work profiles of the target's work key, or of a work key given as target)"`
-	Repo     string `json:"repo,omitempty" jsonschema:"Repo name when issue has multiple bindings"`
-	Path     string `json:"path,omitempty" jsonschema:"Relative path (required for file, optional for diff/diff_stat)"`
-	MaxLines int    `json:"max_lines,omitempty" jsonschema:"Lines per page (default 200, max 2000)"`
-	Offset   int    `json:"offset,omitempty" jsonschema:"Line offset (use next_offset when truncated)"`
+	Target   string               `json:"target,omitempty" jsonschema:"Issue, task, or machine id/sid (optional for events/audit)"`
+	Kind     protocol.InspectKind `json:"kind" jsonschema:"digest, diff_stat, diff, stderr, log, transcript, file, result, events, audit, or profile (work profiles of the target's work key, or of a work key given as target)"`
+	Repo     string               `json:"repo,omitempty" jsonschema:"Repo name when issue has multiple bindings"`
+	Path     string               `json:"path,omitempty" jsonschema:"Relative path (required for file, optional for diff/diff_stat)"`
+	MaxLines int                  `json:"max_lines,omitempty" jsonschema:"Lines per page (default 200, max 2000)"`
+	Offset   int                  `json:"offset,omitempty" jsonschema:"Line offset (use next_offset when truncated)"`
 }
 
 // InspectResult is one capped page. NextOffset is the offset to pass for the next page.
 type InspectResult struct {
-	Target     string `json:"target"`
-	Kind       string `json:"kind"`
-	TaskID     string `json:"task_id,omitempty"`
-	TaskSID    string `json:"task_sid,omitempty"`
-	IssueID    string `json:"issue_id,omitempty"`
-	Repo       string `json:"repo,omitempty"`
-	Path       string `json:"path,omitempty"`
-	WorkerID   string `json:"worker_id,omitempty"`
-	Text       string `json:"text"`
-	Truncated  bool   `json:"truncated"`
-	Offset     int    `json:"offset"`
-	NextOffset int    `json:"next_offset,omitempty"`
-	MaxLines   int    `json:"max_lines"`
-	Note       string `json:"note,omitempty"`
+	Target     string               `json:"target"`
+	Kind       protocol.InspectKind `json:"kind"`
+	TaskID     string               `json:"task_id,omitempty"`
+	TaskSID    string               `json:"task_sid,omitempty"`
+	IssueID    string               `json:"issue_id,omitempty"`
+	Repo       string               `json:"repo,omitempty"`
+	Path       string               `json:"path,omitempty"`
+	WorkerID   string               `json:"worker_id,omitempty"`
+	Text       string               `json:"text"`
+	Truncated  bool                 `json:"truncated"`
+	Offset     int                  `json:"offset"`
+	NextOffset int                  `json:"next_offset,omitempty"`
+	MaxLines   int                  `json:"max_lines"`
+	Note       string               `json:"note,omitempty"`
 }
 
 // InspectBackend is the control-plane surface MCP registers inspect against.
@@ -77,7 +77,7 @@ func (e *inspectFailure) Error() string {
 // that ran the work, which enforces the byte cap.
 func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (InspectResult, error) {
 	req.Target = strings.TrimSpace(req.Target)
-	req.Kind = strings.ToLower(strings.TrimSpace(req.Kind))
+	req.Kind = protocol.InspectKind(strings.ToLower(strings.TrimSpace(string(req.Kind))))
 	req.Repo = strings.TrimSpace(req.Repo)
 	req.Path = strings.TrimSpace(req.Path)
 	if req.Offset < 0 {
@@ -109,6 +109,9 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 	}
 	if req.Kind == protocol.InspectKindIncident {
 		return s.inspectIncident(ctx, req)
+	}
+	if req.Kind == protocol.InspectKindRunbook {
+		return s.inspectRunbook(ctx, req)
 	}
 	if req.Target == "" {
 		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "target is required"}
@@ -197,18 +200,22 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this issue"}
 		}
 		return s.fetchEdge(ctx, res, task.WorkerID, "", "", req)
-	default:
-		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: fmt.Sprintf("unknown inspect kind %q", req.Kind)}
+	case protocol.InspectKindEvents, protocol.InspectKindAudit, protocol.InspectKindProfile,
+		protocol.InspectKindPlacement, protocol.InspectKindAttempts, protocol.InspectKindRules,
+		protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident, protocol.InspectKindRunbook:
+		// Answered above.
 	}
+	return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: fmt.Sprintf("unknown inspect kind %q", req.Kind)}
 }
 
-func validInspectKind(kind string) bool {
+func validInspectKind(kind protocol.InspectKind) bool {
 	switch kind {
 	case protocol.InspectKindDigest, protocol.InspectKindDiffStat, protocol.InspectKindDiff,
 		protocol.InspectKindStderr, protocol.InspectKindLog, protocol.InspectKindTranscript,
 		protocol.InspectKindFile, protocol.InspectKindResult, protocol.InspectKindEvents,
 		protocol.InspectKindAudit, protocol.InspectKindProfile, protocol.InspectKindPlacement,
-		protocol.InspectKindAttempts, protocol.InspectKindRules, protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident:
+		protocol.InspectKindAttempts, protocol.InspectKindRules, protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident,
+		protocol.InspectKindRunbook:
 		return true
 	default:
 		return false
@@ -423,9 +430,9 @@ func renderTranscriptEvent(e store.ChatEvent) string {
 
 func compactEventLine(ev protocol.AgentChatEvent) string {
 	switch ev.Kind {
-	case eventUserMessage:
+	case protocol.EventUserMessage:
 		return labeledLine("user", ev.Text)
-	case eventSyreNote:
+	case protocol.EventSyreNote:
 		return labeledLine("note", ev.Text)
 	case protocol.EventMessage:
 		return labeledLine("assistant", ev.Text)
@@ -434,8 +441,8 @@ func compactEventLine(ev protocol.AgentChatEvent) string {
 			return ""
 		}
 		switch ev.ToolCall.Status {
-		case "", "completed", "failed":
-		default:
+		case "", protocol.ToolCompleted, protocol.ToolFailed:
+		case protocol.ToolPending, protocol.ToolRunning:
 			return ""
 		}
 		name := flattenLine(ev.ToolCall.Name)
@@ -463,13 +470,16 @@ func compactEventLine(ev protocol.AgentChatEvent) string {
 		}
 		return labeledLine("elicitation", msg)
 	case protocol.EventTurnEnd:
-		if strings.TrimSpace(ev.StopReason) == "" {
+		if ev.StopReason == "" {
 			return "turn_end"
 		}
-		return "turn_end: " + flattenLine(ev.StopReason)
-	default:
-		return ""
+		return "turn_end: " + string(ev.StopReason)
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
+		protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitationOK, protocol.EventUsage,
+		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventTitle,
+		protocol.EventNotice, protocol.EventSteerHeard:
 	}
+	return ""
 }
 
 func labeledLine(label, text string) string {
@@ -578,7 +588,7 @@ func (s *Server) handleGetIssueInspect(w http.ResponseWriter, r *http.Request) {
 	offset, _ := strconv.Atoi(q.Get("offset"))
 	res, err := s.service.Inspect(r.Context(), InspectRequest{
 		Target:   r.PathValue("id"),
-		Kind:     q.Get("kind"),
+		Kind:     protocol.InspectKind(q.Get("kind")),
 		Repo:     q.Get("repo"),
 		Path:     q.Get("path"),
 		MaxLines: maxLines,

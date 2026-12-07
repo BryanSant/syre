@@ -3,6 +3,8 @@ package store
 import (
 	"sort"
 	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // WorkProfile is what Syre has learned about one kind of work (a work key) on one
@@ -33,8 +35,8 @@ type WorkProfile struct {
 
 // FailureCount is one failure category and how many attempts ended with it.
 type FailureCount struct {
-	Category string `json:"category"`
-	N        int    `json:"n"`
+	Category protocol.ErrorKind `json:"category"`
+	N        int                `json:"n"`
 }
 
 // ProfileWindow is how many recent attempts a profile is computed from: recent enough
@@ -47,7 +49,7 @@ func ComputeWorkProfile(workKey, class string, attempts []Attempt, now time.Time
 	var durs []float64
 	var peakSum, cpuSum float64
 	var peakN, cpuN int
-	fails := map[string]int{}
+	fails := map[protocol.ErrorKind]int{}
 	for _, a := range attempts {
 		if a.EndedAt == nil {
 			continue

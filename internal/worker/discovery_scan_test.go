@@ -3,84 +3,13 @@ package worker
 import (
 	"context"
 	"runtime"
+
 	"testing"
 	"time"
 
 	"github.com/BryanSant/syre/internal/worker/observe"
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
-
-func TestPassiveAgentNames(t *testing.T) {
-	argv := func(a ...string) func() []string { return func() []string { return a } }
-	cases := []struct {
-		name string
-		argv func() []string
-		want string
-	}{
-		{"claude", argv(), "claude"},
-		{"/usr/local/bin/codex", argv(), "codex"},
-		{"/usr/local/bin/codex", argv("codex", "app-server", "--listen", "unix://", "--managed-daemon"), ""},
-		{"/usr/local/bin/codex", argv("codex", "app-server", "daemon", "pid-update-loop"), ""},
-		{"/usr/local/bin/codex", argv("codex", "mcp-server"), ""},
-		{"codex", argv("/home/u/.codex/packages/app-server-daemon/releases/0.173.0/bin/codex"), ""},
-		{"copilot", argv(), "copilot"},
-		{"grok", argv(), "grok"},
-		// grok 2.0 on macOS: named after the binary its symlink points to.
-		{"agent-host-2.0.5", argv("grok", "-m", "grok-4.6"), "grok"},
-		{"agent-host-2.0.5", argv("/opt/other/agent-host"), ""},
-		{"node", argv("node", "/usr/lib/node_modules/@github/copilot/index.js"), "copilot"},
-		{"2.1.332", argv("/Users/u/.local/bin/claude", "--resume"), "claude"},
-		{"2.1.332", argv("claude"), "claude"},
-		{"1.2.3", argv("/opt/other/thing"), ""},
-		{"MainThread", argv("copilot", "-p", "hi"), "copilot"},
-		{"MainThread", argv("/usr/bin/something"), ""},
-		// An editor's Copilot language server is not the copilot CLI.
-		{"node", argv("node", "/home/u/.vscode/extensions/github.copilot/node_modules/@github/copilot-language-server/dist/language-server.js"), ""},
-		{"node", argv("node", "server.js"), ""},
-		{"zsh", argv(), ""},
-	}
-	if runtime.GOOS != "windows" {
-		// macOS's desktop app is "Claude"; the CLI is "claude".
-		cases = append(cases, struct {
-			name string
-			argv func() []string
-			want string
-		}{"Claude", argv(), ""})
-	} else {
-		cases = append(cases,
-			struct {
-				name string
-				argv func() []string
-				want string
-			}{"claude.exe", argv(`C:\Users\u\.local\bin\claude.exe`), "claude"},
-			struct {
-				name string
-				argv func() []string
-				want string
-			}{"claude.exe", argv(`C:\Users\u\AppData\Local\AnthropicClaude\app-1.0\claude.exe`), ""},
-			struct {
-				name string
-				argv func() []string
-				want string
-			}{"node.exe", argv(`node.exe`, `C:\Users\u\AppData\Roaming\npm\node_modules\@github\copilot\index.js`), "copilot"},
-			struct {
-				name string
-				argv func() []string
-				want string
-			}{"codex.exe", argv(`\\?\C:\Users\u\.codex\packages\app-server-daemon\releases\0.173.0-x86_64-pc-windows-msvc\bin\codex.exe`, "app-server", "--listen", "unix://", "--managed-daemon"), ""},
-			struct {
-				name string
-				argv func() []string
-				want string
-			}{"codex.exe", argv(`\\?\C:\Users\u\.codex\packages\app-server-daemon\releases\0.173.0-x86_64-pc-windows-msvc\bin\codex.exe`, "app-server", "daemon", "pid-update-loop"), ""},
-		)
-	}
-	for _, c := range cases {
-		if got := passiveAgent(c.name, c.argv); got != c.want {
-			t.Errorf("passiveAgent(%q, %v) = %q, want %q", c.name, c.argv(), got, c.want)
-		}
-	}
-}
 
 // fakeTable is a process table whose CPU times the test advances.
 type fakeTable struct {

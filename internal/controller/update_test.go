@@ -310,10 +310,10 @@ func TestUpdateHoldsPromptsForClosedMachine(t *testing.T) {
 func TestInterruptNote(t *testing.T) {
 	a := protocol.SessionActivity{
 		ChatID: "c", State: "working", Label: "Run: npm test",
-		Jobs: []protocol.BackgroundJob{
-			{Kind: protocol.JobShell, Command: "npm run dev", State: protocol.JobRunning},
-			{Kind: protocol.JobAgent, Title: "refactor-auth", State: protocol.JobRunning},
-			{Kind: protocol.JobShell, Command: "ls", State: protocol.JobDone},
+		Nodes: []protocol.ActivityNode{
+			{ID: "a", Kind: protocol.NodeShell, Command: "npm run dev", State: protocol.NodeRunning},
+			{ID: "b", Kind: protocol.NodeSubagent, Title: "refactor-auth", State: protocol.NodeWorking},
+			{ID: "c", Kind: protocol.NodeShell, Command: "ls", State: protocol.NodeDone},
 		},
 	}
 	n := interruptNote(a, "0.6.0", time.Date(2026, 12, 1, 14, 2, 0, 0, time.Local), "box")

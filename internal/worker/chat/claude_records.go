@@ -40,3 +40,23 @@ func Redact(s string) string { return ccRedact(s, nil) }
 
 // Truncate shortens s to at most max bytes on a rune boundary, marking the cut.
 func Truncate(s string, max int) string { return ccTruncate(s, max) }
+
+// ClaudeAgentResult is what claude's structured result of an Agent (Task) tool call says
+// about the agent it started: the transcript record's toolUseResult, a stream-json user
+// line's tool_use_result.
+type ClaudeAgentResult struct {
+	AgentID     string `json:"agentId"`
+	IsAsync     bool   `json:"isAsync"`
+	Status      string `json:"status"`
+	Description string `json:"description"`
+}
+
+// claudeAgentAsyncLaunched is ClaudeAgentResult.Status for an agent launched to run on.
+const claudeAgentAsyncLaunched = "async_launched"
+
+// Async reports whether the call only launched the agent, which runs on in the
+// background until its task notification. claude does that for a run_in_background call
+// and, on its own, for others too, so the call's input does not tell: its result does.
+func (r ClaudeAgentResult) Async() bool {
+	return r.IsAsync || r.Status == claudeAgentAsyncLaunched
+}

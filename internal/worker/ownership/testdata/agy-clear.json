@@ -1,0 +1,42 @@
+{
+  "_source": "agy (Antigravity CLI) on Windows, 2026-12-06. Process 28348 (started 14:24) ran conversation 223ecd46 until the user typed /clear at 15:14:38: agy opened the empty conversation b82bcda7 and moved its presence lock there. Another agy (30001 here; its pid and earlier conversation 5a835662 stand in for ones not recorded) /clear'd at 15:01:08 and exited, leaving the empty e3578f15. Process 32132 (started 15:01:35) opened ec0cd92b. Each pass lists the agy processes running and, per conversation, which process held its presence lock.",
+  "passes": [
+    {
+      "at": "2026-12-06T15:00:00-07:00",
+      "alive": [{"pid": 28348, "start": "2026-12-06T14:24:16-07:00"}, {"pid": 30001, "start": "2026-12-06T13:10:00-07:00"}],
+      "convs": [
+        {"id": "223ecd46-c151-4a97-a09c-ca29453f15c2", "holder": 28348, "content": true, "at": "2026-12-06T14:59:00-07:00"},
+        {"id": "5a835662-ce9d-4d9e-a613-d799b9345164", "holder": 30001, "content": true, "at": "2026-12-06T14:55:00-07:00"}
+      ]
+    },
+    {
+      "at": "2026-12-06T15:01:20-07:00",
+      "alive": [{"pid": 28348, "start": "2026-12-06T14:24:16-07:00"}, {"pid": 30001, "start": "2026-12-06T13:10:00-07:00"}],
+      "convs": [
+        {"id": "223ecd46-c151-4a97-a09c-ca29453f15c2", "holder": 28348, "content": true, "at": "2026-12-06T14:59:00-07:00"},
+        {"id": "5a835662-ce9d-4d9e-a613-d799b9345164", "content": true, "at": "2026-12-06T14:55:00-07:00"},
+        {"id": "e3578f15-6fb3-4b82-b3b3-4649f6130741", "holder": 30001, "content": false, "at": "2026-12-06T15:01:08-07:00"}
+      ]
+    },
+    {
+      "at": "2026-12-06T15:02:00-07:00",
+      "alive": [{"pid": 28348, "start": "2026-12-06T14:24:16-07:00"}, {"pid": 32132, "start": "2026-12-06T15:01:35-07:00"}],
+      "convs": [
+        {"id": "223ecd46-c151-4a97-a09c-ca29453f15c2", "holder": 28348, "content": true, "at": "2026-12-06T14:59:00-07:00"},
+        {"id": "5a835662-ce9d-4d9e-a613-d799b9345164", "content": true, "at": "2026-12-06T14:55:00-07:00"},
+        {"id": "e3578f15-6fb3-4b82-b3b3-4649f6130741", "content": false, "at": "2026-12-06T15:01:08-07:00"},
+        {"id": "ec0cd92b-cb87-4401-963d-e6c516aa5188", "holder": 32132, "content": true, "at": "2026-12-06T15:01:50-07:00"}
+      ]
+    },
+    {
+      "at": "2026-12-06T15:15:00-07:00",
+      "alive": [{"pid": 28348, "start": "2026-12-06T14:24:16-07:00"}, {"pid": 32132, "start": "2026-12-06T15:01:35-07:00"}],
+      "convs": [
+        {"id": "223ecd46-c151-4a97-a09c-ca29453f15c2", "content": true, "at": "2026-12-06T15:14:30-07:00"},
+        {"id": "b82bcda7-2b45-41ef-b0a6-10e275ebcf97", "holder": 28348, "content": false, "at": "2026-12-06T15:14:38-07:00"},
+        {"id": "e3578f15-6fb3-4b82-b3b3-4649f6130741", "content": false, "at": "2026-12-06T15:01:08-07:00"},
+        {"id": "ec0cd92b-cb87-4401-963d-e6c516aa5188", "holder": 32132, "content": true, "at": "2026-12-06T15:10:00-07:00"}
+      ]
+    }
+  ]
+}

@@ -44,13 +44,6 @@ const (
 	msgChatControl = "chat.control"
 	msgChatClose   = "chat.close"
 
-	// eventUserMessage is a hub-generated AgentChatEvent kind recording the user's
-	// prompt (Text, TurnID) in the transcript.
-	eventUserMessage = "user_message"
-	// eventSyreNote is a hub-generated AgentChatEvent kind recording the note about
-	// fleet events (user actions, holds, requests) prepended to the agent's prompt.
-	eventSyreNote = "syre_note"
-
 	// defaultAskUserTimeout bounds how long ask_user waits for the user.
 	defaultAskUserTimeout = 30 * time.Minute
 
@@ -204,7 +197,7 @@ type emitOpts struct {
 func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.AgentChatEvent, o emitOpts) (protocol.AgentChatEvent, bool) {
 	ctx = context.WithoutCancel(ctx)
 	cs, out, ok := h.emitChatEventLocked(ctx, chatID, ev, o)
-	if ok && out.Kind == eventUserMessage && cs.QuestionID == "" {
+	if ok && out.Kind == protocol.EventUserMessage && cs.QuestionID == "" {
 		h.closeProseQuestionsOnTurnStart(ctx, chatID, out.Text, causeFrom(ctx))
 	}
 	if ok && out.Kind == protocol.EventTurnEnd && cs.QuestionID == "" {
@@ -244,19 +237,19 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 	switch ev.Kind {
 	case protocol.EventSessionReady:
 		if ev.Workdir != "" && t.EffectiveDir != ev.Workdir {
-			_ = h.store.UpdateTaskAssignment(ctx, t.ID, cs.WorkerID, ev.Workdir)
+			h.warnOnErr(h.store.UpdateTaskAssignment(ctx, t.ID, cs.WorkerID, ev.Workdir), "store chat task directory", "task_id", t.ID)
 		}
 	case protocol.EventTurnEnd:
 		if protocol.IsTerminalTaskStatus(t.Status) {
 			return
 		}
-		if ev.StopReason != "cancelled" && ev.StopReason != "error" && cs.Status == protocol.ChatStatusAwaitingDecision {
+		if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && cs.Status == protocol.ChatStatusAwaitingDecision {
 			return
 		}
-		if ev.StopReason == "cancelled" && h.stallInterrupted(cs.ID, ev.TurnID) {
+		if ev.StopReason == protocol.StopCancelled && h.stallInterrupted(cs.ID, ev.TurnID) {
 			return // Syre interrupted the turn (stall handling): the task goes on with its note
 		}
-		if ev.StopReason != "cancelled" && ev.StopReason != "error" && h.stallHoldsRun(cs.ID) {
+		if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && h.stallHoldsRun(cs.ID) {
 			return // a declared wait_for: Syre wakes the session, the task stays open
 		}
 		status := protocol.TaskStatusCompleted
@@ -266,10 +259,11 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 			summary = strings.TrimSpace(h.turnAssistantText(ctx, cs.ID, ev))
 		}
 		switch ev.StopReason {
-		case "cancelled":
+		case protocol.StopCancelled:
 			status = protocol.TaskStatusCanceled
-		case "error":
+		case protocol.StopError:
 			status = protocol.TaskStatusFailed
+		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, "":
 		}
 		// The attempt is recorded before the task ends, as for a PTY task (onTaskStatus):
 		// whoever sees the task end (wait_for, a status poll) finds its attempt.
@@ -289,6 +283,11 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		if updated, err := h.setTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, msg, "", nil, causeFrom(ctx)); err == nil {
 			h.notifyTaskDone(updated)
 		}
+	case protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage, protocol.EventThoughtDelta,
+		protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK,
+		protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
+		protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+		protocol.EventSyreNote:
 	}
 }
 
@@ -363,7 +362,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	// parked waiting sessions (awaiting_decision with an open question) know when the engine turn
 	// is actually idle and ready to be woken.
 	switch ev.Kind {
-	case eventUserMessage:
+	case protocol.EventUserMessage:
 		rt.turnActive = true
 		if ev.TurnID != "" && rt.turnID == "" {
 			rt.turnID = ev.TurnID
@@ -386,6 +385,11 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 		if rt.turnID == ev.TurnID || ev.TurnID == "" {
 			rt.turnID = ""
 		}
+	case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+		protocol.EventSyreNote:
 	}
 
 	before := cs
@@ -399,7 +403,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	if cs.QuestionID == "" {
 		switch ev.Kind {
 		case protocol.EventTurnEnd:
-			if ev.StopReason != "cancelled" && ev.StopReason != "error" {
+			if ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError {
 				if pq, ok := h.pendingChatQuestion(ctx, chatID); ok {
 					cs.Status = protocol.ChatStatusAwaitingDecision
 					keepAsking = &pq
@@ -421,6 +425,11 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 				// settle to done rather than flipping to working with no active turn.
 				cs.Status = protocol.ChatStatusDone
 			}
+		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventMessage,
+			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
+			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	// A chat stays suspended until the user resumes it, whatever the (frozen) engine
@@ -428,11 +437,13 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	if before.Status == protocol.ChatStatusSuspended && cs.SuspendedBy != "" && o.cause == nil {
 		cs.Status = protocol.ChatStatusSuspended
 	}
-	// A released chat stays released against late idle close events from the engine we
-	// just shut down.
-	if before.Status == protocol.ChatStatusReleased && o.fromWorker != nil &&
-		ev.Kind == protocol.EventStatus && ev.Status == protocol.ChatStatusIdle {
-		cs.Status = protocol.ChatStatusReleased
+	// A released or dormant chat keeps its status against what the engine we just closed
+	// reports as it shuts down (Manager.closeSession): the idle status, and a cancelled
+	// turn's end when one ran. A dormant chat revived by a new message is working first
+	// (sendAgentChat), so later reports apply again.
+	if (before.Status == protocol.ChatStatusReleased || before.Status == protocol.ChatStatusDormant) && o.fromWorker != nil &&
+		(ev.Kind == protocol.EventStatus && ev.Status == protocol.ChatStatusIdle || ev.Kind == protocol.EventTurnEnd) {
+		cs.Status = before.Status
 	}
 	var transition *store.Cause
 	if cs.Status != before.Status {
@@ -488,7 +499,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 			rt.turnID = ""
 		}
 	}
-	if ev.Kind == protocol.EventTurnEnd && ev.TurnID != "" && ev.StopReason != "cancelled" && ev.StopReason != "error" {
+	if ev.Kind == protocol.EventTurnEnd && ev.TurnID != "" && ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError {
 		// The turn that carried a veto ended normally: the agent acknowledged it.
 		h.ackVetoes(ctx, chatID, ev.TurnID)
 	}
@@ -528,11 +539,11 @@ func applyEventToSession(cs *store.ChatSession, ev protocol.AgentChatEvent) {
 		}
 	case protocol.EventTurnEnd:
 		switch ev.StopReason {
-		case "cancelled":
+		case protocol.StopCancelled:
 			cs.Status = protocol.ChatStatusCancelled
-		case "error":
+		case protocol.StopError:
 			cs.Status = protocol.ChatStatusFailed
-		default:
+		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, "":
 			cs.Status = protocol.ChatStatusDone
 		}
 	case protocol.EventTitle:
@@ -556,6 +567,9 @@ func applyEventToSession(cs *store.ChatSession, ev protocol.AgentChatEvent) {
 				cs.LastErrorJSON = string(b)
 			}
 		}
+	case protocol.EventMessageDelta, protocol.EventMessage, protocol.EventThoughtDelta, protocol.EventToolCall,
+		protocol.EventPlan, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
+		protocol.EventUserMessage, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 }
 
@@ -657,7 +671,9 @@ func (h *Hub) failInterruptedChats(ctx context.Context, wc *workerConn) {
 		// machine replays its spool is new work, not an interrupted turn (SYR-DZBS6).
 		switch cs.Status {
 		case protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision:
-		default:
+		case protocol.ChatStatusStarting, protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusDone,
+			protocol.ChatStatusDormant, protocol.ChatStatusFailed, protocol.ChatStatusCancelled, protocol.ChatStatusSuspended,
+			protocol.ChatStatusReleased, "":
 			continue
 		}
 		if wc.isChatActive(cs.ID) {
@@ -728,7 +744,7 @@ func (h *Hub) agentAccountViews(ctx context.Context) ([]AgentAccountView, error)
 		if u, ok := exhaustedWindow(a, time.Now()); ok {
 			v.Exhausted, v.ExhaustedWindow, v.ExhaustedUntil = true, u.Window, u.ResetsAt
 		}
-		if a.Auth.Method == "api_key" {
+		if a.Auth.Method == protocol.AuthAPIKey {
 			sp := h.accountSpend(ctx, a.ID)
 			v.Spend = &sp
 		}
@@ -1068,6 +1084,18 @@ func workerRemoteAddrFrom(ctx context.Context) string {
 	return s
 }
 
+type workerHubBaseKey struct{}
+
+// withWorkerHubBase records the hub's URL as an outbound syred dialed it.
+func withWorkerHubBase(ctx context.Context, base string) context.Context {
+	return context.WithValue(ctx, workerHubBaseKey{}, base)
+}
+
+func workerHubBaseFrom(ctx context.Context) string {
+	s, _ := ctx.Value(workerHubBaseKey{}).(string)
+	return s
+}
+
 // buildChatOpen builds the idempotent agent.chat.open for a session.
 func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol.AgentChatOpen, error) {
 	open := protocol.AgentChatOpen{
@@ -1316,7 +1344,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 	// A turn in a chat the user started on an issue runs its session (or a new one).
 	h.beginDirectChatTurn(ctx, cs)
 	userEv := protocol.AgentChatEvent{
-		Kind:        eventUserMessage,
+		Kind:        protocol.EventUserMessage,
 		TurnID:      turnID,
 		Text:        req.Content,
 		Attachments: req.Attachments,
@@ -1342,17 +1370,17 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 	text := req.Content
 	// What an update cut off, when the chat did not resume on its own (update.go).
 	if note := h.updates.takeNote(ctx, cs.ID); note != "" {
-		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: eventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
+		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
 		text = note + "\n\n" + text
 	}
 	if note := h.takeNote(ctx, cs.ID, turnID); note != "" {
-		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: eventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
+		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
 		text = note + "\n\n" + text
 	}
 	// Answers to questions the agent stopped waiting for go with its next prompt.
 	if cs.QuestionID == "" && !strings.HasPrefix(req.Content, eventNotePrefix+" Answer to your earlier question") && !strings.HasPrefix(req.Content, eventNotePrefix+" Correction to your question") {
 		if note := h.takeAnswerNotes(ctx, cs.ID); note != "" {
-			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: eventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
+			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, emitOpts{})
 			text = note + "\n\n" + text
 		}
 	}
@@ -1376,7 +1404,8 @@ func (h *Hub) handleChatSend(ctx context.Context, c *browserClient, env protocol
 	}
 	h.subscribeChat(c, p.SessionID)
 	if cs, err := h.store.GetChatSession(ctx, p.SessionID); err == nil && cs.Backend == store.ChatBackendAgent {
-		_ = h.sendAgentChat(withAuditActor(ctx, c.user, auditSourceWS), cs, p)
+		// What the user can act on is in the chat already (hubError); the rest is logged.
+		h.warnOnErr(h.sendAgentChat(withAuditActor(ctx, c.user, auditSourceWS), cs, p), "chat message not sent", "chat_id", cs.ID)
 		return
 	}
 	h.mu.RLock()
@@ -1716,7 +1745,7 @@ func (h *Hub) controlChat(ctx context.Context, req chatControlRequest) error {
 				return err
 			}
 		}
-		h.setPendingCause("chat:"+cs.ID, protocol.ChatStatusCancelled, cause)
+		h.setPendingCause("chat:"+cs.ID, string(protocol.ChatStatusCancelled), cause)
 		h.resolveAsks(cs.ID, "the user cancelled the turn", true)
 		if wc := h.workerConnFor(cs.WorkerID); wc != nil {
 			h.sendWorkerJSON(wc, protocol.MsgAgentChatControl, protocol.AgentChatControl{ChatID: cs.ID, Cancel: true})
@@ -1784,6 +1813,57 @@ func (h *Hub) forgetChat(chatID, workerID string) {
 	}
 }
 
+// deleteChat deletes a chat and everything the hub holds for it: the user's session on
+// an issue ends with it, its MCP token and pending ask_user go, and its engine closes.
+func (h *Hub) deleteChat(ctx context.Context, cs store.ChatSession) error {
+	if err := h.store.DeleteChatSession(ctx, cs.ID); err != nil {
+		return err
+	}
+	h.endDirectChatSession(ctx, cs, protocol.TaskStatusCompleted, "chat deleted")
+	h.forgetChat(cs.ID, cs.WorkerID)
+	h.broadcastFleetUpdate("chat_session_deleted", cs.ID)
+	h.forgetActivity("chat:" + cs.ID)
+	return nil
+}
+
+// chatUnused reports whether a chat never took a message and holds nothing the user
+// made: no conversation, issue, task or title of theirs. Detaching one deletes it.
+func chatUnused(cs store.ChatSession) bool {
+	return cs.Status == protocol.ChatStatusReady && cs.AgentSessionID == "" && cs.IssueID == "" &&
+		cs.TaskID == "" && cs.TitleSource == store.ChatTitleSourceDefault
+}
+
+// detachChat is chat.close, sent when the user starts a new session from this one (/clear,
+// New chat): the chat leaves the Work Queue at once. One that never took a message is
+// deleted, so repeated New chat clicks leave no empty chats in history. Any other closes
+// its engine and turns dormant: it stays in history and the user's next message there
+// revives it (sendAgentChat), but nothing Syre delivers on its own does (chatIdle).
+func (h *Hub) detachChat(ctx context.Context, chatID string) error {
+	cs, err := h.store.GetChatSession(ctx, chatID)
+	if err != nil {
+		return err
+	}
+	if cs.Backend != store.ChatBackendAgent {
+		return fmt.Errorf("chat %s is not an agent chat", chatID)
+	}
+	if chatUnused(cs) {
+		return h.deleteChat(ctx, cs)
+	}
+	h.closeChat(ctx, chatID)
+	if cs.Status == protocol.ChatStatusDormant || cs.Status == protocol.ChatStatusReleased {
+		return nil // already out of the Work Queue
+	}
+	h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{
+		Kind:   protocol.EventStatus,
+		Status: protocol.ChatStatusDormant,
+		Text:   "Detached: a new session started from it. Send a message to continue this one.",
+	}, emitOpts{update: func(s *store.ChatSession) {
+		s.Status = protocol.ChatStatusDormant
+		s.SuspendedBy, s.SuspendedPrev = "", ""
+	}})
+	return nil
+}
+
 // handleAgentChatBrowserMessage handles chat.respond, chat.control and chat.close.
 // Failures are reported to the sender as chat.error.
 func (h *Hub) handleAgentChatBrowserMessage(ctx context.Context, c *browserClient, env protocol.Envelope) {
@@ -1807,7 +1887,7 @@ func (h *Hub) handleAgentChatBrowserMessage(ctx context.Context, c *browserClien
 		var p chatCloseRequest
 		if p, err = protocol.DecodePayload[chatCloseRequest](env); err == nil {
 			sid = p.SessionID
-			h.closeChat(ctx, p.SessionID)
+			err = h.detachChat(ctx, p.SessionID)
 		}
 	}
 	if err != nil {
@@ -1855,7 +1935,7 @@ func (h *Hub) RefreshAgentCapabilities(workerID, accountID, usage string) ([]str
 // is still in the future (or unknown), if any.
 func exhaustedWindow(a protocol.AgentAccount, now time.Time) (protocol.AgentRateLimit, bool) {
 	for _, u := range a.Usage {
-		if u.State == "exhausted" && (u.ResetsAt == nil || u.ResetsAt.After(now)) {
+		if u.State == protocol.RateLimitExhausted && (u.ResetsAt == nil || u.ResetsAt.After(now)) {
 			return u, true
 		}
 	}
@@ -1908,8 +1988,9 @@ func isPlaceholderChatTitle(title string) bool {
 }
 
 // chatTitleAcceptsPrompt reports whether the first user prompt should replace cs.Title.
+// An Orchestrator chat is titled like any other: it starts as "New session" too.
 func chatTitleAcceptsPrompt(cs store.ChatSession) bool {
-	if cs.FleetTools || cs.IssueID != "" {
+	if cs.IssueID != "" {
 		return false
 	}
 	return cs.TitleSource == store.ChatTitleSourceDefault ||

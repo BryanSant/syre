@@ -5,7 +5,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -77,6 +76,7 @@ type AgySource struct {
 	mu         sync.Mutex
 	alive      map[string]string // conversations alive at the last discovery → .db
 	hist       map[string]*agyHistory
+	sums       map[string]*agySummaries
 	meta       map[string]*agyDBMeta // .db → what was read from it
 	unfinished map[string]bool       // .db → its last step read had not finished
 	reads      map[string]agyReadMark
@@ -152,27 +152,19 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 		}
 		seen[d.Dir] = true
 		hist := a.history(d.Dir)
+		titles := a.titles(ctx, d.Dir)
 		files, _ := filepath.Glob(filepath.Join(d.Dir, "conversations", "*.db"))
 		for _, path := range files {
-			info, err := os.Stat(path)
-			if err != nil || !info.Mode().IsRegular() {
+			mod, size, err := sqliteStamp(path)
+			if err != nil {
 				continue
-			}
-			mod, size := info.ModTime(), info.Size()
-			// An empty WAL holds no writes (a reader can leave one behind): only one with
-			// data counts as a change.
-			if w, err := os.Stat(path + "-wal"); err == nil && w.Size() > 0 {
-				size += w.Size()
-				if w.ModTime().After(mod) {
-					mod = w.ModTime()
-				}
 			}
 			id := strings.TrimSuffix(filepath.Base(path), ".db")
 			key := "agy/" + d.Account + "/" + id
 			_, wasAlive := prevAlive[key]
 			c := &agyConv{key: key, wasAlive: wasAlive, candidate: !mod.Before(since) || wasAlive,
 				lockPath: filepath.Join(d.Dir, "presence", id+".lock"),
-				s:        Session{Agent: "agy", Account: d.Account, ID: id, Path: path, Size: size, ModTime: mod}}
+				s:        Session{Agent: "agy", Account: d.Account, ID: id, Path: path, Title: chat.Truncate(titles[id], 200), Size: size, ModTime: mod}}
 			a.mu.Lock()
 			c.s.Cwd = hist.cwd(id, time.Time{})
 			a.mu.Unlock()
@@ -448,6 +440,24 @@ func (a *AgySource) history(dir string) *agyHistory {
 	return h
 }
 
+// titles returns the generated titles of dir's conversations, by conversation id. The
+// map is shared: callers only read it.
+func (a *AgySource) titles(ctx context.Context, dir string) map[string]string {
+	a.mu.Lock()
+	s := a.sums[dir]
+	if s == nil {
+		if a.sums == nil {
+			a.sums = map[string]*agySummaries{}
+		}
+		s = &agySummaries{path: filepath.Join(dir, "conversation_summaries.db")}
+		a.sums[dir] = s
+	}
+	a.mu.Unlock()
+	// s has its own lock, held across its database read: a.mu stays free for the other
+	// conversations' work meanwhile.
+	return s.snapshot(ctx)
+}
+
 // dbMeta reads the conversation's workspace from its blob (field 7, or 1.1, a file URI)
 // and its first step's creation time. Both are kept once found; the database is opened
 // again only after it changed while one is still missing.
@@ -668,7 +678,7 @@ func agyModel(b []byte) string {
 // it runs on while the model goes on, and its end comes as a message.
 func AgyEvents(sessionID string, steps []agyStep, offset int64) ([]protocol.AgentChatEvent, int64) {
 	var out []protocol.AgentChatEvent
-	status := ""
+	var status protocol.ChatStatus
 	next := offset
 	add := func(ev protocol.AgentChatEvent, at time.Time) {
 		ev.At, ev.AgentSessionID = at, sessionID
@@ -720,17 +730,17 @@ func AgyEvents(sessionID string, steps []agyStep, offset int64) ([]protocol.Agen
 			}
 			switch {
 			case st.Status == agyCancelled:
-				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "cancelled"}, at)
+				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: protocol.StopCancelled}, at)
 				add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle}, at)
 			case len(pbAll(resp, 7)) == 0:
-				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: "end_turn"}, at)
+				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: protocol.StopEndTurn}, at)
 				add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle}, at)
 			}
 		case 132:
 			tc := agyToolCall(st.Payload)
 			switch st.Status {
 			case agyDone:
-				tc.Status = "completed"
+				tc.Status = protocol.ToolCompleted
 				if tc.Name == "update_steps" {
 					if plan := agyPlan(pbBytes(st.Payload, 5, 4, 3)); plan != nil {
 						add(protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan}, at)
@@ -738,19 +748,19 @@ func AgyEvents(sessionID string, steps []agyStep, offset int64) ([]protocol.Agen
 				}
 				rawOut := pbString(st.Payload, 140, 2, 1)
 				tc.Output = chat.Redact(chat.Truncate(rawOut, 4000))
-				if tc.Kind == "execute" {
+				if tc.Kind == protocol.ToolExecute {
 					if code, ok := agyOutputExitCode(rawOut); ok {
 						tc.ExitCode = &code
 						if code != 0 {
-							tc.Status = "failed"
+							tc.Status = protocol.ToolFailed
 						}
 					}
 				}
 			case agyFailed:
-				tc.Status = "failed"
+				tc.Status = protocol.ToolFailed
 				tc.Output = chat.Redact(chat.Truncate(pbString(st.Error, 2), 4000))
 			case agyCancelled:
-				tc.Status = "failed"
+				tc.Status = protocol.ToolFailed
 				tc.Output = "cancelled"
 			default:
 				add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, at)
@@ -810,7 +820,7 @@ func agyToolCall(p []byte) *protocol.AgentToolCall { return agyCallFrom(pbBytes(
 // agyCallFrom describes a tool call (1 id, 2 name, 3 JSON args), status running.
 func agyCallFrom(call []byte) *protocol.AgentToolCall {
 	id, name, args := pbString(call, 1), pbString(call, 2), pbBytes(call, 3)
-	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: name,
+	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: protocol.ToolRunning, Kind: protocol.ToolOther, Title: name,
 		Input: chat.Redact(chat.TruncateJSON(string(args), 4000))}
 	var a struct {
 		CommandLine string `json:"CommandLine"`
@@ -825,31 +835,31 @@ func agyCallFrom(call []byte) *protocol.AgentToolCall {
 	}
 	switch name {
 	case "run_command":
-		tc.Kind = "execute"
+		tc.Kind = protocol.ToolExecute
 		if a.CommandLine != "" {
 			tc.Title = "Run: " + chat.Redact(chat.Truncate(a.CommandLine, 200))
 		}
 	case "edit_file", "write_file", "replace_file_content", "multi_replace_file_content":
-		tc.Kind = "edit"
+		tc.Kind = protocol.ToolEdit
 		if a.Path != "" {
 			tc.Paths, tc.Title = []string{a.Path}, "Edit: "+a.Path
 		}
 	case "read_file", "view_file":
-		tc.Kind = "read"
+		tc.Kind = protocol.ToolRead
 		if a.Path != "" {
 			tc.Paths, tc.Title = []string{a.Path}, "Read: "+a.Path
 		}
 	case "grep_search", "find_by_name", "list_dir", "codebase_search":
-		tc.Kind = "search"
+		tc.Kind = protocol.ToolSearch
 	case "search_web", "read_url_content":
-		tc.Kind = "fetch"
+		tc.Kind = protocol.ToolFetch
 		if a.Query != "" {
 			tc.Title = "Search: " + chat.Truncate(a.Query, 160)
 		}
 	case "update_steps":
-		tc.Kind = "think"
+		tc.Kind = protocol.ToolThink
 	case "invoke_subagent":
-		tc.Kind = "think"
+		tc.Kind = protocol.ToolThink
 		if a.Role != "" && a.Summary == "" {
 			tc.Title = "Agent: " + chat.Truncate(a.Role, 200)
 		}

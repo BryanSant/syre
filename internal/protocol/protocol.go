@@ -285,8 +285,13 @@ type HomeFolder struct {
 }
 
 type MachineFacts struct {
-	OSName         string            `json:"os_name,omitempty"`
-	OSVersion      string            `json:"os_version,omitempty"`
+	OSName    string `json:"os_name,omitempty"`
+	OSVersion string `json:"os_version,omitempty"`
+	// OSID and OSLike are a Linux machine's os-release ID ("ubuntu") and ID_LIKE
+	// ("debian"): what a runbook step's requires.distro is matched against, and the
+	// distribution a runbook is proven on (docs/design/runbooks.md).
+	OSID           string            `json:"os_id,omitempty"`
+	OSLike         []string          `json:"os_like,omitempty"`
 	KernelVersion  string            `json:"kernel_version,omitempty"`
 	CPUModel       string            `json:"cpu_model,omitempty"`
 	CPUCores       int               `json:"cpu_cores"`
@@ -353,6 +358,10 @@ type MachineFacts struct {
 	// GuestRuntimes lists host-proxied guest runtimes cheaply detected on this machine
 	// (e.g. "wsl", "docker", "podman", "apple-container", "lima", "orbstack").
 	GuestRuntimes []string `json:"guest_runtimes,omitempty"`
+	// ProofBackends are the backends this machine can make disposable guests with
+	// (guest.ProofBackends: "wsl", "podman", "docker"), preferred first: a machine that
+	// lists one can prove runbooks (docs/design/runbooks.md).
+	ProofBackends []string `json:"proof_backends,omitempty"`
 	// DefaultWSLDistro (Windows) is the user's default WSL distribution name read from
 	// HKCU\...\Lxss (< 1 ms, no subprocess).
 	DefaultWSLDistro string `json:"default_wsl_distro,omitempty"`
@@ -568,9 +577,12 @@ type ExternalSessionPayload struct {
 	Model      string `json:"model,omitempty"`
 	Cwd        string `json:"cwd"`
 	Branch     string `json:"branch,omitempty"`
-	Status     string `json:"status"` // "working" | "idle" | "awaiting_decision" | "done" | "fail"
-	Title      string `json:"title,omitempty"`
-	Summary    string `json:"summary,omitempty"`
+	// Status is working, ready (a transcript-observed session that has not taken a
+	// prompt: just started, or a new conversation after /clear), idle,
+	// awaiting_decision, done or failed.
+	Status  ChatStatus `json:"status"`
+	Title   string     `json:"title,omitempty"`
+	Summary string     `json:"summary,omitempty"`
 	// Settlement is the last paragraph of the session's latest reply when idle/done,
 	// for Live Work's done row and hover tooltip.
 	Settlement   string   `json:"settlement,omitempty"`
@@ -596,14 +608,6 @@ type ExternalSessionPayload struct {
 	// by its own report is reopened on the hub only by ActivityNew. Hook and process-scan
 	// reports leave it "": it does not apply to them.
 	Activity string `json:"activity,omitempty"`
-	// ParentExternalID is the external_id of the owning parent session when this
-	// session was spawned inside another observed session's process tree (including
-	// across different agents, e.g. claude spawning grok).
-	ParentExternalID string `json:"parent_external_id,omitempty"`
-	// HasTranscript reports whether syred has a readable transcript for this session.
-	// Transcript-less child sessions with a parent are folded into the parent's
-	// sub-agents instead of creating standalone Live Work tasks.
-	HasTranscript bool `json:"has_transcript,omitzero"`
 }
 
 // ExternalSessionPayload.Activity values.
@@ -617,6 +621,9 @@ type TaskRepoBinding struct {
 	RepoName     string `json:"repo_name"`
 	RemoteURL    string `json:"remote_url,omitempty"`
 	CheckoutPath string `json:"checkout_path,omitempty"`
+	// Hosted: the hub hosts the repo; RemoteURL is on the hub's address as this machine
+	// reaches it, and syred's clone asks it for its machine credential.
+	Hosted       bool   `json:"hosted,omitzero"`
 	BaseBranch   string `json:"base_branch,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`
 	// StackOn lists unmerged blocker branches (in dependency order) that this binding's

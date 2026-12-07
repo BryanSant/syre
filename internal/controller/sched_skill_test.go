@@ -77,12 +77,12 @@ func TestSchedulerSkillCoversTheSchedulingSurface(t *testing.T) {
 		want[s] = true
 	}
 	// Every failure category an attempt can carry that calls for a response.
-	for _, c := range []string{protocol.ErrKindOOM, protocol.ErrKindDiskFull, protocol.ErrKindTimeout, protocol.ErrKindMissingTool,
+	for _, c := range []protocol.ErrorKind{protocol.ErrKindOOM, protocol.ErrKindDiskFull, protocol.ErrKindTimeout, protocol.ErrKindMissingTool,
 		protocol.ErrKindMemoryPressureShed, protocol.FailureHostMemoryFull, protocol.ErrKindLost, protocol.ErrKindUsageLimit,
 		protocol.ErrKindRateLimit, protocol.ErrKindAuth, protocol.ErrKindModel, protocol.ErrKindNotFound, protocol.ErrKindConflict,
 		protocol.ErrKindVerify, protocol.ErrKindAgentError, protocol.ErrKindExit, protocol.ErrKindProtocol, protocol.ErrKindOther,
 		protocol.ErrKindCanceled} {
-		want["`"+c+"`"] = true
+		want["`"+string(c)+"`"] = true
 	}
 	for s := range want {
 		if !strings.Contains(body, s) {

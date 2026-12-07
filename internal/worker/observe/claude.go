@@ -118,9 +118,11 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 		// A claude that publishes live status writes sessions/ at start: there, a session
 		// no running process publishes is over, whatever its records say.
 		publishes := c.Procs != nil && isDir(filepath.Join(d.Dir, "sessions"))
+		prefix := "claude/" + d.Account + "/"
+		emitted := map[string]bool{}
 		for _, path := range c.candidates(d, live, prevLive) {
 			id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
-			key := "claude/" + d.Account + "/" + id
+			key := prefix + id
 			pf, isLive := live[id]
 			_, wasLive := prevLive[key]
 			info, err := os.Stat(path)
@@ -130,6 +132,7 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 			if info.ModTime().Before(since) && !isLive && !wasLive {
 				continue
 			}
+			emitted[key] = true
 			s := Session{Agent: "claude", Account: d.Account, ID: id, Path: path,
 				Size: info.Size(), ModTime: info.ModTime()}
 			switch {
@@ -145,6 +148,48 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 				s.Cwd = c.cwdOf(path)
 			}
 			out = append(out, s)
+		}
+		// claude writes a session's transcript with its first prompt, but publishes the
+		// session in sessions/<pid>.json as soon as it starts (and again after /clear, with
+		// the new session's id). One with no transcript yet is reported live without a
+		// Path (nothing to read), so the Work Queue shows its "New session" row at once;
+		// nowLive keeps it with "" for a path.
+		for id, pf := range live {
+			key := prefix + id
+			if emitted[key] {
+				continue
+			}
+			emitted[key] = true
+			nowLive[key] = ""
+			var mod time.Time
+			if pf.StartedAt > 0 {
+				mod = time.UnixMilli(pf.StartedAt)
+			}
+			out = append(out, Session{
+				Agent:     "claude",
+				Account:   d.Account,
+				ID:        id,
+				PID:       pf.PID,
+				Cwd:       pf.Cwd,
+				Status:    claudeLiveStatus(pf.Status),
+				Waiting:   pf.WaitingFor,
+				Ancestors: pf.ancestors,
+				Alive:     true,
+				ModTime:   mod,
+			})
+		}
+		// One that ended (or was cleared again) before its first prompt is reported done.
+		for key, path := range prevLive {
+			if path != "" || !strings.HasPrefix(key, prefix) || emitted[key] {
+				continue
+			}
+			id := strings.TrimPrefix(key, prefix)
+			out = append(out, Session{
+				Agent:   "claude",
+				Account: d.Account,
+				ID:      id,
+				Status:  protocol.ChatStatusDone,
+			})
 		}
 	}
 	c.mu.Lock()
@@ -250,7 +295,7 @@ func isDir(path string) bool {
 }
 
 // claudeLiveStatus maps a sessions/<pid>.json status to a chat status.
-func claudeLiveStatus(s string) string {
+func claudeLiveStatus(s string) protocol.ChatStatus {
 	switch s {
 	case "busy", "shell": // shell: a shell command runs in the session
 		return protocol.ChatStatusWorking
@@ -465,6 +510,9 @@ func (c *ClaudeSource) putTools(path string, tools map[string]*protocol.AgentToo
 
 // Read implements Source.
 func (c *ClaudeSource) Read(_ context.Context, s Session, offset int64) ([]protocol.AgentChatEvent, int64, error) {
+	if s.Path == "" {
+		return nil, offset, nil // no transcript yet (see Discover)
+	}
 	chunk, next, err := readRecords(s.Path, offset, claudeReadMax)
 	if err != nil || len(chunk) == 0 {
 		return nil, next, err
@@ -535,6 +583,7 @@ type claudeRecord struct {
 	Error            string         `json:"error"` // an API error's kind: "rate_limit" for a usage limit hit
 	Message          jsontext.Value `json:"message"`
 	AITitle          string         `json:"aiTitle"`
+	CustomTitle      string         `json:"customTitle"`
 	// ToolUseResult is the CLI's structured result of a tool call (a user record with
 	// one tool_result): backgroundTaskId for a background shell, agentId for an agent.
 	ToolUseResult jsontext.Value `json:"toolUseResult"`
@@ -639,22 +688,32 @@ func claudeResultJob(blocks []claudeRecBlock, result jsontext.Value) *protocol.A
 	}
 	var res struct {
 		BackgroundTaskID string `json:"backgroundTaskId"`
-		AgentID          string `json:"agentId"`
 	}
-	if json.Unmarshal(result, &res) != nil {
+	var agent chat.ClaudeAgentResult
+	if json.Unmarshal(result, &res) != nil || json.Unmarshal(result, &agent) != nil {
 		return nil
 	}
 	switch {
 	case res.BackgroundTaskID != "":
-		j := &protocol.AgentJob{ToolCallID: ids[0], TaskID: res.BackgroundTaskID}
+		j := &protocol.AgentJob{ToolCallID: ids[0], TaskID: res.BackgroundTaskID, Background: true}
 		for _, b := range blocks {
 			if m := claudeBackgroundOutput.FindStringSubmatch(chat.ClaudeToolResultText(b.Content)); m != nil {
 				j.OutputFile = m[1]
 			}
 		}
 		return j
-	case res.AgentID != "":
-		return &protocol.AgentJob{ToolCallID: ids[0], TaskID: res.AgentID}
+	case agent.AgentID != "":
+		j := &protocol.AgentJob{ToolCallID: ids[0], TaskID: agent.AgentID}
+		if agent.Async() {
+			// claude launches some Agent calls in the background without run_in_background
+			// on their input: the job is a running background agent (created here if its
+			// start was not read), so this result does not finish it.
+			j.Background = true
+			j.Kind = protocol.JobAgent
+			j.Title = oneLineCut(agent.Description, 160)
+			j.Status = protocol.JobRunning
+		}
+		return j
 	}
 	return nil
 }
@@ -815,7 +874,7 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 	if tools == nil {
 		tools = map[string]*protocol.AgentToolCall{}
 	}
-	status := ""
+	var status protocol.ChatStatus
 	var lastAt time.Time
 	add := func(ev protocol.AgentChatEvent, at time.Time) {
 		if at.IsZero() {
@@ -830,7 +889,7 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 		}
 		out = append(out, ev)
 	}
-	turnEnd := func(reason string, at time.Time) {
+	turnEnd := func(reason protocol.StopReason, at time.Time) {
 		if status == protocol.ChatStatusIdle {
 			return
 		}
@@ -849,6 +908,10 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 		case "ai-title":
 			if r.AITitle != "" {
 				add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: r.AITitle}, r.Timestamp)
+			}
+		case "custom-title":
+			if r.CustomTitle != "" {
+				add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: r.CustomTitle}, r.Timestamp)
 			}
 		case "system":
 			if r.Subtype == "turn_duration" || r.Subtype == "stop_hook_summary" {
@@ -878,16 +941,16 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 						tc = &protocol.AgentToolCall{ID: b.ToolUseID}
 					}
 					delete(tools, b.ToolUseID)
-					tc.Status = "completed"
+					tc.Status = protocol.ToolCompleted
 					if b.IsError {
-						tc.Status = "failed"
+						tc.Status = protocol.ToolFailed
 					}
 					rawText, imgs := chat.ClaudeToolResult(b.Content, tc.Paths)
-					if tc.Kind == "execute" || tc.Name == "" {
+					if tc.Kind == protocol.ToolExecute || tc.Name == "" {
 						if code, ok := chat.ClaudeExitCode(rawText); ok {
 							tc.ExitCode = &code
 							if code != 0 {
-								tc.Status = "failed"
+								tc.Status = protocol.ToolFailed
 							}
 						}
 					}
@@ -969,7 +1032,7 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 					}
 					tc := chat.ClaudeToolCall(b.ID, b.Name, b.Input)
 					tc.Input = chat.Redact(tc.Input)
-					tc.Status = "running"
+					tc.Status = protocol.ToolRunning
 					chat.SetFullInput(tc, string(b.Input), chat.ClaudeInputMax, chat.Redact)
 					tools[b.ID] = tc
 					cp := *tc
@@ -987,7 +1050,7 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 			if !usedTool && hadText {
 				switch m.StopReason {
 				case "end_turn", "max_tokens", "stop_sequence", "refusal":
-					turnEnd(m.StopReason, r.Timestamp)
+					turnEnd(chat.StopReasonOf(m.StopReason), r.Timestamp)
 				}
 			}
 		}

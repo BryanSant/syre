@@ -288,7 +288,7 @@ func elicitationOptions(q store.Question) []protocol.AgentElicitationOption {
 	for _, o := range q.Options {
 		kind := o.Kind
 		if kind == "" {
-			kind = "choice"
+			kind = protocol.OptionChoice
 		}
 		out = append(out, protocol.AgentElicitationOption{ID: o.ID, Label: o.Label, Kind: kind, Consequence: o.Consequence, Recommended: o.Recommended})
 	}
@@ -1726,7 +1726,7 @@ func (h *Hub) wakeSnoozed(ctx context.Context, chatID, skipID, why string) {
 // snoozeWakeOnTransition reports whether a chat status change (or a new engine turn
 // starting from a parked awaiting_decision session) is activity that wakes the chat's snoozed
 // questions, and which question's own prompt it is (not a wake for that one).
-func snoozeWakeOnTransition(before, after string, ev protocol.AgentChatEvent, turnStarted bool) (why, skipElicitation string, ok bool) {
+func snoozeWakeOnTransition(before, after protocol.ChatStatus, ev protocol.AgentChatEvent, turnStarted bool) (why, skipElicitation string, ok bool) {
 	switch {
 	case after == protocol.ChatStatusAwaitingDecision && before != protocol.ChatStatusAwaitingDecision:
 		if ev.Elicitation != nil {
@@ -1742,7 +1742,7 @@ func snoozeWakeOnTransition(before, after string, ev protocol.AgentChatEvent, tu
 // onChatTransitionWake wakes a chat's snoozed questions after a status change or new
 // turn that counts as new activity (see above). The caller holds the chat lock (allowed
 // before h.questions.mu); it runs inline so a snooze set after the activity is never undone by it.
-func (h *Hub) onChatTransitionWake(ctx context.Context, cs store.ChatSession, before string, ev protocol.AgentChatEvent, turnStarted bool) {
+func (h *Hub) onChatTransitionWake(ctx context.Context, cs store.ChatSession, before protocol.ChatStatus, ev protocol.AgentChatEvent, turnStarted bool) {
 	if cs.QuestionID != "" {
 		return // a side conversation's hidden chat
 	}

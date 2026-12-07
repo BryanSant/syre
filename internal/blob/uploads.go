@@ -49,6 +49,7 @@ func (s *Service) onPut(ctx context.Context, from fleet.Link, env protocol.Envel
 	}
 	answer := func(r protocol.BlobPutReady) {
 		r.ID = p.ID
+		// A lost answer only makes the machine wait out its stall timer and ask again.
 		_ = s.fleet.Reply(ctx, from, protocol.MsgBlobPutReady, r)
 	}
 	refuse := func(format string, args ...any) { answer(protocol.BlobPutReady{Error: fmt.Sprintf(format, args...)}) }
@@ -74,7 +75,7 @@ func (s *Service) onPut(ctx context.Context, from fleet.Link, env protocol.Envel
 		return
 	}
 	if _, err := s.store.Stat(ctx, dg); err == nil {
-		s.Confirmed(dg)
+		s.Keep(dg)
 		answer(protocol.BlobPutReady{Have: true})
 		return
 	}
@@ -172,7 +173,7 @@ func (s *Service) onPutClose(_ context.Context, from fleet.Link, env protocol.En
 	go func() {
 		var err error
 		if !u.stored {
-			_ = u.pw.Close()
+			_ = u.pw.Close() // a PipeWriter's Close returns nil
 			err = <-u.result
 		}
 		done := protocol.BlobPutDone{ID: u.id, OK: err == nil}
@@ -180,7 +181,7 @@ func (s *Service) onPutClose(_ context.Context, from fleet.Link, env protocol.En
 			done.Error = err.Error()
 			s.logger.Warn("blob upload failed", "worker_id", from.Machine, "digest", u.digest, "err", err)
 		} else {
-			s.Confirmed(u.digest)
+			s.Keep(u.digest)
 		}
 		s.answer(from, done)
 	}()
@@ -202,7 +203,10 @@ func (s *Service) onPutAbort(_ context.Context, from fleet.Link, env protocol.En
 func (s *Service) answer(to fleet.Link, done protocol.BlobPutDone) {
 	ctx, cancel := context.WithTimeout(s.lifetime, ackTimeout)
 	defer cancel()
-	_ = s.fleet.Reply(ctx, to, protocol.MsgBlobPutDone, done)
+	if err := s.fleet.Reply(ctx, to, protocol.MsgBlobPutDone, done); err != nil {
+		// syred stops waiting at its stall timer and retries the upload.
+		s.logger.Warn("blob upload: could not tell the machine how it ended", "machine", to.Machine, "upload", done.ID, "ok", done.OK, "err", err)
+	}
 }
 
 // fail ends an upload with an error the machine is told.
@@ -211,7 +215,10 @@ func (s *Service) fail(ctx context.Context, u *upload, why string) {
 		return
 	}
 	u.pw.CloseWithError(errors.New(why))
-	_ = s.fleet.Reply(ctx, u.link, protocol.MsgBlobPutDone, protocol.BlobPutDone{ID: u.id, Error: why})
+	if err := s.fleet.Reply(ctx, u.link, protocol.MsgBlobPutDone, protocol.BlobPutDone{ID: u.id, Error: why}); err != nil {
+		// syred stops waiting at its stall timer and retries the upload.
+		s.logger.Warn("blob upload: could not tell the machine it failed", "machine", u.link.Machine, "upload", u.id, "why", why, "err", err)
+	}
 }
 
 // take removes and returns link's upload id (nil when it has none).

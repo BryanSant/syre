@@ -163,9 +163,9 @@ func (e *MockEngine) Probe(_ context.Context, acct Account) protocol.AgentAccoun
 	week := now.Add(4 * 24 * time.Hour).Truncate(time.Hour)
 	out := protocol.AgentAccount{
 		ID: acct.ID, Agent: MockAgent, Label: acct.Label, Version: "mock-1.0",
-		Auth:   protocol.AgentAuthStatus{State: protocol.AuthOK, Method: "oauth", Email: "mock@example.com"},
+		Auth:   protocol.AgentAuthStatus{State: protocol.AuthOK, Method: protocol.AuthOAuth, Email: "mock@example.com"},
 		Plan:   "max",
-		Models: append([]protocol.AgentModel(nil), mockModels...), ModelsSource: "discovered", DefaultModel: "mock-smart",
+		Models: append([]protocol.AgentModel(nil), mockModels...), ModelsSource: protocol.ModelsDiscovered, DefaultModel: "mock-smart",
 		Approvals: append([]protocol.AgentApprovalMode(nil), mockApprovals...), DefaultApproval: protocol.ApprovalModeAuto,
 		Usage: []protocol.AgentRateLimit{
 			{Window: "five_hour", UsedPercent: 12, ResetsAt: &five, State: "ok"},
@@ -177,7 +177,7 @@ func (e *MockEngine) Probe(_ context.Context, acct Account) protocol.AgentAccoun
 		out.Plan = "pro"
 		out.Auth.Email = "mock2@example.com"
 		out.Usage = []protocol.AgentRateLimit{
-			{Window: "five_hour", UsedPercent: 87, ResetsAt: &five, State: "warning"},
+			{Window: "five_hour", UsedPercent: 87, ResetsAt: &five, State: protocol.RateLimitWarning},
 			{Window: "seven_day", UsedPercent: 65, ResetsAt: &week, State: "ok"},
 		}
 	}
@@ -185,7 +185,7 @@ func (e *MockEngine) Probe(_ context.Context, acct Account) protocol.AgentAccoun
 		u := until.UTC()
 		for i := range out.Usage {
 			if out.Usage[i].Window == "seven_day" {
-				out.Usage[i] = protocol.AgentRateLimit{Window: "seven_day", UsedPercent: 100, ResetsAt: &u, State: "exhausted"}
+				out.Usage[i] = protocol.AgentRateLimit{Window: "seven_day", UsedPercent: 100, ResetsAt: &u, State: protocol.RateLimitExhausted}
 			}
 		}
 	}
@@ -439,7 +439,7 @@ func (s *mockSession) sleep(ctx context.Context, d time.Duration) bool {
 }
 
 func (s *mockSession) cancelled(turn string) {
-	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "cancelled"})
+	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopCancelled})
 }
 
 func (s *mockSession) deltas(ctx context.Context, turn, msgID, text string) bool {
@@ -493,7 +493,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			s.cancelled(turn)
 			return
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case s.opts.IssueSID != "" && strings.Contains(text, "requested changes") && strings.Contains(text, "mock_review_fix"):
 		reply := "Addressed the review."
@@ -510,7 +510,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			s.cancelled(turn)
 			return
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case s.opts.IssueSID != "" && strings.Contains(text, "verification failed") && strings.Contains(text, "mock_fix_file"):
 		reply := "Fixed verification failure."
@@ -530,7 +530,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			return
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case s.opts.IssueSID != "" && strings.Contains(text, "mock_weaken_gate"):
 		// An agent trying to pass its own gate: it rewrites the first worktree's
@@ -550,7 +550,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			s.cancelled(turn)
 			return
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case s.opts.IssueSID != "" && (strings.Contains(text, "mock_commit_change") || strings.Contains(text, "filed this issue for incident")):
 		reply := "Committed change."
@@ -577,7 +577,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			return
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case s.opts.IssueSID != "" && strings.Contains(text, "check_item_0"):
 		out, ok := s.callSyre(ctx, turn, "issue_check", map[string]any{"index": 0})
@@ -590,7 +590,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			return
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case strings.Contains(text, "mock_oom_until_moved"), strings.Contains(text, "mock_slow_until_moved"):
 		// Runs out of memory (or works until stopped) until a migration's handoff note
@@ -618,21 +618,21 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			return
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case strings.Contains(text, "mock_edit_file"):
 		if !s.editFile(ctx, turn) {
 			s.cancelled(turn)
 			return
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case tok[MockRunSubagents]:
 		if !s.subagents(ctx, turn) {
 			s.cancelled(turn)
 			return
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case tok[MockCrash]:
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, TurnID: turn, MessageID: "m-" + turn, Text: "Working on it"})
@@ -666,13 +666,13 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		// The account's weekly window shows as exhausted in later probes.
 		s.eng.markExhausted(s.acct.ID, s.eng.now().UTC().Add(3*time.Hour).Truncate(time.Minute))
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventRateLimit, TurnID: turn, RateLimit: &protocol.AgentRateLimit{
-			Window: "five_hour", UsedPercent: 100, ResetsAt: &resets, State: "exhausted"}})
+			Window: "five_hour", UsedPercent: 100, ResetsAt: &resets, State: protocol.RateLimitExhausted}})
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turn, Error: &protocol.AgentChatError{
 			Kind: protocol.ErrKindUsageLimit, Message: "5-hour usage limit reached (mock)", Window: "five_hour", ResetsAt: &resets,
 		}})
 
 	case tok[MockAskPermissionOutside]:
-		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: "execute", Title: "Run: rm -rf /etc/important", Status: "pending", Input: `{"command":"rm -rf /etc/important"}`}
+		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: rm -rf /etc/important", Status: protocol.ToolPending, Input: `{"command":"rm -rf /etc/important"}`}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
 		s.mu.Lock()
 		fullAccess := protocol.IsFullAccessApproval(s.mode)
@@ -683,8 +683,8 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		} else {
 			el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitPermission, Title: "Allow Bash: rm -rf /etc/important?", Detail: tool.Input, ToolCall: tool,
 				Options: []protocol.AgentElicitationOption{
-					{ID: "allow_once", Label: "Allow once", Kind: "allow_once"},
-					{ID: "reject_once", Label: "Reject", Kind: "reject_once"},
+					{ID: "allow_once", Label: "Allow once", Kind: protocol.OptionAllowOnce},
+					{ID: "reject_once", Label: "Reject", Kind: protocol.OptionRejectOnce},
 				}}
 			var ok bool
 			ans, ok = s.ask(ctx, turn, el)
@@ -698,17 +698,17 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		if strings.HasPrefix(ans.OptionID, "allow") {
 			done.Status, done.Output, reply = "completed", "ok", "Done."
 		} else {
-			done.Status = "failed"
+			done.Status = protocol.ToolFailed
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: &done})
 		if !s.deltas(ctx, turn, "m-"+turn, reply) {
 			s.cancelled(turn)
 			return
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case tok[MockAskPermission]:
-		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: "execute", Title: "Run: rm -rf build/", Status: "pending", Input: `{"command":"rm -rf build/"}`}
+		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: rm -rf build/", Status: protocol.ToolPending, Input: `{"command":"rm -rf build/"}`}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
 		s.mu.Lock()
 		mode := s.mode
@@ -723,9 +723,9 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitPermission, Title: "Allow Bash: rm -rf build/?", ToolCall: tool,
 				HardStop: dec.HardStop, HardStopReason: dec.HardStopReason,
 				Options: []protocol.AgentElicitationOption{
-					{ID: "allow_once", Label: "Allow once", Kind: "allow_once"},
-					{ID: "allow_always", Label: "Always allow", Kind: "allow_always"},
-					{ID: "reject_once", Label: "Reject", Kind: "reject_once"},
+					{ID: "allow_once", Label: "Allow once", Kind: protocol.OptionAllowOnce},
+					{ID: "allow_always", Label: "Always allow", Kind: protocol.OptionAllowAlways},
+					{ID: "reject_once", Label: "Reject", Kind: protocol.OptionRejectOnce},
 				}}
 			var ok bool
 			ans, ok = s.ask(ctx, turn, el)
@@ -739,19 +739,19 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		if strings.HasPrefix(ans.OptionID, "allow") {
 			done.Status, done.Output, reply = "completed", "removed build/", "Done: build/ was removed."
 		} else {
-			done.Status = "failed"
+			done.Status = protocol.ToolFailed
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: &done})
 		if !s.deltas(ctx, turn, "m-"+turn, reply) {
 			s.cancelled(turn)
 			return
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case tok[MockAskQuestion]:
 		el := &protocol.AgentElicitation{ID: "e-" + turn, Kind: protocol.ElicitQuestion, Title: "Which color should the button be?",
 			Options: []protocol.AgentElicitationOption{
-				{ID: "blue", Label: "Blue", Kind: "choice"}, {ID: "green", Label: "Green", Kind: "choice"},
+				{ID: "blue", Label: "Blue", Kind: protocol.OptionChoice}, {ID: "green", Label: "Green", Kind: protocol.OptionChoice},
 			}, AllowText: true}
 		ans, ok := s.ask(ctx, turn, el)
 		if !ok {
@@ -766,7 +766,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			s.cancelled(turn)
 			return
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case tok[MockShowActivity]:
 		hold := s.eng.ActivityHold
@@ -778,7 +778,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			s.cancelled(turn)
 			return
 		}
-		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: "execute", Title: "Run: go test ./...", Status: "running", Input: `{"command":"go test ./..."}`}
+		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: go test ./...", Status: protocol.ToolRunning, Input: `{"command":"go test ./..."}`}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
 		if !s.sleep(ctx, hold) {
 			s.cancelled(turn)
@@ -800,7 +800,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, TurnID: turn, MessageID: "m-" + turn, Text: w})
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: turn, MessageID: "m-" + turn, Text: strings.Join(words, "")})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case tok[MockSlowTurn]:
 		dur := s.eng.SlowDuration
@@ -818,7 +818,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			i++
 			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventMessageDelta, TurnID: turn, MessageID: "m-" + turn, Text: "tick " + itoa(i) + " "})
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	default:
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, TurnID: turn, Text: "Thinking about the request."})
@@ -826,7 +826,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			s.cancelled(turn)
 			return
 		}
-		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Read", Kind: "read", Title: "Read README.md", Status: "running", Paths: []string{"README.md"}}
+		tool := &protocol.AgentToolCall{ID: "t-" + turn, Name: "Read", Kind: protocol.ToolRead, Title: "Read README.md", Status: protocol.ToolRunning, Paths: []string{"README.md"}}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tool})
 		if !s.sleep(ctx, step) {
 			s.cancelled(turn)
@@ -843,7 +843,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			return
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: turn, Usage: &protocol.AgentTokenUsage{InputTokens: 120, OutputTokens: 42, CostUSD: 0.001}})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 	}
 }
 
@@ -868,7 +868,7 @@ func (s *mockSession) editFile(ctx context.Context, turn string) bool {
 		raw, _ := json.Marshal(input)
 		e := claudeEditStart(name, raw, s.opts.Cwd)
 		tc := claudeToolCall(id, name, raw)
-		tc.Status = "running"
+		tc.Status = protocol.ToolRunning
 		SetFullInput(tc, string(raw), claudeInputMax, Redact)
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tc})
 		if !s.sleep(ctx, s.eng.step()) {
@@ -912,9 +912,9 @@ func (s *mockSession) subagents(ctx context.Context, turn string) bool {
 		hold = 1200 * time.Millisecond
 	}
 	emit := func(ev protocol.AgentChatEvent) { ev.TurnID = turn; s.emitEv(ev) }
-	toolEv := func(parent, id, name, title, status string) protocol.AgentChatEvent {
+	toolEv := func(parent, id, name, title string, status protocol.ToolCallStatus) protocol.AgentChatEvent {
 		return protocol.AgentChatEvent{Kind: protocol.EventToolCall, ParentToolCallID: parent,
-			ToolCall: &protocol.AgentToolCall{ID: id, Name: name, Kind: "execute", Title: title, Status: status}}
+			ToolCall: &protocol.AgentToolCall{ID: id, Name: name, Kind: protocol.ToolExecute, Title: title, Status: status}}
 	}
 	a, b := "task-a-"+turn, "task-b-"+turn
 	emit(protocol.AgentChatEvent{Kind: protocol.EventThoughtDelta, Text: "Splitting the work."})
@@ -935,8 +935,8 @@ func (s *mockSession) subagents(ctx context.Context, turn string) bool {
 	emit(write)
 	el := &protocol.AgentElicitation{ID: "e-" + b, Kind: protocol.ElicitPermission, Title: "Allow Write: docs/flags.md?", ToolCall: write.ToolCall,
 		Options: []protocol.AgentElicitationOption{
-			{ID: "allow_once", Label: "Allow once", Kind: "allow_once"},
-			{ID: "reject_once", Label: "Reject", Kind: "reject_once"},
+			{ID: "allow_once", Label: "Allow once", Kind: protocol.OptionAllowOnce},
+			{ID: "reject_once", Label: "Reject", Kind: protocol.OptionRejectOnce},
 		}}
 	if _, ok := s.askFrom(ctx, turn, b, el); !ok {
 		return false

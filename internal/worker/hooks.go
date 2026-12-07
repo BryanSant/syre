@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/chat"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
@@ -66,7 +67,7 @@ func resolveHookCaller(ppid int, procs []shells.Proc) (int, []int) {
 	cur := ppid
 	for range 16 {
 		p, ok := byPID[cur]
-		if !ok || !shells.IsShell(p.Name) {
+		if !ok || !ownership.IsShell(p.Name) {
 			break
 		}
 		if p.PPID <= 1 || p.PPID == cur {

@@ -19,14 +19,16 @@ const (
 	MsgAgentLoginEvent = "agent.login.event"
 )
 
-// AgentLoginEvent.Kind values.
+// LoginEventKind is what a sign-in event says (AgentLoginEvent.Kind).
+type LoginEventKind string
+
 const (
-	LoginEventURL       = "url"
-	LoginEventUserCode  = "user_code"
-	LoginEventNeedsCode = "needs_code"
-	LoginEventDone      = "done"
-	LoginEventError     = "error"
-	LoginEventHandover  = "handover"
+	LoginEventURL       LoginEventKind = "url"        // the sign-in URL to open (URL)
+	LoginEventUserCode  LoginEventKind = "user_code"  // the device code to enter (UserCode)
+	LoginEventNeedsCode LoginEventKind = "needs_code" // the flow waits for a pasted authorization code
+	LoginEventDone      LoginEventKind = "done"       // signed in
+	LoginEventError     LoginEventKind = "error"      // the flow failed (Message)
+	LoginEventHandover  LoginEventKind = "handover"   // a screen was not recognized: the live PTY is handed over (PtyID)
 )
 
 // AgentLoginStart requests a worker to run the sign-in flow for AccountID (or for a new
@@ -58,14 +60,14 @@ type AgentLoginCancel struct {
 // requesting session. URL and UserCode are sensitive and must never be logged,
 // spooled, persisted or broadcast.
 type AgentLoginEvent struct {
-	LoginID   string    `json:"login_id"`
-	WorkerID  string    `json:"worker_id,omitempty"`
-	AccountID string    `json:"account_id"`
-	Kind      string    `json:"kind"`
-	URL       string    `json:"url,omitempty"`
-	UserCode  string    `json:"user_code,omitempty"`
-	NeedsCode bool      `json:"needs_code,omitempty"`
-	PtyID     string    `json:"pty_id,omitempty"`
-	Message   string    `json:"message,omitempty"`
-	At        time.Time `json:"at"`
+	LoginID   string         `json:"login_id"`
+	WorkerID  string         `json:"worker_id,omitempty"`
+	AccountID string         `json:"account_id"`
+	Kind      LoginEventKind `json:"kind"`
+	URL       string         `json:"url,omitempty"`
+	UserCode  string         `json:"user_code,omitempty"`
+	NeedsCode bool           `json:"needs_code,omitempty"`
+	PtyID     string         `json:"pty_id,omitempty"`
+	Message   string         `json:"message,omitempty"`
+	At        time.Time      `json:"at"`
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
+	runbookspec "github.com/BryanSant/syre/internal/runbook/spec"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/launch"
 )
@@ -39,6 +40,8 @@ type Machine struct {
 	// GPU: a GPU for compute work (not a small integrated one).
 	GPU   bool
 	Tools map[string]string
+	// Container is the container runtime that builds images (nil: none; Linux only).
+	Container *protocol.ContainerRuntime
 }
 
 // Unmet says which of requires machine m does not meet ("" when it meets them all).
@@ -75,6 +78,9 @@ func Unmet(r fleet.Requires, m Machine) string {
 			miss = append(miss, "tool "+t)
 		}
 	}
+	if r.Container && m.Container == nil {
+		miss = append(miss, "a container runtime (Podman or Docker on Linux) to build the pipeline's images")
+	}
 	if len(miss) == 0 {
 		return ""
 	}
@@ -93,7 +99,8 @@ func normalizeOS(s string) string {
 
 // RequiresOf converts a pipeline's requires for the protocol.
 func RequiresOf(h fleet.Requires) *protocol.PipelineRequires {
-	r := protocol.PipelineRequires{Machine: h.Machine, OS: h.OS, Arch: h.Arch, GPU: h.GPU, MinRAMGB: h.MinRAMGB, Tools: slices.Clone(h.Tools)}
+	r := protocol.PipelineRequires{Machine: h.Machine, OS: h.OS, Arch: h.Arch, GPU: h.GPU, MinRAMGB: h.MinRAMGB, Tools: slices.Clone(h.Tools),
+		Container: h.Container}
 	return &r
 }
 
@@ -137,6 +144,7 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 	}
 	res.SHA = sha
 	res.DeployFile = commitDeployFile(gctx, cr.RepoRoot, sha)
+	res.HostFile, res.HostScripts = commitRunbook(gctx, cr.RepoRoot, sha)
 
 	p, found, src, err := commitPipeline(gctx, cr.RepoRoot, sha, run.Pipeline)
 	if err != nil {
@@ -151,9 +159,21 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 		return end(protocol.PipelineRefused, why)
 	}
 
-	steps := make([]protocol.PipelineStepReport, len(p.Steps))
+	res.ComposeFiles = commitComposeFiles(gctx, cr.RepoRoot, sha, res.DeployFile)
+
+	var images *imageBuild
+	if len(p.Images) > 0 {
+		images = &imageBuild{rt: *cr.Machine.Container, dir: filepath.Join(cr.Workdir, "images"), runSID: run.RunSID}
+	}
+	steps := make([]protocol.PipelineStepReport, len(p.Steps), len(p.Steps)+len(p.Images))
 	for i, s := range p.Steps {
 		steps[i] = protocol.PipelineStepReport{RunID: run.RunID, SHA: sha, Index: i, Name: s.Name, Run: s.Run, Release: s.Release, State: protocol.StepPending}
+		report(steps[i])
+	}
+	for _, im := range p.Images {
+		i := len(steps)
+		steps = append(steps, protocol.PipelineStepReport{RunID: run.RunID, SHA: sha, Index: i, Name: spec.ImageStepName(im.Name),
+			Run: images.command(im), Release: true, State: protocol.StepPending})
 		report(steps[i])
 	}
 	res.Steps = steps
@@ -184,17 +204,41 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 			toRun[i].Check = func() error { return arts.collect(s.Name, s.Artifacts) }
 		}
 	}
-	result := Run(ctx, toRun, Options{
-		Guard: cr.Guard,
-		OnStart: func(i int) {
-			steps[i].State, steps[i].StartedAt = protocol.StepRunning, time.Now().UTC()
-			report(steps[i])
-		},
-		OnDone: func(i int, sr StepResult) {
-			finishStep(&steps[i], sr)
-			report(steps[i])
-		},
-	})
+	opts := func(guard *launch.Spec, offset int) Options {
+		return Options{
+			Guard: guard,
+			OnStart: func(i int) {
+				steps[offset+i].State, steps[offset+i].StartedAt = protocol.StepRunning, time.Now().UTC()
+				report(steps[offset+i])
+			},
+			OnDone: func(i int, sr StepResult) {
+				finishStep(&steps[offset+i], sr)
+				report(steps[offset+i])
+			},
+		}
+	}
+	result := Run(ctx, toRun, opts(cr.Guard, 0))
+	if images != nil && !result.Canceled && result.Shed == nil && result.Failure() == nil {
+		if err := os.MkdirAll(images.dir, 0o700); err != nil {
+			return end(protocol.PipelineError, err.Error())
+		}
+		// The builds run on the host, never in the project's container: the runtime is the
+		// host's.
+		var guard *launch.Spec
+		if cr.Guard != nil {
+			g := *cr.Guard
+			g.Container = nil
+			guard = &g
+		}
+		build := make([]Step, len(p.Images))
+		for i, im := range p.Images {
+			build[i] = Step{Name: spec.ImageStepName(im.Name), Run: images.command(im), Dir: info.Path, Env: env, Timeout: timeout,
+				Check: func() error { return images.unpack(ctx, im.Name) }}
+		}
+		more := Run(ctx, build, opts(guard, len(p.Steps)))
+		result.Steps = append(result.Steps, more.Steps...)
+		result.Canceled, result.Shed = more.Canceled, more.Shed
+	}
 	for i := range steps {
 		if steps[i].State == protocol.StepPending || steps[i].State == protocol.StepRunning {
 			steps[i].State = protocol.StepSkipped
@@ -228,7 +272,47 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 			res.Artifacts = append(res.Artifacts, a.Protocol())
 		}
 	}
+	if images != nil {
+		if err := uploadImages(ctx, cr.Upload, images.built); err != nil {
+			return end(protocol.PipelineError, err.Error())
+		}
+		for _, im := range images.built {
+			res.Images = append(res.Images, im.Protocol())
+		}
+	}
 	return end(protocol.PipelinePassed, "")
+}
+
+// commitComposeFiles reads the compose files the commit's deploy file names (its compose
+// services' compose = "…"), from the commit itself like the deploy file: the hub pins them
+// in a release. A file missing at the commit is left out (the hub says so); a deploy file
+// that does not parse names none (the hub reports that).
+func commitComposeFiles(ctx context.Context, repoRoot, sha, deployFile string) map[string]string {
+	if deployFile == "" {
+		return nil
+	}
+	f, err := deployspec.Parse([]byte(deployFile))
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, sv := range f.Services {
+		if sv.Compose == "" || out[sv.Compose] != "" || len(out) >= protocol.ComposeFilesMax {
+			continue
+		}
+		data, found, err := gitutil.ShowFile(ctx, repoRoot, sha, sv.Compose)
+		if err != nil || !found {
+			continue
+		}
+		if len(data) > protocol.DeployFileMax+1 {
+			data = data[:protocol.DeployFileMax+1]
+		}
+		out[sv.Compose] = string(data)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // uploadArtifacts hashes a passed run's artifacts and puts them in the hub's blob store.
@@ -275,6 +359,39 @@ func commitDeployFile(ctx context.Context, repoRoot, sha string) string {
 		data = data[:protocol.DeployFileMax+1]
 	}
 	return string(data)
+}
+
+// commitRunbook is the repo's runbook at the commit and the scripts its steps name, read
+// from the commit itself like the deploy file ("" and nil when it has none). A runbook
+// that does not parse is sent without scripts (the hub says why); a file over
+// protocol.HostFileMax is cut one byte past it, so the hub refuses it as too large.
+func commitRunbook(ctx context.Context, repoRoot, sha string) (string, map[string]string) {
+	data, found, err := gitutil.ShowFile(ctx, repoRoot, sha, runbookspec.Path)
+	if err != nil || !found {
+		return "", nil
+	}
+	if len(data) > protocol.HostFileMax+1 {
+		return string(data[:protocol.HostFileMax+1]), nil
+	}
+	rb, err := runbookspec.Parse(data)
+	if err != nil {
+		return string(data), nil
+	}
+	scripts := map[string]string{}
+	for _, p := range rb.Scripts() {
+		if len(scripts) >= protocol.HostScriptsMax {
+			break
+		}
+		body, found, err := gitutil.ShowFile(ctx, repoRoot, sha, p)
+		if err != nil || !found {
+			continue
+		}
+		if len(body) > protocol.HostFileMax+1 {
+			body = body[:protocol.HostFileMax+1]
+		}
+		scripts[p] = string(body)
+	}
+	return string(data), scripts
 }
 
 func finishStep(r *protocol.PipelineStepReport, sr StepResult) {

@@ -14,10 +14,10 @@ import (
 
 var shellStart = time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
 
-func shellList() []protocol.ShellInfo {
-	return []protocol.ShellInfo{
-		{PID: 4100, Command: "cd /repo && npm run dev", StartedAt: shellStart, Busy: true, Since: shellStart},
-		{PID: 4200, Command: "tsc --watch", StartedAt: shellStart.Add(time.Minute), Since: shellStart},
+func shellList() []protocol.ActivityNode {
+	return []protocol.ActivityNode{
+		{ID: "pid:4100", Kind: protocol.NodeShell, PID: 4100, Command: "cd /repo && npm run dev", StartedAt: shellStart, ProcStartedAt: shellStart, State: protocol.NodeRunning, Since: shellStart},
+		{ID: "pid:4200", Kind: protocol.NodeShell, PID: 4200, Command: "tsc --watch", StartedAt: shellStart.Add(time.Minute), ProcStartedAt: shellStart.Add(time.Minute), State: protocol.NodeIdle, Since: shellStart},
 	}
 }
 
@@ -26,27 +26,27 @@ func TestActivityShellsAndSubagents(t *testing.T) {
 	h := &Hub{}
 	base := time.Now().UTC().Add(-time.Minute)
 	a := protocol.SessionActivity{TaskID: "t1", State: protocol.ActivityThinking, At: base,
-		Shells: 2, ShellsBusy: 1, ShellList: shellList(),
-		Jobs: []protocol.BackgroundJob{{ID: "A", Kind: protocol.JobAgent, Title: "Docs", State: protocol.ActivityWorking, Label: "Run: make"}}}
+		Nodes: append(shellList(),
+			protocol.ActivityNode{ID: "A", Kind: protocol.NodeSubagent, Title: "Docs", State: protocol.NodeWorking, Label: "Run: make"})}
 	h.setActivity(a)
 	got, _ := h.sessionActivity("task:t1")
-	if got.Shells != 2 || got.ShellList[0].Summary != "starting the dev server" {
-		t.Fatalf("shells %+v", got.ShellList)
+	if shellsOf(got) != 2 || shellNodes(got.Nodes)[0].Summary != "starting the dev server" {
+		t.Fatalf("shells %+v", got.Nodes)
 	}
-	if got.ShellList[0].Summary == "" || got.ShellList[1].Summary == "" {
-		t.Fatalf("no shell summaries: %+v", got.ShellList)
+	if shellNodes(got.Nodes)[0].Summary == "" || shellNodes(got.Nodes)[1].Summary == "" {
+		t.Fatalf("no shell summaries: %+v", got.Nodes)
 	}
 	// Only the shell count changes: still a change.
 	a.At = base.Add(time.Second)
-	a.Shells, a.ShellsBusy, a.ShellList = 1, 1, shellList()[:1]
+	a.Nodes = shellList()[:1]
 	h.setActivity(a)
-	if got, _ := h.sessionActivity("task:t1"); got.Shells != 1 || len(got.ShellList) != 1 {
+	if got, _ := h.sessionActivity("task:t1"); shellsOf(got) != 1 || len(shellNodes(got.Nodes)) != 1 {
 		t.Fatalf("count change dropped: %+v", got)
 	}
 	// The task ends (hub-derived done): the shells syred reported stay; sub-agents go.
 	h.taskStatusActivity(store.Task{ID: "t1", Status: protocol.TaskStatusCompleted})
 	got, _ = h.sessionActivity("task:t1")
-	if got.State != protocol.ActivityDone || got.Shells != 1 || len(got.ShellList) != 1 || got.HasActiveAgents() {
+	if got.State != protocol.ActivityDone || shellsOf(got) != 1 || len(shellNodes(got.Nodes)) != 1 || got.HasActiveAgents() {
 		t.Fatalf("done: %+v", got)
 	}
 }
@@ -66,10 +66,10 @@ func shellHub(t *testing.T) (*chatServer, *fakeWorker, *fakeWorker, string) {
 		t.Fatal(err)
 	}
 	w.send(protocol.MsgSessionActivity, protocol.SessionActivity{TaskID: res.TaskID, State: protocol.ActivityThinking, At: time.Now(),
-		Shells: 2, ShellsBusy: 1, ShellList: shellList()})
+		Nodes: shellList()})
 	waitFor(t, 3*time.Second, "shells reported", func() bool {
 		a, _ := cs.h.sessionActivity("task:" + res.TaskID)
-		return a.Shells == 2
+		return shellsOf(a) == 2
 	})
 	return cs, w, browser, res.TaskID
 }
@@ -158,10 +158,10 @@ func TestAskStopShellsChatQueuesDuringATurn(t *testing.T) {
 	b := cs.dialBrowser(t)
 	chat, _, turn := openChat(t, cs, w, b, map[string]any{"title": "dev"})
 	w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: chat.ID, Seq: 1, Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking, TurnID: turn})
-	w.send(protocol.MsgSessionActivity, protocol.SessionActivity{ChatID: chat.ID, State: protocol.ActivityThinking, At: time.Now(), Shells: 1, ShellsBusy: 1, ShellList: shellList()[:1]})
+	w.send(protocol.MsgSessionActivity, protocol.SessionActivity{ChatID: chat.ID, State: protocol.ActivityThinking, At: time.Now(), Nodes: shellList()[:1]})
 	waitFor(t, 3*time.Second, "chat busy with a shell", func() bool {
 		a, _ := cs.h.sessionActivity("chat:" + chat.ID)
-		return a.Shells == 1 && mustSession(t, cs.st, chat.ID).Status == protocol.ChatStatusWorking
+		return shellsOf(a) == 1 && mustSession(t, cs.st, chat.ID).Status == protocol.ChatStatusWorking
 	})
 	code, raw := cs.api(t, http.MethodPost, "/api/chats/"+chat.ID+"/shells/ask", nil)
 	if code != http.StatusOK || !strings.Contains(string(raw), `"delivery":"after_turn"`) {
@@ -190,4 +190,9 @@ func TestAskStopShellsChatQueuesDuringATurn(t *testing.T) {
 	if code, _ := cs.api(t, http.MethodPost, "/api/chats/"+chat.ID+"/shells/ask", ShellAction{Shells: []protocol.ShellIdent{{PID: 1, StartedAt: shellStart}}}); code != http.StatusConflict {
 		t.Fatalf("unknown shell: %d", code)
 	}
+}
+
+func shellsOf(a protocol.SessionActivity) int {
+	n, _ := a.ShellCount()
+	return n
 }

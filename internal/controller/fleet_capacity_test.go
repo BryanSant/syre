@@ -42,7 +42,17 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	vitals(fw1, "w-desktop", protocol.WorkerMetrics{MemTotalMB: 32768, MemUsedMB: 12000, CPUPercent: 15})
+	vitals(fw1, "w-desktop", protocol.WorkerMetrics{
+		MemTotalMB: 32768,
+		MemUsedMB:  12000,
+		CPUPercent: 15,
+		Load: &protocol.MachineLoad{
+			Sessions: []protocol.SessionLoad{
+				{ExternalID: "ext-1", CPUPercent: 50, RSSMB: 512, Procs: 3},
+				{ExternalID: "ext-2", CPUPercent: 10, RSSMB: 256, Procs: 1},
+			},
+		},
+	})
 	vitals(fw2, "w-laptop", protocol.WorkerMetrics{MemTotalMB: 8192, MemUsedMB: 3000, CPUPercent: 20})
 
 	// Call GET /api/fleet/capacity.
@@ -53,6 +63,18 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 	var fc FleetCapacity
 	if err := json.Unmarshal(raw, &fc, protocol.JSONOptions); err != nil {
 		t.Fatalf("decode: %v", err)
+	}
+	if fc.ObservedSessions != 2 {
+		t.Fatalf("observed_sessions = %d, want 2", fc.ObservedSessions)
+	}
+	var desktopObserved int
+	for _, n := range fc.Nodes {
+		if n.WorkerID == "w-desktop" {
+			desktopObserved = n.Observed
+		}
+	}
+	if desktopObserved != 2 {
+		t.Fatalf("desktop node observed = %d, want 2", desktopObserved)
 	}
 	if fc.RAMTotalMB != 32768+8192 || fc.CPUTotalCores != 28 {
 		t.Fatalf("aggregate pool mismatch: ram=%d cpu=%d", fc.RAMTotalMB, fc.CPUTotalCores)

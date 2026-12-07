@@ -33,7 +33,7 @@ const StorageKind = "pipeline_runs"
 func init() {
 	sqlite.RegisterSchema(sqlite.Schema{File: "pipeline.sql", SQL: schema, Storage: []sqlite.StorageKind{{
 		Kind: StorageKind, Label: "Pipeline runs", RowBytes: 600,
-		Tables: []string{"pipeline_runs", "pipeline_steps", "artifacts"},
+		Tables: []string{"pipeline_runs", "pipeline_steps", "artifacts", "pipeline_images"},
 	}}})
 }
 
@@ -105,7 +105,10 @@ func scanRun(sc interface{ Scan(...any) error }) (pipeline.Run, error) {
 		return pipeline.Run{}, notFound(err, "pipeline run")
 	}
 	if requires != "" && requires != "{}" {
-		_ = json.Unmarshal([]byte(requires), &r.Requires)
+		// Read as "no requirements", the run could be placed on a machine it cannot use.
+		if err := json.Unmarshal([]byte(requires), &r.Requires); err != nil {
+			return pipeline.Run{}, fmt.Errorf("pipeline run %s: read its requirements: %w", r.ID, err)
+		}
 	}
 	r.CreatedAt = parseTime(created)
 	r.UpdatedAt = parseTime(updated)
@@ -307,8 +310,8 @@ func (s *Store) FinishRun(ctx context.Context, end pipeline.RunEnd, evs ...event
 	if !protocol.PipelineFinal(end.State) {
 		return false, errors.New("not a final pipeline run state: " + end.State)
 	}
-	if len(end.Artifacts) > 0 && end.State != protocol.PipelinePassed {
-		return false, errors.New("only a passed run has artifacts")
+	if (len(end.Artifacts) > 0 || len(end.Images) > 0) && end.State != protocol.PipelinePassed {
+		return false, errors.New("only a passed run has artifacts and images")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -322,7 +325,7 @@ func (s *Store) FinishRun(ctx context.Context, end pipeline.RunEnd, evs ...event
 	if ok, err := affected(res, err); err != nil || !ok {
 		return ok, err
 	}
-	if len(end.Artifacts) > 0 {
+	if len(end.Artifacts) > 0 || len(end.Images) > 0 {
 		var projectID, repoID, sha string
 		if err := tx.QueryRowContext(ctx, `SELECT project_id, repo_id, sha FROM pipeline_runs WHERE id = ?`, end.ID).Scan(&projectID, &repoID, &sha); err != nil {
 			return false, err
@@ -330,6 +333,17 @@ func (s *Store) FinishRun(ctx context.Context, end pipeline.RunEnd, evs ...event
 		for _, a := range end.Artifacts {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO artifacts (`+artifactCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				ids.UUID(), end.ID, projectID, repoID, sha, a.Step, a.Name, a.Path, a.Digest, a.Size, now); err != nil {
+				return false, err
+			}
+		}
+		for _, im := range end.Images {
+			blobs, err := json.Marshal(nonNil(im.Blobs))
+			if err != nil {
+				return false, err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO pipeline_images (`+imageCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				ids.UUID(), end.ID, projectID, repoID, sha, im.Name, im.Digest, im.MediaType, im.ManifestSize, im.Size, im.Platform, im.Reference,
+				string(blobs), now); err != nil {
 				return false, err
 			}
 		}
@@ -421,9 +435,11 @@ func (s *Store) FindArtifact(ctx context.Context, repoID, sha, name string) (pip
 		WHERE repo_id = ? AND sha = ? AND name = ? ORDER BY created_at DESC, run_id DESC LIMIT 1`, repoID, sha, name))
 }
 
-// ArtifactDigests returns every digest an artifact names, once each.
-func (s *Store) ArtifactDigests(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT digest FROM artifacts`)
+// Digests returns every digest an artifact or an image names, once each.
+func (s *Store) Digests(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT digest FROM artifacts
+		UNION SELECT digest FROM pipeline_images
+		UNION SELECT j.value FROM pipeline_images, json_each(pipeline_images.blobs_json) j`)
 	if err != nil {
 		return nil, err
 	}
@@ -437,6 +453,80 @@ func (s *Store) ArtifactDigests(ctx context.Context) ([]string, error) {
 		out = append(out, v)
 	}
 	return out, rows.Err()
+}
+
+const imageCols = `id, run_id, project_id, repo_id, sha, name, digest, media_type, manifest_size, size, platform, reference, blobs_json, created_at`
+
+func scanImage(sc interface{ Scan(...any) error }) (pipeline.Image, error) {
+	var (
+		im             pipeline.Image
+		blobs, created string
+	)
+	if err := sc.Scan(&im.ID, &im.RunID, &im.ProjectID, &im.RepoID, &im.SHA, &im.Name, &im.Digest, &im.MediaType, &im.ManifestSize, &im.Size,
+		&im.Platform, &im.Reference, &blobs, &created); err != nil {
+		return pipeline.Image{}, notFound(err, "image")
+	}
+	if err := json.Unmarshal([]byte(blobs), &im.Blobs); err != nil {
+		return pipeline.Image{}, fmt.Errorf("image %s: blobs: %w", im.Name, err)
+	}
+	im.CreatedAt = parseTime(created)
+	return im, nil
+}
+
+func scanImages(rows *sql.Rows, err error) ([]pipeline.Image, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []pipeline.Image
+	for rows.Next() {
+		im, err := scanImage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, im)
+	}
+	return out, rows.Err()
+}
+
+// ListImages returns images, the newest run's first, then by name.
+func (s *Store) ListImages(ctx context.Context, f pipeline.ImageFilter) ([]pipeline.Image, error) {
+	var (
+		where []string
+		args  []any
+	)
+	for _, c := range []struct{ col, v string }{{"run_id", f.RunID}, {"repo_id", f.RepoID}, {"sha", f.SHA}, {"name", f.Name}} {
+		if c.v != "" {
+			where, args = append(where, c.col+" = ?"), append(args, c.v)
+		}
+	}
+	q := `SELECT ` + imageCols + ` FROM pipeline_images`
+	if len(where) > 0 {
+		q += ` WHERE ` + strings.Join(where, " AND ")
+	}
+	limit := f.Limit
+	if limit <= 0 || limit > 5000 {
+		limit = 5000
+	}
+	q += ` ORDER BY created_at DESC, run_id DESC, name LIMIT ?`
+	args = append(args, limit)
+	return scanImages(s.db.QueryContext(ctx, q, args...))
+}
+
+// FindImage returns the image called name of the newest run of repoID at sha.
+func (s *Store) FindImage(ctx context.Context, repoID, sha, name string) (pipeline.Image, error) {
+	if repoID == "" || sha == "" || name == "" {
+		return pipeline.Image{}, fmt.Errorf("%w: image", pipeline.ErrNotFound)
+	}
+	return scanImage(s.db.QueryRowContext(ctx, `SELECT `+imageCols+` FROM pipeline_images
+		WHERE repo_id = ? AND sha = ? AND name = ? ORDER BY created_at DESC, run_id DESC LIMIT 1`, repoID, sha, name))
+}
+
+func nonNil(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
 }
 
 const stepCols = `run_id, idx, name, run, release, state, exit_code, duration_ms, started_at, finished_at, output_tail`
@@ -522,6 +612,26 @@ func (s *Store) Compact(ctx context.Context, now time.Time, r pipeline.Retention
 	}
 	n, _ := del.RowsAffected()
 	res.Rows += n
+	// Images go like artifacts (none whose digest another domain needs); the service then
+	// drops their tags in the registry, so the list of what went is returned.
+	if budget := int64(limit) - n; budget > 0 {
+		gone, err := scanImages(tx.QueryContext(ctx, `
+			SELECT `+imageCols+` FROM pipeline_images
+			WHERE run_id NOT IN (`+keptPassedRuns+`)
+			  AND digest NOT IN (SELECT value FROM json_each(?))
+			LIMIT ?`, keepRuns, string(keepJSON), budget))
+		if err != nil {
+			return res, err
+		}
+		for _, im := range gone {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM pipeline_images WHERE id = ?`, im.ID); err != nil {
+				return res, err
+			}
+		}
+		n += int64(len(gone))
+		res.Rows += int64(len(gone))
+		res.Images = gone
+	}
 	if budget := int64(limit) - n; budget > 0 {
 		del, err := tx.ExecContext(ctx, `
 			DELETE FROM pipeline_runs WHERE id IN (
@@ -529,6 +639,7 @@ func (s *Store) Compact(ctx context.Context, now time.Time, r pipeline.Retention
 				WHERE pr.state IN `+finalStates+` AND pr.finished_at IS NOT NULL AND pr.finished_at < ?
 				  AND pr.id NOT IN (`+keptPassedRuns+`)
 				  AND NOT EXISTS (SELECT 1 FROM artifacts a WHERE a.run_id = pr.id)
+				  AND NOT EXISTS (SELECT 1 FROM pipeline_images i WHERE i.run_id = pr.id)
 				ORDER BY pr.finished_at LIMIT ?)
 		`, formatTime(now.Add(-r.EndedFor)), keepRuns, budget)
 		if err != nil {

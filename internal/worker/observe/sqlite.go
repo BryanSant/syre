@@ -2,10 +2,12 @@ package observe
 
 import (
 	"database/sql"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite" // agents' own session stores (grok 2.0, agy) are SQLite
 )
@@ -34,4 +36,24 @@ func openReadOnlySQLite(path string) (*sql.DB, error) {
 	}
 	db.SetMaxOpenConns(1)
 	return db, nil
+}
+
+// sqliteStamp is what tells that a SQLite database changed: its file's mtime and size,
+// counting its WAL when the WAL holds writes (an empty one can be a reader's leftover).
+func sqliteStamp(path string) (mod time.Time, size int64, err error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}, 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return time.Time{}, 0, fmt.Errorf("%s is not a regular file", path)
+	}
+	mod, size = info.ModTime(), info.Size()
+	if w, err := os.Stat(path + "-wal"); err == nil && w.Size() > 0 {
+		size += w.Size()
+		if w.ModTime().After(mod) {
+			mod = w.ModTime()
+		}
+	}
+	return mod, size, nil
 }

@@ -19,13 +19,16 @@ import (
 // Requires is what a machine must have to run a piece of work, in the vocabulary of
 // issue hints: a machine (id, sid or name), os, arch, a discrete GPU, at least
 // min_ram_gb of memory and these tools on its PATH. Empty fields ask for nothing.
+// Container is not part of that vocabulary: a pipeline that builds images ([[image]])
+// asks for a machine with a container runtime by it.
 type Requires struct {
-	Machine  string   `json:"machine,omitempty" toml:"machine"`
-	OS       string   `json:"os,omitempty" toml:"os"`
-	Arch     string   `json:"arch,omitempty" toml:"arch"`
-	GPU      bool     `json:"gpu,omitzero" toml:"gpu"`
-	MinRAMGB int      `json:"min_ram_gb,omitzero" toml:"min_ram_gb"`
-	Tools    []string `json:"tools,omitempty" toml:"tools"`
+	Machine   string   `json:"machine,omitempty" toml:"machine"`
+	OS        string   `json:"os,omitempty" toml:"os"`
+	Arch      string   `json:"arch,omitempty" toml:"arch"`
+	GPU       bool     `json:"gpu,omitzero" toml:"gpu"`
+	MinRAMGB  int      `json:"min_ram_gb,omitzero" toml:"min_ram_gb"`
+	Tools     []string `json:"tools,omitempty" toml:"tools"`
+	Container bool     `json:"container,omitzero" toml:"-"`
 }
 
 // Machine is a machine as domains name it.
@@ -67,15 +70,16 @@ type Ask struct {
 	RepoID    string
 	Ref       string
 	// Checkout, when set, is the repo the work reads: machines with a checkout of it are
-	// preferred, and a repo without a remote runs only on those.
+	// preferred, and a repo that cannot be cloned (no remote, not hosted) runs only on
+	// those.
 	Checkout *Checkout
 	// PeakMB is the work's expected peak memory (0: unknown, the small class).
 	PeakMB uint64
 }
 
-// Checkout names the repo a piece of work reads.
+// Checkout names the repo a piece of work reads (the legacy core's repo id).
 type Checkout struct {
-	RemoteURL string
+	RepoID string
 }
 
 // Placement is the machine chosen for an Ask.
@@ -83,6 +87,10 @@ type Placement struct {
 	Machine Machine
 	// CheckoutPath is that machine's checkout of Ask.Checkout ("" when it has none).
 	CheckoutPath string
+	// RemoteURL is the remote that machine clones and fetches Ask.Checkout from: the
+	// repo's remote URL, or a hosted repo's URL on the hub's address as that machine
+	// reaches it.
+	RemoteURL string
 }
 
 // Placer places queued work during one scheduler pass. The pass's view of the fleet

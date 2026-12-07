@@ -38,6 +38,7 @@ import (
 	"github.com/BryanSant/syre/internal/worker/hublink"
 	"github.com/BryanSant/syre/internal/worker/login"
 	"github.com/BryanSant/syre/internal/worker/observe"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 	wpipeline "github.com/BryanSant/syre/internal/worker/pipeline"
 	"github.com/BryanSant/syre/internal/worker/procs"
 	"github.com/BryanSant/syre/internal/worker/shells"
@@ -178,7 +179,7 @@ type Daemon struct {
 	// CapabilitiesInterval overrides DefaultCapabilitiesInterval (tests).
 	CapabilitiesInterval time.Duration
 
-	// HeartbeatInterval is the vitals cadence while sessions run (10 s); FactsInterval
+	// HeartbeatInterval is the live vitals cadence while connected or busy (5 s); FactsInterval
 	// the machine facts refresh (5 min). Tests shorten them.
 	HeartbeatInterval time.Duration
 	FactsInterval     time.Duration
@@ -265,7 +266,7 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 		logger:            logger,
 		spoolKick:         make(chan struct{}, 1),
 		hbKick:            make(chan struct{}, 1),
-		HeartbeatInterval: 10 * time.Second,
+		HeartbeatInterval: 5 * time.Second,
 		FactsInterval:     5 * time.Minute,
 		metrics:           newMetricsSampler(),
 		mcp:               mcprelay.NewLocal(),
@@ -277,7 +278,23 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 	d.spool = d.openSpool(cfg)
 	d.link = newLinkTracker(logger, LinkStatusPath(d.stateDir(), cfg.WorkerID), cfg.WorkerID, cfg.Name, transport)
 
-	d.activity = activity.NewPublisher(activity.PublisherOptions{}, func(a protocol.SessionActivity) {
+	d.activity = activity.NewPublisher(activity.PublisherOptions{
+		// A nested agent under a session Syre runs is described by its own conversation
+		// when syred reads its agent's store (observed.describe).
+		Describe: func(p ownership.ProcRef) (ownership.AgentInfo, bool) {
+			if obs := d.observed(); obs != nil {
+				return obs.describe(p)
+			}
+			return ownership.AgentInfo{}, false
+		},
+		Overdue: func(key string, nodes []protocol.ActivityNode) {
+			ids := make([]string, len(nodes))
+			for i, n := range nodes {
+				ids[i] = n.ID
+			}
+			logger.Error("nodes whose parent never came: not shown", "session", key, "nodes", ids)
+		},
+	}, func(a protocol.SessionActivity) {
 		d.sendJSON(protocol.MsgSessionActivity, a)
 	})
 	d.taskActivity = activity.NewTracker(d.activity, nil)
@@ -312,6 +329,7 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 			d.enqueue(outboundMsg{msgType: websocket.MessageBinary, data: frame, droppable: frameType == protocol.FramePtyData})
 		},
 	}, logger)
+	d.runner.cloner = d.cloner()
 
 	d.runner.SetMachineName(cfg.Name)
 	d.runner.SetScrollbackDir(scrollbackDir(d.stateDir(), cfg.WorkerID))
@@ -377,7 +395,7 @@ func (d *Daemon) WakeLock() *WakeLockManager {
 // shutdown stops every task and chat engine and drops the host wake lock; Run calls it on
 // every exit path.
 func (d *Daemon) shutdown() {
-	_ = d.mcp.Close()
+	_ = d.mcp.Close() // shutting down: its relays end with the process
 	d.shutdownLogin()
 	d.shutdownChat()
 	d.runner.ShutdownAll(15 * time.Second)
@@ -388,7 +406,9 @@ func (d *Daemon) shutdown() {
 	}
 	if d.spool != nil {
 		// After the chats, tasks and background loops stopped: their last events are kept.
-		_ = d.spool.Close()
+		if err := d.spool.Close(); err != nil {
+			d.logger.Warn("closing the outbound spool failed; its last records may be lost", "err", err)
+		}
 	}
 }
 
@@ -903,13 +923,16 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 	}
 }
 
-// heartbeatLoop sends vitals heartbeats: every HeartbeatInterval while sessions run or
-// when the set of active tasks changed, when the liveness monitor reports a quiet link
-// (kick), and at least every maxIdle.
+// heartbeatLoop sends vitals heartbeats: every HeartbeatInterval while connected to a hub,
+// so its vitals stay live whether or not anything runs (other traffic on the link, such as
+// observed sessions' updates, keeps the liveness monitor from asking for one). While
+// disconnected it sends while sessions run, when the set of active tasks or chats changed,
+// on the tick after they went quiet, and at least every maxIdle. A kick from the liveness
+// monitor (a quiet link) sends one at once.
 func (d *Daemon) heartbeatLoop(ctx context.Context, kick <-chan struct{}, maxIdle time.Duration) {
 	every := d.HeartbeatInterval
 	if every <= 0 {
-		every = 10 * time.Second
+		every = 5 * time.Second
 	}
 	var lastIDs []string
 	var lastChatIDs []string
@@ -956,7 +979,7 @@ func (d *Daemon) heartbeatLoop(ctx context.Context, kick <-chan struct{}, maxIdl
 			active := d.sessionsActive(ids)
 			// The heartbeat after the last busy one says the sessions went quiet (their
 			// progress, for stall handling, is no older than the cadence).
-			if active || lastActive || !slices.Equal(ids, lastIDs) || !slices.Equal(chatIDs, lastChatIDs) || time.Since(lastAt) >= maxIdle {
+			if d.hubConnected() || active || lastActive || !slices.Equal(ids, lastIDs) || !slices.Equal(chatIDs, lastChatIDs) || time.Since(lastAt) >= maxIdle {
 				send(ids, chatIDs, active)
 			}
 			lastActive = active
@@ -968,8 +991,29 @@ func (d *Daemon) heartbeatLoop(ctx context.Context, kick <-chan struct{}, maxIdl
 	}
 }
 
-// sessionsActive reports whether anything is running: a PTY task, an agent chat turn, or
-// the commands of a chat between turns.
+// hubConnected reports whether the daemon currently has a live hub link.
+func (d *Daemon) hubConnected() bool {
+	d.sendMu.RLock()
+	connected := d.queues != nil
+	d.sendMu.RUnlock()
+	return connected
+}
+
+// hasObservedSessions reports whether an agent started outside Syre is running here.
+func (d *Daemon) hasObservedSessions() bool {
+	return d.discovery != nil && len(d.discovery.observedPIDs()) > 0
+}
+
+// loadBusy reports whether the process sampler should run at its busy cadence: Syre's
+// sessions have shells, or an observed agent runs (its load is attributed too).
+func (d *Daemon) loadBusy() bool {
+	return len(d.shellRoots()) > 0 || d.hasObservedSessions()
+}
+
+// sessionsActive reports whether Syre's own work is running: a PTY task, an agent chat
+// turn, or the commands of a chat between turns. Observed sessions don't count: this
+// drives the GPU reading (a subprocess per heartbeat) and the quiet-heartbeat rule, which
+// are about Syre's sessions.
 func (d *Daemon) sessionsActive(activeTaskIDs []string) bool {
 	if len(activeTaskIDs) > 0 {
 		return true
@@ -1076,21 +1120,21 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			res := d.handleChatRelease(ctx, req)
 			d.sendJSONWithID(protocol.MsgAgentChatRelease, reqID, res)
 		}()
-	case protocol.MsgJobDetail:
-		req, err := protocol.DecodePayload[protocol.JobDetailRequest](env)
+	case protocol.MsgNodeDetail:
+		req, err := protocol.DecodePayload[protocol.NodeDetailRequest](env)
 		if err != nil {
 			return
 		}
 		reqID := env.ID
 		go func() {
-			res := protocol.JobDetail{JobID: req.JobID, Reason: "this machine doesn't track that session's jobs"}
+			res := protocol.NodeDetail{NodeID: req.NodeID, Reason: "this machine doesn't track that session's jobs"}
 			switch {
 			case req.ChatID != "":
-				res = d.chatJobDetail(context.Background(), req)
+				res = d.chatNodeDetail(context.Background(), req)
 			case d.observed() != nil:
-				res = d.observed().JobDetail(context.Background(), req)
+				res = d.observed().NodeDetail(context.Background(), req)
 			}
-			d.sendJSONWithID(protocol.MsgJobDetail, reqID, res)
+			d.sendJSONWithID(protocol.MsgNodeDetail, reqID, res)
 		}()
 	case protocol.MsgProcessKill:
 		p, err := protocol.DecodePayload[protocol.ProcessKillPayload](env)
@@ -1163,11 +1207,15 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			return
 		}
 		if p.Hangup {
-			_ = d.runner.CloseTerminal(p.TaskID)
+			if err := d.runner.CloseTerminal(p.TaskID); err != nil {
+				d.logger.Warn("hang up failed", "task_id", p.TaskID, "err", err)
+			}
 			break
 		}
 		grace := time.Duration(protocol.NormalizeStopGraceS(p.GraceS)) * time.Second
-		_ = d.runner.CancelTaskWithGrace(p.TaskID, grace)
+		if err := d.runner.CancelTaskWithGrace(p.TaskID, grace); err != nil {
+			d.logger.Warn("cancel failed", "task_id", p.TaskID, "err", err)
+		}
 
 	case protocol.MsgSessionShellKill:
 		if p, err := protocol.DecodePayload[protocol.SessionShellKill](env); err == nil {
@@ -1222,7 +1270,7 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			return
 		}
 		if err := d.runner.ResizePty(p.TaskID, p.Cols, p.Rows); err != nil && d.login != nil {
-			_ = d.login.ResizePty(p.TaskID, p.Cols, p.Rows)
+			_ = d.login.ResizePty(p.TaskID, p.Cols, p.Rows) // neither a task's nor a sign-in's: it already ended
 		}
 
 	case protocol.MsgGitInspect:
@@ -1526,6 +1574,7 @@ func (d *Daemon) handleWorktreeScan(req protocol.WorktreeScanRequest) protocol.W
 	// Bounded depth-3 walk (skips heavy vendor dirs) to find .syre-worktrees/* or query-matching temp worktrees.
 	maxDepth := 3
 	baseDepth := strings.Count(filepath.Clean(validRoot), string(filepath.Separator))
+	// The callback returns no error, so neither does the walk.
 	_ = filepath.WalkDir(validRoot, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil || !entry.IsDir() {
 			return nil //nolint:nilerr // an unreadable entry is skipped

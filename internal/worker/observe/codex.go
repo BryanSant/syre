@@ -402,22 +402,22 @@ var (
 const codexInputMax = 4000
 
 func codexToolCall(id, name, input string) *protocol.AgentToolCall {
-	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: name,
+	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: protocol.ToolRunning, Kind: protocol.ToolOther, Title: name,
 		Input: chat.Redact(chat.TruncateJSON(input, codexInputMax))}
 	if m := codexPatchRe.FindAllStringSubmatch(input, 20); len(m) > 0 {
 		for _, p := range m {
 			tc.Paths = append(tc.Paths, p[1])
 		}
-		tc.Kind, tc.Title = "edit", "Edit: "+strings.Join(tc.Paths, ", ")
+		tc.Kind, tc.Title = protocol.ToolEdit, "Edit: "+strings.Join(tc.Paths, ", ")
 		return tc
 	}
 	if cmds := codexExecCommands(name, input); len(cmds) > 0 {
-		tc.Kind = "execute"
+		tc.Kind = protocol.ToolExecute
 		tc.Title = "Run: " + chat.Redact(chat.Truncate(strings.Join(cmds, "; "), 200))
 		return tc
 	}
 	if name == "spawn_agent" {
-		tc.Kind = "think"
+		tc.Kind = protocol.ToolThink
 		var a struct {
 			TaskName string `json:"task_name"`
 		}
@@ -522,7 +522,8 @@ func CodexEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 // codexEvents is CodexEvents with the job state kept from the rollout's earlier chunks.
 func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol.AgentChatEvent {
 	var out []protocol.AgentChatEvent
-	status, model := "", ""
+	var status protocol.ChatStatus
+	model := ""
 	tools := map[string]*protocol.AgentToolCall{}
 	add := func(ev protocol.AgentChatEvent, at time.Time) {
 		ev.At, ev.AgentSessionID = at, sessionID
@@ -545,12 +546,12 @@ func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol
 	working := func(at time.Time) {
 		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, at)
 	}
-	turnEnd := func(reason string, at time.Time) {
+	turnEnd := func(reason protocol.StopReason, at time.Time) {
 		for id, tc := range tools {
 			delete(tools, id)
-			tc.Status = "completed"
+			tc.Status = protocol.ToolCompleted
 			if reason == "cancelled" {
-				tc.Status = "failed"
+				tc.Status = protocol.ToolFailed
 			}
 			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
 		}
@@ -643,13 +644,13 @@ func codexEvents(sessionID string, lines []byte, jobs *codexJobState) []protocol
 					continue // a "wait" poll, or a call read in an earlier pass
 				}
 				delete(tools, p.CallID)
-				tc.Status = "completed"
+				tc.Status = protocol.ToolCompleted
 				tc.Output = redactCut(rawOut, chat.ClaudeOutputMax)
-				if tc.Kind == "execute" || tc.Name == "exec" || tc.Name == "exec_command" || tc.Name == "shell" || tc.Name == "write_stdin" {
+				if tc.Kind == protocol.ToolExecute || tc.Name == "exec" || tc.Name == "exec_command" || tc.Name == "shell" || tc.Name == "write_stdin" {
 					if code, ok := codexOutputExitCode(rawOut); ok {
 						tc.ExitCode = &code
 						if code != 0 {
-							tc.Status = "failed"
+							tc.Status = protocol.ToolFailed
 						}
 					}
 				}

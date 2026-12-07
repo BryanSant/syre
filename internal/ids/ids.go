@@ -68,10 +68,15 @@ const (
 	// Incident is a deduplicated failing check of a deployed service. Its prefix's first
 	// letter is no one-letter kind, so no other kind's id starts with it.
 	Incident Kind = "nc"
+	// RunbookApplication is one runbook applied to one environment's machines
+	// (docs/design/runbooks.md); RunbookProof one proof of a runbook on a disposable
+	// guest. Neither prefix's first letter is a one-letter kind.
+	RunbookApplication Kind = "ap"
+	RunbookProof       Kind = "gp"
 )
 
 // Kinds lists every user-facing kind.
-var Kinds = []Kind{Task, Chat, Machine, Project, Repo, Issue, Hold, Request, Question, Override, Veto, Review, Device, PairingCode, MachineCredential, Directive, Policy, PipelineRun, Environment, Release, Deploy, Incident}
+var Kinds = []Kind{Task, Chat, Machine, Project, Repo, Issue, Hold, Request, Question, Override, Veto, Review, Device, PairingCode, MachineCredential, Directive, Policy, PipelineRun, Environment, Release, Deploy, Incident, RunbookApplication, RunbookProof}
 
 // Alphabet is lower-case Crockford base32: digits and letters without i, l, o, u.
 // IDs are stored lower case because they appear in URLs (https://…/plan/i7qk3m).

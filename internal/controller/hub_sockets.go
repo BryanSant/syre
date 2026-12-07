@@ -71,7 +71,7 @@ func (h *Hub) trackSocket(conn *websocket.Conn, raw io.Closer) (release func(), 
 		h.mu.Lock()
 		delete(h.sockets, conn)
 		h.mu.Unlock()
-		_ = conn.CloseNow()
+		_ = conn.CloseNow() // dropping the link: a failed close handshake changes nothing
 	}, true
 }
 
@@ -87,7 +87,7 @@ func closeSockets(ctx context.Context, socks map[*websocket.Conn]io.Closer) <-ch
 		pending[c] = closed
 		wg.Go(func() {
 			defer close(closed)
-			_ = c.Close(websocket.StatusGoingAway, shutdownCloseReason)
+			_ = c.Close(websocket.StatusGoingAway, shutdownCloseReason) // dropping the link: a failed close handshake changes nothing
 		})
 	}
 	done := make(chan struct{})
@@ -108,7 +108,7 @@ func closeSockets(ctx context.Context, socks map[*websocket.Conn]io.Closer) <-ch
 		case <-closed:
 		default:
 			if raw := socks[c]; raw != nil {
-				_ = raw.Close()
+				_ = raw.Close() // shutting down: the peer reconnects to the next hub either way
 			}
 		}
 	}

@@ -63,7 +63,11 @@ func logEvents(t *testing.T, evs []protocol.AgentChatEvent) {
 		switch ev.Kind {
 		case protocol.EventMessageDelta, protocol.EventThoughtDelta:
 			t.Logf("  %s %q", ev.Kind, truncate(ev.Text, 80))
-		default:
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessage, protocol.EventToolCall,
+			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
+			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
+			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventSyreNote,
+			protocol.EventNotice, protocol.EventSteerHeard:
 			t.Logf("  %s", strings.TrimPrefix(dumpEvents([]protocol.AgentChatEvent{ev}), "\n  "))
 		}
 	}
@@ -125,6 +129,12 @@ func TestLiveACPPrompt(t *testing.T) {
 					deltas++
 				case protocol.EventMessage:
 					msg += ev.Text
+				case protocol.EventSessionReady, protocol.EventStatus, protocol.EventThoughtDelta,
+					protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+					protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
+					protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob, protocol.EventError,
+					protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+					protocol.EventSteerHeard, protocol.EventSyreNote:
 				}
 			}
 			if deltas == 0 || !strings.Contains(msg, "OK") {

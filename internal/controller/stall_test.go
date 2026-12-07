@@ -172,7 +172,7 @@ func TestStallUserSessionOnlyNotes(t *testing.T) {
 	// Between turns with a silent background job: the notes are new messages.
 	r = newStallRun(t, stallInput{automatic: false, turnActive: false,
 		progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
-			Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.JobShell, State: protocol.JobRunning, Command: "npm run e2e", StartedAt: stallT0}}}})
+			Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.NodeShell, State: protocol.NodeRunning, Command: "npm run e2e", StartedAt: stallT0}}}})
 	r.through(0, 24*60)
 	sameKinds(t, r.kinds(), []string{"10m0s:note/new_turn", "40m0s:note/new_turn", "2h10m0s:note/new_turn"})
 	if v := r.doc.View; v.Shape != protocol.StallBetweenTurns || v.Subject != "`npm run e2e`" {
@@ -182,7 +182,7 @@ func TestStallUserSessionOnlyNotes(t *testing.T) {
 	// Notes to the user's own sessions turned off: nothing is sent.
 	r = newStallRun(t, stallInput{automatic: false, turnActive: false,
 		progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
-			Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.JobShell, State: protocol.JobRunning, Command: "x"}}}})
+			Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.NodeShell, State: protocol.NodeRunning, Command: "x"}}}})
 	r.in.cfg.noteUser = false
 	r.through(0, 60)
 	sameKinds(t, r.kinds(), []string{"10m0s:note/off", "40m0s:note/off"})
@@ -191,7 +191,7 @@ func TestStallUserSessionOnlyNotes(t *testing.T) {
 // Between turns with nothing left running, the session waits for the user: no ladder.
 func TestStallBetweenTurnsWithoutJobsWaitsForUser(t *testing.T) {
 	r := newStallRun(t, stallInput{automatic: false, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
-		Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.JobShell, State: protocol.JobIdle}}}})
+		Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.NodeShell, State: protocol.NodeIdle}}}})
 	r.through(0, 300)
 	if len(r.kinds()) != 0 || r.doc.View.State != protocol.StallWaitingUser {
 		t.Fatalf("state %q, decided %v", r.doc.View.State, r.kinds())
@@ -368,7 +368,7 @@ func TestStallDocJSON(t *testing.T) {
 // heartbeat at the next note still reports the previous answer's stream.
 func TestStallSuccessiveAnswersAreNotProgress(t *testing.T) {
 	r := newStallRun(t, stallInput{automatic: false, progress: protocol.SessionProgress{ChatID: "c1", StreamAt: stallT0,
-		Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.JobShell, State: protocol.JobRunning, Command: "x"}}}})
+		Jobs: []protocol.JobProgress{{ID: "j1", Kind: protocol.NodeShell, State: protocol.NodeRunning, Command: "x"}}}})
 	answer := func(m int) {
 		// Syre's note turn at m: the agent answers within the minute, the turn ends.
 		if r.doc.SyreFrom.IsZero() {

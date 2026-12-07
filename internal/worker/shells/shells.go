@@ -8,15 +8,14 @@ package shells
 
 import (
 	"errors"
-	"path/filepath"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/activity"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 )
 
 // Proc is one process of a snapshot.
@@ -64,20 +63,6 @@ type Killer interface {
 	Kill(pid int) error
 }
 
-// shellNames are the executables counted as shells.
-var shellNames = map[string]bool{
-	"sh": true, "bash": true, "zsh": true, "fish": true, "dash": true, "ksh": true,
-	"mksh": true, "ash": true, "csh": true, "tcsh": true, "nu": true,
-	"pwsh": true, "powershell": true, "cmd": true,
-}
-
-// IsShell reports whether an executable name is a shell.
-func IsShell(name string) bool {
-	n := strings.ToLower(filepath.Base(strings.TrimPrefix(strings.TrimSpace(name), "-")))
-	n = strings.TrimSuffix(n, ".exe")
-	return shellNames[n]
-}
-
 // busyCPU is the share of the tick a shell tree must spend on the CPU to count busy
 // without a child process (a loop in the shell itself).
 const busyCPU = 0.05
@@ -116,15 +101,22 @@ type session struct {
 	root      int
 	rootStart time.Time
 	shells    map[procID]*shell
-	reported  activity.Shells
+	reported  activity.Procs
 	hasReport bool
 }
 
 // exitedKeep is how long a shell that exited is remembered (Progress.Exited).
 const exitedKeep = 10 * time.Minute
 
+// shell is one process of a session's tree the tracker follows: a shell, a server or a
+// nested agent (ownership.Walk).
 type shell struct {
-	id       procID
+	id     procID
+	kind   protocol.NodeKind
+	agent  string
+	orphan bool
+	// parent is the node it hangs under (zero: the session's agent).
+	parent   procID
 	start    time.Time
 	cmd      string
 	cmdFinal bool // cmd is settled (see command); until then it is re-read each tick
@@ -241,6 +233,53 @@ func startKey(t time.Time) int64 {
 	return t.UnixMilli()
 }
 
+// Children implements ownership.Tree: pid's live children, without zombies.
+func (t *table) Children(pid int) []int {
+	var out []int
+	for _, c := range t.children(pid) {
+		if !c.Zombie {
+			out = append(out, c.PID)
+		}
+	}
+	return out
+}
+
+// Name implements ownership.Tree.
+func (t *table) Name(pid int) string {
+	if p := t.procs[pid]; p != nil {
+		return p.Name
+	}
+	return ""
+}
+
+// Argv implements ownership.Tree.
+func (t *table) Argv(pid int) []string { return t.src.Argv(pid) }
+
+// Parent implements ownership.Tree.
+func (t *table) Parent(pid int) int {
+	if p := t.procs[pid]; p != nil {
+		return p.PPID
+	}
+	return 0
+}
+
+// Group implements ownership.Tree: the live members of root's process group when root
+// leads one.
+func (t *table) Group(root int) []int {
+	r := t.procs[root]
+	if r == nil || r.PGID != r.PID || r.PGID <= 0 {
+		return nil
+	}
+	var out []int
+	for _, pid := range t.group[r.PGID] {
+		if p := t.get(pid); p != nil && !p.Zombie {
+			out = append(out, pid)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // subtree returns root and its descendants (root first).
 func (t *table) subtree(root *Proc) []*Proc {
 	out := []*Proc{root}
@@ -256,150 +295,18 @@ func (t *table) subtree(root *Proc) []*Proc {
 	return out
 }
 
-// topShells finds the shells directly under root: walking down from the agent, the first
-// shell on each path counts (its nested shells belong to it). Members of root's process
-// group that lost their parent (a background job whose shell exited: `sleep 300 &`)
-// count too, shell or not, since nothing else would show them.
-func (t *table) topShells(root *Proc) []*Proc {
-	var out []*Proc
-	seen := map[int]bool{root.PID: true}
-	queue := []*Proc{root}
-	for len(queue) > 0 {
-		p := queue[0]
-		queue = queue[1:]
-		for _, c := range t.children(p.PID) {
-			if seen[c.PID] || c.Zombie {
-				continue
-			}
-			seen[c.PID] = true
-			if IsShell(c.Name) && t.agentPlumbing(c) {
-				// Its own shells (grok's supervisor runs a watcher subshell) are plumbing
-				// too; the agent host's process under it is searched.
-				for _, gc := range t.children(c.PID) {
-					if IsShell(gc.Name) {
-						seen[gc.PID] = true
-						for _, d := range t.subtree(gc) {
-							seen[d.PID] = true
-						}
-					}
-				}
-				queue = append(queue, c)
-				continue
-			}
-			if IsShell(c.Name) && t.mcpServerShell(c) {
-				// Stdio MCP servers spawned by an agent (e.g. `cmd /c npx @playwright/mcp@latest`
-				// on Windows) are agent plumbing, not user shell commands.
-				for _, d := range t.subtree(c) {
-					seen[d.PID] = true
-				}
-				continue
-			}
-			if IsShell(c.Name) {
-				out = append(out, c)
-				for _, d := range t.subtree(c) {
-					seen[d.PID] = true
-				}
-				continue
-			}
-			queue = append(queue, c)
-		}
-	}
-	if root.PGID == root.PID && root.PGID > 0 {
-		for _, pid := range t.group[root.PGID] {
-			if seen[pid] {
-				continue
-			}
-			p := t.get(pid)
-			if p == nil || p.Zombie {
-				continue
-			}
-			if par := t.procs[p.PPID]; par != nil && par.PGID == root.PGID {
-				continue // reached from its orphaned parent
-			}
-			out = append(out, p)
-			for _, d := range t.subtree(p) {
-				seen[d.PID] = true
-			}
-		}
-	}
-	return out
-}
-
-// agentPlumbing reports a shell an agent runs as its own machinery, not a command: grok
-// 2.0 starts its agent host under a /bin/sh -c supervisor script ($0
-// "grok-agent-host-supervisor"). Its tree is looked through, not counted: the agent
-// host's own shells under it are the commands.
-func (t *table) agentPlumbing(p *Proc) bool {
-	for _, a := range t.src.Argv(p.PID) {
-		if a == "grok-agent-host-supervisor" {
-			return true
-		}
-	}
-	return false
-}
-
-// mcpServerShell reports a shell wrapper that an agent (notably Claude on Windows)
-// spawned to run a stdio MCP server (e.g. `cmd /c npx ^@playwright/mcp@latest^` or
-// `cmd /c npx ^chrome-devtools-mcp@1.11.0^`). These live for the lifetime of the agent
-// process and are not user shell commands.
-func (t *table) mcpServerShell(p *Proc) bool {
-	return isMCPServerArgv(t.src.Argv(p.PID))
-}
-
-func isMCPServerArgv(argv []string) bool {
-	if len(argv) < 2 {
-		return false
-	}
-	// Flatten any `sh -c "..."` / `cmd /c ...` command string into whitespace tokens.
-	var tokens []string
-	for _, a := range argv[1:] {
-		for _, tok := range strings.Fields(a) {
-			tok = strings.ReplaceAll(tok, "^", "")
-			tok = strings.Trim(tok, `"'`)
-			if tok != "" {
-				tokens = append(tokens, strings.ToLower(tok))
-			}
-		}
-	}
-	hasRunner := false
-	hasMCPTarget := false
-	for _, tok := range tokens {
-		base := strings.TrimSuffix(filepath.Base(tok), ".exe")
-		base = strings.TrimSuffix(base, ".cmd")
-		switch base {
-		case "npx", "uvx", "bunx", "pnpm", "node", "python", "python3":
-			hasRunner = true
-			continue
-		}
-		// Strip optional npm @version suffix (e.g. @playwright/mcp@latest -> @playwright/mcp).
-		pkg := tok
-		if idx := strings.LastIndex(pkg, "@"); idx > 0 {
-			pkg = pkg[:idx]
-		}
-		if strings.Contains(pkg, "@modelcontextprotocol/") ||
-			strings.HasSuffix(pkg, "/mcp") ||
-			strings.HasSuffix(pkg, "-mcp") ||
-			strings.HasPrefix(pkg, "mcp-server-") ||
-			strings.Contains(pkg, "/mcp-server") ||
-			pkg == "mcp-remote" {
-			hasMCPTarget = true
-		}
-	}
-	return hasRunner && hasMCPTarget
-}
-
 // busy reports whether the shell runs a command: a live non-shell process under it, or
 // (where CPU time is known) the tree used the CPU since the last tick. A process counted
 // directly (an orphaned background job) is its own command.
 func (t *table) busy(top *Proc, sh *shell, dt time.Duration) treeSample {
 	tree := t.subtree(top)
-	s := treeSample{running: !IsShell(top.Name), cpuKnown: true, ioKnown: true, pids: make(map[int]int64, len(tree))}
+	s := treeSample{running: !ownership.IsShell(top.Name), cpuKnown: true, ioKnown: true, pids: make(map[int]int64, len(tree))}
 	for _, p := range tree {
 		if p.Zombie {
 			continue
 		}
 		s.pids[p.PID] = startKey(p.Start)
-		if p != top && !IsShell(p.Name) {
+		if p != top && !ownership.IsShell(p.Name) {
 			s.running = true
 		}
 		if p.CPUKnown {
@@ -436,7 +343,7 @@ type treeSample struct {
 // sessions whose report changed (key → shells). roots maps each hosted session key
 // ("chat:<id>", "task:<id>") to its agent process id; a session missing from roots has
 // ended, and its shells are tracked (dangling) until they exit.
-func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Shells {
+func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Procs {
 	tr.mu.Lock()
 	idle := len(roots) == 0 && len(tr.sessions) == 0
 	tr.mu.Unlock()
@@ -470,8 +377,15 @@ func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Shells {
 			}
 		}
 	}
-	changed := map[string]activity.Shells{}
+	changed := map[string]activity.Procs{}
 	usedArgv := map[procID]bool{}
+	// A nested agent that is another session's root is a link: its tree is that
+	// session's.
+	rootPIDs := map[int]bool{}
+	for _, pid := range roots {
+		rootPIDs[pid] = true
+	}
+	isRoot := func(pid int) bool { return rootPIDs[pid] }
 	for key, s := range tr.sessions {
 		if _, hosted := roots[key]; !hosted {
 			s.root = 0
@@ -479,13 +393,28 @@ func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Shells {
 		found := map[procID]bool{}
 		if s.root > 0 {
 			if root := t.get(s.root); root != nil && !root.Zombie && (s.rootStart.IsZero() || root.Start.Equal(s.rootStart)) {
-				for _, p := range t.topShells(root) {
+				nodes := ownership.Walk(t, root.PID, isRoot)
+				parentOf := map[int]procID{}
+				for _, n := range nodes {
+					if p := t.get(n.PID); p != nil {
+						parentOf[n.PID] = procID{p.PID, startKey(p.Start)}
+					}
+				}
+				for _, n := range nodes {
+					p := t.get(n.PID)
+					if p == nil {
+						continue
+					}
 					id := procID{p.PID, startKey(p.Start)}
 					found[id] = true
 					sh := s.shells[id]
 					if sh == nil {
 						sh = &shell{id: id, start: p.Start, since: now}
 						s.shells[id] = sh
+					}
+					sh.kind, sh.agent, sh.orphan, sh.parent = n.Kind, n.Agent, n.Orphan, procID{}
+					if n.Parent != 0 {
+						sh.parent = parentOf[n.Parent]
 					}
 					if !sh.cmdFinal {
 						sh.cmd, sh.cmdFinal = tr.command(t, p, now)
@@ -501,7 +430,9 @@ func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Shells {
 			}
 			p, ok := t.alive(id)
 			if !ok {
-				tr.exited[key] = append(tr.exited[key], ExitedShell{PID: id.pid, StartedAt: sh.start.UTC(), Command: sh.cmd, At: now.UTC()})
+				if sh.kind == protocol.NodeShell {
+					tr.exited[key] = append(tr.exited[key], ExitedShell{PID: id.pid, StartedAt: sh.start.UTC(), Command: sh.cmd, At: now.UTC()})
+				}
 				delete(s.shells, id)
 				continue
 			}
@@ -513,7 +444,7 @@ func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Shells {
 		}
 		rep := report(s)
 		if !s.hasReport || !sameReport(rep, s.reported) {
-			if s.hasReport || rep.Count > 0 {
+			if s.hasReport || len(rep) > 0 {
 				changed[key] = rep
 			}
 			s.reported, s.hasReport = rep, true
@@ -580,7 +511,9 @@ func (tr *Tracker) command(t *table, p *Proc, now time.Time) (string, bool) {
 	return c, true
 }
 
-func report(s *session) activity.Shells {
+// report is the session's processes, oldest first: a process whose parent node is no
+// longer tracked (it outlived it) hangs under the session.
+func report(s *session) activity.Procs {
 	list := make([]*shell, 0, len(s.shells))
 	for _, sh := range s.shells {
 		list = append(list, sh)
@@ -591,26 +524,31 @@ func report(s *session) activity.Shells {
 		}
 		return list[i].id.pid < list[j].id.pid
 	})
-	var r activity.Shells
-	r.Count = len(list)
+	out := make(activity.Procs, 0, len(list))
 	for _, sh := range list {
-		if sh.busy {
-			r.Busy++
+		parent := 0
+		if _, ok := s.shells[sh.parent]; ok && sh.parent.pid > 0 && !sh.dangling {
+			parent = sh.parent.pid
 		}
-		if len(r.List) < protocol.MaxShellList {
-			r.List = append(r.List, protocol.ShellInfo{
-				PID: sh.id.pid, Command: sh.cmd, StartedAt: sh.start.UTC(), Busy: sh.busy,
-				Since: sh.since.UTC(), Dangling: sh.dangling,
-			})
-		}
+		out = append(out, ownership.Proc{
+			ProcNode: ownership.ProcNode{PID: sh.id.pid, Parent: parent, Kind: sh.kind, Agent: sh.agent, Orphan: sh.orphan},
+			Start:    sh.start, Command: sh.cmd, Busy: sh.busy, Since: sh.since, Dangling: sh.dangling,
+		})
 	}
-	return r
+	return out
 }
 
-func sameReport(a, b activity.Shells) bool {
-	x := protocol.SessionActivity{Shells: a.Count, ShellsBusy: a.Busy, ShellList: a.List}
-	y := protocol.SessionActivity{Shells: b.Count, ShellsBusy: b.Busy, ShellList: b.List}
-	return x.SameDetail(y)
+func sameReport(a, b activity.Procs) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		x, y := a[i], b[i]
+		if x.PID != y.PID || x.Parent != y.Parent || x.Kind != y.Kind || x.Busy != y.Busy || x.Dangling != y.Dangling || x.Command != y.Command {
+			return false
+		}
+	}
+	return true
 }
 
 // ErrNotFound means none of the named shells belongs to the session (any more).
@@ -625,9 +563,11 @@ func (tr *Tracker) Kill(key string, idents []protocol.ShellIdent) ([]int, error)
 	s := tr.sessions[key]
 	var targets []procID
 	if s != nil {
-		for id := range s.shells {
+		for id, sh := range s.shells {
 			if len(idents) == 0 {
-				targets = append(targets, id)
+				if sh.kind == protocol.NodeShell {
+					targets = append(targets, id) // all: the shells (servers and agents only by name)
+				}
 				continue
 			}
 			for _, w := range idents {
@@ -714,7 +654,7 @@ type ExitedShell struct {
 
 // Progress is a session's shells with their activity.
 type Progress struct {
-	// Shells are the live shells, oldest first, at most protocol.MaxJobs.
+	// Shells are the live shells, oldest first, at most protocol.MaxNodes.
 	Shells []ProcProgress
 	// Exited are the shells that exited within the last 10 minutes, oldest first.
 	Exited []ExitedShell
@@ -747,7 +687,10 @@ func (tr *Tracker) Progress(key string) (Progress, bool) {
 		return list[i].id.pid < list[j].id.pid
 	})
 	for _, sh := range list {
-		if len(out.Shells) >= protocol.MaxJobs {
+		if sh.kind != protocol.NodeShell {
+			continue // servers and nested agents aren't commands the session waits on
+		}
+		if len(out.Shells) >= protocol.MaxNodes {
 			break
 		}
 		out.Shells = append(out.Shells, ProcProgress{

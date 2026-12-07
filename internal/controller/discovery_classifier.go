@@ -236,6 +236,11 @@ func (h *Hub) runEphemeralClassifierTurn(ctx context.Context, systemPrompt, user
 					out = strings.TrimSpace(deltaBuf.String())
 				}
 				return out, model, effort, nil
+			case protocol.EventSessionReady, protocol.EventStatus, protocol.EventThoughtDelta,
+				protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+				protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
+				protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle,
+				protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 			}
 		}
 	}

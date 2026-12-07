@@ -79,7 +79,7 @@ func (h *Hub) addStallTools(srv *mcp.Server, chatID string) {
 
 // declareWait records a declared wait (or extends the one that holds) and returns what
 // the session is told.
-func (h *Hub) declareWait(ctx context.Context, chatID, kind, what string, minutes int, cin *waitConditionInput) (string, error) {
+func (h *Hub) declareWait(ctx context.Context, chatID string, kind protocol.WaitKind, what string, minutes int, cin *waitConditionInput) (string, error) {
 	if minutes <= 0 || minutes > maxWaitMinutes {
 		return "", fmt.Errorf("give how long to wait in minutes (1 to %d)", maxWaitMinutes)
 	}
@@ -188,7 +188,7 @@ func (h *Hub) declareWait(ctx context.Context, chatID, kind, what string, minute
 // resolveCondition validates a condition. already is set when it is resolved now (no
 // wait is needed).
 func (h *Hub) resolveCondition(ctx context.Context, chatID string, in waitConditionInput, now time.Time) (protocol.WaitCondition, string, error) {
-	c := protocol.WaitCondition{Kind: strings.ToLower(strings.TrimSpace(in.Kind))}
+	c := protocol.WaitCondition{Kind: protocol.ConditionKind(strings.ToLower(strings.TrimSpace(in.Kind)))}
 	switch c.Kind {
 	case protocol.ConditionTime:
 		at, err := time.Parse(time.RFC3339, strings.TrimSpace(in.At))
@@ -289,7 +289,7 @@ func (h *Hub) ciChecks(ctx context.Context, c protocol.WaitCondition) (forge.Che
 		}
 		remote = ""
 		for _, r := range repos {
-			if strings.EqualFold(r.Name, c.Repo) {
+			if strings.EqualFold(r.Name, c.Repo) && !r.Hosted() {
 				remote = r.RemoteURL
 			}
 		}
@@ -336,7 +336,8 @@ func (h *Hub) stallCheckWait(ctx context.Context, cs store.ChatSession, now time
 	}
 	h.stalls.mu.Unlock()
 
-	outcome, detail := "", ""
+	var outcome protocol.WaitOutcome
+	detail := ""
 	if c := w.Condition; c != nil {
 		switch c.Kind {
 		case protocol.ConditionTime:

@@ -510,7 +510,7 @@ func (a *attacher) attachOnce(ctx context.Context, w store.Worker) (up bool, err
 // (publickey)") over the generic stream error it caused.
 func linkError(conn net.Conn, err error) error {
 	if cc, ok := conn.(*sshutil.CommandConn); ok {
-		_ = cc.Close()
+		_ = cc.Close() // the link is over; Close only waits for ssh so Err has its message
 		if msg := cc.Err(); msg != "" {
 			return fmt.Errorf("%s", msg)
 		}

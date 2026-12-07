@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 var (
@@ -85,7 +86,7 @@ type MachineCredential struct {
 	ID            string     `json:"id"`
 	SID           string     `json:"sid"`
 	WorkerID      string     `json:"worker_id"`
-	Source        string     `json:"source"` // MachineCredJoin, MachineCredRotate
+	Source        string     `json:"source"` // MachineCredJoin, MachineCredRotate, MachineCredGit
 	CreatedAt     time.Time  `json:"created_at"`
 	LastUsedAt    *time.Time `json:"last_used_at,omitzero"`
 	RevokedAt     *time.Time `json:"revoked_at,omitzero"`
@@ -96,6 +97,9 @@ type MachineCredential struct {
 const (
 	MachineCredJoin   = "join"   // traded for a join code (syred join)
 	MachineCredRotate = "rotate" // pushed to a connected syred by a rotation
+	// MachineCredGit: minted for a machine the hub attaches to itself (no join), sent
+	// over its link when it links, for git to fetch and push the hub's hosted repos.
+	MachineCredGit = "git"
 )
 
 // MachineJoinCode is a short-lived, single-use code a machine trades for a credential.
@@ -173,12 +177,15 @@ type Project struct {
 // linked many-to-many to Projects via project_repos; ProjectIDs holds all linked project IDs.
 // Per-machine checkouts and worktrees are reported as daemon facts, not stored here.
 type Repo struct {
-	ID            string   `json:"id"`
-	SID           string   `json:"sid"`
-	ProjectIDs    []string `json:"project_ids"`
-	Name          string   `json:"name"`
-	RemoteURL     string   `json:"remote_url"`
-	DefaultBranch string   `json:"default_branch,omitempty"`
+	ID         string   `json:"id"`
+	SID        string   `json:"sid"`
+	ProjectIDs []string `json:"project_ids"`
+	Name       string   `json:"name"`
+	// Identity is what the repo is known by: its remote URL, or the hub that hosts it
+	// (RemoteURL is then empty; machines get a URL on the hub's current address).
+	Identity      RepoIdentity `json:"identity"`
+	RemoteURL     string       `json:"remote_url"`
+	DefaultBranch string       `json:"default_branch,omitempty"`
 	// Pipeline is the repo's hub-stored pipeline (TOML, internal/pipeline/spec) for a repo
 	// that cannot carry .syre/pipeline.toml (someone else's repo). "" = the repo's own
 	// file, if any.
@@ -187,6 +194,31 @@ type Repo struct {
 	MergeStyle   string    `json:"merge_style,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
 }
+
+// RepoIdentity is what a repo is known by.
+type RepoIdentity string
+
+const (
+	// RepoIdentityRemote: the repo is its remote URL (a forge, another server, or a
+	// path on a machine for a repo that lives only in checkouts).
+	RepoIdentityRemote RepoIdentity = "remote"
+	// RepoIdentityHosted: the hub hosts the repo (internal/githost). It has no remote URL
+	// of its own: each machine is given one on the hub's current address when work is
+	// dispatched, so a new hub address does not orphan it.
+	RepoIdentityHosted RepoIdentity = "hosted"
+)
+
+// Valid reports whether i is a known identity.
+func (i RepoIdentity) Valid() bool {
+	switch i {
+	case RepoIdentityRemote, RepoIdentityHosted:
+		return true
+	}
+	return false
+}
+
+// Hosted reports whether the hub hosts the repo.
+func (r Repo) Hosted() bool { return r.Identity == RepoIdentityHosted }
 
 // HasProject reports whether the repo is linked to projectID.
 func (r Repo) HasProject(projectID string) bool {
@@ -443,7 +475,7 @@ const (
 	// ChatTitleSource* tracks how ChatSession.Title was set so auto-titling
 	// (first prompt -> agent-suggested EventTitle) never overwrites explicit
 	// user/issue/Orchestrator titles.
-	ChatTitleSourceDefault = "default" // placeholder ("New chat")
+	ChatTitleSourceDefault = "default" // placeholder ("New session")
 	ChatTitleSourcePrompt  = "prompt"  // derived from the first user prompt
 	ChatTitleSourceAgent   = "agent"   // suggested by the agent (EventTitle)
 	ChatTitleSourceUser    = "user"    // explicit title (manual /rename, issue, or Orchestrator)
@@ -460,25 +492,25 @@ type ChatSession struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 
 	// Agent chat fields. Backend is ChatBackendAgent unless set.
-	Backend        string `json:"backend"`
-	WorkerID       string `json:"worker_id,omitempty"`
-	Agent          string `json:"agent,omitempty"`
-	AccountID      string `json:"account_id,omitempty"`
-	Effort         string `json:"effort,omitempty"`
-	ApprovalMode   string `json:"approval_mode,omitempty"`
-	Cwd            string `json:"cwd,omitempty"`
-	AgentSessionID string `json:"agent_session_id,omitempty"`
-	Status         string `json:"status,omitempty"`
-	FleetTools     bool   `json:"fleet_tools"`
-	LastErrorJSON  string `json:"last_error_json,omitempty"`
+	Backend        string              `json:"backend"`
+	WorkerID       string              `json:"worker_id,omitempty"`
+	Agent          string              `json:"agent,omitempty"`
+	AccountID      string              `json:"account_id,omitempty"`
+	Effort         string              `json:"effort,omitempty"`
+	ApprovalMode   string              `json:"approval_mode,omitempty"`
+	Cwd            string              `json:"cwd,omitempty"`
+	AgentSessionID string              `json:"agent_session_id,omitempty"`
+	Status         protocol.ChatStatus `json:"status,omitempty"`
+	FleetTools     bool                `json:"fleet_tools"`
+	LastErrorJSON  string              `json:"last_error_json,omitempty"`
 	// MCPTokenHash is the SHA-256 hex of the chat's MCP bearer token; never serialized.
 	MCPTokenHash string `json:"-"`
 	// Cause attributes the last status transition.
 	Cause *Cause `json:"cause,omitzero"`
 	// SuspendedBy is "user" or "pause" while the chat is suspended; SuspendedPrev is the
 	// status restored on resume.
-	SuspendedBy   string `json:"suspended_by"`
-	SuspendedPrev string `json:"suspended_prev,omitempty"`
+	SuspendedBy   string              `json:"suspended_by"`
+	SuspendedPrev protocol.ChatStatus `json:"suspended_prev,omitempty"`
 	// NotesCursor is the last fleet event id delivered to this chat as a note.
 	NotesCursor int64 `json:"-"`
 	// QuestionID marks a hidden side-conversation chat answering about that question;
@@ -510,12 +542,12 @@ type ChatSession struct {
 
 // ChatEvent is one stored agent chat event: JSON is the protocol.AgentChatEvent.
 type ChatEvent struct {
-	ChatID    string    `json:"chat_id"`
-	Seq       int64     `json:"seq"`
-	TurnID    string    `json:"turn_id,omitempty"`
-	Kind      string    `json:"kind"`
-	JSON      string    `json:"json"`
-	CreatedAt time.Time `json:"created_at"`
+	ChatID    string                 `json:"chat_id"`
+	Seq       int64                  `json:"seq"`
+	TurnID    string                 `json:"turn_id,omitempty"`
+	Kind      protocol.ChatEventKind `json:"kind"`
+	JSON      string                 `json:"json"`
+	CreatedAt time.Time              `json:"created_at"`
 }
 
 // ChatToolDetail is one tool call's detail kept apart from its chat events (SYR-3K9GB,
@@ -559,10 +591,10 @@ type ChatEventSpan struct {
 // ChatEventMatch is one search hit in a chat's stored events (SYR-FHWRV): its seq and
 // 0-based position in the chat's ordered events, so the UI can seek straight to it.
 type ChatEventMatch struct {
-	Seq    int64  `json:"seq"`
-	Offset int64  `json:"offset"`
-	Kind   string `json:"kind"`
-	TurnID string `json:"turn_id,omitempty"`
+	Seq    int64                  `json:"seq"`
+	Offset int64                  `json:"offset"`
+	Kind   protocol.ChatEventKind `json:"kind"`
+	TurnID string                 `json:"turn_id,omitempty"`
 }
 
 // ChatEventSearchResult is the result of searching a chat's stored events.

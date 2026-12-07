@@ -27,8 +27,8 @@ func readFixture(t *testing.T) []byte {
 	return raw
 }
 
-func kinds(evs []protocol.AgentChatEvent) map[string]int {
-	m := map[string]int{}
+func kinds(evs []protocol.AgentChatEvent) map[protocol.ChatEventKind]int {
+	m := map[protocol.ChatEventKind]int{}
 	for _, ev := range evs {
 		m[ev.Kind]++
 	}
@@ -59,7 +59,7 @@ func TestClaudeEventsFixture(t *testing.T) {
 		}
 		switch ev.Kind {
 		case protocol.EventStatus:
-			statuses = append(statuses, ev.Status)
+			statuses = append(statuses, string(ev.Status))
 		case protocol.EventUserMessage:
 			if ev.Text != "Run the unit tests and tell me what fails." {
 				t.Fatalf("prompt = %q", ev.Text)
@@ -72,6 +72,11 @@ func TestClaudeEventsFixture(t *testing.T) {
 			if ev.Model != "claude-fable-5-2" || !strings.HasPrefix(ev.Text, "All 12 tests pass") {
 				t.Fatalf("message = %+v", ev)
 			}
+		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
+			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
+			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
+			protocol.EventError, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+			protocol.EventSyreNote:
 		}
 	}
 	if got := strings.Join(statuses, ","); got != "working,idle" {
@@ -99,14 +104,19 @@ func TestClaudeEventsResultsAndInterrupt(t *testing.T) {
 	evs := ClaudeEvents("sid", []byte(lines))
 	var got []string
 	for _, ev := range evs {
-		s := ev.Kind
+		s := string(ev.Kind)
 		switch ev.Kind {
 		case protocol.EventStatus:
-			s += ":" + ev.Status
+			s += ":" + string(ev.Status)
 		case protocol.EventToolCall:
-			s += ":" + ev.ToolCall.Name + ":" + ev.ToolCall.Status
+			s += ":" + ev.ToolCall.Name + ":" + string(ev.ToolCall.Status)
 		case protocol.EventTurnEnd:
-			s += ":" + ev.StopReason
+			s += ":" + string(ev.StopReason)
+		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventMessage,
+			protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
+			protocol.EventJob, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
+			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 		got = append(got, s)
 	}
@@ -302,6 +312,11 @@ func TestClaudeEventsTaskNotification(t *testing.T) {
 			t.Fatalf("a task notification became a user message: %q", ev.Text)
 		case protocol.EventNotice:
 			notices = append(notices, ev.Text)
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
+			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	want := []string{
@@ -346,7 +361,7 @@ func TestClaudeEventsJobs(t *testing.T) {
 			continue
 		}
 		j := ev.Job
-		s := j.ToolCallID + "/" + j.TaskID + " " + j.Kind + " " + j.Status
+		s := j.ToolCallID + "/" + j.TaskID + " " + string(j.Kind) + " " + string(j.Status)
 		if j.ExitCode != nil {
 			s += fmt.Sprintf(" exit=%d", *j.ExitCode)
 		}
@@ -362,7 +377,7 @@ func TestClaudeEventsJobs(t *testing.T) {
 		`tb/ shell running "Run the tests" "go test ./..." "" bg=true`,
 		`tb/b1   out=/private/var/tmp/claude-502/x/tasks/b1.output`,
 		`ta/ agent running "Survey code" "" "Explore" bg=true`,
-		`ta/a9  `,
+		`ta/a9 agent running`,
 		`tf/b2   out=/tmp/claude-1/t/tasks/b2.output`,
 		`/b2  killed`,
 		`ta/a9  `,
@@ -456,5 +471,118 @@ func TestClaudeReadPNGImageRef(t *testing.T) {
 	}
 	if len(tc.Images) != 1 || tc.Images[0].Path != "/work/repo/shot.png" || tc.Images[0].MediaType != "image/png" || len(tc.Images[0].Data) != 0 {
 		t.Fatalf("Read PNG images = %+v", tc.Images)
+	}
+}
+
+// A name the user gives the session (/rename writes a custom-title record) is its title,
+// as claude's own ai-title is.
+func TestClaudeCustomTitle(t *testing.T) {
+	lines := strings.Join([]string{
+		`{"type":"ai-title","aiTitle":"Investigate queue rail","sessionId":"s","timestamp":"2026-11-20T10:00:00Z"}`,
+		`{"type":"custom-title","customTitle":"Ship the queue rail","sessionId":"s","timestamp":"2026-11-20T10:00:05Z"}`,
+		`{"type":"custom-title","customTitle":"","sessionId":"s","timestamp":"2026-11-20T10:00:06Z"}`,
+	}, "\n") + "\n"
+	var titles []string
+	for _, ev := range ClaudeEvents("s", []byte(lines)) {
+		if ev.Kind == protocol.EventTitle {
+			titles = append(titles, ev.Text)
+		}
+	}
+	if strings.Join(titles, "|") != "Investigate queue rail|Ship the queue rail" {
+		t.Fatalf("titles = %q", titles)
+	}
+}
+
+func TestClaudeDiscoverLiveSessionBeforeTranscriptExists(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	pidFile := filepath.Join(dir, "sessions", "4242.json")
+	writeFile(t, pidFile, fmt.Sprintf(`{"pid":4242,"sessionId":"fresh-after-clear","cwd":"/work/demo","startedAt":%d,"status":"idle"}`, now.UnixMilli()), now)
+
+	procs := &fakeProcs{procs: []shells.Proc{{PID: 4242, Name: "claude", Start: now.Add(-time.Second)}}}
+	src := &ClaudeSource{
+		Dirs:      func() []ClaudeDir { return []ClaudeDir{{Dir: dir}} },
+		Procs:     procs,
+		ProcTTL:   -1,
+		ListEvery: -1,
+	}
+
+	// 1. Live pid file with no .jsonl yet (e.g. immediately after /clear) is discovered as live idle.
+	found, err := src.Discover(context.Background(), now.Add(-time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0].ID != "fresh-after-clear" || found[0].Path != "" || !found[0].Live() || found[0].Status != protocol.ChatStatusIdle {
+		t.Fatalf("discover before transcript = %+v", found)
+	}
+	if evs, next, err := src.Read(context.Background(), found[0], 0); err != nil || len(evs) != 0 || next != 0 {
+		t.Fatalf("read transcript-less session = evs=%v next=%d err=%v", evs, next, err)
+	}
+
+	// 2. Another /clear swaps sessionId before any transcript was written: old one transitions to done, new one is live.
+	writeFile(t, pidFile, fmt.Sprintf(`{"pid":4242,"sessionId":"second-clear","cwd":"/work/demo","startedAt":%d,"status":"idle"}`, now.Add(time.Second).UnixMilli()), now.Add(time.Second))
+	found, err = src.Discover(context.Background(), now.Add(-time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]Session{}
+	for _, s := range found {
+		byID[s.ID] = s
+	}
+	if byID["fresh-after-clear"].Status != protocol.ChatStatusDone {
+		t.Fatalf("old cleared session = %+v, want done", byID["fresh-after-clear"])
+	}
+	if !byID["second-clear"].Live() || byID["second-clear"].Status != protocol.ChatStatusIdle {
+		t.Fatalf("new cleared session = %+v, want live idle", byID["second-clear"])
+	}
+}
+
+// Through the registry: a claude session with no transcript yet is reported live with
+// nothing read; cleared again before its first prompt, it is reported done once and then
+// forgotten, and its successor is reported live.
+func TestRegistryTranscriptlessClaudeSession(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	pidFile := filepath.Join(dir, "sessions", "4242.json")
+	writeFile(t, pidFile, fmt.Sprintf(`{"pid":4242,"sessionId":"first","cwd":"/work/demo","startedAt":%d,"status":"idle"}`, now.UnixMilli()), now)
+	src := &ClaudeSource{
+		Dirs:      func() []ClaudeDir { return []ClaudeDir{{Dir: dir}} },
+		Procs:     &fakeProcs{procs: []shells.Proc{{PID: 4242, Name: "claude", Start: now.Add(-time.Second)}}},
+		ProcTTL:   -1,
+		ListEvery: -1,
+	}
+	var updates []Update
+	reg := New(Config{Sources: []Source{src}, Grace: -1, Emit: func(u Update) { updates = append(updates, u) }})
+
+	reg.Poll(context.Background())
+	if len(updates) != 1 || updates[0].Session.ID != "first" || !updates[0].Session.Live() || len(updates[0].Events) != 0 {
+		t.Fatalf("first poll: %+v", updates)
+	}
+	tracking := func(key string) bool {
+		reg.mu.Lock()
+		defer reg.mu.Unlock()
+		_, ok := reg.sessions[key]
+		return ok
+	}
+	if !tracking("claude//first") {
+		t.Fatal("the live transcript-less session is not tracked")
+	}
+
+	writeFile(t, pidFile, fmt.Sprintf(`{"pid":4242,"sessionId":"second","cwd":"/work/demo","startedAt":%d,"status":"idle"}`, now.UnixMilli()), now.Add(time.Second))
+	reg.Poll(context.Background())
+	got := map[string]Session{}
+	for _, u := range updates[1:] {
+		got[u.Session.ID] = u.Session
+	}
+	if len(updates) != 3 || got["first"].Status != protocol.ChatStatusDone || !got["second"].Live() {
+		t.Fatalf("after /clear: %+v", updates[1:])
+	}
+	if tracking("claude//first") {
+		t.Fatal("the ended transcript-less session is still tracked")
+	}
+
+	reg.Poll(context.Background())
+	if len(updates) != 3 {
+		t.Fatalf("unchanged poll reported: %+v", updates[3:])
 	}
 }

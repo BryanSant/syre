@@ -43,7 +43,7 @@ func (h *Hub) disconnectWorkerWith(workerID string, code int, reason string) {
 	h.assignKeepersSoon()
 	if ok && wc != nil {
 		// Send the WebSocket close frame BEFORE canceling connCtx so coder/websocket doesn't hard-abort TCP with EOF.
-		_ = wc.conn.Close(websocket.StatusCode(code), reason)
+		_ = wc.conn.Close(websocket.StatusCode(code), reason) // dropping the link: a failed close handshake changes nothing
 		wc.cancel()
 	}
 }
@@ -69,23 +69,23 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	helloCancel()
 	helloAt := time.Now()
 	if err != nil || msgType != websocket.MessageText {
-		_ = conn.Close(websocket.StatusProtocolError, "expected worker.hello")
+		_ = conn.Close(websocket.StatusProtocolError, "expected worker.hello") // dropping the link: a failed close handshake changes nothing
 		return
 	}
 	env, err := protocol.DecodeEnvelope(raw)
 	if err != nil || env.Type != protocol.MsgWorkerHello {
-		_ = conn.Close(websocket.StatusProtocolError, "expected worker.hello")
+		_ = conn.Close(websocket.StatusProtocolError, "expected worker.hello") // dropping the link: a failed close handshake changes nothing
 		return
 	}
 	hello, err := protocol.DecodePayload[protocol.WorkerHelloPayload](env)
 	if err != nil || hello.Worker.ID == "" {
-		_ = conn.Close(websocket.StatusProtocolError, "invalid worker.hello")
+		_ = conn.Close(websocket.StatusProtocolError, "invalid worker.hello") // dropping the link: a failed close handshake changes nothing
 		return
 	}
 	// Admission derives a machine's capacity from these facts (initialSlowStartCeiling).
 	if f := hello.Worker.Facts; f == nil || (f.CPUCores <= 0 && f.RAMTotalMB <= 0) {
 		h.logger.Error("rejecting syred: worker.hello carries no machine facts", "worker_id", hello.Worker.ID, "name", hello.Worker.Name)
-		_ = conn.Close(websocket.StatusProtocolError, "worker.hello carries no machine facts")
+		_ = conn.Close(websocket.StatusProtocolError, "worker.hello carries no machine facts") // dropping the link: a failed close handshake changes nothing
 		return
 	}
 
@@ -94,7 +94,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	if b, ok := boundMachineFrom(ctx); ok && b.workerID != hello.Worker.ID {
 		h.logger.Warn("rejecting syred: hello names another machine",
 			"bound", b.workerID, "credential", b.credSID, "via", b.via, "claimed", hello.Worker.ID)
-		_ = conn.Close(websocket.StatusPolicyViolation, "connection belongs to another machine")
+		_ = conn.Close(websocket.StatusPolicyViolation, "connection belongs to another machine") // dropping the link: a failed close handshake changes nothing
 		return
 	}
 
@@ -105,7 +105,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		h.identityMu.Unlock()
 		h.logger.Warn("rejecting duplicate syred connection; the existing one is still alive",
 			"worker_id", hello.Worker.ID, "name", hello.Worker.Name)
-		_ = conn.Close(websocket.StatusTryAgainLater, "another syred with this identity is connected")
+		_ = conn.Close(websocket.StatusTryAgainLater, "another syred with this identity is connected") // dropping the link: a failed close handshake changes nothing
 		return
 	}
 
@@ -116,6 +116,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		cancel:      cancel,
 		activeTasks: make(map[string]bool),
 		loopback:    isLoopbackAddr(workerRemoteAddrFrom(ctx)) || workerTransportFrom(ctx) == TransportLocal,
+		hubBase:     workerHubBaseFrom(ctx),
 		name:        hello.Worker.Name,
 		hostGroup:   hello.Worker.HostGroup,
 		hostname:    hello.Worker.Hostname,
@@ -194,7 +195,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		old := prevConn
 		if !h.goBackground(func(context.Context) {
 			if old.conn != nil {
-				_ = old.conn.Close(websocket.StatusNormalClosure, "superseded by newer syred connection")
+				_ = old.conn.Close(websocket.StatusNormalClosure, "superseded by newer syred connection") // dropping the link: a failed close handshake changes nothing
 			}
 			old.cancel()
 		}) {
@@ -231,12 +232,15 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		hasSubs := len(h.ptySubs[at.TaskID]) > 0
 		h.mu.Unlock()
 
-		_ = h.store.UpdateTaskAssignment(ctx, at.TaskID, wModel.ID, at.EffectiveDir)
+		h.warnOnErr(h.store.UpdateTaskAssignment(ctx, at.TaskID, wModel.ID, at.EffectiveDir),
+			"readopted task: could not store its machine", "task_id", at.TaskID, "worker_id", wModel.ID)
 		st := at.Status
 		if st == "" {
 			st = protocol.TaskStatusRunning
 		}
-		_, _ = h.setTaskStatus(ctx, at.TaskID, st, "", "", nil, causeWorker)
+		if _, err := h.setTaskStatus(ctx, at.TaskID, st, "", "", nil, causeWorker); err != nil {
+			h.logger.Warn("readopted task: could not store its status", "task_id", at.TaskID, "status", st, "err", err)
+		}
 		if hasSubs {
 			h.sendWorkerJSON(wc, protocol.MsgPtySubscribe, protocol.PtySubscribePayload{TaskID: at.TaskID})
 		}
@@ -257,7 +261,9 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 				continue
 			}
 			if pt.Origin == protocol.TaskOriginExternal {
-				_, _ = h.setTaskStatus(ctx, pt.ID, protocol.TaskStatusCompleted, "session ended before reconnect", "", nil, causeWorker)
+				if _, err := h.setTaskStatus(ctx, pt.ID, protocol.TaskStatusCompleted, "session ended before reconnect", "", nil, causeWorker); err != nil {
+					h.logger.Warn("could not end an observed session the machine no longer has", "task_id", pt.ID, "err", err)
+				}
 				continue
 			}
 			// A chat-backed task is no PTY session: syred never lists it, and its chat's
@@ -495,8 +501,8 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		h.onWorkerFacts(ctx, wc, env)
 	case protocol.MsgExternalSession:
 		h.onExternalSession(ctx, wc, env)
-	case protocol.MsgExternalSessionJobs:
-		h.onExternalSessionJobs(ctx, wc, env)
+	case protocol.MsgExternalSessionNodes:
+		h.onExternalSessionNodes(ctx, wc, env)
 	case protocol.MsgTaskStatus:
 		h.onTaskStatus(ctx, wc, env)
 	case protocol.MsgTaskEvent:
@@ -601,7 +607,7 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 		if errors.Is(err, store.ErrNotFound) {
 			// Removed while this connection was still registering: tell syred to stop.
 			h.logger.Info("heartbeat from a removed worker; closing its connection", "worker_id", wc.id)
-			_ = wc.conn.Close(websocket.StatusCode(protocol.WSCloseWorkerRemoved), "worker removed from fleet")
+			_ = wc.conn.Close(websocket.StatusCode(protocol.WSCloseWorkerRemoved), "worker removed from fleet") // dropping the link: a failed close handshake changes nothing
 			wc.cancel()
 		}
 		return
@@ -665,7 +671,7 @@ func (h *Hub) storeCapabilityQuotas(ctx context.Context, workerID string, accoun
 		return
 	}
 	for _, q := range qs {
-		_ = h.store.UpsertSubscriptionQuota(ctx, q)
+		h.warnOnErr(h.store.UpsertSubscriptionQuota(ctx, q), "store subscription quota", "provider", q.Provider, "label", q.Label)
 	}
 	h.broadcastUsageSummary(ctx)
 }
@@ -684,7 +690,7 @@ func quotasFromAccounts(accounts []protocol.AgentAccount, workerID string, now t
 				continue
 			}
 			pct := min(max(u.UsedPercent, 0), 100)
-			if u.State == "exhausted" && pct < 100 {
+			if u.State == protocol.RateLimitExhausted && pct < 100 {
 				pct = 100
 			}
 			out = append(out, store.SubscriptionQuota{
@@ -746,7 +752,7 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 		return
 	}
 	if cur.WorkerID == "" {
-		_ = h.store.UpdateTaskAssignment(ctx, p.TaskID, wc.id, "")
+		h.warnOnErr(h.store.UpdateTaskAssignment(ctx, p.TaskID, wc.id, ""), "store task machine", "task_id", p.TaskID, "worker_id", wc.id)
 	}
 	if protocol.IsTerminalTaskStatus(p.Status) && h.updates.taskStoppedByUpdate(p.TaskID) {
 		// A Syre update stopped it (update.go): a task that restarts on its own goes back
@@ -761,7 +767,7 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 		p.Summary = "Stopped by a Syre update; restart it to run it again."
 	}
 	if p.EffectiveDir != "" {
-		_ = h.store.UpdateTaskAssignment(ctx, p.TaskID, wc.id, p.EffectiveDir)
+		h.warnOnErr(h.store.UpdateTaskAssignment(ctx, p.TaskID, wc.id, p.EffectiveDir), "store task directory", "task_id", p.TaskID, "worker_id", wc.id)
 	}
 	if len(p.Worktrees) > 0 {
 		wts := make([]store.TaskWorktree, len(p.Worktrees))
@@ -774,7 +780,7 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 				BaseSHA:      wt.BaseSHA,
 			}
 		}
-		_ = h.store.UpdateTaskWorktrees(ctx, p.TaskID, wts)
+		h.warnOnErr(h.store.UpdateTaskWorktrees(ctx, p.TaskID, wts), "store task worktrees", "task_id", p.TaskID)
 	}
 	gitJSON := ""
 	if p.GitSummary != nil {
@@ -786,7 +792,7 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 		d := *p.Digest
 		mergeTaskFollowupsIntoDigest(&d, cur.Followups)
 		if b, err := json.Marshal(&d, protocol.JSONOptions); err == nil {
-			_ = h.store.UpdateTaskDigest(ctx, p.TaskID, string(b))
+			h.warnOnErr(h.store.UpdateTaskDigest(ctx, p.TaskID, string(b)), "store task digest", "task_id", p.TaskID)
 		}
 		if protocol.IsTerminalTaskStatus(p.Status) {
 			h.recordAdHocAttempt(ctx, cur, wc.id, d, p.Status, p.ExitCode)
@@ -796,7 +802,7 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 		if err := json.Unmarshal([]byte(cur.DigestJSON), &d, protocol.JSONOptions); err == nil {
 			mergeTaskFollowupsIntoDigest(&d, cur.Followups)
 			if b, err := json.Marshal(&d, protocol.JSONOptions); err == nil {
-				_ = h.store.UpdateTaskDigest(ctx, p.TaskID, string(b))
+				h.warnOnErr(h.store.UpdateTaskDigest(ctx, p.TaskID, string(b)), "store task digest", "task_id", p.TaskID)
 			}
 		}
 	}
@@ -851,7 +857,7 @@ func (h *Hub) onTaskEvent(ctx context.Context, wc *workerConn, env protocol.Enve
 		win, _ := p.Meta["window_label"].(string)
 		pct, _ := p.Meta["used_percent"].(float64)
 		if prov != "" {
-			_ = h.store.UpsertSubscriptionQuota(ctx, store.SubscriptionQuota{
+			h.warnOnErr(h.store.UpsertSubscriptionQuota(ctx, store.SubscriptionQuota{
 				Provider:    prov,
 				Label:       label,
 				WindowLabel: win,
@@ -859,7 +865,7 @@ func (h *Hub) onTaskEvent(ctx context.Context, wc *workerConn, env protocol.Enve
 				Source:      "telemetry",
 				WorkerID:    wc.id,
 				UpdatedAt:   time.Now().UTC(),
-			})
+			}), "store subscription quota", "provider", prov, "label", label, "worker_id", wc.id)
 			h.broadcastUsageSummary(ctx)
 		}
 		return
@@ -871,13 +877,13 @@ func (h *Hub) onTaskEvent(ctx context.Context, wc *workerConn, env protocol.Enve
 		inTok := metaInt64(p.Meta["input_tokens"])
 		outTok := metaInt64(p.Meta["output_tokens"])
 		if prov != "" && (inTok > 0 || outTok > 0) {
-			_ = h.store.RecordUsage(ctx, store.UsageEvent{
+			h.warnOnErr(h.store.RecordUsage(ctx, store.UsageEvent{
 				Provider:     prov,
 				Model:        model,
 				AccountID:    h.usageAccount(ctx, p.TaskID, p.Meta),
 				InputTokens:  inTok,
 				OutputTokens: outTok,
-			})
+			}), "record token usage", "task_id", p.TaskID, "provider", prov)
 			h.broadcastUsageSummary(ctx)
 		}
 		return

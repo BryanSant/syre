@@ -133,7 +133,7 @@ func TestCapabilitiesUsageOverlay(t *testing.T) {
 	if until, ok := caps.Exhausted("claude"); !ok || !until.Equal(reset) {
 		t.Fatalf("Exhausted = %v %v", until, ok)
 	}
-	check := func(rep protocol.AgentCapabilitiesReport, state string) {
+	check := func(rep protocol.AgentCapabilitiesReport, state protocol.RateLimitState) {
 		t.Helper()
 		u := rep.Accounts[0].Usage
 		if len(u) != 1 || u[0].State != state {

@@ -46,7 +46,7 @@ func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 		BaseBranch:   "main",
 		TargetBranch: "syre/ib",
 		StackOn:      []string{"syre/ia"},
-	}}, false, nil)
+	}}, false, repoCloner{}, nil)
 	if err != nil {
 		t.Fatalf("provisionBindings single local blocker: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 		BaseBranch:   "main",
 		TargetBranch: "syre/ib2",
 		StackOn:      []string{"syre/irem"},
-	}}, false, nil)
+	}}, false, repoCloner{}, nil)
 	if err != nil {
 		t.Fatalf("provisionBindings single remote blocker: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestProvisionBindingsStackTwoBlockersMerged(t *testing.T) {
 		BaseBranch:   "main",
 		TargetBranch: "syre/ic",
 		StackOn:      []string{"syre/ia1", "syre/ia2"},
-	}}, false, nil)
+	}}, false, repoCloner{}, nil)
 	if err != nil {
 		t.Fatalf("provisionBindings two blockers: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestProvisionBindingsStackConflictReturnsFilesAndCleansUp(t *testing.T) {
 		BaseBranch:   "main",
 		TargetBranch: "syre/iconf",
 		StackOn:      []string{"syre/ix1", "syre/ix2"},
-	}}, false, nil)
+	}}, false, repoCloner{}, nil)
 	if err == nil {
 		t.Fatal("expected stack conflict error, got nil")
 	}

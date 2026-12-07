@@ -34,7 +34,7 @@ func ClaudeLimitHit(text string, at time.Time) (rl protocol.AgentRateLimit, ok b
 	if !strings.Contains(low, "limit") || !(strings.Contains(low, "hit your") || strings.Contains(low, "limit reached") || strings.Contains(low, "reached your")) {
 		return rl, false
 	}
-	rl = protocol.AgentRateLimit{State: "exhausted", UsedPercent: 100, Window: claudeHitWindow(low)}
+	rl = protocol.AgentRateLimit{State: protocol.RateLimitExhausted, UsedPercent: 100, Window: claudeHitWindow(low)}
 	if r := claudeParseResetEpoch(t); r != nil {
 		rl.ResetsAt = r
 		return rl, true

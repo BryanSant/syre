@@ -101,7 +101,10 @@ func (e *acpEngine) probe(ctx context.Context, acct Account) protocol.AgentAccou
 	defer pruneNewProbeDirs(acct)()
 
 	// Optional cheap CLI status check, in parallel with the ACP handshake.
-	type status struct{ state, email, detail string }
+	type status struct {
+		state         protocol.AuthState
+		email, detail string
+	}
 	var stCh chan status
 	if e.ad.statusCheck != nil {
 		stCh = make(chan status, 1)
@@ -143,11 +146,16 @@ func (e *acpEngine) probe(ctx context.Context, acct Account) protocol.AgentAccou
 		case protocol.ErrKindNotFound:
 			out.Auth = protocol.AgentAuthStatus{State: protocol.AuthUnknown, Detail: ce.Message}
 			out.ChatSupported = false
-		default:
+		case protocol.ErrKindUsageLimit, protocol.ErrKindRateLimit, protocol.ErrKindExit, protocol.ErrKindModel,
+			protocol.ErrKindTimeout, protocol.ErrKindProtocol, protocol.ErrKindOther, protocol.ErrKindOOM,
+			protocol.ErrKindDiskFull, protocol.ErrKindMissingTool, protocol.ErrKindVerify,
+			protocol.ErrKindAgentError, protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict,
+			protocol.ErrKindStalled, protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration,
+			protocol.FailureHostMemoryFull, "":
 			out.Auth = protocol.AgentAuthStatus{State: protocol.AuthUnknown, Detail: ce.Message}
 		}
 		if len(e.ad.FallbackModels) > 0 {
-			out.Models, out.ModelsSource = e.ad.FallbackModels, "fallback"
+			out.Models, out.ModelsSource = e.ad.FallbackModels, protocol.ModelsFallback
 		}
 	}
 	if stCh != nil {
@@ -165,7 +173,7 @@ func (e *acpEngine) probe(ctx context.Context, acct Account) protocol.AgentAccou
 		}
 	}
 	if out.Auth.State == protocol.AuthOK && out.Auth.Method == "" {
-		out.Auth.Method = "oauth"
+		out.Auth.Method = protocol.AuthOAuth
 	}
 	out.CheckedAt = time.Now()
 	return out
@@ -184,9 +192,9 @@ func firstNonEmpty(xs ...string) string {
 func (e *acpEngine) fillFromSession(out *protocol.AgentAccount, res *acpSessionResult) {
 	cat := buildCatalog(res)
 	if len(cat.Entries) > 0 {
-		out.Models, out.ModelsSource, out.DefaultModel = cat.Models(), "discovered", cat.CurrentModel
+		out.Models, out.ModelsSource, out.DefaultModel = cat.Models(), protocol.ModelsDiscovered, cat.CurrentModel
 	} else if len(e.ad.FallbackModels) > 0 {
-		out.Models, out.ModelsSource = e.ad.FallbackModels, "fallback"
+		out.Models, out.ModelsSource = e.ad.FallbackModels, protocol.ModelsFallback
 		for _, m := range e.ad.FallbackModels {
 			if m.IsDefault {
 				out.DefaultModel = m.ID

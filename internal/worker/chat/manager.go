@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/BryanSant/syre/internal/worker/guard"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -13,6 +12,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/worker/guard"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 
 	"github.com/BryanSant/syre/internal/agentprofile"
 	"github.com/BryanSant/syre/internal/auth/providers"
@@ -81,7 +83,7 @@ type ManagerOptions struct {
 	// OnActivity, when set, receives the chat's derived activity (thinking, working,
 	// speaking, ...) whenever it changes. It is called with the chat's lock held and must
 	// not block (syred hands it to a rate-limiting activity.Publisher).
-	OnActivity func(protocol.SessionActivity)
+	OnActivity func(protocol.SessionActivity, []ownership.Call)
 	// OnOpenChatsChange, when set, is called (outside chat locks) whenever a chat engine
 	// opens or closes so syred can push an immediate open_chats heartbeat to the hub.
 	OnOpenChatsChange func()
@@ -134,7 +136,7 @@ type chatState struct {
 
 	// lastStatus is the last EventStatus emitted, to drop repeats (engines and the
 	// manager both report starting/working); reset by turn_end and error.
-	lastStatus string
+	lastStatus protocol.ChatStatus
 
 	qmu     sync.Mutex
 	queue   []func()
@@ -1225,7 +1227,7 @@ func (m *Manager) closeSession(c *chatState, why string) {
 	c.turnActive = false
 	c.pending = map[string]bool{}
 	if wasTurn {
-		m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "cancelled"})
+		m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopCancelled})
 	}
 	if s != nil {
 		m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle, Text: why})
@@ -1349,7 +1351,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		if issueSID != "" && len(wts) > 0 {
 			gitByRepo = captureWorktreeGit(wts, baseSHAs)
 		}
-		if ev.Kind == protocol.EventTurnEnd && ev.StopReason != "cancelled" && ev.StopReason != "error" && issueSID != "" {
+		if ev.Kind == protocol.EventTurnEnd && ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && issueSID != "" {
 			if verifyDir == "" {
 				verifyDir, _ = ResolveCwd(fallbackCwd)
 			}
@@ -1362,7 +1364,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 				return
 			}
 			if out.result.Canceled {
-				ev.StopReason = "cancelled"
+				ev.StopReason = protocol.StopCancelled
 			} else {
 				gateRes = &out
 			}
@@ -1458,6 +1460,9 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		if ev.Digest == nil {
 			ev.Digest = m.buildTurnDigestLocked(c, ev, gitByRepo, nil)
 		}
+	case protocol.EventStatus, protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventUsage,
+		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage,
+		protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 	if ev.TurnID == "" && c.turnActive && ev.Kind != protocol.EventSessionReady {
 		ev.TurnID = c.turnID
@@ -1492,7 +1497,7 @@ func rateLimitOf(ev protocol.AgentChatEvent) (protocol.AgentRateLimit, bool) {
 		if w == "" {
 			w = "unknown"
 		}
-		return protocol.AgentRateLimit{Window: w, UsedPercent: 100, ResetsAt: ev.Error.ResetsAt, State: "exhausted"}, true
+		return protocol.AgentRateLimit{Window: w, UsedPercent: 100, ResetsAt: ev.Error.ResetsAt, State: protocol.RateLimitExhausted}, true
 	}
 	return protocol.AgentRateLimit{}, false
 }
@@ -1507,6 +1512,11 @@ func (m *Manager) emitLocked(c *chatState, ev protocol.AgentChatEvent) {
 		c.lastStatus = ev.Status
 	case protocol.EventTurnEnd, protocol.EventError:
 		c.lastStatus = ""
+	case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+		protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 	c.recordSubagentEvent(ev, m.opts.Now())
 	if subagentChatter(ev) {
@@ -1514,7 +1524,7 @@ func (m *Manager) emitLocked(c *chatState, ev protocol.AgentChatEvent) {
 		// transcript shows the parent's Task call and the sub-agent's tool calls.
 		if m.opts.OnActivity != nil && c.act != nil {
 			if now := m.opts.Now(); c.act.Observe(ev, now) {
-				m.opts.OnActivity(c.act.Activity(now))
+				m.opts.OnActivity(c.act.Activity(now), c.act.Calls())
 			}
 		}
 		return
@@ -1532,7 +1542,7 @@ func (m *Manager) emitLocked(c *chatState, ev protocol.AgentChatEvent) {
 	m.opts.Sink(ev)
 	if m.opts.OnActivity != nil && c.act != nil {
 		if now := m.opts.Now(); c.act.Observe(ev, now) {
-			m.opts.OnActivity(c.act.Activity(now))
+			m.opts.OnActivity(c.act.Activity(now), c.act.Calls())
 		}
 	}
 }
@@ -1549,6 +1559,11 @@ func subagentChatter(ev protocol.AgentChatEvent) bool {
 	switch ev.Kind {
 	case protocol.EventMessageDelta, protocol.EventMessage, protocol.EventThoughtDelta:
 		return true
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventToolCall, protocol.EventPlan,
+		protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
+		protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob, protocol.EventError,
+		protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+		protocol.EventSyreNote:
 	}
 	return false
 }
@@ -1603,7 +1618,7 @@ func (m *Manager) emitDetached(chatID, turnID string, ev protocol.AgentChatEvent
 	m.emitDetachedTurn(c, turnID, ev)
 }
 
-func errEvent(kind, msg string, retryable bool) protocol.AgentChatEvent {
+func errEvent(kind protocol.ErrorKind, msg string, retryable bool) protocol.AgentChatEvent {
 	return protocol.AgentChatEvent{
 		Kind:  protocol.EventError,
 		Error: &protocol.AgentChatError{Kind: kind, Message: msg, Retryable: retryable},
@@ -1653,7 +1668,7 @@ func (m *Manager) Sweep() {
 			turn := c.turnID
 			c.turnActive = false
 			c.pending = map[string]bool{}
-			m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "cancelled"})
+			m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopCancelled})
 		}
 		idle := c.sess != nil && !c.turnActive && now.Sub(c.lastActivity) >= m.opts.IdleTimeout
 		c.mu.Unlock()

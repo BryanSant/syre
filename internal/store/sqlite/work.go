@@ -350,7 +350,7 @@ func (s *SQLiteStore) DeleteProject(ctx context.Context, id string) error {
 
 // --- Repos (fleet-wide registry keyed by remote_url, linked M:N via project_repos) ---
 
-const repoColumns = `r.id, r.sid, r.name, r.remote_url, r.default_branch, r.pipeline, r.delivery_mode, r.merge_style, r.created_at`
+const repoColumns = `r.id, r.sid, r.name, r.identity, r.remote_url, r.default_branch, r.pipeline, r.delivery_mode, r.merge_style, r.created_at`
 
 func scanRepo(scanner interface{ Scan(...any) error }) (store.Repo, error) {
 	var (
@@ -358,7 +358,7 @@ func scanRepo(scanner interface{ Scan(...any) error }) (store.Repo, error) {
 		createdAt string
 	)
 	if err := scanner.Scan(
-		&r.ID, &r.SID, &r.Name, &r.RemoteURL,
+		&r.ID, &r.SID, &r.Name, &r.Identity, &r.RemoteURL,
 		&r.DefaultBranch, &r.Pipeline, &r.DeliveryMode, &r.MergeStyle, &createdAt,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -443,10 +443,31 @@ func repoTargetProjectIDs(r store.Repo) []string {
 	return out
 }
 
-func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
+// checkRepoIdentity checks r's identity against its remote URL: a remote repo has one, a
+// hosted repo none.
+func checkRepoIdentity(r *store.Repo) error {
 	r.RemoteURL = strings.TrimSpace(r.RemoteURL)
-	if r.RemoteURL == "" {
-		return fmt.Errorf("%w: remote_url is required", store.ErrInvalidWork)
+	if r.Identity == "" {
+		r.Identity = store.RepoIdentityRemote
+	}
+	switch r.Identity {
+	case store.RepoIdentityRemote:
+		if r.RemoteURL == "" {
+			return fmt.Errorf("%w: remote_url is required", store.ErrInvalidWork)
+		}
+	case store.RepoIdentityHosted:
+		if r.RemoteURL != "" {
+			return fmt.Errorf("%w: a repo the hub hosts has no remote_url", store.ErrInvalidWork)
+		}
+	default:
+		return fmt.Errorf("%w: unknown repo identity %q", store.ErrInvalidWork, r.Identity)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
+	if err := checkRepoIdentity(&r); err != nil {
+		return err
 	}
 	r.Name = strings.TrimSpace(r.Name)
 	if r.Name == "" {
@@ -459,7 +480,12 @@ func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
 
 	// If a repo with the same normalized remote_url already exists, link it to the
 	// requested project(s) instead of creating a duplicate row.
-	if existing, err := s.GetRepoByRemoteURL(ctx, r.RemoteURL); err == nil {
+	// A hosted repo is new by definition: its identity is the row.
+	existing, err := store.Repo{}, store.ErrNotFound
+	if !r.Hosted() {
+		existing, err = s.GetRepoByRemoteURL(ctx, r.RemoteURL)
+	}
+	if err == nil {
 		now := formatTime(r.CreatedAt)
 		added := 0
 		for _, pid := range projectIDs {
@@ -493,9 +519,9 @@ func (s *SQLiteStore) CreateRepo(ctx context.Context, r store.Repo) error {
 
 	now := formatTime(r.CreatedAt)
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO repos (id, sid, name, remote_url, default_branch, pipeline, delivery_mode, merge_style, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, r.ID, r.SID, r.Name, r.RemoteURL, r.DefaultBranch, r.Pipeline, r.DeliveryMode, r.MergeStyle, now); err != nil {
+		INSERT INTO repos (id, sid, name, identity, remote_url, default_branch, pipeline, delivery_mode, merge_style, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, r.ID, r.SID, r.Name, r.Identity, r.RemoteURL, r.DefaultBranch, r.Pipeline, r.DeliveryMode, r.MergeStyle, now); err != nil {
 		if isUniqueConstraint(err) {
 			return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, r.RemoteURL)
 		}
@@ -561,21 +587,28 @@ func (s *SQLiteStore) GetRepoByRemoteURL(ctx context.Context, remoteURL string) 
 	return *matched, nil
 }
 
+// UpdateRepo updates a repo's fields; its identity never changes.
 func (s *SQLiteStore) UpdateRepo(ctx context.Context, r store.Repo) error {
-	r.RemoteURL = strings.TrimSpace(r.RemoteURL)
-	if r.RemoteURL == "" {
-		return fmt.Errorf("%w: remote_url is required", store.ErrInvalidWork)
+	cur, err := s.GetRepo(ctx, r.ID)
+	if err != nil {
+		return err
+	}
+	r.Identity = cur.Identity
+	if err := checkRepoIdentity(&r); err != nil {
+		return err
 	}
 	r.Name = strings.TrimSpace(r.Name)
 	if r.Name == "" {
 		return fmt.Errorf("%w: repo name is required", store.ErrInvalidWork)
 	}
-	if other, err := s.GetRepoByRemoteURL(ctx, r.RemoteURL); err == nil && other.ID != r.ID {
-		return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, r.RemoteURL)
-	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return err
+	if !r.Hosted() {
+		if other, err := s.GetRepoByRemoteURL(ctx, r.RemoteURL); err == nil && other.ID != r.ID {
+			return fmt.Errorf("%w: repo %q already registered", store.ErrDuplicate, r.RemoteURL)
+		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
 	}
-	err := s.execOne(ctx, `
+	err = s.execOne(ctx, `
 		UPDATE repos
 		SET name = ?, remote_url = ?, default_branch = ?, pipeline = ?, delivery_mode = ?, merge_style = ?
 		WHERE id = ?

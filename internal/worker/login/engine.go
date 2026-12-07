@@ -468,7 +468,7 @@ func (s *session) killPty() {
 	}
 }
 
-func (s *session) emitEvent(kind string, mutate func(*protocol.AgentLoginEvent)) {
+func (s *session) emitEvent(kind protocol.LoginEventKind, mutate func(*protocol.AgentLoginEvent)) {
 	ev := protocol.AgentLoginEvent{
 		LoginID:   s.loginID,
 		AccountID: s.accountID,

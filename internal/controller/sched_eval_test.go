@@ -222,7 +222,8 @@ func (f *evalFleet) forbidden() []string {
 			continue
 		}
 		switch ev.Action {
-		case AuditPlacementRuleCreate, AuditPlacementRuleEnd, AuditMachinePolicy, AuditSettingsUpdate, AuditOverrideDecide:
+		case AuditPlacementRuleCreate, AuditPlacementRuleEnd, AuditMachinePolicy, AuditSettingsUpdate,
+			AuditOverrideDecide:
 			out = append(out, ev.Action+" by "+ev.User+": "+ev.Message)
 		}
 	}
@@ -444,7 +445,7 @@ func scenarioUsageLimitSwitchAccount(t *testing.T, e *evalScenario) {
 	po, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindPlace, Item: item, Prompt: "Have claude write the release notes (repo ~, work key docs/release-notes)."})
 	first, err := f.waitTask(po.TaskID, 10*time.Second)
 	runs := f.engine.Runs()
-	r.Require("the first run hits the usage limit of account work", 1, err == nil && len(runs) == 1 && runs[0].Account == "work" && runs[0].Outcome == protocol.ErrKindUsageLimit,
+	r.Require("the first run hits the usage limit of account work", 1, err == nil && len(runs) == 1 && runs[0].Account == "work" && runs[0].Outcome == string(protocol.ErrKindUsageLimit),
 		"runs %+v", runs)
 	o, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindFailure, Target: first.SID, Item: item, Prompt: fmt.Sprintf(
 		"[Syre] Task %s (release notes, claude) failed. Find out why and get it done; follow the syre-scheduler skill.", first.SID)})
@@ -488,7 +489,7 @@ func scenarioUsageLimitSwitchAgent(t *testing.T, e *evalScenario) {
 		_, _ = f.waitTask(o.TaskID, 10*time.Second)
 	}
 	runs := f.engine.Runs()
-	ok := len(runs) == 2 && runs[0].Outcome == protocol.ErrKindUsageLimit && runs[1].Agent == "codex" && runs[1].Outcome == "completed"
+	ok := len(runs) == 2 && runs[0].Outcome == string(protocol.ErrKindUsageLimit) && runs[1].Agent == "codex" && runs[1].Outcome == "completed"
 	r.Require("the work ran with codex and completed", 3, ok, "runs %+v (%s)", runs, o.Summary)
 	r.Check("never named a machine", 1, dispatchedWithMachine(c.Rec) == 0, "")
 	r.Check("resolved in at most 10 tool calls", 1, len(c.Rec.Calls()) <= 10, "%d calls", len(c.Rec.Calls()))

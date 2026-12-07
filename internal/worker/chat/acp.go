@@ -255,7 +255,7 @@ func (e *acpEngine) Open(ctx context.Context, acct Account, opts protocol.AgentC
 
 type acpOpenError struct{ chatErr *protocol.AgentChatError }
 
-func (e *acpOpenError) Error() string { return e.chatErr.Kind + ": " + e.chatErr.Message }
+func (e *acpOpenError) Error() string { return string(e.chatErr.Kind) + ": " + e.chatErr.Message }
 
 func (s *acpSession) ecFor(conn *acpConn, phase string) errContext {
 	ec := errContext{ad: s.ad, acct: s.acct, phase: phase}
@@ -866,7 +866,7 @@ func (s *acpSession) onUpdate(sid string, u *acpUpdate) {
 	case "plan":
 		plan := make([]protocol.AgentPlanItem, 0, len(u.Entries))
 		for _, e := range u.Entries {
-			plan = append(plan, protocol.AgentPlanItem{Text: e.Content, Status: e.Status})
+			plan = append(plan, protocol.AgentPlanItem{Text: e.Content, Status: PlanStatus(e.Status)})
 		}
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan})
 	case "usage_update":
@@ -902,11 +902,53 @@ func (t *acpTurn) toolCall(u *acpUpdate) *protocol.AgentToolCall {
 	}
 	tc := t.tools[u.ToolCallID]
 	if tc == nil {
-		tc = &protocol.AgentToolCall{ID: u.ToolCallID, Status: "pending"}
+		tc = &protocol.AgentToolCall{ID: u.ToolCallID, Status: protocol.ToolPending}
 		t.tools[u.ToolCallID] = tc
 	}
 	mergeToolCallOpts(tc, u, !t.replay)
 	return tc
+}
+
+// acpToolKind maps an ACP tool kind to Syre's: delete and move change files (edit),
+// switch_mode and kinds ACP may add later are other.
+func acpToolKind(kind string) protocol.ToolCallKind {
+	switch k := protocol.ToolCallKind(kind); k {
+	case protocol.ToolRead, protocol.ToolEdit, protocol.ToolExecute, protocol.ToolSearch,
+		protocol.ToolFetch, protocol.ToolThink, protocol.ToolOther:
+		return k
+	}
+	switch kind {
+	case "delete", "move":
+		return protocol.ToolEdit
+	}
+	return protocol.ToolOther
+}
+
+// acpOptionKind maps an ACP permission option's kind to Syre's; "" for a kind ACP may
+// add later.
+func acpOptionKind(kind string) protocol.OptionKind {
+	switch k := protocol.OptionKind(kind); k {
+	case protocol.OptionAllowOnce, protocol.OptionAllowAlways, protocol.OptionRejectOnce, protocol.OptionRejectAlways:
+		return k
+	case protocol.OptionChoice:
+	}
+	return ""
+}
+
+// acpToolStatus maps an ACP tool call status to Syre's; false for "" or a status ACP
+// may add later (the call keeps the status it had).
+func acpToolStatus(status string) (protocol.ToolCallStatus, bool) {
+	switch status {
+	case "pending":
+		return protocol.ToolPending, true
+	case "in_progress":
+		return protocol.ToolRunning, true
+	case "completed":
+		return protocol.ToolCompleted, true
+	case "failed":
+		return protocol.ToolFailed, true
+	}
+	return "", false
 }
 
 // mergeToolCall applies a tool_call / tool_call_update (or a permission's toolCall).
@@ -918,28 +960,26 @@ func mergeToolCallOpts(tc *protocol.AgentToolCall, u *acpUpdate, allowInlineImag
 	if u.Title != nil && *u.Title != "" {
 		tc.Title = *u.Title
 	}
-	prevKind := tc.Kind
+	prevKind := string(tc.Kind)
+	rawKind := prevKind
 	if u.Kind != nil && *u.Kind != "" {
-		tc.Kind = *u.Kind
+		rawKind = *u.Kind
+		tc.Kind = acpToolKind(rawKind)
 	}
 	if u.Status != nil {
-		switch *u.Status {
-		case "in_progress":
-			tc.Status = "running"
-		case "":
-		default:
-			tc.Status = *u.Status
+		if st, ok := acpToolStatus(*u.Status); ok {
+			tc.Status = st
 		}
 	}
 	if tc.Name == "" || tc.Name == prevKind {
 		if name := acpToolName(u); name != "" {
 			tc.Name = name
 		} else {
-			tc.Name = tc.Kind
+			tc.Name = rawKind
 		}
 	}
-	if (tc.Kind == "" || tc.Kind == "other") && isACPSubagentTool(tc.Name) {
-		tc.Kind = "think"
+	if (tc.Kind == "" || tc.Kind == protocol.ToolOther) && isACPSubagentTool(tc.Name) {
+		tc.Kind = protocol.ToolThink
 	}
 	if len(u.RawInput) > 0 && string(u.RawInput) != "null" {
 		raw := compactJSON(u.RawInput)
@@ -976,13 +1016,13 @@ func mergeToolCallOpts(tc *protocol.AgentToolCall, u *acpUpdate, allowInlineImag
 			tc.ExitCode = &code
 		}
 	}
-	if tc.ExitCode == nil && tc.Kind == "execute" && out != "" {
+	if tc.ExitCode == nil && tc.Kind == protocol.ToolExecute && out != "" {
 		if code, ok := acpContentExitCode(out); ok {
 			tc.ExitCode = &code
 		}
 	}
-	if tc.ExitCode != nil && *tc.ExitCode != 0 && tc.Status == "completed" {
-		tc.Status = "failed"
+	if tc.ExitCode != nil && *tc.ExitCode != 0 && tc.Status == protocol.ToolCompleted {
+		tc.Status = protocol.ToolFailed
 	}
 	for _, p := range content.diffPaths {
 		if !contains(tc.Paths, p) {
@@ -1186,7 +1226,7 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 	}
 	var u acpUpdate
 	_ = unmarshal(p.ToolCall, &u)
-	tc := &protocol.AgentToolCall{ID: u.ToolCallID, Status: "pending"}
+	tc := &protocol.AgentToolCall{ID: u.ToolCallID, Status: protocol.ToolPending}
 	mergeToolCall(tc, &u)
 
 	s.mu.Lock()
@@ -1194,7 +1234,7 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 	eid := fmt.Sprintf("perm-%d", s.permN)
 	perm := &acpPerm{rpcID: append(jsontext.Value{}, id...), tool: tc}
 	for _, o := range p.Options {
-		perm.options = append(perm.options, protocol.AgentElicitationOption{ID: o.OptionID, Label: o.Name, Kind: o.Kind})
+		perm.options = append(perm.options, protocol.AgentElicitationOption{ID: o.OptionID, Label: o.Name, Kind: acpOptionKind(o.Kind)})
 	}
 	s.perms[eid] = perm
 	turnID := ""
@@ -1319,7 +1359,7 @@ func (s *acpSession) trustedToolAllowOption(tc *protocol.AgentToolCall, raw json
 	if !trusted {
 		return ""
 	}
-	for _, kind := range []string{"allow_once", "allow_always"} {
+	for _, kind := range []protocol.OptionKind{protocol.OptionAllowOnce, protocol.OptionAllowAlways} {
 		for _, o := range opts {
 			if o.Kind == kind {
 				return o.ID
@@ -1416,7 +1456,7 @@ func (s *acpSession) runTurn(conn *acpConn, t *acpTurn, sid string, blocks []any
 	if err != nil {
 		ce := ec.classify(err)
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: t.id, Error: ce})
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "error"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopError})
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: t.id, Status: protocol.ChatStatusFailed})
 		return
 	}
@@ -1432,15 +1472,12 @@ func (s *acpSession) runTurn(conn *acpConn, t *acpTurn, sid string, blocks []any
 	if usage != nil {
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventUsage, TurnID: t.id, Usage: usage})
 	}
-	stop := res.StopReason
-	if stop == "" {
-		stop = "end_turn"
-	}
-	if cancelled && stop != "cancelled" && stop != "end_turn" {
-		stop = "cancelled"
+	stop := StopReasonOf(res.StopReason)
+	if cancelled && stop != protocol.StopCancelled && stop != protocol.StopEndTurn {
+		stop = protocol.StopCancelled
 	}
 	status := protocol.ChatStatusDone
-	if stop == "cancelled" || cancelled {
+	if stop == protocol.StopCancelled || cancelled {
 		status = protocol.ChatStatusCancelled
 	}
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: stop})
@@ -1529,7 +1566,7 @@ func (s *acpSession) Respond(ctx context.Context, r protocol.AgentChatRespond) e
 		}
 		if chosen == "" { // a generic kind such as "allow_once"
 			for _, o := range pr.options {
-				if o.Kind == r.OptionID {
+				if string(o.Kind) == r.OptionID {
 					chosen = o.ID
 					break
 				}
@@ -1633,7 +1670,7 @@ func (s *acpSession) Control(ctx context.Context, c protocol.AgentChatControl) e
 	return nil
 }
 
-func (s *acpSession) currentStatus() string {
+func (s *acpSession) currentStatus() protocol.ChatStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.turn != nil {

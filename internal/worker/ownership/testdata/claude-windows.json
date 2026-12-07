@@ -1,0 +1,27 @@
+{
+  "_source": "The process tree under a claude.exe on Windows (Claude Code 2.1.332, CLAUDE_CONFIG_DIR ~/.claude2), 2026-12-06: two stdio MCP servers it started at launch and the tool call of a background sub-agent. Paths shortened.",
+  "root": 24528,
+  "procs": [
+    {"pid": 21224, "ppid": 27612, "start": "2026-12-04T11:30:17.10-07:00", "name": "cmd.exe", "argv": ["C:\\WINDOWS\\system32\\cmd.exe", "/c", "C:\\Users\\u\\.local\\bin\\claude2.cmd"]},
+    {"pid": 24528, "ppid": 21224, "start": "2026-12-04T11:30:17.20-07:00", "name": "claude.exe", "argv": ["C:\\Users\\u\\.local\\bin\\claude.exe"]},
+    {"pid": 26980, "ppid": 24528, "start": "2026-12-04T11:30:21.276-07:00", "name": "cmd.exe", "argv": ["C:\\WINDOWS\\system32\\cmd.exe", "/d", "/s", "/c", "npx ^\"chrome-devtools-mcp@1.11.0^\""]},
+    {"pid": 24260, "ppid": 26980, "start": "2026-12-04T11:30:21.285-07:00", "name": "conhost.exe", "argv": ["conhost.exe", "0x4"]},
+    {"pid": 18028, "ppid": 26980, "start": "2026-12-04T11:30:21.394-07:00", "name": "node.exe", "argv": ["C:\\Program Files\\nodejs\\node.exe", "C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npx-cli.js", "chrome-devtools-mcp@1.11.0"]},
+    {"pid": 10904, "ppid": 18028, "start": "2026-12-04T11:30:22.200-07:00", "name": "cmd.exe", "argv": ["C:\\WINDOWS\\system32\\cmd.exe", "/d", "/s", "/c", "chrome-devtools-mcp"]},
+    {"pid": 14520, "ppid": 10904, "start": "2026-12-04T11:30:22.216-07:00", "name": "node.exe", "argv": ["node", "C:\\Users\\u\\AppData\\Local\\npm-cache\\_npx\\053a\\node_modules\\chrome-devtools-mcp\\build\\src\\bin\\chrome-devtools-mcp.js"]},
+    {"pid": 1088, "ppid": 24528, "start": "2026-12-05T23:08:32.891-07:00", "name": "cmd.exe", "argv": ["C:\\WINDOWS\\system32\\cmd.exe", "/d", "/s", "/c", "npx ^\"@playwright/mcp@latest^\""]},
+    {"pid": 8372, "ppid": 1088, "start": "2026-12-05T23:08:32.901-07:00", "name": "conhost.exe", "argv": ["conhost.exe", "0x4"]},
+    {"pid": 32680, "ppid": 1088, "start": "2026-12-05T23:08:33.010-07:00", "name": "node.exe", "argv": ["C:\\Program Files\\nodejs\\node.exe", "C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npx-cli.js", "@playwright/mcp@latest"]},
+    {"pid": 28604, "ppid": 32680, "start": "2026-12-05T23:08:33.692-07:00", "name": "cmd.exe", "argv": ["C:\\WINDOWS\\system32\\cmd.exe", "/d", "/s", "/c", "playwright-mcp"]},
+    {"pid": 29932, "ppid": 28604, "start": "2026-12-05T23:08:33.708-07:00", "name": "node.exe", "argv": ["node", "C:\\Users\\u\\AppData\\Local\\npm-cache\\_npx\\9833\\node_modules\\@playwright\\mcp\\cli.js"]},
+    {"pid": 26184, "ppid": 24528, "start": "2026-12-06T16:27:47.315-07:00", "name": "cmd.exe", "argv": ["C:\\WINDOWS\\System32\\cmd.exe", "/d", "/s", "/c", "\"\"C:\\WINDOWS\\System32\\chcp.com\" 65001 >nul & \"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"$__claudeCodeScript = $env:CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT; $env:CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT = $null; Invoke-Expression -Command $__claudeCodeScript\" > \"C:\\var\\tmp\\claude\\tasks\\brj5p871v.output\" 2>&1\""]},
+    {"pid": 21824, "ppid": 26184, "start": "2026-12-06T16:27:47.335-07:00", "name": "conhost.exe", "argv": ["conhost.exe", "0x4"]},
+    {"pid": 31936, "ppid": 26184, "start": "2026-12-06T16:27:47.374-07:00", "name": "pwsh.exe", "argv": ["pwsh.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "$__claudeCodeScript = $env:CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT; $env:CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT = $null; Invoke-Expression -Command $__claudeCodeScript"]},
+    {"pid": 10832, "ppid": 31936, "start": "2026-12-06T16:27:47.614-07:00", "name": "go.exe", "argv": ["go.exe", "test", "./internal/worker/shells/", "-run", "TestZZLiveTree", "-v", "-count=1"]}
+  ],
+  "subagents": [
+    {"id": "toolu_01Hus19yCLqJZa5ERH2UyPSc", "agent_task_id": "a4573f8dcd131ad21", "title": "Ownership tree for sessions", "agent_type": "general-purpose", "background": true, "started_at": "2026-12-06T23:21:56.083Z",
+     "call": {"id": "toolu_01PowerShellInFlight", "command": "go test ./internal/worker/shells/ -run TestZZLiveTree -v -count=1", "at": "2026-12-06T23:27:47.050Z"}},
+    {"id": "toolu_014ddps6Yh8quEJ9LjRwSAC1", "agent_task_id": "a28d351b539f3e006", "parent_agent_task_id": "acf29e135326cfc4f", "title": "Build the web Ship view", "agent_type": "general-purpose", "background": true, "started_at": "2026-12-06T21:40:00Z"}
+  ]
+}

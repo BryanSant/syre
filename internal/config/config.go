@@ -1,10 +1,12 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -51,6 +53,7 @@ type ControllerConfig struct {
 	// overridable via --sessions-dir or $SYRE_SESSIONS_DIR.
 	SessionsDir  string             `toml:"sessions_dir,omitempty"`
 	Blobs        BlobsConfig        `toml:"blobs"`
+	Git          GitConfig          `toml:"git"`
 	Incidents    IncidentsConfig    `toml:"incidents"`
 	Orchestrator OrchestratorConfig `toml:"orchestrator"`
 	Forges       ForgesConfig       `toml:"forges"`
@@ -79,6 +82,38 @@ func (b BlobsConfig) MaxBytes() int64 {
 		mb = DefaultBlobMaxSizeMB
 	}
 	return int64(mb) << 20
+}
+
+// GitConfig configures the hub's git host (docs/design/githost.md): the bare repositories
+// of the repos it hosts, served over smart HTTP on the hub's listener.
+type GitConfig struct {
+	// Dir holds the hosted repos (<dir>/<project sid>/<repo sid>.git). Empty defaults to
+	// <home>/git, next to the database; overridable via $SYRE_GIT_DIR. In hub.toml a
+	// relative path is relative to the file.
+	Dir string `toml:"dir,omitempty"`
+	// MaxRequestMB bounds one git request's body (a push), in MiB (0: DefaultGitMaxRequestMB).
+	MaxRequestMB int `toml:"max_request_mb,omitempty"`
+	// TimeoutMinutes bounds one git request (0: DefaultGitTimeoutMinutes).
+	TimeoutMinutes int `toml:"timeout_minutes,omitempty"`
+	// SSHListen is where the hub serves its hosted repos over SSH (e.g. ":2222"). Empty,
+	// the default, serves no SSH.
+	SSHListen string `toml:"ssh_listen,omitempty"`
+}
+
+// Defaults of [git].
+const (
+	DefaultGitMaxRequestMB   = 2048
+	DefaultGitTimeoutMinutes = 30
+)
+
+// MaxRequestBytes is the largest git request body the hub accepts, in bytes.
+func (g GitConfig) MaxRequestBytes() int64 {
+	return int64(cmp.Or(max(g.MaxRequestMB, 0), DefaultGitMaxRequestMB)) << 20
+}
+
+// Timeout bounds one git request.
+func (g GitConfig) Timeout() time.Duration {
+	return time.Duration(cmp.Or(max(g.TimeoutMinutes, 0), DefaultGitTimeoutMinutes)) * time.Minute
 }
 
 // IncidentsConfig tunes how the hub turns failing checks of deployed services into
@@ -187,6 +222,12 @@ type WorkerConfig struct {
 	// the config file: syred keeps it in its state directory (worker.LoadCredential),
 	// next to its identity, and `syred join` or the hub puts it there.
 	Credential string `toml:"-"`
+
+	// GitCredentialHelper is the credential helper syred configures in its clones of the
+	// hub's hosted repos (git config credential.helper): `syred git-credential` for this
+	// identity, which hands git the machine credential. Set by `syred run`; empty (an
+	// in-process test daemon), the clones get none.
+	GitCredentialHelper string `toml:"-"`
 
 	// StateDir overrides syred's state directory ($SYRE_STATE_DIR / ~/.syre)
 	// for this daemon (spool, scrollback, link status, credential, worker id). Tests set
@@ -334,6 +375,9 @@ func applyControllerEnv(cfg *ControllerConfig) {
 	}
 	if v := strings.TrimSpace(os.Getenv("SYRE_BLOBS_DIR")); v != "" {
 		cfg.Blobs.Dir = v
+	}
+	if v := strings.TrimSpace(os.Getenv("SYRE_GIT_DIR")); v != "" {
+		cfg.Git.Dir = v
 	}
 	if v := strings.TrimSpace(os.Getenv("SYRE_EDITOR_COMMAND")); v != "" {
 		cfg.Editor.Command = v

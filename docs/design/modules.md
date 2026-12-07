@@ -1,7 +1,7 @@
 # Factory modules: domains behind contracts (design)
 
-Status: built (F2.5). The pipeline, blob, deploy and incident domains follow it; every
-later factory phase (git host, registry, runbooks, alerts) starts from it.
+Status: built (F2.5). The pipeline, blob, deploy, incident, git host and registry domains
+follow it; every later factory phase (runbooks, alerts) starts from it.
 Linked from [factory.md](factory.md).
 
 The open-source product ships as two binaries, `syre` (the hub) and `syred` (the machine
@@ -27,11 +27,11 @@ A domain `D` (by example, `pipeline`) owns:
 
 | Package | What | Example |
 |---|---|---|
-| `internal/D` | Types, the `Service`, the `Store` interface it needs, the events it emits, the interfaces it needs from others, its event subscribers | `internal/pipeline` (`service.go`, `store.go`, `dispatch.go`, `subscribers.go`, `retention.go`, `view.go`), `internal/deploy`, `internal/incident` (`service.go`, `respond.go`) |
-| `internal/D/Dsql` | The SQLite `Store`, its schema file | `internal/pipeline/pipelinesql` (`schema.sql`), `internal/deploy/deploysql`, `internal/incident/incidentsql` |
-| `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp`, `internal/deploy/deployhttp`, `internal/incident/incidenthttp` |
-| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads), `internal/worker/deploy` (the applier), `internal/worker/check` (the checks of deployed services) |
-| `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go`, `deploy.go`, `check.go` |
+| `internal/D` | Types, the `Service`, the `Store` interface it needs, the events it emits, the interfaces it needs from others, its event subscribers | `internal/pipeline` (`service.go`, `store.go`, `dispatch.go`, `subscribers.go`, `retention.go`, `view.go`), `internal/deploy`, `internal/incident` (`service.go`, `respond.go`), `internal/githost`, `internal/registry` (`service.go`, `gc.go`, `view.go`) |
+| `internal/D/Dsql` | The SQLite `Store`, its schema file | `internal/pipeline/pipelinesql` (`schema.sql`), `internal/deploy/deploysql`, `internal/incident/incidentsql`, `internal/githost/githostsql`, `internal/registry/registrysql` |
+| `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp`, `internal/deploy/deployhttp`, `internal/incident/incidenthttp`, `internal/githost/githostapi`, `internal/registry/registryapi`; the git host also has `githosthttp` (git's smart HTTP protocol) and `githostssh` (git over SSH), the registry `registryhttp` (the OCI Distribution API at `/v2/`), each with an authenticator (below) |
+| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads), `internal/worker/deploy` (the applier: binary and compose services), `internal/worker/check` (the checks of deployed services), `internal/worker/githost` (keeps the git credential the hub sends, and this machine's mirrors of hosted repos) |
+| `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go`, `deploy.go`, `check.go`, `githost.go` |
 | `web/src/app/features/D` | Models, API service, store, components | `features/pipeline`, `features/deploy`, `features/incident`; `features/ship` (the Ship view) reads the deploy and incident features |
 
 A small pure package two sides share is fine too: `internal/decision` summarizes
@@ -39,7 +39,9 @@ decision timing for both the hub's Review code and the deploy domain (factory.md
 "Decision timing"). A file format the domain reads on both sides goes in its own package
 so syred does not link the hub's code: `internal/pipeline/spec` is the pipeline file's parser,
 `internal/deploy/spec` the deploy file's, `internal/incident/signature` the log-line
-normalization the checks and the incidents share.
+normalization the checks and the incidents share. `internal/oci` (image formats, layouts,
+archives and Syre's one OCI client) is such a package too: the registry reads what
+clients push with its types, and syred pushes and pulls images with its client.
 
 **Where a domain's edge goes** is decided by asking whether Syre Cloud would run the two
 halves as separate services. Environments, targets and secret sets are not a domain of
@@ -131,6 +133,17 @@ person is from `hubapi.PersonName(ctx)` (the deploy domain records an approver w
 MCP credentials never pass a person's authentication, so a route that must be a person's
 (approving a deploy) is one by being a `hubapi.Person` route.
 
+The git host is the exception that proves the rule: git's smart HTTP protocol is not
+REST, and git authenticates with HTTP Basic, so `githosthttp` is mounted at `/git/` as
+is and asks a `hubapi.Authenticator` (the hub's `tokenAuth`, over its device, machine
+and MCP credentials) for a `hubapi.Principal`. The SSH server (`githostssh`, on its own
+listener, `[git] ssh_listen`) asks a `githostssh.Authenticator` (the hub's `gitSSHAuth`:
+a machine's fleet key, a person's added key) the same. Who may read and write is the
+domain's own decision (`githost.Authorize`), shared by both. Its REST routes (SSH keys,
+mirrors) are an ordinary `hubapi.Module`, `githostapi`. The registry is the same shape:
+`registryhttp` (the OCI Distribution API) is mounted at `/v2/` as is, with the same
+`tokenAuth`, `registry.Authorize` decides, and `registryapi` is its `hubapi.Module`.
+
 ## Consumer-side interfaces
 
 A domain that needs something of another declares the smallest interface it can, in its
@@ -141,17 +154,25 @@ own package, and the composition root satisfies it:
 | `pipeline.Repos` (repo, project, find by ref) | pipeline | `coreRepos`, the legacy core's projects and repos (`compose.go`) |
 | `pipeline.Blobs` (`Stat`) | pipeline | the blob store |
 | `pipeline.Updates` (browser `fleet.update`) | pipeline | `browserUpdates` |
+| `pipeline.Registry` (`PushImage`: record a run's image from the blob store, tagged with its commit; `UntagImage`: its retention) | pipeline | `registryImages` (compose.go) over `registry.Service` (none without a blob store: a run that built images ends in error) |
 | `blob.UploadScope` (`AcceptsUpload(machine, run)`) | blob | `pipeline.Service` |
-| `blob.DownloadScope` (`AcceptsDownload(machine, scope, digest)`) | blob | `deploy.Service` (a deploy applying on that machine whose release pins the digest) |
-| `blob.Referrer` (`ReferencedDigests`) | blob | `pipeline.Service` (artifact rows); `blob.Pins` with `deploy.Service` (live releases) |
+| `blob.DownloadScope` (`AcceptsDownload(machine, scope, digest)`) | blob | `downloadScopes` (compose.go): `deploy.Service` (a deploy applying on that machine whose release pins the digest) or `githost.Service` (that machine's mirror's pending bundle) |
+| `blob.Referrer` (`ReferencedDigests`): the marks of the blob collector | blob | `pipeline.Service` (artifact rows); `blob.Pins` with `deploy.Service` (live releases), `githost.Service` (pending mirror bundles) and `registry.Service` (every manifest, layer and config it records) |
+| `registry.Projects` (every project: id, sid, name) | registry | `coreRegistryProjects` |
+| `registry.Keeper` (`Keep`: protect a blob about to be named from the collector) | registry | `blob.Service` |
 | `deploy.Projects` (project, find, a project's repos) | deploy | `coreProjects` |
 | `deploy.Machines` (a machine's role, whether it allows deploy work) | deploy | `coreMachines` (the machine policy, as the placement gate reads it) |
-| `deploy.Artifacts` (`FindArtifact`) | deploy | `pipeline.Service` |
+| `deploy.Artifacts` (`FindArtifact`, `FindImage`: a binary service's artifact, a compose service's images) | deploy | `pipeline.Service` |
 | `deploy.Sealer` (seal and open a secret set) | deploy | `hubSealer` (the hub's secret key, bound with `secrets.SecretSet`) |
 | `deploy.Audit` | deploy | `hubAudit` (the audit log) |
 | `incident.Deploys` (find a project, environment, release; list deploys; `RollbackDeploy`; `Redactor`) | incident | `deploy.Service` |
 | `incident.IssueFiler` (file a bug issue, read, comment, reopen, hold, count open incident issues) | incident | `coreIssues`, the legacy core's issues, holds and comments (`compose.go`) |
 | `incident.Updates` (browser `fleet.update`) | incident | `browserUpdates` |
+| `githost.Repos` (a repo with its projects; find one by project and name) | githost | `coreHostedRepos` |
+| `githost.Credentials` (mint a git credential for a machine the hub attaches to) | githost | `machineGitCredentials` (the hub's machine credentials; none with `--no-auth` or for a joined machine) |
+| `githost.Machines` (a machine by reference; the machine whose fleet key has a fingerprint) | githost | `coreGitMachines` (the fleet's workers and `transfer_keys`) |
+| `hubapi.Authenticator` (a tool's request's `hubapi.Principal`: git over smart HTTP, a registry client) | hubapi, for githosthttp and registryhttp | `tokenAuth` |
+| `githostssh.Authenticator` (a public key's `hubapi.Principal`) | githostssh | `gitSSHAuth` (`--no-auth`, else `githost.Service.PrincipalForKey`) |
 
 Interfaces at a service boundary are the contract, and a test's fake is their second
 implementation; the rule against single-implementation interfaces is about third-party
@@ -213,9 +234,10 @@ Events of today:
 
 | Event | Published by | Subscribers |
 |---|---|---|
-| `events.MergeLanded` (with the issue the task delivered) | delivery (direct merge, PR merged or seen merged) | pipeline: queue a run on the default branch; incident: record the fix of the incidents that filed the issue |
-| `events.RepoDeleted`, `events.ProjectDeleted` | the work API | pipeline: delete the runs; deploy: forget heads and the project; incident: delete a project's incidents |
-| `pipeline.RunFinished` | pipeline, with the run's end (and the commit's deploy file) | controller: the `pipeline_failed` pulse trigger; deploy: record the repo's head, build a release |
+| `events.MergeLanded` (with the issue the task delivered) | delivery (direct merge, PR merged or seen merged) | pipeline: queue a run on the default branch (not for a hosted repo: its push does); incident: record the fix of the incidents that filed the issue |
+| `events.RepoDeleted`, `events.ProjectDeleted` | the work API | pipeline: delete the runs; deploy: forget heads and the project; incident: delete a project's incidents; githost: move a deleted repo's bare repository to `<git dir>/deleted`; registry: forget a project's repositories |
+| `githost.RefsUpdated` | githost, with the refs a push (smart HTTP or SSH) or import changed (and at start, for a push whose record was lost) | pipeline: queue a run at the new head of a hosted repo's default branch; githost: ask the repo's mirror to catch up |
+| `pipeline.RunFinished` | pipeline, with the run's end (its artifacts and images, the commit's deploy file and the compose files it names) | controller: the `pipeline_failed` pulse trigger; deploy: record the repo's head, build a release |
 | `deploy.ReleaseCreated` | deploy, with the release | deploy: ask for a deploy in the first environment |
 | `deploy.DeployRequested` | deploy, with the deploy | controller: the `deploy_awaiting_approval` pulse trigger |
 | `deploy.DeployFinished` | deploy, with the deploy's end | deploy: promote a success to the next environment; incident: resolve the open incidents of services the deployed release no longer has; controller: the `deploy_rolled_back` pulse trigger |
@@ -315,7 +337,8 @@ the workdir root, this machine's facts, uploads), which the daemon adapts
    and the adapters of the legacy core;
 4. every event subscription, by name;
 5. the domains' retention steps (run after the base schema's in each compaction pass; a
-   step whose Referrers fail is skipped that pass): pipeline, deploys, incidents;
+   step whose Referrers fail is skipped that pass): pipeline, deploys, incidents, registry;
+   then the blob collector (`blob.Service.Collect`, mark and sweep over every Referrer);
 6. the domains' REST handlers, mounted with `mountModules`.
 
 `NewServer` composes from configuration; the test hub composes with no blob store. The

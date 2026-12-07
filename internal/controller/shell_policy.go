@@ -104,10 +104,10 @@ type ShellReminder struct {
 	WorkerID string `json:"worker_id,omitempty"`
 	// Title is the item's line ("2 shells left running by Fix login"); SessionTitle the
 	// task or chat title.
-	Title        string               `json:"title"`
-	SessionTitle string               `json:"session_title"`
-	Shells       int                  `json:"shells"`
-	ShellList    []protocol.ShellInfo `json:"shell_list,omitempty"`
+	Title        string                  `json:"title"`
+	SessionTitle string                  `json:"session_title"`
+	Shells       int                     `json:"shells"`
+	ShellList    []protocol.ActivityNode `json:"shell_list,omitempty"`
 	// IdleSince is when the session ended.
 	IdleSince time.Time `json:"idle_since"`
 	// CanAsk: the agent can still be asked to clean up (a running task or an agent chat
@@ -275,7 +275,8 @@ func (h *Hub) shellPolicyTick(ctx context.Context, now time.Time) {
 	idle := time.Duration(policy.IdleMinutes) * time.Minute
 	seen := map[string]bool{}
 	for _, a := range h.activityList() {
-		if a.Shells == 0 {
+		shells := shellNodes(a.Nodes)
+		if len(shells) == 0 {
 			continue
 		}
 		key := a.Key()
@@ -304,16 +305,16 @@ func (h *Hub) shellPolicyTick(ctx context.Context, now time.Time) {
 				note = "you are in control of this session, so Syre didn't ask the agent"
 			case !info.canAsk:
 				note = "the session has ended, so its agent can't be asked"
-			case idleFor >= shellAskGrace && h.hasUnaskedShells(key, a.ShellList):
+			case idleFor >= shellAskGrace && h.hasUnaskedShells(key, shells):
 				_, err := h.AskStopShells(withCause(ctx, causeShellPolicy), a.TaskID, a.ChatID, nil)
-				h.markShellsAsked(key, a.ShellList)
+				h.markShellsAsked(key, shells)
 				if err == nil {
 					continue
 				}
 				h.logger.Info("shell policy: could not ask the agent", "session", key, "err", err)
 				note = "Syre couldn't ask the agent: " + err.Error()
 			default:
-				if idleFor < shellAskGrace || h.hasUnaskedShells(key, a.ShellList) {
+				if idleFor < shellAskGrace || h.hasUnaskedShells(key, shells) {
 					continue
 				}
 				note = "the agent was asked to stop them"
@@ -384,12 +385,12 @@ func (h *Hub) recentlyKilled(key string, now time.Time) bool {
 }
 
 // hasUnaskedShells reports whether list has a shell the agent was not asked about yet.
-func (h *Hub) hasUnaskedShells(key string, list []protocol.ShellInfo) bool {
+func (h *Hub) hasUnaskedShells(key string, list []protocol.ActivityNode) bool {
 	h.shellPolicy.mu.Lock()
 	defer h.shellPolicy.mu.Unlock()
 	w := h.shellPolicy.watch(key)
 	for _, s := range list {
-		if !w.asked[shellIdentKey(s.PID, s.StartedAt)] {
+		if !w.asked[shellIdentKey(s.PID, s.ProcStartedAt)] {
 			return true
 		}
 	}
@@ -397,12 +398,12 @@ func (h *Hub) hasUnaskedShells(key string, list []protocol.ShellInfo) bool {
 }
 
 // markShellsAsked remembers that the agent was asked about list.
-func (h *Hub) markShellsAsked(key string, list []protocol.ShellInfo) {
+func (h *Hub) markShellsAsked(key string, list []protocol.ActivityNode) {
 	h.shellPolicy.mu.Lock()
 	defer h.shellPolicy.mu.Unlock()
 	w := h.shellPolicy.watch(key)
 	for _, s := range list {
-		w.asked[shellIdentKey(s.PID, s.StartedAt)] = true
+		w.asked[shellIdentKey(s.PID, s.ProcStartedAt)] = true
 	}
 }
 
@@ -417,6 +418,7 @@ func shellsTitle(n int, title string) string {
 
 // raiseShellReminder opens (or refreshes) the session's reminder unless it is snoozed.
 func (h *Hub) raiseShellReminder(a protocol.SessionActivity, info shellSessionInfo, mode, note string, since, now time.Time) {
+	shells := shellNodes(a.Nodes)
 	key := a.Key()
 	h.shellPolicy.mu.Lock()
 	w := h.shellPolicy.watch(key)
@@ -426,8 +428,8 @@ func (h *Hub) raiseShellReminder(a protocol.SessionActivity, info shellSessionIn
 	}
 	r := ShellReminder{
 		ID: key, TaskID: a.TaskID, ChatID: a.ChatID, WorkerID: firstNonEmpty(a.WorkerID, info.workerID),
-		Title: shellsTitle(a.Shells, info.title), SessionTitle: info.title,
-		Shells: a.Shells, ShellList: a.ShellList, IdleSince: since.UTC(), CanAsk: info.canAsk,
+		Title: shellsTitle(len(shells), info.title), SessionTitle: info.title,
+		Shells: len(shells), ShellList: shells, IdleSince: since.UTC(), CanAsk: info.canAsk,
 		Mode: mode, Note: note, CreatedAt: now.UTC(),
 	}
 	if prev := w.reminder; prev != nil {
@@ -442,12 +444,12 @@ func (h *Hub) raiseShellReminder(a protocol.SessionActivity, info shellSessionIn
 	h.broadcastFleetUpdate("shell_reminder", r)
 }
 
-func sameShellIdents(a, b []protocol.ShellInfo) bool {
+func sameShellIdents(a, b []protocol.ActivityNode) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for i := range a {
-		if a[i].PID != b[i].PID || !a[i].StartedAt.Equal(b[i].StartedAt) {
+		if a[i].PID != b[i].PID || !a[i].ProcStartedAt.Equal(b[i].ProcStartedAt) {
 			return false
 		}
 	}

@@ -94,7 +94,7 @@ func (d *Daemon) initChat() {
 		Logger:            d.logger,
 		OnFailure:         d.onChatFailure,
 		OnRateLimit:       d.onChatRateLimit,
-		OnActivity:        d.activity.Update,
+		OnActivity:        d.activity.UpdateWith,
 		OnOpenChatsChange: d.kickHeartbeat,
 		KeepOpen:          d.keepChatOpen,
 		MachineName:       d.cfg.Name,
@@ -102,7 +102,7 @@ func (d *Daemon) initChat() {
 		SkillPluginDir:        chat.SkillPluginDir(d.stateDir()),
 		ResolveWorkspaceRoots: d.workspaceRootConfig,
 		ProvisionBindings: func(ctx context.Context, issueSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (chat.ProvisionedWorktrees, error) {
-			prov, err := provisionBindings(ctx, d.cfg.AllowedRoots, requestedRoot, issueSID, bindings, true, d.logger)
+			prov, err := provisionBindings(ctx, d.cfg.AllowedRoots, requestedRoot, issueSID, bindings, true, d.cloner(), d.logger)
 			if err != nil {
 				return chat.ProvisionedWorktrees{}, err
 			}
@@ -439,7 +439,10 @@ func (d *Daemon) handleChatMessage(env protocol.Envelope) bool {
 	case protocol.MsgAgentCapabilitiesRefresh:
 		var req capabilitiesRefreshRequest
 		if len(env.Payload) > 0 {
-			_ = json.Unmarshal(env.Payload, &req)
+			if err := json.Unmarshal(env.Payload, &req); err != nil {
+				// Read as an empty request: every subscription is probed again.
+				d.logger.Warn("decode agent.capabilities.refresh failed", "err", err)
+			}
 		}
 		if req.Usage != "" && req.AccountID != "" {
 			go d.refreshAccountUsage(req.AccountID, req.Usage == "auto")
@@ -489,39 +492,39 @@ func usageCachePath(dir string) string {
 	return filepath.Join(dir, "usage-cache.json")
 }
 
-// chatJobDetail reads one background job's detail for a Syre-owned agent chat:
+// chatNodeDetail reads one node's detail for a Syre-owned agent chat:
 // background shells read their output file (checked against the agent's output rule);
 // sub-agents combine the agent's on-disk transcript (observe.ReadSubagent) with live
 // wire events buffered in chat.Manager.
-func (d *Daemon) chatJobDetail(ctx context.Context, req protocol.JobDetailRequest) protocol.JobDetail {
-	res := protocol.JobDetail{JobID: req.JobID}
+func (d *Daemon) chatNodeDetail(ctx context.Context, req protocol.NodeDetailRequest) protocol.NodeDetail {
+	res := protocol.NodeDetail{NodeID: req.NodeID}
 	if d.chat == nil {
 		res.Reason = "This machine is not running agent chats."
 		return res
 	}
-	info := d.chat.ChatJobInfo(req.ChatID, req.JobID)
+	info := d.chat.ChatJobInfo(req.ChatID, req.NodeID)
 	if !info.Found {
 		res.Reason = "This machine no longer tracks that chat."
 		return res
 	}
-	var job protocol.BackgroundJob
+	var job protocol.ActivityNode
 	hasJob := false
 	if d.activity != nil {
-		for _, j := range d.activity.Jobs("chat:" + req.ChatID) {
-			if j.ID == req.JobID || (j.ToolCallID != "" && j.ToolCallID == req.JobID) || (j.AgentTaskID != "" && j.AgentTaskID == req.JobID) {
+		for _, j := range d.activity.Nodes("chat:" + req.ChatID) {
+			if j.ID == req.NodeID || (j.ToolCallID != "" && j.ToolCallID == req.NodeID) || (j.AgentTaskID != "" && j.AgentTaskID == req.NodeID) {
 				job, hasJob = j, true
 				break
 			}
 		}
 	}
-	if hasJob && job.Kind == protocol.JobShell {
+	if hasJob && job.Kind == protocol.NodeShell {
 		if info.OutputFile == "" && job.AgentTaskID != "" {
 			info.OutputFile = d.chat.ChatJobInfo(req.ChatID, job.AgentTaskID).OutputFile
 		}
 		return shellJobDetail(res, observedJob{agent: info.Agent, job: job, outputFile: info.OutputFile})
 	}
 	if !hasJob {
-		job = protocol.BackgroundJob{ID: req.JobID, ToolCallID: req.JobID, Kind: protocol.JobAgent, AgentType: info.AgentType}
+		job = protocol.ActivityNode{ID: req.NodeID, ToolCallID: req.NodeID, Kind: protocol.NodeSubagent, AgentType: info.AgentType}
 	}
 	var disk observe.SubagentDetail
 	if obs := d.observed(); obs != nil && info.AgentSessionID != "" {

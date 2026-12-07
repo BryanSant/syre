@@ -19,7 +19,7 @@ func lastToolCall(evs []protocol.AgentChatEvent, id string) *protocol.AgentToolC
 	return out
 }
 
-func assertToolExit(t *testing.T, tc *protocol.AgentToolCall, wantStatus string, wantCode *int) {
+func assertToolExit(t *testing.T, tc *protocol.AgentToolCall, wantStatus protocol.ToolCallStatus, wantCode *int) {
 	t.Helper()
 	if tc == nil {
 		t.Fatalf("missing tool call")

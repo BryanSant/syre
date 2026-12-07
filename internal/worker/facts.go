@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/worker/container"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
@@ -134,6 +135,12 @@ func (hostProber) ProbeFacts(ctx context.Context, f *protocol.MachineFacts) {
 		return func(f *protocol.MachineFacts) { f.GuestRuntimes = rts }
 	})
 	group(func() func(*protocol.MachineFacts) {
+		// What this machine can prove runbooks with: LookPath-cheap checks only. The cache
+		// directory is syred's (the runbook module makes its guests there).
+		bs := guest.ProofBackends(ctx, guest.Provisioners(guest.ProvisionerConfig{CacheDir: proofCacheDir()}))
+		return func(f *protocol.MachineFacts) { f.ProofBackends = bs }
+	})
+	group(func() func(*protocol.MachineFacts) {
 		rts := container.Detect(ctx)
 		return func(f *protocol.MachineFacts) { f.ContainerRuntimes = rts }
 	})
@@ -144,6 +151,15 @@ func (hostProber) ProbeFacts(ctx context.Context, f *protocol.MachineFacts) {
 	}
 	f.Virtualization = classifyVirtualization(f)
 	f.CollectedAt = time.Now().UTC()
+}
+
+// proofCacheDir is where disposable guests keep what makes the next one cheaper
+// ("" when this machine has no state directory).
+func proofCacheDir() string {
+	if dir := syrehome.StateDir(); dir != "" {
+		return filepath.Join(dir, "guests")
+	}
+	return ""
 }
 
 func classifyVirtualization(f *protocol.MachineFacts) string {

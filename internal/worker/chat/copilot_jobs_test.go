@@ -26,7 +26,7 @@ func TestCopilotACPJobs(t *testing.T) {
 		switch ev.Kind {
 		case protocol.EventJob:
 			j := ev.Job
-			line := "job " + j.ToolCallID + "/" + j.TaskID + " " + j.Kind + " " + j.Status
+			line := "job " + j.ToolCallID + "/" + j.TaskID + " " + string(j.Kind) + " " + string(j.Status)
 			if j.ExitCode != nil {
 				line += fmt.Sprintf(" exit=%d", *j.ExitCode)
 			}
@@ -41,8 +41,12 @@ func TestCopilotACPJobs(t *testing.T) {
 				line += " task=" + sa.TaskID
 			}
 			got = append(got, line)
-		default:
-			got = append(got, "other "+ev.Kind)
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
+			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventSyreNote,
+			protocol.EventNotice, protocol.EventSteerHeard:
+			got = append(got, "other "+string(ev.Kind))
 		}
 	}}
 	for line := range bytes.Lines(raw) {

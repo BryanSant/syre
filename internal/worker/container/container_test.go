@@ -2,6 +2,7 @@ package container
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -428,5 +429,52 @@ func TestRuntimeOrder(t *testing.T) {
 	}
 	if !slices.Equal(got, []string{"podman-rootless", "podman", "docker-rootless", "docker"}) {
 		t.Fatalf("got %v", got)
+	}
+}
+
+// The compose command matches the runtime that loads the images: podman-compose (or
+// podman's own compose with a provider) for Podman, the plugin (or docker-compose) for
+// Docker; none of the other runtime.
+func TestComposeCommand(t *testing.T) {
+	oldLook, oldRun := lookPath, runProbe
+	t.Cleanup(func() { lookPath, runProbe = oldLook, oldRun })
+	onPath := map[string]bool{}
+	providers := map[string]bool{}
+	lookPath = func(name string) (string, error) {
+		if onPath[name] {
+			return "/usr/bin/" + name, nil
+		}
+		return "", errors.New("not found")
+	}
+	runProbe = func(_ context.Context, bin string, args ...string) (string, error) {
+		if providers[bin] && args[0] == "compose" {
+			return "2.40.3", nil
+		}
+		return "", errors.New("no compose provider")
+	}
+	podman := protocol.ContainerRuntime{Name: "podman", Path: "/usr/bin/podman"}
+	docker := protocol.ContainerRuntime{Name: "docker", Path: "/usr/bin/docker"}
+	ctx := context.Background()
+	if _, err := ComposeCommand(ctx, podman); err == nil || !strings.Contains(err.Error(), "podman-compose") {
+		t.Fatalf("podman with nothing: %v", err)
+	}
+	onPath["docker-compose"] = true // Docker's standalone binary does not drive Podman by itself
+	if _, err := ComposeCommand(ctx, podman); err == nil {
+		t.Fatal("podman took docker-compose")
+	}
+	providers["/usr/bin/podman"] = true
+	if got, err := ComposeCommand(ctx, podman); err != nil || !slices.Equal(got, []string{"/usr/bin/podman", "compose"}) {
+		t.Fatalf("podman compose: %v %v", got, err)
+	}
+	onPath["podman-compose"] = true
+	if got, err := ComposeCommand(ctx, podman); err != nil || !slices.Equal(got, []string{"/usr/bin/podman-compose"}) {
+		t.Fatalf("podman-compose first: %v %v", got, err)
+	}
+	if got, err := ComposeCommand(ctx, docker); err != nil || !slices.Equal(got, []string{"/usr/bin/docker-compose"}) {
+		t.Fatalf("docker-compose: %v %v", got, err)
+	}
+	providers["/usr/bin/docker"] = true
+	if got, err := ComposeCommand(ctx, docker); err != nil || !slices.Equal(got, []string{"/usr/bin/docker", "compose"}) {
+		t.Fatalf("the plugin first: %v %v", got, err)
 	}
 }

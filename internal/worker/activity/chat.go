@@ -5,6 +5,7 @@ package activity
 
 import (
 	"cmp"
+	"encoding/json/v2"
 	"regexp"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/nowline"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 )
 
 // maxLabel caps Label (runes).
@@ -46,18 +48,48 @@ type runningTool struct {
 	id, name, label string
 	asks            bool
 	subagent        bool
+	// command is a shell call's command ("" for other tools) and at when it started: the
+	// shell process running it nests under the caller (ownership.Call).
+	command string
+	at      time.Time
+}
+
+// newRunningTool is the running state of tool call tc, started at now.
+func newRunningTool(tc *protocol.AgentToolCall, now time.Time) runningTool {
+	rt := runningTool{id: tc.ID, name: tc.Name, label: firstNonEmpty(tc.Title, tc.Name), asks: IsUserTool(tc.Name) || IsUserTool(tc.Title),
+		subagent: IsSubagentTool(tc.Name), at: now}
+	rt.command, _ = ShellCommand(tc)
+	return rt
+}
+
+// ShellCommand is the command a shell tool call runs (claude's Bash and PowerShell,
+// any agent's execute kind): from its input's "command", else its title ("Run: …").
+func ShellCommand(tc *protocol.AgentToolCall) (string, bool) {
+	if tc == nil || tc.Kind != "execute" && tc.Name != "Bash" && tc.Name != "PowerShell" {
+		return "", false
+	}
+	var in struct {
+		Command string `json:"command"`
+	}
+	if json.Unmarshal([]byte(tc.Input), &in) == nil && in.Command != "" {
+		return in.Command, true
+	}
+	return strings.TrimPrefix(tc.Title, "Run: "), true
 }
 
 // subagent is the live state of one sub-agent, keyed by the parent's tool call id.
 type subagent struct {
-	id, title    string
-	taskID       string
-	agentType    string
-	state, label string
-	startedAt    time.Time
-	since        time.Time
-	tools        []runningTool
-	pending      map[string]string // open elicitations: id → question
+	id, title string
+	// parent is the sub-agent whose tool call started this one ("" for the session's).
+	parent    string
+	taskID    string
+	agentType string
+	state     protocol.ActivityState
+	label     string
+	startedAt time.Time
+	since     time.Time
+	tools     []runningTool
+	pending   map[string]string // open elicitations: id → question
 	// background: it runs on after its Task call returns and after the turn, until the
 	// agent reports it done (EventSubagent).
 	background bool
@@ -78,8 +110,9 @@ const maxTurnMsgBuf = 16 * 1024
 type Chat struct {
 	chatID string
 
-	state, tool, label, settlement string
-	since                          time.Time
+	state                   protocol.ActivityState
+	tool, label, settlement string
+	since                   time.Time
 
 	turnLastMsg string
 	turnMsgBuf  strings.Builder
@@ -91,7 +124,7 @@ type Chat struct {
 	suspended bool
 	// jobs are the background shells the agent reported (EventJob), in start order;
 	// finished ones stay jobLinger with their result.
-	jobs    []protocol.BackgroundJob
+	jobs    []protocol.ActivityNode
 	samples []rateSample
 	tps     float64
 	seen    bool
@@ -148,7 +181,7 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 		c.onTool(ev.ToolCall, now)
 	case protocol.EventElicitation:
 		if el := ev.Elicitation; el != nil {
-			c.pending[el.ID] = firstNonEmpty(el.Title, el.Detail, el.Kind)
+			c.pending[el.ID] = firstNonEmpty(el.Title, el.Detail, string(el.Kind))
 		}
 		c.settle()
 	case protocol.EventElicitationOK:
@@ -169,18 +202,18 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 		settlement := c.consumeSettlement()
 		c.endTurn()
 		switch ev.StopReason {
-		case "error":
+		case protocol.StopError:
 			c.set(protocol.ActivityError, "", "The turn failed")
-		case "cancelled":
+		case protocol.StopCancelled:
 			c.set(protocol.ActivityDone, "", "Cancelled")
 			c.settlement = settlement
-		case "max_tokens":
+		case protocol.StopMaxTokens:
 			c.set(protocol.ActivityDone, "", "Stopped at the output limit")
 			c.settlement = settlement
-		case "refusal":
+		case protocol.StopRefusal:
 			c.set(protocol.ActivityDone, "", "The model declined")
 			c.settlement = settlement
-		default:
+		case protocol.StopEndTurn, protocol.StopMaxTurns, "":
 			c.set(protocol.ActivityDone, "", "")
 			c.settlement = settlement
 		}
@@ -192,7 +225,9 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 		c.clearTurnText()
 		c.endTurn()
 		c.set(protocol.ActivityError, "", label)
-	default:
+	case protocol.EventSessionReady, protocol.EventPlan, protocol.EventUsage, protocol.EventRateLimit,
+		protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle,
+		protocol.EventSyreNote, protocol.EventNotice, protocol.EventSteerHeard:
 		return false
 	}
 	if c.state == "" {
@@ -245,8 +280,12 @@ func (c *Chat) onSubagentEvent(sa *protocol.AgentSubagent, now time.Time) {
 // that are not about a sub-agent's live state (they take the normal path).
 func (c *Chat) onSubagent(ev protocol.AgentChatEvent, now time.Time) bool {
 	switch ev.Kind {
-	case protocol.EventThoughtDelta, protocol.EventMessageDelta, protocol.EventMessage, protocol.EventToolCall, protocol.EventElicitation:
-	default:
+	case protocol.EventThoughtDelta, protocol.EventMessageDelta, protocol.EventMessage, protocol.EventToolCall,
+		protocol.EventElicitation:
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventPlan, protocol.EventElicitationOK,
+		protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
+		protocol.EventSyreNote, protocol.EventNotice, protocol.EventSteerHeard:
 		return false
 	}
 	s := c.sub(ev.ParentToolCallID, now)
@@ -273,16 +312,22 @@ func (c *Chat) onSubagent(ev protocol.AgentChatEvent, now time.Time) bool {
 			}
 		}
 		switch tc.Status {
-		case "completed", "failed":
+		case protocol.ToolCompleted, protocol.ToolFailed:
 			if idx >= 0 {
 				s.tools = append(s.tools[:idx], s.tools[idx+1:]...)
 			}
-		default:
-			rt := runningTool{id: tc.ID, name: tc.Name, label: firstNonEmpty(tc.Title, tc.Name)}
+		case protocol.ToolPending, protocol.ToolRunning, "":
+			rt := newRunningTool(tc, now)
+			rt.asks = false
 			if idx >= 0 {
+				rt.at = s.tools[idx].at
 				s.tools[idx] = rt
 			} else {
 				s.tools = append(s.tools, rt)
+			}
+			if rt.subagent {
+				// A sub-agent of this sub-agent: it hangs under it.
+				c.sub(tc.ID, now).parent = s.id
 			}
 		}
 		s.settle(now)
@@ -291,7 +336,7 @@ func (c *Chat) onSubagent(ev protocol.AgentChatEvent, now time.Time) bool {
 		if el == nil {
 			return true
 		}
-		q := firstNonEmpty(el.Title, el.Detail, el.Kind)
+		q := firstNonEmpty(el.Title, el.Detail, string(el.Kind))
 		main := q
 		if _, rest, named := strings.Cut(q, subagentAsks); named && strings.HasPrefix(q, "Sub-agent") {
 			q = rest // already named (SubagentQuestion)
@@ -305,6 +350,10 @@ func (c *Chat) onSubagent(ev protocol.AgentChatEvent, now time.Time) bool {
 		c.pending[el.ID] = main
 		s.settle(now)
 		c.settle()
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventPlan, protocol.EventElicitationOK,
+		protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
+		protocol.EventJob, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
+		protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 	return true
 }
@@ -386,7 +435,7 @@ func (c *Chat) dropSub(id string) {
 	}
 }
 
-func (s *subagent) set(state, label string, now time.Time) {
+func (s *subagent) set(state protocol.ActivityState, label string, now time.Time) {
 	label = oneLine(label)
 	if s.state != state {
 		s.since = now
@@ -419,7 +468,7 @@ func (c *Chat) subsSig() string {
 		b.WriteByte(0)
 		b.WriteString(s.title)
 		b.WriteByte(0)
-		b.WriteString(s.state)
+		b.WriteString(string(s.state))
 		b.WriteByte(0)
 		b.WriteString(s.label)
 		b.WriteByte(1)
@@ -440,7 +489,7 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 			if ev.Text != "" && c.state == protocol.ActivityThinking {
 				c.label = oneLine(ev.Text)
 			}
-		default:
+		case protocol.ActivityBlocked, protocol.ActivityQueued, protocol.ActivityDone, protocol.ActivityError, "":
 			c.clearTurnText()
 			c.tools = nil
 			c.pending = map[string]string{}
@@ -461,7 +510,7 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 			// The engine came up with no turn running (or was closed before one).
 			c.clearTurnText()
 			c.endTurn()
-			c.set(protocol.ActivityDone, "", "Ready")
+			c.set(protocol.ActivityDone, "", protocol.ActivityReadyLabel)
 		} else if !protocol.ActivityTerminal(c.state) {
 			settlement := c.consumeSettlement()
 			c.endTurn()
@@ -477,6 +526,9 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 		c.endTurn()
 		c.set(protocol.ActivityDone, "", "Cancelled")
 		c.settlement = settlement
+	case protocol.ChatStatusReady, protocol.ChatStatusDormant, protocol.ChatStatusReleased, "":
+		// The hub's own statuses, never an engine's: ready before the chat's first
+		// message, dormant and released after syred closed its engine.
 	}
 }
 
@@ -491,7 +543,7 @@ func (c *Chat) onTool(tc *protocol.AgentToolCall, now time.Time) {
 		}
 	}
 	switch tc.Status {
-	case "completed", "failed":
+	case protocol.ToolCompleted, protocol.ToolFailed:
 		if idx >= 0 {
 			c.tools = append(c.tools[:idx], c.tools[idx+1:]...)
 		}
@@ -504,9 +556,10 @@ func (c *Chat) onTool(tc *protocol.AgentToolCall, now time.Time) {
 			c.set(protocol.ActivityThinking, "", "")
 			return
 		}
-	default: // pending, running, ""
-		rt := runningTool{id: tc.ID, name: tc.Name, label: firstNonEmpty(tc.Title, tc.Name), asks: IsUserTool(tc.Name) || IsUserTool(tc.Title), subagent: IsSubagentTool(tc.Name)}
+	case protocol.ToolPending, protocol.ToolRunning, "":
+		rt := newRunningTool(tc, now)
 		if idx >= 0 {
+			rt.at = c.tools[idx].at
 			c.tools[idx] = rt
 		} else {
 			c.tools = append(c.tools, rt)
@@ -596,7 +649,7 @@ func (c *Chat) waiting() bool {
 	return true
 }
 
-func (c *Chat) set(state, tool, label string) {
+func (c *Chat) set(state protocol.ActivityState, tool, label string) {
 	c.state, c.tool, c.label = state, tool, oneLine(label)
 	if state != protocol.ActivityDone {
 		c.settlement = ""
@@ -664,7 +717,10 @@ func (c *Chat) rate(now time.Time) float64 {
 	return float64(int(tps*10+0.5)) / 10
 }
 
-type view struct{ state, tool, label, settlement string }
+type view struct {
+	state                   protocol.ActivityState
+	tool, label, settlement string
+}
 
 func (c *Chat) view() view { return view{c.state, c.tool, c.label, c.settlement} }
 
@@ -682,57 +738,108 @@ func (c *Chat) Activity(now time.Time) protocol.SessionActivity {
 		Since:        c.since.UTC(),
 		At:           now.UTC(),
 	}
-	if len(c.jobs) > 0 || len(c.subs) > 0 {
-		// The reported jobs and sub-agents as one list: the publisher merges them with the
-		// process tree's shells (activity.MergeJobs).
-		at := make(map[string]int, len(c.jobs))
-		a.Jobs = make([]protocol.BackgroundJob, 0, len(c.jobs)+len(c.subs))
-		for _, j := range c.jobs {
-			at[j.ID] = len(a.Jobs)
-			if j.ToolCallID != "" {
-				at[j.ToolCallID] = len(a.Jobs)
-			}
-			a.Jobs = append(a.Jobs, j)
+	if len(c.jobs) == 0 && len(c.subs) == 0 {
+		return a
+	}
+	// The reported jobs and sub-agents as one tree: the publisher merges it with the
+	// process tree (ownership.Build).
+	at := make(map[string]int, len(c.jobs))
+	a.Nodes = make([]protocol.ActivityNode, 0, len(c.jobs)+len(c.subs))
+	for _, j := range c.jobs {
+		at[j.ID] = len(a.Nodes)
+		if j.ToolCallID != "" {
+			at[j.ToolCallID] = len(a.Nodes)
 		}
-		for _, s := range c.subs {
-			if i, ok := at[s.id]; ok {
-				// The agent reported the sub-agent as a job too (a background Agent call):
-				// one row, which shows what the sub-agent does now while it runs.
-				j := &a.Jobs[i]
-				if !j.Finished() && s.state != "" {
-					j.State, j.Label, j.Since = s.state, s.label, s.since.UTC()
-				}
-				j.Title = cmp.Or(j.Title, s.title)
-				j.AgentType = cmp.Or(j.AgentType, s.agentType)
-				j.AgentTaskID = cmp.Or(j.AgentTaskID, s.taskID)
-				j.HasOutput = true
-				continue
+		a.Nodes = append(a.Nodes, j)
+	}
+	for _, s := range c.subs {
+		if i, ok := at[s.id]; ok {
+			// The agent reported the sub-agent as a job too (a background Agent call):
+			// one node, which shows what the sub-agent does now while it runs.
+			n := &a.Nodes[i]
+			if st := AgentNodeState(s.state); !n.Finished() && st != "" {
+				n.State, n.Label, n.Since = st, s.label, s.since.UTC()
 			}
-			if len(a.Jobs) >= protocol.MaxJobs {
-				break
-			}
-			startedAt := s.startedAt
-			if startedAt.IsZero() {
-				startedAt = s.since
-			}
-			a.Jobs = append(a.Jobs, protocol.BackgroundJob{
-				ID:          s.id,
-				Kind:        protocol.JobAgent,
-				Title:       s.title,
-				AgentType:   s.agentType,
-				Background:  s.background,
-				State:       s.state,
-				Label:       s.label,
-				StartedAt:   startedAt.UTC(),
-				Since:       s.since.UTC(),
-				ToolCallID:  s.id,
-				AgentTaskID: s.taskID,
-				HasOutput:   true,
-				Source:      protocol.JobSourceAgent,
-			})
+			n.ParentID = cmp.Or(n.ParentID, s.parent)
+			n.Title = cmp.Or(n.Title, s.title)
+			n.AgentType = cmp.Or(n.AgentType, s.agentType)
+			n.AgentTaskID = cmp.Or(n.AgentTaskID, s.taskID)
+			n.HasOutput = true
+			continue
 		}
+		startedAt := cmp.Or(s.startedAt, s.since)
+		a.Nodes = append(a.Nodes, protocol.ActivityNode{
+			ID:          s.id,
+			ParentID:    s.parent,
+			Kind:        protocol.NodeSubagent,
+			Title:       s.title,
+			AgentType:   s.agentType,
+			Background:  s.background,
+			State:       cmp.Or(AgentNodeState(s.state), protocol.NodeThinking),
+			Label:       s.label,
+			StartedAt:   startedAt.UTC(),
+			Since:       s.since.UTC(),
+			ToolCallID:  s.id,
+			AgentTaskID: s.taskID,
+			HasOutput:   true,
+			Source:      protocol.NodeSourceAgent,
+		})
 	}
 	return a
+}
+
+// Calls are the shell calls in flight, the main loop's and its sub-agents': the shell
+// process running one nests under its caller (ownership.Build).
+func (c *Chat) Calls() []ownership.Call {
+	var out []ownership.Call
+	for _, t := range c.tools {
+		if t.command != "" {
+			out = append(out, ownership.Call{ID: t.id, Command: t.command, At: t.at})
+		}
+	}
+	for _, s := range c.subs {
+		for _, t := range s.tools {
+			if t.command != "" {
+				out = append(out, ownership.Call{Owner: s.id, ID: t.id, Command: t.command, At: t.at})
+			}
+		}
+	}
+	return out
+}
+
+// onJob folds one step of a background job in (SYR-5N1G2); it reports a change.
+func (c *Chat) onJob(e *protocol.AgentJob, now time.Time) bool {
+	if e == nil {
+		return false
+	}
+	c.pruneJobs(now)
+	i := -1
+	for k, j := range c.jobs {
+		if e.ToolCallID != "" && j.ToolCallID == e.ToolCallID || e.TaskID != "" && j.AgentTaskID == e.TaskID {
+			i = k
+			break
+		}
+	}
+	if i < 0 {
+		if e.Kind == "" || len(c.jobs) >= protocol.MaxNodes {
+			return false // a step of a job whose start we never saw
+		}
+		c.jobs = append(c.jobs, JobNode(e, now))
+		i = len(c.jobs) - 1
+	}
+	ApplyJob(&c.jobs[i], e, now)
+	return true
+}
+
+// pruneJobs drops finished jobs that lingered.
+func (c *Chat) pruneJobs(now time.Time) {
+	keep := c.jobs[:0]
+	for _, j := range c.jobs {
+		if !j.Finished() || now.Sub(j.EndedAt) < JobLinger {
+			keep = append(keep, j)
+		}
+	}
+	c.jobs = keep
 }
 
 // oneLine collapses whitespace and caps s at maxLabel runes.
@@ -752,60 +859,4 @@ func firstNonEmpty(v ...string) string {
 		}
 	}
 	return ""
-}
-
-// jobLinger is how long a finished background job stays reported with its result.
-const jobLinger = 15 * time.Second
-
-// onJob folds one step of a background job in (SYR-5N1G2); it reports a change.
-func (c *Chat) onJob(e *protocol.AgentJob, now time.Time) bool {
-	if e == nil {
-		return false
-	}
-	c.pruneJobs(now)
-	i := -1
-	for k, j := range c.jobs {
-		if e.ToolCallID != "" && j.ToolCallID == e.ToolCallID || e.TaskID != "" && j.AgentTaskID == e.TaskID {
-			i = k
-			break
-		}
-	}
-	if i < 0 {
-		if e.Kind == "" || len(c.jobs) >= protocol.MaxJobs {
-			return false // a step of a job whose start we never saw
-		}
-		id := firstNonEmpty(e.ToolCallID, e.TaskID)
-		c.jobs = append(c.jobs, protocol.BackgroundJob{ID: id, Kind: e.Kind, Title: e.Title, Command: e.Command,
-			AgentType: e.AgentType, Background: e.Background, State: protocol.JobRunning, StartedAt: now.UTC(),
-			Since: now.UTC(), ToolCallID: e.ToolCallID, AgentTaskID: e.TaskID,
-			HasOutput: e.Kind == protocol.JobAgent || e.OutputFile != ""})
-		i = len(c.jobs) - 1
-	}
-	j := &c.jobs[i]
-	if e.TaskID != "" {
-		j.AgentTaskID = e.TaskID
-	}
-	if e.OutputFile != "" {
-		j.HasOutput = true
-	}
-	switch e.Status {
-	case protocol.JobDone, protocol.JobFailed, protocol.JobKilled:
-		j.State, j.Since, j.EndedAt = e.Status, now.UTC(), now.UTC()
-		if e.ExitCode != nil {
-			n := *e.ExitCode
-			j.ExitCode = &n
-		}
-	}
-	return true
-}
-
-// pruneJobs drops finished jobs that lingered.
-func (c *Chat) pruneJobs(now time.Time) {
-	keep := c.jobs[:0]
-	for _, j := range c.jobs {
-		if !j.Finished() || now.Sub(j.EndedAt) < jobLinger {
-			keep = append(keep, j)
-		}
-	}
-	c.jobs = keep
 }

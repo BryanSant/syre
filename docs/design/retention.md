@@ -21,8 +21,10 @@ policy in plain words, editable periods and **Compact now**).
 | `metric_samples` | Per-session and agent/other load (SYR-PEEBE): 1-minute rows **2 days** (`retention_metrics_minute_days`, 1–14), hourly roll-ups **30 days** (`retention_metrics_hourly_days`, 7–365: at least the timeline's 1-week range). Rolled up and pruned hourly with the vitals (`RollupMetrics`). Tasks keep their peaks (`tasks.peak_rss_mb`, `peak_cpu_pct`). |
 | `audit_log` | 90 days, at most 100,000 rows (`AuditRetention`, pruned inline). |
 | `artifacts` (a passed pipeline run's files, [factory.md](factory.md#blobs-and-artifacts)) | Each repo keeps the artifacts of its **last 10 passed runs** (`retention_artifact_runs`, 1–1000), whatever their age, and every artifact whose digest a pinned `blob.Referrer` names (the deploy domain: what a live release pins). Other artifact rows are deleted. |
-| `pipeline_runs`, `pipeline_steps` | Queued and running runs are never touched. Each repo's last N passed runs (the same N) are kept; other ended runs that still hold an artifact are kept with it; the rest are deleted with their steps **90 days** after they ended (`retention_pipeline_days`, 7–3650). |
-| Blob store (`<home>/blobs`, outside the database) | A blob no `blob.Referrer` names (the pipeline domain's artifact rows, the pinned ones) is deleted once it is a day old and was not confirmed to a machine in the last day (an upload whose run result has not been recorded yet). |
+| `pipeline_images` (a passed run's container images, [factory.md](factory.md#images)) | Kept exactly like artifacts (the same N runs, and every image whose digest a live release pins). Each image row that goes deletes its tag in the hub's registry (`<project>/<name>:<commit>`), only while the tag still names that image; the registry forgets the untagged manifest a day later. |
+| `pipeline_runs`, `pipeline_steps` | Queued and running runs are never touched. Each repo's last N passed runs (the same N) are kept; other ended runs that still hold an artifact or an image are kept with it; the rest are deleted with their steps **90 days** after they ended (`retention_pipeline_days`, 7–3650). |
+| Registry (`registry_*` tables, [registry.md](registry.md#garbage-collection)) | Every manifest a tag reaches, the images an index lists and the manifests that refer to a kept one (referrers); an untagged manifest a day after it was pushed goes. A blob a repository holds is kept while a manifest of it names it, else a day after it was linked. Uploads with no request for a day, and empty repositories after a day, go. |
+| Blob store (`<home>/blobs`, outside the database) | The blob collector's mark and sweep (`blob.Service.Collect`, the one path that deletes blobs): a blob no `blob.Referrer` names (the pipeline domain's artifact and image rows; through `Pins`, live releases, pending mirror bundles and everything the registry still records) is deleted once it is a day old and was not kept (`Keep`: told to a machine or client, or about to be named) in the last day. |
 | `releases`, `deploys`, `deploy_targets` ([factory.md](factory.md#retention-of-releases-deploys-and-incidents)) | What is live is kept (each project's latest release, each environment's current and previous release and the deploys that say so, deploys that have not ended and the releases they apply or return to); besides that each project keeps its **last 20 releases** and each environment its **last 50 deploys**. A release goes with its deploys, a deploy with its targets. `deploy_decisions` are kept (the decision timing). |
 | `incidents` and their timelines, machines and fixes | Every open incident; each project's **last 50 resolved** ones (by when they resolved). |
 | `review_decisions` | Kept, like reviews: a row per Review decision ([factory.md](factory.md#decision-timing)). |
@@ -79,9 +81,13 @@ step (`deploy.Service.Compact`) and the incident domain's `incidents` step
 (`incident.Service.Compact`) delete by count, not age (see the table); a release they
 delete stops pinning its artifacts, which the next pass's `pipeline` step may then drop.
 
-When the database steps completed, the `blobs` step (`blob.Service.Sweep`) walks the blob
-store and deletes the blobs no Referrer names (see the table), recording how many and the
-bytes freed (`freed_blob_bytes`).
+The registry's `registry` step (`registry.Service.Compact`) forgets what is not live (see
+the table) right before the collector, so its blobs go in the same pass.
+
+When the database steps completed, the `blobs` step (`blob.Service.Collect`) marks every
+digest a Referrer names, walks the blob store and deletes the unmarked blobs (see the
+table), recording how many and the bytes freed (`freed_blob_bytes`); Settings → Storage
+shows its last run (`blob_gc`: when, digests in use, blobs deleted, bytes freed).
 
 Then it returns free pages to the file system with `PRAGMA incremental_vacuum` in steps
 of 1,024 pages (databases are created with `auto_vacuum = INCREMENTAL`) and truncates the

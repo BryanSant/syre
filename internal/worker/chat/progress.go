@@ -43,10 +43,15 @@ type CommandCall struct {
 
 // streamProgress reports whether an engine event is the agent doing something (not the
 // engine's own bookkeeping: status, usage, rate limits, readiness).
-func streamProgress(kind string) bool {
+func streamProgress(kind protocol.ChatEventKind) bool {
 	switch kind {
-	case protocol.EventStatus, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSessionReady, protocol.EventSteerHeard:
+	case protocol.EventStatus, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSessionReady,
+		protocol.EventSteerHeard:
 		return false
+	case protocol.EventMessageDelta, protocol.EventMessage, protocol.EventThoughtDelta, protocol.EventToolCall,
+		protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventTurnEnd,
+		protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventUserMessage,
+		protocol.EventTitle, protocol.EventNotice, protocol.EventSyreNote:
 	}
 	return true
 }
@@ -65,10 +70,11 @@ func (c *chatState) noteProgress(ev protocol.AgentChatEvent, now time.Time) {
 			return
 		}
 		switch tc.Status {
-		case "completed", "failed":
+		case protocol.ToolCompleted, protocol.ToolFailed:
 			c.toolDoneAt = now
 			delete(c.commands, tc.ID)
 			return
+		case protocol.ToolPending, protocol.ToolRunning, "":
 		}
 		if ev.ParentToolCallID != "" || !isCommandCall(tc) {
 			return
@@ -87,12 +93,17 @@ func (c *chatState) noteProgress(ev protocol.AgentChatEvent, now time.Time) {
 		if tc.Output != "" && tc.Output != rc.output {
 			rc.output, rc.outputAt = tc.Output, now
 		}
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK,
+		protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
+		protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+		protocol.EventSyreNote:
 	}
 }
 
 // isCommandCall reports a tool call that runs a command (a shell).
 func isCommandCall(tc *protocol.AgentToolCall) bool {
-	if tc.Kind == "execute" {
+	if tc.Kind == protocol.ToolExecute {
 		return true
 	}
 	switch strings.ToLower(tc.Name) {

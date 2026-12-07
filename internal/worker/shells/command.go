@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/BryanSant/syre/internal/worker/ownership"
 )
 
 // maxCommand caps a cleaned command line (runes).
@@ -22,7 +24,7 @@ func CleanCommand(argv []string) string {
 		return ""
 	}
 	cmd := strings.Join(argv, " ")
-	if IsShell(argv[0]) {
+	if ownership.IsShell(argv[0]) {
 		if script, ok := shellScript(argv); ok {
 			cmd = cleanScript(script)
 		}

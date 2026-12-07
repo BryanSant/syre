@@ -81,7 +81,7 @@ func TestClassifyTaskFailure(t *testing.T) {
 	cases := []struct {
 		name string
 		in   FailureClassInput
-		want string
+		want protocol.ErrorKind
 	}{
 		{"canceled", FailureClassInput{Canceled: true, ExitCode: 137}, protocol.ErrKindCanceled},
 		{"lost", FailureClassInput{Lost: true, Canceled: true, ExitCode: 137}, protocol.ErrKindLost},

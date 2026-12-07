@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -120,12 +121,12 @@ func (f *agyFixture) step(idx, typ, status int, payload []byte, errDetails []byt
 func agyKinds(evs []protocol.AgentChatEvent) string {
 	var out []string
 	for _, e := range evs {
-		k := e.Kind
+		k := string(e.Kind)
 		switch {
 		case e.Kind == protocol.EventStatus:
-			k += ":" + e.Status
+			k += ":" + string(e.Status)
 		case e.ToolCall != nil:
-			k += ":" + e.ToolCall.Status
+			k += ":" + string(e.ToolCall.Status)
 		}
 		out = append(out, k)
 	}
@@ -288,5 +289,111 @@ func TestSamePathThroughSymlinks(t *testing.T) {
 	}
 	if !samePath(link, real) || !samePath(real+string(filepath.Separator), real) || samePath(real, t.TempDir()) {
 		t.Fatal("samePath")
+	}
+}
+
+// TestAgySummariesTitleAndRegistryUpdate verifies that AgySource populates Session.Title
+// from conversation_summaries.db and that observe.Registry emits an update when a title
+// arrives asynchronously without the conversation's own .db changing.
+func TestAgySummariesTitleAndRegistryUpdate(t *testing.T) {
+	dir := t.TempDir()
+	work := t.TempDir()
+	fix := newAgyFixture(t, dir, "conv-title-1", work)
+	fix.step(0, 14, agyDone, agyUserStep(1795800000, "Go research delta.dev"), nil)
+	convDB := fix.path
+	sumPath := filepath.Join(dir, "conversation_summaries.db")
+	sumDB, err := sql.Open("sqlite", sumPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sumDB.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT "")`); err != nil {
+		t.Fatal(err)
+	}
+	sumDB.Close()
+
+	src := &AgySource{
+		Dirs:      func() []AgyDir { return []AgyDir{{Dir: dir}} },
+		LockProbe: func(string) agyLock { return agyLockHeld },
+	}
+	var updates []Update
+	reg := New(Config{
+		Sources: []Source{src},
+		Grace:   -1,
+		Emit:    func(u Update) { updates = append(updates, u) },
+	})
+	reg.Poll(context.Background())
+	if len(updates) != 1 || updates[0].Session.Title != "" {
+		t.Fatalf("initial poll: %+v", updates)
+	}
+
+	// Write the generated title to conversation_summaries.db without touching convDB.
+	infoBefore, err := os.Stat(convDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sumDB, err = sql.Open("sqlite", sumPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sumDB.Exec(`INSERT INTO conversation_summaries(conversation_id, title) VALUES (?, ?)`, "conv-title-1", "Delta.dev Product Research"); err != nil {
+		t.Fatal(err)
+	}
+	sumDB.Close()
+	// Bump mtime past filesystem timestamp granularity so the cache sees the change.
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(sumPath, future, future); err != nil {
+		t.Fatal(err)
+	}
+
+	reg.Poll(context.Background())
+	infoAfter, err := os.Stat(convDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !infoBefore.ModTime().Equal(infoAfter.ModTime()) {
+		t.Fatal("test precondition violated: convDB changed")
+	}
+	if len(updates) != 2 || updates[1].Session.Title != "Delta.dev Product Research" {
+		t.Fatalf("after summary title written: %+v", updates)
+	}
+
+	// Nothing changed: the cached titles serve without opening the database, and the
+	// registry reports nothing new.
+	reg.Poll(context.Background())
+	if len(updates) != 2 {
+		t.Fatalf("unchanged poll reported: %+v", updates[2:])
+	}
+}
+
+// Concurrent discoveries share one titles cache (run with -race).
+func TestAgySummariesConcurrentSnapshots(t *testing.T) {
+	dir := t.TempDir()
+	sumPath := filepath.Join(dir, "conversation_summaries.db")
+	db, err := sql.Open("sqlite", sumPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT "")`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO conversation_summaries VALUES ('c1', ' Title one '), ('c2', '')`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	src := &AgySource{}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got := src.titles(context.Background(), dir)
+			if len(got) != 1 || got["c1"] != "Title one" {
+				t.Errorf("titles = %v", got)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := src.titles(context.Background(), t.TempDir()); got != nil {
+		t.Fatalf("no summaries database: titles = %v", got)
 	}
 }

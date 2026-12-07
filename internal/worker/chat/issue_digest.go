@@ -39,7 +39,7 @@ func captureWorktreeGit(worktrees []protocol.TaskWorktree, baseSHAs map[string]s
 	return out
 }
 
-func mapChatErrorCategory(e *protocol.AgentChatError) string {
+func mapChatErrorCategory(e *protocol.AgentChatError) protocol.ErrorKind {
 	if e == nil {
 		return ""
 	}
@@ -61,10 +61,11 @@ func mapChatErrorCategory(e *protocol.AgentChatError) string {
 		return e.Kind
 	case protocol.ErrKindNotFound:
 		return protocol.ErrKindMissingTool
-	default:
-		// Let digest.ClassifyTaskFailure inspect ExitCode + stderr/message (e.g. OOM, disk_full, agent_error).
-		return ""
+	case protocol.ErrKindExit, protocol.ErrKindProtocol, protocol.ErrKindOther, protocol.ErrKindConflict,
+		protocol.ErrKindMigration, protocol.FailureHostMemoryFull, "":
 	}
+	// Let digest.ClassifyTaskFailure inspect ExitCode + stderr/message (e.g. OOM, disk_full, agent_error).
+	return ""
 }
 
 func appendTurnToolOutput(b *strings.Builder, s string) {
@@ -96,7 +97,7 @@ func (m *Manager) buildTurnDigestLocked(c *chatState, ev protocol.AgentChatEvent
 func annotateTermination(d *protocol.RunDigest, chatID string, ev protocol.AgentChatEvent) {
 	d.PeakRSSMB = guard.Default().OwnerPeak(chatID) / mib
 	switch {
-	case ev.Kind == protocol.EventTurnEnd && ev.StopReason == "cancelled":
+	case ev.Kind == protocol.EventTurnEnd && ev.StopReason == protocol.StopCancelled:
 		d.TerminationReason = protocol.TerminationUserStop
 	case ev.Kind == protocol.EventError && ev.Error != nil:
 		switch ev.Error.Kind {
@@ -108,6 +109,11 @@ func annotateTermination(d *protocol.RunDigest, chatID string, ev protocol.Agent
 			}
 		case protocol.ErrKindTimeout:
 			d.TerminationReason = protocol.TerminationTimeout
+		case protocol.ErrKindAuth, protocol.ErrKindUsageLimit, protocol.ErrKindRateLimit, protocol.ErrKindExit,
+			protocol.ErrKindNotFound, protocol.ErrKindModel, protocol.ErrKindProtocol, protocol.ErrKindOther,
+			protocol.ErrKindOOM, protocol.ErrKindDiskFull, protocol.ErrKindMissingTool, protocol.ErrKindVerify,
+			protocol.ErrKindAgentError, protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict,
+			protocol.ErrKindStalled, protocol.ErrKindMigration, protocol.FailureHostMemoryFull:
 		}
 		if d.Failure != nil && d.Failure.Category == protocol.ErrKindOOM {
 			d.TerminationReason = protocol.TerminationOOM
@@ -135,13 +141,14 @@ func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatE
 	case protocol.EventTurnEnd:
 		taskStatus := protocol.TaskStatusCompleted
 		canceled := false
-		failureCat := ""
+		var failureCat protocol.ErrorKind
 		switch ev.StopReason {
-		case "cancelled":
+		case protocol.StopCancelled:
 			taskStatus = protocol.TaskStatusCanceled
 			canceled = true
-		case "error":
+		case protocol.StopError:
 			taskStatus = protocol.TaskStatusFailed
+		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal:
 		}
 		outText := c.turnToolOutput.String()
 		if outText == "" {
@@ -187,7 +194,7 @@ func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatE
 			errMsg   string
 			stderr   string
 			exitCode int
-			cat      string
+			cat      protocol.ErrorKind
 		)
 		if ev.Error != nil {
 			errMsg = ev.Error.Message
@@ -242,6 +249,11 @@ func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatE
 			Output:     []byte(finalMsg),
 		})
 		return &d
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitationOK,
+		protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
+		protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+		protocol.EventSyreNote:
 	}
 	return nil
 }

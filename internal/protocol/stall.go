@@ -75,8 +75,8 @@ type CommandProgress struct {
 // JobProgress is one unfinished background job (a shell or a sub-agent).
 type JobProgress struct {
 	ID          string    `json:"id"`
-	Kind        string    `json:"kind"`
-	State       string    `json:"state"`
+	Kind        NodeKind  `json:"kind"`
+	State       NodeState `json:"state"`
 	Command     string    `json:"command,omitempty"` // command line or title
 	AgentTaskID string    `json:"agent_task_id,omitempty"`
 	ToolCallID  string    `json:"tool_call_id,omitempty"`
@@ -106,30 +106,38 @@ func Latest(ts ...time.Time) time.Time { return latest(ts...) }
 
 // --- the hub's view -----------------------------------------------------------------
 
-// Stall states (SessionStall.State). A live session is exactly one of the first four;
-// the last three are what Syre did about a quiet one.
+// StallState is where a session is on the stall ladder (SessionStall.State). A live
+// session is exactly one of the first four; the last three are what Syre did about a
+// quiet one.
+type StallState string
+
 const (
-	StallActive      = "active"       // a progress signal within the quiet window
-	StallWaitingUser = "waiting_user" // a question is pending, or a user's session waits for its next message
-	StallDeclared    = "declared"     // in a declared wait that has not passed its deadline
-	StallQuiet       = "quiet"        // no progress for the quiet window
-	StallPaused      = "paused"       // the clock is stopped: suspended or machine offline
-	StallInterrupted = "interrupted"  // Syre interrupted the turn (quiet, inert command) and delivered the note
-	StallStalled     = "stalled"      // the attempt ended as stalled
+	StallActive      StallState = "active"       // a progress signal within the quiet window
+	StallWaitingUser StallState = "waiting_user" // a question is pending, or a user's session waits for its next message
+	StallDeclared    StallState = "declared"     // in a declared wait that has not passed its deadline
+	StallQuiet       StallState = "quiet"        // no progress for the quiet window
+	StallPaused      StallState = "paused"       // the clock is stopped: suspended or machine offline
+	StallInterrupted StallState = "interrupted"  // Syre interrupted the turn (quiet, inert command) and delivered the note
+	StallStalled     StallState = "stalled"      // the attempt ended as stalled
 )
 
-// Quiet shapes (SessionStall.Shape).
+// StallShape is what a quiet session waits on (SessionStall.Shape).
+type StallShape string
+
 const (
-	StallBetweenTurns = "between_turns" // the turn ended expecting an unfinished job to wake it
-	StallMidTurn      = "mid_turn"      // a turn runs with a silent foreground command or a silent agent
+	StallBetweenTurns StallShape = "between_turns" // the turn ended expecting an unfinished job to wake it
+	StallMidTurn      StallShape = "mid_turn"      // a turn runs with a silent foreground command or a silent agent
 )
 
-// Foreground command activity (SessionStall.Command state), from its CPU and I/O.
+// CommandState is a foreground command's activity (SessionStall.CommandState), from its
+// CPU and I/O.
+type CommandState string
+
 const (
-	CommandWorking = "working" // it uses CPU
-	CommandPolling = "polling" // I/O without CPU: it is still talking to something
-	CommandInert   = "inert"   // neither, or its process already exited
-	CommandUnknown = "unknown" // the OS does not say
+	CommandWorking CommandState = "working" // it uses CPU
+	CommandPolling CommandState = "polling" // I/O without CPU: it is still talking to something
+	CommandInert   CommandState = "inert"   // neither, or its process already exited
+	CommandUnknown CommandState = "unknown" // the OS does not say
 )
 
 // SessionStall is the hub's stall record of one session, broadcast as fleet.update kind
@@ -140,9 +148,9 @@ type SessionStall struct {
 	IssueID string `json:"issue_id,omitempty"`
 	// Automatic: an issue run or Orchestrator-dispatched work (the whole ladder applies);
 	// otherwise a session the user drives (notes only, never interrupted or ended).
-	Automatic bool   `json:"automatic,omitzero"`
-	State     string `json:"state"`
-	Shape     string `json:"shape,omitempty"`
+	Automatic bool       `json:"automatic,omitzero"`
+	State     StallState `json:"state"`
+	Shape     StallShape `json:"shape,omitempty"`
 	// QuietSince is the last progress (the start of the quiet clock); Quiet how long the
 	// clock has run (pauses left out; hub only: browsers count from QuietSince).
 	QuietSince time.Time     `json:"quiet_since,omitzero"`
@@ -150,9 +158,9 @@ type SessionStall struct {
 	// Subject is what the session waits on ("`npm test`", "2 background jobs", "the
 	// agent"), CommandState its foreground command's activity, Facts the sentence Syre
 	// tells the session and shows the user.
-	Subject      string `json:"subject,omitempty"`
-	CommandState string `json:"command_state,omitempty"`
-	Facts        string `json:"facts,omitempty"`
+	Subject      string       `json:"subject,omitempty"`
+	CommandState CommandState `json:"command_state,omitempty"`
+	Facts        string       `json:"facts,omitempty"`
 	// Paused says why the clock is stopped ("suspended", "offline", "question").
 	Paused string `json:"paused,omitempty"`
 	// Wait is the session's declared wait, while one holds.
@@ -176,31 +184,37 @@ func (s SessionStall) Key() string {
 	return "task:" + s.TaskID
 }
 
-// Declared wait kinds (DeclaredWait.Kind).
+// WaitKind is how a session declared a wait (DeclaredWait.Kind).
+type WaitKind string
+
 const (
-	WaitFor   = "wait_for"   // Syre does the waiting and wakes the session
-	WaitingOn = "waiting_on" // the session keeps its own watcher and says until when
+	WaitFor   WaitKind = "wait_for"   // Syre does the waiting and wakes the session
+	WaitingOn WaitKind = "waiting_on" // the session keeps its own watcher and says until when
 )
 
-// Wait condition kinds (WaitCondition.Kind).
+// ConditionKind is what a wait condition checks (WaitCondition.Kind).
+type ConditionKind string
+
 const (
-	ConditionTime     = "time"      // a moment (At)
-	ConditionJob      = "job"       // one of the session's jobs or processes exits (Job)
-	ConditionIssue    = "issue"     // another issue reaches a status (Issue, Status)
-	ConditionCIChecks = "ci_checks" // CI checks of a pull request finish (Repo, PR)
+	ConditionTime     ConditionKind = "time"      // a moment (At)
+	ConditionJob      ConditionKind = "job"       // one of the session's jobs or processes exits (Job)
+	ConditionIssue    ConditionKind = "issue"     // another issue reaches a status (Issue, Status)
+	ConditionCIChecks ConditionKind = "ci_checks" // CI checks of a pull request finish (Repo, PR)
 )
 
-// Wait outcomes (DeclaredWait.Outcome).
+// WaitOutcome is how a declared wait resolved (DeclaredWait.Outcome).
+type WaitOutcome string
+
 const (
-	WaitMet      = "met"       // the condition was met
-	WaitFailed   = "failed"    // the condition resolved the other way (checks failed)
-	WaitTimedOut = "timed_out" // the deadline passed
-	WaitEnded    = "ended"     // the session moved on (a new declaration, progress, the run ended)
+	WaitMet      WaitOutcome = "met"       // the condition was met
+	WaitFailed   WaitOutcome = "failed"    // the condition resolved the other way (checks failed)
+	WaitTimedOut WaitOutcome = "timed_out" // the deadline passed
+	WaitEnded    WaitOutcome = "ended"     // the session moved on (a new declaration, progress, the run ended)
 )
 
 // WaitCondition is something Syre can check itself, by hub or daemon code, at zero tokens.
 type WaitCondition struct {
-	Kind string `json:"kind"`
+	Kind ConditionKind `json:"kind"`
 	// At is the moment of a time condition.
 	At time.Time `json:"at,omitzero"`
 	// Job names one of the session's jobs (its id, the agent's id for it, its pid or its
@@ -231,12 +245,12 @@ func (c WaitCondition) Text() string {
 	case ConditionCIChecks:
 		return fmt.Sprintf("CI checks of PR %d", c.PR)
 	}
-	return c.Kind
+	return string(c.Kind)
 }
 
 // DeclaredWait is a wait a session declared with wait_for or waiting_on.
 type DeclaredWait struct {
-	Kind string `json:"kind"`
+	Kind WaitKind `json:"kind"`
 	// What the session says it waits for, in its words (shown, never interpreted).
 	What      string         `json:"what,omitempty"`
 	Condition *WaitCondition `json:"condition,omitzero"`
@@ -248,10 +262,10 @@ type DeclaredWait struct {
 	Capped bool `json:"capped,omitzero"`
 	// ResolvedAt, Outcome and Detail are set once Syre saw the condition resolve (or the
 	// deadline pass); Told says the session was told.
-	ResolvedAt time.Time `json:"resolved_at,omitzero"`
-	Outcome    string    `json:"outcome,omitempty"`
-	Detail     string    `json:"detail,omitempty"`
-	Told       bool      `json:"told,omitzero"`
+	ResolvedAt time.Time   `json:"resolved_at,omitzero"`
+	Outcome    WaitOutcome `json:"outcome,omitempty"`
+	Detail     string      `json:"detail,omitempty"`
+	Told       bool        `json:"told,omitzero"`
 }
 
 // WaitExtension is one extension of a declared wait.

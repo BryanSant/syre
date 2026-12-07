@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"strings"
 	"sync"
 
 	"github.com/coder/websocket"
@@ -262,13 +261,18 @@ func (p *passPlacer) Place(ctx context.Context, ask fleet.Ask, start func(fleet.
 		hold: holdCheck{text: ask.Hold}, reserveMB: reserve,
 	})
 	var locality LocalityScoreFn
+	var repo store.Repo
 	if ask.Checkout != nil {
-		remote := ask.Checkout.RemoteURL
+		r, err := h.store.GetRepo(ctx, ask.Checkout.RepoID)
+		if err != nil {
+			return false
+		}
+		repo = r
 		locality = func(w store.Worker) (int, bool, bool) {
-			if _, ok := h.WorkerCheckoutPath(ctx, w.ID, remote); ok {
+			if _, ok := h.repoCheckoutPath(ctx, w.ID, repo); ok {
 				return 1, true, true
 			}
-			return 0, false, strings.TrimSpace(remote) != ""
+			return 0, false, repoCloneable(repo)
 		}
 	}
 	popts := h.placementOpts(ctx, h.placementScopeOf(ctx, ask.ProjectID, ask.RepoID, "", ask.Ref, ""), ask.PeakMB, ask.Seed, locality)
@@ -285,7 +289,8 @@ func (p *passPlacer) Place(ctx context.Context, ask fleet.Ask, start func(fleet.
 	}
 	pl := fleet.Placement{Machine: fleet.Machine{ID: w.ID, Name: w.Name}}
 	if ask.Checkout != nil {
-		pl.CheckoutPath, _ = h.WorkerCheckoutPath(ctx, w.ID, ask.Checkout.RemoteURL)
+		pl.CheckoutPath, _ = h.repoCheckoutPath(ctx, w.ID, repo)
+		pl.RemoteURL = h.repoRemote(ctx, repo, w.ID)
 	}
 	if !start(pl) {
 		return false

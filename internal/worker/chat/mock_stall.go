@@ -102,7 +102,7 @@ func (s *mockSession) runStallTurn(ctx context.Context, p protocol.AgentChatProm
 			s.cancelled(turn)
 			return true
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 		return true
 	case tok[MockHangInert], tok[MockHangPolling]:
 		kind := "inert"
@@ -121,7 +121,7 @@ func (s *mockSession) runStallTurn(ctx context.Context, p protocol.AgentChatProm
 		s.mu.Lock()
 		s.jobProc = proc
 		s.mu.Unlock()
-		tc := &protocol.AgentToolCall{ID: "job-" + turn, Name: "Bash", Kind: "execute", Title: "Run: " + command + " &", Status: "running"}
+		tc := &protocol.AgentToolCall{ID: "job-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: " + command + " &", Status: protocol.ToolRunning}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tc})
 		done := *tc
 		done.Status, done.Output = "completed", "started in the background"
@@ -130,7 +130,7 @@ func (s *mockSession) runStallTurn(ctx context.Context, p protocol.AgentChatProm
 			s.cancelled(turn)
 			return true
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 		return true
 	case tok[MockDeclareWaitCI]:
 		out, ok := s.callSyre(ctx, turn, "wait_for", map[string]any{
@@ -146,7 +146,7 @@ func (s *mockSession) runStallTurn(ctx context.Context, p protocol.AgentChatProm
 			s.cancelled(turn)
 			return true
 		}
-		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 		return true
 	}
 	return false
@@ -176,11 +176,11 @@ func (s *mockSession) answerNote(ctx context.Context, turn string) {
 		s.jobProc = nil
 		s.mu.Unlock()
 		if job != nil {
-			tc := &protocol.AgentToolCall{ID: "kill-" + turn, Name: "Bash", Kind: "execute", Title: "Run: kill the stuck job", Status: "running"}
+			tc := &protocol.AgentToolCall{ID: "kill-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: kill the stuck job", Status: protocol.ToolRunning}
 			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tc})
 			killHelper(job)
 			done := *tc
-			done.Status = "completed"
+			done.Status = protocol.ToolCompleted
 			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: &done})
 		}
 		if !s.deltas(ctx, turn, "m-"+turn, "Stopped the stuck job.") {
@@ -188,7 +188,7 @@ func (s *mockSession) answerNote(ctx context.Context, turn string) {
 			return
 		}
 	}
-	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 }
 
 // hang runs a foreground command that blocks the turn until it is cancelled (the
@@ -196,7 +196,7 @@ func (s *mockSession) answerNote(ctx context.Context, turn string) {
 func (s *mockSession) hang(ctx context.Context, turn, kind string) {
 	command := mockHelperCommand(kind)
 	argv := mockHelperArgv(command)
-	tc := &protocol.AgentToolCall{ID: "cmd-" + turn, Name: "Bash", Kind: "execute", Title: "Run: " + command, Status: "running",
+	tc := &protocol.AgentToolCall{ID: "cmd-" + turn, Name: "Bash", Kind: protocol.ToolExecute, Title: "Run: " + command, Status: protocol.ToolRunning,
 		Input: `{"command":"` + strings.ReplaceAll(command, `"`, `\"`) + `"}`}
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tc})
 	proc, err := s.startHelper(argv)
@@ -218,9 +218,9 @@ func (s *mockSession) hang(ctx context.Context, turn, kind string) {
 	s.inCommand = false
 	s.mu.Unlock()
 	done := *tc
-	done.Status = "failed"
+	done.Status = protocol.ToolFailed
 	if ctx.Err() == nil {
-		done.Status = "completed"
+		done.Status = protocol.ToolCompleted
 	}
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: &done})
 	if ctx.Err() != nil {
@@ -228,7 +228,7 @@ func (s *mockSession) hang(ctx context.Context, turn, kind string) {
 		return
 	}
 	s.hearSteers(turn)
-	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 }
 
 // Steer queues a message into the running turn (Steerer). The mock takes it in at its

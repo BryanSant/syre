@@ -17,7 +17,7 @@ func TestFailInterruptedChatsSparesStartingChats(t *testing.T) {
 	cs := newChatServer(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	mk := func(id string, status string) {
+	mk := func(id string, status protocol.ChatStatus) {
 		t.Helper()
 		if err := cs.st.CreateChatSession(ctx, store.ChatSession{
 			ID: id, Backend: store.ChatBackendAgent, WorkerID: "w-replay", Agent: "mock",

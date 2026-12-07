@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/BryanSant/syre/internal/blob"
+	"github.com/BryanSant/syre/internal/registry"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -16,8 +17,13 @@ import (
 
 // StorageResponse is the GET /api/storage response.
 type StorageResponse struct {
-	Stats         store.StorageStats `json:"stats"`
-	Blobs         blob.Stats         `json:"blobs"`
+	Stats store.StorageStats `json:"stats"`
+	Blobs blob.Stats         `json:"blobs"`
+	// Registry is the OCI registry's size (nil: the hub has no blob store, so no
+	// registry).
+	Registry *registry.Counts `json:"registry,omitempty"`
+	// BlobGC is the blob collector's last run (nil: none since the hub started).
+	BlobGC        *blob.Collection   `json:"blob_gc,omitempty"`
 	Retention     RetentionDays      `json:"retention"`
 	Defaults      RetentionDays      `json:"defaults"`
 	Bounds        retentionBoundsDTO `json:"bounds"`
@@ -53,10 +59,21 @@ func (s *Server) storageResponse(r *http.Request, fresh bool) (StorageResponse, 
 		return StorageResponse{}, err
 	}
 	ret := retentionFromSettings(kv)
-	return StorageResponse{
+	res := StorageResponse{
 		Stats: stats, Blobs: s.hub.BlobStats(r.Context(), fresh), Retention: ret, Defaults: defaultRetentionDays(), Bounds: retentionBounds(),
 		RetentionText: ret.RetentionText(), Compaction: s.hub.CompactionState(),
-	}, nil
+	}
+	if b := s.hub.mods.blobs; b != nil {
+		res.BlobGC = b.LastCollection()
+	}
+	if reg := s.hub.mods.registry; reg != nil {
+		counts, err := reg.Stats(r.Context())
+		if err != nil {
+			return StorageResponse{}, err
+		}
+		res.Registry = &counts
+	}
+	return res, nil
 }
 
 // handleGetStorage serves GET /api/storage[?fresh=1].

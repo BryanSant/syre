@@ -82,7 +82,7 @@ func newRootCmd() *cobra.Command {
 	rootCmd.AddCommand(newMCPBridgeCmd())
 	rootCmd.AddCommand(newJoinCmd(), newInstallCmd(), newUninstallCmd(), newStatusCmd(), newStopCmd(), newStartDetachedCmd())
 	rootCmd.AddCommand(newAttachCmd(), newHubKeyCmd(), newTransferKeyCmd(), newReceiveCmd())
-	rootCmd.AddCommand(newElevatedChildCmd())
+	rootCmd.AddCommand(newElevatedChildCmd(), newGitCredentialCmd())
 	rootCmd.AddCommand(selfupdate.NewRestartAfterCmd(), newTrayCmd(), newTrayStatusCmd())
 	return rootCmd
 }
@@ -433,6 +433,10 @@ func runWorker(cmd *cobra.Command, o *runOptions, cfg config.WorkerConfig, logge
 		if cfg.Credential == "" {
 			logger.Warn("no machine credential; only a --no-auth hub accepts this")
 		}
+	}
+	// Clones of the hub's hosted repos ask this syred for its credential.
+	if exe, err := os.Executable(); err == nil {
+		cfg.GitCredentialHelper = gitCredentialHelper(exe, home, worker.WorkerIDFor(cfg))
 	}
 	daemon := worker.NewDaemon(cfg, drivers.DefaultRegistry, logger)
 	gcfg, err := worker.MachineGuardConfig(cmd.Context(), cfg.Guardrails, logger)

@@ -20,7 +20,7 @@ func TestAPIKeyAccountShowsSpend(t *testing.T) {
 	ctx := context.Background()
 	cs.connectWorker(t, testWorkerInfo("w-1", "box-1"), nil, "w-1")
 	cs.connectWorker(t, testWorkerInfo("w-2", "box-2"), nil, "w-2")
-	put := func(id, method string) {
+	put := func(id string, method protocol.AuthMethod) {
 		t.Helper()
 		addVaultProfile(t, cs.h, id, "claude", id, time.Now().UTC())
 		raw, _ := json.Marshal(protocol.AgentAccount{ID: id, Agent: "claude", Label: id, Auth: protocol.AgentAuthStatus{State: protocol.AuthOK, Method: method}}, protocol.JSONOptions)

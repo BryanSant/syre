@@ -1,6 +1,8 @@
 package protocol
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -89,8 +91,9 @@ const (
 	HealthNone HealthVerdict = "none"
 )
 
-// ServiceKind is the kind of a deploy file's service. Only binary services are applied
-// today; compose services arrive with container services.
+// ServiceKind is the kind of a deploy file's service: a binary run as a systemd user
+// unit, or a compose project of the repo's images. Static services are not deployable
+// yet.
 type ServiceKind string
 
 const (
@@ -133,16 +136,25 @@ type DeployPrevious struct {
 // DeployService is one service of a release, as its deploy file pinned it.
 type DeployService struct {
 	Name string `json:"name"`
-	// Kind is ServiceBinary (the only kind applied today).
+	// Kind is ServiceBinary or ServiceCompose.
 	Kind ServiceKind `json:"kind"`
 	// Repo and SHA say where the service's code came from.
 	Repo string `json:"repo"`
 	SHA  string `json:"sha"`
 	// Artifact is the file to run, fetched from the hub's blob store by digest with
-	// blob.get (scope: the deploy id).
-	Artifact DeployArtifact `json:"artifact"`
-	// Run is the command line; {bin} stands for the artifact's path on the target.
-	Run string `json:"run"`
+	// blob.get (scope: the deploy id); a binary service's.
+	Artifact DeployArtifact `json:"artifact,omitzero"`
+	// Run is the command line; {bin} stands for the artifact's path on the target (a
+	// binary service's).
+	Run string `json:"run,omitempty"`
+	// Compose is a compose service's compose file as the release runs it: the repo's file
+	// at SHA with each pinned compose service's image: replaced by its image's local name
+	// and digest (DeployImage.Ref + "@" + Digest).
+	Compose string `json:"compose,omitempty"`
+	// Images are the images a compose service's compose file pins, each fetched from the
+	// hub's blob store over the link (manifest, config and layers by digest) and loaded
+	// into the target's container runtime before the project starts.
+	Images []DeployImage `json:"images,omitempty"`
 	// Health is the service's health check (nil: none).
 	Health *DeployHealth `json:"health,omitzero"`
 	// Logs are regular expressions (RE2) that mark a failing service in its output.
@@ -160,6 +172,53 @@ type DeployArtifact struct {
 	Name   string `json:"name"`
 	Digest string `json:"digest"`
 	Size   int64  `json:"size"`
+}
+
+// DeployImage is one container image a compose service runs, as the release pins it.
+type DeployImage struct {
+	// Service is the compose service that runs it; Name the pipeline image ([[image]]).
+	Service string `json:"service"`
+	Name    string `json:"name"`
+	// Ref is the name the target loads it under (localhost/<project key>/<name>, never a
+	// registry it could be pulled from instead); Reference is where the hub's registry
+	// keeps it (<project key>/<name>:<commit>).
+	Ref       string `json:"ref"`
+	Reference string `json:"reference,omitempty"`
+	// Digest, MediaType and Size describe its root manifest (Size: the manifest's own
+	// bytes); Blobs are every other digest it reaches (configs, layers, an index's
+	// manifests), all in the hub's blob store.
+	Digest    string   `json:"digest"`
+	MediaType string   `json:"media_type"`
+	Size      int64    `json:"size"`
+	Blobs     []string `json:"blobs,omitempty"`
+	// Platform is its os/arch ("linux/amd64").
+	Platform string `json:"platform,omitempty"`
+}
+
+// Digests are every blob a service pins: its artifact's, or its images' manifests and
+// what they reach. A target may fetch these for its deploy; the blob collector keeps them
+// while the release is live.
+func (s DeployService) Digests() []string {
+	var out []string
+	if s.Artifact.Digest != "" {
+		out = append(out, s.Artifact.Digest)
+	}
+	for _, im := range s.Images {
+		out = append(out, im.Digest)
+		out = append(out, im.Blobs...)
+	}
+	return out
+}
+
+// Pin is what identifies the service's code in a release: its artifact's digest, or for
+// a compose service the digest of its compose file as it runs (which names every image by
+// digest). Two releases that pin a service alike run the same thing.
+func (s DeployService) Pin() string {
+	if s.Kind == ServiceCompose {
+		sum := sha256.Sum256([]byte(s.Compose))
+		return "sha256:" + hex.EncodeToString(sum[:])
+	}
+	return s.Artifact.Digest
 }
 
 // DeployHealth is a service's health check: an HTTP GET of HTTP must answer 2xx within

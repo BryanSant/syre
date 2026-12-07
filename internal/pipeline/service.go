@@ -26,6 +26,9 @@ type Repo struct {
 	ID        string
 	Name      string
 	RemoteURL string
+	// Hosted: the hub hosts the repo (internal/githost). Its runs start from the git
+	// host's ref changes, which see every push to it, not from merges.
+	Hosted bool
 	// DefaultBranch is the repo's default branch ("" when it names none).
 	DefaultBranch string
 	// Pipeline is the hub-stored pipeline (TOML) of a repo that cannot carry
@@ -62,6 +65,35 @@ type Blobs interface {
 	Stat(ctx context.Context, d blob.Digest) (blob.Info, error)
 }
 
+// Registry is what the domain needs of the hub's OCI registry: a passed run's images go
+// into it, and leave it with their rows.
+type Registry interface {
+	// PushImage records the image whose root manifest is root (every blob it reaches is
+	// in the blob store already) as the project's repository name, tagged tag.
+	PushImage(ctx context.Context, projectID, name, tag string, root ImageRoot) (PushedImage, error)
+	// UntagImage deletes the repository's tag when it still names digest (a later run
+	// of the same commit may have moved it); a tag or repository that is gone is fine.
+	UntagImage(ctx context.Context, projectID, name, tag, digest string) error
+}
+
+// ImageRoot is an image's root manifest, as a run's end names it.
+type ImageRoot struct {
+	Digest    string
+	MediaType string
+	Size      int64
+}
+
+// PushedImage is an image the registry recorded: where (<project key>/<name>:<tag>), its
+// size with everything it reaches, and every digest it reaches besides its root.
+type PushedImage struct {
+	Reference string
+	Size      int64
+	Blobs     []string
+}
+
+// ErrNoRegistry: the hub keeps no images (it has no blob store).
+var ErrNoRegistry = errors.New("this hub has no registry (it has no blob store)")
+
 // Updates tells browsers about a run (a fleet.update of kind "pipeline_run").
 type Updates interface {
 	Broadcast(kind string, item any)
@@ -79,22 +111,25 @@ type Deps struct {
 	// ends in error).
 	Blobs Blobs
 	// Keep names the digests other domains still need (a live release, F3): retention
-	// keeps the artifacts with those digests, and their runs.
-	Keep   blob.Referrer
-	Logger *slog.Logger
+	// keeps the artifacts and images with those digests, and their runs.
+	Keep blob.Referrer
+	// Registry is the hub's OCI registry (a passed run's images go into it).
+	Registry Registry
+	Logger   *slog.Logger
 }
 
 // Service is the pipeline domain's contract: the REST handler (pipelinehttp), the
 // controller's inspect and pulse, and other domains call these methods only.
 type Service struct {
-	store   Store
-	repos   Repos
-	fleet   fleet.Dispatcher
-	updates Updates
-	bus     *events.Bus
-	blobs   Blobs
-	keep    blob.Referrer
-	logger  *slog.Logger
+	store    Store
+	repos    Repos
+	fleet    fleet.Dispatcher
+	updates  Updates
+	bus      *events.Bus
+	blobs    Blobs
+	keep     blob.Referrer
+	registry Registry
+	logger   *slog.Logger
 
 	// active are the runs each machine runs (from its hello, or sent since): a run
 	// running on a machine that is not here once the machine is current was lost.
@@ -107,7 +142,7 @@ type Service struct {
 // link (the runs they still have) and catch up (the runs they lost).
 func New(d Deps) *Service {
 	s := &Service{store: d.Store, repos: d.Repos, fleet: d.Fleet, updates: d.Updates, bus: d.Events, blobs: d.Blobs,
-		keep: d.Keep, logger: cmp.Or(d.Logger, slog.Default()), active: map[string]map[string]bool{}}
+		keep: d.Keep, registry: d.Registry, logger: cmp.Or(d.Logger, slog.Default()), active: map[string]map[string]bool{}}
 	d.Fleet.AddQueue(s)
 	d.Fleet.Handle(protocol.MsgPipelineStep, s.onStep)
 	d.Fleet.Handle(protocol.MsgPipelineResult, s.onResult)
@@ -251,10 +286,21 @@ func (s *Service) FindArtifact(ctx context.Context, repoID, sha, name string) (A
 	return s.store.FindArtifact(ctx, repoID, sha, name)
 }
 
-// ReferencedDigests names every blob an artifact names (blob.Referrer): the blob store
-// keeps them.
+// Images lists recorded images, the newest run's first.
+func (s *Service) Images(ctx context.Context, f ImageFilter) ([]Image, error) {
+	return s.store.ListImages(ctx, f)
+}
+
+// FindImage returns the image called name of the newest run of repoID at commit sha that
+// has one (ErrNotFound when none does).
+func (s *Service) FindImage(ctx context.Context, repoID, sha, name string) (Image, error) {
+	return s.store.FindImage(ctx, repoID, sha, name)
+}
+
+// ReferencedDigests names every blob an artifact or an image names (blob.Referrer): the
+// blob store keeps them.
 func (s *Service) ReferencedDigests(ctx context.Context) ([]blob.Digest, error) {
-	ds, err := s.store.ArtifactDigests(ctx)
+	ds, err := s.store.Digests(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +360,8 @@ func (s *Service) finish(ctx context.Context, run Run, steps []Step, end RunEnd)
 	ev := RunFinished{
 		RunID: run.ID, RunSID: run.SID, ProjectID: run.ProjectID, RepoID: run.RepoID, Ref: run.Ref,
 		SHA: cmp.Or(end.SHA, run.SHA), Trigger: run.Trigger, TaskID: run.TaskID, MachineID: run.WorkerID,
-		State: end.State, Error: end.Error, Artifacts: end.Artifacts, DeployFile: end.DeployFile, FinishedAt: end.At,
+		State: end.State, Error: end.Error, Artifacts: end.Artifacts, Images: end.Images, DeployFile: end.DeployFile,
+		ComposeFiles: end.ComposeFiles, HostFile: end.HostFile, HostScripts: end.HostScripts, FinishedAt: end.At,
 	}
 	if repo, err := s.repos.Repo(ctx, run.RepoID); err == nil {
 		ev.Repo, ev.DefaultBranch = repo.Name, TriggerBranch(repo.DefaultBranch, run.Ref, "")
@@ -337,7 +384,8 @@ func (s *Service) finish(ctx context.Context, run Run, steps []Step, end RunEnd)
 	if err != nil {
 		return
 	}
-	s.logger.Info("pipeline run ended", "run", cur.SID, "state", cur.State, "sha", cur.SHA, "artifacts", len(end.Artifacts), "err", cur.Error)
+	s.logger.Info("pipeline run ended", "run", cur.SID, "state", cur.State, "sha", cur.SHA, "artifacts", len(end.Artifacts),
+		"images", len(end.Images), "err", cur.Error)
 	s.broadcast(ctx, cur)
 	s.fleet.Kick()
 }
@@ -395,6 +443,37 @@ func (s *Service) runArtifacts(ctx context.Context, in []protocol.PipelineArtifa
 			return nil, fmt.Errorf("artifact %s (%s) is not in the hub's blob store", name, dg)
 		}
 		out = append(out, ArtifactFile{Step: a.Step, Name: name, Path: a.Path, Digest: string(dg), Size: info.Size})
+	}
+	return out, nil
+}
+
+// runImages puts a passed result's images into the hub's registry as
+// <project>/<name>, tagged with the run's commit: every blob each reaches must be in the
+// blob store already (syred uploaded them over its link). A registry that refuses one
+// ends the run in error.
+func (s *Service) runImages(ctx context.Context, run Run, sha string, in []protocol.PipelineImage) ([]ImageFile, error) {
+	if s.registry == nil {
+		return nil, ErrNoRegistry
+	}
+	if !gitutil.ValidSHA(sha) {
+		return nil, fmt.Errorf("the run's images need its commit, and %q is not one", sha)
+	}
+	seen := map[string]bool{}
+	out := make([]ImageFile, 0, len(in))
+	for _, im := range in {
+		if !spec.ValidImageName(im.Name) || seen[im.Name] {
+			return nil, fmt.Errorf("image name %q is not an image name or is used twice", im.Name)
+		}
+		seen[im.Name] = true
+		if _, err := blob.ParseDigest(im.Digest); err != nil {
+			return nil, fmt.Errorf("image %s: %w", im.Name, err)
+		}
+		pushed, err := s.registry.PushImage(ctx, run.ProjectID, im.Name, sha, ImageRoot{Digest: im.Digest, MediaType: im.MediaType, Size: im.Size})
+		if err != nil {
+			return nil, fmt.Errorf("image %s: the registry refused it: %w", im.Name, err)
+		}
+		out = append(out, ImageFile{Name: im.Name, Digest: im.Digest, MediaType: im.MediaType, ManifestSize: im.Size, Size: pushed.Size,
+			Platform: im.Platform, Reference: pushed.Reference, Blobs: pushed.Blobs})
 	}
 	return out, nil
 }

@@ -29,6 +29,13 @@ Direct delivery and plain-git helpers never disturb the user's own checkout:
 - **No auto-commit outside Syre task worktrees**: Auto-committing dirty changes is permitted only inside a verified Syre-managed linked worktree (`<repoRoot>/.syre-worktrees/<taskID>`). If a task ran directly in the user's own checkout, Approve never commits or pushes automatically and reports that the changes must be committed manually.
 - **No invented commit identity**: Commits use the repository/user git configuration (`user.name` and `user.email`). If either is unset on the owning machine, Syre refuses to commit and instructs the user to configure `user.name` and `user.email` on that machine.
 
+## Repos the hub hosts
+
+A repo hosted by Syre ([githost.md](githost.md)) delivers `direct` (or `keep_branch`):
+the merge is pushed to the hub. `pr_merge` and `pr_open` need a forge, so they are
+refused when set on a hosted repo, and a project's or the fleet's PR mode resolves to
+`direct` for it. Its review is Syre's Review panel.
+
 ## Defaults & Overrides
 
 - **Default delivery mode**: `pr_merge` when the repository has a remote; `direct` (local-only) when there is no remote.

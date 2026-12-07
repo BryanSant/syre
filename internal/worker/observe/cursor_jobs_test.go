@@ -51,7 +51,7 @@ func TestCursorEventsJobs(t *testing.T) {
 			}
 		case protocol.EventJob:
 			j := ev.Job
-			s := strings.ReplaceAll(j.ToolCallID, "\n", "|") + "/" + j.TaskID + " " + j.Kind + " " + j.Status
+			s := strings.ReplaceAll(j.ToolCallID, "\n", "|") + "/" + j.TaskID + " " + string(j.Kind) + " " + string(j.Status)
 			if j.Title != "" {
 				s += " title=" + j.Title
 			}
@@ -71,6 +71,11 @@ func TestCursorEventsJobs(t *testing.T) {
 				s += " out=" + j.OutputFile
 			}
 			got = append(got, s)
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+			protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
+			protocol.EventSubagent, protocol.EventError, protocol.EventTitle, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	want := []string{
@@ -127,9 +132,10 @@ func TestCursorTerminalState(t *testing.T) {
 	}
 	big := "---\npid: 1\nstatus: succeeded\n---\n" + strings.Repeat("line of output\n", 2000) + "\n---\nexit_code: 0\nelapsed_ms: 9\nended_at: 2026-11-30T01:01:13.462Z\n---\n"
 	for _, tc := range []struct {
-		path, want string
-		exit       int // -1: none
-		ok         bool
+		path string
+		want protocol.JobState
+		exit int // -1: none
+		ok   bool
 	}{
 		{filepath.Join("testdata", "cursor-terminal-running.txt"), protocol.JobRunning, -1, true},
 		{filepath.Join("testdata", "cursor-terminal-failed.txt"), protocol.JobFailed, 2, true},

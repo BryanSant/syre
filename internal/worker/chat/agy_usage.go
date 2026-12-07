@@ -102,7 +102,7 @@ func parseAgyUsage(raw []byte) ([]protocol.AgentRateLimit, error) {
 			rl := protocol.AgentRateLimit{Window: base + "_" + slug, Label: g.Name + " · " + word,
 				UsedPercent: float64(int(used*10+0.5)) / 10, State: claudePercentState(used)}
 			if used >= 100 {
-				rl.State = "exhausted"
+				rl.State = protocol.RateLimitExhausted
 			}
 			if t, err := time.Parse(time.RFC3339, b.ResetTime); err == nil && t.Year() > 1970 {
 				t = t.UTC()
@@ -141,7 +141,7 @@ func copilotUsage(_ context.Context, acct Account) acpUsage {
 		rl := protocol.AgentRateLimit{Window: "monthly_" + q.Window, Label: q.Label, UsedPercent: math.Round(q.UsedPercent*10) / 10, ResetsAt: q.ResetsAt, ObservedAt: q.ObservedAt,
 			State: claudePercentState(q.UsedPercent)}
 		if q.UsedPercent >= 100 {
-			rl.State = "exhausted"
+			rl.State = protocol.RateLimitExhausted
 		}
 		out = append(out, rl)
 		plan = cmpOrString(plan, q.Plan)

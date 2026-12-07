@@ -162,7 +162,7 @@ func (r *ccRecorder) wait(t *testing.T, pred func(protocol.AgentChatEvent) bool)
 	}
 }
 
-func isKind(k string) func(protocol.AgentChatEvent) bool {
+func isKind(k protocol.ChatEventKind) func(protocol.AgentChatEvent) bool {
 	return func(ev protocol.AgentChatEvent) bool { return ev.Kind == k }
 }
 

@@ -28,13 +28,14 @@ func (d *Daemon) sessionProgress() []protocol.SessionProgress {
 	for id, cp := range d.chat.Progress() {
 		key := "chat:" + id
 		sp, _ := d.shells.Progress(key)
-		out = append(out, buildProgress(id, cp, sp, d.activity.Jobs(key)))
+		out = append(out, buildProgress(id, cp, sp, d.activity.Nodes(key)))
 	}
 	return out
 }
 
-// buildProgress joins a chat's stream progress, its shells' activity and its jobs.
-func buildProgress(chatID string, cp chat.ChatProgress, sp shells.Progress, jobs []protocol.BackgroundJob) protocol.SessionProgress {
+// buildProgress joins a chat's stream progress, its shells' activity and the nodes of its
+// tree it may wait on (servers run for the agent itself: not those).
+func buildProgress(chatID string, cp chat.ChatProgress, sp shells.Progress, jobs []protocol.ActivityNode) protocol.SessionProgress {
 	p := protocol.SessionProgress{ChatID: chatID, StreamAt: cp.StreamAt, ToolDoneAt: cp.ToolDoneAt, TurnActive: cp.TurnActive}
 	byPID := make(map[int]shells.ProcProgress, len(sp.Shells))
 	p.CPUKnown, p.IOKnown = len(sp.Shells) > 0, len(sp.Shells) > 0
@@ -83,7 +84,7 @@ func buildProgress(chatID string, cp chat.ChatProgress, sp shells.Progress, jobs
 	}
 	for _, j := range jobs {
 		p.JobAt = protocol.Latest(p.JobAt, j.Since, j.EndedAt)
-		if j.Finished() || (fgPID > 0 && j.PID == fgPID) || len(p.Jobs) >= protocol.MaxJobs {
+		if j.Kind == protocol.NodeServer || j.Finished() || (fgPID > 0 && j.PID == fgPID) || len(p.Jobs) >= protocol.MaxNodes {
 			continue
 		}
 		jp := protocol.JobProgress{ID: j.ID, Kind: j.Kind, State: j.State, Command: cmp.Or(j.Command, j.Title),

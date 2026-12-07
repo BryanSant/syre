@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -41,9 +42,9 @@ func (s *Service) place(ctx context.Context, p fleet.Placer, run Run) {
 	}
 	ask := fleet.Ask{
 		Subject: Subject(run.ID), Seed: run.ID, Work: protocol.WorkPipeline,
-		Requires: run.Requires, Container: proj.Container != nil, Hold: repo.Name + " pipeline",
+		Requires: run.Requires, Container: proj.Container != nil || run.Requires.Container, Hold: repo.Name + " pipeline",
 		ProjectID: run.ProjectID, RepoID: run.RepoID, Ref: run.Ref,
-		Checkout: &fleet.Checkout{RemoteURL: repo.RemoteURL},
+		Checkout: &fleet.Checkout{RepoID: repo.ID},
 	}
 	p.Place(ctx, ask, func(pl fleet.Placement) bool {
 		if claimed, err := s.store.ClaimRun(ctx, run.ID, pl.Machine.ID, time.Now().UTC()); err != nil || !claimed {
@@ -52,10 +53,14 @@ func (s *Service) place(ctx context.Context, p fleet.Placer, run Run) {
 		s.markActive(pl.Machine.ID, run.ID)
 		if err := s.fleet.Send(pl.Machine.ID, protocol.MsgPipelineRun, protocol.PipelineRun{
 			RunID: run.ID, RunSID: run.SID, Project: proj.Name,
-			RepoName: repo.Name, RemoteURL: repo.RemoteURL, CheckoutPath: pl.CheckoutPath,
+			RepoName: repo.Name, RemoteURL: pl.RemoteURL, Hosted: repo.Hosted, CheckoutPath: pl.CheckoutPath,
 			Ref: run.Ref, SHA: run.SHA, Pipeline: repo.Pipeline, Container: proj.Container,
 		}); err != nil {
-			_, _ = s.store.RequeueRun(ctx, run.ID, run.Requires, "the machine's link was busy; placed again", 0)
+			if _, rqErr := s.store.RequeueRun(ctx, run.ID, run.Requires, "the machine's link was busy; placed again", 0); rqErr != nil {
+				// The run stays claimed by a machine that never got it, until that machine's
+				// next link ends what it does not report.
+				s.logger.Warn("pipeline run: could not requeue it after its send failed", "run", run.SID, "worker_id", pl.Machine.ID, "send_err", err, "err", rqErr)
+			}
 			return false
 		}
 		s.logger.Info("pipeline run placed", "run", run.SID, "repo", repo.Name, "worker_id", pl.Machine.ID, "worker", pl.Machine.Name)
@@ -101,7 +106,9 @@ func (s *Service) onStep(ctx context.Context, from fleet.Link, env protocol.Enve
 		return
 	}
 	if p.SHA != "" && run.SHA == "" {
-		_ = s.store.SetRunSHA(ctx, run.ID, p.SHA)
+		if err := s.store.SetRunSHA(ctx, run.ID, p.SHA); err != nil {
+			s.logger.Warn("store pipeline run commit failed", "run", run.SID, "sha", p.SHA, "err", err)
+		}
 	}
 	if err := s.store.UpsertStep(ctx, stepOf(run.ID, p)); err != nil {
 		s.logger.Warn("store pipeline step failed", "run", run.SID, "step", p.Name, "err", err)
@@ -133,7 +140,8 @@ func stepOf(runID string, p protocol.PipelineStepReport) Step {
 
 // requiresOf converts a pipeline's requires as syred reported them.
 func requiresOf(r protocol.PipelineRequires) fleet.Requires {
-	return fleet.Requires{Machine: r.Machine, OS: r.OS, Arch: r.Arch, GPU: r.GPU, MinRAMGB: r.MinRAMGB, Tools: slices.Clone(r.Tools)}
+	return fleet.Requires{Machine: r.Machine, OS: r.OS, Arch: r.Arch, GPU: r.GPU, MinRAMGB: r.MinRAMGB, Tools: slices.Clone(r.Tools),
+		Container: r.Container}
 }
 
 // onResult records how a run ended. A refusal places the run again by the requires the
@@ -156,7 +164,9 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 		if run.Refusals+1 < maxRefusals {
 			if _, err := s.store.RequeueRun(ctx, run.ID, requires, s.machineLabel(ctx, from.Machine)+" refused it: "+p.Error, 1); err == nil {
 				if p.SHA != "" {
-					_ = s.store.SetRunSHA(ctx, run.ID, p.SHA)
+					if err := s.store.SetRunSHA(ctx, run.ID, p.SHA); err != nil {
+						s.logger.Warn("store pipeline run commit failed", "run", run.SID, "sha", p.SHA, "err", err)
+					}
 				}
 				if cur, err := s.store.GetRun(ctx, run.ID); err == nil {
 					s.broadcast(ctx, cur)
@@ -171,7 +181,9 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 		p.State, p.Error = protocol.PipelineError, cmp.Or(p.Error, "the machine reported an unknown state "+p.State)
 	}
 	if p.Requires != nil {
-		_ = s.store.SetRunRequires(ctx, run.ID, requires)
+		if err := s.store.SetRunRequires(ctx, run.ID, requires); err != nil {
+			s.logger.Warn("store pipeline run requirements failed", "run", run.SID, "err", err)
+		}
 	}
 	steps := make([]Step, 0, len(p.Steps))
 	for _, rep := range p.Steps {
@@ -198,7 +210,8 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 	if len(deployFile) > protocol.DeployFileMax+1 {
 		deployFile = deployFile[:protocol.DeployFileMax+1]
 	}
-	end := RunEnd{ID: run.ID, State: p.State, SHA: p.SHA, Error: p.Error, DigestJSON: digestJSON, At: at.UTC(), DeployFile: deployFile}
+	end := RunEnd{ID: run.ID, State: p.State, SHA: p.SHA, Error: p.Error, DigestJSON: digestJSON, At: at.UTC(), DeployFile: deployFile,
+		ComposeFiles: composeFiles(p.ComposeFiles), HostFile: cut(p.HostFile, protocol.HostFileMax), HostScripts: hostScripts(p.HostScripts)}
 	if p.State == protocol.PipelinePassed && len(p.Artifacts) > 0 {
 		arts, err := s.runArtifacts(ctx, p.Artifacts)
 		if err != nil {
@@ -207,7 +220,59 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 			end.Artifacts = arts
 		}
 	}
+	if end.State == protocol.PipelinePassed && len(p.Images) > 0 {
+		imgs, err := s.runImages(ctx, run, cmp.Or(p.SHA, run.SHA), p.Images)
+		if err != nil {
+			end.State, end.Error, end.Artifacts = protocol.PipelineError, err.Error()+"; run the pipeline again", nil
+		} else {
+			end.Images = imgs
+		}
+	}
 	s.finish(ctx, run, steps, end)
+}
+
+// composeFiles keeps at most protocol.ComposeFilesMax compose files, each cut one byte
+// past protocol.DeployFileMax (the deploy domain refuses one that large).
+func composeFiles(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, min(len(in), protocol.ComposeFilesMax))
+	for _, k := range slices.Sorted(maps.Keys(in)) {
+		if len(out) == protocol.ComposeFilesMax {
+			break
+		}
+		v := in[k]
+		if len(v) > protocol.DeployFileMax+1 {
+			v = v[:protocol.DeployFileMax+1]
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// cut keeps at most one byte past max of s (the receiving domain refuses one that large).
+func cut(s string, max int) string {
+	if len(s) > max+1 {
+		return s[:max+1]
+	}
+	return s
+}
+
+// hostScripts keeps at most protocol.HostScriptsMax runbook scripts, each cut one byte
+// past protocol.HostFileMax (the runbook domain refuses one that large).
+func hostScripts(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, min(len(in), protocol.HostScriptsMax))
+	for _, k := range slices.Sorted(maps.Keys(in)) {
+		if len(out) == protocol.HostScriptsMax {
+			break
+		}
+		out[k] = cut(in[k], protocol.HostFileMax)
+	}
+	return out
 }
 
 // machineLabel names a machine in a run's error.

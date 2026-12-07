@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -54,7 +55,7 @@ type CopilotSource struct {
 	mu      sync.Mutex
 	alive   map[string]string // sessions alive at the last discovery → events.jsonl
 	cwds    map[string]string
-	clients map[string]string // session dir → client_name
+	ws      map[string]copilotWorkspace // session dir → workspace.yaml metadata
 	table   map[int]shells.Proc
 	tableAt time.Time
 	// todos is each session's todo list, kept between chunks of its events.jsonl.
@@ -95,8 +96,9 @@ func (c *CopilotSource) Discover(_ context.Context, since time.Time) ([]Session,
 			if info.ModTime().Before(since) && !live && !wasAlive {
 				continue
 			}
+			ws := c.workspaceOf(dir)
 			s := Session{Agent: "copilot", Account: d.Account, ID: id, Path: path, Cwd: c.cwdOf(path),
-				Client: c.clientOf(dir), Size: info.Size(), ModTime: info.ModTime()}
+				Client: ws.client, Title: ws.summary, Size: info.Size(), ModTime: info.ModTime()}
 			switch {
 			case live:
 				nowAlive[key] = path
@@ -203,33 +205,53 @@ func (c *CopilotSource) cwdOf(path string) string {
 	return cwd
 }
 
-// clientOf reads client_name from the session's workspace.yaml (cached once found).
-func (c *CopilotSource) clientOf(dir string) string {
-	c.mu.Lock()
-	client, ok := c.clients[dir]
-	c.mu.Unlock()
-	if ok {
-		return client
-	}
-	b, _, _ := readRecords(filepath.Join(dir, "workspace.yaml"), 0, cwdHeadMax)
-	client = copilotClientName(b)
-	if client == "" {
-		return ""
-	}
-	c.mu.Lock()
-	if c.clients == nil || len(c.clients) > 4096 {
-		c.clients = map[string]string{}
-	}
-	c.clients[dir] = client
-	c.mu.Unlock()
-	return client
+// copilotWorkspace is what a session's workspace.yaml says, with the file's mtime and
+// size when read. copilot rewrites the file when it names the session (summary).
+type copilotWorkspace struct {
+	mod     time.Time
+	size    int64
+	client  string
+	summary string
 }
 
-// copilotClientName is workspace.yaml's top-level client_name ("" when absent). The
+// workspaceOf reads client_name and summary from the session's workspace.yaml (re-read
+// only when the file's mtime or size changes).
+func (c *CopilotSource) workspaceOf(dir string) copilotWorkspace {
+	p := filepath.Join(dir, "workspace.yaml")
+	info, err := os.Stat(p)
+	if err != nil || !info.Mode().IsRegular() {
+		return copilotWorkspace{}
+	}
+	c.mu.Lock()
+	prev, ok := c.ws[dir]
+	c.mu.Unlock()
+	if ok && prev.mod.Equal(info.ModTime()) && prev.size == info.Size() {
+		return prev
+	}
+	b, err := readHead(p, cwdHeadMax)
+	if err != nil {
+		return copilotWorkspace{}
+	}
+	ws := copilotWorkspace{
+		mod:     info.ModTime(),
+		size:    info.Size(),
+		client:  copilotYAMLField(b, "client_name:", 80),
+		summary: copilotYAMLField(b, "summary:", 200),
+	}
+	c.mu.Lock()
+	if c.ws == nil || len(c.ws) > 4096 {
+		c.ws = map[string]copilotWorkspace{}
+	}
+	c.ws[dir] = ws
+	c.mu.Unlock()
+	return ws
+}
+
+// copilotYAMLField is workspace.yaml's top-level value for prefix ("" when absent). The
 // file is flat key: value lines, so a line scan reads it without a YAML parser.
-func copilotClientName(b []byte) string {
+func copilotYAMLField(b []byte, prefix string, maxLen int) string {
 	for line := range bytes.Lines(b) {
-		v, ok := bytes.CutPrefix(line, []byte("client_name:"))
+		v, ok := bytes.CutPrefix(line, []byte(prefix))
 		if !ok {
 			continue
 		}
@@ -237,9 +259,23 @@ func copilotClientName(b []byte) string {
 		if len(s) >= 2 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
 			s = s[1 : len(s)-1]
 		}
-		return chat.Truncate(s, 80)
+		if strings.HasPrefix(s, "|") || strings.HasPrefix(s, ">") {
+			return "" // a block scalar: its text is on the lines below, not read here
+		}
+		return chat.Truncate(s, maxLen)
 	}
 	return ""
+}
+
+// readHead reads at most max bytes from the start of path. Unlike readRecords it keeps a
+// last line with no newline: workspace.yaml is written whole, not appended to.
+func readHead(path string, max int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, max))
 }
 
 // Read implements Source.
@@ -369,7 +405,7 @@ func (p *copilotPermission) elicitation(id string) *protocol.AgentElicitation {
 	raw, _ := json.Marshal(args)
 	callID := cmpOr(p.ToolCallID, id)
 	tc := copilotToolCall(callID, name, "", raw)
-	tc.Status = "pending"
+	tc.Status = protocol.ToolPending
 	if len(args) == 0 {
 		tc.Input = ""
 	}
@@ -438,7 +474,7 @@ func copilotShellExitCode(s string) (int, bool) {
 
 // copilotToolCall describes a tool call from its name and arguments.
 func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.AgentToolCall {
-	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: cmpOr(title, name),
+	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: protocol.ToolRunning, Kind: protocol.ToolOther, Title: cmpOr(title, name),
 		Input: chat.Redact(chat.TruncateJSON(string(args), 4000))}
 	var a struct {
 		Command     string `json:"command"`
@@ -448,28 +484,28 @@ func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.Agen
 	_ = json.Unmarshal(args, &a)
 	switch name {
 	case "bash", "powershell", "shell", "write_bash", "write_powershell":
-		tc.Kind = "execute"
+		tc.Kind = protocol.ToolExecute
 		if a.Command != "" {
 			tc.Title = "Run: " + chat.Redact(chat.Truncate(a.Command, 200))
 		}
 	case "edit", "create", "str_replace_editor", "str_replace", "write", "apply_patch":
-		tc.Kind = "edit"
+		tc.Kind = protocol.ToolEdit
 		if a.Path != "" {
 			tc.Paths = []string{a.Path}
 			tc.Title = "Edit: " + a.Path
 		}
 	case "view", "read", "read_file":
-		tc.Kind = "read"
+		tc.Kind = protocol.ToolRead
 		if a.Path != "" {
 			tc.Paths = []string{a.Path}
 			tc.Title = "Read: " + a.Path
 		}
 	case "grep", "glob", "search":
-		tc.Kind = "search"
+		tc.Kind = protocol.ToolSearch
 	case "web_fetch", "fetch":
-		tc.Kind = "fetch"
+		tc.Kind = protocol.ToolFetch
 	case "task", "agent":
-		tc.Kind = "think"
+		tc.Kind = protocol.ToolThink
 		if a.Description != "" && title == "" {
 			tc.Title = "Agent: " + chat.Truncate(a.Description, 200)
 		}
@@ -506,7 +542,8 @@ func CopilotEvents(sessionID string, lines []byte) []protocol.AgentChatEvent {
 // copilotEvents is CopilotEvents with the todo list kept from the file's earlier chunks.
 func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protocol.AgentChatEvent {
 	var out []protocol.AgentChatEvent
-	status, waiting, model := "", "", ""
+	var status protocol.ChatStatus
+	waiting, model := "", ""
 	final := false
 	tools := map[string]*protocol.AgentToolCall{}
 	// prompts are the prompts still open in these lines, oldest first (copilot can ask
@@ -525,7 +562,9 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 		}
 		out = append(out, ev)
 	}
-	set := func(s string, at time.Time) { add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}, at) }
+	set := func(s protocol.ChatStatus, at time.Time) {
+		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}, at)
+	}
 	needsYou := func(at time.Time) {
 		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusAwaitingDecision, Text: prompts[0].what}, at)
 	}
@@ -564,7 +603,7 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 			}
 		}
 	}
-	turnEnd := func(reason string, at time.Time) {
+	turnEnd := func(reason protocol.StopReason, at time.Time) {
 		if status == protocol.ChatStatusIdle || status == protocol.ChatStatusDone {
 			return
 		}
@@ -656,21 +695,21 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 				tc = &protocol.AgentToolCall{ID: d.ToolCallID, Name: "tool"}
 			}
 			delete(tools, d.ToolCallID)
-			tc.Status = "completed"
+			tc.Status = protocol.ToolCompleted
 			if d.Success != nil && !*d.Success {
-				tc.Status = "failed"
+				tc.Status = protocol.ToolFailed
 			}
 			if d.ShellExecution != nil && d.ShellExecution.ExitCode != nil {
 				n := *d.ShellExecution.ExitCode
 				tc.ExitCode = &n
 				if n != 0 {
-					tc.Status = "failed"
+					tc.Status = protocol.ToolFailed
 				}
-			} else if tc.Kind == "execute" && d.Result != nil {
+			} else if tc.Kind == protocol.ToolExecute && d.Result != nil {
 				if code, ok := copilotShellExitCode(d.Result.Content); ok {
 					tc.ExitCode = &code
 					if code != 0 {
-						tc.Status = "failed"
+						tc.Status = protocol.ToolFailed
 					}
 				}
 			}
@@ -682,7 +721,7 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 			}
 			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ParentToolCallID: d.ParentToolCallID, ToolCall: tc}, at)
 			// A sub-agent's todos don't replace the session's plan card.
-			if plan := todos.done(d.ToolCallID, tc.Status == "completed"); plan != nil && d.ParentToolCallID == "" {
+			if plan := todos.done(d.ToolCallID, tc.Status == protocol.ToolCompleted); plan != nil && d.ParentToolCallID == "" {
 				add(protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan}, at)
 			}
 			if slices.ContainsFunc(prompts, func(p copilotPrompt) bool { return p.id == "tool:"+d.ToolCallID }) {

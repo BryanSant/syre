@@ -47,7 +47,7 @@ the card and in the transcript, not delivered) and the interrupt step decides.
 | a job changing state (`job_at`) | the job list (agent-reported jobs merged with the process tree) |
 
 Per foreground command (`foreground`: the newest running command tool call of the main
-agent, matched to the newest live shell started with it) and per unfinished job (`jobs`) it
+agent, matched to the newest live shell started with it) and per unfinished node of its tree but its servers (`jobs`, from `nodes`) it
 reports CPU and I/O too, and when the command's process already exited while its tool call
 still runs. That splits "busy" into **working** (CPU), **polling** (I/O without CPU: it is
 still talking to something) and **inert** (neither).

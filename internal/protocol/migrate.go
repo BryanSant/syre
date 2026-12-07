@@ -24,9 +24,6 @@ const (
 	MsgMigrateUndoResult = "migrate.undo.result"
 )
 
-// ErrKindMigration is the failure category of an attempt whose migration failed.
-const ErrKindMigration = "migration"
-
 // MigrateInspectPayload asks A about the work tree at Dir. BaseSHA (optional) is the
 // commit the task started from, for the files its commits changed.
 type MigrateInspectPayload struct {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/branchtpl"
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/githost"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/pipeline/spec"
@@ -326,18 +327,58 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 
 // --- Project Repo Registry (/api/repos, /api/projects/{id}/repos) ---
 
-func (s *Server) writeRepoList(w http.ResponseWriter, r *http.Request, list []store.Repo) {
-	// Each repo with the machines that have a checkout of it (SYR-WCH0N).
-	type repoView struct {
-		store.Repo `json:",inline"`
-		Checkouts  []MachineCheckout `json:"checkouts,omitempty"`
+// repoView is a repo as the web app reads it.
+type repoView struct {
+	store.Repo `json:",inline"`
+	// CloneURL is a hosted repo's URL on the hub's address (its public URL, else the one
+	// the request used).
+	CloneURL string `json:"clone_url,omitempty"`
+	// SSHURL is its SSH URL on the same host, when the hub serves SSH ([git] ssh_listen).
+	SSHURL string `json:"ssh_url,omitempty"`
+	// Mirror is a hosted repo's mirror on a machine (nil: none).
+	Mirror    *githost.MirrorView `json:"mirror,omitempty"`
+	Checkouts []MachineCheckout   `json:"checkouts,omitempty"`
+}
+
+// repoViews are list's repos with a hosted repo's clone URL, and, withCheckouts, the
+// machines that have a checkout of each (SYR-WCH0N).
+func (s *Server) repoViews(r *http.Request, list []store.Repo, withCheckouts bool) []repoView {
+	ctx := r.Context()
+	var byRepo map[string][]MachineCheckout
+	byHosted := map[string][]MachineCheckout{}
+	if withCheckouts {
+		byRepo, _ = s.hub.checkoutsByRepo(ctx)
+		if keys := s.hub.hostedKeys(ctx, list); len(keys) > 0 {
+			for url, cos := range byRepo {
+				if id, ok := keys[hostedPathKey(url)]; ok {
+					byHosted[id] = append(byHosted[id], cos...)
+				}
+			}
+		}
 	}
-	byRepo, _ := s.hub.checkoutsByRepo(r.Context())
 	views := make([]repoView, 0, len(list))
 	for _, repo := range list {
-		views = append(views, repoView{Repo: repo, Checkouts: byRepo[gitutil.NormalizeRemoteURL(repo.RemoteURL)]})
+		v := repoView{Repo: repo, Checkouts: byRepo[gitutil.NormalizeRemoteURL(repo.RemoteURL)]}
+		if repo.Hosted() {
+			v.Checkouts = byHosted[repo.ID]
+			base := s.hub.requestBase(r)
+			if u, err := s.hub.hostedURL(ctx, repo.ID, base); err == nil {
+				v.CloneURL = u
+			}
+			v.SSHURL = s.hub.hostedSSHURL(ctx, repo.ID, base)
+			if gh := s.hub.mods.githost; gh != nil {
+				if m, ok, err := gh.Mirror(ctx, repo.ID); err == nil && ok {
+					v.Mirror = &m
+				}
+			}
+		}
+		views = append(views, v)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"repos": views})
+	return views
+}
+
+func (s *Server) writeRepoList(w http.ResponseWriter, r *http.Request, list []store.Repo) {
+	writeJSON(w, http.StatusOK, map[string]any{"repos": s.repoViews(r, list, true)})
 }
 
 func (s *Server) handleListRepos(w http.ResponseWriter, r *http.Request) {
@@ -377,8 +418,20 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 		Pipeline      string `json:"pipeline"`
 		DeliveryMode  string `json:"delivery_mode"`
 		MergeStyle    string `json:"merge_style"`
+		// Hosted: the hub hosts the new repo (no remote_url); ImportURL, optional, is a
+		// repository (a URL the hub reaches, or a path on the hub) whose branches and tags
+		// it starts with.
+		Hosted    bool   `json:"hosted"`
+		ImportURL string `json:"import_url"`
 	}
 	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if body.Hosted {
+		s.createHostedRepo(w, r, projectID, hostedRepoRequest{
+			Name: body.Name, DefaultBranch: body.DefaultBranch, Pipeline: body.Pipeline, DeliveryMode: body.DeliveryMode,
+			MergeStyle: body.MergeStyle, ImportURL: body.ImportURL, RemoteURL: body.RemoteURL,
+		})
 		return
 	}
 
@@ -528,12 +581,27 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 	}
 	if body.Name != nil {
 		repo.Name = strings.TrimSpace(*body.Name)
+		if repo.Hosted() && !githost.ValidName(repo.Name) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a hosted repo's name is one URL segment: letters, digits, '.', '_' and '-'"})
+			return
+		}
 	}
 	if body.RemoteURL != nil {
+		if repo.Hosted() && strings.TrimSpace(*body.RemoteURL) != "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a repo Syre hosts has no remote_url: machines get the hub's URL"})
+			return
+		}
 		repo.RemoteURL = strings.TrimSpace(*body.RemoteURL)
 	}
+	branchChanged := false
 	if body.DefaultBranch != nil {
-		repo.DefaultBranch = strings.TrimSpace(*body.DefaultBranch)
+		b := strings.TrimSpace(*body.DefaultBranch)
+		if repo.Hosted() && !githost.ValidBranch(b) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid default_branch for a hosted repo"})
+			return
+		}
+		branchChanged = b != repo.DefaultBranch
+		repo.DefaultBranch = b
 	}
 	if body.Pipeline != nil {
 		text, err := normalizeRepoPipeline(*body.Pipeline)
@@ -549,6 +617,10 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid delivery_mode"})
 			return
 		}
+		if repo.Hosted() && !hostedDeliveryMode(mode) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": errHostedPRMode.Error()})
+			return
+		}
 		repo.DeliveryMode = mode
 	}
 	if body.MergeStyle != nil {
@@ -558,6 +630,12 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		repo.MergeStyle = style
+	}
+	if repo.Hosted() && branchChanged && s.hub.mods.githost != nil {
+		if err := s.hub.mods.githost.SetDefaultBranch(r.Context(), repo.ID, repo.DefaultBranch); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "set the hosted repo's default branch: " + err.Error()})
+			return
+		}
 	}
 	if err := s.store.UpdateRepo(r.Context(), repo); err != nil {
 		writeWorkError(w, err)

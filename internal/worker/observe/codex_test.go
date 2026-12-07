@@ -33,18 +33,22 @@ func TestCodexEventsFromRollout(t *testing.T) {
 		if ev.AgentSessionID != "sess-1" || ev.At.IsZero() {
 			t.Fatalf("event without session or time: %+v", ev)
 		}
-		s := ev.Kind
+		s := string(ev.Kind)
 		switch ev.Kind {
 		case protocol.EventStatus:
-			s += ":" + ev.Status
+			s += ":" + string(ev.Status)
 		case protocol.EventUserMessage, protocol.EventMessage:
 			s += ":" + ev.Text
 		case protocol.EventToolCall:
-			s += ":" + ev.ToolCall.Status + ":" + ev.ToolCall.Kind + ":" + ev.ToolCall.Title
+			s += ":" + string(ev.ToolCall.Status) + ":" + string(ev.ToolCall.Kind) + ":" + ev.ToolCall.Title
 		case protocol.EventTurnEnd:
-			s += ":" + ev.StopReason
+			s += ":" + string(ev.StopReason)
 		case protocol.EventUsage:
 			s += ":" + ev.MessageID[:5]
+		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
+			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventRateLimit,
+			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
+			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 		got = append(got, s)
 	}

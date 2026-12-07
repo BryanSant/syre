@@ -19,6 +19,7 @@ import (
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
@@ -139,7 +140,7 @@ func (s *SessionDiscovery) Resync() {
 	s.mu.Lock()
 	var live []protocol.ExternalSessionPayload
 	for _, p := range s.activeExternal {
-		if p.Status != "done" {
+		if p.Status != protocol.ChatStatusDone {
 			live = append(live, p)
 		}
 	}
@@ -162,7 +163,7 @@ func (s *SessionDiscovery) observedPIDs() map[string]int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, p := range s.activeExternal {
-		if p.Status == "done" {
+		if p.Status == protocol.ChatStatusDone {
 			continue
 		}
 		if p.Source == "passive" {
@@ -256,7 +257,7 @@ func (s *SessionDiscovery) PollHookEvents(ctx context.Context) {
 		if !ok {
 			continue
 		}
-		s.recordHookMeta(payload.ExternalID, ev, payload.Status == "done")
+		s.recordHookMeta(payload.ExternalID, ev, payload.Status == protocol.ChatStatusDone)
 		if payload.Cwd != "" && payload.Branch == "" {
 			if b := quickGitBranch(ctx, payload.Cwd); b != "" {
 				payload.Branch = b
@@ -359,129 +360,19 @@ func parseHookEvent(line string) (HookEvent, protocol.ExternalSessionPayload, bo
 	}, true
 }
 
-func normalizeHookStatus(ev string) string {
+func normalizeHookStatus(ev string) protocol.ChatStatus {
 	switch strings.ToLower(strings.TrimSpace(ev)) {
 	case "stop", "idle":
-		return "idle"
+		return protocol.ChatStatusIdle
 	case "done", "completed", "sessionend":
-		return "done"
+		return protocol.ChatStatusDone
 	case "notification", "awaiting_decision", "waiting_input", "permissionrequest":
-		return "awaiting_decision"
+		return protocol.ChatStatusAwaitingDecision
 	case "fail", "failed", "error":
-		return "fail"
+		return protocol.ChatStatusFailed
 	default:
-		return "working"
+		return protocol.ChatStatusWorking
 	}
-}
-
-// passiveAgentBinaries maps an agent CLI's executable name to the agent.
-var passiveAgentBinaries = map[string]string{
-	"claude":  "claude",
-	"agy":     "agy",
-	"codex":   "codex",
-	"grok":    "grok",
-	"copilot": "copilot",
-}
-
-// passiveScriptAgents finds agents that run as a script of a JavaScript runtime, by a
-// marker in its first arguments: an npm-installed copilot runs
-// node .../@github/copilot/index.js (not @github/copilot-language-server, an editor's).
-var passiveScriptAgents = []struct{ marker, agent string }{
-	{"@github/copilot/", "copilot"},
-}
-
-// passiveAgent names the agent CLI a process runs, or "". argv is read only for a
-// JavaScript runtime. Executable names match exactly outside Windows, so a desktop app
-// ("Claude", "Cursor") is not taken for its CLI; on Windows they match case-insensitively
-// without .exe, and an installed desktop app's claude.exe is told apart by its path.
-func passiveAgent(name string, argv func() []string) string {
-	base := filepath.Base(filepath.ToSlash(name))
-	if i := strings.LastIndexAny(base, `\`); i >= 0 {
-		base = base[i+1:]
-	}
-	if runtime.GOOS == "windows" {
-		base = strings.TrimSuffix(strings.ToLower(base), ".exe")
-	}
-	if agent, ok := passiveAgentBinaries[base]; ok {
-		if runtime.GOOS == "windows" && agent == "claude" {
-			if a := argv(); len(a) > 0 && strings.Contains(strings.ToLower(a[0]), "anthropicclaude") {
-				return "" // the Claude desktop app
-			}
-		}
-		if agent == "codex" && isCodexServerArgv(argv()) {
-			return ""
-		}
-		return agent
-	}
-	rt := strings.TrimSuffix(strings.ToLower(base), ".exe")
-	if versionName(rt) || strings.HasPrefix(rt, "agent-host") || strings.HasPrefix(rt, "grok-") {
-		// (grok links to the binary it downloaded: ~/.grok/downloads/agent-host-2.0.5-macos-aarch64,
-		// grok-macos-aarch64; macOS names the process after it.)
-		// A versioned executable behind a symlink (~/.local/bin/claude →
-		// ~/.local/share/claude/versions/2.1.332): the OS names the process by the file,
-		// argv[0] by the command the user typed.
-		if a := argv(); len(a) > 0 {
-			if agent, ok := passiveAgentBinaries[argv0Name(a)]; ok {
-				return agent
-			}
-		}
-		return ""
-	}
-	// Recent node names its main thread, and so the process on Linux: "node-MainThread";
-	// a single-executable app (copilot) shows just "MainThread", its argv[0] the command.
-	if rt != "node" && rt != "bun" && rt != "mainthread" && !strings.HasPrefix(rt, "node-") {
-		return ""
-	}
-	a := argv()
-	if len(a) > 0 {
-		if agent, ok := passiveAgentBinaries[argv0Name(a)]; ok {
-			return agent
-		}
-	}
-	for i := 0; i < len(a) && i < 3; i++ {
-		arg := strings.ToLower(strings.ReplaceAll(a[i], `\`, "/"))
-		for _, m := range passiveScriptAgents {
-			if strings.Contains(arg, m.marker) {
-				return m.agent
-			}
-		}
-	}
-	return ""
-}
-
-// isCodexServerArgv reports Codex's background server/daemon helpers (app-server,
-// mcp-server, or anything launched from packages/app-server-daemon/), which are not
-// interactive user sessions.
-func isCodexServerArgv(a []string) bool {
-	if len(a) == 0 {
-		return false
-	}
-	if strings.Contains(strings.ToLower(strings.ReplaceAll(a[0], `\`, "/")), "/app-server-daemon/") {
-		return true
-	}
-	for _, arg := range a[1:] {
-		if arg == "app-server" || arg == "mcp-server" {
-			return true
-		}
-	}
-	return false
-}
-
-// argv0Name is the command a process was started as: argv[0]'s base name, lower case,
-// without .exe.
-func argv0Name(a []string) string {
-	if len(a) == 0 {
-		return ""
-	}
-	return strings.TrimSuffix(strings.ToLower(filepath.Base(strings.ReplaceAll(a[0], `\`, "/"))), ".exe")
-}
-
-// versionName reports a process name that is a version ("2.1.332"): digits and dots.
-func versionName(n string) bool {
-	if n == "" || n[0] < '0' || n[0] > '9' {
-		return false
-	}
-	return strings.Trim(n, "0123456789.") == "" && strings.Contains(n, ".")
 }
 
 // passiveActiveCPUThreshold is the %CPU threshold above which a passively discovered
@@ -554,7 +445,7 @@ func (s *SessionDiscovery) ScanPassiveProcesses(ctx context.Context) {
 			continue
 		}
 		e := psEntry{pid: p.PID, ppid: p.PPID, comm: p.Name, checked: true}
-		if agent := passiveAgent(p.Name, func() []string { return src.Argv(p.PID) }); agent != "" {
+		if agent := ownership.AgentOf(p.Name, func() []string { return src.Argv(p.PID) }); agent != "" {
 			// Only agent processes need their start and CPU (costly per process on Windows).
 			src.Details(&p)
 			e.agent = agent
@@ -595,7 +486,7 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 	s.mu.Lock()
 	hookCovered := make(map[string]bool)
 	for _, prev := range s.activeExternal {
-		if (prev.Source == "hook" || prev.Source == "transcript") && prev.Status != "done" && prev.Cwd != "" {
+		if (prev.Source == "hook" || prev.Source == "transcript") && prev.Status != protocol.ChatStatusDone && prev.Cwd != "" {
 			hookCovered[prev.Agent+"|"+filepath.Clean(prev.Cwd)] = true
 		}
 	}
@@ -619,7 +510,7 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 		}
 		agent := p.agent
 		if !p.checked && agent == "" {
-			agent = passiveAgent(p.comm, func() []string { return nil })
+			agent = ownership.AgentOf(p.comm, func() []string { return nil })
 		}
 		if agent == "" || sourced[agent] {
 			continue
@@ -647,9 +538,9 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 		}
 		seenNow[extID] = true
 
-		status := "idle"
+		status := protocol.ChatStatusIdle
 		if p.pcpu >= passiveActiveCPUThreshold {
-			status = "working"
+			status = protocol.ChatStatusWorking
 		}
 
 		branch := quickGitBranch(ctx, cwd)
@@ -683,17 +574,17 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 	}
 	var finished []protocol.ExternalSessionPayload
 	for id, prev := range s.activeExternal {
-		if prev.Status == "done" {
+		if prev.Status == protocol.ChatStatusDone {
 			continue
 		}
 		if prev.Source == "passive" && !seenNow[id] {
-			prev.Status = "done"
+			prev.Status = protocol.ChatStatusDone
 			s.activeExternal[id] = prev
 			delete(s.passiveAncestors, id)
 			finished = append(finished, prev)
 		} else if prev.Source == "hook" {
 			if meta, ok := s.hookMeta[id]; ok && meta.pid > 0 && !allLivePIDs[meta.pid] {
-				prev.Status = "done"
+				prev.Status = protocol.ChatStatusDone
 				s.activeExternal[id] = prev
 				delete(s.hookMeta, id)
 				finished = append(finished, prev)
@@ -742,65 +633,55 @@ func ancestorChain(pid int, parent map[int]int) []int {
 	return out
 }
 
-// resolveParentAndTranscript populates ParentExternalID (by walking p's process
-// ancestors against all known session PIDs, including across different agents) and
-// HasTranscript (whether syred knows a readable transcript for p).
-func (s *SessionDiscovery) resolveParentAndTranscript(p *protocol.ExternalSessionPayload) {
-	if p.Source == "transcript" {
-		p.HasTranscript = true
-	} else if s.observed != nil && s.observed.hasTranscript(p.ExternalID) {
-		p.HasTranscript = true
-	}
-
+// nested reports a hook or process-scan session whose agent runs under another
+// session's agent (walking p's process ancestors against every known session's process,
+// across agents): it is a node of that session's tree, never a row of its own. A
+// transcript-observed row is never nested (ownership.Rows already decided).
+func (s *SessionDiscovery) nested(p protocol.ExternalSessionPayload) bool {
 	var anc []int
+	s.mu.Lock()
 	switch p.Source {
-	case "transcript":
-		if s.observed != nil {
-			anc = s.observed.ancestorsOf(p.ExternalID)
-		}
 	case "hook":
-		s.mu.Lock()
-		if meta, ok := s.hookMeta[p.ExternalID]; ok && len(meta.ancestors) > 0 {
+		if meta, ok := s.hookMeta[p.ExternalID]; ok {
 			anc = append([]int(nil), meta.ancestors...)
 		}
-		s.mu.Unlock()
 	case "passive":
-		s.mu.Lock()
-		if a := s.passiveAncestors[p.ExternalID]; len(a) > 0 {
-			anc = append([]int(nil), a...)
-		}
-		s.mu.Unlock()
+		anc = append([]int(nil), s.passiveAncestors[p.ExternalID]...)
 	}
+	s.mu.Unlock()
 	if len(anc) == 0 {
-		return
+		return false
 	}
-	pids := s.observedPIDs()
-	if len(pids) == 0 {
-		return
-	}
-	pidToExt := make(map[int]string, len(pids))
-	for extID, pid := range pids {
+	pids := map[int]bool{}
+	for extID, pid := range s.observedPIDs() {
 		if pid > 0 && extID != p.ExternalID {
-			pidToExt[pid] = extID
+			pids[pid] = true
 		}
 	}
 	for _, a := range anc {
-		if parentExt, ok := pidToExt[a]; ok {
-			p.ParentExternalID = parentExt
-			return
+		if pids[a] {
+			return true
 		}
 	}
+	return false
 }
 
 func (s *SessionDiscovery) emitIfChanged(p protocol.ExternalSessionPayload) {
-	s.resolveParentAndTranscript(&p)
+	if s.nested(p) {
+		s.mu.Lock()
+		prev, exists := s.activeExternal[p.ExternalID]
+		delete(s.activeExternal, p.ExternalID)
+		s.mu.Unlock()
+		if exists && prev.Status != "done" && s.emit != nil {
+			// Reported as a row before its root was known: that row ends.
+			prev.Status, prev.Tool = "done", ""
+			s.emit(prev)
+		}
+		return
+	}
 	s.mu.Lock()
 	prev, exists := s.activeExternal[p.ExternalID]
-	if p.ParentExternalID == "" && exists && prev.ParentExternalID != "" && p.Status == "done" {
-		// Preserve parent link on final done transition (hookMeta/passiveAncestors may have been cleared).
-		p.ParentExternalID = prev.ParentExternalID
-	}
-	changed := !exists || prev.Status != p.Status || prev.Tool != p.Tool || prev.Event != p.Event || prev.Cwd != p.Cwd || prev.Branch != p.Branch || prev.Model != p.Model || prev.Waiting != p.Waiting || prev.ParentExternalID != p.ParentExternalID || prev.HasTranscript != p.HasTranscript || len(p.ChangedFiles) > 0 || (p.Title != "" && p.Title != prev.Title) || (p.Summary != "" && p.Summary != prev.Summary) || (p.Settlement != "" && p.Settlement != prev.Settlement)
+	changed := !exists || prev.Status != p.Status || prev.Tool != p.Tool || prev.Event != p.Event || prev.Cwd != p.Cwd || prev.Branch != p.Branch || prev.Model != p.Model || prev.Waiting != p.Waiting || len(p.ChangedFiles) > 0 || (p.Title != "" && p.Title != prev.Title) || (p.Summary != "" && p.Summary != prev.Summary) || (p.Settlement != "" && p.Settlement != prev.Settlement)
 	if changed {
 		s.activeExternal[p.ExternalID] = p
 	}

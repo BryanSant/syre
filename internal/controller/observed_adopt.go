@@ -47,19 +47,19 @@ type AdoptObservedRequest struct {
 
 // AdoptObservedResult describes the outcome (or live conflict) of an Adopt call.
 type AdoptObservedResult struct {
-	OK         bool   `json:"ok"`
-	State      string `json:"state"` // "adopted" | "waiting" | "conflict" | "cannot_stop"
-	TaskID     string `json:"task_id,omitempty"`
-	ChatID     string `json:"chat_id,omitempty"`
-	ChatSID    string `json:"chat_sid,omitempty"`
-	Live       bool   `json:"live,omitzero"`
-	PID        int    `json:"pid,omitzero"`
-	Status     string `json:"status,omitempty"` // idle | working | awaiting_decision | done
-	ActiveJobs int    `json:"active_jobs,omitzero"`
-	LockHeld   bool   `json:"lock_held,omitzero"`
-	CanStop    bool   `json:"can_stop,omitzero"`
-	StoppedPID int    `json:"stopped_pid,omitzero"`
-	Reason     string `json:"reason,omitempty"`
+	OK         bool                `json:"ok"`
+	State      string              `json:"state"` // "adopted" | "waiting" | "conflict" | "cannot_stop"
+	TaskID     string              `json:"task_id,omitempty"`
+	ChatID     string              `json:"chat_id,omitempty"`
+	ChatSID    string              `json:"chat_sid,omitempty"`
+	Live       bool                `json:"live,omitzero"`
+	PID        int                 `json:"pid,omitzero"`
+	Status     protocol.ChatStatus `json:"status,omitempty"`
+	ActiveJobs int                 `json:"active_jobs,omitzero"`
+	LockHeld   bool                `json:"lock_held,omitzero"`
+	CanStop    bool                `json:"can_stop,omitzero"`
+	StoppedPID int                 `json:"stopped_pid,omitzero"`
+	Reason     string              `json:"reason,omitempty"`
 }
 
 // ObservedAdoptUpdate is broadcast over fleet.update (kind: "observed_adopt") when an
@@ -81,17 +81,17 @@ type ReleaseChatRequest struct {
 
 // ReleaseChatResult reports the released session's details and optional CLI hint.
 type ReleaseChatResult struct {
-	OK         bool              `json:"ok"`
-	ChatID     string            `json:"chat_id"`
-	ChatSID    string            `json:"chat_sid,omitempty"`
-	Status     string            `json:"status,omitempty"`
-	SessionID  string            `json:"session_id,omitempty"`
-	Cwd        string            `json:"cwd,omitempty"`
-	Agent      string            `json:"agent,omitempty"`
-	CLICommand string            `json:"cli_command,omitempty"`
-	Env        map[string]string `json:"env,omitempty"`
-	Conflict   bool              `json:"conflict,omitzero"`
-	Reason     string            `json:"reason,omitempty"`
+	OK         bool                `json:"ok"`
+	ChatID     string              `json:"chat_id"`
+	ChatSID    string              `json:"chat_sid,omitempty"`
+	Status     protocol.ChatStatus `json:"status,omitempty"`
+	SessionID  string              `json:"session_id,omitempty"`
+	Cwd        string              `json:"cwd,omitempty"`
+	Agent      string              `json:"agent,omitempty"`
+	CLICommand string              `json:"cli_command,omitempty"`
+	Env        map[string]string   `json:"env,omitempty"`
+	Conflict   bool                `json:"conflict,omitzero"`
+	Reason     string              `json:"reason,omitempty"`
 }
 
 // pendingAdoptState holds hub-side in-memory "Adopt when idle" watches.
@@ -316,7 +316,7 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 		AccountID:      acctID,
 		Model:          cmp.Or(res.Model, t.Model),
 		Cwd:            cwd,
-		AgentSessionID: t.ExternalID,
+		AgentSessionID: res.SessionID,
 		Status:         protocol.ChatStatusIdle,
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -329,7 +329,7 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 	if m := cmp.Or(res.Model, t.Model); m != "" {
 		cs.Model = m
 	}
-	cs.AgentSessionID = t.ExternalID
+	cs.AgentSessionID = res.SessionID
 	if projID, err := h.resolveChatProjectID(ctx, "", t.IssueID, t.ID, "", t.RepoID, cs.WorkerID, cs.Cwd); err == nil {
 		cs.ProjectID = projID
 	} else {
@@ -348,6 +348,10 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 			ev.ChatID = cs.ID
 			ev.Seq = 0
 			h.emitChatEvent(ctx, cs.ID, ev, emitOpts{})
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
+			protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
+			protocol.EventSubagent, protocol.EventJob, protocol.EventTitle, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	notice := "Adopted into Syre."
@@ -358,7 +362,7 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 		cause: &cause,
 		update: func(s *store.ChatSession) {
 			s.Status = protocol.ChatStatusIdle
-			s.AgentSessionID = t.ExternalID
+			s.AgentSessionID = res.SessionID
 		},
 	})
 

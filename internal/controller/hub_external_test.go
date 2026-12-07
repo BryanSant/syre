@@ -18,7 +18,7 @@ func TestObservedSessionStaysDoneWithoutNewActivity(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")
-	report := func(id, status, activity string) string {
+	report := func(id string, status protocol.ChatStatus, activity string) string {
 		t.Helper()
 		th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
 			ExternalID: id, Agent: "agy", Cwd: "/w", Status: status, Source: "transcript", Activity: activity,
@@ -197,102 +197,43 @@ func TestObservedSessionIgnoredWhenOwnedByManagedChat(t *testing.T) {
 		t.Fatalf("released chat's session should be observable again, got status=%s", got.Status)
 	}
 }
-
-func TestExternalSubagentFoldingAndParentLinks(t *testing.T) {
+func TestObservedReadySession(t *testing.T) {
+	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
-	if err := th.st.UpsertWorker(ctx, store.Worker{ID: "w-boca", Name: "bocabox", Status: "online"}); err != nil {
+	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")
+
+	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
+		ExternalID: "agy-ready", Agent: "agy", Cwd: "/w", Status: protocol.ChatStatusReady, Source: "transcript",
+	})
+	task, err := th.st.GetExternalTask(ctx, "w-obs", "agy-ready")
+	if err != nil {
 		t.Fatal(err)
 	}
+	if task.Status != protocol.TaskStatusIdle {
+		t.Fatalf("ready observed task status = %q, want idle", task.Status)
+	}
+	act, ok := th.h.sessionActivity("task:" + task.ID)
+	if !ok || act.State != protocol.ActivityDone || act.Label != protocol.ActivityReadyLabel || act.Settlement != "" {
+		t.Fatalf("ready observed activity = %+v (ok=%v), want done, Ready, no settlement", act, ok)
+	}
 
-	// 1. Parent transcript-backed claude session.
-	th.h.handleExternalSession(ctx, "w-boca", protocol.ExternalSessionPayload{
-		ExternalID:    "parent-claude",
-		Agent:         "claude",
-		Cwd:           "/srv/app",
-		Title:         "Maven Central 429 Google fallback",
-		Status:        "working",
-		Source:        "transcript",
-		HasTranscript: true,
+	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
+		ExternalID: "agy-ready", Agent: "agy", Cwd: "/w", Status: protocol.ChatStatusDone, Source: "transcript",
 	})
-	parent, err := th.st.GetExternalTask(ctx, "w-boca", "parent-claude")
+	ended, err := th.st.GetExternalTask(ctx, "w-obs", "agy-ready")
 	if err != nil {
-		t.Fatalf("parent task missing: %v", err)
+		t.Fatal(err)
 	}
-
-	// 2. Transcript-less child (claude -p via hook) folds into parent's Subagents; no standalone task created.
-	th.h.handleExternalSession(ctx, "w-boca", protocol.ExternalSessionPayload{
-		ExternalID:       "child-claude-p",
-		ParentExternalID: "parent-claude",
-		Agent:            "claude",
-		Cwd:              "/srv/app",
-		Status:           "working",
-		Tool:             "Bash",
-		Summary:          "Bash: jt.sh",
-		Source:           "hook",
-		Event:            "PreToolUse",
-		HasTranscript:    false,
-	})
-	if _, err := th.st.GetExternalTask(ctx, "w-boca", "child-claude-p"); err == nil {
-		t.Fatalf("expected no standalone task for transcript-less child session")
+	if ended.Status != protocol.TaskStatusCompleted {
+		t.Fatalf("ended observed task status = %q, want completed", ended.Status)
 	}
-	act, ok := th.h.sessionActivity("task:" + parent.ID)
-	// The folded child is an agent job on the parent's activity.
-	if !ok || len(act.Jobs) != 1 || act.Jobs[0].ID != "ext:child-claude-p" || act.Jobs[0].Kind != protocol.JobAgent ||
-		act.Jobs[0].State != protocol.ActivityWorking || act.Jobs[0].Label != "Bash: jt.sh" {
-		t.Fatalf("expected 1 folded agent job on parent activity, got ok=%v jobs=%+v", ok, act.Jobs)
+	if m, ok := taskTransitionPush(ended, protocol.TaskStatusIdle); ok {
+		t.Fatalf("an unused observed session's end is pushed: %+v", m)
 	}
-	// A worker's jobs report for the parent keeps the folded job beside its own.
-	if got := withFoldedJobs([]protocol.BackgroundJob{{ID: "call-1", Kind: protocol.JobShell}}, act.Jobs); len(got) != 2 || got[1].ID != "ext:child-claude-p" {
-		t.Fatalf("worker jobs report dropped the folded job: %+v", got)
-	}
-
-	// 3. Parent status update preserves folded sub-agent jobs (keepDetail).
-	th.h.handleExternalSession(ctx, "w-boca", protocol.ExternalSessionPayload{
-		ExternalID:    "parent-claude",
-		Agent:         "claude",
-		Cwd:           "/srv/app",
-		Status:        "working",
-		Tool:          "Read",
-		Source:        "transcript",
-		HasTranscript: true,
-	})
-	act, _ = th.h.sessionActivity("task:" + parent.ID)
-	if len(act.Jobs) != 1 || act.Jobs[0].ID != "ext:child-claude-p" {
-		t.Fatalf("expected parent status update to preserve the folded job, got %+v", act.Jobs)
-	}
-
-	// 4. Child finishes (idle/done) -> removed from parent's Jobs.
-	th.h.handleExternalSession(ctx, "w-boca", protocol.ExternalSessionPayload{
-		ExternalID:       "child-claude-p",
-		ParentExternalID: "parent-claude",
-		Agent:            "claude",
-		Cwd:              "/srv/app",
-		Status:           "done",
-		Source:           "hook",
-		HasTranscript:    false,
-	})
-	act, _ = th.h.sessionActivity("task:" + parent.ID)
-	if len(act.Jobs) != 0 {
-		t.Fatalf("expected the folded job to be removed on done, got %+v", act.Jobs)
-	}
-
-	// 5. Transcript-backed cross-agent child (grok under claude) creates a real task linked via ParentTaskID.
-	th.h.handleExternalSession(ctx, "w-boca", protocol.ExternalSessionPayload{
-		ExternalID:       "child-grok",
-		ParentExternalID: "parent-claude",
-		Agent:            "grok",
-		Cwd:              "/srv/app",
-		Title:            "Audit fallback mirrors",
-		Status:           "working",
-		Source:           "transcript",
-		HasTranscript:    true,
-	})
-	child, err := th.st.GetExternalTask(ctx, "w-boca", "child-grok")
-	if err != nil {
-		t.Fatalf("expected real task for transcript-backed child: %v", err)
-	}
-	if child.ParentTaskID != parent.ID || child.Agent != "grok" {
-		t.Fatalf("expected child.ParentTaskID=%s agent=grok, got parent=%q agent=%q", parent.ID, child.ParentTaskID, child.Agent)
+	worked := ended
+	worked.Title = "Fix the flaky test"
+	if m, ok := taskTransitionPush(worked, protocol.TaskStatusIdle); !ok || m.Category != PushCompleted {
+		t.Fatalf("a used observed session's end = %+v (ok=%v), want a completed push", m, ok)
 	}
 }

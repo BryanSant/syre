@@ -341,7 +341,7 @@ func codexLimits(s *codexRateSnapshot) []protocol.AgentRateLimit {
 					best = i
 				}
 			}
-			out[best].State = "exhausted"
+			out[best].State = protocol.RateLimitExhausted
 		}
 	}
 	return out
@@ -416,9 +416,9 @@ func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAcc
 	default:
 		out.Auth = protocol.AgentAuthStatus{State: protocol.AuthOK, Detail: text}
 		if strings.Contains(strings.ToLower(text), "api key") {
-			out.Auth.Method = "api_key"
+			out.Auth.Method = protocol.AuthAPIKey
 		} else {
-			out.Auth.Method = "oauth"
+			out.Auth.Method = protocol.AuthOAuth
 		}
 	}
 
@@ -426,7 +426,7 @@ func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAcc
 	defer cancel()
 	proc, err := e.launch(cctx, e.spec(acct, e.probeDir, "app-server"))
 	if err != nil {
-		out.ModelsSource = "fallback"
+		out.ModelsSource = protocol.ModelsFallback
 		out.UsageNote = "codex app-server did not start."
 		return out
 	}
@@ -438,7 +438,7 @@ func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAcc
 	}
 	go conn.serve()
 	if err := codexHandshake(cctx, conn); err != nil {
-		out.ModelsSource = "fallback"
+		out.ModelsSource = protocol.ModelsFallback
 		out.UsageNote = "codex app-server did not answer."
 		return out
 	}
@@ -457,17 +457,17 @@ func (e *codexEngine) Probe(ctx context.Context, acct Account) protocol.AgentAcc
 				out.Auth.Email = ar.Account.Email
 				switch ar.Account.Type {
 				case "chatgpt":
-					out.Auth.Method = "oauth"
+					out.Auth.Method = protocol.AuthOAuth
 				case "apiKey":
-					out.Auth.Method = "api_key"
+					out.Auth.Method = protocol.AuthAPIKey
 				}
 			}
 		}
 	}
 	if models, def, err := codexListModels(cctx, conn); err == nil && len(models) > 0 {
-		out.Models, out.DefaultModel, out.ModelsSource = models, def, "discovered"
+		out.Models, out.DefaultModel, out.ModelsSource = models, def, protocol.ModelsDiscovered
 	} else {
-		out.ModelsSource = "fallback"
+		out.ModelsSource = protocol.ModelsFallback
 	}
 	if out.Auth.State != protocol.AuthOK {
 		out.UsageNote = "Sign in to see usage."
@@ -579,7 +579,7 @@ type codexPending struct {
 	elicID      string
 	rpcID       jsontext.Value
 	method      string
-	kind        string
+	kind        protocol.ElicitationKind
 	permissions jsontext.Value
 	questionIDs []string
 	options     []string // option labels of the first question
@@ -1129,7 +1129,7 @@ func (s *codexSession) cancel(ctx context.Context) error {
 		s.mu.Unlock()
 		if stuck {
 			proc.Kill()
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "cancelled"})
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
 		}
 	}()
 	if err != nil {
@@ -1187,7 +1187,7 @@ func (s *codexSession) handleExit(gen, code int, stderr string) {
 		return
 	}
 	if t.cancelled {
-		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "cancelled"})
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
 		return
 	}
 	if t.errored {
@@ -1386,11 +1386,7 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 		if unmarshal(params, &n) == nil && len(n.Plan) > 0 {
 			plan := make([]protocol.AgentPlanItem, 0, len(n.Plan))
 			for _, p := range n.Plan {
-				st := p.Status
-				if st == "inProgress" {
-					st = "in_progress"
-				}
-				plan = append(plan, protocol.AgentPlanItem{Text: p.Step, Status: st})
+				plan = append(plan, protocol.AgentPlanItem{Text: p.Step, Status: PlanStatus(p.Status)})
 			}
 			s.emit(protocol.AgentChatEvent{Kind: protocol.EventPlan, TurnID: t.id, Plan: plan})
 		}
@@ -1479,7 +1475,7 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 		}
 		switch {
 		case n.Turn.Status == "interrupted" || cancelled:
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "cancelled"})
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
 		case n.Turn.Status == "failed":
 			if !errored {
 				te := codexTurnError{Message: "codex turn failed"}
@@ -1490,7 +1486,7 @@ func (s *codexSession) onNotify(gen int, method string, params jsontext.Value) {
 			}
 		default:
 			if !errored {
-				s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "end_turn"})
+				s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopEndTurn})
 			}
 		}
 	}
@@ -1576,7 +1572,7 @@ func (s *codexSession) turnError(te codexTurnError) *protocol.AgentChatError {
 		limits := s.lastLimits
 		s.mu.Unlock()
 		for _, l := range limits {
-			if l.State == "exhausted" {
+			if l.State == protocol.RateLimitExhausted {
 				cerr.Window, cerr.ResetsAt = l.Window, l.ResetsAt
 				break
 			}
@@ -1589,11 +1585,17 @@ func (s *codexSession) turnError(te codexTurnError) *protocol.AgentChatError {
 			m += " until " + cerr.ResetsAt.UTC().Format("2006-01-02 15:04 MST")
 		}
 		cerr.Message = m + " (" + msg + ")"
+	case protocol.ErrKindRateLimit, protocol.ErrKindExit, protocol.ErrKindNotFound, protocol.ErrKindModel,
+		protocol.ErrKindTimeout, protocol.ErrKindProtocol, protocol.ErrKindOther, protocol.ErrKindOOM,
+		protocol.ErrKindDiskFull, protocol.ErrKindMissingTool, protocol.ErrKindVerify,
+		protocol.ErrKindAgentError, protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict,
+		protocol.ErrKindStalled, protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration,
+		protocol.FailureHostMemoryFull:
 	}
 	return cerr
 }
 
-func codexClassifyText(text string) (string, bool) {
+func codexClassifyText(text string) (protocol.ErrorKind, bool) {
 	if k := digest.ClassifyText(text); k != "" {
 		return k, k == protocol.ErrKindRateLimit
 	}
@@ -1626,7 +1628,7 @@ func (s *codexSession) handleItem(t *codexTurn, it codexItem, completed bool) {
 		return
 	}
 	if completed && it.Type == "subAgentActivity" {
-		tc.Status = "completed" // the item has no status of its own
+		tc.Status = protocol.ToolCompleted // the item has no status of its own
 	}
 	change := it.Type == "fileChange"
 	var reads map[string]fileState
@@ -1668,7 +1670,7 @@ func (s *codexSession) handleItem(t *codexTurn, it codexItem, completed bool) {
 			// The whole patch goes once, with the item's first event.
 			SetFullInput(tc, codexChangeDiffs(it), claudeInputMax, s.redact)
 		}
-		if completed && tc.Status == "completed" {
+		if completed && tc.Status == protocol.ToolCompleted {
 			tc.Files = s.changeFiles(it, starts)
 		}
 	}
@@ -1723,23 +1725,23 @@ func (s *codexSession) changeFiles(it codexItem, starts map[string]fileState) []
 	return out
 }
 
-func codexStatus(st string) string {
+// codexStatus maps a codex item's status to a tool call's; a status codex may add later
+// reads as running.
+func codexStatus(st string) protocol.ToolCallStatus {
 	switch st {
-	case "inProgress", "":
-		return "running"
 	case "completed":
-		return "completed"
+		return protocol.ToolCompleted
 	case "failed", "declined":
-		return "failed"
+		return protocol.ToolFailed
 	}
-	return st
+	return protocol.ToolRunning
 }
 
 func codexToolCall(it codexItem) *protocol.AgentToolCall {
 	tc := &protocol.AgentToolCall{ID: it.ID, Status: codexStatus(it.Status)}
 	switch it.Type {
 	case "commandExecution":
-		tc.Name, tc.Kind = "exec", "execute"
+		tc.Name, tc.Kind = "exec", protocol.ToolExecute
 		tc.Title = "Run: " + ccTruncate(strings.TrimSpace(it.Command), 200)
 		tc.Input = ccTruncate(it.Command, claudeInputMax)
 		if it.AggregatedOutput != nil {
@@ -1748,15 +1750,15 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 		if it.ExitCode != nil {
 			n := *it.ExitCode
 			tc.ExitCode = &n
-			if n != 0 && tc.Status == "completed" {
-				tc.Status = "failed"
+			if n != 0 && tc.Status == protocol.ToolCompleted {
+				tc.Status = protocol.ToolFailed
 			}
 		}
-		if it.ExitCode != nil && tc.Output == "" && tc.Status != "running" {
+		if it.ExitCode != nil && tc.Output == "" && tc.Status != protocol.ToolRunning {
 			tc.Output = fmt.Sprintf("exit code %d", *it.ExitCode)
 		}
 	case "fileChange":
-		tc.Name, tc.Kind = "patch", "edit"
+		tc.Name, tc.Kind = "patch", protocol.ToolEdit
 		var diffs []string
 		for _, c := range it.Changes {
 			tc.Paths = append(tc.Paths, c.Path)
@@ -1771,7 +1773,7 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 			tc.Output = "declined"
 		}
 	case "mcpToolCall":
-		tc.Name, tc.Kind = it.Server+"."+it.Tool, "other"
+		tc.Name, tc.Kind = it.Server+"."+it.Tool, protocol.ToolOther
 		tc.Title = it.Server + ": " + it.Tool
 		tc.Input = TruncateJSON(string(it.Arguments), claudeInputMax)
 		if it.Error != nil {
@@ -1780,15 +1782,15 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 			tc.Output, tc.Images = codexMCPResult(it.Result)
 		}
 	case "dynamicToolCall":
-		tc.Name, tc.Kind, tc.Title = it.Tool, "other", it.Tool
+		tc.Name, tc.Kind, tc.Title = it.Tool, protocol.ToolOther, it.Tool
 		tc.Input = TruncateJSON(string(it.Arguments), claudeInputMax)
 	case "webSearch":
-		tc.Name, tc.Kind, tc.Title = "web_search", "fetch", "Search the web: "+it.Query
+		tc.Name, tc.Kind, tc.Title = "web_search", protocol.ToolFetch, "Search the web: "+it.Query
 		if len(it.Action) > 0 && string(it.Action) != "null" {
 			tc.Output = `{"action":` + string(it.Action) + `}`
 		}
 	case "imageView":
-		tc.Name, tc.Kind, tc.Title = "view_image", "read", "View: "+it.Path
+		tc.Name, tc.Kind, tc.Title = "view_image", protocol.ToolRead, "View: "+it.Path
 		if it.Path != "" {
 			tc.Paths = []string{it.Path}
 			tc.Images = []protocol.AgentImage{{
@@ -1798,7 +1800,7 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 			}}
 		}
 	case "collabAgentToolCall":
-		tc.Name, tc.Kind, tc.Title = it.Type, "think", codexCollabTitle(it)
+		tc.Name, tc.Kind, tc.Title = it.Type, protocol.ToolThink, codexCollabTitle(it)
 		if it.Prompt != nil {
 			tc.Input = ccTruncate(*it.Prompt, claudeInputMax)
 		}
@@ -1806,7 +1808,7 @@ func codexToolCall(it codexItem) *protocol.AgentToolCall {
 		if it.Kind != "started" {
 			return nil // its end, a message to it: the sub-agent's own state, no card
 		}
-		tc.Name, tc.Kind, tc.Title = it.Type, "think", "Sub-agent: "+codexAgentName(it.AgentPath)
+		tc.Name, tc.Kind, tc.Title = it.Type, protocol.ToolThink, "Sub-agent: "+codexAgentName(it.AgentPath)
 	default:
 		return nil
 	}
@@ -1855,9 +1857,9 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 	p := &codexPending{elicID: elicID, rpcID: id, method: method, kind: protocol.ElicitPermission}
 	el := &protocol.AgentElicitation{ID: elicID, Kind: protocol.ElicitPermission}
 	permOptions := []protocol.AgentElicitationOption{
-		{ID: "allow_once", Label: "Allow", Kind: "allow_once"},
-		{ID: "allow_always", Label: "Always allow", Kind: "allow_always"},
-		{ID: "reject", Label: "Deny", Kind: "reject_once"},
+		{ID: "allow_once", Label: "Allow", Kind: protocol.OptionAllowOnce},
+		{ID: "allow_always", Label: "Always allow", Kind: protocol.OptionAllowAlways},
+		{ID: "reject", Label: "Deny", Kind: protocol.OptionRejectOnce},
 	}
 	var common struct {
 		ThreadID string  `json:"threadId"`
@@ -1881,7 +1883,7 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 		if common.Cwd != nil {
 			cwd = *common.Cwd
 		}
-		tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "exec", Kind: "execute", Status: "pending", Title: "Run: " + ccTruncate(cmd, 200), Input: ccTruncate(cmd, claudeInputMax)}
+		tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "exec", Kind: protocol.ToolExecute, Status: protocol.ToolPending, Title: "Run: " + ccTruncate(cmd, 200), Input: ccTruncate(cmd, claudeInputMax)}
 		if t != nil {
 			s.mu.Lock()
 			if prev := t.items[common.ItemID]; prev != nil && cmd == "" {
@@ -1899,13 +1901,13 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 		}
 		protocol.NormalizePermission(el)
 	case "item/fileChange/requestApproval":
-		tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "patch", Kind: "edit", Status: "pending", Title: "Edit files"}
+		tc := &protocol.AgentToolCall{ID: common.ItemID, Name: "patch", Kind: protocol.ToolEdit, Status: protocol.ToolPending, Title: "Edit files"}
 		if t != nil {
 			s.mu.Lock()
 			if prev := t.items[common.ItemID]; prev != nil {
 				cp := *prev
 				tc = &cp
-				tc.Status = "pending"
+				tc.Status = protocol.ToolPending
 			}
 			s.mu.Unlock()
 		}
@@ -1930,9 +1932,9 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 			Raw:     ccTruncate(string(pp.Permissions), 500),
 		}
 		el.Options = []protocol.AgentElicitationOption{
-			{ID: "allow_once", Label: "Allow", Kind: "allow_once"},
-			{ID: "allow_always", Label: "Always allow", Kind: "allow_always"},
-			{ID: "reject", Label: "Deny", Kind: "reject_once"},
+			{ID: "allow_once", Label: "Allow", Kind: protocol.OptionAllowOnce},
+			{ID: "allow_always", Label: "Always allow", Kind: protocol.OptionAllowAlways},
+			{ID: "reject", Label: "Deny", Kind: protocol.OptionRejectOnce},
 		}
 		protocol.NormalizePermission(el)
 	case "item/tool/requestUserInput":
@@ -1954,7 +1956,7 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 		el.Title, el.AllowText = q.Questions[0].Question, true
 		for i, o := range q.Questions[0].Options {
 			p.options = append(p.options, o.Label)
-			el.Options = append(el.Options, protocol.AgentElicitationOption{ID: fmt.Sprintf("opt_%d", i), Label: o.Label, Kind: "choice"})
+			el.Options = append(el.Options, protocol.AgentElicitationOption{ID: fmt.Sprintf("opt_%d", i), Label: o.Label, Kind: protocol.OptionChoice})
 		}
 		for _, qq := range q.Questions {
 			p.questionIDs = append(p.questionIDs, qq.ID)

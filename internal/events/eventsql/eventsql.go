@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"encoding/json/v2"
+	"fmt"
 	"time"
 
 	"github.com/BryanSant/syre/internal/events"
@@ -100,7 +101,10 @@ func (o *Outbox) Due(ctx context.Context, now time.Time, limit int) ([]events.Re
 			return nil, err
 		}
 		r.Payload, r.CreatedAt = []byte(payload), parseTime(created)
-		_ = json.Unmarshal([]byte(handled), &r.Handled)
+		if err := json.Unmarshal([]byte(handled), &r.Handled); err != nil {
+			// Read as "handled by none", it would be delivered again to every subscriber.
+			return nil, fmt.Errorf("event %d: read its handled subscribers: %w", r.ID, err)
+		}
 		out = append(out, r)
 	}
 	return out, rows.Err()

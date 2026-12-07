@@ -526,7 +526,7 @@ func TestSideConversationFallsBackToOrchestrator(t *testing.T) {
 	evs, _ := cs.st.ListChatEvents(context.Background(), thread.ID, 0, 100)
 	var prompt string
 	for _, e := range evs {
-		if e.Kind == eventUserMessage {
+		if e.Kind == protocol.EventUserMessage {
 			var ev protocol.AgentChatEvent
 			_ = json.Unmarshal([]byte(e.JSON), &ev)
 			prompt = ev.Text

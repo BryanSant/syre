@@ -26,11 +26,12 @@ func NormalizePermission(el *AgentElicitation) {
 		p = *el.Permission
 	}
 
-	var toolInput, toolKind, toolName, toolTitle string
+	var toolInput, toolName, toolTitle string
+	var toolKind ToolCallKind
 	var toolPaths []string
 	if el.ToolCall != nil {
 		toolInput = strings.TrimSpace(el.ToolCall.Input)
-		toolKind = strings.ToLower(strings.TrimSpace(el.ToolCall.Kind))
+		toolKind = el.ToolCall.Kind
 		toolName = strings.TrimSpace(el.ToolCall.Name)
 		toolTitle = strings.TrimSpace(el.ToolCall.Title)
 		toolPaths = el.ToolCall.Paths
@@ -40,7 +41,7 @@ func NormalizePermission(el *AgentElicitation) {
 
 	if p.Command == "" {
 		p.Command = firstFieldString(fields, "CommandLine", "command", "cmd")
-		if p.Command == "" && toolKind == "execute" && toolInput != "" && !strings.HasPrefix(toolInput, "{") {
+		if p.Command == "" && toolKind == ToolExecute && toolInput != "" && !strings.HasPrefix(toolInput, "{") {
 			p.Command = toolInput
 		}
 	}
@@ -109,16 +110,8 @@ func NormalizePermission(el *AgentElicitation) {
 			} else {
 				p.Action = PermissionActionRead
 			}
-		case toolKind == "execute":
-			p.Action = PermissionActionRun
-		case toolKind == "edit" || toolKind == "delete" || toolKind == "move":
-			p.Action = PermissionActionEdit
-		case toolKind == "read" || toolKind == "search":
-			p.Action = PermissionActionRead
-		case toolKind == "fetch":
-			p.Action = PermissionActionFetch
 		default:
-			p.Action = PermissionActionOther
+			p.Action = permissionActionForTool(toolKind)
 		}
 	}
 
@@ -148,12 +141,13 @@ func NormalizePermission(el *AgentElicitation) {
 
 	for i := range el.Options {
 		switch el.Options[i].Kind {
-		case "allow_once":
+		case OptionAllowOnce:
 			el.Options[i].Label = "Allow"
-		case "allow_always":
+		case OptionAllowAlways:
 			el.Options[i].Label = "Always allow"
-		case "reject_once", "reject_always":
+		case OptionRejectOnce, OptionRejectAlways:
 			el.Options[i].Label = "Deny"
+		case OptionChoice, "":
 		}
 		el.Options[i].Consequence = ""
 	}
@@ -194,7 +188,7 @@ func permissionHeadline(p *AgentPermission, fallbackTitle string) string {
 		} else {
 			s = p.Summary
 		}
-	default:
+	case PermissionActionOther, "":
 		s = p.Summary
 		if s == "" {
 			s = cleanPermissionTitle(fallbackTitle)
@@ -260,11 +254,12 @@ func FormatElicitationText(el *AgentElicitation) string {
 		}
 	}
 
-	var toolInput, toolKind, toolName string
+	var toolInput, toolName string
+	var toolKind ToolCallKind
 	var toolPaths []string
 	if el.ToolCall != nil {
 		toolInput = el.ToolCall.Input
-		toolKind = strings.ToLower(strings.TrimSpace(el.ToolCall.Kind))
+		toolKind = el.ToolCall.Kind
 		toolName = strings.ToLower(strings.TrimSpace(el.ToolCall.Name))
 		toolPaths = el.ToolCall.Paths
 	}
@@ -314,14 +309,33 @@ func FormatPulseAwaitingDecisionExcerpt(text string) string {
 	return truncateRunesEllipsis(s, PulseAwaitingDecisionExcerptMaxChars)
 }
 
-func permissionVerbForPath(kind, name string) string {
+// permissionActionForTool is the action a permission for a tool call of kind asks for,
+// when its input names no command, URL or path.
+func permissionActionForTool(kind ToolCallKind) PermissionAction {
 	switch kind {
-	case "read":
+	case ToolExecute:
+		return PermissionActionRun
+	case ToolEdit:
+		return PermissionActionEdit
+	case ToolRead, ToolSearch:
+		return PermissionActionRead
+	case ToolFetch:
+		return PermissionActionFetch
+	case ToolThink, ToolOther, "":
+		return PermissionActionOther
+	}
+	return PermissionActionOther
+}
+
+func permissionVerbForPath(kind ToolCallKind, name string) string {
+	switch kind {
+	case ToolRead:
 		return "read"
-	case "search":
+	case ToolSearch:
 		return "search"
-	case "edit", "delete", "move":
+	case ToolEdit:
 		return "edit"
+	case ToolExecute, ToolFetch, ToolThink, ToolOther, "":
 	}
 	switch {
 	case strings.Contains(name, "read") || strings.Contains(name, "view") || strings.Contains(name, "list"):

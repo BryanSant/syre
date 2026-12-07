@@ -55,7 +55,7 @@ func (r *learnRig) task(t *testing.T, workerID string) store.Task {
 }
 
 // fail records the task's attempt as ended with category on its machine.
-func (r *learnRig) fail(t *testing.T, tk store.Task, category string) store.Attempt {
+func (r *learnRig) fail(t *testing.T, tk store.Task, category protocol.ErrorKind) store.Attempt {
 	t.Helper()
 	now := time.Now().UTC()
 	code := 137

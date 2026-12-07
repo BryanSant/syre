@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/KanArtist/ka/pkg/kaspec"
 )
 
@@ -442,32 +443,32 @@ func NormalizeIssueSlug(slug, title, fallbackKind string) (string, error) {
 // Attempt is one loop iteration of an issue or an ad-hoc task.
 // Machine is filled by REST and inspect from the worker name; it is not stored.
 type Attempt struct {
-	ID              string     `json:"id"`
-	IssueID         string     `json:"issue_id,omitempty"`
-	TaskID          string     `json:"task_id"`
-	ChatID          string     `json:"chat_id,omitempty"`
-	Attempt         int        `json:"attempt"`
-	WorkerID        string     `json:"worker_id,omitempty"`
-	AccountID       string     `json:"account_id,omitempty"`
-	Agent           string     `json:"agent,omitempty"`
-	Model           string     `json:"model,omitempty"`
-	Machine         string     `json:"machine,omitempty"`
-	QueuedAt        *time.Time `json:"queued_at,omitzero"`
-	StartedAt       *time.Time `json:"started_at,omitzero"`
-	EndedAt         *time.Time `json:"ended_at,omitzero"`
-	QueueWaitS      *int64     `json:"queue_wait_s,omitzero"`
-	DurationS       *int64     `json:"duration_s,omitzero"`
-	ExitCode        *int       `json:"exit_code,omitzero"`
-	Status          string     `json:"status,omitempty"`
-	FailureCategory string     `json:"failure_category,omitempty"`
-	VerifyCmd       string     `json:"verify_cmd,omitempty"`
-	VerifyExit      *int       `json:"verify_exit,omitzero"`
-	VerifyPassed    *int       `json:"verify_passed,omitzero"`
-	VerifyFailed    *int       `json:"verify_failed,omitzero"`
-	TokensIn        int64      `json:"tokens_in,omitzero"`
-	TokensOut       int64      `json:"tokens_out,omitzero"`
-	CostUSD         *float64   `json:"cost_usd,omitzero"`
-	GitJSON         string     `json:"git_json,omitempty"`
+	ID              string             `json:"id"`
+	IssueID         string             `json:"issue_id,omitempty"`
+	TaskID          string             `json:"task_id"`
+	ChatID          string             `json:"chat_id,omitempty"`
+	Attempt         int                `json:"attempt"`
+	WorkerID        string             `json:"worker_id,omitempty"`
+	AccountID       string             `json:"account_id,omitempty"`
+	Agent           string             `json:"agent,omitempty"`
+	Model           string             `json:"model,omitempty"`
+	Machine         string             `json:"machine,omitempty"`
+	QueuedAt        *time.Time         `json:"queued_at,omitzero"`
+	StartedAt       *time.Time         `json:"started_at,omitzero"`
+	EndedAt         *time.Time         `json:"ended_at,omitzero"`
+	QueueWaitS      *int64             `json:"queue_wait_s,omitzero"`
+	DurationS       *int64             `json:"duration_s,omitzero"`
+	ExitCode        *int               `json:"exit_code,omitzero"`
+	Status          string             `json:"status,omitempty"`
+	FailureCategory protocol.ErrorKind `json:"failure_category,omitempty"`
+	VerifyCmd       string             `json:"verify_cmd,omitempty"`
+	VerifyExit      *int               `json:"verify_exit,omitzero"`
+	VerifyPassed    *int               `json:"verify_passed,omitzero"`
+	VerifyFailed    *int               `json:"verify_failed,omitzero"`
+	TokensIn        int64              `json:"tokens_in,omitzero"`
+	TokensOut       int64              `json:"tokens_out,omitzero"`
+	CostUSD         *float64           `json:"cost_usd,omitzero"`
+	GitJSON         string             `json:"git_json,omitempty"`
 	// Substitution records that placement ran this attempt on a different agent
 	// than the one requested, because a provider.disable was in force.
 	Substitution string `json:"substitution,omitempty"`

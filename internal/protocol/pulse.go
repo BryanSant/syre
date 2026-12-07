@@ -46,14 +46,14 @@ const (
 
 // PulseTrigger describes one actionable change summarized on the Trigger line.
 type PulseTrigger struct {
-	Kind          string   `json:"kind"`
-	IssueSID      string   `json:"issue_sid,omitempty"`
-	IssueSIDs     []string `json:"issue_sids,omitempty"`
-	UnblockedSIDs []string `json:"unblocked_sids,omitempty"`
-	Followups     int      `json:"followups,omitzero"`
-	Category      string   `json:"category,omitempty"`
-	Project       string   `json:"project,omitempty"`
-	Summary       string   `json:"summary,omitempty"`
+	Kind          string    `json:"kind"`
+	IssueSID      string    `json:"issue_sid,omitempty"`
+	IssueSIDs     []string  `json:"issue_sids,omitempty"`
+	UnblockedSIDs []string  `json:"unblocked_sids,omitempty"`
+	Followups     int       `json:"followups,omitzero"`
+	Category      ErrorKind `json:"category,omitempty"`
+	Project       string    `json:"project,omitempty"`
+	Summary       string    `json:"summary,omitempty"`
 }
 
 // BoardPulse is the compact hub -> Orchestrator status push (<= 120 tokens).
@@ -265,8 +265,8 @@ func formatPulseTrigger(tr PulseTrigger) string {
 		return s
 	case PulseTriggerFailed:
 		s := tr.IssueSID + " → failed"
-		if cat := strings.TrimSpace(tr.Category); cat != "" {
-			s += " (" + cat + ")"
+		if tr.Category != "" {
+			s += " (" + string(tr.Category) + ")"
 		}
 		if tr.Followups > 0 {
 			s += fmt.Sprintf("; %d %s", tr.Followups, followupNoun(tr.Followups))
@@ -276,8 +276,8 @@ func formatPulseTrigger(tr PulseTrigger) string {
 		s := tr.IssueSID + " → awaiting decision"
 		if excerpt := FormatPulseAwaitingDecisionExcerpt(tr.Summary); excerpt != "" {
 			s += ": " + excerpt
-		} else if cat := strings.TrimSpace(tr.Category); cat != "" {
-			s += " (" + cat + ")"
+		} else if tr.Category != "" {
+			s += " (" + string(tr.Category) + ")"
 		}
 		if tr.Followups > 0 {
 			s += fmt.Sprintf("; %d %s", tr.Followups, followupNoun(tr.Followups))

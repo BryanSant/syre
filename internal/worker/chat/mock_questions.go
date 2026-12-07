@@ -78,7 +78,7 @@ func (s *mockSession) callSyre(ctx context.Context, turn, tool string, args map[
 	s.toolN++
 	id := fmt.Sprintf("mcp-%s-%d", turn, s.toolN)
 	s.mu.Unlock()
-	tc := &protocol.AgentToolCall{ID: id, Name: "mcp__syre__" + tool, Kind: "other", Title: "syre: " + tool, Status: "running"}
+	tc := &protocol.AgentToolCall{ID: id, Name: "mcp__syre__" + tool, Kind: protocol.ToolOther, Title: "syre: " + tool, Status: protocol.ToolRunning}
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: tc})
 	text, isErr := "", false
 	sess, err := s.mockMCP(ctx)
@@ -100,7 +100,7 @@ func (s *mockSession) callSyre(ctx context.Context, turn, tool string, args map[
 	done := *tc
 	done.Status, done.Output = "completed", text
 	if isErr {
-		done.Status = "failed"
+		done.Status = protocol.ToolFailed
 	}
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventToolCall, TurnID: turn, ToolCall: &done})
 	return text, !isErr
@@ -201,6 +201,6 @@ func (s *mockSession) runQuestionTurn(ctx context.Context, p protocol.AgentChatP
 		s.cancelled(turn)
 		return true
 	}
-	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: "end_turn"})
+	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 	return true
 }

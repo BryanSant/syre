@@ -162,7 +162,7 @@ func (s *Service) stream(ctx context.Context, dl *download, rc io.ReadCloser) {
 			return
 		}
 	}
-	s.Confirmed(dl.digest)
+	s.Keep(dl.digest)
 	finish("")
 }
 

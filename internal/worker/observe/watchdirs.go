@@ -92,7 +92,8 @@ func (c *CopilotSource) ExpireProcs() {
 	c.mu.Unlock()
 }
 
-// WatchDirs implements Watched: conversations/<id>.db, and presence/<id>.lock.
+// WatchDirs implements Watched: conversations/<id>.db, presence/<id>.lock, and the data
+// dir's top-level files (conversation_summaries.db, history.jsonl).
 func (a *AgySource) WatchDirs() []WatchDir {
 	if a.Dirs == nil {
 		return nil
@@ -101,7 +102,8 @@ func (a *AgySource) WatchDirs() []WatchDir {
 	for _, d := range a.Dirs() {
 		if d.Dir != "" {
 			out = append(out, WatchDir{Path: filepath.Join(d.Dir, "conversations")},
-				WatchDir{Path: filepath.Join(d.Dir, "presence")})
+				WatchDir{Path: filepath.Join(d.Dir, "presence")},
+				WatchDir{Path: d.Dir, Files: true})
 		}
 	}
 	return out

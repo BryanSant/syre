@@ -172,65 +172,77 @@ type AgentChatClose struct {
 	GraceS     int  `json:"grace_s,omitzero"`
 }
 
-// Event kinds.
+// ChatEventKind is what an AgentChatEvent says.
+type ChatEventKind string
+
 const (
-	EventSessionReady  = "session_ready" // engine up; AgentSessionID, Models/Modes may be set
-	EventStatus        = "status"        // Status changed (see ChatStatus*)
-	EventMessageDelta  = "message_delta" // streamed assistant text chunk
-	EventMessage       = "message"       // complete assistant message (replaces deltas of the same MessageID)
-	EventThoughtDelta  = "thought_delta" // streamed reasoning/thinking text
-	EventToolCall      = "tool_call"     // tool call started or updated (same ToolCall.ID)
-	EventPlan          = "plan"          // agent plan / todo list
-	EventElicitation   = "elicitation"   // the agent needs the user: permission or question
-	EventElicitationOK = "elicitation_resolved"
-	EventUsage         = "usage"      // token usage for the turn
-	EventRateLimit     = "rate_limit" // subscription window state (from the CLI's own stream)
-	EventTurnEnd       = "turn_end"   // the turn finished (StopReason)
+	EventSessionReady  ChatEventKind = "session_ready" // engine up; AgentSessionID, Models/Modes may be set
+	EventStatus        ChatEventKind = "status"        // Status changed (see ChatStatus*)
+	EventMessageDelta  ChatEventKind = "message_delta" // streamed assistant text chunk
+	EventMessage       ChatEventKind = "message"       // complete assistant message (replaces deltas of the same MessageID)
+	EventThoughtDelta  ChatEventKind = "thought_delta" // streamed reasoning/thinking text
+	EventToolCall      ChatEventKind = "tool_call"     // tool call started or updated (same ToolCall.ID)
+	EventPlan          ChatEventKind = "plan"          // agent plan / todo list
+	EventElicitation   ChatEventKind = "elicitation"   // the agent needs the user: permission or question
+	EventElicitationOK ChatEventKind = "elicitation_resolved"
+	EventUsage         ChatEventKind = "usage"      // token usage for the turn
+	EventRateLimit     ChatEventKind = "rate_limit" // subscription window state (from the CLI's own stream)
+	EventTurnEnd       ChatEventKind = "turn_end"   // the turn finished (StopReason)
 	// EventSubagent reports a sub-agent's lifecycle from the agent's own task events
 	// (Subagent): started (with its title, and whether it runs in the background, i.e.
 	// may outlive its Task call and the turn), progress, done. Live activity only: the
 	// chat manager keeps it out of the transcript.
-	EventSubagent = "subagent"
+	EventSubagent ChatEventKind = "subagent"
 	// EventJob reports a background job's lifecycle as the agent's own records tell it
 	// (Job): a background shell or a sub-agent started, got its agent-side id or output
 	// file, or finished. Observed sessions only; never part of the transcript.
-	EventJob   = "job"
-	EventError = "error" // classified failure (Error)
-	// EventUserMessage is a prompt the user typed (Text, MessageID), and EventTitle the
-	// session title the agent derived (Text). Only observed sessions carry them: a
-	// managed chat's prompts come from the hub, and its title is the chat's.
-	EventUserMessage = "user_message"
-	EventTitle       = "title"
+	EventJob   ChatEventKind = "job"
+	EventError ChatEventKind = "error" // classified failure (Error)
+	// EventUserMessage is a prompt the user typed (Text, MessageID): an observed
+	// session's from its records, a managed chat's recorded by the hub (Text, TurnID).
+	// EventTitle is the session title the agent derived (Text); only observed sessions
+	// carry it, as a managed chat's title is the chat's.
+	EventUserMessage ChatEventKind = "user_message"
+	EventTitle       ChatEventKind = "title"
+	// EventSyreNote is the hub's note about fleet events (user actions, holds,
+	// requests) put before the agent's prompt (Text, TurnID).
+	EventSyreNote ChatEventKind = "syre_note"
 	// EventNotice is something the user should know about the chat that is neither the
 	// agent's words nor a failure (Text), e.g. a side conversation that had to restart
 	// from the asking session. The transcript shows it as a muted line.
-	EventNotice = "notice"
+	EventNotice ChatEventKind = "notice"
 	// EventSteerHeard says the agent saw a message delivered into its running turn
 	// (AgentChatPrompt.Steer): MessageID is the steer's SteerID.
-	EventSteerHeard = "steer_heard"
+	EventSteerHeard ChatEventKind = "steer_heard"
 )
 
-// Chat statuses (the chat window's "working / awaiting decision / done / failed" pill).
+// ChatStatus is where an agent chat is (the chat window's "working / awaiting decision /
+// done / failed" pill): AgentChatEvent.Status and the stored chat's status.
+type ChatStatus string
+
 const (
-	ChatStatusStarting         = "starting"          // engine process launching / authenticating
-	ChatStatusIdle             = "idle"              // ready for the user's next message
-	ChatStatusWorking          = "working"           // a turn is in flight
-	ChatStatusAwaitingDecision = "awaiting_decision" // blocked on an elicitation or decision
-	ChatStatusDone             = "done"              // last turn ended normally
-	ChatStatusFailed           = "failed"            // last turn failed (see Error)
-	ChatStatusCancelled        = "cancelled"         // last turn was cancelled by the user
-	ChatStatusReleased         = "released"          // Syre closed its engine so another client can open it
+	ChatStatusStarting         ChatStatus = "starting"          // engine process launching / authenticating
+	ChatStatusReady            ChatStatus = "ready"             // a new chat that has not taken its first message
+	ChatStatusIdle             ChatStatus = "idle"              // ready for the user's next message
+	ChatStatusWorking          ChatStatus = "working"           // a turn is in flight
+	ChatStatusAwaitingDecision ChatStatus = "awaiting_decision" // blocked on an elicitation or decision
+	ChatStatusDone             ChatStatus = "done"              // last turn ended normally
+	ChatStatusDormant          ChatStatus = "dormant"           // detached (/clear, New chat): out of the Work Queue, in history, revives on the next message
+	ChatStatusFailed           ChatStatus = "failed"            // last turn failed (see Error)
+	ChatStatusCancelled        ChatStatus = "cancelled"         // last turn was cancelled by the user
+	ChatStatusSuspended        ChatStatus = "suspended"         // its engine's process tree is frozen (control.go)
+	ChatStatusReleased         ChatStatus = "released"          // Syre closed its engine so another client can open it
 )
 
 // AgentChatEvent is the single normalized event stream for every agent CLI.
 type AgentChatEvent struct {
-	ChatID string    `json:"chat_id"`
-	TurnID string    `json:"turn_id,omitempty"`
-	Seq    int64     `json:"seq"` // per-chat, monotonically increasing (worker-assigned)
-	Kind   string    `json:"kind"`
-	At     time.Time `json:"at"`
+	ChatID string        `json:"chat_id"`
+	TurnID string        `json:"turn_id,omitempty"`
+	Seq    int64         `json:"seq"` // per-chat, monotonically increasing (worker-assigned)
+	Kind   ChatEventKind `json:"kind"`
+	At     time.Time     `json:"at"`
 
-	Status string `json:"status,omitempty"`
+	Status ChatStatus `json:"status,omitempty"`
 	// ParentToolCallID marks an event of a sub-agent: the parent's tool call that
 	// started it (claude's parent_tool_use_id). Empty for the main agent.
 	ParentToolCallID string `json:"parent_tool_call_id,omitempty"`
@@ -249,8 +261,8 @@ type AgentChatEvent struct {
 	RateLimit   *AgentRateLimit   `json:"rate_limit,omitzero"`
 	Error       *AgentChatError   `json:"error,omitzero"`
 
-	// StopReason on turn_end: end_turn, max_tokens, refusal, cancelled, error.
-	StopReason string `json:"stop_reason,omitempty"`
+	// StopReason says why a turn ended (on turn_end).
+	StopReason StopReason `json:"stop_reason,omitempty"`
 
 	// Session details on session_ready (current model/mode as the agent reports them).
 	Model        string `json:"model,omitempty"`
@@ -264,18 +276,56 @@ type AgentChatEvent struct {
 	Digest *RunDigest `json:"digest,omitzero"`
 }
 
+// ToolCallKind is what a tool call does (AgentToolCall.Kind), the ACP tool kinds Syre
+// shows: the transcript picks the card's icon by it and the guards their rules. "" when
+// the agent did not say.
+type ToolCallKind string
+
+const (
+	ToolRead    ToolCallKind = "read"    // read files
+	ToolEdit    ToolCallKind = "edit"    // create, edit, move or delete files
+	ToolExecute ToolCallKind = "execute" // run a shell command
+	ToolSearch  ToolCallKind = "search"  // search files or the web
+	ToolFetch   ToolCallKind = "fetch"   // fetch a URL
+	ToolThink   ToolCallKind = "think"   // plan, reason, or run a sub-agent
+	ToolOther   ToolCallKind = "other"   // anything else (MCP tools)
+)
+
+// ToolCallStatus is where a tool call is (AgentToolCall.Status). "" when the agent did
+// not say.
+type ToolCallStatus string
+
+const (
+	ToolPending   ToolCallStatus = "pending"   // announced, not started (or awaiting permission)
+	ToolRunning   ToolCallStatus = "running"   // started
+	ToolCompleted ToolCallStatus = "completed" // finished
+	ToolFailed    ToolCallStatus = "failed"    // finished with an error
+)
+
+// StopReason is why a turn ended (AgentChatEvent.StopReason on turn_end).
+type StopReason string
+
+const (
+	StopEndTurn   StopReason = "end_turn"   // the agent finished its reply
+	StopMaxTokens StopReason = "max_tokens" // the reply hit the output limit
+	StopMaxTurns  StopReason = "max_turns"  // the agent hit its limit of model requests for one turn
+	StopRefusal   StopReason = "refusal"    // the model declined
+	StopCancelled StopReason = "cancelled"  // the user (or Syre) cancelled the turn
+	StopError     StopReason = "error"      // the turn failed (an EventError says why)
+)
+
 // AgentToolCall is a tool invocation shown as a card in the transcript.
 type AgentToolCall struct {
-	ID       string       `json:"id"`
-	Name     string       `json:"name"`             // e.g. Bash, Edit, read_file
-	Kind     string       `json:"kind,omitempty"`   // read, edit, execute, search, fetch, think, other
-	Title    string       `json:"title,omitempty"`  // human summary, e.g. "Run: go test ./..."
-	Status   string       `json:"status,omitempty"` // pending, running, completed, failed
-	Input    string       `json:"input,omitempty"`  // truncated JSON/text
-	Output   string       `json:"output,omitempty"` // truncated text
-	ExitCode *int         `json:"exit_code,omitzero"`
-	Paths    []string     `json:"paths,omitempty"`
-	Images   []AgentImage `json:"images,omitempty"`
+	ID       string         `json:"id"`
+	Name     string         `json:"name"` // e.g. Bash, Edit, read_file
+	Kind     ToolCallKind   `json:"kind,omitempty"`
+	Title    string         `json:"title,omitempty"` // human summary, e.g. "Run: go test ./..."
+	Status   ToolCallStatus `json:"status,omitempty"`
+	Input    string         `json:"input,omitempty"`  // truncated JSON/text
+	Output   string         `json:"output,omitempty"` // truncated text
+	ExitCode *int           `json:"exit_code,omitzero"`
+	Paths    []string       `json:"paths,omitempty"`
+	Images   []AgentImage   `json:"images,omitempty"`
 	// HasDetail: the hub (or, for an observed session, its machine) holds the call's
 	// full input or file snapshots, served by the tool call's detail route (SYR-3K9GB).
 	HasDetail bool `json:"has_detail,omitzero"`
@@ -367,18 +417,20 @@ func (tc *AgentToolCall) StripDetail() (*AgentToolCall, bool) {
 	return &cp, true
 }
 
-// Sub-agent statuses (AgentSubagent.Status).
+// SubagentStatus is where a sub-agent is (AgentSubagent.Status).
+type SubagentStatus string
+
 const (
-	SubagentRunning = "running"
-	SubagentDone    = "done"
+	SubagentRunning SubagentStatus = "running"
+	SubagentDone    SubagentStatus = "done"
 )
 
 // AgentSubagent is one sub-agent's lifecycle event (EventSubagent).
 type AgentSubagent struct {
 	// ID is the parent's tool call id that started it.
-	ID     string `json:"id"`
-	Title  string `json:"title,omitempty"`
-	Status string `json:"status"`
+	ID     string         `json:"id"`
+	Title  string         `json:"title,omitempty"`
+	Status SubagentStatus `json:"status"`
 	// Label is what it does now ("Running List files…"), when the agent says.
 	Label string `json:"label,omitempty"`
 	// TaskID is the agent's own id for the sub-agent (claude's task/agent id, codex's
@@ -395,17 +447,17 @@ type AgentSubagent struct {
 type AgentJob struct {
 	// ToolCallID is the tool call that started it; TaskID the agent's id for it
 	// (claude's background task id or agent id).
-	ToolCallID string `json:"tool_call_id,omitempty"`
-	TaskID     string `json:"task_id,omitempty"`
-	Kind       string `json:"kind,omitempty"` // JobShell or JobAgent, on start
-	Title      string `json:"title,omitempty"`
-	Command    string `json:"command,omitempty"`
-	AgentType  string `json:"agent_type,omitempty"`
-	Background bool   `json:"background,omitzero"`
+	ToolCallID string  `json:"tool_call_id,omitempty"`
+	TaskID     string  `json:"task_id,omitempty"`
+	Kind       JobKind `json:"kind,omitempty"` // on start
+	Title      string  `json:"title,omitempty"`
+	Command    string  `json:"command,omitempty"`
+	AgentType  string  `json:"agent_type,omitempty"`
+	Background bool    `json:"background,omitzero"`
 	// Status is JobRunning on start, a finished state (JobDone, JobFailed, JobKilled)
 	// at the end, "" for a step that only adds ids.
-	Status   string `json:"status,omitempty"`
-	ExitCode *int   `json:"exit_code,omitempty"`
+	Status   JobState `json:"status,omitempty"`
+	ExitCode *int     `json:"exit_code,omitempty"`
 	// OutputFile is where a background shell's output goes (on the agent's machine).
 	OutputFile string `json:"output_file,omitempty"`
 	// PID is the shell's process when the agent says (grok 2.0): the process tree's shell
@@ -413,45 +465,71 @@ type AgentJob struct {
 	PID int `json:"pid,omitzero"`
 }
 
-// AgentPlanItem is one entry of the agent's plan / todo list.
-type AgentPlanItem struct {
-	Text   string `json:"text"`
-	Status string `json:"status,omitempty"` // pending, in_progress, completed
-}
+// PlanItemStatus is where a plan entry is (AgentPlanItem.Status).
+type PlanItemStatus string
 
-// Elicitation kinds.
 const (
-	ElicitPermission = "permission" // approve a tool call / edit / command
-	ElicitQuestion   = "question"   // the agent asks the user a question (choices and/or free text)
+	PlanPending    PlanItemStatus = "pending"
+	PlanInProgress PlanItemStatus = "in_progress"
+	PlanCompleted  PlanItemStatus = "completed"
 )
 
-// Permission action kinds.
+// AgentPlanItem is one entry of the agent's plan / todo list.
+type AgentPlanItem struct {
+	Text   string         `json:"text"`
+	Status PlanItemStatus `json:"status,omitempty"`
+}
+
+// ElicitationKind is what an elicitation asks of the user (AgentElicitation.Kind).
+type ElicitationKind string
+
 const (
-	PermissionActionRun   = "run"   // execute a shell command
-	PermissionActionEdit  = "edit"  // create, edit, or delete files
-	PermissionActionRead  = "read"  // read files or search
-	PermissionActionFetch = "fetch" // network or URL fetch
-	PermissionActionOther = "other" // MCP tool or other capability
+	ElicitPermission ElicitationKind = "permission" // approve a tool call / edit / command
+	ElicitQuestion   ElicitationKind = "question"   // the agent asks the user a question (choices and/or free text)
+)
+
+// PermissionAction is what a permission prompt would let the agent do
+// (AgentPermission.Action).
+type PermissionAction string
+
+const (
+	PermissionActionRun   PermissionAction = "run"   // execute a shell command
+	PermissionActionEdit  PermissionAction = "edit"  // create, edit, or delete files
+	PermissionActionRead  PermissionAction = "read"  // read files or search
+	PermissionActionFetch PermissionAction = "fetch" // network or URL fetch
+	PermissionActionOther PermissionAction = "other" // MCP tool or other capability
+)
+
+// OptionKind hints the UI what an elicitation's option does
+// (AgentElicitationOption.Kind); "" for an option of no known kind.
+type OptionKind string
+
+const (
+	OptionAllowOnce    OptionKind = "allow_once"
+	OptionAllowAlways  OptionKind = "allow_always"
+	OptionRejectOnce   OptionKind = "reject_once"
+	OptionRejectAlways OptionKind = "reject_always"
+	OptionChoice       OptionKind = "choice" // one answer of a question
 )
 
 // AgentPermission is the normalized, user-facing description of a permission prompt,
 // populated consistently across all agent adapters so the UI never displays raw tool JSON.
 type AgentPermission struct {
-	Action  string   `json:"action"`
-	Summary string   `json:"summary,omitempty"`
-	Command string   `json:"command,omitempty"`
-	Paths   []string `json:"paths,omitempty"`
-	URL     string   `json:"url,omitempty"`
-	Tool    string   `json:"tool,omitempty"`
-	Cwd     string   `json:"cwd,omitempty"`
-	Note    string   `json:"note,omitempty"`
-	Raw     string   `json:"raw,omitempty"`
+	Action  PermissionAction `json:"action"`
+	Summary string           `json:"summary,omitempty"`
+	Command string           `json:"command,omitempty"`
+	Paths   []string         `json:"paths,omitempty"`
+	URL     string           `json:"url,omitempty"`
+	Tool    string           `json:"tool,omitempty"`
+	Cwd     string           `json:"cwd,omitempty"`
+	Note    string           `json:"note,omitempty"`
+	Raw     string           `json:"raw,omitempty"`
 }
 
 // AgentElicitation is a request for the user's decision or input.
 type AgentElicitation struct {
 	ID         string                   `json:"id"`
-	Kind       string                   `json:"kind"`
+	Kind       ElicitationKind          `json:"kind"`
 	Title      string                   `json:"title"`
 	Detail     string                   `json:"detail,omitempty"`
 	Permission *AgentPermission         `json:"permission,omitzero"`
@@ -469,12 +547,11 @@ type AgentElicitation struct {
 	HardStopReason string `json:"hard_stop_reason,omitempty"`
 }
 
-// AgentElicitationOption is one choice; Kind hints the UI: allow_once, allow_always,
-// reject_once, reject_always, choice.
+// AgentElicitationOption is one choice.
 type AgentElicitationOption struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Kind  string `json:"kind,omitempty"`
+	ID    string     `json:"id"`
+	Label string     `json:"label"`
+	Kind  OptionKind `json:"kind,omitempty"`
 	// Consequence says what happens if the user picks it; Recommended marks the
 	// asker's recommendation (ask_user questions).
 	Consequence string `json:"consequence,omitempty"`
@@ -505,58 +582,73 @@ type AgentCredits struct {
 	Unlimited bool   `json:"unlimited,omitzero"`
 }
 
+// RateLimitState is how much of a window is left (AgentRateLimit.State); "" when the
+// vendor does not say.
+type RateLimitState string
+
+const (
+	RateLimitOK        RateLimitState = "ok"
+	RateLimitWarning   RateLimitState = "warning"   // approaching the limit
+	RateLimitExhausted RateLimitState = "exhausted" // requests rejected until ResetsAt
+)
+
 type AgentRateLimit struct {
 	Window string `json:"window"` // five_hour, seven_day, seven_day_opus, monthly, daily, ...
 	// Label is the vendor's name for a bucket ("Gemini Models", "Other Models"); the
 	// UI shows it in place of the window's own name. WindowMinutes is the window's
 	// length when the vendor gives it.
-	Label         string     `json:"label,omitempty"`
-	WindowMinutes int        `json:"window_minutes,omitzero"`
-	UsedPercent   float64    `json:"used_percent,omitzero"` // 0-100
-	ResetsAt      *time.Time `json:"resets_at,omitzero"`
-	// State: ok, warning (approaching), exhausted (requests rejected until ResetsAt).
-	State string `json:"state,omitempty"`
+	Label         string         `json:"label,omitempty"`
+	WindowMinutes int            `json:"window_minutes,omitzero"`
+	UsedPercent   float64        `json:"used_percent,omitzero"` // 0-100
+	ResetsAt      *time.Time     `json:"resets_at,omitzero"`
+	State         RateLimitState `json:"state,omitempty"`
 	// ObservedAt is when the numbers were read (a fetch, or a session's in-stream
 	// report), so a stale snapshot says how old it is (SYR-BA6HV).
 	ObservedAt *time.Time `json:"observed_at,omitzero"`
 }
 
-// Error kinds (AgentChatError.Kind and RunDigest.Failure.Category).
+// ErrorKind classifies a failure: AgentChatError.Kind and RunDigest.Failure.Category
+// (the attempt's failure category).
+type ErrorKind string
+
 const (
-	ErrKindAuth        = "auth"        // not logged in / token expired: re-login needed
-	ErrKindUsageLimit  = "usage_limit" // subscription window exhausted: wait until ResetsAt
-	ErrKindRateLimit   = "rate_limit"  // transient throttling: retry shortly
-	ErrKindExit        = "exit"        // engine process exited unexpectedly (ExitCode, Stderr)
-	ErrKindNotFound    = "not_installed"
-	ErrKindModel       = "model"   // unknown/unavailable model
-	ErrKindTimeout     = "timeout" // a command or request timed out
-	ErrKindProtocol    = "protocol"
-	ErrKindOther       = "other"
-	ErrKindOOM         = "oom"          // out of memory (SIGKILL/137, Windows job memory)
-	ErrKindDiskFull    = "disk_full"    // ENOSPC / out of disk space
-	ErrKindMissingTool = "missing_tool" // command not found / exit 127
-	ErrKindVerify      = "verify"       // verification command failed (reserved)
-	ErrKindAgentError  = "agent_error"  // generic agent/task failure
-	ErrKindCanceled    = "canceled"     // task was canceled
-	ErrKindLost        = "lost"         // worker disappeared; the attempt was requeued or failed
-	ErrKindConflict    = "conflict"     // git merge conflict while stacking blocker branches
+	ErrKindAuth        ErrorKind = "auth"        // not logged in / token expired: re-login needed
+	ErrKindUsageLimit  ErrorKind = "usage_limit" // subscription window exhausted: wait until ResetsAt
+	ErrKindRateLimit   ErrorKind = "rate_limit"  // transient throttling: retry shortly
+	ErrKindExit        ErrorKind = "exit"        // engine process exited unexpectedly (ExitCode, Stderr)
+	ErrKindNotFound    ErrorKind = "not_installed"
+	ErrKindModel       ErrorKind = "model"   // unknown/unavailable model
+	ErrKindTimeout     ErrorKind = "timeout" // a command or request timed out
+	ErrKindProtocol    ErrorKind = "protocol"
+	ErrKindOther       ErrorKind = "other"
+	ErrKindOOM         ErrorKind = "oom"          // out of memory (SIGKILL/137, Windows job memory)
+	ErrKindDiskFull    ErrorKind = "disk_full"    // ENOSPC / out of disk space
+	ErrKindMissingTool ErrorKind = "missing_tool" // command not found / exit 127
+	ErrKindVerify      ErrorKind = "verify"       // verification command failed (reserved)
+	ErrKindAgentError  ErrorKind = "agent_error"  // generic agent/task failure
+	ErrKindCanceled    ErrorKind = "canceled"     // task was canceled
+	ErrKindLost        ErrorKind = "lost"         // worker disappeared; the attempt was requeued or failed
+	ErrKindConflict    ErrorKind = "conflict"     // git merge conflict while stacking blocker branches
 	// ErrKindStalled: the hub ended the attempt because the session made no progress
 	// through the whole stall ladder (docs/design/stall-handling.md).
-	ErrKindStalled = "stalled"
+	ErrKindStalled ErrorKind = "stalled"
 	// ErrKindMemoryPressureShed: the machine's guardrails shed the session to keep the
 	// host alive (docs/design/guardrails.md). Not a failure of the work: the hub
 	// requeues it without spending a retry. Distinct from oom, which is the job itself
 	// running out of memory.
-	ErrKindMemoryPressureShed = "memory_pressure_shed"
+	ErrKindMemoryPressureShed ErrorKind = "memory_pressure_shed"
+	// ErrKindMigration is the category of an attempt whose migration to another machine
+	// failed (migrate.go).
+	ErrKindMigration ErrorKind = "migration"
 	// FailureHostMemoryFull is the attempt category for a shed whose session held
 	// little of the memory in use (ShedEvidence.Bystander): the machine was full for
 	// other reasons. Requeued like any shed, but not counted toward escalation.
-	FailureHostMemoryFull = "host_memory_full"
+	FailureHostMemoryFull ErrorKind = "host_memory_full"
 )
 
 // AgentChatError explains why a turn or session failed, with what the user can do.
 type AgentChatError struct {
-	Kind     string     `json:"kind"`
+	Kind     ErrorKind  `json:"kind"`
 	Message  string     `json:"message"`
 	ExitCode *int       `json:"exit_code,omitzero"`
 	Stderr   string     `json:"stderr,omitempty"`   // tail, secrets redacted
@@ -603,12 +695,31 @@ type AgentCapabilitiesReport struct {
 	Accounts []AgentAccount `json:"accounts"`
 }
 
-// Auth states.
+// AuthState is an account's login state (AgentAuthStatus.State).
+type AuthState string
+
 const (
-	AuthOK        = "ok"
-	AuthLoggedOut = "logged_out"
-	AuthExpiring  = "expiring" // valid but expires soon
-	AuthUnknown   = "unknown"
+	AuthOK        AuthState = "ok"
+	AuthLoggedOut AuthState = "logged_out"
+	AuthExpiring  AuthState = "expiring" // valid but expires soon
+	AuthUnknown   AuthState = "unknown"
+)
+
+// AuthMethod is how an account signs in (AgentAuthStatus.Method); "" when unknown.
+type AuthMethod string
+
+const (
+	AuthOAuth      AuthMethod = "oauth"       // a subscription login in the browser
+	AuthSetupToken AuthMethod = "setup_token" // a long-lived token (claude setup-token)
+	AuthAPIKey     AuthMethod = "api_key"     // an API key: pay per token
+)
+
+// ModelsSource is where an account's model list came from (AgentAccount.ModelsSource).
+type ModelsSource string
+
+const (
+	ModelsDiscovered ModelsSource = "discovered" // the CLI listed them
+	ModelsFallback   ModelsSource = "fallback"   // Syre's built-in list: the CLI could not say
 )
 
 // AgentAccount is one vaulted subscription (or API key) of one agent CLI, usable on every
@@ -623,7 +734,7 @@ type AgentAccount struct {
 	Auth            AgentAuthStatus     `json:"auth"`
 	Plan            string              `json:"plan,omitempty"` // e.g. max, pro, team (when known)
 	Models          []AgentModel        `json:"models,omitempty"`
-	ModelsSource    string              `json:"models_source,omitempty"` // discovered, cache, fallback
+	ModelsSource    ModelsSource        `json:"models_source,omitempty"`
 	DefaultModel    string              `json:"default_model,omitempty"`
 	Approvals       []AgentApprovalMode `json:"approval_modes,omitempty"`
 	DefaultApproval string              `json:"default_approval_mode,omitempty"`
@@ -642,9 +753,9 @@ type AgentAccount struct {
 
 // AgentAuthStatus is an account's login state.
 type AgentAuthStatus struct {
-	State     string     `json:"state"`            // AuthOK, AuthLoggedOut, AuthExpiring, AuthUnknown
-	Method    string     `json:"method,omitempty"` // oauth, setup_token, api_key, keychain
-	Email     string     `json:"email,omitempty"`  // shown to the owner only; may be empty
+	State     AuthState  `json:"state"`
+	Method    AuthMethod `json:"method,omitempty"`
+	Email     string     `json:"email,omitempty"` // shown to the owner only; may be empty
 	ExpiresAt *time.Time `json:"expires_at,omitzero"`
 	Detail    string     `json:"detail,omitempty"`
 }
@@ -814,19 +925,23 @@ type ObservedAdoptRequest struct {
 type ObservedAdoptResult struct {
 	OK         bool   `json:"ok"`
 	ExternalID string `json:"external_id"`
-	Agent      string `json:"agent,omitempty"`
-	Account    string `json:"account,omitempty"`
-	Cwd        string `json:"cwd,omitempty"`
-	Model      string `json:"model,omitempty"`
-	Client     string `json:"client,omitempty"`
-	Live       bool   `json:"live,omitzero"`
-	PID        int    `json:"pid,omitzero"`
-	Status     string `json:"status,omitempty"` // idle, working, awaiting_decision, done
-	ActiveJobs int    `json:"active_jobs,omitzero"`
-	LockHeld   bool   `json:"lock_held,omitzero"`
-	CanStop    bool   `json:"can_stop,omitzero"`
-	StoppedPID int    `json:"stopped_pid,omitzero"`
-	Reason     string `json:"reason,omitempty"`
+	// SessionID is the conversation the observed row shows now (the agent's session id):
+	// the one a chat that adopts it resumes. A row is keyed by its first conversation,
+	// so after a /clear the two differ.
+	SessionID  string     `json:"session_id,omitempty"`
+	Agent      string     `json:"agent,omitempty"`
+	Account    string     `json:"account,omitempty"`
+	Cwd        string     `json:"cwd,omitempty"`
+	Model      string     `json:"model,omitempty"`
+	Client     string     `json:"client,omitempty"`
+	Live       bool       `json:"live,omitzero"`
+	PID        int        `json:"pid,omitzero"`
+	Status     ChatStatus `json:"status,omitempty"`
+	ActiveJobs int        `json:"active_jobs,omitzero"`
+	LockHeld   bool       `json:"lock_held,omitzero"`
+	CanStop    bool       `json:"can_stop,omitzero"`
+	StoppedPID int        `json:"stopped_pid,omitzero"`
+	Reason     string     `json:"reason,omitempty"`
 }
 
 // AgentChatReleaseRequest asks a worker to close a chat's engine, release its locks,

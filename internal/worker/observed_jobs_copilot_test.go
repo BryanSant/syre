@@ -21,8 +21,8 @@ func TestObservedCopilotJobs(t *testing.T) {
 	f.o.applyJobEvents(f.s, observe.CopilotEvents(f.s.ID, raw))
 	f.o.mu.Unlock()
 	got := jobLines(f.tick())
-	want := "call_sh0 shell killed\ncall_sh1 shell failed exit\ncall_task_bg agent done\n" +
-		"call_sh2 shell failed exit\ncall_task_fg agent failed"
+	want := "call_sh0 shell killed\ncall_sh1 shell failed exit\ncall_task_bg subagent done\n" +
+		"call_sh2 shell failed exit\ncall_task_fg subagent failed"
 	if got != want {
 		t.Fatalf("jobs:\n%s\nwant:\n%s", got, want)
 	}

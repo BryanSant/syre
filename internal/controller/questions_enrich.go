@@ -235,7 +235,7 @@ func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.Question
 		}
 	case "chat":
 		if cs, err := h.store.GetChatSession(ctx, resolveRef(ctx, h.store, ids.Chat, r.Ref)); err == nil {
-			r.Title, r.Status, r.Resolved = cs.Title, cs.Status, true
+			r.Title, r.Status, r.Resolved = cs.Title, string(cs.Status), true
 			r.Excerpt = agentLabel(cs) + " on " + h.workerLabel(ctx, cs.WorkerID)
 		}
 	case "machine":
@@ -302,7 +302,7 @@ func (h *Hub) fileActivity(ctx context.Context, chatID, path string) string {
 	if i := strings.LastIndex(clean, ":"); i > 0 && strings.Trim(clean[i+1:], "0123456789") == "" {
 		clean = clean[:i]
 	}
-	counts := map[string]int{}
+	counts := map[protocol.ToolCallKind]int{}
 	seen := map[string]bool{}
 	for _, e := range evs {
 		if e.Kind != protocol.EventToolCall {
@@ -328,14 +328,14 @@ func (h *Hub) fileActivity(ctx context.Context, chatID, path string) string {
 		seen[tc.ID] = true
 		kind := tc.Kind
 		if kind == "" {
-			kind = "other"
+			kind = protocol.ToolOther
 		}
 		counts[kind]++
 	}
 	var parts []string
-	for _, k := range []string{"edit", "read", "execute", "search", "other"} {
+	for _, k := range []protocol.ToolCallKind{protocol.ToolEdit, protocol.ToolRead, protocol.ToolExecute, protocol.ToolSearch, protocol.ToolOther} {
 		if n := counts[k]; n > 0 {
-			verb := map[string]string{"edit": "edited", "read": "read", "execute": "used in commands", "search": "searched", "other": "touched"}[k]
+			verb := map[protocol.ToolCallKind]string{protocol.ToolEdit: "edited", protocol.ToolRead: "read", protocol.ToolExecute: "used in commands", protocol.ToolSearch: "searched", protocol.ToolOther: "touched"}[k]
 			parts = append(parts, fmt.Sprintf("%s %d×", verb, n))
 		}
 	}

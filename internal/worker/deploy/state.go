@@ -291,14 +291,16 @@ func switchCurrent(e envDir, rel string) error {
 }
 
 // prune removes release directories beyond keepReleases, oldest first, never the
-// current or the previous one, nor one a recent deploy would roll back to.
-func prune(e envDir, s State) error {
+// current or the previous one, nor one a recent deploy would roll back to. It returns the
+// manifests of the releases it removed (with their directory names), so what they loaded
+// elsewhere (a compose service's images) can go too.
+func prune(e envDir, s State) ([]Manifest, []string, error) {
 	entries, err := os.ReadDir(filepath.Join(e.dir, releasesDir))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	keep := map[string]bool{s.Current: true, s.Previous: true}
 	if s.Op != nil {
@@ -326,17 +328,26 @@ func prune(e envDir, s State) error {
 			room--
 		}
 	}
-	var errs []error
+	var (
+		errs   []error
+		pruned []Manifest
+		rels   []string
+	)
 	for i, r := range others {
 		if i < room {
 			continue
 		}
+		m, merr := readManifest(e, r.name)
 		// Its secrets file goes with it.
 		if err := os.RemoveAll(e.release(r.name)); err != nil {
 			errs = append(errs, err)
+			continue
+		}
+		if merr == nil {
+			pruned, rels = append(pruned, m), append(rels, r.name)
 		}
 	}
-	return errors.Join(errs...)
+	return pruned, rels, errors.Join(errs...)
 }
 
 // environments lists every environment directory under root that has a state file.

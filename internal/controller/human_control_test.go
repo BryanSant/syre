@@ -288,8 +288,8 @@ func TestChatSuspendResumeMidTurn(t *testing.T) {
 	evs, _ := cs.st.ListFleetEvents(context.Background(), store.FleetEventFilter{ChatID: chat.ID, Kind: store.EventKindStatus})
 	var sus, res bool
 	for _, e := range evs {
-		sus = sus || (e.ToStatus == protocol.ChatStatusSuspended && e.Cause.Actor == store.ActorUser)
-		res = res || (e.FromStatus == protocol.ChatStatusSuspended && e.ToStatus == protocol.ChatStatusWorking && e.Cause.Actor == store.ActorUser)
+		sus = sus || (e.ToStatus == string(protocol.ChatStatusSuspended) && e.Cause.Actor == store.ActorUser)
+		res = res || (e.FromStatus == string(protocol.ChatStatusSuspended) && e.ToStatus == string(protocol.ChatStatusWorking) && e.Cause.Actor == store.ActorUser)
 	}
 	if !sus || !res {
 		t.Fatalf("chat transitions not attributed: %+v", evs)

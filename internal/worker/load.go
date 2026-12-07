@@ -24,7 +24,7 @@ func (d *Daemon) loadLoop(ctx context.Context) {
 		d.sampler = procs.NewSampler()
 		d.attrib = procs.NewAttributor()
 	})
-	d.sampler.Run(ctx, func() bool { return len(d.shellRoots()) > 0 }, d.attribute)
+	d.sampler.Run(ctx, d.loadBusy, d.attribute)
 }
 
 // attribute splits a sample among the sessions and keeps the result for heartbeats.

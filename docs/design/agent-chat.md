@@ -54,12 +54,32 @@ PWA ◀──ws agent.chat.event (fan-out)── hub ◀────────
 
 | Status | Set when |
 |---|---|
+| `ready` | the chat was created and has not taken a message (its engine opens with the first) |
 | `starting` | engine launching / initialize in progress |
 | `working` | a turn was accepted, until turn_end/error |
 | `awaiting_decision` | an elicitation is pending (permission, question, auth) |
 | `done` | turn_end with end_turn (and `idle` once the UI has shown it) |
 | `failed` | EventError ended the turn |
 | `cancelled` | the user interrupted |
+| `dormant` | the user started a new session from it (`/clear`, New chat): its engine is closed and it left the Work Queue; the user's next message there revives it, nothing Syre delivers does |
+| `suspended` | its engine's process tree is frozen |
+| `released` | Syre closed its engine so another client can resume the session |
+
+### New sessions: `/clear` and New chat
+
+Both make the new chat on the hub at once (`ready`, title "New session", shown italic and
+numbered "New session 2", ... when several are open), so its row is in the Work Queue before
+its first message, and send `chat.close` for the old one. The hub deletes an old chat that
+never took a message (repeated clicks leave no empty chats in history) and makes any other
+`dormant`; the engine it closes still reports its last `idle` (and a cancelled turn's end),
+which the hub ignores for a dormant chat as it does for a released one.
+
+An agent CLI started outside Syre gets the same row: syred reports an observed session that
+has not taken a prompt as `ready` (claude publishes a session in `sessions/<pid>.json`
+before writing its transcript, so syred reports it with no transcript until then), and the
+hub shows it as an idle task whose activity reads Ready. Titles an agent keeps outside its
+transcript are read too: agy's `conversation_summaries.db`, copilot's `workspace.yaml`
+summary, claude's `custom-title` records (`/rename`).
 
 No engine watches for quiet turns: the manager reports each chat's progress (last engine
 event, last tool call completed, the running command and its last output) in every heartbeat

@@ -112,7 +112,7 @@ type SecretSet struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 
-// Release is a project's services pinned to commits and artifact digests.
+// Release is a project's services pinned to commits and artifact (or image) digests.
 type Release struct {
 	ID        string `json:"id"`
 	SID       string `json:"sid"`
@@ -250,8 +250,10 @@ type Head struct {
 	// Passed: the run passed (else it failed; runs that say nothing about the code are
 	// not heads).
 	Passed bool `json:"passed"`
-	// DeployFile is the repo's .syre/deploy.toml at that commit ("" none).
-	DeployFile string `json:"-"`
+	// DeployFile is the repo's .syre/deploy.toml at that commit ("" none); ComposeFiles
+	// the compose files its compose services name, from the commit too (path → text).
+	DeployFile   string            `json:"-"`
+	ComposeFiles map[string]string `json:"-"`
 	// Problem says why the head cannot be released (its deploy file does not parse, an
 	// artifact it names is missing).
 	Problem    string    `json:"problem,omitempty"`

@@ -290,6 +290,10 @@ func TestCodexTurnWithApproval(t *testing.T) {
 			plan = ev.Plan
 		case protocol.EventRateLimit:
 			limits = append(limits, *ev.RateLimit)
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventElicitation,
+			protocol.EventElicitationOK, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
+			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	if deltas != "Two files." || msg != "Two files." || thought != "Listing files." {

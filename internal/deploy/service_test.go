@@ -130,20 +130,36 @@ func (fakeMachines) Machine(_ context.Context, ref string) (deploy.Machine, erro
 	return deploy.Machine{}, fmt.Errorf("%w: machine %s", deploy.ErrNotFound, ref)
 }
 
-// fakeArtifacts knows the artifacts of (repo, sha, name).
-type fakeArtifacts map[string]pipeline.Artifact
+// fakeArtifacts knows the artifacts and images of (repo, sha, name).
+type fakeArtifacts map[string]any
 
 func (a fakeArtifacts) FindArtifact(_ context.Context, repoID, sha, name string) (pipeline.Artifact, error) {
-	if art, ok := a[repoID+"@"+sha+"/"+name]; ok {
+	if art, ok := a[repoID+"@"+sha+"/"+name].(pipeline.Artifact); ok {
 		return art, nil
 	}
 	return pipeline.Artifact{}, fmt.Errorf("%w: artifact %s", pipeline.ErrNotFound, name)
+}
+
+func (a fakeArtifacts) FindImage(_ context.Context, repoID, sha, name string) (pipeline.Image, error) {
+	if img, ok := a[repoID+"@"+sha+"/image:"+name].(pipeline.Image); ok {
+		return img, nil
+	}
+	return pipeline.Image{}, fmt.Errorf("%w: image %s", pipeline.ErrNotFound, name)
 }
 
 func (a fakeArtifacts) add(repoID, sha, name, content string) pipeline.Artifact {
 	art := pipeline.Artifact{RepoID: repoID, SHA: sha, Name: name, Digest: string(blob.DigestOf([]byte(content))), Size: int64(len(content))}
 	a[repoID+"@"+sha+"/"+name] = art
 	return art
+}
+
+// addImage records an image of (repo, sha) whose manifest is content and which reaches
+// the blobs blobs.
+func (a fakeArtifacts) addImage(repoID, sha, name, content string, blobs ...string) pipeline.Image {
+	img := pipeline.Image{RepoID: repoID, SHA: sha, ImageFile: pipeline.ImageFile{Name: name, Digest: string(blob.DigestOf([]byte(content))),
+		MediaType: "application/vnd.oci.image.manifest.v1+json", ManifestSize: int64(len(content)), Size: int64(len(content)) + 1000, Reference: "factory/" + name + ":" + sha, Blobs: blobs}}
+	a[repoID+"@"+sha+"/image:"+name] = img
+	return img
 }
 
 // fakeSealer seals reversibly, bound to the set.
@@ -851,5 +867,97 @@ func TestRetentionKeepsWhatIsLive(t *testing.T) {
 	}
 	if again, err := w.svc.Compact(ctx, deploy.Retention{Releases: 1, Deploys: 1}, 100); err != nil || again.Items != 0 || !again.Done {
 		t.Fatalf("again %+v %v", again, err)
+	}
+}
+
+const shopDeployFile = `
+[service.shop]
+kind = "compose"
+compose = "deploy/compose.yaml"
+images = { web = "web" }
+
+[service.shop.health]
+http = "http://127.0.0.1:8081/healthz"
+`
+
+const shopCompose = `# the shop
+services:
+  web:
+    build: .
+    image: web:dev # replaced by the release
+    ports: ["8081:8080"]
+  cache:
+    image: docker.io/library/redis:7
+`
+
+// A compose service is pinned like a binary one: each image it maps, built by a passed
+// run of the commit, by digest, and its compose file as it will run (the mapped service's
+// image: its local name and digest; the rest as written). Live releases keep every blob of
+// their images, and a target applying the release may fetch them. A commit whose compose
+// file is missing, lacks a mapped service, or whose image no run built cannot be released,
+// and the head says why.
+func TestComposeReleasePinsImages(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	t0 := time.Now().UTC()
+	img := w.arts.addImage("repo-web", shaA, "web", "manifest A", string(blob.DigestOf([]byte("config A"))), string(blob.DigestOf([]byte("layer A"))))
+	ev := runEnded("repo-web", "web", shaA, protocol.PipelinePassed, shopDeployFile, t0)
+	ev.ComposeFiles = map[string]string{"deploy/compose.yaml": shopCompose}
+	if err := w.svc.OnRunFinished(ctx, events.Meta{}, ev); err != nil {
+		t.Fatal(err)
+	}
+	rels, _ := w.svc.Releases(ctx, "proj-1", 0)
+	if len(rels) != 1 || len(rels[0].Services) != 1 {
+		t.Fatalf("releases %+v", rels)
+	}
+	sv := rels[0].Services[0]
+	pinned := "localhost/factory/web@" + img.Digest
+	if sv.Kind != protocol.ServiceCompose || sv.Artifact.Digest != "" || len(sv.Images) != 1 || sv.Health == nil ||
+		!strings.Contains(sv.Compose, "image: "+pinned) || !strings.Contains(sv.Compose, "image: docker.io/library/redis:7") ||
+		!strings.Contains(sv.Compose, "# the shop") || strings.Contains(sv.Compose, "web:dev") {
+		t.Fatalf("pinned service %+v\n%s", sv, sv.Compose)
+	}
+	if im := sv.Images[0]; im.Service != "web" || im.Name != "web" || im.Ref != "localhost/factory/web" || im.Digest != img.Digest ||
+		len(im.Blobs) != 2 || im.Reference != "factory/web:"+shaA {
+		t.Fatalf("image %+v", im)
+	}
+	if !strings.HasPrefix(sv.Pin(), "sha256:") || sv.Pin() == img.Digest {
+		t.Fatalf("pin %q", sv.Pin())
+	}
+	// The release keeps the image's manifest, config and layer.
+	ds, err := w.svc.ReferencedDigests(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range img.Digests() {
+		if !slices.Contains(ds, blob.Digest(d)) {
+			t.Fatalf("%s not kept: %v", d, ds)
+		}
+	}
+
+	// A compose file without the mapped service, then none at all, then an image no run
+	// built: no release, and the head says why.
+	for i, tc := range []struct {
+		files map[string]string
+		sha   string
+		want  string
+	}{
+		{map[string]string{"deploy/compose.yaml": "services:\n  api:\n    image: x\n"}, shaA, `has no service "web"`},
+		{nil, shaA, "its compose file deploy/compose.yaml is not at"},
+		{map[string]string{"deploy/compose.yaml": shopCompose}, shaB, "runs image web (compose service web), which no passed run of web"},
+	} {
+		ev := runEnded("repo-web", "web", tc.sha, protocol.PipelinePassed, shopDeployFile, t0.Add(time.Duration(i+1)*time.Second))
+		ev.RunID, ev.ComposeFiles = fmt.Sprintf("run-%d", i), tc.files
+		if err := w.svc.OnRunFinished(ctx, events.Meta{}, ev); err != nil {
+			t.Fatal(err)
+		}
+		heads, _ := w.svc.Heads(ctx, "proj-1")
+		j := slices.IndexFunc(heads, func(h deploy.Head) bool { return h.RepoID == "repo-web" })
+		if j < 0 || !strings.Contains(heads[j].Problem, tc.want) {
+			t.Fatalf("case %d: heads %+v", i, heads)
+		}
+	}
+	if rels, _ := w.svc.Releases(ctx, "proj-1", 0); len(rels) != 1 {
+		t.Fatalf("%d releases", len(rels))
 	}
 }

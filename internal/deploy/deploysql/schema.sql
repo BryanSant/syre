@@ -43,8 +43,9 @@ CREATE TABLE secret_sets (
 
 -- A repo's latest run on its default branch in a project that passed or failed, as
 -- pipeline.RunFinished told it: what the next release is built from. deploy_file is the
--- repo's .syre/deploy.toml at that commit ('' none); problem says why it cannot be
--- released.
+-- repo's .syre/deploy.toml at that commit ('' none); compose_json the compose files its
+-- compose services name, read from the commit too (a JSON object: repo path → text);
+-- problem says why it cannot be released.
 CREATE TABLE deploy_heads (
     project_id  TEXT NOT NULL,
     repo_id     TEXT NOT NULL,
@@ -54,13 +55,14 @@ CREATE TABLE deploy_heads (
     sha         TEXT NOT NULL,
     passed      INTEGER NOT NULL,
     deploy_file TEXT NOT NULL DEFAULT '',
+    compose_json TEXT NOT NULL DEFAULT '{}',
     problem     TEXT NOT NULL DEFAULT '',
     finished_at TEXT NOT NULL,
     PRIMARY KEY (project_id, repo_id)
 ) WITHOUT ROWID;
 CREATE INDEX idx_deploy_heads_repo ON deploy_heads(repo_id);
 
--- A project's services pinned to commits and artifact digests. repos_json is
+-- A project's services pinned to commits and artifact (or image) digests. repos_json is
 -- []deploy.ReleaseRepo; services_json []protocol.DeployService (never secret values);
 -- content_key hashes both, so the same content is not released twice.
 CREATE TABLE releases (

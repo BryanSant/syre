@@ -20,15 +20,25 @@ import (
 	"github.com/BryanSant/syre/internal/deploy/deploysql"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
+	"github.com/BryanSant/syre/internal/githost"
+	"github.com/BryanSant/syre/internal/githost/githostapi"
+	"github.com/BryanSant/syre/internal/githost/githostsql"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/incident"
 	"github.com/BryanSant/syre/internal/incident/incidenthttp"
 	"github.com/BryanSant/syre/internal/incident/incidentsql"
+	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/pipeline/pipelinehttp"
 	"github.com/BryanSant/syre/internal/pipeline/pipelinesql"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/registry"
+	"github.com/BryanSant/syre/internal/registry/registryapi"
+	"github.com/BryanSant/syre/internal/registry/registrysql"
+	"github.com/BryanSant/syre/internal/runbook"
+	"github.com/BryanSant/syre/internal/runbook/runbookhttp"
+	"github.com/BryanSant/syre/internal/runbook/runbooksql"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -56,6 +66,10 @@ type modules struct {
 	blobs     *blob.Service
 	deploys   *deploy.Service
 	incidents *incident.Service
+	githost   *githost.Service
+	runbooks  *runbook.Service
+	// registry is the OCI registry (nil for a hub without a blob store).
+	registry *registry.Service
 	// pins are the blobs something besides artifact rows still needs (the deploy
 	// domain's live releases): retention keeps them and the artifacts that name them.
 	pins *blob.Pins
@@ -79,14 +93,35 @@ func (s *Server) compose(cfg config.ControllerConfig) error {
 	// The blob store (pipeline artifacts) lives in [blobs] dir, else next to the database.
 	var disk blob.Store
 	var maxBlob int64
+	uploads := ""
 	if dir := blobsDir(cfg); dir != "" {
 		bs, err := blob.NewDisk(dir, cfg.Blobs.MaxBytes())
 		if err != nil {
 			return fmt.Errorf("open the blob store: %w", err)
 		}
-		disk, maxBlob = bs, cfg.Blobs.MaxBytes()
+		disk, maxBlob, uploads = bs, cfg.Blobs.MaxBytes(), filepath.Join(dir, registryUploads)
 	}
-	return s.hub.compose(disk, maxBlob, incidentConfig(cfg.Incidents))
+	return s.hub.compose(composeConfig{
+		blobs: disk, maxBlob: maxBlob, registryUploads: uploads, incidents: incidentConfig(cfg.Incidents),
+		gitDir: gitDir(cfg), git: githost.Config{MaxRequestBytes: cfg.Git.MaxRequestBytes(), Timeout: cfg.Git.Timeout()},
+		credentials: machineGitCredentials{s},
+	})
+}
+
+// composeConfig is what the hub's domains are built from besides its database.
+type composeConfig struct {
+	// blobs is the blob store (nil: the hub has none), taking blobs of at most maxBlob bytes.
+	blobs   blob.Store
+	maxBlob int64
+	// registryUploads holds the registry's uploads in progress (with blobs).
+	registryUploads string
+	// incidents tunes the incident domain.
+	incidents incident.Config
+	// gitDir holds the hosted repos ("": the hub hosts none); git tunes the git host.
+	gitDir string
+	git    githost.Config
+	// credentials mints the git credential of a machine the hub attaches to (nil: none).
+	credentials githost.Credentials
 }
 
 // incidentConfig is the incident domain's configuration from hub.toml [incidents].
@@ -101,10 +136,9 @@ func incidentConfig(c config.IncidentsConfig) incident.Config {
 	return out
 }
 
-// compose builds the factory domains over the hub's database, with disk as the blob
-// store (nil: the hub has none) taking blobs of at most maxBlob bytes, and the incident
-// domain tuned by incidents.
-func (h *Hub) compose(disk blob.Store, maxBlob int64, incidents incident.Config) error {
+// compose builds the factory domains over the hub's database.
+func (h *Hub) compose(cc composeConfig) error {
+	disk, maxBlob, incidents := cc.blobs, cc.maxBlob, cc.incidents
 	sq, ok := h.store.(interface{ DB() *sql.DB })
 	if !ok {
 		return errors.New("the hub's factory domains need its SQLite database")
@@ -113,10 +147,11 @@ func (h *Hub) compose(disk blob.Store, maxBlob int64, incidents incident.Config)
 	outbox := eventsql.New(db)
 	bus := events.New(outbox, h.logger)
 	pins := &blob.Pins{}
+	images := &registryImages{} // the registry is built below (it needs the blob domain)
 
 	pipes := pipeline.New(pipeline.Deps{
 		Store: pipelinesql.New(db, outbox), Repos: coreRepos{h}, Fleet: h.dispatch, Updates: browserUpdates{h},
-		Events: bus, Blobs: disk, Keep: pins, Logger: h.logger,
+		Events: bus, Blobs: disk, Keep: pins, Registry: images, Logger: h.logger,
 	})
 	deploys := deploy.New(deploy.Deps{
 		Store: deploysql.New(db, outbox), Projects: coreProjects{h}, Machines: coreMachines{h}, Artifacts: pipes,
@@ -127,13 +162,47 @@ func (h *Hub) compose(disk blob.Store, maxBlob int64, incidents incident.Config)
 		Store: incidentsql.New(db, outbox), Deploys: deploys, Issues: coreIssues{h}, Fleet: h.dispatch, Updates: browserUpdates{h},
 		Events: bus, Config: incidents, Logger: h.logger,
 	})
+	gitDeps := githost.Deps{
+		Store: githostsql.New(db, outbox), Repos: coreHostedRepos{h}, Events: bus, Fleet: h.dispatch, Machines: coreGitMachines{h},
+		Dir: cc.gitDir, Config: cc.git, Logger: h.logger,
+	}
+	if cc.credentials != nil {
+		gitDeps.Credentials = cc.credentials
+	}
+	if disk != nil {
+		gitDeps.Blobs = disk // the bundles mirrors fetch
+	}
+	git, err := githost.New(gitDeps)
+	if err != nil {
+		return fmt.Errorf("open the git host: %w", err)
+	}
+	pins.Add("mirrors", git)
+	books := runbook.New(runbook.Deps{
+		Store: runbooksql.New(db, outbox), Projects: coreRunbookProjects{h}, Environments: deployEnvironments{deploys},
+		Machines: coreRunbookMachines{h}, Fleet: h.dispatch, Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
+	})
 	blobs := blob.New(blob.Deps{
-		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: pipes, Downloads: deploys,
+		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: pipes, Downloads: downloadScopes{deploys, git},
 		Referrers: []blob.Referrer{pipes, pins}, Lifetime: h.ctx, Logger: h.logger,
 	})
+	var reg *registry.Service
+	if disk != nil {
+		if reg, err = registry.New(registry.Deps{
+			Store: registrysql.New(db), Projects: coreRegistryProjects{h}, Blobs: disk, Keeper: blobs, MaxBlob: maxBlob,
+			UploadDir: cc.registryUploads, Logger: h.logger,
+		}); err != nil {
+			return fmt.Errorf("open the registry: %w", err)
+		}
+		pins.Add("registry", reg)
+		events.On(bus, "registry.forget-deleted-project", reg.OnProjectDeleted)
+		images.reg = reg
+	}
 
 	// Subscriptions. Names are stable: the outbox records which handled each event.
 	events.On(bus, "pipeline.run-merged-commit", pipes.OnMergeLanded)
+	events.On(bus, "pipeline.run-pushed-commit", pipes.OnRefsUpdated)
+	events.On(bus, "githost.keep-deleted-repo", git.OnRepoDeleted)
+	events.On(bus, "githost.mirror-pushed-refs", git.OnRefsUpdated)
 	events.On(bus, "pipeline.forget-deleted-repo", pipes.OnRepoDeleted)
 	events.On(bus, "pipeline.forget-deleted-project", pipes.OnProjectDeleted)
 	events.On(bus, "pulse.pipeline-failed", h.onPipelineRunFinished)
@@ -152,9 +221,12 @@ func (h *Hub) compose(disk blob.Store, maxBlob int64, incidents incident.Config)
 	events.On(bus, "autopilot.resume-for-incident", h.resumeAutopilotForIncident)
 	events.On(bus, "pulse.incident-opened", h.onIncidentResponded)
 	events.On(bus, "pulse.incident-resolved", h.onIncidentResolved)
+	events.On(bus, "runbook.record-revision", books.OnRunFinished)
+	events.On(bus, "runbook.forget-deleted-repo", books.OnRepoDeleted)
+	events.On(bus, "runbook.forget-deleted-project", books.OnProjectDeleted)
 
 	h.mods = modules{
-		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, pins: pins,
+		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, githost: git, runbooks: books, registry: reg, pins: pins,
 		retention: []retentionStep{{name: "pipeline", batch: func(ctx context.Context, now time.Time, days RetentionDays, limit int) (store.CompactBatchResult, error) {
 			res, err := pipes.Compact(ctx, now, pipeline.Retention{KeepPassed: days.ArtifactRuns, EndedFor: time.Duration(days.PipelineDays) * 24 * time.Hour}, limit)
 			if errors.Is(err, pipeline.ErrKeepUnavailable) {
@@ -168,10 +240,26 @@ func (h *Hub) compose(disk blob.Store, maxBlob int64, incidents incident.Config)
 			n, done, err := incs.Compact(ctx, incident.DefaultRetention, limit)
 			return store.CompactBatchResult{Rows: int64(n), Items: n, Done: done}, err
 		}}},
-		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs)},
+		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs), githostapi.New(git), runbookhttp.New(books)},
+	}
+	if reg != nil {
+		// Before the blob collector (the pass's last step): what the registry forgets
+		// here, the collector sweeps in the same pass.
+		h.mods.retention = append(h.mods.retention, retentionStep{name: "registry", batch: func(ctx context.Context, _ time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
+			res, err := reg.Compact(ctx, limit)
+			return store.CompactBatchResult{Rows: res.Rows, Items: int(res.Rows), Done: res.Done}, err
+		}})
+		h.mods.rest = append(h.mods.rest, registryapi.New(reg))
 	}
 	h.goBackground(bus.Run)
 	h.goBackground(incs.Run)
+	h.goBackground(func(ctx context.Context) {
+		// A push recorded on disk but not in the database (the hub stopped between the
+		// two) is published now.
+		if err := git.Reconcile(ctx); err != nil {
+			h.logger.Warn("reconcile the hosted repos' refs failed", "err", err)
+		}
+	})
 	return nil
 }
 
@@ -224,6 +312,22 @@ func (s *Server) requireMachineOrBrowser(next http.HandlerFunc) http.Handler {
 	})
 }
 
+// gitDir is where the hub keeps the repos it hosts: [git] dir, else next to the database
+// ("" for a hub without either).
+func gitDir(cfg config.ControllerConfig) string {
+	if d := strings.TrimSpace(cfg.Git.Dir); d != "" {
+		return d
+	}
+	if cfg.DBPath == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(cfg.DBPath), "git")
+}
+
+// registryUploads is the registry's upload directory in the blob directory (the blob
+// store reads only its sha256/ directory).
+const registryUploads = "uploads"
+
 // blobsDir is where the hub keeps blobs: [blobs] dir, else next to the database ("" for
 // a hub without either, such as an in-memory test hub).
 func blobsDir(cfg config.ControllerConfig) string {
@@ -256,7 +360,7 @@ func pipelineErr(err error) error {
 type coreRepos struct{ h *Hub }
 
 func pipelineRepo(r store.Repo) pipeline.Repo {
-	return pipeline.Repo{ID: r.ID, Name: r.Name, RemoteURL: r.RemoteURL, DefaultBranch: r.DefaultBranch,
+	return pipeline.Repo{ID: r.ID, Name: r.Name, RemoteURL: r.RemoteURL, Hosted: r.Hosted(), DefaultBranch: r.DefaultBranch,
 		Pipeline: r.Pipeline, ProjectIDs: r.ProjectIDs}
 }
 
@@ -294,6 +398,60 @@ func (c coreRepos) FindRepo(ctx context.Context, projectID, ref string) (pipelin
 		return pipeline.Repo{}, pipelineErr(err)
 	}
 	return pipelineRepo(r), nil
+}
+
+// registryImages is pipeline.Registry over the hub's registry (nil for a hub without a
+// blob store: a run that built images then ends in error).
+type registryImages struct{ reg *registry.Service }
+
+func (r *registryImages) PushImage(ctx context.Context, projectID, name, tag string, root pipeline.ImageRoot) (pipeline.PushedImage, error) {
+	if r.reg == nil {
+		return pipeline.PushedImage{}, pipeline.ErrNoRegistry
+	}
+	got, err := r.reg.PushImage(ctx, projectID, name, tag, oci.Descriptor{Digest: oci.Digest(root.Digest), MediaType: root.MediaType, Size: root.Size})
+	if err != nil {
+		return pipeline.PushedImage{}, err
+	}
+	out := pipeline.PushedImage{Reference: got.Reference, Size: got.Size, Blobs: make([]string, len(got.Blobs))}
+	for i, d := range got.Blobs {
+		out.Blobs[i] = string(d)
+	}
+	return out, nil
+}
+
+func (r *registryImages) UntagImage(ctx context.Context, projectID, name, tag, digest string) error {
+	if r.reg == nil {
+		return nil
+	}
+	return r.reg.UntagImage(ctx, projectID, name, tag, blob.Digest(digest))
+}
+
+// coreRegistryProjects is registry.Projects over the hub's projects.
+type coreRegistryProjects struct{ h *Hub }
+
+func (c coreRegistryProjects) Projects(ctx context.Context) ([]registry.Project, error) {
+	ps, err := c.h.store.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]registry.Project, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, registry.Project{ID: p.ID, SID: p.SID, Name: p.Name})
+	}
+	return out, nil
+}
+
+// downloadScopes admits a machine's blob download when any domain does: a deploy's
+// artifact, a mirror's bundle.
+type downloadScopes []blob.DownloadScope
+
+func (d downloadScopes) AcceptsDownload(ctx context.Context, machine, scope string, dg blob.Digest) bool {
+	for _, s := range d {
+		if s.AcceptsDownload(ctx, machine, scope, dg) {
+			return true
+		}
+	}
+	return false
 }
 
 // browserUpdates tells the web app about a domain's records (fleet.update).

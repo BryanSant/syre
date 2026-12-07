@@ -73,3 +73,29 @@ CREATE TABLE artifacts (
 );
 CREATE INDEX idx_artifacts_repo_sha ON artifacts(repo_id, sha, name);
 CREATE INDEX idx_artifacts_digest ON artifacts(digest);
+
+-- Images: the container images a passed run built ([[image]]), recorded with the run's
+-- end like its artifacts. digest is the root manifest's (manifest_size its bytes),
+-- blobs_json every other digest it reaches (a JSON array), all in the hub's blob store;
+-- size the bytes of all of them;
+-- reference where the hub's registry keeps it (<project key>/<name>:<commit>). name is
+-- unique within a run (a deploy file's compose service names an image by it). Retention
+-- keeps them like artifacts.
+CREATE TABLE pipeline_images (
+    id         TEXT PRIMARY KEY,
+    run_id     TEXT NOT NULL REFERENCES pipeline_runs(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL,
+    repo_id    TEXT NOT NULL,
+    sha        TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    digest     TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    manifest_size INTEGER NOT NULL,
+    size       INTEGER NOT NULL,
+    platform   TEXT NOT NULL DEFAULT '',
+    reference  TEXT NOT NULL,
+    blobs_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    UNIQUE (run_id, name)
+);
+CREATE INDEX idx_pipeline_images_repo_sha ON pipeline_images(repo_id, sha, name);

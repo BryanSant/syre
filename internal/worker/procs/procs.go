@@ -29,6 +29,10 @@ type Proc struct {
 	Start time.Time
 	// CPU is the cumulative user + system time.
 	CPU time.Duration
+	// IO is the cumulative bytes the process read, wrote and transferred otherwise, when
+	// IOKnown (Windows reads it with the table; elsewhere it costs a read per process).
+	IO      uint64
+	IOKnown bool
 	// RSS is the memory the process holds, in bytes: resident set on Linux, physical
 	// footprint on macOS (resident plus compressed and swapped, what Activity Monitor
 	// shows), working set on Windows.
@@ -59,6 +63,10 @@ const (
 
 // table reads the process table (per OS); tests replace it.
 var table = osTable
+
+// ReadTable reads the whole process table once, the cheapest way the OS offers: every
+// process with its parent, name, start time and CPU, and no process spawned.
+func ReadTable() ([]Proc, error) { return osTable() }
 
 // Sampler samples the process table and keeps the latest sample.
 type Sampler struct {

@@ -340,9 +340,9 @@ func (h *Hub) buildQueue(ctx context.Context, projectID string) ([]QueueItem, er
 		localityFn := func(w store.Worker) (int, bool, bool) {
 			matched := 0
 			for _, rb := range resolved {
-				if _, ok := h.WorkerCheckoutPath(ctx, w.ID, rb.repo.RemoteURL); ok {
+				if _, ok := h.repoCheckoutPath(ctx, w.ID, rb.repo); ok {
 					matched++
-				} else if strings.TrimSpace(rb.repo.RemoteURL) == "" {
+				} else if !repoCloneable(rb.repo) {
 					return 0, false, false
 				}
 			}

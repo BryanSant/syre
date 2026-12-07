@@ -88,12 +88,12 @@ func lastChatTransition(t *testing.T, st store.Store, chatID string) int64 {
 // mark. An orchestrator that becomes idle may start its next turn (pending events) within
 // deliveryDebounce, so its stored status can pass through status faster than a poll sees;
 // the recorded transition (written after the session row) is the lasting evidence.
-func waitChatTransition(t *testing.T, st store.Store, chatID string, mark int64, status string) {
+func waitChatTransition(t *testing.T, st store.Store, chatID string, mark int64, status protocol.ChatStatus) {
 	t.Helper()
-	waitFor(t, 3*time.Second, "chat "+status, func() bool {
+	waitFor(t, 3*time.Second, "chat "+string(status), func() bool {
 		evs, _ := st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindStatus, ChatID: chatID, AfterID: mark})
 		for _, e := range evs {
-			if e.ToStatus == status {
+			if e.ToStatus == string(status) {
 				return true
 			}
 		}

@@ -116,13 +116,13 @@ func TestACPMergeToolCallTerminalAndRawOutput(t *testing.T) {
 
 	cases := []struct {
 		name       string
-		kind       string
+		kind       protocol.ToolCallKind
 		status     string
 		priorOut   string
 		content    string
 		rawOutput  string
 		wantOutput string
-		wantStatus string
+		wantStatus protocol.ToolCallStatus
 	}{
 		{
 			name:       "terminal block with inline output",
@@ -255,7 +255,7 @@ func TestACPMergeToolCallTerminalAndRawOutput(t *testing.T) {
 			tc := &protocol.AgentToolCall{ID: "tc1", Kind: c.kind, Status: "running", Output: c.priorOut}
 			mergeToolCall(tc, &acpUpdate{
 				ToolCallID: "tc1",
-				Kind:       strPtr(c.kind),
+				Kind:       strPtr(string(c.kind)),
 				Status:     strPtr(c.status),
 				Content:    jsontext.Value(c.content),
 				RawOutput:  jsontext.Value(c.rawOutput),

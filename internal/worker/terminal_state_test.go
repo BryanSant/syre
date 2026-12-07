@@ -52,7 +52,7 @@ func TestTerminalStateFromCommandEvents(t *testing.T) {
 	if len(sent) == 0 {
 		t.Fatal("nothing published")
 	}
-	var states []string
+	var states []protocol.ActivityState
 	for _, a := range sent {
 		states = append(states, a.State)
 	}

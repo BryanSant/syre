@@ -34,9 +34,9 @@ type DigestVerify struct {
 
 // DigestFailure captures structured failure details for failed runs.
 type DigestFailure struct {
-	Category string   `json:"category,omitempty"`
-	Tests    []string `json:"tests,omitempty"`
-	Tail     []string `json:"tail,omitempty"`
+	Category ErrorKind `json:"category,omitempty"`
+	Tests    []string  `json:"tests,omitempty"`
+	Tail     []string  `json:"tail,omitempty"`
 }
 
 // DigestQuestion captures the worker's question and preceding output for awaiting_decision runs.
@@ -274,7 +274,7 @@ func (d RunDigest) renderText() string {
 	if d.Failure != nil && (d.Failure.Category != "" || len(d.Failure.Tests) > 0 || len(d.Failure.Tail) > 0) {
 		writeLine("failure:")
 		if d.Failure.Category != "" {
-			writeLine("  category: " + d.Failure.Category)
+			writeLine("  category: " + string(d.Failure.Category))
 		}
 		if len(d.Failure.Tests) > 0 {
 			writeLine("  tests: [" + strings.Join(d.Failure.Tests, ", ") + "]")

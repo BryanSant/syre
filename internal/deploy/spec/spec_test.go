@@ -91,6 +91,12 @@ match = "(unclosed"
 
 [service.web]
 kind = "compose"
+artifact = "x"
+
+[service.shop]
+kind = "compose"
+compose = "../compose.yaml"
+images = { "bad name!" = "Web" }
 
 [service.site]
 kind = "static"
@@ -113,7 +119,12 @@ run = "{bin}"
 		`service api: health: interval "soon" is not a duration`,
 		"service api: health: timeout 2m0s must be at least",
 		`service api: log 1: match "(unclosed"`,
-		`service web: kind "compose" is not deployable yet`,
+		`service web: a compose service names its compose file`,
+		"service web: artifact and run are a binary service's",
+		"service web: images maps each compose service",
+		`service shop: compose "../compose.yaml" is not a file in the repo`,
+		`service shop: images: "bad name!" is not a compose service name`,
+		`service shop: images.bad name!: "Web" is not an image name`,
 		`service site: kind "static" is not deployable yet`,
 		"service x: kind is required",
 		"service Upper: a service name is lower-case",
@@ -141,5 +152,32 @@ func TestParseRefusesMachinesEnvironmentsAndApproval(t *testing.T) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// A compose service names its compose file and maps compose services to the images the
+// pipeline builds.
+func TestParseComposeService(t *testing.T) {
+	f, err := Parse([]byte(`
+[service.shop]
+kind = "compose"
+compose = "./deploy/compose.yaml"
+images = { web = "shop-web", worker = "shop-web" }
+secrets = "shop"
+
+[service.shop.health]
+http = "http://127.0.0.1:8081/healthz"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sv, _ := f.Service("shop")
+	if sv.Kind != protocol.ServiceCompose || sv.Compose != "deploy/compose.yaml" || sv.Images["web"] != "shop-web" ||
+		sv.Images["worker"] != "shop-web" || sv.Secrets != "shop" || sv.Health == nil || sv.Artifact != "" {
+		t.Fatalf("shop %+v", sv)
+	}
+	if _, err := Parse([]byte("[service.api]\nkind = \"binary\"\nartifact = \"a\"\nrun = \"{bin}\"\ncompose = \"c.yaml\"\n")); err == nil ||
+		!strings.Contains(err.Error(), "compose and images are a compose service's") {
+		t.Fatalf("a binary service with a compose file: %v", err)
 	}
 }

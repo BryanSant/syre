@@ -10,7 +10,7 @@ import (
 
 type step struct {
 	ev    protocol.AgentChatEvent
-	state string
+	state protocol.ActivityState
 	tool  string
 	label string
 }
@@ -28,11 +28,11 @@ func runSteps(t *testing.T, c *Chat, steps []step) {
 	}
 }
 
-func status(st string) protocol.AgentChatEvent {
+func status(st protocol.ChatStatus) protocol.AgentChatEvent {
 	return protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: st}
 }
 
-func tool(id, name, title, st string) protocol.AgentChatEvent {
+func tool(id, name, title string, st protocol.ToolCallStatus) protocol.AgentChatEvent {
 	return protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &protocol.AgentToolCall{ID: id, Name: name, Title: title, Status: st}}
 }
 

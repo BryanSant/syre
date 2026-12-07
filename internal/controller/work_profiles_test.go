@@ -30,7 +30,7 @@ func TestWorkProfileUpdatesAfterRuns(t *testing.T) {
 		t.Fatalf("class = %q", got)
 	}
 
-	run := func(taskID, status, category string, cpu, rss float64) {
+	run := func(taskID, status string, category protocol.ErrorKind, cpu, rss float64) {
 		t.Helper()
 		if err := cs.st.CreateTask(ctx, store.Task{ID: taskID, Agent: "mock", Workdir: "/src/demo", WorkerID: "w1",
 			Status: protocol.TaskStatusCompleted}); err != nil {

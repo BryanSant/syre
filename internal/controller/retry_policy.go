@@ -59,7 +59,7 @@ func (h *Hub) fleetRecoveryPolicy(ctx context.Context) *store.RecoveryPolicy {
 // replaces that category's ladder; unspecified categories inherit from the parent scope.
 func mergeRecoveryPolicies(fleet, project *store.RecoveryPolicy) *store.RecoveryPolicy {
 	def := store.DefaultRecoveryPolicy()
-	merged := make(map[string][]store.RecoveryStep, len(def.Ladders))
+	merged := make(map[protocol.ErrorKind][]store.RecoveryStep, len(def.Ladders))
 	for cat, steps := range def.Ladders {
 		cp := make([]store.RecoveryStep, len(steps))
 		copy(cp, steps)
@@ -110,24 +110,22 @@ func recoveryStepBudget(s store.RecoveryStep) int {
 	}
 }
 
-func isShedCategory(category string) bool {
-	cat := strings.ToLower(strings.TrimSpace(category))
-	return cat == protocol.ErrKindMemoryPressureShed || cat == protocol.FailureHostMemoryFull
+func isShedCategory(category protocol.ErrorKind) bool {
+	return category == protocol.ErrKindMemoryPressureShed || category == protocol.FailureHostMemoryFull
 }
 
 // evaluateRecoveryLadder walks policy's ladder for category at failureIndex (0-based
 // count of prior failed attempts in this category). Returns the matched step, the
 // 1-based attempt within that step, the step's index in the ladder, and whether a
 // step was matched (false means the ladder is exhausted -> give_up).
-func evaluateRecoveryLadder(policy *store.RecoveryPolicy, category string, failureIndex int) (store.RecoveryStep, int, int, bool) {
-	cat := strings.ToLower(strings.TrimSpace(category))
-	if isShedCategory(cat) {
+func evaluateRecoveryLadder(policy *store.RecoveryPolicy, category protocol.ErrorKind, failureIndex int) (store.RecoveryStep, int, int, bool) {
+	if isShedCategory(category) {
 		return store.RecoveryStep{Action: store.RecoveryActionGiveUp}, 0, -1, false
 	}
 	if policy == nil {
 		policy = store.DefaultRecoveryPolicy()
 	}
-	ladder := policy.Ladders[cat]
+	ladder := policy.Ladders[category]
 	if len(ladder) == 0 {
 		return store.RecoveryStep{Action: store.RecoveryActionGiveUp}, 0, -1, false
 	}
@@ -153,25 +151,24 @@ func (h *Hub) retryLimit(ctx context.Context) int {
 
 // categoryFailuresCount counts failed attempts in attempts that match category,
 // never counting guardrails sheds.
-func categoryFailuresCount(attempts []store.Attempt, category string) int {
-	cat := strings.ToLower(strings.TrimSpace(category))
-	if isShedCategory(cat) {
+func categoryFailuresCount(attempts []store.Attempt, category protocol.ErrorKind) int {
+	if isShedCategory(category) {
 		return 0
 	}
 	n := 0
 	for _, a := range attempts {
-		if a.Status == store.AttemptFailed && strings.EqualFold(strings.TrimSpace(a.FailureCategory), cat) {
+		if a.Status == store.AttemptFailed && a.FailureCategory == category {
 			n++
 		}
 	}
 	return n
 }
 
-func ladderHasAction(policy *store.RecoveryPolicy, category, action string) bool {
+func ladderHasAction(policy *store.RecoveryPolicy, category protocol.ErrorKind, action string) bool {
 	if policy == nil {
 		policy = store.DefaultRecoveryPolicy()
 	}
-	for _, step := range policy.Ladders[strings.ToLower(strings.TrimSpace(category))] {
+	for _, step := range policy.Ladders[category] {
 		if step.Action == action {
 			return true
 		}
@@ -216,7 +213,7 @@ func excludedAgentsModelsForSwitch(attempts []store.Attempt, policy *store.Recov
 	if !found {
 		return nil
 	}
-	cat := strings.ToLower(strings.TrimSpace(last.FailureCategory))
+	cat := last.FailureCategory
 	count := categoryFailuresCount(attempts, cat)
 	prior := max(count-1, 0)
 	step, _, _, ok := evaluateRecoveryLadder(policy, cat, prior)
@@ -315,8 +312,8 @@ func (h *Hub) largerMachineExists(ctx context.Context, sel WorkerSelector) bool 
 // retryOutcome decides where a failed issue run goes: ready (requeue), awaiting_decision,
 // or failed, along with a human-readable summary note, by walking the effective RecoveryPolicy
 // ladder for tk's project and failure category.
-func (h *Hub) retryOutcome(ctx context.Context, tk store.Issue, category string) (string, string) {
-	cat := strings.ToLower(strings.TrimSpace(category))
+func (h *Hub) retryOutcome(ctx context.Context, tk store.Issue, category protocol.ErrorKind) (string, string) {
+	cat := category
 	if isShedCategory(cat) {
 		return store.IssueStatusFailed, ""
 	}

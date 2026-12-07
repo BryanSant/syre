@@ -122,13 +122,13 @@ func TestAgentChatWithRealSyredMockEngine(t *testing.T) {
 		}
 	}
 
-	for kw, kind := range map[string]string{"FAIL_AUTH": protocol.ErrKindAuth, "HIT_LIMIT": protocol.ErrKindUsageLimit, "CRASH_AGENT": protocol.ErrKindExit} {
+	for kw, kind := range map[string]protocol.ErrorKind{"FAIL_AUTH": protocol.ErrKindAuth, "HIT_LIMIT": protocol.ErrKindUsageLimit, "CRASH_AGENT": protocol.ErrKindExit} {
 		send(kw)
 		ev := last(waitTurn(nil))
 		if ev.Kind != protocol.EventError || ev.Error == nil || ev.Error.Kind != kind {
 			t.Fatalf("%q: want error %s, got %+v", kw, kind, ev)
 		}
-		if s := mustSession(t, cs.st, chat.ID); s.Status != protocol.ChatStatusFailed || !strings.Contains(s.LastErrorJSON, `"`+kind+`"`) {
+		if s := mustSession(t, cs.st, chat.ID); s.Status != protocol.ChatStatusFailed || !strings.Contains(s.LastErrorJSON, `"`+string(kind)+`"`) {
 			t.Fatalf("%q: session %+v", kw, s)
 		}
 	}

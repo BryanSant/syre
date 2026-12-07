@@ -117,7 +117,7 @@ func TestExternalActivityIsCoarse(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		p     protocol.ExternalSessionPayload
-		state string
+		state protocol.ActivityState
 		tool  string
 	}{
 		{protocol.ExternalSessionPayload{Status: "working", Source: "hook", Event: "PreToolUse", Tool: "Bash", Summary: "Bash: go test"}, protocol.ActivityWorking, "Bash"},
@@ -126,7 +126,7 @@ func TestExternalActivityIsCoarse(t *testing.T) {
 		{protocol.ExternalSessionPayload{Status: "awaiting_decision", Source: "hook", Summary: "Claude needs your permission"}, protocol.ActivityAsking, ""},
 		{protocol.ExternalSessionPayload{Status: "awaiting_decision", Source: "transcript", Summary: "Fix the build", Waiting: "approve Bash"}, protocol.ActivityAsking, ""},
 		{protocol.ExternalSessionPayload{Status: "idle", Source: "hook"}, protocol.ActivityDone, ""},
-		{protocol.ExternalSessionPayload{Status: "fail", Source: "hook"}, protocol.ActivityError, ""},
+		{protocol.ExternalSessionPayload{Status: protocol.ChatStatusFailed, Source: "hook"}, protocol.ActivityError, ""},
 	}
 	for _, c := range cases {
 		a, ok := externalActivity("t1", "w1", c.p)
@@ -235,10 +235,10 @@ func TestActivitySettlementFlowsPreservesAcrossDetailAndClearsOnResume(t *testin
 	w.send(protocol.MsgSessionActivity, protocol.SessionActivity{
 		TaskID: res.TaskID,
 		State:  protocol.ActivityDone,
-		Shells: 1,
+		Nodes:  shellList()[:1],
 		At:     time.Now(),
 	})
-	if a := nextActivity(t, browser, key, 3*time.Second); a.Shells != 1 || a.Settlement != "All checks passed cleanly." {
+	if a := nextActivity(t, browser, key, 3*time.Second); shellsOf(a) != 1 || a.Settlement != "All checks passed cleanly." {
 		t.Fatalf("shell update lost settlement: %+v", a)
 	}
 

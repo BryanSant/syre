@@ -65,7 +65,7 @@ type museMeta struct{ cwd, model string }
 // museReplay carries a session's read state across chunks, while they continue each other.
 type museReplay struct {
 	next   int64
-	status string
+	status protocol.ChatStatus
 	model  string
 	tools  map[string]*protocol.AgentToolCall // calls without a result yet
 }
@@ -387,7 +387,7 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 		}
 		out = append(out, ev)
 	}
-	status := func(s string, at time.Time) {
+	status := func(s protocol.ChatStatus, at time.Time) {
 		add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}, at)
 	}
 	// finishTools completes the calls still waiting for a result (failed when the run was
@@ -396,9 +396,9 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 		for _, id := range slices.Sorted(maps.Keys(st.tools)) {
 			tc := st.tools[id]
 			delete(st.tools, id)
-			tc.Status = "completed"
+			tc.Status = protocol.ToolCompleted
 			if failed {
-				tc.Status = "failed"
+				tc.Status = protocol.ToolFailed
 			}
 			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
 		}
@@ -506,9 +506,9 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 					continue // a call read in an earlier pass
 				}
 				delete(st.tools, id)
-				tc.Status = "completed"
+				tc.Status = protocol.ToolCompleted
 				if res.IsError || len(res.Error) > 0 && string(res.Error) != "null" {
-					tc.Status = "failed"
+					tc.Status = protocol.ToolFailed
 				}
 				tc.Output = redactCut(cmpOr(res.Text, museOutputText(res.Output)), chat.ClaudeOutputMax)
 				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: tc}, at)
@@ -522,11 +522,8 @@ func museEvents(sessionID string, lines []byte, st *museReplay) []protocol.Agent
 						OutputTokens: u.OutputTokens, CacheReadTokens: cached, CacheCreateTokens: u.CacheWrite}}, at)
 			}
 		case "terminal":
-			reason := "end_turn"
-			if ev.Terminal != "" && ev.Terminal != "completed" {
-				reason = ev.Terminal
-			}
-			finishTools(reason == "cancelled" || reason == "failed", at)
+			reason := chat.StopReasonOf(ev.Terminal) // completed: end_turn
+			finishTools(reason == protocol.StopCancelled || reason == protocol.StopError, at)
 			if st.status != protocol.ChatStatusIdle {
 				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason}, at)
 			}
@@ -577,7 +574,7 @@ func museToolCall(id, rawName, input string) *protocol.AgentToolCall {
 			name = name[i+len(sep):]
 		}
 	}
-	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: "running", Kind: "other", Title: name,
+	tc := &protocol.AgentToolCall{ID: id, Name: name, Status: protocol.ToolRunning, Kind: protocol.ToolOther, Title: name,
 		Input: chat.Redact(chat.TruncateJSON(input, museInputMax))}
 	var args map[string]any
 	_ = json.Unmarshal([]byte(input), &args)
@@ -592,7 +589,7 @@ func museToolCall(id, rawName, input string) *protocol.AgentToolCall {
 	path := str("path", "file_path", "target_path", "target", "filename")
 	switch name {
 	case "apply_patch", "edit_file", "write_file", "delete_file":
-		tc.Kind = "edit"
+		tc.Kind = protocol.ToolEdit
 		if path != "" {
 			tc.Paths = []string{path}
 		}
@@ -603,12 +600,12 @@ func museToolCall(id, rawName, input string) *protocol.AgentToolCall {
 			tc.Title = "Edit: " + strings.Join(tc.Paths, ", ")
 		}
 	case "bash", "exec_command", "shell":
-		tc.Kind = "execute"
+		tc.Kind = protocol.ToolExecute
 		if cmd := str("cmd", "command"); cmd != "" {
 			tc.Title = "Run: " + chat.Redact(chat.Truncate(cmd, 200))
 		}
 	case "read_file":
-		tc.Kind = "read"
+		tc.Kind = protocol.ToolRead
 		if path != "" {
 			tc.Paths = []string{path}
 			tc.Title = "Read: " + path

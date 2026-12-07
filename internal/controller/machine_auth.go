@@ -109,17 +109,23 @@ func (s *Server) authenticateMachine(r *http.Request) (boundMachine, bool) {
 	if s.auth.NoAuth() {
 		return boundMachine{}, true
 	}
-	credID, secret, ok := auth.ParseMachineCredential(auth.BearerToken(r))
+	return s.authenticateMachineToken(r.Context(), auth.BearerToken(r))
+}
+
+// authenticateMachineToken checks a machine credential (the bearer of /ws/worker, the
+// password of a git request).
+func (s *Server) authenticateMachineToken(ctx context.Context, tok string) (boundMachine, bool) {
+	credID, secret, ok := auth.ParseMachineCredential(tok)
 	if !ok {
 		return boundMachine{}, false
 	}
-	cred, hash, err := s.store.GetMachineCredential(r.Context(), credID)
+	cred, hash, err := s.store.GetMachineCredential(ctx, credID)
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
 			s.logger.Warn("machine credential lookup failed", "err", err)
 			return boundMachine{}, false
 		}
-		if rec, ok := s.removedMachineCred(r.Context(), credID, secret); ok {
+		if rec, ok := s.removedMachineCred(ctx, credID, secret); ok {
 			return boundMachine{workerID: rec.WorkerID, removed: &rec}, true
 		}
 		return boundMachine{}, false
@@ -127,7 +133,7 @@ func (s *Server) authenticateMachine(r *http.Request) (boundMachine, bool) {
 	if !auth.VerifyMachineSecret(secret, hash) || cred.RevokedAt != nil {
 		return boundMachine{}, false
 	}
-	if err := s.store.TouchMachineCredential(r.Context(), cred.ID, s.machines.clock()); err != nil {
+	if err := s.store.TouchMachineCredential(ctx, cred.ID, s.machines.clock()); err != nil {
 		s.logger.Warn("record credential use failed", "credential", cred.SID, "err", err)
 	}
 	return boundMachine{workerID: cred.WorkerID, credID: cred.ID, credSID: cred.SID}, true

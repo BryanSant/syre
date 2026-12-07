@@ -120,13 +120,17 @@ CREATE TABLE projects (
 -- Project names are unique ignoring case.
 CREATE UNIQUE INDEX idx_projects_name_nocase ON projects(name COLLATE NOCASE);
 
--- Fleet-wide repository registry keyed by remote_url (docs/design/work.md); projects
+-- Fleet-wide repository registry keyed by remote_url (docs/design/work.md), or hosted by
+-- the hub (docs/design/githost.md); projects
 -- link repos through project_repos. Per-machine checkouts and worktrees are reported by
 -- daemons as facts, not stored here.
 CREATE TABLE repos (
     id             TEXT PRIMARY KEY,
     sid            TEXT NOT NULL UNIQUE,
     name           TEXT NOT NULL,
+    -- What the repo is known by (store.RepoIdentity): 'remote' (remote_url) or 'hosted'
+    -- (the hub hosts it, internal/githost; remote_url is then '').
+    identity       TEXT NOT NULL DEFAULT 'remote' CHECK (identity IN ('remote', 'hosted')),
     remote_url     TEXT NOT NULL,
     default_branch TEXT NOT NULL DEFAULT '',
     -- The repo's pipeline (TOML, internal/pipeline/spec) for a repo that cannot carry
@@ -135,7 +139,8 @@ CREATE TABLE repos (
     -- Delivery overrides (SYR-H50YW): '' inherits project / global default.
     delivery_mode  TEXT NOT NULL DEFAULT '',
     merge_style    TEXT NOT NULL DEFAULT '',
-    created_at     TEXT NOT NULL
+    created_at     TEXT NOT NULL,
+    CHECK ((identity = 'hosted') = (remote_url = ''))
 );
 CREATE UNIQUE INDEX idx_repos_remote_url ON repos(remote_url) WHERE remote_url != '';
 

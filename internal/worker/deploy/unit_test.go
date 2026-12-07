@@ -22,6 +22,7 @@ func TestUnitFile(t *testing.T) {
 		"EnvironmentFile=/home/u/.syre/deploys/shop/prod/current/api/secrets.env\n",
 		`ExecStart=/bin/sh -c "exec '/home/u/.syre/deploys/shop/prod/current/api/api-linux-amd64' serve --dsn \"$$DSN\" --rate 50%% --path 'a b' \\x"` + "\n",
 		"Restart=on-failure\n",
+		"OOMScoreAdjust=100\n",
 		"[Install]\nWantedBy=default.target\n",
 	} {
 		if !strings.Contains(text, want) {

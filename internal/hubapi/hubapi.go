@@ -41,6 +41,44 @@ type Module interface {
 	Routes() []Route
 }
 
+// Tools that are not the web app (git, a container registry client) authenticate each
+// request with a token the hub already knows, as HTTP Basic (the password is the token)
+// or a bearer, never with a browser session. The hub turns the token into a Principal;
+// each domain decides what a principal may do (githost.Authorize, registry.Authorize).
+
+// PrincipalKind is what authenticated a tool's request.
+type PrincipalKind string
+
+const (
+	// PrincipalPerson: a person's device credential (`syre login`), the recovery key, a
+	// trusted Tailscale identity, or anyone with --no-auth.
+	PrincipalPerson PrincipalKind = "person"
+	// PrincipalMachine: a machine credential (smc_…, syred's own).
+	PrincipalMachine PrincipalKind = "machine"
+	// PrincipalMCP: an MCP credential. Domains let it read, never write: the
+	// Orchestrator's credential is not a way around Review.
+	PrincipalMCP PrincipalKind = "mcp"
+)
+
+// Principal is who a tool's request is from, as the hub authenticated it.
+type Principal struct {
+	Kind PrincipalKind
+	// Name is who it is in logs and events ("laptop (dv7k2m)", a machine's sid).
+	Name string
+	// MachineID is the machine of a PrincipalMachine.
+	MachineID string
+}
+
+// ErrUnauthorized: no credential, or one the hub does not know (HTTP 401 with a
+// WWW-Authenticate challenge, so the tool asks its credential helper).
+var ErrUnauthorized = errors.New("authentication required")
+
+// Authenticator says who a tool's HTTP request is from. It returns an error wrapping
+// ErrUnauthorized for a request without a credential, or with one the hub does not know.
+type Authenticator interface {
+	Principal(r *http.Request) (Principal, error)
+}
+
 type personKey struct{}
 
 // WithPersonName attaches the person a request was authenticated as (the hub does it for

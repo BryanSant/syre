@@ -79,11 +79,11 @@ func TestACPMergeToolCallExitCode(t *testing.T) {
 
 	cases := []struct {
 		name       string
-		kind       string
+		kind       protocol.ToolCallKind
 		status     string
 		content    string
 		rawOutput  string
-		wantStatus string
+		wantStatus protocol.ToolCallStatus
 		wantCode   *int
 	}{
 		{
@@ -143,7 +143,7 @@ func TestACPMergeToolCallExitCode(t *testing.T) {
 			tc := &protocol.AgentToolCall{ID: "tc1", Kind: c.kind, Status: "running"}
 			mergeToolCall(tc, &acpUpdate{
 				ToolCallID: "tc1",
-				Kind:       strPtr(c.kind),
+				Kind:       strPtr(string(c.kind)),
 				Status:     strPtr(c.status),
 				Content:    jsontext.Value(c.content),
 				RawOutput:  jsontext.Value(c.rawOutput),

@@ -181,7 +181,8 @@ func (r RetentionDays) RetentionText() []string {
 		fmt.Sprintf("Token usage is kept per call for %d days, then as daily totals for %d days.", r.UsageDays, r.UsageDailyDays),
 		VitalsRetentionText,
 		fmt.Sprintf("Load per session and agent vs other load are kept per minute for %d days, then hourly for %d days.", r.MetricsDays, r.MetricsHourlyDays),
-		fmt.Sprintf("Each repo keeps the artifacts of its last %d passed pipeline runs, and any a live release uses; other pipeline runs are kept %d days after they end. Blobs no artifact uses are deleted.", r.ArtifactRuns, r.PipelineDays),
+		fmt.Sprintf("Each repo keeps the artifacts of its last %d passed pipeline runs, and any a live release uses; other pipeline runs are kept %d days after they end.", r.ArtifactRuns, r.PipelineDays),
+		"The registry keeps every image a tag reaches (with the images an index lists and the artifacts that refer to them); an untagged image goes a day after it was pushed. Then blobs nothing uses (no artifact, release, mirror or image) are deleted once they are a day old.",
 		"The audit log keeps 90 days. Sessions marked Keep are never compacted.",
 	}
 }
@@ -246,8 +247,9 @@ func (h *Hub) retentionLoop(ctx context.Context) {
 
 var errCompactionRunning = errors.New("a compaction pass is already running")
 
-// compactBlobs is the pass's last step before vacuum: deleting the blobs nothing names
-// any more (blob.Service.Sweep).
+// compactBlobs is the pass's last step before vacuum: the blob collector's mark and
+// sweep, deleting the blobs nothing names any more (blob.Service.Collect), after the
+// domains' steps forgot what they no longer need.
 const compactBlobs = "blobs"
 
 // StartCompaction starts a full pass in the background (Compact now). It returns the
@@ -406,7 +408,8 @@ func (h *Hub) compactionPass(ctx context.Context, run *CompactionRun, full bool)
 			run.Step = compactBlobs
 			run.Steps = append(run.Steps, CompactionStep{Step: compactBlobs})
 		})
-		n, freed, err := blobs.Sweep(ctx, h.retentionNow())
+		c, err := blobs.Collect(ctx, h.retentionNow())
+		n, freed := c.Swept, c.FreedBytes
 		switch {
 		case errors.Is(err, blob.ErrReferrersUnavailable):
 			h.logger.Warn("blob references unavailable; keeping every blob this pass", "err", err)

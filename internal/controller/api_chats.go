@@ -107,7 +107,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		if cs.IssueID == "" {
 			cs.IssueID = resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(body.IssueID))
 		}
-		cs.Status = "idle"
+		cs.Status = protocol.ChatStatusReady
 		// An Orchestrator chat runs where Settings → Orchestrator says (SYR-CNMDK).
 		if cs.FleetTools {
 			if host, _ := s.hub.orchestratorHost(ctx); host != "" && host != cs.WorkerID {
@@ -138,18 +138,14 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 			}
 		}
 		if cs.Title == "" {
-			cs.Title = "New chat"
+			cs.Title = "New session"
 			cs.TitleSource = store.ChatTitleSourceDefault
-			if cs.FleetTools {
-				cs.Title = "Orchestrator"
-				cs.TitleSource = store.ChatTitleSourceUser
-			}
 		} else if cs.TitleSource == "" {
 			switch strings.ToLower(strings.TrimSpace(body.TitleSource)) {
 			case store.ChatTitleSourceDefault, store.ChatTitleSourcePrompt, store.ChatTitleSourceAgent, store.ChatTitleSourceUser:
 				cs.TitleSource = strings.ToLower(strings.TrimSpace(body.TitleSource))
 			default:
-				if !cs.FleetTools && cs.IssueID == "" && isPlaceholderChatTitle(cs.Title) {
+				if cs.IssueID == "" && isPlaceholderChatTitle(cs.Title) {
 					cs.TitleSource = store.ChatTitleSourceDefault
 				} else {
 					cs.TitleSource = store.ChatTitleSourceUser
@@ -187,6 +183,19 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 	}
 	if direct != nil {
 		s.hub.startDirectChatSession(ctx, *direct)
+	}
+	// A new chat's engine opens with its first message: until then nothing reports its
+	// activity, so the hub says it is ready (as syred does for an observed CLI session that
+	// has not taken a prompt), and the Work Queue shows its row at once.
+	if cs.Backend == store.ChatBackendAgent && cs.Status == protocol.ChatStatusReady {
+		s.hub.setActivity(protocol.SessionActivity{
+			ChatID:   cs.ID,
+			WorkerID: cs.WorkerID,
+			State:    protocol.ActivityDone,
+			Label:    protocol.ActivityReadyLabel,
+			Source:   protocol.ActivitySourceHub,
+			At:       cs.CreatedAt,
+		})
 	}
 	// Other browsers (and tabs) learn about chats created elsewhere, e.g. by the CLI,
 	// the orchestrator or another tab.
@@ -289,18 +298,14 @@ func (s *Server) handleRenameChatSession(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleDeleteChatSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	cs, _ := s.store.GetChatSession(r.Context(), id)
-	if err := s.store.DeleteChatSession(r.Context(), id); err != nil {
+	cs, err := s.store.GetChatSession(r.Context(), id)
+	if err == nil {
+		err = s.hub.deleteChat(r.Context(), cs)
+	}
+	if err != nil {
 		writeChatError(w, err)
 		return
 	}
-	// The user's session on an issue ends with its chat: the issue moves on.
-	s.hub.endDirectChatSession(r.Context(), cs, protocol.TaskStatusCompleted, "chat deleted")
-	// The row (and its token hash) is gone; drop the in-memory token, end any
-	// pending ask_user and close the engine.
-	s.hub.forgetChat(id, cs.WorkerID)
-	s.hub.broadcastFleetUpdate("chat_session_deleted", id)
-	s.hub.forgetActivity("chat:" + id)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 

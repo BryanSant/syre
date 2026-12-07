@@ -268,6 +268,11 @@ work, not agent work, and the guardrails leave them alone:
   figures), not sessions with a budget, a slot or an expected peak. Applying a deploy
   holds one slot and 256 MiB of expected peak on the hub while it runs; the running
   service holds neither.
+- **Compose services** ([factory.md](factory.md#compose-services)): the unit in the deploy
+  slice runs the compose command; the containers run under the container runtime
+  (rootless Podman's per-container scopes in the user's manager, or `dockerd`), neither in
+  the worker slice nor a session scope and never syred's descendants, so they are never
+  shed and count as other load like the unit itself.
 
 Tests: `TestWatchdogNeverShedsDeployedServices`, `TestDeployedPIDsAreTheDeploySlicesProcesses`,
 `TestDeployedServicesAreNotSessionScopes` (guard), `TestDeployedServicesAreOtherLoad`

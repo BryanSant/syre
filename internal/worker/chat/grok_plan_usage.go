@@ -157,7 +157,7 @@ func cursorWindow(window, label string, pct float64, reset *time.Time) protocol.
 	pct = math.Round(min(max(pct, 0), 100)*10) / 10
 	rl := protocol.AgentRateLimit{Window: window, Label: label, UsedPercent: pct, ResetsAt: reset, State: claudePercentState(pct)}
 	if pct >= 100 {
-		rl.State = "exhausted"
+		rl.State = protocol.RateLimitExhausted
 	}
 	return rl
 }

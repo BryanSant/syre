@@ -223,7 +223,11 @@ func PushBranch(ctx context.Context, dir string, req protocol.GitPushRequest) pr
 	stackBase := strings.TrimSpace(req.StackBaseSHA)
 	if rebaseOnto != "" && stackBase != "" {
 		if remote != "" {
-			_, _ = runGit(ctx, dir, "fetch", remote, rebaseOnto)
+			// A failed fetch would retarget onto a stale local copy of the branch.
+			if _, err := runGit(ctx, dir, "fetch", remote, rebaseOnto); err != nil {
+				res.Error = fmt.Sprintf("fetch %s from %s before retargeting %s: %v", rebaseOnto, remote, branch, err)
+				return res
+			}
 		}
 		var ontoSHA string
 		for _, cand := range []string{
@@ -247,11 +251,14 @@ func PushBranch(ctx context.Context, dir string, req protocol.GitPushRequest) pr
 				}
 				if _, err := runGitAs(ctx, dir, "rebase", "--onto", ontoSHA, stackBase); err != nil {
 					_, files := conflictFiles(ctx, dir)
-					_, _ = runGit(ctx, dir, "rebase", "--abort")
 					if len(files) > 0 {
 						res.Error = fmt.Sprintf("rebase conflict retargeting %s onto %s (%s)", branch, rebaseOnto, strings.Join(files, ", "))
 					} else {
 						res.Error = fmt.Sprintf("rebase %s onto %s: %v", branch, rebaseOnto, err)
+					}
+					// This is the task's own worktree: one left mid-rebase fails every later step.
+					if _, abortErr := runGit(ctx, dir, "rebase", "--abort"); abortErr != nil {
+						res.Error += fmt.Sprintf("; the worktree is left mid-rebase (abort failed: %v)", abortErr)
 					}
 					return res
 				}
@@ -418,7 +425,8 @@ func mergeWithRemote(ctx context.Context, root, source, sourceSHA, target, remot
 			return res
 		}
 
-		// Keep remote-tracking ref up to date.
+		// Keep remote-tracking ref up to date. A failure leaves it behind until the next fetch,
+		// which every delivery and stacked worktree does first.
 		_, _ = runGit(ctx, root, "update-ref", "refs/remotes/"+remote+"/"+target, newSHA)
 
 		res.MergeSHA = newSHA
@@ -434,8 +442,9 @@ func mergeWithRemote(ctx context.Context, root, source, sourceSHA, target, remot
 				res.LocalBehind = true
 				res.Message = fmt.Sprintf("pushed to %s/%s; your local %s is behind — pull when ready", remote, target, target)
 			}
-		} else {
-			updateLocalRefIfNotCheckedOut(ctx, root, target, newSHA)
+		} else if err := updateLocalRefIfNotCheckedOut(ctx, root, target, newSHA); err != nil {
+			res.LocalBehind = true
+			res.Message = fmt.Sprintf("pushed to %s/%s; could not advance your local %s (%v) — pull when ready", remote, target, target, err)
 		}
 		res.OK = true
 		return res
@@ -527,6 +536,8 @@ func runMergeInTempWorktree(
 	defer func() {
 		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
+		// Best effort: a temp worktree git could not remove is pruned by the next
+		// delivery's "worktree prune", and its files live under the OS temp dir.
 		_, _ = runGit(cleanCtx, root, "worktree", "remove", "--force", tmpWT)
 		_, _ = runGit(cleanCtx, root, "worktree", "prune")
 		_ = os.RemoveAll(tmpParent)
@@ -560,7 +571,7 @@ func runMergeInTempWorktree(
 		if _, err := runGitAs(ctx, tmpWT, "rebase", "--onto", baseSHA, stackBaseSHA); err != nil {
 			res := protocol.GitMergeResult{TargetBranch: target}
 			res.Conflict, res.ConflictFiles = conflictFiles(ctx, tmpWT)
-			_, _ = runGit(ctx, tmpWT, "rebase", "--abort")
+			_, _ = runGit(ctx, tmpWT, "rebase", "--abort") // the temp worktree is removed on return
 			if res.Conflict {
 				res.Error = fmt.Sprintf("rebase conflict retargeting %s onto %s (%s)", source, target, strings.Join(res.ConflictFiles, ", "))
 			} else {
@@ -588,7 +599,7 @@ func runMergeInTempWorktree(
 		if _, err := runGit(ctx, tmpWT, "merge", "--squash", sourceSHA); err != nil {
 			res := protocol.GitMergeResult{TargetBranch: target}
 			res.Conflict, res.ConflictFiles = conflictFiles(ctx, tmpWT)
-			_, _ = runGit(ctx, tmpWT, "reset", "--merge")
+			_, _ = runGit(ctx, tmpWT, "reset", "--merge") // the temp worktree is removed on return
 			if res.Conflict {
 				res.Error = fmt.Sprintf("squash-merge conflict merging %s into %s (%s)", source, target, strings.Join(res.ConflictFiles, ", "))
 			} else {
@@ -611,7 +622,7 @@ func runMergeInTempWorktree(
 		if _, err := runGitAs(ctx, tmpWT, "merge", "--no-ff", "-m", msg, sourceSHA); err != nil {
 			res := protocol.GitMergeResult{TargetBranch: target}
 			res.Conflict, res.ConflictFiles = conflictFiles(ctx, tmpWT)
-			_, _ = runGit(ctx, tmpWT, "merge", "--abort")
+			_, _ = runGit(ctx, tmpWT, "merge", "--abort") // the temp worktree is removed on return
 			if res.Conflict {
 				res.Error = fmt.Sprintf("merge conflict merging %s into %s (%s)", source, target, strings.Join(res.ConflictFiles, ", "))
 			} else {
@@ -629,7 +640,7 @@ func runMergeInTempWorktree(
 			if _, err := runGitAs(ctx, tmpWT, "rebase", baseSHA); err != nil {
 				res := protocol.GitMergeResult{TargetBranch: target}
 				res.Conflict, res.ConflictFiles = conflictFiles(ctx, tmpWT)
-				_, _ = runGit(ctx, tmpWT, "rebase", "--abort")
+				_, _ = runGit(ctx, tmpWT, "rebase", "--abort") // the temp worktree is removed on return
 				if res.Conflict {
 					res.Error = fmt.Sprintf("rebase conflict rebasing %s onto %s (%s)", source, target, strings.Join(res.ConflictFiles, ", "))
 				} else {
@@ -654,19 +665,22 @@ func runMergeInTempWorktree(
 	return newSHA, nil, nil
 }
 
-func updateLocalRefIfNotCheckedOut(ctx context.Context, root, target, newSHA string) {
+func updateLocalRefIfNotCheckedOut(ctx context.Context, root, target, newSHA string) error {
 	oldLocal, err := runGit(ctx, root, "rev-parse", "--verify", "refs/heads/"+target)
 	if err != nil || oldLocal == "" {
-		_, _ = runGit(ctx, root, "update-ref", "refs/heads/"+target, newSHA, strings.Repeat("0", 40))
-		return
+		// No local branch yet: create it at the merge.
+		_, err := runGit(ctx, root, "update-ref", "refs/heads/"+target, newSHA, strings.Repeat("0", 40))
+		return err
 	}
 	if oldLocal == newSHA {
-		return
+		return nil
 	}
 	// Only advance if oldLocal is an ancestor of newSHA (never discard unpushed local commits).
 	if _, err := runGit(ctx, root, "merge-base", "--is-ancestor", oldLocal, newSHA); err == nil {
-		_, _ = runGit(ctx, root, "update-ref", "refs/heads/"+target, newSHA, oldLocal)
+		_, err := runGit(ctx, root, "update-ref", "refs/heads/"+target, newSHA, oldLocal)
+		return err
 	}
+	return nil
 }
 
 // findBranchWorktree returns the worktree path where refs/heads/<branch> is currently

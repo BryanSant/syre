@@ -87,6 +87,11 @@ func TestLiveCodex(t *testing.T) {
 			deltas += ev.Text
 		case protocol.EventUsage:
 			t.Logf("usage: in=%d out=%d cached=%d", ev.Usage.InputTokens, ev.Usage.OutputTokens, ev.Usage.CacheReadTokens)
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventThoughtDelta,
+			protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK,
+			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
+			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	if end.Kind != protocol.EventTurnEnd || end.StopReason != "end_turn" || !strings.Contains(msg, "OK") || !strings.Contains(deltas, "OK") {

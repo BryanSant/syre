@@ -10,7 +10,7 @@ import (
 func TestTaskTelemetryStates(t *testing.T) {
 	tk := NewTask("t1")
 	now := time.Now()
-	check := func(changed bool, state, tool string) {
+	check := func(changed bool, state protocol.ActivityState, tool string) {
 		t.Helper()
 		a := tk.Activity(now)
 		if !changed || a.State != state || a.Tool != tool || !a.Coarse || a.Source != protocol.ActivitySourceLog {

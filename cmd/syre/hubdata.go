@@ -16,6 +16,7 @@ import (
 //
 //	<home>/syre.db, syre-tokens.json, syre-secret.key   the hub's data
 //	<home>/blobs                                         the hub's blob store
+//	<home>/git                                           the repos the hub hosts
 //	<home>/hub.toml                                      read by `syre serve` without --config
 //
 // No default is ever relative, and a relative path given explicitly (a flag, an env
@@ -57,6 +58,16 @@ func defaultBlobsDir() string {
 	return filepath.Join(dir, "blobs")
 }
 
+// defaultGitDir is where the hub keeps the repos it hosts without [git] dir or
+// $SYRE_GIT_DIR ("" when the home is unknown).
+func defaultGitDir() string {
+	dir, err := hubDataDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "git")
+}
+
 // defaultHubConfig is <home>/hub.toml when it exists ("" otherwise).
 func defaultHubConfig() string {
 	dir, err := configDir()
@@ -77,22 +88,31 @@ func loadServeConfig(configPath string) (config.ControllerConfig, error) {
 	if configPath == "" {
 		configPath = defaultHubConfig()
 	}
+	return loadServeConfigIn(configPath, filepath.Dir(configPath))
+}
+
+// loadServeConfigIn is loadServeConfig with the relative paths of the file at
+// configPath ("" for none) taken relative to relDir (a restore reads the backup's
+// hub.toml before it is in its place).
+func loadServeConfigIn(configPath, relDir string) (config.ControllerConfig, error) {
 	base := config.DefaultControllerConfig()
 	base.DBPath = defaultDBPath()
 	base.SessionsDir = defaultSessionsDir()
 	base.Blobs.Dir = defaultBlobsDir()
+	base.Git.Dir = defaultGitDir()
 	cfg, err := config.LoadControllerConfigOver(configPath, base)
 	if err != nil {
 		return cfg, err
 	}
 	// A path in the file is relative to the file, never to the working directory.
 	if configPath != "" {
-		dir := filepath.Dir(configPath)
+		dir := relDir
 		for _, f := range []struct {
 			p   *string
 			env string
 		}{{&cfg.DBPath, "SYRE_DB_PATH"}, {&cfg.TokensFile, "SYRE_TOKENS_FILE"}, {&cfg.SecretKeyFile, "SYRE_SECRET_KEY_FILE"},
-			{&cfg.SyredHome, syrehome.SyredHomeEnv}, {&cfg.SessionsDir, "SYRE_SESSIONS_DIR"}, {&cfg.Blobs.Dir, "SYRE_BLOBS_DIR"}} {
+			{&cfg.SyredHome, syrehome.SyredHomeEnv}, {&cfg.SessionsDir, "SYRE_SESSIONS_DIR"}, {&cfg.Blobs.Dir, "SYRE_BLOBS_DIR"},
+			{&cfg.Git.Dir, "SYRE_GIT_DIR"}} {
 			if *f.p != "" && !filepath.IsAbs(*f.p) && strings.TrimSpace(os.Getenv(f.env)) == "" {
 				*f.p = filepath.Join(dir, *f.p)
 			}
@@ -124,6 +144,7 @@ func absServePaths(cfg *config.ControllerConfig, note func(string)) {
 	cfg.SyredHome = absPath(cfg.SyredHome, "syred_home", note)
 	cfg.SessionsDir = absPath(cfg.SessionsDir, "the sessions directory", note)
 	cfg.Blobs.Dir = absPath(cfg.Blobs.Dir, "the blobs directory", note)
+	cfg.Git.Dir = absPath(cfg.Git.Dir, "the git directory", note)
 }
 
 // errNoHome is serve's error when neither the home nor --db is known.

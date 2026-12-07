@@ -45,6 +45,9 @@ func osTable() ([]Proc, error) {
 				PPID: int(e.InheritedFromUniqueProcessID),
 				CPU:  time.Duration(e.UserTime+e.KernelTime) * 100,
 				RSS:  uint64(e.WorkingSetSize),
+				// Files, pipes and sockets (AFD requests count as other transfers).
+				IO:      uint64(e.ReadTransferCount + e.WriteTransferCount + e.OtherTransferCount),
+				IOKnown: true,
 			}
 			if e.ImageName.Length > 0 && e.ImageName.Buffer != nil {
 				p.Name = filepath.Base(windows.UTF16ToString(unsafe.Slice(e.ImageName.Buffer, e.ImageName.Length/2)))

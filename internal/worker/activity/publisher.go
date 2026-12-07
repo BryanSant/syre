@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 )
 
 // Publisher defaults.
@@ -41,6 +42,11 @@ type PublisherOptions struct {
 	// Now and AfterFunc are the clock and timer (tests replace them).
 	Now       func() time.Time
 	AfterFunc func(d time.Duration, f func()) Timer
+	// Describe tells a nested agent process's conversation, for its node (nil: none).
+	Describe func(ownership.ProcRef) (ownership.AgentInfo, bool)
+	// Overdue is told once of nodes held back past ownership.HoldFor for want of their
+	// parent (nil: nothing).
+	Overdue func(key string, nodes []protocol.ActivityNode)
 }
 
 // Timer is the part of *time.Timer the publisher uses.
@@ -57,13 +63,16 @@ type Publisher struct {
 
 	mu      sync.Mutex
 	entries map[string]*pubEntry
+	held    ownership.Holdback
 }
 
 type pubEntry struct {
-	shells Shells // latest shells from the process poller
-	// reported are the jobs the session's own activity reported (before merging with
-	// the shells), kept so a shells-only update merges them again.
-	reported       []protocol.BackgroundJob
+	procs Procs // latest processes from the process poller
+	// reported are the nodes the session's own activity reported and calls its shell
+	// calls in flight (before merging with the processes), kept so a processes-only
+	// update merges them again.
+	reported       []protocol.ActivityNode
+	calls          []ownership.Call
 	sent           protocol.SessionActivity // last published
 	sentAt         time.Time
 	hasSent        bool
@@ -108,10 +117,12 @@ func NewPublisher(opts PublisherOptions, send func(protocol.SessionActivity)) *P
 
 // transient states are debounced; the others (a human is needed, the turn ended, it
 // can't run) are published as soon as the minimum interval allows.
-func transient(state string) bool {
+func transient(state protocol.ActivityState) bool {
 	switch state {
 	case protocol.ActivityThinking, protocol.ActivityWorking, protocol.ActivitySpeaking:
 		return true
+	case protocol.ActivityAsking, protocol.ActivityBlocked, protocol.ActivityQueued, protocol.ActivityDone,
+		protocol.ActivityError:
 	}
 	return false
 }
@@ -120,37 +131,37 @@ func sameView(a, b protocol.SessionActivity) bool {
 	return a.State == b.State && a.Tool == b.Tool && a.Label == b.Label && a.Settlement == b.Settlement && a.Coarse == b.Coarse
 }
 
-// Shells is what the process poller knows of a session's shells.
-type Shells struct {
-	Count, Busy int
-	List        []protocol.ShellInfo
-}
-
-func (s Shells) apply(a *protocol.SessionActivity, reported []protocol.BackgroundJob) {
-	a.Shells, a.ShellsBusy, a.ShellList = s.Count, s.Busy, s.List
-	// The reported jobs (shells and sub-agents) and process-tree shells as one list.
-	a.Jobs = MergeJobs(reported, a.ShellList)
-	if len(a.Jobs) == 0 {
-		a.Jobs = nil
+// tree sets a's nodes: what the session reported merged with its processes
+// (ownership.Build). A node whose parent isn't there yet is held back; one held past
+// ownership.HoldFor goes to the Overdue hook once (an error: it is never shown at the
+// top).
+func (p *Publisher) tree(key string, e *pubEntry, a *protocol.SessionActivity, now time.Time) {
+	nodes, held := Tree(e.reported, e.calls, e.procs, p.opts.Describe)
+	a.Nodes = nodes
+	if len(a.Nodes) == 0 {
+		a.Nodes = nil
+	}
+	if overdue := p.held.Note(key, held, now); len(overdue) > 0 && p.opts.Overdue != nil {
+		p.opts.Overdue(key, overdue)
 	}
 }
 
-// SetShells records the shells of session key (from the process poller) and publishes
-// its latest activity with them, under the same limits as any other change (a count
-// change is debounced like a transient state: out within ~1 s). A session with no
-// activity yet keeps the shells for its first one.
-func (p *Publisher) SetShells(key string, s Shells) {
+// SetProcs records the processes of session key (from the process poller) and
+// publishes its latest activity with them, under the same limits as any other change (a
+// tree change is debounced like a transient state: out within ~1 s). A session with no
+// activity yet keeps the processes for its first one.
+func (p *Publisher) SetProcs(key string, procs Procs) {
 	p.mu.Lock()
 	e := p.entries[key]
 	if e == nil {
-		if s.Count == 0 {
+		if len(procs) == 0 {
 			p.mu.Unlock()
 			return
 		}
 		e = &pubEntry{}
 		p.entries[key] = e
 	}
-	e.shells = s
+	e.procs = procs
 	var a protocol.SessionActivity
 	switch {
 	case e.pending != nil:
@@ -170,9 +181,13 @@ func (p *Publisher) SetShells(key string, s Shells) {
 	}
 }
 
-// Update records the session's latest activity and publishes it now or later. The
-// session's shells (SetShells) are filled in.
-func (p *Publisher) Update(a protocol.SessionActivity) {
+// Update records the session's latest activity and publishes it now or later. Its tree
+// is the nodes it reported merged with its processes (SetProcs).
+func (p *Publisher) Update(a protocol.SessionActivity) { p.UpdateWith(a, nil) }
+
+// UpdateWith is Update for a session that also says which shell calls it has in flight
+// (activity.Chat.Calls): the shell running one nests under its caller.
+func (p *Publisher) UpdateWith(a protocol.SessionActivity, calls []ownership.Call) {
 	if a.State == "" || (a.ChatID == "" && a.TaskID == "") {
 		return
 	}
@@ -184,7 +199,7 @@ func (p *Publisher) Update(a protocol.SessionActivity) {
 		e = &pubEntry{}
 		p.entries[key] = e
 	}
-	e.reported = a.Jobs // as the session reported them, before merging
+	e.reported, e.calls = a.Nodes, calls // as the session reported them, before merging
 	out, ok := p.updateLocked(key, e, a, now)
 	p.mu.Unlock()
 	if ok {
@@ -195,7 +210,7 @@ func (p *Publisher) Update(a protocol.SessionActivity) {
 // updateLocked records a as e's latest activity; it returns the activity to send now,
 // if any (sent by the caller after unlocking).
 func (p *Publisher) updateLocked(key string, e *pubEntry, a protocol.SessionActivity, now time.Time) (protocol.SessionActivity, bool) {
-	e.shells.apply(&a, e.reported)
+	p.tree(key, e, &a, now)
 	if a.State == protocol.ActivitySpeaking {
 		e.lastSpeakingAt = now
 		if e.hasSent && e.sent.State == protocol.ActivitySpeaking {
@@ -286,7 +301,8 @@ func (p *Publisher) takeLocked(key string, e *pubEntry, now time.Time) protocol.
 			rem = max(0, e.lastSpeakingAt.Add(p.opts.SpeakingQuiet).Sub(now))
 		}
 		p.armQuietLocked(key, e, rem)
-	default:
+	case protocol.ActivityThinking, protocol.ActivityAsking, protocol.ActivityBlocked, protocol.ActivityQueued,
+		protocol.ActivityDone, protocol.ActivityError, "":
 		e.workingUntil = time.Time{}
 		p.stopQuietLocked(e)
 	}
@@ -325,7 +341,7 @@ func (p *Publisher) onSpeakingQuiet(key string, e *pubEntry) {
 	decay.TokensPerSec = 0
 	decay.Since = now.UTC()
 	decay.At = now.UTC()
-	e.shells.apply(&decay, e.reported)
+	p.tree(key, e, &decay, now)
 	e.pending = &decay
 	out := p.takeLocked(key, e, now)
 	p.mu.Unlock()
@@ -381,6 +397,7 @@ func (p *Publisher) Forget(key string) {
 		}
 		p.stopQuietLocked(e)
 		delete(p.entries, key)
+		p.held.Forget(key)
 	}
 	p.mu.Unlock()
 }
@@ -402,9 +419,9 @@ func (p *Publisher) Snapshot() []protocol.SessionActivity {
 	return out
 }
 
-// Jobs returns session key's latest job list (published or held back): the jobs it
+// Nodes returns session key's latest tree (published or held back): the nodes it
 // reported merged with its shells (stall handling reads their states).
-func (p *Publisher) Jobs(key string) []protocol.BackgroundJob {
+func (p *Publisher) Nodes(key string) []protocol.ActivityNode {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e := p.entries[key]
@@ -412,9 +429,9 @@ func (p *Publisher) Jobs(key string) []protocol.BackgroundJob {
 	case e == nil:
 		return nil
 	case e.pending != nil:
-		return append([]protocol.BackgroundJob(nil), e.pending.Jobs...)
+		return append([]protocol.ActivityNode(nil), e.pending.Nodes...)
 	case e.hasSent:
-		return append([]protocol.BackgroundJob(nil), e.sent.Jobs...)
+		return append([]protocol.ActivityNode(nil), e.sent.Nodes...)
 	}
 	return nil
 }
@@ -426,8 +443,9 @@ func (p *Publisher) Prune(age time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for k, e := range p.entries {
-		if e.pending == nil && e.hasSent && protocol.ActivityTerminal(e.sent.State) && e.sentAt.Before(cut) && e.shells.Count == 0 {
+		if e.pending == nil && e.hasSent && protocol.ActivityTerminal(e.sent.State) && e.sentAt.Before(cut) && len(e.procs) == 0 {
 			delete(p.entries, k)
+			p.held.Forget(k)
 		}
 	}
 }

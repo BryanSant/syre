@@ -49,7 +49,7 @@ type WorkdirDecision struct {
 // pickAllowOption selects an allow option from an elicitation's options (preferring
 // allow_once over allow_always). Returns "" if no allow option is present.
 func pickAllowOption(opts []protocol.AgentElicitationOption) string {
-	for _, kind := range []string{"allow_once", "allow_always"} {
+	for _, kind := range []protocol.OptionKind{protocol.OptionAllowOnce, protocol.OptionAllowAlways} {
 		for _, o := range opts {
 			if o.Kind == kind {
 				return o.ID
@@ -62,7 +62,7 @@ func pickAllowOption(opts []protocol.AgentElicitationOption) string {
 // pickFullAccessAllowOption deterministically selects an allow option for Full access
 // mode (preferring allow_always, then allow_once, then any non-reject allow/accept option).
 func pickFullAccessAllowOption(opts []protocol.AgentElicitationOption) string {
-	for _, kind := range []string{"allow_always", "allow_once"} {
+	for _, kind := range []protocol.OptionKind{protocol.OptionAllowAlways, protocol.OptionAllowOnce} {
 		for _, o := range opts {
 			if o.Kind == kind {
 				return o.ID
@@ -70,8 +70,7 @@ func pickFullAccessAllowOption(opts []protocol.AgentElicitationOption) string {
 		}
 	}
 	for _, o := range opts {
-		k := strings.ToLower(o.Kind)
-		if strings.HasPrefix(k, "reject") || strings.HasPrefix(k, "deny") || k == "cancel" {
+		if rejects(o) {
 			continue
 		}
 		id := strings.ToLower(o.ID)
@@ -82,12 +81,21 @@ func pickFullAccessAllowOption(opts []protocol.AgentElicitationOption) string {
 		}
 	}
 	for _, o := range opts {
-		k := strings.ToLower(o.Kind)
-		if !strings.HasPrefix(k, "reject") && !strings.HasPrefix(k, "deny") && k != "cancel" {
+		if !rejects(o) {
 			return o.ID
 		}
 	}
 	return ""
+}
+
+// rejects reports whether choosing o turns the request down.
+func rejects(o protocol.AgentElicitationOption) bool {
+	switch o.Kind {
+	case protocol.OptionRejectOnce, protocol.OptionRejectAlways:
+		return true
+	case protocol.OptionAllowOnce, protocol.OptionAllowAlways, protocol.OptionChoice, "":
+	}
+	return false
 }
 
 // workdirAllowOption returns an allow option ID when the permission request targets
@@ -122,12 +130,12 @@ func evaluateWorkdirPermissionWithHome(workdir string, worktrees []protocol.Task
 		return WorkdirDecision{}
 	}
 
-	kind := strings.ToLower(strings.TrimSpace(tc.Kind))
+	kind := tc.Kind
 	name := strings.ToLower(strings.TrimSpace(tc.Name))
 
 	// Never auto-approve network/web fetch tools as "in-workspace".
 	// (Not a hard-stop safety valve — escalates normally.)
-	if kind == "fetch" || name == "webfetch" || name == "websearch" {
+	if kind == protocol.ToolFetch || name == "webfetch" || name == "websearch" {
 		return WorkdirDecision{}
 	}
 
@@ -171,7 +179,7 @@ func evaluateWorkdirPermissionWithHome(workdir string, worktrees []protocol.Task
 
 	// Check shell commands.
 	cmd := firstNonEmptyMapString(fields, "CommandLine", "command", "cmd")
-	isExec := kind == "execute" || isShellToolName(name)
+	isExec := kind == protocol.ToolExecute || isShellToolName(name)
 	if cmd == "" && isExec {
 		cmd = commandFromTitle(tc.Title)
 	}
@@ -184,12 +192,12 @@ func evaluateWorkdirPermissionWithHome(workdir string, worktrees []protocol.Task
 	}
 
 	// File-mutating tools must have at least one verified in-workspace path.
-	if kind == "edit" || kind == "delete" || kind == "move" || isEditToolName(name) {
+	if kind == protocol.ToolEdit || isEditToolName(name) {
 		return WorkdirDecision{Allowed: len(paths) > 0}
 	}
 
 	// Read / search / think tools with no outside paths are safe in-workspace.
-	if kind == "read" || kind == "search" || kind == "think" || isReadToolName(name) {
+	if kind == protocol.ToolRead || kind == protocol.ToolSearch || kind == protocol.ToolThink || isReadToolName(name) {
 		return WorkdirDecision{Allowed: true}
 	}
 

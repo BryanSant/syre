@@ -80,18 +80,18 @@ func (r *ACPReplay) Update(raw jsontext.Value) ([]protocol.AgentChatEvent, strin
 		cp := *tc
 		tc.FullInput, tc.FullInputTruncated = "", false // once
 		cp.Input, cp.Output = Redact(cp.Input), Redact(cp.Output)
-		if cp.Status == "pending" {
-			cp.Status = "running" // recorded, so started
+		if cp.Status == protocol.ToolPending {
+			cp.Status = protocol.ToolRunning // recorded, so started
 		}
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp})
-		if cp.Status == "completed" || cp.Status == "failed" {
+		if cp.Status == protocol.ToolCompleted || cp.Status == protocol.ToolFailed {
 			delete(r.turn.tools, u.ToolCallID)
 		}
 	case "plan":
 		evs = append(evs, r.flushPrompt()...)
 		plan := make([]protocol.AgentPlanItem, 0, len(u.Entries))
 		for _, e := range u.Entries {
-			plan = append(plan, protocol.AgentPlanItem{Text: e.Content, Status: e.Status})
+			plan = append(plan, protocol.AgentPlanItem{Text: e.Content, Status: PlanStatus(e.Status)})
 		}
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventPlan, Plan: plan})
 	}
@@ -101,15 +101,15 @@ func (r *ACPReplay) Update(raw jsontext.Value) ([]protocol.AgentChatEvent, strin
 // Flush closes what is pending at the end of a turn: the prompt, the message, and tool
 // calls that never finished (reported failed when the turn was cancelled or failed,
 // else completed).
-func (r *ACPReplay) Flush(stopReason string) []protocol.AgentChatEvent {
+func (r *ACPReplay) Flush(stopReason protocol.StopReason) []protocol.AgentChatEvent {
 	evs := append(r.flushThought(), r.flushPrompt()...)
 	evs = append(evs, r.flushMessage()...)
 	for id, tc := range r.turn.tools {
 		delete(r.turn.tools, id)
 		cp := *tc
-		cp.Status = "completed"
-		if stopReason != "" && stopReason != "end_turn" {
-			cp.Status = "failed"
+		cp.Status = protocol.ToolCompleted
+		if stopReason != "" && stopReason != protocol.StopEndTurn {
+			cp.Status = protocol.ToolFailed
 		}
 		cp.Input, cp.Output = Redact(cp.Input), Redact(cp.Output)
 		evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &cp})

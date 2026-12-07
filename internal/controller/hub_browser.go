@@ -357,7 +357,7 @@ func (h *Hub) DisconnectDevice(deviceID string) int {
 	for _, c := range victims {
 		c := c
 		if !h.goBackground(func(context.Context) {
-			_ = c.conn.Close(websocket.StatusPolicyViolation, "signed out")
+			_ = c.conn.Close(websocket.StatusPolicyViolation, "signed out") // dropping the link: a failed close handshake changes nothing
 			c.cancel()
 		}) {
 			c.cancel()

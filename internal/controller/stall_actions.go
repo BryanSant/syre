@@ -104,7 +104,7 @@ func (h *Hub) stallSteer(ctx context.Context, cs store.ChatSession, text, steerI
 	if wc == nil || turnID == "" {
 		return
 	}
-	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: eventSyreNote, TurnID: turnID, Text: text}, emitOpts{})
+	h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: text}, emitOpts{})
 	h.sendWorkerJSON(wc, protocol.MsgAgentChatPrompt, protocol.AgentChatPrompt{ChatID: cs.ID, TurnID: turnID, Text: text, Steer: true, SteerID: steerID})
 }
 
@@ -172,7 +172,7 @@ func (h *Hub) stallWakeOrchestrator(ctx context.Context, cs store.ChatSession, v
 	if v.Subject != "" {
 		s := "on " + v.Subject
 		if v.CommandState != "" {
-			s += " (" + v.CommandState + ")"
+			s += " (" + string(v.CommandState) + ")"
 		}
 		parts = append(parts, s)
 	}

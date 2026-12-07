@@ -84,8 +84,10 @@ type Runner struct {
 	registry     *drivers.Registry
 	sandbox      bool
 	allowedRoots []string
-	callbacks    RunnerCallbacks
-	logger       *slog.Logger
+	// cloner clones a binding's repo the machine has no checkout of.
+	cloner    repoCloner
+	callbacks RunnerCallbacks
+	logger    *slog.Logger
 
 	// allowSandboxShell opts a sandboxed worker in to the unrestricted shell driver.
 	allowSandboxShell atomic.Bool
@@ -427,7 +429,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 
 	if len(req.Bindings) > 0 {
 		issueDirName := cmp.Or(strings.TrimSpace(req.IssueSID), strings.TrimSpace(req.SID), req.TaskID)
-		provisioned, err = provisionBindings(setupCtx, r.allowedRoots, req.Workdir, issueDirName, req.Bindings, false, r.logger)
+		provisioned, err = provisionBindings(setupCtx, r.allowedRoots, req.Workdir, issueDirName, req.Bindings, false, r.cloner, r.logger)
 		if err != nil {
 			r.failTask(req.TaskID, "", err.Error())
 			return err
@@ -460,7 +462,12 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 				effectiveDir = info.Path
 				baseSHA = info.BaseSHA
 			} else {
-				baseSHA, _ = gitutil.CurrentSHA(setupCtx, effectiveDir)
+				head, err := gitutil.CurrentSHA(setupCtx, effectiveDir)
+				if err != nil && !errors.Is(err, gitutil.ErrNoCommits) {
+					r.failTask(req.TaskID, effectiveDir, fmt.Sprintf("read the base commit: %v", err))
+					return err
+				}
+				baseSHA = head
 			}
 		}
 	}
@@ -851,7 +858,7 @@ func (r *Runner) superviseTask(ctx context.Context, rt *runningTask, drv drivers
 	if timedOut {
 		summary = "task timed out; " + summary
 	}
-	failureCat := ""
+	var failureCat protocol.ErrorKind
 	if usage.Shed != nil && !wasCanceled {
 		summary = chat.ShedMessage(*usage.Shed)
 		failureCat = protocol.ErrKindMemoryPressureShed

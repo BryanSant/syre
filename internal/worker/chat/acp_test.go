@@ -62,9 +62,9 @@ func (r *evRecorder) wait(t *testing.T, what string, pred func(protocol.AgentCha
 	}
 }
 
-func (r *evRecorder) waitKind(t *testing.T, kind string) protocol.AgentChatEvent {
+func (r *evRecorder) waitKind(t *testing.T, kind protocol.ChatEventKind) protocol.AgentChatEvent {
 	t.Helper()
-	return r.wait(t, kind, func(ev protocol.AgentChatEvent) bool { return ev.Kind == kind })
+	return r.wait(t, string(kind), func(ev protocol.AgentChatEvent) bool { return ev.Kind == kind })
 }
 
 func dumpEvents(evs []protocol.AgentChatEvent) string {
@@ -186,6 +186,10 @@ func TestACPBasicTurnMapsUpdates(t *testing.T) {
 			if ev.Status == protocol.ChatStatusWorking {
 				sawWorking = true
 			}
+		case protocol.EventSessionReady, protocol.EventElicitation, protocol.EventElicitationOK,
+			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
+			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	if strings.Join(deltas, "|") != "Hel|lo| world" {
@@ -330,8 +334,9 @@ func TestACPUnexpectedExitDuringTurn(t *testing.T) {
 
 func TestACPTurnErrorsClassified(t *testing.T) {
 	cases := []struct {
-		scenario, kind string
-		check          func(*testing.T, *protocol.AgentChatError)
+		scenario string
+		kind     protocol.ErrorKind
+		check    func(*testing.T, *protocol.AgentChatError)
 	}{
 		{"exit0_auth", protocol.ErrKindAuth, nil},
 		{"usage", protocol.ErrKindUsageLimit, func(t *testing.T, e *protocol.AgentChatError) {
@@ -845,7 +850,7 @@ func TestACPMergeToolCallNames(t *testing.T) {
 		name     string
 		updates  []acpUpdate
 		wantName string
-		wantKind string
+		wantKind protocol.ToolCallKind
 	}{
 		{
 			name: "grok rawInput.variant Bash",

@@ -88,7 +88,7 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request) {
 		hubapi.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	h.svc.Confirmed(dg)
+	h.svc.Keep(dg)
 	hubapi.WriteJSON(w, status, info)
 }
 

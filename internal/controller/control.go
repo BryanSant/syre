@@ -393,10 +393,12 @@ func excerpt(s string, n int) string {
 
 // --- chats ---------------------------------------------------------------------------------
 
-func chatBusy(status string) bool {
+func chatBusy(status protocol.ChatStatus) bool {
 	switch status {
 	case protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision, protocol.ChatStatusStarting:
 		return true
+	case protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusDormant,
+		protocol.ChatStatusFailed, protocol.ChatStatusCancelled, protocol.ChatStatusSuspended, protocol.ChatStatusReleased, "":
 	}
 	return false
 }

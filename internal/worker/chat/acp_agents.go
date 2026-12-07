@@ -68,7 +68,7 @@ type acpAdapter struct {
 	// session id (nil: none).
 	probePaths func(home string, env map[string]string, cwd string) []string
 	// statusCheck is an optional cheap CLI auth check (state, email, detail).
-	statusCheck func(ctx context.Context, acct Account) (state, email, detail string)
+	statusCheck func(ctx context.Context, acct Account) (state protocol.AuthState, email, detail string)
 	// usage is an optional plan-usage fetch (SYR-W1GXW): one vendor HTTP call or a short
 	// CLI run. It runs only for a signed-in account, on its own schedule (acpUsageTTL),
 	// apart from the heavy ACP handshake.
@@ -436,7 +436,7 @@ var museAdapter = &acpAdapter{
 // museStatus reads the login from `muse usage --json` (no model turn). A signed-in account
 // prints JSON on stdout (e.g. {"allowance":null,"reason":"no_allowance",...}); a signed-out
 // one exits 1 with `muse usage: not logged in: run `muse login` first` on stderr.
-func museStatus(ctx context.Context, acct Account) (state, email, detail string) {
+func museStatus(ctx context.Context, acct Account) (state protocol.AuthState, email, detail string) {
 	out, errOut, code, err := RunQuickBoth(ctx, "", cmpOrString(acct.Binary, "muse"), append(append([]string{}, acct.ArgsPrefix...), "usage", "--json"), acct.Env, 10*time.Second)
 	if err != nil {
 		return protocol.AuthUnknown, "", ""
@@ -444,7 +444,7 @@ func museStatus(ctx context.Context, acct Account) (state, email, detail string)
 	return parseMuseStatus(out+"\n"+errOut, code)
 }
 
-func parseMuseStatus(out string, code int) (state, email, detail string) {
+func parseMuseStatus(out string, code int) (state protocol.AuthState, email, detail string) {
 	var o struct {
 		Reason string `json:"reason"`
 		Hint   string `json:"hint"`

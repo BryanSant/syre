@@ -1,4 +1,4 @@
-.PHONY: all build web mac-launcher mac-tray linux-app build-controller build-worker build-all test test-race test-e2e lint vuln clean dev-controller dev-worker
+.PHONY: all build web mac-launcher mac-tray linux-app build-controller build-worker build-all test test-race test-e2e registry-conformance lint vuln clean dev-controller dev-worker
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
@@ -71,6 +71,11 @@ lint:
 
 vuln:
 	go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+# The OCI distribution-spec conformance suite against a real hub's registry (needs git,
+# curl and network access to fetch the suite; docs/design/registry.md).
+registry-conformance:
+	sh test/registry/conformance.sh
 
 test-e2e: all
 	cd web && npm run test:e2e

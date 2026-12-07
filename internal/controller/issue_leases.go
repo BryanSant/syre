@@ -441,9 +441,9 @@ func (h *Hub) scheduleDispatchableIssues(ctx context.Context, waits *[]placement
 		localityFn := func(w store.Worker) (int, bool, bool) {
 			matched := 0
 			for _, rb := range resolved {
-				if _, ok := h.WorkerCheckoutPath(ctx, w.ID, rb.repo.RemoteURL); ok {
+				if _, ok := h.repoCheckoutPath(ctx, w.ID, rb.repo); ok {
 					matched++
-				} else if strings.TrimSpace(rb.repo.RemoteURL) == "" {
+				} else if !repoCloneable(rb.repo) {
 					return 0, false, false
 				}
 			}
@@ -734,7 +734,7 @@ func (h *Hub) issueChatBindings(ctx context.Context, issueID, workerID string) (
 	for _, br := range bound {
 		checkoutPath := ""
 		if workerID != "" {
-			checkoutPath, _ = h.WorkerCheckoutPath(ctx, workerID, br.repo.RemoteURL)
+			checkoutPath, _ = h.repoCheckoutPath(ctx, workerID, br.repo)
 			if checkoutPath == "" {
 				// A migrated chat's checkout, until the machine reports it (SYR-RWCFE).
 				checkoutPath = h.migrating.checkout(workerID, tk.ID, br.repo.Name)
@@ -755,9 +755,14 @@ func (h *Hub) issueChatBindings(ctx context.Context, issueID, workerID string) (
 				stackOn = append(stackOn, sb.Branch)
 			}
 		}
+		remote := br.repo.RemoteURL
+		if workerID != "" {
+			remote = h.repoRemote(ctx, br.repo, workerID)
+		}
 		out = append(out, protocol.TaskRepoBinding{
 			RepoName:     br.repo.Name,
-			RemoteURL:    br.repo.RemoteURL,
+			RemoteURL:    remote,
+			Hosted:       br.repo.Hosted(),
 			CheckoutPath: checkoutPath,
 			BaseBranch:   baseBranch,
 			TargetBranch: targetBranch,
@@ -991,6 +996,11 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 					Failure:  &protocol.DigestFailure{Category: cat},
 				}
 			}
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitationOK,
+			protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
+			protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
+			protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
 	// Keep merged digest around for pulse triggers below.
@@ -1053,7 +1063,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 		if tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusAwaitingDecision {
 			return
 		}
-		if ev.StopReason == "cancelled" && h.stallInterrupted(cs.ID, ev.TurnID) {
+		if ev.StopReason == protocol.StopCancelled && h.stallInterrupted(cs.ID, ev.TurnID) {
 			// Syre interrupted the turn (stall handling): the run goes on with its note.
 			return
 		}
@@ -1062,7 +1072,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 			summary = dig.Summary
 		}
 		switch ev.StopReason {
-		case "cancelled":
+		case protocol.StopCancelled:
 			h.finishIssueAttempt(ctx, tk, cs, task, mergedDig, store.AttemptCanceled, protocol.ErrKindCanceled, nil, 0)
 			if updated, changed, err := h.store.ReleaseIssueFromTask(ctx, tk.ID, cs.TaskID, store.IssueStatusCanceled); err == nil && changed {
 				h.broadcastFleetUpdate("issue", updated)
@@ -1084,7 +1094,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 				_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, summary, "", &code, causeScheduler)
 			}
 			h.closeChat(ctx, cs.ID)
-		default:
+		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, "":
 			if cs.Status == protocol.ChatStatusAwaitingDecision {
 				return
 			}
@@ -1200,7 +1210,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 		}
 		// What failed decides what happens next (SYR-DNFEV): the classifier's category
 		// when the digest has one, else the error's kind.
-		category := ""
+		var category protocol.ErrorKind
 		if mergedDig != nil && mergedDig.Failure != nil {
 			category = mergedDig.Failure.Category
 		}
@@ -1248,6 +1258,10 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 			_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, msg, "", code, causeScheduler)
 		}
 		h.closeChat(ctx, cs.ID)
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventUsage,
+		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage,
+		protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 	}
 }
 
@@ -1388,7 +1402,7 @@ func (h *Hub) breakIssueLease(ctx context.Context, issueID, nextStatus, auditAct
 // broadcasts it, raises the issue's pulse trigger and wakes the scheduler. It is how a
 // run that isn't (or is no longer) leased moves its issue: a follow-up turn from
 // review, and a direct session ending (direct_issue.go).
-func (h *Hub) setUnleasedIssueStatus(ctx context.Context, tk store.Issue, status string, task *store.Task, dig *protocol.RunDigest, pulseKind string) (store.Issue, bool) {
+func (h *Hub) setUnleasedIssueStatus(ctx context.Context, tk store.Issue, status string, task *store.Task, dig *protocol.RunDigest, pulseKind protocol.ErrorKind) (store.Issue, bool) {
 	tk.Status = status
 	updated, err := h.store.UpdateIssue(ctx, tk)
 	if err != nil {

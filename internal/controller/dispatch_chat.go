@@ -98,12 +98,14 @@ func (h *Hub) startTaskChat(ctx context.Context, task store.Task, p protocol.Tas
 	h.resolveChatTarget(ctx, &cs)
 	h.initNotesCursor(ctx, &cs)
 	if err := h.store.CreateChatSession(ctx, cs); err != nil {
-		_, _ = h.store.UpdateTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, "chat creation failed: "+err.Error(), "", nil, cause)
+		_, uErr := h.store.UpdateTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, "chat creation failed: "+err.Error(), "", nil, cause)
+		h.warnOnErr(uErr, "could not fail a task whose chat was not created", "task_id", task.ID)
 		return store.ChatSession{}, err
 	}
 	h.broadcastFleetUpdate("chat_session", cs)
 	if err := h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: p.Prompt}); err != nil {
-		_, _ = h.store.UpdateTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, "chat dispatch failed: "+err.Error(), "", nil, cause)
+		_, uErr := h.store.UpdateTaskStatus(ctx, task.ID, protocol.TaskStatusFailed, "chat dispatch failed: "+err.Error(), "", nil, cause)
+		h.warnOnErr(uErr, "could not fail a task whose chat was not sent", "task_id", task.ID)
 		return store.ChatSession{}, err
 	}
 	return cs, nil

@@ -492,7 +492,7 @@ func (h *Hub) turnAssistantText(ctx context.Context, chatID string, ev protocol.
 		if ev.TurnID != "" && ce.TurnID != "" && ce.TurnID != ev.TurnID {
 			break
 		}
-		if ce.Kind == protocol.EventTurnEnd || ce.Kind == eventUserMessage || ce.Kind == protocol.EventError {
+		if ce.Kind == protocol.EventTurnEnd || ce.Kind == protocol.EventUserMessage || ce.Kind == protocol.EventError {
 			break
 		}
 		if ce.Kind != protocol.EventMessage && ce.Kind != protocol.EventMessageDelta {
@@ -530,7 +530,7 @@ func (h *Hub) detectAndCreateProseQuestion(ctx context.Context, cs store.ChatSes
 	if cs.QuestionID != "" || cs.Backend != store.ChatBackendAgent {
 		return
 	}
-	if ev.StopReason != "" && ev.StopReason != "end_turn" {
+	if ev.StopReason != "" && ev.StopReason != protocol.StopEndTurn {
 		return
 	}
 	if _, isReviewer := h.cross.forReviewer(cs.ID); isReviewer {

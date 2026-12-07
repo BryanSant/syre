@@ -201,7 +201,7 @@ func claudeLabel(acct Account) string {
 
 type claudePending struct {
 	id          string
-	kind        string
+	kind        protocol.ElicitationKind
 	toolName    string
 	input       jsontext.Value
 	suggestions jsontext.Value
@@ -910,7 +910,7 @@ func (s *claudeSession) cancel(ctx context.Context) error {
 		s.mu.Unlock()
 		if stuck {
 			proc.Kill()
-			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "cancelled"})
+			s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
 		}
 	}()
 	if err != nil {
@@ -968,6 +968,7 @@ type claudeLine struct {
 	Response        jsontext.Value `json:"response"`
 	Event           jsontext.Value `json:"event"`
 	Message         jsontext.Value `json:"message"`
+	ToolUseResult   jsontext.Value `json:"tool_use_result"` // a user line's structured tool result: ClaudeAgentResult for an Agent call
 	ParentToolUseID *string        `json:"parent_tool_use_id"`
 	// Raw is the whole line (system lines only: task events are decoded from it).
 	Raw            jsontext.Value `json:"-"`
@@ -1195,7 +1196,8 @@ func (s *claudeSession) handleTaskEvent(l *claudeLine) {
 		Summary      string `json:"summary"`
 		OutputFile   string `json:"output_file"`
 		Patch        struct {
-			Status string `json:"status"`
+			Status     string `json:"status"`
+			Background bool   `json:"is_backgrounded"`
 		} `json:"patch"`
 	}
 	if unmarshal(l.Raw, &ev) != nil || ev.TaskID == "" {
@@ -1245,12 +1247,19 @@ func (s *claudeSession) handleTaskEvent(l *claudeLine) {
 			sa.Label = ev.Description
 		}
 	default: // task_updated, task_notification
-		if _, ok := s.agentTasks[ev.TaskID]; !ok || !taskEnded(st) {
+		if _, ok := s.agentTasks[ev.TaskID]; !ok {
 			s.mu.Unlock()
 			return
 		}
-		delete(s.agentTasks, ev.TaskID)
-		sa.Status = protocol.SubagentDone
+		if taskEnded(st) {
+			delete(s.agentTasks, ev.TaskID)
+			sa.Status = protocol.SubagentDone
+		} else if l.Subtype == "task_updated" && (ev.Background || ev.Patch.Background) {
+			sa.Status, sa.TaskID, sa.Background = protocol.SubagentRunning, ev.TaskID, true
+		} else {
+			s.mu.Unlock()
+			return
+		}
 	}
 	s.mu.Unlock()
 	if sa.ID == "" {
@@ -1426,7 +1435,7 @@ func (s *claudeSession) handleAssistant(l *claudeLine) {
 				}
 			}
 			tc := claudeToolCall(b.ID, b.Name, b.Input)
-			tc.Status = "running"
+			tc.Status = protocol.ToolRunning
 			SetFullInput(tc, string(b.Input), claudeInputMax, s.redact)
 			t.tools[b.ID] = tc
 			if sub {
@@ -1468,22 +1477,33 @@ func (s *claudeSession) handleUser(l *claudeLine) {
 		if tc == nil {
 			tc = &protocol.AgentToolCall{ID: b.ToolUseID, Name: "tool"}
 		}
-		tc.Status = "completed"
+		tc.Status = protocol.ToolCompleted
 		if b.IsError {
-			tc.Status = "failed"
+			tc.Status = protocol.ToolFailed
 		}
 		rawText, imgs := claudeToolResult(b.Content, tc.Paths, s.opts.Cwd, true)
-		if tc.Kind == "execute" || tc.Name == "tool" {
+		if tc.Kind == protocol.ToolExecute || tc.Name == "tool" {
 			if code, ok := claudeToolExitCode(rawText); ok {
 				tc.ExitCode = &code
 				if code != 0 {
-					tc.Status = "failed"
+					tc.Status = protocol.ToolFailed
 				}
 			}
 		}
 		tc.Output = ccTruncate(ccRedact(rawText, s.acct.Env), claudeOutputMax)
 		if len(imgs) > 0 {
 			tc.Images = mergeImages(tc.Images, imgs...)
+		}
+		if tc.Name == "Agent" || tc.Name == "Task" {
+			if sa := claudeAsyncSubagent(b.ToolUseID, l.ToolUseResult); sa != nil {
+				if sa.TaskID != "" {
+					if s.agentTasks == nil {
+						s.agentTasks = map[string]string{}
+					}
+					s.agentTasks[sa.TaskID] = b.ToolUseID
+				}
+				events = append(events, protocol.AgentChatEvent{Kind: protocol.EventSubagent, TurnID: t.id, Subagent: sa})
+			}
 		}
 		delete(t.tools, b.ToolUseID)
 		parent := t.subOf[b.ToolUseID]
@@ -1503,6 +1523,24 @@ func (s *claudeSession) handleUser(l *claudeLine) {
 	}
 	for _, ev := range events {
 		s.emit(ev)
+	}
+}
+
+// claudeAsyncSubagent is the running background sub-agent an Agent (Task) call's result
+// launched (ClaudeAgentResult.Async), nil for any other result. It is emitted before the
+// call's completed tool card: activity.Chat ends a sub-agent with its call unless it
+// already knows the sub-agent runs in the background.
+func claudeAsyncSubagent(toolUseID string, result jsontext.Value) *protocol.AgentSubagent {
+	var res ClaudeAgentResult
+	if len(result) == 0 || unmarshal(result, &res) != nil || !res.Async() {
+		return nil
+	}
+	return &protocol.AgentSubagent{
+		ID:         toolUseID,
+		TaskID:     res.AgentID,
+		Title:      res.Description,
+		Status:     protocol.SubagentRunning,
+		Background: true,
 	}
 }
 
@@ -1622,17 +1660,17 @@ func (s *claudeSession) handleResult(l *claudeLine) {
 		}})
 	}
 	if cancelled || l.TerminalReason == "aborted_streaming" || l.TerminalReason == "aborted_tools" {
-		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: "cancelled"})
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: protocol.StopCancelled})
 		return
 	}
 	failed := l.IsError || (l.Subtype != "" && l.Subtype != "success") || claudeFailingTerminal[l.TerminalReason]
 	if !failed {
-		stop := "end_turn"
-		if l.StopReason != nil && *l.StopReason != "" {
-			stop = *l.StopReason
+		stop := protocol.StopEndTurn
+		if l.StopReason != nil {
+			stop = StopReasonOf(*l.StopReason)
 		}
 		if l.TerminalReason == "max_turns" {
-			stop = "max_turns"
+			stop = protocol.StopMaxTurns
 		}
 		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: stop})
 		return
@@ -1678,6 +1716,12 @@ func (s *claudeSession) resultError(l *claudeLine, lastText string, rejected *pr
 		if detail != "" {
 			cerr.Message += " (claude: " + detail + ")"
 		}
+	case protocol.ErrKindRateLimit, protocol.ErrKindExit, protocol.ErrKindNotFound, protocol.ErrKindModel,
+		protocol.ErrKindTimeout, protocol.ErrKindProtocol, protocol.ErrKindOther, protocol.ErrKindOOM,
+		protocol.ErrKindDiskFull, protocol.ErrKindMissingTool, protocol.ErrKindVerify,
+		protocol.ErrKindAgentError, protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict,
+		protocol.ErrKindStalled, protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration,
+		protocol.FailureHostMemoryFull:
 	}
 	return cerr
 }
@@ -1704,7 +1748,7 @@ func (s *claudeSession) handleRateLimit(l *claudeLine) {
 		resets = &ts
 	}
 	s.mu.Lock()
-	s.lastRejected = &protocol.AgentRateLimit{Window: window, ResetsAt: resets, State: "exhausted"}
+	s.lastRejected = &protocol.AgentRateLimit{Window: window, ResetsAt: resets, State: protocol.RateLimitExhausted}
 	t := s.turn
 	report := t != nil && !t.errored
 	if report {
@@ -1760,14 +1804,14 @@ func claudeRateLimits(info *claudeRateLimitInfo) []protocol.AgentRateLimit {
 	return out
 }
 
-func claudeLimitState(status string) string {
+func claudeLimitState(status string) protocol.RateLimitState {
 	switch status {
 	case "allowed":
-		return "ok"
+		return protocol.RateLimitOK
 	case "allowed_warning":
-		return "warning"
+		return protocol.RateLimitWarning
 	case "rejected":
-		return "exhausted"
+		return protocol.RateLimitExhausted
 	}
 	return ""
 }
@@ -1830,7 +1874,7 @@ func (s *claudeSession) handleControlRequest(l *claudeLine) {
 		return
 	}
 	tc := claudeToolCall(req.ToolUseID, req.ToolName, req.Input)
-	tc.Status = "pending"
+	tc.Status = protocol.ToolPending
 	p := &claudePending{id: l.RequestID, kind: protocol.ElicitPermission, toolName: req.ToolName, input: req.Input, suggestions: req.Suggestions}
 	el := &protocol.AgentElicitation{ID: l.RequestID, Kind: protocol.ElicitPermission, ToolCall: tc}
 	if req.ToolName == "AskUserQuestion" {
@@ -1842,7 +1886,7 @@ func (s *claudeSession) handleControlRequest(l *claudeLine) {
 			el.Title = qs[0].Question
 			el.AllowText = true
 			for i, o := range qs[0].Options {
-				el.Options = append(el.Options, protocol.AgentElicitationOption{ID: fmt.Sprintf("opt_%d", i), Label: o.Label, Kind: "choice"})
+				el.Options = append(el.Options, protocol.AgentElicitationOption{ID: fmt.Sprintf("opt_%d", i), Label: o.Label, Kind: protocol.OptionChoice})
 			}
 			if len(qs) > 1 {
 				var more []string
@@ -1905,9 +1949,9 @@ func (s *claudeSession) handleControlRequest(l *claudeLine) {
 			Note:    ccTruncate(strings.Join(notes, " · "), 300),
 		}
 		el.Options = []protocol.AgentElicitationOption{
-			{ID: "allow_once", Label: "Allow", Kind: "allow_once"},
-			{ID: "allow_always", Label: "Always allow", Kind: "allow_always"},
-			{ID: "reject", Label: "Deny", Kind: "reject_once"},
+			{ID: "allow_once", Label: "Allow", Kind: protocol.OptionAllowOnce},
+			{ID: "allow_always", Label: "Always allow", Kind: protocol.OptionAllowAlways},
+			{ID: "reject", Label: "Deny", Kind: protocol.OptionRejectOnce},
 		}
 		protocol.NormalizePermission(el)
 	}
@@ -1972,7 +2016,7 @@ func (s *claudeSession) handleExit(gen, code int, stderr string) {
 		return // idle exit: the next Prompt restarts with --resume
 	}
 	if t.cancelled {
-		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: "cancelled"})
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: t.id, StopReason: protocol.StopCancelled})
 		return
 	}
 	if t.errored {
@@ -1992,6 +2036,11 @@ func (s *claudeSession) handleExit(gen, code int, stderr string) {
 		if rejected != nil {
 			cerr.Window, cerr.ResetsAt = rejected.Window, rejected.ResetsAt
 		}
+	case protocol.ErrKindRateLimit, protocol.ErrKindExit, protocol.ErrKindNotFound, protocol.ErrKindModel,
+		protocol.ErrKindTimeout, protocol.ErrKindProtocol, protocol.ErrKindOOM, protocol.ErrKindDiskFull,
+		protocol.ErrKindMissingTool, protocol.ErrKindVerify, protocol.ErrKindAgentError,
+		protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict, protocol.ErrKindStalled,
+		protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration, protocol.FailureHostMemoryFull:
 	}
 	s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: t.id, Error: cerr})
 }
@@ -1999,7 +2048,7 @@ func (s *claudeSession) handleExit(gen, code int, stderr string) {
 // --- Classification ---------------------------------------------------------------------
 
 // claudeClassify maps error text (and an HTTP status when known) to an error kind.
-func claudeClassify(text string, status int) (kind string, retryable bool) {
+func claudeClassify(text string, status int) (kind protocol.ErrorKind, retryable bool) {
 	if status == 401 || status == 403 {
 		return protocol.ErrKindAuth, false
 	}
@@ -2048,7 +2097,7 @@ func claudeToolCall(id, name string, input jsontext.Value) *protocol.AgentToolCa
 		}
 		return ""
 	}
-	tc := &protocol.AgentToolCall{ID: id, Name: name, Kind: "other", Input: TruncateJSON(string(input), claudeInputMax)}
+	tc := &protocol.AgentToolCall{ID: id, Name: name, Kind: protocol.ToolOther, Input: TruncateJSON(string(input), claudeInputMax)}
 	firstLine := func(s string) string {
 		s = strings.TrimSpace(s)
 		if i := strings.IndexByte(s, '\n'); i >= 0 {
@@ -2065,26 +2114,26 @@ func claudeToolCall(id, name string, input jsontext.Value) *protocol.AgentToolCa
 	}
 	switch name {
 	case "Bash", "PowerShell":
-		tc.Kind, tc.Title = "execute", "Run: "+firstLine(str("command"))
+		tc.Kind, tc.Title = protocol.ToolExecute, "Run: "+firstLine(str("command"))
 	case "Read":
-		tc.Kind, tc.Title = "read", "Read: "+path
+		tc.Kind, tc.Title = protocol.ToolRead, "Read: "+path
 	case "Write":
-		tc.Kind, tc.Title = "edit", "Write: "+path
+		tc.Kind, tc.Title = protocol.ToolEdit, "Write: "+path
 	case "Edit", "MultiEdit", "NotebookEdit":
-		tc.Kind, tc.Title = "edit", "Edit: "+path
+		tc.Kind, tc.Title = protocol.ToolEdit, "Edit: "+path
 	case "Glob", "Grep":
-		tc.Kind, tc.Title = "search", "Search: "+firstLine(str("pattern"))
+		tc.Kind, tc.Title = protocol.ToolSearch, "Search: "+firstLine(str("pattern"))
 		if p := str("path"); p != "" {
 			tc.Paths = []string{p}
 		}
 	case "WebFetch":
-		tc.Kind, tc.Title = "fetch", "Fetch: "+str("url")
+		tc.Kind, tc.Title = protocol.ToolFetch, "Fetch: "+str("url")
 	case "WebSearch":
-		tc.Kind, tc.Title = "fetch", "Search the web: "+firstLine(str("query"))
+		tc.Kind, tc.Title = protocol.ToolFetch, "Search the web: "+firstLine(str("query"))
 	case "Task", "Agent":
-		tc.Kind, tc.Title = "think", "Agent: "+firstLine(str("description"))
+		tc.Kind, tc.Title = protocol.ToolThink, "Agent: "+firstLine(str("description"))
 	case "TodoWrite":
-		tc.Kind, tc.Title = "think", "Update plan"
+		tc.Kind, tc.Title = protocol.ToolThink, "Update plan"
 	default:
 		if strings.HasPrefix(name, "mcp__") {
 			parts := strings.SplitN(strings.TrimPrefix(name, "mcp__"), "__", 2)
@@ -2111,7 +2160,7 @@ func claudePlan(input jsontext.Value) []protocol.AgentPlanItem {
 	}
 	out := make([]protocol.AgentPlanItem, 0, len(in.Todos))
 	for _, t := range in.Todos {
-		out = append(out, protocol.AgentPlanItem{Text: t.Content, Status: t.Status})
+		out = append(out, protocol.AgentPlanItem{Text: t.Content, Status: PlanStatus(t.Status)})
 	}
 	return out
 }

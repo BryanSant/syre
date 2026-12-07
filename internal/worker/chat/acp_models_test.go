@@ -196,7 +196,7 @@ func TestEffortParsing(t *testing.T) {
 
 func TestClassifyAndUsageWindow(t *testing.T) {
 	now := time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
-	for text, want := range map[string]string{
+	for text, want := range map[string]protocol.ErrorKind{
 		"Authentication required. Please run 'agent login' first":                         protocol.ErrKindAuth,
 		"Not signed in. To authenticate without a browser, run: grok login --device-code": protocol.ErrKindAuth,
 		"OAuth token has expired":                               protocol.ErrKindAuth,

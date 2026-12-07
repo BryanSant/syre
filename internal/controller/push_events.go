@@ -26,8 +26,15 @@ const defaultPushQuestionAfter = 15 * time.Minute
 
 // pushTaskTransition pushes a task's move to waiting, failed or completed.
 func (h *Hub) pushTaskTransition(t store.Task, from string) {
+	if m, ok := taskTransitionPush(t, from); ok {
+		h.notifyDevices(m)
+	}
+}
+
+// taskTransitionPush is the notification for a task's move from status from, if any.
+func taskTransitionPush(t store.Task, from string) (pushMessage, bool) {
 	if t.Origin == protocol.TaskOriginScratch || t.Agent == "shell" || t.SessionKind == "terminal" || from == t.Status {
-		return
+		return pushMessage{}, false
 	}
 	name := cmpOr(t.Title, t.SID)
 	m := pushMessage{URL: "/work/" + t.SID, Tag: "session:" + t.ID}
@@ -37,15 +44,20 @@ func (h *Hub) pushTaskTransition(t store.Task, from string) {
 	case protocol.TaskStatusFailed:
 		m.Category, m.Title, m.Body = PushFailed, name+" failed", cmpOr(pushFirstLine(t.Summary), t.Agent+" stopped with an error")
 	case protocol.TaskStatusCompleted:
+		// An observed session takes its title from its first prompt: one with neither a
+		// title nor a summary was opened (or cleared) and closed without being used.
+		if t.Origin == protocol.TaskOriginExternal && strings.TrimSpace(t.Title) == "" && strings.TrimSpace(t.Summary) == "" {
+			return pushMessage{}, false
+		}
 		m.Category, m.Title, m.Body, m.Urgency = PushCompleted, name+" is done", cmpOr(pushFirstLine(t.Summary), t.Agent+" finished"), webpush.UrgencyLow
 	default:
-		return
+		return pushMessage{}, false
 	}
-	h.notifyDevices(m)
+	return m, true
 }
 
 // pushChatTransition pushes an agent chat that needs you or failed.
-func (h *Hub) pushChatTransition(cs store.ChatSession, from string) {
+func (h *Hub) pushChatTransition(cs store.ChatSession, from protocol.ChatStatus) {
 	if cs.Status == from || cs.QuestionID != "" {
 		return
 	}
@@ -56,7 +68,9 @@ func (h *Hub) pushChatTransition(cs store.ChatSession, from string) {
 		m.Category, m.Title, m.Body, m.Urgency = PushWaiting, name+" waits for you", cs.Agent+" needs your answer", webpush.UrgencyHigh
 	case protocol.ChatStatusFailed:
 		m.Category, m.Title, m.Body = PushFailed, name+" failed", cs.Agent+" stopped with an error"
-	default:
+	case protocol.ChatStatusStarting, protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusWorking,
+		protocol.ChatStatusDone, protocol.ChatStatusDormant, protocol.ChatStatusCancelled, protocol.ChatStatusSuspended,
+		protocol.ChatStatusReleased, "":
 		return
 	}
 	h.notifyDevices(m)

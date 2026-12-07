@@ -16,7 +16,7 @@ func TestRecoveryLadderDefaultsPerCategory(t *testing.T) {
 	def := store.DefaultRecoveryPolicy()
 
 	for _, c := range []struct {
-		cat      string
+		cat      protocol.ErrorKind
 		failures int
 		want     string
 		wantOK   bool
@@ -82,19 +82,19 @@ func TestShedNeverSpendsTheRecoveryLadder(t *testing.T) {
 func TestRecoveryPolicyProjectOverridePrecedence(t *testing.T) {
 	t.Parallel()
 	fleet := &store.RecoveryPolicy{
-		Ladders: map[string][]store.RecoveryStep{
-			store.RecoveryCategoryVerify: {
+		Ladders: map[protocol.ErrorKind][]store.RecoveryStep{
+			protocol.ErrKindVerify: {
 				{Action: store.RecoveryActionRetrySame, MaxAttempts: 3},
 				{Action: store.RecoveryActionGiveUp},
 			},
-			store.RecoveryCategoryAgentError: {
+			protocol.ErrKindAgentError: {
 				{Action: store.RecoveryActionGiveUp},
 			},
 		},
 	}
 	project := &store.RecoveryPolicy{
-		Ladders: map[string][]store.RecoveryStep{
-			store.RecoveryCategoryVerify: {
+		Ladders: map[protocol.ErrorKind][]store.RecoveryStep{
+			protocol.ErrKindVerify: {
 				{Action: store.RecoveryActionSwitchModelOrAgent},
 				{Action: store.RecoveryActionEscalateToDecisions},
 			},
@@ -103,15 +103,15 @@ func TestRecoveryPolicyProjectOverridePrecedence(t *testing.T) {
 
 	eff := mergeRecoveryPolicies(fleet, project)
 	// verify: overridden by project
-	if got := eff.Ladders[store.RecoveryCategoryVerify]; len(got) != 2 || got[0].Action != store.RecoveryActionSwitchModelOrAgent {
+	if got := eff.Ladders[protocol.ErrKindVerify]; len(got) != 2 || got[0].Action != store.RecoveryActionSwitchModelOrAgent {
 		t.Fatalf("verify ladder = %+v, want project override", got)
 	}
 	// agent_error: inherited from fleet
-	if got := eff.Ladders[store.RecoveryCategoryAgentError]; len(got) != 1 || got[0].Action != store.RecoveryActionGiveUp {
+	if got := eff.Ladders[protocol.ErrKindAgentError]; len(got) != 1 || got[0].Action != store.RecoveryActionGiveUp {
 		t.Fatalf("agent_error ladder = %+v, want fleet override", got)
 	}
 	// oom: inherited from built-in default
-	if got := eff.Ladders[store.RecoveryCategoryOOM]; len(got) != 2 || got[0].Action != store.RecoveryActionMigrateMachine {
+	if got := eff.Ladders[protocol.ErrKindOOM]; len(got) != 2 || got[0].Action != store.RecoveryActionMigrateMachine {
 		t.Fatalf("oom ladder = %+v, want built-in default", got)
 	}
 }
@@ -130,8 +130,8 @@ func TestRecoveryOutcomeCustomProjectLadder(t *testing.T) {
 	if err := cs.st.CreateProject(ctx, store.Project{
 		Name: "CustomRecovery",
 		RecoveryPolicy: &store.RecoveryPolicy{
-			Ladders: map[string][]store.RecoveryStep{
-				store.RecoveryCategoryAgentError: {
+			Ladders: map[protocol.ErrorKind][]store.RecoveryStep{
+				protocol.ErrKindAgentError: {
 					{Action: store.RecoveryActionRetrySame, MaxAttempts: 1},
 					{Action: store.RecoveryActionEscalateToDecisions},
 				},
@@ -261,12 +261,12 @@ func TestSwitchExcludeHelper(t *testing.T) {
 	t.Parallel()
 
 	policy := &store.RecoveryPolicy{
-		Ladders: map[string][]store.RecoveryStep{
-			store.RecoveryCategoryVerify: {
+		Ladders: map[protocol.ErrorKind][]store.RecoveryStep{
+			protocol.ErrKindVerify: {
 				{Action: store.RecoveryActionSwitchModelOrAgent, MaxAttempts: 2},
 				{Action: store.RecoveryActionEscalateToDecisions},
 			},
-			store.RecoveryCategoryAgentError: {
+			protocol.ErrKindAgentError: {
 				{Action: store.RecoveryActionRetrySame, MaxAttempts: 1},
 				{Action: store.RecoveryActionSwitchModelOrAgent, MaxAttempts: 1},
 				{Action: store.RecoveryActionEscalateToDecisions},
@@ -338,7 +338,7 @@ func TestSwitchExcludeHelper(t *testing.T) {
 func TestSwitchExcludeSchedulerIntegration(t *testing.T) {
 	t.Parallel()
 
-	setup := func(t *testing.T, strategy string, recPolicy *store.RecoveryPolicy, failureCat string) (*chatServer, *fakeWorker, store.Issue) {
+	setup := func(t *testing.T, strategy string, recPolicy *store.RecoveryPolicy, failureCat protocol.ErrorKind) (*chatServer, *fakeWorker, store.Issue) {
 		t.Helper()
 		cs := newChatServer(t)
 		ctx := context.Background()
@@ -374,7 +374,7 @@ func TestSwitchExcludeSchedulerIntegration(t *testing.T) {
 			}
 		}
 
-		proj, repo := createProjectAndRepo(t, cs.st, "SwitchProj-"+strategy+"-"+failureCat, true, false)
+		proj, repo := createProjectAndRepo(t, cs.st, "SwitchProj-"+strategy+"-"+string(failureCat), true, false)
 		proj.RecoveryPolicy = recPolicy
 		if err := cs.st.UpdateProject(ctx, proj); err != nil {
 			t.Fatal(err)
@@ -418,8 +418,8 @@ func TestSwitchExcludeSchedulerIntegration(t *testing.T) {
 	t.Run("verify_switch_picks_next_pool_entry", func(t *testing.T) {
 		t.Parallel()
 		rec := &store.RecoveryPolicy{
-			Ladders: map[string][]store.RecoveryStep{
-				store.RecoveryCategoryVerify: {
+			Ladders: map[protocol.ErrorKind][]store.RecoveryStep{
+				protocol.ErrKindVerify: {
 					{Action: store.RecoveryActionSwitchModelOrAgent},
 					{Action: store.RecoveryActionEscalateToDecisions},
 				},
@@ -444,8 +444,8 @@ func TestSwitchExcludeSchedulerIntegration(t *testing.T) {
 	t.Run("agent_error_retry_same_keeps_primary_entry", func(t *testing.T) {
 		t.Parallel()
 		rec := &store.RecoveryPolicy{
-			Ladders: map[string][]store.RecoveryStep{
-				store.RecoveryCategoryAgentError: {
+			Ladders: map[protocol.ErrorKind][]store.RecoveryStep{
+				protocol.ErrKindAgentError: {
 					{Action: store.RecoveryActionRetrySame, MaxAttempts: 2},
 					{Action: store.RecoveryActionEscalateToDecisions},
 				},
@@ -470,8 +470,8 @@ func TestSwitchExcludeSchedulerIntegration(t *testing.T) {
 	t.Run("agent_error_switch_best_on_machine_picks_next_entry", func(t *testing.T) {
 		t.Parallel()
 		rec := &store.RecoveryPolicy{
-			Ladders: map[string][]store.RecoveryStep{
-				store.RecoveryCategoryAgentError: {
+			Ladders: map[protocol.ErrorKind][]store.RecoveryStep{
+				protocol.ErrKindAgentError: {
 					{Action: store.RecoveryActionSwitchModelOrAgent},
 					{Action: store.RecoveryActionEscalateToDecisions},
 				},

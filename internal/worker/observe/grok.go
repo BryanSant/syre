@@ -75,7 +75,7 @@ type grokMeta struct {
 type grokReplay struct {
 	next   int64
 	r      *chat.ACPReplay
-	status string
+	status protocol.ChatStatus
 	title  string
 }
 
@@ -402,11 +402,16 @@ func grokEvents(sessionID string, lines []byte, st *grokReplay) []protocol.Agent
 				ev.Text = redactCut(ev.Text, claudePromptMax)
 			case protocol.EventMessage:
 				ev.Text = redactCut(ev.Text, claudeMessageMax)
+			case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
+				protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+				protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
+				protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
+				protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 			}
 			out = append(out, ev)
 		}
 	}
-	status := func(s string) protocol.AgentChatEvent {
+	status := func(s protocol.ChatStatus) protocol.AgentChatEvent {
 		return protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: s}
 	}
 	for line := range bytes.Lines(lines) {
@@ -437,7 +442,7 @@ func grokEvents(sessionID string, lines []byte, st *grokReplay) []protocol.Agent
 		}
 		switch {
 		case kind == "turn_completed":
-			reason := cmpOr(u.StopReason, "end_turn")
+			reason := chat.StopReasonOf(u.StopReason)
 			add(at, st.r.Flush(reason)...)
 			if st.status != protocol.ChatStatusIdle {
 				add(at, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason})

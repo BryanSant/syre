@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/activity"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 )
 
 // fakeSource is a scripted process table.
@@ -110,12 +112,65 @@ func newTracker(src *fakeSource) (*Tracker, *clock, *fakeKiller, *[]func()) {
 	return tr, c, k, &later
 }
 
-func pids(list []protocol.ShellInfo) []int {
+func pids(list []ownership.Proc) []int {
 	var out []int
 	for _, s := range list {
 		out = append(out, s.PID)
 	}
 	return out
+}
+
+// shellList is the shell nodes of a report, oldest first.
+func shellList(r activity.Procs) []ownership.Proc {
+	var out []ownership.Proc
+	for _, p := range r {
+		if p.Kind == protocol.NodeShell {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func shellCount(r activity.Procs) int { return len(shellList(r)) }
+
+func busyCount(r activity.Procs) int {
+	n := 0
+	for _, p := range shellList(r) {
+		if p.Busy {
+			n++
+		}
+	}
+	return n
+}
+
+// TestTickReportsServersAndNestedAgents: the tracker follows every node of the tree,
+// each under its parent: the MCP server under the agent, a nested agent under the shell
+// that started it, that agent's own shell under it.
+func TestTickReportsServersAndNestedAgents(t *testing.T) {
+	src := newFake()
+	src.add(100, 1, 100, "claude", 0)
+	src.add(110, 100, 100, "cmd.exe", 1, "cmd.exe", "/c", "npx ^@playwright/mcp@latest^")
+	src.add(120, 100, 100, "bash", 2, "bash", "-c", "grok -p hi")
+	src.add(121, 120, 100, "grok", 3, "grok", "-p", "hi")
+	src.add(122, 121, 100, "zsh", 4, "zsh", "-c", "ls")
+	tr, _, _, _ := newTracker(src)
+	got := tr.Tick(map[string]int{"chat:a": 100})["chat:a"]
+	type row struct {
+		pid, parent int
+		kind        protocol.NodeKind
+	}
+	var rows []row
+	for _, p := range got {
+		rows = append(rows, row{p.PID, p.Parent, p.Kind})
+	}
+	want := []row{{110, 0, protocol.NodeServer}, {120, 0, protocol.NodeShell}, {121, 120, protocol.NodeAgent}, {122, 121, protocol.NodeShell}}
+	if !slices.Equal(rows, want) {
+		t.Fatalf("tree %+v, want %+v", rows, want)
+	}
+	// Kill all stops the shells only, never the agent's own servers.
+	if pids, err := tr.Kill("chat:a", nil); err != nil || slices.Contains(pids, 110) {
+		t.Fatalf("kill all: %v %v", pids, err)
+	}
 }
 
 func TestTrackerCountsShellsUnderTheAgent(t *testing.T) {
@@ -133,17 +188,17 @@ func TestTrackerCountsShellsUnderTheAgent(t *testing.T) {
 	if !ok {
 		t.Fatalf("no report: %v", ch)
 	}
-	if got.Count != 2 || got.Busy != 1 {
-		t.Fatalf("count/busy = %d/%d, want 2/1 (%+v)", got.Count, got.Busy, got.List)
+	if shellCount(got) != 2 || busyCount(got) != 1 {
+		t.Fatalf("count/busy = %d/%d, want 2/1 (%+v)", shellCount(got), busyCount(got), shellList(got))
 	}
-	if !slices.Equal(pids(got.List), []int{110, 120}) {
-		t.Fatalf("pids = %v", pids(got.List))
+	if !slices.Equal(pids(shellList(got)), []int{110, 120}) {
+		t.Fatalf("pids = %v", pids(shellList(got)))
 	}
-	if got.List[0].Command != "go test ./..." || got.List[1].Command != "npm run dev" {
-		t.Fatalf("commands = %q, %q", got.List[0].Command, got.List[1].Command)
+	if shellList(got)[0].Command != "go test ./..." || shellList(got)[1].Command != "npm run dev" {
+		t.Fatalf("commands = %q, %q", shellList(got)[0].Command, shellList(got)[1].Command)
 	}
-	if !got.List[0].Busy || got.List[1].Busy {
-		t.Fatalf("busy flags = %v %v", got.List[0].Busy, got.List[1].Busy)
+	if !shellList(got)[0].Busy || shellList(got)[1].Busy {
+		t.Fatalf("busy flags = %v %v", shellList(got)[0].Busy, shellList(got)[1].Busy)
 	}
 
 	// Nothing changed: no report.
@@ -155,7 +210,7 @@ func TestTrackerCountsShellsUnderTheAgent(t *testing.T) {
 	// shell keeps running in the background and keeps counting.
 	src.rm(111, 112, 110)
 	ch = tr.Tick(map[string]int{"chat:a": 100})
-	if got := ch["chat:a"]; got.Count != 1 || got.Busy != 0 || got.List[0].PID != 120 {
+	if got := ch["chat:a"]; shellCount(got) != 1 || busyCount(got) != 0 || shellList(got)[0].PID != 120 {
 		t.Fatalf("after exit: %+v", got)
 	}
 }
@@ -169,7 +224,7 @@ func TestTrackerOrphanedBackgroundJob(t *testing.T) {
 	src.add(140, 1, 140, "other", 30) // someone else's process
 	tr, _, _, _ := newTracker(src)
 	got := tr.Tick(map[string]int{"task:t": 100})["task:t"]
-	if got.Count != 1 || got.List[0].PID != 130 || got.List[0].Command != "sleep 300" || !got.List[0].Busy {
+	if shellCount(got) != 1 || shellList(got)[0].PID != 130 || shellList(got)[0].Command != "sleep 300" || !shellList(got)[0].Busy {
 		t.Fatalf("orphan: %+v", got)
 	}
 }
@@ -180,14 +235,14 @@ func TestTrackerDanglingAfterSessionEnds(t *testing.T) {
 	src.add(110, 100, 100, "bash", 10, "bash", "-c", "vite dev")
 	src.add(111, 110, 100, "node", 11)
 	tr, _, _, _ := newTracker(src)
-	if got := tr.Tick(map[string]int{"chat:a": 100})["chat:a"]; got.Count != 1 || got.List[0].Dangling {
+	if got := tr.Tick(map[string]int{"chat:a": 100})["chat:a"]; shellCount(got) != 1 || shellList(got)[0].Dangling {
 		t.Fatalf("running: %+v", got)
 	}
 	// The agent exits; its shell is reparented and keeps running.
 	src.rm(100)
 	src.reparent(110, 1)
 	got, ok := tr.Tick(map[string]int{})["chat:a"]
-	if !ok || got.Count != 1 || !got.List[0].Dangling || !got.List[0].Busy {
+	if !ok || shellCount(got) != 1 || !shellList(got)[0].Dangling || !shellList(got)[0].Busy {
 		t.Fatalf("dangling: %+v (reported %v)", got, ok)
 	}
 	if ch := tr.Tick(nil); len(ch) != 0 {
@@ -196,7 +251,7 @@ func TestTrackerDanglingAfterSessionEnds(t *testing.T) {
 	// It exits: one last report of zero, then the session is forgotten.
 	src.rm(110, 111)
 	got, ok = tr.Tick(nil)["chat:a"]
-	if !ok || got.Count != 0 || len(got.List) != 0 {
+	if !ok || shellCount(got) != 0 || len(shellList(got)) != 0 {
 		t.Fatalf("gone: %+v (reported %v)", got, ok)
 	}
 	if len(tr.sessions) != 0 {
@@ -216,7 +271,7 @@ func TestTrackerPidReuseIsNotTheSameShell(t *testing.T) {
 	src.rm(100, 110)
 	src.add(110, 1, 110, "bash", 500, "bash") // a new process got the pid
 	got := tr.Tick(nil)["chat:a"]
-	if got.Count != 0 {
+	if shellCount(got) != 0 {
 		t.Fatalf("reused pid counted: %+v", got)
 	}
 }
@@ -227,18 +282,18 @@ func TestTrackerBusyFromCPU(t *testing.T) {
 	src.add(110, 100, 100, "bash", 10, "bash", "-c", "while :; do :; done")
 	src.setCPU(110, time.Second)
 	tr, c, _, _ := newTracker(src)
-	if got := tr.Tick(map[string]int{"chat:a": 100})["chat:a"]; got.Busy != 0 {
+	if got := tr.Tick(map[string]int{"chat:a": 100})["chat:a"]; busyCount(got) != 0 {
 		t.Fatalf("first tick busy without a baseline: %+v", got)
 	}
 	c.add(time.Second)
 	src.setCPU(110, 1900*time.Millisecond) // 90% of the tick
 	got := tr.Tick(map[string]int{"chat:a": 100})["chat:a"]
-	if got.Busy != 1 || !got.List[0].Since.Equal(c.now.UTC()) {
+	if busyCount(got) != 1 || !shellList(got)[0].Since.Equal(c.now.UTC()) {
 		t.Fatalf("spinning shell not busy: %+v", got)
 	}
 	c.add(time.Second)
 	got = tr.Tick(map[string]int{"chat:a": 100})["chat:a"]
-	if got.Busy != 0 {
+	if busyCount(got) != 0 {
 		t.Fatalf("idle shell busy: %+v", got)
 	}
 }
@@ -251,7 +306,7 @@ func TestTrackerStaleParentLink(t *testing.T) {
 	src.add(120, 100, 0, "pwsh.exe", 60, "pwsh.exe", "-Command", "Get-ChildItem")
 	tr, _, _, _ := newTracker(src)
 	got := tr.Tick(map[string]int{"chat:w": 100})["chat:w"]
-	if got.Count != 1 || got.List[0].PID != 120 || got.List[0].Command != "Get-ChildItem" {
+	if shellCount(got) != 1 || shellList(got)[0].PID != 120 || shellList(got)[0].Command != "Get-ChildItem" {
 		t.Fatalf("stale link: %+v", got)
 	}
 }
@@ -279,8 +334,8 @@ func TestTrackerCapsTheList(t *testing.T) {
 	}
 	tr, _, _, _ := newTracker(src)
 	got := tr.Tick(map[string]int{"chat:a": 100})["chat:a"]
-	if got.Count != 30 || len(got.List) != protocol.MaxShellList {
-		t.Fatalf("count %d list %d", got.Count, len(got.List))
+	if shellCount(got) != 30 || len(shellList(got)) != 30 {
+		t.Fatalf("count %d list %d", shellCount(got), len(shellList(got)))
 	}
 }
 
@@ -343,21 +398,8 @@ func TestIgnoresMCPServerShells(t *testing.T) {
 
 	tr, _, _, _ := newTracker(src)
 	got := tr.Tick(map[string]int{"chat:a": 100})["chat:a"]
-	if got.Count != 1 || len(got.List) != 1 || got.List[0].PID != 130 {
-		t.Fatalf("expected only user shell PID 130, got count=%d list=%+v", got.Count, got.List)
-	}
-}
-
-func TestIsShell(t *testing.T) {
-	for _, n := range []string{"sh", "bash", "-zsh", "/bin/zsh", "fish", "dash", "pwsh", "powershell.exe", "cmd.exe", "CMD.EXE", "bash.exe"} {
-		if !IsShell(n) {
-			t.Errorf("%q is a shell", n)
-		}
-	}
-	for _, n := range []string{"node", "claude", "sleep", "bashful", "python"} {
-		if IsShell(n) {
-			t.Errorf("%q is not a shell", n)
-		}
+	if shellCount(got) != 1 || len(shellList(got)) != 1 || shellList(got)[0].PID != 130 {
+		t.Fatalf("expected only user shell PID 130, got count=%d list=%+v", shellCount(got), shellList(got))
 	}
 }
 
@@ -401,14 +443,14 @@ func TestTrackerRereadsArgvCaughtBeforeExec(t *testing.T) {
 	src.add(100, 1, 100, "claude", 0)
 	src.add(150, 100, 100, "sh", 3600, "sh") // started just now (the clock is t0+1h)
 	tr, c, _, _ := newTracker(src)
-	if got := tr.Tick(map[string]int{"task:t": 100})["task:t"]; got.Count != 1 || got.List[0].Command != "sh" {
+	if got := tr.Tick(map[string]int{"task:t": 100})["task:t"]; shellCount(got) != 1 || shellList(got)[0].Command != "sh" {
 		t.Fatalf("first tick: %+v", got)
 	}
 	src.mu.Lock()
 	src.argv[150] = []string{"sh", "-c", "sleep 300; true"}
 	src.mu.Unlock()
 	c.add(time.Second)
-	if got := tr.Tick(map[string]int{"task:t": 100})["task:t"]; got.List[0].Command != "sleep 300; true" {
+	if got := tr.Tick(map[string]int{"task:t": 100})["task:t"]; shellList(got)[0].Command != "sleep 300; true" {
 		t.Fatalf("after exec: %+v", got)
 	}
 	// Settled now: a later change to argv (a process rewriting its title) is ignored.
@@ -434,7 +476,7 @@ func TestTrackerLooksThroughGrokSupervisor(t *testing.T) {
 	src.add(211, 210, 200, "sleep", 11)
 	tr, _, _, _ := newTracker(src)
 	got := tr.Tick(map[string]int{"obs:g": 200})["obs:g"]
-	if got.Count != 1 || !slices.Equal(pids(got.List), []int{210}) {
-		t.Fatalf("shells = %+v, want only the agent host's zsh", got.List)
+	if shellCount(got) != 1 || !slices.Equal(pids(shellList(got)), []int{210}) {
+		t.Fatalf("shells = %+v, want only the agent host's zsh", shellList(got))
 	}
 }

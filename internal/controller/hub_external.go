@@ -18,33 +18,21 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		return
 	}
 
-	// Resolve parent session if syred detected this session inside another session's
-	// process tree. Transcript-less children fold into the parent's Subagents (orbiting
-	// dots) instead of creating standalone untitled TXXXXX tasks; transcript-backed
-	// children stay real sessions linked via ParentTaskID.
-	parentTaskID := ""
-	if p.ParentExternalID != "" {
-		if parent, err := h.store.GetExternalTask(ctx, workerID, p.ParentExternalID); err == nil {
-			if !p.HasTranscript {
-				h.updateFoldedSubagent(parent, workerID, p)
-				return
-			}
-			parentTaskID = parent.ID
-		}
-	}
-
+	// Every external session is a row: syred reports only root agent processes (an agent
+	// started under another is a node of that row's tree, docs/design/activity.md).
 	status := protocol.TaskStatusIdle
-	switch strings.ToLower(strings.TrimSpace(p.Status)) {
-	case "working", "running":
+	switch p.Status {
+	case protocol.ChatStatusWorking:
 		status = protocol.TaskStatusRunning
-	case "idle":
-		status = protocol.TaskStatusIdle
-	case "awaiting_decision", "waiting_input":
+	case protocol.ChatStatusAwaitingDecision:
 		status = protocol.TaskStatusWaitingInput
-	case "done", "completed":
+	case protocol.ChatStatusDone:
 		status = protocol.TaskStatusCompleted
-	case "fail", "failed":
+	case protocol.ChatStatusFailed:
 		status = protocol.TaskStatusFailed
+	case protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusStarting, protocol.ChatStatusCancelled,
+		protocol.ChatStatusSuspended, protocol.ChatStatusReleased, protocol.ChatStatusDormant, "":
+		// Ready and idle are idle; the others are not reported for an observed session.
 	}
 
 	if !protocol.IsTerminalTaskStatus(status) {
@@ -79,7 +67,6 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		EffectiveDir:   p.Cwd,
 		Branch:         p.Branch,
 		Client:         p.Client,
-		ParentTaskID:   parentTaskID,
 		Mode:           protocol.TaskModeInteractive,
 		Origin:         protocol.TaskOriginExternal,
 		PermissionMode: store.PermissionFullAccess,
@@ -164,103 +151,4 @@ func externalReopens(prev store.Task, p protocol.ExternalSessionPayload) bool {
 		return true
 	}
 	return prev.Cause == nil || !strings.HasPrefix(prev.Cause.Source, "observed:")
-}
-
-// foldedSubagentState maps an external child session's status to an agent job's state,
-// or "" when the child is no longer active (idle/done/failed: the job goes).
-func foldedSubagentState(p protocol.ExternalSessionPayload) string {
-	switch strings.ToLower(strings.TrimSpace(p.Status)) {
-	case "working", "running":
-		if p.Tool != "" {
-			return protocol.ActivityWorking
-		}
-		if strings.EqualFold(p.Event, "PostToolUse") || strings.EqualFold(p.Event, "UserPromptSubmit") {
-			return protocol.ActivityThinking
-		}
-		return protocol.ActivityWorking
-	case "awaiting_decision", "waiting_input":
-		return protocol.ActivityAsking
-	default:
-		return ""
-	}
-}
-
-// foldedJobPrefix starts the ID of a folded child session's sub-agent and job.
-const foldedJobPrefix = "ext:"
-
-// updateFoldedSubagent folds a transcript-less child session into its parent task's
-// activity as an agent job in SessionActivity.Jobs (shown on the parent's spinner,
-// Work Queue child rows, Fleet, and the chat jobs dock). Removed once the child finishes
-// or goes idle.
-func (h *Hub) updateFoldedSubagent(parent store.Task, workerID string, p protocol.ExternalSessionPayload) {
-	subID := foldedJobPrefix + p.ExternalID
-	state := foldedSubagentState(p)
-	now := time.Now().UTC()
-
-	a, ok := h.sessionActivity("task:" + parent.ID)
-	if !ok {
-		if state == "" {
-			return
-		}
-		a = protocol.SessionActivity{
-			TaskID:   parent.ID,
-			WorkerID: workerID,
-			State:    protocol.ActivityWorking,
-			Coarse:   true,
-			Source:   protocol.ActivitySourcePassive,
-		}
-		if parent.Status != protocol.TaskStatusRunning {
-			a.State = protocol.ActivityDone
-		}
-	}
-
-	jobs := make([]protocol.BackgroundJob, 0, len(a.Jobs)+1)
-	var prevJob *protocol.BackgroundJob
-	for _, j := range a.Jobs {
-		if j.ID == subID {
-			prevJob = &j
-			continue
-		}
-		jobs = append(jobs, j)
-	}
-	if state != "" {
-		startedAt := now
-		if prevJob != nil && !prevJob.StartedAt.IsZero() {
-			startedAt = prevJob.StartedAt
-		}
-		title := oneLine(firstNonEmpty(p.Title, p.Agent), 80)
-		label := oneLine(firstNonEmpty(p.Waiting, p.Summary, p.Tool), 160)
-		job := protocol.BackgroundJob{
-			ID:        subID,
-			Kind:      protocol.JobAgent,
-			Title:     title,
-			State:     state,
-			Label:     label,
-			StartedAt: startedAt,
-			Since:     now,
-			Source:    protocol.JobSourceProcess,
-		}
-		if prevJob != nil && prevJob.State == state {
-			job.Since = prevJob.Since
-		}
-		jobs = append(jobs, job)
-		if len(jobs) > protocol.MaxJobs {
-			jobs = jobs[len(jobs)-protocol.MaxJobs:]
-		}
-	}
-	a.WorkerID = workerID
-	a.Jobs = jobs
-	a.At = now
-	h.storeActivity(a, false)
-}
-
-// withFoldedJobs returns jobs (a worker's report for a session) with the folded child
-// sessions' jobs the hub keeps on the session's activity, which no worker report carries.
-func withFoldedJobs(jobs, prev []protocol.BackgroundJob) []protocol.BackgroundJob {
-	for _, j := range prev {
-		if strings.HasPrefix(j.ID, foldedJobPrefix) && len(jobs) < protocol.MaxJobs {
-			jobs = append(jobs, j)
-		}
-	}
-	return jobs
 }

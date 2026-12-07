@@ -103,14 +103,18 @@ func TestGrokHostDiscoverAndRead(t *testing.T) {
 	}
 	var kinds []string
 	for _, ev := range evs {
-		k := ev.Kind
+		k := string(ev.Kind)
 		switch ev.Kind {
 		case protocol.EventTitle, protocol.EventUserMessage, protocol.EventMessage:
 			k += ":" + ev.Text
 		case protocol.EventToolCall:
-			k += ":" + ev.ToolCall.Name + ":" + ev.ToolCall.Status
+			k += ":" + ev.ToolCall.Name + ":" + string(ev.ToolCall.Status)
 		case protocol.EventStatus:
-			k += ":" + ev.Status
+			k += ":" + string(ev.Status)
+		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
+			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
+			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
+			protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 		kinds = append(kinds, k)
 	}

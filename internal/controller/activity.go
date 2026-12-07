@@ -72,18 +72,8 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 	} else if a.Settlement != "" {
 		a.Settlement = protocol.ExtractLastParagraph(a.Settlement, protocol.MaxSettlementRunes)
 	}
-	if len(a.ShellList) > 0 {
-		dir := h.activityDir(a)
-		list := make([]protocol.ShellInfo, len(a.ShellList))
-		for i, s := range a.ShellList {
-			s.Command = oneLine(s.Command, 300)
-			s.Summary = nowline.Summarize("Bash", "Run: "+s.Command, nowline.Context{Dir: dir})
-			list[i] = s
-		}
-		a.ShellList = list
-	}
-	if len(a.Jobs) > 0 {
-		a.Jobs = summarizeJobs(a.Jobs, h.activityDir(a))
+	if len(a.Nodes) > 0 {
+		a.Nodes = summarizeNodes(a.Nodes, h.activityDir(a))
 	}
 	key := a.Key()
 	h.activity.mu.Lock()
@@ -100,21 +90,14 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 			return // an older report (a re-send after reconnect)
 		}
 		if keepDetail {
-			// The report knows the session's state, not its processes: shells and jobs
-			// already reported keep showing. When the hub itself marks a session terminal
-			// (completed/failed), dangling shells stay while non-shell jobs clear; observed
-			// sessions (passive/hook) keep all jobs because syred owns their lifecycle.
-			a.Shells, a.ShellsBusy, a.ShellList = prev.Shells, prev.ShellsBusy, prev.ShellList
+			// The report knows the session's state, not its processes: the tree already
+			// reported keeps showing. When the hub itself marks a session terminal
+			// (completed/failed), its shells stay (they may outlive it) and the rest
+			// clears; observed sessions (passive/hook) keep all of it because syred owns
+			// their lifecycle.
+			a.Nodes = prev.Nodes
 			if a.Source == protocol.ActivitySourceHub && protocol.ActivityTerminal(a.State) {
-				var shellsOnly []protocol.BackgroundJob
-				for _, j := range prev.Jobs {
-					if j.Kind == protocol.JobShell {
-						shellsOnly = append(shellsOnly, j)
-					}
-				}
-				a.Jobs = shellsOnly
-			} else {
-				a.Jobs = prev.Jobs
+				a.Nodes = shellNodes(prev.Nodes)
 			}
 		}
 		if a.State == protocol.ActivityDone && prev.State == protocol.ActivityDone && a.Settlement == "" && prev.Settlement != "" {
@@ -143,7 +126,7 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 // sameActivityClock reports whether two activity sources are stamped on the same host's
 // clock (both hub-originated, or both worker-originated) so clock skew between hub and
 // worker never drops a fresh report.
-func sameActivityClock(a, b string) bool {
+func sameActivityClock(a, b protocol.ActivitySource) bool {
 	return (a == protocol.ActivitySourceHub) == (b == protocol.ActivitySourceHub)
 }
 
@@ -263,8 +246,8 @@ func externalActivity(taskID, workerID string, p protocol.ExternalSessionPayload
 	if p.Source == "hook" {
 		a.Source = protocol.ActivitySourceHook
 	}
-	switch strings.ToLower(strings.TrimSpace(p.Status)) {
-	case "working", "running":
+	switch p.Status {
+	case protocol.ChatStatusWorking:
 		switch {
 		case p.Tool != "":
 			a.State, a.Tool, a.Label = protocol.ActivityWorking, p.Tool, p.Summary
@@ -273,16 +256,22 @@ func externalActivity(taskID, workerID string, p protocol.ExternalSessionPayload
 		default:
 			a.State, a.Label = protocol.ActivityWorking, p.Summary // process seen busy: we can't tell more
 		}
-	case "awaiting_decision", "waiting_input":
+	case protocol.ChatStatusAwaitingDecision:
 		a.State, a.Label = protocol.ActivityAsking, p.Summary
 		if p.Waiting != "" {
 			a.Label = p.Waiting
 		}
-	case "idle", "done", "completed":
+	case protocol.ChatStatusReady:
+		a.State, a.Label = protocol.ActivityDone, protocol.ActivityReadyLabel
+	case protocol.ChatStatusIdle, protocol.ChatStatusDone:
 		a.State = protocol.ActivityDone
 		a.Settlement = protocol.ExtractLastParagraph(firstNonEmpty(p.Settlement, p.Summary), protocol.MaxSettlementRunes)
-	case "fail", "failed":
+	case protocol.ChatStatusFailed:
 		a.State, a.Label = protocol.ActivityError, p.Summary
+	case protocol.ChatStatusStarting, protocol.ChatStatusCancelled, protocol.ChatStatusSuspended,
+		protocol.ChatStatusReleased, protocol.ChatStatusDormant, "":
+		// Not reported for an observed session.
+		return a, false
 	default:
 		return a, false
 	}
@@ -305,7 +294,7 @@ func (h *Hub) hubChatActivity(cs store.ChatSession, ev protocol.AgentChatEvent) 
 			return // parked waiting on an open question; keep ActivityAsking
 		}
 		a.State = protocol.ActivityDone
-		if ev.StopReason == "cancelled" {
+		if ev.StopReason == protocol.StopCancelled {
 			a.Label = "Cancelled"
 		}
 		if ev.Text != "" {
@@ -317,7 +306,11 @@ func (h *Hub) hubChatActivity(cs store.ChatSession, ev protocol.AgentChatEvent) 
 		} else {
 			return
 		}
-	default:
+	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
+		protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
+		protocol.EventUserMessage, protocol.EventTitle, protocol.EventSyreNote, protocol.EventNotice,
+		protocol.EventSteerHeard:
 		return
 	}
 	h.setActivity(a)

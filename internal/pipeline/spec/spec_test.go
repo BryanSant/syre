@@ -32,6 +32,13 @@ artifacts = ["dist/api-linux-amd64"]
 [[image]]
 name = "api"
 containerfile = "Containerfile"
+
+[[image]]
+name = "worker"
+containerfile = "deploy/worker/Containerfile"
+context = "deploy/worker/"
+target = "runtime"
+args = { VERSION = "1.2", GOFLAGS = "-trimpath" }
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -47,8 +54,18 @@ containerfile = "Containerfile"
 		!slices.Equal(build.Artifacts, []string{"dist/api-linux-amd64"}) || build.Run != "make dist" {
 		t.Fatalf("build = %+v", build)
 	}
-	if len(p.Images) != 1 || p.Images[0].Name != "api" || p.Images[0].Containerfile != "Containerfile" {
+	if len(p.Images) != 2 || p.Images[0].Name != "api" || p.Images[0].Containerfile != "Containerfile" || p.Images[0].BuildContext() != "." {
 		t.Fatalf("images = %+v", p.Images)
+	}
+	if w := p.Images[1]; w.BuildContext() != "deploy/worker" || w.Target != "runtime" || w.Args["VERSION"] != "1.2" {
+		t.Fatalf("worker image = %+v", w)
+	}
+	// A pipeline that builds images needs a machine with a container runtime.
+	if r := p.Requires(); !r.Container || r.OS != "linux" {
+		t.Fatalf("requires = %+v", r)
+	}
+	if ImageStepName("api") != "image:api" {
+		t.Fatal(ImageStepName("api"))
 	}
 }
 
@@ -173,6 +190,10 @@ func TestParseRefuses(t *testing.T) {
 		{"agent requirement", "[[step]]\nname = \"a\"\nrun = \"x\"\nrequires = { agent = \"claude\" }\n", "not an agent"},
 		{"image without containerfile", "[[image]]\nname = \"api\"\n", `image "api" has no containerfile`},
 		{"image escapes", "[[image]]\nname = \"api\"\ncontainerfile = \"../Containerfile\"\n", "leaves the repo"},
+		{"image upper case", "[[image]]\nname = \"Api\"\ncontainerfile = \"C\"\n", "an OCI repository name"},
+		{"image context escapes", "[[image]]\nname = \"api\"\ncontainerfile = \"C\"\ncontext = \"../x\"\n", `context "../x" leaves the repo`},
+		{"image bad arg", "[[image]]\nname = \"api\"\ncontainerfile = \"C\"\nargs = { \"A-B\" = \"x\" }\n", `build argument "A-B" is not a variable name`},
+		{"image bad target", "[[image]]\nname = \"api\"\ncontainerfile = \"C\"\ntarget = \"a b\"\n", `target "a b" is not a stage name`},
 		{"syntax", "[[step]\nname = \"a\"\n", "line 1"},
 		{"os disagrees", "[[step]]\nname = \"a\"\nrun = \"x\"\nrequires = { os = \"linux\" }\n[[step]]\nname = \"b\"\nrun = \"y\"\nrequires = { os = \"windows\" }\n", `steps "a" and "b" require different os (linux, windows)`},
 		{"machine disagrees", "[[step]]\nname = \"a\"\nrun = \"x\"\nrequires = { machine = \"m1\" }\n[[step]]\nname = \"b\"\nrun = \"y\"\nrequires = { machine = \"m2\" }\n", "one machine runs a whole pipeline run"},

@@ -140,7 +140,7 @@ func (s *codexJobState) commandEnded(it codexRecItem) *protocol.AgentJob {
 
 // codexJobStatus is how a command ended: done, failed (a non-zero exit), killed (no
 // exit code).
-func codexJobStatus(status string, exit *int) string {
+func codexJobStatus(status string, exit *int) protocol.JobState {
 	switch {
 	case exit != nil && *exit == 0:
 		return protocol.JobDone

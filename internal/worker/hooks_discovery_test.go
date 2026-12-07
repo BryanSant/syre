@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/BryanSant/syre/internal/protocol"
-	"github.com/BryanSant/syre/internal/worker/observe"
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
@@ -157,97 +156,5 @@ func TestHookSessionReapedWhenPIDExits(t *testing.T) {
 	})
 	if len(emitted) != 2 || emitted[1].ExternalID != "child-claude-1" || emitted[1].Status != "done" {
 		t.Fatalf("expected hook session to be reaped to done, got %+v", emitted)
-	}
-}
-
-func TestCrossAgentParentAndTranscriptDetection(t *testing.T) {
-	home := t.TempDir()
-	var emitted []protocol.ExternalSessionPayload
-	disc := NewSessionDiscovery(home, nil, func(p protocol.ExternalSessionPayload) {
-		emitted = append(emitted, p)
-	})
-	disc.observed = newObservedSessions(observedConfig{Fresh: true}, disc.emitIfChanged)
-
-	// 1. Parent claude session (transcript-backed, PID 100).
-	disc.observed.handle(observe.Update{
-		Kind: observe.UpdateEvents,
-		Session: observe.Session{
-			Agent:     "claude",
-			ID:        "parent-claude",
-			Path:      "/home/u/.claude/projects/p/parent-claude.jsonl",
-			Cwd:       "/srv/app",
-			PID:       100,
-			Ancestors: []int{20, 10, 1},
-			Status:    protocol.ChatStatusWorking,
-		},
-	})
-	if len(emitted) != 1 || !emitted[0].HasTranscript || emitted[0].ParentExternalID != "" {
-		t.Fatalf("unexpected parent emission: %+v", emitted)
-	}
-
-	// 2. Child claude -p spawned via jt.sh (hook-only, no transcript, PID 200 -> 150 -> 100).
-	if err := RecordHookEvent(home, HookEvent{
-		SessionID: "child-claude-p",
-		Agent:     "claude",
-		Event:     "PreToolUse",
-		Tool:      "Bash",
-		Cwd:       "/srv/app",
-		PID:       200,
-		Ancestors: []int{150, 100, 20, 10, 1},
-	}); err != nil {
-		t.Fatalf("RecordHookEvent failed: %v", err)
-	}
-	disc.PollHookEvents(context.Background())
-	if len(emitted) != 2 {
-		t.Fatalf("expected 2 emissions, got %+v", emitted)
-	}
-	if emitted[1].ExternalID != "child-claude-p" || emitted[1].ParentExternalID != "parent-claude" || emitted[1].HasTranscript {
-		t.Fatalf("expected transcript-less child linked to parent-claude, got %+v", emitted[1])
-	}
-
-	// 3. Cross-agent transcript-backed child: claude(100) -> bash(160) -> grok(300).
-	disc.observed.handle(observe.Update{
-		Kind: observe.UpdateEvents,
-		Session: observe.Session{
-			Agent:     "grok",
-			ID:        "child-grok",
-			Path:      "/home/u/.grok/sessions/child-grok.jsonl",
-			Cwd:       "/srv/app",
-			PID:       300,
-			Ancestors: []int{160, 100, 20, 10, 1},
-			Alive:     true,
-		},
-	})
-	if len(emitted) != 3 {
-		t.Fatalf("expected 3 emissions, got %+v", emitted)
-	}
-	if emitted[2].Agent != "grok" || emitted[2].ParentExternalID != "parent-claude" || !emitted[2].HasTranscript {
-		t.Fatalf("expected cross-agent grok child linked to parent-claude with HasTranscript=true, got %+v", emitted[2])
-	}
-
-	// 4. Grandchild: grok(300) -> codex(400) picks nearest ancestor (child-grok, not parent-claude).
-	disc.observed.handle(observe.Update{
-		Kind: observe.UpdateEvents,
-		Session: observe.Session{
-			Agent:     "codex",
-			ID:        "grandchild-codex",
-			Path:      "/home/u/.codex/sessions/grandchild-codex.jsonl",
-			Cwd:       "/srv/app",
-			PID:       400,
-			Ancestors: []int{300, 160, 100, 20, 10, 1},
-			Alive:     true,
-		},
-	})
-	if len(emitted) != 4 || emitted[3].ParentExternalID != "child-grok" || !emitted[3].HasTranscript {
-		t.Fatalf("expected grandchild-codex linked to nearest ancestor child-grok, got %+v", emitted[3])
-	}
-
-	// 5. Reaping child-claude-p preserves ParentExternalID on its final done emission.
-	disc.scanProcessList(context.Background(), []psEntry{
-		{pid: 100, ppid: 20, comm: "claude", checked: true},
-		{pid: 300, ppid: 160, comm: "grok", checked: true},
-	})
-	if len(emitted) != 5 || emitted[4].ExternalID != "child-claude-p" || emitted[4].Status != "done" || emitted[4].ParentExternalID != "parent-claude" {
-		t.Fatalf("expected reaped child to keep ParentExternalID, got %+v", emitted[4])
 	}
 }

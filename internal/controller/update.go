@@ -870,8 +870,8 @@ func (u *updateMgr) busyByWorker(ctx context.Context) map[string]busyCount {
 			continue
 		}
 		running := 0
-		for _, j := range a.Jobs {
-			if j.State == protocol.JobRunning {
+		for _, j := range a.Nodes {
+			if j.Kind != protocol.NodeServer && !j.Finished() && j.State != protocol.NodeIdle {
 				running++
 			}
 		}
@@ -1309,16 +1309,19 @@ func interruptNote(a protocol.SessionActivity, version string, at time.Time, mac
 		fmt.Fprintf(&b, " Your previous turn was interrupted during: %s.", strings.TrimSuffix(a.Label, "."))
 	case a.Tool != "":
 		fmt.Fprintf(&b, " Your previous turn was interrupted while running %s.", a.Tool)
-	case a.State == "working" || a.State == "thinking" || a.State == "speaking":
+	case a.State == protocol.ActivityWorking || a.State == protocol.ActivityThinking || a.State == protocol.ActivitySpeaking:
 		b.WriteString(" Your previous turn was interrupted.")
 	}
 	var shells, subs []string
-	for _, j := range a.Jobs {
+	for _, j := range a.Nodes {
 		if j.Finished() {
 			continue
 		}
 		label := strings.TrimSpace(cmpStr(j.Title, cmpStr(j.Command, j.ID)))
-		if j.Kind == protocol.JobAgent {
+		if j.Kind == protocol.NodeServer {
+			continue
+		}
+		if j.IsAgent() {
 			subs = append(subs, label)
 		} else {
 			shells = append(shells, label)
@@ -1387,8 +1390,7 @@ func (u *updateMgr) resumeInterrupted(ctx context.Context, workerID string) {
 		if cs.WorkerID != workerID {
 			continue
 		}
-		switch cs.Status {
-		case protocol.ChatStatusReleased, protocol.ChatStatusSuspended:
+		if cs.Status == protocol.ChatStatusReleased || cs.Status == protocol.ChatStatusSuspended {
 			continue // the note goes with the next message
 		}
 		note := u.takeNote(ctx, chatID)
@@ -1436,7 +1438,7 @@ func (u *updateMgr) hold(ctx context.Context, cs store.ChatSession, req chatSend
 	u.queued[cs.WorkerID] = append(u.queued[cs.WorkerID], queuedSend{chatID: cs.ID, req: req, cause: causeFrom(ctx)})
 	u.mu.Unlock()
 	machine := u.h.workerLabel(ctx, cs.WorkerID)
-	u.h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: eventSyreNote,
+	u.h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote,
 		Text: fmt.Sprintf("Syre is updating %s. Your message is sent as soon as it is back on the new version.", machine)}, emitOpts{})
 	u.broadcast()
 	return true

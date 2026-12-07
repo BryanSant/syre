@@ -25,7 +25,7 @@ var terminalTaskStatuses = sqlList([]string{protocol.TaskStatusCompleted, protoc
 
 // busyChatStatuses are chat statuses retention never touches: mid-turn, blocked on the
 // user, or suspended (held).
-var busyChatStatuses = sqlList([]string{protocol.ChatStatusStarting, protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision, protocol.ChatStatusSuspended})
+var busyChatStatuses = sqlList([]protocol.ChatStatus{protocol.ChatStatusStarting, protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision, protocol.ChatStatusSuspended})
 
 var (
 	taskKeepKinds = sqlList(store.TaskEventKeepKinds)
@@ -33,10 +33,10 @@ var (
 )
 
 // sqlList renders constant identifiers as a SQL string list ('a', 'b').
-func sqlList(vals []string) string {
+func sqlList[S ~string](vals []S) string {
 	q := make([]string, len(vals))
 	for i, v := range vals {
-		q[i] = "'" + strings.ReplaceAll(v, "'", "''") + "'"
+		q[i] = "'" + strings.ReplaceAll(string(v), "'", "''") + "'"
 	}
 	return "(" + strings.Join(q, ", ") + ")"
 }

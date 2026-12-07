@@ -193,3 +193,63 @@ func TestLinkTrackerLogsQuietly(t *testing.T) {
 		t.Fatalf("status after reconnect %+v", st)
 	}
 }
+
+// TestDaemonSendsConnectedVitalsAtHeartbeatInterval: even with zero managed tasks and
+// LinkQuiet far in the future (as when non-heartbeat traffic keeps linkwatch's quiet timer
+// reset), a connected daemon still sends vitals heartbeats at HeartbeatInterval instead of
+// falling back to maxIdle.
+func TestDaemonSendsConnectedVitalsAtHeartbeatInterval(t *testing.T) {
+	hub := newFakeHub(t)
+	hub.pingEvery.Store(int64(40 * time.Millisecond))
+	startTestDaemonWith(t, hub, nil, func(d *Daemon) {
+		d.HeartbeatInterval = 60 * time.Millisecond
+		d.LinkQuiet = time.Hour
+		d.LinkDead = 2 * time.Hour
+	})
+	c := hub.accept(t)
+	c.waitFor(t, 5*time.Second, "worker.hello", isType(protocol.MsgWorkerHello))
+	deadline := time.Now().Add(600 * time.Millisecond)
+	beats := 0
+	for time.Now().Before(deadline) {
+		select {
+		case env := <-c.msgs:
+			if env.Type == protocol.MsgWorkerHeartbeat {
+				beats++
+				p, err := protocol.DecodePayload[protocol.WorkerHeartbeatPayload](env)
+				if err != nil || p.Metrics == nil {
+					t.Fatalf("heartbeat without metrics: %v", err)
+				}
+			}
+		case <-c.done:
+			t.Fatal("a live link was dropped")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if beats < 5 {
+		t.Fatalf("only %d connected heartbeats in 600 ms (want >= 5 at 60 ms interval)", beats)
+	}
+}
+
+// TestObservedSessionsKeepTheLoadSamplerBusy: an agent started outside Syre keeps the
+// process sampler at its busy cadence (its load is attributed), but is not Syre's active
+// work: it doesn't make every heartbeat read the GPU.
+func TestObservedSessionsKeepTheLoadSamplerBusy(t *testing.T) {
+	disc := NewSessionDiscovery(t.TempDir(), nil, nil)
+	d := &Daemon{discovery: disc}
+	if d.hasObservedSessions() || d.loadBusy() || d.sessionsActive(nil) {
+		t.Fatal("expected idle with no managed or observed sessions")
+	}
+	disc.mu.Lock()
+	disc.activeExternal["pid-4242"] = protocol.ExternalSessionPayload{
+		ExternalID: "pid-4242",
+		Source:     "passive",
+		Status:     "working",
+	}
+	disc.mu.Unlock()
+	if !d.hasObservedSessions() || !d.loadBusy() {
+		t.Fatal("expected the sampler busy once an observed session is present")
+	}
+	if d.sessionsActive(nil) {
+		t.Fatal("an observed session is not Syre's active work")
+	}
+}

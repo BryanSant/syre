@@ -102,7 +102,7 @@ func (s *codexSession) execItem(t *codexTurn, it codexItem, completed bool) bool
 	}
 	e := s.execs[it.ID]
 	if !completed {
-		if e == nil && len(s.execs) < protocol.MaxJobs*4 {
+		if e == nil && len(s.execs) < protocol.MaxNodes*4 {
 			cmd := it.Command
 			if len(it.CommandActions) == 1 && it.CommandActions[0].Command != "" {
 				cmd = it.CommandActions[0].Command
@@ -171,7 +171,7 @@ func (s *codexSession) endTurnExecs(t *codexTurn) {
 		if e.turn != t.id {
 			continue
 		}
-		tc := &protocol.AgentToolCall{ID: id, Name: "exec", Kind: "execute", Title: "Run: " + ccTruncate(strings.TrimSpace(e.command), 200)}
+		tc := &protocol.AgentToolCall{ID: id, Name: "exec", Kind: protocol.ToolExecute, Title: "Run: " + ccTruncate(strings.TrimSpace(e.command), 200)}
 		if prev := t.items[id]; prev != nil {
 			cp := *prev
 			tc = &cp

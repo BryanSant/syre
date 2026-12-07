@@ -20,8 +20,10 @@ import (
 // name blobs by digest in their own tables and say which they still need through
 // Referrer.
 
-// Referrer names blobs something still needs. The pipeline domain names its artifacts'
-// blobs; F3's releases name the digests a live release pins.
+// Referrer names blobs something still needs: the marks of the collector's mark and
+// sweep (Collect). The pipeline domain names its artifacts' blobs; through Pins, the
+// deploy domain the digests a live release pins, the git host its mirrors' pending
+// bundles, and the registry every layer, config and manifest it still records.
 type Referrer interface {
 	ReferencedDigests(ctx context.Context) ([]Digest, error)
 }
@@ -69,8 +71,9 @@ type UploadScope interface {
 	AcceptsUpload(ctx context.Context, machine, scope string) bool
 }
 
-// Grace is how long the sweep leaves a blob nothing names: an upload whose run result
-// has not been recorded yet (the link dropped between the two).
+// Grace is how long the collector leaves a blob nothing names: an upload whose run
+// result has not been recorded yet (the link dropped between the two), a registry push
+// whose manifest has not arrived.
 const Grace = 24 * time.Hour
 
 // Deps is what a Service is built from.
@@ -84,11 +87,13 @@ type Deps struct {
 	Fleet     fleet.Dispatcher
 	Scope     UploadScope
 	Downloads DownloadScope
-	// Referrers name the blobs the sweep keeps.
+	// Referrers name the blobs the collector keeps.
 	Referrers []Referrer
 	// Lifetime bounds background work (a blob still being written when an upload ends).
 	Lifetime context.Context
 	Logger   *slog.Logger
+	// Now is the clock of Keep (nil: time.Now).
+	Now func() time.Time
 }
 
 // Service is the blob domain's contract.
@@ -101,13 +106,19 @@ type Service struct {
 	referrers []Referrer
 	lifetime  context.Context
 	logger    *slog.Logger
+	now       func() time.Time
 
 	mu      sync.Mutex
 	uploads map[string]*upload // upload id
 	gets    map[string]*download
-	// recent are digests confirmed to machines (stored or already there) recently: the
-	// sweep leaves them while their run's result may still be on its way.
+	// recent are digests a domain was just told are stored, or is about to name (Keep):
+	// the collector leaves them for Grace. The check and the delete happen under mu, so
+	// a Keep either comes first (the blob stays) or finds the blob gone (and its caller
+	// stores it again).
 	recent map[Digest]time.Time
+	pruned time.Time // when recent last lost its old entries
+	// last is the collector's last run.
+	last *Collection
 }
 
 // New builds the Service and attaches it to d.Fleet: it handles blob.put,
@@ -116,8 +127,11 @@ type Service struct {
 // ends.
 func New(d Deps) *Service {
 	s := &Service{store: d.Store, max: d.MaxSize, fleet: d.Fleet, scope: d.Scope, downloads: d.Downloads, referrers: d.Referrers,
-		lifetime: cmp.Or[context.Context](d.Lifetime, context.Background()), logger: cmp.Or(d.Logger, slog.Default()),
+		lifetime: cmp.Or[context.Context](d.Lifetime, context.Background()), logger: cmp.Or(d.Logger, slog.Default()), now: d.Now,
 		uploads: map[string]*upload{}, gets: map[string]*download{}, recent: map[Digest]time.Time{}}
+	if s.now == nil {
+		s.now = time.Now
+	}
 	if d.Fleet != nil {
 		d.Fleet.Handle(protocol.MsgBlobPut, s.onPut)
 		d.Fleet.Handle(protocol.MsgBlobPutClose, s.onPutClose)
@@ -137,26 +151,22 @@ func (s *Service) Store() Store { return s.store }
 // MaxSize is the largest blob accepted (0: no limit).
 func (s *Service) MaxSize() int64 { return s.max }
 
-// Confirmed records that a machine or client was told d is stored: the sweep leaves it
-// for Grace.
-func (s *Service) Confirmed(d Digest) {
-	s.mu.Lock()
-	now := time.Now()
-	s.recent[d] = now
-	for k, at := range s.recent {
-		if now.Sub(at) > Grace {
-			delete(s.recent, k)
-		}
-	}
-	s.mu.Unlock()
-}
-
-// recentlyConfirmed reports whether d was confirmed within Grace.
-func (s *Service) recentlyConfirmed(d Digest) bool {
+// Keep records that a machine or client was just told d is stored, or that a domain is
+// about to name it (a registry manifest naming a layer): the collector leaves it for
+// Grace. Call it before checking the blob is there.
+func (s *Service) Keep(d Digest) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	at, ok := s.recent[d]
-	return ok && time.Since(at) <= Grace
+	now := s.now()
+	s.recent[d] = now
+	if now.Sub(s.pruned) > time.Minute {
+		s.pruned = now
+		for k, at := range s.recent {
+			if now.Sub(at) > Grace {
+				delete(s.recent, k)
+			}
+		}
+	}
 }
 
 // Stats is the blob store's size, shown in Settings → Storage.
@@ -181,54 +191,114 @@ func (s *Service) Stats(ctx context.Context) Stats {
 	if d, ok := s.store.(*Disk); ok {
 		out.Dir = d.Dir()
 	}
-	_ = s.store.Walk(ctx, func(i Info) error {
+	if err := s.store.Walk(ctx, func(i Info) error {
 		out.Blobs++
 		out.Bytes += i.Size
 		return nil
-	})
+	}); err != nil {
+		// The counts so far are shown; the log says they are short.
+		s.logger.Warn("blob store: counting blobs stopped early", "err", err)
+	}
 	return out
 }
 
-// ErrReferrersUnavailable: a Referrer failed, so the sweep deleted nothing.
+// ErrReferrersUnavailable: a Referrer failed, so the collector deleted nothing.
 var ErrReferrersUnavailable = errors.New("the blobs other domains need are unknown")
 
-// Sweep deletes the blobs no Referrer names, once they are older than Grace (as of now)
-// and were not confirmed to a machine within it. It returns how many it deleted and
-// their bytes.
-func (s *Service) Sweep(ctx context.Context, now time.Time) (int64, int64, error) {
-	if s.store == nil {
-		return 0, 0, nil
+// Collection is one run of the collector.
+type Collection struct {
+	At time.Time `json:"at"`
+	// Marked is how many digests the Referrers named.
+	Marked int `json:"marked"`
+	// Swept and FreedBytes are the blobs deleted and their size.
+	Swept      int64   `json:"swept"`
+	FreedBytes int64   `json:"freed_bytes"`
+	DurationMS float64 `json:"duration_ms"`
+	Error      string  `json:"error,omitempty"`
+}
+
+// LastCollection is the collector's last run (nil: none since the hub started).
+func (s *Service) LastCollection() *Collection {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.last == nil {
+		return nil
 	}
-	referenced := map[Digest]bool{}
+	c := *s.last
+	return &c
+}
+
+// Collect is the blob store's garbage collector, the one path that deletes blobs: mark
+// every digest a Referrer names (a Referrer that fails stops the run: nothing is
+// deleted), then sweep every blob that is not marked, is older than Grace as of now
+// and was not kept (Keep) within it.
+func (s *Service) Collect(ctx context.Context, now time.Time) (Collection, error) {
+	begin := time.Now()
+	c, err := s.collect(ctx, now)
+	c.At, c.DurationMS = now.UTC(), float64(time.Since(begin).Microseconds())/1000
+	if err != nil {
+		c.Error = err.Error()
+	}
+	if s.store != nil {
+		s.mu.Lock()
+		s.last = &c
+		s.mu.Unlock()
+	}
+	return c, err
+}
+
+func (s *Service) collect(ctx context.Context, now time.Time) (Collection, error) {
+	var c Collection
+	if s.store == nil {
+		return c, nil
+	}
+	marked := map[Digest]bool{}
 	for _, r := range s.referrers {
 		ds, err := r.ReferencedDigests(ctx)
 		if err != nil {
-			return 0, 0, fmt.Errorf("%w: %w", ErrReferrersUnavailable, err)
+			return c, fmt.Errorf("%w: %w", ErrReferrersUnavailable, err)
 		}
 		for _, d := range ds {
-			referenced[d] = true
+			marked[d] = true
 		}
 	}
+	c.Marked = len(marked)
 	cutoff := now.Add(-Grace)
 	var victims []Info
 	if err := s.store.Walk(ctx, func(i Info) error {
-		if !referenced[i.Digest] && i.ModTime.Before(cutoff) && !s.recentlyConfirmed(i.Digest) {
+		if !marked[i.Digest] && i.ModTime.Before(cutoff) {
 			victims = append(victims, i)
 		}
 		return nil
 	}); err != nil {
-		return 0, 0, err
+		return c, err
 	}
-	var n, bytes int64
 	for _, v := range victims {
-		if s.recentlyConfirmed(v.Digest) {
-			continue // a machine was just told it is there
+		deleted, err := s.sweep(ctx, v.Digest)
+		if err != nil {
+			return c, err
 		}
-		if err := s.store.Delete(ctx, v.Digest); err != nil && !errors.Is(err, ErrNotFound) {
-			return n, bytes, err
+		if deleted {
+			c.Swept++
+			c.FreedBytes += v.Size
 		}
-		n++
-		bytes += v.Size
 	}
-	return n, bytes, nil
+	return c, nil
+}
+
+// sweep deletes d unless it was kept within Grace; the check and the delete are one
+// step under mu (see recent).
+func (s *Service) sweep(ctx context.Context, d Digest) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if at, ok := s.recent[d]; ok && s.now().Sub(at) <= Grace {
+		return false, nil
+	}
+	if err := s.store.Delete(ctx, d); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }

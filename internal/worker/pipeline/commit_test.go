@@ -90,3 +90,50 @@ func TestCommitDeployFileIsReadFromTheCommit(t *testing.T) {
 		t.Fatalf("deploy file at %s: %q", without, got)
 	}
 }
+
+func TestCommitRunbookIsReadFromTheCommit(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	write := func(p, s string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	git("config", "user.email", "t@example.com")
+	git("config", "user.name", "T")
+	const file = "[[step]]\nname = \"a\"\ncheck = \"true\"\napply = \".syre/host/a.sh\"\n[[step]]\nname = \"b\"\ncheck = \"true\"\napply = \"missing.sh\"\n"
+	write(".syre/host.toml", file)
+	write(".syre/host/a.sh", "echo a\n")
+	write("other.sh", "not named\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "runbook")
+	sha := git("rev-parse", "HEAD")
+	write(".syre/host/a.sh", "echo edited\n")
+	ctx := context.Background()
+	host, scripts := commitRunbook(ctx, dir, sha)
+	if strings.TrimSpace(host) != strings.TrimSpace(file) {
+		t.Fatalf("host file = %q", host)
+	}
+	if len(scripts) != 1 || strings.TrimSpace(scripts[".syre/host/a.sh"]) != "echo a" {
+		t.Fatalf("scripts = %v", scripts)
+	}
+	write(".syre/host.toml", "not toml [")
+	git("add", "-A")
+	git("commit", "-q", "-m", "broken")
+	host, scripts = commitRunbook(ctx, dir, git("rev-parse", "HEAD"))
+	if host != "not toml [" || scripts != nil {
+		t.Fatalf("broken: %q %v", host, scripts)
+	}
+}

@@ -42,21 +42,26 @@ type ShellActionResult struct {
 // errNoShells is returned when the session has none of the named shells.
 var errNoShells = errors.New("this session has no such running shell (it may have exited)")
 
-// sessionShells returns the session's activity and the shells an action names (all
-// listed ones when idents is empty).
-func (h *Hub) sessionShells(key string, idents []protocol.ShellIdent) (protocol.SessionActivity, []protocol.ShellInfo, error) {
+// sessionShells returns the session's activity and the processes an action names: the
+// tree's nodes with those processes (a shell or a server), all its running shells when
+// idents is empty.
+func (h *Hub) sessionShells(key string, idents []protocol.ShellIdent) (protocol.SessionActivity, []protocol.ActivityNode, error) {
 	a, ok := h.sessionActivity(key)
-	if !ok || a.Shells == 0 {
+	if !ok {
 		return a, nil, errNoShells
 	}
 	if len(idents) == 0 {
-		return a, a.ShellList, nil
+		list := shellNodes(a.Nodes)
+		if len(list) == 0 {
+			return a, nil, errNoShells
+		}
+		return a, list, nil
 	}
-	var out []protocol.ShellInfo
+	var out []protocol.ActivityNode
 	for _, id := range idents {
-		for _, s := range a.ShellList {
-			if s.PID == id.PID && s.StartedAt.Equal(id.StartedAt) {
-				out = append(out, s)
+		for _, n := range a.Nodes {
+			if n.PID > 0 && n.PID == id.PID && n.ProcStartedAt.Equal(id.StartedAt) && !n.Finished() {
+				out = append(out, n)
 			}
 		}
 	}
@@ -112,11 +117,11 @@ func (h *Hub) killShells(ctx context.Context, taskID, chatID string, idents []pr
 			msg.ExternalID = t.ExternalID
 		}
 	}
-	n := a.Shells
+	n := len(list)
 	if len(idents) > 0 {
 		n = len(list)
 		for _, s := range list {
-			msg.Shells = append(msg.Shells, protocol.ShellIdent{PID: s.PID, StartedAt: s.StartedAt})
+			msg.Shells = append(msg.Shells, protocol.ShellIdent{PID: s.PID, StartedAt: s.ProcStartedAt})
 		}
 	}
 	if !h.sendWorkerJSON(wc, protocol.MsgSessionShellKill, msg) {
@@ -148,10 +153,10 @@ func (h *Hub) AskStopShells(ctx context.Context, taskID, chatID string, idents [
 	if err != nil {
 		return ShellActionResult{}, err
 	}
-	text := askStopText(list, a.Shells, len(idents) == 0)
+	text := askStopText(list, len(list), len(idents) == 0)
 	res := ShellActionResult{OK: true, Shells: len(list)}
 	if len(idents) == 0 {
-		res.Shells = a.Shells
+		res.Shells = len(list)
 	}
 	if chatID != "" {
 		cs, err := h.store.GetChatSession(ctx, chatID)
@@ -222,7 +227,7 @@ func (h *Hub) takeFollowUpsLocked(rt *agentChatRT, chatID string) {
 	})
 }
 
-func shellPIDs(list []protocol.ShellInfo) []int {
+func shellPIDs(list []protocol.ActivityNode) []int {
 	out := make([]int, 0, len(list))
 	for _, s := range list {
 		out = append(out, s.PID)
@@ -232,7 +237,7 @@ func shellPIDs(list []protocol.ShellInfo) []int {
 
 // shellsPhrase names the shells for the timeline: "shell `vite dev` (pid 123)" or "3
 // shells".
-func shellsPhrase(list []protocol.ShellInfo, n int) string {
+func shellsPhrase(list []protocol.ActivityNode, n int) string {
 	if len(list) == 1 && n == 1 {
 		return fmt.Sprintf("shell `%s` (pid %d)", oneLine(list[0].Command, 80), list[0].PID)
 	}
@@ -243,7 +248,7 @@ func shellsPhrase(list []protocol.ShellInfo, n int) string {
 }
 
 // askStopText is the message the agent gets.
-func askStopText(list []protocol.ShellInfo, total int, all bool) string {
+func askStopText(list []protocol.ActivityNode, total int, all bool) string {
 	var b strings.Builder
 	if all && total > 1 {
 		fmt.Fprintf(&b, "Please stop the %d shell processes you started that are still running", total)

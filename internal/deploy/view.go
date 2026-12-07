@@ -120,14 +120,14 @@ func Changes(from, to Release) ([]RepoChange, []ServiceChange) {
 	slices.SortFunc(commits, func(a, b RepoChange) int { return strings.Compare(a.Repo, b.Repo) })
 	before := map[string]string{}
 	for _, sv := range from.Services {
-		before[sv.Name] = sv.Artifact.Digest
+		before[sv.Name] = sv.Pin()
 	}
 	services := make([]ServiceChange, 0, len(to.Services))
 	for _, sv := range to.Services {
-		c := ServiceChange{Name: sv.Name, Repo: sv.Repo, To: sv.Artifact.Digest, Change: ChangeAdded}
+		c := ServiceChange{Name: sv.Name, Repo: sv.Repo, To: sv.Pin(), Change: ChangeAdded}
 		if old, ok := before[sv.Name]; ok {
 			c.From, c.Change = old, ChangeChanged
-			if old == sv.Artifact.Digest {
+			if old == sv.Pin() {
 				c.Change = ChangeUnchanged
 			}
 			delete(before, sv.Name)
@@ -136,7 +136,7 @@ func Changes(from, to Release) ([]RepoChange, []ServiceChange) {
 	}
 	for _, sv := range from.Services {
 		if _, gone := before[sv.Name]; gone {
-			services = append(services, ServiceChange{Name: sv.Name, Repo: sv.Repo, Change: ChangeRemoved, From: sv.Artifact.Digest})
+			services = append(services, ServiceChange{Name: sv.Name, Repo: sv.Repo, Change: ChangeRemoved, From: sv.Pin()})
 		}
 	}
 	slices.SortFunc(services, func(a, b ServiceChange) int { return strings.Compare(a.Name, b.Name) })

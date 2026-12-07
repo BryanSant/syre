@@ -76,11 +76,11 @@ func (c *collector) waitFor(t *testing.T, from int, what string, pred func(proto
 	}
 }
 
-func kind(k string) func(protocol.AgentChatEvent) bool {
+func kind(k protocol.ChatEventKind) func(protocol.AgentChatEvent) bool {
 	return func(e protocol.AgentChatEvent) bool { return e.Kind == k }
 }
 
-func errKind(k string) func(protocol.AgentChatEvent) bool {
+func errKind(k protocol.ErrorKind) func(protocol.AgentChatEvent) bool {
 	return func(e protocol.AgentChatEvent) bool {
 		return e.Kind == protocol.EventError && e.Error != nil && e.Error.Kind == k
 	}
@@ -207,6 +207,11 @@ func TestManagerNormalTurnStampsSeq(t *testing.T) {
 			sawTool = ev.TurnID == "t1"
 		case protocol.EventMessageDelta:
 			sawDelta = ev.TurnID == "t1"
+		case protocol.EventStatus, protocol.EventMessage, protocol.EventThoughtDelta, protocol.EventPlan,
+			protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
+			protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob, protocol.EventError,
+			protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+			protocol.EventSyreNote:
 		}
 	}
 	if !sawReady || !sawTool || !sawDelta {

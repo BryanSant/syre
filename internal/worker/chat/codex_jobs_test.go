@@ -16,7 +16,7 @@ func codexJobSteps(evs []protocol.AgentChatEvent) []string {
 		switch ev.Kind {
 		case protocol.EventJob:
 			j := ev.Job
-			s := "job " + j.ToolCallID + "/" + j.TaskID + " " + j.Kind + " " + j.Status
+			s := "job " + j.ToolCallID + "/" + j.TaskID + " " + string(j.Kind) + " " + string(j.Status)
 			if j.ExitCode != nil {
 				s += fmt.Sprintf(" exit=%d", *j.ExitCode)
 			}
@@ -32,7 +32,12 @@ func codexJobSteps(evs []protocol.AgentChatEvent) []string {
 		case protocol.EventMessage:
 			out = append(out, fmt.Sprintf("message %q parent=%s", ev.Text, ev.ParentToolCallID))
 		case protocol.EventTurnEnd:
-			out = append(out, "turn_end "+ev.TurnID+" "+ev.StopReason)
+			out = append(out, "turn_end "+ev.TurnID+" "+string(ev.StopReason))
+		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
+			protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation,
+			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventError,
+			protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+			protocol.EventSyreNote:
 		}
 	}
 	return out

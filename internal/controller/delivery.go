@@ -384,11 +384,15 @@ func (h *Hub) orchestratorChats(ctx context.Context) []store.ChatSession {
 	return out
 }
 
-// chatIdle reports whether a chat can take a new turn now.
-func chatIdle(status string) bool {
+// chatIdle reports whether a chat can take a new turn now. A dormant chat is not idle:
+// the user detached it, so only their own next message revives it, never a delivery,
+// pulse or answer note.
+func chatIdle(status protocol.ChatStatus) bool {
 	switch status {
-	case "", protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusFailed, protocol.ChatStatusCancelled:
+	case "", protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusFailed, protocol.ChatStatusCancelled:
 		return true
+	case protocol.ChatStatusStarting, protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision,
+		protocol.ChatStatusDormant, protocol.ChatStatusSuspended, protocol.ChatStatusReleased:
 	}
 	return false
 }

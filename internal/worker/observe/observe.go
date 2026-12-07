@@ -30,6 +30,11 @@ type Session struct {
 	// Client is the app that started the session when the agent records it (copilot's
 	// client_name: "vscode-agent-host", "github/cli", ...); "" when unknown.
 	Client string
+	// Title is the session's agent-generated title when the source reads it from a
+	// sidecar store outside the transcript (agy's conversation_summaries.db, copilot's
+	// workspace.yaml); "" when unknown. A change is reported even when the transcript
+	// did not grow.
+	Title string
 	// Size and ModTime are the transcript's, from discovery: the registry reads a
 	// session again only when either changed.
 	Size    int64
@@ -46,7 +51,7 @@ type Session struct {
 	// this session. Waiting says what an awaiting_decision session waits for
 	// ("approve Bash"). A change of either is reported even when the transcript did not
 	// grow.
-	Status  string
+	Status  protocol.ChatStatus
 	Waiting string
 	// Alive marks a session a running agent process holds although the agent publishes
 	// no status (codex): its status still comes from the records, but it doesn't age out
