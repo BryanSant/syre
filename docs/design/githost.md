@@ -279,6 +279,14 @@ so (`missing`), and the hub forgets what it confirmed and sends everything once.
 pending sync's bundle is pinned in the blob store (`blob.Referrer`); afterwards the
 retention sweep removes it.
 
+## Shadow repos
+
+Next to the hosted repos, `<git dir>/shadow/<repo id>.git` holds each repo's chat turn
+snapshots, for every repo Syre works in, hosted or not ([snapshots.md](snapshots.md)). The
+git host makes them with the same bare-repo machinery (`Service.Shadow`, `DeleteShadow`,
+`GCShadow`) for the snapshot domain; no URL serves them, and a hosted repo's shadow
+borrows its objects (`objects/info/alternates`). `syre backup` does not include them.
+
 ## Backup
 
 The hub is the only copy of a hosted repo's code, so `syre backup` ships with the git

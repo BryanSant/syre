@@ -73,6 +73,13 @@ a reviewed runbook is proven on fresh Ubuntu 24.04 and Debian 12 guests (every s
 applied, then satisfied on a second pass), not yet on a real VPS with public DNS and a
 real certificate; keeping it healthy afterwards is the maintenance checks.
 
+**D1, turn snapshots and the hub's shadow store, is built:** every Syre-managed checkout
+of a chat is snapshotted at the start and end of each turn, the snapshots reach a shadow
+repo of the repo on the hub over the machine's link, and the hub serves a chat's turn
+diffs, forks a chat from a turn onto any machine and reverts a checkout to a turn, with
+the machine asleep for the diffs ([snapshots.md](snapshots.md);
+[State between commits](#state-between-commits-d1-to-d5)).
+
 Deliberately not yet: static services (the parser refuses them); the runbook and
 maintenance screens in the web app (left for the Solid app); the rest of F8 (external
 registries, alert sources, blob backends, the `gitops` deployer); deploy targets other than Linux; charts in the Ship view;
@@ -1349,6 +1356,43 @@ the workstation (the builder) needs Podman (or Docker) on Linux; the VPS needs P
 mapping its compose service to the image ([Compose services](#compose-services)). A push
 builds the image and puts it in the hub's registry; staging and production pull it by
 digest over their links; the Images dialog (Projects and repos) shows its commit tags.
+
+## State between commits (D1 to D5)
+
+Agreed 2026-12-06 after a study of Zed's DeltaDB. Syre does not build a CRDT engine: its
+work is leased, one writer per turn, and the hub is the authority. The primitive is a git
+snapshot of a checkout at every turn boundary, and the hub keeps the history:
+
+- **The hub holds the shadow history.** Every repo Syre works in has a bare shadow repo
+  on the hub (the git host's bare-repo machinery; no clone URL). After each turn syred
+  sends a delta bundle over its link through the blob store; diffs, review, blame, fork,
+  machine switch and the epic consolidator read the hub's copy, so they work while the
+  machine is asleep.
+- **Modular domains**: `internal/snapshot` (D1), `internal/review` (D2: rounds, seen
+  state, comments, Change Guides, absorbing the in-memory cross-review), `internal/provenance`
+  (D5), each with its own schema file, handler, events and consumer-side interfaces.
+- **Bounds**: a per-file and a per-turn cap (skipped files recorded), a 5 s budget per
+  repo (no snapshot rather than a blocked turn), managed checkouts only unless a repo opts
+  in.
+- **Fork, not destructive rewind**: "fork from turn N" starts a new chat at that turn
+  (the agent's own session forked where it can, else a deterministic raw-tail replay, no
+  summary); "revert files to turn N" stays, behind the merged-branch guard.
+- **Machine switch moves the native session first** (the session transfer), falling back
+  to the raw-tail replay.
+- **Checkout prep is TOML**: `.syre/checkout.toml` (`prepare`, `linked`), read from the
+  base commit.
+- **MCP**: factory features stay within the Orchestrator's schema budget; agent-side
+  lookups prefer the Issue/Worker profile and `inspect` kinds.
+
+| Phase | What it adds |
+|---|---|
+| D1 Turn snapshots + shadow store (built: [snapshots.md](snapshots.md)) | `gitutil` snapshots with kinds and bounds; before/after per turn in syred's chat manager for every managed checkout; delta bundles to the hub's shadow repos; `internal/snapshot` (rows, diffs between any two snapshots or commits, fork from a turn, revert files, retention) |
+| D2 Review domain | `internal/review`: persisted rounds, seen by blob SHA, inline comments batched into one Request changes, Change Guides, read-only reviewer tools; the review drawer (scope picker, file rail, keyboard stepping) on a virtualized diff view in the Solid app |
+| D3 Checkout unification + prep (with D2) | one layout `<root>/.syre/checkouts/<issue or task sid>/<repo>` with `git clone --local` instead of `git worktree`; `.syre/checkout.toml` prepare and linked files |
+| D4 Machine switch + consolidator | switch an idle chat between machines in place (native session first, raw-tail replay else) with the checkout from the shadow repo; migration's bundles and tarballs replaced by shadow bundles; epic consolidator phases 2 to 4 through the shadow repo |
+| D5 Provenance (agent blame) | `internal/provenance`: hunks attributed to turns, line fingerprints that survive squash and rebase, computed on the hub against the shadow repo; REST and Issue/Worker MCP lookup; gutter blame |
+
+Order: D1, then D2 and D3 together, then D4, then D5.
 
 ## Phases
 
