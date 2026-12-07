@@ -306,7 +306,7 @@ func TestAgySummariesTitleAndRegistryUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sumDB.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT "")`); err != nil {
+	if _, err := sumDB.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '', not_fully_idle INTEGER NOT NULL DEFAULT 0)`); err != nil {
 		t.Fatal(err)
 	}
 	sumDB.Close()
@@ -365,7 +365,69 @@ func TestAgySummariesTitleAndRegistryUpdate(t *testing.T) {
 	}
 }
 
-// Concurrent discoveries share one titles cache (run with -race).
+// TestAgySummariesStatusCancelUpdate verifies that a Ctrl-C cancellation in agy
+// (which flips conversation_summaries.status from CASCADE_RUN_STATUS_RUNNING to
+// CASCADE_RUN_STATUS_IDLE without appending a cancelled step to conversations/<id>.db)
+// immediately transitions the observed session from working to idle.
+func TestAgySummariesStatusCancelUpdate(t *testing.T) {
+	dir := t.TempDir()
+	work := t.TempDir()
+	fix := newAgyFixture(t, dir, "conv-cancel-1", work)
+	// Prompt + model tool request + completed tool call, with no follow-up model step
+	// (the exact state left on disk when Ctrl-C interrupts between a tool result and the
+	// next model response).
+	call := pb(1, "tc-1", 2, "read_file", 3, `{"Path":"a.go"}`)
+	fix.step(0, 14, agyDone, agyUserStep(1795800000, "Fix the flicker"), nil)
+	fix.step(1, 132, agyDone, agyToolStep(1795800001, call, "ok"), nil)
+	sumPath := filepath.Join(dir, "conversation_summaries.db")
+	sumDB, err := sql.Open("sqlite", sumPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sumDB.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '', not_fully_idle INTEGER NOT NULL DEFAULT 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sumDB.Exec(`INSERT INTO conversation_summaries VALUES ('conv-cancel-1', 'Fixing Flicker', 'CASCADE_RUN_STATUS_RUNNING', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	sumDB.Close()
+
+	src := &AgySource{
+		Dirs:      func() []AgyDir { return []AgyDir{{Dir: dir}} },
+		LockProbe: func(string) agyLock { return agyLockHeld },
+	}
+	var updates []Update
+	reg := New(Config{
+		Sources: []Source{src},
+		Grace:   -1,
+		Emit:    func(u Update) { updates = append(updates, u) },
+	})
+	reg.Poll(context.Background())
+	if len(updates) != 1 || updates[0].Session.Status != protocol.ChatStatusWorking {
+		t.Fatalf("initial poll: %+v", updates)
+	}
+
+	// Ctrl-C in agy: conversation_summaries flips to IDLE without touching convDB.
+	sumDB, err = sql.Open("sqlite", sumPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sumDB.Exec(`UPDATE conversation_summaries SET status = 'CASCADE_RUN_STATUS_IDLE', not_fully_idle = 0 WHERE conversation_id = 'conv-cancel-1'`); err != nil {
+		t.Fatal(err)
+	}
+	sumDB.Close()
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(sumPath, future, future); err != nil {
+		t.Fatal(err)
+	}
+
+	reg.Poll(context.Background())
+	if len(updates) != 2 || updates[1].Session.Status != protocol.ChatStatusIdle {
+		t.Fatalf("after Ctrl-C summary update: %+v", updates)
+	}
+}
+
+// Concurrent discoveries share one summaries cache (run with -race).
 func TestAgySummariesConcurrentSnapshots(t *testing.T) {
 	dir := t.TempDir()
 	sumPath := filepath.Join(dir, "conversation_summaries.db")
@@ -373,10 +435,10 @@ func TestAgySummariesConcurrentSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT "")`); err != nil {
+	if _, err := db.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '', not_fully_idle INTEGER NOT NULL DEFAULT 0)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO conversation_summaries VALUES ('c1', ' Title one '), ('c2', '')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO conversation_summaries VALUES ('c1', ' Title one ', 'CASCADE_RUN_STATUS_RUNNING', 1), ('c2', '', 'CASCADE_RUN_STATUS_IDLE', 0), ('c3', '', '', 0)`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -386,14 +448,14 @@ func TestAgySummariesConcurrentSnapshots(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			got := src.titles(context.Background(), dir)
-			if len(got) != 1 || got["c1"] != "Title one" {
-				t.Errorf("titles = %v", got)
+			got := src.summaries(context.Background(), dir)
+			if len(got) != 2 || got["c1"] != (agySummary{title: "Title one", status: protocol.ChatStatusWorking}) || got["c2"] != (agySummary{status: protocol.ChatStatusIdle}) {
+				t.Errorf("summaries = %v", got)
 			}
 		}()
 	}
 	wg.Wait()
-	if got := src.titles(context.Background(), t.TempDir()); got != nil {
-		t.Fatalf("no summaries database: titles = %v", got)
+	if got := src.summaries(context.Background(), t.TempDir()); got != nil {
+		t.Fatalf("no summaries database: summaries = %v", got)
 	}
 }

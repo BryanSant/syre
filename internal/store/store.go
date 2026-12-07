@@ -860,7 +860,10 @@ type Store interface {
 	// UpsertExternalTask creates or updates the discovered session keyed by (WorkerID,
 	// ExternalID) and returns its task id (id and sid minted on first sight; t.ID and
 	// t.SID are ignored) and its previous status ("" when new). t.Cause is stored.
-	UpsertExternalTask(ctx context.Context, t Task) (string, string, error)
+	// When reset is true (the process switched conversations via /clear or /resume),
+	// conversation-scoped fields (title, summary, git_summary_json, started_at) are
+	// overwritten even when empty in t.
+	UpsertExternalTask(ctx context.Context, t Task, reset bool) (string, string, error)
 	UpdateTaskAssignment(ctx context.Context, id, workerID, effectiveDir string) error
 	// UpdateTaskCheckouts persists the checkout paths reported back by the daemon for a task.
 	UpdateTaskCheckouts(ctx context.Context, id string, checkouts []TaskCheckout) error

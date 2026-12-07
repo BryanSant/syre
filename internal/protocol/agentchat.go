@@ -982,6 +982,9 @@ type ObservedEvents struct {
 	ExternalID string           `json:"external_id"`
 	TaskID     string           `json:"task_id,omitempty"`
 	Events     []AgentChatEvent `json:"events"`
+	// Reset is true when the observed row switched to a new conversation (/clear,
+	// /resume): cached and open-tab transcripts clear prior events before applying Events.
+	Reset bool `json:"reset,omitempty"`
 }
 
 // Observed session Adopt & Chat Release (SYR-JN03G, SYR-HY0DX).

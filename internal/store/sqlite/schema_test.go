@@ -248,12 +248,12 @@ func TestUpsertExternalTaskStableIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	ext := store.Task{WorkerID: wid, ExternalID: "claude:abc", Agent: "claude", Workdir: "/x", Prompt: "p", Status: "running", Client: "vscode-agent-host"}
-	id1, _, err := st.UpsertExternalTask(ctx, ext)
+	id1, _, err := st.UpsertExternalTask(ctx, ext, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ext.Status, ext.Client = "completed", "" // a later report without the client keeps it
-	id2, _, err := st.UpsertExternalTask(ctx, ext)
+	id2, _, err := st.UpsertExternalTask(ctx, ext, false)
 	if err != nil || id2 != id1 {
 		t.Fatalf("repeat upsert = %q, %v; want %q", id2, err, id1)
 	}
@@ -273,19 +273,19 @@ func TestUpsertExternalTaskFillsWorkdirLater(t *testing.T) {
 		t.Fatal(err)
 	}
 	ext := store.Task{WorkerID: wid, ExternalID: "agy:abc", Agent: "agy", Status: "running"}
-	id, _, err := st.UpsertExternalTask(ctx, ext)
+	id, _, err := st.UpsertExternalTask(ctx, ext, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ext.Workdir, ext.EffectiveDir = "/work", "/work"
-	if _, _, err := st.UpsertExternalTask(ctx, ext); err != nil {
+	if _, _, err := st.UpsertExternalTask(ctx, ext, false); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := st.GetTask(ctx, id); got.Workdir != "/work" || got.EffectiveDir != "/work" {
 		t.Fatalf("workdir = %q, effective %q; want /work", got.Workdir, got.EffectiveDir)
 	}
 	ext.Workdir, ext.EffectiveDir = "/elsewhere", ""
-	if _, _, err := st.UpsertExternalTask(ctx, ext); err != nil {
+	if _, _, err := st.UpsertExternalTask(ctx, ext, false); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := st.GetTask(ctx, id); got.Workdir != "/work" {
@@ -301,7 +301,7 @@ func TestUpsertExternalTaskTitleAndRetitle(t *testing.T) {
 		t.Fatal(err)
 	}
 	ext := store.Task{WorkerID: wid, ExternalID: "claude:t1", Agent: "claude", Status: "running", Title: "Initial title"}
-	id, _, err := st.UpsertExternalTask(ctx, ext)
+	id, _, err := st.UpsertExternalTask(ctx, ext, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +310,7 @@ func TestUpsertExternalTaskTitleAndRetitle(t *testing.T) {
 	}
 	// A later report with no title preserves the existing title.
 	ext.Title = ""
-	if _, _, err := st.UpsertExternalTask(ctx, ext); err != nil {
+	if _, _, err := st.UpsertExternalTask(ctx, ext, false); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := st.GetTask(ctx, id); got.Title != "Initial title" {
@@ -318,11 +318,19 @@ func TestUpsertExternalTaskTitleAndRetitle(t *testing.T) {
 	}
 	// A retitle updates the stored title.
 	ext.Title = "Updated title"
-	if _, _, err := st.UpsertExternalTask(ctx, ext); err != nil {
+	if _, _, err := st.UpsertExternalTask(ctx, ext, false); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := st.GetTask(ctx, id); got.Title != "Updated title" {
 		t.Fatalf("retitle = %q, want Updated title", got.Title)
+	}
+	// A reset (/clear) clears title, summary, and git summary even when empty.
+	ext.Title, ext.Summary, ext.GitSummaryJSON = "", "", ""
+	if _, _, err := st.UpsertExternalTask(ctx, ext, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.GetTask(ctx, id); got.Title != "" || got.Summary != "" || got.GitSummaryJSON != "" {
+		t.Fatalf("reset did not clear conversation fields: title=%q summary=%q git=%q", got.Title, got.Summary, got.GitSummaryJSON)
 	}
 }
 
@@ -340,7 +348,7 @@ func TestUpsertExternalTaskClearsStaleSummaryOnReopen(t *testing.T) {
 		Status:     "completed",
 		Title:      "Syre impl",
 		Summary:    "session ended before reconnect",
-	})
+	}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +359,7 @@ func TestUpsertExternalTaskClearsStaleSummaryOnReopen(t *testing.T) {
 		Agent:      "claude",
 		Status:     "running",
 		Title:      "Syre impl",
-	}); err != nil {
+	}, false); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.GetTask(ctx, id)

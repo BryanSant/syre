@@ -118,10 +118,11 @@ func stripObservedDetail(evs []protocol.AgentChatEvent) {
 }
 
 // onObservedEvents relays a watched session's new events to browsers and appends them
-// to the cached transcript.
+// to the cached transcript. When p.Reset is true (/clear, /resume), cached events are
+// cleared before applying p.Events.
 func (h *Hub) onObservedEvents(wc *workerConn, env protocol.Envelope) {
 	p, err := protocol.DecodePayload[protocol.ObservedEvents](env)
-	if err != nil || len(p.Events) == 0 {
+	if err != nil || (!p.Reset && len(p.Events) == 0) {
 		return
 	}
 	stripObservedDetail(p.Events)
@@ -132,6 +133,10 @@ func (h *Hub) onObservedEvents(wc *workerConn, env protocol.Envelope) {
 			continue
 		}
 		taskID = e.taskID
+		if p.Reset {
+			e.res.Events = nil
+			e.res.Truncated = false
+		}
 		last := int64(0)
 		if n := len(e.res.Events); n > 0 {
 			last = e.res.Events[n-1].Seq
@@ -151,6 +156,27 @@ func (h *Hub) onObservedEvents(wc *workerConn, env protocol.Envelope) {
 	}
 	p.TaskID = taskID
 	h.broadcastJSON(protocol.MsgObservedEvents, p)
+}
+
+// resetObservedTranscript clears any cached transcript for taskID (e.g. after /clear)
+// and notifies open tabs so old conversation messages do not linger.
+func (h *Hub) resetObservedTranscript(taskID, externalID string) {
+	h.transcripts.mu.Lock()
+	e := h.transcripts.byTask[taskID]
+	had := e != nil
+	if had {
+		e.res.Events = nil
+		e.res.Truncated = false
+		e.renewedAt = time.Time{} // force fresh fetch on next view
+	}
+	h.transcripts.mu.Unlock()
+	if had {
+		h.broadcastJSON(protocol.MsgObservedEvents, protocol.ObservedEvents{
+			ExternalID: externalID,
+			TaskID:     taskID,
+			Reset:      true,
+		})
+	}
 }
 
 // observedEventsCap bounds a cached transcript in memory.

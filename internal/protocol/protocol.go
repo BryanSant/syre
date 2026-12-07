@@ -652,6 +652,10 @@ type ExternalSessionPayload struct {
 	// Client is the app that started a transcript-observed session, when the agent
 	// records it (copilot: "vscode-agent-host", "github/cli", "github/acp", ...).
 	Client string `json:"client,omitempty"`
+	// Reset is true when a row switched to a different conversation in the same agent
+	// process (/clear, /resume): the hub replaces conversation-scoped fields (title,
+	// summary, git summary, started_at) even when empty so old metadata does not linger.
+	Reset bool `json:"reset,omitempty"`
 	// Activity says whether a transcript-observed report carries new work: ActivityNew
 	// for a new prompt or step read since the session's previous report, ActivityNone
 	// otherwise; syred sets it on every transcript-observed report. A session that ended

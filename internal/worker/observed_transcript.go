@@ -129,18 +129,22 @@ func (o *observedSessions) pollWatches(ctx context.Context, send func(protocol.O
 	o.mu.Lock()
 	var list []*transcriptWatch
 	var ids []string
+	var switched []bool
 	for id, w := range o.watches {
 		if now.Sub(w.renewed) > protocol.ObservedWatchTTL {
 			delete(o.watches, id)
 			continue
 		}
+		var sw bool
 		if s, ok := o.conversationLocked(id); ok && s.ID != w.s.ID {
-			// The row shows another conversation now (/clear, /resume): its events follow
-			// the earlier one's in the same stream.
-			w.s, w.offset, w.detail = s, 0, map[string]bool{}
+			// The row shows another conversation now (/clear, /resume): start fresh from
+			// the new conversation so old messages are cleared in any open tab.
+			w.s, w.offset, w.seq, w.turn, w.detail = s, 0, 0, "", map[string]bool{}
+			sw = true
 		}
 		list = append(list, w)
 		ids = append(ids, id)
+		switched = append(switched, sw)
 	}
 	o.mu.Unlock()
 	for i, w := range list {
@@ -148,8 +152,8 @@ func (o *observedSessions) pollWatches(ctx context.Context, send func(protocol.O
 		o.mu.Lock()
 		w.offset, w.seq, w.turn = offset, seq, turn
 		o.mu.Unlock()
-		if len(evs) > 0 && send != nil {
-			send(protocol.ObservedEvents{ExternalID: ids[i], Events: evs})
+		if (len(evs) > 0 || switched[i]) && send != nil {
+			send(protocol.ObservedEvents{ExternalID: ids[i], Events: evs, Reset: switched[i]})
 		}
 	}
 }

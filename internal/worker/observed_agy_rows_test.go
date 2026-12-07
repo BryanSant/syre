@@ -38,7 +38,7 @@ func TestObservedAgyClearFollowsTheProcess(t *testing.T) {
 	}})
 	o.handle(observe.Update{Session: conv(left, false)}) // left by an agy that exited: no process holds it
 	o.resolveRows()
-	if len(got) != 1 || got[0].ExternalID != look || got[0].Title != "Look at the latest screenshot" {
+	if len(got) != 1 || got[0].ExternalID != look || got[0].Title != "Look at the latest screenshot" || got[0].Reset {
 		t.Fatalf("before /clear: %+v", got)
 	}
 
@@ -50,7 +50,7 @@ func TestObservedAgyClearFollowsTheProcess(t *testing.T) {
 	o.handle(observe.Update{Session: done})
 	o.handle(observe.Update{Session: conv(clear, true)})
 	o.resolveRows()
-	if len(got) != 1 || got[0].ExternalID != look || got[0].Title != "" || got[0].Status != protocol.ChatStatusReady {
+	if len(got) != 1 || got[0].ExternalID != look || got[0].Title != "" || got[0].Status != protocol.ChatStatusReady || !got[0].Reset {
 		t.Fatalf("after /clear: %+v", got)
 	}
 	if s, ok := o.conversation(look); !ok || s.ID != clear {

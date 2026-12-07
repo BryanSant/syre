@@ -18,7 +18,8 @@ export interface ObservedTranscriptResponse {
 export interface ObservedEventsPush {
   external_id: string;
   task_id?: string;
-  events: AgentChatEvent[];
+  events?: AgentChatEvent[] | null;
+  reset?: boolean;
 }
 
 export interface ObservedView {
@@ -135,15 +136,17 @@ export class ObservedTranscriptStore {
 
   /** Applies a live push to the tab showing it (ignored when no tab loaded it). */
   onEvents(p: ObservedEventsPush): void {
-    if (!p?.task_id || !p.events?.length) return;
+    const events = p?.events ?? [];
+    if (!p?.task_id || (!p.reset && !events.length)) return;
     const taskId = p.task_id;
     this.setViewsStore((draft) => {
       const v = draft[taskId];
       if (!v?.available) return;
-      const plainTranscript = snapshot(v.transcript);
-      const plainUsage = snapshot(v.usageByKey);
-      const { usageByKey, tokens } = foldObservedUsage(plainUsage, p.events, v.truncated, plainTranscript.lastSeq);
-      const nextTranscript = applyEvents(plainTranscript, p.events);
+      const baseTranscript = p.reset ? emptyTranscript(taskId) : snapshot(v.transcript);
+      const baseUsage = p.reset ? {} : snapshot(v.usageByKey);
+      if (p.reset) v.truncated = false;
+      const { usageByKey, tokens } = foldObservedUsage(baseUsage, events, v.truncated, baseTranscript.lastSeq);
+      const nextTranscript = events.length ? applyEvents(baseTranscript, events) : baseTranscript;
       syncTranscriptDraft(v.transcript, nextTranscript);
       v.usageByKey = usageByKey;
       v.tokens = tokens;

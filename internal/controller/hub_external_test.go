@@ -237,3 +237,56 @@ func TestObservedReadySession(t *testing.T) {
 		t.Fatalf("a used observed session's end = %+v (ok=%v), want a completed push", m, ok)
 	}
 }
+
+// TestObservedSessionClearResetsTitleAndMetadata verifies that /clear on an external TUI
+// session resets the task's title, summary, and dirty files so the previous conversation's
+// title does not linger on the clean "New session" row.
+func TestObservedSessionClearResetsTitleAndMetadata(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")
+
+	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
+		ExternalID:   "agy-1",
+		Agent:        "agy",
+		Cwd:          "/w",
+		Status:       protocol.ChatStatusWorking,
+		Title:        "Fixing Sub-Agent Chat Flicker",
+		Summary:      "Editing transcript.tsx",
+		ChangedFiles: []string{"web/src/a.tsx"},
+		Source:       protocol.ObservedSourceTranscript,
+	})
+	task, err := th.st.GetExternalTask(ctx, "w-obs", "agy-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Title != "Fixing Sub-Agent Chat Flicker" || task.Status != protocol.TaskStatusRunning || task.GitSummaryJSON == "" {
+		t.Fatalf("before /clear: %+v", task)
+	}
+
+	// /clear in the same TUI process: same ExternalID, Reset=true, Status=ready, empty Title.
+	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
+		ExternalID: "agy-1",
+		Agent:      "agy",
+		Cwd:        "/w",
+		Status:     protocol.ChatStatusReady,
+		Reset:      true,
+		Activity:   protocol.ActivityNew,
+		Source:     protocol.ObservedSourceTranscript,
+	})
+	cleared, err := th.st.GetExternalTask(ctx, "w-obs", "agy-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleared.ID != task.ID {
+		t.Fatalf("row id changed across /clear: %q -> %q", task.ID, cleared.ID)
+	}
+	if cleared.Status != protocol.TaskStatusIdle || cleared.Title != "" || cleared.Summary != "" || cleared.GitSummaryJSON != "" {
+		t.Fatalf("after /clear: status=%q title=%q summary=%q git=%q", cleared.Status, cleared.Title, cleared.Summary, cleared.GitSummaryJSON)
+	}
+	act, ok := th.h.sessionActivity("task:" + cleared.ID)
+	if !ok || act.State != protocol.ActivityDone || act.Label != protocol.ActivityReadyLabel {
+		t.Fatalf("after /clear activity = %+v (ok=%v), want done/Ready", act, ok)
+	}
+}

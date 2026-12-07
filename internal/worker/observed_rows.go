@@ -150,6 +150,9 @@ func (o *observedSessions) resolveRows() {
 		out.ExternalID = r.Key
 		out.ChangedFiles = st.changed
 		out.Activity = protocol.ActivityNone
+		if switched && !fresh {
+			out.Reset = true
+		}
 		if st.activityNew || switched && !fresh || fresh && r.Proc.Known() && !o.before[r.Proc] {
 			out.Activity = protocol.ActivityNew
 		}
@@ -159,6 +162,7 @@ func (o *observedSessions) resolveRows() {
 		st.activityNew, st.changed = false, nil
 		rs.sent = out
 		rs.sent.ChangedFiles = nil
+		rs.sent.Reset = false
 		emit = append(emit, out)
 	}
 	for key, rs := range o.out {

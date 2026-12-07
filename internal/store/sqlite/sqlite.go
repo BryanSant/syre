@@ -557,7 +557,7 @@ func (s *SQLiteStore) insertTask(ctx context.Context, t store.Task, spec store.T
 }
 
 // UpsertExternalTask creates or updates a passively discovered / hook-reported session row.
-func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task) (string, string, error) {
+func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task, reset bool) (string, string, error) {
 	if t.WorkerID == "" || t.ExternalID == "" {
 		return "", "", fmt.Errorf("external task needs worker_id and external_id")
 	}
@@ -597,6 +597,10 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task) (str
 	if protocol.IsTerminalTaskStatus(t.Status) {
 		completedAt = formatTime(now)
 	}
+	resetFlag := 0
+	if reset {
+		resetFlag = 1
+	}
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO tasks (
 			id, sid, external_id, worker_id, project_id, repo_id,
@@ -615,19 +619,21 @@ func (s *SQLiteStore) UpsertExternalTask(ctx context.Context, t store.Task) (str
 			client = CASE WHEN excluded.client != '' THEN excluded.client ELSE tasks.client END,
 			parent_task_id = CASE WHEN excluded.parent_task_id != '' THEN excluded.parent_task_id ELSE tasks.parent_task_id END,
 			status = excluded.status,
-			title = CASE WHEN excluded.title != '' THEN excluded.title ELSE tasks.title END,
+			title = CASE WHEN ? != 0 OR excluded.title != '' THEN excluded.title ELSE tasks.title END,
 			summary = CASE
-				WHEN excluded.summary != '' THEN excluded.summary
+				WHEN ? != 0 OR excluded.summary != '' THEN excluded.summary
 				WHEN tasks.status != excluded.status AND excluded.status IN ('running', 'idle', 'waiting_input') THEN ''
 				ELSE tasks.summary
 			END,
-			git_summary_json = CASE WHEN excluded.git_summary_json != '' THEN excluded.git_summary_json ELSE tasks.git_summary_json END,
+			git_summary_json = CASE WHEN ? != 0 OR excluded.git_summary_json != '' THEN excluded.git_summary_json ELSE tasks.git_summary_json END,
+			started_at = CASE WHEN ? != 0 THEN excluded.started_at ELSE tasks.started_at END,
 			completed_at = CASE WHEN excluded.completed_at IS NOT NULL THEN excluded.completed_at ELSE tasks.completed_at END,
 			compacted_at = CASE WHEN excluded.completed_at IS NULL THEN NULL ELSE tasks.compacted_at END
 	`, t.ID, t.SID, t.ExternalID, t.WorkerID, t.ProjectID, t.RepoID,
 		t.Agent, t.Model, t.SessionKind, t.Workdir, t.EffectiveDir, t.Branch, t.Mode, t.Origin, string(t.PermissionMode),
 		t.OrphanPolicy, t.Title, t.Prompt, t.Status, t.Summary, t.GitSummaryJSON, t.ExitCode, causeJSON(t.Cause),
-		formatTime(t.CreatedAt), startedAt, completedAt, t.Client, t.ParentTaskID)
+		formatTime(t.CreatedAt), startedAt, completedAt, t.Client, t.ParentTaskID,
+		resetFlag, resetFlag, resetFlag, resetFlag)
 	if err != nil {
 		return "", "", err
 	}

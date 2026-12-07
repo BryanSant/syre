@@ -77,10 +77,14 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		// Observed sessions change state on their own: the agent (or its user) drives them.
 		Cause: &store.Cause{Actor: store.ActorAgent, Source: "observed:" + string(p.Source), Confidence: store.ConfidenceLikely},
 	}
-	taskID, prev, err := h.store.UpsertExternalTask(ctx, t)
+	reset := p.Reset || p.Status == protocol.ChatStatusReady
+	taskID, prev, err := h.store.UpsertExternalTask(ctx, t, reset)
 	if err != nil {
 		h.logger.Warn("record external session", "worker_id", workerID, "external_id", p.ExternalID, "err", err)
 		return
+	}
+	if p.Reset {
+		h.resetObservedTranscript(taskID, p.ExternalID)
 	}
 	if len(p.ChangedFiles) > 0 {
 		ev := store.TaskEvent{

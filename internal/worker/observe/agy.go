@@ -128,6 +128,7 @@ type agyConv struct {
 	s         Session
 	key       string
 	lockPath  string
+	sumStatus protocol.ChatStatus
 	candidate bool // changed within the window, or alive at the last discovery
 	wasAlive  bool
 	lock      agyLock
@@ -152,7 +153,7 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 		}
 		seen[d.Dir] = true
 		hist := a.history(d.Dir)
-		titles := a.titles(ctx, d.Dir)
+		sums := a.summaries(ctx, d.Dir)
 		files, _ := filepath.Glob(filepath.Join(d.Dir, "conversations", "*.db"))
 		for _, path := range files {
 			mod, size, err := sqliteStamp(path)
@@ -162,9 +163,11 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 			id := strings.TrimSuffix(filepath.Base(path), ".db")
 			key := "agy/" + d.Account + "/" + id
 			_, wasAlive := prevAlive[key]
+			sum := sums[id]
 			c := &agyConv{key: key, wasAlive: wasAlive, candidate: !mod.Before(since) || wasAlive,
-				lockPath: filepath.Join(d.Dir, "presence", id+".lock"),
-				s:        Session{Agent: "agy", Account: d.Account, ID: id, Path: path, Title: chat.Truncate(titles[id], 200), Size: size, ModTime: mod}}
+				lockPath:  filepath.Join(d.Dir, "presence", id+".lock"),
+				sumStatus: sum.status,
+				s:         Session{Agent: "agy", Account: d.Account, ID: id, Path: path, Title: chat.Truncate(sum.title, 200), Size: size, ModTime: mod}}
 			a.mu.Lock()
 			c.s.Cwd = hist.cwd(id, time.Time{})
 			a.mu.Unlock()
@@ -214,6 +217,9 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 		case alive:
 			nowAlive[c.key] = s.Path
 			s.Alive = true
+			if c.sumStatus != "" {
+				s.Status = c.sumStatus
+			}
 			if c.proc != nil {
 				s.PID, s.Ancestors = c.proc.pid, c.proc.ancestors
 				if s.Cwd == "" && c.proc.cwd != "" {
@@ -440,9 +446,9 @@ func (a *AgySource) history(dir string) *agyHistory {
 	return h
 }
 
-// titles returns the generated titles of dir's conversations, by conversation id. The
-// map is shared: callers only read it.
-func (a *AgySource) titles(ctx context.Context, dir string) map[string]string {
+// summaries returns the cached titles and run statuses of dir's conversations, by
+// conversation id. The map is shared: callers only read it.
+func (a *AgySource) summaries(ctx context.Context, dir string) map[string]agySummary {
 	a.mu.Lock()
 	s := a.sums[dir]
 	if s == nil {
