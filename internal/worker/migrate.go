@@ -548,7 +548,9 @@ func migrateApply(ctx context.Context, stateDir string, allowedRoots []string, p
 		_ = gitutil.RemoveTaskWorktree(cctx, info)
 		return fail(err)
 	}
-	if head, _ := gitutil.CurrentSHA(ctx, wtPath); head != p.Commit {
+	if head, err := gitutil.CurrentSHA(ctx, wtPath); err != nil {
+		return undo(fmt.Errorf("read the new worktree's HEAD: %w", err))
+	} else if head != p.Commit {
 		return undo(fmt.Errorf("the new worktree is at %q, not %s", head, p.Commit))
 	}
 	if on, _ := mgit(ctx, wtPath, "symbolic-ref", "-q", "--short", "HEAD"); on != branch {

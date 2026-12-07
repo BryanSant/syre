@@ -185,13 +185,36 @@ func IsGitRepo(ctx context.Context, dir string) (string, bool) {
 	return out, true
 }
 
-// CurrentSHA returns HEAD's full commit hash, or "" if the repository has no commits yet.
+// ErrNoCommits is CurrentSHA's error for a repository whose HEAD has no commit yet.
+var ErrNoCommits = errors.New("the repository has no commits yet")
+
+// CurrentSHA returns HEAD's full commit hash. Its error is ErrNoCommits for a repository
+// with no commits yet; any other failure (not a repository, git missing, a broken
+// repository) is returned as it is.
 func CurrentSHA(ctx context.Context, dir string) (string, error) {
-	out, err := runGit(ctx, dir, "rev-parse", "HEAD")
-	if err != nil {
-		return "", nil //nolint:nilerr // rev-parse fails when there are no commits yet
+	out, err := runGit(ctx, dir, "rev-parse", "--verify", "HEAD^{commit}")
+	if err == nil {
+		return out, nil
 	}
-	return out, nil
+	// rev-parse fails the same way for an unborn HEAD and for a broken one: an unborn
+	// HEAD is a symbolic ref to a branch that does not exist yet.
+	if _, gdErr := runGit(ctx, dir, "rev-parse", "--git-dir"); gdErr == nil {
+		if ref, symErr := runGit(ctx, dir, "symbolic-ref", "-q", "HEAD"); symErr == nil && ref != "" {
+			if _, refErr := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", ref); refErr != nil {
+				return "", ErrNoCommits
+			}
+		}
+	}
+	return "", fmt.Errorf("read HEAD of %s: %w", dir, err)
+}
+
+// baseSHAOf is CurrentSHA for a worktree's base: "" for a repository with no commits.
+func baseSHAOf(ctx context.Context, dir string) (string, error) {
+	sha, err := CurrentSHA(ctx, dir)
+	if errors.Is(err, ErrNoCommits) {
+		return "", nil
+	}
+	return sha, err
 }
 
 // ErrInvalidWorktreeName is returned when a task ID cannot be used as a worktree directory.
@@ -241,7 +264,10 @@ func CreateWorktreeInfo(ctx context.Context, repoRoot, taskID, branch string) (W
 	if _, statErr := os.Lstat(worktreePath); statErr == nil {
 		return WorktreeInfo{}, fmt.Errorf("worktree path already exists: %s", worktreePath)
 	}
-	baseSHA, _ := CurrentSHA(ctx, repoRoot)
+	baseSHA, err := baseSHAOf(ctx, repoRoot)
+	if err != nil {
+		return WorktreeInfo{}, err
+	}
 	info := WorktreeInfo{Path: worktreePath, BaseSHA: baseSHA, RepoRoot: repoRoot, Branch: branch}
 
 	if err := os.MkdirAll(filepath.Dir(worktreePath), 0o755); err != nil {
@@ -275,10 +301,12 @@ func RemoveTaskWorktree(ctx context.Context, info WorktreeInfo) error {
 		return nil
 	}
 	err := RemoveWorktree(ctx, info.RepoRoot, info.Path)
-	_ = ReapDecisionCheckpoints(ctx, info.RepoRoot)
+	if rErr := ReapDecisionCheckpoints(ctx, info.RepoRoot); rErr != nil {
+		err = errors.Join(err, fmt.Errorf("reap decision checkpoints: %w", rErr))
+	}
 	if info.CreatedBranch && info.Branch != "" {
-		if _, bErr := runGit(ctx, info.RepoRoot, "branch", "-D", "--", info.Branch); bErr != nil && err == nil {
-			err = bErr
+		if _, bErr := runGit(ctx, info.RepoRoot, "branch", "-D", "--", info.Branch); bErr != nil {
+			err = errors.Join(err, bErr)
 		}
 	}
 	return err
@@ -346,13 +374,17 @@ func CloneRepoWith(ctx context.Context, remoteURL, destDir string, o CloneOption
 }
 
 // CloneRepo clones remoteURL into destDir (creating parent directories as needed).
-// If destDir is already a git repository, it performs a best-effort fetch instead.
+// If destDir is already a git repository, it fetches every remote instead (and fails
+// when that fetch fails).
 func CloneRepo(ctx context.Context, remoteURL, destDir string) error {
 	if strings.TrimSpace(remoteURL) == "" {
 		return fmt.Errorf("remote_url is required to clone")
 	}
 	if _, ok := IsGitRepo(ctx, destDir); ok {
-		_, _ = runGit(ctx, destDir, "fetch", "--all", "--prune")
+		// Work must not start from a clone that silently stayed behind its remote.
+		if _, err := runGit(ctx, destDir, "fetch", "--all", "--prune"); err != nil {
+			return fmt.Errorf("update the existing clone: %w", err)
+		}
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(destDir), 0o755); err != nil {
@@ -432,9 +464,13 @@ func CreateStackedWorktreeAt(ctx context.Context, repoRoot, worktreePath, baseBr
 	}
 
 	baseRef := resolveBaseRef(ctx, repoRoot, baseBranch)
-	baseSHA, _ := runGit(ctx, repoRoot, "rev-parse", baseRef)
+	baseSHA, _ := runGit(ctx, repoRoot, "rev-parse", baseRef) // "" when baseRef does not resolve: HEAD below
 	if baseSHA == "" {
-		baseSHA, _ = CurrentSHA(ctx, repoRoot)
+		head, err := baseSHAOf(ctx, repoRoot)
+		if err != nil {
+			return WorktreeInfo{}, err
+		}
+		baseSHA = head
 	}
 	info := WorktreeInfo{Path: worktreePath, BaseSHA: baseSHA, RepoRoot: repoRoot, Branch: targetBranch}
 
@@ -445,7 +481,11 @@ func CreateStackedWorktreeAt(ctx context.Context, repoRoot, worktreePath, baseBr
 					return WorktreeInfo{}, fmt.Errorf("create worktree for existing branch %s: %w", targetBranch, err)
 				}
 			}
-			if sha, _ := CurrentSHA(ctx, worktreePath); sha != "" {
+			sha, err := baseSHAOf(ctx, worktreePath)
+			if err != nil {
+				return WorktreeInfo{}, errors.Join(err, RemoveWorktree(ctx, repoRoot, worktreePath))
+			}
+			if sha != "" {
 				info.BaseSHA = sha
 			}
 			return info, nil
@@ -493,15 +533,20 @@ func CreateStackedWorktreeAt(ctx context.Context, repoRoot, worktreePath, baseBr
 		for _, u := range unmerged {
 			if _, err := runGitAs(ctx, worktreePath, "merge", "--no-edit", u.sha); err != nil {
 				isConflict, files := conflictFiles(ctx, worktreePath)
-				_, _ = runGit(ctx, worktreePath, "merge", "--abort")
-				_ = RemoveTaskWorktree(ctx, info)
+				_, _ = runGit(ctx, worktreePath, "merge", "--abort") // the worktree is removed next: a failed abort leaves nothing behind
+				// A worktree left behind would fail the next attempt's "already exists" check.
+				rmErr := RemoveTaskWorktree(ctx, info)
 				if isConflict {
-					return WorktreeInfo{}, &StackConflictError{Branch: u.branch, Files: files}
+					return WorktreeInfo{}, errors.Join(&StackConflictError{Branch: u.branch, Files: files}, rmErr)
 				}
-				return WorktreeInfo{}, fmt.Errorf("merge stack branch %s: %w", u.branch, err)
+				return WorktreeInfo{}, errors.Join(fmt.Errorf("merge stack branch %s: %w", u.branch, err), rmErr)
 			}
 		}
-		if headSHA, _ := CurrentSHA(ctx, worktreePath); headSHA != "" {
+		headSHA, err := baseSHAOf(ctx, worktreePath)
+		if err != nil {
+			return WorktreeInfo{}, errors.Join(err, RemoveTaskWorktree(ctx, info))
+		}
+		if headSHA != "" {
 			info.BaseSHA = headSHA
 		}
 	}
@@ -517,8 +562,9 @@ func resolveStackBranchSHA(ctx context.Context, repoRoot, branch string) (string
 		return sha, nil
 	}
 	remote, _ := primaryRemote(ctx, repoRoot)
+	var fetchErr error
 	if remote != "" {
-		_, _ = runGit(ctx, repoRoot, "fetch", remote, branch)
+		_, fetchErr = runGit(ctx, repoRoot, "fetch", remote, branch)
 		if sha, err := runGit(ctx, repoRoot, "rev-parse", "--verify", "--quiet", "refs/remotes/"+remote+"/"+branch+"^{commit}"); err == nil && sha != "" {
 			return sha, nil
 		}
@@ -530,6 +576,9 @@ func resolveStackBranchSHA(ctx context.Context, repoRoot, branch string) (string
 		if sha, err := runGit(ctx, repoRoot, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil && sha != "" {
 			return sha, nil
 		}
+	}
+	if fetchErr != nil {
+		return "", fmt.Errorf("stack branch %q not found locally, and fetching it failed: %w", branch, fetchErr)
 	}
 	return "", fmt.Errorf("stack branch %q not found locally or on remote", branch)
 }
@@ -575,9 +624,11 @@ func CleanupWorktree(ctx context.Context, repoRoot, workdir string, pruneEmptyPa
 	if err := RemoveWorktree(ctx, repoRoot, workdir); err != nil {
 		return err
 	}
-	_ = ReapDecisionCheckpoints(ctx, repoRoot)
+	if err := ReapDecisionCheckpoints(ctx, repoRoot); err != nil {
+		return fmt.Errorf("worktree removed; reap decision checkpoints: %w", err)
+	}
 	if pruneEmptyParent {
-		_ = os.Remove(filepath.Dir(workdir))
+		_ = os.Remove(filepath.Dir(workdir)) // fails while the parent still holds other worktrees: it stays
 	}
 	return nil
 }
@@ -592,7 +643,10 @@ func CaptureSummary(ctx context.Context, dir, baseSHA string) (*protocol.GitSumm
 		BaseSHA: baseSHA,
 	}
 
-	headSHA, _ := CurrentSHA(ctx, dir)
+	headSHA, err := baseSHAOf(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
 	summary.HeadSHA = headSHA
 
 	if statusOut, err := runGit(ctx, dir, "status", "--short"); err == nil && statusOut != "" {
@@ -908,6 +962,8 @@ func CleanupSyreWorktree(ctx context.Context, workdir string) error {
 	if err := RemoveWorktree(ctx, repoRoot, workdir); err != nil {
 		return err
 	}
-	_ = ReapDecisionCheckpoints(ctx, repoRoot)
+	if err := ReapDecisionCheckpoints(ctx, repoRoot); err != nil {
+		return fmt.Errorf("worktree removed; reap decision checkpoints: %w", err)
+	}
 	return nil
 }

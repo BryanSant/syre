@@ -155,3 +155,25 @@ func TestWorktreeAndCaptureSummary(t *testing.T) {
 		t.Fatalf("CleanupSyreWorktree error: %v", err)
 	}
 }
+
+func TestCurrentSHAErrors(t *testing.T) {
+	ctx := context.Background()
+
+	empty := t.TempDir()
+	if _, err := runGit(ctx, empty, "init", "-b", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if sha, err := CurrentSHA(ctx, empty); !errors.Is(err, ErrNoCommits) || sha != "" {
+		t.Fatalf("CurrentSHA(no commits) = %q, %v; want ErrNoCommits", sha, err)
+	}
+
+	notRepo := t.TempDir()
+	if sha, err := CurrentSHA(ctx, notRepo); err == nil || errors.Is(err, ErrNoCommits) || sha != "" {
+		t.Fatalf("CurrentSHA(not a repository) = %q, %v; want an error other than ErrNoCommits", sha, err)
+	}
+
+	repo := initCheckpointTestRepo(t)
+	if sha, err := CurrentSHA(ctx, repo); err != nil || len(sha) != 40 {
+		t.Fatalf("CurrentSHA(repo) = %q, %v", sha, err)
+	}
+}

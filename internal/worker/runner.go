@@ -462,7 +462,12 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 				effectiveDir = info.Path
 				baseSHA = info.BaseSHA
 			} else {
-				baseSHA, _ = gitutil.CurrentSHA(setupCtx, effectiveDir)
+				head, err := gitutil.CurrentSHA(setupCtx, effectiveDir)
+				if err != nil && !errors.Is(err, gitutil.ErrNoCommits) {
+					r.failTask(req.TaskID, effectiveDir, fmt.Sprintf("read the base commit: %v", err))
+					return err
+				}
+				baseSHA = head
 			}
 		}
 	}

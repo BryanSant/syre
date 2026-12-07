@@ -33,13 +33,13 @@ func (p *provisionedBindings) undo(logger *slog.Logger, ownerID string) {
 	cctx, ccancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer ccancel()
 	for _, info := range p.created {
-		_ = gitutil.ReapDecisionCheckpoints(cctx, info.RepoRoot)
+		// RemoveTaskWorktree reaps the decision checkpoints too, and reports it when it can't.
 		if rmErr := gitutil.RemoveTaskWorktree(cctx, info); rmErr != nil && logger != nil {
 			logger.Warn("failed to remove worktree after launch failure", "owner_id", ownerID, "path", info.Path, "err", rmErr)
 		}
 	}
 	if len(p.created) > 0 && p.workdir != "" {
-		_ = os.Remove(p.workdir)
+		_ = os.Remove(p.workdir) // only when empty: a worktree that could not be removed keeps it, and is logged above
 	}
 }
 
@@ -191,9 +191,13 @@ func provisionBindings(
 		var info gitutil.WorktreeInfo
 		if reuseExisting {
 			if top, isGit := gitutil.IsGitRepo(ctx, wtPath); isGit {
-				baseSHA, _ := gitutil.CurrentSHA(ctx, repoRoot)
-				if baseSHA == "" {
-					baseSHA, _ = gitutil.CurrentSHA(ctx, top)
+				baseSHA, err := gitutil.CurrentSHA(ctx, repoRoot)
+				if errors.Is(err, gitutil.ErrNoCommits) {
+					baseSHA, err = gitutil.CurrentSHA(ctx, top)
+				}
+				if err != nil && !errors.Is(err, gitutil.ErrNoCommits) {
+					res.undo(logger, issueDirName)
+					return nil, fmt.Errorf("read the base commit of %s: %w", repoName, err)
 				}
 				info = gitutil.WorktreeInfo{
 					Path:     top,

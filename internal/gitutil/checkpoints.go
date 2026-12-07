@@ -96,8 +96,8 @@ func CreateDecisionCheckpoint(ctx context.Context, dir, questionSID string) (ref
 		return "", "", fmt.Errorf("create temp index: %w", err)
 	}
 	tmpPath := tmpFile.Name()
-	_ = tmpFile.Close()
-	_ = os.Remove(tmpPath)
+	_ = tmpFile.Close()    // only its name is used: git creates the index there
+	_ = os.Remove(tmpPath) // git cannot use an empty file as an index; one left here fails read-tree below
 	defer os.Remove(tmpPath)
 
 	env := []string{"GIT_INDEX_FILE=" + tmpPath}
@@ -147,7 +147,12 @@ func RevertToDecisionCheckpoint(ctx context.Context, dir, ref string) error {
 		return fmt.Errorf("decision checkpoint %s not found or unreachable", ref)
 	}
 
-	msg, _ := runGit(ctx, dir, "log", "-1", "--format=%B", targetSHA)
+	msg, err := runGit(ctx, dir, "log", "-1", "--format=%B", targetSHA)
+	if err != nil {
+		// Without the message a snapshot reads as a plain commit, and HEAD would be reset
+		// onto the synthetic snapshot commit.
+		return fmt.Errorf("read decision checkpoint %s: %w", ref, err)
+	}
 	isSnapshot := strings.HasPrefix(strings.TrimSpace(msg), decisionSnapshotCommitPrefix)
 	baseHeadSHA := targetSHA
 	if isSnapshot {
@@ -190,13 +195,20 @@ func RevertToDecisionCheckpoint(ctx context.Context, dir, ref string) error {
 // checkCheckpointNotMerged refuses to revert if the current feature branch has post-decision
 // commits that are already merged into the repository's default branch.
 func checkCheckpointNotMerged(ctx context.Context, dir, baseHeadSHA string) error {
-	curHead, err := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", "HEAD")
-	if err != nil || curHead == "" || curHead == baseHeadSHA {
-		return nil //nolint:nilerr // no HEAD: nothing can be merged
+	// The check fails closed: a HEAD it cannot read is not a HEAD it may reset.
+	curHead, err := runGit(ctx, dir, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return fmt.Errorf("cannot revert: read HEAD: %w", err)
+	}
+	if curHead == baseHeadSHA {
+		return nil
 	}
 	curBranch, err := runGit(ctx, dir, "rev-parse", "--abbrev-ref", "HEAD")
-	if err != nil || curBranch == "" || curBranch == "HEAD" {
-		return nil //nolint:nilerr // detached or unreadable HEAD: no branch to check
+	if err != nil {
+		return fmt.Errorf("cannot revert: read the current branch: %w", err)
+	}
+	if curBranch == "HEAD" {
+		return nil // detached: no branch to check
 	}
 	defBranch := detectDefaultBranchName(ctx, dir)
 	if defBranch == "" || defBranch == curBranch {

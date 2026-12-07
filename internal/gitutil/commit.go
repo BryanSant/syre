@@ -56,9 +56,12 @@ func ResolveCommit(ctx context.Context, repoRoot, ref, sha string) (string, erro
 		}
 		// A commit no branch reaches (a merged PR's head on some forges): by its id.
 		if len(sha) == 40 || len(sha) == 64 {
-			_, _ = runGit(ctx, repoRoot, "fetch", "--quiet", remote, sha)
+			_, fetchErr := runGit(ctx, repoRoot, "fetch", "--quiet", remote, sha)
 			if id := verify(sha); id != "" {
 				return id, nil
+			}
+			if fetchErr != nil {
+				return "", fmt.Errorf("commit %s is not on %s: %w", sha, remote, fetchErr)
 			}
 		}
 		return "", fmt.Errorf("commit %s is not on %s", sha, remote)
@@ -66,18 +69,22 @@ func ResolveCommit(ctx context.Context, repoRoot, ref, sha string) (string, erro
 	if !ValidRef(ref) {
 		return "", fmt.Errorf("%q is not a branch or tag name", ref)
 	}
+	var tagsErr error
 	if remote != "" {
 		if _, err := runGit(ctx, repoRoot, "fetch", "--quiet", remote, "+refs/heads/"+ref+":refs/remotes/"+remote+"/"+ref); err == nil {
 			if id := verify("refs/remotes/" + remote + "/" + ref); id != "" {
 				return id, nil
 			}
 		}
-		_, _ = runGit(ctx, repoRoot, "fetch", "--quiet", "--tags", remote)
+		_, tagsErr = runGit(ctx, repoRoot, "fetch", "--quiet", "--tags", remote)
 	}
 	for _, rev := range []string{"refs/heads/" + ref, "refs/tags/" + ref} {
 		if id := verify(rev); id != "" {
 			return id, nil
 		}
+	}
+	if tagsErr != nil {
+		return "", fmt.Errorf("no branch or tag %q in %s, and fetching %s failed: %w", ref, repoRoot, remote, tagsErr)
 	}
 	return "", fmt.Errorf("no branch or tag %q in %s", ref, repoRoot)
 }
