@@ -3,71 +3,44 @@
 package shells
 
 import (
-	"errors"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/BryanSant/syre/internal/worker/procs"
 )
 
-// toolhelpSource reads the process table with a Toolhelp snapshot (pid, parent, image
-// name). Start time, CPU, I/O and the command line need a process handle, so they are read
-// only for processes in a session's tree (Details, Argv). Windows has no process groups.
-type toolhelpSource struct{}
-
-// procGetProcessIoCounters is kernel32's GetProcessIoCounters (x/sys has no wrapper).
-var procGetProcessIoCounters = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessIoCounters")
+// ntSource reads the process table with one NtQuerySystemInformation call
+// (internal/worker/procs): pid, parent, image name, start time, CPU and I/O for every
+// process, whoever owns it, without opening a handle to any. A Toolhelp snapshot carries
+// no start time, and reading it per process needs a handle the OS may refuse (another
+// user's or a protected process): such a shell's start then read as zero, and its age as
+// two thousand years. Only the command line needs a handle (Argv). Windows has no
+// process groups.
+type ntSource struct{}
 
 // OSSource returns the process table of this machine.
-func OSSource() Source { return toolhelpSource{} }
+func OSSource() Source { return ntSource{} }
 
-func (toolhelpSource) Snapshot() ([]Proc, error) {
-	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+func (ntSource) Snapshot() ([]Proc, error) {
+	list, err := procs.ReadTable()
 	if err != nil {
 		return nil, err
 	}
-	defer windows.CloseHandle(snap)
-	var out []Proc
-	var e windows.ProcessEntry32
-	e.Size = uint32(unsafe.Sizeof(e))
-	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
-		if e.ProcessID == 0 {
-			continue
-		}
-		out = append(out, Proc{PID: int(e.ProcessID), PPID: int(e.ParentProcessID), Name: windows.UTF16ToString(e.ExeFile[:])})
-	}
-	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
-		return nil, err
+	out := make([]Proc, 0, len(list))
+	for _, p := range list {
+		out = append(out, Proc{PID: p.PID, PPID: p.PPID, Name: p.Name, Start: p.Start,
+			CPU: p.CPU, CPUKnown: true, IO: p.IO, IOKnown: p.IOKnown})
 	}
 	return out, nil
 }
 
-func (toolhelpSource) Details(p *Proc) {
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(p.PID))
-	if err != nil {
-		return
-	}
-	defer windows.CloseHandle(h)
-	var created, exited, kernel, user windows.Filetime
-	if windows.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
-		return
-	}
-	p.Start = time.Unix(0, created.Nanoseconds())
-	ft := func(f windows.Filetime) time.Duration {
-		return time.Duration(int64(f.HighDateTime)<<32|int64(f.LowDateTime)) * 100
-	}
-	p.CPU, p.CPUKnown = ft(kernel)+ft(user), true
-	// Read, write and other transfers: files, pipes, and sockets (AFD requests count as
-	// other transfers).
-	var ioc windows.IO_COUNTERS
-	if r, _, _ := procGetProcessIoCounters.Call(uintptr(h), uintptr(unsafe.Pointer(&ioc))); r != 0 {
-		p.IO, p.IOKnown = ioc.ReadTransferCount+ioc.WriteTransferCount+ioc.OtherTransferCount, true
-	}
-}
+// Details has nothing to add: the table carries it all.
+func (ntSource) Details(*Proc) {}
 
 // Argv reads the command line with NtQueryInformationProcess
 // (ProcessCommandLineInformation, Windows 8.1+) and splits it the way the C runtime does.
-func (toolhelpSource) Argv(pid int) []string {
+func (ntSource) Argv(pid int) []string {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
 		return nil
