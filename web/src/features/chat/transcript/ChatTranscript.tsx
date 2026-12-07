@@ -119,6 +119,10 @@ function nonImageFilesOf(item: UserItem): string[] {
   return item.files.filter((f) => !imgPaths.has(f));
 }
 
+function sameStrings(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((s, i) => s === b[i]);
+}
+
 function turnTimeOf(t: TurnBlock): { text: string; full: string } | null {
   const d = new Date(t.endedAt);
   if (Number.isNaN(d.getTime())) return null;
@@ -268,6 +272,9 @@ export function ChatTranscript(props: ChatTranscriptProps) {
 
   const roots = createMemo(() => app.pathRoots.peek(props.source));
 
+  // The paths the conversation's tools touched, for resolving bare file names in its
+  // markdown. Rebuilt on every transcript update (each token delta), so it compares by
+  // contents: the markdown and its file pills see a new list only when a path is added.
   const knownPaths = createMemo<string[]>(() => {
     const seen = new Set<string>();
     const out: string[] = [];
@@ -286,7 +293,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
     };
     collect(items());
     return out;
-  });
+  }, { equals: sameStrings });
 
   const pendingCards = createMemo(() =>
     items().filter(
