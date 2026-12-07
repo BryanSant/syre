@@ -71,8 +71,11 @@ function BranchTemplateField(props: BranchTemplateFieldProps) {
   const placeholder = () => props.placeholder || '{type}/{ref}-{slug}';
   const testId = () => props.testId || 'branch-template';
 
+  // Through a memo: the project is replaced on every fleet update, and an effect reruns its
+  // apply with its compute, which would wipe a template the person is still typing.
+  const value = createMemo(() => props.value ?? '');
   createEffect(
-    () => props.value ?? '',
+    value,
     (v) => {
       setDraft(v);
     },

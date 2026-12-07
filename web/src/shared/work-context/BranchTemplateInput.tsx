@@ -34,8 +34,10 @@ export function BranchTemplateInput(props: BranchTemplateInputProps) {
   const label = createMemo(() => props.label ?? 'Branch name template');
   const testId = createMemo(() => props.testId ?? 'branch-template');
 
+  // Through a memo, so a parent that rebuilds its value does not wipe a template being typed.
+  const value = createMemo(() => props.value ?? '');
   createEffect(
-    () => props.value ?? '',
+    value,
     (val) => {
       setDraft(val);
     },

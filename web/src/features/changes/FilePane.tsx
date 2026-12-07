@@ -88,8 +88,11 @@ export function FilePane(props: FilePaneProps) {
   );
 
   // A different file starts as its diff, from the range's own start.
+  // The key through a memo: the file's entry is rebuilt whenever the diff is read again, and
+  // an effect reruns its apply with its compute, which would drop the person's mode.
+  const fileKey = createMemo(() => props.file.key);
   createEffect(
-    () => props.file.key,
+    fileKey,
     () => {
       setMode('diff');
       setSinceSeen(false);
