@@ -79,6 +79,10 @@ func evAt(kind protocol.ChatEventKind, status protocol.ChatStatus, text string) 
 	return protocol.AgentChatEvent{Kind: kind, Status: status, Text: text}
 }
 
+func toolEv(id, name string, status protocol.ToolCallStatus) protocol.AgentChatEvent {
+	return protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &protocol.AgentToolCall{ID: id, Name: name, Status: status}}
+}
+
 func node(pid int, kind protocol.NodeKind, cmd string, busy bool) ownership.Proc {
 	return ownership.Proc{ProcNode: ownership.ProcNode{PID: pid, Kind: kind}, Command: cmd, Busy: busy}
 }
@@ -126,17 +130,37 @@ func TestInferIdle(t *testing.T) {
 			evs: append(append([]protocol.AgentChatEvent(nil), working...), evAt(protocol.EventStatus, protocol.ChatStatusAwaitingDecision, "approve Bash"))},
 		{name: "published waiting", published: protocol.ChatStatusAwaitingDecision, evs: working, ticks: 300,
 			want: protocol.ChatStatusAwaitingDecision},
-		{name: "published working", published: protocol.ChatStatusWorking, evs: working, ticks: 61, want: protocol.ChatStatusIdle},
+		// The agent's own word (claude's status file, agy's run status): a long model
+		// request at idle CPU stays working.
+		{name: "published working", published: protocol.ChatStatusWorking, evs: working, ticks: 600, want: protocol.ChatStatusWorking},
+		{name: "published working over idle records", published: protocol.ChatStatusWorking, ticks: 600, want: protocol.ChatStatusWorking,
+			evs: append(append([]protocol.AgentChatEvent(nil), working...), evAt(protocol.EventStatus, protocol.ChatStatusIdle, ""))},
 		{name: "a permission prompt open", ticks: 300, want: protocol.ChatStatusWorking,
 			evs: append(append([]protocol.AgentChatEvent(nil), working...), protocol.AgentChatEvent{Kind: protocol.EventToolCall,
 				ToolCall: &protocol.AgentToolCall{ID: "call-1", Name: "bash", Status: protocol.ToolPending}})},
 		{name: "a question open", ticks: 300, want: protocol.ChatStatusWorking,
 			evs: append(append([]protocol.AgentChatEvent(nil), working...), protocol.AgentChatEvent{Kind: protocol.EventElicitation,
 				Elicitation: &protocol.AgentElicitation{ID: "q1", Kind: protocol.ElicitPermission}})},
-		{name: "a permission prompt answered", ticks: 61, want: protocol.ChatStatusIdle,
+		{name: "a permission prompt answered, the tool still running", ticks: 600, want: protocol.ChatStatusWorking,
 			evs: append(append([]protocol.AgentChatEvent(nil), working...),
-				protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &protocol.AgentToolCall{ID: "call-1", Name: "bash", Status: protocol.ToolPending}},
-				protocol.AgentChatEvent{Kind: protocol.EventToolCall, ToolCall: &protocol.AgentToolCall{ID: "call-1", Name: "bash", Status: protocol.ToolRunning}})},
+				toolEv("call-1", "bash", protocol.ToolPending), toolEv("call-1", "bash", protocol.ToolRunning))},
+		{name: "a long MCP call, idle agent and server", ticks: 600, want: protocol.ChatStatusWorking,
+			procs: activity.Procs{node(20, protocol.NodeServer, "npx @playwright/mcp", true)},
+			evs:   append(append([]protocol.AgentChatEvent(nil), working...), toolEv("call-2", "mcp__playwright__browser_navigate", protocol.ToolRunning))},
+		{name: "a sub-agent call open", ticks: 600, want: protocol.ChatStatusWorking,
+			evs: append(append([]protocol.AgentChatEvent(nil), working...), toolEv("call-3", "Task", protocol.ToolRunning))},
+		{name: "a web fetch with no status yet", ticks: 600, want: protocol.ChatStatusWorking,
+			evs: append(append([]protocol.AgentChatEvent(nil), working...), toolEv("call-4", "WebFetch", ""))},
+		{name: "a tool call with its result", ticks: 61, want: protocol.ChatStatusIdle,
+			evs: append(append([]protocol.AgentChatEvent(nil), working...),
+				toolEv("call-5", "mcp__x__y", protocol.ToolRunning), toolEv("call-5", "mcp__x__y", protocol.ToolCompleted))},
+		{name: "a failed tool call", ticks: 61, want: protocol.ChatStatusIdle,
+			evs: append(append([]protocol.AgentChatEvent(nil), working...),
+				toolEv("call-6", "WebFetch", protocol.ToolRunning), toolEv("call-6", "WebFetch", protocol.ToolFailed))},
+		{name: "a question resolved", ticks: 61, want: protocol.ChatStatusIdle,
+			evs: append(append([]protocol.AgentChatEvent(nil), working...),
+				protocol.AgentChatEvent{Kind: protocol.EventElicitation, Elicitation: &protocol.AgentElicitation{ID: "q1", Kind: protocol.ElicitPermission}},
+				protocol.AgentChatEvent{Kind: protocol.EventElicitationOK, Elicitation: &protocol.AgentElicitation{ID: "q1", Kind: protocol.ElicitPermission}})},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

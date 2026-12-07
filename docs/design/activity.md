@@ -357,10 +357,18 @@ transcript but keeps its shell busy, and a long model request keeps the agent on
 The window restarts at any observation that shows work, so it counts from when the agent
 last did something, never from the last record alone.
 
-It never fires for a row not working (a published or recorded `awaiting_decision`
-included), for a question or permission prompt the records left open (an elicitation, a
-`pending` tool call), for a row whose process the tracker doesn't find, or for anything but
-an observed row. When it fires it ends the turn as a real end does: a `turn_end` with stop
+It is for a working status derived from the records that nothing ended, and never
+overrides the agent's own word: a working status the agent published (`Session.Status`:
+claude's `sessions/<pid>.json` busy or shell, agy's run status `RUNNING`/`BUSY`; no source
+sets one other than done any other way) blocks it, which also covers those agents' long
+model requests. So does any tool call the records started and gave no result yet
+(pending, running or no status, until completed or failed), whatever the tool: a shell,
+an MCP tool, a sub-agent, a web fetch. It reads that from the normalized events every
+reader emits, closing them all at a prompt or a turn end. A long MCP call whose server
+waits on the network keeps the row working this way, whatever the CPU says. It never
+fires either for a row not working (a published or recorded `awaiting_decision`
+included), for a question the records left open (an elicitation), for a row whose process
+the tracker doesn't find, or for anything but an observed row. When it fires it ends the turn as a real end does: a `turn_end` with stop
 reason `inferred_idle` (`protocol.StopInferredIdle`) to the transcripts being viewed (and at
 the end of a transcript read while it holds), then the row idle with its settlement; syred
 logs it once at INFO with the agent, session and facts, since a firing means that agent's

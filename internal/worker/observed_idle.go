@@ -11,7 +11,10 @@ import (
 // Inferred idle (docs/design/activity.md, "Inferred idle"): an observed row stuck in
 // working goes idle once its agent has clearly stopped working, though its records hold
 // no end of turn syred recognises (an interrupt the agent's reader doesn't know yet). It
-// needs all three, held together for inferIdleQuiet:
+// applies only to a working status derived from the records: never to one the agent
+// published itself (Session.Status: claude's status file, agy's run status), nor while
+// the records hold an open tool call (of any tool) or an open question. It needs all
+// three, held together for inferIdleQuiet:
 //
 //   - the records are quiet: nothing new from the conversation's records or published
 //     status;
@@ -41,8 +44,8 @@ const (
 type inferStep int
 
 const (
-	// inferNone: the net doesn't apply (not working, asking the user, already inferred,
-	// no live process).
+	// inferNone: the net doesn't apply (not working, working as the agent published,
+	// a tool call or question open, already inferred, no live process).
 	inferNone inferStep = iota
 	// inferBusy: something shows work (the tree, the CPU, or nothing to tell by).
 	inferBusy
@@ -63,9 +66,9 @@ type idleNet struct {
 	// inferred: the net ended the turn at firedAt, and nothing new came since.
 	inferred bool
 	firedAt  time.Time
-	// asks are the questions and permission prompts the records left open (elicitation
-	// or pending tool call ids): the agent waits for the user.
-	asks map[string]bool
+	// open are the tool calls and questions the records started and never ended
+	// (openKey): the agent runs a tool or waits for the user, whatever the CPU says.
+	open map[openKey]bool
 }
 
 // idleFacts is what the process side knows of a row at one observation.
@@ -76,6 +79,20 @@ type idleFacts struct {
 	use   shells.AgentUse
 	// work names the live work in the row's tree ("" none).
 	work string
+}
+
+// openKind is what an open item of the records is.
+type openKind int
+
+const (
+	openTool     openKind = iota // a tool call with no result yet
+	openQuestion                 // an elicitation (question, permission) not resolved
+)
+
+// openKey names an open item: its kind and the agent's id for it.
+type openKey struct {
+	kind openKind
+	id   string
 }
 
 // heard notes an update of the conversation: new records or a change of its published
@@ -90,23 +107,33 @@ func (n *idleNet) heard(u observe.Update, now time.Time) {
 	}
 }
 
-// note follows the prompts an event opens or closes.
+// note follows the tool calls and questions an event opens or closes, from the
+// normalized events every reader emits: a tool call is open from its call (pending,
+// running, or no status) until its result (completed, failed), whatever the tool (a
+// shell, an MCP tool, a sub-agent, a web fetch). A prompt or a turn end closes them all.
 func (n *idleNet) note(ev protocol.AgentChatEvent) {
 	switch ev.Kind {
 	case protocol.EventElicitation:
 		if ev.Elicitation != nil {
-			n.ask(ev.Elicitation.ID, true)
+			n.mark(openKey{openQuestion, ev.Elicitation.ID}, true)
 		}
 	case protocol.EventElicitationOK:
 		if ev.Elicitation != nil {
-			n.ask(ev.Elicitation.ID, false)
+			n.mark(openKey{openQuestion, ev.Elicitation.ID}, false)
 		}
 	case protocol.EventToolCall:
-		if ev.ToolCall != nil {
-			n.ask("tool:"+ev.ToolCall.ID, ev.ToolCall.Status == protocol.ToolPending)
+		if ev.ToolCall == nil || ev.ToolCall.ID == "" {
+			return
 		}
+		open := true
+		switch ev.ToolCall.Status {
+		case protocol.ToolCompleted, protocol.ToolFailed:
+			open = false
+		case protocol.ToolPending, protocol.ToolRunning:
+		}
+		n.mark(openKey{openTool, ev.ToolCall.ID}, open)
 	case protocol.EventUserMessage, protocol.EventTurnEnd:
-		clear(n.asks)
+		clear(n.open)
 	case protocol.EventSessionReady, protocol.EventMessage, protocol.EventMessageDelta, protocol.EventThoughtDelta,
 		protocol.EventStatus, protocol.EventPlan, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTitle,
 		protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard,
@@ -114,15 +141,15 @@ func (n *idleNet) note(ev protocol.AgentChatEvent) {
 	}
 }
 
-func (n *idleNet) ask(id string, open bool) {
+func (n *idleNet) mark(k openKey, open bool) {
 	if !open {
-		delete(n.asks, id)
+		delete(n.open, k)
 		return
 	}
-	if n.asks == nil {
-		n.asks = map[string]bool{}
+	if n.open == nil {
+		n.open = map[openKey]bool{}
 	}
-	n.asks[id] = true
+	n.open[k] = true
 }
 
 // status is the row's status with an inferred idle applied.
@@ -133,9 +160,11 @@ func (n *idleNet) status(s protocol.ChatStatus) protocol.ChatStatus {
 	return s
 }
 
-// step takes one observation of a row showing status.
+// step takes one observation of a row showing status. A working status the agent
+// published (Session.Status: only an agent's own status file or store sets one other
+// than done, observe.Session) is the agent's word, never overridden.
 func (n *idleNet) step(now time.Time, status protocol.ChatStatus, f idleFacts) inferStep {
-	if n.inferred || status != protocol.ChatStatusWorking || !f.alive || len(n.asks) > 0 {
+	if n.inferred || status != protocol.ChatStatusWorking || n.pub == protocol.ChatStatusWorking || !f.alive || len(n.open) > 0 {
 		n.calmSince = time.Time{}
 		return inferNone
 	}
