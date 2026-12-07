@@ -1,7 +1,8 @@
 # Runbooks: host preparation that syred applies (design)
 
-Status: built (F7 part a). Scheduled maintenance checks are part b. Linked from
-[factory.md](factory.md) and [modules.md](modules.md).
+Status: built (F7 part a). Scheduled maintenance checks, part b, are
+[maintenance.md](maintenance.md); its drift check runs a runbook's checks again. Linked
+from [factory.md](factory.md) and [modules.md](modules.md).
 
 A **runbook** is a repo's `.syre/host.toml`: ordered, idempotent steps that take a host
 from what it is to what the project needs (a reverse proxy, a database, a firewall, what

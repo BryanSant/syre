@@ -27,6 +27,7 @@ policy in plain words, editable periods and **Compact now**).
 | Blob store (`<home>/blobs`, outside the database) | The blob collector's mark and sweep (`blob.Service.Collect`, the one path that deletes blobs): a blob no `blob.Referrer` names (the pipeline domain's artifact and image rows; through `Pins`, live releases, pending mirror bundles and everything the registry still records) is deleted once it is a day old and was not kept (`Keep`: told to a machine or client, or about to be named) in the last day. |
 | `releases`, `deploys`, `deploy_targets` ([factory.md](factory.md#retention-of-releases-deploys-and-incidents)) | What is live is kept (each project's latest release, each environment's current and previous release and the deploys that say so, deploys that have not ended and the releases they apply or return to); besides that each project keeps its **last 20 releases** and each environment its **last 50 deploys**. A release goes with its deploys, a deploy with its targets. `deploy_decisions` are kept (the decision timing). |
 | `incidents` and their timelines, machines and fixes | Every open incident; each project's **last 50 resolved** ones (by when they resolved). |
+| `maintenance_results` ([maintenance.md](maintenance.md#retention)) | Each schedule's **last 100** finished results and any outstanding one. Schedules are a person's and are kept. |
 | `review_decisions` | Kept, like reviews: a row per Review decision ([factory.md](factory.md#decision-timing)). |
 | `devices`, `pairing_codes`, `machine_join_codes` | Expired codes and revoked devices pruned after a day (`PruneAuth`, join-code creation). |
 | Everything else (questions, holds, requests, overrides, vetoes, reviews, settings, memory) | Small; kept until the related work or machine is deleted. |
@@ -61,7 +62,7 @@ than the detail they summarise) and stored in `settings`.
 
 The hub runs a pass three minutes after start and then hourly (`retentionLoop`). A pass
 walks the steps `tasks`, `chats`, `fleet`, `usage` (`store.CompactSteps`), then the
-factory domains' `pipeline`, `deploys` and `incidents`,
+factory domains' `pipeline`, `deploys`, `incidents`, `maintenance` and `registry`,
 each in batches of at most 500 rows, one short transaction per batch (`CompactHistory`),
 and sleeps 20 ms between batches so other writers get the hub's single SQLite connection.
 A periodic pass stops after 1,000 batches; the next pass continues. Every batch is atomic
@@ -78,7 +79,8 @@ digests the root's `Pins` name (the `blob.Referrer`s other domains add: the depl
 domain's live releases, factory.md "Deploys"). If one fails, the step is skipped this pass, and so is the blob
 sweep: nothing an unanswered Referrer might need is deleted. The deploy domain's `deploys`
 step (`deploy.Service.Compact`) and the incident domain's `incidents` step
-(`incident.Service.Compact`) delete by count, not age (see the table); a release they
+(`incident.Service.Compact`), like the maintenance domain's `maintenance` step
+(`maintenance.Service.Compact`), delete by count, not age (see the table); a release they
 delete stops pinning its artifacts, which the next pass's `pipeline` step may then drop.
 
 The registry's `registry` step (`registry.Service.Compact`) forgets what is not live (see
