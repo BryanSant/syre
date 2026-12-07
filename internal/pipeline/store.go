@@ -49,8 +49,15 @@ type Store interface {
 	// FindArtifact returns the artifact called name of the newest run of repoID at commit
 	// sha that has one (ErrNotFound when none does).
 	FindArtifact(ctx context.Context, repoID, sha, name string) (Artifact, error)
-	// ArtifactDigests returns every digest an artifact names, once each.
-	ArtifactDigests(ctx context.Context) ([]string, error)
+	// Digests returns every digest an artifact or an image (its manifest and every blob
+	// it reaches) names, once each.
+	Digests(ctx context.Context) ([]string, error)
+
+	// ListImages returns images, the newest run's first, then by name.
+	ListImages(ctx context.Context, f ImageFilter) ([]Image, error)
+	// FindImage returns the image called name of the newest run of repoID at commit sha
+	// that has one (ErrNotFound when none does).
+	FindImage(ctx context.Context, repoID, sha, name string) (Image, error)
 
 	// Compact runs one bounded retention batch (see Retention); keep are digests other
 	// domains still need.
@@ -62,6 +69,8 @@ type Compacted struct {
 	// Rows is how many rows it deleted; Items how many runs.
 	Rows  int64
 	Items int
+	// Images are the image rows it deleted (their registry tags go next).
+	Images []Image
 	// Done: nothing is left to do as of now.
 	Done bool
 }

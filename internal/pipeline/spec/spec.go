@@ -79,12 +79,47 @@ type Step struct {
 	Artifacts []string `toml:"artifacts"`
 }
 
-// Image is a container image the pipeline builds (F6).
+// Image is a container image the pipeline builds (docs/design/factory.md, "Images").
+// After every step of a run at a commit passed, the machine builds it with its container
+// runtime (rootless Podman first, then Docker) from the worktree, so a Containerfile may
+// COPY what the steps built; the image goes into the hub's registry as
+// <project>/<name>, tagged with the commit.
 type Image struct {
+	// Name is the image's repository under the project (lower-case letters, digits and
+	// '.', '_', '-' between them, as the OCI spec allows a repository component).
 	Name string `toml:"name"`
 	// Containerfile is the repo-relative path of its Containerfile (Dockerfile).
 	Containerfile string `toml:"containerfile"`
+	// Context is the repo-relative build context directory ("": the repo root).
+	Context string `toml:"context"`
+	// Target is the stage of a multi-stage Containerfile to build ("": the last).
+	Target string `toml:"target"`
+	// Args are build arguments (--build-arg KEY=value), by name.
+	Args map[string]string `toml:"args"`
 }
+
+// BuildContext is the image's build context, a clean slash-separated repo path ("." for
+// the repo root).
+func (im Image) BuildContext() string {
+	if strings.TrimSpace(im.Context) == "" {
+		return "."
+	}
+	return ArtifactPath(im.Context)
+}
+
+// ImageStepName is the name the run's step that builds image name has: "image:<name>",
+// which no step of the file can have (':' is not in a step's name).
+func ImageStepName(name string) string { return "image:" + name }
+
+// ValidImageName reports whether s may name an image: one OCI repository component.
+func ValidImageName(s string) bool { return imageNameRe.MatchString(s) }
+
+var (
+	imageNameRe = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*$`)
+	argNameRe   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	// stageRe is a Containerfile stage name.
+	stageRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+)
 
 // GateSteps returns the steps that verify a change at the issue gate (those without
 // release = true), in run order.
@@ -102,9 +137,10 @@ func (p Pipeline) GateSteps() []Step {
 // steps' requires. A pipeline run at a commit runs every step on one machine, so os,
 // arch and machine are the one value the steps that name them agree on (Parse refuses
 // steps that disagree), gpu is needed when any step needs it, min_ram_gb is the largest
-// and tools are every tool any step names, in first-seen order.
+// and tools are every tool any step names, in first-seen order. A pipeline that builds
+// images needs a container runtime.
 func (p Pipeline) Requires() fleet.Requires {
-	var u fleet.Requires
+	u := fleet.Requires{Container: len(p.Images) > 0}
 	for _, s := range p.Steps {
 		r := s.Requires
 		u.OS = cmp.Or(u.OS, strings.TrimSpace(r.OS))
@@ -313,8 +349,8 @@ func build(f file) (Pipeline, error) {
 		switch {
 		case im.Name == "":
 			bad("%s has no name", label)
-		case !nameRe.MatchString(im.Name):
-			bad("%s: a name uses %s", label, nameRule)
+		case !ValidImageName(im.Name) || len(im.Name) > 64:
+			bad("%s: an image name is lower-case letters and digits, with '.', '_' or '-' between them, at most 64 characters (an OCI repository name)", label)
 		case imgSeen[im.Name]:
 			bad("two images are named %q", im.Name)
 		}
@@ -323,6 +359,19 @@ func build(f file) (Pipeline, error) {
 			bad("%s has no containerfile", label)
 		} else if msg := repoPathProblem(im.Containerfile); msg != "" {
 			bad("%s: containerfile %q %s", label, im.Containerfile, msg)
+		}
+		if im.Context = strings.TrimSpace(im.Context); im.Context != "" && im.Context != "." {
+			if msg := repoPathProblem(im.Context); msg != "" {
+				bad("%s: context %q %s", label, im.Context, msg)
+			}
+		}
+		if im.Target = strings.TrimSpace(im.Target); im.Target != "" && !stageRe.MatchString(im.Target) {
+			bad("%s: target %q is not a stage name", label, im.Target)
+		}
+		for k := range im.Args {
+			if !argNameRe.MatchString(k) {
+				bad("%s: build argument %q is not a variable name", label, k)
+			}
 		}
 	}
 	if len(errs) > 0 {

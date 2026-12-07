@@ -73,11 +73,14 @@ type PipelineRequires struct {
 	GPU      bool     `json:"gpu,omitzero"`
 	MinRAMGB int      `json:"min_ram_gb,omitzero"`
 	Tools    []string `json:"tools,omitempty"`
+	// Container: the pipeline builds images ([[image]]), so the machine needs a container
+	// runtime (Podman or Docker).
+	Container bool `json:"container,omitzero"`
 }
 
 // IsZero reports requires that any machine meets.
 func (r PipelineRequires) IsZero() bool {
-	return r.Machine == "" && r.OS == "" && r.Arch == "" && !r.GPU && r.MinRAMGB == 0 && len(r.Tools) == 0
+	return r.Machine == "" && r.OS == "" && r.Arch == "" && !r.GPU && r.MinRAMGB == 0 && len(r.Tools) == 0 && !r.Container
 }
 
 // PipelineRun is the payload of pipeline.run.
@@ -152,17 +155,42 @@ type PipelineResult struct {
 	// Artifacts are a passed run's artifacts, every one already in the hub's blob store:
 	// syred sends a passed result only after the hub confirmed each upload.
 	Artifacts []PipelineArtifact `json:"artifacts,omitempty"`
+	// Images are a passed run's container images ([[image]]): every blob of each (its
+	// manifest, config and layers) is already in the hub's blob store, uploaded like the
+	// artifacts; the hub puts each into its registry when it records the run.
+	Images []PipelineImage `json:"images,omitempty"`
 	// DeployFile is the repo's .syre/deploy.toml at the run's commit ("" when it has
 	// none), as read from the commit: the hub builds releases from it (it has no copy of
 	// the repo), so a release pins exactly the file of the commit that was built. At most
 	// DeployFileMax bytes, plus one when the file is larger (the hub refuses it then).
-	DeployFile string    `json:"deploy_file,omitempty"`
-	StartedAt  time.Time `json:"started_at,omitzero"`
-	FinishedAt time.Time `json:"finished_at,omitzero"`
+	DeployFile string `json:"deploy_file,omitempty"`
+	// ComposeFiles are the compose files the deploy file's compose services name, read
+	// from the commit like it (repo path → text; at most ComposeFilesMax of
+	// DeployFileMax bytes each). A file that is missing at the commit is not listed.
+	ComposeFiles map[string]string `json:"compose_files,omitempty"`
+	StartedAt    time.Time         `json:"started_at,omitzero"`
+	FinishedAt   time.Time         `json:"finished_at,omitzero"`
 }
 
-// DeployFileMax bounds the deploy file a pipeline.result carries.
+// DeployFileMax bounds the deploy file a pipeline.result carries, and each compose file.
 const DeployFileMax = 64 << 10
+
+// ComposeFilesMax bounds how many compose files a pipeline.result carries.
+const ComposeFilesMax = 16
+
+// PipelineImage is one container image a passed run built: its root manifest (an image
+// manifest, or an index of several), whose blobs are in the hub's blob store.
+type PipelineImage struct {
+	// Name is the image's name in the pipeline ([[image]] name): its repository in the
+	// hub's registry is <project>/<name>.
+	Name string `json:"name"`
+	// Digest, MediaType and Size describe the root manifest's own bytes.
+	Digest    string `json:"digest"`
+	MediaType string `json:"media_type"`
+	Size      int64  `json:"size"`
+	// Platform is the image's os/arch ("linux/amd64"), as its config says.
+	Platform string `json:"platform,omitempty"`
+}
 
 // PipelineArtifact is one file a step of a passed run declared in its artifacts.
 type PipelineArtifact struct {

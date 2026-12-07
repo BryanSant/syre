@@ -27,6 +27,7 @@ import (
 	"github.com/BryanSant/syre/internal/incident"
 	"github.com/BryanSant/syre/internal/incident/incidenthttp"
 	"github.com/BryanSant/syre/internal/incident/incidentsql"
+	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/pipeline/pipelinehttp"
 	"github.com/BryanSant/syre/internal/pipeline/pipelinesql"
@@ -142,10 +143,11 @@ func (h *Hub) compose(cc composeConfig) error {
 	outbox := eventsql.New(db)
 	bus := events.New(outbox, h.logger)
 	pins := &blob.Pins{}
+	images := &registryImages{} // the registry is built below (it needs the blob domain)
 
 	pipes := pipeline.New(pipeline.Deps{
 		Store: pipelinesql.New(db, outbox), Repos: coreRepos{h}, Fleet: h.dispatch, Updates: browserUpdates{h},
-		Events: bus, Blobs: disk, Keep: pins, Logger: h.logger,
+		Events: bus, Blobs: disk, Keep: pins, Registry: images, Logger: h.logger,
 	})
 	deploys := deploy.New(deploy.Deps{
 		Store: deploysql.New(db, outbox), Projects: coreProjects{h}, Machines: coreMachines{h}, Artifacts: pipes,
@@ -185,6 +187,7 @@ func (h *Hub) compose(cc composeConfig) error {
 		}
 		pins.Add("registry", reg)
 		events.On(bus, "registry.forget-deleted-project", reg.OnProjectDeleted)
+		images.reg = reg
 	}
 
 	// Subscriptions. Names are stable: the outbox records which handled each event.
@@ -384,6 +387,32 @@ func (c coreRepos) FindRepo(ctx context.Context, projectID, ref string) (pipelin
 		return pipeline.Repo{}, pipelineErr(err)
 	}
 	return pipelineRepo(r), nil
+}
+
+// registryImages is pipeline.Registry over the hub's registry (nil for a hub without a
+// blob store: a run that built images then ends in error).
+type registryImages struct{ reg *registry.Service }
+
+func (r *registryImages) PushImage(ctx context.Context, projectID, name, tag string, root pipeline.ImageRoot) (pipeline.PushedImage, error) {
+	if r.reg == nil {
+		return pipeline.PushedImage{}, pipeline.ErrNoRegistry
+	}
+	got, err := r.reg.PushImage(ctx, projectID, name, tag, oci.Descriptor{Digest: oci.Digest(root.Digest), MediaType: root.MediaType, Size: root.Size})
+	if err != nil {
+		return pipeline.PushedImage{}, err
+	}
+	out := pipeline.PushedImage{Reference: got.Reference, Size: got.Size, Blobs: make([]string, len(got.Blobs))}
+	for i, d := range got.Blobs {
+		out.Blobs[i] = string(d)
+	}
+	return out, nil
+}
+
+func (r *registryImages) UntagImage(ctx context.Context, projectID, name, tag, digest string) error {
+	if r.reg == nil {
+		return nil
+	}
+	return r.reg.UntagImage(ctx, projectID, name, tag, blob.Digest(digest))
 }
 
 // coreRegistryProjects is registry.Projects over the hub's projects.

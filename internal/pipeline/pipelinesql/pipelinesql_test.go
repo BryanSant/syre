@@ -248,7 +248,7 @@ func TestArtifactsRecordedWithTheRunsEnd(t *testing.T) {
 	if _, err := st.FindArtifact(ctx, repoID, "2222", "api-linux-amd64"); !errors.Is(err, pipeline.ErrNotFound) {
 		t.Fatalf("FindArtifact at another commit = %v", err)
 	}
-	if digests, _ := st.ArtifactDigests(ctx); len(digests) != 3 {
+	if digests, _ := st.Digests(ctx); len(digests) != 3 {
 		t.Fatalf("digests %v", digests)
 	}
 	if byDigest, _ := st.ListArtifacts(ctx, pipeline.ArtifactFilter{Digest: digestOf('d')}); len(byDigest) != 1 {
@@ -325,7 +325,7 @@ func TestCompactPipeline(t *testing.T) {
 			t.Errorf("run at %s kept = %v, want %v", sha, left[sha], want)
 		}
 	}
-	digests, _ := st.ArtifactDigests(ctx)
+	digests, _ := st.Digests(ctx)
 	if len(digests) != 3 {
 		t.Fatalf("artifact digests left %v", digests)
 	}

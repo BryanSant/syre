@@ -143,6 +143,50 @@ type ArtifactFile struct {
 	Size   int64  `json:"size"`
 }
 
+// Image is one container image a passed run built ([[image]]), recorded with the run's
+// end like its artifacts: its root manifest's digest, every other blob it reaches (all in
+// the hub's blob store, kept while the row is), and where the hub's registry keeps it. A
+// deploy file's compose service names one by Name and finds it with Service.FindImage.
+type Image struct {
+	ID        string `json:"id"`
+	RunID     string `json:"run_id"`
+	ProjectID string `json:"project_id"`
+	RepoID    string `json:"repo_id"`
+	SHA       string `json:"sha"`
+	ImageFile
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ImageFile is an image as a run's end names it (before it is recorded).
+type ImageFile struct {
+	// Name is the pipeline's name for it ([[image]] name), unique within a run.
+	Name string `json:"name"`
+	// Digest, MediaType and ManifestSize are its root manifest's; Size is the bytes of the
+	// manifest and every blob it reaches.
+	Digest       string `json:"digest"`
+	MediaType    string `json:"media_type"`
+	ManifestSize int64  `json:"manifest_size"`
+	Size         int64  `json:"size"`
+	// Platform is its os/arch ("linux/amd64").
+	Platform string `json:"platform,omitempty"`
+	// Reference is where the hub's registry keeps it: <project key>/<name>:<commit>.
+	Reference string `json:"reference"`
+	// Blobs are every other digest it reaches (configs, layers, an index's manifests).
+	Blobs []string `json:"blobs,omitempty"`
+}
+
+// Digests are every blob the image names, its manifest first.
+func (f ImageFile) Digests() []string { return append([]string{f.Digest}, f.Blobs...) }
+
+// ImageFilter selects images (empty fields match any).
+type ImageFilter struct {
+	RunID  string
+	RepoID string
+	SHA    string
+	Name   string
+	Limit  int
+}
+
 // ArtifactFilter selects artifacts (empty fields match any).
 type ArtifactFilter struct {
 	RunID  string
@@ -163,8 +207,12 @@ type RunEnd struct {
 	DigestJSON string
 	At         time.Time
 	Artifacts  []ArtifactFile
-	// DeployFile is the repo's deploy file at the commit, as the machine read it ("" none).
-	DeployFile string
+	// Images are a passed run's images, already in the hub's registry.
+	Images []ImageFile
+	// DeployFile is the repo's deploy file at the commit, as the machine read it ("" none),
+	// and ComposeFiles the compose files it names (repo path → text).
+	DeployFile   string
+	ComposeFiles map[string]string
 }
 
 // RunFinished is published once when a run ends, in the transaction that ends it. A
@@ -190,10 +238,15 @@ type RunFinished struct {
 	Error      string         `json:"error,omitempty"`
 	FailedStep string         `json:"failed_step,omitempty"`
 	Artifacts  []ArtifactFile `json:"artifacts,omitempty"`
+	// Images are a passed run's container images, in the hub's registry.
+	Images []ImageFile `json:"images,omitempty"`
 	// DeployFile is the repo's .syre/deploy.toml at the commit ("" none, or the run did
 	// not get as far as reading the commit). The deploy domain builds releases from it.
-	DeployFile string    `json:"deploy_file,omitempty"`
-	FinishedAt time.Time `json:"finished_at"`
+	// ComposeFiles are the compose files its compose services name, read from the commit
+	// too (repo path → text).
+	DeployFile   string            `json:"deploy_file,omitempty"`
+	ComposeFiles map[string]string `json:"compose_files,omitempty"`
+	FinishedAt   time.Time         `json:"finished_at"`
 }
 
 func (RunFinished) EventType() string { return "pipeline.run_finished" }

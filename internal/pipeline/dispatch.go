@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -41,7 +42,7 @@ func (s *Service) place(ctx context.Context, p fleet.Placer, run Run) {
 	}
 	ask := fleet.Ask{
 		Subject: Subject(run.ID), Seed: run.ID, Work: protocol.WorkPipeline,
-		Requires: run.Requires, Container: proj.Container != nil, Hold: repo.Name + " pipeline",
+		Requires: run.Requires, Container: proj.Container != nil || run.Requires.Container, Hold: repo.Name + " pipeline",
 		ProjectID: run.ProjectID, RepoID: run.RepoID, Ref: run.Ref,
 		Checkout: &fleet.Checkout{RepoID: repo.ID},
 	}
@@ -139,7 +140,8 @@ func stepOf(runID string, p protocol.PipelineStepReport) Step {
 
 // requiresOf converts a pipeline's requires as syred reported them.
 func requiresOf(r protocol.PipelineRequires) fleet.Requires {
-	return fleet.Requires{Machine: r.Machine, OS: r.OS, Arch: r.Arch, GPU: r.GPU, MinRAMGB: r.MinRAMGB, Tools: slices.Clone(r.Tools)}
+	return fleet.Requires{Machine: r.Machine, OS: r.OS, Arch: r.Arch, GPU: r.GPU, MinRAMGB: r.MinRAMGB, Tools: slices.Clone(r.Tools),
+		Container: r.Container}
 }
 
 // onResult records how a run ended. A refusal places the run again by the requires the
@@ -208,7 +210,8 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 	if len(deployFile) > protocol.DeployFileMax+1 {
 		deployFile = deployFile[:protocol.DeployFileMax+1]
 	}
-	end := RunEnd{ID: run.ID, State: p.State, SHA: p.SHA, Error: p.Error, DigestJSON: digestJSON, At: at.UTC(), DeployFile: deployFile}
+	end := RunEnd{ID: run.ID, State: p.State, SHA: p.SHA, Error: p.Error, DigestJSON: digestJSON, At: at.UTC(), DeployFile: deployFile,
+		ComposeFiles: composeFiles(p.ComposeFiles)}
 	if p.State == protocol.PipelinePassed && len(p.Artifacts) > 0 {
 		arts, err := s.runArtifacts(ctx, p.Artifacts)
 		if err != nil {
@@ -217,7 +220,35 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 			end.Artifacts = arts
 		}
 	}
+	if end.State == protocol.PipelinePassed && len(p.Images) > 0 {
+		imgs, err := s.runImages(ctx, run, cmp.Or(p.SHA, run.SHA), p.Images)
+		if err != nil {
+			end.State, end.Error, end.Artifacts = protocol.PipelineError, err.Error()+"; run the pipeline again", nil
+		} else {
+			end.Images = imgs
+		}
+	}
 	s.finish(ctx, run, steps, end)
+}
+
+// composeFiles keeps at most protocol.ComposeFilesMax compose files, each cut one byte
+// past protocol.DeployFileMax (the deploy domain refuses one that large).
+func composeFiles(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, min(len(in), protocol.ComposeFilesMax))
+	for _, k := range slices.Sorted(maps.Keys(in)) {
+		if len(out) == protocol.ComposeFilesMax {
+			break
+		}
+		v := in[k]
+		if len(v) > protocol.DeployFileMax+1 {
+			v = v[:protocol.DeployFileMax+1]
+		}
+		out[k] = v
+	}
+	return out
 }
 
 // machineLabel names a machine in a run's error.

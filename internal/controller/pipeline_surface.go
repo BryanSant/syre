@@ -178,6 +178,21 @@ func (h *Hub) pipelineRunText(ctx context.Context, run pipeline.Run) string {
 	if len(v.Artifacts) > 0 {
 		b.WriteString("\nartifacts: " + artifactsLine(v.Artifacts))
 	}
+	if len(v.Images) > 0 {
+		parts := make([]string, 0, len(v.Images))
+		for i, im := range v.Images {
+			if i == maxInspectArtifacts {
+				parts = append(parts, fmt.Sprintf("+%d more", len(v.Images)-i))
+				break
+			}
+			dg := im.Digest
+			if len(dg) > len("sha256:")+12 {
+				dg = dg[:len("sha256:")+12]
+			}
+			parts = append(parts, fmt.Sprintf("%s %s %s", im.Name, humanBytes(im.Size), dg))
+		}
+		b.WriteString("\nimages: " + strings.Join(parts, "; "))
+	}
 	if run.Error != "" {
 		b.WriteString("\nerror: " + oneLine(run.Error, 300))
 	}

@@ -3,7 +3,7 @@
 // .syre/deploy.toml:
 //
 //	[service.api]
-//	kind = "binary"                      # binary | compose | static
+//	kind = "binary"                      # binary | compose (static: not yet)
 //	artifact = "api-linux-amd64"
 //	run = "{bin} serve --port 8080"
 //	secrets = "api"                      # name of a hub-held secret set, never values
@@ -17,6 +17,11 @@
 //	[[service.api.log]]
 //	match = "panic:|FATAL"
 //
+//	[service.web]
+//	kind = "compose"                     # a compose project built from the repo's images
+//	compose = "deploy/compose.yaml"      # the compose file, a path in the repo
+//	images = { app = "web" }             # compose service -> [[image]] the pipeline builds
+//
 // Machines, environments and approval policy are not in this file: they live in the hub,
 // so an agent that edits the file can change how a service runs (reviewed like any code)
 // but not where it runs or who approves it. The releases and deploys themselves are the
@@ -29,6 +34,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -36,6 +42,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	pipelinespec "github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -70,12 +77,19 @@ type File struct {
 // Service is one deployable.
 type Service struct {
 	Name string
-	// Kind is protocol.ServiceBinary (the only kind deployed today).
+	// Kind is protocol.ServiceBinary or protocol.ServiceCompose.
 	Kind protocol.ServiceKind
-	// Artifact names the file a pipeline run of the same commit produced (its base name).
+	// Artifact names the file a pipeline run of the same commit produced (its base name);
+	// a binary service's.
 	Artifact string
-	// Run is the command line; BinToken stands for the artifact's path.
+	// Run is the command line; BinToken stands for the artifact's path (a binary
+	// service's).
 	Run string
+	// Compose is the repo path of a compose service's compose file; Images maps each
+	// compose service the release pins to the pipeline image ([[image]] name) a run of the
+	// same commit built.
+	Compose string
+	Images  map[string]string
 	// Secrets names the environment's secret set the service reads ("" none).
 	Secrets string
 	// Health is the service's health check (nil: none).
@@ -106,13 +120,21 @@ type file struct {
 }
 
 type fileService struct {
-	Kind     string      `toml:"kind"`
-	Artifact string      `toml:"artifact"`
-	Run      string      `toml:"run"`
-	Secrets  string      `toml:"secrets"`
-	Health   *fileHealth `toml:"health"`
-	Log      []fileLog   `toml:"log"`
+	Kind     string            `toml:"kind"`
+	Artifact string            `toml:"artifact"`
+	Run      string            `toml:"run"`
+	Compose  string            `toml:"compose"`
+	Images   map[string]string `toml:"images"`
+	Secrets  string            `toml:"secrets"`
+	Health   *fileHealth       `toml:"health"`
+	Log      []fileLog         `toml:"log"`
 }
+
+// composeServiceRe is a service name in a compose file (the Compose specification's).
+var composeServiceRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$`)
+
+// ValidComposeService reports whether s may name a service of a compose file.
+func ValidComposeService(s string) bool { return composeServiceRe.MatchString(s) }
 
 type fileHealth struct {
 	HTTP       string `toml:"http"`
@@ -195,7 +217,7 @@ func build(f file) (File, error) {
 			bad("%s: a service name is lower-case letters, digits, '-' and '_' (at most 63)", where)
 		}
 		s := Service{Name: name, Kind: protocol.ServiceKind(strings.TrimSpace(fs.Kind)), Artifact: strings.TrimSpace(fs.Artifact),
-			Run: strings.TrimSpace(fs.Run), Secrets: strings.TrimSpace(fs.Secrets)}
+			Run: strings.TrimSpace(fs.Run), Compose: strings.TrimSpace(fs.Compose), Secrets: strings.TrimSpace(fs.Secrets)}
 		switch s.Kind {
 		case protocol.ServiceBinary:
 			switch {
@@ -210,13 +232,19 @@ func build(f file) (File, error) {
 			case !strings.Contains(s.Run, BinToken):
 				bad("%s: run must start the artifact: write %s where its path goes", where, BinToken)
 			}
+			if s.Compose != "" || len(fs.Images) > 0 {
+				bad("%s: compose and images are a compose service's; a binary service runs its artifact", where)
+			}
 		case protocol.ServiceCompose:
-			bad("%s: kind %q is not deployable yet (container services come later); use kind = %q", where, s.Kind, protocol.ServiceBinary)
+			s.Images = composeImages(where, s, fs.Images, bad)
+			if s.Compose != "" {
+				s.Compose = ComposePath(s.Compose)
+			}
 		case protocol.ServiceStatic:
-			bad("%s: kind %q is not deployable yet; use kind = %q", where, s.Kind, protocol.ServiceBinary)
+			bad("%s: kind %q is not deployable yet; use kind = %q or %q", where, s.Kind, protocol.ServiceBinary, protocol.ServiceCompose)
 		default:
 			if s.Kind == "" {
-				bad("%s: kind is required (%q)", where, protocol.ServiceBinary)
+				bad("%s: kind is required (%q or %q)", where, protocol.ServiceBinary, protocol.ServiceCompose)
 			} else {
 				bad("%s: unknown kind %q (%q, %q or %q)", where, s.Kind, protocol.ServiceBinary, protocol.ServiceCompose, protocol.ServiceStatic)
 			}
@@ -248,6 +276,56 @@ func build(f file) (File, error) {
 		return File{}, errors.Join(errs...)
 	}
 	return out, nil
+}
+
+// composeImages validates a compose service: its compose file is a path in the repo, it
+// pins at least one compose service to an image, it has no artifact or run.
+func composeImages(where string, s Service, images map[string]string, bad func(string, ...any)) map[string]string {
+	switch {
+	case s.Compose == "":
+		bad("%s: a compose service names its compose file (compose = \"compose.yaml\", a path in the repo)", where)
+	default:
+		if msg := repoPath(s.Compose); msg != "" {
+			bad("%s: compose %q %s", where, s.Compose, msg)
+		}
+	}
+	if s.Artifact != "" || s.Run != "" {
+		bad("%s: artifact and run are a binary service's; a compose service runs its compose file", where)
+	}
+	if len(images) == 0 {
+		bad("%s: images maps each compose service the release pins to an image the pipeline builds (images = { app = \"api\" })", where)
+	}
+	out := make(map[string]string, len(images))
+	for svc, img := range images {
+		img = strings.TrimSpace(img)
+		if !ValidComposeService(svc) {
+			bad("%s: images: %q is not a compose service name", where, svc)
+		}
+		if !pipelinespec.ValidImageName(img) {
+			bad("%s: images.%s: %q is not an image name of the pipeline ([[image]] name)", where, svc, img)
+		}
+		out[svc] = img
+	}
+	return out
+}
+
+// repoPath says why p is not a path to a file in the repo ("" when it is).
+func repoPath(p string) string {
+	s := strings.ReplaceAll(p, `\`, "/")
+	if strings.HasPrefix(s, "/") || (len(s) >= 2 && s[1] == ':') {
+		return "is absolute; use a path relative to the repo root"
+	}
+	c := path.Clean(s)
+	if c == "." || c == ".." || strings.HasPrefix(c, "../") {
+		return "is not a file in the repo"
+	}
+	return ""
+}
+
+// ComposePath is a compose file's path as the pipeline run reads it at the commit (clean,
+// slash-separated).
+func ComposePath(p string) string {
+	return path.Clean(strings.ReplaceAll(strings.TrimSpace(p), `\`, "/"))
 }
 
 // health validates a health table, filling the defaults.

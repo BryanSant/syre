@@ -19,13 +19,16 @@ import (
 // Requires is what a machine must have to run a piece of work, in the vocabulary of
 // issue hints: a machine (id, sid or name), os, arch, a discrete GPU, at least
 // min_ram_gb of memory and these tools on its PATH. Empty fields ask for nothing.
+// Container is not part of that vocabulary: a pipeline that builds images ([[image]])
+// asks for a machine with a container runtime by it.
 type Requires struct {
-	Machine  string   `json:"machine,omitempty" toml:"machine"`
-	OS       string   `json:"os,omitempty" toml:"os"`
-	Arch     string   `json:"arch,omitempty" toml:"arch"`
-	GPU      bool     `json:"gpu,omitzero" toml:"gpu"`
-	MinRAMGB int      `json:"min_ram_gb,omitzero" toml:"min_ram_gb"`
-	Tools    []string `json:"tools,omitempty" toml:"tools"`
+	Machine   string   `json:"machine,omitempty" toml:"machine"`
+	OS        string   `json:"os,omitempty" toml:"os"`
+	Arch      string   `json:"arch,omitempty" toml:"arch"`
+	GPU       bool     `json:"gpu,omitzero" toml:"gpu"`
+	MinRAMGB  int      `json:"min_ram_gb,omitzero" toml:"min_ram_gb"`
+	Tools     []string `json:"tools,omitempty" toml:"tools"`
+	Container bool     `json:"container,omitzero" toml:"-"`
 }
 
 // Machine is a machine as domains name it.

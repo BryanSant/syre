@@ -10,6 +10,7 @@ import (
 
 	wblob "github.com/BryanSant/syre/internal/worker/blob"
 	wcheck "github.com/BryanSant/syre/internal/worker/check"
+	"github.com/BryanSant/syre/internal/worker/container"
 	wdeploy "github.com/BryanSant/syre/internal/worker/deploy"
 	wgithost "github.com/BryanSant/syre/internal/worker/githost"
 	"github.com/BryanSant/syre/internal/worker/hublink"
@@ -103,6 +104,9 @@ func (h pipelineHost) Machine() wpipeline.Machine {
 			if !g.Integrated {
 				m.GPU = true
 			}
+		}
+		if rt, ok := container.Preferred(f.ContainerRuntimes); ok {
+			m.Container = &rt
 		}
 	}
 	return m
