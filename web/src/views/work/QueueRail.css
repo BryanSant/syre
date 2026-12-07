@@ -215,13 +215,19 @@
 .sy-queue-more:hover {
   background: rgba(255, 255, 255, 0.05);
 }
+/* The chevron before a row with children, and the spacer before one without: 18px wide,
+   wider on touch screens (--sy-hit), tall enough to hit. */
+.sy-queue-chevron,
+.sy-queue-chevron-spacer {
+  --sy-chevron-w: max(18px, calc(var(--sy-hit) * 0.6));
+}
 .sy-queue-chevron {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 22px;
+  width: var(--sy-chevron-w);
+  height: max(24px, var(--sy-hit));
   margin-left: 2px;
   padding: 0;
   border: 0;
@@ -233,15 +239,12 @@
   cursor: pointer;
 }
 .sy-queue-chevron:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--sy-raised-strong);
   color: var(--sy-text);
-}
-[data-theme='light'] .sy-queue-chevron:hover {
-  background: rgba(0, 0, 0, 0.06);
 }
 .sy-queue-chevron-spacer {
   flex: none;
-  width: 18px;
+  width: var(--sy-chevron-w);
   margin-left: 2px;
 }
 .sy-queue-elapsed {
@@ -291,29 +294,18 @@
   justify-content: center;
   width: 22px;
   height: 22px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
+  border-radius: var(--sy-radius-sm);
+  background: var(--sy-raised);
   color: var(--sy-text-secondary);
 }
-[data-theme='light'] .sy-queue-node-icon {
-  background: rgba(0, 0, 0, 0.05);
-}
+/* A busy shell breathes like the spinner's thinking ring (sy-sp-breath, ActivitySpinner.css). */
 .sy-queue-node-shell.sy-queue-node-busy {
   background: var(--sy-blue-soft);
   color: var(--sy-blue);
-  animation: sy-shell-pulse 1.6s ease-in-out infinite;
+  animation: sy-sp-breath 1.6s ease-in-out infinite;
 }
 .sy-queue-node-server {
-  color: var(--sy-amber-fg, var(--sy-text-secondary));
-}
-@keyframes sy-shell-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.48;
-  }
+  color: var(--sy-amber-fg);
 }
 @media (prefers-reduced-motion: reduce) {
   .sy-queue-node-shell.sy-queue-node-busy {
