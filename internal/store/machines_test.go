@@ -10,7 +10,7 @@ import (
 
 // The web resolves targets with the same rules: both check these vectors.
 func TestResolveTargetSharedVectors(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "app", "shared", "machines", "machine-target.vectors.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "shared", "machines", "machine-target.vectors.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
