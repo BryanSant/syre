@@ -995,13 +995,24 @@ func (h *Hub) resolveChatTarget(ctx context.Context, cs *store.ChatSession) {
 		}
 		return
 	}
-	accts := h.workerAccounts(ctx, cs.WorkerID)
-	if idx, err := h.loadProviderIndex(ctx); err == nil {
-		accts = idx.enabledAccounts(accts)
+	all := h.workerAccounts(ctx, cs.WorkerID)
+	accts := all
+	idx, idxErr := h.loadProviderIndex(ctx)
+	if idxErr == nil {
+		accts = idx.enabledAccounts(all)
 	}
 	if a, ok := findAccount(accts, cs.Agent, cs.AccountID); ok {
 		applyAccountDefaults(cs, a)
 		return
+	}
+	// An account the chat names that only Syre holds back (a used-up usage window) stays
+	// the chat's, as it does when a chat is created on it: dropping it left the chat with
+	// no agent, which sending reported as the agent not being installed.
+	if cs.AccountID != "" && idxErr == nil {
+		if a, ok := findAccount(all, cs.Agent, cs.AccountID); ok && idx.heldBySystem(a) {
+			applyAccountDefaults(cs, a)
+			return
+		}
 	}
 	if cs.Agent == "" && cs.AccountID == "" {
 		if a, ok := bestAccount(accts); ok {

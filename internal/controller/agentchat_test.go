@@ -382,6 +382,42 @@ func TestExplicitChatKeepsUsageHeldAccount(t *testing.T) {
 	}
 }
 
+// Switching a chat to an account whose usage window is used up keeps the account and its
+// agent: the composer's account picker does this, and dropping the agent made the next
+// send report "mock is not installed on this machine" instead of running with the
+// exhausted-window warning.
+func TestChatSwitchedToUsageHeldAccountKeepsItsAgent(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	resets := time.Now().Add(2 * time.Hour).UTC()
+	tired := func(id string) protocol.AgentAccount {
+		a := claudeAccount(id, id == "mock")
+		a.Agent = "mock"
+		a.Usage = []protocol.AgentRateLimit{{Window: "five_hour", State: "exhausted", ResetsAt: &resets}}
+		return a
+	}
+	w := cs.connectAgentWorker(t, "w1", "box", tired("mock"), tired("mock2"))
+	b := cs.dialBrowser(t)
+	chat := cs.createChat(t, map[string]any{"worker_id": "w1", "account_id": "mock", "model": "opus"})
+	code, raw := cs.api(t, http.MethodPatch, "/api/chats/"+chat.ID, map[string]any{"account_id": "mock2"})
+	if code != http.StatusOK {
+		t.Fatalf("patch: %d %s", code, raw)
+	}
+	if s := mustSession(t, cs.st, chat.ID); s.Agent != "mock" || s.AccountID != "mock2" || s.WorkerID != "w1" {
+		t.Fatalf("after the switch: agent=%q account=%q worker=%q", s.Agent, s.AccountID, s.WorkerID)
+	}
+	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: chat.ID, Content: "hello"})
+	open := decodeOpen(t, w)
+	if open.Agent != "mock" || open.AccountID != "mock2" {
+		t.Fatalf("open: %+v", open)
+	}
+	// The exhausted window is a warning on the turn, not an error.
+	ev := expectChatEvent(t, b, protocol.EventRateLimit)
+	if ev.RateLimit == nil || ev.RateLimit.State != protocol.RateLimitExhausted {
+		t.Fatalf("warning: %+v", ev)
+	}
+}
+
 func TestAgentCapabilitiesBroadcastAndRefresh(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)

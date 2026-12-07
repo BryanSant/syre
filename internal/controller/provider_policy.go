@@ -284,6 +284,14 @@ func (idx providerIndex) otherAccount(agent, skipID string) (protocol.AgentAccou
 	return protocol.AgentAccount{}, false
 }
 
+// heldBySystem reports an account disabled only by Syre itself (a used-up usage window,
+// a vault cooldown, an expired vault credential), not by the operator. A chat aimed at
+// such an account keeps it: sending warns of the window or reports the vault's reason.
+func (idx providerIndex) heldBySystem(a protocol.AgentAccount) bool {
+	d, ok := idx.accounts[a.ID]
+	return ok && d.Provenance == store.ProvenanceSystem && !idx.agentBlocked(a.Agent)
+}
+
 func (idx providerIndex) enabledAccounts(accts []protocol.AgentAccount) []protocol.AgentAccount {
 	out := make([]protocol.AgentAccount, 0, len(accts))
 	for _, a := range accts {

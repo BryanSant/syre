@@ -11,7 +11,9 @@ import { E2E_STATE_FILE } from './global-setup';
  *
  * All tests share one hub and one syred. The HIT_LIMIT directive marks the mock account's
  * weekly window exhausted for later probes, so every test picks its account explicitly and
- * the usage-limit test copes with "mock" already being exhausted (CI retries).
+ * the usage-limit test copes with "mock" already being exhausted (CI retries). A used-up
+ * window is only a warning (the turn still runs), so the tests after the usage-limit ones,
+ * and the phone project after the desktop one, do not depend on which accounts it used up.
  */
 
 interface E2EEnv {
@@ -189,9 +191,11 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
       'Hello from the subscription e2e suite, please reply with a friendly greeting and keep this sentence going for a few more words so the stream lasts';
     await send(chat, prompt);
 
+    // The reply names the chat's model, which an earlier test may have changed: any mock
+    // model streams the same reply.
     const reply = chat
       .getByTestId('assistant-message')
-      .filter({ hasText: 'Mock reply from mock-smart' });
+      .filter({ hasText: /Mock reply from mock-(smart|fast|mini)/ });
     // One delta per word: a loaded machine streams it slowly.
     await expect(reply).toContainText('so the stream lasts', { timeout: 30_000 });
     // The steps before the answer fold into the turn's work details.
