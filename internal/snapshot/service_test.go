@@ -481,6 +481,7 @@ func TestPendingTurnsCatchUp(t *testing.T) {
 
 	// Gone and none.
 	seq, _ := w.svc.BeginTurn(ctx, snapshot.ChatTurn{ChatID: "chat-1", ChatSID: "c1abc", MachineID: w.machine})
+	w.fleet.mu.Lock()
 	w.fleet.respond = func(msgType string, payload any) {
 		if msgType == protocol.MsgSnapshotPull {
 			go func() {
@@ -488,6 +489,7 @@ func TestPendingTurnsCatchUp(t *testing.T) {
 			}() // an envelope that fails to encode leaves the turn pending, which the test sees
 		}
 	}
+	w.fleet.mu.Unlock()
 	missing := strings.Repeat("ab", 20)
 	w.fleet.deliver(t, w.machine, protocol.MsgSnapshotTurn, protocol.TurnSnapshot{ChatID: "chat-1", ChatSID: "c1abc", TurnID: "t", Seq: seq,
 		Repos: []protocol.RepoTurnSnapshot{{RepoID: "repo-1", Repo: "api", Checkout: w.work, After: missing, AfterHead: missing},
