@@ -123,6 +123,89 @@ test('an observed session tab shows its transcript and follows it live', async (
   await expect(page.getByTestId('session-adopt')).toBeVisible();
 });
 
+test('a /clear in an observed session replaces its open transcript with the new conversation', async ({ page }) => {
+  const env = loadEnv();
+  let client: WebSocketRoute | null = null;
+  await page.routeWebSocket(/\/ws\/client/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => ws.send(m));
+    client = ws;
+  });
+  const push = (type: string, payload: unknown) =>
+    client?.send(JSON.stringify({ type, payload, ts: new Date().toISOString() }));
+  const now = new Date().toISOString();
+  // The earlier conversation, as the hub had it when the tab opened. The tab reads it once;
+  // after that only the relayed events change it, so a refetch here would bring it back.
+  let fetches = 0;
+  await page.route(/\/api\/tasks\/obs-e2e-clear\/transcript/, (route) => {
+    fetches++;
+    return route.fulfill({
+      json: {
+        external_id: 'sess-e2e-clear',
+        available: true,
+        truncated: true,
+        events: [
+          { chat_id: '', seq: 41, kind: 'user_message', turn_id: 'u1', message_id: 'u1', text: 'Fix the sub-agent flicker', at: now },
+          { chat_id: '', seq: 42, kind: 'message', turn_id: 'u1', message_id: 'a1', text: 'The tab remounts on every poll.', at: now },
+        ],
+      },
+    });
+  });
+
+  await page.goto(`${env.baseURL}/work`);
+  await page.getByRole('button', { name: 'Use recovery key' }).click();
+  await page.locator('#token').fill(env.adminToken);
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.locator('#token')).toBeHidden();
+  await expect.poll(() => client !== null).toBe(true);
+
+  const task = {
+    id: 'obs-e2e-clear',
+    sid: 'tobsclear',
+    external_id: 'sess-e2e-clear',
+    worker_id: env.workerId,
+    agent: 'agy',
+    status: 'idle',
+    origin: 'external',
+    session_kind: 'chat',
+    mode: 'interactive',
+    workdir: '/tmp/obs',
+    prompt: '',
+    title: 'Fixing Sub-Agent Chat Flicker',
+    created_at: now,
+    started_at: now,
+  };
+  push('fleet.update', { kind: 'task', task });
+  const line = page.locator('[data-work-item="tobsclear"] button').first();
+  await expect(line).toBeVisible({ timeout: 10_000 });
+  await line.click();
+  const transcript = page.getByTestId('observed-transcript');
+  await expect(transcript).toContainText('The tab remounts on every poll.');
+
+  // /clear, then a prompt: the row keeps its id; the hub relays the reset with the new
+  // conversation's first events, numbered from 1.
+  push('fleet.update', { kind: 'task', task: { ...task, status: 'running', title: '' } });
+  push('observed.events', {
+    external_id: 'sess-e2e-clear',
+    task_id: 'obs-e2e-clear',
+    reset: true,
+    events: [{ chat_id: '', seq: 1, kind: 'user_message', turn_id: 'n1', message_id: 'n1', text: 'Start over: why is the row idle?', at: now }],
+  });
+  await expect(transcript).toContainText('Start over: why is the row idle?');
+  await expect(transcript).not.toContainText('Fix the sub-agent flicker');
+  await expect(transcript).not.toContainText('The tab remounts on every poll.');
+  // The new conversation goes on from seq 2.
+  push('observed.events', {
+    external_id: 'sess-e2e-clear',
+    task_id: 'obs-e2e-clear',
+    events: [{ chat_id: '', seq: 2, kind: 'message', turn_id: 'n1', message_id: 'b1', text: 'Its summary row was stale.', at: now }],
+  });
+  await expect(transcript).toContainText('Its summary row was stale.');
+  await expect(transcript).toContainText('Start over: why is the row idle?');
+  expect(fetches).toBe(1);
+});
+
 test('the machine list shows managed and observed sessions; an observed one opens read-only', async ({
   page,
 }) => {
