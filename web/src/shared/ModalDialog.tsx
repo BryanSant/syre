@@ -1,9 +1,12 @@
 import { Dialog } from '@kobalte/core/dialog';
-import { Show, createEffect } from 'solid-js';
+import { Show, createEffect, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Icon } from './Icon';
 
 export type ModalAlign = 'center' | 'top' | 'sheet';
+
+const FOCUSABLE =
+  'button, [href], input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 
 export interface ModalDialogProps {
   /** Controlled open state. */
@@ -24,6 +27,11 @@ export interface ModalDialogProps {
   align?: ModalAlign;
   /** Optional `data-testid` on the modal content surface. */
   testId?: string;
+  /**
+   * Leave focus where the caller puts it when the dialog closes (no return to the opener):
+   * read at close, e.g. a confirm whose action focuses something else.
+   */
+  noRestoreFocus?: boolean;
   children?: JSX.Element;
 }
 
@@ -55,6 +63,7 @@ export function ModalDialog(props: ModalDialogProps) {
   const restoreFocus = () => {
     const target = previouslyFocused;
     previouslyFocused = null;
+    if (untrack(() => props.noRestoreFocus)) return;
     if (!target || !target.isConnected || typeof document === 'undefined') return;
     const focusIfSafe = () => {
       if (!target.isConnected) return;
@@ -100,7 +109,21 @@ export function ModalDialog(props: ModalDialogProps) {
     if (explicit && !explicit.matches(':disabled')) {
       event.preventDefault();
       explicit.focus({ preventScroll: true });
+      return;
     }
+    // Else the first control outside the dialog's own header (its Close button is never
+    // where focus starts).
+    const first = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].find(
+      (el) => !el.closest('[data-dialog-header], [hidden], [inert]') && !el.matches(':disabled'),
+    );
+    if (first) {
+      event.preventDefault();
+      first.focus({ preventScroll: true });
+    }
+  };
+
+  const handleCloseAutoFocus = (event: Event) => {
+    if (untrack(() => props.noRestoreFocus)) event.preventDefault();
   };
 
   return (
@@ -116,6 +139,7 @@ export function ModalDialog(props: ModalDialogProps) {
           aria-describedby={props.describedBy || undefined}
           data-testid={props.testId}
           onOpenAutoFocus={handleOpenAutoFocus}
+          onCloseAutoFocus={handleCloseAutoFocus}
           class={[
             'fixed z-50 outline-none',
             {

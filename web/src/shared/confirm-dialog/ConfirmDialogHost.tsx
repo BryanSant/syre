@@ -1,16 +1,20 @@
-import { Show } from 'solid-js';
+import { Show, createSignal } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import { ModalDialog } from '../ModalDialog';
 
 /** Global confirmation modal host, mounted once at the application root. */
 export function ConfirmDialogHost() {
   const app = useApp();
+  /** Accepted: the caller moves focus on (e.g. to the composer after a delete). */
+  const [accepted, setAccepted] = createSignal(false);
 
   const cancel = () => {
+    setAccepted(false);
     app.confirmDialog.resolve(false);
   };
 
   const accept = () => {
+    setAccepted(true);
     app.confirmDialog.resolve(true);
   };
 
@@ -23,6 +27,7 @@ export function ConfirmDialogHost() {
       labelledBy="sy-confirm-dialog-title"
       describedBy="sy-confirm-dialog-body"
       panelClass="w-full max-w-[420px] p-5"
+      noRestoreFocus={accepted()}
     >
       <Show when={app.confirmDialog.pending()}>
         {(req) => (
