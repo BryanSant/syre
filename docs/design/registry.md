@@ -3,16 +3,19 @@
 Status: built (F6): the hub's registry at `/v2/`, Syre's own OCI client, blob garbage
 collection by mark and sweep, and the images pipeline runs build pushed into it
 ([Pipeline pushes](#pipeline-pushes)), which `kind = "compose"` services deploy by digest
-(factory.md, "Images" and "Compose services"). Linked from [factory.md](factory.md); a
-domain as [modules.md](modules.md) describes.
+(factory.md, "Images" and "Compose services"). F8 part b adds [external
+registries](#external-registries): GHCR, Docker Hub, ECR and GAR credentials, the hub
+pushing pipeline images there, and compose services running external images pinned by
+digest. Linked from [factory.md](factory.md); a domain as [modules.md](modules.md)
+describes.
 
 The hub hosts container images itself, so a project needs no external registry (plan
 decision 7: the OCI registry is the hub's own implementation over one blob store).
 Every layer, config and manifest is a blob in the hub's blob store, the same store that
 keeps pipeline artifacts and mirror bundles; the registry keeps its own record of
 repositories, tags and manifests beside it. There is one OCI client in Syre (plan
-section 4 item 3), used by syred to push and pull images and, later, to reach GHCR,
-Docker Hub, ECR and GAR.
+section 4 item 3), used by syred to push and pull images and by the hub and its targets
+to reach GHCR, Docker Hub, ECR and GAR.
 
 ## Repositories and their names
 
@@ -269,14 +272,108 @@ c.Resolve / GetManifest / PutManifest / Delete / Tags / BlobExists / FetchBlob /
   connection, a 5xx, a 416) asks the registry where the upload is (`GET`) and goes on
   from there, a few times. A download that breaks resumes with `Range`.
 - **Signing in.** On a 401 the client answers the challenge: Basic (it then signs
-  every request to that registry) or Bearer, the Docker token protocol (it gets a token
-  for the scope from the realm, with the credential, and keeps it per scope). The hub's
-  registry takes Basic; GHCR, Docker Hub and the cloud registries take Bearer; F8 adds a
-  `CredentialSource` per host (ECR and GAR mint their passwords).
+  every request to that registry) or Bearer, the Docker token protocol (`WWW-Authenticate:
+  Bearer realm=…,service=…,scope=…`: it gets a token for the scope from the realm, with
+  the credential, and keeps it per scope; an expired token is answered with the challenge
+  again and a new one is fetched). The hub's registry and ECR take Basic; GHCR, Docker Hub
+  and GAR take Bearer. A `CredentialSource` per host gives the credential
+  ([External registries](#external-registries)); ECR and GAR mint theirs.
+  `PullCredential(ref)` asks for the narrowest credential that pulls one image, to hand
+  to another client: a token for that repository's pull scope where the registry hands
+  tokens out, else the source's own Basic credential. Docker Hub's names (`docker.io`,
+  `index.docker.io`) answer at `registry-1.docker.io` (`oci.APIHost`); references are
+  still `docker.io/library/postgres`.
 
 Errors: `oci.ErrNotFound` (a 404), `oci.ErrUnauthorized`, `oci.ErrDigestMismatch`,
 `oci.ErrInvalidManifest`, `oci.ErrInvalidReference`, and `*oci.Error` with the status
 and the registry's codes (`HasCode("DENIED")`).
+
+## External registries
+
+GHCR, Docker Hub, ECR and GAR speak the Distribution API and differ only in how a
+credential is obtained, so there is no driver per registry: one client and
+**`registry.Externals`**, the hub's `oci.CredentialSource` for every external host (built
+in the composition root whether or not the hub has a blob store).
+
+**Credentials** (`registry_credentials`, by host; kind from the host's name or given):
+
+| Kind | Hosts | What is stored | How the registry credential is made |
+|---|---|---|---|
+| `ghcr` | `ghcr.io` | a GitHub token (optional) and user name | the stored token, else **the forge token store's token for github.com** (the same discovery as the forge: a pasted token, git's credential helper, `gh auth token`; it needs `read:packages`/`write:packages`). With neither, GHCR is read anonymously |
+| `dockerhub` | `docker.io` | a user name and an access token | Basic to Docker Hub's token service (`auth.docker.io`), through the bearer challenge |
+| `ecr` | `<account>.dkr.ecr.<region>.amazonaws.com` | an access key id, its secret and an optional session token, or `from_environment` (the hub's `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`) | ECR's `GetAuthorizationToken` (`POST https://api.ecr.<region>.amazonaws.com/`, `X-Amz-Target: AmazonEC2ContainerRegistry_V20150921.GetAuthorizationToken`), signed with Signature Version 4 by Syre's own signer (`internal/sigv4`, standard library only, checked against AWS's published test vectors): user `AWS`, a password valid 12 hours |
+| `gar` | `<region>-docker.pkg.dev`, `gcr.io` | a service account's JSON key, or `from_environment` (the file `GOOGLE_APPLICATION_CREDENTIALS` names) | the OAuth 2.0 JWT bearer grant (RFC 7523): a JWT signed RS256 with the key (`iss` the account, `scope` cloud-platform, `aud` its `token_uri`), traded at the key's `token_uri` for an access token: user `oauth2accesstoken`, valid an hour |
+
+The secrets (a token, a secret key, a JSON key) are one JSON value sealed with the hub's
+secret key, bound to the host (`secrets.RegistryCredential`); no REST answer, log line or
+error carries them (`oci.Credential` prints without them). A minted ECR or GAR password is
+kept in memory until five minutes before it expires. Every use records the outcome on the
+row (`last_error`, `last_used_at`). No AWS or Google SDK.
+
+**Pushing pipeline images out.** A project names, per pipeline image, the external
+repositories it is published to (`registry_push_targets`: image name → `ghcr.io/acme/api`).
+After every **passed run on a repo's default branch**, the registry domain's subscriber to
+`pipeline.RunFinished` (`registry.push-external-images`) queues a push of each image to
+each target, **tagged with the commit** (`registry_pushes`, one per target and run, so a
+redelivered event queues nothing); the push loop (`Externals.RunPushes`, one at a time)
+sends the image from the hub's blob store with the client, signing in with the target
+host's credential. A failure is tried again after a minute, doubling to an hour, eight
+times, then left `failed` for a person to retry; a rate limit waits until it ends.
+
+- **The hub pushes, not syred.** The hub holds the image (every blob is in its blob store
+  once the run passed) and the credentials; the machine that built the image runs agents
+  and gets no registry secret. Pushing from the build machine would mean sending it a
+  long-lived token or key. The hub reaches out; it needs egress to the registry, nothing
+  inbound.
+- **Configured in the hub, not in `[[image]]`.** Where a project publishes, and with whose
+  credential, spans its environments and is a person's decision like environments and
+  approval policy (plan decision 5): an agent editing `.syre/pipeline.toml` cannot send an
+  image to another registry or namespace the hub's credential can write to.
+- An image whose run's row retention dropped before it was pushed (its blobs collected)
+  fails its push; push again from a newer run.
+
+**External images in compose services.** A deploy file's `images` may map a compose
+service to an **external image pinned by digest** instead of a pipeline image:
+`images = { db = "ghcr.io/acme/db@sha256:…" }` (a reference without a digest is refused:
+a release runs exactly what was reviewed). The release pins it as a
+`protocol.DeployImage` with `external: true`, its reference, and the local name
+`localhost/<registry>/<repository>` (a name no runtime pulls from instead); the compose
+file runs it as `<local name>:sha256-<hex>`, a tag naming the digest, because the target
+pulls only its own platform's image of an index, which the runtime knows by that image's
+digest. Nothing of it is in the hub's blob store (`DeployService.Digests()` leaves it
+out). On the target, the applier pulls it **from its registry with Syre's client**
+(digest-checked, `linux/<arch>` of an index), writes an oci-archive, loads it and tags it
+with the release, as for pipeline images; an image the runtime holds already is only
+tagged.
+
+The target signs in by asking the hub over its link: **`deploy.credential`** (syred →
+hub, not spooled: the deploy, the image reference) answered by
+**`deploy.credential.result`** (`protocol.DeployCredential`: a user and password, or a
+token, until when; anonymous; or why not). The deploy domain answers only for an image the
+release pins that a deploy is applying (or health-checking) on **that** machine, and asks
+the registry domain (`deploy.Registries`, satisfied by `Externals.PullCredential`). The
+answer is the narrowest credential the registry allows: a **pull-only token for that one
+repository** (GHCR, Docker Hub, GAR: minted now through the token service with the hub's
+credential), or ECR's minted 12-hour password. The hub's own GitHub token, access key or
+JSON key never leaves it. The target asks again when the token is about to expire, so a
+long pull outlives a five-minute Docker Hub token. Machines need egress to the registry
+for these images (pipeline images keep coming over the link).
+
+**REST** (a person's; MCP credentials get 403; `internal/registry/registryapi`,
+`ExternalsHandler`):
+
+| Route | |
+|---|---|
+| `GET /api/registries` | `{registries: ExternalRegistry[]}`: host, kind, user name, ECR key id and region, GAR account, `from_environment`, `has_secret`, `last_error`, `last_used_at` |
+| `PUT /api/registries/{host}/credential` | set it: `{kind?, username?, token?, access_key_id?, secret_access_key?, session_token?, region?, service_account_json?, from_environment?}`; secrets left out keep the stored ones |
+| `DELETE /api/registries/{host}/credential` | forget it |
+| `POST /api/registries/{host}/check` | sign in now (`GET /v2/`): 200, or 502 `{error, registry}` |
+| `GET /api/projects/{id}/push-targets?limit=` | `{targets: PushTarget[], pushes: ImagePush[]}` (newest pushes first) |
+| `POST /api/projects/{id}/push-targets` | `{image, repository}` → 201 |
+| `DELETE /api/push-targets/{id}` | stop pushing there |
+| `POST /api/pushes/{id}/retry` | queue a failed push again |
+
+Browsers get `fleet.update` of kind `registry_push` on every push change. No MCP surface.
 
 ## Conformance
 
@@ -302,6 +399,10 @@ wrote in both archive formats and podman pulls the same digests.
 
 ## Deliberately not done
 
+- External registries: no Azure ACR (plan section 4 item 8; a `CredentialSource` kind on
+  demand), no push of a tag other than the commit, no copy of an external image into the
+  hub's registry, no pull of an external image through the hub for a target without
+  egress.
 - No token service, no per-project grants, no automatic cross-repository mount, no
   repository deletion through the API (delete its tags and manifests; the empty
   repository goes after a day).

@@ -68,6 +68,18 @@ gate](#external-ci-and-the-release-gate)); and pushes made outside Syre to a rep
 external remote are polled and start its pipeline run, while a merge Syre made runs once
 ([githost.md](githost.md#pushes-made-outside-syre)).
 
+**F8 part b, external registries and alert sources, is built:** GHCR, Docker Hub, ECR
+and GAR through Syre's one OCI client with a credential source per host (ECR's password
+minted with Syre's own Signature Version 4 signer, GAR's with a service account's JWT
+grant, GHCR's from the forge token store), sealed in the hub; the hub pushes a project's
+pipeline images to the external repositories it names after each passed run on the
+default branch; and a compose service can run an external image pinned by digest, which
+its target pulls with a pull-only token it asks the hub for
+([registry.md](registry.md#external-registries)). Alertmanager, Datadog and Grafana are
+polled for what fires, and an alert mapped to a project's service is an incident like a
+failing check: same fingerprint, rollback, issue and resolution
+([alerts.md](alerts.md)).
+
 **M3, Day 2 (F7), is built** with one caveat: taking a fresh VPS from bare to serving by
 a reviewed runbook is proven on fresh Ubuntu 24.04 and Debian 12 guests (every step
 applied, then satisfied on a second pass), not yet on a real VPS with public DNS and a
@@ -81,8 +93,9 @@ the machine asleep for the diffs ([snapshots.md](snapshots.md);
 [State between commits](#state-between-commits-d1-to-d5)).
 
 Deliberately not yet: static services (the parser refuses them); the runbook and
-maintenance screens in the web app (left for the Solid app); the rest of F8 (external
-registries, alert sources, blob backends, the `gitops` deployer); deploy targets other than Linux; charts in the Ship view;
+maintenance screens in the web app (left for the Solid app); the rest of F8 (blob
+backends, the `gitops` deployer); the external registries' and alert sources' screens
+(left for the Solid app); deploy targets other than Linux; charts in the Ship view;
 delivery without a person's Approve (decision 10, revisited with the decision timing);
 agents and production on one machine (decision 12); the incident card kind in Decisions
 (a capped incident is filed from the Ship view); per-service users and resource limits on
@@ -694,6 +707,7 @@ the blob sweep keeps their blobs.
 | `deploy.status` | syred → hub, spooled (task event) | deploy id, state `applying` or `health_check`, a note |
 | `deploy.result` | syred → hub, spooled (final status) | deploy id, state `succeeded`, `failed` or `rolled_back`, the health verdict (`passed`, `failed`, `none`), whether it rolled back, error, each service's outcome, the failing service's log tail (redacted, at most 4 KiB) |
 | `deploy.rollback` | hub → syred | deploy id: return to the release that machine ran before it; answered by a `deploy.result` of state `rolled_back` |
+| `deploy.credential` / `deploy.credential.result` | syred → hub / hub → syred, not spooled | a credential to pull an external image the deploy's release pins; answered only for a deploy applying on that machine, with a pull-only token (or ECR's minted password) and its expiry ([registry.md](registry.md#external-registries)) |
 
 When one target of a deploy fails, the hub asks the targets that succeeded to roll back
 and ends the deploy once they answered. A target its machine lost (syred restarted
@@ -906,7 +920,11 @@ digest, media type, size, every other digest, platform); `DeployService.Digests(
 the target may fetch for its deploy and what live releases keep from the collector;
 `DeployService.Pin()` (the compose file's digest) is what the approval card's "services
 that change" compares. Services the file does not map run the image they name, pulled by
-the runtime as compose does.
+the runtime as compose does. `images` may also map a compose service to an **external
+image pinned by digest** (`db = "ghcr.io/acme/db@sha256:…"`): the target pulls that one
+from its registry with Syre's client and a pull-only credential it asks the hub for
+(`deploy.credential`), loads it under `localhost/<registry>/<repository>` and runs it by
+a tag naming its digest ([registry.md](registry.md#external-registries)).
 
 **On the target** (`internal/worker/deploy/compose.go`), the applier treats a compose
 service like a binary one (release directories, the current link, `state.json`, the
@@ -1017,6 +1035,11 @@ letters and digits `<id>`; every other number `<n>`; white space collapses; at m
 bytes. `panic: runtime error: index out of range [5] with length 3` becomes
 `panic: runtime error: index out of range [<n>] with length <n>`. It is idempotent, so
 the hub normalizes what a machine sent again.
+
+**Alerts** are incidents too: the alert domain polls Alertmanager, Datadog and Grafana and
+reports an alert mapped to a service as a check of kind `alert` whose signature is its
+labels, through the same path (`incident.Service.ReportAlert`; [alerts.md](alerts.md)).
+No machine may report that kind.
 
 **Incidents** (hub). An incident is keyed by its **fingerprint**: the project, the
 environment, the service, the check's kind and its signature (`""` for health and unit
@@ -1409,7 +1432,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | F5 Git host (built: [githost.md](githost.md)) | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; `syre backup` / `syre restore`; a mirror of a repo on a machine, synced over its link | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
 | F6 Registry and containers (built: [registry.md](registry.md), [Images](#images), [Compose services](#compose-services)) | `/v2/` over the blob store, conformance in CI; Syre's OCI client; blob GC by mark and sweep; `[[image]]` builds pushed over the link into the hub's registry; `compose` services pinned by digest, pulled over the link | A container service is built, stored, deployed and monitored with no external forge or registry |
 | F7 Runbooks and maintenance (built: [runbooks.md](runbooks.md), [maintenance.md](maintenance.md)) | `.syre/host.toml` (check, apply, check; privileged steps under a per-environment grant); runbooks proven on a disposable guest; threshold checks on a schedule, run by hub timers, filing one issue per check and target | A fresh VPS is taken from bare to serving by a reviewed runbook |
-| F8 Adapters (part a built: [trackers.md](trackers.md), [forges.md](forges.md), [External CI](#external-ci-and-the-release-gate), [githost.md](githost.md#pushes-made-outside-syre)) | Trackers (GitHub Issues, Linear, Jira), Bitbucket, commit checks from external CI and the release gate on them, ref polling; later: external registries, alert sources, S3 and GCS blob backends, `gitops` deployer | Each on demand |
+| F8 Adapters (parts a and b built: [trackers.md](trackers.md), [forges.md](forges.md), [External CI](#external-ci-and-the-release-gate), [githost.md](githost.md#pushes-made-outside-syre), [registry.md](registry.md#external-registries), [alerts.md](alerts.md)) | Trackers (GitHub Issues, Linear, Jira), Bitbucket, commit checks from external CI and the release gate on them, ref polling; external registries (GHCR, Docker Hub, ECR, GAR: pushes and pinned pulls); alert sources (Alertmanager, Datadog, Grafana) into incidents; later: S3 and GCS blob backends, `gitops` deployer | Each on demand |
 
 ## Risks
 
