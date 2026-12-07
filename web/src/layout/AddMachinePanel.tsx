@@ -13,6 +13,7 @@ import {
 import type { GuestBootstrapEvent, SSHBootstrapEvent } from '../core/services/api-client.service';
 import { Icon } from '../shared/Icon';
 import { Tooltip } from '../shared/Tooltip';
+import { onTabListKeyDown } from '../shared/tablist-keys';
 import { ManualJoin } from './ManualJoin';
 
 /** Matches an ~/.ssh/config host to a registered machine (by name, host group or hostname). */
@@ -391,12 +392,14 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
         class="flex items-center gap-1 rounded-lg bg-[var(--sy-surface-well)] p-1 fs-12"
         role="tablist"
         aria-label="How to add the machine"
+        onKeyDown={onTabListKeyDown}
       >
         <button
           type="button"
           role="tab"
           id="add-machine-tab-auto"
           aria-selected={tab() === 'auto' ? 'true' : 'false'}
+          tabindex={tab() === 'auto' ? 0 : -1}
           onClick={() => setTab('auto')}
           class={[
             'flex-1 rounded-md px-3 py-1.5 transition cursor-pointer',
@@ -416,6 +419,7 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
           role="tab"
           id="add-machine-tab-manual"
           aria-selected={tab() === 'manual' ? 'true' : 'false'}
+          tabindex={tab() === 'manual' ? 0 : -1}
           onClick={() => setTab('manual')}
           class={[
             'flex-1 rounded-md px-3 py-1.5 transition cursor-pointer',

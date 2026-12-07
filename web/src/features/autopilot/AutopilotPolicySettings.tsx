@@ -1,5 +1,6 @@
 import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
 import { useApp } from '../../core/app-context';
+import { onTabListKeyDown } from '../../shared/tablist-keys';
 import {
   type AutopilotPolicyBundle,
   type AutopilotPolicyUpdate,
@@ -536,6 +537,7 @@ export function AutopilotPolicySettings() {
       <div
         role="tablist"
         aria-label="Autopilot Policy Tracks"
+        onKeyDown={onTabListKeyDown}
         class="inline-flex items-center gap-1 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-1"
       >
         <button
@@ -552,6 +554,7 @@ export function AutopilotPolicySettings() {
             },
           ]}
           aria-selected={activeTab() === 'track1' ? 'true' : 'false'}
+          tabindex={activeTab() === 'track1' ? 0 : -1}
           onClick={() => setActiveTab('track1')}
         >
           Track 1 · Queue &amp; Routing
@@ -570,6 +573,7 @@ export function AutopilotPolicySettings() {
             },
           ]}
           aria-selected={activeTab() === 'track2' ? 'true' : 'false'}
+          tabindex={activeTab() === 'track2' ? 0 : -1}
           onClick={() => setActiveTab('track2')}
         >
           Track 2 · Decisions

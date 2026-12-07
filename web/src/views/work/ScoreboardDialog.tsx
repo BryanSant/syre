@@ -4,6 +4,7 @@ import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { agentDisplayName, osMarkIcon } from '../../shared/spinner-logic';
+import { onTabListKeyDown } from '../../shared/tablist-keys';
 import {
   SCOREBOARD_CATEGORIES,
   type ScoreboardCategory,
@@ -87,6 +88,7 @@ export function ScoreboardDialog(props: ScoreboardDialogProps) {
         class="px-4 pt-3 pb-2 border-b border-[var(--sy-hairline)] shrink-0"
         role="tablist"
         aria-label="Scoreboard categories"
+        onKeyDown={onTabListKeyDown}
         data-testid="scoreboard-tabs"
       >
         <div class="grid grid-cols-5 gap-1.5">
@@ -106,6 +108,7 @@ export function ScoreboardDialog(props: ScoreboardDialogProps) {
                     },
                   ]}
                   aria-selected={activeCategory() === cat.id ? 'true' : 'false'}
+                  tabindex={activeCategory() === cat.id ? 0 : -1}
                   data-scoreboard-tab={cat.id}
                   onClick={() => setActiveCategory(cat.id)}
                 >
