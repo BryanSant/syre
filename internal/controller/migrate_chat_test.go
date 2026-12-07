@@ -514,8 +514,8 @@ func TestMigrateWhyUsesTheFailedAttemptBeforeTheTaskCatchesUp(t *testing.T) {
 }
 
 // The D4 exit criterion for migration (docs/design/snapshots.md, "Captures"): an issue
-// chat's turn on small commits a file and leaves uncommitted work (an edit, an untracked
-// file, a deleted file); its snapshot reaches the hub; small goes offline. The migration
+// chat on small has a commit and uncommitted work (an edit, an untracked file, a deleted
+// file) when its turn ends; the turn's snapshot reaches the hub; small goes offline. The migration
 // to big restores exactly that state there from the hub's shadow repo (the committed
 // HEAD and the uncommitted work), with nothing from small, and the chat carries on.
 func TestMigrateIssueChatFromAnOfflineMachine(t *testing.T) {
@@ -523,8 +523,7 @@ func TestMigrateIssueChatFromAnOfflineMachine(t *testing.T) {
 	r := newChatMigrateRig(t, "app")
 	ctx := context.Background()
 	tk, err := r.st.CreateIssue(ctx, store.Issue{ProjectID: r.proj.ID, Kind: store.IssueKindFeature, Title: "Offline work",
-		Body:   "mock_write a.go package a\nmock_commit add a\nmock_write a.go package a // wip\nmock_write notes.txt wip\nmock_delete README.md",
-		Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock", Machine: "small"}})
+		Body: "Do the work.", Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock", Machine: "small"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -549,18 +548,25 @@ func TestMigrateIssueChatFromAnOfflineMachine(t *testing.T) {
 	if err := r.st.UpdateProject(ctx, r.proj); err != nil {
 		t.Fatal(err)
 	}
+	// The work in small's checkout, then a turn whose snapshot records it.
 	wtA := task.Worktrees[0].WorktreePath
-	headA := gitT(t, wtA, "rev-parse", "HEAD")
-	if msg := gitT(t, wtA, "log", "-1", "--format=%s"); msg != "add a" {
-		evs, _ := r.st.ListChatEvents(ctx, chat.ID, 0, 200)
-		var said []string
-		for _, e := range evs {
-			var ev protocol.AgentChatEvent
-			if json.Unmarshal([]byte(e.JSON), &ev, protocol.JSONOptions) == nil && (ev.Kind == protocol.EventMessage || ev.Kind == protocol.EventUserMessage) {
-				said = append(said, string(ev.Kind)+": "+ev.Text)
-			}
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(wtA, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
 		}
-		t.Fatalf("the turn's commit on small: %q (status %s)\n%s", msg, gitT(t, wtA, "status", "--porcelain"), strings.Join(said, "\n"))
+	}
+	write("a.go", "package a\n")
+	gitT(t, wtA, "add", "a.go")
+	gitT(t, wtA, "commit", "-q", "-m", "add a")
+	write("a.go", "package a // wip\n")
+	write("notes.txt", "wip\n")
+	if err := os.Remove(filepath.Join(wtA, "README.md")); err != nil {
+		t.Fatal(err)
+	}
+	headA := gitT(t, wtA, "rev-parse", "HEAD")
+	r.say(t, chat.ID, "Carry on.")
+	if rows, _ := r.h.mods.snapshots.Rows(ctx, chat.ID); len(rows) != 2 || rows[1].State != snapshot.StateStored || rows[1].AfterHead != headA {
+		t.Fatalf("the second turn's snapshot %+v", rows)
 	}
 
 	// Small goes offline; what it had is on the hub.
@@ -571,7 +577,7 @@ func TestMigrateIssueChatFromAnOfflineMachine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
-	if !res.FromOffline || len(res.Repos) != 1 || res.Repos[0].Source != snapshot.SourceTurn || res.Repos[0].Seq != 1 || res.Repos[0].Head != headA {
+	if !res.FromOffline || len(res.Repos) != 1 || res.Repos[0].Source != snapshot.SourceTurn || res.Repos[0].Seq != 2 || res.Repos[0].Head != headA {
 		t.Fatalf("result %+v", res)
 	}
 	wt := gitutil.CheckoutPath(r.rootB, tk.SID, "app")
@@ -579,7 +585,8 @@ func TestMigrateIssueChatFromAnOfflineMachine(t *testing.T) {
 		t.Fatalf("checkout on big at %q, want %q", res.Repos[0].Worktree, wt)
 	}
 	if got := gitT(t, wt, "rev-parse", "HEAD"); got != headA {
-		t.Fatalf("big's HEAD %s, small's %s", got, headA)
+		t.Fatalf("big's HEAD %s, small's %s; big's log:\n%s\nsmall's log:\n%s\nresult %+v", got, headA, gitT(t, wt, "log", "--format=%H %s", "-4"),
+			gitT(t, wtA, "log", "--format=%H %s", "-4"), res.Repos)
 	}
 	if got := gitT(t, wt, "symbolic-ref", "--short", "HEAD"); got != "syre/"+tk.SID {
 		t.Fatalf("big's branch %q", got)
@@ -588,7 +595,8 @@ func TestMigrateIssueChatFromAnOfflineMachine(t *testing.T) {
 		t.Fatalf("committed a.go on big: %q", got)
 	}
 	if got := readFile(t, filepath.Join(wt, "a.go")); got != "package a // wip\n" {
-		t.Fatalf("a.go on big: %q", got)
+		t.Fatalf("a.go on big: %q; big's status:\n%s\nsmall's status:\n%s\nsmall's a.go %q\nresult %+v", got, gitT(t, wt, "status", "--porcelain"),
+			gitT(t, wtA, "status", "--porcelain"), readFile(t, filepath.Join(wtA, "a.go")), res.Repos)
 	}
 	if got := readFile(t, filepath.Join(wt, "notes.txt")); got != "wip\n" {
 		t.Fatalf("notes.txt on big: %q", got)
