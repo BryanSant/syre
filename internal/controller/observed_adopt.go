@@ -316,7 +316,7 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 		AccountID:      acctID,
 		Model:          cmp.Or(res.Model, t.Model),
 		Cwd:            cwd,
-		AgentSessionID: t.ExternalID,
+		AgentSessionID: res.SessionID,
 		Status:         protocol.ChatStatusIdle,
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -329,7 +329,7 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 	if m := cmp.Or(res.Model, t.Model); m != "" {
 		cs.Model = m
 	}
-	cs.AgentSessionID = t.ExternalID
+	cs.AgentSessionID = res.SessionID
 	if projID, err := h.resolveChatProjectID(ctx, "", t.IssueID, t.ID, "", t.RepoID, cs.WorkerID, cs.Cwd); err == nil {
 		cs.ProjectID = projID
 	} else {
@@ -362,7 +362,7 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 		cause: &cause,
 		update: func(s *store.ChatSession) {
 			s.Status = protocol.ChatStatusIdle
-			s.AgentSessionID = t.ExternalID
+			s.AgentSessionID = res.SessionID
 		},
 	})
 

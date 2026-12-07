@@ -923,8 +923,12 @@ type ObservedAdoptRequest struct {
 
 // ObservedAdoptResult reports live state and/or completion of an observed adopt step.
 type ObservedAdoptResult struct {
-	OK         bool       `json:"ok"`
-	ExternalID string     `json:"external_id"`
+	OK         bool   `json:"ok"`
+	ExternalID string `json:"external_id"`
+	// SessionID is the conversation the observed row shows now (the agent's session id):
+	// the one a chat that adopts it resumes. A row is keyed by its first conversation,
+	// so after a /clear the two differ.
+	SessionID  string     `json:"session_id,omitempty"`
 	Agent      string     `json:"agent,omitempty"`
 	Account    string     `json:"account,omitempty"`
 	Cwd        string     `json:"cwd,omitempty"`

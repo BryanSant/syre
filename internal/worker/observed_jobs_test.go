@@ -30,7 +30,7 @@ func newJobsFixture(t *testing.T) *jobsFixture {
 	f := &jobsFixture{dir: dir, now: time.Date(2026, 11, 29, 16, 0, 0, 0, time.UTC)}
 	f.s = observe.Session{Agent: "claude", ID: "sess1", Path: filepath.Join(dir, "sess1.jsonl"), Status: protocol.ChatStatusWorking}
 	f.o = &observedSessions{now: func() time.Time { return f.now }, st: map[string]*observedState{}}
-	f.o.st[f.s.Key()] = &observedState{p: protocol.ExternalSessionPayload{ExternalID: "sess1"}, live: true}
+	f.o.st[f.s.Key()] = &observedState{conv: "sess1", p: protocol.ExternalSessionPayload{ExternalID: "sess1"}, live: true}
 	return f
 }
 

@@ -126,7 +126,7 @@ func TestObservedAgyJobs(t *testing.T) {
 	jf := newJobsFixture(t)
 	jf.now = time.Unix(1795914145, 0) // the fixture's first command (no process runs it here)
 	jf.s = observe.Session{Agent: "agy", ID: conv, Path: path, Status: protocol.ChatStatusWorking}
-	jf.o.st = map[string]*observedState{jf.s.Key(): {p: protocol.ExternalSessionPayload{ExternalID: conv}, live: true}}
+	jf.o.st = map[string]*observedState{jf.s.Key(): {conv: conv, p: protocol.ExternalSessionPayload{ExternalID: conv}, live: true}}
 	src := &observe.AgySource{}
 	var offset int64
 	// readTo adds the fixture's steps up to idx and reads them as syred would.

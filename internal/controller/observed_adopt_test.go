@@ -58,7 +58,7 @@ func TestAdoptObservedExitedAutoAdoptsWithTranscript(t *testing.T) {
 						t.Errorf("auto adopt should send ForceStop=false")
 					}
 					w.sendWithID(protocol.MsgObservedAdopt, env.ID, protocol.ObservedAdoptResult{
-						OK: true, ExternalID: req.ExternalID, Agent: "claude", Account: "claude", Cwd: "/tmp/repo",
+						OK: true, ExternalID: req.ExternalID, SessionID: req.ExternalID, Agent: "claude", Account: "claude", Cwd: "/tmp/repo",
 					})
 				case protocol.MsgObservedTranscript:
 					w.sendWithID(protocol.MsgObservedTranscript, env.ID, protocol.ObservedTranscript{
@@ -118,7 +118,7 @@ func TestAdoptObservedConflictInterruptAndIDEGuard(t *testing.T) {
 	go func() {
 		env := expectWhere(t, w, protocol.MsgObservedAdopt, 3*time.Second, func(protocol.Envelope) bool { return true })
 		w.sendWithID(protocol.MsgObservedAdopt, env.ID, protocol.ObservedAdoptResult{
-			OK: false, ExternalID: "sess-live-1", Agent: "claude", Live: true, PID: 4242, Status: "working", CanStop: true, Reason: "active",
+			OK: false, ExternalID: "sess-live-1", SessionID: "sess-live-1", Agent: "claude", Live: true, PID: 4242, Status: "working", CanStop: true, Reason: "active",
 		})
 	}()
 	res, code, err := cs.h.AdoptObservedTask(userCtx(), ext.ID, "auto")
@@ -138,7 +138,7 @@ func TestAdoptObservedConflictInterruptAndIDEGuard(t *testing.T) {
 						t.Errorf("interrupt should send ForceStop=true")
 					}
 					w.sendWithID(protocol.MsgObservedAdopt, env.ID, protocol.ObservedAdoptResult{
-						OK: true, ExternalID: req.ExternalID, Agent: "claude", Cwd: "/tmp/repo", StoppedPID: 4242,
+						OK: true, ExternalID: req.ExternalID, SessionID: req.ExternalID, Agent: "claude", Cwd: "/tmp/repo", StoppedPID: 4242,
 					})
 				case protocol.MsgObservedTranscript:
 					w.sendWithID(protocol.MsgObservedTranscript, env.ID, protocol.ObservedTranscript{ExternalID: "sess-live-1", Available: false})
@@ -158,7 +158,7 @@ func TestAdoptObservedConflictInterruptAndIDEGuard(t *testing.T) {
 	go func() {
 		env := expectWhere(t, w, protocol.MsgObservedAdopt, 3*time.Second, func(protocol.Envelope) bool { return true })
 		w.sendWithID(protocol.MsgObservedAdopt, env.ID, protocol.ObservedAdoptResult{
-			OK: false, ExternalID: "sess-ide-1", Agent: "copilot", Client: "vscode-agent-host", Live: true, PID: 8888, CanStop: false, Reason: "Close in VS Code first",
+			OK: false, ExternalID: "sess-ide-1", SessionID: "sess-ide-1", Agent: "copilot", Client: "vscode-agent-host", Live: true, PID: 8888, CanStop: false, Reason: "Close in VS Code first",
 		})
 	}()
 	res, code, err = cs.h.AdoptObservedTask(userCtx(), ideExt.ID, "auto")
@@ -191,7 +191,7 @@ func TestAdoptWhenIdleSettlesAndDisconnectCancels(t *testing.T) {
 					req, _ := protocol.DecodePayload[protocol.ObservedAdoptRequest](env)
 					if req.ForceStop {
 						w.sendWithID(protocol.MsgObservedAdopt, env.ID, protocol.ObservedAdoptResult{
-							OK: true, ExternalID: req.ExternalID, Agent: "claude", Cwd: "/tmp/repo", StoppedPID: 5555,
+							OK: true, ExternalID: req.ExternalID, SessionID: req.ExternalID, Agent: "claude", Cwd: "/tmp/repo", StoppedPID: 5555,
 						})
 						continue
 					}
@@ -200,7 +200,7 @@ func TestAdoptWhenIdleSettlesAndDisconnectCancels(t *testing.T) {
 						st = protocol.ChatStatusIdle
 					}
 					w.sendWithID(protocol.MsgObservedAdopt, env.ID, protocol.ObservedAdoptResult{
-						OK: false, ExternalID: req.ExternalID, Agent: "claude", Live: true, PID: 5555, Status: st, CanStop: true,
+						OK: false, ExternalID: req.ExternalID, SessionID: req.ExternalID, Agent: "claude", Live: true, PID: 5555, Status: st, CanStop: true,
 					})
 				case protocol.MsgObservedTranscript:
 					w.sendWithID(protocol.MsgObservedTranscript, env.ID, protocol.ObservedTranscript{ExternalID: "sess-wait-1", Available: false})
@@ -307,7 +307,7 @@ func TestReleaseAndReadoptChat(t *testing.T) {
 	go func() {
 		env := expectWhere(t, w, protocol.MsgObservedAdopt, 3*time.Second, func(protocol.Envelope) bool { return true })
 		w.sendWithID(protocol.MsgObservedAdopt, env.ID, protocol.ObservedAdoptResult{
-			OK: true, ExternalID: "cli-sess-9", Agent: "claude",
+			OK: true, ExternalID: "cli-sess-9", SessionID: "cli-sess-9", Agent: "claude",
 		})
 	}()
 	rad, rcode, err := cs.h.ReadoptChat(userCtx(), chat.ID, "auto")

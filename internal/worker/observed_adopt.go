@@ -63,14 +63,16 @@ func (o *observedSessions) InspectForAdopt(ctx context.Context, extID string) pr
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	res := protocol.ObservedAdoptResult{ExternalID: extID}
-	if known, ok := o.known[extID]; ok {
+	if known, ok := o.conversationLocked(extID); ok {
+		res.SessionID = known.ID
 		res.Agent = known.Agent
 		res.Account = known.Account
 		res.Cwd = known.Cwd
 		res.Model = known.Model
 		res.Client = known.Client
 	}
-	if st := o.findState(extID); st != nil {
+	if st := o.rowStateOf(extID); st != nil {
+		res.SessionID = st.conv
 		res.Agent = cmp.Or(st.p.Agent, res.Agent)
 		res.Account = cmp.Or(st.p.Account, res.Account)
 		res.Cwd = cmp.Or(st.p.Cwd, res.Cwd)
@@ -85,18 +87,20 @@ func (o *observedSessions) InspectForAdopt(ctx context.Context, extID string) pr
 	} else {
 		res.Status = protocol.ChatStatusDone
 	}
-	if sj := o.jobs[extID]; sj != nil {
-		active := 0
-		for _, id := range sj.order {
-			if j := sj.jobs[id]; j != nil && !j.job.Finished() {
-				active++
+	active := 0
+	for _, conv := range o.rowConvs(extID) {
+		if sj := o.jobs[conv]; sj != nil {
+			for _, id := range sj.order {
+				if j := sj.jobs[id]; j != nil && !j.job.Finished() {
+					active++
+				}
 			}
 		}
-		if sj.shells.Busy > 0 {
-			active += sj.shells.Busy
-		}
-		res.ActiveJobs = active
 	}
+	if rj := o.rowJobs[extID]; rj != nil {
+		active += rj.shells.Busy
+	}
+	res.ActiveJobs = active
 	res.CanStop = res.Live && res.PID > 0 && !IsIDEClient(res.Client)
 	return res
 }
@@ -120,7 +124,7 @@ func (d *Daemon) handleObservedAdopt(ctx context.Context, req protocol.ObservedA
 	}
 	if !res.Live && !res.LockHeld {
 		if obs != nil {
-			obs.MarkManaged(res.Agent, req.ExternalID)
+			obs.MarkManaged(res.Agent, res.SessionID)
 		}
 		res.OK = true
 		return res
@@ -180,7 +184,7 @@ func (d *Daemon) handleObservedAdopt(ctx context.Context, req protocol.ObservedA
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
-		obs.MarkManaged(res.Agent, req.ExternalID)
+		obs.MarkManaged(res.Agent, res.SessionID)
 	}
 	res.OK = true
 	res.StoppedPID = pid

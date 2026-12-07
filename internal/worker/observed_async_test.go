@@ -25,7 +25,7 @@ func TestObservedClaudeAsyncSubagent(t *testing.T) {
 	f := newJobsFixture(t)
 	f.now = time.Date(2026, 12, 6, 23, 23, 0, 0, time.UTC)
 	f.s = observe.Session{Agent: "claude", ID: id, Path: path, Status: protocol.ChatStatusIdle}
-	f.o.st = map[string]*observedState{f.s.Key(): {p: protocol.ExternalSessionPayload{ExternalID: id}, live: true}}
+	f.o.st = map[string]*observedState{f.s.Key(): {conv: id, p: protocol.ExternalSessionPayload{ExternalID: id}, live: true}}
 	evs := observe.ClaudeEvents(id, raw)
 	f.o.mu.Lock()
 	f.o.applyJobEvents(f.s, evs)

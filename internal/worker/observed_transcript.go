@@ -95,7 +95,7 @@ func (o *observedSessions) readFrom(ctx context.Context, s observe.Session, offs
 func (o *observedSessions) Transcript(ctx context.Context, req protocol.ObservedTranscriptRequest) protocol.ObservedTranscript {
 	res := protocol.ObservedTranscript{ExternalID: req.ExternalID}
 	o.mu.Lock()
-	s, ok := o.known[req.ExternalID]
+	s, ok := o.conversationLocked(req.ExternalID)
 	o.mu.Unlock()
 	if !ok {
 		res.Reason = "this machine doesn't know that session's transcript (it isn't a session syred reads, or syred restarted since it ended)"
@@ -133,6 +133,11 @@ func (o *observedSessions) pollWatches(ctx context.Context, send func(protocol.O
 		if now.Sub(w.renewed) > protocol.ObservedWatchTTL {
 			delete(o.watches, id)
 			continue
+		}
+		if s, ok := o.conversationLocked(id); ok && s.ID != w.s.ID {
+			// The row shows another conversation now (/clear, /resume): its events follow
+			// the earlier one's in the same stream.
+			w.s, w.offset, w.detail = s, 0, map[string]bool{}
 		}
 		list = append(list, w)
 		ids = append(ids, id)
@@ -181,7 +186,7 @@ func stripToolDetail(ev *protocol.AgentChatEvent, detail map[string]bool) {
 // ToolDetail reads one tool call's full input from an observed session's own file.
 func (o *observedSessions) ToolDetail(ctx context.Context, req protocol.ObservedToolDetailRequest) protocol.ObservedToolDetail {
 	o.mu.Lock()
-	s, ok := o.known[req.ExternalID]
+	s, ok := o.conversationLocked(req.ExternalID)
 	o.mu.Unlock()
 	if !ok {
 		return protocol.ObservedToolDetail{Reason: "this machine doesn't know that session (it isn't a session syred reads, or syred restarted since it ended)"}

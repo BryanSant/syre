@@ -1,0 +1,354 @@
+package worker
+
+import (
+	"slices"
+	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/observe"
+	"github.com/BryanSant/syre/internal/worker/ownership"
+	"github.com/BryanSant/syre/internal/worker/shells"
+)
+
+// rowSet is what observedSessions knows of its rows (o.mu held for all of it).
+type rowSet struct {
+	rows *ownership.Rows
+	// out are the rows reported, by key: what was sent last and what the row is now.
+	out map[string]*rowState
+	// convRow maps each conversation of a live row to the row's key.
+	convRow map[string]string
+	// titles remembers conversations' titles (the latest with content titles its row).
+	titles map[string]string
+	// before are the agent processes that ran when syred first looked: their rows were
+	// there before syred, the hub may know them.
+	before    map[ownership.ProcRef]bool
+	firstPass bool
+	// nested are nested agents' conversations by their process, for their nodes; and
+	// since when one has been waiting for its root's row.
+	nested     map[ownership.ProcRef]ownership.AgentInfo
+	nestedWait map[string]time.Time
+	nestedLog  map[string]bool
+}
+
+// rowState is one reported row.
+type rowState struct {
+	sent      protocol.ExternalSessionPayload
+	proc      ownership.ProcRef
+	current   string
+	convs     []string
+	ancestors []int
+}
+
+// maxTitles bounds the remembered conversation titles.
+const maxTitles = 4096
+
+// rememberTitle keeps a conversation's title for its row (o.mu held).
+func (o *observedSessions) rememberTitle(conv, title string) {
+	if o.titles == nil || len(o.titles) >= maxTitles {
+		o.titles = map[string]string{}
+	}
+	o.titles[conv] = title
+}
+
+// resumed reports events that start new work in a conversation: a prompt, or the agent
+// working again.
+func resumed(evs []protocol.AgentChatEvent) bool {
+	for _, ev := range evs {
+		if ev.Kind == protocol.EventUserMessage || ev.Kind == protocol.EventStatus && ev.Status == protocol.ChatStatusWorking {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveRows places this pass's conversations in rows (ownership.Rows) and reports each
+// row that changed, and done for each row that ended.
+func (o *observedSessions) resolveRows() {
+	table := o.procTable()
+	o.mu.Lock()
+	if o.rows == nil {
+		o.rows = ownership.NewRows()
+		o.out, o.convRow = map[string]*rowState{}, map[string]string{}
+		o.nested, o.nestedWait, o.nestedLog = map[ownership.ProcRef]ownership.AgentInfo{}, map[string]time.Time{}, map[string]bool{}
+	}
+	now := o.now()
+	ref := func(pid int) ownership.ProcRef {
+		if p, ok := table[pid]; ok {
+			return ownership.Ref(pid, p.Start)
+		}
+		return ownership.ProcRef{PID: pid}
+	}
+	stOf := map[string]*observedState{}
+	var convs []ownership.Conv
+	alive := map[ownership.ProcRef]bool{}
+	for _, st := range o.st {
+		stOf[st.conv] = st
+		c := ownership.Conv{ID: st.conv, Live: st.live, At: st.lastWrite, Content: st.hadWork}
+		if st.live && st.pid > 0 && (table == nil || table[st.pid].PID == st.pid) {
+			c.Holder = ref(st.pid)
+			alive[c.Holder] = true
+			if table != nil {
+				c.Root = topAgent(table, st.pid, ref, o.procs.Argv)
+			}
+		}
+		convs = append(convs, c)
+	}
+	// A row whose process still runs stays, even when no conversation names it this pass.
+	for _, rs := range o.out {
+		if rs.proc.Known() && (table == nil || ref(rs.proc.PID) == rs.proc) {
+			alive[rs.proc] = true
+		}
+	}
+	if !o.firstPass {
+		o.firstPass, o.before = true, map[ownership.ProcRef]bool{}
+		for p := range alive {
+			o.before[p] = true
+		}
+	}
+	rows, place := o.rows.Resolve(slices.Collect(mapKeys(alive)), convs)
+
+	// Nested agents' conversations: nodes of their root's tree; one whose root has no
+	// row is held back, and logged once if it never gets one.
+	rootRow := map[ownership.ProcRef]bool{}
+	for _, r := range rows {
+		rootRow[r.Proc] = true
+	}
+	clear(o.nested)
+	waiting := map[string]bool{}
+	for _, c := range convs {
+		if place[c.ID].Role != ownership.RoleNested {
+			continue
+		}
+		st := stOf[c.ID]
+		o.nested[c.Holder] = ownership.AgentInfo{Conversation: c.ID, Title: st.p.Title, State: nodeStateOf(st.p.Status), Label: st.p.Tool}
+		if rootRow[c.Root] {
+			continue
+		}
+		waiting[c.ID] = true
+		since, ok := o.nestedWait[c.ID]
+		if !ok {
+			o.nestedWait[c.ID] = now
+		} else if now.Sub(since) >= ownership.HoldFor && !o.nestedLog[c.ID] {
+			o.nestedLog[c.ID] = true
+			o.logger.Error("a nested agent's root agent has no row: not shown", "conversation", c.ID, "agent", st.p.Agent, "pid", c.Holder.PID, "root_pid", c.Root.PID)
+		}
+	}
+	for id := range o.nestedWait {
+		if !waiting[id] {
+			delete(o.nestedWait, id)
+			delete(o.nestedLog, id)
+		}
+	}
+
+	var emit []protocol.ExternalSessionPayload
+	live := map[string]bool{}
+	clear(o.convRow)
+	for _, r := range rows {
+		st := stOf[r.Current]
+		if st == nil {
+			continue // its conversation ended or turned out to be Syre's: the row ends
+		}
+		live[r.Key] = true
+		for _, c := range r.Convs {
+			o.convRow[c] = r.Key
+		}
+		rs := o.out[r.Key]
+		fresh := rs == nil
+		if fresh {
+			rs = &rowState{}
+			o.out[r.Key] = rs
+		}
+		switched := rs.current != r.Current
+		rs.proc, rs.current, rs.convs, rs.ancestors = r.Proc, r.Current, r.Convs, st.ancestors
+		out := st.p
+		out.ExternalID = r.Key
+		if !st.hadWork || out.Title == "" {
+			// A placeholder (/clear, a launch) shows the title of the row's latest
+			// conversation with content.
+			if t := o.titles[r.Title]; t != "" {
+				out.Title = t
+			}
+		}
+		out.ChangedFiles = st.changed
+		out.Activity = protocol.ActivityNone
+		if st.activityNew || switched && !fresh || fresh && r.Proc.Known() && !o.before[r.Proc] {
+			out.Activity = protocol.ActivityNew
+		}
+		if !fresh && !switched && !st.activityNew && sameRow(rs.sent, out) {
+			continue
+		}
+		st.activityNew, st.changed = false, nil
+		rs.sent = out
+		rs.sent.ChangedFiles = nil
+		emit = append(emit, out)
+	}
+	for key, rs := range o.out {
+		if live[key] {
+			continue
+		}
+		delete(o.out, key)
+		p := rs.sent
+		p.Status, p.Tool, p.ChangedFiles, p.Activity, p.Waiting = protocol.ChatStatusDone, "", nil, protocol.ActivityNone, ""
+		emit = append(emit, p)
+	}
+	o.mu.Unlock()
+	for _, p := range emit {
+		o.emit(p)
+	}
+}
+
+// sameRow reports whether a row's report shows what was sent.
+func sameRow(a, b protocol.ExternalSessionPayload) bool {
+	return a.Status == b.Status && a.Tool == b.Tool && a.Title == b.Title && a.Waiting == b.Waiting && a.Model == b.Model &&
+		a.Cwd == b.Cwd && a.Branch == b.Branch && a.Settlement == b.Settlement && len(b.ChangedFiles) == 0
+}
+
+func mapKeys[K comparable, V any](m map[K]V) func(func(K) bool) {
+	return func(yield func(K) bool) {
+		for k := range m {
+			if !yield(k) {
+				return
+			}
+		}
+	}
+}
+
+// procTable reads the process table by pid (nil without one), with each process's start.
+func (o *observedSessions) procTable() map[int]shells.Proc {
+	if o.procs == nil {
+		return nil
+	}
+	list, err := o.procs.Snapshot()
+	if err != nil {
+		return nil
+	}
+	out := make(map[int]shells.Proc, len(list))
+	for _, p := range list {
+		if !p.Zombie {
+			out[p.PID] = p
+		}
+	}
+	return out
+}
+
+// topAgent is pid's topmost agent-process ancestor (zero when pid is a root agent),
+// following only parent links whose parent started no later than its child.
+func topAgent(table map[int]shells.Proc, pid int, ref func(int) ownership.ProcRef, argv func(int) []string) ownership.ProcRef {
+	var top ownership.ProcRef
+	cur, ok := table[pid]
+	if !ok {
+		return top
+	}
+	for range 64 {
+		par, ok := table[cur.PPID]
+		if !ok || cur.PPID == cur.PID || !par.Start.IsZero() && !cur.Start.IsZero() && cur.Start.Before(par.Start) {
+			break
+		}
+		if ownership.AgentOf(par.Name, func() []string { return argv(par.PID) }) != "" {
+			top = ref(par.PID)
+		}
+		cur = par
+	}
+	return top
+}
+
+// nodeStateOf is a nested agent's node state from its conversation's status.
+func nodeStateOf(status protocol.ChatStatus) protocol.NodeState {
+	switch status {
+	case protocol.ChatStatusWorking:
+		return protocol.NodeWorking
+	case protocol.ChatStatusAwaitingDecision:
+		return protocol.NodeAsking
+	case protocol.ChatStatusDone, protocol.ChatStatusReleased, protocol.ChatStatusDormant:
+		return protocol.NodeDone
+	case protocol.ChatStatusFailed:
+		return protocol.NodeFailed
+	case protocol.ChatStatusCancelled:
+		return protocol.NodeKilled
+	case protocol.ChatStatusStarting:
+		return protocol.NodeThinking
+	case protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusSuspended:
+	}
+	return protocol.NodeIdle
+}
+
+// describe tells a nested agent process's conversation (ownership.Input.Describe).
+func (o *observedSessions) describe(p ownership.ProcRef) (ownership.AgentInfo, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	info, ok := o.nested[p]
+	return info, ok
+}
+
+// pids maps each live row with a known process to it (row key → PID).
+func (o *observedSessions) pids() map[string]int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := map[string]int{}
+	for key, rs := range o.out {
+		if rs.proc.Known() {
+			out[key] = rs.proc.PID
+		}
+	}
+	return out
+}
+
+// ancestorsOf returns the parent PID chain (nearest first) of row extID's process.
+func (o *observedSessions) ancestorsOf(extID string) []int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if rs := o.out[extID]; rs != nil {
+		return slices.Clone(rs.ancestors)
+	}
+	return nil
+}
+
+// hasTranscript reports whether o knows a readable transcript for extID (a row or a
+// conversation).
+func (o *observedSessions) hasTranscript(extID string) bool {
+	s, ok := o.conversation(extID)
+	return ok && s.Path != ""
+}
+
+// conversation is the conversation extID names: a row's current one, else the
+// conversation with that id.
+func (o *observedSessions) conversation(extID string) (observe.Session, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.conversationLocked(extID)
+}
+
+func (o *observedSessions) conversationLocked(extID string) (observe.Session, bool) {
+	if rs := o.out[extID]; rs != nil {
+		if s, ok := o.known[rs.current]; ok {
+			return s, true
+		}
+	}
+	s, ok := o.known[extID]
+	return s, ok
+}
+
+// rowConvs lists the conversations of row extID, newest first (just extID when it is no
+// row).
+func (o *observedSessions) rowConvs(extID string) []string {
+	if rs := o.out[extID]; rs != nil {
+		out := slices.Clone(rs.convs)
+		slices.Reverse(out)
+		return out
+	}
+	return []string{extID}
+}
+
+// rowStateOf is the live conversation state row extID shows (o.mu held; nil if none).
+func (o *observedSessions) rowStateOf(extID string) *observedState {
+	conv := extID
+	if rs := o.out[extID]; rs != nil {
+		conv = rs.current
+	}
+	for _, st := range o.st {
+		if st.conv == conv {
+			return st
+		}
+	}
+	return nil
+}

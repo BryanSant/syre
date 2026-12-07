@@ -169,7 +169,7 @@ func TestCrossAgentParentAndTranscriptDetection(t *testing.T) {
 	disc.observed = newObservedSessions(observedConfig{Fresh: true}, disc.emitIfChanged)
 
 	// 1. Parent claude session (transcript-backed, PID 100).
-	disc.observed.handle(observe.Update{
+	handleRow(disc.observed, observe.Update{
 		Kind: observe.UpdateEvents,
 		Session: observe.Session{
 			Agent:     "claude",
@@ -206,7 +206,7 @@ func TestCrossAgentParentAndTranscriptDetection(t *testing.T) {
 	}
 
 	// 3. Cross-agent transcript-backed child: claude(100) -> bash(160) -> grok(300).
-	disc.observed.handle(observe.Update{
+	handleRow(disc.observed, observe.Update{
 		Kind: observe.UpdateEvents,
 		Session: observe.Session{
 			Agent:     "grok",
@@ -226,7 +226,7 @@ func TestCrossAgentParentAndTranscriptDetection(t *testing.T) {
 	}
 
 	// 4. Grandchild: grok(300) -> codex(400) picks nearest ancestor (child-grok, not parent-claude).
-	disc.observed.handle(observe.Update{
+	handleRow(disc.observed, observe.Update{
 		Kind: observe.UpdateEvents,
 		Session: observe.Session{
 			Agent:     "codex",

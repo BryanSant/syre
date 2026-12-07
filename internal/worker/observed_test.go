@@ -11,6 +11,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/observe"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
@@ -145,27 +146,79 @@ func TestObservedSkipsManagedSessions(t *testing.T) {
 	}
 }
 
-func TestObservedRecordStatusAges(t *testing.T) {
+// TestObservedNoProcessNoRow: a transcript no live process holds (no pid file: an older
+// claude, or one that died) is no row, however recent and whatever its records say.
+func TestObservedNoProcessNoRow(t *testing.T) {
 	h := newObsHarness(t, nil)
-	// No pid file (an older claude): status from the records, mid-tool here.
 	lines := fixture(t)
 	cut := strings.Index(lines, `"name":"Edit"`)
 	cut = strings.IndexByte(lines[cut:], '\n') + cut + 1
 	h.write("projects/-work-demo/s1.jsonl", lines[:cut], h.now)
+	if got := h.poll(); len(got) != 0 {
+		t.Fatalf("a conversation no process holds was reported: %+v", got)
+	}
+}
+
+// TestObservedClearKeepsTheRow: /clear in a running claude opens a new conversation in
+// the same process. It is the same row, keyed by the first conversation, titled by it
+// until the new one has content, and showing the new one's status; the first one's
+// transcript is the row's history, never a row of its own.
+func TestObservedClearKeepsTheRow(t *testing.T) {
+	h := newObsHarness(t, nil)
+	h.write("projects/-work-demo/s1.jsonl", fixture(t), h.now.Add(-time.Minute))
+	h.pidFile(4242, "s1", "idle", "")
+	h.procs.procs = []shells.Proc{{PID: 4242, PPID: 1, Start: h.now.Add(-time.Hour)}}
 	got := h.poll()
-	if len(got) != 1 || got[0].Status != "working" || got[0].Tool != "Edit" {
-		t.Fatalf("mid-tool: %+v", got)
+	if len(got) != 1 || got[0].ExternalID != "s1" || got[0].Title != "Run the demo unit tests" {
+		t.Fatalf("first: %+v", got)
 	}
-	h.now = h.now.Add(observedStaleWorking + time.Minute)
-	if got = h.poll(); len(got) != 1 || got[0].Status != "idle" {
-		t.Fatalf("stale: %+v", got)
+	// /clear: the pid file names a new, empty conversation.
+	placeholder := `{"type":"system","subtype":"local_command","timestamp":"2026-01-01T00:00:00Z"}` + "\n"
+	h.write("projects/-work-demo/s2.jsonl", placeholder, h.now)
+	h.pidFile(4242, "s2", "idle", "")
+	got = h.poll()
+	if len(got) != 1 || got[0].ExternalID != "s1" || got[0].Title != "Run the demo unit tests" || got[0].Status != protocol.ChatStatusReady {
+		t.Fatalf("after /clear: %+v", got)
 	}
-	h.now = h.now.Add(observedDoneAfter)
-	if got = h.poll(); len(got) != 1 || got[0].Status != "done" {
-		t.Fatalf("aged out: %+v", got)
+	if s, ok := h.o.conversation("s1"); !ok || s.ID != "s2" {
+		t.Fatalf("the row shows %+v, want s2", s)
 	}
-	if got = h.poll(); len(got) != 0 {
-		t.Fatalf("after done: %+v", got)
+	// A prompt in the new conversation titles the row.
+	h.write("projects/-work-demo/s2.jsonl", placeholder+`{"type":"user","message":{"role":"user","content":"Fix the flaky test"},"uuid":"u9","timestamp":"2026-01-01T00:00:01Z"}`+"\n", h.now.Add(time.Second))
+	h.pidFile(4242, "s2", "busy", "")
+	got = h.poll()
+	if len(got) != 1 || got[0].ExternalID != "s1" || got[0].Title != "Fix the flaky test" || got[0].Status != "working" || got[0].Activity != protocol.ActivityNew {
+		t.Fatalf("after the prompt: %+v", got)
+	}
+	// The process exits: the row ends, once.
+	h.procs.procs = nil
+	got = h.poll()
+	if len(got) != 1 || got[0].ExternalID != "s1" || got[0].Status != "done" {
+		t.Fatalf("after exit: %+v", got)
+	}
+}
+
+// TestObservedNestedAgentIsNoRow: a claude started by another agent (here a claude) is a
+// node of its root's tree, never a row of its own.
+func TestObservedNestedAgentIsNoRow(t *testing.T) {
+	h := newObsHarness(t, nil)
+	h.write("projects/-work-demo/root.jsonl", fixture(t), h.now)
+	h.write("projects/-work-demo/kid.jsonl", fixture(t), h.now)
+	h.pidFile(4242, "root", "busy", "")
+	h.pidFile(5000, "kid", "busy", "")
+	// (pidFile says each started an hour ago; their parents started before them.)
+	h.procs.procs = []shells.Proc{
+		{PID: 4242, PPID: 1, Start: h.now.Add(-3 * time.Hour), Name: "claude"},
+		{PID: 4300, PPID: 4242, Start: h.now.Add(-2 * time.Hour), Name: "bash"},
+		{PID: 5000, PPID: 4300, Start: h.now.Add(-time.Hour), Name: "claude"},
+	}
+	got := h.poll()
+	if len(got) != 1 || got[0].ExternalID != "root" {
+		t.Fatalf("rows: %+v", got)
+	}
+	info, ok := h.o.describe(ownership.Ref(5000, h.now.Add(-time.Hour)))
+	if !ok || info.Conversation != "kid" || info.State != protocol.NodeWorking {
+		t.Fatalf("nested agent: %+v %v", info, ok)
 	}
 }
 
@@ -183,6 +236,8 @@ func TestObservedChangedFiles(t *testing.T) {
 	at := func(d time.Duration) string { return h.now.Add(d).UTC().Format(time.RFC3339Nano) }
 	use := `{"type":"assistant","message":{"id":"m1","model":"x","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/work/demo/a.go"}}]},"uuid":"a1","timestamp":"` + at(-2*time.Second) + `"}` + "\n"
 	h.write("projects/-work-demo/s1.jsonl", use, h.now)
+	h.pidFile(4242, "s1", "busy", "")
+	h.procs.procs = []shells.Proc{{PID: 4242, PPID: 1, Start: h.now.Add(-time.Hour)}}
 	if got := h.poll(); len(got) != 1 || len(got[0].ChangedFiles) != 0 || got[0].Tool != "Edit" {
 		t.Fatalf("edit started: %+v", got)
 	}
@@ -289,21 +344,21 @@ func TestObservedSessionStaysEndedAfterLateRecords(t *testing.T) {
 	ev := func(kind protocol.ChatEventKind, status protocol.ChatStatus, text string) protocol.AgentChatEvent {
 		return protocol.AgentChatEvent{Kind: kind, Status: status, Text: text, At: time.Now()}
 	}
-	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+	handleRow(o, observe.Update{Session: s, Events: []protocol.AgentChatEvent{
 		ev(protocol.EventUserMessage, "", "do it"), ev(protocol.EventStatus, protocol.ChatStatusWorking, ""),
 	}})
-	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{ev(protocol.EventStatus, protocol.ChatStatusDone, "")}})
+	handleRow(o, observe.Update{Session: s, Events: []protocol.AgentChatEvent{ev(protocol.EventStatus, protocol.ChatStatusDone, "")}})
 	if len(got) != 2 || got[1].Status != protocol.ChatStatusDone || got[0].Client != "vscode-agent-host" {
 		t.Fatalf("working then done: %+v", got)
 	}
 	// Shutdown hooks written after the end: nothing new to show.
-	o.handle(observe.Update{Session: s})
+	handleRow(o, observe.Update{Session: s})
 	if len(got) != 2 {
 		t.Fatalf("ended session came back: %+v", got[2:])
 	}
-	// Resumed with a new prompt: shown again.
-	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{ev(protocol.EventUserMessage, "", "again"), ev(protocol.EventStatus, protocol.ChatStatusWorking, "")}})
-	if len(got) != 3 || got[2].Status != protocol.ChatStatusWorking || got[2].Title != "again" || got[2].Summary != "" {
+	// Resumed with a new prompt: working again, as new activity (its title stays its first prompt).
+	handleRow(o, observe.Update{Session: s, Events: []protocol.AgentChatEvent{ev(protocol.EventUserMessage, "", "again"), ev(protocol.EventStatus, protocol.ChatStatusWorking, "")}})
+	if len(got) != 3 || got[2].Status != protocol.ChatStatusWorking || got[2].Title != "do it" || got[2].Summary != "" {
 		t.Fatalf("resumed: %+v", got)
 	}
 }
@@ -318,14 +373,14 @@ func TestObservedSessionTitleAndRetitle(t *testing.T) {
 	}
 
 	// First prompt sets Title (not Summary); a second prompt does not overwrite it.
-	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+	handleRow(o, observe.Update{Session: s, Events: []protocol.AgentChatEvent{
 		ev(protocol.EventUserMessage, "", "First prompt\nsecond line"),
 		ev(protocol.EventStatus, protocol.ChatStatusWorking, ""),
 	}})
 	if len(got) != 1 || got[0].Title != "First prompt" || got[0].Summary != "" {
 		t.Fatalf("first prompt: %+v", got)
 	}
-	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+	handleRow(o, observe.Update{Session: s, Events: []protocol.AgentChatEvent{
 		ev(protocol.EventUserMessage, "", "Follow-up prompt"),
 	}})
 	if len(got) != 1 || got[0].Title != "First prompt" {
@@ -333,7 +388,7 @@ func TestObservedSessionTitleAndRetitle(t *testing.T) {
 	}
 
 	// Agent ai-title replaces the prompt title and emits even with no status change.
-	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+	handleRow(o, observe.Update{Session: s, Events: []protocol.AgentChatEvent{
 		ev(protocol.EventTitle, "", "Fix login redirect"),
 	}})
 	if len(got) != 2 || got[1].Title != "Fix login redirect" || got[1].Summary != "" {
@@ -341,7 +396,7 @@ func TestObservedSessionTitleAndRetitle(t *testing.T) {
 	}
 
 	// A live retitle from the agent updates Title again.
-	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+	handleRow(o, observe.Update{Session: s, Events: []protocol.AgentChatEvent{
 		ev(protocol.EventTitle, "", "Fix OAuth redirect"),
 	}})
 	if len(got) != 3 || got[2].Title != "Fix OAuth redirect" || got[2].Summary != "" {
@@ -350,11 +405,11 @@ func TestObservedSessionTitleAndRetitle(t *testing.T) {
 
 	// Placeholder titles ("New session", "New chat") never lock out the first prompt.
 	s2 := observe.Session{Agent: "grok", ID: "s-placeholder", Cwd: "/w", Alive: true, ModTime: time.Now()}
-	o.handle(observe.Update{Session: s2, Events: []protocol.AgentChatEvent{
+	handleRow(o, observe.Update{Session: s2, Events: []protocol.AgentChatEvent{
 		ev(protocol.EventTitle, "", "New session"),
 		ev(protocol.EventStatus, protocol.ChatStatusIdle, ""),
 	}})
-	o.handle(observe.Update{Session: s2, Events: []protocol.AgentChatEvent{
+	handleRow(o, observe.Update{Session: s2, Events: []protocol.AgentChatEvent{
 		ev(protocol.EventUserMessage, "", "Inspect router logs"),
 		ev(protocol.EventStatus, protocol.ChatStatusWorking, ""),
 	}})
@@ -365,7 +420,7 @@ func TestObservedSessionTitleAndRetitle(t *testing.T) {
 	// Sidecar Session.Title (agy conversation_summaries.db, copilot workspace.yaml)
 	// replaces a prompt title on a later update even with no new transcript events.
 	s3 := observe.Session{Agent: "agy", ID: "s-sidecar", Cwd: "/w", Alive: true, ModTime: time.Now()}
-	o.handle(observe.Update{Session: s3, Events: []protocol.AgentChatEvent{
+	handleRow(o, observe.Update{Session: s3, Events: []protocol.AgentChatEvent{
 		ev(protocol.EventUserMessage, "", "Go research delta.dev and understand it"),
 		ev(protocol.EventStatus, protocol.ChatStatusWorking, ""),
 	}})
@@ -373,7 +428,7 @@ func TestObservedSessionTitleAndRetitle(t *testing.T) {
 		t.Fatalf("sidecar initial prompt: %+v", last)
 	}
 	s3.Title = "Delta.dev Product Research"
-	o.handle(observe.Update{Session: s3})
+	handleRow(o, observe.Update{Session: s3})
 	if last := got[len(got)-1]; last.Title != "Delta.dev Product Research" {
 		t.Fatalf("sidecar title update: %+v", last)
 	}
@@ -388,13 +443,13 @@ func TestObservedWaitingFromRecords(t *testing.T) {
 	status := func(st protocol.ChatStatus, text string) protocol.AgentChatEvent {
 		return protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: st, Text: text, At: time.Now()}
 	}
-	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+	handleRow(o, observe.Update{Session: s, Events: []protocol.AgentChatEvent{
 		status(protocol.ChatStatusWorking, ""), status(protocol.ChatStatusAwaitingDecision, "approve shell: make clean"),
 	}})
 	if len(got) != 1 || got[0].Status != protocol.ChatStatusAwaitingDecision || got[0].Waiting != "approve shell: make clean" {
 		t.Fatalf("waiting: %+v", got)
 	}
-	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{status(protocol.ChatStatusWorking, "")}})
+	handleRow(o, observe.Update{Session: s, Events: []protocol.AgentChatEvent{status(protocol.ChatStatusWorking, "")}})
 	if len(got) != 2 || got[1].Status != protocol.ChatStatusWorking || got[1].Waiting != "" {
 		t.Fatalf("approved: %+v", got)
 	}
@@ -409,7 +464,7 @@ func TestObservedSettlementPopulatedOnIdleAndClearedOnNextTurn(t *testing.T) {
 	}
 
 	// Working with a mid-turn assistant message: settlement stays empty while working.
-	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+	handleRow(o, observe.Update{Session: s, Events: []protocol.AgentChatEvent{
 		ev(protocol.EventUserMessage, "", "Fix tests"),
 		ev(protocol.EventMessage, "", "Opening files.\n\nRunning the test suite now."),
 		ev(protocol.EventStatus, protocol.ChatStatusWorking, ""),
@@ -419,7 +474,7 @@ func TestObservedSettlementPopulatedOnIdleAndClearedOnNextTurn(t *testing.T) {
 	}
 
 	// Turn completes to idle: last paragraph of the final assistant message becomes Settlement.
-	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+	handleRow(o, observe.Update{Session: s, Events: []protocol.AgentChatEvent{
 		ev(protocol.EventMessage, "", "Updated the handler.\n\nAll tests pass with zero warnings."),
 		ev(protocol.EventStatus, protocol.ChatStatusIdle, ""),
 	}})
@@ -428,7 +483,7 @@ func TestObservedSettlementPopulatedOnIdleAndClearedOnNextTurn(t *testing.T) {
 	}
 
 	// Next prompt resets Settlement.
-	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+	handleRow(o, observe.Update{Session: s, Events: []protocol.AgentChatEvent{
 		ev(protocol.EventUserMessage, "", "Now update docs"),
 		ev(protocol.EventStatus, protocol.ChatStatusWorking, ""),
 	}})
@@ -447,12 +502,12 @@ func TestObservedReadyUntilFirstPrompt(t *testing.T) {
 	})
 	s := observe.Session{Agent: "agy", ID: "cleared-1", Path: "/w/cleared-1.db", Cwd: "/w", Alive: true, ModTime: now}
 
-	o.handle(observe.Update{Session: s})
+	handleRow(o, observe.Update{Session: s})
 	if len(got) != 1 || got[0].Status != protocol.ChatStatusReady || got[0].Title != "" {
 		t.Fatalf("new session report = %+v", got)
 	}
 
-	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+	handleRow(o, observe.Update{Session: s, Events: []protocol.AgentChatEvent{
 		{Kind: protocol.EventUserMessage, Text: "Look at the latest screenshot", At: now},
 		{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking, At: now},
 	}})
@@ -460,7 +515,7 @@ func TestObservedReadyUntilFirstPrompt(t *testing.T) {
 		t.Fatalf("after prompt = %+v", got)
 	}
 
-	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+	handleRow(o, observe.Update{Session: s, Events: []protocol.AgentChatEvent{
 		{Kind: protocol.EventTurnEnd, StopReason: protocol.StopEndTurn, At: now},
 		{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle, At: now},
 	}})
@@ -470,7 +525,7 @@ func TestObservedReadyUntilFirstPrompt(t *testing.T) {
 
 	// A session an earlier run reported is not new, whatever this run has read of it.
 	carried := observe.Session{Agent: "agy", ID: "carried-1", Path: "/w/carried-1.db", Cwd: "/w", Alive: true, ModTime: now}
-	o.handle(observe.Update{Session: carried, Carried: true})
+	handleRow(o, observe.Update{Session: carried, Carried: true})
 	if last := got[len(got)-1]; last.ExternalID != "carried-1" || last.Status != protocol.ChatStatusIdle {
 		t.Fatalf("carried session = %+v, want idle", last)
 	}

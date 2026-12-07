@@ -49,11 +49,12 @@ const (
 	maxBashCalls = 64
 )
 
-// sessionJobs is what syred knows of one observed session's background work.
+// sessionJobs is what syred knows of one conversation's background work. Its row
+// reports the jobs of all its conversations: a sub-agent started before a /clear runs on.
 type sessionJobs struct {
-	extID string
-	// path is the session's transcript (sub-agents' transcripts sit beside it); agent
-	// is the session's agent.
+	// conv is the conversation; path its transcript (sub-agents' transcripts sit beside
+	// it); agent its agent.
+	conv  string
 	path  string
 	agent string
 	live  bool
@@ -64,7 +65,12 @@ type sessionJobs struct {
 	byTask map[string]string
 	// bash remembers running foreground Bash calls (tool call id), so a call the user
 	// sends to the background while it runs becomes a job with its command.
-	bash   map[string]bashCall
+	bash  map[string]bashCall
+	dirty bool
+}
+
+// rowJobs is a row's shells (its process tree) and what was last sent for it.
+type rowJobs struct {
 	shells activity.Shells
 	sent   protocol.ExternalSessionJobs
 	dirty  bool
@@ -91,17 +97,30 @@ type observedJob struct {
 	pollRunning bool
 }
 
-// jobsFor returns key's job state, creating it (o.mu held).
-func (o *observedSessions) jobsFor(extID string) *sessionJobs {
+// jobsFor returns conversation conv's job state, creating it (o.mu held).
+func (o *observedSessions) jobsFor(conv string) *sessionJobs {
 	if o.jobs == nil {
 		o.jobs = map[string]*sessionJobs{}
 	}
-	sj := o.jobs[extID]
+	sj := o.jobs[conv]
 	if sj == nil {
-		sj = &sessionJobs{extID: extID, jobs: map[string]*observedJob{}, byTask: map[string]string{}, bash: map[string]bashCall{}}
-		o.jobs[extID] = sj
+		sj = &sessionJobs{conv: conv, jobs: map[string]*observedJob{}, byTask: map[string]string{}, bash: map[string]bashCall{}}
+		o.jobs[conv] = sj
 	}
 	return sj
+}
+
+// rowJobsFor returns row key's shells and sent state, creating it (o.mu held).
+func (o *observedSessions) rowJobsFor(key string) *rowJobs {
+	if o.rowJobs == nil {
+		o.rowJobs = map[string]*rowJobs{}
+	}
+	rj := o.rowJobs[key]
+	if rj == nil {
+		rj = &rowJobs{}
+		o.rowJobs[key] = rj
+	}
+	return rj
 }
 
 // applyJobEvents records what events say about s's background jobs (o.mu held).
@@ -227,17 +246,15 @@ func bashCommand(tc *protocol.AgentToolCall) string {
 	return strings.TrimPrefix(tc.Title, "Run: ")
 }
 
-// setShells records the shells of an observed session's agent (from the process poller).
-func (o *observedSessions) setShells(extID string, s activity.Shells) {
+// setShells records the shells of a row's agent process (from the process poller).
+func (o *observedSessions) setShells(key string, s activity.Shells) {
 	o.mu.Lock()
-	sj := o.jobs[extID]
-	if sj == nil && s.Count == 0 {
-		o.mu.Unlock()
+	defer o.mu.Unlock()
+	if o.rowJobs[key] == nil && s.Count == 0 {
 		return
 	}
-	sj = o.jobsFor(extID)
-	sj.shells, sj.dirty = s, true
-	o.mu.Unlock()
+	rj := o.rowJobsFor(key)
+	rj.shells, rj.dirty = s, true
 }
 
 // shellRoots maps every live observed session with a known agent process to it, keyed
@@ -269,11 +286,10 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 	var polls []poll
 	o.mu.Lock()
 	for _, sj := range o.jobs {
-		if st := o.findState(sj.extID); st != nil {
-			sj.live = st.live || st.p.Status != protocol.ChatStatusDone
-		} else {
-			sj.live = false
-		}
+		// A conversation's jobs run while its row does (its process holds it, or held it
+		// before a /clear): they go with the process.
+		_, inRow := o.convRow[sj.conv]
+		sj.live = inRow || o.rows == nil && o.rowStateOf(sj.conv) != nil
 		for _, id := range sj.order {
 			j := sj.jobs[id]
 			if j.job.Finished() {
@@ -338,7 +354,7 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 		subPolls[i] = subPoll{
 			agent:       l.sj.agent,
 			sessionPath: paths[i],
-			sessionID:   l.sj.extID,
+			sessionID:   l.sj.conv,
 			job:         l.j.job,
 			prevVersion: l.j.version,
 		}
@@ -386,14 +402,15 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 			}
 		}
 	}
-	var out []protocol.ExternalSessionJobs
-	for extID, sj := range o.jobs {
-		// Drop finished jobs that lingered, and shell jobs no process ever matched.
+	// Drop finished jobs that lingered, and shell jobs no process ever matched.
+	for conv, sj := range o.jobs {
+		shells := o.rowJobs[o.rowKeyOf(conv)]
 		keep := sj.order[:0]
 		for _, id := range sj.order {
 			j := sj.jobs[id]
 			drop := j.job.Finished() && now.Sub(j.job.EndedAt) >= jobLinger
-			if !drop && j.job.Kind == protocol.JobShell && !j.job.Finished() && now.Sub(j.job.StartedAt) >= jobOrphanAfter && !j.pollRunning && sj.shells.Count > 0 && !shellMatched(sj, j.job) {
+			if !drop && j.job.Kind == protocol.JobShell && !j.job.Finished() && now.Sub(j.job.StartedAt) >= jobOrphanAfter && !j.pollRunning &&
+				shells != nil && shells.shells.Count > 0 && !shellMatched(shells.shells, j.job) {
 				drop = true
 			}
 			if drop {
@@ -407,18 +424,51 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 			keep = append(keep, id)
 		}
 		sj.order = keep
-		if !sj.dirty {
+	}
+	// One report per row: the jobs of all its conversations with its process's shells.
+	keys := map[string]bool{}
+	for key := range o.out {
+		keys[key] = true
+	}
+	for key := range o.rowJobs {
+		keys[key] = true
+	}
+	for conv, sj := range o.jobs {
+		if sj.dirty {
+			keys[o.rowKeyOf(conv)] = true
+		}
+	}
+	var out []protocol.ExternalSessionJobs
+	for key := range keys {
+		rj := o.rowJobsFor(key)
+		convs := o.rowConvs(key)
+		dirty := rj.dirty
+		var reported []protocol.BackgroundJob
+		for i := len(convs) - 1; i >= 0; i-- { // oldest conversation first
+			sj := o.jobs[convs[i]]
+			if sj == nil {
+				continue
+			}
+			dirty = dirty || sj.dirty
+			sj.dirty = false
+			for _, id := range sj.order {
+				reported = append(reported, sj.jobs[id].job)
+			}
+		}
+		rj.dirty = false
+		if !dirty {
 			continue
 		}
-		sj.dirty = false
-		msg := sj.report()
-		if sameExternalJobs(msg, sj.sent) {
-			continue
+		msg := rowReport(key, reported, rj.shells)
+		if !sameExternalJobs(msg, rj.sent) {
+			rj.sent = msg
+			out = append(out, msg)
 		}
-		sj.sent = msg
-		out = append(out, msg)
-		if len(sj.order) == 0 && sj.shells.Count == 0 && !sj.live {
-			delete(o.jobs, extID)
+		if _, live := o.out[key]; !live && len(reported) == 0 && rj.shells.Count == 0 {
+			delete(o.rowJobs, key)
+			for _, c := range convs {
+				delete(o.jobs, c)
+			}
 		}
 	}
 	o.mu.Unlock()
@@ -427,33 +477,27 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 	}
 }
 
-// findState is the observed state of the session with external id extID (o.mu held).
-func (o *observedSessions) findState(extID string) *observedState {
-	for _, st := range o.st {
-		if st.p.ExternalID == extID {
-			return st
-		}
+// rowKeyOf is the row conversation conv belongs to (conv itself when none).
+func (o *observedSessions) rowKeyOf(conv string) string {
+	if key, ok := o.convRow[conv]; ok {
+		return key
 	}
-	return nil
+	return conv
 }
 
-// report is the session's shells and jobs as sent to the hub (o.mu held).
-func (sj *sessionJobs) report() protocol.ExternalSessionJobs {
-	reported := make([]protocol.BackgroundJob, 0, len(sj.order))
-	for _, id := range sj.order {
-		reported = append(reported, sj.jobs[id].job)
-	}
-	jobs := activity.MergeJobs(reported, sj.shells.List)
+// rowReport is a row's shells and jobs as sent to the hub.
+func rowReport(key string, reported []protocol.BackgroundJob, shells activity.Shells) protocol.ExternalSessionJobs {
+	jobs := activity.MergeJobs(reported, shells.List)
 	if len(jobs) == 0 {
 		jobs = nil
 	}
-	return protocol.ExternalSessionJobs{ExternalID: sj.extID, Shells: sj.shells.Count, ShellsBusy: sj.shells.Busy,
-		ShellList: sj.shells.List, Jobs: jobs}
+	return protocol.ExternalSessionJobs{ExternalID: key, Shells: shells.Count, ShellsBusy: shells.Busy,
+		ShellList: shells.List, Jobs: jobs}
 }
 
-// shellMatched reports whether a process of the session runs j's command.
-func shellMatched(sj *sessionJobs, j protocol.BackgroundJob) bool {
-	for _, m := range activity.MergeJobs([]protocol.BackgroundJob{j}, sj.shells.List) {
+// shellMatched reports whether a process of the row runs j's command.
+func shellMatched(shells activity.Shells, j protocol.BackgroundJob) bool {
+	for _, m := range activity.MergeJobs([]protocol.BackgroundJob{j}, shells.List) {
 		if m.ID == j.ID {
 			return m.PID > 0
 		}
@@ -544,7 +588,7 @@ func (o *observedSessions) hydrateJobs(ctx context.Context, s observe.Session) {
 			keep = append(keep, id)
 		}
 		sj.order = keep
-		if len(sj.order) == 0 && sj.shells.Count == 0 {
+		if len(sj.order) == 0 {
 			delete(o.jobs, s.ID)
 		} else {
 			sj.dirty = true
@@ -559,15 +603,22 @@ func (o *observedSessions) JobDetail(ctx context.Context, req protocol.JobDetail
 	var j observedJob
 	var sessionPath, sessionID string
 	found := false
-	if sj := o.jobs[req.ExternalID]; sj != nil {
+	tracked := false
+	for _, conv := range o.rowConvs(req.ExternalID) {
+		sj := o.jobs[conv]
+		if sj == nil {
+			continue
+		}
+		tracked = true
 		if p := sj.jobs[req.JobID]; p != nil {
 			j, found = *p, true
 			j.agent = sj.agent
-			sessionPath, sessionID = sj.path, sj.extID
+			sessionPath, sessionID = sj.path, sj.conv
+			break
 		}
-		if !found {
-			res.Reason = "Only the process is known for this shell: its output goes to the agent's terminal."
-		}
+	}
+	if tracked && !found || o.rowJobs[req.ExternalID] != nil && !found {
+		res.Reason = "Only the process is known for this shell: its output goes to the agent's terminal."
 	}
 	o.mu.Unlock()
 	if !found {

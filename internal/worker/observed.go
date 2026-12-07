@@ -15,13 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
-// Observed sessions without a live agent process (no sessions/<pid>.json: an older
-// CLI, or one that died) get their status from the records alone, which can't tell a
-// finished session from one waiting at its prompt: a turn that stopped writing for
-// observedStaleWorking is shown idle, and an idle one is done after observedDoneAfter.
 const (
-	observedStaleWorking = 10 * time.Minute
-	observedDoneAfter    = 30 * time.Minute
 	// observedLookback is how far back discovery looks after a start: a session with no
 	// live process last written earlier is history.
 	observedLookback = time.Hour
@@ -33,14 +27,20 @@ const (
 )
 
 // observedSessions reads agents' own session stores (internal/worker/observe) and
-// reports each session found as an external session: status, tool, model, title and
-// changed files, keyed by the agent's session id (the id claude's hooks report too).
+// reports one external session per row (internal/worker/ownership): a root agent process
+// for its whole life, showing the conversation it holds now, keyed by the first one it
+// held. Status, tool, model and changed files come from that conversation; the title
+// from the row's latest conversation with content. A nested agent's conversation is a
+// node of its root's tree instead, and a conversation no live process holds is no row.
 type observedSessions struct {
 	reg     *observe.Registry
 	managed *observe.ManagedSet
 	emit    func(protocol.ExternalSessionPayload)
 	now     func() time.Time
+	logger  *slog.Logger
 	sources []observe.Source
+	// procs is the process table rows are resolved against (nil: holders only).
+	procs observe.CodexProcs
 	// claudeDirs lists claude's config dirs (sourcedAgents: claude has a source when any
 	// exists).
 	claudeDirs  func() []observe.ClaudeDir
@@ -51,28 +51,34 @@ type observedSessions struct {
 	museDirs    func() []observe.MuseDir
 
 	mu sync.Mutex
-	st map[string]*observedState // by Session.Key
-	// ended remembers sessions reported done, so records written after the end (an
-	// agent's shutdown hooks) don't bring them back; a new prompt does.
-	ended   map[string]time.Time
+	st map[string]*observedState // live conversations, by Session.Key
+	rowSet
 	known   map[string]observe.Session // by session id, for transcripts
 	watches map[string]*transcriptWatch
-	// jobs are observed sessions' background shells and sub-agents, by session id.
-	jobs map[string]*sessionJobs
+	// jobs are the background shells and sub-agents each conversation reported, by
+	// conversation id; rowJobs is what each row was last sent.
+	jobs    map[string]*sessionJobs
+	rowJobs map[string]*rowJobs
 }
 
 type observedState struct {
+	// conv is the conversation's id in its agent's store.
+	conv      string
 	p         protocol.ExternalSessionPayload
 	recStatus protocol.ChatStatus // status from the records
 	titled    bool                // Title is the agent's title, not a prompt
+	live      bool                // a live process publishes the status
+	pid       int                 // its process, when known
+	ancestors []int               // parent PID chain, nearest first
+	lastWrite time.Time           // the transcript's mtime
 	// hadWork is set once a prompt, reply, tool call, turn end, title or busy status is
 	// seen (or an earlier run reported the session): until then an idle session is ready.
-	hadWork   bool
-	live      bool      // a live process publishes the status
-	pid       int       // its process, when known
-	ancestors []int     // parent PID chain, nearest first
-	lastWrite time.Time // the transcript's mtime
-	emitted   bool
+	hadWork bool
+	// activityNew: new work was read in it since its row was last reported
+	// (a prompt, the agent working again).
+	activityNew bool
+	// changed are edited files not reported yet.
+	changed []string
 	// recWaiting is what an awaiting_decision status from the records waits for (its Text).
 	recWaiting string
 	// lastMessage is the latest top-level assistant message in the current turn,
@@ -109,9 +115,12 @@ type observedConfig struct {
 }
 
 func newObservedSessions(cfg observedConfig, emit func(protocol.ExternalSessionPayload)) *observedSessions {
-	o := &observedSessions{managed: &observe.ManagedSet{}, emit: emit, now: cfg.Now, st: map[string]*observedState{}}
+	o := &observedSessions{managed: &observe.ManagedSet{}, emit: emit, now: cfg.Now, logger: cfg.Logger, st: map[string]*observedState{}}
 	if o.now == nil {
 		o.now = time.Now
+	}
+	if o.logger == nil {
+		o.logger = slog.Default()
 	}
 	isManaged := cfg.IsManaged
 	if isManaged == nil {
@@ -144,6 +153,7 @@ func newObservedSessions(cfg observedConfig, emit func(protocol.ExternalSessionP
 		muse.ProcTTL, muse.ListEvery = -1, -1
 	}
 	o.sources = []observe.Source{claude, codex, grok, copilot, agy, muse}
+	o.procs = cfg.Procs
 	o.claudeDirs, o.codexDirs, o.grokDirs, o.copilotDirs = cfg.ClaudeDirs, cfg.CodexDirs, cfg.GrokDirs, cfg.CopilotDirs
 	o.agyDirs, o.museDirs = cfg.AgyDirs, cfg.MuseDirs
 	o.reg = observe.New(observe.Config{
@@ -213,34 +223,24 @@ func (o *observedSessions) MarkManaged(agent, sessionID string) {
 // if another client resumes it (SYR-HY0DX).
 func (o *observedSessions) UnmarkManaged(agent, sessionID string) {
 	o.managed.Unmark(agent, sessionID)
-	if sessionID == "" {
-		return
-	}
-	o.mu.Lock()
-	for k := range o.ended {
-		if k == sessionID || strings.HasSuffix(k, ":"+sessionID) || strings.HasSuffix(k, "/"+sessionID) {
-			delete(o.ended, k)
-		}
-	}
-	o.mu.Unlock()
 }
 
-// Poll runs one discovery and read pass, then ages sessions without a live process.
+// Poll runs one discovery and read pass, then reports the rows.
 func (o *observedSessions) Poll(ctx context.Context) {
 	o.reg.Poll(ctx)
-	o.sweep()
+	o.resolveRows()
 }
 
 // Run runs the registry until ctx ends (observe.Registry.Run: passes when the agents'
-// stores change, not on a fixed tick). Each pass holds mu, ages sessions without a live
-// process and sends new events of transcripts being viewed; passes keep coming every
-// poll interval while one is.
+// stores change, not on a fixed tick). Each pass holds mu, reports the rows and sends
+// new events of transcripts being viewed; passes keep coming every poll interval while
+// one is.
 func (o *observedSessions) Run(ctx context.Context, mu sync.Locker, send func(protocol.ObservedEvents)) {
 	o.reg.Run(ctx, func(pass func()) bool {
 		mu.Lock()
 		defer mu.Unlock()
 		pass()
-		o.sweep()
+		o.resolveRows()
 		o.pollWatches(ctx, send)
 		o.mu.Lock()
 		defer o.mu.Unlock()
@@ -263,47 +263,27 @@ func (o *observedSessions) handle(u observe.Update) {
 		o.hydrateJobs(context.Background(), s)
 	}
 	o.mu.Lock()
+	defer o.mu.Unlock()
 	st = o.st[key]
 	if u.Kind == observe.UpdateRetract {
+		// Syre manages it after all: no row shows it (resolveRows ends the row).
 		delete(o.st, key)
-		o.mu.Unlock()
-		if st != nil && st.emitted {
-			p := st.p
-			p.Status, p.Tool, p.ChangedFiles, p.Activity = protocol.ChatStatusDone, "", nil, protocol.ActivityNone
-			o.emit(p)
-		}
 		return
 	}
 	if st == nil {
-		if _, ok := o.ended[key]; ok {
-			if !resumed(u.Events) {
-				o.mu.Unlock()
-				return
-			}
-			delete(o.ended, key)
-		} else if u.Carried && !s.Live() && !resumed(u.Events) {
-			// Reported by an earlier run, no process holds it now and nothing new was
-			// written: it ended then, or while syred was down (the hub ended it on our
-			// hello). Only a new prompt brings it back.
-			o.markEnded(key, now)
-			o.mu.Unlock()
+		if !s.Live() {
+			// No process holds it: an old file, or one whose process already ended. It is
+			// no row (docs/design/activity.md, "The ownership tree").
 			return
 		}
 		account := s.Account
 		if account == "" {
 			account = s.Agent
 		}
-		st = &observedState{
-			hadWork: u.Carried,
-			p:       protocol.ExternalSessionPayload{ExternalID: s.ID, Agent: s.Agent, Account: account, Source: "transcript", HasTranscript: s.Path != ""},
-		}
+		st = &observedState{conv: s.ID, hadWork: u.Carried, p: protocol.ExternalSessionPayload{Agent: s.Agent, Account: account, Source: "transcript"}}
 		o.st[key] = st
 	}
 	p := &st.p
-	if s.Path != "" {
-		p.HasTranscript = true
-	}
-	p.ChangedFiles = nil
 	if s.Cwd != "" && s.Cwd != p.Cwd {
 		p.Cwd = s.Cwd
 		p.Branch = quickGitBranch(context.Background(), s.Cwd)
@@ -332,8 +312,7 @@ func (o *observedSessions) handle(u observe.Update) {
 				p.Title, st.titled, st.hadWork = title, true, true
 			}
 		case protocol.EventUserMessage:
-			st.hadWork = true
-			st.lastMessage = ""
+			st.lastMessage, st.hadWork = "", true
 			if !st.titled && (p.Title == "" || isObservedPlaceholderTitle(p.Title)) {
 				p.Title = firstLine(ev.Text, 160)
 			}
@@ -360,14 +339,17 @@ func (o *observedSessions) handle(u observe.Update) {
 			p.Tool = ""
 			paths, ok := st.edits[tc.ID]
 			delete(st.edits, tc.ID)
-			if ok && tc.Status == protocol.ToolCompleted && now.Sub(ev.At) < observedRecentEdit {
-				p.ChangedFiles = append(p.ChangedFiles, paths...)
+			if ok && tc.Status == "completed" && now.Sub(ev.At) < observedRecentEdit {
+				st.changed = append(st.changed, paths...)
 			}
 		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
 			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
 			protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
 			protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
+	}
+	if p.Title != "" && st.hadWork {
+		o.rememberTitle(s.ID, p.Title)
 	}
 	st.live = s.Live()
 	st.pid = s.PID
@@ -398,9 +380,6 @@ func (o *observedSessions) handle(u observe.Update) {
 	if p.Status != protocol.ChatStatusWorking {
 		p.Tool = ""
 	}
-	if !st.live {
-		p.Status = recordStatusAt(p.Status, st.lastWrite, now)
-	}
 	if p.Status == protocol.ChatStatusIdle && !st.hadWork {
 		// Just started, or a new conversation after /clear: the Work Queue shows a ready
 		// "New session" row, not a finished one.
@@ -411,23 +390,14 @@ func (o *observedSessions) handle(u observe.Update) {
 	} else {
 		p.Settlement = ""
 	}
-	out := *p
-	out.Activity = protocol.ActivityNone
-	if resumed(u.Events) {
-		out.Activity = protocol.ActivityNew
-	}
-	done := out.Status == protocol.ChatStatusDone
-	if done {
+	if !st.live {
+		// Its process let go of it (/clear, /resume elsewhere, an exit): it is its row's
+		// history now, or no row's.
 		delete(o.st, key)
-		o.markEnded(key, now)
+		return
 	}
-	// A session first seen already finished is history: nothing to show.
-	quiet := !st.emitted && done
-	st.emitted = true
-	o.mu.Unlock()
-	if !quiet {
-		o.emit(out)
-	}
+
+	st.activityNew = st.activityNew || resumed(u.Events)
 }
 
 // SessionPath locates an agent session's on-disk transcript/database path by agent and
@@ -518,109 +488,6 @@ func (o *observedSessions) SessionPath(agent, sessionID, cwd string) string {
 		}
 	}
 	return ""
-}
-
-// markEnded remembers a session that ended (o.mu held). Entries older than the
-// observed lookback are dropped: the registry has forgotten those sessions too.
-func (o *observedSessions) markEnded(key string, now time.Time) {
-	if o.ended == nil {
-		o.ended = map[string]time.Time{}
-	}
-	o.ended[key] = now
-	if len(o.ended) > 256 {
-		for k, at := range o.ended {
-			if now.Sub(at) > observedLookback {
-				delete(o.ended, k)
-			}
-		}
-	}
-}
-
-// resumed reports events that start new work in an ended session: a prompt, or the
-// agent working again.
-func resumed(evs []protocol.AgentChatEvent) bool {
-	for _, ev := range evs {
-		if ev.Kind == protocol.EventUserMessage || ev.Kind == protocol.EventStatus && ev.Status == protocol.ChatStatusWorking {
-			return true
-		}
-	}
-	return false
-}
-
-// pids maps each observed session with a known process to it (external id → PID).
-func (o *observedSessions) pids() map[string]int {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	out := map[string]int{}
-	for _, st := range o.st {
-		if st.live && st.pid > 0 {
-			out[st.p.ExternalID] = st.pid
-		}
-	}
-	return out
-}
-
-// ancestorsOf returns the recorded parent PID chain (nearest first) for extID.
-func (o *observedSessions) ancestorsOf(extID string) []int {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	for _, st := range o.st {
-		if st.p.ExternalID == extID && len(st.ancestors) > 0 {
-			return append([]int(nil), st.ancestors...)
-		}
-	}
-	return nil
-}
-
-// hasTranscript reports whether o knows a readable transcript file for extID.
-func (o *observedSessions) hasTranscript(extID string) bool {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	s, ok := o.known[extID]
-	return ok && s.Path != ""
-}
-
-// recordStatusAt ages a status that comes from the records alone.
-func recordStatusAt(status protocol.ChatStatus, lastWrite, now time.Time) protocol.ChatStatus {
-	if lastWrite.IsZero() || status == protocol.ChatStatusDone {
-		return status
-	}
-	idleFor := now.Sub(lastWrite)
-	switch {
-	case idleFor > observedDoneAfter:
-		return protocol.ChatStatusDone
-	case status == protocol.ChatStatusWorking && idleFor > observedStaleWorking:
-		return protocol.ChatStatusIdle
-	}
-	return status
-}
-
-// sweep re-ages the sessions without a live process; nothing is read.
-func (o *observedSessions) sweep() {
-	now := o.now()
-	var out []protocol.ExternalSessionPayload
-	o.mu.Lock()
-	for key, st := range o.st {
-		if st.live {
-			continue
-		}
-		status := recordStatusAt(st.p.Status, st.lastWrite, now)
-		if status == st.p.Status {
-			continue
-		}
-		st.p.Status, st.p.Tool, st.p.ChangedFiles, st.p.Activity = status, "", nil, protocol.ActivityNone
-		if status == protocol.ChatStatusDone {
-			delete(o.st, key)
-			o.markEnded(key, now)
-		}
-		if st.emitted {
-			out = append(out, st.p)
-		}
-	}
-	o.mu.Unlock()
-	for _, p := range out {
-		o.emit(p)
-	}
 }
 
 func firstLine(s string, max int) string {
