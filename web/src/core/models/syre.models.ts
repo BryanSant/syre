@@ -4,6 +4,7 @@ import type { SessionActivity, SessionStall, WorkerLoad } from './activity.model
 import type { ChatStatus, ErrorKind } from './agent-chat.models';
 import { Cause, FleetPause } from './control.models';
 import type { DeliveryMode, MergeStyle, Review } from './review.models';
+import type { BlobCollection, RegistryCounts } from '../../features/registry/registry.models';
 
 export type PermissionMode = 'full_access' | 'sandboxed';
 export type TaskOrigin = 'orchestrator' | 'direct' | 'scratch';
@@ -1629,6 +1630,10 @@ export interface BlobStoreStats {
 export interface StorageResponse {
   stats: StorageStats;
   blobs: BlobStoreStats;
+  /** The OCI registry's size (absent: the hub has no blob store). */
+  registry?: RegistryCounts;
+  /** The blob collector's last run (absent: none since the hub started). */
+  blob_gc?: BlobCollection;
   retention: RetentionDays;
   defaults: RetentionDays;
   bounds: Record<keyof RetentionDays, RetentionBound>;

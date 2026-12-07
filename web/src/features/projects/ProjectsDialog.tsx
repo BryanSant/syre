@@ -24,6 +24,7 @@ import {
 import { PipelineRunsDialog } from '../pipeline/PipelineRunsDialog';
 import { credentialHelperCommand, deliveryChoicesFor, isHostedRepo, repoLocation } from '../githost/githost';
 import { RepoGit } from '../githost/RepoGit';
+import { RegistryDialog } from '../registry/RegistryDialog';
 
 /** An example hub-stored pipeline (the .syre/pipeline.toml format). */
 export const PIPELINE_PLACEHOLDER = '[[step]]\nname = "test"\nrun = "go test ./..."';
@@ -166,6 +167,8 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
   const [error, setError] = createSignal('');
   /** The repo whose pipeline runs are open (over this dialog). */
   const [runsOf, setRunsOf] = createSignal<{ project: Project; repo: Repo } | null>(null);
+  /** The project whose registry images are open (over this dialog). */
+  const [registryOf, setRegistryOf] = createSignal<Project | null>(null);
   const [selectedTargets, setSelectedTargets] = createSignal<Record<string, string>>({});
   /** Unsaved pipeline edits by repo id. */
   const [pipelineDrafts, setPipelineDrafts] = createSignal<Record<string, string>>({});
@@ -449,9 +452,9 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
   return (
     <>
       <ModalDialog
-        open={(props.open ?? true) && !runsOf()}
+        open={(props.open ?? true) && !runsOf() && !registryOf()}
         onOpenChange={(next) => {
-          if (!next && !runsOf()) props.onClose();
+          if (!next && !runsOf() && !registryOf()) props.onClose();
         }}
         labelledBy="sy-projects-title"
         panelClass="w-full max-w-2xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 max-h-[86vh] overflow-y-auto"
@@ -634,6 +637,17 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
                         </span>
                       </Show>
                     </h3>
+                    <Tooltip text="The project's images in the hub's registry">
+                      <button
+                        type="button"
+                        class="sy-btn sy-btn-sm"
+                        data-testid={`project-registry-${p().sid}`}
+                        aria-label={`Container images of ${p().name}`}
+                        onClick={() => setRegistryOf(p())}
+                      >
+                        Images
+                      </button>
+                    </Tooltip>
                     <button
                       type="button"
                       class="sy-btn sy-btn-sm"
@@ -1108,6 +1122,9 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
             onClose={() => setRunsOf(null)}
           />
         )}
+      </Show>
+      <Show when={registryOf()}>
+        {(p) => <RegistryDialog project={p()} onClose={() => setRegistryOf(null)} />}
       </Show>
     </>
   );

@@ -43,6 +43,7 @@ import { PipelineApiService } from '../features/pipeline/pipeline-api.service';
 import { PipelineStore } from '../features/pipeline/pipeline.store';
 import { ShipApiService } from '../features/ship/ship-api.service';
 import { GithostApiService } from '../features/githost/githost-api.service';
+import { RegistryApiService } from '../features/registry/registry-api.service';
 import { ShipStore } from '../features/ship/ship.store';
 import { HotkeyService } from '../layout/hotkey.service';
 import { ConfirmDialogService } from '../shared/confirm-dialog/confirm-dialog.service';
@@ -105,6 +106,7 @@ export interface AppContainer {
   readonly pipelines: PipelineStore;
   readonly shipApi: ShipApiService;
   readonly githostApi: GithostApiService;
+  readonly registryApi: RegistryApiService;
   readonly ship: ShipStore;
   readonly relogin: ReloginService;
 
@@ -194,6 +196,7 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
     const pipelines = new PipelineStore(pipelineApi);
     const shipApi = new ShipApiService(api);
     const githostApi = new GithostApiService(api);
+    const registryApi = new RegistryApiService(api);
     const ship = new ShipStore(shipApi, deploys, incidents);
 
     // Late-bound socket reference breaks the ChatTransport <-> SyreSocket cycle cleanly.
@@ -298,6 +301,7 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
       pipelines,
       shipApi,
       githostApi,
+      registryApi,
       ship,
       relogin,
       observe,
