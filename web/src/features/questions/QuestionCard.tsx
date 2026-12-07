@@ -446,35 +446,35 @@ export function QuestionCard(props: QuestionCardProps) {
 
       <Show when={refs().length > 0}>
         <ul class="flex flex-wrap gap-1.5 m-0 p-0 list-none" data-testid="question-refs" aria-label="References">
-          <For each={refs()}>
+          <For each={refs()} keyed={(r) => r.ref}>
             {(r) => (
               <li class="max-w-full">
                 <button
                   type="button"
                   class={[
                     'sy-btn sy-btn-sm max-w-full !h-auto min-h-[max(26px,var(--sy-hit))] py-1 text-left',
-                    { 'sy-btn-soft': !!r.resolved },
+                    { 'sy-btn-soft': !!r().resolved },
                   ]}
-                  aria-expanded={openRef() === r.ref ? 'true' : 'false'}
-                  data-ref={r.ref}
-                  onClick={() => setOpenRef((cur) => (cur === r.ref ? '' : r.ref))}
+                  aria-expanded={openRef() === r().ref ? 'true' : 'false'}
+                  data-ref={r().ref}
+                  onClick={() => setOpenRef((cur) => (cur === r().ref ? '' : r().ref))}
                 >
-                  <Icon name={refIcon(r)} size={11} />
-                  <span class="font-mono-ide">{r.ref}</span>
-                  <Show when={r.title && r.title !== r.ref}>
-                    <span class="truncate max-w-[240px]">{r.title}</span>
+                  <Icon name={refIcon(r())} size={11} />
+                  <span class="font-mono-ide">{r().ref}</span>
+                  <Show when={r().title && r().title !== r().ref}>
+                    <span class="truncate max-w-[240px]">{r().title}</span>
                   </Show>
-                  <Show when={r.status}>
+                  <Show when={r().status}>
                     {(st) => <span class="fs-10 text-[var(--sy-text-secondary)]">{st()}</span>}
                   </Show>
                 </button>
-                <Show when={openRef() === r.ref && (r.excerpt || r.url)}>
+                <Show when={openRef() === r().ref && (r().excerpt || r().url)}>
                   <div
                     class="mt-1 max-w-[440px] rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-3)] px-2.5 py-2 fs-11.5 text-[var(--sy-text-secondary)]"
                     data-testid="question-ref-detail"
                   >
-                    {r.excerpt}
-                    <Show when={safeHttpUrl(r.url)}>
+                    {r().excerpt}
+                    <Show when={safeHttpUrl(r().url)}>
                       {(url) => (
                         <a
                           class="block mt-1 text-[var(--sy-blue)] underline"

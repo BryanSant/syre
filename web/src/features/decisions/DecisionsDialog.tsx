@@ -489,22 +489,22 @@ export function DecisionsDialog() {
             role="group"
             aria-label="Queue"
           >
-            <For each={app.decisions.queue()}>
+            <For each={app.decisions.queue()} keyed={(e) => e.key}>
               {(e, i) => (
                 <button
                   type="button"
                   class={[
                     'sy-dec-dot',
                     {
-                      'sy-dec-dot-current': e.key === app.decisions.currentKey(),
-                      'sy-dec-dot-done': !e.pending,
+                      'sy-dec-dot-current': e().key === app.decisions.currentKey(),
+                      'sy-dec-dot-done': !e().pending,
                     },
                   ]}
-                  data-tag={e.tag}
-                  aria-current={e.key === app.decisions.currentKey() ? 'step' : undefined}
-                  aria-label={`${i() + 1}: ${e.title}`}
-                  data-queue-item={e.sid}
-                  onClick={() => go(e)}
+                  data-tag={e().tag}
+                  aria-current={e().key === app.decisions.currentKey() ? 'step' : undefined}
+                  aria-label={`${i() + 1}: ${e().title}`}
+                  data-queue-item={e().sid}
+                  onClick={() => go(e())}
                 />
               )}
             </For>

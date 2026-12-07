@@ -608,15 +608,15 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
                 {guestsLoading() ? 'Scanning...' : 'Refresh'}
               </button>
             </div>
-            <For each={visibleGuestHosts()}>
+            <For each={visibleGuestHosts()} keyed={(host) => host.host_worker_id || host.host_name}>
               {(host) => {
-                const hostKey = () => host.host_worker_id || host.host_name;
+                const hostKey = () => host().host_worker_id || host().host_name;
                 return (
                   <div class="space-y-1 rounded-lg bg-[var(--sy-surface-card)] p-2">
                     <div class="fs-11 font-medium text-[var(--sy-text-secondary)] px-1">
-                      {host.is_local ? 'This machine' : host.host_name}
+                      {host().is_local ? 'This machine' : host().host_name}
                     </div>
-                    <For each={hostVMs(host)}>
+                    <For each={hostVMs(host())}>
                       {(g) => (
                         <div
                           class="flex items-center justify-between gap-3 rounded-md px-2 py-1 hover:bg-[var(--sy-raised)] transition"
@@ -649,7 +649,7 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
                               <Match
                                 when={
                                   bootstrappingGuestKey() ===
-                                  guestKey(host.host_worker_id || '', g.kind, g.target)
+                                  guestKey(host().host_worker_id || '', g.kind, g.target)
                                 }
                               >
                                 <span class="inline-flex items-center gap-1.5 rounded-md bg-[var(--sy-raised)] px-2.5 py-1 fs-11 text-[var(--sy-text)]">
@@ -662,7 +662,7 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
                                   type="button"
                                   disabled={!!bootstrappingGuestKey()}
                                   onClick={() =>
-                                    void bootstrapGuest(host.host_worker_id || '', g.kind, g.target)
+                                    void bootstrapGuest(host().host_worker_id || '', g.kind, g.target)
                                   }
                                   class="sy-btn sy-btn-sm sy-btn-soft"
                                 >
@@ -674,7 +674,7 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
                         </div>
                       )}
                     </For>
-                    <Show when={hostContainers(host).length > 0}>
+                    <Show when={hostContainers(host()).length > 0}>
                       <div class="pt-1">
                         <button
                           type="button"
@@ -682,7 +682,7 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
                           class="w-full flex items-center justify-between px-2 py-1 fs-11 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)] cursor-pointer"
                           data-testid="toggle-containers"
                         >
-                          <span>Containers ({hostContainers(host).length})</span>
+                          <span>Containers ({hostContainers(host()).length})</span>
                           <span>{containersExpanded(hostKey()) ? 'Hide' : 'Show'}</span>
                         </button>
                         <Show when={containersExpanded(hostKey())}>
@@ -694,7 +694,7 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
                               placeholder="Filter containers..."
                               class="sy-field w-full fs-11.5"
                             />
-                            <For each={filteredContainers(host)}>
+                            <For each={filteredContainers(host())}>
                               {(c) => (
                                 <div
                                   class="flex items-center justify-between gap-3 rounded-md px-2 py-1 hover:bg-[var(--sy-raised)] transition"
@@ -727,7 +727,7 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
                                       <Match
                                         when={
                                           bootstrappingGuestKey() ===
-                                          guestKey(host.host_worker_id || '', c.kind, c.target)
+                                          guestKey(host().host_worker_id || '', c.kind, c.target)
                                         }
                                       >
                                         <span class="fs-11 text-[var(--sy-text-muted)]">
@@ -740,7 +740,7 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
                                           disabled={!!bootstrappingGuestKey()}
                                           onClick={() =>
                                             void bootstrapGuest(
-                                              host.host_worker_id || '',
+                                              host().host_worker_id || '',
                                               c.kind,
                                               c.target,
                                             )
@@ -809,26 +809,26 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
             </Match>
             <Match when={true}>
               <div class="max-h-[290px] overflow-y-auto -mx-1 px-1 space-y-1">
-                <For each={sshHosts()}>
+                <For each={sshHosts()} keyed={(host) => host.alias}>
                   {(host) => (
                     <div class="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 hover:bg-[var(--sy-raised)] transition">
                       <div class="flex items-center gap-2.5 min-w-0">
                         <Icon name="server" size={14} class="text-[var(--sy-text-muted)]" />
                         <span class="fs-12.5 font-medium text-[var(--sy-text)] shrink-0">
-                          {host.alias}
+                          {host().alias}
                         </span>
                         <span class="fs-12 text-[var(--sy-text-muted)] truncate">
-                          {host.display}
+                          {host().display}
                         </span>
                       </div>
 
                       <div class="shrink-0">
                         <Switch>
-                          <Match when={host.added}>
+                          <Match when={host().added}>
                             <Tooltip text="View machine details or remove">
                               <button
                                 type="button"
-                                onClick={() => inspectSSHHostMachine(host)}
+                                onClick={() => inspectSSHHostMachine(host())}
                                 class="sy-btn sy-btn-sm"
                               >
                                 <Icon name="check-circle" size={13} />
@@ -836,7 +836,7 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
                               </button>
                             </Tooltip>
                           </Match>
-                          <Match when={bootstrappingTarget() === host.alias}>
+                          <Match when={bootstrappingTarget() === host().alias}>
                             <span class="inline-flex items-center gap-1.5 rounded-md bg-[var(--sy-raised)] px-3 py-1 fs-11 text-[var(--sy-text)]">
                               <span class="h-2.5 w-2.5 rounded-full border-[1.5px] border-[var(--sy-blue)] border-t-transparent sy-ring-spin" />
                               <span>{sshStageLabel() || 'Connecting...'}</span>
@@ -846,7 +846,7 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
                             <button
                               type="button"
                               disabled={!!bootstrappingTarget()}
-                              onClick={() => void bootstrapSSHHost(host.alias)}
+                              onClick={() => void bootstrapSSHHost(host().alias)}
                               class="sy-btn sy-btn-sm sy-btn-soft"
                             >
                               Add

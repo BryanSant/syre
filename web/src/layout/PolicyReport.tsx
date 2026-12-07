@@ -115,22 +115,22 @@ export function PolicyReport() {
                 </tr>
               </thead>
               <tbody>
-                <For each={rows()}>
+                <For each={rows()} keyed={(row) => row.worker_id}>
                   {(row) => (
                     <tr class="border-t border-white/5 align-top">
                       <td class="py-1.5 pr-2 text-[var(--sy-text)]">
-                        {row.worker_name || row.worker_id}
+                        {row().worker_name || row().worker_id}
                       </td>
                       <td
                         class="py-1.5 pr-2 text-[var(--sy-text)]"
-                        title={row.last_message || undefined}
+                        title={row().last_message || undefined}
                       >
-                        {ruleLabel(row.rule)}
+                        {ruleLabel(row().rule)}
                       </td>
                       <td class="py-1.5 pr-2 text-right font-mono-ide text-[var(--sy-text)]">
-                        {row.blocks}
+                        {row().blocks}
                       </td>
-                      <td class="py-1.5 text-[var(--sy-text-secondary)]">{overrideText(row)}</td>
+                      <td class="py-1.5 text-[var(--sy-text-secondary)]">{overrideText(row())}</td>
                     </tr>
                   )}
                 </For>
@@ -147,15 +147,15 @@ export function PolicyReport() {
                 Override requests ({overrides().length})
               </summary>
               <ul class="m-0 list-none space-y-1.5 px-3 pb-3">
-                <For each={overrides()}>
+                <For each={overrides()} keyed={(o) => o.id}>
                   {(o) => (
                     <li class="fs-11.5 text-[var(--sy-text)]">
                       <span class="font-mono-ide text-[var(--sy-text-muted)]">
-                        {displayId(o.sid)}
+                        {displayId(o().sid)}
                       </span>{' '}
-                      {o.status}
-                      {o.use_count ? `, used ${o.use_count}×` : ''}:{' '}
-                      <span class="text-[var(--sy-text-secondary)]">{o.reason}</span>
+                      {o().status}
+                      {o().use_count ? `, used ${o().use_count}×` : ''}:{' '}
+                      <span class="text-[var(--sy-text-secondary)]">{o().reason}</span>
                     </li>
                   )}
                 </For>

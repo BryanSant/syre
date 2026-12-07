@@ -301,19 +301,19 @@ export function ViewShell(props: ViewShellProps) {
             class="hidden md:flex items-center gap-0.5"
             data-testid="layout-buttons"
           >
-            <For each={layoutButtons()}>
+            <For each={layoutButtons()} keyed={(b) => b.side}>
               {(b) => (
-                <Tooltip text={`${b.open ? 'Hide ' : 'Show '}${b.label} (${b.keys})`}>
+                <Tooltip text={`${b().open ? 'Hide ' : 'Show '}${b().label} (${b().keys})`}>
                   <button
                     type="button"
-                    class={['sy-icon-btn sy-layout-btn', b.cls]}
-                    aria-label={`${b.label} panel`}
-                    aria-pressed={b.open ? 'true' : 'false'}
-                    data-panel={b.side}
-                    aria-keyshortcuts={b.aria}
-                    onClick={() => app.ui.togglePanel(view(), b.side)}
+                    class={['sy-icon-btn sy-layout-btn', b().cls]}
+                    aria-label={`${b().label} panel`}
+                    aria-pressed={b().open ? 'true' : 'false'}
+                    data-panel={b().side}
+                    aria-keyshortcuts={b().aria}
+                    onClick={() => app.ui.togglePanel(view(), b().side)}
                   >
-                    <Icon name={`sidebar-${b.side}${b.open ? '-on' : ''}`} size={16} />
+                    <Icon name={`sidebar-${b().side}${b().open ? '-on' : ''}`} size={16} />
                   </button>
                 </Tooltip>
               )}

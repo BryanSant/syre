@@ -134,16 +134,16 @@ export function SideConversation(props: SideConversationProps) {
           </p>
         </Show>
 
-        <For each={props.question.messages}>
+        <For each={props.question.messages} keyed={(m) => m.seq}>
           {(m) => (
             <Show
-              when={m.role === 'user'}
+              when={m().role === 'user'}
               fallback={
                 <div
                   class="mr-4 fs-12.5 text-[var(--sy-text-secondary)]"
                   data-testid="thread-answer"
                 >
-                  <MarkdownView content={m.text} />
+                  <MarkdownView content={m().text} />
                 </div>
               }
             >
@@ -151,7 +151,7 @@ export function SideConversation(props: SideConversationProps) {
                 class="ml-8 rounded-[var(--sy-radius-lg)] bg-[var(--sy-raised)] px-3 py-2 fs-12.5 text-[var(--sy-text)]"
                 data-testid="thread-user"
               >
-                {m.text}
+                {m().text}
               </div>
             </Show>
           )}

@@ -634,7 +634,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
                 Drained: no new work
               </span>
             </Show>
-            <For each={directiveRows()}>
+            <For each={directiveRows()} keyed={(b) => b.id}>
               {(b) => (
                 <span
                   class="rounded-full px-2 py-0.5 fs-10.5 font-medium"
@@ -642,7 +642,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
                   data-badge="DIRECTIVE"
                   data-testid="directive-badge"
                 >
-                  {b.text}
+                  {b().text}
                 </span>
               )}
             </For>
@@ -750,16 +750,16 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
           </div>
         </Show>
 
-        <For each={directiveRows()}>
+        <For each={directiveRows()} keyed={(b) => b.id}>
           {(b) => (
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[var(--sy-text)]">{b.text}</span>
+              <span class="text-[var(--sy-text)]">{b().text}</span>
               <button
                 type="button"
                 class="sy-btn sy-btn-sm"
                 data-testid="directive-end"
                 disabled={directiveBusy()}
-                onClick={() => void endDirective(b.id)}
+                onClick={() => void endDirective(b().id)}
               >
                 End
               </button>
@@ -1306,11 +1306,11 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
             </Tooltip>
           </div>
           <ul class="m-0 p-0 list-none flex flex-wrap gap-1.5 font-mono-ide">
-            <For each={ports() ?? []}>
+            <For each={ports() ?? []} keyed={(p) => p.port}>
               {(p) => (
                 <li class="rounded bg-[var(--sy-raised)] px-1.5 py-0.5 text-[var(--sy-text)]">
-                  {p.port}
-                  <Show when={p.process}>
+                  {p().port}
+                  <Show when={p().process}>
                     {(proc) => <span class="text-[var(--sy-text-muted)]"> {proc()}</span>}
                   </Show>
                 </li>

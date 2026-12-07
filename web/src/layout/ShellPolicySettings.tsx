@@ -196,26 +196,26 @@ export function ShellPolicySettings() {
                     Per project{overrides() ? ` (${overrides()} set)` : ''}
                   </summary>
                   <div class="px-3 pb-3 space-y-1.5">
-                    <For each={projects()}>
+                    <For each={projects()} keyed={(p) => p.id}>
                       {(p) => (
                         <label class="flex items-center gap-2">
-                          <Tooltip text={p.name} triggerClass="flex-1 min-w-0">
-                            <span class="truncate text-[var(--sy-text)]">{p.name}</span>
+                          <Tooltip text={p().name} triggerClass="flex-1 min-w-0">
+                            <span class="truncate text-[var(--sy-text)]">{p().name}</span>
                           </Tooltip>
                           <select
                             class="sy-field sy-field-sm w-44"
-                            data-testid={`shells-project-${p.sid}`}
-                            value={d().projects[p.id] || ''}
+                            data-testid={`shells-project-${p().sid}`}
+                            value={d().projects[p().id] || ''}
                             onChange={(e) =>
-                              setProject(p.id, e.currentTarget.value as ShellPolicyMode | '')
+                              setProject(p().id, e.currentTarget.value as ShellPolicyMode | '')
                             }
                           >
-                            <option value="" selected={!d().projects[p.id]}>
+                            <option value="" selected={!d().projects[p().id]}>
                               Default ({shellModeLabel(d().mode)})
                             </option>
                             <For each={SHELL_POLICY_MODES}>
                               {(m) => (
-                                <option value={m.id} selected={d().projects[p.id] === m.id}>
+                                <option value={m.id} selected={d().projects[p().id] === m.id}>
                                   {m.label}
                                 </option>
                               )}

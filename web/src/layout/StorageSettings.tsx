@@ -332,29 +332,29 @@ export function StorageSettings() {
                 class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 m-0 p-0 list-none"
                 data-testid="storage-breakdown"
               >
-                <For each={d().stats.breakdown}>
+                <For each={d().stats.breakdown} keyed={(k) => k.kind}>
                   {(k) => {
-                    const tip = kindHint(k.kind);
-                    const tipId = tip ? `sy-storage-hint-${k.kind}` : undefined;
+                    const tip = createMemo(() => kindHint(k().kind));
+                    const tipId = () => (tip() ? `sy-storage-hint-${k().kind}` : undefined);
                     return (
                       <li
                         class="flex items-center gap-2"
-                        data-kind={k.kind}
-                        aria-describedby={tipId}
+                        data-kind={k().kind}
+                        aria-describedby={tipId()}
                       >
-                        <Tooltip text={tip} triggerClass="flex flex-1 items-center gap-2 min-w-0">
+                        <Tooltip text={tip()} triggerClass="flex flex-1 items-center gap-2 min-w-0">
                           <span
                             class="inline-block h-2 w-2 shrink-0 rounded-full"
-                            style={{ background: kindColor(k.kind) }}
+                            style={{ background: kindColor(k().kind) }}
                           />
-                          <span class="flex-1 text-[var(--sy-text)]">{k.label}</span>
+                          <span class="flex-1 text-[var(--sy-text)]">{k().label}</span>
                           <span class="font-mono-ide fs-11 text-[var(--sy-text)]">
-                            {formatBytes(k.bytes)}
+                            {formatBytes(k().bytes)}
                           </span>
                         </Tooltip>
-                        <Show when={tip}>
-                          <span id={tipId} class="sy-sr-only">
-                            {tip}
+                        <Show when={tip()}>
+                          <span id={tipId()} class="sy-sr-only">
+                            {tip()}
                           </span>
                         </Show>
                       </li>

@@ -356,8 +356,8 @@ export function CredentialVaultSettings() {
                 onChange={(e) => setFormWorkerId(e.currentTarget.value)}
               >
                 <option value="">Any online worker</option>
-                <For each={onlineWorkers()}>
-                  {(w) => <option value={w.id}>{w.name}</option>}
+                <For each={onlineWorkers()} keyed={(w) => w.id}>
+                  {(w) => <option value={w().id}>{w().name}</option>}
                 </For>
               </select>
             </label>
@@ -474,8 +474,8 @@ export function CredentialVaultSettings() {
                 onChange={(e) => setFormWorkerId(e.currentTarget.value)}
               >
                 <option value="">First online worker</option>
-                <For each={onlineWorkers()}>
-                  {(w) => <option value={w.id}>{w.name}</option>}
+                <For each={onlineWorkers()} keyed={(w) => w.id}>
+                  {(w) => <option value={w().id}>{w().name}</option>}
                 </For>
               </select>
             </label>
@@ -527,27 +527,27 @@ export function CredentialVaultSettings() {
         }
       >
         <div class="divide-y divide-[var(--sy-hairline)] rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)]">
-          <For each={app.vault.profiles()}>
+          <For each={app.vault.profiles()} keyed={(p) => p.id}>
             {(p) => (
               <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
                 <div class="min-w-0">
                   <div class="flex items-center gap-2">
-                    <span class="fs-12.5 font-medium text-[var(--sy-text)]">{p.name}</span>
+                    <span class="fs-12.5 font-medium text-[var(--sy-text)]">{p().name}</span>
                     <span class="px-1.5 py-0.5 rounded bg-[var(--sy-surface-well)] fs-10.5 uppercase tracking-wide text-[var(--sy-text-secondary)]">
-                      {p.provider}
+                      {p().provider}
                     </span>
-                    <span class={['px-1.5 py-0.5 rounded fs-10.5 font-medium', statusClass(p.status)]}>
-                      {p.status}
+                    <span class={['px-1.5 py-0.5 rounded fs-10.5 font-medium', statusClass(p().status)]}>
+                      {p().status}
                     </span>
                     <span class="fs-11 text-[var(--sy-text-muted)]">
-                      {p.active_slots}/{p.max_concurrent_slots} slots
+                      {p().active_slots}/{p().max_concurrent_slots} slots
                     </span>
                   </div>
-                  <Show when={p.cooldown_reason}>
+                  <Show when={p().cooldown_reason}>
                     {(reason) => (
                       <div class="fs-11 text-[var(--sy-text-muted)] mt-0.5">
                         {reason()}
-                        <Show when={p.cooldown_until}>
+                        <Show when={p().cooldown_until}>
                           {(until) => <> · until {until()}</>}
                         </Show>
                       </div>
@@ -555,22 +555,22 @@ export function CredentialVaultSettings() {
                   </Show>
                 </div>
                 <div class="flex items-center gap-1.5">
-                  <Show when={p.status === 'cooling_down'}>
+                  <Show when={p().status === 'cooling_down'}>
                     <button
                       type="button"
                       class="sy-btn sy-btn-sm sy-btn-soft fs-11"
-                      onClick={() => void clearCooldown(p)}
+                      onClick={() => void clearCooldown(p())}
                     >
                       Clear Cooldown
                     </button>
                   </Show>
                   <Show
-                    when={p.status === 'disabled'}
+                    when={p().status === 'disabled'}
                     fallback={
                       <button
                         type="button"
                         class="sy-btn sy-btn-sm sy-btn-soft fs-11"
-                        onClick={() => void toggleDisabled(p, true)}
+                        onClick={() => void toggleDisabled(p(), true)}
                       >
                         Pause
                       </button>
@@ -579,7 +579,7 @@ export function CredentialVaultSettings() {
                     <button
                       type="button"
                       class="sy-btn sy-btn-sm sy-btn-soft fs-11"
-                      onClick={() => void toggleDisabled(p, false)}
+                      onClick={() => void toggleDisabled(p(), false)}
                     >
                       Enable
                     </button>
@@ -587,7 +587,7 @@ export function CredentialVaultSettings() {
                   <button
                     type="button"
                     class="sy-btn sy-btn-sm sy-btn-danger fs-11"
-                    onClick={() => void deleteProfile(p)}
+                    onClick={() => void deleteProfile(p())}
                   >
                     Delete
                   </button>

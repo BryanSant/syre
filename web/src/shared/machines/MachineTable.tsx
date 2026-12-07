@@ -230,106 +230,108 @@ export function MachineTable(props: MachineTableProps) {
                 </tr>
               }
             >
-              <For each={rows()}>
+              <For each={rows()} keyed={(w) => w.id}>
                 {(w) => (
                   <tr
                     class={[
                       'border-t border-[var(--sy-hairline)] align-top hover:bg-white/[0.03] cursor-pointer',
-                      { 'bg-[var(--sy-blue-soft)]': !!props.selectable && selection().has(w.id) },
+                      { 'bg-[var(--sy-blue-soft)]': !!props.selectable && selection().has(w().id) },
                     ]}
-                    data-machine-row={w.sid || w.id}
-                    onClick={() => rowClick(w)}
+                    data-machine-row={w().sid || w().id}
+                    onClick={() => rowClick(w())}
                   >
                     <Show when={props.selectable}>
                       <td class="px-2 py-2">
                         <input
                           type="checkbox"
                           class="accent-[var(--sy-blue)] cursor-pointer"
-                          aria-label={`Select ${w.name}`}
-                          data-testid={`select-${w.sid || w.id}`}
-                          checked={selection().has(w.id)}
+                          aria-label={`Select ${w().name}`}
+                          data-testid={`select-${w().sid || w().id}`}
+                          checked={selection().has(w().id)}
                           onClick={(ev) => ev.stopPropagation()}
-                          onChange={() => toggle(w.id)}
+                          onChange={() => toggle(w().id)}
                         />
                       </td>
                     </Show>
-                    <td class="px-2 py-2 min-w-[180px]">
-                      <div class="flex items-start gap-2 min-w-0">
+                    <td class="px-2 py-2 min-w()-[180px]">
+                      <div class="flex items-start gap-2 min-w()-0">
                         <span
                           class={[
-                            'mt-[5px] h-1.5 w-1.5 rounded-full shrink-0',
+                            'mt-[5px] h-1.5 w()-1.5 rounded-full shrink-0',
                             {
-                              'bg-[var(--sy-green)]': w.status === 'online',
-                              'bg-[#5e6068]': w.status !== 'online',
+                              'bg-[var(--sy-green)]': w().status === 'online',
+                              'bg-[#5e6068]': w().status !== 'online',
                             },
                           ]}
                           role="img"
-                          aria-label={w.status === 'online' ? 'Online' : 'Offline'}
+                          aria-label={w().status === 'online' ? 'Online' : 'Offline'}
                         />
-                        <div class="min-w-0 flex flex-col gap-1">
+                        <div class="min-w()-0 flex flex-col gap-1">
                           <Show
                             when={props.selectable}
                             fallback={
                               <button
                                 type="button"
                                 class="font-medium text-left text-[var(--sy-text)] truncate hover:underline sy-focusable rounded-sm cursor-pointer"
-                                data-testid={`open-machine-${w.sid || w.id}`}
+                                data-testid={`open-machine-${w().sid || w().id}`}
                                 onClick={(ev) => {
                                   ev.stopPropagation();
-                                  props.onOpen?.(w);
+                                  props.onOpen?.(w());
                                 }}
                               >
-                                {w.name}
+                                {w().name}
                               </button>
                             }
                           >
-                            <span class="font-medium text-[var(--sy-text)] truncate">{w.name}</span>
+                            <span class="font-medium text-[var(--sy-text)] truncate">{w().name}</span>
                           </Show>
                           <span class="fs-11 text-[var(--sy-text-muted)] lg:hidden truncate">
-                            {osText(w)}
+                            {osText(w())}
                           </span>
                           <div onClick={(ev) => ev.stopPropagation()}>
                             <LabelChips
-                              labels={w.labels ?? []}
+                              labels={w().labels ?? []}
                               editable={editableLabels() && !props.selectable}
                               suggestions={fleet.allLabels()}
-                              busy={busy() === w.id}
-                              onAdd={(label) =>
-                                void runLabelMutation(w.id, () => fleet.addLabel(w.id, label))
-                              }
-                              onRemove={(label) =>
-                                void runLabelMutation(w.id, () => fleet.removeLabel(w.id, label))
-                              }
+                              busy={busy() === w().id}
+                              onAdd={(label) => {
+                                const id = w().id;
+                                void runLabelMutation(id, () => fleet.addLabel(id, label));
+                              }}
+                              onRemove={(label) => {
+                                const id = w().id;
+                                void runLabelMutation(id, () => fleet.removeLabel(id, label));
+                              }}
                             />
                           </div>
                         </div>
                       </div>
                     </td>
                     <td class="px-2 py-2 text-[var(--sy-text-secondary)] hidden lg:table-cell">
-                      {osText(w) || '—'}
+                      {osText(w()) || '—'}
                     </td>
                     <td class="px-2 py-2 text-[var(--sy-text-secondary)] hidden md:table-cell">
-                      <div class="truncate max-w-[200px]">{cpuText(w) || '—'}</div>
-                      <Show when={cpuLiveText(w)}>
+                      <div class="truncate max-w()-[200px]">{cpuText(w()) || '—'}</div>
+                      <Show when={cpuLiveText(w())}>
                         {(live) => (
                           <div class="fs-11 text-[var(--sy-text-muted)]">{live()} in use</div>
                         )}
                       </Show>
                     </td>
                     <td class="px-2 py-2 text-[var(--sy-text-secondary)] font-mono-ide fs-11 hidden md:table-cell whitespace-nowrap">
-                      {ramText(w) || '—'}
+                      {ramText(w()) || '—'}
                     </td>
                     <td class="px-2 py-2 text-[var(--sy-text-secondary)] font-mono-ide fs-11 hidden lg:table-cell whitespace-nowrap">
-                      {diskText(w) || '—'}
+                      {diskText(w()) || '—'}
                     </td>
                     <td
                       class="px-2 py-2 hidden sm:table-cell whitespace-nowrap"
-                      style={{ color: loadColor(w) }}
+                      style={{ color: loadColor(w()) }}
                     >
-                      {loadLabel(w)}
+                      {loadLabel(w())}
                     </td>
                     <td class="px-2 py-2 text-[var(--sy-text-secondary)] hidden sm:table-cell">
-                      {w.active_tasks ?? 0}
+                      {w().active_tasks ?? 0}
                     </td>
                   </tr>
                 )}

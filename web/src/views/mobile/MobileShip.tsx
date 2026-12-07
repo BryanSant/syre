@@ -185,7 +185,7 @@ export function MobileShip() {
           </Show>
 
           <For
-            each={shipping()}
+            each={shipping()} keyed={(p) => p.project.id}
             fallback={
               <Show
                 when={app.ship.loaded()}
@@ -212,46 +212,46 @@ export function MobileShip() {
             {(p) => (
               <section
                 class="flex flex-col gap-3"
-                aria-labelledby={`sy-ship-${p.project.id}`}
+                aria-labelledby={`sy-ship-${p().project.id}`}
                 data-testid="ship-project"
-                data-project={p.project.name}
+                data-project={p().project.name}
               >
                 <h2
-                  id={`sy-ship-${p.project.id}`}
+                  id={`sy-ship-${p().project.id}`}
                   class="m-0 fs-14 font-semibold text-[var(--sy-text)]"
                 >
-                  {p.project.name}
+                  {p().project.name}
                 </h2>
 
-                <Show when={p.awaiting.length > 0}>
+                <Show when={p().awaiting.length > 0}>
                   <div class="flex flex-col gap-1">
-                    <h3 class="sy-ship-h3">Waiting for approval · {p.awaiting.length}</h3>
+                    <h3 class="sy-ship-h3">Waiting for approval · {p().awaiting.length}</h3>
                     <ul class="m-0 p-0 list-none flex flex-col gap-1" data-testid="ship-awaiting">
-                      <For each={p.awaiting}>
+                      <For each={p().awaiting} keyed={(d) => d.id}>
                         {(d) => (
                           <li
                             class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12.5"
-                            data-deploy={d.sid}
+                            data-deploy={d().sid}
                           >
                             <span class="font-semibold text-[var(--sy-text)]">
-                              {deployTitle(d)}
+                              {deployTitle(d())}
                             </span>{' '}
                             <span class="text-[var(--sy-text-secondary)]">
-                              {d.requester === 'syre' ? 'by Syre' : `asked by ${d.requester}`}
+                              {d().requester === 'syre' ? 'by Syre' : `asked by ${d().requester}`}
                             </span>{' '}
                             <time
                               class="text-[var(--sy-text-muted)]"
-                              datetime={d.created_at}
-                              title={absoluteTime(d.created_at)}
+                              datetime={d().created_at}
+                              title={absoluteTime(d().created_at)}
                             >
-                              {when(d.created_at)}
+                              {when(d().created_at)}
                             </time>
                             <span class="flex-1" />
                             <button
                               type="button"
                               class="sy-btn sy-btn-sm sy-btn-soft"
-                              aria-label={`Open the approval of deploy ${displayId(d.sid)} in Decisions`}
-                              onClick={() => app.decisions.open(`d:${d.id}`)}
+                              aria-label={`Open the approval of deploy ${displayId(d().sid)} in Decisions`}
+                              onClick={() => app.decisions.open(`d:${d().id}`)}
                             >
                               Open in Decisions
                             </button>
@@ -262,55 +262,55 @@ export function MobileShip() {
                   </div>
                 </Show>
 
-                <Show when={p.incidents.length > 0}>
+                <Show when={p().incidents.length > 0}>
                   <div class="flex flex-col gap-1">
-                    <h3 class="sy-ship-h3">Open incidents · {p.incidents.length}</h3>
+                    <h3 class="sy-ship-h3">Open incidents · {p().incidents.length}</h3>
                     <ul class="m-0 p-0 list-none flex flex-col gap-1" data-testid="ship-incidents">
-                      <For each={p.incidents}>
+                      <For each={p().incidents} keyed={(inc) => inc.id}>
                         {(inc) => {
                           const link = createMemo(() =>
-                            incidentIssueLink(inc, app.issues.issues()),
+                            incidentIssueLink(inc(), app.issues.issues()),
                           );
-                          const decisionLbl = incidentDecisionLabel(inc.decision);
+                          const decisionLbl = createMemo(() => incidentDecisionLabel(inc().decision));
                           return (
                             <li
                               class={[
                                 'sy-ship-incident flex flex-col gap-1 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)] px-3 py-2 fs-12.5',
-                                { 'sy-ship-selected': selectedSid() === inc.sid },
+                                { 'sy-ship-selected': selectedSid() === inc().sid },
                               ]}
-                              data-incident={inc.sid}
+                              data-incident={inc().sid}
                             >
                               <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                                 <span class="sy-ship-badge sy-ship-bad">✕ Failing</span>{' '}
                                 <span class="font-semibold text-[var(--sy-text)]">
-                                  {inc.service} {checkKindLabel(inc.kind)}
+                                  {inc().service} {checkKindLabel(inc().kind)}
                                 </span>{' '}
                                 <span class="text-[var(--sy-text-secondary)]">
-                                  in {inc.environment}
+                                  in {inc().environment}
                                 </span>{' '}
-                                <Show when={inc.count > 1}>
+                                <Show when={inc().count > 1}>
                                   <span class="font-mono-ide text-[var(--sy-text-secondary)]">
-                                    ×{inc.count}
+                                    ×{inc().count}
                                     <span class="sy-sr-only"> failing reports</span>
                                   </span>{' '}
                                 </Show>
-                                <Show when={inc.flapping}>
+                                <Show when={inc().flapping}>
                                   <span class="text-[var(--sy-amber)]">flapping</span>{' '}
                                 </Show>
                                 <span class="text-[var(--sy-text-muted)]">
                                   last seen{' '}
                                   <time
-                                    datetime={inc.last_seen}
-                                    title={absoluteTime(inc.last_seen)}
+                                    datetime={inc().last_seen}
+                                    title={absoluteTime(inc().last_seen)}
                                   >
-                                    {when(inc.last_seen)}
+                                    {when(inc().last_seen)}
                                   </time>
                                 </span>{' '}
                                 <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)]">
-                                  {displayId(inc.sid)}
+                                  {displayId(inc().sid)}
                                 </span>
                               </div>
-                              <Show when={inc.detail}>
+                              <Show when={inc().detail}>
                                 {(detail) => (
                                   <div
                                     class="font-mono-ide fs-11.5 text-[var(--sy-text-secondary)] truncate"
@@ -321,7 +321,7 @@ export function MobileShip() {
                                 )}
                               </Show>
                               <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--sy-text-secondary)]">
-                                <Show when={inc.rolled_back_sid}>
+                                <Show when={inc().rolled_back_sid}>
                                   {(rbs) => (
                                     <span data-testid="incident-rolled-back">
                                       Rolled back deploy{' '}
@@ -339,26 +339,26 @@ export function MobileShip() {
                                       Issue{' '}
                                       <Show
                                         when={l().issue}
-                                        fallback={<IssueId label={inc.issue_ref} />}
+                                        fallback={<IssueId label={inc().issue_ref} />}
                                       >
                                         {(iss) => <IssueId issue={iss()} />}
                                       </Show>
                                     </a>
                                   )}
                                 </Show>
-                                <Show when={decisionLbl}>
+                                <Show when={decisionLbl()}>
                                   <span class="text-[var(--sy-amber)]" data-testid="incident-decision">
-                                    {decisionLbl}
+                                    {decisionLbl()}
                                   </span>
                                 </Show>
-                                <Show when={inc.decision === 'capped'}>
+                                <Show when={inc().decision === 'capped'}>
                                   <button
                                     type="button"
                                     class="sy-btn sy-btn-sm sy-btn-soft"
                                     data-testid="incident-file"
-                                    disabled={!!app.incidents.busy()[inc.id]}
-                                    aria-label={`File an issue for incident ${displayId(inc.sid)}`}
-                                    onClick={() => void app.incidents.fileIssue(inc.id)}
+                                    disabled={!!app.incidents.busy()[inc().id]}
+                                    aria-label={`File an issue for incident ${displayId(inc().sid)}`}
+                                    onClick={() => void app.incidents.fileIssue(inc().id)}
                                   >
                                     File issue
                                   </button>
@@ -378,54 +378,54 @@ export function MobileShip() {
                     class="m-0 p-0 list-none grid gap-2 sm:grid-cols-2 xl:grid-cols-3"
                     data-testid="ship-environments"
                   >
-                    <For each={p.envs}>
+                    <For each={p().envs} keyed={(env) => env.id}>
                       {(env) => {
                         const rel = createMemo(() =>
-                          env.current_release_id
-                            ? app.deploys.release(env.current_release_id)
+                          env().current_release_id
+                            ? app.deploys.release(env().current_release_id ?? '')
                             : undefined,
                         );
                         return (
                           <li
                             class={[
                               'rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-card)] p-3 flex flex-col gap-2 fs-12.5 min-w-0',
-                              { 'sy-ship-selected': selectedSid() === env.sid },
+                              { 'sy-ship-selected': selectedSid() === env().sid },
                             ]}
-                            data-env={env.name}
-                            data-env-sid={env.sid}
+                            data-env={env().name}
+                            data-env-sid={env().sid}
                           >
                             <div class="flex flex-wrap items-center gap-2">
                               <h4 class="m-0 fs-13 font-semibold text-[var(--sy-text)]">
-                                {env.name}
+                                {env().name}
                               </h4>{' '}
                               <span
                                 class={[
                                   'rounded-full px-2 py-0.5 fs-10.5 font-semibold uppercase tracking-wide',
                                   {
                                     'bg-[var(--sy-amber-soft)] text-[var(--sy-amber)]':
-                                      env.kind === 'production',
+                                      env().kind === 'production',
                                     'bg-[var(--sy-raised)] text-[var(--sy-text-secondary)]':
-                                      env.kind !== 'production',
+                                      env().kind !== 'production',
                                   },
                                 ]}
-                                data-kind={env.kind}
+                                data-kind={env().kind}
                               >
-                                {env.kind === 'production' ? 'Production' : 'Staging'}
+                                {env().kind === 'production' ? 'Production' : 'Staging'}
                               </span>{' '}
                               <span
                                 class="fs-11.5 text-[var(--sy-text-secondary)]"
                                 data-testid="env-approval"
                               >
-                                {env.requires_approval ? 'Approval required' : 'Deploys by itself'}
+                                {env().requires_approval ? 'Approval required' : 'Deploys by itself'}
                               </span>
                             </div>
                             <div class="text-[var(--sy-text-secondary)]" data-testid="env-machines">
-                              {env.targets.length
-                                ? `On ${env.targets.map((t) => t.name).join(', ')}`
+                              {env().targets.length
+                                ? `On ${env().targets.map((t) => t.name).join(', ')}`
                                 : 'No machines yet'}
                             </div>
                             <Show
-                              when={env.current_release_sid}
+                              when={env().current_release_sid}
                               fallback={
                                 <div class="text-[var(--sy-text-muted)]" data-testid="env-release">
                                   Runs nothing yet
@@ -444,23 +444,23 @@ export function MobileShip() {
                                           class="m-0 p-0 list-none flex flex-col gap-0.5"
                                           aria-label="Services"
                                         >
-                                          <For each={r().services}>
+                                          <For each={r().services} keyed={(s) => s.name}>
                                             {(s) => (
                                               <li
                                                 class="break-words text-[var(--sy-text-secondary)]"
-                                                data-service={s.name}
+                                                data-service={s().name}
                                               >
-                                                <span class="text-[var(--sy-text)]">{s.name}</span>{' '}
-                                                · {s.repo} at{' '}
-                                                <span class="font-mono-ide" title={s.sha}>
-                                                  {shortSha(s.sha)}
+                                                <span class="text-[var(--sy-text)]">{s().name}</span>{' '}
+                                                · {s().repo} at{' '}
+                                                <span class="font-mono-ide" title={s().sha}>
+                                                  {shortSha(s().sha)}
                                                 </span>{' '}
                                                 ·{' '}
                                                 <span
                                                   class="font-mono-ide"
-                                                  title={s.artifact.digest}
+                                                  title={s().artifact.digest}
                                                 >
-                                                  {s.artifact.name} {shortDigest(s.artifact.digest)}
+                                                  {s().artifact.name} {shortDigest(s().artifact.digest)}
                                                 </span>
                                               </li>
                                             )}
@@ -470,12 +470,12 @@ export function MobileShip() {
                                           class="m-0 p-0 list-none flex flex-wrap gap-x-3 text-[var(--sy-text-muted)]"
                                           aria-label="Commits"
                                         >
-                                          <For each={r().repos}>
+                                          <For each={r().repos} keyed={(repo) => repo.repo_id}>
                                             {(repo) => (
-                                              <li data-repo={repo.repo}>
-                                                {repo.repo}{' '}
-                                                <span class="font-mono-ide" title={repo.sha}>
-                                                  {shortSha(repo.sha)}
+                                              <li data-repo={repo().repo}>
+                                                {repo().repo}{' '}
+                                                <span class="font-mono-ide" title={repo().sha}>
+                                                  {shortSha(repo().sha)}
                                                 </span>
                                               </li>
                                             )}
@@ -487,7 +487,7 @@ export function MobileShip() {
                                 </div>
                               )}
                             </Show>
-                            <Show when={env.last_deploy}>
+                            <Show when={env().last_deploy}>
                               {(d) => (
                                 <div class="text-[var(--sy-text-muted)]">
                                   Last deploy{' '}
@@ -515,7 +515,7 @@ export function MobileShip() {
                   <h3 class="sy-ship-h3">Recent deploys</h3>
                   <ul class="m-0 p-0 list-none flex flex-col" data-testid="ship-deploys">
                     <For
-                      each={p.deploys}
+                      each={p().deploys} keyed={(d) => d.id}
                       fallback={
                         <li class="py-1.5 fs-12.5 text-[var(--sy-text-muted)]">No deploys yet.</li>
                       }
@@ -523,35 +523,35 @@ export function MobileShip() {
                       {(d) => (
                         <li
                           class="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5 border-b border-[var(--sy-hairline)] fs-12.5"
-                          data-deploy={d.sid}
-                          data-state={d.state}
+                          data-deploy={d().sid}
+                          data-state={d().state}
                         >
-                          <span class="sy-ship-state min-w-[8.5rem]" data-tone={deployTone(d.state)}>
-                            {deployGlyph(d.state)} {deployStateLabel(d.state)}
+                          <span class="sy-ship-state min-w-[8.5rem]" data-tone={deployTone(d().state)}>
+                            {deployGlyph(d().state)} {deployStateLabel(d().state)}
                           </span>{' '}
                           <span class="font-mono-ide text-[var(--sy-text-muted)]">
-                            {displayId(d.sid)}
+                            {displayId(d().sid)}
                           </span>{' '}
                           <span class="text-[var(--sy-text)]">
-                            <span class="font-mono-ide">{displayId(d.release_sid)}</span> →{' '}
-                            {d.environment}
+                            <span class="font-mono-ide">{displayId(d().release_sid)}</span> →{' '}
+                            {d().environment}
                           </span>{' '}
                           <span class="text-[var(--sy-text-secondary)]">
-                            {deployTriggerLabel(d.trigger)}
+                            {deployTriggerLabel(d().trigger)}
                           </span>{' '}
                           <span class="text-[var(--sy-text-secondary)]">
-                            {d.requester === 'syre' ? 'by Syre' : `by ${d.requester}`}
-                            {d.approver ? `, approved by ${d.approver}` : ''}
+                            {d().requester === 'syre' ? 'by Syre' : `by ${d().requester}`}
+                            {d().approver ? `, approved by ${d().approver}` : ''}
                           </span>{' '}
                           <span class="flex-1" />
                           <span class="text-[var(--sy-text-muted)]">
                             <time
-                              datetime={d.created_at}
-                              title={`Asked ${absoluteTime(d.created_at)}`}
+                              datetime={d().created_at}
+                              title={`Asked ${absoluteTime(d().created_at)}`}
                             >
-                              {when(d.created_at)}
+                              {when(d().created_at)}
                             </time>
-                            <Show when={d.finished_at}>
+                            <Show when={d().finished_at}>
                               {(fin) => (
                                 <>
                                   {' '}· ended{' '}

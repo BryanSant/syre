@@ -193,10 +193,10 @@ export function AgentProfilesSettings() {
             onChange={(e) => setGlobalProfileId(e.currentTarget.value)}
           >
             <option value="">None</option>
-            <For each={app.agentProfiles.profiles()}>
+            <For each={app.agentProfiles.profiles()} keyed={(p) => p.id}>
               {(p) => (
-                <option value={p.id} selected={globalProfileId() === p.id}>
-                  {p.name}
+                <option value={p().id} selected={globalProfileId() === p().id}>
+                  {p().name}
                 </option>
               )}
             </For>
@@ -308,32 +308,32 @@ export function AgentProfilesSettings() {
         }
       >
         <div class="divide-y divide-[var(--sy-hairline)] rounded-[var(--sy-radius-md)] border border-[var(--sy-hairline)]">
-          <For each={app.agentProfiles.profiles()}>
+          <For each={app.agentProfiles.profiles()} keyed={(p) => p.id}>
             {(p) => (
               <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
                 <div class="min-w-0">
                   <div class="flex items-center gap-2">
-                    <span class="fs-12.5 font-medium text-[var(--sy-text)]">{p.name}</span>
+                    <span class="fs-12.5 font-medium text-[var(--sy-text)]">{p().name}</span>
                     <span class="px-1.5 py-0.5 rounded bg-[var(--sy-surface-well)] font-mono-ide fs-10 text-[var(--sy-text-muted)]">
-                      {p.content_hash.slice(0, 8)}
+                      {p().content_hash.slice(0, 8)}
                     </span>
                   </div>
                   <div class="fs-11 text-[var(--sy-text-muted)] mt-0.5">
-                    {p.skills.length} skills · {mcpCount(p)} MCP servers
+                    {p().skills.length} skills · {mcpCount(p())} MCP servers
                   </div>
                 </div>
                 <div class="flex items-center gap-1.5">
                   <button
                     type="button"
                     class="sy-btn sy-btn-sm sy-btn-soft fs-11"
-                    onClick={() => editProfile(p)}
+                    onClick={() => editProfile(p())}
                   >
                     Edit
                   </button>
                   <button
                     type="button"
                     class="sy-btn sy-btn-sm sy-btn-danger fs-11"
-                    onClick={() => void deleteProfile(p)}
+                    onClick={() => void deleteProfile(p())}
                   >
                     Delete
                   </button>

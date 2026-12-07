@@ -264,31 +264,31 @@ export function MachinesDialog(props: MachinesDialogProps) {
                   </p>
                 }
               >
-                <For each={fleet.machineGroups()}>
+                <For each={fleet.machineGroups()} keyed={(g) => g.id}>
                   {(g) => (
                     <div
                       class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-1.5 fs-12"
-                      data-group={g.name}
+                      data-group={g().name}
                     >
                       <span class="min-w-0">
-                        <span class="font-medium text-[var(--sy-text)]">{g.name}</span>
-                        <span class="text-[var(--sy-text-muted)]"> · {memberNames(g)}</span>
+                        <span class="font-medium text-[var(--sy-text)]">{g().name}</span>
+                        <span class="text-[var(--sy-text-muted)]"> · {memberNames(g())}</span>
                       </span>
                       <span class="flex items-center gap-1">
                         <button
                           type="button"
                           class="sy-btn sy-btn-sm"
-                          data-testid={`edit-group-${g.name}`}
-                          onClick={() => editGroup(g)}
+                          data-testid={`edit-group-${g().name}`}
+                          onClick={() => editGroup(g())}
                         >
                           Edit
                         </button>
                         <button
                           type="button"
                           class="sy-btn sy-btn-sm sy-btn-danger"
-                          data-testid={`delete-group-${g.name}`}
+                          data-testid={`delete-group-${g().name}`}
                           disabled={busy()}
-                          onClick={() => void deleteGroup(g)}
+                          onClick={() => void deleteGroup(g())}
                         >
                           Delete
                         </button>

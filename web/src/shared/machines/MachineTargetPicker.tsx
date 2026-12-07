@@ -172,24 +172,24 @@ export function MachineTargetPicker(props: MachineTargetPickerProps) {
 
               <Show when={fleet.machineGroups().length > 0}>
                 <div class="sy-menu-heading">Groups</div>
-                <For each={fleet.machineGroups()}>
+                <For each={fleet.machineGroups()} keyed={(g) => g.id}>
                   {(g) => (
                     <button
                       type="button"
                       role="menuitemradio"
                       class="sy-menu-item items-center"
-                      data-testid={`scope-group-${g.name}`}
-                      aria-checked={isPicked({ kind: 'group', id: g.id }) ? 'true' : 'false'}
-                      onClick={() => pick({ kind: 'group', id: g.id })}
+                      data-testid={`scope-group-${g().name}`}
+                      aria-checked={isPicked({ kind: 'group', id: g().id }) ? 'true' : 'false'}
+                      onClick={() => pick({ kind: 'group', id: g().id })}
                     >
                       <span class="flex-1 min-w-0">
-                        <span class="sy-menu-label block truncate">{g.name}</span>
+                        <span class="sy-menu-label block truncate">{g().name}</span>
                         <span class="sy-menu-desc block">
-                          {g.worker_ids.length}{' '}
-                          {g.worker_ids.length === 1 ? 'machine' : 'machines'}
+                          {g().worker_ids.length}{' '}
+                          {g().worker_ids.length === 1 ? 'machine' : 'machines'}
                         </span>
                       </span>
-                      <Show when={isPicked({ kind: 'group', id: g.id })}>
+                      <Show when={isPicked({ kind: 'group', id: g().id })}>
                         <Icon name="check" size={13} />
                       </Show>
                     </button>
@@ -232,22 +232,22 @@ export function MachineTargetPicker(props: MachineTargetPickerProps) {
                 <div class="px-3 py-2 fs-12 text-[var(--sy-text-muted)]">No machines connected</div>
               }
             >
-              <For each={workers()}>
+              <For each={workers()} keyed={(w) => w.id}>
                 {(w) => {
                   const checked = () =>
                     mode() === 'scope'
-                      ? isPicked({ kind: 'machine', id: w.id })
-                      : w.id === workerId();
+                      ? isPicked({ kind: 'machine', id: w().id })
+                      : w().id === workerId();
                   return (
                     <button
                       type="button"
                       role="menuitemradio"
                       class="sy-menu-item items-center"
-                      data-testid={`pick-machine-${w.sid || w.id}`}
+                      data-testid={`pick-machine-${w().sid || w().id}`}
                       aria-checked={checked() ? 'true' : 'false'}
-                      onClick={() => pickMachine(w.id)}
+                      onClick={() => pickMachine(w().id)}
                     >
-                      <MachineSummary class="flex-1" worker={w} />
+                      <MachineSummary class="flex-1" worker={w()} />
                       <Show when={checked()}>
                         <Icon name="check" size={13} />
                       </Show>

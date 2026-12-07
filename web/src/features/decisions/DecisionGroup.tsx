@@ -160,10 +160,10 @@ export function DecisionGroup(props: DecisionGroupProps) {
       </Show>
 
       <ul class="m-0 p-0 list-none space-y-1">
-        <For each={props.group.entries}>
+        <For each={props.group.entries} keyed={(e) => e.key}>
           {(e) => (
             <li>
-              <DecisionItem entry={e} />
+              <DecisionItem entry={e()} />
             </li>
           )}
         </For>

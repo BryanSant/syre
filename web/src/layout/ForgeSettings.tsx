@@ -356,11 +356,11 @@ export function ForgeSettings() {
         </Match>
         <Match when={true}>
           <ul class="m-0 p-0 list-none space-y-2" data-testid="forges-list">
-            <For each={forges()}>
+            <For each={forges()} keyed={(f) => f.host}>
               {(f) => (
                 <li
                   class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-card)] border border-[var(--sy-hairline)] p-3 space-y-2.5"
-                  data-forge-host={f.host}
+                  data-forge-host={f().host}
                 >
                   <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                     <div class="flex items-center gap-2 min-w-0">
@@ -368,8 +368,8 @@ export function ForgeSettings() {
                         class={[
                           'h-2 w-2 shrink-0 rounded-full',
                           {
-                            'bg-[var(--sy-green)]': f.credential_source !== 'none',
-                            'bg-[var(--sy-text-muted)]': f.credential_source === 'none',
+                            'bg-[var(--sy-green)]': f().credential_source !== 'none',
+                            'bg-[var(--sy-text-muted)]': f().credential_source === 'none',
                           },
                         ]}
                         aria-hidden="true"
@@ -378,33 +378,33 @@ export function ForgeSettings() {
                         class="font-mono-ide fs-12.5 font-medium text-[var(--sy-text)] break-all"
                         data-testid="forge-host"
                       >
-                        {f.host}
+                        {f().host}
                       </span>
                       <span
                         class="shrink-0 rounded-[var(--sy-radius-sm)] bg-[var(--sy-raised)] px-1.5 py-0.5 fs-10.5 font-medium text-[var(--sy-text-secondary)]"
                         data-testid="forge-kind"
                       >
-                        {forgeKindLabel(f.kind)}
+                        {forgeKindLabel(f().kind)}
                       </span>
                     </div>
                     <span
                       class={[
                         'fs-11.5',
                         {
-                          'text-[var(--sy-green)]': f.credential_source !== 'none',
-                          'text-[var(--sy-text-muted)]': f.credential_source === 'none',
+                          'text-[var(--sy-green)]': f().credential_source !== 'none',
+                          'text-[var(--sy-text-muted)]': f().credential_source === 'none',
                         },
                       ]}
                       data-testid="forge-source"
                     >
-                      {credentialSourceLabel(f.credential_source, f.kind)}
+                      {credentialSourceLabel(f().credential_source, f().kind)}
                     </span>
                   </div>
 
                   <div class="flex flex-wrap items-center gap-2">
                     <Tooltip
                       text={
-                        hasStoredToken(f.credential_source)
+                        hasStoredToken(f().credential_source)
                           ? 'Replace the token stored on the hub'
                           : 'Store an encrypted personal access token on the hub'
                       }
@@ -413,22 +413,22 @@ export function ForgeSettings() {
                         type="button"
                         class="sy-btn sy-btn-sm"
                         data-testid="forge-paste-btn"
-                        onClick={() => openPaste(f.host)}
+                        onClick={() => openPaste(f().host)}
                       >
                         <Icon name="key" size={12} />
                         <span>
-                          {hasStoredToken(f.credential_source) ? 'Replace token' : 'Paste token'}
+                          {hasStoredToken(f().credential_source) ? 'Replace token' : 'Paste token'}
                         </span>
                       </button>
                     </Tooltip>
 
-                    <Show when={hasStoredToken(f.credential_source)}>
+                    <Show when={hasStoredToken(f().credential_source)}>
                       <Tooltip text="Delete the stored token from the hub">
                         <button
                           type="button"
                           class="sy-btn sy-btn-sm text-[var(--sy-red)]"
                           data-testid="forge-remove-btn"
-                          onClick={() => askRemove(f.host)}
+                          onClick={() => askRemove(f().host)}
                         >
                           <Icon name="trash" size={12} />
                           <span>Remove token</span>
@@ -437,48 +437,48 @@ export function ForgeSettings() {
                     </Show>
 
                     <Show
-                      when={f.device_flow_available}
+                      when={f().device_flow_available}
                       fallback={
-                        <Tooltip text={deviceUnavailableTooltip(f.kind)}>
+                        <Tooltip text={deviceUnavailableTooltip(f().kind)}>
                           <span
                             class="fs-11 text-[var(--sy-text-muted)]"
                             data-testid="forge-device-unavailable"
                           >
-                            {deviceUnavailableText(f.kind)}
+                            {deviceUnavailableText(f().kind)}
                           </span>
                         </Tooltip>
                       }
                     >
                       <Tooltip
-                        text={`Sign in with ${forgeKindLabel(f.kind)} using a one-time device code`}
+                        text={`Sign in with ${forgeKindLabel(f().kind)} using a one-time device code`}
                       >
                         <button
                           type="button"
                           class="sy-btn sy-btn-sm sy-btn-primary"
                           data-testid="forge-connect-btn"
-                          disabled={startingDeviceHost() === f.host}
-                          onClick={() => void startDevice(f)}
+                          disabled={startingDeviceHost() === f().host}
+                          onClick={() => void startDevice(f())}
                         >
-                          {startingDeviceHost() === f.host ? 'Starting…' : 'Connect'}
+                          {startingDeviceHost() === f().host ? 'Starting…' : 'Connect'}
                         </button>
                       </Tooltip>
                     </Show>
                   </div>
 
-                  <Show when={pasteHost() === f.host}>
+                  <Show when={pasteHost() === f().host}>
                     <div
                       class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] p-2.5 space-y-2"
                       data-testid="forge-paste-panel"
                     >
                       <label
-                        for={`sy-forge-tok-${f.host}`}
+                        for={`sy-forge-tok-${f().host}`}
                         class="block fs-11 text-[var(--sy-text-secondary)]"
                       >
                         Personal access token for{' '}
-                        <span class="font-mono-ide text-[var(--sy-text)]">{f.host}</span>
+                        <span class="font-mono-ide text-[var(--sy-text)]">{f().host}</span>
                       </label>
                       <input
-                        id={`sy-forge-tok-${f.host}`}
+                        id={`sy-forge-tok-${f().host}`}
                         type="password"
                         autocomplete="off"
                         spellcheck="false"
@@ -490,7 +490,7 @@ export function ForgeSettings() {
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault();
-                            void saveToken(f);
+                            void saveToken(f());
                           }
                         }}
                       />
@@ -507,7 +507,7 @@ export function ForgeSettings() {
                             class="sy-btn sy-btn-sm sy-btn-primary"
                             data-testid="forge-token-save"
                             disabled={savingToken() || !tokenDraft().trim()}
-                            onClick={() => void saveToken(f)}
+                            onClick={() => void saveToken(f())}
                           >
                             {savingToken() ? 'Saving…' : 'Save token'}
                           </button>
@@ -516,14 +516,14 @@ export function ForgeSettings() {
                     </div>
                   </Show>
 
-                  <Show when={confirmRemoveHost() === f.host}>
+                  <Show when={confirmRemoveHost() === f().host}>
                     <div
                       class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] border border-[#e86b6b]/25 px-3 py-2"
                       data-testid="forge-remove-confirm-panel"
                       role="alert"
                     >
                       <span class="fs-11.5 text-[var(--sy-red)]">
-                        Remove the stored token for <span class="font-mono-ide">{f.host}</span>?
+                        Remove the stored token for <span class="font-mono-ide">{f().host}</span>?
                       </span>
                       <div class="flex items-center gap-1.5">
                         <button
@@ -537,16 +537,16 @@ export function ForgeSettings() {
                           type="button"
                           class="sy-btn sy-btn-sm bg-[#e86b6b]/20 text-[#f8b4b4] hover:bg-[#e86b6b]/30"
                           data-testid="forge-remove-confirm"
-                          disabled={removingHost() === f.host}
-                          onClick={() => void confirmRemove(f.host)}
+                          disabled={removingHost() === f().host}
+                          onClick={() => void confirmRemove(f().host)}
                         >
-                          {removingHost() === f.host ? 'Removing…' : 'Remove'}
+                          {removingHost() === f().host ? 'Removing…' : 'Remove'}
                         </button>
                       </div>
                     </div>
                   </Show>
 
-                  <Show when={deviceFlow()?.host === f.host ? deviceFlow() : null}>
+                  <Show when={deviceFlow()?.host === f().host ? deviceFlow() : null}>
                     {(flow) => (
                       <div
                         class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] border border-[var(--sy-hairline)] p-3 space-y-2.5"
@@ -640,7 +640,7 @@ export function ForgeSettings() {
                                 <button
                                   type="button"
                                   class="sy-btn sy-btn-sm sy-btn-primary"
-                                  onClick={() => void startDevice(f)}
+                                  onClick={() => void startDevice(f())}
                                 >
                                   Try again
                                 </button>

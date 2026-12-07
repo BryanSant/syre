@@ -117,28 +117,28 @@ export function ActionsTimeline(props: ActionsTimelineProps) {
         </p>
       </Show>
       <ol class="space-y-1 m-0 p-0 list-none">
-        <For each={events()}>
+        <For each={events()} keyed={(ev) => ev.id}>
           {(ev) => {
-            const badge = actionActorBadge(ev.cause);
-            const src = actorSourceText(ev, badge);
-            const undoId = createMemo(() => directiveUndoId(ev, app.fleet.directives()));
-            const m = createMemo(() => machine(ev));
-            const tSid = createMemo(() => taskSid(ev));
-            const cSid = createMemo(() => chatSid(ev));
+            const badge = createMemo(() => actionActorBadge(ev().cause));
+            const src = createMemo(() => actorSourceText(ev(), badge()));
+            const undoId = createMemo(() => directiveUndoId(ev(), app.fleet.directives()));
+            const m = createMemo(() => machine(ev()));
+            const tSid = createMemo(() => taskSid(ev()));
+            const cSid = createMemo(() => chatSid(ev()));
 
             return (
               <li
                 class="flex gap-2 rounded-[var(--sy-radius-sm)] px-1.5 py-1.5 hover:bg-white/[0.03] fs-11.5"
-                data-event={ev.id}
-                data-kind={ev.kind}
-                data-actor={badge.kind}
+                data-event={ev().id}
+                data-kind={ev().kind}
+                data-actor={badge().kind}
               >
-                <Tooltip text={fullTime(ev.created_at)}>
+                <Tooltip text={fullTime(ev().created_at)}>
                   <time
                     class="font-mono-ide fs-10 text-[var(--sy-text-muted)] w-[38px] shrink-0 pt-0.5"
-                    datetime={ev.created_at}
+                    datetime={ev().created_at}
                   >
-                    {shortWhen(ev.created_at)}
+                    {shortWhen(ev().created_at)}
                   </time>
                 </Tooltip>
                 <div class="flex-1 min-w-0">
@@ -146,33 +146,33 @@ export function ActionsTimeline(props: ActionsTimelineProps) {
                     class={[
                       'break-words',
                       {
-                        'text-[var(--sy-text)]': badge.kind === 'you',
-                        'text-[var(--sy-text-secondary)]': badge.kind !== 'you',
+                        'text-[var(--sy-text)]': badge().kind === 'you',
+                        'text-[var(--sy-text-secondary)]': badge().kind !== 'you',
                       },
                     ]}
                   >
-                    {ev.summary || ev.action || ev.kind}
+                    {ev().summary || ev().action || ev().kind}
                   </div>
                   <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 fs-10 text-[var(--sy-text-muted)] mt-0.5">
                     <span
                       class={[
                         'inline-flex items-center rounded-full px-1.5 py-px font-medium',
-                        ACTOR_BADGE_CLASSES[badge.kind],
+                        ACTOR_BADGE_CLASSES[badge().kind],
                       ]}
                       data-testid="action-actor-badge"
-                      data-actor={badge.kind}
+                      data-actor={badge().kind}
                     >
-                      {badge.label}
+                      {badge().label}
                     </span>
                     <span class="rounded px-1 bg-[var(--sy-raised)]">
-                      {KIND_LABELS[ev.kind] ?? ev.kind}
+                      {KIND_LABELS[ev().kind] ?? ev().kind}
                     </span>
-                    <Show when={src}>
-                      <span>{src}</span>
+                    <Show when={src()}>
+                      <span>{src()}</span>
                     </Show>
-                    <Show when={ev.cause.confidence && ev.cause.confidence !== 'certain'}>
-                      <Tooltip text={`Attribution confidence: ${ev.cause.confidence}`}>
-                        <span>· {ev.cause.confidence}</span>
+                    <Show when={ev().cause.confidence && ev().cause.confidence !== 'certain'}>
+                      <Tooltip text={`Attribution confidence: ${ev().cause.confidence}`}>
+                        <span>· {ev().cause.confidence}</span>
                       </Tooltip>
                     </Show>
                     <Show when={m()}>
@@ -183,7 +183,7 @@ export function ActionsTimeline(props: ActionsTimelineProps) {
                         <button
                           type="button"
                           class="font-mono-ide text-[var(--sy-blue)] hover:opacity-80 underline underline-offset-2 cursor-pointer"
-                          onClick={() => openTask(ev)}
+                          onClick={() => openTask(ev())}
                           aria-label={`Open task ${displayId(sid())}`}
                         >
                           {displayId(sid())}
@@ -195,7 +195,7 @@ export function ActionsTimeline(props: ActionsTimelineProps) {
                         <button
                           type="button"
                           class="font-mono-ide text-[var(--sy-blue)] hover:opacity-80 underline underline-offset-2 cursor-pointer"
-                          onClick={() => openChat(ev)}
+                          onClick={() => openChat(ev())}
                           aria-label={`Open chat ${displayId(sid())}`}
                         >
                           {displayId(sid())}

@@ -348,22 +348,22 @@ export function MachineResources(props: MachineResourcesProps) {
         {(l) => (
           <>
             <div class="grid grid-cols-2 gap-2" data-testid="machine-split">
-              <For each={splits()}>
+              <For each={splits()} keyed={(m) => m.label}>
                 {(m) => (
                   <div class="space-y-1">
-                    <div class="text-[var(--sy-text-secondary)]">{m.label}</div>
+                    <div class="text-[var(--sy-text-secondary)]">{m().label}</div>
                     <div
                       class="flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-[var(--sy-raised)]"
                       role="img"
-                      aria-label={m.aria}
+                      aria-label={m().aria}
                     >
                       <div
                         class="h-full rounded-l-full"
-                        style={{ width: `${m.agentPct}%`, background: 'var(--series-agent)' }}
+                        style={{ width: `${m().agentPct}%`, background: 'var(--series-agent)' }}
                       />
                       <div
                         class="h-full rounded-r-full"
-                        style={{ width: `${m.otherPct}%`, background: 'var(--series-other)' }}
+                        style={{ width: `${m().otherPct}%`, background: 'var(--series-other)' }}
                       />
                     </div>
                     <div class="flex justify-between fs-10.5 text-[var(--sy-text)]">
@@ -372,10 +372,10 @@ export function MachineResources(props: MachineResourcesProps) {
                           class="inline-block h-2 w-2 rounded-full align-middle"
                           style={{ background: 'var(--series-agent)' }}
                         />{' '}
-                        Agents {m.agentText}
+                        Agents {m().agentText}
                       </span>
                       <span>
-                        Other {m.otherText}{' '}
+                        Other {m().otherText}{' '}
                         <span
                           class="inline-block h-2 w-2 rounded-full align-middle"
                           style={{ background: 'var(--series-other)' }}
@@ -407,30 +407,30 @@ export function MachineResources(props: MachineResourcesProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  <For each={sessions()}>
+                  <For each={sessions()} keyed={(s) => s.task_id || s.chat_id || s.external_id || ""}>
                     {(s) => (
                       <tr class="border-t border-white/5">
                         <td class="py-1 pr-2 text-[var(--sy-text)] truncate max-w-[180px]">
-                          {sessionLabel(s)}
+                          {sessionLabel(s())}
                         </td>
                         <td
                           class="py-1 text-right font-mono-ide text-[var(--sy-text)]"
-                          title={cpuTitle(s.cpu_percent)}
+                          title={cpuTitle(s().cpu_percent)}
                         >
-                          {formatCpuNum(cpuPct(s.cpu_percent))}%
+                          {formatCpuNum(cpuPct(s().cpu_percent))}%
                         </td>
                         <td class="py-1 text-right font-mono-ide text-[var(--sy-text)]">
-                          {formatMB(s.rss_mb)}
+                          {formatMB(s().rss_mb)}
                         </td>
                         <td class="py-1 text-right font-mono-ide text-[var(--sy-text-secondary)]">
-                          {formatMB(s.peak_rss_mb)}
+                          {formatMB(s().peak_rss_mb)}
                         </td>
                         <td class="py-1 text-right font-mono-ide text-[var(--sy-text-secondary)]">
-                          {s.procs}
-                          <Show when={s.orphans}>
+                          {s().procs}
+                          <Show when={s().orphans}>
                             <span title="Kept by lineage: they outlived their parent or session">
                               {' '}
-                              ({s.orphans} left over)
+                              ({s().orphans} left over)
                             </span>
                           </Show>
                         </td>
@@ -570,20 +570,20 @@ export function MachineResources(props: MachineResourcesProps) {
             </p>
           </Match>
           <Match when={true}>
-            <For each={charts()}>
+            <For each={charts()} keyed={(c) => c.title}>
               {(c, ci) => (
                 <figure class="m-0 space-y-1" data-testid={`load-chart-${ci()}`}>
-                  <figcaption class="fs-10.5 text-[var(--sy-text-secondary)]">{c.title}</figcaption>
+                  <figcaption class="fs-10.5 text-[var(--sy-text-secondary)]">{c().title}</figcaption>
                   <div class="relative">
                     <svg
                       viewBox={`0 0 ${W} ${H}`}
                       class="block w-full"
                       role="img"
-                      aria-label={`${c.title}, agents and other, ${range()}`}
+                      aria-label={`${c().title}, agents and other, ${range()}`}
                       onPointerMove={(e) => hover(ci(), e)}
                       onPointerLeave={() => setHoverAt(null)}
                     >
-                      <For each={gridLines(c)}>
+                      <For each={gridLines(c())}>
                         {(g) => (
                           <>
                             <line
@@ -605,7 +605,7 @@ export function MachineResources(props: MachineResourcesProps) {
                           </>
                         )}
                       </For>
-                      <For each={xTicks(c)}>
+                      <For each={xTicks(c())}>
                         {(tk) => (
                           <text
                             x={tk.x}
@@ -619,7 +619,7 @@ export function MachineResources(props: MachineResourcesProps) {
                         )}
                       </For>
                       <path
-                        d={linePath(c, 'other')}
+                        d={linePath(c(), 'other')}
                         fill="none"
                         stroke="var(--series-other)"
                         stroke-width="2"
@@ -627,7 +627,7 @@ export function MachineResources(props: MachineResourcesProps) {
                         stroke-linecap="round"
                       />
                       <path
-                        d={linePath(c, 'agent')}
+                        d={linePath(c(), 'agent')}
                         fill="none"
                         stroke="var(--series-agent)"
                         stroke-width="2"
@@ -635,7 +635,7 @@ export function MachineResources(props: MachineResourcesProps) {
                         stroke-linecap="round"
                       />
                       {/* Direct labels at the line ends */}
-                      <For each={endLabels(c)}>
+                      <For each={endLabels(c())}>
                         {(lbl) => (
                           <text
                             x={W - PAD.right + 6}
@@ -651,24 +651,24 @@ export function MachineResources(props: MachineResourcesProps) {
                         {(hv) => (
                           <>
                             <line
-                              x1={xCoord(c, hv().i)}
-                              x2={xCoord(c, hv().i)}
+                              x1={xCoord(c(), hv().i)}
+                              x2={xCoord(c(), hv().i)}
                               y1={PAD.top}
                               y2={H - PAD.bottom}
                               stroke="#d4d4d8"
                               stroke-opacity="0.5"
                             />
                             <circle
-                              cx={xCoord(c, hv().i)}
-                              cy={yCoord(c, c.points[hv().i].other)}
+                              cx={xCoord(c(), hv().i)}
+                              cy={yCoord(c(), c().points[hv().i].other)}
                               r="4"
                               fill="var(--series-other)"
                               stroke="#141518"
                               stroke-width="2"
                             />
                             <circle
-                              cx={xCoord(c, hv().i)}
-                              cy={yCoord(c, c.points[hv().i].agent)}
+                              cx={xCoord(c(), hv().i)}
+                              cy={yCoord(c(), c().points[hv().i].agent)}
                               r="4"
                               fill="var(--series-agent)"
                               stroke="#141518"
@@ -683,16 +683,16 @@ export function MachineResources(props: MachineResourcesProps) {
                         <div
                           class="pointer-events-none absolute top-0 rounded-md bg-black/80 px-2 py-1 fs-10.5 text-[var(--sy-text)] shadow"
                           data-testid="load-tooltip"
-                          style={{ left: `${tooltipLeft(c, hv().i)}%` }}
+                          style={{ left: `${tooltipLeft(c(), hv().i)}%` }}
                         >
                           <div class="text-[var(--sy-text-secondary)]">
-                            {timeLabel(c.points[hv().i].t)}
+                            {timeLabel(c().points[hv().i].t)}
                           </div>
                           <div>
-                            <strong>{c.unit(c.points[hv().i].agent)}</strong> agents
+                            <strong>{c().unit(c().points[hv().i].agent)}</strong> agents
                           </div>
                           <div>
-                            <strong>{c.unit(c.points[hv().i].other)}</strong> other
+                            <strong>{c().unit(c().points[hv().i].other)}</strong> other
                           </div>
                         </div>
                       )}
@@ -716,14 +716,14 @@ export function MachineResources(props: MachineResourcesProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  <For each={tableRows()}>
+                  <For each={tableRows()} keyed={(row) => row.t}>
                     {(row) => (
                       <tr class="text-[var(--sy-text)]">
-                        <td>{timeLabel(row.t)}</td>
-                        <td class="text-right">{row.agentCpu}</td>
-                        <td class="text-right">{row.otherCpu}</td>
-                        <td class="text-right">{row.agentMem}</td>
-                        <td class="text-right">{row.otherMem}</td>
+                        <td>{timeLabel(row().t)}</td>
+                        <td class="text-right">{row().agentCpu}</td>
+                        <td class="text-right">{row().otherCpu}</td>
+                        <td class="text-right">{row().agentMem}</td>
+                        <td class="text-right">{row().otherMem}</td>
                       </tr>
                     )}
                   </For>

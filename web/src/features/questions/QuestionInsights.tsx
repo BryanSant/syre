@@ -417,16 +417,16 @@ export function QuestionInsights(props: QuestionInsightsProps) {
           data-testid="project-autonomy-overrides"
         >
           <legend class="fs-11 text-[var(--sy-text-muted)] mb-1">Per-project overrides</legend>
-          <For each={app.fleet.projects()}>
+          <For each={app.fleet.projects()} keyed={(p) => p.id}>
             {(p) => (
               <div class="flex items-center justify-between gap-2">
-                <span class="truncate text-[var(--sy-text)]">{p.name}</span>
+                <span class="truncate text-[var(--sy-text)]">{p().name}</span>
                 <select
                   class="sy-field sy-field-sm fs-11 py-0.5"
-                  aria-label={`Question autonomy for project ${p.name}`}
-                  data-testid={`project-autonomy-${p.sid}`}
-                  value={p.autonomy?.question_autonomy || ''}
-                  onChange={(ev) => void setProjectAutonomy(p, ev.currentTarget.value)}
+                  aria-label={`Question autonomy for project ${p().name}`}
+                  data-testid={`project-autonomy-${p().sid}`}
+                  value={p().autonomy?.question_autonomy || ''}
+                  onChange={(ev) => void setProjectAutonomy(p(), ev.currentTarget.value)}
                 >
                   <option value="">Inherit global</option>
                   <For each={QUESTION_AUTONOMY_OPTIONS}>

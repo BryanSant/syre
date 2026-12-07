@@ -783,16 +783,16 @@ export function FooterUsage(props: FooterUsageProps) {
             }}
           </For>
 
-          <For each={agentsWithoutAccounts()}>
+          <For each={agentsWithoutAccounts()} keyed={(e) => e.agent}>
             {(e) => (
               <div
                 class="rounded-[var(--sy-radius-md)] px-2 py-2 flex items-center gap-2"
-                data-agent-row={e.agent}
+                data-agent-row={e().agent}
               >
-                <Icon name={e.agent} size={14} class="opacity-50" />
+                <Icon name={e().agent} size={14} class="opacity-50" />
                 <span class="flex-1 min-w-0">
                   <span class="block truncate fs-12.5 font-medium text-[var(--sy-text-muted)]">
-                    {e.label}
+                    {e().label}
                   </span>
                   <span
                     class="block truncate fs-11.5 text-[var(--sy-text-muted)]"
@@ -816,18 +816,18 @@ export function FooterUsage(props: FooterUsageProps) {
         </Show>
       </Popover>
 
-      <For each={loggedOut()}>
+      <For each={loggedOut()} keyed={(r) => r.account.id}>
         {(r) => (
-          <Tooltip text={`${r.account.label} needs you to sign in again`}>
+          <Tooltip text={`${r().account.label} needs you to sign in again`}>
             <button
               type="button"
               class="sy-btn sy-btn-sm sy-chip-red !h-[max(1.5rem,var(--sy-hit))] !px-2 gap-1.5 shrink-0"
               data-testid="footer-auth-alert"
-              aria-label={`${r.account.label} signed out, sign in again`}
-              onClick={() => relogin(r)}
+              aria-label={`${r().account.label} signed out, sign in again`}
+              onClick={() => relogin(r())}
             >
               <Icon name="key" size={11} />
-              <span class="hidden sm:inline">{r.account.label} signed out</span>
+              <span class="hidden sm:inline">{r().account.label} signed out</span>
             </button>
           </Tooltip>
         )}

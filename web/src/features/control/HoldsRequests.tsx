@@ -80,30 +80,30 @@ export function HoldsRequests(props: HoldsRequestsProps) {
           </p>
         </Show>
         <ul class="space-y-1.5 m-0 p-0 list-none">
-          <For each={holds()}>
+          <For each={holds()} keyed={(h) => h.id}>
             {(h) => (
               <li
                 class="rounded-[var(--sy-radius-md)] bg-[var(--sy-raised)] px-2.5 py-2 fs-11.5"
-                data-hold={h.sid}
+                data-hold={h().sid}
               >
                 <div class="flex items-start gap-2">
                   <div class="flex-1 min-w-0">
                     <div class="text-[var(--sy-text)] break-words">
-                      {h.summary || scopeText(h)}
+                      {h().summary || scopeText(h())}
                     </div>
                     <div class="fs-10.5 text-[var(--sy-text-muted)] mt-0.5">
-                      {scopeText(h)} · {actor(h)} ·{' '}
-                      <span class="font-mono-ide">{displayId(h.sid)}</span> ·{' '}
-                      {shortWhen(h.created_at)}
+                      {scopeText(h())} · {actor(h())} ·{' '}
+                      <span class="font-mono-ide">{displayId(h().sid)}</span> ·{' '}
+                      {shortWhen(h().created_at)}
                     </div>
                   </div>
                   <Tooltip text="Allow automatic actions here again">
                     <button
                       type="button"
                       class="sy-btn sy-btn-sm shrink-0"
-                      data-testid={`hold-release-${h.sid}`}
-                      disabled={app.control.isBusy(h.id)}
-                      onClick={() => void app.control.releaseHold(h)}
+                      data-testid={`hold-release-${h().sid}`}
+                      disabled={app.control.isBusy(h().id)}
+                      onClick={() => void app.control.releaseHold(h())}
                     >
                       Release
                     </button>
@@ -130,30 +130,30 @@ export function HoldsRequests(props: HoldsRequestsProps) {
           </p>
         </Show>
         <ul class="space-y-1.5 m-0 p-0 list-none">
-          <For each={requests()}>
+          <For each={requests()} keyed={(r) => r.id}>
             {(r) => {
-              const res = resource(r);
+              const res = createMemo(() => resource(r()));
               return (
                 <li
                   class="rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-2.5 py-2 fs-11.5"
-                  data-request={r.sid}
+                  data-request={r().sid}
                 >
-                  <div class="text-[var(--sy-text)] break-words">{r.description}</div>
+                  <div class="text-[var(--sy-text)] break-words">{r().description}</div>
                   <div class="fs-10.5 text-[var(--sy-text-muted)] mt-0.5">
-                    {machineName(r.worker_id)}
-                    <Show when={res}>
-                      <span> · {res}</span>
+                    {machineName(r().worker_id)}
+                    <Show when={res()}>
+                      <span> · {res()}</span>
                     </Show>
-                    {' '}· <span class="font-mono-ide">{displayId(r.sid)}</span> ·{' '}
-                    {shortWhen(r.created_at)}
+                    {' '}· <span class="font-mono-ide">{displayId(r().sid)}</span> ·{' '}
+                    {shortWhen(r().created_at)}
                   </div>
                   <div class="flex justify-end gap-1.5 mt-1.5">
                     <button
                       type="button"
                       class="sy-btn sy-btn-sm"
-                      data-testid={`request-decline-${r.sid}`}
-                      disabled={app.control.isBusy(r.id)}
-                      onClick={() => void app.control.resolveRequest(r, 'declined')}
+                      data-testid={`request-decline-${r().sid}`}
+                      disabled={app.control.isBusy(r().id)}
+                      onClick={() => void app.control.resolveRequest(r(), 'declined')}
                     >
                       Decline
                     </button>
@@ -161,9 +161,9 @@ export function HoldsRequests(props: HoldsRequestsProps) {
                       <button
                         type="button"
                         class="sy-btn sy-btn-sm sy-btn-soft"
-                        data-testid={`request-done-${r.sid}`}
-                        disabled={app.control.isBusy(r.id)}
-                        onClick={() => void app.control.resolveRequest(r, 'done')}
+                        data-testid={`request-done-${r().sid}`}
+                        disabled={app.control.isBusy(r().id)}
+                        onClick={() => void app.control.resolveRequest(r(), 'done')}
                       >
                         <Icon name="check" size={11} />
                         Mark done

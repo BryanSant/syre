@@ -390,31 +390,31 @@ export function AuditLog(props: AuditLogProps) {
               </tr>
             </thead>
             <tbody>
-              <For each={events()}>
+              <For each={events()} keyed={(ev) => ev.id}>
                 {(ev) => (
                   <tr
                     class="align-top border-t border-white/[0.04] hover:bg-white/[0.03]"
-                    data-audit-id={ev.id}
+                    data-audit-id={ev().id}
                   >
                     <td class="px-3 py-2 font-mono-ide fs-10 text-[var(--sy-text-muted)]">
-                      <Tooltip text={fullTime(ev.created_at)}>
-                        <time datetime={ev.created_at}>{shortTime(ev.created_at)}</time>
+                      <Tooltip text={fullTime(ev().created_at)}>
+                        <time datetime={ev().created_at}>{shortTime(ev().created_at)}</time>
                       </Tooltip>
                     </td>
                     <td class="px-1.5 py-2 text-[var(--sy-text)] truncate">
                       <Tooltip
-                        text={ev.user + (ev.source ? ` via ${ev.source}` : '')}
+                        text={ev().user + (ev().source ? ` via ${ev().source}` : '')}
                         triggerClass="block truncate"
                       >
-                        <span class="truncate">{app.people.nameOf(ev.user)}</span>
+                        <span class="truncate">{app.people.nameOf(ev().user)}</span>
                       </Tooltip>
                     </td>
                     <td class="px-1.5 py-2">
                       <div class="font-medium text-[#d9a043] truncate">
-                        {actionLabel(ev.action)}
+                        {actionLabel(ev().action)}
                       </div>
-                      <Show when={ev.action === 'machine.policy'}>
-                        <For each={policyChangeLines(ev.meta_json)}>
+                      <Show when={ev().action === 'machine.policy'}>
+                        <For each={policyChangeLines(ev().meta_json)}>
                           {(line) => (
                             <div
                               class="fs-10 text-[var(--sy-text)] break-words"
@@ -425,7 +425,7 @@ export function AuditLog(props: AuditLogProps) {
                           )}
                         </For>
                       </Show>
-                      <Show when={ev.message}>
+                      <Show when={ev().message}>
                         {(msg) => (
                           <Tooltip text={msg()} triggerClass="block">
                             <div class="fs-10 text-[var(--sy-text-muted)] break-words line-clamp-2">
@@ -436,24 +436,24 @@ export function AuditLog(props: AuditLogProps) {
                       </Show>
                     </td>
                     <td class="px-3 py-2 min-w-0">
-                      <Show when={ev.worker_id}>
-                        <Tooltip text={ev.worker_sid || ev.worker_id} triggerClass="block truncate">
-                          <div class="truncate text-[var(--sy-text)]">{hostName(ev)}</div>
+                      <Show when={ev().worker_id}>
+                        <Tooltip text={ev().worker_sid || ev().worker_id} triggerClass="block truncate">
+                          <div class="truncate text-[var(--sy-text)]">{hostName(ev())}</div>
                         </Tooltip>
                       </Show>
-                      <Show when={ev.task_id}>
-                        <Tooltip text={ev.task_sid || ev.task_id} triggerClass="block max-w-full">
+                      <Show when={ev().task_id}>
+                        <Tooltip text={ev().task_sid || ev().task_id} triggerClass="block max-w-full">
                           <button
                             type="button"
-                            onClick={() => openTask(ev)}
-                            aria-label={`Open task ${taskLabel(ev)}`}
+                            onClick={() => openTask(ev())}
+                            aria-label={`Open task ${taskLabel(ev())}`}
                             class="max-w-full truncate font-mono-ide fs-10 text-[#7aa2d6] hover:text-[#a8c6ee] underline underline-offset-2 cursor-pointer focus-visible:outline-none focus-visible:bg-[var(--sy-focus-bg)] rounded-sm"
                           >
-                            {taskLabel(ev)}
+                            {taskLabel(ev())}
                           </button>
                         </Tooltip>
                       </Show>
-                      <Show when={!ev.worker_id && !ev.task_id}>
+                      <Show when={!ev().worker_id && !ev().task_id}>
                         <span class="fs-10 text-[#5e6068]">fleet</span>
                       </Show>
                     </td>
