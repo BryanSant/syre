@@ -246,6 +246,103 @@ func TestSPACacheHeaders(t *testing.T) {
 	}
 }
 
+// The app shell, and everything else the SPA handler serves, carries the app's
+// Content-Security-Policy (I11): own origin only, no inline script, no framing.
+func TestSPAContentSecurityPolicy(t *testing.T) {
+	t.Parallel()
+	h := SPAHandler()
+	for _, p := range []string{"/", "/index.html", "/work/t7qk3m", "/sw.js", "/assets/missing-AbCdEf12.js"} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req.Host = "hub.example.ts.net:8420"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		csp := rec.Header().Get("Content-Security-Policy")
+		directives := map[string]string{}
+		for d := range strings.SplitSeq(csp, ";") {
+			name, value, _ := strings.Cut(strings.TrimSpace(d), " ")
+			directives[name] = value
+		}
+		for name, want := range map[string]string{
+			"default-src":     "'self'",
+			"script-src":      "'self' 'wasm-unsafe-eval'",
+			"style-src":       "'self'",
+			"style-src-elem":  "'self' 'unsafe-inline'",
+			"style-src-attr":  "'unsafe-inline'",
+			"img-src":         "'self' data: blob: https:",
+			"font-src":        "'self'",
+			"connect-src":     "'self' ws://hub.example.ts.net:8420 wss://hub.example.ts.net:8420",
+			"worker-src":      "'self'",
+			"manifest-src":    "'self'",
+			"object-src":      "'none'",
+			"base-uri":        "'self'",
+			"form-action":     "'self'",
+			"frame-ancestors": "'none'",
+		} {
+			if got := directives[name]; got != want {
+				t.Errorf("GET %s: %s %q, want %q (CSP %q)", p, name, got, want, csp)
+			}
+		}
+		if len(directives) != 14 {
+			t.Errorf("GET %s: CSP has %d directives, want 14: %q", p, len(directives), csp)
+		}
+		if strings.Contains(directives["script-src"], "unsafe-inline") || strings.Contains(directives["script-src"], "'unsafe-eval'") {
+			t.Errorf("GET %s: script-src allows inline script or eval: %q", p, csp)
+		}
+	}
+}
+
+// A Host header that could end the directive (or add one) never goes into the policy.
+func TestAppContentSecurityPolicyHost(t *testing.T) {
+	t.Parallel()
+	for host, want := range map[string]bool{
+		"localhost:8420":         true,
+		"127.0.0.1:8420":         true,
+		"[::1]:8420":             true,
+		"hub.example.ts.net":     true,
+		"":                       false,
+		"a; script-src *":        false,
+		"evil.test,other":        false,
+		"x'unsafe-inline'":       false,
+		strings.Repeat("a", 256): false,
+	} {
+		csp := appContentSecurityPolicy(host)
+		if got := strings.Contains(csp, "ws://"); got != want {
+			t.Errorf("host %q: ws source in CSP = %v, want %v (%q)", host, got, want, csp)
+		}
+		if !strings.Contains(csp, "connect-src 'self'") || strings.Count(csp, ";") != 13 {
+			t.Errorf("host %q: malformed CSP %q", host, csp)
+		}
+	}
+}
+
+// Every hub response, the app shell and the API alike, is nosniff and sends no referrer
+// to another origin.
+func TestServerSecurityHeaders(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	for _, p := range []string{"/", "/work/t7qk3m", "/api/me", "/api/does-not-exist", "/missing.png"} {
+		resp, err := http.Get(cs.ts.URL + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("GET %s: X-Content-Type-Options %q, want nosniff", p, got)
+		}
+		if got := resp.Header.Get("Referrer-Policy"); got != "same-origin" {
+			t.Errorf("GET %s: Referrer-Policy %q, want same-origin", p, got)
+		}
+	}
+	resp, err := http.Get(cs.ts.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if got := resp.Header.Get("Content-Security-Policy"); !strings.Contains(got, "frame-ancestors 'none'") {
+		t.Errorf("GET /: Content-Security-Policy %q", got)
+	}
+}
+
 // The browser socket takes permessage-deflate but with no context across messages
 // (SYR-3PQ3G: BREACH), in both directions.
 func TestBrowserSocketCompressesEachMessageAlone(t *testing.T) {

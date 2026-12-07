@@ -34,6 +34,7 @@ func SPAHandler() http.Handler {
 	gz := &gzipCache{fsys: sub}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", appContentSecurityPolicy(r.Host))
 		cleanPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if cleanPath == "" || cleanPath == "." {
 			cleanPath = "index.html"
@@ -76,6 +77,61 @@ func SPAHandler() http.Handler {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(indexBytes)
 	})
+}
+
+// appContentSecurityPolicy is the Content-Security-Policy of the app shell (index.html,
+// and the service worker it registers). Everything the app loads comes from the hub's
+// own origin; what is wider than 'self', and why:
+//   - style-src-attr 'unsafe-inline': Solid's templates, the views and mermaid's SVG carry
+//     style="" attributes (sizes, colors, transforms). Style attributes cannot run script.
+//   - style-src-elem 'unsafe-inline': solid-sonner (toasts) and xterm insert <style>
+//     elements at run time, with content no hash can name in advance. Agent-written
+//     Markdown never carries one: DOMPurify drops <style>.
+//   - script-src 'wasm-unsafe-eval': Graphviz (@viz-js/viz) compiles WebAssembly. It
+//     allows compiling wasm only, not eval() or new Function().
+//   - img-src data: blob: https: the diagrams are data: SVG images, pasted images are blob:
+//     previews, and a Markdown document may show its own https images (no referrer).
+//   - connect-src ws:// and wss:// for the request's host: the live socket, named
+//     explicitly for WebViews whose 'self' does not cover WebSocket URLs.
+//
+// No inline script is allowed: the theme bootstrap is a file (theme-init.js). The desktop
+// app's host object (window.__syreHost) and its events are injected through the WebView's
+// own script APIs, which a page's CSP does not apply to.
+func appContentSecurityPolicy(host string) string {
+	connect := "'self'"
+	if safeCSPHost(host) {
+		connect += " ws://" + host + " wss://" + host
+	}
+	return "default-src 'self'; " +
+		"script-src 'self' 'wasm-unsafe-eval'; " +
+		"style-src 'self'; " +
+		"style-src-elem 'self' 'unsafe-inline'; " +
+		"style-src-attr 'unsafe-inline'; " +
+		"img-src 'self' data: blob: https:; " +
+		"font-src 'self'; " +
+		"connect-src " + connect + "; " +
+		"worker-src 'self'; " +
+		"manifest-src 'self'; " +
+		"object-src 'none'; " +
+		"base-uri 'self'; " +
+		"form-action 'self'; " +
+		"frame-ancestors 'none'"
+}
+
+// safeCSPHost reports whether a Host header can go into a CSP source expression as is:
+// a host name or IP literal with an optional port, nothing that could end the directive.
+func safeCSPHost(host string) bool {
+	if host == "" || len(host) > 255 {
+		return false
+	}
+	for i := range len(host) {
+		c := host[i]
+		if !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+			c == '.' || c == '-' || c == ':' || c == '[' || c == ']') {
+			return false
+		}
+	}
+	return true
 }
 
 // setAssetCacheHeaders sets explicit HTTP caching rules so WebViews and browsers never

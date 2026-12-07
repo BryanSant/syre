@@ -118,6 +118,7 @@ func requestHasBody(r *http.Request) bool {
 //     cross-site form/text posts can never reach a handler.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setSecurityHeaders(w.Header())
 		isAPI := strings.HasPrefix(r.URL.Path, "/api/")
 		isMCP := r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/mcp/")
 		if !isAPI && !isMCP {
@@ -177,6 +178,18 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// setSecurityHeaders sets the headers every hub response carries:
+//   - X-Content-Type-Options: nosniff, so a browser never runs a response as a type other
+//     than the one it is served as (a JSON body or a file as script or HTML);
+//   - Referrer-Policy: same-origin, so a link out of the app (a forge, a pull request, a
+//     doc) never tells the other site which hub, session or file it came from. Not
+//     no-referrer: that also sends "Origin: null" on the app's own POSTs, which guard
+//     rejects as cross-origin.
+func setSecurityHeaders(h http.Header) {
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "same-origin")
 }
 
 // decodeJSON decodes the request body into v, writing 413 when the body exceeds the
