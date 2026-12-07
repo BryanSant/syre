@@ -105,6 +105,14 @@ type ManagerOptions struct {
 	// workspace root candidates (policy overrides, allowed_roots, checkout_roots,
 	// locally probed WorkspaceRoots, and workdirRoot) for the Auto-mode sandbox guard.
 	ResolveWorkspaceRoots func() WorkspaceRootConfig
+	// OnTurnSnapshot, when set, receives each turn's snapshots once the turn ended, for
+	// chats whose open carries a snapshot spec (snapshots.go); syred spools them to the
+	// hub. Unset: no turn is snapshotted.
+	OnTurnSnapshot func(protocol.TurnSnapshot)
+	// SnapshotLimits and SnapshotBudget bound each repo's snapshot (zero: gitutil's
+	// defaults).
+	SnapshotLimits gitutil.SnapshotLimits
+	SnapshotBudget time.Duration
 }
 
 // Manager owns every chat session on this worker: ChatID → engine session, per-chat Seq,
@@ -188,6 +196,10 @@ type chatState struct {
 	// stderrTail is the engine stderr captured after the session is closed, so
 	// inspect can still read it once the process is gone.
 	stderrTail string
+	// snap is the running turn's snapshots (its before snapshots taken); lastSnap each
+	// repo's last snapshot, whose commit an unchanged tree reuses (snapshots.go).
+	snap     *turnSnaps
+	lastSnap map[string]gitutil.Snapshot
 }
 
 // Suspender is implemented by sessions that can freeze and thaw their engine (every
@@ -222,6 +234,15 @@ func NewManager(opts ManagerOptions) *Manager {
 	}
 	if opts.Sink == nil {
 		opts.Sink = func(protocol.AgentChatEvent) {}
+	}
+	if opts.SnapshotLimits.MaxFileBytes <= 0 {
+		opts.SnapshotLimits.MaxFileBytes = gitutil.DefaultSnapshotMaxFileBytes
+	}
+	if opts.SnapshotLimits.MaxTotalBytes <= 0 {
+		opts.SnapshotLimits.MaxTotalBytes = gitutil.DefaultSnapshotMaxTurnBytes
+	}
+	if opts.SnapshotBudget <= 0 {
+		opts.SnapshotBudget = gitutil.DefaultSnapshotBudget
 	}
 	m := &Manager{
 		opts:    opts,
@@ -1112,6 +1133,7 @@ func (m *Manager) doPrompt(c *chatState, p protocol.AgentChatPrompt) {
 	if !m.ensureOpen(c, p.TurnID) {
 		return
 	}
+	m.beginTurnSnapshots(c, p)
 
 	c.mu.Lock()
 	sess := c.sess
@@ -1215,6 +1237,7 @@ func (m *Manager) doControl(c *chatState, ctl protocol.AgentChatControl) {
 // closeSession closes the engine (if any) and marks the chat closed; the next prompt
 // resumes the agent session.
 func (m *Manager) closeSession(c *chatState, why string) {
+	m.finishTurnSnapshots(c, "") // a turn it cancels ends here
 	c.mu.Lock()
 	s := c.sess
 	vcancel := c.verifyCancel
@@ -1348,6 +1371,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		if !valid {
 			return
 		}
+		m.finishTurnSnapshots(c, ev.TurnID)
 		if issueSID != "" && len(wts) > 0 {
 			gitByRepo = captureWorktreeGit(wts, baseSHAs)
 		}
@@ -1570,6 +1594,7 @@ func subagentChatter(ev protocol.AgentChatEvent) bool {
 
 // emitError emits a manager-generated error that ends turnID (if it is the running turn).
 func (m *Manager) emitError(c *chatState, turnID string, ev protocol.AgentChatEvent) {
+	m.finishTurnSnapshots(c, turnID)
 	c.mu.Lock()
 	issueSID := c.opts.IssueSID
 	wts := c.worktrees
@@ -1669,6 +1694,7 @@ func (m *Manager) Sweep() {
 			c.turnActive = false
 			c.pending = map[string]bool{}
 			m.emitLocked(c, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopCancelled})
+			m.enqueue(c, func() { m.finishTurnSnapshots(c, turn) })
 		}
 		idle := c.sess != nil && !c.turnActive && now.Sub(c.lastActivity) >= m.opts.IdleTimeout
 		c.mu.Unlock()

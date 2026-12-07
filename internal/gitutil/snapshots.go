@@ -292,6 +292,32 @@ func ValidRefSegment(s string) bool {
 	return refSegment.MatchString(s) && !strings.Contains(s, "..") && !strings.HasSuffix(s, ".lock")
 }
 
+// RefSegmentFor is a repo's name as a turn ref's segment: characters a segment cannot
+// hold become '-', and a name with nothing left is "repo".
+func RefSegmentFor(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	s := strings.TrimLeft(b.String(), ".-")
+	for strings.Contains(s, "..") {
+		s = strings.ReplaceAll(s, "..", ".")
+	}
+	s = strings.TrimSuffix(s, ".lock")
+	if len(s) > 100 {
+		s = s[:100]
+	}
+	if !ValidRefSegment(s) {
+		return "repo"
+	}
+	return s
+}
+
 // TurnRef is the ref of a chat turn's snapshot of one repo:
 // refs/syre/turns/<chat sid>/<seq>/<repo>/before|after.
 func TurnRef(chatSID string, seq int, repo string, kind SnapshotKind) (string, error) {
@@ -722,6 +748,63 @@ func CheckoutSnapshot(ctx context.Context, repoRoot, path, branch, target string
 }
 
 // --- bundles --------------------------------------------------------------------------
+
+// ResolveRef is the object a ref under refs/syre/ names in the repository dir.
+func ResolveRef(ctx context.Context, dir, ref string) (string, error) {
+	if !strings.HasPrefix(ref, "refs/syre/") || !ValidRef(strings.TrimPrefix(ref, "refs/")) {
+		return "", fmt.Errorf("invalid ref %q", ref)
+	}
+	return runGit(ctx, dir, "rev-parse", "--verify", "--quiet", ref)
+}
+
+// SetSnapshotRefs points refs under refs/syre/ at objects in one transaction (a shadow
+// repo's turn refs, once their objects are in).
+func SetSnapshotRefs(ctx context.Context, dir string, refs map[string]string) error {
+	var script bytes.Buffer
+	for ref, sha := range refs {
+		if !strings.HasPrefix(ref, "refs/syre/") || !ValidRef(strings.TrimPrefix(ref, "refs/")) || !ValidObjectName(sha) {
+			return fmt.Errorf("invalid ref %q %q", ref, sha)
+		}
+		script.WriteString("update " + ref + " " + sha + "\n")
+	}
+	if script.Len() == 0 {
+		return nil
+	}
+	_, err := gitIn(ctx, dir, nil, &script, "update-ref", "--stdin")
+	return err
+}
+
+// RecentTurnTips are the objects of the n most recently committed turn refs of the
+// repository dir (what a shadow repo tells a machine it has).
+func RecentTurnTips(ctx context.Context, dir string, n int) ([]string, error) {
+	out, err := runGit(ctx, dir, "for-each-ref", "--sort=-committerdate", "--count="+strconv.Itoa(n), "--format=%(objectname)", TurnSnapshotRefPrefix)
+	if err != nil {
+		return nil, err
+	}
+	var tips []string
+	for line := range strings.SplitSeq(out, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			tips = append(tips, line)
+		}
+	}
+	return tips, nil
+}
+
+// GitDir reports whether dir is a repository (a worktree or a bare repo).
+func GitDir(ctx context.Context, dir string) bool {
+	_, err := runGit(ctx, dir, "rev-parse", "--git-dir")
+	return err == nil
+}
+
+// InitRepo makes an empty repository at dir (a fork's checkout of a repo the machine has
+// no copy of: the snapshot's bundle brings its history).
+func InitRepo(ctx context.Context, dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	_, err := runGit(ctx, dir, "init", "-q")
+	return err
+}
 
 // ErrBundlePrerequisite: the repository lacks a commit the bundle assumes.
 var ErrBundlePrerequisite = errors.New("the repository lacks a commit the bundle needs")

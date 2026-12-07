@@ -99,6 +99,9 @@ type AgentChatOpen struct {
 	// Container opts the chat's engine into hermetic_container: the issue's project
 	// names an image or Containerfile (SYR-4HJ5Q).
 	Container *ContainerSpec `json:"container,omitzero"`
+	// Snapshots, when set, makes syred snapshot the chat's checkouts as each turn starts
+	// and ends (protocol/snapshot.go; nil: no snapshots).
+	Snapshots *TurnSnapshotSpec `json:"snapshots,omitzero"`
 	// EngineWorktrees is filled by syred after provisioning, for in-process engines.
 	// The hub does not send it.
 	EngineWorktrees []TaskWorktree `json:"-"`
@@ -139,6 +142,9 @@ type AgentChatPrompt struct {
 	// agent saw it. A steer that finds no running turn starts one, as a plain prompt.
 	Steer   bool   `json:"steer,omitzero"`
 	SteerID string `json:"steer_id,omitempty"`
+	// TurnSeq numbers the turn in its chat (1, 2, ...; the hub's count), naming its
+	// snapshots. 0: the turn takes none.
+	TurnSeq int `json:"turn_seq,omitzero"`
 }
 
 // AgentChatRespond answers an elicitation raised by an EventElicitation.

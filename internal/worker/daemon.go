@@ -42,6 +42,7 @@ import (
 	wpipeline "github.com/BryanSant/syre/internal/worker/pipeline"
 	"github.com/BryanSant/syre/internal/worker/procs"
 	"github.com/BryanSant/syre/internal/worker/shells"
+	wsnapshot "github.com/BryanSant/syre/internal/worker/snapshot"
 	"github.com/BryanSant/syre/internal/worker/spool"
 )
 
@@ -102,6 +103,8 @@ type Daemon struct {
 	blobs     *wblob.Uploader
 	// downloads fetches blobs from the hub's blob store (a deploy's artifacts).
 	downloads *wblob.Downloader
+	// snapshots sends chat turns' snapshots to the hub and serves its pulls and restores.
+	snapshots *wsnapshot.Module
 	// deploys applies the hub's deploys on this machine (Linux).
 	deploys *wdeploy.Module
 	// checks runs the checks of the services deployed here and reports their changes.

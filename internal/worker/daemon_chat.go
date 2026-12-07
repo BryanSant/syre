@@ -98,6 +98,12 @@ func (d *Daemon) initChat() {
 		OnOpenChatsChange: d.kickHeartbeat,
 		KeepOpen:          d.keepChatOpen,
 		MachineName:       d.cfg.Name,
+		// Turn snapshots go to the hub through the snapshot module (spooled).
+		OnTurnSnapshot: func(r protocol.TurnSnapshot) {
+			if d.snapshots != nil {
+				d.snapshots.Record(r)
+			}
+		},
 		// The orchestrator's skills (SYR-BPFVN), kept in syred's state dir.
 		SkillPluginDir:        chat.SkillPluginDir(d.stateDir()),
 		ResolveWorkspaceRoots: d.workspaceRootConfig,

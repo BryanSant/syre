@@ -65,8 +65,8 @@ func (p *Pins) ReferencedDigests(ctx context.Context) ([]Digest, error) {
 	return slices.Compact(out), nil
 }
 
-// UploadScope says whether a machine may upload blobs for scope (a pipeline run's id):
-// an upload over a link is accepted only for work running on that machine.
+// UploadScope says whether a machine may upload blobs for scope (a pipeline run's id, a
+// snapshot pull's): an upload over a link is accepted only for that machine's work.
 type UploadScope interface {
 	AcceptsUpload(ctx context.Context, machine, scope string) bool
 }

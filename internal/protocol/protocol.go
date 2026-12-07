@@ -618,6 +618,8 @@ const (
 
 // TaskRepoBinding describes one repository bound to an issue-backed task.
 type TaskRepoBinding struct {
+	// RepoID is the hub's repo (its turn snapshots' shadow repo).
+	RepoID       string `json:"repo_id,omitempty"`
 	RepoName     string `json:"repo_name"`
 	RemoteURL    string `json:"remote_url,omitempty"`
 	CheckoutPath string `json:"checkout_path,omitempty"`

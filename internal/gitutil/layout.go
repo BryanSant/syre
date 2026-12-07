@@ -33,3 +33,13 @@ func CloneDir(root, repoName string) string {
 func PipelineWorkdir(root, runSID string) string {
 	return filepath.Join(root, MetaDir, PipelinesDir, runSID)
 }
+
+// CheckoutsDir is MetaDir's subdirectory of checkouts Syre restored from snapshots (a
+// fork's: docs/design/snapshots.md).
+const CheckoutsDir = "checkouts"
+
+// CheckoutWorkdir is <root>/.syre/checkouts/<sid>, the parent of the per-repo checkouts
+// of a forked chat.
+func CheckoutWorkdir(root, sid string) string {
+	return filepath.Join(root, MetaDir, CheckoutsDir, sid)
+}

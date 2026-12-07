@@ -760,6 +760,7 @@ func (h *Hub) issueChatBindings(ctx context.Context, issueID, workerID string) (
 			remote = h.repoRemote(ctx, br.repo, workerID)
 		}
 		out = append(out, protocol.TaskRepoBinding{
+			RepoID:       br.repo.ID,
 			RepoName:     br.repo.Name,
 			RemoteURL:    remote,
 			Hosted:       br.repo.Hosted(),

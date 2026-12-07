@@ -482,6 +482,17 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	turn := p.TurnID
 	step := s.eng.step()
 	switch {
+	case hasFileDirectives(p.Text):
+		reply := "Edited the files."
+		if err := s.applyFileDirectives(p.Text); err != nil {
+			reply = "editing failed: " + err.Error()
+		}
+		if !s.deltas(ctx, turn, "m-"+turn, reply) {
+			s.cancelled(turn)
+			return
+		}
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
+
 	case strings.Contains(text, "you are reviewing someone else"):
 		// Cross-review: request changes once for issues titled with mock_review_changes,
 		// approve once the diff shows the fix.

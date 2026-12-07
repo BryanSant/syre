@@ -38,6 +38,7 @@ func (h *Hub) taskRepoBindings(ctx context.Context, t store.Task, workerID strin
 		target = "syre/" + cmpOr(t.SID, t.ID)
 	}
 	return []protocol.TaskRepoBinding{{
+		RepoID:       repo.ID,
 		RepoName:     repo.Name,
 		RemoteURL:    h.repoRemote(ctx, repo, workerID),
 		Hosted:       repo.Hosted(),

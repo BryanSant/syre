@@ -34,7 +34,7 @@ import (
 func linkUpload(t *testing.T, fw *fakeWorker, runID string, data []byte, chunk int, digest blob.Digest) (protocol.BlobPutReady, protocol.BlobPutDone) {
 	t.Helper()
 	id := ids.UUID()
-	fw.send(protocol.MsgBlobPut, protocol.BlobPut{ID: id, RunID: runID, Digest: string(digest), Size: int64(len(data))})
+	fw.send(protocol.MsgBlobPut, protocol.BlobPut{ID: id, Scope: runID, Digest: string(digest), Size: int64(len(data))})
 	ready, err := protocol.DecodePayload[protocol.BlobPutReady](fw.expect(protocol.MsgBlobPutReady, 5*time.Second))
 	if err != nil || ready.ID != id {
 		t.Fatalf("ready %+v %v", ready, err)
@@ -188,7 +188,7 @@ func TestBlobLinkUploadRefusals(t *testing.T) {
 	}
 	// A chunk out of order ends the upload.
 	id := ids.UUID()
-	build.send(protocol.MsgBlobPut, protocol.BlobPut{ID: id, RunID: run.ID, Digest: string(blob.DigestOf(want)), Size: int64(len(want))})
+	build.send(protocol.MsgBlobPut, protocol.BlobPut{ID: id, Scope: run.ID, Digest: string(blob.DigestOf(want)), Size: int64(len(want))})
 	build.expect(protocol.MsgBlobPutReady, 5*time.Second)
 	frame, _ := protocol.EncodeBlobChunk(id, 2, want)
 	_ = build.conn.Write(build.ctx, websocket.MessageBinary, frame)
@@ -198,7 +198,7 @@ func TestBlobLinkUploadRefusals(t *testing.T) {
 
 	// A link that drops mid-upload leaves no blob and no upload behind.
 	id = ids.UUID()
-	build.send(protocol.MsgBlobPut, protocol.BlobPut{ID: id, RunID: run.ID, Digest: string(blob.DigestOf(want)), Size: int64(len(want))})
+	build.send(protocol.MsgBlobPut, protocol.BlobPut{ID: id, Scope: run.ID, Digest: string(blob.DigestOf(want)), Size: int64(len(want))})
 	build.expect(protocol.MsgBlobPutReady, 5*time.Second)
 	frame, _ = protocol.EncodeBlobChunk(id, 1, want[:4])
 	_ = build.conn.Write(build.ctx, websocket.MessageBinary, frame)

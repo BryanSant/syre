@@ -33,11 +33,12 @@ const (
 )
 
 // BlobPut starts an upload. ID is syred's upload id (a 36-character UUID, the chunk
-// frames' header); RunID the pipeline run running on this machine the blob belongs to
-// (the hub accepts uploads for such runs only).
+// frames' header); Scope the work on this machine the blob belongs to (a pipeline run
+// running there, a turn snapshot the hub asked it for): the hub accepts uploads for such
+// work only.
 type BlobPut struct {
 	ID     string `json:"id"`
-	RunID  string `json:"run_id"`
+	Scope  string `json:"scope"`
 	Digest string `json:"digest"`
 	Size   int64  `json:"size"`
 }
