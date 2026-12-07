@@ -16,7 +16,9 @@ import { useApp } from '../../core/app-context';
 import { routeSid } from '../../core/routing/sid-links';
 import type { WorkItem } from '../../core/state/work-logic';
 import { ChatView, type ChatViewHandle } from '../../features/chat/ChatView';
+import { LoadAvatar } from '../../shared/ActivitySpinner';
 import { CapacityBar, formatGB } from '../../shared/CapacityBar';
+import { loadTextColor, spinnerMachine } from '../../shared/spinner-logic';
 import type { ContextMenuEntry } from '../../shared/context-menu/context-menu.models';
 import { displayId } from '../../shared/DisplayId';
 import { pathParts } from '../../shared/file-path/path-display';
@@ -123,6 +125,12 @@ export function WorkView() {
   const [canScrollTabsRight, setCanScrollTabsRight] = createSignal(false);
 
   const fleetCap = createMemo(() => app.fleet.fleetCapacity());
+  const fleetMachine = createMemo(() => spinnerMachine('Fleet', fleetCap().load));
+  const fleetLoadPct = createMemo(() => {
+    const fl = fleetCap().load;
+    return fl ? Math.round(fl.score * 100) : null;
+  });
+  const fleetLoadColor = createMemo(() => loadTextColor(fleetCap().load?.score ?? null));
   const renameInputWidthCh = createMemo(() =>
     Math.min(34, Math.max(12, renameDraft().length + 2)),
   );
@@ -911,12 +919,20 @@ export function WorkView() {
               <Tooltip text={capTooltip()}>
                 <a
                   href="/fleet"
-                  class="hidden sm:inline-flex items-center gap-2 shrink-0 px-2.5 py-1 mr-2 mb-1 rounded-full bg-[var(--sy-surface-2)] border border-[var(--sy-hairline)] fs-11 text-[var(--sy-text-secondary)] no-underline hover:text-[var(--sy-text)]"
+                  class="hidden sm:inline-flex items-center gap-1.5 shrink-0 px-2.5 py-1 mr-2 mb-1 rounded-full bg-[var(--sy-surface-2)] border border-[var(--sy-hairline)] fs-11 text-[var(--sy-text-secondary)] no-underline hover:text-[var(--sy-text)]"
                   data-testid="work-fleet-capacity"
                 >
-                  <span class="font-mono-ide">
-                    {fleetCap().active_sessions} active · ~{fleetCap().admittable_now} free
+                  <span aria-hidden="true" class="inline-flex">
+                    <LoadAvatar machine={fleetMachine()} size={14} />
                   </span>
+                  <span class="font-mono-ide">
+                    {fleetCap().active_sessions} active
+                  </span>
+                  <Show when={fleetLoadPct() !== null}>
+                    <span class="font-mono-ide" style={{ color: fleetLoadColor() }}>
+                      {fleetLoadPct()}%<span class="sy-sr-only"> load</span>
+                    </span>
+                  </Show>
                   <Show when={fleetCap().ram_total_mb > 0}>
                     <CapacityBar
                       class="w-[48px]"

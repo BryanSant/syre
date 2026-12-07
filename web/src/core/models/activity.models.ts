@@ -245,7 +245,7 @@ export interface WorkerLoad {
   /** The component dominating the raw score. */
   cause: LoadCause;
   components?: Partial<Record<LoadCause, number>>;
-  /** The scheduler considers the machine full (active tasks >= its dynamic admission ceiling). */
+  /** At the session limit its user set (machine policy max_sessions or a throttle). */
   full?: boolean;
   updated_at: string;
 }

@@ -51,6 +51,14 @@ export function FleetStrip() {
     });
   });
 
+  const fleetLoad = createMemo(() => fleetCap().load);
+  const fleetMachine = createMemo(() => spinnerMachine('Fleet', fleetLoad()));
+  const fleetLoadPct = createMemo(() => {
+    const fl = fleetLoad();
+    return fl ? Math.round(fl.score * 100) : null;
+  });
+  const fleetLoadColor = createMemo(() => loadTextColor(fleetLoad()?.score ?? null));
+
   const capacityTooltip = createMemo(() => {
     const cap = fleetCap();
     if (cap.bottleneck !== 'none' && cap.bottleneck_summary) {
@@ -98,14 +106,20 @@ export function FleetStrip() {
           <Tooltip text={capacityTooltip()}>
             <a
               href="/fleet"
-              class="inline-flex items-center gap-2 no-underline hover:underline text-[var(--sy-text)]"
+              class="inline-flex items-center gap-1.5 no-underline hover:underline text-[var(--sy-text)]"
               data-testid="footer-fleet-capacity"
             >
+              <span aria-hidden="true" class="inline-flex">
+                <LoadAvatar machine={fleetMachine()} size={14} />
+              </span>
               <span class="font-mono-ide fs-11.5">
                 Fleet {fleetCap().active_sessions} active
-                {fleetCap().observed_sessions ? ` · ${fleetCap().observed_sessions} observed` : ''} · ~
-                {fleetCap().admittable_now} free
               </span>
+              <Show when={fleetLoadPct() !== null}>
+                <span class="font-mono-ide fs-11" style={{ color: fleetLoadColor() }}>
+                  {fleetLoadPct()}%<span class="sy-sr-only"> load</span>
+                </span>
+              </Show>
               <Show when={fleetCap().ram_total_mb > 0}>
                 <CapacityBar
                   class="w-[64px]"

@@ -235,8 +235,12 @@ export function describeSpinner(
   return `${machines.map(describeMachine).join(' + ')} — ${what}`;
 }
 
-/** The machine as the avatar shows it, from a worker and its load. */
-export function spinnerMachine(name: string, load: WorkerLoad | undefined | null, os?: string): SpinnerMachine {
+/** The machine (or the whole fleet) as the avatar shows it, from its name and load. */
+export function spinnerMachine(
+  name: string,
+  load: { score: number; cause?: WorkerLoad['cause'] } | undefined | null,
+  os?: string,
+): SpinnerMachine {
   return { name, load: load ? load.score : null, cause: load?.cause, ...(os ? { os } : {}) };
 }
 

@@ -27,6 +27,7 @@ import type { ApiClientService } from '../services/api-client.service';
 import type { ActivityStore } from './activity.store';
 import type { StallStore } from './stall.store';
 import type { ControlStore } from './control.store';
+import { fleetLoadOf } from './fleet-load';
 
 /** The agent order when nothing else decides: a new chat's guess, and the footer's ties. */
 export const PREFERRED_AGENTS = ['agy', 'claude', 'codex', 'grok', 'copilot', 'muse', 'mock'];
@@ -89,7 +90,7 @@ export class FleetStore {
   readonly loadByWorker: Accessor<Record<string, WorkerLoad>>;
   readonly onlineWorkersCount: Accessor<number>;
   /**
-   * Live fleet-wide capacity pool: recomputes RAM/CPU/admittable totals reactively from
+   * Live fleet-wide capacity pool: recomputes RAM/CPU/load totals reactively from
    * worker updates while preserving server-side provider quota and bottleneck metadata.
    */
   readonly fleetCapacity: Accessor<FleetCapacity>;
@@ -222,12 +223,8 @@ export class FleetStore {
     this.fleetCapacity = createMemo<FleetCapacity>(() => {
       const srv = this.serverCapacity();
       const workers = this.workers();
-      const standardTaskMB = 3072;
       let activeSessions = 0;
-      let observedSessions = 0;
-      let admittableNow = 0;
-      let admittableAfterPacing = 0;
-      let effectiveCeiling = 0;
+
       let ramTotalMB = 0;
       let ramUsedMB = 0;
       let ramSyreMB = 0;
@@ -247,17 +244,14 @@ export class FleetStore {
         onlineCount++;
         const active = w.active_tasks ?? 0;
         activeSessions += active;
-        const effMax = w.admission?.effective_max ?? 2;
         const st = w.drained ? 'paused' : (w.admission?.state ?? 'accepting');
         states[st] = (states[st] ?? 0) + 1;
-        effectiveCeiling += effMax;
 
         const total = w.metrics?.mem_total_mb ?? w.headroom?.total_ram_mb ?? w.facts?.ram_total_mb ?? 0;
         const used = w.metrics?.mem_used_mb ?? 0;
         let syre = 0;
         for (const s of w.metrics?.load?.sessions ?? []) {
           if (s.task_id || s.chat_id) syre += s.rss_mb ?? 0;
-          else if (s.external_id) observedSessions++;
         }
         const reserved = w.headroom ? w.headroom.survival_reserve_mb + (w.headroom.policy_reserve_mb ?? 0) : 0;
         const headroom = w.headroom ? w.headroom.ram_mb : Math.max(0, total - used);
@@ -275,30 +269,22 @@ export class FleetStore {
           cpuFreeCores += free;
           if (cores > 0) cpuUsedCores += Math.max(0, cores - free);
         }
-
-        const ceilingRoom = Math.max(0, effMax - active);
-        const diskOK = w.headroom?.disk_headroom_gb == null || w.headroom.disk_headroom_gb >= 0;
-        const ramRoom = w.headroom
-          ? (w.headroom.ram_mb <= 0 || !diskOK ? 0 : Math.min(ceilingRoom, Math.floor(w.headroom.ram_mb / standardTaskMB)))
-          : ceilingRoom;
-        if (st === 'accepting') {
-          admittableNow += ramRoom;
-          admittableAfterPacing += ramRoom;
-        } else if (st === 'pacing') {
-          admittableAfterPacing += ramRoom;
-        }
       }
+
+      const accepting = (states['accepting'] ?? 0) > 0;
+      // The hub's fleet load, recomputed as live worker updates arrive (fleet-load.ts).
+      const fleetLoad = fleetLoadOf(workers, states, onlineCount);
 
       let bottleneck = srv?.bottleneck ?? 'none';
       let bottleneckSummary = srv?.bottleneck_summary ?? '';
       if (onlineCount === 0) {
         bottleneck = 'offline';
         bottleneckSummary = 'no machines online';
-      } else if (admittableNow > 0 && bottleneck !== 'provider_quota') {
+      } else if (accepting && bottleneck !== 'provider_quota') {
         bottleneck = 'none';
         bottleneckSummary = '';
-      } else if (admittableNow === 0) {
-        if (admittableAfterPacing > 0) {
+      } else if (!accepting) {
+        if ((states['pacing'] ?? 0) > 0) {
           bottleneck = 'pacing';
           bottleneckSummary = 'pacing recent launches for warmup';
         } else if ((states['cooling_down'] ?? 0) > 0) {
@@ -306,22 +292,20 @@ export class FleetStore {
           bottleneckSummary = 'cooling down after memory-pressure shed';
         } else if ((states['holding'] ?? 0) > 0) {
           bottleneck = 'ram';
-          bottleneckSummary = 'RAM headroom tight across online machines';
+          bottleneckSummary = 'load or RAM headroom tight across online machines';
         } else if ((states['paused'] ?? 0) === onlineCount) {
           bottleneck = 'paused';
           bottleneckSummary = 'all online machines paused or drained';
         } else if ((states['full'] ?? 0) > 0) {
           bottleneck = 'concurrency_cap';
-          bottleneckSummary = `at dynamic concurrency ceiling (${activeSessions}/${effectiveCeiling})`;
+          bottleneckSummary = 'at configured throttle limit';
         }
       }
 
       return {
         active_sessions: activeSessions,
-        observed_sessions: observedSessions,
-        admittable_now: admittableNow,
-        admittable_after_pacing: admittableAfterPacing,
-        effective_ceiling: effectiveCeiling,
+        load: fleetLoad,
+        accepting,
         ram_total_mb: ramTotalMB,
         ram_used_mb: ramUsedMB,
         ram_syre_mb: ramSyreMB,

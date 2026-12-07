@@ -1,9 +1,10 @@
 import { createMemo, type Accessor } from 'solid-js';
-import type {
-  ProjectGroup as ActivityProjectGroup,
-  SessionActivity,
-  SessionStall,
-  WorkItem as ActivityWorkItem,
+import {
+  type ProjectGroup as ActivityProjectGroup,
+  type SessionActivity,
+  type SessionStall,
+  type WorkItem as ActivityWorkItem,
+  activeAgentNodes,
 } from '../models/activity.models';
 import type { Review, ReviewDecision, ReviewResult } from '../models/review.models';
 import type { ApiClientService } from '../services/api-client.service';
@@ -163,6 +164,10 @@ export class WorkStore {
         reviewed: this.reviewed(),
         chatStatus: (id) => summaries[id]?.status,
         chatNow: (id) => summaries[id]?.subtitle ?? '',
+        hasActiveAgents: (key) => {
+          const a = narrated[key]?.activity ?? this.activity.byKey()[key];
+          return activeAgentNodes(a).length > 0;
+        },
       });
       // Queue says what it is doing now: the orchestrator's narration or the live activity;
       // a quiet, waiting, interrupted or stalled session says that instead (stall handling).

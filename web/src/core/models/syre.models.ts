@@ -303,7 +303,13 @@ export interface WorkerAdmission {
   reason?: string;
   next_admit_at?: string;
   cooldown_until?: string;
-  effective_max?: number;
+}
+
+/** The fleet's load on the machines' spectrum (FleetCapacity.load; Go FleetLoad). */
+export interface FleetLoad {
+  score: number;
+  level: WorkerLoad['level'];
+  cause?: WorkerLoad['cause'];
 }
 
 export interface ShareResolution {
@@ -331,10 +337,7 @@ export interface NodeCapacitySummary {
   worker_name: string;
   status: string;
   active: number;
-  observed?: number;
-  admittable_now: number;
-  admittable_after_pacing: number;
-  effective_max: number;
+  load?: WorkerLoad;
   admission_state: AdmissionState | string;
   admission_reason?: string;
   ram_total_mb: number;
@@ -349,10 +352,8 @@ export interface NodeCapacitySummary {
 
 export interface FleetCapacity {
   active_sessions: number;
-  observed_sessions?: number;
-  admittable_now: number;
-  admittable_after_pacing: number;
-  effective_ceiling: number;
+  load?: FleetLoad;
+  accepting: boolean;
   ram_total_mb: number;
   ram_used_mb: number;
   ram_syre_mb: number;

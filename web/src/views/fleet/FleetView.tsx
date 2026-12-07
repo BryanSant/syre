@@ -124,20 +124,15 @@ function admissionLabel(w: Worker): string {
   return admissionWord(w) || 'accepting';
 }
 
-function machineCapacityChip(w: Worker, observed = 0): string {
-  const active = w.active_tasks ?? 0;
-  const eff = w.admission?.effective_max ?? 2;
+function machineCapacityChip(w: Worker, activeCount: number): string {
+  const active = Math.max(activeCount, w.active_tasks ?? 0);
   const ramFree = w.headroom ? formatGB(Math.max(0, w.headroom.ram_mb)) : null;
-  const ceilingRoom = Math.max(0, eff - active);
-  const est = w.headroom
-    ? Math.min(ceilingRoom, Math.max(0, Math.floor(w.headroom.ram_mb / 3072)))
-    : ceilingRoom;
   const st = w.drained ? 'drained' : (w.admission?.state ?? 'accepting');
-  const obsPart = observed > 0 ? ` · ${observed} observed` : '';
+  const activePart = `${active} active`;
   if (st === 'accepting') {
-    return `~${est} more · ${active}/${eff}${obsPart}${ramFree ? ` · ${ramFree} free` : ''}`;
+    return `${activePart}${ramFree ? ` · ${ramFree} free` : ''}`;
   }
-  return `${admissionLabel(w)} · ${active}/${eff}${obsPart}${ramFree ? ` · ${ramFree} free` : ''}`;
+  return `${admissionLabel(w)} · ${activePart}${ramFree ? ` · ${ramFree} free` : ''}`;
 }
 
 /**
@@ -487,6 +482,9 @@ export function FleetView() {
               data-testid="fleet-capacity-bar"
             >
               <div class="flex items-center gap-2.5 min-w-[240px] flex-1 max-w-[440px]">
+                <span aria-hidden="true" class="inline-flex shrink-0">
+                  <LoadAvatar machine={spinnerMachine('Fleet', cap().load)} size={22} />
+                </span>
                 <span class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)] shrink-0">
                   Fleet pool
                 </span>
@@ -508,15 +506,16 @@ export function FleetView() {
               </div>
               <span class="font-mono-ide text-[var(--sy-text)]" data-testid="fleet-capacity-summary">
                 {cap().active_sessions} active
-                {cap().observed_sessions ? ` · ${cap().observed_sessions} observed` : ''} · ~
-                {cap().admittable_now} admittable
-                <Show when={cap().admittable_after_pacing > cap().admittable_now}>
-                  {' '}
-                  <span class="text-[var(--sy-text-muted)]">
-                    (+{cap().admittable_after_pacing - cap().admittable_now} pacing)
-                  </span>
-                </Show>{' '}
-                · ceiling {cap().effective_ceiling}
+                <Show when={cap().load}>
+                  {(fl) => (
+                    <>
+                      {' · '}
+                      <span style={{ color: loadTextColor(fl().score) }}>
+                        {fl().level} {Math.round(fl().score * 100)}%
+                      </span>
+                    </>
+                  )}
+                </Show>
               </span>
               <Show when={cap().ram_total_mb > 0}>
                 <span class="text-[var(--sy-text-secondary)] font-mono-ide fs-11.5">
@@ -1116,8 +1115,8 @@ export function FleetView() {
 
                       <Show when={r.w.status === 'online'}>
                         <li class="sy-extra sy-extra-free" data-testid="machine-capacity-chip">
-                          <Tooltip text={r.w.admission?.reason || 'Dynamic headroom estimate'}>
-                            <span>{machineCapacityChip(r.w, r.observed)}</span>
+                          <Tooltip text={r.w.admission?.reason || 'Live headroom and load'}>
+                            <span>{machineCapacityChip(r.w, r.running)}</span>
                           </Tooltip>
                         </li>
                       </Show>
@@ -1149,7 +1148,7 @@ export function FleetView() {
                           <Show
                             when={r.w.status !== 'online'}
                             fallback={
-                              <Show when={!r.sessions.length && !r.free && !r.usage}>
+                              <Show when={!r.sessions.length && !r.usage}>
                                 <li class="sy-extra">nothing running</li>
                               </Show>
                             }

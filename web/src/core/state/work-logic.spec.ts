@@ -215,49 +215,29 @@ describe('work items (work-logic)', () => {
     }
   });
 
-  it('labels machine load for the fleet strip and ignores observed sessions for slots', () => {
+  it('labels machine load for the fleet strip and counts observed sessions while they work', () => {
     expect(machineLoadLabel(worker(), 0)).toEqual({ text: 'desk', note: '', tone: 'muted' });
     expect(machineLoadLabel(worker(), 1)).toEqual({ text: 'desk · 1 active', note: '1 active', tone: 'muted' });
     // No fixed slots: the static max_concurrent (2 here) never makes a machine look full.
     expect(machineLoadLabel(worker(), 2)).toEqual({ text: 'desk · 2 active', note: '2 active', tone: 'muted' });
-    expect(machineLoadLabel(worker({ admission: { state: 'accepting', effective_max: 4 } }), 3).text).toBe('desk · 3 active');
+    expect(machineLoadLabel(worker({ admission: { state: 'accepting' } }), 3).text).toBe('desk · 3 active');
     // A machine that isn't admitting says why, from its admission state.
-    expect(machineLoadLabel(worker({ admission: { state: 'full', reason: 'at concurrency ceiling (4/4)', effective_max: 4 } }), 4)).toEqual({
-      text: 'desk · 4 active, at ceiling',
-      note: '4 active, at ceiling',
+    expect(machineLoadLabel(worker({ admission: { state: 'full', reason: 'at configured throttle limit' } }), 4)).toEqual({
+      text: 'desk · 4 active, throttled',
+      note: '4 active, throttled',
       tone: 'warn',
-      reason: 'at concurrency ceiling (4/4)',
+      reason: 'at configured throttle limit',
     });
     expect(machineLoadLabel(worker({ admission: { state: 'pacing', reason: 'pacing launches for warmup (40s left)' } }), 1)).toMatchObject({ text: 'desk · 1 active, pacing', tone: 'warn' });
     expect(machineLoadLabel(worker({ admission: { state: 'paused', reason: 'Syre Share is set to 0% (paused)' } }), 0)).toMatchObject({ text: 'desk · paused', tone: 'muted' });
     expect(machineLoadLabel(worker({ drained: true, admission: { state: 'full' } }), 2)).toEqual({ text: 'desk · 2 active, draining', note: '2 active, draining', tone: 'muted' });
-    expect(
-      machineLoadLabel(
-        worker({
-          metrics: {
-            cpu_percent: 25,
-            mem_used_mb: 8000,
-            mem_total_mb: 16000,
-            loadavg: 0,
-            load: {
-              at: '2026-12-06T23:40:00Z',
-              agent_cpu_percent: 100,
-              other_cpu_percent: 50,
-              agent_rss_mb: 1024,
-              other_rss_mb: 4096,
-              sessions: [
-                { external_id: 'ext-1', cpu_percent: 80, rss_mb: 600, peak_rss_mb: 600, procs: 2 },
-                { external_id: 'ext-2', cpu_percent: 20, rss_mb: 400, peak_rss_mb: 400, procs: 1 },
-              ],
-            },
-          },
-        }),
-        0,
-      ),
-    ).toEqual({ text: 'desk · 2 observed', note: '2 observed', tone: 'muted' });
+    // Agents started outside Syre are counted in the running number (an external task while
+    // it works), never as a separate observed count off the heartbeat.
+    expect(machineLoadLabel(worker(), 1).text).toBe('desk · 1 active');
     expect(machineLoadLabel(worker({ status: 'offline', last_seen_at: new Date(Date.now() - 240_000).toISOString() }), 0)).toMatchObject({ text: 'desk offline 4m', note: 'offline 4m', tone: 'stale' });
     expect(occupiesSlot({ status: 'running', origin: 'orchestrator' })).toBe(true);
     expect(occupiesSlot({ status: 'idle', origin: 'external' })).toBe(false);
+    expect(occupiesSlot({ status: 'running', origin: 'external' })).toBe(true);
     // The session behind a chat the user started on an issue holds no slot, between turns
     // or during one: its turns count through the chat.
     expect(occupiesSlot({ status: 'idle', origin: 'direct', mode: 'chat' })).toBe(false);

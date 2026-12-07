@@ -80,6 +80,8 @@ export interface WorkInputs {
   chatStatus?: (chatId: string) => string | undefined;
   /** What a chat is doing right now (the running tool), if known. */
   chatNow?: (chatId: string) => string;
+  /** Whether a session ("task:<id>" or "chat:<id>") has running background sub-agents. */
+  hasActiveAgents?: (key: string) => boolean;
   now?: number;
 }
 
@@ -113,9 +115,10 @@ export function isDirectChatSession(t: Partial<Pick<Task, 'mode' | 'origin'>>): 
   return t.mode === 'chat' && t.origin === 'direct';
 }
 
-/** Whether a task takes one of its machine's slots (observed sessions and chats' sessions never do). */
+/** Whether a task is working on its machine (Syre's or an observed one; an idle observed session, a scratch task or a chat's own session is not). */
 export function occupiesSlot(t: Pick<Task, 'status' | 'origin'> & Partial<Pick<Task, 'mode'>>): boolean {
-  if (t.origin === 'external' || t.origin === 'scratch' || isDirectChatSession(t)) return false;
+  if (t.origin === 'scratch' || isDirectChatSession(t)) return false;
+  if (t.origin === 'external') return t.status === 'running' || t.status === 'waiting_input';
   return t.status === 'assigned' || t.status === 'running' || t.status === 'waiting_input' || t.status === 'idle';
 }
 
@@ -220,22 +223,25 @@ export function isManagedChatItem(it: Pick<WorkItem, 'kind' | 'origin' | 'chat'>
   return it.kind === 'chat' && !it.chat?.fleet_tools && isManagedChatOrigin(it.origin);
 }
 
-/** Active concurrency slot count per worker id across tasks and agent chats. */
+/** Working sessions per worker id: tasks (Syre's and observed ones) and chats, never an Orchestrator chat. */
 export function countWorkerSlots(
   tasks: readonly (Pick<Task, 'id' | 'worker_id' | 'status' | 'origin'> & Partial<Pick<Task, 'mode'>>)[],
-  items: readonly Pick<WorkItem, 'kind' | 'occupiesSlot' | 'workerId' | 'chat'>[],
+  items: readonly (Pick<WorkItem, 'kind' | 'occupiesSlot' | 'workerId' | 'chat'> & Partial<Pick<WorkItem, 'id'>>)[],
 ): Map<string, number> {
   const chatTaskIds = new Set<string>();
+  const taskItemActive = new Map<string, boolean>();
   for (const it of items) {
     if (it.kind === 'chat' && it.chat?.task_id) chatTaskIds.add(it.chat.task_id);
+    if (it.kind === 'task' && it.id) taskItemActive.set(it.id, it.occupiesSlot);
   }
   const running = new Map<string, number>();
   for (const t of tasks) {
     if (t.id && chatTaskIds.has(t.id)) continue;
-    if (occupiesSlot(t)) running.set(t.worker_id, (running.get(t.worker_id) ?? 0) + 1);
+    const active = (t.id ? taskItemActive.get(t.id) : undefined) ?? occupiesSlot(t);
+    if (active && t.worker_id) running.set(t.worker_id, (running.get(t.worker_id) ?? 0) + 1);
   }
   for (const it of items) {
-    if (it.kind === 'chat' && it.occupiesSlot && it.workerId) {
+    if (it.kind === 'chat' && it.occupiesSlot && !it.chat?.fleet_tools && it.workerId) {
       running.set(it.workerId, (running.get(it.workerId) ?? 0) + 1);
     }
   }
@@ -417,8 +423,9 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     const hold = holdFor(t.id, '');
     const finished = TASK_TERMINAL.has(t.status);
     const observed = t.origin === 'external';
-    // An observed session sitting at its prompt is the user's own, not work in flight.
-    const live = observed ? OBSERVED_LIVE.has(t.status) : TASK_LIVE.has(t.status);
+    const hasSubagents = !finished && !!inp.hasActiveAgents?.(`task:${t.id}`);
+    // An observed session idle at its prompt, with no sub-agents running, is not work in flight.
+    const live = observed ? OBSERVED_LIVE.has(t.status) || hasSubagents : TASK_LIVE.has(t.status) || hasSubagents;
     const stale = live && t.status !== 'queued' && !!w && w.status !== 'online';
     const git = parseGitSummary(t.git_summary_json);
     const hasChanges = t.status === 'completed' && hasGitChanges(git);
@@ -469,7 +476,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
       column,
       control,
       live,
-      occupiesSlot: occupiesSlot(t),
+      occupiesSlot: occupiesSlot(t) || hasSubagents,
       stale,
       observed,
       observedClient: observed ? observedClientLabel(t.client) : undefined,
@@ -494,7 +501,8 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     const w = c.worker_id ? inp.workers[c.worker_id] : undefined;
     const questions = (qByChat.get(c.id) ?? 0) + (linkedTask ? (qByTask.get(linkedTask.id) ?? 0) : 0);
     const hold = holdFor(linkedTask?.id ?? '', c.id);
-    const live = CHAT_LIVE.has(status) || questions > 0;
+    const hasSubagents = status !== 'dormant' && status !== 'released' && !!inp.hasActiveAgents?.(`chat:${c.id}`);
+    const live = CHAT_LIVE.has(status) || questions > 0 || hasSubagents;
     const stale = live && !!w && w.status !== 'online';
     const updated = c.updated_at || c.created_at;
     const origin = c.origin || (c.fleet_tools ? 'orchestrator' : 'direct');
@@ -538,7 +546,7 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
       column,
       control,
       live,
-      occupiesSlot: chatOccupiesSlot(status),
+      occupiesSlot: !c.fleet_tools && (chatOccupiesSlot(status) || hasSubagents),
       stale,
       observed: false,
       origin,
@@ -601,7 +609,7 @@ export function groupByProject(items: readonly WorkItem[]): ProjectGroup[] {
   return [...map.values()].sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
 }
 
-/** A machine's admission state in words ("pacing", "at ceiling"); "" while it accepts work. */
+/** A machine's admission state in words ("pacing", "holding", "throttled"); "" while it accepts work. */
 export function admissionWord(w: Pick<Worker, 'admission'>): string {
   switch (w.admission?.state) {
     case 'pacing':
@@ -611,7 +619,7 @@ export function admissionWord(w: Pick<Worker, 'admission'>): string {
     case 'cooling_down':
       return 'cooling down';
     case 'full':
-      return 'at ceiling';
+      return 'throttled';
     case 'paused':
       return 'paused';
     default:
@@ -630,23 +638,8 @@ export interface MachineLoadLabel {
 }
 
 /**
- * Live agent sessions started outside Syre on an online machine's latest heartbeat: those
- * with an external id and no task or chat of Syre's (the hub's FleetCapacity counts the same).
- */
-export function observedSessionCount(w: Pick<Worker, 'status' | 'metrics'>): number {
-  if (w.status !== 'online') return 0;
-  let count = 0;
-  for (const s of w.metrics?.load?.sessions ?? []) {
-    if (s.external_id && !s.task_id && !s.chat_id) count++;
-  }
-  return count;
-}
-
-/**
- * "desk", "desk · 3 active", "desk · 2 observed", "mac · 4 active, at ceiling", "wsl · draining", "gpu-box offline 4m"
- * for the fleet strip. A machine has no fixed slot count: what it admits follows its load
- * (Worker.admission), so the label is a session count plus the admission state when the
- * machine isn't accepting, never a fraction.
+ * "desk", "desk · 3 active", "mac · 4 active, holding", "wsl · draining", "gpu-box offline 4m"
+ * for the fleet strip. Never shows slot fractions.
  */
 export function machineLoadLabel(w: Worker, running: number, now = Date.now()): MachineLoadLabel {
   if (w.status !== 'online') {
@@ -656,8 +649,7 @@ export function machineLoadLabel(w: Worker, running: number, now = Date.now()): 
     return { text: `${w.name} ${note}`, note, tone: 'stale' };
   }
   const state = w.drained ? 'draining' : admissionWord(w);
-  const observed = observedSessionCount(w);
-  const note = [running ? `${running} active` : '', observed ? `${observed} observed` : '', state].filter(Boolean).join(', ');
+  const note = [running ? `${running} active` : '', state].filter(Boolean).join(', ');
   const tone = state && state !== 'draining' && state !== 'paused' ? 'warn' : 'muted';
   const reason = !w.drained && state ? w.admission?.reason : undefined;
   return { text: note ? `${w.name} · ${note}` : w.name, note, tone, ...(reason ? { reason } : {}) };

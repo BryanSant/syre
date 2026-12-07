@@ -562,46 +562,29 @@ describe('queue machine view (SYR-HQ2YG)', () => {
 describe('fleet machine rows', () => {
   it('lists each machine with its sessions, active count, next queued and badge', () => {
     const workers = [
-      worker('w1', 'desk', { admission: { state: 'accepting', effective_max: 3 }, metrics: { cpu_percent: 45.2, mem_used_mb: 7000, mem_total_mb: 10000, loadavg: 3.24 } }),
+      worker('w1', 'desk', { admission: { state: 'accepting' }, metrics: { cpu_percent: 45.2, mem_used_mb: 7000, mem_total_mb: 10000, loadavg: 3.24 } }),
       worker('w2', 'mac', { status: 'offline' }),
     ];
     const tasks = [task('a', 'running'), task('q', 'queued')];
     const groups = groupWork({ projects: [project], repos: [], tasks, chats: [], activityOf: () => undefined });
     const items = buildWorkItems({ tasks, chats: [], workers: { w1: workers[0], w2: workers[1] }, projects: [project], repos: [], questions: [], holds: [], interactive: () => false, reviewed: {}, now: NOW });
     const rows = machineRows({ workers, tasks, groups, items: Object.fromEntries(items.map((i) => [i.id, i])), allItems: items, load: {}, now: NOW, directives: [] });
-    expect(rows[0]).toMatchObject({ badge: 'OK', running: 1, free: 2, next: 'Task q', usage: 'cpu 45% · mem 70% · load avg 3.2' });
+    expect(rows[0]).toMatchObject({ badge: 'OK', running: 1, next: 'Task q', usage: 'cpu 45% · mem 70% · load avg 3.2' });
     expect(rows[0].sessions.map((s) => [s.title, s.project, s.state])).toEqual([['Task a', 'JumpKick', 'thinking']]);
-    expect(rows[1]).toMatchObject({ badge: 'OFFLINE', free: 0, usage: '', loadText: 'no load data while offline' });
+    expect(rows[1]).toMatchObject({ badge: 'OFFLINE', usage: '', loadText: 'no load data while offline' });
     // FULL comes from the hub's admission state.
     expect(machineBadge(worker('x', 'x'), 1)).toBe('OK');
     expect(machineBadge(worker('x', 'x'), 0)).toBe('IDLE');
-    expect(machineBadge(worker('x', 'x'), 0, 2)).toBe('OBSERVED');
-    expect(machineBadge(worker('x', 'x', { admission: { state: 'full', effective_max: 4 } }), 4)).toBe('FULL');
+    expect(machineBadge(worker('x', 'x', { admission: { state: 'full' } }), 4)).toBe('FULL');
+    expect(machineBadge(worker('x', 'x', { admission: { state: 'holding' } }), 1)).toBe('FULL');
     expect(machineBadge(worker('x', 'x', { drained: true }), 0)).toBe('DRAINING');
     expect(machineBadge(worker('x', 'x', { status: 'offline', reconnecting_after_sleep: true }), 0)).toBe('RECONNECTING');
 
-    // A machine with only external observed agents shows OBSERVED rather than IDLE.
-    const extWorker = worker('w-ext', 'daybreak', {
-      metrics: {
-        cpu_percent: 38,
-        mem_used_mb: 19000,
-        mem_total_mb: 32000,
-        loadavg: 0,
-        load: {
-          at: iso(NOW),
-          agent_cpu_percent: 120,
-          other_cpu_percent: 140,
-          agent_rss_mb: 1600,
-          other_rss_mb: 16000,
-          sessions: [
-            { external_id: 'ext-1', cpu_percent: 110, rss_mb: 800, peak_rss_mb: 1000, procs: 12 },
-            { external_id: 'ext-2', cpu_percent: 10, rss_mb: 300, peak_rss_mb: 300, procs: 1 },
-          ],
-        },
-      },
-    });
-    const extRows = machineRows({ workers: [extWorker], tasks: [], groups: [], items: {}, allItems: [], load: {}, now: NOW, directives: [] });
-    expect(extRows[0]).toMatchObject({ badge: 'OBSERVED', running: 0, observed: 2 });
+    // An agent started outside Syre counts while it works, like Syre's own; idle, it doesn't.
+    const extWorker = worker('w-ext', 'daybreak');
+    const extTasks = [task('ext-run', 'running', { origin: 'external', worker_id: 'w-ext' }), task('ext-idle', 'idle', { origin: 'external', worker_id: 'w-ext' })];
+    const extRows = machineRows({ workers: [extWorker], tasks: extTasks, groups: [], items: {}, allItems: [], load: {}, now: NOW, directives: [] });
+    expect(extRows[0]).toMatchObject({ badge: 'OK', running: 1 });
   });
 
   it('says how far a machine clock is off the hub, and warns only past the threshold', () => {
@@ -752,12 +735,12 @@ describe('fleet machine rows', () => {
   });
 
   it('explains why queued work waits', () => {
-    const workers = [worker('w1', 'mac', { admission: { state: 'accepting', effective_max: 1 } }), worker('w2', 'desk', { drained: true }), worker('w3', 'wsl', { agents: ['codex'] })];
+    const workers = [worker('w1', 'mac', { admission: { state: 'full', reason: 'at configured throttle limit' } }), worker('w2', 'desk', { drained: true }), worker('w3', 'wsl', { agents: ['codex'] })];
     const tasks = [task('r', 'running'), task('q', 'queued', { worker_id: '' }), task('p', 'queued', { worker_id: 'w1' })];
     const q = queueReasons(tasks, workers, (t) => t.title ?? '');
     expect(q.map((e) => e.sid)).toEqual(['tq', 'tp']);
-    expect(q[0].reasons.map((r) => r.text)).toEqual(['mac FULL (1/1)', 'desk draining', 'wsl ✗ no claude']);
-    expect(q[1].reasons.map((r) => r.text)).toEqual(['mac FULL (1/1)']);
+    expect(q[0].reasons.map((r) => r.text)).toEqual(['mac: at configured throttle limit', 'desk draining', 'wsl ✗ no claude']);
+    expect(q[1].reasons.map((r) => r.text)).toEqual(['mac: at configured throttle limit']);
   });
 });
 

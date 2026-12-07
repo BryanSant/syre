@@ -2,7 +2,7 @@ import { ActivityNode, LoadHistory, LoadSample, ProjectGroup, WorkerLoad, active
 import { MachineRole, PolicyDirective, Task, Worker } from '../../core/models/syre.models';
 import { formatResetTime } from '../../core/models/agent-usage';
 import { loadLevelOf } from '../../core/state/activity-logic';
-import { WorkItem, countWorkerSlots, observedSessionCount, occupiesSlot } from '../../core/state/work-logic';
+import { WorkItem, countWorkerSlots } from '../../core/state/work-logic';
 import { SessionActivity } from '../../core/models/activity.models';
 import { SpinnerDetail, SpinnerState, activityPhrase, epochMs, loadSolid, spinnerDetailOf, spinnerStateOf } from '../../shared/spinner-logic';
 import { usageText, machineSpec } from '../../shared/machines/machine-specs';
@@ -24,7 +24,7 @@ export const LOAD_STRIP_POINTS = 48;
 /** A finished session stays on its machine's row this long. */
 export const FLEET_DONE_MS = 5 * 60_000;
 
-export type MachineBadge = 'RECONNECTING' | 'OFFLINE' | 'STARTING' | 'DRAINING' | 'FULL' | 'OBSERVED' | 'IDLE' | 'OK';
+export type MachineBadge = 'RECONNECTING' | 'OFFLINE' | 'STARTING' | 'DRAINING' | 'FULL' | 'IDLE' | 'OK';
 
 /** One policy badge on a machine row ("paused until 18:00"). */
 export interface DirectiveBadge {
@@ -179,15 +179,15 @@ export function agentProviderDirective(agent: string, directives: readonly Polic
 }
 
 /**
- * A machine's state badge (grey baseline; amber only for FULL). FULL is the hub's
- * admission verdict (at its dynamic concurrency ceiling), not a fixed slot count.
+ * A machine's state badge (grey baseline; amber FULL when the hub's admission takes no new work:
+ * throttled, holding for load or RAM, or cooling down after a shed).
  */
-export function machineBadge(w: Worker, running: number, observed = 0): MachineBadge {
+export function machineBadge(w: Worker, running: number): MachineBadge {
   if (w.reconnecting_after_sleep) return 'RECONNECTING';
   if (w.status !== 'online') return w.launch_state === 'starting' ? 'STARTING' : 'OFFLINE';
   if (w.drained) return 'DRAINING';
-  if (w.admission?.state === 'full') return 'FULL';
-  if (running === 0) return observed > 0 ? 'OBSERVED' : 'IDLE';
+  if (w.admission?.state === 'full' || w.admission?.state === 'holding' || w.admission?.state === 'cooling_down') return 'FULL';
+  if (running === 0) return 'IDLE';
   return 'OK';
 }
 
@@ -448,15 +448,11 @@ export function askAvailability(s: Pick<MachineSession, 'kind' | 'done' | 'state
 export interface MachineRow {
   w: Worker;
   running: number;
-  /** Externally launched (non-Syre) agent sessions currently observed on this machine. */
-  observed: number;
   badge: MachineBadge;
   load: WorkerLoad | undefined;
   loadText: string;
   spec: string;
   sessions: MachineSession[];
-  /** Room under the machine's dynamic admission ceiling, for an online machine that accepts work. */
-  free: number;
   /** "cpu 45% · mem 71% · load avg 3.2": the whole machine, agents and everything else. */
   usage: string;
   /** The next queued task placed on this machine, if any. */
@@ -542,21 +538,16 @@ export function machineRows(inp: RowInputs): MachineRow[] {
   return inp.workers.map((w) => {
     const n = running.get(w.id) ?? 0;
     const sessions = (byWorker.get(w.id) ?? []).sort((a, b) => Number(a.done) - Number(b.done));
-    const observedCards = sessions.filter((s) => !s.done && s.item?.observed).length;
-    const observed = w.status === 'online' ? Math.max(observedSessionCount(w), observedCards) : 0;
     const load = w.status === 'online' ? inp.load[w.id] : undefined;
     const usage = usageText(w);
-    const takesWork = w.status === 'online' && !w.drained && w.admission?.state === 'accepting';
     return {
       w,
       running: n,
-      observed,
-      badge: machineBadge(w, n, observed),
+      badge: machineBadge(w, n),
       load,
       loadText: loadText(w, load),
       spec: machineSpec(w),
       sessions,
-      free: takesWork ? Math.max(0, (w.admission?.effective_max ?? 0) - n) : 0,
       usage,
       next: next.get(w.id) ?? '',
       suspended: suspended.get(w.id) ?? 0,
@@ -635,8 +626,6 @@ export interface QueueEntry {
  * exposed, so those constraints show as "no free machine with <agent>".
  */
 export function queueReasons(tasks: readonly Task[], workers: readonly Worker[], titleOf: (t: Task) => string): QueueEntry[] {
-  const running = new Map<string, number>();
-  for (const t of tasks) if (occupiesSlot(t)) running.set(t.worker_id, (running.get(t.worker_id) ?? 0) + 1);
   const byId = new Map(workers.map((w) => [w.id, w]));
   const why = (w: Worker): { text: string; tone: 'warn' | 'muted' } | null => {
     if (w.status !== 'online') return { text: `${w.name} offline`, tone: 'muted' };
@@ -644,13 +633,6 @@ export function queueReasons(tasks: readonly Task[], workers: readonly Worker[],
     if (w.admission && w.admission.state !== 'accepting') {
       const tone = w.admission.state === 'paused' ? 'muted' : 'warn';
       return { text: `${w.name}: ${w.admission.reason || w.admission.state}`, tone };
-    }
-    const n = running.get(w.id) ?? 0;
-    // The browser's count can run ahead of the hub's admission verdict.
-    const cap = w.admission?.effective_max ?? 0;
-    if (cap > 0 && n >= cap) {
-      const heavy = w.load && loadLevelOf(w.load.score) === 'heavy' ? ' and heavy' : '';
-      return { text: `${w.name} FULL (${n}/${cap})${heavy}`, tone: 'warn' };
     }
     return null;
   };

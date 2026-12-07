@@ -292,11 +292,6 @@
   box-shadow: inset 0 0 0 1px var(--sy-amber);
 }
 
-.sy-badge[data-badge='OBSERVED'] {
-  color: var(--sy-blue);
-  background: var(--sy-blue-soft);
-}
-
 .sy-badge[data-badge='IDLE'] {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--sy-border);
