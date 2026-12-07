@@ -236,7 +236,7 @@ func newWorld(t *testing.T, cfg maintenance.Config) *world {
 func (w *world) service() *maintenance.Service {
 	return maintenance.New(maintenance.Deps{Store: maintenancesql.New(w.db.DB(), w.ob), Projects: fakeProjects{}, Machines: fakeMachines{},
 		Issues: w.issues, Runbooks: fakeRunbooks{"production/infra": {Repo: "infra", SHA: "abc123", Digest: "sha256:d", Environment: "production",
-			Steps: []protocol.RunbookStep{{Name: "caddy", Check: "true"}, {Name: "ufw", Check: "ufw status", Privileged: true}}}},
+			Steps: []protocol.RunbookStep{{Kind: protocol.RunbookStepScript, Name: "caddy", Check: "true"}, {Kind: protocol.RunbookStepScript, Name: "ufw", Check: "ufw status", Privileged: true}}}},
 		Fleet: w.fleet, Events: w.bus, Config: w.cfg, Now: w.clock.now})
 }
 

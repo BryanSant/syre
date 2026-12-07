@@ -64,6 +64,14 @@ func (e deployEnvironments) Environment(ctx context.Context, projectID, ref stri
 		RequiresApproval: env.RequiresApproval, Targets: slices.Clone(env.Targets)}, nil
 }
 
+func (e deployEnvironments) SecretValues(ctx context.Context, envID, name string) (map[string]string, error) {
+	v, err := e.d.SecretValues(ctx, envID, name)
+	if err != nil {
+		return nil, runbookErr(err, runbook.ErrNotFound)
+	}
+	return v, nil
+}
+
 // coreRunbookMachines is runbook.Machines over the fleet: each machine's OS from its
 // facts (os-release ID and VERSION_ID) and the backends it can prove runbooks with.
 type coreRunbookMachines struct{ h *Hub }
@@ -126,7 +134,7 @@ func runbookResult(v runbook.ApplicationView) map[string]any {
 	switch v.State {
 	case runbook.StateProving:
 		out["note"] = "proving on a disposable guest first; then it applies, or waits for a person's approval in Decisions"
-	case runbook.StateAwaitingApproval:
+	case runbook.StatePlanning, runbook.StateAwaitingApproval:
 		out["note"] = "waits for a person's approval in Decisions; you cannot approve it"
 	case runbook.StateQueued, runbook.StateApplying, runbook.StateSucceeded, runbook.StateFailed, runbook.StateCanceled:
 	}

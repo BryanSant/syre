@@ -80,8 +80,10 @@ CREATE UNIQUE INDEX idx_runbook_applications_key ON runbook_applications(key) WH
 CREATE INDEX idx_runbook_applications_env ON runbook_applications(environment_id, repo_id, created_at);
 CREATE INDEX idx_runbook_applications_project ON runbook_applications(project_id, created_at);
 
--- An application on one machine. state: waiting | queued | applying | succeeded | failed |
--- canceled. image/arch: the OS its proof is of. steps_json: protocol.RunbookStepReport.
+-- An application on one machine. state: waiting | queued | applying | planned | succeeded |
+-- failed | canceled. image/arch: the OS its proof is of. steps_json:
+-- protocol.RunbookStepReport. plan_json: the steps of its plan pass (a tofu step's plan in
+-- each), what a person approved.
 CREATE TABLE runbook_targets (
     application_id TEXT NOT NULL REFERENCES runbook_applications(id) ON DELETE CASCADE,
     machine_id     TEXT NOT NULL,
@@ -89,6 +91,7 @@ CREATE TABLE runbook_targets (
     arch           TEXT NOT NULL DEFAULT '',
     state          TEXT NOT NULL,
     steps_json     TEXT NOT NULL DEFAULT '[]',
+    plan_json      TEXT NOT NULL DEFAULT '[]',
     error          TEXT NOT NULL DEFAULT '',
     started_at     TEXT,
     finished_at    TEXT,

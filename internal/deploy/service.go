@@ -533,6 +533,17 @@ func (s *Service) SecretSets(ctx context.Context, envID string) ([]SecretSet, er
 	return sets, err
 }
 
+// SecretValues are the values of environment envID's secret set name, decrypted for one
+// use (a runbook's tofu step on the environment's machines). They never leave the hub
+// but in the message that uses them.
+func (s *Service) SecretValues(ctx context.Context, envID, name string) (map[string]string, error) {
+	set, err := s.store.GetSecretSet(ctx, envID, name)
+	if err != nil {
+		return nil, err
+	}
+	return s.openSet(set)
+}
+
 // DeleteSecretSet deletes an environment's secret set.
 func (s *Service) DeleteSecretSet(ctx context.Context, envRef, name string) error {
 	e, err := s.Environment(ctx, "", envRef)

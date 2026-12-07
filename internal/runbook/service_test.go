@@ -122,6 +122,14 @@ func (e fakeEnvs) Environment(_ context.Context, _, ref string) (runbook.Environ
 	return runbook.Environment{}, fmt.Errorf("%w: environment %s", runbook.ErrNotFound, ref)
 }
 
+// SecretValues: every environment has the secret set "infra" with a cloud token.
+func (e fakeEnvs) SecretValues(_ context.Context, envID, name string) (map[string]string, error) {
+	if name != "infra" {
+		return nil, fmt.Errorf("%w: secret set %s", runbook.ErrNotFound, name)
+	}
+	return map[string]string{"CLOUD_TOKEN": "tok-" + envID}, nil
+}
+
 // fakeMachines: m-stage and m-prod are Ubuntu 24.04 targets, m-deb Debian 12, m-dev a
 // prover (Podman) when provers is set.
 type fakeMachines struct{ provers bool }
@@ -599,5 +607,83 @@ func TestUnifiedDiff(t *testing.T) {
 	}
 	if runbook.UnifiedDiff("a", "x", "x") != "" {
 		t.Fatal("equal files have a diff")
+	}
+}
+
+const tofuHost = `
+[[step]]
+name = "dns"
+kind = "tofu"
+dir = "infra/dns"
+vars = { zone = "example.com" }
+backend = { bucket = "tfstate" }
+secrets = "infra"
+`
+
+// A runbook with a tofu step that needs a person first plans on its targets (the secret
+// set's values go to the target in that message only); the card shows each target's plan;
+// once approved, the apply runs. The revision pins the module's files.
+func TestTofuStepsArePlannedBeforeApproval(t *testing.T) {
+	w := newWorld(t, true)
+	ctx := context.Background()
+	files := map[string]string{"infra/dns/main.tf": "resource \"x\" \"y\" {}\n", "infra/dns/.terraform.lock.hcl": "# lock\n"}
+	w.land(t, "aaa", tofuHost, files)
+	list, err := w.svc.Runbooks(ctx, "Factory")
+	if err != nil || len(list) != 1 || list[0].Revision.Problem != "" || len(list[0].Revision.Scripts) != 2 || list[0].Revision.Privileged {
+		t.Fatalf("runbooks = %+v %v", list, err)
+	}
+	if st := list[0].Revision.Steps[0]; st.Kind != protocol.RunbookStepTofu || st.Tofu == nil || st.Tofu.Dir != "infra/dns" ||
+		st.Tofu.Vars["zone"] != "example.com" || st.Tofu.Secrets != nil {
+		t.Fatalf("tofu step %+v", st)
+	}
+	if rev := runbook.BuildRevision(tofuHost, map[string]string{"infra/dns/README.md": "x"}); !strings.Contains(rev.Problem, "no .tf file") {
+		t.Fatalf("a module without .tf: %q", rev.Problem)
+	}
+	app, err := w.svc.Apply(ctx, runbook.Request{Project: "Factory", Repo: "infra", Environment: "production", Requester: "ann"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr := w.prove(t, protocol.ProofPassed, "")
+	if pr.Steps[0].Tofu.Secrets != nil {
+		t.Fatal("a proof carried secret values")
+	}
+	if app, _ = w.svc.Application(ctx, app.ID); app.State != runbook.StatePlanning {
+		t.Fatalf("state %s, want planning", app.State)
+	}
+	// The plan pass: Plan set, the secret set's values in the message.
+	w.schedule(t)
+	sent := w.fleet.take(protocol.MsgRunbookApply)
+	if len(sent) != 1 || sent[0].machine != "m-prod" {
+		t.Fatalf("plan sent %+v", sent)
+	}
+	plan := sent[0].payload.(protocol.RunbookApply)
+	if !plan.Plan || plan.Steps[0].Tofu.Secrets["CLOUD_TOKEN"] != "tok-env-prod" || len(plan.Scripts) != 2 {
+		t.Fatalf("plan pass %+v", plan)
+	}
+	w.fleet.deliver(t, "m-prod", protocol.MsgRunbookResult, protocol.RunbookResult{ApplicationID: plan.ApplicationID, Outcome: protocol.RunbookSucceeded,
+		Steps: []protocol.RunbookStepReport{{Index: 0, Name: "dns", Outcome: protocol.RunbookStepPlanned, Exit: 2,
+			Plan: "Plan: 1 to add, 0 to change, 0 to destroy."}}})
+	w.flush(t)
+	app, _ = w.svc.Application(ctx, app.ID)
+	if app.State != runbook.StateAwaitingApproval || app.Targets[0].State != runbook.TargetWaiting || len(app.Targets[0].Plan) != 1 {
+		t.Fatalf("after the plan: %+v", app)
+	}
+	card, err := w.svc.Card(ctx, app.SID)
+	if err != nil || len(card.Plans) != 1 || !strings.Contains(card.Plans[0].Steps[0].Plan, "1 to add") || card.Plans[0].Machine == "" {
+		t.Fatalf("card plans %+v %v", card.Plans, err)
+	}
+	if len(w.asked) != 1 {
+		t.Fatalf("approval requested %d times", len(w.asked))
+	}
+	if _, err := w.svc.Approve(ctx, app.SID, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	ap := w.applyOn(t, "m-prod", protocol.RunbookSucceeded)
+	if ap.Plan || ap.Steps[0].Tofu.Secrets["CLOUD_TOKEN"] != "tok-env-prod" {
+		t.Fatalf("apply %+v", ap)
+	}
+	app, _ = w.svc.Application(ctx, app.ID)
+	if app.State != runbook.StateSucceeded || len(app.Targets[0].Plan) != 1 {
+		t.Fatalf("after the apply: %+v", app)
 	}
 }

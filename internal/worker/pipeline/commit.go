@@ -378,18 +378,40 @@ func commitRunbook(ctx context.Context, repoRoot, sha string) (string, map[strin
 		return string(data), nil
 	}
 	scripts := map[string]string{}
-	for _, p := range rb.Scripts() {
-		if len(scripts) >= protocol.HostScriptsMax {
-			break
+	total := 0
+	add := func(p string) bool {
+		// One past the bounds, so the hub says the runbook is too large.
+		if len(scripts) > protocol.HostScriptsMax || total > protocol.HostScriptsBytesMax {
+			return false
 		}
 		body, found, err := gitutil.ShowFile(ctx, repoRoot, sha, p)
 		if err != nil || !found {
-			continue
+			return true
 		}
 		if len(body) > protocol.HostFileMax+1 {
 			body = body[:protocol.HostFileMax+1]
 		}
 		scripts[p] = string(body)
+		total += len(body)
+		return true
+	}
+	for _, p := range rb.Scripts() {
+		if !add(p) {
+			break
+		}
+	}
+	// A tofu step's module: every file under its directory (the hub says which are too
+	// many or too large).
+	for _, dir := range rb.Dirs() {
+		files, err := gitutil.ListFiles(ctx, repoRoot, sha, dir)
+		if err != nil {
+			continue
+		}
+		for _, f := range files {
+			if !add(f) {
+				break
+			}
+		}
 	}
 	return string(data), scripts
 }

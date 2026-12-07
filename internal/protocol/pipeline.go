@@ -169,8 +169,9 @@ type PipelineResult struct {
 	// DeployFileMax bytes each). A file that is missing at the commit is not listed.
 	ComposeFiles map[string]string `json:"compose_files,omitempty"`
 	// HostFile is the repo's .syre/host.toml (its runbook) at the run's commit ("" when it
-	// has none), and HostScripts the scripts its steps name (repo path → text; at most
-	// HostScriptsMax of HostFileMax bytes each; a script missing at the commit is not
+	// has none), and HostScripts the scripts its steps name and the files under its tofu
+	// steps' directories (repo path → text; at most HostScriptsMax files of HostFileMax
+	// bytes each, HostScriptsBytesMax in all; a script missing at the commit is not
 	// listed), read from the commit like the deploy file: the runbook domain records a
 	// revision of the runbook from them (docs/design/runbooks.md).
 	HostFile    string            `json:"host_file,omitempty"`
@@ -185,11 +186,12 @@ const DeployFileMax = 64 << 10
 // ComposeFilesMax bounds how many compose files a pipeline.result carries.
 const ComposeFilesMax = 16
 
-// HostFileMax bounds the runbook a pipeline.result carries, and each of its scripts;
-// HostScriptsMax how many scripts.
+// HostFileMax bounds the runbook a pipeline.result carries, and each of its scripts and
+// tofu files; HostScriptsMax how many of them, HostScriptsBytesMax their bytes in all.
 const (
-	HostFileMax    = 64 << 10
-	HostScriptsMax = 32
+	HostFileMax         = 64 << 10
+	HostScriptsMax      = 128
+	HostScriptsBytesMax = 2 << 20
 )
 
 // PipelineImage is one container image a passed run built: its root manifest (an image

@@ -64,8 +64,12 @@ func (g Guest) Prepare(ctx context.Context, scripts []protocol.RunbookScript) er
 // Run runs c in the guest.
 func (g Guest) Run(ctx context.Context, c Cmd) Output {
 	argv := []string{"sh", "-c", c.Shell}
-	if c.Script != "" {
+	dir := GuestDir
+	switch {
+	case c.Script != "":
 		argv = []string{"sh", path.Join(GuestDir, c.Script)}
+	case len(c.Exec) > 0:
+		argv, dir = c.Exec, path.Join(GuestDir, c.Dir)
 	}
 	user := guest.DisposableUser
 	if c.Privileged {
@@ -73,7 +77,7 @@ func (g Guest) Run(ctx context.Context, c Cmd) Output {
 	}
 	rctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
-	r := g.G.Exec(rctx, guest.ExecRequest{Argv: argv, User: user, Dir: GuestDir, Env: append([]string{EnvDir + "=" + GuestDir, EnvUser + "=" + guest.DisposableUser}, c.Env...)})
+	r := g.G.Exec(rctx, guest.ExecRequest{Argv: argv, User: user, Dir: dir, Env: append([]string{EnvDir + "=" + GuestDir, EnvUser + "=" + guest.DisposableUser}, c.Env...)})
 	out := Output{Exit: r.Exit, Output: r.Output}
 	switch {
 	case rctx.Err() != nil && ctx.Err() == nil:
@@ -125,7 +129,7 @@ func Prove(ctx context.Context, guests Guests, p protocol.RunbookProve) (res pro
 		}
 	}()
 	run := Guest{G: g}
-	first := Apply(ctx, run, p.Steps, p.Scripts, nil)
+	first := ApplyWith(ctx, run, p.Steps, p.Scripts, Options{Guest: true}, nil)
 	res.First = first.Steps
 	if first.Outcome != protocol.RunbookSucceeded {
 		if ctx.Err() != nil {
@@ -133,7 +137,7 @@ func Prove(ctx context.Context, guests Guests, p protocol.RunbookProve) (res pro
 		}
 		return end(protocol.ProofFailed, "first pass: "+first.Error)
 	}
-	second := Apply(ctx, run, p.Steps, p.Scripts, nil)
+	second := ApplyWith(ctx, run, p.Steps, p.Scripts, Options{Guest: true}, nil)
 	res.Second = second.Steps
 	if second.Outcome != protocol.RunbookSucceeded {
 		if ctx.Err() != nil {

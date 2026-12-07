@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,7 +33,8 @@ type Host interface {
 
 // Config is where the module keeps its files and what it runs with.
 type Config struct {
-	// Root holds each application's scripts while it runs (<state>/runbooks).
+	// Root holds each application's scripts while it runs, and the tofu plans a plan pass
+	// keeps for its apply (<state>/runbooks).
 	Root string
 	// Runner returns the runner of an application whose scripts go in dir (nil: Local
 	// with sudo -n).
@@ -163,12 +165,86 @@ func (m *Module) apply(ctx context.Context, p protocol.RunbookApply) protocol.Ru
 			m.logger.Warn("remove a runbook's scripts failed", "dir", dir, "err", err)
 		}
 	}()
-	res := Apply(ctx, m.cfg.Runner(dir), p.Steps, p.Scripts, func(s protocol.RunbookStepReport) {
+	// Tofu plans of a plan pass wait under plans/<application> for its apply.
+	m.sweepPlans()
+	plans := filepath.Join(m.cfg.Root, plansDir, filepath.Base(p.ApplicationID))
+	if err := os.MkdirAll(plans, 0o700); err != nil {
+		return fail("could not make the plan directory: " + err.Error())
+	}
+	opts := Options{Plan: p.Plan, PlanDir: plans}
+	if !p.Plan {
+		opts.Saved = savedPlans(plans)
+	}
+	res := ApplyWith(ctx, m.cfg.Runner(dir), p.Steps, p.Scripts, opts, func(s protocol.RunbookStepReport) {
 		s.ApplicationID = p.ApplicationID
 		m.host.Send(protocol.MsgRunbookStep, s)
 	})
 	res.ApplicationID = p.ApplicationID
+	if p.Plan && res.Outcome == protocol.RunbookSucceeded {
+		for _, s := range res.Steps {
+			if s.Outcome != protocol.RunbookStepPlanned || s.Plan == "" {
+				continue
+			}
+			if err := os.WriteFile(filepath.Join(plans, s.Name+planTextSuffix), []byte(s.Plan), 0o600); err != nil {
+				return fail("could not keep the plan of step " + s.Name + ": " + err.Error())
+			}
+		}
+		return res
+	}
+	if err := os.RemoveAll(plans); err != nil {
+		m.logger.Warn("remove a runbook's plans failed", "dir", plans, "err", err)
+	}
 	return res
+}
+
+// plansDir holds the plans a plan pass keeps for its application's apply (under Root);
+// planTextSuffix marks a step's kept plan (its text, beside its plan file).
+const (
+	plansDir       = "plans"
+	planTextSuffix = ".plan.txt"
+	// planLife is how long a kept plan waits for its apply (an application denied, or never
+	// approved, leaves its plans behind).
+	planLife = 7 * 24 * time.Hour
+)
+
+// savedPlans are the plans a plan pass kept in dir, by step.
+func savedPlans(dir string) map[string]string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, e := range entries {
+		step, ok := strings.CutSuffix(e.Name(), planTextSuffix)
+		if !ok {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, planFileName(step))); err != nil {
+			continue // its plan file is gone: the step plans anew
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil {
+			out[step] = string(b)
+		}
+	}
+	return out
+}
+
+// sweepPlans removes kept plans older than planLife.
+func (m *Module) sweepPlans() {
+	root := filepath.Join(m.cfg.Root, plansDir)
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return // none kept yet
+	}
+	for _, e := range entries {
+		fi, err := e.Info()
+		if err != nil || time.Since(fi.ModTime()) < planLife {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(root, e.Name())); err != nil {
+			m.logger.Warn("remove old runbook plans failed", "dir", e.Name(), "err", err)
+		}
+	}
 }
 
 // onProve handles runbook.prove: admitted like a pipeline run (it runs a repo's code,

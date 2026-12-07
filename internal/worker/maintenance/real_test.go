@@ -16,7 +16,7 @@ func TestDriftWithTheRealRunner(t *testing.T) {
 	root := t.TempDir()
 	m := NewModule(new(hublink.Registry), &sender{}, Config{Root: root}, nil)
 	res := m.Measure(context.Background(), protocol.MaintenanceCheck{RunID: "r1", Kind: protocol.MaintenanceDrift, Drift: &protocol.DriftProbe{
-		Steps: []protocol.RunbookStep{{Name: "holds", Check: "test -d \"$SYRE_RUNBOOK_DIR\""}, {Name: "drifted", Check: "echo gone; exit 3"}}}})
+		Steps: []protocol.RunbookStep{{Kind: protocol.RunbookStepScript, Name: "holds", Check: "test -d \"$SYRE_RUNBOOK_DIR\""}, {Kind: protocol.RunbookStepScript, Name: "drifted", Check: "echo gone; exit 3"}}}})
 	if res.Error != "" || res.Measure.Drift == nil {
 		t.Fatalf("drift = %+v", res)
 	}

@@ -129,6 +129,17 @@ func TestCommitRunbookIsReadFromTheCommit(t *testing.T) {
 	if len(scripts) != 1 || strings.TrimSpace(scripts[".syre/host/a.sh"]) != "echo a" {
 		t.Fatalf("scripts = %v", scripts)
 	}
+	// A tofu step's module: every file under its directory, from the commit.
+	write(".syre/host.toml", "[[step]]\nname = \"dns\"\nkind = \"tofu\"\ndir = \"infra/dns\"\n")
+	write("infra/dns/main.tf", "resource \"x\" \"y\" {}\n")
+	write("infra/dns/modules/z/z.tf", "# z\n")
+	write("infra/dnsx/other.tf", "# not the module\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "tofu")
+	_, scripts = commitRunbook(ctx, dir, git("rev-parse", "HEAD"))
+	if len(scripts) != 2 || scripts["infra/dns/main.tf"] == "" || strings.TrimSpace(scripts["infra/dns/modules/z/z.tf"]) != "# z" {
+		t.Fatalf("tofu files = %v", scripts)
+	}
 	write(".syre/host.toml", "not toml [")
 	git("add", "-A")
 	git("commit", "-q", "-m", "broken")

@@ -34,7 +34,7 @@ func TestLocalAppliesARunbook(t *testing.T) {
 	marker := filepath.Join(work, "made")
 	steps := []protocol.RunbookStep{
 		step("make-file", "test -f "+marker, "host/make.sh"),
-		{Name: "times-out", Check: "test -f " + marker + ".slow", Apply: "host/slow.sh", TimeoutMS: 60_000},
+		{Kind: protocol.RunbookStepScript, Name: "times-out", Check: "test -f " + marker + ".slow", Apply: "host/slow.sh", TimeoutMS: 60_000},
 	}
 	scripts := []protocol.RunbookScript{
 		script("host/make.sh", "#!/bin/sh\nset -e\necho \"step $"+EnvStep+" in $"+EnvDir+"\"\ntouch "+marker+"\n"),
@@ -43,7 +43,7 @@ func TestLocalAppliesARunbook(t *testing.T) {
 	rootMarker := ""
 	if err := exec.Command("sudo", "-n", "true").Run(); err == nil {
 		rootMarker = filepath.Join(work, "root-made")
-		steps = append(steps, protocol.RunbookStep{Name: "as-root", Check: "test -f " + rootMarker + " && test \"$(stat -c %U " + rootMarker + ")\" = root",
+		steps = append(steps, protocol.RunbookStep{Kind: protocol.RunbookStepScript, Name: "as-root", Check: "test -f " + rootMarker + " && test \"$(stat -c %U " + rootMarker + ")\" = root",
 			Apply: "host/root.sh", Privileged: true, TimeoutMS: 60_000})
 		scripts = append(scripts, script("host/root.sh", "#!/bin/sh\nset -e\nid -u\ntouch "+rootMarker+"\n"))
 		t.Cleanup(func() { _ = exec.Command("sudo", "-n", "rm", "-f", rootMarker).Run() }) // best effort: the temp dir goes anyway
@@ -88,7 +88,7 @@ func TestLocalAppliesARunbook(t *testing.T) {
 	if err := os.WriteFile(fakeSudo, []byte("#!/bin/sh\necho 'sudo: a password is required' >&2\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	priv := []protocol.RunbookStep{step("plain", "false", "host/make.sh"), {Name: "root", Check: "false", Apply: "host/make.sh", Privileged: true, TimeoutMS: 1000}}
+	priv := []protocol.RunbookStep{step("plain", "false", "host/make.sh"), {Kind: protocol.RunbookStepScript, Name: "root", Check: "false", Apply: "host/make.sh", Privileged: true, TimeoutMS: 1000}}
 	res = Apply(context.Background(), &Local{Dir: dir, Sudo: fakeSudo}, priv, scripts[:1], nil)
 	if res.Outcome != protocol.RunbookFailed || !strings.Contains(res.Error, "passwordless sudo") || !strings.Contains(res.Error, "/etc/sudoers.d/") {
 		t.Fatalf("no sudo: %+v", res)

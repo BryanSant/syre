@@ -50,3 +50,24 @@ func ChangedUnder(ctx context.Context, dir, base, pathspec string) (bool, error)
 	}
 	return others != "", nil
 }
+
+// ListFiles lists the files (blobs) under the directory path (repo-relative,
+// '/'-separated) in commit rev of the repo at dir, recursively, in git's order; none when
+// the commit has no such directory.
+func ListFiles(ctx context.Context, dir, rev, path string) ([]string, error) {
+	rev = strings.TrimSpace(rev)
+	if rev == "" {
+		return nil, fmt.Errorf("no commit to list %s in", path)
+	}
+	out, err := runGit(ctx, dir, "ls-tree", "-r", "--name-only", "-z", rev, "--", strings.TrimSuffix(path, "/")+"/")
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for f := range strings.SplitSeq(out, "\x00") {
+		if f != "" {
+			files = append(files, f)
+		}
+	}
+	return files, nil
+}

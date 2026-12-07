@@ -28,6 +28,10 @@ func Recheck(ctx context.Context, r Runner, steps []protocol.RunbookStep) ([]pro
 			out[i].Outcome, out[i].Note = protocol.RunbookStepSkipped, "not for this host: "+why
 			continue
 		}
+		if st.Kind == protocol.RunbookStepTofu {
+			out[i].Outcome, out[i].Note = protocol.RunbookStepSkipped, "a tofu step's drift is its plan, which an apply of the runbook shows"
+			continue
+		}
 		needRoot = needRoot || st.Privileged
 	}
 	if needRoot {
