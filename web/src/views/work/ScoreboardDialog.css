@@ -21,7 +21,10 @@
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition:
+    background var(--sy-dur-fast) var(--sy-ease-out),
+    border-color var(--sy-dur-fast) var(--sy-ease-out),
+    color var(--sy-dur-fast) var(--sy-ease-out);
 }
 .sy-sb-tab:hover {
   background: var(--sy-raised);

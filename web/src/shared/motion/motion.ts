@@ -13,13 +13,14 @@ import { createEffect, createMemo, onSettled } from 'solid-js';
  * no `Element.animate`.
  */
 
-export const EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
-/** A row gliding to its new place. */
-export const MOVE_MS = 210;
-/** A row or tab fading in. */
-export const ENTER_MS = 160;
-/** Anything fading out (rows, menus, dialogs): quicker than the way in. Matches --sy-dur-exit. */
-export const LEAVE_MS = 120;
+export const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
+export const EASE_EXIT = 'cubic-bezier(0.4, 0, 0.2, 1)';
+/** A row gliding to its new place. Matches --sy-dur-slow. */
+export const MOVE_MS = 300;
+/** A row or tab fading in. Matches --sy-dur-base. */
+export const ENTER_MS = 280;
+/** Anything fading out (rows, menus, dialogs). Matches --sy-dur-exit. */
+export const LEAVE_MS = 240;
 
 /** A list row arriving: drops in from just above its place. */
 export const ENTER_ROW: Keyframe[] = [
@@ -45,6 +46,15 @@ export function prefersReducedMotion(): boolean {
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+/** True when the environment supports animations and the user has not requested reduced motion. */
+export function animationsEnabled(): boolean {
+  return (
+    typeof HTMLElement !== 'undefined' &&
+    typeof HTMLElement.prototype.animate === 'function' &&
+    !prefersReducedMotion()
   );
 }
 
@@ -252,21 +262,46 @@ function ghost(host: HTMLElement, box: RowBox, originLeft: number, originTop: nu
   host.prepend(el);
   const at = el.getBoundingClientRect();
   el.style.translate = `${originLeft + box.left - at.left}px ${originTop + box.top - at.top}px`;
-  const anim = el.animate(LEAVE_FADE, { duration: LEAVE_MS, easing: 'ease-in', fill: 'forwards' });
+  const anim = el.animate(LEAVE_FADE, { duration: LEAVE_MS, easing: EASE_EXIT, fill: 'forwards' });
   anim.onfinish = anim.oncancel = () => el.remove();
 }
 
+const DISARMED_ATTRS = new WeakMap<HTMLElement, Array<[HTMLElement, string, string]>>();
+const DISARM_MARKS = ['id', 'data-testid', 'data-key', 'data-flip-id'] as const;
+
 /** Makes a node that is only being shown on its way out unreachable: no focus, no test ids. */
-function disarm(el: HTMLElement): void {
+export function disarm(el: HTMLElement): void {
   // styles.css stops the CSS animations under [data-leaving], which would replay on re-insert.
   el.dataset['leaving'] = '';
   el.setAttribute('aria-hidden', 'true');
   el.inert = true;
-  // Nor does code that finds rows by their keys (scroll anchoring) see it.
-  const marks = ['id', 'data-testid', 'data-key', 'data-flip-id'];
-  for (const node of [el, ...el.querySelectorAll<HTMLElement>(marks.map((m) => `[${m}]`).join(','))]) {
-    for (const m of marks) node.removeAttribute(m);
+  if (DISARMED_ATTRS.has(el)) return;
+  // Nor does code that finds rows by their keys (scroll anchoring) or test ids see it.
+  const saved: Array<[HTMLElement, string, string]> = [];
+  const sel = DISARM_MARKS.map((m) => `[${m}]`).join(',');
+  for (const node of [el, ...el.querySelectorAll<HTMLElement>(sel)]) {
+    for (const m of DISARM_MARKS) {
+      const v = node.getAttribute(m);
+      if (v !== null) {
+        saved.push([node, m, v]);
+        node.removeAttribute(m);
+      }
+    }
   }
+  DISARMED_ATTRS.set(el, saved);
+}
+
+/** Reverses `disarm` if a leaving element is resurrected mid-exit (e.g. rapid churn). */
+export function rearm(el: HTMLElement): void {
+  delete el.dataset['leaving'];
+  el.removeAttribute('aria-hidden');
+  el.inert = false;
+  const saved = DISARMED_ATTRS.get(el);
+  if (!saved) return;
+  for (const [node, attr, val] of saved) {
+    node.setAttribute(attr, val);
+  }
+  DISARMED_ATTRS.delete(el);
 }
 
 /**
@@ -293,7 +328,7 @@ export function fadeOutDetached(
       t.el.style.pointerEvents = 'none';
       const parent = t.parent?.isConnected ? t.parent : document.body;
       parent.append(t.el);
-      const anim = t.el.animate(t.frames, { duration: LEAVE_MS, easing: 'ease-in', fill: 'forwards' });
+      const anim = t.el.animate(t.frames, { duration: LEAVE_MS, easing: EASE_EXIT, fill: 'forwards' });
       anim.onfinish = anim.oncancel = () => t.el.remove();
     }
   });

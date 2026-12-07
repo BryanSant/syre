@@ -17,6 +17,7 @@ import { AdoptButton } from '../../features/control/AdoptButton';
 import { SessionControls } from '../../features/control/SessionControls';
 import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
+import { ENTER_POP, createFlip } from '../../shared/motion/motion';
 import { Popover } from '../../shared/Popover';
 import { Tooltip } from '../../shared/Tooltip';
 import { ControlLabel } from '../ControlLabel';
@@ -94,6 +95,13 @@ export function ObserveView() {
 
   const pages = createMemo(() => pageCount(tiles().length, app.observe.layout()));
   const visible = createMemo(() => pageOf(tiles(), app.observe.layout(), app.observe.page()));
+  let gridEl: HTMLElement | undefined;
+  createFlip({
+    host: () => gridEl,
+    keys: () => visible().map((t) => t.item.id),
+    reset: () => `${app.observe.layout()}:${app.observe.page()}`,
+    enter: ENTER_POP,
+  });
   const addable = createMemo(() => {
     const on = new Set(tiles().map((t) => t.item.id));
     return app.work
@@ -270,7 +278,10 @@ export function ObserveView() {
         }
       >
         <main
-          class="flex-1 min-h-0 grid gap-3 px-4 pb-4 max-md:overflow-y-auto"
+          ref={(el) => {
+            gridEl = el;
+          }}
+          class="relative flex-1 min-h-0 grid gap-3 px-4 pb-4 max-md:overflow-y-auto"
           style={{
             'grid-template-columns': `repeat(${gridCols()}, minmax(0, 1fr))`,
             'grid-template-rows': phone() ? undefined : `repeat(${rows()}, minmax(0, 1fr))`,
@@ -288,6 +299,7 @@ export function ObserveView() {
 
               return (
                 <section
+                  data-flip-id={item().id}
                   class={[
                     'flex flex-col min-h-0 min-w-0 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] overflow-hidden',
                     {

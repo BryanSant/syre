@@ -62,7 +62,9 @@ header[data-sy-titlebar] .sy-win-max {
   background: transparent;
   color: var(--sy-text-secondary);
   cursor: default;
-  transition: background-color 100ms ease, color 100ms ease;
+  transition:
+    background-color var(--sy-dur-fast) var(--sy-ease-out),
+    color var(--sy-dur-fast) var(--sy-ease-out);
 }
 .sy-win-btn:hover {
   background-color: var(--sy-raised-strong);

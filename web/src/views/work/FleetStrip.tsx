@@ -4,6 +4,7 @@ import { countWorkerSlots, machineLoadLabel } from '../../core/state/work-logic'
 import { FooterUsage } from '../../layout/FooterUsage';
 import { LoadAvatar } from '../../shared/ActivitySpinner';
 import { CapacityBar, formatGB } from '../../shared/CapacityBar';
+import { ENTER_POP, createFlip } from '../../shared/motion/motion';
 import { ShareDial } from '../../shared/ShareDial';
 import { loadTextColor, spinnerMachine } from '../../shared/spinner-logic';
 import { Tooltip } from '../../shared/Tooltip';
@@ -73,10 +74,20 @@ export function FleetStrip() {
     return b !== 'none' ? 'warn' : 'normal';
   });
 
+  let footerEl: HTMLElement | undefined;
+  createFlip({
+    host: () => footerEl,
+    keys: () => machines().map((m) => m.worker.id),
+    enter: ENTER_POP,
+  });
+
   return (
     <div class="hidden md:block shrink-0">
       <footer
-        class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1 fs-12 text-[var(--sy-text-secondary)] bg-[var(--sy-bg-chrome)] border-t border-[var(--sy-hairline)]"
+        ref={(el) => {
+          footerEl = el;
+        }}
+        class="relative flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1 fs-12 text-[var(--sy-text-secondary)] bg-[var(--sy-bg-chrome)] border-t border-[var(--sy-hairline)]"
         aria-label="Fleet and quota"
         data-testid="fleet-strip"
       >
@@ -137,7 +148,7 @@ export function FleetStrip() {
 
           <For each={machines()} keyed={(m) => m.worker.id}>
             {(m) => (
-              <span class="inline-flex items-center gap-1.5">
+              <span class="inline-flex items-center gap-1.5" data-flip-id={m().worker.id}>
                 <Tooltip text={m().reason}>
                   <a
                     href={`/fleet/${encodeURIComponent(m().sid)}`}

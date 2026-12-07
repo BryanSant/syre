@@ -800,7 +800,7 @@ export function WorkView() {
               class="sy-tab-viewport flex-1 min-w-0"
               onScroll={updateTabOverflow}
             >
-              <div ref={tabTrackEl} class="flex items-end w-max gap-0.5 pr-3 pt-2">
+              <div ref={tabTrackEl} class="relative flex items-end w-max gap-0.5 pr-3 pt-2">
                 <For each={scrollableTabs()} keyed={(t) => t.id}>
                   {(t) => {
                     const dataTab = () => {

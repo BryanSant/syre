@@ -36,7 +36,7 @@
   background-color: var(--sy-focus-bg);
 }
 .sy-dec-slide {
-  animation: sy-dec-in 220ms var(--sy-ease-out) both;
+  animation: sy-dec-in var(--sy-dur-slow) var(--sy-ease-out) both;
 }
 .sy-dec-facts {
   display: grid;

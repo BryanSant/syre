@@ -10,6 +10,8 @@ import {
 import { useApp } from '../../../core/app-context';
 import type { NodeDetail, SessionActivity } from '../../../core/models/activity.models';
 import { Icon } from '../../../shared/Icon';
+import { Collapse } from '../../../shared/motion/Collapse';
+import { PresenceList } from '../../../shared/motion/PresenceList';
 import { spinnerStateOf } from '../../../shared/spinner-logic';
 import { Tooltip } from '../../../shared/Tooltip';
 import { askAvailability } from '../../../views/fleet/fleet-logic';
@@ -75,6 +77,13 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
       ? 'Waiting for 1 background sub-agent to finish'
       : `Waiting for ${liveAgents.length} background sub-agents to finish`;
   });
+  const [lastBanner, setLastBanner] = createSignal('');
+  createEffect(
+    () => waitingBanner(),
+    (msg) => {
+      if (msg) setLastBanner(msg);
+    },
+  );
 
   const ask = createMemo(() => {
     const a = props.activity;
@@ -226,25 +235,23 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
   };
 
   return (
-    <Show when={rows().length > 0}>
+    <Collapse open={rows().length > 0} class="shrink-0">
       <section
         class={['sy-jobs', props.class]}
         aria-label={`Running in the background: ${summary()}`}
         data-testid="background-jobs"
       >
-        <Show when={waitingBanner()}>
-          {(msg) => (
-            <div class="sy-jobs-banner" role="status" data-testid="background-agents-waiting">
-              <span class="sy-job-ind" data-state="working" aria-hidden="true" />
-              <span class="truncate">{msg()}</span>
-            </div>
-          )}
-        </Show>
+        <Collapse open={!!waitingBanner()}>
+          <div class="sy-jobs-banner" role="status" data-testid="background-agents-waiting">
+            <span class="sy-job-ind" data-state="working" aria-hidden="true" />
+            <span class="truncate">{waitingBanner() || lastBanner()}</span>
+          </div>
+        </Collapse>
 
         <ul class="m-0 p-0 list-none">
-          <For each={view().shown} keyed={(r) => r.key}>
+          <PresenceList each={view().shown} keyOf={(r) => r.key}>
             {(r) => (
-              <li
+              <div
                 class={['sy-job', { 'sy-job-focused': props.focusedJobId === r().job.id }]}
                 data-kind={r().kind}
                 data-depth={r().depth}
@@ -318,7 +325,7 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
                   </Show>
                 </div>
 
-                <Show when={open() === r().key}>
+                <Collapse open={open() === r().key}>
                   <div
                     class="sy-job-detail"
                     id={detailId(r())}
@@ -535,10 +542,10 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
                       )}
                     </Show>
                   </div>
-                </Show>
-              </li>
+                </Collapse>
+              </div>
             )}
-          </For>
+          </PresenceList>
         </ul>
 
         <Show when={view().hidden > 0 || showAll()}>
@@ -553,7 +560,7 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
           </button>
         </Show>
       </section>
-    </Show>
+    </Collapse>
   );
 }
 

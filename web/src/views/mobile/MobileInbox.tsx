@@ -6,6 +6,7 @@ import { PausedBanner } from '../../features/control/PauseEverything';
 import { DecisionGroup } from '../../features/decisions/DecisionGroup';
 import { DecisionItem } from '../../features/decisions/DecisionItem';
 import { Icon } from '../../shared/Icon';
+import { PresenceList } from '../../shared/motion/PresenceList';
 import { ItemSpinner } from '../ItemSpinner';
 import { inboxContext } from '../session-entry';
 import { MobilePause } from './MobilePause';
@@ -199,38 +200,38 @@ export function MobileInbox() {
               class="m-0 mt-3 p-0 list-none"
               aria-label={open() === 'working' ? 'Working' : 'Review'}
             >
-              <For
-                each={openList()}
+              <Show
+                when={openList().length > 0}
                 fallback={<li class="py-3 fs-13 text-[var(--sy-text-muted)]">Nothing here.</li>}
               >
-                {(it) => {
-                  const nowLine = createMemo(() => latestTextFor(it));
-                  return (
-                    <li>
+                <PresenceList each={openList()} keyOf={(it) => it.id} reset={() => open()}>
+                  {(it) => {
+                    const nowLine = createMemo(() => latestTextFor(it()));
+                    return (
                       <a
                         class="sy-inbox-row no-underline text-inherit"
-                        href={`/inbox/${encodeURIComponent(it.sid)}`}
-                        data-work-item={it.sid}
+                        href={`/inbox/${encodeURIComponent(it().sid)}`}
+                        data-work-item={it().sid}
                       >
-                        <ItemSpinner item={it} size={28} wordless />
+                        <ItemSpinner item={it()} size={28} wordless />
                         <span class="flex-1 min-w-0">
-                          <span class="block truncate">{it.title}</span>
+                          <span class="block truncate">{it().title}</span>
                           <span
                             class="block truncate fs-12.5 text-[var(--sy-text-secondary)]"
                             data-testid={
-                              open() === 'working' ? `session-stream-${it.id}` : undefined
+                              open() === 'working' ? `session-stream-${it().id}` : undefined
                             }
                           >
-                            {app.work.spinnerById()[it.id]?.word} · {it.agent} · {it.machine} ·{' '}
-                            {nowLine()}
+                            {app.work.spinnerById()[it().id]?.word} · {it().agent} · {it().machine}{' '}
+                            · {nowLine()}
                           </span>
                         </span>
                         <Icon name="chevron-right" size={14} />
                       </a>
-                    </li>
-                  );
-                }}
-              </For>
+                    );
+                  }}
+                </PresenceList>
+              </Show>
             </ul>
           </Match>
           <Match when={open() === 'actions'}>

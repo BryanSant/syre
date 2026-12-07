@@ -21,7 +21,7 @@
 }
 .sy-term-tools {
   opacity: 0;
-  transition: opacity 120ms;
+  transition: opacity var(--sy-dur-fast) var(--sy-ease-out);
 }
 .sy-term-viewport:hover .sy-term-tools,
 .sy-term-tools:focus-within,

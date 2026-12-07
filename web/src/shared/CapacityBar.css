@@ -9,7 +9,7 @@
 
 .sy-cap-syre {
   background: var(--sy-blue, #60a5fa);
-  transition: width 180ms ease;
+  transition: width var(--sy-dur-base) var(--sy-ease-out);
 }
 
 .sy-cap-syre-boost {
@@ -26,12 +26,12 @@
 
 .sy-cap-host {
   background: rgba(148, 163, 184, 0.35);
-  transition: width 180ms ease;
+  transition: width var(--sy-dur-base) var(--sy-ease-out);
 }
 
 .sy-cap-free {
   background: transparent;
-  transition: width 180ms ease;
+  transition: width var(--sy-dur-base) var(--sy-ease-out);
 }
 
 .sy-cap-reserved {
@@ -43,5 +43,5 @@
     rgba(15, 23, 42, 0.25) 6px
   );
   border-left: 1px solid rgba(148, 163, 184, 0.35);
-  transition: width 180ms ease;
+  transition: width var(--sy-dur-base) var(--sy-ease-out);
 }

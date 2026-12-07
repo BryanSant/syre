@@ -7,7 +7,8 @@
   font-size: calc(var(--sy-fs) * 12);
 }
 
-.sy-job + .sy-job {
+.sy-job + .sy-job,
+.sy-jobs .sy-presence-item + .sy-presence-item > .sy-presence-inner > .sy-job {
   border-top: 1px solid var(--sy-hairline);
 }
 
@@ -178,7 +179,7 @@
 .sy-job-chev {
   flex: none;
   color: var(--sy-text-muted);
-  transition: transform 0.15s ease;
+  transition: transform var(--sy-dur-fast) var(--sy-ease-out);
 }
 
 .sy-job-head[aria-expanded='true'] .sy-job-chev {

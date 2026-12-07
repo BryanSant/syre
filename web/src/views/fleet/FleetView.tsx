@@ -17,6 +17,8 @@ import { ActivitySpinner, LoadAvatar } from '../../shared/ActivitySpinner';
 import { CapacityBar, formatGB } from '../../shared/CapacityBar';
 import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
+import { Collapse } from '../../shared/motion/Collapse';
+import { PresenceList } from '../../shared/motion/PresenceList';
 import { onRadioGroupKey, radioTabIndex } from '../../shared/SegmentedRadio';
 import { ShareDial } from '../../shared/ShareDial';
 import { SpinnerLegend } from '../../shared/SpinnerLegend';
@@ -959,37 +961,40 @@ export function FleetView() {
                                     </Show>
                                   </div>
 
-                                  <Show when={s.shellList.length > 0 || s.subagents.length > 0}>
+                                  <Collapse open={s.shellList.length > 0 || s.subagents.length > 0}>
                                     <ul
                                       class="m-0 p-0 list-none grid gap-1"
                                       aria-label={`Shells and sub-agents of ${s.title}`}
                                     >
-                                      <For each={rowsOf(s)}>
+                                      <PresenceList
+                                        each={rowsOf(s)}
+                                        keyOf={(sh) => `${sh.pid}:${sh.startedAt}`}
+                                      >
                                         {(sh) => (
-                                          <li
+                                          <div
                                             class="sy-row"
                                             data-testid="shell-row"
-                                            data-pid={sh.pid}
+                                            data-pid={sh().pid}
                                           >
                                             <span
                                               class={[
                                                 'sy-row-dot sy-row-shell',
-                                                { 'sy-row-busy': sh.busy },
+                                                { 'sy-row-busy': sh().busy },
                                               ]}
                                               aria-hidden="true"
                                             />
                                             <span class="sy-row-kind">shell</span>
                                             <Tooltip
-                                              text={sh.title}
+                                              text={sh().title}
                                               triggerClass="flex-1 min-w-0"
                                             >
-                                              <span class="sy-row-text">{sh.text}</span>
+                                              <span class="sy-row-text">{sh().text}</span>
                                             </Tooltip>
                                             <span class="sy-row-age">
                                               <span class="sy-sr-only">
-                                                {sh.busy ? 'busy for' : ''}{' '}
+                                                {sh().busy ? 'busy for' : ''}{' '}
                                               </span>
-                                              {sh.age}
+                                              {sh().age}
                                             </span>
                                             <span class="flex gap-1 shrink-0">
                                               <Tooltip text={askAvailability(s).why}>
@@ -1000,39 +1005,42 @@ export function FleetView() {
                                                   disabled={
                                                     !askAvailability(s).ok || isBusy(s.key)
                                                   }
-                                                  aria-label={`Ask the agent to stop ${sh.text}`}
-                                                  onClick={() => void ask(s, [sh])}
+                                                  aria-label={`Ask the agent to stop ${sh().text}`}
+                                                  onClick={() => void ask(s, [sh()])}
                                                 >
                                                   Ask to stop
                                                 </button>
                                               </Tooltip>
                                               <Tooltip
-                                                text={`Kill pid ${sh.pid} and everything it started`}
+                                                text={`Kill pid ${sh().pid} and everything it started`}
                                               >
                                                 <button
                                                   type="button"
                                                   class="sy-btn sy-btn-sm sy-row-btn sy-row-kill"
                                                   data-testid="shell-kill"
                                                   disabled={isBusy(s.key)}
-                                                  aria-label={`Kill ${sh.text}`}
-                                                  onClick={() => void kill(s, [sh])}
+                                                  aria-label={`Kill ${sh().text}`}
+                                                  onClick={() => void kill(s, [sh()])}
                                                 >
                                                   Kill
                                                 </button>
                                               </Tooltip>
                                             </span>
-                                          </li>
+                                          </div>
                                         )}
-                                      </For>
+                                      </PresenceList>
 
-                                      <For each={s.subagents}>
+                                      <PresenceList
+                                        each={s.subagents}
+                                        keyOf={(a) => a.id}
+                                      >
                                         {(a) => {
-                                          const st = () => subState(a);
+                                          const st = () => subState(a());
                                           return (
-                                            <li
+                                            <div
                                               class="sy-row"
                                               data-testid="subagent-row"
-                                              data-subagent={a.id}
+                                              data-subagent={a().id}
                                             >
                                               <span
                                                 class="sy-row-dot sy-row-sub"
@@ -1043,28 +1051,28 @@ export function FleetView() {
                                                 class="sy-row-kind"
                                                 style={{ color: SPINNER_LABEL_COLORS[st()] }}
                                               >
-                                                {a.kind === 'agent' ? a.agent || 'agent' : 'sub-agent'}
+                                                {a().kind === 'agent' ? a().agent || 'agent' : 'sub-agent'}
                                               </span>
                                               <Tooltip
-                                                text={subagentText(a)}
+                                                text={subagentText(a())}
                                                 triggerClass="flex-1 min-w-0"
                                               >
                                                 <span class="sy-row-text">
                                                   <span class="sy-sr-only">
                                                     {SPINNER_WORDS[st()]}:{' '}
                                                   </span>
-                                                  {subagentText(a)}
+                                                  {subagentText(a())}
                                                 </span>
                                               </Tooltip>
                                               <span class="sy-row-age">
-                                                {ageOf(a.started_at || a.since || '')}
+                                                {ageOf(a().started_at || a().since || '')}
                                               </span>
-                                            </li>
+                                            </div>
                                           );
                                         }}
-                                      </For>
+                                      </PresenceList>
                                     </ul>
-                                  </Show>
+                                  </Collapse>
 
                                   <Show when={(det().shells ?? 0) > 1}>
                                     <div class="flex flex-wrap items-center gap-1.5">
@@ -1252,17 +1260,17 @@ export function FleetView() {
             }
           >
             <ul class="m-0 p-0 list-none flex flex-col gap-1.5">
-              <For each={queue()}>
+              <PresenceList each={queue()} keyOf={(q) => q.sid}>
                 {(q) => (
-                  <li
+                  <div
                     class="flex flex-wrap items-center gap-x-3 gap-y-1 fs-12.5"
-                    data-queued={q.sid}
+                    data-queued={q().sid}
                   >
                     <span class="font-mono-ide text-[var(--sy-text-muted)]">
-                      {displayId(q.sid)}
+                      {displayId(q().sid)}
                     </span>
-                    <span class="text-[var(--sy-text)]">{q.title}</span>
-                    <For each={q.reasons} keyed={false}>
+                    <span class="text-[var(--sy-text)]">{q().title}</span>
+                    <For each={q().reasons} keyed={false}>
                       {(why, idx) => (
                         <>
                           <Show when={idx > 0}>
@@ -1285,13 +1293,13 @@ export function FleetView() {
                     <button
                       type="button"
                       class="sy-btn sy-btn-sm"
-                      onClick={() => app.ui.openInWork(q.sid)}
+                      onClick={() => app.ui.openInWork(q().sid)}
                     >
                       Open
                     </button>
-                  </li>
+                  </div>
                 )}
-              </For>
+              </PresenceList>
             </ul>
           </Show>
         </section>

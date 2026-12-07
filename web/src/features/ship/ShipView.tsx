@@ -6,6 +6,8 @@ import { parseSid, routeSid } from '../../core/routing/sid-links';
 import { deployTitle } from '../../core/state/decisions.store';
 import { displayId } from '../../shared/DisplayId';
 import { IssueId } from '../../shared/IssueId';
+import { Collapse } from '../../shared/motion/Collapse';
+import { PresenceList } from '../../shared/motion/PresenceList';
 import {
   type DeployState,
   type DeployView,
@@ -271,15 +273,15 @@ export function ShipView(props: ShipViewProps) {
                 {p().project.name}
               </h2>
 
-              <Show when={p().awaiting.length > 0}>
+              <Collapse open={p().awaiting.length > 0}>
                 <div class="flex flex-col gap-1">
                   <h3 class="sy-ship-h3 m-0 fs-11.5 font-semibold uppercase tracking-[0.05em] text-[var(--sy-text-secondary)]">
                     Waiting for approval · {p().awaiting.length}
                   </h3>
                   <ul class="m-0 p-0 list-none flex flex-col gap-1" data-testid="ship-awaiting">
-                    <For each={p().awaiting} keyed={(d) => d.id}>
+                    <PresenceList each={p().awaiting} keyOf={(d) => d.id}>
                       {(d) => (
-                        <li
+                        <div
                           class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12.5"
                           data-deploy={d().sid}
                         >
@@ -305,12 +307,12 @@ export function ShipView(props: ShipViewProps) {
                           >
                             Open in Decisions
                           </button>
-                        </li>
+                        </div>
                       )}
-                    </For>
+                    </PresenceList>
                   </ul>
                 </div>
-              </Show>
+              </Collapse>
 
               <Show when={p().incidents.length > 0}>
                 <div class="flex flex-col gap-1">

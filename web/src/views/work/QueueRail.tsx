@@ -20,7 +20,9 @@ import { AGENT_MARKS } from '../../shared/agent-marks';
 import type { ContextMenuEntry } from '../../shared/context-menu/context-menu.models';
 import { Icon } from '../../shared/Icon';
 import { IssueId } from '../../shared/IssueId';
+import { Collapse } from '../../shared/motion/Collapse';
 import { createFlip } from '../../shared/motion/motion';
+import { PresenceList } from '../../shared/motion/PresenceList';
 import {
   SPINNER_LABEL_COLORS,
   SPINNER_WORDS,
@@ -131,23 +133,21 @@ function QueueChildrenTree(props: {
               class="m-0 p-0 list-none flex flex-col gap-px"
               aria-labelledby={`${hdrId}-${sec().id}`}
             >
-              <For each={sec().lines} keyed={(c) => c.key}>
+              <PresenceList each={sec().lines} keyOf={(c) => c.key} flipId={(c) => c.key}>
                 {(c) => (
-                  <li data-flip-id={c().key}>
-                    <QueueChildLine
-                      line={c()}
-                      activeId={props.activeId}
-                      isChildrenCollapsed={props.isChildrenCollapsed}
-                      toggleChildren={props.toggleChildren}
-                      spinnerDetailFor={props.spinnerDetailFor}
-                      isChildActive={props.isChildActive}
-                      onOpenLine={props.onOpenLine}
-                      onOpenDecision={props.onOpenDecision}
-                      onLineContextMenu={props.onLineContextMenu}
-                    />
-                  </li>
+                  <QueueChildLine
+                    line={c()}
+                    activeId={props.activeId}
+                    isChildrenCollapsed={props.isChildrenCollapsed}
+                    toggleChildren={props.toggleChildren}
+                    spinnerDetailFor={props.spinnerDetailFor}
+                    isChildActive={props.isChildActive}
+                    onOpenLine={props.onOpenLine}
+                    onOpenDecision={props.onOpenDecision}
+                    onLineContextMenu={props.onLineContextMenu}
+                  />
                 )}
-              </For>
+              </PresenceList>
             </ul>
           </div>
         )}
@@ -282,7 +282,7 @@ function QueueChildLine(props: ChildLineProps) {
           </button>
         </Show>
       </div>
-      <Show when={children().length > 0 && !collapsed()}>
+      <Collapse open={children().length > 0 && !collapsed()}>
         <QueueChildrenTree
           lines={children()}
           activeId={props.activeId}
@@ -294,7 +294,7 @@ function QueueChildLine(props: ChildLineProps) {
           onOpenDecision={props.onOpenDecision}
           onLineContextMenu={props.onLineContextMenu}
         />
-      </Show>
+      </Collapse>
     </>
   );
 }
@@ -431,7 +431,7 @@ function QueueLine(props: TopLineProps) {
           </button>
         </Show>
       </div>
-      <Show when={children().length > 0 && !collapsed()}>
+      <Collapse open={children().length > 0 && !collapsed()}>
         <QueueChildrenTree
           lines={children()}
           activeId={props.activeId}
@@ -443,7 +443,7 @@ function QueueLine(props: TopLineProps) {
           onOpenDecision={props.onOpenDecision}
           onLineContextMenu={props.onLineContextMenu}
         />
-      </Show>
+      </Collapse>
     </>
   );
 }
@@ -570,19 +570,22 @@ export function QueueRail(props: QueueRailProps) {
   };
 
   // Lines glide when they change place (a task starting moves it from queued to running,
-  // a project with news moves up) and fade in and out as they come and go, a row's
-  // children too as they are opened and closed.
+  // a project with news moves up); PresenceList handles smooth height+fade enter and exit.
   let queueEl: HTMLElement | undefined;
   createFlip({
     host: () => queueEl,
-    keys: () =>
-      groups().flatMap((g) => [
+    keys: () => [
+      ...groups().flatMap((g) => [
         `group:${g.key}`,
         ...shownLineKeys(g.inFlight, isChildrenCollapsed),
         ...(isExpanded(g.key) ? shownLineKeys(g.queued, isChildrenCollapsed) : []),
         ...shownLineKeys(g.done, isChildrenCollapsed),
       ]),
+      ...(upNextOpen() ? upNext().map((it) => `upnext:${it.issue_id}`) : []),
+    ],
     reset: () => view(),
+    enter: false,
+    leave: false,
   });
 
   const spinnerDetailFor = (l: StoryLine): SpinnerDetail | null => {
@@ -944,27 +947,30 @@ export function QueueRail(props: QueueRailProps) {
                     </div>
 
                     <ul class="m-0 mt-1 p-0 list-none flex flex-col gap-px">
-                      <For each={p().inFlight} keyed={(l) => l.key}>
+                      <PresenceList
+                        each={p().inFlight}
+                        keyOf={(l) => l.key}
+                        flipId={(l) => l.key}
+                        reset={() => view()}
+                      >
                         {(l) => (
-                          <li data-flip-id={l().key}>
-                            <QueueLine
-                              line={l()}
-                              view={view()}
-                              activeId={props.activeId ?? ''}
-                              focusedSub={focusedSub}
-                              osIcon={osIcon}
-                              osTip={osTip}
-                              isChildrenCollapsed={isChildrenCollapsed}
-                              toggleChildren={toggleChildren}
-                              spinnerDetailFor={spinnerDetailFor}
-                              isChildActive={isChildActive}
-                              onOpenLine={openLine}
-                              onOpenDecision={openDecision}
-                              onLineContextMenu={onLineContextMenu}
-                            />
-                          </li>
+                          <QueueLine
+                            line={l()}
+                            view={view()}
+                            activeId={props.activeId ?? ''}
+                            focusedSub={focusedSub}
+                            osIcon={osIcon}
+                            osTip={osTip}
+                            isChildrenCollapsed={isChildrenCollapsed}
+                            toggleChildren={toggleChildren}
+                            spinnerDetailFor={spinnerDetailFor}
+                            isChildActive={isChildActive}
+                            onOpenLine={openLine}
+                            onOpenDecision={openDecision}
+                            onLineContextMenu={onLineContextMenu}
+                          />
                         )}
-                      </For>
+                      </PresenceList>
 
                       <Show when={p().queued.length > 0}>
                         <li>
@@ -982,58 +988,65 @@ export function QueueRail(props: QueueRailProps) {
                             </span>
                           </button>
                         </li>
-                        <Show when={isExpanded(p().key)}>
-                          <li id={`sy-queue-q-${p().key}`}>
+                        <li id={`sy-queue-q-${p().key}`}>
+                          <Collapse open={isExpanded(p().key)}>
                             <ul class="m-0 p-0 list-none flex flex-col gap-px">
-                              <For each={p().queued} keyed={(l) => l.key}>
+                              <PresenceList
+                                each={p().queued}
+                                keyOf={(l) => l.key}
+                                flipId={(l) => l.key}
+                                reset={() => view()}
+                              >
                                 {(l) => (
-                                  <li data-flip-id={l().key}>
-                                    <QueueLine
-                                      line={l()}
-                                      view={view()}
-                                      activeId={props.activeId ?? ''}
-                                      focusedSub={focusedSub}
-                                      osIcon={osIcon}
-                                      osTip={osTip}
-                                      isChildrenCollapsed={isChildrenCollapsed}
-                                      toggleChildren={toggleChildren}
-                                      spinnerDetailFor={spinnerDetailFor}
-                                      isChildActive={isChildActive}
-                                      onOpenLine={openLine}
-                                      onOpenDecision={openDecision}
-                                      onLineContextMenu={onLineContextMenu}
-                                    />
-                                  </li>
+                                  <QueueLine
+                                    line={l()}
+                                    view={view()}
+                                    activeId={props.activeId ?? ''}
+                                    focusedSub={focusedSub}
+                                    osIcon={osIcon}
+                                    osTip={osTip}
+                                    isChildrenCollapsed={isChildrenCollapsed}
+                                    toggleChildren={toggleChildren}
+                                    spinnerDetailFor={spinnerDetailFor}
+                                    isChildActive={isChildActive}
+                                    onOpenLine={openLine}
+                                    onOpenDecision={openDecision}
+                                    onLineContextMenu={onLineContextMenu}
+                                  />
                                 )}
-                              </For>
+                              </PresenceList>
                             </ul>
-                          </li>
-                        </Show>
+                          </Collapse>
+                        </li>
                       </Show>
 
-                      <For each={p().done} keyed={(l) => l.key}>
+                      <PresenceList
+                        each={p().done}
+                        keyOf={(l) => l.key}
+                        flipId={(l) => l.key}
+                        itemTestId="done-line"
+                        reset={() => view()}
+                      >
                         {(l) => (
-                          <li data-flip-id={l().key} data-testid="done-line">
-                            <div style={{ opacity: l().opacity }}>
-                              <QueueLine
-                                line={l()}
-                                view={view()}
-                                activeId={props.activeId ?? ''}
-                                focusedSub={focusedSub}
-                                osIcon={osIcon}
-                                osTip={osTip}
-                                isChildrenCollapsed={isChildrenCollapsed}
-                                toggleChildren={toggleChildren}
-                                spinnerDetailFor={spinnerDetailFor}
-                                isChildActive={isChildActive}
-                                onOpenLine={openLine}
-                                onOpenDecision={openDecision}
-                                onLineContextMenu={onLineContextMenu}
-                              />
-                            </div>
-                          </li>
+                          <div style={{ opacity: l().opacity }}>
+                            <QueueLine
+                              line={l()}
+                              view={view()}
+                              activeId={props.activeId ?? ''}
+                              focusedSub={focusedSub}
+                              osIcon={osIcon}
+                              osTip={osTip}
+                              isChildrenCollapsed={isChildrenCollapsed}
+                              toggleChildren={toggleChildren}
+                              spinnerDetailFor={spinnerDetailFor}
+                              isChildActive={isChildActive}
+                              onOpenLine={openLine}
+                              onOpenDecision={openDecision}
+                              onLineContextMenu={onLineContextMenu}
+                            />
+                          </div>
                         )}
-                      </For>
+                      </PresenceList>
                     </ul>
                   </section>
                 );
@@ -1063,18 +1076,22 @@ export function QueueRail(props: QueueRailProps) {
                   </span>
                 </button>
 
-                <Show when={upNextOpen()}>
+                <Collapse open={upNextOpen()}>
                   <ul
                     id="sy-queue-upnext-list"
                     class="m-0 mt-1 p-0 list-none flex flex-col gap-1"
                     data-testid="up-next-list"
                   >
-                    <For each={upNext()} keyed={(it) => it.issue_id}>
+                    <PresenceList
+                      each={upNext()}
+                      keyOf={(it) => it.issue_id}
+                      flipId={(it) => `upnext:${it.issue_id}`}
+                    >
                       {(item, idx) => {
                         const placement = () => formatPredictedPlacement(item());
                         const wait = () => formatWaitBadge(item());
                         return (
-                          <li
+                          <div
                             class={['sy-queue-un-item', { 'sy-queue-un-held': !!item().held }]}
                             data-issue-sid={item().sid}
                             data-testid="up-next-item"
@@ -1306,12 +1323,12 @@ export function QueueRail(props: QueueRailProps) {
                                 </div>
                               </form>
                             </Show>
-                          </li>
+                          </div>
                         );
                       }}
-                    </For>
+                    </PresenceList>
                   </ul>
-                </Show>
+                </Collapse>
               </section>
             </Show>
           </nav>

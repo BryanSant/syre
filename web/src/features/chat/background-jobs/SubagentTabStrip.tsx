@@ -1,5 +1,7 @@
-import { For, Show, createMemo } from 'solid-js';
+import { For, createMemo } from 'solid-js';
 import { Icon } from '../../../shared/Icon';
+import { Collapse } from '../../../shared/motion/Collapse';
+import { ENTER_POP, createFlip } from '../../../shared/motion/motion';
 import { SPINNER_WORDS } from '../../../shared/spinner-logic';
 import { onTabListKeyDown } from '../../../shared/tablist-keys';
 import { type SubagentDotState, subagentDotState } from './background-jobs-logic';
@@ -40,6 +42,12 @@ function stateWord(s: SubagentDotState): string {
  */
 export function SubagentTabStrip(props: SubagentTabStripProps) {
   const ownedIds = createMemo(() => props.tabs.map((t) => subagentTabId(props.panelId, t.id)).join(' '));
+  let stripEl: HTMLDivElement | undefined;
+  createFlip({
+    host: () => stripEl,
+    keys: () => props.tabs.map((t) => t.id),
+    enter: ENTER_POP,
+  });
 
   const onKeyDown = (ev: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
     const tab = ev.target as HTMLElement;
@@ -59,8 +67,15 @@ export function SubagentTabStrip(props: SubagentTabStripProps) {
   };
 
   return (
-    <Show when={props.tabs.length > 0}>
-      <div class="sy-subtabs" data-testid="subagent-tab-strip" onKeyDown={onKeyDown}>
+    <Collapse open={props.tabs.length > 0} class="shrink-0">
+      <div
+        ref={(el) => {
+          stripEl = el;
+        }}
+        class="sy-subtabs relative"
+        data-testid="subagent-tab-strip"
+        onKeyDown={onKeyDown}
+      >
         <div
           class="sy-subtabs-list"
           role="tablist"
@@ -89,6 +104,7 @@ export function SubagentTabStrip(props: SubagentTabStripProps) {
             return (
               <div
                 class={['sy-subtab-wrap', { 'sy-subtab-active': active() }]}
+                data-flip-id={t().id}
                 data-testid="subagent-tab"
                 data-subagent-id={t().id}
               >
@@ -122,7 +138,7 @@ export function SubagentTabStrip(props: SubagentTabStripProps) {
           }}
         </For>
       </div>
-    </Show>
+    </Collapse>
   );
 }
 
