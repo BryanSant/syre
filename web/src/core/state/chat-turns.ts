@@ -98,7 +98,7 @@ function toBlock(group: TranscriptItem[], followed: boolean): TurnBlock {
   const foldable = work.filter((i) => FOLDABLE.has(i.type)).length;
   const first = group[0];
   const turnId = group.find((i) => i.turnId)?.turnId ?? '';
-  const clean = !end || end.stopReason === 'end_turn' || end.stopReason === 'stop_sequence';
+  const clean = !end || end.stopReason === 'end_turn';
   return {
     key: `turn:${turnId || first.key}`,
     turnId,

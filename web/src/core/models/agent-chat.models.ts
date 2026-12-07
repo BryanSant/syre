@@ -44,6 +44,9 @@ export type ChatStatus =
   | 'suspended'
   | 'released';
 
+/** Why a turn ended (StopReason in Go). */
+export type StopReason = 'end_turn' | 'max_tokens' | 'max_turns' | 'refusal' | 'cancelled' | 'error';
+
 export interface AgentChatEvent {
   chat_id: string;
   turn_id?: string;
@@ -68,8 +71,8 @@ export interface AgentChatEvent {
   rate_limit?: AgentRateLimit;
   error?: AgentChatError;
 
-  /** On turn_end: end_turn, max_tokens, refusal, cancelled, error. */
-  stop_reason?: string;
+  /** Why the turn ended (on turn_end). */
+  stop_reason?: StopReason;
 
   model?: string;
   effort?: string;
