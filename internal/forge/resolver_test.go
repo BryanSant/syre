@@ -30,6 +30,9 @@ func (s *stubClient) MergePR(context.Context, Repo, int, MergeRequest) (MergeRes
 func (s *stubClient) ReviewComments(context.Context, Repo, int, time.Time) ([]ReviewComment, error) {
 	return nil, nil
 }
+func (s *stubClient) CommitChecks(context.Context, Repo, string) (CommitStatus, error) {
+	return CommitStatus{State: ChecksNone}, nil
+}
 
 func TestDefaultResolverCachesDetectionAndClients(t *testing.T) {
 	ctx := context.Background()

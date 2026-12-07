@@ -1,0 +1,10 @@
+{
+  "pagelen": 2,
+  "page": 1,
+  "size": 3,
+  "values": [
+    {"type": "build", "key": "pipelines-1", "name": "Pipeline #118 for main", "state": "SUCCESSFUL", "url": "https://bitbucket.org/acme/api/pipelines/results/118", "refname": "main", "created_on": "2026-12-05T12:31:00.000000+00:00", "updated_on": "2026-12-05T12:36:10.000000+00:00"},
+    {"type": "build", "key": "JENKINS-api", "name": "Jenkins api/main #902", "state": "INPROGRESS", "url": "https://ci.acme.dev/job/api/902/", "created_on": "2026-12-05T12:31:05.000000+00:00", "updated_on": "2026-12-05T12:31:05.000000+00:00"}
+  ],
+  "next": "NEXT_PAGE"
+}

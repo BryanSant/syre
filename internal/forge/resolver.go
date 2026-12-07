@@ -150,6 +150,52 @@ func (res *DefaultResolver) Client(ctx context.Context, r Repo) (Client, error) 
 	return client, nil
 }
 
+// Token is the token the hub has for an API host: a forge's, or another service's
+// (a tracker's: api.linear.app, a Jira site) stored the same way. It satisfies the
+// trackers' tracker.Credentials.
+func (res *DefaultResolver) Token(ctx context.Context, host string) (string, error) {
+	kind, _ := res.KindForHost(ctx, host)
+	cred, err := res.creds.Discover(ctx, host, kind)
+	if err != nil {
+		return "", err
+	}
+	return cred.Token, nil
+}
+
+// StoredToken is the token a person stored on the hub for host (pasted or from device
+// sign-in) and its forge kind; ok is false when there is none. Unlike Token it runs no
+// helper: a poll every minute must not start git credential or gh.
+func (res *DefaultResolver) StoredToken(ctx context.Context, host string) (token string, kind Kind, ok bool) {
+	if res.creds == nil || res.creds.Store == nil {
+		return "", "", false
+	}
+	st, found, err := res.creds.Store.GetToken(ctx, host)
+	if err != nil || !found || st.Token == "" {
+		return "", "", false
+	}
+	kind = st.Kind
+	if kind == "" {
+		kind, _ = res.KindForHost(ctx, host)
+	}
+	return st.Token, kind, true
+}
+
+// GitUser is the user name git sends with a forge token over HTTPS (a token that is
+// already "user:secret" names its own).
+func GitUser(kind Kind) string {
+	switch kind {
+	case GitHub:
+		return "x-access-token"
+	case GitLab:
+		return "oauth2"
+	case Bitbucket:
+		return "x-token-auth"
+	case Forgejo:
+		return "syre"
+	}
+	return "syre"
+}
+
 // RecordHost marks a host as seen with the given kind (if non-empty).
 func (res *DefaultResolver) RecordHost(host string, kind Kind) {
 	host = NormalizeHost(host)

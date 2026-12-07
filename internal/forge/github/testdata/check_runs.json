@@ -1,0 +1,38 @@
+{
+  "total_count": 3,
+  "check_runs": [
+    {
+      "id": 31415926535,
+      "head_sha": "4f2a9c1d0e7b6a5f4e3d2c1b0a9d8c7b6a5f4e3d",
+      "node_id": "CR_kwDOLs5c3M8AAAAHUpqV1w",
+      "external_id": "ca395085-040a-526b-2ce8-bdc85f692774",
+      "url": "https://api.github.com/repos/acme/api/check-runs/31415926535",
+      "html_url": "https://github.com/acme/api/actions/runs/1200/job/31415926535",
+      "details_url": "https://github.com/acme/api/actions/runs/1200/job/31415926535",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-12-05T12:31:02Z",
+      "completed_at": "2026-12-05T12:33:40Z",
+      "name": "test (ubuntu-latest)",
+      "check_suite": {"id": 5550001},
+      "app": {"id": 15368, "slug": "github-actions", "name": "GitHub Actions"},
+      "pull_requests": []
+    },
+    {
+      "id": 31415926536,
+      "html_url": "https://github.com/acme/api/actions/runs/1200/job/31415926536",
+      "status": "completed",
+      "conclusion": "success",
+      "name": "lint",
+      "app": {"id": 15368, "slug": "github-actions", "name": "GitHub Actions"}
+    },
+    {
+      "id": 31415926537,
+      "html_url": "https://codecov.io/gh/acme/api/commit/4f2a9c1",
+      "status": "in_progress",
+      "conclusion": null,
+      "name": "codecov/patch",
+      "app": {"id": 254, "slug": "codecov", "name": "Codecov"}
+    }
+  ]
+}

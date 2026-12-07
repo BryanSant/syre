@@ -29,6 +29,9 @@ type fakeForge struct {
 	mergeFn        func(forge.MergeRequest) (forge.MergeResult, error)
 	reviewComments []forge.ReviewComment
 	baseUpdates    []string
+	// checks are commits' external CI (CommitChecks), by sha; none when absent.
+	checks     map[string]forge.CommitStatus
+	checkCalls int
 }
 
 func (f *fakeForge) Detect(_ context.Context, remoteURL string) (forge.Repo, error) {
@@ -487,6 +490,26 @@ func TestDeliveryModeDirectPassesTaskSIDAndSurfacesMergeMessage(t *testing.T) {
 	if rv.DeliveryStatus != store.DeliveryStatusDelivered || !strings.Contains(rv.DeliveryMessage, "syre/merged/S42") {
 		t.Fatalf("direct merge review = %+v", rv)
 	}
+}
+
+func (f *fakeForge) CommitChecks(_ context.Context, _ forge.Repo, sha string) (forge.CommitStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.checkCalls++
+	if st, ok := f.checks[sha]; ok {
+		return st, nil
+	}
+	return forge.CommitStatus{SHA: sha, State: forge.ChecksNone}, nil
+}
+
+func (f *fakeForge) setChecks(sha string, st forge.CommitStatus) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.checks == nil {
+		f.checks = map[string]forge.CommitStatus{}
+	}
+	st.SHA = sha
+	f.checks[sha] = st
 }
 
 func (f *fakeForge) UpdatePRBase(_ context.Context, _ forge.Repo, _ int, base string) error {

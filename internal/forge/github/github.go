@@ -350,66 +350,193 @@ func (c *Client) GetPR(ctx context.Context, r forge.Repo, number int) (forge.PR,
 	return raw.toForgePR(checks), nil
 }
 
+// checksForSHA is the combined state of a PR head's checks (none when they cannot be
+// read: a PR's checks are informational).
 func (c *Client) checksForSHA(ctx context.Context, r forge.Repo, sha string) forge.ChecksState {
 	if sha == "" {
 		return forge.ChecksNone
 	}
-
-	var hasAny, hasPending, hasFailed bool
-
-	// 1. Combined commit status
-	statusURL := fmt.Sprintf("%s%s/commits/%s/status", c.apiBase, repoPath(r), url.PathEscape(sha))
-	if data, _, code, err := c.do(ctx, http.MethodGet, statusURL, nil); err == nil && code == http.StatusOK {
-		var cs struct {
-			State      string `json:"state"`
-			TotalCount int    `json:"total_count"`
-		}
-		if json.Unmarshal(data, &cs) == nil && cs.TotalCount > 0 {
-			hasAny = true
-			switch cs.State {
-			case "failure", "error":
-				hasFailed = true
-			case "pending":
-				hasPending = true
-			}
-		}
-	}
-
-	// 2. Check runs
-	runsURL := fmt.Sprintf("%s%s/commits/%s/check-runs", c.apiBase, repoPath(r), url.PathEscape(sha))
-	if data, _, code, err := c.do(ctx, http.MethodGet, runsURL, nil); err == nil && code == http.StatusOK {
-		var cr struct {
-			TotalCount int `json:"total_count"`
-			CheckRuns  []struct {
-				Status     string `json:"status"`
-				Conclusion string `json:"conclusion"`
-			} `json:"check_runs"`
-		}
-		if json.Unmarshal(data, &cr) == nil && (cr.TotalCount > 0 || len(cr.CheckRuns) > 0) {
-			hasAny = true
-			for _, run := range cr.CheckRuns {
-				if run.Status != "completed" {
-					hasPending = true
-					continue
-				}
-				switch run.Conclusion {
-				case "failure", "timed_out", "cancelled", "action_required", "startup_failure":
-					hasFailed = true
-				}
-			}
-		}
-	}
-
-	switch {
-	case !hasAny:
+	st, err := c.commitStatus(ctx, r, sha, false)
+	if err != nil {
 		return forge.ChecksNone
-	case hasFailed:
+	}
+	return st.State
+}
+
+// statusState is a commit status's state.
+type statusState string
+
+const (
+	statusSuccess statusState = "success"
+	statusPending statusState = "pending"
+	statusFailure statusState = "failure"
+	statusError   statusState = "error"
+)
+
+func (s statusState) checks() forge.ChecksState {
+	switch s {
+	case statusSuccess:
+		return forge.ChecksPassed
+	case statusFailure, statusError:
 		return forge.ChecksFailed
-	case hasPending:
+	case statusPending:
+		return forge.ChecksPending
+	}
+	return forge.ChecksPending
+}
+
+// runStatus is a check run's status; runConclusion how a completed one ended.
+type (
+	runStatus     string
+	runConclusion string
+)
+
+const (
+	runQueued     runStatus = "queued"
+	runInProgress runStatus = "in_progress"
+	runCompleted  runStatus = "completed"
+	runWaiting    runStatus = "waiting"
+	runRequested  runStatus = "requested"
+	runPending    runStatus = "pending"
+
+	conclusionSuccess        runConclusion = "success"
+	conclusionFailure        runConclusion = "failure"
+	conclusionNeutral        runConclusion = "neutral"
+	conclusionCancelled      runConclusion = "cancelled"
+	conclusionSkipped        runConclusion = "skipped"
+	conclusionTimedOut       runConclusion = "timed_out"
+	conclusionActionRequired runConclusion = "action_required"
+	conclusionStale          runConclusion = "stale"
+	conclusionStartupFailure runConclusion = "startup_failure"
+)
+
+func checkRunState(status runStatus, conclusion runConclusion) forge.ChecksState {
+	switch status {
+	case runCompleted:
+	case runQueued, runInProgress, runWaiting, runRequested, runPending:
 		return forge.ChecksPending
 	default:
+		return forge.ChecksPending
+	}
+	switch conclusion {
+	case conclusionFailure, conclusionTimedOut, conclusionCancelled, conclusionActionRequired, conclusionStartupFailure:
+		return forge.ChecksFailed
+	case conclusionSuccess, conclusionNeutral, conclusionSkipped, conclusionStale:
 		return forge.ChecksPassed
 	}
+	return forge.ChecksPassed
+}
+
+type ghCheckRun struct {
+	ID         int64         `json:"id"`
+	Name       string        `json:"name"`
+	Status     runStatus     `json:"status"`
+	Conclusion runConclusion `json:"conclusion"`
+	HTMLURL    string        `json:"html_url"`
+	App        struct {
+		Slug string `json:"slug"`
+	} `json:"app"`
+}
+
+// CommitChecks is the combined state of commit sha's check runs and commit statuses,
+// with the first failed GitHub Actions job's log tail as a digest.
+func (c *Client) CommitChecks(ctx context.Context, r forge.Repo, sha string) (forge.CommitStatus, error) {
+	return c.commitStatus(ctx, r, sha, true)
+}
+
+func (c *Client) commitStatus(ctx context.Context, r forge.Repo, sha string, withLog bool) (forge.CommitStatus, error) {
+	out := forge.CommitStatus{SHA: sha}
+
+	statusURL := fmt.Sprintf("%s%s/commits/%s/status?per_page=100", c.apiBase, repoPath(r), url.PathEscape(sha))
+	data, _, code, err := c.do(ctx, http.MethodGet, statusURL, nil)
+	if err != nil {
+		return out, err
+	}
+	if code != http.StatusOK {
+		return out, mapHTTPError(code, data, "commit status")
+	}
+	var cs struct {
+		Statuses []struct {
+			Context   string      `json:"context"`
+			State     statusState `json:"state"`
+			TargetURL string      `json:"target_url"`
+		} `json:"statuses"`
+	}
+	if err := json.Unmarshal(data, &cs); err != nil {
+		return out, fmt.Errorf("github: decode commit status: %w", err)
+	}
+	for _, s := range cs.Statuses {
+		out.Checks = append(out.Checks, forge.Check{Name: s.Context, State: s.State.checks(), URL: s.TargetURL})
+	}
+
+	var failedJob *ghCheckRun
+	nextURL := fmt.Sprintf("%s%s/commits/%s/check-runs?per_page=100", c.apiBase, repoPath(r), url.PathEscape(sha))
+	for nextURL != "" {
+		data, hdr, code, err := c.do(ctx, http.MethodGet, nextURL, nil)
+		if err != nil {
+			return out, err
+		}
+		if code != http.StatusOK {
+			return out, mapHTTPError(code, data, "check runs")
+		}
+		var cr struct {
+			CheckRuns []ghCheckRun `json:"check_runs"`
+		}
+		if err := json.Unmarshal(data, &cr); err != nil {
+			return out, fmt.Errorf("github: decode check runs: %w", err)
+		}
+		for _, run := range cr.CheckRuns {
+			st := checkRunState(run.Status, run.Conclusion)
+			out.Checks = append(out.Checks, forge.Check{Name: run.Name, State: st, URL: run.HTMLURL})
+			if st == forge.ChecksFailed && failedJob == nil && run.App.Slug == "github-actions" {
+				failedJob = &run
+			}
+		}
+		nextURL = nextLinkURL(hdr.Get("Link"))
+	}
+	out.State = forge.Combine(out.Checks)
+	if withLog && failedJob != nil {
+		out.Failure = c.jobFailure(ctx, r, sha, *failedJob)
+	}
+	return out, nil
+}
+
+// jobFailure reads a failed Actions job's log (GitHub redirects to its storage) and
+// makes its digest; nil when the log cannot be read (expired, no permission).
+func (c *Client) jobFailure(ctx context.Context, r forge.Repo, sha string, run ghCheckRun) *forge.CheckFailure {
+	endpoint := fmt.Sprintf("%s%s/actions/jobs/%d/logs", c.apiBase, repoPath(r), run.ID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", apiVersionHeader)
+	req.Header.Set("User-Agent", "syre")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	// The log is behind a redirect to a signed storage URL, which takes no token.
+	hc := *c.httpClient
+	hc.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return http.ErrUseLastResponse
+		}
+		r.Header.Del("Authorization")
+		return nil
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	log, err := forge.ReadTail(resp.Body, forge.LogTailBytes, 0)
+	if err != nil {
+		return nil
+	}
+	return &forge.CheckFailure{Job: run.Name, URL: run.HTMLURL, Digest: forge.FailureDigest("GitHub Actions", run.Name, sha, log)}
 }
 
 func (c *Client) MergePR(ctx context.Context, r forge.Repo, number int, req forge.MergeRequest) (forge.MergeResult, error) {

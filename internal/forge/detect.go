@@ -78,6 +78,8 @@ func KnownHostKind(host string) (Kind, bool) {
 		return GitLab, true
 	case "codeberg.org":
 		return Forgejo, true
+	case "bitbucket.org":
+		return Bitbucket, true
 	default:
 		return "", false
 	}
@@ -99,6 +101,11 @@ func APIBaseFor(scheme string, kind Kind, host string) string {
 		return scheme + "://" + host + "/api/v4"
 	case Forgejo:
 		return scheme + "://" + host + "/api/v1"
+	case Bitbucket:
+		if host == "bitbucket.org" {
+			return scheme + "://api.bitbucket.org/2.0"
+		}
+		return scheme + "://" + host + "/2.0"
 	default:
 		return scheme + "://" + host
 	}

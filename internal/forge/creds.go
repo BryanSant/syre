@@ -266,7 +266,7 @@ func (c *CredDiscovery) Discover(ctx context.Context, host string, kind Kind) (C
 		if tok := c.fromGlab(ctx, host); tok != "" {
 			return Credential{Host: host, Token: tok, Source: "glab"}, nil
 		}
-	case Forgejo: // no CLI login to read
+	case Forgejo, Bitbucket, "": // no CLI login to read ("": a tracker's host)
 	}
 
 	return Credential{}, fmt.Errorf("%w: %s", ErrNoCredential, host)
