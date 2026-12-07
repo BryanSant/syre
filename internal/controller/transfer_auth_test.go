@@ -161,7 +161,7 @@ func TestTransferGrantExpiresAndIsSingleUse(t *testing.T) {
 	if g.NotAfter.Sub(g.IssuedAt) != transferkey.MaxGrantTTL {
 		t.Fatalf("an hour's TTL was not capped: %s", g.NotAfter.Sub(g.IssuedAt))
 	}
-	if g.SenderKey != fp || g.Dest == "" || g.Encoding != protocol.TransferEncodingNone {
+	if g.SenderKey != fp || g.Dest == "" || g.Encoding != protocol.TransferEncodingZstd {
 		t.Fatalf("grant %+v", g)
 	}
 	// The receiver verifies it with the hub's grant key and the key on A's peer line.
