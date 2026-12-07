@@ -109,7 +109,7 @@ func (s *Server) compose(cfg config.ControllerConfig) error {
 	return s.hub.compose(composeConfig{
 		blobs: disk, maxBlob: maxBlob, registryUploads: uploads, incidents: incidentConfig(cfg.Incidents),
 		maintenance: maintenance.Config{MaxOpenIssues: cfg.Maintenance.MaxOpenIssues}, hubDir: hubDataDir(cfg),
-		gitDir: gitDir(cfg), git: githost.Config{MaxRequestBytes: cfg.Git.MaxRequestBytes(), Timeout: cfg.Git.Timeout()},
+		gitDir: gitDir(cfg), git: githost.Config{MaxRequestBytes: cfg.Git.MaxRequestBytes(), Timeout: cfg.Git.Timeout(), PollInterval: cfg.Git.PollInterval()},
 		credentials: machineGitCredentials{s},
 	})
 }
@@ -185,7 +185,7 @@ func (h *Hub) compose(cc composeConfig) error {
 	})
 	gitDeps := githost.Deps{
 		Store: githostsql.New(db, outbox), Repos: coreHostedRepos{h}, Events: bus, Fleet: h.dispatch, Machines: coreGitMachines{h},
-		Dir: cc.gitDir, Config: cc.git, Logger: h.logger,
+		Remotes: coreRemotes{h}, Dir: cc.gitDir, Config: cc.git, Logger: h.logger,
 	}
 	if cc.credentials != nil {
 		gitDeps.Credentials = cc.credentials
@@ -229,6 +229,7 @@ func (h *Hub) compose(cc composeConfig) error {
 	events.On(bus, "pipeline.run-pushed-commit", pipes.OnRefsUpdated)
 	events.On(bus, "githost.keep-deleted-repo", git.OnRepoDeleted)
 	events.On(bus, "githost.mirror-pushed-refs", git.OnRefsUpdated)
+	events.On(bus, "githost.note-delivered-head", git.OnMergeLanded)
 	events.On(bus, "pipeline.forget-deleted-repo", pipes.OnRepoDeleted)
 	events.On(bus, "pipeline.forget-deleted-project", pipes.OnProjectDeleted)
 	events.On(bus, "pulse.pipeline-failed", h.onPipelineRunFinished)
@@ -290,6 +291,7 @@ func (h *Hub) compose(cc composeConfig) error {
 	h.goBackground(incs.Run)
 	h.goBackground(maint.Run)
 	h.goBackground(func(ctx context.Context) { deploys.WatchExternal(ctx, cc.externalInterval) })
+	h.goBackground(git.RunPolls)
 	h.goBackground(func(ctx context.Context) {
 		// A push recorded on disk but not in the database (the hub stopped between the
 		// two) is published now.

@@ -50,3 +50,18 @@ CREATE TABLE hosted_repo_mirrors (
     synced_at    TEXT,
     updated_at   TEXT NOT NULL
 );
+
+-- What the hub last read of the default branch of a repo with an external remote (the
+-- legacy core's repo, by id), polled for pushes made outside Syre: branch and sha the
+-- head, failures the polls that failed in a row (error the last one's), next_at when it
+-- is read again, changed_at when sha last changed.
+CREATE TABLE remote_heads (
+    repo_id    TEXT PRIMARY KEY,
+    branch     TEXT NOT NULL,
+    sha        TEXT NOT NULL,
+    failures   INTEGER NOT NULL DEFAULT 0,
+    error      TEXT NOT NULL DEFAULT '',
+    checked_at TEXT NOT NULL,
+    next_at    TEXT NOT NULL,
+    changed_at TEXT NOT NULL
+) WITHOUT ROWID;

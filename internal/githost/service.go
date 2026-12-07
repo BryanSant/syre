@@ -80,6 +80,9 @@ type Deps struct {
 	Machines Machines
 	// Blobs keeps the bundles mirrors fetch over their link (nil: no mirrors).
 	Blobs blob.Store
+	// Remotes lists the repos with an external remote, whose default branch the hub
+	// polls (nil: no polling).
+	Remotes Remotes
 	// Dir is the git directory, absolute ("": the hub hosts no repos).
 	Dir    string
 	Config Config
@@ -96,6 +99,7 @@ type Service struct {
 	creds    Credentials
 	machines Machines
 	blobs    blob.Store
+	remotes  Remotes
 	dir      string
 	cfg      Config
 	logger   *slog.Logger
@@ -114,7 +118,7 @@ type Service struct {
 // Machines and Blobs it keeps hosted repos' mirrors on machines (mirror.go).
 func New(d Deps) (*Service, error) {
 	s := &Service{store: d.Store, repos: d.Repos, bus: d.Events, fleet: d.Fleet, creds: d.Credentials, machines: d.Machines,
-		blobs: d.Blobs, dir: d.Dir, cfg: d.Config, logger: cmp.Or(d.Logger, slog.Default()), locks: map[string]*sync.Mutex{}}
+		blobs: d.Blobs, remotes: d.Remotes, dir: d.Dir, cfg: d.Config, logger: cmp.Or(d.Logger, slog.Default()), locks: map[string]*sync.Mutex{}}
 	if s.cfg.Timeout <= 0 {
 		s.cfg.Timeout = DefaultTimeout
 	}
@@ -550,10 +554,17 @@ func (s *Service) Discard(ctx context.Context, repoID string) error {
 // person deletes it from there for good.
 const DeletedDir = "deleted"
 
-// OnRepoDeleted moves a deleted repo's bare repository to <git dir>/deleted (the hub may
-// have been its only copy) and forgets it. Deleting nothing is fine.
+// OnRepoDeleted forgets a deleted repo's polled head; for a hosted repo it moves its bare
+// repository to <git dir>/deleted (the hub may have been its only copy) and forgets it.
+// Deleting nothing is fine.
 func (s *Service) OnRepoDeleted(ctx context.Context, _ events.Meta, ev events.RepoDeleted) error {
-	if ev.RepoID == "" || s.dir == "" {
+	if ev.RepoID == "" {
+		return nil
+	}
+	if err := s.store.DeleteRemoteHead(ctx, ev.RepoID); err != nil {
+		return err
+	}
+	if s.dir == "" {
 		return nil
 	}
 	r, err := s.store.Get(ctx, ev.RepoID)

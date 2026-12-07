@@ -43,7 +43,8 @@ const (
 	// TriggerManual: a person (REST) asked for a run at a ref or commit.
 	TriggerManual = "manual"
 	// TriggerPush: a push (or an import) changed the default branch of a repo the hub
-	// hosts (githost.RefsUpdated).
+	// hosts, or a push outside Syre moved the default branch of a repo's external remote
+	// (githost.RefsUpdated; the git host polls such remotes).
 	TriggerPush = "push"
 )
 

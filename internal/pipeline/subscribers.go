@@ -53,10 +53,13 @@ func (s *Service) OnMergeLanded(ctx context.Context, m events.Meta, ev events.Me
 	return err
 }
 
-// OnRefsUpdated queues a run at the new head of a hosted repo's default branch when a
-// push (any push: a delivery's, a person's, an import) moved it. A deleted branch, a
-// tag, another branch and every branch under syre/ start nothing. The run is keyed by
-// the event, so a redelivery returns the run the first delivery queued.
+// OnRefsUpdated queues a run at the new head of a repo's default branch when a push moved
+// it: any push to a hosted repo (a delivery's, a person's, an import), or a push made
+// outside Syre that the git host saw by polling a repo's external remote. A deleted
+// branch, a tag, another branch and every branch under syre/ start nothing. The run is
+// keyed by the event, so a redelivery returns the run the first delivery queued; a
+// polled head that already has a run (a merge Syre made, whose MergeLanded queued it) is
+// not run again (Request.Once).
 func (s *Service) OnRefsUpdated(ctx context.Context, m events.Meta, ev githost.RefsUpdated) error {
 	if ev.RepoID == "" {
 		return nil
@@ -79,7 +82,7 @@ func (s *Service) OnRefsUpdated(ctx context.Context, m events.Meta, ev githost.R
 		}
 		_, err := s.Queue(context.WithoutCancel(ctx), Request{
 			ProjectID: projectID, RepoID: repo.ID, Ref: branch, SHA: c.New, Trigger: TriggerPush,
-			Key: "push:" + strconv.FormatInt(m.ID, 10) + ":" + branch,
+			Key: "push:" + strconv.FormatInt(m.ID, 10) + ":" + branch, Once: ev.Polled,
 		})
 		if errors.Is(err, ErrInvalid) || errors.Is(err, ErrNotFound) {
 			s.logger.Warn("queue pipeline run after push failed", "repo", repo.Name, "ref", branch, "err", err)

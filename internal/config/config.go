@@ -99,17 +99,29 @@ type GitConfig struct {
 	// SSHListen is where the hub serves its hosted repos over SSH (e.g. ":2222"). Empty,
 	// the default, serves no SSH.
 	SSHListen string `toml:"ssh_listen,omitempty"`
+	// PollSeconds is how often the hub reads the default branch of each repo with an
+	// external remote, for pushes made outside Syre (0: DefaultGitPollSeconds; -1: never).
+	PollSeconds int `toml:"poll_seconds,omitempty"`
 }
 
 // Defaults of [git].
 const (
 	DefaultGitMaxRequestMB   = 2048
 	DefaultGitTimeoutMinutes = 30
+	DefaultGitPollSeconds    = 60
 )
 
 // MaxRequestBytes is the largest git request body the hub accepts, in bytes.
 func (g GitConfig) MaxRequestBytes() int64 {
 	return int64(cmp.Or(max(g.MaxRequestMB, 0), DefaultGitMaxRequestMB)) << 20
+}
+
+// PollInterval is how often a repo's external remote is polled (negative: never).
+func (g GitConfig) PollInterval() time.Duration {
+	if g.PollSeconds < 0 {
+		return -1
+	}
+	return time.Duration(cmp.Or(g.PollSeconds, DefaultGitPollSeconds)) * time.Second
 }
 
 // Timeout bounds one git request.

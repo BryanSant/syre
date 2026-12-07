@@ -180,6 +180,11 @@ type Request struct {
 	TaskID    string
 	// Key, when set, makes the request idempotent (Run.Key).
 	Key string
+	// Once: a commit that already has a run on Ref (in any state), or a run on Ref still
+	// queued with no commit yet (it builds the branch's head when it starts), is not run
+	// again; that run is returned. For a polled push, which may be a merge Syre made and
+	// is building already.
+	Once bool
 }
 
 // Queue queues a run. A run of the same repo at the same commit that is still queued or
@@ -204,6 +209,17 @@ func (s *Service) Queue(ctx context.Context, req Request) (Run, error) {
 	}
 	if !repo.HasProject(req.ProjectID) {
 		return Run{}, fmt.Errorf("%w: repo %s is not in the project", ErrNotFound, repo.Name)
+	}
+	if req.Once && req.SHA != "" && req.Ref != "" {
+		runs, err := s.store.ListRuns(ctx, RunFilter{RepoID: repo.ID, Ref: req.Ref, Limit: 50})
+		if err != nil {
+			return Run{}, err
+		}
+		for _, r := range runs {
+			if r.SHA == req.SHA || (r.SHA == "" && r.State == protocol.PipelineQueued) {
+				return r, nil
+			}
+		}
 	}
 	if req.SHA != "" {
 		live, err := s.store.ListRuns(ctx, RunFilter{RepoID: repo.ID, States: []string{protocol.PipelineQueued, protocol.PipelineRunning}})
