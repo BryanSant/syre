@@ -291,6 +291,48 @@ func TestClaudeConfigDirs(t *testing.T) {
 	}
 }
 
+// A watched row's /clear: the row's report says Reset once, and the watch sends one
+// reset with the new conversation's events numbered from 1 (the hub and the open tab
+// replace the transcript with them), then goes on numbering that conversation.
+func TestObservedWatchResetsOnClear(t *testing.T) {
+	h := newObsHarness(t, nil)
+	h.write("projects/-work-demo/s1.jsonl", fixture(t), h.now.Add(-time.Minute))
+	h.pidFile(4242, "s1", "idle", "")
+	h.procs.procs = []shells.Proc{{PID: 4242, PPID: 1, Start: h.now.Add(-time.Hour)}}
+	if got := h.poll(); len(got) != 1 || got[0].Reset {
+		t.Fatalf("first: %+v", got)
+	}
+	if res := h.o.Transcript(context.Background(), protocol.ObservedTranscriptRequest{ExternalID: "s1", Watch: true}); !res.Available || len(res.Events) < 2 {
+		t.Fatalf("transcript: %+v", res)
+	}
+
+	prompt := `{"type":"user","message":{"role":"user","content":"Fix the flaky test"},"uuid":"u9","timestamp":"2026-01-01T00:00:01Z"}` + "\n"
+	h.write("projects/-work-demo/s2.jsonl", prompt, h.now)
+	h.pidFile(4242, "s2", "busy", "")
+	got := h.poll()
+	if len(got) != 1 || got[0].ExternalID != "s1" || !got[0].Reset || got[0].Title != "Fix the flaky test" {
+		t.Fatalf("after /clear: %+v", got)
+	}
+	var sent []protocol.ObservedEvents
+	h.o.pollWatches(context.Background(), func(e protocol.ObservedEvents) { sent = append(sent, e) })
+	if len(sent) != 1 || !sent[0].Reset || len(sent[0].Events) == 0 || sent[0].Events[0].Seq != 1 ||
+		sent[0].Events[0].Kind != protocol.EventUserMessage || sent[0].Events[0].Text != "Fix the flaky test" {
+		t.Fatalf("the watch after /clear: %+v", sent)
+	}
+	last := sent[0].Events[len(sent[0].Events)-1].Seq
+
+	reply := `{"type":"assistant","message":{"id":"m9","role":"assistant","content":[{"type":"text","text":"Looking."}]},"uuid":"a9","timestamp":"2026-01-01T00:00:02Z"}` + "\n"
+	h.write("projects/-work-demo/s2.jsonl", prompt+reply, h.now.Add(time.Second))
+	if got := h.poll(); len(got) > 0 && got[0].Reset {
+		t.Fatalf("a later report resets again: %+v", got)
+	}
+	sent = nil
+	h.o.pollWatches(context.Background(), func(e protocol.ObservedEvents) { sent = append(sent, e) })
+	if len(sent) != 1 || sent[0].Reset || sent[0].Events[0].Seq != last+1 {
+		t.Fatalf("the watch after the reply: %+v", sent)
+	}
+}
+
 func TestObservedTranscriptAndWatch(t *testing.T) {
 	h := newObsHarness(t, nil)
 	lines := fixture(t)
