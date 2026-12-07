@@ -93,7 +93,7 @@ func TestTransferKeyRegistrationAndRotation(t *testing.T) {
 	}
 
 	// A grant from A, then A rotates its key: the grant is revoked, B is told.
-	_, g, err := th.h.AuthorizeTransfer(ctx, TransferRequest{From: xferA, To: xferB, Kind: protocol.TransferKindBundle})
+	_, g, err := th.h.AuthorizeTransfer(ctx, TransferRequest{From: xferA, To: xferB, Kind: protocol.TransferKindFiles})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestTransferGrantExpiresAndIsSingleUse(t *testing.T) {
 	ctx := context.Background()
 	fp := transferkey.Fingerprint(pubA)
 
-	sg, g, err := th.h.AuthorizeTransfer(ctx, TransferRequest{From: xferA, To: xferB, Kind: protocol.TransferKindBundle, TTL: time.Hour})
+	sg, g, err := th.h.AuthorizeTransfer(ctx, TransferRequest{From: xferA, To: xferB, Kind: protocol.TransferKindFiles, TTL: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestTransferGrantExpiresAndIsSingleUse(t *testing.T) {
 	}
 
 	// An expired grant is refused.
-	_, short, err := th.h.AuthorizeTransfer(ctx, TransferRequest{From: xferA, To: xferB, Kind: protocol.TransferKindWorktree, TTL: 20 * time.Millisecond})
+	_, short, err := th.h.AuthorizeTransfer(ctx, TransferRequest{From: xferA, To: xferB, Kind: protocol.TransferKindFiles, TTL: 20 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,9 +205,9 @@ func TestTransferGrantExpiresAndIsSingleUse(t *testing.T) {
 
 	// No grant for a machine without a key, to itself, or with a path as its staging name.
 	for name, req := range map[string]TransferRequest{
-		"no key": {From: xferB, To: xferA, Kind: protocol.TransferKindBundle},
-		"self":   {From: xferA, To: xferA, Kind: protocol.TransferKindBundle},
-		"path":   {From: xferA, To: xferB, Kind: protocol.TransferKindBundle, Dest: "../x"},
+		"no key": {From: xferB, To: xferA, Kind: protocol.TransferKindFiles},
+		"self":   {From: xferA, To: xferA, Kind: protocol.TransferKindFiles},
+		"path":   {From: xferA, To: xferB, Kind: protocol.TransferKindFiles, Dest: "../x"},
 		"kind":   {From: xferA, To: xferB, Kind: "shell"},
 	} {
 		if _, _, err := th.h.AuthorizeTransfer(ctx, req); err == nil {
@@ -235,11 +235,11 @@ func TestTransferKeyRevokedOnMachineRemoval(t *testing.T) {
 	if _, err := h.registerTransferKey(ctx, xferB, pubB); err != nil {
 		t.Fatal(err)
 	}
-	_, out, err := h.AuthorizeTransfer(ctx, TransferRequest{From: xferA, To: xferB, Kind: protocol.TransferKindBundle})
+	_, out, err := h.AuthorizeTransfer(ctx, TransferRequest{From: xferA, To: xferB, Kind: protocol.TransferKindFiles})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, in, err := h.AuthorizeTransfer(ctx, TransferRequest{From: xferB, To: xferA, Kind: protocol.TransferKindBundle})
+	_, in, err := h.AuthorizeTransfer(ctx, TransferRequest{From: xferB, To: xferA, Kind: protocol.TransferKindFiles})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestTransferKeyRevokedOnMachineRemoval(t *testing.T) {
 	if ev := transferAudits(t, lt.st, AuditTransferKeyRevoke); len(ev) != 1 || ev[0].WorkerID != xferA {
 		t.Fatalf("revoke audits %+v", ev)
 	}
-	if _, _, err := h.AuthorizeTransfer(ctx, TransferRequest{From: xferA, To: xferB, Kind: protocol.TransferKindBundle}); err == nil {
+	if _, _, err := h.AuthorizeTransfer(ctx, TransferRequest{From: xferA, To: xferB, Kind: protocol.TransferKindFiles}); err == nil {
 		t.Fatal("authorized a removed machine")
 	}
 	if p, _ := h.transferPeers(ctx); len(p.Peers) != 1 || p.Peers[0].WorkerID != xferB {

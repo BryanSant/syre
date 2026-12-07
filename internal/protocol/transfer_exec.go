@@ -6,43 +6,35 @@ import (
 	"time"
 )
 
-// Transfer execution (SYR-M32P9, docs/design/transfer-channel.md). The hub moves repo
-// state from machine A to machine B (controller Hub.MoveRepoState):
+// Transfer execution (SYR-M32P9, docs/design/transfer-channel.md). The hub moves files
+// that are not git's business from machine A to machine B (controller
+// Hub.MoveFiles):
 //
-//  1. transfer.prepare (hub → A): A writes the bundle or worktree tarball into its own
-//     outbox and answers with its size, SHA-256 and the repo's remote.
-//  2. Shared remote, when B has a checkout of the same remote (bundles only):
-//     transfer.remote.push (hub → A) pushes the refs under refs/syre/transfer/<id>/,
-//     transfer.remote.fetch (hub → B) fetches them into B's checkout, and
-//     transfer.remote.cleanup (hub → A) deletes them from the remote again.
-//  3. Otherwise, with a grant: transfer.expect (hub → B), then transfer.send (hub → A).
+//  1. transfer.prepare (hub → A): A writes the files' tarball into its own outbox and
+//     answers with its size and SHA-256.
+//  2. With a grant: transfer.expect (hub → B), then transfer.send (hub → A).
 //     A runs ssh to B (direct; `syred receive` is the forced command) and, when that
 //     fails before B accepts the grant, relays through the hub: transfer.relay.open
 //     (A → hub → B), binary chunk frames of encoded bytes (A → hub → B; the hub never
 //     decodes them), transfer.relay.ack (B → hub → A) for flow control,
 //     transfer.relay.close (A → hub → B) and transfer.relay.done (B → hub).
-//  4. transfer.commit (hub → B) moves the staged data into place once A's checksum
+//  3. transfer.commit (hub → B) moves the staged data into place once A's checksum
 //     matches B's receipt; transfer.discard drops it otherwise.
 //
 // transfer.probe (hub → A) checks that A can ssh to B with its transfer key, without
 // a grant; the hub caches the answer.
 const (
-	MsgTransferPrepare        = "transfer.prepare"
-	MsgTransferPrepareResult  = "transfer.prepare.result"
-	MsgTransferExpect         = "transfer.expect"
-	MsgTransferExpectResult   = "transfer.expect.result"
-	MsgTransferSend           = "transfer.send"
-	MsgTransferSendResult     = "transfer.send.result"
-	MsgTransferProbe          = "transfer.probe"
-	MsgTransferProbeResult    = "transfer.probe.result"
-	MsgTransferCommit         = "transfer.commit"
-	MsgTransferCommitResult   = "transfer.commit.result"
-	MsgTransferDiscard        = "transfer.discard"
-	MsgTransferRemotePush     = "transfer.remote.push"
-	MsgTransferRemotePushRes  = "transfer.remote.push.result"
-	MsgTransferRemoteFetch    = "transfer.remote.fetch"
-	MsgTransferRemoteFetchRes = "transfer.remote.fetch.result"
-	MsgTransferRemoteCleanup  = "transfer.remote.cleanup"
+	MsgTransferPrepare       = "transfer.prepare"
+	MsgTransferPrepareResult = "transfer.prepare.result"
+	MsgTransferExpect        = "transfer.expect"
+	MsgTransferExpectResult  = "transfer.expect.result"
+	MsgTransferSend          = "transfer.send"
+	MsgTransferSendResult    = "transfer.send.result"
+	MsgTransferProbe         = "transfer.probe"
+	MsgTransferProbeResult   = "transfer.probe.result"
+	MsgTransferCommit        = "transfer.commit"
+	MsgTransferCommitResult  = "transfer.commit.result"
+	MsgTransferDiscard       = "transfer.discard"
 
 	MsgTransferRelayOpen   = "transfer.relay.open"
 	MsgTransferRelayOpened = "transfer.relay.opened"
@@ -54,26 +46,17 @@ const (
 
 // Transfer paths, in the order the hub tries them.
 const (
-	TransferPathRemote = "remote"
 	TransferPathDirect = "direct"
 	TransferPathRelay  = "relay"
 )
 
-// TransferRemoteRefPrefix is where a transfer's refs go on a shared remote and in B's
-// checkout: refs/syre/transfer/<transfer id>/<ref without refs/>.
-const TransferRemoteRefPrefix = "refs/syre/transfer/"
-
-// TransferPreparePayload asks A to write a bundle (Repo and Refs; no Refs means the
-// checked-out branch), a worktree tarball (Dir: the work tree's tracked and
-// untracked, non-ignored files), or an explicit set of files (Dir + Paths) into its
+// TransferPreparePayload asks A to write a tarball of Paths (relative to Dir) into its
 // outbox under TransferID.
 type TransferPreparePayload struct {
 	TransferID string   `json:"transfer_id"`
 	Kind       string   `json:"kind"`
-	Repo       string   `json:"repo,omitempty"`
-	Refs       []string `json:"refs,omitempty"`
-	Dir        string   `json:"dir,omitempty"`
-	Paths      []string `json:"paths,omitempty"`
+	Dir        string   `json:"dir"`
+	Paths      []string `json:"paths"`
 }
 
 // TransferPrepareResult answers transfer.prepare.
@@ -84,11 +67,6 @@ type TransferPrepareResult struct {
 	Bytes  int64  `json:"bytes"`
 	SHA256 string `json:"sha256,omitempty"`
 	Files  int    `json:"files,omitzero"`
-	// Refs maps each bundled ref to its commit. RemoteURL is the repo's primary remote
-	// (normalized), "" when it has none; Repo is the repository root.
-	Refs      map[string]string `json:"refs,omitempty"`
-	RemoteURL string            `json:"remote_url,omitempty"`
-	Repo      string            `json:"repo,omitempty"`
 }
 
 // TransferDirect is how A reaches B over ssh: B's SSH target and the host key lines the
@@ -186,34 +164,6 @@ type TransferCommitResult struct {
 type TransferDiscardPayload struct {
 	TransferID string `json:"transfer_id"`
 	Dest       string `json:"dest,omitempty"`
-}
-
-// TransferRemotePushPayload asks A to push the prepared transfer's refs to the remote
-// of Repo whose URL is RemoteURL, under refs/syre/transfer/<id>/. The cleanup message
-// carries the same payload and deletes them.
-type TransferRemotePushPayload struct {
-	TransferID string `json:"transfer_id"`
-	Repo       string `json:"repo"`
-	RemoteURL  string `json:"remote_url"`
-}
-
-// TransferRemoteResult answers transfer.remote.push and transfer.remote.fetch: the
-// refs pushed (or fetched) and their commits.
-type TransferRemoteResult struct {
-	OK    bool              `json:"ok"`
-	Error string            `json:"error,omitempty"`
-	Refs  map[string]string `json:"refs,omitempty"`
-}
-
-// TransferRemoteFetchPayload asks B to fetch the pushed refs into its checkout Repo of
-// RemoteURL. B checks Grant (against SenderPubKey) and spends it; the fetched commits
-// must be exactly Refs.
-type TransferRemoteFetchPayload struct {
-	Grant        SignedTransferGrant `json:"grant"`
-	SenderPubKey string              `json:"sender_pubkey"`
-	Repo         string              `json:"repo"`
-	RemoteURL    string              `json:"remote_url"`
-	Refs         map[string]string   `json:"refs"`
 }
 
 // TransferRelayPayload names one relayed transfer (open, opened, abort).

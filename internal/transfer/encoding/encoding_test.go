@@ -80,7 +80,7 @@ func TestRoundTrip(t *testing.T) {
 }
 
 func TestForKindAndUnknown(t *testing.T) {
-	if ForKind(protocol.TransferKindBundle) != None || ForKind(protocol.TransferKindWorktree) != Zstd || ForKind("x") != "" {
+	if ForKind(protocol.TransferKindFiles) != Zstd || ForKind("bundle") != "" || ForKind("x") != "" {
 		t.Fatal("ForKind")
 	}
 	if _, err := NewWriter(io.Discard, "gzip", 0); !errors.Is(err, ErrUnknown) {

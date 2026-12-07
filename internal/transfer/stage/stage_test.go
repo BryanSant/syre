@@ -9,8 +9,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -62,29 +60,10 @@ func tarOf(t *testing.T, entries map[string]string, extra ...*tar.Header) []byte
 	return buf.Bytes()
 }
 
-func bundleBytes(t *testing.T) []byte {
+// filesTar is a files transfer's tarball, sent as it is (encoding none).
+func filesTar(t *testing.T) []byte {
 	t.Helper()
-	dir := t.TempDir()
-	run := func(args ...string) {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-	}
-	run("init", "-q", "-b", "main")
-	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	run("add", "a.txt")
-	run("commit", "-q", "-m", "one")
-	run("bundle", "create", "-q", "b.bundle", "main")
-	b, err := os.ReadFile(filepath.Join(dir, "b.bundle"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
+	return tarOf(t, map[string]string{"bin/tool": "a binary", "logs/run.log": "hello\n"})
 }
 
 func sum(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
@@ -99,10 +78,10 @@ func staged(t *testing.T, state string) []string {
 	return out
 }
 
-func TestReceiveBundleAndCommit(t *testing.T) {
+func TestReceiveFilesAndCommit(t *testing.T) {
 	state := t.TempDir()
-	b := bundleBytes(t)
-	g := grant(protocol.TransferKindBundle, encoding.None, int64(len(b)))
+	b := filesTar(t)
+	g := grant(protocol.TransferKindFiles, encoding.None, int64(len(b)))
 	rec, err := Receive(context.Background(), state, g, protocol.TransferPathDirect, bytes.NewReader(b))
 	if err != nil {
 		t.Fatal(err)
@@ -119,15 +98,15 @@ func TestReceiveBundleAndCommit(t *testing.T) {
 	}
 	got, _ := os.ReadFile(path)
 	if !bytes.Equal(got, b) {
-		t.Fatal("committed bundle differs")
+		t.Fatal("committed tarball differs")
 	}
 }
 
-func TestReceiveWorktreeZstd(t *testing.T) {
+func TestReceiveFilesZstd(t *testing.T) {
 	state := t.TempDir()
 	tb := tarOf(t, map[string]string{"src/main.go": "package main\n", "README.md": "hi\n"})
 	enc := encode(t, encoding.Zstd, tb)
-	g := grant(protocol.TransferKindWorktree, encoding.Zstd, int64(len(tb)))
+	g := grant(protocol.TransferKindFiles, encoding.Zstd, int64(len(tb)))
 	rec, err := Receive(context.Background(), state, g, protocol.TransferPathRelay, bytes.NewReader(enc))
 	if err != nil {
 		t.Fatal(err)
@@ -139,26 +118,24 @@ func TestReceiveWorktreeZstd(t *testing.T) {
 
 // Failures leave nothing staged.
 func TestReceiveRefusals(t *testing.T) {
-	b := bundleBytes(t)
+	b := filesTar(t)
 	tb := tarOf(t, map[string]string{"a": "aaaa"})
-	corrupt := bytes.Clone(b)
-	corrupt[len(corrupt)-30] ^= 0xff // inside the pack
 	cases := []struct {
 		name string
 		g    protocol.TransferGrant
 		data []byte
 		want error
 	}{
-		{"over the cap", grant(protocol.TransferKindBundle, encoding.None, int64(len(b))-1), b, encoding.ErrTooLarge},
-		{"zstd grant, plain stream", grant(protocol.TransferKindWorktree, encoding.Zstd, 1<<20), tb, encoding.ErrCorrupt},
-		{"none grant, zstd stream", grant(protocol.TransferKindWorktree, encoding.None, 1<<20), encode(t, encoding.Zstd, tb), ErrBadTar},
-		{"corrupt pack", grant(protocol.TransferKindBundle, encoding.None, 1<<20), corrupt, ErrBadBundle},
-		{"not a bundle", grant(protocol.TransferKindBundle, encoding.None, 1<<20), []byte("# v2 git bundle\nnonsense"), ErrBadBundle},
-		{"path traversal", grant(protocol.TransferKindWorktree, encoding.None, 1<<20), tarOf(t, map[string]string{"../evil": "x"}), ErrBadTar},
-		{"absolute path", grant(protocol.TransferKindWorktree, encoding.None, 1<<20), tarOf(t, map[string]string{"/etc/evil": "x"}), ErrBadTar},
-		{"escaping symlink", grant(protocol.TransferKindWorktree, encoding.None, 1<<20),
+		{"over the cap", grant(protocol.TransferKindFiles, encoding.None, int64(len(b))-1), b, encoding.ErrTooLarge},
+		{"zstd grant, plain stream", grant(protocol.TransferKindFiles, encoding.Zstd, 1<<20), tb, encoding.ErrCorrupt},
+		{"none grant, zstd stream", grant(protocol.TransferKindFiles, encoding.None, 1<<20), encode(t, encoding.Zstd, tb), ErrBadTar},
+		{"not a tarball", grant(protocol.TransferKindFiles, encoding.None, 1<<20), []byte("# v2 git bundle\nnonsense"), ErrBadTar},
+		{"unknown kind", grant("bundle", encoding.None, 1<<20), tb, transferkey.ErrMalformed},
+		{"path traversal", grant(protocol.TransferKindFiles, encoding.None, 1<<20), tarOf(t, map[string]string{"../evil": "x"}), ErrBadTar},
+		{"absolute path", grant(protocol.TransferKindFiles, encoding.None, 1<<20), tarOf(t, map[string]string{"/etc/evil": "x"}), ErrBadTar},
+		{"escaping symlink", grant(protocol.TransferKindFiles, encoding.None, 1<<20),
 			tarOf(t, nil, &tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "../../etc/passwd"}), ErrBadTar},
-		{"device", grant(protocol.TransferKindWorktree, encoding.None, 1<<20),
+		{"device", grant(protocol.TransferKindFiles, encoding.None, 1<<20),
 			tarOf(t, nil, &tar.Header{Name: "dev", Typeflag: tar.TypeChar}), ErrBadTar},
 	}
 	for _, c := range cases {
@@ -180,7 +157,7 @@ func TestReceiveChecksFreeSpace(t *testing.T) {
 	freeBytesFn = func(string) (uint64, error) { return 1 << 20, nil }
 	t.Cleanup(func() { freeBytesFn = old })
 	state := t.TempDir()
-	_, err := Receive(context.Background(), state, grant(protocol.TransferKindBundle, encoding.None, 1<<30), protocol.TransferPathDirect, bytes.NewReader(nil))
+	_, err := Receive(context.Background(), state, grant(protocol.TransferKindFiles, encoding.None, 1<<30), protocol.TransferPathDirect, bytes.NewReader(nil))
 	if !errors.Is(err, ErrNoSpace) {
 		t.Fatalf("err %v", err)
 	}
@@ -188,8 +165,8 @@ func TestReceiveChecksFreeSpace(t *testing.T) {
 
 func TestReceiveRefusesAStagedName(t *testing.T) {
 	state := t.TempDir()
-	b := bundleBytes(t)
-	g := grant(protocol.TransferKindBundle, encoding.None, int64(len(b)))
+	b := filesTar(t)
+	g := grant(protocol.TransferKindFiles, encoding.None, int64(len(b)))
 	if _, err := Receive(context.Background(), state, g, "direct", bytes.NewReader(b)); err != nil {
 		t.Fatal(err)
 	}
@@ -200,8 +177,8 @@ func TestReceiveRefusesAStagedName(t *testing.T) {
 
 func TestCommitMismatchDiscards(t *testing.T) {
 	state := t.TempDir()
-	b := bundleBytes(t)
-	g := grant(protocol.TransferKindBundle, encoding.None, int64(len(b)))
+	b := filesTar(t)
+	g := grant(protocol.TransferKindFiles, encoding.None, int64(len(b)))
 	if _, err := Receive(context.Background(), state, g, "relay", io.NopCloser(bytes.NewReader(b))); err != nil {
 		t.Fatal(err)
 	}

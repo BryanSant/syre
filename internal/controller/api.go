@@ -409,7 +409,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/review-decisions", s.requireBrowserAuth(s.handleReviewDecisions))
 	s.mux.Handle("GET /api/audit", s.requireBrowserAuth(s.handleListAudit))
 	// Transfer execution (SYR-M32P9): move repo state between machines, probe a pair.
-	s.mux.Handle("POST /api/transfers", s.requireBrowserAuth(s.handleMoveRepoState))
+	s.mux.Handle("POST /api/transfers", s.requireBrowserAuth(s.handleMoveFiles))
 	s.mux.Handle("POST /api/transfers/probe", s.requireBrowserAuth(s.handleProbeTransfer))
 
 	// Human control (PRD §5.8a): interventions, holds, open requests, the fleet timeline.

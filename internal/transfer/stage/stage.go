@@ -1,7 +1,7 @@
 // Package stage is the receiving end of one fleet transfer (SYR-M32P9,
 // docs/design/transfer-channel.md): it decodes the stream with the grant's encoding and
 // byte cap, writes it under the grant's staging name in the receiver's own staging dir,
-// verifies it (git bundle verify, or a tarball whose entries are all safe), and records
+// verifies it (a tarball whose entries are all safe), and records
 // a receipt. Nothing is moved into place until Commit, which the hub asks for only once
 // the sender's checksum matches the receipt's.
 //
@@ -20,13 +20,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/transfer/encoding"
 	"github.com/BryanSant/syre/internal/transferkey"
@@ -43,8 +41,7 @@ const freeMargin = 256 << 20
 // and transferkey's grant errors).
 var (
 	ErrNoSpace   = errors.New("not enough free disk space for the transfer")
-	ErrBadBundle = errors.New("the bundle does not verify")
-	ErrBadTar    = errors.New("the worktree tarball is not acceptable")
+	ErrBadTar    = errors.New("the files tarball is not acceptable")
 	ErrMismatch  = errors.New("the staged data does not match the sender's checksum")
 	ErrNotStaged = errors.New("nothing is staged under that name")
 )
@@ -131,12 +128,9 @@ func Receive(ctx context.Context, stateDir string, g protocol.TransferGrant, pat
 		return rec, err
 	}
 	rec.SHA256 = hex.EncodeToString(sum.Sum(nil))
-	switch g.Kind {
-	case protocol.TransferKindBundle:
-		err = VerifyBundle(ctx, part)
-	case protocol.TransferKindWorktree, protocol.TransferKindFiles:
+	if g.Kind == protocol.TransferKindFiles {
 		_, err = VerifyTar(part)
-	default:
+	} else {
 		err = transferkey.ErrMalformed
 	}
 	if err != nil {
@@ -219,60 +213,6 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
 	c.n += int64(n)
 	return n, err
-}
-
-// VerifyBundle runs `git bundle verify` on the bundle at file, in a throwaway empty
-// repository next to it (verify needs one; a full bundle has no prerequisites).
-func VerifyBundle(ctx context.Context, file string) error {
-	tmp, err := os.MkdirTemp(filepath.Dir(file), ".verify-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmp)
-	if out, err := gitCmd(ctx, tmp, "init", "-q", "--bare").CombinedOutput(); err != nil {
-		return fmt.Errorf("git init: %w: %s", err, strings.TrimSpace(string(out)))
-	}
-	abs, err := filepath.Abs(file)
-	if err != nil {
-		return err
-	}
-	if out, err := gitCmd(ctx, tmp, "bundle", "verify", "-q", abs).CombinedOutput(); err != nil {
-		return fmt.Errorf("%w: %s", ErrBadBundle, strings.TrimSpace(string(out)))
-	}
-	// verify checks the header and prerequisites only; unbundling runs index-pack,
-	// which checks every object of the pack, and must yield at least one ref.
-	out, err := gitCmd(ctx, tmp, "bundle", "unbundle", abs).Output()
-	if err != nil || len(strings.TrimSpace(string(out))) == 0 {
-		return fmt.Errorf("%w: its pack does not unpack", ErrBadBundle)
-	}
-	return nil
-}
-
-// gitCmd runs git in dir without the user's or system's config or hooks getting a say.
-func gitCmd(ctx context.Context, dir string, args ...string) *exec.Cmd {
-	cmd := executil.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(withoutEnv(os.Environ(), "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"),
-		"GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
-	return cmd
-}
-
-func withoutEnv(env []string, names ...string) []string {
-	out := env[:0:0]
-	for _, kv := range env {
-		k, _, _ := strings.Cut(kv, "=")
-		drop := false
-		for _, n := range names {
-			if k == n {
-				drop = true
-				break
-			}
-		}
-		if !drop {
-			out = append(out, kv)
-		}
-	}
-	return out
 }
 
 // TarStats describes a verified tarball.
