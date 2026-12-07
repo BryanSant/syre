@@ -5,6 +5,7 @@ import {
   highlightCodeLines,
   normalizeShikiLang,
 } from '../components/ui/shiki-highlight';
+import { useApp } from '../core/app-context';
 import { cleanProse } from '../core/state/agent-text';
 import { PathChip } from './file-path/PathChip';
 import type { PathRoots } from './file-path/path-display';
@@ -444,11 +445,6 @@ function decodeEntities(s: string): string {
 
 function alignClass(a: MdAlign | undefined): string {
   return a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left';
-}
-
-function readDocumentTheme(): 'dark' | 'light' {
-  if (typeof document === 'undefined') return 'dark';
-  return document.documentElement.dataset['theme'] === 'light' ? 'light' : 'dark';
 }
 
 function diffLineClass(tokens: readonly HighlightToken[], isDiff: boolean): string | undefined {
@@ -1006,9 +1002,9 @@ export interface MarkdownViewProps {
  * lazy Shiki syntax highlighting, interactive local file pills, and copyable code blocks.
  */
 export function MarkdownView(props: MarkdownViewProps) {
+  const app = useApp();
   const [copiedBlockId, setCopiedBlockId] = createSignal<number | null>(null);
   const [revealedLen, setRevealedLen] = createSignal<number | null>(null);
-  const [docTheme, setDocTheme] = createSignal<'dark' | 'light'>(readDocumentTheme());
 
   let lastTarget = '';
   let currentLen = 0;
@@ -1064,26 +1060,12 @@ export function MarkdownView(props: MarkdownViewProps) {
     },
   );
 
-  onSettled(() => {
-    setDocTheme(readDocumentTheme());
-    let observer: MutationObserver | null = null;
-    if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
-      observer = new MutationObserver(() => {
-        setDocTheme(readDocumentTheme());
-      });
-      observer.observe(document.documentElement, {
-        attributes: true,
-        attributeFilter: ['data-theme'],
-      });
+  onSettled(() => () => {
+    cancelReveal();
+    if (copyTimer !== null) {
+      clearTimeout(copyTimer);
+      copyTimer = null;
     }
-    return () => {
-      observer?.disconnect();
-      cancelReveal();
-      if (copyTimer !== null) {
-        clearTimeout(copyTimer);
-        copyTimer = null;
-      }
-    };
   });
 
   const displayedContent = createMemo(() => {
@@ -1123,7 +1105,7 @@ export function MarkdownView(props: MarkdownViewProps) {
         knownPaths={props.knownPaths}
         onOpenFile={props.onOpenFile}
         streaming={!!props.streaming}
-        theme={docTheme()}
+        theme={app.theme.resolved()}
         copiedBlockId={copiedBlockId()}
         onCopyCode={(id, raw) => void copyCode(id, raw)}
       />

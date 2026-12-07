@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
+import type { JSX } from '@solidjs/web';
 import { createSignal, flush } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
+import { AppContext, createAppContainer } from '../core/app-context';
 import type { Worker } from '../core/models/syre.models';
 import { ActivitySpinner, LoadAvatar } from './ActivitySpinner';
 import { CapacityBar } from './CapacityBar';
@@ -19,6 +21,21 @@ import { ShareDial } from './ShareDial';
 import { SpinnerLegend } from './SpinnerLegend';
 import { Tooltip } from './Tooltip';
 import { UsageRing } from './UsageRing';
+
+/** Renders ui inside an app container: MarkdownView takes its theme from the app's ThemeService. */
+function renderInApp(ui: () => JSX.Element) {
+  const app = createAppContainer({ hostWindow: null });
+  const view = render(() => <AppContext value={app}>{ui()}</AppContext>);
+  return {
+    ...view,
+    app,
+    unmount: () => {
+      view.unmount();
+      app.dispose();
+      localStorage.clear();
+    },
+  };
+}
 
 describe('Shared UI primitives (Solid 2.0)', () => {
   it('renders Icon for built-in SVGs, filled bookmark, agent marks, and fallback', () => {
@@ -225,7 +242,7 @@ describe('Shared UI primitives (Solid 2.0)', () => {
 
     expect(fileTarget('/repo/src/app.ts#L42')).toEqual({ path: '/repo/src/app.ts', line: 42 });
 
-    const { container, unmount } = render(() => (
+    const { container, unmount } = renderInApp(() => (
       <MarkdownView content={md} onOpenFile={onOpenFile} />
     ));
 
@@ -253,7 +270,7 @@ describe('Shared UI primitives (Solid 2.0)', () => {
       '```',
     ].join('\n');
 
-    const { container, unmount } = render(() => (
+    const { app, container, unmount } = renderInApp(() => (
       <MarkdownView
         content={md}
         knownPaths={['/repo/src/App.tsx']}
@@ -275,6 +292,19 @@ describe('Shared UI primitives (Solid 2.0)', () => {
     await waitFor(() => {
       const coloredTokens = container.querySelectorAll('[data-lang="typescript"] span[style*="color"]');
       expect(coloredTokens.length).toBeGreaterThan(0);
+    });
+
+    // The block follows the app's theme: switching it re-highlights with the light palette.
+    const colors = () =>
+      [...container.querySelectorAll<HTMLElement>('[data-lang="typescript"] span[style*="color"]')]
+        .map((el) => el.style.color)
+        .join(',');
+    const darkColors = colors();
+    app.theme.setPreference('light');
+    flush();
+    await waitFor(() => {
+      expect(colors()).not.toBe('');
+      expect(colors()).not.toBe(darkColors);
     });
     unmount();
   });
