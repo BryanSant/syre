@@ -20,15 +20,16 @@ import './MarkdownView.css';
  * rendered purely with Solid JSX — zero `innerHTML`. Raw HTML in source is shown as
  * text, and only http(s) links become anchors. Links to local files (`[x](/abs/path)`,
  * `file://…`) and path-like inline code spans (`web/src/App.tsx:42`) become tinted file
- * chips that invoke `onOpenFile` when resolvable.
+ * chips that invoke `onOpenFile`. A code span holding a bare file name (`App.tsx`) keeps
+ * the name as `file` and is a chip only once the name resolves (resolveBareName).
  */
 export type MdInline =
   | { kind: 'text'; text: string }
-  | { kind: 'code'; text: string }
+  | { kind: 'code'; text: string; file?: { path: string; line?: number } }
   | { kind: 'br' }
   | { kind: 'strong' | 'em' | 'del'; children: MdInline[] }
   | { kind: 'link'; href: string; children: MdInline[] }
-  | { kind: 'file'; path: string; line?: number; bare?: boolean };
+  | { kind: 'file'; path: string; line?: number };
 
 export type MdAlign = 'left' | 'center' | 'right' | null;
 
@@ -222,44 +223,45 @@ export function codeFileTarget(raw: string): { path: string; line?: number; bare
   return line ? { path, line, bare: true } : { path, bare: true };
 }
 
-/**
- * Resolves a file reference against the turn/conversation's known tool paths so bare
- * filenames like `MarkdownView.tsx` become clickable when the agent touched that file.
- */
-export function resolveKnownPath(
-  path: string,
-  bare: boolean | undefined,
-  knownPaths: readonly string[] | undefined,
-): { path: string; openable: boolean } {
-  const norm = path.replace(/\\/g, '/').replace(/^\.\//, '');
-  if (!bare) {
-    if (knownPaths?.length && !/^(\/|~\/|[A-Za-z]:\/)/.test(norm)) {
-      for (let i = knownPaths.length - 1; i >= 0; i--) {
-        const kp = knownPaths[i].replace(/\\/g, '/');
-        if (kp === norm || kp.endsWith('/' + norm)) {
-          return { path: knownPaths[i], openable: true };
-        }
-      }
-    }
-    return { path, openable: true };
-  }
+/** Backslashes as slashes, without a leading `./`. */
+function normalizeRef(path: string): string {
+  return path.replace(/\\/g, '/').replace(/^\.\//, '');
+}
 
+/**
+ * The file a relative path names: the known path (one the conversation's tools touched)
+ * that ends with it, else the path as written. Absolute paths are kept as written.
+ */
+export function resolveKnownPath(path: string, knownPaths: readonly string[] | undefined): string {
+  const norm = normalizeRef(path);
+  if (!knownPaths?.length || /^(\/|~\/|[A-Za-z]:\/)/.test(norm)) return path;
+  for (let i = knownPaths.length - 1; i >= 0; i--) {
+    const kp = knownPaths[i].replace(/\\/g, '/');
+    if (kp === norm || kp.endsWith('/' + norm)) return knownPaths[i];
+  }
+  return path;
+}
+
+/**
+ * The file a bare file name (`App.tsx`, `Makefile`) names: the latest known path with that
+ * base name (an exact match before one in another case), or the name itself for a file
+ * that lives at a repository's root (`package.json`). null when it names neither: the name
+ * stays inline code, since many are not files at all (`Node.js`, `Next.js`).
+ */
+export function resolveBareName(name: string, knownPaths: readonly string[] | undefined): string | null {
+  const norm = normalizeRef(name);
   if (knownPaths?.length) {
     const lower = norm.toLowerCase();
     let ciMatch: string | null = null;
     for (let i = knownPaths.length - 1; i >= 0; i--) {
       const kp = knownPaths[i];
       const base = kp.split(/[\\/]/).pop() ?? '';
-      if (base === norm) return { path: kp, openable: true };
+      if (base === norm) return kp;
       if (!ciMatch && base.toLowerCase() === lower) ciMatch = kp;
     }
-    if (ciMatch) return { path: ciMatch, openable: true };
+    if (ciMatch) return ciMatch;
   }
-
-  if (ROOT_OPEN_FILENAMES.has(norm.toLowerCase())) {
-    return { path, openable: true };
-  }
-  return { path, openable: false };
+  return ROOT_OPEN_FILENAMES.has(norm.toLowerCase()) ? name : null;
 }
 
 /** Parses agent markdown (GFM, single newlines as line breaks) into renderable blocks, after cleanProse. */
@@ -377,7 +379,10 @@ function mapInlines(tokens: Token[]): MdInline[] {
         break;
       case 'codespan': {
         const file = codeFileTarget(t.text);
-        if (file) out.push({ kind: 'file', ...file });
+        if (file?.bare) {
+          const { path, line } = file;
+          out.push({ kind: 'code', text: t.text, file: line ? { path, line } : { path } });
+        } else if (file) out.push({ kind: 'file', ...file });
         else out.push({ kind: 'code', text: t.text });
         break;
       }
@@ -645,15 +650,19 @@ function FilePill(props: {
   knownPaths?: readonly string[];
   onOpenFile?: (path: string, line?: number) => void;
 }) {
-  const resolved = createMemo(() => resolveKnownPath(props.path, props.bare, props.knownPaths));
-  const clickable = createMemo(() => !!props.onOpenFile && resolved().openable);
-  const displayPath = createMemo(() => (props.bare ? props.path : resolved().path));
+  // A bare name reaches here only once it resolves (CodeSpan); it shows as written.
+  const opens = createMemo(() =>
+    props.bare
+      ? (resolveBareName(props.path, props.knownPaths) ?? props.path)
+      : resolveKnownPath(props.path, props.knownPaths),
+  );
+  const displayPath = createMemo(() => (props.bare ? props.path : opens()));
 
   return (
     <Show
-      when={clickable()}
+      when={props.onOpenFile}
       fallback={
-        <span class="md-file font-mono-ide" data-testid="md-file" title={resolved().path}>
+        <span class="md-file font-mono-ide" data-testid="md-file" title={opens()}>
           <span class="md-file-icon">
             <Icon name="file" size={13} />
           </span>
@@ -668,8 +677,8 @@ function FilePill(props: {
         type="button"
         class="md-file font-mono-ide"
         data-testid="md-file"
-        aria-label={`Open ${resolved().path}`}
-        onClick={() => props.onOpenFile?.(resolved().path, props.line)}
+        aria-label={`Open ${opens()}`}
+        onClick={() => props.onOpenFile?.(opens(), props.line)}
       >
         <span class="md-file-icon">
           <Icon name="file" size={13} />
@@ -679,6 +688,34 @@ function FilePill(props: {
           {(line) => <span class="md-file-line">:{line()}</span>}
         </Show>
       </button>
+    </Show>
+  );
+}
+
+/** Inline code; a bare file name in it is a file pill once the name resolves to a file. */
+function CodeSpan(props: {
+  text: string;
+  file?: { path: string; line?: number };
+  roots?: PathRoots | null;
+  knownPaths?: readonly string[];
+  onOpenFile?: (path: string, line?: number) => void;
+}) {
+  const file = createMemo(() => {
+    const f = props.file;
+    return f && resolveBareName(f.path, props.knownPaths) !== null ? f : undefined;
+  });
+  return (
+    <Show when={file()} fallback={<code class="md-inline-code font-mono-ide">{props.text}</code>}>
+      {(f) => (
+        <FilePill
+          path={f().path}
+          line={f().line}
+          bare
+          roots={props.roots}
+          knownPaths={props.knownPaths}
+          onOpenFile={props.onOpenFile}
+        />
+      )}
     </Show>
   );
 }
@@ -695,9 +732,13 @@ function InlineList(props: {
         <Switch>
           <Match when={n.kind === 'code' ? n : undefined}>
             {(c) => (
-              <code class="md-inline-code font-mono-ide">
-                {c().text}
-              </code>
+              <CodeSpan
+                text={c().text}
+                file={c().file}
+                roots={props.roots}
+                knownPaths={props.knownPaths}
+                onOpenFile={props.onOpenFile}
+              />
             )}
           </Match>
           <Match when={n.kind === 'strong' ? n : undefined}>
@@ -758,7 +799,6 @@ function InlineList(props: {
               <FilePill
                 path={f().path}
                 line={f().line}
-                bare={f().bare}
                 roots={props.roots}
                 knownPaths={props.knownPaths}
                 onOpenFile={props.onOpenFile}

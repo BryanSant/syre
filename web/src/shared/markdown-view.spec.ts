@@ -6,6 +6,7 @@ import {
   extendHighlight,
   fileTarget,
   parseInline,
+  resolveBareName,
   resolveKnownPath,
 } from './MarkdownView';
 
@@ -95,24 +96,33 @@ describe('file links (SYR-A55D7)', () => {
     ]);
   });
 
-  it('resolves bare filenames against known conversation paths and root files', () => {
+  it('resolves paths and bare file names against known conversation paths and root files', () => {
     const known = ['/repo/web/src/shared/MarkdownView.tsx', '/repo/internal/worker/chat/acp.go'];
-    expect(resolveKnownPath('MarkdownView.tsx', true, known)).toEqual({
-      path: '/repo/web/src/shared/MarkdownView.tsx',
-      openable: true,
-    });
-    expect(resolveKnownPath('web/src/shared/MarkdownView.tsx', false, known)).toEqual({
-      path: '/repo/web/src/shared/MarkdownView.tsx',
-      openable: true,
-    });
-    expect(resolveKnownPath('Makefile', true, [])).toEqual({
-      path: 'Makefile',
-      openable: true,
-    });
-    expect(resolveKnownPath('Other.tsx', true, known)).toEqual({
-      path: 'Other.tsx',
-      openable: false,
-    });
+    expect(resolveKnownPath('web/src/shared/MarkdownView.tsx', known)).toBe('/repo/web/src/shared/MarkdownView.tsx');
+    expect(resolveKnownPath('web/src/Other.tsx', known)).toBe('web/src/Other.tsx');
+    expect(resolveBareName('MarkdownView.tsx', known)).toBe('/repo/web/src/shared/MarkdownView.tsx');
+    expect(resolveBareName('markdownview.tsx', known)).toBe('/repo/web/src/shared/MarkdownView.tsx');
+    expect(resolveBareName('Makefile', [])).toBe('Makefile');
+    expect(resolveBareName('Other.tsx', known)).toBeNull();
+  });
+
+  it('keeps a bare name as inline code unless it resolves: Node.js is not a file', () => {
+    const known = ['/repo/web/src/App.js', '/repo/web/src/shared/MarkdownView.tsx'];
+    for (const name of ['Node.js', 'Vue.js', 'Next.js', 'Express.js', 'Other.tsx']) {
+      expect(parseInline(`\`${name}\``), name).toEqual([
+        { kind: 'code', text: name, file: { path: name } },
+      ]);
+      expect(resolveBareName(name, known), name).toBeNull();
+      expect(resolveBareName(name, []), name).toBeNull();
+    }
+    // A bare name the conversation's tools touched, or a root file, is a file.
+    expect(resolveBareName('App.js', known)).toBe('/repo/web/src/App.js');
+    expect(parseInline('`MarkdownView.tsx:12`')).toEqual([
+      { kind: 'code', text: 'MarkdownView.tsx:12', file: { path: 'MarkdownView.tsx', line: 12 } },
+    ]);
+    expect(resolveBareName('package.json', [])).toBe('package.json');
+    // A path with a directory is a file pill as it stands.
+    expect(parseInline('`src/Node.js`')).toEqual([{ kind: 'file', path: 'src/Node.js' }]);
   });
 
 });

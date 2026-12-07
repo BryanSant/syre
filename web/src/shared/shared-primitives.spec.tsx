@@ -258,7 +258,7 @@ describe('Shared UI primitives (Solid 2.0)', () => {
   it('highlights fenced code blocks with Shiki, colors diff lines, and resolves backtick file pills', async () => {
     const onOpenFile = vi.fn();
     const md = [
-      'Edited `App.tsx:9` and mentioned `Unrelated.tsx` plus `--flag`.',
+      'Edited `App.tsx:9` and mentioned `Unrelated.tsx` and `Node.js` plus `--flag`.',
       '',
       '```ts',
       'export const answer: number = 42;',
@@ -278,14 +278,15 @@ describe('Shared UI primitives (Solid 2.0)', () => {
       />
     ));
 
+    // Only the bare name a tool touched is a file pill; the others stay inline code.
     const chips = screen.getAllByTestId('md-file');
-    expect(chips).toHaveLength(2);
+    expect(chips).toHaveLength(1);
     expect(chips[0].tagName).toBe('BUTTON');
-    expect(chips[1].tagName).toBe('SPAN');
     fireEvent.click(chips[0]);
     expect(onOpenFile).toHaveBeenCalledWith('/repo/src/App.tsx', 9);
 
-    expect(container.querySelector('.md-inline-code')).toHaveTextContent('--flag');
+    const codes = [...container.querySelectorAll('.md-inline-code')].map((el) => el.textContent);
+    expect(codes).toEqual(['Unrelated.tsx', 'Node.js', '--flag']);
     expect(container.querySelector('.md-diff-add')).toHaveTextContent('+const newVal = 2;');
     expect(container.querySelector('.md-diff-del')).toHaveTextContent('-const oldVal = 1;');
 
