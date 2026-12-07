@@ -20,15 +20,59 @@ What each session is doing right now, as one of eight states:
 | `error` | the turn or task failed | `label` (the error) |
 
 Every activity also carries `since` (when the state began), `at`, `source` and `coarse`,
-and what runs beside the main loop (see [Shells and sub-agents](#shells-and-sub-agents)):
+and what runs beside the main loop (see [The ownership tree](#the-ownership-tree)):
 
 | Field | Meaning |
 |---|---|
-| `shells` | shell processes under the session's agent, from its process tree (background ones included; dangling ones after the session ended too) |
-| `shells_busy` | how many of them run a command |
-| `shell_list` | up to 12 of them: `pid`, `command` (cleaned), `summary` (hub, nowline), `started_at`, `busy`, `since` (busy last changed), `dangling` |
-| `jobs` | shells and sub-agents as one list (SYR-G96YR; a running sub-agent is a job of kind `agent` with its own state), at most 16: `id` (the tool call, else `pid:<pid>:<start ms>`), `kind` (shell / agent), `title`, `command`, `summary` (hub), `state` (running / idle / done / failed / killed, or a sub-agent state), `label`, `started_at`, `since`, `ended_at`, `exit_code`, `agent_task_id`, `agent_type`, `background`, `pid` + `proc_started_at`, `dangling`, `has_output`, `source` (agent / process / both) |
+| `nodes` | the session's ownership tree, at most 32 nodes, never one without its parent: `id` (the tool call, else `pid:<pid>:<start ms>`), `parent_id` (another node; absent: directly under the session's row), `kind` (subagent / agent / shell / server), `title`, `command`, `summary` (hub, nowline), `state` (running / idle / thinking / working / speaking / asking / done / failed / killed), `label`, `agent` and `conversation_id` (a nested agent), `started_at` (absent when unknown), `since`, `ended_at`, `exit_code`, `tool_call_id`, `agent_task_id`, `agent_type`, `background`, `pid` + `proc_started_at`, `dangling`, `has_output`, `source` (agent / process / both) |
 | `waiting` | the parent only waits on its sub-agents (every running tool call starts one) |
+
+### The ownership tree
+
+Every session's work nests under the agent that owns it (SYR-G96YR; agreed 2026-12-06).
+syred decides it, deterministically (`internal/worker/ownership`); the hub and the web
+render the tree they get and have no path that moves a node, least of all to the top.
+
+- **A row is a root agent process**: an agent CLI the observe registry recognises
+  (`ownership.AgentOf`: claude, codex, copilot, grok, agy, cursor-agent, muse) with no other
+  agent process among its ancestors. One root process is one row for its whole life. Syre's
+  own chats and tasks are rooted at the process Syre started.
+- **The process tree is authoritative** (`ownership.Walk`): under the agent process, the
+  first shell on each path is a `shell` node (its subtree is its own); a shell or process
+  running an MCP or language server (`npx … @playwright/mcp`, `cmd /c npx ^"chrome-devtools-mcp^"`,
+  `gopls`) is a `server` node; another agent CLI is an `agent` node with its own subtree
+  under it; a direct child running the same agent is its helper and is looked through.
+  Members of the agent's process group whose parent exited are shells too.
+- **A process's conversations belong to its row** (`ownership.Rows`): the row is keyed
+  (the hub's `external_id`) by the first conversation its process held; `/clear`,
+  `/resume` and launch placeholders only change which conversation it shows. Its title is
+  the latest conversation with content, so agy's empty post-`/clear` conversation shows the
+  title before it. Earlier conversations are the row's history (a watched transcript
+  follows the row to the new one); a conversation no live process holds is no row; a
+  nested agent's conversation describes its `agent` node instead (title, state,
+  `conversation_id`; its detail is that conversation). A row ends, once, when its process
+  exits.
+- **In-process sub-agents attach through the agent's own parent link**: claude's Agent
+  calls (`isAsync`/`async_launched` in the call's result means background, whatever the
+  call asked; `meta.json` gives type, description, launch shape and `finished`;
+  `parentAgentId` hangs a sub-agent's sub-agent under it), agy's `invoke_subagent`
+  conversations, codex threads, copilot and grok sub-agents.
+- **A process attaches to the deepest owner** (`ownership.Build`): a shell job the agent
+  reported takes the process running its command; a shell directly under the agent nests
+  under the sub-agent whose shell call is in flight (same command, else the call that
+  started closest to it, within 2 s before to 15 s after: claude on Windows passes the
+  command in an environment variable), else under the session.
+- **Invariant**: a node whose parent is not in the tree is held back, and logged as an
+  error once it has waited 5 s (`ownership.Holdback`), never sent at the top. So is a
+  nested agent whose root agent has no row. `ownership.Check` is the invariant; a property
+  test runs random machines (agents starting, nesting, `/clear`, resume, sub-agents with
+  known and unknown parents, exits, pid reuse) against it, and two fixtures come from a
+  real Windows claude and a real agy `/clear`.
+
+Hub tasks dispatched under another task are linked by `parent_task_id`; the web hangs
+them under their parent's row the same way (bringing the parent in when it isn't listed;
+one whose parent is unknown is not shown). Observed sessions carry no parent link: a nested
+agent is a node, never a session of its own.
 
 `state` stays the parent loop's state, with one exception: a sub-agent waiting for the user
 makes the whole session `asking`, its label naming the sub-agent ("Sub-agent “Docs for cache
@@ -87,9 +131,9 @@ hub: task status (queued/suspended/final), observed        │                  
   report for sessions that worker hosts, ignores reports older than what it has, and never
   revives a finished task.
 
-### Shells and sub-agents
+### Shells, servers and sub-agents
 
-**Shells come from processes, not events** (`internal/worker/shells`). syred knows each
+**Processes come from the process table, not events** (`internal/worker/shells`). syred knows each
 hosted session's agent process: chat engines (`chat.Manager.ProcessIDs`, every real engine's
 session implements `ProcessID`) and PTY agent tasks (`Runner.SessionPIDs`; scratch terminals
 are not agent sessions). Every second (`DefaultShellInterval`) it takes **one process-table
@@ -99,12 +143,12 @@ snapshot shared by every session**, none at all while nothing is hosted or dangl
 |---|---|---|---|
 | Linux | `/proc/*/stat` (pid, ppid, pgrp, state, utime+stime, starttime + `btime`) | `/proc/<pid>/cmdline` | ✓ utime+stime |
 | macOS | `sysctl kern.proc.all` (`x/sys/unix`), no process spawned | `sysctl kern.procargs2` | ✗ (needs cgo `proc_pid_rusage`): busy = has a child |
-| Windows | Toolhelp32 snapshot (pid, parent, image) | `NtQueryInformationProcess(ProcessCommandLineInformation)` | ✓ `GetProcessTimes`; start time too, read only for processes of a session's tree |
+| Windows | one `NtQuerySystemInformation(SystemProcessInformation)` (pid, parent, image, start time, CPU, I/O for every process, no handle opened; `internal/worker/procs.ReadTable`) | `NtQueryInformationProcess(ProcessCommandLineInformation)` (needs a handle: unreadable processes show their image name) | ✓ from the table |
 | other | not supported (no shells reported) | | |
 
-Counting: walking down from the agent, the **first shell on each path** counts (`sh`, `bash`,
+Walking down from the agent (`ownership.Walk`, [The ownership tree](#the-ownership-tree)), the **first shell on each path** is a shell node (`sh`, `bash`,
 `zsh`, `fish`, `dash`, `ksh`, `mksh`, `ash`, `csh`, `tcsh`, `nu`, `pwsh`, `powershell`,
-`cmd`); shells nested in it belong to it. Members of the agent's process group that lost
+`cmd`); shells nested in it belong to it; MCP and language servers are server nodes and agent CLIs agent nodes. Members of the agent's process group that lost
 their parent count too, shell or not (`sleep 300 &` in a tool call: the shell exited, the
 job runs on). A shell is **busy** when a non-shell process runs under it, or (Linux,
 Windows) its tree used ≥ 5 % of the tick on the CPU. A child that started before its
@@ -144,8 +188,8 @@ Commands are cleaned for people: the script of `sh -c …` / `bash -lc …` / `p
 `eval '…' \< /dev/null`, `pwd -P >| …`); capped at 300 characters. The hub adds each
 shell's `summary` with `internal/nowline`.
 
-**The detail list is inline** (`shell_list`, at most 12; `shells` stays exact): a frame
-with 12 shells is about 2 KB and changes at most a few times a second per session (below),
+**The tree is inline** (`nodes`, at most 32): a frame
+with 32 nodes is about 6 KB and changes at most a few times a second per session (below),
 so a separate message wasn't worth a second store and ordering problem.
 
 **Sub-agents come from the stream.** claude lines with `parent_tool_use_id` belong to the
@@ -167,8 +211,8 @@ process tree counts them). A sub-agent's permission prompt is named ("Sub-agent 
 expose no sub-agent signal: they report none.
 
 **Cleanup** (Fleet): `POST /api/tasks/{id}/shells/kill`, `POST /api/chats/{id}/shells/kill`
-with `{"shells": [{"pid", "started_at"}]}` (no list: all of them). The hub checks each shell
-is in the session's current `shell_list` and sends `session.shell.kill` to the hosting
+with `{"shells": [{"pid", "started_at"}]}` (no list: all its shells; a server only by name). The hub checks each process
+is a node of the session's current tree (`pid` + `proc_started_at`) and sends `session.shell.kill` to the hosting
 syred, which kills only processes it still attributes to that session with the same
 start time, each with its whole tree (SIGTERM, SIGKILL after 2 s for survivors; Windows
 TerminateProcess). `POST …/shells/ask` asks the agent instead: typed into a running PTY
@@ -176,22 +220,22 @@ task (steer), sent as a follow-up message to an idle chat, queued for a chat mid
 sent when its turn ends; a finished task or a suspended session can't be asked (409). Both
 are audited (`session.shell_kill`, `session.shell_ask`) and recorded in the fleet timeline.
 
-### Background jobs (SYR-G96YR, SYR-MVBMN)
+### Reported jobs and the tree (SYR-G96YR, SYR-MVBMN)
 
-`jobs` merges what the agent reports with the process tree, so every agent gets the same
-rows (the chat dock above the composer reads it). syred matches a reported shell job to
-the process running its command (`activity.MergeJobs`: same command line, or the
+`nodes` merges what the agent reports with the process tree (`ownership.Build`), so every agent gets the same
+tree (the chat dock above the composer shows it, indented). syred matches a reported shell job to
+the process running its command (same command line, or the
 tracker's capped command a prefix of it, started no earlier than the call); a shell no
-job claims is a job of its own (`source: process`); finished jobs stay ~15 s with their
+job claims is a node of its own (`source: process`), under the sub-agent whose shell call runs it; finished nodes stay ~15 s with their
 result, then leave.
 
 - **Managed sessions:** the chat's deriver reports its sub-agents as agent jobs (a
   sub-agent the agent also reports as a job is one row with the sub-agent's live state),
-  and the publisher merges them with `shell_list` and the jobs the chat reports: a managed claude chat's background shells come from
+  and the publisher merges them with the processes and the jobs the chat reports, nesting each shell under the sub-agent whose call runs it (`activity.Chat.Calls`): a managed claude chat's background shells come from
   claude's own task events (`task_type: local_bash`: started with the command, ended by
   `task_updated` / `task_notification` with status, exit code from the summary and the
   output file; killed when claude exits), SYR-5N1G2. The publisher keeps the reported
-  list apart and merges it again on every shells update.
+  list apart and merges it again on every process update.
 - **Observed claude sessions:** the transcript parser emits `job` events
   (`observe.ClaudeEvents`): a Bash call with `run_in_background` or an Agent/Task call
   starts one; the call's `toolUseResult` adds claude's id (`backgroundTaskId`, `agentId`)
@@ -205,11 +249,11 @@ result, then leave.
   session's events by agent id; grok: the child session; agy: the child conversation
   database). After a restart syred replays a live session it finds to rebuild the shells
   and sub-agents it was already running. syred
-  sends shells and jobs apart from the status (`worker.external_session.jobs`); the hub
+  sends the tree apart from the status (`worker.external_session.nodes`); the hub
   keeps them on the task's activity across status reports (sources hub, passive, hook
   keep the known detail). Kill names the session by `external_id`.
-- **Detail on expand:** `GET /api/tasks/{id}/jobs/{job}` (an observed session) or
-  `GET /api/chats/{id}/jobs/{job}` (a Syre chat) asks the worker (`session.job.detail`,
+- **Detail on expand:** `GET /api/tasks/{id}/nodes/{node}` (an observed session) or
+  `GET /api/chats/{id}/nodes/{node}` (a Syre chat) asks the worker (`session.node.detail`,
   by `external_id` or `chat_id`): a shell's last 16 KB of output (redacted, escapes
   stripped; only a file the agent's output rule allows, like claude's own
   `…/claude-*/…/tasks/<task id>.output`), or a sub-agent's prompt, type and latest 200
@@ -248,7 +292,7 @@ mapping (unit-tested with fake engines) and should be confirmed live when those 
 
 | Agent (path) | thinking | working + label | speaking + tok/s | asking | blocked | queued | done / error | shells | sub-agents | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|
-| claude chat (`-p` stream-json) | ✓ `thinking_delta`, and waiting on the model | ✓ `tool_use` (title from the input: "Run: …", "Edit: …") | ✓ `text_delta`, estimated rate | ✓ `can_use_tool` permission, `ask_user` (hub), `request_user_action` | ✓ suspend | ✓ engine start | ✓ `result` | ✓ process tree (incl. `run_in_background`) | ✓ `parent_tool_use_id` lines: thinking / working / speaking / asking + label, until the Task result; background sub-agents via task events until done (verified live, claude 2.1.331) | A tool shows once its input is complete (assistant line); while a long tool input streams (a big Write) the previous state stays. |
+| claude chat (`-p` stream-json) | ✓ `thinking_delta`, and waiting on the model | ✓ `tool_use` (title from the input: "Run: …", "Edit: …") | ✓ `text_delta`, estimated rate | ✓ `can_use_tool` permission, `ask_user` (hub), `request_user_action` | ✓ suspend | ✓ engine start | ✓ `result` | ✓ process tree (incl. `run_in_background`) | ✓ `parent_tool_use_id` lines: thinking / working / speaking / asking + label, until the Task result; background sub-agents (task events, or an async launch in the Agent call's result) until done (verified live, claude 2.1.331; async launch: 2.1.332) | A tool shows once its input is complete (assistant line); while a long tool input streams (a big Write) the previous state stays. |
 | codex chat (app-server) | ✓ reasoning summary deltas when codex sends them; otherwise waiting on the model | ✓ commandExecution / fileChange / mcpToolCall items | ✓ `item/agentMessage/delta` | ✓ exec/patch/permission approvals, `requestUserInput`, MCP elicitations, `ask_user` | ✓ | ✓ | ✓ `turn/completed`, errors | ✓ process tree (incl. background terminals) | ✗ no signal on the wire | |
 | grok, agy, copilot, cursor chat (ACP) | ✓ `agent_thought_chunk` when the agent streams thoughts (agent-dependent); otherwise waiting on the model | ✓ `tool_call` / `tool_call_update` with status; label = the agent's title | ✓ `agent_message_chunk` | ✓ `session/request_permission`, `ask_user` (name or title match) | ✓ | ✓ | ✓ stop reason, errors | ✓ process tree | ✗ no signal in ACP | Tool names come from `_meta`; ask_user is also matched by title. |
 | mock chat | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ (in-process) | ✓ prompt `subagents` | Prompt `activity` walks thinking → working → speaking → done with 1.2 s per state; `subagents` runs two sub-agents, one asks a permission; `ask`/`permission` → asking; suspend → blocked; `crash`/`fail auth` → error. |
@@ -444,14 +488,20 @@ avatar's bottom-left (its outline pulses while any shell is busy, still when idl
 (violet breathing = thinking, white blinking = working, green = speaking, amber = asking),
 "+N" top-right beyond four. Any sub-agent asking turns the whole ring amber with the "?"
 badge. Counts appear only when non-zero; the hover text adds them ("desk · medium 55% · cpu —
-thinking · 3 shells (2 busy) · 2 sub-agents"). Fleet session cards spell it out: chips
-"❯ 3 shells · 2 busy" / "◉ 2 sub-agents" ("❯ 2 shells left running" after the end), a row per
+thinking · 2 agents · 3 shells (2 busy)"). Fleet session cards spell it out: chips
+"❯ 3 shells · 2 busy" / "◉ 2 agents" ("❯ 2 shells left running" after the end), a row per
 shell (command, how long it has run a command or "idle", **Ask to stop** / **Kill** with a
 confirmation) and per sub-agent (state dot, title · label, age), and **Clean up all** /
 **Ask the agent to clean up** with two or more shells. A finished session with shells still
 running keeps its card (and its Work line) until they exit. Work's Queue lines
-use the compact badges and mention the counts ("3 shells · 2 sub-agents", "done 3m ago · 1
-shell left running").
+use the compact badges and mention the counts ("2 agents · 3 shells", "done 3m ago · 1
+shell left running"). Under a row, everything the session owns renders with the one
+recursive row (`views/work/queue-rail.component.ts`, `childLineTpl`), slightly smaller and
+indented, collapsible with its counts on the toggle ("2 agents · 3 shells · 1 task"):
+sub-agents, nested agents and shells by the tree, the agent's servers in one group that
+starts collapsed, and hub tasks dispatched under it (`queue-logic.ts`: `nodeLines`,
+`nestTasks`). The Machine view moves rows with their children. No age is shown from an
+unknown start (`epochMs`: Go's zero time is unknown).
 
 Observed sessions (`coarse` and started outside Syre) draw the ring at half strength. A
 second machine peeks out behind the first (the component supports it; no task reports a
