@@ -89,6 +89,24 @@ async function cancel(page: Page, id: string): Promise<void> {
   await api(page, 'POST', `/api/tasks/${id}/cancel`).catch(() => undefined);
 }
 
+/**
+ * The Orchestrator chats a test started. Each test deletes its own afterwards: one left
+ * behind is still an Orchestrator, so the hub starts a turn there to tell it about a later
+ * test's cancelled task, and that turn queues the later test's New chat until it ends.
+ */
+const orchestratorChats: string[] = [];
+
+async function deleteOrchestratorChats(env: E2EEnv): Promise<void> {
+  const headers = { Authorization: `Bearer ${env.adminToken}`, 'X-Syre-Request': '1' };
+  for (const id of orchestratorChats.splice(0)) {
+    const res = await fetch(`${env.baseURL}/api/chats/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers,
+    });
+    if (!res.ok) throw new Error(`DELETE /api/chats/${id}: ${res.status} ${await res.text()}`);
+  }
+}
+
 /** Starts a mock agent chat in the orchestrator tab and has it ask the canned question. */
 async function askFromOrchestrator(page: Page): Promise<string> {
   const chat = page.locator('[data-testid="chat-view"]');
@@ -103,18 +121,27 @@ async function askFromOrchestrator(page: Page): Promise<string> {
   await expect(input).toHaveValue('ASK_USER');
   await chat.getByTestId('send-button').click();
   let sid = '';
+  let chatId = '';
   await expect
     .poll(async () => {
       const res = await api<{
-        questions: Array<{ sid: string; prompt: string; status: string; created_at: string }>;
+        questions: Array<{
+          sid: string;
+          chat_id: string;
+          prompt: string;
+          status: string;
+          created_at: string;
+        }>;
       }>(page, 'GET', '/api/questions');
       const q = res.questions
         .filter((x) => x.prompt === QUESTION && x.status === 'open')
         .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
       sid = q?.sid ?? '';
+      chatId = q?.chat_id ?? '';
       return sid;
     })
     .toMatch(/^q[0-9a-z]{5,12}$/);
+  orchestratorChats.push(chatId);
   return sid;
 }
 
@@ -126,6 +153,7 @@ test.describe('Mode UI (desktop)', () => {
   test.afterEach(async () => {
     const env = loadEnv();
     await resumeFleetIfPaused(env.baseURL, env.adminToken);
+    await deleteOrchestratorChats(env);
   });
   test.skip(({ isMobile }) => isMobile, 'desktop modes');
 
@@ -862,6 +890,7 @@ test.describe('Mode UI (phone)', () => {
   test.afterEach(async () => {
     const env = loadEnv();
     await resumeFleetIfPaused(env.baseURL, env.adminToken);
+    await deleteOrchestratorChats(env);
   });
   test.skip(({ isMobile }) => !isMobile, 'phone inbox');
 
