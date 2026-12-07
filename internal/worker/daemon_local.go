@@ -87,7 +87,7 @@ func (d *Daemon) runLocal(ctx context.Context) error {
 		}
 	}
 	cancel()
-	_ = srv.Close()
+	_ = srv.Close() // shutting down: its listener goes with the process
 	d.shutdown()
 	if wasRemoved {
 		d.removedByHub(ctx, removedBy)
@@ -127,7 +127,7 @@ func (d *Daemon) serveAttached(daemonCtx, srvCtx context.Context, conn *websocke
 		cancel()
 		d.logger.Warn("rejecting attach from another hub; syred is already in use",
 			"active_hub", activeHub, "rejected_hub", peer.hubID)
-		_ = conn.Close(websocket.StatusCode(protocol.WSCloseHubConflict), formatAttachInUseError(activeHub))
+		_ = conn.Close(websocket.StatusCode(protocol.WSCloseHubConflict), formatAttachInUseError(activeHub)) // dropping the link: a failed close handshake changes nothing
 		return false
 	}
 	prevCancel, prevDone := d.attachCancel, d.attachDone

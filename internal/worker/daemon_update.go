@@ -92,8 +92,8 @@ func isDirWritable(dir string) bool {
 		return false
 	}
 	name := f.Name()
-	_ = f.Close()
-	_ = os.Remove(name)
+	_ = f.Close()       // an empty probe file: nothing to lose
+	_ = os.Remove(name) // a leftover probe is hidden and harmless
 	return true
 }
 
@@ -283,6 +283,8 @@ func (d *Daemon) restartUpdated(version, exe, target, prev string, interrupted [
 			Kind:       running.KindSyred,
 			Timeout:    selfupdate.WatchTimeout(),
 		}
+		// Confirmed compares the version: a marker left by an earlier update does not
+		// confirm this one, so a failed removal changes nothing.
 		_ = os.Remove(r.Watch.Confirm)
 	}
 	d.upd.mu.Lock()
@@ -330,7 +332,10 @@ func (d *Daemon) confirmUpdate() {
 		return
 	}
 	d.upd.confirmOnce.Do(func() {
-		_ = selfupdate.Confirm(d.updateConfirmPath(), release.Normalize(d.version))
+		if err := selfupdate.Confirm(d.updateConfirmPath(), release.Normalize(d.version)); err != nil {
+			// Unconfirmed, the rollback watch puts the previous binary back when it times out.
+			d.logger.Error("could not confirm the update; it will be rolled back", "version", d.version, "err", err)
+		}
 	})
 }
 
@@ -482,7 +487,9 @@ func (d *Daemon) stopForUpdate(version string, grace time.Duration) ([]protocol.
 			wg.Go(func() {
 				ctx, cancel := context.WithTimeout(context.Background(), grace+15*time.Second)
 				defer cancel()
-				_ = d.chat.CloseChatWait(ctx, id, true, grace)
+				if err := d.chat.CloseChatWait(ctx, id, true, grace); err != nil {
+					d.logger.Warn("update: a chat did not close before the restart", "chat_id", id, "err", err)
+				}
 			})
 		}
 		wg.Wait()

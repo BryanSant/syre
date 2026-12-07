@@ -191,11 +191,14 @@ func (s *Service) Stats(ctx context.Context) Stats {
 	if d, ok := s.store.(*Disk); ok {
 		out.Dir = d.Dir()
 	}
-	_ = s.store.Walk(ctx, func(i Info) error {
+	if err := s.store.Walk(ctx, func(i Info) error {
 		out.Blobs++
 		out.Bytes += i.Size
 		return nil
-	})
+	}); err != nil {
+		// The counts so far are shown; the log says they are short.
+		s.logger.Warn("blob store: counting blobs stopped early", "err", err)
+	}
 	return out
 }
 

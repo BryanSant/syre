@@ -105,7 +105,7 @@ func (d *Daemon) initLogin() {
 				}
 			} else if ev.Kind == protocol.LoginEventError {
 				if st, ok := d.vaultStages.takeByLogin(ev.LoginID); ok {
-					_ = os.RemoveAll(st.stageDir)
+					d.removeLoginStage(st.stageDir)
 				}
 			}
 			d.sendJSON(protocol.MsgAgentLoginEvent, ev)
@@ -141,10 +141,10 @@ func (d *Daemon) prepareVaultOnboarding(p *protocol.AgentLoginStart) error {
 	if err != nil {
 		return fmt.Errorf("create onboarding staging dir: %w", err)
 	}
-	_ = os.Chmod(stageDir, 0o700)
+	_ = os.Chmod(stageDir, 0o700) // MkdirTemp makes it 0700 already where modes apply
 	envSlice, _, err := prov.PrepareSlot(stageDir, &protocol.CredentialBundle{}, providers.SlotOptions{PersistentDir: true})
 	if err != nil {
-		_ = os.RemoveAll(stageDir)
+		d.removeLoginStage(stageDir)
 		return fmt.Errorf("prepare staging slot: %w", err)
 	}
 	envMap := map[string]string{}
@@ -177,7 +177,7 @@ func (d *Daemon) prepareVaultOnboarding(p *protocol.AgentLoginStart) error {
 }
 
 func (d *Daemon) harvestAndShipVaultStage(st vaultStage) {
-	defer func() { _ = os.RemoveAll(st.stageDir) }()
+	defer d.removeLoginStage(st.stageDir)
 	prov, ok := providers.Get(st.provider)
 	if !ok {
 		d.sendJSON(protocol.MsgCredentialHarvestResult, protocol.CredentialHarvestResult{
@@ -250,7 +250,7 @@ func replayLoopbackOAuthCallback(ctx context.Context, rawURL string) error {
 	if err != nil {
 		return err
 	}
-	_ = resp.Body.Close()
+	_ = resp.Body.Close() // only the status is read
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("local callback listener returned HTTP %d", resp.StatusCode)
 	}
@@ -313,7 +313,7 @@ func (d *Daemon) handleLoginMessage(env protocol.Envelope) bool {
 				return true
 			}
 		}
-		_, _ = d.login.Start(p)
+		_, _ = d.login.Start(p) // Start reports its own failures to the browser as login events
 		return true
 	case protocol.MsgAgentLoginCode:
 		p, err := protocol.DecodePayload[protocol.AgentLoginCode](env)
@@ -332,7 +332,7 @@ func (d *Daemon) handleLoginMessage(env protocol.Envelope) bool {
 			return true
 		}
 		if st, ok := d.vaultStages.takeByLogin(p.LoginID); ok {
-			_ = os.RemoveAll(st.stageDir)
+			d.removeLoginStage(st.stageDir)
 		}
 		d.login.Cancel(p)
 		return true
@@ -379,5 +379,13 @@ func (d *Daemon) handleCredentialHarvestRequest(req protocol.CredentialHarvestRe
 func (d *Daemon) shutdownLogin() {
 	if d.login != nil {
 		d.login.Shutdown()
+	}
+}
+
+// removeLoginStage deletes a sign-in's staging directory. It can hold the new
+// credentials, so one that stays is logged.
+func (d *Daemon) removeLoginStage(dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		d.logger.Warn("could not remove a sign-in staging directory; it may hold credentials", "dir", dir, "err", err)
 	}
 }

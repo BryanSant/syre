@@ -149,7 +149,10 @@ func (d *Daemon) handleGuestMessage(daemonCtx context.Context, env protocol.Enve
 				return
 			}
 			if hubkey.ValidHubID(req.HubID) && hubkey.ValidWorkerID(req.WorkerID) {
-				_, _, _ = hubkey.Uninstall(req.HubID, req.WorkerID)
+				// The guest is gone either way; a hub key left authorized is worth a warning.
+				if _, _, err := hubkey.Uninstall(req.HubID, req.WorkerID); err != nil {
+					d.logger.Warn("guest removed, but its hub key could not be uninstalled", "worker_id", req.WorkerID, "err", err)
+				}
 			}
 			d.sendJSONWithID(protocol.MsgGuestRemoveResult, env.ID, protocol.GuestActionResult{OK: true})
 		}()
@@ -260,6 +263,7 @@ func (d *Daemon) pullGuestBinaryFromHub(ctx context.Context, bootstrapID, goos, 
 		return nil, err
 	}
 	tmpPath := tmp.Name()
+	// The transfer's own error is returned; the temp file is thrown away.
 	cleanup := func() {
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
@@ -308,7 +312,7 @@ func (d *Daemon) pullGuestBinaryFromHub(ctx context.Context, bootstrapID, goos, 
 				cleanup()
 				return nil, err
 			}
-			_, _ = h.Write(chunk.Data)
+			_, _ = h.Write(chunk.Data) // a hash.Hash's Write never returns an error
 			offset += int64(len(chunk.Data))
 		}
 		if chunk.EOF {
@@ -337,6 +341,6 @@ type tempFileReadCloser struct {
 func (t *tempFileReadCloser) Read(p []byte) (int, error) { return t.f.Read(p) }
 func (t *tempFileReadCloser) Close() error {
 	err := t.f.Close()
-	_ = os.Remove(t.path)
+	_ = os.Remove(t.path) // a temp file left behind is the OS temp dir's to clear
 	return err
 }

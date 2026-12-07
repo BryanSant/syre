@@ -310,13 +310,15 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 			payload.Bindings = h.taskRepoBindings(ctx, t, w.ID)
 		}
 		if h.fleetPaused(ctx) {
-			_, _ = h.store.RequeueTask(ctx, t.ID, "", pinned, causeScheduler)
+			_, err := h.store.RequeueTask(ctx, t.ID, "", pinned, causeScheduler)
+			h.warnOnErr(err, "scheduler: could not return a claimed task to the queue (fleet paused)", "task_id", t.ID, "worker_id", w.ID)
 			return false
 		}
 		if asChat {
 			claimedTask, err := h.store.GetTask(ctx, t.ID)
 			if err != nil {
-				_, _ = h.store.UpdateTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, "chat dispatch failed: "+err.Error(), "", nil, causeScheduler)
+				_, uErr := h.store.UpdateTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, "chat dispatch failed: "+err.Error(), "", nil, causeScheduler)
+				h.warnOnErr(uErr, "scheduler: could not fail a claimed task", "task_id", t.ID)
 			} else {
 				_, err = h.startTaskChat(ctx, claimedTask, payload, w.ID, causeScheduler) // fails the task on error
 			}
@@ -327,7 +329,8 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 		} else if err := h.DispatchToWorker(w.ID, payload); err != nil {
 			h.logger.Warn("dispatch of queued task failed; returning it to the queue",
 				"task_id", t.ID, "worker_id", w.ID, "err", err)
-			_, _ = h.store.RequeueTask(ctx, t.ID, "", pinned, causeScheduler)
+			_, rqErr := h.store.RequeueTask(ctx, t.ID, "", pinned, causeScheduler)
+			h.warnOnErr(rqErr, "scheduler: could not return a claimed task to the queue", "task_id", t.ID, "worker_id", w.ID)
 			continue
 		}
 		gate.started(w.ID)

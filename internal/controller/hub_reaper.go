@@ -121,7 +121,9 @@ func (h *Hub) handleOrphanTasks(ctx context.Context, workerID string) {
 		h.forgetTask(t.ID)
 		// Passively discovered external sessions should never turn red ("failed") on daemon disconnect.
 		if t.Origin == protocol.TaskOriginExternal {
-			_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusCompleted, "external session detached", "", nil, causeReaper)
+			if _, err := h.setTaskStatus(ctx, t.ID, protocol.TaskStatusCompleted, "external session detached", "", nil, causeReaper); err != nil {
+				h.logger.Warn("reaper: could not end a detached observed session", "task_id", t.ID, "err", err)
+			}
 			continue
 		}
 		if t.OrphanPolicy == protocol.OrphanPolicyRequeue {
@@ -132,7 +134,9 @@ func (h *Hub) handleOrphanTasks(ctx context.Context, workerID string) {
 		}
 		h.markTaskLostAttempt(ctx, t)
 		code := -1
-		_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, "worker went offline while task was active", "", &code, causeReaper)
+		if _, err := h.setTaskStatus(ctx, t.ID, protocol.TaskStatusFailed, "worker went offline while task was active", "", &code, causeReaper); err != nil {
+			h.logger.Warn("reaper: could not fail a task its machine dropped", "task_id", t.ID, "err", err)
+		}
 	}
 }
 
@@ -143,9 +147,11 @@ func (h *Hub) requeueOrphan(ctx context.Context, t store.Task, summary string) b
 	h.markTaskLostAttempt(ctx, t)
 	if hold, ok := h.holdBlocking(ctx, holdCheck{workerID: t.WorkerID, taskID: t.ID, chatID: t.ParentChatID, text: t.Prompt, restart: true}); ok {
 		code := -1
-		_, _ = h.setTaskStatus(ctx, t.ID, protocol.TaskStatusFailed,
+		if _, err := h.setTaskStatus(ctx, t.ID, protocol.TaskStatusFailed,
 			"not requeued automatically: "+hold.Summary+" (hold "+hold.SID+")", "", &code,
-			store.Cause{Actor: store.ActorSystem, Source: "reaper", Confidence: store.ConfidenceCertain, HoldID: hold.ID})
+			store.Cause{Actor: store.ActorSystem, Source: "reaper", Confidence: store.ConfidenceCertain, HoldID: hold.ID}); err != nil {
+			h.logger.Warn("reaper: could not fail a held orphan task", "task_id", t.ID, "err", err)
+		}
 		return false
 	}
 	// Keep the dead worker only when the task was explicitly pinned to it; otherwise the
@@ -227,7 +233,9 @@ func (h *Hub) reconcileLostTasks(ctx context.Context, wc *workerConn, taskIDs []
 		}
 		h.markTaskLostAttempt(ctx, t)
 		code := -1
-		_, _ = h.setTaskStatus(ctx, id, protocol.TaskStatusFailed, "task lost: worker no longer reports it", "", &code, causeReaper)
+		if _, err := h.setTaskStatus(ctx, id, protocol.TaskStatusFailed, "task lost: worker no longer reports it", "", &code, causeReaper); err != nil {
+			h.logger.Warn("reaper: could not fail a lost task", "task_id", id, "err", err)
+		}
 		kick = true // capacity freed
 	}
 	if kick {

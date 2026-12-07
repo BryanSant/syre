@@ -378,7 +378,7 @@ func (d *Daemon) WakeLock() *WakeLockManager {
 // shutdown stops every task and chat engine and drops the host wake lock; Run calls it on
 // every exit path.
 func (d *Daemon) shutdown() {
-	_ = d.mcp.Close()
+	_ = d.mcp.Close() // shutting down: its relays end with the process
 	d.shutdownLogin()
 	d.shutdownChat()
 	d.runner.ShutdownAll(15 * time.Second)
@@ -389,7 +389,9 @@ func (d *Daemon) shutdown() {
 	}
 	if d.spool != nil {
 		// After the chats, tasks and background loops stopped: their last events are kept.
-		_ = d.spool.Close()
+		if err := d.spool.Close(); err != nil {
+			d.logger.Warn("closing the outbound spool failed; its last records may be lost", "err", err)
+		}
 	}
 }
 
@@ -1188,11 +1190,15 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			return
 		}
 		if p.Hangup {
-			_ = d.runner.CloseTerminal(p.TaskID)
+			if err := d.runner.CloseTerminal(p.TaskID); err != nil {
+				d.logger.Warn("hang up failed", "task_id", p.TaskID, "err", err)
+			}
 			break
 		}
 		grace := time.Duration(protocol.NormalizeStopGraceS(p.GraceS)) * time.Second
-		_ = d.runner.CancelTaskWithGrace(p.TaskID, grace)
+		if err := d.runner.CancelTaskWithGrace(p.TaskID, grace); err != nil {
+			d.logger.Warn("cancel failed", "task_id", p.TaskID, "err", err)
+		}
 
 	case protocol.MsgSessionShellKill:
 		if p, err := protocol.DecodePayload[protocol.SessionShellKill](env); err == nil {
@@ -1247,7 +1253,7 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			return
 		}
 		if err := d.runner.ResizePty(p.TaskID, p.Cols, p.Rows); err != nil && d.login != nil {
-			_ = d.login.ResizePty(p.TaskID, p.Cols, p.Rows)
+			_ = d.login.ResizePty(p.TaskID, p.Cols, p.Rows) // neither a task's nor a sign-in's: it already ended
 		}
 
 	case protocol.MsgGitInspect:
@@ -1551,6 +1557,7 @@ func (d *Daemon) handleWorktreeScan(req protocol.WorktreeScanRequest) protocol.W
 	// Bounded depth-3 walk (skips heavy vendor dirs) to find .syre-worktrees/* or query-matching temp worktrees.
 	maxDepth := 3
 	baseDepth := strings.Count(filepath.Clean(validRoot), string(filepath.Separator))
+	// The callback returns no error, so neither does the walk.
 	_ = filepath.WalkDir(validRoot, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil || !entry.IsDir() {
 			return nil //nolint:nilerr // an unreadable entry is skipped

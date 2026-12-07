@@ -237,7 +237,7 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 	switch ev.Kind {
 	case protocol.EventSessionReady:
 		if ev.Workdir != "" && t.EffectiveDir != ev.Workdir {
-			_ = h.store.UpdateTaskAssignment(ctx, t.ID, cs.WorkerID, ev.Workdir)
+			h.warnOnErr(h.store.UpdateTaskAssignment(ctx, t.ID, cs.WorkerID, ev.Workdir), "store chat task directory", "task_id", t.ID)
 		}
 	case protocol.EventTurnEnd:
 		if protocol.IsTerminalTaskStatus(t.Status) {
@@ -1401,7 +1401,8 @@ func (h *Hub) handleChatSend(ctx context.Context, c *browserClient, env protocol
 	}
 	h.subscribeChat(c, p.SessionID)
 	if cs, err := h.store.GetChatSession(ctx, p.SessionID); err == nil && cs.Backend == store.ChatBackendAgent {
-		_ = h.sendAgentChat(withAuditActor(ctx, c.user, auditSourceWS), cs, p)
+		// What the user can act on is in the chat already (hubError); the rest is logged.
+		h.warnOnErr(h.sendAgentChat(withAuditActor(ctx, c.user, auditSourceWS), cs, p), "chat message not sent", "chat_id", cs.ID)
 		return
 	}
 	h.mu.RLock()

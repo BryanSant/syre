@@ -55,7 +55,11 @@ func (s *Service) place(ctx context.Context, p fleet.Placer, run Run) {
 			RepoName: repo.Name, RemoteURL: pl.RemoteURL, Hosted: repo.Hosted, CheckoutPath: pl.CheckoutPath,
 			Ref: run.Ref, SHA: run.SHA, Pipeline: repo.Pipeline, Container: proj.Container,
 		}); err != nil {
-			_, _ = s.store.RequeueRun(ctx, run.ID, run.Requires, "the machine's link was busy; placed again", 0)
+			if _, rqErr := s.store.RequeueRun(ctx, run.ID, run.Requires, "the machine's link was busy; placed again", 0); rqErr != nil {
+				// The run stays claimed by a machine that never got it, until that machine's
+				// next link ends what it does not report.
+				s.logger.Warn("pipeline run: could not requeue it after its send failed", "run", run.SID, "worker_id", pl.Machine.ID, "send_err", err, "err", rqErr)
+			}
 			return false
 		}
 		s.logger.Info("pipeline run placed", "run", run.SID, "repo", repo.Name, "worker_id", pl.Machine.ID, "worker", pl.Machine.Name)
@@ -101,7 +105,9 @@ func (s *Service) onStep(ctx context.Context, from fleet.Link, env protocol.Enve
 		return
 	}
 	if p.SHA != "" && run.SHA == "" {
-		_ = s.store.SetRunSHA(ctx, run.ID, p.SHA)
+		if err := s.store.SetRunSHA(ctx, run.ID, p.SHA); err != nil {
+			s.logger.Warn("store pipeline run commit failed", "run", run.SID, "sha", p.SHA, "err", err)
+		}
 	}
 	if err := s.store.UpsertStep(ctx, stepOf(run.ID, p)); err != nil {
 		s.logger.Warn("store pipeline step failed", "run", run.SID, "step", p.Name, "err", err)
@@ -156,7 +162,9 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 		if run.Refusals+1 < maxRefusals {
 			if _, err := s.store.RequeueRun(ctx, run.ID, requires, s.machineLabel(ctx, from.Machine)+" refused it: "+p.Error, 1); err == nil {
 				if p.SHA != "" {
-					_ = s.store.SetRunSHA(ctx, run.ID, p.SHA)
+					if err := s.store.SetRunSHA(ctx, run.ID, p.SHA); err != nil {
+						s.logger.Warn("store pipeline run commit failed", "run", run.SID, "sha", p.SHA, "err", err)
+					}
 				}
 				if cur, err := s.store.GetRun(ctx, run.ID); err == nil {
 					s.broadcast(ctx, cur)
@@ -171,7 +179,9 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 		p.State, p.Error = protocol.PipelineError, cmp.Or(p.Error, "the machine reported an unknown state "+p.State)
 	}
 	if p.Requires != nil {
-		_ = s.store.SetRunRequires(ctx, run.ID, requires)
+		if err := s.store.SetRunRequires(ctx, run.ID, requires); err != nil {
+			s.logger.Warn("store pipeline run requirements failed", "run", run.SID, "err", err)
+		}
 	}
 	steps := make([]Step, 0, len(p.Steps))
 	for _, rep := range p.Steps {

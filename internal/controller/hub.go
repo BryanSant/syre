@@ -414,7 +414,10 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 		taskMCP:             map[string]*taskMCPEntry{},
 	}
 	if st != nil {
-		_ = st.ResetAllCredentialActiveSlots(hctx)
+		// Slots left marked active by a hub that stopped would keep subscriptions busy.
+		if err := st.ResetAllCredentialActiveSlots(hctx); err != nil {
+			h.logger.Warn("could not reset the subscriptions' active slots", "err", err)
+		}
 	}
 	if sigStore, err := signals.Open(hctx, ":memory:"); err == nil {
 		h.signals = sigStore
@@ -482,12 +485,20 @@ func (h *Hub) SetOrchestrator(o *orchestrator.Service) {
 	h.orch = o
 }
 
+// warnOnErr logs a write a link or reaper handler could not make: there is no caller to
+// return it to, and the state it leaves is what the message names.
+func (h *Hub) warnOnErr(err error, msg string, args ...any) {
+	if err != nil {
+		h.logger.Warn(msg, append(args, "err", err)...)
+	}
+}
+
 // Close shuts the hub down, waiting up to five seconds for background work to drain.
 // Prefer Shutdown when the caller has its own deadline.
 func (h *Hub) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = h.Shutdown(ctx)
+	_ = h.Shutdown(ctx) // only ctx's deadline: Close gives up waiting after five seconds by design
 }
 
 // Shutdown stops the hub: it closes every worker and browser WebSocket with
@@ -512,7 +523,7 @@ func (h *Hub) Shutdown(ctx context.Context) error {
 	h.flushBlocks(ctx)
 	h.cancel()
 	if st := h.SignalsStore(); st != nil {
-		_ = st.Close()
+		_ = st.Close() // an in-memory database: nothing to lose
 	}
 	h.closeAllTaskMCP()
 

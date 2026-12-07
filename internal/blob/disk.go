@@ -78,9 +78,10 @@ func (d *Disk) Put(ctx context.Context, dg Digest, size int64, r io.Reader) (Inf
 		return Info{}, err
 	}
 	tmp := f.Name()
+	// The put's own error is what matters; a temp file left behind is swept (sweepTemp).
 	fail := func(err error) (Info, error) {
-		_ = f.Close()
-		_ = os.Remove(tmp)
+		_ = f.Close()      // the bytes are thrown away
+		_ = os.Remove(tmp) // see above
 		return Info{}, err
 	}
 	src := io.Reader(ctxReader{ctx: ctx, r: r})
@@ -104,16 +105,16 @@ func (d *Disk) Put(ctx context.Context, dg Digest, size int64, r io.Reader) (Inf
 		return fail(err)
 	}
 	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
+		_ = os.Remove(tmp) // a temp file left behind is swept (sweepTemp)
 		return Info{}, err
 	}
 	// Another put of the same digest may have finished first: its blob is the same bytes.
 	if info, err := d.Stat(ctx, dg); err == nil {
-		_ = os.Remove(tmp)
+		_ = os.Remove(tmp) // a temp file left behind is swept (sweepTemp)
 		return info, nil
 	}
 	if err := atomicfile.Replace(tmp, final); err != nil {
-		_ = os.Remove(tmp)
+		_ = os.Remove(tmp) // a temp file left behind is swept (sweepTemp)
 		if info, serr := d.Stat(ctx, dg); serr == nil {
 			return info, nil
 		}
@@ -132,7 +133,7 @@ func (d *Disk) Get(_ context.Context, dg Digest) (io.ReadSeekCloser, Info, error
 	}
 	fi, err := f.Stat()
 	if err != nil {
-		_ = f.Close()
+		_ = f.Close() // opened for reading only: closing it cannot lose data
 		return nil, Info{}, err
 	}
 	return f, Info{Digest: dg, Size: fi.Size(), ModTime: fi.ModTime().UTC()}, nil
@@ -194,11 +195,13 @@ func (d *Disk) Walk(ctx context.Context, fn func(Info) error) error {
 
 // sweepTemp removes temporary files last written before cutoff (a crash mid-put).
 func (d *Disk) sweepTemp(cutoff time.Time) {
+	// The walk itself never fails (the callback returns nil): an unreadable root is
+	// swept on the next pass.
 	_ = filepath.WalkDir(d.root, func(p string, e fs.DirEntry, err error) error {
 		// An unreadable entry is left alone.
 		if err == nil && !e.IsDir() && strings.HasPrefix(e.Name(), ".") && strings.Contains(e.Name(), ".tmp-") {
 			if fi, err := e.Info(); err == nil && fi.ModTime().Before(cutoff) {
-				_ = os.Remove(p)
+				_ = os.Remove(p) // one that stays is tried again on the next sweep
 			}
 		}
 		return nil

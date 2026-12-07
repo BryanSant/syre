@@ -439,7 +439,10 @@ func (d *Daemon) handleChatMessage(env protocol.Envelope) bool {
 	case protocol.MsgAgentCapabilitiesRefresh:
 		var req capabilitiesRefreshRequest
 		if len(env.Payload) > 0 {
-			_ = json.Unmarshal(env.Payload, &req)
+			if err := json.Unmarshal(env.Payload, &req); err != nil {
+				// Read as an empty request: every subscription is probed again.
+				d.logger.Warn("decode agent.capabilities.refresh failed", "err", err)
+			}
 		}
 		if req.Usage != "" && req.AccountID != "" {
 			go d.refreshAccountUsage(req.AccountID, req.Usage == "auto")

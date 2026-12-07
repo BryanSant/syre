@@ -105,7 +105,10 @@ func scanRun(sc interface{ Scan(...any) error }) (pipeline.Run, error) {
 		return pipeline.Run{}, notFound(err, "pipeline run")
 	}
 	if requires != "" && requires != "{}" {
-		_ = json.Unmarshal([]byte(requires), &r.Requires)
+		// Read as "no requirements", the run could be placed on a machine it cannot use.
+		if err := json.Unmarshal([]byte(requires), &r.Requires); err != nil {
+			return pipeline.Run{}, fmt.Errorf("pipeline run %s: read its requirements: %w", r.ID, err)
+		}
 	}
 	r.CreatedAt = parseTime(created)
 	r.UpdatedAt = parseTime(updated)
