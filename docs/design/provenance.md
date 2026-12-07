@@ -66,8 +66,9 @@ has. Everything is idempotent: a merge is unique by its event and by its repo's 
 
 ## Trailers
 
-Syre's direct merges and the auto-commits delivery makes (a dirty worktree committed
-before a push) carry two git trailers naming the work:
+Syre's direct merges and the auto-commits delivery makes (what a run left uncommitted in
+Syre's checkout, committed before the merge or push: [checkouts.md](checkouts.md)) carry two
+git trailers naming the work:
 
 ```
 Write notes

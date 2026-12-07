@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/provenance"
 	"github.com/BryanSant/syre/internal/review"
@@ -114,13 +115,15 @@ func TestProvenanceEndToEnd(t *testing.T) {
 		return len(v.Heads) == 1 && v.Heads[0].Commit != head1
 	})
 
-	// Approve: the person commits the work in its checkout and the squash merge lands in
-	// origin's main with the trailers.
-	worktree := filepath.Join(rootA, ".syre", "issues", tk.SID, "api")
-	personGit(t, worktree, "config", "user.name", "Person")
-	personGit(t, worktree, "config", "user.email", "p@example.com")
-	personGit(t, worktree, "add", "-A")
-	personGit(t, worktree, "commit", "-q", "-m", "notes")
+	// Approve: delivery commits what the run left uncommitted in Syre's checkout (the
+	// machine's identity; a CI runner has none), and the squash merge lands in origin's
+	// main. Both commits carry the trailers.
+	worktree := gitutil.CheckoutPath(rootA, tk.SID, "api")
+	if st := gitOut(t, worktree, "status", "--porcelain"); st == "" {
+		t.Fatal("the run left nothing uncommitted to deliver")
+	}
+	personGit(t, worktree, "config", "user.name", "Machine")
+	personGit(t, worktree, "config", "user.email", "machine@example.com")
 	var approved review.DecisionView
 	_ = json.Unmarshal(rest(http.MethodPost, "/api/tasks/"+task+"/review", map[string]any{"decision": "approved"}, http.StatusOK), &approved)
 	if rec, _ := approved.Review.(map[string]any); rec["delivery_status"] != store.DeliveryStatusDelivered {
@@ -130,6 +133,9 @@ func TestProvenanceEndToEnd(t *testing.T) {
 	msg := gitOut(t, origin, "log", "-1", "--format=%B", "main")
 	if !strings.Contains(msg, "Syre-Issue: "+tk.SID) || !strings.Contains(msg, "Syre-Chat: "+author.SID) {
 		t.Fatalf("the merge's message lacks the trailers:\n%s", msg)
+	}
+	if auto := gitOut(t, worktree, "log", "-1", "--format=%B", "HEAD"); !strings.Contains(auto, "Syre-Issue: "+tk.SID) || !strings.Contains(auto, "Syre-Chat: "+author.SID) {
+		t.Fatalf("the auto-commit's message lacks the trailers:\n%s", auto)
 	}
 	if got := gitOut(t, origin, "show", "main:notes.md"); got != "turn two" {
 		t.Fatalf("origin's notes.md %q", got)
