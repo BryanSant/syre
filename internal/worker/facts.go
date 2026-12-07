@@ -70,8 +70,8 @@ func (hostProber) BaseFacts(context.Context) protocol.MachineFacts {
 	f := protocol.MachineFacts{
 		OSName:         runtime.GOOS,
 		CPUCores:       runtime.NumCPU(),
-		StorageType:    "unknown",
-		Virtualization: "bare_metal",
+		StorageType:    protocol.StorageUnknown,
+		Virtualization: protocol.VirtBareMetal,
 		Tools:          map[string]string{},
 		AuthReady:      map[string]bool{},
 		CollectedAt:    time.Now().UTC(),
@@ -162,18 +162,18 @@ func proofCacheDir() string {
 	return ""
 }
 
-func classifyVirtualization(f *protocol.MachineFacts) string {
+func classifyVirtualization(f *protocol.MachineFacts) protocol.Virtualization {
 	switch {
 	case f.IsWSL:
-		return "wsl"
+		return protocol.VirtWSL
 	case f.IsMacContainer:
-		return "mac_container"
+		return protocol.VirtMacContainer
 	case f.IsContainer:
-		return "container"
+		return protocol.VirtContainer
 	case f.IsVM:
-		return "vm"
+		return protocol.VirtVM
 	default:
-		return "bare_metal"
+		return protocol.VirtBareMetal
 	}
 }
 

@@ -4,6 +4,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 type fakePlat struct {
@@ -122,10 +124,10 @@ func TestSurvivalReserve(t *testing.T) {
 }
 
 func TestDefaultModeAndPrecedence(t *testing.T) {
-	for virt, want := range map[string]Mode{
-		"container": ModeAdaptive, "mac_container": ModeAdaptive,
-		"vm": ModeAdaptive, "wsl": ModeAdaptive, "unknown": ModeAdaptive,
-		"bare_metal": ModeAdaptiveStrict,
+	for virt, want := range map[protocol.Virtualization]Mode{
+		protocol.VirtContainer: ModeAdaptive, protocol.VirtMacContainer: ModeAdaptive,
+		protocol.VirtVM: ModeAdaptive, protocol.VirtWSL: ModeAdaptive, "": ModeAdaptive,
+		protocol.VirtBareMetal: ModeAdaptiveStrict,
 	} {
 		if got := DefaultMode(virt); got != want {
 			t.Errorf("DefaultMode(%s) = %s, want %s", virt, got, want)

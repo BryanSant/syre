@@ -61,9 +61,9 @@ func TestDispatchSetsWorkKeyAndRemembersRequirements(t *testing.T) {
 func TestWorkRequirementsKeepTheSelectorsOwn(t *testing.T) {
 	t.Parallel()
 	sel := WorkerSelector{OS: "darwin", RequiredTools: map[string]string{"go": "1.25"}}
-	WorkRequirements{OS: "linux", Arch: "arm64", Tools: map[string]string{"go": "1.26", "docker": ""}, Virtualization: "bare_metal"}.apply(&sel)
+	WorkRequirements{OS: "linux", Arch: "arm64", Tools: map[string]string{"go": "1.26", "docker": ""}, Virtualization: protocol.VirtBareMetal}.apply(&sel)
 	if sel.OS != "darwin" || sel.Arch != "arm64" || sel.RequiredTools["go"] != "1.25" || sel.RequiredTools["docker"] != "" ||
-		len(sel.RequiredTools) != 2 || sel.Virtualization != "bare_metal" {
+		len(sel.RequiredTools) != 2 || sel.Virtualization != protocol.VirtBareMetal {
 		t.Fatalf("merged: %+v", sel)
 	}
 	_ = protocol.TaskStatusQueued

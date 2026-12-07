@@ -24,19 +24,19 @@ func TestBaseFactsAndClassification(t *testing.T) {
 	}
 
 	// Verify classification precedence
-	if got := classifyVirtualization(&protocol.MachineFacts{IsWSL: true, IsVM: true}); got != "wsl" {
+	if got := classifyVirtualization(&protocol.MachineFacts{IsWSL: true, IsVM: true}); got != protocol.VirtWSL {
 		t.Fatalf("expected wsl, got %s", got)
 	}
-	if got := classifyVirtualization(&protocol.MachineFacts{IsMacContainer: true, IsContainer: true}); got != "mac_container" {
+	if got := classifyVirtualization(&protocol.MachineFacts{IsMacContainer: true, IsContainer: true}); got != protocol.VirtMacContainer {
 		t.Fatalf("expected mac_container, got %s", got)
 	}
-	if got := classifyVirtualization(&protocol.MachineFacts{IsContainer: true}); got != "container" {
+	if got := classifyVirtualization(&protocol.MachineFacts{IsContainer: true}); got != protocol.VirtContainer {
 		t.Fatalf("expected container, got %s", got)
 	}
-	if got := classifyVirtualization(&protocol.MachineFacts{IsVM: true}); got != "vm" {
+	if got := classifyVirtualization(&protocol.MachineFacts{IsVM: true}); got != protocol.VirtVM {
 		t.Fatalf("expected vm, got %s", got)
 	}
-	if got := classifyVirtualization(&protocol.MachineFacts{}); got != "bare_metal" {
+	if got := classifyVirtualization(&protocol.MachineFacts{}); got != protocol.VirtBareMetal {
 		t.Fatalf("expected bare_metal, got %s", got)
 	}
 

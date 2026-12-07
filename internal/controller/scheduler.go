@@ -14,18 +14,18 @@ import (
 
 // WorkerSelector filters eligible worker nodes using both identity/tags and cached Machine Facts.
 type WorkerSelector struct {
-	WorkerID       string            `json:"worker_id,omitempty"`
-	Name           string            `json:"name,omitempty"` // named host match (e.g. "foo1")
-	HostGroup      string            `json:"host_group,omitempty"`
-	OS             string            `json:"os,omitempty"`             // "darwin"/"macos", "linux", "windows"
-	Arch           string            `json:"arch,omitempty"`           // "amd64", "arm64", ...
-	Virtualization string            `json:"virtualization,omitempty"` // "bare_metal" | "wsl" | "container" | "mac_container" | "vm"
-	RequiredTools  map[string]string `json:"required_tools,omitempty"` // e.g. {"postgres": "18", "gcloud": ""}
-	RequiredAuth   []string          `json:"required_auth,omitempty"`  // e.g. ["gcloud", "gh"]
-	MinRAMMB       uint64            `json:"min_ram_mb,omitzero"`
-	MinDiskFreeGB  uint64            `json:"min_disk_free_gb,omitzero"`
-	TmpTmpfs       *bool             `json:"tmp_tmpfs,omitzero"`
-	Tags           map[string]string `json:"tags,omitempty"`
+	WorkerID       string                  `json:"worker_id,omitempty"`
+	Name           string                  `json:"name,omitempty"` // named host match (e.g. "foo1")
+	HostGroup      string                  `json:"host_group,omitempty"`
+	OS             string                  `json:"os,omitempty"`   // "darwin"/"macos", "linux", "windows"
+	Arch           string                  `json:"arch,omitempty"` // "amd64", "arm64", ...
+	Virtualization protocol.Virtualization `json:"virtualization,omitempty"`
+	RequiredTools  map[string]string       `json:"required_tools,omitempty"` // e.g. {"postgres": "18", "gcloud": ""}
+	RequiredAuth   []string                `json:"required_auth,omitempty"`  // e.g. ["gcloud", "gh"]
+	MinRAMMB       uint64                  `json:"min_ram_mb,omitzero"`
+	MinDiskFreeGB  uint64                  `json:"min_disk_free_gb,omitzero"`
+	TmpTmpfs       *bool                   `json:"tmp_tmpfs,omitzero"`
+	Tags           map[string]string       `json:"tags,omitempty"`
 	// GPU requires a GPU for compute work (not a small integrated one), of GPUVendor
 	// (nvidia, amd, intel, apple) when set, with at least MinVRAMGB of memory (SYR-FSQP8).
 	GPU       bool   `json:"gpu,omitzero"`
@@ -361,7 +361,7 @@ func factsMatchSelector(f *protocol.MachineFacts, sel WorkerSelector) bool {
 	if sel.wantsGPU() && !hasGPUFor(f, sel) {
 		return false
 	}
-	if sel.Virtualization != "" && !strings.EqualFold(f.Virtualization, sel.Virtualization) {
+	if sel.Virtualization != "" && !strings.EqualFold(string(f.Virtualization), strings.TrimSpace(string(sel.Virtualization))) {
 		return false
 	}
 	if sel.MinRAMMB > 0 && f.RAMTotalMB < sel.MinRAMMB {

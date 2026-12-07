@@ -27,9 +27,8 @@ type WorkRequirements struct {
 	// Tools maps a tool or SDK to its minimum version ("" any): {"go": "1.26", "docker": ""}.
 	Tools map[string]string `json:"tools,omitempty"`
 	// Auth lists logins the machine must have ready ("gh", "gcloud").
-	Auth []string `json:"auth,omitempty"`
-	// Virtualization is bare_metal, wsl, container, mac_container or vm.
-	Virtualization string `json:"virtualization,omitempty"`
+	Auth           []string                `json:"auth,omitempty"`
+	Virtualization protocol.Virtualization `json:"virtualization,omitempty"`
 	// GPU requires a GPU for compute work, of GPUVendor when set, with MinVRAMGB.
 	GPU       bool   `json:"gpu,omitzero"`
 	GPUVendor string `json:"gpu_vendor,omitempty"`
@@ -71,7 +70,7 @@ func (r WorkRequirements) apply(sel *WorkerSelector) {
 		}
 	}
 	if sel.Virtualization == "" {
-		sel.Virtualization = strings.TrimSpace(r.Virtualization)
+		sel.Virtualization = protocol.Virtualization(strings.TrimSpace(string(r.Virtualization)))
 	}
 	sel.GPU = sel.GPU || r.GPU
 	if sel.GPUVendor == "" {

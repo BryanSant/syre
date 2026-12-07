@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // TestLiveShed is the anti-lockup check on a real machine (opt-in: it eats the host's
@@ -96,9 +98,9 @@ loop:
 // and the pool-stall trip). SYRE_GUARD_VIRT overrides the virtualization class.
 func liveGuard(t *testing.T) *Guard {
 	t.Helper()
-	virt := os.Getenv("SYRE_GUARD_VIRT")
+	virt := protocol.Virtualization(os.Getenv("SYRE_GUARD_VIRT"))
 	if virt == "" {
-		virt = "bare_metal"
+		virt = protocol.VirtBareMetal
 	}
 	mode, err := ParseMode(os.Getenv("SYRE_GUARD_MODE"))
 	if err != nil {
@@ -236,9 +238,9 @@ func TestLiveHighCommit(t *testing.T) {
 		t.Skip("set SYRE_GUARD_LIVE=1 and SYRE_GUARD_CMD to run the live high-commit check")
 	}
 	argv := strings.Fields(os.Getenv("SYRE_GUARD_CMD"))
-	virt := os.Getenv("SYRE_GUARD_VIRT")
+	virt := protocol.Virtualization(os.Getenv("SYRE_GUARD_VIRT"))
 	if virt == "" {
-		virt = "bare_metal"
+		virt = protocol.VirtBareMetal
 	}
 	g := New(Config{
 		Baseline: NewBaseline(hostTotalRAM(), DetectDesktop(), virt),

@@ -29,9 +29,9 @@ func TestLiveIssueShedEscalates(t *testing.T) {
 	if os.Getenv("SYRE_GUARD_LIVE") != "1" || runtime.GOOS == "windows" {
 		t.Skip("set SYRE_GUARD_LIVE=1 (Linux or macOS) to run the live shed escalation check")
 	}
-	virt := os.Getenv("SYRE_GUARD_VIRT")
+	virt := protocol.Virtualization(os.Getenv("SYRE_GUARD_VIRT"))
 	if virt == "" {
-		virt = "bare_metal"
+		virt = protocol.VirtBareMetal
 	}
 	var total uint64
 	if raw, err := os.ReadFile("/proc/meminfo"); err == nil {

@@ -167,6 +167,12 @@ export interface ReportedCheckout {
   last_fetch?: string;
 }
 
+/** The kind of disk a machine's root volume is on (Go protocol.StorageType). */
+export type StorageType = 'nvme' | 'ssd' | 'hdd' | 'unknown';
+
+/** What a machine runs on (Go protocol.Virtualization). */
+export type Virtualization = 'bare_metal' | 'wsl' | 'container' | 'mac_container' | 'vm';
+
 export interface MachineFacts {
   gpus?: MachineGPU[];
   os_name?: string;
@@ -177,7 +183,7 @@ export interface MachineFacts {
   ram_total_mb: number;
   swap_total_mb: number;
   swap_used_mb: number;
-  storage_type?: string;
+  storage_type?: StorageType;
   disk_total_gb: number;
   disk_free_gb: number;
   tmp_is_tmpfs: boolean;
@@ -185,7 +191,7 @@ export interface MachineFacts {
   is_container: boolean;
   is_mac_container: boolean;
   is_vm: boolean;
-  virtualization?: string;
+  virtualization?: Virtualization;
   /** Guardrails (docs/design/guardrails.md). */
   is_desktop?: boolean;
   survival_reserve_mb?: number;

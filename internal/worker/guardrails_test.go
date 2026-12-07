@@ -33,7 +33,7 @@ func TestDirectivesSteerGuardrails(t *testing.T) {
 	}
 
 	var f protocol.MachineFacts
-	f.RAMTotalMB, f.Virtualization = 16384, "bare_metal"
+	f.RAMTotalMB, f.Virtualization = 16384, protocol.VirtBareMetal
 	d.annotateGuardFacts(&f)
 	if f.GuardrailMode != "adaptive_strict" || f.GuardrailBaseMode != "adaptive_strict" || f.SurvivalReserveMB == 0 || f.GuardrailMechanism == "" {
 		t.Fatalf("facts = %+v", f)

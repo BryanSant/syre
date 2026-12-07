@@ -813,7 +813,7 @@ func hasWorkerSelectorConstraints(sel WorkerSelector) bool {
 		strings.TrimSpace(sel.HostGroup) != "" ||
 		strings.TrimSpace(sel.OS) != "" ||
 		strings.TrimSpace(sel.Arch) != "" ||
-		strings.TrimSpace(sel.Virtualization) != "" ||
+		sel.Virtualization != "" ||
 		len(sel.RequiredTools) > 0 ||
 		len(sel.RequiredAuth) > 0 ||
 		sel.MinRAMMB > 0 ||

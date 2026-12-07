@@ -48,7 +48,7 @@ func collectPlatformFacts(f *protocol.MachineFacts) {
 		f.TmpIsTmpfs = true
 	}
 	// Apple Silicon and modern Macs use NVMe/SSD; probePlatformFacts refines it.
-	f.StorageType = "ssd"
+	f.StorageType = protocol.StorageSSD
 	if v, err := unix.SysctlUint32("kern.hv_vmm_present"); err == nil && v == 1 {
 		f.IsVM = true
 	}
@@ -68,14 +68,14 @@ func probePlatformFacts(ctx context.Context) func(*protocol.MachineFacts) {
 		return nil
 	}
 	low := strings.ToLower(string(out))
-	storage := ""
+	var storage protocol.StorageType
 	switch {
 	case strings.Contains(low, "nvme") || strings.Contains(low, "apple fabric"):
-		storage = "nvme"
+		storage = protocol.StorageNVMe
 	case strings.Contains(low, "solid state:               yes") || strings.Contains(low, "solid state: yes"):
-		storage = "ssd"
+		storage = protocol.StorageSSD
 	case strings.Contains(low, "rotational"):
-		storage = "hdd"
+		storage = protocol.StorageHDD
 	}
 	if storage == "" {
 		return nil

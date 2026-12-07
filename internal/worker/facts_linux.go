@@ -135,14 +135,14 @@ func collectPlatformFacts(f *protocol.MachineFacts) {
 				continue
 			}
 			if strings.HasPrefix(name, "nvme") {
-				f.StorageType = "nvme"
+				f.StorageType = protocol.StorageNVMe
 				break
 			}
 			if raw, err := os.ReadFile(filepath.Join("/sys/block", name, "queue", "rotational")); err == nil {
 				if strings.TrimSpace(string(raw)) == "0" {
-					f.StorageType = "ssd"
-				} else if f.StorageType == "unknown" {
-					f.StorageType = "hdd"
+					f.StorageType = protocol.StorageSSD
+				} else if f.StorageType == protocol.StorageUnknown {
+					f.StorageType = protocol.StorageHDD
 				}
 			}
 		}

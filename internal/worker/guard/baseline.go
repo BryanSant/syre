@@ -13,6 +13,8 @@ package guard
 import (
 	"fmt"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Mode is a machine's guardrail mode.
@@ -68,16 +70,16 @@ func Strictness(m Mode) int {
 }
 
 // DefaultMode is the mode for a MachineFacts.Virtualization class.
-func DefaultMode(virtualization string) Mode {
+func DefaultMode(virtualization protocol.Virtualization) Mode {
 	switch virtualization {
-	case "bare_metal":
+	case protocol.VirtBareMetal:
 		return ModeAdaptiveStrict
-	default:
-		// vm, wsl (the Windows host owns physical memory), unknown, and containers: the
-		// container OOM killer fires at the container's limit and picks the biggest
-		// process, which may be the agent, so the guard sheds first (against that limit).
-		return ModeAdaptive
+	case protocol.VirtVM, protocol.VirtWSL, protocol.VirtContainer, protocol.VirtMacContainer:
+		// vm, wsl (the Windows host owns physical memory) and containers: the container
+		// OOM killer fires at the container's limit and picks the biggest process, which
+		// may be the agent, so the guard sheds first (against that limit).
 	}
+	return ModeAdaptive
 }
 
 const (
@@ -110,12 +112,12 @@ type Baseline struct {
 	TotalRAM       uint64
 	Reserve        uint64
 	Desktop        bool
-	Virtualization string
+	Virtualization protocol.Virtualization
 	AutoMode       Mode
 }
 
 // NewBaseline computes the reserve and auto mode for a host.
-func NewBaseline(totalRAM uint64, desktop bool, virtualization string) Baseline {
+func NewBaseline(totalRAM uint64, desktop bool, virtualization protocol.Virtualization) Baseline {
 	return Baseline{
 		TotalRAM:       totalRAM,
 		Reserve:        ComputeSurvivalReserve(totalRAM, desktop),

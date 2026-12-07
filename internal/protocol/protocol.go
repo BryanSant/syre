@@ -276,6 +276,27 @@ type GPU struct {
 	Cores      int  `json:"cores,omitzero"`
 }
 
+// StorageType is the kind of disk the machine's root volume is on (MachineFacts.StorageType).
+type StorageType string
+
+const (
+	StorageNVMe    StorageType = "nvme"
+	StorageSSD     StorageType = "ssd"
+	StorageHDD     StorageType = "hdd"
+	StorageUnknown StorageType = "unknown" // the platform could not say
+)
+
+// Virtualization is what the machine runs on (MachineFacts.Virtualization).
+type Virtualization string
+
+const (
+	VirtBareMetal    Virtualization = "bare_metal"
+	VirtWSL          Virtualization = "wsl"
+	VirtContainer    Virtualization = "container"
+	VirtMacContainer Virtualization = "mac_container" // an Apple container
+	VirtVM           Virtualization = "vm"
+)
+
 // MachineFacts captures cached OS, hardware, virtualization, filesystem, and safe tool/auth readiness facts.
 // HomeFolder is a folder under the user's home: Path is home-relative with "/" between
 // parts ("src", "source/repos"), on every OS.
@@ -298,7 +319,7 @@ type MachineFacts struct {
 	RAMTotalMB     uint64            `json:"ram_total_mb"`
 	SwapTotalMB    uint64            `json:"swap_total_mb"`
 	SwapUsedMB     uint64            `json:"swap_used_mb"`
-	StorageType    string            `json:"storage_type,omitempty"` // "nvme" | "ssd" | "hdd" | "virtual" | "unknown"
+	StorageType    StorageType       `json:"storage_type,omitempty"`
 	DiskTotalGB    uint64            `json:"disk_total_gb"`
 	DiskFreeGB     uint64            `json:"disk_free_gb"`
 	TmpIsTmpfs     bool              `json:"tmp_is_tmpfs"`
@@ -306,7 +327,7 @@ type MachineFacts struct {
 	IsContainer    bool              `json:"is_container"`
 	IsMacContainer bool              `json:"is_mac_container"`
 	IsVM           bool              `json:"is_vm"`
-	Virtualization string            `json:"virtualization,omitempty"` // "bare_metal" | "wsl" | "container" | "mac_container" | "vm" | "unknown"
+	Virtualization Virtualization    `json:"virtualization,omitempty"`
 	Tools          map[string]string `json:"tools,omitempty"`
 	AuthReady      map[string]bool   `json:"auth_ready,omitempty"`
 	// GPUs are the machine's graphics processors (SYR-M7F13).
