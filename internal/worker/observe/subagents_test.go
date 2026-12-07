@@ -101,3 +101,38 @@ func TestCopilotSubagentReader(t *testing.T) {
 		t.Fatalf("unexpected copilot detail: %+v", detail)
 	}
 }
+
+// A detail cut to its latest events keeps each event's place in the whole run as its Seq,
+// so a poll that reads one more event than the last renumbers none of those it shares.
+func TestSubagentDetailKeepsSeqWhenCut(t *testing.T) {
+	steps := func(n int) []protocol.AgentChatEvent {
+		evs := []protocol.AgentChatEvent{{Kind: protocol.EventUserMessage, Text: "prompt"}}
+		for i := range n {
+			evs = append(evs, protocol.AgentChatEvent{Kind: protocol.EventMessage, Text: strings.Repeat("x", i+1)})
+		}
+		return evs
+	}
+	short := SubagentDetailFromEvents(steps(3), "Explore", false)
+	if short.Truncated || len(short.Events) != 3 || short.Events[0].Seq != 1 || short.Events[2].Seq != 3 {
+		t.Fatalf("uncut detail: truncated=%v events=%+v", short.Truncated, short.Events)
+	}
+
+	a := SubagentDetailFromEvents(steps(subagentDetailMaxEvents+5), "Explore", false)
+	b := SubagentDetailFromEvents(steps(subagentDetailMaxEvents+6), "Explore", false)
+	if !a.Truncated || len(a.Events) != subagentDetailMaxEvents || len(b.Events) != subagentDetailMaxEvents {
+		t.Fatalf("cut detail: truncated=%v len=%d/%d", a.Truncated, len(a.Events), len(b.Events))
+	}
+	if got := a.Events[0].Seq; got != 6 {
+		t.Fatalf("first kept event Seq = %d, want 6 (its place in the run)", got)
+	}
+	// Every event both polls hold has the same Seq in both.
+	bySeq := map[int64]string{}
+	for _, ev := range b.Events {
+		bySeq[ev.Seq] = ev.Text
+	}
+	for _, ev := range a.Events[1:] {
+		if bySeq[ev.Seq] != ev.Text {
+			t.Fatalf("Seq %d is %q in one poll and %q in the next", ev.Seq, ev.Text, bySeq[ev.Seq])
+		}
+	}
+}

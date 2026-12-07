@@ -216,7 +216,8 @@ func ListSubagents(agent, sessionPath string) []SubagentEntry {
 
 // SubagentDetailFromEvents normalizes a sub-agent's events for MsgJobDetail: extracts the
 // initial prompt, deduplicates tool calls by ID (keeping each call's latest state), caps
-// the tail at subagentDetailMaxEvents, and assigns 1-based Seq numbers.
+// the tail at subagentDetailMaxEvents, and numbers each event by its place in the whole run
+// (1-based), so the numbers stay put when the cut moves.
 func SubagentDetailFromEvents(evs []protocol.AgentChatEvent, agentType string, truncated bool) SubagentDetail {
 	res := SubagentDetail{
 		Available: true,
