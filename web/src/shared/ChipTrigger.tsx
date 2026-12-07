@@ -13,7 +13,7 @@ export interface ChipTriggerProps extends JSX.ButtonHTMLAttributes<HTMLButtonEle
 /**
  * Flat pill trigger button with an optional trailing chevron that lifts on hover.
  * Tone `amber` / `red` colors it (e.g. full access, logged out). Compatible with
- * `<Popover triggerAs={ChipTrigger}>` or `<KPopover.Trigger as={ChipTrigger}>`.
+ * `<Popover triggerAs={ChipTrigger}>` or `<SyPopover.Trigger as={ChipTrigger}>`.
  */
 export function ChipTrigger(props: ChipTriggerProps) {
   const rest = omit(props, 'tone', 'chevron', 'class', 'children', 'type');
