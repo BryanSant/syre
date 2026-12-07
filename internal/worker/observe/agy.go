@@ -5,7 +5,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -77,6 +76,7 @@ type AgySource struct {
 	mu         sync.Mutex
 	alive      map[string]string // conversations alive at the last discovery → .db
 	hist       map[string]*agyHistory
+	sums       map[string]*agySummaries
 	meta       map[string]*agyDBMeta // .db → what was read from it
 	unfinished map[string]bool       // .db → its last step read had not finished
 	reads      map[string]agyReadMark
@@ -152,27 +152,19 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 		}
 		seen[d.Dir] = true
 		hist := a.history(d.Dir)
+		titles := a.titles(ctx, d.Dir)
 		files, _ := filepath.Glob(filepath.Join(d.Dir, "conversations", "*.db"))
 		for _, path := range files {
-			info, err := os.Stat(path)
-			if err != nil || !info.Mode().IsRegular() {
+			mod, size, err := sqliteStamp(path)
+			if err != nil {
 				continue
-			}
-			mod, size := info.ModTime(), info.Size()
-			// An empty WAL holds no writes (a reader can leave one behind): only one with
-			// data counts as a change.
-			if w, err := os.Stat(path + "-wal"); err == nil && w.Size() > 0 {
-				size += w.Size()
-				if w.ModTime().After(mod) {
-					mod = w.ModTime()
-				}
 			}
 			id := strings.TrimSuffix(filepath.Base(path), ".db")
 			key := "agy/" + d.Account + "/" + id
 			_, wasAlive := prevAlive[key]
 			c := &agyConv{key: key, wasAlive: wasAlive, candidate: !mod.Before(since) || wasAlive,
 				lockPath: filepath.Join(d.Dir, "presence", id+".lock"),
-				s:        Session{Agent: "agy", Account: d.Account, ID: id, Path: path, Size: size, ModTime: mod}}
+				s:        Session{Agent: "agy", Account: d.Account, ID: id, Path: path, Title: chat.Truncate(titles[id], 200), Size: size, ModTime: mod}}
 			a.mu.Lock()
 			c.s.Cwd = hist.cwd(id, time.Time{})
 			a.mu.Unlock()
@@ -446,6 +438,24 @@ func (a *AgySource) history(dir string) *agyHistory {
 	}
 	h.update()
 	return h
+}
+
+// titles returns the generated titles of dir's conversations, by conversation id. The
+// map is shared: callers only read it.
+func (a *AgySource) titles(ctx context.Context, dir string) map[string]string {
+	a.mu.Lock()
+	s := a.sums[dir]
+	if s == nil {
+		if a.sums == nil {
+			a.sums = map[string]*agySummaries{}
+		}
+		s = &agySummaries{path: filepath.Join(dir, "conversation_summaries.db")}
+		a.sums[dir] = s
+	}
+	a.mu.Unlock()
+	// s has its own lock, held across its database read: a.mu stays free for the other
+	// conversations' work meanwhile.
+	return s.snapshot(ctx)
 }
 
 // dbMeta reads the conversation's workspace from its blob (field 7, or 1.1, a file URI)

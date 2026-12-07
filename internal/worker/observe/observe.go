@@ -30,6 +30,11 @@ type Session struct {
 	// Client is the app that started the session when the agent records it (copilot's
 	// client_name: "vscode-agent-host", "github/cli", ...); "" when unknown.
 	Client string
+	// Title is the session's agent-generated title when the source reads it from a
+	// sidecar store outside the transcript (agy's conversation_summaries.db, copilot's
+	// workspace.yaml); "" when unknown. A change is reported even when the transcript
+	// did not grow.
+	Title string
 	// Size and ModTime are the transcript's, from discovery: the registry reads a
 	// session again only when either changed.
 	Size    int64

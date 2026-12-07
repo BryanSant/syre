@@ -361,6 +361,22 @@ func TestObservedSessionTitleAndRetitle(t *testing.T) {
 	if last := got[len(got)-1]; last.Title != "Inspect router logs" {
 		t.Fatalf("placeholder title blocked prompt title: %+v", last)
 	}
+
+	// Sidecar Session.Title (agy conversation_summaries.db, copilot workspace.yaml)
+	// replaces a prompt title on a later update even with no new transcript events.
+	s3 := observe.Session{Agent: "agy", ID: "s-sidecar", Cwd: "/w", Alive: true, ModTime: time.Now()}
+	o.handle(observe.Update{Session: s3, Events: []protocol.AgentChatEvent{
+		ev(protocol.EventUserMessage, "", "Go research delta.dev and understand it"),
+		ev(protocol.EventStatus, protocol.ChatStatusWorking, ""),
+	}})
+	if last := got[len(got)-1]; last.Title != "Go research delta.dev and understand it" {
+		t.Fatalf("sidecar initial prompt: %+v", last)
+	}
+	s3.Title = "Delta.dev Product Research"
+	o.handle(observe.Update{Session: s3})
+	if last := got[len(got)-1]; last.Title != "Delta.dev Product Research" {
+		t.Fatalf("sidecar title update: %+v", last)
+	}
 }
 
 // A session whose records say it waits (copilot's permission prompt) shows awaiting_decision

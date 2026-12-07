@@ -96,6 +96,7 @@ type tracked struct {
 	waiting  string
 	alive    bool
 	cwd      string // the cwd last reported: one learnt later is reported too
+	title    string // the sidecar title last reported: one learnt later is reported too
 	reported bool
 	managed  bool
 	// carried marks a session an earlier run read (its offset persisted): its first
@@ -253,7 +254,8 @@ func (r *Registry) step(ctx context.Context, t *tracked, now time.Time) {
 		r.wakeAt(t.firstSeen.Add(r.cfg.Grace))
 		return
 	}
-	statusChanged := s.Status != t.status || s.Waiting != t.waiting || s.Alive != t.alive || s.Cwd != "" && s.Cwd != t.cwd
+	statusChanged := s.Status != t.status || s.Waiting != t.waiting || s.Alive != t.alive ||
+		s.Cwd != "" && s.Cwd != t.cwd || s.Title != "" && s.Title != t.title
 	fileChanged := s.Size != t.readSize || !s.ModTime.Equal(t.readMod)
 	if t.reported && !fileChanged && !statusChanged {
 		return // unchanged since the last read
@@ -289,6 +291,9 @@ func (r *Registry) step(ctx context.Context, t *tracked, now time.Time) {
 		t.status, t.waiting, t.alive = s.Status, s.Waiting, s.Alive
 		if s.Cwd != "" {
 			t.cwd = s.Cwd
+		}
+		if s.Title != "" {
+			t.title = s.Title
 		}
 		r.emit(Update{Kind: UpdateEvents, Session: s, Events: evs, Carried: carried})
 	}

@@ -473,3 +473,22 @@ func TestClaudeReadPNGImageRef(t *testing.T) {
 		t.Fatalf("Read PNG images = %+v", tc.Images)
 	}
 }
+
+// A name the user gives the session (/rename writes a custom-title record) is its title,
+// as claude's own ai-title is.
+func TestClaudeCustomTitle(t *testing.T) {
+	lines := strings.Join([]string{
+		`{"type":"ai-title","aiTitle":"Investigate queue rail","sessionId":"s","timestamp":"2026-11-20T10:00:00Z"}`,
+		`{"type":"custom-title","customTitle":"Ship the queue rail","sessionId":"s","timestamp":"2026-11-20T10:00:05Z"}`,
+		`{"type":"custom-title","customTitle":"","sessionId":"s","timestamp":"2026-11-20T10:00:06Z"}`,
+	}, "\n") + "\n"
+	var titles []string
+	for _, ev := range ClaudeEvents("s", []byte(lines)) {
+		if ev.Kind == protocol.EventTitle {
+			titles = append(titles, ev.Text)
+		}
+	}
+	if strings.Join(titles, "|") != "Investigate queue rail|Ship the queue rail" {
+		t.Fatalf("titles = %q", titles)
+	}
+}

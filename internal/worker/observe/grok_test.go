@@ -207,7 +207,7 @@ func TestCopilotDiscoverUsesTheHoldFile(t *testing.T) {
 	}
 }
 
-func TestCopilotClientName(t *testing.T) {
+func TestCopilotYAMLField(t *testing.T) {
 	for in, want := range map[string]string{
 		"id: x\nclient_name: github/cli\n":          "github/cli",
 		"client_name: \"vscode-agent-host\"\n":      "vscode-agent-host",
@@ -217,9 +217,32 @@ func TestCopilotClientName(t *testing.T) {
 		"":                                          "",
 		"  client_name: nested\nclient_name: top\n": "top",
 	} {
-		if got := copilotClientName([]byte(in)); got != want {
+		if got := copilotYAMLField([]byte(in), "client_name:", 80); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
+	}
+	if got := copilotYAMLField([]byte("id: x\nsummary: \"Refactor queue rail\""), "summary:", 200); got != "Refactor queue rail" {
+		t.Errorf("summary: got %q", got)
+	}
+	if got := copilotYAMLField([]byte("summary: |\n  Refactor queue rail\n"), "summary:", 200); got != "" {
+		t.Errorf("block scalar summary: got %q", got)
+	}
+}
+
+// workspaceOf reads workspace.yaml again when copilot rewrites it with the session's
+// summary, including a last line with no newline.
+func TestCopilotWorkspaceSummary(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "workspace.yaml")
+	t0 := time.Now().Add(-time.Minute)
+	writeFile(t, p, "id: s1\nclient_name: github/cli\n", t0)
+	c := &CopilotSource{}
+	if ws := c.workspaceOf(dir); ws.client != "github/cli" || ws.summary != "" {
+		t.Fatalf("before summary: %+v", ws)
+	}
+	writeFile(t, p, "id: s1\nclient_name: github/cli\nsummary: Refactor queue rail", t0.Add(time.Second))
+	if ws := c.workspaceOf(dir); ws.client != "github/cli" || ws.summary != "Refactor queue rail" {
+		t.Fatalf("after summary: %+v", ws)
 	}
 }
 

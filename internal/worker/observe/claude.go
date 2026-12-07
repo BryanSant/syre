@@ -535,6 +535,7 @@ type claudeRecord struct {
 	Error            string         `json:"error"` // an API error's kind: "rate_limit" for a usage limit hit
 	Message          jsontext.Value `json:"message"`
 	AITitle          string         `json:"aiTitle"`
+	CustomTitle      string         `json:"customTitle"`
 	// ToolUseResult is the CLI's structured result of a tool call (a user record with
 	// one tool_result): backgroundTaskId for a background shell, agentId for an agent.
 	ToolUseResult jsontext.Value `json:"toolUseResult"`
@@ -859,6 +860,10 @@ func claudeEvents(sessionID string, lines []byte, sidechain bool, tools map[stri
 		case "ai-title":
 			if r.AITitle != "" {
 				add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: r.AITitle}, r.Timestamp)
+			}
+		case "custom-title":
+			if r.CustomTitle != "" {
+				add(protocol.AgentChatEvent{Kind: protocol.EventTitle, Text: r.CustomTitle}, r.Timestamp)
 			}
 		case "system":
 			if r.Subtype == "turn_duration" || r.Subtype == "stop_hook_summary" {

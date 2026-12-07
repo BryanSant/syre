@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -54,7 +55,7 @@ type CopilotSource struct {
 	mu      sync.Mutex
 	alive   map[string]string // sessions alive at the last discovery → events.jsonl
 	cwds    map[string]string
-	clients map[string]string // session dir → client_name
+	ws      map[string]copilotWorkspace // session dir → workspace.yaml metadata
 	table   map[int]shells.Proc
 	tableAt time.Time
 	// todos is each session's todo list, kept between chunks of its events.jsonl.
@@ -95,8 +96,9 @@ func (c *CopilotSource) Discover(_ context.Context, since time.Time) ([]Session,
 			if info.ModTime().Before(since) && !live && !wasAlive {
 				continue
 			}
+			ws := c.workspaceOf(dir)
 			s := Session{Agent: "copilot", Account: d.Account, ID: id, Path: path, Cwd: c.cwdOf(path),
-				Client: c.clientOf(dir), Size: info.Size(), ModTime: info.ModTime()}
+				Client: ws.client, Title: ws.summary, Size: info.Size(), ModTime: info.ModTime()}
 			switch {
 			case live:
 				nowAlive[key] = path
@@ -203,33 +205,53 @@ func (c *CopilotSource) cwdOf(path string) string {
 	return cwd
 }
 
-// clientOf reads client_name from the session's workspace.yaml (cached once found).
-func (c *CopilotSource) clientOf(dir string) string {
-	c.mu.Lock()
-	client, ok := c.clients[dir]
-	c.mu.Unlock()
-	if ok {
-		return client
-	}
-	b, _, _ := readRecords(filepath.Join(dir, "workspace.yaml"), 0, cwdHeadMax)
-	client = copilotClientName(b)
-	if client == "" {
-		return ""
-	}
-	c.mu.Lock()
-	if c.clients == nil || len(c.clients) > 4096 {
-		c.clients = map[string]string{}
-	}
-	c.clients[dir] = client
-	c.mu.Unlock()
-	return client
+// copilotWorkspace is what a session's workspace.yaml says, with the file's mtime and
+// size when read. copilot rewrites the file when it names the session (summary).
+type copilotWorkspace struct {
+	mod     time.Time
+	size    int64
+	client  string
+	summary string
 }
 
-// copilotClientName is workspace.yaml's top-level client_name ("" when absent). The
+// workspaceOf reads client_name and summary from the session's workspace.yaml (re-read
+// only when the file's mtime or size changes).
+func (c *CopilotSource) workspaceOf(dir string) copilotWorkspace {
+	p := filepath.Join(dir, "workspace.yaml")
+	info, err := os.Stat(p)
+	if err != nil || !info.Mode().IsRegular() {
+		return copilotWorkspace{}
+	}
+	c.mu.Lock()
+	prev, ok := c.ws[dir]
+	c.mu.Unlock()
+	if ok && prev.mod.Equal(info.ModTime()) && prev.size == info.Size() {
+		return prev
+	}
+	b, err := readHead(p, cwdHeadMax)
+	if err != nil {
+		return copilotWorkspace{}
+	}
+	ws := copilotWorkspace{
+		mod:     info.ModTime(),
+		size:    info.Size(),
+		client:  copilotYAMLField(b, "client_name:", 80),
+		summary: copilotYAMLField(b, "summary:", 200),
+	}
+	c.mu.Lock()
+	if c.ws == nil || len(c.ws) > 4096 {
+		c.ws = map[string]copilotWorkspace{}
+	}
+	c.ws[dir] = ws
+	c.mu.Unlock()
+	return ws
+}
+
+// copilotYAMLField is workspace.yaml's top-level value for prefix ("" when absent). The
 // file is flat key: value lines, so a line scan reads it without a YAML parser.
-func copilotClientName(b []byte) string {
+func copilotYAMLField(b []byte, prefix string, maxLen int) string {
 	for line := range bytes.Lines(b) {
-		v, ok := bytes.CutPrefix(line, []byte("client_name:"))
+		v, ok := bytes.CutPrefix(line, []byte(prefix))
 		if !ok {
 			continue
 		}
@@ -237,9 +259,23 @@ func copilotClientName(b []byte) string {
 		if len(s) >= 2 && (s[0] == '"' || s[0] == '\'') && s[len(s)-1] == s[0] {
 			s = s[1 : len(s)-1]
 		}
-		return chat.Truncate(s, 80)
+		if strings.HasPrefix(s, "|") || strings.HasPrefix(s, ">") {
+			return "" // a block scalar: its text is on the lines below, not read here
+		}
+		return chat.Truncate(s, maxLen)
 	}
 	return ""
+}
+
+// readHead reads at most max bytes from the start of path. Unlike readRecords it keeps a
+// last line with no newline: workspace.yaml is written whole, not appended to.
+func readHead(path string, max int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, max))
 }
 
 // Read implements Source.

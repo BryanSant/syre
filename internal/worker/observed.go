@@ -305,6 +305,9 @@ func (o *observedSessions) handle(u observe.Update) {
 	if s.Client != "" {
 		p.Client = s.Client
 	}
+	if title := firstLine(s.Title, 160); title != "" && !isObservedPlaceholderTitle(title) {
+		p.Title, st.titled = title, true
+	}
 	for _, ev := range u.Events {
 		if ev.Model != "" {
 			p.Model = ev.Model
