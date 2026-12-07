@@ -69,10 +69,32 @@ type ForkView struct {
 
 // ChatView is a chat's turn snapshots, oldest first.
 type ChatView struct {
-	ChatID  string     `json:"chat_id"`
-	ChatSID string     `json:"chat_sid"`
-	Fork    *ForkView  `json:"fork,omitempty"`
-	Turns   []TurnView `json:"turns"`
+	ChatID  string    `json:"chat_id"`
+	ChatSID string    `json:"chat_sid"`
+	Fork    *ForkView `json:"fork,omitempty"`
+	// LatestSeq is the last turn numbered for snapshots (0: none). Its rows are missing
+	// until the machine reports the turn, and pending until the hub has its objects.
+	LatestSeq int        `json:"latest_seq"`
+	Turns     []TurnView `json:"turns"`
+}
+
+// Settled reports whether every numbered turn's snapshots are recorded and none is still
+// pending: what the hub will have of the chat's latest turn is in its shadow repo.
+func (v ChatView) Settled() bool {
+	if v.LatestSeq == 0 {
+		return true
+	}
+	if len(v.Turns) == 0 || v.Turns[len(v.Turns)-1].Seq < v.LatestSeq {
+		return false
+	}
+	for _, t := range v.Turns {
+		for _, r := range t.Repos {
+			if r.State == StatePending {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // List is a chat's turn snapshots (a chat with none has an empty list).
@@ -84,6 +106,9 @@ func (s *Service) List(ctx context.Context, chatRef string) (ChatView, error) {
 	out := ChatView{ChatID: info.ID, ChatSID: info.SID, Turns: []TurnView{}}
 	if f, err := s.store.Fork(ctx, info.ID); err == nil {
 		out.Fork = &ForkView{FromChatID: f.FromChatID, FromSeq: f.FromSeq, Native: f.Native}
+	}
+	if c, err := s.store.Chat(ctx, info.ID); err == nil {
+		out.LatestSeq = c.NextSeq - 1
 	}
 	rows, err := s.store.List(ctx, info.ID)
 	if err != nil {
