@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/review"
 	"github.com/BryanSant/syre/internal/store"
@@ -224,13 +225,15 @@ func TestReviewEndToEnd(t *testing.T) {
 		t.Fatalf("ci %+v", ci)
 	}
 
-	// Approve delivers: the person commits the work in its checkout (direct delivery does
-	// not commit for them there), and Approve merges it into origin's main.
-	worktree := filepath.Join(rootA, ".syre", "issues", tk.SID, "api")
-	personGit(t, worktree, "config", "user.name", "Person")
-	personGit(t, worktree, "config", "user.email", "p@example.com")
-	personGit(t, worktree, "add", "-A")
-	personGit(t, worktree, "commit", "-q", "-m", "notes")
+	// Approve delivers: direct delivery commits what the run left uncommitted in Syre's
+	// checkout (the machine's git identity; a CI runner has none) and merges it into
+	// origin's main.
+	worktree := gitutil.CheckoutPath(rootA, tk.SID, "api")
+	if st := gitOut(t, worktree, "status", "--porcelain"); st == "" {
+		t.Fatal("the run left nothing uncommitted to deliver")
+	}
+	personGit(t, worktree, "config", "user.name", "Machine")
+	personGit(t, worktree, "config", "user.email", "machine@example.com")
 	var approved review.DecisionView
 	_ = json.Unmarshal(rest(http.MethodPost, "/api/tasks/"+task+"/review", map[string]any{"decision": "approved"}, http.StatusOK), &approved)
 	rec, _ := approved.Review.(map[string]any)
@@ -239,6 +242,14 @@ func TestReviewEndToEnd(t *testing.T) {
 	}
 	if got := gitOut(t, origin, "show", "main:notes.md"); got != "turn two" {
 		t.Fatalf("origin's notes.md %q", got)
+	}
+	if st := gitOut(t, worktree, "status", "--porcelain"); st != "" {
+		t.Fatalf("the checkout after delivery:\n%s", st)
+	}
+	// The checkout's source (the machine's clone of the repo) has origin's new main
+	// through syre-local, without a fetch.
+	if got, want := gitOut(t, gitutil.CloneDir(rootA, "api"), "rev-parse", "refs/remotes/origin/main"), gitOut(t, origin, "rev-parse", "main"); got != want {
+		t.Fatalf("the clone's origin/main %s, origin's main %s", got, want)
 	}
 	if v = view(); len(v.Rounds) != 2 || v.LastVerdict == nil || v.LastVerdict.Verdict != review.VerdictApproved {
 		t.Fatalf("rounds %+v", v.Rounds)
