@@ -14,7 +14,6 @@ import { useApp } from '../../../core/app-context';
 import {
   type ActivityNode,
   type NodeDetail,
-  agentStateOfNode,
   isNodeFinished,
 } from '../../../core/models/activity.models';
 import type { AgentChatEvent, ChatStatus } from '../../../core/models/agent-chat.models';
@@ -25,7 +24,7 @@ import {
 } from '../../../core/state/chat-transcript';
 import { Icon } from '../../../shared/Icon';
 import { ChatTranscript } from '../transcript/ChatTranscript';
-import { elapsedText } from './background-jobs-logic';
+import { type SubagentDotState, elapsedText, subagentDotState } from './background-jobs-logic';
 import './BackgroundJobs.css';
 
 const SUBAGENT_REFRESH_MS = 2000;
@@ -97,11 +96,7 @@ export function SubagentTranscript(props: SubagentTranscriptProps) {
     return !j || isNodeFinished(j);
   });
 
-  const liveState = createMemo<'thinking' | 'working' | 'speaking' | 'asking' | 'ended'>(() => {
-    const j = props.job;
-    if (!j || isNodeFinished(j)) return 'ended';
-    return agentStateOfNode(j.state);
-  });
+  const liveState = createMemo<SubagentDotState>(() => subagentDotState(props.job));
 
   const agentType = createMemo(() => detail()?.agent_type || props.job?.agent_type || '');
   const title = createMemo(() => props.job?.title || agentType() || 'Sub-agent');

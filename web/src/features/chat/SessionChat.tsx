@@ -10,7 +10,6 @@ import {
   untrack,
 } from 'solid-js';
 import { useApp } from '../../core/app-context';
-import type { ActivityNode } from '../../core/models/activity.models';
 import type { AgentAccount } from '../../core/models/agent-chat.models';
 import { alternativeAccounts } from '../../core/models/agent-usage';
 import type { ChatSession } from '../../core/models/syre.models';
@@ -18,7 +17,8 @@ import { chatAlive } from '../../core/state/activity-logic';
 import { isOrchestratorChat } from '../../core/state/orchestrator.store';
 import { Icon } from '../../shared/Icon';
 import { BackgroundJobs } from './background-jobs/BackgroundJobs';
-import { SubagentTabStrip, type SubagentTabEntry } from './background-jobs/SubagentTabStrip';
+import { SubagentTabStrip, subagentTabId } from './background-jobs/SubagentTabStrip';
+import { createSubagentTabs } from './background-jobs/subagent-tabs';
 import { SubagentTranscript } from './background-jobs/SubagentTranscript';
 import {
   ChatComposer,
@@ -83,8 +83,6 @@ export function SessionChat(props: SessionChatProps) {
   const [draft, setDraft] = createSignal('');
   const [selection, setSelection] = createSignal<ComposerSelection>(emptySelection());
   const [animateComposer, setAnimateComposer] = createSignal(false);
-  const [cachedJobs, setCachedJobs] = createSignal<Record<string, ActivityNode>>({});
-  const [openSubIds, setOpenSubIds] = createSignal<string[]>([]);
   const [queuedClearChatId, setQueuedClearChatId] = createSignal<string | null>(null);
 
   let prevChatId: string | null = null;
@@ -101,31 +99,16 @@ export function SessionChat(props: SessionChatProps) {
   const activity = createMemo(() => app.activity.forChat(props.chatId));
 
   const focusedJobId = createMemo(() => app.ui.focusedSubagent()[props.chatId] ?? null);
-  const jobById = (id: string): ActivityNode | null => {
-    const live = (activity()?.nodes ?? []).find((j) => j.id === id);
-    if (live) return live;
-    return cachedJobs()[id] ?? null;
-  };
-  const focusedJob = createMemo(() => {
-    const id = focusedJobId();
-    return id ? jobById(id) : null;
-  });
-
-  const subTabs = createMemo<SubagentTabEntry[]>(() =>
-    openSubIds().map((id) => ({ id, job: jobById(id) })),
-  );
-
   const focusSubagent = (jobId: string | null) => {
     app.ui.focusSubagent(props.chatId, jobId);
   };
-
-  const closeSubTab = (jobId: string) => {
-    const remaining = openSubIds().filter((id) => id !== jobId);
-    setOpenSubIds(remaining);
-    if (focusedJobId() === jobId) {
-      focusSubagent(remaining.length ? remaining[remaining.length - 1] : null);
-    }
-  };
+  const subTabs = createSubagentTabs({
+    parentId: () => props.chatId,
+    nodes: () => activity()?.nodes,
+    focusedId: focusedJobId,
+    focus: focusSubagent,
+  });
+  const subPanelId = `sy-subpanel-${createUniqueId()}`;
 
   const canRename = createMemo(() => !!session() && !isOrchestratorChat(session()));
   const slashCommands = createMemo(() =>
@@ -248,39 +231,6 @@ export function SessionChat(props: SessionChatProps) {
   onSettled(() => {
     props.handleRef?.({ focus, focusPromptIfPinned });
   });
-
-  // Remember the last snapshot of a focused sub-agent job after it finishes.
-  createEffect(
-    () => activity()?.nodes ?? [],
-    (nodes) => {
-      if (!nodes.length) return;
-      setCachedJobs((prev) => {
-        let next = prev;
-        for (const n of nodes) {
-          if (n.kind === 'subagent' || n.kind === 'agent') {
-            if (next === prev) next = { ...prev };
-            next[n.id] = n;
-          }
-        }
-        return next;
-      });
-    },
-  );
-
-  createEffect(
-    () => focusedJobId(),
-    (id) => {
-      if (!id) return;
-      setOpenSubIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
-    },
-  );
-
-  createEffect(
-    () => props.chatId,
-    () => {
-      setOpenSubIds([]);
-    },
-  );
 
   // Follow the chat's live events while shown; load what we missed first.
   createEffect(
@@ -570,50 +520,60 @@ export function SessionChat(props: SessionChatProps) {
         {(s) => (
           <>
             <SubagentTabStrip
-              tabs={subTabs()}
+              tabs={subTabs.tabs()}
               activeId={focusedJobId()}
+              panelId={subPanelId}
               onSelect={focusSubagent}
-              onClose={closeSubTab}
+              onClose={subTabs.close}
             />
-            <Show
-              when={focusedJobId()}
-              fallback={
-                <ChatTranscript
-                  class="flex-1"
-                  items={transcript().items}
-                  status={transcript().status}
-                  subtitle={displaySubtitle()}
-                  thinking={activity()?.state === 'thinking'}
-                  source={{ scope: 'chats', id: s().id }}
-                  agent={s().agent || ''}
-                  accountLabel={account()?.label || s().account_id || ''}
-                  accountId={s().account_id || ''}
-                  alternatives={alternatives()}
-                  compactedAt={s().compacted_at}
-                  compactedBefore={s().compacted_before}
-                  pager={app.agentChat.pager(s().id)}
-                  onAnswer={respond}
-                  onRetry={retryTurn}
-                  onSwitchAccount={switchTo}
-                  onKeepWaiting={(key) => app.agentChat.dismissError(s().id, key)}
-                  onStop={stopTurn}
-                  handleRef={(h) => {
-                    transcriptHandle = h;
-                  }}
-                />
+            <div
+              id={subPanelId}
+              role={subTabs.tabs().length ? 'tabpanel' : undefined}
+              aria-labelledby={
+                subTabs.tabs().length ? subagentTabId(subPanelId, focusedJobId()) : undefined
               }
+              class="flex-1 min-h-0 flex flex-col"
             >
-              {(subId) => (
-                <SubagentTranscript
-                  class="flex-1 min-h-0"
-                  sessionKind="chat"
-                  sessionId={s().id}
-                  jobId={subId()}
-                  job={focusedJob()}
-                  agent={s().agent || ''}
-                />
-              )}
-            </Show>
+              <Show
+                when={focusedJobId()}
+                fallback={
+                  <ChatTranscript
+                    class="flex-1"
+                    items={transcript().items}
+                    status={transcript().status}
+                    subtitle={displaySubtitle()}
+                    thinking={activity()?.state === 'thinking'}
+                    source={{ scope: 'chats', id: s().id }}
+                    agent={s().agent || ''}
+                    accountLabel={account()?.label || s().account_id || ''}
+                    accountId={s().account_id || ''}
+                    alternatives={alternatives()}
+                    compactedAt={s().compacted_at}
+                    compactedBefore={s().compacted_before}
+                    pager={app.agentChat.pager(s().id)}
+                    onAnswer={respond}
+                    onRetry={retryTurn}
+                    onSwitchAccount={switchTo}
+                    onKeepWaiting={(key) => app.agentChat.dismissError(s().id, key)}
+                    onStop={stopTurn}
+                    handleRef={(h) => {
+                      transcriptHandle = h;
+                    }}
+                  />
+                }
+              >
+                {(subId) => (
+                  <SubagentTranscript
+                    class="flex-1 min-h-0"
+                    sessionKind="chat"
+                    sessionId={s().id}
+                    jobId={subId()}
+                    job={subTabs.focusedJob()}
+                    agent={s().agent || ''}
+                  />
+                )}
+              </Show>
+            </div>
 
             <Switch
               fallback={

@@ -16,6 +16,14 @@ export type JobKind = NodeKind;
 /** busy/idle/left: shells; server: a server; the agent states; ended: gone from the activity. */
 export type JobState = 'busy' | 'idle' | 'left' | 'server' | SubagentState | 'ended';
 
+/** A sub-agent's dot (`.sy-sub-dot`): its live state, or ended when it finished or is gone. */
+export type SubagentDotState = SubagentState | 'ended';
+
+export function subagentDotState(job: ActivityNode | null | undefined): SubagentDotState {
+  if (!job || isNodeFinished(job)) return 'ended';
+  return agentStateOfNode(job.state);
+}
+
 export interface JobRow {
   /** Stable across updates: "job:<id>". */
   key: string;
