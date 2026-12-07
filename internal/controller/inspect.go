@@ -110,6 +110,9 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 	if req.Kind == protocol.InspectKindIncident {
 		return s.inspectIncident(ctx, req)
 	}
+	if req.Kind == protocol.InspectKindRunbook {
+		return s.inspectRunbook(ctx, req)
+	}
 	if req.Target == "" {
 		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "target is required"}
 	}
@@ -199,7 +202,7 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 		return s.fetchEdge(ctx, res, task.WorkerID, "", "", req)
 	case protocol.InspectKindEvents, protocol.InspectKindAudit, protocol.InspectKindProfile,
 		protocol.InspectKindPlacement, protocol.InspectKindAttempts, protocol.InspectKindRules,
-		protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident:
+		protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident, protocol.InspectKindRunbook:
 		// Answered above.
 	}
 	return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: fmt.Sprintf("unknown inspect kind %q", req.Kind)}
@@ -211,7 +214,8 @@ func validInspectKind(kind protocol.InspectKind) bool {
 		protocol.InspectKindStderr, protocol.InspectKindLog, protocol.InspectKindTranscript,
 		protocol.InspectKindFile, protocol.InspectKindResult, protocol.InspectKindEvents,
 		protocol.InspectKindAudit, protocol.InspectKindProfile, protocol.InspectKindPlacement,
-		protocol.InspectKindAttempts, protocol.InspectKindRules, protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident:
+		protocol.InspectKindAttempts, protocol.InspectKindRules, protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident,
+		protocol.InspectKindRunbook:
 		return true
 	default:
 		return false

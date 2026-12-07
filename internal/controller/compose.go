@@ -36,6 +36,9 @@ import (
 	"github.com/BryanSant/syre/internal/registry"
 	"github.com/BryanSant/syre/internal/registry/registryapi"
 	"github.com/BryanSant/syre/internal/registry/registrysql"
+	"github.com/BryanSant/syre/internal/runbook"
+	"github.com/BryanSant/syre/internal/runbook/runbookhttp"
+	"github.com/BryanSant/syre/internal/runbook/runbooksql"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -64,6 +67,7 @@ type modules struct {
 	deploys   *deploy.Service
 	incidents *incident.Service
 	githost   *githost.Service
+	runbooks  *runbook.Service
 	// registry is the OCI registry (nil for a hub without a blob store).
 	registry *registry.Service
 	// pins are the blobs something besides artifact rows still needs (the deploy
@@ -173,6 +177,10 @@ func (h *Hub) compose(cc composeConfig) error {
 		return fmt.Errorf("open the git host: %w", err)
 	}
 	pins.Add("mirrors", git)
+	books := runbook.New(runbook.Deps{
+		Store: runbooksql.New(db, outbox), Projects: coreRunbookProjects{h}, Environments: deployEnvironments{deploys},
+		Machines: coreRunbookMachines{h}, Fleet: h.dispatch, Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
+	})
 	blobs := blob.New(blob.Deps{
 		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: pipes, Downloads: downloadScopes{deploys, git},
 		Referrers: []blob.Referrer{pipes, pins}, Lifetime: h.ctx, Logger: h.logger,
@@ -213,9 +221,12 @@ func (h *Hub) compose(cc composeConfig) error {
 	events.On(bus, "autopilot.resume-for-incident", h.resumeAutopilotForIncident)
 	events.On(bus, "pulse.incident-opened", h.onIncidentResponded)
 	events.On(bus, "pulse.incident-resolved", h.onIncidentResolved)
+	events.On(bus, "runbook.record-revision", books.OnRunFinished)
+	events.On(bus, "runbook.forget-deleted-repo", books.OnRepoDeleted)
+	events.On(bus, "runbook.forget-deleted-project", books.OnProjectDeleted)
 
 	h.mods = modules{
-		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, githost: git, registry: reg, pins: pins,
+		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, githost: git, runbooks: books, registry: reg, pins: pins,
 		retention: []retentionStep{{name: "pipeline", batch: func(ctx context.Context, now time.Time, days RetentionDays, limit int) (store.CompactBatchResult, error) {
 			res, err := pipes.Compact(ctx, now, pipeline.Retention{KeepPassed: days.ArtifactRuns, EndedFor: time.Duration(days.PipelineDays) * 24 * time.Hour}, limit)
 			if errors.Is(err, pipeline.ErrKeepUnavailable) {
@@ -229,7 +240,7 @@ func (h *Hub) compose(cc composeConfig) error {
 			n, done, err := incs.Compact(ctx, incident.DefaultRetention, limit)
 			return store.CompactBatchResult{Rows: int64(n), Items: n, Done: done}, err
 		}}},
-		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs), githostapi.New(git)},
+		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs), githostapi.New(git), runbookhttp.New(books)},
 	}
 	if reg != nil {
 		// Before the blob collector (the pass's last step): what the registry forgets

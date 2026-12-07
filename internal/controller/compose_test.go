@@ -31,12 +31,16 @@ var domainPackages = []string{
 	"internal/registry",
 	"internal/registry/registryhttp",
 	"internal/registry/registryapi",
+	"internal/runbook",
+	"internal/runbook/spec",
+	"internal/runbook/runbookhttp",
 	"internal/worker/hublink",
 	"internal/worker/blob",
 	"internal/worker/check",
 	"internal/worker/deploy",
 	"internal/worker/githost",
 	"internal/worker/pipeline",
+	"internal/worker/runbook",
 }
 
 // What a domain package never depends on: the hub's monolith, the god store and its

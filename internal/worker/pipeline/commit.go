@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
+	runbookspec "github.com/BryanSant/syre/internal/runbook/spec"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/launch"
 )
@@ -143,6 +144,7 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 	}
 	res.SHA = sha
 	res.DeployFile = commitDeployFile(gctx, cr.RepoRoot, sha)
+	res.HostFile, res.HostScripts = commitRunbook(gctx, cr.RepoRoot, sha)
 
 	p, found, src, err := commitPipeline(gctx, cr.RepoRoot, sha, run.Pipeline)
 	if err != nil {
@@ -357,6 +359,39 @@ func commitDeployFile(ctx context.Context, repoRoot, sha string) string {
 		data = data[:protocol.DeployFileMax+1]
 	}
 	return string(data)
+}
+
+// commitRunbook is the repo's runbook at the commit and the scripts its steps name, read
+// from the commit itself like the deploy file ("" and nil when it has none). A runbook
+// that does not parse is sent without scripts (the hub says why); a file over
+// protocol.HostFileMax is cut one byte past it, so the hub refuses it as too large.
+func commitRunbook(ctx context.Context, repoRoot, sha string) (string, map[string]string) {
+	data, found, err := gitutil.ShowFile(ctx, repoRoot, sha, runbookspec.Path)
+	if err != nil || !found {
+		return "", nil
+	}
+	if len(data) > protocol.HostFileMax+1 {
+		return string(data[:protocol.HostFileMax+1]), nil
+	}
+	rb, err := runbookspec.Parse(data)
+	if err != nil {
+		return string(data), nil
+	}
+	scripts := map[string]string{}
+	for _, p := range rb.Scripts() {
+		if len(scripts) >= protocol.HostScriptsMax {
+			break
+		}
+		body, found, err := gitutil.ShowFile(ctx, repoRoot, sha, p)
+		if err != nil || !found {
+			continue
+		}
+		if len(body) > protocol.HostFileMax+1 {
+			body = body[:protocol.HostFileMax+1]
+		}
+		scripts[p] = string(body)
+	}
+	return string(data), scripts
 }
 
 func finishStep(r *protocol.PipelineStepReport, sr StepResult) {

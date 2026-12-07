@@ -211,7 +211,7 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 		deployFile = deployFile[:protocol.DeployFileMax+1]
 	}
 	end := RunEnd{ID: run.ID, State: p.State, SHA: p.SHA, Error: p.Error, DigestJSON: digestJSON, At: at.UTC(), DeployFile: deployFile,
-		ComposeFiles: composeFiles(p.ComposeFiles)}
+		ComposeFiles: composeFiles(p.ComposeFiles), HostFile: cut(p.HostFile, protocol.HostFileMax), HostScripts: hostScripts(p.HostScripts)}
 	if p.State == protocol.PipelinePassed && len(p.Artifacts) > 0 {
 		arts, err := s.runArtifacts(ctx, p.Artifacts)
 		if err != nil {
@@ -247,6 +247,30 @@ func composeFiles(in map[string]string) map[string]string {
 			v = v[:protocol.DeployFileMax+1]
 		}
 		out[k] = v
+	}
+	return out
+}
+
+// cut keeps at most one byte past max of s (the receiving domain refuses one that large).
+func cut(s string, max int) string {
+	if len(s) > max+1 {
+		return s[:max+1]
+	}
+	return s
+}
+
+// hostScripts keeps at most protocol.HostScriptsMax runbook scripts, each cut one byte
+// past protocol.HostFileMax (the runbook domain refuses one that large).
+func hostScripts(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, min(len(in), protocol.HostScriptsMax))
+	for _, k := range slices.Sorted(maps.Keys(in)) {
+		if len(out) == protocol.HostScriptsMax {
+			break
+		}
+		out[k] = cut(in[k], protocol.HostFileMax)
 	}
 	return out
 }

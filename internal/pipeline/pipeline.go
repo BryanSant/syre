@@ -213,6 +213,10 @@ type RunEnd struct {
 	// and ComposeFiles the compose files it names (repo path → text).
 	DeployFile   string
 	ComposeFiles map[string]string
+	// HostFile is the repo's runbook at the commit ("" none), and HostScripts the scripts
+	// it names (repo path → text).
+	HostFile    string
+	HostScripts map[string]string
 }
 
 // RunFinished is published once when a run ends, in the transaction that ends it. A
@@ -246,7 +250,12 @@ type RunFinished struct {
 	// too (repo path → text).
 	DeployFile   string            `json:"deploy_file,omitempty"`
 	ComposeFiles map[string]string `json:"compose_files,omitempty"`
-	FinishedAt   time.Time         `json:"finished_at"`
+	// HostFile is the repo's .syre/host.toml at the commit ("" none) and HostScripts the
+	// scripts its steps name, read from the commit too (repo path → text). The runbook
+	// domain records a revision of the runbook from them.
+	HostFile    string            `json:"host_file,omitempty"`
+	HostScripts map[string]string `json:"host_scripts,omitempty"`
+	FinishedAt  time.Time         `json:"finished_at"`
 }
 
 func (RunFinished) EventType() string { return "pipeline.run_finished" }

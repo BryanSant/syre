@@ -41,6 +41,10 @@ const (
 	// InspectKindIncident returns the open incidents (of a project, or of every project
 	// with no target), or one incident with its timeline (docs/design/factory.md).
 	InspectKindIncident InspectKind = "incident"
+	// InspectKindRunbook returns a project's runbooks (each repo's latest revision, its
+	// proofs, each environment's latest application), or one application with each
+	// target's steps (docs/design/runbooks.md).
+	InspectKindRunbook InspectKind = "runbook"
 )
 
 const (

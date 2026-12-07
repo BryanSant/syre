@@ -361,7 +361,7 @@ func (s *Service) finish(ctx context.Context, run Run, steps []Step, end RunEnd)
 		RunID: run.ID, RunSID: run.SID, ProjectID: run.ProjectID, RepoID: run.RepoID, Ref: run.Ref,
 		SHA: cmp.Or(end.SHA, run.SHA), Trigger: run.Trigger, TaskID: run.TaskID, MachineID: run.WorkerID,
 		State: end.State, Error: end.Error, Artifacts: end.Artifacts, Images: end.Images, DeployFile: end.DeployFile,
-		ComposeFiles: end.ComposeFiles, FinishedAt: end.At,
+		ComposeFiles: end.ComposeFiles, HostFile: end.HostFile, HostScripts: end.HostScripts, FinishedAt: end.At,
 	}
 	if repo, err := s.repos.Repo(ctx, run.RepoID); err == nil {
 		ev.Repo, ev.DefaultBranch = repo.Name, TriggerBranch(repo.DefaultBranch, run.Ref, "")
