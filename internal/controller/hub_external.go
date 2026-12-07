@@ -82,9 +82,6 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		h.logger.Warn("record external session", "worker_id", workerID, "external_id", p.ExternalID, "err", err)
 		return
 	}
-	if p.Reset {
-		h.resetObservedTranscript(taskID, p.ExternalID)
-	}
 	if len(p.ChangedFiles) > 0 {
 		ev := store.TaskEvent{
 			TaskID:    taskID,
