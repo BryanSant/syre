@@ -16,7 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-func isValidSetupScope(scope string) bool {
+func isValidSetupScope(scope store.SetupScope) bool {
 	switch scope {
 	case store.SetupScopeGlobal, store.SetupScopeMachine, store.SetupScopeProject, store.SetupScopeIssue:
 		return true
@@ -346,7 +346,7 @@ func (s *Server) handleListAgentSetupBindings(w http.ResponseWriter, r *http.Req
 }
 
 type upsertAgentSetupRequest struct {
-	ScopeType string                  `json:"scope_type"`
+	ScopeType store.SetupScope        `json:"scope_type"`
 	ScopeID   string                  `json:"scope_id"`
 	SetupMode protocol.AgentSetupMode `json:"setup_mode,omitempty"`
 	ProfileID string                  `json:"profile_id,omitempty"`
@@ -358,10 +358,10 @@ func (s *Server) handleUpsertAgentSetupBinding(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json: " + err.Error()})
 		return
 	}
-	req.ScopeType = strings.ToLower(strings.TrimSpace(req.ScopeType))
+	req.ScopeType = store.SetupScope(strings.ToLower(strings.TrimSpace(string(req.ScopeType))))
 	req.ScopeID = strings.TrimSpace(req.ScopeID)
 	if !isValidSetupScope(req.ScopeType) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid scope_type: " + req.ScopeType})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid scope_type: " + string(req.ScopeType)})
 		return
 	}
 	if req.ScopeType == store.SetupScopeGlobal && req.ScopeID == "" {
@@ -390,7 +390,7 @@ func (s *Server) handleUpsertAgentSetupBinding(w http.ResponseWriter, r *http.Re
 }
 
 func (s *Server) handleDeleteAgentSetupBinding(w http.ResponseWriter, r *http.Request) {
-	scope := strings.ToLower(strings.TrimSpace(r.PathValue("scope")))
+	scope := store.SetupScope(strings.ToLower(strings.TrimSpace(r.PathValue("scope"))))
 	id := strings.TrimSpace(r.PathValue("id"))
 	if !isValidSetupScope(scope) || id == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "valid scope and id required"})
@@ -411,7 +411,7 @@ func (h *Hub) ResolveAgentSetup(ctx context.Context, issueID, projectID, workerI
 		return nil, nil
 	}
 	scopes := []struct {
-		typ string
+		typ store.SetupScope
 		id  string
 	}{
 		{store.SetupScopeIssue, strings.TrimSpace(issueID)},
@@ -513,8 +513,8 @@ func (h *Hub) setPolicyAgentSetup(ctx context.Context, in SetPolicyInput) (SetPo
 			scopeType, scopeID = store.SetupScopeIssue, tk.ID
 		} else {
 			// Allow explicit prefix syntax: "machine:<id>", "project:<id>", "issue:<id>".
-			if pref, rest, ok := strings.Cut(target, ":"); ok && isValidSetupScope(strings.ToLower(pref)) && strings.TrimSpace(rest) != "" {
-				scopeType, scopeID = strings.ToLower(pref), strings.TrimSpace(rest)
+			if pref, rest, ok := strings.Cut(target, ":"); ok && isValidSetupScope(store.SetupScope(strings.ToLower(pref))) && strings.TrimSpace(rest) != "" {
+				scopeType, scopeID = store.SetupScope(strings.ToLower(pref)), strings.TrimSpace(rest)
 			} else {
 				scopeType, scopeID = store.SetupScopeMachine, target
 			}

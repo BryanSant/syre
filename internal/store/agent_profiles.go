@@ -7,12 +7,15 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// Agent setup binding scope types (Issue > Project > Machine > Global precedence).
+// SetupScope is the level an agent setup binding applies at (AgentSetupBinding.ScopeType;
+// Issue > Project > Machine > Global precedence).
+type SetupScope string
+
 const (
-	SetupScopeGlobal  = "global"
-	SetupScopeMachine = "machine"
-	SetupScopeProject = "project"
-	SetupScopeIssue   = "issue"
+	SetupScopeGlobal  SetupScope = "global"
+	SetupScopeMachine SetupScope = "machine"
+	SetupScopeProject SetupScope = "project"
+	SetupScopeIssue   SetupScope = "issue"
 )
 
 // AgentProfileRecord is the persisted hub representation of a curated Agent Setup bundle.
@@ -35,7 +38,7 @@ func NewAgentProfileID() string { return "prof_" + ids.UUID() }
 
 // AgentSetupBinding is a persisted setup mode / profile assignment at a scope level.
 type AgentSetupBinding struct {
-	ScopeType string                  `json:"scope_type"`
+	ScopeType SetupScope              `json:"scope_type"`
 	ScopeID   string                  `json:"scope_id"`
 	SetupMode protocol.AgentSetupMode `json:"setup_mode,omitempty"`
 	ProfileID string                  `json:"profile_id,omitempty"`

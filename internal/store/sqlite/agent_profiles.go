@@ -163,7 +163,7 @@ func (s *SQLiteStore) UpsertAgentSetupBinding(ctx context.Context, b store.Agent
 	return nil
 }
 
-func (s *SQLiteStore) GetAgentSetupBinding(ctx context.Context, scopeType, scopeID string) (store.AgentSetupBinding, error) {
+func (s *SQLiteStore) GetAgentSetupBinding(ctx context.Context, scopeType store.SetupScope, scopeID string) (store.AgentSetupBinding, error) {
 	var (
 		b      store.AgentSetupBinding
 		mode   string
@@ -212,7 +212,7 @@ func (s *SQLiteStore) ListAgentSetupBindings(ctx context.Context) ([]store.Agent
 	return out, rows.Err()
 }
 
-func (s *SQLiteStore) DeleteAgentSetupBinding(ctx context.Context, scopeType, scopeID string) error {
+func (s *SQLiteStore) DeleteAgentSetupBinding(ctx context.Context, scopeType store.SetupScope, scopeID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM agent_setup_bindings WHERE scope_type = ? AND scope_id = ?`, scopeType, scopeID)
 	if err != nil {
 		return fmt.Errorf("delete agent setup binding (%s/%s): %w", scopeType, scopeID, err)

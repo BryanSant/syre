@@ -1220,9 +1220,9 @@ type Store interface {
 	UpdateAgentProfile(ctx context.Context, p AgentProfileRecord) error
 	DeleteAgentProfile(ctx context.Context, idOrName string) error
 	UpsertAgentSetupBinding(ctx context.Context, b AgentSetupBinding) error
-	GetAgentSetupBinding(ctx context.Context, scopeType, scopeID string) (AgentSetupBinding, error)
+	GetAgentSetupBinding(ctx context.Context, scopeType SetupScope, scopeID string) (AgentSetupBinding, error)
 	ListAgentSetupBindings(ctx context.Context) ([]AgentSetupBinding, error)
-	DeleteAgentSetupBinding(ctx context.Context, scopeType, scopeID string) error
+	DeleteAgentSetupBinding(ctx context.Context, scopeType SetupScope, scopeID string) error
 
 	Close() error
 }

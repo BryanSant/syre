@@ -2,6 +2,7 @@ import { createSignal, type Accessor, type Setter } from 'solid-js';
 import type {
   AgentProfile,
   AgentSetupBinding,
+  SetupScope,
   UpsertAgentProfileRequest,
 } from '../models/agent-profile.models';
 import type { ApiClientService } from '../services/api-client.service';
@@ -78,7 +79,7 @@ export class AgentProfilesStore {
     return saved;
   }
 
-  async deleteBinding(scopeType: string, scopeId: string): Promise<void> {
+  async deleteBinding(scopeType: SetupScope, scopeId: string): Promise<void> {
     await this.api.deleteAgentSetupBinding(scopeType, scopeId);
     this.setBindings((list) => list.filter((b) => !(b.scope_type === scopeType && b.scope_id === scopeId)));
   }

@@ -1,6 +1,7 @@
 import type {
   AgentProfile,
   AgentSetupBinding,
+  SetupScope,
   UpsertAgentProfileRequest,
 } from '../models/agent-profile.models';
 import type {
@@ -1780,7 +1781,7 @@ export class ApiClientService {
     return this.request('/api/agent-setup', { method: 'PUT', body: JSON.stringify(req) });
   }
 
-  deleteAgentSetupBinding(scopeType: string, scopeId: string): Promise<{ deleted: boolean }> {
+  deleteAgentSetupBinding(scopeType: SetupScope, scopeId: string): Promise<{ deleted: boolean }> {
     return this.request(`/api/agent-setup/${encodeURIComponent(scopeType)}/${encodeURIComponent(scopeId)}`, { method: 'DELETE' });
   }
 }

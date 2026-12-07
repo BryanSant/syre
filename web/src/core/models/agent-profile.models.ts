@@ -44,8 +44,11 @@ export interface UpsertAgentProfileRequest {
   plugins?: Record<string, AgentProfilePlugin[]>;
 }
 
+/** The level an agent setup binding applies at (Go store.SetupScope). */
+export type SetupScope = 'global' | 'machine' | 'project' | 'issue';
+
 export interface AgentSetupBinding {
-  scope_type: 'global' | 'machine' | 'project' | 'issue';
+  scope_type: SetupScope;
   scope_id: string;
   setup_mode?: AgentSetupMode;
   profile_id?: string;
