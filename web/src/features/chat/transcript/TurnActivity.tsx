@@ -246,7 +246,7 @@ export function TurnActivity(props: TurnActivityProps) {
                   <span class="shrink-0">{expanded() ? 'Hide work' : 'Worked'}</span>
                   <Show when={settledSummary()}>
                     {(summary) => (
-                      <Tooltip text={summary()} wrap triggerClass="min-w-0">
+                      <Tooltip text={summary()} wrap whenTruncated triggerClass="min-w-0">
                         <span
                           class="min-w-0 truncate text-[var(--sy-text-muted)]"
                           data-testid="activity-summary"
@@ -275,7 +275,7 @@ export function TurnActivity(props: TurnActivityProps) {
                   <span class="sy-spinner shrink-0" style={{ width: '10px', height: '10px' }} />
                 </Match>
               </Switch>
-              <Tooltip text={displayedLabel()} wrap triggerClass="min-w-0">
+              <Tooltip text={displayedLabel()} wrap whenTruncated triggerClass="min-w-0">
                 <span
                   class="min-w-0 truncate font-medium sy-activity-shimmer"
                   data-testid="activity-active-label"

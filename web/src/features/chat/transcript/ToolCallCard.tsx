@@ -313,7 +313,7 @@ export function ToolCallCard(props: ToolCallCardProps) {
           <Show
             when={header().path}
             fallback={
-              <Tooltip text={headerFullText()} wrap triggerClass="flex-1 min-w-0">
+              <Tooltip text={headerFullText()} wrap whenTruncated triggerClass="flex-1 min-w-0">
                 <span class="flex-1 min-w-0 truncate text-[var(--sy-text)]" data-testid="tool-title">
                   {header().text}
                   <Show when={header().strong}>

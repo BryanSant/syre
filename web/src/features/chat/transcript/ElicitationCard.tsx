@@ -217,7 +217,7 @@ export function ElicitationCard(props: ElicitationCardProps) {
                 role="status"
               >
                 <span class="sy-spinner shrink-0" style={{ width: '10px', height: '10px' }} />
-                <Tooltip text={props.item.answer} wrap>
+                <Tooltip text={props.item.answer} wrap whenTruncated>
                   <span class="min-w-0 truncate">Sending &ldquo;{props.item.answer}&rdquo;…</span>
                 </Tooltip>
               </div>
@@ -258,11 +258,11 @@ export function ElicitationCard(props: ElicitationCardProps) {
             data-elicitation-state={props.item.state}
           >
             <Icon name={icon()} size={14} class="shrink-0" />
-            <Tooltip text={el().title} wrap>
+            <Tooltip text={el().title} wrap whenTruncated>
               <span class="min-w-0 truncate">{el().title}</span>
             </Tooltip>
             <span class="shrink-0">·</span>
-            <Tooltip text={statusText()} wrap>
+            <Tooltip text={statusText()} wrap whenTruncated>
               <span class="shrink-0 max-w-[40%] truncate">{statusText()}</span>
             </Tooltip>
           </div>
@@ -373,7 +373,7 @@ export function ElicitationCard(props: ElicitationCardProps) {
                 role="status"
               >
                 <span class="sy-spinner shrink-0" style={{ width: '10px', height: '10px' }} />
-                <Tooltip text={props.item.answer} wrap>
+                <Tooltip text={props.item.answer} wrap whenTruncated>
                   <span class="min-w-0 truncate">Sending &ldquo;{props.item.answer}&rdquo;…</span>
                 </Tooltip>
               </div>

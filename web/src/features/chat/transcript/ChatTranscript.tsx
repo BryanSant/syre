@@ -1821,7 +1821,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                           <span class="sy-spinner" style={{ width: '10px', height: '10px' }} />
                         </Match>
                       </Switch>
-                      <Tooltip text={subtitle() || 'Working…'} wrap triggerClass="min-w-0">
+                      <Tooltip text={subtitle() || 'Working…'} wrap whenTruncated triggerClass="min-w-0">
                         <span class="min-w-0 truncate">{subtitle() || 'Working…'}</span>
                       </Tooltip>
                     </div>
@@ -1835,6 +1835,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                       <Tooltip
                         text={`Starting ${props.accountLabel || props.agent || 'the agent'}…`}
                         wrap
+                        whenTruncated
                         triggerClass="min-w-0"
                       >
                         <span class="min-w-0 truncate">

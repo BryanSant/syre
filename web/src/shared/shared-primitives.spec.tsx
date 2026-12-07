@@ -90,6 +90,37 @@ describe('Shared UI primitives (Solid 2.0)', () => {
     unmount();
   });
 
+  it('Tooltip keeps its control when the text toggles and describes the control itself', () => {
+    const [text, setText] = createSignal('Queued: stop the turn to cancel');
+    const { unmount } = render(() => (
+      <div>
+        <Tooltip text={text()}>
+          <button type="button">New chat</button>
+        </Tooltip>
+        <Tooltip text="Close">
+          <button type="button" aria-label="Close">
+            x
+          </button>
+        </Tooltip>
+      </div>
+    ));
+    flush();
+    const button = screen.getByRole('button', { name: 'New chat' });
+    expect(button).toHaveAccessibleDescription('Queued: stop the turn to cancel');
+    // A tooltip that only repeats the label describes nothing.
+    expect(screen.getByRole('button', { name: 'Close' })).not.toHaveAttribute('aria-describedby');
+
+    setText('');
+    flush();
+    expect(screen.getByRole('button', { name: 'New chat' })).toBe(button);
+    expect(button).not.toHaveAttribute('aria-describedby');
+    setText('Back again');
+    flush();
+    expect(screen.getByRole('button', { name: 'New chat' })).toBe(button);
+    expect(button).toHaveAccessibleDescription('Back again');
+    unmount();
+  });
+
   it('renders ActivitySpinner, LoadAvatar, and SpinnerLegend', () => {
     const { unmount } = render(() => (
       <div>

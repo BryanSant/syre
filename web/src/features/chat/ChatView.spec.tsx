@@ -102,10 +102,12 @@ describe('ChatView: + New chat and /clear start an untitled New session', () => 
   it('queues + New chat while a turn runs and starts it when the turn ends', async () => {
     setStatus('working');
     const { unmount } = mount();
-    screen.getByTestId('new-chat').click();
+    const button = screen.getByTestId('new-chat') as HTMLButtonElement;
+    button.click();
     flush();
-    // The Tooltip around the button renders it anew when its text changes: look it up again.
-    expect((screen.getByTestId('new-chat') as HTMLButtonElement).disabled).toBe(true);
+    // The same button (its tooltip's text changed, the control stays).
+    expect(screen.getByTestId('new-chat')).toBe(button);
+    expect(button.disabled).toBe(true);
     expect(app.agentChat.close).not.toHaveBeenCalled();
     expect(app.agentChat.create).not.toHaveBeenCalled();
 
