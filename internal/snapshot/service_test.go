@@ -241,7 +241,15 @@ func (w *world) machineAnswers(t *testing.T) func(string, any) {
 		case protocol.MsgSnapshotPull:
 			p := payload.(protocol.SnapshotPull)
 			file := filepath.Join(t.TempDir(), "pull.bundle")
-			ok, err := gitutil.WriteSnapshotBundle(ctx, p.Checkout, file, p.Refs, p.Have)
+			refs := p.Refs
+			for _, c := range p.Commits { // as syred: named under the pull's fetch prefix
+				ref := protocol.SnapshotFetchRefPrefix(p.PullID) + c
+				if err := gitutil.SetSnapshotRefs(ctx, p.Checkout, map[string]string{ref: c}); err != nil {
+					t.Error(err)
+				}
+				refs = append(refs, ref)
+			}
+			ok, err := gitutil.WriteSnapshotBundle(ctx, p.Checkout, file, refs, p.Have)
 			res := protocol.SnapshotPushed{PullID: p.PullID}
 			switch {
 			case err != nil:
@@ -621,4 +629,51 @@ func TestForkRevertAndReap(t *testing.T) {
 		t.Fatalf("the chat's record survived: %v", err)
 	}
 	_ = reaps
+}
+
+// Commits that are no turn's (a delivered merge) come through the same pull path: the
+// machine bundles them without what the shadow repo has, the hub points the pins asked
+// for at them and drops the pull's refs; with the machine offline the fetch is refused
+// as a conflict, and a shadow repo that has them only gets the pins.
+func TestFetchCommits(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.turn(t, "turn-1", func() { write(t, w.work, "main.go", "package main\n\nfunc main() {}\n") })
+	w.waitState(t, 1, snapshot.StateStored)
+	git(t, w.work, "add", "-A")
+	git(t, w.work, "commit", "-q", "-m", "delivered")
+	merged := git(t, w.work, "rev-parse", "HEAD")
+	pin := "refs/syre/provenance/" + merged
+	fetch := snapshot.CommitFetch{RepoID: "repo-1", Chats: []string{"chat-1"}, Branch: "main", Commits: []string{merged}, Pins: map[string]string{pin: merged}}
+
+	w.fleet.mu.Lock()
+	w.fleet.offline = true
+	w.fleet.mu.Unlock()
+	if err := w.svc.FetchCommits(ctx, fetch); !errors.Is(err, snapshot.ErrConflict) {
+		t.Fatalf("fetch from an offline machine: %v", err)
+	}
+	w.fleet.mu.Lock()
+	w.fleet.offline = false
+	w.fleet.mu.Unlock()
+
+	if err := w.svc.FetchCommits(ctx, fetch); err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := w.shadows.Shadow(ctx, "repo-1")
+	if got := git(t, dir, "rev-parse", pin); got != merged {
+		t.Fatalf("pin %s", got)
+	}
+	if left := git(t, dir, "for-each-ref", "refs/syre/fetch/"); left != "" {
+		t.Fatalf("the pull's refs stayed in the shadow repo: %s", left)
+	}
+	pulls := w.fleet.count(protocol.MsgSnapshotPull)
+	if err := w.svc.FetchCommits(ctx, fetch); err != nil || w.fleet.count(protocol.MsgSnapshotPull) != pulls {
+		t.Fatalf("a commit the shadow repo has was fetched again: %v", err)
+	}
+
+	// No chat of the work ever ran on a machine: nothing to fetch from.
+	gone := snapshot.CommitFetch{RepoID: "repo-1", Commits: []string{strings.Repeat("e", 40)}}
+	if err := w.svc.FetchCommits(ctx, gone); !errors.Is(err, snapshot.ErrNotFound) {
+		t.Fatalf("fetch with no machine: %v", err)
+	}
 }

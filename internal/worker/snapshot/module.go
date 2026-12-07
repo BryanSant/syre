@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/BryanSant/syre/internal/blob"
@@ -110,13 +111,26 @@ func (m *Module) pull(ctx context.Context, p protocol.SnapshotPull) protocol.Sna
 	if err != nil || len(have) < len(p.Refs) {
 		return protocol.SnapshotPushed{Gone: true, Error: "the turn's refs are not in " + dir}
 	}
+	refs := p.Refs
+	if len(p.Commits) > 0 {
+		pinned, err := m.pinCommits(ctx, dir, p)
+		defer func() {
+			if err := gitutil.DeleteRefsUnder(context.WithoutCancel(ctx), dir, protocol.SnapshotFetchRefPrefix(p.PullID)); err != nil {
+				m.logger.Warn("drop a pull's commit refs failed", "dir", dir, "err", err)
+			}
+		}()
+		if err != nil {
+			return protocol.SnapshotPushed{Gone: true, Error: err.Error()}
+		}
+		refs = append(slices.Clone(refs), pinned...)
+	}
 	tmp, err := m.tmpDir()
 	if err != nil {
 		return protocol.SnapshotPushed{Error: err.Error()}
 	}
 	file := filepath.Join(tmp, p.PullID+".bundle")
 	defer func() { _ = os.Remove(file) }() // in the hub's blob store (or not wanted) by then
-	ok, err := gitutil.WriteSnapshotBundle(ctx, dir, file, p.Refs, p.Have)
+	ok, err := gitutil.WriteSnapshotBundle(ctx, dir, file, refs, p.Have)
 	if err != nil {
 		return protocol.SnapshotPushed{Error: err.Error()}
 	}
@@ -131,6 +145,39 @@ func (m *Module) pull(ctx context.Context, p protocol.SnapshotPull) protocol.Sna
 		return protocol.SnapshotPushed{Error: err.Error()}
 	}
 	return protocol.SnapshotPushed{Bundle: &protocol.SnapshotBundle{Digest: digest, Size: size}}
+}
+
+// pinCommits names a pull's commits under its fetch prefix in dir, fetching its branch
+// from the checkout's remote first when one is missing (a merge a forge made).
+func (m *Module) pinCommits(ctx context.Context, dir string, p protocol.SnapshotPull) ([]string, error) {
+	for _, c := range p.Commits {
+		if !gitutil.ValidObjectName(c) {
+			return nil, fmt.Errorf("invalid commit %q", c)
+		}
+	}
+	have, err := gitutil.HaveObjects(ctx, dir, p.Commits)
+	if err != nil {
+		return nil, err
+	}
+	if len(have) < len(p.Commits) && p.Branch != "" {
+		if err := gitutil.FetchBranch(ctx, dir, p.Branch); err != nil {
+			m.logger.Debug("fetch a delivered branch failed", "dir", dir, "branch", p.Branch, "err", err)
+		}
+		if have, err = gitutil.HaveObjects(ctx, dir, p.Commits); err != nil {
+			return nil, err
+		}
+	}
+	if len(have) < len(p.Commits) {
+		return nil, fmt.Errorf("the commits are not in %s", dir)
+	}
+	refs := map[string]string{}
+	var out []string
+	for _, c := range p.Commits {
+		ref := protocol.SnapshotFetchRefPrefix(p.PullID) + c
+		refs[ref] = c
+		out = append(out, ref)
+	}
+	return out, gitutil.SetSnapshotRefs(ctx, dir, refs)
 }
 
 // refsOf resolves refs to the objects they name ("" for a missing one).

@@ -73,8 +73,10 @@ type Service struct {
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
-	// ops are the restores waiting for their machine's answer, by op id.
-	ops map[string]*restoreOp
+	// ops are the restores waiting for their machine's answer, by op id; fetches the
+	// commit fetches, by pull id.
+	ops     map[string]*restoreOp
+	fetches map[string]*fetchOp
 }
 
 // New builds the Service and attaches it to d.Fleet: it takes snapshot.turn (spooled),
@@ -83,7 +85,8 @@ type Service struct {
 func New(d Deps) *Service {
 	s := &Service{store: d.Store, shadows: d.Shadows, chats: d.Chats, repos: d.Repos, fleet: d.Fleet, blobs: d.Blobs, bus: d.Events,
 		updates: d.Updates, cfg: d.Config, lifetime: cmp.Or[context.Context](d.Lifetime, context.Background()),
-		logger: cmp.Or(d.Logger, slog.Default()), now: d.Now, locks: map[string]*sync.Mutex{}, ops: map[string]*restoreOp{}}
+		logger: cmp.Or(d.Logger, slog.Default()), now: d.Now, locks: map[string]*sync.Mutex{}, ops: map[string]*restoreOp{},
+		fetches: map[string]*fetchOp{}}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -374,7 +377,7 @@ func (s *Service) current(_ context.Context, link fleet.Link) {
 
 func (s *Service) onPushed(ctx context.Context, from fleet.Link, env protocol.Envelope) {
 	p, err := protocol.DecodePayload[protocol.SnapshotPushed](env)
-	if err != nil {
+	if err != nil || s.fetchAnswer(from, p) {
 		return
 	}
 	row, err := s.store.ByPull(ctx, p.PullID)
@@ -501,6 +504,9 @@ func (s *Service) AcceptsUpload(ctx context.Context, machine, scope string) bool
 	if scope == "" {
 		return false
 	}
+	if s.fetchScope(machine, scope) {
+		return true
+	}
 	row, err := s.store.ByPull(ctx, scope)
 	return err == nil && row.MachineID == machine && row.State == StatePending
 }
@@ -525,6 +531,9 @@ func (s *Service) ReferencedDigests(ctx context.Context) ([]blob.Digest, error) 
 		}
 	}
 	s.mu.Unlock()
+	for _, d := range s.fetchDigests() {
+		out = append(out, blob.Digest(d))
+	}
 	return out, nil
 }
 

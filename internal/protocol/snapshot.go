@@ -96,12 +96,23 @@ type SnapshotSkip struct {
 // SnapshotPull (snapshot.pull, hub → syred) asks for a bundle of Refs in the repository
 // Checkout without what is reachable from Have (commits the shadow repo has). PullID
 // scopes the bundle's upload.
+//
+// Commits are commits to send too (a delivered merge, for the provenance domain): syred
+// names each refs/syre/fetch/<pull id>/<commit> for the bundle and drops those refs once
+// it is written. A commit the checkout lacks is first fetched with Branch from its
+// remote (a merge a forge made); one still missing makes the answer Gone.
 type SnapshotPull struct {
 	PullID   string   `json:"pull_id"`
 	Checkout string   `json:"checkout"`
 	Refs     []string `json:"refs"`
 	Have     []string `json:"have,omitempty"`
+	Commits  []string `json:"commits,omitempty"`
+	Branch   string   `json:"branch,omitempty"`
 }
+
+// SnapshotFetchRefPrefix is where a pull's Commits are named, in the checkout's bundle and
+// in the shadow repo until the hub points what it asked for at them.
+func SnapshotFetchRefPrefix(pullID string) string { return "refs/syre/fetch/" + pullID + "/" }
 
 // SnapshotBundle is a bundle in the hub's blob store.
 type SnapshotBundle struct {
