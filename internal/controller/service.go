@@ -393,9 +393,9 @@ type DispatchRequest struct {
 	TimeoutSeconds *int   `json:"timeout_seconds,omitzero"`
 	// AccountID selects the worker-local agent account ("" = the agent's default);
 	// ApprovalMode and Effort are the agent's own approval mode and effort IDs.
-	AccountID    string `json:"account_id,omitempty" jsonschema:"Agent account on the worker (see GET /api/agents/accounts); empty = the agent's default account"`
-	ApprovalMode string `json:"approval_mode,omitempty" jsonschema:"The agent's approval mode ID (from its capabilities); empty = the account default"`
-	Effort       string `json:"effort,omitempty" jsonschema:"Reasoning effort ID of the model (from capabilities); empty = the model default"`
+	AccountID    string                `json:"account_id,omitempty" jsonschema:"Agent account on the worker (see GET /api/agents/accounts); empty = the agent's default account"`
+	ApprovalMode protocol.ApprovalMode `json:"approval_mode,omitempty" jsonschema:"The agent's approval mode ID (from its capabilities); empty = the account default"`
+	Effort       string                `json:"effort,omitempty" jsonschema:"Reasoning effort ID of the model (from capabilities); empty = the model default"`
 	// Stage optionally pins the declarative routing stage ("plan", "implement",
 	// "verify", "review", "orchestrate") for routing policy evaluation (SYR-GAQXS).
 	Stage string `json:"stage,omitempty"`
@@ -927,10 +927,10 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	// 2. Inherit from ParentChatID (e.g. Full access Orchestrator chat -> Full access child chats)
 	// 3. Fall back to permMode (full_access -> full-access, else auto)
 	// Always capped to auto on sandboxed workers.
-	resolvedApproval := strings.TrimSpace(req.ApprovalMode)
+	resolvedApproval := protocol.CanonicalApprovalMode(req.ApprovalMode)
 	if resolvedApproval == "" && task.ParentChatID != "" {
-		if parent, pErr := s.store.GetChatSession(ctx, task.ParentChatID); pErr == nil && strings.TrimSpace(parent.ApprovalMode) != "" {
-			resolvedApproval = parent.ApprovalMode
+		if parent, pErr := s.store.GetChatSession(ctx, task.ParentChatID); pErr == nil {
+			resolvedApproval = protocol.CanonicalApprovalMode(parent.ApprovalMode)
 		}
 	}
 	if resolvedApproval == "" {

@@ -154,10 +154,10 @@ var mockModels = []protocol.AgentModel{
 }
 
 var mockApprovals = []protocol.AgentApprovalMode{
-	{ID: protocol.ApprovalModePlan, Label: "Plan", Description: "Read-only planning and exploration; no file edits or mutating commands.", Risk: 1, Icon: "eye"},
-	{ID: protocol.ApprovalModeAsk, Label: "Ask", Description: "Strict human gate: asks before file edits and commands.", Risk: 2, Icon: "shield"},
-	{ID: protocol.ApprovalModeAuto, Label: "Auto", Description: "Approves safe actions itself", Risk: 3, Icon: "shield-check"},
-	{ID: protocol.ApprovalModeFullAccess, Label: "Full access", Description: "Auto-approve every tool request without asking.", Risk: 4, Icon: "shield-alert"},
+	{ID: protocol.ApprovalModePlan, Label: "Plan", Description: "Read-only planning and exploration; no file edits or mutating commands.", Risk: 1, Icon: protocol.ApprovalIconEye},
+	{ID: protocol.ApprovalModeAsk, Label: "Ask", Description: "Strict human gate: asks before file edits and commands.", Risk: 2, Icon: protocol.ApprovalIconShield},
+	{ID: protocol.ApprovalModeAuto, Label: "Auto", Description: "Approves safe actions itself", Risk: 3, Icon: protocol.ApprovalIconShieldCheck},
+	{ID: protocol.ApprovalModeFullAccess, Label: "Full access", Description: "Auto-approve every tool request without asking.", Risk: 4, Icon: protocol.ApprovalIconShieldAlert},
 }
 
 // Probe implements Engine: two plans with different usage, no process spawned.
@@ -275,7 +275,7 @@ type mockSession struct {
 	mu      sync.Mutex
 	model   string
 	effort  string
-	mode    string
+	mode    protocol.ApprovalMode
 	busy    bool
 	turn    string // the running turn's id
 	turnGen uint64

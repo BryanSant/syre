@@ -65,8 +65,8 @@ func (d *MuseDriver) Detect() (string, bool) {
 }
 
 // museApprovalFlag maps a canonical Syre approval mode ID to --approval-mode.
-func museApprovalFlag(mode string) string {
-	norm, ok := protocol.KnownApprovalMode(mode)
+func museApprovalFlag(mode protocol.ApprovalMode) string {
+	norm, ok := protocol.KnownApprovalMode(string(mode))
 	if !ok {
 		return ""
 	}
@@ -77,6 +77,8 @@ func museApprovalFlag(mode string) string {
 		return "untrusted"
 	case protocol.ApprovalModeAuto:
 		return "on-request"
+	case protocol.ApprovalModeFullAccess:
+		// --yolo, not an --approval-mode (BuildCommand).
 	}
 	return ""
 }
@@ -91,7 +93,7 @@ func (d *MuseDriver) BuildCommand(opts LaunchOptions) LaunchSpec {
 	if !interactive {
 		args = append(args, "exec")
 	}
-	mode := flagValue(opts.ApprovalMode)
+	mode := protocol.ApprovalMode(flagValue(string(opts.ApprovalMode)))
 	switch {
 	case ApprovalModeFullAccess("muse", mode):
 		args = append(args, "--yolo")

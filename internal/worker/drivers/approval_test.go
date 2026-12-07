@@ -110,7 +110,10 @@ func TestApprovalModeFullAccess(t *testing.T) {
 			t.Errorf("%s/%s should be full access", agent, protocol.ApprovalModeFullAccess)
 		}
 	}
-	for _, c := range [][2]string{
+	for _, c := range []struct {
+		agent string
+		mode  protocol.ApprovalMode
+	}{
 		{"claude", protocol.ApprovalModePlan},
 		{"claude", protocol.ApprovalModeAsk},
 		{"claude", protocol.ApprovalModeAuto},
@@ -119,8 +122,8 @@ func TestApprovalModeFullAccess(t *testing.T) {
 		{"copilot", protocol.ApprovalModePlan},
 		{"muse", protocol.ApprovalModeAsk},
 	} {
-		if ApprovalModeFullAccess(c[0], c[1]) {
-			t.Errorf("%s/%s should not be full access", c[0], c[1])
+		if ApprovalModeFullAccess(c.agent, c.mode) {
+			t.Errorf("%s/%s should not be full access", c.agent, c.mode)
 		}
 	}
 }

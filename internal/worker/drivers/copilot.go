@@ -72,7 +72,7 @@ func (d *CopilotDriver) BuildCommand(opts LaunchOptions) LaunchSpec {
 	interactive := opts.Mode == "interactive"
 	env := append([]string(nil), opts.Env...)
 	var args []string
-	mode, known := protocol.KnownApprovalMode(opts.ApprovalMode)
+	mode, known := protocol.KnownApprovalMode(string(opts.ApprovalMode))
 	switch {
 	case known && mode == protocol.ApprovalModeFullAccess:
 		args = append(args, "--allow-all")

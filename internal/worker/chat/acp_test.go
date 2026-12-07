@@ -733,7 +733,7 @@ func TestACPRemoveSessionFiles(t *testing.T) {
 }
 
 func TestACPApprovalArgv(t *testing.T) {
-	cases := map[string]map[string]string{
+	cases := map[string]map[protocol.ApprovalMode]string{
 		"grok": {
 			"plan":        "agent stdio",
 			"ask":         "agent stdio",

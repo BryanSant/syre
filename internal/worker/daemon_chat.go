@@ -119,7 +119,7 @@ func (d *Daemon) initChat() {
 				BaseSHAs:  prov.worktreeBaseSHAs,
 			}, nil
 		},
-		CheckApproval: func(_, _, mode string) error {
+		CheckApproval: func(_, _ string, mode protocol.ApprovalMode) error {
 			// The approval modes are Syre's own across engines: full access is the only one
 			// above SandboxMaxRisk.
 			if d.cfg.Sandbox && protocol.IsFullAccessApproval(mode) {

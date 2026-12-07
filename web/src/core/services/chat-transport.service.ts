@@ -1,3 +1,4 @@
+import type { ApprovalMode } from '../models/agent-chat.models';
 import { CHAT_PROTOCOL } from './chat-protocol';
 
 export interface ChatSendFrame {
@@ -19,7 +20,7 @@ export interface ChatControlFrame {
   cancel?: boolean;
   model?: string;
   effort?: string;
-  approval_mode?: string;
+  approval_mode?: ApprovalMode;
 }
 
 /** Minimal socket contract needed by ChatTransportService (avoids circular deps with SyreSocketService). */

@@ -1,7 +1,7 @@
 import type { MachineGroup } from '../../shared/machines/machine-target';
 import type { Device } from './device.models';
 import type { SessionActivity, SessionStall, WorkerLoad } from './activity.models';
-import type { ChatStatus, ErrorKind } from './agent-chat.models';
+import type { ApprovalMode, ChatStatus, ErrorKind } from './agent-chat.models';
 import { Cause, FleetPause } from './control.models';
 import type { DeliveryMode, MergeStyle, Review } from './review.models';
 import type { BlobCollection, RegistryCounts } from '../../features/registry/registry.models';
@@ -1408,7 +1408,7 @@ export interface ChatSession {
   agent?: string;
   account_id?: string;
   effort?: string;
-  approval_mode?: string;
+  approval_mode?: ApprovalMode;
   cwd?: string;
   project_id?: string;
   task_id?: string;
@@ -1590,8 +1590,8 @@ export interface DispatchTaskRequest {
   model?: string;
   /** The model's effort id (AgentEffort.id); empty = the model default. */
   effort?: string;
-  /** The agent's approval mode id (AgentApprovalMode.id); empty = the account default. */
-  approval_mode?: string;
+  /** The approval mode; empty = the account default. */
+  approval_mode?: ApprovalMode;
   /** Terminal shell ID (e.g. 'git-bash', 'pwsh', 'powershell', 'zsh', 'bash', 'fish'); empty = machine default. */
   shell?: string;
   repo_path?: string;

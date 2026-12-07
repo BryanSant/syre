@@ -774,7 +774,7 @@ func dispatchRoutingStage(req DispatchRequest, tk *store.Issue) string {
 	if st := strings.ToLower(strings.TrimSpace(req.Stage)); store.ValidRoutingStage(st) {
 		return st
 	}
-	if strings.EqualFold(strings.TrimSpace(req.ApprovalMode), protocol.ApprovalModePlan) {
+	if protocol.CanonicalApprovalMode(req.ApprovalMode) == protocol.ApprovalModePlan {
 		return store.RoutingStagePlan
 	}
 	switch strings.ToLower(strings.TrimSpace(req.Kind)) {
@@ -1055,7 +1055,7 @@ func (h *Hub) applyChatStageRouting(ctx context.Context, cs *store.ChatSession) 
 	switch {
 	case cs.FleetTools:
 		stage = store.RoutingStageOrchestrate
-	case strings.EqualFold(strings.TrimSpace(cs.ApprovalMode), protocol.ApprovalModePlan):
+	case protocol.CanonicalApprovalMode(cs.ApprovalMode) == protocol.ApprovalModePlan:
 		stage = store.RoutingStagePlan
 	case tk != nil:
 		if ts := issueRoutingStage(*tk); ts == store.RoutingStagePlan || ts == store.RoutingStageVerify {

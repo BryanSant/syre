@@ -104,12 +104,13 @@ func (h *Hub) pickReviewer(ctx context.Context, author store.ChatSession) (agent
 }
 
 // readOnlyApprovalMode picks the reviewer's lowest-risk mode (plan/read-only).
-func (h *Hub) readOnlyApprovalMode(ctx context.Context, cs store.ChatSession) string {
+func (h *Hub) readOnlyApprovalMode(ctx context.Context, cs store.ChatSession) protocol.ApprovalMode {
 	acct, ok := h.lookupAccount(ctx, cs.WorkerID, cs.Agent, cs.AccountID)
 	if !ok || len(acct.Approvals) == 0 {
 		return cs.ApprovalMode
 	}
-	best, bestRisk := "", 1<<30
+	var best protocol.ApprovalMode
+	bestRisk := 1 << 30
 	for _, m := range acct.Approvals {
 		if m.Disabled == "" && m.Risk < bestRisk {
 			best, bestRisk = m.ID, m.Risk

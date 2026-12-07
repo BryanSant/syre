@@ -798,7 +798,7 @@ func markSandboxedModes(a protocol.AgentAccount) protocol.AgentAccount {
 		return a
 	}
 	modes := append([]protocol.AgentApprovalMode(nil), a.Approvals...)
-	best := ""
+	var best protocol.ApprovalMode
 	bestRisk := -1
 	for i := range modes {
 		if modes[i].Risk > protocol.SandboxMaxRisk {

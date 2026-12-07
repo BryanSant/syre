@@ -5,7 +5,7 @@ import "testing"
 func TestApprovalModeCanonicalFourTier(t *testing.T) {
 	known := []struct {
 		in   string
-		want string
+		want ApprovalMode
 	}{
 		{"plan", ApprovalModePlan},
 		{" PLAN ", ApprovalModePlan},
@@ -21,7 +21,7 @@ func TestApprovalModeCanonicalFourTier(t *testing.T) {
 		if !ok || got != tc.want {
 			t.Errorf("KnownApprovalMode(%q) = (%q, %v), want (%q, true)", tc.in, got, ok, tc.want)
 		}
-		if norm := NormalizeApprovalMode(tc.in); norm != tc.want {
+		if norm := NormalizeApprovalMode(ApprovalMode(tc.in)); norm != tc.want {
 			t.Errorf("NormalizeApprovalMode(%q) = %q, want %q", tc.in, norm, tc.want)
 		}
 	}
@@ -31,7 +31,7 @@ func TestApprovalModeCanonicalFourTier(t *testing.T) {
 		if got, ok := KnownApprovalMode(in); ok || got != "" {
 			t.Errorf("KnownApprovalMode(%q) = (%q, %v), want (\"\", false)", in, got, ok)
 		}
-		if norm := NormalizeApprovalMode(in); norm != ApprovalModeAuto {
+		if norm := NormalizeApprovalMode(ApprovalMode(in)); norm != ApprovalModeAuto {
 			t.Errorf("NormalizeApprovalMode(%q) = %q, want %q (Auto default)", in, norm, ApprovalModeAuto)
 		}
 	}
@@ -39,7 +39,7 @@ func TestApprovalModeCanonicalFourTier(t *testing.T) {
 	if !IsFullAccessApproval(ApprovalModeFullAccess) || !IsFullAccessApproval(" FULL-ACCESS ") {
 		t.Errorf("IsFullAccessApproval should be true for full-access")
 	}
-	for _, m := range []string{"", ApprovalModePlan, ApprovalModeAsk, ApprovalModeAuto, "unknown"} {
+	for _, m := range []ApprovalMode{"", ApprovalModePlan, ApprovalModeAsk, ApprovalModeAuto, "unknown"} {
 		if IsFullAccessApproval(m) {
 			t.Errorf("IsFullAccessApproval(%q) = true, want false", m)
 		}

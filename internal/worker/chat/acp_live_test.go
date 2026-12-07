@@ -154,7 +154,7 @@ func TestLiveACPElicitation(t *testing.T) {
 	dir := acpLiveScratch(t, agent)
 	eng, _ := NewACPEngine(agent)
 	rec := newRecorder()
-	s, err := eng.Open(context.Background(), acct, protocol.AgentChatOpen{ChatID: "live", Agent: agent, Cwd: dir, ApprovalMode: os.Getenv("SYRE_LIVE_ACP_MODE")}, rec.emit)
+	s, err := eng.Open(context.Background(), acct, protocol.AgentChatOpen{ChatID: "live", Agent: agent, Cwd: dir, ApprovalMode: protocol.ApprovalMode(os.Getenv("SYRE_LIVE_ACP_MODE"))}, rec.emit)
 	if err != nil {
 		logEvents(t, rec.all())
 		t.Fatalf("Open: %v", err)

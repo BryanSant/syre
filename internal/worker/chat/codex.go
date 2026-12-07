@@ -101,15 +101,15 @@ type codexAccountRead struct {
 
 func codexApprovalModes() []protocol.AgentApprovalMode {
 	return []protocol.AgentApprovalMode{
-		{ID: protocol.ApprovalModePlan, Label: "Plan", Description: "Read-only planning and exploration; no file edits or mutating commands.", Risk: 1, Icon: "eye"},
-		{ID: protocol.ApprovalModeAsk, Label: "Ask", Description: "Strict human gate: asks before untrusted commands and edits.", Risk: 2, Icon: "shield"},
-		{ID: protocol.ApprovalModeAuto, Label: "Auto", Description: "Codex's built-in workspace mode: works in the workspace sandbox and asks when going beyond it.", Risk: 3, Icon: "shield-check"},
-		{ID: protocol.ApprovalModeFullAccess, Label: "Full access", Description: "No sandbox and no approvals (danger-full-access).", Risk: 4, Icon: "shield-alert"},
+		{ID: protocol.ApprovalModePlan, Label: "Plan", Description: "Read-only planning and exploration; no file edits or mutating commands.", Risk: 1, Icon: protocol.ApprovalIconEye},
+		{ID: protocol.ApprovalModeAsk, Label: "Ask", Description: "Strict human gate: asks before untrusted commands and edits.", Risk: 2, Icon: protocol.ApprovalIconShield},
+		{ID: protocol.ApprovalModeAuto, Label: "Auto", Description: "Codex's built-in workspace mode: works in the workspace sandbox and asks when going beyond it.", Risk: 3, Icon: protocol.ApprovalIconShieldCheck},
+		{ID: protocol.ApprovalModeFullAccess, Label: "Full access", Description: "No sandbox and no approvals (danger-full-access).", Risk: 4, Icon: protocol.ApprovalIconShieldAlert},
 	}
 }
 
 // codexMode maps a Syre approval mode id to codex's -a / -s values.
-func codexMode(id string) (approval, sandbox string) {
+func codexMode(id protocol.ApprovalMode) (approval, sandbox string) {
 	switch protocol.NormalizeApprovalMode(id) {
 	case protocol.ApprovalModePlan:
 		return "on-request", "read-only"
@@ -117,12 +117,12 @@ func codexMode(id string) (approval, sandbox string) {
 		return "untrusted", "workspace-write"
 	case protocol.ApprovalModeFullAccess:
 		return "never", "danger-full-access"
-	default:
-		return "on-request", "workspace-write"
+	case protocol.ApprovalModeAuto:
 	}
+	return "on-request", "workspace-write"
 }
 
-func codexModeID(id string) string {
+func codexModeID(id protocol.ApprovalMode) protocol.ApprovalMode {
 	return protocol.NormalizeApprovalMode(id)
 }
 
@@ -653,7 +653,7 @@ type codexSession struct {
 	threadID       string
 	model          string
 	effort         string
-	mode           string
+	mode           protocol.ApprovalMode
 	reportedModel  string
 	reportedEffort string
 	turn           *codexTurn

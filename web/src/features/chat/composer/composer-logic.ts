@@ -1,5 +1,5 @@
 /** Pure selection logic for the composer pickers (driven by AgentAccount capabilities). */
-import { AgentAccount, AgentApprovalMode, AgentEffort, AgentModel } from '../../../core/models/agent-chat.models';
+import { AgentAccount, AgentApprovalMode, AgentEffort, AgentModel, ApprovalIcon, ApprovalMode } from '../../../core/models/agent-chat.models';
 import { accountHealth } from '../../../core/models/agent-usage';
 
 export interface ComposerSelection {
@@ -7,7 +7,7 @@ export interface ComposerSelection {
   accountId: string;
   model: string;
   effort: string;
-  approvalMode: string;
+  approvalMode: ApprovalMode | '';
   cwd: string;
   branch: string;
 }
@@ -48,7 +48,7 @@ export function approvalEnabled(mode: AgentApprovalMode | null | undefined): boo
 }
 
 /** The account's default approval mode; prefers Auto, never a disabled one. */
-export function defaultApproval(account: AgentAccount | null | undefined): string {
+export function defaultApproval(account: AgentAccount | null | undefined): ApprovalMode | '' {
   const modes = (account?.approval_modes ?? []).filter(approvalEnabled);
   if (modes.length === 0) return '';
   return (
@@ -58,15 +58,13 @@ export function defaultApproval(account: AgentAccount | null | undefined): strin
   );
 }
 
-export type CanonicalApprovalMode = 'plan' | 'ask' | 'auto' | 'full-access';
+const APPROVAL_MODES: readonly ApprovalMode[] = ['plan', 'ask', 'auto', 'full-access'];
 
-const CANONICAL_APPROVAL_MODES = new Set<string>(['plan', 'ask', 'auto', 'full-access']);
-
-/** Normalizes an approval mode id into Syre's canonical 4 modes ('plan', 'ask', 'auto', 'full-access'), defaulting to 'auto'. */
-export function normalizeApprovalMode(id: string | null | undefined): string {
+/** Normalizes an approval mode id into Syre's canonical 4 modes, defaulting to 'auto' ('' stays ''). */
+export function normalizeApprovalMode(id: string | null | undefined): ApprovalMode | '' {
   const norm = (id ?? '').trim().toLowerCase();
   if (!norm) return '';
-  return CANONICAL_APPROVAL_MODES.has(norm) ? norm : 'auto';
+  return APPROVAL_MODES.find((m) => m === norm) ?? 'auto';
 }
 
 /**
@@ -145,7 +143,7 @@ export function approvalTone(mode: AgentApprovalMode | null | undefined): Approv
 }
 
 /** Icon for an approval mode (from its hint, else by risk). */
-export function approvalIcon(mode: AgentApprovalMode | null | undefined): string {
+export function approvalIcon(mode: AgentApprovalMode | null | undefined): ApprovalIcon {
   if (mode?.icon) return mode.icon;
   switch (mode?.risk) {
     case 0:

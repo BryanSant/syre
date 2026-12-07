@@ -805,7 +805,7 @@ type TaskStartPayload struct {
 	AgentSetup *AgentSetupSpec `json:"agent_setup,omitempty"`
 	// ApprovalMode is an AgentApprovalMode.ID of the agent; when set it replaces the
 	// PermissionMode-derived approval flags (PermissionMode still controls sandboxing).
-	ApprovalMode string `json:"approval_mode,omitempty"`
+	ApprovalMode ApprovalMode `json:"approval_mode,omitempty"`
 	// Effort is an AgentEffort.ID of the model.
 	Effort string `json:"effort,omitempty"`
 	// Shell selects the terminal shell ID (e.g. "git-bash", "pwsh", "powershell",

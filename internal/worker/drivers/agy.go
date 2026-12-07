@@ -29,10 +29,10 @@ func (d *AgyDriver) BuildCommand(opts LaunchOptions) LaunchSpec {
 		bin = "agy"
 	}
 	args := []string{}
-	mode, known := protocol.KnownApprovalMode(opts.ApprovalMode)
+	mode, known := protocol.KnownApprovalMode(string(opts.ApprovalMode))
 	switch {
 	case known && (mode == protocol.ApprovalModePlan || mode == protocol.ApprovalModeAuto):
-		args = append(args, "--mode="+mode)
+		args = append(args, "--mode="+string(mode))
 		if !IsFullAccess(opts.PermissionMode) {
 			args = append(args, "--sandbox")
 		}

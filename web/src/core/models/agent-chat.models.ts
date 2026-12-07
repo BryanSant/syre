@@ -80,7 +80,7 @@ export interface AgentChatEvent {
 
   model?: string;
   effort?: string;
-  approval_mode?: string;
+  approval_mode?: ApprovalMode;
 
   /** On machine_switched: where the chat moved and how its conversation came along. */
   switch?: MachineSwitch;
@@ -324,7 +324,7 @@ export interface AgentAccount {
   models_source?: ModelsSource;
   default_model?: string;
   approval_modes?: AgentApprovalMode[];
-  default_approval_mode?: string;
+  default_approval_mode?: ApprovalMode;
   usage?: AgentRateLimit[];
   usage_note?: string;
   checked_at: string;
@@ -363,14 +363,19 @@ export interface AgentEffort {
   short?: string;
 }
 
+/** One of Syre's canonical approval modes (Go protocol.ApprovalMode). */
+export type ApprovalMode = 'plan' | 'ask' | 'auto' | 'full-access';
+
+/** An approval mode's icon (Go protocol.ApprovalIcon). */
+export type ApprovalIcon = 'eye' | 'shield' | 'shield-check' | 'shield-alert';
+
 export interface AgentApprovalMode {
-  id: string;
+  id: ApprovalMode;
   label: string;
   description?: string;
   /** 0 read-only/plan, 1 asks, 2 accepts edits, 3 auto/approve-for-me, 4 full access. */
   risk: number;
-  /** hand, edit, shield-check, shield-alert, eye */
-  icon?: string;
+  icon?: ApprovalIcon;
   /**
    * When non-empty, the mode can't be used on this worker and this is why (e.g. syred
    * runs with --sandbox, which refuses full-access modes).
@@ -400,7 +405,7 @@ export interface AgentChatCreateRequest {
   account_id?: string;
   model?: string;
   effort?: string;
-  approval_mode?: string;
+  approval_mode?: ApprovalMode;
   cwd?: string;
   fleet_tools?: boolean;
   project_id?: string;
@@ -416,7 +421,7 @@ export interface AgentChatPatch {
   title?: string;
   model?: string;
   effort?: string;
-  approval_mode?: string;
+  approval_mode?: ApprovalMode;
   account_id?: string;
   cwd?: string;
 }

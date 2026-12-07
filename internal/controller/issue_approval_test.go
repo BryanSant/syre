@@ -27,7 +27,7 @@ func TestIssueApprovalModeSelectionAndSandboxCap(t *testing.T) {
 		agent     string
 		sandboxed bool
 		acct      *protocol.AgentAccount
-		want      string
+		want      protocol.ApprovalMode
 	}{
 		{"claude_full_access", "claude", false, &protocol.AgentAccount{Approvals: canonicalModes}, protocol.ApprovalModeFullAccess},
 		{"claude_sandboxed", "claude", true, &protocol.AgentAccount{Approvals: canonicalSandboxed}, protocol.ApprovalModeAuto},

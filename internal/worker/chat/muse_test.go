@@ -55,7 +55,7 @@ func TestMuseApprovalModes(t *testing.T) {
 		t.Fatalf("default = %q", ad.DefaultApproval)
 	}
 	_, res := loadFixture(t, "muse")
-	wantByACP := map[string]string{
+	wantByACP := map[string]protocol.ApprovalMode{
 		"denyUnmatched":   protocol.ApprovalModePlan,
 		"promptUnmatched": protocol.ApprovalModeAsk,
 		"onRequest":       protocol.ApprovalModeAuto,

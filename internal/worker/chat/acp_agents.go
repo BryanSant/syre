@@ -33,7 +33,7 @@ type acpApproval struct {
 }
 
 type acpLaunch struct {
-	Approval string // Syre approval mode id
+	Approval protocol.ApprovalMode
 	Model    string // only for agents that take the model at launch (copilot)
 	Effort   string // only for agents that take the effort at launch (copilot)
 	// MCPConfig is the private file holding Syre's MCP servers for agents that take
@@ -49,7 +49,7 @@ type acpAdapter struct {
 	Label           string
 	DefaultBinary   string
 	Approvals       []acpApproval
-	DefaultApproval string
+	DefaultApproval protocol.ApprovalMode
 	// argv builds the arguments after the binary.
 	argv func(l acpLaunch) []string
 	// LaunchModel means model/effort are launch flags (no set_model over ACP).
@@ -58,7 +58,7 @@ type acpAdapter struct {
 	VersionArgs []string
 	// sessionMeta is merged into the _meta of session/new, session/load and session/resume
 	// for the given approval mode (grok: yoloMode / autoMode).
-	sessionMeta func(approval string) map[string]any
+	sessionMeta func(approval protocol.ApprovalMode) map[string]any
 	// FallbackModels is used when session/new lists no models.
 	FallbackModels []protocol.AgentModel
 	UsageNote      string
@@ -90,11 +90,11 @@ type acpAdapter struct {
 	jobs func() acpJobTracker
 }
 
-func (a *acpAdapter) approval(id string) (acpApproval, bool) {
-	if strings.TrimSpace(id) == "" {
+func (a *acpAdapter) approval(id protocol.ApprovalMode) (acpApproval, bool) {
+	if strings.TrimSpace(string(id)) == "" {
 		id = a.DefaultApproval
 	}
-	norm, ok := protocol.KnownApprovalMode(id)
+	norm, ok := protocol.KnownApprovalMode(string(id))
 	if !ok {
 		return acpApproval{}, false
 	}
@@ -110,7 +110,7 @@ func (a *acpAdapter) approval(id string) (acpApproval, bool) {
 // the current one when it already maps to that mode or when current is a launch-level
 // full-access mode (so an agent reporting "default" under --dangerously-skip-permissions
 // never downgrades Full access).
-func (a *acpAdapter) approvalForACPMode(mode string, current string) string {
+func (a *acpAdapter) approvalForACPMode(mode string, current protocol.ApprovalMode) protocol.ApprovalMode {
 	if cur, ok := a.approval(current); ok && (cur.ACPMode == mode || (cur.Launch && cur.ACPMode == "")) {
 		return cur.Mode.ID
 	}
@@ -130,7 +130,7 @@ func (a *acpAdapter) modes() []protocol.AgentApprovalMode {
 	return out
 }
 
-func mode(id, label, desc string, risk int, icon string) protocol.AgentApprovalMode {
+func mode(id protocol.ApprovalMode, label, desc string, risk int, icon protocol.ApprovalIcon) protocol.AgentApprovalMode {
 	return protocol.AgentApprovalMode{ID: id, Label: label, Description: desc, Risk: risk, Icon: icon}
 }
 
@@ -170,10 +170,10 @@ func ACPAgents() []string { return []string{"grok", "agy", "copilot", "muse"} }
 var grokAdapter = &acpAdapter{
 	Agent: "grok", Label: "Grok", DefaultBinary: "grok", ForkMethod: "_x.ai/session/fork", SkillsMeta: true,
 	Approvals: []acpApproval{
-		{Mode: mode(protocol.ApprovalModePlan, "Plan", "Read-only planning and exploration; no file edits or mutating commands.", 1, "eye"), ACPMode: "plan", Launch: true},
-		{Mode: mode(protocol.ApprovalModeAsk, "Ask", "Strict human gate: asks before file edits and commands.", 2, "shield"), ACPMode: "default", Launch: true},
-		{Mode: mode(protocol.ApprovalModeAuto, "Auto", "Grok's built-in auto mode: approves routine actions and asks on risky ones.", 3, "shield-check"), ACPMode: "default", Launch: true},
-		{Mode: mode(protocol.ApprovalModeFullAccess, "Full access", "Auto-approve every tool request without asking.", 4, "shield-alert"), Launch: true},
+		{Mode: mode(protocol.ApprovalModePlan, "Plan", "Read-only planning and exploration; no file edits or mutating commands.", 1, protocol.ApprovalIconEye), ACPMode: "plan", Launch: true},
+		{Mode: mode(protocol.ApprovalModeAsk, "Ask", "Strict human gate: asks before file edits and commands.", 2, protocol.ApprovalIconShield), ACPMode: "default", Launch: true},
+		{Mode: mode(protocol.ApprovalModeAuto, "Auto", "Grok's built-in auto mode: approves routine actions and asks on risky ones.", 3, protocol.ApprovalIconShieldCheck), ACPMode: "default", Launch: true},
+		{Mode: mode(protocol.ApprovalModeFullAccess, "Full access", "Auto-approve every tool request without asking.", 4, protocol.ApprovalIconShieldAlert), Launch: true},
 	},
 	DefaultApproval: protocol.ApprovalModeAuto,
 	argv: func(l acpLaunch) []string {
@@ -182,15 +182,15 @@ var grokAdapter = &acpAdapter{
 		}
 		return []string{"agent", "stdio"}
 	},
-	sessionMeta: func(approval string) map[string]any {
+	sessionMeta: func(approval protocol.ApprovalMode) map[string]any {
 		switch protocol.NormalizeApprovalMode(approval) {
 		case protocol.ApprovalModeFullAccess:
 			return map[string]any{"yoloMode": true}
 		case protocol.ApprovalModePlan, protocol.ApprovalModeAsk:
 			return map[string]any{"yoloMode": false, "autoMode": false}
-		default:
-			return map[string]any{"yoloMode": false, "autoMode": true}
+		case protocol.ApprovalModeAuto:
 		}
+		return map[string]any{"yoloMode": false, "autoMode": true}
 	},
 	usage: grokUsage,
 	sessionPaths: func(home string, env map[string]string, id, cwd string) []string {
@@ -288,10 +288,10 @@ func grokHostSessionPaths(root, id string) []string {
 var agyAdapter = &acpAdapter{
 	Agent: "agy", Label: "Antigravity", DefaultBinary: "agy",
 	Approvals: []acpApproval{
-		{Mode: mode(protocol.ApprovalModePlan, "Plan", "Read-only planning and exploration; no file edits or mutating commands.", 1, "eye"), ACPMode: "plan"},
-		{Mode: mode(protocol.ApprovalModeAsk, "Ask", "Strict human gate: asks before file edits and commands.", 2, "shield"), ACPMode: "default"},
-		{Mode: mode(protocol.ApprovalModeAuto, "Auto", "Antigravity's built-in auto mode: approves routine actions and asks on risky ones.", 3, "shield-check"), ACPMode: "auto"},
-		{Mode: mode(protocol.ApprovalModeFullAccess, "Full access", "Auto-approve every tool request without asking (--dangerously-skip-permissions).", 4, "shield-alert"), Launch: true},
+		{Mode: mode(protocol.ApprovalModePlan, "Plan", "Read-only planning and exploration; no file edits or mutating commands.", 1, protocol.ApprovalIconEye), ACPMode: "plan"},
+		{Mode: mode(protocol.ApprovalModeAsk, "Ask", "Strict human gate: asks before file edits and commands.", 2, protocol.ApprovalIconShield), ACPMode: "default"},
+		{Mode: mode(protocol.ApprovalModeAuto, "Auto", "Antigravity's built-in auto mode: approves routine actions and asks on risky ones.", 3, protocol.ApprovalIconShieldCheck), ACPMode: "auto"},
+		{Mode: mode(protocol.ApprovalModeFullAccess, "Full access", "Auto-approve every tool request without asking (--dangerously-skip-permissions).", 4, protocol.ApprovalIconShieldAlert), Launch: true},
 	},
 	DefaultApproval: protocol.ApprovalModeAuto,
 	argv: func(l acpLaunch) []string {
@@ -331,10 +331,10 @@ var copilotAdapter = &acpAdapter{
 	Agent: "copilot", Label: "Copilot", DefaultBinary: "copilot",
 	usage: copilotUsage,
 	Approvals: []acpApproval{
-		{Mode: mode(protocol.ApprovalModePlan, "Plan", "Read-only planning and exploration; no file edits or mutating commands.", 1, "eye"), ACPMode: copilotModeURL + "plan", Config: map[string]string{"allow_all": "off"}},
-		{Mode: mode(protocol.ApprovalModeAsk, "Ask", "Strict human gate: asks before file edits and commands.", 2, "shield"), ACPMode: copilotModeURL + "agent", Config: map[string]string{"allow_all": "off"}},
-		{Mode: mode(protocol.ApprovalModeAuto, "Auto", "Copilot's built-in mode: approves routine workspace actions and asks on risky ones.", 3, "shield-check"), ACPMode: copilotModeURL + "agent", Config: map[string]string{"allow_all": "off"}},
-		{Mode: mode(protocol.ApprovalModeFullAccess, "Full access", "Auto-approve every tool, path and URL request without asking.", 4, "shield-alert"), ACPMode: copilotModeURL + "agent", Config: map[string]string{"allow_all": "on"}},
+		{Mode: mode(protocol.ApprovalModePlan, "Plan", "Read-only planning and exploration; no file edits or mutating commands.", 1, protocol.ApprovalIconEye), ACPMode: copilotModeURL + "plan", Config: map[string]string{"allow_all": "off"}},
+		{Mode: mode(protocol.ApprovalModeAsk, "Ask", "Strict human gate: asks before file edits and commands.", 2, protocol.ApprovalIconShield), ACPMode: copilotModeURL + "agent", Config: map[string]string{"allow_all": "off"}},
+		{Mode: mode(protocol.ApprovalModeAuto, "Auto", "Copilot's built-in mode: approves routine workspace actions and asks on risky ones.", 3, protocol.ApprovalIconShieldCheck), ACPMode: copilotModeURL + "agent", Config: map[string]string{"allow_all": "off"}},
+		{Mode: mode(protocol.ApprovalModeFullAccess, "Full access", "Auto-approve every tool, path and URL request without asking.", 4, protocol.ApprovalIconShieldAlert), ACPMode: copilotModeURL + "agent", Config: map[string]string{"allow_all": "on"}},
 	},
 	DefaultApproval: protocol.ApprovalModeAuto,
 	LaunchModel:     true,
@@ -403,10 +403,10 @@ func copilotMCPConfig(servers []protocol.AgentMCPServer) ([]byte, error) {
 var museAdapter = &acpAdapter{
 	Agent: "muse", Label: "Muse", DefaultBinary: "muse",
 	Approvals: []acpApproval{
-		{Mode: mode(protocol.ApprovalModePlan, "Plan", "Read-only planning and exploration; refuses unmatched actions.", 1, "eye"), ACPMode: "denyUnmatched"},
-		{Mode: mode(protocol.ApprovalModeAsk, "Ask", "Strict human gate: asks unless a permission rule covers the action.", 2, "shield"), ACPMode: "promptUnmatched"},
-		{Mode: mode(protocol.ApprovalModeAuto, "Auto", "Muse's built-in mode: asks only when an action requires approval.", 3, "shield-check"), ACPMode: "onRequest"},
-		{Mode: mode(protocol.ApprovalModeFullAccess, "Full access", "Auto-approve every action without asking.", 4, "shield-alert"), ACPMode: "allowAll"},
+		{Mode: mode(protocol.ApprovalModePlan, "Plan", "Read-only planning and exploration; refuses unmatched actions.", 1, protocol.ApprovalIconEye), ACPMode: "denyUnmatched"},
+		{Mode: mode(protocol.ApprovalModeAsk, "Ask", "Strict human gate: asks unless a permission rule covers the action.", 2, protocol.ApprovalIconShield), ACPMode: "promptUnmatched"},
+		{Mode: mode(protocol.ApprovalModeAuto, "Auto", "Muse's built-in mode: asks only when an action requires approval.", 3, protocol.ApprovalIconShieldCheck), ACPMode: "onRequest"},
+		{Mode: mode(protocol.ApprovalModeFullAccess, "Full access", "Auto-approve every action without asking.", 4, protocol.ApprovalIconShieldAlert), ACPMode: "allowAll"},
 	},
 	DefaultApproval: protocol.ApprovalModeAuto,
 	// --trust-workspace is required for muse acp to start session/new mcpServers (such as

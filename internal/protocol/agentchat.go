@@ -54,7 +54,7 @@ type AgentChatOpen struct {
 	Cwd             string           `json:"cwd"`
 	Model           string           `json:"model,omitempty"`
 	Effort          string           `json:"effort,omitempty"`
-	ApprovalMode    string           `json:"approval_mode,omitempty"` // an AgentApprovalMode.ID of the agent
+	ApprovalMode    ApprovalMode     `json:"approval_mode,omitempty"`
 	// AgentSessionID resumes the CLI's own session (claude session_id, ACP sessionId,
 	// codex thread id) when the engine process was restarted.
 	AgentSessionID string `json:"agent_session_id,omitempty"`
@@ -162,11 +162,11 @@ type AgentChatRespond struct {
 
 // AgentChatControl adjusts a live session. Empty fields are left unchanged.
 type AgentChatControl struct {
-	ChatID       string `json:"chat_id"`
-	Cancel       bool   `json:"cancel,omitzero"` // interrupt the in-flight turn
-	Model        string `json:"model,omitempty"`
-	Effort       string `json:"effort,omitempty"`
-	ApprovalMode string `json:"approval_mode,omitempty"`
+	ChatID       string       `json:"chat_id"`
+	Cancel       bool         `json:"cancel,omitzero"` // interrupt the in-flight turn
+	Model        string       `json:"model,omitempty"`
+	Effort       string       `json:"effort,omitempty"`
+	ApprovalMode ApprovalMode `json:"approval_mode,omitempty"`
 }
 
 // AgentChatClose ends the engine process for ChatID.
@@ -312,9 +312,9 @@ type AgentChatEvent struct {
 	StopReason StopReason `json:"stop_reason,omitempty"`
 
 	// Session details on session_ready (current model/mode as the agent reports them).
-	Model        string `json:"model,omitempty"`
-	Effort       string `json:"effort,omitempty"`
-	ApprovalMode string `json:"approval_mode,omitempty"`
+	Model        string       `json:"model,omitempty"`
+	Effort       string       `json:"effort,omitempty"`
+	ApprovalMode ApprovalMode `json:"approval_mode,omitempty"`
 	// Workdir and Worktrees are populated on session_ready for issue-backed chats
 	// after syred provisions per-binding worktrees.
 	Workdir   string         `json:"workdir,omitempty"`
@@ -806,7 +806,7 @@ type AgentAccount struct {
 	ModelsSource    ModelsSource        `json:"models_source,omitempty"`
 	DefaultModel    string              `json:"default_model,omitempty"`
 	Approvals       []AgentApprovalMode `json:"approval_modes,omitempty"`
-	DefaultApproval string              `json:"default_approval_mode,omitempty"`
+	DefaultApproval ApprovalMode        `json:"default_approval_mode,omitempty"`
 	Usage           []AgentRateLimit    `json:"usage,omitempty"`
 	// Credits is the plan's prepaid balance, when it has one (codex: credits.balance).
 	Credits *AgentCredits `json:"credits,omitzero"`
@@ -847,34 +847,45 @@ type AgentEffort struct {
 	Short string `json:"short,omitempty"` // "Med"
 }
 
+// ApprovalIcon is the icon the web app shows for an approval mode (AgentApprovalMode.Icon).
+type ApprovalIcon string
+
+const (
+	ApprovalIconEye         ApprovalIcon = "eye"          // plan
+	ApprovalIconShield      ApprovalIcon = "shield"       // ask
+	ApprovalIconShieldCheck ApprovalIcon = "shield-check" // auto
+	ApprovalIconShieldAlert ApprovalIcon = "shield-alert" // full access
+)
+
 // AgentApprovalMode is one of the agent's own approval/permission modes.
 type AgentApprovalMode struct {
-	ID          string `json:"id"`
-	Label       string `json:"label"`
-	Description string `json:"description,omitempty"`
+	ID          ApprovalMode `json:"id"`
+	Label       string       `json:"label"`
+	Description string       `json:"description,omitempty"`
 	// Risk orders modes for sandbox caps and UI color: 1 read-only/plan, 2 asks,
 	// 3 auto/approve-for-me (default), 4 full access (never asks).
-	Risk int    `json:"risk"`
-	Icon string `json:"icon,omitempty"` // eye, shield, shield-check, shield-alert
+	Risk int          `json:"risk"`
+	Icon ApprovalIcon `json:"icon,omitempty"`
 	// Disabled, when set, explains why the mode can't be used on this worker (e.g.
 	// syred runs with --sandbox, which refuses full-access modes).
 	Disabled string `json:"disabled,omitempty"`
 }
 
-// Canonical Syre approval mode IDs shared across every engine.
+// ApprovalMode is one of Syre's canonical approval modes, shared across every engine.
 // Auto is always the default; Plan and Ask are never the default.
+type ApprovalMode string
+
 const (
-	ApprovalModePlan       = "plan"
-	ApprovalModeAsk        = "ask"
-	ApprovalModeAuto       = "auto"
-	ApprovalModeFullAccess = "full-access"
+	ApprovalModePlan       ApprovalMode = "plan"
+	ApprovalModeAsk        ApprovalMode = "ask"
+	ApprovalModeAuto       ApprovalMode = "auto"
+	ApprovalModeFullAccess ApprovalMode = "full-access"
 )
 
-// KnownApprovalMode validates a canonical Syre approval mode ID ("plan", "ask",
-// "auto", or "full-access") and returns its normalized constant. Returns ("", false)
-// for unrecognized values.
-func KnownApprovalMode(id string) (string, bool) {
-	switch strings.ToLower(strings.TrimSpace(id)) {
+// KnownApprovalMode parses a canonical approval mode ID (case and surrounding space
+// ignored). Returns ("", false) for unrecognized values.
+func KnownApprovalMode(id string) (ApprovalMode, bool) {
+	switch ApprovalMode(strings.ToLower(strings.TrimSpace(id))) {
 	case ApprovalModePlan:
 		return ApprovalModePlan, true
 	case ApprovalModeAsk:
@@ -888,17 +899,24 @@ func KnownApprovalMode(id string) (string, bool) {
 	}
 }
 
-// NormalizeApprovalMode maps id into one of the four canonical modes ("plan",
-// "ask", "auto", or "full-access"), defaulting to ApprovalModeAuto ("auto").
-func NormalizeApprovalMode(id string) string {
-	if m, ok := KnownApprovalMode(id); ok {
+// CanonicalApprovalMode is id's canonical mode, or "" (the account's default) for an
+// empty or unknown one: what the hub keeps from a request.
+func CanonicalApprovalMode(id ApprovalMode) ApprovalMode {
+	m, _ := KnownApprovalMode(string(id))
+	return m
+}
+
+// NormalizeApprovalMode maps id into one of the four canonical modes, defaulting to
+// ApprovalModeAuto (an empty or unknown mode).
+func NormalizeApprovalMode(id ApprovalMode) ApprovalMode {
+	if m, ok := KnownApprovalMode(string(id)); ok {
 		return m
 	}
 	return ApprovalModeAuto
 }
 
 // IsFullAccessApproval reports whether id represents Full access mode.
-func IsFullAccessApproval(id string) bool {
+func IsFullAccessApproval(id ApprovalMode) bool {
 	return NormalizeApprovalMode(id) == ApprovalModeFullAccess
 }
 

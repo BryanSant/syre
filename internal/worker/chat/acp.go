@@ -209,7 +209,7 @@ type acpSession struct {
 	catalog     acpCatalog
 	model       string // user-facing model id
 	effort      string
-	approval    string // Syre approval id
+	approval    protocol.ApprovalMode
 	launch      acpLaunch
 	needRestart bool
 	restartWhy  string
@@ -531,7 +531,7 @@ func (s *acpSession) sessionMeta() map[string]any {
 }
 
 // launchApprovalLocked is the approval id whose launch flags the process runs with.
-func (s *acpSession) launchApprovalLocked() string {
+func (s *acpSession) launchApprovalLocked() protocol.ApprovalMode {
 	if ap, ok := s.ad.approval(s.approval); ok && ap.Launch {
 		return ap.Mode.ID
 	}

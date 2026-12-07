@@ -20,25 +20,25 @@ import (
 
 // createChatRequest is the POST /api/chats body.
 type createChatRequest struct {
-	Title        string       `json:"title"`
-	TitleSource  string       `json:"title_source,omitempty"`
-	Backend      string       `json:"backend"` // "agent" (default) or "api"
-	WorkerID     string       `json:"worker_id"`
-	Agent        string       `json:"agent"`
-	AccountID    string       `json:"account_id"`
-	Model        string       `json:"model"`
-	Effort       string       `json:"effort"`
-	ApprovalMode string       `json:"approval_mode"`
-	Cwd          string       `json:"cwd"`
-	FleetTools   bool         `json:"fleet_tools"`
-	TaskID       string       `json:"task_id,omitempty"`
-	IssueID      string       `json:"issue_id,omitempty"`
-	ProjectID    string       `json:"project_id,omitempty"`
-	RepoID       string       `json:"repo_id,omitempty"`
-	Branch       string       `json:"branch,omitempty"`
-	UseWorktree  *bool        `json:"use_worktree,omitzero"`
-	NewTask      *NewTaskSpec `json:"new_task,omitzero"`
-	Provider     string       `json:"provider"` // api backend only
+	Title        string                `json:"title"`
+	TitleSource  string                `json:"title_source,omitempty"`
+	Backend      string                `json:"backend"` // "agent" (default) or "api"
+	WorkerID     string                `json:"worker_id"`
+	Agent        string                `json:"agent"`
+	AccountID    string                `json:"account_id"`
+	Model        string                `json:"model"`
+	Effort       string                `json:"effort"`
+	ApprovalMode protocol.ApprovalMode `json:"approval_mode"`
+	Cwd          string                `json:"cwd"`
+	FleetTools   bool                  `json:"fleet_tools"`
+	TaskID       string                `json:"task_id,omitempty"`
+	IssueID      string                `json:"issue_id,omitempty"`
+	ProjectID    string                `json:"project_id,omitempty"`
+	RepoID       string                `json:"repo_id,omitempty"`
+	Branch       string                `json:"branch,omitempty"`
+	UseWorktree  *bool                 `json:"use_worktree,omitzero"`
+	NewTask      *NewTaskSpec          `json:"new_task,omitzero"`
+	Provider     string                `json:"provider"` // api backend only
 }
 
 // createChat creates a chat session. Agent chats fill worker, agent, account,
@@ -100,7 +100,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 		cs.AccountID = strings.TrimSpace(body.AccountID)
 		cs.Model = strings.TrimSpace(body.Model)
 		cs.Effort = strings.TrimSpace(body.Effort)
-		cs.ApprovalMode = strings.TrimSpace(body.ApprovalMode)
+		cs.ApprovalMode = protocol.CanonicalApprovalMode(body.ApprovalMode)
 		cs.Cwd = strings.TrimSpace(body.Cwd)
 		cs.FleetTools = body.FleetTools
 		cs.TaskID = resolveRef(ctx, s.store, ids.Task, strings.TrimSpace(body.TaskID))

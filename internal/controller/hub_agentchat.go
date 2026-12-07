@@ -69,11 +69,11 @@ type chatRespondRequest struct {
 }
 
 type chatControlRequest struct {
-	SessionID    string `json:"session_id"`
-	Cancel       bool   `json:"cancel,omitzero"`
-	Model        string `json:"model,omitempty"`
-	Effort       string `json:"effort,omitempty"`
-	ApprovalMode string `json:"approval_mode,omitempty"`
+	SessionID    string                `json:"session_id"`
+	Cancel       bool                  `json:"cancel,omitzero"`
+	Model        string                `json:"model,omitempty"`
+	Effort       string                `json:"effort,omitempty"`
+	ApprovalMode protocol.ApprovalMode `json:"approval_mode,omitempty"`
 }
 
 type chatCloseRequest struct {
@@ -1154,7 +1154,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 			open.VerifyCmd = singleLine(tk.VerifyCmd)
 		}
 		open.VerifyTimeoutSeconds = int(h.verifyTimeout(ctx) / time.Second)
-		if !strings.EqualFold(strings.TrimSpace(open.ApprovalMode), protocol.ApprovalModePlan) &&
+		if protocol.CanonicalApprovalMode(open.ApprovalMode) != protocol.ApprovalModePlan &&
 			h.issueApprovalPolicy(ctx, cs.IssueID) != store.AutonomyApprovalAsk {
 			var acctPtr *protocol.AgentAccount
 			if a, ok := h.lookupAccount(ctx, cs.WorkerID, cs.Agent, cs.AccountID); ok {
@@ -1169,8 +1169,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		// Interactive / checkout sessions in Auto mode auto-approve safe operations
 		// within the machine's locally resolved workspace root (SYR-QMZXW). Explicit
 		// ask/plan modes keep AutoApproveWorkdir=false.
-		mode := strings.ToLower(strings.TrimSpace(open.ApprovalMode))
-		if mode == "" || mode == protocol.ApprovalModeAuto {
+		if mode := protocol.CanonicalApprovalMode(open.ApprovalMode); mode == "" || mode == protocol.ApprovalModeAuto {
 			open.AutoApproveWorkdir = true
 		}
 	}
@@ -1533,16 +1532,16 @@ func (h *Hub) resolveAsks(chatID, reason string, cancel bool) {
 
 // ChatSettingsPatch is a partial agent chat settings change (REST PATCH and chat.control).
 type ChatSettingsPatch struct {
-	Title        *string `json:"title,omitzero"`
-	ProjectID    *string `json:"project_id,omitzero"`
-	WorkerID     *string `json:"worker_id,omitzero"`
-	Agent        *string `json:"agent,omitzero"`
-	AccountID    *string `json:"account_id,omitzero"`
-	Model        *string `json:"model,omitzero"`
-	Effort       *string `json:"effort,omitzero"`
-	ApprovalMode *string `json:"approval_mode,omitzero"`
-	Cwd          *string `json:"cwd,omitzero"`
-	FleetTools   *bool   `json:"fleet_tools,omitzero"`
+	Title        *string                `json:"title,omitzero"`
+	ProjectID    *string                `json:"project_id,omitzero"`
+	WorkerID     *string                `json:"worker_id,omitzero"`
+	Agent        *string                `json:"agent,omitzero"`
+	AccountID    *string                `json:"account_id,omitzero"`
+	Model        *string                `json:"model,omitzero"`
+	Effort       *string                `json:"effort,omitzero"`
+	ApprovalMode *protocol.ApprovalMode `json:"approval_mode,omitzero"`
+	Cwd          *string                `json:"cwd,omitzero"`
+	FleetTools   *bool                  `json:"fleet_tools,omitzero"`
 }
 
 func (p ChatSettingsPatch) empty() bool {
@@ -1697,7 +1696,7 @@ func (h *Hub) updateChatSettings(ctx context.Context, chatID string, p ChatSetti
 		cs.Effort = trim(p.Effort)
 	}
 	if p.ApprovalMode != nil {
-		cs.ApprovalMode = trim(p.ApprovalMode)
+		cs.ApprovalMode = protocol.CanonicalApprovalMode(*p.ApprovalMode)
 	}
 	if targetChanged && cs.Backend == store.ChatBackendAgent {
 		h.resolveChatTarget(ctx, &cs)
@@ -1759,7 +1758,7 @@ func (h *Hub) auditChatChanges(ctx context.Context, old, cs store.ChatSession) {
 		})
 	}
 	if old.ApprovalMode != cs.ApprovalMode {
-		rec(AuditChatApprovalMode, "approval mode", old.ApprovalMode, cs.ApprovalMode)
+		rec(AuditChatApprovalMode, "approval mode", string(old.ApprovalMode), string(cs.ApprovalMode))
 	}
 	if old.Model != cs.Model {
 		rec(AuditChatModel, "model", old.Model, cs.Model)

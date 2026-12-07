@@ -15,6 +15,7 @@ import {
   emptySelection,
   filterModels,
   modelTriggerText,
+  normalizeApprovalMode,
   normalizeSelection,
   pickDefaultAccount,
   selectModel,
@@ -35,7 +36,7 @@ describe('composer logic', () => {
   const claude = claudeAccount();
 
   it('never auto-selects a disabled approval mode and always defaults to auto', () => {
-    const sel = { ...emptySelection(), approvalMode: 'full-access' };
+    const sel: ComposerSelection = { ...emptySelection(), approvalMode: 'full-access' };
     // A carried-over full-access choice falls back to auto on a sandboxed worker.
     expect(normalizeSelection(sel, sandboxedClaude()).approvalMode).toBe('auto');
     // Even when the account's default (or the first mode) is disabled, Auto wins over Plan/Ask.
@@ -43,7 +44,7 @@ describe('composer logic', () => {
     expect(defaultApproval(odd)).toBe('auto');
     const first = sandboxedClaude();
     first.approval_modes = [...first.approval_modes!].reverse();
-    expect(defaultApproval({ ...first, default_approval_mode: '' })).toBe('auto');
+    expect(defaultApproval({ ...first, default_approval_mode: undefined })).toBe('auto');
   });
 
   it('supports all four canonical approval modes and defaults unknown values to auto', () => {
@@ -52,7 +53,7 @@ describe('composer logic', () => {
     expect(normalizeSelection({ ...emptySelection(), approvalMode: 'ask' }, canonical).approvalMode).toBe('ask');
     expect(normalizeSelection({ ...emptySelection(), approvalMode: 'auto' }, canonical).approvalMode).toBe('auto');
     expect(normalizeSelection({ ...emptySelection(), approvalMode: 'full-access' }, canonical).approvalMode).toBe('full-access');
-    expect(normalizeSelection({ ...emptySelection(), approvalMode: 'unknown-mode' }, canonical).approvalMode).toBe('auto');
+    expect(normalizeApprovalMode('unknown-mode')).toBe('auto');
     const sandboxed = sandboxedClaude();
     expect(normalizeSelection({ ...emptySelection(), approvalMode: 'full-access' }, sandboxed).approvalMode).toBe('auto');
     expect(normalizeSelection({ ...emptySelection(), approvalMode: 'plan' }, sandboxed).approvalMode).toBe('plan');

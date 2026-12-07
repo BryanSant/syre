@@ -134,8 +134,9 @@ func (h *Hub) canFork(ctx context.Context, cs store.ChatSession) (bool, string) 
 
 // readOnlyMode returns the account's lowest-risk available approval mode (e.g. plan
 // or auto), if any.
-func readOnlyMode(a protocol.AgentAccount) string {
-	best, bestRisk := "", 1<<30
+func readOnlyMode(a protocol.AgentAccount) protocol.ApprovalMode {
+	var best protocol.ApprovalMode
+	bestRisk := 1 << 30
 	for _, m := range a.Approvals {
 		if m.Disabled == "" && m.Risk < bestRisk {
 			best, bestRisk = m.ID, m.Risk

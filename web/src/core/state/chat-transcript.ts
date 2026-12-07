@@ -12,6 +12,7 @@ import {
   AgentRateLimit,
   AgentTokenUsage,
   AgentToolCall,
+  ApprovalMode,
   ChatStatus,
   MachineSwitch,
   ShownToolCall,
@@ -133,7 +134,7 @@ export interface TranscriptState {
   currentTurnId: string;
   model?: string;
   effort?: string;
-  approvalMode?: string;
+  approvalMode?: ApprovalMode;
   agentSessionId?: string;
   rateLimit?: AgentRateLimit;
   /** usage that arrived before its turn_end, by turn. */

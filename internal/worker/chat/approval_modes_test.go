@@ -9,9 +9,9 @@ import (
 
 func TestAllSevenEnginesExposeCanonicalFourModes(t *testing.T) {
 	want := []struct {
-		id   string
+		id   protocol.ApprovalMode
 		risk int
-		icon string
+		icon protocol.ApprovalIcon
 	}{
 		{protocol.ApprovalModePlan, 1, "eye"},
 		{protocol.ApprovalModeAsk, 2, "shield"},
@@ -19,7 +19,7 @@ func TestAllSevenEnginesExposeCanonicalFourModes(t *testing.T) {
 		{protocol.ApprovalModeFullAccess, 4, "shield-alert"},
 	}
 
-	check := func(name string, modes []protocol.AgentApprovalMode, def string) {
+	check := func(name string, modes []protocol.AgentApprovalMode, def protocol.ApprovalMode) {
 		t.Helper()
 		if def != protocol.ApprovalModeAuto {
 			t.Errorf("%s: DefaultApproval = %q, want %q", name, def, protocol.ApprovalModeAuto)
@@ -47,7 +47,7 @@ func TestAllSevenEnginesExposeCanonicalFourModes(t *testing.T) {
 
 func TestClaudeModeMappingAllFour(t *testing.T) {
 	cases := []struct {
-		canonical string
+		canonical protocol.ApprovalMode
 		cli       string
 	}{
 		{protocol.ApprovalModePlan, "plan"},
@@ -89,7 +89,7 @@ func TestWorkdirGuardRespectsAskAndPlanModes(t *testing.T) {
 	tc := &protocol.AgentToolCall{ID: "t1", Name: "Write", Kind: "edit", Paths: []string{dir + "/a.go"}}
 	opts := []protocol.AgentElicitationOption{{ID: "allow_once", Kind: "allow_once"}}
 
-	for _, mode := range []string{protocol.ApprovalModePlan, protocol.ApprovalModeAsk} {
+	for _, mode := range []protocol.ApprovalMode{protocol.ApprovalModePlan, protocol.ApprovalModeAsk} {
 		s := &acpSession{
 			opts:     protocol.AgentChatOpen{Cwd: dir, AutoApproveWorkdir: true},
 			approval: mode,

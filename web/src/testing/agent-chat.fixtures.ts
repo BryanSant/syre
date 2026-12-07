@@ -3,7 +3,7 @@
  * snake_case tags, RFC 3339 times, omitempty fields left out. Used by specs and the
  * dev-only visual preview.
  */
-import { AgentAccount, AgentChatEvent, ChatEventKind, FleetAccount } from '../core/models/agent-chat.models';
+import { AgentAccount, AgentApprovalMode, AgentChatEvent, ChatEventKind, FleetAccount } from '../core/models/agent-chat.models';
 
 export const FIXTURE_WORKER_ID = 'w-bocamacmini';
 export const FIXTURE_CHAT_ID = 'chat-1';
@@ -16,7 +16,7 @@ const CLAUDE_EFFORTS = [
   { id: 'max', label: 'Max', short: 'Max' },
 ];
 
-const CANONICAL_APPROVALS = [
+const CANONICAL_APPROVALS: AgentApprovalMode[] = [
   { id: 'plan', label: 'Plan', description: 'Read-only planning and exploration; no file edits or mutating commands.', risk: 1, icon: 'eye' },
   {
     id: 'ask',
@@ -206,7 +206,7 @@ export function ev(kind: ChatEventKind, fields: Partial<AgentChatEvent> = {}): A
 export function sampleTurn(): AgentChatEvent[] {
   resetSeq();
   return [
-    ev('session_ready', { turn_id: undefined, agent_session_id: 'sess-abc', model: 'sonnet', effort: 'medium', approval_mode: 'default' }),
+    ev('session_ready', { turn_id: undefined, agent_session_id: 'sess-abc', model: 'sonnet', effort: 'medium', approval_mode: 'auto' }),
     ev('user_message', { text: 'Run the tests and fix failures' }),
     ev('status', { status: 'working' }),
     ev('thought_delta', { text: 'Let me look at ' }),

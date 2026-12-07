@@ -111,7 +111,7 @@ type LaunchOptions struct {
 	AccountID string
 	// ApprovalMode is one of the agent's approval mode IDs; it replaces the approval flags
 	// derived from PermissionMode when set (see approval.go).
-	ApprovalMode string
+	ApprovalMode protocol.ApprovalMode
 	// Effort is the model's reasoning effort ID, mapped to the CLI's effort flag.
 	Effort string
 	// Shell selects the terminal shell ID (e.g. "git-bash", "pwsh", "powershell",

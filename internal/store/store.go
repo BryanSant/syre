@@ -500,17 +500,17 @@ type ChatSession struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 
 	// Agent chat fields. Backend is ChatBackendAgent unless set.
-	Backend        string              `json:"backend"`
-	WorkerID       string              `json:"worker_id,omitempty"`
-	Agent          string              `json:"agent,omitempty"`
-	AccountID      string              `json:"account_id,omitempty"`
-	Effort         string              `json:"effort,omitempty"`
-	ApprovalMode   string              `json:"approval_mode,omitempty"`
-	Cwd            string              `json:"cwd,omitempty"`
-	AgentSessionID string              `json:"agent_session_id,omitempty"`
-	Status         protocol.ChatStatus `json:"status,omitempty"`
-	FleetTools     bool                `json:"fleet_tools"`
-	LastErrorJSON  string              `json:"last_error_json,omitempty"`
+	Backend        string                `json:"backend"`
+	WorkerID       string                `json:"worker_id,omitempty"`
+	Agent          string                `json:"agent,omitempty"`
+	AccountID      string                `json:"account_id,omitempty"`
+	Effort         string                `json:"effort,omitempty"`
+	ApprovalMode   protocol.ApprovalMode `json:"approval_mode,omitempty"`
+	Cwd            string                `json:"cwd,omitempty"`
+	AgentSessionID string                `json:"agent_session_id,omitempty"`
+	Status         protocol.ChatStatus   `json:"status,omitempty"`
+	FleetTools     bool                  `json:"fleet_tools"`
+	LastErrorJSON  string                `json:"last_error_json,omitempty"`
 	// MCPTokenHash is the SHA-256 hex of the chat's MCP bearer token; never serialized.
 	MCPTokenHash string `json:"-"`
 	// Cause attributes the last status transition.

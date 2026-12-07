@@ -19,7 +19,7 @@ const sampleChat: ChatSession = {
   account_id: 'claude',
   model: 'claude-sonnet-4-6',
   effort: 'medium',
-  approval_mode: 'default',
+  approval_mode: 'auto',
   cwd: '/src/syre',
   fleet_tools: true,
   status: 'idle',

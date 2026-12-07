@@ -737,7 +737,7 @@ export function ChatView(props: ChatViewProps) {
     app.agentChat.control(s.id, {
       model: change.model,
       effort: change.effort,
-      approval_mode: change.approvalMode,
+      approval_mode: change.approvalMode || undefined,
     });
   };
 

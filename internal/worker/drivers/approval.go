@@ -29,14 +29,14 @@ func flagValue(v string) string {
 
 // ApprovalModeFullAccess reports whether mode gives the agent full access (never asks),
 // which sandboxed workers refuse.
-func ApprovalModeFullAccess(_ string, mode string) bool {
+func ApprovalModeFullAccess(_ string, mode protocol.ApprovalMode) bool {
 	return protocol.IsFullAccessApproval(mode)
 }
 
 // permissionModeFlag returns the claude/grok --permission-mode value for a canonical
 // Syre approval mode ("" = unknown/none).
-func permissionModeFlag(mode string) string {
-	norm, ok := protocol.KnownApprovalMode(mode)
+func permissionModeFlag(mode protocol.ApprovalMode) string {
+	norm, ok := protocol.KnownApprovalMode(string(mode))
 	if !ok {
 		return ""
 	}
@@ -57,8 +57,8 @@ func permissionModeFlag(mode string) string {
 // codexApproval maps a canonical Syre approval mode to codex's approval policy and
 // sandbox; bypass means --dangerously-bypass-approvals-and-sandbox. ok is false for
 // unknown modes.
-func codexApproval(mode string) (policy, sandbox string, bypass, ok bool) {
-	norm, known := protocol.KnownApprovalMode(mode)
+func codexApproval(mode protocol.ApprovalMode) (policy, sandbox string, bypass, ok bool) {
+	norm, known := protocol.KnownApprovalMode(string(mode))
 	if !known {
 		return "", "", false, false
 	}

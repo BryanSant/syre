@@ -98,7 +98,7 @@ func (h *Hub) issueApprovalPolicy(ctx context.Context, issueID string) string {
 // issueApprovalMode selects the autonomous approval mode for an issue chat:
 // Full access on non-sandboxed workers, capped at SandboxMaxRisk (Auto) on
 // sandboxed workers.
-func issueApprovalMode(agent string, sandboxed bool, acct *protocol.AgentAccount) string {
+func issueApprovalMode(agent string, sandboxed bool, acct *protocol.AgentAccount) protocol.ApprovalMode {
 	maxRisk := 4
 	if sandboxed {
 		maxRisk = protocol.SandboxMaxRisk
@@ -112,9 +112,9 @@ func issueApprovalMode(agent string, sandboxed bool, acct *protocol.AgentAccount
 	return highestSafeApprovalMode(acct.Approvals, maxRisk)
 }
 
-func highestSafeApprovalMode(modes []protocol.AgentApprovalMode, maxRisk int) string {
+func highestSafeApprovalMode(modes []protocol.AgentApprovalMode, maxRisk int) protocol.ApprovalMode {
 	bestRisk := -1
-	best := ""
+	var best protocol.ApprovalMode
 	for _, m := range modes {
 		if m.Disabled != "" || m.Risk > maxRisk {
 			continue

@@ -74,7 +74,7 @@ type ManagerOptions struct {
 	OnRateLimit func(accountID string, rl protocol.AgentRateLimit)
 	// CheckApproval, when set, vets the requested approval mode before an engine starts
 	// (syred --sandbox refuses full-access modes). A non-nil error fails the turn.
-	CheckApproval func(agent, accountID, mode string) error
+	CheckApproval func(agent, accountID string, mode protocol.ApprovalMode) error
 	// SeqBase returns the first Seq of a chat in this process. The default is the current
 	// time in milliseconds × 1000, so Seq keeps increasing across syred restarts.
 	SeqBase func() int64
