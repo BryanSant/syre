@@ -27,6 +27,9 @@ import (
 	"github.com/BryanSant/syre/internal/incident"
 	"github.com/BryanSant/syre/internal/incident/incidenthttp"
 	"github.com/BryanSant/syre/internal/incident/incidentsql"
+	"github.com/BryanSant/syre/internal/maintenance"
+	"github.com/BryanSant/syre/internal/maintenance/maintenancehttp"
+	"github.com/BryanSant/syre/internal/maintenance/maintenancesql"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/pipeline/pipelinehttp"
@@ -68,6 +71,8 @@ type modules struct {
 	incidents *incident.Service
 	githost   *githost.Service
 	runbooks  *runbook.Service
+	// maintenance runs the scheduled maintenance checks.
+	maintenance *maintenance.Service
 	// registry is the OCI registry (nil for a hub without a blob store).
 	registry *registry.Service
 	// pins are the blobs something besides artifact rows still needs (the deploy
@@ -103,6 +108,7 @@ func (s *Server) compose(cfg config.ControllerConfig) error {
 	}
 	return s.hub.compose(composeConfig{
 		blobs: disk, maxBlob: maxBlob, registryUploads: uploads, incidents: incidentConfig(cfg.Incidents),
+		maintenance: maintenance.Config{MaxOpenIssues: cfg.Maintenance.MaxOpenIssues}, hubDir: hubDataDir(cfg),
 		gitDir: gitDir(cfg), git: githost.Config{MaxRequestBytes: cfg.Git.MaxRequestBytes(), Timeout: cfg.Git.Timeout()},
 		credentials: machineGitCredentials{s},
 	})
@@ -122,6 +128,18 @@ type composeConfig struct {
 	git    githost.Config
 	// credentials mints the git credential of a machine the hub attaches to (nil: none).
 	credentials githost.Credentials
+	// maintenance tunes the maintenance domain; hubDir is the hub's data directory (what a
+	// disk check of the hub measures; "" none).
+	maintenance maintenance.Config
+	hubDir      string
+}
+
+// hubDataDir is the directory of the hub's database ("" for an in-memory hub).
+func hubDataDir(cfg config.ControllerConfig) string {
+	if cfg.DBPath == "" {
+		return ""
+	}
+	return filepath.Dir(cfg.DBPath)
 }
 
 // incidentConfig is the incident domain's configuration from hub.toml [incidents].
@@ -181,6 +199,11 @@ func (h *Hub) compose(cc composeConfig) error {
 		Store: runbooksql.New(db, outbox), Projects: coreRunbookProjects{h}, Environments: deployEnvironments{deploys},
 		Machines: coreRunbookMachines{h}, Fleet: h.dispatch, Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
 	})
+	maint := maintenance.New(maintenance.Deps{
+		Store: maintenancesql.New(db, outbox), Projects: coreMaintenanceProjects{h}, Machines: coreMaintenanceMachines{h},
+		Issues: coreMaintenanceIssues{h}, Runbooks: runbookApplied{books}, Mirrors: hostedMirrors{h, git}, Fleet: h.dispatch,
+		Updates: browserUpdates{h}, Events: bus, Config: cc.maintenance, HubDir: cc.hubDir, Logger: h.logger,
+	})
 	blobs := blob.New(blob.Deps{
 		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: pipes, Downloads: downloadScopes{deploys, git},
 		Referrers: []blob.Referrer{pipes, pins}, Lifetime: h.ctx, Logger: h.logger,
@@ -224,9 +247,14 @@ func (h *Hub) compose(cc composeConfig) error {
 	events.On(bus, "runbook.record-revision", books.OnRunFinished)
 	events.On(bus, "runbook.forget-deleted-repo", books.OnRepoDeleted)
 	events.On(bus, "runbook.forget-deleted-project", books.OnProjectDeleted)
+	events.On(bus, "maintenance.respond-tripped", maint.OnTripped)
+	events.On(bus, "maintenance.note-recovered", maint.OnRecovered)
+	events.On(bus, "maintenance.forget-deleted-project", maint.OnProjectDeleted)
+	events.On(bus, "pulse.maintenance-tripped", h.onMaintenanceResponded)
 
 	h.mods = modules{
-		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, githost: git, runbooks: books, registry: reg, pins: pins,
+		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, githost: git, runbooks: books, maintenance: maint, registry: reg,
+		pins: pins,
 		retention: []retentionStep{{name: "pipeline", batch: func(ctx context.Context, now time.Time, days RetentionDays, limit int) (store.CompactBatchResult, error) {
 			res, err := pipes.Compact(ctx, now, pipeline.Retention{KeepPassed: days.ArtifactRuns, EndedFor: time.Duration(days.PipelineDays) * 24 * time.Hour}, limit)
 			if errors.Is(err, pipeline.ErrKeepUnavailable) {
@@ -239,8 +267,12 @@ func (h *Hub) compose(cc composeConfig) error {
 		}}, {name: "incidents", batch: func(ctx context.Context, _ time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
 			n, done, err := incs.Compact(ctx, incident.DefaultRetention, limit)
 			return store.CompactBatchResult{Rows: int64(n), Items: n, Done: done}, err
+		}}, {name: "maintenance", batch: func(ctx context.Context, _ time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
+			n, done, err := maint.Compact(ctx, maintenance.DefaultRetention, limit)
+			return store.CompactBatchResult{Rows: int64(n), Items: n, Done: done}, err
 		}}},
-		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs), githostapi.New(git), runbookhttp.New(books)},
+		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs), githostapi.New(git), runbookhttp.New(books),
+			maintenancehttp.New(maint)},
 	}
 	if reg != nil {
 		// Before the blob collector (the pass's last step): what the registry forgets
@@ -253,6 +285,7 @@ func (h *Hub) compose(cc composeConfig) error {
 	}
 	h.goBackground(bus.Run)
 	h.goBackground(incs.Run)
+	h.goBackground(maint.Run)
 	h.goBackground(func(ctx context.Context) {
 		// A push recorded on disk but not in the database (the hub stopped between the
 		// two) is published now.
@@ -574,27 +607,38 @@ func incidentErr(err error) error {
 // File files a bug issue, ready for Autopilot, with the service's repo bound. An issue
 // holding bug.Marker was filed by an earlier try of the same response: it is returned.
 func (c coreIssues) File(ctx context.Context, bug incident.Bug) (incident.Issue, error) {
-	h := c.h
-	ctx = context.WithoutCancel(ctx)
-	if existing, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: bug.ProjectID, Kind: store.IssueKindBug, Limit: 1000}); err == nil {
-		for _, tk := range existing {
-			if slices.Contains(tk.Labels, incident.Label) && strings.Contains(tk.Body, bug.Marker) {
-				return incidentIssue(tk), nil
-			}
-		}
-	}
 	acc := make([]store.AcceptanceItem, 0, len(bug.Acceptance))
 	for _, a := range bug.Acceptance {
 		acc = append(acc, store.AcceptanceItem{Text: a})
 	}
-	tk, err := h.store.CreateIssue(ctx, store.Issue{ProjectID: bug.ProjectID, Kind: store.IssueKindBug, Title: bug.Title, Body: bug.Body,
-		Acceptance: acc, Labels: []string{incident.Label}, Priority: "P1", Status: store.IssueStatusReady})
+	tk, err := c.h.fileSystemIssue(ctx, store.Issue{ProjectID: bug.ProjectID, Kind: store.IssueKindBug, Title: bug.Title, Body: bug.Body,
+		Acceptance: acc, Labels: []string{incident.Label}, Priority: "P1", Status: store.IssueStatusReady}, bug.Marker, bug.RepoID)
 	if err != nil {
 		return incident.Issue{}, incidentErr(err)
 	}
-	if bug.RepoID != "" {
-		if err := h.store.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: bug.RepoID}); err != nil {
-			h.logger.Warn("bind an incident's issue to its repo failed", "issue", tk.SID, "repo_id", bug.RepoID, "err", err)
+	return incidentIssue(tk), nil
+}
+
+// fileSystemIssue files tmpl as Syre (its first label is what it is), with repoID bound
+// when set, unless an issue of the project of the same kind and label already holds
+// marker: an earlier try of the same response filed it, and it is returned.
+func (h *Hub) fileSystemIssue(ctx context.Context, tmpl store.Issue, marker, repoID string) (store.Issue, error) {
+	ctx = context.WithoutCancel(ctx)
+	label := tmpl.Labels[0]
+	if existing, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: tmpl.ProjectID, Kind: tmpl.Kind, Limit: 1000}); err == nil {
+		for _, tk := range existing {
+			if slices.Contains(tk.Labels, label) && strings.Contains(tk.Body, marker) {
+				return tk, nil
+			}
+		}
+	}
+	tk, err := h.store.CreateIssue(ctx, tmpl)
+	if err != nil {
+		return store.Issue{}, err
+	}
+	if repoID != "" {
+		if err := h.store.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: repoID}); err != nil {
+			h.logger.Warn("bind a filed issue to its repo failed", "issue", tk.SID, "repo_id", repoID, "err", err)
 		}
 	}
 	h.appendIssueEvent(ctx, tk.ID, incidentCaller, store.IssueEventCreated, map[string]any{
@@ -602,7 +646,36 @@ func (c coreIssues) File(ctx context.Context, bug incident.Bug) (incident.Issue,
 	})
 	h.broadcastFleetUpdate("issue", tk)
 	h.kickScheduler()
-	return incidentIssue(tk), nil
+	return tk, nil
+}
+
+// commentAsSyre adds Syre's note to an issue.
+func (h *Hub) commentAsSyre(ctx context.Context, issueID, body string) error {
+	ctx = context.WithoutCancel(ctx)
+	created, err := h.store.CreateIssueComment(ctx, store.IssueComment{IssueID: issueID, Kind: store.CommentKindNote, Author: "syre",
+		Body: body, CreatedAt: time.Now().UTC()})
+	if err != nil {
+		return err
+	}
+	h.appendIssueEvent(ctx, issueID, incidentCaller, store.IssueEventCommented, map[string]any{"comment_id": created.ID, "kind": created.Kind})
+	h.issueCommented(ctx, issueID)
+	return nil
+}
+
+// openLabelledIssues counts a project's issues of kind labelled label that are not done
+// or canceled.
+func (h *Hub) openLabelledIssues(ctx context.Context, projectID, kind, label string) (int, error) {
+	issues, err := h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Kind: kind, Limit: 5000})
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, tk := range issues {
+		if slices.Contains(tk.Labels, label) && tk.Status != store.IssueStatusDone && tk.Status != store.IssueStatusCanceled {
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (c coreIssues) Issue(ctx context.Context, id string) (incident.Issue, error) {
@@ -614,15 +687,7 @@ func (c coreIssues) Issue(ctx context.Context, id string) (incident.Issue, error
 }
 
 func (c coreIssues) Comment(ctx context.Context, issueID, body string) error {
-	ctx = context.WithoutCancel(ctx)
-	created, err := c.h.store.CreateIssueComment(ctx, store.IssueComment{IssueID: issueID, Kind: store.CommentKindNote, Author: "syre",
-		Body: body, CreatedAt: time.Now().UTC()})
-	if err != nil {
-		return incidentErr(err)
-	}
-	c.h.appendIssueEvent(ctx, issueID, incidentCaller, store.IssueEventCommented, map[string]any{"comment_id": created.ID, "kind": created.Kind})
-	c.h.issueCommented(ctx, issueID)
-	return nil
+	return incidentErr(c.h.commentAsSyre(ctx, issueID, body))
 }
 
 // Reopen puts a finished issue back in the queue with a note.
@@ -684,15 +749,5 @@ func (c coreIssues) Hold(ctx context.Context, issueID, summary string) error {
 
 // OpenIncidentIssues counts a project's incident issues that are not done or canceled.
 func (c coreIssues) OpenIncidentIssues(ctx context.Context, projectID string) (int, error) {
-	issues, err := c.h.store.ListIssues(ctx, store.IssueFilter{ProjectID: projectID, Kind: store.IssueKindBug, Limit: 5000})
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, tk := range issues {
-		if slices.Contains(tk.Labels, incident.Label) && tk.Status != store.IssueStatusDone && tk.Status != store.IssueStatusCanceled {
-			n++
-		}
-	}
-	return n, nil
+	return c.h.openLabelledIssues(ctx, projectID, store.IssueKindBug, incident.Label)
 }

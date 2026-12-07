@@ -14,7 +14,8 @@
 //     h… hold, rq… user request, q… question, o… override request, v… veto, rv… review,
 //     dv… device credential, pc… pairing code, mc… machine credential,
 //     dr… policy directive, pp… policy proposal, pl… pipeline run, en… environment,
-//     rl… release, dp… deploy, nc… incident. The hub checks each
+//     rl… release, dp… deploy, nc… incident, ap… runbook application, gp… runbook proof,
+//     sc… maintenance schedule. The hub checks each
 //     candidate against the database, so a short suffix is safe; it grows by one character
 //     when collisions get frequent.
 package ids
@@ -73,10 +74,13 @@ const (
 	// guest. Neither prefix's first letter is a one-letter kind.
 	RunbookApplication Kind = "ap"
 	RunbookProof       Kind = "gp"
+	// MaintenanceSchedule is a scheduled maintenance check (docs/design/maintenance.md).
+	// "s" is no one-letter kind.
+	MaintenanceSchedule Kind = "sc"
 )
 
 // Kinds lists every user-facing kind.
-var Kinds = []Kind{Task, Chat, Machine, Project, Repo, Issue, Hold, Request, Question, Override, Veto, Review, Device, PairingCode, MachineCredential, Directive, Policy, PipelineRun, Environment, Release, Deploy, Incident, RunbookApplication, RunbookProof}
+var Kinds = []Kind{Task, Chat, Machine, Project, Repo, Issue, Hold, Request, Question, Override, Veto, Review, Device, PairingCode, MachineCredential, Directive, Policy, PipelineRun, Environment, Release, Deploy, Incident, RunbookApplication, RunbookProof, MaintenanceSchedule}
 
 // Alphabet is lower-case Crockford base32: digits and letters without i, l, o, u.
 // IDs are stored lower case because they appear in URLs (https://…/plan/i7qk3m).

@@ -918,6 +918,9 @@ type FleetUpdatePayload struct {
 	// Runbook (kind "runbook") is {application: runbook.ApplicationView}, {proof:
 	// runbook.Proof} or {revision: runbook.Revision} (docs/design/runbooks.md).
 	Runbook any `json:"runbook,omitzero"`
+	// Maintenance (kind "maintenance") is {schedule: maintenance.ScheduleView} or {deleted:
+	// <schedule id>} (docs/design/maintenance.md).
+	Maintenance any `json:"maintenance,omitzero"`
 	// Person carries a login's display name when Kind is "person" (SYR-98VFV).
 	Person any `json:"person,omitzero"`
 	// Stall carries a session's stall state (protocol.SessionStall) when Kind is "stall";

@@ -55,6 +55,9 @@ func (c ControllerConfig) Validate() error {
 	if c.Incidents.ResolveAfter < 0 || c.Incidents.MaxOpenIssues < 0 {
 		errs = append(errs, errors.New("incidents.resolve_after and incidents.max_open_issues must not be negative"))
 	}
+	if c.Maintenance.MaxOpenIssues < 0 {
+		errs = append(errs, fmt.Errorf("maintenance.max_open_issues %d is negative", c.Maintenance.MaxOpenIssues))
+	}
 	if c.PublicURL != "" {
 		if err := validateURL("public_url", c.PublicURL, "http", "https"); err != nil {
 			errs = append(errs, err)

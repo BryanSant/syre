@@ -121,7 +121,7 @@ func TestCompactionPassAndStorageAPI(t *testing.T) {
 	if err := json.Unmarshal(body, &sr); err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("storage: %d %s %v", resp.StatusCode, body, err)
 	}
-	if sr.Stats.FileBytes <= 0 || len(sr.Stats.Breakdown) != 13 || sr.Retention.DetailDays != 30 || len(sr.RetentionText) == 0 || sr.Compaction.Rows != 27 {
+	if sr.Stats.FileBytes <= 0 || len(sr.Stats.Breakdown) != 14 || sr.Retention.DetailDays != 30 || len(sr.RetentionText) == 0 || sr.Compaction.Rows != 27 {
 		t.Fatalf("storage response %+v", sr)
 	}
 
