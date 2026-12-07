@@ -22,7 +22,7 @@ func TestIsWSLWindowsMount(t *testing.T) {
 		{"/mnt", false},
 		{"/mnt/", false},
 		{"/home/bsant/src/oss/syre", false},
-		{"/home/bsant/src/.syre/issues/i1/syre", false},
+		{"/home/bsant/src/.syre/checkouts/i1/syre", false},
 		{"mnt/c/foo", false},
 		{"", false},
 	}

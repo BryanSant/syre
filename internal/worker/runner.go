@@ -1396,8 +1396,8 @@ func (r *Runner) ShutdownAll(wait time.Duration) {
 	}
 }
 
-// peekWorkdirRoot names the base directory under which per-issue workdirs
-// (<root>/.syre/issues/<issue sid>/<repo name>) and clones
+// peekWorkdirRoot names the base directory under which Syre's checkouts
+// (<root>/.syre/checkouts/<sid>/<repo name>) and clones
 // (<root>/.syre/clones/<repo name>) live, without creating the default folder.
 func (r *Runner) peekWorkdirRoot() (string, error) {
 	return peekWorkdirRoot("", r.allowedRoots)

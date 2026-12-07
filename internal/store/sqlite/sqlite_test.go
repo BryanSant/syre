@@ -69,7 +69,7 @@ func TestSQLiteStoreCRUDAndWAL(t *testing.T) {
 	if err := st.CreateTask(ctx, task); err != nil {
 		t.Fatalf("CreateTask failed: %v", err)
 	}
-	if err := st.UpdateTaskAssignment(ctx, "t1", "w1", "/repo/.syre-worktrees/t1"); err != nil {
+	if err := st.UpdateTaskAssignment(ctx, "t1", "w1", "/src/.syre/checkouts/t1/repo"); err != nil {
 		t.Fatalf("UpdateTaskAssignment failed: %v", err)
 	}
 	if _, err := st.UpdateTaskStatus(ctx, "t1", protocol.TaskStatusRunning, "", "", nil, store.Cause{}); err != nil {
