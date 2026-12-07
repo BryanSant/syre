@@ -114,6 +114,7 @@ func waitApplication(t *testing.T, cs *chatServer, sid string, state runbook.Sta
 func TestRunbookEndToEnd(t *testing.T) {
 	cs := newChatServerLogging(t, &lockedBuffer{})
 	ctx := context.Background()
+	browser := cs.dialBrowser(t)
 
 	ubuntu := func(info protocol.WorkerInfo, backends ...string) protocol.WorkerInfo {
 		f := testMachineFacts()
@@ -191,6 +192,12 @@ func TestRunbookEndToEnd(t *testing.T) {
 	dev.send(protocol.MsgRunbookProof, protocol.RunbookProof{ProofID: prove.ProofID, State: protocol.ProofPassed, Backend: "podman",
 		First: first.Steps, Second: second.Steps})
 	waitApplication(t, cs, app.SID, runbook.StateAwaitingApproval)
+	// Browsers hear of it (fleet.update kind runbook).
+	expectWhere(t, browser, protocol.MsgFleetUpdate, 3*time.Second, func(env protocol.Envelope) bool {
+		p, _ := protocol.DecodePayload[protocol.FleetUpdatePayload](env)
+		return p.Kind == runbook.UpdateKind && strings.Contains(string(env.Payload), `"state":"awaiting_approval"`) &&
+			strings.Contains(string(env.Payload), app.SID)
+	})
 
 	// The approval card: why, the proof (both passes), every script whole (a first apply).
 	var card runbook.Card

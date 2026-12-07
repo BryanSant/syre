@@ -31,6 +31,16 @@ func TestDisposableWSL(t *testing.T) {
 	for i := range 2 {
 		g := exerciseGuest(t, p, true).(*wslGuest)
 		names = append(names, g.name)
+		// A change to the shared WSL network (what ufw makes) is gone with the guest.
+		ctx := context.Background()
+		if i == 0 {
+			r := g.Exec(ctx, ExecRequest{Argv: []string{wslNFT, "add", "table", "inet", "syre_proof_test"}})
+			if r.Err != nil || r.Exit != 0 {
+				t.Fatalf("add a table: %+v %s", r, r.Output)
+			}
+		} else if r := g.Exec(ctx, ExecRequest{Argv: []string{wslNFT, "list", "tables"}}); strings.Contains(string(r.Output), "syre_proof_test") {
+			t.Fatalf("the first guest's table outlived it: %s", r.Output)
+		}
 		if err := g.Destroy(context.Background()); err != nil {
 			t.Fatalf("destroy %d: %v", i, err)
 		}
@@ -54,8 +64,8 @@ func TestDisposableWSL(t *testing.T) {
 	if strings.Contains(listed, disposablePrefix) {
 		t.Fatalf("a %s* distribution is left:\n%s", disposablePrefix, listed)
 	}
-	prepared := filepath.Join(cache, "prepared-"+preparedKey("docker.io/library/ubuntu:24.04", runtime.GOARCH)+".tar")
-	if _, err := os.Stat(prepared); err != nil {
-		t.Fatalf("the prepared root filesystem: %v", err)
+	prepared, _ := filepath.Glob(filepath.Join(cache, "prepared-"+preparedKey("docker.io/library/ubuntu:24.04", runtime.GOARCH)+"-*.tar"))
+	if len(prepared) != 1 {
+		t.Fatalf("the prepared root filesystem: %v", prepared)
 	}
 }

@@ -42,6 +42,10 @@ const (
 	// PulseTriggerIncidentResolved: an incident's check stayed ok long enough; its issue
 	// stays open.
 	PulseTriggerIncidentResolved = "incident_resolved"
+	// PulseTriggerMaintenanceTripped: a scheduled maintenance check crossed its warn or
+	// fail threshold (docs/design/maintenance.md); Summary says what it measured and what
+	// happened to its issue.
+	PulseTriggerMaintenanceTripped = "maintenance_tripped"
 )
 
 // PulseTrigger describes one actionable change summarized on the Trigger line.
@@ -328,6 +332,8 @@ func formatPulseTrigger(tr PulseTrigger) string {
 		return "incident: " + strings.TrimSpace(tr.Summary)
 	case PulseTriggerIncidentResolved:
 		return "incident resolved: " + strings.TrimSpace(tr.Summary)
+	case PulseTriggerMaintenanceTripped:
+		return "maintenance check " + strings.TrimSpace(tr.Summary)
 	case PulseTriggerBoardIdle:
 		if p := strings.TrimSpace(tr.Project); p != "" {
 			return p + " board idle"

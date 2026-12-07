@@ -55,6 +55,7 @@ type ControllerConfig struct {
 	Blobs        BlobsConfig        `toml:"blobs"`
 	Git          GitConfig          `toml:"git"`
 	Incidents    IncidentsConfig    `toml:"incidents"`
+	Maintenance  MaintenanceConfig  `toml:"maintenance"`
 	Orchestrator OrchestratorConfig `toml:"orchestrator"`
 	Forges       ForgesConfig       `toml:"forges"`
 	Editor       EditorConfig       `toml:"editor"`
@@ -128,6 +129,16 @@ type IncidentsConfig struct {
 	ResolveAfter int `toml:"resolve_after,omitempty"`
 	// MaxOpenIssues is how many open incident issues a project holds before new
 	// incidents are recorded without one and wait for a person (default 5).
+	MaxOpenIssues int `toml:"max_open_issues,omitempty"`
+}
+
+// MaintenanceConfig tunes the hub's scheduled maintenance checks
+// (docs/design/maintenance.md). The schedules themselves, their thresholds and intervals
+// are the hub's data (REST, the web app), not configuration. Zero fields take the
+// defaults.
+type MaintenanceConfig struct {
+	// MaxOpenIssues is how many open maintenance issues a project holds before checks that
+	// trip are recorded without one and wait for a person (default 5).
 	MaxOpenIssues int `toml:"max_open_issues,omitempty"`
 }
 

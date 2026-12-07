@@ -1,7 +1,8 @@
 # Factory modules: domains behind contracts (design)
 
-Status: built (F2.5). The pipeline, blob, deploy, incident, git host and registry domains
-follow it; every later factory phase (runbooks, alerts) starts from it.
+Status: built (F2.5). The pipeline, blob, deploy, incident, git host, registry, runbook
+([runbooks.md](runbooks.md)) and maintenance ([maintenance.md](maintenance.md)) domains
+follow it; every later factory phase (alerts) starts from it.
 Linked from [factory.md](factory.md).
 
 The open-source product ships as two binaries, `syre` (the hub) and `syred` (the machine
@@ -27,19 +28,21 @@ A domain `D` (by example, `pipeline`) owns:
 
 | Package | What | Example |
 |---|---|---|
-| `internal/D` | Types, the `Service`, the `Store` interface it needs, the events it emits, the interfaces it needs from others, its event subscribers | `internal/pipeline` (`service.go`, `store.go`, `dispatch.go`, `subscribers.go`, `retention.go`, `view.go`), `internal/deploy`, `internal/incident` (`service.go`, `respond.go`), `internal/githost`, `internal/registry` (`service.go`, `gc.go`, `view.go`) |
-| `internal/D/Dsql` | The SQLite `Store`, its schema file | `internal/pipeline/pipelinesql` (`schema.sql`), `internal/deploy/deploysql`, `internal/incident/incidentsql`, `internal/githost/githostsql`, `internal/registry/registrysql` |
-| `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp`, `internal/deploy/deployhttp`, `internal/incident/incidenthttp`, `internal/githost/githostapi`, `internal/registry/registryapi`; the git host also has `githosthttp` (git's smart HTTP protocol) and `githostssh` (git over SSH), the registry `registryhttp` (the OCI Distribution API at `/v2/`), each with an authenticator (below) |
-| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads), `internal/worker/deploy` (the applier: binary and compose services), `internal/worker/check` (the checks of deployed services), `internal/worker/githost` (keeps the git credential the hub sends, and this machine's mirrors of hosted repos) |
-| `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go`, `deploy.go`, `check.go`, `githost.go` |
+| `internal/D` | Types, the `Service`, the `Store` interface it needs, the events it emits, the interfaces it needs from others, its event subscribers | `internal/pipeline` (`service.go`, `store.go`, `dispatch.go`, `subscribers.go`, `retention.go`, `view.go`), `internal/deploy`, `internal/incident` (`service.go`, `respond.go`), `internal/githost`, `internal/registry` (`service.go`, `gc.go`, `view.go`), `internal/runbook` (`service.go`, `dispatch.go`, `view.go`, `diff.go`), `internal/maintenance` (`service.go`: schedules and the hub timers; `params.go`: the kinds and the judge; `respond.go`) |
+| `internal/D/Dsql` | The SQLite `Store`, its schema file | `internal/pipeline/pipelinesql` (`schema.sql`), `internal/deploy/deploysql`, `internal/incident/incidentsql`, `internal/githost/githostsql`, `internal/registry/registrysql`, `internal/runbook/runbooksql`, `internal/maintenance/maintenancesql` |
+| `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp`, `internal/deploy/deployhttp`, `internal/incident/incidenthttp`, `internal/githost/githostapi`, `internal/registry/registryapi`, `internal/runbook/runbookhttp`, `internal/maintenance/maintenancehttp`; the git host also has `githosthttp` (git's smart HTTP protocol) and `githostssh` (git over SSH), the registry `registryhttp` (the OCI Distribution API at `/v2/`), each with an authenticator (below) |
+| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads), `internal/worker/deploy` (the applier: binary and compose services), `internal/worker/check` (the checks of deployed services), `internal/worker/githost` (keeps the git credential the hub sends, and this machine's mirrors of hosted repos), `internal/worker/runbook` (applies runbooks, and proves them on disposable guests), `internal/worker/maintenance` (measures what a maintenance check asks of the machine) |
+| `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go`, `deploy.go`, `check.go`, `githost.go`, `runbook.go`, `maintenance.go` |
 | `web/src/features/D` | Models, API service, store, Solid components | `features/pipeline`, `features/deploy`, `features/incident`; `features/ship` (the Ship view) reads the deploy and incident features |
 
 A small pure package two sides share is fine too: `internal/decision` summarizes
 decision timing for both the hub's Review code and the deploy domain (factory.md,
 "Decision timing"). A file format the domain reads on both sides goes in its own package
 so syred does not link the hub's code: `internal/pipeline/spec` is the pipeline file's parser,
-`internal/deploy/spec` the deploy file's, `internal/incident/signature` the log-line
-normalization the checks and the incidents share. `internal/oci` (image formats, layouts,
+`internal/deploy/spec` the deploy file's, `internal/runbook/spec` the runbook's, `internal/incident/signature` the log-line
+normalization the checks and the incidents share, `internal/maintenance/probe` the
+measurements of maintenance checks (the hub measures its own disk, TLS probes and
+backups with it, syred the rest). `internal/oci` (image formats, layouts,
 archives and Syre's one OCI client) is such a package too: the registry reads what
 clients push with its types, and syred pushes and pulls images with its client.
 
@@ -52,6 +55,10 @@ domain on the two sides of the link: syred's checks (`internal/worker/check`) kn
 what runs on their machine and report state changes; the hub's incident domain
 (`internal/incident`) owns everything after (fingerprints, rollbacks, issues). The check
 side reads what the applier runs through the deploy worker's read-only `Deployed`.
+Maintenance is a domain of its own, not part of incidents: a maintenance check has no
+release, environment or rollback, and Cloud would run a scheduler of host checks apart
+from deploys. The two meet only in the issue tracker, each through its own `IssueFiler`
+([maintenance.md](maintenance.md), "Why its own domain").
 
 `internal/D` must not import `internal/controller`, `internal/store`,
 `internal/store/sqlite`, `internal/worker` or another domain's internals (its exported
@@ -171,6 +178,15 @@ own package, and the composition root satisfies it:
 | `githost.Repos` (a repo with its projects; find one by project and name) | githost | `coreHostedRepos` |
 | `githost.Credentials` (mint a git credential for a machine the hub attaches to) | githost | `machineGitCredentials` (the hub's machine credentials; none with `--no-auth` or for a joined machine) |
 | `githost.Machines` (a machine by reference; the machine whose fleet key has a fingerprint) | githost | `coreGitMachines` (the fleet's workers and `transfer_keys`) |
+| `runbook.Projects` (project, find a project or one of its repos) | runbook | `coreRunbookProjects` |
+| `runbook.Environments` (an environment's approval policy and targets) | runbook | `deployEnvironments` over `deploy.Service` |
+| `runbook.Machines` (a machine's OS from its facts; the machines that can make disposable guests) | runbook | `coreRunbookMachines` |
+| `runbook.Updates` (browser `fleet.update`) | runbook | `browserUpdates` |
+| `maintenance.Projects`, `maintenance.Machines` (a machine by reference, its OS) | maintenance | `coreMaintenanceProjects`, `coreMaintenanceMachines` |
+| `maintenance.IssueFiler` (file a chore, read, comment, count open maintenance issues) | maintenance | `coreMaintenanceIssues`, over the same legacy-core issues as `coreIssues` (shared `fileSystemIssue`, `commentAsSyre`, `openLabelledIssues`) |
+| `maintenance.Runbooks` (`Applied`: the revision last applied to an environment) | maintenance | `runbookApplied` over `runbook.Service.LastApplied` |
+| `maintenance.Mirrors` (a hosted repo's mirror: in sync, since when it lags) | maintenance | `hostedMirrors` over `githost.Service.Mirror` |
+| `maintenance.Updates` (browser `fleet.update`) | maintenance | `browserUpdates` |
 | `hubapi.Authenticator` (a tool's request's `hubapi.Principal`: git over smart HTTP, a registry client) | hubapi, for githosthttp and registryhttp | `tokenAuth` |
 | `githostssh.Authenticator` (a public key's `hubapi.Principal`) | githostssh | `gitSSHAuth` (`--no-auth`, else `githost.Service.PrincipalForKey`) |
 
@@ -235,9 +251,13 @@ Events of today:
 | Event | Published by | Subscribers |
 |---|---|---|
 | `events.MergeLanded` (with the issue the task delivered) | delivery (direct merge, PR merged or seen merged) | pipeline: queue a run on the default branch (not for a hosted repo: its push does); incident: record the fix of the incidents that filed the issue |
-| `events.RepoDeleted`, `events.ProjectDeleted` | the work API | pipeline: delete the runs; deploy: forget heads and the project; incident: delete a project's incidents; githost: move a deleted repo's bare repository to `<git dir>/deleted`; registry: forget a project's repositories |
+| `events.RepoDeleted`, `events.ProjectDeleted` | the work API | maintenance: delete a project's schedules; runbook: delete the revisions, proofs, applications and grants; pipeline: delete the runs; deploy: forget heads and the project; incident: delete a project's incidents; githost: move a deleted repo's bare repository to `<git dir>/deleted`; registry: forget a project's repositories |
 | `githost.RefsUpdated` | githost, with the refs a push (smart HTTP or SSH) or import changed (and at start, for a push whose record was lost) | pipeline: queue a run at the new head of a hosted repo's default branch; githost: ask the repo's mirror to catch up |
-| `pipeline.RunFinished` | pipeline, with the run's end (its artifacts and images, the commit's deploy file and the compose files it names) | controller: the `pipeline_failed` pulse trigger; deploy: record the repo's head, build a release |
+| `pipeline.RunFinished` | pipeline, with the run's end (its artifacts and images, the commit's deploy file and the compose files it names, its runbook and scripts) | controller: the `pipeline_failed` pulse trigger; deploy: record the repo's head, build a release; runbook: record a revision of the repo's runbook |
+| `runbook.ApplicationRequested`, `runbook.ApplicationFinished` | runbook, when an application waits for a person and when it ends | none yet |
+| `maintenance.CheckTripped` | maintenance, when a schedule's result crosses a threshold (or goes from warn to fail) | maintenance: file the issue, or note the open one (idempotent per trip) |
+| `maintenance.CheckResponded` | maintenance, once a trip's issue was dealt with | controller: the `maintenance_tripped` pulse trigger |
+| `maintenance.CheckRecovered` | maintenance, when a tripped schedule is ok again | maintenance: a note on its issue |
 | `deploy.ReleaseCreated` | deploy, with the release | deploy: ask for a deploy in the first environment |
 | `deploy.DeployRequested` | deploy, with the deploy | controller: the `deploy_awaiting_approval` pulse trigger |
 | `deploy.DeployFinished` | deploy, with the deploy's end | deploy: promote a success to the next environment; incident: resolve the open incidents of services the deployed release no longer has; controller: the `deploy_rolled_back` pulse trigger |
@@ -337,7 +357,8 @@ the workdir root, this machine's facts, uploads), which the daemon adapts
    and the adapters of the legacy core;
 4. every event subscription, by name;
 5. the domains' retention steps (run after the base schema's in each compaction pass; a
-   step whose Referrers fail is skipped that pass): pipeline, deploys, incidents, registry;
+   step whose Referrers fail is skipped that pass): pipeline, deploys, incidents,
+   maintenance, registry;
    then the blob collector (`blob.Service.Collect`, mark and sweep over every Referrer);
 6. the domains' REST handlers, mounted with `mountModules`.
 

@@ -4,6 +4,8 @@ package guest
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -35,11 +37,50 @@ type wslProvisioner struct {
 	driver *WSLDriver
 	cache  string
 	mu     sync.Mutex // one prepare at a time
+	// one holds the single WSL guest that may exist at a time: every WSL 2 distribution
+	// shares one network namespace, so two guests would undo each other's network.
+	one chan struct{}
 }
 
 func newWSLProvisioner(cacheDir string) *wslProvisioner {
-	return &wslProvisioner{driver: &WSLDriver{}, cache: cacheDir}
+	return &wslProvisioner{driver: &WSLDriver{}, cache: cacheDir, one: make(chan struct{}, 1)}
 }
+
+// WSL 2 distributions share one kernel network namespace: a runbook that enables a
+// firewall or changes a network sysctl in a guest would change it for every distribution
+// on the machine, and it would outlive the guest. So a WSL guest records the netfilter
+// ruleset and the network sysctls when it is made and puts them back before it is
+// unregistered, with a private nft (wslNetTools, installed once in the prepared root
+// filesystem and the nftables package removed again, so the guest still looks fresh).
+// Ports its services open are on the shared network while the proof runs.
+const wslNFT = "/opt/syre-proof/nft"
+
+const wslNetTools = `set -e
+if ! command -v apt-get >/dev/null 2>&1; then
+  echo "WSL guests need a Debian-family image (to keep the shared WSL network unchanged)" >&2
+  exit 3
+fi
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends nftables >/dev/null
+mkdir -p /opt/syre-proof
+cp /usr/sbin/nft ` + wslNFT + `
+apt-mark manual -qq libnftables1 >/dev/null 2>&1 || true
+apt-get purge -y -qq nftables >/dev/null
+rm -rf /var/lib/apt/lists/*
+` + wslNFT + ` --version >/dev/null
+`
+
+// wslSysctlRead prints the writable network sysctls, one "path value" per line.
+const wslSysctlRead = `for f in /proc/sys/net/ipv4/* /proc/sys/net/ipv4/conf/all/* /proc/sys/net/ipv4/conf/default/* /proc/sys/net/ipv6/conf/all/* /proc/sys/net/ipv6/conf/default/* /proc/sys/net/core/*; do
+  [ -f "$f" ] && [ -w "$f" ] || continue
+  v=$(cat "$f" 2>/dev/null | tr '\t\n' '  ') || continue
+  printf '%s %s\n' "$f" "$v"
+done`
+
+// wslSysctlWrite writes back what wslSysctlRead printed (stdin); values a kernel refuses
+// are left.
+const wslSysctlWrite = `while read -r f v; do printf '%s\n' "$v" > "$f" 2>/dev/null || true; done`
 
 func (p *wslProvisioner) Kind() Kind { return KindWSL }
 
@@ -75,18 +116,63 @@ func (p *wslProvisioner) Create(ctx context.Context, img Image) (Disposable, err
 	if err != nil {
 		return nil, err
 	}
+	select {
+	case p.one <- struct{}{}:
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	}
 	name := randomName()
 	g, err := p.importGuest(ctx, name, prepared)
 	if err != nil {
+		<-p.one
 		return nil, err
 	}
+	g.release = func() { <-p.one }
 	if err := g.start(); err != nil {
+		return nil, p.abandon(ctx, g, err)
+	}
+	// The shared network as it is before anything runs in the guest (nothing has yet:
+	// systemd boots units that do not touch netfilter in a fresh image).
+	if err := g.snapshotNet(ctx); err != nil {
 		return nil, p.abandon(ctx, g, err)
 	}
 	if err := waitSystemd(ctx, g); err != nil {
 		return nil, p.abandon(ctx, g, err)
 	}
 	return g, nil
+}
+
+// snapshotNet records the shared network's netfilter ruleset and sysctls (kept on the
+// host's side, so nothing in the guest can change them).
+func (g *wslGuest) snapshotNet(ctx context.Context) error {
+	r := g.Exec(ctx, ExecRequest{Argv: []string{wslNFT, "list", "ruleset"}})
+	if r.Err != nil || r.Exit != 0 {
+		return failure("record the WSL network's firewall rules", r)
+	}
+	rules := string(r.Output)
+	r = g.Exec(ctx, ExecRequest{Argv: []string{"/bin/sh", "-c", wslSysctlRead}})
+	if r.Err != nil || r.Exit != 0 {
+		return failure("record the WSL network's sysctls", r)
+	}
+	g.mu.Lock()
+	g.ruleset, g.sysctls, g.snapshotted = rules, string(r.Output), true
+	g.mu.Unlock()
+	return nil
+}
+
+// restoreNet puts the shared network back as snapshotNet found it.
+func (g *wslGuest) restoreNet(ctx context.Context) error {
+	if !g.snapshotted {
+		return nil
+	}
+	r := g.Exec(ctx, ExecRequest{Argv: []string{wslNFT, "-f", "-"}, Stdin: []byte("flush ruleset\n" + g.ruleset)})
+	if r.Err != nil || r.Exit != 0 {
+		return failure("put the WSL network's firewall rules back (they are shared by every WSL distribution)", r)
+	}
+	if r := g.Exec(ctx, ExecRequest{Argv: []string{"/bin/sh", "-c", wslSysctlWrite}, Stdin: []byte(g.sysctls)}); r.Err != nil {
+		return failure("put the WSL network's sysctls back", r)
+	}
+	return nil
 }
 
 // abandon destroys a guest that could not be made ready.
@@ -116,7 +202,8 @@ func (p *wslProvisioner) importGuest(ctx context.Context, name, tar string) (*ws
 func (p *wslProvisioner) prepared(ctx context.Context, ref, arch string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	out := filepath.Join(p.cache, "prepared-"+preparedKey(ref, arch)+".tar")
+	sum := sha256.Sum256([]byte(wslNetTools))
+	out := filepath.Join(p.cache, "prepared-"+preparedKey(ref, arch)+"-"+hex.EncodeToString(sum[:4])+".tar")
 	if st, err := os.Stat(out); err == nil && st.Size() > 0 {
 		return out, nil
 	}
@@ -141,6 +228,9 @@ func (p *wslProvisioner) prepared(ctx context.Context, ref, arch string) (string
 		return nil
 	}
 	if err := root("set it up", "/bin/sh", "-c", setupScript); err != nil {
+		return "", err
+	}
+	if err := root("install the guest's private nft", "/bin/sh", "-c", wslNetTools); err != nil {
 		return "", err
 	}
 	if err := root("boot it with systemd", "/bin/sh", "-c", `printf '[boot]\nsystemd=true\n[user]\ndefault=root\n' > /etc/wsl.conf`); err != nil {
@@ -254,6 +344,11 @@ type wslGuest struct {
 	mu        sync.Mutex
 	keepalive *exec.Cmd
 	destroyed bool
+	// release frees the provisioner for the next guest (nil for a preparing one).
+	release func()
+	// ruleset and sysctls are the shared network before the guest ran anything.
+	ruleset, sysctls string
+	snapshotted      bool
 }
 
 func (g *wslGuest) Backend() Kind { return KindWSL }
@@ -302,6 +397,20 @@ func (g *wslGuest) Destroy(ctx context.Context) error {
 	if g.destroyed {
 		return nil
 	}
+	// The network first, while the distribution runs; a failure is reported, and the
+	// guest is removed all the same.
+	g.mu.Unlock()
+	netErr := g.restoreNet(ctx)
+	g.mu.Lock()
+	if netErr == nil {
+		g.snapshotted = false
+	}
+	defer func() {
+		if g.destroyed && g.release != nil {
+			g.release()
+			g.release = nil
+		}
+	}()
 	if g.keepalive != nil && g.keepalive.Process != nil {
 		_ = g.keepalive.Process.Kill() // the distribution is terminated next anyway
 		_ = g.keepalive.Wait()         // reaps it; its exit status says nothing
@@ -313,12 +422,12 @@ func (g *wslGuest) Destroy(ctx context.Context) error {
 		// Unregistered already (an earlier Destroy that failed after it) is fine.
 		if !g.registered(ctx) {
 			g.destroyed = true
-			return os.RemoveAll(g.dir)
+			return errors.Join(netErr, os.RemoveAll(g.dir))
 		}
-		return failure("wsl --unregister "+g.name, r)
+		return errors.Join(netErr, failure("wsl --unregister "+g.name, r))
 	}
 	g.destroyed = true
-	return os.RemoveAll(g.dir)
+	return errors.Join(netErr, os.RemoveAll(g.dir))
 }
 
 // registered reports whether WSL still lists the distribution.

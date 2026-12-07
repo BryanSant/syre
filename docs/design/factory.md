@@ -41,8 +41,30 @@ loop is proven by `TestContainerServiceEndToEnd` (the hub with fake machines) an
 Podman, pushes, and deploys the project with podman-compose under systemd, then rolls a
 failing release back).
 
-Deliberately not yet: static services (the parser refuses them); host
-provisioning, runbooks and scheduled maintenance (F7); third-party trackers, CI, alert
+**F7 part a, runbooks, is built:** a repo's `.syre/host.toml` (check, apply script,
+check again; privileged steps as root through `sudo -n`) is recorded from the reviewed
+commits of its default branch, proven twice on a disposable guest of the target's OS
+(Podman or Docker; WSL on Windows), and applied by each target's syred, after a person's
+approval when it runs steps as root, the environment requires it, or the proof was
+unavailable. An approval grants the environment that runbook's exact digest
+([runbooks.md](runbooks.md)).
+
+**F7 part b, scheduled maintenance, is built:** a hub table of maintenance checks (disk
+space, TLS certificate expiry, backup age, pending security updates, runbook drift),
+each with typed thresholds and an interval, run by hub timers that run a missed check
+once on waking and survive a restart; checks of a machine go to its syred over the link
+and come back spooled. A check that crosses its warn or fail threshold files one issue
+per check and target (a chore in the backlog, with the measurement and its recent
+results), notes it when it worsens or recovers, never closes it, and is capped per
+project like incidents ([maintenance.md](maintenance.md)).
+
+**M3, Day 2 (F7), is built** with one caveat: taking a fresh VPS from bare to serving by
+a reviewed runbook is proven on fresh Ubuntu 24.04 and Debian 12 guests (every step
+applied, then satisfied on a second pass), not yet on a real VPS with public DNS and a
+real certificate; keeping it healthy afterwards is the maintenance checks.
+
+Deliberately not yet: static services (the parser refuses them); the runbook and
+maintenance screens in the web app (left for the Solid app); third-party trackers, CI, alert
 sources and blob backends (F8); deploy targets other than Linux; charts in the Ship view;
 delivery without a person's Approve (decision 10, revisited with the decision timing);
 agents and production on one machine (decision 12); the incident card kind in Decisions
@@ -119,7 +141,8 @@ checklist for a new domain: [modules.md](modules.md).
 | Deploy | hub table `deploys` | Applying one release to one environment, with outcome |
 | Check | derived from `deploy.toml`, run by syred | A health probe, unit state or log signature |
 | Incident | hub table `incidents` | A deduplicated failing check, linked to the bug issue it filed |
-| Runbook | `.syre/host.toml` in a repo | Idempotent host preparation steps that syred applies |
+| Runbook | `.syre/host.toml` in a repo | Idempotent host preparation steps that syred applies, after a proof on a disposable guest ([runbooks.md](runbooks.md)) |
+| Maintenance schedule | hub table `maintenance_schedules` | A deterministic check (disk, tls, backup, updates, drift) with warn and fail thresholds, run on an interval; a trip files one issue ([maintenance.md](maintenance.md)) |
 
 ## The pipeline file
 
@@ -1217,8 +1240,8 @@ merge on the default branch            (delivery event; a push to a hosted repo;
 
 Factory features reach the Orchestrator as actions and `inspect` kinds on its existing MCP
 tools and as pulse triggers (a failed run on the default branch, an incident opened, a
-deploy rolled back, a deploy awaiting approval), never as new tools: the MCP schema
-budget holds.
+deploy rolled back, a deploy awaiting approval, a maintenance check tripped), never as
+new tools: the MCP schema budget holds.
 
 ## Try the loop
 
@@ -1287,7 +1310,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | F4 Checks and incidents (built: [Checks and incidents](#checks-and-incidents), [The Ship view](#the-ship-view), [Decision timing](#decision-timing)) | `check.state`; incidents by fingerprint; rollback in the watch window; bug issues; the loop guard; pulse triggers; a minimal Ship view; decision timing; retention of releases, deploys and incidents; `syred uninstall` stops deployed services | A broken release on a VPS is rolled back, files one bug, is fixed by Autopilot, and the incident resolves after Review and one approval |
 | F5 Git host (built: [githost.md](githost.md)) | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; `syre backup` / `syre restore`; a mirror of a repo on a machine, synced over its link | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
 | F6 Registry and containers (built: [registry.md](registry.md), [Images](#images), [Compose services](#compose-services)) | `/v2/` over the blob store, conformance in CI; Syre's OCI client; blob GC by mark and sweep; `[[image]]` builds pushed over the link into the hub's registry; `compose` services pinned by digest, pulled over the link | A container service is built, stored, deployed and monitored with no external forge or registry |
-| F7 Runbooks and maintenance | `.syre/host.toml` (check, apply, check; privileged steps under a per-environment grant); runbooks proven on a disposable guest; threshold checks on a schedule | A fresh VPS is taken from bare to serving by a reviewed runbook |
+| F7 Runbooks and maintenance (built: [runbooks.md](runbooks.md), [maintenance.md](maintenance.md)) | `.syre/host.toml` (check, apply, check; privileged steps under a per-environment grant); runbooks proven on a disposable guest; threshold checks on a schedule, run by hub timers, filing one issue per check and target | A fresh VPS is taken from bare to serving by a reviewed runbook |
 | F8 Adapters | Trackers (GitHub Issues, Linear, Jira), Bitbucket, commit checks from external CI, ref polling, external registries, alert sources, S3 and GCS blob backends, `gitops` deployer | Each on demand |
 
 ## Risks

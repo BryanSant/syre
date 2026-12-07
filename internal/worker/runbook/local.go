@@ -85,6 +85,14 @@ func ParseOSRelease(raw []byte) (id string, like []string, version string) {
 	return id, like, version
 }
 
+// currentUser is syred's user name ("" when it cannot be read).
+func currentUser() string {
+	if u, err := user.Current(); err == nil {
+		return u.Username
+	}
+	return ""
+}
+
 // Elevate checks sudo runs without a password.
 func (l *Local) Elevate(ctx context.Context) error {
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -142,7 +150,7 @@ func (l *Local) Run(ctx context.Context, c Cmd) Output {
 	} else {
 		argv = append(argv, "-c", c.Shell)
 	}
-	env := append([]string{EnvDir + "=" + l.Dir}, c.Env...)
+	env := append([]string{EnvDir + "=" + l.Dir, EnvUser + "=" + currentUser()}, c.Env...)
 	if c.Privileged {
 		// sudo resets the environment: the runbook's variables go through env.
 		argv = append(append([]string{l.sudo(), "-n", "--", "/usr/bin/env"}, env...), argv...)

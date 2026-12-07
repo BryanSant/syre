@@ -20,6 +20,9 @@ var domainPackages = []string{
 	"internal/incident",
 	"internal/incident/signature",
 	"internal/incident/incidenthttp",
+	"internal/maintenance",
+	"internal/maintenance/probe",
+	"internal/maintenance/maintenancehttp",
 	"internal/githost",
 	"internal/githost/githosthttp",
 	"internal/githost/githostssh",
@@ -39,6 +42,7 @@ var domainPackages = []string{
 	"internal/worker/check",
 	"internal/worker/deploy",
 	"internal/worker/githost",
+	"internal/worker/maintenance",
 	"internal/worker/pipeline",
 	"internal/worker/runbook",
 }

@@ -553,6 +553,25 @@ func (s *Service) FindProject(ctx context.Context, ref string) (Project, error) 
 	return s.projects.FindProject(ctx, strings.TrimSpace(ref))
 }
 
+// LastApplied returns the revision of a project's repo (id, sid or name) last applied
+// with success to its environment (id, sid or name), and the environment: what a
+// maintenance drift check runs the checks of again. ErrNotFound when none was.
+func (s *Service) LastApplied(ctx context.Context, projectID, repoRef, envRef string) (Revision, Environment, error) {
+	repo, err := s.projects.FindRepo(ctx, projectID, strings.TrimSpace(repoRef))
+	if err != nil {
+		return Revision{}, Environment{}, err
+	}
+	env, err := s.envs.Environment(ctx, projectID, strings.TrimSpace(envRef))
+	if err != nil {
+		return Revision{}, Environment{}, err
+	}
+	rev, err := s.store.LastApplied(ctx, env.ID, repo.ID)
+	if err != nil {
+		return Revision{}, env, fmt.Errorf("%s's runbook was never applied with success in %s: %w", repo.Name, env.Name, err)
+	}
+	return rev, env, nil
+}
+
 // OnRepoDeleted forgets a deleted repo's runbook records.
 func (s *Service) OnRepoDeleted(ctx context.Context, _ events.Meta, ev events.RepoDeleted) error {
 	return s.store.DeleteRepo(ctx, ev.RepoID)

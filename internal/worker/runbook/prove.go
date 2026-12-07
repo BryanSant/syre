@@ -73,7 +73,7 @@ func (g Guest) Run(ctx context.Context, c Cmd) Output {
 	}
 	rctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
-	r := g.G.Exec(rctx, guest.ExecRequest{Argv: argv, User: user, Dir: GuestDir, Env: append([]string{EnvDir + "=" + GuestDir}, c.Env...)})
+	r := g.G.Exec(rctx, guest.ExecRequest{Argv: argv, User: user, Dir: GuestDir, Env: append([]string{EnvDir + "=" + GuestDir, EnvUser + "=" + guest.DisposableUser}, c.Env...)})
 	out := Output{Exit: r.Exit, Output: r.Output}
 	switch {
 	case rctx.Err() != nil && ctx.Err() == nil:
