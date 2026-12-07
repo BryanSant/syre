@@ -277,6 +277,41 @@ export function parseMarkdown(src: string): MarkdownBlock[] {
   return mapBlocks(tokens, ids);
 }
 
+/**
+ * next, with every part equal to the part of prev at the same place replaced by prev's
+ * object (structural sharing), and prev itself when the two are equal throughout. A
+ * re-parse of a streaming message then hands the renderer the same block, inline, list
+ * item and table cell objects for everything that did not change, so identity-keyed lists
+ * keep their DOM and only the changed tail renders again. Works on the plain JSON-shaped
+ * AST parseMarkdown makes (arrays, plain objects, primitives).
+ */
+export function shareStructure<T>(prev: T | undefined, next: T): T {
+  if (prev === undefined || Object.is(prev, next)) return prev === undefined ? next : prev;
+  if (typeof prev !== 'object' || typeof next !== 'object' || prev === null || next === null) return next;
+  if (Array.isArray(next)) {
+    if (!Array.isArray(prev)) return next;
+    let same = prev.length === next.length;
+    const out = next.map((n: unknown, i: number) => {
+      const s = i < prev.length ? shareStructure(prev[i] as unknown, n) : n;
+      if (s !== prev[i]) same = false;
+      return s;
+    });
+    return (same ? prev : out) as T;
+  }
+  if (Array.isArray(prev)) return next;
+  const p = prev as Record<string, unknown>;
+  const n = next as Record<string, unknown>;
+  const keys = Object.keys(n);
+  let same = keys.length === Object.keys(p).length;
+  const out: Record<string, unknown> = {};
+  for (const k of keys) {
+    const s = k in p ? shareStructure(p[k], n[k]) : n[k];
+    if (s !== p[k]) same = false;
+    out[k] = s;
+  }
+  return (same ? prev : out) as T;
+}
+
 /** Parses one line of inline markdown. */
 export function parseInline(src: string): MdInline[] {
   try {
@@ -948,11 +983,11 @@ function BlockList(props: RenderCtxProps & { blocks: readonly MarkdownBlock[] })
                   when={l().ordered}
                   fallback={
                     <ul class="md-ul list-disc pl-5 space-y-1">
-                      <For each={l().items}>
+                      <For each={l().items} keyed={false}>
                         {(item) => (
-                          <li class={['md-li', { 'list-none -ml-5': item.task }]}>
+                          <li class={['md-li', { 'list-none -ml-5': item().task }]}>
                             <ListItemView
-                              item={item}
+                              item={item()}
                               roots={props.roots}
                               knownPaths={props.knownPaths}
                               onOpenFile={props.onOpenFile}
@@ -971,11 +1006,11 @@ function BlockList(props: RenderCtxProps & { blocks: readonly MarkdownBlock[] })
                     class="md-ol list-decimal pl-5 space-y-1"
                     start={l().start === 1 ? undefined : l().start}
                   >
-                    <For each={l().items}>
+                    <For each={l().items} keyed={false}>
                       {(item) => (
                         <li class="md-li">
                           <ListItemView
-                            item={item}
+                            item={item()}
                             roots={props.roots}
                             knownPaths={props.knownPaths}
                             onOpenFile={props.onOpenFile}
@@ -1170,7 +1205,11 @@ export function MarkdownView(props: MarkdownViewProps) {
     return len === null || len >= full.length ? full : full.slice(0, len);
   });
 
-  const blocks = createMemo<MarkdownBlock[]>(() => parseMarkdown(displayedContent()));
+  // Each parse makes new objects; sharing them with the last parse keeps every unchanged
+  // block, inline and list item the same object, so the lists below keep their DOM.
+  const blocks = createMemo<MarkdownBlock[]>((prev) =>
+    shareStructure(prev, parseMarkdown(displayedContent())),
+  );
 
   const copyCode = async (blockId: number, raw: string) => {
     try {
