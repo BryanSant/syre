@@ -2,6 +2,7 @@ import { createMemo, type Accessor } from 'solid-js';
 import { writableSignal } from '../../core/state/orchestrator.store';
 import type { DeployApiService, EnvironmentInput } from './deploy-api.service';
 import type { DeployView, Environment, Release } from './deploy.models';
+import { compareTimes } from '../../shared/time-order';
 
 function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
@@ -34,7 +35,7 @@ export class DeployStore {
     this.awaiting = createMemo(() =>
       Object.values(this.deploysById())
         .filter((d) => d.state === 'awaiting_approval')
-        .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)),
+        .sort((a, b) => compareTimes(a.created_at, b.created_at) || a.id.localeCompare(b.id)),
     );
   }
 
@@ -46,7 +47,7 @@ export class DeployStore {
   deploysFor(projectId: string, limit: number): DeployView[] {
     return Object.values(this.deploysById())
       .filter((d) => d.project_id === projectId)
-      .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))
+      .sort((a, b) => compareTimes(b.created_at, a.created_at) || b.id.localeCompare(a.id))
       .slice(0, limit);
   }
 

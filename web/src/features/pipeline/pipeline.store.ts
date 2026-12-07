@@ -1,15 +1,16 @@
 import { writableSignal } from '../../core/state/orchestrator.store';
 import type { PipelineApiService } from './pipeline-api.service';
 import type { PipelineRun, PipelineStepTail } from './pipeline.models';
+import { compareTimes } from '../../shared/time-order';
 
 /** Newest first, like the hub's list. */
 function newestFirst(a: PipelineRun, b: PipelineRun): number {
-  return b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id);
+  return compareTimes(b.created_at, a.created_at) || b.id.localeCompare(a.id);
 }
 
 /** Merges an incoming run snapshot without letting an older response overwrite a newer WS update. */
 function mergeRun(prev: PipelineRun | undefined, incoming: PipelineRun): PipelineRun {
-  if (prev && prev.updated_at && incoming.updated_at && incoming.updated_at < prev.updated_at) {
+  if (prev && prev.updated_at && incoming.updated_at && compareTimes(incoming.updated_at, prev.updated_at) < 0) {
     return prev;
   }
   return { ...prev, ...incoming };

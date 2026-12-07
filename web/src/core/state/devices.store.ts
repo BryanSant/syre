@@ -1,10 +1,11 @@
 import { createMemo, createSignal, type Accessor, type Setter } from 'solid-js';
 import type { Device } from '../models/device.models';
 import type { ApiClientService } from '../services/api-client.service';
+import { compareTimes } from '../../shared/time-order';
 
 /** Newest use first, like the hub's list. */
 function byLastUsed(a: Device, b: Device): number {
-  return b.last_used_at.localeCompare(a.last_used_at) || b.id.localeCompare(a.id);
+  return compareTimes(b.last_used_at, a.last_used_at) || b.id.localeCompare(a.id);
 }
 
 /**

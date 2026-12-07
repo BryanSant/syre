@@ -21,6 +21,7 @@ import { MachineTargetPicker } from '../../shared/machines/MachineTargetPicker';
 import { issueContext } from '../session-entry';
 import { compactDigest, isContainerKind } from './board-logic';
 import { safeHttpUrl } from '../../shared/safe-url';
+import { compareTimes } from '../../shared/time-order';
 
 const STATUSES: readonly IssueStatus[] = [
   'backlog',
@@ -193,7 +194,7 @@ export function IssuePanel(props: IssuePanelProps) {
       if (isCancelled()) return;
       // A save that landed while this request was in flight is newer than the snapshot.
       const local = untrack(() => app.issues.issues().find((t) => t.id === detail.issue.id));
-      if (!local || local.updated_at <= detail.issue.updated_at) {
+      if (!local || compareTimes(local.updated_at, detail.issue.updated_at) <= 0) {
         app.issues.upsert(detail.issue);
       }
       for (const edge of detail.blocked_by ?? []) app.issues.upsertEdge(edge);

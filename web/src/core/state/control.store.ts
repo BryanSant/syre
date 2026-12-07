@@ -14,6 +14,7 @@ import {
 import type { ShellReminder } from '../models/activity.models';
 import type { PolicyDirective, PolicyProposal } from '../models/syre.models';
 import type { ApiClientService } from '../services/api-client.service';
+import { compareTimes } from '../../shared/time-order';
 
 /** Page size for the Actions timeline. */
 export const TIMELINE_PAGE_SIZE = 60;
@@ -272,7 +273,7 @@ export class ControlStore {
     if (!r?.id) return;
     this.setShellReminders((list) => {
       const rest = list.filter((x) => x.id !== r.id);
-      return r.resolved ? rest : [...rest, r].sort((a, b) => a.created_at.localeCompare(b.created_at));
+      return r.resolved ? rest : [...rest, r].sort((a, b) => compareTimes(a.created_at, b.created_at));
     });
   }
 

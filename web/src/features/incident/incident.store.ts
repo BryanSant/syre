@@ -1,10 +1,11 @@
 import { writableSignal } from '../../core/state/orchestrator.store';
 import type { IncidentApiService } from './incident-api.service';
 import type { Incident, IncidentView } from './incident.models';
+import { compareTimes } from '../../shared/time-order';
 
 /** Newest opened first, like the hub's list. */
 function newestOpened(a: IncidentView, b: IncidentView): number {
-  return b.opened_at.localeCompare(a.opened_at) || b.id.localeCompare(a.id);
+  return compareTimes(b.opened_at, a.opened_at) || b.id.localeCompare(a.id);
 }
 
 /**
