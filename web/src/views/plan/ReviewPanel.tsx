@@ -18,6 +18,7 @@ import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
 import { ControlLabel } from '../ControlLabel';
 import { receiptsFor } from './review-logic';
+import { safeHttpUrl } from '../../shared/safe-url';
 
 export interface ReviewPanelProps {
   item?: WorkItem | null;
@@ -454,7 +455,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
                   >
                     {(url) => (
                       <a
-                        href={url()}
+                        href={safeHttpUrl(url())}
                         target="_blank"
                         rel="noopener noreferrer"
                         class="underline text-[var(--sy-text)] font-medium"
@@ -474,7 +475,7 @@ export function ReviewPanel(props: ReviewPanelProps) {
                   data-testid="review-compare-url"
                 >
                   <a
-                    href={cmp()}
+                    href={safeHttpUrl(cmp())}
                     target="_blank"
                     rel="noopener noreferrer"
                     class="underline text-[var(--sy-text)]"

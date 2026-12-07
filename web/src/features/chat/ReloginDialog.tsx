@@ -5,18 +5,10 @@ import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { Tooltip } from '../../shared/Tooltip';
 import type { ReloginRequest } from './relogin.service';
+import { safeHttpUrl } from '../../shared/safe-url';
 
 type LoginPhase = 'starting' | 'active' | 'finishing' | 'fallback';
 
-function isSafeHttpUrl(raw: string | undefined): raw is string {
-  if (!raw) return false;
-  try {
-    const u = new URL(raw);
-    return u.protocol === 'https:' || u.protocol === 'http:';
-  } catch {
-    return false;
-  }
-}
 
 function makeLoginId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -122,12 +114,14 @@ export function ReloginDialog() {
     if (ev.worker_id) setWorkerId(ev.worker_id);
 
     switch (ev.kind) {
-      case 'url':
-        if (isSafeHttpUrl(ev.url)) {
-          setUrl(ev.url);
+      case 'url': {
+        const safe = safeHttpUrl(ev.url);
+        if (safe) {
+          setUrl(safe);
           setPhase('active');
         }
         break;
+      }
       case 'user_code':
         if (ev.user_code) {
           setUserCode(ev.user_code);

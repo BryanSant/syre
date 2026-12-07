@@ -29,6 +29,7 @@ import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
 import { IssueId } from '../../shared/IssueId';
 import './MobileShip.css';
+import { safeHttpUrl } from '../../shared/safe-url';
 
 function deployGlyph(state: DeployState): string {
   switch (state) {
@@ -332,7 +333,7 @@ export function MobileShip() {
                                   {(l) => (
                                     <a
                                       class="sy-focusable inline-flex items-center gap-1 text-[var(--sy-text)] hover:underline"
-                                      href={l().href}
+                                      href={safeHttpUrl(l().href)}
                                       data-testid="incident-issue"
                                     >
                                       Issue{' '}

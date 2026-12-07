@@ -22,6 +22,7 @@ import {
   incidentDecisionLabel,
 } from '../incident/incident.models';
 import { RECENT_DEPLOYS, absoluteTime, ago, decisionTimingLine } from './ship.models';
+import { safeHttpUrl } from '../../shared/safe-url';
 
 /** A glyph beside a deploy's state, so the state never rests on color alone. */
 export function deployGlyph(state: DeployState): string {
@@ -386,7 +387,7 @@ export function ShipView(props: ShipViewProps) {
                                   <>
                                     <a
                                       class="sy-focusable inline-flex items-center gap-1 text-[var(--sy-text)] hover:underline"
-                                      href={l().href}
+                                      href={safeHttpUrl(l().href)}
                                       data-testid="incident-issue"
                                     >
                                       Issue{' '}

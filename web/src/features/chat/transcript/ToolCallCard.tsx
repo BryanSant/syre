@@ -22,6 +22,7 @@ import {
   toolView,
 } from './tool-view';
 import './ToolCallCard.css';
+import { safeHttpUrl } from '../../../shared/safe-url';
 
 export function toolIcon(kind: string | undefined, name = ''): string {
   switch (kind) {
@@ -51,7 +52,6 @@ export function toolIcon(kind: string | undefined, name = ''): string {
 
 /** A diff longer than this shows its first lines until expanded. */
 const DIFF_LINES_SHOWN = 160;
-const SAFE_URL = /^https?:\/\/[^\s"'<>]+$/i;
 
 function filePathOf(p: string): string {
   return p.split(' → ').pop() || p;
@@ -663,7 +663,7 @@ export function ToolCallCard(props: ToolCallCardProps) {
                         <Show when={v().url}>
                           {(u) => (
                             <Show
-                              when={SAFE_URL.test(u())}
+                              when={safeHttpUrl(u())}
                               fallback={<span class="break-all font-mono-ide">{u()}</span>}
                             >
                               <a
@@ -763,7 +763,7 @@ export function ToolCallCard(props: ToolCallCardProps) {
                           {(s) => (
                             <li class="min-w-0">
                               <Show
-                                when={SAFE_URL.test(s().url)}
+                                when={safeHttpUrl(s().url)}
                                 fallback={
                                   <span
                                     class="block truncate font-mono-ide"

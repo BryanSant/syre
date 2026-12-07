@@ -3,6 +3,7 @@ import { useApp } from '../core/app-context';
 import type { ForgeDeviceStart, ForgeHost, ForgeKind } from '../core/models/forge.models';
 import { Icon } from '../shared/Icon';
 import { Tooltip } from '../shared/Tooltip';
+import { safeHttpUrl } from '../shared/safe-url';
 
 /** Human-readable forge kind label. */
 export function forgeKindLabel(kind: string): string {
@@ -579,7 +580,7 @@ export function ForgeSettings() {
                             </div>
                             <div class="flex flex-wrap items-center justify-between gap-2">
                               <a
-                                href={flow().verificationUriComplete || flow().verificationUri}
+                                href={safeHttpUrl(flow().verificationUriComplete || flow().verificationUri)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 class="fs-11.5 text-[var(--sy-blue)] hover:underline break-all"

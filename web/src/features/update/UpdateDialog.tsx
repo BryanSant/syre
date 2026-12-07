@@ -4,6 +4,7 @@ import type { UpdateMachine } from '../../core/models/update.models';
 import { busyLine, clock } from '../../core/state/update.store';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
+import { safeHttpUrl } from '../../shared/safe-url';
 
 /** One line for a machine's update state. */
 export function machineLine(m: UpdateMachine, current: string): string {
@@ -220,7 +221,7 @@ export function UpdateDialog(props: UpdateDialogProps) {
           {(s) => (
             <a
               class="fs-12 text-[var(--sy-blue)] hover:underline"
-              href={s().notes_url}
+              href={safeHttpUrl(s().notes_url)}
               target="_blank"
               rel="noopener noreferrer"
             >

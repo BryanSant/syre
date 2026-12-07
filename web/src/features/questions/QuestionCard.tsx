@@ -25,6 +25,7 @@ import { MarkdownView } from '../../shared/MarkdownView';
 import { Popover } from '../../shared/Popover';
 import { Tooltip } from '../../shared/Tooltip';
 import './QuestionCard.css';
+import { safeHttpUrl } from '../../shared/safe-url';
 
 const SNOOZE_CHOICES = [
   { minutes: 15, label: 'For 15 minutes' },
@@ -473,13 +474,13 @@ export function QuestionCard(props: QuestionCardProps) {
                     data-testid="question-ref-detail"
                   >
                     {r.excerpt}
-                    <Show when={r.url}>
+                    <Show when={safeHttpUrl(r.url)}>
                       {(url) => (
                         <a
                           class="block mt-1 text-[var(--sy-blue)] underline"
                           href={url()}
                           target="_blank"
-                          rel="noopener"
+                          rel="noopener noreferrer"
                         >
                           Open
                         </a>

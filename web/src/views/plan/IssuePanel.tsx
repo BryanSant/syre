@@ -20,6 +20,7 @@ import { ALL_MACHINES, type MachineTarget } from '../../shared/machines/machine-
 import { MachineTargetPicker } from '../../shared/machines/MachineTargetPicker';
 import { issueContext } from '../session-entry';
 import { compactDigest, isContainerKind } from './board-logic';
+import { safeHttpUrl } from '../../shared/safe-url';
 
 const STATUSES: readonly IssueStatus[] = [
   'backlog',
@@ -487,7 +488,7 @@ export function IssuePanel(props: IssuePanelProps) {
               <a
                 class="fs-11 text-[var(--sy-text-muted)] hover:underline"
                 data-testid="issue-label"
-                href={url()}
+                href={safeHttpUrl(url())}
                 target="_blank"
                 rel="noopener noreferrer"
                 title={internalNote() || undefined}
@@ -531,7 +532,7 @@ export function IssuePanel(props: IssuePanelProps) {
                     {(url) => (
                       <a
                         class="font-mono-ide hover:underline"
-                        href={url()}
+                        href={safeHttpUrl(url())}
                         target="_blank"
                         rel="noopener noreferrer"
                       >

@@ -6,6 +6,7 @@ import {
   type CredentialProviderId,
   VAULT_PROVIDERS,
 } from '../core/models/credential.models';
+import { openSafeUrl, safeHttpUrl } from '../shared/safe-url';
 
 function statusClass(status: string): string {
   switch (status) {
@@ -163,7 +164,7 @@ export function CredentialVaultSettings() {
       void navigator.clipboard.writeText(code);
     }
     const url = loginUrl();
-    if (url) window.open(url, '_blank', 'noopener,noreferrer');
+    openSafeUrl(url);
   }
 
   function submitCode(): void {
@@ -405,7 +406,7 @@ export function CredentialVaultSettings() {
                     </div>
                   )}
                 </Match>
-                <Match when={loginUrl()}>
+                <Match when={safeHttpUrl(loginUrl())}>
                   {(url) => (
                     <a
                       class="sy-btn sy-btn-primary fs-11.5 inline-flex"
