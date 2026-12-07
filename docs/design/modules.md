@@ -133,8 +133,8 @@ MCP credentials never pass a person's authentication, so a route that must be a 
 
 The git host is the exception that proves the rule: git's smart HTTP protocol is not
 REST, and git authenticates with HTTP Basic, so `githosthttp` is mounted at `/git/` as
-is and asks a `githosthttp.Authenticator` (the hub's `gitAuth`, over its device, machine
-and MCP credentials) for a `githost.Principal`. The SSH server (`githostssh`, on its own
+is and asks a `hubapi.Authenticator` (the hub's `tokenAuth`, over its device, machine
+and MCP credentials) for a `hubapi.Principal`. The SSH server (`githostssh`, on its own
 listener, `[git] ssh_listen`) asks a `githostssh.Authenticator` (the hub's `gitSSHAuth`:
 a machine's fleet key, a person's added key) the same. Who may read and write is the
 domain's own decision (`githost.Authorize`), shared by both. Its REST routes (SSH keys,
@@ -164,8 +164,8 @@ own package, and the composition root satisfies it:
 | `githost.Repos` (a repo with its projects; find one by project and name) | githost | `coreHostedRepos` |
 | `githost.Credentials` (mint a git credential for a machine the hub attaches to) | githost | `machineGitCredentials` (the hub's machine credentials; none with `--no-auth` or for a joined machine) |
 | `githost.Machines` (a machine by reference; the machine whose fleet key has a fingerprint) | githost | `coreGitMachines` (the fleet's workers and `transfer_keys`) |
-| `githosthttp.Authenticator` (a git request's `githost.Principal`) | githosthttp | `gitAuth` |
-| `githostssh.Authenticator` (a public key's `githost.Principal`) | githostssh | `gitSSHAuth` (`--no-auth`, else `githost.Service.PrincipalForKey`) |
+| `hubapi.Authenticator` (a tool's request's `hubapi.Principal`: git over smart HTTP, a registry client) | hubapi, for githosthttp and registryhttp | `tokenAuth` |
+| `githostssh.Authenticator` (a public key's `hubapi.Principal`) | githostssh | `gitSSHAuth` (`--no-auth`, else `githost.Service.PrincipalForKey`) |
 
 Interfaces at a service boundary are the contract, and a test's fake is their second
 implementation; the rule against single-implementation interfaces is about third-party

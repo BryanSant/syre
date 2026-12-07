@@ -12,11 +12,12 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/BryanSant/syre/internal/fleet"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 )
 
 // Git over SSH (docs/design/githost.md, "SSH"): the hub's SSH server (githostssh)
-// authenticates a client's public key to a Principal here. A machine signs in with its
+// authenticates a client's public key to a hubapi.Principal here. A machine signs in with its
 // fleet identity, the transfer key pair its syred already has (the hub learned the
 // public key from worker.hello); a person with a key they added under Settings →
 // Devices (SSHKey, this domain's own table). MCP credentials have no SSH.
@@ -181,26 +182,26 @@ func (s *Service) DeleteSSHKey(ctx context.Context, id string) (SSHKey, error) {
 
 // PrincipalForKey is who a client presenting the public key with fingerprint is: the
 // machine whose fleet identity it is, or the person who added it. Anything else is
-// ErrUnauthorized.
-func (s *Service) PrincipalForKey(ctx context.Context, fingerprint string) (Principal, error) {
+// hubapi.ErrUnauthorized.
+func (s *Service) PrincipalForKey(ctx context.Context, fingerprint string) (hubapi.Principal, error) {
 	if s.machines != nil {
 		m, ok, err := s.machines.ByKey(ctx, fingerprint)
 		if err != nil {
-			return Principal{}, err
+			return hubapi.Principal{}, err
 		}
 		if ok {
-			return Principal{Kind: PrincipalMachine, Name: m.Name, MachineID: m.ID}, nil
+			return hubapi.Principal{Kind: hubapi.PrincipalMachine, Name: m.Name, MachineID: m.ID}, nil
 		}
 	}
 	k, err := s.store.SSHKeyByFingerprint(ctx, fingerprint)
 	if errors.Is(err, ErrNotFound) {
-		return Principal{}, fmt.Errorf("%w: unknown key %s", ErrUnauthorized, fingerprint)
+		return hubapi.Principal{}, fmt.Errorf("%w: unknown key %s", hubapi.ErrUnauthorized, fingerprint)
 	}
 	if err != nil {
-		return Principal{}, err
+		return hubapi.Principal{}, err
 	}
 	if err := s.store.TouchSSHKey(ctx, k.ID, time.Now().UTC()); err != nil {
 		s.logger.Debug("record an ssh key's use failed", "fingerprint", fingerprint, "err", err)
 	}
-	return Principal{Kind: PrincipalPerson, Name: "ssh key " + k.Name}, nil
+	return hubapi.Principal{Kind: hubapi.PrincipalPerson, Name: "ssh key " + k.Name}, nil
 }

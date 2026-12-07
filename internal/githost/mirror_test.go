@@ -21,6 +21,7 @@ import (
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/githost"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 	wgithost "github.com/BryanSant/syre/internal/worker/githost"
 )
@@ -323,13 +324,13 @@ func TestSSHKeys(t *testing.T) {
 		}
 	}
 	p, err := m.svc.PrincipalForKey(ctx, ssh.FingerprintSHA256(key))
-	if err != nil || p.Kind != githost.PrincipalPerson || p.Name != "ssh key bryan@laptop" {
+	if err != nil || p.Kind != hubapi.PrincipalPerson || p.Name != "ssh key bryan@laptop" {
 		t.Fatalf("person: %+v %v", p, err)
 	}
-	if p, err := m.svc.PrincipalForKey(ctx, ssh.FingerprintSHA256(m.key)); err != nil || p.Kind != githost.PrincipalMachine || p.MachineID != "m-1" {
+	if p, err := m.svc.PrincipalForKey(ctx, ssh.FingerprintSHA256(m.key)); err != nil || p.Kind != hubapi.PrincipalMachine || p.MachineID != "m-1" {
 		t.Fatalf("machine: %+v %v", p, err)
 	}
-	if _, err := m.svc.PrincipalForKey(ctx, "SHA256:nope"); !errors.Is(err, githost.ErrUnauthorized) {
+	if _, err := m.svc.PrincipalForKey(ctx, "SHA256:nope"); !errors.Is(err, hubapi.ErrUnauthorized) {
 		t.Fatalf("unknown: %v", err)
 	}
 	list, _ := m.svc.ListSSHKeys(ctx)
@@ -339,7 +340,7 @@ func TestSSHKeys(t *testing.T) {
 	if _, err := m.svc.DeleteSSHKey(ctx, k.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.svc.PrincipalForKey(ctx, ssh.FingerprintSHA256(key)); !errors.Is(err, githost.ErrUnauthorized) {
+	if _, err := m.svc.PrincipalForKey(ctx, ssh.FingerprintSHA256(key)); !errors.Is(err, hubapi.ErrUnauthorized) {
 		t.Fatalf("after delete: %v", err)
 	}
 }

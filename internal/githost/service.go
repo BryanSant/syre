@@ -24,6 +24,7 @@ import (
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -268,7 +269,7 @@ func (s *Service) Import(ctx context.Context, repoID, source string) (string, er
 		}
 	}
 	head, _ := s.head(ctx, dir) //nolint:errcheck // a repo with no HEAD branch yet has none to report
-	if err := s.record(ctx, r, Principal{Kind: PrincipalPerson, Name: "import from " + redactURL(source)}); err != nil {
+	if err := s.record(ctx, r, hubapi.Principal{Kind: hubapi.PrincipalPerson, Name: "import from " + redactURL(source)}); err != nil {
 		return "", err
 	}
 	return head, nil
@@ -397,7 +398,7 @@ func (s *Service) DefaultBranch(ctx context.Context, repoID string) (string, err
 
 // Session is one git request (smart HTTP) or conversation (SSH) on a hosted repo.
 type Session struct {
-	Principal Principal
+	Principal hubapi.Principal
 	Repo      Repo
 	Service   GitService
 	// Stateless: one smart HTTP request (--stateless-rpc); false: the whole conversation
@@ -478,7 +479,7 @@ func (s *Service) Snapshot(ctx context.Context, dir string) (Refs, error) { retu
 
 // record compares r's refs on disk with the ones recorded and, when they differ, records
 // them with a RefsUpdated event in one transaction. Callers hold r's lock.
-func (s *Service) record(ctx context.Context, r Repo, by Principal) error {
+func (s *Service) record(ctx context.Context, r Repo, by hubapi.Principal) error {
 	dir := s.Path(r)
 	after, err := s.Snapshot(ctx, dir)
 	if err != nil {
@@ -519,7 +520,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 			continue
 		}
 		unlock := s.lock(r.RepoID)
-		err := s.record(ctx, r, Principal{})
+		err := s.record(ctx, r, hubapi.Principal{})
 		unlock()
 		if err != nil {
 			errs = append(errs, fmt.Errorf("repo %s: %w", r.RepoID, err))

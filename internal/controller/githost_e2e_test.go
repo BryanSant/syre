@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/githost"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -249,7 +250,7 @@ func TestHostedRepoEndToEnd(t *testing.T) {
 	if _, err := cs.h.mods.githost.Resolve(ctx, "Hosted", "api.git"); err != nil {
 		t.Fatal(err)
 	}
-	if errs := githost.Authorize(githost.Principal{Kind: githost.PrincipalMCP}, githost.ReceivePack); errs == nil {
+	if errs := githost.Authorize(hubapi.Principal{Kind: hubapi.PrincipalMCP}, githost.ReceivePack); errs == nil {
 		t.Fatal("an MCP credential may push")
 	}
 }

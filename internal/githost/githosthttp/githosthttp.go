@@ -3,7 +3,7 @@
 // and POST <repo>/git-upload-pack|git-receive-pack, under /git/<project>/<repo>.git, on
 // the hub's own listener. It drives the installed git with --stateless-rpc, streaming
 // both ways, takes gzip request bodies, and passes the client's Git-Protocol header on
-// (protocol v2). Who the caller is comes from an Authenticator the hub supplies, from
+// (protocol v2). Who the caller is comes from the hubapi.Authenticator the hub supplies, from
 // HTTP Basic (git's credential helpers: the password is the token) or a bearer token;
 // a browser session never authenticates a git request.
 package githosthttp
@@ -18,28 +18,22 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/githost"
+	"github.com/BryanSant/syre/internal/hubapi"
 )
 
 // Prefix is where the hosted repos are on the hub.
 const Prefix = "/git/"
 
-// Authenticator says who a git request is from. It returns an error wrapping
-// githost.ErrUnauthorized for a request without a credential, or with one the hub does
-// not know.
-type Authenticator interface {
-	Principal(r *http.Request) (githost.Principal, error)
-}
-
 // Handler is the smart HTTP handler.
 type Handler struct {
 	svc    *githost.Service
-	auth   Authenticator
+	auth   hubapi.Authenticator
 	logger *slog.Logger
 	mux    *http.ServeMux
 }
 
 // New returns the handler of svc's repos.
-func New(svc *githost.Service, auth Authenticator, logger *slog.Logger) *Handler {
+func New(svc *githost.Service, auth hubapi.Authenticator, logger *slog.Logger) *Handler {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -153,7 +147,7 @@ func (h *Handler) rpc(w http.ResponseWriter, r *http.Request) {
 // fail answers an error: 401 asks git for a credential, 403 refuses, 404 hides.
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, githost.ErrUnauthorized):
+	case errors.Is(err, hubapi.ErrUnauthorized):
 		w.Header().Set("WWW-Authenticate", `Basic realm="Syre", charset="UTF-8"`)
 		http.Error(w, "authentication required", http.StatusUnauthorized)
 	case errors.Is(err, githost.ErrForbidden):

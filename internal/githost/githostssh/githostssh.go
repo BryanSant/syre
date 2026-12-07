@@ -26,13 +26,14 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/BryanSant/syre/internal/githost"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/hubkey"
 )
 
 // Authenticator says who presents a public key. It returns an error wrapping
-// githost.ErrUnauthorized for a key the hub does not know.
+// hubapi.ErrUnauthorized for a key the hub does not know.
 type Authenticator interface {
-	Principal(ctx context.Context, key ssh.PublicKey) (githost.Principal, error)
+	Principal(ctx context.Context, key ssh.PublicKey) (hubapi.Principal, error)
 }
 
 // Defaults of Options.
@@ -222,7 +223,7 @@ func (s *Server) serveConn(raw net.Conn) {
 		return
 	}
 	defer func() { _ = sc.Close() }() // the connection is done
-	p := githost.Principal{Kind: githost.PrincipalKind(sc.Permissions.Extensions[extKind]), Name: sc.Permissions.Extensions[extName],
+	p := hubapi.Principal{Kind: hubapi.PrincipalKind(sc.Permissions.Extensions[extKind]), Name: sc.Permissions.Extensions[extName],
 		MachineID: sc.Permissions.Extensions[extMachine]}
 	go ssh.DiscardRequests(reqs)
 	// Until an exec arrives the handshake timeout applies; git then runs bounded by its own.
@@ -249,7 +250,7 @@ func (s *Server) serveConn(raw net.Conn) {
 }
 
 // session handles one session channel: env GIT_PROTOCOL, then one exec.
-func (s *Server) session(p githost.Principal, ch ssh.Channel, reqs <-chan *ssh.Request, started func()) {
+func (s *Server) session(p hubapi.Principal, ch ssh.Channel, reqs <-chan *ssh.Request, started func()) {
 	defer func() { _ = ch.Close() }() // the session is done
 	protocol := ""
 	for req := range reqs {
@@ -283,7 +284,7 @@ func (s *Server) session(p githost.Principal, ch ssh.Channel, reqs <-chan *ssh.R
 }
 
 // exec runs one git command and sends its exit status.
-func (s *Server) exec(p githost.Principal, ch ssh.Channel, command, protocol string) {
+func (s *Server) exec(p hubapi.Principal, ch ssh.Channel, command, protocol string) {
 	svc, project, repoRef, err := ParseCommand(command)
 	if err != nil {
 		finish(ch, 128, "fatal: "+err.Error()+"\n")

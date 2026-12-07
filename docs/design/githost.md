@@ -92,9 +92,10 @@ token is one the hub already knows; a browser session never authenticates a git 
 No credential, a wrong one, a revoked or a removed machine's: 401 with
 `WWW-Authenticate: Basic`, so git asks its credential helper. There are no per-project
 grants: every authenticated principal may read every hosted repo, as every person sees
-every project today. The decision is `githost.Authorize(Principal, GitService)`; the
-transport only authenticates (`githosthttp.Authenticator`, implemented by the hub's
-`gitAuth` over its device, machine and MCP credentials). An agent on a machine can push
+every project today. The decision is `githost.Authorize(hubapi.Principal, GitService)`;
+the transport only authenticates (`hubapi.Authenticator`, implemented by the hub's
+`tokenAuth` over its device, machine and MCP credentials, the same one the
+[registry](registry.md) uses). An agent on a machine can push
 with that machine's credential (it runs as the same user), exactly as it can with the
 user's own forge credentials on a repo with a remote; delivery and Review are what
 keep unreviewed work off the default branch, not git permissions.

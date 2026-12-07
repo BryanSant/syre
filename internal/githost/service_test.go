@@ -23,6 +23,7 @@ import (
 	"github.com/BryanSant/syre/internal/githost"
 	"github.com/BryanSant/syre/internal/githost/githosthttp"
 	"github.com/BryanSant/syre/internal/githost/githostsql"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 )
 
@@ -56,9 +57,9 @@ func (f fakeRepos) Find(_ context.Context, project, repo string) (githost.CoreRe
 }
 
 // tokens is the test's Authenticator: a Basic password (or bearer) names a principal.
-type tokens map[string]githost.Principal
+type tokens map[string]hubapi.Principal
 
-func (t tokens) Principal(r *http.Request) (githost.Principal, error) {
+func (t tokens) Principal(r *http.Request) (hubapi.Principal, error) {
 	tok := ""
 	if _, pw, ok := r.BasicAuth(); ok {
 		tok = pw
@@ -68,7 +69,7 @@ func (t tokens) Principal(r *http.Request) (githost.Principal, error) {
 	if p, ok := t[tok]; ok && tok != "" {
 		return p, nil
 	}
-	return githost.Principal{}, githost.ErrUnauthorized
+	return hubapi.Principal{}, hubapi.ErrUnauthorized
 }
 
 type world struct {
@@ -122,9 +123,9 @@ func newWorld(t *testing.T, opts ...func(*githost.Deps)) *world {
 		return nil
 	})
 	auth := tokens{
-		personToken:  {Kind: githost.PrincipalPerson, Name: "laptop"},
-		machineToken: {Kind: githost.PrincipalMachine, Name: "builder", MachineID: "m-1"},
-		mcpToken:     {Kind: githost.PrincipalMCP, Name: "orchestrator"},
+		personToken:  {Kind: hubapi.PrincipalPerson, Name: "laptop"},
+		machineToken: {Kind: hubapi.PrincipalMachine, Name: "builder", MachineID: "m-1"},
+		mcpToken:     {Kind: hubapi.PrincipalMCP, Name: "orchestrator"},
 	}
 	w.ts = httptest.NewServer(githosthttp.New(svc, auth, nil))
 	t.Cleanup(w.ts.Close)
@@ -308,7 +309,7 @@ func TestAuthRefusals(t *testing.T) {
 	if evs := w.events(t); len(evs) != 1 {
 		t.Fatalf("the MCP push changed something: %+v", evs)
 	}
-	if err := githost.Authorize(githost.Principal{Kind: githost.PrincipalMCP}, githost.ReceivePack); !errors.Is(err, githost.ErrForbidden) {
+	if err := githost.Authorize(hubapi.Principal{Kind: hubapi.PrincipalMCP}, githost.ReceivePack); !errors.Is(err, githost.ErrForbidden) {
 		t.Fatalf("authorize mcp push: %v", err)
 	}
 

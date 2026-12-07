@@ -6,7 +6,7 @@
 //
 // The domain owns the bare repositories and their table (githostsql); the repo itself
 // (its name, its projects, its default branch) is the legacy core's, reached through
-// Repos. Who may read and write is decided here (Authorize) for a Principal the
+// Repos. Who may read and write is decided here (Authorize) for the hubapi.Principal the
 // transport authenticated: any authenticated principal reads; people and machines
 // write; MCP credentials only read.
 package githost
@@ -18,41 +18,17 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/hubapi"
 )
 
 // Errors of the domain. Each is wrapped with what was wrong.
 var (
 	ErrNotFound = errors.New("not found")
 	ErrInvalid  = errors.New("invalid")
-	// ErrUnauthorized: no credential, or one the hub does not know (HTTP 401: git asks
-	// its credential helper).
-	ErrUnauthorized = errors.New("authentication required")
 	// ErrForbidden: a known principal that may not do this (HTTP 403).
 	ErrForbidden = errors.New("forbidden")
 )
-
-// PrincipalKind is what authenticated a git request.
-type PrincipalKind string
-
-const (
-	// PrincipalPerson: a person's device credential (the CLI's `syre git-credential`),
-	// the recovery key, a trusted Tailscale identity, or anyone with --no-auth.
-	PrincipalPerson PrincipalKind = "person"
-	// PrincipalMachine: a machine credential (syred's `syred git-credential`).
-	PrincipalMachine PrincipalKind = "machine"
-	// PrincipalMCP: an MCP credential. It may read (clone, fetch), never push: the
-	// Orchestrator's credential is not a way around Review.
-	PrincipalMCP PrincipalKind = "mcp"
-)
-
-// Principal is who a git request is from, as its transport authenticated it.
-type Principal struct {
-	Kind PrincipalKind
-	// Name is who it is in logs and events ("laptop (dv7k2m)", a machine's id).
-	Name string
-	// MachineID is the machine of a PrincipalMachine.
-	MachineID string
-}
 
 // Service names the two git services a client asks for.
 type GitService string
@@ -86,17 +62,17 @@ func (g GitService) Writes() bool {
 
 // Authorize decides whether p may use svc on a hosted repo. Every authenticated
 // principal reads; people and machines write; an MCP credential is read-only.
-func Authorize(p Principal, svc GitService) error {
+func Authorize(p hubapi.Principal, svc GitService) error {
 	switch p.Kind {
-	case PrincipalPerson, PrincipalMachine:
+	case hubapi.PrincipalPerson, hubapi.PrincipalMachine:
 		return nil
-	case PrincipalMCP:
+	case hubapi.PrincipalMCP:
 		if svc.Writes() {
 			return fmt.Errorf("%w: an MCP credential may clone and fetch, not push", ErrForbidden)
 		}
 		return nil
 	}
-	return fmt.Errorf("%w: unknown principal", ErrUnauthorized)
+	return fmt.Errorf("%w: unknown principal", hubapi.ErrUnauthorized)
 }
 
 // Repo is a hosted repo: the legacy core's repo (by id) and where its bare repository is.
@@ -158,10 +134,10 @@ type RefsUpdated struct {
 	// DefaultBranch is the bare repository's HEAD branch when the change landed.
 	DefaultBranch string `json:"default_branch,omitempty"`
 	// Pusher is who pushed (a Principal's name; "" for a change found at start).
-	Pusher     string        `json:"pusher,omitempty"`
-	PusherKind PrincipalKind `json:"pusher_kind,omitempty"`
-	Changes    []RefChange   `json:"changes"`
-	At         time.Time     `json:"at"`
+	Pusher     string               `json:"pusher,omitempty"`
+	PusherKind hubapi.PrincipalKind `json:"pusher_kind,omitempty"`
+	Changes    []RefChange          `json:"changes"`
+	At         time.Time            `json:"at"`
 }
 
 // EventType names the event in the outbox.

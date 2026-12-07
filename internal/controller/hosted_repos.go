@@ -20,6 +20,7 @@ import (
 	"github.com/BryanSant/syre/internal/githost/githosthttp"
 	"github.com/BryanSant/syre/internal/githost/githostssh"
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -122,17 +123,18 @@ func (m machineGitCredentials) ForMachine(ctx context.Context, machineID string)
 	return tok, true, nil
 }
 
-// gitAuth is githosthttp.Authenticator over the hub's credentials: HTTP Basic (git's
+// tokenAuth is hubapi.Authenticator over the hub's credentials, for the tools that are
+// not the web app (git over smart HTTP, container registry clients): HTTP Basic (their
 // credential helpers; the password is the token, the user name is ignored) or a bearer
 // token. A machine credential is a machine; a device credential, the recovery key or a
-// trusted Tailscale identity a person; an MCP credential reads only. A browser session
-// never authenticates a git request.
-type gitAuth struct{ s *Server }
+// trusted Tailscale identity a person; an MCP credential an MCP principal (each domain
+// lets it read only). A browser session never authenticates such a request.
+type tokenAuth struct{ s *Server }
 
-func (a gitAuth) Principal(r *http.Request) (githost.Principal, error) {
+func (a tokenAuth) Principal(r *http.Request) (hubapi.Principal, error) {
 	s := a.s
 	if s.auth.NoAuth() {
-		return githost.Principal{Kind: githost.PrincipalPerson, Name: "local"}, nil
+		return hubapi.Principal{Kind: hubapi.PrincipalPerson, Name: "local"}, nil
 	}
 	tok := ""
 	if user, pw, ok := r.BasicAuth(); ok {
@@ -144,14 +146,14 @@ func (a gitAuth) Principal(r *http.Request) (githost.Principal, error) {
 		tok = auth.BearerToken(r)
 	}
 	if tok == "" {
-		return githost.Principal{}, githost.ErrUnauthorized
+		return hubapi.Principal{}, hubapi.ErrUnauthorized
 	}
 	if _, _, isMachine := auth.ParseMachineCredential(tok); isMachine {
 		b, ok := s.authenticateMachineToken(r.Context(), tok)
 		if !ok || b.removed != nil || b.workerID == "" {
-			return githost.Principal{}, githost.ErrUnauthorized
+			return hubapi.Principal{}, hubapi.ErrUnauthorized
 		}
-		return githost.Principal{Kind: githost.PrincipalMachine, Name: s.workerSID(r.Context(), b.workerID), MachineID: b.workerID}, nil
+		return hubapi.Principal{Kind: hubapi.PrincipalMachine, Name: s.workerSID(r.Context(), b.workerID), MachineID: b.workerID}, nil
 	}
 	// The token as a bearer, never the request's cookies.
 	rr := r.Clone(r.Context())
@@ -161,12 +163,12 @@ func (a gitAuth) Principal(r *http.Request) (githost.Principal, error) {
 	}
 	id, ok := s.auth.Authenticate(rr)
 	if !ok {
-		return githost.Principal{}, githost.ErrUnauthorized
+		return hubapi.Principal{}, hubapi.ErrUnauthorized
 	}
 	if id.Device != nil && id.Device.Kind == store.DeviceKindMCP {
-		return githost.Principal{Kind: githost.PrincipalMCP, Name: id.User}, nil
+		return hubapi.Principal{Kind: hubapi.PrincipalMCP, Name: id.User}, nil
 	}
-	return githost.Principal{Kind: githost.PrincipalPerson, Name: id.User}, nil
+	return hubapi.Principal{Kind: hubapi.PrincipalPerson, Name: id.User}, nil
 }
 
 // mountGitHost serves the hosted repos over smart HTTP under /git/.
@@ -174,7 +176,7 @@ func (s *Server) mountGitHost() {
 	if s.hub.mods.githost == nil {
 		return
 	}
-	s.mux.Handle(githosthttp.Prefix, githosthttp.New(s.hub.mods.githost, gitAuth{s}, s.logger))
+	s.mux.Handle(githosthttp.Prefix, githosthttp.New(s.hub.mods.githost, tokenAuth{s}, s.logger))
 }
 
 // coreGitMachines is githost.Machines over the hub's fleet: a machine by reference, and
@@ -232,9 +234,9 @@ func (c coreGitMachines) ByKey(ctx context.Context, fingerprint string) (fleet.M
 // person's added key). There is no MCP principal over SSH.
 type gitSSHAuth struct{ s *Server }
 
-func (a gitSSHAuth) Principal(ctx context.Context, key ssh.PublicKey) (githost.Principal, error) {
+func (a gitSSHAuth) Principal(ctx context.Context, key ssh.PublicKey) (hubapi.Principal, error) {
 	if a.s.auth.NoAuth() {
-		return githost.Principal{Kind: githost.PrincipalPerson, Name: "local"}, nil
+		return hubapi.Principal{Kind: hubapi.PrincipalPerson, Name: "local"}, nil
 	}
 	return a.s.hub.mods.githost.PrincipalForKey(ctx, ssh.FingerprintSHA256(key))
 }

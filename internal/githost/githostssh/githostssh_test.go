@@ -25,6 +25,7 @@ import (
 	"github.com/BryanSant/syre/internal/githost"
 	"github.com/BryanSant/syre/internal/githost/githostsql"
 	"github.com/BryanSant/syre/internal/githost/githostssh"
+	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 )
 
@@ -58,13 +59,13 @@ func (f fakeRepos) Find(_ context.Context, project, repo string) (githost.CoreRe
 }
 
 // keys is the test's Authenticator: a key's fingerprint names a principal.
-type keys map[string]githost.Principal
+type keys map[string]hubapi.Principal
 
-func (k keys) Principal(_ context.Context, key ssh.PublicKey) (githost.Principal, error) {
+func (k keys) Principal(_ context.Context, key ssh.PublicKey) (hubapi.Principal, error) {
 	if p, ok := k[ssh.FingerprintSHA256(key)]; ok {
 		return p, nil
 	}
-	return githost.Principal{}, githost.ErrUnauthorized
+	return hubapi.Principal{}, hubapi.ErrUnauthorized
 }
 
 // clientKey is a key pair a client signs in with: its private key file and signer.
@@ -142,9 +143,9 @@ func newWorld(t *testing.T) *world {
 	w.person, w.machine = newClientKey(t, w.dir, "person"), newClientKey(t, w.dir, "machine")
 	w.mcp, w.nobody = newClientKey(t, w.dir, "mcp"), newClientKey(t, w.dir, "nobody")
 	auth := keys{
-		ssh.FingerprintSHA256(w.person.signer.PublicKey()):  {Kind: githost.PrincipalPerson, Name: "ssh key laptop"},
-		ssh.FingerprintSHA256(w.machine.signer.PublicKey()): {Kind: githost.PrincipalMachine, Name: "builder", MachineID: "m-1"},
-		ssh.FingerprintSHA256(w.mcp.signer.PublicKey()):     {Kind: githost.PrincipalMCP, Name: "orchestrator"},
+		ssh.FingerprintSHA256(w.person.signer.PublicKey()):  {Kind: hubapi.PrincipalPerson, Name: "ssh key laptop"},
+		ssh.FingerprintSHA256(w.machine.signer.PublicKey()): {Kind: hubapi.PrincipalMachine, Name: "builder", MachineID: "m-1"},
+		ssh.FingerprintSHA256(w.mcp.signer.PublicKey()):     {Kind: hubapi.PrincipalMCP, Name: "orchestrator"},
 	}
 	w.hostKey, err = githostssh.LoadOrCreateHostKey(filepath.Join(t.TempDir(), githostssh.HostKeyFileName))
 	if err != nil {
@@ -241,7 +242,7 @@ func TestGitOverSSH(t *testing.T) {
 	first := commit(t, w, work, "README.md")
 	w.mustGit(t, w.person, work, "push", "-q", "origin", "main")
 	evs := w.events(t)
-	if len(evs) != 1 || evs[0].Pusher != "ssh key laptop" || evs[0].PusherKind != githost.PrincipalPerson ||
+	if len(evs) != 1 || evs[0].Pusher != "ssh key laptop" || evs[0].PusherKind != hubapi.PrincipalPerson ||
 		!slices.Equal(evs[0].Changes, []githost.RefChange{{Ref: "refs/heads/main", New: first}}) {
 		t.Fatalf("push over ssh: %+v", evs)
 	}
