@@ -17,13 +17,13 @@ import (
 	"github.com/BryanSant/syre/internal/transferkey"
 )
 
-func grant(kind, enc string, max int64) protocol.TransferGrant {
+func grant(kind protocol.TransferKind, enc protocol.TransferEncoding, max int64) protocol.TransferGrant {
 	now := time.Now().UTC()
 	return protocol.TransferGrant{TransferID: "01890a5d-ac96-774b-bcce-b302099a8000", Kind: kind, Encoding: enc,
-		Dest: kind + "-01890a5d-ac96-774b-bcce-b302099a8000", MaxBytes: max, IssuedAt: now, NotAfter: now.Add(time.Minute)}
+		Dest: string(kind) + "-01890a5d-ac96-774b-bcce-b302099a8000", MaxBytes: max, IssuedAt: now, NotAfter: now.Add(time.Minute)}
 }
 
-func encode(t *testing.T, enc string, data []byte) []byte {
+func encode(t *testing.T, enc protocol.TransferEncoding, data []byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	w, err := encoding.NewWriter(&buf, enc, 0)
@@ -81,7 +81,7 @@ func staged(t *testing.T, state string) []string {
 func TestReceiveFilesAndCommit(t *testing.T) {
 	state := t.TempDir()
 	b := filesTar(t)
-	g := grant(protocol.TransferKindFiles, encoding.None, int64(len(b)))
+	g := grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, int64(len(b)))
 	rec, err := Receive(context.Background(), state, g, protocol.TransferPathDirect, bytes.NewReader(b))
 	if err != nil {
 		t.Fatal(err)
@@ -105,13 +105,13 @@ func TestReceiveFilesAndCommit(t *testing.T) {
 func TestReceiveFilesZstd(t *testing.T) {
 	state := t.TempDir()
 	tb := tarOf(t, map[string]string{"src/main.go": "package main\n", "README.md": "hi\n"})
-	enc := encode(t, encoding.Zstd, tb)
-	g := grant(protocol.TransferKindFiles, encoding.Zstd, int64(len(tb)))
+	enc := encode(t, protocol.TransferEncodingZstd, tb)
+	g := grant(protocol.TransferKindFiles, protocol.TransferEncodingZstd, int64(len(tb)))
 	rec, err := Receive(context.Background(), state, g, protocol.TransferPathRelay, bytes.NewReader(enc))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec.EncodedBytes != int64(len(enc)) || rec.DecodedBytes != int64(len(tb)) || rec.SHA256 != sum(tb) || rec.Encoding != encoding.Zstd {
+	if rec.EncodedBytes != int64(len(enc)) || rec.DecodedBytes != int64(len(tb)) || rec.SHA256 != sum(tb) || rec.Encoding != protocol.TransferEncodingZstd {
 		t.Fatalf("receipt %+v", rec)
 	}
 }
@@ -126,16 +126,16 @@ func TestReceiveRefusals(t *testing.T) {
 		data []byte
 		want error
 	}{
-		{"over the cap", grant(protocol.TransferKindFiles, encoding.None, int64(len(b))-1), b, encoding.ErrTooLarge},
-		{"zstd grant, plain stream", grant(protocol.TransferKindFiles, encoding.Zstd, 1<<20), tb, encoding.ErrCorrupt},
-		{"none grant, zstd stream", grant(protocol.TransferKindFiles, encoding.None, 1<<20), encode(t, encoding.Zstd, tb), ErrBadTar},
-		{"not a tarball", grant(protocol.TransferKindFiles, encoding.None, 1<<20), []byte("# v2 git bundle\nnonsense"), ErrBadTar},
-		{"unknown kind", grant("bundle", encoding.None, 1<<20), tb, transferkey.ErrMalformed},
-		{"path traversal", grant(protocol.TransferKindFiles, encoding.None, 1<<20), tarOf(t, map[string]string{"../evil": "x"}), ErrBadTar},
-		{"absolute path", grant(protocol.TransferKindFiles, encoding.None, 1<<20), tarOf(t, map[string]string{"/etc/evil": "x"}), ErrBadTar},
-		{"escaping symlink", grant(protocol.TransferKindFiles, encoding.None, 1<<20),
+		{"over the cap", grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, int64(len(b))-1), b, encoding.ErrTooLarge},
+		{"zstd grant, plain stream", grant(protocol.TransferKindFiles, protocol.TransferEncodingZstd, 1<<20), tb, encoding.ErrCorrupt},
+		{"none grant, zstd stream", grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, 1<<20), encode(t, protocol.TransferEncodingZstd, tb), ErrBadTar},
+		{"not a tarball", grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, 1<<20), []byte("# v2 git bundle\nnonsense"), ErrBadTar},
+		{"unknown kind", grant("bundle", protocol.TransferEncodingNone, 1<<20), tb, transferkey.ErrMalformed},
+		{"path traversal", grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, 1<<20), tarOf(t, map[string]string{"../evil": "x"}), ErrBadTar},
+		{"absolute path", grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, 1<<20), tarOf(t, map[string]string{"/etc/evil": "x"}), ErrBadTar},
+		{"escaping symlink", grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, 1<<20),
 			tarOf(t, nil, &tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "../../etc/passwd"}), ErrBadTar},
-		{"device", grant(protocol.TransferKindFiles, encoding.None, 1<<20),
+		{"device", grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, 1<<20),
 			tarOf(t, nil, &tar.Header{Name: "dev", Typeflag: tar.TypeChar}), ErrBadTar},
 	}
 	for _, c := range cases {
@@ -157,7 +157,7 @@ func TestReceiveChecksFreeSpace(t *testing.T) {
 	freeBytesFn = func(string) (uint64, error) { return 1 << 20, nil }
 	t.Cleanup(func() { freeBytesFn = old })
 	state := t.TempDir()
-	_, err := Receive(context.Background(), state, grant(protocol.TransferKindFiles, encoding.None, 1<<30), protocol.TransferPathDirect, bytes.NewReader(nil))
+	_, err := Receive(context.Background(), state, grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, 1<<30), protocol.TransferPathDirect, bytes.NewReader(nil))
 	if !errors.Is(err, ErrNoSpace) {
 		t.Fatalf("err %v", err)
 	}
@@ -166,7 +166,7 @@ func TestReceiveChecksFreeSpace(t *testing.T) {
 func TestReceiveRefusesAStagedName(t *testing.T) {
 	state := t.TempDir()
 	b := filesTar(t)
-	g := grant(protocol.TransferKindFiles, encoding.None, int64(len(b)))
+	g := grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, int64(len(b)))
 	if _, err := Receive(context.Background(), state, g, "direct", bytes.NewReader(b)); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestReceiveRefusesAStagedName(t *testing.T) {
 func TestCommitMismatchDiscards(t *testing.T) {
 	state := t.TempDir()
 	b := filesTar(t)
-	g := grant(protocol.TransferKindFiles, encoding.None, int64(len(b)))
+	g := grant(protocol.TransferKindFiles, protocol.TransferEncodingNone, int64(len(b)))
 	if _, err := Receive(context.Background(), state, g, "relay", io.NopCloser(bytes.NewReader(b))); err != nil {
 		t.Fatal(err)
 	}

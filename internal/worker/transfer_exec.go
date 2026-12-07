@@ -537,7 +537,7 @@ func (d *Daemon) sendDirect(ctx context.Context, prep payload.Prepared, sg proto
 }
 
 // encodeFile writes file to w through enc, returning the encoded and decoded counts.
-func encodeFile(file, enc string, w io.Writer) (int64, int64, error) {
+func encodeFile(file string, enc protocol.TransferEncoding, w io.Writer) (int64, int64, error) {
 	f, err := os.Open(file)
 	if err != nil {
 		return 0, 0, err

@@ -17,7 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-func encode(t testing.TB, enc string, level int, data []byte) []byte {
+func encode(t testing.TB, enc protocol.TransferEncoding, level int, data []byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	w, err := NewWriter(&buf, enc, level)
@@ -33,7 +33,7 @@ func encode(t testing.TB, enc string, level int, data []byte) []byte {
 	return buf.Bytes()
 }
 
-func decode(enc string, encoded []byte, maxDecoded int64) ([]byte, error) {
+func decode(enc protocol.TransferEncoding, encoded []byte, maxDecoded int64) ([]byte, error) {
 	r, err := NewReader(bytes.NewReader(encoded), enc, maxDecoded)
 	if err != nil {
 		return nil, err
@@ -60,7 +60,7 @@ func TestRoundTrip(t *testing.T) {
 		{"text", text},
 		{"random", randomBytes(3 << 20)},
 	} {
-		for _, enc := range []string{None, Zstd} {
+		for _, enc := range []protocol.TransferEncoding{protocol.TransferEncodingNone, protocol.TransferEncodingZstd} {
 			for _, level := range []int{0, 1, 2, 3} {
 				encoded := encode(t, enc, level, tc.data)
 				// The cap is exactly the size: allowed.
@@ -68,7 +68,7 @@ func TestRoundTrip(t *testing.T) {
 				if err != nil || !bytes.Equal(got, tc.data) {
 					t.Fatalf("%s/%s/%d: %d bytes back, %v", tc.name, enc, level, len(got), err)
 				}
-				if enc == Zstd && tc.name == "text" && len(encoded) > len(tc.data)/20 {
+				if enc == protocol.TransferEncodingZstd && tc.name == "text" && len(encoded) > len(tc.data)/20 {
 					t.Errorf("text compressed to %d of %d bytes", len(encoded), len(tc.data))
 				}
 				if int64(len(encoded)) > MaxEncoded(enc, max(int64(len(tc.data)), 1)) {
@@ -80,7 +80,7 @@ func TestRoundTrip(t *testing.T) {
 }
 
 func TestForKindAndUnknown(t *testing.T) {
-	if ForKind(protocol.TransferKindFiles) != Zstd || ForKind("bundle") != "" || ForKind("x") != "" {
+	if ForKind(protocol.TransferKindFiles) != protocol.TransferEncodingZstd || ForKind("bundle") != "" || ForKind("x") != "" {
 		t.Fatal("ForKind")
 	}
 	if _, err := NewWriter(io.Discard, "gzip", 0); !errors.Is(err, ErrUnknown) {
@@ -89,14 +89,14 @@ func TestForKindAndUnknown(t *testing.T) {
 	if _, err := NewReader(strings.NewReader(""), "", 10); !errors.Is(err, ErrUnknown) {
 		t.Fatalf("reader: %v", err)
 	}
-	if _, err := NewReader(strings.NewReader(""), None, 0); err == nil {
+	if _, err := NewReader(strings.NewReader(""), protocol.TransferEncodingNone, 0); err == nil {
 		t.Fatal("a zero cap was accepted")
 	}
 }
 
 func TestCorruptStream(t *testing.T) {
 	data := bytes.Repeat([]byte("worktree file contents\n"), 100_000)
-	good := encode(t, Zstd, 1, data)
+	good := encode(t, protocol.TransferEncodingZstd, 1, data)
 	cases := map[string][]byte{
 		"not zstd":  []byte("this is plainly not a zstd frame, just some text"),
 		"truncated": good[:len(good)/2],
@@ -114,7 +114,7 @@ func TestCorruptStream(t *testing.T) {
 		}(),
 	}
 	for name, enc := range cases {
-		if _, err := decode(Zstd, enc, 1<<30); !errors.Is(err, ErrCorrupt) {
+		if _, err := decode(protocol.TransferEncodingZstd, enc, 1<<30); !errors.Is(err, ErrCorrupt) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -122,8 +122,8 @@ func TestCorruptStream(t *testing.T) {
 
 func TestTransportErrorPassesThrough(t *testing.T) {
 	boom := errors.New("connection reset")
-	good := encode(t, Zstd, 1, randomBytes(1<<20))
-	r, _ := NewReader(io.MultiReader(bytes.NewReader(good[:1000]), iotestErr{boom}), Zstd, 1<<30)
+	good := encode(t, protocol.TransferEncodingZstd, 1, randomBytes(1<<20))
+	r, _ := NewReader(io.MultiReader(bytes.NewReader(good[:1000]), iotestErr{boom}), protocol.TransferEncodingZstd, 1<<30)
 	defer r.Close()
 	if _, err := io.ReadAll(r); !errors.Is(err, boom) || errors.Is(err, ErrCorrupt) {
 		t.Fatalf("got %v, want the transport's error", err)
@@ -138,7 +138,7 @@ func (e iotestErr) Read([]byte) (int, error) { return 0, e.err }
 // receiver decoding (or holding) the rest.
 func TestDecompressionBombCapped(t *testing.T) {
 	var bomb bytes.Buffer
-	w, _ := NewWriter(&bomb, Zstd, 3)
+	w, _ := NewWriter(&bomb, protocol.TransferEncodingZstd, 3)
 	zero := make([]byte, 1<<20)
 	for range 1 << 10 { // 1 GiB of zeros
 		_, _ = w.Write(zero)
@@ -148,7 +148,7 @@ func TestDecompressionBombCapped(t *testing.T) {
 		t.Fatalf("bomb is %d bytes", bomb.Len())
 	}
 	const capBytes = 4 << 20
-	r, _ := NewReader(bytes.NewReader(bomb.Bytes()), Zstd, capBytes)
+	r, _ := NewReader(bytes.NewReader(bomb.Bytes()), protocol.TransferEncodingZstd, capBytes)
 	defer r.Close()
 	n, err := io.Copy(io.Discard, r)
 	if !errors.Is(err, ErrTooLarge) || n != capBytes {
@@ -156,7 +156,7 @@ func TestDecompressionBombCapped(t *testing.T) {
 	}
 
 	// One byte over the cap is refused for none too.
-	if _, err := decode(None, []byte("12345"), 4); !errors.Is(err, ErrTooLarge) {
+	if _, err := decode(protocol.TransferEncodingNone, []byte("12345"), 4); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("none over cap: %v", err)
 	}
 }
@@ -170,7 +170,7 @@ func TestEncodedSizeCapped(t *testing.T) {
 		s.Write([]byte{0x00, 0x00, 0x01, 0x00}) // 64 KiB of payload
 		s.Write(make([]byte, 64<<10))
 	}
-	if _, err := decode(Zstd, s.Bytes(), 1024); !errors.Is(err, ErrTooLarge) {
+	if _, err := decode(protocol.TransferEncodingZstd, s.Bytes(), 1024); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("got %v, want ErrTooLarge", err)
 	}
 }
@@ -185,7 +185,7 @@ func TestLargeWindowRefused(t *testing.T) {
 	}
 	_, _ = zw.Write(randomBytes(1 << 20))
 	_ = zw.Close()
-	if _, err := decode(Zstd, buf.Bytes(), 1<<30); !errors.Is(err, ErrCorrupt) {
+	if _, err := decode(protocol.TransferEncodingZstd, buf.Bytes(), 1<<30); !errors.Is(err, ErrCorrupt) {
 		t.Fatalf("got %v, want ErrCorrupt", err)
 	}
 }
@@ -245,12 +245,12 @@ func BenchmarkWorktreeTarball(b *testing.B) {
 	data := worktreeTarball(b)
 	for _, level := range []int{1, 2, 3} {
 		name := "level" + string(rune('0'+level))
-		encoded := encode(b, Zstd, level, data)
+		encoded := encode(b, protocol.TransferEncodingZstd, level, data)
 		ratio := float64(len(data)) / float64(len(encoded))
 		b.Run(name+"/encode", func(b *testing.B) {
 			b.SetBytes(int64(len(data)))
 			for b.Loop() {
-				w, _ := NewWriter(io.Discard, Zstd, level)
+				w, _ := NewWriter(io.Discard, protocol.TransferEncodingZstd, level)
 				_, _ = w.Write(data)
 				_ = w.Close()
 			}
@@ -260,7 +260,7 @@ func BenchmarkWorktreeTarball(b *testing.B) {
 		b.Run(name+"/decode", func(b *testing.B) {
 			b.SetBytes(int64(len(data)))
 			for b.Loop() {
-				r, _ := NewReader(bytes.NewReader(encoded), Zstd, int64(len(data)))
+				r, _ := NewReader(bytes.NewReader(encoded), protocol.TransferEncodingZstd, int64(len(data)))
 				if _, err := io.Copy(io.Discard, r); err != nil {
 					b.Fatal(err)
 				}

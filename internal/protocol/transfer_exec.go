@@ -44,19 +44,22 @@ const (
 	MsgTransferRelayDone   = "transfer.relay.done"
 )
 
-// Transfer paths, in the order the hub tries them.
+// TransferPath is the way a transfer's bytes went: in the order the hub tries them,
+// directly over ssh or through the hub.
+type TransferPath string
+
 const (
-	TransferPathDirect = "direct"
-	TransferPathRelay  = "relay"
+	TransferPathDirect TransferPath = "direct"
+	TransferPathRelay  TransferPath = "relay"
 )
 
 // TransferPreparePayload asks A to write a tarball of Paths (relative to Dir) into its
 // outbox under TransferID.
 type TransferPreparePayload struct {
-	TransferID string   `json:"transfer_id"`
-	Kind       string   `json:"kind"`
-	Dir        string   `json:"dir"`
-	Paths      []string `json:"paths"`
+	TransferID string       `json:"transfer_id"`
+	Kind       TransferKind `json:"kind"`
+	Dir        string       `json:"dir"`
+	Paths      []string     `json:"paths"`
 }
 
 // TransferPrepareResult answers transfer.prepare.
@@ -103,24 +106,24 @@ type TransferSendPayload struct {
 // TransferReceipt is what B staged: encoded and decoded byte counts and the SHA-256 of
 // the decoded data.
 type TransferReceipt struct {
-	TransferID   string    `json:"transfer_id"`
-	OK           bool      `json:"ok"`
-	Error        string    `json:"error,omitempty"`
-	Kind         string    `json:"kind,omitempty"`
-	Encoding     string    `json:"encoding,omitempty"`
-	Dest         string    `json:"dest,omitempty"`
-	Path         string    `json:"path,omitempty"` // TransferPath*
-	EncodedBytes int64     `json:"encoded_bytes"`
-	DecodedBytes int64     `json:"decoded_bytes"`
-	SHA256       string    `json:"sha256,omitempty"`
-	StagedAt     time.Time `json:"staged_at,omitzero"`
+	TransferID   string           `json:"transfer_id"`
+	OK           bool             `json:"ok"`
+	Error        string           `json:"error,omitempty"`
+	Kind         TransferKind     `json:"kind,omitempty"`
+	Encoding     TransferEncoding `json:"encoding,omitempty"`
+	Dest         string           `json:"dest,omitempty"`
+	Path         TransferPath     `json:"path,omitempty"`
+	EncodedBytes int64            `json:"encoded_bytes"`
+	DecodedBytes int64            `json:"decoded_bytes"`
+	SHA256       string           `json:"sha256,omitempty"`
+	StagedAt     time.Time        `json:"staged_at,omitzero"`
 }
 
 // TransferSendResult answers transfer.send.
 type TransferSendResult struct {
-	OK    bool   `json:"ok"`
-	Error string `json:"error,omitempty"`
-	Path  string `json:"path,omitempty"` // the path that carried the data
+	OK    bool         `json:"ok"`
+	Error string       `json:"error,omitempty"`
+	Path  TransferPath `json:"path,omitempty"` // the path that carried the data
 	// DirectError is why the direct path was not used ("" when it was, or not tried).
 	DirectError string `json:"direct_error,omitempty"`
 	// Accepted: B accepted (spent) the grant on the direct path, so no relay follows.

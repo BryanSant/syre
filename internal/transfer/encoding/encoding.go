@@ -16,12 +16,6 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// The encodings.
-const (
-	None = protocol.TransferEncodingNone
-	Zstd = protocol.TransferEncodingZstd
-)
-
 // DefaultLevel is the zstd level transfers use. Levels 1 and 2 are klauspost's
 // "fastest" encoder and 3 its "default" one. On a tar of this repo
 // (BenchmarkWorktreeTarball, Apple M4, one core) level 3 is 4.2x at ~400 MB/s against
@@ -45,13 +39,19 @@ var (
 )
 
 // Valid reports whether enc is a known encoding.
-func Valid(enc string) bool { return enc == None || enc == Zstd }
+func Valid(enc protocol.TransferEncoding) bool {
+	switch enc {
+	case protocol.TransferEncodingNone, protocol.TransferEncodingZstd:
+		return true
+	}
+	return false
+}
 
 // ForKind is the encoding a transfer of kind uses: zstd for file archives ("" for an
 // unknown kind).
-func ForKind(kind string) string {
+func ForKind(kind protocol.TransferKind) protocol.TransferEncoding {
 	if kind == protocol.TransferKindFiles {
-		return Zstd
+		return protocol.TransferEncodingZstd
 	}
 	return ""
 }
@@ -60,8 +60,8 @@ func ForKind(kind string) string {
 // at most maxDecoded bytes: maxDecoded itself for none, and zstd's worst-case
 // expansion of incompressible data (1/256, plus room for frame and block headers) for
 // zstd.
-func MaxEncoded(enc string, maxDecoded int64) int64 {
-	if enc == Zstd {
+func MaxEncoded(enc protocol.TransferEncoding, maxDecoded int64) int64 {
+	if enc == protocol.TransferEncodingZstd {
 		return maxDecoded + maxDecoded>>8 + 64<<10
 	}
 	return maxDecoded
@@ -69,11 +69,11 @@ func MaxEncoded(enc string, maxDecoded int64) int64 {
 
 // NewWriter returns a writer that encodes into w. Close flushes the encoding; it does
 // not close w. level is a zstd level (0 means DefaultLevel) and is ignored for none.
-func NewWriter(w io.Writer, enc string, level int) (io.WriteCloser, error) {
+func NewWriter(w io.Writer, enc protocol.TransferEncoding, level int) (io.WriteCloser, error) {
 	switch enc {
-	case None:
+	case protocol.TransferEncodingNone:
 		return nopCloser{w}, nil
-	case Zstd:
+	case protocol.TransferEncodingZstd:
 		if level <= 0 {
 			level = DefaultLevel
 		}
@@ -96,15 +96,15 @@ func (nopCloser) Close() error { return nil }
 // decoded bytes pass maxDecoded (exactly maxDecoded is fine) or the encoded bytes pass
 // MaxEncoded, and with ErrCorrupt on a stream that doesn't decode. Errors from r itself
 // come back unchanged. Close releases the decoder; it does not close r.
-func NewReader(r io.Reader, enc string, maxDecoded int64) (io.ReadCloser, error) {
+func NewReader(r io.Reader, enc protocol.TransferEncoding, maxDecoded int64) (io.ReadCloser, error) {
 	if maxDecoded <= 0 {
 		return nil, errors.New("a transfer needs a positive byte cap")
 	}
 	src := &capReader{r: r, left: MaxEncoded(enc, maxDecoded)}
 	switch enc {
-	case None:
+	case protocol.TransferEncodingNone:
 		return &decodedReader{r: src, left: maxDecoded, src: src}, nil
-	case Zstd:
+	case protocol.TransferEncodingZstd:
 		zr, err := zstd.NewReader(src,
 			zstd.WithDecoderMaxWindow(MaxWindow),
 			// A per-frame backstop; decodedReader caps the whole stream.

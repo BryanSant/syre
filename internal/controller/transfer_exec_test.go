@@ -141,14 +141,14 @@ func TestSelectPaths(t *testing.T) {
 	cases := []struct {
 		name string
 		in   pathInput
-		want []string
+		want []protocol.TransferPath
 	}{
-		{"direct then relay by default", pathInput{directTarget: "b"}, []string{D, L}},
-		{"same-host guest skips direct and uses local relay", pathInput{directTarget: "b", sameHostGuest: true}, []string{L}},
-		{"no address: relay", pathInput{}, []string{L}},
-		{"recently unreachable: relay", pathInput{directTarget: "b", directUnreachable: true}, []string{L}},
-		{"limited to relay", pathInput{directTarget: "b", allowed: []string{L}}, []string{L}},
-		{"direct only", pathInput{directTarget: "b", allowed: []string{D}}, []string{D}},
+		{"direct then relay by default", pathInput{directTarget: "b"}, []protocol.TransferPath{D, L}},
+		{"same-host guest skips direct and uses local relay", pathInput{directTarget: "b", sameHostGuest: true}, []protocol.TransferPath{L}},
+		{"no address: relay", pathInput{}, []protocol.TransferPath{L}},
+		{"recently unreachable: relay", pathInput{directTarget: "b", directUnreachable: true}, []protocol.TransferPath{L}},
+		{"limited to relay", pathInput{directTarget: "b", allowed: []protocol.TransferPath{L}}, []protocol.TransferPath{L}},
+		{"direct only", pathInput{directTarget: "b", allowed: []protocol.TransferPath{D}}, []protocol.TransferPath{D}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -264,7 +264,7 @@ func newTransferRig(t *testing.T, checkoutsB []string) *transferRig {
 }
 
 // move moves main.txt and new.txt from A's folder.
-func (r *transferRig) move(t *testing.T, paths ...string) (MoveResult, error) {
+func (r *transferRig) move(t *testing.T, paths ...protocol.TransferPath) (MoveResult, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

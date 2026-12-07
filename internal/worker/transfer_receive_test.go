@@ -62,7 +62,7 @@ func (f receiveFixture) grant(t *testing.T, mod func(*protocol.TransferGrant)) p
 	now := time.Now().UTC()
 	id := ids.UUID()
 	g := protocol.TransferGrant{TransferID: id, HubID: recvHub, From: recvFrom, To: recvTo,
-		SenderKey: transferkey.Fingerprint(f.senderPub), Kind: protocol.TransferKindFiles, Encoding: encoding.Zstd,
+		SenderKey: transferkey.Fingerprint(f.senderPub), Kind: protocol.TransferKindFiles, Encoding: protocol.TransferEncodingZstd,
 		Dest: "worktree-" + id, MaxBytes: 1 << 20, IssuedAt: now, NotAfter: now.Add(5 * time.Minute)}
 	if mod != nil {
 		mod(&g)
@@ -118,7 +118,7 @@ func worktreeTar(t *testing.T) []byte {
 func zstdOf(t *testing.T, b []byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	w, _ := encoding.NewWriter(&buf, encoding.Zstd, 0)
+	w, _ := encoding.NewWriter(&buf, protocol.TransferEncodingZstd, 0)
 	_, _ = w.Write(b)
 	_ = w.Close()
 	return buf.Bytes()
@@ -241,7 +241,7 @@ func TestReceiveEnforcesTheGrantsCapAndEncoding(t *testing.T) {
 	}{
 		{"over the cap", func(g *protocol.TransferGrant) { g.MaxBytes = int64(len(tb)) - 1 }, zstdOf(t, tb), encoding.ErrTooLarge},
 		{"zstd grant, plain tar", nil, tb, encoding.ErrCorrupt},
-		{"none grant, zstd stream", func(g *protocol.TransferGrant) { g.Encoding = encoding.None }, zstdOf(t, tb), stage.ErrBadTar},
+		{"none grant, zstd stream", func(g *protocol.TransferGrant) { g.Encoding = protocol.TransferEncodingNone }, zstdOf(t, tb), stage.ErrBadTar},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

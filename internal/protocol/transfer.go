@@ -46,16 +46,21 @@ type TransferPeerAddResult struct {
 	Error   string `json:"error,omitempty"`
 }
 
+// TransferKind is what a transfer carries (TransferGrant.Kind).
+type TransferKind string
+
 // TransferKindFiles is the one transfer kind: a tarball of named files that are not
 // git's business (binaries, screenshots, logs; SYR-ZDB03). Git state moves through the
 // hub's shadow repos (docs/design/snapshots.md), never this channel.
-const TransferKindFiles = "files"
+const TransferKindFiles TransferKind = "files"
 
-// Transfer encodings: how the bytes after the grant are encoded on the wire, on the
+// TransferEncoding is how the bytes after the grant are encoded on the wire, on the
 // direct path and the relay alike (SYR-H41JX, internal/transfer/encoding).
+type TransferEncoding string
+
 const (
-	TransferEncodingNone = "none" // content known to be compressed already (tests)
-	TransferEncodingZstd = "zstd" // file tarballs
+	TransferEncodingNone TransferEncoding = "none" // content known to be compressed already (tests)
+	TransferEncodingZstd TransferEncoding = "zstd" // file tarballs
 )
 
 // TransferGrant is the hub's authorization of one transfer: one sender key, one
@@ -66,12 +71,12 @@ type TransferGrant struct {
 	From       string `json:"from"` // sending worker id
 	To         string `json:"to"`   // receiving worker id
 	// SenderKey is the SHA256 fingerprint of the one daemon key that may use the grant.
-	SenderKey string `json:"sender_key"`
-	Kind      string `json:"kind"` // TransferKindFiles
-	Dest      string `json:"dest"` // a staging name the receiver resolves, never a path
-	// Encoding is TransferEncodingNone or TransferEncodingZstd. It is signed, so the
-	// receiver decodes what the hub chose, never what the sender claims.
-	Encoding string `json:"encoding"`
+	SenderKey string       `json:"sender_key"`
+	Kind      TransferKind `json:"kind"`
+	Dest      string       `json:"dest"` // a staging name the receiver resolves, never a path
+	// Encoding is signed, so the receiver decodes what the hub chose, never what the
+	// sender claims.
+	Encoding TransferEncoding `json:"encoding"`
 	// MaxBytes caps the decoded bytes the receiver stages (the encoded stream is capped
 	// at encoding.MaxEncoded(MaxBytes)).
 	MaxBytes int64     `json:"max_bytes"`

@@ -89,9 +89,8 @@ type MoveRequest struct {
 	To    string   `json:"to"`
 	Dir   string   `json:"dir"`
 	Files []string `json:"files"`
-	// Paths limits the paths tried (protocol.TransferPath*), in the hub's order; empty
-	// tries both.
-	Paths []string `json:"paths,omitempty"`
+	// Paths limits the paths tried, in the hub's order; empty tries both.
+	Paths []protocol.TransferPath `json:"paths,omitempty"`
 	// DirectTarget overrides the SSH target From uses to reach To.
 	DirectTarget string `json:"direct_target,omitempty"`
 }
@@ -132,26 +131,26 @@ func (s *Server) handleProbeTransfer(w http.ResponseWriter, r *http.Request) {
 
 // TransferAttempt is one path tried.
 type TransferAttempt struct {
-	Path       string `json:"path"`
-	TransferID string `json:"transfer_id,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Path       protocol.TransferPath `json:"path"`
+	TransferID string                `json:"transfer_id,omitempty"`
+	Error      string                `json:"error,omitempty"`
 }
 
 // MoveResult is a finished move.
 type MoveResult struct {
-	MoveID       string            `json:"move_id"`
-	TransferID   string            `json:"transfer_id,omitempty"` // the grant that carried it
-	Kind         string            `json:"kind"`
-	Encoding     string            `json:"encoding,omitempty"`
-	Path         string            `json:"path,omitempty"`
-	EncodedBytes int64             `json:"encoded_bytes"`
-	DecodedBytes int64             `json:"decoded_bytes"`
-	RelayedBytes int64             `json:"relayed_bytes,omitzero"`
-	SHA256       string            `json:"sha256,omitempty"`
-	Duration     time.Duration     `json:"-"`
-	DurationMS   int64             `json:"duration_ms"`
-	StagedPath   string            `json:"staged_path,omitempty"` // on To: the tarball
-	Attempts     []TransferAttempt `json:"attempts"`
+	MoveID       string                    `json:"move_id"`
+	TransferID   string                    `json:"transfer_id,omitempty"` // the grant that carried it
+	Kind         protocol.TransferKind     `json:"kind"`
+	Encoding     protocol.TransferEncoding `json:"encoding,omitempty"`
+	Path         protocol.TransferPath     `json:"path,omitempty"`
+	EncodedBytes int64                     `json:"encoded_bytes"`
+	DecodedBytes int64                     `json:"decoded_bytes"`
+	RelayedBytes int64                     `json:"relayed_bytes,omitzero"`
+	SHA256       string                    `json:"sha256,omitempty"`
+	Duration     time.Duration             `json:"-"`
+	DurationMS   int64                     `json:"duration_ms"`
+	StagedPath   string                    `json:"staged_path,omitempty"` // on To: the tarball
+	Attempts     []TransferAttempt         `json:"attempts"`
 }
 
 // pathInput is what path selection knows about a move.
@@ -159,16 +158,16 @@ type pathInput struct {
 	directTarget      string // how the sender reaches the receiver over ssh ("" unknown)
 	directUnreachable bool   // the reachability cache says the pair did not connect
 	sameHostGuest     bool   // same-host host<->guest pair (e.g. Windows <-> WSL): skip ssh, use local relay
-	allowed           []string
+	allowed           []protocol.TransferPath
 }
 
 // selectPaths is the ordered list of paths to try, with the reason each other path is
 // skipped: direct SSH, then the hub relay (in.allowed limits them).
-func selectPaths(in pathInput) ([]string, []TransferAttempt) {
-	var plan []string
+func selectPaths(in pathInput) ([]protocol.TransferPath, []TransferAttempt) {
+	var plan []protocol.TransferPath
 	var skipped []TransferAttempt
-	allowed := func(p string) bool { return len(in.allowed) == 0 || slices.Contains(in.allowed, p) }
-	skip := func(p, why string) {
+	allowed := func(p protocol.TransferPath) bool { return len(in.allowed) == 0 || slices.Contains(in.allowed, p) }
+	skip := func(p protocol.TransferPath, why string) {
 		if allowed(p) {
 			skipped = append(skipped, TransferAttempt{Path: p, Error: "skipped: " + why})
 		}
@@ -431,13 +430,13 @@ func (h *Hub) sendWorkerJSONTo(workerID, msgType string, payload any) {
 }
 
 // grantFor authorizes one attempt of a move.
-func (h *Hub) grantFor(ctx context.Context, from, to, kind string, prep protocol.TransferPrepareResult) (protocol.SignedTransferGrant, protocol.TransferGrant, error) {
+func (h *Hub) grantFor(ctx context.Context, from, to string, kind protocol.TransferKind, prep protocol.TransferPrepareResult) (protocol.SignedTransferGrant, protocol.TransferGrant, error) {
 	return h.AuthorizeTransfer(ctx, TransferRequest{From: from, To: to, Kind: kind, MaxBytes: max(prep.Bytes, 1)})
 }
 
 // moveViaGrant is the direct path with the relay as its fallback (plan holds one or
 // both), then the commit on the receiver.
-func (h *Hub) moveViaGrant(ctx context.Context, from, to string, senderKey store.TransferKey, prep protocol.TransferPrepareResult, target string, plan []string, res *MoveResult) error {
+func (h *Hub) moveViaGrant(ctx context.Context, from, to string, senderKey store.TransferKey, prep protocol.TransferPrepareResult, target string, plan []protocol.TransferPath, res *MoveResult) error {
 	direct := slices.Contains(plan, protocol.TransferPathDirect)
 	relay := slices.Contains(plan, protocol.TransferPathRelay)
 	if direct {

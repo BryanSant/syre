@@ -82,7 +82,7 @@ func CheckSpace(stateDir string, maxBytes int64) (uint64, error) {
 // Receive decodes r with g's encoding (at most g.MaxBytes decoded, the encoded stream
 // capped too), stages it as g.Dest, verifies it and writes its receipt. On any error
 // nothing is left staged. g must already be verified and spent.
-func Receive(ctx context.Context, stateDir string, g protocol.TransferGrant, path string, r io.Reader) (protocol.TransferReceipt, error) {
+func Receive(ctx context.Context, stateDir string, g protocol.TransferGrant, path protocol.TransferPath, r io.Reader) (protocol.TransferReceipt, error) {
 	rec := protocol.TransferReceipt{TransferID: g.TransferID, Kind: g.Kind, Encoding: g.Encoding, Dest: g.Dest, Path: path}
 	if !transferkey.ValidDest(g.Dest) {
 		return rec, transferkey.ErrMalformed
