@@ -84,12 +84,13 @@ func TestCopilotPermissionDenied(t *testing.T) {
 }
 
 // Esc at the prompt aborts first; the cancelled completion after it must not bring the
-// session back to working.
+// session back to working. The tool call it asked about never completes: the abort
+// fails it.
 func TestCopilotPermissionCancelled(t *testing.T) {
 	checkCopilotStatuses(t, copilotSequence(t, "syre-perm-c"),
 		"working",
 		"awaiting_decision: approve shell: touch syre-perm-c.txt && echo made-c",
-		"turn_end:cancelled", "idle")
+		"tool:failed", "turn_end:cancelled", "idle")
 }
 
 // ask_user waits on the user from its start to the answer.

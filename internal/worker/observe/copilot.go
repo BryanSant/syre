@@ -528,7 +528,8 @@ func copilotToolCall(id, name, title string, args jsontext.Value) *protocol.Agen
 //     same way, from its start to its completion;
 //   - assistant.turn_end after a final answer (no tool requests): turn_end, status idle
 //     (copilot ends a "turn" after every model call);
-//   - abort: turn_end cancelled, status idle; session.shutdown: status done;
+//   - abort: the tool calls still running fail (copilot writes no completion for them),
+//     turn_end cancelled, status idle; session.shutdown: status done;
 //   - session.usage_record: usage;
 //   - sql calls that edit the todos table: plan (copilotTodos);
 //   - background shells and sub-agents: job (copilotJobs).
@@ -546,6 +547,12 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 	waiting, model := "", ""
 	final := false
 	tools := map[string]*protocol.AgentToolCall{}
+	// running lists the tool calls of these lines still running, in start order, with
+	// their parent (a sub-agent's): an abort fails them, as copilot writes no completion
+	// for a call it interrupts.
+	type runningTool struct{ id, parent string }
+	var running []runningTool
+	aborted := map[string]bool{}
 	// prompts are the prompts still open in these lines, oldest first (copilot can ask
 	// about several tool calls at once).
 	var prompts []copilotPrompt
@@ -666,6 +673,7 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 			tc := copilotToolCall(d.ToolCallID, d.ToolName, d.ToolTitle, d.Arguments)
 			todos.start(d.ToolCallID, d.ToolName, d.Arguments)
 			tools[d.ToolCallID] = tc
+			running = append(running, runningTool{d.ToolCallID, d.ParentToolCallID})
 			cp := *tc
 			add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ParentToolCallID: d.ParentToolCallID, ToolCall: &cp}, at)
 			if what := copilotPromptTool(d.ToolName, d.Arguments); what != "" {
@@ -690,6 +698,10 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 			}
 			answered(d.RequestID, at)
 		case "tool.execution_complete":
+			running = slices.DeleteFunc(running, func(r runningTool) bool { return r.id == d.ToolCallID })
+			if aborted[d.ToolCallID] {
+				continue // the abort before it failed the call
+			}
 			tc := tools[d.ToolCallID]
 			if tc == nil {
 				tc = &protocol.AgentToolCall{ID: d.ToolCallID, Name: "tool"}
@@ -740,6 +752,15 @@ func copilotEvents(sessionID string, lines []byte, todos *copilotTodos) []protoc
 		case "abort", "session.abort":
 			resolveOpen(at)
 			prompts = nil
+			// A Ctrl-C mid-tool (copilot 1.0.114) writes the abort and no completion of the
+			// running call: it failed.
+			for _, r := range running {
+				tc := *tools[r.id]
+				tc.Status, tc.Output = protocol.ToolFailed, "Interrupted by the user"
+				aborted[r.id] = true
+				add(protocol.AgentChatEvent{Kind: protocol.EventToolCall, ParentToolCallID: r.parent, ToolCall: &tc}, at)
+			}
+			running = nil
 			turnEnd("cancelled", at)
 		case "session.usage_record":
 			if u := d.Usage; u != nil {
