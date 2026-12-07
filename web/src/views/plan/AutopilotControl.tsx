@@ -1,10 +1,10 @@
 import { For, createMemo, createSignal } from 'solid-js';
-import type { AutopilotCounts, AutopilotDisplayState } from '../../core/models/syre.models';
+import type { AutopilotCounts, AutopilotPlayState } from '../../core/models/syre.models';
 import { useApp } from '../../core/app-context';
 import { Icon } from '../../shared/Icon';
 import { Tooltip } from '../../shared/Tooltip';
 
-const STATE_LABELS: Record<AutopilotDisplayState, string> = {
+const STATE_LABELS: Record<AutopilotPlayState, string> = {
   playing: 'Playing',
   paused: 'Paused',
   finished: 'Finished',
@@ -58,7 +58,7 @@ export function AutopilotControl(props: AutopilotControlProps) {
     return ap.global || !!proj.autopilot;
   });
 
-  const displayState = createMemo<AutopilotDisplayState>(() => {
+  const displayState = createMemo<AutopilotPlayState>(() => {
     if (fleetPaused()) return 'paused';
     const s = effectiveScope();
     const ap = app.fleet.autopilot();

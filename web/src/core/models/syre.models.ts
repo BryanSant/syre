@@ -1213,7 +1213,7 @@ export interface PolicyReport {
   totals: { Blocks: number; Requested: number; Approved: number; Denied: number; Used: number };
 }
 
-export type AutopilotDisplayState = 'playing' | 'paused' | 'finished';
+export type AutopilotPlayState = 'playing' | 'paused' | 'finished';
 
 export interface AutopilotCounts {
   dispatchable: number;
@@ -1231,14 +1231,14 @@ export interface AutopilotProjectState {
   autopilot_paused: boolean;
   global: boolean;
   fleet_paused: boolean;
-  state: AutopilotDisplayState;
+  state: AutopilotPlayState;
   counts: AutopilotCounts;
 }
 
 export interface AutopilotState {
   global: boolean;
   fleet_paused: boolean;
-  state: AutopilotDisplayState;
+  state: AutopilotPlayState;
   counts: AutopilotCounts;
   projects: AutopilotProjectState[];
 }

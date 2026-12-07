@@ -15,7 +15,7 @@ func TestBoardPulseGolden(t *testing.T) {
 		{
 			name: "design_example",
 			pulse: BoardPulse{
-				AutopilotState:       "on",
+				AutopilotState:       PulseAutopilotOn,
 				Time:                 "14:32",
 				FleetUp:              4,
 				FleetTotal:           5,
@@ -45,7 +45,7 @@ func TestBoardPulseGolden(t *testing.T) {
 		{
 			name: "batched_failed_awaiting_decision_and_decomposition",
 			pulse: BoardPulse{
-				AutopilotState:       "on",
+				AutopilotState:       PulseAutopilotOn,
 				Time:                 "09:15",
 				FleetUp:              2,
 				FleetTotal:           2,
@@ -72,7 +72,7 @@ func TestBoardPulseGolden(t *testing.T) {
 		{
 			name: "board_idle_and_directive_expiring",
 			pulse: BoardPulse{
-				AutopilotState:   "paused",
+				AutopilotState:   PulseAutopilotPaused,
 				Time:             "18:00",
 				FleetUp:          3,
 				FleetTotal:       3,
@@ -96,7 +96,7 @@ func TestBoardPulseGolden(t *testing.T) {
 		{
 			name: "pipeline_failed_on_default_branch",
 			pulse: BoardPulse{
-				AutopilotState: "on",
+				AutopilotState: PulseAutopilotOn,
 				Time:           "09:15",
 				FleetUp:        2,
 				FleetTotal:     2,
@@ -116,7 +116,7 @@ func TestBoardPulseGolden(t *testing.T) {
 		{
 			name: "awaiting_decision_with_permission_excerpt",
 			pulse: BoardPulse{
-				AutopilotState:       "on",
+				AutopilotState:       PulseAutopilotOn,
 				Time:                 "14:32",
 				FleetUp:              2,
 				FleetTotal:           2,
@@ -145,7 +145,7 @@ func TestBoardPulseGolden(t *testing.T) {
 		{
 			name: "awaiting_decision_long_excerpt_capped_60",
 			pulse: BoardPulse{
-				AutopilotState:       "on",
+				AutopilotState:       PulseAutopilotOn,
 				Time:                 "14:32",
 				FleetUp:              1,
 				FleetTotal:           1,
@@ -173,7 +173,7 @@ func TestBoardPulseGolden(t *testing.T) {
 		{
 			name: "snapshot_no_triggers",
 			pulse: BoardPulse{
-				AutopilotState:   "off",
+				AutopilotState:   PulseAutopilotOff,
 				Time:             "12:00",
 				FleetUp:          1,
 				FleetTotal:       1,
@@ -217,7 +217,7 @@ func TestBoardPulseTokenCapHardLimit(t *testing.T) {
 		})
 	}
 	p := BoardPulse{
-		AutopilotState:       "on",
+		AutopilotState:       PulseAutopilotOn,
 		Time:                 "14:32",
 		FleetUp:              15,
 		FleetTotal:           20,

@@ -60,6 +60,15 @@ type PulseTrigger struct {
 	Summary       string    `json:"summary,omitempty"`
 }
 
+// PulseAutopilot is the autopilot on a pulse's header (BoardPulse.AutopilotState).
+type PulseAutopilot string
+
+const (
+	PulseAutopilotOn     PulseAutopilot = "on"     // a project's autopilot plays
+	PulseAutopilotOff    PulseAutopilot = "off"    // none plays
+	PulseAutopilotPaused PulseAutopilot = "paused" // the fleet is paused
+)
+
 // BoardPulse is the compact hub -> Orchestrator status push (<= 120 tokens).
 //
 // Format (docs/design/autopilot.md):
@@ -69,8 +78,8 @@ type PulseTrigger struct {
 //	Board: 12 ready (5 dispatchable) · 4 running · 1 awaiting decision (SYR-7QK9P) · 3 review
 //	Trigger: SYR-7QK3M → review (unblocked SYR-7QK4B, SYR-7QK4C); 1 followup
 type BoardPulse struct {
-	AutopilotState       string         `json:"autopilot_state"` // "on" | "off" | "paused"
-	Time                 string         `json:"time"`            // "HH:MM"
+	AutopilotState       PulseAutopilot `json:"autopilot_state"`
+	Time                 string         `json:"time"` // "HH:MM"
 	FleetUp              int            `json:"fleet_up"`
 	FleetTotal           int            `json:"fleet_total"`
 	FleetNotable         []string       `json:"fleet_notable,omitempty"`
@@ -191,9 +200,9 @@ func (p BoardPulse) clone() BoardPulse {
 }
 
 func (p BoardPulse) renderText(omittedNotable, omittedTriggers int) string {
-	ap := strings.TrimSpace(p.AutopilotState)
+	ap := p.AutopilotState
 	if ap == "" {
-		ap = "off"
+		ap = PulseAutopilotOff
 	}
 	ts := strings.TrimSpace(p.Time)
 

@@ -15,13 +15,17 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-const (
-	// autopilotGlobalSetting is the controller setting key for the global autopilot switch.
-	autopilotGlobalSetting = "autopilot_global"
+// autopilotGlobalSetting is the controller setting key for the global autopilot switch.
+const autopilotGlobalSetting = "autopilot_global"
 
-	AutopilotStatePlaying  = "playing"
-	AutopilotStatePaused   = "paused"
-	AutopilotStateFinished = "finished"
+// AutopilotPlayState is whether autopilot plays (AutopilotState.State,
+// AutopilotProjectState.State).
+type AutopilotPlayState string
+
+const (
+	AutopilotStatePlaying  AutopilotPlayState = "playing"
+	AutopilotStatePaused   AutopilotPlayState = "paused"
+	AutopilotStateFinished AutopilotPlayState = "finished" // the project's work is all done
 )
 
 // autopilotRuntimeState tracks transient per-project completion state (finished) in memory
@@ -50,16 +54,16 @@ type AutopilotProjectState struct {
 	Global          bool   `json:"global"`
 	FleetPaused     bool   `json:"fleet_paused"`
 	// DirectivePaused is an active autopilot.pause directive on this project.
-	DirectivePaused bool            `json:"directive_paused,omitempty"`
-	State           string          `json:"state"` // "playing" | "paused" | "finished"
-	Counts          AutopilotCounts `json:"counts"`
+	DirectivePaused bool               `json:"directive_paused,omitempty"`
+	State           AutopilotPlayState `json:"state"`
+	Counts          AutopilotCounts    `json:"counts"`
 }
 
 // AutopilotState is the fleet-wide autopilot snapshot (global switch + every project).
 type AutopilotState struct {
 	Global      bool                    `json:"global"`
 	FleetPaused bool                    `json:"fleet_paused"`
-	State       string                  `json:"state"` // "playing" | "paused" | "finished"
+	State       AutopilotPlayState      `json:"state"`
 	Counts      AutopilotCounts         `json:"counts"`
 	Projects    []AutopilotProjectState `json:"projects"`
 }

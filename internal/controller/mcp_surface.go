@@ -36,14 +36,14 @@ type FleetStatusInput struct {
 }
 
 type FleetSummaryResult struct {
-	Online      int      `json:"online"`
-	Total       int      `json:"total"`
-	ActiveTasks int      `json:"active_tasks"`
-	Paused      bool     `json:"paused,omitzero"`
-	Autopilot   string   `json:"autopilot,omitempty"`
-	Groups      []string `json:"groups"`
-	Directives  []string `json:"directives,omitempty"`
-	Holds       []string `json:"holds,omitempty"`
+	Online      int                `json:"online"`
+	Total       int                `json:"total"`
+	ActiveTasks int                `json:"active_tasks"`
+	Paused      bool               `json:"paused,omitzero"`
+	Autopilot   AutopilotPlayState `json:"autopilot,omitempty"`
+	Groups      []string           `json:"groups"`
+	Directives  []string           `json:"directives,omitempty"`
+	Holds       []string           `json:"holds,omitempty"`
 	// MachineGroups are the user's saved groups ("Lab: box-1, box-2"); Scope is where
 	// this Orchestrator chat may send work, set by the user (SYR-FJA2T).
 	MachineGroups []string       `json:"machine_groups,omitempty"`

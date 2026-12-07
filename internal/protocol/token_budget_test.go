@@ -117,7 +117,7 @@ func TestProtocolTokenBudgets(t *testing.T) {
 					PulseTrigger{Kind: PulseTriggerDirectiveExpiring, Summary: "dir-01 machine.pause win-desk expiring"},
 				)
 				p := BoardPulse{
-					AutopilotState:       "on",
+					AutopilotState:       PulseAutopilotOn,
 					Time:                 "14:32",
 					FleetUp:              18,
 					FleetTotal:           20,

@@ -786,19 +786,19 @@ func (h *Hub) NotifyDirectiveExpiring(ctx context.Context, projectID, chatID, su
 // triggers from pulseEvents.
 func (h *Hub) buildBoardPulse(ctx context.Context, pulseEvents []store.FleetEvent) protocol.BoardPulse {
 	p := protocol.BoardPulse{
-		AutopilotState: "off",
+		AutopilotState: protocol.PulseAutopilotOff,
 		Time:           h.pulseClock().Local().Format("15:04"),
 	}
 
 	// Autopilot state
 	if h.fleetPaused(ctx) {
-		p.AutopilotState = "paused"
+		p.AutopilotState = protocol.PulseAutopilotPaused
 	} else {
 		globalOn := h.autopilotGlobal(ctx)
 		if projects, err := h.store.ListProjects(ctx); err == nil {
 			for _, proj := range projects {
 				if isProjectAutopilotPlaying(proj, globalOn, false, h.projectDirectivePaused(ctx, proj.ID)) {
-					p.AutopilotState = "on"
+					p.AutopilotState = protocol.PulseAutopilotOn
 					break
 				}
 			}

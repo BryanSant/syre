@@ -302,13 +302,13 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 
 	// GET /api/projects/{id}/autopilot (works with SID too).
 	code, ap0 := doReq(http.MethodGet, "/api/projects/"+projSID+"/autopilot", "")
-	if code != http.StatusOK || ap0["play"] != false || ap0["state"] != AutopilotStatePaused {
+	if code != http.StatusOK || ap0["play"] != false || ap0["state"] != string(AutopilotStatePaused) {
 		t.Fatalf("GET project autopilot = %d %v", code, ap0)
 	}
 
 	// POST /api/projects/{id}/autopilot {"play": true} (user via UI/REST).
 	code, ap1 := doReq(http.MethodPost, "/api/projects/"+projID+"/autopilot", `{"play":true}`)
-	if code != http.StatusOK || ap1["play"] != true || ap1["state"] != AutopilotStatePlaying {
+	if code != http.StatusOK || ap1["play"] != true || ap1["state"] != string(AutopilotStatePlaying) {
 		t.Fatalf("POST project autopilot play=true = %d %v", code, ap1)
 	}
 
@@ -318,7 +318,7 @@ func TestAutopilotRESTMCPAndAuditAttribution(t *testing.T) {
 		t.Fatalf("PUT /api/settings autopilot_global = %d %v", code, setResp)
 	}
 	code, fleetAP := doReq(http.MethodGet, "/api/autopilot", "")
-	if code != http.StatusOK || fleetAP["global"] != true || fleetAP["state"] != AutopilotStatePlaying {
+	if code != http.StatusOK || fleetAP["global"] != true || fleetAP["state"] != string(AutopilotStatePlaying) {
 		t.Fatalf("GET /api/autopilot = %d %v", code, fleetAP)
 	}
 
