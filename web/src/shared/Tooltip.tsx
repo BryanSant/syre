@@ -40,6 +40,27 @@ function isTruncated(el: HTMLElement | undefined): boolean {
   return !!first && cut(first);
 }
 
+const DISPLAY_CLASSES = new Set([
+  'block',
+  'inline',
+  'inline-block',
+  'flex',
+  'inline-flex',
+  'grid',
+  'inline-grid',
+  'contents',
+  'hidden',
+]);
+
+/**
+ * Whether a trigger class sets the wrapper's display itself (`block`, `flex`…), so the
+ * default `inline-flex items-center` must not compete with it. Whole, unprefixed class
+ * names only: `flex-1`, `flex-col` and `overflow-hidden` set no display.
+ */
+export function setsDisplay(cls: string | undefined): boolean {
+  return (cls ?? '').split(/\s+/).some((c) => DISPLAY_CLASSES.has(c));
+}
+
 /** The control the tooltip describes: the wrapper's first element (not the sr-only text). */
 function controlOf(trigger: HTMLElement | undefined): HTMLElement | null {
   const first = trigger?.firstElementChild;
@@ -89,9 +110,7 @@ export function Tooltip(props: TooltipProps) {
     },
   );
 
-  const hasDisplayClass = createMemo(() =>
-    /\b(block|flex|inline-flex|inline-block|grid|inline-grid|hidden)\b/.test(props.triggerClass ?? ''),
-  );
+  const hasDisplayClass = createMemo(() => setsDisplay(props.triggerClass));
 
   return (
     <KTooltip

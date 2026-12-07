@@ -20,7 +20,7 @@ import { Popover } from './Popover';
 import { SessionTokenMeter } from './SessionTokenMeter';
 import { ShareDial } from './ShareDial';
 import { SpinnerLegend } from './SpinnerLegend';
-import { Tooltip } from './Tooltip';
+import { Tooltip, setsDisplay } from './Tooltip';
 import { UsageRing } from './UsageRing';
 
 /** Renders ui inside an app container: MarkdownView takes its theme from the app's ThemeService. */
@@ -153,6 +153,32 @@ describe('Shared UI primitives (Solid 2.0)', () => {
     flush();
     expect(screen.getByRole('button', { name: 'New chat' })).toBe(button);
     expect(button).toHaveAccessibleDescription('Back again');
+    unmount();
+  });
+
+  it('Tooltip keeps its inline-flex trigger unless the trigger class sets a display', () => {
+    expect(setsDisplay('block min-w-0')).toBe(true);
+    expect(setsDisplay('flex flex-1 items-center gap-2 min-w-0')).toBe(true);
+    // Names that only start like a display utility set none.
+    expect(setsDisplay('flex-1 min-w-0')).toBe(false);
+    expect(setsDisplay('flex-col overflow-hidden')).toBe(false);
+    expect(setsDisplay('sm:block')).toBe(false);
+    expect(setsDisplay(undefined)).toBe(false);
+
+    const { container, unmount } = render(() => (
+      <div>
+        <Tooltip text="Grows" triggerClass="flex-1 min-w-0">
+          <span>a</span>
+        </Tooltip>
+        <Tooltip text="Block" triggerClass="block min-w-0">
+          <span>b</span>
+        </Tooltip>
+      </div>
+    ));
+    const [grows, block] = [...container.querySelectorAll<HTMLElement>('div > span')];
+    expect(grows).toHaveClass('inline-flex', 'items-center', 'flex-1');
+    expect(block).toHaveClass('block');
+    expect(block).not.toHaveClass('inline-flex');
     unmount();
   });
 
