@@ -181,10 +181,13 @@ and then dropped.
 
 ## MCP
 
-Nothing in D1: the Orchestrator's schema budget left no room when this was built. The
-compact surface to add (D2) is `inspect kind=snapshot target=<chat>` (one line per turn:
-seq, repos, files changed, +/-; and the skipped files) and, if forks are wanted from the
-Orchestrator, `manage_work action=fork` that only requests it.
+`inspect kind=snapshot target=<chat>` (one enum value: the Orchestrator's schemas are
+2,054 of 2,500 tokens with it) reads the hub's rows: one line per turn and repo, `#2 api
+stored 2 files +5 -1`, with a row's error and up to three skipped files, a fork's origin
+first; `repo=` narrows it. Two turns are about 30 tokens. Not added: `manage_work
+action=fork` (a fork is a person's choice of machine and turn; if the Orchestrator should
+request one it would only request it), and an Issue/Worker profile `turn_diff` for agents
+(D2's reviewer tools).
 
 ## Not done (D1)
 

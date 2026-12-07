@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -239,4 +240,60 @@ func (u uploadScopes) AcceptsUpload(ctx context.Context, machine, scope string) 
 		}
 	}
 	return false
+}
+
+// snapshotTargetMsg is the error of inspect kind=snapshot without a target.
+const snapshotTargetMsg = "inspect kind=snapshot needs a target: a chat"
+
+// inspectSnapshot answers inspect kind=snapshot: a chat's turns (target its id or sid),
+// one line per turn and repo: its state, files changed, lines added and removed, and the
+// files it skipped. Read from the hub, whatever the machine is doing.
+func (s *FleetService) inspectSnapshot(ctx context.Context, req InspectRequest) (InspectResult, error) {
+	snaps := s.hub.mods.snapshots
+	if snaps == nil {
+		return InspectResult{}, &inspectFailure{Status: http.StatusServiceUnavailable, Msg: "this hub keeps no snapshots"}
+	}
+	if req.Target == "" {
+		return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: snapshotTargetMsg}
+	}
+	v, err := snaps.List(ctx, req.Target)
+	if err != nil {
+		if errors.Is(err, snapshot.ErrNotFound) {
+			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no chat " + req.Target}
+		}
+		return InspectResult{}, err
+	}
+	res := InspectResult{Target: req.Target, Kind: req.Kind, Repo: req.Repo}
+	var lines []string
+	if v.Fork != nil {
+		lines = append(lines, fmt.Sprintf("forked from turn %d of %s", v.Fork.FromSeq, v.Fork.FromChatID))
+	}
+	for _, t := range v.Turns {
+		for _, r := range t.Repos {
+			if req.Repo != "" && r.Repo != req.Repo {
+				continue
+			}
+			line := fmt.Sprintf("#%d %s %s", t.Seq, r.Repo, r.State)
+			if r.State == snapshot.StateStored {
+				line += fmt.Sprintf(" %d files +%d -%d", r.Stats.FilesChanged, r.Stats.Insertions, r.Stats.Deletions)
+			}
+			if r.Error != "" {
+				line += ": " + r.Error
+			}
+			for i, sk := range r.Skipped {
+				if i == 3 {
+					line += fmt.Sprintf(" (+%d more skipped)", len(r.Skipped)-3)
+					break
+				}
+				line += fmt.Sprintf("; skipped %s (%s)", sk.Path, sk.Reason)
+			}
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		res.MaxLines, res.Offset, res.Note = protocol.ClampInspectMaxLines(req.MaxLines), req.Offset, "no turn snapshots"
+		return res, nil
+	}
+	applyPage(&res, protocol.PageText(strings.Join(lines, "\n"), req.MaxLines, req.Offset))
+	return res, nil
 }

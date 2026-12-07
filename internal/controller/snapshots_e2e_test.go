@@ -14,6 +14,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/tokenbudget"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
@@ -148,6 +149,12 @@ func TestTurnSnapshotsEndToEnd(t *testing.T) {
 	if t2.Seq != 2 || t2.Before != t1.After || t2.Stats.FilesChanged != 2 {
 		t.Fatalf("turn 2 %+v (turn 1 %+v)", t2, t1)
 	}
+	// The Orchestrator's view: inspect kind=snapshot, one line per turn and repo.
+	ins, err := cs.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindSnapshot, Target: chat.SID})
+	if err != nil || !strings.Contains(ins.Text, "#1 api stored 1 files +1 -0") || !strings.Contains(ins.Text, "#2 api stored 2 files") {
+		t.Fatalf("inspect snapshot: %q %v", ins.Text, err)
+	}
+	tokenbudget.Assert(t, "inspect kind=snapshot, two turns", ins.Text, 250)
 	worktree := filepath.Join(rootA, ".syre", "issues", tk.SID, "api")
 	if refs := gitOut(t, worktree, "for-each-ref", "refs/syre/turns/"); strings.Contains(refs, "/1/api/") {
 		t.Fatalf("the machine kept a stored turn's refs:\n%s", refs)

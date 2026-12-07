@@ -45,6 +45,9 @@ const (
 	// proofs, each environment's latest application), or one application with each
 	// target's steps (docs/design/runbooks.md).
 	InspectKindRunbook InspectKind = "runbook"
+	// InspectKindSnapshot returns a chat's turn snapshots: per turn and repo its state,
+	// files changed and lines, and the files it skipped (docs/design/snapshots.md).
+	InspectKindSnapshot InspectKind = "snapshot"
 )
 
 const (
