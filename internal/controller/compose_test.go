@@ -37,6 +37,8 @@ var domainPackages = []string{
 	"internal/runbook",
 	"internal/runbook/spec",
 	"internal/runbook/runbookhttp",
+	"internal/snapshot",
+	"internal/snapshot/snapshothttp",
 	"internal/worker/hublink",
 	"internal/worker/blob",
 	"internal/worker/check",
@@ -45,6 +47,7 @@ var domainPackages = []string{
 	"internal/worker/maintenance",
 	"internal/worker/pipeline",
 	"internal/worker/runbook",
+	"internal/worker/snapshot",
 }
 
 // What a domain package never depends on: the hub's monolith, the god store and its

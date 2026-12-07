@@ -1172,6 +1172,15 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		// The orchestrator's playbooks (SYR-BPFVN), installed by syred for the agent.
 		open.Skills = orchestrator.OrchestratorSkills(cs.Agent)
 	}
+	if cs.QuestionID == "" && cs.ForkOf != "" {
+		// A chat forked from another's latest turn (docs/design/snapshots.md) starts as a
+		// fork of that chat's agent session, until it has a session of its own.
+		if parent, err := h.store.GetChatSession(ctx, cs.ForkOf); err == nil {
+			open.ForkFrom = parent.AgentSessionID
+		}
+	}
+	// Its checkouts are snapshotted as each turn starts and ends.
+	open.Snapshots = h.chatSnapshots(ctx, cs, open.Bindings)
 	// The chat's MCP tools are relayed by syred over its link (SYR-DTN92): the agent
 	// never needs a network path to the hub. The bearer token only reaches this chat's
 	// tools, and only through the link of the machine the chat runs on.
@@ -1384,8 +1393,13 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 			text = note + "\n\n" + text
 		}
 	}
+	// A forked chat's first prompt carries the conversation it was forked from.
+	if history := h.forkPreamble(ctx, cs.ID); history != "" {
+		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: history}, emitOpts{})
+		text = history + "\n\n" + text
+	}
 	if !h.sendWorkerJSON(wc, protocol.MsgAgentChatPrompt, protocol.AgentChatPrompt{
-		ChatID: cs.ID, TurnID: turnID, Text: text, Attachments: req.Attachments,
+		ChatID: cs.ID, TurnID: turnID, Text: text, Attachments: req.Attachments, TurnSeq: h.beginSnapshotTurn(ctx, cs, open),
 	}) {
 		e := protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: "The worker's send queue is full; try again.", Retryable: true}
 		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turnID, Error: &e}, emitOpts{})
@@ -1821,6 +1835,7 @@ func (h *Hub) deleteChat(ctx context.Context, cs store.ChatSession) error {
 	}
 	h.endDirectChatSession(ctx, cs, protocol.TaskStatusCompleted, "chat deleted")
 	h.forgetChat(cs.ID, cs.WorkerID)
+	h.publishChatDeleted(ctx, cs)
 	h.broadcastFleetUpdate("chat_session_deleted", cs.ID)
 	h.forgetActivity("chat:" + cs.ID)
 	return nil

@@ -33,3 +33,13 @@ type ProjectDeleted struct {
 }
 
 func (ProjectDeleted) EventType() string { return "work.project_deleted" }
+
+// ChatDeleted: a chat was deleted (a project's deletion deletes its chats with it, and
+// publishes ProjectDeleted only).
+type ChatDeleted struct {
+	ChatID    string `json:"chat_id"`
+	ChatSID   string `json:"chat_sid"`
+	ProjectID string `json:"project_id,omitempty"`
+}
+
+func (ChatDeleted) EventType() string { return "work.chat_deleted" }

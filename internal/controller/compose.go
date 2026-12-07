@@ -43,6 +43,9 @@ import (
 	"github.com/BryanSant/syre/internal/runbook/runbookhttp"
 	"github.com/BryanSant/syre/internal/runbook/runbooksql"
 	"github.com/BryanSant/syre/internal/secrets"
+	"github.com/BryanSant/syre/internal/snapshot"
+	"github.com/BryanSant/syre/internal/snapshot/snapshothttp"
+	"github.com/BryanSant/syre/internal/snapshot/snapshotsql"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -75,6 +78,8 @@ type modules struct {
 	maintenance *maintenance.Service
 	// registry is the OCI registry (nil for a hub without a blob store).
 	registry *registry.Service
+	// snapshots keeps chat turns' snapshots in the shadow repos.
+	snapshots *snapshot.Service
 	// pins are the blobs something besides artifact rows still needs (the deploy
 	// domain's live releases): retention keeps them and the artifacts that name them.
 	pins *blob.Pins
@@ -207,8 +212,20 @@ func (h *Hub) compose(cc composeConfig) error {
 		Issues: coreMaintenanceIssues{h}, Runbooks: runbookApplied{books}, Mirrors: hostedMirrors{h, git}, Fleet: h.dispatch,
 		Updates: browserUpdates{h}, Events: bus, Config: cc.maintenance, HubDir: cc.hubDir, Logger: h.logger,
 	})
+	snapDeps := snapshot.Deps{
+		Store: snapshotsql.New(db, outbox), Chats: coreSnapshotChats{h}, Repos: coreSnapshotRepos{h}, Fleet: h.dispatch, Events: bus,
+		Updates: browserUpdates{h}, Lifetime: h.ctx, Logger: h.logger,
+	}
+	if cc.gitDir != "" {
+		snapDeps.Shadows = git // the shadow repos live with the hosted repos
+	}
+	if disk != nil {
+		snapDeps.Blobs = disk // the bundles turns travel in
+	}
+	snaps := snapshot.New(snapDeps)
+	pins.Add("snapshots", snaps)
 	blobs := blob.New(blob.Deps{
-		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: pipes, Downloads: downloadScopes{deploys, git},
+		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: uploadScopes{pipes, snaps}, Downloads: downloadScopes{deploys, git, snaps},
 		Referrers: []blob.Referrer{pipes, pins}, Lifetime: h.ctx, Logger: h.logger,
 	})
 	var reg *registry.Service
@@ -255,10 +272,14 @@ func (h *Hub) compose(cc composeConfig) error {
 	events.On(bus, "maintenance.note-recovered", maint.OnRecovered)
 	events.On(bus, "maintenance.forget-deleted-project", maint.OnProjectDeleted)
 	events.On(bus, "pulse.maintenance-tripped", h.onMaintenanceResponded)
+	events.On(bus, "snapshot.clock-delivered-issue", snaps.OnMergeLanded)
+	events.On(bus, "snapshot.reap-deleted-chat", snaps.OnChatDeleted)
+	events.On(bus, "snapshot.reap-deleted-project", snaps.OnProjectDeleted)
+	events.On(bus, "snapshot.forget-deleted-repo", snaps.OnRepoDeleted)
 
 	h.mods = modules{
 		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, githost: git, runbooks: books, maintenance: maint, registry: reg,
-		pins: pins,
+		snapshots: snaps, pins: pins,
 		retention: []retentionStep{{name: "pipeline", batch: func(ctx context.Context, now time.Time, days RetentionDays, limit int) (store.CompactBatchResult, error) {
 			res, err := pipes.Compact(ctx, now, pipeline.Retention{KeepPassed: days.ArtifactRuns, EndedFor: time.Duration(days.PipelineDays) * 24 * time.Hour}, limit)
 			if errors.Is(err, pipeline.ErrKeepUnavailable) {
@@ -274,9 +295,12 @@ func (h *Hub) compose(cc composeConfig) error {
 		}}, {name: "maintenance", batch: func(ctx context.Context, _ time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
 			n, done, err := maint.Compact(ctx, maintenance.DefaultRetention, limit)
 			return store.CompactBatchResult{Rows: int64(n), Items: n, Done: done}, err
+		}}, {name: "snapshots", batch: func(ctx context.Context, now time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
+			res, err := snaps.Compact(ctx, now, limit)
+			return store.CompactBatchResult{Rows: res.Rows, Items: int(res.Rows), Done: res.Done}, err
 		}}},
 		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs), githostapi.New(git), runbookhttp.New(books),
-			maintenancehttp.New(maint)},
+			maintenancehttp.New(maint), snapshothttp.New(snaps)},
 	}
 	if reg != nil {
 		// Before the blob collector (the pass's last step): what the registry forgets
