@@ -1005,6 +1005,19 @@ type FleetUpdatePayload struct {
 	// Stall carries a session's stall state (protocol.SessionStall) when Kind is "stall";
 	// "stall_deleted" uses DeletedID (the chat id).
 	Stall any `json:"stall,omitzero"`
+	// TurnSnapshot carries one turn's snapshots of one repo (snapshot.RepoView) when Kind
+	// is "turn_snapshot" (docs/design/snapshots.md).
+	TurnSnapshot any `json:"turn_snapshot,omitzero"`
+	// ReviewRound, ReviewComment and ReviewGuide carry a review round, an inline comment
+	// and a Change Guide when Kind is "review_round", "review_comment" or "review_guide"
+	// (docs/design/review.md).
+	ReviewRound   any `json:"review_round,omitzero"`
+	ReviewComment any `json:"review_comment,omitzero"`
+	ReviewGuide   any `json:"review_guide,omitzero"`
+	// EpicMerge and EpicFinal carry a child's fan-in and an epic's final gate when Kind is
+	// "epic_merge" or "epic_final" (docs/design/epic-consolidator.md).
+	EpicMerge any `json:"epic_merge,omitzero"`
+	EpicFinal any `json:"epic_final,omitzero"`
 }
 
 // Policy directive kinds.

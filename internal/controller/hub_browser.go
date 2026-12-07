@@ -540,6 +540,18 @@ func (h *Hub) broadcastFleetUpdate(kind string, item any) {
 		p.AlertSource = item
 	case "registry_push":
 		p.RegistryPush = item
+	case "turn_snapshot":
+		p.TurnSnapshot = item
+	case "review_round":
+		p.ReviewRound = item
+	case "review_comment":
+		p.ReviewComment = item
+	case "review_guide":
+		p.ReviewGuide = item
+	case "epic_merge":
+		p.EpicMerge = item
+	case "epic_final":
+		p.EpicFinal = item
 	case "issue_deleted", "space_deleted", "worker_deleted", "workspace_deleted", "project_deleted", "repo_deleted", "worktree_deleted", "chat_session_deleted", "device_revoked", "stall_deleted":
 		if id, ok := item.(string); ok {
 			p.DeletedID = id
