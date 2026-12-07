@@ -53,6 +53,13 @@ describe('transcript reducer', () => {
     expect(s.status).not.toBe('failed');
   });
 
+  it('shows a machine switch as a notice with its summary', () => {
+    const s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('machine_switched', { text: 'Moved from desk to mini-pc: 2 checkouts restored, session moved.' }),
+    ]);
+    expect(s.items).toEqual([expect.objectContaining({ type: 'notice', text: expect.stringContaining('Moved from desk') })]);
+  });
+
   it('streams message_delta text and replaces it with the final message', () => {
     const events = sampleTurn();
     let s = emptyTranscript(FIXTURE_CHAT_ID);

@@ -10,7 +10,7 @@
 export type IncidentState = 'open' | 'resolved';
 
 /** What a check looks at (protocol.CheckKind). */
-export type CheckKind = 'health' | 'unit' | 'log';
+export type CheckKind = 'health' | 'unit' | 'log' | 'alert';
 
 /** A check's state as a machine reports it (protocol.CheckState). */
 export type CheckState = 'ok' | 'failing';
@@ -119,6 +119,8 @@ export function checkKindLabel(kind: CheckKind): string {
       return 'unit';
     case 'log':
       return 'log';
+    case 'alert':
+      return 'alert';
   }
 }
 

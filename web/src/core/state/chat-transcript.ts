@@ -406,6 +406,7 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
     }
 
     case AGENT_EVENT.notice:
+    case AGENT_EVENT.machineSwitched:
       return ev.text ? { ...s, items: [...s.items, { type: 'notice', key: `notice:${ev.seq || s.items.length}`, turnId, text: ev.text, at }] } : s;
 
     case AGENT_EVENT.error: {

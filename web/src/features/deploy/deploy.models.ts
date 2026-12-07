@@ -21,8 +21,8 @@ export type DeployState =
 /** A deploy's health gate verdict ("" or absent when the gate was not reached; HealthVerdict in Go). */
 export type HealthVerdict = 'passed' | 'failed' | 'none';
 
-/** A deploy file's service kind (ServiceKind in Go): a systemd unit, a compose project, static files. */
-export type ServiceKind = 'binary' | 'compose' | 'static';
+/** A deploy file's service kind (ServiceKind in Go): a systemd unit, a compose project, an image, static files. */
+export type ServiceKind = 'binary' | 'compose' | 'image' | 'static';
 
 /** What asked for a deploy: a new release, a promotion from the previous environment, a rollback. */
 export type DeployTrigger = 'release' | 'promote' | 'rollback';

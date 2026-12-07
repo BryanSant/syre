@@ -28,6 +28,8 @@ export const AGENT_EVENT = {
   /** Something the user should know that is neither the agent's words nor a failure. */
   notice: 'notice',
   steerHeard: 'steer_heard',
+  /** The hub moved the idle chat to another machine (text: a one-line summary). */
+  machineSwitched: 'machine_switched',
 } as const;
 /** What an AgentChatEvent says (ChatEventKind in Go). */
 export type ChatEventKind = (typeof AGENT_EVENT)[keyof typeof AGENT_EVENT];
@@ -212,7 +214,8 @@ export type ErrorKind =
   | 'stalled'
   | 'memory_pressure_shed'
   | 'host_memory_full'
-  | 'migration';
+  | 'migration'
+  | 'prepare';
 
 export interface AgentChatError {
   kind: ErrorKind;
