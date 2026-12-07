@@ -56,7 +56,10 @@ type Config struct {
 	// Changed is told when an operation ended, so what runs here may have changed (the
 	// checks look again at once; nil: nobody is told).
 	Changed func()
-	Logger  *slog.Logger
+	// Containers finds the container runtime and compose command compose services run
+	// with (nil: DetectContainers). It is asked once, when a compose service is applied.
+	Containers func(ctx context.Context) (Containers, error)
+	Logger     *slog.Logger
 }
 
 // Applier applies deploys on this machine.
@@ -73,13 +76,17 @@ type Applier struct {
 	now           func() time.Time
 	// refusal is why this machine applies no deploy ("" it does: Linux).
 	refusal string
-	// user is who the units run as (loginctl's lingering is per user).
-	user string
+	// user is who the units run as (loginctl's lingering is per user); home is its home
+	// (passwd), where the user's units, and so the container runtime's storage, are.
+	user, home string
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex // per environment directory
 	// oomAdj is what units ask for as OOMScoreAdjust, once known (oomScoreAdj).
 	oomAdj *int
+	// detect finds the container runtime; found is what it found (containers).
+	detect func(ctx context.Context) (Containers, error)
+	found  *Containers
 }
 
 // oomScoreAdj is the OOMScoreAdjust a deployed unit asks for: DeployedOOMAdj, or the
@@ -103,7 +110,7 @@ func NewApplier(cfg Config) *Applier {
 	a := &Applier{
 		root: cfg.Root, unitDir: cfg.UnitDir, run: cfg.Runner, download: cfg.Download, report: cfg.Report, status: cfg.Status,
 		changed: cfg.Changed, noHealthGrace: cfg.NoHealthGrace, logger: cfg.Logger, now: time.Now, refusal: platformRefusal(),
-		locks: map[string]*sync.Mutex{},
+		locks: map[string]*sync.Mutex{}, detect: cfg.Containers,
 		// Health URLs are the machine's own services: never through a proxy, never kept open.
 		http: &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}},
 	}
@@ -128,8 +135,11 @@ func NewApplier(cfg Config) *Applier {
 	if a.changed == nil {
 		a.changed = func() {}
 	}
+	if a.detect == nil {
+		a.detect = DetectContainers
+	}
 	if u, err := user.Current(); err == nil && u.Username != "" {
-		a.user = u.Username
+		a.user, a.home = u.Username, u.HomeDir
 	} else {
 		a.user = strconv.Itoa(os.Getuid())
 	}
@@ -175,8 +185,14 @@ func (a *Applier) finish(e envDir, st *State, res protocol.DeployResult, rec Rec
 	a.report(res)
 	st.Op = nil
 	a.save(e, *st)
-	if err := prune(e, *st); err != nil {
+	pruned, rels, err := prune(e, *st)
+	if err != nil {
 		a.logger.Warn("deploy: removing old releases failed", "dir", e.dir, "err", err)
+	}
+	if hasComposeIn(pruned) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		a.untagImages(ctx, pruned, rels)
+		cancel()
 	}
 	a.changed()
 }
@@ -559,19 +575,21 @@ func validateApply(root string, p protocol.DeployApply) (envDir, error) {
 		seen[sv.Name] = true
 		switch sv.Kind {
 		case protocol.ServiceBinary:
-		case protocol.ServiceCompose, protocol.ServiceStatic:
+			if !validSegment(sv.Artifact.Name) {
+				errs = append(errs, fmt.Errorf("%s: artifact %q is not a file name", where, sv.Artifact.Name))
+			}
+			if _, err := blob.ParseDigest(sv.Artifact.Digest); err != nil {
+				errs = append(errs, fmt.Errorf("%s: artifact digest: %w", where, err))
+			}
+			if !strings.Contains(sv.Run, spec.BinToken) {
+				errs = append(errs, fmt.Errorf("%s: run does not start the artifact (%s)", where, spec.BinToken))
+			}
+		case protocol.ServiceCompose:
+			errs = append(errs, validateCompose(where, sv)...)
+		case protocol.ServiceStatic:
 			errs = append(errs, fmt.Errorf("%s: syred does not deploy %s services yet", where, sv.Kind))
 		default:
 			errs = append(errs, fmt.Errorf("%s: unknown kind %q", where, sv.Kind))
-		}
-		if !validSegment(sv.Artifact.Name) {
-			errs = append(errs, fmt.Errorf("%s: artifact %q is not a file name", where, sv.Artifact.Name))
-		}
-		if _, err := blob.ParseDigest(sv.Artifact.Digest); err != nil {
-			errs = append(errs, fmt.Errorf("%s: artifact digest: %w", where, err))
-		}
-		if !strings.Contains(sv.Run, spec.BinToken) {
-			errs = append(errs, fmt.Errorf("%s: run does not start the artifact (%s)", where, spec.BinToken))
 		}
 		if h := sv.Health; h != nil {
 			if u, err := url.Parse(h.HTTP); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -605,20 +623,40 @@ func (a *Applier) layOut(ctx context.Context, e envDir, p protocol.DeployApply) 
 	if err := os.Chtimes(dir, now, now); err != nil {
 		return Manifest{}, err
 	}
+	var c Containers
+	if hasCompose(p.Services) {
+		var err error
+		if c, err = a.containers(ctx); err != nil {
+			return Manifest{}, err
+		}
+	}
 	for _, sv := range p.Services {
 		sdir := filepath.Join(dir, sv.Name)
 		if err := os.MkdirAll(sdir, 0o700); err != nil {
 			return Manifest{}, err
 		}
-		bin := filepath.Join(sdir, sv.Artifact.Name)
-		if !hasBlob(bin, sv.Artifact.Digest) {
-			a.sendStatus(p.DeployID, protocol.DeployApplying, "fetching "+sv.Artifact.Name)
-			if _, err := a.download(ctx, p.DeployID, sv.Artifact.Digest, bin); err != nil {
-				return Manifest{}, fmt.Errorf("fetching %s: %w", sv.Artifact.Name, err)
+		switch sv.Kind {
+		case protocol.ServiceCompose:
+			for _, im := range sv.Images {
+				a.sendStatus(p.DeployID, protocol.DeployApplying, "loading image "+im.Name)
+				if err := a.ensureImage(ctx, e, p.DeployID, p.ReleaseDir, im, c); err != nil {
+					return Manifest{}, err
+				}
 			}
-		}
-		if err := os.Chmod(bin, 0o755); err != nil {
-			return Manifest{}, err
+			if err := atomicfile.Write(filepath.Join(sdir, composeFile), []byte(sv.Compose), 0o600); err != nil {
+				return Manifest{}, err
+			}
+		case protocol.ServiceBinary, protocol.ServiceStatic:
+			bin := filepath.Join(sdir, sv.Artifact.Name)
+			if !hasBlob(bin, sv.Artifact.Digest) {
+				a.sendStatus(p.DeployID, protocol.DeployApplying, "fetching "+sv.Artifact.Name)
+				if _, err := a.download(ctx, p.DeployID, sv.Artifact.Digest, bin); err != nil {
+					return Manifest{}, fmt.Errorf("fetching %s: %w", sv.Artifact.Name, err)
+				}
+			}
+			if err := os.Chmod(bin, 0o755); err != nil {
+				return Manifest{}, err
+			}
 		}
 		if sv.SecretSet != "" || len(sv.Secrets) > 0 {
 			if err := writeSecrets(sdir, sv.Secrets); err != nil {
@@ -669,6 +707,15 @@ func (a *Applier) activate(ctx context.Context, e envDir, st *State, rel string,
 		}
 	}
 	units := unitNames(e, man)
+	var c Containers
+	if hasCompose(man.Services) {
+		var err error
+		if c, err = a.containers(ctx); err != nil {
+			return err
+		}
+	}
+	// Compose projects come down with the file that started them, before the link moves.
+	a.stopCompose(ctx, e, st)
 	var errs []error
 	systemctl := func(args ...string) error {
 		_, err := a.run.Run(ctx, "systemctl", append([]string{"--user"}, args...)...)
@@ -690,7 +737,11 @@ func (a *Applier) activate(ctx context.Context, e envDir, st *State, rel string,
 	}
 	for _, sv := range man.Services {
 		u := UnitName(e.project, e.environment, sv.Name)
-		if err := atomicfile.Write(filepath.Join(a.unitDir, u), []byte(unitFile(e, sv, man.ReleaseSID, a.oomScoreAdj(ctx))), 0o644); err != nil {
+		text := unitFile(e, sv, man.ReleaseSID, a.oomScoreAdj(ctx))
+		if sv.Kind == protocol.ServiceCompose {
+			text = composeUnit(e, sv, man.ReleaseSID, a.oomScoreAdj(ctx), c)
+		}
+		if err := atomicfile.Write(filepath.Join(a.unitDir, u), []byte(text), 0o644); err != nil {
 			return err
 		}
 	}

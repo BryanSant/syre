@@ -369,18 +369,26 @@ func (s *Store) DeleteSecretSet(ctx context.Context, envID, name string) (bool, 
 
 // --- heads ------------------------------------------------------------------------
 
-const headCols = `project_id, repo_id, repo, run_id, run_sid, sha, passed, deploy_file, problem, finished_at`
+const headCols = `project_id, repo_id, repo, run_id, run_sid, sha, passed, deploy_file, compose_json, problem, finished_at`
 
 // PutHead records a repo's latest run, unless the head on record is of another run that
 // finished later.
 func (s *Store) PutHead(ctx context.Context, h deploy.Head) (bool, error) {
-	return affected(s.db.ExecContext(ctx, `INSERT INTO deploy_heads (`+headCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?)
+	compose := h.ComposeFiles
+	if compose == nil {
+		compose = map[string]string{}
+	}
+	raw, err := json.Marshal(compose, json.Deterministic(true))
+	if err != nil {
+		return false, err
+	}
+	return affected(s.db.ExecContext(ctx, `INSERT INTO deploy_heads (`+headCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)
 		ON CONFLICT (project_id, repo_id) DO UPDATE SET repo = excluded.repo, run_id = excluded.run_id, run_sid = excluded.run_sid,
-		sha = excluded.sha, passed = excluded.passed, deploy_file = excluded.deploy_file,
+		sha = excluded.sha, passed = excluded.passed, deploy_file = excluded.deploy_file, compose_json = excluded.compose_json,
 		problem = CASE WHEN deploy_heads.run_id = excluded.run_id THEN deploy_heads.problem ELSE '' END,
 		finished_at = excluded.finished_at
 		WHERE deploy_heads.run_id = excluded.run_id OR deploy_heads.finished_at <= excluded.finished_at`,
-		h.ProjectID, h.RepoID, h.Repo, h.RunID, h.RunSID, h.SHA, boolInt(h.Passed), h.DeployFile, formatTime(h.FinishedAt)))
+		h.ProjectID, h.RepoID, h.Repo, h.RunID, h.RunSID, h.SHA, boolInt(h.Passed), h.DeployFile, string(raw), formatTime(h.FinishedAt)))
 }
 
 // SetHeadProblem records why a head cannot be released.
@@ -399,12 +407,15 @@ func (s *Store) ListHeads(ctx context.Context, projectID string) ([]deploy.Head,
 	var out []deploy.Head
 	for rows.Next() {
 		var (
-			h        deploy.Head
-			passed   int
-			finished string
+			h                 deploy.Head
+			passed            int
+			compose, finished string
 		)
-		if err := rows.Scan(&h.ProjectID, &h.RepoID, &h.Repo, &h.RunID, &h.RunSID, &h.SHA, &passed, &h.DeployFile, &h.Problem, &finished); err != nil {
+		if err := rows.Scan(&h.ProjectID, &h.RepoID, &h.Repo, &h.RunID, &h.RunSID, &h.SHA, &passed, &h.DeployFile, &compose, &h.Problem, &finished); err != nil {
 			return nil, err
+		}
+		if err := json.Unmarshal([]byte(compose), &h.ComposeFiles); err != nil {
+			return nil, fmt.Errorf("head of %s: compose files: %w", h.Repo, err)
 		}
 		h.Passed, h.FinishedAt = passed != 0, parseTime(finished)
 		out = append(out, h)

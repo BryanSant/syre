@@ -3,6 +3,8 @@ package container
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -110,6 +112,39 @@ func sortRuntimes(rs []protocol.ContainerRuntime) {
 			rs[j], rs[j-1] = rs[j-1], rs[j]
 		}
 	}
+}
+
+// ComposeCommand is the compose command that runs a compose project with runtime rt, as
+// an argv prefix (docs/design/factory.md, "Compose services"):
+//
+//   - Podman: podman-compose when it is on PATH (it drives podman directly, no socket),
+//     else `podman compose` when Podman finds a compose provider for it;
+//   - Docker: `docker compose` (the plugin), else docker-compose.
+//
+// A compose command of the other runtime would start the project with images the
+// runtime that loaded them does not have, so none is taken.
+func ComposeCommand(ctx context.Context, rt protocol.ContainerRuntime) ([]string, error) {
+	c, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	switch rt.Name {
+	case "podman":
+		if p, err := lookPath("podman-compose"); err == nil {
+			return []string{p}, nil
+		}
+		if _, err := runProbe(c, rt.Path, "compose", "version"); err == nil {
+			return []string{rt.Path, "compose"}, nil
+		}
+		return nil, errors.New("podman has no compose command here: install podman-compose (or docker-compose, which `podman compose` uses with the podman socket)")
+	case "docker":
+		if _, err := runProbe(c, rt.Path, "compose", "version"); err == nil {
+			return []string{rt.Path, "compose"}, nil
+		}
+		if p, err := lookPath("docker-compose"); err == nil {
+			return []string{p}, nil
+		}
+		return nil, errors.New("docker has no compose command here: install the Docker Compose plugin")
+	}
+	return nil, fmt.Errorf("unknown container runtime %q", rt.Name)
 }
 
 // Preferred is the runtime hermetic_container uses (the first of rs).

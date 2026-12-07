@@ -8,6 +8,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -34,9 +35,11 @@ type fakeDeployer struct {
 	// failHealth names releases (by sid) whose health gate fails here; logLine is what the
 	// failing service printed (the hub redacts secret values in it).
 	failHealth map[string]bool
-	logLine    string
-	rollbacks  []protocol.DeployRollback
-	gets       map[string]chan protocol.Envelope
+	// healthyOnly, when set, is the one release (sid) whose health gate passes here.
+	healthyOnly string
+	logLine     string
+	rollbacks   []protocol.DeployRollback
+	gets        map[string]chan protocol.Envelope
 }
 
 func newFakeDeployer(t *testing.T, w *fakeWorker) *fakeDeployer {
@@ -92,19 +95,45 @@ func (d *fakeDeployer) apply(p protocol.DeployApply) {
 	started := time.Now().UTC()
 	d.w.send(protocol.MsgDeployStatus, protocol.DeployStatus{DeployID: p.DeployID, State: protocol.DeployApplying, Note: "fetching artifacts", At: started})
 	for _, sv := range p.Services {
-		data, err := d.fetch(p.DeployID, sv.Artifact.Digest)
-		if err != "" {
-			d.w.send(protocol.MsgDeployResult, protocol.DeployResult{DeployID: p.DeployID, State: protocol.DeployFailed,
-				Error: "fetching " + sv.Artifact.Name + ": " + err, StartedAt: started, FinishedAt: time.Now().UTC()})
-			return
+		// A binary service's artifact; a compose service's images, each pulled by digest
+		// like syred does: the manifest, then what it names.
+		want := []string{sv.Artifact.Digest}
+		if sv.Kind == protocol.ServiceCompose {
+			want = nil
+			for _, im := range sv.Images {
+				want = append(want, im.Digest)
+			}
 		}
-		d.mu.Lock()
-		d.fetched[sv.Artifact.Digest] = data
-		d.mu.Unlock()
+		for len(want) > 0 {
+			dg := want[0]
+			want = want[1:]
+			data, err := d.fetch(p.DeployID, dg)
+			if err != "" {
+				d.w.send(protocol.MsgDeployResult, protocol.DeployResult{DeployID: p.DeployID, State: protocol.DeployFailed,
+					Error: "fetching " + dg + ": " + err, StartedAt: started, FinishedAt: time.Now().UTC()})
+				return
+			}
+			d.mu.Lock()
+			d.fetched[dg] = data
+			d.mu.Unlock()
+			for _, im := range sv.Images {
+				if im.Digest != dg {
+					continue
+				}
+				m, perr := oci.ParseManifest(im.MediaType, data)
+				if perr != nil {
+					d.t.Errorf("image %s: %v", im.Name, perr)
+					continue
+				}
+				for _, b := range m.Blobs {
+					want = append(want, string(b.Digest))
+				}
+			}
+		}
 	}
 	d.w.send(protocol.MsgDeployStatus, protocol.DeployStatus{DeployID: p.DeployID, State: protocol.DeployHealthCheck, Note: "waiting for health", At: time.Now().UTC()})
 	d.mu.Lock()
-	fail, line := d.failHealth[p.ReleaseSID], d.logLine
+	fail, line := d.failHealth[p.ReleaseSID] || (d.healthyOnly != "" && d.healthyOnly != p.ReleaseSID), d.logLine
 	d.mu.Unlock()
 	res := protocol.DeployResult{DeployID: p.DeployID, State: protocol.DeploySucceeded, Health: protocol.HealthPassed, StartedAt: started, FinishedAt: time.Now().UTC()}
 	if fail {

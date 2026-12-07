@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -41,7 +42,7 @@ func (s *Service) OnRunFinished(ctx context.Context, _ events.Meta, ev pipeline.
 		return nil
 	}
 	newer, err := s.store.PutHead(ctx, Head{ProjectID: ev.ProjectID, RepoID: ev.RepoID, Repo: ev.Repo, RunID: ev.RunID,
-		RunSID: ev.RunSID, SHA: ev.SHA, Passed: ev.Passed(), DeployFile: ev.DeployFile, FinishedAt: ev.FinishedAt})
+		RunSID: ev.RunSID, SHA: ev.SHA, Passed: ev.Passed(), DeployFile: ev.DeployFile, ComposeFiles: ev.ComposeFiles, FinishedAt: ev.FinishedAt})
 	if err != nil {
 		return err
 	}
@@ -158,16 +159,24 @@ func (s *Service) pin(ctx context.Context, h Head) ([]protocol.DeployService, st
 	}
 	out := make([]protocol.DeployService, 0, len(f.Services))
 	for _, sv := range f.Services {
-		art, err := s.artifacts.FindArtifact(ctx, h.RepoID, h.SHA, sv.Artifact)
-		if errors.Is(err, pipeline.ErrNotFound) {
-			return nil, fmt.Sprintf("service %s names artifact %s, which no passed run of %s at %s produced", sv.Name, sv.Artifact, h.Repo, short(h.SHA))
+		ds := protocol.DeployService{Name: sv.Name, Kind: sv.Kind, Repo: h.Repo, SHA: h.SHA, Logs: sv.Logs, SecretSet: sv.Secrets}
+		switch sv.Kind {
+		case protocol.ServiceBinary:
+			art, err := s.artifacts.FindArtifact(ctx, h.RepoID, h.SHA, sv.Artifact)
+			if errors.Is(err, pipeline.ErrNotFound) {
+				return nil, fmt.Sprintf("service %s names artifact %s, which no passed run of %s at %s produced", sv.Name, sv.Artifact, h.Repo, short(h.SHA))
+			}
+			if err != nil {
+				return nil, err.Error()
+			}
+			ds.Artifact, ds.Run = protocol.DeployArtifact{Name: art.Name, Digest: art.Digest, Size: art.Size}, sv.Run
+		case protocol.ServiceCompose:
+			if problem := s.pinCompose(ctx, h, sv, &ds); problem != "" {
+				return nil, problem
+			}
+		case protocol.ServiceStatic:
+			return nil, fmt.Sprintf("service %s: %s services are not deployable yet", sv.Name, sv.Kind)
 		}
-		if err != nil {
-			return nil, err.Error()
-		}
-		ds := protocol.DeployService{Name: sv.Name, Kind: protocol.ServiceBinary, Repo: h.Repo, SHA: h.SHA,
-			Artifact: protocol.DeployArtifact{Name: art.Name, Digest: art.Digest, Size: art.Size},
-			Run:      sv.Run, Logs: sv.Logs, SecretSet: sv.Secrets}
 		if hc := sv.Health; hc != nil {
 			ds.Health = &protocol.DeployHealth{HTTP: hc.HTTP, IntervalMS: hc.Interval.Milliseconds(), TimeoutMS: hc.Timeout.Milliseconds(),
 				StartGraceMS: hc.StartGrace.Milliseconds()}
@@ -175,6 +184,39 @@ func (s *Service) pin(ctx context.Context, h Head) ([]protocol.DeployService, st
 		out = append(out, ds)
 	}
 	return out, ""
+}
+
+// pinCompose pins a compose service: each image it maps, built by a passed run of the
+// head's commit, and its compose file from that commit with those images' digests in
+// it. The problem says why it cannot be pinned.
+func (s *Service) pinCompose(ctx context.Context, h Head, sv spec.Service, ds *protocol.DeployService) string {
+	text, ok := h.ComposeFiles[sv.Compose]
+	switch {
+	case !ok:
+		return fmt.Sprintf("service %s: its compose file %s is not at %s", sv.Name, sv.Compose, short(h.SHA))
+	case len(text) > protocol.DeployFileMax:
+		return fmt.Sprintf("service %s: its compose file %s is larger than %d bytes", sv.Name, sv.Compose, protocol.DeployFileMax)
+	}
+	refs := map[string]string{}
+	for _, svc := range slices.Sorted(maps.Keys(sv.Images)) {
+		name := sv.Images[svc]
+		img, err := s.artifacts.FindImage(ctx, h.RepoID, h.SHA, name)
+		if errors.Is(err, pipeline.ErrNotFound) {
+			return fmt.Sprintf("service %s runs image %s (compose service %s), which no passed run of %s at %s built", sv.Name, name, svc, h.Repo, short(h.SHA))
+		}
+		if err != nil {
+			return err.Error()
+		}
+		di := deployImage(svc, img)
+		ds.Images = append(ds.Images, di)
+		refs[svc] = di.Ref + "@" + di.Digest
+	}
+	pinned, err := pinCompose(text, refs)
+	if err != nil {
+		return fmt.Sprintf("service %s: compose file %s at %s %s", sv.Name, sv.Compose, short(h.SHA), oneLine(err.Error()))
+	}
+	ds.Compose = pinned
+	return ""
 }
 
 // releaseKey is a release's content: its repos' commits and its pinned services.

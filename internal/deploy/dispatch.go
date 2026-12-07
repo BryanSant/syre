@@ -159,7 +159,9 @@ func (s *Service) applyPayload(ctx context.Context, d Deploy) (protocol.DeployAp
 	}
 	opened := map[string]protocol.SecretValues{}
 	for _, sv := range rel.Services {
-		if sv.Kind != protocol.ServiceBinary {
+		switch sv.Kind {
+		case protocol.ServiceBinary, protocol.ServiceCompose:
+		case protocol.ServiceStatic:
 			return out, fmt.Errorf("service %s is a %s service, which syred does not deploy yet", sv.Name, sv.Kind)
 		}
 		if sv.SecretSet != "" {
@@ -512,7 +514,7 @@ func (s *Service) AcceptsDownload(ctx context.Context, machine, scope string, d 
 			continue
 		}
 		for _, sv := range rel.Services {
-			if sv.Artifact.Digest == string(d) {
+			if slices.Contains(sv.Digests(), string(d)) {
 				return true
 			}
 		}
@@ -538,7 +540,7 @@ func (s *Service) ReferencedDigests(ctx context.Context) ([]blob.Digest, error) 
 			continue
 		}
 		for _, sv := range r.Services {
-			if d := strings.TrimSpace(sv.Artifact.Digest); d != "" {
+			for _, d := range sv.Digests() {
 				out = append(out, blob.Digest(d))
 			}
 		}

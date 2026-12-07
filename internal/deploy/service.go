@@ -61,10 +61,12 @@ type Machines interface {
 	Machine(ctx context.Context, ref string) (Machine, error)
 }
 
-// Artifacts finds the artifact a deploy file names: the pipeline domain's Service.
-// Errors wrap pipeline.ErrNotFound when there is none.
+// Artifacts finds the artifact (or, for a compose service, the image) a deploy file
+// names: the pipeline domain's Service. Errors wrap pipeline.ErrNotFound when there is
+// none.
 type Artifacts interface {
 	FindArtifact(ctx context.Context, repoID, sha, name string) (pipeline.Artifact, error)
+	FindImage(ctx context.Context, repoID, sha, name string) (pipeline.Image, error)
 }
 
 // Sealer seals a secret set's values at rest, bound to the set's id (the hub's secret

@@ -219,12 +219,23 @@ func releaseText(rel deploy.Release) string {
 	}
 	b.WriteString("\nrepos: " + strings.Join(parts, "; "))
 	parts = parts[:0]
-	for _, sv := range rel.Services {
-		dg := sv.Artifact.Digest
+	short := func(dg string) string {
 		if len(dg) > len("sha256:")+12 {
-			dg = dg[:len("sha256:")+12]
+			return dg[:len("sha256:")+12]
 		}
-		parts = append(parts, sv.Name+" "+sv.Artifact.Name+" "+dg)
+		return dg
+	}
+	for _, sv := range rel.Services {
+		switch sv.Kind {
+		case protocol.ServiceCompose:
+			imgs := make([]string, 0, len(sv.Images))
+			for _, im := range sv.Images {
+				imgs = append(imgs, im.Service+"="+im.Name+"@"+short(im.Digest))
+			}
+			parts = append(parts, sv.Name+" compose "+strings.Join(imgs, ","))
+		case protocol.ServiceBinary, protocol.ServiceStatic:
+			parts = append(parts, sv.Name+" "+sv.Artifact.Name+" "+short(sv.Artifact.Digest))
+		}
 	}
 	b.WriteString("\nservices: " + strings.Join(parts, "; "))
 	return b.String()
