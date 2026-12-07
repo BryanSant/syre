@@ -64,7 +64,7 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
     cwd: repo,
   });
   await page.goto(`${env.baseURL}/work/${chat.sid}`);
-  const reply = page.locator('sy-session-tab').getByTestId('composer-input');
+  const reply = page.locator('[data-testid="session-tab"]').getByTestId('composer-input');
   await reply.fill('mock_edit_file please');
   await reply.press('Enter');
 
@@ -72,13 +72,13 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
   // same chat), by its title's verb.
   const card = (verb: string) =>
     page
-      .locator('sy-session-tab sy-tool-call-card')
+      .locator('[data-testid="session-tab"] [data-testid="tool-call-card"]')
       .filter({ has: page.locator('[data-tool-status="completed"]') })
       .filter({ has: page.getByTestId('tool-title').filter({ hasText: new RegExp(`^${verb}\\b`) }) });
   const write = card('Write');
   const edit = card('Edit');
   // The turn's tool calls fold into its work details once it ends.
-  await page.locator('sy-session-tab').getByRole('button', { name: /^Show work details/ }).click({ timeout: 20_000 });
+  await page.locator('[data-testid="session-tab"]').getByRole('button', { name: /^Show work details/ }).click({ timeout: 20_000 });
   await expect(write).toHaveCount(1, { timeout: 20_000 });
   await expect(edit).toHaveCount(1, { timeout: 20_000 });
   const file = path.join(repo, 'mock-notes', 'plan.go');
@@ -96,15 +96,17 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
   const modal = page.getByTestId('file-viewer-modal');
   await expect(modal.getByTestId('file-viewer-bar')).toContainText('As written');
   await expect(modal.getByTestId('file-viewer-note')).toHaveCount(0);
-  await expect(modal.locator('.monaco-editor .view-lines')).toContainText('package notes', { timeout: 20_000 });
-  await modal.locator('.monaco-editor .view-lines').click();
+  await expect(modal.locator('[data-testid="shiki-code-view"]')).toContainText('package notes', { timeout: 20_000 });
+  await modal.locator('[data-testid="shiki-code-view"]').click();
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
-  await expect(modal.locator('.monaco-editor .view-lines')).toContainText('step 120: keep going');
+  await expect(modal.locator('[data-testid="shiki-code-view"]')).toContainText('step 120: keep going');
   // The dialog title is the file name; its tooltip is the absolute path (SYR-0FSFF).
   const title = modal.getByTestId('file-viewer-title');
   await expect(title).toHaveText('plan.go');
-  await expect(title).toHaveAttribute('aria-describedby', /sy-tooltip-/);
-  await expect(page.locator(`[id="${await title.getAttribute('aria-describedby')}"]`)).toHaveText(file);
+  await title.hover();
+  await expect(page.getByRole('tooltip')).toHaveText(file);
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(modal).toHaveCount(0);
 
@@ -112,18 +114,18 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
   await edit.locator('button[aria-expanded]').click();
   await edit.getByTestId('tool-open-file').click();
   await expect(modal.getByTestId('file-viewer-bar')).toContainText('The change, in the whole file');
-  await expect(modal.locator('.monaco-diff-editor')).toBeVisible({ timeout: 20_000 });
-  await expect(modal.locator('.monaco-diff-editor')).toContainText('halfway there');
+  await expect(modal.locator('[data-testid="shiki-diff-view"]')).toBeVisible({ timeout: 20_000 });
+  await expect(modal.locator('[data-testid="shiki-diff-view"]')).toContainText('halfway there');
   await page.screenshot({ path: test.info().outputPath('edit-diff.png') });
 
   // The file as it is now, read from the machine.
   fs.appendFileSync(file, '// appended after the edit\n');
   await modal.getByTestId('file-viewer-version').click();
   await expect(modal.getByTestId('file-viewer-bar')).toContainText('Current version');
-  await expect(modal.locator('.monaco-editor .view-lines')).toContainText('package notes');
-  await modal.locator('.monaco-editor .view-lines').click();
+  await expect(modal.locator('[data-testid="shiki-code-view"]')).toContainText('package notes');
+  await modal.locator('[data-testid="shiki-code-view"]').click();
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
-  await expect(modal.locator('.monaco-editor .view-lines')).toContainText('appended after the edit');
+  await expect(modal.locator('[data-testid="shiki-code-view"]')).toContainText('appended after the edit');
   await modal.getByTestId('file-viewer-version').click();
 
   // Docked: a Command tab named for the file, kept across a reload, closable.
@@ -134,15 +136,15 @@ test('a written and edited file opens in the viewer, as a diff, as it is now, an
   const fileTab = tabs.locator('[data-tab^="file-"] [role="tab"]');
   await expect(fileTab).toHaveAttribute('aria-selected', 'true');
   await expect(fileTab).toHaveText('plan.go');
-  await expect(fileTab).toHaveAttribute('aria-describedby', /sy-tooltip-/);
-  await expect(page.locator(`[id="${await fileTab.getAttribute('aria-describedby')}"]`)).toHaveText(file);
-  await expect(page.getByTestId('file-viewer-tab').locator('.monaco-diff-editor')).toBeVisible({ timeout: 20_000 });
+  await fileTab.hover();
+  await expect(page.getByRole('tooltip')).toHaveText(file);
+  await expect(page.getByTestId('file-viewer-tab').locator('[data-testid="shiki-diff-view"]')).toBeVisible({ timeout: 20_000 });
   await page.reload();
-  await expect(page.getByTestId('file-viewer-tab').locator('.monaco-diff-editor')).toContainText('halfway there', { timeout: 20_000 });
+  await expect(page.getByTestId('file-viewer-tab').locator('[data-testid="shiki-diff-view"]')).toContainText('halfway there', { timeout: 20_000 });
 
   // Opening the same call again selects the docked tab instead of a dialog.
   await tabs.locator(`[data-tab="${chat.sid}"] [role="tab"]`).click();
-  await page.locator('sy-session-tab').getByRole('button', { name: /^Show work details/ }).click();
+  await page.locator('[data-testid="session-tab"]').getByRole('button', { name: /^Show work details/ }).click();
   const editAgain = card('Edit');
   await editAgain.locator('button[aria-expanded]').click();
   await editAgain.getByTestId('tool-open-file').click();
@@ -221,20 +223,20 @@ test('README previews render linked media, charts, and other file types', async 
     cwd: repo,
   });
   await page.goto(`${env.baseURL}/work/${chat.sid}`);
-  const reply = page.locator('sy-session-tab').getByTestId('composer-input');
+  const reply = page.locator('[data-testid="session-tab"]').getByTestId('composer-input');
   await reply.fill('Read the media guide');
   await reply.press('Enter');
   // The turn's tool calls fold into its work details once it ends.
-  await page.locator('sy-session-tab').getByRole('button', { name: /^Show work details/ }).click({ timeout: 20_000 });
+  await page.locator('[data-testid="session-tab"]').getByRole('button', { name: /^Show work details/ }).click({ timeout: 20_000 });
   const read = page
-    .locator('sy-session-tab sy-tool-call-card')
+    .locator('[data-testid="session-tab"] [data-testid="tool-call-card"]')
     .filter({
       has: page.locator('[data-tool-status="completed"]'),
     })
     .filter({ hasText: 'README.md' });
   await read.locator('button[aria-expanded]').click();
   const modal = page.getByTestId('file-viewer-modal');
-  const document = modal.locator('sy-document-preview');
+  const document = modal.locator('[data-testid="document-preview"]');
   const openReadme = async () => {
     await read.getByTestId('tool-open-file').click();
     await expect(document.getByRole('heading', { name: 'Syre' })).toBeVisible();
@@ -255,7 +257,7 @@ test('README previews render linked media, charts, and other file types', async 
   await imageLoaded('Local icon');
   await imageLoaded('Mermaid diagram or chart');
   await imageLoaded('Graphviz diagram');
-  await expect(document.locator('.hljs-keyword')).toHaveText('package');
+  await expect(document.locator('pre code[data-lang="go"] span[style*="color"]').first()).toHaveText('package');
   await expect(document.getByRole('table')).toContainText('SVG');
   await expect(document).toContainText('This diagram could not be rendered.');
   await expect(document).toContainText('Readable fallback');

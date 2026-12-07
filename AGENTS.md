@@ -12,7 +12,7 @@ Do **not** write any of the following, even "temporarily" or "out of an abundanc
 - **No database migrations or upgrade paths for schema changes.** Edit the base schema directly in place and let older databases fail fast.
 - **No config, file-format, or `localStorage` fallbacks.** Never read legacy keys (`v1` → `v2`), dual-parse old field names, or silently migrate persisted state.
 - **No legacy route redirects or old API/MCP wrappers.** Remove old URLs, REST paths, JSON fields, and MCP tool names completely when replaced.
-- **No shallow renames.** When domain terminology changes, refactor the full stack — file/folder names, Go packages, structs, SQL tables/columns, API/MCP contracts, Angular components/stores, CSS classes/tokens, tests, and docs.
+- **No shallow renames.** When domain terminology changes, refactor the full stack — file/folder names, Go packages, structs, SQL tables/columns, API/MCP contracts, Solid 2.0 components/stores, CSS classes/tokens, tests, and docs.
 
 ### When a change breaks local state
 
@@ -34,7 +34,7 @@ Before calling a change done, run `go build ./...`, `go test -race` for the touc
 
 The linters enforce these; write code that passes them rather than suppressing them:
 
-- **Finite states are typed enums**: a named type with a `const` block, never a bare `string`/`int` whose values live in comments; a `switch` on one lists every value (`exhaustive`). In the Angular models, the same set is a string-literal union type.
+- **Finite states are typed enums**: a named type with a `const` block, never a bare `string`/`int` whose values live in comments; a `switch` on one lists every value (`exhaustive`). In the Solid 2.0 frontend (`web/src/core/models/`), the same set is a string-literal union type. See `web/AGENTS.md` for Solid 2.0 frontend rules and verification (`npm run lint && npm run typecheck && npm test && npm run build`).
 - **Closed variant sets are sealed interfaces**: an unexported marker method, and `//sumtype:decl` on the interface declaration (`gochecksumtype`).
 - **Errors compare with `errors.Is` and `errors.As`**, never `==` or a type assertion, and wrap with `%w` (`errorlint`).
 - A `//nolint:<linter>` names the linter and says why on the same line.

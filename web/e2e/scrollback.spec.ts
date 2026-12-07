@@ -37,7 +37,7 @@ async function signIn(page: Page, env: E2EEnv): Promise<void> {
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('app-chat-view')).toBeVisible();
+  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
 }
 
 async function api<T>(page: Page, method: string, p: string, body?: unknown): Promise<T> {
@@ -170,9 +170,9 @@ test.describe('Chat scrollback', () => {
 
     // An agent chat on a machine opens as its own Work tab.
     await page.goto(`${env.baseURL}/work/${created.sid}`);
-    const chat = page.locator('sy-session-tab');
+    const chat = page.locator('[data-testid="session-tab"]');
     await expect(chat).toBeVisible();
-    const transcript = chat.locator('sy-chat-transcript');
+    const transcript = chat.locator('[data-testid="chat-transcript"]');
     const scroller = transcript.locator('[role="log"]');
     await expect(
       chat.getByTestId('user-bubble').filter({ hasText: `Question ${TURNS - 1}` }),

@@ -91,7 +91,7 @@ async function cancel(page: Page, id: string): Promise<void> {
 
 /** Starts a mock agent chat in the orchestrator tab and has it ask the canned question. */
 async function askFromOrchestrator(page: Page): Promise<string> {
-  const chat = page.locator('app-chat-view');
+  const chat = page.locator('[data-testid="chat-view"]');
   await chat.getByTestId('new-chat').click();
   const chip = chat.getByTestId('account-chip');
   await chip.click();
@@ -247,7 +247,7 @@ test.describe('Mode UI (desktop)', () => {
       const row = queue.locator(`[data-project] [data-work-item="${task.sid}"]`);
       await expect(row).toContainText('Tidy the release notes');
       await expect(row).toHaveAttribute('data-state', 'asking');
-      await expect(row.locator('sy-spinner[data-spinner="asking"]')).toBeVisible();
+      await expect(row.locator('[data-spinner="asking"]')).toBeVisible();
       await expect(row.getByTestId('line-decisions')).toBeVisible();
       await row.locator('button.sy-queue-open').click();
       await expect(page).toHaveURL(new RegExp(`/work/${task.sid}$`));
@@ -357,7 +357,7 @@ test.describe('Mode UI (desktop)', () => {
     const sid = await askFromOrchestrator(page);
 
     // The rail lists it as the shared compact item; the left pane carries none.
-    const item = rail(page).locator(`sy-decision-item [data-question="${sid}"]`);
+    const item = rail(page).locator(`[data-testid="decision-item"][data-question="${sid}"]`);
     await expect(item).toContainText(QUESTION);
     await expect(page.locator('aside[aria-label="Work Queue"] [data-decision]')).toHaveCount(0);
 
@@ -378,7 +378,7 @@ test.describe('Mode UI (desktop)', () => {
     await expect(item).toBeFocused();
 
     // The card in the asking chat stays; its Ask about this opens the same dialog with the side conversation.
-    const chat = page.locator('app-chat-view');
+    const chat = page.locator('[data-testid="chat-view"]');
     await chat
       .getByTestId('question-card')
       .filter({ hasText: QUESTION })
@@ -713,7 +713,7 @@ test.describe('Mode UI (desktop)', () => {
       // The session runs on its machine's row as a card with the spinner.
       const card = row.locator(`[data-session="${task.sid}"]`);
       await expect(card).toContainText('Fleet row session');
-      await expect(card.locator('sy-spinner[data-spinner]')).toBeVisible();
+      await expect(card.locator('[data-spinner]')).toBeVisible();
 
       // The load strip follows the range picker.
       const strip = row.getByTestId('load-strip');
@@ -842,7 +842,7 @@ test.describe('Mode UI (desktop)', () => {
   }) => {
     const env = loadEnv();
     await signIn(page, env, '/work');
-    const chat = page.locator('app-chat-view');
+    const chat = page.locator('[data-testid="chat-view"]');
     const fs = await chat
       .getByTestId('composer-input')
       .evaluate((el) => getComputedStyle(el).fontSize);
@@ -875,7 +875,7 @@ test.describe('Mode UI (phone)', () => {
     try {
       await page.getByTestId('mobile-working').click();
       const line = page.locator(`[data-work-item="${task.sid}"]`);
-      await expect(line.locator('sy-spinner[data-spinner]')).toBeVisible();
+      await expect(line.locator('[data-spinner]')).toBeVisible();
       await line.click();
       await expect(page).toHaveURL(new RegExp(`/inbox/${task.sid}$`));
       await expect(page.getByRole('heading', { level: 1 })).toContainText('Phone check task');
@@ -951,7 +951,7 @@ test.describe('Mode UI (phone)', () => {
   }) => {
     const env = loadEnv();
     await signIn(page, env, '/work');
-    const chat = page.locator('app-chat-view');
+    const chat = page.locator('[data-testid="chat-view"]');
     // 16px fields, so iOS doesn't zoom in on focus.
     const fs = await chat
       .getByTestId('composer-input')

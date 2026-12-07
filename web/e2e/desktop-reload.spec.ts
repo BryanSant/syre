@@ -12,7 +12,7 @@ import { getFreePort, repoBinary, stopProcess, subscriptionOnlyEnv, waitFor } fr
  * and database.
  */
 
-const repoRoot = path.resolve(__dirname, '..', '..');
+const repoRoot = path.resolve(import.meta.dirname, '..', '..');
 
 function startHub(tmpDir: string, port: number): ChildProcess {
   return spawn(repoBinary(repoRoot, 'syre'), ['serve', '--listen', `127.0.0.1:${port}`, '--db', path.join(tmpDir, 'syre.db')], {

@@ -34,7 +34,7 @@ async function signIn(page: Page, env: E2EEnv): Promise<void> {
   await page.getByRole('button', { name: 'Sign In' }).click();
   // (The login card's "Syre" heading also matches a case-insensitive "SYRE".)
   await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('app-chat-view')).toBeVisible();
+  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
 }
 
 async function getJSON<T>(page: Page, path: string): Promise<T> {
@@ -47,13 +47,13 @@ async function getJSON<T>(page: Page, path: string): Promise<T> {
 
 /** Opens a fresh new-chat draft with the given mock account selected. */
 async function newChat(page: Page, accountId: 'mock' | 'mock2' = 'mock'): Promise<Locator> {
-  const chat = page.locator('app-chat-view');
+  const chat = page.locator('[data-testid="chat-view"]');
   await chat.getByTestId('new-chat').click();
   const chip = chat.getByTestId('account-chip');
   // Capabilities arrive over the socket: wait until the mock accounts are known.
   await expect(chip).toContainText('Mock');
   await chip.click();
-  const menu = chat.getByRole('menu', { name: 'Agent account' });
+  const menu = page.getByRole('menu', { name: 'Agent account' });
   await menu.locator(`[data-account="${accountId}"]`).click();
   await expect(menu).toBeHidden();
   await expect(chip).toContainText(accountId === 'mock' ? /Mock(?! 2)/ : /Mock 2/);
@@ -62,7 +62,7 @@ async function newChat(page: Page, accountId: 'mock' | 'mock2' = 'mock'): Promis
 
 /** The visible status pill (header on desktop, under the header on mobile). */
 function statusPill(chat: Locator): Locator {
-  return chat.locator('sy-status-pill:visible [data-status]').first();
+  return chat.locator('[data-testid="status-pill"]:visible [data-status]').first();
 }
 
 /**
@@ -74,7 +74,7 @@ async function recordStatuses(page: Page): Promise<() => Promise<string[]>> {
     const w = window as unknown as { __ksStatuses: string[]; __ksObs?: MutationObserver };
     w.__ksObs?.disconnect();
     w.__ksStatuses = [];
-    const root = document.querySelector('app-chat-view')!;
+    const root = document.querySelector('[data-testid="chat-view"]')!;
     const note = (el: Element) => {
       const s = el.getAttribute('data-status');
       if (s && w.__ksStatuses[w.__ksStatuses.length - 1] !== s) w.__ksStatuses.push(s);
@@ -126,7 +126,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     const trigger = chat.getByTestId('model-trigger');
     await expect(trigger).toHaveText('Mock Smart High');
     await trigger.click();
-    const picker = chat.getByRole('dialog', { name: 'Model and effort' });
+    const picker = page.getByRole('dialog', { name: 'Model and effort' });
     const models = picker.getByRole('listbox', { name: 'Models' });
     await expect(models.getByRole('option')).toHaveCount(3);
     await expect(models.locator('[data-model="mock-smart"]')).toContainText(
@@ -163,7 +163,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     const approval = chat.getByTestId('approval-chip');
     await expect(approval).toHaveAttribute('aria-label', 'Approval mode: Auto');
     await approval.click();
-    const modes = chat.getByRole('menu', { name: 'Approval mode' });
+    const modes = page.getByRole('menu', { name: 'Approval mode' });
     await expect(modes.getByRole('menuitemradio')).toHaveCount(4);
     for (const [id, label] of [
       ['plan', 'Plan'],
@@ -200,7 +200,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
       chat.getByTestId('assistant-message').filter({ hasText: 'Let me look at the files.' }),
     ).toBeVisible();
     // The card shows the path from the chat's folder (SYR-AGZBX), so match the verb and file.
-    const tool = chat.locator('sy-tool-call-card').filter({ hasText: /Read\b.*README\.md/ });
+    const tool = chat.locator('[data-testid="tool-call-card"]').filter({ hasText: /Read\b.*README\.md/ });
     await expect(tool.locator('[data-tool-status]')).toHaveAttribute(
       'data-tool-status',
       'completed',

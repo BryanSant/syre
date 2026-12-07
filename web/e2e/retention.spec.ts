@@ -30,7 +30,7 @@ async function signIn(page: Page, env: E2EEnv): Promise<void> {
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('app-chat-view')).toBeVisible();
+  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
 }
 
 async function api<T>(page: Page, method: string, p: string, body?: unknown): Promise<T> {
@@ -82,12 +82,12 @@ test.describe('History retention', () => {
 
   test('an old compacted chat shows its transcript and the compacted note; Keep pins it', async ({ page }) => {
     const env = loadEnv();
-    const chat = page.locator('app-chat-view');
+    const chat = page.locator('[data-testid="chat-view"]');
     await chat.getByTestId('new-chat').click();
     const chip = chat.getByTestId('account-chip');
     await expect(chip).toContainText('Mock');
     await chip.click();
-    await chat.getByRole('menu', { name: 'Agent account' }).locator('[data-account="mock2"]').click();
+    await page.getByRole('menu', { name: 'Agent account' }).locator('[data-account="mock2"]').click();
     // Typed only once the draft is on the picked account (picking it redraws the composer).
     await expect(chip).toContainText('Mock 2');
     const prompt = 'Summarise the retention plan';
@@ -138,7 +138,7 @@ test.describe('History retention', () => {
 
     // Reopen it: the transcript is there with the note.
     await page.reload();
-    await expect(page.locator('app-chat-view')).toBeVisible();
+    await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
     await chat.getByTestId('chat-switcher').click();
     await page.locator(`[data-chat="${id}"]`).click();
     await expect(chat.getByTestId('transcript-compacted')).toContainText('were compacted on');

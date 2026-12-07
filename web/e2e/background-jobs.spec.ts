@@ -60,7 +60,7 @@ test.describe('Background jobs dock', () => {
 
     const chat = await api<{ id: string; sid: string }>(page, 'POST', '/api/chats', { title: 'Dock check', agent: 'mock' });
     await page.goto(`${env.baseURL}/work/${chat.sid}`);
-    await expect(page.locator('sy-session-tab').getByTestId('composer-input')).toBeVisible();
+    await expect(page.locator('[data-testid="session-tab"]').getByTestId('composer-input')).toBeVisible();
     await expect(page.getByRole('region', { name: /^Running in the background/ })).toHaveCount(0);
 
     const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();

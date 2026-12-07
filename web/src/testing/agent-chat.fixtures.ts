@@ -3,7 +3,7 @@
  * snake_case tags, RFC 3339 times, omitempty fields left out. Used by specs and the
  * dev-only visual preview.
  */
-import { AgentAccount, AgentChatEvent, FleetAccount } from '../app/core/models/agent-chat.models';
+import { AgentAccount, AgentChatEvent, FleetAccount } from '../core/models/agent-chat.models';
 
 export const FIXTURE_WORKER_ID = 'w-bocamacmini';
 export const FIXTURE_CHAT_ID = 'chat-1';

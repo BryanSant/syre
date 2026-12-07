@@ -7,7 +7,7 @@ const localChrome =
     ? { channel: 'chrome' as const }
     : {};
 
-const testDir = path.join(__dirname, 'e2e');
+const testDir = path.join(import.meta.dirname, 'e2e');
 
 /**
  * Every project runs every spec file: no per-project allow-list that can drift from the

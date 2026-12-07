@@ -106,7 +106,7 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
     await expect(page.getByTestId('work-tabs').locator(`[data-tab="${taskSid}"]`).getByRole('tab')).toHaveAttribute('aria-selected', 'true');
 
     // 3. Snapshot replay into the terminal; typing while read-only is refused with a hint.
-    const xtermPane = page.locator('sy-session-tab app-xterm-pane');
+    const xtermPane = page.locator('[data-testid="session-tab"] [data-testid="xterm-pane"]');
     await expect(xtermPane).toBeVisible();
     await expect(xtermPane.locator('.xterm-helper-textarea')).toBeAttached();
     await xtermPane.locator('.xterm').click();
@@ -134,7 +134,7 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
       await expect(quota.getByText('Mock', { exact: true })).toBeVisible();
       const box = await quota.boundingBox();
       expect(box?.width ?? 999).toBeLessThanOrEqual(390);
-      const overflow = await page.locator('sy-mobile-fleet').evaluate((el) => el.scrollWidth - el.clientWidth);
+      const overflow = await page.locator('[data-testid="mobile-fleet"]').evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(overflow).toBeLessThanOrEqual(0);
       return;
     }
@@ -160,7 +160,7 @@ test.describe('Syre E2E Suite (Desktop & Mobile PWA)', () => {
     // 6. Machine details from Fleet, with the inline "Are you sure?" removal prompt.
     await page.goto(`${env.baseURL}/fleet`);
     await page.getByTestId(`machine-details-${env.workerSid}`).click();
-    const detailModal = page.locator('app-machine-detail-modal .sy-modal');
+    const detailModal = page.locator('[data-testid="machine-detail-modal"]');
     await expect(detailModal).toBeVisible();
     await expect(detailModal.getByText('Worker ID')).toBeVisible();
     await detailModal.getByRole('button', { name: 'Remove Machine' }).click();

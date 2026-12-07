@@ -31,7 +31,7 @@ async function signIn(page: Page, env: E2EEnv): Promise<void> {
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('app-chat-view')).toBeVisible();
+  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
 }
 
 async function apiJSON<T>(page: Page, method: string, urlPath: string, body?: unknown): Promise<T> {

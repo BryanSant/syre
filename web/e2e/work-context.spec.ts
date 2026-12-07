@@ -350,7 +350,7 @@ test.describe('Work context (desktop)', () => {
     const posts = recordSessions(page);
     await signIn(page, env, '/fleet');
     await page.getByTestId(`machine-details-${env.workerSid}`).click();
-    const details = page.locator('app-machine-detail-modal .sy-modal');
+    const details = page.locator('[data-testid="machine-detail-modal"]');
     const resp = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks');
     await details.getByTestId('machine-terminal').click();
     const res = await resp;
@@ -378,7 +378,7 @@ test.describe('Work context (desktop)', () => {
     const env = loadEnv();
     await signIn(page, env, '/fleet');
     await page.getByTestId(`machine-details-${env.workerSid}`).click();
-    const details = page.locator('app-machine-detail-modal .sy-modal');
+    const details = page.locator('[data-testid="machine-detail-modal"]');
     await details.getByRole('button', { name: 'New Chat' }).click();
 
     const d = dialog(page);
@@ -479,7 +479,7 @@ test.describe('Work context (desktop)', () => {
     const session = async () => (await hub<{ status: string }>(env, 'GET', `/api/tasks/${body.task_id}`)).status;
     expect(await session()).toBe('idle');
     await page.goto(`${env.baseURL}/work/${body.sid}`);
-    const composer = page.locator('sy-session-tab').getByTestId('composer-input');
+    const composer = page.locator('[data-testid="session-tab"]').getByTestId('composer-input');
     await composer.fill('Have a look around');
     await composer.press('Enter');
     // The agent replied (the turn ended) and the session waits for the user.
@@ -500,7 +500,7 @@ test.describe('Work context (desktop)', () => {
     // and its transcript stay, and the transcript says where the issue went.
     const issueStatus = async () => (await hub<{ issue: { status: string } }>(env, 'GET', `/api/issues/${body.issue_id}`)).issue.status;
     await page.goto(`${env.baseURL}/work/${body.sid}`);
-    const tab = page.locator('sy-session-tab');
+    const tab = page.locator('[data-testid="session-tab"]');
     const endSession = tab.getByTestId('end-session');
     await expect(endSession).toBeVisible();
     const stopped = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/chats/${body.id}/stop`);

@@ -21,7 +21,7 @@ interface Hub {
 }
 
 async function startHub(): Promise<Hub> {
-  const repoRoot = path.resolve(__dirname, '..', '..');
+  const repoRoot = path.resolve(import.meta.dirname, '..', '..');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'syre-e2e-auth-'));
   const port = await getFreePort();
   const baseURL = `http://127.0.0.1:${port}`;
@@ -203,8 +203,8 @@ test.describe('Device sign-in (auth on)', () => {
     // Icon and text sit on one line (the icon used to break the line before the text).
     expect(
       await page.getByTestId('paired-notice').evaluate((el) => {
-        const icon = el.querySelector('app-icon')!.getBoundingClientRect();
-        const text = el.querySelector('span')!.getBoundingClientRect();
+        const icon = el.querySelector('[data-testid="icon"]')!.getBoundingClientRect();
+        const text = el.querySelector('span:not([data-testid="icon"])')!.getBoundingClientRect();
         const mid = icon.top + icon.height / 2;
         return mid > text.top && mid < text.bottom && text.height < 2 * icon.height + 8;
       }),

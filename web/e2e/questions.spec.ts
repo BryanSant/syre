@@ -29,7 +29,7 @@ async function signIn(page: Page, env: E2EEnv): Promise<void> {
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('app-chat-view')).toBeVisible();
+  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
 }
 
 async function api<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
@@ -49,12 +49,12 @@ async function api<T>(page: Page, method: string, path: string, body?: unknown):
 }
 
 async function newChat(page: Page): Promise<Locator> {
-  const chat = page.locator('app-chat-view');
+  const chat = page.locator('[data-testid="chat-view"]');
   await chat.getByTestId('new-chat').click();
   const chip = chat.getByTestId('account-chip');
   await expect(chip).toContainText('Mock');
   await chip.click();
-  const menu = chat.getByRole('menu', { name: 'Agent account' });
+  const menu = page.getByRole('menu', { name: 'Agent account' });
   await menu.locator('[data-account="mock2"]').click();
   await expect(menu).toBeHidden();
   return chat;
@@ -184,7 +184,7 @@ test.describe('Questions (mock engine)', () => {
     await expect(thread.getByTestId('thread-answer')).toContainText('read-only fork of');
     await expect(thread.getByTestId('thread-answerer')).toContainText('Read-only copy');
     // The original is still blocked on its question.
-    await expect(chat.locator('sy-status-pill:visible [data-status]').first()).toHaveAttribute('data-status', 'awaiting_decision');
+    await expect(chat.locator('[data-testid="status-pill"]:visible [data-status]').first()).toHaveAttribute('data-status', 'awaiting_decision');
 
     await expect(thread.getByTestId('thread-draft')).toContainText('Yes');
     await thread.getByTestId('thread-use-draft').click();

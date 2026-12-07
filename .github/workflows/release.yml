@@ -46,7 +46,6 @@ jobs:
           args: ${{ startsWith(github.ref, 'refs/tags/') && 'release --clean' || 'release --snapshot --clean' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NG_CLI_ANALYTICS: "false"
           # Package-manager publishers (.goreleaser.yaml): each pushes only when its
           # repository variable is "true"; unset, the files are only rendered in dist/.
           SYRE_PUBLISH_HOMEBREW: ${{ vars.SYRE_PUBLISH_HOMEBREW }}

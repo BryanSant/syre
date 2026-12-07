@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 // other's hub.
 export const E2E_STATE_FILE = path.join(
   os.tmpdir(),
-  `syre-playwright-e2e-${createHash('sha256').update(__dirname).digest('hex').slice(0, 12)}.json`,
+  `syre-playwright-e2e-${createHash('sha256').update(import.meta.dirname).digest('hex').slice(0, 12)}.json`,
 );
 
 /** The path of a binary built into <repo>/bin (`bin/syre`, `bin/syre.exe` on Windows). */
@@ -239,7 +239,7 @@ export function spawnJoin(
 }
 
 export default async function globalSetup(): Promise<() => Promise<void>> {
-  const repoRoot = path.resolve(__dirname, '..', '..');
+  const repoRoot = path.resolve(import.meta.dirname, '..', '..');
   const syreBin = repoBinary(repoRoot, 'syre');
   const syredBin = repoBinary(repoRoot, 'syred');
 

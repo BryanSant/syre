@@ -79,7 +79,7 @@ async function signIn(page: Page, env: E2EEnv, chatView = true): Promise<void> {
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page.locator('#token')).toBeHidden();
-  if (chatView) await expect(page.locator('app-chat-view')).toBeVisible();
+  if (chatView) await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
 }
 
 /**
@@ -89,7 +89,7 @@ async function signIn(page: Page, env: E2EEnv, chatView = true): Promise<void> {
 async function startChat(page: Page, env: E2EEnv, text: string): Promise<string> {
   const chat = await api<{ id: string; sid: string }>(page, 'POST', '/api/chats', { title: text, agent: 'mock', account_id: 'mock2' });
   await page.goto(`${env.baseURL}/work/${chat.sid}`);
-  const tab = page.locator('sy-session-tab');
+  const tab = page.locator('[data-testid="session-tab"]');
   await tab.getByTestId('composer-input').fill(text);
   await tab.getByTestId('send-button').click();
   await expect(tab.getByTestId('user-bubble').filter({ hasText: text })).toBeVisible();

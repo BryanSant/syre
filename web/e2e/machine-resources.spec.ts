@@ -61,7 +61,7 @@ test('machine details show the load split and history charts', async ({ page }) 
   await signIn(page, env);
   await page.getByRole('navigation', { name: 'Views' }).locator('[data-view="fleet"]').click();
   await page.getByTestId(`machine-details-${env.workerSid}`).click();
-  const res = page.locator('app-machine-detail-modal .sy-modal').getByTestId('machine-resources');
+  const res = page.locator('[data-testid="machine-detail-modal"]').getByTestId('machine-resources');
   await expect(res).toBeVisible();
 
   // Live: the real daemon's first load sample arrives with a heartbeat.

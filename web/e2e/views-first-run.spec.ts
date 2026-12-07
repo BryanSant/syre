@@ -21,7 +21,7 @@ interface Hub {
 const ADMIN = 'modes-first-run-admin';
 
 async function startHub(): Promise<Hub> {
-  const repoRoot = path.resolve(__dirname, '..', '..');
+  const repoRoot = path.resolve(import.meta.dirname, '..', '..');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'syre-fr-'));
   const work = path.join(tmpDir, 'work');
   fs.mkdirSync(work);
@@ -112,8 +112,8 @@ test.describe('Mode UI first run', () => {
     // Icon and text sit on one line (the icon used to break the line before the text).
     expect(
       await page.getByTestId('first-run-online').evaluate((el) => {
-        const icon = el.querySelector('app-icon')!.getBoundingClientRect();
-        const text = el.querySelector('span')!.getBoundingClientRect();
+        const icon = el.querySelector('[data-testid="icon"]')!.getBoundingClientRect();
+        const text = el.querySelector('span:not([data-testid="icon"])')!.getBoundingClientRect();
         const mid = icon.top + icon.height / 2;
         return mid > text.top && mid < text.bottom && text.height < 2 * icon.height + 8;
       }),
@@ -123,7 +123,7 @@ test.describe('Mode UI first run', () => {
 
     await page.getByTestId('first-run-composer').fill('Summarize what is running');
     await page.getByTestId('first-run-composer').press('Enter');
-    const chat = page.locator('app-chat-view');
+    const chat = page.locator('[data-testid="chat-view"]');
     await expect(chat).toBeVisible();
     await expect(chat.getByTestId('composer-input')).toHaveValue('Summarize what is running');
     await expect(page.getByTestId('first-run')).toHaveCount(0);
@@ -134,7 +134,7 @@ test.describe('Mode UI first run', () => {
     expect(fleet.workers).toHaveLength(1);
     expect(fleet.workers[0]).toMatchObject({ status: 'online', launch: 'local' });
     await page.reload({ waitUntil: 'networkidle' });
-    await expect(page.locator('app-chat-view')).toBeVisible();
+    await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
     await expect(page.getByTestId('first-run')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });

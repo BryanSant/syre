@@ -28,7 +28,7 @@ async function signIn(page: Page, env: E2EEnv): Promise<void> {
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('app-chat-view')).toBeVisible();
+  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
 }
 
 async function getJSON<T>(page: Page, path: string): Promise<T> {
@@ -57,12 +57,12 @@ async function postJSON<T>(page: Page, path: string, body?: unknown): Promise<T>
 
 /** Opens a fresh new-chat draft with a mock account selected ("mock2": never exhausted). */
 async function newChat(page: Page): Promise<Locator> {
-  const chat = page.locator('app-chat-view');
+  const chat = page.locator('[data-testid="chat-view"]');
   await chat.getByTestId('new-chat').click();
   const chip = chat.getByTestId('account-chip');
   await expect(chip).toContainText('Mock');
   await chip.click();
-  const menu = chat.getByRole('menu', { name: 'Agent account' });
+  const menu = page.getByRole('menu', { name: 'Agent account' });
   await menu.locator('[data-account="mock2"]').click();
   await expect(menu).toBeHidden();
   return chat;
@@ -75,12 +75,12 @@ async function send(chat: Locator, text: string): Promise<void> {
 }
 
 function statusPill(chat: Locator): Locator {
-  return chat.locator('sy-status-pill:visible [data-status]').first();
+  return chat.locator('[data-testid="status-pill"]:visible [data-status]').first();
 }
 
 /** Text of the last streamed assistant message (the SLOW_TURN script appends "tick N"). */
 async function transcriptText(chat: Locator): Promise<string> {
-  return (await chat.locator('sy-chat-transcript').innerText()) ?? '';
+  return (await chat.locator('[data-testid="chat-transcript"]').innerText()) ?? '';
 }
 
 async function dispatchMockTask(
@@ -116,7 +116,7 @@ test.describe('Human control (mock engine)', () => {
     const chat = await newChat(page);
     await send(chat, 'SLOW_TURN suspend test');
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'working');
-    await expect(chat.locator('sy-chat-transcript')).toContainText('tick 2');
+    await expect(chat.locator('[data-testid="chat-transcript"]')).toContainText('tick 2');
 
     await chat.getByTestId('session-suspend').click();
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'suspended');
@@ -201,7 +201,7 @@ test.describe('Human control (mock engine)', () => {
 
     // The machine's Details dialog shows the drain too, and undrains.
     await page.getByTestId(`machine-details-${env.workerSid}`).click();
-    const modal = page.locator('app-machine-detail-modal .sy-modal');
+    const modal = page.locator('[data-testid="machine-detail-modal"]');
     await expect(modal.getByTestId('machine-drained')).toBeVisible();
     await expect(modal.getByTestId('machine-drain')).toHaveText(/Undrain/);
     await modal.getByTestId('machine-drain').click();

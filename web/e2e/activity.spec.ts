@@ -67,7 +67,7 @@ test('activity states and machine load reach the browser', async ({ page }) => {
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page.locator('#token')).toBeHidden();
-  const view = page.locator('app-chat-view');
+  const view = page.locator('[data-testid="chat-view"]');
   await expect(view).toBeVisible();
 
   // A new chat on the mock2 account (the composer picks the account).
@@ -75,7 +75,7 @@ test('activity states and machine load reach the browser', async ({ page }) => {
   const chip = view.getByTestId('account-chip');
   await expect(chip).toContainText('Mock');
   await chip.click();
-  const menu = view.getByRole('menu', { name: 'Agent account' });
+  const menu = page.getByRole('menu', { name: 'Agent account' });
   await menu.locator('[data-account="mock2"]').click();
   await expect(menu).toBeHidden();
   const text = 'SHOW_ACTIVITY please';

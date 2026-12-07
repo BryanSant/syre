@@ -63,7 +63,7 @@ test('Settings → Editor picks the editor the hub opens files in', async ({ pag
   await page.locator('#token').fill(env.adminToken);
   await page.getByRole('button', { name: 'Sign In' }).click();
   await expect(page.locator('#token')).toBeHidden();
-  await expect(page.locator('app-chat-view')).toBeVisible();
+  await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
 
   const before = await api<EditorSettings>(page, 'GET', '/api/settings/editor');
   expect(before.local).toBe(true);

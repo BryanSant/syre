@@ -1,0 +1,199 @@
+import { Popover as KPopover, usePopoverContext } from '@kobalte/core/popover';
+import { Show } from 'solid-js';
+import type { JSX, ValidComponent } from '@solidjs/web';
+
+export type PopoverPlacement =
+  | 'top-start'
+  | 'top-end'
+  | 'bottom-start'
+  | 'bottom-end'
+  | 'top'
+  | 'bottom'
+  | 'left'
+  | 'right';
+
+export type PopoverRole = 'menu' | 'listbox' | 'dialog';
+
+const ITEM_SELECTOR = '[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"]';
+
+export interface PopoverProps {
+  /** Controlled open state. */
+  open?: boolean;
+  /** Default open state when uncontrolled. */
+  defaultOpen?: boolean;
+  /** Called when the open state changes. */
+  onOpenChange?: (open: boolean) => void;
+  /** Accessible name for the popover panel. */
+  label: string;
+  /** Trigger element or label rendered inside `Popover.Trigger`. */
+  trigger?: JSX.Element;
+  /** Polymorphic element/component for `Popover.Trigger` (e.g. `ChipTrigger`, `'button'`). */
+  triggerAs?: ValidComponent;
+  /** Extra classes for `Popover.Trigger`. */
+  triggerClass?: string;
+  /** Optional `data-testid` on `Popover.Trigger`. */
+  triggerTestId?: string;
+  /** Optional `aria-label` on `Popover.Trigger`. */
+  triggerAriaLabel?: string;
+  /** ARIA role on the panel. Default: 'dialog'. */
+  role?: PopoverRole;
+  /** Preferred placement relative to the trigger. Default: 'top-start'. */
+  placement?: PopoverPlacement;
+  /** Extra classes for the popover panel (`.sy-menu`). */
+  panelClass?: string;
+  /** Optional `data-testid` on the popover panel. */
+  panelTestId?: string;
+  /** Close automatically when a menuitem inside the panel is clicked. Default: true for `role="menu"`. */
+  closeOnSelect?: boolean;
+  /** Gap in px between anchor and panel. Default: 8. */
+  gutter?: number;
+  children?: JSX.Element;
+}
+
+function PopoverPanelInner(props: {
+  label: string;
+  role: PopoverRole;
+  placement: PopoverPlacement;
+  panelClass?: string;
+  panelTestId?: string;
+  closeOnSelect: boolean;
+  children?: JSX.Element;
+}) {
+  const ctx = usePopoverContext();
+  let panelEl: HTMLElement | undefined;
+
+  const items = () => {
+    if (!panelEl) return [];
+    return Array.from(panelEl.querySelectorAll<HTMLElement>(ITEM_SELECTOR)).filter(
+      (el) => el.getAttribute('aria-disabled') !== 'true' && !(el as HTMLButtonElement).disabled,
+    );
+  };
+
+  const handleOpenAutoFocus = (event: Event) => {
+    const panel = panelEl;
+    if (!panel) return;
+    const auto = panel.querySelector<HTMLElement>('[autofocus],input,textarea');
+    if (auto) {
+      event.preventDefault();
+      auto.focus({ preventScroll: true });
+      return;
+    }
+    if (props.role === 'menu') {
+      const list = items();
+      const checked = list.find((i) => i.getAttribute('aria-checked') === 'true');
+      const target = checked ?? list[0];
+      if (target) {
+        event.preventDefault();
+        target.focus({ preventScroll: true });
+      }
+    }
+  };
+
+  const handleKeyDown = (ev: KeyboardEvent) => {
+    if (ev.key === 'Tab' && props.role !== 'dialog') {
+      ctx.close();
+      return;
+    }
+    if (props.role !== 'menu') return;
+    const list = items();
+    if (list.length === 0) return;
+    const idx = list.indexOf(document.activeElement as HTMLElement);
+    let next: number;
+    switch (ev.key) {
+      case 'ArrowDown':
+        next = idx < 0 ? 0 : (idx + 1) % list.length;
+        break;
+      case 'ArrowUp':
+        next = idx < 0 ? list.length - 1 : (idx - 1 + list.length) % list.length;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = list.length - 1;
+        break;
+      default:
+        return;
+    }
+    ev.preventDefault();
+    list[next]?.focus();
+  };
+
+  const handleClick = (ev: MouseEvent) => {
+    if (!props.closeOnSelect) return;
+    const item = (ev.target as HTMLElement | null)?.closest<HTMLElement>(ITEM_SELECTOR);
+    if (item && item.getAttribute('aria-disabled') !== 'true') {
+      queueMicrotask(() => ctx.close());
+    }
+  };
+
+  return (
+    <KPopover.Content
+      data-kb-top-layer=""
+      ref={(el) => {
+        panelEl = el;
+      }}
+      role={props.role}
+      aria-label={props.label}
+      aria-orientation={props.role === 'menu' ? 'vertical' : undefined}
+      data-testid={props.panelTestId}
+      onOpenAutoFocus={handleOpenAutoFocus}
+      onKeyDown={handleKeyDown}
+      onClick={handleClick}
+      class={[
+        'sy-menu sy-popover-panel z-50 outline-none',
+        { 'sy-menu-up': props.placement.startsWith('top') },
+        props.panelClass,
+      ]}
+    >
+      {props.children}
+    </KPopover.Content>
+  );
+}
+
+/**
+ * Anchored elevated popover built on `@kobalte/core/popover`, styled with Syre's `.sy-menu`
+ * surface and mobile bottom-sheet responsiveness. Supports keyboard arrow navigation when
+ * `role="menu"`.
+ */
+export function Popover(props: PopoverProps) {
+  const role = () => props.role ?? 'dialog';
+  const placement = () => props.placement ?? 'top-start';
+  const closeOnSelect = () => props.closeOnSelect ?? role() === 'menu';
+
+  return (
+    <KPopover
+      open={props.open}
+      defaultOpen={props.defaultOpen}
+      onOpenChange={(next) => props.onOpenChange?.(next)}
+      placement={placement()}
+      gutter={props.gutter ?? 8}
+    >
+      <Show when={props.trigger !== undefined}>
+        <KPopover.Trigger
+          as={props.triggerAs ?? 'button'}
+          class={props.triggerClass}
+          data-testid={props.triggerTestId}
+          aria-label={props.triggerAriaLabel}
+        >
+          {props.trigger}
+        </KPopover.Trigger>
+      </Show>
+      <KPopover.Portal>
+        <PopoverPanelInner
+          label={props.label}
+          role={role()}
+          placement={placement()}
+          panelClass={props.panelClass}
+          panelTestId={props.panelTestId}
+          closeOnSelect={closeOnSelect()}
+        >
+          {props.children}
+        </PopoverPanelInner>
+      </KPopover.Portal>
+    </KPopover>
+  );
+}
+
+export { KPopover, usePopoverContext };
+export default Popover;

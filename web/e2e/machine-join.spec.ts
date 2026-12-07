@@ -51,7 +51,7 @@ test.describe('Manual machine join', () => {
     await login(page, env);
     await page.goto(`${env.baseURL}/fleet`);
     await page.getByTestId('fleet-add-machine').click();
-    const modal = page.locator('sy-add-machine-panel');
+    const modal = page.locator('[data-testid="add-machine-panel"]');
     await modal.getByTestId('add-machine-tab-manual').click();
     const cmd = modal.getByTestId('join-command');
     await expect(cmd).toHaveText(/^syred join http:\/\/\S+ [0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
@@ -79,7 +79,7 @@ test.describe('Manual machine join', () => {
 
     // Fleet → Details → Revoke credential (confirmed) disconnects it.
     await page.getByTestId(`machine-details-${sid}`).click();
-    const details = page.locator('app-machine-detail-modal .sy-modal');
+    const details = page.locator('[data-testid="machine-detail-modal"]');
     const cred = details.getByTestId('machine-credential');
     await expect(cred).toContainText('joined with a code');
     await cred.getByTestId('revoke-credential').click();

@@ -69,7 +69,7 @@ jobs:
         run: go test -count=1 -timeout 10m ./test/update/ ./internal/selfupdate/ ./internal/tray/ ./internal/release/
 
   web:
-    name: Angular Vitest & PWA Build
+    name: Solid 2.0 Lint, Typecheck, Vitest & PWA Build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -84,16 +84,19 @@ jobs:
         working-directory: web
         run: npm ci
 
-      - name: Run Angular Vitest unit tests
+      - name: Lint & typecheck Solid 2.0 frontend
+        working-directory: web
+        run: |
+          npm run lint
+          npm run typecheck
+
+      - name: Run Solid 2.0 Vitest unit tests
         working-directory: web
         env:
           CI: "true"
-          NG_CLI_ANALYTICS: "false"
-        run: npx ng test --watch=false
+        run: npm test
 
-      - name: Build embedded Angular PWA
-        env:
-          NG_CLI_ANALYTICS: "false"
+      - name: Build embedded Solid 2.0 PWA
         run: make web
 
       - name: Upload webdist artifact

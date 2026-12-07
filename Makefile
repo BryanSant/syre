@@ -7,9 +7,9 @@ GOLANGCI_LINT_VERSION := v2.15.0
 all: web build
 
 web:
-	cd web && NG_CLI_ANALYTICS=false npm run build
+	cd web && npm run build
 	rm -rf internal/controller/webdist/*
-	cp -R web/dist/syre-web/browser/. internal/controller/webdist/
+	cp -R web/dist/. internal/controller/webdist/
 	touch internal/controller/webdist/.gitkeep
 
 build-controller: linux-app
