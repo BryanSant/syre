@@ -4,6 +4,8 @@
  * internal/store/questions.go and controller.QuestionView.
  */
 
+import type { OptionKind, PermissionAction } from './agent-chat.models';
+
 export type QuestionStatus = 'open' | 'answered' | 'delegated' | 'expired' | 'cancelled' | 'dismissed';
 
 export type QuestionImpact = 'low' | 'medium' | 'high';
@@ -15,8 +17,8 @@ export interface QuestionOption {
   label: string;
   consequence?: string;
   recommended?: boolean;
-  /** Permission prompts: allow_once, allow_always, reject_once, ... */
-  kind?: string;
+  /** Permission prompts: what choosing it does. */
+  kind?: OptionKind;
 }
 
 export interface QuestionRef {
@@ -103,7 +105,7 @@ export interface QuestionMessage {
 }
 
 export interface QuestionPermission {
-  action: 'run' | 'edit' | 'read' | 'fetch' | 'other' | (string & {});
+  action: PermissionAction;
   summary?: string;
   command?: string;
   paths?: string[];

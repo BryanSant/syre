@@ -121,8 +121,11 @@ export type ElicitationKind = 'permission' | 'question';
 
 export type PermissionAction = 'run' | 'edit' | 'read' | 'fetch' | 'other';
 
+/** What choosing an elicitation option does (OptionKind in Go). */
+export type OptionKind = 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always' | 'choice';
+
 export interface AgentPermission {
-  action: PermissionAction | (string & {});
+  action: PermissionAction;
   summary?: string;
   command?: string;
   paths?: string[];
@@ -135,7 +138,7 @@ export interface AgentPermission {
 
 export interface AgentElicitation {
   id: string;
-  kind: ElicitationKind | (string & {});
+  kind: ElicitationKind;
   title: string;
   detail?: string;
   permission?: AgentPermission;
@@ -149,8 +152,7 @@ export interface AgentElicitation {
 export interface AgentElicitationOption {
   id: string;
   label: string;
-  /** allow_once, allow_always, reject_once, reject_always, choice */
-  kind?: string;
+  kind?: OptionKind;
   /** What happens if the user picks it (ask_user questions). */
   consequence?: string;
   recommended?: boolean;
