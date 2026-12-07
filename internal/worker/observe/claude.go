@@ -118,9 +118,11 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 		// A claude that publishes live status writes sessions/ at start: there, a session
 		// no running process publishes is over, whatever its records say.
 		publishes := c.Procs != nil && isDir(filepath.Join(d.Dir, "sessions"))
+		prefix := "claude/" + d.Account + "/"
+		emitted := map[string]bool{}
 		for _, path := range c.candidates(d, live, prevLive) {
 			id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
-			key := "claude/" + d.Account + "/" + id
+			key := prefix + id
 			pf, isLive := live[id]
 			_, wasLive := prevLive[key]
 			info, err := os.Stat(path)
@@ -130,6 +132,7 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 			if info.ModTime().Before(since) && !isLive && !wasLive {
 				continue
 			}
+			emitted[key] = true
 			s := Session{Agent: "claude", Account: d.Account, ID: id, Path: path,
 				Size: info.Size(), ModTime: info.ModTime()}
 			switch {
@@ -145,6 +148,48 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 				s.Cwd = c.cwdOf(path)
 			}
 			out = append(out, s)
+		}
+		// claude writes a session's transcript with its first prompt, but publishes the
+		// session in sessions/<pid>.json as soon as it starts (and again after /clear, with
+		// the new session's id). One with no transcript yet is reported live without a
+		// Path (nothing to read), so the Work Queue shows its "New session" row at once;
+		// nowLive keeps it with "" for a path.
+		for id, pf := range live {
+			key := prefix + id
+			if emitted[key] {
+				continue
+			}
+			emitted[key] = true
+			nowLive[key] = ""
+			var mod time.Time
+			if pf.StartedAt > 0 {
+				mod = time.UnixMilli(pf.StartedAt)
+			}
+			out = append(out, Session{
+				Agent:     "claude",
+				Account:   d.Account,
+				ID:        id,
+				PID:       pf.PID,
+				Cwd:       pf.Cwd,
+				Status:    claudeLiveStatus(pf.Status),
+				Waiting:   pf.WaitingFor,
+				Ancestors: pf.ancestors,
+				Alive:     true,
+				ModTime:   mod,
+			})
+		}
+		// One that ended (or was cleared again) before its first prompt is reported done.
+		for key, path := range prevLive {
+			if path != "" || !strings.HasPrefix(key, prefix) || emitted[key] {
+				continue
+			}
+			id := strings.TrimPrefix(key, prefix)
+			out = append(out, Session{
+				Agent:   "claude",
+				Account: d.Account,
+				ID:      id,
+				Status:  protocol.ChatStatusDone,
+			})
 		}
 	}
 	c.mu.Lock()
@@ -465,6 +510,9 @@ func (c *ClaudeSource) putTools(path string, tools map[string]*protocol.AgentToo
 
 // Read implements Source.
 func (c *ClaudeSource) Read(_ context.Context, s Session, offset int64) ([]protocol.AgentChatEvent, int64, error) {
+	if s.Path == "" {
+		return nil, offset, nil // no transcript yet (see Discover)
+	}
 	chunk, next, err := readRecords(s.Path, offset, claudeReadMax)
 	if err != nil || len(chunk) == 0 {
 		return nil, next, err

@@ -27,6 +27,11 @@ const (
 	ActivityError    ActivityState = "error"    // the turn or task failed (Label says why)
 )
 
+// ActivityReadyLabel is the Label of an ActivityDone session that has not taken a prompt
+// yet (a new chat, an agent CLI just started or cleared). The web app keys on it to show
+// "ready" instead of "done", and holds no settlement for it.
+const ActivityReadyLabel = "Ready"
+
 // ActivitySource is where a session's activity came from (SessionActivity.Source), from
 // the most to the least precise.
 type ActivitySource string

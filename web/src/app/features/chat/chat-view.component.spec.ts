@@ -90,6 +90,22 @@ describe('ChatViewComponent queued new chat / clear', () => {
     vi.spyOn(agentChat, 'loadScope').mockResolvedValue();
     vi.spyOn(agentChat, 'close').mockReturnValue(true);
     vi.spyOn(agentChat, 'cancel').mockReturnValue(true);
+    let createdSeq = 1;
+    vi.spyOn(agentChat, 'create').mockImplementation(async (req) => {
+      const id = `c-new-${++createdSeq}`;
+      const next: ChatSession = {
+        ...sampleChat,
+        id,
+        sid: `cn${createdSeq}`,
+        title: req.title || 'New session',
+        title_source: req.title_source || 'default',
+        status: 'ready',
+        fleet_tools: req.fleet_tools ?? true,
+      };
+      orch.sessions.update((list) => [next, ...list]);
+      orch.activeSessionId.set(id);
+      return next;
+    });
   });
 
   afterEach(() => {
@@ -97,9 +113,8 @@ describe('ChatViewComponent queued new chat / clear', () => {
     document.querySelectorAll('.sy-tooltip').forEach((n) => n.remove());
   });
 
-  it('starts a new chat immediately when no turn is running', () => {
+  it('starts a new chat immediately when no turn is running', async () => {
     setStatus('done');
-    const startDraftSpy = vi.spyOn(orch, 'startDraft');
     const fixture = TestBed.createComponent(ChatViewComponent);
     fixture.detectChanges();
 
@@ -108,15 +123,19 @@ describe('ChatViewComponent queued new chat / clear', () => {
 
     headerBtn.click();
     fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(agentChat.close).toHaveBeenCalledWith('c-1');
-    expect(startDraftSpy).toHaveBeenCalledTimes(1);
+    expect(agentChat.create).toHaveBeenCalledWith(
+      expect.objectContaining({ title: '', title_source: 'default', fleet_tools: true }),
+    );
     expect(fixture.componentInstance.clearQueued()).toBe(false);
+    expect(fixture.componentInstance.title()).toBe('New session');
+    expect(fixture.componentInstance.titleUntitled()).toBe(true);
   });
 
-  it('queues one + New chat click while a turn is running, disables both buttons, and fires when done', () => {
+  it('queues one + New chat click while a turn is running, disables both buttons, and fires when done', async () => {
     setStatus('working');
-    const startDraftSpy = vi.spyOn(orch, 'startDraft');
     const fixture = TestBed.createComponent(ChatViewComponent);
     fixture.detectChanges();
 
@@ -130,7 +149,7 @@ describe('ChatViewComponent queued new chat / clear', () => {
     expect(fixture.componentInstance.clearQueued()).toBe(true);
     expect(headerBtn.disabled).toBe(true);
     expect(agentChat.close).not.toHaveBeenCalled();
-    expect(startDraftSpy).not.toHaveBeenCalled();
+    expect(agentChat.create).not.toHaveBeenCalled();
 
     // Open the switcher popover and verify the menu + New chat button is also disabled.
     fixture.componentInstance.switcherOpen.set(true);
@@ -148,9 +167,10 @@ describe('ChatViewComponent queued new chat / clear', () => {
     // When the turn finishes normally, the queued clear fires.
     setStatus('done');
     fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(agentChat.close).toHaveBeenCalledWith('c-1');
-    expect(startDraftSpy).toHaveBeenCalledTimes(1);
+    expect(agentChat.create).toHaveBeenCalledTimes(1);
     expect(fixture.componentInstance.clearQueued()).toBe(false);
     expect(headerBtn.disabled).toBe(false);
   });
@@ -203,7 +223,6 @@ describe('ChatViewComponent queued new chat / clear', () => {
 
   it('queues /clear while a turn is running and fires when the turn completes', async () => {
     setStatus('working');
-    const startDraftSpy = vi.spyOn(orch, 'startDraft');
     const fixture = TestBed.createComponent(ChatViewComponent);
     fixture.detectChanges();
 
@@ -217,9 +236,10 @@ describe('ChatViewComponent queued new chat / clear', () => {
 
     setStatus('done');
     fixture.detectChanges();
+    await fixture.whenStable();
 
     expect(agentChat.close).toHaveBeenCalledWith('c-1');
-    expect(startDraftSpy).toHaveBeenCalledTimes(1);
+    expect(agentChat.create).toHaveBeenCalledTimes(1);
   });
 
   it('hides the rename button and blocks renaming for Orchestrator chats', async () => {

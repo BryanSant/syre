@@ -164,7 +164,7 @@ function loginPtyIdFromTab(id: string): string {
                         @if (t.file) {
                           <span class="max-w-[220px] truncate font-mono-ide">{{ t.label }}</span>
                         } @else {
-                          <span class="max-w-[320px] truncate">{{ t.label }}</span>
+                          <span class="max-w-[320px] truncate" [class.italic]="t.untitled">{{ t.label }}</span>
                         }
                         @if (t.attention) {
                           <span class="h-1.5 w-1.5 rounded-full bg-[var(--sy-amber)]" aria-hidden="true"></span>
@@ -539,6 +539,7 @@ export class WorkViewComponent {
       id: string;
       sid: string;
       label: string;
+      untitled?: boolean;
       fullTitle?: string;
       tooltip?: string;
       icon: string;
@@ -570,6 +571,7 @@ export class WorkViewComponent {
         id,
         sid: it.sid,
         label: sessionTabLabel(it),
+        untitled: it.untitled,
         fullTitle: it.chat?.title || sessionFullTitle(it),
         tooltip: sessionTabTooltip(it),
         icon: it.sessionKind === 'terminal' ? 'shell' : it.agent,

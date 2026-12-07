@@ -987,10 +987,10 @@ func TestAgentChatAutoTitleProgressionAndLocking(t *testing.T) {
 	fw := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
 	b := cs.dialBrowser(t)
 
-	// 1. Blank chat starts as "New chat" with title_source "default".
+	// 1. Blank chat starts as "New session" with title_source "default" and status "ready".
 	chat := cs.createChat(t, map[string]any{"worker_id": "w1", "agent": "claude"})
-	if chat.Title != "New chat" || chat.TitleSource != store.ChatTitleSourceDefault {
-		t.Fatalf("blank chat = %q (%q), want New chat (default)", chat.Title, chat.TitleSource)
+	if chat.Title != "New session" || chat.TitleSource != store.ChatTitleSourceDefault || chat.Status != protocol.ChatStatusReady {
+		t.Fatalf("blank chat = %q (%q, status=%q), want New session (default, ready)", chat.Title, chat.TitleSource, chat.Status)
 	}
 
 	// Bare /compact does not hijack a blank chat title.
@@ -1001,11 +1001,11 @@ func TestAgentChatAutoTitleProgressionAndLocking(t *testing.T) {
 		got, err := cs.st.GetChatSession(context.Background(), chat.ID)
 		return err == nil && got.Status == protocol.ChatStatusWorking
 	})
-	if got, _ := cs.st.GetChatSession(context.Background(), chat.ID); got.Title != "New chat" {
+	if got, _ := cs.st.GetChatSession(context.Background(), chat.ID); got.Title != "New session" {
 		t.Fatalf("bare /compact changed title to %q", got.Title)
 	}
 
-	// 2. First real prompt upgrades "New chat" -> trimmed first line (title_source "prompt").
+	// 2. First real prompt upgrades "New session" -> trimmed first line (title_source "prompt").
 	b.send(protocol.MsgChatSend, chatSendRequest{
 		SessionID: chat.ID,
 		Content:   "\n   Fix   websocket reconnect loop\nwith detailed stack trace",
@@ -1108,4 +1108,76 @@ func TestAgentChatAutoTitleProgressionAndLocking(t *testing.T) {
 	if after, _ := cs.st.GetChatSession(context.Background(), tkChat.ID); after.Title != "Issue title" {
 		t.Fatalf("agent EventTitle overwrote issue title: %q", after.Title)
 	}
+}
+
+func TestAgentChatDetachMarksDormantAndPrunesEmpty(t *testing.T) {
+	cs := newChatServer(t)
+	fw := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true))
+	b := cs.dialBrowser(t)
+
+	// 1. Unused blank chat (status ready, zero turns) is pruned on detach instead of polluting history.
+	empty := cs.createChat(t, map[string]any{"worker_id": "w1", "agent": "claude"})
+	if empty.Status != protocol.ChatStatusReady {
+		t.Fatalf("empty chat status = %q, want ready", empty.Status)
+	}
+	if act, ok := cs.h.sessionActivity("chat:" + empty.ID); !ok || act.State != protocol.ActivityDone || act.Label != "Ready" {
+		t.Fatalf("fresh chat activity = %+v (ok=%v), want ActivityDone Ready", act, ok)
+	}
+	b.send(msgChatClose, chatCloseRequest{SessionID: empty.ID})
+	waitFor(t, 3*time.Second, "unused blank chat pruned", func() bool {
+		_, err := cs.st.GetChatSession(context.Background(), empty.ID)
+		return err != nil
+	})
+
+	// 2. A chat with history detaches to dormant (out of Work Queue, stays in history and revives on next send).
+	used := cs.createChat(t, map[string]any{"worker_id": "w1", "agent": "claude", "fleet_tools": true})
+	if used.Title != "New session" || used.TitleSource != store.ChatTitleSourceDefault {
+		t.Fatalf("blank orchestrator chat = %q (%q), want New session (default)", used.Title, used.TitleSource)
+	}
+	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: used.ID, Content: "Investigate flaky test"})
+	fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
+	fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: used.ID, Kind: protocol.EventTurnEnd, StopReason: protocol.StopEndTurn,
+	})
+	waitFor(t, 3*time.Second, "used chat titled and done", func() bool {
+		s, err := cs.st.GetChatSession(context.Background(), used.ID)
+		return err == nil && s.Status == protocol.ChatStatusDone && s.Title == "Investigate flaky test"
+	})
+	b.send(msgChatClose, chatCloseRequest{SessionID: used.ID})
+	fw.expect(protocol.MsgAgentChatClose, 3*time.Second)
+	waitFor(t, 3*time.Second, "used chat detached to dormant", func() bool {
+		s, err := cs.st.GetChatSession(context.Background(), used.ID)
+		return err == nil && s.Status == protocol.ChatStatusDormant
+	})
+	if chatIdle(protocol.ChatStatusDormant) {
+		t.Fatal("dormant chat must not be treated as auto-deliverable idle")
+	}
+	// The closed engine's last words (Manager.closeSession: a cancelled turn's end, then
+	// idle) arrive after the detach and must not bring the chat back to the Work Queue.
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: used.ID, Kind: protocol.EventTurnEnd, StopReason: protocol.StopCancelled,
+	})
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: used.ID, Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle, Text: "closed by hub",
+	})
+	fw.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+		ChatID: used.ID, Kind: protocol.EventNotice, Text: "marker",
+	})
+	waitFor(t, 3*time.Second, "closing engine's events persisted", func() bool {
+		evs, err := cs.st.ListChatEventsBefore(context.Background(), used.ID, 0, 1)
+		return err == nil && len(evs) == 1 && evs[0].Kind == protocol.EventNotice && strings.Contains(evs[0].JSON, "marker")
+	})
+	if s, err := cs.st.GetChatSession(context.Background(), used.ID); err != nil || s.Status != protocol.ChatStatusDormant {
+		t.Fatalf("after the closed engine's events: status %q (err %v), want dormant", s.Status, err)
+	}
+
+	// Sending a new prompt revives the dormant chat.
+	b.send(protocol.MsgChatSend, chatSendRequest{SessionID: used.ID, Content: "Continue from earlier"})
+	fw.expect(protocol.MsgAgentChatOpen, 3*time.Second)
+	fw.expect(protocol.MsgAgentChatPrompt, 3*time.Second)
+	waitFor(t, 3*time.Second, "dormant chat revived", func() bool {
+		s, err := cs.st.GetChatSession(context.Background(), used.ID)
+		return err == nil && s.Status == protocol.ChatStatusWorking
+	})
 }

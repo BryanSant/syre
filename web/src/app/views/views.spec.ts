@@ -400,7 +400,7 @@ describe('work items (work-logic)', () => {
     expect(by['obs-titled']).toMatchObject({ title: 'Run the demo unit tests', goal: 'Run the demo unit tests' });
     expect(by['obs-prompt']).toMatchObject({ title: 'Fix the flaky test', goal: 'Fix the flaky test' });
     expect(by['obs-issue']).toMatchObject({ title: 'Add dark mode', goal: 'Add dark mode' });
-    expect(by['obs-bare']).toMatchObject({ title: 'Ad-hoc', goal: 'Ad-hoc' });
+    expect(by['obs-bare']).toMatchObject({ title: 'New session', goal: 'New session', untitled: true });
     expect(by['obs-bare'].title).not.toContain('claude');
     expect(by['obs-bare'].goal).not.toContain('claude');
     expect(by['obs-done']).toMatchObject({ title: 'Fix login', goal: 'Fix login', now: 'Finished' });

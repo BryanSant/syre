@@ -397,8 +397,8 @@ func chatBusy(status protocol.ChatStatus) bool {
 	switch status {
 	case protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision, protocol.ChatStatusStarting:
 		return true
-	case protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusFailed, protocol.ChatStatusCancelled,
-		protocol.ChatStatusSuspended, protocol.ChatStatusReleased, "":
+	case protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusDormant,
+		protocol.ChatStatusFailed, protocol.ChatStatusCancelled, protocol.ChatStatusSuspended, protocol.ChatStatusReleased, "":
 	}
 	return false
 }

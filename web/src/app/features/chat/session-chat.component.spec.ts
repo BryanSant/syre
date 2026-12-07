@@ -7,6 +7,7 @@ import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
 import { addPendingUser, emptyTranscript } from '../../core/state/chat-transcript';
 import { OrchestratorStore } from '../../core/state/orchestrator.store';
+import { ViewUiStore } from '../../views/view-ui.store';
 import { claudeAccount } from '../../../testing/agent-chat.fixtures';
 import { SessionChatComponent } from './session-chat.component';
 
@@ -104,8 +105,17 @@ describe('SessionChatComponent', () => {
     expect(root.querySelector('[data-testid="session-reply"]')).toBeTruthy();
   });
 
-  it('closes the active engine on /clear and shows the dormant banner when no engine is running', async () => {
+  it('closes the active engine on /clear, creates a fresh New session, and shows the dormant banner when no engine is running', async () => {
     const closeSpy = vi.spyOn(agentChat, 'close').mockReturnValue(true);
+    const openSpy = vi.spyOn(TestBed.inject(ViewUiStore), 'openInWork').mockImplementation(() => {});
+    const createSpy = vi.spyOn(agentChat, 'create').mockResolvedValue({
+      ...sampleChat,
+      id: 'c-2',
+      sid: 'c2',
+      title: 'New session',
+      title_source: 'default',
+      status: 'ready',
+    });
     const orch = TestBed.inject(OrchestratorStore);
     orch.sessions.set([{ ...sampleChat, agent_session_id: 'agy-sess-1' }]);
 
@@ -118,10 +128,31 @@ describe('SessionChatComponent', () => {
 
     await fixture.componentInstance.onSlashCommand({ name: 'clear', args: '', raw: '/clear' });
     expect(closeSpy).toHaveBeenCalledWith('c-1');
+    expect(createSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: '',
+        title_source: 'default',
+        worker_id: 'w-1',
+        agent: 'claude',
+        account_id: 'claude',
+        fleet_tools: false,
+      }),
+      { select: false },
+    );
+    expect(openSpy).toHaveBeenCalledWith('c2');
   });
 
   it('queues /clear while a turn is running and fires when done, or cancels when stopped', async () => {
     const closeSpy = vi.spyOn(agentChat, 'close').mockReturnValue(true);
+    vi.spyOn(TestBed.inject(ViewUiStore), 'openInWork').mockImplementation(() => {});
+    vi.spyOn(agentChat, 'create').mockResolvedValue({
+      ...sampleChat,
+      id: 'c-2',
+      sid: 'c2',
+      title: 'New session',
+      title_source: 'default',
+      status: 'ready',
+    });
     const cancelSpy = vi.spyOn(agentChat, 'cancel').mockReturnValue(true);
     agentChat.transcripts.set({ 'c-1': emptyTranscript('c-1', 'working') });
 

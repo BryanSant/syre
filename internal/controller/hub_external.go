@@ -43,9 +43,9 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		status = protocol.TaskStatusCompleted
 	case protocol.ChatStatusFailed:
 		status = protocol.TaskStatusFailed
-	case protocol.ChatStatusIdle, protocol.ChatStatusStarting, protocol.ChatStatusCancelled,
-		protocol.ChatStatusSuspended, protocol.ChatStatusReleased, "":
-		// Idle; the others are not reported for an observed session.
+	case protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusStarting, protocol.ChatStatusCancelled,
+		protocol.ChatStatusSuspended, protocol.ChatStatusReleased, protocol.ChatStatusDormant, "":
+		// Ready and idle are idle; the others are not reported for an observed session.
 	}
 
 	if !protocol.IsTerminalTaskStatus(status) {
@@ -181,8 +181,9 @@ func foldedSubagentState(p protocol.ExternalSessionPayload) protocol.JobState {
 		return protocol.JobWorking
 	case protocol.ChatStatusAwaitingDecision:
 		return protocol.JobAsking
-	case protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusFailed, protocol.ChatStatusStarting,
-		protocol.ChatStatusCancelled, protocol.ChatStatusSuspended, protocol.ChatStatusReleased, "":
+	case protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusFailed,
+		protocol.ChatStatusStarting, protocol.ChatStatusCancelled, protocol.ChatStatusSuspended,
+		protocol.ChatStatusReleased, protocol.ChatStatusDormant, "":
 	}
 	return ""
 }

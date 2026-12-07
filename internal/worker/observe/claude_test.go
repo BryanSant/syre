@@ -492,3 +492,97 @@ func TestClaudeCustomTitle(t *testing.T) {
 		t.Fatalf("titles = %q", titles)
 	}
 }
+
+func TestClaudeDiscoverLiveSessionBeforeTranscriptExists(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	pidFile := filepath.Join(dir, "sessions", "4242.json")
+	writeFile(t, pidFile, fmt.Sprintf(`{"pid":4242,"sessionId":"fresh-after-clear","cwd":"/work/demo","startedAt":%d,"status":"idle"}`, now.UnixMilli()), now)
+
+	procs := &fakeProcs{procs: []shells.Proc{{PID: 4242, Name: "claude", Start: now.Add(-time.Second)}}}
+	src := &ClaudeSource{
+		Dirs:      func() []ClaudeDir { return []ClaudeDir{{Dir: dir}} },
+		Procs:     procs,
+		ProcTTL:   -1,
+		ListEvery: -1,
+	}
+
+	// 1. Live pid file with no .jsonl yet (e.g. immediately after /clear) is discovered as live idle.
+	found, err := src.Discover(context.Background(), now.Add(-time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0].ID != "fresh-after-clear" || found[0].Path != "" || !found[0].Live() || found[0].Status != protocol.ChatStatusIdle {
+		t.Fatalf("discover before transcript = %+v", found)
+	}
+	if evs, next, err := src.Read(context.Background(), found[0], 0); err != nil || len(evs) != 0 || next != 0 {
+		t.Fatalf("read transcript-less session = evs=%v next=%d err=%v", evs, next, err)
+	}
+
+	// 2. Another /clear swaps sessionId before any transcript was written: old one transitions to done, new one is live.
+	writeFile(t, pidFile, fmt.Sprintf(`{"pid":4242,"sessionId":"second-clear","cwd":"/work/demo","startedAt":%d,"status":"idle"}`, now.Add(time.Second).UnixMilli()), now.Add(time.Second))
+	found, err = src.Discover(context.Background(), now.Add(-time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]Session{}
+	for _, s := range found {
+		byID[s.ID] = s
+	}
+	if byID["fresh-after-clear"].Status != protocol.ChatStatusDone {
+		t.Fatalf("old cleared session = %+v, want done", byID["fresh-after-clear"])
+	}
+	if !byID["second-clear"].Live() || byID["second-clear"].Status != protocol.ChatStatusIdle {
+		t.Fatalf("new cleared session = %+v, want live idle", byID["second-clear"])
+	}
+}
+
+// Through the registry: a claude session with no transcript yet is reported live with
+// nothing read; cleared again before its first prompt, it is reported done once and then
+// forgotten, and its successor is reported live.
+func TestRegistryTranscriptlessClaudeSession(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	pidFile := filepath.Join(dir, "sessions", "4242.json")
+	writeFile(t, pidFile, fmt.Sprintf(`{"pid":4242,"sessionId":"first","cwd":"/work/demo","startedAt":%d,"status":"idle"}`, now.UnixMilli()), now)
+	src := &ClaudeSource{
+		Dirs:      func() []ClaudeDir { return []ClaudeDir{{Dir: dir}} },
+		Procs:     &fakeProcs{procs: []shells.Proc{{PID: 4242, Name: "claude", Start: now.Add(-time.Second)}}},
+		ProcTTL:   -1,
+		ListEvery: -1,
+	}
+	var updates []Update
+	reg := New(Config{Sources: []Source{src}, Grace: -1, Emit: func(u Update) { updates = append(updates, u) }})
+
+	reg.Poll(context.Background())
+	if len(updates) != 1 || updates[0].Session.ID != "first" || !updates[0].Session.Live() || len(updates[0].Events) != 0 {
+		t.Fatalf("first poll: %+v", updates)
+	}
+	tracking := func(key string) bool {
+		reg.mu.Lock()
+		defer reg.mu.Unlock()
+		_, ok := reg.sessions[key]
+		return ok
+	}
+	if !tracking("claude//first") {
+		t.Fatal("the live transcript-less session is not tracked")
+	}
+
+	writeFile(t, pidFile, fmt.Sprintf(`{"pid":4242,"sessionId":"second","cwd":"/work/demo","startedAt":%d,"status":"idle"}`, now.UnixMilli()), now.Add(time.Second))
+	reg.Poll(context.Background())
+	got := map[string]Session{}
+	for _, u := range updates[1:] {
+		got[u.Session.ID] = u.Session
+	}
+	if len(updates) != 3 || got["first"].Status != protocol.ChatStatusDone || !got["second"].Live() {
+		t.Fatalf("after /clear: %+v", updates[1:])
+	}
+	if tracking("claude//first") {
+		t.Fatal("the ended transcript-less session is still tracked")
+	}
+
+	reg.Poll(context.Background())
+	if len(updates) != 3 {
+		t.Fatalf("unchanged poll reported: %+v", updates[3:])
+	}
+}

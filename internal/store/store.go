@@ -475,7 +475,7 @@ const (
 	// ChatTitleSource* tracks how ChatSession.Title was set so auto-titling
 	// (first prompt -> agent-suggested EventTitle) never overwrites explicit
 	// user/issue/Orchestrator titles.
-	ChatTitleSourceDefault = "default" // placeholder ("New chat")
+	ChatTitleSourceDefault = "default" // placeholder ("New session")
 	ChatTitleSourcePrompt  = "prompt"  // derived from the first user prompt
 	ChatTitleSourceAgent   = "agent"   // suggested by the agent (EventTitle)
 	ChatTitleSourceUser    = "user"    // explicit title (manual /rename, issue, or Orchestrator)

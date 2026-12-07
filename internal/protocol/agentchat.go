@@ -222,10 +222,12 @@ type ChatStatus string
 
 const (
 	ChatStatusStarting         ChatStatus = "starting"          // engine process launching / authenticating
+	ChatStatusReady            ChatStatus = "ready"             // a new chat that has not taken its first message
 	ChatStatusIdle             ChatStatus = "idle"              // ready for the user's next message
 	ChatStatusWorking          ChatStatus = "working"           // a turn is in flight
 	ChatStatusAwaitingDecision ChatStatus = "awaiting_decision" // blocked on an elicitation or decision
 	ChatStatusDone             ChatStatus = "done"              // last turn ended normally
+	ChatStatusDormant          ChatStatus = "dormant"           // detached (/clear, New chat): out of the Work Queue, in history, revives on the next message
 	ChatStatusFailed           ChatStatus = "failed"            // last turn failed (see Error)
 	ChatStatusCancelled        ChatStatus = "cancelled"         // last turn was cancelled by the user
 	ChatStatusSuspended        ChatStatus = "suspended"         // its engine's process tree is frozen (control.go)

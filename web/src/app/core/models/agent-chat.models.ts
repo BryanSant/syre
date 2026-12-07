@@ -35,10 +35,12 @@ export type ChatEventKind = (typeof AGENT_EVENT)[keyof typeof AGENT_EVENT];
 /** Chat statuses (ChatStatus* in Go): the chat window's status pill. */
 export type ChatStatus =
   | 'starting'
+  | 'ready'
   | 'idle'
   | 'working'
   | 'awaiting_decision'
   | 'done'
+  | 'dormant'
   | 'failed'
   | 'cancelled'
   | 'suspended'

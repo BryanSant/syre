@@ -86,7 +86,7 @@ import {
                   <span class="sy-sb-dot" [class]="'sy-sb-dot sy-sb-dot-' + it.category" aria-hidden="true"></span>
                   <span class="flex-1 min-w-0 flex flex-col gap-0.5">
                     <span class="flex items-baseline justify-between gap-2 min-w-0">
-                      <span class="fs-13 font-medium text-[var(--sy-text)] truncate">{{ it.title }}</span>
+                      <span class="fs-13 font-medium text-[var(--sy-text)] truncate" [class.italic]="it.untitled">{{ it.title }}</span>
                       <span class="fs-11 text-[var(--sy-text-muted)] shrink-0 font-mono-ide" data-testid="scoreboard-age">
                         {{ relativeAge(it.atMs) }}
                       </span>

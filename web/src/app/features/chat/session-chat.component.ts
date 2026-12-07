@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { AgentAccount } from '../../core/models/agent-chat.models';
 import { alternativeAccounts } from '../../core/models/agent-usage';
+import { ChatSession } from '../../core/models/syre.models';
 import { SyreSocketService } from '../../core/services/syre-socket.service';
 import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
@@ -11,6 +12,7 @@ import { ActivityStore } from '../../core/state/activity.store';
 import { chatAlive } from '../../core/state/activity-logic';
 import { FleetStore } from '../../core/state/fleet.store';
 import { ViewUiStore } from '../../views/view-ui.store';
+import { WorkTabsStore } from '../../views/work/work-tabs.store';
 import { BackgroundJob } from '../../core/models/activity.models';
 import { BackgroundJobsComponent } from './background-jobs/background-jobs.component';
 import { SubagentTranscriptComponent } from './background-jobs/subagent-transcript.component';
@@ -227,6 +229,7 @@ export class SessionChatComponent {
   private readonly activityStore = inject(ActivityStore);
   private readonly relogin = inject(ReloginService);
   private readonly ui = inject(ViewUiStore, { optional: true });
+  private readonly tabStore = inject(WorkTabsStore, { optional: true });
   private readonly box = viewChild<ElementRef<HTMLTextAreaElement>>('box');
   readonly composer = viewChild(ChatComposerComponent);
   readonly transcriptView = viewChild(ChatTranscriptComponent);
@@ -283,6 +286,7 @@ export class SessionChatComponent {
   readonly dormant = computed(() => {
     const s = this.session();
     if (!s || this.blocked() || this.busy() || this.transcript().status === 'awaiting_decision') return false;
+    if (s.status === 'ready') return false;
     if (this.transcript().items.length === 0 && !s.agent_session_id) return false;
     return !chatAlive(s, this.fleet.workers());
   });
@@ -350,8 +354,8 @@ export class SessionChatComponent {
       if (st === 'working' || st === 'starting' || st === 'awaiting_decision') return;
       untracked(() => {
         this.queuedClearChatId.set(null);
-        if (st === 'done' || st === 'idle') {
-          this.executeClear(s);
+        if (st === 'done' || st === 'idle' || st === 'ready') {
+          void this.executeClear(s);
         } else {
           this.composer()?.showNotice('');
         }
@@ -455,7 +459,7 @@ export class SessionChatComponent {
           return;
         }
         this.queuedClearChatId.set(null);
-        this.executeClear(s);
+        await this.executeClear(s);
         return;
       case 'compact':
         if (!this.blocked() && this.agentChat.send(s, inv.raw)) {
@@ -574,14 +578,42 @@ export class SessionChatComponent {
     if (s) this.agentChat.cancel(s.id);
   }
 
-  private executeClear(s: { id: string; worker_id?: string; cwd?: string }): void {
+  /**
+   * /clear: detaches this chat (it leaves the Work Queue, and its next message revives
+   * it) and puts a new one with the same settings in its tab, made on the hub now so its
+   * italic "New session" row shows at once. If the hub refuses, a new-session draft
+   * takes its place.
+   */
+  private async executeClear(s: ChatSession): Promise<void> {
     this.agentChat.close(s.id);
     this.composer()?.clear();
     this.composer()?.showNotice('');
-    this.ui?.newSession('chat', null, {
-      workerId: s.worker_id || undefined,
-      paths: s.cwd ? [s.cwd] : [],
-    });
+    try {
+      const created = await this.agentChat.create(
+        {
+          title: '',
+          title_source: 'default',
+          worker_id: s.worker_id || undefined,
+          agent: s.agent || undefined,
+          account_id: s.account_id || undefined,
+          model: s.model || undefined,
+          effort: s.effort || undefined,
+          approval_mode: s.approval_mode || undefined,
+          cwd: s.cwd || undefined,
+          project_id: s.project_id || undefined,
+          fleet_tools: !!s.fleet_tools,
+        },
+        { select: false },
+      );
+      this.tabStore?.replace(s.id, created.id);
+      this.ui?.openInWork(created.sid || created.id);
+    } catch (err) {
+      this.agentChat.error.set(err instanceof Error ? `Could not start a new session: ${err.message}` : 'Could not start a new session');
+      this.ui?.newSession('chat', null, {
+        workerId: s.worker_id || undefined,
+        paths: s.cwd ? [s.cwd] : [],
+      });
+    }
   }
 
   respond(a: ElicitationAnswer): void {

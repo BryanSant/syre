@@ -452,7 +452,90 @@ describe('queue story', () => {
     const story = storyFor([], acts, [readyChat, skewedChat], workers, NOW);
     const lines = story[0].inFlight;
     expect(lines.find((l) => l.id === 'c-ready')?.state).toBe('idle');
+    expect(lines.find((l) => l.id === 'c-ready')?.now).toBe('ready');
     expect(lines.find((l) => l.id === 'c-skew')?.state).toBe('done');
+  });
+
+  it('titles fresh external and Syre sessions as italic "New session", "New session 2", "New session 3" and drops dormant chats', () => {
+    const extFresh = task('ext-1', 'idle', {
+      sid: 'TS9WHX',
+      origin: 'external',
+      project_id: '',
+      title: '',
+      prompt: '',
+      agent: 'agy',
+      created_at: iso(NOW - 30_000),
+    });
+    const readyStandalone: ChatSession = {
+      id: 'c-new-1',
+      sid: 'cn1',
+      backend: 'agent',
+      agent: 'claude',
+      worker_id: 'w1',
+      project_id: 'p1',
+      status: 'ready',
+      title: 'New session',
+      title_source: 'default',
+      created_at: iso(NOW - 20_000),
+      updated_at: iso(NOW - 20_000),
+    } as ChatSession;
+    const readyOrch: ChatSession = {
+      id: 'c-new-2',
+      sid: 'cn2',
+      backend: 'agent',
+      agent: 'agy',
+      worker_id: 'w1',
+      project_id: 'p1',
+      fleet_tools: true,
+      status: 'ready',
+      title: '',
+      title_source: 'default',
+      created_at: iso(NOW - 10_000),
+      updated_at: iso(NOW - 10_000),
+    } as ChatSession;
+    const dormantOld: ChatSession = {
+      id: 'c-old',
+      sid: 'co1',
+      backend: 'agent',
+      agent: 'claude',
+      worker_id: 'w1',
+      project_id: 'p1',
+      status: 'dormant',
+      title: 'Cleared session',
+      title_source: 'prompt',
+      created_at: iso(NOW - 60_000),
+      updated_at: iso(NOW - 20_000),
+    } as ChatSession;
+    const workers = [
+      worker('w1', 'desk', {
+        metrics: { cpu_percent: 1, mem_used_mb: 1, mem_total_mb: 2, loadavg: 0, open_chats: ['c-old'] },
+      }),
+    ];
+    const acts: SessionActivity[] = [
+      { task_id: 'ext-1', state: 'done', label: 'Ready', source: 'passive', since: iso(NOW - 5_000), at: iso(NOW - 5_000) },
+    ];
+    const story = storyFor([extFresh], acts, [readyStandalone, readyOrch, dormantOld], workers, NOW);
+    const allLines = story.flatMap((g) => g.inFlight);
+
+    // Detached dormant chat is removed from Work Queue immediately even if open_chats hasn't refreshed yet.
+    expect(allLines.find((l) => l.id === 'c-old')).toBeUndefined();
+
+    // Fresh external CLI session and fresh Syre chats behave identically and number in creation order.
+    const extLine = allLines.find((l) => l.id === 'ext-1')!;
+    const c1Line = allLines.find((l) => l.id === 'c-new-1')!;
+    const c2Line = allLines.find((l) => l.id === 'c-new-2')!;
+    expect(extLine.title).toBe('New session');
+    expect(extLine.untitled).toBe(true);
+    expect(extLine.state).toBe('idle');
+    expect(extLine.now).toBe('ready');
+    expect(c1Line.title).toBe('New session 2');
+    expect(c1Line.untitled).toBe(true);
+    expect(c1Line.state).toBe('idle');
+    expect(c1Line.now).toBe('ready');
+    expect(c2Line.title).toBe('New session 3');
+    expect(c2Line.untitled).toBe(true);
+    expect(c2Line.state).toBe('idle');
+    expect(c2Line.now).toBe('ready');
   });
 
   it('holds terminated done tasks at full opacity for 1 minute with settlement fallback from Task.summary', () => {

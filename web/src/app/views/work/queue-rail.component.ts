@@ -388,7 +388,7 @@ function loadView(): QueueView {
           </span>
           <sy-spinner [state]="l.state" [machines]="l.machines" [agent]="agentIcon(l)" [agentMark]="true" [coarse]="l.coarse" [tps]="l.tps" [detail]="spinnerDetailFor(l)" [fading]="l.doneFading" />
           <span class="flex-1 min-w-0">
-            <span class="block truncate fs-12.5 text-[var(--sy-text)]" [syTooltip]="l.title">{{ l.title }}</span>
+            <span class="block truncate fs-12.5 text-[var(--sy-text)]" [class.italic]="l.untitled" [syTooltip]="l.title">{{ l.title }}</span>
             @if (view() === 'machine' && l.project) {
               <span class="block truncate fs-11 text-[var(--sy-text-muted)]" data-testid="live-project">{{ l.project }}</span>
             }
@@ -459,7 +459,7 @@ function loadView(): QueueView {
         >
           <sy-spinner [state]="c.state" [machines]="c.machines" [agent]="agentIcon(c)" [agentMark]="true" [coarse]="c.coarse" [tps]="c.tps" [size]="22" [detail]="spinnerDetailFor(c)" [fading]="c.doneFading" />
           <span class="flex-1 min-w-0">
-            <span class="block truncate fs-12 text-[var(--sy-text-secondary)]" [syTooltip]="c.title">{{ c.title }}</span>
+            <span class="block truncate fs-12 text-[var(--sy-text-secondary)]" [class.italic]="c.untitled" [syTooltip]="c.title">{{ c.title }}</span>
             <span
               class="sy-queue-now block truncate fs-11"
               [class.sy-queue-now-fading]="c.doneFading"

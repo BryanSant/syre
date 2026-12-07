@@ -563,14 +563,17 @@ type WorkerHeartbeatPayload struct {
 // ExternalSessionPayload reports a coding agent session launched outside Syre
 // (discovered via agent hooks or lightweight passive process/transcript inspection).
 type ExternalSessionPayload struct {
-	ExternalID string     `json:"external_id"` // stable per-host session key (e.g. "pid-1234" or hook session id)
-	Agent      string     `json:"agent"`       // "claude" | "agy" | "codex" | "grok" | "copilot" | "muse"
-	Model      string     `json:"model,omitempty"`
-	Cwd        string     `json:"cwd"`
-	Branch     string     `json:"branch,omitempty"`
-	Status     ChatStatus `json:"status"` // working, idle, awaiting_decision, done or failed
-	Title      string     `json:"title,omitempty"`
-	Summary    string     `json:"summary,omitempty"`
+	ExternalID string `json:"external_id"` // stable per-host session key (e.g. "pid-1234" or hook session id)
+	Agent      string `json:"agent"`       // "claude" | "agy" | "codex" | "grok" | "copilot" | "muse"
+	Model      string `json:"model,omitempty"`
+	Cwd        string `json:"cwd"`
+	Branch     string `json:"branch,omitempty"`
+	// Status is working, ready (a transcript-observed session that has not taken a
+	// prompt: just started, or a new conversation after /clear), idle,
+	// awaiting_decision, done or failed.
+	Status  ChatStatus `json:"status"`
+	Title   string     `json:"title,omitempty"`
+	Summary string     `json:"summary,omitempty"`
 	// Settlement is the last paragraph of the session's latest reply when idle/done,
 	// for Live Work's done row and hover tooltip.
 	Settlement   string   `json:"settlement,omitempty"`

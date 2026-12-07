@@ -437,11 +437,13 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 	if before.Status == protocol.ChatStatusSuspended && cs.SuspendedBy != "" && o.cause == nil {
 		cs.Status = protocol.ChatStatusSuspended
 	}
-	// A released chat stays released against late idle close events from the engine we
-	// just shut down.
-	if before.Status == protocol.ChatStatusReleased && o.fromWorker != nil &&
-		ev.Kind == protocol.EventStatus && ev.Status == protocol.ChatStatusIdle {
-		cs.Status = protocol.ChatStatusReleased
+	// A released or dormant chat keeps its status against what the engine we just closed
+	// reports as it shuts down (Manager.closeSession): the idle status, and a cancelled
+	// turn's end when one ran. A dormant chat revived by a new message is working first
+	// (sendAgentChat), so later reports apply again.
+	if (before.Status == protocol.ChatStatusReleased || before.Status == protocol.ChatStatusDormant) && o.fromWorker != nil &&
+		(ev.Kind == protocol.EventStatus && ev.Status == protocol.ChatStatusIdle || ev.Kind == protocol.EventTurnEnd) {
+		cs.Status = before.Status
 	}
 	var transition *store.Cause
 	if cs.Status != before.Status {
@@ -669,8 +671,9 @@ func (h *Hub) failInterruptedChats(ctx context.Context, wc *workerConn) {
 		// machine replays its spool is new work, not an interrupted turn (SYR-DZBS6).
 		switch cs.Status {
 		case protocol.ChatStatusWorking, protocol.ChatStatusAwaitingDecision:
-		case protocol.ChatStatusStarting, protocol.ChatStatusIdle, protocol.ChatStatusDone, protocol.ChatStatusFailed,
-			protocol.ChatStatusCancelled, protocol.ChatStatusSuspended, protocol.ChatStatusReleased, "":
+		case protocol.ChatStatusStarting, protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusDone,
+			protocol.ChatStatusDormant, protocol.ChatStatusFailed, protocol.ChatStatusCancelled, protocol.ChatStatusSuspended,
+			protocol.ChatStatusReleased, "":
 			continue
 		}
 		if wc.isChatActive(cs.ID) {
@@ -1810,6 +1813,57 @@ func (h *Hub) forgetChat(chatID, workerID string) {
 	}
 }
 
+// deleteChat deletes a chat and everything the hub holds for it: the user's session on
+// an issue ends with it, its MCP token and pending ask_user go, and its engine closes.
+func (h *Hub) deleteChat(ctx context.Context, cs store.ChatSession) error {
+	if err := h.store.DeleteChatSession(ctx, cs.ID); err != nil {
+		return err
+	}
+	h.endDirectChatSession(ctx, cs, protocol.TaskStatusCompleted, "chat deleted")
+	h.forgetChat(cs.ID, cs.WorkerID)
+	h.broadcastFleetUpdate("chat_session_deleted", cs.ID)
+	h.forgetActivity("chat:" + cs.ID)
+	return nil
+}
+
+// chatUnused reports whether a chat never took a message and holds nothing the user
+// made: no conversation, issue, task or title of theirs. Detaching one deletes it.
+func chatUnused(cs store.ChatSession) bool {
+	return cs.Status == protocol.ChatStatusReady && cs.AgentSessionID == "" && cs.IssueID == "" &&
+		cs.TaskID == "" && cs.TitleSource == store.ChatTitleSourceDefault
+}
+
+// detachChat is chat.close, sent when the user starts a new session from this one (/clear,
+// New chat): the chat leaves the Work Queue at once. One that never took a message is
+// deleted, so repeated New chat clicks leave no empty chats in history. Any other closes
+// its engine and turns dormant: it stays in history and the user's next message there
+// revives it (sendAgentChat), but nothing Syre delivers on its own does (chatIdle).
+func (h *Hub) detachChat(ctx context.Context, chatID string) error {
+	cs, err := h.store.GetChatSession(ctx, chatID)
+	if err != nil {
+		return err
+	}
+	if cs.Backend != store.ChatBackendAgent {
+		return fmt.Errorf("chat %s is not an agent chat", chatID)
+	}
+	if chatUnused(cs) {
+		return h.deleteChat(ctx, cs)
+	}
+	h.closeChat(ctx, chatID)
+	if cs.Status == protocol.ChatStatusDormant || cs.Status == protocol.ChatStatusReleased {
+		return nil // already out of the Work Queue
+	}
+	h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{
+		Kind:   protocol.EventStatus,
+		Status: protocol.ChatStatusDormant,
+		Text:   "Detached: a new session started from it. Send a message to continue this one.",
+	}, emitOpts{update: func(s *store.ChatSession) {
+		s.Status = protocol.ChatStatusDormant
+		s.SuspendedBy, s.SuspendedPrev = "", ""
+	}})
+	return nil
+}
+
 // handleAgentChatBrowserMessage handles chat.respond, chat.control and chat.close.
 // Failures are reported to the sender as chat.error.
 func (h *Hub) handleAgentChatBrowserMessage(ctx context.Context, c *browserClient, env protocol.Envelope) {
@@ -1833,7 +1887,7 @@ func (h *Hub) handleAgentChatBrowserMessage(ctx context.Context, c *browserClien
 		var p chatCloseRequest
 		if p, err = protocol.DecodePayload[chatCloseRequest](env); err == nil {
 			sid = p.SessionID
-			h.closeChat(ctx, p.SessionID)
+			err = h.detachChat(ctx, p.SessionID)
 		}
 	}
 	if err != nil {
@@ -1934,8 +1988,9 @@ func isPlaceholderChatTitle(title string) bool {
 }
 
 // chatTitleAcceptsPrompt reports whether the first user prompt should replace cs.Title.
+// An Orchestrator chat is titled like any other: it starts as "New session" too.
 func chatTitleAcceptsPrompt(cs store.ChatSession) bool {
-	if cs.FleetTools || cs.IssueID != "" {
+	if cs.IssueID != "" {
 		return false
 	}
 	return cs.TitleSource == store.ChatTitleSourceDefault ||

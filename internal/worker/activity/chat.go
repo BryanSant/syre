@@ -473,7 +473,7 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 			// The engine came up with no turn running (or was closed before one).
 			c.clearTurnText()
 			c.endTurn()
-			c.set(protocol.ActivityDone, "", "Ready")
+			c.set(protocol.ActivityDone, "", protocol.ActivityReadyLabel)
 		} else if !protocol.ActivityTerminal(c.state) {
 			settlement := c.consumeSettlement()
 			c.endTurn()
@@ -489,8 +489,9 @@ func (c *Chat) onStatus(ev protocol.AgentChatEvent) {
 		c.endTurn()
 		c.set(protocol.ActivityDone, "", "Cancelled")
 		c.settlement = settlement
-	case protocol.ChatStatusReleased, "":
-		// Released is the hub's, after syred closed the engine.
+	case protocol.ChatStatusReady, protocol.ChatStatusDormant, protocol.ChatStatusReleased, "":
+		// The hub's own statuses, never an engine's: ready before the chat's first
+		// message, dormant and released after syred closed its engine.
 	}
 }
 

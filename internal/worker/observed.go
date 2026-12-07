@@ -65,10 +65,13 @@ type observedState struct {
 	p         protocol.ExternalSessionPayload
 	recStatus protocol.ChatStatus // status from the records
 	titled    bool                // Title is the agent's title, not a prompt
-	live      bool                // a live process publishes the status
-	pid       int                 // its process, when known
-	ancestors []int               // parent PID chain, nearest first
-	lastWrite time.Time           // the transcript's mtime
+	// hadWork is set once a prompt, reply, tool call, turn end, title or busy status is
+	// seen (or an earlier run reported the session): until then an idle session is ready.
+	hadWork   bool
+	live      bool      // a live process publishes the status
+	pid       int       // its process, when known
+	ancestors []int     // parent PID chain, nearest first
+	lastWrite time.Time // the transcript's mtime
 	emitted   bool
 	// recWaiting is what an awaiting_decision status from the records waits for (its Text).
 	recWaiting string
@@ -266,7 +269,7 @@ func (o *observedSessions) handle(u observe.Update) {
 		o.mu.Unlock()
 		if st != nil && st.emitted {
 			p := st.p
-			p.Status, p.Tool, p.ChangedFiles, p.Activity = "done", "", nil, protocol.ActivityNone
+			p.Status, p.Tool, p.ChangedFiles, p.Activity = protocol.ChatStatusDone, "", nil, protocol.ActivityNone
 			o.emit(p)
 		}
 		return
@@ -290,10 +293,16 @@ func (o *observedSessions) handle(u observe.Update) {
 		if account == "" {
 			account = s.Agent
 		}
-		st = &observedState{p: protocol.ExternalSessionPayload{ExternalID: s.ID, Agent: s.Agent, Account: account, Source: "transcript", HasTranscript: true}}
+		st = &observedState{
+			hadWork: u.Carried,
+			p:       protocol.ExternalSessionPayload{ExternalID: s.ID, Agent: s.Agent, Account: account, Source: "transcript", HasTranscript: s.Path != ""},
+		}
 		o.st[key] = st
 	}
 	p := &st.p
+	if s.Path != "" {
+		p.HasTranscript = true
+	}
 	p.ChangedFiles = nil
 	if s.Cwd != "" && s.Cwd != p.Cwd {
 		p.Cwd = s.Cwd
@@ -306,7 +315,7 @@ func (o *observedSessions) handle(u observe.Update) {
 		p.Client = s.Client
 	}
 	if title := firstLine(s.Title, 160); title != "" && !isObservedPlaceholderTitle(title) {
-		p.Title, st.titled = title, true
+		p.Title, st.titled, st.hadWork = title, true, true
 	}
 	for _, ev := range u.Events {
 		if ev.Model != "" {
@@ -315,20 +324,28 @@ func (o *observedSessions) handle(u observe.Update) {
 		switch ev.Kind {
 		case protocol.EventStatus:
 			st.recStatus, st.recWaiting = ev.Status, ev.Text
+			if ev.Status == protocol.ChatStatusWorking || ev.Status == protocol.ChatStatusAwaitingDecision {
+				st.hadWork = true
+			}
 		case protocol.EventTitle:
 			if title := firstLine(ev.Text, 160); title != "" && !isObservedPlaceholderTitle(title) {
-				p.Title, st.titled = title, true
+				p.Title, st.titled, st.hadWork = title, true, true
 			}
 		case protocol.EventUserMessage:
+			st.hadWork = true
 			st.lastMessage = ""
 			if !st.titled && (p.Title == "" || isObservedPlaceholderTitle(p.Title)) {
 				p.Title = firstLine(ev.Text, 160)
 			}
 		case protocol.EventMessage:
+			st.hadWork = true
 			if ev.ParentToolCallID == "" && strings.TrimSpace(ev.Text) != "" {
 				st.lastMessage = ev.Text
 			}
+		case protocol.EventTurnEnd:
+			st.hadWork = true
 		case protocol.EventToolCall:
+			st.hadWork = true
 			tc := ev.ToolCall
 			if tc.Status == protocol.ToolRunning {
 				p.Tool = tc.Name
@@ -348,7 +365,7 @@ func (o *observedSessions) handle(u observe.Update) {
 			}
 		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
 			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
-			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
+			protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
 			protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
 	}
@@ -375,11 +392,19 @@ func (o *observedSessions) handle(u observe.Update) {
 	default:
 		p.Waiting = st.recWaiting
 	}
+	if p.Status == protocol.ChatStatusWorking || p.Status == protocol.ChatStatusAwaitingDecision {
+		st.hadWork = true
+	}
 	if p.Status != protocol.ChatStatusWorking {
 		p.Tool = ""
 	}
 	if !st.live {
 		p.Status = recordStatusAt(p.Status, st.lastWrite, now)
+	}
+	if p.Status == protocol.ChatStatusIdle && !st.hadWork {
+		// Just started, or a new conversation after /clear: the Work Queue shows a ready
+		// "New session" row, not a finished one.
+		p.Status = protocol.ChatStatusReady
 	}
 	if p.Status == protocol.ChatStatusIdle || p.Status == protocol.ChatStatusDone {
 		p.Settlement = protocol.ExtractLastParagraph(st.lastMessage, protocol.MaxSettlementRunes)

@@ -1,7 +1,7 @@
 import { OTHER_WORK_KEY, ProjectGroup, WorkItem as ActivityItem, WorkerLoad, activeSubagentJobs, subagentStateOfJob } from '../../core/models/activity.models';
 import { QueueItem, Worker } from '../../core/models/syre.models';
-import { SessionActivity, SessionStall } from '../../core/models/activity.models';
-import { loadLevelOf } from '../../core/state/activity-logic';
+import { ACTIVITY_READY_LABEL, SessionActivity, SessionStall } from '../../core/models/activity.models';
+import { loadLevelOf, newSessionLabel } from '../../core/state/activity-logic';
 import { WorkItem, sessionStallLine } from '../../core/state/work-logic';
 import { SPINNER_WORDS, SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, agentDisplayName, formatElapsed, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
 
@@ -49,6 +49,8 @@ export interface ScoreboardItem {
   kind: 'task' | 'chat';
   category: ScoreboardCategory;
   title: string;
+  /** True when the session has no real title yet (renders as italic "New session"). */
+  untitled?: boolean;
   detail: string;
   state: SpinnerState;
   agent: string;
@@ -97,6 +99,10 @@ export interface StoryLine {
   sid: string;
   kind: 'task' | 'chat';
   title: string;
+  /** True when the session has no real title yet (renders as italic "New session"). */
+  untitled?: boolean;
+  /** Creation timestamp (ISO), used to number multiple untitled "New session" rows deterministically. */
+  createdAt?: string;
   now: string;
   /** The full tool line (working) or last settlement paragraph (done) for hover tooltip. */
   nowTitle?: string;
@@ -246,7 +252,7 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
   let opacity = 1;
 
   if (aliveDone) {
-    const holdEligible = (state === 'done' || state === 'idle') && it.activity.state === 'done' && it.activity.label !== 'Ready' && at > 0;
+    const holdEligible = (state === 'done' || state === 'idle') && it.activity.state === 'done' && it.activity.label !== ACTIVITY_READY_LABEL && at > 0;
     if (holdEligible && age < DONE_HOLD_MS) {
       state = 'done';
       doneUntil = at + DONE_HOLD_MS;
@@ -269,7 +275,7 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
 
   const tps = it.activity.state === 'speaking' ? it.activity.tokens_per_sec : undefined;
   const settlement = (it.settlement ?? '').trim();
-  const stopLabel = it.activity.label && it.activity.label !== 'Ready' ? it.activity.label : '';
+  const stopLabel = it.activity.label && it.activity.label !== ACTIVITY_READY_LABEL ? it.activity.label : '';
   let now = it.now;
   let nowTitle = it.nowTitle;
   let nowTooltipTitle: string | undefined;
@@ -346,6 +352,8 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     sid: it.sid,
     kind: it.kind,
     title: it.title,
+    untitled: !!it.untitled,
+    createdAt: it.createdAt || mi?.createdAt || '',
     now,
     nowTitle,
     nowTooltipTitle,
@@ -460,6 +468,7 @@ function scoreboardItemFromLine(l: StoryLine, category: ScoreboardCategory, atMs
     kind: l.kind,
     category,
     title: l.title,
+    untitled: l.untitled,
     detail: l.nowTitle || l.now || '',
     state: l.state,
     agent: l.agent,
@@ -574,6 +583,8 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
     out.push(other);
   }
 
+  assignNewSessionLabels(out);
+
   for (const p of out) {
     const b = p.bar;
     p.total = b.done + b.running + b.needsYou + b.queued;
@@ -589,6 +600,46 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
     p.summary = parts.join(' · ') || 'nothing running';
   }
   return out;
+}
+
+/**
+ * Numbers visible untitled sessions across the Work Queue in creation order:
+ * "New session", "New session 2", "New session 3", etc., and keeps scoreboard entries
+ * in sync so Machine view and the Scoreboard dialog show the exact same labels.
+ */
+export function assignNewSessionLabels(projects: readonly StoryProject[]): void {
+  const untitled: StoryLine[] = [];
+  const visit = (list: readonly StoryLine[]) => {
+    for (const l of list) {
+      if (l.subagentJobId) continue;
+      if (l.untitled) untitled.push(l);
+      if (l.children?.length) visit(l.children);
+    }
+  };
+  for (const p of projects) {
+    visit(p.inFlight);
+    visit(p.queued);
+  }
+  if (untitled.length === 0) return;
+  untitled.sort((a, b) => {
+    const ta = Date.parse(a.createdAt || '') || 0;
+    const tb = Date.parse(b.createdAt || '') || 0;
+    return ta - tb || a.id.localeCompare(b.id);
+  });
+  const byKey = new Map<string, string>();
+  untitled.forEach((l, idx) => {
+    const label = newSessionLabel(idx + 1);
+    l.title = label;
+    byKey.set(l.key, label);
+  });
+  for (const p of projects) {
+    for (const cat of SCOREBOARD_CATEGORIES) {
+      for (const item of p.scoreboard[cat.id]) {
+        const label = byKey.get(item.key);
+        if (label) item.title = label;
+      }
+    }
+  }
 }
 
 function barOf(inFlight: StoryLine[], queued: number, done: number): StoryProject['bar'] {

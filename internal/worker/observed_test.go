@@ -436,3 +436,42 @@ func TestObservedSettlementPopulatedOnIdleAndClearedOnNextTurn(t *testing.T) {
 		t.Fatalf("next turn = %+v", got)
 	}
 }
+
+// A live session with nothing in it yet (just started, or a new conversation after
+// /clear) reports ready until its first prompt; after a turn it is idle, not ready.
+func TestObservedReadyUntilFirstPrompt(t *testing.T) {
+	var got []protocol.ExternalSessionPayload
+	now := time.Date(2026, 12, 6, 17, 13, 35, 0, time.UTC)
+	o := newObservedSessions(observedConfig{Now: func() time.Time { return now }}, func(p protocol.ExternalSessionPayload) {
+		got = append(got, p)
+	})
+	s := observe.Session{Agent: "agy", ID: "cleared-1", Path: "/w/cleared-1.db", Cwd: "/w", Alive: true, ModTime: now}
+
+	o.handle(observe.Update{Session: s})
+	if len(got) != 1 || got[0].Status != protocol.ChatStatusReady || got[0].Title != "" {
+		t.Fatalf("new session report = %+v", got)
+	}
+
+	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+		{Kind: protocol.EventUserMessage, Text: "Look at the latest screenshot", At: now},
+		{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking, At: now},
+	}})
+	if len(got) != 2 || got[1].Status != protocol.ChatStatusWorking || got[1].Title != "Look at the latest screenshot" {
+		t.Fatalf("after prompt = %+v", got)
+	}
+
+	o.handle(observe.Update{Session: s, Events: []protocol.AgentChatEvent{
+		{Kind: protocol.EventTurnEnd, StopReason: protocol.StopEndTurn, At: now},
+		{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle, At: now},
+	}})
+	if len(got) != 3 || got[2].Status != protocol.ChatStatusIdle {
+		t.Fatalf("after turn = %+v", got)
+	}
+
+	// A session an earlier run reported is not new, whatever this run has read of it.
+	carried := observe.Session{Agent: "agy", ID: "carried-1", Path: "/w/carried-1.db", Cwd: "/w", Alive: true, ModTime: now}
+	o.handle(observe.Update{Session: carried, Carried: true})
+	if last := got[len(got)-1]; last.ExternalID != "carried-1" || last.Status != protocol.ChatStatusIdle {
+		t.Fatalf("carried session = %+v, want idle", last)
+	}
+}

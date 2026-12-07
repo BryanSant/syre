@@ -195,11 +195,16 @@ func (r *Registry) poll(ctx context.Context, only map[string]bool) {
 
 // prune forgets sessions whose transcript hasn't changed within the lookback and that
 // have no live agent process: they are history now. Their offsets stay, so one that resumes continues where it was.
+// A session that never had a transcript (claude's, ended or cleared before its first
+// prompt) is forgotten once its end was reported: there is nothing of it to read.
 func (r *Registry) prune(now time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for k, t := range r.sessions {
-		if !t.s.Live() && !t.s.ModTime.IsZero() && now.Sub(t.s.ModTime) > r.cfg.Lookback {
+		if t.s.Live() {
+			continue
+		}
+		if t.s.Path == "" && t.reported || !t.s.ModTime.IsZero() && now.Sub(t.s.ModTime) > r.cfg.Lookback {
 			delete(r.sessions, k)
 		}
 	}
@@ -214,14 +219,16 @@ func (r *Registry) track(s Session, now time.Time) {
 		return
 	}
 	t := &tracked{s: s, firstSeen: now}
-	if o, ok := r.offsets.get(s.Key()); ok && o.Path == s.Path {
-		t.offset = o.Offset
-		if s.Size < o.Offset {
-			t.offset = 0 // rewritten or truncated: read it again from the start
+	if s.Path != "" {
+		if o, ok := r.offsets.get(s.Key()); ok && o.Path == s.Path {
+			t.offset = o.Offset
+			if s.Size < o.Offset {
+				t.offset = 0 // rewritten or truncated: read it again from the start
+			}
+			// A session read before this run is not new: no grace, it was reported then.
+			t.firstSeen = now.Add(-r.cfg.Grace)
+			t.carried = true
 		}
-		// A session read before this run is not new: no grace, it was reported then.
-		t.firstSeen = now.Add(-r.cfg.Grace)
-		t.carried = true
 	}
 	r.sessions[s.Key()] = t
 }
@@ -282,7 +289,9 @@ func (r *Registry) step(ctx context.Context, t *tracked, now time.Time) {
 		}
 		if next != t.offset {
 			t.offset = next
-			r.offsets.set(s.Key(), offsetRec{Path: s.Path, Offset: next})
+			if s.Path != "" {
+				r.offsets.set(s.Key(), offsetRec{Path: s.Path, Offset: next})
+			}
 		}
 	}
 	if len(evs) > 0 || !t.reported || statusChanged {

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionActivity } from '../models/activity.models';
 import { ChatSession, DEFAULT_PROJECT_ID, Project, Repo, Task, Worker } from '../models/syre.models';
 import { ApiClientService } from '../services/api-client.service';
-import { activityFromTaskStatus, bucketOf, groupWork, loadLevelOf, normalizeRemoteUrl, nowTitle, projectForPath, taskNow, taskTitle } from './activity-logic';
+import { activityFromTaskStatus, bucketOf, chatTitle, groupWork, loadLevelOf, newSessionLabel, normalizeRemoteUrl, nowTitle, projectForPath, taskNow, taskTitle } from './activity-logic';
 import { ActivityStore } from './activity.store';
 import { FleetStore } from './fleet.store';
 import { OrchestratorStore } from './orchestrator.store';
@@ -61,9 +61,19 @@ describe('activity logic', () => {
     expect(failed).toMatchObject({ state: 'error', label: 'boom', coarse: true });
   });
 
+  it('calls a chat "New session" until a prompt, agent, issue or user names it', () => {
+    expect(chatTitle({ title: 'New session', title_source: 'default' })).toEqual({ text: 'New session', untitled: true });
+    // The stored placeholder does not matter: a default title is untitled.
+    expect(chatTitle({ title: 'Orchestrator', title_source: 'default' })).toEqual({ text: 'New session', untitled: true });
+    expect(chatTitle({ title: 'Fix the reconnect loop', title_source: 'prompt' })).toEqual({ text: 'Fix the reconnect loop', untitled: false });
+    expect(chatTitle({ title: 'Questions', title_source: 'default', issue_id: 'SYR-2Q0CH' })).toEqual({ text: 'Questions', untitled: false });
+    expect(chatTitle({ title: '   ', title_source: 'user' })).toEqual({ text: 'New session', untitled: true });
+    expect([1, 2, 3].map(newSessionLabel)).toEqual(['New session', 'New session 2', 'New session 3']);
+  });
+
   it('never leaves a title or now line blank', () => {
     const bare = task('a', 'running', { prompt: '' });
-    expect(taskTitle(bare).text).toBe('TA');
+    expect(taskTitle(bare)).toMatchObject({ text: 'New session', untitled: true });
     expect(taskTitle(task('a', 'running', { issue_id: 'SYR-2Q0CH', issue_title: 'Questions' })).text).toBe('SYR-2Q0CH Questions');
     expect(taskTitle(task('a', 'running', { title: 'Mobile card' })).source).toBe('title');
     // Orchestrator narration > live tool label > title.

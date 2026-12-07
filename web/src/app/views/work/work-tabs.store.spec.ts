@@ -51,6 +51,15 @@ describe('WorkTabsStore (SYR-48ZVG)', () => {
     expect(store.tabs().map(tabId)).toEqual(['t1', 'sh1', 'k2']);
   });
 
+  it('replaces an open session tab in place without duplicating', () => {
+    const store = TestBed.inject(WorkTabsStore);
+    store.add('t1');
+    store.add('t2');
+    store.add('t3');
+    store.replace('t2', 't-new');
+    expect(store.ids()).toEqual(['t1', 't-new', 't3']);
+  });
+
   it('ignores malformed saved tabs', () => {
     localStorage.setItem(
       WORK_TABS_KEY,

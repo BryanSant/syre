@@ -1,3 +1,4 @@
+import { NEW_SESSION_TITLE, newSessionLabel } from '../../core/state/activity-logic';
 import { displayId } from '../../core/models/issue-label';
 import { WorkItem } from '../../core/state/work-logic';
 
@@ -24,6 +25,7 @@ export function truncateTabLabel(text: string, max = TAB_LABEL_MAX): string {
  * summary cap doesn't clip the hover tooltip.
  */
 export function sessionFullTitle(it: WorkItem): string {
+  if (it.untitled) return NEW_SESSION_TITLE;
   if (it.task) {
     const raw =
       firstNonEmptyLine(it.task.title) ||
@@ -91,13 +93,19 @@ export function sessionTabTooltip(it: WorkItem): string {
 }
 
 /**
- * When two or more open tabs share the same visible label, appends the short
- * uppercase SID (" · TP11J6") to each colliding session tab so they can be told apart.
+ * When two or more open tabs share the same visible label, untitled "New session" tabs
+ * are numbered ("New session", "New session 2", ...) and any other colliding session tabs
+ * get their short uppercase SID (" · TP11J6") appended so they can be told apart.
  */
-export function disambiguateTabLabels<T extends { sid: string; label: string }>(tabs: readonly T[]): T[] {
+export function disambiguateTabLabels<T extends { sid: string; label: string; untitled?: boolean }>(tabs: readonly T[]): T[] {
   const counts = new Map<string, number>();
   for (const t of tabs) counts.set(t.label, (counts.get(t.label) ?? 0) + 1);
+  let untitledSeq = 0;
   return tabs.map((t) => {
+    if (t.untitled && t.label === NEW_SESSION_TITLE) {
+      untitledSeq++;
+      return untitledSeq === 1 ? t : { ...t, label: newSessionLabel(untitledSeq) };
+    }
     if ((counts.get(t.label) ?? 0) <= 1 || !t.sid) return t;
     const id = displayId(t.sid);
     return id ? { ...t, label: `${t.label} · ${id}` } : t;

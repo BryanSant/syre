@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, Injector, OnInit, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
-import { AgentAccount, ChatStatus } from '../../core/models/agent-chat.models';
+import { AgentAccount, AgentChatCreateRequest, ChatStatus } from '../../core/models/agent-chat.models';
 import { accountHealth, alternativeAccounts } from '../../core/models/agent-usage';
 import { ChatSession } from '../../core/models/syre.models';
 import { SyreSocketService } from '../../core/services/syre-socket.service';
@@ -7,7 +7,7 @@ import { ApiClientService } from '../../core/services/api-client.service';
 import { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { ActivityStore } from '../../core/state/activity.store';
 import { AgentChatStore } from '../../core/state/agent-chat.store';
-import { chatAlive } from '../../core/state/activity-logic';
+import { chatAlive, chatTitle } from '../../core/state/activity-logic';
 import { ATTACHMENT_MARKER } from '../../core/state/chat-transcript';
 import { FleetStore } from '../../core/state/fleet.store';
 import { OrchestratorStore, isAgentChat, isOrchestratorChat } from '../../core/state/orchestrator.store';
@@ -60,9 +60,28 @@ function saveLastSelection(sel: ComposerSelection): void {
 }
 
 export function chatTitleFrom(text: string): string {
-  const line = text.split('\n').find((l) => l.trim()) ?? 'New chat';
+  const line = text.split('\n').find((l) => l.trim()) ?? 'New session';
   const t = line.trim();
   return t.length > 60 ? `${t.slice(0, 57)}…` : t;
+}
+
+/**
+ * The request for a new Orchestrator chat with the composer's choices: titled by its
+ * first prompt, or untitled ("New session") when made before one.
+ */
+function orchestratorChatRequest(sel: ComposerSelection, account: AgentAccount, title: string): AgentChatCreateRequest {
+  return {
+    title,
+    title_source: title ? 'prompt' : 'default',
+    worker_id: sel.workerId || undefined,
+    agent: account.agent,
+    account_id: account.id,
+    model: sel.model || undefined,
+    effort: sel.effort || undefined,
+    approval_mode: sel.approvalMode || undefined,
+    cwd: sel.cwd || '~',
+    fleet_tools: true,
+  };
 }
 
 /** The main chat tab: chat switcher + status, transcript, composer. */
@@ -88,7 +107,7 @@ export function chatTitleFrom(text: string): string {
   ],
   template: `
     <div class="relative flex flex-col h-full w-full bg-[var(--sy-surface-0)]">
-      @if (!active()) {
+      @if (showWelcome()) {
         <div aria-hidden="true" class="pointer-events-none select-none absolute inset-0 overflow-hidden">
           <img
             src="logo.svg"
@@ -121,7 +140,7 @@ export function chatTitleFrom(text: string): string {
               @if (active(); as s) {
                 <app-icon [name]="s.agent || 'orchestrator'" [size]="18" />
               }
-              <span class="truncate fs-13 font-semibold text-[var(--sy-text)]">{{ title() }}</span>
+              <span class="truncate fs-13 font-semibold text-[var(--sy-text)]" [class.italic]="titleUntitled()">{{ title() }}</span>
               <svg aria-hidden="true" width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" class="shrink-0 opacity-70">
                 <path d="M2.5 4 5 6.5 7.5 4" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
@@ -153,11 +172,12 @@ export function chatTitleFrom(text: string): string {
               >
                 <app-icon [name]="s.agent || 'orchestrator'" [size]="16" />
                 <span class="flex-1 min-w-0">
-                  <span class="sy-menu-label block truncate">{{ s.title }}</span>
+                  @let ttl = sessionTitle(s);
+                  <span class="sy-menu-label block truncate" [class.italic]="ttl.untitled">{{ ttl.text }}</span>
                   <span class="sy-menu-desc block truncate">{{ sessionSubtitle(s) }}</span>
                 </span>
                 @if (statusOf(s); as st) {
-                  @if (st !== 'idle') {
+                  @if (st !== 'idle' && st !== 'ready' && st !== 'dormant') {
                     <sy-status-pill [status]="st" [compact]="true" />
                   } @else if (isLive(s)) {
                     <span class="h-2 w-2 rounded-full bg-[var(--sy-green)] shrink-0" data-testid="chat-live-dot" syTooltip="Agent engine running" aria-label="Running"></span>
@@ -180,11 +200,12 @@ export function chatTitleFrom(text: string): string {
                 >
                   <app-icon [name]="s.agent || 'orchestrator'" [size]="16" />
                   <span class="flex-1 min-w-0">
-                    <span class="sy-menu-label block truncate">{{ s.title }}</span>
+                    @let ttl = sessionTitle(s);
+                    <span class="sy-menu-label block truncate" [class.italic]="ttl.untitled">{{ ttl.text }}</span>
                     <span class="sy-menu-desc block truncate">{{ sessionSubtitle(s) }}</span>
                   </span>
                   @if (statusOf(s); as st) {
-                    @if (st !== 'idle') {
+                    @if (st !== 'idle' && st !== 'ready' && st !== 'dormant') {
                       <sy-status-pill [status]="st" [compact]="true" />
                     } @else if (isLive(s)) {
                       <span class="h-2 w-2 rounded-full bg-[var(--sy-green)] shrink-0" data-testid="chat-live-dot" syTooltip="Agent engine running" aria-label="Running"></span>
@@ -273,7 +294,7 @@ export function chatTitleFrom(text: string): string {
       }
 
       <!-- Body -->
-      @if (active(); as s) {
+      @if (!showWelcome() && active(); as s) {
         <sy-chat-transcript
           class="flex-1"
           [items]="items()"
@@ -440,6 +461,7 @@ export class ChatViewComponent implements OnInit {
   readonly dormant = computed(() => {
     const s = this.active();
     if (!s || !isAgentChat(s)) return false;
+    if (s.status === 'ready') return false;
     const st = this.status();
     if (st === 'released' || s.status === 'released' || st === 'suspended' || st === 'working' || st === 'starting' || st === 'awaiting_decision') return false;
     if (this.items().length === 0 && !s.agent_session_id) return false;
@@ -505,7 +527,14 @@ export class ChatViewComponent implements OnInit {
     if (st !== 'suspended' && st !== 'cancelled' && st !== 'failed') return '';
     return causeLine(st, s.cause);
   });
-  readonly title = computed(() => this.active()?.title || 'New chat');
+  private readonly activeTitle = computed(() => chatTitle(this.active() ?? { title: '' }));
+  readonly titleUntitled = computed(() => this.activeTitle().untitled);
+  readonly title = computed(() => this.activeTitle().text);
+  readonly showWelcome = computed(() => {
+    const s = this.active();
+    if (!s) return true;
+    return s.status === 'ready' && this.items().length === 0 && !this.busy();
+  });
 
   readonly transcript = computed(() => {
     const s = this.active();
@@ -618,8 +647,8 @@ export class ChatViewComponent implements OnInit {
       if (st === 'working' || st === 'starting' || st === 'awaiting_decision') return;
       untracked(() => {
         this.queuedClearChatId.set(null);
-        if (st === 'done' || st === 'idle') {
-          this.executeNewChat();
+        if (st === 'done' || st === 'idle' || st === 'ready') {
+          void this.executeNewChat();
         } else {
           this.composer()?.showNotice('');
         }
@@ -674,6 +703,10 @@ export class ChatViewComponent implements OnInit {
     return isAgentChat(s) && chatAlive(s, this.fleet.workers());
   }
 
+  sessionTitle(s: ChatSession): { text: string; untitled: boolean } {
+    return chatTitle(s);
+  }
+
   openStandalone(s: ChatSession): void {
     this.switcherOpen.set(false);
     this.ui.openInWork(s.sid || s.id);
@@ -703,10 +736,10 @@ export class ChatViewComponent implements OnInit {
       return;
     }
     this.queuedClearChatId.set(null);
-    this.executeNewChat();
+    void this.executeNewChat();
   }
 
-  private executeNewChat(): void {
+  private async executeNewChat(): Promise<void> {
     const active = this.active();
     if (active && isAgentChat(active)) {
       this.agentChat.close(active.id);
@@ -716,7 +749,23 @@ export class ChatViewComponent implements OnInit {
     this.draftSeeded = false;
     this.composer()?.clear();
     this.composer()?.showNotice('');
-    this.orch.startDraft();
+    // The new session is made on the hub now, with the composer's choices (the old chat's
+    // settings, or a draft's), so its italic "New session" row is in the Work Queue at
+    // once, as for /clear in a session tab and in an agent CLI. Without an account to
+    // run it, or if the hub refuses, a draft makes it with its first message instead.
+    const sel = this.selection();
+    const account = this.accounts.find(sel.accountId);
+    if (account) {
+      try {
+        await this.agentChat.create(orchestratorChatRequest(sel, account, ''));
+      } catch (err) {
+        this.agentChat.error.set(err instanceof Error ? `Could not start a new chat: ${err.message}` : 'Could not start a new chat');
+        this.orch.startDraft();
+      }
+    } else {
+      this.orch.startDraft();
+    }
+    this.composer()?.focus();
     afterNextRender(() => this.composer()?.focus(), { injector: this.injector });
   }
 
@@ -849,18 +898,7 @@ export class ChatViewComponent implements OnInit {
     try {
       saveLastSelection(sel);
       const rawTitle = msg.text || msg.attachments[0]?.filename;
-      const chat = await this.agentChat.create({
-        title: chatTitleFrom(rawTitle || 'New chat'),
-        title_source: rawTitle ? 'prompt' : 'default',
-        worker_id: sel.workerId,
-        agent: account.agent,
-        account_id: account.id,
-        model: sel.model || undefined,
-        effort: sel.effort || undefined,
-        approval_mode: sel.approvalMode || undefined,
-        cwd: sel.cwd || '~',
-        fleet_tools: true,
-      });
+      const chat = await this.agentChat.create(orchestratorChatRequest(sel, account, rawTitle ? chatTitleFrom(rawTitle) : ''));
       const scope = this.pendingScope();
       if (!isAllMachines(scope)) {
         await this.agentChat.setScope(chat.id, scope);

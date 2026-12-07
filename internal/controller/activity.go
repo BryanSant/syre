@@ -278,13 +278,15 @@ func externalActivity(taskID, workerID string, p protocol.ExternalSessionPayload
 		if p.Waiting != "" {
 			a.Label = p.Waiting
 		}
+	case protocol.ChatStatusReady:
+		a.State, a.Label = protocol.ActivityDone, protocol.ActivityReadyLabel
 	case protocol.ChatStatusIdle, protocol.ChatStatusDone:
 		a.State = protocol.ActivityDone
 		a.Settlement = protocol.ExtractLastParagraph(firstNonEmpty(p.Settlement, p.Summary), protocol.MaxSettlementRunes)
 	case protocol.ChatStatusFailed:
 		a.State, a.Label = protocol.ActivityError, p.Summary
 	case protocol.ChatStatusStarting, protocol.ChatStatusCancelled, protocol.ChatStatusSuspended,
-		protocol.ChatStatusReleased, "":
+		protocol.ChatStatusReleased, protocol.ChatStatusDormant, "":
 		// Not reported for an observed session.
 		return a, false
 	default:

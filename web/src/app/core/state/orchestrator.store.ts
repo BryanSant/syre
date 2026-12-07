@@ -108,7 +108,9 @@ export class OrchestratorStore {
     if (!clean) return;
     const updated = await this.api.renameChatSession(sessionId, clean);
     this.sessions.update((list) =>
-      list.map((s) => (s.id === sessionId ? { ...s, title: updated.title || clean } : s)),
+      list.map((s) =>
+        s.id === sessionId ? { ...s, title: updated.title || clean, title_source: updated.title_source || 'user' } : s,
+      ),
     );
   }
 

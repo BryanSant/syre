@@ -497,10 +497,16 @@ export class AgentChatStore {
     return this.transport.control({ session_id: chatId, cancel: true });
   }
 
-  /** Closes the chat's engine process on the worker (the chat stays in history and resumes on next send). */
+  /** Closes the chat's engine process on the worker and detaches it from Work Queue (history stays resumable). */
   close(chatId: string): boolean {
     if (!chatId) return false;
-    return this.transport.close(chatId);
+    const ok = this.transport.close(chatId);
+    if (ok) {
+      this.orch.sessions.update((list) =>
+        list.map((x) => (x.id === chatId && x.status !== 'released' ? { ...x, status: 'dormant' } : x)),
+      );
+    }
+    return ok;
   }
 
   /** Live model / effort / approval change; also persisted on the session. */
@@ -550,7 +556,8 @@ export class AgentChatStore {
     const created = await this.api.createAgentChat(req);
     const session: ChatSession = { ...req, ...created };
     this.orch.sessions.update((s) => [session, ...s.filter((x) => x.id !== session.id)]);
-    this.transcripts.update((m) => ({ ...m, [session.id]: emptyTranscript(session.id, 'idle') }));
+    const initialStatus: ChatStatus = session.status === 'ready' ? 'ready' : 'idle';
+    this.transcripts.update((m) => ({ ...m, [session.id]: emptyTranscript(session.id, initialStatus) }));
     this.setWindow(session.id, emptyWindow());
     if (opts?.select ?? true) {
       await this.orch.selectSession(session.id);

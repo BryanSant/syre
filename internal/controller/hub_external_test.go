@@ -296,3 +296,47 @@ func TestExternalSubagentFoldingAndParentLinks(t *testing.T) {
 		t.Fatalf("expected child.ParentTaskID=%s agent=grok, got parent=%q agent=%q", parent.ID, child.ParentTaskID, child.Agent)
 	}
 }
+
+// An observed session that has not taken a prompt (an agent CLI just started, or a new
+// conversation after /clear) reports ready: an idle task whose activity says Ready. When
+// it ends unused, its completion is not pushed; one that did work is.
+func TestObservedReadySession(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")
+
+	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
+		ExternalID: "agy-ready", Agent: "agy", Cwd: "/w", Status: protocol.ChatStatusReady, Source: "transcript",
+	})
+	task, err := th.st.GetExternalTask(ctx, "w-obs", "agy-ready")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Status != protocol.TaskStatusIdle {
+		t.Fatalf("ready observed task status = %q, want idle", task.Status)
+	}
+	act, ok := th.h.sessionActivity("task:" + task.ID)
+	if !ok || act.State != protocol.ActivityDone || act.Label != protocol.ActivityReadyLabel || act.Settlement != "" {
+		t.Fatalf("ready observed activity = %+v (ok=%v), want done, Ready, no settlement", act, ok)
+	}
+
+	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
+		ExternalID: "agy-ready", Agent: "agy", Cwd: "/w", Status: protocol.ChatStatusDone, Source: "transcript",
+	})
+	ended, err := th.st.GetExternalTask(ctx, "w-obs", "agy-ready")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ended.Status != protocol.TaskStatusCompleted {
+		t.Fatalf("ended observed task status = %q, want completed", ended.Status)
+	}
+	if m, ok := taskTransitionPush(ended, protocol.TaskStatusIdle); ok {
+		t.Fatalf("an unused observed session's end is pushed: %+v", m)
+	}
+	worked := ended
+	worked.Title = "Fix the flaky test"
+	if m, ok := taskTransitionPush(worked, protocol.TaskStatusIdle); !ok || m.Category != PushCompleted {
+		t.Fatalf("a used observed session's end = %+v (ok=%v), want a completed push", m, ok)
+	}
+}
