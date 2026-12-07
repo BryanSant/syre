@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
-import { NetworkOnly } from 'workbox-strategies';
+import { CacheFirst, NetworkOnly } from 'workbox-strategies';
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string | null }>;
@@ -17,6 +17,9 @@ export interface SyrePushPayload {
   url?: string;
 }
 
+/** Lazy chunks of this build, cached on first use. */
+const CHUNK_CACHE = 'syre-chunks';
+
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 
@@ -30,12 +33,34 @@ registerRoute(
   new NetworkOnly(),
 );
 
+// Lazy chunks (views, dialogs, grammars) are content-hashed and never change: cached on
+// first use, so a view opened once also opens offline. A new build's worker starts the
+// cache over (activate, below).
+registerRoute(
+  ({ url, request }) => url.origin === self.location.origin && url.pathname.startsWith('/assets/') && request.method === 'GET',
+  new CacheFirst({ cacheName: CHUNK_CACHE }),
+);
+
 // SPA navigation fallback for all client routes.
 registerRoute(
   new NavigationRoute(createHandlerBoundToURL('/index.html'), {
     denylist: [/^\/api\//, /^\/ws\//, /^\/mcp(\/|$)/],
   }),
 );
+
+// Take over open pages at once: a notification click right after the first install can
+// navigate the tab only once this worker controls it. Caches of the Angular app's worker
+// (ngsw) are dropped.
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      await self.clients.claim();
+      for (const key of await caches.keys()) {
+        if (key.startsWith('ngsw:') || key === CHUNK_CACHE) await caches.delete(key);
+      }
+    })(),
+  );
+});
 
 self.addEventListener('message', (event) => {
   if (event.data && typeof event.data === 'object' && (event.data as { type?: string }).type === 'SKIP_WAITING') {
