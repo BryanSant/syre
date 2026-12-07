@@ -26,11 +26,22 @@ sync over its link after every push ([githost.md](githost.md)).
 named `<project>/<name>`), passes the OCI conformance suite in CI, and Syre has its own OCI
 client (`internal/oci`: push and pull image layouts and the archives runtimes save, to and
 from any registry). The blob store has one deletion path, a mark and sweep collector
-over every domain's references ([registry.md](registry.md)). Part b (`[[image]]` steps,
-`compose` services) is not built yet.
+over every domain's references ([registry.md](registry.md)).
 
-Deliberately not in M1: container services (F6 part b: services are single binaries);
-host
+**M2, zero SaaS (F5 and F6), is built:** a pipeline's `[[image]]` is built with the
+machine's Podman (or Docker) once its steps passed, every blob of it reaches the hub over
+the machine's link, and the hub keeps it in its own registry as `<project>/<name>:<commit>`
+([Images](#images)); a deploy file's `kind = "compose"` service runs a compose project of
+those images, pinned by digest: the target pulls them over its link, loads them into its
+runtime and runs the project as a systemd user unit behind the same health gate, checks
+and rollback as a binary service ([Compose services](#compose-services)). A container
+service is built, stored, deployed and monitored with no external forge or registry. The
+loop is proven by `TestContainerServiceEndToEnd` (the hub with fake machines) and
+`TestContainerServiceWithRealSyred` (`SYRE_TEST_PODMAN=1`: a real syred builds with
+Podman, pushes, and deploys the project with podman-compose under systemd, then rolls a
+failing release back).
+
+Deliberately not yet: static services (the parser refuses them); host
 provisioning, runbooks and scheduled maintenance (F7); third-party trackers, CI, alert
 sources and blob backends (F8); deploy targets other than Linux; charts in the Ship view;
 delivery without a person's Approve (decision 10, revisited with the decision timing);
@@ -90,8 +101,9 @@ checklist for a new domain: [modules.md](modules.md).
   **queue**: the Work Queue panel, `/api/queue`, `QueueItem`.
 - **Kubernetes stays a handoff.** A `gitops` deployer commits an image digest to a
   manifests repo for ArgoCD or Flux; Syre has no cluster client.
-- **Linux targets first.** Deploy targets are Linux (systemd user units) until container
-  services; Windows and macOS targets are not planned yet.
+- **Linux targets first.** Deploy targets are Linux (systemd user units), compose services
+  included; Windows and macOS targets are not planned yet. Images are built on Linux
+  machines too (the runtime the pipeline needs is found there only).
 
 ## Concepts
 
@@ -128,6 +140,9 @@ artifacts = ["dist/api-linux-amd64"]
 [[image]]
 name = "api"
 containerfile = "Containerfile"
+context = "."                        # the build context, a repo directory (default: the root)
+target = "runtime"                   # a stage of a multi-stage Containerfile (optional)
+args = { VERSION = "1.2" }           # --build-arg (optional)
 ```
 
 - Steps without `release = true` are the **verification gate**. They run in the agent's
@@ -144,6 +159,7 @@ containerfile = "Containerfile"
   the parser refuses, and `""` clears it. When set, it is the repo's pipeline and the
   file is not read. The hub sends it to syred on the issue's repo binding
   (`TaskRepoBinding.Pipeline`).
+- `[[image]]` builds a container image after every step passed ([Images](#images)).
 - The pipeline file replaces the project and repo `verify_cmd` fields, which are deleted.
   `issues.verify_cmd` stays: it runs as a focused extra step (named `issue`) before the
   pipeline's gate steps, because it lets the Orchestrator narrow a check to the issue.
@@ -153,7 +169,8 @@ containerfile = "Containerfile"
 cannot silently drop a check, and every problem is reported at once: a step without a
 name or with a duplicate one, an empty `run`, `needs` naming an unknown step or the step
 itself, a gate step that needs a release step, a cycle (named `a -> b -> a`), an
-artifact or Containerfile path that is absolute or leaves the repo, an artifact glob that
+artifact, Containerfile or build context path that is absolute or leaves the repo, an image
+name that is not an OCI repository component (lower case), an artifact glob that
 does not parse, and two literal artifact paths with the same file name (an artifact is
 named by its file name: [Blobs and artifacts](#blobs-and-artifacts)). Steps run in `needs`
 order, otherwise in file order; that order is deterministic. The text is at most 64 KiB.
@@ -302,7 +319,8 @@ never joined. Deleting a repo or project deletes its runs (the domain subscribes
 
 - `inspect kind=pipeline`: with a run as target, the run (repo, ref@commit, trigger, state,
   machine, each step's state and duration, a passed run's artifacts: name, size, short
-  digest and step, at most eight) and, when it failed, the failing step's digest;
+  digest and step, at most eight; its images: name, size, short digest) and, when it
+  failed, the failing step's digest;
   with a project or repo as target (or `repo=` within the project), its recent runs one line
   each (`pl7qk3m api main@1a2b3c4d5e6f failed (build) on node-01 12-06 14:02`).
 - Pulse: a failed run on the repo's default branch is a `pipeline_failed` trigger for the
@@ -422,12 +440,85 @@ registry push naming a layer; [registry.md](registry.md#garbage-collection)). A 
 that fails stops the pass from deleting any artifact or blob.
 Settings → Storage shows the blob store's size and the collector's last run.
 
+## Images
+
+A pipeline's `[[image]]` entries are container images the run builds ([The pipeline
+file](#the-pipeline-file)): `name` (its repository under the project: lower-case letters
+and digits with `.`, `_` or `-` between them), `containerfile` (a path in the repo),
+`context` (the build context, a repo directory; the root by default), `target` (a stage)
+and `args` (build arguments). They are the pipeline domain's like artifacts, and go into the
+hub's own registry ([registry.md](registry.md#pipeline-pushes)): no external registry, no
+HTTPS and no registry credential on any machine.
+
+**Where.** A pipeline with images needs a machine with a container runtime: its requires
+carry `container` (`protocol.PipelineRequires.Container`, `fleet.Requires.Container`), the
+hub places it only on a machine whose facts list one (rootless Podman, then Podman, then
+rootless Docker, then Docker: `internal/worker/container.Detect`, Linux only), and a
+machine without one refuses the run ("a container runtime (Podman or Docker on Linux) to
+build the pipeline's images").
+
+**Building** (`internal/worker/pipeline/images.go`). Once every step passed, each image is
+built as one more step of the run, named `image:<name>` (no step of the file can have that
+name), on the host (never in the project's container), in the worktree, so a
+Containerfile can `COPY` what the steps built:
+
+```
+<runtime> build -f <containerfile> -t localhost/syre-build/<name>:<run sid> [--target …] [--build-arg K=V …] <context>
+  && <runtime> save [--format oci-archive] -o <run dir>/images/<name>.tar localhost/syre-build/<name>:<run sid>
+<runtime> rmi localhost/syre-build/<name>:<run sid>      (whatever happened)
+```
+
+It is reported, timed out, redacted and digested like any step: **a failing build fails
+the run with a digest** naming `image:<name>`, its exit and its output's end. The step's
+check opens the saved archive (an oci-archive from Podman, a docker-archive from Docker:
+`oci.OpenArchive`), copies the image into an OCI image layout beside the worktree
+(`oci.Transfer`) and reads its platform from its config; an archive that holds no usable
+image fails the step. The run's tag is per run (two runs of a repo may build at once) and
+removed once saved; the runtime's layer cache stays for the next build.
+
+**Pushing: over the link, not `/v2/`.** After the run passed and its artifacts are up,
+every blob of each image (its config, its layers, then its manifest) is uploaded to the
+hub's blob store **over the machine's link** with the artifacts' protocol (`blob.put`,
+scoped to the running run; a blob the hub has is not sent again). The link is the one
+path every machine has: the hub's own machine and SSH-attached machines may have no route
+to the hub's HTTP port and hold no machine credential (F2's decision for artifacts), so
+syred never calls `/v2/`. An upload that fails ends the run in `error`, as for artifacts.
+The passed `pipeline.result` lists each image (`protocol.PipelineImage`: name, root
+manifest digest, media type and size, platform).
+
+**Recorded with the run's end.** The pipeline domain asks the registry (its consumer
+interface `pipeline.Registry`, the hub's `registry.Service`) to record each image from the
+blob store as repository `<project key>/<name>`, **tagged with the commit** (40 hex): every
+blob linked to the repository and every manifest checked as a `PUT` over `/v2/` checks it
+(`registry.Service.PushImage`). A blob missing from the store or a manifest the registry
+refuses ends the run in `error` ("run the pipeline again"). Then, in the transaction that
+ends the run passed, its images are recorded (table `pipeline_images`: run, repo, commit,
+name, root digest and media type, total size, platform, reference
+`<project key>/<name>:<commit>`, and every other digest it reaches), and
+`pipeline.RunFinished` carries them. `pipeline.Service.FindImage(repo, commit, name)` finds
+one (the newest run of the commit that built it), as `FindArtifact` finds an artifact.
+
+**Surfaces.** A run's detail (`GET /api/pipeline-runs/{id}`, `fleet.update`) lists a
+passed run's `images` (name, digest, size, platform, reference); the registry's view
+(Projects and repos → Images) shows the repository and its commit tags, with the
+`docker pull` command; `docker pull <hub>/<reference>` works from outside the fleet when
+the hub has HTTPS ([registry.md](registry.md#who-may-pull-push-and-delete)).
+
+**Retention.** Images are kept like artifacts: each repo keeps the images of its last N
+passed runs (`retention_artifact_runs`), and any image a live release pins; the others'
+rows go, and with each its **tag** in the registry (`Registry.UntagImage`, only while the
+tag still names that image: a later run of the same commit may have moved it). The
+registry forgets an untagged manifest a day later and the collector sweeps what nothing
+names. The pipeline domain's `blob.Referrer` names every digest an image row reaches; the
+deploy domain's names every digest a live release's images reach, so **a released image
+survives the collector** even once its tag and its run are gone.
+
 ## The deploy file
 
 ```toml
 # .syre/deploy.toml
 [service.api]
-kind = "binary"                      # binary | compose | static
+kind = "binary"                      # binary | compose (static: not yet)
 artifact = "api-linux-amd64"
 run = "{bin} serve --port 8080"
 secrets = "api"                      # name of a hub-held secret set, never values
@@ -440,6 +531,12 @@ start_grace = "20s"
 
 [[service.api.log]]
 match = "panic:|FATAL"
+
+[service.shop]
+kind = "compose"                     # a compose project of the images the pipeline builds
+compose = "deploy/compose.yaml"      # the compose file, a path in the repo
+images = { web = "shop-web" }        # compose service -> [[image]] name
+secrets = "shop"
 ```
 
 Machine names, environments and approval policy are not in this file. An agent with a
@@ -450,8 +547,10 @@ payload.
 
 Releases, environments and the deploys built from this file: [Deploys](#deploys). The
 parser is `internal/deploy/spec`: unknown keys are refused, every problem is reported, a
-key that would name a machine, an environment or approval says those live in the hub, and
-only `binary` services are deployable yet (`compose` comes with container services).
+key that would name a machine, an environment or approval says those live in the hub, a
+binary service needs `artifact` and a `run` with `{bin}` (and no `compose`/`images`), a
+compose service needs `compose` and at least one `images` entry (and no `artifact`/`run`),
+and `static` is not deployable yet.
 
 ## Deploys
 
@@ -546,7 +645,7 @@ the blob sweep keeps their blobs.
 
 | Message | Direction | Payload |
 |---|---|---|
-| `deploy.apply` | hub → syred | deploy id/sid, project, environment, release id/sid, `release_dir` (the release's sid), every service (name, kind, repo, commit, artifact name/digest/size, `run` with `{bin}`, health check, log matchers, secret set name and its values), the previous release (`previous`, nil for none) |
+| `deploy.apply` | hub → syred | deploy id/sid, project, environment, release id/sid, `release_dir` (the release's sid), every service (name, kind, repo, commit; a binary's artifact name/digest/size and `run` with `{bin}`; a compose service's pinned compose file and images (`protocol.DeployImage`); health check, log matchers, secret set name and its values), the previous release (`previous`, nil for none) |
 | `deploy.status` | syred → hub, spooled (task event) | deploy id, state `applying` or `health_check`, a note |
 | `deploy.result` | syred → hub, spooled (final status) | deploy id, state `succeeded`, `failed` or `rolled_back`, the health verdict (`passed`, `failed`, `none`), whether it rolled back, error, each service's outcome, the failing service's log tail (redacted, at most 4 KiB) |
 | `deploy.rollback` | hub → syred | deploy id: return to the release that machine ran before it; answered by a `deploy.result` of state `rolled_back` |
@@ -589,8 +688,8 @@ log tail's end; with a release's sid its repos and services. Pulse triggers:
 | `GET /api/deploys?project=&environment=&state=`, `GET /api/deploys/{id}` | deploys with their approval card's data |
 | `POST /api/deploys/{id}/approve`, `…/deny` | decide a deploy awaiting approval |
 
-Left for later: a deploy file stored in the hub for a repo that cannot carry one;
-compose and static services (refused by the parser). Old releases and deploys go by
+Left for later: a deploy file stored in the hub for a repo that cannot carry one; static
+services (refused by the parser). Old releases and deploys go by
 [retention](#retention-of-releases-deploys-and-incidents).
 
 ## The applier
@@ -602,7 +701,8 @@ follows the self-update's swap, confirm and roll back (`internal/selfupdate`), e
 what it swaps is a link, so the release before is still on disk and a rollback is a
 switch and a restart.
 
-**Linux only**, through container services: a service runs as a **systemd user unit**,
+**Linux only**: a service runs as a **systemd user unit** (a compose service's unit runs
+its compose project: [Compose services](#compose-services)),
 and every other OS refuses a deploy with a message that says so (the package builds
 everywhere). It needs a systemd user manager for syred's user, and **lingering** on for
 that user, so the services run without a login and start at boot. syred checks both before
@@ -622,6 +722,7 @@ default):
     releases/<release>/             the release's sid
         release.json                its services as deploy.apply sent them, no secret values
         <service>/<artifact>        the binary (0755), fetched by digest over the link
+        <service>/compose.yaml      a compose service's compose file, as the release pinned it
         <service>/secrets.env       its secret set (0600), when it reads one
 ~/.config/systemd/user/syre-deploy-<project>.<environment>.<service>.service
 ```
@@ -646,8 +747,10 @@ three release directories (the current, the previous and the newest other); olde
 with their secrets file.
 
 **Applying** (`deploy.apply`). syred admits it like any new work (directives and the
-machine policy, class `deploy`), checks the payload (plain names, binary services, `{bin}`
-in `run`, variable-name secret keys) and then, one operation per environment at a time:
+machine policy, class `deploy`), checks the payload (plain names, binary services with `{bin}`
+in `run`, compose services with local image names and digests, variable-name secret keys)
+and then, one operation per environment at a time (what differs for a compose service:
+[Compose services](#compose-services)):
 
 1. finishes an operation a stopped syred left in the environment (below);
 2. answers at once when the release already runs here, passed its gate here and every
@@ -721,6 +824,90 @@ Only units syred's state names are touched, never another `syre-deploy-*` unit.
 **Secrets** are written at apply time to the release's secrets file only: never to
 `release.json`, `state.json`, a unit file, a log line, a status note, an error or a log
 tail (the applier's tests look for the values in all of them).
+
+## Compose services
+
+A deploy file's `kind = "compose"` service runs a compose project of images the pipeline
+built, pinned by digest:
+
+```toml
+[service.shop]
+kind = "compose"
+compose = "deploy/compose.yaml"      # the compose file, a path in the repo
+images = { web = "shop-web", worker = "shop-worker" }   # compose service -> [[image]]
+secrets = "shop"                     # optional, as for a binary service
+
+[service.shop.health]                # optional, as for a binary service
+http = "http://127.0.0.1:8081/healthz"
+
+[[service.shop.log]]
+match = "panic:"
+```
+
+**Pinned in the release.** The machine that runs a pipeline at a commit reads the compose
+files its deploy file names from the commit itself (`git show`, like the deploy file) and
+sends them with `pipeline.result` (`ComposeFiles`, at most 16 of 64 KiB); the pipeline
+domain carries them on `RunFinished`, and the deploy domain keeps them with the repo's head.
+A release pins each compose service: every image it maps, found with `FindImage` at the
+head's commit, and the compose file **as it will run**, each mapped service's `image:`
+replaced (comments and the rest kept, `go.yaml.in/yaml/v3`) by the image's local name and
+digest, `localhost/<project key>/<image>@sha256:…`. `localhost/` is never a registry a
+runtime would pull from instead of what the target loaded. A compose file that is missing
+at the commit, does not parse, lacks a mapped service, or an image no passed run of the
+commit built, keeps the head from being released, and the head says why
+(`inspect kind=deploy`). The release's service carries the compose text and each image
+(`protocol.DeployImage`: compose service, image name, local name, registry reference, root
+digest, media type, size, every other digest, platform); `DeployService.Digests()` is what
+the target may fetch for its deploy and what live releases keep from the collector;
+`DeployService.Pin()` (the compose file's digest) is what the approval card's "services
+that change" compares. Services the file does not map run the image they name, pulled by
+the runtime as compose does.
+
+**On the target** (`internal/worker/deploy/compose.go`), the applier treats a compose
+service like a binary one (release directories, the current link, `state.json`, the
+health gate, rollbacks, crash recovery), with these differences:
+
+- **The runtime**: the machine's preferred runtime and the compose command that drives
+  it, found once (`DetectContainers`): for Podman `podman-compose` when it is on PATH,
+  else `podman compose` when Podman finds a provider; for Docker `docker compose`, else
+  `docker-compose`. Never the other runtime's compose (it would not see the loaded
+  images). A machine with none fails the deploy saying what is missing.
+- **Images**: before the switch, each pinned image the runtime does not hold by digest
+  (`<runtime> image inspect <local name>@<digest>`) is fetched **over the link** like an
+  artifact (`blob.get` scoped to the deploy: the manifest, then each blob it names, each
+  checked against its digest, straight into an OCI layout), checked against the machine's
+  architecture, written as an oci-archive tagged `<local name>:<release>` and loaded
+  (`podman load` / `docker load`); the runtime must then find it by its digest (Docker's
+  classic image store drops a loaded image's digest: use Podman or Docker's containerd
+  image store, which the error says). An image it holds already is only tagged with the
+  release. A pruned release's tags are removed (an image no tag and no container uses
+  leaves the runtime). No registry, no HTTPS, no credential: Docker's HTTPS requirement
+  does not apply inside the fleet.
+- **The release directory** holds `<service>/compose.yaml` (the pinned file, 0600) and
+  `<service>/secrets.env`.
+- **The unit** (`syre-deploy-<project>.<environment>.<service>.service`, in
+  `syre-deploys.slice`, `OOMScoreAdjust` as for every deployed unit) runs the project **in
+  the foreground**: `ExecStart=<compose> -p syre-<project>-<environment>-<service> -f
+  current/<service>/compose.yaml up --no-build --remove-orphans`, `ExecStop=… down`,
+  `Restart=on-failure`. So the unit is active while the project runs, its containers'
+  output is the unit's journal (the gate's log tail and the log checks read it, unchanged),
+  and stopping the unit takes the project down. Its secret set is the compose command's
+  environment (`EnvironmentFile`): the compose file uses it as `${VAR}` or in `environment:`.
+  `PATH` names the runtime's directory (podman-compose runs `podman`).
+- **The switch** first stops the units of the compose services that run (their `down`
+  reads the compose file that started them), then moves the current link and starts the
+  new units; a rollback does the same the other way.
+
+Checks are those of a binary service: the health probe, the unit's state (`active` while
+the project runs: a project whose containers all stopped ends its `up`), and log matchers
+over the unit's journal, which holds the containers' output. `podman logs` / `docker
+compose -p <project> logs` show the same by hand. Guardrails: the compose command is in the
+deploy slice; the containers run under the runtime (Podman's per-container scopes, or
+`dockerd`), never in a session scope, so they are never shed and count as other load in
+admission ([guardrails.md](guardrails.md#deployed-services)). Named volumes persist across
+releases; a relative bind mount (`./data:/data`) resolves in the release directory and
+does not (use a named volume). Uninstalling syred stops each unit, which takes its project
+down; images stay in the runtime.
 
 ## Checks and incidents
 
@@ -1077,6 +1264,15 @@ any distribution with a user manager), with real agents:
 `syred uninstall` on the VPS stops and removes the services it deployed (or
 `--keep-deploys` to leave them running, unmanaged).
 
+**M2, with no forge and no registry.** The same, with a repo the hub hosts (Projects and
+repos → Hosted by Syre; push to it, [githost.md](githost.md)) and a container service:
+the workstation (the builder) needs Podman (or Docker) on Linux; the VPS needs Podman and
+`podman-compose` (or Docker with its compose plugin). Commit a `Containerfile`, an
+`[[image]]` in `.syre/pipeline.toml`, a compose file, and a `kind = "compose"` service
+mapping its compose service to the image ([Compose services](#compose-services)). A push
+builds the image and puts it in the hub's registry; staging and production pull it by
+digest over their links; the Images dialog (Projects and repos) shows its commit tags.
+
 ## Phases
 
 Each phase ships its docs here (or in a focused doc linked from here), token-budget tests
@@ -1090,7 +1286,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | F3 Deploy (built: [Deploys](#deploys), [The applier](#the-applier)) | Environments, targets, secret sets, releases, deploys; `internal/deploy` and the syred applier (`internal/worker/deploy`: release directories, systemd user units, health gate, rollback); `deploy.*` messages; the production approval card | A merged change reaches staging by itself and production after one tap; a failed health gate rolls back |
 | F4 Checks and incidents (built: [Checks and incidents](#checks-and-incidents), [The Ship view](#the-ship-view), [Decision timing](#decision-timing)) | `check.state`; incidents by fingerprint; rollback in the watch window; bug issues; the loop guard; pulse triggers; a minimal Ship view; decision timing; retention of releases, deploys and incidents; `syred uninstall` stops deployed services | A broken release on a VPS is rolled back, files one bug, is fixed by Autopilot, and the incident resolves after Review and one approval |
 | F5 Git host (built: [githost.md](githost.md)) | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; `syre backup` / `syre restore`; a mirror of a repo on a machine, synced over its link | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
-| F6 Registry and containers (part a built: [registry.md](registry.md)) | `/v2/` over the blob store, conformance in CI; Syre's OCI client; blob GC by mark and sweep; then (part b) `[[image]]` steps; `compose` services pinned by digest | A container service is built, stored, deployed and monitored with no external forge or registry |
+| F6 Registry and containers (built: [registry.md](registry.md), [Images](#images), [Compose services](#compose-services)) | `/v2/` over the blob store, conformance in CI; Syre's OCI client; blob GC by mark and sweep; `[[image]]` builds pushed over the link into the hub's registry; `compose` services pinned by digest, pulled over the link | A container service is built, stored, deployed and monitored with no external forge or registry |
 | F7 Runbooks and maintenance | `.syre/host.toml` (check, apply, check; privileged steps under a per-environment grant); runbooks proven on a disposable guest; threshold checks on a schedule | A fresh VPS is taken from bare to serving by a reviewed runbook |
 | F8 Adapters | Trackers (GitHub Issues, Linear, Jira), Bitbucket, commit checks from external CI, ref polling, external registries, alert sources, S3 and GCS blob backends, `gitops` deployer | Each on demand |
 
@@ -1106,4 +1302,4 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | Auto-fix loops (fix deploys, fails, files, fixes) | Rollback first; an incident reopened by the release that claimed to fix it goes to Decisions, not back to Autopilot |
 | The MCP schema budget (2,500 tokens) | Factory features are actions and `inspect` kinds on existing tools; the budget test runs every phase |
 | An agent session starves a production service | Production targets must be `serving`, and no override lifts that role |
-| Windows and macOS deploy targets | Linux only through container services; stated here |
+| Windows and macOS deploy targets | Linux only, compose services included; stated here |

@@ -30,7 +30,7 @@ A domain `D` (by example, `pipeline`) owns:
 | `internal/D` | Types, the `Service`, the `Store` interface it needs, the events it emits, the interfaces it needs from others, its event subscribers | `internal/pipeline` (`service.go`, `store.go`, `dispatch.go`, `subscribers.go`, `retention.go`, `view.go`), `internal/deploy`, `internal/incident` (`service.go`, `respond.go`), `internal/githost`, `internal/registry` (`service.go`, `gc.go`, `view.go`) |
 | `internal/D/Dsql` | The SQLite `Store`, its schema file | `internal/pipeline/pipelinesql` (`schema.sql`), `internal/deploy/deploysql`, `internal/incident/incidentsql`, `internal/githost/githostsql`, `internal/registry/registrysql` |
 | `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp`, `internal/deploy/deployhttp`, `internal/incident/incidenthttp`, `internal/githost/githostapi`, `internal/registry/registryapi`; the git host also has `githosthttp` (git's smart HTTP protocol) and `githostssh` (git over SSH), the registry `registryhttp` (the OCI Distribution API at `/v2/`), each with an authenticator (below) |
-| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads), `internal/worker/deploy` (the applier), `internal/worker/check` (the checks of deployed services), `internal/worker/githost` (keeps the git credential the hub sends, and this machine's mirrors of hosted repos) |
+| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads), `internal/worker/deploy` (the applier: binary and compose services), `internal/worker/check` (the checks of deployed services), `internal/worker/githost` (keeps the git credential the hub sends, and this machine's mirrors of hosted repos) |
 | `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go`, `deploy.go`, `check.go`, `githost.go` |
 | `web/src/app/features/D` | Models, API service, store, components | `features/pipeline`, `features/deploy`, `features/incident`; `features/ship` (the Ship view) reads the deploy and incident features |
 
@@ -154,6 +154,7 @@ own package, and the composition root satisfies it:
 | `pipeline.Repos` (repo, project, find by ref) | pipeline | `coreRepos`, the legacy core's projects and repos (`compose.go`) |
 | `pipeline.Blobs` (`Stat`) | pipeline | the blob store |
 | `pipeline.Updates` (browser `fleet.update`) | pipeline | `browserUpdates` |
+| `pipeline.Registry` (`PushImage`: record a run's image from the blob store, tagged with its commit; `UntagImage`: its retention) | pipeline | `registryImages` (compose.go) over `registry.Service` (none without a blob store: a run that built images ends in error) |
 | `blob.UploadScope` (`AcceptsUpload(machine, run)`) | blob | `pipeline.Service` |
 | `blob.DownloadScope` (`AcceptsDownload(machine, scope, digest)`) | blob | `downloadScopes` (compose.go): `deploy.Service` (a deploy applying on that machine whose release pins the digest) or `githost.Service` (that machine's mirror's pending bundle) |
 | `blob.Referrer` (`ReferencedDigests`): the marks of the blob collector | blob | `pipeline.Service` (artifact rows); `blob.Pins` with `deploy.Service` (live releases), `githost.Service` (pending mirror bundles) and `registry.Service` (every manifest, layer and config it records) |
@@ -161,7 +162,7 @@ own package, and the composition root satisfies it:
 | `registry.Keeper` (`Keep`: protect a blob about to be named from the collector) | registry | `blob.Service` |
 | `deploy.Projects` (project, find, a project's repos) | deploy | `coreProjects` |
 | `deploy.Machines` (a machine's role, whether it allows deploy work) | deploy | `coreMachines` (the machine policy, as the placement gate reads it) |
-| `deploy.Artifacts` (`FindArtifact`) | deploy | `pipeline.Service` |
+| `deploy.Artifacts` (`FindArtifact`, `FindImage`: a binary service's artifact, a compose service's images) | deploy | `pipeline.Service` |
 | `deploy.Sealer` (seal and open a secret set) | deploy | `hubSealer` (the hub's secret key, bound with `secrets.SecretSet`) |
 | `deploy.Audit` | deploy | `hubAudit` (the audit log) |
 | `incident.Deploys` (find a project, environment, release; list deploys; `RollbackDeploy`; `Redactor`) | incident | `deploy.Service` |
@@ -236,7 +237,7 @@ Events of today:
 | `events.MergeLanded` (with the issue the task delivered) | delivery (direct merge, PR merged or seen merged) | pipeline: queue a run on the default branch (not for a hosted repo: its push does); incident: record the fix of the incidents that filed the issue |
 | `events.RepoDeleted`, `events.ProjectDeleted` | the work API | pipeline: delete the runs; deploy: forget heads and the project; incident: delete a project's incidents; githost: move a deleted repo's bare repository to `<git dir>/deleted`; registry: forget a project's repositories |
 | `githost.RefsUpdated` | githost, with the refs a push (smart HTTP or SSH) or import changed (and at start, for a push whose record was lost) | pipeline: queue a run at the new head of a hosted repo's default branch; githost: ask the repo's mirror to catch up |
-| `pipeline.RunFinished` | pipeline, with the run's end (and the commit's deploy file) | controller: the `pipeline_failed` pulse trigger; deploy: record the repo's head, build a release |
+| `pipeline.RunFinished` | pipeline, with the run's end (its artifacts and images, the commit's deploy file and the compose files it names) | controller: the `pipeline_failed` pulse trigger; deploy: record the repo's head, build a release |
 | `deploy.ReleaseCreated` | deploy, with the release | deploy: ask for a deploy in the first environment |
 | `deploy.DeployRequested` | deploy, with the deploy | controller: the `deploy_awaiting_approval` pulse trigger |
 | `deploy.DeployFinished` | deploy, with the deploy's end | deploy: promote a success to the next environment; incident: resolve the open incidents of services the deployed release no longer has; controller: the `deploy_rolled_back` pulse trigger |

@@ -1,9 +1,10 @@
 # The OCI registry and Syre's OCI client (design)
 
-Status: built (F6 part a): the hub's registry at `/v2/`, Syre's own OCI client, blob
-garbage collection by mark and sweep. Part b builds `[[image]]` pipeline steps and
-`kind = "compose"` services on top. Linked from [factory.md](factory.md); a domain as
-[modules.md](modules.md) describes.
+Status: built (F6): the hub's registry at `/v2/`, Syre's own OCI client, blob garbage
+collection by mark and sweep, and the images pipeline runs build pushed into it
+([Pipeline pushes](#pipeline-pushes)), which `kind = "compose"` services deploy by digest
+(factory.md, "Images" and "Compose services"). Linked from [factory.md](factory.md); a
+domain as [modules.md](modules.md) describes.
 
 The hub hosts container images itself, so a project needs no external registry (plan
 decision 7: the OCI registry is the hub's own implementation over one blob store).
@@ -87,6 +88,41 @@ Storage line "Registry"): `registry_repos` (id, project id, path), `registry_blo
 blobs a repository holds: uploaded, mounted; with when it was linked),
 `registry_manifests`, `registry_manifest_refs`, `registry_tags`, `registry_uploads`. No
 foreign key or join leaves the file; projects are named by id.
+
+## Pipeline pushes
+
+A pipeline's `[[image]]` reaches the registry without `/v2/` (factory.md, "Images"). The
+machine that built it uploads every blob (config, layers, manifest) to the hub's blob
+store over its link, like an artifact (`blob.put`, scoped to the running run): the hub's
+own machine and machines it attaches to over SSH may have no route to the hub's HTTP port
+and hold no machine credential, and the link is the one path every machine has, so no
+machine needs a registry credential, a route to `/v2/` or HTTPS. When the run's result
+arrives, the pipeline domain asks the registry (`registry.Service.PushImage`, through its
+consumer interface `pipeline.Registry`) to record each image:
+
+- the repository `<project key>/<name>` is made (or found) for the run's project;
+- every blob the root manifest reaches must be in the blob store (`BLOB_UNKNOWN`
+  otherwise), is kept from the collector (`Keep`) and linked to the repository;
+- every manifest, children before their index, is stored exactly as a `PUT` stores one
+  (`MANIFEST_BLOB_UNKNOWN`, `MANIFEST_INVALID` the same), the root **tagged with the
+  commit** (its 40 hex characters);
+- it answers the reference (`<project key>/<name>:<commit>`), the size of everything and
+  every digest reached, which the pipeline domain records with the run's end
+  (`pipeline_images`) and the deploy domain pins in a release.
+
+A refusal ends the run in `error`. Recording an image again (a run's result redelivered,
+the same commit built twice) is harmless: a tag moves to the newest image of its commit.
+
+The image is then like any pushed one: it pulls over `/v2/` (`docker pull
+<hub>/<project key>/<name>:<commit>` from outside with HTTPS, Syre's client inside), shows
+in Projects and repos → Images, and a person may delete its tag. When pipeline retention
+drops the run's image row (its repo's last N passed runs are kept, and any image a live
+release pins), it deletes the tag too, **only while the tag still names that image**
+(`registry.Service.UntagImage`); the registry forgets the untagged manifest a day later. A
+release that still runs the image keeps every blob of it through the collector: the deploy
+domain's Referrer names the manifest, the config and every layer, so a target can always
+pull what it runs (over its link, from the blob store; the registry's records are not
+needed for that).
 
 ## Who may pull, push and delete
 
@@ -269,7 +305,9 @@ wrote in both archive formats and podman pulls the same digests.
 - No token service, no per-project grants, no automatic cross-repository mount, no
   repository deletion through the API (delete its tags and manifests; the empty
   repository goes after a day).
-- No retention by tag count or age: a tag is kept until it is deleted or moved.
+- No retention by tag count or age for what clients push over `/v2/`: such a tag is kept
+  until it is deleted or moved. A pipeline run's tag goes with the run's image row
+  ([Pipeline pushes](#pipeline-pushes)).
 - No digest algorithm but SHA-256 (the blob store's).
 - No MCP surface (schema budget).
 - The collector's last run is kept in memory only.
