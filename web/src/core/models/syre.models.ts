@@ -1,7 +1,7 @@
 import type { MachineGroup } from '../../shared/machines/machine-target';
 import type { Device } from './device.models';
 import type { SessionActivity, SessionStall, WorkerLoad } from './activity.models';
-import type { ChatStatus } from './agent-chat.models';
+import type { ChatStatus, ErrorKind } from './agent-chat.models';
 import { Cause, FleetPause } from './control.models';
 import type { DeliveryMode, MergeStyle, Review } from './review.models';
 
@@ -838,7 +838,7 @@ export interface Attempt {
   duration_s?: number;
   exit_code?: number;
   status?: string;
-  failure_category?: string;
+  failure_category?: ErrorKind;
   verify_cmd?: string;
   verify_exit?: number;
   verify_passed?: number;

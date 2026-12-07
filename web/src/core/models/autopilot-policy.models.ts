@@ -1,3 +1,4 @@
+import type { ErrorKind } from './agent-chat.models';
 import { DecisionRouteTarget, QuestionSettings } from './question.models';
 
 export type DispatchUnit = 'initiative' | 'epic' | 'issue';
@@ -32,19 +33,11 @@ export interface RoutingPolicy {
   stages?: Partial<Record<RoutingStage, RoutingRule[]>>;
 }
 
-export type RecoveryCategory =
-  | 'verify'
-  | 'agent_error'
-  | 'timeout'
-  | 'oom'
-  | 'disk_full'
-  | 'usage_limit'
-  | 'rate_limit'
-  | 'auth'
-  | 'model'
-  | 'not_installed'
-  | 'missing_tool'
-  | 'stalled';
+/** The failure categories a recovery ladder can be set for (store.RecoveryCategories). */
+export type RecoveryCategory = Extract<
+  ErrorKind,
+  'verify' | 'agent_error' | 'timeout' | 'oom' | 'disk_full' | 'usage_limit' | 'rate_limit' | 'auth' | 'model' | 'not_installed' | 'missing_tool' | 'stalled'
+>;
 
 export type RecoveryAction =
   | 'retry_same'
