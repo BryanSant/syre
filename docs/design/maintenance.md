@@ -93,7 +93,10 @@ needs no new syred.
 | `maintenance.result` | syred → hub, spooled (final status) | run id, kind, the measure (`disk {path, total_bytes, free_bytes}`, `tls {address, subject, issuer, not_after}`, `updates {security, total, source}`, `drift {repo, sha, digest, environment, steps}`), or why there is none (`error`), when it was observed |
 
 A result for a run that is not outstanding on the machine that sends it (answered
-already, the schedule deleted, moved to another machine) changes nothing.
+already, the schedule deleted, moved to another machine) changes nothing. A schedule
+moved to another machine while a run was outstanding ends that run in error at its next
+tick and asks the new machine afresh. A schedule of a machine that was removed from the
+fleet keeps its one outstanding run until a person moves or deletes it.
 
 ## Verdicts, trips and the issue
 

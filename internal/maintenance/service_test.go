@@ -380,6 +380,23 @@ func TestAnOfflineMachineIsAskedOnceWhenItLinks(t *testing.T) {
 	if _, err := w.svc.Report(context.Background(), "m-vps", protocol.MaintenanceResult{RunID: rs[0].ID}); !errors.Is(err, maintenance.ErrConflict) {
 		t.Fatalf("a repeated answer: %v", err)
 	}
+	// Moved to another machine while a run was outstanding: that run ends in error and
+	// the new machine is asked afresh.
+	w.fleet.offline["m-vps"] = true
+	w.tickAt(t0.Add(4 * time.Hour))
+	db := "db"
+	if _, err := w.svc.Update(context.Background(), v.SID, maintenance.Change{Machine: &db}); err != nil {
+		t.Fatal(err)
+	}
+	s = w.tickAt(t0.Add(5 * time.Hour))
+	rs, _ = w.svc.Results(context.Background(), v.SID, 10)
+	if len(s) != 1 || s[0].machine != "m-db" || len(rs) != 3 || rs[0].MachineID != "m-db" || rs[1].Verdict != maintenance.VerdictError ||
+		!strings.Contains(rs[1].Summary, "moved to db before vps answered") {
+		t.Fatalf("moved: sent %+v, results %+v", s, rs)
+	}
+	if _, err := w.svc.Report(context.Background(), "m-vps", protocol.MaintenanceResult{RunID: rs[1].ID}); !errors.Is(err, maintenance.ErrConflict) {
+		t.Fatalf("the old machine's late answer: %v", err)
+	}
 }
 
 // TestHubRunsItsOwnChecks: a backup check reads the hub's archives itself.

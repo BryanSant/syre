@@ -483,6 +483,13 @@ func (s *Service) Tick(ctx context.Context, now time.Time) {
 		if err != nil {
 			continue
 		}
+		if len(pending) > 0 && pending[0].MachineID != sch.MachineID {
+			// It moved to another machine (or to the hub) before the last one answered:
+			// that run can no longer be answered, and the new place is asked afresh.
+			s.finish(ctx, pending[0], protocol.MaintenanceMeasure{}, "the check moved to "+s.machineName(ctx, sch.MachineID)+
+				" before "+s.machineName(ctx, pending[0].MachineID)+" answered", now)
+			pending = nil
+		}
 		if len(pending) > 0 {
 			ok, err := s.store.Defer(ctx, sch.ID, sch.NextDue, next)
 			if err != nil || !ok {
