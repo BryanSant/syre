@@ -553,29 +553,9 @@ body.sy-resizing-col * {
   animation: sy-slide-up var(--sy-dur-slow) var(--sy-ease-out) both;
 }
 
-/* Smooth, interruptible height + opacity reveal/collapse (<Collapse> and <PresenceList>) */
-.sy-collapse {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows var(--sy-dur-exit) var(--sy-ease-in-out),
-    opacity var(--sy-dur-exit) var(--sy-ease-in-out);
-}
-
-.sy-collapse[data-open='true'] {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  transition:
-    grid-template-rows var(--sy-dur-base) var(--sy-ease-out),
-    opacity var(--sy-dur-base) var(--sy-ease-out);
-}
-
-.sy-collapse > .sy-collapse-inner {
-  overflow: hidden;
-  min-height: 0;
-}
-
+/* <PresenceList> rows and <Collapse> regions grow in and shrink out in place: the height
+   (a grid track, so no measuring) and a fade, entering on the arrival curve and leaving on
+   the departure one. A change mid-way reverses from where it is. */
 .sy-presence-item {
   display: grid;
   grid-template-rows: 0fr;
@@ -1355,7 +1335,6 @@ select.sy-field option {
   .sy-backdrop,
   .sy-modal,
   .sy-drawer-bottom,
-  .sy-collapse,
   .sy-presence-item,
   .sy-presence-item > .sy-presence-inner,
   [data-popper-positioner]::before {

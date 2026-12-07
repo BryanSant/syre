@@ -1,294 +1,251 @@
-import { For, createEffect, createSignal, onSettled, untrack } from 'solid-js';
+import { For, createEffect, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { animationsEnabled, disarm, exitFallbackMs, rearm } from './motion';
+import { afterPaint, animationsEnabled, createArmed, disarm, exitFallbackMs, rearm } from './motion';
 
-export type PresenceState = 'entering' | 'present' | 'leaving';
+/**
+ * Where a row is in its life. `entering` is drawn shut for one paint, so the transition to
+ * `present` (open) can start; `leaving` shuts it again and it goes when that ends.
+ */
+export type Presence = 'entering' | 'present' | 'leaving';
 
-interface PresenceEntry<T> {
+interface Entry<T> {
   key: string;
   item: T;
-  state: PresenceState;
+  state: Presence;
+  /** Its place among the rows that are not leaving (a leaving row keeps its last one). */
+  index: number;
+}
+
+interface Snapshot<T> {
+  entries: Entry<T>[];
+  reset: unknown;
 }
 
 export interface PresenceListProps<T> {
-  /** Current items in display order. */
+  /** The items, in display order. */
   each: readonly T[];
-  /** Stable unique key per item. */
+  /** A stable, unique key per item: a row keeps its DOM (and focus) while its key does. */
   keyOf: (item: T) => string;
-  /** Changing this value snaps the list to the new items without enter/leave animations (e.g. view switch). */
+  /** An update in which this value changes shows the new items at once (switching view). */
   reset?: () => unknown;
-  /** Wrapper element tag for each row. Default `'li'`. */
+  /** The row's element. Default `'li'`. */
   itemAs?: 'li' | 'div';
-  /** Optional static or per-item class on the outer presence wrapper. */
+  /** Classes on each row's element. */
   itemClass?: string | ((item: T) => string | undefined);
-  /** Optional `data-flip-id` attribute value per item (for pairing with `createFlip` reorders). */
+  /** The row's `data-flip-id`, so `createFlip` glides it when the order changes. */
   flipId?: (item: T) => string | undefined;
-  /** Optional `data-testid` attribute value per item (stripped automatically when leaving). */
+  /** The row's `data-testid`, dropped while it leaves. */
   itemTestId?: string | ((item: T) => string | undefined);
-  /** Renders the row content. Receives a reactive accessor for the latest item value. */
+  /** Renders a row: the latest item for its key, and its place among the rows not leaving. */
   children: (item: Accessor<T>, index: Accessor<number>) => JSX.Element;
 }
 
-const UNSET = Symbol('unset');
+function allPresent<T>(items: readonly T[], keyOf: (item: T) => string): Entry<T>[] {
+  const seen = new Set<string>();
+  const out: Entry<T>[] = [];
+  for (const item of items) {
+    const key = keyOf(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ key, item, state: 'present', index: out.length });
+  }
+  return out;
+}
 
 /**
- * Keyed list whose rows smoothly resize (`grid-template-rows: 0fr <-> 1fr`) and fade in/out.
+ * A keyed vertical list whose rows grow in and shrink out in place (styles.css animates
+ * `.sy-presence-item` between `grid-template-rows: 0fr` and `1fr` with a fade), so the rows
+ * around them close the gap smoothly instead of jumping.
  *
- * Designed for high-churn live lists (shells, sub-agents, Work Queue rows, decisions):
- * - Rows present on initial paint appear immediately with no entrance animation.
- * - New rows expand smoothly from 0fr -> 1fr and fade in.
- * - Removed rows stay mounted in place while smoothly collapsing 1fr -> 0fr and fading out,
- *   then unmount. Leaving rows are immediately disarmed (`aria-hidden`, `inert`, stripped
- *   test ids) so focus and tests never collide with them.
- * - Rapid churn (e.g. 10 shells spawning and exiting within 200ms) is natively interruptible:
- *   removing an entering row reverses smoothly from its current height/opacity back to 0fr,
- *   and re-adding a leaving key seamlessly reverses back to `present`.
- * - Under `prefers-reduced-motion: reduce` or jsdom, updates are synchronous with no delay.
+ * - Rows there on first paint, and rows in an update that changes `reset`, appear at once.
+ * - A row whose key stays keeps its DOM node, so focus, hover and scroll stay on it.
+ * - A leaving row stays in its place, inert and hidden from assistive technology (and from
+ *   tests: its test ids go), until its fade ends or, failing a `transitionend`, the exit
+ *   fallback. A row removed before it started to grow goes at once.
+ * - Every change is interruptible: a leaving row whose key comes back grows back from where
+ *   it was; an entering row removed shrinks back from where it got to.
+ * - An update with the same keys (a poll) changes no row's state, so no transition restarts.
+ * - Under reduced motion (or without `Element.animate`) every update is instant.
+ *
+ * The rows are derived in a memo, so they reach the DOM in the same flush as the change,
+ * before effects run: a `createFlip` on the same rows measures the new layout.
  */
 export function PresenceList<T>(props: PresenceListProps<T>) {
-  const [entries, setEntries] = createSignal<PresenceEntry<T>[]>(
-    untrack(() => props.each.map((item) => ({ key: props.keyOf(item), item, state: 'present' }))),
-  );
+  const armed = createArmed();
+  // Bumped when an entering row has been painted shut, or a leaving row's exit is over.
+  const [settled, setSettled] = createSignal(0);
+  const bump = () => setSettled((n) => n + 1);
+  const promoted = new Set<string>();
+  const finished = new Set<string>();
 
-  const nodes = new Map<string, HTMLElement>();
-  const leaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  let armed = false;
-  let lastReset: unknown = UNSET;
-  let enterRaf1 = 0;
-  let enterRaf2 = 0;
-
-  const cancelLeaveTimer = (key: string) => {
-    const t = leaveTimers.get(key);
-    if (t !== undefined) {
-      clearTimeout(t);
-      leaveTimers.delete(key);
+  const snapshot = createMemo<Snapshot<T>>((prev) => {
+    const items = props.each;
+    const keyOf = props.keyOf;
+    const reset = props.reset?.();
+    settled();
+    if (!prev || prev.reset !== reset || !armed() || !animationsEnabled()) {
+      promoted.clear();
+      finished.clear();
+      return { entries: allPresent(items, keyOf), reset };
     }
-  };
 
-  const cancelAllTimers = () => {
-    for (const t of leaveTimers.values()) clearTimeout(t);
-    leaveTimers.clear();
-    if (enterRaf1 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(enterRaf1);
-    if (enterRaf2 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(enterRaf2);
-    enterRaf1 = 0;
-    enterRaf2 = 0;
-  };
+    const next = allPresent(items, keyOf);
+    const nextKeys = new Set(next.map((e) => e.key));
+    const old = new Map(prev.entries.map((e) => [e.key, e]));
 
-  // Arm after initial paint (2 frames) so hydrated lists don't animate on load.
-  onSettled(() => {
-    if (typeof requestAnimationFrame !== 'function') return () => cancelAllTimers();
-    let f2 = 0;
-    const f1 = requestAnimationFrame(() => {
-      f2 = requestAnimationFrame(() => {
-        armed = true;
-      });
-    });
-    return () => {
-      cancelAnimationFrame(f1);
-      cancelAnimationFrame(f2);
-      cancelAllTimers();
-    };
+    // A leaving row stays just before the row that followed it, or at the end.
+    const leavingBefore = new Map<string | null, Entry<T>[]>();
+    let pending: Entry<T>[] = [];
+    for (const e of prev.entries) {
+      if (nextKeys.has(e.key)) {
+        if (pending.length > 0) leavingBefore.set(e.key, pending);
+        pending = [];
+        continue;
+      }
+      if (e.state === 'entering') continue; // never grew: nothing to shrink
+      if (e.state === 'leaving' && finished.has(e.key)) continue;
+      pending.push(e.state === 'leaving' ? e : { ...e, state: 'leaving' });
+    }
+    if (pending.length > 0) leavingBefore.set(null, pending);
+
+    const entries: Entry<T>[] = [];
+    for (const e of next) {
+      entries.push(...(leavingBefore.get(e.key) ?? []));
+      const was = old.get(e.key);
+      let state: Presence;
+      if (!was) state = 'entering';
+      else if (was.state === 'entering') state = promoted.has(e.key) ? 'present' : 'entering';
+      else state = 'present';
+      entries.push({ ...e, state });
+    }
+    entries.push(...(leavingBefore.get(null) ?? []));
+
+    const entering = new Set(entries.filter((e) => e.state === 'entering').map((e) => e.key));
+    for (const k of promoted) if (!entering.has(k)) promoted.delete(k);
+    for (const k of finished) finished.delete(k);
+    return { entries, reset };
   });
 
-  const removeLeavingKey = (key: string) => {
-    cancelLeaveTimer(key);
-    setEntries((prev) => {
-      const idx = prev.findIndex((e) => e.key === key && e.state === 'leaving');
-      if (idx === -1) return prev;
-      return [...prev.slice(0, idx), ...prev.slice(idx + 1)];
-    });
+  const nodes = new Map<string, HTMLElement>();
+  const exitTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  // Entering rows waiting to be painted shut, by the paint that will promote them.
+  const waitingPaint = new Map<string, object>();
+  const paintCancels = new Set<() => void>();
+
+  const finish = (key: string) => {
+    const t = exitTimers.get(key);
+    if (t === undefined) return;
+    clearTimeout(t);
+    exitTimers.delete(key);
+    finished.add(key);
+    bump();
   };
 
-  const scheduleEnterPromote = () => {
-    if (typeof requestAnimationFrame !== 'function') {
-      setEntries((prev) =>
-        prev.some((e) => e.state === 'entering')
-          ? prev.map((e) => (e.state === 'entering' ? { ...e, state: 'present' } : e))
-          : prev,
-      );
-      return;
-    }
-    if (enterRaf1) cancelAnimationFrame(enterRaf1);
-    if (enterRaf2) cancelAnimationFrame(enterRaf2);
-    enterRaf1 = requestAnimationFrame(() => {
-      enterRaf2 = requestAnimationFrame(() => {
-        enterRaf1 = 0;
-        enterRaf2 = 0;
-        setEntries((prev) =>
-          prev.some((e) => e.state === 'entering')
-            ? prev.map((e) => (e.state === 'entering' ? { ...e, state: 'present' } : e))
-            : prev,
-        );
-      });
-    });
-  };
+  onSettled(() => () => {
+    for (const t of exitTimers.values()) clearTimeout(t);
+    exitTimers.clear();
+    for (const cancel of paintCancels) cancel();
+    paintCancels.clear();
+  });
 
   createEffect(
-    () => ({
-      items: props.each,
-      reset: props.reset?.(),
-    }),
-    ({ items, reset }) => {
-      const resetChanged = lastReset !== UNSET && reset !== lastReset;
-      lastReset = reset;
+    () => {
+      const entries = snapshot().entries;
+      // Where focus is before this update moves rows (a moved node loses focus).
+      const active = typeof document === 'undefined' ? null : document.activeElement;
+      const list = nodes.values().next().value?.parentElement;
+      return { entries, focused: active instanceof HTMLElement && list?.contains(active) ? active : null };
+    },
+    ({ entries, focused }) => {
+      const byKey = new Map(entries.map((e) => [e.key, e]));
+      for (const k of nodes.keys()) if (!byKey.has(k)) nodes.delete(k);
+      for (const k of waitingPaint.keys()) if (byKey.get(k)?.state !== 'entering') waitingPaint.delete(k);
 
-      const animate = armed && !resetChanged && animationsEnabled();
-      if (!animate) {
-        cancelAllTimers();
-        setEntries(items.map((item) => ({ key: props.keyOf(item), item, state: 'present' })));
-        return;
-      }
-
-      const nextByKey = new Map<string, T>();
-      const nextOrder: string[] = [];
-      for (const item of items) {
-        const k = props.keyOf(item);
-        if (!nextByKey.has(k)) {
-          nextByKey.set(k, item);
-          nextOrder.push(k);
-        }
-      }
-
-      let hasEntering = false;
-      const newlyLeaving: string[] = [];
-      const resurrected: string[] = [];
-
-      setEntries((prev) => {
-        const prevByKey = new Map<string, PresenceEntry<T>>();
-        for (const e of prev) prevByKey.set(e.key, e);
-
-        // Preserve relative placement of leaving items near their original neighbors
-        // while keeping active items in exact `nextOrder`.
-        const result: PresenceEntry<T>[] = [];
-        const emitted = new Set<string>();
-
-        // Index leaving items by the key of the next surviving item after them (or null for end).
-        const leavingBefore = new Map<string | null, PresenceEntry<T>[]>();
-        for (let i = 0; i < prev.length; i++) {
-          const e = prev[i];
-          if (nextByKey.has(e.key)) continue;
-          let anchor: string | null = null;
-          for (let j = i + 1; j < prev.length; j++) {
-            if (nextByKey.has(prev[j].key)) {
-              anchor = prev[j].key;
-              break;
-            }
-          }
-          const bucket = leavingBefore.get(anchor) ?? [];
-          if (e.state !== 'leaving') {
-            newlyLeaving.push(e.key);
-            bucket.push({ ...e, state: 'leaving' });
-          } else {
-            bucket.push(e);
-          }
-          leavingBefore.set(anchor, bucket);
-        }
-
-        const pushLeaving = (anchor: string | null) => {
-          const bucket = leavingBefore.get(anchor);
-          if (!bucket) return;
-          for (const e of bucket) {
-            if (!emitted.has(e.key)) {
-              emitted.add(e.key);
-              result.push(e);
-            }
-          }
-        };
-
-        for (const k of nextOrder) {
-          pushLeaving(k);
-          const item = nextByKey.get(k)!;
-          const old = prevByKey.get(k);
-          if (!old) {
-            hasEntering = true;
-            result.push({ key: k, item, state: 'entering' });
-          } else if (old.state === 'leaving') {
-            resurrected.push(k);
-            result.push({ key: k, item, state: 'present' });
-          } else {
-            result.push({ key: k, item, state: old.state });
-          }
-          emitted.add(k);
-        }
-        pushLeaving(null);
-
-        return result;
-      });
-
-      for (const k of resurrected) {
-        cancelLeaveTimer(k);
+      // A row that came back (or a reset that showed everything) is reachable again.
+      for (const [k, t] of exitTimers) {
+        const e = byKey.get(k);
+        if (e?.state === 'leaving') continue;
+        clearTimeout(t);
+        exitTimers.delete(k);
         const node = nodes.get(k);
         if (node) rearm(node);
       }
 
-      for (const k of newlyLeaving) {
-        const node = nodes.get(k);
-        if (node) disarm(node);
-        cancelLeaveTimer(k);
-        leaveTimers.set(
-          k,
-          setTimeout(() => removeLeavingKey(k), exitFallbackMs()),
-        );
+      const paint = {};
+      let toPromote = false;
+      for (const e of entries) {
+        if (e.state === 'leaving' && !exitTimers.has(e.key)) {
+          const node = nodes.get(e.key);
+          if (node) disarm(node);
+          exitTimers.set(e.key, setTimeout(() => finish(e.key), exitFallbackMs()));
+        } else if (e.state === 'entering' && !waitingPaint.has(e.key)) {
+          waitingPaint.set(e.key, paint);
+          toPromote = true;
+        }
+      }
+      if (toPromote) {
+        const cancel = afterPaint(() => {
+          paintCancels.delete(cancel);
+          for (const [k, p] of waitingPaint) {
+            if (p !== paint) continue;
+            waitingPaint.delete(k);
+            promoted.add(k);
+          }
+          bump();
+        });
+        paintCancels.add(cancel);
       }
 
-      if (hasEntering) scheduleEnterPromote();
+      if (focused?.isConnected && document.activeElement !== focused && !focused.closest('[inert]')) {
+        focused.focus({ preventScroll: true });
+      }
     },
   );
 
-  const classFor = (entry: PresenceEntry<T>): string | undefined =>
-    typeof props.itemClass === 'function' ? props.itemClass(entry.item) : props.itemClass;
-
-  const testIdFor = (entry: PresenceEntry<T>): string | undefined => {
-    if (entry.state === 'leaving') return undefined;
-    return typeof props.itemTestId === 'function'
-      ? props.itemTestId(entry.item)
-      : props.itemTestId;
-  };
-
-  const flipIdFor = (entry: PresenceEntry<T>): string | undefined =>
-    entry.state === 'leaving' ? undefined : props.flipId?.(entry.item);
-
-  const handleTransitionEnd = (key: string, ev: TransitionEvent) => {
-    const node = nodes.get(key);
-    if (!node || ev.target !== node || ev.propertyName !== 'grid-template-rows') return;
-    removeLeavingKey(key);
-  };
-
-  const bindRef = (key: string, el: HTMLElement | undefined) => {
-    if (el) nodes.set(key, el);
-    else nodes.delete(key);
+  const classOf = (item: T) => (typeof props.itemClass === 'function' ? props.itemClass(item) : props.itemClass);
+  const testIdOf = (e: Entry<T>) => {
+    if (e.state === 'leaving') return undefined;
+    return typeof props.itemTestId === 'function' ? props.itemTestId(e.item) : props.itemTestId;
   };
 
   return (
-    <For each={entries()} keyed={(e) => e.key}>
-      {(entry, index) => {
-        const itemAccessor: Accessor<T> = () => entry().item;
-        const inner = (
-          <div class="sy-presence-inner">{props.children(itemAccessor, index)}</div>
-        );
-        if (props.itemAs === 'div') {
-          return (
-            <div
-              ref={(el) => bindRef(entry().key, el)}
-              class={['sy-presence-item', classFor(entry())]}
-              data-presence={entry().state}
-              data-flip-id={flipIdFor(entry())}
-              data-testid={testIdFor(entry())}
-              onTransitionEnd={(ev) => handleTransitionEnd(entry().key, ev)}
-            >
-              {inner}
-            </div>
-          );
-        }
-        return (
-          <li
-            ref={(el) => bindRef(entry().key, el)}
-            class={['sy-presence-item', classFor(entry())]}
+    <For each={snapshot().entries} keyed={(e) => e.key}>
+      {(entry) => {
+        const item = () => entry().item;
+        const index = () => entry().index;
+        const key = untrack(() => entry().key);
+        const bind = (el: HTMLElement) => {
+          nodes.set(key, el);
+        };
+        // The fade ends the exit: it runs whenever the row was at all visible, while its
+        // height may have had nothing to change.
+        const onTransitionEnd = (ev: TransitionEvent) => {
+          if (ev.target === ev.currentTarget && ev.propertyName === 'opacity' && entry().state === 'leaving') {
+            finish(key);
+          }
+        };
+        const flip = () => (entry().state === 'leaving' ? undefined : props.flipId?.(entry().item));
+        const inner = <div class="sy-presence-inner">{props.children(item, index)}</div>;
+        return props.itemAs === 'div' ? (
+          <div
+            ref={bind}
+            class={['sy-presence-item', classOf(entry().item)]}
             data-presence={entry().state}
-            data-flip-id={flipIdFor(entry())}
-            data-testid={testIdFor(entry())}
-            onTransitionEnd={(ev) => handleTransitionEnd(entry().key, ev)}
+            data-flip-id={flip()}
+            data-testid={testIdOf(entry())}
+            onTransitionEnd={onTransitionEnd}
+          >
+            {inner}
+          </div>
+        ) : (
+          <li
+            ref={bind}
+            class={['sy-presence-item', classOf(entry().item)]}
+            data-presence={entry().state}
+            data-flip-id={flip()}
+            data-testid={testIdOf(entry())}
+            onTransitionEnd={onTransitionEnd}
           >
             {inner}
           </li>

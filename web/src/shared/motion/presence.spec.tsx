@@ -2,6 +2,7 @@ import { render } from '@solidjs/testing-library';
 import { createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Collapse } from './Collapse';
+import { exitFallbackMs } from './motion';
 import { PresenceList } from './PresenceList';
 
 interface Row {
@@ -9,164 +10,408 @@ interface Row {
   label: string;
 }
 
-describe('Collapse & PresenceList', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    Object.defineProperty(HTMLElement.prototype, 'animate', {
-      configurable: true,
-      value: vi.fn(() => ({ cancel: vi.fn(), onfinish: null, oncancel: null })),
-    });
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) =>
-      setTimeout(() => cb(0), 16) as unknown as number,
-    );
-    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+const FRAME = 16;
+/** Two frames: what afterPaint (and arming after the first paint) waits for. */
+const PAINT = FRAME * 2 + 1;
+
+function tick(ms: number) {
+  vi.advanceTimersByTime(ms);
+  flush();
+}
+
+function transitionEnd(el: Element, propertyName: string) {
+  const ev = new Event('transitionend', { bubbles: true });
+  Object.defineProperty(ev, 'propertyName', { value: propertyName });
+  el.dispatchEvent(ev);
+  flush();
+}
+
+function reduceMotion() {
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    matches: q.includes('reduce'),
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+}
+
+const rowsOf = (...ids: string[]): Row[] => ids.map((id) => ({ id, label: id.toUpperCase() }));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  // A browser: Element.animate exists, so the animated path runs.
+  Object.defineProperty(HTMLElement.prototype, 'animate', {
+    configurable: true,
+    value: vi.fn(() => ({ cancel: vi.fn(), onfinish: null, oncancel: null })),
   });
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), FRAME) as unknown as number);
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+});
 
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    delete (HTMLElement.prototype as { animate?: unknown }).animate;
-  });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  delete (HTMLElement.prototype as { animate?: unknown }).animate;
+});
 
-  it('Collapse opens smoothly, disarms while closing, and unmounts after exit', () => {
-    const [open, setOpen] = createSignal(false);
-    const { container, unmount } = render(() => (
-      <Collapse open={open()}>
-        <div data-testid="panel">Hello</div>
-      </Collapse>
-    ));
-    expect(container.querySelector('[data-testid="panel"]')).toBeNull();
-
-    setOpen(true);
-    flush();
-    const wrap = container.querySelector<HTMLElement>('.sy-collapse')!;
-    expect(wrap).not.toBeNull();
-    expect(wrap.dataset['open']).toBe('false');
-
-    vi.advanceTimersByTime(40);
-    flush();
-    expect(wrap.dataset['open']).toBe('true');
-    expect(container.querySelector('[data-testid="panel"]')).not.toBeNull();
-
-    setOpen(false);
-    flush();
-    expect(wrap.dataset['open']).toBe('false');
-    expect(wrap.getAttribute('aria-hidden')).toBe('true');
-    expect(wrap.inert).toBe(true);
-    expect(container.querySelector('[data-testid="panel"]')).toBeNull();
-
-    vi.advanceTimersByTime(320);
-    flush();
-    expect(container.querySelector('.sy-collapse')).toBeNull();
-    unmount();
-  });
-
-  it('Collapse reverses cleanly if reopened mid-exit and restores test ids', () => {
-    const [open, setOpen] = createSignal(true);
-    const { container, unmount } = render(() => (
-      <Collapse open={open()}>
-        <div data-testid="panel">Hello</div>
-      </Collapse>
-    ));
-    const wrap = container.querySelector<HTMLElement>('.sy-collapse')!;
-    expect(wrap.dataset['open']).toBe('true');
-
-    setOpen(false);
-    flush();
-    expect(wrap.dataset['open']).toBe('false');
-    expect(container.querySelector('[data-testid="panel"]')).toBeNull();
-
-    vi.advanceTimersByTime(100);
-    setOpen(true);
-    flush();
-    expect(wrap.dataset['open']).toBe('true');
-    expect(wrap.getAttribute('aria-hidden')).toBeNull();
-    expect(wrap.inert).toBe(false);
-    expect(container.querySelector('[data-testid="panel"]')).not.toBeNull();
-
-    vi.advanceTimersByTime(350);
-    flush();
-    expect(container.querySelector('[data-testid="panel"]')).not.toBeNull();
-    unmount();
-  });
-
-  it('PresenceList animates new rows in, disarms leaving rows, and handles rapid churn smoothly', () => {
-    const [rows, setRows] = createSignal<Row[]>([{ id: 'a', label: 'A' }]);
-    const { container, unmount } = render(() => (
+describe('PresenceList', () => {
+  function mount(initial: Row[], opts: { reset?: () => unknown } = {}) {
+    const [rows, setRows] = createSignal<Row[]>(initial);
+    const view = render(() => (
       <ul>
-        <PresenceList each={rows()} keyOf={(r) => r.id} itemTestId="row">
-          {(r) => <span data-testid="cell">{r().label}</span>}
+        <PresenceList each={rows()} keyOf={(r) => r.id} itemTestId="row" reset={opts.reset}>
+          {(r, i) => (
+            <button type="button" data-testid={`btn-${r().id}`} data-index={i()}>
+              {r().label}
+            </button>
+          )}
         </PresenceList>
       </ul>
     ));
+    const item = (id: string) =>
+      [...view.container.querySelectorAll<HTMLElement>('li.sy-presence-item')].find((li) => li.textContent === id.toUpperCase());
+    const states = () =>
+      [...view.container.querySelectorAll<HTMLElement>('li.sy-presence-item')].map(
+        (li) => `${li.textContent}:${li.dataset['presence']}`,
+      );
+    return { ...view, rows, setRows, item, states };
+  }
 
-    // Initial paint is immediately present.
-    expect(container.querySelectorAll('li[data-presence="present"]')).toHaveLength(1);
-    // Arm after 2 frames.
-    vi.advanceTimersByTime(40);
+  it('shows the first rows at once, and a row added later grows in after one paint', () => {
+    const { setRows, states, unmount } = mount(rowsOf('a'));
+    expect(states()).toEqual(['A:present']);
+    tick(PAINT);
 
-    // Add row B: starts entering, then promotes to present.
-    setRows([
-      { id: 'a', label: 'A' },
-      { id: 'b', label: 'B' },
-    ]);
+    setRows(rowsOf('a', 'b'));
     flush();
-    const items = container.querySelectorAll<HTMLElement>('li.sy-presence-item');
-    expect(items).toHaveLength(2);
-    expect(items[1].dataset['presence']).toBe('entering');
+    expect(states()).toEqual(['A:present', 'B:entering']);
+    tick(PAINT);
+    expect(states()).toEqual(['A:present', 'B:present']);
+    unmount();
+  });
 
-    // Remove row B mid-enter (rapid churn): transitions to leaving & disarms immediately.
-    setRows([{ id: 'a', label: 'A' }]);
-    flush();
-    expect(items[1].dataset['presence']).toBe('leaving');
-    expect(items[1].getAttribute('aria-hidden')).toBe('true');
-    expect(items[1].inert).toBe(true);
-    expect(container.querySelectorAll('[data-testid="row"]')).toHaveLength(1);
-    expect(container.querySelectorAll('[data-testid="cell"]')).toHaveLength(1);
+  it('keeps a leaving row in its place, inert, hidden and without test ids, until its fade ends', () => {
+    const { container, setRows, item, states, unmount } = mount(rowsOf('a', 'b', 'c'));
+    tick(PAINT);
+    const b = item('b')!;
 
-    // Re-add row B mid-exit: resurrects seamlessly in place and restores test id.
-    vi.advanceTimersByTime(80);
-    setRows([
-      { id: 'a', label: 'A' },
-      { id: 'b', label: 'B' },
-    ]);
+    setRows(rowsOf('a', 'c'));
     flush();
-    expect(items[1].dataset['presence']).toBe('present');
-    expect(items[1].inert).toBe(false);
+    expect(states()).toEqual(['A:present', 'B:leaving', 'C:present']);
+    expect(b.getAttribute('aria-hidden')).toBe('true');
+    expect(b.inert).toBe(true);
+    expect(b.hasAttribute('data-testid')).toBe(false);
+    expect(container.querySelector('[data-testid="btn-b"]')).toBeNull();
     expect(container.querySelectorAll('[data-testid="row"]')).toHaveLength(2);
-    expect(container.querySelectorAll('[data-testid="cell"]')).toHaveLength(2);
 
-    // Remove row B again and let exit complete.
-    setRows([{ id: 'a', label: 'A' }]);
-    flush();
-    vi.advanceTimersByTime(320);
-    flush();
-    expect(container.querySelectorAll('li.sy-presence-item')).toHaveLength(1);
+    // A child's transition, or the height's, doesn't end the exit; the row's fade does.
+    transitionEnd(b.firstElementChild!, 'opacity');
+    transitionEnd(b, 'grid-template-rows');
+    expect(item('b')).toBe(b);
+    transitionEnd(b, 'opacity');
+    expect(states()).toEqual(['A:present', 'C:present']);
+    expect(b.isConnected).toBe(false);
     unmount();
   });
 
-  it('unmounts synchronously when reduced motion is preferred', () => {
-    vi.stubGlobal('matchMedia', (q: string) => ({
-      matches: q.includes('reduce'),
-      addEventListener() {},
-      removeEventListener() {},
-    }));
-    const [rows, setRows] = createSignal<Row[]>([
+  it('removes a leaving row after the fallback when transitionend never comes', () => {
+    const { setRows, states, unmount } = mount(rowsOf('a', 'b'));
+    tick(PAINT);
+    setRows(rowsOf('a'));
+    flush();
+    tick(exitFallbackMs() - 1);
+    expect(states()).toEqual(['A:present', 'B:leaving']);
+    tick(1);
+    expect(states()).toEqual(['A:present']);
+    unmount();
+  });
+
+  it('grows a leaving row back from where it was when its key returns, on the same node', () => {
+    const { container, setRows, item, states, unmount } = mount(rowsOf('a', 'b'));
+    tick(PAINT);
+    const b = item('b')!;
+
+    setRows(rowsOf('a'));
+    flush();
+    tick(80);
+    setRows(rowsOf('a', 'b'));
+    flush();
+    expect(states()).toEqual(['A:present', 'B:present']);
+    expect(item('b')).toBe(b);
+    expect(b.inert).toBe(false);
+    expect(b.hasAttribute('aria-hidden')).toBe(false);
+    expect(b.dataset['testid']).toBe('row');
+    expect(container.querySelector('[data-testid="btn-b"]')).not.toBeNull();
+
+    // The old exit's fallback must not take it away.
+    tick(exitFallbackMs() * 2);
+    expect(states()).toEqual(['A:present', 'B:present']);
+    unmount();
+  });
+
+  it('shrinks a row removed mid-grow from where it got to, and drops one that never started', () => {
+    const { setRows, states, unmount } = mount(rowsOf('a'));
+    tick(PAINT);
+
+    // Added and removed before it was painted shut: nothing to shrink.
+    setRows(rowsOf('a', 'b'));
+    flush();
+    setRows(rowsOf('a'));
+    flush();
+    expect(states()).toEqual(['A:present']);
+    // Its pending paint must not bring it back as present later.
+    tick(PAINT);
+    expect(states()).toEqual(['A:present']);
+
+    // Added, removed and added again within one frame: it still waits a full paint shut.
+    setRows(rowsOf('a', 'b'));
+    flush();
+    tick(FRAME);
+    setRows(rowsOf('a'));
+    flush();
+    setRows(rowsOf('a', 'b'));
+    flush();
+    tick(FRAME + 1);
+    expect(states()).toEqual(['A:present', 'B:entering']);
+    tick(PAINT);
+    expect(states()).toEqual(['A:present', 'B:present']);
+    setRows(rowsOf('a'));
+    flush();
+    tick(exitFallbackMs());
+
+    // Painted and growing, then removed: it leaves.
+    setRows(rowsOf('a', 'c'));
+    flush();
+    tick(PAINT);
+    expect(states()).toEqual(['A:present', 'C:present']);
+    setRows(rowsOf('a'));
+    flush();
+    expect(states()).toEqual(['A:present', 'C:leaving']);
+    tick(exitFallbackMs());
+    expect(states()).toEqual(['A:present']);
+    unmount();
+  });
+
+  it('changes nothing on an update with the same keys: same nodes, same states, new content', () => {
+    const { setRows, item, states, unmount } = mount(rowsOf('a'));
+    tick(PAINT);
+    const a = item('a')!;
+    setRows(rowsOf('a', 'b'));
+    flush();
+    const b = item('b')!;
+
+    // A poll lands mid-grow with new objects for the same keys.
+    tick(FRAME);
+    setRows([
       { id: 'a', label: 'A' },
       { id: 'b', label: 'B' },
     ]);
-    const { container, unmount } = render(() => (
-      <ul>
-        <PresenceList each={rows()} keyOf={(r) => r.id}>
-          {(r) => <span>{r().label}</span>}
-        </PresenceList>
-      </ul>
-    ));
-    vi.advanceTimersByTime(40);
-    setRows([{ id: 'a', label: 'A' }]);
     flush();
-    expect(container.querySelectorAll('li.sy-presence-item')).toHaveLength(1);
+    expect(states()).toEqual(['A:present', 'B:entering']);
+    // It grows on the first schedule, not one restarted by the poll.
+    tick(FRAME + 1);
+    expect(states()).toEqual(['A:present', 'B:present']);
+
+    setRows([
+      { id: 'a', label: 'A' },
+      { id: 'b', label: 'B' },
+    ]);
+    flush();
+    expect(item('a')).toBe(a);
+    expect(item('b')).toBe(b);
+    expect(states()).toEqual(['A:present', 'B:present']);
+    unmount();
+  });
+
+  it('keeps keyboard focus on a row that stays while others come, go and reorder', () => {
+    const { container, setRows, unmount } = mount(rowsOf('a', 'b', 'c'));
+    tick(PAINT);
+    const btn = container.querySelector<HTMLButtonElement>('[data-testid="btn-b"]')!;
+    btn.focus();
+    expect(document.activeElement).toBe(btn);
+
+    setRows(rowsOf('z', 'b', 'c'));
+    flush();
+    expect(document.activeElement).toBe(btn);
+    // Moving a node blurs what is focused in it: some of these orders must move B's row.
+    for (const order of [['c', 'b'], ['b', 'c'], ['c', 'd', 'b'], ['b', 'd', 'c'], ['d', 'c', 'b']]) {
+      setRows(rowsOf(...order));
+      flush();
+      expect(document.activeElement, order.join()).toBe(btn);
+    }
+    tick(exitFallbackMs());
+    expect(document.activeElement).toBe(btn);
+    unmount();
+  });
+
+  it('numbers rows among those not leaving', () => {
+    const { container, setRows, unmount } = mount(rowsOf('a', 'b', 'c'));
+    tick(PAINT);
+    setRows(rowsOf('b', 'c'));
+    flush();
+    const index = (id: string) => container.querySelector<HTMLElement>(`[data-testid="row"] [data-testid="btn-${id}"]`)?.dataset['index'];
+    expect(index('b')).toBe('0');
+    expect(index('c')).toBe('1');
+    unmount();
+  });
+
+  it('shows the new rows at once when reset changes', () => {
+    const [view, setView] = createSignal('mine');
+    const { setRows, states, unmount } = mount(rowsOf('a', 'b'), { reset: view });
+    tick(PAINT);
+    setView('all');
+    setRows(rowsOf('c'));
+    flush();
+    expect(states()).toEqual(['C:present']);
+    unmount();
+  });
+
+  it('is instant under reduced motion', () => {
+    reduceMotion();
+    const { setRows, states, unmount } = mount(rowsOf('a', 'b'));
+    tick(PAINT);
+    setRows(rowsOf('a', 'c'));
+    flush();
+    expect(states()).toEqual(['A:present', 'C:present']);
+    unmount();
+  });
+
+  it('leaves no timer behind when unmounted mid-exit', () => {
+    const { setRows, unmount } = mount(rowsOf('a', 'b'));
+    tick(PAINT);
+    setRows(rowsOf('a', 'c'));
+    flush();
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('Collapse', () => {
+  function mount(initial: boolean) {
+    const [open, setOpen] = createSignal(initial);
+    const [label, setLabel] = createSignal('Hello');
+    const view = render(() => (
+      <Collapse open={open() && label().length > 0} class="shrink-0">
+        <div data-testid="panel">{label()}</div>
+      </Collapse>
+    ));
+    const region = () => view.container.querySelector<HTMLElement>('.sy-presence-item');
+    const state = () => region()?.dataset['presence'] ?? 'gone';
+    return { ...view, setOpen, setLabel, region, state };
+  }
+
+  it('is open at once on first paint, with its class on the region', () => {
+    const { region, state, unmount } = mount(true);
+    expect(state()).toBe('present');
+    expect(region()!.classList.contains('shrink-0')).toBe(true);
+    unmount();
+  });
+
+  it('opens and shuts at once before the first paint', () => {
+    const { setOpen, state, unmount } = mount(false);
+    setOpen(true);
+    flush();
+    expect(state()).toBe('present');
+    setOpen(false);
+    flush();
+    expect(state()).toBe('gone');
+    unmount();
+  });
+
+  it('grows open after one paint, and is not in the DOM once shut', () => {
+    const { container, setOpen, region, state, unmount } = mount(false);
+    tick(PAINT);
+    expect(state()).toBe('gone');
+
+    setOpen(true);
+    flush();
+    expect(state()).toBe('entering');
+    tick(PAINT);
+    expect(state()).toBe('present');
+
+    setOpen(false);
+    flush();
+    const el = region()!;
+    expect(state()).toBe('leaving');
+    expect(el.inert).toBe(true);
+    expect(el.getAttribute('aria-hidden')).toBe('true');
+    expect(container.querySelector('[data-testid="panel"]')).toBeNull();
+    transitionEnd(el, 'opacity');
+    expect(state()).toBe('gone');
+    unmount();
+  });
+
+  it('shuts after the fallback when transitionend never comes', () => {
+    const { setOpen, state, unmount } = mount(true);
+    tick(PAINT);
+    setOpen(false);
+    flush();
+    tick(exitFallbackMs());
+    expect(state()).toBe('gone');
+    unmount();
+  });
+
+  it('reverses from where it is when reopened while shutting, keeping its content', () => {
+    const { container, setOpen, region, state, unmount } = mount(true);
+    tick(PAINT);
+    const el = region()!;
+    const panel = container.querySelector('[data-testid="panel"]');
+
+    setOpen(false);
+    flush();
+    tick(100);
+    setOpen(true);
+    flush();
+    expect(state()).toBe('present');
+    expect(region()).toBe(el);
+    expect(el.inert).toBe(false);
+    expect(container.querySelector('[data-testid="panel"]')).toBe(panel);
+    tick(exitFallbackMs() * 2);
+    expect(state()).toBe('present');
+    unmount();
+  });
+
+  it('goes at once when shut before it started to grow', () => {
+    const { setOpen, state, unmount } = mount(false);
+    tick(PAINT);
+    setOpen(true);
+    flush();
+    setOpen(false);
+    flush();
+    expect(state()).toBe('gone');
+    tick(PAINT);
+    expect(state()).toBe('gone');
+    unmount();
+  });
+
+  it('does not restart when what it reads changes but open does not', () => {
+    const { setOpen, setLabel, region, state, unmount } = mount(false);
+    tick(PAINT);
+    setOpen(true);
+    flush();
+    const el = region()!;
+    tick(FRAME);
+    setLabel('Hello again');
+    flush();
+    tick(FRAME + 1);
+    expect(state()).toBe('present');
+    setLabel('And again');
+    flush();
+    expect(region()).toBe(el);
+    expect(el.textContent).toBe('And again');
+    unmount();
+  });
+
+  it('is instant under reduced motion', () => {
+    reduceMotion();
+    const { setOpen, state, unmount } = mount(true);
+    tick(PAINT);
+    setOpen(false);
+    flush();
+    expect(state()).toBe('gone');
+    setOpen(true);
+    flush();
+    expect(state()).toBe('present');
     unmount();
   });
 });

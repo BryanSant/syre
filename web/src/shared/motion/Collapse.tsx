@@ -1,110 +1,34 @@
-import { Show, createEffect, createSignal, onSettled, untrack } from 'solid-js';
+import { createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { animationsEnabled, disarm, exitFallbackMs, rearm } from './motion';
+import { PresenceList } from './PresenceList';
 
 export interface CollapseProps {
-  /** Whether the collapsible region is open. */
+  /** Whether the region is open. */
   open: boolean;
-  /** Extra classes on the outer grid wrapper (e.g. layout/shrink classes). */
+  /** Classes on the region's outer element (layout: `shrink-0` and the like). */
   class?: string;
-  /** Extra classes on the inner overflow-hidden clip container. */
-  innerClass?: string;
   children?: JSX.Element;
 }
 
+const OPEN = ['open'] as const;
+const SHUT = [] as const;
 
 /**
- * Interruptible height + opacity reveal/collapse built on CSS `grid-template-rows: 0fr <-> 1fr`.
+ * A region that grows open and shrinks shut in place, and is not in the DOM while shut: a
+ * `<PresenceList>` of one row, so it behaves as a list row does. It opens at once on first
+ * paint, reverses from where it is when toggled mid-way, is inert and hidden from assistive
+ * technology while it shuts, and is instant under reduced motion.
  *
- * - Keeps children mounted during exit so they collapse smoothly, then unmounts them.
- * - Re-opening mid-collapse reverses smoothly in-place without flashing or jumping.
- * - Disarms closing content (`aria-hidden`, `inert`, stripped test ids) immediately so focus
- *   and tests see the closed state right away.
- * - Mounts/unmounts synchronously when animations are disabled (`prefers-reduced-motion` or jsdom).
+ * Its children are created when it opens and disposed once it has shut. What they show
+ * while it shuts is up to them: a region whose content is the reason it is open (a banner's
+ * text) should keep showing the last content until it is gone.
  */
 export function Collapse(props: CollapseProps) {
-  const initialOpen = untrack(() => props.open);
-  const [mounted, setMounted] = createSignal(initialOpen);
-  const [shown, setShown] = createSignal(initialOpen);
-  let el: HTMLDivElement | undefined;
-  let raf1 = 0;
-  let raf2 = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const clearTimers = () => {
-    if (raf1 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf1);
-    if (raf2 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf2);
-    raf1 = 0;
-    raf2 = 0;
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timer = undefined;
-    }
-  };
-
-  onSettled(() => () => clearTimers());
-
-  createEffect(
-    () => props.open,
-    (isOpen) => {
-      clearTimers();
-      if (!animationsEnabled()) {
-        setMounted(isOpen);
-        setShown(isOpen);
-        return;
-      }
-
-      if (isOpen) {
-        const wasMounted = untrack(() => mounted());
-        if (!wasMounted) {
-          setMounted(true);
-          setShown(false);
-          if (typeof requestAnimationFrame === 'function') {
-            raf1 = requestAnimationFrame(() => {
-              raf2 = requestAnimationFrame(() => {
-                if (el) rearm(el);
-                setShown(true);
-              });
-            });
-          } else {
-            setShown(true);
-          }
-        } else {
-          if (el) rearm(el);
-          setShown(true);
-        }
-      } else {
-        if (!untrack(() => mounted())) return;
-        if (el) disarm(el);
-        setShown(false);
-        timer = setTimeout(() => {
-          timer = undefined;
-          setMounted(false);
-        }, exitFallbackMs());
-      }
-    },
-  );
-
-  const onTransitionEnd = (ev: TransitionEvent) => {
-    if (ev.target !== el || ev.propertyName !== 'grid-template-rows') return;
-    if (!props.open) {
-      clearTimers();
-      setMounted(false);
-    }
-  };
-
+  // A memo, so an update that leaves `open` as it was (a poll) changes nothing.
+  const rows = createMemo(() => (props.open ? OPEN : SHUT));
   return (
-    <Show when={mounted()}>
-      <div
-        ref={(node) => {
-          el = node;
-        }}
-        class={['sy-collapse', props.class]}
-        data-open={shown() ? 'true' : 'false'}
-        onTransitionEnd={onTransitionEnd}
-      >
-        <div class={['sy-collapse-inner', props.innerClass]}>{props.children}</div>
-      </div>
-    </Show>
+    <PresenceList each={rows()} keyOf={(k) => k} itemAs="div" itemClass={props.class}>
+      {() => props.children}
+    </PresenceList>
   );
 }
