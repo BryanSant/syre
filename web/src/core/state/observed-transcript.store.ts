@@ -1,8 +1,9 @@
-import { $PROXY, createStore, reconcile, snapshot, type Accessor } from 'solid-js';
+import { createStore, snapshot, type Accessor } from 'solid-js';
 import { AGENT_EVENT, type AgentChatEvent, type AgentTokenUsage } from '../models/agent-chat.models';
 import type { ApiClientService } from '../services/api-client.service';
 import type { SessionTokenTotals } from '../../shared/token-format';
 import { type TranscriptState, applyEvents, emptyTranscript } from './chat-transcript';
+import { syncTranscriptDraft } from './transcript-draft';
 
 /** GET /api/tasks/{id}/transcript: an observed session's transcript, read on its machine. */
 export interface ObservedTranscriptResponse {
@@ -70,24 +71,6 @@ export function foldObservedUsage(
 
 /** How often an open tab renews the machine's watch (the hub renews every 2 min). */
 export const OBSERVED_RENEW_MS = 110_000;
-
-function syncTranscriptInPlace(target: TranscriptState, next: TranscriptState): void {
-  if (target.lastSeq !== next.lastSeq) target.lastSeq = next.lastSeq;
-  if (target.status !== next.status) target.status = next.status;
-  if (target.subtitle !== next.subtitle) target.subtitle = next.subtitle;
-  if (target.currentTurnId !== next.currentTurnId) target.currentTurnId = next.currentTurnId;
-  if (target.model !== next.model) target.model = next.model;
-  if (target.effort !== next.effort) target.effort = next.effort;
-  if (target.approvalMode !== next.approvalMode) target.approvalMode = next.approvalMode;
-  if (target.agentSessionId !== next.agentSessionId) target.agentSessionId = next.agentSessionId;
-  if (target.rateLimit !== next.rateLimit) target.rateLimit = next.rateLimit;
-  target.pendingUsage = next.pendingUsage;
-  if ($PROXY in target.items) {
-    reconcile(next.items, 'key')(target.items);
-  } else {
-    target.items = next.items;
-  }
-}
 
 /**
  * Transcripts of observed sessions (SYR-XHAHC): fetched when a tab opens, folded with the
@@ -161,7 +144,7 @@ export class ObservedTranscriptStore {
       const plainUsage = snapshot(v.usageByKey);
       const { usageByKey, tokens } = foldObservedUsage(plainUsage, p.events, v.truncated, plainTranscript.lastSeq);
       const nextTranscript = applyEvents(plainTranscript, p.events);
-      syncTranscriptInPlace(v.transcript, nextTranscript);
+      syncTranscriptDraft(v.transcript, nextTranscript);
       v.usageByKey = usageByKey;
       v.tokens = tokens;
     });
@@ -184,7 +167,7 @@ export class ObservedTranscriptStore {
       cur.available = next.available;
       cur.reason = next.reason;
       cur.truncated = next.truncated;
-      syncTranscriptInPlace(cur.transcript, next.transcript);
+      syncTranscriptDraft(cur.transcript, next.transcript);
       cur.usageByKey = next.usageByKey;
       cur.tokens = next.tokens;
     });

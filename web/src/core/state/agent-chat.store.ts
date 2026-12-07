@@ -1,4 +1,4 @@
-import { $PROXY, createMemo, createStore, reconcile, snapshot, type Accessor } from 'solid-js';
+import { createMemo, createStore, snapshot, type Accessor } from 'solid-js';
 import type { ChatScopeView, MachineTarget } from '../../shared/machines/machine-target';
 import {
   AGENT_EVENT,
@@ -28,6 +28,7 @@ import {
   unmarkAnswering,
   unresolvedPendingUsers,
 } from './chat-transcript';
+import { syncTranscriptDraft } from './transcript-draft';
 import {
   CHAT_CHUNK,
   CHAT_HOT_EVENTS,
@@ -186,27 +187,6 @@ function appendUniqueImages(target: AssistantItem, next: AgentImage[]): void {
       (x) => (img.id && x.id === img.id) || (img.path && x.path === img.path),
     );
     if (!dup) target.images.push(img);
-  }
-}
-
-/** Writes the fields of a reduced TranscriptState onto a draft store entry without replacing the parent map. */
-function syncTranscriptDraft(target: TranscriptState, next: TranscriptState, keepItems = false): void {
-  if (target.lastSeq !== next.lastSeq) target.lastSeq = next.lastSeq;
-  if (target.status !== next.status) target.status = next.status;
-  if (target.subtitle !== next.subtitle) target.subtitle = next.subtitle;
-  if (target.currentTurnId !== next.currentTurnId) target.currentTurnId = next.currentTurnId;
-  if (target.model !== next.model) target.model = next.model;
-  if (target.effort !== next.effort) target.effort = next.effort;
-  if (target.approvalMode !== next.approvalMode) target.approvalMode = next.approvalMode;
-  if (target.agentSessionId !== next.agentSessionId) target.agentSessionId = next.agentSessionId;
-  if (target.rateLimit !== next.rateLimit) target.rateLimit = next.rateLimit;
-  target.pendingUsage = next.pendingUsage;
-  if (!keepItems) {
-    if ($PROXY in target.items) {
-      reconcile(next.items, 'key')(target.items);
-    } else {
-      target.items = next.items;
-    }
   }
 }
 

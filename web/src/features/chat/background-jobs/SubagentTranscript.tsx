@@ -1,5 +1,4 @@
 import {
-  $PROXY,
   Match,
   Show,
   Switch,
@@ -7,7 +6,6 @@ import {
   createMemo,
   createSignal,
   createStore,
-  reconcile,
   untrack,
 } from 'solid-js';
 import { useApp } from '../../../core/app-context';
@@ -22,43 +20,17 @@ import {
   applyEvents,
   emptyTranscript,
 } from '../../../core/state/chat-transcript';
-import { Icon } from '../../../shared/Icon';
+import { syncTranscriptDraft } from '../../../core/state/transcript-draft';
 import { ChatTranscript } from '../transcript/ChatTranscript';
-import { type SubagentDotState, elapsedText, subagentDotState } from './background-jobs-logic';
+import {
+  type SubagentDotState,
+  detailFingerprint,
+  elapsedText,
+  subagentDotState,
+} from './background-jobs-logic';
 import './BackgroundJobs.css';
 
 const SUBAGENT_REFRESH_MS = 2000;
-
-function detailFingerprint(d: NodeDetail): string {
-  const evs = d.events ?? [];
-  const last = evs.length ? evs[evs.length - 1] : null;
-  const tc = last?.tool_call;
-  return [
-    d.available ? '1' : '0',
-    d.reason ?? '',
-    d.prompt?.length ?? 0,
-    d.events_truncated ? '1' : '0',
-    evs.length,
-    last?.seq ?? '',
-    last?.kind ?? '',
-    last?.text?.length ?? 0,
-    tc?.id ?? '',
-    tc?.status ?? '',
-    tc?.output?.length ?? 0,
-  ].join('|');
-}
-
-function syncTranscriptStore(target: TranscriptState, next: TranscriptState): void {
-  if (target.lastSeq !== next.lastSeq) target.lastSeq = next.lastSeq;
-  if (target.status !== next.status) target.status = next.status;
-  if (target.subtitle !== next.subtitle) target.subtitle = next.subtitle;
-  if (target.currentTurnId !== next.currentTurnId) target.currentTurnId = next.currentTurnId;
-  if ($PROXY in target.items) {
-    reconcile(next.items, 'key')(target.items);
-  } else {
-    target.items = next.items;
-  }
-}
 
 export interface SubagentTranscriptProps {
   sessionKind: 'task' | 'chat';
@@ -66,8 +38,6 @@ export interface SubagentTranscriptProps {
   jobId: string;
   job?: ActivityNode | null;
   agent?: string;
-  /** Optional back handler; when omitted (e.g. inside a sub-tab strip), no back button is shown. */
-  onBack?: () => void;
   class?: string;
 }
 
@@ -88,7 +58,8 @@ export function SubagentTranscript(props: SubagentTranscriptProps) {
   );
 
   let lastFp = '';
-  let inFlight = false;
+  /** The generation whose poll is in flight (one at a time), else -1. */
+  let inFlightGen = -1;
   let fetchGen = 0;
 
   const finished = createMemo(() => {
@@ -141,7 +112,7 @@ export function SubagentTranscript(props: SubagentTranscriptProps) {
   const reconcileDetail = (d: NodeDetail | null, jid: string, status: ChatStatus, startedAt: string) => {
     const base = emptyTranscript(jid, status);
     if (!d?.available) {
-      setTranscriptStore((draft) => syncTranscriptStore(draft, base));
+      setTranscriptStore((draft) => syncTranscriptDraft(draft, base));
       return;
     }
     const evs: AgentChatEvent[] = [];
@@ -160,12 +131,12 @@ export function SubagentTranscript(props: SubagentTranscriptProps) {
       evs.push({ ...ev, chat_id: jid, turn_id: ev.turn_id || 'sub' });
     }
     const next = applyEvents(base, evs);
-    setTranscriptStore((draft) => syncTranscriptStore(draft, next));
+    setTranscriptStore((draft) => syncTranscriptDraft(draft, next));
   };
 
   const fetchDetail = async (kind: 'task' | 'chat', sid: string, jid: string, gen: number) => {
-    if (inFlight) return;
-    inFlight = true;
+    if (inFlightGen === gen) return;
+    inFlightGen = gen;
     const prev = untrack(() => detail());
     if (!prev) setLoading(true);
     try {
@@ -188,31 +159,21 @@ export function SubagentTranscript(props: SubagentTranscriptProps) {
         setError(e instanceof Error ? e.message : String(e));
       }
     } finally {
-      inFlight = false;
+      // A superseded poll must not free the slot of the one after it.
+      if (inFlightGen === gen) inFlightGen = -1;
       if (gen === fetchGen) setLoading(false);
     }
   };
-
-  // Keep transcriptStore status in sync when the sub-agent finishes without a new payload.
-  createEffect(
-    () => chatStatus(),
-    (st) => {
-      setTranscriptStore((draft) => {
-        if (draft.status !== st) draft.status = st;
-      });
-    },
-  );
 
   createEffect(
     () => ({ kind: props.sessionKind, sid: props.sessionId, jid: props.jobId }),
     ({ kind, sid, jid }) => {
       if (!sid || !jid) return;
       const gen = ++fetchGen;
-      inFlight = false;
       lastFp = '';
       setDetail(null);
       setError('');
-      setTranscriptStore((draft) => syncTranscriptStore(draft, emptyTranscript(jid, untrack(() => chatStatus()))));
+      setTranscriptStore((draft) => syncTranscriptDraft(draft, emptyTranscript(jid, untrack(() => chatStatus()))));
       void fetchDetail(kind, sid, jid, gen);
       const t = setInterval(() => {
         setNow(Date.now());
@@ -230,19 +191,6 @@ export function SubagentTranscript(props: SubagentTranscriptProps) {
         class="shrink-0 flex items-center gap-2.5 px-4 py-2 bg-[var(--sy-surface-1)] border-b border-[var(--sy-hairline)] fs-12"
         data-testid="subagent-transcript-bar"
       >
-        <Show when={props.onBack}>
-          {(back) => (
-            <button
-              type="button"
-              class="sy-btn sy-btn-sm shrink-0"
-              data-testid="subagent-back"
-              onClick={() => back()()}
-            >
-              <Icon name="chevron-right" size={12} class="rotate-180" />
-              Back to main
-            </button>
-          )}
-        </Show>
         <span class="sy-sub-dot" data-state={liveState()} aria-hidden="true" />
         <span class="font-medium text-[var(--sy-text)] truncate">{title()}</span>
         <Show when={agentType()}>

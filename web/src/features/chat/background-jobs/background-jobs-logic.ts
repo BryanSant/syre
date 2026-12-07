@@ -1,5 +1,5 @@
 import { AgentChatEvent } from '../../../core/models/agent-chat.models';
-import { ActivityNode, NodeKind, SessionActivity, SubagentState, agentStateOfNode, isNodeFinished } from '../../../core/models/activity.models';
+import { ActivityNode, NodeDetail, NodeKind, SessionActivity, SubagentState, agentStateOfNode, isNodeFinished } from '../../../core/models/activity.models';
 import { treeOrder } from '../../../shared/node-tree';
 import { epochMs } from '../../../shared/spinner-logic';
 
@@ -257,4 +257,18 @@ export function jobSteps(events: readonly AgentChatEvent[], max = JOB_STEPS_SHOW
   }
   const hidden = truncated || steps.length > max;
   return { steps: steps.slice(-max), hidden };
+}
+
+/**
+ * What a poll's payload shows, to skip one that changed nothing. Every event counts, not
+ * only the last: syred keeps each tool call at its first place with its latest state, so a
+ * call that finishes while a later one runs changes an event in the middle.
+ */
+export function detailFingerprint(d: NodeDetail): string {
+  const head = [d.available ? '1' : '0', d.reason ?? '', d.prompt?.length ?? 0, d.events_truncated ? '1' : '0'];
+  const evs = (d.events ?? []).map((ev) => {
+    const tc = ev.tool_call;
+    return `${ev.seq}:${ev.kind}:${ev.text?.length ?? 0}:${tc ? `${tc.id}:${tc.status ?? ''}:${tc.output?.length ?? 0}` : ''}`;
+  });
+  return [...head, ...evs].join('|');
 }

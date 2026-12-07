@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SessionActivity } from '../../../core/models/activity.models';
 import { ActivityNode } from '../../../core/models/activity.models';
-import { JOB_LINGER_MS, elapsedText, endedWord, jobRows, jobSteps, jobsSummary, mergeJobs, procOf, visibleJobs } from './background-jobs-logic';
+import { JOB_LINGER_MS, detailFingerprint, elapsedText, endedWord, jobRows, jobSteps, jobsSummary, mergeJobs, procOf, subagentDotState, visibleJobs } from './background-jobs-logic';
+import type { NodeDetail } from '../../../core/models/activity.models';
 
 const NOW = Date.parse('2026-11-29T16:00:00Z');
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -135,5 +136,31 @@ describe('background jobs from activity.nodes', () => {
     );
     expect(hidden).toBe(true);
     expect(steps.map((x) => `${x.mark} ${x.text}`)).toEqual(['¶ Found it.', '› Read publisher.go']);
+  });
+});
+
+describe('sub-agent transcript polls', () => {
+  const call = (seq: number, id: string, status: 'running' | 'completed') => ({
+    chat_id: 'x',
+    turn_id: 'sub',
+    seq,
+    kind: 'tool_call' as const,
+    at: '',
+    tool_call: { id, name: 'Bash', title: id, status },
+  });
+  const detail = (events: NodeDetail['events']): NodeDetail => ({ node_id: 'ta', available: true, events });
+
+  it('a payload that changed anywhere is new, not only at its last event', () => {
+    const before = detailFingerprint(detail([call(1, 'a', 'running'), call(2, 'b', 'running')]));
+    // a finishes while b, after it, still runs: the change is in the middle.
+    expect(detailFingerprint(detail([call(1, 'a', 'completed'), call(2, 'b', 'running')]))).not.toBe(before);
+    expect(detailFingerprint(detail([call(1, 'a', 'running'), call(2, 'b', 'running')]))).toBe(before);
+    expect(detailFingerprint({ ...detail([]), available: false, reason: 'gone' })).not.toBe(detailFingerprint(detail([])));
+  });
+
+  it('gives a sub-agent its live state as the dot, else ended', () => {
+    expect(subagentDotState(null)).toBe('ended');
+    expect(subagentDotState({ id: 'a', kind: 'subagent', state: 'done' })).toBe('ended');
+    expect(subagentDotState({ id: 'a', kind: 'subagent', state: 'thinking' })).toBe('thinking');
   });
 });
