@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store"
@@ -155,7 +156,7 @@ func TestTurnSnapshotsEndToEnd(t *testing.T) {
 		t.Fatalf("inspect snapshot: %q %v", ins.Text, err)
 	}
 	tokenbudget.Assert(t, "inspect kind=snapshot, two turns", ins.Text, 250)
-	worktree := filepath.Join(rootA, ".syre", "issues", tk.SID, "api")
+	worktree := gitutil.CheckoutPath(rootA, tk.SID, "api")
 	if refs := gitOut(t, worktree, "for-each-ref", "refs/syre/turns/"); strings.Contains(refs, "/1/api/") {
 		t.Fatalf("the machine kept a stored turn's refs:\n%s", refs)
 	}

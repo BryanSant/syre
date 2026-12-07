@@ -22,6 +22,9 @@ var RecoveryCategories = []protocol.ErrorKind{
 	protocol.ErrKindModel,
 	protocol.ErrKindNotFound,
 	protocol.ErrKindMissingTool,
+	// A checkout prep (.syre/checkout.toml) that failed: the repo or the machine needs a
+	// fix before a retry can pass.
+	protocol.ErrKindPrepare,
 	// A stalled attempt: the hub ended it after its stall ladder
 	// (docs/design/stall-handling.md).
 	protocol.ErrKindStalled,
@@ -111,6 +114,9 @@ func DefaultRecoveryPolicy() *RecoveryPolicy {
 				{Action: RecoveryActionEscalateToDecisions},
 			},
 			protocol.ErrKindMissingTool: {
+				{Action: RecoveryActionEscalateToDecisions},
+			},
+			protocol.ErrKindPrepare: {
 				{Action: RecoveryActionEscalateToDecisions},
 			},
 			protocol.ErrKindVerify: {

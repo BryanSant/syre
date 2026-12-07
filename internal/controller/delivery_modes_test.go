@@ -457,7 +457,7 @@ func TestDeliveryModeDirectPassesTaskSIDAndSurfacesMergeMessage(t *testing.T) {
 	ctx := context.Background()
 	_ = e.th.st.CreateTask(ctx, store.Task{
 		ID: "t-dirmsg", SID: "S42", WorkerID: "w1", Agent: "mock",
-		Workdir: "/r/.syre-worktrees/S42", Branch: "syre/S42",
+		Workdir: "/r/.syre/checkouts/S42/r", Branch: "syre/S42",
 		Title: "Local merge", Prompt: "local merge", Status: protocol.TaskStatusCompleted,
 	})
 

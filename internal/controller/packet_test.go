@@ -390,7 +390,7 @@ func TestSchedulerUsesCompiledPacketPrompt(t *testing.T) {
 	if !strings.Contains(p.Text, "issue: "+store.IssueRef(tk)) {
 		t.Fatalf("prompt missing compiled packet header:\n%s", p.Text)
 	}
-	wantPath := "/work/.syre/issues/" + tk.SID + "/" + repo.Name
+	wantPath := "/work/.syre/checkouts/" + tk.SID + "/" + repo.Name
 	if !strings.Contains(p.Text, "path: "+wantPath) {
 		t.Fatalf("prompt missing post-placement worktree path %q:\n%s", wantPath, p.Text)
 	}
@@ -545,7 +545,7 @@ func TestCompileDispatchPacketGoldenStacked(t *testing.T) {
 	if err := th.st.UpdateTaskWorktrees(ctx, "t-blk-a", []store.TaskWorktree{{
 		RepoName:     "demo",
 		CheckoutPath: "/work/demo",
-		WorktreePath: "/work/.syre/issues/ifnwgh/demo",
+		WorktreePath: "/work/.syre/checkouts/ifnwgh/demo",
 		Branch:       "syre/ifnwgh",
 	}}); err != nil {
 		t.Fatal(err)

@@ -9,8 +9,9 @@ package protocol
 //  2. migrate.checkout (hub → B): a checkout of that repo on B: the one the hub names,
 //     else a clone of A's remote, else a new empty repository (no shared remote).
 //  3. migrate.apply (hub → B), after the bundle and the tarball arrived: bring the
-//     commits into B's checkout, put the branch on them, add a worktree and restore the
-//     uncommitted files into it. The staged data is removed afterwards.
+//     commits into B's checkout, make a checkout of it on the branch at those commits
+//     (<workdir root>/.syre/checkouts/<dir>/<repo>, docs/design/checkouts.md) and
+//     restore the uncommitted files into it. The staged data is removed afterwards.
 const (
 	MsgMigrateInspect        = "migrate.inspect"
 	MsgMigrateInspectResult  = "migrate.inspect.result"
@@ -80,37 +81,34 @@ type MigrateCheckoutResult struct {
 // MigrateApplyPayload asks B to set up the moved work. The commits came either as a
 // staged bundle (BundlePath, holding BundleRef) or through the shared remote, fetched
 // into the checkout as FetchedRef. Commit is the head they must have. TarballPath (a
-// staged worktree tarball, optional) holds the uncommitted files.
+// staged worktree tarball, optional) holds the uncommitted files. The checkout goes to
+// <workdir root>/.syre/checkouts/<Dir>/<RepoName>: Dir is the issue's sid for an issue
+// chat or a multi-repo task (where the issue's chat finds it), else "<task sid>-m<n>". A
+// checkout of the same repository already there (an earlier run of the issue on B) is
+// reused: its own uncommitted files are stashed first, then it is moved to Commit.
 type MigrateApplyPayload struct {
-	MoveID       string `json:"move_id"`
-	Checkout     string `json:"checkout"`
-	Branch       string `json:"branch,omitempty"`
-	Commit       string `json:"commit"`
-	BundlePath   string `json:"bundle_path,omitempty"`
-	BundleRef    string `json:"bundle_ref,omitempty"`
-	FetchedRef   string `json:"fetched_ref,omitempty"`
-	TarballPath  string `json:"tarball_path,omitempty"`
-	WorktreeName string `json:"worktree_name"`
-	// IssueDir, when set, lays the worktree out as issue runs do (SYR-RWCFE):
-	// <workdir root>/.syre/issues/<IssueDir>/<RepoName>, where an issue chat on B finds
-	// it, instead of <checkout>/.syre-worktrees/<WorktreeName>. A worktree of this
-	// checkout already there (an earlier run of the issue on B) is reused: its own
-	// uncommitted files are stashed first, then it is moved to Commit.
-	IssueDir string `json:"issue_dir,omitempty"`
-	RepoName string `json:"repo_name,omitempty"`
+	MoveID      string `json:"move_id"`
+	Checkout    string `json:"checkout"`
+	Branch      string `json:"branch,omitempty"`
+	Commit      string `json:"commit"`
+	BundlePath  string `json:"bundle_path,omitempty"`
+	BundleRef   string `json:"bundle_ref,omitempty"`
+	FetchedRef  string `json:"fetched_ref,omitempty"`
+	TarballPath string `json:"tarball_path,omitempty"`
+	Dir         string `json:"dir"`
+	RepoName    string `json:"repo_name"`
 }
 
-// MigrateApplyResult is the worktree B set up: Restored files written from the
-// tarball, Removed tracked files the sender had deleted, Uncommitted what git status
-// now shows there. CreatedBranch: the branch did not exist on B before.
+// MigrateApplyResult is the checkout B set up: Restored files written from the tarball,
+// Removed tracked files the sender had deleted, Uncommitted what git status now shows
+// there.
 type MigrateApplyResult struct {
-	OK            bool   `json:"ok"`
-	Error         string `json:"error,omitempty"`
-	WorktreePath  string `json:"worktree_path,omitempty"`
-	Head          string `json:"head,omitempty"`
-	CreatedBranch bool   `json:"created_branch,omitzero"`
-	// Reused: the worktree was there already (IssueDir layout); Stashed names the stash
-	// that holds what it had uncommitted.
+	OK           bool   `json:"ok"`
+	Error        string `json:"error,omitempty"`
+	WorktreePath string `json:"worktree_path,omitempty"`
+	Head         string `json:"head,omitempty"`
+	// Reused: the checkout was there already; Stashed names the stash that holds what it
+	// had uncommitted.
 	Reused      bool          `json:"reused,omitzero"`
 	Stashed     string        `json:"stashed,omitempty"`
 	Restored    int           `json:"restored,omitzero"`
@@ -118,14 +116,12 @@ type MigrateApplyResult struct {
 	Uncommitted []MigrateFile `json:"uncommitted,omitempty"`
 }
 
-// MigrateUndoPayload asks B to remove what an apply set up: the worktree (unless the
-// apply reused it), the branch when the apply created it, and the checkout when the
+// MigrateUndoPayload asks B to remove what an apply set up: the checkout at WorktreePath
+// (unless the apply reused it; it must be one Syre made), and Checkout when the
 // migration created it (an empty repository, not a clone).
 type MigrateUndoPayload struct {
 	Checkout       string `json:"checkout"`
 	WorktreePath   string `json:"worktree_path,omitempty"`
-	Branch         string `json:"branch,omitempty"`
-	DeleteBranch   bool   `json:"delete_branch,omitzero"`
 	RemoveCheckout bool   `json:"remove_checkout,omitzero"`
 }
 

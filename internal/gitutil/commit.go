@@ -3,8 +3,6 @@ package gitutil
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -87,22 +85,4 @@ func ResolveCommit(ctx context.Context, repoRoot, ref, sha string) (string, erro
 		return "", fmt.Errorf("no branch or tag %q in %s, and fetching %s failed: %w", ref, repoRoot, remote, tagsErr)
 	}
 	return "", fmt.Errorf("no branch or tag %q in %s", ref, repoRoot)
-}
-
-// CreateDetachedWorktreeAt adds a worktree of repoRoot at worktreePath with commit
-// checked out and no branch (HEAD detached).
-func CreateDetachedWorktreeAt(ctx context.Context, repoRoot, worktreePath, commit string) (WorktreeInfo, error) {
-	if !ValidSHA(commit) {
-		return WorktreeInfo{}, fmt.Errorf("%q is not a commit id", commit)
-	}
-	if _, err := os.Lstat(worktreePath); err == nil {
-		return WorktreeInfo{}, fmt.Errorf("worktree path already exists: %s", worktreePath)
-	}
-	if err := os.MkdirAll(filepath.Dir(worktreePath), 0o755); err != nil {
-		return WorktreeInfo{}, fmt.Errorf("create worktree parent: %w", err)
-	}
-	if _, err := runGit(ctx, repoRoot, "worktree", "add", "--detach", worktreePath, commit); err != nil {
-		return WorktreeInfo{}, fmt.Errorf("create detached worktree at %s: %w", commit, err)
-	}
-	return WorktreeInfo{Path: worktreePath, BaseSHA: commit, RepoRoot: repoRoot}, nil
 }

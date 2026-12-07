@@ -29,10 +29,10 @@ func TestProtocolTokenBudgets(t *testing.T) {
 					IssueRef: "SYR-7QK9Z-jwt-refresh-rotation",
 					Project:  "billing-platform",
 					Repos: []DispatchPacketRepo{
-						{Name: "api", Path: "/var/lib/syred/work/.syre/issues/SYR-7QK9Z/api", Branch: "feat/jwt-refresh-family-rotation"},
-						{Name: "web", Path: "/var/lib/syred/work/.syre/issues/SYR-7QK9Z/web", Branch: "feat/jwt-refresh-family-rotation"},
-						{Name: "sdk", Path: "/var/lib/syred/work/.syre/issues/SYR-7QK9Z/sdk", Branch: "feat/jwt-refresh-family-rotation"},
-						{Name: "worker", Path: "/var/lib/syred/work/.syre/issues/SYR-7QK9Z/worker", Branch: "feat/jwt-refresh-family-rotation"},
+						{Name: "api", Path: "/var/lib/syred/work/.syre/checkouts/SYR-7QK9Z/api", Branch: "feat/jwt-refresh-family-rotation"},
+						{Name: "web", Path: "/var/lib/syred/work/.syre/checkouts/SYR-7QK9Z/web", Branch: "feat/jwt-refresh-family-rotation"},
+						{Name: "sdk", Path: "/var/lib/syred/work/.syre/checkouts/SYR-7QK9Z/sdk", Branch: "feat/jwt-refresh-family-rotation"},
+						{Name: "worker", Path: "/var/lib/syred/work/.syre/checkouts/SYR-7QK9Z/worker", Branch: "feat/jwt-refresh-family-rotation"},
 					},
 					Objective: "Rotate refresh tokens every 15 minutes across api, web, sdk, and background worker; revoke entire token family on reuse detection and retry once on 401.",
 					Acceptance: []string{

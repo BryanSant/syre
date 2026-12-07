@@ -30,12 +30,12 @@ func TestDeliveryMultiRepoDirectReportsEachRepo(t *testing.T) {
 	}
 	_ = e.th.st.CreateTask(ctx, store.Task{
 		ID: "t-multi", SID: "M1", WorkerID: "w1", Agent: "mock", ProjectID: proj.ID,
-		Workdir: "/r/.syre/issues/i1", Branch: "syre/i1",
+		Workdir: "/r/.syre/checkouts/i1", Branch: "syre/i1",
 		Title: "Cross-repo", Prompt: "cross-repo", Status: protocol.TaskStatusCompleted,
 	})
 	if err := e.th.st.UpdateTaskWorktrees(ctx, "t-multi", []store.TaskWorktree{
-		{RepoName: "api", WorktreePath: "/r/.syre/issues/i1/api", Branch: "syre/i1"},
-		{RepoName: "web", WorktreePath: "/r/.syre/issues/i1/web", Branch: "syre/i1"},
+		{RepoName: "api", WorktreePath: "/r/.syre/checkouts/i1/api", Branch: "syre/i1"},
+		{RepoName: "web", WorktreePath: "/r/.syre/checkouts/i1/web", Branch: "syre/i1"},
 	}); err != nil {
 		t.Fatal(err)
 	}

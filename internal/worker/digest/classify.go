@@ -93,7 +93,7 @@ func ClassifyTaskFailure(in FailureClassInput) protocol.ErrorKind {
 			protocol.ErrKindProtocol, protocol.ErrKindOther, protocol.ErrKindOOM, protocol.ErrKindDiskFull,
 			protocol.ErrKindMissingTool, protocol.ErrKindVerify, protocol.ErrKindAgentError,
 			protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict, protocol.ErrKindStalled,
-			protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration, protocol.FailureHostMemoryFull:
+			protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration, protocol.ErrKindPrepare, protocol.FailureHostMemoryFull:
 		}
 	}
 	if strings.Contains(strings.ToLower(text), "signal: killed") {

@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,12 +106,13 @@ func TestRunnerRejectsDuplicateTaskID(t *testing.T) {
 	}
 }
 
-func TestRunnerRemovesWorktreeOnLaunchFailure(t *testing.T) {
+func TestRunnerRemovesCheckoutOnLaunchFailure(t *testing.T) {
 	repo := initGitRepo(t)
+	root := filepath.Dir(repo)
 	reg := drivers.NewRegistry()
 	reg.Register(missingBinaryDriver{})
 	rec := newStatusRecorder()
-	r := NewRunner(reg, false, nil, RunnerCallbacks{OnTaskStatus: rec.record}, nil)
+	r := NewRunner(reg, false, []string{root}, RunnerCallbacks{OnTaskStatus: rec.record}, nil)
 	const id = "t-1ve2p"
 	err := r.StartTask(context.Background(), protocol.TaskStartPayload{
 		TaskID: id, Agent: "missing", Workdir: repo, Branch: "syre/launch-fail", UseWorktree: true,
@@ -121,9 +123,9 @@ func TestRunnerRemovesWorktreeOnLaunchFailure(t *testing.T) {
 	if got := rec.snapshot(); len(got) != 1 || got[0].Status != protocol.TaskStatusFailed {
 		t.Fatalf("expected one failed status, got %+v", got)
 	}
-	root, _ := gitutil.IsGitRepo(context.Background(), repo)
-	if _, statErr := os.Stat(filepath.Join(root, ".syre-worktrees", id)); !os.IsNotExist(statErr) {
-		t.Fatalf("worktree left behind after launch failure (stat err=%v)", statErr)
+	resolved, _ := filepath.EvalSymlinks(root)
+	if _, statErr := os.Stat(gitutil.CheckoutWorkdir(resolved, id)); !os.IsNotExist(statErr) {
+		t.Fatalf("checkout left behind after launch failure (stat err=%v)", statErr)
 	}
 	out, _ := exec.Command("git", "-C", repo, "branch", "--list", "syre/launch-fail").Output()
 	if strings.TrimSpace(string(out)) != "" {
@@ -131,31 +133,32 @@ func TestRunnerRemovesWorktreeOnLaunchFailure(t *testing.T) {
 	}
 }
 
-// stubSlowWorktree replaces worktree creation with a stub that blocks until released (or ctx ends).
+// stubSlowWorktree replaces checkout provisioning with a stub that blocks until released
+// (or ctx ends).
 func stubSlowWorktree(t *testing.T) (entered <-chan struct{}, release func()) {
 	t.Helper()
 	enteredCh := make(chan struct{}, 1)
 	releaseCh := make(chan struct{})
-	orig := createWorktreeFn
-	createWorktreeFn = func(ctx context.Context, repoRoot, taskID, branch string) (gitutil.WorktreeInfo, error) {
+	orig := provisionFn
+	provisionFn = func(ctx context.Context, _ []string, _, _, _ string, bindings []protocol.TaskRepoBinding, _ bool, _ repoCloner, _ *slog.Logger) (*provisionedBindings, error) {
 		enteredCh <- struct{}{}
 		select {
 		case <-releaseCh:
 		case <-ctx.Done():
-			return gitutil.WorktreeInfo{}, ctx.Err()
+			return nil, ctx.Err()
 		}
-		return gitutil.WorktreeInfo{Path: filepath.Join(repoRoot), RepoRoot: repoRoot}, nil
+		repo := bindings[0].CheckoutPath
+		return &provisionedBindings{workdir: repo, baseSHA: "", worktrees: []protocol.TaskWorktree{{RepoName: bindings[0].RepoName, CheckoutPath: repo, WorktreePath: repo}}}, nil
 	}
 	var released bool
 	t.Cleanup(func() {
 		if !released {
 			close(releaseCh)
 		}
-		createWorktreeFn = orig
+		provisionFn = orig
 	})
 	return enteredCh, func() { released = true; close(releaseCh) }
 }
-
 func TestRunnerCancelDuringSlowSetup(t *testing.T) {
 	repo := initGitRepo(t)
 	entered, _ := stubSlowWorktree(t)

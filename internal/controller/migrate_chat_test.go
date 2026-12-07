@@ -174,7 +174,7 @@ func (r *chatMigrateRig) migrate(t *testing.T, ref string, req MigrateRequest) (
 func (r *chatMigrateRig) checkMovedChat(t *testing.T, tk store.Issue, old store.Task, res MigrateResult, prev store.Attempt) store.Task {
 	t.Helper()
 	ctx := context.Background()
-	issueDir := gitutil.IssueWorkdir(r.rootB, tk.SID)
+	issueDir := gitutil.CheckoutWorkdir(r.rootB, tk.SID)
 	if res.Workdir != issueDir || len(res.Repos) != len(r.repos) {
 		t.Fatalf("workdir %q (want %q), repos %+v", res.Workdir, issueDir, res.Repos)
 	}
@@ -406,7 +406,7 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 	if err == nil || res.Stage != migrateStageApply || res.Repo != "lib" || !strings.Contains(res.Error, "left alone") {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
-	issueDir := gitutil.IssueWorkdir(r.rootB, tk.SID)
+	issueDir := gitutil.CheckoutWorkdir(r.rootB, tk.SID)
 	if _, err := os.Stat(filepath.Join(issueDir, "app")); !os.IsNotExist(err) {
 		t.Fatalf("app's worktree is still on big: %v", err)
 	}

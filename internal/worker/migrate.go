@@ -27,8 +27,8 @@ import (
 // Task migration on the daemon (SYR-M7HZ5; the message flow is in
 // internal/protocol/migrate.go). As machine A it describes a task's work tree; as
 // machine B it provides a checkout of the repo and sets up the moved work in a new
-// worktree from the bundle (or the fetched refs) and the tarball the transfer channel
-// staged.
+// checkout of it (<workdir root>/.syre/checkouts/<dir>/<repo>) from the bundle (or the
+// fetched refs) and the tarball the transfer channel staged.
 
 // migrateGitTimeout bounds one migration step's git commands (a clone may be slow).
 const migrateGitTimeout = 10 * time.Minute
@@ -118,14 +118,18 @@ func migrateInspect(ctx context.Context, allowedRoots []string, p protocol.Migra
 		return fail(fmt.Errorf("%s is not a git work tree: %w", dir, err))
 	}
 	top = filepath.FromSlash(top)
-	res := protocol.MigrateInspectResult{OK: true, Worktree: top, Checkout: top}
-	if common, err := mgit(ctx, top, "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil {
+	res := protocol.MigrateInspectResult{OK: true, Worktree: top, Checkout: top, RepoName: filepath.Base(top)}
+	if src := gitutil.CheckoutSource(ctx, top); src != "" {
+		// A checkout Syre made (<root>/.syre/checkouts/<sid>/<repo>): its repository is the
+		// one it was cloned from.
+		res.Checkout = src
+	} else if common, err := mgit(ctx, top, "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil {
 		common = filepath.FromSlash(common)
 		if filepath.Base(common) == ".git" {
 			res.Checkout = filepath.Dir(common)
+			res.RepoName = filepath.Base(res.Checkout)
 		}
 	}
-	res.RepoName = filepath.Base(res.Checkout)
 	res.Branch, _ = mgit(ctx, top, "symbolic-ref", "-q", "--short", "HEAD")
 	if res.Head, err = mgit(ctx, top, "rev-parse", "--verify", "-q", "HEAD^{commit}"); err != nil || res.Head == "" {
 		return fail(fmt.Errorf("%s has no commits", top))
@@ -149,7 +153,8 @@ func migrateInspect(ctx context.Context, allowedRoots []string, p protocol.Migra
 	return res
 }
 
-// rawPrimaryRemote is origin's URL as configured, else the first remote's.
+// rawPrimaryRemote is origin's URL as configured, else the first remote's (never a
+// checkout's way back to its source on this machine, gitutil.LocalRemote).
 func rawPrimaryRemote(ctx context.Context, repo string) string {
 	if u, err := mgit(ctx, repo, "remote", "get-url", "origin"); err == nil && u != "" {
 		return u
@@ -161,6 +166,9 @@ func rawPrimaryRemote(ctx context.Context, repo string) string {
 	names := strings.Fields(out)
 	sort.Strings(names)
 	for _, n := range names {
+		if n == gitutil.LocalRemote {
+			continue
+		}
 		if u, err := mgit(ctx, repo, "remote", "get-url", n); err == nil && u != "" {
 			return u
 		}
@@ -312,7 +320,7 @@ func hasRemote(ctx context.Context, repo, normalized string) bool {
 	return false
 }
 
-// --- machine B: the moved work in a new worktree -------------------------------------
+// --- machine B: the moved work in a new checkout -------------------------------------
 
 // stagedFile checks that path is a committed entry of this daemon's staging dir.
 func stagedFile(stateDir, path string) (string, error) {
@@ -380,7 +388,11 @@ func migrateApply(ctx context.Context, stateDir string, allowedRoots []string, p
 		return fail(fmt.Errorf("%s is not a git repository", checkoutDir))
 	}
 	checkout = filepath.FromSlash(checkout)
-	if err := gitutil.ValidatePathSegment(p.WorktreeName); err != nil {
+	dirName, repo := strings.TrimSpace(p.Dir), strings.TrimSpace(p.RepoName)
+	if err := gitutil.ValidatePathSegment(dirName); err != nil {
+		return fail(err)
+	}
+	if err := gitutil.ValidatePathSegment(repo); err != nil {
 		return fail(err)
 	}
 	if !hexSHA(p.Commit) {
@@ -393,8 +405,8 @@ func migrateApply(ctx context.Context, stateDir string, allowedRoots []string, p
 		}
 	}
 
-	// 1. The commits, under a ref of this move.
-	tmpRef := "refs/syre/migrate/" + p.WorktreeName
+	// 1. The commits, under a ref of this move in B's checkout of the repo.
+	tmpRef := "refs/syre/migrate/" + dirName + "/" + repo
 	switch {
 	case bundle != "":
 		if !validRefName(p.BundleRef) {
@@ -420,60 +432,25 @@ func migrateApply(ctx context.Context, stateDir string, allowedRoots []string, p
 		return fail(fmt.Errorf("the moved commits end at %q, the sender has %s", got, p.Commit))
 	}
 
-	// 2. Where the worktree goes: <checkout>/.syre-worktrees/<name>, or the issue layout
-	// (<workdir root>/.syre/issues/<issue>/<repo>) where an issue chat finds it. In the
-	// issue layout a worktree of this checkout already there (an earlier run of the
-	// issue on this machine) is reused.
-	var wtPath string
-	if td := strings.TrimSpace(p.IssueDir); td != "" {
-		if branch == "" {
-			return fail(errors.New("an issue worktree needs a branch"))
-		}
-		if err := gitutil.ValidatePathSegment(td); err != nil {
-			return fail(err)
-		}
-		if err := gitutil.ValidatePathSegment(strings.TrimSpace(p.RepoName)); err != nil {
-			return fail(err)
-		}
-		root, err := resolveWorkdirRoot("", allowedRoots)
-		if err != nil {
-			return fail(err)
-		}
-		wtPath = filepath.Join(gitutil.IssueWorkdir(root, td), strings.TrimSpace(p.RepoName))
-	} else if wtPath, err = gitutil.WorktreePath(checkout, p.WorktreeName); err != nil {
+	// 2. Where the work goes: <workdir root>/.syre/checkouts/<dir>/<repo>, a checkout of B's
+	// checkout of the repo. One there already (an earlier run of the issue on this
+	// machine) is reused.
+	root, err := resolveWorkdirRoot("", allowedRoots)
+	if err != nil {
 		return fail(err)
 	}
+	wtPath := gitutil.CheckoutPath(root, dirName, repo)
 	reuse := false
-	if p.IssueDir != "" {
-		if _, err := os.Lstat(wtPath); err == nil {
-			if err := reusableWorktree(ctx, checkout, wtPath, branch); err != nil {
-				return fail(err)
-			}
-			reuse = true
+	if _, err := os.Lstat(wtPath); err == nil {
+		if err := reusableCheckout(ctx, checkout, wtPath, branch); err != nil {
+			return fail(err)
 		}
+		reuse = true
 	}
 
-	// 3. The branch on the commits: a new branch, or an existing one fast-forwarded. A
-	// branch with commits the moved one doesn't have is never overwritten. A branch
-	// checked out in another worktree is shared only with a stopped task's retained
-	// worktree (under .syre-worktrees: the task moving back to a machine it left), or is
-	// the reused issue worktree itself; the user's own worktrees keep their branch.
-	inUse := ""
-	if branch != "" {
-		inUse = worktreeOfBranch(ctx, checkout, branch)
-		if inUse != "" && !underSyreWorktrees(checkout, inUse) && !(reuse && migrateSameDir(inUse, wtPath)) {
-			return fail(fmt.Errorf("branch %s is checked out in %s on this machine", branch, inUse))
-		}
-	}
-	cur := ""
-	if branch != "" {
-		cur, _ = mgit(ctx, checkout, "rev-parse", "--verify", "-q", "refs/heads/"+branch)
-		if cur != "" && cur != p.Commit {
-			if _, err := mgit(ctx, checkout, "merge-base", "--is-ancestor", cur, p.Commit); err != nil {
-				return fail(fmt.Errorf("branch %s on this machine has commits the moved work doesn't; it was left alone", branch))
-			}
-		}
-	}
+	// 3. The checkout on the branch at the moved commits. The branch is the checkout's own
+	// (no branch of B's checkout is touched or locked); in a reused checkout, a branch with
+	// commits the moved one doesn't have is never overwritten.
 	stashed := ""
 	if reuse {
 		// What the earlier run left uncommitted is kept in a stash, not overwritten.
@@ -482,62 +459,32 @@ func migrateApply(ctx context.Context, stateDir string, allowedRoots []string, p
 			return fail(err)
 		}
 		if out != "" {
-			msg := "syre: left in " + wtPath + " by an earlier run, before migration " + p.WorktreeName
+			msg := "syre: left in " + wtPath + " by an earlier run, before migration " + p.MoveID
 			if _, err := mgit(ctx, wtPath, "stash", "push", "-q", "--include-untracked", "-m", msg); err != nil {
 				return fail(fmt.Errorf("stash what %s had uncommitted: %w", wtPath, err))
 			}
 			stashed = msg
 		}
-	}
-	createdBranch := false
-	if branch != "" {
-		switch {
-		case cur == "":
-			if _, err := mgit(ctx, checkout, "branch", "--no-track", branch, p.Commit); err != nil {
-				return fail(err)
-			}
-			createdBranch = true
-		case cur != p.Commit:
-			if _, err := mgit(ctx, checkout, "update-ref", "refs/heads/"+branch, p.Commit, cur); err != nil {
-				return fail(err)
-			}
+		if _, err := mgit(ctx, wtPath, "fetch", "-q", "--no-tags", gitutil.LocalRemote, tmpRef); err != nil {
+			return fail(fmt.Errorf("fetch the moved commits into %s: %w", wtPath, err))
 		}
-	}
-
-	// 4. The worktree.
-	info := gitutil.WorktreeInfo{Path: wtPath, RepoRoot: checkout, Branch: branch, CreatedBranch: createdBranch}
-	switch {
-	case reuse:
-		if on, _ := mgit(ctx, wtPath, "symbolic-ref", "-q", "--short", "HEAD"); on != branch {
-			if _, err := mgit(ctx, wtPath, "checkout", "-q", branch); err != nil {
+		if branch != "" {
+			if cur, _ := mgit(ctx, wtPath, "rev-parse", "--verify", "-q", "refs/heads/"+branch); cur != "" && cur != p.Commit {
+				if _, err := mgit(ctx, wtPath, "merge-base", "--is-ancestor", cur, p.Commit); err != nil {
+					return fail(fmt.Errorf("branch %s in %s has commits the moved work doesn't; it was left alone", branch, wtPath))
+				}
+			}
+			if _, err := mgit(ctx, wtPath, "checkout", "-q", "--no-track", "-B", branch, p.Commit); err != nil {
 				return fail(err)
 			}
+		} else if _, err := mgit(ctx, wtPath, "checkout", "-q", "--detach", p.Commit); err != nil {
+			return fail(err)
 		}
 		if _, err := mgit(ctx, wtPath, "reset", "-q", "--hard", p.Commit); err != nil {
 			return fail(err)
 		}
-	case branch != "":
-		var err error
-		if inUse != "" {
-			if err = os.MkdirAll(filepath.Dir(wtPath), 0o755); err == nil {
-				_, err = mgit(ctx, checkout, "worktree", "add", "-q", "--force", wtPath, branch)
-			}
-		} else {
-			_, err = gitutil.CreateWorktreeAt(ctx, checkout, wtPath, "", branch)
-		}
-		if err != nil {
-			if createdBranch {
-				_, _ = mgit(ctx, checkout, "branch", "-D", "--", branch)
-			}
-			return fail(err)
-		}
-	default:
-		if err := os.MkdirAll(filepath.Dir(wtPath), 0o755); err != nil {
-			return fail(err)
-		}
-		if _, err := mgit(ctx, checkout, "worktree", "add", "-q", "--detach", wtPath, p.Commit); err != nil {
-			return fail(err)
-		}
+	} else if _, err := gitutil.CreateCheckout(ctx, gitutil.CheckoutSpec{Source: checkout, Path: wtPath, Branch: branch, Commit: p.Commit}); err != nil {
+		return fail(err)
 	}
 	undo := func(err error) protocol.MigrateApplyResult {
 		if reuse {
@@ -545,21 +492,20 @@ func migrateApply(ctx context.Context, stateDir string, allowedRoots []string, p
 		}
 		cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer ccancel()
-		_ = gitutil.RemoveTaskWorktree(cctx, info)
+		_ = gitutil.RemoveCheckout(cctx, wtPath, false) // the failure is what is reported; a leftover is refused by the next apply
 		return fail(err)
 	}
 	if head, err := gitutil.CurrentSHA(ctx, wtPath); err != nil {
-		return undo(fmt.Errorf("read the new worktree's HEAD: %w", err))
+		return undo(fmt.Errorf("read the new checkout's HEAD: %w", err))
 	} else if head != p.Commit {
-		return undo(fmt.Errorf("the new worktree is at %q, not %s", head, p.Commit))
+		return undo(fmt.Errorf("the new checkout is at %q, not %s", head, p.Commit))
 	}
 	if on, _ := mgit(ctx, wtPath, "symbolic-ref", "-q", "--short", "HEAD"); on != branch {
-		return undo(fmt.Errorf("the new worktree is on %q, not on branch %s", on, branch))
+		return undo(fmt.Errorf("the new checkout is on %q, not on branch %s", on, branch))
 	}
 
-	// 5. The uncommitted files.
-	res = protocol.MigrateApplyResult{OK: true, WorktreePath: wtPath, Head: p.Commit, CreatedBranch: createdBranch,
-		Reused: reuse, Stashed: stashed}
+	// 4. The uncommitted files.
+	res = protocol.MigrateApplyResult{OK: true, WorktreePath: wtPath, Head: p.Commit, Reused: reuse, Stashed: stashed}
 	if tarball != "" {
 		restored, removed, err := restoreTarball(ctx, wtPath, tarball)
 		if err != nil {
@@ -573,19 +519,15 @@ func migrateApply(ctx context.Context, stateDir string, allowedRoots []string, p
 	return res
 }
 
-// reusableWorktree checks that path is a worktree of checkout on branch (or detached),
-// so a migration may move it to the moved commits.
-func reusableWorktree(ctx context.Context, checkout, path, branch string) error {
-	common, err := mgit(ctx, path, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return fmt.Errorf("%s exists and is not a git worktree", path)
+// reusableCheckout checks that path is a checkout Syre made of checkout, on branch (or
+// detached), so a migration may move it to the moved commits.
+func reusableCheckout(ctx context.Context, checkout, path, branch string) error {
+	top, ok := gitutil.IsGitRepo(ctx, path)
+	if !ok || !migrateSameDir(top, path) {
+		return fmt.Errorf("%s exists and is not a checkout", path)
 	}
-	want, err := mgit(ctx, checkout, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil || !migrateSameDir(common, want) {
-		return fmt.Errorf("%s exists and is a worktree of another repository", path)
-	}
-	if top, err := mgit(ctx, path, "rev-parse", "--show-toplevel"); err != nil || !migrateSameDir(top, path) {
-		return fmt.Errorf("%s exists inside another work tree", path)
+	if src := gitutil.CheckoutSource(ctx, path); src == "" || !migrateSameDir(src, checkout) {
+		return fmt.Errorf("%s exists and is a checkout of another repository", path)
 	}
 	if on, _ := mgit(ctx, path, "symbolic-ref", "-q", "--short", "HEAD"); on != "" && on != branch {
 		return fmt.Errorf("%s exists on branch %s, not %s", path, on, branch)
@@ -624,26 +566,13 @@ func migrateUndo(ctx context.Context, allowedRoots []string, p protocol.MigrateU
 	}
 	checkout = filepath.FromSlash(checkout)
 	if wt := strings.TrimSpace(p.WorktreePath); wt != "" {
-		issueWT := false
-		if root, err := peekWorkdirRoot("", allowedRoots); err == nil {
-			rel, rerr := filepath.Rel(filepath.Join(root, gitutil.MetaDir, gitutil.IssuesDir), wt)
-			issueWT = rerr == nil && !strings.HasPrefix(rel, "..") && strings.Count(filepath.ToSlash(rel), "/") == 1
+		l, ok := gitutil.SplitCheckoutPath(wt)
+		root, rerr := peekWorkdirRoot("", allowedRoots)
+		if !ok || l.Kind != gitutil.CheckoutsDir || rerr != nil || !migrateSameDir(l.Root, root) {
+			return fail(fmt.Errorf("%s is not a checkout a migration sets up", wt))
 		}
-		if !underSyreWorktrees(checkout, wt) && !issueWT {
-			return fail(fmt.Errorf("%s is not a worktree a migration sets up", wt))
-		}
-		branch := strings.TrimSpace(p.Branch)
-		if branch != "" {
-			if _, err := mgit(ctx, checkout, "check-ref-format", "--branch", branch); err != nil || strings.HasPrefix(branch, "-") {
-				return fail(fmt.Errorf("invalid branch %q", branch))
-			}
-		}
-		info := gitutil.WorktreeInfo{Path: wt, RepoRoot: checkout, Branch: branch, CreatedBranch: p.DeleteBranch && branch != ""}
-		if err := gitutil.RemoveTaskWorktree(ctx, info); err != nil {
+		if err := gitutil.RemoveCheckout(ctx, wt, false); err != nil {
 			return fail(err)
-		}
-		if issueWT {
-			_ = os.Remove(filepath.Dir(wt)) // the issue dir, when nothing else is in it
 		}
 	}
 	if p.RemoveCheckout {
@@ -655,30 +584,6 @@ func migrateUndo(ctx context.Context, allowedRoots []string, p protocol.MigrateU
 		}
 	}
 	return protocol.MigrateUndoResult{OK: true}
-}
-
-// underSyreWorktrees reports whether path is a task worktree of checkout.
-func underSyreWorktrees(checkout, path string) bool {
-	rel, err := filepath.Rel(filepath.Join(checkout, ".syre-worktrees"), filepath.FromSlash(path))
-	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
-// worktreeOfBranch is the worktree branch is checked out in ("" none).
-func worktreeOfBranch(ctx context.Context, repo, branch string) string {
-	out, err := mgit(ctx, repo, "worktree", "list", "--porcelain")
-	if err != nil {
-		return ""
-	}
-	cur := ""
-	for _, l := range strings.Split(out, "\n") {
-		if p, ok := strings.CutPrefix(l, "worktree "); ok {
-			cur = p
-		}
-		if l == "branch refs/heads/"+branch {
-			return cur
-		}
-	}
-	return ""
 }
 
 // restoreTarball writes the sender's work tree files (a payload.Tarball) over dir,

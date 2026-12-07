@@ -47,7 +47,9 @@ func (c *chatState) snapshotTargets() (string, []snapTarget) {
 		} else {
 			for _, wt := range c.worktrees {
 				if wt.RepoName == r.Repo && wt.WorktreePath != "" {
-					t.worktree, t.checkout = wt.WorktreePath, wt.CheckoutPath
+					// A checkout Syre made is a repository of its own: the turn's refs live
+					// in it (and go with it), not in the repository it was cloned from.
+					t.worktree, t.checkout = wt.WorktreePath, wt.WorktreePath
 					t.base = wt.BaseSHA
 					if b := c.worktreeBaseSHAs[wt.RepoName]; b != "" {
 						t.base = b

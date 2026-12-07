@@ -48,6 +48,7 @@ func RepoGitInfo(ctx context.Context, dir string) protocol.GitInfoResult {
 }
 
 // primaryRemote returns "origin" if configured, else the first remote's name and URL.
+// A checkout's LocalRemote (its source on this machine) is never the primary remote.
 func primaryRemote(ctx context.Context, dir string) (name, url string) {
 	if u, err := runGit(ctx, dir, "remote", "get-url", "origin"); err == nil && u != "" {
 		return "origin", u
@@ -58,7 +59,7 @@ func primaryRemote(ctx context.Context, dir string) (name, url string) {
 	}
 	for line := range strings.SplitSeq(remotes, "\n") {
 		r := strings.TrimSpace(line)
-		if r == "" {
+		if r == "" || r == LocalRemote {
 			continue
 		}
 		if u, err := runGit(ctx, dir, "remote", "get-url", r); err == nil && u != "" {
@@ -76,8 +77,17 @@ func detectDefaultBranch(ctx context.Context, dir, remoteName string) string {
 		}
 	}
 	for _, cand := range []string{"main", "master"} {
-		if _, err := runGit(ctx, dir, "show-ref", "--verify", "--quiet", "refs/heads/"+cand); err == nil {
-			return cand
+		for _, ref := range []string{"refs/heads/" + cand, "refs/remotes/" + LocalRemote + "/" + cand} {
+			if _, err := runGit(ctx, dir, "show-ref", "--verify", "--quiet", ref); err == nil {
+				return cand
+			}
+		}
+	}
+	// A checkout Syre made: its source's (its own HEAD is the task's branch).
+	if src := CheckoutSource(ctx, dir); src != "" {
+		if _, ok := IsGitRepo(ctx, src); ok {
+			name, _ := primaryRemote(ctx, src)
+			return detectDefaultBranch(ctx, src, name)
 		}
 	}
 	if root := mainRepoRoot(ctx, dir); root != "" && root != dir {
@@ -110,34 +120,50 @@ func mainRepoRoot(ctx context.Context, dir string) string {
 	return root
 }
 
-// IsSyreTaskWorktree reports whether dir is inside a Syre-managed linked git
-// worktree at <repoRoot>/.syre-worktrees/<taskID>.
-func IsSyreTaskWorktree(ctx context.Context, dir string) bool {
-	top, ok := IsGitRepo(ctx, dir)
-	if !ok || top == "" {
-		return false
+// deliveryRepos are the repositories a merge works in. work holds the task's branch and
+// makes the merge (in a temporary worktree of its own): a checkout Syre made, or the main
+// repository of the user's own checkout. local is the user's repository whose target
+// branch the merge advances: the checkout's source, or work itself.
+type deliveryRepos struct {
+	work, local string
+	// managed: work is a checkout Syre made, and reaches local through LocalRemote.
+	managed bool
+}
+
+func reposFor(ctx context.Context, dir string) (deliveryRepos, error) {
+	if IsManagedCheckout(ctx, dir) {
+		top, _ := IsGitRepo(ctx, dir)
+		src := CheckoutSource(ctx, top)
+		if _, ok := IsGitRepo(ctx, src); !ok {
+			return deliveryRepos{}, fmt.Errorf("the repository %s the checkout %s was cloned from is gone", src, top)
+		}
+		return deliveryRepos{work: top, local: src, managed: true}, nil
 	}
 	root := mainRepoRoot(ctx, dir)
 	if root == "" {
-		return false
+		root = dir
 	}
-	topResolved, err := filepath.EvalSymlinks(top)
-	if err != nil {
-		topResolved = filepath.Clean(top)
+	return deliveryRepos{work: root, local: root}, nil
+}
+
+// bring makes commit sha of work an object of local (a push to a transfer ref there),
+// so local's refs can be pointed at it. done drops the transfer ref.
+func (r deliveryRepos) bring(ctx context.Context, sha, sid string) (done func(), err error) {
+	if !r.managed {
+		return func() {}, nil
 	}
-	rootResolved, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		rootResolved = filepath.Clean(root)
+	if !ValidRefSegment(sid) {
+		sid = "merge"
 	}
-	if topResolved == rootResolved {
-		return false
+	ref := "refs/syre/delivery/" + sid
+	if _, err := runGit(ctx, r.work, "push", "--quiet", LocalRemote, "+"+sha+":"+ref); err != nil {
+		return func() {}, fmt.Errorf("bring the merge into %s: %w", r.local, err)
 	}
-	wtParent := filepath.Join(rootResolved, ".syre-worktrees")
-	if filepath.Dir(topResolved) != wtParent {
-		return false
-	}
-	fi, err := os.Stat(filepath.Join(topResolved, ".git"))
-	return err == nil && !fi.IsDir()
+	return func() {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		_, _ = runGit(cctx, r.local, "update-ref", "-d", ref) // a leftover only keeps the merge's objects alive until the task's next delivery replaces it
+	}, nil
 }
 
 // requireGitIdentity ensures git user.name and user.email are configured for dir.
@@ -156,7 +182,7 @@ func requireGitIdentity(ctx context.Context, dir string) error {
 }
 
 // commitIfDirty stages and commits any uncommitted changes in dir when msg is non-empty.
-// It refuses to auto-commit outside a Syre-managed task worktree.
+// It refuses to auto-commit outside a checkout Syre made (IsManagedCheckout).
 func commitIfDirty(ctx context.Context, dir, msg string) error {
 	if strings.TrimSpace(msg) == "" {
 		return nil
@@ -168,8 +194,8 @@ func commitIfDirty(ctx context.Context, dir, msg string) error {
 	if st == "" {
 		return nil
 	}
-	if !IsSyreTaskWorktree(ctx, dir) {
-		return fmt.Errorf("refusing to auto-commit uncommitted changes outside a Syre task worktree (%s); commit your changes manually", dir)
+	if !IsManagedCheckout(ctx, dir) {
+		return fmt.Errorf("refusing to auto-commit uncommitted changes outside a checkout Syre made (%s); commit your changes manually", dir)
 	}
 	if err := requireGitIdentity(ctx, dir); err != nil {
 		return err
@@ -183,7 +209,7 @@ func commitIfDirty(ctx context.Context, dir, msg string) error {
 
 // PushBranch pushes the checkout's branch to Remote (default "origin") or RemoteURL.
 // If req.CommitMessage is non-empty and the working tree is dirty, it stages and commits
-// the changes first (only inside a Syre-managed task worktree).
+// the changes first (only inside a checkout Syre made).
 func PushBranch(ctx context.Context, dir string, req protocol.GitPushRequest) protocol.GitPushResult {
 	res := protocol.GitPushResult{}
 	if _, ok := IsGitRepo(ctx, dir); !ok {
@@ -306,7 +332,10 @@ func PushBranch(ctx context.Context, dir string, req protocol.GitPushRequest) pr
 // "rebase") and optionally pushes TargetBranch to Remote.
 //
 // Every merge runs inside an ephemeral detached worktree that is always removed afterwards.
-// The user's primary checkout is never checked out, modified, or auto-committed.
+// The user's primary checkout is never checked out, modified, or auto-committed. When dir
+// is a checkout Syre made, the merge is made there and the user's repository (its
+// source) takes it through LocalRemote: no network, and no branch of the user's is
+// locked by Syre's checkout.
 func MergeBranch(ctx context.Context, dir string, req protocol.GitMergeRequest) protocol.GitMergeResult {
 	res := protocol.GitMergeResult{}
 	if _, ok := IsGitRepo(ctx, dir); !ok {
@@ -350,7 +379,7 @@ func MergeBranch(ctx context.Context, dir string, req protocol.GitMergeRequest) 
 	// Never auto-commit or push when a task ran directly in the user's own checkout on the
 	// target branch: leave it untouched and tell the user to commit their changes manually.
 	if source == target {
-		if !IsSyreTaskWorktree(ctx, dir) {
+		if !IsManagedCheckout(ctx, dir) {
 			res.Error = fmt.Sprintf("changes are in your checkout (%s) on %s and were not committed or pushed automatically; commit them manually", dir, target)
 			return res
 		}
@@ -367,12 +396,13 @@ func MergeBranch(ctx context.Context, dir string, req protocol.GitMergeRequest) 
 		return res
 	}
 
-	root := mainRepoRoot(ctx, dir)
-	if root == "" {
-		root = dir
+	repos, err := reposFor(ctx, dir)
+	if err != nil {
+		res.Error = err.Error()
+		return res
 	}
 
-	sourceSHA, err := runGit(ctx, root, "rev-parse", "--verify", "refs/heads/"+source)
+	sourceSHA, err := runGit(ctx, repos.work, "rev-parse", "--verify", "refs/heads/"+source)
 	if err != nil || sourceSHA == "" {
 		sourceSHA, err = runGit(ctx, dir, "rev-parse", "--verify", source)
 		if err != nil || sourceSHA == "" {
@@ -382,15 +412,16 @@ func MergeBranch(ctx context.Context, dir string, req protocol.GitMergeRequest) 
 	}
 
 	stackBaseSHA := strings.TrimSpace(req.StackBaseSHA)
-	if req.Push && hasRemote {
-		return mergeWithRemote(ctx, root, source, sourceSHA, target, remote, style, msg, stackBaseSHA)
-	}
 	sid := resolveMergeSID(req.TaskSID, dir, source)
-	return mergeLocalOnly(ctx, root, source, sourceSHA, target, style, msg, sid, stackBaseSHA)
+	if req.Push && hasRemote {
+		return mergeWithRemote(ctx, repos, source, sourceSHA, target, remote, style, msg, sid, stackBaseSHA)
+	}
+	return mergeLocalOnly(ctx, repos, source, sourceSHA, target, style, msg, sid, stackBaseSHA)
 }
 
-func mergeWithRemote(ctx context.Context, root, source, sourceSHA, target, remote, style, msg, stackBaseSHA string) protocol.GitMergeResult {
+func mergeWithRemote(ctx context.Context, repos deliveryRepos, source, sourceSHA, target, remote, style, msg, sid, stackBaseSHA string) protocol.GitMergeResult {
 	res := protocol.GitMergeResult{TargetBranch: target}
+	root := repos.work
 
 	const maxAttempts = 2
 	for attempt := range maxAttempts {
@@ -426,26 +457,41 @@ func mergeWithRemote(ctx context.Context, root, source, sourceSHA, target, remot
 		}
 
 		// Keep remote-tracking ref up to date. A failure leaves it behind until the next fetch,
-		// which every delivery and stacked worktree does first.
+		// which every delivery and stacked checkout does first.
 		_, _ = runGit(ctx, root, "update-ref", "refs/remotes/"+remote+"/"+target, newSHA)
 
 		res.MergeSHA = newSHA
 		res.Merged = true
 		res.Pushed = true
 
-		wtPath, _ := findBranchWorktree(ctx, root, target)
+		// The user's repository: its copy of the remote's branch, then its local branch.
+		local := repos.local
+		done, err := repos.bring(ctx, newSHA, sid)
+		if err != nil {
+			res.LocalBehind = true
+			res.Message = fmt.Sprintf("pushed to %s/%s; could not bring the merge into %s (%v) — pull when ready", remote, target, local, err)
+			res.OK = true
+			return res
+		}
+		if repos.managed {
+			if _, err := runGit(ctx, local, "remote", "get-url", remote); err == nil {
+				_, _ = runGit(ctx, local, "update-ref", "refs/remotes/"+remote+"/"+target, newSHA) // as above: the next fetch there catches up
+			}
+		}
+		wtPath, _ := findBranchWorktree(ctx, local, target)
 		if wtPath != "" {
 			// Local target is checked out in a worktree (e.g. the user's primary checkout).
 			// Never touch it.
-			oldLocal, _ := runGit(ctx, root, "rev-parse", "--verify", "refs/heads/"+target)
+			oldLocal, _ := runGit(ctx, local, "rev-parse", "--verify", "refs/heads/"+target)
 			if oldLocal != newSHA {
 				res.LocalBehind = true
 				res.Message = fmt.Sprintf("pushed to %s/%s; your local %s is behind — pull when ready", remote, target, target)
 			}
-		} else if err := updateLocalRefIfNotCheckedOut(ctx, root, target, newSHA); err != nil {
+		} else if err := updateLocalRefIfNotCheckedOut(ctx, local, target, newSHA); err != nil {
 			res.LocalBehind = true
 			res.Message = fmt.Sprintf("pushed to %s/%s; could not advance your local %s (%v) — pull when ready", remote, target, target, err)
 		}
+		done()
 		res.OK = true
 		return res
 	}
@@ -454,19 +500,33 @@ func mergeWithRemote(ctx context.Context, root, source, sourceSHA, target, remot
 	return res
 }
 
-func mergeLocalOnly(ctx context.Context, root, source, sourceSHA, target, style, msg, sid, stackBaseSHA string) protocol.GitMergeResult {
+func mergeLocalOnly(ctx context.Context, repos deliveryRepos, source, sourceSHA, target, style, msg, sid, stackBaseSHA string) protocol.GitMergeResult {
 	res := protocol.GitMergeResult{TargetBranch: target}
+	root := repos.local
 
 	oldTargetSHA, err := runGit(ctx, root, "rev-parse", "--verify", "refs/heads/"+target)
 	if err != nil || oldTargetSHA == "" {
 		res.Error = fmt.Sprintf("resolve local target branch %s: %v", target, err)
 		return res
 	}
+	if repos.managed {
+		// The checkout merges onto the user's target as it is now.
+		if _, err := runGit(ctx, repos.work, "fetch", "--quiet", "--no-tags", LocalRemote, "refs/heads/"+target); err != nil {
+			res.Error = fmt.Sprintf("fetch %s from %s: %v", target, root, err)
+			return res
+		}
+	}
 
-	newSHA, mergeRes, _ := runMergeInTempWorktree(ctx, root, source, sourceSHA, target, oldTargetSHA, style, msg, stackBaseSHA, nil)
+	newSHA, mergeRes, _ := runMergeInTempWorktree(ctx, repos.work, source, sourceSHA, target, oldTargetSHA, style, msg, stackBaseSHA, nil)
 	if mergeRes != nil {
 		return *mergeRes
 	}
+	done, err := repos.bring(ctx, newSHA, sid)
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
+	defer done()
 
 	wtPath, err := findBranchWorktree(ctx, root, target)
 	if err != nil {
@@ -709,27 +769,13 @@ func findBranchWorktree(ctx context.Context, dir, branch string) (string, error)
 	return "", nil
 }
 
-// isCheckoutClean reports whether dir has no uncommitted changes, ignoring Syre's
-// own untracked .syre-worktrees/ directory.
+// isCheckoutClean reports whether dir has no uncommitted changes.
 func isCheckoutClean(ctx context.Context, dir string) (bool, error) {
 	st, err := runGitRaw(ctx, dir, "status", "--porcelain")
 	if err != nil {
 		return false, err
 	}
-	for line := range strings.SplitSeq(st, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if line == "" {
-			continue
-		}
-		if len(line) >= 3 && line[:2] == "??" {
-			p := strings.TrimSpace(line[3:])
-			if p == ".syre-worktrees" || p == ".syre-worktrees/" || strings.HasPrefix(p, ".syre-worktrees/") {
-				continue
-			}
-		}
-		return false, nil
-	}
-	return true, nil
+	return strings.TrimSpace(st) == "", nil
 }
 
 func isNonFastForwardError(err error) bool {

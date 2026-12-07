@@ -1374,27 +1374,20 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		go func(reqID string, req protocol.GitWorktreeCleanupRequest) {
 			ctx, cancel := context.WithTimeout(daemonCtx, 15*time.Second)
 			defer cancel()
-			var repoRoot string
-			if strings.TrimSpace(req.RepoRoot) != "" {
-				validRepo, rErr := gitutil.ValidateWorkdir(req.RepoRoot, d.cfg.AllowedRoots)
-				if rErr != nil {
-					d.sendJSONWithID(protocol.MsgGitWorktreeCleanupResult, reqID, protocol.GitWorktreeCleanupResult{OK: false, Error: rErr.Error()})
-					return
-				}
-				repoRoot = validRepo
+			// The checkout need not exist (cleanup is idempotent), but its work root must be
+			// one syred may work in; RemoveCheckout refuses anything that is not a checkout's
+			// directory under a work root's .syre.
+			dir := filepath.Clean(gitutil.ExpandHome(req.Workdir))
+			l, ok := gitutil.SplitCheckoutPath(dir)
+			if !ok {
+				d.sendJSONWithID(protocol.MsgGitWorktreeCleanupResult, reqID, protocol.GitWorktreeCleanupResult{OK: false, Error: fmt.Sprintf("%s is not a checkout Syre made", dir)})
+				return
 			}
-			dir, vErr := gitutil.ValidateWorkdir(req.Workdir, d.cfg.AllowedRoots)
-			if vErr != nil {
-				// For issue worktrees whose directory was already removed on disk, allow
-				// pruning via the validated repoRoot so cleanup stays idempotent.
-				if repoRoot != "" && errors.Is(vErr, gitutil.ErrWorkdirInvalid) {
-					dir = gitutil.ExpandHome(req.Workdir)
-				} else {
-					d.sendJSONWithID(protocol.MsgGitWorktreeCleanupResult, reqID, protocol.GitWorktreeCleanupResult{OK: false, Error: vErr.Error()})
-					return
-				}
+			if _, err := gitutil.ValidateWorkdir(l.Root, d.cfg.AllowedRoots); err != nil {
+				d.sendJSONWithID(protocol.MsgGitWorktreeCleanupResult, reqID, protocol.GitWorktreeCleanupResult{OK: false, Error: err.Error()})
+				return
 			}
-			if err := gitutil.CleanupWorktree(ctx, repoRoot, dir, req.PruneEmptyParent); err != nil {
+			if err := gitutil.RemoveCheckout(ctx, dir, true); err != nil {
 				d.sendJSONWithID(protocol.MsgGitWorktreeCleanupResult, reqID, protocol.GitWorktreeCleanupResult{OK: false, Error: err.Error()})
 				return
 			}
@@ -1558,11 +1551,11 @@ func (d *Daemon) handleFileUpload(req protocol.FileUploadRequest) protocol.FileU
 func (d *Daemon) handleWorktreeScan(req protocol.WorktreeScanRequest) protocol.WorktreeScanResult {
 	root := strings.TrimSpace(req.RootPath)
 	if root == "" {
-		if len(d.cfg.AllowedRoots) > 0 {
-			root = d.cfg.AllowedRoots[0]
-		} else {
-			root = "~"
+		wr, err := peekWorkdirRoot("", d.cfg.AllowedRoots)
+		if err != nil {
+			return protocol.WorktreeScanResult{Matches: []protocol.WorktreeScanMatch{}, Error: err.Error()}
 		}
+		root = wr
 	}
 	validRoot, err := gitutil.ValidateWorkdir(root, d.cfg.AllowedRoots)
 	if err != nil {
@@ -1574,59 +1567,64 @@ func (d *Daemon) handleWorktreeScan(req protocol.WorktreeScanRequest) protocol.W
 		Matches:  []protocol.WorktreeScanMatch{},
 	}
 
-	// Bounded depth-3 walk (skips heavy vendor dirs) to find .syre-worktrees/* or query-matching temp worktrees.
-	maxDepth := 3
-	baseDepth := strings.Count(filepath.Clean(validRoot), string(filepath.Separator))
-	// The callback returns no error, so neither does the walk.
-	_ = filepath.WalkDir(validRoot, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil || !entry.IsDir() {
-			return nil //nolint:nilerr // an unreadable entry is skipped
+	// Syre's checkouts: <root>/.syre/checkouts/<sid>/<repo>.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	checkouts := filepath.Join(validRoot, gitutil.MetaDir, gitutil.CheckoutsDir)
+	sids, _ := os.ReadDir(checkouts) // none yet: nothing to list
+	for _, sid := range sids {
+		if !sid.IsDir() {
+			continue
 		}
-		name := entry.Name()
-		if path != validRoot {
-			if name == "node_modules" || name == ".git" || name == "vendor" || name == "target" || name == ".cache" {
-				return filepath.SkipDir
+		repos, _ := os.ReadDir(filepath.Join(checkouts, sid.Name())) // gone meanwhile: nothing to list
+		for _, repo := range repos {
+			path := filepath.Join(checkouts, sid.Name(), repo.Name())
+			if !repo.IsDir() || (query != "" && !strings.Contains(strings.ToLower(path), query)) {
+				continue
 			}
-		}
-		depth := strings.Count(filepath.Clean(path), string(filepath.Separator)) - baseDepth
-		if name == ".syre-worktrees" {
-			children, _ := os.ReadDir(path)
-			repoRoot := filepath.Dir(path)
-			for _, ch := range children {
-				if !ch.IsDir() {
-					continue
-				}
-				wtPath := filepath.Join(path, ch.Name())
-				if query != "" && !strings.Contains(strings.ToLower(wtPath), query) {
-					continue
-				}
-				res.Matches = append(res.Matches, protocol.WorktreeScanMatch{
-					Path:      wtPath,
-					RepoRoot:  repoRoot,
-					Branch:    ch.Name(),
-					Kind:      "syre_worktree",
-					Removable: true,
-				})
+			branch := ""
+			if info := gitutil.RepoGitInfo(ctx, path); info.OK {
+				branch = info.Branch
 			}
-			return filepath.SkipDir
+			res.Matches = append(res.Matches, protocol.WorktreeScanMatch{
+				Path:      path,
+				RepoRoot:  gitutil.CheckoutSource(ctx, path),
+				Branch:    branch,
+				Kind:      protocol.ScanSyreCheckout,
+				Removable: true,
+			})
 		}
-		if query != "" && path != validRoot && strings.Contains(strings.ToLower(name), query) {
-			// Match temp worktree or folder matching query (e.g. "epic-123")
-			if _, gitFileErr := os.Stat(filepath.Join(path, ".git")); gitFileErr == nil {
-				res.Matches = append(res.Matches, protocol.WorktreeScanMatch{
-					Path:      path,
-					Kind:      "git_worktree",
-					Removable: false,
-				})
-				return filepath.SkipDir
-			}
-		}
-		if depth >= maxDepth {
-			return filepath.SkipDir
-		}
-		return nil
-	})
+	}
 
+	// With a query: other repositories whose name has it (a bounded depth-3 walk that skips
+	// heavy vendor dirs and Syre's own tree), never removed by Syre.
+	if query != "" {
+		const maxDepth = 3
+		baseDepth := strings.Count(filepath.Clean(validRoot), string(filepath.Separator))
+		// The callback returns no error, so neither does the walk.
+		_ = filepath.WalkDir(validRoot, func(path string, entry os.DirEntry, walkErr error) error {
+			if walkErr != nil || !entry.IsDir() {
+				return nil //nolint:nilerr // an unreadable entry is skipped
+			}
+			name := entry.Name()
+			if path != validRoot {
+				switch name {
+				case "node_modules", ".git", "vendor", "target", ".cache", gitutil.MetaDir:
+					return filepath.SkipDir
+				}
+			}
+			if path != validRoot && strings.Contains(strings.ToLower(name), query) {
+				if _, gitErr := os.Stat(filepath.Join(path, ".git")); gitErr == nil {
+					res.Matches = append(res.Matches, protocol.WorktreeScanMatch{Path: path, Kind: protocol.ScanGitRepo})
+					return filepath.SkipDir
+				}
+			}
+			if strings.Count(filepath.Clean(path), string(filepath.Separator))-baseDepth >= maxDepth {
+				return filepath.SkipDir
+			}
+			return nil
+		})
+	}
 	sort.Slice(res.Matches, func(i, j int) bool { return res.Matches[i].Path < res.Matches[j].Path })
 	if len(res.Matches) > 50 {
 		res.Matches = res.Matches[:50]

@@ -945,6 +945,21 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 					m.emitError(c, turnID, ev)
 					return false
 				}
+				// A checkout prep that failed (.syre/checkout.toml: worker/checkout) says why in
+				// its digest; the agent never started.
+				var prepErr interface {
+					Digest(protocol.RunDigest) protocol.RunDigest
+				}
+				if errors.As(pErr, &prepErr) {
+					ev := errEvent(protocol.ErrKindPrepare, pErr.Error(), false)
+					c.mu.Lock()
+					d := prepErr.Digest(protocol.RunDigest{IssueSID: strings.TrimSpace(c.opts.IssueSID), Attempt: c.turnAttempt,
+						Machine: m.opts.MachineName, Agent: c.opts.Agent, Model: c.opts.Model})
+					ev.Digest = &d
+					c.mu.Unlock()
+					m.emitError(c, turnID, ev)
+					return false
+				}
 				m.emitError(c, turnID, errEvent(protocol.ErrKindOther, pErr.Error(), false))
 				return false
 			}

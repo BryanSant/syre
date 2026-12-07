@@ -35,8 +35,9 @@ func (h *Hub) worktreeRetention(ctx context.Context) time.Duration {
 	return defaultWorktreeRetentionDays * 24 * time.Hour
 }
 
-// CleanupIssueWorktrees asks the owning daemon(s) to remove all uncleaned worktrees
-// provisioned for tasks of issueID (git worktree remove + prune; branches are kept).
+// CleanupIssueWorktrees asks the owning daemon(s) to remove all uncleaned checkouts
+// provisioned for tasks of issueID (each checkout's branch is kept in the repository it
+// was cloned from, its refs/syre/* go with it).
 func (h *Hub) CleanupIssueWorktrees(ctx context.Context, issueID string) error {
 	if issueID == "" || h.store == nil {
 		return nil
@@ -67,11 +68,7 @@ func (h *Hub) cleanupTaskWorktrees(ctx context.Context, t store.Task, now time.T
 			continue
 		}
 		rpcCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		env, err := h.RequestWorker(rpcCtx, t.WorkerID, protocol.MsgGitWorktreeCleanup, protocol.GitWorktreeCleanupRequest{
-			Workdir:          wt.WorktreePath,
-			RepoRoot:         wt.CheckoutPath,
-			PruneEmptyParent: true,
-		})
+		env, err := h.RequestWorker(rpcCtx, t.WorkerID, protocol.MsgGitWorktreeCleanup, protocol.GitWorktreeCleanupRequest{Workdir: wt.WorktreePath})
 		cancel()
 		if err != nil {
 			h.logger.Warn("issue worktree cleanup RPC failed",

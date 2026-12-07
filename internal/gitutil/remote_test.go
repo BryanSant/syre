@@ -128,20 +128,20 @@ func TestDiscoverCheckouts(t *testing.T) {
 	wantFetch := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
 	_ = os.Chtimes(fetchHead, wantFetch, wantFetch)
 
-	// Linked worktree inside root should NOT be reported as a primary checkout.
+	// A linked worktree inside root should NOT be reported as a primary checkout.
 	wtPath := filepath.Join(root, "wt-alpha")
-	if _, err := CreateWorktreeAt(context.Background(), repo1, wtPath, "main", "feat/wt"); err != nil {
-		t.Fatalf("CreateWorktreeAt: %v", err)
+	if out, err := exec.Command("git", "-C", repo1, "worktree", "add", "-q", "-b", "feat/wt", wtPath).CombinedOutput(); err != nil {
+		t.Fatalf("git worktree add: %v\n%s", err, out)
 	}
 
 	// Repo deeper than maxDepth=2 should be skipped.
 	deepRepo := filepath.Join(root, "a", "b", "c", "deep")
 	initTempGitRepoWithRemote(t, deepRepo, "https://github.com/org/deep.git")
 
-	// Repos under .syre (clones and issue worktrees) are skipped.
-	cloneRepo := filepath.Join(root, ".syre", "clones", "cloned")
+	// Repos under .syre (clones and Syre's checkouts) are skipped.
+	cloneRepo := CloneDir(root, "cloned")
 	initTempGitRepoWithRemote(t, cloneRepo, "https://github.com/org/cloned.git")
-	issueRepo := filepath.Join(root, ".syre", "issues", "i1", "app")
+	issueRepo := CheckoutPath(root, "i1", "app")
 	initTempGitRepoWithRemote(t, issueRepo, "https://github.com/org/app.git")
 
 	found := DiscoverCheckouts(context.Background(), []string{root}, 2)

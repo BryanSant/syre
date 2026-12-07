@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/orchestrator"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -920,7 +921,7 @@ func TestMachineFactsCachingDaemonFirstToolsAndOrchestratorMemory(t *testing.T) 
 
 	// Start worker daemon that ships real MachineFacts on worker.hello
 	rootDir := t.TempDir()
-	wtDir := filepath.Join(rootDir, "app1", ".syre-worktrees", "epic-123-cleanup")
+	wtDir := gitutil.CheckoutPath(rootDir, "epic-123-cleanup", "app1")
 	if err := os.MkdirAll(wtDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1020,7 +1021,7 @@ func TestFanOutQuotasAndExternalSessionTaxonomyMapping(t *testing.T) {
 	// Worker 1 has an epic-123 temp worktree; Worker 2 is clean (no-op).
 	root1 := t.TempDir()
 	root2 := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root1, "app1", ".syre-worktrees", "epic-123-wt"), 0o755); err != nil {
+	if err := os.MkdirAll(gitutil.CheckoutPath(root1, "epic-123-wt", "app1"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

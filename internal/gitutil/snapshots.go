@@ -702,10 +702,10 @@ func IsSnapshotCommit(ctx context.Context, dir, commit string) (bool, error) {
 	return strings.HasPrefix(strings.TrimSpace(msg), snapshotCommitPrefix), nil
 }
 
-// CheckoutSnapshot makes a new worktree of the repository repoRoot at path, on a new
-// branch at the snapshot's HEAD, with the snapshot's working tree: a snapshot commit's
-// changes are uncommitted in it, as they were where it was taken. The snapshot's
-// objects must be in repoRoot already.
+// CheckoutSnapshot makes a new checkout of the repository repoRoot at path
+// (CreateCheckout), on a new branch at the snapshot's HEAD, with the snapshot's working
+// tree: a snapshot commit's changes are uncommitted in it, as they were where it was
+// taken. The snapshot's objects must be in repoRoot already.
 func CheckoutSnapshot(ctx context.Context, repoRoot, path, branch, target string) error {
 	if !ValidObjectName(target) {
 		return fmt.Errorf("invalid snapshot %q", target)
@@ -729,20 +729,18 @@ func CheckoutSnapshot(ctx context.Context, repoRoot, path, branch, target string
 	if _, err := os.Lstat(path); err == nil {
 		return fmt.Errorf("%s exists already", path)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	if _, err := runGit(ctx, repoRoot, "worktree", "add", "-q", "-b", branch, path, base); err != nil {
+	if _, err := CreateCheckout(ctx, CheckoutSpec{Source: repoRoot, Path: path, Branch: branch, Commit: base}); err != nil {
 		return err
 	}
 	if !snapshot {
 		return nil
 	}
+	// The clone has every object of repoRoot (its object store is copied whole).
 	if _, err := runGit(ctx, path, "read-tree", "--reset", "-u", target); err != nil {
-		return fmt.Errorf("restore the snapshot's tree: %w", err)
+		return errors.Join(fmt.Errorf("restore the snapshot's tree: %w", err), removeTree(path))
 	}
 	if _, err := runGit(ctx, path, "reset", "--mixed", "--quiet", base); err != nil {
-		return fmt.Errorf("restore the index to the snapshot's HEAD: %w", err)
+		return errors.Join(fmt.Errorf("restore the index to the snapshot's HEAD: %w", err), removeTree(path))
 	}
 	return nil
 }

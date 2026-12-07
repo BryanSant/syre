@@ -584,6 +584,8 @@ type TaskWorktree struct {
 	WorktreePath string `json:"worktree_path"`
 	Branch       string `json:"branch,omitempty"`
 	BaseSHA      string `json:"base_sha,omitempty"`
+	// Prep is how syred prepared the checkout (its .syre/checkout.toml); nil for none.
+	Prep *protocol.CheckoutPrep `json:"prep,omitzero"`
 }
 
 // ExternalRef links a Syre issue to an external tracker item (ka, GitHub, Jira, etc.).

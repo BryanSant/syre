@@ -226,11 +226,13 @@ func newTransferRig(t *testing.T, checkoutsB []string) *transferRig {
 	}
 
 	r := &transferRig{th: newTestHub(t), a: ids.UUID(), b: ids.UUID(), stateA: t.TempDir(), stateB: t.TempDir(), repoA: t.TempDir()}
-	start := func(id, name, state string, roots []string) {
+	start := func(id, name, state string, roots, allowed []string) {
 		cfg := config.DefaultWorkerConfig()
 		cfg.ControllerURL = r.th.wsURL("/ws/worker")
 		cfg.WorkerID, cfg.Name, cfg.StateDir = id, name, state
 		cfg.CheckoutRoots = roots
+		// The work root (Syre's checkouts) is the first allowed root.
+		cfg.AllowedRoots = allowed
 		cfg.EnableMockDriver = true // task migration runs a mock task (migrate_test.go)
 		d := newTestDaemon(t, cfg, drivers.DefaultRegistry, nil)
 		d.HeartbeatInterval, d.FactsInterval = time.Hour, time.Hour
@@ -239,8 +241,8 @@ func newTransferRig(t *testing.T, checkoutsB []string) *transferRig {
 		go func() { defer close(done); _ = d.Run(ctx) }()
 		t.Cleanup(func() { cancel(); <-done })
 	}
-	start(r.a, "sender", r.stateA, nil)
-	start(r.b, "receiver", r.stateB, checkoutsB)
+	start(r.a, "sender", r.stateA, nil, []string{filepath.Dir(r.repoA)})
+	start(r.b, "receiver", r.stateB, checkoutsB, checkoutsB)
 	ctx := context.Background()
 	for _, w := range []struct{ id, state string }{{r.a, r.stateA}, {r.b, r.stateB}} {
 		waitFor(t, 10*time.Second, "daemon connected with its key and the hub's", func() bool {

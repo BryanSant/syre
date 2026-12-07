@@ -1590,7 +1590,7 @@ func (s *codexSession) turnError(te codexTurnError) *protocol.AgentChatError {
 		protocol.ErrKindDiskFull, protocol.ErrKindMissingTool, protocol.ErrKindVerify,
 		protocol.ErrKindAgentError, protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict,
 		protocol.ErrKindStalled, protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration,
-		protocol.FailureHostMemoryFull:
+		protocol.ErrKindPrepare, protocol.FailureHostMemoryFull:
 	}
 	return cerr
 }

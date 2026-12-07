@@ -40,7 +40,7 @@ func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 	blockerSHA := gitRun(t, repoLocal, "rev-parse", "HEAD")
 	gitRun(t, repoLocal, "checkout", "main")
 
-	prov, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "ib", []protocol.TaskRepoBinding{{
+	prov, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "ib", "ib", []protocol.TaskRepoBinding{{
 		RepoName:     "demo",
 		CheckoutPath: repoLocal,
 		BaseBranch:   "main",
@@ -74,7 +74,7 @@ func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 	remoteSHA := gitRun(t, remoteOrigin, "rev-parse", "HEAD")
 	gitRun(t, remoteOrigin, "checkout", "main")
 
-	provRem, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "ib2", []protocol.TaskRepoBinding{{
+	provRem, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "ib2", "ib2", []protocol.TaskRepoBinding{{
 		RepoName:     "remote-demo",
 		RemoteURL:    remoteOrigin,
 		BaseBranch:   "main",
@@ -117,7 +117,7 @@ func TestProvisionBindingsStackTwoBlockersMerged(t *testing.T) {
 	gitRun(t, repo, "commit", "-m", "add b.txt")
 	gitRun(t, repo, "checkout", "main")
 
-	prov, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "ic", []protocol.TaskRepoBinding{{
+	prov, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "ic", "ic", []protocol.TaskRepoBinding{{
 		RepoName:     "demo",
 		CheckoutPath: repo,
 		BaseBranch:   "main",
@@ -168,7 +168,7 @@ func TestProvisionBindingsStackConflictReturnsFilesAndCleansUp(t *testing.T) {
 	gitRun(t, repo, "commit", "-m", "x2 edit")
 	gitRun(t, repo, "checkout", "main")
 
-	_, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "iconf", []protocol.TaskRepoBinding{{
+	_, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "iconf", "iconf", []protocol.TaskRepoBinding{{
 		RepoName:     "demo",
 		CheckoutPath: repo,
 		BaseBranch:   "main",
@@ -194,7 +194,7 @@ func TestProvisionBindingsStackConflictReturnsFilesAndCleansUp(t *testing.T) {
 
 	// Conflicting worktree must have been cleaned up and target branch deleted.
 	resolvedRoot, _ := filepath.EvalSymlinks(workdirRoot)
-	wtPath := filepath.Join(gitutil.IssueWorkdir(resolvedRoot, "iconf"), "demo")
+	wtPath := filepath.Join(gitutil.CheckoutWorkdir(resolvedRoot, "iconf"), "demo")
 	if _, statErr := os.Stat(wtPath); !os.IsNotExist(statErr) {
 		t.Errorf("expected conflicting worktree %s to be removed", wtPath)
 	}

@@ -948,6 +948,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 						WorktreePath: wt.WorktreePath,
 						Branch:       wt.Branch,
 						BaseSHA:      wt.BaseSHA,
+						Prep:         wt.Prep,
 					}
 				}
 				_ = h.store.UpdateTaskWorktrees(ctx, task.ID, wts)

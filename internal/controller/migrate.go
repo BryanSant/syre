@@ -30,18 +30,18 @@ import (
 //     channel (Hub.MoveRepoState: direct ssh, then the hub relay; the commits through
 //     the shared remote when the request opts in);
 //  3. provisions a checkout of each repo on B (the one it has, else a clone of A's
-//     remote, else a new repository) and a worktree on the task's branch, and restores
-//     the files. A single-repo session gets <checkout>/.syre-worktrees/<task>-m<n>; a
-//     issue chat and a multi-repo task get the issue layout,
-//     <workdir root>/.syre/issues/<issue>/<repo>, where an issue chat finds them;
+//     remote, else a new repository), makes Syre's checkout of it on the task's branch
+//     (docs/design/checkouts.md) and restores the files: an issue chat and a
+//     multi-repo task get <workdir root>/.syre/checkouts/<issue>/<repo>, where an issue
+//     chat finds them, a single-repo session <workdir root>/.syre/checkouts/<task>-m<n>/<repo>;
 //  4. starts the agent on B in that worktree with a handoff note: what the task was
 //     doing, why it moved, the files changed and the last updates. Agents keep their
 //     sessions on the machine that ran them, so none resumes across machines yet: B
 //     starts a new session (a new task, or a new chat of the issue) with the note;
 //  5. records a new attempt (cause migration) linked to the task's previous one.
 //
-// A failure at any step leaves A's worktrees as they were (nothing there is touched),
-// drops what was set up on B (every repo's worktree, a branch it created, a checkout it
+// A failure at any step leaves A's checkouts as they were (nothing there is touched),
+// drops what was set up on B (every repo's checkout Syre made, a repository it
 // created), records the attempt as failed with the reason, and leaves the old task
 // stopped, where the user can migrate it again or requeue it; an issue chat's issue
 // gets its lease back (the old chat did not stop) or is released. Each migration is
@@ -531,8 +531,8 @@ func (m *migration) run(ctx context.Context) error {
 	return nil
 }
 
-// issueDir names the issue directory the worktrees go into on B ("" for the
-// single-repo layout under the checkout): an issue chat's issue, or the issue (else
+// issueDir names the directory the checkouts go into on B ("" for a single-repo
+// session's own, <task sid>-m<n>): an issue chat's issue, or the issue (else
 // the task) of a multi-repo task.
 func (m *migration) issueDir() string {
 	switch {
@@ -584,15 +584,10 @@ func (m *migration) moveRepo(ctx context.Context, r *migrateRepo, i int, issueDi
 	if err != nil {
 		return m.fail(ctx, migrateStageBundle, r.name, err)
 	}
-	name := migrationWorktreeName(m.task, m.n)
-	if len(m.repos) > 1 {
-		name += "-" + r.name
-	}
+
 	apply := protocol.MigrateApplyPayload{
-		MoveID: bundle.MoveID, Checkout: co.Path, Branch: insp.Branch, Commit: insp.Head, WorktreeName: name,
-	}
-	if issueDir != "" {
-		apply.IssueDir, apply.RepoName = issueDir, r.name
+		MoveID: bundle.MoveID, Checkout: co.Path, Branch: insp.Branch, Commit: insp.Head,
+		Dir: cmp.Or(issueDir, migrationWorktreeName(m.task, m.n)), RepoName: r.name,
 	}
 	if bundle.Path == protocol.TransferPathRemote {
 		for ref := range bundle.Refs {
@@ -640,14 +635,14 @@ func (m *migration) moveRepo(ctx context.Context, r *migrateRepo, i int, issueDi
 	return nil
 }
 
-// rollBack removes what was set up on B, newest repo first: each worktree the
-// migration added (not one it reused), a branch it created, a checkout it created.
+// rollBack removes what was set up on B, newest repo first: each checkout the migration
+// made (not one it reused), and a repository it created.
 func (m *migration) rollBack(ctx context.Context) {
 	for i := len(m.repos) - 1; i >= 0; i-- {
 		r := m.repos[i]
 		p := protocol.MigrateUndoPayload{Checkout: r.co.Path, RemoveCheckout: r.co.Created}
 		if r.isApplied && !r.applied.Reused {
-			p.WorktreePath, p.Branch, p.DeleteBranch = r.applied.WorktreePath, r.insp.Branch, r.applied.CreatedBranch
+			p.WorktreePath = r.applied.WorktreePath
 		}
 		if p.Checkout == "" || (p.WorktreePath == "" && !p.RemoveCheckout) {
 			continue
@@ -858,7 +853,8 @@ func migrationSources(t store.Task) []*migrateRepo {
 	return out
 }
 
-// migrationWorktreeName names the worktree on B after the task and the attempt.
+// migrationWorktreeName names a single-repo session's checkout directory on B after the
+// task and the attempt.
 func migrationWorktreeName(t store.Task, n int) string {
 	return fmt.Sprintf("%s-m%d", cmp.Or(t.SID, t.ID), n)
 }

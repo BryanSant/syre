@@ -110,15 +110,26 @@ func assertCheckoutUnchanged(t *testing.T, dir string, before checkoutSnapshot) 
 	}
 }
 
-func assertNoTempWorktrees(t *testing.T, repoDir string) {
+// assertNoTempWorktrees checks no temporary merge worktree is left in any of dirs (the
+// user's repository, and Syre's checkout the merge was made in).
+func assertNoTempWorktrees(t *testing.T, dirs ...string) {
 	t.Helper()
-	out, err := runGitRaw(context.Background(), repoDir, "worktree", "list", "--porcelain")
-	if err != nil {
-		t.Fatal(err)
+	for _, dir := range dirs {
+		out, err := runGitRaw(context.Background(), dir, "worktree", "list", "--porcelain")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "syre-merge-") {
+			t.Fatalf("temp merge worktree was not removed from %s:\n%s", dir, out)
+		}
 	}
-	if strings.Contains(out, "syre-merge-") {
-		t.Fatalf("temp merge worktree was not removed:\n%s", out)
-	}
+}
+
+// createCheckout makes a checkout of repo on branch as an issue run gets one: under a
+// work root next to the repo, at <root>/.syre/checkouts/<sid>/repo.
+func createCheckout(ctx context.Context, repo, sid, branch string) (string, string, error) {
+	co, err := CreateCheckout(ctx, CheckoutSpec{Source: repo, Path: CheckoutPath(filepath.Join(filepath.Dir(repo), "work"), sid, "repo"), Branch: branch})
+	return co.Path, co.BaseSHA, err
 }
 
 func TestRepoGitInfo(t *testing.T) {
@@ -139,7 +150,7 @@ func TestRepoGitInfo(t *testing.T) {
 func TestPushBranchToOriginAndForkURL(t *testing.T) {
 	ctx := context.Background()
 	repo, bare := initTestRepo(t, true)
-	wt, _, err := createWorktree(ctx, repo, "t-push", "syre/ipush")
+	wt, _, err := createCheckout(ctx, repo, "t-push", "syre/ipush")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +158,7 @@ func TestPushBranchToOriginAndForkURL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// PushBranch auto-commits dirty files inside a Syre task worktree when CommitMessage is provided.
+	// PushBranch auto-commits dirty files inside a checkout Syre made when CommitMessage is provided.
 	res := PushBranch(ctx, wt, protocol.GitPushRequest{CommitMessage: "Add feature"})
 	if !res.OK || res.Branch != "syre/ipush" || res.RemoteURL != bare || res.HeadSHA == "" {
 		t.Fatalf("PushBranch(origin) = %+v", res)
@@ -182,7 +193,7 @@ func TestMergeBranchPreservesMainCheckoutAllStyles(t *testing.T) {
 	for _, style := range styles {
 		t.Run("remote_main_checked_out_dirty_"+style, func(t *testing.T) {
 			repo, bare := initTestRepo(t, true)
-			wt, _, err := createWorktree(ctx, repo, "sid-"+style, "syre/"+style)
+			wt, _, err := createCheckout(ctx, repo, "sid-"+style, "syre/"+style)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -218,7 +229,7 @@ func TestMergeBranchPreservesMainCheckoutAllStyles(t *testing.T) {
 			}
 			// User's primary checkout is byte-for-byte unchanged.
 			assertCheckoutUnchanged(t, repo, before)
-			assertNoTempWorktrees(t, repo)
+			assertNoTempWorktrees(t, repo, wt)
 		})
 	}
 
@@ -227,7 +238,7 @@ func TestMergeBranchPreservesMainCheckoutAllStyles(t *testing.T) {
 	for _, style := range styles {
 		t.Run("remote_main_not_checked_out_"+style, func(t *testing.T) {
 			repo, bare := initTestRepo(t, true)
-			wt, _, err := createWorktree(ctx, repo, "sid-"+style, "syre/"+style)
+			wt, _, err := createCheckout(ctx, repo, "sid-"+style, "syre/"+style)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -259,7 +270,7 @@ func TestMergeBranchPreservesMainCheckoutAllStyles(t *testing.T) {
 				t.Fatalf("bareSHA=%s localSHA=%s want=%s", bareSHA, localSHA, res.MergeSHA)
 			}
 			assertCheckoutUnchanged(t, repo, before)
-			assertNoTempWorktrees(t, repo)
+			assertNoTempWorktrees(t, repo, wt)
 		})
 	}
 
@@ -268,7 +279,7 @@ func TestMergeBranchPreservesMainCheckoutAllStyles(t *testing.T) {
 	for _, style := range styles {
 		t.Run("local_main_not_checked_out_"+style, func(t *testing.T) {
 			repo, _ := initTestRepo(t, false)
-			wt, _, err := createWorktree(ctx, repo, "sid-"+style, "syre/"+style)
+			wt, _, err := createCheckout(ctx, repo, "sid-"+style, "syre/"+style)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -301,7 +312,7 @@ func TestMergeBranchPreservesMainCheckoutAllStyles(t *testing.T) {
 				t.Fatalf("local main missing %s.txt: %q", style, files)
 			}
 			assertCheckoutUnchanged(t, repo, before)
-			assertNoTempWorktrees(t, repo)
+			assertNoTempWorktrees(t, repo, wt)
 		})
 	}
 
@@ -311,7 +322,7 @@ func TestMergeBranchPreservesMainCheckoutAllStyles(t *testing.T) {
 		t.Run("local_main_checked_out_dirty_"+style, func(t *testing.T) {
 			repo, _ := initTestRepo(t, false)
 			sid := "t" + style
-			wt, _, err := createWorktree(ctx, repo, sid, "syre/"+style)
+			wt, _, err := createCheckout(ctx, repo, sid, "syre/"+style)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -343,7 +354,7 @@ func TestMergeBranchPreservesMainCheckoutAllStyles(t *testing.T) {
 				t.Fatalf("%s missing %s.txt: %q", wantBranch, style, files)
 			}
 			assertCheckoutUnchanged(t, repo, before)
-			assertNoTempWorktrees(t, repo)
+			assertNoTempWorktrees(t, repo, wt)
 		})
 	}
 }
@@ -353,7 +364,7 @@ func TestMergeBranchLocalOnlyCheckedOutAndCleanFastForwards(t *testing.T) {
 	for _, style := range []string{"squash", "merge", "rebase"} {
 		t.Run(style, func(t *testing.T) {
 			repo, _ := initTestRepo(t, false)
-			wt, _, err := createWorktree(ctx, repo, "t-clean-"+style, "syre/"+style)
+			wt, _, err := createCheckout(ctx, repo, "t-clean-"+style, "syre/"+style)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -376,7 +387,7 @@ func TestMergeBranchLocalOnlyCheckedOutAndCleanFastForwards(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(repo, style+".txt")); err != nil {
 				t.Fatalf("merged file missing in clean main checkout: %v", err)
 			}
-			assertNoTempWorktrees(t, repo)
+			assertNoTempWorktrees(t, repo, wt)
 		})
 	}
 }
@@ -412,7 +423,7 @@ func TestMergeBranchNonFastForwardPushRaceRetry(t *testing.T) {
 
 	t.Run("retries_once_and_succeeds", func(t *testing.T) {
 		repo, bare := initTestRepo(t, true)
-		wt, _, err := createWorktree(ctx, repo, "t-race", "syre/race")
+		wt, _, err := createCheckout(ctx, repo, "t-race", "syre/race")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -450,12 +461,12 @@ func TestMergeBranchNonFastForwardPushRaceRetry(t *testing.T) {
 			t.Fatalf("bare main missing expected files: %q (err=%v)", files, err)
 		}
 		assertCheckoutUnchanged(t, repo, before)
-		assertNoTempWorktrees(t, repo)
+		assertNoTempWorktrees(t, repo, wt)
 	})
 
 	t.Run("fails_after_single_retry", func(t *testing.T) {
 		repo, bare := initTestRepo(t, true)
-		wt, _, err := createWorktree(ctx, repo, "t-race2", "syre/race2")
+		wt, _, err := createCheckout(ctx, repo, "t-race2", "syre/race2")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -482,7 +493,7 @@ func TestMergeBranchNonFastForwardPushRaceRetry(t *testing.T) {
 		if attempts != 2 {
 			t.Fatalf("push attempts = %d, want 2", attempts)
 		}
-		assertNoTempWorktrees(t, repo)
+		assertNoTempWorktrees(t, repo, wt)
 	})
 }
 
@@ -495,7 +506,7 @@ func TestMergeBranchConflictIsReportedAbortedAndCleansTempWorktree(t *testing.T)
 		}
 		t.Run(name, func(t *testing.T) {
 			repo, _ := initTestRepo(t, withRemote)
-			wt, _, err := createWorktree(ctx, repo, "t-conflict", "syre/conflict")
+			wt, _, err := createCheckout(ctx, repo, "t-conflict", "syre/conflict")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -533,13 +544,13 @@ func TestMergeBranchConflictIsReportedAbortedAndCleansTempWorktree(t *testing.T)
 					t.Fatalf("MergeBranch(%s) conflict = %+v", style, res)
 				}
 				assertCheckoutUnchanged(t, repo, before)
-				assertNoTempWorktrees(t, repo)
+				assertNoTempWorktrees(t, repo, wt)
 			}
 		})
 	}
 }
 
-func TestRefuseAutoCommitOutsideTaskWorktree(t *testing.T) {
+func TestRefuseAutoCommitOutsideManagedCheckout(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("push_refuses_dirty_main_checkout", func(t *testing.T) {
@@ -553,7 +564,7 @@ func TestRefuseAutoCommitOutsideTaskWorktree(t *testing.T) {
 		before := snapshotCheckout(t, repo, "README.md")
 
 		res := PushBranch(ctx, repo, protocol.GitPushRequest{CommitMessage: "Should refuse"})
-		if res.OK || !strings.Contains(res.Error, "outside a Syre task worktree") {
+		if res.OK || !strings.Contains(res.Error, "outside a checkout Syre made") {
 			t.Fatalf("PushBranch on main checkout = %+v, want refusal", res)
 		}
 		assertCheckoutUnchanged(t, repo, before)
@@ -573,7 +584,7 @@ func TestRefuseAutoCommitOutsideTaskWorktree(t *testing.T) {
 			Style:         "squash",
 			CommitMessage: "Should refuse",
 		})
-		if res.OK || !strings.Contains(res.Error, "outside a Syre task worktree") {
+		if res.OK || !strings.Contains(res.Error, "outside a checkout Syre made") {
 			t.Fatalf("MergeBranch on dirty non-task checkout = %+v, want refusal", res)
 		}
 		assertCheckoutUnchanged(t, repo, before)
@@ -633,7 +644,7 @@ func TestMissingGitIdentityFailsClearly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wt, _, err := createWorktree(ctx, repo, "t-noident", "syre/noident")
+	wt, _, err := createCheckout(ctx, repo, "t-noident", "syre/noident")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -664,6 +675,6 @@ func TestMissingGitIdentityFailsClearly(t *testing.T) {
 		if mRes.OK || !strings.Contains(mRes.Error, "set git user.name and user.email on") || !strings.Contains(mRes.Error, "to let Syre commit") {
 			t.Fatalf("MergeBranch(%s) without identity = %+v", style, mRes)
 		}
-		assertNoTempWorktrees(t, repo)
+		assertNoTempWorktrees(t, repo, wt)
 	}
 }

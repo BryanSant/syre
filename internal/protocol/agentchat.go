@@ -78,10 +78,10 @@ type AgentChatOpen struct {
 	// UseGitBash asks Windows chat engines to configure their shell tool to use
 	// Git Bash when Git Bash is installed on the worker.
 	UseGitBash bool `json:"use_git_bash,omitzero"`
-	// IssueSID and Bindings identify an issue-backed chat whose per-repo worktrees
-	// (<root>/.syre/issues/<issue sid>/<repo>) are provisioned by syred before
-	// opening the engine. The chat cwd is the issue workdir, the parent of those
-	// worktrees.
+	// IssueSID and Bindings identify an issue-backed chat whose per-repo checkouts
+	// (<root>/.syre/checkouts/<issue sid>/<repo>) are provisioned (and prepared:
+	// .syre/checkout.toml) by syred before opening the engine. The chat cwd is the
+	// issue's directory, the parent of those checkouts.
 	IssueSID string            `json:"issue_sid,omitempty"`
 	Bindings []TaskRepoBinding `json:"bindings,omitempty"`
 	// VerifyCmd is the issue's own verify_cmd. When an issue chat's turn ends OK syred
@@ -646,6 +646,10 @@ const (
 	// ErrKindMigration is the category of an attempt whose migration to another machine
 	// failed (migrate.go).
 	ErrKindMigration ErrorKind = "migration"
+	// ErrKindPrepare: preparing a checkout from the repo's .syre/checkout.toml failed (its
+	// prepare script, a linked file, or the file itself); the agent never started. A
+	// retry fails the same way until the repo or the machine is fixed.
+	ErrKindPrepare ErrorKind = "prepare"
 	// FailureHostMemoryFull is the attempt category for a shed whose session held
 	// little of the memory in use (ShedEvidence.Bystander): the machine was full for
 	// other reasons. Requeued like any shed, but not counted toward escalation.

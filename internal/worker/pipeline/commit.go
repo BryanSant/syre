@@ -23,13 +23,13 @@ import (
 
 // A pipeline run at a commit (docs/design/factory.md, "Pipeline runs"): syred resolves
 // the commit in a checkout of the repo (fetching it when needed), reads the pipeline at
-// that commit (or takes the hub-stored one), checks the machine meets its requires, adds
-// a detached worktree at the commit, runs every step in needs order, uploads a passed
-// run's artifacts (artifacts.go) and removes the worktree. Each step is reported as it is
-// planned, starts and ends; the result carries every step's outcome, a digest and the
-// artifacts.
+// that commit (or takes the hub-stored one), checks the machine meets its requires, makes
+// a detached checkout at the commit (a local clone: docs/design/checkouts.md), runs every
+// step in needs order, uploads a passed run's artifacts (artifacts.go) and removes the
+// checkout. Each step is reported as it is planned, starts and ends; the result carries
+// every step's outcome, a digest and the artifacts.
 
-// gitTimeout bounds resolving and fetching the commit and adding the worktree.
+// gitTimeout bounds resolving and fetching the commit and making the checkout.
 const gitTimeout = 10 * time.Minute
 
 // Machine is what this machine offers a pipeline's requires.
@@ -107,16 +107,16 @@ func RequiresOf(h fleet.Requires) *protocol.PipelineRequires {
 // CommitRun is one pipeline run at a commit as this machine runs it.
 type CommitRun struct {
 	Run protocol.PipelineRun
-	// RepoRoot is the checkout (or clone) of the repo the worktree is added to.
+	// RepoRoot is the checkout (or clone) of the repo the run's checkout is cloned from.
 	RepoRoot string
 	// Workdir is the run's own directory (<workdir root>/.syre/pipelines/<run sid>); the
-	// worktree is Workdir/<repo name>. It is removed when the run ends.
+	// checkout is Workdir/<repo name>. It is removed when the run ends.
 	Workdir string
 	Machine Machine
 	// Guard runs the steps as managed sessions (guardrails, the project's container).
 	Guard *launch.Spec
 	// Upload puts a passed run's artifacts (hashed) into the hub's blob store; it returns
-	// once the hub confirmed every one. It runs before the worktree is removed.
+	// once the hub confirmed every one. It runs before the checkout is removed.
 	Upload func(ctx context.Context, arts []Artifact) error
 }
 
@@ -178,8 +178,7 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 	}
 	res.Steps = steps
 
-	wt := filepath.Join(cr.Workdir, run.RepoName)
-	info, err := gitutil.CreateDetachedWorktreeAt(gctx, cr.RepoRoot, wt, sha)
+	co, err := gitutil.CreateCheckout(gctx, gitutil.CheckoutSpec{Source: cr.RepoRoot, Path: filepath.Join(cr.Workdir, run.RepoName), Commit: sha})
 	if err != nil {
 		_ = os.RemoveAll(cr.Workdir)
 		return end(protocol.PipelineError, err.Error())
@@ -187,7 +186,7 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 	defer func() {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
-		_ = gitutil.RemoveWorktree(cctx, info.RepoRoot, info.Path)
+		_ = gitutil.RemoveCheckout(cctx, co.Path, false) // the run's directory goes next whatever is left in it
 		_ = os.RemoveAll(cr.Workdir)
 	}()
 
@@ -196,10 +195,10 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 	if run.Ref != "" {
 		env = append(env, "SYRE_REF="+run.Ref)
 	}
-	arts := &artifactSet{worktree: info.Path}
+	arts := &artifactSet{worktree: co.Path}
 	toRun := make([]Step, len(p.Steps))
 	for i, s := range p.Steps {
-		toRun[i] = Step{Name: s.Name, Run: s.Run, Dir: info.Path, Env: env, Timeout: timeout}
+		toRun[i] = Step{Name: s.Name, Run: s.Run, Dir: co.Path, Env: env, Timeout: timeout}
 		if len(s.Artifacts) > 0 {
 			toRun[i].Check = func() error { return arts.collect(s.Name, s.Artifacts) }
 		}
@@ -232,7 +231,7 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 		}
 		build := make([]Step, len(p.Images))
 		for i, im := range p.Images {
-			build[i] = Step{Name: spec.ImageStepName(im.Name), Run: images.command(im), Dir: info.Path, Env: env, Timeout: timeout,
+			build[i] = Step{Name: spec.ImageStepName(im.Name), Run: images.command(im), Dir: co.Path, Env: env, Timeout: timeout,
 				Check: func() error { return images.unpack(ctx, im.Name) }}
 		}
 		more := Run(ctx, build, opts(guard, len(p.Steps)))

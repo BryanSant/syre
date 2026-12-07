@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/transfer/payload"
 	"github.com/BryanSant/syre/internal/transfer/stage"
@@ -35,7 +36,12 @@ type migrateFixture struct {
 	stateB, checkoutB string
 	bundle, tarball   string
 	head              string
+	// root is B's work root (it holds checkoutB): migrateApply's allowed root.
+	root string
 }
+
+// roots are the allowed roots a migration on B runs with.
+func (f migrateFixture) roots() []string { return []string{f.root} }
 
 func stageFile(t *testing.T, stateDir, src, name string) string {
 	t.Helper()
@@ -80,7 +86,11 @@ func newMigrateFixture(t *testing.T) migrateFixture {
 	}
 	f := migrateFixture{srcBundle: bp.File, srcTar: tp.File, stateB: t.TempDir(), head: gitRun(t, a, "rev-parse", "HEAD")}
 	f.restage(t)
-	f.checkoutB = filepath.Join(t.TempDir(), "demo")
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.root, f.checkoutB = root, filepath.Join(root, "demo")
 	if err := os.MkdirAll(f.checkoutB, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -100,18 +110,22 @@ func (f *migrateFixture) restage(t *testing.T) {
 
 func (f migrateFixture) payload() protocol.MigrateApplyPayload {
 	return protocol.MigrateApplyPayload{MoveID: "m", Checkout: f.checkoutB, Branch: "feature/x", Commit: f.head,
-		BundlePath: f.bundle, BundleRef: "refs/heads/feature/x", TarballPath: f.tarball, WorktreeName: "t-abc-m2"}
+		BundlePath: f.bundle, BundleRef: "refs/heads/feature/x", TarballPath: f.tarball, Dir: "t-abc-m2", RepoName: "demo"}
 }
 
 func TestMigrateApplyRestoresTheWork(t *testing.T) {
 	f := newMigrateFixture(t)
-	res := migrateApply(context.Background(), f.stateB, nil, f.payload())
+	res := migrateApply(context.Background(), f.stateB, f.roots(), f.payload())
 	if !res.OK {
 		t.Fatalf("apply: %s", res.Error)
 	}
 	wt := res.WorktreePath
-	if gitRun(t, wt, "rev-parse", "HEAD") != f.head || gitRun(t, wt, "symbolic-ref", "--short", "HEAD") != "feature/x" || !res.CreatedBranch {
-		t.Fatalf("worktree %+v", res)
+	if wt != gitutil.CheckoutPath(f.root, "t-abc-m2", "demo") || gitRun(t, wt, "rev-parse", "HEAD") != f.head || gitRun(t, wt, "symbolic-ref", "--short", "HEAD") != "feature/x" {
+		t.Fatalf("checkout %+v", res)
+	}
+	// A checkout of B's checkout: no branch of B's is made or moved.
+	if !gitutil.IsManagedCheckout(context.Background(), wt) || gitRun(t, f.checkoutB, "branch", "--list", "feature/x") != "" {
+		t.Fatalf("checkout of %s: %+v", f.checkoutB, res)
 	}
 	if b, _ := os.ReadFile(filepath.Join(wt, "f.txt")); string(b) != "committed\nwip\n" {
 		t.Fatalf("f.txt %q", b)
@@ -143,7 +157,7 @@ func TestMigrateApplyRestoresTheWork(t *testing.T) {
 func TestMigrateApplyKeepsTheReceiversLineEndings(t *testing.T) {
 	f := newMigrateFixture(t)
 	gitRun(t, f.checkoutB, "config", "core.autocrlf", "true")
-	res := migrateApply(context.Background(), f.stateB, nil, f.payload())
+	res := migrateApply(context.Background(), f.stateB, f.roots(), f.payload())
 	if !res.OK {
 		t.Fatalf("apply: %s", res.Error)
 	}
@@ -162,45 +176,33 @@ func TestMigrateApplyKeepsTheReceiversLineEndings(t *testing.T) {
 	}
 }
 
-func TestMigrateApplyNeverOverwritesADivergedBranch(t *testing.T) {
+// B's own branch of the same name, diverged or checked out in a worktree of the user's,
+// is left alone: the moved work is on the checkout's own branch.
+func TestMigrateApplyLeavesBsBranchAlone(t *testing.T) {
 	f := newMigrateFixture(t)
 	gitRun(t, f.checkoutB, "commit", "-q", "--allow-empty", "-m", "other")
 	gitRun(t, f.checkoutB, "branch", "feature/x")
 	before := gitRun(t, f.checkoutB, "rev-parse", "feature/x")
-	res := migrateApply(context.Background(), f.stateB, nil, f.payload())
-	if res.OK || !strings.Contains(res.Error, "left alone") {
+	user := filepath.Join(t.TempDir(), "mine")
+	gitRun(t, f.checkoutB, "worktree", "add", "-q", user, "feature/x")
+	res := migrateApply(context.Background(), f.stateB, f.roots(), f.payload())
+	if !res.OK || gitRun(t, res.WorktreePath, "rev-parse", "HEAD") != f.head || gitRun(t, res.WorktreePath, "symbolic-ref", "--short", "HEAD") != "feature/x" {
 		t.Fatalf("apply %+v", res)
 	}
-	if gitRun(t, f.checkoutB, "rev-parse", "feature/x") != before {
-		t.Fatal("the branch moved")
-	}
-	if m, _ := filepath.Glob(filepath.Join(f.checkoutB, ".syre-worktrees", "*")); len(m) != 0 {
-		t.Fatalf("worktree left: %v", m)
+	if gitRun(t, f.checkoutB, "rev-parse", "feature/x") != before || gitRun(t, user, "rev-parse", "HEAD") != before {
+		t.Fatal("B's branch moved")
 	}
 }
-
-func TestMigrateApplyFastForwardsAnOlderBranch(t *testing.T) {
-	f := newMigrateFixture(t)
-	// B has main's commit as feature/x already: an ancestor of the moved head.
-	p := f.payload()
-	gitRun(t, f.checkoutB, "fetch", "-q", f.bundle, "refs/heads/feature/x:refs/heads/tmp")
-	gitRun(t, f.checkoutB, "branch", "feature/x", "tmp~1")
-	res := migrateApply(context.Background(), f.stateB, nil, p)
-	if !res.OK || res.CreatedBranch || gitRun(t, f.checkoutB, "rev-parse", "feature/x") != f.head {
-		t.Fatalf("apply %+v", res)
-	}
-}
-
 func TestMigrateApplyRefusesUnstagedPathsAndBadCommits(t *testing.T) {
 	f := newMigrateFixture(t)
 	p := f.payload()
 	p.BundlePath = "/etc/passwd"
-	if res := migrateApply(context.Background(), f.stateB, nil, p); res.OK || !strings.Contains(res.Error, "not staged") {
+	if res := migrateApply(context.Background(), f.stateB, f.roots(), p); res.OK || !strings.Contains(res.Error, "not staged") {
 		t.Fatalf("outside path: %+v", res)
 	}
 	p = f.payload()
 	p.Commit = strings.Repeat("0", 40)
-	if res := migrateApply(context.Background(), f.stateB, nil, p); res.OK || !strings.Contains(res.Error, "the sender has") {
+	if res := migrateApply(context.Background(), f.stateB, f.roots(), p); res.OK || !strings.Contains(res.Error, "the sender has") {
 		t.Fatalf("wrong commit: %+v", res)
 	}
 }
@@ -304,7 +306,8 @@ func TestMigrateInspectDescribesTheWorkTree(t *testing.T) {
 	initTestRepo(t, repo, "main")
 	base := gitRun(t, repo, "rev-parse", "HEAD")
 	gitRun(t, repo, "remote", "add", "origin", "git@example.com:o/demo.git")
-	wt := filepath.Join(repo, ".syre-worktrees", "t-1")
+	// A linked worktree of the user's own.
+	wt := filepath.Join(t.TempDir(), "t-1")
 	gitRun(t, repo, "worktree", "add", "-q", "-b", "feature/y", wt)
 	_ = os.WriteFile(filepath.Join(wt, "c.txt"), []byte("c\n"), 0o644)
 	gitRun(t, wt, "add", ".")
@@ -323,24 +326,15 @@ func TestMigrateInspectDescribesTheWorkTree(t *testing.T) {
 		!slices.Equal(res.Uncommitted, []protocol.MigrateFile{{Path: "u.txt", Status: "??"}}) {
 		t.Fatalf("files %+v / %+v", res.Committed, res.Uncommitted)
 	}
-}
 
-// Moving back to a machine whose retained task worktree still has the branch shares
-// it; a branch the user has checked out is left alone.
-func TestMigrateApplyBranchInAnotherWorktree(t *testing.T) {
-	f := newMigrateFixture(t)
-	gitRun(t, f.checkoutB, "fetch", "-q", f.bundle, "refs/heads/feature/x:refs/heads/feature/x")
-	user := filepath.Join(t.TempDir(), "mine")
-	gitRun(t, f.checkoutB, "worktree", "add", "-q", user, "feature/x")
-	if res := migrateApply(context.Background(), f.stateB, nil, f.payload()); res.OK || !strings.Contains(res.Error, "is checked out in") {
-		t.Fatalf("user's worktree: %+v", res)
+	// A checkout Syre made: its repository is its source, its remote origin (never
+	// syre-local), its name the checkout's.
+	co, err := gitutil.CreateCheckout(ctx, gitutil.CheckoutSpec{Source: repo, Path: gitutil.CheckoutPath(t.TempDir(), "i9", "demo"), Branch: "syre/i9"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	gitRun(t, f.checkoutB, "worktree", "remove", "--force", user)
-	retained := filepath.Join(f.checkoutB, ".syre-worktrees", "t-abc")
-	gitRun(t, f.checkoutB, "worktree", "add", "-q", retained, "feature/x")
-	f.restage(t)
-	res := migrateApply(context.Background(), f.stateB, nil, f.payload())
-	if !res.OK || gitRun(t, res.WorktreePath, "symbolic-ref", "--short", "HEAD") != "feature/x" {
-		t.Fatalf("retained worktree: %+v", res)
+	res = migrateInspect(ctx, nil, protocol.MigrateInspectPayload{Dir: co.Path, BaseSHA: base})
+	if !res.OK || !migrateSameDir(res.Checkout, repo) || res.RepoName != "demo" || res.Branch != "syre/i9" || res.RemoteURL != "git@example.com:o/demo.git" {
+		t.Fatalf("inspect of a checkout %+v", res)
 	}
 }

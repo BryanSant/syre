@@ -1,9 +1,14 @@
 package gitutil
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 // ShowFile reads path (repo-relative, '/'-separated) as it is in commit rev of the repo
@@ -25,6 +30,34 @@ func ShowFile(ctx context.Context, dir, rev, path string) (data []byte, found bo
 		return nil, false, err
 	}
 	return []byte(out), true, nil
+}
+
+// Tracked reports whether the work tree at dir's index has path (repo-relative,
+// '/'-separated): the file, or anything under it when it is a directory.
+func Tracked(ctx context.Context, dir, path string) (bool, error) {
+	out, err := runGit(ctx, dir, "--literal-pathspecs", "ls-files", "--", path)
+	if err != nil {
+		return false, err
+	}
+	return out != "", nil
+}
+
+// Ignored reports whether path (repo-relative, '/'-separated) is ignored in the work tree
+// at dir (git check-ignore: a .gitignore, .git/info/exclude or core.excludesFile rule
+// matches it, and it is not tracked).
+func Ignored(ctx context.Context, dir, path string) (bool, error) {
+	cmd := executil.CommandContext(ctx, "git", "-C", dir, "check-ignore", "-q", "--", path)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		return false, nil
+	}
+	return false, fmt.Errorf("git check-ignore %s: %s", path, cmpOr(strings.TrimSpace(stderr.String()), err.Error()))
 }
 
 // ChangedUnder reports whether the worktree at dir differs from commit base anywhere

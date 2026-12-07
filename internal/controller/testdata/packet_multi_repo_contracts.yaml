@@ -1,8 +1,8 @@
 issue: I20002-rotate-refresh-tokens
 project: billing
 repos:
-  - {name: api, path: /work/.syre/issues/i20002/api, branch: feat/jwt-rotation}
-  - {name: web, path: /work/.syre/issues/i20002/web, branch: feat/jwt-rotation}
+  - {name: api, path: /work/.syre/checkouts/i20002/api, branch: feat/jwt-rotation}
+  - {name: web, path: /work/.syre/checkouts/i20002/web, branch: feat/jwt-rotation}
 objective: Rotate refresh tokens every 15m and retry once on 401 in the web client.
 acceptance:
   - Rotate on /auth/refresh; invalidate the token family on reuse.

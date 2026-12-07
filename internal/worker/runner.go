@@ -20,6 +20,7 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/chat"
+	"github.com/BryanSant/syre/internal/worker/checkout"
 	"github.com/BryanSant/syre/internal/worker/container"
 	"github.com/BryanSant/syre/internal/worker/digest"
 	"github.com/BryanSant/syre/internal/worker/drivers"
@@ -289,8 +290,8 @@ var ErrDuplicateTask = errors.New("task is already starting or running on this w
 // GitSetupTimeout bounds repository inspection and worktree creation for one task.start.
 var GitSetupTimeout = 2 * time.Minute
 
-// createWorktreeFn is gitutil.CreateWorktreeInfo; tests replace it with a slow stub.
-var createWorktreeFn = gitutil.CreateWorktreeInfo
+// provisionFn is provisionBindings; tests replace it with a slow stub.
+var provisionFn = provisionBindings
 
 // pendingStart tracks a task between task.start and its PTY being registered, so that a
 // duplicate start is refused and a cancel that arrives during setup is honoured.
@@ -399,39 +400,25 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	var (
 		effectiveDir     string
 		baseSHA          string
-		createdWTs       []gitutil.WorktreeInfo
 		taskWorktrees    []protocol.TaskWorktree
 		worktreeBaseSHAs map[string]string
 		provisioned      *provisionedBindings
 		err              error
 	)
 
-	// undoWorktrees removes any worktrees created during setup if the task never gets to run.
+	// undoWorktree removes the checkouts made during setup if the task never gets to run.
 	undoWorktree := func() {
 		if registered {
 			return
 		}
-		if provisioned != nil {
-			provisioned.undo(r.logger, req.TaskID)
-			return
-		}
-		if len(createdWTs) == 0 {
-			return
-		}
-		cctx, ccancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer ccancel()
-		for _, info := range createdWTs {
-			if rmErr := gitutil.RemoveTaskWorktree(cctx, info); rmErr != nil {
-				r.logger.Warn("failed to remove worktree after launch failure", "task_id", req.TaskID, "path", info.Path, "err", rmErr)
-			}
-		}
+		provisioned.undo(r.logger, req.TaskID)
 	}
 
 	if len(req.Bindings) > 0 {
-		issueDirName := cmp.Or(strings.TrimSpace(req.IssueSID), strings.TrimSpace(req.SID), req.TaskID)
-		provisioned, err = provisionBindings(setupCtx, r.allowedRoots, req.Workdir, issueDirName, req.Bindings, false, r.cloner, r.logger)
+		dirName := cmp.Or(strings.TrimSpace(req.IssueSID), strings.TrimSpace(req.SID), req.TaskID)
+		provisioned, err = provisionFn(setupCtx, r.allowedRoots, req.Workdir, dirName, strings.TrimSpace(req.IssueSID), req.Bindings, false, r.cloner, r.logger)
 		if err != nil {
-			r.failTask(req.TaskID, "", err.Error())
+			r.failSetup(req, "", err)
 			return err
 		}
 		effectiveDir = provisioned.workdir
@@ -452,15 +439,19 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		}
 		if repoRoot, isGit := gitutil.IsGitRepo(setupCtx, effectiveDir); isGit {
 			if req.Branch != "" && req.UseWorktree {
-				// The directory is user-visible, so it is named after the short sid when known.
-				info, wtErr := createWorktreeFn(setupCtx, repoRoot, cmp.Or(req.SID, req.TaskID), req.Branch)
-				if wtErr != nil {
-					r.failTask(req.TaskID, effectiveDir, fmt.Sprintf("git worktree setup failed: %v", wtErr))
-					return wtErr
+				// A checkout of the repo under the machine's work root
+				// (<root>/.syre/checkouts/<sid>/<repo>), named after the short sid when known:
+				// the directory is user-visible.
+				b := protocol.TaskRepoBinding{RepoName: filepath.Base(filepath.FromSlash(repoRoot)), CheckoutPath: repoRoot, TargetBranch: req.Branch}
+				provisioned, err = provisionFn(setupCtx, r.allowedRoots, "", cmp.Or(req.SID, req.TaskID), strings.TrimSpace(req.IssueSID), []protocol.TaskRepoBinding{b}, false, r.cloner, r.logger)
+				if err != nil {
+					r.failSetup(req, effectiveDir, err)
+					return err
 				}
-				createdWTs = append(createdWTs, info)
-				effectiveDir = info.Path
-				baseSHA = info.BaseSHA
+				taskWorktrees = provisioned.worktrees
+				worktreeBaseSHAs = provisioned.worktreeBaseSHAs
+				effectiveDir = provisioned.worktrees[0].WorktreePath
+				baseSHA = provisioned.baseSHA
 			} else {
 				head, err := gitutil.CurrentSHA(setupCtx, effectiveDir)
 				if err != nil && !errors.Is(err, gitutil.ErrNoCommits) {
@@ -1410,6 +1401,26 @@ func (r *Runner) ShutdownAll(wait time.Duration) {
 // (<root>/.syre/clones/<repo name>) live, without creating the default folder.
 func (r *Runner) peekWorkdirRoot() (string, error) {
 	return peekWorkdirRoot("", r.allowedRoots)
+}
+
+// failSetup reports a task whose checkouts could not be provisioned; a failed checkout
+// prep (.syre/checkout.toml) carries its digest.
+func (r *Runner) failSetup(req protocol.TaskStartPayload, effectiveDir string, err error) {
+	var pe *checkout.Error
+	if !errors.As(err, &pe) {
+		r.failTask(req.TaskID, effectiveDir, err.Error())
+		return
+	}
+	code := -1
+	d := pe.Digest(protocol.RunDigest{IssueSID: req.IssueSID, Agent: req.Agent, Model: req.Model})
+	r.emitStatus(protocol.TaskStatusPayload{
+		TaskID:       req.TaskID,
+		Status:       protocol.TaskStatusFailed,
+		EffectiveDir: effectiveDir,
+		ExitCode:     &code,
+		Summary:      err.Error(),
+		Digest:       &d,
+	})
 }
 
 func (r *Runner) failTask(taskID, effectiveDir, reason string) {

@@ -22,6 +22,7 @@ import (
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/checkout"
 	"github.com/BryanSant/syre/internal/worker/hublink"
 	"github.com/BryanSant/syre/internal/worker/spool"
 )
@@ -294,13 +295,40 @@ func (m *Module) restore(ctx context.Context, p protocol.SnapshotRestore, r prot
 		if err != nil {
 			return fail(err)
 		}
-		path := filepath.Join(gitutil.CheckoutWorkdir(root, p.ChatSID), gitutil.RefSegmentFor(r.Repo))
-		if err := gitutil.CheckoutSnapshot(ctx, repoDir, path, "syre/fork/"+p.ChatSID, r.Target); err != nil {
+		seg := gitutil.RefSegmentFor(r.Repo)
+		path := gitutil.CheckoutPath(root, p.ChatSID, seg)
+		branch := "syre/fork/" + p.ChatSID
+		if err := gitutil.CheckoutSnapshot(ctx, repoDir, path, branch, r.Target); err != nil {
 			return fail(err)
+		}
+		// A new checkout is prepared like any other (docs/design/checkouts.md), from its
+		// HEAD: the snapshot's base commit.
+		if err := m.prepare(ctx, r, repoDir, root, path, branch); err != nil {
+			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			defer cancel()
+			return fail(errors.Join(err, gitutil.RemoveCheckout(cctx, path, false)))
 		}
 		out.Path = path
 	}
 	return out
+}
+
+// prepare prepares a fork's new checkout from the repo's .syre/checkout.toml at its HEAD.
+func (m *Module) prepare(ctx context.Context, r protocol.SnapshotRestoreRepo, source, root, path, branch string) error {
+	base, err := gitutil.CurrentSHA(ctx, path)
+	if err != nil {
+		return err
+	}
+	user := ""
+	if r.Source != nil && r.Source.CheckoutPath != "" {
+		if dir, err := m.host.ValidateDir(r.Source.CheckoutPath); err == nil && gitutil.CheckoutSource(ctx, dir) == "" {
+			user = dir
+		}
+	}
+	seg := gitutil.RefSegmentFor(r.Repo)
+	_, err = checkout.Prepare(ctx, checkout.Options{Checkout: path, Base: base, Repo: seg, Source: source, UserCheckout: user,
+		LinkedDir: gitutil.LinkedSourceDir(root, seg), Branch: branch})
+	return err
 }
 
 // source is a repository with r's history for a new checkout: the machine's checkout of

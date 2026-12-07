@@ -19,7 +19,7 @@ func TestProvisionBindingsReopenedInTheIssueFolder(t *testing.T) {
 	checkout := filepath.Join(root, "checkouts", "demo")
 	initTestRepo(t, checkout, "main")
 	bindings := []protocol.TaskRepoBinding{{RepoName: "demo", CheckoutPath: checkout, TargetBranch: "syre/ix"}}
-	first, err := provisionBindings(ctx, []string{root}, root, "ix", bindings, true, repoCloner{}, nil)
+	first, err := provisionBindings(ctx, []string{root}, root, "ix", "ix", bindings, true, repoCloner{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestProvisionBindingsReopenedInTheIssueFolder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(wt, "work.txt"), []byte("uncommitted\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	again, err := provisionBindings(ctx, []string{root}, gitutil.IssueWorkdir(root, "ix"), "ix", bindings, true, repoCloner{}, nil)
+	again, err := provisionBindings(ctx, []string{root}, gitutil.CheckoutWorkdir(root, "ix"), "ix", "ix", bindings, true, repoCloner{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

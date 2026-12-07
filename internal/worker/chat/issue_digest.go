@@ -14,7 +14,7 @@ import (
 const maxTurnToolOutputBytes = 16 * 1024
 
 // ProvisionedWorktrees is returned by ManagerOptions.ProvisionBindings after setting up
-// per-repo worktrees under <root>/.syre/issues/<issue sid>/<repo>.
+// per-repo checkouts under <root>/.syre/checkouts/<issue sid>/<repo>.
 type ProvisionedWorktrees struct {
 	Workdir   string
 	Worktrees []protocol.TaskWorktree
@@ -57,7 +57,8 @@ func mapChatErrorCategory(e *protocol.AgentChatError) protocol.ErrorKind {
 		protocol.ErrKindModel,
 		protocol.ErrKindAgentError,
 		protocol.ErrKindStalled,
-		protocol.ErrKindMemoryPressureShed:
+		protocol.ErrKindMemoryPressureShed,
+		protocol.ErrKindPrepare:
 		return e.Kind
 	case protocol.ErrKindNotFound:
 		return protocol.ErrKindMissingTool
@@ -113,7 +114,7 @@ func annotateTermination(d *protocol.RunDigest, chatID string, ev protocol.Agent
 			protocol.ErrKindNotFound, protocol.ErrKindModel, protocol.ErrKindProtocol, protocol.ErrKindOther,
 			protocol.ErrKindOOM, protocol.ErrKindDiskFull, protocol.ErrKindMissingTool, protocol.ErrKindVerify,
 			protocol.ErrKindAgentError, protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict,
-			protocol.ErrKindStalled, protocol.ErrKindMigration, protocol.FailureHostMemoryFull:
+			protocol.ErrKindStalled, protocol.ErrKindMigration, protocol.ErrKindPrepare, protocol.FailureHostMemoryFull:
 		}
 		if d.Failure != nil && d.Failure.Category == protocol.ErrKindOOM {
 			d.TerminationReason = protocol.TerminationOOM

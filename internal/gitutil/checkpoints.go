@@ -93,7 +93,7 @@ func checkCheckpointNotMerged(ctx context.Context, dir, baseHeadSHA string) erro
 	if defBranch == "" || defBranch == curBranch {
 		return nil
 	}
-	for _, candidate := range []string{"refs/heads/" + defBranch, "refs/remotes/origin/" + defBranch} {
+	for _, candidate := range []string{"refs/heads/" + defBranch, "refs/remotes/origin/" + defBranch, "refs/remotes/" + LocalRemote + "/" + defBranch} {
 		if _, err := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", candidate+"^{commit}"); err != nil {
 			continue
 		}
@@ -111,38 +111,11 @@ func detectDefaultBranchName(ctx context.Context, dir string) string {
 		}
 	}
 	for _, name := range []string{"main", "master"} {
-		if _, err := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/heads/"+name+"^{commit}"); err == nil {
-			return name
+		for _, ref := range []string{"refs/heads/" + name, "refs/remotes/" + LocalRemote + "/" + name} {
+			if _, err := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
+				return name
+			}
 		}
 	}
 	return ""
-}
-
-// ReapDecisionCheckpoints deletes all private refs under refs/syre/decisions/* in dir.
-// Idempotent: returns nil if dir is not a git repo or has no decision checkpoints.
-func ReapDecisionCheckpoints(ctx context.Context, dir string) error {
-	if strings.TrimSpace(dir) == "" {
-		return nil
-	}
-	if _, ok := IsGitRepo(ctx, dir); !ok {
-		return nil
-	}
-	out, err := runGit(ctx, dir, "for-each-ref", "--format=%(refname)", DecisionCheckpointRefPrefix)
-	if err != nil {
-		return fmt.Errorf("list decision checkpoints: %w", err)
-	}
-	if strings.TrimSpace(out) == "" {
-		return nil
-	}
-	var firstErr error
-	for _, line := range strings.Split(out, "\n") {
-		ref := strings.TrimSpace(line)
-		if !strings.HasPrefix(ref, DecisionCheckpointRefPrefix) {
-			continue
-		}
-		if _, delErr := runGit(ctx, dir, "update-ref", "-d", ref); delErr != nil && firstErr == nil {
-			firstErr = delErr
-		}
-	}
-	return firstErr
 }

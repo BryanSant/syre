@@ -16,17 +16,17 @@ func TestFormatElicitationTextGolden(t *testing.T) {
 			el: &AgentElicitation{
 				ID:     "perm-1",
 				Kind:   ElicitPermission,
-				Title:  "cd /work/.syre/issues/ika8r5/demo && ls -la && git status -sb",
-				Detail: `{"CommandLine":"cd /work/.syre/issues/ika8r5/demo && ls -la && git status -sb","WaitMsBeforeAsync":5000,"Cwd":"/work/.syre/issues/ika8r5"}`,
+				Title:  "cd /work/.syre/checkouts/ika8r5/demo && ls -la && git status -sb",
+				Detail: `{"CommandLine":"cd /work/.syre/checkouts/ika8r5/demo && ls -la && git status -sb","WaitMsBeforeAsync":5000,"Cwd":"/work/.syre/checkouts/ika8r5"}`,
 				ToolCall: &AgentToolCall{
 					ID:    "tc-1",
 					Name:  "run_command",
 					Kind:  "execute",
-					Title: "cd /work/.syre/issues/ika8r5/demo && ls -la && git status -sb",
-					Input: `{"CommandLine":"cd /work/.syre/issues/ika8r5/demo && ls -la && git status -sb","WaitMsBeforeAsync":5000}`,
+					Title: "cd /work/.syre/checkouts/ika8r5/demo && ls -la && git status -sb",
+					Input: `{"CommandLine":"cd /work/.syre/checkouts/ika8r5/demo && ls -la && git status -sb","WaitMsBeforeAsync":5000}`,
 				},
 			},
-			want: "permission: run cd /work/.syre/issues/ika8r5/demo && ls -la && git status -sb",
+			want: "permission: run cd /work/.syre/checkouts/ika8r5/demo && ls -la && git status -sb",
 		},
 		{
 			name: "claude_bash_command",

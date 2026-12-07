@@ -116,15 +116,17 @@ func TestManagerTurnSnapshots(t *testing.T) {
 	}
 }
 
-// A managed worktree (an issue chat's binding) is snapshotted by its repo name, with
-// the worktree's base and its clone as the checkout; a turn the agent fails records its
-// after snapshot too.
+// A checkout Syre made (an issue chat's binding) is snapshotted by its repo name, with the
+// checkout's base, and is its own repository: the refs live in it, never in the
+// repository it was cloned from. A turn the agent fails records its after snapshot too.
 func TestManagerTurnSnapshotsManagedWorktree(t *testing.T) {
 	recs := &snapRecords{}
 	clone := snapRepo(t)
-	base := snapGit(t, clone, "rev-parse", "HEAD")
-	wt := filepath.Join(t.TempDir(), "api")
-	snapGit(t, clone, "worktree", "add", "-q", "-b", "syre/issue-x", wt)
+	co, err := gitutil.CreateCheckout(context.Background(), gitutil.CheckoutSpec{Source: clone, Path: gitutil.CheckoutPath(t.TempDir(), "issue-x", "api"), Branch: "syre/issue-x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, base := co.Path, co.BaseSHA
 	tm := newTestManager(t, func(o *ManagerOptions) {
 		o.OnTurnSnapshot = recs.add
 		o.ProvisionBindings = func(context.Context, string, string, []protocol.TaskRepoBinding) (ProvisionedWorktrees, error) {
@@ -142,12 +144,14 @@ func TestManagerTurnSnapshotsManagedWorktree(t *testing.T) {
 		t.Fatalf("repos %+v", r.Repos)
 	}
 	rs := r.Repos[0]
-	if rs.Repo != "api" || rs.Checkout != clone || rs.Worktree != wt || rs.Base != base || rs.Before != base || rs.After == "" {
+	if rs.Repo != "api" || rs.Checkout != wt || rs.Worktree != wt || rs.Base != base || rs.Before != base || rs.After == "" {
 		t.Fatalf("managed snapshot %+v", rs)
 	}
-	// The refs live in the clone (shared with its worktrees).
-	if got := snapGit(t, clone, "rev-parse", rs.AfterRef); got != rs.After {
-		t.Fatalf("the clone's ref %s", got)
+	if got := snapGit(t, wt, "rev-parse", rs.AfterRef); got != rs.After {
+		t.Fatalf("the checkout's ref %s", got)
+	}
+	if refs := snapGit(t, clone, "for-each-ref", "refs/syre/"); refs != "" {
+		t.Fatalf("the source has the checkout's refs:\n%s", refs)
 	}
 }
 

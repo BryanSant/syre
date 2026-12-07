@@ -10,18 +10,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// migrateRig is a transfer rig with a mock task running on A in a worktree of A's
+// migrateRig is a transfer rig with a mock task running on A in a checkout of A's
 // repo, on branch feature/move, with one commit of its own and uncommitted work.
 type migrateRig struct {
 	*transferRig
 	rootB  string // B's checkout root
 	task   store.Task
-	wtA    string // the task's worktree on A
+	wtA    string // the task's checkout on A
 	headA  string
 	remote string // the shared bare remote ("" none)
 }
@@ -65,10 +66,10 @@ func newMigrateRig(t *testing.T, sharedRemote, onIssue bool) *migrateRig {
 			t.Fatal(err)
 		}
 	}
-	waitForState(t, 20*time.Second, "the task running in its worktree on A", func() bool {
+	waitForState(t, 20*time.Second, "the task running in its checkout on A", func() bool {
 		tk, err := r.th.st.GetTask(context.Background(), res.TaskID)
 		r.task = tk
-		return err == nil && (tk.Status == protocol.TaskStatusRunning || tk.Status == protocol.TaskStatusWaitingInput) && strings.Contains(tk.EffectiveDir, ".syre-worktrees")
+		return err == nil && (tk.Status == protocol.TaskStatusRunning || tk.Status == protocol.TaskStatusWaitingInput) && strings.Contains(tk.EffectiveDir, filepath.Join(gitutil.MetaDir, gitutil.CheckoutsDir))
 	}, func() string { return r.task.Status + ": " + r.task.Summary })
 	r.wtA = r.task.EffectiveDir
 	// The agent's work: a commit, an edit, a deleted file and an untracked file.
@@ -114,13 +115,13 @@ func readFile(t *testing.T, path string) string {
 	return string(b)
 }
 
-// checkMovedWork checks B's worktree: the branch at A's head, the edit and the
+// checkMovedWork checks B's checkout: the branch at A's head, the edit and the
 // untracked file restored, the deleted file gone, ignored output left behind.
 func (r *migrateRig) checkMovedWork(t *testing.T, res MigrateResult) {
 	t.Helper()
 	wt := res.Worktree
-	if !strings.HasPrefix(wt, r.rootB) || !strings.Contains(wt, ".syre-worktrees") {
-		t.Fatalf("worktree on B at %q, not in a checkout under %s", wt, r.rootB)
+	if l, ok := gitutil.SplitCheckoutPath(wt); !ok || l.Root != r.rootB || l.Kind != gitutil.CheckoutsDir || !gitutil.IsManagedCheckout(context.Background(), wt) {
+		t.Fatalf("checkout on B at %q, not a checkout under %s", wt, r.rootB)
 	}
 	if got := gitT(t, wt, "rev-parse", "HEAD"); got != r.headA {
 		t.Fatalf("B's worktree at %s, A's at %s", got, r.headA)
@@ -304,25 +305,35 @@ func TestMigrateTaskOverASharedRemote(t *testing.T) {
 	}
 }
 
-// A move that fails on B leaves A's worktree as it was, drops B's partial setup,
+// A move that fails on B leaves A's checkout as it was, drops B's partial setup,
 // records the attempt as failed with the reason, and a later migration still works.
 func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 	t.Parallel()
 	r := newMigrateRig(t, false, false)
 	ctx := context.Background()
-	// B already has a checkout where the new repo would go, with a feature/move that
-	// has commits the moved one doesn't: the branch is never overwritten.
+	// B already has a checkout of the repo where the new one would be cloned, and
+	// something that is not Syre's checkout where the moved work would go: the apply
+	// fails, and leaves it alone.
 	co := filepath.Join(r.rootB, filepath.Base(r.repoA))
 	if err := os.MkdirAll(co, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	gitT(t, co, "init", "-q", "-b", "main")
 	gitT(t, co, "commit", "-q", "--allow-empty", "-m", "unrelated")
-	gitT(t, co, "branch", "feature/move")
+	blocker := gitutil.CheckoutPath(r.rootB, migrationWorktreeName(r.task, 2), filepath.Base(r.repoA))
+	if err := os.MkdirAll(blocker, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(blocker, "mine.txt"), []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	res, err := r.migrate(t, MigrateRequest{})
-	if err == nil || res.Stage != migrateStageApply || !strings.Contains(res.Error, "left alone") || res.NewTaskID != "" {
+	if err == nil || res.Stage != migrateStageApply || !strings.Contains(res.Error, "not a checkout") || res.NewTaskID != "" {
 		t.Fatalf("migrate: %v (%+v)", err, res)
+	}
+	if got := readFile(t, filepath.Join(blocker, "mine.txt")); got != "mine\n" {
+		t.Fatalf("the folder in the way changed: %q", got)
 	}
 	if got := gitT(t, r.wtA, "rev-parse", "HEAD"); got != r.headA {
 		t.Fatalf("A's worktree moved to %s", got)
@@ -330,7 +341,7 @@ func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 	if got := readFile(t, filepath.Join(r.wtA, "notes.txt")); got != "untracked notes\n" {
 		t.Fatalf("A's worktree changed: %q", got)
 	}
-	if m, _ := filepath.Glob(filepath.Join(co, ".syre-worktrees", "*")); len(m) != 0 {
+	if m, _ := filepath.Glob(filepath.Join(r.rootB, gitutil.MetaDir, gitutil.CheckoutsDir, "*")); len(m) != 1 || m[0] != filepath.Dir(blocker) {
 		t.Fatalf("B keeps %v", m)
 	}
 	if m, _ := filepath.Glob(filepath.Join(r.stateB, "transfer-staging", "*")); len(m) != 0 {
@@ -351,8 +362,10 @@ func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 		t.Fatalf("old task %s", old.Status)
 	}
 
-	// The user fixes B (the stale branch goes) and migrates again: attempt 3, from 2.
-	gitT(t, co, "branch", "-D", "feature/move")
+	// The user clears it and migrates again: attempt 3, from 2.
+	if err := os.RemoveAll(filepath.Dir(blocker)); err != nil {
+		t.Fatal(err)
+	}
 	res, err = r.migrate(t, MigrateRequest{Reason: "the disk is full"})
 	if err != nil {
 		t.Fatalf("retry: %v (%+v)", err, res)

@@ -7,26 +7,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// The issue layout (SYR-RWCFE): the worktree goes to <root>/.syre/issues/<issue>/<repo>;
-// a second apply reuses it, stashing what it had uncommitted; undo removes it, its
-// branch and the empty issue dir, and refuses what a migration doesn't set up.
+// The issue layout (SYR-RWCFE): the checkout goes to <root>/.syre/checkouts/<issue>/<repo>;
+// a second apply reuses it, stashing what it had uncommitted; undo removes it and the
+// empty issue dir, and refuses what a migration doesn't set up.
 func TestMigrateApplyIssueLayoutReusesAndUndoes(t *testing.T) {
 	ctx := context.Background()
 	f := newMigrateFixture(t)
-	root, err := filepath.EvalSymlinks(filepath.Dir(f.checkoutB))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.checkoutB = filepath.Join(root, "demo")
-	roots := []string{root}
+	roots := f.roots()
 	p := f.payload()
-	p.IssueDir, p.RepoName = "i1", "demo"
+	p.Dir = "i1"
 	res := migrateApply(ctx, f.stateB, roots, p)
-	want := filepath.Join(root, ".syre", "issues", "i1", "demo")
-	if !res.OK || res.WorktreePath != want || res.Reused || !res.CreatedBranch {
+	want := gitutil.CheckoutPath(f.root, "i1", "demo")
+	if !res.OK || res.WorktreePath != want || res.Reused {
 		t.Fatalf("apply: %+v (want %s)", res, want)
 	}
 	if got := readFileT(t, filepath.Join(want, "new.txt")); got != "untracked\n" {
@@ -37,37 +33,50 @@ func TestMigrateApplyIssueLayoutReusesAndUndoes(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(want, "junk.txt"), []byte("left behind\n"), 0o644)
 	f.restage(t)
 	p = f.payload()
-	p.IssueDir, p.RepoName, p.WorktreeName = "i1", "demo", "t-abc-m3"
+	p.Dir, p.MoveID = "i1", "m3"
 	res = migrateApply(ctx, f.stateB, roots, p)
-	if !res.OK || !res.Reused || res.Stashed == "" || res.CreatedBranch {
+	if !res.OK || !res.Reused || res.Stashed == "" {
 		t.Fatalf("second apply: %+v", res)
 	}
 	if _, err := os.Stat(filepath.Join(want, "junk.txt")); !os.IsNotExist(err) {
-		t.Fatalf("junk.txt still in the worktree: %v", err)
+		t.Fatalf("junk.txt still in the checkout: %v", err)
 	}
 	if got := readFileT(t, filepath.Join(want, "new.txt")); got != "untracked\n" {
 		t.Fatalf("new.txt after the reuse %q", got)
 	}
-	if list := gitRun(t, f.checkoutB, "stash", "list"); !strings.Contains(list, "by an earlier run") {
+	if list := gitRun(t, want, "stash", "list"); !strings.Contains(list, "by an earlier run") {
 		t.Fatalf("stash list %q", list)
 	}
 
+	// A reused checkout whose branch has commits the moved work doesn't is left alone.
+	gitRun(t, want, "stash", "-q", "--include-untracked")
+	gitRun(t, want, "commit", "-q", "--allow-empty", "-m", "later")
+	later := gitRun(t, want, "rev-parse", "HEAD")
+	f.restage(t)
+	if res := migrateApply(ctx, f.stateB, roots, p); res.OK || !strings.Contains(res.Error, "left alone") {
+		t.Fatalf("apply over a later branch: %+v", res)
+	}
+	if gitRun(t, want, "rev-parse", "HEAD") != later {
+		t.Fatal("the reused checkout's branch moved")
+	}
+
 	// Undo refuses what a migration doesn't set up.
-	if u := migrateUndo(ctx, roots, protocol.MigrateUndoPayload{Checkout: f.checkoutB, WorktreePath: filepath.Join(root, "elsewhere")}); u.OK {
-		t.Fatal("undo removed a worktree outside the migration layouts")
+	for _, wt := range []string{filepath.Join(f.root, "elsewhere"), f.checkoutB, gitutil.CheckoutPath(t.TempDir(), "i1", "demo")} {
+		if u := migrateUndo(ctx, roots, protocol.MigrateUndoPayload{Checkout: f.checkoutB, WorktreePath: wt}); u.OK {
+			t.Fatalf("undo removed %s", wt)
+		}
 	}
 	if u := migrateUndo(ctx, roots, protocol.MigrateUndoPayload{Checkout: f.checkoutB, RemoveCheckout: true}); u.OK || !strings.Contains(u.Error, "left alone") {
 		t.Fatalf("undo of a checkout the migration didn't create: %+v", u)
 	}
-	u := migrateUndo(ctx, roots, protocol.MigrateUndoPayload{Checkout: f.checkoutB, WorktreePath: want, Branch: "feature/x", DeleteBranch: true})
-	if !u.OK {
+	if u := migrateUndo(ctx, roots, protocol.MigrateUndoPayload{Checkout: f.checkoutB, WorktreePath: want}); !u.OK {
 		t.Fatalf("undo: %s", u.Error)
 	}
 	if _, err := os.Stat(filepath.Dir(want)); !os.IsNotExist(err) {
 		t.Fatalf("issue dir still there: %v", err)
 	}
-	if out := gitRun(t, f.checkoutB, "branch", "--list", "feature/x"); out != "" {
-		t.Fatalf("branch still there: %q", out)
+	if _, err := os.Stat(filepath.Join(f.checkoutB, ".git")); err != nil {
+		t.Fatalf("B's checkout: %v", err)
 	}
 }
 
