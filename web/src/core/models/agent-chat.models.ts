@@ -208,7 +208,8 @@ export interface AgentChatError {
 
 // --- Agent interactive sign-in (protocol/agentlogin.go) -----------------------------
 
-export type AgentLoginEventKind = 'url' | 'user_code' | 'needs_code' | 'done' | 'error' | 'handover';
+/** What a sign-in event says (LoginEventKind in Go). */
+export type LoginEventKind = 'url' | 'user_code' | 'needs_code' | 'done' | 'error' | 'handover';
 
 export interface AgentLoginStart {
   login_id?: string;
@@ -245,7 +246,7 @@ export interface AgentLoginEvent {
   login_id: string;
   worker_id?: string;
   account_id: string;
-  kind: AgentLoginEventKind | (string & {});
+  kind: LoginEventKind;
   url?: string;
   user_code?: string;
   needs_code?: boolean;
