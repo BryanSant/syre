@@ -639,22 +639,32 @@ func claudeResultJob(blocks []claudeRecBlock, result jsontext.Value) *protocol.A
 	}
 	var res struct {
 		BackgroundTaskID string `json:"backgroundTaskId"`
-		AgentID          string `json:"agentId"`
 	}
-	if json.Unmarshal(result, &res) != nil {
+	var agent chat.ClaudeAgentResult
+	if json.Unmarshal(result, &res) != nil || json.Unmarshal(result, &agent) != nil {
 		return nil
 	}
 	switch {
 	case res.BackgroundTaskID != "":
-		j := &protocol.AgentJob{ToolCallID: ids[0], TaskID: res.BackgroundTaskID}
+		j := &protocol.AgentJob{ToolCallID: ids[0], TaskID: res.BackgroundTaskID, Background: true}
 		for _, b := range blocks {
 			if m := claudeBackgroundOutput.FindStringSubmatch(chat.ClaudeToolResultText(b.Content)); m != nil {
 				j.OutputFile = m[1]
 			}
 		}
 		return j
-	case res.AgentID != "":
-		return &protocol.AgentJob{ToolCallID: ids[0], TaskID: res.AgentID}
+	case agent.AgentID != "":
+		j := &protocol.AgentJob{ToolCallID: ids[0], TaskID: agent.AgentID}
+		if agent.Async() {
+			// claude launches some Agent calls in the background without run_in_background
+			// on their input: the job is a running background agent (created here if its
+			// start was not read), so this result does not finish it.
+			j.Background = true
+			j.Kind = protocol.JobAgent
+			j.Title = oneLineCut(agent.Description, 160)
+			j.Status = protocol.JobRunning
+		}
+		return j
 	}
 	return nil
 }

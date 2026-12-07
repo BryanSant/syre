@@ -802,6 +802,12 @@ func (c *Chat) onJob(e *protocol.AgentJob, now time.Time) bool {
 	if e.TaskID != "" {
 		j.AgentTaskID = e.TaskID
 	}
+	if e.Background {
+		j.Background = true
+	}
+	if e.Title != "" && j.Title == "" {
+		j.Title = e.Title
+	}
 	if e.OutputFile != "" {
 		j.HasOutput = true
 	}

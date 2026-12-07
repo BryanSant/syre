@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"testing"
 	"time"
 
@@ -184,5 +185,77 @@ func TestClaudeSubagentLines(t *testing.T) {
 	}
 	if final := act.Activity(now); maxSubs != 1 || !asked || final.HasActiveAgents() {
 		t.Fatalf("max %d sub-agents, asked %v, final %+v", maxSubs, asked, final.Jobs)
+	}
+}
+
+// TestClaudeAutoBackgroundedSubagent verifies that an Agent call launched without
+// run_in_background (and with is_backgrounded:false on task_started) stays alive in
+// activity.Chat after tool_result and EventTurnEnd when promoted by tool_use_result
+// (isAsync/async_launched) or task_updated (patch.is_backgrounded).
+func TestClaudeAutoBackgroundedSubagent(t *testing.T) {
+	e, l := newTestClaude(t, fakeClaudeOpts{onUser: func(p *ccFakeProc, _ map[string]any, _ int) {
+		p.send(`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_bg1","name":"Agent","input":{"description":"Ownership tree","subagent_type":"general-purpose","prompt":"do it"}}]},"parent_tool_use_id":null}`)
+		p.send(`{"type":"system","subtype":"task_started","task_id":"a9","tool_use_id":"toolu_bg1","description":"Ownership tree","subagent_type":"general-purpose","is_backgrounded":false,"task_type":"local_agent"}`)
+		p.send(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_bg1","content":[{"type":"text","text":"Async agent launched successfully."}]}]},"tool_use_result":{"isAsync":true,"status":"async_launched","agentId":"a9","description":"Ownership tree"},"parent_tool_use_id":null}`)
+		p.send(`{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","id":"toolu_bg2","name":"Agent","input":{"description":"Enum sweep","subagent_type":"general-purpose","prompt":"sweep"}}]},"parent_tool_use_id":null}`)
+		p.send(`{"type":"system","subtype":"task_started","task_id":"a10","tool_use_id":"toolu_bg2","description":"Enum sweep","subagent_type":"general-purpose","is_backgrounded":false,"task_type":"local_agent"}`)
+		p.send(`{"type":"system","subtype":"task_updated","task_id":"a10","patch":{"is_backgrounded":true}}`)
+		p.send(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_bg2","content":"ok"}]},"parent_tool_use_id":null}`)
+		p.send(`{"type":"result","subtype":"success","is_error":false,"result":"launched","stop_reason":"end_turn","session_id":"s"}`)
+	}})
+	rec := newCCRecorder()
+	s, err := e.Open(context.Background(), Account{ID: "claude"}, protocol.AgentChatOpen{Cwd: t.TempDir()}, rec.emit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if err := s.Prompt(context.Background(), protocol.AgentChatPrompt{TurnID: "t", Text: "go"}); err != nil {
+		t.Fatal(err)
+	}
+	_, seen := rec.wait(t, isKind(protocol.EventTurnEnd))
+
+	act := activity.NewChat("c")
+	now := time.Now()
+	act.Observe(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusWorking}, now)
+	for _, ev := range seen {
+		act.Observe(ev, now)
+	}
+	subs := act.Activity(now).ActiveAgents()
+	if len(subs) != 2 {
+		t.Fatalf("expected 2 surviving background sub-agents after turn end, got %+v", subs)
+	}
+	if subs[0].ID != "toolu_bg1" || !subs[0].Background || subs[1].ID != "toolu_bg2" || !subs[1].Background {
+		t.Fatalf("unexpected surviving sub-agents: %+v", subs)
+	}
+
+	// Both clear once task_notification reports completion.
+	p := l.last()
+	p.send(`{"type":"system","subtype":"task_notification","task_id":"a9","tool_use_id":"toolu_bg1","status":"completed"}`)
+	done1, _ := rec.wait(t, isKind(protocol.EventSubagent))
+	act.Observe(done1, now)
+	p.send(`{"type":"system","subtype":"task_notification","task_id":"a10","tool_use_id":"toolu_bg2","status":"completed"}`)
+	done2, _ := rec.wait(t, isKind(protocol.EventSubagent))
+	act.Observe(done2, now)
+	if got := act.Activity(now).ActiveAgents(); len(got) != 0 {
+		t.Fatalf("expected 0 active sub-agents after notifications, got %+v", got)
+	}
+}
+
+func TestClaudeAsyncSubagent(t *testing.T) {
+	for in, want := range map[string]bool{
+		`{"isAsync":true,"agentId":"a1","description":"Survey"}`:   true,
+		`{"status":"async_launched","agentId":"a1"}`:               true,
+		`{"status":"completed","agentId":"a1","totalTokens":1200}`: false,
+		`"Error: the agent failed"`:                                false,
+		``:                                                         false,
+	} {
+		sa := claudeAsyncSubagent("toolu_1", jsontext.Value(in))
+		if got := sa != nil; got != want {
+			t.Errorf("%s: async = %v, want %v", in, got, want)
+			continue
+		}
+		if sa != nil && (sa.ID != "toolu_1" || sa.TaskID != "a1" || !sa.Background || sa.Status != protocol.SubagentRunning) {
+			t.Errorf("%s: sub-agent = %+v", in, sa)
+		}
 	}
 }

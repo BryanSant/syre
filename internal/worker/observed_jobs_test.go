@@ -335,3 +335,46 @@ func TestObservedJobsHydrateAfterRestart(t *testing.T) {
 		t.Fatalf("unexpected hydrated job detail: %+v", detail)
 	}
 }
+
+// Claude Code can launch Agent calls asynchronously (toolUseResult isAsync/async_launched)
+// even when run_in_background is omitted on the tool_use input. The tool_result must
+// promote the job to background rather than marking it done immediately.
+func TestObservedClaudeAsyncAgentWithoutRunInBackground(t *testing.T) {
+	f := newJobsFixture(t)
+	sub := filepath.Join(f.dir, "sess1", "subagents")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	subLines := strings.Join([]string{
+		`{"type":"user","isSidechain":true,"message":{"role":"user","content":"Implement ownership tree"},"timestamp":"2026-11-29T16:00:02Z"}`,
+		`{"type":"assistant","isSidechain":true,"message":{"id":"s1","content":[{"type":"tool_use","id":"g1","name":"Bash","input":{"command":"go test ./..."}}]},"timestamp":"2026-11-29T16:00:04Z"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(sub, "agent-a8.jsonl"), []byte(subLines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "agent-a8.meta.json"), []byte(`{"agentType":"general-purpose","description":"Ownership tree","toolUseId":"ta_auto"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	autoAgent := `{"type":"assistant","message":{"id":"m3","content":[{"type":"tool_use","id":"ta_auto","name":"Agent","input":{"description":"Ownership tree","subagent_type":"general-purpose","prompt":"Implement ownership tree"}}]},"timestamp":"2026-11-29T16:00:02Z"}`
+	autoRes := `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"ta_auto","content":[{"type":"text","text":"Async agent launched successfully."}]}]},"toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"a8","description":"Ownership tree"},"timestamp":"2026-11-29T16:00:03Z"}`
+
+	f.events(autoAgent, autoRes)
+	f.now = f.now.Add(5 * time.Second)
+	jobs := f.tick()
+	if len(jobs) != 1 {
+		t.Fatalf("expected 1 active sub-agent, got %+v", jobs)
+	}
+	j := jobs[0]
+	if j.ID != "ta_auto" || j.Kind != protocol.JobAgent || !j.Background || j.Title != "Ownership tree" ||
+		j.State != protocol.JobWorking || j.Label != "Run: go test ./..." || j.AgentTaskID != "a8" {
+		t.Fatalf("unexpected async sub-agent job: %+v", j)
+	}
+
+	// Finishes only once Claude writes the task-notification.
+	f.now = f.now.Add(25 * time.Second)
+	f.events(notification("a8", "ta_auto", "completed", `Agent \"Ownership tree\" finished`))
+	if got := jobLines(f.tick()); got != "ta_auto agent done" {
+		t.Fatalf("expected done after notification, got %q", got)
+	}
+}

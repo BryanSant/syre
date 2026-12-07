@@ -377,7 +377,7 @@ func TestClaudeEventsJobs(t *testing.T) {
 		`tb/ shell running "Run the tests" "go test ./..." "" bg=true`,
 		`tb/b1   out=/private/var/tmp/claude-502/x/tasks/b1.output`,
 		`ta/ agent running "Survey code" "" "Explore" bg=true`,
-		`ta/a9  `,
+		`ta/a9 agent running`,
 		`tf/b2   out=/tmp/claude-1/t/tasks/b2.output`,
 		`/b2  killed`,
 		`ta/a9  `,

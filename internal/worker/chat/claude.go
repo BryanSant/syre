@@ -968,6 +968,7 @@ type claudeLine struct {
 	Response        jsontext.Value `json:"response"`
 	Event           jsontext.Value `json:"event"`
 	Message         jsontext.Value `json:"message"`
+	ToolUseResult   jsontext.Value `json:"tool_use_result"` // a user line's structured tool result: ClaudeAgentResult for an Agent call
 	ParentToolUseID *string        `json:"parent_tool_use_id"`
 	// Raw is the whole line (system lines only: task events are decoded from it).
 	Raw            jsontext.Value `json:"-"`
@@ -1195,7 +1196,8 @@ func (s *claudeSession) handleTaskEvent(l *claudeLine) {
 		Summary      string `json:"summary"`
 		OutputFile   string `json:"output_file"`
 		Patch        struct {
-			Status string `json:"status"`
+			Status     string `json:"status"`
+			Background bool   `json:"is_backgrounded"`
 		} `json:"patch"`
 	}
 	if unmarshal(l.Raw, &ev) != nil || ev.TaskID == "" {
@@ -1245,12 +1247,19 @@ func (s *claudeSession) handleTaskEvent(l *claudeLine) {
 			sa.Label = ev.Description
 		}
 	default: // task_updated, task_notification
-		if _, ok := s.agentTasks[ev.TaskID]; !ok || !taskEnded(st) {
+		if _, ok := s.agentTasks[ev.TaskID]; !ok {
 			s.mu.Unlock()
 			return
 		}
-		delete(s.agentTasks, ev.TaskID)
-		sa.Status = protocol.SubagentDone
+		if taskEnded(st) {
+			delete(s.agentTasks, ev.TaskID)
+			sa.Status = protocol.SubagentDone
+		} else if l.Subtype == "task_updated" && (ev.Background || ev.Patch.Background) {
+			sa.Status, sa.TaskID, sa.Background = protocol.SubagentRunning, ev.TaskID, true
+		} else {
+			s.mu.Unlock()
+			return
+		}
 	}
 	s.mu.Unlock()
 	if sa.ID == "" {
@@ -1485,6 +1494,17 @@ func (s *claudeSession) handleUser(l *claudeLine) {
 		if len(imgs) > 0 {
 			tc.Images = mergeImages(tc.Images, imgs...)
 		}
+		if tc.Name == "Agent" || tc.Name == "Task" {
+			if sa := claudeAsyncSubagent(b.ToolUseID, l.ToolUseResult); sa != nil {
+				if sa.TaskID != "" {
+					if s.agentTasks == nil {
+						s.agentTasks = map[string]string{}
+					}
+					s.agentTasks[sa.TaskID] = b.ToolUseID
+				}
+				events = append(events, protocol.AgentChatEvent{Kind: protocol.EventSubagent, TurnID: t.id, Subagent: sa})
+			}
+		}
 		delete(t.tools, b.ToolUseID)
 		parent := t.subOf[b.ToolUseID]
 		delete(t.subOf, b.ToolUseID)
@@ -1503,6 +1523,24 @@ func (s *claudeSession) handleUser(l *claudeLine) {
 	}
 	for _, ev := range events {
 		s.emit(ev)
+	}
+}
+
+// claudeAsyncSubagent is the running background sub-agent an Agent (Task) call's result
+// launched (ClaudeAgentResult.Async), nil for any other result. It is emitted before the
+// call's completed tool card: activity.Chat ends a sub-agent with its call unless it
+// already knows the sub-agent runs in the background.
+func claudeAsyncSubagent(toolUseID string, result jsontext.Value) *protocol.AgentSubagent {
+	var res ClaudeAgentResult
+	if len(result) == 0 || unmarshal(result, &res) != nil || !res.Async() {
+		return nil
+	}
+	return &protocol.AgentSubagent{
+		ID:         toolUseID,
+		TaskID:     res.AgentID,
+		Title:      res.Description,
+		Status:     protocol.SubagentRunning,
+		Background: true,
 	}
 }
 

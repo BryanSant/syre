@@ -183,6 +183,12 @@ func (sj *sessionJobs) apply(ev protocol.AgentChatEvent) bool {
 		j.job.AgentTaskID = e.TaskID
 		sj.byTask[e.TaskID] = id
 	}
+	if e.Background {
+		j.job.Background = true
+	}
+	if e.Title != "" && j.job.Title == "" {
+		j.job.Title = e.Title
+	}
 	if e.OutputFile != "" {
 		j.outputFile = e.OutputFile
 		j.job.HasOutput = true
