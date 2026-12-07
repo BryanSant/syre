@@ -17,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/oci"
+	"github.com/BryanSant/syre/internal/oci/ocitest"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/tokenbudget"
@@ -168,6 +169,11 @@ func TestContainerServiceEndToEnd(t *testing.T) {
 	_ = json.Unmarshal(envAPI(http.MethodPost, "/api/projects/"+f.proj.SID+"/environments", map[string]any{"name": "staging", "kind": "staging"}, http.StatusCreated), &staging)
 	envAPI(http.MethodPost, "/api/environments/"+staging.SID+"/targets", map[string]any{"machine": "stage"}, http.StatusOK)
 	envAPI(http.MethodPut, "/api/environments/"+staging.SID+"/secret-sets/api", map[string]any{"values": map[string]string{"DB_PASSWORD": stagingSecret}}, http.StatusOK)
+	// The project also publishes the image to an external registry (one that signs in with
+	// the Docker token protocol, as Docker Hub does).
+	ext := ocitest.New(t, ocitest.Options{Username: "acme", Password: "dckr_pat_push", TokenLife: time.Minute})
+	envAPI(http.MethodPut, "/api/registries/"+ext.Host()+"/credential", map[string]any{"kind": "dockerhub", "username": "acme", "token": "dckr_pat_push"}, http.StatusOK)
+	envAPI(http.MethodPost, "/api/projects/"+f.proj.SID+"/push-targets", map[string]any{"image": "web", "repository": ext.Host() + "/acme/web"}, http.StatusCreated)
 
 	// Review → Approve: the merge runs the pipeline, which builds the image and pushes
 	// it over the link.
@@ -202,6 +208,11 @@ func TestContainerServiceEndToEnd(t *testing.T) {
 	if d, err := (&oci.Client{}).Pull(ctx, ref, pulled, oci.PullOptions{}); err != nil || d.Digest != img1.root.Digest {
 		t.Fatalf("pull over /v2/: %+v %v", d, err)
 	}
+	// The hub pushed it from its blob store to the external registry, tagged with the commit.
+	waitFor(t, 5*time.Second, "the image in the external registry", func() bool {
+		d, ok := ext.Has("acme/web", sha1)
+		return ok && d == string(img1.root.Digest)
+	})
 
 	// A release pins it by digest, and staging (no approval) pulls it by digest over its
 	// link: manifest, config and layer.

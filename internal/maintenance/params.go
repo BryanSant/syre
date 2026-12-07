@@ -374,7 +374,7 @@ func judge(s Schedule, m protocol.MaintenanceMeasure, errMsg string, now time.Ti
 		checked := 0
 		for _, st := range d.Steps {
 			switch st.Outcome {
-			case protocol.RunbookStepFailed:
+			case protocol.RunbookStepFailed, protocol.RunbookStepPlanned:
 				off = append(off, st.Name)
 				checked++
 			case protocol.RunbookStepSatisfied, protocol.RunbookStepApplied:

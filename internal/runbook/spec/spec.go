@@ -9,6 +9,19 @@
 //	timeout = "10m"                      # apply's limit (default 10m; check's is 1m)
 //	requires = { os = "linux", distro = "ubuntu" }   # the step runs only where these hold
 //
+//	[[step]]
+//	name = "dns"
+//	kind = "tofu"                        # an OpenTofu module (default kind: "script")
+//	dir = "infra/dns"                    # its directory in the repo
+//	vars = { zone = "example.com" }      # -var name=value
+//	backend = { bucket = "tfstate", key = "dns.tfstate" }   # -backend-config key=value
+//	secrets = "dns"                      # the environment's secret set, in tofu's environment
+//
+// A tofu step's check is `tofu plan -detailed-exitcode` (exit 0: nothing to change) and
+// its apply `tofu apply` of the plan that check made; it runs where the runbook is
+// applied, not as root, and is never proven on a guest (it changes infrastructure, not
+// the host).
+//
 // Machines, environments and approval are not in this file: they live in the hub, so an
 // agent that edits the file can change what a host gets (reviewed like any code, proven on
 // a disposable guest) but not which hosts get it or who approves it. Applying a runbook is
@@ -36,9 +49,11 @@ const Path = ".syre/host.toml"
 const (
 	// MaxSize bounds the runbook's TOML text and each script it names.
 	MaxSize = 64 << 10
-	// MaxSteps bounds its steps; MaxScripts the distinct scripts they name.
-	MaxSteps   = 64
-	MaxScripts = 32
+	// MaxSteps bounds its steps; MaxScripts the distinct scripts they name; MaxTofuDirs
+	// the tofu steps' module directories.
+	MaxSteps    = 64
+	MaxScripts  = 32
+	MaxTofuDirs = 8
 	// DefaultTimeout is a step's apply limit when it sets none; MaxTimeout the most it may
 	// set. CheckTimeout bounds every check (a check only looks).
 	DefaultTimeout = 10 * time.Minute
@@ -52,9 +67,20 @@ type Runbook struct {
 	Steps []Step
 }
 
+// StepKind is what a step runs.
+type StepKind string
+
+const (
+	// KindScript: a check command and an apply script.
+	KindScript StepKind = "script"
+	// KindTofu: an OpenTofu module, planned at check time and applied from that plan.
+	KindTofu StepKind = "tofu"
+)
+
 // Step is one idempotent change to a host.
 type Step struct {
 	Name string
+	Kind StepKind
 	// Check is a shell command that exits 0 when the host already has what the step
 	// makes; it runs before apply (0: the step is satisfied, apply is skipped) and after it
 	// (0: the step worked).
@@ -65,10 +91,17 @@ type Step struct {
 	// under a grant a person approved for the environment and the runbook's exact
 	// scripts.
 	Privileged bool
-	// Timeout bounds the apply script.
+	// Timeout bounds the apply script (a tofu step's init, plan and apply, each).
 	Timeout time.Duration
 	// Requires limits the step to hosts that have these (empty: every host).
 	Requires Requires
+	// Dir is a tofu step's module directory in the repo (clean, slash-separated); Vars its
+	// variables, Backend its backend configuration, Secrets the environment's secret set
+	// whose values its tofu runs see as environment variables.
+	Dir     string
+	Vars    map[string]string
+	Backend map[string]string
+	Secrets string
 }
 
 // Requires is what a host must be for a step to run there: the issue hints' os and arch,
@@ -151,12 +184,26 @@ func normalizeArch(s string) string {
 func (r Runbook) Scripts() []string {
 	var out []string
 	for _, s := range r.Steps {
-		if !slices.Contains(out, s.Apply) {
+		if s.Kind == KindScript && !slices.Contains(out, s.Apply) {
 			out = append(out, s.Apply)
 		}
 	}
 	return out
 }
+
+// Dirs lists the distinct module directories the tofu steps name, in order.
+func (r Runbook) Dirs() []string {
+	var out []string
+	for _, s := range r.Steps {
+		if s.Kind == KindTofu && !slices.Contains(out, s.Dir) {
+			out = append(out, s.Dir)
+		}
+	}
+	return out
+}
+
+// InDir reports whether the repo path p is a file under the module directory dir.
+func InDir(p, dir string) bool { return strings.HasPrefix(p, dir+"/") }
 
 // Privileged reports whether any step runs as root.
 func (r Runbook) Privileged() bool {
@@ -168,12 +215,17 @@ type file struct {
 }
 
 type fileStep struct {
-	Name       string       `toml:"name"`
-	Check      string       `toml:"check"`
-	Apply      string       `toml:"apply"`
-	Privileged bool         `toml:"privileged"`
-	Timeout    string       `toml:"timeout"`
-	Requires   fileRequires `toml:"requires"`
+	Name       string            `toml:"name"`
+	Kind       string            `toml:"kind"`
+	Check      string            `toml:"check"`
+	Apply      string            `toml:"apply"`
+	Privileged bool              `toml:"privileged"`
+	Timeout    string            `toml:"timeout"`
+	Requires   fileRequires      `toml:"requires"`
+	Dir        string            `toml:"dir"`
+	Vars       map[string]string `toml:"vars"`
+	Backend    map[string]string `toml:"backend"`
+	Secrets    string            `toml:"secrets"`
 }
 
 type fileRequires struct {
@@ -185,6 +237,12 @@ type fileRequires struct {
 
 // nameRe is a step's name: lower case, digits, '-' and '_'.
 var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+
+// varRe is a tofu variable's name; backendKeyRe a backend setting's.
+var (
+	varRe        = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,63}$`)
+	backendKeyRe = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,63}$`)
+)
 
 // wordRe is an os, arch or distro value; versionRe a version.
 var (
@@ -249,7 +307,11 @@ func build(f file) (Runbook, error) {
 	seen := map[string]bool{}
 	for i, fs := range f.Step {
 		where := fmt.Sprintf("step %d", i+1)
-		s := Step{Name: strings.TrimSpace(fs.Name), Check: strings.TrimSpace(fs.Check), Privileged: fs.Privileged, Timeout: DefaultTimeout}
+		s := Step{Name: strings.TrimSpace(fs.Name), Kind: StepKind(lower(fs.Kind)), Check: strings.TrimSpace(fs.Check), Privileged: fs.Privileged,
+			Timeout: DefaultTimeout}
+		if s.Kind == "" {
+			s.Kind = KindScript
+		}
 		switch {
 		case s.Name == "":
 			bad("%s: name is required", where)
@@ -262,20 +324,13 @@ func build(f file) (Runbook, error) {
 		if s.Name != "" {
 			where = "step " + s.Name
 		}
-		if s.Check == "" {
-			bad("%s: check is required: a command that exits 0 when the host already has what the step makes", where)
-		}
-		apply := strings.TrimSpace(fs.Apply)
-		switch {
-		case apply == "":
-			bad("%s: apply is required: the path of a script in the repo", where)
-		case strings.ContainsAny(apply, "\n\r;&|$`<>"):
-			bad("%s: apply %q is a path to a script in the repo, not a command line", where, apply)
+		switch s.Kind {
+		case KindScript:
+			scriptStep(where, &s, fs, bad)
+		case KindTofu:
+			tofuStep(where, &s, fs, bad)
 		default:
-			if msg := repoPath(apply); msg != "" {
-				bad("%s: apply %q %s", where, apply, msg)
-			}
-			s.Apply = ScriptPath(apply)
+			bad("%s: kind %q is not %q or %q", where, s.Kind, KindScript, KindTofu)
 		}
 		if t := strings.TrimSpace(fs.Timeout); t != "" {
 			d, err := time.ParseDuration(t)
@@ -306,10 +361,76 @@ func build(f file) (Runbook, error) {
 	if n := len(out.Scripts()); n > MaxScripts {
 		bad("the runbook names %d scripts; at most %d", n, MaxScripts)
 	}
+	if n := len(out.Dirs()); n > MaxTofuDirs {
+		bad("the runbook names %d tofu module directories; at most %d", n, MaxTofuDirs)
+	}
 	if len(errs) > 0 {
 		return Runbook{}, errors.Join(errs...)
 	}
 	return out, nil
+}
+
+// scriptStep validates a script step: a check and an apply script, nothing of tofu's.
+func scriptStep(where string, s *Step, fs fileStep, bad func(string, ...any)) {
+	if s.Check == "" {
+		bad("%s: check is required: a command that exits 0 when the host already has what the step makes", where)
+	}
+	apply := strings.TrimSpace(fs.Apply)
+	switch {
+	case apply == "":
+		bad("%s: apply is required: the path of a script in the repo", where)
+	case strings.ContainsAny(apply, "\n\r;&|$`<>"):
+		bad("%s: apply %q is a path to a script in the repo, not a command line", where, apply)
+	default:
+		if msg := repoPath(apply); msg != "" {
+			bad("%s: apply %q %s", where, apply, msg)
+		}
+		s.Apply = ScriptPath(apply)
+	}
+	if fs.Dir != "" || len(fs.Vars) > 0 || len(fs.Backend) > 0 || fs.Secrets != "" {
+		bad("%s: dir, vars, backend and secrets are a tofu step's (kind = %q)", where, KindTofu)
+	}
+}
+
+// tofuStep validates a tofu step: a module directory in the repo, plain variables and
+// backend settings, a secret set's name; no check, apply script or root.
+func tofuStep(where string, s *Step, fs fileStep, bad func(string, ...any)) {
+	if s.Check != "" || strings.TrimSpace(fs.Apply) != "" {
+		bad("%s: a tofu step has no check or apply: its check is `tofu plan -detailed-exitcode`, its apply `tofu apply` of that plan", where)
+	}
+	if s.Privileged {
+		bad("%s: a tofu step does not run as root (it changes infrastructure through its providers, not the host)", where)
+	}
+	dir := strings.TrimSpace(fs.Dir)
+	switch {
+	case dir == "":
+		bad("%s: dir is required: the module's directory in the repo", where)
+	default:
+		if msg := repoPath(dir); msg != "" {
+			bad("%s: dir %q %s", where, dir, msg)
+		}
+		s.Dir = ScriptPath(dir)
+	}
+	for k, v := range fs.Vars {
+		if !varRe.MatchString(k) {
+			bad("%s: vars: %q is not a variable name", where, k)
+		}
+		if strings.ContainsAny(v, "\n\r") {
+			bad("%s: vars.%s is one line", where, k)
+		}
+	}
+	for k, v := range fs.Backend {
+		if !backendKeyRe.MatchString(k) {
+			bad("%s: backend: %q is not a backend setting's name", where, k)
+		}
+		if strings.ContainsAny(v, "\n\r") {
+			bad("%s: backend.%s is one line", where, k)
+		}
+	}
+	s.Vars, s.Backend = fs.Vars, fs.Backend
+	if s.Secrets = strings.TrimSpace(fs.Secrets); s.Secrets != "" && !nameRe.MatchString(s.Secrets) {
+		bad("%s: secrets %q is not a secret set's name", where, s.Secrets)
+	}
 }
 
 func lower(s string) string { return strings.ToLower(strings.TrimSpace(s)) }

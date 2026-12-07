@@ -351,7 +351,7 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
 			protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
 			protocol.EventSubagent, protocol.EventJob, protocol.EventTitle, protocol.EventNotice,
-			protocol.EventSteerHeard, protocol.EventSyreNote:
+			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 		}
 	}
 	notice := "Adopted into Syre."

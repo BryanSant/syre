@@ -1,0 +1,67 @@
+{
+  "issues": [
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "10231",
+      "self": "https://acme.atlassian.net/rest/api/3/issue/10231",
+      "key": "PLAT-41",
+      "fields": {
+        "summary": "Refresh token rotation logs users out",
+        "issuetype": {"self": "https://acme.atlassian.net/rest/api/3/issuetype/10004", "id": "10004", "name": "Bug", "subtask": false, "hierarchyLevel": 0},
+        "parent": {"id": "10200", "key": "PLAT-30", "fields": {"summary": "Session hardening", "issuetype": {"name": "Epic"}}},
+        "priority": {"self": "https://acme.atlassian.net/rest/api/3/priority/2", "name": "High", "id": "2"},
+        "labels": ["backend", "auth"],
+        "assignee": {"accountId": "5b10ac8d82e05b22cc7d4ef5", "displayName": "Maria Chen", "active": true, "timeZone": "Europe/Berlin"},
+        "status": {
+          "self": "https://acme.atlassian.net/rest/api/3/status/3",
+          "name": "In Review",
+          "id": "10002",
+          "statusCategory": {"id": 4, "key": "indeterminate", "colorName": "yellow", "name": "In Progress"}
+        },
+        "resolution": null,
+        "updated": "2026-12-05T16:40:02.118+0100",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {"type": "paragraph", "content": [
+              {"type": "text", "text": "Users are logged out after the access token "},
+              {"type": "text", "text": "refreshes", "marks": [{"type": "strong"}]},
+              {"type": "text", "text": "."},
+              {"type": "hardBreak"},
+              {"type": "text", "text": "Seen by "},
+              {"type": "mention", "attrs": {"id": "5b10ac8d82e05b22cc7d4ef5", "text": "@Maria Chen"}}
+            ]},
+            {"type": "heading", "attrs": {"level": 3}, "content": [{"type": "text", "text": "Steps"}]},
+            {"type": "bulletList", "content": [
+              {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "sign in"}]}]},
+              {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "wait an hour"}]}]}
+            ]},
+            {"type": "panel", "attrs": {"panelType": "info"}, "content": [
+              {"type": "paragraph", "content": [{"type": "text", "text": "Mobile only."}]}
+            ]}
+          ]
+        }
+      }
+    },
+    {
+      "id": "10198",
+      "self": "https://acme.atlassian.net/rest/api/3/issue/10198",
+      "key": "PLAT-38",
+      "fields": {
+        "summary": "Support SAML login",
+        "issuetype": {"id": "10001", "name": "Story", "subtask": false},
+        "parent": null,
+        "priority": {"name": "Lowest", "id": "5"},
+        "labels": [],
+        "assignee": {"accountId": "557058:syre-bot", "displayName": "Syre Bot"},
+        "status": {"name": "Done", "id": "10003", "statusCategory": {"id": 3, "key": "done", "name": "Done"}},
+        "resolution": {"self": "https://acme.atlassian.net/rest/api/3/resolution/10001", "id": "10001", "name": "Won't Do"},
+        "updated": "2026-12-05T18:22:31.007+0100",
+        "description": null
+      }
+    }
+  ],
+  "nextPageToken": "",
+  "isLast": true
+}

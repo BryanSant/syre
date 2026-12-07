@@ -185,6 +185,16 @@ func IsGitRepo(ctx context.Context, dir string) (string, bool) {
 	return out, true
 }
 
+// CurrentBranch is the branch checked out in dir ("" when HEAD is detached, or dir is no
+// repository).
+func CurrentBranch(ctx context.Context, dir string) string {
+	br, err := runGit(ctx, dir, "symbolic-ref", "--short", "-q", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return br
+}
+
 // ErrNoCommits is CurrentSHA's error for a repository whose HEAD has no commit yet.
 var ErrNoCommits = errors.New("the repository has no commits yet")
 
@@ -217,99 +227,17 @@ func baseSHAOf(ctx context.Context, dir string) (string, error) {
 	return sha, err
 }
 
-// ErrInvalidWorktreeName is returned when a task ID cannot be used as a worktree directory.
-var ErrInvalidWorktreeName = errors.New("invalid worktree name")
+// ErrInvalidPathSegment is returned when a name (an issue or task sid, a repo name) cannot
+// be one directory of a path.
+var ErrInvalidPathSegment = errors.New("invalid path segment")
 
 // ValidatePathSegment verifies that name is a single plain directory name (no slashes,
 // colons, or "." / "..") safe to join under a parent directory.
 func ValidatePathSegment(name string) error {
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\:`) || filepath.Base(name) != name {
-		return fmt.Errorf("%w: %q", ErrInvalidWorktreeName, name)
+		return fmt.Errorf("%w: %q", ErrInvalidPathSegment, name)
 	}
 	return nil
-}
-
-// WorktreePath returns <repoRoot>/.syre-worktrees/<taskID>, refusing any taskID that is
-// not a single plain path component or whose result would escape .syre-worktrees.
-func WorktreePath(repoRoot, taskID string) (string, error) {
-	if err := ValidatePathSegment(taskID); err != nil {
-		return "", err
-	}
-	wtParent := filepath.Join(repoRoot, ".syre-worktrees")
-	p := filepath.Join(wtParent, taskID)
-	if rel, err := filepath.Rel(wtParent, p); err != nil || rel != taskID {
-		return "", fmt.Errorf("%w: %q escapes %s", ErrInvalidWorktreeName, taskID, wtParent)
-	}
-	return p, nil
-}
-
-// WorktreeInfo describes a worktree created by CreateWorktreeInfo.
-type WorktreeInfo struct {
-	Path          string
-	BaseSHA       string
-	RepoRoot      string
-	Branch        string
-	CreatedBranch bool // the branch did not exist before and was created for this worktree
-}
-
-// CreateWorktreeInfo creates an isolated git worktree at <repoRoot>/.syre-worktrees/<taskID>
-// checked out to branch (creating or resetting the branch from HEAD if needed). It reports
-// whether the branch was created, so a caller can undo the worktree (RemoveTaskWorktree) if
-// the task then fails to launch.
-func CreateWorktreeInfo(ctx context.Context, repoRoot, taskID, branch string) (WorktreeInfo, error) {
-	worktreePath, err := WorktreePath(repoRoot, taskID)
-	if err != nil {
-		return WorktreeInfo{}, err
-	}
-	if _, statErr := os.Lstat(worktreePath); statErr == nil {
-		return WorktreeInfo{}, fmt.Errorf("worktree path already exists: %s", worktreePath)
-	}
-	baseSHA, err := baseSHAOf(ctx, repoRoot)
-	if err != nil {
-		return WorktreeInfo{}, err
-	}
-	info := WorktreeInfo{Path: worktreePath, BaseSHA: baseSHA, RepoRoot: repoRoot, Branch: branch}
-
-	if err := os.MkdirAll(filepath.Dir(worktreePath), 0o755); err != nil {
-		return WorktreeInfo{}, fmt.Errorf("create worktree parent: %w", err)
-	}
-
-	// Check if branch already exists locally.
-	_, branchExistsErr := runGit(ctx, repoRoot, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
-	if branchExistsErr == nil {
-		// Try checking out existing branch directly.
-		if _, err := runGit(ctx, repoRoot, "worktree", "add", worktreePath, branch); err != nil {
-			// Fallback: branch might already be checked out in the main worktree; create detached or task branch.
-			if _, err2 := runGit(ctx, repoRoot, "worktree", "add", "--detach", worktreePath, branch); err2 != nil {
-				return WorktreeInfo{}, fmt.Errorf("create worktree for existing branch %s: %w", branch, err)
-			}
-		}
-	} else {
-		if _, err := runGit(ctx, repoRoot, "worktree", "add", "-b", branch, worktreePath); err != nil {
-			return WorktreeInfo{}, fmt.Errorf("create worktree with new branch %s: %w", branch, err)
-		}
-		info.CreatedBranch = true
-	}
-
-	return info, nil
-}
-
-// RemoveTaskWorktree undoes CreateWorktreeInfo: it force-removes the worktree and, if the
-// branch was created for it, deletes the branch as well.
-func RemoveTaskWorktree(ctx context.Context, info WorktreeInfo) error {
-	if info.Path == "" || info.RepoRoot == "" {
-		return nil
-	}
-	err := RemoveWorktree(ctx, info.RepoRoot, info.Path)
-	if rErr := ReapDecisionCheckpoints(ctx, info.RepoRoot); rErr != nil {
-		err = errors.Join(err, fmt.Errorf("reap decision checkpoints: %w", rErr))
-	}
-	if info.CreatedBranch && info.Branch != "" {
-		if _, bErr := runGit(ctx, info.RepoRoot, "branch", "-D", "--", info.Branch); bErr != nil {
-			err = errors.Join(err, bErr)
-		}
-	}
-	return err
 }
 
 // CloneOptions tune CloneRepoWith.
@@ -402,7 +330,7 @@ func CloneRepo(ctx context.Context, remoteURL, destDir string) error {
 }
 
 // StackConflictError is returned when stacking multiple blocker branches onto a
-// dependent issue's worktree hits a git merge conflict.
+// dependent issue's checkout hits a git merge conflict.
 type StackConflictError struct {
 	RepoName string
 	Branch   string
@@ -430,205 +358,6 @@ func (e *StackConflictError) QuestionText() string {
 		return fmt.Sprintf("Merge conflict while stacking blocker branch %s in %s. Conflicting files: %s. Resolve the conflict or merge the blocker branch into base before requeuing.", e.Branch, repo, strings.Join(e.Files, ", "))
 	}
 	return fmt.Sprintf("Merge conflict while stacking blocker branch %s in %s. Resolve the conflict or merge the blocker branch into base before requeuing.", e.Branch, repo)
-}
-
-// CreateWorktreeAt creates a git worktree for repoRoot at worktreePath checked out to
-// targetBranch, creating targetBranch from baseBranch (or HEAD if baseBranch is empty)
-// when targetBranch does not yet exist locally.
-func CreateWorktreeAt(ctx context.Context, repoRoot, worktreePath, baseBranch, targetBranch string) (WorktreeInfo, error) {
-	return CreateStackedWorktreeAt(ctx, repoRoot, worktreePath, baseBranch, targetBranch, nil)
-}
-
-type resolvedStackRef struct {
-	branch string
-	sha    string
-}
-
-// CreateStackedWorktreeAt creates a git worktree for repoRoot at worktreePath checked out
-// to targetBranch. When targetBranch does not yet exist locally and stackOn names one or
-// more blocker branches not yet merged into baseBranch:
-//   - 1 unmerged blocker branch: targetBranch branches directly from that blocker's commit.
-//   - 2+ unmerged blocker branches: targetBranch branches from baseBranch and merges each
-//     blocker branch in order with `git merge --no-edit`; on conflict, the merge is aborted,
-//     the worktree/branch are cleaned up, and a *StackConflictError is returned.
-//
-// WorktreeInfo.BaseSHA reports the resulting base commit of the worktree.
-func CreateStackedWorktreeAt(ctx context.Context, repoRoot, worktreePath, baseBranch, targetBranch string, stackOn []string) (WorktreeInfo, error) {
-	if _, statErr := os.Lstat(worktreePath); statErr == nil {
-		return WorktreeInfo{}, fmt.Errorf("worktree path already exists: %s", worktreePath)
-	}
-	if err := os.MkdirAll(filepath.Dir(worktreePath), 0o755); err != nil {
-		return WorktreeInfo{}, fmt.Errorf("create worktree parent: %w", err)
-	}
-
-	baseRef := resolveBaseRef(ctx, repoRoot, baseBranch)
-	baseSHA, _ := runGit(ctx, repoRoot, "rev-parse", baseRef) // "" when baseRef does not resolve: HEAD below
-	if baseSHA == "" {
-		head, err := baseSHAOf(ctx, repoRoot)
-		if err != nil {
-			return WorktreeInfo{}, err
-		}
-		baseSHA = head
-	}
-	info := WorktreeInfo{Path: worktreePath, BaseSHA: baseSHA, RepoRoot: repoRoot, Branch: targetBranch}
-
-	if targetBranch != "" {
-		if _, branchExistsErr := runGit(ctx, repoRoot, "show-ref", "--verify", "--quiet", "refs/heads/"+targetBranch); branchExistsErr == nil {
-			if _, err := runGit(ctx, repoRoot, "worktree", "add", worktreePath, targetBranch); err != nil {
-				if _, err2 := runGit(ctx, repoRoot, "worktree", "add", "--detach", worktreePath, targetBranch); err2 != nil {
-					return WorktreeInfo{}, fmt.Errorf("create worktree for existing branch %s: %w", targetBranch, err)
-				}
-			}
-			sha, err := baseSHAOf(ctx, worktreePath)
-			if err != nil {
-				return WorktreeInfo{}, errors.Join(err, RemoveWorktree(ctx, repoRoot, worktreePath))
-			}
-			if sha != "" {
-				info.BaseSHA = sha
-			}
-			return info, nil
-		}
-	}
-
-	// Resolve requested stack branches and skip any already merged into baseRef.
-	var unmerged []resolvedStackRef
-	for _, raw := range stackOn {
-		br := strings.TrimSpace(raw)
-		if br == "" {
-			continue
-		}
-		sha, err := resolveStackBranchSHA(ctx, repoRoot, br)
-		if err != nil {
-			return WorktreeInfo{}, err
-		}
-		if baseSHA != "" {
-			if _, ancErr := runGit(ctx, repoRoot, "merge-base", "--is-ancestor", sha, baseSHA); ancErr == nil {
-				// Already merged into baseBranch; contributes nothing.
-				continue
-			}
-		}
-		unmerged = append(unmerged, resolvedStackRef{branch: br, sha: sha})
-	}
-
-	startPoint := baseRef
-	if len(unmerged) == 1 {
-		startPoint = unmerged[0].sha
-		info.BaseSHA = unmerged[0].sha
-	}
-
-	if targetBranch == "" {
-		if _, err := runGit(ctx, repoRoot, "worktree", "add", "--detach", worktreePath, startPoint); err != nil {
-			return WorktreeInfo{}, fmt.Errorf("create detached worktree at %s: %w", worktreePath, err)
-		}
-	} else {
-		if _, err := runGit(ctx, repoRoot, "worktree", "add", "-b", targetBranch, worktreePath, startPoint); err != nil {
-			return WorktreeInfo{}, fmt.Errorf("create worktree with new branch %s from %s: %w", targetBranch, startPoint, err)
-		}
-		info.CreatedBranch = true
-	}
-
-	if len(unmerged) >= 2 {
-		for _, u := range unmerged {
-			if _, err := runGitAs(ctx, worktreePath, "merge", "--no-edit", u.sha); err != nil {
-				isConflict, files := conflictFiles(ctx, worktreePath)
-				_, _ = runGit(ctx, worktreePath, "merge", "--abort") // the worktree is removed next: a failed abort leaves nothing behind
-				// A worktree left behind would fail the next attempt's "already exists" check.
-				rmErr := RemoveTaskWorktree(ctx, info)
-				if isConflict {
-					return WorktreeInfo{}, errors.Join(&StackConflictError{Branch: u.branch, Files: files}, rmErr)
-				}
-				return WorktreeInfo{}, errors.Join(fmt.Errorf("merge stack branch %s: %w", u.branch, err), rmErr)
-			}
-		}
-		headSHA, err := baseSHAOf(ctx, worktreePath)
-		if err != nil {
-			return WorktreeInfo{}, errors.Join(err, RemoveTaskWorktree(ctx, info))
-		}
-		if headSHA != "" {
-			info.BaseSHA = headSHA
-		}
-	}
-
-	return info, nil
-}
-
-// resolveStackBranchSHA resolves a blocker branch to a commit SHA in repoRoot.
-// Worktrees of the same repo share the checkout/clone so local refs/heads/<branch>
-// is checked first; otherwise it fetches the branch from the primary remote.
-func resolveStackBranchSHA(ctx context.Context, repoRoot, branch string) (string, error) {
-	if sha, err := runGit(ctx, repoRoot, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}"); err == nil && sha != "" {
-		return sha, nil
-	}
-	remote, _ := primaryRemote(ctx, repoRoot)
-	var fetchErr error
-	if remote != "" {
-		_, fetchErr = runGit(ctx, repoRoot, "fetch", remote, branch)
-		if sha, err := runGit(ctx, repoRoot, "rev-parse", "--verify", "--quiet", "refs/remotes/"+remote+"/"+branch+"^{commit}"); err == nil && sha != "" {
-			return sha, nil
-		}
-		if sha, err := runGit(ctx, repoRoot, "rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}"); err == nil && sha != "" {
-			return sha, nil
-		}
-	}
-	for _, ref := range []string{"refs/remotes/origin/" + branch, branch} {
-		if sha, err := runGit(ctx, repoRoot, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil && sha != "" {
-			return sha, nil
-		}
-	}
-	if fetchErr != nil {
-		return "", fmt.Errorf("stack branch %q not found locally, and fetching it failed: %w", branch, fetchErr)
-	}
-	return "", fmt.Errorf("stack branch %q not found locally or on remote", branch)
-}
-
-// resolveBaseRef resolves baseBranch to an existing local/remote ref in repoRoot, falling back to HEAD.
-func resolveBaseRef(ctx context.Context, repoRoot, baseBranch string) string {
-	baseBranch = strings.TrimSpace(baseBranch)
-	if baseBranch == "" {
-		return "HEAD"
-	}
-	for _, ref := range []string{"refs/heads/" + baseBranch, "refs/remotes/origin/" + baseBranch, baseBranch} {
-		if _, err := runGit(ctx, repoRoot, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
-			return ref
-		}
-	}
-	return "HEAD"
-}
-
-// RemoveWorktree removes a previously created git worktree and prunes stale worktree metadata.
-// The branch itself is kept.
-func RemoveWorktree(ctx context.Context, repoRoot, worktreePath string) error {
-	_, err := runGit(ctx, repoRoot, "worktree", "remove", "--force", worktreePath)
-	if err != nil {
-		// If the directory is already gone on disk, prune makes cleanup idempotent.
-		if _, statErr := os.Lstat(worktreePath); os.IsNotExist(statErr) {
-			err = nil
-		}
-	}
-	_, pruneErr := runGit(ctx, repoRoot, "worktree", "prune")
-	if err != nil {
-		return err
-	}
-	return pruneErr
-}
-
-// CleanupWorktree removes a worktree and prunes git worktree metadata while keeping the branch.
-// When repoRoot is empty, it falls back to CleanupSyreWorktree (requiring /.syre-worktrees/).
-// When pruneEmptyParent is true, the parent directory is removed if empty (best-effort).
-func CleanupWorktree(ctx context.Context, repoRoot, workdir string, pruneEmptyParent bool) error {
-	if strings.TrimSpace(repoRoot) == "" {
-		return CleanupSyreWorktree(ctx, workdir)
-	}
-	if err := RemoveWorktree(ctx, repoRoot, workdir); err != nil {
-		return err
-	}
-	if err := ReapDecisionCheckpoints(ctx, repoRoot); err != nil {
-		return fmt.Errorf("worktree removed; reap decision checkpoints: %w", err)
-	}
-	if pruneEmptyParent {
-		_ = os.Remove(filepath.Dir(workdir)) // fails while the parent still holds other worktrees: it stays
-	}
-	return nil
 }
 
 // CaptureSummary inspects git status, diff --stat, and commits since baseSHA.
@@ -681,7 +410,7 @@ func InspectWorkingTree(ctx context.Context, dir string) (*protocol.GitInspectRe
 	res := &protocol.GitInspectResult{
 		EffectiveDir: dir,
 		Files:        []protocol.GitChangedFile{},
-		IsWorktree:   strings.Contains(filepath.ToSlash(dir), "/.syre-worktrees/"),
+		IsWorktree:   IsManagedCheckout(ctx, dir),
 	}
 	if _, ok := IsGitRepo(ctx, dir); !ok {
 		return res, nil
@@ -947,21 +676,4 @@ func CommitChanges(ctx context.Context, dir, message string, stageAll bool) (*pr
 		CommitSHA: sha,
 		Summary:   out,
 	}, nil
-}
-
-// CleanupSyreWorktree safely removes a worktree located under .syre-worktrees/.
-func CleanupSyreWorktree(ctx context.Context, workdir string) error {
-	norm := filepath.ToSlash(filepath.Clean(workdir))
-	idx := strings.Index(norm, "/.syre-worktrees/")
-	if idx < 0 {
-		return fmt.Errorf("refusing to remove directory outside .syre-worktrees: %s", workdir)
-	}
-	repoRoot := filepath.FromSlash(norm[:idx])
-	if err := RemoveWorktree(ctx, repoRoot, workdir); err != nil {
-		return err
-	}
-	if err := ReapDecisionCheckpoints(ctx, repoRoot); err != nil {
-		return fmt.Errorf("worktree removed; reap decision checkpoints: %w", err)
-	}
-	return nil
 }

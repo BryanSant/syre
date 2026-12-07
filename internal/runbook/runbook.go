@@ -105,6 +105,9 @@ type State string
 const (
 	// StateProving: waiting for the proofs of its targets' OS images.
 	StateProving State = "proving"
+	// StatePlanning: it has tofu steps and waits for a person: first each target plans
+	// (runs every check, keeps each tofu step's plan), so the person sees the plans.
+	StatePlanning State = "planning"
 	// StateAwaitingApproval: a person's Approve in Decisions.
 	StateAwaitingApproval State = "awaiting_approval"
 	// StateQueued: its targets wait to be placed (offline, busy, held).
@@ -125,7 +128,7 @@ func (s State) Final() bool {
 	switch s {
 	case StateSucceeded, StateFailed, StateCanceled:
 		return true
-	case StateProving, StateAwaitingApproval, StateQueued, StateApplying:
+	case StateProving, StatePlanning, StateAwaitingApproval, StateQueued, StateApplying:
 		return false
 	}
 	return false
@@ -134,7 +137,7 @@ func (s State) Final() bool {
 // Valid reports whether s is an application state.
 func (s State) Valid() bool {
 	switch s {
-	case StateProving, StateAwaitingApproval, StateQueued, StateApplying, StateSucceeded, StateFailed, StateCanceled:
+	case StateProving, StatePlanning, StateAwaitingApproval, StateQueued, StateApplying, StateSucceeded, StateFailed, StateCanceled:
 		return true
 	}
 	return false
@@ -145,9 +148,12 @@ type TargetState string
 
 const (
 	// TargetWaiting: the application is proving or awaiting approval.
-	TargetWaiting   TargetState = "waiting"
-	TargetQueued    TargetState = "queued"
-	TargetApplying  TargetState = "applying"
+	TargetWaiting  TargetState = "waiting"
+	TargetQueued   TargetState = "queued"
+	TargetApplying TargetState = "applying"
+	// TargetPlanned: its plan pass ended (the application waits for its other targets'
+	// plans, then for a person).
+	TargetPlanned   TargetState = "planned"
 	TargetSucceeded TargetState = "succeeded"
 	TargetFailed    TargetState = "failed"
 	TargetCanceled  TargetState = "canceled"
@@ -158,7 +164,7 @@ func (s TargetState) Final() bool {
 	switch s {
 	case TargetSucceeded, TargetFailed, TargetCanceled:
 		return true
-	case TargetWaiting, TargetQueued, TargetApplying:
+	case TargetWaiting, TargetQueued, TargetApplying, TargetPlanned:
 		return false
 	}
 	return false
@@ -215,9 +221,22 @@ type Target struct {
 	Arch          string                       `json:"arch"`
 	State         TargetState                  `json:"state"`
 	Steps         []protocol.RunbookStepReport `json:"steps,omitempty"`
-	Error         string                       `json:"error,omitempty"`
-	StartedAt     *time.Time                   `json:"started_at,omitzero"`
-	FinishedAt    *time.Time                   `json:"finished_at,omitzero"`
+	// Plan is its plan pass's steps (each tofu step's plan in its report), what a person
+	// approved; kept after the apply.
+	Plan       []protocol.RunbookStepReport `json:"plan,omitempty"`
+	Error      string                       `json:"error,omitempty"`
+	StartedAt  *time.Time                   `json:"started_at,omitzero"`
+	FinishedAt *time.Time                   `json:"finished_at,omitzero"`
+}
+
+// HasTofu reports whether rev has a tofu step.
+func HasTofu(rev Revision) bool {
+	for _, st := range rev.Steps {
+		if st.Kind == protocol.RunbookStepTofu {
+			return true
+		}
+	}
+	return false
 }
 
 // Grant lets an environment's machines run a runbook's exact digest with no new approval:

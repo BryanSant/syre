@@ -1,7 +1,6 @@
 // Package encoding encodes and decodes the bytes of one fleet transfer
 // (docs/design/transfer-channel.md, "Encoding"). The grant names the encoding:
-// git bundles go as they are ("none"; they are already zlib packfiles) and worktree
-// tarballs go through zstd. The sender wraps its stream with NewWriter; the receiver
+// files tarballs go through zstd ("none" sends bytes as they are). The sender wraps its stream with NewWriter; the receiver
 // wraps what arrives (the ssh stdin after the grant, or the relayed chunks in order)
 // with NewReader, which refuses more than the grant's decoded byte cap, an encoded
 // stream much larger than that, and zstd frames that ask for a big window.
@@ -48,13 +47,10 @@ var (
 // Valid reports whether enc is a known encoding.
 func Valid(enc string) bool { return enc == None || enc == Zstd }
 
-// ForKind is the encoding a transfer of kind uses: none for bundles, zstd for
-// worktrees and file archives ("" for an unknown kind).
+// ForKind is the encoding a transfer of kind uses: zstd for file archives ("" for an
+// unknown kind).
 func ForKind(kind string) string {
-	switch kind {
-	case protocol.TransferKindBundle:
-		return None
-	case protocol.TransferKindWorktree, protocol.TransferKindFiles:
+	if kind == protocol.TransferKindFiles {
 		return Zstd
 	}
 	return ""

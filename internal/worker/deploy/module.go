@@ -9,11 +9,14 @@ package deploy
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/hublink"
 	"github.com/BryanSant/syre/internal/worker/spool"
@@ -42,6 +45,8 @@ type Module struct {
 
 	mu     sync.Mutex
 	active map[string]bool // deploys being applied or repaired here
+	// asked are the deploy.credential requests waiting for the hub's answer, by id.
+	asked map[string]chan protocol.DeployCredential
 }
 
 // NewModule returns the module, registered with r. cfg's Download, Report and Status are
@@ -54,9 +59,12 @@ func NewModule(r *hublink.Registry, host Host, cfg Config, logger *slog.Logger) 
 	cfg.Download = host.Download
 	cfg.Report = func(res protocol.DeployResult) { host.Send(protocol.MsgDeployResult, res) }
 	cfg.Status = func(st protocol.DeployStatus) { host.Send(protocol.MsgDeployStatus, st) }
-	m := &Module{host: host, ap: NewApplier(cfg), logger: logger, active: map[string]bool{}}
+	m := &Module{host: host, logger: logger, active: map[string]bool{}, asked: map[string]chan protocol.DeployCredential{}}
+	cfg.Credential = m.credential
+	m.ap = NewApplier(cfg)
 	r.Handle(protocol.MsgDeployApply, m.onApply)
 	r.Handle(protocol.MsgDeployRollback, m.onRollback)
+	r.Handle(protocol.MsgDeployCredentialResult, m.onCredential)
 	r.Spool(protocol.MsgDeployStatus, spool.ClassTaskEvent)
 	r.Spool(protocol.MsgDeployResult, spool.ClassFinalStatus)
 	r.ReportActive(ActiveKind, m.ids)
@@ -148,4 +156,55 @@ func (m *Module) onRollback(ctx context.Context, env protocol.Envelope) {
 		return
 	}
 	go m.ap.Rollback(ctx, p)
+}
+
+// credentialWait bounds waiting for the hub's answer to deploy.credential (it may mint
+// the credential with another service first).
+const credentialWait = 90 * time.Second
+
+// credential asks the hub for a credential to pull an external image deployID pins
+// (deploy.credential, on the current link) and waits for its answer.
+func (m *Module) credential(ctx context.Context, deployID, reference string) (protocol.DeployCredential, error) {
+	id := ids.UUID()
+	ch := make(chan protocol.DeployCredential, 1)
+	m.mu.Lock()
+	m.asked[id] = ch
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		delete(m.asked, id)
+		m.mu.Unlock()
+	}()
+	m.host.Send(protocol.MsgDeployCredential, protocol.DeployCredentialRequest{ID: id, DeployID: deployID, Reference: reference})
+	timer := time.NewTimer(credentialWait)
+	defer timer.Stop()
+	select {
+	case c := <-ch:
+		if c.Error != "" {
+			return c, fmt.Errorf("the hub gives no credential for %s: %s", reference, c.Error)
+		}
+		return c, nil
+	case <-ctx.Done():
+		return protocol.DeployCredential{}, ctx.Err()
+	case <-timer.C:
+		return protocol.DeployCredential{}, errors.New("the hub did not answer for a registry credential (is it linked?)")
+	}
+}
+
+// onCredential hands the hub's deploy.credential.result to the request waiting for it.
+func (m *Module) onCredential(_ context.Context, env protocol.Envelope) {
+	c, err := protocol.DecodePayload[protocol.DeployCredential](env)
+	if err != nil {
+		m.logger.Warn("decode deploy.credential.result failed", "err", err)
+		return
+	}
+	m.mu.Lock()
+	ch, ok := m.asked[c.ID]
+	m.mu.Unlock()
+	if ok {
+		select {
+		case ch <- c:
+		default:
+		}
+	}
 }

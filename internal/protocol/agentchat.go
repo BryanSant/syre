@@ -78,10 +78,10 @@ type AgentChatOpen struct {
 	// UseGitBash asks Windows chat engines to configure their shell tool to use
 	// Git Bash when Git Bash is installed on the worker.
 	UseGitBash bool `json:"use_git_bash,omitzero"`
-	// IssueSID and Bindings identify an issue-backed chat whose per-repo worktrees
-	// (<root>/.syre/issues/<issue sid>/<repo>) are provisioned by syred before
-	// opening the engine. The chat cwd is the issue workdir, the parent of those
-	// worktrees.
+	// IssueSID and Bindings identify an issue-backed chat whose per-repo checkouts
+	// (<root>/.syre/checkouts/<issue sid>/<repo>) are provisioned (and prepared:
+	// .syre/checkout.toml) by syred before opening the engine. The chat cwd is the
+	// issue's directory, the parent of those checkouts.
 	IssueSID string            `json:"issue_sid,omitempty"`
 	Bindings []TaskRepoBinding `json:"bindings,omitempty"`
 	// VerifyCmd is the issue's own verify_cmd. When an issue chat's turn ends OK syred
@@ -99,6 +99,9 @@ type AgentChatOpen struct {
 	// Container opts the chat's engine into hermetic_container: the issue's project
 	// names an image or Containerfile (SYR-4HJ5Q).
 	Container *ContainerSpec `json:"container,omitzero"`
+	// Snapshots, when set, makes syred snapshot the chat's checkouts as each turn starts
+	// and ends (protocol/snapshot.go; nil: no snapshots).
+	Snapshots *TurnSnapshotSpec `json:"snapshots,omitzero"`
 	// EngineWorktrees is filled by syred after provisioning, for in-process engines.
 	// The hub does not send it.
 	EngineWorktrees []TaskWorktree `json:"-"`
@@ -139,6 +142,9 @@ type AgentChatPrompt struct {
 	// agent saw it. A steer that finds no running turn starts one, as a plain prompt.
 	Steer   bool   `json:"steer,omitzero"`
 	SteerID string `json:"steer_id,omitempty"`
+	// TurnSeq numbers the turn in its chat (1, 2, ...; the hub's count), naming its
+	// snapshots. 0: the turn takes none.
+	TurnSeq int `json:"turn_seq,omitzero"`
 }
 
 // AgentChatRespond answers an elicitation raised by an EventElicitation.
@@ -214,7 +220,44 @@ const (
 	// EventSteerHeard says the agent saw a message delivered into its running turn
 	// (AgentChatPrompt.Steer): MessageID is the steer's SteerID.
 	EventSteerHeard ChatEventKind = "steer_heard"
+	// EventMachineSwitched records the hub moving an idle chat to another machine in place
+	// (MachineSwitch, Text a one-line summary): its checkouts restored there from the
+	// hub's shadow repos, and its agent session moved along or replayed.
+	EventMachineSwitched ChatEventKind = "machine_switched"
 )
+
+// SwitchSession is how a chat's agent conversation followed it to another machine.
+type SwitchSession string
+
+const (
+	// SwitchSessionNative: the agent's own session file moved, and the chat resumes it.
+	SwitchSessionNative SwitchSession = "native"
+	// SwitchSessionReplay: a new agent session, whose first prompt carries a raw-tail
+	// replay of the chat's conversation.
+	SwitchSessionReplay SwitchSession = "replay"
+	// SwitchSessionNone: the chat had no conversation to carry.
+	SwitchSessionNone SwitchSession = "none"
+)
+
+// MachineSwitch is an EventMachineSwitched's detail.
+type MachineSwitch struct {
+	From      string        `json:"from"`
+	To        string        `json:"to"`
+	FromName  string        `json:"from_name,omitempty"`
+	ToName    string        `json:"to_name,omitempty"`
+	Session   SwitchSession `json:"session"`
+	Cwd       string        `json:"cwd,omitempty"`
+	AccountID string        `json:"account_id,omitempty"`
+	Model     string        `json:"model,omitempty"`
+	// FromOffline: the old machine was not linked, so the checkouts are the hub's latest
+	// stored turn's; Repos are the repos restored.
+	FromOffline bool     `json:"from_offline,omitzero"`
+	Repos       []string `json:"repos,omitempty"`
+	// ReplayTurns and ReplayOmitted say what a replay carries: the turns kept and the
+	// older ones left out.
+	ReplayTurns   int `json:"replay_turns,omitzero"`
+	ReplayOmitted int `json:"replay_omitted,omitzero"`
+}
 
 // ChatStatus is where an agent chat is (the chat window's "working / awaiting decision /
 // done / failed" pill): AgentChatEvent.Status and the stored chat's status.
@@ -260,6 +303,7 @@ type AgentChatEvent struct {
 	Usage       *AgentTokenUsage  `json:"usage,omitzero"`
 	RateLimit   *AgentRateLimit   `json:"rate_limit,omitzero"`
 	Error       *AgentChatError   `json:"error,omitzero"`
+	Switch      *MachineSwitch    `json:"switch,omitzero"`
 
 	// StopReason says why a turn ended (on turn_end).
 	StopReason StopReason `json:"stop_reason,omitempty"`
@@ -640,6 +684,10 @@ const (
 	// ErrKindMigration is the category of an attempt whose migration to another machine
 	// failed (migrate.go).
 	ErrKindMigration ErrorKind = "migration"
+	// ErrKindPrepare: preparing a checkout from the repo's .syre/checkout.toml failed (its
+	// prepare script, a linked file, or the file itself); the agent never started. A
+	// retry fails the same way until the repo or the machine is fixed.
+	ErrKindPrepare ErrorKind = "prepare"
 	// FailureHostMemoryFull is the attempt category for a shed whose session held
 	// little of the memory in use (ShedEvidence.Bystander): the machine was full for
 	// other reasons. Requeued like any shed, but not counted toward escalation.

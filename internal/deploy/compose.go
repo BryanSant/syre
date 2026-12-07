@@ -10,6 +10,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -36,6 +37,22 @@ func LocalRef(reference string) string {
 func deployImage(service string, img pipeline.Image) protocol.DeployImage {
 	return protocol.DeployImage{Service: service, Name: img.Name, Ref: LocalRef(img.Reference), Reference: img.Reference,
 		Digest: img.Digest, MediaType: img.MediaType, Size: img.ManifestSize, Blobs: slices.Clone(img.Blobs), Platform: img.Platform}
+}
+
+// externalImage pins one compose service's external image (a registry's, pinned by
+// digest in the deploy file): the target pulls it from its registry and loads it under
+// localhost/<registry>/<repository>, a name no runtime pulls from instead.
+func externalImage(service, reference string) (protocol.DeployImage, error) {
+	ref, err := oci.ParseReference(reference)
+	if err != nil {
+		return protocol.DeployImage{}, err
+	}
+	if ref.Digest == "" {
+		return protocol.DeployImage{}, errors.New("an external image is pinned by digest")
+	}
+	host := strings.ReplaceAll(strings.ToLower(ref.Registry), ":", "-")
+	return protocol.DeployImage{Service: service, Name: ref.Registry + "/" + ref.Repository, Ref: "localhost/" + host + "/" + ref.Repository,
+		Reference: ref.Registry + "/" + ref.Repository + "@" + string(ref.Digest), External: true, Digest: string(ref.Digest)}, nil
 }
 
 // pinCompose returns the compose file text with each service of images given its image

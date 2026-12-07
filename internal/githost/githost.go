@@ -28,6 +28,9 @@ var (
 	ErrInvalid  = errors.New("invalid")
 	// ErrForbidden: a known principal that may not do this (HTTP 403).
 	ErrForbidden = errors.New("forbidden")
+	// ErrConflict: the branch moved on since the clone a push comes from (not a
+	// fast-forward); fetch again and redo the change.
+	ErrConflict = errors.New("conflict")
 )
 
 // Service names the two git services a client asks for.
@@ -124,10 +127,12 @@ func Diff(before, after Refs) []RefChange {
 	return out
 }
 
-// RefsUpdated says a hosted repo's refs changed: a push (over HTTP, later SSH) or an
-// import. Published once the change is on disk, in the transaction that records the
+// RefsUpdated says a repo's refs changed. For a hosted repo: a push (over HTTP or SSH) or
+// an import, published once the change is on disk, in the transaction that records the
 // repo's new refs; a hub that stopped between the two publishes it when it starts
-// (Service.Reconcile compares the refs on disk with the recorded ones).
+// (Service.Reconcile compares the refs on disk with the recorded ones). For a repo with
+// an external remote (Polled): its default branch moved on the remote, as a poll saw it
+// (poll.go), published in the transaction that records the new head.
 type RefsUpdated struct {
 	RepoID    string `json:"repo_id"`
 	ProjectID string `json:"project_id"`
@@ -136,8 +141,11 @@ type RefsUpdated struct {
 	// Pusher is who pushed (a Principal's name; "" for a change found at start).
 	Pusher     string               `json:"pusher,omitempty"`
 	PusherKind hubapi.PrincipalKind `json:"pusher_kind,omitempty"`
-	Changes    []RefChange          `json:"changes"`
-	At         time.Time            `json:"at"`
+	// Polled: the hub saw the change by polling the repo's external remote (a push made
+	// outside Syre); the repo is not hosted.
+	Polled  bool        `json:"polled,omitempty"`
+	Changes []RefChange `json:"changes"`
+	At      time.Time   `json:"at"`
 }
 
 // EventType names the event in the outbox.
@@ -149,6 +157,9 @@ type Config struct {
 	MaxRequestBytes int64
 	// Timeout bounds one git request (0: DefaultTimeout).
 	Timeout time.Duration
+	// PollInterval is how often the default branch of a repo with an external remote is
+	// read (0: DefaultPollInterval; negative: never).
+	PollInterval time.Duration
 }
 
 // DefaultTimeout bounds a git request when the configuration names none.

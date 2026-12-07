@@ -10,9 +10,12 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/BryanSant/syre/internal/oci"
+	"github.com/BryanSant/syre/internal/oci/ocitest"
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
@@ -276,5 +279,120 @@ func TestComposeWithoutARuntime(t *testing.T) {
 	res := h.apply(h.composeRelease("d1", "rl1", h.image(runtime.GOARCH, "x")))
 	if res.State != protocol.DeployFailed || !strings.Contains(res.Error, "no container runtime") {
 		t.Fatalf("%+v", res)
+	}
+}
+
+// externalIndex puts into reg an index of two images, this machine's architecture and
+// another, and returns its digest and this machine's image's.
+func externalIndex(t *testing.T, reg *ocitest.Registry, repo string) (index, mine string) {
+	t.Helper()
+	image := func(arch string) oci.Descriptor {
+		cfg := []byte(fmt.Sprintf(`{"architecture":%q,"os":"linux"}`, arch))
+		layer := []byte(strings.Repeat("db "+arch, 50))
+		reg.Put(cfg)
+		reg.Put(layer)
+		m, err := json.Marshal(oci.Manifest{SchemaVersion: 2, MediaType: oci.MediaTypeImageManifest,
+			Config: oci.Descriptor{MediaType: oci.MediaTypeImageConfig, Digest: oci.DigestOf(cfg), Size: int64(len(cfg))},
+			Layers: []oci.Descriptor{{MediaType: oci.MediaTypeImageLayer, Digest: oci.DigestOf(layer), Size: int64(len(layer))}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := reg.PutManifest(repo, "", oci.MediaTypeImageManifest, m)
+		return oci.Descriptor{MediaType: oci.MediaTypeImageManifest, Digest: oci.Digest(d), Size: int64(len(m)),
+			Platform: &oci.Platform{OS: "linux", Architecture: arch}}
+	}
+	other := "arm64"
+	if runtime.GOARCH == "arm64" {
+		other = "amd64"
+	}
+	a, b := image(runtime.GOARCH), image(other)
+	idx, err := json.Marshal(oci.Index{SchemaVersion: 2, MediaType: oci.MediaTypeImageIndex, Manifests: []oci.Descriptor{b, a}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg.PutManifest(repo, "16", oci.MediaTypeImageIndex, idx), string(a.Digest)
+}
+
+// A compose service's external image is pulled from its own registry with Syre's client
+// (only this machine's image of its index), signing in with the credential the hub hands
+// out for it, loaded under its local name tagged with its digest, and run; a second
+// release with it pulls nothing. A credential the hub refuses fails the deploy.
+func TestComposeExternalImageIsPulledFromItsRegistry(t *testing.T) {
+	h, rt := composeHarness(t)
+	reg := ocitest.New(t, ocitest.Options{Username: "bryan", Password: "ghp_secret"})
+	index, mine := externalIndex(t, reg, "acme/db")
+	hubClient := &oci.Client{Credentials: oci.Credentials{reg.Host(): {Username: "bryan", Password: "ghp_secret"}}}
+	var asks atomic.Int32
+	refuse := false
+	h.a.credential = func(ctx context.Context, deployID, reference string) (protocol.DeployCredential, error) {
+		asks.Add(1)
+		if refuse {
+			return protocol.DeployCredential{}, errors.New("the hub gives no credential for " + reference + ": refused")
+		}
+		ref, err := oci.ParseReference(reference)
+		if err != nil {
+			return protocol.DeployCredential{}, err
+		}
+		cred, exp, _, err := hubClient.PullCredential(ctx, ref)
+		return protocol.DeployCredential{Token: cred.Token, ExpiresAt: exp}, err
+	}
+	ext := protocol.DeployImage{Service: "cache", Name: reg.Host() + "/acme/db", External: true, Digest: index,
+		Ref: "localhost/" + strings.ReplaceAll(reg.Host(), ":", "-") + "/acme/db", Reference: reg.Host() + "/acme/db@" + index}
+	withExternal := func(deployID, rel string, img testImage) protocol.DeployApply {
+		p := h.composeRelease(deployID, rel, img)
+		p.Services[0].Compose = strings.Replace(p.Services[0].Compose, "docker.io/library/redis:7", ext.Pinned(), 1)
+		p.Services[0].Images = append(p.Services[0].Images, ext)
+		return p
+	}
+	img := h.image(runtime.GOARCH, "v1 layer ")
+	if res := h.apply(withExternal("d1", "rl1", img)); res.State != protocol.DeploySucceeded {
+		t.Fatalf("result %+v\n%s", res, h.sd.all())
+	}
+	if !rt.images[ext.Pinned()] || !rt.images[ext.Ref+":rl1"] || !rt.images[ext.Ref+"@"+mine] || asks.Load() != 1 || rt.loads != 2 {
+		t.Fatalf("the runtime holds %v after %d asks, %d loads", rt.images, asks.Load(), rt.loads)
+	}
+	if scopes := strings.Join(reg.Scopes, " "); !strings.Contains(scopes, "repository:acme/db:pull") || strings.Contains(scopes, "push") {
+		t.Fatalf("scopes %q", scopes)
+	}
+	compose, err := os.ReadFile(filepath.Join(h.env().release("rl1"), "shop", composeFile))
+	if err != nil || !strings.Contains(string(compose), "image: "+ext.Pinned()) {
+		t.Fatalf("compose file %q %v", compose, err)
+	}
+	// Held already: the next release only tags it.
+	if res := h.apply(withExternal("d2", "rl2", img)); res.State != protocol.DeploySucceeded || asks.Load() != 1 || rt.loads != 2 {
+		t.Fatalf("second %+v asks %d loads %d", res, asks.Load(), rt.loads)
+	}
+	// Not held, and the hub refuses: the deploy fails before anything changes.
+	delete(rt.images, ext.Pinned())
+	refuse = true
+	res := h.apply(withExternal("d3", "rl3", img))
+	if res.State != protocol.DeployFailed || !strings.Contains(res.Error, "refused") || h.current() != "rl2" {
+		t.Fatalf("refused %+v", res)
+	}
+}
+
+// The hub's credential is kept until shortly before it expires, then asked for again.
+func TestHubCredentialIsAskedAgainWhenItExpires(t *testing.T) {
+	now := time.Now()
+	asks := 0
+	h := &hubCredential{deployID: "d1", reference: "ghcr.io/acme/db@sha256:x", now: func() time.Time { return now },
+		ask: func(context.Context, string, string) (protocol.DeployCredential, error) {
+			asks++
+			return protocol.DeployCredential{Token: fmt.Sprintf("t%d", asks), ExpiresAt: now.Add(5 * time.Minute)}, nil
+		}}
+	for range 3 {
+		if c, ok, err := h.Credential(context.Background(), "ghcr.io"); err != nil || !ok || c.Token != "t1" {
+			t.Fatalf("%v %v %v", c, ok, err)
+		}
+	}
+	now = now.Add(5 * time.Minute)
+	if c, _, _ := h.Credential(context.Background(), "ghcr.io"); c.Token != "t2" || asks != 2 {
+		t.Fatalf("after expiry %v (%d asks)", c, asks)
+	}
+	anon := &hubCredential{now: time.Now, ask: func(context.Context, string, string) (protocol.DeployCredential, error) {
+		return protocol.DeployCredential{Anonymous: true}, nil
+	}}
+	if _, ok, err := anon.Credential(context.Background(), "docker.io"); ok || err != nil {
+		t.Fatalf("anonymous %v %v", ok, err)
 	}
 }

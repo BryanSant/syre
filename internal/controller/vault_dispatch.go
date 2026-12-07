@@ -217,7 +217,7 @@ func (h *Hub) HandleVaultRunFailure(ctx context.Context, ownerKey string, failur
 		protocol.ErrKindProtocol, protocol.ErrKindOther, protocol.ErrKindOOM, protocol.ErrKindDiskFull,
 		protocol.ErrKindMissingTool, protocol.ErrKindVerify, protocol.ErrKindAgentError,
 		protocol.ErrKindCanceled, protocol.ErrKindLost, protocol.ErrKindConflict, protocol.ErrKindStalled,
-		protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration, protocol.FailureHostMemoryFull, "":
+		protocol.ErrKindMemoryPressureShed, protocol.ErrKindMigration, protocol.ErrKindPrepare, protocol.FailureHostMemoryFull, "":
 		return false
 	}
 	// Only the status columns change, on the row as it is when written: a refresh or an

@@ -101,6 +101,25 @@ func (s *Service) startProof(ctx context.Context, pr Proof, machine string) bool
 	return true
 }
 
+// withSecrets is steps with each tofu step's secret set's values, decrypted now for one
+// runbook.apply (copies: the revision never holds a value).
+func (s *Service) withSecrets(ctx context.Context, a Application, steps []protocol.RunbookStep) ([]protocol.RunbookStep, error) {
+	out := slices.Clone(steps)
+	for i, st := range out {
+		if st.Kind != protocol.RunbookStepTofu || st.Tofu == nil || st.Tofu.SecretSet == "" {
+			continue
+		}
+		vals, err := s.envs.SecretValues(ctx, a.EnvironmentID, st.Tofu.SecretSet)
+		if err != nil {
+			return nil, fmt.Errorf("step %s reads secret set %s: %w", st.Name, st.Tofu.SecretSet, err)
+		}
+		t := *st.Tofu
+		t.Secrets = protocol.SecretValues(vals)
+		out[i].Tofu = &t
+	}
+	return out, nil
+}
+
 func wireScripts(in []Script) []protocol.RunbookScript {
 	out := make([]protocol.RunbookScript, len(in))
 	for i, sc := range in {
@@ -121,7 +140,7 @@ func (s *Service) scheduleTargets(ctx context.Context, p fleet.Placer) {
 			continue
 		}
 		a, err := s.store.GetApplication(ctx, t.ApplicationID)
-		if err != nil || (a.State != StateQueued && a.State != StateApplying) {
+		if err != nil || (a.State != StateQueued && a.State != StateApplying && a.State != StatePlanning) {
 			continue
 		}
 		apps[a.ID] = a
@@ -178,8 +197,13 @@ func (s *Service) startTarget(ctx context.Context, a Application, machine string
 	if proj, err := s.projects.Project(ctx, a.ProjectID); err == nil {
 		projName = cmp.Or(proj.Name, a.ProjectID)
 	}
+	steps, err := s.withSecrets(ctx, a, rev.Steps)
+	if err != nil {
+		s.endTarget(ctx, a, Target{ApplicationID: a.ID, MachineID: machine, State: TargetFailed, Error: err.Error()})
+		return false
+	}
 	msg := protocol.RunbookApply{ApplicationID: a.ID, ApplicationSID: a.SID, Project: projName, Repo: rev.Repo, SHA: rev.SHA,
-		Digest: rev.Digest, Steps: rev.Steps, Scripts: wireScripts(rev.Scripts)}
+		Digest: rev.Digest, Steps: steps, Scripts: wireScripts(rev.Scripts), Plan: a.State == StatePlanning}
 	s.markActive(ActiveKind, machine, a.ID)
 	if err := s.fleet.Send(machine, protocol.MsgRunbookApply, msg); err != nil {
 		s.forget(ActiveKind, machine, a.ID)
@@ -282,7 +306,42 @@ func (s *Service) onResult(ctx context.Context, from fleet.Link, env protocol.En
 	if state == TargetFailed && errMsg == "" {
 		errMsg = "the machine reported the runbook " + string(p.Outcome)
 	}
+	if a.State == StatePlanning && state == TargetSucceeded {
+		s.planned(ctx, a, t.MachineID, p.Steps)
+		return
+	}
 	s.endTarget(ctx, a, Target{ApplicationID: a.ID, MachineID: t.MachineID, State: state, Steps: p.Steps, Error: errMsg})
+}
+
+// planned records a target's plan pass; once every target planned, the application goes
+// to a person (who sees the plans on its card). Callers hold s.mu.
+func (s *Service) planned(ctx context.Context, a Application, machine string, steps []protocol.RunbookStepReport) {
+	for i := range steps {
+		steps[i].Plan = clipPlan(steps[i].Plan)
+	}
+	if err := s.store.PlanTarget(ctx, a.ID, machine, steps); err != nil {
+		s.logger.Warn("record a runbook plan failed", "application", a.SID, "machine", machine, "err", err)
+		return
+	}
+	s.logger.Info("runbook target planned", "application", a.SID, "machine", machine)
+	cur, err := s.store.GetApplication(ctx, a.ID)
+	if err != nil {
+		return
+	}
+	for _, t := range cur.Targets {
+		if t.State != TargetPlanned {
+			s.broadcast(ctx, a.ID)
+			return
+		}
+	}
+	s.advance(ctx, a.ID)
+}
+
+func clipPlan(plan string) string {
+	if len(plan) > protocol.RunbookPlanMax {
+		return plan[len(plan)-protocol.RunbookPlanMax:]
+	}
+	return plan
 }
 
 // endTarget records a target's end and ends the application once every target ended.

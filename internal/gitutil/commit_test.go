@@ -86,26 +86,29 @@ func TestResolveCommitAndDetachedWorktree(t *testing.T) {
 	}
 
 	wt := PipelineWorkdir(t.TempDir(), "pl7qk3m")
-	info, err := CreateDetachedWorktreeAt(ctx, clone, filepath.Join(wt, "app"), second)
+	co, err := CreateCheckout(ctx, CheckoutSpec{Source: clone, Path: filepath.Join(wt, "app"), Commit: second})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if head := git(info.Path, "rev-parse", "HEAD"); head != second {
-		t.Fatalf("worktree HEAD %s, want %s", head, second)
+	if head := git(co.Path, "rev-parse", "HEAD"); head != second {
+		t.Fatalf("checkout HEAD %s, want %s", head, second)
 	}
-	if branch, _ := exec.Command("git", "-C", info.Path, "symbolic-ref", "-q", "HEAD").Output(); len(branch) != 0 {
-		t.Fatalf("worktree is on a branch: %s", branch)
+	if branch, _ := exec.Command("git", "-C", co.Path, "symbolic-ref", "-q", "HEAD").Output(); len(branch) != 0 {
+		t.Fatalf("checkout is on a branch: %s", branch)
 	}
-	if _, err := os.Stat(filepath.Join(info.Path, "c.txt")); !os.IsNotExist(err) {
-		t.Fatal("worktree has a later commit's file")
+	if _, err := os.Stat(filepath.Join(co.Path, "c.txt")); !os.IsNotExist(err) {
+		t.Fatal("checkout has a later commit's file")
 	}
-	if _, err := CreateDetachedWorktreeAt(ctx, clone, info.Path, second); err == nil {
-		t.Fatal("a second worktree at the same path")
+	if _, err := CreateCheckout(ctx, CheckoutSpec{Source: clone, Path: co.Path, Commit: second}); err == nil {
+		t.Fatal("a second checkout at the same path")
 	}
-	if err := RemoveWorktree(ctx, clone, info.Path); err != nil {
+	if err := RemoveCheckout(ctx, co.Path, false); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Fatalf("the run's directory is still there: %v", err)
+	}
 	if out := git(clone, "worktree", "list"); strings.Contains(out, "pl7qk3m") {
-		t.Fatalf("worktree still listed:\n%s", out)
+		t.Fatalf("the source lists a worktree of the run:\n%s", out)
 	}
 }

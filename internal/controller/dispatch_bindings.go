@@ -8,14 +8,15 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// taskRepoBindings is the worktree binding of a task dispatched for a project repo
+// taskRepoBindings is the checkout binding of a task dispatched for a project repo
 // (task.RepoID) that the issue-chat path does not already provision: an ad-hoc task,
-// or a PTY run for an issue. syred provisions <root>/.syre/issues/<task sid>/<repo>
-// from the machine's checkout (cloning its remote, or the hub's URL of a hosted repo,
-// when it has none), on the requested branch, else the issue's branch, else
-// syre/<task sid>. The agent then starts inside
-// that worktree instead of the home folder. Nil when the task names no repo, or names
-// its own folder (a path the caller chose wins).
+// or a PTY run for an issue. syred provisions <root>/.syre/checkouts/<sid>/<repo> (the
+// issue's sid, else the task's), a local clone of the machine's checkout (or of its
+// clone of the repo's remote, or of the hub's URL of a hosted repo, when it has none),
+// on the requested branch, else the issue's branch, else syre/<task sid>, and prepares
+// it from the repo's .syre/checkout.toml. The agent then starts inside that checkout
+// instead of the home folder. Nil when the task names no repo, or names its own folder
+// (a path the caller chose wins).
 func (h *Hub) taskRepoBindings(ctx context.Context, t store.Task, workerID string) []protocol.TaskRepoBinding {
 	if strings.TrimSpace(t.RepoID) == "" || workerID == "" || t.Agent == "shell" || t.SessionKind == "terminal" {
 		return nil
@@ -38,6 +39,7 @@ func (h *Hub) taskRepoBindings(ctx context.Context, t store.Task, workerID strin
 		target = "syre/" + cmpOr(t.SID, t.ID)
 	}
 	return []protocol.TaskRepoBinding{{
+		RepoID:       repo.ID,
 		RepoName:     repo.Name,
 		RemoteURL:    h.repoRemote(ctx, repo, workerID),
 		Hosted:       repo.Hosted(),

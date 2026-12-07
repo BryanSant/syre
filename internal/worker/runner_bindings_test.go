@@ -109,7 +109,7 @@ func TestRunnerMultiRepoIssueWorktreesAndCleanup(t *testing.T) {
 	mu.Unlock()
 
 	resolvedRoot, _ := filepath.EvalSymlinks(workdirRoot)
-	wantIssueDir := gitutil.IssueWorkdir(resolvedRoot, "SYR-MULTI")
+	wantIssueDir := gitutil.CheckoutWorkdir(resolvedRoot, "SYR-MULTI")
 	if last.Status != protocol.TaskStatusCompleted {
 		t.Fatalf("expected completed status, got %+v", last)
 	}
@@ -126,7 +126,7 @@ func TestRunnerMultiRepoIssueWorktreesAndCleanup(t *testing.T) {
 		t.Fatalf("expected 2 reported worktrees, got %+v", last.Worktrees)
 	}
 
-	// Verify both worktrees exist under <workdirRoot>/.syre/issues/SYR-MULTI/<repoName> on their target branches.
+	// Verify both worktrees exist under <workdirRoot>/.syre/checkouts/SYR-MULTI/<repoName> on their target branches.
 	wantWT := map[string]string{
 		"api": "feat/multi-api",
 		"web": "feat/multi-web",
@@ -157,10 +157,11 @@ func TestRunnerMultiRepoIssueWorktreesAndCleanup(t *testing.T) {
 		t.Fatalf("expected cloned repo at %s", clonePath)
 	}
 
-	// Cleanup both worktrees: directories removed, parent issue dir pruned, branches KEPT.
+	// Remove both checkouts: directories removed, parent issue dir pruned, branches kept
+	// in the repositories they were cloned from.
 	for _, wt := range last.Worktrees {
-		if err := gitutil.CleanupWorktree(context.Background(), wt.CheckoutPath, wt.WorktreePath, true); err != nil {
-			t.Fatalf("CleanupWorktree(%s): %v", wt.RepoName, err)
+		if err := gitutil.RemoveCheckout(context.Background(), wt.WorktreePath, true); err != nil {
+			t.Fatalf("RemoveCheckout(%s): %v", wt.RepoName, err)
 		}
 		if _, err := os.Stat(wt.WorktreePath); !os.IsNotExist(err) {
 			t.Errorf("expected worktree %s removed", wt.WorktreePath)

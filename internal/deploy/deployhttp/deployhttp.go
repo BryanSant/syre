@@ -18,6 +18,8 @@
 //	POST   /api/deploys/{id}/approve                       approve a deploy awaiting approval
 //	POST   /api/deploys/{id}/deny                          turn it down {note?}
 //	GET    /api/deploy-decisions?project=&days=            how people decided approvals (decision.Summary; 30 days)
+//	GET    /api/projects/{id}/release-gates                the repos' release gates and heads (with their external CI)
+//	PUT    /api/projects/{id}/repos/{repo}/release-gate    set a repo's gate {external_checks}
 //
 // {id} is an id or sid (a project's name too). Every route is a person's: the hub mounts
 // them behind a person's authentication, which MCP credentials never pass, so the
@@ -73,6 +75,8 @@ func New(svc *deploy.Service) *Handler {
 		{"POST /api/deploys/{id}/approve", h.approve},
 		{"POST /api/deploys/{id}/deny", h.deny},
 		{"GET /api/deploy-decisions", h.decisions},
+		{"GET /api/projects/{id}/release-gates", h.releaseGates},
+		{"PUT /api/projects/{id}/repos/{repo}/release-gate", h.setReleaseGate},
 	} {
 		h.mux.HandleFunc(rt.pattern, rt.fn)
 		h.routes = append(h.routes, hubapi.Route{Pattern: rt.pattern})
@@ -330,4 +334,51 @@ func (h *Handler) decisions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, sum)
+}
+
+// releaseGates answers a project's release gates and its repos' heads: what each head's
+// external CI said, and why one is held.
+func (h *Handler) releaseGates(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	proj, err := h.svc.FindProject(ctx, r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	gates, err := h.svc.ReleaseGates(ctx, proj.ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	heads, err := h.svc.Heads(ctx, proj.ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if gates == nil {
+		gates = []deploy.ReleaseGate{}
+	}
+	if heads == nil {
+		heads = []deploy.Head{}
+	}
+	hubapi.WriteJSON(w, http.StatusOK, map[string]any{"gates": gates, "heads": heads})
+}
+
+func (h *Handler) setReleaseGate(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ExternalChecks *bool `json:"external_checks"`
+	}
+	if !hubapi.DecodeJSON(w, r, &body) {
+		return
+	}
+	if body.ExternalChecks == nil {
+		hubapi.WriteError(w, http.StatusBadRequest, "external_checks is required")
+		return
+	}
+	g, err := h.svc.SetReleaseGate(r.Context(), r.PathValue("id"), r.PathValue("repo"), *body.ExternalChecks, hubapi.PersonName(r.Context()))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	hubapi.WriteJSON(w, http.StatusOK, g)
 }

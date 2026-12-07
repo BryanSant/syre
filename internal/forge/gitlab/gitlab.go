@@ -242,18 +242,44 @@ type glMR struct {
 	} `json:"head_pipeline"`
 }
 
-func mapPipelineStatus(status string) forge.ChecksState {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "":
-		return forge.ChecksNone
-	case "success":
+// pipelineStatus is a pipeline's (or a job's) status.
+type pipelineStatus string
+
+const (
+	pipelineCreated            pipelineStatus = "created"
+	pipelineWaitingForResource pipelineStatus = "waiting_for_resource"
+	pipelinePreparing          pipelineStatus = "preparing"
+	pipelinePending            pipelineStatus = "pending"
+	pipelineRunning            pipelineStatus = "running"
+	pipelineSuccess            pipelineStatus = "success"
+	pipelineFailed             pipelineStatus = "failed"
+	pipelineCanceled           pipelineStatus = "canceled"
+	pipelineSkipped            pipelineStatus = "skipped"
+	pipelineManual             pipelineStatus = "manual"
+	pipelineScheduled          pipelineStatus = "scheduled"
+)
+
+// checks is the state a pipeline in status p gives its commit's checks. A skipped
+// pipeline ran nothing that failed; one waiting on a manual job has not passed yet.
+func (p pipelineStatus) checks() forge.ChecksState {
+	switch p {
+	case pipelineSuccess, pipelineSkipped:
 		return forge.ChecksPassed
-	case "failed", "canceled":
+	case pipelineFailed, pipelineCanceled:
 		return forge.ChecksFailed
-	default:
-		// running, pending, created, waiting_for_resource, preparing, scheduled, manual
+	case pipelineCreated, pipelineWaitingForResource, pipelinePreparing, pipelinePending, pipelineRunning,
+		pipelineManual, pipelineScheduled:
 		return forge.ChecksPending
 	}
+	return forge.ChecksPending
+}
+
+func mapPipelineStatus(status string) forge.ChecksState {
+	s := pipelineStatus(strings.ToLower(strings.TrimSpace(status)))
+	if s == "" {
+		return forge.ChecksNone
+	}
+	return s.checks()
 }
 
 func (m glMR) toForgePR(checks forge.ChecksState) forge.PR {
@@ -384,6 +410,98 @@ func (c *Client) checksForMR(ctx context.Context, r forge.Repo, mr glMR) forge.C
 		return forge.ChecksNone
 	}
 	return mapPipelineStatus(pipelines[0].Status)
+}
+
+type glPipeline struct {
+	ID     int64          `json:"id"`
+	Ref    string         `json:"ref"`
+	Status pipelineStatus `json:"status"`
+	WebURL string         `json:"web_url"`
+}
+
+// CommitChecks is the combined state of commit sha's pipelines (the newest of each ref:
+// a branch's and a merge request's), with the first failed job of a failed one as a
+// digest of its trace.
+func (c *Client) CommitChecks(ctx context.Context, r forge.Repo, sha string) (forge.CommitStatus, error) {
+	out := forge.CommitStatus{SHA: sha}
+	q := url.Values{"sha": {sha}, "order_by": {"id"}, "sort": {"desc"}, "per_page": {"20"}}
+	endpoint := c.apiBase + projectPath(r.FullName()) + "/pipelines?" + q.Encode()
+	data, _, status, err := c.do(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return out, err
+	}
+	if status != http.StatusOK {
+		return out, mapHTTPError(status, data, "pipelines")
+	}
+	var pipelines []glPipeline
+	if err := json.Unmarshal(data, &pipelines); err != nil {
+		return out, fmt.Errorf("gitlab: decode pipelines: %w", err)
+	}
+	seen := map[string]bool{}
+	var failed *glPipeline
+	for _, p := range pipelines {
+		if seen[p.Ref] {
+			continue
+		}
+		seen[p.Ref] = true
+		st := p.Status.checks()
+		out.Checks = append(out.Checks, forge.Check{Name: fmt.Sprintf("pipeline #%d (%s)", p.ID, p.Ref), State: st, URL: p.WebURL})
+		if st == forge.ChecksFailed && failed == nil {
+			failed = &p
+		}
+	}
+	out.State = forge.Combine(out.Checks)
+	if failed != nil {
+		out.Failure = c.jobFailure(ctx, r, sha, failed.ID)
+	}
+	return out, nil
+}
+
+// jobFailure reads the trace of a failed pipeline's first failed job (one not allowed to
+// fail) and makes its digest; nil when it cannot be read.
+func (c *Client) jobFailure(ctx context.Context, r forge.Repo, sha string, pipelineID int64) *forge.CheckFailure {
+	endpoint := fmt.Sprintf("%s%s/pipelines/%d/jobs?scope[]=failed&per_page=100", c.apiBase, projectPath(r.FullName()), pipelineID)
+	data, _, status, err := c.do(ctx, http.MethodGet, endpoint, nil)
+	if err != nil || status != http.StatusOK {
+		return nil
+	}
+	var jobs []struct {
+		ID           int64  `json:"id"`
+		Name         string `json:"name"`
+		Stage        string `json:"stage"`
+		AllowFailure bool   `json:"allow_failure"`
+		WebURL       string `json:"web_url"`
+	}
+	if json.Unmarshal(data, &jobs) != nil {
+		return nil
+	}
+	for _, j := range jobs {
+		if j.AllowFailure {
+			continue
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s%s/jobs/%d/trace", c.apiBase, projectPath(r.FullName()), j.ID), nil)
+		if err != nil {
+			return nil
+		}
+		req.Header.Set("User-Agent", "syre")
+		if c.token != "" {
+			req.Header.Set("Authorization", "Bearer "+c.token)
+		}
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			return nil
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil
+		}
+		log, err := forge.ReadTail(resp.Body, forge.LogTailBytes, 0)
+		if err != nil {
+			return nil
+		}
+		return &forge.CheckFailure{Job: j.Name, URL: j.WebURL, Digest: forge.FailureDigest("GitLab CI", j.Name, sha, log)}
+	}
+	return nil
 }
 
 func (c *Client) MergePR(ctx context.Context, r forge.Repo, number int, req forge.MergeRequest) (forge.MergeResult, error) {

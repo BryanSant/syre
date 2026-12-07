@@ -177,7 +177,59 @@ http = "http://127.0.0.1:8081/healthz"
 		t.Fatalf("shop %+v", sv)
 	}
 	if _, err := Parse([]byte("[service.api]\nkind = \"binary\"\nartifact = \"a\"\nrun = \"{bin}\"\ncompose = \"c.yaml\"\n")); err == nil ||
-		!strings.Contains(err.Error(), "compose and images are a compose service's") {
+		!strings.Contains(err.Error(), "compose, images and image are a compose or image service's") {
 		t.Fatalf("a binary service with a compose file: %v", err)
+	}
+}
+
+// A compose service may pin an external image by digest; a tag alone is refused.
+func TestParseExternalImage(t *testing.T) {
+	const pinned = "ghcr.io/acme/db@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	f, err := Parse([]byte("[service.shop]\nkind = \"compose\"\ncompose = \"compose.yaml\"\nimages = { web = \"shop-web\", db = \"" + pinned + "\" }\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sv, _ := f.Service("shop")
+	if sv.Images["db"] != pinned || !ExternalImage(sv.Images["db"]) || ExternalImage(sv.Images["web"]) {
+		t.Fatalf("shop %+v", sv)
+	}
+	for _, bad := range []string{"ghcr.io/acme/db:16", "acme/db@sha256:0123", "ghcr.io/Acme/db@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"} {
+		_, err := Parse([]byte("[service.shop]\nkind = \"compose\"\ncompose = \"compose.yaml\"\nimages = { db = \"" + bad + "\" }\n"))
+		if err == nil || !strings.Contains(err.Error(), "images.db") {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+}
+
+// An image service names one image (a pipeline image, or an external one pinned by
+// digest) and nothing a machine runs.
+func TestParseImageService(t *testing.T) {
+	const pinned = "ghcr.io/acme/api@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	f, err := Parse([]byte(`[service.api]
+kind = "image"
+image = "api"
+
+[service.db]
+kind = "image"
+image = "` + pinned + `"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, _ := f.Service("api")
+	db, _ := f.Service("db")
+	if api.Kind != protocol.ServiceImage || api.Image != "api" || db.Image != pinned {
+		t.Fatalf("api %+v db %+v", api, db)
+	}
+	for bad, want := range map[string]string{
+		"[service.api]\nkind = \"image\"\n":                                                                    "names its image",
+		"[service.api]\nkind = \"image\"\nimage = \"ghcr.io/acme/api:v1\"\n":                                   "pinned by digest",
+		"[service.api]\nkind = \"image\"\nimage = \"api\"\nrun = \"x\"\n":                                      "an image service names its image",
+		"[service.api]\nkind = \"image\"\nimage = \"api\"\nsecrets = \"api\"\n":                                "the cluster that runs",
+		"[service.api]\nkind = \"compose\"\ncompose = \"c.yaml\"\nimages = { a = \"api\" }\nimage = \"api\"\n": "image is an image service's",
+	} {
+		if _, err := Parse([]byte(bad)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", bad, err, want)
+		}
 	}
 }

@@ -31,7 +31,7 @@ import (
 
 // Transfer execution on the daemon (SYR-M32P9, docs/design/transfer-channel.md; the
 // message flow is in internal/protocol/transfer_exec.go). As sender this daemon
-// prepares a bundle or tarball, then streams it, encoded with the grant's encoding, to
+// prepares a files tarball, then streams it, encoded with the grant's encoding, to
 // the receiver's syred receive over ssh or as relay chunks through the hub. As
 // receiver it checks expected grants, runs the relay sink into its staging dir and
 // moves staged data into place when the hub commits it.
@@ -132,32 +132,6 @@ func (d *Daemon) handleTransferMessage(ctx context.Context, env protocol.Envelop
 		if p, err := protocol.DecodePayload[protocol.TransferDiscardPayload](env); err == nil {
 			go d.transferDiscard(p)
 		}
-	case protocol.MsgTransferRemotePush:
-		p, err := protocol.DecodePayload[protocol.TransferRemotePushPayload](env)
-		go func() {
-			if err != nil {
-				reply(protocol.MsgTransferRemotePushRes, protocol.TransferRemoteResult{Error: err.Error()})
-				return
-			}
-			reply(protocol.MsgTransferRemotePushRes, d.transferRemotePush(ctx, p))
-		}()
-	case protocol.MsgTransferRemoteCleanup:
-		if p, err := protocol.DecodePayload[protocol.TransferRemotePushPayload](env); err == nil {
-			// Read the outbox now: a transfer.discard right behind this may drop it.
-			if prep, ok := d.outboxEntry(p.TransferID); ok {
-				go d.transferRemoteCleanup(ctx, p, prep)
-			}
-		}
-	case protocol.MsgTransferRemoteFetch:
-		p, err := protocol.DecodePayload[protocol.TransferRemoteFetchPayload](env)
-		go func() {
-			if err != nil {
-				reply(protocol.MsgTransferRemoteFetchRes, protocol.TransferRemoteResult{Error: err.Error()})
-				return
-			}
-			reply(protocol.MsgTransferRemoteFetchRes, d.transferRemoteFetch(ctx, p))
-		}()
-
 	// The relay: the receiver's side.
 	case protocol.MsgTransferRelayOpen:
 		p, err := protocol.DecodePayload[protocol.TransferRelayPayload](env)
@@ -251,36 +225,14 @@ func (d *Daemon) transferPrepare(ctx context.Context, p protocol.TransferPrepare
 	out := filepath.Join(dir, p.TransferID)
 	var prep payload.Prepared
 	var err error
-	switch p.Kind {
-	case protocol.TransferKindBundle:
-		repo, verr := gitutil.ValidateWorkdir(p.Repo, d.cfg.AllowedRoots)
-		if verr != nil {
-			return fail(verr)
-		}
-		prep, err = payload.Bundle(ctx, repo, p.Refs, out)
-	case protocol.TransferKindWorktree:
-		src := p.Dir
-		if src == "" {
-			src = p.Repo
-		}
-		wt, verr := gitutil.ValidateWorkdir(src, d.cfg.AllowedRoots)
-		if verr != nil {
-			return fail(verr)
-		}
-		prep, err = payload.Tarball(ctx, wt, out)
-	case protocol.TransferKindFiles:
-		src := p.Dir
-		if src == "" {
-			src = p.Repo
-		}
-		base, verr := gitutil.ValidateWorkdir(src, d.cfg.AllowedRoots)
-		if verr != nil {
-			return fail(verr)
-		}
-		prep, err = payload.Files(ctx, base, p.Paths, out)
-	default:
+	if p.Kind != protocol.TransferKindFiles {
 		return fail(fmt.Errorf("%w: kind %q", transferkey.ErrMalformed, p.Kind))
 	}
+	base, verr := gitutil.ValidateWorkdir(p.Dir, d.cfg.AllowedRoots)
+	if verr != nil {
+		return fail(verr)
+	}
+	prep, err = payload.Files(ctx, base, p.Paths, out)
 	if err != nil {
 		_ = os.Remove(out)
 		return fail(err)
@@ -289,8 +241,7 @@ func (d *Daemon) transferPrepare(ctx context.Context, p protocol.TransferPrepare
 	d.xfer.init()
 	d.xfer.outbox[p.TransferID] = prep
 	d.xfer.mu.Unlock()
-	return protocol.TransferPrepareResult{OK: true, Bytes: prep.Bytes, SHA256: prep.SHA256, Files: prep.Files,
-		Refs: prep.Refs, RemoteURL: prep.RemoteURL, Repo: prep.Repo}
+	return protocol.TransferPrepareResult{OK: true, Bytes: prep.Bytes, SHA256: prep.SHA256, Files: prep.Files}
 }
 
 func (d *Daemon) outboxEntry(id string) (payload.Prepared, bool) {
@@ -1044,72 +995,6 @@ func (d *Daemon) transferDiscard(p protocol.TransferDiscardPayload) {
 			_ = os.Remove(prep.File)
 		}
 	}
-}
-
-// --- the shared-remote path ---------------------------------------------------------
-
-func (d *Daemon) transferRemotePush(ctx context.Context, p protocol.TransferRemotePushPayload) protocol.TransferRemoteResult {
-	prep, ok := d.outboxEntry(p.TransferID)
-	if !ok || len(prep.Refs) == 0 {
-		return protocol.TransferRemoteResult{Error: "no bundle is prepared for this transfer"}
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	refs, err := payload.Push(ctx, prep.Repo, p.RemoteURL, p.TransferID, prep.Refs)
-	if err != nil {
-		return protocol.TransferRemoteResult{Error: err.Error()}
-	}
-	return protocol.TransferRemoteResult{OK: true, Refs: refs}
-}
-
-func (d *Daemon) transferRemoteCleanup(ctx context.Context, p protocol.TransferRemotePushPayload, prep payload.Prepared) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	if err := payload.Cleanup(ctx, prep.Repo, p.RemoteURL, p.TransferID, prep.Refs); err != nil {
-		d.logger.Warn("transfer: remote refs not deleted", "transfer_id", p.TransferID, "err", err)
-	}
-}
-
-func (d *Daemon) transferRemoteFetch(ctx context.Context, p protocol.TransferRemoteFetchPayload) protocol.TransferRemoteResult {
-	g, err := d.verifyExpected(p.Grant, p.SenderPubKey)
-	if err != nil {
-		return protocol.TransferRemoteResult{Error: err.Error()}
-	}
-	repo, err := gitutil.ValidateWorkdir(p.Repo, d.cfg.AllowedRoots)
-	if err != nil {
-		return protocol.TransferRemoteResult{Error: err.Error()}
-	}
-	if err := transferkey.LedgerFor(d.stateDir()).Spend(g, time.Now()); err != nil {
-		return protocol.TransferRemoteResult{Error: err.Error()}
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	refs, err := payload.Fetch(ctx, repo, p.RemoteURL, prepIDFromRefs(p.Refs), p.Refs)
-	if err != nil {
-		return protocol.TransferRemoteResult{Error: err.Error()}
-	}
-	return protocol.TransferRemoteResult{OK: true, Refs: refs}
-}
-
-// prepIDFromRefs is the transfer namespace the pushed refs share
-// (refs/syre/transfer/<id>/...), "" when they don't share one.
-func prepIDFromRefs(refs map[string]string) string {
-	id := ""
-	for r := range refs {
-		rest, ok := strings.CutPrefix(r, protocol.TransferRemoteRefPrefix)
-		if !ok {
-			return ""
-		}
-		this, _, _ := strings.Cut(rest, "/")
-		if id != "" && this != id {
-			return ""
-		}
-		id = this
-	}
-	if !hubkey.ValidWorkerID(id) {
-		return ""
-	}
-	return id
 }
 
 // pruneDir removes files in dir older than maxAge.

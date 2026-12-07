@@ -31,8 +31,13 @@ func hubLayout(cfg config.ControllerConfig, configFile string) backup.Layout {
 	}
 	hubKey := filepath.Join(dir, controller.HubKeyFileName)
 	gitKey := filepath.Join(dir, githostssh.HostKeyFileName)
+	// A bucket keeps its blobs itself: the backup lists none.
+	blobsDir := cfg.Blobs.Dir
+	if cfg.Blobs.Kind() != config.BlobBackendDisk {
+		blobsDir = ""
+	}
 	return backup.Layout{
-		DBPath: cfg.DBPath, Config: configFile, GitDir: cfg.Git.Dir, BlobsDir: cfg.Blobs.Dir,
+		DBPath: cfg.DBPath, Config: configFile, GitDir: cfg.Git.Dir, BlobsDir: blobsDir,
 		Files: map[backup.Role]string{
 			backup.RoleTokens:     resolveTokensFile(cfg),
 			backup.RoleSecretKey:  secretKey,
@@ -81,6 +86,9 @@ func newBackupCmd() *cobra.Command {
 			var notes []string
 			if os.Getenv(secrets.KeyEnv) != "" {
 				notes = append(notes, "the secret key came from $"+secrets.KeyEnv+": it is not in this backup; restore with the same value")
+			}
+			if k := cfg.Blobs.Kind(); k != config.BlobBackendDisk {
+				notes = append(notes, fmt.Sprintf("the blobs are in the %s bucket %s, which keeps them: the backup holds none", k, cfg.Blobs.Bucket))
 			}
 			path, m, err := backup.Create(cmd.Context(), hubLayout(cfg, configPath), backup.Options{OutDir: out, Blobs: withBlobs, Version: version, Notes: notes})
 			if err != nil {

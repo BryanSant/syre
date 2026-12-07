@@ -66,8 +66,8 @@ func (s *Service) onPut(ctx context.Context, from fleet.Link, env protocol.Envel
 		refuse("%v", err)
 		return
 	}
-	if s.scope == nil || !s.scope.AcceptsUpload(ctx, from.Machine, p.RunID) {
-		refuse("pipeline run %s is not running on this machine", p.RunID)
+	if s.scope == nil || !s.scope.AcceptsUpload(ctx, from.Machine, p.Scope) {
+		refuse("this machine has no work %q that uploads blobs", p.Scope)
 		return
 	}
 	if p.Size < 0 || s.max > 0 && p.Size > s.max {

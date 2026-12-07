@@ -1,7 +1,9 @@
 # The git host (design)
 
-Status: built (F5): smart HTTP, SSH, mirrors on machines, `syre backup` and `syre restore`.
-Linked from [factory.md](factory.md); a domain as [modules.md](modules.md) describes.
+Status: built (F5): smart HTTP, SSH, mirrors on machines, `syre backup` and `syre restore`;
+F8 part a added polling of repos with an external remote ([Pushes made outside
+Syre](#pushes-made-outside-syre)). Linked from [factory.md](factory.md); a domain as
+[modules.md](modules.md) describes.
 
 The hub can host a project's repos itself, so a project needs no GitHub, GitLab or
 Forgejo: the code, its pipeline runs, its releases and its deploys all live with the
@@ -140,6 +142,44 @@ nothing. For a hosted repo the delivery's own `events.MergeLanded` starts no run
 pipeline domain skips hosted repos there), so a merge is one run, not two; MergeLanded
 is still published, for the incident domain's record of the fix.
 
+## Pushes made outside Syre
+
+A repo with an **external remote** (GitHub, GitLab, any git server) is pushed to by people
+and other tools, not only by Syre's delivery. The hub adds no public endpoint for a
+webhook (plan decision 6), so the git host **polls** (`internal/githost/poll.go`):
+
+- Every `[git] poll_seconds` (60 by default; `-1` turns it off) it reads the default
+  branch head of every repo with a remote that is not hosted: the repo's configured
+  default branch, else the remote's `HEAD`. The read is **`git ls-remote`**, the cheapest
+  way that works for any remote: one small request (protocol v2 sends only the refs asked
+  for), no forge API and so no API rate limit, and SSH remotes too. A repo seen the first
+  time is recorded only: what was there before Syre looked is not a push.
+- **When the head moved**, the new head is recorded (table `remote_heads`: repo, branch,
+  sha, failures, error, checked, next and changed times) with a **`RefsUpdated`** of
+  `Polled: true` (the repo and its project, the branch, its old and new commit) in one
+  transaction: the event a push to a hosted repo publishes. The pipeline domain's
+  subscriber queues a run at the new head (trigger `push`). The mirror subscriber ignores a
+  polled event (only hosted repos have mirrors).
+- **Backoff.** A read that fails (the remote is unreachable, a credential is refused, the
+  branch is gone) is retried after the interval doubled per failure in a row, at most 30
+  minutes; the first failure is logged, the error is recorded with the head, and a success
+  clears it.
+- **Credentials.** git reads the remote with the hub machine's own configuration
+  (credential helpers, SSH keys), never prompting (`GIT_TERMINAL_PROMPT=0`). When a person
+  stored a token for an HTTPS remote's host (`PUT /api/forges/{host}/token`), it goes to
+  git as an `Authorization` header in git's environment (`GIT_CONFIG_*`), never on its
+  command line; a token inside a remote URL is redacted from errors.
+
+**A commit Syre delivered itself is built once.** Delivery's merge is pushed to the remote
+and published as `events.MergeLanded`, whose run the pipeline domain queues (trigger
+`merge`). The git host subscribes too (`githost.note-delivered-head`): it records the
+merge's commit as the repo's known head (or, when the forge did not name the commit, reads
+the remote at once), so the next poll sees no change. A poll that comes first (between the
+push and the event) still publishes; for a polled change the pipeline domain queues a run
+only if no run of that commit exists on the branch, nor one queued by ref that will build
+the branch's head when it starts (`pipeline.Request.Once`). Either way one run. A head that
+moved while it was recorded is kept (a poll and a merge record under one lock per repo).
+
 ## Delivery
 
 `direct` works unchanged: the merge runs on the machine that worked the issue, in its
@@ -239,6 +279,14 @@ so (`missing`), and the hub forgets what it confirmed and sends everything once.
 pending sync's bundle is pinned in the blob store (`blob.Referrer`); afterwards the
 retention sweep removes it.
 
+## Shadow repos
+
+Next to the hosted repos, `<git dir>/shadow/<repo id>.git` holds each repo's chat turn
+snapshots, for every repo Syre works in, hosted or not ([snapshots.md](snapshots.md)). The
+git host makes them with the same bare-repo machinery (`Service.Shadow`, `DeleteShadow`,
+`GCShadow`) for the snapshot domain; no URL serves them, and a hosted repo's shadow
+borrows its objects (`objects/info/alternates`). `syre backup` does not include them.
+
 ## Backup
 
 The hub is the only copy of a hosted repo's code, so `syre backup` ships with the git
@@ -290,4 +338,5 @@ dir = "/srv/syre/git"     # default <home>/git
 max_request_mb = 2048     # one push, after gzip
 timeout_minutes = 30      # one git request
 ssh_listen = ":2222"      # git over SSH; unset (the default): off
+poll_seconds = 60         # read repos' external remotes for outside pushes; -1: never
 ```

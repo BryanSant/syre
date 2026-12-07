@@ -122,10 +122,14 @@ type browserClient struct {
 // Hub manages connected worker daemons, browser PWA subscribers,
 // ref-counted on-demand PTY streaming, task waiters, and stale worker reaping.
 type Hub struct {
-	// migrating marks tasks a migration is moving (migrate.go).
+	// migrating marks tasks a migration is moving (migrate.go); placed remembers the source
+	// repositories of the checkouts migrations and machine switches restored.
 	migrating migrations
-	// cross tracks in-flight cross-agent reviews (crossreview.go).
-	cross crossReviews
+	placed    placedSources
+	// switches marks chats a machine switch is moving; sessionMoves are the agent session
+	// files in transit (chat_switch.go).
+	switches     chatSwitches
+	sessionMoves sessionMoves
 	// shedCooldown keeps issue runs off a machine that just shed one (guardrails.go).
 	shedCooldown shedCooldowns
 	// people caches detected display names by login (people.go).
@@ -438,10 +442,11 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 	h.goBackground(h.directiveLoop)
 	// Web Push: escalate questions that block too long (push_events.go).
 	h.goBackground(h.pushQuestionsLoop)
-	// External trackers (ka, ...): pull then push on an interval and after issue changes.
+	// External trackers (ka, GitHub Issues, Linear, Jira): pull then push on an interval
+	// and after issue changes (docs/design/trackers.md).
 	h.trackers = &tracker.Syncer{
 		Store:     st,
-		Factories: trackerFactories(),
+		Factories: trackerFactories(trackerCreds{h}),
 		Logger:    h.logger,
 		OnIssue:   func(tk store.Issue) { h.broadcastFleetUpdate("issue", tk) },
 	}

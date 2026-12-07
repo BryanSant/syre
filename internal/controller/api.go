@@ -381,7 +381,6 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/tasks/{id}/events", s.requireBrowserAuth(s.byRef(ids.Task, s.handleTaskEvents)))
 	s.mux.Handle("POST /api/tasks/{id}/control", s.requireBrowserAuth(s.byRef(ids.Task, s.handleTaskControl)))
 	s.mux.Handle("POST /api/chats/{id}/control", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleChatControl)))
-	s.mux.Handle("POST /api/tasks/{id}/review", s.requireBrowserAuth(s.byRef(ids.Task, s.handleReviewTask)))
 	s.mux.Handle("GET /api/tasks/{id}/delivery", s.requireBrowserAuth(s.byRef(ids.Task, s.handleTaskDeliveryPlan)))
 	s.mux.Handle("GET /api/tasks/{id}/acceptance", s.requireBrowserAuth(s.byRef(ids.Task, s.handleTaskAcceptance)))
 	s.mux.Handle("PUT /api/tasks/{id}/expedite", s.requireBrowserAuth(s.byRef(ids.Task, s.handleExpedite("task"))))
@@ -410,7 +409,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/review-decisions", s.requireBrowserAuth(s.handleReviewDecisions))
 	s.mux.Handle("GET /api/audit", s.requireBrowserAuth(s.handleListAudit))
 	// Transfer execution (SYR-M32P9): move repo state between machines, probe a pair.
-	s.mux.Handle("POST /api/transfers", s.requireBrowserAuth(s.handleMoveRepoState))
+	s.mux.Handle("POST /api/transfers", s.requireBrowserAuth(s.handleMoveFiles))
 	s.mux.Handle("POST /api/transfers/probe", s.requireBrowserAuth(s.handleProbeTransfer))
 
 	// Human control (PRD §5.8a): interventions, holds, open requests, the fleet timeline.
@@ -423,6 +422,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST /api/chats/{id}/suspend", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleSuspendChat)))
 	s.mux.Handle("POST /api/chats/{id}/resume", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleResumeChat)))
 	s.mux.Handle("POST /api/chats/{id}/stop", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleStopChat)))
+	s.mux.Handle("POST /api/chats/{id}/switch-machine", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleSwitchChatMachine)))
 	s.mux.Handle("POST /api/chats/{id}/veto", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleVetoChat)))
 	s.mux.Handle("POST /api/chats/{id}/release", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleReleaseChat)))
 	s.mux.Handle("GET /api/chats/{id}/release-hint", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleChatReleaseHint)))

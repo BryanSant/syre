@@ -29,6 +29,9 @@ type fakeForge struct {
 	mergeFn        func(forge.MergeRequest) (forge.MergeResult, error)
 	reviewComments []forge.ReviewComment
 	baseUpdates    []string
+	// checks are commits' external CI (CommitChecks), by sha; none when absent.
+	checks     map[string]forge.CommitStatus
+	checkCalls int
 }
 
 func (f *fakeForge) Detect(_ context.Context, remoteURL string) (forge.Repo, error) {
@@ -454,7 +457,7 @@ func TestDeliveryModeDirectPassesTaskSIDAndSurfacesMergeMessage(t *testing.T) {
 	ctx := context.Background()
 	_ = e.th.st.CreateTask(ctx, store.Task{
 		ID: "t-dirmsg", SID: "S42", WorkerID: "w1", Agent: "mock",
-		Workdir: "/r/.syre-worktrees/S42", Branch: "syre/S42",
+		Workdir: "/r/.syre/checkouts/S42/r", Branch: "syre/S42",
 		Title: "Local merge", Prompt: "local merge", Status: protocol.TaskStatusCompleted,
 	})
 
@@ -487,6 +490,26 @@ func TestDeliveryModeDirectPassesTaskSIDAndSurfacesMergeMessage(t *testing.T) {
 	if rv.DeliveryStatus != store.DeliveryStatusDelivered || !strings.Contains(rv.DeliveryMessage, "syre/merged/S42") {
 		t.Fatalf("direct merge review = %+v", rv)
 	}
+}
+
+func (f *fakeForge) CommitChecks(_ context.Context, _ forge.Repo, sha string) (forge.CommitStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.checkCalls++
+	if st, ok := f.checks[sha]; ok {
+		return st, nil
+	}
+	return forge.CommitStatus{SHA: sha, State: forge.ChecksNone}, nil
+}
+
+func (f *fakeForge) setChecks(sha string, st forge.CommitStatus) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.checks == nil {
+		f.checks = map[string]forge.CommitStatus{}
+	}
+	st.SHA = sha
+	f.checks[sha] = st
 }
 
 func (f *fakeForge) UpdatePRBase(_ context.Context, _ forge.Repo, _ int, base string) error {

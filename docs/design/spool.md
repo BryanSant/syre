@@ -45,6 +45,7 @@ One spool per daemon identity: `<state dir>/spool/<worker id>/` (`~/.syre` or
 | session activity, shells and sub-agents included (`activity`, collapse key = the session) | |
 | heartbeat vitals, with their sample time (`vitals`) | |
 | pipeline run step reports (`task_event`) and results (`final_status`, fsynced at once; [factory.md](factory.md#pipeline-runs)) | |
+| chat turns' snapshot records, `snapshot.turn` (`final_status`; [snapshots.md](snapshots.md)): the hub pulls their objects when the machine is current | the answers to the hub's pulls and restores (`snapshot.pushed`, `snapshot.restored`): the hub asks again on the next link |
 
 Vitals are sampled for the daemon's whole lifetime, connected or not (every 10 s while a
 session runs, otherwise every minute), so the gap has vitals too.

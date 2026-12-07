@@ -93,7 +93,7 @@ func script(path, content string) protocol.RunbookScript {
 }
 
 func step(name, check, apply string) protocol.RunbookStep {
-	return protocol.RunbookStep{Name: name, Check: check, Apply: apply, TimeoutMS: 60_000}
+	return protocol.RunbookStep{Kind: protocol.RunbookStepScript, Name: name, Check: check, Apply: apply, TimeoutMS: 60_000}
 }
 
 func outcomes(steps []protocol.RunbookStepReport) []string {
@@ -110,7 +110,7 @@ func TestApplyChecksAppliesAndChecksAgain(t *testing.T) {
 	steps := []protocol.RunbookStep{
 		step("curl", "has:curl", "a.sh"),
 		step("caddy", "has:caddy", "b.sh"),
-		{Name: "debian-only", Check: "has:x", Apply: "a.sh", Requires: protocol.RunbookRequires{Distro: "fedora"}},
+		{Kind: protocol.RunbookStepScript, Name: "debian-only", Check: "has:x", Apply: "a.sh", Requires: protocol.RunbookRequires{Distro: "fedora"}},
 	}
 	steps[1].Privileged = true
 	scripts := []protocol.RunbookScript{script("a.sh", "make:curl"), script("b.sh", "print:installing caddy\nenv\nmake:caddy")}

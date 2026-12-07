@@ -1,0 +1,28 @@
+{
+  "status": "success",
+  "data": {
+    "alerts": [
+      {
+        "labels": {"alertname": "QueueBacklog", "grafana_folder": "Shop", "service": "worker", "env": "production", "__alert_rule_uid__": "bdk9x2"},
+        "annotations": {"summary": "the order queue holds more than 10k messages"},
+        "state": "Alerting",
+        "activeAt": "2026-12-06T14:50:00Z",
+        "value": "1.2e+04"
+      },
+      {
+        "labels": {"alertname": "SlowStart", "grafana_folder": "Shop", "service": "worker", "__alert_rule_uid__": "c11f0a"},
+        "annotations": {},
+        "state": "Pending",
+        "activeAt": "2026-12-06T14:58:00Z",
+        "value": "3"
+      },
+      {
+        "labels": {"alertname": "AllGood", "__alert_rule_uid__": "d22e1b"},
+        "annotations": {},
+        "state": "Normal",
+        "activeAt": null,
+        "value": "0"
+      }
+    ]
+  }
+}

@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,11 +23,15 @@ import (
 	"github.com/BryanSant/syre/internal/worker/redact"
 )
 
-// Cmd is one command of a step: its check (a shell command line) or its apply script (a
-// path among the runbook's scripts). Exactly one of Shell and Script is set.
+// Cmd is one command of a step: its check (a shell command line), its apply script (a
+// path among the runbook's scripts), or a program and its arguments (a tofu step's
+// `tofu init`, `plan`, `apply`) run in Dir, a directory among the scripts'. Exactly one
+// of Shell, Script and Exec is set.
 type Cmd struct {
 	Shell  string
 	Script string
+	Exec   []string
+	Dir    string
 	// Privileged runs it as root.
 	Privileged bool
 	Timeout    time.Duration
@@ -67,6 +72,7 @@ func Digest(b []byte) string {
 // VerifyScripts checks every script the steps name is there, once, matching its digest.
 func VerifyScripts(steps []protocol.RunbookStep, scripts []protocol.RunbookScript) error {
 	have := map[string]bool{}
+	var paths []string
 	for _, s := range scripts {
 		if s.Path == "" || spec.ScriptPath(s.Path) != s.Path || strings.HasPrefix(s.Path, "../") || strings.HasPrefix(s.Path, "/") {
 			return fmt.Errorf("script %q is not a clean repo path", s.Path)
@@ -78,10 +84,20 @@ func VerifyScripts(steps []protocol.RunbookStep, scripts []protocol.RunbookScrip
 			return fmt.Errorf("script %s does not match its digest (%s, the hub pinned %s); nothing was run", s.Path, short(got), short(s.Digest))
 		}
 		have[s.Path] = true
+		paths = append(paths, s.Path)
 	}
 	for _, st := range steps {
-		if !have[st.Apply] {
-			return fmt.Errorf("step %s names script %s, which was not sent", st.Name, st.Apply)
+		switch st.Kind {
+		case protocol.RunbookStepTofu:
+			if st.Tofu == nil || !slices.ContainsFunc(paths, func(p string) bool { return spec.InDir(p, st.Tofu.Dir) }) {
+				return fmt.Errorf("step %s is a tofu module whose files were not sent", st.Name)
+			}
+		case protocol.RunbookStepScript:
+			if !have[st.Apply] {
+				return fmt.Errorf("step %s names script %s, which was not sent", st.Name, st.Apply)
+			}
+		default:
+			return fmt.Errorf("step %s is of kind %q, which this syred does not run", st.Name, st.Kind)
 		}
 	}
 	return nil
@@ -104,11 +120,34 @@ const (
 	EnvUser = "SYRE_RUNBOOK_USER"
 )
 
+// Options change how Apply runs a runbook.
+type Options struct {
+	// Plan is a plan pass: every step's check runs and nothing is applied; a step whose
+	// check finds work is planned (a tofu step's plan file is kept in PlanDir, its plan in
+	// the report).
+	Plan bool
+	// PlanDir holds the tofu steps' plan files (<step>.tfplan): kept from a plan pass for
+	// the apply of the same application ("": the module's own directory, not kept).
+	PlanDir string
+	// Saved are the plans a plan pass of this application made and a person approved (by
+	// step): a tofu step applies its saved plan file instead of planning anew.
+	Saved map[string]string
+	// Guest is a proof on a disposable guest: tofu steps are skipped (they change
+	// infrastructure, not the host, and are planned on the target instead).
+	Guest bool
+}
+
 // Apply runs steps through r: for each step whose requires the host meets, its check;
 // when that fails, its apply script, then the check again. The first failure stops the
 // run (the steps after it are skipped). report sees every step as it moves (pending,
 // running, its outcome); the result lists every step. Output tails are redacted.
 func Apply(ctx context.Context, r Runner, steps []protocol.RunbookStep, scripts []protocol.RunbookScript,
+	report func(protocol.RunbookStepReport)) protocol.RunbookResult {
+	return ApplyWith(ctx, r, steps, scripts, Options{}, report)
+}
+
+// ApplyWith is Apply with options: a plan pass, kept and saved tofu plans, a guest.
+func ApplyWith(ctx context.Context, r Runner, steps []protocol.RunbookStep, scripts []protocol.RunbookScript, opts Options,
 	report func(protocol.RunbookStepReport)) protocol.RunbookResult {
 	started := time.Now().UTC()
 	res := protocol.RunbookResult{StartedAt: started}
@@ -143,6 +182,11 @@ func Apply(ctx context.Context, r Runner, steps []protocol.RunbookStep, scripts 
 			res.Steps[i].Outcome, res.Steps[i].Note = protocol.RunbookStepSkipped, "not for this host: "+why
 			continue
 		}
+		if opts.Guest && st.Kind == protocol.RunbookStepTofu {
+			res.Steps[i].Outcome, res.Steps[i].Note = protocol.RunbookStepSkipped, "a tofu step changes infrastructure, not the host: "+
+				"it is planned on the target before a person approves it, never applied from a guest"
+			continue
+		}
 		needRoot = needRoot || st.Privileged
 	}
 	for _, s := range res.Steps {
@@ -163,7 +207,13 @@ func Apply(ctx context.Context, r Runner, steps []protocol.RunbookStep, scripts 
 		if ctx.Err() != nil {
 			return fail("stopped before step "+st.Name+": "+context.Cause(ctx).Error(), "stopped")
 		}
-		out := runStep(ctx, r, i, st, report)
+		var out protocol.RunbookStepReport
+		switch st.Kind {
+		case protocol.RunbookStepTofu:
+			out = runTofu(ctx, r, i, st, opts, report)
+		case protocol.RunbookStepScript:
+			out = runStep(ctx, r, i, st, opts.Plan, report)
+		}
 		res.Steps[i] = out
 		report(out)
 		if out.Outcome == protocol.RunbookStepFailed {
@@ -174,8 +224,8 @@ func Apply(ctx context.Context, r Runner, steps []protocol.RunbookStep, scripts 
 	return res
 }
 
-// runStep runs one step: check, apply, check.
-func runStep(ctx context.Context, r Runner, i int, st protocol.RunbookStep, report func(protocol.RunbookStepReport)) protocol.RunbookStepReport {
+// runStep runs one step: check, apply, check (a plan pass: the check only).
+func runStep(ctx context.Context, r Runner, i int, st protocol.RunbookStep, plan bool, report func(protocol.RunbookStepReport)) protocol.RunbookStepReport {
 	start := time.Now().UTC()
 	rep := protocol.RunbookStepReport{Index: i, Name: st.Name, Outcome: protocol.RunbookStepRunning, StartedAt: &start}
 	report(rep)
@@ -194,6 +244,9 @@ func runStep(ctx context.Context, r Runner, i int, st protocol.RunbookStep, repo
 	}
 	if before.Exit == 0 && !before.TimedOut {
 		return end(protocol.RunbookStepSatisfied, "", 0, nil)
+	}
+	if plan {
+		return end(protocol.RunbookStepPlanned, "its check fails: applying runs "+st.Apply, 0, before.Output)
 	}
 	timeout := time.Duration(st.TimeoutMS) * time.Millisecond
 	if timeout <= 0 {

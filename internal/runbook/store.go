@@ -50,8 +50,9 @@ type Store interface {
 	// ListApplications returns applications without their targets, newest first.
 	ListApplications(ctx context.Context, f ApplicationFilter) ([]Application, error)
 	// SetApplicationState moves an application that has not ended from one of from to
-	// state, with its reasons (when state awaits approval), its targets' new state (when
-	// targets is not ""), and evs in the same transaction. False when it was not in from.
+	// state, with its reasons (when state awaits approval), its waiting or planned
+	// targets' new state (when targets is not ""), and evs in the same transaction. False
+	// when it was not in from.
 	SetApplicationState(ctx context.Context, id string, from []State, state State, reasons []Reason, targets TargetState, evs ...Event) (bool, error)
 	// ApproveApplication moves an application awaiting approval to queued (its targets
 	// too), approved by g.Approver, and records g in the same transaction; false when it
@@ -68,6 +69,8 @@ type Store interface {
 	RequeueTarget(ctx context.Context, appID, machine string) error
 	// PutTargetStep records one step of an applying target.
 	PutTargetStep(ctx context.Context, appID, machine string, step protocol.RunbookStepReport) error
+	// PlanTarget records an applying target's plan pass: it is planned, with plan.
+	PlanTarget(ctx context.Context, appID, machine string, plan []protocol.RunbookStepReport) error
 	// FinishTarget ends a target that has not ended; false when it had.
 	FinishTarget(ctx context.Context, t Target, at time.Time) (bool, error)
 	// ListTargets returns targets in these states (any for none), of machine ("" any).

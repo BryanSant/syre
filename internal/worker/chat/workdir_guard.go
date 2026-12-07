@@ -278,7 +278,7 @@ func ResolveSessionWorkspaceRoots(cwd string, worktrees []protocol.TaskWorktree,
 			return []string{wr}
 		}
 	}
-	// Also detect <base>/.syre/issues/<sid> lexically if WorkdirRoot wasn't explicitly populated.
+	// Also detect <base>/.syre/checkouts/<sid> lexically if WorkdirRoot wasn't explicitly populated.
 	if base := managedSyreBaseDir(cleanCwd); base != "" && !isUnsafeWorkspaceRoot(base, home) {
 		return []string{base}
 	}
@@ -311,11 +311,11 @@ func ResolveSessionWorkspaceRoots(cwd string, worktrees []protocol.TaskWorktree,
 	return nil
 }
 
-// managedSyreBaseDir returns <base> when p sits inside <base>/.syre/issues/...
+// managedSyreBaseDir returns <base> when p sits inside <base>/.syre/checkouts/...
 // (or <base>/.syre/clones/...), otherwise "".
 func managedSyreBaseDir(p string) string {
 	slash := filepath.ToSlash(filepath.Clean(p))
-	for _, marker := range []string{"/.syre/issues/", "/.syre/clones/"} {
+	for _, marker := range []string{"/.syre/checkouts/", "/.syre/clones/"} {
 		if idx := strings.Index(strings.ToLower(slash), marker); idx > 0 {
 			return filepath.Clean(filepath.FromSlash(slash[:idx]))
 		}

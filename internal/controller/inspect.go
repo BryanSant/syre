@@ -16,7 +16,7 @@ import (
 )
 
 // inspectToolDescription is the shared MCP and orchestrator description of inspect.
-const inspectToolDescription = "Read a capped page (200 lines default, max 2000) of an issue/task record. kind: digest, diff_stat, diff, stderr, log, transcript, file, result; events, audit (target: machine, task or none); placement (why it went where), profile (work key resource use per machine class), attempts (runs, failures, migrations), rules (placement rules; target optional), pipeline (target: project, repo or run; repo optional). offset=next_offset pages on."
+const inspectToolDescription = "Read a capped page (200 lines default, max 2000) of a record; offset=next_offset pages on. target: an issue or task (placement, attempts; profile: or a work key); events, audit: a machine, task or none; rules: optional; pipeline, deploy, incident, runbook: a project or one of its records; blame: repo= and path=file:line."
 
 const (
 	transcriptBatch    = 5000
@@ -110,6 +110,12 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 	if req.Kind == protocol.InspectKindIncident {
 		return s.inspectIncident(ctx, req)
 	}
+	if req.Kind == protocol.InspectKindSnapshot {
+		return s.inspectSnapshot(ctx, req)
+	}
+	if req.Kind == protocol.InspectKindBlame {
+		return s.inspectBlame(ctx, req)
+	}
 	if req.Kind == protocol.InspectKindRunbook {
 		return s.inspectRunbook(ctx, req)
 	}
@@ -202,7 +208,8 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 		return s.fetchEdge(ctx, res, task.WorkerID, "", "", req)
 	case protocol.InspectKindEvents, protocol.InspectKindAudit, protocol.InspectKindProfile,
 		protocol.InspectKindPlacement, protocol.InspectKindAttempts, protocol.InspectKindRules,
-		protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident, protocol.InspectKindRunbook:
+		protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident, protocol.InspectKindRunbook,
+		protocol.InspectKindSnapshot, protocol.InspectKindBlame:
 		// Answered above.
 	}
 	return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: fmt.Sprintf("unknown inspect kind %q", req.Kind)}
@@ -215,7 +222,7 @@ func validInspectKind(kind protocol.InspectKind) bool {
 		protocol.InspectKindFile, protocol.InspectKindResult, protocol.InspectKindEvents,
 		protocol.InspectKindAudit, protocol.InspectKindProfile, protocol.InspectKindPlacement,
 		protocol.InspectKindAttempts, protocol.InspectKindRules, protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident,
-		protocol.InspectKindRunbook:
+		protocol.InspectKindRunbook, protocol.InspectKindSnapshot, protocol.InspectKindBlame:
 		return true
 	default:
 		return false
@@ -477,7 +484,7 @@ func compactEventLine(ev protocol.AgentChatEvent) string {
 	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
 		protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitationOK, protocol.EventUsage,
 		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventTitle,
-		protocol.EventNotice, protocol.EventSteerHeard:
+		protocol.EventNotice, protocol.EventSteerHeard, protocol.EventMachineSwitched:
 	}
 	return ""
 }

@@ -13,39 +13,39 @@ import (
 
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/checkout"
 )
 
-// provisionedBindings is the result of provisioning per-repo worktrees under
-// <workdirRoot>/.syre/issues/<issueDirName>/<repoName>.
+// provisionedBindings is the result of provisioning per-repo checkouts under
+// <workdirRoot>/.syre/checkouts/<sid>/<repoName> (docs/design/checkouts.md).
 type provisionedBindings struct {
 	workdir          string
 	worktrees        []protocol.TaskWorktree
 	worktreeBaseSHAs map[string]string
 	baseSHA          string
-	created          []gitutil.WorktreeInfo
+	// created are the checkouts this provisioning made (a reused one is not).
+	created []string
 }
 
-// undo removes any worktrees newly created by provisionBindings (e.g. when launch fails).
+// undo removes the checkouts newly made by provisionBindings (e.g. when launch fails).
 func (p *provisionedBindings) undo(logger *slog.Logger, ownerID string) {
-	if p == nil || (len(p.created) == 0 && p.workdir == "") {
+	if p == nil || len(p.created) == 0 {
 		return
 	}
 	cctx, ccancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer ccancel()
-	for _, info := range p.created {
-		// RemoveTaskWorktree reaps the decision checkpoints too, and reports it when it can't.
-		if rmErr := gitutil.RemoveTaskWorktree(cctx, info); rmErr != nil && logger != nil {
-			logger.Warn("failed to remove worktree after launch failure", "owner_id", ownerID, "path", info.Path, "err", rmErr)
+	for _, path := range p.created {
+		// Nothing ran in it: its branch is not kept.
+		if err := gitutil.RemoveCheckout(cctx, path, false); err != nil && logger != nil {
+			logger.Warn("failed to remove a checkout after launch failure", "owner_id", ownerID, "path", path, "err", err)
 		}
 	}
-	if len(p.created) > 0 && p.workdir != "" {
-		_ = os.Remove(p.workdir) // only when empty: a worktree that could not be removed keeps it, and is logged above
-	}
+	p.created = nil
 }
 
-// resolveWorkdirRoot picks the base directory under which per-issue workdirs
-// (<root>/.syre/issues/<issue sid>/<repo name>) and clones
-// (<root>/.syre/clones/<repo name>) live.
+// resolveWorkdirRoot picks the base directory under which Syre's checkouts
+// (<root>/.syre/checkouts/<sid>/<repo name>), clones (<root>/.syre/clones/<repo name>)
+// and linked files (<root>/.syre/linked/<repo name>) live.
 // Under go test the ~/src default is refused so a test cannot create it.
 func resolveWorkdirRoot(requested string, allowedRoots []string) (string, error) {
 	return resolveWorkdirRootAllowHome(requested, allowedRoots, !testing.Testing())
@@ -94,15 +94,52 @@ func ensureWorkdirRoot(root string, allowedRoots []string, create bool) (string,
 	return gitutil.ValidateWorkdir(root, allowedRoots)
 }
 
-// provisionBindings creates (or, when reuseExisting is true, reuses) per-repo worktrees
-// under <root>/.syre/issues/<issueDirName>/<repoName> for every binding. On error it
-// cleans up any worktrees created earlier in the same call.
 // repoCloner clones the repos a binding or a pipeline run names when the machine has
 // no checkout of them.
 type repoCloner struct {
 	// gitHelper is the credential helper of clones of the hub's hosted repos
 	// (WorkerConfig.GitCredentialHelper; "" for none).
 	gitHelper string
+	// download fetches a blob of the hub's (a checkout start's bundle) into dst (nil: no
+	// link to download over).
+	download func(ctx context.Context, scope, digest, dst string) (int64, error)
+}
+
+// fetchStart brings a checkout start's commits (an epic's integration branch from the
+// hub's shadow repo) into repoRoot: its bundle, downloaded over the link, fetched under
+// refs/syre/place/ (dropped by the caller). A repository that lacks a commit the bundle
+// assumes fetches its remote first.
+func (c repoCloner) fetchStart(ctx context.Context, repoRoot string, s protocol.CheckoutStart) error {
+	want := []string{s.Commit}
+	if s.Merge != "" {
+		want = append(want, s.Merge)
+	}
+	have, err := gitutil.HaveObjects(ctx, repoRoot, want)
+	if err != nil {
+		return err
+	}
+	if len(have) == len(want) || s.Bundle == nil {
+		return nil
+	}
+	if c.download == nil {
+		return errors.New("no link to download the checkout's start from the hub")
+	}
+	tmp, err := os.MkdirTemp("", "syre-start-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }() // fetched (or useless) by then
+	file := filepath.Join(tmp, "start.bundle")
+	if _, err := c.download(ctx, s.Scope, s.Bundle.Digest, file); err != nil {
+		return fmt.Errorf("download the checkout's start: %w", err)
+	}
+	err = gitutil.FetchSnapshotBundle(ctx, repoRoot, file)
+	if errors.Is(err, gitutil.ErrBundlePrerequisite) {
+		if ferr := gitutil.FetchPrimaryRemote(ctx, repoRoot); ferr == nil {
+			err = gitutil.FetchSnapshotBundle(ctx, repoRoot, file)
+		}
+	}
+	return err
 }
 
 // clone clones remoteURL into dir (or brings a clone there up to date). A hosted repo's
@@ -115,11 +152,18 @@ func (c repoCloner) clone(ctx context.Context, remoteURL, dir string, hosted boo
 	return gitutil.CloneRepo(ctx, remoteURL, dir)
 }
 
+// provisionBindings makes (or, when reuseExisting is true, reuses) a checkout per binding
+// at <root>/.syre/checkouts/<sid>/<repoName>: a local clone of the machine's checkout of
+// the repo, else of its clone under <root>/.syre/clones. A new checkout is prepared from
+// the repo's .syre/checkout.toml at its base commit before anything runs in it; a failed
+// prep is a *checkout.Error. On error it removes the checkouts it made. sid names the
+// checkouts' directory (the issue's, else the task's); issueSID is the issue they work
+// for ("" for none).
 func provisionBindings(
 	ctx context.Context,
 	allowedRoots []string,
 	requestedRoot string,
-	issueDirName string,
+	sid, issueSID string,
 	bindings []protocol.TaskRepoBinding,
 	reuseExisting bool,
 	cloner repoCloner,
@@ -129,109 +173,128 @@ func provisionBindings(
 	if err != nil {
 		return nil, fmt.Errorf("workdir root resolution failed: %w", err)
 	}
-	issueDirName = strings.TrimSpace(issueDirName)
-	if err := gitutil.ValidatePathSegment(issueDirName); err != nil {
-		return nil, fmt.Errorf("invalid issue directory name %q: %w", issueDirName, err)
+	sid = strings.TrimSpace(sid)
+	if err := gitutil.ValidatePathSegment(sid); err != nil {
+		return nil, fmt.Errorf("invalid checkout directory name %q: %w", sid, err)
 	}
-	issueWorkdir := gitutil.IssueWorkdir(workdirRoot, issueDirName)
-	if err := os.MkdirAll(issueWorkdir, 0o755); err != nil {
-		return nil, fmt.Errorf("create issue workdir failed: %w", err)
+	// An issue's chat reopened on this machine (a dormant chat resumed, a syred restarted)
+	// asks for its own issue folder, its cwd since its first open: its checkouts are
+	// provisioned again in the root that holds that folder, not nested inside it.
+	if parent := filepath.Dir(filepath.Dir(filepath.Dir(workdirRoot))); gitutil.CheckoutWorkdir(parent, sid) == workdirRoot {
+		workdirRoot = parent
+	}
+	workdir := gitutil.CheckoutWorkdir(workdirRoot, sid)
+	if err := os.MkdirAll(workdir, 0o755); err != nil {
+		return nil, fmt.Errorf("create the checkouts' directory failed: %w", err)
 	}
 
 	res := &provisionedBindings{
-		workdir:          issueWorkdir,
+		workdir:          workdir,
 		worktrees:        make([]protocol.TaskWorktree, 0, len(bindings)),
 		worktreeBaseSHAs: make(map[string]string, len(bindings)),
+	}
+	fail := func(err error) (*provisionedBindings, error) {
+		res.undo(logger, sid)
+		_ = os.Remove(workdir) // only when empty: a reused checkout keeps it
+		return nil, err
 	}
 
 	for _, b := range bindings {
 		repoName := strings.TrimSpace(b.RepoName)
 		if err := gitutil.ValidatePathSegment(repoName); err != nil {
-			res.undo(logger, issueDirName)
-			return nil, fmt.Errorf("invalid binding repo name %q: %w", b.RepoName, err)
+			return fail(fmt.Errorf("invalid binding repo name %q: %w", b.RepoName, err))
 		}
-		checkoutPath := strings.TrimSpace(b.CheckoutPath)
-		var repoRoot string
-		if checkoutPath != "" {
+		var repoRoot, userCheckout string
+		if checkoutPath := strings.TrimSpace(b.CheckoutPath); checkoutPath != "" {
 			validCheckout, vErr := gitutil.ValidateWorkdir(checkoutPath, allowedRoots)
 			if vErr != nil {
-				res.undo(logger, issueDirName)
-				return nil, fmt.Errorf("checkout validation failed for %s: %w", repoName, vErr)
+				return fail(fmt.Errorf("checkout validation failed for %s: %w", repoName, vErr))
 			}
 			top, isGit := gitutil.IsGitRepo(ctx, validCheckout)
 			if !isGit {
-				res.undo(logger, issueDirName)
-				return nil, fmt.Errorf("checkout %s for repo %s is not a git repository", validCheckout, repoName)
+				return fail(fmt.Errorf("checkout %s for repo %s is not a git repository", validCheckout, repoName))
 			}
-			repoRoot = top
+			repoRoot, userCheckout = filepath.FromSlash(top), filepath.FromSlash(top)
 		} else {
 			if strings.TrimSpace(b.RemoteURL) == "" {
-				res.undo(logger, issueDirName)
-				return nil, fmt.Errorf("binding %s has neither checkout_path nor remote_url", repoName)
+				return fail(fmt.Errorf("binding %s has neither checkout_path nor remote_url", repoName))
 			}
 			cloneDir := gitutil.CloneDir(workdirRoot, repoName)
 			if cloneErr := cloner.clone(ctx, b.RemoteURL, cloneDir, b.Hosted); cloneErr != nil {
-				res.undo(logger, issueDirName)
-				return nil, fmt.Errorf("git clone failed for %s: %w", repoName, cloneErr)
+				return fail(fmt.Errorf("git clone failed for %s: %w", repoName, cloneErr))
 			}
 			top, isGit := gitutil.IsGitRepo(ctx, cloneDir)
 			if !isGit {
-				res.undo(logger, issueDirName)
-				return nil, fmt.Errorf("cloned directory %s for repo %s is not a git repository", cloneDir, repoName)
+				return fail(fmt.Errorf("cloned directory %s for repo %s is not a git repository", cloneDir, repoName))
 			}
-			repoRoot = top
+			repoRoot = filepath.FromSlash(top)
 		}
 
 		targetBranch := strings.TrimSpace(b.TargetBranch)
 		if targetBranch == "" {
-			targetBranch = "syre/" + issueDirName
+			targetBranch = "syre/" + sid
 		}
-		wtPath := filepath.Join(issueWorkdir, repoName)
+		path := gitutil.CheckoutPath(workdirRoot, sid, repoName)
 
-		var info gitutil.WorktreeInfo
+		wt := protocol.TaskWorktree{RepoName: repoName, CheckoutPath: repoRoot, WorktreePath: path, Branch: targetBranch}
+		reused := false
 		if reuseExisting {
-			if top, isGit := gitutil.IsGitRepo(ctx, wtPath); isGit {
+			if top, isGit := gitutil.IsGitRepo(ctx, path); isGit {
 				baseSHA, err := gitutil.CurrentSHA(ctx, repoRoot)
 				if errors.Is(err, gitutil.ErrNoCommits) {
 					baseSHA, err = gitutil.CurrentSHA(ctx, top)
 				}
 				if err != nil && !errors.Is(err, gitutil.ErrNoCommits) {
-					res.undo(logger, issueDirName)
-					return nil, fmt.Errorf("read the base commit of %s: %w", repoName, err)
+					return fail(fmt.Errorf("read the base commit of %s: %w", repoName, err))
 				}
-				info = gitutil.WorktreeInfo{
-					Path:     top,
-					BaseSHA:  baseSHA,
-					RepoRoot: repoRoot,
-					Branch:   targetBranch,
-				}
+				wt.WorktreePath, wt.BaseSHA, reused = filepath.FromSlash(top), baseSHA, true
 			}
 		}
-		if info.Path == "" {
-			var wtErr error
-			info, wtErr = gitutil.CreateStackedWorktreeAt(ctx, repoRoot, wtPath, b.BaseBranch, targetBranch, b.StackOn)
-			if wtErr != nil {
-				res.undo(logger, issueDirName)
-				var conflictErr *gitutil.StackConflictError
-				if errors.As(wtErr, &conflictErr) {
-					conflictErr.RepoName = repoName
-					return nil, conflictErr
+		if !reused {
+			spec := gitutil.CheckoutSpec{Source: repoRoot, Path: path, BaseBranch: b.BaseBranch, Branch: targetBranch, StackOn: b.StackOn}
+			if b.Start != nil {
+				// An epic's child starts from the epic's integration branch.
+				if err := cloner.fetchStart(ctx, repoRoot, *b.Start); err != nil {
+					return fail(fmt.Errorf("checkout setup failed for %s: %w", repoName, err))
 				}
-				return nil, fmt.Errorf("git worktree setup failed for %s: %w", repoName, wtErr)
+				spec.BaseBranch, spec.StackOn, spec.Commit = "", nil, b.Start.Commit
 			}
-			res.created = append(res.created, info)
+			co, err := gitutil.CreateCheckout(ctx, spec)
+			if b.Start != nil {
+				if derr := gitutil.DeleteRefsUnder(context.WithoutCancel(ctx), repoRoot, "refs/syre/place/"); derr != nil && logger != nil {
+					logger.Debug("drop a checkout start's refs failed", "repo", repoName, "err", derr)
+				}
+			}
+			if err != nil {
+				var conflictErr *gitutil.StackConflictError
+				if errors.As(err, &conflictErr) {
+					conflictErr.RepoName = repoName
+					return fail(conflictErr)
+				}
+				return fail(fmt.Errorf("checkout setup failed for %s: %w", repoName, err))
+			}
+			res.created = append(res.created, co.Path)
+			wt.WorktreePath, wt.BaseSHA = co.Path, co.BaseSHA
+			if b.Start != nil && b.Start.Merge != "" {
+				// The merge the agent is to finish: its conflicts are left in the checkout.
+				if err := gitutil.StartMerge(ctx, co.Path, b.Start.Merge); err != nil {
+					return fail(fmt.Errorf("start the merge in %s: %w", repoName, err))
+				}
+			}
+			prep, err := checkout.Prepare(ctx, checkout.Options{
+				Checkout: co.Path, Base: co.BaseSHA, Repo: repoName, Source: repoRoot, UserCheckout: userCheckout,
+				LinkedDir: gitutil.LinkedSourceDir(workdirRoot, repoName), Branch: targetBranch, Issue: issueSID,
+			})
+			if err != nil {
+				return fail(err)
+			}
+			wt.Prep = prep
 		}
 
-		res.worktrees = append(res.worktrees, protocol.TaskWorktree{
-			RepoName:     repoName,
-			CheckoutPath: repoRoot,
-			WorktreePath: info.Path,
-			Branch:       targetBranch,
-			BaseSHA:      info.BaseSHA,
-		})
-		res.worktreeBaseSHAs[repoName] = info.BaseSHA
+		res.worktrees = append(res.worktrees, wt)
+		res.worktreeBaseSHAs[repoName] = wt.BaseSHA
 		if res.baseSHA == "" {
-			res.baseSHA = info.BaseSHA
+			res.baseSHA = wt.BaseSHA
 		}
 	}
 

@@ -48,7 +48,7 @@ func learnableFailure(category protocol.ErrorKind) (ok, ram bool) {
 	case protocol.ErrKindAuth, protocol.ErrKindUsageLimit, protocol.ErrKindRateLimit, protocol.ErrKindExit,
 		protocol.ErrKindNotFound, protocol.ErrKindModel, protocol.ErrKindProtocol, protocol.ErrKindOther,
 		protocol.ErrKindVerify, protocol.ErrKindAgentError, protocol.ErrKindCanceled, protocol.ErrKindLost,
-		protocol.ErrKindConflict, protocol.ErrKindStalled, protocol.ErrKindMigration,
+		protocol.ErrKindConflict, protocol.ErrKindStalled, protocol.ErrKindMigration, protocol.ErrKindPrepare,
 		protocol.FailureHostMemoryFull:
 	}
 	return false, false

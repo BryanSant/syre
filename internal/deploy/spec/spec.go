@@ -21,6 +21,13 @@
 //	kind = "compose"                     # a compose project built from the repo's images
 //	compose = "deploy/compose.yaml"      # the compose file, a path in the repo
 //	images = { app = "web" }             # compose service -> [[image]] the pipeline builds
+//	                                     # or an external image pinned by digest:
+//	                                     # { db = "ghcr.io/acme/db@sha256:…" }
+//
+//	[service.shop]
+//	kind = "image"                       # an image a gitops environment's manifests run
+//	image = "shop"                       # [[image]] the pipeline builds, or an external
+//	                                     # image pinned by digest
 //
 // Machines, environments and approval policy are not in this file: they live in the hub,
 // so an agent that edits the file can change how a service runs (reviewed like any code)
@@ -42,6 +49,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/BryanSant/syre/internal/oci"
 	pipelinespec "github.com/BryanSant/syre/internal/pipeline/spec"
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -77,7 +85,7 @@ type File struct {
 // Service is one deployable.
 type Service struct {
 	Name string
-	// Kind is protocol.ServiceBinary or protocol.ServiceCompose.
+	// Kind is protocol.ServiceBinary, protocol.ServiceCompose or protocol.ServiceImage.
 	Kind protocol.ServiceKind
 	// Artifact names the file a pipeline run of the same commit produced (its base name);
 	// a binary service's.
@@ -87,9 +95,15 @@ type Service struct {
 	Run string
 	// Compose is the repo path of a compose service's compose file; Images maps each
 	// compose service the release pins to the pipeline image ([[image]] name) a run of the
-	// same commit built.
+	// same commit built, or to an external image pinned by digest
+	// ("ghcr.io/acme/db@sha256:…", ExternalImage), which the target pulls from its
+	// registry with a credential the hub mints.
 	Compose string
 	Images  map[string]string
+	// Image is an image service's image: a pipeline image ([[image]] name) or an external
+	// image pinned by digest. A gitops environment writes its digest into the manifests
+	// it runs from (docs/design/gitops.md); syred deploys none.
+	Image string
 	// Secrets names the environment's secret set the service reads ("" none).
 	Secrets string
 	// Health is the service's health check (nil: none).
@@ -125,6 +139,7 @@ type fileService struct {
 	Run      string            `toml:"run"`
 	Compose  string            `toml:"compose"`
 	Images   map[string]string `toml:"images"`
+	Image    string            `toml:"image"`
 	Secrets  string            `toml:"secrets"`
 	Health   *fileHealth       `toml:"health"`
 	Log      []fileLog         `toml:"log"`
@@ -232,21 +247,27 @@ func build(f file) (File, error) {
 			case !strings.Contains(s.Run, BinToken):
 				bad("%s: run must start the artifact: write %s where its path goes", where, BinToken)
 			}
-			if s.Compose != "" || len(fs.Images) > 0 {
-				bad("%s: compose and images are a compose service's; a binary service runs its artifact", where)
+			if s.Compose != "" || len(fs.Images) > 0 || fs.Image != "" {
+				bad("%s: compose, images and image are a compose or image service's; a binary service runs its artifact", where)
 			}
 		case protocol.ServiceCompose:
 			s.Images = composeImages(where, s, fs.Images, bad)
 			if s.Compose != "" {
 				s.Compose = ComposePath(s.Compose)
 			}
+			if fs.Image != "" {
+				bad("%s: image is an image service's; a compose service maps its images (images = { app = \"api\" })", where)
+			}
+		case protocol.ServiceImage:
+			s.Image = strings.TrimSpace(fs.Image)
+			imageService(where, s, fs, bad)
 		case protocol.ServiceStatic:
-			bad("%s: kind %q is not deployable yet; use kind = %q or %q", where, s.Kind, protocol.ServiceBinary, protocol.ServiceCompose)
+			bad("%s: kind %q is not deployable yet; use kind = %q, %q or %q", where, s.Kind, protocol.ServiceBinary, protocol.ServiceCompose, protocol.ServiceImage)
 		default:
 			if s.Kind == "" {
-				bad("%s: kind is required (%q or %q)", where, protocol.ServiceBinary, protocol.ServiceCompose)
+				bad("%s: kind is required (%q, %q or %q)", where, protocol.ServiceBinary, protocol.ServiceCompose, protocol.ServiceImage)
 			} else {
-				bad("%s: unknown kind %q (%q, %q or %q)", where, s.Kind, protocol.ServiceBinary, protocol.ServiceCompose, protocol.ServiceStatic)
+				bad("%s: unknown kind %q (%q, %q, %q or %q)", where, s.Kind, protocol.ServiceBinary, protocol.ServiceCompose, protocol.ServiceImage, protocol.ServiceStatic)
 			}
 		}
 		if s.Secrets != "" && !ValidName(s.Secrets) {
@@ -301,13 +322,53 @@ func composeImages(where string, s Service, images map[string]string, bad func(s
 		if !ValidComposeService(svc) {
 			bad("%s: images: %q is not a compose service name", where, svc)
 		}
-		if !pipelinespec.ValidImageName(img) {
-			bad("%s: images.%s: %q is not an image name of the pipeline ([[image]] name)", where, svc, img)
+		switch {
+		case ExternalImage(img):
+			ref, err := oci.ParseReference(img)
+			switch {
+			case err != nil:
+				bad("%s: images.%s: %v", where, svc, err)
+			case ref.Digest == "":
+				bad("%s: images.%s: an external image is pinned by digest (%s@sha256:…), so a release runs exactly it", where, svc, img)
+			}
+		case !pipelinespec.ValidImageName(img):
+			bad("%s: images.%s: %q is not an image name of the pipeline ([[image]] name) or an external image (host/name@sha256:…)", where, svc, img)
 		}
 		out[svc] = img
 	}
 	return out
 }
+
+// imageService validates an image service: one image (a pipeline image or an external one
+// pinned by digest) and nothing a machine runs: no artifact, run, compose file, health
+// check or log matcher (the cluster the manifests describe runs and watches it).
+func imageService(where string, s Service, fs fileService, bad func(string, ...any)) {
+	switch {
+	case s.Image == "":
+		bad("%s: an image service names its image (image = \"api\", an [[image]] of the pipeline, or host/name@sha256:…)", where)
+	case ExternalImage(s.Image):
+		ref, err := oci.ParseReference(s.Image)
+		switch {
+		case err != nil:
+			bad("%s: image: %v", where, err)
+		case ref.Digest == "":
+			bad("%s: image: an external image is pinned by digest (%s@sha256:…), so a release runs exactly it", where, s.Image)
+		}
+	case !pipelinespec.ValidImageName(s.Image):
+		bad("%s: image %q is not an image name of the pipeline ([[image]] name) or an external image (host/name@sha256:…)", where, s.Image)
+	}
+	if s.Artifact != "" || s.Run != "" || s.Compose != "" || len(fs.Images) > 0 {
+		bad("%s: artifact, run, compose and images are a binary or compose service's; an image service names its image", where)
+	}
+	if fs.Health != nil || len(fs.Log) > 0 || s.Secrets != "" {
+		bad("%s: health, log and secrets are for what syred runs; the cluster that runs an image service checks it", where)
+	}
+}
+
+// ExternalImage reports whether an images value names an external image (a registry
+// reference: it has a "/", which no pipeline image name has) rather than a pipeline
+// image.
+func ExternalImage(img string) bool { return strings.Contains(img, "/") }
 
 // repoPath says why p is not a path to a file in the repo ("" when it is).
 func repoPath(p string) string {

@@ -67,6 +67,9 @@ const (
 	kindAgentProfileMCP   = "agent_profile_mcp"
 	kindSetting           = "setting"
 	kindSecretSet         = "secret_set"
+	kindRegistry          = "registry_credential"
+	kindAlertSource       = "alert_source"
+	kindBlobStore         = "blob_store"
 )
 
 // Binding names the record a sealed value belongs to: the kind of record and its
@@ -91,6 +94,17 @@ func Setting(key string) Binding { return Binding{kindSetting, key} }
 // SecretSet binds an environment's secret set (its values, sealed as one) to the set's
 // id.
 func SecretSet(id string) Binding { return Binding{kindSecretSet, id} }
+
+// RegistryCredential binds an external registry's credential (its secrets, sealed as
+// one) to the registry's host.
+func RegistryCredential(host string) Binding { return Binding{kindRegistry, host} }
+
+// AlertSource binds an alert source's credentials (sealed as one) to the source's id.
+func AlertSource(id string) Binding { return Binding{kindAlertSource, id} }
+
+// BlobStore binds a credential of the hub's blob store in hub.toml ([blobs]) to the
+// key that holds it ("secret_access_key", "session_token", "service_account").
+func BlobStore(key string) Binding { return Binding{kindBlobStore, key} }
 
 // String names the record, for errors and logs. It holds no secret material.
 func (b Binding) String() string { return fmt.Sprintf("%s %q", b.kind, b.id) }

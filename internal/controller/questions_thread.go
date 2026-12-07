@@ -274,7 +274,7 @@ func (h *Hub) contextPack(ctx context.Context, q store.Question) string {
 			protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation,
 			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
 			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
-			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
+			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 		}
 	}
 	if goal != "" {
@@ -380,7 +380,7 @@ func (h *Hub) onThreadChatEvent(ctx context.Context, cs store.ChatSession, ev pr
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
 		protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-		protocol.EventSteerHeard, protocol.EventSyreNote:
+		protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 }
 

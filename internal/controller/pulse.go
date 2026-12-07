@@ -739,6 +739,11 @@ func (h *Hub) checkProjectBoardIdle(ctx context.Context, projectID string) {
 	if waiting, err := h.projectHasWaitingIssues(ctx, projectID); err != nil || waiting {
 		return
 	}
+	// An epic whose children's work is still being integrated makes more work (a
+	// conflict-resolution issue, its one delivery): not finished either.
+	if h.projectEpicsBusy(ctx, projectID) {
+		return
+	}
 
 	// Play goes off before the final pulse is recorded, so the pulse shows the final
 	// autopilot state. If that could not be stored the project is not finished: no pulse

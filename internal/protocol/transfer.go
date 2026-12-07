@@ -46,18 +46,16 @@ type TransferPeerAddResult struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// Transfer kinds.
-const (
-	TransferKindBundle   = "bundle"
-	TransferKindWorktree = "worktree"
-	TransferKindFiles    = "files"
-)
+// TransferKindFiles is the one transfer kind: a tarball of named files that are not
+// git's business (binaries, screenshots, logs; SYR-ZDB03). Git state moves through the
+// hub's shadow repos (docs/design/snapshots.md), never this channel.
+const TransferKindFiles = "files"
 
 // Transfer encodings: how the bytes after the grant are encoded on the wire, on the
 // direct path and the relay alike (SYR-H41JX, internal/transfer/encoding).
 const (
-	TransferEncodingNone = "none" // git bundles: already zlib packfiles
-	TransferEncodingZstd = "zstd" // worktree tarballs
+	TransferEncodingNone = "none" // content known to be compressed already (tests)
+	TransferEncodingZstd = "zstd" // file tarballs
 )
 
 // TransferGrant is the hub's authorization of one transfer: one sender key, one
@@ -69,7 +67,7 @@ type TransferGrant struct {
 	To         string `json:"to"`   // receiving worker id
 	// SenderKey is the SHA256 fingerprint of the one daemon key that may use the grant.
 	SenderKey string `json:"sender_key"`
-	Kind      string `json:"kind"` // TransferKindBundle | TransferKindWorktree | TransferKindFiles
+	Kind      string `json:"kind"` // TransferKindFiles
 	Dest      string `json:"dest"` // a staging name the receiver resolves, never a path
 	// Encoding is TransferEncodingNone or TransferEncodingZstd. It is signed, so the
 	// receiver decodes what the hub chose, never what the sender claims.

@@ -160,7 +160,7 @@ func TestResolveSessionWorkspaceRootsPerMachine(t *testing.T) {
 	syreRepo := filepath.Join(projectsDir, "syre")
 	siblingWT := filepath.Join(projectsDir, "syre-wt-autopilot")
 	srcDir := filepath.Join(home, "src")
-	managedIssueDir := filepath.Join(srcDir, ".syre", "issues", "SYR-12345")
+	managedIssueDir := filepath.Join(srcDir, ".syre", "checkouts", "SYR-12345")
 	directHomeRepo := filepath.Join(home, "my-repo")
 	customRoot := filepath.Join(t.TempDir(), "code")
 	customRepo := filepath.Join(customRoot, "app")
@@ -180,7 +180,7 @@ func TestResolveSessionWorkspaceRootsPerMachine(t *testing.T) {
 		if len(roots) != 1 || !samePath(roots[0], srcDir) {
 			t.Fatalf("managed roots = %v, want [%s]", roots, srcDir)
 		}
-		// Operations under .syre/issues, .syre/clones, and sibling worktrees under srcDir auto-approve.
+		// Operations under .syre/checkouts, .syre/clones, and sibling worktrees under srcDir auto-approve.
 		clonesPath := filepath.Join(srcDir, ".syre", "clones", "demo", "README.md")
 		dec := evaluateWorkdirPermissionWithHome(managedIssueDir, nil, roots, home, &protocol.AgentToolCall{
 			Name:  "Read",

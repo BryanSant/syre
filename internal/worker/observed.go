@@ -349,7 +349,7 @@ func (o *observedSessions) handle(u observe.Update) {
 		case protocol.EventSessionReady, protocol.EventMessageDelta, protocol.EventThoughtDelta,
 			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
 			protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
-			protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
+			protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 		}
 	}
 	st.live = s.Live()

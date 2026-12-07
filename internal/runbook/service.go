@@ -56,9 +56,11 @@ type Environment struct {
 }
 
 // Environments finds a project's environment by id, sid or name (the deploy domain's
-// Service). Errors wrap ErrNotFound.
+// Service), and opens one of its secret sets (a tofu step's). Errors wrap ErrNotFound.
 type Environments interface {
 	Environment(ctx context.Context, projectID, ref string) (Environment, error)
+	// SecretValues are the values of envID's secret set name, decrypted for one apply.
+	SecretValues(ctx context.Context, envID, name string) (map[string]string, error)
 }
 
 // Machine is a machine as proofs need it: its OS (os-release ID and VERSION_ID on Linux)
@@ -215,10 +217,47 @@ func BuildRevision(hostFile string, texts map[string]string) Revision {
 		}
 		rev.Scripts = append(rev.Scripts, Script{Path: p, Digest: digestOf(text), Size: len(text), Content: text})
 	}
+	// A tofu step's module is every file under its directory at the commit, pinned like
+	// the scripts.
+	for _, dir := range rb.Dirs() {
+		var files []string
+		for p := range texts {
+			if spec.InDir(p, dir) && !slices.ContainsFunc(rev.Scripts, func(sc Script) bool { return sc.Path == p }) {
+				files = append(files, p)
+			}
+		}
+		slices.Sort(files)
+		if !slices.ContainsFunc(files, func(p string) bool { return strings.HasSuffix(p, ".tf") || strings.HasSuffix(p, ".tf.json") }) {
+			problems = append(problems, "tofu module "+dir+" has no .tf file at the commit")
+		}
+		for _, p := range files {
+			text := texts[p]
+			if len(text) > spec.MaxSize {
+				problems = append(problems, fmt.Sprintf("tofu file %s is larger than %d bytes", p, spec.MaxSize))
+				continue
+			}
+			rev.Scripts = append(rev.Scripts, Script{Path: p, Digest: digestOf(text), Size: len(text), Content: text})
+		}
+	}
+	total := 0
+	for _, t := range texts {
+		total += len(t)
+	}
+	if len(texts) > protocol.HostScriptsMax || total > protocol.HostScriptsBytesMax {
+		problems = append(problems, fmt.Sprintf("the runbook's scripts and tofu files are more than a revision holds (%d files, %d bytes)",
+			protocol.HostScriptsMax, protocol.HostScriptsBytesMax))
+	}
 	for _, st := range rb.Steps {
-		rev.Steps = append(rev.Steps, protocol.RunbookStep{Name: st.Name, Check: st.Check, Apply: st.Apply, Privileged: st.Privileged,
+		ps := protocol.RunbookStep{Name: st.Name, Kind: protocol.RunbookStepScript, Check: st.Check, Apply: st.Apply, Privileged: st.Privileged,
 			TimeoutMS: st.Timeout.Milliseconds(), Requires: protocol.RunbookRequires{OS: st.Requires.OS, Arch: st.Requires.Arch,
-				Distro: st.Requires.Distro, Version: st.Requires.Version}})
+				Distro: st.Requires.Distro, Version: st.Requires.Version}}
+		switch st.Kind {
+		case spec.KindTofu:
+			ps.Kind = protocol.RunbookStepTofu
+			ps.Tofu = &protocol.RunbookTofu{Dir: st.Dir, Vars: st.Vars, Backend: st.Backend, SecretSet: st.Secrets}
+		case spec.KindScript:
+		}
+		rev.Steps = append(rev.Steps, ps)
 	}
 	rev.Privileged = rb.Privileged()
 	rev.Digest = RunbookDigest(hostFile, rev.Scripts)
@@ -271,7 +310,7 @@ func (s *Service) Apply(ctx context.Context, r Request) (Application, error) {
 		return Application{}, fmt.Errorf("%w: %s has no target machines (Settings → Environments)", ErrInvalid, env.Name)
 	}
 	live, err := s.store.ListApplications(ctx, ApplicationFilter{EnvironmentID: env.ID, RepoID: repo.ID,
-		States: []State{StateProving, StateAwaitingApproval, StateQueued, StateApplying}})
+		States: []State{StateProving, StatePlanning, StateAwaitingApproval, StateQueued, StateApplying}})
 	if err != nil {
 		return Application{}, err
 	}
@@ -371,10 +410,12 @@ func targetImages(app Application) []proofKey {
 }
 
 // advance moves a proving application on once its proofs ended: failed when one failed,
-// else to a person (when it needs one) or the queue. Callers hold s.mu.
+// else to a person (when it needs one: first to its targets' plan when it has tofu
+// steps) or the queue; and a planning application, once every target planned, to a
+// person. Callers hold s.mu.
 func (s *Service) advance(ctx context.Context, id string) {
 	app, err := s.store.GetApplication(ctx, id)
-	if err != nil || app.State != StateProving {
+	if err != nil || (app.State != StateProving && app.State != StatePlanning) {
 		return
 	}
 	unproven := false
@@ -409,6 +450,7 @@ func (s *Service) advance(ctx context.Context, id string) {
 	}
 	var reasons []Reason
 	_, gerr := s.store.GetGrant(ctx, env.ID, app.RepoID, app.Digest)
+	planned := app.State == StatePlanning
 	granted := gerr == nil
 	if rev.Privileged && !granted {
 		reasons = append(reasons, ReasonPrivileged)
@@ -419,15 +461,23 @@ func (s *Service) advance(ctx context.Context, id string) {
 	if unproven {
 		reasons = append(reasons, ReasonUnproven)
 	}
-	if len(reasons) > 0 {
+	switch {
+	case len(reasons) > 0 && HasTofu(rev) && !planned:
+		// A person approves a tofu step having seen its plan: the targets plan first.
+		if ok, err := s.store.SetApplicationState(ctx, app.ID, []State{StateProving}, StatePlanning, reasons, TargetQueued); err != nil || !ok {
+			return
+		}
+		s.logger.Info("runbook application plans before it asks for approval", "application", app.SID, "reasons", reasons)
+		s.fleet.Kick()
+	case len(reasons) > 0:
 		ev := ApplicationRequested{ApplicationID: app.ID, ApplicationSID: app.SID, ProjectID: app.ProjectID, RepoID: app.RepoID,
 			EnvironmentID: app.EnvironmentID, Reasons: reasons}
-		if ok, err := s.store.SetApplicationState(ctx, app.ID, []State{StateProving}, StateAwaitingApproval, reasons, "", ev); err != nil || !ok {
+		if ok, err := s.store.SetApplicationState(ctx, app.ID, []State{StateProving, StatePlanning}, StateAwaitingApproval, reasons, TargetWaiting, ev); err != nil || !ok {
 			return
 		}
 		s.kick()
 		s.logger.Info("runbook application awaits approval", "application", app.SID, "reasons", reasons)
-	} else {
+	default:
 		if ok, err := s.store.SetApplicationState(ctx, app.ID, []State{StateProving}, StateQueued, nil, TargetQueued); err != nil || !ok {
 			return
 		}

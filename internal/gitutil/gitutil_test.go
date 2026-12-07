@@ -10,12 +10,6 @@ import (
 	"testing"
 )
 
-// createWorktree is CreateWorktreeInfo returning just the path and base commit.
-func createWorktree(ctx context.Context, repoRoot, taskID, branch string) (string, string, error) {
-	info, err := CreateWorktreeInfo(ctx, repoRoot, taskID, branch)
-	return info.Path, info.BaseSHA, err
-}
-
 func TestValidateWorkdirAllowedRoots(t *testing.T) {
 	base := t.TempDir()
 	allowed := filepath.Join(base, "allowed")
@@ -53,7 +47,7 @@ func TestValidateWorkdirAllowedRoots(t *testing.T) {
 	}
 }
 
-func TestWorktreeAndCaptureSummary(t *testing.T) {
+func TestCheckoutAndCaptureSummary(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -88,15 +82,13 @@ func TestWorktreeAndCaptureSummary(t *testing.T) {
 		t.Fatalf("expected git repo")
 	}
 
-	wtPath, baseSHA, err := createWorktree(ctx, root, "task-1", "feat/test-wt")
+	co, err := CreateCheckout(ctx, CheckoutSpec{Source: root, Path: CheckoutPath(t.TempDir(), "task-1", "app"), Branch: "feat/test-wt"})
 	if err != nil {
-		t.Fatalf("CreateWorktree error: %v", err)
+		t.Fatalf("CreateCheckout error: %v", err)
 	}
+	wtPath, baseSHA := co.Path, co.BaseSHA
 	if baseSHA == "" {
 		t.Fatalf("expected non-empty baseSHA")
-	}
-	if !strings.HasSuffix(wtPath, filepath.Join(".syre-worktrees", "task-1")) {
-		t.Fatalf("unexpected wtPath: %s", wtPath)
 	}
 
 	// Make a commit and an uncommitted file in the worktree.
@@ -130,7 +122,7 @@ func TestWorktreeAndCaptureSummary(t *testing.T) {
 		t.Fatalf("unexpected dirty files: %+v", summary.DirtyFiles)
 	}
 
-	// Test live InspectWorkingTree + CommitChanges + CleanupSyreWorktree
+	// Test live InspectWorkingTree + CommitChanges + RemoveCheckout
 	insp, err := InspectWorkingTree(ctx, wtPath)
 	if err != nil || !insp.IsGitRepo || !insp.IsWorktree || len(insp.Files) != 1 || insp.Files[0].Path != "untracked.txt" {
 		t.Fatalf("InspectWorkingTree mismatch: %+v err=%v", insp, err)
@@ -151,8 +143,15 @@ func TestWorktreeAndCaptureSummary(t *testing.T) {
 		t.Fatalf("expected clean tree after commit, got %+v", insp2.Files)
 	}
 
-	if err := CleanupSyreWorktree(ctx, wtPath); err != nil {
-		t.Fatalf("CleanupSyreWorktree error: %v", err)
+	if err := RemoveCheckout(ctx, wtPath, true); err != nil {
+		t.Fatalf("RemoveCheckout error: %v", err)
+	}
+	if _, err := os.Stat(wtPath); !os.IsNotExist(err) {
+		t.Fatalf("the checkout is still there: %v", err)
+	}
+	// Its branch was kept in the source.
+	if _, err := runGit(ctx, root, "rev-parse", "--verify", "refs/heads/feat/test-wt"); err != nil {
+		t.Fatalf("the checkout's branch was not kept: %v", err)
 	}
 }
 

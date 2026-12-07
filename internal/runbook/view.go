@@ -164,6 +164,16 @@ type Card struct {
 	// Unproven says, when a proof was unavailable, that the runbook was never run on a
 	// guest of that OS.
 	Unproven string `json:"unproven,omitempty"`
+	// Plans are each target's plan pass, for a runbook with tofu steps: which steps would
+	// change the machine, and each tofu step's plan (redacted), which is what applies.
+	Plans []TargetPlan `json:"plans,omitempty"`
+}
+
+// TargetPlan is one target's plan pass.
+type TargetPlan struct {
+	MachineID string                       `json:"machine_id"`
+	Machine   string                       `json:"machine"`
+	Steps     []protocol.RunbookStepReport `json:"steps"`
 }
 
 // Card returns the approval card of the application ref names.
@@ -179,6 +189,11 @@ func (s *Service) Card(ctx context.Context, ref string) (Card, error) {
 	c := Card{Application: s.View(ctx, a), Reasons: a.Reasons, Files: []FileChange{}}
 	if c.Reasons == nil {
 		c.Reasons = []Reason{}
+	}
+	for _, t := range c.Application.Targets {
+		if len(t.Plan) > 0 {
+			c.Plans = append(c.Plans, TargetPlan{MachineID: t.MachineID, Machine: t.Machine, Steps: t.Plan})
+		}
 	}
 	var unproven []string
 	for _, p := range c.Application.Proofs {

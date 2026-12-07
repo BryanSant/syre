@@ -71,7 +71,7 @@ func newPipelineFixture(t *testing.T, st store.Store, hostID string) pipelineFix
 		t.Fatal(err)
 	}
 	f.task = store.Task{ID: "task-merge", WorkerID: hostID, ProjectID: f.proj.ID, RepoID: f.repo.ID, IssueID: f.issue.ID,
-		Agent: "mock", Workdir: "/src/api", EffectiveDir: "/src/.syre/issues/" + f.issue.SID + "/api", Branch: "syre/" + f.issue.SID,
+		Agent: "mock", Workdir: "/src/api", EffectiveDir: "/src/.syre/checkouts/" + f.issue.SID + "/api", Branch: "syre/" + f.issue.SID,
 		Prompt: "build the artifact", Status: protocol.TaskStatusCompleted}
 	if err := st.CreateTask(ctx, f.task); err != nil {
 		t.Fatal(err)

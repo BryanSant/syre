@@ -116,3 +116,50 @@ func TestRequiresUnmet(t *testing.T) {
 		t.Fatalf("String = %q", s)
 	}
 }
+
+// A tofu step names its module's directory, its variables, backend settings and secret
+// set; it has no check, apply script or root, and a script step none of tofu's keys.
+func TestParseTofuStep(t *testing.T) {
+	rb, err := Parse([]byte(`
+[[step]]
+name = "dns"
+kind = "tofu"
+dir = "infra/dns/"
+vars = { zone = "example.com" }
+backend = { bucket = "tfstate", key = "dns.tfstate" }
+secrets = "infra"
+timeout = "30m"
+
+[[step]]
+name = "caddy"
+check = "command -v caddy"
+apply = ".syre/host/caddy.sh"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := rb.Steps[0]
+	if st.Kind != KindTofu || st.Dir != "infra/dns" || st.Vars["zone"] != "example.com" || st.Backend["key"] != "dns.tfstate" ||
+		st.Secrets != "infra" || st.Timeout.Minutes() != 30 || rb.Steps[1].Kind != KindScript {
+		t.Fatalf("steps %+v", rb.Steps)
+	}
+	if got := rb.Scripts(); len(got) != 1 || got[0] != ".syre/host/caddy.sh" {
+		t.Fatalf("scripts %v", got)
+	}
+	if got := rb.Dirs(); len(got) != 1 || got[0] != "infra/dns" || !InDir("infra/dns/main.tf", got[0]) || InDir("infra/dnsx/a.tf", got[0]) {
+		t.Fatalf("dirs %v", got)
+	}
+	for bad, want := range map[string]string{
+		"[[step]]\nname = \"a\"\nkind = \"tofu\"\n":                                          "dir is required",
+		"[[step]]\nname = \"a\"\nkind = \"tofu\"\ndir = \"x\"\ncheck = \"true\"\n":           "has no check or apply",
+		"[[step]]\nname = \"a\"\nkind = \"tofu\"\ndir = \"x\"\nprivileged = true\n":          "does not run as root",
+		"[[step]]\nname = \"a\"\nkind = \"tofu\"\ndir = \"../x\"\n":                          "not a file in the repo",
+		"[[step]]\nname = \"a\"\nkind = \"tofu\"\ndir = \"x\"\nvars = { \"a b\" = \"1\" }\n": "not a variable name",
+		"[[step]]\nname = \"a\"\nkind = \"helm\"\n":                                          "is not \"script\" or \"tofu\"",
+		"[[step]]\nname = \"a\"\ncheck = \"true\"\napply = \"a.sh\"\ndir = \"x\"\n":          "are a tofu step's",
+	} {
+		if _, err := Parse([]byte(bad)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", bad, err, want)
+		}
+	}
+}

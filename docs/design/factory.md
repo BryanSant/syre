@@ -58,14 +58,87 @@ per check and target (a chore in the backlog, with the measurement and its recen
 results), notes it when it worsens or recovers, never closes it, and is capped per
 project like incidents ([maintenance.md](maintenance.md)).
 
+**F8 part a, trackers and forges, is built:** GitHub Issues, Linear and Jira sync with a
+project like ka does, polling only, through one contract suite
+([trackers.md](trackers.md)); Bitbucket Cloud is a forge like the others; every forge
+reports a commit's external CI (`CommitChecks`), with a failed GitHub Actions or GitLab CI
+job's log tail as a digest ([forges.md](forges.md#external-ci-commitchecks)); a repo's
+release can require its external CI to pass ([External CI and the release
+gate](#external-ci-and-the-release-gate)); and pushes made outside Syre to a repo's
+external remote are polled and start its pipeline run, while a merge Syre made runs once
+([githost.md](githost.md#pushes-made-outside-syre)).
+
+**F8 part b, external registries and alert sources, is built:** GHCR, Docker Hub, ECR
+and GAR through Syre's one OCI client with a credential source per host (ECR's password
+minted with Syre's own Signature Version 4 signer, GAR's with a service account's JWT
+grant, GHCR's from the forge token store), sealed in the hub; the hub pushes a project's
+pipeline images to the external repositories it names after each passed run on the
+default branch; and a compose service can run an external image pinned by digest, which
+its target pulls with a pull-only token it asks the hub for
+([registry.md](registry.md#external-registries)). Alertmanager, Datadog and Grafana are
+polled for what fires, and an alert mapped to a project's service is an incident like a
+failing check: same fingerprint, rollback, issue and resolution
+([alerts.md](alerts.md)).
+
+**F8 part c, blob backends, gitops and OpenTofu, is built, and with it M4:** the blob
+store can live in an S3-compatible bucket (Amazon S3, MinIO, R2, B2) or a Cloud Storage
+bucket, with the disk store's guarantee that a blob is visible only once its bytes
+matched its digest, and the same collector ([blobs.md](blobs.md)); an environment can
+deploy by **gitops**, where the hub commits a release's image digests into a manifests
+repo for Argo CD or Flux (kustomize and yaml edit rules, Argo CD's health as the gate,
+rollback by commit) behind the deploy domain's apply seam, whose other implementation is
+syred ([gitops.md](gitops.md)); and a runbook step can be an **OpenTofu** module, planned
+on the target before a person approves it and applied from that plan
+([runbooks.md](runbooks.md#opentofu-steps)). **M4, meet users where they are (F8), is
+built:** trackers, forges and external CI, ref polling, external registries, alert
+sources, bucket blob stores and gitops environments, none of them asked for by a project
+that does not use them.
+
 **M3, Day 2 (F7), is built** with one caveat: taking a fresh VPS from bare to serving by
 a reviewed runbook is proven on fresh Ubuntu 24.04 and Debian 12 guests (every step
 applied, then satisfied on a second pass), not yet on a real VPS with public DNS and a
 real certificate; keeping it healthy afterwards is the maintenance checks.
 
+**D1, turn snapshots and the hub's shadow store, is built:** every Syre-managed checkout
+of a chat is snapshotted at the start and end of each turn, the snapshots reach a shadow
+repo of the repo on the hub over the machine's link, and the hub serves a chat's turn
+diffs, forks a chat from a turn onto any machine and reverts a checkout to a turn, with
+the machine asleep for the diffs ([snapshots.md](snapshots.md);
+[State between commits](#state-between-commits-d1-to-d5)).
+
+**D2, the review domain, is built (backend):** every verdict on an issue's work is a
+round that survives a hub restart (cross-review included), each person's seen files follow
+the files' blobs, inline comments on lines of a snapshot become one deterministic Request
+changes delivered as the next turn of the issue's chat, and an agent's Change Guide walks
+the change (round 2 and later: what changed since the last verdict), all read from the
+hub's shadow repo ([review.md](review.md)). The review drawer is to be built in the Solid
+app.
+
+**D3, one checkout layout and checkout prep, is built:** every working copy Syre makes for
+an agent is a local clone (`git clone`, packs hardlinked; no `git worktree`, so no branch
+lock) of the machine's checkout of the repo, at `<work root>/.syre/checkouts/<sid>/<repo>`,
+with a `syre-local` remote through which direct delivery merges into the user's repository
+without the network (and auto-commits, which the old issue layout never could). A new
+checkout is prepared from the repo's `.syre/checkout.toml` at its base commit: linked
+ignored files (symlinks; hard links on Windows without symlinks; never a copy) and a
+prepare script with a 30 s timeout, whose failure fails the run before the agent starts
+([checkouts.md](checkouts.md)).
+
+**D5, provenance (Agent Blame), is built (backend):** when work lands, the hub computes
+the delivered patch against the repo's shadow repo (fetching the merged commit from the
+machine through the snapshot pull path when it lacks it), attributes each added line to
+the turn that last wrote it by chaining the work's turn snapshots and blaming through
+them, and keeps the hunks with line fingerprints, the issue's summary and pinned
+decisions, in tables no compaction touches. A line blames to its issue, chat and turn,
+exactly through git blame, by Syre's `Syre-Issue`/`Syre-Chat` commit trailers, or by
+fingerprint after a squash or rebase outside Syre, and always says which; REST, the
+Issue/Worker profile's `code_blame` and `inspect kind=blame` serve it
+([provenance.md](provenance.md)). The gutter blame is to be built in the Solid app.
+
 Deliberately not yet: static services (the parser refuses them); the runbook and
-maintenance screens in the web app (left for the Solid app); third-party trackers, CI, alert
-sources and blob backends (F8); deploy targets other than Linux; charts in the Ship view;
+maintenance screens in the web app (left for the Solid app); the external registries',
+alert sources', blob store's, gitops environments' and tofu plans' screens (left for the
+Solid app); a cluster client (Kubernetes stays a handoff: [gitops.md](gitops.md)); deploy targets other than Linux; charts in the Ship view;
 delivery without a person's Approve (decision 10, revisited with the decision timing);
 agents and production on one machine (decision 12); the incident card kind in Decisions
 (a capped incident is filed from the Ship view); per-service users and resource limits on
@@ -99,7 +172,8 @@ checklist for a new domain: [modules.md](modules.md).
 - **Hub-native core plus adapters.** The hub's SQLite is the source of truth. There are no
   symmetric driver interfaces for trackers, CI, registries and alerting; a third party is a
   sync adapter or a thin client. An interface is added only where two real implementations
-  exist (the blob store, with disk and S3).
+  exist (the blob store, with disk and a bucket; the deploy domain's apply seam, with
+  syred and gitops).
 - **syred applies, agents author.** Only deterministic syred code touches a production
   host. Agents write and test pipeline files, deploy files and runbooks in a worktree, and
   never get a shell on a production machine.
@@ -239,6 +313,11 @@ on syred. The controller keeps only `inspect kind=pipeline` and the pulse text.
 - For a repo the hub hosts, a push that moves its default branch (`githost.RefsUpdated`):
   any push, a delivery's direct merge included, at the new head (trigger `push`; the
   merge event itself starts no run for a hosted repo, [githost.md](githost.md)).
+- For a repo with an external remote, a push made outside Syre: the git host polls the
+  remote's default branch and publishes the same `RefsUpdated` (`Polled`) when it moved
+  (trigger `push`). A polled commit that already has a run on the branch (a merge Syre made,
+  whose delivery event queued it) is not run again
+  ([githost.md](githost.md#pushes-made-outside-syre)).
 - For any other repo, the delivery event (`events.MergeLanded`, to which the pipeline domain subscribes): a
   merge into the repo's **default branch** (the repo's
   `default_branch`, else the one delivery resolved). That is a direct merge
@@ -289,10 +368,10 @@ work), then:
    ends the run in `error`;
 3. reads the pipeline at that commit (`git show <sha>:.syre/pipeline.toml`) or takes the
    hub-stored one. No pipeline at the commit: the run is `skipped`. A pipeline that does not
-   parse: `error`. Unmet requires: `refused`. None of these makes a worktree;
-4. reports every step `pending`, then adds a **detached worktree at the commit** under
-   `<workdir root>/.syre/pipelines/<run sid>/<repo>` (the workdir root follows the native
-   filesystem rules: never a Windows mount on WSL);
+   parse: `error`. Unmet requires: `refused`. None of these makes a checkout;
+4. reports every step `pending`, then makes a **detached checkout at the commit** (a local
+   clone, [checkouts.md](checkouts.md)) under `<workdir root>/.syre/pipelines/<run sid>/<repo>`
+   (the workdir root follows the native filesystem rules: never a Windows mount on WSL);
 5. runs every step in `needs` order with the pipeline runner (guardrails as kind
    `pipeline`, the project's container, each step's timeout, redacted output), reporting
    each as it starts and ends, with the end of its output (4 KiB). Steps see
@@ -300,7 +379,7 @@ work), then:
    the steps after it are `skipped`;
 6. when every step passed, uploads the steps' artifacts to the hub's blob store and waits
    until the hub confirmed each ([Blobs and artifacts](#blobs-and-artifacts));
-7. removes the worktree and the run's directory, and reports the result: every step's
+7. removes the checkout and the run's directory, and reports the result: every step's
    outcome, the run's digest (`protocol.RunDigest`: for a failed run the failing step's
    command, exit, failing tests and output tail, which as text stays within the 250-token
    digest budget) and a passed run's artifacts.
@@ -376,7 +455,8 @@ by digest, whichever machine built them.
 **The blob store** (`internal/blob`, the blob domain: the store, the link uploads, the
 REST handler `blobhttp`, the sweep; syred's side is `internal/worker/blob`). Content-addressed bytes: a blob is named by its
 SHA-256 digest, `sha256:<64 lower-case hex>`. `blob.Store` is an interface (put, get,
-stat, delete, walk) because an S3-compatible backend is planned (F8); the OCI registry
+stat, delete, walk) with two implementations: the disk, and a bucket
+([blobs.md](blobs.md): S3-compatible or Cloud Storage, `[blobs] backend`); the OCI registry
 (F6) serves its layers and manifests from the same store, so the store knows nothing
 about artifacts. The disk store keeps a blob at `<dir>/sha256/<first two hex>/<hex>`;
 `<dir>` is `[blobs] dir` in `hub.toml` (`$SYRE_BLOBS_DIR`), by default `<home>/blobs`
@@ -541,7 +621,7 @@ survives the collector** even once its tag and its run are gone.
 ```toml
 # .syre/deploy.toml
 [service.api]
-kind = "binary"                      # binary | compose (static: not yet)
+kind = "binary"                      # binary | compose | image (static: not yet)
 artifact = "api-linux-amd64"
 run = "{bin} serve --port 8080"
 secrets = "api"                      # name of a hub-held secret set, never values
@@ -573,7 +653,9 @@ parser is `internal/deploy/spec`: unknown keys are refused, every problem is rep
 key that would name a machine, an environment or approval says those live in the hub, a
 binary service needs `artifact` and a `run` with `{bin}` (and no `compose`/`images`), a
 compose service needs `compose` and at least one `images` entry (and no `artifact`/`run`),
-and `static` is not deployable yet.
+and `static` is not deployable yet. A `kind = "image"` service names one image (a pipeline
+image, or an external one pinned by digest) and nothing a machine runs: only a gitops
+environment deploys it, by writing its digest into manifests ([gitops.md](gitops.md)).
 
 ## Deploys
 
@@ -582,6 +664,13 @@ first (staging), then, once it succeeded there, to the next, where production wa
 person's approval. The hub decides what to deploy where; the target machine's syred
 applies it, gates it on its health checks and rolls back by itself when the gate fails
 (decision 3: syred applies, agents author).
+
+**Two deployers.** An environment's deploys are applied by its target machines' syred
+(below and [the applier](#the-applier)), or, for a `gitops` environment, by a commit the
+hub makes to a manifests repo that Argo CD or Flux applies ([gitops.md](gitops.md)). Both
+sit behind one seam, `deploy.Applier` (the targets a deploy is queued with, the releases
+it refuses, how a queued deploy starts); approval, promotion, superseding and rollback
+are the same for both.
 
 **One domain.** Environments, their targets and secret sets, releases and deploys are one
 domain, `internal/deploy` (its store `deploysql` with its own schema file, its REST
@@ -672,6 +761,7 @@ the blob sweep keeps their blobs.
 | `deploy.status` | syred → hub, spooled (task event) | deploy id, state `applying` or `health_check`, a note |
 | `deploy.result` | syred → hub, spooled (final status) | deploy id, state `succeeded`, `failed` or `rolled_back`, the health verdict (`passed`, `failed`, `none`), whether it rolled back, error, each service's outcome, the failing service's log tail (redacted, at most 4 KiB) |
 | `deploy.rollback` | hub → syred | deploy id: return to the release that machine ran before it; answered by a `deploy.result` of state `rolled_back` |
+| `deploy.credential` / `deploy.credential.result` | syred → hub / hub → syred, not spooled | a credential to pull an external image the deploy's release pins; answered only for a deploy applying on that machine, with a pull-only token (or ECR's minted password) and its expiry ([registry.md](registry.md#external-registries)) |
 
 When one target of a deploy fails, the hub asks the targets that succeeded to roll back
 and ends the deploy once they answered. A target its machine lost (syred restarted
@@ -884,7 +974,11 @@ digest, media type, size, every other digest, platform); `DeployService.Digests(
 the target may fetch for its deploy and what live releases keep from the collector;
 `DeployService.Pin()` (the compose file's digest) is what the approval card's "services
 that change" compares. Services the file does not map run the image they name, pulled by
-the runtime as compose does.
+the runtime as compose does. `images` may also map a compose service to an **external
+image pinned by digest** (`db = "ghcr.io/acme/db@sha256:…"`): the target pulls that one
+from its registry with Syre's client and a pull-only credential it asks the hub for
+(`deploy.credential`), loads it under `localhost/<registry>/<repository>` and runs it by
+a tag naming its digest ([registry.md](registry.md#external-registries)).
 
 **On the target** (`internal/worker/deploy/compose.go`), the applier treats a compose
 service like a binary one (release directories, the current link, `state.json`, the
@@ -996,6 +1090,11 @@ bytes. `panic: runtime error: index out of range [5] with length 3` becomes
 `panic: runtime error: index out of range [<n>] with length <n>`. It is idempotent, so
 the hub normalizes what a machine sent again.
 
+**Alerts** are incidents too: the alert domain polls Alertmanager, Datadog and Grafana and
+reports an alert mapped to a service as a check of kind `alert` whose signature is its
+labels, through the same path (`incident.Service.ReportAlert`; [alerts.md](alerts.md)).
+No machine may report that kind.
+
 **Incidents** (hub). An incident is keyed by its **fingerprint**: the project, the
 environment, the service, the check's kind and its signature (`""` for health and unit
 checks). Table `incidents` (state `open` or `resolved`, a count, how many times it
@@ -1087,6 +1186,45 @@ watch_window_minutes = 10   # -1: an incident never rolls a deploy back
 resolve_after = 3           # intervals the check stays green before an incident resolves
 max_open_issues = 5         # per project; beyond it incidents wait for a person
 ```
+
+## External CI and the release gate
+
+A repo whose team keeps its CI elsewhere (GitHub Actions, GitLab CI, Bitbucket
+Pipelines, Jenkins reporting statuses) can make that CI gate its releases. Each repo of a
+project has a **release gate** (deploy domain, table `release_gates`): with
+`external_checks` on, a head is released only once **its commit's external checks
+passed** too.
+
+**Alongside, not instead of, Syre's own pipeline run.** A release pins what Syre's run
+built and read at the commit: the artifacts and images (in the hub's blob store and
+registry) and the deploy file. External CI builds none of that, so a gated head still needs
+its passed run; the gate adds the external verdict on top. A repo whose tests live only in
+external CI keeps a `.syre/pipeline.toml` with just its `release = true` build steps.
+
+- **When.** Building a release (after a run ends, or when a gate changes), each gated
+  head's commit is asked of the repo's forge through `deploy.ExternalChecks` (the
+  composition root's `forgeChecks`, over `forge.Client.CommitChecks`,
+  [forges.md](forges.md#external-ci-commitchecks)). Passed: the head may go (its release's
+  repo records `external: passed`, which is not part of the release's content, so turning
+  the gate on or off never rebuilds the same release). Anything else holds the release
+  and the head says why (`Head.Problem`, also in `inspect kind=deploy`):
+  - `none`: "waiting for external CI to report on 1a2b3c4d5e6f" (no CI reported yet);
+  - `pending`: "waiting for external checks on …: 1 of 3 checks running: test";
+  - `failed`: "external checks failed on …: failed: test (ubuntu-latest)", with the failed
+    job's digest (GitHub Actions, GitLab CI; within 250 tokens) on the head;
+  - `unknown`: "cannot read the external checks of …: …" (a hosted repo, no forge, no
+    credential, an error).
+- **Asked again.** Every minute the domain asks again for every held head
+  (`Service.WatchExternal`, `RecheckExternal`), failed ones included (a re-run that passes
+  releases the head), and builds the release when they pass. Polling only: no forge calls
+  the hub. A newer run's head replaces a held one.
+- **Head state** is kept with the head (`deploy_heads.external*`) and sent to browsers
+  (`fleet.update` kind `deploy_head`).
+- **REST** (a person's): `GET /api/projects/{id}/release-gates` (the gates, and every
+  head with its external state and problem), `PUT /api/projects/{id}/repos/{repo}/release-gate
+  {external_checks}`; a commit's checks for any run or release:
+  `GET /api/projects/{id}/repos/{repo}/commits/{sha}/checks`. No MCP surface (the schema
+  budget; a gate is a person's setting).
 
 ## Retention of releases, deploys and incidents
 
@@ -1201,8 +1339,8 @@ role sets the work classes it runs when `allowed_work` lists none
 ## The loop, and who is asked
 
 ```
-merge on the default branch            (delivery event; a push to a hosted repo; a polled
-                                        ref change later)
+merge on the default branch            (delivery event; a push to a hosted repo; a push
+                                        to an external remote, polled)
   -> pipeline run                      (automatic work, placement gate)
   -> release                           (hub, when every bound repo's run passed)
   -> deploy to staging                 (automatic)
@@ -1296,6 +1434,43 @@ mapping its compose service to the image ([Compose services](#compose-services))
 builds the image and puts it in the hub's registry; staging and production pull it by
 digest over their links; the Images dialog (Projects and repos) shows its commit tags.
 
+## State between commits (D1 to D5)
+
+Agreed 2026-12-06 after a study of Zed's DeltaDB. Syre does not build a CRDT engine: its
+work is leased, one writer per turn, and the hub is the authority. The primitive is a git
+snapshot of a checkout at every turn boundary, and the hub keeps the history:
+
+- **The hub holds the shadow history.** Every repo Syre works in has a bare shadow repo
+  on the hub (the git host's bare-repo machinery; no clone URL). After each turn syred
+  sends a delta bundle over its link through the blob store; diffs, review, blame, fork,
+  machine switch and the epic consolidator read the hub's copy, so they work while the
+  machine is asleep.
+- **Modular domains**: `internal/snapshot` (D1), `internal/review` (D2: rounds, seen
+  state, comments, Change Guides, absorbing the in-memory cross-review), `internal/provenance`
+  (D5), each with its own schema file, handler, events and consumer-side interfaces.
+- **Bounds**: a per-file and a per-turn cap (skipped files recorded), a 5 s budget per
+  repo (no snapshot rather than a blocked turn), managed checkouts only unless a repo opts
+  in.
+- **Fork, not destructive rewind**: "fork from turn N" starts a new chat at that turn
+  (the agent's own session forked where it can, else a deterministic raw-tail replay, no
+  summary); "revert files to turn N" stays, behind the merged-branch guard.
+- **Machine switch moves the native session first** (the session transfer), falling back
+  to the raw-tail replay.
+- **Checkout prep is TOML**: `.syre/checkout.toml` (`prepare`, `linked`), read from the
+  base commit.
+- **MCP**: factory features stay within the Orchestrator's schema budget; agent-side
+  lookups prefer the Issue/Worker profile and `inspect` kinds.
+
+| Phase | What it adds |
+|---|---|
+| D1 Turn snapshots + shadow store (built: [snapshots.md](snapshots.md)) | `gitutil` snapshots with kinds and bounds; before/after per turn in syred's chat manager for every managed checkout; delta bundles to the hub's shadow repos; `internal/snapshot` (rows, diffs between any two snapshots or commits, fork from a turn, revert files, retention) |
+| D2 Review domain (built, backend: [review.md](review.md)) | `internal/review`: persisted rounds, seen by blob SHA, inline comments batched into one Request changes, Change Guides, read-only reviewer tools; the review drawer (scope picker, file rail, keyboard stepping) on a virtualized diff view in the Solid app |
+| D3 Checkout unification + prep (built: [checkouts.md](checkouts.md)) | one layout `<root>/.syre/checkouts/<issue or task sid>/<repo>` with `git clone --local` instead of `git worktree`; `.syre/checkout.toml` prepare and linked files |
+| D4 Machine switch + consolidator (built, backend: [agent-chat.md](agent-chat.md#switching-machines), [epic-consolidator.md](epic-consolidator.md), [snapshots.md](snapshots.md#captures)) | switch an idle chat between machines in place (native session first, raw-tail replay else) with the checkout from the shadow repo; migration through captures and restores of the shadow repo (works with the old machine offline), the transfer channel left with files only; epic consolidator phases 2 to 4 with the integration branch in the shadow repo (no consolidator machine) |
+| D5 Provenance (agent blame) (built, backend: [provenance.md](provenance.md)) | `internal/provenance`: hunks attributed to turns, line fingerprints that survive squash and rebase, computed on the hub against the shadow repo; REST and Issue/Worker MCP lookup; gutter blame |
+
+Order: D1, then D2 and D3 together, then D4, then D5.
+
 ## Phases
 
 Each phase ships its docs here (or in a focused doc linked from here), token-budget tests
@@ -1311,7 +1486,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | F5 Git host (built: [githost.md](githost.md)) | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; `syre backup` / `syre restore`; a mirror of a repo on a machine, synced over its link | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
 | F6 Registry and containers (built: [registry.md](registry.md), [Images](#images), [Compose services](#compose-services)) | `/v2/` over the blob store, conformance in CI; Syre's OCI client; blob GC by mark and sweep; `[[image]]` builds pushed over the link into the hub's registry; `compose` services pinned by digest, pulled over the link | A container service is built, stored, deployed and monitored with no external forge or registry |
 | F7 Runbooks and maintenance (built: [runbooks.md](runbooks.md), [maintenance.md](maintenance.md)) | `.syre/host.toml` (check, apply, check; privileged steps under a per-environment grant); runbooks proven on a disposable guest; threshold checks on a schedule, run by hub timers, filing one issue per check and target | A fresh VPS is taken from bare to serving by a reviewed runbook |
-| F8 Adapters | Trackers (GitHub Issues, Linear, Jira), Bitbucket, commit checks from external CI, ref polling, external registries, alert sources, S3 and GCS blob backends, `gitops` deployer | Each on demand |
+| F8 Adapters (built: [trackers.md](trackers.md), [forges.md](forges.md), [External CI](#external-ci-and-the-release-gate), [githost.md](githost.md#pushes-made-outside-syre), [registry.md](registry.md#external-registries), [alerts.md](alerts.md), [blobs.md](blobs.md), [gitops.md](gitops.md), [runbooks.md](runbooks.md#opentofu-steps)) | Trackers (GitHub Issues, Linear, Jira), Bitbucket, commit checks from external CI and the release gate on them, ref polling; external registries (GHCR, Docker Hub, ECR, GAR: pushes and pinned pulls); alert sources (Alertmanager, Datadog, Grafana) into incidents; S3-compatible and Cloud Storage blob stores; `gitops` environments (Argo CD, Flux); OpenTofu runbook steps | Each on demand |
 
 ## Risks
 

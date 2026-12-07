@@ -10,12 +10,17 @@ import (
 	"unicode/utf8"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/review"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type issueGetInput struct {
 	IssueID string `json:"issue_id,omitempty" jsonschema:"Optional issue id or sid; if provided it must match this session's own issue"`
+	View    string `json:"view,omitempty" jsonschema:"packet (default); diff: the issue's change as the hub holds it, since the last review verdict; file: a file at the change's end"`
+	Path    string `json:"path,omitempty" jsonschema:"diff: only this file; file: the file (required)"`
+	Repo    string `json:"repo,omitempty" jsonschema:"The repo, when the change is in several"`
+	Since   string `json:"since,omitempty" jsonschema:"diff: verdict (default) or base (the whole change)"`
 }
 
 type issueCheckInput struct {
@@ -95,13 +100,25 @@ func (h *Hub) addChatIssueTools(srv *mcp.Server, cs store.ChatSession) {
 	chatID := cs.ID
 
 	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "issue_get",
-		Description: "Return the compiled dispatch packet for this session's issue (objective, unchecked acceptance items, contracts, repos, the gate's verify line).",
+		Name: "issue_get",
+		Description: "Return the compiled dispatch packet for this session's issue (objective, unchecked acceptance items, contracts, repos, the gate's verify line); " +
+			"view=diff or view=file reads the issue's change from the hub (a reviewer's reads).",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in issueGetInput) (*mcp.CallToolResult, any, error) {
 		curCS, tk, task, err := h.sessionIssueScope(ctx, chatID, in.IssueID)
 		if err != nil {
 			return nil, nil, err
+		}
+		if view := strings.TrimSpace(in.View); view != "" && view != "packet" {
+			if h.mods.reviews == nil {
+				return nil, nil, errors.New("this hub keeps no review state")
+			}
+			text, err := h.mods.reviews.Read(ctx, review.ReadRequest{Issue: tk.ID, View: review.ReadView(view), Repo: in.Repo, Path: in.Path,
+				Base: strings.EqualFold(strings.TrimSpace(in.Since), "base")})
+			if err != nil {
+				return nil, nil, err
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
 		}
 		opts := PacketOptions{WorkerID: curCS.WorkerID}
 		if task != nil {
@@ -261,6 +278,7 @@ func (h *Hub) addChatIssueTools(srv *mcp.Server, cs store.ChatSession) {
 	}
 	h.AddSignalTools(srv, scopedOpts)
 	h.addManagedReadOnlyIssueTools(srv, scopedOpts)
+	h.addCodeBlameTool(srv, chatID, allowedProjects)
 }
 
 func (h *Hub) addManagedReadOnlyIssueTools(srv *mcp.Server, opts IssueMCPOptions) {

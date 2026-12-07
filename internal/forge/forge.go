@@ -1,14 +1,16 @@
-// Package forge talks to code forges (GitHub, GitLab, Forgejo/Gitea) through their HTTP
-// APIs, with no CLI dependency. It is the contract between the delivery modes (what
-// Approve does with an agent's branch, SYR-H50YW) and the per-forge adapters
-// (SYR-QHGWZ). Plain git work (merge, push, branches) is not here: it runs on the
-// daemon that owns the checkout.
+// Package forge talks to code forges (GitHub, GitLab, Forgejo/Gitea, Bitbucket Cloud)
+// through their HTTP APIs, with no CLI dependency. It is the contract between the
+// delivery modes (what Approve does with an agent's branch, SYR-H50YW), the release gate
+// on external CI (CommitChecks) and the per-forge adapters (SYR-QHGWZ). Plain git work
+// (merge, push, branches) is not here: it runs on the daemon that owns the checkout.
 package forge
 
 import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Kind names a forge implementation.
@@ -18,6 +20,9 @@ const (
 	GitHub  Kind = "github"
 	GitLab  Kind = "gitlab"
 	Forgejo Kind = "forgejo" // also Gitea and Codeberg
+	// Bitbucket is Bitbucket Cloud (bitbucket.org). Bitbucket Data Center has another API
+	// and is not supported.
+	Bitbucket Kind = "bitbucket"
 )
 
 // MergeMethod is how a PR/MR is merged.
@@ -63,7 +68,8 @@ const (
 	PRClosed PRState = "closed"
 )
 
-// ChecksState summarises CI checks on a PR/MR head.
+// ChecksState summarises CI checks on a PR/MR head or a commit; it is also one check's
+// state (never none).
 type ChecksState string
 
 const (
@@ -128,6 +134,53 @@ type ReviewComment struct {
 	CreatedAt        time.Time
 }
 
+// Check is one external CI check of a commit: a GitHub check run or commit status, a
+// GitLab pipeline, a Forgejo or Bitbucket commit status.
+type Check struct {
+	Name  string      `json:"name"`
+	State ChecksState `json:"state"`
+	URL   string      `json:"url,omitempty"`
+}
+
+// CheckFailure is a failed CI job and its log's end as a digest (within the 250-token
+// digest budget as text): GitHub Actions and GitLab CI, whose logs the forge serves.
+type CheckFailure struct {
+	Job    string             `json:"job"`
+	URL    string             `json:"url,omitempty"`
+	Digest protocol.RunDigest `json:"digest"`
+}
+
+// CommitStatus is the combined state of a commit's external CI: none when no CI
+// reported on it, failed when any check failed, pending while any runs, else passed.
+type CommitStatus struct {
+	SHA    string      `json:"sha"`
+	State  ChecksState `json:"state"`
+	Checks []Check     `json:"checks,omitempty"`
+	// Failure is the first failed job's digest, when the forge serves its log.
+	Failure *CheckFailure `json:"failure,omitempty"`
+}
+
+// Combine is the combined state of checks.
+func Combine(checks []Check) ChecksState {
+	if len(checks) == 0 {
+		return ChecksNone
+	}
+	pending := false
+	for _, c := range checks {
+		switch c.State {
+		case ChecksFailed:
+			return ChecksFailed
+		case ChecksPending:
+			pending = true
+		case ChecksPassed, ChecksNone:
+		}
+	}
+	if pending {
+		return ChecksPending
+	}
+	return ChecksPassed
+}
+
 // Client is one authenticated connection to a forge. Implementations must be safe for
 // concurrent use and must never log or return the token in errors.
 type Client interface {
@@ -143,6 +196,9 @@ type Client interface {
 	UpdatePRBase(ctx context.Context, r Repo, number int, base string) error
 	// ReviewComments returns review feedback newer than since.
 	ReviewComments(ctx context.Context, r Repo, number int, since time.Time) ([]ReviewComment, error)
+	// CommitChecks returns the combined state of the external CI of commit sha, with the
+	// failed job's log tail as a digest where the forge serves CI logs.
+	CommitChecks(ctx context.Context, r Repo, sha string) (CommitStatus, error)
 }
 
 // Errors adapters return (wrapped with detail).

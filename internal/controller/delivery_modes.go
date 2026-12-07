@@ -352,7 +352,7 @@ func (h *Hub) prepareReviewPR(ctx context.Context, t store.Task) {
 			Workdir:       cfg.workdir,
 			Branch:        cfg.branch,
 			Remote:        cfg.remoteName,
-			CommitMessage: prTitle,
+			CommitMessage: h.commitMessage(ctx, t, cfg.remoteURL, prTitle),
 		})
 		if err != nil || !pushRes.OK {
 			msg := "push failed"
@@ -416,6 +416,9 @@ func (h *Hub) prepareReviewPR(ctx context.Context, t store.Task) {
 
 // deliverApproved runs the repo's delivery mode when the user clicks Approve.
 func (h *Hub) deliverApproved(ctx context.Context, svc *FleetService, t store.Task, cur store.Review) (ReviewResult, error) {
+	if res, ok, err := h.deliverConsolidated(ctx, t); ok {
+		return res, err
+	}
 	if len(t.Worktrees) > 1 {
 		return h.deliverMultiRepo(ctx, svc, t, cur)
 	}
@@ -495,7 +498,7 @@ func (h *Hub) deliverDirect(ctx context.Context, svc *FleetService, t store.Task
 		Style:         cfg.mergeStyle,
 		Push:          cfg.hasRemote,
 		Remote:        cfg.remoteName,
-		CommitMessage: title,
+		CommitMessage: h.commitMessage(ctx, t, cfg.remoteURL, title),
 		TaskSID:       firstNonEmpty(t.SID, t.ID),
 		StackBaseSHA:  h.issueStackRetargetBaseSHA(ctx, t, cfg.defaultBranch),
 	})
@@ -612,7 +615,7 @@ func (h *Hub) deliverPRMerge(ctx context.Context, t store.Task, cur store.Review
 				Workdir:       cfg.workdir,
 				Branch:        cfg.branch,
 				Remote:        cfg.remoteName,
-				CommitMessage: title,
+				CommitMessage: h.commitMessage(ctx, t, remoteURL, title),
 			})
 			if err != nil || !pushRes.OK {
 				msg := "Push failed"
@@ -789,7 +792,7 @@ func (h *Hub) deliverPROpen(ctx context.Context, t store.Task, cur store.Review,
 			Workdir:       cfg.workdir,
 			Branch:        cfg.branch,
 			Remote:        cfg.remoteName,
-			CommitMessage: title,
+			CommitMessage: h.commitMessage(ctx, t, remoteURL, title),
 		})
 		if err != nil || !pushRes.OK {
 			msg := "Push failed"
@@ -877,7 +880,7 @@ func (h *Hub) pushAndOpenPR(ctx context.Context, t store.Task, cfg resolvedDeliv
 		Workdir:       cfg.workdir,
 		Branch:        cfg.branch,
 		Remote:        cfg.remoteName,
-		CommitMessage: title,
+		CommitMessage: h.commitMessage(ctx, t, cfg.remoteURL, title),
 	}
 	if stackBase := h.issueStackRetargetBaseSHA(ctx, t, defaultBase); stackBase != "" {
 		pushReq.RebaseOnto = defaultBase

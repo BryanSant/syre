@@ -8,6 +8,8 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/BryanSant/syre/internal/gitutil"
+
 	wblob "github.com/BryanSant/syre/internal/worker/blob"
 	wcheck "github.com/BryanSant/syre/internal/worker/check"
 	"github.com/BryanSant/syre/internal/worker/container"
@@ -17,6 +19,7 @@ import (
 	wmaintenance "github.com/BryanSant/syre/internal/worker/maintenance"
 	wpipeline "github.com/BryanSant/syre/internal/worker/pipeline"
 	wrunbook "github.com/BryanSant/syre/internal/worker/runbook"
+	wsnapshot "github.com/BryanSant/syre/internal/worker/snapshot"
 )
 
 // The factory domains' syred sides (docs/design/modules.md, "The syred handler
@@ -41,6 +44,35 @@ func (d *Daemon) attachModules() {
 	wrunbook.NewModule(&d.handlers, runbookHost{d}, wrunbook.Config{Root: filepath.Join(d.stateDir(), "runbooks"),
 		GuestCache: filepath.Join(d.stateDir(), "guests")}, d.logger)
 	wmaintenance.NewModule(&d.handlers, maintenanceHost{d}, wmaintenance.Config{Root: filepath.Join(d.stateDir(), "maintenance")}, d.logger)
+	d.snapshots = wsnapshot.NewModule(&d.handlers, snapshotHost{d}, d.logger)
+	d.attachSessionMoves()
+}
+
+// snapshotHost is the daemon as the snapshot module needs it.
+type snapshotHost struct{ d *Daemon }
+
+func (h snapshotHost) Send(msgType string, payload any) { h.d.sendJSON(msgType, payload) }
+
+func (h snapshotHost) Upload(ctx context.Context, scope, name, file, digest string, size int64) error {
+	return h.d.blobs.Upload(ctx, scope, wblob.File{Name: name, Path: name, File: file, Digest: digest, Size: size})
+}
+
+func (h snapshotHost) Download(ctx context.Context, scope, digest, dst string) (int64, error) {
+	return h.d.downloads.Download(ctx, scope, digest, dst)
+}
+
+func (h snapshotHost) StateDir() string { return h.d.stateDir() }
+
+func (h snapshotHost) WorkdirRoot() (string, error) {
+	return resolveWorkdirRoot("", h.d.cfg.AllowedRoots)
+}
+
+func (h snapshotHost) ValidateDir(dir string) (string, error) {
+	return gitutil.ValidateWorkdir(dir, h.d.cfg.AllowedRoots)
+}
+
+func (h snapshotHost) Clone(ctx context.Context, remoteURL, dir string, hosted bool) error {
+	return h.d.cloner().clone(ctx, remoteURL, dir, hosted)
 }
 
 // maintenanceHost is the daemon as the maintenance checks need it.
@@ -93,7 +125,13 @@ func (h gitHost) Download(ctx context.Context, scope, digest, dst string) (int64
 func (h gitHost) StateDir() string { return h.d.stateDir() }
 
 // cloner clones the repos work names that this machine has no checkout of.
-func (d *Daemon) cloner() repoCloner { return repoCloner{gitHelper: d.cfg.GitCredentialHelper} }
+func (d *Daemon) cloner() repoCloner {
+	c := repoCloner{gitHelper: d.cfg.GitCredentialHelper}
+	if d.downloads != nil {
+		c.download = d.downloads.Download
+	}
+	return c
+}
 
 // pipelineHost is the daemon as the pipeline module needs it.
 type pipelineHost struct{ d *Daemon }

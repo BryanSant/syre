@@ -44,8 +44,8 @@ file tools; nobody pastes files into prompts.
 issue: SYR-7QK3M
 project: billing
 repos:
-  - {name: api, path: /work/.syre/issues/SYR-7QK3M/api, branch: feat/jwt-rotation}
-  - {name: web, path: /work/.syre/issues/SYR-7QK3M/web, branch: feat/jwt-rotation}
+  - {name: api, path: /work/.syre/checkouts/SYR-7QK3M/api, branch: feat/jwt-rotation}
+  - {name: web, path: /work/.syre/checkouts/SYR-7QK3M/web, branch: feat/jwt-rotation}
 objective: Rotate refresh tokens every 15m and retry once on 401 in the web client.
 acceptance:
   - Rotate on /auth/refresh; invalidate the token family on reuse.
@@ -103,10 +103,10 @@ payload is capped; `inspect_git_status`'s uncapped per-file diffs are replaced b
    timeout (`internal/worker/pipeline`). Its steps, in order:
    - the issue's `verify_cmd`, when it has one (step `issue`): with exactly one binding it
      runs in that worktree; with several bindings, or with none, once in the issue workdir
-     (`<workdir root>/.syre/issues/<issue sid>`);
+     (`<workdir root>/.syre/checkouts/<issue sid>`);
    - then, for each bound repo by name, the gate steps of its pipeline (steps without
      `release = true`, ordered by `needs`; step `<repo>/<step>`), in that repo's worktree
-     (`<workdir root>/.syre/issues/<issue sid>/<repo>`). The pipeline is the one the hub
+     (`<workdir root>/.syre/checkouts/<issue sid>/<repo>`). The pipeline is the one the hub
      stores for the repo when it has one, else `.syre/pipeline.toml` as it is in the
      worktree's base commit ([factory.md](factory.md), "The pipeline file").
 
@@ -124,16 +124,18 @@ payload is capped; `inspect_git_status`'s uncapped per-file diffs are replaced b
    `syre_changed` and leaves an issue comment: only a person's Approve accepts it, and
    `optimistic_chaining` does not count it as a satisfied blocker until then. With
    `autonomy.cross_review` (issue, else project), the
-   issue stays `running` (lease held) and the hub opens a reviewer chat on the same machine:
-   a different agent when one is available, else the same agent on another model, in its
-   lowest-risk (read-only) mode with no issue tools. Its prompt carries the acceptance items
-   and each repo's diff against the worktree's base (fetched from the worker, about 48 KB
-   at most), so it needs no tools. It answers `APPROVE` or `CHANGES: …`. Approval completes
-   the run; changes go back to the author session as a follow-up turn, and after
-   `retry_limit` rounds the issue goes to `awaiting_decision`. Each verdict is an issue comment by
+   issue stays `running` (lease held) and the review domain opens a round
+   ([review.md](review.md#cross-review)): a reviewer chat on the same machine, a different
+   agent when one is available, else the same agent on another model, in its lowest-risk
+   (read-only) mode. Its prompt carries the acceptance items, every changed file with its
+   line counts and a capped diff from the hub's shadow repo (round 2 and later: what
+   changed since the last verdict); it reads more with `issue_get view=diff|file`. It
+   answers `APPROVE` or `CHANGES: …` and a Change Guide. Approval completes the run;
+   changes go back to the author session as its next turn, and after `retry_limit` rounds
+   the issue goes to `awaiting_decision`. Each verdict is an issue comment by
    `review:<agent>`. If the reviewer can't start or fails, the run completes without review.
-   Review rounds are tracked in memory, so a hub restart mid-review loses the round. Then
-   delivery proceeds per [delivery.md](delivery.md).
+   Rounds are rows, so a hub restart mid-review loses nothing. Then delivery proceeds per
+   [delivery.md](delivery.md).
 
 Each loop iteration is an *attempt* row: machine, account, agent, model, timings, exit,
 failure category, verify result, tokens and cost where known. Attempts feed work profiles and
@@ -308,9 +310,10 @@ which calls the REST twin.
 | Attempts | `inspect kind=attempts target=<task or issue>` | `GET /api/tasks/{id}/attempts`, `GET /api/issues/{id}/attempts` | read each run's machine, agent, outcome, failure category, cause and `prev_attempt_id`. An ad-hoc task's lineage is followed back through the tasks it was migrated from |
 | Rules | `inspect kind=rules [target=<task, issue or work key>]` | `GET /api/placement/rules[?target=]` | read the active placement rules, all of them or only those covering a piece of work, with machine names |
 | Pipeline runs | `inspect kind=pipeline target=<project, repo or run> [repo=]` | `GET /api/projects/{id}/pipeline-runs[?repo=]`, `GET /api/pipeline-runs/{id}` | list a project's or repo's recent runs at a commit, or read one run's steps and its failing step's digest (at most 250 tokens); see [factory.md](factory.md#pipeline-runs) |
+| Turn snapshots | `inspect kind=snapshot target=<chat> [repo=]` | `GET /api/chats/{id}/snapshots` | a chat's turns: per turn and repo its state, files changed and lines, skipped files; read from the hub's shadow store ([snapshots.md](snapshots.md)) |
 | Requeue | `manage_work action=requeue items=[{id}]` | `POST /api/issues/{id}/requeue`, `POST /api/tasks/{id}/requeue` | send an issue back to ready, or an ad-hoc task stranded on a machine that went away back to the queue. A task that ended, or that its connected machine still runs, is refused: stop it or migrate it |
 | Migrate | `manage_work action=migrate items=[{id, machine, note}]` | `POST /api/tasks/{id}/migrate` | stop a task, move its branch and uncommitted work to `machine` and start it there with a handoff note (see transfer-channel.md, "Task migration"). `id` may be an issue (its latest task); the result is a compact summary |
-| Break glass | `request_override(scope, …, duration_minutes, reason)` | `POST /api/overrides` | ask the user for a time-boxed exception: a hold lifted, or machine policy rules suspended (`scope=policy`, `rules`) |
+| Break glass | `request_override(scope, target, duration_minutes, reason)` | `POST /api/overrides` | ask the user for a time-boxed exception: a hold lifted, or machine policy rules suspended (`scope=policy`, `rules`) |
 
 Permissions:
 

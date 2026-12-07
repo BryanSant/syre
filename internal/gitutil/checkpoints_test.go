@@ -253,12 +253,12 @@ func TestCheckpointRevertErrorsAndReap(t *testing.T) {
 		t.Fatalf("expected already-merged error, got %v", err)
 	}
 
-	// Create a second checkpoint and verify ReapDecisionCheckpoints removes all refs/syre/decisions/*.
+	// Create a second checkpoint and verify ReapSyreRefs removes all refs/syre/decisions/*.
 	if _, _, err := CreateDecisionCheckpoint(ctx, dir, "qsecond"); err != nil {
 		t.Fatal(err)
 	}
-	if err := ReapDecisionCheckpoints(ctx, dir); err != nil {
-		t.Fatalf("ReapDecisionCheckpoints: %v", err)
+	if err := ReapSyreRefs(ctx, dir); err != nil {
+		t.Fatalf("ReapSyreRefs: %v", err)
 	}
 	remaining, err := runGit(ctx, dir, "for-each-ref", "--format=%(refname)", DecisionCheckpointRefPrefix)
 	if err != nil {

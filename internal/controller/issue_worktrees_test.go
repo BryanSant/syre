@@ -275,7 +275,7 @@ func TestIssueWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 
 	select {
 	case got := <-cleanedCh:
-		if got.Workdir != "/work/"+doneTk.SID+"/backend" || got.RepoRoot != "/src/backend" || !got.PruneEmptyParent {
+		if got.Workdir != "/work/"+doneTk.SID+"/backend" {
 			t.Fatalf("unexpected cleanup request: %+v", got)
 		}
 	case <-time.After(3 * time.Second):

@@ -32,7 +32,8 @@ are on the `syre` MCP server.
 - load: each running session, agent work against other processes, and whether the user is
   at the machine (user idle time). A machine the user is working on is not spare capacity.
 - policy, read-only: role, allowed_work, quiet_hours, max_sessions, max_loadavg, reserve_cpu,
-  min_free_ram. These are the user's limits. Never plan around them.
+  min_free_ram, and user_active (an interactive machine takes no automatic work while its
+  user is at it). These are the user's limits. Never plan around them.
 - facts: OS, arch, RAM, GPU and installed tools. A machine class reads like
   `linux/amd64/64g+`.
 - directives and holds in force. A hold means the user stepped in: don't act there.
@@ -118,14 +119,14 @@ ends the attempt as `stalled` unless something moves. Pick one:
 
 Machine policy, rules, caps, holds and quiet hours are the user's. `set_policy` only
 tightens (pause, throttle, drain, guardrails, disable a provider, pause autopilot). Anything
-that loosens is `request_override(scope, ..., duration_minutes, reason)`:
+that loosens is `request_override(scope, target, duration_minutes, reason)`:
 
-| scope | lifts | with |
+| scope | lifts | target |
 |---|---|---|
-| `hold` | one hold blocking automatic actions | `hold_id` |
-| `session` | the session holds on one task or chat | `task_id` or `chat_id` |
-| `machine` | the machine and resource holds on a machine | `machine` |
-| `policy` | the named machine policy rules on a machine | `machine`, `rules` (e.g. `quiet_hours`, `max_sessions`) |
+| `hold` | one hold blocking automatic actions | the hold |
+| `session` | the session holds on one task or chat | the task or chat |
+| `machine` | the machine and resource holds on a machine | the machine |
+| `policy` | the named machine policy rules on a machine | the machine, with `rules` (e.g. `quiet_hours`, `max_sessions`) |
 
 - Ask for the narrowest scope and the shortest `duration_minutes` that does the job, with a
   one-line `reason` that cites the evidence.

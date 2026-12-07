@@ -43,10 +43,7 @@ func TestValidateAskRejectsUnderSpecifiedQuestions(t *testing.T) {
 		{"no why_now", func(in *askUserInput) { in.WhyNow = "" }, []string{"why_now"}, "what is blocked"},
 		{"missing consequence", func(in *askUserInput) { in.Options[1].Consequence = "" }, []string{"consequence"}, `option 2 ("No")`},
 		{"recommendation without rationale", func(in *askUserInput) { in.Rationale = "" }, []string{"rationale"}, `why you recommend "Yes"`},
-		{"unknown recommendation", func(in *askUserInput) {
-			in.Options[0].Recommended = false
-			in.Recommendation = "Maybe"
-		}, []string{"recommendation"}, "not one of the option labels"},
+		{"two recommended", func(in *askUserInput) { in.Options[1].Recommended = true }, []string{"recommended"}, "at most one option"},
 		{"one option", func(in *askUserInput) { in.Options = in.Options[:1] }, []string{"options"}, "at least two"},
 	}
 	for _, c := range cases {
@@ -61,9 +58,9 @@ func TestValidateAskRejectsUnderSpecifiedQuestions(t *testing.T) {
 			t.Errorf("%s: missing %v, error:\n%s", c.name, err.missing, err.Error())
 		}
 	}
-	// Recommendation by number, and "(recommended)" decorations become the flag.
-	n := normalizeAskInput(askUserInput{Options: []askOption{{Label: "A"}, {Label: "B (recommended)"}}, Recommendation: "1"})
-	if !n.Options[0].Recommended || !n.Options[1].Recommended || n.Options[1].Label != "B" {
+	// "(recommended)" decorations become the flag.
+	n := normalizeAskInput(askUserInput{Options: []askOption{{Label: "A"}, {Label: "B (recommended)"}}})
+	if n.Options[0].Recommended || !n.Options[1].Recommended || n.Options[1].Label != "B" {
 		t.Fatalf("normalize: %+v", n.Options)
 	}
 	// Free-form questions need no options.

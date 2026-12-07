@@ -259,15 +259,16 @@ func cut(s string, max int) string {
 	return s
 }
 
-// hostScripts keeps at most protocol.HostScriptsMax runbook scripts, each cut one byte
-// past protocol.HostFileMax (the runbook domain refuses one that large).
+// hostScripts keeps at most one more than protocol.HostScriptsMax runbook scripts and
+// tofu files, each cut one byte past protocol.HostFileMax (the runbook domain refuses
+// what is past either bound).
 func hostScripts(in map[string]string) map[string]string {
 	if len(in) == 0 {
 		return nil
 	}
 	out := make(map[string]string, min(len(in), protocol.HostScriptsMax))
 	for _, k := range slices.Sorted(maps.Keys(in)) {
-		if len(out) == protocol.HostScriptsMax {
+		if len(out) > protocol.HostScriptsMax {
 			break
 		}
 		out[k] = cut(in[k], protocol.HostFileMax)

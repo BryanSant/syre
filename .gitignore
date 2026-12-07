@@ -11,7 +11,6 @@
 *.db-wal
 syre-secret.key
 syre-tokens.json
-.syre-worktrees/
 
 # Frontend build & deps
 web/node_modules/

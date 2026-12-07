@@ -627,8 +627,8 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 		if cs.FleetTools {
 			mcp.AddTool(srv, &mcp.Tool{
 				Name: "answer_question",
-				Description: "Decide a question the user delegated to you (\"Let the orchestrator decide\"): give the option you choose (label or number) " +
-					"or a text answer, and a rationale the user sees as the receipt. Only for questions Syre handed to you.",
+				Description: "Decide a question the user delegated to you: an option (label or 1-based number) or text, and a rationale the user sees. " +
+					"Only for questions Syre handed to you.",
 			}, func(ctx context.Context, _ *mcp.CallToolRequest, in answerQuestionInput) (*mcp.CallToolResult, any, error) {
 				res, err := h.decideDelegated(ctx, chatID, in)
 				if err != nil {
@@ -638,7 +638,7 @@ func (h *Hub) chatMCPHandler(cs store.ChatSession) http.Handler {
 			})
 			mcp.AddTool(srv, &mcp.Tool{
 				Name:        "escalate_to_human",
-				Description: "Escalate a delegated question back to the user when uncertain instead of guessing. Give question_id (q…) and reason.",
+				Description: "Hand a delegated question back to the user when uncertain instead of guessing.",
 			}, func(ctx context.Context, _ *mcp.CallToolRequest, in escalateQuestionInput) (*mcp.CallToolResult, any, error) {
 				res, err := h.escalateDelegated(ctx, chatID, in)
 				if err != nil {

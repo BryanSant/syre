@@ -406,7 +406,7 @@ func grokEvents(sessionID string, lines []byte, st *grokReplay) []protocol.Agent
 				protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 				protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
 				protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
-				protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
+				protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 			}
 			out = append(out, ev)
 		}

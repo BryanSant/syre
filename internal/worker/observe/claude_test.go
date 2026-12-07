@@ -76,7 +76,7 @@ func TestClaudeEventsFixture(t *testing.T) {
 			protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
 			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
 			protocol.EventError, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-			protocol.EventSyreNote:
+			protocol.EventSyreNote, protocol.EventMachineSwitched:
 		}
 	}
 	if got := strings.Join(statuses, ","); got != "working,idle" {
@@ -116,7 +116,7 @@ func TestClaudeEventsResultsAndInterrupt(t *testing.T) {
 			protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation,
 			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
 			protocol.EventJob, protocol.EventError, protocol.EventUserMessage, protocol.EventTitle,
-			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
+			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 		}
 		got = append(got, s)
 	}
@@ -316,7 +316,7 @@ func TestClaudeEventsTaskNotification(t *testing.T) {
 			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
 			protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
-			protocol.EventSteerHeard, protocol.EventSyreNote:
+			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 		}
 	}
 	want := []string{

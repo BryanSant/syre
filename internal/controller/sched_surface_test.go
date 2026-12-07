@@ -219,9 +219,9 @@ func TestSchedulingSurfaceMatchesOverRESTAndMCP(t *testing.T) {
 		{"manage_work", map[string]any{"action": "migrate", "items": []any{map[string]any{"machine": "big"}}}, "id (the task or issue) is required"},
 		{"manage_work", map[string]any{"action": "migrate", "items": []any{map[string]any{"id": f.newTask.SID, "machine": "big"}}}, "already on that machine"},
 		{"inspect", map[string]any{"kind": "attempts"}, "target is required"},
-		{"request_override", map[string]any{"scope": "policy", "machine": "big", "rules": []any{"quiet_hours"}, "duration_minutes": 30, "reason": " "}, "reason is required"},
-		{"request_override", map[string]any{"scope": "policy", "rules": []any{"quiet_hours"}, "duration_minutes": 30, "reason": "x"}, "machine is required for scope policy"},
-		{"request_override", map[string]any{"scope": "policy", "machine": "big", "rules": []string{"max_sessions"}, "duration_minutes": 5000, "reason": "x"}, "duration_minutes must be between"},
+		{"request_override", map[string]any{"scope": "policy", "target": "big", "rules": []any{"quiet_hours"}, "duration_minutes": 30, "reason": " "}, "reason is required"},
+		{"request_override", map[string]any{"scope": "policy", "rules": []any{"quiet_hours"}, "duration_minutes": 30, "reason": "x"}, "target"},
+		{"request_override", map[string]any{"scope": "policy", "target": "big", "rules": []string{"max_sessions"}, "duration_minutes": 5000, "reason": "x"}, "duration_minutes must be between"},
 	} {
 		d, r, dErr, rErr := callBoth(t, direct, remote, c.name, c.args)
 		if !dErr || !rErr || !strings.Contains(d, c.want) || !strings.Contains(r, c.want) {
@@ -299,7 +299,7 @@ func TestRequestOverrideOnExternalMCPWaitsForTheUser(t *testing.T) {
 	direct, remote := schedSessions(t, cs)
 	for i, sess := range []*mcp.ClientSession{direct, remote} {
 		res := callTool(t, sess, "request_override", map[string]any{
-			"scope": "policy", "machine": "big", "rules": []any{"quiet_hours"}, "duration_minutes": 30,
+			"scope": "policy", "target": "big", "rules": []any{"quiet_hours"}, "duration_minutes": 30,
 			"reason": "the nightly build needs big tonight",
 		})
 		var out map[string]any
@@ -370,36 +370,36 @@ func TestSchedulingRulesStayReadOnly(t *testing.T) {
 // with a compact summary; a hold on the session refuses the Orchestrator first.
 func TestManageWorkMigrate(t *testing.T) {
 	t.Parallel()
-	r := newMigrateRig(t, false, false)
+	r := newMigrateRig(t, false)
 	ctx := context.Background()
 	orchestratorCtx := withAuditActor(ctx, "orchestrator", auditSourceOrchestrator)
-	hd, err := r.th.st.CreateHold(ctx, store.Hold{ScopeKind: store.HoldScopeSession, TaskID: r.task.ID, WorkerID: r.a,
+	hd, err := r.st.CreateHold(ctx, store.Hold{ScopeKind: store.HoldScopeSession, TaskID: r.task.ID, WorkerID: r.a,
 		Summary: "The user paused it", Cause: store.Cause{Actor: store.ActorUser, Confidence: store.ConfidenceCertain}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = r.th.svc.ManageWork(orchestratorCtx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: r.task.SID, Machine: "receiver"}}})
+	_, err = r.svc.ManageWork(orchestratorCtx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: r.task.SID, Machine: "receiver"}}})
 	if !errors.Is(err, errMigrateRefused) || !strings.Contains(err.Error(), "hold") {
 		t.Fatalf("migrate past a hold: %v", err)
 	}
-	if cur, _ := r.th.st.GetTask(ctx, r.task.ID); protocol.IsTerminalTaskStatus(cur.Status) {
+	if cur, _ := r.st.GetTask(ctx, r.task.ID); protocol.IsTerminalTaskStatus(cur.Status) {
 		t.Fatalf("a refused migration stopped the task: %s", cur.Status)
 	}
-	if _, err := r.th.h.releaseHold(withAuditActor(ctx, "tester", auditSourceREST), hd.ID, "go ahead"); err != nil {
+	if _, err := r.h.releaseHold(withAuditActor(ctx, "tester", auditSourceREST), hd.ID, "go ahead"); err != nil {
 		t.Fatal(err)
 	}
 
 	mctx, cancel := context.WithTimeout(orchestratorCtx, 2*time.Minute)
 	defer cancel()
-	res, err := r.th.svc.ManageWork(mctx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: r.task.SID, Machine: "receiver", Note: "the disk is full"}}})
+	res, err := r.svc.ManageWork(mctx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: r.task.SID, Machine: "receiver", Note: "the disk is full"}}})
 	if err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	sum, ok := res.Results[0].(MigrateSummary)
-	if !ok || sum.TaskSID != r.task.SID || sum.NewTaskSID == "" || sum.From != "sender" || sum.To != "receiver" || sum.Moves != 2 || sum.Attempt != 2 {
+	if !ok || sum.TaskSID != r.task.SID || sum.NewTaskSID == "" || sum.From != "sender" || sum.To != "receiver" || sum.Repos != 1 || sum.Attempt != 2 {
 		t.Fatalf("summary %+v", res.Results[0])
 	}
-	if a := migrateAudits(t, r.th.st, AuditTaskMigrate); len(a) != 1 || a[0]["reason"] != "the disk is full" {
+	if a := migrateAudits(t, r.st, AuditTaskMigrate); len(a) != 1 || a[0]["reason"] != "the disk is full" {
 		t.Fatalf("audits %v", a)
 	}
 }

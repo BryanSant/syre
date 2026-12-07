@@ -56,20 +56,69 @@ type ControllerConfig struct {
 	Git          GitConfig          `toml:"git"`
 	Incidents    IncidentsConfig    `toml:"incidents"`
 	Maintenance  MaintenanceConfig  `toml:"maintenance"`
+	Snapshots    SnapshotsConfig    `toml:"snapshots"`
 	Orchestrator OrchestratorConfig `toml:"orchestrator"`
 	Forges       ForgesConfig       `toml:"forges"`
 	Editor       EditorConfig       `toml:"editor"`
 }
 
-// BlobsConfig configures the hub's blob store (docs/design/factory.md, "Blobs and
-// artifacts"): where pipeline artifacts (and, later, registry blobs) are kept.
+// BlobsConfig configures the hub's blob store (docs/design/blobs.md): where pipeline
+// artifacts, images and the other domains' blobs are kept. The disk is the default; an
+// S3-compatible bucket (Amazon S3, MinIO, Cloudflare R2, Backblaze B2) or a Google Cloud
+// Storage bucket keeps them instead.
 type BlobsConfig struct {
-	// Dir holds the blobs (<dir>/sha256/…). Empty defaults to <home>/blobs, next to the
+	// Backend is where the blobs are ("": BlobBackendDisk).
+	Backend BlobBackend `toml:"backend,omitempty"`
+	// Dir holds the blobs (<dir>/sha256/…) of the disk backend, and the registry's uploads
+	// in progress whatever the backend. Empty defaults to <home>/blobs, next to the
 	// database; overridable via $SYRE_BLOBS_DIR. In hub.toml a relative path is relative
 	// to the file.
 	Dir string `toml:"dir,omitempty"`
 	// MaxSizeMB is the largest blob the hub accepts, in MiB (0: DefaultBlobMaxSizeMB).
 	MaxSizeMB int `toml:"max_size_mb,omitempty"`
+	// Bucket and Prefix name where an s3 or gcs backend keeps the blobs
+	// (<prefix>/sha256/<hex>).
+	Bucket string `toml:"bucket,omitempty"`
+	Prefix string `toml:"prefix,omitempty"`
+	// Endpoint is the store's URL ("": AWS's endpoint of Region for s3,
+	// https://storage.googleapis.com for gcs); Region signs s3 requests ("": us-east-1).
+	Endpoint string `toml:"endpoint,omitempty"`
+	Region   string `toml:"region,omitempty"`
+	// PathStyle puts the bucket in the URL's path, not its host name (nil: path style
+	// with a custom Endpoint, as MinIO wants; virtual-host style on AWS).
+	PathStyle *bool `toml:"path_style,omitempty"`
+	// AccessKeyID and SecretAccessKey (with SessionToken for a temporary key) are the s3
+	// backend's key; SecretAccessKey and SessionToken are sealed with the hub's secret key
+	// (`syre blobs seal secret_access_key`). Without them the hub reads
+	// $AWS_ACCESS_KEY_ID, $AWS_SECRET_ACCESS_KEY and $AWS_SESSION_TOKEN.
+	AccessKeyID     string `toml:"access_key_id,omitempty"`
+	SecretAccessKey string `toml:"secret_access_key,omitempty"`
+	SessionToken    string `toml:"session_token,omitempty"`
+	// ServiceAccount is the gcs backend's service account JSON key, sealed (`syre blobs
+	// seal service_account`). Without it the hub reads the key file
+	// $GOOGLE_APPLICATION_CREDENTIALS names.
+	ServiceAccount string `toml:"service_account,omitempty"`
+}
+
+// BlobBackend is where the hub keeps its blobs.
+type BlobBackend string
+
+const (
+	BlobBackendDisk BlobBackend = "disk"
+	BlobBackendS3   BlobBackend = "s3"
+	BlobBackendGCS  BlobBackend = "gcs"
+)
+
+// Kind is the backend ("" is the disk).
+func (b BlobsConfig) Kind() BlobBackend { return cmp.Or(b.Backend, BlobBackendDisk) }
+
+// Valid reports whether b names a backend.
+func (b BlobBackend) Valid() bool {
+	switch b {
+	case BlobBackendDisk, BlobBackendS3, BlobBackendGCS:
+		return true
+	}
+	return false
 }
 
 // DefaultBlobMaxSizeMB is the largest blob a hub accepts unless [blobs] max_size_mb says
@@ -99,17 +148,29 @@ type GitConfig struct {
 	// SSHListen is where the hub serves its hosted repos over SSH (e.g. ":2222"). Empty,
 	// the default, serves no SSH.
 	SSHListen string `toml:"ssh_listen,omitempty"`
+	// PollSeconds is how often the hub reads the default branch of each repo with an
+	// external remote, for pushes made outside Syre (0: DefaultGitPollSeconds; -1: never).
+	PollSeconds int `toml:"poll_seconds,omitempty"`
 }
 
 // Defaults of [git].
 const (
 	DefaultGitMaxRequestMB   = 2048
 	DefaultGitTimeoutMinutes = 30
+	DefaultGitPollSeconds    = 60
 )
 
 // MaxRequestBytes is the largest git request body the hub accepts, in bytes.
 func (g GitConfig) MaxRequestBytes() int64 {
 	return int64(cmp.Or(max(g.MaxRequestMB, 0), DefaultGitMaxRequestMB)) << 20
+}
+
+// PollInterval is how often a repo's external remote is polled (negative: never).
+func (g GitConfig) PollInterval() time.Duration {
+	if g.PollSeconds < 0 {
+		return -1
+	}
+	return time.Duration(cmp.Or(g.PollSeconds, DefaultGitPollSeconds)) * time.Second
 }
 
 // Timeout bounds one git request.
@@ -140,6 +201,13 @@ type MaintenanceConfig struct {
 	// MaxOpenIssues is how many open maintenance issues a project holds before checks that
 	// trip are recorded without one and wait for a person (default 5).
 	MaxOpenIssues int `toml:"max_open_issues,omitempty"`
+}
+
+// SnapshotsConfig tunes turn snapshots and what is built on them (docs/design/snapshots.md).
+type SnapshotsConfig struct {
+	// ReplayTokens caps the raw-tail history a forked chat, or a chat switched to another
+	// machine without its agent's session, starts with (0: 40,000 tokens).
+	ReplayTokens int `toml:"replay_tokens,omitempty"`
 }
 
 // EditorConfig configures "Open in editor" (SYR-KQNW8, SYR-1KFC1). Settings → Editor

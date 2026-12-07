@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"github.com/BryanSant/syre/internal/githost"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -46,6 +47,11 @@ func mustNewServer(t testing.TB, cfg config.ControllerConfig, st store.Store, lo
 	if cfg.DBPath == "" {
 		cfg.DBPath = filepath.Join(t.TempDir(), "syre.db")
 	}
+	if cfg.Git.PollSeconds == 0 {
+		// Tests' repos name remotes no one serves: a test that polls opts in (and calls
+		// PollRemotes itself).
+		cfg.Git.PollSeconds = -1
+	}
 	srv, err := NewServer(cfg, st, logger, version)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +72,7 @@ func newTestHubAt(t *testing.T, dbPath string) *testHub {
 	}
 	h := NewHub(st, nil)
 	// The factory domains, as NewServer composes them (no blob store).
-	if err := h.compose(composeConfig{gitDir: filepath.Join(filepath.Dir(dbPath), "git")}); err != nil {
+	if err := h.compose(composeConfig{gitDir: filepath.Join(filepath.Dir(dbPath), "git"), git: githost.Config{PollInterval: -1}}); err != nil {
 		t.Fatal(err)
 	}
 	// The vault key lives beside the database, as a real hub's does, so a restarted hub

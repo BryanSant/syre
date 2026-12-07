@@ -6,11 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/alert"
+	"github.com/BryanSant/syre/internal/alert/alerthttp"
+	"github.com/BryanSant/syre/internal/alert/alertsql"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/blob/blobhttp"
@@ -18,6 +22,9 @@ import (
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/deploy/deployhttp"
 	"github.com/BryanSant/syre/internal/deploy/deploysql"
+	"github.com/BryanSant/syre/internal/epic"
+	"github.com/BryanSant/syre/internal/epic/epichttp"
+	"github.com/BryanSant/syre/internal/epic/epicsql"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
 	"github.com/BryanSant/syre/internal/githost"
@@ -36,13 +43,22 @@ import (
 	"github.com/BryanSant/syre/internal/pipeline/pipelinesql"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/provenance"
+	"github.com/BryanSant/syre/internal/provenance/provenancehttp"
+	"github.com/BryanSant/syre/internal/provenance/provenancesql"
 	"github.com/BryanSant/syre/internal/registry"
 	"github.com/BryanSant/syre/internal/registry/registryapi"
 	"github.com/BryanSant/syre/internal/registry/registrysql"
+	"github.com/BryanSant/syre/internal/review"
+	"github.com/BryanSant/syre/internal/review/reviewhttp"
+	"github.com/BryanSant/syre/internal/review/reviewsql"
 	"github.com/BryanSant/syre/internal/runbook"
 	"github.com/BryanSant/syre/internal/runbook/runbookhttp"
 	"github.com/BryanSant/syre/internal/runbook/runbooksql"
 	"github.com/BryanSant/syre/internal/secrets"
+	"github.com/BryanSant/syre/internal/snapshot"
+	"github.com/BryanSant/syre/internal/snapshot/snapshothttp"
+	"github.com/BryanSant/syre/internal/snapshot/snapshotsql"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -75,6 +91,14 @@ type modules struct {
 	maintenance *maintenance.Service
 	// registry is the OCI registry (nil for a hub without a blob store).
 	registry *registry.Service
+	// snapshots keeps chat turns' snapshots in the shadow repos.
+	snapshots *snapshot.Service
+	// reviews keeps review rounds, seen files, inline comments and Change Guides.
+	reviews *review.Service
+	// provenance records who wrote each line a merge delivered (Agent Blame).
+	provenance *provenance.Service
+	// epics consolidates epics' children on integration branches in the shadow repos.
+	epics *epic.Service
 	// pins are the blobs something besides artifact rows still needs (the deploy
 	// domain's live releases): retention keeps them and the artifacts that name them.
 	pins *blob.Pins
@@ -95,22 +119,25 @@ var errRetentionSkip = errors.New("skipped this pass")
 
 // compose builds the factory domains of s's hub from its configuration.
 func (s *Server) compose(cfg config.ControllerConfig) error {
-	// The blob store (pipeline artifacts) lives in [blobs] dir, else next to the database.
+	// The blob store (pipeline artifacts, images, bundles) is the disk in [blobs] dir (else
+	// next to the database), or the bucket [blobs] backend names; the registry's uploads in
+	// progress stay on the disk either way.
 	var disk blob.Store
 	var maxBlob int64
 	uploads := ""
 	if dir := blobsDir(cfg); dir != "" {
-		bs, err := blob.NewDisk(dir, cfg.Blobs.MaxBytes())
+		bs, err := openBlobStore(cfg.Blobs, dir, s.hub.secretBox, os.Getenv)
 		if err != nil {
 			return fmt.Errorf("open the blob store: %w", err)
 		}
 		disk, maxBlob, uploads = bs, cfg.Blobs.MaxBytes(), filepath.Join(dir, registryUploads)
+		s.hub.goBackground(func(ctx context.Context) { s.hub.checkBlobStore(ctx, bs) })
 	}
 	return s.hub.compose(composeConfig{
 		blobs: disk, maxBlob: maxBlob, registryUploads: uploads, incidents: incidentConfig(cfg.Incidents),
 		maintenance: maintenance.Config{MaxOpenIssues: cfg.Maintenance.MaxOpenIssues}, hubDir: hubDataDir(cfg),
-		gitDir: gitDir(cfg), git: githost.Config{MaxRequestBytes: cfg.Git.MaxRequestBytes(), Timeout: cfg.Git.Timeout()},
-		credentials: machineGitCredentials{s},
+		gitDir: gitDir(cfg), git: githost.Config{MaxRequestBytes: cfg.Git.MaxRequestBytes(), Timeout: cfg.Git.Timeout(), PollInterval: cfg.Git.PollInterval()},
+		credentials: machineGitCredentials{s}, snapshots: snapshot.Config{ReplayTokens: cfg.Snapshots.ReplayTokens},
 	})
 }
 
@@ -132,6 +159,20 @@ type composeConfig struct {
 	// disk check of the hub measures; "" none).
 	maintenance maintenance.Config
 	hubDir      string
+	// snapshots tunes the snapshot domain.
+	snapshots snapshot.Config
+	// externalInterval is how often the release gate asks again for held heads'
+	// external CI (0: deploy.ExternalInterval).
+	externalInterval time.Duration
+}
+
+// gitOpsWorkDir is where gitops deploys clone manifests repos while they commit: next to
+// the database ("": the system's temporary directory, for an in-memory hub).
+func gitOpsWorkDir(hubDir string) string {
+	if hubDir == "" {
+		return ""
+	}
+	return filepath.Join(hubDir, "gitops")
 }
 
 // hubDataDir is the directory of the hub's database ("" for an in-memory hub).
@@ -165,15 +206,18 @@ func (h *Hub) compose(cc composeConfig) error {
 	outbox := eventsql.New(db)
 	bus := events.New(outbox, h.logger)
 	pins := &blob.Pins{}
-	images := &registryImages{} // the registry is built below (it needs the blob domain)
+	images := &registryImages{}       // the registry is built below (it needs the blob domain)
+	pulls := &registryPulls{}         // the external registries too
+	manifests := &manifestRepos{h: h} // and the git host, gitops environments' manifests repos
 
 	pipes := pipeline.New(pipeline.Deps{
 		Store: pipelinesql.New(db, outbox), Repos: coreRepos{h}, Fleet: h.dispatch, Updates: browserUpdates{h},
 		Events: bus, Blobs: disk, Keep: pins, Registry: images, Logger: h.logger,
 	})
 	deploys := deploy.New(deploy.Deps{
-		Store: deploysql.New(db, outbox), Projects: coreProjects{h}, Machines: coreMachines{h}, Artifacts: pipes,
-		Fleet: h.dispatch, Secrets: hubSealer{h}, Audit: hubAudit{h}, Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
+		Store: deploysql.New(db, outbox), Projects: coreProjects{h}, Machines: coreMachines{h}, Artifacts: pipes, Checks: forgeChecks{h},
+		Registries: pulls, Fleet: h.dispatch, Manifests: manifests, WorkDir: gitOpsWorkDir(cc.hubDir), Secrets: hubSealer{h}, Audit: hubAudit{h},
+		Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
 	})
 	pins.Add("releases", deploys)
 	incs := incident.New(incident.Deps{
@@ -182,7 +226,7 @@ func (h *Hub) compose(cc composeConfig) error {
 	})
 	gitDeps := githost.Deps{
 		Store: githostsql.New(db, outbox), Repos: coreHostedRepos{h}, Events: bus, Fleet: h.dispatch, Machines: coreGitMachines{h},
-		Dir: cc.gitDir, Config: cc.git, Logger: h.logger,
+		Remotes: coreRemotes{h}, Dir: cc.gitDir, Config: cc.git, Logger: h.logger,
 	}
 	if cc.credentials != nil {
 		gitDeps.Credentials = cc.credentials
@@ -195,6 +239,7 @@ func (h *Hub) compose(cc composeConfig) error {
 		return fmt.Errorf("open the git host: %w", err)
 	}
 	pins.Add("mirrors", git)
+	manifests.git = git
 	books := runbook.New(runbook.Deps{
 		Store: runbooksql.New(db, outbox), Projects: coreRunbookProjects{h}, Environments: deployEnvironments{deploys},
 		Machines: coreRunbookMachines{h}, Fleet: h.dispatch, Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
@@ -204,9 +249,46 @@ func (h *Hub) compose(cc composeConfig) error {
 		Issues: coreMaintenanceIssues{h}, Runbooks: runbookApplied{books}, Mirrors: hostedMirrors{h, git}, Fleet: h.dispatch,
 		Updates: browserUpdates{h}, Events: bus, Config: cc.maintenance, HubDir: cc.hubDir, Logger: h.logger,
 	})
+	snapDeps := snapshot.Deps{
+		Store: snapshotsql.New(db, outbox), Chats: coreSnapshotChats{h}, Repos: coreSnapshotRepos{h}, Fleet: h.dispatch, Events: bus,
+		Updates: browserUpdates{h}, Config: cc.snapshots, Lifetime: h.ctx, Logger: h.logger,
+	}
+	if cc.gitDir != "" {
+		snapDeps.Shadows = git // the shadow repos live with the hosted repos
+	}
+	if disk != nil {
+		snapDeps.Blobs = disk // the bundles turns travel in
+	}
+	snaps := snapshot.New(snapDeps)
+	pins.Add("snapshots", snaps)
+	revDeps := review.Deps{
+		Store: reviewsql.New(db, outbox), Work: coreReviewWork{h}, Snapshots: snaps, Reviewers: coreReviewers{h}, Runs: coreReviewRuns{h},
+		Delivery: coreReviewDelivery{h}, CI: reviewCI{h}, Events: bus, Updates: browserUpdates{h}, Logger: h.logger,
+	}
+	if cc.gitDir != "" {
+		revDeps.Shadows = git // the change is read from the shadow repos
+	}
+	revs := review.New(revDeps)
+	provDeps := provenance.Deps{
+		Store: provenancesql.New(db), Snapshots: snaps, Issues: coreProvenanceIssues{h}, Chats: coreProvenanceChats{h}, Repos: coreProvenanceRepos{h},
+		Fleet: h.dispatch, Lifetime: h.ctx, Logger: h.logger,
+	}
+	if cc.gitDir != "" {
+		provDeps.Shadows = git // the delivered patches are computed in the shadow repos
+	}
+	prov := provenance.New(provDeps)
+	epicDeps := epic.Deps{Store: epicsql.New(db), Work: coreEpicWork{h}, Snapshots: snaps, Fleet: h.dispatch, Updates: browserUpdates{h},
+		Lifetime: h.ctx, Logger: h.logger}
+	if cc.gitDir != "" {
+		epicDeps.Shadows = git // the integration branches live in the shadow repos
+	}
+	if disk != nil {
+		epicDeps.Blobs = disk // the fan-out bundles
+	}
+	epics := epic.New(epicDeps)
 	blobs := blob.New(blob.Deps{
-		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: pipes, Downloads: downloadScopes{deploys, git},
-		Referrers: []blob.Referrer{pipes, pins}, Lifetime: h.ctx, Logger: h.logger,
+		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: uploadScopes{pipes, snaps, &h.sessionMoves},
+		Downloads: downloadScopes{deploys, git, snaps, &h.sessionMoves, epics}, Referrers: []blob.Referrer{pipes, pins, &h.sessionMoves, epics}, Lifetime: h.ctx, Logger: h.logger,
 	})
 	var reg *registry.Service
 	if disk != nil {
@@ -220,12 +302,22 @@ func (h *Hub) compose(cc composeConfig) error {
 		events.On(bus, "registry.forget-deleted-project", reg.OnProjectDeleted)
 		images.reg = reg
 	}
+	extDeps := registry.ExternalDeps{Store: registrysql.New(db), Sealer: registrySealer{h}, Tokens: trackerCreds{h}, Projects: coreRegistryProjects{h},
+		Keeper: blobs, Updates: browserUpdates{h}, Logger: h.logger}
+	if disk != nil {
+		extDeps.Blobs = disk // the images pushed to external registries
+	}
+	externals := registry.NewExternals(extDeps)
+	pulls.ext = externals
+	alerts := alert.New(alert.Deps{Store: alertsql.New(db), Incidents: incs, Projects: alertProjects{h, deploys}, Sealer: alertSealer{h},
+		Updates: browserUpdates{h}, Logger: h.logger})
 
 	// Subscriptions. Names are stable: the outbox records which handled each event.
 	events.On(bus, "pipeline.run-merged-commit", pipes.OnMergeLanded)
 	events.On(bus, "pipeline.run-pushed-commit", pipes.OnRefsUpdated)
 	events.On(bus, "githost.keep-deleted-repo", git.OnRepoDeleted)
 	events.On(bus, "githost.mirror-pushed-refs", git.OnRefsUpdated)
+	events.On(bus, "githost.note-delivered-head", git.OnMergeLanded)
 	events.On(bus, "pipeline.forget-deleted-repo", pipes.OnRepoDeleted)
 	events.On(bus, "pipeline.forget-deleted-project", pipes.OnProjectDeleted)
 	events.On(bus, "pulse.pipeline-failed", h.onPipelineRunFinished)
@@ -251,10 +343,27 @@ func (h *Hub) compose(cc composeConfig) error {
 	events.On(bus, "maintenance.note-recovered", maint.OnRecovered)
 	events.On(bus, "maintenance.forget-deleted-project", maint.OnProjectDeleted)
 	events.On(bus, "pulse.maintenance-tripped", h.onMaintenanceResponded)
+	events.On(bus, "registry.push-external-images", externals.OnRunFinished)
+	events.On(bus, "registry.forget-deleted-project-pushes", externals.OnProjectDeleted)
+	events.On(bus, "alert.forget-deleted-project", alerts.OnProjectDeleted)
+	events.On(bus, "snapshot.clock-delivered-issue", snaps.OnMergeLanded)
+	events.On(bus, "snapshot.reap-deleted-chat", snaps.OnChatDeleted)
+	events.On(bus, "snapshot.reap-deleted-project", snaps.OnProjectDeleted)
+	events.On(bus, "snapshot.forget-deleted-repo", snaps.OnRepoDeleted)
+	events.On(bus, "review.outdate-comments", revs.OnTurnSnapshotted)
+	events.On(bus, "review.forget-deleted-project", revs.OnProjectDeleted)
+	events.On(bus, "review.forget-deleted-repo", revs.OnRepoDeleted)
+	events.On(bus, "provenance.record-merge", prov.OnMergeLanded)
+	events.On(bus, "provenance.forget-deleted-repo", prov.OnRepoDeleted)
+	events.On(bus, "provenance.forget-deleted-project", prov.OnProjectDeleted)
+	events.On(bus, "epic.merge-reviewed-child", epics.OnIssueReviewReady)
+	events.On(bus, "epic.merge-snapshotted-child", epics.OnTurnSnapshotted)
+	events.On(bus, "epic.forget-deleted-project", epics.OnProjectDeleted)
+	events.On(bus, "epic.forget-deleted-repo", epics.OnRepoDeleted)
 
 	h.mods = modules{
 		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, githost: git, runbooks: books, maintenance: maint, registry: reg,
-		pins: pins,
+		snapshots: snaps, reviews: revs, provenance: prov, epics: epics, pins: pins,
 		retention: []retentionStep{{name: "pipeline", batch: func(ctx context.Context, now time.Time, days RetentionDays, limit int) (store.CompactBatchResult, error) {
 			res, err := pipes.Compact(ctx, now, pipeline.Retention{KeepPassed: days.ArtifactRuns, EndedFor: time.Duration(days.PipelineDays) * 24 * time.Hour}, limit)
 			if errors.Is(err, pipeline.ErrKeepUnavailable) {
@@ -270,9 +379,16 @@ func (h *Hub) compose(cc composeConfig) error {
 		}}, {name: "maintenance", batch: func(ctx context.Context, _ time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
 			n, done, err := maint.Compact(ctx, maintenance.DefaultRetention, limit)
 			return store.CompactBatchResult{Rows: int64(n), Items: n, Done: done}, err
+		}}, {name: "snapshots", batch: func(ctx context.Context, now time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
+			res, err := snaps.Compact(ctx, now, limit)
+			return store.CompactBatchResult{Rows: res.Rows, Items: int(res.Rows), Done: res.Done}, err
+		}}, {name: "provenance", batch: func(ctx context.Context, now time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
+			res, err := prov.Compact(ctx, now, limit)
+			return store.CompactBatchResult{Rows: res.Rows, Items: int(res.Rows), Done: res.Done}, err
 		}}},
 		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs), githostapi.New(git), runbookhttp.New(books),
-			maintenancehttp.New(maint)},
+			maintenancehttp.New(maint), snapshothttp.New(snaps), registryapi.NewExternals(externals), alerthttp.New(alerts), reviewhttp.New(revs),
+			provenancehttp.New(prov), epichttp.New(epics)},
 	}
 	if reg != nil {
 		// Before the blob collector (the pass's last step): what the registry forgets
@@ -286,6 +402,30 @@ func (h *Hub) compose(cc composeConfig) error {
 	h.goBackground(bus.Run)
 	h.goBackground(incs.Run)
 	h.goBackground(maint.Run)
+	h.goBackground(alerts.Run)
+	if disk != nil {
+		h.goBackground(externals.RunPushes)
+	}
+	h.goBackground(func(ctx context.Context) { deploys.WatchExternal(ctx, cc.externalInterval) })
+	h.goBackground(deploys.RunGitOps)
+	h.goBackground(git.RunPolls)
+	h.goBackground(func(ctx context.Context) {
+		// Reviewers that answered (or died) while the hub was down are processed now.
+		if err := revs.Reconcile(ctx); err != nil {
+			h.logger.Warn("reconcile the pending review rounds failed", "err", err)
+		}
+	})
+	h.goBackground(func(ctx context.Context) {
+		// Merges that landed while their provenance was being computed are computed now.
+		if err := prov.Reconcile(ctx); err != nil {
+			h.logger.Warn("reconcile the pending merges' provenance failed", "err", err)
+		}
+	})
+	h.goBackground(func(ctx context.Context) {
+		// Children that reached review while the hub was down are merged now, and gates
+		// that were running start again.
+		epics.Reconcile(ctx)
+	})
 	h.goBackground(func(ctx context.Context) {
 		// A push recorded on disk but not in the database (the hub stopped between the
 		// two) is published now.
@@ -457,6 +597,83 @@ func (r *registryImages) UntagImage(ctx context.Context, projectID, name, tag, d
 		return nil
 	}
 	return r.reg.UntagImage(ctx, projectID, name, tag, blob.Digest(digest))
+}
+
+// registryPulls is deploy.Registries over the external registries (set once they are
+// built, after the blob domain).
+type registryPulls struct{ ext *registry.Externals }
+
+func (r *registryPulls) PullCredential(ctx context.Context, reference string) (oci.Credential, time.Time, bool, error) {
+	if r.ext == nil {
+		return oci.Credential{}, time.Time{}, false, errors.New("the hub's external registries are not ready")
+	}
+	return r.ext.PullCredential(ctx, reference)
+}
+
+// registrySealer is registry.Sealer over the hub's secret key, bound to a registry host.
+type registrySealer struct{ h *Hub }
+
+func (s registrySealer) Seal(host, plaintext string) (string, error) {
+	if s.h.secretBox == nil {
+		return "", errors.New("this hub has no secret key")
+	}
+	return s.h.secretBox.Seal(secrets.RegistryCredential(host), plaintext)
+}
+
+func (s registrySealer) Open(host, sealed string) (string, error) {
+	if s.h.secretBox == nil {
+		return "", errors.New("this hub has no secret key")
+	}
+	return s.h.secretBox.Open(secrets.RegistryCredential(host), sealed)
+}
+
+// alertSealer is alert.Sealer over the hub's secret key, bound to a source's id.
+type alertSealer struct{ h *Hub }
+
+func (s alertSealer) Seal(id, plaintext string) (string, error) {
+	if s.h.secretBox == nil {
+		return "", errors.New("this hub has no secret key")
+	}
+	return s.h.secretBox.Seal(secrets.AlertSource(id), plaintext)
+}
+
+func (s alertSealer) Open(id, sealed string) (string, error) {
+	if s.h.secretBox == nil {
+		return "", errors.New("this hub has no secret key")
+	}
+	return s.h.secretBox.Open(secrets.AlertSource(id), sealed)
+}
+
+// alertProjects is alert.Projects over the hub's projects and the deploy domain's
+// environments.
+type alertProjects struct {
+	h       *Hub
+	deploys *deploy.Service
+}
+
+func (a alertProjects) FindProject(ctx context.Context, ref string) (string, string, error) {
+	p, err := a.h.resolveProject(ctx, strings.TrimSpace(ref))
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return "", "", domainErr{err: err, kind: alert.ErrNotFound}
+		}
+		return "", "", err
+	}
+	return p.ID, p.Name, nil
+}
+
+func (a alertProjects) Environment(ctx context.Context, projectID, ref string) (string, string, error) {
+	e, err := a.deploys.Environment(ctx, projectID, strings.TrimSpace(ref))
+	if err != nil {
+		if errors.Is(err, deploy.ErrNotFound) {
+			return "", "", domainErr{err: err, kind: alert.ErrNotFound}
+		}
+		return "", "", err
+	}
+	if e.ProjectID != projectID {
+		return "", "", fmt.Errorf("%w: environment %s is another project's", alert.ErrNotFound, ref)
+	}
+	return e.ID, e.Name, nil
 }
 
 // coreRegistryProjects is registry.Projects over the hub's projects.

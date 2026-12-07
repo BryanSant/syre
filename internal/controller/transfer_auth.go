@@ -209,7 +209,7 @@ func (h *Hub) revokeMachineTransfer(ctx context.Context, workerID, sid string) {
 // TransferRequest asks for one transfer's grant.
 type TransferRequest struct {
 	From, To string // worker ids (or sids)
-	Kind     string // protocol.TransferKindBundle | protocol.TransferKindWorktree
+	Kind     string // protocol.TransferKindFiles
 	Dest     string // staging name on the receiver ("" derives one from the transfer id)
 	MaxBytes int64  // 0: DefaultTransferMaxBytes
 	TTL      time.Duration

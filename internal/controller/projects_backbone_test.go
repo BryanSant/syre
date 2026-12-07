@@ -230,13 +230,13 @@ func TestProjectsBackboneRESTAndMCP(t *testing.T) {
 		t.Fatalf("child still has repo bindings after REST move: %+v", bindings)
 	}
 
-	// MCP manage_work(action=update) moves epic back to Billing using project_id (case-insensitive).
+	// MCP manage_work(action=update) moves epic back to Billing using project (case-insensitive).
 	svc := NewFleetService(cs.st, cs.h)
 	if _, err := svc.ManageWork(ctx, ManageWorkInput{
 		Action: "update",
-		Items:  []WorkItemInput{{ID: epic.SID, ProjectID: "BILLING"}},
+		Items:  []WorkItemInput{{ID: epic.SID, Project: "BILLING"}},
 	}); err != nil {
-		t.Fatalf("MCP manage_work(update, project_id): %v", err)
+		t.Fatalf("MCP manage_work(update, project): %v", err)
 	}
 	gotEpicAfterMCP, _ := cs.st.GetIssue(ctx, epic.ID)
 	gotChildAfterMCP, _ := cs.st.GetIssue(ctx, child.ID)

@@ -30,7 +30,7 @@ var DefaultIssueTools = []string{
 type PacketOptions struct {
 	// WorkerID, when set, is used to resolve the worker's WorkdirRoot from its
 	// reported machine facts so repo paths are filled as
-	// <root>/.syre/issues/<issue sid>/<repo>.
+	// <root>/.syre/checkouts/<issue sid>/<repo>.
 	WorkerID string
 	// WorkdirRoot overrides the worker's reported WorkdirRoot when non-empty.
 	WorkdirRoot string
@@ -311,5 +311,5 @@ func joinWorktreePath(root, issueSID, repoName string) string {
 		sep = `\`
 	}
 	root = strings.TrimRight(root, `/\`)
-	return root + sep + gitutil.MetaDir + sep + gitutil.IssuesDir + sep + issueSID + sep + repoName
+	return root + sep + gitutil.MetaDir + sep + gitutil.CheckoutsDir + sep + issueSID + sep + repoName
 }

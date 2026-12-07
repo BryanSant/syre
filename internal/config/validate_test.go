@@ -36,6 +36,16 @@ func TestControllerConfigValidate(t *testing.T) {
 		{"base url no scheme", func(c *ControllerConfig) { c.Orchestrator.BaseURL = "api.example.com/v1" }, "must use scheme"},
 		{"base url ftp", func(c *ControllerConfig) { c.Orchestrator.BaseURL = "ftp://example.com" }, "must use scheme"},
 		{"base url ok", func(c *ControllerConfig) { c.Orchestrator.BaseURL = "https://proxy.example.com/v1" }, ""},
+		{"blobs unknown backend", func(c *ControllerConfig) { c.Blobs.Backend = "azure" }, `blobs.backend "azure"`},
+		{"blobs s3 without bucket", func(c *ControllerConfig) { c.Blobs.Backend = BlobBackendS3 }, "needs blobs.bucket"},
+		{"blobs s3 half a key", func(c *ControllerConfig) {
+			c.Blobs = BlobsConfig{Backend: BlobBackendS3, Bucket: "b-1", AccessKeyID: "AKID"}
+		}, "together"},
+		{"blobs s3 ok", func(c *ControllerConfig) { c.Blobs = BlobsConfig{Backend: BlobBackendS3, Bucket: "b-1"} }, ""},
+		{"blobs gcs with an s3 key", func(c *ControllerConfig) {
+			c.Blobs = BlobsConfig{Backend: BlobBackendGCS, Bucket: "b-1", Region: "eu"}
+		}, "s3 backend's"},
+		{"blobs disk with a bucket", func(c *ControllerConfig) { c.Blobs.Bucket = "b-1" }, "set blobs.backend"},
 		{"listen bad", func(c *ControllerConfig) { c.ListenAddr = "8420" }, "listen_addr"},
 		{"listen bad port", func(c *ControllerConfig) { c.ListenAddr = ":99999" }, "invalid port"},
 		{"listen ok", func(c *ControllerConfig) { c.ListenAddr = "127.0.0.1:8420" }, ""},

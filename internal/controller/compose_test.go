@@ -11,11 +11,16 @@ import (
 var domainPackages = []string{
 	"internal/events",
 	"internal/fleet",
+	"internal/alert",
+	"internal/alert/alerthttp",
+	"internal/sigv4",
 	"internal/blob",
 	"internal/blob/blobhttp",
+	"internal/gcpauth",
 	"internal/decision",
 	"internal/deploy",
 	"internal/deploy/spec",
+	"internal/deploy/gitops",
 	"internal/deploy/deployhttp",
 	"internal/incident",
 	"internal/incident/signature",
@@ -37,6 +42,12 @@ var domainPackages = []string{
 	"internal/runbook",
 	"internal/runbook/spec",
 	"internal/runbook/runbookhttp",
+	"internal/snapshot",
+	"internal/snapshot/snapshothttp",
+	"internal/review",
+	"internal/review/reviewhttp",
+	"internal/provenance",
+	"internal/provenance/provenancehttp",
 	"internal/worker/hublink",
 	"internal/worker/blob",
 	"internal/worker/check",
@@ -45,6 +56,7 @@ var domainPackages = []string{
 	"internal/worker/maintenance",
 	"internal/worker/pipeline",
 	"internal/worker/runbook",
+	"internal/worker/snapshot",
 }
 
 // What a domain package never depends on: the hub's monolith, the god store and its

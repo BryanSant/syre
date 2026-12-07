@@ -65,8 +65,8 @@ func (p *Pins) ReferencedDigests(ctx context.Context) ([]Digest, error) {
 	return slices.Compact(out), nil
 }
 
-// UploadScope says whether a machine may upload blobs for scope (a pipeline run's id):
-// an upload over a link is accepted only for work running on that machine.
+// UploadScope says whether a machine may upload blobs for scope (a pipeline run's id, a
+// snapshot pull's): an upload over a link is accepted only for that machine's work.
 type UploadScope interface {
 	AcceptsUpload(ctx context.Context, machine, scope string) bool
 }
@@ -172,10 +172,17 @@ func (s *Service) Keep(d Digest) {
 // Stats is the blob store's size, shown in Settings → Storage.
 type Stats struct {
 	// Available: the hub has a blob store.
-	Available bool   `json:"available"`
-	Dir       string `json:"dir,omitempty"`
-	Blobs     int64  `json:"blobs"`
-	Bytes     int64  `json:"bytes"`
+	Available bool `json:"available"`
+	// Backend is where the blobs are kept (disk, s3, gcs); Location names the place (the
+	// directory, or s3://bucket/prefix/, gs://bucket/prefix/); Dir is the disk store's
+	// directory.
+	Backend  string `json:"backend,omitempty"`
+	Location string `json:"location,omitempty"`
+	Dir      string `json:"dir,omitempty"`
+	// Error says why the counts are short (the store could not be listed).
+	Error string `json:"error,omitempty"`
+	Blobs int64  `json:"blobs"`
+	Bytes int64  `json:"bytes"`
 	// MaxBlobBytes is the largest blob the hub accepts.
 	MaxBlobBytes int64     `json:"max_blob_bytes"`
 	MeasuredAt   time.Time `json:"measured_at"`
@@ -188,15 +195,19 @@ func (s *Service) Stats(ctx context.Context) Stats {
 		return out
 	}
 	out.Available = true
-	if d, ok := s.store.(*Disk); ok {
-		out.Dir = d.Dir()
+	switch st := s.store.(type) {
+	case *Disk:
+		out.Backend, out.Location, out.Dir = "disk", st.Location(), st.Dir()
+	case *Object:
+		out.Backend, out.Location = string(st.Kind()), st.Location()
 	}
 	if err := s.store.Walk(ctx, func(i Info) error {
 		out.Blobs++
 		out.Bytes += i.Size
 		return nil
 	}); err != nil {
-		// The counts so far are shown; the log says they are short.
+		// The counts so far are shown with why they are short.
+		out.Error = err.Error()
 		s.logger.Warn("blob store: counting blobs stopped early", "err", err)
 	}
 	return out
@@ -281,6 +292,12 @@ func (s *Service) collect(ctx context.Context, now time.Time) (Collection, error
 		if deleted {
 			c.Swept++
 			c.FreedBytes += v.Size
+		}
+	}
+	// A bucket also keeps the parts of uploads a stopped hub never finished.
+	if o, ok := s.store.(*Object); ok {
+		if _, err := o.Sweep(ctx); err != nil {
+			s.logger.Warn("blob store: abort unfinished uploads failed", "store", o.Location(), "err", err)
 		}
 	}
 	return c, nil

@@ -215,10 +215,10 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 	} else if ok && cs.TaskID != "" && cs.QuestionID == "" {
 		h.syncTaskFromChatEvent(ctx, cs, out)
 	}
-	if ok && (out.Kind == protocol.EventTurnEnd || out.Kind == protocol.EventError) {
-		if _, isReviewer := h.cross.forReviewer(chatID); isReviewer {
-			h.goBackground(func(bctx context.Context) { h.onCrossReviewEvent(bctx, cs, out) })
-		}
+	// A reviewer's turn end is its verdict or guide (the review domain's).
+	if ok && cs.Origin == store.ChatOriginReview && (out.Kind == protocol.EventTurnEnd || out.Kind == protocol.EventError) && h.mods.reviews != nil {
+		failed := out.Kind == protocol.EventError
+		h.goBackground(func(bctx context.Context) { h.mods.reviews.ReviewerDone(bctx, chatID, failed) })
 	}
 	return out, ok
 }
@@ -287,7 +287,7 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK,
 		protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
 		protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-		protocol.EventSyreNote:
+		protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 }
 
@@ -389,7 +389,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
 		protocol.EventJob, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-		protocol.EventSyreNote:
+		protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 
 	before := cs
@@ -429,7 +429,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 			protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
 			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-			protocol.EventSteerHeard, protocol.EventSyreNote:
+			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 		}
 	}
 	// A chat stays suspended until the user resumes it, whatever the (frozen) engine
@@ -569,7 +569,7 @@ func applyEventToSession(cs *store.ChatSession, ev protocol.AgentChatEvent) {
 		}
 	case protocol.EventMessageDelta, protocol.EventMessage, protocol.EventThoughtDelta, protocol.EventToolCall,
 		protocol.EventPlan, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
-		protocol.EventUserMessage, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
+		protocol.EventUserMessage, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 }
 
@@ -1172,6 +1172,15 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		// The orchestrator's playbooks (SYR-BPFVN), installed by syred for the agent.
 		open.Skills = orchestrator.OrchestratorSkills(cs.Agent)
 	}
+	if cs.QuestionID == "" && cs.ForkOf != "" {
+		// A chat forked from another's latest turn (docs/design/snapshots.md) starts as a
+		// fork of that chat's agent session, until it has a session of its own.
+		if parent, err := h.store.GetChatSession(ctx, cs.ForkOf); err == nil {
+			open.ForkFrom = parent.AgentSessionID
+		}
+	}
+	// Its checkouts are snapshotted as each turn starts and ends.
+	open.Snapshots = h.chatSnapshots(ctx, cs, open.Bindings)
 	// The chat's MCP tools are relayed by syred over its link (SYR-DTN92): the agent
 	// never needs a network path to the hub. The bearer token only reaches this chat's
 	// tools, and only through the link of the machine the chat runs on.
@@ -1252,6 +1261,12 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventError, Error: &e}, emitOpts{
 			update: func(s *store.ChatSession) { s.Status = protocol.ChatStatusReleased },
 		})
+		return errors.New(e.Message)
+	}
+	// A chat moving to another machine takes no turn until it is there.
+	if h.switches.switching(cs.ID) {
+		e := protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: "This chat is moving to another machine; send again once it is there.", Retryable: true}
+		h.hubError(ctx, cs.ID, e)
 		return errors.New(e.Message)
 	}
 	// A machine updating Syre takes no new turns: the prompt waits for it (update.go).
@@ -1384,8 +1399,13 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 			text = note + "\n\n" + text
 		}
 	}
+	// A forked chat's first prompt carries the conversation it was forked from.
+	if history := h.forkPreamble(ctx, cs.ID); history != "" {
+		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: history}, emitOpts{})
+		text = history + "\n\n" + text
+	}
 	if !h.sendWorkerJSON(wc, protocol.MsgAgentChatPrompt, protocol.AgentChatPrompt{
-		ChatID: cs.ID, TurnID: turnID, Text: text, Attachments: req.Attachments,
+		ChatID: cs.ID, TurnID: turnID, Text: text, Attachments: req.Attachments, TurnSeq: h.beginSnapshotTurn(ctx, cs, open),
 	}) {
 		e := protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: "The worker's send queue is full; try again.", Retryable: true}
 		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: turnID, Error: &e}, emitOpts{})
@@ -1821,6 +1841,7 @@ func (h *Hub) deleteChat(ctx context.Context, cs store.ChatSession) error {
 	}
 	h.endDirectChatSession(ctx, cs, protocol.TaskStatusCompleted, "chat deleted")
 	h.forgetChat(cs.ID, cs.WorkerID)
+	h.publishChatDeleted(ctx, cs)
 	h.broadcastFleetUpdate("chat_session_deleted", cs.ID)
 	h.forgetActivity("chat:" + cs.ID)
 	return nil

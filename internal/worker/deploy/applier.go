@@ -59,6 +59,11 @@ type Config struct {
 	// Containers finds the container runtime and compose command compose services run
 	// with (nil: DetectContainers). It is asked once, when a compose service is applied.
 	Containers func(ctx context.Context) (Containers, error)
+	// Credential asks the hub for a credential to pull an external image a deploy pins
+	// (nil: such images pull anonymously).
+	Credential func(ctx context.Context, deployID, reference string) (protocol.DeployCredential, error)
+	// Registries sends the requests to external registries (nil: a client of its own).
+	Registries *http.Client
 	Logger     *slog.Logger
 }
 
@@ -87,6 +92,9 @@ type Applier struct {
 	// detect finds the container runtime; found is what it found (containers).
 	detect func(ctx context.Context) (Containers, error)
 	found  *Containers
+	// credential and registries pull external images (Config).
+	credential func(ctx context.Context, deployID, reference string) (protocol.DeployCredential, error)
+	registries *http.Client
 }
 
 // oomScoreAdj is the OOMScoreAdjust a deployed unit asks for: DeployedOOMAdj, or the
@@ -110,7 +118,7 @@ func NewApplier(cfg Config) *Applier {
 	a := &Applier{
 		root: cfg.Root, unitDir: cfg.UnitDir, run: cfg.Runner, download: cfg.Download, report: cfg.Report, status: cfg.Status,
 		changed: cfg.Changed, noHealthGrace: cfg.NoHealthGrace, logger: cfg.Logger, now: time.Now, refusal: platformRefusal(),
-		locks: map[string]*sync.Mutex{}, detect: cfg.Containers,
+		locks: map[string]*sync.Mutex{}, detect: cfg.Containers, credential: cfg.Credential, registries: cfg.Registries,
 		// Health URLs are the machine's own services: never through a proxy, never kept open.
 		http: &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}},
 	}
@@ -586,6 +594,8 @@ func validateApply(root string, p protocol.DeployApply) (envDir, error) {
 			}
 		case protocol.ServiceCompose:
 			errs = append(errs, validateCompose(where, sv)...)
+		case protocol.ServiceImage:
+			errs = append(errs, fmt.Errorf("%s: an image service is deployed by a gitops environment's commit, not by syred", where))
 		case protocol.ServiceStatic:
 			errs = append(errs, fmt.Errorf("%s: syred does not deploy %s services yet", where, sv.Kind))
 		default:
@@ -646,7 +656,7 @@ func (a *Applier) layOut(ctx context.Context, e envDir, p protocol.DeployApply) 
 			if err := atomicfile.Write(filepath.Join(sdir, composeFile), []byte(sv.Compose), 0o600); err != nil {
 				return Manifest{}, err
 			}
-		case protocol.ServiceBinary, protocol.ServiceStatic:
+		case protocol.ServiceBinary, protocol.ServiceStatic, protocol.ServiceImage:
 			bin := filepath.Join(sdir, sv.Artifact.Name)
 			if !hasBlob(bin, sv.Artifact.Digest) {
 				a.sendStatus(p.DeployID, protocol.DeployApplying, "fetching "+sv.Artifact.Name)

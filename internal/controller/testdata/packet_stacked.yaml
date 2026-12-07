@@ -1,7 +1,7 @@
 issue: I30002-add-sub-function
 project: calc
 repos:
-  - {name: demo, path: /work/.syre/issues/i30002/demo, branch: syre/i30002}
+  - {name: demo, path: /work/.syre/checkouts/i30002/demo, branch: syre/i30002}
 stacked:
   - demo: stacked on IFNWGH-fix-add (syre/ifnwgh)
 objective: Add Sub function to calc package.

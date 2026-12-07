@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -86,17 +85,16 @@ func (o *askOption) UnmarshalJSON(b []byte) error {
 }
 
 type askUserInput struct {
-	Question       string      `json:"question"`
-	Context        string      `json:"context,omitempty"`
-	WhyNow         string      `json:"why_now,omitempty"`
-	Options        []askOption `json:"options,omitempty"`
-	Recommendation string      `json:"recommendation,omitempty"`
-	Rationale      string      `json:"rationale,omitempty"`
-	AllowText      *bool       `json:"allow_text,omitzero"`
-	Category       string      `json:"category,omitempty"`
-	Impact         string      `json:"impact,omitempty"`
-	Reversibility  string      `json:"reversibility,omitempty"`
-	Blocks         []string    `json:"blocks,omitempty"`
+	Question      string      `json:"question"`
+	Context       string      `json:"context,omitempty"`
+	WhyNow        string      `json:"why_now,omitempty"`
+	Options       []askOption `json:"options,omitempty"`
+	Rationale     string      `json:"rationale,omitempty"`
+	AllowText     *bool       `json:"allow_text,omitzero"`
+	Category      string      `json:"category,omitempty"`
+	Impact        string      `json:"impact,omitempty"`
+	Reversibility string      `json:"reversibility,omitempty"`
+	Blocks        []string    `json:"blocks,omitempty"`
 }
 
 // askUserSchema is ask_user's input schema. context, why_now and the per-option
@@ -105,45 +103,44 @@ type askUserInput struct {
 var askUserSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"question": map[string]any{"type": "string", "description": "ONE self-contained decision; include issue/PR titles, not only ids."},
+		"question": map[string]any{"type": "string"},
 		"context":  map[string]any{"type": "string", "description": "REQUIRED. Issue/PR/files with titles, what you're doing and found."},
 		"why_now":  map[string]any{"type": "string", "description": "REQUIRED. What is blocked and what happens next for each choice."},
 		"options": map[string]any{
 			"type":        "array",
-			"description": "Choices (prefer yes/no with recommendation). Each needs consequence. Omit for free-form.",
+			"description": "Omit for a free-form answer",
 			"items": map[string]any{"anyOf": []any{
 				map[string]any{
 					"type": "object",
 					"properties": map[string]any{
-						"label":       map[string]any{"type": "string", "description": "Short choice text"},
+						"label":       map[string]any{"type": "string"},
 						"consequence": map[string]any{"type": "string", "description": "REQUIRED. Outcome if picked"},
-						"recommended": map[string]any{"type": "boolean", "description": "Mark recommended option (needs rationale)"},
+						"recommended": map[string]any{"type": "boolean"},
 					},
 					"required": []any{"label"},
 				},
 				map[string]any{"type": "string"},
 			}},
 		},
-		"recommendation": map[string]any{"type": "string", "description": "Recommended option label"},
-		"rationale":      map[string]any{"type": "string", "description": "REQUIRED with recommendation: why"},
-		"allow_text":     map[string]any{"type": "boolean", "description": "Also accept free-form answer"},
-		"category":       map[string]any{"type": "string", "description": "implementation, tooling, architecture, product, risk or policy"},
-		"impact":         map[string]any{"type": "string", "enum": []any{"low", "medium", "high"}},
-		"reversibility":  map[string]any{"type": "string", "enum": []any{"reversible", "hard_to_reverse"}},
+		"rationale":     map[string]any{"type": "string", "description": "REQUIRED with a recommended option: why"},
+		"allow_text":    map[string]any{"type": "boolean", "description": "Also accept free-form answer"},
+		"category":      map[string]any{"type": "string", "description": "implementation, tooling, architecture, product, risk or policy"},
+		"impact":        map[string]any{"type": "string", "enum": []any{"low", "medium", "high"}},
+		"reversibility": map[string]any{"type": "string", "enum": []any{"reversible", "hard_to_reverse"}},
 		"blocks": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 			"description": "What else waits on the answer"},
 	},
 	"required": []any{"question"},
 }
 
-const askUserDescription = "Ask the user ONE decision in Syre and wait for the answer. Required: question, context (with issue/PR titles), why_now, and per-option consequence. " +
-	"Prefer yes/no with a recommended option and rationale. If returned still open, STOP your turn immediately; Syre resumes you when answered."
+const askUserDescription = "Ask the user ONE self-contained decision in Syre and wait for the answer. " +
+	"Prefer yes/no with one option recommended and a rationale. If returned still open, STOP your turn immediately; Syre resumes you when answered."
 
 // recommendedSuffixes are label decorations agents use for a recommendation.
 var recommendedSuffixes = []string{"(recommended)", "[recommended]", "- recommended", "(recommend)"}
 
-// normalizeAskInput trims fields, strips "(recommended)" decorations into the option's
-// Recommended flag, and resolves recommendation (a label or 1-based number).
+// normalizeAskInput trims fields and strips "(recommended)" decorations into the
+// option's Recommended flag.
 func normalizeAskInput(in askUserInput) askUserInput {
 	in.Question = strings.TrimSpace(in.Question)
 	in.Context = strings.TrimSpace(in.Context)
@@ -152,7 +149,6 @@ func normalizeAskInput(in askUserInput) askUserInput {
 	in.Category = strings.ToLower(strings.TrimSpace(in.Category))
 	in.Impact = strings.ToLower(strings.TrimSpace(in.Impact))
 	in.Reversibility = strings.ToLower(strings.TrimSpace(in.Reversibility))
-	in.Recommendation = strings.TrimSpace(in.Recommendation)
 	opts := make([]askOption, 0, len(in.Options))
 	for _, o := range in.Options {
 		o.Label = strings.TrimSpace(o.Label)
@@ -167,21 +163,6 @@ func normalizeAskInput(in askUserInput) askUserInput {
 		}
 		if o.Label != "" {
 			opts = append(opts, o)
-		}
-	}
-	if r := in.Recommendation; r != "" {
-		idx := -1
-		if n, err := strconv.Atoi(r); err == nil && n >= 1 && n <= len(opts) {
-			idx = n - 1
-		}
-		for i, o := range opts {
-			if strings.EqualFold(o.Label, r) {
-				idx = i
-			}
-		}
-		if idx >= 0 {
-			opts[idx].Recommended = true
-			in.Recommendation = opts[idx].Label
 		}
 	}
 	in.Options = opts
@@ -245,11 +226,8 @@ func validateAsk(in askUserInput) *askValidationError {
 	if len(noCons) > 0 {
 		add("consequence", "consequence for option "+strings.Join(noCons, ", ")+": what happens if the user picks it")
 	}
-	if in.Recommendation != "" && nRec == 0 {
-		add("recommendation", fmt.Sprintf("recommendation: %q is not one of the option labels; use an exact label or mark the option recommended", in.Recommendation))
-	}
 	if nRec > 1 {
-		add("recommendation", "recommendation: recommend at most one option")
+		add("recommended", "recommended: recommend at most one option")
 	}
 	if nRec == 1 && in.Rationale == "" {
 		add("rationale", fmt.Sprintf("rationale: why you recommend %q", recommended))

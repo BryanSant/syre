@@ -778,6 +778,7 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 				WorktreePath: wt.WorktreePath,
 				Branch:       wt.Branch,
 				BaseSHA:      wt.BaseSHA,
+				Prep:         wt.Prep,
 			}
 		}
 		h.warnOnErr(h.store.UpdateTaskWorktrees(ctx, p.TaskID, wts), "store task worktrees", "task_id", p.TaskID)

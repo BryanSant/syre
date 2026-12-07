@@ -154,7 +154,7 @@ func (s *Service) SetMirror(ctx context.Context, repoID, machineRef string) (Mir
 // githost.mirror-pushed-refs). Idempotent: a mirror already asked for these refs, or
 // holding them, is left alone.
 func (s *Service) OnRefsUpdated(ctx context.Context, _ events.Meta, ev RefsUpdated) error {
-	if !s.mirrors() {
+	if !s.mirrors() || ev.Polled {
 		return nil
 	}
 	if _, err := s.store.GetMirror(ctx, ev.RepoID); errors.Is(err, ErrNotFound) {

@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/decision"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/review"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -28,9 +30,9 @@ type ReviewResult struct {
 	// FollowUpTaskID/SID: the session started with the requested changes (or conflict).
 	FollowUpTaskID  string `json:"follow_up_task_id,omitempty"`
 	FollowUpTaskSID string `json:"follow_up_task_sid,omitempty"`
-	// Delivered says how requested changes reached the agent: "steered" (typed into the
-	// running session) or "follow_up" (a new session in the same checkout).
-	Delivered string `json:"delivered,omitempty"`
+	// Delivered says how requested changes reached the agent: the next turn of the work's
+	// chat, typed into the running terminal session, or a follow-up terminal session.
+	Delivered review.ChangesVia `json:"delivered,omitempty"`
 }
 
 // saveReview applies change to the session's review (a new one when it has none),
@@ -90,17 +92,30 @@ func (h *Hub) expeditedTasks(ctx context.Context) map[string]bool {
 }
 
 // ReviewTask records the user's decision on finished work. Request changes hands the note
-// back to the agent (steer or follow-up session). Approve runs the repo's delivery mode
-// (direct, pr_merge, pr_open, or keep_branch). Outcomes are recorded on the task timeline
-// and audit log.
+// back to the agent (the next turn of its chat, a steer, or a follow-up session). Approve
+// runs the repo's delivery mode (direct, pr_merge, pr_open, or keep_branch). Outcomes are
+// recorded on the task timeline and audit log. A person's verdict comes through the review
+// domain (internal/review), which records its round and compiles the inline comments into
+// the prompt (decideTask).
 func (h *Hub) ReviewTask(ctx context.Context, svc *FleetService, taskID, decision, note string) (ReviewResult, error) {
+	return h.decideTask(ctx, svc, taskID, decision, note, note)
+}
+
+// decideTask is ReviewTask with prompt, what the agent gets for changes requested (the
+// review domain's Request changes; the note when ""), apart from the note the delivery
+// record keeps.
+func (h *Hub) decideTask(ctx context.Context, svc *FleetService, taskID, decision, note, prompt string) (ReviewResult, error) {
 	var res ReviewResult
 	if decision != store.ReviewApproved && decision != store.ReviewChangesRequested {
 		return res, fmt.Errorf("%w: decision must be %q or %q", errBadRequest, store.ReviewApproved, store.ReviewChangesRequested)
 	}
 	note = strings.TrimSpace(note)
-	if decision == store.ReviewChangesRequested && note == "" {
+	prompt = cmp.Or(strings.TrimSpace(prompt), note)
+	if decision == store.ReviewChangesRequested && prompt == "" {
 		return res, fmt.Errorf("%w: say what should change", errBadRequest)
+	}
+	if decision == store.ReviewChangesRequested && note == "" {
+		note = firstLine(prompt)
 	}
 	t, err := h.store.GetTask(ctx, taskID)
 	if err != nil {
@@ -130,7 +145,7 @@ func (h *Hub) ReviewTask(ctx context.Context, svc *FleetService, taskID, decisio
 	})
 
 	if decision == store.ReviewChangesRequested {
-		res.Delivered, res.FollowUpTaskID, res.FollowUpTaskSID, err = h.deliverChanges(ctx, svc, t, note)
+		res.Delivered, res.FollowUpTaskID, res.FollowUpTaskSID, err = h.deliverChanges(ctx, svc, t, prompt)
 		var delMsg string
 		if err != nil {
 			h.logger.Warn("could not deliver requested changes", "task_id", t.ID, "err", err)
@@ -226,16 +241,30 @@ func (h *Hub) ReviewDecisionSummary(ctx context.Context, projectID string, windo
 	return decision.Summarize(since, samples), nil
 }
 
-// deliverChanges hands requested changes to the agent the way a human message reaches a
-// task: typed into the session while it still runs, else a follow-up session in the
-// same checkout with the note and the original task.
-func (h *Hub) deliverChanges(ctx context.Context, svc *FleetService, t store.Task, note string) (how, followID, followSID string, err error) {
+// deliverChanges hands requested changes to the agent the way a person's message reaches
+// the work: the next turn of its chat when it has one (an issue's turn takes the issue
+// back from review to running; a dormant chat is resumed), else typed into the terminal
+// session while it still runs, else a follow-up terminal session in the same checkout
+// with the note and the original task. An issue that takes no turn any more (delivered,
+// canceled: a PR's review comments after its Approve) gets the follow-up session too.
+func (h *Hub) deliverChanges(ctx context.Context, svc *FleetService, t store.Task, note string) (how review.ChangesVia, followID, followSID string, err error) {
+	if cs, ok := h.workChat(ctx, t); ok && h.takesTurn(ctx, cs) {
+		if cs.IssueID != "" {
+			err = h.SendIssueTurn(ctx, cs.IssueID, note)
+		} else {
+			err = h.sendAgentChat(ctx, cs, chatSendRequest{SessionID: cs.ID, Content: note})
+		}
+		if err != nil {
+			return "", "", "", err
+		}
+		return review.ViaTurn, "", "", nil
+	}
 	if !protocol.IsTerminalTaskStatus(t.Status) {
 		if err := h.SendSteer(t.ID, note, true); err != nil {
 			return "", "", "", err
 		}
 		h.appendTaskEvent(ctx, t.ID, "steer", note)
-		return "steered", "", "", nil
+		return review.ViaSteer, "", "", nil
 	}
 	if svc == nil {
 		return "", "", "", errors.New("no dispatcher")
@@ -258,7 +287,41 @@ func (h *Hub) deliverChanges(ctx context.Context, svc *FleetService, t store.Tas
 	if err != nil {
 		return "", "", "", err
 	}
-	return "follow_up", follow.TaskID, follow.TaskSID, nil
+	return review.ViaFollowUp, follow.TaskID, follow.TaskSID, nil
+}
+
+// takesTurn reports whether the work's chat takes requested changes as its next turn: a
+// chat without an issue always, an issue's while the issue runs or waits in review or for
+// a decision (SendIssueTurn).
+func (h *Hub) takesTurn(ctx context.Context, cs store.ChatSession) bool {
+	if cs.IssueID == "" {
+		return true
+	}
+	tk, err := h.store.GetIssue(ctx, cs.IssueID)
+	if err != nil {
+		return false
+	}
+	switch tk.Status {
+	case store.IssueStatusRunning, store.IssueStatusAwaitingDecision, store.IssueStatusReview:
+		return true
+	}
+	return false
+}
+
+// workChat is the agent chat that does a task's work: the task's own, else (an issue's
+// task) the issue's chat that does its work.
+func (h *Hub) workChat(ctx context.Context, t store.Task) (store.ChatSession, bool) {
+	if cs, err := h.store.GetChatSessionByTaskID(ctx, t.ID); err == nil && cs.Backend == store.ChatBackendAgent && cs.QuestionID == "" &&
+		cs.Origin != store.ChatOriginReview {
+		return cs, true
+	}
+	if t.IssueID == "" {
+		return store.ChatSession{}, false
+	}
+	if chats := h.authorChats(ctx, t.IssueID); len(chats) > 0 {
+		return chats[len(chats)-1], true
+	}
+	return store.ChatSession{}, false
 }
 
 // changeRequestPrompt is the prompt of the follow-up session that applies requested
@@ -413,23 +476,6 @@ func (s *Server) handleReviewDecisions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, sum)
-}
-
-// POST /api/tasks/{id}/review {"decision": "approved"|"changes_requested", "note": "…"}
-func (s *Server) handleReviewTask(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Decision string `json:"decision"`
-		Note     string `json:"note"`
-	}
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-	res, err := s.hub.ReviewTask(r.Context(), s.service, r.PathValue("id"), body.Decision, body.Note)
-	if err != nil {
-		writeReviewError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
 }
 
 // PUT /api/tasks/{id}/expedite and /api/chats/{id}/expedite {"expedite": true|false}

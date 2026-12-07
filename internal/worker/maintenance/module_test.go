@@ -111,9 +111,9 @@ func TestMeasure(t *testing.T) {
 
 	// Drift: the checks run again, privileged ones as root, nothing is applied.
 	steps := []protocol.RunbookStep{
-		{Name: "caddy", Check: "systemctl is-active caddy", Apply: ".syre/host/caddy.sh"},
-		{Name: "ufw", Check: "ufw status | grep -q active", Apply: ".syre/host/ufw.sh", Privileged: true},
-		{Name: "rpm", Check: "rpm -q x", Apply: ".syre/host/rpm.sh", Requires: protocol.RunbookRequires{Distro: "fedora"}},
+		{Kind: protocol.RunbookStepScript, Name: "caddy", Check: "systemctl is-active caddy", Apply: ".syre/host/caddy.sh"},
+		{Kind: protocol.RunbookStepScript, Name: "ufw", Check: "ufw status | grep -q active", Apply: ".syre/host/ufw.sh", Privileged: true},
+		{Kind: protocol.RunbookStepScript, Name: "rpm", Check: "rpm -q x", Apply: ".syre/host/rpm.sh", Requires: protocol.RunbookRequires{Distro: "fedora"}},
 	}
 	res = m.Measure(ctx, protocol.MaintenanceCheck{RunID: "r4", Kind: protocol.MaintenanceDrift,
 		Drift: &protocol.DriftProbe{Repo: "infra", SHA: "abc", Environment: "production", Steps: steps}})

@@ -348,8 +348,8 @@ type AgentDriver interface {
 1. If worker has `--allowed-roots` configured (opt-in sandboxing), verify `filepath.EvalSymlinks(workdir)` is contained within an allowed root; otherwise allow any existing path.
 2. If `branch != ""` and `use_worktree == true` and `workdir` is inside a git repo:
    - Record `base_sha = git rev-parse HEAD`.
-   - Create worktree at `<repo_root>/.syre-worktrees/<task_id>` on `branch` (`git worktree add -B <branch>` or checkout existing).
-   - Run agent with `effective_dir` set to the worktree path.
+   - Create a checkout at `<workdir root>/.syre/checkouts/<task sid>/<repo>` on `branch` (a local clone of the repo, `design/checkouts.md`).
+   - Run agent with `effective_dir` set to the checkout path.
 3. On completion: compute `git status --short`, `git diff --stat <base_sha>`, and `git log --oneline <base_sha>..HEAD`, serialize into `GitSummaryJSON`, and emit in `task.status`.
 
 ---
@@ -425,7 +425,7 @@ Phases 1–4 of the original roadmap (daemon and PTY core; hub, store, scheduler
 - Hub SQLite schema for `projects`, `repos` (per-project repo registry keyed by remote URL with delivery/merge defaults and an optional hub-stored pipeline), `issues` (ka hierarchy `Project > Initiative > Epic > Issue`, acceptance items, comments, questions, hints, autonomy settings, statuses), `issue_edges` (`blocked_by` DAG with cycle rejection), and `leases`.
 - Remove `Space` and `Workspace` taxonomy tables (pre-1.0, no migration); keep ad-hoc tasks allowed under a project without a lease or DAG.
 - Atomic SQLite lease claim in the scheduler (`status=running`, TTL default 10m), lease renewal on daemon heartbeat, orphan policy on expiry, and attributed lease breaking by user or Orchestrator.
-- Per-issue repo bindings (`1..n`) with one worktree provisioned per binding under `<workdir root>/.syre/issues/<issue sid>/<repo name>` (clones at `<workdir root>/.syre/clones/<repo name>`), cleaned up on `done` delivery or after failed retention.
+- Per-issue repo bindings (`1..n`) with one checkout provisioned per binding under `<workdir root>/.syre/checkouts/<issue sid>/<repo name>` (clones at `<workdir root>/.syre/clones/<repo name>`), cleaned up on `done` delivery or after failed retention.
 - Agent-facing work tools served by local `syred` over the per-chat MCP relay (`issue_get`, `issue_check`, `issue_comment`, `issue_followup`, plus existing `ask_user` and `request_user_action`), scoped strictly to the session's own issue.
 - PWA Plan board reading issues (and ad-hoc tasks) with columns mapped from status categories, Initiative/Epic + Expedite swimlanes, and cards showing lease, attempt count, last digest line and blockers.
 
@@ -446,7 +446,7 @@ Phases 1–4 of the original roadmap (daemon and PTY core; hub, store, scheduler
 
 ### Phase A4: Verification gate, self-repair and cross-agent review
 
-- Daemon verification gate: when a worker finishes, `syred` runs the issue's `verify_cmd` (in the one binding's worktree, else once in `<workdir root>/.syre/issues/<issue sid>`), then each binding's pipeline gate steps (the repo's hub-stored pipeline, else `.syre/pipeline.toml` at the worktree's base commit) in that repo's worktree, stopping at the first failure. The digest records the failing step's command, name and exit, with passed/failed summed and the failure tail labelled with the step name ([design/factory.md](./design/factory.md)).
+- Daemon verification gate: when a worker finishes, `syred` runs the issue's `verify_cmd` (in the one binding's worktree, else once in `<workdir root>/.syre/checkouts/<issue sid>`), then each binding's pipeline gate steps (the repo's hub-stored pipeline, else `.syre/pipeline.toml` at the worktree's base commit) in that repo's worktree, stopping at the first failure. The digest records the failing step's command, name and exit, with passed/failed summed and the failure tail labelled with the step name ([design/factory.md](./design/factory.md)).
 - Self-repair loop: on verification failure with `attempt < retry_limit` (default 2), `syred` sends the compact failure tail back into the same worker session as the next prompt at zero Orchestrator token cost; on exhausted retries, transition to `failed` (or `awaiting_decision` when `escalate_on_blocker`) and push the digest.
 - Cross-agent review: when `cross_review` is enabled and verification passes, dispatch a review run on a different agent or model to check the diff against acceptance items; `changes-requested` loops back to the author session like a verify failure, and `approve` proceeds to delivery ([design/delivery.md](./design/delivery.md)).
 

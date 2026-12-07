@@ -101,7 +101,7 @@ func TestIssueStackingEndToEndWithMockEngine(t *testing.T) {
 
 	// Capture A's committed HEAD SHA on its worktree.
 	resolvedRoot, _ := filepath.EvalSymlinks(workdirRoot)
-	wtA := filepath.Join(gitutil.IssueWorkdir(resolvedRoot, tkA.SID), "app")
+	wtA := filepath.Join(gitutil.CheckoutWorkdir(resolvedRoot, tkA.SID), "app")
 	wantFile := "change_" + strings.ToLower(tkA.SID) + ".txt"
 	if _, err := os.Stat(filepath.Join(wtA, wantFile)); err != nil {
 		t.Fatalf("expected A's worktree to contain %s: %v", wantFile, err)
@@ -151,7 +151,7 @@ func TestIssueStackingEndToEndWithMockEngine(t *testing.T) {
 	}
 
 	// B's worktree must contain A's change!
-	wtB := filepath.Join(gitutil.IssueWorkdir(resolvedRoot, tkB.SID), "app")
+	wtB := filepath.Join(gitutil.CheckoutWorkdir(resolvedRoot, tkB.SID), "app")
 	gotBytes, err := os.ReadFile(filepath.Join(wtB, wantFile))
 	if err != nil {
 		t.Fatalf("expected B's stacked worktree to contain A's file %s: %v", wantFile, err)

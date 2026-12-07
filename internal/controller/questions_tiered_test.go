@@ -546,26 +546,26 @@ func TestEscalateToHumanMCPToolEndToEnd(t *testing.T) {
 	// Validation: empty reason fails.
 	resErr, err := sess.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "escalate_to_human",
-		Arguments: map[string]any{"question_id": q.SID, "reason": "   "},
+		Arguments: map[string]any{"question": q.SID, "reason": "   "},
 	})
 	if err == nil && (resErr == nil || !resErr.IsError) {
 		t.Fatalf("expected error for empty reason, got res=%+v err=%v", resErr, err)
 	}
 
-	// Validation: unknown question_id fails.
+	// Validation: unknown question fails.
 	resErr, err = sess.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "escalate_to_human",
-		Arguments: map[string]any{"question_id": "qdoesnotexist", "reason": "Unsure"},
+		Arguments: map[string]any{"question": "qdoesnotexist", "reason": "Unsure"},
 	})
 	if err == nil && (resErr == nil || !resErr.IsError) {
-		t.Fatalf("expected error for unknown question_id, got res=%+v err=%v", resErr, err)
+		t.Fatalf("expected error for unknown question, got res=%+v err=%v", resErr, err)
 	}
 
 	// Valid escalation via MCP tool.
 	reason := "Requires product owner sign-off on breaking webhook change."
 	res, err := sess.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "escalate_to_human",
-		Arguments: map[string]any{"question_id": q.SID, "reason": reason},
+		Arguments: map[string]any{"question": q.SID, "reason": reason},
 	})
 	if err != nil || res.IsError {
 		t.Fatalf("escalate_to_human failed: res=%+v err=%v", res, err)
@@ -631,7 +631,7 @@ func TestEscalateToHumanMCPToolEndToEnd(t *testing.T) {
 	// Re-escalating an already-open question returns an error.
 	resErr, err = sess.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "escalate_to_human",
-		Arguments: map[string]any{"question_id": q.SID, "reason": "Still unsure"},
+		Arguments: map[string]any{"question": q.SID, "reason": "Still unsure"},
 	})
 	if err == nil && (resErr == nil || !resErr.IsError) {
 		t.Fatalf("expected error re-escalating open question, got res=%+v err=%v", resErr, err)

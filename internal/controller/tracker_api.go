@@ -1,22 +1,51 @@
 package controller
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
+	"github.com/BryanSant/syre/internal/forge"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/ratelimit"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/tracker"
+	"github.com/BryanSant/syre/internal/tracker/apiclient"
+	"github.com/BryanSant/syre/internal/tracker/ghissues"
+	"github.com/BryanSant/syre/internal/tracker/jira"
 	"github.com/BryanSant/syre/internal/tracker/katracker"
+	"github.com/BryanSant/syre/internal/tracker/linear"
 )
 
-// trackerFactories returns the adapters Syre ships, by tracker kind.
-func trackerFactories() map[string]tracker.Factory {
+// trackerFactories returns the adapters Syre ships, by tracker kind. Their tokens come
+// from the hub's forge credentials (trackerCreds); their requests share one rate-limited
+// client.
+func trackerFactories(creds tracker.Credentials) map[string]tracker.Factory {
+	hc := ratelimit.Client(apiclient.Timeout)
 	return map[string]tracker.Factory{
 		katracker.Kind: katracker.Factory,
+		ghissues.Kind:  ghissues.NewFactory(creds, hc),
+		linear.Kind:    linear.NewFactory(creds, hc),
+		jira.Kind:      jira.NewFactory(creds, hc),
 	}
+}
+
+// trackerCreds finds a tracker's token as the hub finds a forge's: the encrypted token
+// store (PUT /api/forges/{host}/token, whatever the host), then git's credential helper
+// and CLI logins. Read at each cycle, so a token pasted later is used at once.
+type trackerCreds struct{ h *Hub }
+
+func (c trackerCreds) Token(ctx context.Context, host string) (string, error) {
+	r, ok := c.h.forgeResolver().(interface {
+		Token(ctx context.Context, host string) (string, error)
+	})
+	if !ok {
+		return "", fmt.Errorf("%w: %s", forge.ErrNoCredential, host)
+	}
+	return r.Token(ctx, host)
 }
 
 func (s *Server) handleListTrackers(w http.ResponseWriter, r *http.Request) {
@@ -37,7 +66,7 @@ func (s *Server) handleCreateTracker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := strings.TrimSpace(body.Kind)
-	if _, ok := trackerFactories()[kind]; !ok {
+	if _, ok := s.hub.trackers.Factories[kind]; !ok {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown tracker kind: " + kind})
 		return
 	}

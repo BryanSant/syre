@@ -68,12 +68,11 @@ func TestSchedulerSkillCoversTheSchedulingSurface(t *testing.T) {
 		want["`"+s+"`"] = true
 	}
 	// The machine policy rules a policy override can lift, as the schema names them.
-	desc := requestOverrideSchema["properties"].(map[string]any)["rules"].(map[string]any)["description"].(string)
-	for _, r := range strings.Split(strings.TrimPrefix(desc, "policy: "), ", ") {
-		want[r] = true
+	for _, r := range requestOverrideSchema["properties"].(map[string]any)["rules"].(map[string]any)["items"].(map[string]any)["enum"].([]any) {
+		want[r.(string)] = true
 	}
 	for _, s := range []string{"fleet_status", "manage_work", "inspect", "request_override", "set_policy", "ask_user",
-		"duration_minutes", "hold_id", "prev_attempt_id", "retry_limit", "note"} {
+		"duration_minutes", "target", "prev_attempt_id", "retry_limit", "note"} {
 		want[s] = true
 	}
 	// Every failure category an attempt can carry that calls for a response.

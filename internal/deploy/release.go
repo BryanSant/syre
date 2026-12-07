@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/BryanSant/syre/internal/deploy/spec"
 	"github.com/BryanSant/syre/internal/events"
@@ -84,6 +85,14 @@ func (s *Service) buildRelease(ctx context.Context, projectID string) (Release, 
 	} else if !errors.Is(err, ErrNotFound) {
 		return Release{}, err
 	}
+	gated := map[string]bool{}
+	gates, err := s.store.ListReleaseGates(ctx, projectID)
+	if err != nil {
+		return Release{}, err
+	}
+	for _, g := range gates {
+		gated[g.RepoID] = g.ExternalChecks
+	}
 	rel := Release{ProjectID: projectID}
 	owner := map[string]string{}
 	for _, h := range heads {
@@ -92,6 +101,20 @@ func (s *Service) buildRelease(ctx context.Context, projectID string) (Release, 
 		}
 		if !h.Passed {
 			return Release{}, fmt.Errorf("%w: %s's latest run on its default branch (%s) did not pass", errNoRelease, h.Repo, h.RunSID)
+		}
+		external := ExternalNotRequired
+		if gated[h.RepoID] {
+			ext := s.external(ctx, h)
+			if ext.State != ExternalPassed {
+				problem := gateProblem(h, ext)
+				if h.Problem != problem {
+					s.setProblem(ctx, projectID, h.RepoID, problem)
+				}
+				return Release{}, fmt.Errorf("%w: %s", errNoRelease, problem)
+			}
+			external = ExternalPassed
+		} else if h.External.State != ExternalNotRequired {
+			s.recordExternal(ctx, h, ExternalCheck{}) // the gate was turned off since
 		}
 		svcs, problem := s.pin(ctx, h)
 		if problem != "" {
@@ -112,7 +135,7 @@ func (s *Service) buildRelease(ctx context.Context, projectID string) (Release, 
 			}
 			owner[sv.Name] = h.Repo
 		}
-		rel.Repos = append(rel.Repos, ReleaseRepo{RepoID: h.RepoID, Repo: h.Repo, SHA: h.SHA, RunID: h.RunID, RunSID: h.RunSID})
+		rel.Repos = append(rel.Repos, ReleaseRepo{RepoID: h.RepoID, Repo: h.Repo, SHA: h.SHA, RunID: h.RunID, RunSID: h.RunSID, External: external})
 		rel.Services = append(rel.Services, svcs...)
 	}
 	if len(rel.Services) == 0 {
@@ -174,6 +197,12 @@ func (s *Service) pin(ctx context.Context, h Head) ([]protocol.DeployService, st
 			if problem := s.pinCompose(ctx, h, sv, &ds); problem != "" {
 				return nil, problem
 			}
+		case protocol.ServiceImage:
+			di, problem := s.pinImage(ctx, h, sv.Name, sv.Image)
+			if problem != "" {
+				return nil, fmt.Sprintf("service %s: %s", sv.Name, problem)
+			}
+			ds.Images = []protocol.DeployImage{di}
 		case protocol.ServiceStatic:
 			return nil, fmt.Sprintf("service %s: %s services are not deployable yet", sv.Name, sv.Kind)
 		}
@@ -200,6 +229,15 @@ func (s *Service) pinCompose(ctx context.Context, h Head, sv spec.Service, ds *p
 	refs := map[string]string{}
 	for _, svc := range slices.Sorted(maps.Keys(sv.Images)) {
 		name := sv.Images[svc]
+		if spec.ExternalImage(name) {
+			di, err := externalImage(svc, name)
+			if err != nil {
+				return fmt.Sprintf("service %s: image %s (compose service %s): %s", sv.Name, name, svc, err)
+			}
+			ds.Images = append(ds.Images, di)
+			refs[svc] = di.Pinned()
+			continue
+		}
 		img, err := s.artifacts.FindImage(ctx, h.RepoID, h.SHA, name)
 		if errors.Is(err, pipeline.ErrNotFound) {
 			return fmt.Sprintf("service %s runs image %s (compose service %s), which no passed run of %s at %s built", sv.Name, name, svc, h.Repo, short(h.SHA))
@@ -209,7 +247,7 @@ func (s *Service) pinCompose(ctx context.Context, h Head, sv spec.Service, ds *p
 		}
 		di := deployImage(svc, img)
 		ds.Images = append(ds.Images, di)
-		refs[svc] = di.Ref + "@" + di.Digest
+		refs[svc] = di.Pinned()
 	}
 	pinned, err := pinCompose(text, refs)
 	if err != nil {
@@ -219,13 +257,39 @@ func (s *Service) pinCompose(ctx context.Context, h Head, sv spec.Service, ds *p
 	return ""
 }
 
-// releaseKey is a release's content: its repos' commits and its pinned services.
+// pinImage pins one image a service runs: an external image as the deploy file pins it,
+// or the pipeline image of that name a passed run of the head's commit built. The
+// problem says why it cannot be pinned.
+func (s *Service) pinImage(ctx context.Context, h Head, service, name string) (protocol.DeployImage, string) {
+	if spec.ExternalImage(name) {
+		di, err := externalImage(service, name)
+		if err != nil {
+			return di, fmt.Sprintf("image %s: %s", name, err)
+		}
+		return di, ""
+	}
+	img, err := s.artifacts.FindImage(ctx, h.RepoID, h.SHA, name)
+	if errors.Is(err, pipeline.ErrNotFound) {
+		return protocol.DeployImage{}, fmt.Sprintf("image %s was built by no passed run of %s at %s", name, h.Repo, short(h.SHA))
+	}
+	if err != nil {
+		return protocol.DeployImage{}, err.Error()
+	}
+	return deployImage(service, img), ""
+}
+
+// releaseKey is a release's content: its repos' commits and its pinned services. What
+// the release gate saw is not content: turning the gate on does not make a release new.
 func releaseKey(r Release) string {
+	repos := slices.Clone(r.Repos)
+	for i := range repos {
+		repos[i].External = ExternalNotRequired
+	}
 	// Plain data: marshaling cannot fail.
 	b, _ := json.Marshal(struct {
 		Repos    []ReleaseRepo
 		Services []protocol.DeployService
-	}{r.Repos, r.Services}, json.Deterministic(true))
+	}{repos, r.Services}, json.Deterministic(true))
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
@@ -294,7 +358,7 @@ func (s *Service) OnRepoDeleted(ctx context.Context, _ events.Meta, ev events.Re
 	if ev.RepoID == "" {
 		return nil
 	}
-	return s.store.DeleteRepoHeads(ctx, ev.RepoID)
+	return s.store.DeleteRepo(ctx, ev.RepoID)
 }
 
 func (s *Service) OnProjectDeleted(ctx context.Context, _ events.Meta, ev events.ProjectDeleted) error {
@@ -302,6 +366,159 @@ func (s *Service) OnProjectDeleted(ctx context.Context, _ events.Meta, ev events
 		return nil
 	}
 	return s.store.DeleteProject(ctx, ev.ProjectID)
+}
+
+// --- the release gate on external CI ------------------------------------------------
+
+// external asks the repo's forge for the head commit's external CI and records what it
+// said on the head.
+func (s *Service) external(ctx context.Context, h Head) ExternalCheck {
+	ext := ExternalCheck{State: ExternalUnknown, Summary: "the hub cannot read external CI (no forge is configured)"}
+	if s.checks != nil {
+		got, err := s.checks.CommitChecks(ctx, h.RepoID, h.SHA)
+		switch {
+		case err != nil:
+			ext.Summary = oneLine(err.Error())
+		case got.State == ExternalNotRequired:
+			ext = ExternalCheck{State: ExternalNone}
+		default:
+			ext = got
+		}
+	}
+	s.recordExternal(ctx, h, ext)
+	return ext
+}
+
+// recordExternal stores ext on the head when it changed (and tells browsers).
+func (s *Service) recordExternal(ctx context.Context, h Head, ext ExternalCheck) {
+	if h.External == ext {
+		return
+	}
+	if err := s.store.SetHeadExternal(ctx, h.ProjectID, h.RepoID, h.SHA, ext); err != nil {
+		s.logger.Warn("record a head's external checks failed", "project_id", h.ProjectID, "repo", h.Repo, "err", err)
+		return
+	}
+	if s.updates != nil {
+		h.External = ext
+		s.updates.Broadcast("deploy_head", h)
+	}
+}
+
+// gateProblem says why the gate holds a head.
+func gateProblem(h Head, ext ExternalCheck) string {
+	at := short(h.SHA)
+	detail := ""
+	if ext.Summary != "" {
+		detail = ": " + ext.Summary
+	}
+	switch ext.State {
+	case ExternalNone:
+		return fmt.Sprintf("waiting for external CI to report on %s%s", at, detail)
+	case ExternalPending:
+		return fmt.Sprintf("waiting for external checks on %s%s", at, detail)
+	case ExternalFailed:
+		return fmt.Sprintf("external checks failed on %s%s", at, detail)
+	case ExternalUnknown:
+		return fmt.Sprintf("cannot read the external checks of %s%s", at, detail)
+	case ExternalNotRequired, ExternalPassed:
+	}
+	return ""
+}
+
+// ReleaseGates returns a project's release gates (the repos that have one), with each
+// repo's name.
+func (s *Service) ReleaseGates(ctx context.Context, projectRef string) ([]ReleaseGate, error) {
+	p, err := s.projects.FindProject(ctx, strings.TrimSpace(projectRef))
+	if err != nil {
+		return nil, err
+	}
+	gates, err := s.store.ListReleaseGates(ctx, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	if repos, err := s.projects.Repos(ctx, p.ID); err == nil {
+		for _, r := range repos {
+			names[r.ID] = r.Name
+		}
+	}
+	out := gates[:0]
+	for _, g := range gates {
+		if name, ok := names[g.RepoID]; ok {
+			g.Repo = name
+			out = append(out, g)
+		}
+	}
+	return out, nil
+}
+
+// SetReleaseGate sets what a repo's head needs besides a passed pipeline run to be
+// released (repoRef: the repo's id, sid or name among the project's repos). The project's
+// release is tried again at once: a gate turned off may let a held head go.
+func (s *Service) SetReleaseGate(ctx context.Context, projectRef, repoRef string, externalChecks bool, person string) (ReleaseGate, error) {
+	p, err := s.projects.FindProject(ctx, strings.TrimSpace(projectRef))
+	if err != nil {
+		return ReleaseGate{}, err
+	}
+	repos, err := s.projects.Repos(ctx, p.ID)
+	if err != nil {
+		return ReleaseGate{}, err
+	}
+	repoRef = strings.TrimSpace(repoRef)
+	i := slices.IndexFunc(repos, func(r Repo) bool { return r.ID == repoRef || strings.EqualFold(r.Name, repoRef) })
+	if i < 0 {
+		return ReleaseGate{}, fmt.Errorf("%w: project %s has no repo %q", ErrNotFound, p.Name, repoRef)
+	}
+	g := ReleaseGate{ProjectID: p.ID, RepoID: repos[i].ID, Repo: repos[i].Name, ExternalChecks: externalChecks, UpdatedBy: person,
+		UpdatedAt: time.Now().UTC()}
+	if err := s.store.PutReleaseGate(ctx, g); err != nil {
+		return ReleaseGate{}, err
+	}
+	if _, err := s.buildRelease(ctx, p.ID); err != nil && !errors.Is(err, errNoRelease) {
+		s.logger.Warn("build a release after a gate changed failed", "project", p.Name, "err", err)
+	}
+	return g, nil
+}
+
+// RecheckExternal asks again for the external CI of every head the release gate holds
+// and builds each project's release once its heads may go.
+func (s *Service) RecheckExternal(ctx context.Context) error {
+	projects, err := s.store.GatedProjects(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range projects {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if _, err := s.buildRelease(ctx, id); err != nil && !errors.Is(err, errNoRelease) {
+			s.logger.Warn("build a release held by its gate failed", "project_id", id, "err", err)
+		}
+	}
+	return nil
+}
+
+// ExternalInterval is how often the release gate asks again for held heads' external CI.
+const ExternalInterval = time.Minute
+
+// WatchExternal runs RecheckExternal every interval (ExternalInterval when 0) until ctx
+// ends. Polling only: no forge calls the hub.
+func (s *Service) WatchExternal(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = ExternalInterval
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := s.RecheckExternal(ctx); err != nil && ctx.Err() == nil {
+				s.logger.Warn("recheck external CI failed", "err", err)
+			}
+		}
+	}
 }
 
 func short(sha string) string {

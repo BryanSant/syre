@@ -74,8 +74,6 @@ var TaskEventKeepKinds = []string{
 	"review",        // review decisions
 	"delivery",      // delivery outcomes (merge, push, PR/MR)
 	"command",       // operator commands run on the machine
-	"syre_worktree", // where the work happened
-	"git_worktree",
 }
 
 // ChatEventKeepKinds are the chat_events kinds compaction keeps: the transcript (the

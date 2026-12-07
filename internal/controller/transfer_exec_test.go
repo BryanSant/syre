@@ -2,7 +2,6 @@ package controller
 
 import (
 	"archive/tar"
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -138,24 +137,18 @@ func forcedCommand(line string) (string, bool) {
 
 func TestSelectPaths(t *testing.T) {
 	t.Parallel()
-	bundle, wt := protocol.TransferKindBundle, protocol.TransferKindWorktree
-	R, D, L := protocol.TransferPathRemote, protocol.TransferPathDirect, protocol.TransferPathRelay
+	D, L := protocol.TransferPathDirect, protocol.TransferPathRelay
 	cases := []struct {
 		name string
 		in   pathInput
 		want []string
 	}{
-		{"direct then relay by default even with shared remote", pathInput{kind: bundle, remoteURL: "github.com/o/r", receiverCheckout: "/b/r", directTarget: "b"}, []string{D, L}},
-		{"shared remote only when explicitly opted in", pathInput{kind: bundle, remoteURL: "github.com/o/r", receiverCheckout: "/b/r", directTarget: "b", allowed: []string{R}}, []string{R}},
-		{"direct, relay, then opted-in remote", pathInput{kind: bundle, remoteURL: "github.com/o/r", receiverCheckout: "/b/r", directTarget: "b", allowed: []string{D, L, R}}, []string{D, L, R}},
-		{"same-host guest skips direct and uses local relay", pathInput{kind: bundle, directTarget: "b", sameHostGuest: true}, []string{L}},
-		{"no checkout on the receiver", pathInput{kind: bundle, remoteURL: "github.com/o/r", directTarget: "b"}, []string{D, L}},
-		{"no remote", pathInput{kind: bundle, receiverCheckout: "/b/r", directTarget: "b"}, []string{D, L}},
-		{"a worktree never uses the remote", pathInput{kind: wt, remoteURL: "github.com/o/r", receiverCheckout: "/b/r", directTarget: "b", allowed: []string{R, D, L}}, []string{D, L}},
-		{"no address: relay", pathInput{kind: wt}, []string{L}},
-		{"recently unreachable: relay", pathInput{kind: wt, directTarget: "b", directUnreachable: true}, []string{L}},
-		{"limited to relay", pathInput{kind: bundle, remoteURL: "x", receiverCheckout: "/b", directTarget: "b", allowed: []string{L}}, []string{L}},
-		{"direct only", pathInput{kind: wt, directTarget: "b", allowed: []string{D}}, []string{D}},
+		{"direct then relay by default", pathInput{directTarget: "b"}, []string{D, L}},
+		{"same-host guest skips direct and uses local relay", pathInput{directTarget: "b", sameHostGuest: true}, []string{L}},
+		{"no address: relay", pathInput{}, []string{L}},
+		{"recently unreachable: relay", pathInput{directTarget: "b", directUnreachable: true}, []string{L}},
+		{"limited to relay", pathInput{directTarget: "b", allowed: []string{L}}, []string{L}},
+		{"direct only", pathInput{directTarget: "b", allowed: []string{D}}, []string{D}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -217,8 +210,9 @@ func installFakeSSH(dir string) error {
 	return nil
 }
 
-// newTransferRig starts a hub and two syreds, A (with a repo) and B (the fake ssh from
-// installFakeSSH carries the transfer). checkoutsB are B's checkout roots.
+// newTransferRig starts a hub and two syreds, A (with a folder of files, a git work
+// tree) and B (the fake ssh from installFakeSSH carries the transfer). checkoutsB are
+// B's checkout roots.
 func newTransferRig(t *testing.T, checkoutsB []string) *transferRig {
 	t.Helper()
 	if runtime.GOOS == "windows" {
@@ -226,12 +220,13 @@ func newTransferRig(t *testing.T, checkoutsB []string) *transferRig {
 	}
 
 	r := &transferRig{th: newTestHub(t), a: ids.UUID(), b: ids.UUID(), stateA: t.TempDir(), stateB: t.TempDir(), repoA: t.TempDir()}
-	start := func(id, name, state string, roots []string) {
+	start := func(id, name, state string, roots, allowed []string) {
 		cfg := config.DefaultWorkerConfig()
 		cfg.ControllerURL = r.th.wsURL("/ws/worker")
 		cfg.WorkerID, cfg.Name, cfg.StateDir = id, name, state
 		cfg.CheckoutRoots = roots
-		cfg.EnableMockDriver = true // task migration runs a mock task (migrate_test.go)
+		// The work root (Syre's checkouts) is the first allowed root.
+		cfg.AllowedRoots = allowed
 		d := newTestDaemon(t, cfg, drivers.DefaultRegistry, nil)
 		d.HeartbeatInterval, d.FactsInterval = time.Hour, time.Hour
 		ctx, cancel := context.WithCancel(context.Background())
@@ -239,8 +234,8 @@ func newTransferRig(t *testing.T, checkoutsB []string) *transferRig {
 		go func() { defer close(done); _ = d.Run(ctx) }()
 		t.Cleanup(func() { cancel(); <-done })
 	}
-	start(r.a, "sender", r.stateA, nil)
-	start(r.b, "receiver", r.stateB, checkoutsB)
+	start(r.a, "sender", r.stateA, nil, []string{filepath.Dir(r.repoA)})
+	start(r.b, "receiver", r.stateB, checkoutsB, checkoutsB)
 	ctx := context.Background()
 	for _, w := range []struct{ id, state string }{{r.a, r.stateA}, {r.b, r.stateB}} {
 		waitFor(t, 10*time.Second, "daemon connected with its key and the hub's", func() bool {
@@ -268,12 +263,13 @@ func newTransferRig(t *testing.T, checkoutsB []string) *transferRig {
 	return r
 }
 
-func (r *transferRig) move(t *testing.T, kind string, paths ...string) (MoveResult, error) {
+// move moves main.txt and new.txt from A's folder.
+func (r *transferRig) move(t *testing.T, paths ...string) (MoveResult, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	req := MoveRequest{From: r.a, To: r.b, Kind: kind, Repo: r.repoA, Paths: paths, DirectTarget: "receiver.test"}
-	return r.th.h.MoveRepoState(withAuditActor(ctx, "tester", auditSourceREST), req)
+	req := MoveRequest{From: r.a, To: r.b, Dir: r.repoA, Files: []string{"main.txt", "new.txt"}, Paths: paths, DirectTarget: "receiver.test"}
+	return r.th.h.MoveFiles(withAuditActor(ctx, "tester", auditSourceREST), req)
 }
 
 func tarNames(t *testing.T, path string) []string {
@@ -320,42 +316,37 @@ func auditFor(t *testing.T, r *transferRig, res MoveResult, action string) map[s
 	return nil
 }
 
-func checkStagedBundle(t *testing.T, r *transferRig, res MoveResult) {
+// checkStaged checks B staged main.txt and new.txt.
+func checkStaged(t *testing.T, r *transferRig, res MoveResult) {
 	t.Helper()
 	if !strings.HasPrefix(res.StagedPath, stage.Dir(r.stateB)) {
 		t.Fatalf("staged at %q, not under B's staging dir", res.StagedPath)
 	}
-	clone := t.TempDir()
-	gitT(t, clone, "init", "-q")
-	gitT(t, clone, "fetch", "-q", res.StagedPath, "refs/heads/main:refs/heads/main")
-	if got, want := gitT(t, clone, "rev-parse", "main"), gitT(t, r.repoA, "rev-parse", "main"); got != want {
-		t.Fatalf("B has main at %s, A at %s", got, want)
+	if got := tarNames(t, res.StagedPath); !slices.Equal(got, []string{"main.txt", "new.txt"}) {
+		t.Fatalf("tarball has %v", got)
 	}
 }
 
-// A direct transfer (ssh with A's key, forced to syred receive) of a bundle, which
-// goes as it is, and of a worktree tarball, which goes zstd-encoded; both audited.
-func TestMoveRepoStateDirect(t *testing.T) {
+// A direct transfer (ssh with A's key, forced to syred receive) of files, which go
+// zstd-encoded; audited.
+func TestMoveFilesDirect(t *testing.T) {
 	t.Parallel()
 	r := newTransferRig(t, nil)
-
-	// A default move never touches a shared remote (TestMoveRepoStateViaSharedRemote
-	// opts in): it goes over ssh.
-	res, err := r.move(t, protocol.TransferKindBundle)
+	res, err := r.move(t)
 	if err != nil {
-		t.Fatalf("bundle: %v (%+v)", err, res)
+		t.Fatalf("files: %v (%+v)", err, res)
 	}
-	if res.Path != protocol.TransferPathDirect || res.Encoding != "none" || res.EncodedBytes != res.DecodedBytes {
-		t.Fatalf("bundle result %+v", res)
+	if res.Path != protocol.TransferPathDirect || res.Encoding != "zstd" || res.EncodedBytes >= res.DecodedBytes/4 {
+		t.Fatalf("files result %+v", res)
 	}
 	// POST /api/transfers answers with the result as JSON.
 	if b, err := json.Marshal(res); err != nil || res.DurationMS <= 0 || !strings.Contains(string(b), `"duration_ms":`) {
 		t.Fatalf("result JSON %s: %v (duration %d ms)", b, err, res.DurationMS)
 	}
-	checkStagedBundle(t, r, res)
+	checkStaged(t, r, res)
 	meta := auditFor(t, r, res, AuditTransferComplete)
-	if meta["path"] != "direct" || meta["outcome"] != "ok" || meta["encoding"] != "none" || meta["decoded_bytes"] == float64(0) {
-		t.Fatalf("bundle audit %v", meta)
+	if meta["path"] != "direct" || meta["outcome"] != "ok" || meta["encoding"] != "zstd" || meta["encoded_bytes"].(float64) >= meta["decoded_bytes"].(float64) {
+		t.Fatalf("files audit %v", meta)
 	}
 	// The peer line went into B's authorized_keys on the first transfer, naming B's state dir.
 	home, _ := os.UserHomeDir()
@@ -363,75 +354,43 @@ func TestMoveRepoStateDirect(t *testing.T) {
 	if !strings.Contains(string(ak), "receive --from="+r.a+" --state-dir="+r.stateB) {
 		t.Fatalf("authorized_keys:\n%s", ak)
 	}
-
-	res, err = r.move(t, protocol.TransferKindWorktree)
-	if err != nil {
-		t.Fatalf("worktree: %v (%+v)", err, res)
-	}
-	if res.Path != protocol.TransferPathDirect || res.Encoding != "zstd" || res.EncodedBytes >= res.DecodedBytes/4 {
-		t.Fatalf("worktree result %+v", res)
-	}
-	if got := tarNames(t, res.StagedPath); !slices.Equal(got, []string{".gitignore", "main.txt", "new.txt"}) {
-		t.Fatalf("tarball has %v", got)
-	}
-	meta = auditFor(t, r, res, AuditTransferComplete)
-	if meta["path"] != "direct" || meta["encoding"] != "zstd" || meta["encoded_bytes"].(float64) >= meta["decoded_bytes"].(float64) {
-		t.Fatalf("worktree audit %v", meta)
-	}
-
-	// Generic files transfer sends only the requested relative paths with zstd encoding.
-	resFiles, err := r.th.h.MoveRepoState(context.Background(), MoveRequest{
-		From: r.a, To: r.b, Kind: protocol.TransferKindFiles,
-		Dir: r.repoA, Files: []string{"main.txt"}, DirectTarget: "host-b",
-	})
-	if err != nil {
-		t.Fatalf("files: %v (%+v)", err, resFiles)
-	}
-	if resFiles.Path != protocol.TransferPathDirect || resFiles.Encoding != "zstd" {
-		t.Fatalf("files result %+v", resFiles)
-	}
-	if got := tarNames(t, resFiles.StagedPath); !slices.Equal(got, []string{"main.txt"}) {
-		t.Fatalf("files tarball has %v, want [main.txt]", got)
-	}
 }
 
 // When ssh to B fails, A relays the same encoded bytes through the hub; the hub
 // forwards them without decoding (it counts the zstd bytes), and caches that the pair
 // is unreachable so the next transfer goes straight to the relay.
-func TestMoveRepoStateRelaysWhenDirectIsBlocked(t *testing.T) {
+func TestMoveFilesRelaysWhenDirectIsBlocked(t *testing.T) {
 	r := newTransferRig(t, nil)
 	t.Setenv(fakeSSHDRefuseEnv, "1")
 
-	res, err := r.move(t, protocol.TransferKindWorktree)
+	res, err := r.move(t)
 	if err != nil {
-		t.Fatalf("worktree: %v (%+v)", err, res)
+		t.Fatalf("files: %v (%+v)", err, res)
 	}
 	if res.Path != protocol.TransferPathRelay || res.Encoding != "zstd" || res.RelayedBytes != res.EncodedBytes || res.EncodedBytes >= res.DecodedBytes/4 {
-		t.Fatalf("worktree result %+v", res)
+		t.Fatalf("files result %+v", res)
 	}
 	if a := tried(res); len(a) != 2 || a[0].Path != "direct" || !strings.Contains(a[0].Error, "Connection refused") ||
 		a[1].Path != "relay" || a[1].Error != "" {
 		t.Fatalf("attempts %+v", res.Attempts)
 	}
-	if got := tarNames(t, res.StagedPath); !slices.Equal(got, []string{".gitignore", "main.txt", "new.txt"}) {
-		t.Fatalf("tarball has %v", got)
-	}
+	checkStaged(t, r, res)
 	meta := auditFor(t, r, res, AuditTransferComplete)
 	if meta["path"] != "relay" || meta["relayed_bytes"] != meta["encoded_bytes"] {
 		t.Fatalf("audit %v", meta)
 	}
 
-	res, err = r.move(t, protocol.TransferKindBundle)
+	res, err = r.move(t)
 	if err != nil {
-		t.Fatalf("bundle: %v (%+v)", err, res)
+		t.Fatalf("files: %v (%+v)", err, res)
 	}
-	if res.Path != protocol.TransferPathRelay || res.Encoding != "none" || res.RelayedBytes != res.DecodedBytes {
-		t.Fatalf("bundle result %+v", res)
+	if res.Path != protocol.TransferPathRelay || res.RelayedBytes != res.EncodedBytes {
+		t.Fatalf("files result %+v", res)
 	}
 	if a := res.Attempts; len(a) != 2 || a[0].Path != "direct" || !strings.Contains(a[0].Error, "unreachable over ssh recently") || len(tried(res)) != 1 {
 		t.Fatalf("the cached probe was not used: %+v", res.Attempts)
 	}
-	checkStagedBundle(t, r, res)
+	checkStaged(t, r, res)
 
 	// A fresh probe still says no; with sshd answering again it says yes.
 	if p, err := r.th.h.ProbeTransfer(context.Background(), r.a, r.b, "receiver.test", true); err != nil || p.Reachable {
@@ -448,10 +407,10 @@ func TestMoveRepoStateRelaysWhenDirectIsBlocked(t *testing.T) {
 }
 
 // A peer line missing on B (sshd refuses A's key) also falls back to the relay.
-func TestMoveRepoStateRelaysWithoutAPeerLine(t *testing.T) {
+func TestMoveFilesRelaysWithoutAPeerLine(t *testing.T) {
 	t.Parallel()
 	r := newTransferRig(t, nil)
-	if _, err := r.move(t, protocol.TransferKindBundle, protocol.TransferPathDirect); err != nil {
+	if _, err := r.move(t, protocol.TransferPathDirect); err != nil {
 		t.Fatal(err)
 	}
 	home, _ := os.UserHomeDir()
@@ -477,10 +436,10 @@ func TestMoveRepoStateRelaysWithoutAPeerLine(t *testing.T) {
 	if res.Path != protocol.TransferPathRelay || !strings.Contains(res.Attempts[0].Error, "Permission denied") {
 		t.Fatalf("result %+v", res)
 	}
-	checkStagedBundle(t, r, res)
+	checkStaged(t, r, res)
 }
 
-// moveNoPeerLine moves a bundle while B's daemon refuses to add peer lines.
+// moveNoPeerLine moves the files while B's daemon refuses to add peer lines.
 func (r *transferRig) moveNoPeerLine(t *testing.T) (MoveResult, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -492,9 +451,9 @@ func (r *transferRig) moveNoPeerLine(t *testing.T) (MoveResult, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := MoveResult{MoveID: ids.UUID(), Kind: protocol.TransferKindBundle}
+	res := MoveResult{MoveID: ids.UUID(), Kind: protocol.TransferKindFiles}
 	prep, err := requestAs[protocol.TransferPrepareResult](ctx, h, r.a, protocol.MsgTransferPrepare,
-		protocol.TransferPreparePayload{TransferID: res.MoveID, Kind: res.Kind, Repo: r.repoA}, time.Minute)
+		protocol.TransferPreparePayload{TransferID: res.MoveID, Kind: res.Kind, Dir: r.repoA, Paths: []string{"main.txt", "new.txt"}}, time.Minute)
 	if err != nil || !prep.OK {
 		t.Fatalf("prepare %+v %v", prep, err)
 	}
@@ -527,71 +486,10 @@ func (r *transferRig) moveNoPeerLine(t *testing.T) (MoveResult, error) {
 	return res, nil
 }
 
-// With a remote both machines have, the bundle's refs go through it: A pushes them
-// under refs/syre/transfer/<id>/, B fetches them into its checkout, and the remote
-// keeps nothing afterwards.
-func TestMoveRepoStateViaSharedRemote(t *testing.T) {
-	t.Parallel()
-	origin := filepath.Join(t.TempDir(), "origin.git")
-	if err := os.MkdirAll(origin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gitT(t, origin, "init", "-q", "--bare")
-	// B has a clone of the remote under its checkout root, which it reports (in the
-	// worker.facts that follows worker.hello).
-	rootsB, err := filepath.EvalSymlinks(t.TempDir()) // as B reports it (macOS: /private/var)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cloneB := filepath.Join(rootsB, "repo")
-	gitT(t, rootsB, "clone", "-q", origin, cloneB)
-	r := newTransferRig(t, []string{rootsB})
-	gitT(t, r.repoA, "remote", "add", "origin", origin)
-	waitFor(t, 10*time.Second, "B's checkout of the remote reported", func() bool {
-		path, _ := r.th.h.WorkerCheckoutPath(context.Background(), r.b, origin)
-		return path != ""
-	})
-
-	// Default move does NOT touch the shared remote (uses direct SSH instead).
-	resDirect, err := r.move(t, protocol.TransferKindBundle)
-	if err != nil || resDirect.Path != protocol.TransferPathDirect {
-		t.Fatalf("default move should use direct, got %+v err=%v", resDirect, err)
-	}
-
-	// Explicit opt-in uses the shared remote and cleans up its transfer refs.
-	res, err := r.move(t, protocol.TransferKindBundle, protocol.TransferPathRemote)
-	if err != nil {
-		t.Fatalf("%v (%+v)", err, res)
-	}
-	if res.Path != protocol.TransferPathRemote || res.Repo != cloneB || len(res.Refs) != 1 {
-		t.Fatalf("result %+v", res)
-	}
-	for ref, sha := range res.Refs {
-		if !strings.HasPrefix(ref, protocol.TransferRemoteRefPrefix+res.MoveID+"/") || gitT(t, cloneB, "rev-parse", ref) != sha {
-			t.Fatalf("B's %s", ref)
-		}
-	}
-	meta := auditFor(t, r, res, AuditTransferComplete)
-	if meta["path"] != "remote" {
-		t.Fatalf("audit %v", meta)
-	}
-	waitFor(t, 10*time.Second, "the remote's transfer refs deleted", func() bool {
-		cmd := exec.Command("git", "for-each-ref", "refs/syre/")
-		cmd.Dir = origin
-		out, _ := cmd.Output()
-		return len(bytes.TrimSpace(out)) == 0
-	})
-	// A worktree tarball never goes through the remote.
-	res, err = r.move(t, protocol.TransferKindWorktree)
-	if err != nil || res.Path != protocol.TransferPathDirect {
-		t.Fatalf("worktree %+v %v", res, err)
-	}
-}
-
 // A failed transfer is audited with its refusal, and nothing is moved into place.
-func TestMoveRepoStateAuditsFailures(t *testing.T) {
+func TestMoveFilesAuditsFailures(t *testing.T) {
 	r := newTransferRig(t, nil)
-	res, err := r.move(t, protocol.TransferKindBundle, protocol.TransferPathDirect)
+	res, err := r.move(t, protocol.TransferPathDirect)
 	if err != nil || res.Path != protocol.TransferPathDirect {
 		t.Fatalf("direct move before the refusal: %+v %v", res, err)
 	}
@@ -599,7 +497,7 @@ func TestMoveRepoStateAuditsFailures(t *testing.T) {
 	r.th.h.xfer.mu.Lock()
 	r.th.h.xfer.probes = nil
 	r.th.h.xfer.mu.Unlock()
-	res, err = r.move(t, protocol.TransferKindBundle, protocol.TransferPathDirect)
+	res, err = r.move(t, protocol.TransferPathDirect)
 	if err == nil {
 		t.Fatalf("direct-only move with sshd refusing succeeded: %+v", res)
 	}

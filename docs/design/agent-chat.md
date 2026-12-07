@@ -117,8 +117,9 @@ tool-call title as a subtitle.
 
 * **Validation.** `ask_user` takes `question`, `context` (what it is about, with issue/PR
   titles), `why_now` (what is blocked, what happens next), `options[]` of `{label,
-  consequence, recommended}`, `recommendation` + `rationale`, `allow_text`, `category`,
-  `blocks[]`. Missing context, why_now, a consequence, or the rationale for a recommendation
+  consequence, recommended}` (at most one recommended, which needs a `rationale`; a
+  "(recommended)" label suffix sets the flag), `allow_text`, `category`, `impact`,
+  `reversibility`, `blocks[]`. Missing context, why_now, a consequence, or the rationale for a recommendation
   returns a tool error listing exactly what to add (recorded in `question_rejects` for the
   quality metrics). The agents' own question and permission prompts are mirrored as
   questions too (no validation possible) and shown through the same card.
@@ -269,6 +270,48 @@ network path to the hub's port and the hub can stay on 127.0.0.1.
   in-memory, so after a hub restart the client re-initializes as it would on any `404`.
 * **Every transport.** Outbound machines use the relay too: one path for all machines, and
   agents' tools need no `public_url`.
+
+## Switching machines
+
+Built in D4 (`internal/controller/chat_switch.go`; [snapshots.md](snapshots.md)). An idle
+chat moves to another machine **in place**: the same chat, the same task and issue, no new
+tab, nothing cancelled. `POST /api/chats/{id}/switch-machine {worker_id, account_id?,
+model?}` (a person's; `manage_work action=switch_machine` with `id` the chat and `machine`
+for the Orchestrator):
+
+1. **Idle only**: a working, starting, suspended or released chat is refused (409), as is
+   a side conversation (400). The target must be linked and have a chat-capable account of
+   the agent.
+2. **Checkouts through the hub**: each of the chat's repos (the ones its turns
+   snapshotted, its task's checkouts, its issue's, else the repo of its folder) is
+   captured on the old machine (`snapshot.Capture`) or, when that machine is offline,
+   taken from the chat's latest stored turn (`snapshot.Latest`), and restored on the new
+   one (`snapshot.Place`) where the chat's bindings find it: `.syre/checkouts/<issue
+   sid>/<repo>` for an issue chat, `<chat id>` for a dispatched chat with a repo, else
+   `<chat sid>`, prepared from `.syre/checkout.toml` like any new checkout.
+3. **The agent's own session first**: for agents that resume from a file their CLI keeps
+   (claude's `projects/<folder>/<id>.jsonl`, codex's dated `rollout-…-<id>.jsonl`, the
+   mock's), the old machine exports it from the chat's slot (`agent.session.export`: the
+   file into the hub's blob store), the new one puts it where its agent looks for it for
+   the chat's new folder (`agent.session.import`; claude's project folder is the new
+   one's), and the chat keeps its agent session id: the next turn resumes it.
+4. **Else a replay**: the agent session is cleared and the next prompt carries a
+   deterministic raw-tail replay of the chat (newest turns within `[snapshots]
+   replay_tokens`, default 40,000, with a pointer line for the older ones; no model
+   summarizes it). The result says why the session did not move (`session_note`).
+5. **The chat moves**: its machine, folder, account (the requested vaulted subscription,
+   else its own while usable, else one the vault picks) and model; its engine on the old
+   machine is closed; its task's machine and checkouts and the issue's lease follow.
+6. **Recorded**: a `machine_switched` chat event (`MachineSwitch`: from, to, `session`
+   `native`|`replay`|`none`, folder, account, model, repos, replayed and omitted turns),
+   an attempt row with cause `machine_switch` (closed at once: it records the move; the
+   next turn is a run of its own), a fleet event and a `chat.switch_machine` audit entry.
+
+A prompt sent while the switch runs is refused with a retryable error. A failure before
+step 5 removes the checkouts made on the new machine and leaves the chat as it was.
+
+Each chat's agent config folder (its slot, where the CLI keeps its conversations) is
+`<syred state>/sessions/<chat id>/<agent>` under syred's own state folder.
 
 ## Persistence (hub)
 

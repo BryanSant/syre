@@ -321,3 +321,41 @@ func TestPushToAHostedRepoQueuesOneRun(t *testing.T) {
 		t.Fatalf("runs %+v", runs)
 	}
 }
+
+// A polled push (a repo with an external remote) runs its commit once: a commit a merge's
+// run already built (or builds), or that a run queued by ref will build when it starts,
+// is not run again; a new commit is, even when an older run of it ended.
+func TestPolledPushRunsACommitOnce(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	polled := func(id int64, old, sha string) {
+		t.Helper()
+		err := w.svc.OnRefsUpdated(ctx, events.Meta{ID: id}, githost.RefsUpdated{RepoID: "repo-1", ProjectID: "proj-1", DefaultBranch: "main",
+			Polled: true, Changes: []githost.RefChange{{Ref: "refs/heads/main", Old: old, New: sha}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const merged, pushed = "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111", "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222"
+	// Syre's merge queued a run; the poll then saw the merge on the remote.
+	if err := w.svc.OnMergeLanded(ctx, events.Meta{ID: 1}, events.MergeLanded{ProjectID: "proj-1", RepoID: "repo-1", Branch: "main", SHA: merged}); err != nil {
+		t.Fatal(err)
+	}
+	polled(2, "", merged)
+	// A person pushes outside Syre: one run.
+	polled(3, merged, pushed)
+	polled(4, merged, pushed) // a poll after a lost record sees it again
+	runs, _ := w.svc.List(ctx, pipeline.RunFilter{})
+	if len(runs) != 2 || runs[0].SHA != pushed || runs[0].Trigger != pipeline.TriggerPush || runs[1].SHA != merged || runs[1].Trigger != pipeline.TriggerMerge {
+		t.Fatalf("runs %+v", runs)
+	}
+	// A merge whose commit the forge did not name queues a run by ref: a poll of the
+	// commit it will build adds none.
+	if err := w.svc.OnMergeLanded(ctx, events.Meta{ID: 5}, events.MergeLanded{ProjectID: "proj-1", RepoID: "repo-1", Branch: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	polled(6, pushed, "cccc3333cccc3333cccc3333cccc3333cccc3333")
+	if runs, _ := w.svc.List(ctx, pipeline.RunFilter{}); len(runs) != 3 {
+		t.Fatalf("runs after a merge by ref and its poll: %+v", runs)
+	}
+}

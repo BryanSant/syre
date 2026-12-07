@@ -1,8 +1,15 @@
 # Factory modules: domains behind contracts (design)
 
 Status: built (F2.5). The pipeline, blob, deploy, incident, git host, registry, runbook
-([runbooks.md](runbooks.md)) and maintenance ([maintenance.md](maintenance.md)) domains
-follow it; every later factory phase (alerts) starts from it.
+([runbooks.md](runbooks.md)), maintenance ([maintenance.md](maintenance.md)), snapshot
+([snapshots.md](snapshots.md)), review ([review.md](review.md)), provenance
+([provenance.md](provenance.md)) and alert ([alerts.md](alerts.md)) domains follow it.
+F8's adapters plug into it as consumer interfaces satisfied in the root: the release
+gate's external CI (`deploy.ExternalChecks`, [forges.md](forges.md)), ref polling
+(`githost.Remotes`), the tracker adapters' credentials ([trackers.md](trackers.md)), the
+external registries' pull credentials (`deploy.Registries`,
+[registry.md](registry.md#external-registries)) and the alert sources' path into
+incidents (`alert.Incidents`, [alerts.md](alerts.md)).
 Linked from [factory.md](factory.md).
 
 The open-source product ships as two binaries, `syre` (the hub) and `syred` (the machine
@@ -28,11 +35,11 @@ A domain `D` (by example, `pipeline`) owns:
 
 | Package | What | Example |
 |---|---|---|
-| `internal/D` | Types, the `Service`, the `Store` interface it needs, the events it emits, the interfaces it needs from others, its event subscribers | `internal/pipeline` (`service.go`, `store.go`, `dispatch.go`, `subscribers.go`, `retention.go`, `view.go`), `internal/deploy`, `internal/incident` (`service.go`, `respond.go`), `internal/githost`, `internal/registry` (`service.go`, `gc.go`, `view.go`), `internal/runbook` (`service.go`, `dispatch.go`, `view.go`, `diff.go`), `internal/maintenance` (`service.go`: schedules and the hub timers; `params.go`: the kinds and the judge; `respond.go`) |
-| `internal/D/Dsql` | The SQLite `Store`, its schema file | `internal/pipeline/pipelinesql` (`schema.sql`), `internal/deploy/deploysql`, `internal/incident/incidentsql`, `internal/githost/githostsql`, `internal/registry/registrysql`, `internal/runbook/runbooksql`, `internal/maintenance/maintenancesql` |
-| `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp`, `internal/deploy/deployhttp`, `internal/incident/incidenthttp`, `internal/githost/githostapi`, `internal/registry/registryapi`, `internal/runbook/runbookhttp`, `internal/maintenance/maintenancehttp`; the git host also has `githosthttp` (git's smart HTTP protocol) and `githostssh` (git over SSH), the registry `registryhttp` (the OCI Distribution API at `/v2/`), each with an authenticator (below) |
-| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads), `internal/worker/deploy` (the applier: binary and compose services), `internal/worker/check` (the checks of deployed services), `internal/worker/githost` (keeps the git credential the hub sends, and this machine's mirrors of hosted repos), `internal/worker/runbook` (applies runbooks, and proves them on disposable guests), `internal/worker/maintenance` (measures what a maintenance check asks of the machine) |
-| `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go`, `deploy.go`, `check.go`, `githost.go`, `runbook.go`, `maintenance.go` |
+| `internal/D` | Types, the `Service`, the `Store` interface it needs, the events it emits, the interfaces it needs from others, its event subscribers | `internal/pipeline` (`service.go`, `store.go`, `dispatch.go`, `subscribers.go`, `retention.go`, `view.go`), `internal/deploy`, `internal/incident` (`service.go`, `respond.go`), `internal/githost`, `internal/registry` (`service.go`, `gc.go`, `view.go`), `internal/runbook` (`service.go`, `dispatch.go`, `view.go`, `diff.go`), `internal/maintenance` (`service.go`: schedules and the hub timers; `params.go`: the kinds and the judge; `respond.go`), `internal/snapshot` (`service.go`: recording and pulling turns; `view.go`: lists, diffs, files; `restore.go`: fork and revert; `retention.go`), `internal/review` (`service.go`: views and verdicts; `diff.go`: scopes and seen files; `comments.go`: inline comments, Request changes, outdating; `guide.go`: cross-review, guides, reconcile, the reviewer's reads; `ci.go`), `internal/provenance` (`service.go`: recording a landed merge, trailers; `attribute.go`: lines to turns through the snapshots; `matcher.go`: the hunk parser, normalizer, fingerprints and matcher; `blame.go`: lookups; `retention.go`), `internal/alert` (`service.go`: sources and the poll loop; `sources.go`: the `Source` interface and its Alertmanager, Datadog and Grafana pollers), `internal/epic` (`service.go`: fan-out starts, fan-in merges in the shadow repos, the final gate and the one delivery) |
+| `internal/D/Dsql` | The SQLite `Store`, its schema file | `internal/pipeline/pipelinesql` (`schema.sql`), `internal/deploy/deploysql`, `internal/incident/incidentsql`, `internal/githost/githostsql`, `internal/registry/registrysql`, `internal/runbook/runbooksql`, `internal/maintenance/maintenancesql`, `internal/snapshot/snapshotsql`, `internal/review/reviewsql`, `internal/provenance/provenancesql`, `internal/alert/alertsql`, `internal/epic/epicsql` |
+| `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp`, `internal/deploy/deployhttp`, `internal/incident/incidenthttp`, `internal/githost/githostapi`, `internal/registry/registryapi`, `internal/runbook/runbookhttp`, `internal/maintenance/maintenancehttp`, `internal/snapshot/snapshothttp`, `internal/review/reviewhttp`, `internal/provenance/provenancehttp`, `internal/alert/alerthttp`, `internal/epic/epichttp` (the registry's `registryapi` also serves the external registries, `ExternalsHandler`); the git host also has `githosthttp` (git's smart HTTP protocol) and `githostssh` (git over SSH), the registry `registryhttp` (the OCI Distribution API at `/v2/`), each with an authenticator (below) |
+| `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads), `internal/worker/deploy` (the applier: binary and compose services), `internal/worker/check` (the checks of deployed services), `internal/worker/githost` (keeps the git credential the hub sends, and this machine's mirrors of hosted repos), `internal/worker/runbook` (applies runbooks, and proves them on disposable guests), `internal/worker/maintenance` (measures what a maintenance check asks of the machine), `internal/worker/snapshot` (sends chat turns' snapshots, serves the hub's pulls, restores turns; the chat manager takes the snapshots). Not a domain but shared by them: `internal/worker/checkout` prepares every new checkout from its `.syre/checkout.toml` ([checkouts.md](checkouts.md)) |
+| `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go`, `deploy.go`, `check.go`, `githost.go`, `runbook.go`, `maintenance.go`, `snapshot.go` |
 | `web/src/features/D` | Models, API service, store, Solid components | `features/pipeline`, `features/deploy`, `features/incident`; `features/ship` (the Ship view) reads the deploy and incident features |
 
 A small pure package two sides share is fine too: `internal/decision` summarizes
@@ -44,7 +51,14 @@ normalization the checks and the incidents share, `internal/maintenance/probe` t
 measurements of maintenance checks (the hub measures its own disk, TLS probes and
 backups with it, syred the rest). `internal/oci` (image formats, layouts,
 archives and Syre's one OCI client) is such a package too: the registry reads what
-clients push with its types, and syred pushes and pulls images with its client.
+clients push with its types, syred pushes and pulls images with its client, and the hub
+reaches external registries with it. `internal/sigv4` (AWS Signature Version 4, standard
+library only) signs the AWS calls Syre makes: ECR's `GetAuthorizationToken` and the S3
+protocol of a blob store in a bucket; `internal/gcpauth` trades a Google service account's
+key for an access token (GAR's password, a Cloud Storage blob store's token).
+`internal/deploy/gitops` is the gitops environments' edit rules and Argo CD client, pure
+of the hub ([gitops.md](gitops.md)); `internal/blob/objecttest` an in-memory S3 or Cloud
+Storage bucket for tests.
 
 **Where a domain's edge goes** is decided by asking whether Syre Cloud would run the two
 halves as separate services. Environments, targets and secret sets are not a domain of
@@ -167,19 +181,27 @@ own package, and the composition root satisfies it:
 | `blob.Referrer` (`ReferencedDigests`): the marks of the blob collector | blob | `pipeline.Service` (artifact rows); `blob.Pins` with `deploy.Service` (live releases), `githost.Service` (pending mirror bundles) and `registry.Service` (every manifest, layer and config it records) |
 | `registry.Projects` (every project: id, sid, name) | registry | `coreRegistryProjects` |
 | `registry.Keeper` (`Keep`: protect a blob about to be named from the collector) | registry | `blob.Service` |
+| `registry.Sealer` (seal and open an external registry's credential, bound to its host) | registry (`Externals`) | `registrySealer` (the hub's secret key, `secrets.RegistryCredential`) |
+| `registry.ForgeTokens` (`Token`: GHCR's fallback, the GitHub token of the forge token store) | registry (`Externals`) | `trackerCreds` (`tracker_api.go`) |
+| `registry.Updates` (browser `fleet.update`, kind `registry_push`) | registry (`Externals`) | `browserUpdates` |
+| `deploy.Registries` (`PullCredential`: the pull-only credential a target asks for to pull an external image a release pins) | deploy | `registryPulls` (compose.go) over `registry.Externals.PullCredential` |
 | `deploy.Projects` (project, find, a project's repos) | deploy | `coreProjects` |
 | `deploy.Machines` (a machine's role, whether it allows deploy work) | deploy | `coreMachines` (the machine policy, as the placement gate reads it) |
 | `deploy.Artifacts` (`FindArtifact`, `FindImage`: a binary service's artifact, a compose service's images) | deploy | `pipeline.Service` |
 | `deploy.Sealer` (seal and open a secret set) | deploy | `hubSealer` (the hub's secret key, bound with `secrets.SecretSet`) |
 | `deploy.Audit` | deploy | `hubAudit` (the audit log) |
+| `deploy.ExternalChecks` (`CommitChecks`: a commit's external CI, for the release gate) | deploy | `forgeChecks` (`external_checks.go`) over the repo's `forge.Client.CommitChecks` ([forges.md](forges.md#external-ci-commitchecks)) |
+| `deploy.ManifestRepos` (`Clone`, `Push`: a gitops environment's manifests repo, fast-forward only) | deploy | `manifestRepos` (`gitops_repos.go`): `githost.Service.Clone`/`PushFrom` for a hosted repo, git over HTTPS with the stored forge token for an external one ([gitops.md](gitops.md)) |
+| `deploy.Applier` (the apply seam: a deploy's targets, the releases it refuses, starting a queued deploy) | deploy (its own two implementations, not the root's) | `syredApplier` (machines' syred, dispatch.go) and `gitOpsApplier` (the hub's gitops runner) |
 | `incident.Deploys` (find a project, environment, release; list deploys; `RollbackDeploy`; `Redactor`) | incident | `deploy.Service` |
 | `incident.IssueFiler` (file a bug issue, read, comment, reopen, hold, count open incident issues) | incident | `coreIssues`, the legacy core's issues, holds and comments (`compose.go`) |
 | `incident.Updates` (browser `fleet.update`) | incident | `browserUpdates` |
 | `githost.Repos` (a repo with its projects; find one by project and name) | githost | `coreHostedRepos` |
 | `githost.Credentials` (mint a git credential for a machine the hub attaches to) | githost | `machineGitCredentials` (the hub's machine credentials; none with `--no-auth` or for a joined machine) |
 | `githost.Machines` (a machine by reference; the machine whose fleet key has a fingerprint) | githost | `coreGitMachines` (the fleet's workers and `transfer_keys`) |
+| `githost.Remotes` (the repos with an external remote; the git environment, with a stored token, to read one) | githost | `coreRemotes` (`remote_polling.go`: the legacy core's repos, the forge token store) |
 | `runbook.Projects` (project, find a project or one of its repos) | runbook | `coreRunbookProjects` |
-| `runbook.Environments` (an environment's approval policy and targets) | runbook | `deployEnvironments` over `deploy.Service` |
+| `runbook.Environments` (an environment's approval policy and targets; a secret set's values for a tofu step) | runbook | `deployEnvironments` over `deploy.Service` (`Environment`, `SecretValues`) |
 | `runbook.Machines` (a machine's OS from its facts; the machines that can make disposable guests) | runbook | `coreRunbookMachines` |
 | `runbook.Updates` (browser `fleet.update`) | runbook | `browserUpdates` |
 | `maintenance.Projects`, `maintenance.Machines` (a machine by reference, its OS) | maintenance | `coreMaintenanceProjects`, `coreMaintenanceMachines` |
@@ -187,6 +209,30 @@ own package, and the composition root satisfies it:
 | `maintenance.Runbooks` (`Applied`: the revision last applied to an environment) | maintenance | `runbookApplied` over `runbook.Service.LastApplied` |
 | `maintenance.Mirrors` (a hosted repo's mirror: in sync, since when it lags) | maintenance | `hostedMirrors` over `githost.Service.Mirror` |
 | `maintenance.Updates` (browser `fleet.update`) | maintenance | `browserUpdates` |
+| `alert.Incidents` (`ReportAlert`: an alert that started or stopped firing, into the incident path) | alert | `incident.Service` |
+| `alert.Projects` (a project by reference; one of its environments by reference) | alert | `alertProjects` (the legacy core's projects, `deploy.Service.Environment`) |
+| `alert.Sealer` (seal and open a source's credentials, bound to its id) | alert | `alertSealer` (the hub's secret key, `secrets.AlertSource`) |
+| `alert.Updates` (browser `fleet.update`, kind `alert_source`) | alert | `browserUpdates` |
+| `tracker.Credentials` (`Token`: a tracker's API token by host) | the tracker adapters (`internal/tracker`, the legacy core's sync adapters, not a factory domain) | `trackerCreds` (`tracker_api.go`) over the forge resolver's token discovery ([trackers.md](trackers.md#credentials)) |
+| `snapshot.Shadows` (a repo's shadow repo; delete it; gc it) | snapshot | `githost.Service` (`Shadow`, `DeleteShadow`, `GCShadow`: the git host's bare-repo machinery, under `<git dir>/shadow`) |
+| `snapshot.Chats` (a chat by id or sid, its transcript, create a fork's chat) | snapshot | `coreSnapshotChats` (`snapshots.go`) |
+| `snapshot.Repos` (where a machine gets a repo's history, a machine or repo by reference) | snapshot | `coreSnapshotRepos` |
+| `blob.UploadScope` and `blob.DownloadScope` for turn bundles | blob | `snapshot.Service` (a pending pull's id; a restore's op id), in `uploadScopes` and `downloadScopes` |
+| `review.Work` (a review's subject: an issue's work, or a task's; its author chat, repos, branches, acceptance) | review | `coreReviewWork` (`review_core.go`) |
+| `review.Snapshots` (a chat's turns, diffs and files) | review | `snapshot.Service` |
+| `review.Shadows` (a repo's shadow repo: quotes, patches, hunks) | review | `githost.Service` |
+| `review.Reviewers` (make, prompt, read and close an agent reviewer's chat) | review | `coreReviewers` (`crossreview.go`) |
+| `review.Runs` (what a cross-review verdict does to the issue run: complete, escalate, next turn, comment; the retry limit) | review | `coreReviewRuns` |
+| `review.Delivery` (carry out a person's verdict: delivery, or the changes as the next turn of the work's chat) | review | `coreReviewDelivery` over the core's `decideTask` (`reviews.go`) |
+| `review.CI` (a head's pipeline run; its external CI) | review | `reviewCI` over `pipeline.Service` and the forge's `CommitChecks` |
+| `provenance.Snapshots` (a chat's turns; commits fetched into a shadow repo through the pull path, `FetchCommits`) | provenance | `snapshot.Service` |
+| `provenance.Shadows` (a repo's shadow repo: blame, patches, the turns' chain) | provenance | `githost.Service` |
+| `provenance.Issues` (what a landed merge delivered: issue, task, the work's chats, summary, pinned decisions) | provenance | `coreProvenanceIssues` (`provenance.go`) |
+| `provenance.Chats` (a chat's agent and model; each turn's prompt) | provenance | `coreProvenanceChats` |
+| `provenance.Repos` (a repo by id or sid) | provenance | `coreProvenanceRepos` |
+| `epic.Work` (issues, an issue's epic and children, repos, chats, commit messages, resolution issues, notes, a machine for the gate, the delivery task) | epic | `coreEpicWork` (`epic_core.go`) |
+| `epic.Snapshots` (the latest stored state of a child's chats; restores) | epic | `snapshot.Service` |
+| `epic.Shadows` (a repo's shadow repo: the integration branch, merges) | epic | `githost.Service` |
 | `hubapi.Authenticator` (a tool's request's `hubapi.Principal`: git over smart HTTP, a registry client) | hubapi, for githosthttp and registryhttp | `tokenAuth` |
 | `githostssh.Authenticator` (a public key's `hubapi.Principal`) | githostssh | `gitSSHAuth` (`--no-auth`, else `githost.Service.PrincipalForKey`) |
 
@@ -250,10 +296,15 @@ Events of today:
 
 | Event | Published by | Subscribers |
 |---|---|---|
-| `events.MergeLanded` (with the issue the task delivered) | delivery (direct merge, PR merged or seen merged) | pipeline: queue a run on the default branch (not for a hosted repo: its push does); incident: record the fix of the incidents that filed the issue |
-| `events.RepoDeleted`, `events.ProjectDeleted` | the work API | maintenance: delete a project's schedules; runbook: delete the revisions, proofs, applications and grants; pipeline: delete the runs; deploy: forget heads and the project; incident: delete a project's incidents; githost: move a deleted repo's bare repository to `<git dir>/deleted`; registry: forget a project's repositories |
-| `githost.RefsUpdated` | githost, with the refs a push (smart HTTP or SSH) or import changed (and at start, for a push whose record was lost) | pipeline: queue a run at the new head of a hosted repo's default branch; githost: ask the repo's mirror to catch up |
-| `pipeline.RunFinished` | pipeline, with the run's end (its artifacts and images, the commit's deploy file and the compose files it names, its runbook and scripts) | controller: the `pipeline_failed` pulse trigger; deploy: record the repo's head, build a release; runbook: record a revision of the repo's runbook |
+| `events.IssueReviewReady` | an issue run that passed its gate (`completeIssueRun`) | epic: queue the child's fan-in and merge it into the integration branch |
+| `snapshot.TurnSnapshotted` (epic) | snapshot | epic: retry the fan-ins waiting for the turn |
+| `events.MergeLanded` (with the issue the task delivered) | delivery (direct merge, PR merged or seen merged) | pipeline: queue a run on the default branch (not for a hosted repo: its push does); incident: record the fix of the incidents that filed the issue; githost: record the merge as a polled repo's known head, so a poll does not take it for a push; snapshot: start the issue's chats' retention clock; provenance: record the merge and attribute its lines to turns |
+| `events.ChatDeleted` | the chat API (`deleteChat`) | snapshot: reap the chat's rows, shadow refs and machine refs |
+| `snapshot.TurnSnapshotted` | snapshot, when a turn's snapshots of a repo are in the shadow repo | review: outdate the sent comments whose lines the turn changed |
+| `review.RoundDecided` | review, when a round gets its verdict (a person's or an agent reviewer's) | none yet |
+| `events.RepoDeleted`, `events.ProjectDeleted` | the work API | review: forget a repo's comments and seen files, a project's reviews; provenance: forget a repo's or a project's merges and hunks; snapshot: delete a repo's rows and shadow repo, reap a project's chats; maintenance: delete a project's schedules; runbook: delete the revisions, proofs, applications and grants; pipeline: delete the runs; deploy: forget heads and the project; incident: delete a project's incidents; githost: move a deleted repo's bare repository to `<git dir>/deleted`; registry: forget a project's repositories, and its push targets and pushes; alert: delete a project's sources |
+| `githost.RefsUpdated` | githost, with the refs a push (smart HTTP or SSH) or import changed (and at start, for a push whose record was lost); and `Polled`, when a poll saw an external remote's default branch move ([githost.md](githost.md#pushes-made-outside-syre)) | pipeline: queue a run at the new head of the default branch (a polled commit only when it has no run yet); githost: ask a hosted repo's mirror to catch up |
+| `pipeline.RunFinished` | pipeline, with the run's end (its artifacts and images, the commit's deploy file and the compose files it names, its runbook and scripts) | controller: the `pipeline_failed` pulse trigger; deploy: record the repo's head, build a release; runbook: record a revision of the repo's runbook; registry: queue the pushes of a passed default-branch run's images to the project's external repositories |
 | `runbook.ApplicationRequested`, `runbook.ApplicationFinished` | runbook, when an application waits for a person and when it ends | none yet |
 | `maintenance.CheckTripped` | maintenance, when a schedule's result crosses a threshold (or goes from warn to fail) | maintenance: file the issue, or note the open one (idempotent per trip) |
 | `maintenance.CheckResponded` | maintenance, once a trip's issue was dealt with | controller: the `maintenance_tripped` pulse trigger |
@@ -358,7 +409,7 @@ the workdir root, this machine's facts, uploads), which the daemon adapts
 4. every event subscription, by name;
 5. the domains' retention steps (run after the base schema's in each compaction pass; a
    step whose Referrers fail is skipped that pass): pipeline, deploys, incidents,
-   maintenance, registry;
+   maintenance, snapshots, provenance, registry;
    then the blob collector (`blob.Service.Collect`, mark and sweep over every Referrer);
 6. the domains' REST handlers, mounted with `mountModules`.
 

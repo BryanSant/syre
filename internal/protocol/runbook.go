@@ -24,20 +24,53 @@ const (
 	MsgRunbookProof = "runbook.proof"
 )
 
-// RunbookTailMax caps a step's output tail (its last bytes, redacted).
-const RunbookTailMax = 4 << 10
+// RunbookTailMax caps a step's output tail (its last bytes, redacted); RunbookPlanMax a
+// tofu step's plan.
+const (
+	RunbookTailMax = 4 << 10
+	RunbookPlanMax = 32 << 10
+)
+
+// RunbookStepKind is what a step runs: a check command and an apply script, or an
+// OpenTofu module (its check is `tofu plan -detailed-exitcode`, its apply `tofu apply`
+// of the plan that check made).
+type RunbookStepKind string
+
+const (
+	RunbookStepScript RunbookStepKind = "script"
+	RunbookStepTofu   RunbookStepKind = "tofu"
+)
 
 // RunbookStep is one step of a runbook as syred runs it.
 type RunbookStep struct {
-	Name string `json:"name"`
-	// Check is the shell command that exits 0 when the host has what the step makes.
-	Check string `json:"check"`
-	// Apply is the repo path of the step's script (one of the message's Scripts).
-	Apply      string `json:"apply"`
+	Name string          `json:"name"`
+	Kind RunbookStepKind `json:"kind"`
+	// Check is the shell command that exits 0 when the host has what the step makes (a
+	// script step's).
+	Check string `json:"check,omitempty"`
+	// Apply is the repo path of the step's script (one of the message's Scripts; a script
+	// step's).
+	Apply      string `json:"apply,omitempty"`
 	Privileged bool   `json:"privileged,omitzero"`
-	// TimeoutMS bounds the apply script.
+	// Tofu is a tofu step's module and settings.
+	Tofu *RunbookTofu `json:"tofu,omitzero"`
+	// TimeoutMS bounds the apply script (a tofu step's init, plan and apply, each).
 	TimeoutMS int64           `json:"timeout_ms"`
 	Requires  RunbookRequires `json:"requires,omitzero"`
+}
+
+// RunbookTofu is a tofu step: the module's directory in the repo (its files are among
+// the message's Scripts), its variables (-var), its backend configuration
+// (-backend-config), and the environment's secret set whose values tofu sees in its
+// environment (TF_VAR_name, a provider's token).
+type RunbookTofu struct {
+	Dir       string            `json:"dir"`
+	Vars      map[string]string `json:"vars,omitempty"`
+	Backend   map[string]string `json:"backend,omitempty"`
+	SecretSet string            `json:"secret_set,omitempty"`
+	// Secrets are SecretSet's values, decrypted by the hub for one runbook.apply only:
+	// never in a revision, a proof or a report. syred redacts them from every output.
+	Secrets SecretValues `json:"secrets,omitempty"`
 }
 
 // RunbookRequires limits a step to hosts that have these (internal/runbook/spec).
@@ -68,6 +101,10 @@ type RunbookApply struct {
 	Digest  string          `json:"digest"`
 	Steps   []RunbookStep   `json:"steps"`
 	Scripts []RunbookScript `json:"scripts"`
+	// Plan asks for a plan pass: every step's check runs, nothing is applied, and a tofu
+	// step's plan is kept on the machine for the apply of the same application, which a
+	// person approves having seen it (RunbookStepReport.Plan).
+	Plan bool `json:"plan,omitzero"`
 }
 
 // RunbookStepOutcome is where one step of a runbook is.
@@ -84,12 +121,15 @@ const (
 	RunbookStepFailed RunbookStepOutcome = "failed"
 	// RunbookStepSkipped: not for this host (its requires), or an earlier step failed.
 	RunbookStepSkipped RunbookStepOutcome = "skipped"
+	// RunbookStepPlanned: a plan pass found the step not satisfied: applying it would
+	// change the host (a tofu step: its plan is in the report).
+	RunbookStepPlanned RunbookStepOutcome = "planned"
 )
 
 // Final reports whether o is an outcome a step ends in.
 func (o RunbookStepOutcome) Final() bool {
 	switch o {
-	case RunbookStepSatisfied, RunbookStepApplied, RunbookStepFailed, RunbookStepSkipped:
+	case RunbookStepSatisfied, RunbookStepApplied, RunbookStepFailed, RunbookStepSkipped, RunbookStepPlanned:
 		return true
 	case RunbookStepPending, RunbookStepRunning:
 		return false
@@ -109,9 +149,12 @@ type RunbookStepReport struct {
 	Note string `json:"note,omitempty"`
 	// Exit is the apply script's exit code (-1: did not start or timed out; 0 when apply
 	// did not run).
-	Exit       int        `json:"exit"`
-	DurationMS int64      `json:"duration_ms,omitzero"`
-	Tail       string     `json:"tail,omitempty"`
+	Exit       int    `json:"exit"`
+	DurationMS int64  `json:"duration_ms,omitzero"`
+	Tail       string `json:"tail,omitempty"`
+	// Plan is a tofu step's plan as `tofu plan` printed it, redacted (its end, at most
+	// RunbookPlanMax bytes).
+	Plan       string     `json:"plan,omitempty"`
 	StartedAt  *time.Time `json:"started_at,omitzero"`
 	FinishedAt *time.Time `json:"finished_at,omitzero"`
 }

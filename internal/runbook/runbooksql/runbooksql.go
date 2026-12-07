@@ -485,8 +485,8 @@ func (s *Store) SetApplicationState(ctx context.Context, id string, from []runbo
 		return false, err
 	}
 	if targets != "" {
-		if _, err := tx.ExecContext(ctx, `UPDATE runbook_targets SET state = ? WHERE application_id = ? AND state = ?`,
-			targets, id, runbook.TargetWaiting); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE runbook_targets SET state = ? WHERE application_id = ? AND state IN (?, ?)`,
+			targets, id, runbook.TargetWaiting, runbook.TargetPlanned); err != nil {
 			return false, err
 		}
 	}
@@ -536,8 +536,8 @@ func (s *Store) FinishApplication(ctx context.Context, id string, state runbook.
 	if err != nil || !ok {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE runbook_targets SET state = ?, finished_at = ? WHERE application_id = ? AND state IN (?, ?, ?)`,
-		runbook.TargetCanceled, formatTime(at), id, runbook.TargetWaiting, runbook.TargetQueued, runbook.TargetApplying); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE runbook_targets SET state = ?, finished_at = ? WHERE application_id = ? AND state IN (?, ?, ?, ?)`,
+		runbook.TargetCanceled, formatTime(at), id, runbook.TargetWaiting, runbook.TargetQueued, runbook.TargetApplying, runbook.TargetPlanned); err != nil {
 		return false, err
 	}
 	if err := s.appendEvents(ctx, tx, evs); err != nil {
@@ -548,7 +548,7 @@ func (s *Store) FinishApplication(ctx context.Context, id string, state runbook.
 
 // --- targets ----------------------------------------------------------------------------
 
-const targetCols = `application_id, machine_id, image, arch, state, steps_json, error, started_at, finished_at`
+const targetCols = `application_id, machine_id, image, arch, state, steps_json, plan_json, error, started_at, finished_at`
 
 func (s *Store) targets(ctx context.Context, where string, args ...any) ([]runbook.Target, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+targetCols+` FROM runbook_targets `+where, args...)
@@ -560,13 +560,14 @@ func (s *Store) targets(ctx context.Context, where string, args ...any) ([]runbo
 	for rows.Next() {
 		var (
 			t                 runbook.Target
-			steps             string
+			steps, plan       string
 			started, finished sql.NullString
 		)
-		if err := rows.Scan(&t.ApplicationID, &t.MachineID, &t.Image, &t.Arch, &t.State, &steps, &t.Error, &started, &finished); err != nil {
+		if err := rows.Scan(&t.ApplicationID, &t.MachineID, &t.Image, &t.Arch, &t.State, &steps, &plan, &t.Error, &started, &finished); err != nil {
 			return nil, err
 		}
 		t.Steps = fromJSON[[]protocol.RunbookStepReport](steps)
+		t.Plan = fromJSON[[]protocol.RunbookStepReport](plan)
 		t.StartedAt, t.FinishedAt = nullTime(started), nullTime(finished)
 		out = append(out, t)
 	}
@@ -623,6 +624,13 @@ func (s *Store) PutTargetStep(ctx context.Context, appID, machine string, step p
 		return err
 	}
 	return tx.Commit()
+}
+
+// PlanTarget records an applying target's plan pass.
+func (s *Store) PlanTarget(ctx context.Context, appID, machine string, plan []protocol.RunbookStepReport) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE runbook_targets SET state = ?, plan_json = ?, steps_json = '[]', started_at = NULL
+		WHERE application_id = ? AND machine_id = ? AND state = ?`, runbook.TargetPlanned, toJSON(plan), appID, machine, runbook.TargetApplying)
+	return err
 }
 
 // FinishTarget ends a target that has not ended.

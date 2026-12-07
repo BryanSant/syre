@@ -609,6 +609,7 @@ func (h *Hub) AddIssueBusTools(srv *mcp.Server, opts IssueMCPOptions) {
 	if opts.IncludeSignals {
 		h.AddSignalTools(srv, opts)
 	}
+	h.addCodeBlameTool(srv, "", opts.AllowedProjects)
 }
 
 // AddSignalTools registers the ephemeral agent-coordination sub-channel tools

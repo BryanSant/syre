@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -69,6 +70,13 @@ type Artifacts interface {
 	FindImage(ctx context.Context, repoID, sha, name string) (pipeline.Image, error)
 }
 
+// ExternalChecks reads a commit's external CI: the repo's forge's combined checks
+// (forge.Client.CommitChecks, adapted in the composition root). An error says why the
+// forge cannot be asked (the repo has no external remote, no credential).
+type ExternalChecks interface {
+	CommitChecks(ctx context.Context, repoID, sha string) (ExternalCheck, error)
+}
+
 // Sealer seals a secret set's values at rest, bound to the set's id (the hub's secret
 // key, internal/secrets).
 type Sealer interface {
@@ -92,7 +100,19 @@ type Deps struct {
 	Projects  Projects
 	Machines  Machines
 	Artifacts Artifacts
-	Fleet     fleet.Dispatcher
+	// Checks reads external CI for the release gate (nil: a gate that asks holds its
+	// head, saying the hub cannot read external CI).
+	Checks ExternalChecks
+	// Registries mints the credentials targets pull external images with (nil: a
+	// target's request is refused).
+	Registries Registries
+	Fleet      fleet.Dispatcher
+	// Manifests reads and writes gitops environments' manifests repos (nil: a gitops
+	// deploy fails); WorkDir holds their clones while a commit is made ("": the system's
+	// temporary directory); HTTP asks Argo CD (nil: a client with a timeout).
+	Manifests ManifestRepos
+	WorkDir   string
+	HTTP      *http.Client
 	// Secrets seals secret sets (nil: the hub has no secret key; secret sets refuse).
 	Secrets Sealer
 	Audit   Audit
@@ -105,22 +125,29 @@ type Deps struct {
 // Service is the deploy domain's contract: the REST handler (deployhttp), the
 // controller's MCP actions, inspect and pulse, and other domains call these methods only.
 type Service struct {
-	store     Store
-	projects  Projects
-	machines  Machines
-	artifacts Artifacts
-	fleet     fleet.Dispatcher
-	secrets   Sealer
-	audit     Audit
-	updates   Updates
-	bus       *events.Bus
-	logger    *slog.Logger
+	store      Store
+	projects   Projects
+	machines   Machines
+	artifacts  Artifacts
+	checks     ExternalChecks
+	registries Registries
+	fleet      fleet.Dispatcher
+	manifests  ManifestRepos
+	workDir    string
+	http       *http.Client
+	secrets    Sealer
+	audit      Audit
+	updates    Updates
+	bus        *events.Bus
+	logger     *slog.Logger
 
 	// mu serializes changes to a deploy's state (two targets' results arriving at once).
 	mu sync.Mutex
 	// active are the deploys each machine applies (from its hello, or sent since).
 	amu    sync.Mutex
 	active map[string]map[string]bool
+	// gitopsKick asks the gitops runner for a pass.
+	gitopsKick chan struct{}
 }
 
 // New builds the Service and attaches it to d.Fleet: its queue is placed in every
@@ -128,12 +155,14 @@ type Service struct {
 // link (the deploys they still apply) and catch up (the deploys they lost, the rollbacks
 // they still owe).
 func New(d Deps) *Service {
-	s := &Service{store: d.Store, projects: d.Projects, machines: d.Machines, artifacts: d.Artifacts, fleet: d.Fleet,
+	s := &Service{store: d.Store, projects: d.Projects, machines: d.Machines, artifacts: d.Artifacts, checks: d.Checks, registries: d.Registries, fleet: d.Fleet,
+		manifests: d.Manifests, workDir: d.WorkDir, http: d.HTTP,
 		secrets: d.Secrets, audit: d.Audit, updates: d.Updates, bus: d.Events, logger: cmp.Or(d.Logger, slog.Default()),
-		active: map[string]map[string]bool{}}
+		active: map[string]map[string]bool{}, gitopsKick: make(chan struct{}, 1)}
 	d.Fleet.AddQueue(s)
 	d.Fleet.Handle(protocol.MsgDeployStatus, s.onStatus)
 	d.Fleet.Handle(protocol.MsgDeployResult, s.onResult)
+	d.Fleet.Handle(protocol.MsgDeployCredential, s.onCredential)
 	d.Fleet.Watch(ActiveKind, fleet.Watcher{Linked: s.linked, Current: s.current})
 	return s
 }
@@ -158,12 +187,47 @@ func (s *Service) FindProject(ctx context.Context, ref string) (Project, error) 
 // --- environments -----------------------------------------------------------------
 
 // EnvironmentInput creates or changes an environment. Nil fields are left as they are
-// (on create: RequiresApproval follows the kind, Position goes last).
+// (on create: RequiresApproval follows the kind, Position goes last, Deployer is syred).
+// GitOps replaces a gitops environment's configuration whole.
 type EnvironmentInput struct {
 	Name             *string          `json:"name"`
 	Kind             *EnvironmentKind `json:"kind"`
 	RequiresApproval *bool            `json:"requires_approval"`
 	Position         *int             `json:"position"`
+	Deployer         *Deployer        `json:"deployer"`
+	GitOps           *GitOps          `json:"gitops"`
+}
+
+// applyDeployer sets e's deployer and gitops configuration from in.
+func (s *Service) applyDeployer(ctx context.Context, e *Environment, in EnvironmentInput) error {
+	if in.Deployer != nil {
+		e.Deployer = Deployer(strings.TrimSpace(string(*in.Deployer)))
+	}
+	if in.GitOps != nil {
+		g := *in.GitOps
+		g.Edits = slices.Clone(g.Edits)
+		if g.ArgoCD != nil {
+			a := *g.ArgoCD
+			g.ArgoCD = &a
+		}
+		g.RepoID = "" // named by Repo on input
+		e.GitOps = &g
+	}
+	switch e.Deployer {
+	case DeployerSyred:
+		if in.GitOps != nil {
+			return fmt.Errorf("%w: gitops is a gitops environment's; set deployer to %s", ErrInvalid, DeployerGitOps)
+		}
+		e.GitOps = nil
+	case DeployerGitOps:
+		if len(e.Targets) > 0 {
+			return fmt.Errorf("%w: a gitops environment has no target machines; remove %s's first", ErrInvalid, e.Name)
+		}
+		return s.checkGitOps(ctx, e.ProjectID, e.GitOps)
+	default:
+		return fmt.Errorf("%w: deployer %q is not %s or %s", ErrInvalid, e.Deployer, DeployerSyred, DeployerGitOps)
+	}
+	return nil
 }
 
 // CreateEnvironment adds an environment to a project.
@@ -175,7 +239,8 @@ func (s *Service) CreateEnvironment(ctx context.Context, projectRef string, in E
 	if in.Name == nil || in.Kind == nil {
 		return Environment{}, fmt.Errorf("%w: an environment has a name and a kind (%s or %s)", ErrInvalid, KindStaging, KindProduction)
 	}
-	e := Environment{ProjectID: proj.ID, Name: strings.TrimSpace(*in.Name), Kind: EnvironmentKind(strings.TrimSpace(string(*in.Kind)))}
+	e := Environment{ProjectID: proj.ID, Name: strings.TrimSpace(*in.Name), Kind: EnvironmentKind(strings.TrimSpace(string(*in.Kind))),
+		Deployer: DeployerSyred}
 	e.RequiresApproval = e.Kind == KindProduction
 	if in.RequiresApproval != nil {
 		e.RequiresApproval = *in.RequiresApproval
@@ -192,6 +257,9 @@ func (s *Service) CreateEnvironment(ctx context.Context, projectRef string, in E
 		e.Position = *in.Position
 	}
 	if err := validEnvironment(e); err != nil {
+		return Environment{}, err
+	}
+	if err := s.applyDeployer(ctx, &e, in); err != nil {
 		return Environment{}, err
 	}
 	e, err = s.store.CreateEnvironment(ctx, e)
@@ -263,6 +331,9 @@ func (s *Service) UpdateEnvironment(ctx context.Context, ref string, in Environm
 	if err := validEnvironment(e); err != nil {
 		return e, err
 	}
+	if err := s.applyDeployer(ctx, &e, in); err != nil {
+		return e, err
+	}
 	if e.Kind == KindProduction {
 		for _, id := range e.Targets {
 			m, err := s.machines.Machine(ctx, id)
@@ -321,6 +392,9 @@ func (s *Service) AddTarget(ctx context.Context, envRef, machineRef string) (Env
 	e, err := s.Environment(ctx, "", envRef)
 	if err != nil {
 		return e, err
+	}
+	if e.Deployer == DeployerGitOps {
+		return e, fmt.Errorf("%w: %s is a gitops environment: its deploys are commits to its manifests repo, not applied on machines", ErrInvalid, e.Name)
 	}
 	m, err := s.machines.Machine(ctx, strings.TrimSpace(machineRef))
 	if err != nil {
@@ -457,6 +531,17 @@ func (s *Service) SecretSets(ctx context.Context, envID string) ([]SecretSet, er
 		sets[i].Sealed = ""
 	}
 	return sets, err
+}
+
+// SecretValues are the values of environment envID's secret set name, decrypted for one
+// use (a runbook's tofu step on the environment's machines). They never leave the hub
+// but in the message that uses them.
+func (s *Service) SecretValues(ctx context.Context, envID, name string) (map[string]string, error) {
+	set, err := s.store.GetSecretSet(ctx, envID, name)
+	if err != nil {
+		return nil, err
+	}
+	return s.openSet(set)
 }
 
 // DeleteSecretSet deletes an environment's secret set.
@@ -705,11 +790,12 @@ func (s *Service) requestDeploy(ctx context.Context, rel Release, e Environment,
 	s.supersede(ctx, e, rel)
 	d := Deploy{ProjectID: e.ProjectID, ReleaseID: rel.ID, EnvironmentID: e.ID, State: protocol.DeployQueued,
 		Trigger: trigger, Key: key, Requester: cmp.Or(requester, RequesterSyre)}
+	ap := s.applierOf(e)
 	var targets []string
 	if approval {
 		d.State = protocol.DeployAwaitingApproval
 	} else {
-		targets = e.Targets
+		targets = ap.Targets(e)
 	}
 	d, created, err := s.store.CreateDeploy(ctx, d, targets, func(d Deploy) []Event {
 		return []Event{DeployRequested{DeployID: d.ID, DeploySID: d.SID, ProjectID: d.ProjectID, EnvironmentID: e.ID,
@@ -723,12 +809,15 @@ func (s *Service) requestDeploy(ctx context.Context, rel Release, e Environment,
 	}
 	s.kick()
 	s.logger.Info("deploy requested", "deploy", d.SID, "release", rel.SID, "env", e.Name, "state", d.State, "trigger", trigger, "requester", d.Requester)
-	if d.State == protocol.DeployQueued && len(targets) == 0 {
-		s.finish(ctx, d, Failed{Error: fmt.Sprintf("%s has no target machines; add one in Settings → Environments", e.Name)})
-		return s.store.GetDeploy(ctx, d.ID)
+	switch {
+	case ap.Refusal(rel) != "":
+		// Nobody is asked to approve what cannot be applied here.
+		s.finish(ctx, d, Failed{Error: ap.Refusal(rel)})
+	case d.State == protocol.DeployQueued:
+		ap.Queued(ctx, d, e)
+	default:
+		s.broadcast(ctx, d.ID)
 	}
-	s.broadcast(ctx, d.ID)
-	s.fleet.Kick()
 	return s.store.GetDeploy(ctx, d.ID)
 }
 
@@ -766,8 +855,9 @@ func (s *Service) Approve(ctx context.Context, ref, person string) (Deploy, erro
 	if err != nil {
 		return d, err
 	}
+	ap := s.applierOf(e)
 	s.mu.Lock()
-	ok, err := s.store.ApproveDeploy(ctx, decisionOn(d, e, VerdictApproved, person), e.Targets)
+	ok, err := s.store.ApproveDeploy(ctx, decisionOn(d, e, VerdictApproved, person), ap.Targets(e))
 	s.mu.Unlock()
 	if err != nil {
 		return d, err
@@ -784,15 +874,10 @@ func (s *Service) Approve(ctx context.Context, ref, person string) (Deploy, erro
 		s.audit.Record(ctx, "deploy.approve", fmt.Sprintf("Approved deploy %s of release %s to %s", d.SID, rel.SID, e.Name),
 			map[string]any{"deploy_id": d.ID, "release_id": d.ReleaseID, "environment_id": e.ID})
 	}
-	if len(e.Targets) == 0 {
-		if cur, err := s.store.GetDeploy(ctx, d.ID); err == nil {
-			d = cur
-		}
-		s.finish(ctx, d, Failed{Error: fmt.Sprintf("%s has no target machines; add one in Settings → Environments", e.Name)})
-	} else {
-		s.broadcast(ctx, d.ID)
-		s.fleet.Kick()
+	if cur, err := s.store.GetDeploy(ctx, d.ID); err == nil {
+		d = cur
 	}
+	ap.Queued(ctx, d, e)
 	return s.store.GetDeploy(ctx, d.ID)
 }
 

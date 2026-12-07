@@ -20,6 +20,17 @@ type MergeLanded struct {
 
 func (MergeLanded) EventType() string { return "delivery.merge_landed" }
 
+// IssueReviewReady: an issue's run passed its gate and the issue moved to review (its
+// work is ready to be delivered, or merged into its epic's integration branch).
+type IssueReviewReady struct {
+	IssueID   string `json:"issue_id"`
+	ProjectID string `json:"project_id,omitempty"`
+	TaskID    string `json:"task_id,omitempty"`
+	ChatID    string `json:"chat_id,omitempty"`
+}
+
+func (IssueReviewReady) EventType() string { return "work.issue_review_ready" }
+
 // RepoDeleted: a repo was deleted (unlinked from its last project, or with its project).
 type RepoDeleted struct {
 	RepoID string `json:"repo_id"`
@@ -33,3 +44,13 @@ type ProjectDeleted struct {
 }
 
 func (ProjectDeleted) EventType() string { return "work.project_deleted" }
+
+// ChatDeleted: a chat was deleted (a project's deletion deletes its chats with it, and
+// publishes ProjectDeleted only).
+type ChatDeleted struct {
+	ChatID    string `json:"chat_id"`
+	ChatSID   string `json:"chat_sid"`
+	ProjectID string `json:"project_id,omitempty"`
+}
+
+func (ChatDeleted) EventType() string { return "work.chat_deleted" }

@@ -55,8 +55,8 @@ func realGuests(t *testing.T) Guests {
 func TestProveOnARealGuest(t *testing.T) {
 	guests := realGuests(t)
 	steps := []protocol.RunbookStep{
-		{Name: "home", Check: "test -f $HOME/.syre-proof", Apply: "host/home.sh", TimeoutMS: 60_000},
-		{Name: "nginx", Check: "systemctl is-active --quiet nginx", Apply: "host/nginx.sh", Privileged: true, TimeoutMS: 600_000},
+		{Kind: protocol.RunbookStepScript, Name: "home", Check: "test -f $HOME/.syre-proof", Apply: "host/home.sh", TimeoutMS: 60_000},
+		{Kind: protocol.RunbookStepScript, Name: "nginx", Check: "systemctl is-active --quiet nginx", Apply: "host/nginx.sh", Privileged: true, TimeoutMS: 600_000},
 	}
 	scripts := []protocol.RunbookScript{
 		script("host/home.sh", "set -e\ntest \"$(id -u)\" != 0\ntouch \"$HOME/.syre-proof\"\necho \"made for $"+EnvUser+"\"\n"),
@@ -79,7 +79,7 @@ func TestProveOnARealGuest(t *testing.T) {
 		t.Fatalf("home tail = %q", res.First[0].Tail)
 	}
 
-	broken := []protocol.RunbookStep{{Name: "never", Check: "test -f /nonexistent", Apply: "host/home.sh", TimeoutMS: 60_000}}
+	broken := []protocol.RunbookStep{{Kind: protocol.RunbookStepScript, Name: "never", Check: "test -f /nonexistent", Apply: "host/home.sh", TimeoutMS: 60_000}}
 	res = Prove(context.Background(), guests, protocol.RunbookProve{ProofID: "p2", Image: "docker.io/library/ubuntu:24.04", Steps: broken, Scripts: scripts[:1]})
 	if res.State != protocol.ProofFailed || !strings.Contains(res.Error, "the check still fails") {
 		t.Fatalf("broken runbook proof = %+v", res)
@@ -105,7 +105,7 @@ func TestProveTheExampleVPSRunbook(t *testing.T) {
 	}
 	var steps []protocol.RunbookStep
 	for _, s := range rb.Steps {
-		steps = append(steps, protocol.RunbookStep{Name: s.Name, Check: s.Check, Apply: s.Apply, Privileged: s.Privileged,
+		steps = append(steps, protocol.RunbookStep{Kind: protocol.RunbookStepScript, Name: s.Name, Check: s.Check, Apply: s.Apply, Privileged: s.Privileged,
 			TimeoutMS: s.Timeout.Milliseconds(), Requires: protocol.RunbookRequires{OS: s.Requires.OS, Arch: s.Requires.Arch,
 				Distro: s.Requires.Distro, Version: s.Requires.Version}})
 	}

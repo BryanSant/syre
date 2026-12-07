@@ -108,7 +108,7 @@ func TestIssueChatEndToEndWithMockEngine(t *testing.T) {
 	repo := repos[0]
 
 	// 1. Issue opens a chat with issue tools, calls issue_check (via mock keyword check_item_0),
-	//    provisions worktree under <workdirRoot>/.syre/issues/<issue sid>/app, stores RunDigest, and moves to review.
+	//    provisions a checkout at <workdirRoot>/.syre/checkouts/<issue sid>/app, stores RunDigest, and moves to review.
 	tk1, err := cs.st.CreateIssue(ctx, store.Issue{
 		ProjectID: proj.ID,
 		Kind:      store.IssueKindFeature,
@@ -151,7 +151,7 @@ func TestIssueChatEndToEndWithMockEngine(t *testing.T) {
 		t.Fatalf("issue chat must not have fleet_tools=true")
 	}
 	resolvedRoot, _ := filepath.EvalSymlinks(workdirRoot)
-	wantDir := gitutil.IssueWorkdir(resolvedRoot, tk1.SID)
+	wantDir := gitutil.CheckoutWorkdir(resolvedRoot, tk1.SID)
 	if chat1.Cwd != wantDir {
 		t.Fatalf("chat1.Cwd = %q, want %q", chat1.Cwd, wantDir)
 	}

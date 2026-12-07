@@ -129,9 +129,14 @@ func (p *MockProvider) Harvest(string) (*protocol.CredentialBundle, *time.Time, 
 	return nil, nil, errors.New("the mock engine has no login to import")
 }
 
-func (p *MockProvider) PrepareSlot(_ string, bundle *protocol.CredentialBundle, _ SlotOptions) ([]string, func(), error) {
-	return buildEnvOverrides(nil, nil, bundle.EnvVars), func() {}, nil
+// PrepareSlot points the mock engine at its slot folder (SYRE_MOCK_HOME), where it keeps
+// its conversations as a real agent CLI does in its config folder.
+func (p *MockProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, _ SlotOptions) ([]string, func(), error) {
+	return buildEnvOverrides(nil, map[string]string{MockHomeEnv: ConfigDir("mock", slotDir)}, bundle.EnvVars), func() {}, nil
 }
+
+// MockHomeEnv names the mock engine's config folder in its account's environment.
+const MockHomeEnv = "SYRE_MOCK_HOME"
 
 func (p *MockProvider) StripForLease(bundle *protocol.CredentialBundle) *protocol.CredentialBundle {
 	return cloneBundle(bundle)

@@ -533,7 +533,7 @@ func (h *Hub) detectAndCreateProseQuestion(ctx context.Context, cs store.ChatSes
 	if ev.StopReason != "" && ev.StopReason != protocol.StopEndTurn {
 		return
 	}
-	if _, isReviewer := h.cross.forReviewer(cs.ID); isReviewer {
+	if cs.Origin == store.ChatOriginReview {
 		return
 	}
 	text := h.turnAssistantText(ctx, cs.ID, ev)

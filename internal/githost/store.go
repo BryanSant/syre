@@ -43,6 +43,16 @@ type Store interface {
 	DeleteMirror(ctx context.Context, repoID string) error
 	// RequestMirror records a sync asked for (state pending).
 	RequestMirror(ctx context.Context, repoID string, req MirrorRequest) error
+	// RemoteHead is what the hub last read of a polled repo (ErrNotFound: never polled).
+	RemoteHead(ctx context.Context, repoID string) (RemoteHead, error)
+	// ListRemoteHeads lists every polled repo's head.
+	ListRemoteHeads(ctx context.Context) ([]RemoteHead, error)
+	// PutRemoteHead records a polled repo's head and appends evs to the event outbox, in
+	// one transaction.
+	PutRemoteHead(ctx context.Context, h RemoteHead, evs ...events.Event) error
+	// DeleteRemoteHead forgets a polled repo (none is fine).
+	DeleteRemoteHead(ctx context.Context, repoID string) error
+
 	// FinishMirror records how sync syncID ended ("" for a failure before any was asked
 	// for), unless another sync replaced it.
 	FinishMirror(ctx context.Context, repoID, syncID string, res MirrorResult) error

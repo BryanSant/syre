@@ -62,7 +62,7 @@ func (f receiveFixture) grant(t *testing.T, mod func(*protocol.TransferGrant)) p
 	now := time.Now().UTC()
 	id := ids.UUID()
 	g := protocol.TransferGrant{TransferID: id, HubID: recvHub, From: recvFrom, To: recvTo,
-		SenderKey: transferkey.Fingerprint(f.senderPub), Kind: protocol.TransferKindWorktree, Encoding: encoding.Zstd,
+		SenderKey: transferkey.Fingerprint(f.senderPub), Kind: protocol.TransferKindFiles, Encoding: encoding.Zstd,
 		Dest: "worktree-" + id, MaxBytes: 1 << 20, IssuedAt: now, NotAfter: now.Add(5 * time.Minute)}
 	if mod != nil {
 		mod(&g)

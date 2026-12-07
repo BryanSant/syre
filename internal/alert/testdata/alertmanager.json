@@ -1,0 +1,35 @@
+[
+  {
+    "annotations": {"summary": "api answers 5xx to more than 5% of requests", "description": "7.1% of requests failed over 5m"},
+    "endsAt": "2026-12-06T15:04:00.000Z",
+    "fingerprint": "0a1b2c3d4e5f6071",
+    "receivers": [{"name": "team-api"}],
+    "startsAt": "2026-12-06T14:58:00.000Z",
+    "status": {"inhibitedBy": [], "silencedBy": [], "state": "active"},
+    "updatedAt": "2026-12-06T14:59:00.000Z",
+    "generatorURL": "http://prometheus:9090/graph?g0.expr=job%3Aerrors%3Arate5m+%3E+0.05",
+    "labels": {"alertname": "HighErrorRate", "env": "production", "service": "api", "severity": "page", "instance": "10.0.0.5:8080"}
+  },
+  {
+    "annotations": {"summary": "disk on db-1 fills within 4h"},
+    "endsAt": "2026-12-06T15:04:00.000Z",
+    "fingerprint": "1b2c3d4e5f607182",
+    "receivers": [{"name": "ops"}],
+    "startsAt": "2026-12-06T14:30:00.000Z",
+    "status": {"inhibitedBy": [], "silencedBy": [], "state": "active"},
+    "updatedAt": "2026-12-06T14:59:00.000Z",
+    "generatorURL": "http://prometheus:9090/graph?g0.expr=predict_linear",
+    "labels": {"alertname": "DiskFilling", "env": "production", "severity": "warning", "instance": "db-1"}
+  },
+  {
+    "annotations": {"summary": "silenced"},
+    "endsAt": "2026-12-06T15:04:00.000Z",
+    "fingerprint": "2c3d4e5f60718293",
+    "receivers": [{"name": "team-api"}],
+    "startsAt": "2026-12-06T14:00:00.000Z",
+    "status": {"inhibitedBy": [], "silencedBy": ["3f4a"], "state": "suppressed"},
+    "updatedAt": "2026-12-06T14:59:00.000Z",
+    "generatorURL": "",
+    "labels": {"alertname": "Flaky", "env": "production", "service": "api"}
+  }
+]

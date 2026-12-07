@@ -322,8 +322,8 @@ type MachineFacts struct {
 	// WorkspaceRoots are inferred workspace root candidates under the user's home (probed at
 	// shallow depth 1-2, skipping vendor/hidden/OS dirs) with their discovered git repo counts.
 	WorkspaceRoots []HomeFolder `json:"workspace_roots,omitempty"`
-	// WorkdirRoot is the resolved base directory under which per-issue worktrees
-	// (<workdir_root>/.syre/issues/<issue sid>/<repo name>) are provisioned on this worker.
+	// WorkdirRoot is the resolved base directory under which Syre's checkouts
+	// (<workdir_root>/.syre/checkouts/<sid>/<repo name>) are provisioned on this worker.
 	WorkdirRoot string `json:"workdir_root,omitempty"`
 	// StartMode (Windows) is how syred was started: "service", "background_task" (an
 	// S4U task: runs whether or not anyone is signed in) or "user_session" (a logon task:
@@ -618,6 +618,8 @@ const (
 
 // TaskRepoBinding describes one repository bound to an issue-backed task.
 type TaskRepoBinding struct {
+	// RepoID is the hub's repo (its turn snapshots' shadow repo).
+	RepoID       string `json:"repo_id,omitempty"`
 	RepoName     string `json:"repo_name"`
 	RemoteURL    string `json:"remote_url,omitempty"`
 	CheckoutPath string `json:"checkout_path,omitempty"`
@@ -633,9 +635,29 @@ type TaskRepoBinding struct {
 	// repo that cannot carry .syre/pipeline.toml. When set, it is the repo's pipeline
 	// and the file is not read.
 	Pipeline string `json:"pipeline,omitempty"`
+	// Start is where a new checkout starts when it is not the base branch: an epic's
+	// integration branch from the hub's shadow repo (docs/design/epic-consolidator.md).
+	// It replaces BaseBranch and StackOn for a new checkout; a reused one ignores it.
+	Start *CheckoutStart `json:"start,omitzero"`
 }
 
-// TaskWorktree records a provisioned git worktree for one repo binding of a task.
+// CheckoutStart is a new checkout's start from the hub: Commit (in Bundle, a bundle in the
+// hub's blob store downloaded with Scope, incremental against what the machine's
+// repository has), and Merge, a commit merged in without committing (also in Bundle),
+// whose conflicts are left in the checkout for the agent to resolve.
+type CheckoutStart struct {
+	Commit string          `json:"commit"`
+	Merge  string          `json:"merge,omitempty"`
+	Bundle *SnapshotBundle `json:"bundle,omitzero"`
+	Scope  string          `json:"scope"`
+	// Branch names the integration branch it starts from (for the record).
+	Branch string `json:"branch,omitempty"`
+}
+
+// TaskWorktree records the checkout syred provisioned for one repo binding of a task:
+// WorktreePath is the checkout (<workdir root>/.syre/checkouts/<sid>/<repo>),
+// CheckoutPath the repository it was cloned from (the machine's checkout of the repo,
+// else its clone under <workdir root>/.syre/clones).
 type TaskWorktree struct {
 	RepoName     string `json:"repo_name"`
 	CheckoutPath string `json:"checkout_path"`
@@ -643,7 +665,54 @@ type TaskWorktree struct {
 	Branch       string `json:"branch,omitempty"`
 	// BaseSHA is the commit the worktree started from (after stacking, if any).
 	BaseSHA string `json:"base_sha,omitempty"`
+	// Prep is how the checkout was prepared from its .syre/checkout.toml (nil: the repo
+	// has none at the base commit).
+	Prep *CheckoutPrep `json:"prep,omitzero"`
 }
+
+// CheckoutPrep is what syred did to a new checkout, before the agent started, from the
+// repo's .syre/checkout.toml read at the checkout's base commit (docs/design/checkouts.md).
+type CheckoutPrep struct {
+	// Base is the commit the file and the prepare script were read from.
+	Base string `json:"base"`
+	// Linked are the files linked into the checkout, in the file's order.
+	Linked []LinkedFile `json:"linked,omitempty"`
+	// Prepare is the prepare script's run (nil: the file names none).
+	Prepare *PrepareRun `json:"prepare,omitzero"`
+}
+
+// LinkKind is how a linked file is linked into a checkout.
+type LinkKind string
+
+const (
+	// LinkSymlink: a symbolic link to the source (Linux and macOS; Windows when the
+	// process may create one: Developer Mode or the privilege).
+	LinkSymlink LinkKind = "symlink"
+	// LinkHardlink: a hard link to the source file (Windows without symlinks).
+	LinkHardlink LinkKind = "hardlink"
+)
+
+// LinkedFile is one linked file: Path in the checkout (repo-relative, '/'-separated),
+// Source the file it links to (the machine's checkout's copy, else the one under
+// <workdir root>/.syre/linked/<repo>).
+type LinkedFile struct {
+	Path   string   `json:"path"`
+	Source string   `json:"source"`
+	Kind   LinkKind `json:"kind"`
+}
+
+// PrepareRun is a prepare script's run: its exit (-1 when it could not start or timed
+// out) and its redacted output (the last PrepareOutputMax bytes).
+type PrepareRun struct {
+	Script     string `json:"script"`
+	Exit       int    `json:"exit"`
+	TimedOut   bool   `json:"timed_out,omitzero"`
+	DurationMS int64  `json:"duration_ms"`
+	Output     string `json:"output,omitempty"`
+}
+
+// PrepareOutputMax caps PrepareRun.Output.
+const PrepareOutputMax = 16 << 10
 
 // ContainerRuntime is one container runtime on a machine.
 type ContainerRuntime struct {
@@ -668,11 +737,13 @@ func (c *ContainerSpec) IsZero() bool {
 
 type TaskStartPayload struct {
 	TaskID string `json:"task_id"`
-	// SID is the task's short user-facing ID (t…); the worker names the task's git
-	// worktree directory after it (.syre-worktrees/<sid>). The protocol keys on TaskID.
+	// SID is the task's short user-facing ID (t…); the worker names the task's checkout
+	// directory after it (<workdir root>/.syre/checkouts/<sid>/<repo>). The protocol keys
+	// on TaskID.
 	SID string `json:"sid,omitempty"`
-	// IssueSID is the owning issue's short ID (i7qk3m) when this task works a
-	// issue with repo bindings; worktrees are provisioned at <workdir root>/.syre/issues/<issue_sid>/<repo_name>.
+	// IssueSID is the owning issue's short ID (i7qk3m) when this task works an issue
+	// with repo bindings; checkouts are provisioned at
+	// <workdir root>/.syre/checkouts/<issue_sid>/<repo_name>.
 	IssueSID    string            `json:"issue_sid,omitempty"`
 	Bindings    []TaskRepoBinding `json:"bindings,omitempty"`
 	Agent       string            `json:"agent"`
@@ -1177,13 +1248,11 @@ type GitMergeResult struct {
 	Error   string `json:"error,omitempty"`
 }
 
+// GitWorktreeCleanupRequest asks syred to remove the checkout Syre made at Workdir
+// (<workdir root>/.syre/checkouts/<sid>/<repo>; anything else is refused). Its branch is
+// kept in the repository it was cloned from; the <sid> directory goes once empty.
 type GitWorktreeCleanupRequest struct {
 	Workdir string `json:"workdir"`
-	// RepoRoot, when set, identifies the primary git repository that owns Workdir
-	// (used for per-issue worktrees at <workdir root>/.syre/issues/<issue sid>/<repo name>).
-	RepoRoot string `json:"repo_root,omitempty"`
-	// PruneEmptyParent removes Workdir's parent directory if empty after removal.
-	PruneEmptyParent bool `json:"prune_empty_parent,omitzero"`
 }
 
 type GitWorktreeCleanupResult struct {
@@ -1313,17 +1382,33 @@ type FSImageResult struct {
 	Error     string `json:"error,omitempty"`
 }
 
+// WorktreeScanRequest asks syred for the checkouts under RootPath (default: its workdir
+// root): Syre's own (<root>/.syre/checkouts/<sid>/<repo>) and, with Query, other git
+// repositories whose name contains it.
 type WorktreeScanRequest struct {
 	RootPath string `json:"root_path,omitempty"`
 	Query    string `json:"query,omitempty"` // optional substring filter (e.g. "epic-123" or "123")
 }
 
+// ScanMatchKind is what a WorktreeScanMatch found.
+type ScanMatchKind string
+
+const (
+	// ScanSyreCheckout: a checkout Syre made (removable).
+	ScanSyreCheckout ScanMatchKind = "syre_checkout"
+	// ScanGitRepo: another git repository or worktree whose name matched the query (never
+	// removed by Syre).
+	ScanGitRepo ScanMatchKind = "git_repo"
+)
+
+// WorktreeScanMatch is one checkout found: RepoRoot is the repository a Syre checkout
+// was cloned from.
 type WorktreeScanMatch struct {
-	Path      string `json:"path"`
-	RepoRoot  string `json:"repo_root,omitempty"`
-	Branch    string `json:"branch,omitempty"`
-	Kind      string `json:"kind"` // "syre_worktree" | "git_worktree" | "temp_dir"
-	Removable bool   `json:"removable"`
+	Path      string        `json:"path"`
+	RepoRoot  string        `json:"repo_root,omitempty"`
+	Branch    string        `json:"branch,omitempty"`
+	Kind      ScanMatchKind `json:"kind"`
+	Removable bool          `json:"removable"`
 }
 
 type WorktreeScanResult struct {

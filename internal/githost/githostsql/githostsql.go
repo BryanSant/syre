@@ -25,7 +25,7 @@ var schema string
 
 func init() {
 	sqlite.RegisterSchema(sqlite.Schema{File: "githost.sql", SQL: schema, Storage: []sqlite.StorageKind{{
-		Kind: "hosted_repos", Label: "Hosted repos", RowBytes: 400, Tables: []string{"hosted_repos", "git_ssh_keys", "hosted_repo_mirrors"},
+		Kind: "hosted_repos", Label: "Hosted repos", RowBytes: 400, Tables: []string{"hosted_repos", "git_ssh_keys", "hosted_repo_mirrors", "remote_heads"},
 	}}})
 }
 
@@ -154,4 +154,77 @@ func (s *Store) RecordRefs(ctx context.Context, repoID string, refs githost.Refs
 		}
 	}
 	return tx.Commit()
+}
+
+// --- polled heads -------------------------------------------------------------------
+
+const remoteHeadCols = `repo_id, branch, sha, failures, error, checked_at, next_at, changed_at`
+
+func scanRemoteHead(sc interface{ Scan(...any) error }) (githost.RemoteHead, error) {
+	var (
+		h                      githost.RemoteHead
+		checked, next, changed string
+	)
+	if err := sc.Scan(&h.RepoID, &h.Branch, &h.SHA, &h.Failures, &h.Error, &checked, &next, &changed); err != nil {
+		return h, err
+	}
+	h.CheckedAt, h.NextAt, h.ChangedAt = parseTime(checked), parseTime(next), parseTime(changed)
+	return h, nil
+}
+
+// RemoteHead is what the hub last read of a polled repo.
+func (s *Store) RemoteHead(ctx context.Context, repoID string) (githost.RemoteHead, error) {
+	h, err := scanRemoteHead(s.db.QueryRowContext(ctx, `SELECT `+remoteHeadCols+` FROM remote_heads WHERE repo_id = ?`, repoID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return h, fmt.Errorf("%w: polled head of %s", githost.ErrNotFound, repoID)
+	}
+	return h, err
+}
+
+// ListRemoteHeads lists every polled repo's head.
+func (s *Store) ListRemoteHeads(ctx context.Context) ([]githost.RemoteHead, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+remoteHeadCols+` FROM remote_heads ORDER BY repo_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []githost.RemoteHead
+	for rows.Next() {
+		h, err := scanRemoteHead(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// PutRemoteHead records a polled repo's head and evs, in one transaction.
+func (s *Store) PutRemoteHead(ctx context.Context, h githost.RemoteHead, evs ...events.Event) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }() //nolint:errcheck // a no-op after Commit
+	if _, err := tx.ExecContext(ctx, `INSERT INTO remote_heads (`+remoteHeadCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (repo_id) DO UPDATE SET branch = excluded.branch, sha = excluded.sha, failures = excluded.failures,
+		error = excluded.error, checked_at = excluded.checked_at, next_at = excluded.next_at, changed_at = excluded.changed_at`,
+		h.RepoID, h.Branch, h.SHA, h.Failures, h.Error, formatTime(h.CheckedAt), formatTime(h.NextAt), formatTime(h.ChangedAt)); err != nil {
+		return err
+	}
+	if len(evs) > 0 {
+		if s.outbox == nil {
+			return errors.New("the git host's store has no event outbox")
+		}
+		if err := s.outbox.AppendTx(ctx, tx, evs...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// DeleteRemoteHead forgets a polled repo.
+func (s *Store) DeleteRemoteHead(ctx context.Context, repoID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM remote_heads WHERE repo_id = ?`, repoID)
+	return err
 }

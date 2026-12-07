@@ -11,6 +11,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,6 +36,8 @@ type Local struct {
 	Sudo string
 	// OSRelease is the os-release file ("/etc/os-release").
 	OSRelease string
+	// Tofu is the OpenTofu binary a tofu step runs ("tofu", found on PATH).
+	Tofu string
 }
 
 var _ Runner = (*Local)(nil)
@@ -145,9 +148,16 @@ func (l *Local) Prepare(_ context.Context, scripts []protocol.RunbookScript) err
 // signals the command's process group (sudo passes the signal on to what it runs).
 func (l *Local) Run(ctx context.Context, c Cmd) Output {
 	argv := []string{"/bin/sh"}
-	if c.Script != "" {
+	dir := l.Dir
+	switch {
+	case c.Script != "":
 		argv = append(argv, filepath.Join(l.Dir, filepath.FromSlash(c.Script)))
-	} else {
+	case len(c.Exec) > 0:
+		argv, dir = slices.Clone(c.Exec), filepath.Join(l.Dir, filepath.FromSlash(c.Dir))
+		if argv[0] == Tofu && l.Tofu != "" {
+			argv[0] = l.Tofu
+		}
+	default:
 		argv = append(argv, "-c", c.Shell)
 	}
 	env := append([]string{EnvDir + "=" + l.Dir, EnvUser + "=" + currentUser()}, c.Env...)
@@ -158,7 +168,7 @@ func (l *Local) Run(ctx context.Context, c Cmd) Output {
 	rctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
 	cmd := executil.CommandContext(rctx, argv[0], argv[1:]...)
-	cmd.Dir = l.Dir
+	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
 	launch.SetGroup(cmd)
 	cmd.Cancel = func() error {

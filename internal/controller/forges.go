@@ -11,10 +11,12 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/forge"
+	"github.com/BryanSant/syre/internal/forge/bitbucket"
 	"github.com/BryanSant/syre/internal/forge/forgejo"
 	"github.com/BryanSant/syre/internal/forge/github"
 	"github.com/BryanSant/syre/internal/forge/gitlab"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/ratelimit"
 	"github.com/BryanSant/syre/internal/secrets"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -55,10 +57,14 @@ func newForgeManager(cfg config.ForgesConfig, st store.Store, box *secrets.Box) 
 		Detector: detector,
 		Creds:    creds,
 		Factories: map[forge.Kind]forge.ClientFactory{
-			forge.GitHub:  github.Factory,
-			forge.GitLab:  gitlab.Factory,
-			forge.Forgejo: forgejo.Factory,
+			forge.GitHub:    github.Factory,
+			forge.GitLab:    gitlab.Factory,
+			forge.Forgejo:   forgejo.Factory,
+			forge.Bitbucket: bitbucket.Factory,
 		},
+		// One client for every forge: the rate limits a host announces hold all requests
+		// to it (delivery's PR calls, the release gate's checks).
+		HTTPClient: ratelimit.Client(30 * time.Second),
 	})
 	device := &forge.DeviceFlowClient{
 		GitHubClientID: cfg.GitHubClientID,
@@ -81,6 +87,8 @@ func parseForgeKind(raw string) (forge.Kind, bool) {
 		return forge.GitLab, true
 	case string(forge.Forgejo), "gitea", "codeberg":
 		return forge.Forgejo, true
+	case string(forge.Bitbucket):
+		return forge.Bitbucket, true
 	default:
 		return "", false
 	}
@@ -104,6 +112,7 @@ func (s *Server) registerForgeRoutes() {
 	s.mux.Handle("DELETE /api/forges/{host}/token", s.requireBrowserAuth(s.handleDeleteForgeToken))
 	s.mux.Handle("POST /api/forges/{host}/device", s.requireBrowserAuth(s.handleStartForgeDevice))
 	s.mux.Handle("GET /api/forges/{host}/device/{id}", s.requireBrowserAuth(s.handlePollForgeDevice))
+	s.mux.Handle("GET /api/projects/{id}/repos/{repo}/commits/{sha}/checks", s.requireBrowserAuth(s.handleCommitChecks))
 }
 
 type forgeHostResponse struct {
@@ -156,7 +165,7 @@ func (s *Server) handleDetectForge(w http.ResponseWriter, r *http.Request) {
 	repo, err := s.forges.resolver.Detect(r.Context(), target)
 	if err != nil {
 		if errors.Is(err, forge.ErrUnknownForge) {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "could not detect a supported forge (GitHub, GitLab, or Forgejo)"})
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "could not detect a supported forge (GitHub, GitLab, Forgejo or Bitbucket Cloud)"})
 			return
 		}
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
@@ -220,7 +229,7 @@ func (s *Server) handlePutForgeToken(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(body.Kind) != "" {
 		k, valid := parseForgeKind(body.Kind)
 		if !valid {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported forge kind (want github, gitlab, or forgejo)"})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported forge kind (want github, gitlab, forgejo or bitbucket)"})
 			return
 		}
 		kind = k

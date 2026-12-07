@@ -13,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 )
@@ -39,6 +40,8 @@ import (
 //	SLOW_TURN              streams a delta per step for SlowDuration; cancellable
 //	ASK_USER_VAGUE         calls Syre's ask_user under-specified (rejected), then properly
 //	ASK_USER               calls Syre's ask_user (MCP) with a well-formed question and reports the answer
+//	RECALL_PROMPTS         lists the earlier prompts of the session (its memory: on a resume read
+//	                       from the session file, so a session moved to another machine remembers)
 //	HANG_INERT, HANG_POLLING, LEAVE_SILENT_JOB, DECLARE_WAIT_CI, DECLARE_ON_PROD,
 //	IGNORE_PRODS           stall handling (see mock_stall.go)
 //	(anything else)        thought, message deltas, a tool call, message, usage, turn_end
@@ -82,6 +85,7 @@ const (
 	MockSlowTurn             = "SLOW_TURN"
 	MockAskUserVague         = "ASK_USER_VAGUE"
 	MockAskUser              = "ASK_USER"
+	MockRecall               = "RECALL_PROMPTS"
 )
 
 // mockTokens is the set of words in text: runs of letters, digits and underscores, as
@@ -212,8 +216,33 @@ func (e *MockEngine) Open(ctx context.Context, acct Account, opts protocol.Agent
 		e.memory[sid] = append([]string(nil), e.memory[forkOf]...)
 		e.mu.Unlock()
 	}
+	// Like claude, the mock keeps each conversation in a file of its config folder (its
+	// slot's, SYRE_MOCK_HOME): a session whose file is not on this machine starts anew,
+	// and a resumed one remembers the prompts its file holds.
+	home := acct.Env[providers.MockHomeEnv]
+	if sid != "" && forkOf == "" && home != "" {
+		if prompts, ok := readMockSession(mockSessionFile(home, sid)); ok {
+			e.mu.Lock()
+			if e.memory == nil {
+				e.memory = map[string][]string{}
+			}
+			if len(e.memory[sid]) == 0 {
+				e.memory[sid] = prompts
+			}
+			e.mu.Unlock()
+		} else {
+			emit(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusStarting,
+				Text: "The previous conversation isn't available on this machine; starting a new conversation."})
+			sid = ""
+		}
+	}
 	if sid == "" {
 		sid = "mock-session-" + opts.ChatID + "-" + itoa(n)
+	}
+	if home != "" {
+		if err := touchMockSession(mockSessionFile(home, sid)); err != nil {
+			return nil, err
+		}
 	}
 	model := opts.Model
 	if model == "" {
@@ -222,7 +251,7 @@ func (e *MockEngine) Open(ctx context.Context, acct Account, opts protocol.Agent
 	mode := protocol.NormalizeApprovalMode(opts.ApprovalMode)
 	s := &mockSession{
 		eng: e, acct: acct, emit: emit, sid: sid, opts: opts, forkOf: forkOf,
-		model: model, effort: opts.Effort, mode: mode, resumed: opts.AgentSessionID != "",
+		model: model, effort: opts.Effort, mode: mode, resumed: opts.AgentSessionID != "" && sid == opts.AgentSessionID, home: home,
 		done: make(chan struct{}), answers: map[string]chan protocol.AgentChatRespond{},
 	}
 	emit(protocol.AgentChatEvent{Kind: protocol.EventSessionReady, AgentSessionID: sid, Model: model, Effort: opts.Effort, ApprovalMode: mode})
@@ -235,6 +264,7 @@ type mockSession struct {
 	emit    Emit
 	sid     string
 	resumed bool
+	home    string // the config folder its session file is in ("": none)
 	opts    protocol.AgentChatOpen
 	forkOf  string // the session this one was forked from
 
@@ -463,13 +493,18 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 			text = rest
 		}
 	}
+	var earlier []string
 	if text != "" {
 		s.eng.mu.Lock()
 		if s.eng.memory == nil {
 			s.eng.memory = map[string][]string{}
 		}
+		earlier = append(earlier, s.eng.memory[s.sid]...)
 		s.eng.memory[s.sid] = append(s.eng.memory[s.sid], text)
 		s.eng.mu.Unlock()
+		if s.home != "" {
+			_ = appendMockSession(mockSessionFile(s.home, s.sid), text) //nolint:errcheck // the conversation goes on; only a later resume would miss it
+		}
 	}
 	tok := mockTokens(text)
 	text = strings.ToLower(text)
@@ -482,12 +517,53 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	turn := p.TurnID
 	step := s.eng.step()
 	switch {
-	case strings.Contains(text, "you are reviewing someone else"):
+	case s.opts.IssueSID != "" && strings.Contains(text, "the conflicts left in"):
+		// An epic's conflict-resolution issue: keep both sides of every conflict and
+		// commit the merge Syre started (mock_files.go).
+		reply := "Resolved the conflicts."
+		if err := s.resolveConflicts(ctx); err != nil {
+			reply = "resolving failed: " + err.Error()
+		}
+		if !s.deltas(ctx, turn, "m-"+turn, reply) {
+			s.cancelled(turn)
+			return
+		}
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
+
+	case tok[MockRecall]:
+		reply := "I remember no earlier prompts."
+		if len(earlier) > 0 {
+			reply = "I remember these prompts: " + strings.Join(earlier, " | ")
+		}
+		if !s.deltas(ctx, turn, "m-"+turn, reply) {
+			s.cancelled(turn)
+			return
+		}
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
+
+	case strings.Contains(text, "you are reviewing someone else"), strings.Contains(text, "you are writing a change guide"):
 		// Cross-review: request changes once for issues titled with mock_review_changes,
-		// approve once the diff shows the fix.
-		reply := "APPROVE\nLooks good."
-		if strings.Contains(text, "mock_review_changes") && !strings.Contains(text, "review_fixed") {
-			reply = "CHANGES: add review_fixed.ok (mock_review_fix)"
+		// approve once the diff shows the fix; either way (and for a guide alone) a Change
+		// Guide of the files the prompt lists (mock_review.go). A reviewer never edits, even
+		// when the work it quotes holds file directives.
+		reply := "Here is the guide."
+		if strings.Contains(text, "you are reviewing someone else") {
+			reply = "APPROVE\nLooks good."
+			if strings.Contains(text, "mock_review_changes") && !strings.Contains(text, "review_fixed") {
+				reply = "CHANGES: add review_fixed.ok (mock_review_fix)"
+			}
+		}
+		reply += "\n" + mockGuide(p.Text)
+		if !s.deltas(ctx, turn, "m-"+turn, reply) {
+			s.cancelled(turn)
+			return
+		}
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
+
+	case hasFileDirectives(p.Text):
+		reply := "Edited the files."
+		if err := s.applyFileDirectives(p.Text); err != nil {
+			reply = "editing failed: " + err.Error()
 		}
 		if !s.deltas(ctx, turn, "m-"+turn, reply) {
 			s.cancelled(turn)
@@ -995,4 +1071,60 @@ func itoa(n int) string {
 		b[i] = '-'
 	}
 	return string(b[i:])
+}
+
+// mockSessionFile is where the mock keeps a conversation: <config folder>/sessions/<id>.jsonl
+// (FindSessionFile and PlaceSessionFile know it).
+func mockSessionFile(home, sid string) string {
+	return filepath.Join(home, "sessions", sid+".jsonl")
+}
+
+// mockSessionLine is one prompt of a mock conversation file.
+type mockSessionLine struct {
+	Prompt string `json:"prompt"`
+}
+
+// readMockSession is a conversation's prompts (false: no file).
+func readMockSession(file string) ([]string, bool) {
+	if !sessionFileExists(file) {
+		return nil, false
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return nil, false
+	}
+	var out []string
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		var l mockSessionLine
+		if strings.TrimSpace(line) != "" && json.Unmarshal([]byte(line), &l) == nil {
+			out = append(out, l.Prompt)
+		}
+	}
+	return out, true
+}
+
+// touchMockSession makes a conversation's file when there is none.
+func touchMockSession(file string) error {
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// appendMockSession adds a prompt to a conversation's file.
+func appendMockSession(file, prompt string) error {
+	raw, err := json.Marshal(mockSessionLine{Prompt: prompt})
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(append(raw, '\n'))
+	return errors.Join(werr, f.Close())
 }

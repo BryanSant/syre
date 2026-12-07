@@ -37,8 +37,9 @@ func TestMergeBranchStackedRetargetAfterBlockerSquash(t *testing.T) {
 	run(repo, "commit", "-m", "init buggy Add")
 
 	// Blocker A fixes Add in two commits on syre/ia.
-	wtA := filepath.Join(t.TempDir(), "wt-a")
-	if _, err := CreateStackedWorktreeAt(ctx, repo, wtA, "main", "syre/ia", nil); err != nil {
+	root := t.TempDir()
+	wtA := CheckoutPath(root, "ia", "repo")
+	if _, err := CreateCheckout(ctx, CheckoutSpec{Source: repo, Path: wtA, BaseBranch: "main", Branch: "syre/ia"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(wtA, "calc.go"), []byte("package calc\n\n// Add returns a + b.\nfunc Add(a, b int) int { return a + b }\n"), 0o644); err != nil {
@@ -48,9 +49,10 @@ func TestMergeBranchStackedRetargetAfterBlockerSquash(t *testing.T) {
 	run(wtA, "commit", "-m", "fix Add")
 	blockerHead := run(wtA, "rev-parse", "HEAD")
 
-	// Dependent B stacks on syre/ia and adds Sub to the same file.
-	wtB := filepath.Join(t.TempDir(), "wt-b")
-	infoB, err := CreateStackedWorktreeAt(ctx, repo, wtB, "main", "syre/ib", []string{"syre/ia"})
+	// Dependent B stacks on syre/ia (only in A's checkout so far) and adds Sub to the
+	// same file.
+	wtB := CheckoutPath(root, "ib", "repo")
+	infoB, err := CreateCheckout(ctx, CheckoutSpec{Source: repo, Path: wtB, BaseBranch: "main", Branch: "syre/ib", StackOn: []string{"syre/ia"}})
 	if err != nil {
 		t.Fatal(err)
 	}

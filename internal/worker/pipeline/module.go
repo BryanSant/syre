@@ -62,6 +62,7 @@ func NewModule(r *hublink.Registry, host Host, logger *slog.Logger) *Module {
 	m := &Module{host: host, logger: logger}
 	r.Handle(protocol.MsgPipelineRun, m.onRun)
 	r.Handle(protocol.MsgPipelineCancel, m.onCancel)
+	r.Handle(protocol.MsgPipelineGate, m.onGate)
 	r.Spool(protocol.MsgPipelineStep, spool.ClassTaskEvent)
 	r.Spool(protocol.MsgPipelineResult, spool.ClassFinalStatus)
 	r.ReportActive(ActiveKind, m.runs.ids)

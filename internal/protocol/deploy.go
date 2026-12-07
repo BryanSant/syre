@@ -28,6 +28,11 @@ const (
 	MsgDeployRollback = "deploy.rollback"
 	// MsgDeployStatus (worker → hub, spooled): a deploy moved on (DeployStatus).
 	MsgDeployStatus = "deploy.status"
+	// MsgDeployCredential (worker → hub, not spooled): the target asks for a credential
+	// to pull an external image a deploy it applies pins (DeployCredentialRequest); the
+	// hub answers MsgDeployCredentialResult (DeployCredential) on the same link.
+	MsgDeployCredential       = "deploy.credential"
+	MsgDeployCredentialResult = "deploy.credential.result"
 	// MsgDeployResult (worker → hub, spooled): how a deploy (or a rollback) ended on this
 	// machine (DeployResult).
 	MsgDeployResult = "deploy.result"
@@ -92,13 +97,15 @@ const (
 )
 
 // ServiceKind is the kind of a deploy file's service: a binary run as a systemd user
-// unit, or a compose project of the repo's images. Static services are not deployable
-// yet.
+// unit, a compose project of the repo's images (both applied by syred on the target
+// machines), or an image a gitops environment's manifests run (applied by a commit to
+// its manifests repo, docs/design/gitops.md). Static services are not deployable yet.
 type ServiceKind string
 
 const (
 	ServiceBinary  ServiceKind = "binary"
 	ServiceCompose ServiceKind = "compose"
+	ServiceImage   ServiceKind = "image"
 	ServiceStatic  ServiceKind = "static"
 )
 
@@ -136,7 +143,7 @@ type DeployPrevious struct {
 // DeployService is one service of a release, as its deploy file pinned it.
 type DeployService struct {
 	Name string `json:"name"`
-	// Kind is ServiceBinary or ServiceCompose.
+	// Kind is ServiceBinary, ServiceCompose or ServiceImage.
 	Kind ServiceKind `json:"kind"`
 	// Repo and SHA say where the service's code came from.
 	Repo string `json:"repo"`
@@ -153,7 +160,8 @@ type DeployService struct {
 	Compose string `json:"compose,omitempty"`
 	// Images are the images a compose service's compose file pins, each fetched from the
 	// hub's blob store over the link (manifest, config and layers by digest) and loaded
-	// into the target's container runtime before the project starts.
+	// into the target's container runtime before the project starts; or an image
+	// service's one image, whose digest a gitops deploy writes into its manifests.
 	Images []DeployImage `json:"images,omitempty"`
 	// Health is the service's health check (nil: none).
 	Health *DeployHealth `json:"health,omitzero"`
@@ -174,16 +182,24 @@ type DeployArtifact struct {
 	Size   int64  `json:"size"`
 }
 
-// DeployImage is one container image a compose service runs, as the release pins it.
+// DeployImage is one container image a compose service runs, as the release pins it:
+// a pipeline image (in the hub's registry and blob store, fetched over the link), or an
+// External one (a registry's image pinned by digest in the deploy file, pulled by the
+// target from that registry with a credential it asks the hub for, deploy.credential).
 type DeployImage struct {
-	// Service is the compose service that runs it; Name the pipeline image ([[image]]).
+	// Service is the compose service that runs it; Name the pipeline image ([[image]]),
+	// or an external image's registry and repository ("ghcr.io/acme/db").
 	Service string `json:"service"`
 	Name    string `json:"name"`
-	// Ref is the name the target loads it under (localhost/<project key>/<name>, never a
-	// registry it could be pulled from instead); Reference is where the hub's registry
-	// keeps it (<project key>/<name>:<commit>).
+	// Ref is the name the target loads it under (localhost/<project key>/<name>, or
+	// localhost/<registry>/<repository> for an external image: never a registry it could
+	// be pulled from instead); Reference is where it is kept: the hub's registry's
+	// <project key>/<name>:<commit>, or an external image's full reference with its digest.
 	Ref       string `json:"ref"`
 	Reference string `json:"reference,omitempty"`
+	// External: pulled from its own registry, not the hub's blob store. Its media type,
+	// size, blobs and platform are learned by the target when it pulls.
+	External bool `json:"external,omitzero"`
 	// Digest, MediaType and Size describe its root manifest (Size: the manifest's own
 	// bytes); Blobs are every other digest it reaches (configs, layers, an index's
 	// manifests), all in the hub's blob store.
@@ -204,19 +220,44 @@ func (s DeployService) Digests() []string {
 		out = append(out, s.Artifact.Digest)
 	}
 	for _, im := range s.Images {
+		if im.External {
+			continue // in its own registry, not the hub's blob store
+		}
 		out = append(out, im.Digest)
 		out = append(out, im.Blobs...)
 	}
 	return out
 }
 
-// Pin is what identifies the service's code in a release: its artifact's digest, or for
-// a compose service the digest of its compose file as it runs (which names every image by
-// digest). Two releases that pin a service alike run the same thing.
+// Pinned is the name the compose file runs the image as: its local name and digest
+// (Ref@sha256:…) for a pipeline image, whose digest the runtime keeps when it loads it;
+// for an external image, its local name tagged with its digest (Ref:sha256-<hex>),
+// because the target pulls only its own platform's image of an index, which the runtime
+// knows by that image's digest, not the index's.
+func (im DeployImage) Pinned() string {
+	if im.External {
+		return im.Ref + ":" + DigestTag(im.Digest)
+	}
+	return im.Ref + "@" + im.Digest
+}
+
+// DigestTag is a tag naming a digest ("sha256:ab…" → "sha256-ab…").
+func DigestTag(digest string) string { return strings.Replace(digest, ":", "-", 1) }
+
+// Pin is what identifies the service's code in a release: its artifact's digest, for a
+// compose service the digest of its compose file as it runs (which names every image by
+// digest), for an image service its image's digest. Two releases that pin a service alike
+// run the same thing.
 func (s DeployService) Pin() string {
-	if s.Kind == ServiceCompose {
+	switch s.Kind {
+	case ServiceCompose:
 		sum := sha256.Sum256([]byte(s.Compose))
 		return "sha256:" + hex.EncodeToString(sum[:])
+	case ServiceImage:
+		if len(s.Images) == 1 {
+			return s.Images[0].Digest
+		}
+	case ServiceBinary, ServiceStatic:
 	}
 	return s.Artifact.Digest
 }
@@ -229,6 +270,52 @@ type DeployHealth struct {
 	TimeoutMS    int64  `json:"timeout_ms"`
 	StartGraceMS int64  `json:"start_grace_ms"`
 }
+
+// DeployCredentialRequest is the payload of deploy.credential: a credential to pull
+// Reference (an external image of a release DeployID applies on this machine). ID pairs
+// the answer.
+type DeployCredentialRequest struct {
+	ID        string `json:"id"`
+	DeployID  string `json:"deploy_id"`
+	Reference string `json:"reference"`
+}
+
+// DeployCredential answers deploy.credential: the narrowest credential the hub has for
+// the image (a pull-only token for its repository where the registry hands those out,
+// else a minted password: ECR's), to use until ExpiresAt; Anonymous when the image pulls
+// with none; Error when the hub refuses or cannot get one. Printing it (fmt, slog) never
+// shows the password or token; JSON carries them, because the target needs them.
+type DeployCredential struct {
+	ID        string    `json:"id"`
+	Username  string    `json:"username,omitempty"`
+	Password  string    `json:"password,omitempty"`
+	Token     string    `json:"token,omitempty"`
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
+	Anonymous bool      `json:"anonymous,omitzero"`
+	Error     string    `json:"error,omitempty"`
+}
+
+// String shows what kind of credential it is, never its secret.
+func (c DeployCredential) String() string {
+	switch {
+	case c.Error != "":
+		return "deploy credential (refused: " + c.Error + ")"
+	case c.Token != "":
+		return "deploy credential (token until " + c.ExpiresAt.UTC().Format(time.RFC3339) + ")"
+	case c.Password != "":
+		return "deploy credential (user " + c.Username + " until " + c.ExpiresAt.UTC().Format(time.RFC3339) + ")"
+	}
+	return "deploy credential (anonymous)"
+}
+
+// GoString is String (%#v).
+func (c DeployCredential) GoString() string { return c.String() }
+
+// Format prints String, whatever the verb.
+func (c DeployCredential) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(c.String())) }
+
+// LogValue logs String.
+func (c DeployCredential) LogValue() slog.Value { return slog.StringValue(c.String()) }
 
 // DeployRollback is the payload of deploy.rollback: return to the release this machine
 // ran before deploy DeployID (Previous of its deploy.apply; with none, stop the

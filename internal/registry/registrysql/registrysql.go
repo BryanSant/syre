@@ -25,7 +25,8 @@ var schema string
 func init() {
 	sqlite.RegisterSchema(sqlite.Schema{File: "registry.sql", SQL: schema, Storage: []sqlite.StorageKind{{
 		Kind: "registry", Label: "Registry", RowBytes: 300,
-		Tables: []string{"registry_repos", "registry_blobs", "registry_manifests", "registry_manifest_refs", "registry_tags", "registry_uploads"},
+		Tables: []string{"registry_repos", "registry_blobs", "registry_manifests", "registry_manifest_refs", "registry_tags", "registry_uploads",
+			"registry_credentials", "registry_push_targets", "registry_pushes"},
 	}}})
 }
 

@@ -257,7 +257,7 @@ func (b *Uploader) Upload(ctx context.Context, scope string, f File) error {
 				return err
 			}
 		}
-		b.logger.Info("artifact upload interrupted; retrying", "run_id", scope, "artifact", f.Name, "err", err, "in", wait)
+		b.logger.Info("blob upload interrupted; retrying", "scope", scope, "file", f.Name, "err", err, "in", wait)
 		select {
 		case <-time.After(wait):
 		case <-ctx.Done():
@@ -268,7 +268,7 @@ func (b *Uploader) Upload(ctx context.Context, scope string, f File) error {
 }
 
 // attempt is one try at uploading a on link.
-func (b *Uploader) attempt(ctx context.Context, link *blobLink, runID string, a File) error {
+func (b *Uploader) attempt(ctx context.Context, link *blobLink, scope string, a File) error {
 	id := ids.UUID()
 	at := &blobAttempt{ready: make(chan protocol.BlobPutReady, 1), done: make(chan protocol.BlobPutDone, 1), signal: make(chan struct{}, 1)}
 	b.mu.Lock()
@@ -284,7 +284,7 @@ func (b *Uploader) attempt(ctx context.Context, link *blobLink, runID string, a 
 		link.sendJSON(protocol.MsgBlobPutAbort, protocol.BlobPutAbort{ID: id, Error: err.Error()})
 		return err
 	}
-	if !link.sendJSON(protocol.MsgBlobPut, protocol.BlobPut{ID: id, RunID: runID, Digest: a.Digest, Size: a.Size}) {
+	if !link.sendJSON(protocol.MsgBlobPut, protocol.BlobPut{ID: id, Scope: scope, Digest: a.Digest, Size: a.Size}) {
 		return errBlobLinkGone
 	}
 	stall := time.NewTimer(blobStall)

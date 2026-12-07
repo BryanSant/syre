@@ -618,7 +618,7 @@ func (h *Hub) delegationPrompt(ctx context.Context, q store.Question) string {
 	var b strings.Builder
 	b.WriteString(eventNotePrefix + " The user delegated a question to you (\"Let the orchestrator decide\"). Decide it on their behalf: call the answer_question tool of the syre MCP server with ")
 	fmt.Fprintf(&b, "question %q, the option you choose (its label or number) or a text answer, and a rationale: one or two sentences the user sees as the receipt of your decision. ", q.SID)
-	b.WriteString("Decide from what you know and the context below; you may check the fleet first. If you are uncertain or this requires human judgment, call escalate_to_human with question_id and reason instead of guessing. The user can override you.\n\n")
+	b.WriteString("Decide from what you know and the context below; you may check the fleet first. If you are uncertain or this requires human judgment, call escalate_to_human with the question and a reason instead of guessing. The user can override you.\n\n")
 	b.WriteString(questionText(q))
 	if cs, err := h.store.GetChatSession(ctx, q.ChatID); err == nil {
 		fmt.Fprintf(&b, "\nAsked by %s in chat %s (%q) on %s.", agentLabel(cs), cs.SID, cs.Title, h.workerLabel(ctx, cs.WorkerID))
@@ -645,10 +645,10 @@ func (h *Hub) delegationFailed(ctx context.Context, id, why string) {
 
 // answerQuestionInput is the orchestrator's answer_question MCP tool input.
 type answerQuestionInput struct {
-	Question  string `json:"question" jsonschema:"The question's sid (q…) or id"`
-	Option    string `json:"option,omitempty" jsonschema:"The option you choose: its exact label or its number (1-based)"`
-	Text      string `json:"text,omitempty" jsonschema:"A free-form answer (when the question accepts one), or a note with the option"`
-	Rationale string `json:"rationale" jsonschema:"Why you chose it, in one or two sentences"`
+	Question  string `json:"question" jsonschema:"sid (q…) or id"`
+	Option    string `json:"option,omitempty"`
+	Text      string `json:"text,omitempty" jsonschema:"Free-form answer, or a note with the option"`
+	Rationale string `json:"rationale"`
 }
 
 // decideDelegated records the orchestrator's decision on a delegated question; it is
@@ -723,8 +723,8 @@ func (h *Hub) decideDelegated(ctx context.Context, orchChatID string, in answerQ
 
 // escalateQuestionInput is the orchestrator's escalate_to_human MCP tool input.
 type escalateQuestionInput struct {
-	QuestionID string `json:"question_id" jsonschema:"The delegated question's sid (q…) or id"`
-	Reason     string `json:"reason" jsonschema:"Why this decision requires the human (shown in Decisions)"`
+	Question string `json:"question" jsonschema:"sid (q…) or id"`
+	Reason   string `json:"reason" jsonschema:"Why the user must decide it (they see it)"`
 }
 
 // escalateDelegated transitions a delegated question back to QuestionOpen so the human
@@ -735,16 +735,16 @@ func (h *Hub) escalateDelegated(ctx context.Context, orchChatID string, in escal
 	if reason == "" {
 		return "", errors.New("reason is required: explain why this question needs the human")
 	}
-	rawID := strings.TrimSpace(in.QuestionID)
+	rawID := strings.TrimSpace(in.Question)
 	if rawID == "" {
-		return "", errors.New("question_id is required")
+		return "", errors.New("question is required")
 	}
 	id := resolveRef(ctx, h.store, ids.Question, rawID)
 	h.questions.mu.Lock()
 	q, err := h.store.GetQuestion(ctx, id)
 	if err != nil {
 		h.questions.mu.Unlock()
-		return "", fmt.Errorf("unknown question %q", in.QuestionID)
+		return "", fmt.Errorf("unknown question %q", in.Question)
 	}
 	if q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.ChatID != orchChatID ||
 		(q.Delegation.State != store.DelegationPending && q.Delegation.State != store.DelegationDecided) {

@@ -96,7 +96,7 @@ func newFixture(t *testing.T) fixture {
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	return fixture{sk: sk, senderPub: pub, now: now, grant: protocol.TransferGrant{
 		TransferID: idT, HubID: "hub1", From: idA, To: idB, SenderKey: Fingerprint(pub),
-		Kind: protocol.TransferKindBundle, Encoding: protocol.TransferEncodingNone, Dest: "bundle-" + idT, MaxBytes: 1 << 20,
+		Kind: protocol.TransferKindFiles, Encoding: protocol.TransferEncodingNone, Dest: "files-" + idT, MaxBytes: 1 << 20,
 		IssuedAt: now, NotAfter: now.Add(MaxGrantTTL),
 	}}
 }
@@ -178,11 +178,11 @@ func TestWrongKeySenderReceiverOrHubRefused(t *testing.T) {
 	}
 }
 
-// The encoding is part of what the hub signs: a sender can't switch a worktree grant
-// to none (or a bundle grant to zstd) and keep the signature.
+// The encoding is part of what the hub signs: a sender can't switch a files grant
+// to none and keep the signature.
 func TestEncodingIsSigned(t *testing.T) {
 	f := newFixture(t)
-	f.grant.Kind, f.grant.Dest, f.grant.Encoding = protocol.TransferKindWorktree, "worktree-"+idT, protocol.TransferEncodingZstd
+	f.grant.Kind, f.grant.Dest, f.grant.Encoding = protocol.TransferKindFiles, "files-"+idT, protocol.TransferEncodingZstd
 	sg, err := Sign(f.sk, f.grant)
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +215,7 @@ func TestCheckRejectsPathsAndBadFields(t *testing.T) {
 		"no key":      func(g *protocol.TransferGrant) { g.SenderKey = "" },
 		"no encoding": func(g *protocol.TransferGrant) { g.Encoding = "" },
 		"gzip":        func(g *protocol.TransferGrant) { g.Encoding = "gzip" },
-		"zstd bundle": func(g *protocol.TransferGrant) { g.Encoding = protocol.TransferEncodingZstd },
+		"bundle":      func(g *protocol.TransferGrant) { g.Kind = "bundle" },
 	} {
 		g := f.grant
 		mut(&g)

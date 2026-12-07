@@ -25,7 +25,7 @@ func breakGlassSetup(t *testing.T) (*chatServer, *fakeWorker) {
 func requestPolicyOverride(t *testing.T, cs *chatServer, minutes int) store.Override {
 	t.Helper()
 	o, err := cs.h.createOverride(orchestratorCtx("c-orchestrator"), "c-orchestrator", requestOverrideInput{
-		Scope: store.OverrideScopePolicy, Machine: "box", Rules: []string{"allowed_work"},
+		Scope: store.OverrideScopePolicy, Target: "box", Rules: []string{"allowed_work"},
 		DurationMinutes: minutes, Reason: "the release build must run on box tonight",
 	})
 	if err != nil {
@@ -140,9 +140,46 @@ func TestPolicyOverrideRulesValidated(t *testing.T) {
 	cs, _ := breakGlassSetup(t)
 	for _, rules := range [][]string{nil, {"bedtime"}} {
 		if _, err := cs.h.createOverride(orchestratorCtx("c"), "c", requestOverrideInput{
-			Scope: store.OverrideScopePolicy, Machine: "box", Rules: rules, DurationMinutes: 5, Reason: "x",
+			Scope: store.OverrideScopePolicy, Target: "box", Rules: rules, DurationMinutes: 5, Reason: "x",
 		}); err == nil {
 			t.Fatalf("rules %v accepted", rules)
 		}
+	}
+}
+
+// A session override's target is a task or a chat, by id or sid.
+func TestSessionOverrideTargetIsTaskOrChat(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
+	ctx := context.Background()
+	if err := cs.st.CreateTask(ctx, store.Task{ID: "t-held", WorkerID: "w1", Agent: "claude", Workdir: "/work", Prompt: "go", Status: protocol.TaskStatusRunning}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cs.st.CreateChatSession(ctx, store.ChatSession{ID: "c-held", WorkerID: "w1", Backend: store.ChatBackendAgent, Status: protocol.ChatStatusIdle}); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := cs.st.GetTask(ctx, "t-held")
+	chat, _ := cs.st.GetChatSession(ctx, "c-held")
+	request := func(target string) (store.Override, error) {
+		return cs.h.createOverride(orchestratorCtx("c-orch"), "c-orch", requestOverrideInput{
+			Scope: store.OverrideScopeSession, Target: target, DurationMinutes: 10, Reason: "the fix must land tonight",
+		})
+	}
+	for _, ref := range []string{task.SID, task.ID} {
+		if o, err := request(ref); err != nil || o.TaskID != task.ID || o.TargetChatID != "" || o.WorkerID != "w1" {
+			t.Fatalf("task %s: %+v %v", ref, o, err)
+		}
+	}
+	for _, ref := range []string{chat.SID, chat.ID} {
+		if o, err := request(ref); err != nil || o.TargetChatID != chat.ID || o.TaskID != "" || o.WorkerID != "w1" {
+			t.Fatalf("chat %s: %+v %v", ref, o, err)
+		}
+	}
+	if _, err := request("nope"); err == nil || !strings.Contains(err.Error(), `no task or chat "nope"`) {
+		t.Fatalf("unknown target: %v", err)
+	}
+	if _, err := request(" "); err == nil || !strings.Contains(err.Error(), "target is required for scope session") {
+		t.Fatalf("no target: %v", err)
 	}
 }

@@ -98,11 +98,18 @@ func (d *Daemon) initChat() {
 		OnOpenChatsChange: d.kickHeartbeat,
 		KeepOpen:          d.keepChatOpen,
 		MachineName:       d.cfg.Name,
+		StateDir:          d.stateDir(),
+		// Turn snapshots go to the hub through the snapshot module (spooled).
+		OnTurnSnapshot: func(r protocol.TurnSnapshot) {
+			if d.snapshots != nil {
+				d.snapshots.Record(r)
+			}
+		},
 		// The orchestrator's skills (SYR-BPFVN), kept in syred's state dir.
 		SkillPluginDir:        chat.SkillPluginDir(d.stateDir()),
 		ResolveWorkspaceRoots: d.workspaceRootConfig,
 		ProvisionBindings: func(ctx context.Context, issueSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (chat.ProvisionedWorktrees, error) {
-			prov, err := provisionBindings(ctx, d.cfg.AllowedRoots, requestedRoot, issueSID, bindings, true, d.cloner(), d.logger)
+			prov, err := provisionBindings(ctx, d.cfg.AllowedRoots, requestedRoot, issueSID, issueSID, bindings, true, d.cloner(), d.logger)
 			if err != nil {
 				return chat.ProvisionedWorktrees{}, err
 			}

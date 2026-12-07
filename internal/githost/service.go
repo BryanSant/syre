@@ -80,6 +80,9 @@ type Deps struct {
 	Machines Machines
 	// Blobs keeps the bundles mirrors fetch over their link (nil: no mirrors).
 	Blobs blob.Store
+	// Remotes lists the repos with an external remote, whose default branch the hub
+	// polls (nil: no polling).
+	Remotes Remotes
 	// Dir is the git directory, absolute ("": the hub hosts no repos).
 	Dir    string
 	Config Config
@@ -96,6 +99,7 @@ type Service struct {
 	creds    Credentials
 	machines Machines
 	blobs    blob.Store
+	remotes  Remotes
 	dir      string
 	cfg      Config
 	logger   *slog.Logger
@@ -114,7 +118,7 @@ type Service struct {
 // Machines and Blobs it keeps hosted repos' mirrors on machines (mirror.go).
 func New(d Deps) (*Service, error) {
 	s := &Service{store: d.Store, repos: d.Repos, bus: d.Events, fleet: d.Fleet, creds: d.Credentials, machines: d.Machines,
-		blobs: d.Blobs, dir: d.Dir, cfg: d.Config, logger: cmp.Or(d.Logger, slog.Default()), locks: map[string]*sync.Mutex{}}
+		blobs: d.Blobs, remotes: d.Remotes, dir: d.Dir, cfg: d.Config, logger: cmp.Or(d.Logger, slog.Default()), locks: map[string]*sync.Mutex{}}
 	if s.cfg.Timeout <= 0 {
 		s.cfg.Timeout = DefaultTimeout
 	}
@@ -396,6 +400,52 @@ func (s *Service) DefaultBranch(ctx context.Context, repoID string) (string, err
 	return s.head(ctx, s.Path(r))
 }
 
+// Clone clones branch of the hosted repo repoID into dir (which must not exist), for the
+// hub's own work on it (a gitops deploy's commit).
+func (s *Service) Clone(ctx context.Context, repoID, branch, dir string) error {
+	r, err := s.Get(ctx, repoID)
+	if err != nil {
+		return err
+	}
+	if !ValidBranch(branch) {
+		return fmt.Errorf("%w: branch %q", ErrInvalid, branch)
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+	if _, err := s.git(ctx, "", nil, "clone", "--quiet", "--no-local", "--branch", branch, "--single-branch", "--", s.Path(r), dir); err != nil {
+		return fmt.Errorf("clone branch %s: %w", branch, err)
+	}
+	return nil
+}
+
+// PushFrom updates branch of the hosted repo repoID to HEAD of src, a clone the hub made
+// (Clone) and committed to: a fast-forward only (ErrConflict when the branch moved on
+// since). It holds the repo's lock like a push and is recorded and published like one,
+// by by.
+func (s *Service) PushFrom(ctx context.Context, repoID, src, branch string, by hubapi.Principal) error {
+	r, err := s.Get(ctx, repoID)
+	if err != nil {
+		return err
+	}
+	if !ValidBranch(branch) {
+		return fmt.Errorf("%w: branch %q", ErrInvalid, branch)
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+	defer s.lock(repoID)()
+	_, perr := s.git(ctx, src, nil, "push", "--quiet", "--porcelain", s.Path(r), "HEAD:refs/heads/"+branch)
+	if err := s.record(context.WithoutCancel(ctx), r, by); err != nil {
+		s.logger.Warn("record a push failed; the hub publishes it when it starts", "repo_id", repoID, "err", err)
+	}
+	if perr != nil {
+		if strings.Contains(perr.Error(), "non-fast-forward") || strings.Contains(perr.Error(), "fetch first") || strings.Contains(perr.Error(), "[rejected]") {
+			return fmt.Errorf("%w: %s moved on: %w", ErrConflict, branch, perr)
+		}
+		return perr
+	}
+	return nil
+}
+
 // Session is one git request (smart HTTP) or conversation (SSH) on a hosted repo.
 type Session struct {
 	Principal hubapi.Principal
@@ -550,10 +600,17 @@ func (s *Service) Discard(ctx context.Context, repoID string) error {
 // person deletes it from there for good.
 const DeletedDir = "deleted"
 
-// OnRepoDeleted moves a deleted repo's bare repository to <git dir>/deleted (the hub may
-// have been its only copy) and forgets it. Deleting nothing is fine.
+// OnRepoDeleted forgets a deleted repo's polled head; for a hosted repo it moves its bare
+// repository to <git dir>/deleted (the hub may have been its only copy) and forgets it.
+// Deleting nothing is fine.
 func (s *Service) OnRepoDeleted(ctx context.Context, _ events.Meta, ev events.RepoDeleted) error {
-	if ev.RepoID == "" || s.dir == "" {
+	if ev.RepoID == "" {
+		return nil
+	}
+	if err := s.store.DeleteRemoteHead(ctx, ev.RepoID); err != nil {
+		return err
+	}
+	if s.dir == "" {
 		return nil
 	}
 	r, err := s.store.Get(ctx, ev.RepoID)

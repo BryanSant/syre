@@ -344,35 +344,79 @@ func (c *Client) GetPR(ctx context.Context, r forge.Repo, number int) (forge.PR,
 	return raw.toForgePR(checks), nil
 }
 
+// checksForSHA is the combined state of a PR head's statuses (none when they cannot be
+// read: a PR's checks are informational).
 func (c *Client) checksForSHA(ctx context.Context, r forge.Repo, sha string) forge.ChecksState {
 	if sha == "" {
 		return forge.ChecksNone
 	}
+	st, err := c.CommitChecks(ctx, r, sha)
+	if err != nil {
+		return forge.ChecksNone
+	}
+	return st.State
+}
+
+// statusState is a commit status's state.
+type statusState string
+
+const (
+	statusPending statusState = "pending"
+	statusSuccess statusState = "success"
+	statusError   statusState = "error"
+	statusFailure statusState = "failure"
+	statusWarning statusState = "warning"
+)
+
+func (s statusState) checks() forge.ChecksState {
+	switch s {
+	case statusSuccess, statusWarning:
+		return forge.ChecksPassed
+	case statusError, statusFailure:
+		return forge.ChecksFailed
+	case statusPending:
+		return forge.ChecksPending
+	}
+	return forge.ChecksPending
+}
+
+// CommitChecks is the combined state of commit sha's statuses (Forgejo Actions and
+// external CI both report them). Forgejo serves no job log through its API, so a
+// failure has no digest.
+func (c *Client) CommitChecks(ctx context.Context, r forge.Repo, sha string) (forge.CommitStatus, error) {
+	out := forge.CommitStatus{SHA: sha}
 	endpoint := fmt.Sprintf("%s%s/commits/%s/status", c.apiBase, repoPath(r), url.PathEscape(sha))
 	data, _, status, err := c.do(ctx, http.MethodGet, endpoint, nil)
-	if err != nil || status != http.StatusOK {
-		return forge.ChecksNone
+	if err != nil {
+		return out, err
+	}
+	if status != http.StatusOK {
+		return out, mapHTTPError(status, data, "commit status")
 	}
 	var cs struct {
-		State    string `json:"state"`
-		Statuses []any  `json:"statuses"`
+		State    statusState `json:"state"`
+		Statuses []struct {
+			Context   string      `json:"context"`
+			Status    statusState `json:"status"`
+			State     statusState `json:"state"`
+			TargetURL string      `json:"target_url"`
+		} `json:"statuses"`
 	}
-	if json.Unmarshal(data, &cs) != nil {
-		return forge.ChecksNone
+	if err := json.Unmarshal(data, &cs); err != nil {
+		return out, fmt.Errorf("forgejo: decode commit status: %w", err)
 	}
-	if len(cs.Statuses) == 0 && cs.State == "" {
-		return forge.ChecksNone
+	for _, s := range cs.Statuses {
+		st := s.Status
+		if st == "" {
+			st = s.State
+		}
+		out.Checks = append(out.Checks, forge.Check{Name: s.Context, State: st.checks(), URL: s.TargetURL})
 	}
-	switch strings.ToLower(cs.State) {
-	case "success":
-		return forge.ChecksPassed
-	case "failure", "error":
-		return forge.ChecksFailed
-	case "pending":
-		return forge.ChecksPending
-	default:
-		return forge.ChecksNone
+	if len(out.Checks) == 0 && cs.State != "" {
+		out.Checks = append(out.Checks, forge.Check{Name: "combined", State: cs.State.checks()})
 	}
+	out.State = forge.Combine(out.Checks)
+	return out, nil
 }
 
 func (c *Client) MergePR(ctx context.Context, r forge.Repo, number int, req forge.MergeRequest) (forge.MergeResult, error) {

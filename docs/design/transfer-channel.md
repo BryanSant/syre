@@ -6,10 +6,18 @@ built (SYR-DRQAZ: `internal/transferkey`, `internal/hubkey/peer.go`,
 `internal/transfer/encoding`); execution is built (SYR-M32P9: `syred receive`, the probe,
 path selection, the relay and audit; see Execution).
 
+Since D4, the channel carries **only files that are not git's business** (a compiled
+binary, screenshots, logs: the `files` kind, SYR-ZDB03). Git state (a migration's, a
+machine switch's, an epic's integration branch) moves through the hub's shadow repos
+instead ([snapshots.md](snapshots.md), "Captures" and "Restores"): every turn already
+reaches the hub, so the hub serves the state even when the machine that made it is
+offline, and one incremental bundle over each machine's link replaces a bundle, a
+tarball and a deleted-files list per repo. The bundle and worktree kinds and the
+shared-remote path are deleted.
+
 ## Problem
 
-Moving a repo bundle or a worktree between machines (task migration, SYR-M7HZ5) goes
-through the hub today. When the hub is a laptop on hotel Wi-Fi that hop is slow or
+Moving files between machines went through the hub. When the hub is a laptop on hotel Wi-Fi that hop is slow or
 impossible. Control stays hub-and-spoke; bulk data should be able to go **directly between
 two daemons**, arranged by the hub, with keys Syre manages, and through the hub when the
 two can't reach each other.
@@ -63,7 +71,7 @@ run sshd. The relay covers the rest.
 ## A transfer
 
 1. The hub decides a direct transfer (A to B), records it, and issues a **grant**:
-   `{transfer_id, from, to, kind (bundle | worktree), encoding (none | zstd), dest (a
+   `{transfer_id, from, to, kind (files), encoding (none | zstd), dest (a
    staging name, not a path), max_bytes, not_after (≤ 10 min), hub signature}`.
 2. B is told to expect it (`transfer.expect` with the grant); A gets the grant and B's
    address (its SSH target, or Tailscale/LAN address from facts).
@@ -84,12 +92,10 @@ run sshd. The relay covers the rest.
 Decided 2026-11-28 (SYR-H41JX). Built as `internal/transfer/encoding`; SYR-M32P9 uses it
 on both paths.
 
-- **What is compressed.** Git bundles go as they are (`encoding: none`): they are already
-  zlib-compressed packfiles, and compressing them again costs CPU for nothing. Worktree and
-  WIP tarballs stream through zstd (`encoding: zstd`, `github.com/klauspost/compress/zstd`,
-  pure Go) at level 3. The hub sets the encoding from the kind; a bundle grant with zstd is
-  malformed. A worktree grant may say `none` (kept for tests and for content known to be
-  compressed already), but the hub doesn't issue one today.
+- **What is compressed.** Files tarballs stream through zstd (`encoding: zstd`,
+  `github.com/klauspost/compress/zstd`, pure Go) at level 3. The hub sets the encoding from
+  the kind. A grant may say `none` (kept for tests and for content known to be compressed
+  already), but the hub doesn't issue one.
 - **Where.** In syred, at the application level, not with ssh `-C`: the same encoded bytes
   go over ssh on the direct path and as relay chunks on the hub path, so both get it and
   the hub relays without decoding.
@@ -159,23 +165,18 @@ and `transfer_receive.go` (daemon), `internal/transfer/payload` (sender data) an
 `internal/transfer/stage` (receiver staging); the message flow is documented in
 `internal/protocol/transfer_exec.go`. Choices made where the design was silent:
 
-- **The API.** `Hub.MoveRepoState(MoveRequest)` moves a bundle (refs of a repo on A; the
-  checked-out branch by default) or a worktree tarball (A's work tree: tracked and untracked
-  files that are not ignored) to B and returns where it landed. Task migration (SYR-M7HZ5)
-  calls it; `POST /api/transfers` exposes it to operators and tooling.
-- **Prepare first.** A writes the bundle or tarball into its outbox
+- **The API.** `Hub.MoveFiles(MoveRequest{From, To, Dir, Files})` moves a tarball of files
+  under `Dir` on A to B and returns where it landed (B's staging dir). `POST
+  /api/transfers` exposes it to operators and tooling.
+- **Prepare first.** A writes the tarball into its outbox
   (`<state>/transfer-outbox/<move id>`) before the grant is signed, so the grant's
   `max_bytes` is the exact decoded size and B's free-space check is exact.
-- **Paths, in order (updated SYR-RQQSE).** By default, Syre never pushes temporary refs to
-  a user's git remote (which can trigger CI/webhooks or fail on protected remotes):
-  (1) *Direct* (skipped automatically for same-`HostGroup` host↔guest pairs such as Windows
-  ↔ WSL, and for host-proxied guests with no `SSHTarget`) and (2) *relay* share one grant:
-  A tries ssh, and relays when the connection fails before B accepted the grant (a refusal
-  after acceptance, such as a stream over the cap, is final). (3) *Shared remote* (bundles
-  only, opt-in via `MoveRequest.Paths` containing `remote`): A pushes the refs to
-  `refs/syre/transfer/<move id>/…`, B fetches them into its checkout and checks the commits,
-  then A deletes them from the remote. A path can be skipped by the cache (above) or limited
-  by the caller (`MoveRequest.Paths`).
+- **Paths, in order (updated SYR-RQQSE).** Syre never pushes temporary refs to a user's
+  git remote. (1) *Direct* (skipped automatically for same-`HostGroup` host↔guest pairs such
+  as Windows ↔ WSL, and for host-proxied guests with no `SSHTarget`) and (2) *relay* share
+  one grant: A tries ssh, and relays when the connection fails before B accepted the grant
+  (a refusal after acceptance, such as a stream over the cap, is final). A path can be
+  skipped by the cache (above) or limited by the caller (`MoveRequest.Paths`).
 - **Host keys.** The hub hands A the lines its own `known_hosts` has for B's address; A uses
   them on top of its own (`UserKnownHostsFile`), with `StrictHostKeyChecking=yes`.
 - **`syred receive` framing.** stdin: one JSON line (the signed grant, or a probe), then the
@@ -192,12 +193,10 @@ and `transfer_receive.go` (daemon), `internal/transfer/payload` (sender data) an
   bytes, SHA-256 of the decoded data). The hub then sends `transfer.commit` with the SHA-256
   A computed at prepare time; B renames the data to `<state>/transfer-staging/<dest>` only if
   it matches, and discards it otherwise. Uncommitted staging is pruned after a day, the
-  outbox after two hours. Applying the staged data to a worktree B provisions is SYR-M7HZ5.
-- **Verification.** A bundle passes `git bundle verify` and then `git bundle unbundle` into a
-  throwaway bare repository next to it (verify checks only the header and prerequisites;
-  unbundle runs index-pack over every object, and must yield a ref). A tarball is read to
-  the end and accepted only when every entry is a regular file, a directory or a symlink
-  with a clean relative name that stays inside the tree.
+  outbox after two hours.
+- **Verification.** A tarball is read to the end and accepted only when every entry is a
+  regular file, a directory or a symlink with a clean relative name that stays inside the
+  tree.
 - **Relay.** Chunks are binary frames `[0x10][transfer id][seq][≤256 KiB encoded bytes]`
   (128 KiB as sent). The hub forwards a chunk only on a relay it arranged, opened by the
   machine the grant names (it redeems the grant against that machine's registered key on
@@ -213,42 +212,48 @@ and `transfer_receive.go` (daemon), `internal/transfer/payload` (sender data) an
 ## Task migration (SYR-M7HZ5)
 
 Built in `internal/controller/migrate.go` (hub: `FleetService.MigrateTask`, `POST
-/api/tasks/{id}/migrate`) and `internal/worker/migrate.go` (daemon); the messages are in
-`internal/protocol/migrate.go`. A task moves from A to B in five steps:
+/api/tasks/{id}/migrate`, `manage_work action=migrate`). It does not use this channel: a
+task's repos move through the hub's shadow repos. A task moves from A to B in five steps:
 
 1. **Stop** the session on A (a cancel with the request's grace period) unless it already
-   ended. A's worktree is never touched by a migration, whatever happens later.
-2. **Capture**: `migrate.inspect` on A says what the work tree holds (branch, head, remote,
-   files changed since the task's base commit, uncommitted files). The branch goes as a
-   bundle through `MoveRepoState` (shared remote, then direct, then relay); a worktree
-   tarball follows only when there are uncommitted or untracked files.
-3. **Provision** on B, before the bundle moves: `migrate.checkout` uses the checkout B
-   reported, else clones A's remote (so the shared-remote path can carry the commits:
-   `MoveRequest.ReceiverRepo` names the fresh clone), else creates an empty repository
-   that keeps A's remote URL. `migrate.apply` then brings the commits in (from the staged
-   bundle, or the refs the remote path fetched), creates the branch or fast-forwards it,
-   adds `<checkout>/.syre-worktrees/<task sid>-m<attempt>`, writes the tarball's files
-   over it and deletes the tracked files A had deleted. It refuses entries into `.git`,
-   through a symlink, or outside the tree, and removes the staged data either way.
-   A branch with commits the moved one lacks is never overwritten; a branch checked out
-   in the user's own worktree is refused; one held by a stopped task's retained worktree
-   (moving back to a machine the task left) is shared.
-4. **Start** on B: a new task pinned to B in that worktree (same agent, model, mode,
+   ended. A's checkouts are never touched by a migration, whatever happens later.
+2. **Capture** (`snapshot.Capture`): A snapshots each repo's checkout now (its commits and
+   its uncommitted work, tracked changes, deletions and untracked files that are not
+   ignored, as one snapshot commit above HEAD), bundles it without what the shadow repo
+   has and puts the bundle into the hub's blob store over its link; the hub fetches it
+   into the repo's shadow repo. **When A is offline**, an issue chat's work moves from the
+   chat's latest turn the hub stored (`snapshot.Latest`); the result says so
+   (`from_offline`), and names a newer turn the hub never received. A task whose machine
+   is offline and has no chat (a PTY session) is refused. The files changed (committed
+   since the base, uncommitted) are read in the shadow repo for the handoff note.
+3. **Restore** on B (`snapshot.Place`, every repo or none): B gets each repo's bundle over
+   its link, into its checkout of the repo (else a clone of the remote, else an empty
+   repository), and makes Syre's checkout of it on the task's branch at exactly that HEAD
+   with the uncommitted work uncommitted again, prepared from `.syre/checkout.toml`:
+   `<workdir root>/.syre/checkouts/<dir>/<repo>` ([checkouts.md](checkouts.md)), where
+   `<dir>` is the issue's sid for an issue chat or a multi-repo task, else
+   `<task sid>-m<attempt>`. A checkout Syre made there before (an earlier run of the issue
+   on B) is reused: what it had uncommitted is stashed (`syre: left in ... by an earlier
+   run`), its branch moved (never over commits the moved work lacks). B's own branch of
+   that name is never touched. The hub remembers the repository each checkout was cloned
+   from for the chat's bindings until B reports a checkout of the repo.
+4. **Start** on B: a new task pinned to B in that checkout (same agent, model, mode,
    origin, issue and work key; not A's account), with a handoff note as its prompt: the
-   task, why it moved (and the failure category), the branch and head, the files changed,
-   the last updates of the previous session and its summary. No driver resumes its own
-   session on another machine (sessions live in each machine's own files), so the result
-   says a new session started (`resumed: false`).
+   task, why it moved (and the failure category), the branch and head, the files changed
+   and the ones too large to move, the last updates of the previous session and its
+   summary. A migration starts a new session (`resume_note`); moving a chat with its
+   agent's own session is a machine switch ([agent-chat.md](agent-chat.md#switching-machines)).
 5. **Attempt**: a new attempt row, `cause = migration`, `prev_attempt_id` the task's
    latest attempt, `detail` where it came from. It is the new task's next number for an
    ad-hoc task (the lineage keeps counting: 1 on A, 2 on B) and the issue's next for a
    task on an issue; it stays open until the new task ends.
 
-A failure at any step removes what was set up on B, records the attempt as failed
-(`failure_category = migration`, on the old task, with the stage and reason in `detail`),
-and leaves the old task stopped, where the user can migrate it again or requeue it.
-Each migration is one `task.migrate` or `task.migrate.failed` audit entry (moves, paths,
-bytes, attempt, files), an `action/migrate` fleet event on both tasks' timelines, and a
+A failure at any step removes the checkouts made on B (`snapshot.Unplace`; a reused one
+stays), records the attempt as failed (`failure_category = migration`, on the old task,
+with the stage, `stop`, `capture`, `restore` or `start`, and the reason in `detail`), and
+leaves the old task stopped, where the user can migrate it again or requeue it. Each
+migration is one `task.migrate` or `task.migrate.failed` audit entry (repos, states,
+attempt, files), an `action/migrate` fleet event on both tasks' timelines, and a
 `migration` task event on each task.
 
 A `failure_category` given for a task that is still running is stored on the attempt
@@ -257,36 +262,20 @@ succeeds teaches a learned placement rule (SYR-KX2YR) like one after a failed ru
 
 ### Issue chats and multi-repo tasks (SYR-RWCFE)
 
-- **Issue chats** (the lease path's runs, whose chat events own the issue's attempt
-  rows) migrate through the same entry point (`MigrateTask`, the REST route, and
-  `manage_work action=migrate`, by task or issue). Before anything else the issue's
-  lease moves to the task that will carry on on B (`MoveIssueLease`: only when the
-  lease is free or the old task's, never a done issue), so the old chat's cancelled
-  turn no longer drives the issue and the scheduler can't restart it meanwhile; the
-  lease is renewed while the repos move. The chat on A is closed with the grace period
-  (waiting until it is no longer busy), its task ended as canceled, and its open attempt
-  closed here (canceled, or failed with the request's category). B gets a new task and a
-  new chat of the issue (B's own account for the agent, no agent session: none resumes
-  across machines), the issue's next attempt (cause migration, linked to the previous
-  one), and the handoff note as the chat's first message. The note's "last updates"
-  include the old chat's messages and tool calls.
-- **Multi-repo tasks**: each repo's work tree is inspected, provisioned, moved (bundle,
-  tarball) and applied in turn, and the result lists every repo (`repos`).
-- **Layout on B**: an issue chat, and any task with several repos, gets the issue
-  layout, `<workdir root>/.syre/issues/<issue sid>/<repo>` (a multi-repo task without a
-  issue uses its task sid), where the chat's bindings find and reuse it. The hub
-  remembers each repo's checkout on B for the chat's bindings until B reports it. A
-  worktree of the same checkout already at that path (an earlier run of the issue on
-  B) is reused: what it had uncommitted is stashed (`syre: left in ... by an earlier
-  run`), then it is reset to the moved commits and the tarball restored. Single-repo
-  PTY sessions keep `<checkout>/.syre-worktrees/<sid>-m<n>`.
-- **Rollback**: a failure in any repo sends `migrate.undo` to B for every repo set up so
-  far, newest first: the worktree it added (not one it reused), the branch it created,
-  and a checkout it created (`git init`, marked `syre.migrateCreated`); clones are
-  kept. An issue chat's issue gets its lease back when the old chat never stopped,
-  else it is released (to failed when it was running, otherwise to its prior status),
-  and the failed attempt (category migration, the stage and the repo in its detail) is
-  the issue's next.
+- **Issue chats** (the lease path's runs) migrate through the same entry point, by task
+  or issue. Before anything else the issue's lease moves to the task that will carry on on
+  B (`MoveIssueLease`), renewed while the repos move. The chat on A is closed with the
+  grace period (marked stopped when A is offline), its task ended as canceled, and its
+  open attempt closed. B gets a new task and a new chat of the issue (B's own account, a
+  new agent session), the issue's next attempt (cause migration), and the handoff note as
+  the chat's first message.
+- **Multi-repo tasks**: every repo is captured and restored together; the result lists
+  every repo (`repos`).
+- **Rollback**: a restore that fails in any repo removes the checkouts it made in the
+  others; an issue chat's issue gets its lease back when the old chat never stopped, else
+  it is released (to failed when it was running, otherwise to its prior status), and the
+  failed attempt (category migration, the stage and the reason in its detail) is the
+  issue's next.
 
 ## Review decisions (2026-11-28)
 
