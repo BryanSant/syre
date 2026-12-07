@@ -184,6 +184,32 @@ test.describe('Background jobs of an observed session', () => {
     await expect(agent.getByTestId('background-job-detail')).toContainText('Explore');
     await page.screenshot({ path: test.info().outputPath('observed-jobs.png') });
 
+    // Inspect opens the sub-agent as a tab under the session: a tab list of Main and it,
+    // its transcript the panel, the arrows moving between them, Delete closing it.
+    await agent.getByTestId('background-job-open-transcript').click();
+    const strip = page.getByTestId('subagent-tab-strip');
+    const tablist = strip.getByRole('tablist', { name: 'Session and sub-agent transcripts' });
+    await expect(tablist).toBeVisible();
+    const subTab = page.getByRole('tab', { name: /Survey the publisher/ });
+    await expect(subTab).toHaveAttribute('aria-selected', 'true');
+    await expect(tablist.getByRole('button', { name: /^Close / })).toHaveCount(0);
+    // The tabs' panel (inside the work tab's own panel).
+    const panel = page.locator(`[id="${await subTab.getAttribute('aria-controls')}"]`);
+    await expect(panel).toHaveAttribute('role', 'tabpanel');
+    await expect(panel).toContainText('Read publisher.go');
+    await page.screenshot({ path: test.info().outputPath('subagent-tab.png') });
+    await subTab.focus();
+    await page.keyboard.press('ArrowLeft');
+    const mainTab = page.getByRole('tab', { name: 'Main' });
+    await expect(mainTab).toHaveAttribute('aria-selected', 'true');
+    await expect(mainTab).toBeFocused();
+    await expect(panel.getByTestId('subagent-transcript-bar')).toHaveCount(0);
+    await page.keyboard.press('End');
+    await expect(subTab).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Delete');
+    await expect(strip).toHaveCount(0);
+    await expect(agent.getByTestId('background-job-open-transcript')).toHaveText('Inspect');
+
     // The shell fails: its row says how.
     jobs({ state: 'failed', exit_code: 1, ended_at: new Date().toISOString() });
     await expect(shell.getByTestId('background-job-state')).toHaveText('failed (exit 1)');
