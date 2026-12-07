@@ -6,6 +6,7 @@ import { AppContext, createAppContainer, useApp } from './core/app-context';
 import { deepLinkFromSearch } from './core/routing/deep-link';
 import { codeFromPath, isLauncherLink } from './features/auth/device-name';
 import { Router } from './router';
+import { ContextMenuHost } from './shared/context-menu/ContextMenuHost';
 import { PeopleContext } from './shared/PersonBadge';
 
 const LoginView = lazy(() => import('./features/auth/LoginView'));
@@ -191,6 +192,7 @@ export default function App() {
           </div>
         </Show>
 
+        <ContextMenuHost />
         <Toaster position="bottom-center" theme={container.theme.resolved()} />
       </PeopleContext>
     </AppContext>

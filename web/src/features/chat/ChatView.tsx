@@ -21,6 +21,10 @@ import { KPopover } from '../../shared/Popover';
 import { SessionTokenMeter } from '../../shared/SessionTokenMeter';
 import { tokensFromChat } from '../../shared/token-format';
 import { Tooltip } from '../../shared/Tooltip';
+import { EndSessionButton } from '../control/EndSessionButton';
+import { KeepToggle } from '../control/KeepToggle';
+import { ReleaseButton } from '../control/ReleaseButton';
+import { SessionControls } from '../control/SessionControls';
 import { apiOrchestratorItems } from './api-orchestrator-adapter';
 import { BackgroundJobs } from './background-jobs/BackgroundJobs';
 import {
@@ -119,8 +123,6 @@ export function ChatView(props: ChatViewProps) {
   const [renaming, setRenaming] = createSignal(false);
   const [renameDraft, setRenameDraft] = createSignal('');
   const [creating, setCreating] = createSignal(false);
-  const [releasing, setReleasing] = createSignal(false);
-  const [keeping, setKeeping] = createSignal(false);
 
   const [chatFolders, setChatFolders] = createSignal<Record<string, string>>({});
   const [fleetFolder, setFleetFolder] = createSignal('');
@@ -378,7 +380,12 @@ export function ChatView(props: ChatViewProps) {
     composerHandle?.clear();
     composerHandle?.showNotice('');
     app.orchestrator.startDraft();
-    queueMicrotask(() => composerHandle?.focus());
+    queueMicrotask(() => {
+      if (typeof document !== 'undefined' && document.querySelector('[role="menu"], [role="dialog"]')) {
+        return;
+      }
+      composerHandle?.focus();
+    });
   };
 
   // Init sessions & workspace folders
@@ -565,37 +572,6 @@ export function ChatView(props: ChatViewProps) {
     }
   };
 
-  const toggleKeep = async (s: ChatSession) => {
-    if (keeping()) return;
-    setKeeping(true);
-    try {
-      const res = await app.api.setKeep('chat', s.id, !s.keep);
-      if (res.chat) app.orchestrator.upsertSession(res.chat);
-    } catch (err) {
-      app.toast.showError(
-        'Could not update Keep',
-        err instanceof Error ? err.message : undefined,
-      );
-    } finally {
-      setKeeping(false);
-    }
-  };
-
-  const releaseActive = async (s: ChatSession) => {
-    if (releasing()) return;
-    setReleasing(true);
-    try {
-      await app.handoff.release(s.id, false);
-    } catch (err) {
-      app.toast.showError(
-        'Could not release chat',
-        err instanceof Error ? err.message : undefined,
-      );
-    } finally {
-      setReleasing(false);
-    }
-  };
-
   const submit = async (msg: ComposerSubmit) => {
     const paths = msg.attachments.map((a) => a.remotePath);
     const s = active();
@@ -705,13 +681,14 @@ export function ChatView(props: ChatViewProps) {
   };
 
   const onControlChange = (change: Partial<ComposerSelection>) => {
+    const merged = { ...selection(), ...change };
     const s = active();
     if (!s) {
-      saveLastSelection(selection());
+      saveLastSelection(merged);
       return;
     }
     if (!isAgentChat(s)) return;
-    saveLastSelection(selection());
+    saveLastSelection(merged);
     if (change.accountId && change.accountId !== s.account_id) {
       void app.agentChat.switchAccount(s.id, change.accountId);
     }
@@ -928,9 +905,10 @@ export function ChatView(props: ChatViewProps) {
 
                 <KPopover.Portal>
                   <KPopover.Content
+                    data-kb-top-layer=""
                     role="menu"
                     aria-label="Chats"
-                    class="sy-menu sy-popover-panel z-50 outline-none w-[340px] max-h-[420px] overflow-y-auto"
+                    class="sy-menu z-50 outline-none w-[340px] max-w-[calc(100vw-16px)] max-h-[420px] overflow-y-auto"
                   >
                     <Tooltip
                       text={
@@ -1106,31 +1084,14 @@ export function ChatView(props: ChatViewProps) {
               <Show when={active()}>
                 {(s) => (
                   <>
-                    <Show when={isAgent() && status() === 'suspended'}>
-                      <button
-                        type="button"
-                        class="sy-btn sy-btn-sm"
-                        data-testid="chat-resume"
-                        disabled={app.control.isBusy(s().id)}
-                        onClick={() => void app.control.resumeChat(s().id)}
-                      >
-                        <Icon name="play" size={12} />
-                        Resume
-                      </button>
-                    </Show>
-                    <Show when={isAgent() && (status() === 'working' || status() === 'idle')}>
-                      <Tooltip text="Suspend this session">
-                        <button
-                          type="button"
-                          class="sy-icon-btn sy-icon-btn-sm hidden md:inline-flex"
-                          data-testid="chat-suspend"
-                          aria-label="Suspend session"
-                          disabled={app.control.isBusy(s().id)}
-                          onClick={() => void app.control.suspendChat(s().id)}
-                        >
-                          <Icon name="pause" size={13} />
-                        </button>
-                      </Tooltip>
+                    <Show when={isAgent()}>
+                      <SessionControls
+                        kind="chat"
+                        sessionId={s().id}
+                        status={status()}
+                        compact={true}
+                      />
+                      <EndSessionButton chatId={s().id} />
                     </Show>
                     <Show when={causeText()}>
                       {(cause) => (
@@ -1202,42 +1163,15 @@ export function ChatView(props: ChatViewProps) {
           <Show when={active()}>
             {(s) => (
               <>
-                <Show when={isAgent() && s().agent_session_id && !isReleased()}>
-                  <Tooltip text="Release session from Syre so another client can open it">
-                    <button
-                      type="button"
-                      class="sy-icon-btn sy-icon-btn-sm hidden sm:inline-flex"
-                      data-testid="chat-release"
-                      aria-label="Release session"
-                      disabled={releasing()}
-                      onClick={() => void releaseActive(s())}
-                    >
-                      <Icon name="release" size={15} />
-                    </button>
-                  </Tooltip>
+                <Show when={isAgent() && s().agent_session_id}>
+                  <ReleaseButton
+                    chatId={s().id}
+                    status={status()}
+                    hasAgentSession={true}
+                    compact={true}
+                  />
                 </Show>
-                <Tooltip
-                  text={
-                    s().keep
-                      ? 'Kept: protected from retention compaction'
-                      : 'Keep this chat from being compacted'
-                  }
-                >
-                  <button
-                    type="button"
-                    class={[
-                      'sy-icon-btn sy-icon-btn-sm hidden sm:inline-flex',
-                      { 'text-[var(--sy-blue)]': !!s().keep },
-                    ]}
-                    data-testid="keep-toggle"
-                    aria-pressed={s().keep ? 'true' : 'false'}
-                    aria-label={s().keep ? 'Unpin from Keep' : 'Keep chat'}
-                    disabled={keeping()}
-                    onClick={() => void toggleKeep(s())}
-                  >
-                    <Icon name="bookmark" size={15} filled={!!s().keep} />
-                  </button>
-                </Tooltip>
+                <KeepToggle kind="chat" id={s().id} keep={!!s().keep} compact={true} />
               </>
             )}
           </Show>

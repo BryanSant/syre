@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from 'solid-js';
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, flush } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import { issueLabel, issueMatchesId } from '../../core/models/issue-label';
 import {
@@ -443,7 +443,10 @@ export function WorkContextBar(props: WorkContextBarProps) {
 
   const chooseProject = (id: string) => {
     pickProject(id);
-    if (phone()) next();
+    if (phone()) {
+      flush();
+      next();
+    }
   };
 
   const afterWorkChange = () => {
@@ -456,7 +459,10 @@ export function WorkContextBar(props: WorkContextBarProps) {
   const pickIssue = (id: string) => {
     setWorkPick({ issueId: id, newTaskTitle: '' });
     afterWorkChange();
-    if (phone()) next();
+    if (phone()) {
+      flush();
+      next();
+    }
   };
 
   const pickNewTask = () => {
@@ -464,7 +470,10 @@ export function WorkContextBar(props: WorkContextBarProps) {
     if (!line) return;
     setWorkPick({ issueId: '', newTaskTitle: line });
     afterWorkChange();
-    if (phone()) next();
+    if (phone()) {
+      flush();
+      next();
+    }
   };
 
   const pickFirstWork = () => {

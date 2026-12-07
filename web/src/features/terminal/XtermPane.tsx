@@ -11,6 +11,7 @@ import type { ContextMenuEntry, ContextMenuProvider } from '../../shared/context
 import { useContextMenu } from '../../shared/context-menu/context-menu-ref';
 import { Icon } from '../../shared/Icon';
 import { Tooltip } from '../../shared/Tooltip';
+import { SessionControls } from '../control/SessionControls';
 import {
   EMPTY_PAGER_VIEW,
   type PagerView,
@@ -69,9 +70,6 @@ const LIGHT_THEME = {
   cyan: '#0e7490',
   white: '#e4e6eb',
 };
-
-const TASK_SUSPENDABLE = new Set(['running', 'waiting_input', 'idle', 'assigned']);
-const TASK_ACTIVE = new Set(['queued', 'assigned', 'running', 'waiting_input', 'idle', 'suspended']);
 
 export interface XtermPaneProps {
   taskId: string;
@@ -242,9 +240,9 @@ export function XtermPane(props: XtermPaneProps) {
   };
 
   const toggleInteractive = () => {
-    app.takenControl.toggleInteractiveMode(props.taskId);
+    const nowInteractive = !interactiveMode();
+    app.takenControl.setInteractiveMode(props.taskId, nowInteractive);
     setReadOnlyToast(false);
-    const nowInteractive = app.takenControl.isInteractive(props.taskId);
     app.api.setTaskControl(props.taskId, nowInteractive).catch(() => undefined);
     if (nowInteractive) {
       term?.focus();
@@ -775,50 +773,12 @@ export function XtermPane(props: XtermPaneProps) {
                     <Show
                       when={props.renderSessionControls}
                       fallback={
-                        <span class="inline-flex items-center gap-1 shrink-0">
-                          <Show when={TASK_SUSPENDABLE.has(t().status)}>
-                            <Tooltip text="Freeze its processes without losing work">
-                              <button
-                                type="button"
-                                class="sy-btn sy-btn-sm"
-                                data-testid="session-suspend"
-                                disabled={app.control.isBusy(t().id)}
-                                aria-label="Suspend"
-                                onClick={() => void app.control.suspendTask(t().id)}
-                              >
-                                <Icon name="pause" size={14} />
-                              </button>
-                            </Tooltip>
-                          </Show>
-                          <Show when={t().status === 'suspended'}>
-                            <Tooltip text="Continue where it was frozen">
-                              <button
-                                type="button"
-                                class="sy-btn sy-btn-sm text-[var(--sy-violet)]"
-                                data-testid="session-resume"
-                                disabled={app.control.isBusy(t().id)}
-                                aria-label="Resume"
-                                onClick={() => void app.control.resumeTask(t().id)}
-                              >
-                                <Icon name="play" size={14} />
-                              </button>
-                            </Tooltip>
-                          </Show>
-                          <Show when={TASK_ACTIVE.has(t().status)}>
-                            <Tooltip text="Stop the remote process tree">
-                              <button
-                                type="button"
-                                class="sy-btn sy-btn-sm sy-btn-danger"
-                                data-testid="session-cancel"
-                                disabled={app.control.isBusy(t().id)}
-                                aria-label="Cancel"
-                                onClick={() => void app.control.cancelTask(t().id)}
-                              >
-                                <Icon name="stop" size={14} />
-                              </button>
-                            </Tooltip>
-                          </Show>
-                        </span>
+                        <SessionControls
+                          kind="task"
+                          sessionId={t().id}
+                          status={t().status}
+                          compact={true}
+                        />
                       }
                     >
                       {(renderControls) => renderControls()(t())}

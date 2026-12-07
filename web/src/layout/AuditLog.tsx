@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onSettled, untrack } from 'solid-js';
+import { For, Show, createMemo, createSignal, flush, onSettled, untrack } from 'solid-js';
 import { useApp } from '../core/app-context';
 import { displayId } from '../core/models/issue-label';
 import type { AuditEvent, AuditQuery } from '../core/models/syre.models';
@@ -182,6 +182,7 @@ export function AuditLog(props: AuditLogProps) {
     setUserFilter('');
     setActionFilter('');
     setTaskFilter('');
+    flush();
     void reload();
   }
 
@@ -195,6 +196,7 @@ export function AuditLog(props: AuditLogProps) {
     // Not in the loaded fleet snapshot (e.g. an old task): narrow the log to it instead.
     // The filter field is user-facing, so it shows the sid (the API accepts either).
     setTaskFilter(ev.task_sid || taskId);
+    flush();
     void reload();
   }
 
@@ -232,6 +234,7 @@ export function AuditLog(props: AuditLogProps) {
         aria-label="Filter audit log"
         onSubmit={(e) => {
           e.preventDefault();
+          flush();
           void reload();
         }}
         class="shrink-0 grid grid-cols-2 gap-2.5 px-4 pt-1.5 pb-3 fs-11.5"
@@ -246,6 +249,7 @@ export function AuditLog(props: AuditLogProps) {
             value={hostFilter()}
             onChange={(e) => {
               setHostFilter(e.currentTarget.value);
+              flush();
               void reload();
             }}
             class="sy-field sy-field-sm w-full"
@@ -267,6 +271,7 @@ export function AuditLog(props: AuditLogProps) {
             value={actionFilter()}
             onChange={(e) => {
               setActionFilter(e.currentTarget.value);
+              flush();
               void reload();
             }}
             class="sy-field sy-field-sm w-full"
@@ -291,7 +296,10 @@ export function AuditLog(props: AuditLogProps) {
             placeholder="Any user"
             value={userFilter()}
             onInput={(e) => setUserFilter(e.currentTarget.value)}
-            onChange={() => void reload()}
+            onChange={() => {
+              flush();
+              void reload();
+            }}
             class="sy-field sy-field-sm w-full"
           />
           <datalist id="audit-user-options">
@@ -313,7 +321,10 @@ export function AuditLog(props: AuditLogProps) {
             placeholder="Any task"
             value={taskFilter()}
             onInput={(e) => setTaskFilter(e.currentTarget.value)}
-            onChange={() => void reload()}
+            onChange={() => {
+              flush();
+              void reload();
+            }}
             class="sy-field sy-field-sm w-full font-mono-ide"
           />
         </div>

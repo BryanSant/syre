@@ -1,5 +1,5 @@
 import { Dialog } from '@kobalte/core/dialog';
-import { Show } from 'solid-js';
+import { Show, createEffect } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Icon } from './Icon';
 
@@ -34,6 +34,62 @@ export interface ModalDialogProps {
  */
 export function ModalDialog(props: ModalDialogProps) {
   let contentEl: HTMLElement | undefined;
+  let previouslyFocused: HTMLElement | null = null;
+
+  const capturePreviouslyFocused = () => {
+    if (typeof document === 'undefined') return;
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active !== document.documentElement &&
+      (!contentEl || !contentEl.contains(active))
+    ) {
+      previouslyFocused = active;
+    }
+  };
+
+  // Capture the opener synchronously on setup for dialogs mounted inside `<Show when={open()}>`.
+  capturePreviouslyFocused();
+
+  const restoreFocus = () => {
+    const target = previouslyFocused;
+    previouslyFocused = null;
+    if (!target || !target.isConnected || typeof document === 'undefined') return;
+    const focusIfSafe = () => {
+      if (!target.isConnected) return;
+      const active = document.activeElement;
+      if (active === target) return;
+      if (
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        (!contentEl || !contentEl.contains(active))
+      ) {
+        return;
+      }
+      target.focus({ preventScroll: true });
+    };
+    focusIfSafe();
+    queueMicrotask(focusIfSafe);
+    if (typeof requestAnimationFrame !== 'undefined') {
+      requestAnimationFrame(focusIfSafe);
+    }
+  };
+
+  createEffect(
+    () => props.open,
+    (isOpen) => {
+      if (!isOpen) {
+        previouslyFocused = null;
+        return;
+      }
+      if (!previouslyFocused) capturePreviouslyFocused();
+      return () => {
+        restoreFocus();
+      };
+    },
+  );
 
   const align = () => props.align ?? 'center';
 

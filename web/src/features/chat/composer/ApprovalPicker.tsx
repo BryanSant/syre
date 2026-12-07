@@ -103,13 +103,14 @@ export function ApprovalPicker(props: ApprovalPickerProps) {
 
         <KPopover.Portal>
           <KPopover.Content
+            data-kb-top-layer=""
             ref={(el) => {
               panelEl = el;
             }}
             role="menu"
             aria-label="Approval mode"
             aria-orientation="vertical"
-            class="sy-menu sy-menu-up sy-popover-panel z-50 outline-none w-[330px]"
+            class="sy-menu sy-menu-up z-50 outline-none w-[330px] max-w-[calc(100vw-16px)]"
             onKeyDown={onMenuKeyDown}
           >
             <For each={modes()} keyed={(m) => m.id}>

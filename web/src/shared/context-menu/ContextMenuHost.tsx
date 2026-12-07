@@ -225,7 +225,7 @@ export function ContextMenuHost() {
               }}
               role="menu"
               aria-orientation="vertical"
-              aria-label={state.label}
+              aria-label="Context menu"
               class={[
                 'sy-menu sy-context-menu fixed z-[950] min-w-[196px] max-w-[280px] outline-none select-none',
                 {

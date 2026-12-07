@@ -39,9 +39,11 @@ export function WorkspaceFolderInput(props: WorkspaceFolderInputProps) {
     return coverageText(parsed().path, folders(), names);
   });
 
+  const effectiveValue = createMemo(() => (props.value ?? '') || folders()?.effective || '');
+
   // Sync draft when committed value or fleet effective default updates.
   createEffect(
-    () => (props.value ?? '') || folders()?.effective || '',
+    () => effectiveValue(),
     (v) => {
       setDraft(v ? displayFolder(v) : '');
       setConfirmed(!!v);
@@ -63,10 +65,10 @@ export function WorkspaceFolderInput(props: WorkspaceFolderInputProps) {
     };
   });
 
-  const commit = () => {
+  const commit = (allowWarning = false) => {
     const p = parsed();
     if (p.error || !p.path) return;
-    if (warning() && !confirmed()) return;
+    if (warning() && !confirmed() && !allowWarning) return;
     const current = (props.value ?? '') || folders()?.effective || '';
     if (p.path !== current) props.onValueChange?.(p.path);
   };
@@ -94,7 +96,7 @@ export function WorkspaceFolderInput(props: WorkspaceFolderInputProps) {
             commit();
           }
         }}
-        onBlur={commit}
+        onBlur={() => commit()}
       />
       <datalist id={listId}>
         <For each={folders()?.suggestions ?? []}>
@@ -134,7 +136,7 @@ export function WorkspaceFolderInput(props: WorkspaceFolderInputProps) {
                       data-testid="workspace-folder-confirm"
                       onClick={() => {
                         setConfirmed(true);
-                        commit();
+                        commit(true);
                       }}
                     >
                       Use it anyway

@@ -3,6 +3,7 @@ import { lazy, onSettled } from 'solid-js';
 import { useApp } from './core/app-context';
 import { isSidSegment, resolveSidRoute } from './core/routing/sid-links';
 import { isPhoneWidth } from './views/media';
+import WorkspaceRoot from './views/WorkspaceRoot';
 
 export { VIEWS } from './views/nav-views';
 
@@ -10,7 +11,6 @@ export { VIEWS } from './views/nav-views';
 // download zero desktop view or modal JS on cold start.
 const PairRedirect = lazy(() => import('./features/auth/PairRedirect'));
 const ApproveLogin = lazy(() => import('./features/auth/ApproveLogin'));
-const WorkspaceRoot = lazy(() => import('./views/WorkspaceRoot'));
 const ViewShell = lazy(() => import('./views/ViewShell'));
 
 const MobileInbox = lazy(() => import('./views/mobile/MobileInbox'));

@@ -65,10 +65,12 @@ export function PipelineRunsDialog(props: PipelineRunsDialogProps) {
     return list.find((r) => r.id === selectedId()) ?? list[0];
   });
 
+  const loadKey = createMemo(() => `${props.project.id}\0${props.repo?.id ?? ''}`);
   createEffect(
-    () => ({ projectId: props.project.id, repoId: props.repo?.id }),
-    ({ projectId, repoId }) => {
-      void app.pipelines.load(projectId, repoId);
+    () => loadKey(),
+    (key) => {
+      const [projectId, repoId] = key.split('\0');
+      void app.pipelines.load(projectId, repoId || undefined);
     },
   );
 

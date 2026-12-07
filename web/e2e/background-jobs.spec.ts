@@ -144,6 +144,7 @@ test.describe('Background jobs of an observed session', () => {
     await page.locator('#token').fill(env.adminToken);
     await page.getByRole('button', { name: 'Sign In' }).click();
     await expect(page.locator('#token')).toBeHidden();
+    await expect(page.getByTestId('connection-dot')).toBeVisible();
     sock.push('fleet.update', {
       kind: 'task',
       task: {

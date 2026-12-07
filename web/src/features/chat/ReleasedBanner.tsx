@@ -150,9 +150,10 @@ export function ReleasedBanner(props: ReleasedBannerProps) {
           </Tooltip>
           <KPopover.Portal>
             <KPopover.Content
+              data-kb-top-layer=""
               role="dialog"
               aria-label="Re-adopt session"
-              class="sy-menu sy-menu-up sy-popover-panel z-50 outline-none w-[300px] p-3"
+              class="sy-menu sy-menu-up z-50 outline-none w-[300px] max-w-[calc(100vw-16px)] p-3"
             >
               <Show
                 when={conflict()}

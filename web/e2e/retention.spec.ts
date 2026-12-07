@@ -162,7 +162,7 @@ test.describe('History retention', () => {
     const storage = page.getByTestId('settings-storage');
     await storage.scrollIntoViewIfNeeded();
     await expect(storage.getByTestId('storage-total')).toContainText(/B$/);
-    await expect(storage.getByTestId('storage-breakdown').locator('li')).toHaveCount(7);
+    await expect(storage.getByTestId('storage-breakdown').locator('li')).toHaveCount(10);
     // Agent-chat conversations are counted as conversations, not hidden in the event bulk.
     const conv = storage.locator('[data-kind="conversations"]');
     await expect(conv).toContainText('Conversations');

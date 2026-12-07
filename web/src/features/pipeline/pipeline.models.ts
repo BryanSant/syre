@@ -110,8 +110,7 @@ export function pipelineRunDuration(r: PipelineRun, now = Date.now()): number {
 
 /** Where an artifact downloads from: its blob, saved under the artifact's name. */
 export function artifactDownloadUrl(a: Pick<PipelineArtifact, 'digest' | 'name'>): string {
-  // Original bytes stream straight from the hub, past the service worker.
-  const query = new URLSearchParams({ name: a.name, 'ngsw-bypass': '' });
+  const query = new URLSearchParams({ name: a.name });
   return `/api/blobs/${a.digest}?${query}`;
 }
 

@@ -31,8 +31,6 @@ export function fileUrl(src: TranscriptSource, path: string, view?: 'image' | 'd
   const query = new URLSearchParams({ path });
   if (view) {
     query.set('view', view);
-    // Original bytes should stream directly from the hub.
-    query.set('ngsw-bypass', '');
   }
   return `/api/${src.scope}/${encodeURIComponent(src.id)}/file?${query}`;
 }

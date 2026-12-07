@@ -1420,10 +1420,10 @@ export function ChatComposer(props: ChatComposerProps) {
             when={busy()}
             fallback={
               <Show when={!props.hideSend}>
-                <Tooltip text={sendBlockedReason() || sendLabel()}>
+                <Tooltip text={sendBlockedReason() || sendLabel()} triggerClass="ml-auto">
                   <button
                     type="submit"
-                    class="sy-send-btn ml-auto"
+                    class="sy-send-btn"
                     data-testid="send-button"
                     disabled={!canSend()}
                     aria-label={sendLabel()}
@@ -1434,10 +1434,10 @@ export function ChatComposer(props: ChatComposerProps) {
               </Show>
             }
           >
-            <Tooltip text="Stop">
+            <Tooltip text="Stop" triggerClass="ml-auto">
               <button
                 type="button"
-                class="sy-send-btn ml-auto"
+                class="sy-send-btn"
                 data-testid="stop-button"
                 aria-label="Stop"
                 onClick={() => props.onStop?.()}

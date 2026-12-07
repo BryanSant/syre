@@ -7,6 +7,14 @@ function newestFirst(a: PipelineRun, b: PipelineRun): number {
   return b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id);
 }
 
+/** Merges an incoming run snapshot without letting an older response overwrite a newer WS update. */
+function mergeRun(prev: PipelineRun | undefined, incoming: PipelineRun): PipelineRun {
+  if (prev && prev.updated_at && incoming.updated_at && incoming.updated_at < prev.updated_at) {
+    return prev;
+  }
+  return { ...prev, ...incoming };
+}
+
 /**
  * Pipeline runs at a commit (docs/design/factory.md): the runs a view loaded, kept live by
  * fleet.update frames of kind "pipeline_run" (each carries the run and its steps without
@@ -35,7 +43,7 @@ export class PipelineStore {
       const runs = await this.api.listRuns(projectId, repoId);
       this.byId.update((m) => {
         const next = { ...m };
-        for (const r of runs) next[r.id] = { ...next[r.id], ...r };
+        for (const r of runs) next[r.id] = mergeRun(next[r.id], r);
         return next;
       });
       this.error.set('');
@@ -46,7 +54,7 @@ export class PipelineStore {
 
   /** A run pushed by the hub or returned by a call. */
   apply(run: PipelineRun): void {
-    this.byId.update((m) => ({ ...m, [run.id]: { ...m[run.id], ...run } }));
+    this.byId.update((m) => ({ ...m, [run.id]: mergeRun(m[run.id], run) }));
   }
 
   async start(projectId: string, repoId: string, at: { ref?: string; sha?: string }): Promise<PipelineRun> {

@@ -4,7 +4,7 @@ import type { JSX } from '@solidjs/web';
 import { useApp } from '../core/app-context';
 import { isExitedShellTask } from '../core/state/taken-control.store';
 import { ConfirmDialogHost } from '../shared/confirm-dialog/ConfirmDialogHost';
-import { ContextMenuHost } from '../shared/context-menu/ContextMenuHost';
+import { ToastHost } from '../shared/toast/ToastHost';
 import { Icon } from '../shared/Icon';
 import { ModalDialog } from '../shared/ModalDialog';
 import { machineContext, repoContext } from './session-entry';
@@ -184,7 +184,7 @@ export function WorkspaceRoot(props: WorkspaceRootProps) {
       {props.children}
 
       <ConfirmDialogHost />
-      <ContextMenuHost />
+      <ToastHost />
 
       <Show when={app.relogin.request() !== null}>
         <Loading fallback={null}>

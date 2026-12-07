@@ -213,12 +213,10 @@ export function IssuePanel(props: IssuePanelProps) {
   };
 
   /** Drafts reload only when a different issue is opened, so a live upsert does not wipe an edit. */
-  let loadedFor = '';
+  const issueId = createMemo(() => props.issue.id);
   createEffect(
-    () => props.issue.id,
+    () => issueId(),
     (id) => {
-      if (loadedFor === id) return;
-      loadedFor = id;
       let cancelled = false;
       const isCancelled = () => cancelled;
       const t = untrack(() => props.issue);
@@ -242,6 +240,7 @@ export function IssuePanel(props: IssuePanelProps) {
       setDiffNext(0);
       setAttempts([]);
       setRefs([]);
+      setRepos([]);
       void reload(id, isCancelled);
       return () => {
         cancelled = true;

@@ -85,19 +85,19 @@ export function DecisionsRail(props: DecisionsRailProps) {
                 {app.decisions.autoSegmentLabel()} · {app.decisions.autoDecidingCount()}
               </h3>
               <ul class="m-0 p-0 list-none space-y-1.5">
-                <For each={app.decisions.autoDecidingEntries()}>
+                <For each={app.decisions.autoDecidingEntries()} keyed={(it) => it.key}>
                   {(item) => (
                     <li class="sy-row">
                       <div class="sy-row-inner">
                         <Show
-                          when={item.kind === 'group' ? item : undefined}
+                          when={item().kind === 'group' ? item() : undefined}
                           fallback={
                             <DecisionItem
-                              entry={item.kind === 'single' ? item.entry : item.entries[0]}
+                              entry={item().kind === 'single' ? (item() as { kind: 'single'; entry: typeof app.decisions.entries extends () => (infer E)[] ? E : never }).entry : (item() as { kind: 'group'; entries: (typeof app.decisions.entries extends () => (infer E)[] ? E : never)[] }).entries[0]}
                             />
                           }
                         >
-                          {(grp) => <DecisionGroup group={grp()} />}
+                          {(grp) => <DecisionGroup group={grp() as Extract<ReturnType<typeof item>, { kind: 'group' }>} />}
                         </Show>
                       </div>
                     </li>
@@ -113,19 +113,19 @@ export function DecisionsRail(props: DecisionsRailProps) {
                 Waiting on you · {app.decisions.waitingCount()}
               </h3>
               <ul class="m-0 p-0 list-none space-y-1.5">
-                <For each={app.decisions.waitingEntries()}>
+                <For each={app.decisions.waitingEntries()} keyed={(it) => it.key}>
                   {(item) => (
                     <li class="sy-row">
                       <div class="sy-row-inner">
                         <Show
-                          when={item.kind === 'group' ? item : undefined}
+                          when={item().kind === 'group' ? item() : undefined}
                           fallback={
                             <DecisionItem
-                              entry={item.kind === 'single' ? item.entry : item.entries[0]}
+                              entry={item().kind === 'single' ? (item() as { kind: 'single'; entry: typeof app.decisions.entries extends () => (infer E)[] ? E : never }).entry : (item() as { kind: 'group'; entries: (typeof app.decisions.entries extends () => (infer E)[] ? E : never)[] }).entries[0]}
                             />
                           }
                         >
-                          {(grp) => <DecisionGroup group={grp()} />}
+                          {(grp) => <DecisionGroup group={grp() as Extract<ReturnType<typeof item>, { kind: 'group' }>} />}
                         </Show>
                       </div>
                     </li>
@@ -141,11 +141,11 @@ export function DecisionsRail(props: DecisionsRailProps) {
                 Decided · {app.decisions.recentDecided().length}
               </h3>
               <ul class="m-0 p-0 list-none space-y-1.5">
-                <For each={app.decisions.recentDecided()}>
+                <For each={app.decisions.recentDecided()} keyed={(e) => e.key}>
                   {(entry) => (
                     <li class="sy-row">
                       <div class="sy-row-inner">
-                        <DecisionItem entry={entry} />
+                        <DecisionItem entry={entry()} />
                       </div>
                     </li>
                   )}

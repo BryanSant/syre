@@ -229,6 +229,7 @@ export const EMPTY_PAGER_VIEW: PagerView = {
 /** Pages a terminal's history in and out around a live xterm. */
 export class TerminalPager {
   readonly state = writableSignal<PagerView>(EMPTY_PAGER_VIEW);
+  private latestState: PagerView = EMPTY_PAGER_VIEW;
 
   private enabled = false;
   private mode: 'live' | 'history' = 'live';
@@ -348,7 +349,7 @@ export class TerminalPager {
     } else {
       pos = g.history + Math.max(0, b.viewportY - g.top.row);
     }
-    this.state.set({
+    const next: PagerView = {
       enabled: this.enabled,
       mode: this.mode,
       total: g.total,
@@ -361,7 +362,9 @@ export class TerminalPager {
       view,
       highlight: this.highlight,
       alt: this.term.buffer.active.type !== 'normal',
-    });
+    };
+    this.latestState = next;
+    this.state.set(next);
   }
 
   /** Coalesces refreshes to one per frame. */
@@ -423,7 +426,7 @@ export class TerminalPager {
 
   scrollBy(lines: number): void {
     this.refresh();
-    this.scrollTo(this.state().pos + lines);
+    this.scrollTo(this.latestState.pos + lines);
   }
 
   /** Scrolls by a wheel event, keeping the fraction of a row a trackpad's small deltas leave. */
@@ -472,8 +475,13 @@ export class TerminalPager {
   /** Starts lining up and fetching history once xterm is scrolled near its top. */
   prefetchNearTop(): void {
     if (!this.enabled || this.mode !== 'live') return;
+    const b = this.buffer;
+    const cursorRow = b.baseY + b.cursorY;
+    let r0 = 0;
+    while (r0 < cursorRow && b.getLine(r0)?.isWrapped) r0++;
+    if (b.viewportY - r0 > this.term.rows * PREFETCH_SCREENS) return;
     const g = this.geometry();
-    if (g.history <= 0 || this.buffer.viewportY - g.top.row > g.rows * PREFETCH_SCREENS) return;
+    if (g.history <= 0 || b.viewportY - g.top.row > g.rows * PREFETCH_SCREENS) return;
     if (Date.now() - this.alignedAt > 2000) void this.align();
     void this.ensure(g.end - g.rows * (PREFETCH_SCREENS + 1), g.end, g.end);
   }
@@ -523,7 +531,7 @@ export class TerminalPager {
 
   /** Chunks the viewport and its prefetch margin need. */
   private keptChunks(): number[] {
-    const s = this.state();
+    const s = this.latestState;
     const top = this.mode === 'history' ? this.histTop : this.firstLine + s.history;
     return chunksIn(
       top - s.rows * PREFETCH_SCREENS,

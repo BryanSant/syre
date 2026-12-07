@@ -43,16 +43,22 @@ export class ToastService {
   }
 
   showSessionSaved(res: SaveSessionResult): void {
-    this.emit(
-      {
-        kind: 'success',
-        title: res.updated ? 'Session saved (updated)' : 'Session saved',
-        detail: res.path,
-        savedSession: { path: res.path, filename: res.filename },
-      },
-      8000,
-      'success',
-    );
+    const id = ++this.nextId;
+    this.activeId = id;
+    this.activeSonnerId = null;
+    this.current.set({
+      id,
+      kind: 'success',
+      title: res.updated ? 'Session saved (updated)' : 'Session saved',
+      detail: res.path,
+      savedSession: { path: res.path, filename: res.filename },
+    });
+    setTimeout(() => {
+      if (this.activeId === id) {
+        this.activeId = 0;
+        this.current.set(null);
+      }
+    }, 8000);
   }
 
   /** A passing note (how a file opened in the editor). */

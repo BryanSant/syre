@@ -7,7 +7,6 @@ import {
   resourceLabel,
 } from '../../core/models/control.models';
 import { isPending } from '../../core/models/question.models';
-import { deliveryOutcomeLine } from '../../core/models/review.models';
 import {
   type DecisionEntry,
   overrideScope,
@@ -22,8 +21,6 @@ import {
   changedServices,
   commitRange,
 } from '../deploy/deploy.models';
-import { KeepToggle } from '../control/KeepToggle';
-import { SessionControls } from '../control/SessionControls';
 import { PermissionCard } from '../questions/PermissionCard';
 import { QuestionCard } from '../questions/QuestionCard';
 import { SideConversation } from '../questions/SideConversation';
@@ -31,7 +28,7 @@ import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { Tooltip } from '../../shared/Tooltip';
-import { ControlLabel } from '../../views/ControlLabel';
+import { ReviewPanel } from '../../views/plan/ReviewPanel';
 import './DecisionsDialog.css';
 
 const CHANGE_LABEL: Record<string, string> = {
@@ -188,195 +185,6 @@ function DeployDecisionCard(props: {
         </p>
       </Show>
     </article>
-  );
-}
-
-function ReviewDecisionCard(props: { item: WorkItem | null; onDecided: () => void }) {
-  const app = useApp();
-  const [changing, setChanging] = createSignal(false);
-  const [note, setNote] = createSignal('');
-  const [sending, setSending] = createSignal(false);
-  const [message, setMessage] = createSignal('');
-  const [error, setError] = createSignal('');
-
-  const approve = async (it: WorkItem) => {
-    setSending(true);
-    setError('');
-    try {
-      const res = await app.work.review(it.id, 'approved');
-      setMessage(['Approved.', deliveryOutcomeLine(res.review)].filter(Boolean).join(' '));
-      props.onDecided();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not approve');
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const sendChanges = async (it: WorkItem) => {
-    const trimmed = note().trim();
-    if (!trimmed) return;
-    setSending(true);
-    setError('');
-    try {
-      await app.work.review(it.id, 'changes_requested', trimmed);
-      setNote('');
-      setChanging(false);
-      setMessage('Changes requested.');
-      props.onDecided();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not request changes');
-    } finally {
-      setSending(false);
-    }
-  };
-
-  return (
-    <Show
-      when={props.item}
-      fallback={
-        <div class="p-4 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]" data-testid="review-empty">
-          Select a card to see its summary, its receipts against what was asked, and the decision:
-          approve, request changes or veto.
-        </div>
-      }
-    >
-      {(it) => {
-        const sub = createMemo(() =>
-          [it().agent, it().machine, it().projectName, it().status.replace(/_/g, ' ')]
-            .filter(Boolean)
-            .join(' · '),
-        );
-        const summary = createMemo(
-          () => it().task?.summary?.trim() || it().now || it().goal,
-        );
-        return (
-          <div
-            class="flex-1 min-h-0 overflow-y-auto px-4 py-3.5 flex flex-col gap-3"
-            data-testid="review-panel"
-            data-item={it().sid}
-          >
-            <div class="flex items-center gap-2">
-              <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)]">
-                {displayId(it().sid)}
-              </span>
-              <ControlLabel label={it().control} />
-            </div>
-            <h2 class="m-0 fs-15 font-semibold leading-snug text-[var(--sy-text)]">{it().title}</h2>
-            <div class="fs-12 text-[var(--sy-text-secondary)]">{sub()}</div>
-            <div
-              class="rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2.5 fs-12.5 leading-relaxed whitespace-pre-wrap break-words"
-              data-testid="review-summary"
-            >
-              {summary()}
-            </div>
-
-            <Show when={!it().observed && it().column === 'review'}>
-              <div class="flex flex-wrap gap-1.5 pt-1" role="group" aria-label="Decision">
-                <button
-                  type="button"
-                  class="sy-btn sy-btn-sm bg-[var(--sy-green-soft)] text-[var(--sy-green)]"
-                  data-testid="review-approve"
-                  disabled={sending()}
-                  onClick={() => void approve(it())}
-                >
-                  <Icon name="check" size={11} />
-                  Approve
-                </button>
-                <button
-                  type="button"
-                  class="sy-btn sy-btn-sm sy-btn-soft"
-                  data-testid="review-request-changes"
-                  aria-expanded={changing() ? 'true' : 'false'}
-                  onClick={() => setChanging((v) => !v)}
-                >
-                  Request changes
-                </button>
-                <SessionControls
-                  kind={it().kind}
-                  sessionId={it().id}
-                  status={it().status}
-                  vetoAlways
-                />
-              </div>
-            </Show>
-
-            <Show when={changing()}>
-              <form
-                class="flex flex-col gap-1.5"
-                onSubmit={(ev) => {
-                  ev.preventDefault();
-                  void sendChanges(it());
-                }}
-              >
-                <label class="fs-11.5 text-[var(--sy-text-secondary)]" for="sy-review-note">
-                  What needs to change?
-                </label>
-                <textarea
-                  id="sy-review-note"
-                  rows={3}
-                  class="sy-field w-full resize-none fs-12.5"
-                  data-testid="review-note"
-                  value={note()}
-                  onInput={(ev) => setNote(ev.currentTarget.value)}
-                />
-                <div class="flex justify-end gap-1.5">
-                  <button
-                    type="button"
-                    class="sy-btn sy-btn-sm"
-                    onClick={() => setChanging(false)}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    class="sy-btn sy-btn-sm sy-btn-primary"
-                    data-testid="review-send"
-                    disabled={!note().trim() || sending()}
-                  >
-                    Send
-                  </button>
-                </div>
-              </form>
-            </Show>
-
-            <Show when={message()}>
-              {(msg) => (
-                <p
-                  class="m-0 fs-12 text-[var(--sy-text-secondary)]"
-                  role="status"
-                  data-testid="review-message"
-                >
-                  {msg()}
-                </p>
-              )}
-            </Show>
-            <Show when={error()}>
-              {(err) => (
-                <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert">
-                  {err()}
-                </p>
-              )}
-            </Show>
-
-            <div class="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--sy-hairline)]">
-              <button
-                type="button"
-                class="sy-btn sy-btn-sm"
-                onClick={() => {
-                  app.decisions.close();
-                  app.ui.openInWork(it());
-                }}
-              >
-                <Icon name="orchestrator" size={12} />
-                Open in Work
-              </button>
-              <KeepToggle kind={it().kind} id={it().id} keep={app.work.isKept(it().id)} />
-            </div>
-          </div>
-        );
-      }}
-    </Show>
   );
 }
 
@@ -1301,8 +1109,10 @@ export function DecisionsDialog() {
                           class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] min-h-[320px] flex flex-col"
                           data-testid="decision-review"
                         >
-                          <ReviewDecisionCard
+                          <ReviewPanel
+                            class="flex-1"
                             item={reviewItem(e())}
+                            embedded={true}
                             onDecided={() => app.decisions.advance(e().key)}
                           />
                         </div>

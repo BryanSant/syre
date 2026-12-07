@@ -141,7 +141,7 @@ function PopoverPanelInner(props: {
       onKeyDown={handleKeyDown}
       onClick={handleClick}
       class={[
-        'sy-menu sy-popover-panel z-50 outline-none',
+        'sy-menu z-50 outline-none max-w-[calc(100vw-16px)]',
         { 'sy-menu-up': props.placement.startsWith('top') },
         props.panelClass,
       ]}

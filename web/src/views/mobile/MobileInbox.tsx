@@ -119,6 +119,7 @@ export function MobileInbox() {
         >
           <For
             each={app.decisions.groupedEntries()}
+            keyed={(it) => it.key}
             fallback={
               <li class="py-3 fs-13 text-[var(--sy-text-muted)]">
                 When an agent needs a decision, it shows up here.
@@ -128,14 +129,22 @@ export function MobileInbox() {
             {(item) => (
               <li>
                 <Show
-                  when={item.kind === 'group' ? item : undefined}
+                  when={item().kind === 'group' ? item() : undefined}
                   fallback={
                     <DecisionItem
-                      entry={(item as Extract<typeof item, { kind: 'single' }>).entry}
+                      entry={
+                        item().kind === 'single'
+                          ? (item() as Extract<ReturnType<typeof item>, { kind: 'single' }>).entry
+                          : (item() as Extract<ReturnType<typeof item>, { kind: 'group' }>).entries[0]
+                      }
                     />
                   }
                 >
-                  {(grp) => <DecisionGroup group={grp()} />}
+                  {(grp) => (
+                    <DecisionGroup
+                      group={grp() as Extract<ReturnType<typeof item>, { kind: 'group' }>}
+                    />
+                  )}
                 </Show>
               </li>
             )}

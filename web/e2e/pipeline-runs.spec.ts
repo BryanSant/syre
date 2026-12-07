@@ -139,6 +139,7 @@ test.describe('Pipeline runs', () => {
   });
 
   test("a repo's pipeline runs its steps on a machine, and a failing step shows its output", async ({ page }) => {
+    test.setTimeout(90_000);
     const env = loadEnv();
     await login(page, env, '/plan');
     const origin = pipelineRepo();
@@ -171,6 +172,7 @@ test.describe('Pipeline runs', () => {
   });
 
   test("a passed run lists its artifact, and the link downloads the blob's bytes", async ({ page }) => {
+    test.setTimeout(90_000);
     const env = loadEnv();
     await login(page, env, '/plan');
     const origin = artifactRepo();

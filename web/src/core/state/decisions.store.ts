@@ -830,7 +830,15 @@ export class DecisionsStore {
   }
 
   /** Opens the dialog on an entry (or the first one). */
+  private openerEl: HTMLElement | null = null;
+
   open(key?: string): void {
+    if (!this.isOpen() && typeof document !== 'undefined') {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body && active !== document.documentElement) {
+        this.openerEl = active;
+      }
+    }
     this.clearTimer();
     this.caughtUp.set(false);
     const target = key ?? this.entries()[0]?.key ?? null;
@@ -846,6 +854,13 @@ export class DecisionsStore {
     this.caughtUp.set(false);
     this.openKey.set(null);
     this.questionsStore.close();
+    const opener = this.openerEl;
+    this.openerEl = null;
+    if (opener && typeof requestAnimationFrame !== 'undefined') {
+      requestAnimationFrame(() => {
+        if (opener.isConnected) opener.focus({ preventScroll: true });
+      });
+    }
   }
 
   /** j/k, arrows, swipes: the previous or next entry in the queue. */

@@ -125,9 +125,10 @@ export function ModelPicker(props: ModelPickerProps) {
 
       <KPopover.Portal>
         <KPopover.Content
+          data-kb-top-layer=""
           role="dialog"
           aria-label="Model and effort"
-          class="sy-menu sy-menu-up sy-popover-panel z-50 outline-none w-[340px] !p-0"
+          class="sy-menu sy-menu-up z-50 outline-none w-[340px] max-w-[calc(100vw-16px)] !p-0"
           onOpenAutoFocus={(ev) => {
             if (searchEl) {
               ev.preventDefault();

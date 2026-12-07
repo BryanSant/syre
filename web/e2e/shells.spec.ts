@@ -123,15 +123,16 @@ test.describe('Shells and sub-agents (desktop)', () => {
         state: 'working',
         tool: 'Task',
         waiting: true,
-        subagents: [
+        jobs: [
           {
             id: 'A',
+            kind: 'agent',
             title: 'S3 client tests',
             state: 'working',
             label: 'Run: go test ./internal/cache/...',
-            since: now,
+            started_at: now,
           },
-          { id: 'B', title: 'Docs for cache flags', state: 'speaking', since: now },
+          { id: 'B', kind: 'agent', title: 'Docs for cache flags', state: 'speaking', started_at: now },
         ],
         since: now,
         at: new Date().toISOString(),
@@ -153,13 +154,14 @@ test.describe('Shells and sub-agents (desktop)', () => {
         worker_id: env.workerId,
         state: 'asking',
         label: 'Sub-agent “Docs for cache flags” asks: Allow Write: docs/flags.md?',
-        subagents: [
+        jobs: [
           {
             id: 'B',
+            kind: 'agent',
             title: 'Docs for cache flags',
             state: 'asking',
             label: 'Allow Write: docs/flags.md?',
-            since: now,
+            started_at: now,
           },
         ],
         since: now,

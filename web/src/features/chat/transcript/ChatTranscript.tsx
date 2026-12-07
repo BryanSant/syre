@@ -227,6 +227,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   let findIndex = -1;
   let findReqGen = 0;
   let findNavGen = 0;
+  let currentFindMatches: Array<ChatEventMatch & { key?: string }> = [];
   let pendingMatch: { seq: number; key?: string } | null = null;
 
   const [stuck, setStuck] = createSignal(true);
@@ -657,6 +658,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
     findSearchedTools = false;
     findTotal = 0;
     findIndex = -1;
+    currentFindMatches = [];
     pendingMatch = null;
     setFindMatches([]);
     setActiveMatch(null);
@@ -1129,7 +1131,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   };
 
   const stepFind = (delta: -1 | 1) => {
-    const list = findMatches();
+    const list = currentFindMatches;
     if (!list.length) return;
     const n = list.length;
     findIndex = findIndex < 0 ? (delta < 0 ? n - 1 : 0) : (findIndex + delta + n) % n;
@@ -1137,13 +1139,13 @@ export function ChatTranscript(props: ChatTranscriptProps) {
     void showMatch(list[findIndex]);
   };
 
-  const runFind = async (reverse: boolean) => {
+  const runFind = async (reverse: boolean, includeToolsOverride?: boolean) => {
     const q = findQuery().trim();
     if (!q) {
       resetFindState();
       return;
     }
-    const includeTools = findIncludeTools();
+    const includeTools = includeToolsOverride ?? findIncludeTools();
     if (q !== findSearched || includeTools !== findSearchedTools) {
       const req = ++findReqGen;
       findSearched = q;
@@ -1153,6 +1155,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
       try {
         const res = pager ? await pager.search(q, includeTools) : localSearch(q, includeTools);
         if (req !== findReqGen || !findOpen()) return;
+        currentFindMatches = res.matches;
         setFindMatches(res.matches);
         findTotal = res.total;
         findIndex = -1;
@@ -1178,10 +1181,11 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   };
 
   const toggleFindTools = () => {
-    setFindIncludeTools((v) => !v);
+    const next = !findIncludeTools();
+    setFindIncludeTools(next);
     if (findSearched) {
       findSearched = '';
-      if (findQuery().trim()) void runFind(false);
+      if (findQuery().trim()) void runFind(false, next);
     }
   };
 

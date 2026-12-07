@@ -177,13 +177,23 @@ export function AccountPicker(props: AccountPickerProps) {
 
       <KPopover.Portal>
         <KPopover.Content
+          data-kb-top-layer=""
           ref={(el) => {
             panelEl = el;
           }}
           role="menu"
           aria-label="Agent account"
           aria-orientation="vertical"
-          class="sy-menu sy-menu-up sy-popover-panel z-50 outline-none w-[320px] max-h-[360px] overflow-y-auto"
+          class="sy-menu sy-menu-up z-50 outline-none w-[320px] max-w-[calc(100vw-16px)] max-h-[360px] overflow-y-auto"
+          onOpenAutoFocus={(ev) => {
+            const list = menuItems();
+            const checked = list.find((i) => i.getAttribute('aria-checked') === 'true');
+            const target = checked ?? list[0];
+            if (target) {
+              ev.preventDefault();
+              target.focus({ preventScroll: true });
+            }
+          }}
           onKeyDown={onMenuKeyDown}
         >
           <Show when={accounts().length === 0}>

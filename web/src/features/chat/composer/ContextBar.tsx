@@ -3,19 +3,11 @@ import { useApp } from '../../../core/app-context';
 import type { FSEntry } from '../../../core/models/syre.models';
 import { basenamePath } from '../../../core/state/fleet.store';
 import { Icon } from '../../../shared/Icon';
-import {
-  ALL_MACHINES,
-  type MachineTarget,
-  resolveTarget,
-  sameTarget,
-  targetChipText,
-} from '../../../shared/machines/machine-target';
-import {
-  displayFolder,
-  normalizeFolder,
-  osSpecificWarning,
-} from '../../../shared/machines/workspace-folder';
-import { KPopover } from '../../../shared/Popover';
+import { ALL_MACHINES, type MachineTarget } from '../../../shared/machines/machine-target';
+import { MachineTargetPicker } from '../../../shared/machines/MachineTargetPicker';
+import { WorkspaceFolderInput } from '../../../shared/machines/WorkspaceFolderInput';
+import { displayFolder } from '../../../shared/machines/workspace-folder';
+import { KPopover, Popover } from '../../../shared/Popover';
 import { Tooltip } from '../../../shared/Tooltip';
 
 /** One place the chat can run: a repo checkout (worktree) or a Space on the machine. */
@@ -34,364 +26,46 @@ export interface ContextChange {
   branch?: string;
 }
 
-function MachinePickerChip(props: {
-  mode: 'scope' | 'host';
-  workerId?: string;
-  locked?: boolean;
-  value?: MachineTarget;
-  onWorkerChange?: (workerId: string) => void;
-  onValueChange?: (target: MachineTarget) => void;
-}) {
-  const app = useApp();
-  const [open, setOpen] = createSignal(false);
-
-  const workers = () => app.fleet.workers();
-  const workersById = () => app.fleet.workersById();
-  const groups = () => app.fleet.machineGroups();
-
-  const target = (): MachineTarget => props.value ?? ALL_MACHINES;
-
-  const namesMap = createMemo(() => {
-    const out: Record<string, string> = {};
-    for (const w of workers()) out[w.id] = w.name;
-    return out;
-  });
-
-  const onlineSet = createMemo(
-    () => new Set(workers().filter((w) => w.status === 'online').map((w) => w.id)),
-  );
-
-  const labelsMap = createMemo(() => {
-    const out: Record<string, string[]> = {};
-    for (const w of workers()) out[w.id] = w.labels ?? [];
-    return out;
-  });
-
-  const groupsMap = createMemo(() => {
-    const out: Record<string, string[]> = {};
-    for (const g of groups()) out[g.id] = g.worker_ids ?? [];
-    return out;
-  });
-
-  const resolvedIds = createMemo(() =>
-    resolveTarget(
-      target(),
-      workers().map((w) => w.id),
-      labelsMap(),
-      groupsMap(),
-    ),
-  );
-
-  const scopeLabel = createMemo(() =>
-    targetChipText(target(), namesMap(), groups(), resolvedIds(), onlineSet()),
-  );
-
-  const hostLabel = createMemo(() => {
-    const id = props.workerId || '';
-    return workersById()[id]?.name || (id ? id : 'localhost');
-  });
-
-  const label = createMemo(() => (props.mode === 'scope' ? scopeLabel() : hostLabel()));
-
-  const allLabels = createMemo(() => {
-    const set = new Set<string>();
-    for (const w of workers()) {
-      for (const l of w.labels ?? []) if (l) set.add(l);
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  });
-
-  const pickTarget = (next: MachineTarget) => {
-    props.onValueChange?.(next);
-    setOpen(false);
-  };
-
-  const pickWorker = (id: string) => {
-    props.onWorkerChange?.(id);
-    setOpen(false);
-  };
-
-  return (
-    <Show
-      when={!props.locked}
-      fallback={
-        <span class="inline-flex items-center gap-1.5" data-testid="context-machine-locked">
-          <Icon name="server" size={12} />
-          <span class="max-w-[200px] truncate">{label()}</span>
-        </span>
-      }
-    >
-      <KPopover
-        open={open()}
-        onOpenChange={(next) => setOpen(next)}
-        placement="top-start"
-        gutter={8}
-      >
-        <Tooltip
-          text={
-            props.mode === 'scope'
-              ? 'Where this Orchestrator chat may dispatch work'
-              : 'Machine where this chat runs'
-          }
-        >
-          <KPopover.Trigger
-            as="button"
-            type="button"
-            class="sy-btn sy-btn-sm gap-1.5"
-            data-testid={props.mode === 'scope' ? 'context-scope' : 'context-machine'}
-            aria-label={`Machine: ${label()}`}
-          >
-            <Icon name="server" size={12} />
-            <span class="max-w-[200px] truncate">{label()}</span>
-          </KPopover.Trigger>
-        </Tooltip>
-
-        <KPopover.Portal>
-          <KPopover.Content
-            role="menu"
-            aria-label={props.mode === 'scope' ? 'Machine scope' : 'Machine'}
-            class="sy-menu sy-menu-up sy-popover-panel z-50 outline-none w-[280px] max-h-[320px] overflow-y-auto"
-          >
-            <Show
-              when={props.mode === 'scope'}
-              fallback={
-                <For
-                  each={workers()}
-                  keyed={(w) => w.id}
-                  fallback={
-                    <div class="px-3 py-2 fs-12 text-[var(--sy-text-muted)]">
-                      No machines connected
-                    </div>
-                  }
-                >
-                  {(w) => (
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      class="sy-menu-item items-center"
-                      aria-checked={w().id === props.workerId ? 'true' : 'false'}
-                      onClick={() => pickWorker(w().id)}
-                    >
-                      <Icon name="server" size={13} />
-                      <span class="flex-1 min-w-0">
-                        <span class="sy-menu-label block truncate">{w().name}</span>
-                        <span class="sy-menu-desc block truncate">
-                          {w().status === 'online' ? w().os || 'online' : 'offline'}
-                        </span>
-                      </span>
-                      <Show when={w().id === props.workerId}>
-                        <Icon name="check" size={13} />
-                      </Show>
-                    </button>
-                  )}
-                </For>
-              }
-            >
-              <button
-                type="button"
-                role="menuitemradio"
-                class="sy-menu-item items-center"
-                aria-checked={sameTarget(target(), ALL_MACHINES) ? 'true' : 'false'}
-                onClick={() => pickTarget(ALL_MACHINES)}
-              >
-                <Icon name="server" size={13} />
-                <span class="flex-1 min-w-0">
-                  <span class="sy-menu-label block truncate">All machines</span>
-                  <span class="sy-menu-desc block truncate">Dispatch work across the fleet</span>
-                </span>
-                <Show when={sameTarget(target(), ALL_MACHINES)}>
-                  <Icon name="check" size={13} />
-                </Show>
-              </button>
-
-              <Show when={groups().length > 0}>
-                <div class="sy-menu-heading">Groups</div>
-                <For each={groups()} keyed={(g) => g.id}>
-                  {(g) => (
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      class="sy-menu-item items-center"
-                      aria-checked={
-                        sameTarget(target(), { kind: 'group', id: g().id }) ? 'true' : 'false'
-                      }
-                      onClick={() => pickTarget({ kind: 'group', id: g().id })}
-                    >
-                      <Icon name="workspace" size={13} />
-                      <span class="flex-1 min-w-0">
-                        <span class="sy-menu-label block truncate">{g().name}</span>
-                        <span class="sy-menu-desc block truncate">
-                          {g().worker_ids.length} machines
-                        </span>
-                      </span>
-                      <Show when={sameTarget(target(), { kind: 'group', id: g().id })}>
-                        <Icon name="check" size={13} />
-                      </Show>
-                    </button>
-                  )}
-                </For>
-              </Show>
-
-              <Show when={allLabels().length > 0}>
-                <div class="sy-menu-heading">Labels</div>
-                <For each={allLabels()}>
-                  {(lbl) => (
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      class="sy-menu-item items-center"
-                      aria-checked={
-                        sameTarget(target(), { kind: 'label', label: lbl }) ? 'true' : 'false'
-                      }
-                      onClick={() => pickTarget({ kind: 'label', label: lbl })}
-                    >
-                      <Icon name="sparkle" size={13} />
-                      <span class="flex-1 min-w-0 sy-menu-label truncate">{lbl}</span>
-                      <Show when={sameTarget(target(), { kind: 'label', label: lbl })}>
-                        <Icon name="check" size={13} />
-                      </Show>
-                    </button>
-                  )}
-                </For>
-              </Show>
-
-              <Show when={workers().length > 0}>
-                <div class="sy-menu-heading">Machines</div>
-                <For each={workers()} keyed={(w) => w.id}>
-                  {(w) => (
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      class="sy-menu-item items-center"
-                      aria-checked={
-                        sameTarget(target(), { kind: 'machine', id: w().id }) ? 'true' : 'false'
-                      }
-                      onClick={() => pickTarget({ kind: 'machine', id: w().id })}
-                    >
-                      <Icon name="server" size={13} />
-                      <span class="flex-1 min-w-0">
-                        <span class="sy-menu-label block truncate">{w().name}</span>
-                        <span class="sy-menu-desc block truncate">
-                          {w().status === 'online' ? w().os || 'online' : 'offline'}
-                        </span>
-                      </span>
-                      <Show when={sameTarget(target(), { kind: 'machine', id: w().id })}>
-                        <Icon name="check" size={13} />
-                      </Show>
-                    </button>
-                  )}
-                </For>
-              </Show>
-            </Show>
-          </KPopover.Content>
-        </KPopover.Portal>
-      </KPopover>
-    </Show>
-  );
-}
-
 function WorkspaceFolderChip(props: {
   workFolder: string;
   onWorkFolderChange?: (folder: string) => void;
 }) {
   const [open, setOpen] = createSignal(false);
-  const [draft, setDraft] = createSignal('');
 
   const folderLabel = createMemo(() =>
     props.workFolder ? displayFolder(props.workFolder) : 'Workspace folder',
   );
-  const normalized = createMemo(() => normalizeFolder(draft()));
-  const warning = createMemo(() =>
-    normalized().error ? '' : osSpecificWarning(normalized().path),
-  );
-
-  createEffect(
-    () => open(),
-    (isOpen) => {
-      if (isOpen) setDraft(props.workFolder ? displayFolder(props.workFolder) : '');
-    },
-  );
-
-  const apply = () => {
-    const res = normalized();
-    if (res.error) return;
-    setOpen(false);
-    props.onWorkFolderChange?.(res.path);
-  };
 
   return (
-    <KPopover
-      open={open()}
-      onOpenChange={(next) => setOpen(next)}
-      placement="top-start"
-      gutter={8}
-    >
-      <Tooltip text="The folder in each machine's home where this chat's work starts">
-        <KPopover.Trigger
-          as="button"
-          type="button"
-          class="sy-btn sy-btn-sm gap-1.5"
-          data-testid="context-workspace-folder"
-          aria-label={`Workspace folder: ${folderLabel()}`}
-        >
-          <Icon name="folder" size={12} />
-          <span class="max-w-[200px] truncate font-mono-ide">{folderLabel()}</span>
-        </KPopover.Trigger>
-      </Tooltip>
-
-      <KPopover.Portal>
-        <KPopover.Content
-          role="dialog"
-          aria-label="Workspace folder"
-          class="sy-menu sy-menu-up sy-popover-panel z-50 outline-none w-[320px] p-2.5 space-y-2"
-        >
-          <form
-            class="space-y-2"
-            onSubmit={(ev) => {
-              ev.preventDefault();
-              apply();
-            }}
-          >
-            <div class="fs-11.5 font-medium text-[var(--sy-text-secondary)]">
-              Workspace folder for this chat
-            </div>
-            <input
-              type="text"
-              class="sy-field sy-field-sm w-full font-mono-ide"
-              placeholder="~/src"
-              value={draft()}
-              onInput={(ev) => setDraft(ev.currentTarget.value)}
-            />
-            <Show when={normalized().error}>
-              {(err) => (
-                <p class="m-0 fs-11 text-[var(--sy-red)]" role="alert">
-                  {err()}
-                </p>
-              )}
-            </Show>
-            <Show when={warning()}>
-              {(w) => <p class="m-0 fs-11 text-[var(--sy-amber)]">{w()}</p>}
-            </Show>
-            <div class="flex justify-end gap-1.5">
-              <button
-                type="button"
-                class="sy-btn sy-btn-sm"
-                onClick={() => setOpen(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                class="sy-btn sy-btn-sm sy-btn-soft"
-                disabled={!!normalized().error}
-              >
-                Save
-              </button>
-            </div>
-          </form>
-        </KPopover.Content>
-      </KPopover.Portal>
-    </KPopover>
+    <Tooltip text="The folder in each machine's home where this chat's work starts">
+      <Popover
+        open={open()}
+        onOpenChange={setOpen}
+        label="Workspace folder"
+        role="dialog"
+        placement="top-start"
+        closeOnSelect={false}
+        panelClass="w-[320px] p-2"
+        triggerClass="sy-btn sy-btn-sm gap-1.5"
+        triggerTestId="context-workspace-folder"
+        triggerAriaLabel={`Workspace folder: ${folderLabel()}`}
+        trigger={
+          <>
+            <Icon name="folder" size={12} />
+            <span class="max-w-[200px] truncate font-mono-ide">{folderLabel()}</span>
+          </>
+        }
+      >
+        <WorkspaceFolderInput
+          label="Workspace folder for this chat"
+          value={props.workFolder}
+          onValueChange={(f) => {
+            setOpen(false);
+            props.onWorkFolderChange?.(f);
+          }}
+        />
+      </Popover>
+    </Tooltip>
   );
 }
 
@@ -501,9 +175,9 @@ export function ContextBar(props: ContextBarProps) {
         >
           <Show
             when={props.scopeMode}
-            fallback={<MachinePickerChip mode="host" workerId={workerId()} locked={true} />}
+            fallback={<MachineTargetPicker mode="host" workerId={workerId()} locked={true} />}
           >
-            <MachinePickerChip
+            <MachineTargetPicker
               mode="scope"
               value={scope()}
               onValueChange={(next) => props.onScopeChange?.(next)}
@@ -540,14 +214,14 @@ export function ContextBar(props: ContextBarProps) {
         <Show
           when={props.scopeMode}
           fallback={
-            <MachinePickerChip
+            <MachineTargetPicker
               mode="host"
               workerId={workerId()}
               onWorkerChange={(wid) => props.onChange?.({ workerId: wid, cwd: '~', branch: '' })}
             />
           }
         >
-          <MachinePickerChip
+          <MachineTargetPicker
             mode="scope"
             value={scope()}
             onValueChange={(next) => props.onScopeChange?.(next)}
@@ -582,9 +256,10 @@ export function ContextBar(props: ContextBarProps) {
 
               <KPopover.Portal>
                 <KPopover.Content
+                  data-kb-top-layer=""
                   role="dialog"
                   aria-label="Checkout"
-                  class="sy-menu sy-menu-up sy-popover-panel z-50 outline-none w-[340px]"
+                  class="sy-menu sy-menu-up z-50 outline-none w-[340px] max-w-[calc(100vw-16px)]"
                 >
                   <div class="max-h-[220px] overflow-y-auto">
                     <Show when={checkouts().length > 0}>
@@ -694,9 +369,10 @@ export function ContextBar(props: ContextBarProps) {
 
             <KPopover.Portal>
               <KPopover.Content
+                data-kb-top-layer=""
                 role="menu"
                 aria-label="Branch"
-                class="sy-menu sy-menu-up sy-popover-panel z-50 outline-none w-[260px] max-h-[300px] overflow-y-auto"
+                class="sy-menu sy-menu-up z-50 outline-none w-[260px] max-w-[calc(100vw-16px)] max-h-[300px] overflow-y-auto"
               >
                 <For each={branchOptions()} keyed={(c) => c.key}>
                   {(c) => (

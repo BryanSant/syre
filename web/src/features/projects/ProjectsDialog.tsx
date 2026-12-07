@@ -429,9 +429,9 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
   return (
     <>
       <ModalDialog
-        open={props.open ?? true}
+        open={(props.open ?? true) && !runsOf()}
         onOpenChange={(next) => {
-          if (!next) props.onClose();
+          if (!next && !runsOf()) props.onClose();
         }}
         labelledBy="sy-projects-title"
         panelClass="w-full max-w-2xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 max-h-[86vh] overflow-y-auto"
