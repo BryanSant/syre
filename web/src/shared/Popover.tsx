@@ -6,7 +6,7 @@ import {
   type PopoverTriggerProps,
 } from '@kobalte/core/popover';
 import type { PolymorphicProps } from '@kobalte/core/polymorphic';
-import { Show, omit, onSettled } from 'solid-js';
+import { Show, omit, onSettled, untrack } from 'solid-js';
 import type { JSX, ValidComponent } from '@solidjs/web';
 import { fadeOutDetached } from './motion/motion';
 import { usePhoneSignal } from '../views/media';
@@ -24,6 +24,20 @@ export type PopoverPlacement =
 export type PopoverRole = 'menu' | 'listbox' | 'dialog';
 
 const ITEM_SELECTOR = '[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"]';
+
+/** Where focus starts in a panel: its [autofocus] or first field, else the checked or first item, else the panel. */
+function focusInitial(panel: HTMLElement): void {
+  const auto = panel.querySelector<HTMLElement>('[autofocus],input:not([type="hidden"]),textarea');
+  if (auto) {
+    auto.focus({ preventScroll: true });
+    return;
+  }
+  const items = Array.from(panel.querySelectorAll<HTMLElement>(ITEM_SELECTOR)).filter(
+    (el) => el.getAttribute('aria-disabled') !== 'true' && !(el as HTMLButtonElement).disabled,
+  );
+  const checked = items.find((i) => i.getAttribute('aria-checked') === 'true');
+  (checked ?? items[0] ?? panel).focus({ preventScroll: true });
+}
 
 /**
  * Kobalte's popover root, modal on phone widths: there the panel is a bottom sheet over a
@@ -65,12 +79,37 @@ function SheetContent<T extends ValidComponent = 'div'>(props: PolymorphicProps<
 
 /** The open panel: created when the popover opens, disposed (and faded out) when it closes. */
 function SheetPanel(props: PolymorphicProps<'div', PopoverContentProps<'div'>>) {
+  const ctx = usePopoverContext();
   let panel: HTMLElement | undefined;
-  const others = omit(props, 'class', 'ref');
+  // A click or focus elsewhere closed it: focus stays where the user put it.
+  let interactedOutside = false;
+  const others = omit(props, 'class', 'ref', 'onInteractOutside');
   onSettled(() => {
     // Kobalte's positioner wraps the panel; on phones it is the sheet's frame and scrim.
     const frame = panel?.parentElement?.hasAttribute('data-popper-positioner') ? panel.parentElement : panel;
-    return () => fadeOutDetached([frame]);
+    // A modal popover (phones) has Kobalte's focus trap, which moves focus in and back out.
+    // A non-modal one has none: focus goes into the panel here, and back to the trigger
+    // when the panel closes with focus still in it (Escape, choosing an item).
+    const modal = untrack(() => ctx.isModal());
+    if (!modal && panel && !panel.contains(document.activeElement)) {
+      const ev = new CustomEvent('focusScope.autoFocusOnMount', { cancelable: true });
+      const own = untrack(() => props.onOpenAutoFocus);
+      if (typeof own === 'function') own(ev);
+      if (!ev.defaultPrevented) focusInitial(panel);
+    }
+    return () => {
+      const active = document.activeElement;
+      const focusWasInside =
+        !!panel && !interactedOutside && (panel.contains(active) || active === document.body || active === null);
+      fadeOutDetached([frame]);
+      if (!modal && focusWasInside) {
+        const trigger = untrack(() => ctx.triggerRef());
+        queueMicrotask(() => {
+          const now = document.activeElement;
+          if (trigger?.isConnected && (now === document.body || now === null)) trigger.focus({ preventScroll: true });
+        });
+      }
+    };
   });
   return (
     <KPopover.Content
@@ -82,6 +121,11 @@ function SheetPanel(props: PolymorphicProps<'div', PopoverContentProps<'div'>>) 
         },
         props.ref,
       ]}
+      onInteractOutside={(ev: CustomEvent) => {
+        interactedOutside = true;
+        const own = props.onInteractOutside;
+        if (typeof own === 'function') own(ev as Parameters<typeof own>[0]);
+      }}
       class={['sy-popover-panel', props.class]}
     />
   );
