@@ -21,8 +21,16 @@ consistent snapshot (database, a bundle per repo, configuration and keys) that `
 restore` puts into an empty home, and a hosted repo can be mirrored to a machine, kept in
 sync over its link after every push ([githost.md](githost.md)).
 
-Deliberately not in M1: an OCI registry and container services (F6: services are
-single binaries); host
+**F6 part a, the registry, is built:** the hub serves the OCI Distribution API at
+`/v2/` over its blob store (`docker login`/`push`/`pull` with a Syre token; repositories
+named `<project>/<name>`), passes the OCI conformance suite in CI, and Syre has its own OCI
+client (`internal/oci`: push and pull image layouts and the archives runtimes save, to and
+from any registry). The blob store has one deletion path, a mark and sweep collector
+over every domain's references ([registry.md](registry.md)). Part b (`[[image]]` steps,
+`compose` services) is not built yet.
+
+Deliberately not in M1: container services (F6 part b: services are single binaries);
+host
 provisioning, runbooks and scheduled maintenance (F7); third-party trackers, CI, alert
 sources and blob backends (F8); deploy targets other than Linux; charts in the Ship view;
 delivery without a person's Approve (decision 10, revisited with the decision timing);
@@ -406,11 +414,13 @@ latest passed run on its default branch and pins each service's artifact digest.
 passed runs (`retention_artifact_runs`, 10) and any artifact whose blob something else
 still needs: a domain adds a `blob.Referrer` to the composition root's `Pins` (the
 deploy domain's live releases), whose digests are kept with the artifacts that name them. Other artifact rows
-go. Then the blob domain's sweep deletes blobs no Referrer names (the pipeline domain names
-its artifacts' blobs; Pins name the rest) once they are a day old and were not just
-confirmed to a machine (an upload whose result has not arrived yet). A Referrer that fails
-stops the pass from deleting any artifact or blob.
-Settings → Storage shows the blob store's size.
+go. Then the blob domain's collector, the one path that deletes blobs, marks every digest
+a Referrer names (the pipeline domain its artifacts' blobs; Pins the rest: live
+releases, pending mirror bundles, the registry's images) and sweeps the others once they
+are a day old and were not just kept (an upload whose result has not arrived yet, a
+registry push naming a layer; [registry.md](registry.md#garbage-collection)). A Referrer
+that fails stops the pass from deleting any artifact or blob.
+Settings → Storage shows the blob store's size and the collector's last run.
 
 ## The deploy file
 
@@ -1080,7 +1090,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | F3 Deploy (built: [Deploys](#deploys), [The applier](#the-applier)) | Environments, targets, secret sets, releases, deploys; `internal/deploy` and the syred applier (`internal/worker/deploy`: release directories, systemd user units, health gate, rollback); `deploy.*` messages; the production approval card | A merged change reaches staging by itself and production after one tap; a failed health gate rolls back |
 | F4 Checks and incidents (built: [Checks and incidents](#checks-and-incidents), [The Ship view](#the-ship-view), [Decision timing](#decision-timing)) | `check.state`; incidents by fingerprint; rollback in the watch window; bug issues; the loop guard; pulse triggers; a minimal Ship view; decision timing; retention of releases, deploys and incidents; `syred uninstall` stops deployed services | A broken release on a VPS is rolled back, files one bug, is fixed by Autopilot, and the incident resolves after Review and one approval |
 | F5 Git host (built: [githost.md](githost.md)) | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; `syre backup` / `syre restore`; a mirror of a repo on a machine, synced over its link | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
-| F6 Registry and containers | `/v2/` over the blob store; `[[image]]` steps; `compose` services pinned by digest; blob GC | A container service is built, stored, deployed and monitored with no external forge or registry |
+| F6 Registry and containers (part a built: [registry.md](registry.md)) | `/v2/` over the blob store, conformance in CI; Syre's OCI client; blob GC by mark and sweep; then (part b) `[[image]]` steps; `compose` services pinned by digest | A container service is built, stored, deployed and monitored with no external forge or registry |
 | F7 Runbooks and maintenance | `.syre/host.toml` (check, apply, check; privileged steps under a per-environment grant); runbooks proven on a disposable guest; threshold checks on a schedule | A fresh VPS is taken from bare to serving by a reviewed runbook |
 | F8 Adapters | Trackers (GitHub Issues, Linear, Jira), Bitbucket, commit checks from external CI, ref polling, external registries, alert sources, S3 and GCS blob backends, `gitops` deployer | Each on demand |
 
