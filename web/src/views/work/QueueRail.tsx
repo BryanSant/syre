@@ -47,6 +47,7 @@ import {
   formatWaitBadge,
   nextStoryTransitionAt,
   queuedLabel,
+  shownLineKeys,
 } from './queue-logic';
 import './QueueRail.css';
 
@@ -132,7 +133,7 @@ function QueueChildrenTree(props: {
             >
               <For each={sec().lines} keyed={(c) => c.key}>
                 {(c) => (
-                  <li>
+                  <li data-flip-id={c().key}>
                     <QueueChildLine
                       line={c()}
                       activeId={props.activeId}
@@ -569,16 +570,17 @@ export function QueueRail(props: QueueRailProps) {
   };
 
   // Lines glide when they change place (a task starting moves it from queued to running,
-  // a project with news moves up) and fade in and out as they come and go.
+  // a project with news moves up) and fade in and out as they come and go, a row's
+  // children too as they are opened and closed.
   let queueEl: HTMLElement | undefined;
   createFlip({
     host: () => queueEl,
     keys: () =>
       groups().flatMap((g) => [
         `group:${g.key}`,
-        ...g.inFlight.map((l) => l.key),
-        ...(isExpanded(g.key) ? g.queued.map((l) => l.key) : []),
-        ...g.done.map((l) => l.key),
+        ...shownLineKeys(g.inFlight, isChildrenCollapsed),
+        ...(isExpanded(g.key) ? shownLineKeys(g.queued, isChildrenCollapsed) : []),
+        ...shownLineKeys(g.done, isChildrenCollapsed),
       ]),
     reset: () => view(),
   });

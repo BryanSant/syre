@@ -577,6 +577,24 @@ export function childSections(children: readonly StoryLine[]): ChildSection[] {
   });
 }
 
+/**
+ * The keys of the rows on show, in display order: each line, then, when its children are
+ * open, theirs by section, recursively (what the Work Queue's motion follows).
+ */
+export function shownLineKeys(lines: readonly StoryLine[], collapsed: (l: StoryLine) => boolean): string[] {
+  const out: string[] = [];
+  const walk = (list: readonly StoryLine[]) => {
+    for (const l of list) {
+      out.push(l.key);
+      if (l.children?.length && !collapsed(l)) {
+        for (const sec of childSections(l.children)) walk(sec.lines);
+      }
+    }
+  };
+  walk(lines);
+  return out;
+}
+
 export function terminalLine(mi: WorkItem, inp: StoryInputs): StoryLine {
   const you = mi.control === 'YOU';
   const t = terminalState(mi, inp.terminalActivity?.(mi.id));

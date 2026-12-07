@@ -33,6 +33,7 @@ import {
   lineSubtitle,
   nextStoryTransitionAt,
   queuedLabel,
+  shownLineKeys,
 } from './queue-logic';
 import {
   askAvailability,
@@ -1027,6 +1028,19 @@ describe('the ownership tree in the Work Queue', () => {
     expect(lineSubtitle({ ...base, nowByOrchestrator: true }, true)).toBe('Run: go test');
     expect(lineSubtitle({ ...base, stalled: true }, true)).toBe('Run: go test');
     expect(lineSubtitle({ ...base, children: undefined }, true)).toBe('Run: go test');
+  });
+
+  it('the rows on show are the lines and, under an open row, its children by section', () => {
+    const l = (key: string, nodeKind?: NodeKind, children?: StoryLine[]) => ({ key, nodeKind, children }) as StoryLine;
+    const sub = l('sub', 'subagent', [l('sub-sh', 'shell')]);
+    const row = l('row', undefined, [l('srv', 'server'), sub, l('sh', 'shell')]);
+    const open = new Set<string>();
+    const collapsed = (x: StoryLine) => !open.has(x.key);
+    expect(shownLineKeys([row, l('next')], collapsed)).toEqual(['row', 'next']);
+    open.add('row');
+    expect(shownLineKeys([row, l('next')], collapsed)).toEqual(['row', 'sub', 'sh', 'srv', 'next']);
+    open.add('sub');
+    expect(shownLineKeys([row], collapsed)).toEqual(['row', 'sub', 'sub-sh', 'sh', 'srv']);
   });
 
   it('shows every running node exactly once, under its parent, never at the top with a parent (random trees)', () => {
