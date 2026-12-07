@@ -524,6 +524,7 @@ export function AutopilotPolicySettings() {
               rows={10}
               class="sy-field w-full font-mono-ide fs-11"
               data-testid="policy-json-textarea"
+              aria-label="Autopilot policy JSON"
               readonly={mode() === 'export'}
               value={jsonBuffer()}
               onInput={(e) => setJsonBuffer(e.currentTarget.value)}
@@ -624,6 +625,7 @@ export function AutopilotPolicySettings() {
                   <select
                     class="sy-field w-full max-w-sm"
                     data-testid="project-question-autonomy"
+                    aria-label="Decision autonomy level for this project"
                     value={projectQuestionAutonomy()}
                     onChange={(e) => setProjectQuestionAutonomy(e.currentTarget.value)}
                   >
@@ -910,6 +912,7 @@ export function AutopilotPolicySettings() {
                             type="text"
                             class="sy-field sy-field-sm"
                             placeholder="Rule name"
+                            aria-label="Rule name"
                             data-testid={`routing-rule-name-${rIdx}`}
                             value={rule().name || ''}
                             onInput={(e) =>
@@ -984,6 +987,7 @@ export function AutopilotPolicySettings() {
                                   type="text"
                                   class="sy-field sy-field-sm font-mono-ide"
                                   placeholder="agent (e.g. claude)"
+                                  aria-label="Agent"
                                   data-testid={`routing-pool-agent-${rIdx}-${eIdx}`}
                                   value={entry().agent || ''}
                                   onInput={(e) =>
@@ -996,6 +1000,7 @@ export function AutopilotPolicySettings() {
                                   type="text"
                                   class="sy-field sy-field-sm font-mono-ide"
                                   placeholder="model (optional)"
+                                  aria-label="Model (optional)"
                                   value={entry().model || ''}
                                   onInput={(e) =>
                                     updateRoutingEntry(selectedStage(), rIdx, eIdx, {
@@ -1007,6 +1012,7 @@ export function AutopilotPolicySettings() {
                                   type="text"
                                   class="sy-field sy-field-sm font-mono-ide"
                                   placeholder="effort (low/med/high)"
+                                  aria-label="Effort (low, med or high)"
                                   value={entry().effort || ''}
                                   onInput={(e) =>
                                     updateRoutingEntry(selectedStage(), rIdx, eIdx, {
@@ -1019,6 +1025,7 @@ export function AutopilotPolicySettings() {
                                     type="text"
                                     class="sy-field sy-field-sm font-mono-ide flex-1"
                                     placeholder="account_id (opt)"
+                                    aria-label="Account id (optional)"
                                     value={entry().account_id || ''}
                                     onInput={(e) =>
                                       updateRoutingEntry(selectedStage(), rIdx, eIdx, {

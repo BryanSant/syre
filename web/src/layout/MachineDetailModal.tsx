@@ -961,6 +961,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
               type="text"
               class="sy-field sy-field-sm flex-1 font-mono-ide"
               data-testid="workspace-root-input"
+              aria-label="Add a workspace root"
               placeholder={workspaceRootPlaceholder()}
               value={workspaceRootDraft()}
               disabled={workspaceRootsBusy()}

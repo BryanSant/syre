@@ -425,6 +425,7 @@ export function CredentialVaultSettings() {
                     class="sy-field flex-1 font-mono-ide"
                     type="text"
                     placeholder="Paste authorization code"
+                    aria-label="Authorization code"
                     name="vault_paste_code"
                     value={pastedCode()}
                     onInput={(e) => setPastedCode(e.currentTarget.value)}
@@ -445,6 +446,7 @@ export function CredentialVaultSettings() {
                     type="text"
                     placeholder="Remote browser? Paste http://localhost:.../callback?code=... URL here"
                     name="vault_paste_cb"
+                    aria-label="Callback URL from a remote browser"
                     value={pastedCallbackUrl()}
                     onInput={(e) => setPastedCallbackUrl(e.currentTarget.value)}
                   />

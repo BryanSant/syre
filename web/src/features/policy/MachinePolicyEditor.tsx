@@ -204,6 +204,7 @@ export function MachinePolicyEditor(props: MachinePolicyEditorProps) {
             step="5"
             class="w-full accent-[var(--sy-blue)]"
             data-testid="policy-share-slider"
+            aria-label="Syre Share"
             value={draft().sharePct}
             onInput={(e) => set('sharePct', Number(e.currentTarget.value))}
           />

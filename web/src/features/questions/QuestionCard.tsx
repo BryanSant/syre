@@ -1039,6 +1039,7 @@ export function QuestionCard(props: QuestionCardProps) {
                     type="text"
                     class="sy-field flex-1 min-w-0 h-7 fs-12"
                     data-testid="question-revert-input"
+                    aria-label="Replacement answer"
                     placeholder="Type replacement answer to revert & re-run…"
                     value={revertText()}
                     onInput={(ev) => setRevertText(ev.currentTarget.value)}

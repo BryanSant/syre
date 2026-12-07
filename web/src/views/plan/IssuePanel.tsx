@@ -727,6 +727,7 @@ export function IssuePanel(props: IssuePanelProps) {
               <select
                 class="sy-field sy-field-sm flex-1 min-w-[8rem]"
                 data-testid="add-repo"
+                aria-label="Repo to add"
                 value={repoPick()}
                 onChange={(ev) => setRepoPick(ev.currentTarget.value)}
               >
@@ -780,6 +781,7 @@ export function IssuePanel(props: IssuePanelProps) {
               <select
                 class="sy-field sy-field-sm flex-1 min-w-[8rem]"
                 data-testid="add-blocker"
+                aria-label="Blocker to add"
                 value={blockerPick()}
                 onChange={(ev) => setBlockerPick(ev.currentTarget.value)}
               >
@@ -889,6 +891,7 @@ export function IssuePanel(props: IssuePanelProps) {
             <input
               class="sy-field sy-field-sm flex-1"
               data-testid="issue-verify"
+              aria-label="Verify"
               value={verify()}
               onInput={(ev) => setVerify(ev.currentTarget.value)}
               placeholder="Extra check, run before each repo's pipeline gate"
@@ -938,6 +941,7 @@ export function IssuePanel(props: IssuePanelProps) {
             <input
               class="sy-field sy-field-sm flex-1"
               data-testid="comment-input"
+              aria-label="Note"
               maxlength={500}
               placeholder="Note"
               value={comment()}

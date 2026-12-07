@@ -289,6 +289,7 @@ export function ContextBar(props: ContextBarProps) {
                   <input
                     type="text"
                     name="chatCwd"
+                    aria-label="Any folder"
                     class="sy-field sy-field-sm w-full font-mono-ide"
                     placeholder="~/project"
                     value={draftPath()}

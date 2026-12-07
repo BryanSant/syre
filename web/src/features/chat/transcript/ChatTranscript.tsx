@@ -2040,6 +2040,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                     class="w-44 bg-transparent fs-12 text-[var(--sy-text)] outline-none placeholder:text-[var(--sy-text-muted)]"
                     placeholder="Find in conversation"
                     data-testid="chat-find-input"
+                    aria-label="Find in conversation"
                     value={findQuery()}
                     onInput={(ev) => onFindInput(ev.currentTarget.value)}
                     onKeyDown={onFindKeyDown}

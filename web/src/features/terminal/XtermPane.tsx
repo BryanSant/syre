@@ -900,6 +900,7 @@ export function XtermPane(props: XtermPaneProps) {
                   }}
                   class="w-40 bg-transparent fs-11 font-mono-ide text-[var(--sy-text)] outline-none placeholder:text-[#6b6d75]"
                   placeholder="Find in scrollback"
+                  aria-label="Find in scrollback"
                   data-testid="term-find-input"
                   value={findQuery()}
                   onInput={(ev) => setFindQuery(ev.currentTarget.value)}

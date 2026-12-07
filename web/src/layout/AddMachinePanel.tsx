@@ -696,6 +696,7 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
                               value={containerFilter()}
                               onInput={(e) => setContainerFilter(e.currentTarget.value)}
                               placeholder="Filter containers..."
+                              aria-label="Filter containers"
                               class="sy-field w-full fs-11.5"
                             />
                             <For each={filteredContainers(host())}>
@@ -876,6 +877,7 @@ export function AddMachinePanel(props: AddMachinePanelProps) {
               value={customSshTarget()}
               onInput={(e) => setCustomSshTarget(e.currentTarget.value)}
               placeholder="user@host"
+              aria-label="How ssh reaches the machine (user@host)"
               autocomplete="off"
               spellcheck="false"
               class="sy-field flex-1 fs-12.5"
