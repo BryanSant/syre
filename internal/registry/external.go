@@ -17,6 +17,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/events"
+	"github.com/BryanSant/syre/internal/gcpauth"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/ratelimit"
@@ -454,7 +455,7 @@ func (e *Externals) SetCredential(ctx context.Context, host string, in Credentia
 			break
 		}
 		if in.ServiceAccountJSON != "" {
-			k, err := parseServiceAccount([]byte(in.ServiceAccountJSON))
+			k, err := gcpauth.ParseServiceAccount([]byte(in.ServiceAccountJSON))
 			if err != nil {
 				return ExternalRegistry{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 			}

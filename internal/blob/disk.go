@@ -54,6 +54,9 @@ func (d *Disk) Dir() string { return filepath.Dir(d.root) }
 // MaxSize is the largest blob the store accepts (0: no limit).
 func (d *Disk) MaxSize() int64 { return d.maxSize }
 
+// Location is where the blobs are: the store's directory.
+func (d *Disk) Location() string { return d.Dir() }
+
 func (d *Disk) path(dg Digest) string {
 	h := dg.Hex()
 	return filepath.Join(d.root, h[:2], h)

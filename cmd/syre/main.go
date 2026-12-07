@@ -117,6 +117,7 @@ func newRootCmd() *cobra.Command {
 		newGitCredentialCmd(),
 		newBackupCmd(),
 		newRestoreCmd(),
+		newBlobsCmd(),
 		newTokenCmd(),
 		newStatusCmd(),
 		newDispatchCmd(),

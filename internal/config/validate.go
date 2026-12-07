@@ -41,6 +41,27 @@ func (c ControllerConfig) Validate() error {
 	if c.Blobs.MaxSizeMB < 0 {
 		errs = append(errs, fmt.Errorf("blobs.max_size_mb %d is negative", c.Blobs.MaxSizeMB))
 	}
+	switch k := c.Blobs.Kind(); k {
+	case BlobBackendDisk:
+		if c.Blobs.Bucket != "" || c.Blobs.Endpoint != "" || c.Blobs.AccessKeyID != "" || c.Blobs.SecretAccessKey != "" || c.Blobs.ServiceAccount != "" {
+			errs = append(errs, fmt.Errorf("blobs: bucket, endpoint and credentials are an s3 or gcs backend's; set blobs.backend"))
+		}
+	case BlobBackendS3, BlobBackendGCS:
+		if strings.TrimSpace(c.Blobs.Bucket) == "" {
+			errs = append(errs, fmt.Errorf("blobs.backend %q needs blobs.bucket", k))
+		}
+		if k == BlobBackendS3 && c.Blobs.ServiceAccount != "" {
+			errs = append(errs, fmt.Errorf("blobs.service_account is a gcs backend's"))
+		}
+		if k == BlobBackendGCS && (c.Blobs.AccessKeyID != "" || c.Blobs.SecretAccessKey != "" || c.Blobs.SessionToken != "" || c.Blobs.Region != "") {
+			errs = append(errs, fmt.Errorf("blobs.access_key_id, secret_access_key, session_token and region are an s3 backend's"))
+		}
+		if k == BlobBackendS3 && (c.Blobs.AccessKeyID == "") != (c.Blobs.SecretAccessKey == "") {
+			errs = append(errs, fmt.Errorf("blobs: set access_key_id and secret_access_key together, or neither (the hub then reads $AWS_ACCESS_KEY_ID and $AWS_SECRET_ACCESS_KEY)"))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("blobs.backend %q is not %s, %s or %s", k, BlobBackendDisk, BlobBackendS3, BlobBackendGCS))
+	}
 	if c.Git.MaxRequestMB < 0 || c.Git.TimeoutMinutes < 0 {
 		errs = append(errs, fmt.Errorf("git.max_request_mb and git.timeout_minutes must not be negative"))
 	}

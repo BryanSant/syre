@@ -1,8 +1,9 @@
 // Package sigv4 signs HTTP requests with AWS Signature Version 4, with the standard
-// library only (docs/design/registry.md, "External registries"). Syre calls one AWS API,
-// ECR's GetAuthorizationToken, so it carries this minimal signer instead of the AWS SDK:
-// header signing of a request whose body is in memory, nothing else (no presigned URLs,
-// no chunked payloads, no S3 path quirks).
+// library only. Syre signs two kinds of AWS calls with it instead of carrying the AWS
+// SDK: ECR's GetAuthorizationToken (docs/design/registry.md, "External registries") and
+// the S3 protocol of the hub's blob store in a bucket (docs/design/blobs.md: the caller
+// sets X-Amz-Content-Sha256 before signing). Header signing of a request whose body is
+// in memory, nothing else: no presigned URLs, no chunked payloads.
 package sigv4
 
 import (

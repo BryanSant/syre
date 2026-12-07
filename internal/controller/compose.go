@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -103,16 +104,19 @@ var errRetentionSkip = errors.New("skipped this pass")
 
 // compose builds the factory domains of s's hub from its configuration.
 func (s *Server) compose(cfg config.ControllerConfig) error {
-	// The blob store (pipeline artifacts) lives in [blobs] dir, else next to the database.
+	// The blob store (pipeline artifacts, images, bundles) is the disk in [blobs] dir (else
+	// next to the database), or the bucket [blobs] backend names; the registry's uploads in
+	// progress stay on the disk either way.
 	var disk blob.Store
 	var maxBlob int64
 	uploads := ""
 	if dir := blobsDir(cfg); dir != "" {
-		bs, err := blob.NewDisk(dir, cfg.Blobs.MaxBytes())
+		bs, err := openBlobStore(cfg.Blobs, dir, s.hub.secretBox, os.Getenv)
 		if err != nil {
 			return fmt.Errorf("open the blob store: %w", err)
 		}
 		disk, maxBlob, uploads = bs, cfg.Blobs.MaxBytes(), filepath.Join(dir, registryUploads)
+		s.hub.goBackground(func(ctx context.Context) { s.hub.checkBlobStore(ctx, bs) })
 	}
 	return s.hub.compose(composeConfig{
 		blobs: disk, maxBlob: maxBlob, registryUploads: uploads, incidents: incidentConfig(cfg.Incidents),
