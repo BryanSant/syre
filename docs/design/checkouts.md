@@ -21,9 +21,17 @@ checkout discovery skips:
 | Path | What |
 |---|---|
 | `<root>/.syre/checkouts/<sid>/<repo>` | A working checkout. `<sid>` is the issue's sid for an issue's run (one directory holds every repo of the issue; it is the issue chat's cwd), else the task's sid (a single-repo PTY task with a branch, `<task sid>-m<n>` for a migrated one), else a forked chat's sid. |
-| `<root>/.syre/clones/<repo>` | The machine's clone of a repo it has no checkout of (fetched before use). Checkouts of such a repo are cloned from it. |
-| `<root>/.syre/linked/<repo>/<path>` | The files `.syre/checkout.toml` links into the repo's checkouts when the machine has no checkout of the repo to take them from; shared by all of them. |
+| `<root>/.syre/clones/<repo id>` | The machine's clone of a repo it has no checkout of (fetched before use). Checkouts of such a repo are cloned from it. |
+| `<root>/.syre/linked/<repo id>/<path>` | The files `.syre/checkout.toml` links into the repo's checkouts when the machine has no checkout of the repo to take them from; shared by all of them. |
 | `<root>/.syre/pipelines/<run sid>/<repo>` | A pipeline run's detached checkout, removed when the run ends. |
+
+Clones and linked files are keyed by the hub's repo id (`TaskRepoBinding.RepoID`, a
+pipeline run's and a restore's `repo_id`), never by the repo's name: two projects may
+each have a repo named `api`, and one shared clone would hand one project's run, and its
+delivery, the other's history. A binding without a repo id has no clone (syred refuses
+it) and no shared linked folder (a plain task in the person's own checkout links from
+that checkout only). The checkout itself stays `<sid>/<repo name>`: one issue, task or
+chat never binds two repos of the same name.
 
 `gitutil.SplitCheckoutPath` is the one test of "a checkout's directory in the layout";
 anything that removes a checkout (`RemoveCheckout`, the `git.checkout.cleanup` message,
@@ -109,7 +117,7 @@ starts:
 - **linked**: each path must be ignored by git (`git check-ignore`) and not tracked
   (`git ls-files`): a linked file can never be committed or snapshotted. Its source is the
   machine's checkout's copy when the machine has a checkout of the repo with that file,
-  else `<root>/.syre/linked/<repo>/<path>`, created empty on demand. It is linked with a
+  else `<root>/.syre/linked/<repo id>/<path>`, created empty on demand. It is linked with a
   symlink on Linux and macOS; on Windows with a symlink when the process may make one
   (Developer Mode or the privilege), else a hard link for a file (same volume). When
   neither works the prep fails with what to do. **Never a silent copy.** A path through a
@@ -153,4 +161,7 @@ repository and the checkout made at its tip instead of the base branch.
 
 Nothing migrates the old layouts. After upgrading, remove what they left (with no task
 running): every `<repo>/.syre-worktrees/` (and `git -C <repo> worktree prune`), and every
-`<work root>/.syre/issues/`. Their branches stay in the repositories.
+`<work root>/.syre/issues/`. Their branches stay in the repositories. The clones and
+linked folders named after a repo (`<work root>/.syre/clones/<repo name>`,
+`<work root>/.syre/linked/<repo name>`) are no longer read: delete them (move any
+linked file you keep into `.syre/linked/<repo id>`).

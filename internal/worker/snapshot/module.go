@@ -521,8 +521,17 @@ func (m *Module) prepare(ctx context.Context, r protocol.SnapshotRestoreRepo, so
 	}
 	seg := gitutil.RefSegmentFor(r.Repo)
 	_, err = checkout.Prepare(ctx, checkout.Options{Checkout: path, Base: base, Repo: seg, Source: source, UserCheckout: user,
-		LinkedDir: gitutil.LinkedSourceDir(root, seg), Branch: branch})
+		LinkedDir: linkedDir(root, r.RepoID), Branch: branch})
 	return err
+}
+
+// linkedDir is the repo's shared folder for linked files ("" without a repo id).
+func linkedDir(root, repoID string) string {
+	key, err := gitutil.RepoDirKey(repoID)
+	if err != nil {
+		return ""
+	}
+	return gitutil.LinkedSourceDir(root, key)
 }
 
 // source is a repository with r's history for a new checkout: the machine's checkout of
@@ -539,7 +548,11 @@ func (m *Module) source(ctx context.Context, r protocol.SnapshotRestoreRepo) (st
 	if err != nil {
 		return "", err
 	}
-	dir := gitutil.CloneDir(root, gitutil.RefSegmentFor(r.Repo))
+	key, err := gitutil.RepoDirKey(r.RepoID)
+	if err != nil {
+		return "", fmt.Errorf("restore %s: %w", r.Repo, err)
+	}
+	dir := gitutil.CloneDir(root, key)
 	if r.Source != nil && r.Source.RemoteURL != "" {
 		if err := m.host.Clone(ctx, r.Source.RemoteURL, dir, r.Source.Hosted); err != nil {
 			return "", fmt.Errorf("clone %s: %w", r.Repo, err)

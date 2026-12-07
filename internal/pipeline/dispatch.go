@@ -53,7 +53,7 @@ func (s *Service) place(ctx context.Context, p fleet.Placer, run Run) {
 		s.markActive(pl.Machine.ID, run.ID)
 		if err := s.fleet.Send(pl.Machine.ID, protocol.MsgPipelineRun, protocol.PipelineRun{
 			RunID: run.ID, RunSID: run.SID, Project: proj.Name,
-			RepoName: repo.Name, RemoteURL: pl.RemoteURL, Hosted: repo.Hosted, CheckoutPath: pl.CheckoutPath,
+			RepoID: repo.ID, RepoName: repo.Name, RemoteURL: pl.RemoteURL, Hosted: repo.Hosted, CheckoutPath: pl.CheckoutPath,
 			Ref: run.Ref, SHA: run.SHA, Pipeline: repo.Pipeline, Container: proj.Container,
 		}); err != nil {
 			if _, rqErr := s.store.RequeueRun(ctx, run.ID, run.Requires, "the machine's link was busy; placed again", 0); rqErr != nil {

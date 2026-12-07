@@ -1,6 +1,8 @@
 package gitutil
 
 import (
+	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 )
@@ -15,11 +17,12 @@ const (
 	// directory per issue, task or forked chat (its sid) with one checkout per repo.
 	CheckoutsDir = "checkouts"
 	// ClonesDir holds the machine's clone of each repo it has no checkout of:
-	// <root>/.syre/clones/<repo>. Checkouts of such a repo are cloned from it.
+	// <root>/.syre/clones/<repo id>. Checkouts of such a repo are cloned from it. Keyed by
+	// the hub's repo id, not the name: two projects may each have a repo named "api".
 	ClonesDir = "clones"
 	// LinkedDir holds the files a repo's .syre/checkout.toml links into its checkouts
 	// when the machine has no checkout of the repo to take them from:
-	// <root>/.syre/linked/<repo>/<path>.
+	// <root>/.syre/linked/<repo id>/<path>.
 	LinkedDir = "linked"
 	// PipelinesDir holds pipeline runs' checkouts, one directory per run, removed when
 	// the run ends: <root>/.syre/pipelines/<run sid>/<repo>.
@@ -37,15 +40,28 @@ func CheckoutPath(root, sid, repo string) string {
 	return filepath.Join(CheckoutWorkdir(root, sid), repo)
 }
 
-// CloneDir is <root>/.syre/clones/<repo>.
-func CloneDir(root, repo string) string {
-	return filepath.Join(root, MetaDir, ClonesDir, repo)
+// CloneDir is <root>/.syre/clones/<repo id>.
+func CloneDir(root, repoID string) string {
+	return filepath.Join(root, MetaDir, ClonesDir, repoID)
 }
 
-// LinkedSourceDir is <root>/.syre/linked/<repo>, where a repo's linked files live when
-// the machine has no checkout of it.
-func LinkedSourceDir(root, repo string) string {
-	return filepath.Join(root, MetaDir, LinkedDir, repo)
+// LinkedSourceDir is <root>/.syre/linked/<repo id>, where a repo's linked files live
+// when the machine has no checkout of it.
+func LinkedSourceDir(root, repoID string) string {
+	return filepath.Join(root, MetaDir, LinkedDir, repoID)
+}
+
+// RepoDirKey is the directory name a repo's clone and linked files go under: its hub id,
+// which must be one path segment.
+func RepoDirKey(repoID string) (string, error) {
+	id := strings.TrimSpace(repoID)
+	if id == "" {
+		return "", errors.New("no repo id")
+	}
+	if err := ValidatePathSegment(id); err != nil {
+		return "", fmt.Errorf("repo id %q: %w", repoID, err)
+	}
+	return id, nil
 }
 
 // PipelineWorkdir is <root>/.syre/pipelines/<runSID>, the parent of that pipeline run's

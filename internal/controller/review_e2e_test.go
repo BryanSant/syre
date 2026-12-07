@@ -248,7 +248,7 @@ func TestReviewEndToEnd(t *testing.T) {
 	}
 	// The checkout's source (the machine's clone of the repo) has origin's new main
 	// through syre-local, without a fetch.
-	if got, want := gitOut(t, gitutil.CloneDir(rootA, "api"), "rev-parse", "refs/remotes/origin/main"), gitOut(t, origin, "rev-parse", "main"); got != want {
+	if got, want := gitOut(t, gitutil.CloneDir(rootA, repos[0].ID), "rev-parse", "refs/remotes/origin/main"), gitOut(t, origin, "rev-parse", "main"); got != want {
 		t.Fatalf("the clone's origin/main %s, origin's main %s", got, want)
 	}
 	if v = view(); len(v.Rounds) != 2 || v.LastVerdict == nil || v.LastVerdict.Verdict != review.VerdictApproved {

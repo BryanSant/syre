@@ -410,7 +410,13 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 	if _, err := os.Stat(gitutil.CheckoutPath(r.rootB, tk.SID, "app")); !os.IsNotExist(err) {
 		t.Fatalf("app's checkout is still on big: %v", err)
 	}
-	appB := gitutil.CloneDir(r.rootB, "app")
+	var appID string
+	for _, repo := range r.repos {
+		if repo.Name == "app" {
+			appID = repo.ID
+		}
+	}
+	appB := gitutil.CloneDir(r.rootB, appID)
 	if out := gitT(t, appB, "branch", "--list", "syre/"+tk.SID); out != "" {
 		t.Fatalf("big's clone of app got the branch: %q", out)
 	}

@@ -362,7 +362,7 @@ puts the run back in the queue placed by them; after three refusals it ends in `
 work), then:
 
 1. finds the checkout the hub named, else clones the remote under
-   `<workdir root>/.syre/clones/<repo>` (shared with issue runs; a clone there is fetched);
+   `<workdir root>/.syre/clones/<repo id>` (shared with issue runs; a clone there is fetched);
 2. resolves the commit, fetching it from the primary remote when the checkout does not have
    it (a ref is the remote's branch, not a stale local one); a commit that cannot be had
    ends the run in `error`;

@@ -236,7 +236,11 @@ func checkout(ctx context.Context, workdirRoot string, allowedRoots []string, p 
 	if strings.TrimSpace(p.RemoteURL) == "" {
 		return "", fmt.Errorf("no checkout of %s here and no remote to clone it from", p.RepoName)
 	}
-	dir := gitutil.CloneDir(workdirRoot, p.RepoName)
+	key, err := gitutil.RepoDirKey(p.RepoID)
+	if err != nil {
+		return "", fmt.Errorf("clone %s: %w", p.RepoName, err)
+	}
+	dir := gitutil.CloneDir(workdirRoot, key)
 	cctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
 	if err := clone(cctx, p.RemoteURL, dir, p.Hosted); err != nil {

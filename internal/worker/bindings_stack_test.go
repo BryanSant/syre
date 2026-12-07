@@ -62,7 +62,7 @@ func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 		t.Fatalf("expected B checkout to contain A's change, got %q (%v)", string(got), err)
 	}
 
-	// 2. Remote-only blocker branch (no local checkout; syred clones into .syre/clones/remote-demo).
+	// 2. Remote-only blocker branch (no local checkout; syred clones into .syre/clones/<its repo id>).
 	remoteOrigin := filepath.Join(t.TempDir(), "remote-demo")
 	initTestRepo(t, remoteOrigin, "main")
 	gitRun(t, remoteOrigin, "checkout", "-b", "syre/irem")
@@ -75,6 +75,7 @@ func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 	gitRun(t, remoteOrigin, "checkout", "main")
 
 	provRem, err := provisionBindings(ctx, []string{workdirRoot}, workdirRoot, "ib2", "ib2", []protocol.TaskRepoBinding{{
+		RepoID:       "repo-remote-demo",
 		RepoName:     "remote-demo",
 		RemoteURL:    remoteOrigin,
 		BaseBranch:   "main",

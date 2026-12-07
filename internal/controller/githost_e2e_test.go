@@ -13,6 +13,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/githost"
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/pipeline"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -174,7 +175,7 @@ func TestHostedRepoEndToEnd(t *testing.T) {
 		return run
 	}
 	waitPassed("the first run passed on the builder", run1.ID)
-	buildClone := filepath.Join(buildRoot, ".syre", "clones", "api")
+	buildClone := gitutil.CloneDir(buildRoot, repo.ID)
 	if origin := gitOut(t, buildClone, "remote", "get-url", "origin"); origin != cs.ts.URL+"/git/Hosted/api.git" {
 		t.Fatalf("the builder's clone's origin is %s", origin)
 	}
@@ -198,7 +199,7 @@ func TestHostedRepoEndToEnd(t *testing.T) {
 	if err != nil || len(tasks) == 0 || tasks[0].WorkerID != "w-agent" {
 		t.Fatalf("tasks %+v %v", tasks, err)
 	}
-	agentClone := filepath.Join(agentRoot, ".syre", "clones", "api")
+	agentClone := gitutil.CloneDir(agentRoot, repo.ID)
 	if origin := gitOut(t, agentClone, "remote", "get-url", "origin"); origin != cs.ts.URL+"/git/Hosted/api.git" {
 		t.Fatalf("the agent machine's clone's origin is %s", origin)
 	}

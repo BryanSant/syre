@@ -756,7 +756,7 @@ const (
 
 // LinkedFile is one linked file: Path in the checkout (repo-relative, '/'-separated),
 // Source the file it links to (the machine's checkout's copy, else the one under
-// <workdir root>/.syre/linked/<repo>).
+// <workdir root>/.syre/linked/<repo id>).
 type LinkedFile struct {
 	Path   string   `json:"path"`
 	Source string   `json:"source"`

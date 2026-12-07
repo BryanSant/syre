@@ -88,7 +88,7 @@ func TestCheckoutPrepEndToEnd(t *testing.T) {
 	}
 	startSnapshotDaemon(t, cs, "w-a", root, t.TempDir())
 	// The machine's shared .env for the repo (it has no checkout of its own).
-	shared := filepath.Join(gitutil.LinkedSourceDir(root, "api"), ".env")
+	shared := filepath.Join(gitutil.LinkedSourceDir(root, api.ID), ".env")
 	if err := os.MkdirAll(filepath.Dir(shared), 0o755); err != nil {
 		t.Fatal(err)
 	}

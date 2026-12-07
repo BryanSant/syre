@@ -83,6 +83,7 @@ func TestRunnerMultiRepoIssueCheckoutsAndCleanup(t *testing.T) {
 				TargetBranch: "feat/multi-api",
 			},
 			{
+				RepoID:       "repo-web",
 				RepoName:     "web",
 				RemoteURL:    remoteB,
 				CheckoutPath: "", // forces clone into <workdirRoot>/.syre/clones/web
@@ -151,8 +152,8 @@ func TestRunnerMultiRepoIssueCheckoutsAndCleanup(t *testing.T) {
 		}
 	}
 
-	// Verify repo B was cloned into <workdirRoot>/.syre/clones/web.
-	clonePath := gitutil.CloneDir(resolvedRoot, "web")
+	// Verify repo B was cloned into <workdirRoot>/.syre/clones/<its repo id>.
+	clonePath := gitutil.CloneDir(resolvedRoot, "repo-web")
 	if _, ok := gitutil.IsGitRepo(context.Background(), clonePath); !ok {
 		t.Fatalf("expected cloned repo at %s", clonePath)
 	}

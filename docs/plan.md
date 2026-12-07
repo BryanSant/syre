@@ -425,7 +425,7 @@ Phases 1–4 of the original roadmap (daemon and PTY core; hub, store, scheduler
 - Hub SQLite schema for `projects`, `repos` (per-project repo registry keyed by remote URL with delivery/merge defaults and an optional hub-stored pipeline), `issues` (ka hierarchy `Project > Initiative > Epic > Issue`, acceptance items, comments, questions, hints, autonomy settings, statuses), `issue_edges` (`blocked_by` DAG with cycle rejection), and `leases`.
 - Remove `Space` and `Workspace` taxonomy tables (pre-1.0, no migration); keep ad-hoc tasks allowed under a project without a lease or DAG.
 - Atomic SQLite lease claim in the scheduler (`status=running`, TTL default 10m), lease renewal on daemon heartbeat, orphan policy on expiry, and attributed lease breaking by user or Orchestrator.
-- Per-issue repo bindings (`1..n`) with one checkout provisioned per binding under `<workdir root>/.syre/checkouts/<issue sid>/<repo name>` (clones at `<workdir root>/.syre/clones/<repo name>`), cleaned up on `done` delivery or after failed retention.
+- Per-issue repo bindings (`1..n`) with one checkout provisioned per binding under `<workdir root>/.syre/checkouts/<issue sid>/<repo name>` (clones at `<workdir root>/.syre/clones/<repo id>`), cleaned up on `done` delivery or after failed retention.
 - Agent-facing work tools served by local `syred` over the per-chat MCP relay (`issue_get`, `issue_check`, `issue_comment`, `issue_followup`, plus existing `ask_user` and `request_user_action`), scoped strictly to the session's own issue.
 - PWA Plan board reading issues (and ad-hoc tasks) with columns mapped from status categories, Initiative/Epic + Expedite swimlanes, and cards showing lease, attempt count, last digest line and blockers.
 

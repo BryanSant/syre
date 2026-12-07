@@ -111,7 +111,7 @@ git config --global credential.http://hub.example:8420.helper '!syre git-credent
 git clone http://hub.example:8420/git/Factory/api.git
 ```
 
-**Machines.** syred's clones of a hosted repo (`<workdir root>/.syre/clones/<repo>`) are
+**Machines.** syred's clones of a hosted repo (`<workdir root>/.syre/clones/<repo id>`) are
 made with `syred git-credential` as their only credential helper (an empty
 `credential.helper` first drops the user's own), which hands git that identity's machine
 credential; agents' fetches in the checkouts and the delivery's push use it. A machine

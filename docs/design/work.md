@@ -66,7 +66,7 @@ locality) instead of taxonomy rows.
   `<workdir root>/.syre/checkouts/<issue sid>/<repo name>`, a local clone of the machine's
   checkout of the repo with a `syre-local` remote back to it ([checkouts.md](checkouts.md)).
   A binding with no local checkout is cloned first to
-  `<workdir root>/.syre/clones/<repo name>` (a dot directory, so checkout discovery skips
+  `<workdir root>/.syre/clones/<repo id>` (a dot directory, so checkout discovery skips
   it), and its checkouts are cloned from that. Each new checkout is prepared from the repo's
   `.syre/checkout.toml` at its base commit (linked files, a prepare script) before the
   agent starts. Checkouts are removed (their branches kept in the repository they were

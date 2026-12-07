@@ -126,9 +126,10 @@ type PipelineRun struct {
 	RunSID string `json:"run_sid"`
 	// Project names the run's project (for logs and the digest).
 	Project string `json:"project,omitempty"`
-	// RepoName names the repo; RemoteURL is its identity and where the commit is fetched
-	// from; CheckoutPath is a checkout of it on this machine the hub knows of ("" none:
-	// syred clones RemoteURL).
+	// RepoID is the hub's repo (what syred's clone of it is keyed by); RepoName names it;
+	// RemoteURL is its identity and where the commit is fetched from; CheckoutPath is a
+	// checkout of it on this machine the hub knows of ("" none: syred clones RemoteURL).
+	RepoID       string `json:"repo_id"`
 	RepoName     string `json:"repo_name"`
 	RemoteURL    string `json:"remote_url,omitempty"`
 	CheckoutPath string `json:"checkout_path,omitempty"`

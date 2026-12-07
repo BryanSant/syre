@@ -49,7 +49,7 @@ type Options struct {
 	// files are linked when it has them ("" when the machine has none: the source is
 	// Syre's clone).
 	UserCheckout string
-	// LinkedDir is <workdir root>/.syre/linked/<repo>: the linked files' home when the
+	// LinkedDir is <workdir root>/.syre/linked/<repo id>: the linked files' home when the
 	// machine's checkout lacks them.
 	LinkedDir string
 	// Branch and Issue are the checkout's branch and issue sid ("" for a task without

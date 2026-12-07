@@ -44,8 +44,8 @@ func (p *provisionedBindings) undo(logger *slog.Logger, ownerID string) {
 }
 
 // resolveWorkdirRoot picks the base directory under which Syre's checkouts
-// (<root>/.syre/checkouts/<sid>/<repo name>), clones (<root>/.syre/clones/<repo name>)
-// and linked files (<root>/.syre/linked/<repo name>) live.
+// (<root>/.syre/checkouts/<sid>/<repo name>), clones (<root>/.syre/clones/<repo id>)
+// and linked files (<root>/.syre/linked/<repo id>) live.
 // Under go test the ~/src default is refused so a test cannot create it.
 func resolveWorkdirRoot(requested string, allowedRoots []string) (string, error) {
 	return resolveWorkdirRootAllowHome(requested, allowedRoots, !testing.Testing())
@@ -159,6 +159,16 @@ func (c repoCloner) clone(ctx context.Context, remoteURL, dir string, hosted boo
 // prep is a *checkout.Error. On error it removes the checkouts it made. sid names the
 // checkouts' directory (the issue's, else the task's); issueSID is the issue they work
 // for ("" for none).
+// linkedDir is the repo's shared folder for linked files, "" for a binding the hub has no
+// repo for (a plain task in the person's own checkout, which is the files' only source).
+func linkedDir(root, repoID string) string {
+	key, err := gitutil.RepoDirKey(repoID)
+	if err != nil {
+		return ""
+	}
+	return gitutil.LinkedSourceDir(root, key)
+}
+
 func provisionBindings(
 	ctx context.Context,
 	allowedRoots []string,
@@ -219,7 +229,11 @@ func provisionBindings(
 			if strings.TrimSpace(b.RemoteURL) == "" {
 				return fail(fmt.Errorf("binding %s has neither checkout_path nor remote_url", repoName))
 			}
-			cloneDir := gitutil.CloneDir(workdirRoot, repoName)
+			key, kErr := gitutil.RepoDirKey(b.RepoID)
+			if kErr != nil {
+				return fail(fmt.Errorf("binding %s: %w", repoName, kErr))
+			}
+			cloneDir := gitutil.CloneDir(workdirRoot, key)
 			if cloneErr := cloner.clone(ctx, b.RemoteURL, cloneDir, b.Hosted); cloneErr != nil {
 				return fail(fmt.Errorf("git clone failed for %s: %w", repoName, cloneErr))
 			}
@@ -283,7 +297,7 @@ func provisionBindings(
 			}
 			prep, err := checkout.Prepare(ctx, checkout.Options{
 				Checkout: co.Path, Base: co.BaseSHA, Repo: repoName, Source: repoRoot, UserCheckout: userCheckout,
-				LinkedDir: gitutil.LinkedSourceDir(workdirRoot, repoName), Branch: targetBranch, Issue: issueSID,
+				LinkedDir: linkedDir(workdirRoot, b.RepoID), Branch: targetBranch, Issue: issueSID,
 			})
 			if err != nil {
 				return fail(err)

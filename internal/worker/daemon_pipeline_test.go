@@ -133,7 +133,7 @@ release = true
 `)
 	c, root := startPipelineDaemon(t)
 	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{
-		RunID: "run-1", RunSID: "pl1abcd", Project: "Factory", RepoName: "app", RemoteURL: origin, Ref: "main", SHA: sha, TimeoutS: 60,
+		RunID: "run-1", RunSID: "pl1abcd", Project: "Factory", RepoID: "repo-app", RepoName: "app", RemoteURL: origin, Ref: "main", SHA: sha, TimeoutS: 60,
 	})
 	reports, res := collectPipeline(t, c, "run-1", 60*time.Second)
 
@@ -175,7 +175,7 @@ release = true
 	if _, err := os.Stat(runDir); !os.IsNotExist(err) {
 		t.Fatalf("run directory left behind: %v", err)
 	}
-	clone := gitutil.CloneDir(root, "app")
+	clone := gitutil.CloneDir(root, "repo-app")
 	out, err := exec.Command("git", "-C", clone, "worktree", "list").CombinedOutput()
 	if err != nil || strings.Contains(string(out), "pl1abcd") {
 		t.Fatalf("checkout still registered: %s %v", out, err)
@@ -190,7 +190,7 @@ func TestPipelineRunHubPipelineAndCancel(t *testing.T) {
 	origin, sha := pipelineOrigin(t, "[[step]]\nname = \"never\"\nrun = \"exit 1\"\n")
 	c, root := startPipelineDaemon(t)
 	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{
-		RunID: "run-2", RunSID: "pl2abcd", RepoName: "app", RemoteURL: origin, SHA: sha,
+		RunID: "run-2", RunSID: "pl2abcd", RepoID: "repo-app", RepoName: "app", RemoteURL: origin, SHA: sha,
 		Pipeline: "[[step]]\nname = \"slow\"\nrun = \"sleep 30\"\n",
 	})
 	c.waitFor(t, 30*time.Second, "slow step running", func(e protocol.Envelope) bool {
@@ -220,26 +220,26 @@ func TestPipelineRunSkipsAndRefuses(t *testing.T) {
 	broken, brokenSHA := pipelineOrigin(t, "[[step]]\nname = \"test\"\n")
 	c, root := startPipelineDaemon(t)
 
-	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-s", RunSID: "pl3abcd", RepoName: "bare", RemoteURL: bare, SHA: bareSHA})
+	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-s", RunSID: "pl3abcd", RepoID: "repo-bare", RepoName: "bare", RemoteURL: bare, SHA: bareSHA})
 	reports, res := collectPipeline(t, c, "run-s", 30*time.Second)
 	if res.State != protocol.PipelineSkipped || len(reports) != 0 || !strings.Contains(res.Error, "no .syre/pipeline.toml") || res.SHA != bareSHA {
 		t.Fatalf("no pipeline: %+v %+v", res, reports)
 	}
 
-	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-r", RunSID: "pl4abcd", RepoName: "plan9", RemoteURL: needsPlan9, Ref: "main"})
+	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-r", RunSID: "pl4abcd", RepoID: "repo-plan9", RepoName: "plan9", RemoteURL: needsPlan9, Ref: "main"})
 	reports, res = collectPipeline(t, c, "run-r", 30*time.Second)
 	if res.State != protocol.PipelineRefused || len(reports) != 0 || res.SHA != plan9SHA ||
 		res.Requires == nil || res.Requires.OS != "plan9" || len(res.Requires.Tools) != 1 || !strings.Contains(res.Error, "os plan9") {
 		t.Fatalf("unmet requires: %+v %+v", res, reports)
 	}
 
-	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-e", RunSID: "pl5abcd", RepoName: "broken", RemoteURL: broken, SHA: brokenSHA})
+	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-e", RunSID: "pl5abcd", RepoID: "repo-broken", RepoName: "broken", RemoteURL: broken, SHA: brokenSHA})
 	_, res = collectPipeline(t, c, "run-e", 30*time.Second)
 	if res.State != protocol.PipelineError || !strings.Contains(res.Error, "empty run") {
 		t.Fatalf("broken pipeline: %+v", res)
 	}
 
-	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-x", RunSID: "pl6abcd", RepoName: "bare", RemoteURL: bare, SHA: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"})
+	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-x", RunSID: "pl6abcd", RepoID: "repo-bare", RepoName: "bare", RemoteURL: bare, SHA: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"})
 	_, res = collectPipeline(t, c, "run-x", 30*time.Second)
 	if res.State != protocol.PipelineError || !strings.Contains(res.Error, "deadbeef") {
 		t.Fatalf("missing commit: %+v", res)
@@ -255,7 +255,7 @@ func TestPipelineRunSkipsAndRefuses(t *testing.T) {
 		Directives: []protocol.WorkerDirective{},
 		Policy:     &protocol.MachinePolicy{Role: protocol.MachineRoleServing},
 	})
-	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-p", RunSID: "pl7abcd", RepoName: "bare", RemoteURL: bare, SHA: bareSHA})
+	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-p", RunSID: "pl7abcd", RepoID: "repo-bare", RepoName: "bare", RemoteURL: bare, SHA: bareSHA})
 	_, res = collectPipeline(t, c, "run-p", 10*time.Second)
 	if res.State != protocol.PipelineRefused || !strings.Contains(res.Error, "serving") {
 		t.Fatalf("serving machine: %+v", res)
@@ -283,7 +283,7 @@ release = true
 artifacts = ["dist/app", "dist/*.txt"]
 `)
 	c, root, sink := startPipelineDaemonBlobs(t)
-	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-a", RunSID: "pl8abcd", RepoName: "app", RemoteURL: origin, Ref: "main", SHA: sha})
+	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-a", RunSID: "pl8abcd", RepoID: "repo-app", RepoName: "app", RemoteURL: origin, Ref: "main", SHA: sha})
 	_, res := collectPipeline(t, c, "run-a", 60*time.Second)
 	if res.State != protocol.PipelinePassed || len(res.Artifacts) != 3 {
 		t.Fatalf("result %+v", res)
@@ -309,7 +309,7 @@ artifacts = ["dist/app", "dist/*.txt"]
 	puts, chunks, _ := sink.counts()
 
 	// The same commit again: the hub has every blob, nothing is sent.
-	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-b", RunSID: "pl9abcd", RepoName: "app", RemoteURL: origin, Ref: "main", SHA: sha})
+	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-b", RunSID: "pl9abcd", RepoID: "repo-app", RepoName: "app", RemoteURL: origin, Ref: "main", SHA: sha})
 	if _, res := collectPipeline(t, c, "run-b", 60*time.Second); res.State != protocol.PipelinePassed || len(res.Artifacts) != 3 {
 		t.Fatalf("second run %+v", res)
 	}
@@ -330,7 +330,7 @@ run = "true"
 needs = ["build"]
 release = true
 `)
-	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-m", RunSID: "plmabcd", RepoName: "missing", RemoteURL: missing, SHA: missingSHA})
+	c.send(t, protocol.MsgPipelineRun, "", protocol.PipelineRun{RunID: "run-m", RunSID: "plmabcd", RepoID: "repo-missing", RepoName: "missing", RemoteURL: missing, SHA: missingSHA})
 	_, res = collectPipeline(t, c, "run-m", 60*time.Second)
 	if res.State != protocol.PipelineFailed || len(res.Artifacts) != 0 || res.Steps[0].State != protocol.StepFailed || res.Steps[0].Exit != 0 ||
 		!strings.Contains(res.Steps[0].Tail, "artifact dist/app is missing") || res.Steps[1].State != protocol.StepSkipped {
