@@ -134,20 +134,24 @@ export class ObservedTranscriptStore {
     }
   }
 
-  /** Applies a live push to the tab showing it (ignored when no tab loaded it). */
+  /**
+   * Applies a live push to the tab showing it (ignored when no tab loaded it). A reset
+   * (/clear, /resume: the row shows another conversation) replaces the transcript, its
+   * usage and its cut mark with the events it carries, the new conversation's first.
+   */
   onEvents(p: ObservedEventsPush): void {
     const events = p?.events ?? [];
-    if (!p?.task_id || (!p.reset && !events.length)) return;
+    if (!p?.task_id || (!p.reset && events.length === 0)) return;
     const taskId = p.task_id;
+    const reset = !!p.reset;
     this.setViewsStore((draft) => {
       const v = draft[taskId];
       if (!v?.available) return;
-      const baseTranscript = p.reset ? emptyTranscript(taskId) : snapshot(v.transcript);
-      const baseUsage = p.reset ? {} : snapshot(v.usageByKey);
-      if (p.reset) v.truncated = false;
-      const { usageByKey, tokens } = foldObservedUsage(baseUsage, events, v.truncated, baseTranscript.lastSeq);
-      const nextTranscript = events.length ? applyEvents(baseTranscript, events) : baseTranscript;
-      syncTranscriptDraft(v.transcript, nextTranscript);
+      if (reset) v.truncated = false;
+      const base = reset ? emptyTranscript(taskId) : snapshot(v.transcript);
+      const usage = reset ? {} : snapshot(v.usageByKey);
+      const { usageByKey, tokens } = foldObservedUsage(usage, events, v.truncated, base.lastSeq);
+      syncTranscriptDraft(v.transcript, applyEvents(base, events));
       v.usageByKey = usageByKey;
       v.tokens = tokens;
     });
