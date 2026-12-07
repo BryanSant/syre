@@ -313,9 +313,19 @@ export const OTHER_WORK_NAME = 'External Agents';
  * protocol.SessionStall.
  */
 export type StallState = 'active' | 'waiting_user' | 'declared' | 'quiet' | 'paused' | 'interrupted' | 'stalled';
+/** What a quiet session waits on (StallShape in Go). */
+export type StallShape = 'between_turns' | 'mid_turn';
+/** A foreground command's activity (CommandState in Go). */
+export type CommandState = 'working' | 'polling' | 'inert' | 'unknown';
+/** How a session declared a wait (WaitKind in Go). */
+export type WaitKind = 'wait_for' | 'waiting_on';
+/** What a wait condition checks (ConditionKind in Go). */
+export type ConditionKind = 'time' | 'job' | 'issue' | 'ci_checks';
+/** How a declared wait resolved (WaitOutcome in Go). */
+export type WaitOutcome = 'met' | 'failed' | 'timed_out' | 'ended';
 
 export interface WaitCondition {
-  kind: 'time' | 'job' | 'issue' | 'ci_checks' | string;
+  kind: ConditionKind;
   at?: string;
   job?: string;
   job_id?: string;
@@ -326,7 +336,7 @@ export interface WaitCondition {
 }
 
 export interface DeclaredWait {
-  kind: 'wait_for' | 'waiting_on' | string;
+  kind: WaitKind;
   what?: string;
   condition?: WaitCondition;
   declared_at: string;
@@ -334,7 +344,7 @@ export interface DeclaredWait {
   extensions?: { at: string; until: string }[];
   capped?: boolean;
   resolved_at?: string;
-  outcome?: string;
+  outcome?: WaitOutcome;
   detail?: string;
   told?: boolean;
 }
@@ -345,10 +355,10 @@ export interface SessionStall {
   issue_id?: string;
   automatic?: boolean;
   state: StallState;
-  shape?: 'between_turns' | 'mid_turn';
+  shape?: StallShape;
   quiet_since?: string;
   subject?: string;
-  command_state?: 'working' | 'polling' | 'inert' | 'unknown' | '';
+  command_state?: CommandState;
   facts?: string;
   paused?: string;
   wait?: DeclaredWait;

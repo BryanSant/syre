@@ -150,7 +150,7 @@ func unfinishedJob(j protocol.JobProgress) bool {
 // commandState classifies the foreground command over the last window: working (CPU),
 // polling (I/O without CPU), inert (neither, or its process already exited), unknown
 // (the OS does not report it).
-func commandState(c *protocol.CommandProgress, now time.Time, window time.Duration) string {
+func commandState(c *protocol.CommandProgress, now time.Time, window time.Duration) protocol.CommandState {
 	if c == nil {
 		return ""
 	}
@@ -260,13 +260,13 @@ func stallDecide(d *stallDoc, in stallInput) []stallAction {
 		w.Told = true
 		switch w.Kind {
 		case protocol.WaitFor:
-			acts = append(acts, stallAction{kind: actWake, text: wakeText(*w, now), reason: w.Outcome})
+			acts = append(acts, stallAction{kind: actWake, text: wakeText(*w, now), reason: string(w.Outcome)})
 			d.Floor, v.QuietSince = now, now
 			d.PausedFor = 0
 			d.resetLadder()
 		case protocol.WaitingOn:
 			if w.Outcome != protocol.WaitTimedOut {
-				acts = append(acts, stallAction{kind: actTell, text: tellText(*w), reason: w.Outcome})
+				acts = append(acts, stallAction{kind: actTell, text: tellText(*w), reason: string(w.Outcome)})
 			} else if in.automatic && !v.QuietSince.After(w.DeclaredAt) && v.OrchestratorAt.IsZero() {
 				// The deadline passed with no progress since the declaration: the
 				// Orchestrator decides (step 4).
@@ -424,7 +424,7 @@ func clockHHMM(t time.Time) string { return t.Local().Format("15:04") }
 
 // stallFacts says what the session waits on, its foreground command's state and the
 // sentence Syre tells the session and shows the user.
-func stallFacts(in stallInput, jobs []protocol.JobProgress, q time.Duration, now time.Time) (subject, cmdState, facts string) {
+func stallFacts(in stallInput, jobs []protocol.JobProgress, q time.Duration, now time.Time) (subject string, cmdState protocol.CommandState, facts string) {
 	p := in.progress
 	if in.turnActive {
 		c := p.Foreground
@@ -450,7 +450,7 @@ func stallFacts(in stallInput, jobs []protocol.JobProgress, q time.Duration, now
 			facts = fmt.Sprintf("%s (started %s) shows I/O but no CPU and no output for %s: it is still talking to something.", subject, started, fmtDur(silent))
 		case protocol.CommandWorking:
 			facts = fmt.Sprintf("%s (started %s) uses CPU but has shown no output for %s.", subject, started, fmtDur(now.Sub(protocol.Latest(c.StartedAt, c.OutputAt))))
-		default:
+		case protocol.CommandUnknown, "":
 			facts = fmt.Sprintf("%s (started %s) has shown no CPU and no output for %s (this machine does not report its I/O).", subject, started, fmtDur(silent))
 		}
 		return subject, cmdState, facts
@@ -507,6 +507,7 @@ func wakeText(w protocol.DeclaredWait, now time.Time) string {
 		return fmt.Sprintf("%s wait_for: %s timed out after %s (now %s).", eventNotePrefix, what, fmtDur(w.Until.Sub(w.DeclaredAt)), clockHHMM(now))
 	case protocol.WaitFailed:
 		return fmt.Sprintf("%s wait_for: %s failed at %s: %s", eventNotePrefix, what, clockHHMM(w.ResolvedAt), w.Detail)
+	case protocol.WaitMet, protocol.WaitEnded, "":
 	}
 	return fmt.Sprintf("%s wait_for: %s met at %s: %s", eventNotePrefix, what, clockHHMM(w.ResolvedAt), w.Detail)
 }

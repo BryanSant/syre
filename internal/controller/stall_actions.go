@@ -172,7 +172,7 @@ func (h *Hub) stallWakeOrchestrator(ctx context.Context, cs store.ChatSession, v
 	if v.Subject != "" {
 		s := "on " + v.Subject
 		if v.CommandState != "" {
-			s += " (" + v.CommandState + ")"
+			s += " (" + string(v.CommandState) + ")"
 		}
 		parts = append(parts, s)
 	}

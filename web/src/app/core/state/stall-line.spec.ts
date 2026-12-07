@@ -18,7 +18,7 @@ describe('stall line (board card and Work view)', () => {
     expect(sessionStallLine(s, t0 + 2 * 60_000)).toBe('Quiet 12m: `npm test` shows no CPU or output');
     expect(sessionStallLine({ ...s, command_state: 'polling' }, t0)).toBe('Quiet 10m: `npm test` shows I/O only');
     expect(sessionStallLine({ ...s, command_state: 'unknown' }, t0)).toBe('Quiet 10m: `npm test` shows no CPU or output');
-    expect(sessionStallLine({ ...s, subject: 'the agent', command_state: '' }, t0)).toBe('Quiet 10m: the agent is silent');
+    expect(sessionStallLine({ ...s, subject: 'the agent', command_state: undefined }, t0)).toBe('Quiet 10m: the agent is silent');
   });
 
   it('says what silent background jobs show between turns', () => {
