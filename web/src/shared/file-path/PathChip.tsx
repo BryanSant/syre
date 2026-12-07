@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { type PathRoots, fitPath, fitPathChars, fullText, pathParts } from './path-display';
 
 let sharedCanvas: HTMLCanvasElement | null = null;
@@ -43,6 +43,13 @@ export function PathChip(props: PathChipProps) {
     return fitPath(p, measurer(font()), w);
   });
 
+  const displaySplit = createMemo(() => {
+    const t = text();
+    const sepIdx = Math.max(t.lastIndexOf('/'), t.lastIndexOf('\\'));
+    if (sepIdx < 0) return { dir: '', name: t };
+    return { dir: t.slice(0, sepIdx + 1), name: t.slice(sepIdx + 1) };
+  });
+
   createEffect(
     () => props.chars,
     (chars) => {
@@ -78,7 +85,10 @@ export function PathChip(props: PathChipProps) {
     >
       <span class="sy-sr-only">{parts().absolute}</span>
       <span aria-hidden="true" title={parts().absolute} data-testid="path-text">
-        {text()}
+        <Show when={displaySplit().dir}>
+          {(d) => <span class="sy-path-dir">{d()}</span>}
+        </Show>
+        <span class="sy-path-name">{displaySplit().name}</span>
       </span>
     </span>
   );

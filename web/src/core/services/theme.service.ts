@@ -2,8 +2,10 @@ import { createEffect, createMemo, createRoot, createSignal, type Accessor, type
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
+export type CodeAccent = 'periwinkle' | 'cyan' | 'amber';
 
 export const THEME_STORAGE_KEY = 'syre.theme';
+export const CODE_ACCENT_STORAGE_KEY = 'syre.codeAccent';
 const DARK_THEME_COLOR = '#111214';
 const LIGHT_THEME_COLOR = '#f5f6f8';
 
@@ -17,6 +19,16 @@ function readStoredPreference(): ThemePreference {
   return 'dark';
 }
 
+function readStoredCodeAccent(): CodeAccent {
+  try {
+    const v = localStorage.getItem(CODE_ACCENT_STORAGE_KEY);
+    if (v === 'periwinkle' || v === 'cyan' || v === 'amber') return v;
+  } catch {
+    // Ignore storage errors.
+  }
+  return 'periwinkle';
+}
+
 function queryOsDark(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -26,6 +38,10 @@ export class ThemeService {
   /** User's chosen preference; defaults to 'dark', 'system' honors the OS color scheme. */
   readonly preference: Accessor<ThemePreference>;
   private readonly setPreferenceSignal: Setter<ThemePreference>;
+
+  /** Coding accent preset applied to chat markdown inline code, markers, and quotes. */
+  readonly codeAccent: Accessor<CodeAccent>;
+  private readonly setCodeAccentSignal: Setter<CodeAccent>;
 
   /** Whether the OS currently prefers dark mode. */
   readonly osDark: Accessor<boolean>;
@@ -41,13 +57,17 @@ export class ThemeService {
 
   constructor() {
     const initialPref = readStoredPreference();
+    const initialAccent = readStoredCodeAccent();
     const initialOsDark = queryOsDark();
     this.currentOsDark = initialOsDark;
 
     const [preference, setPreferenceSignal] = createSignal<ThemePreference>(initialPref);
+    const [codeAccent, setCodeAccentSignal] = createSignal<CodeAccent>(initialAccent);
     const [osDark, setOsDark] = createSignal<boolean>(initialOsDark);
     this.preference = preference;
     this.setPreferenceSignal = setPreferenceSignal;
+    this.codeAccent = codeAccent;
+    this.setCodeAccentSignal = setCodeAccentSignal;
     this.osDark = osDark;
     this.setOsDark = setOsDark;
 
@@ -66,12 +86,19 @@ export class ThemeService {
           ? 'dark'
           : 'light';
     this.applyToDocument(initialTheme);
+    this.applyCodeAccent(initialAccent);
 
     this.disposeRoot = createRoot((dispose) => {
       createEffect(
         () => this.resolved(),
         (theme) => {
           this.applyToDocument(theme);
+        },
+      );
+      createEffect(
+        () => this.codeAccent(),
+        (accent) => {
+          this.applyCodeAccent(accent);
         },
       );
       createEffect(
@@ -105,6 +132,21 @@ export class ThemeService {
     const next: ResolvedTheme =
       pref === 'light' || pref === 'dark' ? pref : this.currentOsDark ? 'dark' : 'light';
     this.applyToDocument(next);
+  }
+
+  setCodeAccent(accent: CodeAccent): void {
+    this.setCodeAccentSignal(accent);
+    try {
+      localStorage.setItem(CODE_ACCENT_STORAGE_KEY, accent);
+    } catch {
+      // Ignore storage errors.
+    }
+    this.applyCodeAccent(accent);
+  }
+
+  private applyCodeAccent(accent: CodeAccent): void {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset['codeAccent'] = accent;
   }
 
   private applyToDocument(theme: ResolvedTheme): void {

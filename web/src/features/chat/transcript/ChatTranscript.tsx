@@ -268,6 +268,26 @@ export function ChatTranscript(props: ChatTranscriptProps) {
 
   const roots = createMemo(() => app.pathRoots.peek(props.source));
 
+  const knownPaths = createMemo<string[]>(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const collect = (list: readonly TranscriptItem[]) => {
+      for (const it of list) {
+        if (it.type === 'tool') {
+          for (const p of it.call.paths ?? []) {
+            if (p && !seen.has(p)) {
+              seen.add(p);
+              out.push(p);
+            }
+          }
+          if (it.children?.length) collect(it.children);
+        }
+      }
+    };
+    collect(items());
+    return out;
+  });
+
   const pendingCards = createMemo(() =>
     items().filter(
       (i): i is ElicitationItem =>
@@ -1406,6 +1426,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                         <MarkdownView
                           content={u().text}
                           roots={roots()}
+                          knownPaths={knownPaths()}
                           onOpenFile={openFileFromMarkdown}
                         />
                       </div>
@@ -1458,6 +1479,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                     content={a().text}
                     streaming={!!a().streaming}
                     roots={roots()}
+                    knownPaths={knownPaths()}
                     onOpenFile={openFileFromMarkdown}
                   />
                 </Show>

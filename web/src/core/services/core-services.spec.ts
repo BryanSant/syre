@@ -13,7 +13,7 @@ import { HostService, isAppPath, type HostWindow } from './host.service';
 import { NotificationService } from './notification.service';
 import { DESKTOP_NOTIFY_KEY, PushService, urlBase64ToUint8Array } from './push.service';
 import { SessionNavService } from './session-nav.service';
-import { THEME_STORAGE_KEY, ThemeService } from './theme.service';
+import { CODE_ACCENT_STORAGE_KEY, THEME_STORAGE_KEY, ThemeService } from './theme.service';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -255,13 +255,19 @@ describe('Core services (Solid 2.0)', () => {
 
     try {
       expect(document.documentElement.dataset['theme']).toBe('dark');
+      expect(theme.codeAccent()).toBe('periwinkle');
+      expect(document.documentElement.dataset['codeAccent']).toBe('periwinkle');
 
       theme.setPreference('light');
+      theme.setCodeAccent('cyan');
       flush();
       expect(theme.resolved()).toBe('light');
       expect(theme.isDark()).toBe(false);
       expect(document.documentElement.dataset['theme']).toBe('light');
       expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+      expect(theme.codeAccent()).toBe('cyan');
+      expect(document.documentElement.dataset['codeAccent']).toBe('cyan');
+      expect(localStorage.getItem(CODE_ACCENT_STORAGE_KEY)).toBe('cyan');
     } finally {
       theme.dispose();
       dispose();

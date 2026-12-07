@@ -1,5 +1,10 @@
 import { Lexer, type Token, type Tokens } from 'marked';
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
+import {
+  type HighlightToken,
+  highlightCodeLines,
+  normalizeShikiLang,
+} from '../components/ui/shiki-highlight';
 import { cleanProse } from '../core/state/agent-text';
 import { PathChip } from './file-path/PathChip';
 import type { PathRoots } from './file-path/path-display';
@@ -11,7 +16,8 @@ import './MarkdownView.css';
  * Agent markdown is parsed by marked's GFM lexer and mapped to this small AST,
  * rendered purely with Solid JSX — zero `innerHTML`. Raw HTML in source is shown as
  * text, and only http(s) links become anchors. Links to local files (`[x](/abs/path)`,
- * `file://…`) become file chips that invoke `onOpenFile` when provided.
+ * `file://…`) and path-like inline code spans (`web/src/App.tsx:42`) become tinted file
+ * chips that invoke `onOpenFile` when resolvable.
  */
 export type MdInline =
   | { kind: 'text'; text: string }
@@ -19,7 +25,7 @@ export type MdInline =
   | { kind: 'br' }
   | { kind: 'strong' | 'em' | 'del'; children: MdInline[] }
   | { kind: 'link'; href: string; children: MdInline[] }
-  | { kind: 'file'; path: string; line?: number };
+  | { kind: 'file'; path: string; line?: number; bare?: boolean };
 
 export type MdAlign = 'left' | 'center' | 'right' | null;
 
@@ -42,6 +48,98 @@ export type MarkdownBlock =
 
 const SAFE_HREF = /^https?:\/\/[^\s"'<>]+$/i;
 
+/** Extensions accepted on paths with a directory separator (`src/app.go`, `docs/a.md`). */
+const KNOWN_PATH_EXTS = new Set([
+  'ts', 'mts', 'cts', 'tsx', 'js', 'mjs', 'cjs', 'jsx',
+  'json', 'jsonc', 'json5', 'jsonl', 'ndjson', 'webmanifest',
+  'go', 'mod', 'sum', 'work',
+  'py', 'pyi', 'ipynb',
+  'rs', 'lock',
+  'java', 'kt', 'kts', 'scala', 'sc', 'groovy', 'gradle', 'sbt',
+  'swift', 'c', 'h', 'cc', 'cpp', 'cxx', 'hpp', 'hh', 'm', 'mm', 'cs', 'csproj', 'sln',
+  'rb', 'gemspec', 'rake', 'php', 'lua', 'pl', 'pm', 'r', 'dart', 'ex', 'exs',
+  'clj', 'cljs', 'edn', 'hs', 'zig', 'nix', 'nim', 'erl', 'hrl', 'ml', 'mli', 'fs', 'fsx',
+  'sh', 'bash', 'zsh', 'fish', 'ps1', 'psm1', 'bat', 'cmd',
+  'sql', 'prisma', 'graphql', 'gql', 'proto',
+  'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'properties', 'env',
+  'md', 'markdown', 'mdx', 'rst', 'adoc', 'txt', 'csv', 'tsv', 'log',
+  'html', 'htm', 'xhtml', 'vue', 'svelte', 'astro', 'xml', 'svg', 'plist', 'xsd',
+  'css', 'scss', 'sass', 'less',
+  'tf', 'tfvars', 'hcl', 'cmake', 'dockerfile', 'bzl', 'bazel',
+  'diff', 'patch', 'tmpl', 'tpl', 'hbs', 'ejs', 'pug', 'j2',
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'pdf', 'wasm', 'map',
+  'pem', 'crt', 'pub', 'service', 'socket', 'timer',
+]);
+
+/** Extensions that collide with common code member names (`console.log`, `arr.map`, `mu.lock`). */
+const AMBIGUOUS_BARE_EXTS = new Set([
+  'log', 'map', 'lock', 'sum', 'mod', 'work', 'env', 'pub', 'service', 'socket', 'timer',
+]);
+
+/** Multi-char unambiguous developer extensions accepted even for bare filenames (`MarkdownView.tsx`). */
+const BARE_FILE_EXTS = new Set(
+  [...KNOWN_PATH_EXTS].filter((ext) => ext.length >= 2 && !AMBIGUOUS_BARE_EXTS.has(ext)),
+);
+
+/** Extensionless or dotfile names recognized as files in inline backticks. */
+const KNOWN_FILENAMES = new Set([
+  'makefile', 'gnumakefile', 'justfile', 'dockerfile', 'containerfile',
+  'cmakelists.txt', 'procfile', 'gemfile', 'rakefile', 'podfile', 'vagrantfile',
+  'brewfile', 'taskfile', 'caddyfile', 'tiltfile', 'jenkinsfile', 'codeowners',
+  'license', 'readme', 'changelog',
+  'go.mod', 'go.sum', 'go.work', 'cargo.lock', 'uv.lock', 'bun.lock', 'flake.lock',
+  '.gitignore', '.gitattributes', '.gitmodules', '.editorconfig', '.env', '.npmrc',
+  '.yarnrc', '.nvmrc', '.bashrc', '.zshrc', '.profile', '.bash_profile',
+  '.prettierrc', '.eslintrc', '.babelrc', '.dockerignore', '.golangci.toml',
+]);
+
+/** Bare filenames commonly located at the repository root and directly openable without a prefix. */
+const ROOT_OPEN_FILENAMES = new Set([
+  'makefile', 'gnumakefile', 'justfile', 'dockerfile', 'containerfile',
+  'cmakelists.txt', 'package.json', 'tsconfig.json', 'go.mod', 'go.sum',
+  'cargo.toml', 'cargo.lock', 'pyproject.toml', 'requirements.txt',
+  'agents.md', 'claude.md', 'readme.md', 'changelog.md', 'license',
+  '.gitignore', '.editorconfig', '.golangci.toml',
+]);
+
+const MIME_PREFIX = /^(?:text|application|image|audio|video|font|multipart|model|message)\//i;
+const DISALLOWED_CODE_PATH_CHARS = /[\s()[\]{};=$<>'"|&!,*?`]/;
+
+function splitLineSuffix(raw: string): { path: string; line?: number } {
+  let h = raw;
+  let line: number | undefined;
+  const frag = h.match(/#L(\d+)(?:-L?\d+)?$/i);
+  if (frag) {
+    line = Number(frag[1]);
+    h = h.slice(0, frag.index);
+  } else {
+    const pos = h.match(/:(\d+)(?::\d+)?$/);
+    if (pos && !/^[A-Za-z]:$/.test(h.slice(0, pos.index))) {
+      line = Number(pos[1]);
+      h = h.slice(0, pos.index);
+    }
+  }
+  h = h.replace(/#.*$/, '');
+  return line ? { path: h, line } : { path: h };
+}
+
+function isKnownFileBasename(base: string): boolean {
+  const lower = base.toLowerCase();
+  return (
+    KNOWN_FILENAMES.has(lower) ||
+    lower.startsWith('dockerfile.') ||
+    lower.endsWith('.dockerfile') ||
+    lower.startsWith('.env.')
+  );
+}
+
+function extensionOf(base: string): string {
+  const lower = base.toLowerCase();
+  const dot = lower.lastIndexOf('.');
+  if (dot <= 0 || dot === lower.length - 1) return '';
+  return lower.slice(dot + 1);
+}
+
 /**
  * A link target that names a local file: an absolute or home path, a Windows path, or a
  * file:// URL, with an optional line (`#L10`, `#L10-L20`, `:10`, `:10:5`). null otherwise.
@@ -60,21 +158,105 @@ export function fileTarget(href: string): { path: string; line?: number } | null
   } else if (!/^(\/|~\/|[A-Za-z]:[\\/])/.test(h) || h.startsWith('//')) {
     return null;
   }
-  let line: number | undefined;
-  const frag = h.match(/#L(\d+)(?:-L?\d+)?$/i);
-  if (frag) {
-    line = Number(frag[1]);
-    h = h.slice(0, frag.index);
-  } else {
-    const pos = h.match(/:(\d+)(?::\d+)?$/);
-    if (pos && !/^[A-Za-z]:$/.test(h.slice(0, pos.index))) {
-      line = Number(pos[1]);
-      h = h.slice(0, pos.index);
+  const { path, line } = splitLineSuffix(h);
+  if (!path || path === '/' || path === '~/') return null;
+  return line ? { path, line } : { path };
+}
+
+/**
+ * Recognizes a local or repository file path written inside an inline code span (e.g.
+ * `` `web/src/App.tsx:42` ``, `` `internal/worker/chat/acp.go` ``, `` `MarkdownView.tsx` ``).
+ * Conservative to avoid false positives on HTTP routes (`/api/users`), MIME types, flags,
+ * versions (`v1.2.3`), or JS/Go member access (`user.name`).
+ */
+export function codeFileTarget(raw: string): { path: string; line?: number; bare?: boolean } | null {
+  const s = (raw || '').trim();
+  if (!s || s.length > 240) return null;
+  if (s.startsWith('-')) return null;
+
+  // Explicit file:// URLs or absolute/home/Windows paths.
+  const abs = fileTarget(s);
+  if (abs) {
+    if (/^file:\/\//i.test(s) || /^[A-Za-z]:[\\/]/.test(abs.path)) {
+      return abs;
     }
+    if (DISALLOWED_CODE_PATH_CHARS.test(s)) return null;
+    if (abs.path.endsWith('/') || abs.path.endsWith('\\')) return null;
+    const base = abs.path.split(/[\\/]/).pop() ?? '';
+    const ext = extensionOf(base);
+    if (abs.line !== undefined || isKnownFileBasename(base) || KNOWN_PATH_EXTS.has(ext)) {
+      return abs;
+    }
+    return null;
   }
-  h = h.replace(/#.*$/, '');
-  if (!h || h === '/' || h === '~/') return null;
-  return line ? { path: h, line } : { path: h };
+
+  if (s.includes('://') || DISALLOWED_CODE_PATH_CHARS.test(s) || MIME_PREFIX.test(s)) return null;
+
+  const { path, line } = splitLineSuffix(s);
+  if (!path || path === '.' || path === '..' || path.endsWith('/') || path.endsWith('\\')) {
+    return null;
+  }
+  if (path.includes('//') || /^https?:[\\/]/i.test(path)) return null;
+
+  const hasSep = path.includes('/') || path.includes('\\');
+  const base = path.split(/[\\/]/).pop() ?? '';
+  if (!base || base === '.' || base === '..') return null;
+  const knownName = isKnownFileBasename(base);
+  const ext = extensionOf(base);
+
+  if (hasSep) {
+    if (!knownName && !KNOWN_PATH_EXTS.has(ext)) return null;
+    return line ? { path, line } : { path };
+  }
+
+  // Bare filename (no slash): require known filename or unambiguous extension.
+  if (!/^[A-Za-z0-9._@-]+$/.test(base)) return null;
+  const dotCount = (base.match(/\./g) ?? []).length;
+  if (dotCount > 3) return null;
+  const validBare =
+    knownName || BARE_FILE_EXTS.has(ext) || (line !== undefined && KNOWN_PATH_EXTS.has(ext));
+  if (!validBare) return null;
+  return line ? { path, line, bare: true } : { path, bare: true };
+}
+
+/**
+ * Resolves a file reference against the turn/conversation's known tool paths so bare
+ * filenames like `MarkdownView.tsx` become clickable when the agent touched that file.
+ */
+export function resolveKnownPath(
+  path: string,
+  bare: boolean | undefined,
+  knownPaths: readonly string[] | undefined,
+): { path: string; openable: boolean } {
+  const norm = path.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!bare) {
+    if (knownPaths?.length && !/^(\/|~\/|[A-Za-z]:\/)/.test(norm)) {
+      for (let i = knownPaths.length - 1; i >= 0; i--) {
+        const kp = knownPaths[i].replace(/\\/g, '/');
+        if (kp === norm || kp.endsWith('/' + norm)) {
+          return { path: knownPaths[i], openable: true };
+        }
+      }
+    }
+    return { path, openable: true };
+  }
+
+  if (knownPaths?.length) {
+    const lower = norm.toLowerCase();
+    let ciMatch: string | null = null;
+    for (let i = knownPaths.length - 1; i >= 0; i--) {
+      const kp = knownPaths[i];
+      const base = kp.split(/[\\/]/).pop() ?? '';
+      if (base === norm) return { path: kp, openable: true };
+      if (!ciMatch && base.toLowerCase() === lower) ciMatch = kp;
+    }
+    if (ciMatch) return { path: ciMatch, openable: true };
+  }
+
+  if (ROOT_OPEN_FILENAMES.has(norm.toLowerCase())) {
+    return { path, openable: true };
+  }
+  return { path, openable: false };
 }
 
 /** Parses agent markdown (GFM, single newlines as line breaks) into renderable blocks, after cleanProse. */
@@ -190,9 +372,12 @@ function mapInlines(tokens: Token[]): MdInline[] {
       case 'escape':
         pushText(t.text);
         break;
-      case 'codespan':
-        out.push({ kind: 'code', text: t.text });
+      case 'codespan': {
+        const file = codeFileTarget(t.text);
+        if (file) out.push({ kind: 'file', ...file });
+        else out.push({ kind: 'code', text: t.text });
         break;
+      }
       case 'br':
         out.push({ kind: 'br' });
         break;
@@ -261,16 +446,196 @@ function alignClass(a: MdAlign | undefined): string {
   return a === 'center' ? 'text-center' : a === 'right' ? 'text-right' : 'text-left';
 }
 
+function readDocumentTheme(): 'dark' | 'light' {
+  if (typeof document === 'undefined') return 'dark';
+  return document.documentElement.dataset['theme'] === 'light' ? 'light' : 'dark';
+}
+
+function diffLineClass(tokens: readonly HighlightToken[], isDiff: boolean): string | undefined {
+  if (!isDiff) return undefined;
+  const first = tokens[0]?.content ?? '';
+  if (first.startsWith('+') && !first.startsWith('+++')) return 'md-diff-add';
+  if (first.startsWith('-') && !first.startsWith('---')) return 'md-diff-del';
+  if (first.startsWith('@@')) return 'md-diff-hunk';
+  return undefined;
+}
+
 interface RenderCtxProps {
   roots?: PathRoots | null;
+  knownPaths?: readonly string[];
   onOpenFile?: (path: string, line?: number) => void;
+  streaming: boolean;
+  theme: 'dark' | 'light';
   copiedBlockId: number | null;
   onCopyCode: (blockId: number, raw: string) => void;
+}
+
+function CodeBlockView(props: {
+  id: number;
+  lang: string;
+  raw: string;
+  streaming: boolean;
+  theme: 'dark' | 'light';
+  copied: boolean;
+  onCopy: () => void;
+}) {
+  const canonicalLang = createMemo(() => normalizeShikiLang(props.lang));
+  const isDiff = createMemo(() => canonicalLang() === 'diff');
+  const [hl, setHl] = createSignal<{
+    raw: string;
+    lang: string;
+    theme: 'dark' | 'light';
+    lines: HighlightToken[][];
+  } | null>(null);
+
+  createEffect(
+    () => ({
+      raw: props.raw,
+      lang: canonicalLang(),
+      theme: props.theme,
+      streaming: props.streaming,
+    }),
+    ({ raw, lang, theme, streaming }) => {
+      if (lang === 'plaintext' || !raw) {
+        setHl(null);
+        return;
+      }
+
+      // While streaming, highlight all completed lines so already-colored lines never flicker
+      // as characters arrive on the trailing line; highlight the full block once settled.
+      const target = streaming
+        ? (() => {
+            const nl = raw.lastIndexOf('\n');
+            return nl > 0 ? raw.slice(0, nl) : '';
+          })()
+        : raw;
+
+      if (!target) return;
+
+      let cancelled = false;
+      const run = () => {
+        void highlightCodeLines(target, lang, theme).then((lines) => {
+          if (!cancelled) {
+            setHl({ raw: target, lang, theme, lines });
+          }
+        });
+      };
+
+      const timer = streaming ? setTimeout(run, 140) : null;
+      if (timer === null) run();
+
+      return () => {
+        cancelled = true;
+        if (timer !== null) clearTimeout(timer);
+      };
+    },
+  );
+
+  const displayLines = createMemo<HighlightToken[][]>(() => {
+    const raw = props.raw;
+    const h = hl();
+    const lang = canonicalLang();
+    const theme = props.theme;
+    if (h && h.lang === lang && h.theme === theme) {
+      if (h.raw === raw) return h.lines;
+      if (raw.startsWith(h.raw + '\n')) {
+        const tail = raw
+          .slice(h.raw.length + 1)
+          .split('\n')
+          .map((line) => [{ content: line }]);
+        return [...h.lines, ...tail];
+      }
+    }
+    return raw.split('\n').map((line) => [{ content: line }]);
+  });
+
+  return (
+    <div class="md-code-block sy-md-block-enter" data-testid="md-code-block" data-lang={canonicalLang()}>
+      <div class="flex items-center justify-between px-3 py-1.5 border-b border-[var(--sy-hairline)] bg-[var(--sy-raised)] fs-10.5 text-[var(--sy-text-muted)]">
+        <span class={['font-mono-ide', { 'md-code-lang': !!props.lang }]}>
+          {props.lang || 'code'}
+        </span>
+        <button
+          type="button"
+          onClick={() => props.onCopy()}
+          aria-label={`Copy ${props.lang || 'code'} block`}
+          class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[var(--sy-raised-strong)] text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] transition cursor-pointer"
+        >
+          <Icon name="copy" size={14} />
+          <span>{props.copied ? 'Copied' : 'Copy'}</span>
+        </button>
+      </div>
+      <pre class="md-code-pre font-mono-ide fs-11.5 text-[var(--sy-text)] leading-relaxed">
+        <code>
+          <For each={displayLines()} keyed={false}>
+            {(line) => (
+              <span class={['md-code-line', diffLineClass(line(), isDiff())]}>
+                <For each={line()} keyed={false}>
+                  {(tok) => (
+                    <Show when={tok().color} fallback={<>{tok().content}</>}>
+                      {(col) => <span style={{ color: col() }}>{tok().content}</span>}
+                    </Show>
+                  )}
+                </For>
+              </span>
+            )}
+          </For>
+        </code>
+      </pre>
+    </div>
+  );
+}
+
+function FilePill(props: {
+  path: string;
+  line?: number;
+  bare?: boolean;
+  roots?: PathRoots | null;
+  knownPaths?: readonly string[];
+  onOpenFile?: (path: string, line?: number) => void;
+}) {
+  const resolved = createMemo(() => resolveKnownPath(props.path, props.bare, props.knownPaths));
+  const clickable = createMemo(() => !!props.onOpenFile && resolved().openable);
+  const displayPath = createMemo(() => (props.bare ? props.path : resolved().path));
+
+  return (
+    <Show
+      when={clickable()}
+      fallback={
+        <span class="md-file font-mono-ide" data-testid="md-file" title={resolved().path}>
+          <span class="md-file-icon">
+            <Icon name="file" size={13} />
+          </span>
+          <PathChip inline path={displayPath()} roots={props.roots} chars={48} />
+          <Show when={props.line}>
+            {(line) => <span class="md-file-line">:{line()}</span>}
+          </Show>
+        </span>
+      }
+    >
+      <button
+        type="button"
+        class="md-file font-mono-ide"
+        data-testid="md-file"
+        aria-label={`Open ${resolved().path}`}
+        onClick={() => props.onOpenFile?.(resolved().path, props.line)}
+      >
+        <span class="md-file-icon">
+          <Icon name="file" size={13} />
+        </span>
+        <PathChip inline path={displayPath()} roots={props.roots} chars={48} />
+        <Show when={props.line}>
+          {(line) => <span class="md-file-line">:{line()}</span>}
+        </Show>
+      </button>
+    </Show>
+  );
 }
 
 function InlineList(props: {
   nodes: readonly MdInline[];
   roots?: PathRoots | null;
+  knownPaths?: readonly string[];
   onOpenFile?: (path: string, line?: number) => void;
 }) {
   return (
@@ -279,29 +644,44 @@ function InlineList(props: {
         <Switch>
           <Match when={n.kind === 'code' ? n : undefined}>
             {(c) => (
-              <code class="font-mono-ide rounded bg-[var(--sy-raised)] px-1.5 py-0.5 text-[var(--sy-text)] text-[0.9em] break-words">
+              <code class="md-inline-code font-mono-ide">
                 {c().text}
               </code>
             )}
           </Match>
           <Match when={n.kind === 'strong' ? n : undefined}>
             {(s) => (
-              <strong class="font-semibold text-[var(--sy-text)]">
-                <InlineList nodes={s().children} roots={props.roots} onOpenFile={props.onOpenFile} />
+              <strong class="font-semibold text-[var(--sy-md-strong)]">
+                <InlineList
+                  nodes={s().children}
+                  roots={props.roots}
+                  knownPaths={props.knownPaths}
+                  onOpenFile={props.onOpenFile}
+                />
               </strong>
             )}
           </Match>
           <Match when={n.kind === 'em' ? n : undefined}>
             {(e) => (
-              <em class="italic">
-                <InlineList nodes={e().children} roots={props.roots} onOpenFile={props.onOpenFile} />
+              <em class="italic text-[var(--sy-text)]">
+                <InlineList
+                  nodes={e().children}
+                  roots={props.roots}
+                  knownPaths={props.knownPaths}
+                  onOpenFile={props.onOpenFile}
+                />
               </em>
             )}
           </Match>
           <Match when={n.kind === 'del' ? n : undefined}>
             {(d) => (
               <del class="text-[var(--sy-text-secondary)]">
-                <InlineList nodes={d().children} roots={props.roots} onOpenFile={props.onOpenFile} />
+                <InlineList
+                  nodes={d().children}
+                  roots={props.roots}
+                  knownPaths={props.knownPaths}
+                  onOpenFile={props.onOpenFile}
+                />
               </del>
             )}
           </Match>
@@ -311,40 +691,27 @@ function InlineList(props: {
                 href={l().href}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="text-[var(--sy-blue)] underline hover:opacity-80 break-words"
+                class="md-link"
               >
-                <InlineList nodes={l().children} roots={props.roots} onOpenFile={props.onOpenFile} />
+                <InlineList
+                  nodes={l().children}
+                  roots={props.roots}
+                  knownPaths={props.knownPaths}
+                  onOpenFile={props.onOpenFile}
+                />
               </a>
             )}
           </Match>
           <Match when={n.kind === 'file' ? n : undefined}>
             {(f) => (
-              <Show
-                when={props.onOpenFile}
-                fallback={
-                  <span class="md-file font-mono-ide" data-testid="md-file">
-                    <Icon name="file" size={14} />
-                    <PathChip inline path={f().path} roots={props.roots} chars={48} />
-                    <Show when={f().line}>
-                      {(line) => <span class="text-[var(--sy-text-muted)]">:{line()}</span>}
-                    </Show>
-                  </span>
-                }
-              >
-                <button
-                  type="button"
-                  class="md-file font-mono-ide"
-                  data-testid="md-file"
-                  aria-label={`Open ${f().path}`}
-                  onClick={() => props.onOpenFile?.(f().path, f().line)}
-                >
-                  <Icon name="file" size={14} />
-                  <PathChip inline path={f().path} roots={props.roots} chars={48} />
-                  <Show when={f().line}>
-                    {(line) => <span class="text-[var(--sy-text-muted)]">:{line()}</span>}
-                  </Show>
-                </button>
-              </Show>
+              <FilePill
+                path={f().path}
+                line={f().line}
+                bare={f().bare}
+                roots={props.roots}
+                knownPaths={props.knownPaths}
+                onOpenFile={props.onOpenFile}
+              />
             )}
           </Match>
           <Match when={n.kind === 'br'}>
@@ -365,7 +732,10 @@ function ListItemView(props: RenderCtxProps & { item: MdListItem }) {
         <BlockList
           blocks={props.item.blocks}
           roots={props.roots}
+          knownPaths={props.knownPaths}
           onOpenFile={props.onOpenFile}
+          streaming={props.streaming}
+          theme={props.theme}
           copiedBlockId={props.copiedBlockId}
           onCopyCode={props.onCopyCode}
         />
@@ -383,7 +753,10 @@ function ListItemView(props: RenderCtxProps & { item: MdListItem }) {
           <BlockList
             blocks={props.item.blocks}
             roots={props.roots}
+            knownPaths={props.knownPaths}
             onOpenFile={props.onOpenFile}
+            streaming={props.streaming}
+            theme={props.theme}
             copiedBlockId={props.copiedBlockId}
             onCopyCode={props.onCopyCode}
           />
@@ -403,24 +776,44 @@ function BlockList(props: RenderCtxProps & { blocks: readonly MarkdownBlock[] })
               {(h) => (
                 <Switch
                   fallback={
-                    <h4 class="font-semibold text-[var(--sy-text)] sy-md-block-enter">
-                      <InlineList nodes={h().inlines} roots={props.roots} onOpenFile={props.onOpenFile} />
+                    <h4 class="font-semibold text-[var(--sy-md-heading)] sy-md-block-enter">
+                      <InlineList
+                        nodes={h().inlines}
+                        roots={props.roots}
+                        knownPaths={props.knownPaths}
+                        onOpenFile={props.onOpenFile}
+                      />
                     </h4>
                   }
                 >
                   <Match when={h().level === 1}>
-                    <h1 class="fs-16 font-semibold text-[var(--sy-text)] pt-1 sy-md-block-enter">
-                      <InlineList nodes={h().inlines} roots={props.roots} onOpenFile={props.onOpenFile} />
+                    <h1 class="fs-16 font-semibold text-[var(--sy-md-heading)] pt-1 pb-1 border-b border-[var(--sy-hairline)] sy-md-block-enter">
+                      <InlineList
+                        nodes={h().inlines}
+                        roots={props.roots}
+                        knownPaths={props.knownPaths}
+                        onOpenFile={props.onOpenFile}
+                      />
                     </h1>
                   </Match>
                   <Match when={h().level === 2}>
-                    <h2 class="fs-14.5 font-semibold text-[var(--sy-text)] pt-1 sy-md-block-enter">
-                      <InlineList nodes={h().inlines} roots={props.roots} onOpenFile={props.onOpenFile} />
+                    <h2 class="fs-14.5 font-semibold text-[var(--sy-md-heading)] pt-1.5 pb-0.5 border-b border-[var(--sy-border-subtle)] sy-md-block-enter">
+                      <InlineList
+                        nodes={h().inlines}
+                        roots={props.roots}
+                        knownPaths={props.knownPaths}
+                        onOpenFile={props.onOpenFile}
+                      />
                     </h2>
                   </Match>
                   <Match when={h().level === 3}>
-                    <h3 class="fs-13.5 font-semibold text-[var(--sy-text)] pt-0.5 sy-md-block-enter">
-                      <InlineList nodes={h().inlines} roots={props.roots} onOpenFile={props.onOpenFile} />
+                    <h3 class="fs-13.5 font-semibold text-[var(--sy-md-heading-accent)] pt-0.5 sy-md-block-enter">
+                      <InlineList
+                        nodes={h().inlines}
+                        roots={props.roots}
+                        knownPaths={props.knownPaths}
+                        onOpenFile={props.onOpenFile}
+                      />
                     </h3>
                   </Match>
                 </Switch>
@@ -431,32 +824,27 @@ function BlockList(props: RenderCtxProps & { blocks: readonly MarkdownBlock[] })
             </Match>
             <Match when={block().kind === 'code' ? (block() as Extract<MarkdownBlock, { kind: 'code' }>) : undefined}>
               {(c) => (
-                <div class="rounded-lg border border-[var(--sy-border)] bg-[var(--sy-surface-well)] overflow-hidden sy-md-block-enter">
-                  <div class="flex items-center justify-between px-3 py-1.5 border-b border-[var(--sy-hairline)] bg-[var(--sy-raised)] fs-10.5 text-[var(--sy-text-muted)]">
-                    <span class="font-mono-ide">{c().lang || 'code'}</span>
-                    <button
-                      type="button"
-                      onClick={() => props.onCopyCode(c().id, c().raw)}
-                      aria-label={`Copy ${c().lang || 'code'} block`}
-                      class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[var(--sy-raised-strong)] text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] transition cursor-pointer"
-                    >
-                      <Icon name="copy" size={14} />
-                      <span>{props.copiedBlockId === c().id ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
-                  <pre class="overflow-x-auto p-3 font-mono-ide fs-11.5 text-[var(--sy-text)] leading-relaxed">
-                    <code>{c().raw}</code>
-                  </pre>
-                </div>
+                <CodeBlockView
+                  id={c().id}
+                  lang={c().lang}
+                  raw={c().raw}
+                  streaming={props.streaming}
+                  theme={props.theme}
+                  copied={props.copiedBlockId === c().id}
+                  onCopy={() => props.onCopyCode(c().id, c().raw)}
+                />
               )}
             </Match>
             <Match when={block().kind === 'quote' ? (block() as Extract<MarkdownBlock, { kind: 'quote' }>) : undefined}>
               {(q) => (
-                <blockquote class="border-l-2 border-[var(--sy-border)] pl-3 text-[var(--sy-text-secondary)]">
+                <blockquote class="md-quote">
                   <BlockList
                     blocks={q().blocks}
                     roots={props.roots}
+                    knownPaths={props.knownPaths}
                     onOpenFile={props.onOpenFile}
+                    streaming={props.streaming}
+                    theme={props.theme}
                     copiedBlockId={props.copiedBlockId}
                     onCopyCode={props.onCopyCode}
                   />
@@ -468,14 +856,17 @@ function BlockList(props: RenderCtxProps & { blocks: readonly MarkdownBlock[] })
                 <Show
                   when={l().ordered}
                   fallback={
-                    <ul class="list-disc pl-5 space-y-1">
+                    <ul class="md-ul list-disc pl-5 space-y-1">
                       <For each={l().items}>
                         {(item) => (
                           <li class={['md-li', { 'list-none -ml-5': item.task }]}>
                             <ListItemView
                               item={item}
                               roots={props.roots}
+                              knownPaths={props.knownPaths}
                               onOpenFile={props.onOpenFile}
+                              streaming={props.streaming}
+                              theme={props.theme}
                               copiedBlockId={props.copiedBlockId}
                               onCopyCode={props.onCopyCode}
                             />
@@ -486,7 +877,7 @@ function BlockList(props: RenderCtxProps & { blocks: readonly MarkdownBlock[] })
                   }
                 >
                   <ol
-                    class="list-decimal pl-5 space-y-1"
+                    class="md-ol list-decimal pl-5 space-y-1"
                     start={l().start === 1 ? undefined : l().start}
                   >
                     <For each={l().items}>
@@ -495,7 +886,10 @@ function BlockList(props: RenderCtxProps & { blocks: readonly MarkdownBlock[] })
                           <ListItemView
                             item={item}
                             roots={props.roots}
+                            knownPaths={props.knownPaths}
                             onOpenFile={props.onOpenFile}
+                            streaming={props.streaming}
+                            theme={props.theme}
                             copiedBlockId={props.copiedBlockId}
                             onCopyCode={props.onCopyCode}
                           />
@@ -519,11 +913,16 @@ function BlockList(props: RenderCtxProps & { blocks: readonly MarkdownBlock[] })
                           {(cell, idx) => (
                             <th
                               class={[
-                                'px-3 py-1.5 font-semibold text-[var(--sy-text)] border-b border-[var(--sy-hairline)] align-bottom',
+                                'px-3 py-1.5 font-semibold text-[var(--sy-md-heading)] border-b border-[var(--sy-hairline)] align-bottom',
                                 alignClass(tb().align[idx()]),
                               ]}
                             >
-                              <InlineList nodes={cell} roots={props.roots} onOpenFile={props.onOpenFile} />
+                              <InlineList
+                                nodes={cell}
+                                roots={props.roots}
+                                knownPaths={props.knownPaths}
+                                onOpenFile={props.onOpenFile}
+                              />
                             </th>
                           )}
                         </For>
@@ -532,7 +931,7 @@ function BlockList(props: RenderCtxProps & { blocks: readonly MarkdownBlock[] })
                     <tbody>
                       <For each={tb().rows}>
                         {(row) => (
-                          <tr class="border-t border-[var(--sy-hairline)] first:border-t-0">
+                          <tr class="border-t border-[var(--sy-hairline)] first:border-t-0 hover:bg-[var(--sy-field-bg)] transition-colors">
                             <For each={row}>
                               {(cell, idx) => (
                                 <td
@@ -541,7 +940,12 @@ function BlockList(props: RenderCtxProps & { blocks: readonly MarkdownBlock[] })
                                     alignClass(tb().align[idx()]),
                                   ]}
                                 >
-                                  <InlineList nodes={cell} roots={props.roots} onOpenFile={props.onOpenFile} />
+                                  <InlineList
+                                    nodes={cell}
+                                    roots={props.roots}
+                                    knownPaths={props.knownPaths}
+                                    onOpenFile={props.onOpenFile}
+                                  />
                                 </td>
                               )}
                             </For>
@@ -556,14 +960,24 @@ function BlockList(props: RenderCtxProps & { blocks: readonly MarkdownBlock[] })
             <Match when={block().kind === 'text' ? (block() as Extract<MarkdownBlock, { kind: 'text' }>) : undefined}>
               {(t) => (
                 <div class="break-words sy-md-block-enter">
-                  <InlineList nodes={t().inlines} roots={props.roots} onOpenFile={props.onOpenFile} />
+                  <InlineList
+                    nodes={t().inlines}
+                    roots={props.roots}
+                    knownPaths={props.knownPaths}
+                    onOpenFile={props.onOpenFile}
+                  />
                 </div>
               )}
             </Match>
             <Match when={block().kind === 'p' ? (block() as Extract<MarkdownBlock, { kind: 'p' }>) : undefined}>
               {(p) => (
                 <p class="break-words sy-md-block-enter">
-                  <InlineList nodes={p().inlines} roots={props.roots} onOpenFile={props.onOpenFile} />
+                  <InlineList
+                    nodes={p().inlines}
+                    roots={props.roots}
+                    knownPaths={props.knownPaths}
+                    onOpenFile={props.onOpenFile}
+                  />
                 </p>
               )}
             </Match>
@@ -580,6 +994,8 @@ export interface MarkdownViewProps {
   streaming?: boolean;
   /** Optional path roots for shortening local file chips. */
   roots?: PathRoots | null;
+  /** File paths touched in this conversation, used to resolve bare filenames (`App.tsx`) into clickable pills. */
+  knownPaths?: readonly string[];
   /** Optional callback invoked when a local file chip is clicked. When omitted, file chips render statically. */
   onOpenFile?: (path: string, line?: number) => void;
   class?: string;
@@ -587,11 +1003,12 @@ export interface MarkdownViewProps {
 
 /**
  * Safe AST-based GFM markdown renderer (zero `innerHTML`) with smooth streaming reveal,
- * local file-chip links, and copyable code blocks.
+ * lazy Shiki syntax highlighting, interactive local file pills, and copyable code blocks.
  */
 export function MarkdownView(props: MarkdownViewProps) {
   const [copiedBlockId, setCopiedBlockId] = createSignal<number | null>(null);
   const [revealedLen, setRevealedLen] = createSignal<number | null>(null);
+  const [docTheme, setDocTheme] = createSignal<'dark' | 'light'>(readDocumentTheme());
 
   let lastTarget = '';
   let currentLen = 0;
@@ -647,12 +1064,26 @@ export function MarkdownView(props: MarkdownViewProps) {
     },
   );
 
-  onSettled(() => () => {
-    cancelReveal();
-    if (copyTimer !== null) {
-      clearTimeout(copyTimer);
-      copyTimer = null;
+  onSettled(() => {
+    setDocTheme(readDocumentTheme());
+    let observer: MutationObserver | null = null;
+    if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+      observer = new MutationObserver(() => {
+        setDocTheme(readDocumentTheme());
+      });
+      observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-theme'],
+      });
     }
+    return () => {
+      observer?.disconnect();
+      cancelReveal();
+      if (copyTimer !== null) {
+        clearTimeout(copyTimer);
+        copyTimer = null;
+      }
+    };
   });
 
   const displayedContent = createMemo(() => {
@@ -681,7 +1112,7 @@ export function MarkdownView(props: MarkdownViewProps) {
   return (
     <div
       class={[
-        'sy-md-root fs-13 text-[var(--sy-text)] leading-relaxed break-words',
+        'sy-md-root fs-13 leading-relaxed break-words',
         { 'sy-md-streaming': !!props.streaming },
         props.class,
       ]}
@@ -689,7 +1120,10 @@ export function MarkdownView(props: MarkdownViewProps) {
       <BlockList
         blocks={blocks()}
         roots={props.roots}
+        knownPaths={props.knownPaths}
         onOpenFile={props.onOpenFile}
+        streaming={!!props.streaming}
+        theme={docTheme()}
         copiedBlockId={copiedBlockId()}
         onCopyCode={(id, raw) => void copyCode(id, raw)}
       />

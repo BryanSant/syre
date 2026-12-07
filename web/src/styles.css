@@ -56,6 +56,38 @@
   --sy-text-muted: #8f9199; /* >= 4.5:1 on surfaces up to the raised hover */
   --sy-text-code: #c9cbd2; /* mono output inside wells */
 
+  /* Chat Markdown & coding prose semantics (default accent: periwinkle) */
+  --sy-md-prose: #dcdde2;
+  --sy-md-strong: #f6f7f9;
+  --sy-md-heading: #f6f7f9;
+  --sy-md-heading-accent: #b8c0ff;
+  --sy-md-code-fg: #b8c0ff;
+  --sy-md-code-bg: rgba(184, 192, 255, 0.1);
+  --sy-md-code-border: rgba(184, 192, 255, 0.18);
+  --sy-md-file-fg: #8ac4ff;
+  --sy-md-file-dir: #8592a8;
+  --sy-md-file-icon: #6aaefa;
+  --sy-md-file-bg: rgba(106, 174, 250, 0.09);
+  --sy-md-file-bg-hover: rgba(106, 174, 250, 0.16);
+  --sy-md-file-border: rgba(106, 174, 250, 0.22);
+  --sy-md-file-line: #b8c0ff;
+  --sy-md-marker: rgba(184, 192, 255, 0.68);
+  --sy-md-quote-border: rgba(184, 192, 255, 0.48);
+  --sy-md-quote-bg: rgba(184, 192, 255, 0.045);
+  --sy-md-lang-fg: #b8c0ff;
+  --sy-md-link-decoration: rgba(106, 174, 250, 0.45);
+  --sy-md-diff-add: rgba(63, 185, 80, 0.14);
+  --sy-md-diff-del: rgba(248, 81, 73, 0.14);
+  --sy-md-diff-hunk: rgba(106, 174, 250, 0.11);
+
+  /* Tool category icon hues */
+  --sy-tool-read: #7ab8f5;
+  --sy-tool-edit: #e8b662;
+  --sy-tool-shell: #6fcfd6;
+  --sy-tool-search: #b8c0ff;
+  --sy-tool-fetch: #6aaefa;
+  --sy-tool-think: #e88bbf;
+
   /* Status hues */
   --sy-green: #69b879;
   --sy-amber: #e0a84c;
@@ -198,6 +230,38 @@
   --sy-text-muted: #4b4f58;
   --sy-text-code: #2b2e35;
 
+  /* Chat Markdown & coding prose semantics (light, default accent: periwinkle) */
+  --sy-md-prose: #1f232b;
+  --sy-md-strong: #0d0f14;
+  --sy-md-heading: #0d0f14;
+  --sy-md-heading-accent: #4c3ab0;
+  --sy-md-code-fg: #4c3ab0;
+  --sy-md-code-bg: rgba(76, 58, 176, 0.08);
+  --sy-md-code-border: rgba(76, 58, 176, 0.18);
+  --sy-md-file-fg: #0e52a0;
+  --sy-md-file-dir: #556275;
+  --sy-md-file-icon: #1558ad;
+  --sy-md-file-bg: rgba(21, 88, 173, 0.08);
+  --sy-md-file-bg-hover: rgba(21, 88, 173, 0.15);
+  --sy-md-file-border: rgba(21, 88, 173, 0.22);
+  --sy-md-file-line: #4c3ab0;
+  --sy-md-marker: rgba(76, 58, 176, 0.65);
+  --sy-md-quote-border: rgba(76, 58, 176, 0.45);
+  --sy-md-quote-bg: rgba(76, 58, 176, 0.045);
+  --sy-md-lang-fg: #4c3ab0;
+  --sy-md-link-decoration: rgba(21, 88, 173, 0.4);
+  --sy-md-diff-add: rgba(27, 107, 51, 0.12);
+  --sy-md-diff-del: rgba(184, 38, 38, 0.11);
+  --sy-md-diff-hunk: rgba(21, 88, 173, 0.09);
+
+  /* Tool category icon hues (light) */
+  --sy-tool-read: #1558ad;
+  --sy-tool-edit: #8a5200;
+  --sy-tool-shell: #0e7490;
+  --sy-tool-search: #553ec2;
+  --sy-tool-fetch: #1558ad;
+  --sy-tool-think: #be185d;
+
   --sy-green: #1b6b33;
   --sy-amber: #7a4400;
   --sy-amber-fg: #7a4400;
@@ -259,6 +323,55 @@
   --sy-focus-bg: rgba(0, 0, 0, 0.085);
   --sy-focus-ring: none;
   --sy-watermark-opacity: 0.0315;
+}
+
+/* Coding highlight accent presets (Phase 3): 'periwinkle' is the default above. */
+:root[data-code-accent='cyan'] {
+  --sy-md-heading-accent: #7dd3fc;
+  --sy-md-code-fg: #7dd3fc;
+  --sy-md-code-bg: rgba(125, 211, 252, 0.1);
+  --sy-md-code-border: rgba(125, 211, 252, 0.2);
+  --sy-md-file-line: #7dd3fc;
+  --sy-md-marker: rgba(125, 211, 252, 0.68);
+  --sy-md-quote-border: rgba(125, 211, 252, 0.48);
+  --sy-md-quote-bg: rgba(125, 211, 252, 0.045);
+  --sy-md-lang-fg: #7dd3fc;
+}
+
+:root[data-theme='light'][data-code-accent='cyan'] {
+  --sy-md-heading-accent: #0369a1;
+  --sy-md-code-fg: #0369a1;
+  --sy-md-code-bg: rgba(3, 105, 161, 0.08);
+  --sy-md-code-border: rgba(3, 105, 161, 0.18);
+  --sy-md-file-line: #0369a1;
+  --sy-md-marker: rgba(3, 105, 161, 0.65);
+  --sy-md-quote-border: rgba(3, 105, 161, 0.45);
+  --sy-md-quote-bg: rgba(3, 105, 161, 0.045);
+  --sy-md-lang-fg: #0369a1;
+}
+
+:root[data-code-accent='amber'] {
+  --sy-md-heading-accent: #f0b878;
+  --sy-md-code-fg: #f0b878;
+  --sy-md-code-bg: rgba(240, 184, 120, 0.1);
+  --sy-md-code-border: rgba(240, 184, 120, 0.2);
+  --sy-md-file-line: #f0b878;
+  --sy-md-marker: rgba(240, 184, 120, 0.68);
+  --sy-md-quote-border: rgba(240, 184, 120, 0.48);
+  --sy-md-quote-bg: rgba(240, 184, 120, 0.045);
+  --sy-md-lang-fg: #f0b878;
+}
+
+:root[data-theme='light'][data-code-accent='amber'] {
+  --sy-md-heading-accent: #9a4a12;
+  --sy-md-code-fg: #9a4a12;
+  --sy-md-code-bg: rgba(154, 74, 18, 0.08);
+  --sy-md-code-border: rgba(154, 74, 18, 0.18);
+  --sy-md-file-line: #9a4a12;
+  --sy-md-marker: rgba(154, 74, 18, 0.65);
+  --sy-md-quote-border: rgba(154, 74, 18, 0.45);
+  --sy-md-quote-bg: rgba(154, 74, 18, 0.045);
+  --sy-md-lang-fg: #9a4a12;
 }
 
 /* Touch screens and phone widths: 13px type becomes 16px (iOS doesn't zoom into a 16px

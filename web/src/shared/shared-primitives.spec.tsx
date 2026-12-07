@@ -237,4 +237,45 @@ describe('Shared UI primitives (Solid 2.0)', () => {
     expect(onOpenFile).toHaveBeenCalledWith('/repo/src/app.ts', 42);
     unmount();
   });
+
+  it('highlights fenced code blocks with Shiki, colors diff lines, and resolves backtick file pills', async () => {
+    const onOpenFile = vi.fn();
+    const md = [
+      'Edited `App.tsx:9` and mentioned `Unrelated.tsx` plus `--flag`.',
+      '',
+      '```ts',
+      'export const answer: number = 42;',
+      '```',
+      '',
+      '```diff',
+      '-const oldVal = 1;',
+      '+const newVal = 2;',
+      '```',
+    ].join('\n');
+
+    const { container, unmount } = render(() => (
+      <MarkdownView
+        content={md}
+        knownPaths={['/repo/src/App.tsx']}
+        onOpenFile={onOpenFile}
+      />
+    ));
+
+    const chips = screen.getAllByTestId('md-file');
+    expect(chips).toHaveLength(2);
+    expect(chips[0].tagName).toBe('BUTTON');
+    expect(chips[1].tagName).toBe('SPAN');
+    fireEvent.click(chips[0]);
+    expect(onOpenFile).toHaveBeenCalledWith('/repo/src/App.tsx', 9);
+
+    expect(container.querySelector('.md-inline-code')).toHaveTextContent('--flag');
+    expect(container.querySelector('.md-diff-add')).toHaveTextContent('+const newVal = 2;');
+    expect(container.querySelector('.md-diff-del')).toHaveTextContent('-const oldVal = 1;');
+
+    await waitFor(() => {
+      const coloredTokens = container.querySelectorAll('[data-lang="typescript"] span[style*="color"]');
+      expect(coloredTokens.length).toBeGreaterThan(0);
+    });
+    unmount();
+  });
 });

@@ -8,7 +8,7 @@ import {
 } from '../core/models/review.models';
 import type { AppSettings, PermissionMode } from '../core/models/syre.models';
 import type { ActivityDisplayMode } from '../core/services/chat-activity-preference.service';
-import type { ThemePreference } from '../core/services/theme.service';
+import type { CodeAccent, ThemePreference } from '../core/services/theme.service';
 import { DEFAULT_CHAT_FONT_SIZE, clampChatFontSize } from '../core/state/fleet.store';
 import type { DevicesView } from '../features/auth/DevicesDialog';
 import { AutopilotPolicySettings } from '../features/autopilot/AutopilotPolicySettings';
@@ -16,6 +16,7 @@ import { defaultModel, effortsFor, findModel } from '../features/chat/composer/c
 import { EnvironmentsSettings } from '../features/deploy/EnvironmentsSettings';
 import { QuestionInsights } from '../features/questions/QuestionInsights';
 import { Icon } from '../shared/Icon';
+import '../shared/MarkdownView.css';
 import { MachineTargetPicker } from '../shared/machines/MachineTargetPicker';
 import { WorkspaceFolderInput } from '../shared/machines/WorkspaceFolderInput';
 import { ModalDialog } from '../shared/ModalDialog';
@@ -37,6 +38,17 @@ const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string; icon
   { value: 'system', label: 'System', icon: 'monitor' },
   { value: 'light', label: 'Light', icon: 'sun' },
   { value: 'dark', label: 'Dark', icon: 'moon' },
+];
+
+const CODE_ACCENT_OPTIONS: ReadonlyArray<{
+  value: CodeAccent;
+  label: string;
+  swatchDark: string;
+  swatchLight: string;
+}> = [
+  { value: 'periwinkle', label: 'Periwinkle', swatchDark: '#b8c0ff', swatchLight: '#4c3ab0' },
+  { value: 'cyan', label: 'Terminal', swatchDark: '#7dd3fc', swatchLight: '#0369a1' },
+  { value: 'amber', label: 'Warm', swatchDark: '#f0b878', swatchLight: '#9a4a12' },
 ];
 
 const ACTIVITY_DISPLAY_OPTIONS: ReadonlyArray<{
@@ -492,6 +504,66 @@ export function SettingsModal(props: SettingsModalProps) {
                         onClick={() => app.theme.setPreference(opt.value)}
                       >
                         <Icon name={opt.icon} size={13} />
+                        <span>{opt.label}</span>
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </div>
+
+              <div
+                class="border-t border-[var(--sy-hairline)] pt-3 flex flex-wrap items-center justify-between gap-3"
+                data-testid="settings-code-accent"
+              >
+                <div class="min-w-0 flex-1">
+                  <div class="fs-12 font-medium text-[var(--sy-text)]" id="settings-code-accent-label">
+                    Chat code accent
+                  </div>
+                  <p class="m-0 mt-1 fs-11.5 text-[var(--sy-text-secondary)] leading-relaxed">
+                    Tints inline <code class="md-inline-code font-mono-ide">symbols</code>, list
+                    markers, blockquotes, and line refs on{' '}
+                    <span class="md-file font-mono-ide">
+                      <span class="md-file-icon">
+                        <Icon name="file" size={12} />
+                      </span>
+                      <span class="sy-path-dir">src/</span>
+                      <span class="sy-path-name">app.ts</span>
+                      <span class="md-file-line">:42</span>
+                    </span>
+                    . Saved on this device.
+                  </p>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="settings-code-accent-label"
+                  class="inline-flex items-center gap-0.5 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-1 shrink-0"
+                  data-testid="code-accent-toggle"
+                >
+                  <For each={CODE_ACCENT_OPTIONS}>
+                    {(opt) => (
+                      <button
+                        type="button"
+                        role="radio"
+                        class={[
+                          'sy-hit inline-flex items-center gap-1.5 rounded-[var(--sy-radius-sm)] px-3 py-1.5 fs-12 font-medium cursor-pointer transition-colors',
+                          {
+                            'bg-[var(--sy-surface-2)] text-[var(--sy-text)] shadow-[var(--sy-shadow-raised)]':
+                              app.theme.codeAccent() === opt.value,
+                            'text-[var(--sy-text-secondary)] hover:text-[var(--sy-text)] hover:bg-[var(--sy-raised)]':
+                              app.theme.codeAccent() !== opt.value,
+                          },
+                        ]}
+                        aria-checked={app.theme.codeAccent() === opt.value ? 'true' : 'false'}
+                        data-code-accent-option={opt.value}
+                        onClick={() => app.theme.setCodeAccent(opt.value)}
+                      >
+                        <span
+                          class="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{
+                            background: app.theme.isDark() ? opt.swatchDark : opt.swatchLight,
+                          }}
+                          aria-hidden="true"
+                        />
                         <span>{opt.label}</span>
                       </button>
                     )}

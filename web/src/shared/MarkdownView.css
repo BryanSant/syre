@@ -1,6 +1,7 @@
 .sy-md-root {
   display: block;
   min-width: 0;
+  color: var(--sy-md-prose);
 }
 
 .md-blocks > * + * {
@@ -11,20 +12,69 @@
   margin-top: 0.25rem;
 }
 
+/* Inline code (symbols, flags, commands): calm coding accent pill */
+.md-inline-code {
+  display: inline;
+  border-radius: 5px;
+  padding: 0.08em 0.38em;
+  background: var(--sy-md-code-bg);
+  box-shadow: inset 0 0 0 1px var(--sy-md-code-border);
+  color: var(--sy-md-code-fg);
+  font-size: 0.88em;
+  overflow-wrap: anywhere;
+}
+
+/* External links: crisp blue with softer underline */
+.md-link {
+  color: var(--sy-blue);
+  text-decoration: underline;
+  text-decoration-color: var(--sy-md-link-decoration);
+  text-underline-offset: 2px;
+  transition: text-decoration-color var(--sy-dur-fast) var(--sy-ease-out), opacity var(--sy-dur-fast) var(--sy-ease-out);
+  overflow-wrap: anywhere;
+}
+
+.md-link:hover {
+  text-decoration-color: var(--sy-blue);
+  opacity: 0.92;
+}
+
+/* File path chips: sky-blue interactive pills with muted directory prefix */
 .md-file {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  vertical-align: bottom;
+  vertical-align: -0.14em;
   border: 0;
   border-radius: 6px;
-  padding: 0 6px;
+  padding: 0.04em 6px;
   margin: 0 1px;
-  background: var(--sy-raised);
-  color: var(--sy-text);
-  font-size: 0.9em;
-  line-height: 1.6;
+  background: var(--sy-md-file-bg);
+  box-shadow: inset 0 0 0 1px var(--sy-md-file-border);
+  color: var(--sy-md-file-fg);
+  font-size: 0.88em;
+  line-height: 1.55;
+  transition: background-color var(--sy-dur-fast) var(--sy-ease-out);
+}
+
+.md-file-icon {
+  color: var(--sy-md-file-icon);
+  flex-shrink: 0;
+}
+
+.md-file .sy-path-dir {
+  color: var(--sy-md-file-dir);
+}
+
+.md-file .sy-path-name {
+  color: var(--sy-md-file-fg);
+  font-weight: 500;
+}
+
+.md-file-line {
+  color: var(--sy-md-file-line);
+  opacity: 0.9;
 }
 
 button.md-file {
@@ -32,13 +82,76 @@ button.md-file {
 }
 
 button.md-file:hover {
-  background: var(--sy-raised-strong);
-  color: var(--sy-text);
+  background: var(--sy-md-file-bg-hover);
 }
 
 button.md-file:focus-visible {
   outline: none;
-  background-color: var(--sy-focus-bg);
+  background-color: var(--sy-md-file-bg-hover);
+  box-shadow: inset 0 0 0 1px var(--sy-blue);
+}
+
+/* Tinted list rails */
+.md-ul > li::marker,
+.md-ol > li::marker {
+  color: var(--sy-md-marker);
+  font-weight: 500;
+}
+
+.md-ol {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accented blockquotes */
+.md-quote {
+  border-left: 2.5px solid var(--sy-md-quote-border);
+  background: var(--sy-md-quote-bg);
+  border-radius: 0 var(--sy-radius-sm) var(--sy-radius-sm) 0;
+  padding: 0.45rem 0.75rem;
+  color: var(--sy-text-secondary);
+}
+
+/* Fenced code blocks + Shiki lines + diff washes */
+.md-code-block {
+  border-radius: var(--sy-radius-md);
+  border: 1px solid var(--sy-border);
+  background: var(--sy-surface-well);
+  overflow: hidden;
+}
+
+.md-code-lang {
+  color: var(--sy-md-lang-fg);
+  font-weight: 500;
+}
+
+.md-code-pre {
+  margin: 0;
+  overflow-x: auto;
+  padding-block: 0.65rem;
+}
+
+.md-code-pre > code {
+  display: block;
+  min-width: 100%;
+  width: max-content;
+}
+
+.md-code-line {
+  display: block;
+  padding-inline: 0.75rem;
+  min-height: 1.55em;
+}
+
+.md-diff-add {
+  background: var(--sy-md-diff-add);
+}
+
+.md-diff-del {
+  background: var(--sy-md-diff-del);
+}
+
+.md-diff-hunk {
+  background: var(--sy-md-diff-hunk);
 }
 
 @keyframes md-stream-in {
