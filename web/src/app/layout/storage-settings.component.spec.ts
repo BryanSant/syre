@@ -39,6 +39,8 @@ function storage(over: Partial<StorageResponse> = {}): StorageResponse {
       ],
     },
     blobs: { available: true, dir: '/var/lib/syre/blobs', blobs: 3, bytes: 120 * 1024 * 1024, max_blob_bytes: 2048 * 1024 * 1024, measured_at: new Date().toISOString() },
+    registry: { repositories: 2, tags: 1, manifests: 3, blobs: 9, bytes: 80 * 1024 * 1024 },
+    blob_gc: { at: new Date().toISOString(), marked: 12, swept: 4, freed_bytes: 5 * 1024 * 1024, duration_ms: 3 },
     retention: days,
     defaults: days,
     bounds: {
@@ -122,6 +124,9 @@ describe('StorageSettingsComponent', () => {
     expect(blobs).toContain('120 MB');
     expect(blobs).toContain('3 blobs');
     expect(blobs).toContain('at most 2.0 GB');
+    expect(root.querySelector('[data-testid="storage-registry"]')?.textContent).toContain('80.0 MB');
+    expect(root.querySelector('[data-testid="storage-registry"]')?.textContent).toContain('2 repositories, 1 tag, 3 manifests');
+    expect(root.querySelector('[data-testid="storage-blob-gc"]')?.textContent).toContain('12 in use, 4 unused blobs deleted (5.0 MB)');
   });
 
   it('runs Compact now, polls progress and re-measures when done', async () => {

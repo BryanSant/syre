@@ -12,6 +12,7 @@ import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog
 import { PipelineRunsDialogComponent } from '../pipeline/pipeline-runs-dialog.component';
 import { credentialHelperCommand, deliveryChoicesFor, isHostedRepo, repoLocation } from '../githost/githost';
 import { RepoGitComponent } from '../githost/repo-git.component';
+import { RegistryDialogComponent } from '../registry/registry-dialog.component';
 import { IconComponent } from '../../shared/icon.component';
 import { ModalDialogComponent } from '../../shared/modal-dialog.component';
 import { TooltipDirective } from '../../shared/tooltip.directive';
@@ -24,7 +25,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
   selector: 'sy-projects-dialog',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ModalDialogComponent, IconComponent, TooltipDirective, BranchTemplateInputComponent, PipelineRunsDialogComponent, RepoGitComponent],
+  imports: [FormsModule, ModalDialogComponent, IconComponent, TooltipDirective, BranchTemplateInputComponent, PipelineRunsDialogComponent, RepoGitComponent, RegistryDialogComponent],
   template: `
     <app-modal-dialog labelledBy="sy-projects-title" panelClass="w-full max-w-2xl rounded-[var(--sy-radius-xl)] bg-[var(--sy-surface-2)] p-5 max-h-[86vh] overflow-y-auto" (close)="close.emit()">
       <div data-dialog-header class="flex items-start gap-3 mb-4">
@@ -129,6 +130,7 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
             <div class="flex items-center gap-2">
               <app-icon name="project" [size]="13" />
               <h3 class="m-0 flex-1 fs-13 font-semibold truncate">{{ p.name }}@if (p.is_default) {<span class="ml-1.5 fs-11 font-normal text-[var(--sy-text-muted)]">built-in</span>}</h3>
+              <button type="button" class="sy-btn sy-btn-sm" [attr.data-testid]="'project-registry-' + p.sid" (click)="registryOf.set(p)" [attr.aria-label]="'Container images of ' + p.name" syTooltip="The project's images in the hub's registry">Images</button>
               <button type="button" class="sy-btn sy-btn-sm" (click)="startForm('repo', p.id)" [attr.aria-label]="'Add a repo to ' + p.name"><app-icon name="plus" [size]="12" />Repo</button>
               @if (!p.is_default) {
                 <button type="button" class="sy-icon-btn sy-icon-btn-sm" [attr.aria-label]="'Delete project ' + p.name" syTooltip="Delete the project (shared repos stay in other projects)" (click)="deleteProject(p)"><app-icon name="trash" [size]="13" /></button>
@@ -352,6 +354,9 @@ import { TooltipDirective } from '../../shared/tooltip.directive';
     @if (runsOf(); as o) {
       <sy-pipeline-runs-dialog [project]="o.project" [repo]="o.repo" (close)="runsOf.set(null)" />
     }
+    @if (registryOf(); as p) {
+      <sy-registry-dialog [project]="p" (close)="registryOf.set(null)" />
+    }
   `,
 })
 export class ProjectsDialogComponent implements OnInit {
@@ -376,6 +381,8 @@ export class ProjectsDialogComponent implements OnInit {
   readonly error = signal('');
   /** The repo whose pipeline runs are open (over this dialog). */
   readonly runsOf = signal<{ project: Project; repo: Repo } | null>(null);
+  /** The project whose registry images are open (over this dialog). */
+  readonly registryOf = signal<Project | null>(null);
   readonly deliveryModeChoices = DELIVERY_MODE_OPTIONS.filter((o) => o.value !== '');
   readonly mergeStyleChoices = MERGE_STYLE_OPTIONS;
   readonly questionAutonomyChoices = QUESTION_AUTONOMY_OPTIONS;

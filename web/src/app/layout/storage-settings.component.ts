@@ -3,6 +3,7 @@ import { CompactionRun, RetentionDays, StorageResponse } from '../core/models/sy
 import { ApiClientService } from '../core/services/api-client.service';
 import { TooltipDirective } from '../shared/tooltip.directive';
 import { formatBytes } from '../shared/machines/machine-specs';
+import { BlobCollection, RegistryCounts } from '../features/registry/registry.models';
 
 
 /** Bar colors of the breakdown kinds (others fall back to grey). */
@@ -16,6 +17,7 @@ const KIND_COLORS: Record<string, string> = {
   pipeline_runs: '#73daca',
   deploys: '#ff9e64',
   incidents: '#db4b4b',
+  registry: '#2ac3de',
   other: '#6b6f7a',
 };
 
@@ -32,6 +34,7 @@ export const KIND_HINTS: Record<string, string> = {
   pipeline_runs: 'Pipeline runs, their steps and output tails, and their artifact records (the artifacts themselves are in the blob store).',
   deploys: 'Environments with their targets and sealed secret sets, releases, and deploys with their outcome on each machine.',
   incidents: 'Incidents of deployed services: their failing checks, the machines that reported them, their timelines and the fixes that landed for them.',
+  registry: 'The OCI registry’s repositories, tags, manifests and uploads in progress (the images’ layers are in the blob store).',
   other: 'Everything else: tasks, chats, settings, machines, indexes and free pages.',
 };
 
@@ -41,6 +44,9 @@ const STEP_LABELS: Record<string, string> = {
   fleet: 'Fleet timeline',
   usage: 'Usage',
   pipeline: 'Pipeline runs and artifacts',
+  deploys: 'Releases and deploys',
+  incidents: 'Incidents',
+  registry: 'Registry images',
   blobs: 'Unused blobs',
   vacuum: 'Reclaiming space',
 };
@@ -82,10 +88,19 @@ interface PeriodField {
           @if (d.blobs?.available) {
             <div data-testid="storage-blobs" [title]="d.blobs.dir ?? ''">
               <span class="fs-14 font-semibold text-[var(--sy-text)]">{{ fmt(d.blobs.bytes) }}</span>
-              <span class="ml-1 text-[var(--sy-text-muted)]">blob store · {{ d.blobs.blobs }} {{ d.blobs.blobs === 1 ? 'blob' : 'blobs' }} (pipeline artifacts), each at most {{ fmt(d.blobs.max_blob_bytes) }}</span>
+              <span class="ml-1 text-[var(--sy-text-muted)]">blob store · {{ d.blobs.blobs }} {{ d.blobs.blobs === 1 ? 'blob' : 'blobs' }} (pipeline artifacts, images), each at most {{ fmt(d.blobs.max_blob_bytes) }}</span>
+            </div>
+          }
+          @if (d.registry; as r) {
+            <div data-testid="storage-registry">
+              <span class="fs-14 font-semibold text-[var(--sy-text)]">{{ fmt(r.bytes) }}</span>
+              <span class="ml-1 text-[var(--sy-text-muted)]">registry · {{ registryText(r) }}</span>
             </div>
           }
         </div>
+        @if (d.blobs?.available) {
+          <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]" data-testid="storage-blob-gc">{{ gcText(d.blob_gc) }}</p>
+        }
 
         <div class="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--sy-surface-2)]" role="img" [attr.aria-label]="barLabel()">
           @for (k of bar(); track k.kind) {
@@ -208,6 +223,20 @@ export class StorageSettingsComponent implements OnInit {
     const s = Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 1000));
     return s < 60 ? 'just now' : `${Math.round(s / 60)} min ago`;
   });
+
+  /** The registry's size in words. */
+  registryText(r: RegistryCounts): string {
+    const n = (v: number, one: string, many: string) => `${v} ${v === 1 ? one : many}`;
+    return `${n(r.repositories, 'repository', 'repositories')}, ${n(r.tags, 'tag', 'tags')}, ${n(r.manifests, 'manifest', 'manifests')}`;
+  }
+
+  /** The blob collector's last run in words. */
+  gcText(c: BlobCollection | undefined): string {
+    if (!c) return 'Unused blobs are collected after each compaction pass; none has run since the hub started.';
+    const when = new Date(c.at).toLocaleString();
+    if (c.error) return `Blob collection ${when} deleted nothing: ${c.error}`;
+    return `Blob collection ${when}: ${c.marked} in use, ${c.swept} unused ${c.swept === 1 ? 'blob' : 'blobs'} deleted (${formatBytes(c.freed_bytes)}).`;
+  }
 
   readonly runText = computed(() => {
     const r = this.run();
