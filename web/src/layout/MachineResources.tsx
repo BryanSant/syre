@@ -185,8 +185,11 @@ export function MachineResources(props: MachineResourcesProps) {
 
   let historySeq = 0;
 
+  // The id through a memo: the worker is replaced on every heartbeat, and each rerun of the
+  // effect would read the history again.
+  const workerId = createMemo(() => props.worker.id);
   createEffect(
-    () => [props.worker.id, range()] as const,
+    () => [workerId(), range()] as const,
     ([id, r]) => {
       const seq = ++historySeq;
       void app.api

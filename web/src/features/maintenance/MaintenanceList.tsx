@@ -247,8 +247,11 @@ export function MaintenanceList(props: { projectId: string; mode: 'ship' | 'sett
   const schedules = createMemo(() => app.maintenance.schedulesFor(props.projectId));
   const tripped = createMemo(() => schedules().filter((s) => s.verdict === 'warn' || s.verdict === 'fail').length);
 
+  // The id through a memo: in settings every rerun loads, and the project is replaced on
+  // every fleet update.
+  const projectId = createMemo(() => props.projectId);
   createEffect(
-    () => ({ id: props.projectId, load: props.mode === 'settings' || !app.maintenance.loaded(props.projectId) }),
+    () => ({ id: projectId(), load: props.mode === 'settings' || !app.maintenance.loaded(projectId()) }),
     ({ id, load }) => {
       if (id && load) void app.maintenance.loadProject(id);
     },

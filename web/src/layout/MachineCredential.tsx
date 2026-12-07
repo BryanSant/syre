@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createSignal } from 'solid-js';
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../core/app-context';
 import type { MachineCredentialInfo, Worker } from '../core/models/syre.models';
 import { displayId } from '../shared/DisplayId';
@@ -58,8 +58,11 @@ export function MachineCredential(props: MachineCredentialProps) {
     }
   }
 
+  // Keyed on the id through a memo: the worker is replaced on every heartbeat, and an effect
+  // reruns its apply with its compute, which would blank the credential and read it again.
+  const workerId = createMemo(() => props.worker.id);
   createEffect(
-    () => props.worker.id,
+    workerId,
     (id) => {
       setInfo(null);
       setError('');

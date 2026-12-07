@@ -48,8 +48,10 @@ export function EpicIntegrationPanel(props: { epic: string }) {
   const [retrying, setRetrying] = createSignal(false);
   const [error, setError] = createSignal('');
 
+  // The epic through a memo, so a rebuilt epic row does not read the integration again.
+  const epicId = createMemo(() => props.epic);
   createEffect(
-    () => ({ epic: props.epic, n: tick() }),
+    () => ({ epic: epicId(), n: tick() }),
     ({ epic }) => {
       let live = true;
       app.epicApi

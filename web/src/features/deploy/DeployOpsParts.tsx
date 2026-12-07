@@ -134,8 +134,14 @@ export function CommitChecks(props: { projectId: string; repo: string; sha: stri
     }
   }
 
-  createEffect(
+  // Held still while the row around it is replaced: an effect reruns its apply with its
+  // compute, equal value or not, which would read the checks again and flash their loading.
+  const commit = createMemo(
     () => ({ p: props.projectId, r: props.repo, s: props.sha }),
+    { equals: (a, b) => a.p === b.p && a.r === b.r && a.s === b.s },
+  );
+  createEffect(
+    commit,
     ({ p, r, s }) => {
       if (p && r && s) void load(p, r, s);
     },

@@ -466,9 +466,13 @@ export function XtermPane(props: XtermPaneProps) {
     },
   );
 
-  // (Re)bind PTY stream whenever taskId or terminal readiness changes
+  // (Re)bind PTY stream whenever taskId or terminal readiness changes. The id goes through
+  // a memo: props.taskId reads the work item, which is replaced on every fleet update, and
+  // an effect reruns its apply whenever its compute does, which would reset the terminal
+  // and subscribe again each time.
+  const ptyTaskId = createMemo(() => props.taskId);
   createEffect(
-    () => ({ t: termReady(), id: props.taskId }),
+    () => ({ t: termReady(), id: ptyTaskId() }),
     ({ t, id }) => {
       if (!t) return;
       unsubPty?.();

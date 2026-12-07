@@ -64,8 +64,14 @@ export function ChatChanges(props: ChatChangesProps) {
     },
   );
 
+  // Each part through a memo: props.chatId reads the chat's row, replaced on every fleet
+  // update, and an effect reruns its apply with its compute, which would read the diff
+  // again for a change that is not one.
+  const chatId = createMemo(() => props.chatId);
+  const latestSeq = createMemo(() => snaps()?.latest_seq ?? 0);
+  const severalRepos = createMemo(() => repos().length > 1);
   createEffect(
-    () => ({ chat: props.chatId, r: range(), latest: snaps()?.latest_seq ?? 0, several: repos().length > 1 }),
+    () => ({ chat: chatId(), r: range(), latest: latestSeq(), several: severalRepos() }),
     ({ chat, r, several }) => {
       // A chat in several repos names one (the effect above picks it first).
       if (several && !r.repo) return;

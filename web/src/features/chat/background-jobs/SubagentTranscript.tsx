@@ -165,8 +165,14 @@ export function SubagentTranscript(props: SubagentTranscriptProps) {
     }
   };
 
-  createEffect(
+  // Held still while the job's row changes: an effect reruns its apply with its compute,
+  // equal value or not, which would blank the transcript and restart its poll.
+  const target = createMemo(
     () => ({ kind: props.sessionKind, sid: props.sessionId, jid: props.jobId }),
+    { equals: (a, b) => a.kind === b.kind && a.sid === b.sid && a.jid === b.jid },
+  );
+  createEffect(
+    target,
     ({ kind, sid, jid }) => {
       if (!sid || !jid) return;
       const gen = ++fetchGen;
