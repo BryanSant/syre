@@ -62,6 +62,7 @@ func unitFile(e envDir, sv protocol.DeployService, releaseSID string, oomAdj int
 	}
 	fmt.Fprintf(&b, "ExecStart=/bin/sh -c %s\n", execQuote(cmd))
 	b.WriteString("Restart=on-failure\nRestartSec=2\n")
+	fmt.Fprintf(&b, "OOMScoreAdjust=%d\n", oomAdj)
 	b.WriteString("\n[Install]\nWantedBy=default.target\n")
 	return b.String()
 }
