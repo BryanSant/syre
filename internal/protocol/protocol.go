@@ -992,6 +992,14 @@ type FleetUpdatePayload struct {
 	// Maintenance (kind "maintenance") is {schedule: maintenance.ScheduleView} or {deleted:
 	// <schedule id>} (docs/design/maintenance.md).
 	Maintenance any `json:"maintenance,omitzero"`
+	// DeployHead carries a repo's head the release gate looks at, with its external CI
+	// (deploy.Head) when Kind is "deploy_head"; AlertSource an alert source after a poll or
+	// a change (alert.AlertSource, never its credentials) when Kind is "alert_source";
+	// RegistryPush a push of a pipeline image to an external registry (registry.ImagePush)
+	// when Kind is "registry_push".
+	DeployHead   any `json:"deploy_head,omitzero"`
+	AlertSource  any `json:"alert_source,omitzero"`
+	RegistryPush any `json:"registry_push,omitzero"`
 	// Person carries a login's display name when Kind is "person" (SYR-98VFV).
 	Person any `json:"person,omitzero"`
 	// Stall carries a session's stall state (protocol.SessionStall) when Kind is "stall";
