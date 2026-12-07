@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -380,7 +381,11 @@ func (d *Daemon) downloadUpdate(req protocol.WorkerUpdate, hash, dst string) err
 	pr, pw := io.Pipe()
 	errc := make(chan error, 1)
 	go func() {
-		errc <- release.WriteVerified(pr, req.Size, hash, dst, nil)
+		err := release.WriteVerified(pr, req.Size, hash, dst, nil)
+		// A writer that stops early leaves the chunk loop blocked in a pipe write:
+		// closing the read side ends it.
+		pr.CloseWithError(cmp.Or(err, io.ErrClosedPipe))
+		errc <- err
 	}()
 	var off int64
 	lastReport := time.Time{}
