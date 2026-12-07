@@ -143,11 +143,11 @@ export function ModalDialog(props: ModalDialogProps) {
           class={[
             'fixed z-50 outline-none',
             {
-              'sy-modal top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] overflow-y-auto':
+              'sy-modal sy-modal-fit top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 overflow-y-auto':
                 align() === 'center',
-              'sy-modal top-[12vh] left-1/2 -translate-x-1/2 max-h-[82dvh] max-w-[calc(100vw-2rem)] overflow-y-auto':
+              'sy-modal sy-modal-fit-top top-[12vh] left-1/2 -translate-x-1/2 overflow-y-auto':
                 align() === 'top',
-              'inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-[22px] bg-[var(--sy-surface-2)] shadow-[var(--sy-modal-shadow)] sy-drawer-bottom sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:max-h-[calc(100dvh-2rem)] sm:max-w-[calc(100vw-2rem)] sm:rounded-[var(--sy-radius-xl)] sm:sy-modal':
+              'sy-modal-fit-sheet inset-x-0 bottom-0 flex flex-col rounded-t-[22px] bg-[var(--sy-surface-2)] shadow-[var(--sy-modal-shadow)] sy-drawer-bottom sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[var(--sy-radius-xl)] sm:sy-modal':
                 align() === 'sheet',
             },
             props.panelClass,
