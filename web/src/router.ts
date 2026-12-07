@@ -4,6 +4,7 @@ import { useApp } from './core/app-context';
 import { isSidSegment, resolveSidRoute } from './core/routing/sid-links';
 import { isPhoneWidth } from './views/media';
 import WorkspaceRoot from './views/WorkspaceRoot';
+import { contained } from './shared/Contained';
 
 export { VIEWS } from './views/nav-views';
 
@@ -13,16 +14,16 @@ const PairRedirect = lazy(() => import('./features/auth/PairRedirect'));
 const ApproveLogin = lazy(() => import('./features/auth/ApproveLogin'));
 const ViewShell = lazy(() => import('./views/ViewShell'));
 
-const MobileInbox = lazy(() => import('./views/mobile/MobileInbox'));
-const MobileFleet = lazy(() => import('./views/mobile/MobileFleet'));
-const MobileShip = lazy(() => import('./views/mobile/MobileShip'));
-const MobileSession = lazy(() => import('./views/mobile/MobileSession'));
+const MobileInbox = contained('The inbox', lazy(() => import('./views/mobile/MobileInbox')));
+const MobileFleet = contained('The fleet', lazy(() => import('./views/mobile/MobileFleet')));
+const MobileShip = contained('Ship', lazy(() => import('./views/mobile/MobileShip')));
+const MobileSession = contained('This session', lazy(() => import('./views/mobile/MobileSession')));
 
-const WorkView = lazy(() => import('./views/work/WorkView'));
-const PlanView = lazy(() => import('./views/plan/PlanView'));
-const ShipView = lazy(() => import('./features/ship/ShipView'));
-const FleetView = lazy(() => import('./views/fleet/FleetView'));
-const ObserveView = lazy(() => import('./views/observe/ObserveView'));
+const WorkView = contained('The Work view', lazy(() => import('./views/work/WorkView')));
+const PlanView = contained('The Plan view', lazy(() => import('./views/plan/PlanView')));
+const ShipView = contained('The Ship view', lazy(() => import('./features/ship/ShipView')));
+const FleetView = contained('The Fleet view', lazy(() => import('./views/fleet/FleetView')));
+const ObserveView = contained('The Observe view', lazy(() => import('./views/observe/ObserveView')));
 
 function defaultHomePath(): string {
   return isPhoneWidth() ? '/inbox' : '/work';

@@ -42,6 +42,7 @@ import { isApplePlatform, shortcutLabel } from '../../../layout/hotkey.service';
 import { copyMarkdown } from '../../../shared/copy-markdown';
 import { TranscriptHostContext } from '../../../shared/file-viewer/transcript-source';
 import { Icon } from '../../../shared/Icon';
+import { Contained } from '../../../shared/Contained';
 import { MarkdownView } from '../../../shared/MarkdownView';
 import { formatTokens } from '../../../shared/token-format';
 import { Tooltip } from '../../../shared/Tooltip';
@@ -1303,271 +1304,273 @@ export function ChatTranscript(props: ChatTranscriptProps) {
       data-key={getItem().key}
       data-find-hit={isActiveMatch(getItem()) ? 'true' : undefined}
     >
-      <Switch>
-        <Match
-          when={
-            getItem().type === 'user'
-              ? (getItem() as Extract<TranscriptItem, { type: 'user' }>)
-              : undefined
-          }
-        >
-          {(u) => (
-            <div class="flex justify-end">
-              <div
-                class={[
-                  'max-w-[85%] rounded-[18px] rounded-br-[6px] bg-[#25272d] px-4 py-2.5 fs-13.5 leading-relaxed text-[#f4f4f5]',
-                  { 'opacity-70': !!u().pending },
-                ]}
-                data-testid="user-bubble"
-              >
-                <Show when={u().text}>
-                  <Show
-                    when={hasMarkdownTable(u().text)}
-                    fallback={<div class="whitespace-pre-wrap break-words">{u().text}</div>}
-                  >
-                    <div data-testid="user-markdown">
-                      <MarkdownView
-                        content={u().text}
-                        roots={roots()}
-                        onOpenFile={openFileFromMarkdown}
-                      />
+      <Contained name="This message" inline>
+        <Switch>
+          <Match
+            when={
+              getItem().type === 'user'
+                ? (getItem() as Extract<TranscriptItem, { type: 'user' }>)
+                : undefined
+            }
+          >
+            {(u) => (
+              <div class="flex justify-end">
+                <div
+                  class={[
+                    'max-w-[85%] rounded-[18px] rounded-br-[6px] bg-[#25272d] px-4 py-2.5 fs-13.5 leading-relaxed text-[#f4f4f5]',
+                    { 'opacity-70': !!u().pending },
+                  ]}
+                  data-testid="user-bubble"
+                >
+                  <Show when={u().text}>
+                    <Show
+                      when={hasMarkdownTable(u().text)}
+                      fallback={<div class="whitespace-pre-wrap break-words">{u().text}</div>}
+                    >
+                      <div data-testid="user-markdown">
+                        <MarkdownView
+                          content={u().text}
+                          roots={roots()}
+                          onOpenFile={openFileFromMarkdown}
+                        />
+                      </div>
+                    </Show>
+                  </Show>
+                  <Show when={u().images?.length}>
+                    <div class={{ 'pt-2': !!u().text }} data-testid="user-images">
+                      <ChatImages images={u().images ?? []} />
                     </div>
                   </Show>
-                </Show>
-                <Show when={u().images?.length}>
-                  <div class={{ 'pt-2': !!u().text }} data-testid="user-images">
-                    <ChatImages images={u().images ?? []} />
-                  </div>
-                </Show>
-                <Show when={nonImageFilesOf(u()).length > 0}>
-                  <div class="flex flex-wrap gap-1.5 pt-1.5">
-                    <For each={nonImageFilesOf(u())}>
-                      {(f) => (
-                        <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-card)] px-2 py-0.5 fs-11 font-mono-ide text-[var(--sy-text)]">
-                          <Icon name="paperclip" size={14} />
-                          <Tooltip text={f} wrap>
-                            <span class="max-w-[200px] truncate">{basenameOf(f)}</span>
-                          </Tooltip>
-                        </span>
-                      )}
-                    </For>
-                  </div>
-                </Show>
-              </div>
-            </div>
-          )}
-        </Match>
-
-        <Match
-          when={
-            getItem().type === 'assistant'
-              ? (getItem() as Extract<TranscriptItem, { type: 'assistant' }>)
-              : undefined
-          }
-        >
-          {(a) => (
-            <div
-              class={[
-                'fs-13.5 leading-relaxed',
-                {
-                  'pl-3 border-l-2 border-[var(--sy-amber)]': questionAnswerKeys().has(a().key),
-                },
-              ]}
-              data-testid="assistant-message"
-              data-streaming={a().streaming ? 'true' : 'false'}
-            >
-              <Show when={a().text}>
-                <MarkdownView
-                  content={a().text}
-                  streaming={!!a().streaming}
-                  roots={roots()}
-                  onOpenFile={openFileFromMarkdown}
-                />
-              </Show>
-              <Show when={a().images?.length}>
-                <div class={{ 'mt-2': !!a().text }}>
-                  <ChatImages images={a().images ?? []} />
+                  <Show when={nonImageFilesOf(u()).length > 0}>
+                    <div class="flex flex-wrap gap-1.5 pt-1.5">
+                      <For each={nonImageFilesOf(u())}>
+                        {(f) => (
+                          <span class="inline-flex items-center gap-1 rounded-full bg-[var(--sy-surface-card)] px-2 py-0.5 fs-11 font-mono-ide text-[var(--sy-text)]">
+                            <Icon name="paperclip" size={14} />
+                            <Tooltip text={f} wrap>
+                              <span class="max-w-[200px] truncate">{basenameOf(f)}</span>
+                            </Tooltip>
+                          </span>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
                 </div>
-              </Show>
-              <Show when={a().streaming}>
-                <span
-                  class="inline-block h-3.5 w-1.5 translate-y-0.5 rounded-sm bg-[var(--sy-green)] sy-pulse"
-                  aria-hidden="true"
-                />
-              </Show>
-            </div>
-          )}
-        </Match>
+              </div>
+            )}
+          </Match>
 
-        <Match
-          when={
-            getItem().type === 'thought'
-              ? (getItem() as Extract<TranscriptItem, { type: 'thought' }>)
-              : undefined
-          }
-        >
-          {(th) => (
-            <div class="fs-12">
-              <button
-                type="button"
-                class="sy-btn sy-btn-sm -ml-2 gap-1.5 text-[var(--sy-text-muted)]"
-                aria-expanded={openThoughts().has(th().key) ? 'true' : 'false'}
-                onClick={() => toggleThought(th().key)}
+          <Match
+            when={
+              getItem().type === 'assistant'
+                ? (getItem() as Extract<TranscriptItem, { type: 'assistant' }>)
+                : undefined
+            }
+          >
+            {(a) => (
+              <div
+                class={[
+                  'fs-13.5 leading-relaxed',
+                  {
+                    'pl-3 border-l-2 border-[var(--sy-amber)]': questionAnswerKeys().has(a().key),
+                  },
+                ]}
+                data-testid="assistant-message"
+                data-streaming={a().streaming ? 'true' : 'false'}
               >
-                <Show
-                  when={th().streaming}
-                  fallback={<Icon name="brain" size={16} />}
-                >
-                  <span class="sy-thinking-brain" data-testid="thinking-brain">
-                    <Icon name="brain" size={16} />
-                  </span>
+                <Show when={a().text}>
+                  <MarkdownView
+                    content={a().text}
+                    streaming={!!a().streaming}
+                    roots={roots()}
+                    onOpenFile={openFileFromMarkdown}
+                  />
                 </Show>
-                {th().streaming ? 'Thinking…' : 'Thought'}
-                <span
-                  class={[
-                    'transition-transform',
-                    { 'rotate-90': openThoughts().has(th().key) },
-                  ]}
-                >
-                  <Icon name="chevron-right" size={13} />
-                </span>
-              </button>
-              <Show when={openThoughts().has(th().key)}>
-                <div class="mt-1 border-l-2 border-[var(--sy-hairline)] pl-3 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">
-                  {stripTerminal(th().text)}
-                </div>
-              </Show>
-            </div>
-          )}
-        </Match>
-
-        <Match
-          when={
-            getItem().type === 'tool'
-              ? (getItem() as Extract<TranscriptItem, { type: 'tool' }>)
-              : undefined
-          }
-        >
-          {(t) => <ToolCallCard call={t().call} children={t().children ?? []} />}
-        </Match>
-
-        <Match
-          when={
-            getItem().type === 'plan'
-              ? (getItem() as Extract<TranscriptItem, { type: 'plan' }>)
-              : undefined
-          }
-        >
-          {(pl) => (
-            <div
-              class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] px-3.5 py-3"
-              data-testid="plan"
-            >
-              <div class="mb-2 flex items-center gap-1.5 fs-11 font-semibold uppercase tracking-wide text-[var(--sy-text-muted)]">
-                <Icon name="list-todo" size={16} />
-                Plan
+                <Show when={a().images?.length}>
+                  <div class={{ 'mt-2': !!a().text }}>
+                    <ChatImages images={a().images ?? []} />
+                  </div>
+                </Show>
+                <Show when={a().streaming}>
+                  <span
+                    class="inline-block h-3.5 w-1.5 translate-y-0.5 rounded-sm bg-[var(--sy-green)] sy-pulse"
+                    aria-hidden="true"
+                  />
+                </Show>
               </div>
-              <ul class="space-y-1.5">
-                <For each={pl().items} keyed={false}>
-                  {(p) => (
-                    <li class="flex items-start gap-2 fs-12.5">
-                      <span class="mt-0.5 shrink-0">
-                        <Switch
-                          fallback={
-                            <span
-                              class="mt-[3px] block h-2.5 w-2.5 rounded-full border border-[var(--sy-text-muted)]"
-                              role="img"
-                              aria-label="To do"
-                            />
-                          }
+            )}
+          </Match>
+
+          <Match
+            when={
+              getItem().type === 'thought'
+                ? (getItem() as Extract<TranscriptItem, { type: 'thought' }>)
+                : undefined
+            }
+          >
+            {(th) => (
+              <div class="fs-12">
+                <button
+                  type="button"
+                  class="sy-btn sy-btn-sm -ml-2 gap-1.5 text-[var(--sy-text-muted)]"
+                  aria-expanded={openThoughts().has(th().key) ? 'true' : 'false'}
+                  onClick={() => toggleThought(th().key)}
+                >
+                  <Show
+                    when={th().streaming}
+                    fallback={<Icon name="brain" size={16} />}
+                  >
+                    <span class="sy-thinking-brain" data-testid="thinking-brain">
+                      <Icon name="brain" size={16} />
+                    </span>
+                  </Show>
+                  {th().streaming ? 'Thinking…' : 'Thought'}
+                  <span
+                    class={[
+                      'transition-transform',
+                      { 'rotate-90': openThoughts().has(th().key) },
+                    ]}
+                  >
+                    <Icon name="chevron-right" size={13} />
+                  </span>
+                </button>
+                <Show when={openThoughts().has(th().key)}>
+                  <div class="mt-1 border-l-2 border-[var(--sy-hairline)] pl-3 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">
+                    {stripTerminal(th().text)}
+                  </div>
+                </Show>
+              </div>
+            )}
+          </Match>
+
+          <Match
+            when={
+              getItem().type === 'tool'
+                ? (getItem() as Extract<TranscriptItem, { type: 'tool' }>)
+                : undefined
+            }
+          >
+            {(t) => <ToolCallCard call={t().call} children={t().children ?? []} />}
+          </Match>
+
+          <Match
+            when={
+              getItem().type === 'plan'
+                ? (getItem() as Extract<TranscriptItem, { type: 'plan' }>)
+                : undefined
+            }
+          >
+            {(pl) => (
+              <div
+                class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] px-3.5 py-3"
+                data-testid="plan"
+              >
+                <div class="mb-2 flex items-center gap-1.5 fs-11 font-semibold uppercase tracking-wide text-[var(--sy-text-muted)]">
+                  <Icon name="list-todo" size={16} />
+                  Plan
+                </div>
+                <ul class="space-y-1.5">
+                  <For each={pl().items} keyed={false}>
+                    {(p) => (
+                      <li class="flex items-start gap-2 fs-12.5">
+                        <span class="mt-0.5 shrink-0">
+                          <Switch
+                            fallback={
+                              <span
+                                class="mt-[3px] block h-2.5 w-2.5 rounded-full border border-[var(--sy-text-muted)]"
+                                role="img"
+                                aria-label="To do"
+                              />
+                            }
+                          >
+                            <Match when={p().status === 'completed'}>
+                              <span class="text-[var(--sy-green)]" role="img" aria-label="Done">
+                                <Icon name="check-circle" size={16} />
+                              </span>
+                            </Match>
+                            <Match when={p().status === 'in_progress'}>
+                              <span
+                                class="sy-spinner text-[var(--sy-blue)] mt-0.5"
+                                style={{ width: '11px', height: '11px' }}
+                                role="img"
+                                aria-label="In progress"
+                              />
+                            </Match>
+                          </Switch>
+                        </span>
+                        <span
+                          class={[
+                            'min-w-0 break-words',
+                            {
+                              'text-[var(--sy-text-muted)] line-through':
+                                p().status === 'completed',
+                            },
+                          ]}
                         >
-                          <Match when={p().status === 'completed'}>
-                            <span class="text-[var(--sy-green)]" role="img" aria-label="Done">
-                              <Icon name="check-circle" size={16} />
-                            </span>
-                          </Match>
-                          <Match when={p().status === 'in_progress'}>
-                            <span
-                              class="sy-spinner text-[var(--sy-blue)] mt-0.5"
-                              style={{ width: '11px', height: '11px' }}
-                              role="img"
-                              aria-label="In progress"
-                            />
-                          </Match>
-                        </Switch>
-                      </span>
-                      <span
-                        class={[
-                          'min-w-0 break-words',
-                          {
-                            'text-[var(--sy-text-muted)] line-through':
-                              p().status === 'completed',
-                          },
-                        ]}
-                      >
-                        {p().text}
-                      </span>
-                    </li>
-                  )}
-                </For>
-              </ul>
-            </div>
-          )}
-        </Match>
+                          {p().text}
+                        </span>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </div>
+            )}
+          </Match>
 
-        <Match
-          when={
-            getItem().type === 'elicitation'
-              ? (getItem() as Extract<TranscriptItem, { type: 'elicitation' }>)
-              : undefined
-          }
-        >
-          {(el) => (
-            <ElicitationCard item={el()} onAnswer={(ans) => props.onAnswer?.(ans)} />
-          )}
-        </Match>
+          <Match
+            when={
+              getItem().type === 'elicitation'
+                ? (getItem() as Extract<TranscriptItem, { type: 'elicitation' }>)
+                : undefined
+            }
+          >
+            {(el) => (
+              <ElicitationCard item={el()} onAnswer={(ans) => props.onAnswer?.(ans)} />
+            )}
+          </Match>
 
-        <Match
-          when={
-            getItem().type === 'error'
-              ? (getItem() as Extract<TranscriptItem, { type: 'error' }>)
-              : undefined
-          }
-        >
-          {(err) => (
-            <ErrorCard
-              error={err().error}
-              agent={props.agent}
-              accountLabel={props.accountLabel}
-              accountId={props.accountId}
-              alternatives={props.alternatives}
-              onRetry={() => props.onRetry?.()}
-              onSwitchAccount={(a) => props.onSwitchAccount?.(a)}
-              onKeepWaiting={() => props.onKeepWaiting?.(err().key)}
-              onStop={() => props.onStop?.()}
-            />
-          )}
-        </Match>
+          <Match
+            when={
+              getItem().type === 'error'
+                ? (getItem() as Extract<TranscriptItem, { type: 'error' }>)
+                : undefined
+            }
+          >
+            {(err) => (
+              <ErrorCard
+                error={err().error}
+                agent={props.agent}
+                accountLabel={props.accountLabel}
+                accountId={props.accountId}
+                alternatives={props.alternatives}
+                onRetry={() => props.onRetry?.()}
+                onSwitchAccount={(a) => props.onSwitchAccount?.(a)}
+                onKeepWaiting={() => props.onKeepWaiting?.(err().key)}
+                onStop={() => props.onStop?.()}
+              />
+            )}
+          </Match>
 
-        <Match
-          when={
-            getItem().type === 'notice'
-              ? (getItem() as Extract<TranscriptItem, { type: 'notice' }>)
-              : undefined
-          }
-        >
-          {(n) => (
-            <div
-              class="flex min-w-0 items-start gap-1.5 fs-11.5 text-[var(--sy-text-muted)]"
-              role="note"
-              data-testid="chat-notice"
-            >
-              <Icon name="info" size={16} class="mt-[2px] shrink-0" />
-              <span class="min-w-0 break-words">{n().text}</span>
-            </div>
-          )}
-        </Match>
-      </Switch>
+          <Match
+            when={
+              getItem().type === 'notice'
+                ? (getItem() as Extract<TranscriptItem, { type: 'notice' }>)
+                : undefined
+            }
+          >
+            {(n) => (
+              <div
+                class="flex min-w-0 items-start gap-1.5 fs-11.5 text-[var(--sy-text-muted)]"
+                role="note"
+                data-testid="chat-notice"
+              >
+                <Icon name="info" size={16} class="mt-[2px] shrink-0" />
+                <span class="min-w-0 break-words">{n().text}</span>
+              </div>
+            )}
+          </Match>
+        </Switch>
+      </Contained>
     </div>
   );
 

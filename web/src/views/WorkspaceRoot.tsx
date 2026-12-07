@@ -1,5 +1,6 @@
 import { useInRouter, useNavigate } from '@solidjs/router';
 import { Loading, Show, createEffect, createMemo, lazy, onSettled } from 'solid-js';
+import { Contained } from '../shared/Contained';
 import type { JSX } from '@solidjs/web';
 import { useApp } from '../core/app-context';
 import { isExitedShellTask } from '../core/state/taken-control.store';
@@ -187,112 +188,130 @@ export function WorkspaceRoot(props: WorkspaceRootProps) {
       <ToastHost />
 
       <Show when={app.relogin.request() !== null}>
-        <Loading fallback={null}>
-          <ReloginDialog />
-        </Loading>
+        <Contained name="This dialog">
+          <Loading fallback={null}>
+            <ReloginDialog />
+          </Loading>
+        </Contained>
       </Show>
 
       <Show when={app.fileViewer.modal() !== null}>
-        <Loading fallback={null}>
-          <FileViewerHost />
-        </Loading>
+        <Contained name="This dialog">
+          <Loading fallback={null}>
+            <FileViewerHost />
+          </Loading>
+        </Contained>
       </Show>
 
       <Show when={app.decisions.isOpen()}>
-        <Loading fallback={null}>
-          <DecisionsDialog />
-        </Loading>
+        <Contained name="This dialog">
+          <Loading fallback={null}>
+            <DecisionsDialog />
+          </Loading>
+        </Contained>
       </Show>
 
       <Show when={app.ui.machinesDialog()}>
         {(md) => (
-          <Loading fallback={null}>
-            <MachinesDialog
-              state={md()}
-              firstRun={app.setup.needsSetup()}
-              onClosed={(ev) => closeMachines(ev.sawAdd)}
-              onInspectMachine={(id) => {
-                closeMachines(false);
-                app.ui.inspectedWorkerId.set(id);
-              }}
-              renderAddPanel={(opts) => (
-                <Loading fallback={null}>
-                  <AddMachinePanel
-                    firstRun={opts.firstRun}
-                    onInspectMachine={opts.onInspectMachine}
-                  />
-                </Loading>
-              )}
-            />
-          </Loading>
+          <Contained name="This dialog">
+            <Loading fallback={null}>
+              <MachinesDialog
+                state={md()}
+                firstRun={app.setup.needsSetup()}
+                onClosed={(ev) => closeMachines(ev.sawAdd)}
+                onInspectMachine={(id) => {
+                  closeMachines(false);
+                  app.ui.inspectedWorkerId.set(id);
+                }}
+                renderAddPanel={(opts) => (
+                  <Loading fallback={null}>
+                    <AddMachinePanel
+                      firstRun={opts.firstRun}
+                      onInspectMachine={opts.onInspectMachine}
+                    />
+                  </Loading>
+                )}
+              />
+            </Loading>
+          </Contained>
         )}
       </Show>
 
       <Show when={app.ui.settingsOpen()}>
-        <Loading fallback={null}>
-          <SettingsModal
-            focusSection={app.ui.settingsSection()}
-            onClose={() => app.ui.closeSettings()}
-            onOpenDevices={(v) => {
-              app.ui.closeSettings();
-              app.ui.devicesOpen.set(v);
-            }}
-            onOpenUpdates={() => {
-              app.ui.closeSettings();
-              app.ui.updatesOpen.set(true);
-            }}
-          />
-        </Loading>
+        <Contained name="This dialog">
+          <Loading fallback={null}>
+            <SettingsModal
+              focusSection={app.ui.settingsSection()}
+              onClose={() => app.ui.closeSettings()}
+              onOpenDevices={(v) => {
+                app.ui.closeSettings();
+                app.ui.devicesOpen.set(v);
+              }}
+              onOpenUpdates={() => {
+                app.ui.closeSettings();
+                app.ui.updatesOpen.set(true);
+              }}
+            />
+          </Loading>
+        </Contained>
       </Show>
 
       <Show when={app.ui.sessionRequest()}>
         {(req) => (
-          <Loading fallback={null}>
-            <SessionDispatchModal
-              request={req()}
-              onClose={() => app.ui.sessionRequest.set(null)}
-              onStarted={onStarted}
-            />
-          </Loading>
+          <Contained name="This dialog">
+            <Loading fallback={null}>
+              <SessionDispatchModal
+                request={req()}
+                onClose={() => app.ui.sessionRequest.set(null)}
+                onStarted={onStarted}
+              />
+            </Loading>
+          </Contained>
         )}
       </Show>
 
       <Show when={inspectedWorker()}>
         {(w) => (
-          <Loading fallback={null}>
-            <MachineDetailModal
-              worker={w()}
-              onClose={() => app.ui.inspectedWorkerId.set(null)}
-              onRemoved={() => app.ui.inspectedWorkerId.set(null)}
-              onStartChat={(worker) => {
-                app.ui.inspectedWorkerId.set(null);
-                app.ui.newSession('chat', worker, machineContext(worker));
-              }}
-              onStartTerminal={(worker) => {
-                app.ui.inspectedWorkerId.set(null);
-                app.ui.openTerminal(worker.id);
-              }}
-            />
-          </Loading>
+          <Contained name="This dialog">
+            <Loading fallback={null}>
+              <MachineDetailModal
+                worker={w()}
+                onClose={() => app.ui.inspectedWorkerId.set(null)}
+                onRemoved={() => app.ui.inspectedWorkerId.set(null)}
+                onStartChat={(worker) => {
+                  app.ui.inspectedWorkerId.set(null);
+                  app.ui.newSession('chat', worker, machineContext(worker));
+                }}
+                onStartTerminal={(worker) => {
+                  app.ui.inspectedWorkerId.set(null);
+                  app.ui.openTerminal(worker.id);
+                }}
+              />
+            </Loading>
+          </Contained>
         )}
       </Show>
 
       <Show when={app.ui.projectsOpen()}>
-        <Loading fallback={null}>
-          <ProjectsDialog
-            onClose={() => app.ui.projectsOpen.set(false)}
-            onChat={(ev) => {
-              app.ui.projectsOpen.set(false);
-              app.ui.newSession('chat', null, repoContext(ev.repo, ev.projectId));
-            }}
-          />
-        </Loading>
+        <Contained name="This dialog">
+          <Loading fallback={null}>
+            <ProjectsDialog
+              onClose={() => app.ui.projectsOpen.set(false)}
+              onChat={(ev) => {
+                app.ui.projectsOpen.set(false);
+                app.ui.newSession('chat', null, repoContext(ev.repo, ev.projectId));
+              }}
+            />
+          </Loading>
+        </Contained>
       </Show>
 
       <Show when={app.projectDiscovery.wizardOpen()}>
-        <Loading fallback={null}>
-          <ProjectOnboardingModal initialStep={app.projectDiscovery.wizardInitialStep()} />
-        </Loading>
+        <Contained name="This dialog">
+          <Loading fallback={null}>
+            <ProjectOnboardingModal initialStep={app.projectDiscovery.wizardInitialStep()} />
+          </Loading>
+        </Contained>
       </Show>
 
       <Show when={app.ui.auditOpen()}>
@@ -318,9 +337,11 @@ export function WorkspaceRoot(props: WorkspaceRootProps) {
               <Icon name="close" size={15} />
             </button>
           </div>
-          <Loading fallback={null}>
-            <AuditLog class="flex-1 min-h-0" />
-          </Loading>
+          <Contained name="This dialog">
+            <Loading fallback={null}>
+              <AuditLog class="flex-1 min-h-0" />
+            </Loading>
+          </Contained>
         </ModalDialog>
       </Show>
 
@@ -347,36 +368,44 @@ export function WorkspaceRoot(props: WorkspaceRootProps) {
               <Icon name="close" size={15} />
             </button>
           </div>
-          <Loading fallback={null}>
-            <DecisionsAuditLog
-              class="flex-1 min-h-0"
-              onNavigated={() => app.ui.decisionsOpen.set(false)}
-            />
-          </Loading>
+          <Contained name="This dialog">
+            <Loading fallback={null}>
+              <DecisionsAuditLog
+                class="flex-1 min-h-0"
+                onNavigated={() => app.ui.decisionsOpen.set(false)}
+              />
+            </Loading>
+          </Contained>
         </ModalDialog>
       </Show>
 
       <Show when={app.ui.devicesOpen()}>
         {(view) => (
-          <Loading fallback={null}>
-            <DevicesDialog
-              initialView={view()}
-              onClose={() => app.ui.devicesOpen.set(null)}
-            />
-          </Loading>
+          <Contained name="This dialog">
+            <Loading fallback={null}>
+              <DevicesDialog
+                initialView={view()}
+                onClose={() => app.ui.devicesOpen.set(null)}
+              />
+            </Loading>
+          </Contained>
         )}
       </Show>
 
       <Show when={app.ui.paletteOpen()}>
-        <Loading fallback={null}>
-          <QuickPalette onClose={() => app.ui.paletteOpen.set(false)} />
-        </Loading>
+        <Contained name="This dialog">
+          <Loading fallback={null}>
+            <QuickPalette onClose={() => app.ui.paletteOpen.set(false)} />
+          </Loading>
+        </Contained>
       </Show>
 
       <Show when={app.ui.updatesOpen()}>
-        <Loading fallback={null}>
-          <UpdateDialog onClose={() => app.ui.updatesOpen.set(false)} />
-        </Loading>
+        <Contained name="This dialog">
+          <Loading fallback={null}>
+            <UpdateDialog onClose={() => app.ui.updatesOpen.set(false)} />
+          </Loading>
+        </Contained>
       </Show>
     </div>
   );
