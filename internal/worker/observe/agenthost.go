@@ -215,7 +215,7 @@ func cursorTimestamp(s string) time.Time {
 //   - a user message with a <user_query>: user_message (the query), status working; other
 //     user messages (rules, environment, reminders) and system ones are skipped;
 //   - assistant text: message; tool-call parts: tool_call running; a step without tool
-//     calls ends the turn (turn_end, status idle);
+//     calls ends the turn (turn_end, status idle; cancelled when the message is empty);
 //   - tool-result parts: tool_call completed (failed when marked an error);
 //   - background shells and sub-agents: job events (cursor_jobs.go); a user message that
 //     tells the model a background job ended ends that job and is no prompt.
@@ -323,7 +323,13 @@ func CursorEvents(sessionID, title string, msgs []cursorMessage, mod time.Time) 
 			// A batch that continues a turn starts with no status: its final step still
 			// ends the turn.
 			if calls == 0 && status != protocol.ChatStatusIdle {
-				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: protocol.StopEndTurn})
+				reason := protocol.StopEndTurn
+				if len(parts) == 0 {
+					// grok 2.0 closes a turn a Ctrl-C cancelled before any reply with an empty
+					// assistant message (written when the next prompt starts a run).
+					reason = protocol.StopCancelled
+				}
+				add(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, StopReason: reason})
 				set(protocol.ChatStatusIdle)
 			}
 		case "tool":

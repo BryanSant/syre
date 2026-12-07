@@ -12,9 +12,9 @@ import (
 // working goes idle once its agent has clearly stopped working, though its records hold
 // no end of turn syred recognises (an interrupt the agent's reader doesn't know yet). It
 // applies only to a working status derived from the records: never to one the agent
-// published itself (Session.Status: claude's status file, agy's run status), nor while
-// the records hold an open tool call (of any tool) or an open question. It needs all
-// three, held together for inferIdleQuiet:
+// published itself (Session.Status: claude's status file, agy's run status, grok 2.0's
+// run file), nor while the records hold an open tool call (of any tool) or an open
+// question. It needs all three, held together for inferIdleQuiet:
 //
 //   - the records are quiet: nothing new from the conversation's records or published
 //     status;

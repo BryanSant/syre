@@ -3,6 +3,8 @@ package observe
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -23,6 +25,8 @@ import (
 //     the same content-addressed messages as cursor-agent's store.db, so CursorEvents
 //     reads them (tool calls, results, background shells, Task sub-agents);
 //   - sessions/<id>/grok-session-model: the model;
+//   - sessions/<id>/grok-started-run: there while a run is in progress (grokHostRunFile),
+//     the session's live status, a Ctrl-C included;
 //   - session-leases/<id>.lock: held open by the grok process the session runs in (it
 //     names that pid, the agent host's socket and pid), so a holder marks it alive;
 //   - projects/<slug>/agent-transcripts/<parent>/subagents/<child>/: a sub-agent's own
@@ -251,12 +255,36 @@ func (g *GrokSource) discoverHost(d GrokDir, since time.Time, finder *procFinder
 		case p != nil:
 			nowAlive[key] = db
 			s.Alive, s.PID, s.Ancestors = true, p.pid, p.ancestors
+			s.Status = grokHostRunStatus(dir)
 		case wasAlive:
 			s.Status = protocol.ChatStatusDone
 		}
 		out = append(out, s)
 	}
 	return out
+}
+
+// grokHostRunFile is the file grok 2.0 keeps in a session's dir while a run is in
+// progress: it writes the run's request id there when a prompt starts a run and deletes
+// the file when the run ends, finished or cancelled (grok 2.0.5, 2026-12-07: gone within
+// half a second of a Ctrl-C, mid-reply and mid-tool alike). A Ctrl-C writes nothing to
+// the session's store or its transcript: the cancelled turn's messages reach the store
+// only with the next prompt. So the run file is how a live session's status is told.
+const grokHostRunFile = "grok-started-run"
+
+// grokHostRunStatus is a live grok 2.0 session's status by its run file: working while
+// the file exists, idle once grok deleted it; "" (the records decide) when it can't be
+// read.
+func grokHostRunStatus(dir string) protocol.ChatStatus {
+	_, err := os.Stat(filepath.Join(dir, grokHostRunFile))
+	switch {
+	case err == nil:
+		return protocol.ChatStatusWorking
+	case errors.Is(err, fs.ErrNotExist):
+		return protocol.ChatStatusIdle
+	default:
+		return ""
+	}
 }
 
 // grokLeaseHolder is the grok process a session lease names (its first line is the pid
