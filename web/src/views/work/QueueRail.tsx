@@ -865,66 +865,66 @@ export function QueueRail(props: QueueRailProps) {
                       <For each={p().inFlight} keyed={(l) => l.key}>
                         {(l) => (
                           <li data-flip-id={l().key}>
-                              <QueueLine
-                                line={l()}
-                                view={view()}
-                                activeId={props.activeId ?? ''}
-                                focusedSub={focusedSub}
-                                osIcon={osIcon}
-                                osTip={osTip}
-                                isChildrenCollapsed={isChildrenCollapsed}
-                                toggleChildren={toggleChildren}
-                                spinnerDetailFor={spinnerDetailFor}
-                                isChildActive={isChildActive}
-                                onOpenLine={openLine}
-                                onOpenDecision={openDecision}
-                                onLineContextMenu={onLineContextMenu}
-                              />
+                            <QueueLine
+                              line={l()}
+                              view={view()}
+                              activeId={props.activeId ?? ''}
+                              focusedSub={focusedSub}
+                              osIcon={osIcon}
+                              osTip={osTip}
+                              isChildrenCollapsed={isChildrenCollapsed}
+                              toggleChildren={toggleChildren}
+                              spinnerDetailFor={spinnerDetailFor}
+                              isChildActive={isChildActive}
+                              onOpenLine={openLine}
+                              onOpenDecision={openDecision}
+                              onLineContextMenu={onLineContextMenu}
+                            />
                           </li>
                         )}
                       </For>
 
                       <Show when={p().queued.length > 0}>
                         <li>
-                            <button
-                              type="button"
-                              class="sy-focusable sy-queue-more"
-                              aria-expanded={isExpanded(p().key) ? 'true' : 'false'}
-                              aria-controls={`sy-queue-q-${p().key}`}
-                              data-testid="queued-toggle"
-                              onClick={() => toggleExpanded(p().key)}
-                            >
-                              <span aria-hidden="true">{isExpanded(p().key) ? '▾' : '▸'}</span>
-                              <span class="truncate">
-                                {isExpanded(p().key) ? 'hide queued' : queuedLabel(p())}
-                              </span>
-                            </button>
+                          <button
+                            type="button"
+                            class="sy-focusable sy-queue-more"
+                            aria-expanded={isExpanded(p().key) ? 'true' : 'false'}
+                            aria-controls={`sy-queue-q-${p().key}`}
+                            data-testid="queued-toggle"
+                            onClick={() => toggleExpanded(p().key)}
+                          >
+                            <span aria-hidden="true">{isExpanded(p().key) ? '▾' : '▸'}</span>
+                            <span class="truncate">
+                              {isExpanded(p().key) ? 'hide queued' : queuedLabel(p())}
+                            </span>
+                          </button>
                         </li>
                         <Show when={isExpanded(p().key)}>
                           <li id={`sy-queue-q-${p().key}`}>
-                              <ul class="m-0 p-0 list-none flex flex-col gap-px">
-                                <For each={p().queued} keyed={(l) => l.key}>
-                                  {(l) => (
-                                    <li data-flip-id={l().key}>
-                                        <QueueLine
-                                          line={l()}
-                                          view={view()}
-                                          activeId={props.activeId ?? ''}
-                                          focusedSub={focusedSub}
-                                          osIcon={osIcon}
-                                          osTip={osTip}
-                                          isChildrenCollapsed={isChildrenCollapsed}
-                                          toggleChildren={toggleChildren}
-                                          spinnerDetailFor={spinnerDetailFor}
-                                          isChildActive={isChildActive}
-                                          onOpenLine={openLine}
-                                          onOpenDecision={openDecision}
-                                          onLineContextMenu={onLineContextMenu}
-                                        />
-                                    </li>
-                                  )}
-                                </For>
-                              </ul>
+                            <ul class="m-0 p-0 list-none flex flex-col gap-px">
+                              <For each={p().queued} keyed={(l) => l.key}>
+                                {(l) => (
+                                  <li data-flip-id={l().key}>
+                                    <QueueLine
+                                      line={l()}
+                                      view={view()}
+                                      activeId={props.activeId ?? ''}
+                                      focusedSub={focusedSub}
+                                      osIcon={osIcon}
+                                      osTip={osTip}
+                                      isChildrenCollapsed={isChildrenCollapsed}
+                                      toggleChildren={toggleChildren}
+                                      spinnerDetailFor={spinnerDetailFor}
+                                      isChildActive={isChildActive}
+                                      onOpenLine={openLine}
+                                      onOpenDecision={openDecision}
+                                      onLineContextMenu={onLineContextMenu}
+                                    />
+                                  </li>
+                                )}
+                              </For>
+                            </ul>
                           </li>
                         </Show>
                       </Show>
