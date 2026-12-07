@@ -1,84 +1,145 @@
 # Epic Consolidator (Multi-Machine Work Without Intermediate Git Pushes)
 
-Status: proposed design (2026-12-03, SYR-SK5N6).
+Status: built (D4 of [State between commits](factory.md#state-between-commits-d1-to-d5);
+proposed 2026-12-03, SYR-SK5N6). Code: `internal/epic` (domain, `epicsql`, `epichttp`),
+`internal/controller/epic_core.go` (the core's side), `internal/worker/bindings.go` (a
+checkout's start), `internal/worker/pipeline/gate_run.go` (the final gate), hub-side git in
+`internal/gitutil/integration.go`.
 
 ## Problem
 
-When an epic or stacked chain of issues spans multiple machines in a Syre fleet:
+When an epic's issues run on several machines of a Syre fleet:
 
-1. **Pushing intermediate branches to `origin` is harmful.** Pushing half-finished issue branches to GitHub/GitLab triggers CI pipelines and webhooks, pollutes remote ref logs, and fails on protected or read-only remotes.
-2. **A live distributed/virtual filesystem (FUSE/NFS/SSHFS) is the wrong abstraction.** Coding agents hammer the filesystem (`rg`, `go test`, `git status`, `npm`); network filesystems add latency, break file watchers, and introduce locking bugs. Every machine must always work on a **local native filesystem** (and on WSL, never `/mnt/<drive>`).
-3. **Relying on LLMs to coordinate git sync wastes tokens and wall time.** Per `AGENTS.md`, if a reasoning model has to spend tokens remembering to bundle, copy, or merge branches across machines, Syre adds no value over a standalone CLI agent with a skill.
+1. **Pushing intermediate branches to `origin` is harmful.** Half-finished issue branches
+   on GitHub/GitLab trigger CI and webhooks, pollute ref logs and fail on protected or
+   read-only remotes.
+2. **A live distributed filesystem is the wrong abstraction.** Agents hammer the
+   filesystem; every machine works on a local native filesystem (on WSL, never
+   `/mnt/<drive>`).
+3. **Git sync must not cost an agent tokens.** Per `AGENTS.md`, bundling, copying and
+   merging branches across machines is deterministic Go code, invisible to agents.
 
-## Core Design: Deterministic Epic Consolidator
+## The hub is the integration point
 
-Every epic (or standalone stacked issue chain) has a **consolidator machine** owned and enforced in `syre` / `syred` Go code — completely invisible to dispatched agents.
+Every repo Syre works in has a **shadow repo** on the hub ([snapshots.md](snapshots.md)),
+and every turn of every chat reaches it. So the hub already holds each child's work, and
+its shadow repo is where an epic's work comes together. **There is no consolidator
+machine**: nothing to elect, and nothing to fail over. A child's machine may sleep once its
+turns reached the hub; the integration branch is always there.
+
+An epic's **integration branch** is `syre/epic/<epic sid>` (`refs/heads/…`) in the shadow
+repo of each repo its children are bound to. It starts at the commit the first merged
+child started from (the default branch's), and moves only by Syre's merges.
+
+**Hosted repos** (the hub hosts them, [githost.md](githost.md)) keep it in their shadow repo
+too, not in the hosted repository: one code path, no object duplicated (a hosted repo's
+shadow borrows its objects through `objects/info/alternates`), and the hosted repo's refs
+stay what people pushed (a branch pushed there would run the repo's pipeline and webhooks,
+the harm the consolidator avoids). The one delivery pushes to the hosted repo like any
+delivery.
 
 ```
-                     ┌──────────────────────────────┐
-                     │    Consolidator Machine      │
-                     │  (e.g. bocabox — integration │
-                     │   worktree, gate, 1x push)   │
-                     └──────▲────────────────▲──────┘
-            delta bundle    │                │  delta bundle
-         (direct SSH/relay) │                │ (direct SSH/relay)
-             ┌──────────────┴───┐        ┌───┴──────────────┐
-             │  Worker Machine  │        │  Worker Machine  │
-             │  (e.g. WSL box)  │        │ (e.g. bocabox-1) │
-             │  local native FS │        │  local native FS │
-             └──────────────────┘        └──────────────────┘
+   machine A                      hub                         machine B
+ ┌───────────┐  turn snapshots ┌─────────────────────┐ fan-out  ┌───────────┐
+ │ child 1   │ ───────────────►│ shadow repo of app  │─────────►│ child 2   │
+ │ checkout  │  (every turn)   │  refs/syre/turns/…  │ (bundle) │ checkout  │
+ └───────────┘                 │  syre/epic/<sid> ◄──┤ fan-in   └───────────┘
+                               │   (merges, in a     │ (on review)
+                               │    temp worktree)   │
+                               └──────────┬──────────┘
+                                          │ final gate + one delivery
+                                          ▼
+                                 a machine's checkout of the branch → origin
 ```
 
-### 1. Consolidator Assignment (Deterministic, Zero LLM Plumbing)
+## 1. Fan-out: a child starts from the integration branch
 
-- Add `consolidator_worker_id` to `issues` (set on epic issues; inherited by child issues).
-- **Default selection (in hub placement code):**
-  1. Explicit `hints.machine` on the epic, if set.
-  2. Otherwise, the highest-scoring online worker with a local checkout of the epic's repo(s) and non-guest / highest gate capacity (e.g. `bocabox` over a constrained container or laptop).
-  3. The Orchestrator may override the consolidator via `manage_work(action="update")` or `control`, but never has to manage git sync manually.
+When an epic's child is dispatched to any machine (`issueChatBindings`), each repo's
+binding carries `Start` (`protocol.CheckoutStart`) once the epic has an integration branch
+in that repo (`epic.Service.StartFor`):
 
-### 2. Fan-Out: Provisioning a Child Issue on Any Worker
+- the branch's tip, in a bundle the hub writes from the shadow repo without the branch's
+  base (the default branch's commit, which the machine's repository has), put into its
+  blob store once per tip;
+- syred downloads it over its link (scope `epic:<epic id>`) while it makes the checkout,
+  fetches it into the source repository (its checkout of the repo, else its clone under
+  `.syre/clones`; a source that lacks the base fetches its remote first), makes the
+  checkout at the tip on the child's branch, prepares it from `.syre/checkout.toml`
+  ([checkouts.md](checkouts.md)), and drops the bundle's refs;
+- `StackOn` is dropped: the integration branch already holds what the epic's children
+  merged.
 
-When the scheduler dispatches child issue `T` to worker `W`:
+A child dispatched before anything was merged starts from its base branch as usual; the
+fan-in merges it like any other.
 
-- **Case A (`W == consolidator`):** A standard Syre checkout (a local clone, [checkouts.md](checkouts.md)) of the consolidator's checkout — zero network hop.
-- **Case B (`W != consolidator`):** Before the agent process starts, the hub deterministically prepares `W`'s local native worktree:
-  1. Ensure `W` has a local native checkout (or clone under `~/src/.syre/clones/<repo>`).
-  2. Ask the consolidator to create a **delta git bundle** of the epic/base ref above the common `origin/<default>` commit (`git bundle create <out> <common>..<epic_branch>`, typically a few KB).
-  3. Ship the bundle `consolidator → W` via `Hub.MoveRepoState` (`direct SSH → hub relay`, never pushing to `origin`; SYR-RQQSE).
-  4. `W` fetches the bundle into its local checkout and makes the issue's checkout `~/src/.syre/checkouts/<sid>/<repo>` on native disk.
-  5. Only now does `W` launch the agent. The agent sees a clean, up-to-date local checkout and spends 100% of its tokens on the engineering task.
+## 2. Fan-in: a child that passed its gate is merged on the hub
 
-### 3. Fan-In: Collecting Finished Work Back to the Consolidator
+A child's run that passes its gate moves the issue to review (`completeIssueRun`), which
+publishes **`events.IssueReviewReady`** (also after a follow-up turn). The epic domain
+(`OnIssueReviewReady`) queues one fan-in per repo of the child (`epic_merges`, state
+`pending`) and merges what the hub has:
 
-When child issue `T` completes on worker `W != consolidator` (and passes its issue-level `verify_cmd`):
+1. The child's work is its chats' latest stored turn of the repo (`snapshot.Latest`). A
+   newer turn not on the hub yet makes it wait: the turn's `TurnSnapshotted` retries.
+2. Work the run left uncommitted (a snapshot commit above HEAD) is committed on the hub
+   (`gitutil.CommitSnapshotTree`: the snapshot's tree on its HEAD, as Syre, with the
+   message and trailers a delivery uses), as delivery would have done in the checkout.
+3. `gitutil.MergeIntoTip` merges it into the tip in the shadow repo: a fast-forward when
+   the child started from the tip, else `git merge --no-ff` in a temporary detached
+   worktree of the shadow repo that is always removed (like gitops' hub-side git). The
+   branch moves with a guarded `update-ref`.
+4. **A genuine conflict** aborts the merge and opens a **conflict-resolution issue**: a
+   chore under the epic, bound to the repo, with the conflicting files listed. Its
+   checkout starts on the integration branch with the conflicting work merged in and the
+   conflicts left (`CheckoutStart.Merge`; `gitutil.StartMerge`); the agent resolves them
+   and commits the merge. When that issue reaches review its work merges (a
+   fast-forward) and the conflicting child's fan-in is `resolved`.
 
-1. `W` ensures all changes are committed on `syre/<issue_sid>` (or packs uncommitted WIP as a `worktree` zstd tarball if stopped mid-flight).
-2. The hub calls `MoveRepoState(From: W, To: consolidator, Kind: bundle)` with a delta bundle of `base_sha..HEAD` (direct SSH → hub relay, zero remote push).
-3. The consolidator unbundles into `refs/syre/issues/<issue_sid>` in its local checkout and advances/merges the epic integration branch (`syre/epic/<epic_sid>`):
-   - Fast-forward or clean cherry-pick/merge happens deterministically in Go (`gitutil`).
-   - Only if a genuine merge conflict occurs does Syre surface it to a conflict-resolution task on the consolidator.
-4. Once `T` is safely landed on the consolidator, `W`'s temporary worktree can be cleaned up immediately.
+Fan-in states: `pending`, `merged`, `conflict`, `resolved`, `failed` (the error says why;
+the child's next review tries again).
 
-### 4. Final Gate & Single Remote Push
+## 3. Final gate and one delivery
 
-- When all child issues of the epic reach `review` / `done`, the consolidator runs the epic/project **integration gate** (the repos' pipeline gate steps on the consolidated branch) on its own native filesystem.
-- Only when ready for delivery (per project `delivery_mode`: PR or push) does the consolidator execute the **single `git push`** to `origin`.
-- Intermediate issues never touch `origin`, never trigger redundant CI runs, and never leave orphaned remote branches.
+When every child of the epic is in review or done and every fan-in is merged or resolved,
+the domain (`final`):
 
-### 5. Consolidator Failover / Reassignment
+1. picks a linked machine (the latest merged child's, else any) and restores the
+   integration branch there (`snapshot.Place`, `.syre/checkouts/<epic sid>/<repo>` on
+   branch `syre/epic/<sid>`);
+2. runs the gate there (`pipeline.gate`, answered by `pipeline.gated`): the epic's own
+   `verify_cmd`, then each repo's gate steps (the hub-stored pipeline, else
+   `.syre/pipeline.toml` at the branch's base), as an issue's gate runs;
+3. on a pass, records the epic's **delivery task** (its checkouts of the branch on that
+   machine) and moves the epic to review. **Approve** on that task delivers the branch
+   once, as the repo's delivery mode says (a direct push of one squash/merge commit, or
+   one pull request), with `MergeLanded` for the epic.
 
-- If the consolidator goes offline while an epic is in flight:
-  - In-progress child issues continue uninterrupted on their workers (they hold their own local commits).
-  - Finished child issues wait to fan-in (`consolidation_pending`) until the consolidator returns, OR the hub/user reassigns `consolidator_worker_id` to another online machine — in which case each worker with uncollected commits fans-in its delta bundle to the new consolidator.
+A failed gate is `gate_failed` with the failing step and output on the epic's record and a
+note on the epic: fix it in a child, then `POST /api/epics/{epic}/integration/gate`.
 
-### 6. Non-Git Artifacts (`files` Transfer Kind)
+An epic child's own **Approve** pushes nothing: its delivery record says `epic` mode
+(`store.DeliveryModeEpic`, delivered: "it lands with epic …'s integration branch").
+Autopilot does not call a project finished while an epic's integration still makes work
+(a fan-in on its way, a conflict to resolve, the final gate due or running).
 
-- When an issue needs non-git outputs from another machine (e.g. a compiled binary, screenshot, or benchmark log), `MoveRepoState` with `Kind: "files"` (SYR-ZDB03) streams a zstd-compressed tarball over the same signed direct/relay channel without committing binaries to git.
+## REST
 
-## Implementation Phases
+| Route | |
+|---|---|
+| `GET /api/epics/{epic}/integration` | `View`: `branch`, `repos` (`Branch`: repo, name, base, tip), `merges` (`Merge`: issue, repo, state, head, commit, files, resolution, error), `children` (sid, ref, title, status), `final` (`Final`: state `gating`\|`gate_failed`\|`review`, machine, task, failed step, output, error) |
+| `POST /api/epics/{epic}/integration/gate` | run a failed final gate again (409 otherwise) |
 
-1. **Phase 1 (Done):** Native-FS enforcement on WSL (`SYR-DMKG0`), direct/relay-first transfer without remote pushes + local guest fast path (`SYR-RQQSE`), generic `files` transfer kind (`SYR-ZDB03`).
-2. **Phase 2:** Add `consolidator_worker_id` to `issues` schema + deterministic consolidator selection on epic creation/dispatch.
-3. **Phase 3:** Delta bundle fan-out in `provisionBindings` / scheduler dispatch when `worker != consolidator`, and automatic fan-in on issue completion.
-4. **Phase 4:** Epic integration branch management, final gate execution on the consolidator, and consolidator failover/reassignment.
+Browsers get `fleet.update` kinds `epic_merge` (a `Merge`) and `epic_final` (a `Final`).
+
+## Non-git artifacts
+
+Files that are not git's business (a compiled binary, a screenshot, a benchmark log) move
+with the transfer channel's `files` kind ([transfer-channel.md](transfer-channel.md)).
+
+## Not done
+
+- A child whose work is not in a chat's turns (a PTY run) is not merged: its fan-in fails
+  saying the hub has no snapshot of it.
+- The integration branch is not rebased when the default branch moves; delivery merges it
+  as any branch.
+- Removing a child from the epic after it merged does not take its work back out.

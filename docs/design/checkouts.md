@@ -3,7 +3,9 @@
 Status: built (D3 of [State between commits](factory.md#state-between-commits-d1-to-d5)).
 Code: `internal/gitutil` (`layout.go`, `checkout.go`, delivery in `delivery.go`),
 `internal/worker/checkout` (`.syre/checkout.toml`), `internal/worker/bindings.go`
-(provisioning), `internal/worker/migrate.go` (a migration's checkout on the new machine).
+(provisioning, and a checkout's start from an epic's integration branch),
+`internal/worker/snapshot` (a checkout restored from the hub's shadow repo: a fork's, a
+migration's, a machine switch's, an epic's final gate's).
 
 Every working copy Syre makes for an agent is a **checkout**: a local clone of the
 machine's own repository of the repo, in one layout under the machine's work root. There
@@ -125,17 +127,24 @@ starts:
   half-prepared checkout. The `prepare` category's recovery ladder escalates to Decisions:
   a retry fails the same way until the repo or the machine is fixed.
 
-## Migration
+## Restored checkouts (migration, machine switch, fork, epic)
 
-`migrate.apply` (internal/worker/migrate.go) fetches the moved commits into B's checkout
-of the repo under a transfer ref, then makes Syre's checkout of it at
-`<root>/.syre/checkouts/<dir>/<repo>` on the task's branch at exactly the moved commit:
-`<dir>` is the issue's sid for an issue chat or a multi-repo task (where the chat finds
-it), else `<task sid>-m<attempt>`. B's own branch of that name is never touched or locked.
-A checkout already there (an earlier run of the issue on B) is reused: its uncommitted
-files are stashed, the commits fetched through `syre-local`, and its branch moved to them
-unless it has commits the moved work lacks. `migrate.undo` removes only a checkout in
-this machine's layout. D4 replaces the transport with shadow bundles.
+`snapshot.restore` (mode `checkout`, `internal/worker/snapshot`) makes a checkout of a
+snapshot the hub's shadow repo holds: the bundle goes into the machine's repository of the
+repo, then `<root>/.syre/checkouts/<dir>/<repo>` is a local clone of it on the given branch
+at the snapshot's HEAD with its uncommitted work uncommitted again (`gitutil.CheckoutSnapshot`),
+prepared like any new checkout. `<dir>` is the issue's sid for an issue's chat (where its
+bindings find it), a chat's id for a dispatched chat with a repo, `<task sid>-m<n>` for a
+migrated single-repo session, a fork's or a switched direct chat's sid, an epic's sid for
+its final gate. A checkout Syre made there before is reused (`gitutil.ReuseCheckoutForSnapshot`):
+its uncommitted files are stashed, the snapshot fetched through `syre-local`, its branch moved
+to it unless it has commits the snapshot lacks. Every repo of a restore is made, or none;
+mode `remove` removes only a checkout in this machine's layout. See
+[snapshots.md](snapshots.md) and [transfer-channel.md](transfer-channel.md#task-migration-syr-m7hz5).
+
+An epic's child starts from the epic's integration branch (`TaskRepoBinding.Start`,
+[epic-consolidator.md](epic-consolidator.md)): its bundle is fetched into the source
+repository and the checkout made at its tip instead of the base branch.
 
 ## What the user deletes
 

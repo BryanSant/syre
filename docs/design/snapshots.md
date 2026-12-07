@@ -1,6 +1,6 @@
 # Turn snapshots and the hub's shadow store (design)
 
-Status: built (D1). Linked from [factory.md](factory.md#state-between-commits-d1-to-d5); a
+Status: built (D1; captures, general restores and the token-budgeted replay D4). Linked from [factory.md](factory.md#state-between-commits-d1-to-d5); a
 domain as [modules.md](modules.md) describes.
 
 Git records commits; agents work between them. Syre now records the state of every
@@ -14,7 +14,7 @@ and the epic consolidator (D4) and agent blame (D5) build on.
 A snapshot is the working tree of a checkout recorded as a commit under a private ref,
 without touching the working tree, the real index or HEAD
 (`gitutil.CreateWorktreeSnapshot`, one helper for every `SnapshotKind`: `decision`,
-`turn_before`, `turn_after`):
+`turn_before`, `turn_after`, `capture`):
 
 - a **clean** tree's snapshot is HEAD itself;
 - a **dirty** one is staged into a temporary index (`git read-tree HEAD`, `git add -A`),
@@ -43,7 +43,7 @@ Skipped files are in the turn's record (`skipped`: path, size, reason) and shown
 | Checkout | Snapshotted |
 |---|---|
 | A chat's checkouts Syre made ([checkouts.md](checkouts.md)): an issue chat's per-repo checkouts (multi-repo), an ad-hoc task's checkout of a project repo | always |
-| A forked chat's restored checkouts | always |
+| A forked chat's restored checkouts, a switched chat's (with no managed checkouts) | always (`snapshot_chats.checkouts_json`) |
 | A direct chat in a person's own checkout of a known repo | only when the repo opted in: `PUT /api/snapshots/repos/{repo}/settings {"direct": true}` (off by default) |
 | An observed session (an agent CLI started outside Syre) | not yet: the same opt-in is meant to cover it, but syred does not snapshot observed sessions in D1 |
 | Side conversations (a question's hidden chat) | never |
@@ -139,30 +139,65 @@ end), `last_commit` (HEAD at the latest turn's end .. that end: the uncommitted 
 the latest when omitted: "diff from here" and one turn's diff), `commits` (any two full
 object names the shadow repo has). A chat that works in several repos names one.
 
+## Captures
+
+A machine's checkouts **now**, outside any turn, brought into the shadow repos so another
+machine can carry the work on (a migration, a machine switch): `Service.Capture` sends
+`snapshot.capture` with each repo's checkout and what the shadow repo has; the machine
+snapshots it (`SnapshotCapture`, `refs/syre/capture/<op>/<repo>`, larger bounds than a
+turn's: 256 MiB a file, 1 GiB in all, 2 minutes; a file past them stays behind and is
+named), bundles it without what the hub has, puts the bundle into the hub's blob store
+over its link (scoped to the op), drops its ref and answers `snapshot.captured` (commit,
+HEAD, branch, skipped files). The hub fetches each bundle into the shadow repo and keeps
+the capture's ref until the caller `Release`s it.
+
+**When the machine is offline**, the state the hub has is what moves: `Service.Latest`
+is each repo's newest stored turn of the chats (after, else before), and says when a newer
+turn was recorded but never pulled. `Service.Changes` lists what changed between two
+commits of a shadow repo (the files a handoff note names).
+
+## Restores
+
+`Service.Place` restores snapshots as checkouts on any linked machine, whichever machine
+took them (`snapshot.restore`, mode `checkout`): per repo a target commit, a commit the
+machine probably has (the bundle leaves out what it reaches; a machine that lacks it is
+sent a full bundle), and a branch; one folder `<dir>` for all of them. The hub names the
+target `refs/syre/place/<op>/<repo>` only while it writes the bundle; the machine drops
+that ref once the checkout holds it. The machine first fetches every repo's bundle into its
+repository of the repo (its checkout, else a clone of the remote, else an empty
+repository), then makes each checkout ([checkouts.md](checkouts.md)), reusing one Syre
+made there before; a failure removes the checkouts it made, so **every repo is restored,
+or none**. `Unplace` (mode `remove`) removes checkouts a later step no longer wants. A
+fork, a migration, a machine switch and an epic's final gate all restore this way.
+
 ## Fork from turn N
 
 A new chat whose checkouts are the chat's at the end of turn N, on a chosen machine:
 
-1. The hub writes a bundle of turn N's refs from the shadow repo into its blob store,
-   incremental against the checkout's base, and sends `snapshot.restore` (mode
-   `checkout`). The machine takes the repo's history from its checkout of the repo, else
-   a clone of its remote, else an empty repository; a machine that lacks the base answers
-   `missing` and gets a full bundle. It downloads the bundle over its link, fetches it and
-   makes `<workdir root>/.syre/checkouts/<fork sid>/<repo>`, a local clone of that
-   repository ([checkouts.md](checkouts.md)), on branch `syre/fork/<fork sid>`
-   (`gitutil.CheckoutSnapshot`): HEAD is the turn's HEAD and the turn's uncommitted work is
-   uncommitted again. The checkout is prepared from the repo's `.syre/checkout.toml` at
-   that HEAD like any new checkout.
+1. Turn N's snapshots are restored (`Place`) on the machine at
+   `<workdir root>/.syre/checkouts/<fork sid>/<repo>` on branch `syre/fork/<fork sid>`:
+   HEAD is the turn's HEAD and the turn's uncommitted work is uncommitted again.
 2. **Context**: when N is the chat's latest turn, the new chat runs on the same machine
    and its agent account can fork (claude `--fork-session`, codex `thread/fork`, ACP
    `session/fork`), the new chat forks the agent's own session (`ForkOf`, `ForkFrom`).
    Otherwise its first prompt carries a **raw-tail replay** of the chat's transcript up to
-   turn N (`<syre-session-history>`: the user's prompts, the agent's messages, Syre's
-   notes and tool call titles, verbatim, newest kept within 96 KiB, a line saying how many
-   older entries were left out). No model summarizes it. It is shown in the transcript as
-   a Syre note.
+   turn N (below). It is shown in the transcript as a Syre note.
 3. The new chat is idle and direct (no issue), on the machine, in the restored checkout
    (several repos: their parent folder), and its own turns are snapshotted.
+
+## Raw-tail replay
+
+A chat's conversation for an agent that has none of it (a fork that cannot fork the
+agent's session; a chat switched to a machine its session file could not follow it to,
+[agent-chat.md](agent-chat.md#switching-machines)): `Service.History` groups the chat's
+events into turns (the user's prompt, the agent's messages, Syre's notes, each tool call's
+title and files, verbatim), keeps **whole turns, newest first, within the token budget**
+(`tokenbudget.Estimate`; `[snapshots] replay_tokens` in hub.toml, default 40,000; a newest
+turn alone over it keeps its last entries), and renders them oldest first inside
+`<syre-session-history chat=…>` with a pointer line for the turns left out ("Older turns
+1..K of N are left out to stay within B tokens; chat X has them"). No model summarizes it.
+It waits in `snapshot_preambles` and the chat's next prompt takes it once
+(`TakePreamble`).
 
 ## Revert files to turn N
 
@@ -178,6 +213,7 @@ records the reverted state.
 
 | What | When it goes |
 |---|---|
+| Captures' refs in a shadow repo | when the migration or switch that made them ends (`Release`) |
 | Rows and shadow refs of a chat | when the chat is deleted (`events.ChatDeleted`), or its project (`ProjectDeleted`) |
 | Rows and the shadow repo of a repo | when the repo is deleted (`RepoDeleted`) |
 | An issue's chats' rows and shadow refs | **90 days after the issue's work landed** (`MergeLanded`: `snapshot_chats.delivered_at`; `snapshot.Config.DeliveredFor`), by the `snapshots` retention step |
