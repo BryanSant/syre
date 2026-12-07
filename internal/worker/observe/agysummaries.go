@@ -11,18 +11,45 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// agySummary is the per-conversation metadata agy stores in <dir>/conversation_summaries.db.
-type agySummary struct {
-	title  string
-	status protocol.ChatStatus
+// agyRunStatus is a conversation's run status as agy writes it in the status column of
+// conversation_summaries.db: the names of its CascadeRunStatus enum (agy 1.5.25). Rows
+// an older agy wrote have "".
+type agyRunStatus string
+
+const (
+	agyRunUnspecified agyRunStatus = "CASCADE_RUN_STATUS_UNSPECIFIED"
+	agyRunIdle        agyRunStatus = "CASCADE_RUN_STATUS_IDLE"
+	agyRunRunning     agyRunStatus = "CASCADE_RUN_STATUS_RUNNING"
+	agyRunCanceling   agyRunStatus = "CASCADE_RUN_STATUS_CANCELING"
+	agyRunBusy        agyRunStatus = "CASCADE_RUN_STATUS_BUSY"
+)
+
+// chatStatus is the live status a run status shows: idle, or working while a turn runs
+// (or is being cancelled); "" when it tells nothing (unspecified, empty, or a value
+// this agy doesn't write).
+func (r agyRunStatus) chatStatus() protocol.ChatStatus {
+	switch r {
+	case agyRunIdle:
+		return protocol.ChatStatusIdle
+	case agyRunRunning, agyRunCanceling, agyRunBusy:
+		return protocol.ChatStatusWorking
+	case agyRunUnspecified:
+	}
+	return ""
 }
 
-// agySummaries caches the conversation titles and live run statuses agy keeps in
+// agySummary is one conversation's row in <dir>/conversation_summaries.db: its generated
+// title and its run status.
+type agySummary struct {
+	title  string
+	status agyRunStatus
+}
+
+// agySummaries caches the conversation titles and run statuses agy keeps in
 // <dir>/conversation_summaries.db. agy writes generated titles and run status changes
-// (including Ctrl-C cancellations that do not append a cancelled step to
-// conversations/<id>.db) there, so updates arrive without the conversation's own
-// database changing (the registry reports Session.Title and Session.Status changes on
-// their own).
+// there (a Ctrl-C too, which writes no step to conversations/<id>.db), so they arrive
+// without the conversation's own database changing (the registry reports Session.Title
+// and Session.Status changes on their own).
 type agySummaries struct {
 	path string
 
@@ -57,20 +84,9 @@ func (s *agySummaries) snapshot(ctx context.Context) map[string]agySummary {
 	return sums
 }
 
-// agySummaryStatus maps agy's conversation_summaries (status, not_fully_idle) columns
-// to a live ChatStatus, or "" when unknown.
-func agySummaryStatus(status string, notFullyIdle int) protocol.ChatStatus {
-	if status == "CASCADE_RUN_STATUS_RUNNING" || notFullyIdle != 0 {
-		return protocol.ChatStatusWorking
-	}
-	if status == "CASCADE_RUN_STATUS_IDLE" {
-		return protocol.ChatStatusIdle
-	}
-	return ""
-}
-
 // readAgySummaries reads every conversation's title and run status in an agy
-// conversation_summaries.db.
+// conversation_summaries.db. agy declares the columns NOT NULL, but conversation_id is a
+// text primary key, which SQLite lets be NULL: a NULL reads as empty.
 func readAgySummaries(ctx context.Context, path string) (map[string]agySummary, error) {
 	db, err := openReadOnlySQLite(path)
 	if err != nil {
@@ -79,7 +95,7 @@ func readAgySummaries(ctx context.Context, path string) (map[string]agySummary, 
 	defer db.Close()
 	qctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	rows, err := db.QueryContext(qctx, `SELECT conversation_id, title, status, not_fully_idle FROM conversation_summaries`)
+	rows, err := db.QueryContext(qctx, `SELECT COALESCE(conversation_id, ''), COALESCE(title, ''), COALESCE(status, '') FROM conversation_summaries`)
 	if err != nil {
 		return nil, err
 	}
@@ -87,18 +103,11 @@ func readAgySummaries(ctx context.Context, path string) (map[string]agySummary, 
 	out := map[string]agySummary{}
 	for rows.Next() {
 		var id, title, status string
-		var notFullyIdle int
-		if err := rows.Scan(&id, &title, &status, &notFullyIdle); err != nil {
+		if err := rows.Scan(&id, &title, &status); err != nil {
 			return nil, err
 		}
-		if id == "" {
-			continue
-		}
-		sum := agySummary{
-			title:  strings.TrimSpace(title),
-			status: agySummaryStatus(status, notFullyIdle),
-		}
-		if sum.title != "" || sum.status != "" {
+		sum := agySummary{title: strings.TrimSpace(title), status: agyRunStatus(status)}
+		if id != "" && (sum.title != "" || sum.status != "") {
 			out[id] = sum
 		}
 	}
