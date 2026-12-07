@@ -648,7 +648,7 @@ type answerQuestionInput struct {
 	Question  string `json:"question" jsonschema:"The question's sid (q…) or id"`
 	Option    string `json:"option,omitempty" jsonschema:"The option you choose: its exact label or its number (1-based)"`
 	Text      string `json:"text,omitempty" jsonschema:"A free-form answer (when the question accepts one), or a note with the option"`
-	Rationale string `json:"rationale" jsonschema:"Why you chose it, in one or two sentences (shown to the user as the receipt)"`
+	Rationale string `json:"rationale" jsonschema:"Why you chose it, in one or two sentences"`
 }
 
 // decideDelegated records the orchestrator's decision on a delegated question; it is
