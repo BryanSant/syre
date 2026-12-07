@@ -136,6 +136,65 @@ type ReleaseRepo struct {
 	SHA    string `json:"sha"`
 	RunID  string `json:"run_id"`
 	RunSID string `json:"run_sid"`
+	// External is ExternalPassed when the repo's release gate required its external CI
+	// (and so it passed), else empty. Not part of the release's content (Key).
+	External ExternalState `json:"external,omitempty"`
+}
+
+// ExternalState is a commit's external CI (the repo's forge's checks: GitHub Actions,
+// GitLab CI, Bitbucket Pipelines, any CI reporting statuses) as the release gate reads it.
+type ExternalState string
+
+const (
+	// ExternalNotRequired: the repo's release gate does not ask.
+	ExternalNotRequired ExternalState = ""
+	// ExternalNone: no CI reported on the commit yet; the gate waits.
+	ExternalNone ExternalState = "none"
+	// ExternalPending: a check still runs; the gate waits.
+	ExternalPending ExternalState = "pending"
+	// ExternalPassed: every check passed.
+	ExternalPassed ExternalState = "passed"
+	// ExternalFailed: a check failed; the gate holds the head (a re-run that passes
+	// releases it).
+	ExternalFailed ExternalState = "failed"
+	// ExternalUnknown: the forge could not be asked (no external remote, no credential, an
+	// error); the gate holds the head and asks again.
+	ExternalUnknown ExternalState = "unknown"
+)
+
+// Waiting reports whether the gate holds a head in state e and asks again later.
+func (e ExternalState) Waiting() bool {
+	switch e {
+	case ExternalNone, ExternalPending, ExternalFailed, ExternalUnknown:
+		return true
+	case ExternalNotRequired, ExternalPassed:
+		return false
+	}
+	return false
+}
+
+// ExternalCheck is a commit's external CI as the repo's forge reports it.
+type ExternalCheck struct {
+	State ExternalState `json:"state"`
+	// Summary says what runs or failed ("2 of 5 checks running", "failed: test, lint").
+	Summary string `json:"summary,omitempty"`
+	// URL is the failed (or a running) check's page.
+	URL string `json:"url,omitempty"`
+	// Digest is the failed CI job's log tail as a digest's text (at most 250 tokens),
+	// where the forge serves CI logs (GitHub Actions, GitLab CI).
+	Digest string `json:"digest,omitempty"`
+}
+
+// ReleaseGate is what a repo's head needs besides a passed pipeline run to be released.
+type ReleaseGate struct {
+	ProjectID string `json:"project_id"`
+	RepoID    string `json:"repo_id"`
+	Repo      string `json:"repo,omitempty"`
+	// ExternalChecks: the head commit's external CI must have passed too (alongside
+	// Syre's own pipeline run, which builds the artifacts a release pins).
+	ExternalChecks bool      `json:"external_checks"`
+	UpdatedBy      string    `json:"updated_by,omitempty"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // Repo returns the release's entry for repoID.
@@ -255,9 +314,12 @@ type Head struct {
 	DeployFile   string            `json:"-"`
 	ComposeFiles map[string]string `json:"-"`
 	// Problem says why the head cannot be released (its deploy file does not parse, an
-	// artifact it names is missing).
-	Problem    string    `json:"problem,omitempty"`
-	FinishedAt time.Time `json:"finished_at"`
+	// artifact it names is missing, its external CI has not passed).
+	Problem string `json:"problem,omitempty"`
+	// External is the head commit's external CI as the release gate last read it (state
+	// ExternalNotRequired when the repo's gate does not ask).
+	External   ExternalCheck `json:"external,omitzero"`
+	FinishedAt time.Time     `json:"finished_at"`
 }
 
 // Event is an event the deploy domain publishes: the store records only these, in the

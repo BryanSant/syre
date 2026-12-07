@@ -187,12 +187,41 @@ func (fakeSealer) Open(id, sealed string) (string, error) {
 	return string(b), nil
 }
 
+// fakeChecks is the external CI of commits (by sha); a commit it does not know has none,
+// one in errs cannot be read.
+type fakeChecks struct {
+	mu    sync.Mutex
+	state map[string]deploy.ExternalCheck
+	errs  map[string]error
+	calls int
+}
+
+func (c *fakeChecks) CommitChecks(_ context.Context, _, sha string) (deploy.ExternalCheck, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls++
+	if err := c.errs[sha]; err != nil {
+		return deploy.ExternalCheck{}, err
+	}
+	if st, ok := c.state[sha]; ok {
+		return st, nil
+	}
+	return deploy.ExternalCheck{State: deploy.ExternalNone}, nil
+}
+
+func (c *fakeChecks) set(sha string, st deploy.ExternalCheck) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.state[sha] = st
+}
+
 type world struct {
-	svc   *deploy.Service
-	fleet *fakeFleet
-	bus   *events.Bus
-	db    *sqlite.SQLiteStore
-	arts  fakeArtifacts
+	svc    *deploy.Service
+	checks *fakeChecks
+	fleet  *fakeFleet
+	bus    *events.Bus
+	db     *sqlite.SQLiteStore
+	arts   fakeArtifacts
 	// got are the events the bus delivered, by type.
 	mu  sync.Mutex
 	got map[string][]any
@@ -208,8 +237,9 @@ func newWorld(t *testing.T) *world {
 	ob := eventsql.New(db.DB())
 	bus := events.New(ob, nil)
 	ff := &fakeFleet{handlers: map[string]fleet.Handler{}, watchers: map[string]fleet.Watcher{}}
-	w := &world{fleet: ff, bus: bus, db: db, arts: fakeArtifacts{}, got: map[string][]any{}}
-	w.svc = deploy.New(deploy.Deps{Store: deploysql.New(db.DB(), ob), Fleet: ff, Events: bus,
+	w := &world{fleet: ff, bus: bus, db: db, arts: fakeArtifacts{}, got: map[string][]any{},
+		checks: &fakeChecks{state: map[string]deploy.ExternalCheck{}, errs: map[string]error{}}}
+	w.svc = deploy.New(deploy.Deps{Store: deploysql.New(db.DB(), ob), Fleet: ff, Events: bus, Checks: w.checks,
 		Projects: fakeProjects{repos: []deploy.Repo{{ID: "repo-api", Name: "api"}, {ID: "repo-web", Name: "web"}}},
 		Machines: fakeMachines{}, Artifacts: w.arts, Secrets: fakeSealer{}})
 	events.On(bus, "deploy.release-passed-runs", w.svc.OnRunFinished)
@@ -959,5 +989,102 @@ func TestComposeReleasePinsImages(t *testing.T) {
 	}
 	if rels, _ := w.svc.Releases(ctx, "proj-1", 0); len(rels) != 1 {
 		t.Fatalf("%d releases", len(rels))
+	}
+}
+
+// A repo whose release gate requires external CI is released only once its commit's
+// checks passed, alongside its passed pipeline run: running, missing, failed and
+// unreadable checks hold the head (saying why) and are asked again; turning the gate off
+// releases nothing new for the same content.
+func TestReleaseGateOnExternalChecks(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	t0 := time.Now().UTC()
+	w.arts.add("repo-api", shaA, "api-linux-amd64", "binary A")
+	if _, err := w.svc.SetReleaseGate(ctx, "Factory", "nope", true, "maria"); !errors.Is(err, deploy.ErrNotFound) {
+		t.Fatalf("a gate on an unknown repo: %v", err)
+	}
+	if g, err := w.svc.SetReleaseGate(ctx, "Factory", "api", true, "maria"); err != nil || !g.ExternalChecks || g.RepoID != "repo-api" {
+		t.Fatalf("set gate: %+v %v", g, err)
+	}
+	head := func() deploy.Head {
+		t.Helper()
+		heads, err := w.svc.Heads(ctx, "proj-1")
+		if err != nil || len(heads) != 1 {
+			t.Fatalf("heads %+v %v", heads, err)
+		}
+		return heads[0]
+	}
+	releases := func() int {
+		rels, err := w.svc.Releases(ctx, "proj-1", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(rels)
+	}
+
+	// The run passed, but no CI has reported yet.
+	if err := w.svc.OnRunFinished(ctx, events.Meta{}, runEnded("repo-api", "api", shaA, protocol.PipelinePassed, apiDeployFile, t0)); err != nil {
+		t.Fatal(err)
+	}
+	if h := head(); releases() != 0 || h.External.State != deploy.ExternalNone || !strings.Contains(h.Problem, "waiting for external CI to report on aaaaaaaaaaaa") {
+		t.Fatalf("no CI yet: %d releases, head %+v", releases(), h)
+	}
+	// A check runs.
+	w.checks.set(shaA, deploy.ExternalCheck{State: deploy.ExternalPending, Summary: "1 of 2 checks running: build"})
+	if err := w.svc.RecheckExternal(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if h := head(); releases() != 0 || h.External.State != deploy.ExternalPending || h.Problem != "waiting for external checks on aaaaaaaaaaaa: 1 of 2 checks running: build" {
+		t.Fatalf("running: head %+v", h)
+	}
+	// It fails, with a digest of the failed job.
+	w.checks.set(shaA, deploy.ExternalCheck{State: deploy.ExternalFailed, Summary: "failed: test", URL: "https://ci.example/1", Digest: "status: failed; summary: GitHub Actions job test failed"})
+	if err := w.svc.RecheckExternal(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if h := head(); releases() != 0 || h.External.State != deploy.ExternalFailed || !strings.Contains(h.External.Digest, "job test failed") ||
+		!strings.HasPrefix(h.Problem, "external checks failed on aaaaaaaaaaaa") {
+		t.Fatalf("failed: head %+v", h)
+	}
+	// A re-run passes: the gate asks again and releases.
+	w.checks.set(shaA, deploy.ExternalCheck{State: deploy.ExternalPassed, Summary: "2 checks passed"})
+	if err := w.svc.RecheckExternal(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rels, _ := w.svc.Releases(ctx, "proj-1", 0)
+	if len(rels) != 1 || rels[0].Repos[0].External != deploy.ExternalPassed {
+		t.Fatalf("after the checks passed: %+v", rels)
+	}
+	if h := head(); h.Problem != "" || h.External.State != deploy.ExternalPassed {
+		t.Fatalf("released head %+v", h)
+	}
+	calls := w.checks.calls
+	if err := w.svc.RecheckExternal(ctx); err != nil || w.checks.calls != calls {
+		t.Fatalf("a released head is asked again (%d calls): %v", w.checks.calls-calls, err)
+	}
+	// Turning the gate off builds no new release of the same content.
+	if _, err := w.svc.SetReleaseGate(ctx, "Factory", "repo-api", false, "maria"); err != nil {
+		t.Fatal(err)
+	}
+	if releases() != 1 || head().External.State != deploy.ExternalNotRequired {
+		t.Fatalf("gate off: %d releases, head %+v", releases(), head())
+	}
+	gates, err := w.svc.ReleaseGates(ctx, "Factory")
+	if err != nil || len(gates) != 1 || gates[0].Repo != "api" || gates[0].ExternalChecks || gates[0].UpdatedBy != "maria" {
+		t.Fatalf("gates %+v %v", gates, err)
+	}
+
+	// The gate on again and a new commit whose checks cannot be read: held, saying why.
+	if _, err := w.svc.SetReleaseGate(ctx, "Factory", "api", true, "maria"); err != nil {
+		t.Fatal(err)
+	}
+	w.arts.add("repo-api", shaB, "api-linux-amd64", "binary B")
+	w.checks.errs[shaB] = errors.New("forge: no credential for this host: github.com")
+	if err := w.svc.OnRunFinished(ctx, events.Meta{}, runEnded("repo-api", "api", shaB, protocol.PipelinePassed, apiDeployFile, t0.Add(time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	if h := head(); releases() != 1 || h.External.State != deploy.ExternalUnknown || !strings.Contains(h.Problem, "cannot read the external checks of bbbbbbbbbbbb: forge: no credential") {
+		t.Fatalf("unreadable: head %+v", h)
 	}
 }

@@ -69,6 +69,13 @@ type Artifacts interface {
 	FindImage(ctx context.Context, repoID, sha, name string) (pipeline.Image, error)
 }
 
+// ExternalChecks reads a commit's external CI: the repo's forge's combined checks
+// (forge.Client.CommitChecks, adapted in the composition root). An error says why the
+// forge cannot be asked (the repo has no external remote, no credential).
+type ExternalChecks interface {
+	CommitChecks(ctx context.Context, repoID, sha string) (ExternalCheck, error)
+}
+
 // Sealer seals a secret set's values at rest, bound to the set's id (the hub's secret
 // key, internal/secrets).
 type Sealer interface {
@@ -92,7 +99,10 @@ type Deps struct {
 	Projects  Projects
 	Machines  Machines
 	Artifacts Artifacts
-	Fleet     fleet.Dispatcher
+	// Checks reads external CI for the release gate (nil: a gate that asks holds its
+	// head, saying the hub cannot read external CI).
+	Checks ExternalChecks
+	Fleet  fleet.Dispatcher
 	// Secrets seals secret sets (nil: the hub has no secret key; secret sets refuse).
 	Secrets Sealer
 	Audit   Audit
@@ -109,6 +119,7 @@ type Service struct {
 	projects  Projects
 	machines  Machines
 	artifacts Artifacts
+	checks    ExternalChecks
 	fleet     fleet.Dispatcher
 	secrets   Sealer
 	audit     Audit
@@ -128,7 +139,7 @@ type Service struct {
 // link (the deploys they still apply) and catch up (the deploys they lost, the rollbacks
 // they still owe).
 func New(d Deps) *Service {
-	s := &Service{store: d.Store, projects: d.Projects, machines: d.Machines, artifacts: d.Artifacts, fleet: d.Fleet,
+	s := &Service{store: d.Store, projects: d.Projects, machines: d.Machines, artifacts: d.Artifacts, checks: d.Checks, fleet: d.Fleet,
 		secrets: d.Secrets, audit: d.Audit, updates: d.Updates, bus: d.Events, logger: cmp.Or(d.Logger, slog.Default()),
 		active: map[string]map[string]bool{}}
 	d.Fleet.AddQueue(s)

@@ -45,7 +45,9 @@ CREATE TABLE secret_sets (
 -- pipeline.RunFinished told it: what the next release is built from. deploy_file is the
 -- repo's .syre/deploy.toml at that commit ('' none); compose_json the compose files its
 -- compose services name, read from the commit too (a JSON object: repo path → text);
--- problem says why it cannot be released.
+-- problem says why it cannot be released. external is the commit's external CI as the
+-- release gate last read it ('' when the repo's gate does not ask; none | pending |
+-- passed | failed | unknown), with its summary, the check's URL and a failed job's digest.
 CREATE TABLE deploy_heads (
     project_id  TEXT NOT NULL,
     repo_id     TEXT NOT NULL,
@@ -58,9 +60,25 @@ CREATE TABLE deploy_heads (
     compose_json TEXT NOT NULL DEFAULT '{}',
     problem     TEXT NOT NULL DEFAULT '',
     finished_at TEXT NOT NULL,
+    external         TEXT NOT NULL DEFAULT '',
+    external_summary TEXT NOT NULL DEFAULT '',
+    external_url     TEXT NOT NULL DEFAULT '',
+    external_digest  TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (project_id, repo_id)
 ) WITHOUT ROWID;
 CREATE INDEX idx_deploy_heads_repo ON deploy_heads(repo_id);
+
+-- What a repo's head needs besides a passed pipeline run to be released in a project:
+-- external_checks, its commit's external CI passed too.
+CREATE TABLE release_gates (
+    project_id      TEXT NOT NULL,
+    repo_id         TEXT NOT NULL,
+    external_checks INTEGER NOT NULL,
+    updated_by      TEXT NOT NULL DEFAULT '',
+    updated_at      TEXT NOT NULL,
+    PRIMARY KEY (project_id, repo_id)
+) WITHOUT ROWID;
+CREATE INDEX idx_release_gates_repo ON release_gates(repo_id);
 
 -- A project's services pinned to commits and artifact (or image) digests. repos_json is
 -- []deploy.ReleaseRepo; services_json []protocol.DeployService (never secret values);

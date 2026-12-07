@@ -112,6 +112,7 @@ func (s *Server) registerForgeRoutes() {
 	s.mux.Handle("DELETE /api/forges/{host}/token", s.requireBrowserAuth(s.handleDeleteForgeToken))
 	s.mux.Handle("POST /api/forges/{host}/device", s.requireBrowserAuth(s.handleStartForgeDevice))
 	s.mux.Handle("GET /api/forges/{host}/device/{id}", s.requireBrowserAuth(s.handlePollForgeDevice))
+	s.mux.Handle("GET /api/projects/{id}/repos/{repo}/commits/{sha}/checks", s.requireBrowserAuth(s.handleCommitChecks))
 }
 
 type forgeHostResponse struct {

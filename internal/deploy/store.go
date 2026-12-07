@@ -47,6 +47,16 @@ type Store interface {
 	SetHeadProblem(ctx context.Context, projectID, repoID, problem string) error
 	// ListHeads returns a project's heads, by repo name.
 	ListHeads(ctx context.Context, projectID string) ([]Head, error)
+	// SetHeadExternal records the external CI of a head, while its commit is still sha.
+	SetHeadExternal(ctx context.Context, projectID, repoID, sha string, ext ExternalCheck) error
+	// GatedProjects lists the projects with a head the release gate holds (its external
+	// CI waiting: ExternalState.Waiting).
+	GatedProjects(ctx context.Context) ([]string, error)
+
+	// PutReleaseGate inserts or replaces a repo's release gate in a project.
+	PutReleaseGate(ctx context.Context, g ReleaseGate) error
+	// ListReleaseGates returns a project's release gates.
+	ListReleaseGates(ctx context.Context, projectID string) ([]ReleaseGate, error)
 
 	// CreateRelease inserts a release (id and sid minted when empty) and the events evs
 	// makes of it, unless the project has a release with its Key: then that release is
@@ -109,7 +119,8 @@ type Store interface {
 	DeleteDeploys(ctx context.Context, ids []string) (int, error)
 	DeleteReleases(ctx context.Context, ids []string) (int, error)
 
-	// DeleteProject deletes everything of a project; DeleteRepoHeads a repo's heads.
+	// DeleteProject deletes everything of a project; DeleteRepo a repo's heads and
+	// release gates.
 	DeleteProject(ctx context.Context, projectID string) error
-	DeleteRepoHeads(ctx context.Context, repoID string) error
+	DeleteRepo(ctx context.Context, repoID string) error
 }

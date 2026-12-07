@@ -132,6 +132,9 @@ type composeConfig struct {
 	// disk check of the hub measures; "" none).
 	maintenance maintenance.Config
 	hubDir      string
+	// externalInterval is how often the release gate asks again for held heads'
+	// external CI (0: deploy.ExternalInterval).
+	externalInterval time.Duration
 }
 
 // hubDataDir is the directory of the hub's database ("" for an in-memory hub).
@@ -172,7 +175,7 @@ func (h *Hub) compose(cc composeConfig) error {
 		Events: bus, Blobs: disk, Keep: pins, Registry: images, Logger: h.logger,
 	})
 	deploys := deploy.New(deploy.Deps{
-		Store: deploysql.New(db, outbox), Projects: coreProjects{h}, Machines: coreMachines{h}, Artifacts: pipes,
+		Store: deploysql.New(db, outbox), Projects: coreProjects{h}, Machines: coreMachines{h}, Artifacts: pipes, Checks: forgeChecks{h},
 		Fleet: h.dispatch, Secrets: hubSealer{h}, Audit: hubAudit{h}, Updates: browserUpdates{h}, Events: bus, Logger: h.logger,
 	})
 	pins.Add("releases", deploys)
@@ -286,6 +289,7 @@ func (h *Hub) compose(cc composeConfig) error {
 	h.goBackground(bus.Run)
 	h.goBackground(incs.Run)
 	h.goBackground(maint.Run)
+	h.goBackground(func(ctx context.Context) { deploys.WatchExternal(ctx, cc.externalInterval) })
 	h.goBackground(func(ctx context.Context) {
 		// A push recorded on disk but not in the database (the hub stopped between the
 		// two) is published now.
