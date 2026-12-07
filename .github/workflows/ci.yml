@@ -154,6 +154,24 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      # The hub's OCI registry against the OCI distribution-spec conformance suite
+      # (pull, push, content discovery, content management; docs/design/registry.md).
+      - name: OCI distribution conformance (the hub's registry)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        env:
+          OCI_REPORT_DIR: ${{ runner.temp }}/oci-conformance
+        run: make registry-conformance
+
+      - name: Upload OCI conformance report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: oci-conformance-report
+          path: ${{ runner.temp }}/oci-conformance/
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Verify multi-OS / multi-arch builds
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/syre ./cmd/syred
