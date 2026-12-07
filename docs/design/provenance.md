@@ -8,7 +8,7 @@ Status: built (D5), backend; the gutter blame is to be built in the Solid app. L
 `git blame` says which commit last changed a line. When an agent wrote the commit, that
 is not the question a person or the next agent has: they want the issue the line was
 written for, the chat and the turn that wrote it, what the prompt asked, what was decided
-on the issue, and what its resolution said. Agent Blame answers that from the hub, for
+on the issue, what the reviewer said about it, and what its resolution said. Agent Blame answers that from the hub, for
 any line of a repo Syre delivered work into, and keeps answering after a squash or a
 rebase outside Syre and after the 30-day event compaction.
 
@@ -18,9 +18,10 @@ Delivery publishes `events.MergeLanded` (a direct merge, a PR Syre merged, one t
 poll saw merged). The subscriber `provenance.record-merge` records, at once and in the
 event's handler, the **merge**: its repo, commit and branch, the issue (id, sid, title),
 the task, the chats that did the work (an issue's author chats, oldest first; a task's own
-chat), the last chat's agent and model, the issue's resolution (else the task's summary)
-and its **pinned decisions** (decision comments not superseded) as they are at that
-moment. Then, in the background, it computes the merge's **hunks**:
+chat), the last chat's agent and model, the issue's resolution (else the task's summary), its
+**pinned decisions** (decision comments not superseded) and its **review comments** of the
+repo (below) as they are at that moment. Then, in the background, it computes the
+merge's **hunks**:
 
 1. **The delivered range, on the hub.** The merged commit must be in the repo's shadow
    repo. A hosted repo's shadow repo borrows its objects, so it is. Otherwise the domain
@@ -50,6 +51,19 @@ moment. Then, in the background, it computes the merge's **hunks**:
    one space; a line with no letter or digit is trivial and has none), the same for up to
    three lines before and after the hunk, and the hunk's hash (SHA-256 of its normalized
    lines).
+
+**Review comments.** The work's inline review comments ([review.md](review.md#inline-comments))
+that reached the agent or a person settled are part of the record: `sent` (a Request
+changes carried them, `round` says which), `outdated` (sent, then a turn changed their
+lines: most often what they asked for) and `resolved`; `open` ones never left the review.
+The domain asks the review domain through its own interface (`provenance.Reviews`,
+satisfied in the composition root over `review.Service.Delivered`) and keeps, per comment
+of the merge's repo, its id and sid, file, side, the lines and commit it was written on,
+its author, the first 400 characters of its text, its round and status
+(`provenance_comments`, written in the merge's transaction). A comment was written on a
+turn's snapshot; when the hunks are computed its lines are mapped into the merge's end
+(`git diff -U0 <its commit> <to> -- <file>`: lines after a change move with it, lines a
+later turn rewrote map onto what the turn put there, a file gone leaves it unplaced).
 
 | Merge state | |
 |---|---|
@@ -99,6 +113,12 @@ A commit the hub lacks (a squash or rebase pushed outside Syre, which the hub ne
 fetched) cannot be blamed or read; the asker passes the line's text (and the lines around
 it) and gets a fingerprint match, with a note that the hub lacks the commit.
 
+Every answer with a merge also carries that merge's **review comments** on the line
+(`comments`, five at most, most closely tied first, each with its `anchor`): `line`, the
+comment's lines hold the blamed line (an exact answer of the merged commit itself, whose
+line numbers are the merge's); `hunk`, they overlap the hunk the line is in (all a
+fingerprint or trailer match knows); `file`, a comment on the line's file as a whole.
+
 `BlameFile(repo, path, commit)` attributes every line of a file in one request: one
 `git blame` of the file, each blamed commit looked up once (a merge, else its trailers),
 the other lines matched by fingerprint (a trivial line with no match takes its neighbours'
@@ -126,7 +146,9 @@ shadow repos.
   `text`). On every issue chat (and on the universal issue bus, scoped to its projects),
   so a worker asks why a line exists before changing it. Without a commit it reads the
   chat's own latest turn snapshot, so the lines its checkout has are blamed through the
-  history the shadow repo holds. The answer is a few lines, capped under 200 tokens:
+  history the shadow repo holds. The answer is a few lines, under 200 tokens (780
+  bytes; over it whole lines go, least telling first: a second review comment or
+  decision, the summary, the prompt):
 
   ```
   api internal/auth/rotate.go:42 exact
@@ -134,6 +156,7 @@ shadow repos.
   prompt: Rotate refresh tokens every 15 minutes and revoke the family on reuse
   summary: Refresh tokens rotate on /v2/auth/refresh; reuse revokes the family.
   decision: Keep the 15-minute window; mobile clients refresh on resume.
+  review r1 outdated by alice on this line: Revoke the whole family, not just this token.
   landed 1a2b3c4d5e6f in main on 2026-12-06
   ```
 
@@ -143,12 +166,13 @@ shadow repos.
 
 ## Retention
 
-The domain's tables (`provenance_merges`, `provenance_hunks`, `provenance_repo_settings`,
-its own schema file) are never compacted: they go with their repo (`work.repo_deleted`)
+The domain's tables (`provenance_merges`, `provenance_hunks`, `provenance_comments`,
+`provenance_repo_settings`, its own schema file) are never compacted: they go with their repo (`work.repo_deleted`)
 or project (`work.project_deleted`), and nothing else deletes them. They outlive what they
 were computed from: the turn snapshots are reaped 90 days after the work landed, the
-chats' detailed events after 30 days, but a merge keeps its prompt snippets, summary and
-decisions, and the chat's transcript (user and assistant text, which compaction keeps)
+chats' detailed events after 30 days, a review's comments go with its project, but a
+merge keeps its prompt snippets, summary, decisions and review comments, and the chat's
+transcript (user and assistant text, which compaction keeps)
 is still there to open. The pinned commits (`refs/syre/provenance/*`) keep the delivered
 history in the shadow repo. The domain's retention step (`provenance`) deletes nothing: it
 settles merges pending for over a day. Storage line "Provenance (agent blame)".
@@ -163,7 +187,9 @@ color of its merge, labelled on its first line (or the first line in view) `I7QK
 fingerprint ranges dashed and faded with "probable" (never shown as certain); lines no
 recorded work explains have no block. A label opens the line's detail (`blame?line=`):
 the confidence in words, a fingerprint's `context` of `of` lines, the issue title, the
-turn's prompt, the summary, the pinned decisions, and links to the chat at the turn
+turn's prompt, the summary, the pinned decisions, the review comments on the line (author,
+"on this line" / "on lines 4–6" / "on the file", round and status, their text), and
+links to the chat at the turn
 (`/<chat sid>?turn=<turn id>`: the short link keeps its query, and the transcript pages
 older history in until the turn is there and brings it into view) and to the issue.
 
@@ -173,7 +199,8 @@ older history in until the turn is there and brings it into view) and to the iss
 - Lines are attributed to the turn that last wrote them, not to earlier turns that wrote
   an identical line elsewhere; a hunk does not follow its lines through later merges
   except by blame (exact) or fingerprints.
-- Review comments are not part of a merge's record (the review domain keeps them with
-  their repo).
+- A review comment is tied to a blamed line by its lines in the merged commit; once later
+  merges move those lines, only a lookup through that merge (exact, trailer, or a
+  fingerprint of its hunk) finds it.
 - A repo's default branch head is not the default commit for a hosted repo's lookups; the
   newest recorded merge is.

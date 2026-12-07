@@ -232,7 +232,11 @@ retargeting all write it); it stays the core's until delivery is a domain.
 
 Rows go with their project (`work.project_deleted`); comments and seen files with their
 repo (`work.repo_deleted`). They are the domain's own tables, so the 30-day event
-compaction never touches them. Storage line "Review rounds, comments and guides".
+compaction never touches them. Storage line "Review rounds, comments and guides". When
+the work lands, the provenance domain keeps the comments that left the review (sent,
+outdated, resolved: `Service.Delivered`) with its record of the merge, so Agent Blame
+shows them on the lines they were about after the review is gone
+([provenance.md](provenance.md#what-is-recorded-when-work-lands)).
 
 ## In the web app
 

@@ -111,12 +111,14 @@ syred                                      hub
   the inline comments whose lines the turn changed ([review.md](review.md)). Browsers get
   a `fleet.update` of kind `turn_snapshot` with the row.
 - **Commits that are no turn's** (a delivered merge, for the provenance domain:
-  [provenance.md](provenance.md)) come the same way: `FetchCommits` sends `snapshot.pull`
+  [provenance.md](provenance.md); the default branch's new head, for an epic's
+  integration branch: [epic-consolidator.md](epic-consolidator.md)) come the same way: `FetchCommits` sends `snapshot.pull`
   with `commits` (and the target `branch`) to the machine of the work's latest turn, which
   names them `refs/syre/fetch/<pull id>/<commit>` in its checkout (fetching the branch from
   its remote first when one is missing), bundles them without what the hub has and drops
   those refs; the hub fetches the bundle, points the refs the caller asked for (the
-  provenance domain's `refs/syre/provenance/<commit>`) and drops the fetch refs. A shadow
+  provenance domain's `refs/syre/provenance/<commit>`, the epic domain's
+  `refs/syre/epic/<sid>/default`) and drops the fetch refs. A shadow
   repo that has the commits only gets the refs.
 
 ## REST
