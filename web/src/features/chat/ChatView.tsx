@@ -17,7 +17,7 @@ import { ATTACHMENT_MARKER } from '../../core/state/chat-transcript';
 import { isAgentChat, isOrchestratorChat } from '../../core/state/orchestrator.store';
 import { Icon } from '../../shared/Icon';
 import { ALL_MACHINES, type MachineTarget, isAllMachines } from '../../shared/machines/machine-target';
-import { KPopover } from '../../shared/Popover';
+import { SyPopover } from '../../shared/Popover';
 import { SessionTokenMeter } from '../../shared/SessionTokenMeter';
 import { tokensFromChat } from '../../shared/token-format';
 import { Tooltip } from '../../shared/Tooltip';
@@ -914,13 +914,13 @@ export function ChatView(props: ChatViewProps) {
           when={renaming() && canRename()}
           fallback={
             <>
-              <KPopover
+              <SyPopover
                 open={switcherOpen()}
                 onOpenChange={(next) => setSwitcherOpen(next)}
                 placement="bottom-start"
                 gutter={8}
               >
-                <KPopover.Trigger
+                <SyPopover.Trigger
                   as="button"
                   type="button"
                   class="sy-btn gap-2 -ml-1.5 max-w-[38vw] sm:max-w-[min(46vw,320px)]"
@@ -947,55 +947,113 @@ export function ChatView(props: ChatViewProps) {
                   >
                     <path d="M2.5 4 5 6.5 7.5 4" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
-                </KPopover.Trigger>
+                </SyPopover.Trigger>
 
-                <KPopover.Portal>
-                  <KPopover.Content
-                    data-kb-top-layer=""
-                    role="menu"
-                    aria-label="Chats"
-                    class="sy-menu z-50 outline-none w-[340px] max-w-[calc(100vw-16px)] max-h-[420px] overflow-y-auto"
+                <SyPopover.Content
+                  role="menu"
+                  aria-label="Chats"
+                  class="sy-menu z-50 outline-none w-[340px] max-w-[calc(100vw-16px)] max-h-[420px] overflow-y-auto"
+                >
+                  <Tooltip
+                    text={
+                      clearQueued()
+                        ? 'New chat queued — will start when this turn finishes (stop the turn to cancel)'
+                        : ''
+                    }
                   >
-                    <Tooltip
-                      text={
-                        clearQueued()
-                          ? 'New chat queued — will start when this turn finishes (stop the turn to cancel)'
-                          : ''
-                      }
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="sy-menu-item items-center"
+                      data-testid="menu-new-chat"
+                      disabled={clearQueued()}
+                      aria-disabled={clearQueued() ? 'true' : undefined}
+                      onClick={newChat}
                     >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        class="sy-menu-item items-center"
-                        data-testid="menu-new-chat"
-                        disabled={clearQueued()}
-                        aria-disabled={clearQueued() ? 'true' : undefined}
-                        onClick={newChat}
-                      >
-                        <Icon name="plus" size={16} />
-                        <span class="sy-menu-label">
-                          {clearQueued() ? 'New chat queued' : 'New chat'}
-                        </span>
-                      </button>
-                    </Tooltip>
+                      <Icon name="plus" size={16} />
+                      <span class="sy-menu-label">
+                        {clearQueued() ? 'New chat queued' : 'New chat'}
+                      </span>
+                    </button>
+                  </Tooltip>
 
-                    <Show when={switcherSessions().length > 0}>
-                      <div class="sy-menu-sep" />
-                    </Show>
+                  <Show when={switcherSessions().length > 0}>
+                    <div class="sy-menu-sep" />
+                  </Show>
 
-                    <For each={switcherSessions()} keyed={(s) => s.id}>
+                  <For each={switcherSessions()} keyed={(s) => s.id}>
+                    {(s) => {
+                      const st = createMemo(() => statusOf(s()));
+                      return (
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          class="sy-menu-item items-center"
+                          aria-checked={
+                            s().id === app.orchestrator.activeSessionId() ? 'true' : 'false'
+                          }
+                          data-chat={s().id}
+                          onClick={() => selectSession(s())}
+                        >
+                          <Icon name={s().agent || 'orchestrator'} size={16} />
+                          <span class="flex-1 min-w-0">
+                            <span
+                              class={['sy-menu-label block truncate', { italic: chatTitle(s()).untitled }]}
+                            >
+                              {chatTitle(s()).text}
+                            </span>
+                            <span class="sy-menu-desc block truncate">
+                              {sessionSubtitle(s())}
+                            </span>
+                          </span>
+                          <Show
+                            when={st() !== 'idle' && st() !== 'ready' && st() !== 'dormant'}
+                            fallback={
+                              <Show
+                                when={isLive(s())}
+                                fallback={
+                                  <Show when={isAgentChat(s())}>
+                                    <span
+                                      class="fs-10.5 text-[var(--sy-text-muted)] shrink-0"
+                                      data-testid="chat-dormant-badge"
+                                    >
+                                      Dormant
+                                    </span>
+                                  </Show>
+                                }
+                              >
+                                <Tooltip text="Agent engine running">
+                                  <span
+                                    class="h-2 w-2 rounded-full bg-[var(--sy-green)] shrink-0"
+                                    data-testid="chat-live-dot"
+                                    aria-label="Running"
+                                  />
+                                </Tooltip>
+                              </Show>
+                            }
+                          >
+                            <StatusPill status={st()} compact={true} />
+                          </Show>
+                        </button>
+                      );
+                    }}
+                  </For>
+
+                  <Show when={standaloneHistorySessions().length > 0}>
+                    <div class="sy-menu-sep" />
+                    <div class="px-2.5 py-1 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">
+                      Agent chats
+                    </div>
+                    <For each={standaloneHistorySessions()} keyed={(s) => s.id}>
                       {(s) => {
                         const st = createMemo(() => statusOf(s()));
                         return (
                           <button
                             type="button"
-                            role="menuitemradio"
+                            role="menuitem"
                             class="sy-menu-item items-center"
-                            aria-checked={
-                              s().id === app.orchestrator.activeSessionId() ? 'true' : 'false'
-                            }
                             data-chat={s().id}
-                            onClick={() => selectSession(s())}
+                            onClick={() => openStandalone(s())}
                           >
                             <Icon name={s().agent || 'orchestrator'} size={16} />
                             <span class="flex-1 min-w-0">
@@ -1014,14 +1072,12 @@ export function ChatView(props: ChatViewProps) {
                                 <Show
                                   when={isLive(s())}
                                   fallback={
-                                    <Show when={isAgentChat(s())}>
-                                      <span
-                                        class="fs-10.5 text-[var(--sy-text-muted)] shrink-0"
-                                        data-testid="chat-dormant-badge"
-                                      >
-                                        Dormant
-                                      </span>
-                                    </Show>
+                                    <span
+                                      class="fs-10.5 text-[var(--sy-text-muted)] shrink-0"
+                                      data-testid="chat-dormant-badge"
+                                    >
+                                      Dormant
+                                    </span>
                                   }
                                 >
                                   <Tooltip text="Agent engine running">
@@ -1040,68 +1096,9 @@ export function ChatView(props: ChatViewProps) {
                         );
                       }}
                     </For>
-
-                    <Show when={standaloneHistorySessions().length > 0}>
-                      <div class="sy-menu-sep" />
-                      <div class="px-2.5 py-1 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">
-                        Agent chats
-                      </div>
-                      <For each={standaloneHistorySessions()} keyed={(s) => s.id}>
-                        {(s) => {
-                          const st = createMemo(() => statusOf(s()));
-                          return (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              class="sy-menu-item items-center"
-                              data-chat={s().id}
-                              onClick={() => openStandalone(s())}
-                            >
-                              <Icon name={s().agent || 'orchestrator'} size={16} />
-                              <span class="flex-1 min-w-0">
-                                <span
-                                  class={['sy-menu-label block truncate', { italic: chatTitle(s()).untitled }]}
-                                >
-                                  {chatTitle(s()).text}
-                                </span>
-                                <span class="sy-menu-desc block truncate">
-                                  {sessionSubtitle(s())}
-                                </span>
-                              </span>
-                              <Show
-                                when={st() !== 'idle' && st() !== 'ready' && st() !== 'dormant'}
-                                fallback={
-                                  <Show
-                                    when={isLive(s())}
-                                    fallback={
-                                      <span
-                                        class="fs-10.5 text-[var(--sy-text-muted)] shrink-0"
-                                        data-testid="chat-dormant-badge"
-                                      >
-                                        Dormant
-                                      </span>
-                                    }
-                                  >
-                                    <Tooltip text="Agent engine running">
-                                      <span
-                                        class="h-2 w-2 rounded-full bg-[var(--sy-green)] shrink-0"
-                                        data-testid="chat-live-dot"
-                                        aria-label="Running"
-                                      />
-                                    </Tooltip>
-                                  </Show>
-                                }
-                              >
-                                <StatusPill status={st()} compact={true} />
-                              </Show>
-                            </button>
-                          );
-                        }}
-                      </For>
-                    </Show>
-                  </KPopover.Content>
-                </KPopover.Portal>
-              </KPopover>
+                  </Show>
+                </SyPopover.Content>
+              </SyPopover>
 
               <div
                 aria-live="polite"

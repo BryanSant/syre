@@ -1,4 +1,4 @@
-import { Popover as KPopover } from '@kobalte/core/popover';
+import { SyPopover } from '../../shared/Popover';
 import { Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import type { AdoptObservedResult } from '../../core/models/control.models';
@@ -126,7 +126,7 @@ export function ReleasedBanner(props: ReleasedBannerProps) {
           </p>
         </div>
 
-        <KPopover
+        <SyPopover
           open={conflictOpen()}
           onOpenChange={(next) => {
             if (!next) closeConflict();
@@ -135,7 +135,7 @@ export function ReleasedBanner(props: ReleasedBannerProps) {
           gutter={8}
         >
           <Tooltip text="Bring this session back under Syre's management">
-            <KPopover.Anchor as="span" class="inline-flex">
+            <SyPopover.Anchor as="span" class="inline-flex">
               <button
                 type="button"
                 class="sy-btn sy-btn-sm sy-btn-primary shrink-0"
@@ -146,74 +146,71 @@ export function ReleasedBanner(props: ReleasedBannerProps) {
                 <Icon name="adopt" size={11} />
                 <span>Re-adopt</span>
               </button>
-            </KPopover.Anchor>
+            </SyPopover.Anchor>
           </Tooltip>
-          <KPopover.Portal>
-            <KPopover.Content
-              data-kb-top-layer=""
-              role="dialog"
-              aria-label="Re-adopt session"
-              class="sy-menu sy-menu-up z-50 outline-none w-[300px] max-w-[calc(100vw-16px)] p-3"
+          <SyPopover.Content
+            role="dialog"
+            aria-label="Re-adopt session"
+            class="sy-menu sy-menu-up z-50 outline-none w-[300px] max-w-[calc(100vw-16px)] p-3"
+          >
+            <Show
+              when={conflict()}
+              fallback={
+                <Show when={error()}>
+                  {(msg) => (
+                    <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert">
+                      {msg()}
+                    </p>
+                  )}
+                </Show>
+              }
             >
-              <Show
-                when={conflict()}
-                fallback={
-                  <Show when={error()}>
-                    {(msg) => (
-                      <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert">
-                        {msg()}
-                      </p>
-                    )}
+              {(c) => (
+                <div class="space-y-2">
+                  <Show
+                    when={c().state === 'cannot_stop'}
+                    fallback={
+                      <>
+                        <div class="fs-12 font-semibold text-[var(--sy-text)]">
+                          Session open in PID {c().pid}
+                        </div>
+                        <p class="m-0 fs-12 text-[var(--sy-text-secondary)]">
+                          Another CLI process (PID {c().pid}) opened this session. Re-adopting now
+                          will stop it and resume in Syre.
+                        </p>
+                        <div class="flex justify-end gap-1.5">
+                          <button type="button" class="sy-btn sy-btn-sm" onClick={closeConflict}>
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            class="sy-btn sy-btn-sm sy-btn-danger"
+                            data-testid="readopt-interrupt"
+                            disabled={busy()}
+                            onClick={() => void forceReadopt()}
+                          >
+                            Stop &amp; re-adopt
+                          </button>
+                        </div>
+                      </>
+                    }
+                  >
+                    <div class="fs-12 font-semibold text-[var(--sy-text)]">Open in another app</div>
+                    <p class="m-0 fs-12 text-[var(--sy-text-secondary)]">
+                      {c().reason ||
+                        'Close this session in its app or terminal first, then click Re-adopt.'}
+                    </p>
+                    <div class="flex justify-end">
+                      <button type="button" class="sy-btn sy-btn-sm" onClick={closeConflict}>
+                        OK
+                      </button>
+                    </div>
                   </Show>
-                }
-              >
-                {(c) => (
-                  <div class="space-y-2">
-                    <Show
-                      when={c().state === 'cannot_stop'}
-                      fallback={
-                        <>
-                          <div class="fs-12 font-semibold text-[var(--sy-text)]">
-                            Session open in PID {c().pid}
-                          </div>
-                          <p class="m-0 fs-12 text-[var(--sy-text-secondary)]">
-                            Another CLI process (PID {c().pid}) opened this session. Re-adopting now
-                            will stop it and resume in Syre.
-                          </p>
-                          <div class="flex justify-end gap-1.5">
-                            <button type="button" class="sy-btn sy-btn-sm" onClick={closeConflict}>
-                              Cancel
-                            </button>
-                            <button
-                              type="button"
-                              class="sy-btn sy-btn-sm sy-btn-danger"
-                              data-testid="readopt-interrupt"
-                              disabled={busy()}
-                              onClick={() => void forceReadopt()}
-                            >
-                              Stop &amp; re-adopt
-                            </button>
-                          </div>
-                        </>
-                      }
-                    >
-                      <div class="fs-12 font-semibold text-[var(--sy-text)]">Open in another app</div>
-                      <p class="m-0 fs-12 text-[var(--sy-text-secondary)]">
-                        {c().reason ||
-                          'Close this session in its app or terminal first, then click Re-adopt.'}
-                      </p>
-                      <div class="flex justify-end">
-                        <button type="button" class="sy-btn sy-btn-sm" onClick={closeConflict}>
-                          OK
-                        </button>
-                      </div>
-                    </Show>
-                  </div>
-                )}
-              </Show>
-            </KPopover.Content>
-          </KPopover.Portal>
-        </KPopover>
+                </div>
+              )}
+            </Show>
+          </SyPopover.Content>
+        </SyPopover>
       </div>
 
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1 fs-11.5 text-[var(--sy-text-secondary)]">

@@ -12,7 +12,7 @@ import {
 } from '../../../core/models/agent-usage';
 import { ChipTrigger } from '../../../shared/ChipTrigger';
 import { Icon } from '../../../shared/Icon';
-import { KPopover } from '../../../shared/Popover';
+import { SyPopover } from '../../../shared/Popover';
 import { Tooltip } from '../../../shared/Tooltip';
 import { UsageRing } from '../../../shared/UsageRing';
 
@@ -126,14 +126,14 @@ export function AccountPicker(props: AccountPickerProps) {
   };
 
   return (
-    <KPopover
+    <SyPopover
       open={open()}
       onOpenChange={(next) => setOpen(next)}
       placement="top-start"
       gutter={8}
     >
       <Tooltip text={chipTooltip()}>
-        <KPopover.Trigger
+        <SyPopover.Trigger
           as={ChipTrigger}
           data-testid="account-chip"
           tone={chipTone()}
@@ -172,106 +172,103 @@ export function AccountPicker(props: AccountPickerProps) {
             )}
           </Show>
           <span class="sy-sr-only">{srState()}</span>
-        </KPopover.Trigger>
+        </SyPopover.Trigger>
       </Tooltip>
 
-      <KPopover.Portal>
-        <KPopover.Content
-          data-kb-top-layer=""
-          ref={(el) => {
-            panelEl = el;
-          }}
-          role="menu"
-          aria-label="Agent account"
-          aria-orientation="vertical"
-          class="sy-menu sy-menu-up z-50 outline-none w-[320px] max-w-[calc(100vw-16px)] max-h-[360px] overflow-y-auto"
-          onOpenAutoFocus={(ev) => {
-            const list = menuItems();
-            const checked = list.find((i) => i.getAttribute('aria-checked') === 'true');
-            const target = checked ?? list[0];
-            if (target) {
-              ev.preventDefault();
-              target.focus({ preventScroll: true });
-            }
-          }}
-          onKeyDown={onMenuKeyDown}
-        >
-          <Show when={accounts().length === 0}>
-            <div class="px-3 py-3 fs-12 text-[var(--sy-text-muted)]">
-              No agent accounts reported by this machine yet. Install and sign in to an agent CLI,
-              then refresh.
-            </div>
-          </Show>
+      <SyPopover.Content
+        ref={(el) => {
+          panelEl = el;
+        }}
+        role="menu"
+        aria-label="Agent account"
+        aria-orientation="vertical"
+        class="sy-menu sy-menu-up z-50 outline-none w-[320px] max-w-[calc(100vw-16px)] max-h-[360px] overflow-y-auto"
+        onOpenAutoFocus={(ev) => {
+          const list = menuItems();
+          const checked = list.find((i) => i.getAttribute('aria-checked') === 'true');
+          const target = checked ?? list[0];
+          if (target) {
+            ev.preventDefault();
+            target.focus({ preventScroll: true });
+          }
+        }}
+        onKeyDown={onMenuKeyDown}
+      >
+        <Show when={accounts().length === 0}>
+          <div class="px-3 py-3 fs-12 text-[var(--sy-text-muted)]">
+            No agent accounts reported by this machine yet. Install and sign in to an agent CLI,
+            then refresh.
+          </div>
+        </Show>
 
-          <For each={accounts()} keyed={(a) => a.id}>
-            {(a) => {
-              const h = createMemo(() => accountHealth(a()));
-              const pct = createMemo(() => usedPercent(a()));
-              return (
-                <button
-                  type="button"
-                  role="menuitemradio"
-                  class="sy-menu-item items-center"
-                  aria-checked={a().id === selectedId() ? 'true' : 'false'}
-                  aria-disabled={a().chat_supported === false ? 'true' : undefined}
-                  data-account={a().id}
-                  onClick={() => choose(a())}
-                >
-                  <Icon name={a().agent} size={15} />
-                  <span class="flex-1 min-w-0">
-                    <span class="sy-menu-label flex items-center gap-1.5">
-                      <span class="truncate">{a().label}</span>
-                      <Show when={a().plan}>
-                        {(plan) => (
-                          <span class="fs-10.5 font-normal text-[var(--sy-text-muted)]">
-                            {plan()}
-                          </span>
-                        )}
-                      </Show>
-                    </span>
-                    <span
-                      class={[
-                        'sy-menu-desc block truncate',
-                        {
-                          '!text-[var(--sy-red)]': h() === 'logged_out' || h() === 'exhausted',
-                          '!text-[var(--sy-amber)]': h() === 'warning',
-                        },
-                      ]}
-                    >
-                      {accountStateLine(a())}
-                    </span>
-                  </span>
-                  <Show when={pct() !== null && h() !== 'logged_out'}>
-                    <UsageRing percent={pct() ?? 0} tone={h()} size={15} />
-                  </Show>
-                  <span class="w-3.5 shrink-0 text-[var(--sy-text)]">
-                    <Show when={a().id === selectedId()}>
-                      <Icon name="check" size={14} />
+        <For each={accounts()} keyed={(a) => a.id}>
+          {(a) => {
+            const h = createMemo(() => accountHealth(a()));
+            const pct = createMemo(() => usedPercent(a()));
+            return (
+              <button
+                type="button"
+                role="menuitemradio"
+                class="sy-menu-item items-center"
+                aria-checked={a().id === selectedId() ? 'true' : 'false'}
+                aria-disabled={a().chat_supported === false ? 'true' : undefined}
+                data-account={a().id}
+                onClick={() => choose(a())}
+              >
+                <Icon name={a().agent} size={15} />
+                <span class="flex-1 min-w-0">
+                  <span class="sy-menu-label flex items-center gap-1.5">
+                    <span class="truncate">{a().label}</span>
+                    <Show when={a().plan}>
+                      {(plan) => (
+                        <span class="fs-10.5 font-normal text-[var(--sy-text-muted)]">
+                          {plan()}
+                        </span>
+                      )}
                     </Show>
                   </span>
-                </button>
-              );
-            }}
-          </For>
+                  <span
+                    class={[
+                      'sy-menu-desc block truncate',
+                      {
+                        '!text-[var(--sy-red)]': h() === 'logged_out' || h() === 'exhausted',
+                        '!text-[var(--sy-amber)]': h() === 'warning',
+                      },
+                    ]}
+                  >
+                    {accountStateLine(a())}
+                  </span>
+                </span>
+                <Show when={pct() !== null && h() !== 'logged_out'}>
+                  <UsageRing percent={pct() ?? 0} tone={h()} size={15} />
+                </Show>
+                <span class="w-3.5 shrink-0 text-[var(--sy-text)]">
+                  <Show when={a().id === selectedId()}>
+                    <Icon name="check" size={14} />
+                  </Show>
+                </span>
+              </button>
+            );
+          }}
+        </For>
 
-          <div class="sy-menu-sep" />
-          <button
-            type="button"
-            role="menuitem"
-            class="sy-menu-item items-center"
-            onClick={() => {
-              props.onRefresh?.();
-              setOpen(false);
-            }}
-          >
-            <Icon name="refresh" size={14} />
-            <span class="sy-menu-desc !text-[var(--sy-text-secondary)]">
-              Refresh login and usage
-            </span>
-          </button>
-        </KPopover.Content>
-      </KPopover.Portal>
-    </KPopover>
+        <div class="sy-menu-sep" />
+        <button
+          type="button"
+          role="menuitem"
+          class="sy-menu-item items-center"
+          onClick={() => {
+            props.onRefresh?.();
+            setOpen(false);
+          }}
+        >
+          <Icon name="refresh" size={14} />
+          <span class="sy-menu-desc !text-[var(--sy-text-secondary)]">
+            Refresh login and usage
+          </span>
+        </button>
+      </SyPopover.Content>
+    </SyPopover>
   );
 }
 

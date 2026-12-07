@@ -39,6 +39,32 @@ export function radioKeyTarget(key: string, i: number, n: number): number | null
 }
 
 /**
+ * The keyboard of a WAI-ARIA radio group of `[role="radio"]` buttons, for the group's
+ * keydown: the arrow keys, Home and End choose the option they move to (wrapping at the
+ * ends) and focus it. `values` are the options' values in the buttons' order.
+ */
+export function onRadioGroupKey<T>(
+  ev: KeyboardEvent & { currentTarget: HTMLElement },
+  values: readonly T[],
+  current: T | null | undefined,
+  choose: (value: T) => void,
+): void {
+  const radios = [...ev.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+  const from = radios.indexOf(ev.target as HTMLElement);
+  const at = from >= 0 ? from : values.indexOf(current as T);
+  const next = radioKeyTarget(ev.key, Math.max(0, at), values.length);
+  if (next === null) return;
+  ev.preventDefault();
+  choose(values[next]);
+  radios[next]?.focus();
+}
+
+/** A radio's tabindex: only the checked option is in the tab order, the first when none is. */
+export function radioTabIndex(checked: boolean, index: number, anyChecked: boolean): 0 | -1 {
+  return checked || (!anyChecked && index === 0) ? 0 : -1;
+}
+
+/**
  * A segmented row of options as a WAI-ARIA radio group: only the checked option is in the
  * tab order (the first when none is), and the arrow keys, Home and End move focus to an
  * option and choose it, wrapping at the ends.
@@ -46,17 +72,6 @@ export function radioKeyTarget(key: string, i: number, n: number): number | null
 export function SegmentedRadio<T extends string, O extends SegmentedRadioOption<T> = SegmentedRadioOption<T>>(
   props: SegmentedRadioProps<T, O>,
 ) {
-  const onKeyDown = (ev: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
-    const radios = [...ev.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
-    const from = radios.indexOf(ev.target as HTMLElement);
-    const at = from >= 0 ? from : props.options.findIndex((o) => o.value === props.value);
-    const next = radioKeyTarget(ev.key, Math.max(0, at), props.options.length);
-    if (next === null) return;
-    ev.preventDefault();
-    props.onChange(props.options[next].value);
-    radios[next]?.focus();
-  };
-
   const checkedIndex = () => props.options.findIndex((o) => o.value === props.value);
 
   return (
@@ -68,7 +83,14 @@ export function SegmentedRadio<T extends string, O extends SegmentedRadioOption<
         props.class,
       ]}
       data-testid={props['data-testid']}
-      onKeyDown={onKeyDown}
+      onKeyDown={(ev) =>
+        onRadioGroupKey(
+          ev,
+          props.options.map((o) => o.value),
+          props.value,
+          props.onChange,
+        )
+      }
     >
       <For each={props.options}>
         {(opt, i) => (
@@ -85,7 +107,7 @@ export function SegmentedRadio<T extends string, O extends SegmentedRadioOption<
               },
             ]}
             aria-checked={props.value === opt.value ? 'true' : 'false'}
-            tabindex={props.value === opt.value || (checkedIndex() < 0 && i() === 0) ? 0 : -1}
+            tabindex={radioTabIndex(props.value === opt.value, i(), checkedIndex() >= 0)}
             data-option={opt.value}
             onClick={() => props.onChange(opt.value)}
           >

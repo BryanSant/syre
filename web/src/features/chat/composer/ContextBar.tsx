@@ -7,7 +7,7 @@ import { ALL_MACHINES, type MachineTarget } from '../../../shared/machines/machi
 import { MachineTargetPicker } from '../../../shared/machines/MachineTargetPicker';
 import { WorkspaceFolderInput } from '../../../shared/machines/WorkspaceFolderInput';
 import { displayFolder } from '../../../shared/machines/workspace-folder';
-import { KPopover, Popover } from '../../../shared/Popover';
+import { Popover, SyPopover } from '../../../shared/Popover';
 import { Tooltip } from '../../../shared/Tooltip';
 
 /** One place the chat can run: a repo checkout (worktree) or a Space on the machine. */
@@ -231,7 +231,7 @@ export function ContextBar(props: ContextBarProps) {
         <Show
           when={homeOnly()}
           fallback={
-            <KPopover
+            <SyPopover
               open={checkoutOpen()}
               onOpenChange={(next) => {
                 setCheckoutOpen(next);
@@ -241,7 +241,7 @@ export function ContextBar(props: ContextBarProps) {
               gutter={8}
             >
               <Tooltip text={props.locked ? `${cwd()} (fixed for this chat)` : cwd()}>
-                <KPopover.Trigger
+                <SyPopover.Trigger
                   as="button"
                   type="button"
                   class="sy-btn sy-btn-sm gap-1.5"
@@ -251,87 +251,84 @@ export function ContextBar(props: ContextBarProps) {
                 >
                   <Icon name="folder" size={12} />
                   <span class="max-w-[220px] truncate">{checkoutLabel()}</span>
-                </KPopover.Trigger>
+                </SyPopover.Trigger>
               </Tooltip>
 
-              <KPopover.Portal>
-                <KPopover.Content
-                  data-kb-top-layer=""
-                  role="dialog"
-                  aria-label="Checkout"
-                  class="sy-menu sy-menu-up z-50 outline-none w-[340px] max-w-[calc(100vw-16px)]"
-                >
-                  <div class="max-h-[220px] overflow-y-auto">
-                    <Show when={checkouts().length > 0}>
-                      <div class="sy-menu-heading">Checkouts on {machineName()}</div>
-                    </Show>
-                    <For each={checkouts()} keyed={(c) => c.key}>
-                      {(c) => (
-                        <button
-                          type="button"
-                          class="sy-menu-item items-center"
-                          aria-current={c().path === cwd() ? 'true' : undefined}
-                          onClick={() => pickCheckout(c())}
-                        >
-                          <Icon name="folder" size={13} />
-                          <span class="flex-1 min-w-0">
-                            <span class="sy-menu-label block truncate">{c().name}</span>
-                            <span class="sy-menu-desc block truncate">{c().detail}</span>
-                          </span>
-                          <Show when={c().path === cwd()}>
-                            <Icon name="check" size={13} />
-                          </Show>
-                        </button>
-                      )}
-                    </For>
-                  </div>
-
-                  <div class="sy-menu-heading">Any folder</div>
-                  <div class="px-2 pb-2 space-y-1.5">
-                    <input
-                      type="text"
-                      name="chatCwd"
-                      class="sy-field sy-field-sm w-full font-mono-ide"
-                      placeholder="~/project"
-                      value={draftPath()}
-                      onInput={(ev) => setDraftPath(ev.currentTarget.value)}
-                      onKeyDown={(ev) => {
-                        if (ev.key === 'Enter') {
-                          ev.preventDefault();
-                          useDraftPath();
-                        }
-                      }}
-                    />
-                    <Show when={dirSuggestions().length > 0}>
-                      <div class="max-h-36 overflow-y-auto space-y-0.5">
-                        <For each={dirSuggestions()} keyed={(e) => e.path}>
-                          {(entry) => (
-                            <button
-                              type="button"
-                              class="sy-menu-item items-center !py-1"
-                              onClick={() => setDraftPath(entry().path)}
-                            >
-                              <Icon name="folder" size={12} />
-                              <span class="truncate font-mono-ide fs-11.5">{entry().name}</span>
-                            </button>
-                          )}
-                        </For>
-                      </div>
-                    </Show>
-                    <div class="flex justify-end pt-1">
+              <SyPopover.Content
+                role="dialog"
+                aria-label="Checkout"
+                class="sy-menu sy-menu-up z-50 outline-none w-[340px] max-w-[calc(100vw-16px)]"
+              >
+                <div class="max-h-[220px] overflow-y-auto">
+                  <Show when={checkouts().length > 0}>
+                    <div class="sy-menu-heading">Checkouts on {machineName()}</div>
+                  </Show>
+                  <For each={checkouts()} keyed={(c) => c.key}>
+                    {(c) => (
                       <button
                         type="button"
-                        class="sy-btn sy-btn-sm sy-btn-soft"
-                        disabled={!draftPath().trim()}
-                        onClick={useDraftPath}
+                        class="sy-menu-item items-center"
+                        aria-current={c().path === cwd() ? 'true' : undefined}
+                        onClick={() => pickCheckout(c())}
                       >
-                        Use folder
+                        <Icon name="folder" size={13} />
+                        <span class="flex-1 min-w-0">
+                          <span class="sy-menu-label block truncate">{c().name}</span>
+                          <span class="sy-menu-desc block truncate">{c().detail}</span>
+                        </span>
+                        <Show when={c().path === cwd()}>
+                          <Icon name="check" size={13} />
+                        </Show>
                       </button>
+                    )}
+                  </For>
+                </div>
+
+                <div class="sy-menu-heading">Any folder</div>
+                <div class="px-2 pb-2 space-y-1.5">
+                  <input
+                    type="text"
+                    name="chatCwd"
+                    class="sy-field sy-field-sm w-full font-mono-ide"
+                    placeholder="~/project"
+                    value={draftPath()}
+                    onInput={(ev) => setDraftPath(ev.currentTarget.value)}
+                    onKeyDown={(ev) => {
+                      if (ev.key === 'Enter') {
+                        ev.preventDefault();
+                        useDraftPath();
+                      }
+                    }}
+                  />
+                  <Show when={dirSuggestions().length > 0}>
+                    <div class="max-h-36 overflow-y-auto space-y-0.5">
+                      <For each={dirSuggestions()} keyed={(e) => e.path}>
+                        {(entry) => (
+                          <button
+                            type="button"
+                            class="sy-menu-item items-center !py-1"
+                            onClick={() => setDraftPath(entry().path)}
+                          >
+                            <Icon name="folder" size={12} />
+                            <span class="truncate font-mono-ide fs-11.5">{entry().name}</span>
+                          </button>
+                        )}
+                      </For>
                     </div>
+                  </Show>
+                  <div class="flex justify-end pt-1">
+                    <button
+                      type="button"
+                      class="sy-btn sy-btn-sm sy-btn-soft"
+                      disabled={!draftPath().trim()}
+                      onClick={useDraftPath}
+                    >
+                      Use folder
+                    </button>
                   </div>
-                </KPopover.Content>
-              </KPopover.Portal>
-            </KPopover>
+                </div>
+              </SyPopover.Content>
+            </SyPopover>
           }
         >
           <WorkspaceFolderChip
@@ -341,7 +338,7 @@ export function ContextBar(props: ContextBarProps) {
         </Show>
 
         <Show when={displayBranch() || branchOptions().length > 0}>
-          <KPopover
+          <SyPopover
             open={branchOpen()}
             onOpenChange={(next) => setBranchOpen(next)}
             placement="top-start"
@@ -354,7 +351,7 @@ export function ContextBar(props: ContextBarProps) {
                   : 'Switch to another checkout of this repo'
               }
             >
-              <KPopover.Trigger
+              <SyPopover.Trigger
                 as="button"
                 type="button"
                 class="sy-btn sy-btn-sm gap-1.5"
@@ -364,38 +361,35 @@ export function ContextBar(props: ContextBarProps) {
               >
                 <Icon name="git-branch" size={12} />
                 <span class="max-w-[160px] truncate">{displayBranch() || 'no branch'}</span>
-              </KPopover.Trigger>
+              </SyPopover.Trigger>
             </Tooltip>
 
-            <KPopover.Portal>
-              <KPopover.Content
-                data-kb-top-layer=""
-                role="menu"
-                aria-label="Branch"
-                class="sy-menu sy-menu-up z-50 outline-none w-[260px] max-w-[calc(100vw-16px)] max-h-[300px] overflow-y-auto"
-              >
-                <For each={branchOptions()} keyed={(c) => c.key}>
-                  {(c) => (
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      class="sy-menu-item items-center"
-                      aria-checked={c().path === cwd() ? 'true' : 'false'}
-                      onClick={() => pickCheckout(c())}
-                    >
-                      <Icon name="git-branch" size={13} />
-                      <span class="flex-1 min-w-0">
-                        <span class="sy-menu-label block truncate">
-                          {c().branch || 'detached'}
-                        </span>
-                        <span class="sy-menu-desc block truncate">{c().path}</span>
+            <SyPopover.Content
+              role="menu"
+              aria-label="Branch"
+              class="sy-menu sy-menu-up z-50 outline-none w-[260px] max-w-[calc(100vw-16px)] max-h-[300px] overflow-y-auto"
+            >
+              <For each={branchOptions()} keyed={(c) => c.key}>
+                {(c) => (
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    class="sy-menu-item items-center"
+                    aria-checked={c().path === cwd() ? 'true' : 'false'}
+                    onClick={() => pickCheckout(c())}
+                  >
+                    <Icon name="git-branch" size={13} />
+                    <span class="flex-1 min-w-0">
+                      <span class="sy-menu-label block truncate">
+                        {c().branch || 'detached'}
                       </span>
-                    </button>
-                  )}
-                </For>
-              </KPopover.Content>
-            </KPopover.Portal>
-          </KPopover>
+                      <span class="sy-menu-desc block truncate">{c().path}</span>
+                    </span>
+                  </button>
+                )}
+              </For>
+            </SyPopover.Content>
+          </SyPopover>
         </Show>
       </div>
     </Show>

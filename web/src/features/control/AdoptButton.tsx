@@ -4,7 +4,7 @@ import type { AdoptObservedResult } from '../../core/models/control.models';
 import { isAdoptEligibleAgent } from '../../core/state/session-handoff.store';
 import { useApp } from '../../core/app-context';
 import { Icon } from '../../shared/Icon';
-import { KPopover } from '../../shared/Popover';
+import { SyPopover } from '../../shared/Popover';
 import { Tooltip } from '../../shared/Tooltip';
 
 function isConflictBusy(c: AdoptObservedResult): boolean {
@@ -137,7 +137,7 @@ export function AdoptButton(props: AdoptButtonProps) {
         <Show
           when={waiting()}
           fallback={
-            <KPopover
+            <SyPopover
               open={popoverOpen()}
               onOpenChange={(next) => {
                 if (!next) closePopover();
@@ -145,7 +145,7 @@ export function AdoptButton(props: AdoptButtonProps) {
               placement="bottom-end"
               gutter={8}
             >
-              <KPopover.Anchor as="span" class="inline-flex items-center">
+              <SyPopover.Anchor as="span" class="inline-flex items-center">
                 <Tooltip text="Bring this observed session under Syre's management so you can reply here">
                   <button
                     type="button"
@@ -161,101 +161,42 @@ export function AdoptButton(props: AdoptButtonProps) {
                     </Show>
                   </button>
                 </Tooltip>
-              </KPopover.Anchor>
-              <KPopover.Portal>
-                <KPopover.Content
-                  role="dialog"
-                  aria-label="Adopt session"
-                  class="sy-menu sy-popover-panel z-50 outline-none w-[310px] p-3"
-                >
-                  <Show
-                    when={conflict()}
-                    fallback={
-                      <Show when={error()}>
-                        {(err) => (
-                          <div class="space-y-2">
-                            <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert">
-                              {err()}
-                            </p>
-                            <div class="flex justify-end">
-                              <button type="button" class="sy-btn sy-btn-sm" onClick={closePopover}>
-                                Close
-                              </button>
-                            </div>
+              </SyPopover.Anchor>
+              <SyPopover.Content
+                role="dialog"
+                aria-label="Adopt session"
+                class="sy-menu z-50 outline-none w-[310px] p-3"
+              >
+                <Show
+                  when={conflict()}
+                  fallback={
+                    <Show when={error()}>
+                      {(err) => (
+                        <div class="space-y-2">
+                          <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert">
+                            {err()}
+                          </p>
+                          <div class="flex justify-end">
+                            <button type="button" class="sy-btn sy-btn-sm" onClick={closePopover}>
+                              Close
+                            </button>
                           </div>
-                        )}
-                      </Show>
-                    }
-                  >
-                    {(c) => (
-                      <div class="space-y-2.5" data-testid="adopt-popover">
-                        <Switch
-                          fallback={
-                            <>
-                              <div class="fs-12 font-semibold text-[var(--sy-text)]">
-                                Adopt running session?
-                              </div>
-                              <p class="m-0 fs-12 leading-relaxed text-[var(--sy-text-secondary)]">
-                                This session is open in an idle CLI process (PID {c().pid}). Adopting
-                                will close that process so Syre can resume the session exclusively.
-                              </p>
-                              <p class="m-0 fs-11 text-[var(--sy-text-muted)]">
-                                Custom shell environment variables or CLI flags from the original
-                                terminal won&apos;t carry over.
-                              </p>
-                              <Show when={error()}>
-                                {(err) => (
-                                  <p class="m-0 fs-11.5 text-[var(--sy-red)]" role="alert">
-                                    {err()}
-                                  </p>
-                                )}
-                              </Show>
-                              <div class="flex justify-end gap-1.5 pt-0.5">
-                                <button type="button" class="sy-btn sy-btn-sm" onClick={closePopover}>
-                                  Cancel
-                                </button>
-                                <button
-                                  type="button"
-                                  class="sy-btn sy-btn-sm sy-btn-primary"
-                                  data-testid="adopt-confirm-idle"
-                                  disabled={busy()}
-                                  onClick={() => void confirmInterrupt()}
-                                >
-                                  Adopt
-                                </button>
-                              </div>
-                            </>
-                          }
-                        >
-                          <Match when={c().state === 'cannot_stop'}>
+                        </div>
+                      )}
+                    </Show>
+                  }
+                >
+                  {(c) => (
+                    <div class="space-y-2.5" data-testid="adopt-popover">
+                      <Switch
+                        fallback={
+                          <>
                             <div class="fs-12 font-semibold text-[var(--sy-text)]">
-                              Close in its app first
+                              Adopt running session?
                             </div>
                             <p class="m-0 fs-12 leading-relaxed text-[var(--sy-text-secondary)]">
-                              {c().reason ||
-                                'Close this session in its app or terminal first, then click Adopt.'}
-                            </p>
-                            <div class="flex justify-end">
-                              <button type="button" class="sy-btn sy-btn-sm" onClick={closePopover}>
-                                OK
-                              </button>
-                            </div>
-                          </Match>
-                          <Match when={isConflictBusy(c())}>
-                            <div class="fs-12 font-semibold text-[var(--sy-text)]">
-                              Session is still working
-                            </div>
-                            <p class="m-0 fs-12 leading-relaxed text-[var(--sy-text-secondary)]">
-                              A turn is in progress in PID {c().pid}
-                              <Show when={c().active_jobs}>
-                                {(jobs) => (
-                                  <>
-                                    {' '}({jobs()} active background job{jobs() === 1 ? '' : 's'})
-                                  </>
-                                )}
-                              </Show>
-                              . Adopting now will terminate that CLI process and may lose in-flight
-                              work.
+                              This session is open in an idle CLI process (PID {c().pid}). Adopting
+                              will close that process so Syre can resume the session exclusively.
                             </p>
                             <p class="m-0 fs-11 text-[var(--sy-text-muted)]">
                               Custom shell environment variables or CLI flags from the original
@@ -268,43 +209,100 @@ export function AdoptButton(props: AdoptButtonProps) {
                                 </p>
                               )}
                             </Show>
-                            <div class="flex flex-wrap items-center justify-end gap-1.5 pt-0.5">
+                            <div class="flex justify-end gap-1.5 pt-0.5">
                               <button type="button" class="sy-btn sy-btn-sm" onClick={closePopover}>
                                 Cancel
                               </button>
-                              <Tooltip
-                                text={`Stops the running CLI process (PID ${c().pid}) immediately — in-flight work in the current turn may be lost — and resumes the session in Syre.`}
+                              <button
+                                type="button"
+                                class="sy-btn sy-btn-sm sy-btn-primary"
+                                data-testid="adopt-confirm-idle"
+                                disabled={busy()}
+                                onClick={() => void confirmInterrupt()}
                               >
-                                <button
-                                  type="button"
-                                  class="sy-btn sy-btn-sm sy-btn-danger"
-                                  data-testid="adopt-interrupt"
-                                  disabled={busy()}
-                                  onClick={() => void confirmInterrupt()}
-                                >
-                                  Interrupt &amp; adopt
-                                </button>
-                              </Tooltip>
-                              <Tooltip text="Waits for the current turn to finish (or the CLI to exit), then adopts automatically">
-                                <button
-                                  type="button"
-                                  class="sy-btn sy-btn-sm sy-btn-primary"
-                                  data-testid="adopt-when-idle"
-                                  disabled={busy()}
-                                  onClick={() => void confirmWhenIdle()}
-                                >
-                                  Adopt when idle
-                                </button>
-                              </Tooltip>
+                                Adopt
+                              </button>
                             </div>
-                          </Match>
-                        </Switch>
-                      </div>
-                    )}
-                  </Show>
-                </KPopover.Content>
-              </KPopover.Portal>
-            </KPopover>
+                          </>
+                        }
+                      >
+                        <Match when={c().state === 'cannot_stop'}>
+                          <div class="fs-12 font-semibold text-[var(--sy-text)]">
+                            Close in its app first
+                          </div>
+                          <p class="m-0 fs-12 leading-relaxed text-[var(--sy-text-secondary)]">
+                            {c().reason ||
+                              'Close this session in its app or terminal first, then click Adopt.'}
+                          </p>
+                          <div class="flex justify-end">
+                            <button type="button" class="sy-btn sy-btn-sm" onClick={closePopover}>
+                              OK
+                            </button>
+                          </div>
+                        </Match>
+                        <Match when={isConflictBusy(c())}>
+                          <div class="fs-12 font-semibold text-[var(--sy-text)]">
+                            Session is still working
+                          </div>
+                          <p class="m-0 fs-12 leading-relaxed text-[var(--sy-text-secondary)]">
+                            A turn is in progress in PID {c().pid}
+                            <Show when={c().active_jobs}>
+                              {(jobs) => (
+                                <>
+                                  {' '}({jobs()} active background job{jobs() === 1 ? '' : 's'})
+                                </>
+                              )}
+                            </Show>
+                            . Adopting now will terminate that CLI process and may lose in-flight
+                            work.
+                          </p>
+                          <p class="m-0 fs-11 text-[var(--sy-text-muted)]">
+                            Custom shell environment variables or CLI flags from the original
+                            terminal won&apos;t carry over.
+                          </p>
+                          <Show when={error()}>
+                            {(err) => (
+                              <p class="m-0 fs-11.5 text-[var(--sy-red)]" role="alert">
+                                {err()}
+                              </p>
+                            )}
+                          </Show>
+                          <div class="flex flex-wrap items-center justify-end gap-1.5 pt-0.5">
+                            <button type="button" class="sy-btn sy-btn-sm" onClick={closePopover}>
+                              Cancel
+                            </button>
+                            <Tooltip
+                              text={`Stops the running CLI process (PID ${c().pid}) immediately — in-flight work in the current turn may be lost — and resumes the session in Syre.`}
+                            >
+                              <button
+                                type="button"
+                                class="sy-btn sy-btn-sm sy-btn-danger"
+                                data-testid="adopt-interrupt"
+                                disabled={busy()}
+                                onClick={() => void confirmInterrupt()}
+                              >
+                                Interrupt &amp; adopt
+                              </button>
+                            </Tooltip>
+                            <Tooltip text="Waits for the current turn to finish (or the CLI to exit), then adopts automatically">
+                              <button
+                                type="button"
+                                class="sy-btn sy-btn-sm sy-btn-primary"
+                                data-testid="adopt-when-idle"
+                                disabled={busy()}
+                                onClick={() => void confirmWhenIdle()}
+                              >
+                                Adopt when idle
+                              </button>
+                            </Tooltip>
+                          </div>
+                        </Match>
+                      </Switch>
+                    </div>
+                  )}
+                </Show>
+              </SyPopover.Content>
+            </SyPopover>
           }
         >
           <Tooltip text="Armed: will adopt automatically once this session becomes idle. Click to cancel.">

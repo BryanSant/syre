@@ -1,7 +1,7 @@
 import { Show, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../../core/app-context';
 import { Icon } from '../../shared/Icon';
-import { KPopover } from '../../shared/Popover';
+import { SyPopover } from '../../shared/Popover';
 import { Tooltip } from '../../shared/Tooltip';
 
 export interface ReleaseButtonProps {
@@ -70,7 +70,7 @@ export function ReleaseButton(props: ReleaseButtonProps) {
   return (
     <Show when={eligible()}>
       <span class={['inline-flex items-center shrink-0', props.class]}>
-        <KPopover
+        <SyPopover
           open={popoverOpen()}
           onOpenChange={(next) => {
             if (!next) closePopover();
@@ -78,7 +78,7 @@ export function ReleaseButton(props: ReleaseButtonProps) {
           placement="bottom-end"
           gutter={8}
         >
-          <KPopover.Anchor as="span" class="inline-flex items-center">
+          <SyPopover.Anchor as="span" class="inline-flex items-center">
             <Tooltip text="Release session so another tool can resume it">
               <button
                 type="button"
@@ -94,66 +94,64 @@ export function ReleaseButton(props: ReleaseButtonProps) {
                 </Show>
               </button>
             </Tooltip>
-          </KPopover.Anchor>
-          <KPopover.Portal>
-            <KPopover.Content
-              role="dialog"
-              aria-label="Release session"
-              class="sy-menu sy-popover-panel z-50 outline-none w-[280px] p-3"
-            >
-              <div class="space-y-2.5" data-testid="release-popover">
-                <Show
-                  when={confirmBusy()}
-                  fallback={
-                    <Show when={error()}>
-                      {(err) => (
-                        <>
-                          <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert">
-                            {err()}
-                          </p>
-                          <div class="flex justify-end">
-                            <button type="button" class="sy-btn sy-btn-sm" onClick={closePopover}>
-                              Close
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </Show>
-                  }
-                >
-                  <div class="fs-12 font-semibold text-[var(--sy-text)]">
-                    Stop turn and release?
-                  </div>
-                  <p class="m-0 fs-12 leading-relaxed text-[var(--sy-text-secondary)]">
-                    A turn is still in progress. Releasing now will stop it and close Syre&apos;s
-                    engine so another tool can open this session.
-                  </p>
+          </SyPopover.Anchor>
+          <SyPopover.Content
+            role="dialog"
+            aria-label="Release session"
+            class="sy-menu z-50 outline-none w-[280px] p-3"
+          >
+            <div class="space-y-2.5" data-testid="release-popover">
+              <Show
+                when={confirmBusy()}
+                fallback={
                   <Show when={error()}>
                     {(err) => (
-                      <p class="m-0 fs-11.5 text-[var(--sy-red)]" role="alert">
-                        {err()}
-                      </p>
+                      <>
+                        <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert">
+                          {err()}
+                        </p>
+                        <div class="flex justify-end">
+                          <button type="button" class="sy-btn sy-btn-sm" onClick={closePopover}>
+                            Close
+                          </button>
+                        </div>
+                      </>
                     )}
                   </Show>
-                  <div class="flex justify-end gap-1.5 pt-0.5">
-                    <button type="button" class="sy-btn sy-btn-sm" onClick={closePopover}>
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      class="sy-btn sy-btn-sm sy-btn-danger"
-                      data-testid="release-force-confirm"
-                      disabled={busy()}
-                      onClick={() => void confirmForceRelease()}
-                    >
-                      Stop &amp; release
-                    </button>
-                  </div>
+                }
+              >
+                <div class="fs-12 font-semibold text-[var(--sy-text)]">
+                  Stop turn and release?
+                </div>
+                <p class="m-0 fs-12 leading-relaxed text-[var(--sy-text-secondary)]">
+                  A turn is still in progress. Releasing now will stop it and close Syre&apos;s
+                  engine so another tool can open this session.
+                </p>
+                <Show when={error()}>
+                  {(err) => (
+                    <p class="m-0 fs-11.5 text-[var(--sy-red)]" role="alert">
+                      {err()}
+                    </p>
+                  )}
                 </Show>
-              </div>
-            </KPopover.Content>
-          </KPopover.Portal>
-        </KPopover>
+                <div class="flex justify-end gap-1.5 pt-0.5">
+                  <button type="button" class="sy-btn sy-btn-sm" onClick={closePopover}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    class="sy-btn sy-btn-sm sy-btn-danger"
+                    data-testid="release-force-confirm"
+                    disabled={busy()}
+                    onClick={() => void confirmForceRelease()}
+                  >
+                    Stop &amp; release
+                  </button>
+                </div>
+              </Show>
+            </div>
+          </SyPopover.Content>
+        </SyPopover>
       </span>
     </Show>
   );

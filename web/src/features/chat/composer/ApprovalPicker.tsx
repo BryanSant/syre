@@ -2,7 +2,7 @@ import { For, Show, createMemo, createSignal, createUniqueId } from 'solid-js';
 import type { AgentApprovalMode } from '../../../core/models/agent-chat.models';
 import { ChipTrigger } from '../../../shared/ChipTrigger';
 import { Icon } from '../../../shared/Icon';
-import { KPopover } from '../../../shared/Popover';
+import { SyPopover } from '../../../shared/Popover';
 import { Tooltip } from '../../../shared/Tooltip';
 import { approvalIcon, approvalTone } from './composer-logic';
 
@@ -82,14 +82,14 @@ export function ApprovalPicker(props: ApprovalPickerProps) {
 
   return (
     <Show when={modes().length > 0}>
-      <KPopover
+      <SyPopover
         open={open()}
         onOpenChange={(next) => setOpen(next)}
         placement="top-start"
         gutter={8}
       >
         <Tooltip text={current()?.label ?? 'Approval mode'}>
-          <KPopover.Trigger
+          <SyPopover.Trigger
             as={ChipTrigger}
             data-testid="approval-chip"
             tone={tone()}
@@ -98,88 +98,85 @@ export function ApprovalPicker(props: ApprovalPickerProps) {
           >
             <Icon name={icon()} size={14} />
             <span class="hidden sm:inline max-w-[130px] truncate">{current()?.label}</span>
-          </KPopover.Trigger>
+          </SyPopover.Trigger>
         </Tooltip>
 
-        <KPopover.Portal>
-          <KPopover.Content
-            data-kb-top-layer=""
-            ref={(el) => {
-              panelEl = el;
-            }}
-            role="menu"
-            aria-label="Approval mode"
-            aria-orientation="vertical"
-            class="sy-menu sy-menu-up z-50 outline-none w-[330px] max-w-[calc(100vw-16px)]"
-            onKeyDown={onMenuKeyDown}
-          >
-            <For each={modes()} keyed={(m) => m.id}>
-              {(m) => {
-                const off = createMemo(() => !!m().disabled);
-                const amber = createMemo(() => approvalTone(m()) === 'amber' && !off());
-                return (
-                  <button
-                    type="button"
-                    role="menuitemradio"
-                    class="sy-menu-item"
-                    aria-checked={m().id === selectedId() ? 'true' : 'false'}
-                    aria-disabled={off() ? 'true' : undefined}
-                    aria-describedby={off() ? reasonId(m()) : undefined}
-                    data-mode={m().id}
-                    data-disabled={off() ? 'true' : undefined}
-                    onClick={() => choose(m())}
+        <SyPopover.Content
+          ref={(el) => {
+            panelEl = el;
+          }}
+          role="menu"
+          aria-label="Approval mode"
+          aria-orientation="vertical"
+          class="sy-menu sy-menu-up z-50 outline-none w-[330px] max-w-[calc(100vw-16px)]"
+          onKeyDown={onMenuKeyDown}
+        >
+          <For each={modes()} keyed={(m) => m.id}>
+            {(m) => {
+              const off = createMemo(() => !!m().disabled);
+              const amber = createMemo(() => approvalTone(m()) === 'amber' && !off());
+              return (
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  class="sy-menu-item"
+                  aria-checked={m().id === selectedId() ? 'true' : 'false'}
+                  aria-disabled={off() ? 'true' : undefined}
+                  aria-describedby={off() ? reasonId(m()) : undefined}
+                  data-mode={m().id}
+                  data-disabled={off() ? 'true' : undefined}
+                  onClick={() => choose(m())}
+                >
+                  <span
+                    class={[
+                      'mt-0.5 shrink-0',
+                      amber()
+                        ? 'text-[var(--sy-amber)]'
+                        : 'text-[var(--sy-text-secondary)]',
+                    ]}
                   >
+                    <Icon name={approvalIcon(m())} size={15} />
+                  </span>
+                  <span class="flex-1 min-w-0">
                     <span
-                      class={[
-                        'mt-0.5 shrink-0',
-                        amber()
-                          ? 'text-[var(--sy-amber)]'
-                          : 'text-[var(--sy-text-secondary)]',
-                      ]}
+                      class={['sy-menu-label block', { 'text-[var(--sy-amber)]': amber() }]}
                     >
-                      <Icon name={approvalIcon(m())} size={15} />
+                      {m().label}
                     </span>
-                    <span class="flex-1 min-w-0">
+                    <Show when={m().description}>
+                      {(desc) => <span class="sy-menu-desc block">{desc()}</span>}
+                    </Show>
+                    <Show when={off()}>
                       <span
-                        class={['sy-menu-label block', { 'text-[var(--sy-amber)]': amber() }]}
+                        class="sy-menu-reason"
+                        id={reasonId(m())}
+                        data-testid="approval-disabled-reason"
                       >
-                        {m().label}
+                        <Icon name="lock" size={11} />
+                        <span>{m().disabled}</span>
                       </span>
-                      <Show when={m().description}>
-                        {(desc) => <span class="sy-menu-desc block">{desc()}</span>}
-                      </Show>
-                      <Show when={off()}>
-                        <span
-                          class="sy-menu-reason"
-                          id={reasonId(m())}
-                          data-testid="approval-disabled-reason"
-                        >
-                          <Icon name="lock" size={11} />
-                          <span>{m().disabled}</span>
-                        </span>
-                      </Show>
-                    </span>
-                    <span class="w-3 shrink-0 self-center flex justify-center">
-                      <Show when={m().id === selectedId()}>
-                        <span
-                          class="h-1.5 w-1.5 rounded-full bg-[var(--sy-text)]"
-                          aria-hidden="true"
-                        />
-                      </Show>
-                    </span>
-                  </button>
-                );
-              }}
-            </For>
+                    </Show>
+                  </span>
+                  <span class="w-3 shrink-0 self-center flex justify-center">
+                    <Show when={m().id === selectedId()}>
+                      <span
+                        class="h-1.5 w-1.5 rounded-full bg-[var(--sy-text)]"
+                        aria-hidden="true"
+                      />
+                    </Show>
+                  </span>
+                </button>
+              );
+            }}
+          </For>
 
-            <Show when={props.note}>
-              {(note) => (
-                <div class="px-2.5 pt-1.5 pb-1 fs-11 text-[var(--sy-text-muted)]">{note()}</div>
-              )}
-            </Show>
-          </KPopover.Content>
-        </KPopover.Portal>
-      </KPopover>
+          <Show when={props.note}>
+            {(note) => (
+              <div class="px-2.5 pt-1.5 pb-1 fs-11 text-[var(--sy-text-muted)]">{note()}</div>
+            )}
+          </Show>
+        </SyPopover.Content>
+      </SyPopover>
     </Show>
   );
 }

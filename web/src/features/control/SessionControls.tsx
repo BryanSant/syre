@@ -2,7 +2,8 @@ import { For, Show, createMemo, createSignal } from 'solid-js';
 import { VETO_REASONS, type VetoReason } from '../../core/models/control.models';
 import { useApp } from '../../core/app-context';
 import { Icon } from '../../shared/Icon';
-import { KPopover } from '../../shared/Popover';
+import { SyPopover } from '../../shared/Popover';
+import { onRadioGroupKey, radioTabIndex } from '../../shared/SegmentedRadio';
 import { Tooltip } from '../../shared/Tooltip';
 
 export type SessionKindForControls = 'task' | 'chat';
@@ -206,14 +207,14 @@ export function SessionControls(props: SessionControlsProps) {
       </Show>
 
       <Show when={actions().veto || props.vetoAlways}>
-        <KPopover
+        <SyPopover
           open={vetoOpen()}
           onOpenChange={(next) => setVetoOpen(next)}
           placement="bottom-end"
           gutter={8}
         >
           <Tooltip text="Stop it and tell the orchestrator why, so it is not simply retried">
-            <KPopover.Trigger
+            <SyPopover.Trigger
               as="button"
               type="button"
               class="sy-btn sy-btn-sm sy-btn-danger"
@@ -225,76 +226,87 @@ export function SessionControls(props: SessionControlsProps) {
               <Show when={!props.compact}>
                 <span>Veto</span>
               </Show>
-            </KPopover.Trigger>
+            </SyPopover.Trigger>
           </Tooltip>
-          <KPopover.Portal>
-            <KPopover.Content
-              role="dialog"
-              aria-label="Veto"
-              class="sy-menu sy-popover-panel z-50 outline-none w-[280px] p-3"
+          <SyPopover.Content
+            role="dialog"
+            aria-label="Veto"
+            class="sy-menu z-50 outline-none w-[280px] p-3"
+          >
+            <form
+              class="space-y-2.5"
+              onSubmit={(ev) => {
+                ev.preventDefault();
+                void veto();
+              }}
             >
-              <form
-                class="space-y-2.5"
-                onSubmit={(ev) => {
-                  ev.preventDefault();
-                  void veto();
-                }}
+              <div class="fs-12 font-semibold text-[var(--sy-text)]">Veto: why?</div>
+              <div
+                class="flex flex-wrap gap-1.5"
+                role="radiogroup"
+                aria-label="Veto reason"
+                onKeyDown={(ev) =>
+                  onRadioGroupKey(
+                    ev,
+                    VETO_REASONS.map((r) => r.id),
+                    reason(),
+                    setReason,
+                  )
+                }
               >
-                <div class="fs-12 font-semibold text-[var(--sy-text)]">Veto: why?</div>
-                <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Veto reason">
-                  <For each={VETO_REASONS}>
-                    {(r) => (
-                      <button
-                        type="button"
-                        role="radio"
-                        class={[
-                          'sy-chip',
-                          {
-                            'bg-[var(--sy-red-soft)] text-[#f6b8b8]': reason() === r.id,
-                          },
-                        ]}
-                        aria-checked={reason() === r.id ? 'true' : 'false'}
-                        data-testid={`veto-reason-${r.id}`}
-                        onClick={() => setReason(r.id)}
-                      >
-                        {r.label}
-                      </button>
-                    )}
-                  </For>
-                </div>
-                <label class="sy-sr-only" for={noteId}>
-                  Note for the orchestrator
-                </label>
-                <textarea
-                  id={noteId}
-                  rows={2}
-                  data-testid="veto-note"
-                  placeholder="Optional note for the orchestrator"
-                  class="sy-field w-full resize-none fs-12"
-                  value={note()}
-                  onInput={(ev) => setNote(ev.currentTarget.value)}
-                />
-                <div class="flex justify-end gap-1.5">
-                  <button
-                    type="button"
-                    class="sy-btn sy-btn-sm"
-                    onClick={() => setVetoOpen(false)}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    class="sy-btn sy-btn-sm sy-btn-primary"
-                    data-testid="veto-submit"
-                    disabled={!reason() || busy()}
-                  >
-                    Veto
-                  </button>
-                </div>
-              </form>
-            </KPopover.Content>
-          </KPopover.Portal>
-        </KPopover>
+                <For each={VETO_REASONS}>
+                  {(r, i) => (
+                    <button
+                      type="button"
+                      role="radio"
+                      tabindex={radioTabIndex(reason() === r.id, i(), reason() !== '')}
+                      class={[
+                        'sy-chip',
+                        {
+                          'bg-[var(--sy-red-soft)] text-[#f6b8b8]': reason() === r.id,
+                        },
+                      ]}
+                      aria-checked={reason() === r.id ? 'true' : 'false'}
+                      data-testid={`veto-reason-${r.id}`}
+                      onClick={() => setReason(r.id)}
+                    >
+                      {r.label}
+                    </button>
+                  )}
+                </For>
+              </div>
+              <label class="sy-sr-only" for={noteId}>
+                Note for the orchestrator
+              </label>
+              <textarea
+                id={noteId}
+                rows={2}
+                data-testid="veto-note"
+                placeholder="Optional note for the orchestrator"
+                class="sy-field w-full resize-none fs-12"
+                value={note()}
+                onInput={(ev) => setNote(ev.currentTarget.value)}
+              />
+              <div class="flex justify-end gap-1.5">
+                <button
+                  type="button"
+                  class="sy-btn sy-btn-sm"
+                  onClick={() => setVetoOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  class="sy-btn sy-btn-sm sy-btn-primary"
+                  data-testid="veto-submit"
+                  disabled={!reason() || busy()}
+                >
+                  Veto
+                </button>
+              </div>
+            </form>
+          </SyPopover.Content>
+        </SyPopover>
       </Show>
     </span>
   );

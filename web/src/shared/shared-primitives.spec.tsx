@@ -91,6 +91,23 @@ describe('Shared UI primitives (Solid 2.0)', () => {
     unmount();
   });
 
+  it('Popover opens from its trigger on ArrowDown, as a panel that is a sheet on phones', () => {
+    const { unmount } = render(() => (
+      <Popover label="Actions" role="menu" trigger="Open Menu" triggerTestId="pop-trig" panelTestId="pop-panel">
+        <button type="button" role="menuitem">
+          Item 1
+        </button>
+      </Popover>
+    ));
+    fireEvent.keyDown(screen.getByTestId('pop-trig'), { key: 'ArrowDown' });
+    flush();
+    const panel = screen.getByTestId('pop-panel');
+    expect(panel).toHaveClass('sy-popover-panel');
+    expect(panel).toHaveClass('sy-menu');
+    expect(document.activeElement).toHaveTextContent('Item 1');
+    unmount();
+  });
+
   it('renders Tooltip cleanly around buttons without nested buttons', () => {
     const { container, unmount } = render(() => (
       <div>

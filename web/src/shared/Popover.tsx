@@ -1,6 +1,15 @@
-import { Popover as KPopover, usePopoverContext } from '@kobalte/core/popover';
-import { Show } from 'solid-js';
+import {
+  Popover as KPopover,
+  usePopoverContext,
+  type PopoverContentProps,
+  type PopoverRootProps,
+  type PopoverTriggerProps,
+} from '@kobalte/core/popover';
+import type { PolymorphicProps } from '@kobalte/core/polymorphic';
+import { Show, omit, onSettled } from 'solid-js';
 import type { JSX, ValidComponent } from '@solidjs/web';
+import { fadeOutDetached } from './motion/motion';
+import { usePhoneSignal } from '../views/media';
 
 export type PopoverPlacement =
   | 'top-start'
@@ -15,6 +24,79 @@ export type PopoverPlacement =
 export type PopoverRole = 'menu' | 'listbox' | 'dialog';
 
 const ITEM_SELECTOR = '[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"]';
+
+/**
+ * Kobalte's popover root, modal on phone widths: there the panel is a bottom sheet over a
+ * scrim (`.sy-popover-panel` in styles.css), so a tap outside closes it without reaching
+ * the page under it, and focus stays in the sheet.
+ */
+function SheetRoot(props: PopoverRootProps) {
+  const phone = usePhoneSignal();
+  return <KPopover {...props} modal={props.modal ?? phone()} />;
+}
+
+/** Kobalte's trigger, which also opens the popover on ArrowDown or ArrowUp. */
+function SheetTrigger<T extends ValidComponent = 'button'>(props: PolymorphicProps<T, PopoverTriggerProps<T>>) {
+  const ctx = usePopoverContext();
+  const others = omit(props as PolymorphicProps<'button', PopoverTriggerProps<'button'>>, 'onKeyDown');
+  const onKeyDown = (ev: KeyboardEvent) => {
+    const own = (props as { onKeyDown?: unknown }).onKeyDown;
+    if (typeof own === 'function') (own as (ev: KeyboardEvent) => void)(ev);
+    if (ev.defaultPrevented || ctx.isOpen()) return;
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      ctx.toggle();
+    }
+  };
+  return <KPopover.Trigger {...others} onKeyDown={onKeyDown} />;
+}
+
+/**
+ * Kobalte's content in a portal, as Syre's popover panel: anchored on wider screens, a
+ * bottom sheet on phones, and it fades out when it closes.
+ */
+function SheetContent<T extends ValidComponent = 'div'>(props: PolymorphicProps<T, PopoverContentProps<T>>) {
+  return (
+    <KPopover.Portal>
+      <SheetPanel {...(props as PolymorphicProps<'div', PopoverContentProps<'div'>>)} />
+    </KPopover.Portal>
+  );
+}
+
+/** The open panel: created when the popover opens, disposed (and faded out) when it closes. */
+function SheetPanel(props: PolymorphicProps<'div', PopoverContentProps<'div'>>) {
+  let panel: HTMLElement | undefined;
+  const others = omit(props, 'class', 'ref');
+  onSettled(() => {
+    // Kobalte's positioner wraps the panel; on phones it is the sheet's frame and scrim.
+    const frame = panel?.parentElement?.hasAttribute('data-popper-positioner') ? panel.parentElement : panel;
+    return () => fadeOutDetached([frame]);
+  });
+  return (
+    <KPopover.Content
+      data-kb-top-layer=""
+      {...others}
+      ref={[
+        (el: HTMLElement) => {
+          panel = el;
+        },
+        props.ref,
+      ]}
+      class={['sy-popover-panel', props.class]}
+    />
+  );
+}
+
+/**
+ * The parts of an anchored popover, for a trigger or panel the `Popover` component below
+ * doesn't fit: Kobalte's parts with Syre's phone sheet, trigger keys and closing fade.
+ * `Content` brings its own portal.
+ */
+export const SyPopover = Object.assign(SheetRoot, {
+  Anchor: KPopover.Anchor,
+  Trigger: SheetTrigger,
+  Content: SheetContent,
+});
 
 export interface PopoverProps {
   /** Controlled open state. */
@@ -128,9 +210,8 @@ function PopoverPanelInner(props: {
   };
 
   return (
-    <KPopover.Content
-      data-kb-top-layer=""
-      ref={(el) => {
+    <SheetContent
+      ref={(el: HTMLElement) => {
         panelEl = el;
       }}
       role={props.role}
@@ -147,14 +228,14 @@ function PopoverPanelInner(props: {
       ]}
     >
       {props.children}
-    </KPopover.Content>
+    </SheetContent>
   );
 }
 
 /**
  * Anchored elevated popover built on `@kobalte/core/popover`, styled with Syre's `.sy-menu`
- * surface and mobile bottom-sheet responsiveness. Supports keyboard arrow navigation when
- * `role="menu"`.
+ * surface; a bottom sheet on phones. ArrowDown/ArrowUp on the trigger open it, and with
+ * `role="menu"` the arrows, Home and End move between the items.
  */
 export function Popover(props: PopoverProps) {
   const role = () => props.role ?? 'dialog';
@@ -162,7 +243,7 @@ export function Popover(props: PopoverProps) {
   const closeOnSelect = () => props.closeOnSelect ?? role() === 'menu';
 
   return (
-    <KPopover
+    <SheetRoot
       open={props.open}
       defaultOpen={props.defaultOpen}
       onOpenChange={(next) => props.onOpenChange?.(next)}
@@ -170,30 +251,28 @@ export function Popover(props: PopoverProps) {
       gutter={props.gutter ?? 8}
     >
       <Show when={props.trigger !== undefined}>
-        <KPopover.Trigger
+        <SheetTrigger
           as={props.triggerAs ?? 'button'}
           class={props.triggerClass}
           data-testid={props.triggerTestId}
           aria-label={props.triggerAriaLabel}
         >
           {props.trigger}
-        </KPopover.Trigger>
+        </SheetTrigger>
       </Show>
-      <KPopover.Portal>
-        <PopoverPanelInner
-          label={props.label}
-          role={role()}
-          placement={placement()}
-          panelClass={props.panelClass}
-          panelTestId={props.panelTestId}
-          closeOnSelect={closeOnSelect()}
-        >
-          {props.children}
-        </PopoverPanelInner>
-      </KPopover.Portal>
-    </KPopover>
+      <PopoverPanelInner
+        label={props.label}
+        role={role()}
+        placement={placement()}
+        panelClass={props.panelClass}
+        panelTestId={props.panelTestId}
+        closeOnSelect={closeOnSelect()}
+      >
+        {props.children}
+      </PopoverPanelInner>
+    </SheetRoot>
   );
 }
 
-export { KPopover, usePopoverContext };
+export { usePopoverContext };
 export default Popover;
