@@ -407,7 +407,7 @@ func TestAgySummariesConcurrentSnapshots(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			got := src.summaries(context.Background(), dir)
-			if len(got) != 2 || got["c1"] != (agySummary{title: "Title one", status: agyRunRunning}) || got["c2"] != (agySummary{status: agyRunIdle}) {
+			if len(got) != 2 || got["c1"] != (agySummary{title: "Title one", status: agyRunRunning, steps: 4}) || got["c2"] != (agySummary{status: agyRunIdle, steps: 9}) {
 				t.Errorf("summaries = %v", got)
 			}
 		}()

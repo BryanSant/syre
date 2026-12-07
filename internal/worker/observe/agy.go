@@ -77,8 +77,9 @@ type AgySource struct {
 	alive      map[string]string // conversations alive at the last discovery → .db
 	hist       map[string]*agyHistory
 	sums       map[string]*agySummaries
-	meta       map[string]*agyDBMeta // .db → what was read from it
-	unfinished map[string]bool       // .db → its last step read had not finished
+	meta       map[string]*agyDBMeta   // .db → what was read from it
+	unfinished map[string]bool         // .db → its last step read had not finished
+	counts     map[string]agyStepCount // .db → its steps, as last counted
 	reads      map[string]agyReadMark
 	procCwds   map[string]string // .db → the cwd of the agy process matched to it
 	finder     *procFinder
@@ -128,7 +129,7 @@ type agyConv struct {
 	s         Session
 	key       string
 	lockPath  string
-	sumStatus protocol.ChatStatus
+	sum       agySummary
 	candidate bool // changed within the window, or alive at the last discovery
 	wasAlive  bool
 	lock      agyLock
@@ -165,9 +166,8 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 			_, wasAlive := prevAlive[key]
 			sum := sums[id]
 			c := &agyConv{key: key, wasAlive: wasAlive, candidate: !mod.Before(since) || wasAlive,
-				lockPath:  filepath.Join(d.Dir, "presence", id+".lock"),
-				sumStatus: sum.status.chatStatus(),
-				s:         Session{Agent: "agy", Account: d.Account, ID: id, Path: path, Title: chat.Truncate(sum.title, 200), Size: size, ModTime: mod}}
+				lockPath: filepath.Join(d.Dir, "presence", id+".lock"), sum: sum,
+				s: Session{Agent: "agy", Account: d.Account, ID: id, Path: path, Title: chat.Truncate(sum.title, 200), Size: size, ModTime: mod}}
 			a.mu.Lock()
 			c.s.Cwd = hist.cwd(id, time.Time{})
 			a.mu.Unlock()
@@ -217,8 +217,9 @@ func (a *AgySource) Discover(ctx context.Context, since time.Time) ([]Session, e
 		case alive:
 			nowAlive[c.key] = s.Path
 			s.Alive = true
-			if c.sumStatus != "" {
-				s.Status = c.sumStatus
+			if c.sum.status.chatStatus() != "" {
+				// The summary's status, when it covers every step; else the steps decide.
+				s.Status = c.sum.liveStatus(a.stepCount(ctx, s.Path, s.ModTime, s.Size))
 			}
 			if c.proc != nil {
 				s.PID, s.Ancestors = c.proc.pid, c.proc.ancestors
@@ -508,6 +509,42 @@ func (a *AgySource) dbMeta(ctx context.Context, path string, mod time.Time, size
 	a.meta[path] = &next
 	a.mu.Unlock()
 	return next
+}
+
+// agyStepCount is how many steps a conversation's database held at (mod, size).
+type agyStepCount struct {
+	mod  time.Time
+	size int64
+	n    int64
+}
+
+// stepCount counts the conversation's steps, again only after its database changed;
+// -1 when it can't be read (tried again next time).
+func (a *AgySource) stepCount(ctx context.Context, path string, mod time.Time, size int64) int64 {
+	a.mu.Lock()
+	c, ok := a.counts[path]
+	a.mu.Unlock()
+	if ok && c.mod.Equal(mod) && c.size == size {
+		return c.n
+	}
+	db, err := openReadOnlySQLite(path)
+	if err != nil {
+		return -1
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var n int64
+	if db.QueryRowContext(ctx, `SELECT COUNT(*) FROM steps`).Scan(&n) != nil {
+		return -1
+	}
+	a.mu.Lock()
+	if a.counts == nil || len(a.counts) > agyCacheMax {
+		a.counts = map[string]agyStepCount{}
+	}
+	a.counts[path] = agyStepCount{mod: mod, size: size, n: n}
+	a.mu.Unlock()
+	return n
 }
 
 // fileURIPath is a file:// URI's local path ("" for anything else).
