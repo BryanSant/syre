@@ -478,16 +478,25 @@ type Attempt struct {
 	MachineClass string  `json:"machine_class,omitempty"`
 	PeakRSSMB    uint64  `json:"peak_rss_mb,omitzero"`
 	CPUSeconds   float64 `json:"cpu_s,omitzero"`
-	// Cause is why the attempt started: "" for a normal run, AttemptCauseMigration when
-	// the task moved to another machine (SYR-M7HZ5). PrevAttemptID is the attempt it
+	// Cause is why the attempt started (AttemptCause). PrevAttemptID is the attempt it
 	// continues; Detail a line about it (where it moved from, or why the move failed).
-	Cause         string `json:"cause,omitempty"`
-	PrevAttemptID string `json:"prev_attempt_id,omitempty"`
-	Detail        string `json:"detail,omitempty"`
+	Cause         AttemptCause `json:"cause,omitempty"`
+	PrevAttemptID string       `json:"prev_attempt_id,omitempty"`
+	Detail        string       `json:"detail,omitempty"`
 }
 
-// AttemptCauseMigration marks an attempt that a task migration started.
-const AttemptCauseMigration = "migration"
+// AttemptCause is why an attempt started.
+type AttemptCause string
+
+const (
+	// AttemptCauseRun: a normal run.
+	AttemptCauseRun AttemptCause = ""
+	// AttemptCauseMigration: the task moved to another machine as a new run (SYR-M7HZ5).
+	AttemptCauseMigration AttemptCause = "migration"
+	// AttemptCauseMachineSwitch: an idle chat moved to another machine in place, the same
+	// chat and task carrying on there (docs/design/agent-chat.md "Switching machines").
+	AttemptCauseMachineSwitch AttemptCause = "machine_switch"
+)
 
 // NormalizeAndValidateIssue fills default values for omitted fields and validates invariants.
 func NormalizeAndValidateIssue(t *Issue) error {

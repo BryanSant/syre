@@ -300,7 +300,7 @@ func (w *world) machineAnswers(t *testing.T) func(string, any) {
 						out.Path = dir
 					} else {
 						out.Path = filepath.Join(t.TempDir(), "fork", r.Repo)
-						err = gitutil.CheckoutSnapshot(ctx, dir, out.Path, "syre/fork/"+p.ChatSID, r.Target)
+						err = gitutil.CheckoutSnapshot(ctx, dir, out.Path, r.Branch, r.Target)
 					}
 				}
 				if err != nil {

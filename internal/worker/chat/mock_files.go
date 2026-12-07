@@ -4,18 +4,23 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/executil"
 )
 
 // The mock engine's file directives: a prompt line "mock_write <path> <content>" writes
-// the file (creating its folders), "mock_delete <path>" deletes it, and "mock_rename
-// <from> <to>" renames one, in the chat's first worktree (else its cwd). Tests of turn
-// snapshots script a turn's changes with them.
+// the file (creating its folders), "mock_delete <path>" deletes it, "mock_rename <from>
+// <to>" renames one, and "mock_commit <message>" commits everything so far, in the chat's
+// first worktree (else its cwd). Tests of turn snapshots script a turn's changes with
+// them.
 
 const (
 	mockWrite  = "mock_write "
 	mockDelete = "mock_delete "
 	mockRename = "mock_rename "
+	mockCommit = "mock_commit "
 )
 
 // ownText drops a fork's replayed history (its earlier prompts' directives are not this
@@ -29,24 +34,44 @@ func ownText(text string) string {
 	return text
 }
 
-// directive is line from its first file directive on ("" when it has none): an issue's
-// prompt puts its body after its title on one line.
-func directive(line string) string {
-	at := -1
-	for _, d := range []string{mockWrite, mockDelete, mockRename} {
-		if i := strings.Index(line, d); i >= 0 && (at < 0 || i < at) {
-			at = i
+// directives are line's file directives, each from its token to the next directive's:
+// an issue's prompt puts its title and body on one line.
+func directives(line string) []string {
+	var at []int
+	for _, d := range []string{mockWrite, mockDelete, mockRename, mockCommit} {
+		for i := 0; ; {
+			j := strings.Index(line[i:], d)
+			if j < 0 {
+				break
+			}
+			at = append(at, i+j)
+			i += j + len(d)
 		}
 	}
-	if at < 0 {
-		return ""
+	slices.Sort(at)
+	out := make([]string, 0, len(at))
+	for k, i := range at {
+		end := len(line)
+		if k+1 < len(at) {
+			end = at[k+1]
+		}
+		out = append(out, strings.TrimSpace(line[i:end]))
 	}
-	return strings.TrimSpace(line[at:])
+	return out
+}
+
+// allDirectives are text's file directives, in order.
+func allDirectives(text string) []string {
+	var out []string
+	for line := range strings.SplitSeq(text, "\n") {
+		out = append(out, directives(line)...)
+	}
+	return out
 }
 
 func hasFileDirectives(text string) bool {
 	for line := range strings.SplitSeq(ownText(text), "\n") {
-		if directive(line) != "" {
+		if len(directives(line)) > 0 {
 			return true
 		}
 	}
@@ -70,8 +95,7 @@ func (s *mockSession) applyFileDirectives(text string) error {
 		}
 		return p, nil
 	}
-	for line := range strings.SplitSeq(text, "\n") {
-		line = directive(line)
+	for _, line := range allDirectives(text) {
 		switch {
 		case strings.HasPrefix(line, mockWrite):
 			rel, content, _ := strings.Cut(strings.TrimPrefix(line, mockWrite), " ")
@@ -105,6 +129,13 @@ func (s *mockSession) applyFileDirectives(text string) error {
 			}
 			if err := os.Rename(pf, pt); err != nil {
 				return err
+			}
+		case strings.HasPrefix(line, mockCommit):
+			msg := strings.TrimSpace(strings.TrimPrefix(line, mockCommit))
+			for _, args := range [][]string{{"add", "-A"}, {"-c", "user.name=Mock", "-c", "user.email=mock@example.com", "commit", "-q", "-m", msg}} {
+				if out, err := executil.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+					return errors.New("git " + args[0] + ": " + strings.TrimSpace(string(out)))
+				}
 			}
 		}
 	}

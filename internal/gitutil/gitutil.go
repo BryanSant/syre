@@ -185,6 +185,16 @@ func IsGitRepo(ctx context.Context, dir string) (string, bool) {
 	return out, true
 }
 
+// CurrentBranch is the branch checked out in dir ("" when HEAD is detached, or dir is no
+// repository).
+func CurrentBranch(ctx context.Context, dir string) string {
+	br, err := runGit(ctx, dir, "symbolic-ref", "--short", "-q", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return br
+}
+
 // ErrNoCommits is CurrentSHA's error for a repository whose HEAD has no commit yet.
 var ErrNoCommits = errors.New("the repository has no commits yet")
 

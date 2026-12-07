@@ -422,6 +422,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST /api/chats/{id}/suspend", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleSuspendChat)))
 	s.mux.Handle("POST /api/chats/{id}/resume", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleResumeChat)))
 	s.mux.Handle("POST /api/chats/{id}/stop", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleStopChat)))
+	s.mux.Handle("POST /api/chats/{id}/switch-machine", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleSwitchChatMachine)))
 	s.mux.Handle("POST /api/chats/{id}/veto", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleVetoChat)))
 	s.mux.Handle("POST /api/chats/{id}/release", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleReleaseChat)))
 	s.mux.Handle("GET /api/chats/{id}/release-hint", s.requireBrowserAuth(s.byRef(ids.Chat, s.handleChatReleaseHint)))

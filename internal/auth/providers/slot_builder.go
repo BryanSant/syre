@@ -27,8 +27,9 @@ type SlotBuildRequest struct {
 	ProfileCache  *agentprofile.Cache
 }
 
-// providerSubdir returns the directory inside slotDir where provider's config files live.
-func providerSubdir(provider, slotDir string) string {
+// ConfigDir returns the directory inside slotDir where provider's config files live (the
+// agent's config folder of a chat's slot: its conversations are kept there too).
+func ConfigDir(provider, slotDir string) string {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "claude":
 		return filepath.Join(slotDir, "claude")
@@ -42,6 +43,8 @@ func providerSubdir(provider, slotDir string) string {
 		return filepath.Join(slotDir, "xdg", "agy")
 	case "muse":
 		return filepath.Join(slotDir, "muse")
+	case "mock":
+		return filepath.Join(slotDir, "mock")
 	default:
 		return slotDir
 	}
@@ -90,7 +93,7 @@ func BuildSlot(req SlotBuildRequest) (envOverrides []string, cliExtraArgs []stri
 		if hostHome == "" {
 			hostHome, _ = os.UserHomeDir()
 		}
-		targetDir := providerSubdir(provName, req.SlotDir)
+		targetDir := ConfigDir(provName, req.SlotDir)
 		if err := agentprofile.SeedLayeredConfig(provName, hostHome, targetDir); err != nil {
 			return nil, nil, func() {}, fmt.Errorf("seed layered config for %s: %w", provName, err)
 		}

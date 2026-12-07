@@ -189,16 +189,18 @@ type MigrateSummary struct {
 	Status     string `json:"status,omitempty"`
 	Attempt    int    `json:"attempt"`
 	Branch     string `json:"branch,omitempty"`
-	Moves      int    `json:"moves"`
 	Repos      int    `json:"repos,omitzero"`
-	ResumeNote string `json:"resume_note,omitempty"`
+	// FromOffline: the old machine was offline; the work carried on from the hub's latest
+	// stored turn.
+	FromOffline bool   `json:"from_offline,omitzero"`
+	ResumeNote  string `json:"resume_note,omitempty"`
 }
 
 func (s *FleetService) summarizeMigration(ctx context.Context, r MigrateResult) MigrateSummary {
 	return MigrateSummary{
 		TaskSID: r.TaskSID, NewTaskID: r.NewTaskID, NewTaskSID: r.NewTaskSID, NewChatSID: r.NewChatSID, Repos: len(r.Repos),
 		From: s.hub.workerLabel(ctx, r.From), To: s.hub.workerLabel(ctx, r.To),
-		Status: r.Status, Attempt: r.Attempt, Branch: r.Branch, Moves: len(r.Moves),
+		Status: r.Status, Attempt: r.Attempt, Branch: r.Branch, FromOffline: r.FromOffline,
 		ResumeNote: r.ResumeNote,
 	}
 }
@@ -221,6 +223,47 @@ func (s *FleetService) migrateItem(ctx context.Context, item WorkItemInput) (Mig
 		return MigrateSummary{}, err
 	}
 	return s.summarizeMigration(ctx, res), nil
+}
+
+// --- manage_work: switch_machine --------------------------------------------------------
+
+// SwitchSummary is the compact manage_work action=switch_machine result (the full
+// SwitchResult is in POST /api/chats/{id}/switch-machine).
+type SwitchSummary struct {
+	ChatSID     string                 `json:"chat_sid"`
+	From        string                 `json:"from"`
+	To          string                 `json:"to"`
+	Session     protocol.SwitchSession `json:"session"`
+	Repos       int                    `json:"repos,omitzero"`
+	FromOffline bool                   `json:"from_offline,omitzero"`
+}
+
+// switchItem runs manage_work action=switch_machine for one item: id (the chat) and
+// machine (where to).
+func (s *FleetService) switchItem(ctx context.Context, item WorkItemInput) (SwitchSummary, error) {
+	ref, to := strings.TrimSpace(item.ID), strings.TrimSpace(item.Machine)
+	if ref == "" || to == "" {
+		return SwitchSummary{}, errors.New("switch_machine needs id (the chat) and machine (where to)")
+	}
+	res, err := s.hub.SwitchChatMachine(ctx, ref, SwitchRequest{WorkerID: to})
+	if err != nil {
+		return SwitchSummary{}, err
+	}
+	return SwitchSummary{ChatSID: res.ChatSID, From: s.hub.workerLabel(ctx, res.From), To: s.hub.workerLabel(ctx, res.To),
+		Session: res.Session, Repos: len(res.Repos), FromOffline: res.FromOffline}, nil
+}
+
+// remoteSwitch is POST /api/chats/{id}/switch-machine.
+func (c *RemoteFleetClient) remoteSwitch(ctx context.Context, item WorkItemInput) (any, error) {
+	ref, to := strings.TrimSpace(item.ID), strings.TrimSpace(item.Machine)
+	if ref == "" || to == "" {
+		return nil, errors.New("switch_machine needs id (the chat) and machine (where to)")
+	}
+	var res SwitchResult
+	if err := c.doJSON(ctx, http.MethodPost, "/api/chats/"+url.PathEscape(ref)+"/switch-machine", SwitchRequest{WorkerID: to}, &res); err != nil {
+		return nil, err
+	}
+	return SwitchSummary{ChatSID: res.ChatSID, From: res.From, To: res.To, Session: res.Session, Repos: len(res.Repos), FromOffline: res.FromOffline}, nil
 }
 
 // migrationTask resolves a migrate target: a task, or an issue (its latest task).
@@ -563,7 +606,8 @@ func (c *RemoteFleetClient) remoteMigrate(ctx context.Context, item WorkItemInpu
 		return nil, err
 	}
 	return MigrateSummary{TaskSID: res.TaskSID, NewTaskID: res.NewTaskID, NewTaskSID: res.NewTaskSID, From: res.From, To: res.To,
-		Status: res.Status, Attempt: res.Attempt, Branch: res.Branch, Moves: len(res.Moves), ResumeNote: res.ResumeNote}, nil
+		Status: res.Status, Attempt: res.Attempt, Branch: res.Branch, NewChatSID: res.NewChatSID, Repos: len(res.Repos),
+		FromOffline: res.FromOffline, ResumeNote: res.ResumeNote}, nil
 }
 
 // remoteExplain is POST /api/placement/explain.

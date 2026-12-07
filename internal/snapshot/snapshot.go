@@ -86,7 +86,9 @@ func (s Snapshot) Refs() (before, after string) {
 }
 
 // Chat is a chat as the domain records it: the turn counter its snapshots are named by,
-// and when its issue's work landed (the retention clock).
+// the checkouts Syre restored for it (a fork's, a machine switch's: what its turns
+// snapshot when it has no managed checkouts), and when its issue's work landed (the
+// retention clock).
 type Chat struct {
 	ID          string
 	SID         string
@@ -94,19 +96,18 @@ type Chat struct {
 	IssueID     string
 	MachineID   string
 	NextSeq     int
+	Checkouts   []protocol.SnapshotRepo
 	DeliveredAt time.Time
 	CreatedAt   time.Time
 }
 
-// Fork is a chat forked from another's turn: where its checkouts were restored, and the
-// history it starts with (deterministic raw-tail replay; "" for a native fork).
+// Fork is a chat forked from another's turn (its restored checkouts are the chat's
+// Checkouts; its first prompt's raw-tail history is a preamble, PutPreamble).
 type Fork struct {
 	ChatID     string
 	FromChatID string
 	FromSeq    int
 	MachineID  string
-	Repos      []protocol.SnapshotRepo
-	Preamble   string
 	// Native: the fork took the agent's own session (no preamble).
 	Native    bool
 	CreatedAt time.Time

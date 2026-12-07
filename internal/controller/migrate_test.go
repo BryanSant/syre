@@ -13,64 +13,105 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// migrateRig is a transfer rig with a mock task running on A in a checkout of A's
-// repo, on branch feature/move, with one commit of its own and uncommitted work.
+// migrateRig is a hub with shadow repos and two real syreds with the mock driver,
+// "sender" (A) and "receiver" (B), a project repo whose origin is a local repository, and
+// a mock task running on A in its checkout of the repo, on branch feature/move, with one
+// commit of its own and uncommitted work.
 type migrateRig struct {
-	*transferRig
-	rootB  string // B's checkout root
-	task   store.Task
-	wtA    string // the task's checkout on A
-	headA  string
-	remote string // the shared bare remote ("" none)
+	*chatServer
+	a, b         string
+	rootA, rootB string
+	repo         store.Repo
+	task         store.Task
+	wtA          string // the task's checkout on A
+	headA        string
 }
 
-func newMigrateRig(t *testing.T, sharedRemote, onIssue bool) *migrateRig {
+func newMigrateRig(t *testing.T, onIssue bool) *migrateRig {
 	t.Helper()
-	rootB, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
+	cs := newChatServer(t)
+	r := &migrateRig{chatServer: cs, a: "sender", b: "receiver", rootA: evalTempDir(t), rootB: evalTempDir(t)}
+	startSnapshotDaemon(t, cs, r.a, r.rootA, t.TempDir())
+	startSnapshotDaemon(t, cs, r.b, r.rootB, t.TempDir())
+	ctx := withAuditActor(context.Background(), "tester", auditSourceREST)
+	// Before the syreds stop: the sessions still running end, so their folders can go
+	// (Windows keeps a running process's folder).
+	t.Cleanup(func() {
+		tasks, _ := cs.st.ListTasks(context.Background(), "", "", 200)
+		for _, tk := range tasks {
+			if !protocol.IsTerminalTaskStatus(tk.Status) && tk.WorkerID != "" {
+				_, _ = cs.svc.CancelTask(context.Background(), tk.ID) //nolint:errcheck // best effort before the folders go
+			}
+		}
+		deadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			live := 0
+			tasks, _ = cs.st.ListTasks(context.Background(), "", "", 200)
+			for _, tk := range tasks {
+				if !protocol.IsTerminalTaskStatus(tk.Status) && tk.WorkerID != "" {
+					live++
+				}
+			}
+			if live == 0 {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
+
+	origin := filepath.Join(t.TempDir(), "app")
+	initTestGitRepo(t, origin, "main")
+	if err := os.WriteFile(filepath.Join(origin, ".gitignore"), []byte("build/\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := &migrateRig{transferRig: newTransferRig(t, []string{rootB}), rootB: rootB}
-	if sharedRemote {
-		r.remote = filepath.Join(t.TempDir(), "shared.git")
-		gitT(t, filepath.Dir(r.remote), "init", "-q", "--bare", r.remote)
-		gitT(t, r.repoA, "remote", "add", "origin", r.remote)
-		gitT(t, r.repoA, "push", "-q", "origin", "main")
+	gitT(t, origin, "add", ".gitignore")
+	gitT(t, origin, "commit", "-q", "-m", "ignore build output")
+	if err := cs.st.CreateProject(ctx, store.Project{Name: "Moves"}); err != nil {
+		t.Fatal(err)
 	}
-	// The main checkout's own WIP is not the task's: commit it away.
-	gitT(t, r.repoA, "stash", "-u", "-q")
+	projs, _ := cs.st.ListProjects(ctx)
+	proj := projs[len(projs)-1]
+	if err := cs.st.CreateRepo(ctx, store.Repo{ProjectIDs: []string{proj.ID}, Name: "app", RemoteURL: origin, DefaultBranch: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	repos, _ := cs.st.ListRepos(ctx, proj.ID)
+	r.repo = repos[0]
 
-	ctx := withAuditActor(context.Background(), "tester", auditSourceREST)
 	issueID := ""
 	if onIssue {
-		tk, err := r.th.st.CreateIssue(ctx, store.Issue{Title: "Move me", ProjectID: store.DefaultProjectID, Status: store.IssueStatusReady})
+		tk, err := cs.st.CreateIssue(ctx, store.Issue{Title: "Move me", ProjectID: proj.ID, Status: store.IssueStatusReady})
 		if err != nil {
 			t.Fatal(err)
 		}
 		issueID = tk.ID
 	}
+	// A's own checkout of the repo, which the task's checkout is cloned from.
+	checkoutA := filepath.Join(r.rootA, "app")
+	gitT(t, r.rootA, "clone", "-q", origin, checkoutA)
 	useWT := true
-	res, err := r.th.svc.DispatchTask(ctx, DispatchRequest{
-		WorkerSelector: WorkerSelector{WorkerID: r.a}, Agent: "mock", RepoPath: r.repoA, Branch: "feature/move",
-		UseWorktree: &useWT, Prompt: "WAIT_INPUT", Mode: protocol.TaskModeInteractive, Origin: protocol.TaskOriginDirect,
-		Title: "move me", IssueID: issueID,
+	res, err := cs.svc.DispatchTask(ctx, DispatchRequest{
+		WorkerSelector: WorkerSelector{WorkerID: r.a}, Agent: "mock", ProjectID: proj.ID, RepoID: r.repo.ID, RepoPath: checkoutA,
+		Branch: "feature/move", UseWorktree: &useWT, Prompt: "WAIT_INPUT", Mode: protocol.TaskModeInteractive,
+		Origin: protocol.TaskOriginDirect, Title: "move me", IssueID: issueID,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if issueID != "" { // as DispatchSession does for a direct session on an issue
-		if _, err := r.th.h.startDirectIssue(ctx, res.TaskID, issueID); err != nil {
+		if _, err := cs.h.startDirectIssue(ctx, res.TaskID, issueID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	waitForState(t, 20*time.Second, "the task running in its checkout on A", func() bool {
-		tk, err := r.th.st.GetTask(context.Background(), res.TaskID)
+	waitForState(t, 30*time.Second, "the task running in its checkout on A", func() bool {
+		tk, err := cs.st.GetTask(context.Background(), res.TaskID)
 		r.task = tk
-		return err == nil && (tk.Status == protocol.TaskStatusRunning || tk.Status == protocol.TaskStatusWaitingInput) && strings.Contains(tk.EffectiveDir, filepath.Join(gitutil.MetaDir, gitutil.CheckoutsDir))
-	}, func() string { return r.task.Status + ": " + r.task.Summary })
+		return err == nil && (tk.Status == protocol.TaskStatusRunning || tk.Status == protocol.TaskStatusWaitingInput) &&
+			strings.Contains(tk.EffectiveDir, filepath.Join(gitutil.MetaDir, gitutil.CheckoutsDir)) && len(tk.Worktrees) == 1
+	}, func() string { return r.task.Status + ": " + r.task.EffectiveDir })
 	r.wtA = r.task.EffectiveDir
 	// The agent's work: a commit, an edit, a deleted file and an untracked file.
 	write := func(name, body string) {
@@ -93,6 +134,16 @@ func newMigrateRig(t *testing.T, sharedRemote, onIssue bool) *migrateRig {
 	return r
 }
 
+// evalTempDir is a temporary folder with its symlinks resolved (macOS's /var).
+func evalTempDir(t *testing.T) string {
+	t.Helper()
+	d, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
 func (r *migrateRig) migrate(t *testing.T, req MigrateRequest) (MigrateResult, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(withAuditActor(context.Background(), "tester", auditSourceREST), 2*time.Minute)
@@ -100,10 +151,7 @@ func (r *migrateRig) migrate(t *testing.T, req MigrateRequest) (MigrateResult, e
 	if req.To == "" {
 		req.To = r.b
 	}
-	if req.DirectTarget == "" {
-		req.DirectTarget = "receiver.test"
-	}
-	return r.th.svc.MigrateTask(ctx, r.task.ID, req)
+	return r.svc.MigrateTask(ctx, r.task.ID, req)
 }
 
 func readFile(t *testing.T, path string) string {
@@ -115,8 +163,9 @@ func readFile(t *testing.T, path string) string {
 	return string(b)
 }
 
-// checkMovedWork checks B's checkout: the branch at A's head, the edit and the
-// untracked file restored, the deleted file gone, ignored output left behind.
+// checkMovedWork checks B's checkout: a checkout Syre made in B's layout on the branch at
+// A's head, the edit and the untracked file restored, the deleted file gone, ignored
+// output left behind; A's checkout as it was.
 func (r *migrateRig) checkMovedWork(t *testing.T, res MigrateResult) {
 	t.Helper()
 	wt := res.Worktree
@@ -124,10 +173,10 @@ func (r *migrateRig) checkMovedWork(t *testing.T, res MigrateResult) {
 		t.Fatalf("checkout on B at %q, not a checkout under %s", wt, r.rootB)
 	}
 	if got := gitT(t, wt, "rev-parse", "HEAD"); got != r.headA {
-		t.Fatalf("B's worktree at %s, A's at %s", got, r.headA)
+		t.Fatalf("B's checkout at %s, A's at %s", got, r.headA)
 	}
 	if got := gitT(t, wt, "symbolic-ref", "--short", "HEAD"); got != "feature/move" {
-		t.Fatalf("B's worktree on %q", got)
+		t.Fatalf("B's checkout on %q", got)
 	}
 	if got := readFile(t, filepath.Join(wt, "feature.go")); !strings.Contains(got, "// wip") {
 		t.Fatalf("feature.go on B: %q", got)
@@ -147,9 +196,20 @@ func (r *migrateRig) checkMovedWork(t *testing.T, res MigrateResult) {
 			t.Fatalf("git status on B lacks %q:\n%s", want, status)
 		}
 	}
-	// A's worktree is as it was.
+	// A's checkout is as it was, and keeps no capture ref.
 	if got := readFile(t, filepath.Join(r.wtA, "notes.txt")); got != "untracked notes\n" {
-		t.Fatalf("A's worktree changed: %q", got)
+		t.Fatalf("A's checkout changed: %q", got)
+	}
+	if out := gitT(t, r.wtA, "for-each-ref", gitutil.CaptureRefPrefix); out != "" {
+		t.Fatalf("A keeps capture refs: %s", out)
+	}
+	// The hub's shadow repo keeps no capture or restore refs once the move is done.
+	shadow, err := r.h.mods.githost.ShadowPath(r.repo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := gitT(t, shadow, "for-each-ref", "refs/syre/capture/", "refs/syre/place/"); out != "" {
+		t.Fatalf("the shadow repo keeps %s", out)
 	}
 }
 
@@ -160,28 +220,28 @@ func (r *migrateRig) checkNewTask(t *testing.T, res MigrateResult) store.Task {
 	var nt store.Task
 	waitForState(t, 20*time.Second, "the new task live on B", func() bool {
 		var err error
-		nt, err = r.th.st.GetTask(ctx, res.NewTaskID)
+		nt, err = r.st.GetTask(ctx, res.NewTaskID)
 		return err == nil && (nt.Status == protocol.TaskStatusRunning || nt.Status == protocol.TaskStatusWaitingInput)
 	}, func() string { return nt.Status + ": " + nt.Summary })
 	if nt.WorkerID != r.b || nt.EffectiveDir != res.Worktree || nt.Branch != "feature/move" || nt.Agent != "mock" {
 		t.Fatalf("new task %+v", nt)
 	}
 	for _, want := range []string{"moved from machine sender to receiver", "Why it moved: the disk is full",
-		"WAIT_INPUT", "branch feature/move", "committed: ", "feature.go (A)", "gone.txt", "notes.txt (untracked)",
-		"uncommitted: ", "milestone: Analyzing workspace"} {
+		"WAIT_INPUT", "branch feature/move", "committed: ", "feature.go (added)", "gone.txt (deleted)", "notes.txt (added)",
+		"uncommitted: "} {
 		if !strings.Contains(nt.Prompt, want) {
 			t.Fatalf("handoff note lacks %q:\n%s", want, nt.Prompt)
 		}
 	}
-	old, _ := r.th.st.GetTask(ctx, r.task.ID)
+	old, _ := r.st.GetTask(ctx, r.task.ID)
 	if old.Status != protocol.TaskStatusCanceled {
 		t.Fatalf("old task %s", old.Status)
 	}
-	prev, _ := r.th.st.ListAttempts(ctx, "", r.task.ID)
+	prev, _ := r.st.ListAttempts(ctx, "", r.task.ID)
 	if len(prev) != 1 || prev[0].Status != store.AttemptCanceled {
 		t.Fatalf("old task's attempts %+v", prev)
 	}
-	rows, _ := r.th.st.ListAttempts(ctx, "", nt.ID)
+	rows, _ := r.st.ListAttempts(ctx, "", nt.ID)
 	if len(rows) != 1 || rows[0].Attempt != 2 || rows[0].Cause != store.AttemptCauseMigration ||
 		rows[0].PrevAttemptID != prev[0].ID || rows[0].WorkerID != r.b || rows[0].Status != "" ||
 		!strings.Contains(rows[0].Detail, "Migrated from sender") {
@@ -191,6 +251,17 @@ func (r *migrateRig) checkNewTask(t *testing.T, res MigrateResult) store.Task {
 		t.Fatalf("result attempt %d %s prev %s resume note %q", res.Attempt, res.AttemptID, res.PrevAttemptID, res.ResumeNote)
 	}
 	return nt
+}
+
+// checkNewTaskLive waits for the task to run on B (a stop before it started is a failed
+// start, not a cancelled run).
+func (r *migrateRig) checkNewTaskLive(t *testing.T, id string) {
+	t.Helper()
+	var nt store.Task
+	waitForState(t, 20*time.Second, "the new task live on B", func() bool {
+		nt, _ = r.st.GetTask(context.Background(), id)
+		return nt.Status == protocol.TaskStatusRunning || nt.Status == protocol.TaskStatusWaitingInput
+	}, func() string { return nt.Status })
 }
 
 // waitForState is waitFor with what the task looked like when it timed out.
@@ -230,97 +301,58 @@ func migrateAudits(t *testing.T, st store.Store, action string) []map[string]any
 	return out
 }
 
-// Without a shared remote: B has no checkout, so it gets a new repository; the bundle
-// and the tarball go directly over ssh, and the task carries on on B.
-func TestMigrateTaskWithoutASharedRemote(t *testing.T) {
+// A task moves through the hub's shadow repo: A's checkout is captured (its commit and
+// its uncommitted work in one bundle over A's link), B restores it in its layout, and the
+// task carries on there with a handoff note; B never talked to A.
+func TestMigrateTaskThroughTheShadowRepo(t *testing.T) {
 	t.Parallel()
-	r := newMigrateRig(t, false, false)
+	r := newMigrateRig(t, false)
 	res, err := r.migrate(t, MigrateRequest{Reason: "the disk is full"})
 	if err != nil {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
-	if !res.OK || !res.CheckoutCreated || res.CheckoutCloned {
+	if !res.OK || res.FromOffline || len(res.Repos) != 1 || res.Repos[0].Source != snapshot.SourceCapture || res.Repos[0].Head != r.headA ||
+		res.Repos[0].Commit == r.headA {
 		t.Fatalf("result %+v", res)
-	}
-	if len(res.Moves) != 2 || res.Moves[0].Kind != protocol.TransferKindBundle || res.Moves[0].Path != protocol.TransferPathDirect ||
-		res.Moves[1].Kind != protocol.TransferKindWorktree || res.Moves[1].Path != protocol.TransferPathDirect {
-		t.Fatalf("moves %+v", res.Moves)
 	}
 	r.checkMovedWork(t, res)
 	nt := r.checkNewTask(t, res)
-	// Staged data on B is gone once applied.
-	if m, _ := filepath.Glob(filepath.Join(r.stateB, "transfer-staging", "*")); len(m) != 0 {
-		t.Fatalf("staging left on B: %v", m)
-	}
 	// The timeline, the task events and the audit log.
-	if ev := eventsOf(t, r.th.st, r.task.ID, "migration"); len(ev) != 1 || !strings.Contains(ev[0], "Migrated to receiver as task "+nt.SID) {
+	if ev := eventsOf(t, r.st, r.task.ID, "migration"); len(ev) != 1 || !strings.Contains(ev[0], "Migrated to receiver as task "+nt.SID) {
 		t.Fatalf("old task's migration events %v", ev)
 	}
-	if ev := eventsOf(t, r.th.st, nt.ID, "migration"); len(ev) != 1 || !strings.Contains(ev[0], "Migrated from sender") {
+	if ev := eventsOf(t, r.st, nt.ID, "migration"); len(ev) != 1 || !strings.Contains(ev[0], "Migrated from sender") {
 		t.Fatalf("new task's migration events %v", ev)
 	}
-	fe, _ := r.th.st.ListFleetEvents(context.Background(), store.FleetEventFilter{TaskID: nt.ID, Kind: store.EventKindAction, Limit: 10})
-	if len(fe) != 1 || fe[0].Action != "migrate" || !strings.Contains(fe[0].Summary, "migrated task "+r.task.SID) {
+	fe, _ := r.st.ListFleetEvents(context.Background(), store.FleetEventFilter{TaskID: nt.ID, Kind: store.EventKindAction, Limit: 10})
+	if len(fe) != 1 || fe[0].Action != "migrate" || !strings.Contains(fe[0].Summary, "migrated task "+r.task.SID) ||
+		!strings.Contains(fe[0].Summary, "a capture through the hub") {
 		t.Fatalf("fleet events %+v", fe)
 	}
-	audits := migrateAudits(t, r.th.st, AuditTaskMigrate)
+	audits := migrateAudits(t, r.st, AuditTaskMigrate)
 	if len(audits) != 1 || audits[0]["new_task_id"] != nt.ID || audits[0]["reason"] != "the disk is full" {
 		t.Fatalf("audits %v", audits)
 	}
 
 	// The new task's end closes its attempt.
-	if _, err := r.th.svc.CancelTask(context.Background(), nt.ID); err != nil {
+	if _, err := r.svc.CancelTask(context.Background(), nt.ID); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, 20*time.Second, "the migrated attempt closed", func() bool {
-		rows, _ := r.th.st.ListAttempts(context.Background(), "", nt.ID)
+		rows, _ := r.st.ListAttempts(context.Background(), "", nt.ID)
 		return len(rows) == 1 && rows[0].Status == store.AttemptCanceled && rows[0].Cause == store.AttemptCauseMigration
 	})
 }
 
-// With a shared remote: B clones it (no checkout yet), and the commits go through the
-// remote, which the request opts in to (a move never uses one by default); only the
-// uncommitted files take the transfer channel, on its default paths.
-func TestMigrateTaskOverASharedRemote(t *testing.T) {
-	t.Parallel()
-	r := newMigrateRig(t, true, false)
-	res, err := r.migrate(t, MigrateRequest{Reason: "the disk is full", Paths: []string{protocol.TransferPathRemote}})
-	if err != nil {
-		t.Fatalf("migrate: %v (%+v)", err, res)
-	}
-	if !res.CheckoutCloned || res.CheckoutCreated {
-		t.Fatalf("checkout %+v", res)
-	}
-	if len(res.Moves) != 2 || res.Moves[0].Path != protocol.TransferPathRemote || res.Moves[1].Path != protocol.TransferPathDirect {
-		t.Fatalf("moves %+v", res.Moves)
-	}
-	r.checkMovedWork(t, res)
-	r.checkNewTask(t, res)
-	// The transfer refs are gone from the remote and from B's checkout.
-	if out := gitT(t, r.remote, "for-each-ref", "refs/syre/"); out != "" {
-		t.Fatalf("remote keeps %s", out)
-	}
-	if out := gitT(t, res.Checkout, "for-each-ref", "refs/syre/"); out != "" {
-		t.Fatalf("B's checkout keeps %s", out)
-	}
-}
-
-// A move that fails on B leaves A's checkout as it was, drops B's partial setup,
-// records the attempt as failed with the reason, and a later migration still works.
+// A move that fails on B leaves A's checkout as it was, leaves what was in the way on B
+// alone, records the attempt as failed with the reason, and a later migration works.
 func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 	t.Parallel()
-	r := newMigrateRig(t, false, false)
+	r := newMigrateRig(t, false)
 	ctx := context.Background()
-	// B already has a checkout of the repo where the new one would be cloned, and
-	// something that is not Syre's checkout where the moved work would go: the apply
+	// Something that is not Syre's checkout where the moved work would go: the restore
 	// fails, and leaves it alone.
-	co := filepath.Join(r.rootB, filepath.Base(r.repoA))
-	if err := os.MkdirAll(co, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gitT(t, co, "init", "-q", "-b", "main")
-	gitT(t, co, "commit", "-q", "--allow-empty", "-m", "unrelated")
-	blocker := gitutil.CheckoutPath(r.rootB, migrationWorktreeName(r.task, 2), filepath.Base(r.repoA))
+	blocker := gitutil.CheckoutPath(r.rootB, migrationCheckoutName(r.task, 2), "app")
 	if err := os.MkdirAll(blocker, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -329,36 +361,33 @@ func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 	}
 
 	res, err := r.migrate(t, MigrateRequest{})
-	if err == nil || res.Stage != migrateStageApply || !strings.Contains(res.Error, "not a checkout") || res.NewTaskID != "" {
+	if err == nil || res.Stage != string(migrateStageRestore) || !strings.Contains(res.Error, "is not a checkout") || res.NewTaskID != "" {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
 	if got := readFile(t, filepath.Join(blocker, "mine.txt")); got != "mine\n" {
 		t.Fatalf("the folder in the way changed: %q", got)
 	}
 	if got := gitT(t, r.wtA, "rev-parse", "HEAD"); got != r.headA {
-		t.Fatalf("A's worktree moved to %s", got)
+		t.Fatalf("A's checkout moved to %s", got)
 	}
 	if got := readFile(t, filepath.Join(r.wtA, "notes.txt")); got != "untracked notes\n" {
-		t.Fatalf("A's worktree changed: %q", got)
+		t.Fatalf("A's checkout changed: %q", got)
 	}
 	if m, _ := filepath.Glob(filepath.Join(r.rootB, gitutil.MetaDir, gitutil.CheckoutsDir, "*")); len(m) != 1 || m[0] != filepath.Dir(blocker) {
 		t.Fatalf("B keeps %v", m)
 	}
-	if m, _ := filepath.Glob(filepath.Join(r.stateB, "transfer-staging", "*")); len(m) != 0 {
-		t.Fatalf("staging left on B: %v", m)
-	}
-	rows, _ := r.th.st.ListAttempts(ctx, "", r.task.ID)
+	rows, _ := r.st.ListAttempts(ctx, "", r.task.ID)
 	if len(rows) != 2 || rows[1].Status != store.AttemptFailed || rows[1].FailureCategory != protocol.ErrKindMigration ||
-		rows[1].Cause != store.AttemptCauseMigration || rows[1].PrevAttemptID != rows[0].ID || !strings.Contains(rows[1].Detail, "failed at apply") {
+		rows[1].Cause != store.AttemptCauseMigration || rows[1].PrevAttemptID != rows[0].ID || !strings.Contains(rows[1].Detail, "failed at restore") {
 		t.Fatalf("attempts %+v", rows)
 	}
-	if ev := eventsOf(t, r.th.st, r.task.ID, "migration"); len(ev) != 1 || !strings.Contains(ev[0], "the work is still on sender") {
+	if ev := eventsOf(t, r.st, r.task.ID, "migration"); len(ev) != 1 || !strings.Contains(ev[0], "the work is still on sender") {
 		t.Fatalf("events %v", ev)
 	}
-	if a := migrateAudits(t, r.th.st, AuditTaskMigrateFailed); len(a) != 1 || a[0]["stage"] != migrateStageApply {
+	if a := migrateAudits(t, r.st, AuditTaskMigrateFailed); len(a) != 1 || a[0]["stage"] != string(migrateStageRestore) {
 		t.Fatalf("audits %v", a)
 	}
-	if old, _ := r.th.st.GetTask(ctx, r.task.ID); old.Status != protocol.TaskStatusCanceled {
+	if old, _ := r.st.GetTask(ctx, r.task.ID); old.Status != protocol.TaskStatusCanceled {
 		t.Fatalf("old task %s", old.Status)
 	}
 
@@ -370,7 +399,7 @@ func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("retry: %v (%+v)", err, res)
 	}
-	if res.CheckoutCreated || res.Checkout != co || res.Attempt != 3 || res.PrevAttemptID != rows[1].ID {
+	if res.Attempt != 3 || res.PrevAttemptID != rows[1].ID {
 		t.Fatalf("retry result %+v", res)
 	}
 	r.checkMovedWork(t, res)
@@ -381,8 +410,8 @@ func TestMigrateTaskFailureLeavesTheTaskRetryable(t *testing.T) {
 func TestMigrateIssueTaskUsesTheIssuesAttempts(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	r := newMigrateRig(t, false, true)
-	tk, _ := r.th.st.GetIssue(ctx, r.task.IssueID)
+	r := newMigrateRig(t, true)
+	tk, _ := r.st.GetIssue(ctx, r.task.IssueID)
 	if tk.Status != store.IssueStatusRunning {
 		t.Fatalf("issue %s before", tk.Status)
 	}
@@ -390,19 +419,20 @@ func TestMigrateIssueTaskUsesTheIssuesAttempts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
-	rows, _ := r.th.st.ListAttempts(ctx, r.task.IssueID, "")
+	rows, _ := r.st.ListAttempts(ctx, r.task.IssueID, "")
 	if len(rows) != 1 || rows[0].TaskID != res.NewTaskID || rows[0].Cause != store.AttemptCauseMigration || rows[0].Status != "" || res.AttemptID != rows[0].ID {
 		t.Fatalf("issue attempts %+v", rows)
 	}
 	waitForState(t, 20*time.Second, "the issue running again", func() bool {
-		tk, _ = r.th.st.GetIssue(ctx, r.task.IssueID)
+		tk, _ = r.st.GetIssue(ctx, r.task.IssueID)
 		return tk.Status == store.IssueStatusRunning
 	}, func() string { return tk.Status })
-	if _, err := r.th.svc.CancelTask(ctx, res.NewTaskID); err != nil {
+	r.checkNewTaskLive(t, res.NewTaskID)
+	if _, err := r.svc.CancelTask(ctx, res.NewTaskID); err != nil {
 		t.Fatal(err)
 	}
 	waitForState(t, 20*time.Second, "the issue's migrated attempt closed", func() bool {
-		rows, _ = r.th.st.ListAttempts(ctx, r.task.IssueID, "")
+		rows, _ = r.st.ListAttempts(ctx, r.task.IssueID, "")
 		return len(rows) == 1 && rows[0].Status == store.AttemptCanceled
 	}, func() string { return rows[0].Status })
 }
@@ -420,6 +450,9 @@ func TestMigrateTaskRefusals(t *testing.T) {
 		return id
 	}
 	w1, w2 := mkWorker("w1"), mkWorker("w2")
+	th.dialWorker(t, testWorkerInfo(w2, "w2"), nil)
+	waitFor(t, 3*time.Second, "w2 connected", func() bool { return th.h.IsWorkerConnected(w2) })
+	w3 := mkWorker("w3")
 	mk := func(mut func(*store.Task)) string {
 		tk := store.Task{ID: ids.UUID(), SID: "t" + ids.UUID()[30:], WorkerID: w1, Agent: "mock", Status: protocol.TaskStatusRunning,
 			Workdir: "/x", EffectiveDir: "/x", Mode: "oneshot", Origin: "orchestrator", PermissionMode: store.PermissionFullAccess,
@@ -427,9 +460,6 @@ func TestMigrateTaskRefusals(t *testing.T) {
 		mut(&tk)
 		if err := th.st.CreateTask(ctx, tk); err != nil {
 			t.Fatal(err)
-		}
-		if len(tk.Worktrees) > 0 {
-			_ = th.st.UpdateTaskWorktrees(ctx, tk.ID, tk.Worktrees)
 		}
 		return tk.ID
 	}
@@ -443,7 +473,8 @@ func TestMigrateTaskRefusals(t *testing.T) {
 		{"queued", mk(func(t *store.Task) { t.Status = protocol.TaskStatusQueued }), w2, "has not started"},
 		{"never placed", mk(func(t *store.Task) { t.WorkerID = "" }), w2, "has not run on a machine"},
 		{"terminal", mk(func(t *store.Task) { t.Agent = "shell" }), w2, "a terminal does not migrate"},
-		{"not connected", mk(func(*store.Task) {}), w2, "not connected"},
+		{"target not connected", mk(func(*store.Task) {}), w3, "machine w3 is not connected"},
+		{"source offline without a chat", mk(func(*store.Task) {}), w2, "only an issue chat's work moves from an offline machine"},
 		{"no target", mk(func(*store.Task) {}), "", "name the machine"},
 	}
 	for _, c := range cases {
@@ -477,17 +508,19 @@ func TestHandoffNoteListsFilesAndUpdates(t *testing.T) {
 		e.TaskID = tk.ID
 		_, _ = th.st.AppendEvent(ctx, e)
 	}
-	m := &migration{h: th.h, fromName: "a", toName: "b", reason: "the run on a failed with oom", category: protocol.ErrKindOOM}
-	files := make([]protocol.MigrateFile, 45)
+	m := &migration{h: th.h, fromName: "a", toName: "b", reason: "the run on a failed with oom", category: protocol.ErrKindOOM, res: &MigrateResult{}}
+	files := make([]MovedFile, 45)
 	for i := range files {
-		files[i] = protocol.MigrateFile{Path: "f" + string(rune('a'+i%26)), Status: "M"}
+		files[i] = MovedFile{Path: "f" + string(rune('a'+i%26)), Status: gitutil.FileModified}
 	}
-	note := m.handoffNote(ctx, tk, []*migrateRepo{{insp: protocol.MigrateInspectResult{Branch: "fix/p", Head: strings.Repeat("ab", 20), Committed: files,
-		Uncommitted: []protocol.MigrateFile{{Path: "x.go", Status: "??"}}}}})
+	head := strings.Repeat("ab", 20)
+	note := m.handoffNote(ctx, tk, []*migrateRepo{{branch: "fix/p", state: snapshot.RepoState{Head: head, Commit: strings.Repeat("cd", 20),
+		Skipped: []protocol.SnapshotSkip{{Path: "data.bin", Size: 1 << 30, Reason: protocol.SnapshotSkipFileTooLarge}}},
+		committed: files, uncommitted: []MovedFile{{Path: "x.go", Status: gitutil.FileAdded}}}})
 	for _, want := range []string{"task tabc, which moved from machine a to b", "Why it moved: the run on a failed with oom.",
 		"Failure category of the last run: oom.", "fix the parser", "branch fix/p at abababababab, with the uncommitted",
-		"and 5 more", "uncommitted: x.go (untracked)", "- milestone: Read the parser", "- file edit: Edited parse.go",
-		"Its last summary: half way"} {
+		"and 5 more", "uncommitted: x.go (added)", "too large to move, left behind on the old machine: data.bin",
+		"- milestone: Read the parser", "- file edit: Edited parse.go", "Its last summary: half way"} {
 		if !strings.Contains(note, want) {
 			t.Fatalf("note lacks %q:\n%s", want, note)
 		}
@@ -520,7 +553,7 @@ func TestMigrateTaskFailsWhenTheSessionDoesNotStop(t *testing.T) {
 	th.dialWorker(t, testWorkerInfo("w-b", "beta"), nil)
 	waitFor(t, 3*time.Second, "both connected", func() bool { return th.h.IsWorkerConnected("w-a") && th.h.IsWorkerConnected("w-b") })
 	res, err := th.svc.MigrateTask(withAuditActor(ctx, "tester", auditSourceREST), taskID, MigrateRequest{To: "w-b", GraceS: 1})
-	if err == nil || res.Stage != migrateStageStop || !strings.Contains(res.Error, "did not stop") {
+	if err == nil || res.Stage != string(migrateStageStop) || !strings.Contains(res.Error, "did not stop") {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
 	a.expect(protocol.MsgTaskCancel, time.Second)
@@ -529,8 +562,8 @@ func TestMigrateTaskFailsWhenTheSessionDoesNotStop(t *testing.T) {
 		!strings.Contains(rows[0].Detail, "failed at stop") {
 		t.Fatalf("attempts %+v", rows)
 	}
-	if len(res.Moves) != 0 {
-		t.Fatalf("moved %+v", res.Moves)
+	if len(res.Repos) != 0 {
+		t.Fatalf("moved %+v", res.Repos)
 	}
 	if tk, _ := th.st.GetTask(ctx, taskID); tk.WorkerID != "w-a" || tk.Status != protocol.TaskStatusRunning {
 		t.Fatalf("task %+v", tk)

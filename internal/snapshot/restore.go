@@ -16,10 +16,12 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// Restores: a fork's new checkouts and a revert of a chat's own, both from the hub's
-// shadow repo. The hub writes a bundle of the turn's refs into its blob store
-// (incremental against the checkout's base; a machine that lacks the base is sent a full
-// one), sends snapshot.restore and waits for the machine's answer.
+// Restores: checkouts of snapshots the hub's shadow repo holds on a machine (a fork's, a
+// migration's, a machine switch's, an epic's integration branch), a revert of a chat's own
+// checkout, and the removal of checkouts a restore made. The hub writes a bundle of each
+// repo's snapshot into its blob store (incremental against a commit the machine is likely
+// to have; a machine that lacks it is sent a full one), sends snapshot.restore and waits
+// for the machine's answer.
 
 // restoreOp is a restore waiting for its machine.
 type restoreOp struct {
@@ -28,19 +30,106 @@ type restoreOp struct {
 	done    chan protocol.SnapshotRestored
 }
 
+// PlaceRepo is one repo of a checkout restore: Target is a commit the shadow repo has (a
+// snapshot commit, or a plain one), Base a commit the machine probably has (the bundle
+// leaves out what it reaches), Branch the checkout's branch.
+type PlaceRepo struct {
+	RepoID string
+	Repo   string
+	Target string
+	Base   string
+	Branch string
+}
+
+// PlaceRequest restores checkouts of snapshots on Machine at
+// <work root>/.syre/checkouts/<Dir>/<repo>: every repo, or none.
+type PlaceRequest struct {
+	Machine string
+	Dir     string
+	Repos   []PlaceRepo
+}
+
+// RestoredRepo is a repo's checkout a restore made, reused or reverted: Source is the
+// repository on the machine it was cloned from.
+type RestoredRepo struct {
+	RepoID  string `json:"repo_id"`
+	Repo    string `json:"repo"`
+	Path    string `json:"path"`
+	Source  string `json:"source,omitempty"`
+	Reused  bool   `json:"reused,omitzero"`
+	Stashed string `json:"stashed,omitempty"`
+}
+
+// Place restores each repo's snapshot as a checkout on the machine (docs/design/snapshots.md,
+// "Restores"): HEAD at the snapshot's HEAD on the repo's branch, its uncommitted work
+// uncommitted again, prepared from the repo's .syre/checkout.toml; a checkout Syre made
+// there before (an earlier run of the same work) is reused. It works whatever machine took
+// the snapshot, and whether that machine is linked.
+func (s *Service) Place(ctx context.Context, req PlaceRequest) ([]RestoredRepo, error) {
+	if !s.stores() {
+		return nil, fmt.Errorf("%w: this hub keeps no snapshots", ErrConflict)
+	}
+	if len(req.Repos) == 0 {
+		return nil, fmt.Errorf("%w: nothing to restore", ErrInvalid)
+	}
+	if !gitutil.ValidRefSegment(req.Dir) {
+		return nil, fmt.Errorf("%w: checkout folder %q", ErrInvalid, req.Dir)
+	}
+	msg := protocol.SnapshotRestore{Mode: protocol.SnapshotRestoreCheckout, Dir: req.Dir}
+	for _, r := range req.Repos {
+		if !gitutil.ValidObjectName(r.Target) || !gitutil.ValidRef("heads/"+r.Branch) {
+			return nil, fmt.Errorf("%w: restore of %s at %q on %q", ErrInvalid, r.Repo, r.Target, r.Branch)
+		}
+		src, err := s.repos.Source(ctx, r.RepoID, req.Machine)
+		if err != nil {
+			return nil, err
+		}
+		msg.Repos = append(msg.Repos, protocol.SnapshotRestoreRepo{RepoID: r.RepoID, Repo: r.Repo, Target: r.Target, Branch: r.Branch, Source: &src})
+	}
+	res, err := s.restore(ctx, req.Machine, msg, req.Repos)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RestoredRepo, 0, len(res.Repos))
+	for i, r := range res.Repos {
+		out = append(out, RestoredRepo{RepoID: req.Repos[i].RepoID, Repo: r.Repo, Path: r.Path, Source: r.Source, Reused: r.Reused, Stashed: r.Stashed})
+	}
+	return out, nil
+}
+
+// Unplace removes the checkouts a Place made on machine (not the ones it reused): a later
+// step of the work they were for failed.
+func (s *Service) Unplace(ctx context.Context, machine string, placed []RestoredRepo) error {
+	msg := protocol.SnapshotRestore{OpID: ids.UUID(), Mode: protocol.SnapshotRestoreRemove}
+	for _, r := range placed {
+		if !r.Reused && r.Path != "" {
+			msg.Repos = append(msg.Repos, protocol.SnapshotRestoreRepo{RepoID: r.RepoID, Repo: r.Repo, Worktree: r.Path})
+		}
+	}
+	if len(msg.Repos) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.RestoreTimeout)
+	defer cancel()
+	res, err := s.send(ctx, machine, msg)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, r := range res.Repos {
+		if r.Error != "" {
+			errs = append(errs, fmt.Errorf("%s: %s", r.Repo, r.Error))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // ForkRequest forks a chat from turn Seq onto Machine (an id, sid or name; "": the chat's
 // own machine).
 type ForkRequest struct {
 	Chat    string
 	Seq     int
 	Machine string
-}
-
-// RestoredRepo is a repo's checkout a restore made or reverted.
-type RestoredRepo struct {
-	RepoID string `json:"repo_id"`
-	Repo   string `json:"repo"`
-	Path   string `json:"path"`
 }
 
 // ForkResult is the forked chat.
@@ -74,34 +163,29 @@ func (s *Service) Fork(ctx context.Context, req ForkRequest) (ForkResult, error)
 		return ForkResult{}, fmt.Errorf("%w: no machine to fork chat %s onto", ErrInvalid, info.SID)
 	}
 	forkSID := "fk" + strings.ReplaceAll(ids.UUID(), "-", "")[20:]
-	msg := protocol.SnapshotRestore{OpID: ids.UUID(), Mode: protocol.SnapshotRestoreCheckout, ChatSID: forkSID}
+	place := PlaceRequest{Machine: machine, Dir: forkSID}
 	for _, r := range at {
-		src, err := s.repos.Source(ctx, r.RepoID, machine)
-		if err != nil {
-			return ForkResult{}, err
-		}
-		msg.Repos = append(msg.Repos, protocol.SnapshotRestoreRepo{RepoID: r.RepoID, Repo: r.Repo, Target: cmp.Or(r.After, r.Before), Source: &src})
+		place.Repos = append(place.Repos, PlaceRepo{RepoID: r.RepoID, Repo: r.Repo, Target: cmp.Or(r.After, r.Before), Base: r.Base,
+			Branch: "syre/fork/" + forkSID})
 	}
-	res, err := s.restore(ctx, machine, msg, at)
+	restored, err := s.Place(ctx, place)
 	if err != nil {
 		return ForkResult{}, err
 	}
-	out := ForkResult{MachineID: machine, FromSeq: req.Seq}
+	out := ForkResult{MachineID: machine, FromSeq: req.Seq, Repos: restored}
 	var spec []protocol.SnapshotRepo
-	for i, r := range res.Repos {
-		out.Repos = append(out.Repos, RestoredRepo{RepoID: at[i].RepoID, Repo: r.Repo, Path: r.Path})
-		spec = append(spec, protocol.SnapshotRepo{RepoID: at[i].RepoID, Repo: at[i].Repo, Dir: r.Path})
+	for _, r := range restored {
+		spec = append(spec, protocol.SnapshotRepo{RepoID: r.RepoID, Repo: r.Repo, Dir: r.Path})
 	}
-	out.Cwd = out.Repos[0].Path
-	if len(out.Repos) > 1 {
-		out.Cwd = parentDir(out.Repos[0].Path)
-	}
+	out.Cwd = CheckoutsCwd(restored)
 	out.Native = machine == info.MachineID && req.Seq == latestSeq(rows) && info.NativeFork
 	preamble := ""
 	if !out.Native {
-		if preamble, err = s.replay(ctx, info, rows, req.Seq); err != nil {
+		h, err := s.History(ctx, info, rows, req.Seq, s.cfg.ReplayTokens)
+		if err != nil {
 			return ForkResult{}, err
 		}
+		preamble = h.Preamble(fmt.Sprintf("This chat was forked from chat %s at the end of its turn %d; its checkout is that turn's. ", info.SID, req.Seq))
 	}
 	title := "Fork of " + cmp.Or(info.Title, info.SID) + " at turn " + strconv.Itoa(req.Seq)
 	chat, err := s.chats.Create(ctx, NewChat{From: info, MachineID: machine, Cwd: out.Cwd, Title: title, Native: out.Native})
@@ -109,12 +193,47 @@ func (s *Service) Fork(ctx context.Context, req ForkRequest) (ForkResult, error)
 		return ForkResult{}, err
 	}
 	out.ChatID, out.ChatSID = chat.ID, chat.SID
-	if err := s.store.PutFork(ctx, Fork{ChatID: chat.ID, FromChatID: info.ID, FromSeq: req.Seq, MachineID: machine, Repos: spec,
-		Preamble: preamble, Native: out.Native, CreatedAt: s.now().UTC()}); err != nil {
+	now := s.now().UTC()
+	if err := s.store.PutFork(ctx, Fork{ChatID: chat.ID, FromChatID: info.ID, FromSeq: req.Seq, MachineID: machine,
+		Native: out.Native, CreatedAt: now}); err != nil {
 		return ForkResult{}, err
+	}
+	if err := s.store.SetCheckouts(ctx, Chat{ID: chat.ID, SID: chat.SID, ProjectID: chat.ProjectID, MachineID: machine, CreatedAt: now}, spec); err != nil {
+		return ForkResult{}, err
+	}
+	if preamble != "" {
+		if err := s.store.PutPreamble(ctx, chat.ID, preamble, now); err != nil {
+			return ForkResult{}, err
+		}
 	}
 	s.logger.Info("chat forked from a turn", "from", info.SID, "seq", req.Seq, "chat", chat.SID, "machine", machine, "native", out.Native)
 	return out, nil
+}
+
+// Moved records the checkouts Syre restored for a chat that moved to another machine
+// (a machine switch): its turns snapshot them from then on, unless it has managed
+// checkouts.
+func (s *Service) Moved(ctx context.Context, c Chat, repos []RestoredRepo) error {
+	spec := make([]protocol.SnapshotRepo, 0, len(repos))
+	for _, r := range repos {
+		spec = append(spec, protocol.SnapshotRepo{RepoID: r.RepoID, Repo: r.Repo, Dir: r.Path})
+	}
+	if c.CreatedAt.IsZero() {
+		c.CreatedAt = s.now().UTC()
+	}
+	return s.store.SetCheckouts(ctx, c, spec)
+}
+
+// CheckoutsCwd is where a chat works in restored checkouts: the one checkout, or the
+// folder holding several.
+func CheckoutsCwd(repos []RestoredRepo) string {
+	if len(repos) == 0 {
+		return ""
+	}
+	if len(repos) == 1 {
+		return repos[0].Path
+	}
+	return parentDir(repos[0].Path)
 }
 
 // RevertResult is a revert's checkouts.
@@ -136,7 +255,8 @@ func (s *Service) Revert(ctx context.Context, chatRef string, seq int) (RevertRe
 	if info.Busy {
 		return RevertResult{}, fmt.Errorf("%w: chat %s is working; revert it once its turn ended", ErrConflict, info.SID)
 	}
-	msg := protocol.SnapshotRestore{OpID: ids.UUID(), Mode: protocol.SnapshotRestoreRevert, ChatSID: info.SID}
+	msg := protocol.SnapshotRestore{Mode: protocol.SnapshotRestoreRevert}
+	var targets []PlaceRepo
 	for _, r := range at {
 		worktree := r.Worktree
 		for _, later := range rows {
@@ -144,9 +264,11 @@ func (s *Service) Revert(ctx context.Context, chatRef string, seq int) (RevertRe
 				worktree = later.Worktree // where the chat works in it now
 			}
 		}
-		msg.Repos = append(msg.Repos, protocol.SnapshotRestoreRepo{RepoID: r.RepoID, Repo: r.Repo, Target: cmp.Or(r.After, r.Before), Worktree: worktree})
+		target := cmp.Or(r.After, r.Before)
+		msg.Repos = append(msg.Repos, protocol.SnapshotRestoreRepo{RepoID: r.RepoID, Repo: r.Repo, Target: target, Worktree: worktree})
+		targets = append(targets, PlaceRepo{RepoID: r.RepoID, Repo: r.Repo, Target: target, Base: r.Base})
 	}
-	res, err := s.restore(ctx, info.MachineID, msg, at)
+	res, err := s.restore(ctx, info.MachineID, msg, targets)
 	if err != nil {
 		return RevertResult{}, err
 	}
@@ -188,19 +310,21 @@ func (s *Service) turn(ctx context.Context, chatRef string, seq int) (ChatInfo, 
 	return info, rows, stored, nil
 }
 
-// restore sends msg (one repo per row of at) to machine with a bundle per repo and waits
-// for its answer; repos whose machine lacked the bundle's base are sent a full bundle.
-func (s *Service) restore(ctx context.Context, machine string, msg protocol.SnapshotRestore, at []Snapshot) (protocol.SnapshotRestored, error) {
+// restore sends msg (one repo per entry of targets) to machine with a bundle per repo and
+// waits for its answer; repos whose machine lacked the bundle's base are sent a full
+// bundle.
+func (s *Service) restore(ctx context.Context, machine string, msg protocol.SnapshotRestore, targets []PlaceRepo) (protocol.SnapshotRestored, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.RestoreTimeout)
 	defer cancel()
-	full := make([]bool, len(at))
+	full := make([]bool, len(targets))
 	for attempt := 0; ; attempt++ {
-		for i, r := range at {
+		msg.OpID = ids.UUID()
+		for i, r := range targets {
 			var have []string
-			if !full[i] {
+			if !full[i] && r.Base != "" {
 				have = []string{r.Base}
 			}
-			b, err := s.bundle(ctx, r, have)
+			b, err := s.bundle(ctx, msg.OpID, r, have)
 			if err != nil {
 				return protocol.SnapshotRestored{}, err
 			}
@@ -210,8 +334,8 @@ func (s *Service) restore(ctx context.Context, machine string, msg protocol.Snap
 		if err != nil {
 			return protocol.SnapshotRestored{}, err
 		}
-		if len(res.Repos) != len(at) {
-			return protocol.SnapshotRestored{}, fmt.Errorf("the machine answered %d repos of %d", len(res.Repos), len(at))
+		if len(res.Repos) != len(targets) {
+			return protocol.SnapshotRestored{}, fmt.Errorf("the machine answered %d repos of %d", len(res.Repos), len(targets))
 		}
 		again := false
 		var errs []error
@@ -219,12 +343,12 @@ func (s *Service) restore(ctx context.Context, machine string, msg protocol.Snap
 			switch {
 			case r.Missing && !full[i] && attempt == 0:
 				full[i], again = true, true
+			case r.Aborted:
 			case r.Error != "":
 				errs = append(errs, fmt.Errorf("%s: %s", r.Repo, r.Error))
 			}
 		}
 		if again && len(errs) == 0 {
-			msg.OpID = ids.UUID()
 			continue
 		}
 		if len(errs) > 0 {
@@ -234,22 +358,25 @@ func (s *Service) restore(ctx context.Context, machine string, msg protocol.Snap
 	}
 }
 
-// bundle puts a bundle of row's refs, without what have reaches, into the blob store
-// (nil: the receiver has everything).
-func (s *Service) bundle(ctx context.Context, row Snapshot, have []string) (*protocol.SnapshotBundle, error) {
-	defer s.lock("shadow:" + row.RepoID)()
-	dir, err := s.shadows.Shadow(ctx, row.RepoID)
+// bundle puts a bundle of r's target, without what have reaches, into the blob store (nil:
+// the receiver has everything). The bundle names the target
+// refs/syre/place/<op>/<repo> (protocol.SnapshotPlaceRefPrefix); the shadow repo keeps
+// that ref only while the bundle is written.
+func (s *Service) bundle(ctx context.Context, opID string, r PlaceRepo, have []string) (*protocol.SnapshotBundle, error) {
+	defer s.lock("shadow:" + r.RepoID)()
+	dir, err := s.shadows.Shadow(ctx, r.RepoID)
 	if err != nil {
 		return nil, err
 	}
-	before, after := row.Refs()
-	refs := []string{}
-	if row.Before != "" {
-		refs = append(refs, before)
+	ref := protocol.SnapshotPlaceRefPrefix(opID) + gitutil.RefSegmentFor(r.Repo)
+	if err := gitutil.SetSnapshotRefs(ctx, dir, map[string]string{ref: r.Target}); err != nil {
+		return nil, fmt.Errorf("%w: the shadow repo of %s lacks %s: %w", ErrNotFound, r.Repo, r.Target, err)
 	}
-	if row.After != "" {
-		refs = append(refs, after)
-	}
+	defer func() {
+		if err := gitutil.DeleteRefsUnder(context.WithoutCancel(ctx), dir, protocol.SnapshotPlaceRefPrefix(opID)); err != nil {
+			s.logger.Debug("drop a restore's ref in the shadow repo failed", "repo_id", r.RepoID, "err", err)
+		}
+	}()
 	f, err := os.CreateTemp("", "syre-restore-*.bundle")
 	if err != nil {
 		return nil, err
@@ -257,10 +384,15 @@ func (s *Service) bundle(ctx context.Context, row Snapshot, have []string) (*pro
 	name := f.Name()
 	_ = f.Close()                          // git writes the file; the handle only reserved its name
 	defer func() { _ = os.Remove(name) }() // in the blob store (or not wanted) by then
-	ok, err := gitutil.WriteSnapshotBundle(ctx, dir, name, refs, have)
+	ok, err := gitutil.WriteSnapshotBundle(ctx, dir, name, []string{ref}, have)
 	if err != nil || !ok {
 		return nil, err
 	}
+	return s.putBlob(ctx, name)
+}
+
+// putBlob puts the file into the blob store.
+func (s *Service) putBlob(ctx context.Context, name string) (*protocol.SnapshotBundle, error) {
 	rf, err := os.Open(name)
 	if err != nil {
 		return nil, err
@@ -344,52 +476,4 @@ func parentDir(p string) string {
 		return p
 	}
 	return p[:i]
-}
-
-// --- the raw-tail replay ---------------------------------------------------------------
-
-// replay is the conversation of the chat up to the end of turn seq, verbatim, newest kept
-// when it is over the budget (a pointer line says what was left out). Deterministic: no
-// model summarizes it.
-func (s *Service) replay(ctx context.Context, info ChatInfo, rows []Snapshot, seq int) (string, error) {
-	entries, err := s.chats.Transcript(ctx, info.ID)
-	if err != nil {
-		return "", err
-	}
-	later := map[string]bool{}
-	for _, r := range rows {
-		if r.Seq > seq && r.TurnID != "" {
-			later[r.TurnID] = true
-		}
-	}
-	var lines []string
-	for _, e := range entries {
-		if later[e.TurnID] {
-			break
-		}
-		text := strings.TrimSpace(e.Text)
-		if text == "" {
-			continue
-		}
-		lines = append(lines, "["+string(e.Kind)+"] "+text)
-	}
-	budget := s.cfg.ReplayBytes
-	keep := len(lines)
-	used := 0
-	for keep > 0 && used+len(lines[keep-1])+1 <= budget {
-		used += len(lines[keep-1]) + 1
-		keep--
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "<syre-session-history chat=%q up_to_turn=\"%d\">\n", info.SID, seq)
-	fmt.Fprintf(&b, "This chat was forked from chat %s at the end of its turn %d; its checkout is that turn's. ", info.SID, seq)
-	b.WriteString("Below is that chat's conversation up to then, verbatim, oldest first. Continue from it.\n")
-	if keep > 0 {
-		fmt.Fprintf(&b, "(The %d oldest of %d entries are left out; chat %s has them.)\n", keep, len(lines), info.SID)
-	}
-	for _, l := range lines[keep:] {
-		b.WriteString(l + "\n")
-	}
-	b.WriteString("</syre-session-history>")
-	return b.String(), nil
 }

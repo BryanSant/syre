@@ -56,6 +56,7 @@ type ControllerConfig struct {
 	Git          GitConfig          `toml:"git"`
 	Incidents    IncidentsConfig    `toml:"incidents"`
 	Maintenance  MaintenanceConfig  `toml:"maintenance"`
+	Snapshots    SnapshotsConfig    `toml:"snapshots"`
 	Orchestrator OrchestratorConfig `toml:"orchestrator"`
 	Forges       ForgesConfig       `toml:"forges"`
 	Editor       EditorConfig       `toml:"editor"`
@@ -200,6 +201,13 @@ type MaintenanceConfig struct {
 	// MaxOpenIssues is how many open maintenance issues a project holds before checks that
 	// trip are recorded without one and wait for a person (default 5).
 	MaxOpenIssues int `toml:"max_open_issues,omitempty"`
+}
+
+// SnapshotsConfig tunes turn snapshots and what is built on them (docs/design/snapshots.md).
+type SnapshotsConfig struct {
+	// ReplayTokens caps the raw-tail history a forked chat, or a chat switched to another
+	// machine without its agent's session, starts with (0: 40,000 tokens).
+	ReplayTokens int `toml:"replay_tokens,omitempty"`
 }
 
 // EditorConfig configures "Open in editor" (SYR-KQNW8, SYR-1KFC1). Settings → Editor

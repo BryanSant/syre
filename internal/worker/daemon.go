@@ -1060,9 +1060,6 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 	if d.handleTransferMessage(daemonCtx, env) {
 		return
 	}
-	if d.handleMigrateMessage(daemonCtx, env) {
-		return
-	}
 	if d.handleUpdateMessage(env) {
 		return
 	}

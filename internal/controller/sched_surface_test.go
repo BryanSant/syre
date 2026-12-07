@@ -370,36 +370,36 @@ func TestSchedulingRulesStayReadOnly(t *testing.T) {
 // with a compact summary; a hold on the session refuses the Orchestrator first.
 func TestManageWorkMigrate(t *testing.T) {
 	t.Parallel()
-	r := newMigrateRig(t, false, false)
+	r := newMigrateRig(t, false)
 	ctx := context.Background()
 	orchestratorCtx := withAuditActor(ctx, "orchestrator", auditSourceOrchestrator)
-	hd, err := r.th.st.CreateHold(ctx, store.Hold{ScopeKind: store.HoldScopeSession, TaskID: r.task.ID, WorkerID: r.a,
+	hd, err := r.st.CreateHold(ctx, store.Hold{ScopeKind: store.HoldScopeSession, TaskID: r.task.ID, WorkerID: r.a,
 		Summary: "The user paused it", Cause: store.Cause{Actor: store.ActorUser, Confidence: store.ConfidenceCertain}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = r.th.svc.ManageWork(orchestratorCtx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: r.task.SID, Machine: "receiver"}}})
+	_, err = r.svc.ManageWork(orchestratorCtx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: r.task.SID, Machine: "receiver"}}})
 	if !errors.Is(err, errMigrateRefused) || !strings.Contains(err.Error(), "hold") {
 		t.Fatalf("migrate past a hold: %v", err)
 	}
-	if cur, _ := r.th.st.GetTask(ctx, r.task.ID); protocol.IsTerminalTaskStatus(cur.Status) {
+	if cur, _ := r.st.GetTask(ctx, r.task.ID); protocol.IsTerminalTaskStatus(cur.Status) {
 		t.Fatalf("a refused migration stopped the task: %s", cur.Status)
 	}
-	if _, err := r.th.h.releaseHold(withAuditActor(ctx, "tester", auditSourceREST), hd.ID, "go ahead"); err != nil {
+	if _, err := r.h.releaseHold(withAuditActor(ctx, "tester", auditSourceREST), hd.ID, "go ahead"); err != nil {
 		t.Fatal(err)
 	}
 
 	mctx, cancel := context.WithTimeout(orchestratorCtx, 2*time.Minute)
 	defer cancel()
-	res, err := r.th.svc.ManageWork(mctx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: r.task.SID, Machine: "receiver", Note: "the disk is full"}}})
+	res, err := r.svc.ManageWork(mctx, ManageWorkInput{Action: "migrate", Items: []WorkItemInput{{ID: r.task.SID, Machine: "receiver", Note: "the disk is full"}}})
 	if err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	sum, ok := res.Results[0].(MigrateSummary)
-	if !ok || sum.TaskSID != r.task.SID || sum.NewTaskSID == "" || sum.From != "sender" || sum.To != "receiver" || sum.Moves != 2 || sum.Attempt != 2 {
+	if !ok || sum.TaskSID != r.task.SID || sum.NewTaskSID == "" || sum.From != "sender" || sum.To != "receiver" || sum.Repos != 1 || sum.Attempt != 2 {
 		t.Fatalf("summary %+v", res.Results[0])
 	}
-	if a := migrateAudits(t, r.th.st, AuditTaskMigrate); len(a) != 1 || a[0]["reason"] != "the disk is full" {
+	if a := migrateAudits(t, r.st, AuditTaskMigrate); len(a) != 1 || a[0]["reason"] != "the disk is full" {
 		t.Fatalf("audits %v", a)
 	}
 }

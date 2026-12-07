@@ -295,7 +295,7 @@ var (
 		"properties": map[string]any{
 			"action": map[string]any{
 				"type": "string",
-				"enum": []any{"create", "update", "cancel", "requeue", "dispatch", "explain", "migrate", "create_project", "add_repo", "label", "unlabel", "group", "ungroup", "promote", "rollback", "apply_runbook"},
+				"enum": []any{"create", "update", "cancel", "requeue", "dispatch", "explain", "migrate", "switch_machine", "create_project", "add_repo", "label", "unlabel", "group", "ungroup", "promote", "rollback", "apply_runbook"},
 			},
 			"items": map[string]any{
 				"type": "array",
@@ -411,7 +411,7 @@ var (
 const (
 	fleetStatusDesc     = "Fleet summary by capability with directives and holds; detail=machines (or machine set): facts, headroom, policy (read-only), load per session; detail=history: a subject's or machine's load."
 	backlogDesc         = "Compact table of projects/repos, issues (sid, title, status, lease, blockers), and ad-hoc tasks."
-	manageWorkDesc      = "Batch create/update/cancel/requeue issues or tasks. explain: dispatch dry run (where and why); migrate (id, machine, note) moves a task and its work; group: machine=a,b; promote/rollback/apply_runbook (project, id=environment, repo) only ask: a person approves."
+	manageWorkDesc      = "Batch create/update/cancel/requeue issues or tasks. explain: dispatch dry run (where and why); migrate (id, machine, note) moves a task and its work; switch_machine (id=chat, machine) moves an idle chat itself; group: machine=a,b; promote/rollback/apply_runbook (project, id=environment, repo) only ask: a person approves."
 	controlDesc         = "Act on an issue, session, machine, project or fleet. allow_wait: a stalled session may wait minutes more. Resume/undrain need the user's confirmation."
 	replyDesc           = "Steer a running task, issue or chat with a message."
 	memoryDesc          = "Save or recall concise fleet/project/session memory entries."
@@ -1019,6 +1019,15 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 	case "migrate":
 		for _, item := range in.Items {
 			res, err := s.migrateItem(ctx, item)
+			if err != nil {
+				return out, err
+			}
+			out.Results = append(out.Results, res)
+		}
+
+	case "switch_machine":
+		for _, item := range in.Items {
+			res, err := s.switchItem(ctx, item)
 			if err != nil {
 				return out, err
 			}
@@ -1682,6 +1691,12 @@ func (c *RemoteFleetClient) ManageWork(ctx context.Context, in ManageWorkInput) 
 			out.Results = append(out.Results, res)
 		case "migrate":
 			res, err := c.remoteMigrate(ctx, item)
+			if err != nil {
+				return out, err
+			}
+			out.Results = append(out.Results, res)
+		case "switch_machine":
+			res, err := c.remoteSwitch(ctx, item)
 			if err != nil {
 				return out, err
 			}

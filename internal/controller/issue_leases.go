@@ -736,8 +736,9 @@ func (h *Hub) issueChatBindings(ctx context.Context, issueID, workerID string) (
 		if workerID != "" {
 			checkoutPath, _ = h.repoCheckoutPath(ctx, workerID, br.repo)
 			if checkoutPath == "" {
-				// A migrated chat's checkout, until the machine reports it (SYR-RWCFE).
-				checkoutPath = h.migrating.checkout(workerID, tk.ID, br.repo.Name)
+				// The source of a checkout a migration or a machine switch restored there,
+				// until the machine reports a checkout of the repo.
+				checkoutPath = h.placed.get(workerID, tk.ID, br.repo.Name)
 			}
 		}
 		baseBranch := strings.TrimSpace(br.binding.BaseBranch)
@@ -1002,7 +1003,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitationOK,
 			protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent,
 			protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-			protocol.EventSteerHeard, protocol.EventSyreNote:
+			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 		}
 	}
 	// Keep merged digest around for pulse triggers below.
@@ -1263,7 +1264,7 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventUsage,
 		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage,
-		protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
+		protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 }
 

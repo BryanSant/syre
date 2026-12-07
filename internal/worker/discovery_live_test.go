@@ -74,7 +74,7 @@ func TestLiveReplayAllSessions(t *testing.T) {
 				protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage,
 				protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
 				protocol.EventError, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-				protocol.EventSyreNote:
+				protocol.EventSyreNote, protocol.EventMachineSwitched:
 			}
 		}
 		n := 0

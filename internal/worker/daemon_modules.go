@@ -45,6 +45,7 @@ func (d *Daemon) attachModules() {
 		GuestCache: filepath.Join(d.stateDir(), "guests")}, d.logger)
 	wmaintenance.NewModule(&d.handlers, maintenanceHost{d}, wmaintenance.Config{Root: filepath.Join(d.stateDir(), "maintenance")}, d.logger)
 	d.snapshots = wsnapshot.NewModule(&d.handlers, snapshotHost{d}, d.logger)
+	d.attachSessionMoves()
 }
 
 // snapshotHost is the daemon as the snapshot module needs it.

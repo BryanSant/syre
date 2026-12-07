@@ -132,7 +132,7 @@ func (s *Server) compose(cfg config.ControllerConfig) error {
 		blobs: disk, maxBlob: maxBlob, registryUploads: uploads, incidents: incidentConfig(cfg.Incidents),
 		maintenance: maintenance.Config{MaxOpenIssues: cfg.Maintenance.MaxOpenIssues}, hubDir: hubDataDir(cfg),
 		gitDir: gitDir(cfg), git: githost.Config{MaxRequestBytes: cfg.Git.MaxRequestBytes(), Timeout: cfg.Git.Timeout(), PollInterval: cfg.Git.PollInterval()},
-		credentials: machineGitCredentials{s},
+		credentials: machineGitCredentials{s}, snapshots: snapshot.Config{ReplayTokens: cfg.Snapshots.ReplayTokens},
 	})
 }
 
@@ -154,6 +154,8 @@ type composeConfig struct {
 	// disk check of the hub measures; "" none).
 	maintenance maintenance.Config
 	hubDir      string
+	// snapshots tunes the snapshot domain.
+	snapshots snapshot.Config
 	// externalInterval is how often the release gate asks again for held heads'
 	// external CI (0: deploy.ExternalInterval).
 	externalInterval time.Duration
@@ -244,7 +246,7 @@ func (h *Hub) compose(cc composeConfig) error {
 	})
 	snapDeps := snapshot.Deps{
 		Store: snapshotsql.New(db, outbox), Chats: coreSnapshotChats{h}, Repos: coreSnapshotRepos{h}, Fleet: h.dispatch, Events: bus,
-		Updates: browserUpdates{h}, Lifetime: h.ctx, Logger: h.logger,
+		Updates: browserUpdates{h}, Config: cc.snapshots, Lifetime: h.ctx, Logger: h.logger,
 	}
 	if cc.gitDir != "" {
 		snapDeps.Shadows = git // the shadow repos live with the hosted repos
@@ -271,8 +273,8 @@ func (h *Hub) compose(cc composeConfig) error {
 	}
 	prov := provenance.New(provDeps)
 	blobs := blob.New(blob.Deps{
-		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: uploadScopes{pipes, snaps}, Downloads: downloadScopes{deploys, git, snaps},
-		Referrers: []blob.Referrer{pipes, pins}, Lifetime: h.ctx, Logger: h.logger,
+		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: uploadScopes{pipes, snaps, &h.sessionMoves},
+		Downloads: downloadScopes{deploys, git, snaps, &h.sessionMoves}, Referrers: []blob.Referrer{pipes, pins, &h.sessionMoves}, Lifetime: h.ctx, Logger: h.logger,
 	})
 	var reg *registry.Service
 	if disk != nil {

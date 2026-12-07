@@ -37,12 +37,21 @@ func newChatServer(t *testing.T) *chatServer {
 // hub on the same store.
 func newChatServerAt(t *testing.T, dbPath string) *chatServer {
 	t.Helper()
+	return newChatServerWith(t, dbPath, nil)
+}
+
+// newChatServerWith is newChatServerAt with its configuration changed by mut (nil: none).
+func newChatServerWith(t *testing.T, dbPath string, mut func(*config.ControllerConfig)) *chatServer {
+	t.Helper()
 	st, err := sqlite.Open(context.Background(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := config.DefaultControllerConfig()
 	cfg.NoAuth = true
+	if mut != nil {
+		mut(&cfg)
+	}
 	srv := mustNewServer(t, cfg, st, nil, "test")
 	srv.hub.hostname = func() string { return "hub-host" }
 	th := &testHub{h: srv.hub, st: st, svc: srv.service, ts: httptest.NewServer(srv), dbPath: dbPath}

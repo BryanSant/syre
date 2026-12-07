@@ -19,8 +19,11 @@ import "time"
 // The hub asks again for every turn still waiting whenever the machine is current on a
 // new link, so a pull lost to a dropped link or a sleeping hub is redone; a turn already
 // stored is answered at once. snapshot.restore goes the other way: the hub puts a bundle
-// of a stored turn into its blob store and the machine checks the turn out (fork) or
-// reverts a chat's checkout to it.
+// of a stored snapshot into its blob store and the machine checks it out (a fork's, a
+// migration's or a machine switch's checkout), reverts a chat's checkout to it, or removes
+// checkouts a restore made. snapshot.capture asks a machine for a snapshot of checkouts
+// now, outside any turn (a migration's, a machine switch's), bundled into the hub's blob
+// store like a pull's.
 const (
 	MsgSnapshotTurn     = "snapshot.turn"
 	MsgSnapshotPull     = "snapshot.pull"
@@ -29,6 +32,8 @@ const (
 	MsgSnapshotReap     = "snapshot.reap"
 	MsgSnapshotRestore  = "snapshot.restore"
 	MsgSnapshotRestored = "snapshot.restored"
+	MsgSnapshotCapture  = "snapshot.capture"
+	MsgSnapshotCaptured = "snapshot.captured"
 )
 
 // TurnSnapshotSpec is what a chat's turns snapshot (AgentChatOpen.Snapshots): its sid
@@ -114,6 +119,11 @@ type SnapshotPull struct {
 // in the shadow repo until the hub points what it asked for at them.
 func SnapshotFetchRefPrefix(pullID string) string { return "refs/syre/fetch/" + pullID + "/" }
 
+// SnapshotPlaceRefPrefix is where a restore's bundle names what it carries
+// (refs/syre/place/<op id>/<repo>), in the hub's shadow repo while it is written and in
+// the machine's repository until the restore ends.
+func SnapshotPlaceRefPrefix(opID string) string { return "refs/syre/place/" + opID + "/" }
+
 // SnapshotBundle is a bundle in the hub's blob store.
 type SnapshotBundle struct {
 	Digest string `json:"digest"`
@@ -150,31 +160,40 @@ type SnapshotReap struct {
 type SnapshotRestoreMode string
 
 const (
-	// SnapshotRestoreCheckout: a new checkout of the snapshot (a fork's), under the
-	// workdir root at .syre/checkouts/<chat sid>/<repo>, on branch syre/fork/<chat sid>.
+	// SnapshotRestoreCheckout: a checkout of the snapshot under the workdir root at
+	// .syre/checkouts/<Dir>/<repo>, on the repo's Branch at the snapshot's HEAD, with its
+	// uncommitted work uncommitted again (a fork's, a migration's, a machine switch's). A
+	// checkout Syre made of the same repository already there is reused: what it had
+	// uncommitted is stashed first. Every repo's checkout is made, or none.
 	SnapshotRestoreCheckout SnapshotRestoreMode = "checkout"
 	// SnapshotRestoreRevert: the chat's own checkout goes back to the snapshot
 	// (gitutil.RevertToSnapshot, refused for a merged branch).
 	SnapshotRestoreRevert SnapshotRestoreMode = "revert"
+	// SnapshotRestoreRemove: the checkouts a restore made (each repo's Worktree, only in
+	// the machine's layout) are removed: a later step of a migration or a switch failed.
+	SnapshotRestoreRemove SnapshotRestoreMode = "remove"
 )
 
 // SnapshotRestore (snapshot.restore, hub → syred) restores snapshots. OpID scopes the
-// bundles' downloads and names the answer.
+// bundles' downloads and names the answer. Dir names a checkout's folder (mode
+// checkout): .syre/checkouts/<Dir>/<repo>.
 type SnapshotRestore struct {
-	OpID    string                `json:"op_id"`
-	Mode    SnapshotRestoreMode   `json:"mode"`
-	ChatSID string                `json:"chat_sid"`
-	Repos   []SnapshotRestoreRepo `json:"repos"`
+	OpID  string                `json:"op_id"`
+	Mode  SnapshotRestoreMode   `json:"mode"`
+	Dir   string                `json:"dir,omitempty"`
+	Repos []SnapshotRestoreRepo `json:"repos"`
 }
 
 // SnapshotRestoreRepo is one repo of a restore: the snapshot commit Target, the bundle
 // carrying it (nil: the machine should have it), and where it goes. A checkout takes the
 // repo's history from Source (the machine's checkout of the repo, else a clone of its
-// remote, else an empty repository); a revert reverts Worktree.
+// remote, else an empty repository) and is on Branch; a revert reverts Worktree; a removal
+// removes Worktree.
 type SnapshotRestoreRepo struct {
 	RepoID   string           `json:"repo_id"`
 	Repo     string           `json:"repo"`
-	Target   string           `json:"target"`
+	Target   string           `json:"target,omitempty"`
+	Branch   string           `json:"branch,omitempty"`
 	Bundle   *SnapshotBundle  `json:"bundle,omitzero"`
 	Source   *TaskRepoBinding `json:"source,omitzero"`
 	Worktree string           `json:"worktree,omitempty"`
@@ -189,9 +208,52 @@ type SnapshotRestored struct {
 
 // SnapshotRestoredRepo is one repo of a restore: the checkout's path, or the error.
 // Missing: the machine lacks a commit the bundle assumes (the hub sends a full one).
+// Aborted: not restored because another repo of the restore failed. Reused: the checkout
+// was there already (Stashed names the stash holding what it had uncommitted). Source is
+// the repository on the machine a checkout was cloned from.
 type SnapshotRestoredRepo struct {
 	Repo    string `json:"repo"`
 	Path    string `json:"path,omitempty"`
+	Source  string `json:"source,omitempty"`
 	Error   string `json:"error,omitempty"`
 	Missing bool   `json:"missing,omitzero"`
+	Aborted bool   `json:"aborted,omitzero"`
+	Reused  bool   `json:"reused,omitzero"`
+	Stashed string `json:"stashed,omitempty"`
+}
+
+// SnapshotCapture (snapshot.capture, hub → syred) asks for a snapshot of each repo's
+// checkout now (gitutil.CreateWorktreeSnapshot, kind capture) and a bundle of it in the
+// hub's blob store (blob.put scoped to OpID), without what Have reaches. The machine's
+// refs of the capture are dropped once the bundle is written.
+type SnapshotCapture struct {
+	OpID  string                `json:"op_id"`
+	Repos []SnapshotCaptureRepo `json:"repos"`
+}
+
+// SnapshotCaptureRepo is one checkout to capture: Dir on the machine, Have the commits the
+// hub's shadow repo has.
+type SnapshotCaptureRepo struct {
+	Repo string   `json:"repo"`
+	Dir  string   `json:"dir"`
+	Have []string `json:"have,omitempty"`
+}
+
+// SnapshotCaptured (snapshot.captured, syred → hub, not spooled) answers a capture.
+type SnapshotCaptured struct {
+	OpID  string                 `json:"op_id"`
+	Repos []SnapshotCapturedRepo `json:"repos"`
+}
+
+// SnapshotCapturedRepo is one repo's capture: the snapshot Commit (HEAD itself when the
+// checkout is clean), HEAD, the branch checked out ("" detached), the bundle (nil: the
+// hub has everything), the files the snapshot left out, or the error.
+type SnapshotCapturedRepo struct {
+	Repo    string          `json:"repo"`
+	Commit  string          `json:"commit,omitempty"`
+	Head    string          `json:"head,omitempty"`
+	Branch  string          `json:"branch,omitempty"`
+	Bundle  *SnapshotBundle `json:"bundle,omitzero"`
+	Skipped []SnapshotSkip  `json:"skipped,omitempty"`
+	Error   string          `json:"error,omitempty"`
 }

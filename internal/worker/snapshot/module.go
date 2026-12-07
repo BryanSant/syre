@@ -69,7 +69,82 @@ func NewModule(r *hublink.Registry, host Host, logger *slog.Logger) *Module {
 	r.Handle(protocol.MsgSnapshotStored, m.onStored)
 	r.Handle(protocol.MsgSnapshotReap, m.onReap)
 	r.Handle(protocol.MsgSnapshotRestore, m.onRestore)
+	r.Handle(protocol.MsgSnapshotCapture, m.onCapture)
 	return m
+}
+
+func (m *Module) onCapture(ctx context.Context, env protocol.Envelope) {
+	p, err := protocol.DecodePayload[protocol.SnapshotCapture](env)
+	if err != nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(ctx, pullTimeout) // syred's lifetime, as a pull
+		defer cancel()
+		res := protocol.SnapshotCaptured{OpID: p.OpID}
+		for _, r := range p.Repos {
+			res.Repos = append(res.Repos, m.capture(ctx, p.OpID, r))
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return
+		}
+		m.host.Send(protocol.MsgSnapshotCaptured, res)
+	}()
+}
+
+// capture snapshots one checkout now and puts a bundle of it into the hub's blob store.
+func (m *Module) capture(ctx context.Context, opID string, r protocol.SnapshotCaptureRepo) protocol.SnapshotCapturedRepo {
+	out := protocol.SnapshotCapturedRepo{Repo: r.Repo}
+	fail := func(err error) protocol.SnapshotCapturedRepo {
+		out.Error = err.Error()
+		return out
+	}
+	dir, err := m.host.ValidateDir(r.Dir)
+	if err != nil {
+		return fail(err)
+	}
+	ref, err := gitutil.CaptureRef(opID, gitutil.RefSegmentFor(r.Repo))
+	if err != nil {
+		return fail(err)
+	}
+	snap, err := gitutil.CreateWorktreeSnapshot(ctx, dir, ref, gitutil.SnapshotOptions{Kind: gitutil.SnapshotCapture,
+		Limits: gitutil.SnapshotLimits{MaxFileBytes: gitutil.CaptureMaxFileBytes, MaxTotalBytes: gitutil.CaptureMaxTotalBytes},
+		Budget: gitutil.CaptureBudget})
+	defer func() {
+		if err := gitutil.DeleteRefsUnder(context.WithoutCancel(ctx), dir, gitutil.CaptureRefPrefix+opID+"/"); err != nil {
+			m.logger.Debug("drop a capture's ref failed", "dir", dir, "err", err)
+		}
+	}()
+	if err != nil {
+		return fail(err)
+	}
+	out.Commit, out.Head = snap.Commit, snap.Head
+	out.Branch = gitutil.CurrentBranch(ctx, dir)
+	for _, sk := range snap.Skipped {
+		out.Skipped = append(out.Skipped, protocol.SnapshotSkip{Path: sk.Path, Size: sk.Size, Reason: protocol.SnapshotSkipReason(sk.Reason)})
+	}
+	tmp, err := m.tmpDir()
+	if err != nil {
+		return fail(err)
+	}
+	file := filepath.Join(tmp, opID+"-"+gitutil.RefSegmentFor(r.Repo)+".bundle")
+	defer func() { _ = os.Remove(file) }() // in the hub's blob store (or not wanted) by then
+	ok, err := gitutil.WriteSnapshotBundle(ctx, dir, file, []string{ref}, r.Have)
+	if err != nil {
+		return fail(err)
+	}
+	if !ok {
+		return out
+	}
+	digest, size, err := digestOf(file)
+	if err != nil {
+		return fail(err)
+	}
+	if err := m.host.Upload(ctx, opID, "capture bundle", file, digest, size); err != nil {
+		return fail(err)
+	}
+	out.Bundle = &protocol.SnapshotBundle{Digest: digest, Size: size}
+	return out
 }
 
 // Record sends a turn's snapshots to the hub (spooled).
@@ -245,70 +320,189 @@ func (m *Module) onRestore(ctx context.Context, env protocol.Envelope) {
 		ctx, cancel := context.WithTimeout(ctx, restoreTimeout) // syred's lifetime, as a pull
 		defer cancel()
 		res := protocol.SnapshotRestored{OpID: p.OpID}
-		for _, r := range p.Repos {
-			res.Repos = append(res.Repos, m.restore(ctx, p, r))
+		switch p.Mode {
+		case protocol.SnapshotRestoreCheckout:
+			res.Repos = m.checkouts(ctx, p)
+		case protocol.SnapshotRestoreRevert:
+			for _, r := range p.Repos {
+				res.Repos = append(res.Repos, m.revert(ctx, p, r))
+			}
+		case protocol.SnapshotRestoreRemove:
+			for _, r := range p.Repos {
+				res.Repos = append(res.Repos, m.remove(ctx, r))
+			}
+		default:
+			for _, r := range p.Repos {
+				res.Repos = append(res.Repos, protocol.SnapshotRestoredRepo{Repo: r.Repo, Error: fmt.Sprintf("unknown restore mode %q", p.Mode)})
+			}
 		}
 		m.host.Send(protocol.MsgSnapshotRestored, res)
 	}()
 }
 
-// restore restores one repo of p.
-func (m *Module) restore(ctx context.Context, p protocol.SnapshotRestore, r protocol.SnapshotRestoreRepo) protocol.SnapshotRestoredRepo {
-	out := protocol.SnapshotRestoredRepo{Repo: r.Repo}
-	fail := func(err error) protocol.SnapshotRestoredRepo {
-		out.Error, out.Missing = err.Error(), errors.Is(err, gitutil.ErrBundlePrerequisite)
-		return out
+// restoreFailure is a repo's answer for err.
+func restoreFailure(repo string, err error) protocol.SnapshotRestoredRepo {
+	return protocol.SnapshotRestoredRepo{Repo: repo, Error: err.Error(), Missing: errors.Is(err, gitutil.ErrBundlePrerequisite)}
+}
+
+// revert puts a chat's checkout back to the snapshot.
+func (m *Module) revert(ctx context.Context, p protocol.SnapshotRestore, r protocol.SnapshotRestoreRepo) protocol.SnapshotRestoredRepo {
+	if !gitutil.ValidObjectName(r.Target) {
+		return restoreFailure(r.Repo, fmt.Errorf("invalid restore of %s", r.Repo))
 	}
-	if !gitutil.ValidObjectName(r.Target) || !gitutil.ValidRefSegment(p.ChatSID) {
-		return fail(fmt.Errorf("invalid restore of %s", r.Repo))
-	}
-	var repoDir string
-	switch p.Mode {
-	case protocol.SnapshotRestoreRevert:
-		dir, err := m.host.ValidateDir(r.Worktree)
-		if err != nil {
-			return fail(err)
-		}
-		repoDir = dir
-	case protocol.SnapshotRestoreCheckout:
-		dir, err := m.source(ctx, r)
-		if err != nil {
-			return fail(err)
-		}
-		repoDir = dir
-	default:
-		return fail(fmt.Errorf("unknown restore mode %q", p.Mode))
+	dir, err := m.host.ValidateDir(r.Worktree)
+	if err != nil {
+		return restoreFailure(r.Repo, err)
 	}
 	if r.Bundle != nil {
-		if err := m.fetch(ctx, p.OpID, repoDir, *r.Bundle); err != nil {
-			return fail(err)
+		if err := m.fetch(ctx, p.OpID, dir, *r.Bundle); err != nil {
+			return restoreFailure(r.Repo, err)
+		}
+		defer func() {
+			if err := gitutil.DeleteRefsUnder(context.WithoutCancel(ctx), dir, protocol.SnapshotPlaceRefPrefix(p.OpID)); err != nil {
+				m.logger.Debug("drop a revert's refs failed", "dir", dir, "err", err)
+			}
+		}()
+	}
+	if err := gitutil.RevertToSnapshot(ctx, dir, r.Target); err != nil {
+		return restoreFailure(r.Repo, err)
+	}
+	return protocol.SnapshotRestoredRepo{Repo: r.Repo, Path: dir}
+}
+
+// remove removes a checkout a restore made (only one in this machine's layout).
+func (m *Module) remove(ctx context.Context, r protocol.SnapshotRestoreRepo) protocol.SnapshotRestoredRepo {
+	root, err := m.host.WorkdirRoot()
+	if err != nil {
+		return restoreFailure(r.Repo, err)
+	}
+	l, ok := gitutil.SplitCheckoutPath(r.Worktree)
+	if !ok || l.Kind != gitutil.CheckoutsDir || !sameDir(l.Root, root) {
+		return restoreFailure(r.Repo, fmt.Errorf("%s is not a checkout a restore makes", r.Worktree))
+	}
+	if _, err := os.Lstat(r.Worktree); errors.Is(err, os.ErrNotExist) {
+		return protocol.SnapshotRestoredRepo{Repo: r.Repo, Path: r.Worktree}
+	}
+	if err := gitutil.RemoveCheckout(ctx, r.Worktree, false); err != nil {
+		return restoreFailure(r.Repo, err)
+	}
+	return protocol.SnapshotRestoredRepo{Repo: r.Repo, Path: r.Worktree}
+}
+
+// sameDir reports whether a and b name the same folder (symlinks resolved).
+func sameDir(a, b string) bool {
+	clean := func(p string) string {
+		p = filepath.Clean(filepath.FromSlash(p))
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return r
+		}
+		return p
+	}
+	return clean(a) == clean(b)
+}
+
+// placed is one repo of a checkout restore once its snapshot is in its source repository.
+type placed struct {
+	r      protocol.SnapshotRestoreRepo
+	source string
+	path   string
+	made   bool
+}
+
+// checkouts makes every repo's checkout of p, or none: first each repo's bundle goes into
+// its source repository (nothing is checked out until every one is there), then each
+// checkout is made (or a checkout Syre made there before is reused) and prepared; a
+// failure removes the checkouts this restore made.
+func (m *Module) checkouts(ctx context.Context, p protocol.SnapshotRestore) []protocol.SnapshotRestoredRepo {
+	out := make([]protocol.SnapshotRestoredRepo, len(p.Repos))
+	// abort answers the restore failed at repo failed (its error err; nil: recorded
+	// already): every repo without an error of its own was not restored because of it.
+	abort := func(failed int, err error) []protocol.SnapshotRestoredRepo {
+		if err != nil {
+			out[failed] = restoreFailure(p.Repos[failed].Repo, err)
+		}
+		for i, r := range p.Repos {
+			if out[i].Error == "" {
+				out[i] = protocol.SnapshotRestoredRepo{Repo: r.Repo, Aborted: true, Error: "not restored: " + p.Repos[failed].Repo + " failed"}
+			}
+		}
+		return out
+	}
+	root, err := m.host.WorkdirRoot()
+	if err != nil {
+		return abort(0, err)
+	}
+	if !gitutil.ValidRefSegment(p.Dir) {
+		return abort(0, fmt.Errorf("invalid checkout folder %q", p.Dir))
+	}
+	// 1. The snapshots, into each repo's source repository.
+	var plan []placed
+	failed := -1
+	for i, r := range p.Repos {
+		if !gitutil.ValidObjectName(r.Target) || !gitutil.ValidRef("heads/"+r.Branch) {
+			out[i], failed = restoreFailure(r.Repo, fmt.Errorf("invalid restore of %s", r.Repo)), i
+			continue
+		}
+		src, err := m.source(ctx, r)
+		if err == nil && r.Bundle != nil {
+			err = m.fetch(ctx, p.OpID, src, *r.Bundle)
+		}
+		if err != nil {
+			out[i], failed = restoreFailure(r.Repo, err), i
+			continue
+		}
+		plan = append(plan, placed{r: r, source: src, path: gitutil.CheckoutPath(root, p.Dir, gitutil.RefSegmentFor(r.Repo))})
+	}
+	// The bundles' refs (refs/syre/place/<op>/…) go from the source repositories once the
+	// checkouts hold what they named.
+	defer func() {
+		cctx := context.WithoutCancel(ctx)
+		for _, pl := range plan {
+			if err := gitutil.DeleteRefsUnder(cctx, pl.source, protocol.SnapshotPlaceRefPrefix(p.OpID)); err != nil {
+				m.logger.Debug("drop a restore's refs failed", "dir", pl.source, "err", err)
+			}
+		}
+	}()
+	if failed >= 0 {
+		return abort(failed, nil)
+	}
+	// 2. The checkouts.
+	undo := func() {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		for _, pl := range plan {
+			if pl.made {
+				if err := gitutil.RemoveCheckout(cctx, pl.path, false); err != nil {
+					m.logger.Warn("remove a restored checkout failed", "path", pl.path, "err", err)
+				}
+			}
 		}
 	}
-	switch p.Mode {
-	case protocol.SnapshotRestoreRevert:
-		if err := gitutil.RevertToSnapshot(ctx, repoDir, r.Target); err != nil {
-			return fail(err)
+	for i := range plan {
+		pl := &plan[i]
+		res := protocol.SnapshotRestoredRepo{Repo: pl.r.Repo, Path: pl.path, Source: pl.source}
+		if _, err := os.Lstat(pl.path); err == nil {
+			msg := "syre: left in " + pl.path + " by an earlier run, before restore " + p.OpID
+			stashed, err := gitutil.ReuseCheckoutForSnapshot(ctx, pl.source, pl.path, pl.r.Branch, pl.r.Target, msg)
+			if err != nil {
+				undo()
+				return abort(i, err)
+			}
+			res.Reused, res.Stashed = true, stashed
+		} else {
+			if err := gitutil.CheckoutSnapshot(ctx, pl.source, pl.path, pl.r.Branch, pl.r.Target); err != nil {
+				undo()
+				return abort(i, err)
+			}
+			pl.made = true
+			// A new checkout is prepared like any other (docs/design/checkouts.md), from its
+			// HEAD: the snapshot's base commit.
+			if err := m.prepare(ctx, pl.r, pl.source, root, pl.path, pl.r.Branch); err != nil {
+				undo()
+				return abort(i, err)
+			}
 		}
-		out.Path = repoDir
-	case protocol.SnapshotRestoreCheckout:
-		root, err := m.host.WorkdirRoot()
-		if err != nil {
-			return fail(err)
-		}
-		seg := gitutil.RefSegmentFor(r.Repo)
-		path := gitutil.CheckoutPath(root, p.ChatSID, seg)
-		branch := "syre/fork/" + p.ChatSID
-		if err := gitutil.CheckoutSnapshot(ctx, repoDir, path, branch, r.Target); err != nil {
-			return fail(err)
-		}
-		// A new checkout is prepared like any other (docs/design/checkouts.md), from its
-		// HEAD: the snapshot's base commit.
-		if err := m.prepare(ctx, r, repoDir, root, path, branch); err != nil {
-			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-			defer cancel()
-			return fail(errors.Join(err, gitutil.RemoveCheckout(cctx, path, false)))
-		}
-		out.Path = path
+		out[i] = res
 	}
 	return out
 }

@@ -304,7 +304,7 @@ func (h *Hub) syncDirectChatSession(ctx context.Context, cs store.ChatSession, t
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
 		protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-		protocol.EventSteerHeard, protocol.EventSyreNote:
+		protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 	if !turnOver || t.Status == protocol.TaskStatusIdle {
 		return
@@ -324,7 +324,7 @@ func (h *Hub) syncDirectChatSession(ctx context.Context, cs store.ChatSession, t
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
 		protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-		protocol.EventSteerHeard, protocol.EventSyreNote:
+		protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 	at := ev.At
 	if at.IsZero() {

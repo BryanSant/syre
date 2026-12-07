@@ -220,7 +220,44 @@ const (
 	// EventSteerHeard says the agent saw a message delivered into its running turn
 	// (AgentChatPrompt.Steer): MessageID is the steer's SteerID.
 	EventSteerHeard ChatEventKind = "steer_heard"
+	// EventMachineSwitched records the hub moving an idle chat to another machine in place
+	// (MachineSwitch, Text a one-line summary): its checkouts restored there from the
+	// hub's shadow repos, and its agent session moved along or replayed.
+	EventMachineSwitched ChatEventKind = "machine_switched"
 )
+
+// SwitchSession is how a chat's agent conversation followed it to another machine.
+type SwitchSession string
+
+const (
+	// SwitchSessionNative: the agent's own session file moved, and the chat resumes it.
+	SwitchSessionNative SwitchSession = "native"
+	// SwitchSessionReplay: a new agent session, whose first prompt carries a raw-tail
+	// replay of the chat's conversation.
+	SwitchSessionReplay SwitchSession = "replay"
+	// SwitchSessionNone: the chat had no conversation to carry.
+	SwitchSessionNone SwitchSession = "none"
+)
+
+// MachineSwitch is an EventMachineSwitched's detail.
+type MachineSwitch struct {
+	From      string        `json:"from"`
+	To        string        `json:"to"`
+	FromName  string        `json:"from_name,omitempty"`
+	ToName    string        `json:"to_name,omitempty"`
+	Session   SwitchSession `json:"session"`
+	Cwd       string        `json:"cwd,omitempty"`
+	AccountID string        `json:"account_id,omitempty"`
+	Model     string        `json:"model,omitempty"`
+	// FromOffline: the old machine was not linked, so the checkouts are the hub's latest
+	// stored turn's; Repos are the repos restored.
+	FromOffline bool     `json:"from_offline,omitzero"`
+	Repos       []string `json:"repos,omitempty"`
+	// ReplayTurns and ReplayOmitted say what a replay carries: the turns kept and the
+	// older ones left out.
+	ReplayTurns   int `json:"replay_turns,omitzero"`
+	ReplayOmitted int `json:"replay_omitted,omitzero"`
+}
 
 // ChatStatus is where an agent chat is (the chat window's "working / awaiting decision /
 // done / failed" pill): AgentChatEvent.Status and the stored chat's status.
@@ -266,6 +303,7 @@ type AgentChatEvent struct {
 	Usage       *AgentTokenUsage  `json:"usage,omitzero"`
 	RateLimit   *AgentRateLimit   `json:"rate_limit,omitzero"`
 	Error       *AgentChatError   `json:"error,omitzero"`
+	Switch      *MachineSwitch    `json:"switch,omitzero"`
 
 	// StopReason says why a turn ended (on turn_end).
 	StopReason StopReason `json:"stop_reason,omitempty"`

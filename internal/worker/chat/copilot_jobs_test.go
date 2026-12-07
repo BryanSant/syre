@@ -45,7 +45,7 @@ func TestCopilotACPJobs(t *testing.T) {
 			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 			protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
 			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventSyreNote,
-			protocol.EventNotice, protocol.EventSteerHeard:
+			protocol.EventNotice, protocol.EventSteerHeard, protocol.EventMachineSwitched:
 			got = append(got, "other "+string(ev.Kind))
 		}
 	}}

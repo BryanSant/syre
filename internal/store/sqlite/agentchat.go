@@ -228,7 +228,7 @@ func (s *SQLiteStore) SearchChatEvents(ctx context.Context, chatID, query string
 		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventThoughtDelta, protocol.EventPlan,
 			protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
 			protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob, protocol.EventError,
-			protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
+			protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 		}
 	}
 	if err := rows.Err(); err != nil {

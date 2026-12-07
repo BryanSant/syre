@@ -211,7 +211,7 @@ func TestManagerNormalTurnStampsSeq(t *testing.T) {
 			protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
 			protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob, protocol.EventError,
 			protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-			protocol.EventSyreNote:
+			protocol.EventSyreNote, protocol.EventMachineSwitched:
 		}
 	}
 	if !sawReady || !sawTool || !sawDelta {

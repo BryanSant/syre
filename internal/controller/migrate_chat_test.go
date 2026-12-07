@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,15 +15,16 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/worker"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 )
 
-// chatMigrateRig is a hub and two syreds with the mock chat engine, "small" (A, 8 GB)
-// and "big" (B, 64 GB), each with its own workdir root, a fake ssh first on PATH (as
-// newTransferRig), and an autopilot project whose repos have local origins. Issue
-// chats run there as the lease path opens them (SYR-RWCFE).
+// chatMigrateRig is a hub with shadow repos and two syreds with the mock chat engine,
+// "small" (A, 8 GB) and "big" (B, 64 GB), each with its own workdir root, and an autopilot
+// project whose repos have local origins. Issue chats run there as the lease path opens
+// them (SYR-RWCFE).
 type chatMigrateRig struct {
 	*chatServer
 	a, b           string
@@ -30,14 +32,18 @@ type chatMigrateRig struct {
 	rootA, rootB   string
 	proj           store.Project
 	repos          []store.Repo
+	// stopDaemon stops each syred (by id).
+	stopDaemon map[string]func()
 }
 
 func newChatMigrateRig(t *testing.T, repoNames ...string) *chatMigrateRig {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake ssh is a shell script")
-	}
+	return newChatMigrateRigWith(t, nil, repoNames...)
+}
 
+// newChatMigrateRigWith is newChatMigrateRig with the hub's configuration changed by mut.
+func newChatMigrateRigWith(t *testing.T, mut func(*config.ControllerConfig), repoNames ...string) *chatMigrateRig {
+	t.Helper()
 	evalDir := func() string {
 		d, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
@@ -45,8 +51,8 @@ func newChatMigrateRig(t *testing.T, repoNames ...string) *chatMigrateRig {
 		}
 		return d
 	}
-	r := &chatMigrateRig{chatServer: newChatServer(t), a: ids.UUID(), b: ids.UUID(), stateA: t.TempDir(), stateB: t.TempDir(),
-		rootA: evalDir(), rootB: evalDir()}
+	r := &chatMigrateRig{chatServer: newChatServerWith(t, filepath.Join(t.TempDir(), "hub.db"), mut), a: ids.UUID(), b: ids.UUID(), stateA: t.TempDir(), stateB: t.TempDir(),
+		rootA: evalDir(), rootB: evalDir(), stopDaemon: map[string]func(){}}
 	// The machines' sizes: small is 8 GB, big 64 GB (classes .../8g and .../64g). Each
 	// syred reports its own, in worker.hello and in the worker.facts that follows, so a
 	// later report cannot undo them.
@@ -62,21 +68,21 @@ func newChatMigrateRig(t *testing.T, repoNames ...string) *chatMigrateRig {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() { defer close(done); _ = d.Run(ctx) }()
-		t.Cleanup(func() { cancel(); <-done })
+		var once sync.Once
+		r.stopDaemon[id] = func() { once.Do(func() { cancel(); <-done }) }
+		t.Cleanup(r.stopDaemon[id])
 	}
 	start(r.a, "small", r.stateA, r.rootA, 8192)
 	start(r.b, "big", r.stateB, r.rootB, 65536)
 	ctx := context.Background()
 	for _, w := range []struct{ id, state string }{{r.a, r.stateA}, {r.b, r.stateB}} {
-		waitFor(t, 15*time.Second, "daemon connected with its keys and the mock chat account", func() bool {
-			_, kerr := r.st.GetTransferKey(ctx, w.id)
-			m, _ := filepath.Glob(filepath.Join(w.state, "transfer-hub-*.pub"))
+		waitFor(t, 15*time.Second, "daemon connected with the mock chat account", func() bool {
 			views, _ := r.h.agentAccountViews(ctx)
 			chat := false
 			for _, v := range views {
 				chat = chat || (v.Agent == "mock" && v.ChatSupported)
 			}
-			return r.h.IsWorkerConnected(w.id) && kerr == nil && len(m) == 1 && chat
+			return r.h.IsWorkerConnected(w.id) && chat
 		})
 		wk, err := r.st.GetWorker(ctx, w.id)
 		if err != nil {
@@ -164,7 +170,6 @@ func (r *chatMigrateRig) migrate(t *testing.T, ref string, req MigrateRequest) (
 	if req.To == "" {
 		req.To = "big"
 	}
-	req.DirectTarget = "receiver.test"
 	return r.svc.MigrateTask(ctx, ref, req)
 }
 
@@ -399,15 +404,15 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 	}
 
 	res, err := r.migrate(t, tk.SID, MigrateRequest{})
-	if err == nil || res.Stage != migrateStageApply || res.Repo != "lib" || !strings.Contains(res.Error, "not a checkout") {
+	if err == nil || res.Stage != string(migrateStageRestore) || !strings.Contains(res.Error, "lib: ") || !strings.Contains(res.Error, "is not a checkout") {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
 	if _, err := os.Stat(gitutil.CheckoutPath(r.rootB, tk.SID, "app")); !os.IsNotExist(err) {
 		t.Fatalf("app's checkout is still on big: %v", err)
 	}
-	appB := filepath.Join(r.rootB, "app")
+	appB := gitutil.CloneDir(r.rootB, "app")
 	if out := gitT(t, appB, "branch", "--list", "syre/"+tk.SID); out != "" {
-		t.Fatalf("big's checkout of app got the branch: %q", out)
+		t.Fatalf("big's clone of app got the branch: %q", out)
 	}
 	if b, err := os.ReadFile(filepath.Join(blocker, "mine.txt")); err != nil || string(b) != "mine\n" {
 		t.Fatalf("the folder in the way: %q %v", b, err)
@@ -418,7 +423,7 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 	}
 	failedMove := issueAttempt(t, r.st, tk.ID, 2)
 	if failedMove.Status != store.AttemptFailed || failedMove.FailureCategory != protocol.ErrKindMigration ||
-		failedMove.TaskID != task.ID || !strings.Contains(failedMove.Detail, "apply (lib)") {
+		failedMove.TaskID != task.ID || !strings.Contains(failedMove.Detail, "failed at restore") || !strings.Contains(failedMove.Detail, "lib: ") {
 		t.Fatalf("failed migration attempt %+v", failedMove)
 	}
 	if chats, _ := r.st.ListChatSessionsByIssue(ctx, tk.ID); len(chats) != 1 {
@@ -437,7 +442,7 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 		t.Fatalf("retry: %v", err)
 	}
 	sum, ok := out.Results[0].(MigrateSummary)
-	if !ok || sum.Moves != 4 || sum.Repos != 2 || sum.Attempt != 3 || sum.NewChatSID == "" || sum.To != "big" {
+	if !ok || sum.Repos != 2 || sum.Attempt != 3 || sum.NewChatSID == "" || sum.To != "big" || sum.FromOffline {
 		t.Fatalf("retry summary %+v", out.Results[0])
 	}
 	audits := migrateAudits(t, r.st, AuditTaskMigrate)
@@ -465,20 +470,20 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 // closed records the category, so the success on B teaches a rule (SYR-KX2YR's gap).
 func TestMigrateRunningTaskRecordsTheFailureCategory(t *testing.T) {
 	t.Parallel()
-	r := newMigrateRig(t, false, false)
+	r := newMigrateRig(t, false)
 	ctx := context.Background()
 	res, err := r.migrate(t, MigrateRequest{Reason: "the disk is full", FailureCategory: protocol.ErrKindDiskFull})
 	if err != nil {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
-	prev, _ := r.th.st.ListAttempts(ctx, "", r.task.ID)
+	prev, _ := r.st.ListAttempts(ctx, "", r.task.ID)
 	if len(prev) != 1 || prev[0].Status != store.AttemptFailed || prev[0].FailureCategory != protocol.ErrKindDiskFull || prev[0].ID != res.PrevAttemptID {
 		t.Fatalf("stopped attempt %+v", prev)
 	}
-	nt, _ := r.th.st.GetTask(ctx, res.NewTaskID)
+	nt, _ := r.st.GetTask(ctx, res.NewTaskID)
 	zero := 0
-	r.th.h.recordAdHocAttempt(ctx, nt, r.b, protocol.RunDigest{Agent: "mock", Status: store.AttemptCompleted}, protocol.TaskStatusCompleted, &zero)
-	rules, _ := r.th.st.ListPlacementRules(ctx, r.th.h.directiveClock())
+	r.h.recordAdHocAttempt(ctx, nt, r.b, protocol.RunDigest{Agent: "mock", Status: store.AttemptCompleted}, protocol.TaskStatusCompleted, &zero)
+	rules, _ := r.st.ListPlacementRules(ctx, r.h.directiveClock())
 	var got []store.PlacementRule
 	for _, rl := range rules {
 		if rl.Provenance == store.RuleProvenanceLearned {
@@ -488,7 +493,7 @@ func TestMigrateRunningTaskRecordsTheFailureCategory(t *testing.T) {
 	if len(got) != 1 || got[0].TargetKind != store.RuleTargetMachine || got[0].Target != r.b {
 		t.Fatalf("learned rules %+v", got)
 	}
-	_, _ = r.th.svc.CancelTask(ctx, nt.ID)
+	_, _ = r.svc.CancelTask(ctx, nt.ID)
 }
 
 // TestMigrateWhyUsesTheFailedAttemptBeforeTheTaskCatchesUp: the attempt records an oom
@@ -497,13 +502,119 @@ func TestMigrateRunningTaskRecordsTheFailureCategory(t *testing.T) {
 func TestMigrateWhyUsesTheFailedAttemptBeforeTheTaskCatchesUp(t *testing.T) {
 	t.Parallel()
 	m := &migration{fromName: "small", prev: store.Attempt{Status: store.AttemptFailed, FailureCategory: protocol.ErrKindOOM}}
-	reason, category := m.why(context.Background(), store.Task{Status: protocol.TaskStatusRunning})
+	reason, category := m.why(store.Task{Status: protocol.TaskStatusRunning})
 	if category != protocol.ErrKindOOM || reason != "the run on small failed with oom" {
 		t.Fatalf("reason %q, category %q", reason, category)
 	}
 	// A run that did not fail says nothing about failure.
 	m.prev = store.Attempt{} // still open
-	if _, category := m.why(context.Background(), store.Task{Status: protocol.TaskStatusRunning}); category != "" {
+	if _, category := m.why(store.Task{Status: protocol.TaskStatusRunning}); category != "" {
 		t.Fatalf("category %q for a running attempt", category)
+	}
+}
+
+// The D4 exit criterion for migration (docs/design/snapshots.md, "Captures"): an issue
+// chat's turn on small commits a file and leaves uncommitted work (an edit, an untracked
+// file, a deleted file); its snapshot reaches the hub; small goes offline. The migration
+// to big restores exactly that state there from the hub's shadow repo (the committed
+// HEAD and the uncommitted work), with nothing from small, and the chat carries on.
+func TestMigrateIssueChatFromAnOfflineMachine(t *testing.T) {
+	t.Parallel()
+	r := newChatMigrateRig(t, "app")
+	ctx := context.Background()
+	tk, err := r.st.CreateIssue(ctx, store.Issue{ProjectID: r.proj.ID, Kind: store.IssueKindFeature, Title: "Offline work",
+		Body:   "mock_write a.go package a\nmock_commit add a\nmock_write a.go package a // wip\nmock_write notes.txt wip\nmock_delete README.md",
+		Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock", Machine: "small"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: tk.ID, RepoID: r.repos[0].ID, BaseBranch: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	r.h.SchedulePending(ctx)
+	var task store.Task
+	var chat store.ChatSession
+	waitForState(t, 60*time.Second, "the issue's turn done on small and its snapshot on the hub", func() bool {
+		cur, _ := r.st.GetIssue(ctx, tk.ID)
+		tasks, _ := r.st.ListTasksByIssue(ctx, tk.ID)
+		if cur.Status != store.IssueStatusReview || len(tasks) != 1 {
+			return false
+		}
+		task = tasks[0]
+		chat, _ = r.st.GetChatSessionByTaskID(ctx, task.ID)
+		rows, _ := r.h.mods.snapshots.Rows(ctx, chat.ID)
+		return len(rows) == 1 && rows[0].State == snapshot.StateStored
+	}, func() string { return task.Status })
+	r.proj.Autopilot = false
+	if err := r.st.UpdateProject(ctx, r.proj); err != nil {
+		t.Fatal(err)
+	}
+	wtA := task.Worktrees[0].WorktreePath
+	headA := gitT(t, wtA, "rev-parse", "HEAD")
+	if msg := gitT(t, wtA, "log", "-1", "--format=%s"); msg != "add a" {
+		evs, _ := r.st.ListChatEvents(ctx, chat.ID, 0, 200)
+		var said []string
+		for _, e := range evs {
+			var ev protocol.AgentChatEvent
+			if json.Unmarshal([]byte(e.JSON), &ev, protocol.JSONOptions) == nil && (ev.Kind == protocol.EventMessage || ev.Kind == protocol.EventUserMessage) {
+				said = append(said, string(ev.Kind)+": "+ev.Text)
+			}
+		}
+		t.Fatalf("the turn's commit on small: %q (status %s)\n%s", msg, gitT(t, wtA, "status", "--porcelain"), strings.Join(said, "\n"))
+	}
+
+	// Small goes offline; what it had is on the hub.
+	r.stopDaemon[r.a]()
+	waitFor(t, 10*time.Second, "small offline", func() bool { return !r.h.IsWorkerConnected(r.a) })
+
+	res, err := r.migrate(t, tk.SID, MigrateRequest{})
+	if err != nil {
+		t.Fatalf("migrate: %v (%+v)", err, res)
+	}
+	if !res.FromOffline || len(res.Repos) != 1 || res.Repos[0].Source != snapshot.SourceTurn || res.Repos[0].Seq != 1 || res.Repos[0].Head != headA {
+		t.Fatalf("result %+v", res)
+	}
+	wt := gitutil.CheckoutPath(r.rootB, tk.SID, "app")
+	if res.Repos[0].Worktree != wt {
+		t.Fatalf("checkout on big at %q, want %q", res.Repos[0].Worktree, wt)
+	}
+	if got := gitT(t, wt, "rev-parse", "HEAD"); got != headA {
+		t.Fatalf("big's HEAD %s, small's %s", got, headA)
+	}
+	if got := gitT(t, wt, "symbolic-ref", "--short", "HEAD"); got != "syre/"+tk.SID {
+		t.Fatalf("big's branch %q", got)
+	}
+	if got := gitT(t, wt, "show", "HEAD:a.go"); got != "package a" {
+		t.Fatalf("committed a.go on big: %q", got)
+	}
+	if got := readFile(t, filepath.Join(wt, "a.go")); got != "package a // wip\n" {
+		t.Fatalf("a.go on big: %q", got)
+	}
+	if got := readFile(t, filepath.Join(wt, "notes.txt")); got != "wip\n" {
+		t.Fatalf("notes.txt on big: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(wt, "README.md")); !os.IsNotExist(err) {
+		t.Fatalf("README.md on big: %v", err)
+	}
+	status := gitT(t, wt, "status", "--porcelain")
+	for _, want := range []string{"M a.go", "D README.md", "?? notes.txt"} {
+		if !strings.Contains(status, want) {
+			t.Fatalf("git status on big lacks %q:\n%s", want, status)
+		}
+	}
+	if !strings.Contains(res.HandoffNote, "as the hub last had it") || !strings.Contains(res.HandoffNote, "small is offline") {
+		t.Fatalf("handoff note:\n%s", res.HandoffNote)
+	}
+	// The chat carries on on big, in that checkout.
+	cs, err := r.st.GetChatSessionByTaskID(ctx, res.NewTaskID)
+	if err != nil || cs.WorkerID != r.b || cs.IssueID != tk.ID {
+		t.Fatalf("new chat %+v %v", cs, err)
+	}
+	waitForState(t, 30*time.Second, "the issue in review after the run on big", func() bool {
+		cur, _ := r.st.GetIssue(ctx, tk.ID)
+		return cur.Status == store.IssueStatusReview
+	}, func() string { return "" })
+	if got := readFile(t, filepath.Join(wt, "notes.txt")); got != "wip\n" {
+		t.Fatalf("the run on big lost notes.txt: %q", got)
 	}
 }

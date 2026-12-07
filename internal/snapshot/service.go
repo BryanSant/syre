@@ -27,14 +27,15 @@ type Config struct {
 	DeliveredFor time.Duration
 	// FileBytes caps each side of a file the file view returns.
 	FileBytes int64
-	// ReplayBytes caps the raw-tail history a fork starts with.
-	ReplayBytes int
+	// ReplayTokens caps the raw-tail history a fork, or a chat switched to another machine
+	// without its agent session, starts with (tokenbudget.Estimate).
+	ReplayTokens int
 	// RestoreTimeout bounds a fork's or a revert's wait for the machine.
 	RestoreTimeout time.Duration
 }
 
 // DefaultConfig is the domain's configuration when none is given.
-var DefaultConfig = Config{DeliveredFor: 90 * 24 * time.Hour, FileBytes: 1 << 20, ReplayBytes: 96 << 10, RestoreTimeout: 10 * time.Minute}
+var DefaultConfig = Config{DeliveredFor: 90 * 24 * time.Hour, FileBytes: 1 << 20, ReplayTokens: DefaultReplayTokens, RestoreTimeout: 10 * time.Minute}
 
 // Deps is what a Service is built from.
 type Deps struct {
@@ -74,19 +75,20 @@ type Service struct {
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
 	// ops are the restores waiting for their machine's answer, by op id; fetches the
-	// commit fetches, by pull id.
-	ops     map[string]*restoreOp
-	fetches map[string]*fetchOp
+	// commit fetches, by pull id; captures the captures, by op id.
+	ops      map[string]*restoreOp
+	fetches  map[string]*fetchOp
+	captures map[string]*captureOp
 }
 
 // New builds the Service and attaches it to d.Fleet: it takes snapshot.turn (spooled),
-// snapshot.pushed and snapshot.restored, and pulls a machine's pending turns when it is
+// snapshot.pushed, snapshot.restored and snapshot.captured, and pulls a machine's pending turns when it is
 // current on a new link.
 func New(d Deps) *Service {
 	s := &Service{store: d.Store, shadows: d.Shadows, chats: d.Chats, repos: d.Repos, fleet: d.Fleet, blobs: d.Blobs, bus: d.Events,
 		updates: d.Updates, cfg: d.Config, lifetime: cmp.Or[context.Context](d.Lifetime, context.Background()),
 		logger: cmp.Or(d.Logger, slog.Default()), now: d.Now, locks: map[string]*sync.Mutex{}, ops: map[string]*restoreOp{},
-		fetches: map[string]*fetchOp{}}
+		fetches: map[string]*fetchOp{}, captures: map[string]*captureOp{}}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -96,8 +98,8 @@ func New(d Deps) *Service {
 	if s.cfg.FileBytes <= 0 {
 		s.cfg.FileBytes = DefaultConfig.FileBytes
 	}
-	if s.cfg.ReplayBytes <= 0 {
-		s.cfg.ReplayBytes = DefaultConfig.ReplayBytes
+	if s.cfg.ReplayTokens <= 0 {
+		s.cfg.ReplayTokens = DefaultConfig.ReplayTokens
 	}
 	if s.cfg.RestoreTimeout <= 0 {
 		s.cfg.RestoreTimeout = DefaultConfig.RestoreTimeout
@@ -106,6 +108,7 @@ func New(d Deps) *Service {
 		d.Fleet.Handle(protocol.MsgSnapshotTurn, s.onTurn)
 		d.Fleet.Handle(protocol.MsgSnapshotPushed, s.onPushed)
 		d.Fleet.Handle(protocol.MsgSnapshotRestored, s.onRestored)
+		d.Fleet.Handle(protocol.MsgSnapshotCaptured, s.onCaptured)
 		d.Fleet.Watch("", fleet.Watcher{Current: s.current})
 	}
 	return s
@@ -143,9 +146,9 @@ type ChatTarget struct {
 	Dir    string
 }
 
-// SpecFor is what the chat's turns snapshot (nil: nothing): its managed worktrees; else,
-// for a fork, the checkouts restored for it; else a person's own checkout when its repo
-// opted in (RepoSettings.Direct).
+// SpecFor is what the chat's turns snapshot (nil: nothing): its managed worktrees; else
+// the checkouts Syre restored for it (a fork's, a machine switch's); else a person's own
+// checkout when its repo opted in (RepoSettings.Direct).
 func (s *Service) SpecFor(ctx context.Context, t ChatTarget) (*protocol.TurnSnapshotSpec, error) {
 	if !s.stores() || !gitutil.ValidRefSegment(t.ChatSID) {
 		return nil, nil
@@ -157,10 +160,10 @@ func (s *Service) SpecFor(ctx context.Context, t ChatTarget) (*protocol.TurnSnap
 		}
 	}
 	if len(spec.Repos) == 0 {
-		f, err := s.store.Fork(ctx, t.ChatID)
+		c, err := s.store.Chat(ctx, t.ChatID)
 		switch {
 		case err == nil:
-			spec.Repos = append(spec.Repos, f.Repos...)
+			spec.Repos = append(spec.Repos, c.Checkouts...)
 		case !errors.Is(err, ErrNotFound):
 			return nil, err
 		}
@@ -193,8 +196,9 @@ func (s *Service) BeginTurn(ctx context.Context, t ChatTurn) (int, error) {
 	return s.store.BeginTurn(ctx, Chat{ID: t.ChatID, SID: t.ChatSID, ProjectID: t.ProjectID, IssueID: t.IssueID, MachineID: t.MachineID, CreatedAt: s.now().UTC()})
 }
 
-// TakePreamble is a fork's history, once: the first prompt of a forked chat carries it
-// ("" for any other chat, and after the first).
+// TakePreamble is a chat's history for its next prompt, once: a fork's first prompt, or
+// the first prompt after a machine switch without the agent's session ("" for any other
+// chat, and after the first).
 func (s *Service) TakePreamble(ctx context.Context, chatID string) (string, error) {
 	p, err := s.store.TakePreamble(ctx, chatID)
 	if errors.Is(err, ErrNotFound) {
@@ -504,7 +508,7 @@ func (s *Service) AcceptsUpload(ctx context.Context, machine, scope string) bool
 	if scope == "" {
 		return false
 	}
-	if s.fetchScope(machine, scope) {
+	if s.fetchScope(machine, scope) || s.captureScope(machine, scope) {
 		return true
 	}
 	row, err := s.store.ByPull(ctx, scope)
@@ -531,7 +535,7 @@ func (s *Service) ReferencedDigests(ctx context.Context) ([]blob.Digest, error) 
 		}
 	}
 	s.mu.Unlock()
-	for _, d := range s.fetchDigests() {
+	for _, d := range append(s.fetchDigests(), s.captureDigests()...) {
 		out = append(out, blob.Digest(d))
 	}
 	return out, nil

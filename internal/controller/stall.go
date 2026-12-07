@@ -883,7 +883,7 @@ func (h *Hub) stallOnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent)
 	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
-		protocol.EventJob, protocol.EventTitle, protocol.EventSyreNote, protocol.EventNotice:
+		protocol.EventJob, protocol.EventTitle, protocol.EventSyreNote, protocol.EventNotice, protocol.EventMachineSwitched:
 		return
 	}
 	if cs.QuestionID != "" {
@@ -903,7 +903,7 @@ func (h *Hub) stallOnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent)
 		d.Floor = now
 		d.View.StalledAt = time.Time{}
 		d.resetLadder()
-	case protocol.EventSteerHeard:
+	case protocol.EventSteerHeard, protocol.EventMachineSwitched:
 		if r := h.stalls.recs[cs.ID]; r != nil && ev.MessageID != "" && ev.MessageID == r.doc.SteerID {
 			r.doc.View.NoteHeard = true
 		}

@@ -91,7 +91,7 @@ func TestLiveCodex(t *testing.T) {
 			protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK,
 			protocol.EventRateLimit, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
 			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-			protocol.EventSteerHeard, protocol.EventSyreNote:
+			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 		}
 	}
 	if end.Kind != protocol.EventTurnEnd || end.StopReason != "end_turn" || !strings.Contains(msg, "OK") || !strings.Contains(deltas, "OK") {

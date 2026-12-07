@@ -46,7 +46,7 @@ type CommandCall struct {
 func streamProgress(kind protocol.ChatEventKind) bool {
 	switch kind {
 	case protocol.EventStatus, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSessionReady,
-		protocol.EventSteerHeard:
+		protocol.EventSteerHeard, protocol.EventMachineSwitched:
 		return false
 	case protocol.EventMessageDelta, protocol.EventMessage, protocol.EventThoughtDelta, protocol.EventToolCall,
 		protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventTurnEnd,
@@ -97,7 +97,7 @@ func (c *chatState) noteProgress(ev protocol.AgentChatEvent, now time.Time) {
 		protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK,
 		protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
 		protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-		protocol.EventSyreNote:
+		protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 }
 

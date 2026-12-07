@@ -7,45 +7,44 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/snapshot"
 	"github.com/BryanSant/syre/internal/store"
 )
 
-// Task migration (SYR-M7HZ5, SYR-RWCFE): move a task from the machine it ran on (A) to
-// another (B) and carry on there. MigrateTask
+// Task migration (SYR-M7HZ5, SYR-RWCFE; docs/design/transfer-channel.md "Task
+// migration"): move a task from the machine it ran on (A) to another (B) and carry on
+// there. Its repos travel through the hub's shadow repos (docs/design/snapshots.md), never
+// a remote and never machine to machine. MigrateTask
 //
 //  1. stops the session on A (a cancel with its grace period) unless it already ended;
 //     an issue chat (SYR-RWCFE) is closed, after its issue's lease went to the new
 //     task, so the stop does not end the issue's run;
-//  2. captures the state of each of its repos: the commits of the task's branch as a
-//     bundle (or through a remote both machines share) and, when the work tree has
-//     uncommitted or untracked files, a worktree tarball, both through the transfer
-//     channel (Hub.MoveRepoState: direct ssh, then the hub relay; the commits through
-//     the shared remote when the request opts in);
-//  3. provisions a checkout of each repo on B (the one it has, else a clone of A's
-//     remote, else a new repository), makes Syre's checkout of it on the task's branch
-//     (docs/design/checkouts.md) and restores the files: an issue chat and a
-//     multi-repo task get <workdir root>/.syre/checkouts/<issue>/<repo>, where an issue
-//     chat finds them, a single-repo session <workdir root>/.syre/checkouts/<task>-m<n>/<repo>;
-//  4. starts the agent on B in that worktree with a handoff note: what the task was
-//     doing, why it moved, the files changed and the last updates. Agents keep their
-//     sessions on the machine that ran them, so none resumes across machines yet: B
-//     starts a new session (a new task, or a new chat of the issue) with the note;
+//  2. brings each repo's state into its shadow repo: a capture of A's checkout now
+//     (snapshot.Capture: the commits and the uncommitted work, one incremental bundle
+//     over A's link), or, when A is not linked, the chat's latest turn the hub stored;
+//  3. restores it on B (snapshot.Place): a checkout of B's repository of each repo on the
+//     task's branch at exactly that HEAD with the uncommitted work uncommitted again,
+//     prepared like any new checkout; an issue chat and a multi-repo task get
+//     <workdir root>/.syre/checkouts/<issue>/<repo>, where an issue chat finds them, a
+//     single-repo session <workdir root>/.syre/checkouts/<task>-m<n>/<repo>;
+//  4. starts the agent on B in that checkout with a handoff note: what the task was doing,
+//     why it moved, the files changed and the last updates; B starts a new session (a new
+//     task, or a new chat of the issue);
 //  5. records a new attempt (cause migration) linked to the task's previous one.
 //
 // A failure at any step leaves A's checkouts as they were (nothing there is touched),
-// drops what was set up on B (every repo's checkout Syre made, a repository it
-// created), records the attempt as failed with the reason, and leaves the old task
-// stopped, where the user can migrate it again or requeue it; an issue chat's issue
-// gets its lease back (the old chat did not stop) or is released. Each migration is
-// audited (task.migrate or task.migrate.failed) and noted on the tasks' timelines.
+// removes the checkouts made on B, records the attempt as failed with the reason, and
+// leaves the old task stopped, where the user can migrate it again or requeue it; an
+// issue chat's issue gets its lease back (the old chat did not stop) or is released. Each
+// migration is audited (task.migrate or task.migrate.failed) and noted on the tasks'
+// timelines.
 
 // Audit actions of task migration.
 const (
@@ -67,22 +66,14 @@ type MigrateRequest struct {
 	// succeeds teaches a placement rule (learned_rules.go).
 	Reason          string             `json:"reason,omitempty"`
 	FailureCategory protocol.ErrorKind `json:"failure_category,omitempty"`
-	// Paths and DirectTarget are passed to the transfer channel (MoveRequest).
-	Paths        []string `json:"paths,omitempty"`
-	DirectTarget string   `json:"direct_target,omitempty"`
 	// GraceS is the stop grace period on A (default protocol.DefaultStopGraceS).
 	GraceS int `json:"grace_s,omitzero"`
 }
 
-// worktreePaths are the transfer paths of a migration's worktree tarball: a tarball
-// never goes through a remote, so a request that limits the move to the shared remote
-// (for the commits) leaves the tarball on the default paths.
-func worktreePaths(paths []string) []string {
-	out := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return p == protocol.TransferPathRemote })
-	if len(out) == 0 {
-		return nil
-	}
-	return out
+// MovedFile is a file the moved work changed.
+type MovedFile struct {
+	Path   string             `json:"path"`
+	Status gitutil.FileStatus `json:"status"`
 }
 
 // MigrateResult says what moved where.
@@ -103,27 +94,21 @@ type MigrateResult struct {
 	Attempt       int    `json:"attempt"`
 	AttemptID     string `json:"attempt_id,omitempty"`
 	PrevAttemptID string `json:"prev_attempt_id,omitempty"`
-	// Branch, Head, Checkout, Worktree, Committed and Uncommitted describe the first
-	// repo (the only one, for most tasks); Repos has every repo.
-	Branch string `json:"branch,omitempty"`
-	Head   string `json:"head,omitempty"`
-	// Checkout and Worktree are on To; CheckoutCloned / CheckoutCreated say how the
-	// checkout came to be (neither: it was there).
-	Checkout        string `json:"checkout,omitempty"`
-	CheckoutCloned  bool   `json:"checkout_cloned,omitzero"`
-	CheckoutCreated bool   `json:"checkout_created,omitzero"`
-	Worktree        string `json:"worktree,omitempty"`
-	// Workdir is where the session runs on To: the worktree, or the issue directory
-	// that holds every repo's worktree.
-	Workdir string              `json:"workdir,omitempty"`
-	Repos   []MigrateRepoResult `json:"repos,omitempty"`
-	// Moves are the transfers: per repo the bundle, then the worktree tarball (when
-	// there were uncommitted files).
-	Moves       []MoveResult           `json:"moves"`
-	Committed   []protocol.MigrateFile `json:"committed,omitempty"`
-	Uncommitted []protocol.MigrateFile `json:"uncommitted,omitempty"`
-	Restored    int                    `json:"restored,omitzero"`
-	Removed     int                    `json:"removed,omitzero"`
+	// FromOffline: From was not linked, so the work carried on from the latest turn the
+	// hub had stored (a newer one it never received stayed on From: Note says so).
+	FromOffline bool   `json:"from_offline,omitzero"`
+	Note        string `json:"note,omitempty"`
+	// Branch, Head, Worktree, Committed and Uncommitted describe the first repo (the only
+	// one, for most tasks); Repos has every repo.
+	Branch   string `json:"branch,omitempty"`
+	Head     string `json:"head,omitempty"`
+	Worktree string `json:"worktree,omitempty"`
+	// Workdir is where the session runs on To: the checkout, or the issue directory that
+	// holds every repo's checkout.
+	Workdir     string              `json:"workdir,omitempty"`
+	Repos       []MigrateRepoResult `json:"repos,omitempty"`
+	Committed   []MovedFile         `json:"committed,omitempty"`
+	Uncommitted []MovedFile         `json:"uncommitted,omitempty"`
 	// ResumeNote says why a new session started on To with the handoff note.
 	ResumeNote  string `json:"resume_note,omitempty"`
 	HandoffNote string `json:"handoff_note,omitempty"`
@@ -133,42 +118,38 @@ type MigrateResult struct {
 	Error string `json:"error,omitempty"`
 }
 
-// MigrateRepoResult is one repo of a migration.
+// MigrateRepoResult is one repo of a migration: the state that moved (Commit: the
+// snapshot of its uncommitted work, Head when there was none; Source: a capture, or the
+// stored turn Seq) and its checkout on To.
 type MigrateRepoResult struct {
-	Repo            string                 `json:"repo"`
-	Branch          string                 `json:"branch,omitempty"`
-	Head            string                 `json:"head,omitempty"`
-	Checkout        string                 `json:"checkout,omitempty"`
-	CheckoutCloned  bool                   `json:"checkout_cloned,omitzero"`
-	CheckoutCreated bool                   `json:"checkout_created,omitzero"`
-	Worktree        string                 `json:"worktree,omitempty"`
-	Reused          bool                   `json:"reused,omitzero"`
-	Stashed         string                 `json:"stashed,omitempty"`
-	Committed       []protocol.MigrateFile `json:"committed,omitempty"`
-	Uncommitted     []protocol.MigrateFile `json:"uncommitted,omitempty"`
-	Restored        int                    `json:"restored,omitzero"`
-	Removed         int                    `json:"removed,omitzero"`
+	Repo        string                  `json:"repo"`
+	Branch      string                  `json:"branch,omitempty"`
+	Head        string                  `json:"head,omitempty"`
+	Commit      string                  `json:"commit,omitempty"`
+	Source      snapshot.StateSource    `json:"source"`
+	Seq         int                     `json:"seq,omitzero"`
+	Worktree    string                  `json:"worktree,omitempty"`
+	Reused      bool                    `json:"reused,omitzero"`
+	Stashed     string                  `json:"stashed,omitempty"`
+	Committed   []MovedFile             `json:"committed,omitempty"`
+	Uncommitted []MovedFile             `json:"uncommitted,omitempty"`
+	Skipped     []protocol.SnapshotSkip `json:"skipped,omitempty"`
 }
 
-// Migration stages, for MigrateResult.Stage.
+// MigrateStage is where a migration stopped.
+type MigrateStage string
+
 const (
-	migrateStageStop     = "stop"
-	migrateStageInspect  = "inspect"
-	migrateStageCheckout = "checkout"
-	migrateStageBundle   = "bundle"
-	migrateStageWorktree = "worktree"
-	migrateStageApply    = "apply"
-	migrateStageStart    = "start"
+	migrateStageStop    MigrateStage = "stop"
+	migrateStageCapture MigrateStage = "capture"
+	migrateStageRestore MigrateStage = "restore"
+	migrateStageStart   MigrateStage = "start"
 )
 
-// migrations guards against two migrations of one task at once, and remembers the
-// checkouts migrated issue chats use on their new machine.
+// migrations guards against two migrations of one task at once.
 type migrations struct {
 	mu     sync.Mutex
 	active map[string]bool
-	// checkouts: worker id + issue id + repo name -> the checkout a migration put
-	// there, for the chat's bindings until the machine reports it.
-	checkouts map[string]string
 }
 
 func (m *migrations) begin(taskID string) bool {
@@ -190,24 +171,35 @@ func (m *migrations) end(taskID string) {
 	delete(m.active, taskID)
 }
 
-func migratedCheckoutKey(workerID, issueID, repo string) string {
-	return workerID + "\x00" + issueID + "\x00" + repo
+// placedSources remembers the repository on a machine each checkout a migration or a
+// machine switch restored was cloned from, for the work's bindings there until the
+// machine reports a checkout of the repo (a repo without a remote has no other source).
+type placedSources struct {
+	mu      sync.Mutex
+	sources map[string]string
 }
 
-func (m *migrations) setCheckout(workerID, issueID, repo, path string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.checkouts == nil {
-		m.checkouts = map[string]string{}
+func placedKey(workerID, workID, repo string) string {
+	return workerID + "\x00" + workID + "\x00" + repo
+}
+
+func (p *placedSources) set(workerID, workID, repo, path string) {
+	if path == "" {
+		return
 	}
-	m.checkouts[migratedCheckoutKey(workerID, issueID, repo)] = path
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.sources == nil {
+		p.sources = map[string]string{}
+	}
+	p.sources[placedKey(workerID, workID, repo)] = path
 }
 
-// checkout is the checkout a migration set up for the issue's repo on workerID.
-func (m *migrations) checkout(workerID, issueID, repo string) string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.checkouts[migratedCheckoutKey(workerID, issueID, repo)]
+// get is the source of the checkout restored for work's repo on workerID ("" none).
+func (p *placedSources) get(workerID, workID, repo string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.sources[placedKey(workerID, workID, repo)]
 }
 
 // handleMigrateTask is POST /api/tasks/{id}/migrate.
@@ -249,7 +241,7 @@ func (s *FleetService) MigrateTask(ctx context.Context, taskRef string, req Migr
 	if ref := strings.TrimSpace(req.To); ref != "" {
 		to = h.resolveMachine(ctx, ref)
 	}
-	res := MigrateResult{TaskID: t.ID, TaskSID: t.SID, From: from, To: to, Moves: []MoveResult{}}
+	res := MigrateResult{TaskID: t.ID, TaskSID: t.SID, From: from, To: to}
 	switch {
 	case to == "":
 		return res, refuse("name the machine to move it to")
@@ -263,6 +255,8 @@ func (s *FleetService) MigrateTask(ctx context.Context, taskRef string, req Migr
 		return res, refuse("a terminal does not migrate")
 	case t.Origin == protocol.TaskOriginExternal:
 		return res, refuse("task %s was started outside Syre", t.SID)
+	case h.mods.snapshots == nil:
+		return res, refuse("this hub keeps no shadow repos, which a migration moves the work through")
 	}
 	var chat *store.ChatSession
 	var issue *store.Issue
@@ -272,7 +266,7 @@ func (s *FleetService) MigrateTask(ctx context.Context, taskRef string, req Migr
 		case cs.QuestionID != "" || cs.ForkOf != "":
 			return res, refuse("task %s is a side conversation; it does not migrate", t.SID)
 		case cs.IssueID == "" || terr != nil:
-			return res, refuse("task %s runs as an agent chat without an issue; only issue chats migrate", t.SID)
+			return res, refuse("task %s runs as an agent chat without an issue; switch the chat to another machine instead", t.SID)
 		case tk.Status == store.IssueStatusDone:
 			return res, refuse("issue %s is done", tk.SID)
 		case tk.Lease != nil && tk.Lease.TaskID != "" && tk.Lease.TaskID != t.ID:
@@ -283,10 +277,12 @@ func (s *FleetService) MigrateTask(ctx context.Context, taskRef string, req Migr
 	if _, err := s.store.GetWorker(ctx, to); err != nil {
 		return res, refuse("no machine %s", req.To)
 	}
-	for _, id := range []string{from, to} {
-		if !h.IsWorkerConnected(id) {
-			return res, refuse("machine %s is not connected", h.workerLabel(ctx, id))
-		}
+	if !h.IsWorkerConnected(to) {
+		return res, refuse("machine %s is not connected", h.workerLabel(ctx, to))
+	}
+	fromOnline := h.IsWorkerConnected(from)
+	if !fromOnline && chat == nil {
+		return res, refuse("machine %s is not connected, and only an issue chat's work moves from an offline machine (the hub keeps its turns)", h.workerLabel(ctx, from))
 	}
 	if err := h.migrationHold(ctx, t, to); err != nil {
 		return res, err
@@ -303,8 +299,14 @@ func (s *FleetService) MigrateTask(ctx context.Context, taskRef string, req Migr
 	defer h.migrating.end(t.ID)
 
 	ctx = withDefaultAuditActor(ctx, "system", auditSourceWS)
-	m := &migration{s: s, h: h, req: req, task: t, from: from, to: to, res: &res, chat: chat, issue: issue,
+	m := &migration{s: s, h: h, req: req, task: t, from: from, to: to, res: &res, chat: chat, issue: issue, fromOnline: fromOnline,
 		fromName: h.workerLabel(ctx, from), toName: h.workerLabel(ctx, to), cause: causeFrom(ctx)}
+	if !fromOnline {
+		// Nothing is stopped there: what moves is what the hub has.
+		if _, err := m.repoStates(ctx, false); err != nil {
+			return res, refuse("machine %s is not connected and %v", m.fromName, err)
+		}
+	}
 	if chat != nil {
 		if err := m.takeLease(ctx); err != nil {
 			return res, err
@@ -324,6 +326,7 @@ type migration struct {
 	task             store.Task
 	from, to         string
 	fromName, toName string
+	fromOnline       bool
 	cause            store.Cause
 	prev             store.Attempt // the attempt this one continues (zero: none)
 	n                int           // this attempt's number
@@ -331,6 +334,8 @@ type migration struct {
 	reason           string
 	category         protocol.ErrorKind
 	repos            []*migrateRepo
+	capture          snapshot.Capture
+	placed           []snapshot.RestoredRepo
 	// stopped: this migration stopped a live session on A.
 	stopped bool
 
@@ -348,14 +353,17 @@ type migration struct {
 	chatStopSeen bool // the old chat stopped (or was not running)
 }
 
-// migrateRepo is one repo of the task: where it is on A and what it became on B.
+// migrateRepo is one repo of the task: where it was on A and the state that moves.
 type migrateRepo struct {
-	name      string // the repo's name (the binding's, else A's checkout directory's)
-	dir, base string // A's work tree and the commit the task started from
-	insp      protocol.MigrateInspectResult
-	co        protocol.MigrateCheckoutResult
-	applied   protocol.MigrateApplyResult
-	isApplied bool
+	name   string // the repo's name (the binding's, else A's checkout directory's)
+	repoID string
+	dir    string // A's checkout
+	source string // the repository on A it was cloned from ("" unknown)
+	base   string // the commit the task started from
+	branch string // the checkout's branch as the hub recorded it
+	state  snapshot.RepoState
+	committed,
+	uncommitted []MovedFile
 }
 
 func (m *migration) numberAttempt(ctx context.Context) {
@@ -416,7 +424,7 @@ func (m *migration) renewLease(ctx context.Context) {
 	if !m.leaseTaken {
 		return
 	}
-	_, _ = m.h.store.RenewLeases(ctx, m.to, []string{m.issue.ID}, time.Now(), m.h.issueLeaseTTL(ctx))
+	_, _ = m.h.store.RenewLeases(ctx, m.to, []string{m.issue.ID}, time.Now(), m.h.issueLeaseTTL(ctx)) //nolint:errcheck // a lapsed renewal is retried on the next step
 }
 
 // giveBackLease undoes takeLease after a failure: the lease goes back to the old task
@@ -451,6 +459,7 @@ func (m *migration) giveBackLease(ctx context.Context) {
 
 func (m *migration) run(ctx context.Context) error {
 	h, t := m.h, m.task
+	defer func() { h.mods.snapshots.Release(context.WithoutCancel(ctx), m.capture) }()
 
 	// 1. Stop the session on A.
 	if m.chat != nil {
@@ -472,53 +481,52 @@ func (m *migration) run(ctx context.Context) error {
 	// The attempt it continues: read after the stop, which recorded the run's outcome.
 	m.numberAttempt(ctx)
 	m.recordStopCategory(ctx)
-	m.reason, m.category = m.why(ctx, t)
+	m.reason, m.category = m.why(t)
 
-	// 2. What A's work trees hold.
-	sources := migrationSources(t)
-	if len(sources) == 0 {
-		return m.fail(ctx, migrateStageInspect, "", errors.New("the task has no work tree on "+m.fromName))
+	// 2. Each repo's state, in the hub's shadow repo.
+	repo, err := m.repoStates(ctx, m.fromOnline && h.IsWorkerConnected(m.from))
+	if err != nil {
+		return m.fail(ctx, migrateStageCapture, repo, err)
 	}
-	for _, r := range sources {
-		insp, err := requestAs[protocol.MigrateInspectResult](ctx, h, m.from, protocol.MsgMigrateInspect,
-			protocol.MigrateInspectPayload{Dir: r.dir, BaseSHA: r.base}, 3*time.Minute)
-		if err == nil && !insp.OK {
-			err = errors.New(insp.Error)
-		}
-		if err != nil {
-			return m.fail(ctx, migrateStageInspect, r.name, err)
-		}
-		if insp.Branch == "" {
-			return m.fail(ctx, migrateStageInspect, r.name, fmt.Errorf("%s has a detached HEAD; check out a branch to migrate it", insp.Worktree))
-		}
-		r.insp = insp
-		r.name = cmp.Or(r.name, insp.RepoName)
-		m.repos = append(m.repos, r)
-	}
-	first := m.repos[0].insp
-	m.res.Branch, m.res.Head = first.Branch, first.Head
-	m.res.Committed, m.res.Uncommitted = first.Committed, first.Uncommitted
+	first := m.repos[0]
+	m.res.Branch, m.res.Head = first.branch, first.state.Head
+	m.res.Committed, m.res.Uncommitted = first.committed, first.uncommitted
+	m.renewLease(ctx)
 
-	// 3. Each repo on B, one after the other; a failure rolls back every repo.
-	issueDir := m.issueDir()
-	for i, r := range m.repos {
-		if err := m.moveRepo(ctx, r, i, issueDir); err != nil {
-			return err
-		}
-		m.renewLease(ctx)
+	// 3. The checkouts on B, every repo or none.
+	place := snapshot.PlaceRequest{Machine: m.to, Dir: m.checkoutDir()}
+	for _, r := range m.repos {
+		place.Repos = append(place.Repos, snapshot.PlaceRepo{RepoID: r.repoID, Repo: r.name, Target: r.state.Commit,
+			Base: cmp.Or(r.base, r.state.Base), Branch: r.branch})
 	}
+	placed, err := h.mods.snapshots.Place(ctx, place)
+	if err != nil {
+		return m.fail(ctx, migrateStageRestore, "", err)
+	}
+	m.placed = placed
+	for i, p := range placed {
+		r := m.repos[i]
+		if m.chat != nil {
+			h.placed.set(m.to, m.issue.ID, r.name, p.Source)
+		}
+		m.res.Repos = append(m.res.Repos, MigrateRepoResult{Repo: r.name, Branch: r.branch, Head: r.state.Head, Commit: r.state.Commit,
+			Source: r.state.Source, Seq: r.state.Seq, Worktree: p.Path, Reused: p.Reused, Stashed: p.Stashed,
+			Committed: r.committed, Uncommitted: r.uncommitted, Skipped: r.state.Skipped})
+	}
+	m.res.Worktree = placed[0].Path
 	m.res.Workdir = m.res.Worktree
-	if issueDir != "" && (m.chat != nil || len(m.repos) > 1) {
-		m.res.Workdir = filepath.Dir(m.res.Worktree)
+	if m.chat != nil || len(m.repos) > 1 {
+		m.res.Workdir = parentDirOf(placed[0].Path) // the issue's (or task's) folder of checkouts
 	}
+	m.renewLease(ctx)
 
 	// 4. Start on B.
-	// No agent resumes its own session on another machine: every driver keeps its sessions
-	// in the machine's own files (~/.claude/projects, ~/.codex/sessions, ...).
-	m.res.ResumeNote = t.Agent + " keeps its sessions on the machine that ran them, so a new session started with the handoff note"
+	// The session starts anew with the handoff note: a migration moves a run (a new task,
+	// a new chat of the issue); a chat moved in place is a machine switch (chat_switch.go),
+	// which takes the agent's own session along where it can.
+	m.res.ResumeNote = t.Agent + " starts a new session on " + m.toName + " with the handoff note"
 	note := m.handoffNote(ctx, t, m.repos)
 	m.res.HandoffNote = note
-	var err error
 	if m.chat != nil {
 		err = m.startChat(ctx, t, note)
 	} else {
@@ -531,10 +539,135 @@ func (m *migration) run(ctx context.Context) error {
 	return nil
 }
 
-// issueDir names the directory the checkouts go into on B ("" for a single-repo
-// session's own, <task sid>-m<n>): an issue chat's issue, or the issue (else
-// the task) of a multi-repo task.
-func (m *migration) issueDir() string {
+// repoStates resolves the task's repos and brings each one's state into its shadow repo:
+// a capture of A's checkouts when capture is set, else the latest turn of the chat the
+// hub stored. On failure it names the repo ("" for all).
+func (m *migration) repoStates(ctx context.Context, capture bool) (string, error) {
+	h := m.h
+	sources := migrationSources(m.task)
+	if len(sources) == 0 {
+		return "", errors.New("the task has no checkout on " + m.fromName)
+	}
+	m.repos = m.repos[:0]
+	for _, r := range sources {
+		repo, ok := h.workRepo(ctx, m.task, r.name, r.source, r.dir)
+		if !ok {
+			return r.name, fmt.Errorf("the hub knows no repo for %s; add it to a project to migrate it", r.dir)
+		}
+		r.repoID, r.name = repo.ID, cmp.Or(r.name, repo.Name)
+		m.repos = append(m.repos, r)
+	}
+	var states map[string]snapshot.RepoState
+	if capture {
+		req := snapshot.CaptureRequest{Machine: m.from}
+		for _, r := range m.repos {
+			req.Repos = append(req.Repos, snapshot.CaptureRepo{RepoID: r.repoID, Repo: r.name, Dir: r.dir})
+			if r.base != "" {
+				req.Have = append(req.Have, r.base)
+			}
+		}
+		c, err := h.mods.snapshots.Capture(ctx, req)
+		if err != nil {
+			return "", err
+		}
+		m.capture = c
+		states = statesByRepo(c.Repos)
+	} else {
+		if m.chat == nil {
+			return "", errors.New("the hub keeps no snapshots of a task's work outside a chat")
+		}
+		got, pending, err := h.mods.snapshots.Latest(ctx, []string{m.chat.ID})
+		if err != nil {
+			return "", err
+		}
+		states = statesByRepo(got)
+		m.res.FromOffline = true
+		if pending {
+			m.res.Note = "the newest turn of the chat had not reached the hub; its changes stayed on " + m.fromName
+		}
+	}
+	for _, r := range m.repos {
+		st, ok := states[r.repoID]
+		if !ok {
+			return r.name, fmt.Errorf("the hub has no snapshot of %s's work", r.name)
+		}
+		r.state = st
+		r.branch = cmp.Or(st.Branch, r.branch)
+		if r.branch == "" && m.issue != nil {
+			r.branch = h.issueBranch(ctx, *m.issue)
+		}
+		if r.branch == "" {
+			return r.name, fmt.Errorf("%s has a detached HEAD; check out a branch to migrate it", r.dir)
+		}
+		base := cmp.Or(r.base, st.Base)
+		committed, err := h.mods.snapshots.Changes(ctx, r.repoID, base, st.Head)
+		if err != nil {
+			return r.name, err
+		}
+		uncommitted, err := h.mods.snapshots.Changes(ctx, r.repoID, st.Head, st.Commit)
+		if err != nil {
+			return r.name, err
+		}
+		r.committed, r.uncommitted = movedFiles(committed), movedFiles(uncommitted)
+	}
+	return "", nil
+}
+
+func statesByRepo(states []snapshot.RepoState) map[string]snapshot.RepoState {
+	out := make(map[string]snapshot.RepoState, len(states))
+	for _, s := range states {
+		out[s.RepoID] = s
+	}
+	return out
+}
+
+func movedFiles(changes []gitutil.FileChange) []MovedFile {
+	out := make([]MovedFile, 0, len(changes))
+	for _, c := range changes {
+		out = append(out, MovedFile{Path: c.Path, Status: c.Status})
+	}
+	return out
+}
+
+// workRepo is the repo of a task's checkout (named name, at dir on the task's machine,
+// cloned from source there): its issue's bound repo of that name, the task's repo, the
+// repo whose checkout source (or dir) is on the machine, or the project's repo of that
+// name.
+func (h *Hub) workRepo(ctx context.Context, t store.Task, name, source, dir string) (store.Repo, bool) {
+	if t.IssueID != "" {
+		if bindings, err := h.store.ListIssueRepoBindings(ctx, t.IssueID); err == nil {
+			for _, b := range bindings {
+				if repo, err := h.store.GetRepo(ctx, b.RepoID); err == nil && (name == "" || repo.Name == name || len(bindings) == 1) {
+					return repo, true
+				}
+			}
+		}
+	}
+	if t.RepoID != "" {
+		if repo, err := h.store.GetRepo(ctx, t.RepoID); err == nil {
+			return repo, true
+		}
+	}
+	for _, d := range []string{source, dir} {
+		if repo, ok := h.repoForPath(ctx, t.WorkerID, d); ok {
+			return repo, true
+		}
+	}
+	if name != "" && t.ProjectID != "" {
+		if repos, err := h.store.ListRepos(ctx, t.ProjectID); err == nil {
+			for _, repo := range repos {
+				if repo.Name == name {
+					return repo, true
+				}
+			}
+		}
+	}
+	return store.Repo{}, false
+}
+
+// checkoutDir names the folder the checkouts go into on B: an issue chat's issue, the
+// issue (else the task) of a multi-repo task, else <task sid>-m<n>.
+func (m *migration) checkoutDir() string {
 	switch {
 	case m.chat != nil:
 		return m.issue.SID
@@ -544,119 +677,22 @@ func (m *migration) issueDir() string {
 		}
 		return cmp.Or(m.task.SID, m.task.ID)
 	}
-	return ""
+	return migrationCheckoutName(m.task, m.n)
 }
 
-// moveRepo provisions B's checkout of one repo, moves its commits and uncommitted
-// files and sets up its worktree there.
-func (m *migration) moveRepo(ctx context.Context, r *migrateRepo, i int, issueDir string) error {
-	h, insp := m.h, r.insp
-	// a. A checkout on B, before the bundle: a fresh clone lets it take the remote.
-	known := ""
-	if insp.RemoteURL != "" {
-		known, _ = h.WorkerCheckoutPath(ctx, m.to, insp.RemoteURL)
-	}
-	if known == "" && m.chat != nil {
-		known = h.migrating.checkout(m.to, m.issue.ID, r.name)
-	}
-	co, err := requestAs[protocol.MigrateCheckoutResult](ctx, h, m.to, protocol.MsgMigrateCheckout,
-		protocol.MigrateCheckoutPayload{Path: known, RepoName: insp.RepoName, RemoteURL: insp.RemoteURL}, 15*time.Minute)
-	if err == nil && !co.OK {
-		err = errors.New(co.Error)
-	}
-	if err != nil {
-		return m.fail(ctx, migrateStageCheckout, r.name, err)
-	}
-	r.co = co
-	if i == 0 {
-		m.res.Checkout, m.res.CheckoutCloned, m.res.CheckoutCreated = co.Path, co.Cloned, co.Created
-	}
-
-	// b. The commits, then the uncommitted files.
-	moveCtx := withCause(ctx, m.cause)
-	bundleReq := MoveRequest{From: m.from, To: m.to, Kind: protocol.TransferKindBundle, Repo: insp.Worktree,
-		Refs: []string{"refs/heads/" + insp.Branch}, Paths: m.req.Paths, DirectTarget: m.req.DirectTarget}
-	if !co.Created {
-		bundleReq.ReceiverRepo = co.Path
-	}
-	bundle, err := h.MoveRepoState(moveCtx, bundleReq)
-	m.res.Moves = append(m.res.Moves, bundle)
-	if err != nil {
-		return m.fail(ctx, migrateStageBundle, r.name, err)
-	}
-
-	apply := protocol.MigrateApplyPayload{
-		MoveID: bundle.MoveID, Checkout: co.Path, Branch: insp.Branch, Commit: insp.Head,
-		Dir: cmp.Or(issueDir, migrationWorktreeName(m.task, m.n)), RepoName: r.name,
-	}
-	if bundle.Path == protocol.TransferPathRemote {
-		for ref := range bundle.Refs {
-			if strings.HasSuffix(ref, "/heads/"+insp.Branch) {
-				apply.FetchedRef = ref
-			}
-		}
-	} else {
-		apply.BundlePath, apply.BundleRef = bundle.StagedPath, "refs/heads/"+insp.Branch
-	}
-	m.renewLease(ctx)
-	if len(insp.Uncommitted) > 0 {
-		wt, err := h.MoveRepoState(moveCtx, MoveRequest{From: m.from, To: m.to, Kind: protocol.TransferKindWorktree,
-			Dir: insp.Worktree, Paths: worktreePaths(m.req.Paths), DirectTarget: m.req.DirectTarget})
-		m.res.Moves = append(m.res.Moves, wt)
-		if err != nil {
-			m.discardStaged(ctx, bundle.StagedPath)
-			return m.fail(ctx, migrateStageWorktree, r.name, err)
-		}
-		apply.TarballPath = wt.StagedPath
-	}
-
-	// c. The worktree on B.
-	applied, err := requestAs[protocol.MigrateApplyResult](ctx, h, m.to, protocol.MsgMigrateApply, apply, 15*time.Minute)
-	if err == nil && !applied.OK {
-		err = errors.New(applied.Error)
-	}
-	if err != nil {
-		return m.fail(ctx, migrateStageApply, r.name, err)
-	}
-	r.applied, r.isApplied = applied, true
-	if m.chat != nil {
-		h.migrating.setCheckout(m.to, m.issue.ID, r.name, co.Path)
-	}
-	if i == 0 {
-		m.res.Worktree = applied.WorktreePath
-	}
-	m.res.Restored += applied.Restored
-	m.res.Removed += applied.Removed
-	m.res.Repos = append(m.res.Repos, MigrateRepoResult{
-		Repo: r.name, Branch: insp.Branch, Head: insp.Head, Checkout: co.Path, CheckoutCloned: co.Cloned,
-		CheckoutCreated: co.Created, Worktree: applied.WorktreePath, Reused: applied.Reused, Stashed: applied.Stashed,
-		Committed: insp.Committed, Uncommitted: insp.Uncommitted, Restored: applied.Restored, Removed: applied.Removed,
-	})
-	return nil
+// migrationCheckoutName names a single-repo session's checkout directory on B after the
+// task and the attempt.
+func migrationCheckoutName(t store.Task, n int) string {
+	return fmt.Sprintf("%s-m%d", cmp.Or(t.SID, t.ID), n)
 }
 
-// rollBack removes what was set up on B, newest repo first: each checkout the migration
-// made (not one it reused), and a repository it created.
-func (m *migration) rollBack(ctx context.Context) {
-	for i := len(m.repos) - 1; i >= 0; i-- {
-		r := m.repos[i]
-		p := protocol.MigrateUndoPayload{Checkout: r.co.Path, RemoveCheckout: r.co.Created}
-		if r.isApplied && !r.applied.Reused {
-			p.WorktreePath = r.applied.WorktreePath
-		}
-		if p.Checkout == "" || (p.WorktreePath == "" && !p.RemoveCheckout) {
-			continue
-		}
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-		res, err := requestAs[protocol.MigrateUndoResult](rctx, m.h, m.to, protocol.MsgMigrateUndo, p, time.Minute)
-		cancel()
-		if err == nil && !res.OK {
-			err = errors.New(res.Error)
-		}
-		if err != nil {
-			m.h.logger.Warn("migration: rolling back on the target", "repo", r.name, "worktree", p.WorktreePath, "err", err)
-		}
+// parentDirOf is a machine's path's folder (a machine's paths use its own separators).
+func parentDirOf(p string) string {
+	i := strings.LastIndexAny(p, `/\`)
+	if i <= 0 {
+		return p
 	}
+	return p[:i]
 }
 
 // stop cancels the task on A and waits for it to report that it ended.
@@ -694,9 +730,10 @@ func (m *migration) stoppingEvent(ctx context.Context) {
 }
 
 // stopChat stops an issue chat on A: its turn is cancelled (with the grace period) and
-// its engine closed. The issue's lease is the new task's already, so the chat's own
-// events no longer move the issue: the old task is ended here, and its open attempt
-// closed (as canceled, or failed with the request's failure category).
+// its engine closed (an offline A's chat is marked stopped). The issue's lease is the new
+// task's already, so the chat's own events no longer move the issue: the old task is
+// ended here, and its open attempt closed (as canceled, or failed with the request's
+// failure category).
 func (m *migration) stopChat(ctx context.Context) (store.Task, error) {
 	h, t := m.h, m.task
 	cs := *m.chat
@@ -798,7 +835,7 @@ func (m *migration) recordStopCategory(ctx context.Context) {
 }
 
 // why is the reason and the failure category the migration records.
-func (m *migration) why(ctx context.Context, t store.Task) (string, protocol.ErrorKind) {
+func (m *migration) why(t store.Task) (string, protocol.ErrorKind) {
 	category := m.req.FailureCategory
 	if category == "" && t.Status == protocol.TaskStatusFailed {
 		if d := taskDigest(t); d != nil && d.Failure != nil {
@@ -812,9 +849,12 @@ func (m *migration) why(ctx context.Context, t store.Task) (string, protocol.Err
 	}
 	reason := strings.TrimSpace(m.req.Reason)
 	if reason == "" {
-		if category != "" {
+		switch {
+		case category != "":
 			reason = "the run on " + m.fromName + " failed with " + string(category)
-		} else {
+		case !m.fromOnline:
+			reason = m.fromName + " is offline"
+		default:
 			reason = describeActor(m.cause) + " moved it"
 		}
 	}
@@ -832,17 +872,17 @@ func taskDigest(t store.Task) *protocol.RunDigest {
 	return &d
 }
 
-// migrationSources are the task's work trees on A (one per repo) and the commits they
-// started from.
+// migrationSources are the task's checkouts on A (one per repo), the commits they
+// started from and their branches.
 func migrationSources(t store.Task) []*migrateRepo {
 	var out []*migrateRepo
 	for _, wt := range t.Worktrees {
 		if wt.WorktreePath != "" {
-			out = append(out, &migrateRepo{name: wt.RepoName, dir: wt.WorktreePath, base: wt.BaseSHA})
+			out = append(out, &migrateRepo{name: wt.RepoName, dir: wt.WorktreePath, source: wt.CheckoutPath, base: wt.BaseSHA, branch: wt.Branch})
 		}
 	}
 	if len(out) == 0 && t.EffectiveDir != "" {
-		out = append(out, &migrateRepo{dir: t.EffectiveDir})
+		out = append(out, &migrateRepo{dir: t.EffectiveDir, branch: t.Branch})
 	}
 	if len(out) == 1 && out[0].base == "" && t.GitSummaryJSON != "" {
 		var gs protocol.GitSummary
@@ -853,23 +893,6 @@ func migrationSources(t store.Task) []*migrateRepo {
 	return out
 }
 
-// migrationWorktreeName names a single-repo session's checkout directory on B after the
-// task and the attempt.
-func migrationWorktreeName(t store.Task, n int) string {
-	return fmt.Sprintf("%s-m%d", cmp.Or(t.SID, t.ID), n)
-}
-
-// discardStaged drops a staged file on B that will not be applied.
-func (m *migration) discardStaged(ctx context.Context, path string) {
-	if path == "" {
-		return
-	}
-	// migrate.apply removes what it is given; with nothing else to do it fails fast on
-	// the missing checkout fields after removing the staged data.
-	_, _ = requestAs[protocol.MigrateApplyResult](ctx, m.h, m.to, protocol.MsgMigrateApply,
-		protocol.MigrateApplyPayload{BundlePath: path}, time.Minute)
-}
-
 // handoffNote is the prompt the agent on B starts with.
 func (m *migration) handoffNote(ctx context.Context, t store.Task, repos []*migrateRepo) string {
 	var b strings.Builder
@@ -878,34 +901,43 @@ func (m *migration) handoffNote(ctx context.Context, t store.Task, repos []*migr
 	if m.category != "" {
 		fmt.Fprintf(&b, "Failure category of the last run: %s.\n", m.category)
 	}
+	if m.res.FromOffline {
+		b.WriteString("The work is as the hub last had it, at the end of the chat's latest turn it stored")
+		if m.res.Note != "" {
+			b.WriteString(" (" + m.res.Note + ")")
+		}
+		b.WriteString(".\n")
+	}
 	if p := strings.TrimSpace(t.Prompt); p != "" {
 		fmt.Fprintf(&b, "\nThe task was:\n%s\n", truncateRunes(p, 4000))
 	}
-	restored := func(insp protocol.MigrateInspectResult) string {
-		if len(insp.Uncommitted) > 0 {
+	restored := func(r *migrateRepo) string {
+		if len(r.uncommitted) > 0 {
 			return ", with the uncommitted changes restored (none are staged)"
 		}
 		return ""
 	}
 	if len(repos) == 1 {
-		insp := repos[0].insp
-		fmt.Fprintf(&b, "\nYour work tree is on branch %s at %s%s.\n", insp.Branch, shortSHA(insp.Head), restored(insp))
-		if len(insp.Committed) > 0 || len(insp.Uncommitted) > 0 {
+		r := repos[0]
+		fmt.Fprintf(&b, "\nYour work tree is on branch %s at %s%s.\n", r.branch, shortSHA(r.state.Head), restored(r))
+		if len(r.committed) > 0 || len(r.uncommitted) > 0 {
 			b.WriteString("\nFiles changed so far:\n")
-			writeFiles(&b, "committed", insp.Committed)
-			writeFiles(&b, "uncommitted", insp.Uncommitted)
+			writeFiles(&b, "committed", r.committed)
+			writeFiles(&b, "uncommitted", r.uncommitted)
 		}
+		writeSkipped(&b, r)
 	} else {
 		fmt.Fprintf(&b, "\nYour work is in %d repos, each a checkout in its own directory:\n", len(repos))
 		for _, r := range repos {
-			fmt.Fprintf(&b, "- %s: branch %s at %s%s\n", r.name, r.insp.Branch, shortSHA(r.insp.Head), restored(r.insp))
+			fmt.Fprintf(&b, "- %s: branch %s at %s%s\n", r.name, r.branch, shortSHA(r.state.Head), restored(r))
 		}
 		for _, r := range repos {
-			if len(r.insp.Committed) > 0 || len(r.insp.Uncommitted) > 0 {
+			if len(r.committed) > 0 || len(r.uncommitted) > 0 {
 				fmt.Fprintf(&b, "\nFiles changed so far in %s:\n", r.name)
-				writeFiles(&b, "committed", r.insp.Committed)
-				writeFiles(&b, "uncommitted", r.insp.Uncommitted)
+				writeFiles(&b, "committed", r.committed)
+				writeFiles(&b, "uncommitted", r.uncommitted)
 			}
+			writeSkipped(&b, r)
 		}
 	}
 	if lines := m.lastUpdates(ctx, t); len(lines) > 0 {
@@ -921,10 +953,22 @@ func (m *migration) handoffNote(ctx context.Context, t store.Task, repos []*migr
 	return b.String()
 }
 
+// writeSkipped names the files too large to move.
+func writeSkipped(b *strings.Builder, r *migrateRepo) {
+	if len(r.state.Skipped) == 0 {
+		return
+	}
+	names := make([]string, 0, len(r.state.Skipped))
+	for _, sk := range r.state.Skipped {
+		names = append(names, sk.Path)
+	}
+	fmt.Fprintf(b, "- too large to move, left behind on the old machine: %s\n", strings.Join(names, ", "))
+}
+
 // migrateNoteFiles caps the files listed per kind in a handoff note.
 const migrateNoteFiles = 40
 
-func writeFiles(b *strings.Builder, kind string, files []protocol.MigrateFile) {
+func writeFiles(b *strings.Builder, kind string, files []MovedFile) {
 	if len(files) == 0 {
 		return
 	}
@@ -933,11 +977,7 @@ func writeFiles(b *strings.Builder, kind string, files []protocol.MigrateFile) {
 		if i == migrateNoteFiles {
 			break
 		}
-		st := f.Status
-		if st == "??" {
-			st = "untracked"
-		}
-		parts = append(parts, fmt.Sprintf("%s (%s)", f.Path, st))
+		parts = append(parts, fmt.Sprintf("%s (%s)", f.Path, f.Status))
 	}
 	more := ""
 	if len(files) > migrateNoteFiles {
@@ -1008,12 +1048,15 @@ func truncateRunes(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-// worktreesOnTarget are the new task's worktrees on B.
+// worktreesOnTarget are the new task's checkouts on B.
 func (m *migration) worktreesOnTarget() []store.TaskWorktree {
 	out := make([]store.TaskWorktree, 0, len(m.repos))
-	for _, r := range m.repos {
-		out = append(out, store.TaskWorktree{RepoName: r.name, CheckoutPath: r.co.Path, WorktreePath: r.applied.WorktreePath,
-			Branch: r.insp.Branch, BaseSHA: r.base})
+	for i, r := range m.repos {
+		wt := store.TaskWorktree{RepoName: r.name, Branch: r.branch, BaseSHA: cmp.Or(r.base, r.state.Base)}
+		if i < len(m.placed) {
+			wt.CheckoutPath, wt.WorktreePath = m.placed[i].Source, m.placed[i].Path
+		}
+		out = append(out, wt)
 	}
 	return out
 }
@@ -1038,12 +1081,12 @@ func (m *migration) newAttempt(ctx context.Context, old store.Task, nt store.Tas
 	m.taskEvent(ctx, nt.ID, fmt.Sprintf("Migrated from %s (task %s): %s", m.fromName, cmp.Or(old.SID, old.ID), m.reason))
 }
 
-// start dispatches the task again on B in the new worktree (or, for several repos, the
+// start dispatches the task again on B in the new checkout (or, for several repos, the
 // directory that holds them), recording the attempt as soon as the task row exists.
 func (m *migration) start(ctx context.Context, old store.Task, note string) error {
 	var orig protocol.TaskStartPayload
 	if spec, err := m.s.store.GetTaskStartSpec(ctx, old.ID); err == nil && spec.PayloadJSON != "" {
-		_ = json.Unmarshal([]byte(spec.PayloadJSON), &orig, protocol.JSONOptions)
+		_ = json.Unmarshal([]byte(spec.PayloadJSON), &orig, protocol.JSONOptions) //nolint:errcheck // a spec that does not parse keeps the defaults
 	}
 	useWorktree := false
 	req := DispatchRequest{
@@ -1076,7 +1119,9 @@ func (m *migration) start(ctx context.Context, old store.Task, note string) erro
 	req.onCreated = func(ctx context.Context, nt store.Task) {
 		m.res.NewTaskID, m.res.NewTaskSID = nt.ID, nt.SID
 		if len(m.repos) > 1 {
-			_ = m.s.store.UpdateTaskWorktrees(ctx, nt.ID, m.worktreesOnTarget())
+			if err := m.s.store.UpdateTaskWorktrees(ctx, nt.ID, m.worktreesOnTarget()); err != nil {
+				m.h.logger.Warn("migration: recording the new task's checkouts", "task_id", nt.ID, "err", err)
+			}
 		}
 		m.newAttempt(ctx, old, nt, "", "")
 	}
@@ -1085,14 +1130,14 @@ func (m *migration) start(ctx context.Context, old store.Task, note string) erro
 		if res.TaskID != "" || m.res.NewTaskID != "" {
 			// The row exists but the start failed: it must not run later.
 			id := cmp.Or(res.TaskID, m.res.NewTaskID)
-			_, _ = m.h.setTaskStatus(ctx, id, protocol.TaskStatusCanceled, "migration failed: "+err.Error(), "", nil, m.cause)
+			_, _ = m.h.setTaskStatus(ctx, id, protocol.TaskStatusCanceled, "migration failed: "+err.Error(), "", nil, m.cause) //nolint:errcheck // the start's error is the one reported
 			m.closeAttempt(ctx, id, err)
 		}
 		return err
 	}
 	m.res.NewTaskID, m.res.NewTaskSID, m.res.Status = res.TaskID, res.TaskSID, res.Status
 	if res.WorkerID != m.to {
-		// Pinned to B but not placed: it waits in B's queue; the worktree is ready.
+		// Pinned to B but not placed: it waits in B's queue; the checkout is ready.
 		m.res.Status = cmp.Or(res.Status, protocol.TaskStatusQueued)
 	}
 	if old.IssueID != "" && isDirectIssueSession(old) {
@@ -1103,9 +1148,9 @@ func (m *migration) start(ctx context.Context, old store.Task, note string) erro
 	return nil
 }
 
-// startChat opens the issue's chat again on B, in the moved worktrees, with the
-// handoff note as its first message: a new task (the lease's, taken by takeLease) and
-// a new chat of the issue, and the issue's next attempt (cause migration).
+// startChat opens the issue's chat again on B, in the moved checkouts, with the handoff
+// note as its first message: a new task (the lease's, taken by takeLease) and a new chat
+// of the issue, and the issue's next attempt (cause migration).
 func (m *migration) startChat(ctx context.Context, old store.Task, note string) error {
 	h, tk, oldCS := m.h, m.issue, m.chat
 	now := time.Now().UTC()
@@ -1113,8 +1158,7 @@ func (m *migration) startChat(ctx context.Context, old store.Task, note string) 
 		ID: m.newChatID, SID: m.newChatSID, Title: oldCS.Title, Backend: store.ChatBackendAgent, WorkerID: m.to,
 		Agent: oldCS.Agent, Model: oldCS.Model, Effort: oldCS.Effort, FleetTools: oldCS.FleetTools,
 		ProjectID: tk.ProjectID, TaskID: m.newTaskID, IssueID: tk.ID, Status: protocol.ChatStatusStarting, CreatedAt: now, UpdatedAt: now,
-		// The account is the old machine's; B uses its own for the agent. The agent's
-		// session stays on A: B starts a new one.
+		// The account is the old machine's; B uses its own for the agent, in a new session.
 	}
 	h.resolveChatTarget(ctx, &cs)
 	if h.issueApprovalPolicy(ctx, tk.ID) != store.AutonomyApprovalAsk {
@@ -1144,16 +1188,18 @@ func (m *migration) startChat(ctx context.Context, old store.Task, note string) 
 		return fmt.Errorf("create the task on %s: %w", m.toName, err)
 	}
 	m.res.NewTaskID, m.res.NewTaskSID = task.ID, task.SID
-	_ = h.store.UpdateTaskWorktrees(ctx, task.ID, m.worktreesOnTarget())
+	if err := h.store.UpdateTaskWorktrees(ctx, task.ID, m.worktreesOnTarget()); err != nil {
+		h.logger.Warn("migration: recording the new task's checkouts", "task_id", task.ID, "err", err)
+	}
 	if err := h.store.CreateChatSession(ctx, cs); err != nil {
-		_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusCanceled, "migration failed: "+err.Error(), "", nil, m.cause)
+		_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusCanceled, "migration failed: "+err.Error(), "", nil, m.cause) //nolint:errcheck // the create's error is the one reported
 		return fmt.Errorf("create the chat on %s: %w", m.toName, err)
 	}
 	m.res.NewChatID, m.res.NewChatSID = cs.ID, cs.SID
 	h.broadcastFleetUpdate("chat_session", cs)
 	m.newAttempt(ctx, old, task, cs.ID, cs.AccountID)
 	if err := h.sendAgentChat(withCause(ctx, m.cause), cs, chatSendRequest{SessionID: cs.ID, Content: note}); err != nil {
-		_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusCanceled, "migration failed: "+err.Error(), "", nil, m.cause)
+		_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusCanceled, "migration failed: "+err.Error(), "", nil, m.cause) //nolint:errcheck // the send's error is the one reported
 		m.closeAttempt(ctx, task.ID, err)
 		h.closeChat(ctx, cs.ID)
 		return err
@@ -1181,7 +1227,9 @@ func (m *migration) closeAttempt(ctx context.Context, taskID string, cause error
 	if m.h.taskIsSyreIssue(ctx, m.task.IssueID) {
 		a.IssueID = m.task.IssueID
 	}
-	_, _ = m.s.store.UpsertAttempt(ctx, a)
+	if _, err := m.s.store.UpsertAttempt(ctx, a); err != nil {
+		m.h.logger.Warn("migration: closing the failed start's attempt", "task_id", taskID, "err", err)
+	}
 }
 
 func (m *migration) taskEvent(ctx context.Context, taskID, msg string) {
@@ -1194,30 +1242,25 @@ func (m *migration) taskEvent(ctx context.Context, taskID, msg string) {
 
 // meta is the audit and timeline detail of the migration.
 func (m *migration) meta() map[string]any {
-	moves := make([]map[string]any, 0, len(m.res.Moves))
-	for _, mv := range m.res.Moves {
-		moves = append(moves, map[string]any{"move_id": mv.MoveID, "kind": mv.Kind, "path": mv.Path,
-			"encoding": mv.Encoding, "encoded_bytes": mv.EncodedBytes, "decoded_bytes": mv.DecodedBytes,
-			"relayed_bytes": mv.RelayedBytes, "duration_ms": mv.DurationMS})
-	}
 	repos := make([]map[string]any, 0, len(m.res.Repos))
 	committed, uncommitted := 0, 0
 	for _, r := range m.repos {
-		committed += len(r.insp.Committed)
-		uncommitted += len(r.insp.Uncommitted)
+		committed += len(r.committed)
+		uncommitted += len(r.uncommitted)
 	}
 	for _, r := range m.res.Repos {
-		repos = append(repos, map[string]any{"repo": r.Repo, "branch": r.Branch, "head": r.Head, "checkout": r.Checkout,
-			"worktree": r.Worktree, "reused": r.Reused, "stashed": r.Stashed})
+		repos = append(repos, map[string]any{"repo": r.Repo, "branch": r.Branch, "head": r.Head, "commit": r.Commit,
+			"source": r.Source, "seq": r.Seq, "worktree": r.Worktree, "reused": r.Reused, "stashed": r.Stashed})
 	}
 	meta := map[string]any{
 		"task_id": m.res.TaskID, "from": m.from, "to": m.to, "new_task_id": m.res.NewTaskID,
 		"attempt": m.res.Attempt, "attempt_id": m.res.AttemptID, "prev_attempt_id": m.res.PrevAttemptID,
 		"reason": m.reason, "failure_category": m.category, "branch": m.res.Branch, "head": m.res.Head,
-		"checkout": m.res.Checkout, "checkout_cloned": m.res.CheckoutCloned, "checkout_created": m.res.CheckoutCreated,
-		"worktree": m.res.Worktree, "workdir": m.res.Workdir, "moves": moves, "committed_files": committed,
-		"uncommitted_files": uncommitted, "restored": m.res.Restored, "removed": m.res.Removed,
-		"repos": repos,
+		"worktree": m.res.Worktree, "workdir": m.res.Workdir, "committed_files": committed,
+		"uncommitted_files": uncommitted, "from_offline": m.res.FromOffline, "repos": repos,
+	}
+	if m.res.Note != "" {
+		meta["note"] = m.res.Note
 	}
 	if m.chat != nil {
 		meta["chat_id"], meta["new_chat_id"], meta["issue_id"] = m.chat.ID, m.res.NewChatID, m.issue.ID
@@ -1235,16 +1278,16 @@ func (m *migration) succeeded(ctx context.Context) {
 	h := m.h
 	m.res.OK = true
 	label := cmp.Or(m.task.SID, m.task.ID)
-	paths := make([]string, 0, len(m.res.Moves))
-	for _, mv := range m.res.Moves {
-		paths = append(paths, mv.Kind+" over "+mv.Path)
-	}
 	what := "task " + label
 	if m.chat != nil {
 		what = "issue " + m.issue.SID + "'s chat (task " + label + ")"
 	}
+	via := "a capture through the hub"
+	if m.res.FromOffline {
+		via = "the hub's latest stored turn"
+	}
 	summary := fmt.Sprintf("%s migrated %s from %s to %s as %s (%s)", capitalize(describeActor(m.cause)), what,
-		m.fromName, m.toName, cmp.Or(m.res.NewTaskSID, m.res.NewTaskID), strings.Join(paths, ", "))
+		m.fromName, m.toName, cmp.Or(m.res.NewTaskSID, m.res.NewTaskID), via)
 	m.taskEvent(ctx, m.task.ID, fmt.Sprintf("Migrated to %s as task %s: %s", m.toName, cmp.Or(m.res.NewTaskSID, m.res.NewTaskID), m.reason))
 	meta := auditMeta(m.meta())
 	for _, id := range []string{m.task.ID, m.res.NewTaskID} {
@@ -1256,21 +1299,23 @@ func (m *migration) succeeded(ctx context.Context) {
 }
 
 // fail undoes what was set up on B, records the attempt as failed with the reason, and
-// notes it on the task, the timeline and the audit log. A's worktrees are untouched.
-func (m *migration) fail(ctx context.Context, stage, repo string, cause error) error {
+// notes it on the task, the timeline and the audit log. A's checkouts are untouched.
+func (m *migration) fail(ctx context.Context, stage MigrateStage, repo string, cause error) error {
 	h := m.h
 	ctx = context.WithoutCancel(ctx)
-	m.rollBack(ctx)
+	if err := h.mods.snapshots.Unplace(ctx, m.to, m.placed); err != nil {
+		h.logger.Warn("migration: removing the checkouts on the target", "to", m.to, "err", err)
+	}
 	m.giveBackLease(ctx)
-	m.res.OK, m.res.Stage, m.res.Repo, m.res.Error = false, stage, repo, cause.Error()
+	m.res.OK, m.res.Stage, m.res.Repo, m.res.Error = false, string(stage), repo, cause.Error()
 	if m.n == 0 {
 		m.numberAttempt(ctx)
 	}
 	if m.reason == "" {
-		m.reason, m.category = m.why(ctx, m.task)
+		m.reason, m.category = m.why(m.task)
 	}
 	label := cmp.Or(m.task.SID, m.task.ID)
-	at := stage
+	at := string(stage)
 	if repo != "" && len(m.repos) > 1 {
 		at += " (" + repo + ")"
 	}

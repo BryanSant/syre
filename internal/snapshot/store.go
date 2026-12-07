@@ -6,6 +6,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Store is the domain's persistence (snapshotsql). Errors wrap ErrNotFound for what does
@@ -16,6 +17,8 @@ type Store interface {
 	BeginTurn(ctx context.Context, c Chat) (int, error)
 	// Chat finds a recorded chat by id or sid.
 	Chat(ctx context.Context, ref string) (Chat, error)
+	// SetCheckouts records the chat (made when new) with the checkouts Syre restored for it.
+	SetCheckouts(ctx context.Context, c Chat, repos []protocol.SnapshotRepo) error
 
 	// Record inserts a turn's rows; a row already there (chat, seq, repo) is left as it is
 	// (a replayed record). It returns the rows as they are now.
@@ -48,10 +51,12 @@ type Store interface {
 	// DeleteRepo deletes a repo's rows and settings.
 	DeleteRepo(ctx context.Context, repoID string) error
 
-	// PutFork records a fork; Fork finds one by its chat; TakePreamble returns a fork's
-	// history once (and forgets it).
+	// PutFork records a fork; Fork finds one by its chat.
 	PutFork(ctx context.Context, f Fork) error
 	Fork(ctx context.Context, chatID string) (Fork, error)
+	// PutPreamble keeps a history for a chat's next prompt (replacing one not taken);
+	// TakePreamble returns it once (and forgets it).
+	PutPreamble(ctx context.Context, chatID, preamble string, at time.Time) error
 	TakePreamble(ctx context.Context, chatID string) (string, error)
 
 	// RepoSettings is a repo's settings (the defaults when none are stored).

@@ -35,6 +35,28 @@ const (
 	SnapshotTurnBefore SnapshotKind = "turn_before"
 	// SnapshotTurnAfter: the checkout as the turn ended (…/after).
 	SnapshotTurnAfter SnapshotKind = "turn_after"
+	// SnapshotCapture: a checkout taken outside any turn so the hub can move it to another
+	// machine (a migration, a machine switch): refs/syre/capture/<op>/<repo>.
+	SnapshotCapture SnapshotKind = "capture"
+)
+
+// CaptureRefPrefix is the private ref namespace of captures (dropped once bundled).
+const CaptureRefPrefix = "refs/syre/capture/"
+
+// CaptureRef is a capture's ref of one repo: refs/syre/capture/<op>/<repo>.
+func CaptureRef(op, repo string) (string, error) {
+	if !ValidRefSegment(op) || !ValidRefSegment(repo) {
+		return "", fmt.Errorf("invalid capture ref %q/%q", op, repo)
+	}
+	return CaptureRefPrefix + op + "/" + repo, nil
+}
+
+// Capture bounds: a capture moves a checkout to another machine, so it takes in far more
+// than a turn's snapshot does; a file past them stays behind and is named.
+const (
+	CaptureMaxFileBytes  int64 = 256 << 20
+	CaptureMaxTotalBytes int64 = 1 << 30
+	CaptureBudget              = 2 * time.Minute
 )
 
 // snapshotCommitPrefix starts the message of every snapshot commit (a dirty tree's): a
@@ -327,7 +349,7 @@ func TurnRef(chatSID string, seq int, repo string, kind SnapshotKind) (string, e
 		end = "before"
 	case SnapshotTurnAfter:
 		end = "after"
-	case SnapshotDecision:
+	case SnapshotDecision, SnapshotCapture:
 	}
 	switch {
 	case end == "":
@@ -743,6 +765,91 @@ func CheckoutSnapshot(ctx context.Context, repoRoot, path, branch, target string
 		return errors.Join(fmt.Errorf("restore the index to the snapshot's HEAD: %w", err), removeTree(path))
 	}
 	return nil
+}
+
+// ErrCheckoutInTheWay: a folder where a snapshot's checkout should go cannot take it (not a
+// checkout Syre made of the same repository, on another branch, or its branch has commits
+// the snapshot lacks).
+var ErrCheckoutInTheWay = errors.New("the checkout's place is taken")
+
+// ReuseCheckoutForSnapshot moves Syre's checkout at path (a clone of repoRoot, made by an
+// earlier run of the same work on this machine) to the snapshot target on branch, as
+// CheckoutSnapshot would have made it: what the checkout had uncommitted is stashed first
+// with stashMsg (returned when there was any), the snapshot's commits are fetched from
+// repoRoot through syre-local, the branch is moved to the snapshot's HEAD (never over
+// commits it lacks) and the snapshot's uncommitted work is restored.
+func ReuseCheckoutForSnapshot(ctx context.Context, repoRoot, path, branch, target, stashMsg string) (string, error) {
+	if !ValidObjectName(target) {
+		return "", fmt.Errorf("invalid snapshot %q", target)
+	}
+	if !ValidRef("heads/" + branch) {
+		return "", fmt.Errorf("invalid branch %q", branch)
+	}
+	top, ok := IsGitRepo(ctx, path)
+	if !ok || !sameDir(top, path) {
+		return "", fmt.Errorf("%w: %s is not a checkout", ErrCheckoutInTheWay, path)
+	}
+	if src := CheckoutSource(ctx, path); src == "" || !sameDir(src, repoRoot) {
+		return "", fmt.Errorf("%w: %s is a checkout of another repository", ErrCheckoutInTheWay, path)
+	}
+	if on, _ := runGit(ctx, path, "symbolic-ref", "-q", "--short", "HEAD"); on != "" && on != branch { //nolint:errcheck // detached: no branch
+		return "", fmt.Errorf("%w: %s is on branch %s, not %s", ErrCheckoutInTheWay, path, on, branch)
+	}
+	snapshot, err := IsSnapshotCommit(ctx, repoRoot, target)
+	if err != nil {
+		return "", err
+	}
+	base := target
+	if snapshot {
+		if base, err = runGit(ctx, repoRoot, "rev-parse", "--verify", target+"^"); err != nil {
+			return "", err
+		}
+	}
+	stashed := ""
+	status, err := runGit(ctx, path, "status", "--porcelain=v1", "--untracked-files=all")
+	if err != nil {
+		return "", err
+	}
+	if status != "" {
+		if _, err := runGit(ctx, path, "stash", "push", "-q", "--include-untracked", "-m", stashMsg); err != nil {
+			return "", fmt.Errorf("stash what %s had uncommitted: %w", path, err)
+		}
+		stashed = stashMsg
+	}
+	// The snapshot is fetched by a ref (a commit no ref of repoRoot names is not served),
+	// which goes again on both sides.
+	ref := "refs/syre/reuse/" + target
+	if err := setRef(ctx, repoRoot, ref, target); err != nil {
+		return stashed, err
+	}
+	_, ferr := runGit(ctx, path, "fetch", "-q", "--no-tags", "--no-write-fetch-head", LocalRemote, "+"+ref+":"+ref)
+	cleanup := context.WithoutCancel(ctx)
+	_, _ = runGit(cleanup, repoRoot, "update-ref", "-d", ref) //nolint:errcheck // a leftover private ref is harmless
+	_, _ = runGit(cleanup, path, "update-ref", "-d", ref)     //nolint:errcheck // a leftover private ref is harmless
+	if ferr != nil {
+		return stashed, fmt.Errorf("fetch the snapshot into %s: %w", path, ferr)
+	}
+	if cur, _ := runGit(ctx, path, "rev-parse", "--verify", "-q", "refs/heads/"+branch); cur != "" && cur != base { //nolint:errcheck // no such branch yet
+		if _, err := runGit(ctx, path, "merge-base", "--is-ancestor", cur, base); err != nil {
+			return stashed, fmt.Errorf("%w: branch %s in %s has commits the snapshot lacks; it was left alone", ErrCheckoutInTheWay, branch, path)
+		}
+	}
+	if _, err := runGit(ctx, path, "checkout", "-q", "--no-track", "-B", branch, base); err != nil {
+		return stashed, err
+	}
+	if _, err := runGit(ctx, path, "reset", "-q", "--hard", base); err != nil {
+		return stashed, err
+	}
+	if !snapshot {
+		return stashed, nil
+	}
+	if _, err := runGit(ctx, path, "read-tree", "--reset", "-u", target); err != nil {
+		return stashed, fmt.Errorf("restore the snapshot's tree: %w", err)
+	}
+	if _, err := runGit(ctx, path, "reset", "--mixed", "--quiet", base); err != nil {
+		return stashed, fmt.Errorf("restore the index to the snapshot's HEAD: %w", err)
+	}
+	return stashed, nil
 }
 
 // --- bundles --------------------------------------------------------------------------

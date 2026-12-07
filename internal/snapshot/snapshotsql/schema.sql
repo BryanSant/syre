@@ -12,6 +12,7 @@ CREATE TABLE snapshot_chats (
     issue_id     TEXT NOT NULL DEFAULT '',
     machine_id   TEXT NOT NULL DEFAULT '',
     next_seq     INTEGER NOT NULL DEFAULT 1,
+    checkouts_json TEXT NOT NULL DEFAULT '[]',  -- [{repo_id, repo, dir}]: the checkouts Syre restored for it (a fork's, a machine switch's)
     delivered_at TEXT,                          -- its issue's work landed: the retention clock
     created_at   TEXT NOT NULL
 );
@@ -58,10 +59,16 @@ CREATE TABLE snapshot_forks (
     from_chat_id TEXT NOT NULL,
     from_seq     INTEGER NOT NULL,
     machine_id   TEXT NOT NULL,
-    repos_json   TEXT NOT NULL DEFAULT '[]',    -- [{repo_id, repo, dir}]: its restored checkouts
-    preamble     TEXT NOT NULL DEFAULT '',      -- the raw-tail history its first prompt carries (taken once)
     native       INTEGER NOT NULL DEFAULT 0,
     created_at   TEXT NOT NULL
+);
+
+-- A chat's next prompt's raw-tail history (a fork's that could not fork the agent's
+-- session, a machine switch's that could not move it), taken once.
+CREATE TABLE snapshot_preambles (
+    chat_id    TEXT PRIMARY KEY,
+    preamble   TEXT NOT NULL,
+    created_at TEXT NOT NULL
 );
 
 -- A repo's snapshot settings (a person's).

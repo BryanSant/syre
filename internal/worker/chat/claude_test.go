@@ -286,7 +286,7 @@ func TestClaudeTurnMapping(t *testing.T) {
 		case protocol.EventSessionReady, protocol.EventStatus, protocol.EventPlan, protocol.EventElicitation,
 			protocol.EventElicitationOK, protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob,
 			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-			protocol.EventSteerHeard, protocol.EventSyreNote:
+			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 		}
 	}
 	if deltas != "DONE" || thought != "Need to write the file." || msg.Text != "DONE" || msg.MessageID != "msg_2" {

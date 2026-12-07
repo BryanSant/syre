@@ -287,7 +287,7 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 		protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation, protocol.EventElicitationOK,
 		protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
 		protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-		protocol.EventSyreNote:
+		protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 }
 
@@ -389,7 +389,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
 		protocol.EventJob, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-		protocol.EventSyreNote:
+		protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 
 	before := cs
@@ -429,7 +429,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 			protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 			protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
 			protocol.EventError, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-			protocol.EventSteerHeard, protocol.EventSyreNote:
+			protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 		}
 	}
 	// A chat stays suspended until the user resumes it, whatever the (frozen) engine
@@ -569,7 +569,7 @@ func applyEventToSession(cs *store.ChatSession, ev protocol.AgentChatEvent) {
 		}
 	case protocol.EventMessageDelta, protocol.EventMessage, protocol.EventThoughtDelta, protocol.EventToolCall,
 		protocol.EventPlan, protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
-		protocol.EventUserMessage, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
+		protocol.EventUserMessage, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 }
 
@@ -1261,6 +1261,12 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventError, Error: &e}, emitOpts{
 			update: func(s *store.ChatSession) { s.Status = protocol.ChatStatusReleased },
 		})
+		return errors.New(e.Message)
+	}
+	// A chat moving to another machine takes no turn until it is there.
+	if h.switches.switching(cs.ID) {
+		e := protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: "This chat is moving to another machine; send again once it is there.", Retryable: true}
+		h.hubError(ctx, cs.ID, e)
 		return errors.New(e.Message)
 	}
 	// A machine updating Syre takes no new turns: the prompt waits for it (update.go).

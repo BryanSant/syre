@@ -109,6 +109,10 @@ type ManagerOptions struct {
 	// chats whose open carries a snapshot spec (snapshots.go); syred spools them to the
 	// hub. Unset: no turn is snapshotted.
 	OnTurnSnapshot func(protocol.TurnSnapshot)
+	// StateDir is syred's state folder: each chat's agent config folder (its slot, where
+	// the agent CLI keeps its conversations) is <StateDir>/sessions/<chat id>. Empty: the
+	// Syre home's state folder.
+	StateDir string
 	// SnapshotLimits and SnapshotBudget bound each repo's snapshot (zero: gitutil's
 	// defaults).
 	SnapshotLimits gitutil.SnapshotLimits
@@ -1014,10 +1018,10 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 	}
 	acct.ID = cmp.Or(o.CredentialLease.ProfileID, o.AccountID)
 	acct.Label = cmp.Or(o.CredentialLease.ProfileName, acct.ID)
-	stateRoot := cmp.Or(syrehome.StateDir(), os.TempDir())
+	stateRoot := m.stateRoot()
 	buildReq := providers.SlotBuildRequest{
 		Provider:      cmp.Or(strings.TrimSpace(o.CredentialLease.Provider), o.Agent),
-		SlotDir:       filepath.Join(stateRoot, "sessions", c.id),
+		SlotDir:       SlotDir(stateRoot, c.id),
 		WorktreePath:  o.Cwd,
 		PersistentDir: true,
 		SetupMode:     protocol.SetupManaged,
@@ -1501,7 +1505,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		}
 	case protocol.EventStatus, protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventUsage,
 		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventUserMessage,
-		protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
+		protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 	if ev.TurnID == "" && c.turnActive && ev.Kind != protocol.EventSessionReady {
 		ev.TurnID = c.turnID
@@ -1555,7 +1559,7 @@ func (m *Manager) emitLocked(c *chatState, ev protocol.AgentChatEvent) {
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
 		protocol.EventJob, protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice,
-		protocol.EventSteerHeard, protocol.EventSyreNote:
+		protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 	c.recordSubagentEvent(ev, m.opts.Now())
 	if subagentChatter(ev) {
@@ -1602,7 +1606,7 @@ func subagentChatter(ev protocol.AgentChatEvent) bool {
 		protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
 		protocol.EventTurnEnd, protocol.EventSubagent, protocol.EventJob, protocol.EventError,
 		protocol.EventUserMessage, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-		protocol.EventSyreNote:
+		protocol.EventSyreNote, protocol.EventMachineSwitched:
 	}
 	return false
 }
@@ -1729,6 +1733,15 @@ func (m *Manager) Sweep() {
 		}
 	}
 }
+
+// stateRoot is the folder the chats' slots are under.
+func (m *Manager) stateRoot() string {
+	return cmp.Or(m.opts.StateDir, syrehome.StateDir(), os.TempDir())
+}
+
+// SlotDir is a chat's slot under syred's state folder: its agent's config folder, its
+// credentials and the conversations the agent keeps.
+func SlotDir(stateRoot, chatID string) string { return filepath.Join(stateRoot, "sessions", chatID) }
 
 // ResolveCwd expands a leading "~" (and an empty value) to the home directory and checks
 // that the result is an existing directory.

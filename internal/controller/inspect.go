@@ -484,7 +484,7 @@ func compactEventLine(ev protocol.AgentChatEvent) string {
 	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta,
 		protocol.EventThoughtDelta, protocol.EventPlan, protocol.EventElicitationOK, protocol.EventUsage,
 		protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob, protocol.EventTitle,
-		protocol.EventNotice, protocol.EventSteerHeard:
+		protocol.EventNotice, protocol.EventSteerHeard, protocol.EventMachineSwitched:
 	}
 	return ""
 }

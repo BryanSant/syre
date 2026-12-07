@@ -28,7 +28,7 @@ var schema string
 func init() {
 	sqlite.RegisterSchema(sqlite.Schema{File: "snapshot.sql", SQL: schema, Storage: []sqlite.StorageKind{{
 		Kind: "turn_snapshots", Label: "Turn snapshots", RowBytes: 700,
-		Tables: []string{"turn_snapshots", "snapshot_chats", "snapshot_forks", "snapshot_repo_settings"},
+		Tables: []string{"turn_snapshots", "snapshot_chats", "snapshot_forks", "snapshot_preambles", "snapshot_repo_settings"},
 	}}})
 }
 
@@ -60,15 +60,19 @@ func notFound(what string) error { return fmt.Errorf("%w: %s", snapshot.ErrNotFo
 
 // --- chats ------------------------------------------------------------------------------
 
-const chatCols = `chat_id, chat_sid, project_id, issue_id, machine_id, next_seq, delivered_at, created_at`
+const chatCols = `chat_id, chat_sid, project_id, issue_id, machine_id, next_seq, checkouts_json, delivered_at, created_at`
 
 func scanChat(row interface{ Scan(...any) error }) (snapshot.Chat, error) {
 	var c snapshot.Chat
 	var delivered, created sql.NullString
-	if err := row.Scan(&c.ID, &c.SID, &c.ProjectID, &c.IssueID, &c.MachineID, &c.NextSeq, &delivered, &created); err != nil {
+	var checkouts string
+	if err := row.Scan(&c.ID, &c.SID, &c.ProjectID, &c.IssueID, &c.MachineID, &c.NextSeq, &checkouts, &delivered, &created); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return snapshot.Chat{}, notFound("chat")
 		}
+		return snapshot.Chat{}, err
+	}
+	if err := json.Unmarshal([]byte(checkouts), &c.Checkouts); err != nil {
 		return snapshot.Chat{}, err
 	}
 	c.DeliveredAt, c.CreatedAt = parseTime(delivered), parseTime(created)
@@ -78,11 +82,28 @@ func scanChat(row interface{ Scan(...any) error }) (snapshot.Chat, error) {
 // BeginTurn records the chat and hands out its next turn number.
 func (s *Store) BeginTurn(ctx context.Context, c snapshot.Chat) (int, error) {
 	var seq int
-	err := s.db.QueryRowContext(ctx, `INSERT INTO snapshot_chats (`+chatCols+`) VALUES (?, ?, ?, ?, ?, 2, NULL, ?)
+	err := s.db.QueryRowContext(ctx, `INSERT INTO snapshot_chats (`+chatCols+`) VALUES (?, ?, ?, ?, ?, 2, '[]', NULL, ?)
 		ON CONFLICT (chat_id) DO UPDATE SET next_seq = next_seq + 1, project_id = excluded.project_id,
 			issue_id = excluded.issue_id, machine_id = excluded.machine_id
 		RETURNING next_seq - 1`, c.ID, c.SID, c.ProjectID, c.IssueID, c.MachineID, formatTime(c.CreatedAt)).Scan(&seq)
 	return seq, err
+}
+
+// SetCheckouts records the chat (made when it is new) with the checkouts Syre restored for
+// it, its machine and issue kept up to date.
+func (s *Store) SetCheckouts(ctx context.Context, c snapshot.Chat, repos []protocol.SnapshotRepo) error {
+	if repos == nil {
+		repos = []protocol.SnapshotRepo{}
+	}
+	raw, err := json.Marshal(repos)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO snapshot_chats (`+chatCols+`) VALUES (?, ?, ?, ?, ?, 1, ?, NULL, ?)
+		ON CONFLICT (chat_id) DO UPDATE SET checkouts_json = excluded.checkouts_json, project_id = excluded.project_id,
+			issue_id = excluded.issue_id, machine_id = excluded.machine_id`,
+		c.ID, c.SID, c.ProjectID, c.IssueID, c.MachineID, string(raw), formatTime(c.CreatedAt))
+	return err
 }
 
 // Chat finds a recorded chat by id or sid.
@@ -290,7 +311,8 @@ func (s *Store) DeleteChat(ctx context.Context, chatID string) ([]snapshot.Snaps
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }() //nolint:errcheck // a no-op after Commit
-	for _, q := range []string{`DELETE FROM turn_snapshots WHERE chat_id = ?`, `DELETE FROM snapshot_chats WHERE chat_id = ?`, `DELETE FROM snapshot_forks WHERE chat_id = ?`} {
+	for _, q := range []string{`DELETE FROM turn_snapshots WHERE chat_id = ?`, `DELETE FROM snapshot_chats WHERE chat_id = ?`, `DELETE FROM snapshot_forks WHERE chat_id = ?`,
+		`DELETE FROM snapshot_preambles WHERE chat_id = ?`} {
 		if _, err := tx.ExecContext(ctx, q, chatID); err != nil {
 			return nil, err
 		}
@@ -317,40 +339,37 @@ func (s *Store) DeleteRepo(ctx context.Context, repoID string) error {
 
 // PutFork records a fork.
 func (s *Store) PutFork(ctx context.Context, f snapshot.Fork) error {
-	repos := f.Repos
-	if repos == nil {
-		repos = []protocol.SnapshotRepo{}
-	}
-	raw, err := json.Marshal(repos)
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO snapshot_forks (chat_id, from_chat_id, from_seq, machine_id, repos_json, preamble, native, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, f.ChatID, f.FromChatID, f.FromSeq, f.MachineID, string(raw), f.Preamble, f.Native, formatTime(f.CreatedAt))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO snapshot_forks (chat_id, from_chat_id, from_seq, machine_id, native, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, f.ChatID, f.FromChatID, f.FromSeq, f.MachineID, f.Native, formatTime(f.CreatedAt))
 	return err
 }
 
 // Fork finds a fork by its chat.
 func (s *Store) Fork(ctx context.Context, chatID string) (snapshot.Fork, error) {
 	var f snapshot.Fork
-	var raw string
 	var created sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT chat_id, from_chat_id, from_seq, machine_id, repos_json, preamble, native, created_at
-		FROM snapshot_forks WHERE chat_id = ?`, chatID).Scan(&f.ChatID, &f.FromChatID, &f.FromSeq, &f.MachineID, &raw, &f.Preamble, &f.Native, &created)
+	err := s.db.QueryRowContext(ctx, `SELECT chat_id, from_chat_id, from_seq, machine_id, native, created_at
+		FROM snapshot_forks WHERE chat_id = ?`, chatID).Scan(&f.ChatID, &f.FromChatID, &f.FromSeq, &f.MachineID, &f.Native, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return snapshot.Fork{}, notFound("fork")
 	}
 	if err != nil {
 		return snapshot.Fork{}, err
 	}
-	if err := json.Unmarshal([]byte(raw), &f.Repos); err != nil {
-		return snapshot.Fork{}, err
-	}
 	f.CreatedAt = parseTime(created)
 	return f, nil
 }
 
-// TakePreamble returns a fork's history once and forgets it.
+// --- preambles --------------------------------------------------------------------------
+
+// PutPreamble keeps a history for a chat's next prompt, replacing one not taken yet.
+func (s *Store) PutPreamble(ctx context.Context, chatID, preamble string, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO snapshot_preambles (chat_id, preamble, created_at) VALUES (?, ?, ?)
+		ON CONFLICT (chat_id) DO UPDATE SET preamble = excluded.preamble, created_at = excluded.created_at`, chatID, preamble, formatTime(at))
+	return err
+}
+
+// TakePreamble returns a chat's history for its next prompt once and forgets it.
 func (s *Store) TakePreamble(ctx context.Context, chatID string) (string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -358,14 +377,14 @@ func (s *Store) TakePreamble(ctx context.Context, chatID string) (string, error)
 	}
 	defer func() { _ = tx.Rollback() }() //nolint:errcheck // a no-op after Commit
 	var p string
-	err = tx.QueryRowContext(ctx, `SELECT preamble FROM snapshot_forks WHERE chat_id = ? AND preamble != ''`, chatID).Scan(&p)
+	err = tx.QueryRowContext(ctx, `SELECT preamble FROM snapshot_preambles WHERE chat_id = ?`, chatID).Scan(&p)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", notFound("fork preamble")
+		return "", notFound("preamble")
 	}
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE snapshot_forks SET preamble = '' WHERE chat_id = ?`, chatID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM snapshot_preambles WHERE chat_id = ?`, chatID); err != nil {
 		return "", err
 	}
 	return p, tx.Commit()

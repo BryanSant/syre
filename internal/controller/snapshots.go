@@ -155,7 +155,8 @@ func (c coreSnapshotChats) Transcript(ctx context.Context, chatID string) ([]sna
 				e.Kind, e.Text = snapshot.TranscriptTool, strings.TrimSpace(ev.ToolCall.Title+" "+strings.Join(ev.ToolCall.Paths, " "))
 			case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventThoughtDelta, protocol.EventPlan,
 				protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
-				protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard:
+				protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
+				protocol.EventMachineSwitched:
 				continue
 			}
 			out = append(out, e)

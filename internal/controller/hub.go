@@ -122,8 +122,14 @@ type browserClient struct {
 // Hub manages connected worker daemons, browser PWA subscribers,
 // ref-counted on-demand PTY streaming, task waiters, and stale worker reaping.
 type Hub struct {
-	// migrating marks tasks a migration is moving (migrate.go).
+	// migrating marks tasks a migration is moving (migrate.go); placed remembers the source
+	// repositories of the checkouts migrations and machine switches restored.
 	migrating migrations
+	placed    placedSources
+	// switches marks chats a machine switch is moving; sessionMoves are the agent session
+	// files in transit (chat_switch.go).
+	switches     chatSwitches
+	sessionMoves sessionMoves
 	// shedCooldown keeps issue runs off a machine that just shed one (guardrails.go).
 	shedCooldown shedCooldowns
 	// people caches detected display names by login (people.go).

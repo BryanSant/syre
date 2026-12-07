@@ -98,6 +98,7 @@ func (d *Daemon) initChat() {
 		OnOpenChatsChange: d.kickHeartbeat,
 		KeepOpen:          d.keepChatOpen,
 		MachineName:       d.cfg.Name,
+		StateDir:          d.stateDir(),
 		// Turn snapshots go to the hub through the snapshot module (spooled).
 		OnTurnSnapshot: func(r protocol.TurnSnapshot) {
 			if d.snapshots != nil {
