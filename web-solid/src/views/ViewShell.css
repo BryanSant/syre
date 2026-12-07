@@ -1,0 +1,74 @@
+/* Like VS Code, only the filled icon says the panel is showing: pressed keeps the
+   unpressed color, with no raised background. */
+.sy-layout-btn[aria-pressed='true']:not(:hover) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--sy-text-secondary);
+}
+.sy-nav-item {
+  position: relative;
+  flex-shrink: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  color: var(--sy-text-muted);
+  text-decoration: none;
+  transition: color var(--sy-dur-fast) var(--sy-ease-out);
+}
+.sy-nav-item:hover {
+  color: var(--sy-text);
+}
+.sy-nav-item:focus-visible {
+  outline: none;
+  background-color: var(--sy-focus-bg);
+  outline-offset: -1px;
+}
+.sy-nav-item.sy-nav-active {
+  color: var(--sy-nav-active-fg);
+  background-color: var(--sy-nav-active-bg);
+  box-shadow: inset 3px 0 0 var(--sy-accent-tab);
+}
+header[data-sy-titlebar] {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+header[data-sy-titlebar] a,
+header[data-sy-titlebar] button,
+header[data-sy-titlebar] input,
+header[data-sy-titlebar] [role='button'],
+header[data-sy-titlebar] [data-sy-no-drag] {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+/* Windows 11 Snap Layouts: let WebView2 forward hit-testing to Win32 HTMAXBUTTON. */
+header[data-sy-titlebar] .sy-win-max {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.sy-win-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--sy-text-secondary);
+  cursor: default;
+  transition: background-color 100ms ease, color 100ms ease;
+}
+.sy-win-btn:hover {
+  background-color: var(--sy-raised-strong);
+  color: var(--sy-text);
+}
+.sy-win-close:hover {
+  background-color: #c42b1c;
+  color: #ffffff;
+}

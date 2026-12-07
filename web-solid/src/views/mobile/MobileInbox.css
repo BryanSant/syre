@@ -1,0 +1,28 @@
+.sy-inbox-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--sy-hairline);
+  background: transparent;
+  color: var(--sy-text);
+  font: inherit;
+  font-size: calc(var(--sy-fs) * 14);
+  text-align: left;
+  cursor: pointer;
+}
+.sy-inbox-row:focus-visible {
+  outline: none;
+  background-color: var(--sy-focus-bg);
+  border-radius: var(--sy-radius-sm);
+}
+.sy-ptag {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: calc(var(--sy-fs) * 11);
+}

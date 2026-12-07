@@ -1,0 +1,20 @@
+.sy-composer-slide-up {
+  animation: sy-composer-slide-up 190ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes sy-composer-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sy-composer-slide-up {
+    animation: none;
+  }
+}

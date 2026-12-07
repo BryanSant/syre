@@ -1,0 +1,57 @@
+/* Our scrollbar spans the whole history; xterm's covers only its window. */
+.sy-paged .xterm .xterm-scrollable-element > .scrollbar.vertical {
+  display: none !important;
+}
+.sy-thumb {
+  background: rgba(255, 255, 255, 0.14);
+}
+.sy-rail:hover .sy-thumb,
+.sy-thumb:active {
+  background: rgba(255, 255, 255, 0.26);
+}
+.sy-hrow {
+  white-space: pre;
+  overflow: hidden;
+}
+.sy-hrow-loading {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.04) 30%, transparent 70%);
+}
+.sy-hrow-hit {
+  background: rgba(217, 160, 67, 0.22);
+}
+.sy-term-tools {
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.sy-term-viewport:hover .sy-term-tools,
+.sy-term-tools:focus-within,
+.sy-term-tools-on {
+  opacity: 1;
+}
+.sy-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid #2a2c33;
+  background: #18191c;
+  color: #8e9098;
+  cursor: pointer;
+}
+.sy-tool:hover {
+  color: #ececed;
+}
+/* Force dark tokens inside the terminal pane (e.g. Windows workers in light mode). */
+.sy-term-dark {
+  --sy-bg-canvas: #111214;
+  --sy-bg-chrome: #16171a;
+  --sy-bg-elevated: #222328;
+  --sy-text: #ececed;
+  --sy-text-secondary: #9a9ca4;
+  --sy-text-muted: #8f9199;
+  --sy-scrollbar-thumb: rgba(255, 255, 255, 0.1);
+  --sy-scrollbar-thumb-hover: rgba(255, 255, 255, 0.18);
+  color-scheme: dark;
+}

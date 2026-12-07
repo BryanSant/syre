@@ -1,0 +1,141 @@
+import { Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { useApp } from '../../core/app-context';
+import type { BackgroundJob } from '../../core/models/activity.models';
+import { OBSERVED_RENEW_MS } from '../../core/state/observed-transcript.store';
+import { BackgroundJobs } from '../../features/chat/background-jobs/BackgroundJobs';
+import { SubagentTranscript } from '../../features/chat/background-jobs/SubagentTranscript';
+import { ChatTranscript } from '../../features/chat/transcript/ChatTranscript';
+
+export interface ObservedTranscriptProps {
+  taskId: string;
+  agent?: string;
+  class?: string;
+}
+
+/**
+ * An observed session's live transcript, read-only (SYR-XHAHC): prompts, replies and tool
+ * calls as the agent writes them to its own session file, relayed within a couple of
+ * seconds. When a sub-agent is focused (from the Work Queue or the background-jobs dock),
+ * shows the sub-agent's live transcript with a one-click return to main.
+ */
+export function ObservedTranscript(props: ObservedTranscriptProps) {
+  const app = useApp();
+
+  const view = createMemo(() => app.observed.views()[props.taskId]);
+  const activity = createMemo(() => app.activity.forTask(props.taskId));
+  const [lastJob, setLastJob] = createSignal<BackgroundJob | null>(null);
+
+  const focusedJobId = createMemo(() => app.ui.focusedSubagent()[props.taskId] ?? null);
+  const focusedJob = createMemo(() => {
+    const id = focusedJobId();
+    if (!id) return null;
+    const live = (activity()?.jobs ?? []).find((j) => j.id === id);
+    if (live) return live;
+    const prev = lastJob();
+    return prev && prev.id === id ? prev : null;
+  });
+
+  createEffect(
+    () => {
+      const id = focusedJobId();
+      return id ? (activity()?.jobs ?? []).find((j) => j.id === id) ?? null : null;
+    },
+    (live) => {
+      if (live) setLastJob(live);
+    },
+  );
+
+  createEffect(
+    () => props.taskId,
+    (id) => {
+      void app.observed.load(id);
+      const timer = setInterval(() => void app.observed.load(id), OBSERVED_RENEW_MS);
+      return () => clearInterval(timer);
+    },
+  );
+
+  const focusSubagent = (jobId: string | null) => {
+    app.ui.focusSubagent(props.taskId, jobId);
+  };
+
+  return (
+    <div class={['block h-full', props.class]}>
+      <Show when={view()}>
+        {(v) => (
+          <Show
+            when={!v().loading}
+            fallback={
+              <div
+                class="h-full flex items-center justify-center fs-12 text-[var(--sy-text-muted)]"
+                role="status"
+              >
+                Reading the session&apos;s transcript…
+              </div>
+            }
+          >
+            <Show
+              when={v().available}
+              fallback={
+                <div
+                  class="h-full flex items-center justify-center p-6"
+                  data-testid="observed-transcript-unavailable"
+                >
+                  <p class="m-0 max-w-md text-center fs-12.5 text-[var(--sy-text-secondary)]">
+                    <span class="block font-medium text-[var(--sy-text)]">
+                      Transcript unavailable
+                    </span>
+                    {v().reason ||
+                      'The machine running this session can not provide its transcript.'}
+                  </p>
+                </div>
+              }
+            >
+              <div class="h-full flex flex-col min-h-0" data-testid="observed-transcript">
+                <p class="m-0 shrink-0 px-4 py-1.5 fs-11 text-[var(--sy-text-muted)] border-b border-[var(--sy-hairline)]">
+                  Read-only: relayed from the agent&apos;s own session file
+                  {v().truncated ? ' (latest part only)' : ''}. Steer it from its own app or
+                  terminal, or Adopt it into Syre.
+                </p>
+                <Show
+                  when={focusedJobId()}
+                  fallback={
+                    <ChatTranscript
+                      class="flex-1 min-h-0"
+                      items={v().transcript.items}
+                      status={v().transcript.status}
+                      agent={props.agent ?? ''}
+                      source={{ scope: 'tasks', id: props.taskId }}
+                    />
+                  }
+                >
+                  {(subId) => (
+                    <SubagentTranscript
+                      class="flex-1 min-h-0"
+                      sessionKind="task"
+                      sessionId={props.taskId}
+                      jobId={subId()}
+                      job={focusedJob()}
+                      agent={props.agent ?? ''}
+                      onBack={() => focusSubagent(null)}
+                    />
+                  )}
+                </Show>
+                <BackgroundJobs
+                  class="shrink-0 sy-chat-band"
+                  activity={activity()}
+                  sessionKind="task"
+                  sessionId={props.taskId}
+                  focusedJobId={focusedJobId()}
+                  canInspectTranscript={true}
+                  onOpenSubagent={focusSubagent}
+                />
+              </div>
+            </Show>
+          </Show>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+export default ObservedTranscript;

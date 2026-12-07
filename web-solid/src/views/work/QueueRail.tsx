@@ -1,0 +1,1237 @@
+import {
+  For,
+  Loading,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  lazy,
+  onSettled,
+} from 'solid-js';
+import { useApp } from '../../core/app-context';
+import type { SubagentState } from '../../core/models/activity.models';
+import type { LabeledIssue } from '../../core/models/issue-label';
+import type { QueueItem } from '../../core/models/syre.models';
+import { loadLevelOf } from '../../core/state/activity-logic';
+import { type WorkItem, countWorkerSlots, startOfToday } from '../../core/state/work-logic';
+import { ActivitySpinner, LoadAvatar } from '../../shared/ActivitySpinner';
+import { AGENT_MARKS } from '../../shared/agent-marks';
+import type { ContextMenuEntry } from '../../shared/context-menu/context-menu.models';
+import { Icon } from '../../shared/Icon';
+import { IssueId } from '../../shared/IssueId';
+import {
+  SPINNER_LABEL_COLORS,
+  SPINNER_WORDS,
+  type SpinnerDetail,
+  osMarkIcon,
+} from '../../shared/spinner-logic';
+import { Tooltip } from '../../shared/Tooltip';
+import {
+  type MachineOsTooltip,
+  type QueueView,
+  SCOREBOARD_CATEGORIES,
+  type ScoreboardCategory,
+  type ScoreboardItem,
+  type StoryGroup,
+  type StoryLine,
+  type StoryMachine,
+  type StoryProject,
+  buildMachineStory,
+  buildStory,
+  formatMachineOsTooltip,
+  formatPredictedPlacement,
+  formatWaitBadge,
+  nextStoryTransitionAt,
+  queuedLabel,
+} from './queue-logic';
+import './QueueRail.css';
+
+const ScoreboardDialog = lazy(() => import('./ScoreboardDialog'));
+
+const VIEW_KEY = 'syre.queue.view';
+const VIEWS: ReadonlyArray<{ id: QueueView; label: string }> = [
+  { id: 'project', label: 'Project' },
+  { id: 'machine', label: 'Machine' },
+];
+const STEER_AGENT_OPTIONS = ['claude', 'codex', 'agy', 'grok', 'copilot', 'muse'] as const;
+
+function loadView(): QueueView {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'machine' ? 'machine' : 'project';
+  } catch {
+    return 'project';
+  }
+}
+
+function machineOf(g: StoryGroup): StoryMachine | null {
+  return 'status' in g ? g : null;
+}
+
+function statusText(m: StoryMachine): string {
+  if (m.status === 'offline') return 'offline';
+  if (m.status === 'unreported') return 'not reporting';
+  if (m.status === 'none') return '';
+  const h = m.machine?.load;
+  return h == null ? 'online' : `online · ${loadLevelOf(h)} ${Math.round(h * 100)}%`;
+}
+
+function agentIconOf(l: StoryLine): string {
+  return AGENT_MARKS[l.agent] ? l.agent : 'shell';
+}
+
+function labeledIssue(item: QueueItem): LabeledIssue {
+  return {
+    sid: item.sid,
+    slug: item.slug,
+    external_id: item.external_id,
+    display_id: item.display_id,
+  };
+}
+
+interface ChildLineProps {
+  line: StoryLine;
+  activeId: string;
+  isChildrenCollapsed: (key: string) => boolean;
+  toggleChildren: (key: string, ev: MouseEvent) => void;
+  spinnerDetailFor: (l: StoryLine) => SpinnerDetail | null;
+  isChildActive: (c: StoryLine) => boolean;
+  onOpenLine: (l: StoryLine) => void;
+  onOpenDecision: (l: StoryLine) => void;
+  onLineContextMenu: (l: StoryLine, ev: MouseEvent) => void;
+}
+
+function QueueChildLine(props: ChildLineProps) {
+  const children = () => props.line.children ?? [];
+  const collapsed = () => props.isChildrenCollapsed(props.line.key);
+
+  return (
+    <>
+      <div
+        class={[
+          'sy-queue-line sy-queue-child-line',
+          { 'sy-queue-active': props.isChildActive(props.line) },
+        ]}
+        data-work-item={props.line.sid}
+        data-state={props.line.state}
+        data-subagent-job={props.line.subagentJobId ?? undefined}
+        data-testid="child-line"
+        onContextMenu={(ev) => props.onLineContextMenu(props.line, ev)}
+      >
+        <button
+          type="button"
+          class="sy-focusable sy-queue-open sy-queue-child-open"
+          aria-current={props.isChildActive(props.line) ? 'true' : undefined}
+          disabled={!props.line.item}
+          onClick={() => props.onOpenLine(props.line)}
+        >
+          <ActivitySpinner
+            state={props.line.state}
+            machines={props.line.machines}
+            agent={agentIconOf(props.line)}
+            agentMark={true}
+            coarse={props.line.coarse}
+            tps={props.line.tps}
+            size={22}
+            detail={props.spinnerDetailFor(props.line)}
+            fading={props.line.doneFading}
+          />
+          <span class="flex-1 min-w-0">
+            <Tooltip text={props.line.title} triggerClass="block min-w-0">
+              <span class="block truncate fs-12 text-[var(--sy-text-secondary)]">
+                {props.line.title}
+              </span>
+            </Tooltip>
+            <Tooltip
+              title={props.line.nowTooltipTitle}
+              text={props.line.nowTitle}
+              wrap={!!props.line.nowWrap}
+              triggerClass="block min-w-0"
+            >
+              <span
+                class={['sy-queue-now block truncate fs-11', { 'sy-queue-now-fading': !!props.line.doneFading }]}
+                style={{ color: SPINNER_LABEL_COLORS[props.line.state] }}
+                data-testid="child-now"
+              >
+                <span class="sy-sr-only">{SPINNER_WORDS[props.line.state]}: </span>
+                {props.line.now}
+              </span>
+            </Tooltip>
+          </span>
+        </button>
+        <Show when={children().length > 0}>
+          <button
+            type="button"
+            class="sy-focusable sy-queue-child-toggle"
+            aria-expanded={!collapsed() ? 'true' : 'false'}
+            aria-label={`${collapsed() ? 'Expand ' : 'Collapse '}${children().length} child ${children().length === 1 ? 'session' : 'sessions'}`}
+            data-testid="children-toggle"
+            onClick={(ev) => props.toggleChildren(props.line.key, ev)}
+          >
+            <span aria-hidden="true">{collapsed() ? '▸' : '▾'}</span>
+            <Show when={collapsed()}>
+              <span class="font-mono-ide">{children().length}</span>
+            </Show>
+          </button>
+        </Show>
+        <Show when={props.line.state === 'asking'}>
+          <button
+            type="button"
+            class="sy-focusable sy-queue-ask"
+            data-testid="line-decisions"
+            aria-label={`Decisions: ${props.line.title}`}
+            onClick={() => props.onOpenDecision(props.line)}
+          >
+            → Decisions
+          </button>
+        </Show>
+      </div>
+      <Show when={children().length > 0 && !collapsed()}>
+        <ul class="sy-queue-children" data-testid="child-lines">
+          <For each={children()}>
+            {(gc) => (
+              <li>
+                <QueueChildLine
+                  line={gc}
+                  activeId={props.activeId}
+                  isChildrenCollapsed={props.isChildrenCollapsed}
+                  toggleChildren={props.toggleChildren}
+                  spinnerDetailFor={props.spinnerDetailFor}
+                  isChildActive={props.isChildActive}
+                  onOpenLine={props.onOpenLine}
+                  onOpenDecision={props.onOpenDecision}
+                  onLineContextMenu={props.onLineContextMenu}
+                />
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+    </>
+  );
+}
+
+interface TopLineProps {
+  line: StoryLine;
+  view: QueueView;
+  activeId: string;
+  focusedSub: (sessionId: string) => string | null;
+  osIcon: (l: StoryLine) => string;
+  osTip: (l: StoryLine) => MachineOsTooltip;
+  isChildrenCollapsed: (key: string) => boolean;
+  toggleChildren: (key: string, ev: MouseEvent) => void;
+  spinnerDetailFor: (l: StoryLine) => SpinnerDetail | null;
+  isChildActive: (c: StoryLine) => boolean;
+  onOpenLine: (l: StoryLine) => void;
+  onOpenDecision: (l: StoryLine) => void;
+  onLineContextMenu: (l: StoryLine, ev: MouseEvent) => void;
+}
+
+function QueueLine(props: TopLineProps) {
+  const isActive = () => props.activeId === props.line.id && !props.focusedSub(props.line.id);
+  const tip = createMemo(() => props.osTip(props.line));
+  const icon = createMemo(() => props.osIcon(props.line));
+  const children = () => props.line.children ?? [];
+  const collapsed = () => props.isChildrenCollapsed(props.line.key);
+
+  return (
+    <>
+      <div
+        class={['sy-queue-line', { 'sy-queue-active': isActive() }]}
+        data-work-item={props.line.sid}
+        data-state={props.line.state}
+        onContextMenu={(ev) => props.onLineContextMenu(props.line, ev)}
+      >
+        <button
+          type="button"
+          class="sy-focusable sy-queue-open"
+          aria-current={isActive() ? 'true' : undefined}
+          disabled={!props.line.item}
+          onClick={() => props.onOpenLine(props.line)}
+        >
+          <Tooltip title={tip().title} text={tip().body}>
+            <span class="sy-queue-os" data-testid="live-os">
+              <Show
+                when={icon()}
+                fallback={<Icon name="monitor" size={14} class="opacity-45" />}
+              >
+                {(ic) => <Icon name={ic()} size={15} />}
+              </Show>
+              <span class="sy-sr-only">{tip().title}:</span>
+            </span>
+          </Tooltip>
+          <ActivitySpinner
+            state={props.line.state}
+            machines={props.line.machines}
+            agent={agentIconOf(props.line)}
+            agentMark={true}
+            coarse={props.line.coarse}
+            tps={props.line.tps}
+            detail={props.spinnerDetailFor(props.line)}
+            fading={props.line.doneFading}
+          />
+          <span class="flex-1 min-w-0">
+            <Tooltip text={props.line.title} triggerClass="block min-w-0">
+              <span class="block truncate fs-12.5 text-[var(--sy-text)]">{props.line.title}</span>
+            </Tooltip>
+            <Show when={props.view === 'machine' && props.line.project}>
+              <span class="block truncate fs-11 text-[var(--sy-text-muted)]" data-testid="live-project">
+                {props.line.project}
+              </span>
+            </Show>
+            <Tooltip
+              title={props.line.nowTooltipTitle}
+              text={props.line.nowTitle}
+              wrap={!!props.line.nowWrap}
+              triggerClass="block min-w-0"
+            >
+              <span
+                class={['sy-queue-now block truncate fs-11.5', { 'sy-queue-now-fading': !!props.line.doneFading }]}
+                data-done-fading={props.line.doneFading ? 'true' : undefined}
+                style={{ color: SPINNER_LABEL_COLORS[props.line.state] }}
+                data-testid="live-now"
+              >
+                <span class="sy-sr-only">{SPINNER_WORDS[props.line.state]}: </span>
+                {props.line.now}
+                <Show when={props.line.nowByOrchestrator}>
+                  <span class="text-[var(--sy-text-muted)]" aria-hidden="true">
+                    {' '}
+                    ✦
+                  </span>
+                </Show>
+              </span>
+            </Tooltip>
+          </span>
+        </button>
+        <Show when={children().length > 0}>
+          <Tooltip
+            text={
+              collapsed()
+                ? `Show ${children().length} child ${children().length === 1 ? 'session' : 'sessions'}`
+                : 'Hide child sessions'
+            }
+          >
+            <button
+              type="button"
+              class="sy-focusable sy-queue-child-toggle"
+              aria-expanded={!collapsed() ? 'true' : 'false'}
+              aria-label={`${collapsed() ? 'Expand ' : 'Collapse '}${children().length} child ${children().length === 1 ? 'session' : 'sessions'}`}
+              data-testid="children-toggle"
+              onClick={(ev) => props.toggleChildren(props.line.key, ev)}
+            >
+              <span aria-hidden="true">{collapsed() ? '▸' : '▾'}</span>
+              <Show when={collapsed()}>
+                <span class="font-mono-ide">{children().length}</span>
+              </Show>
+            </button>
+          </Tooltip>
+        </Show>
+        <Show when={props.line.state === 'asking'}>
+          <button
+            type="button"
+            class="sy-focusable sy-queue-ask"
+            data-testid="line-decisions"
+            aria-label={`Decisions: ${props.line.title}`}
+            onClick={() => props.onOpenDecision(props.line)}
+          >
+            → Decisions
+          </button>
+        </Show>
+      </div>
+      <Show when={children().length > 0 && !collapsed()}>
+        <ul class="sy-queue-children" data-testid="child-lines">
+          <For each={children()}>
+            {(c) => (
+              <li>
+                <QueueChildLine
+                  line={c}
+                  activeId={props.activeId}
+                  isChildrenCollapsed={props.isChildrenCollapsed}
+                  toggleChildren={props.toggleChildren}
+                  spinnerDetailFor={props.spinnerDetailFor}
+                  isChildActive={props.isChildActive}
+                  onOpenLine={props.onOpenLine}
+                  onOpenDecision={props.onOpenDecision}
+                  onLineContextMenu={props.onLineContextMenu}
+                />
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+    </>
+  );
+}
+
+export interface QueueRailProps {
+  activeId?: string;
+  onOpen: (item: WorkItem) => void;
+  class?: string;
+}
+
+/**
+ * Work's left pane, "Queue": the project story. Per project its name, the
+ * orchestrator's headline (✦ marks orchestrator-written text), 24h status badges,
+ * the in-flight lines (spinner, title, the 'now' line coloured by state, the agent),
+ * the queue collapsed, and done lines fading out.
+ */
+export function QueueRail(props: QueueRailProps) {
+  const app = useApp();
+
+  const [upNext, setUpNext] = createSignal<QueueItem[]>([]);
+  const [upNextOpen, setUpNextOpen] = createSignal(true);
+  const [queueBusy, setQueueBusy] = createSignal(false);
+  const [steeringIssueId, setSteeringIssueId] = createSignal<string | null>(null);
+  const [steerAgent, setSteerAgent] = createSignal('');
+  const [steerModel, setSteerModel] = createSignal('');
+  const [steerEffort, setSteerEffort] = createSignal('');
+  const [steerOS, setSteerOS] = createSignal('');
+  const [steerMachine, setSteerMachine] = createSignal('');
+  const [steerNote, setSteerNote] = createSignal('');
+
+  const [now, setNow] = createSignal(Date.now());
+  const [expanded, setExpanded] = createSignal<Record<string, boolean>>({});
+  const [collapsedChildren, setCollapsedChildren] = createSignal<Record<string, boolean>>({});
+  const [scoreboardGroupKey, setScoreboardGroupKey] = createSignal<string | null>(null);
+  const [scoreboardCategory, setScoreboardCategory] = createSignal<ScoreboardCategory>('done');
+  const [view, setViewState] = createSignal<QueueView>(loadView());
+
+  const story = createMemo<StoryProject[]>(() => {
+    const t = now();
+    return buildStory({
+      groups: app.work.projectGroups(),
+      items: app.work.byId(),
+      allItems: app.work.items(),
+      workers: app.fleet.workersById(),
+      load: app.fleet.loadByWorker(),
+      now: t,
+      today: startOfToday(t),
+      terminalActivity: (id) => app.work.taskActivity(id),
+      stallOf: (key) => app.work.stallOf(key),
+    });
+  });
+
+  const groups = createMemo<StoryGroup[]>(() =>
+    view() === 'machine'
+      ? buildMachineStory(story(), {
+          workers: app.fleet.workersById(),
+          load: app.fleet.loadByWorker(),
+        })
+      : story(),
+  );
+
+  const activeScoreboardGroup = createMemo<StoryGroup | null>(() => {
+    const key = scoreboardGroupKey();
+    if (!key) return null;
+    return groups().find((g) => g.key === key) ?? null;
+  });
+
+  const slotsByWorker = createMemo(() =>
+    countWorkerSlots(app.fleet.tasks(), app.work.items()),
+  );
+
+  const refreshUpNext = async () => {
+    try {
+      const res = await app.api.getQueue();
+      setUpNext(res.items ?? []);
+    } catch {
+      // Keep last known queue on transient network errors.
+    }
+  };
+
+  onSettled(() => {
+    const t = setInterval(() => setNow(Date.now()), 20_000);
+    return () => clearInterval(t);
+  });
+
+  // Schedule an exact wakeup for the earliest upcoming 1-minute done-hold or fade-out boundary.
+  createEffect(
+    () => nextStoryTransitionAt(story()),
+    (nextAt) => {
+      if (nextAt == null) return;
+      const delay = Math.max(16, nextAt - Date.now());
+      const timer = setTimeout(() => setNow(Date.now()), delay);
+      return () => clearTimeout(timer);
+    },
+  );
+
+  // Refresh the "Up next" conveyor-belt queue whenever issues, holds, or workers change.
+  createEffect(
+    () => [app.issues.issues(), app.control.holds(), app.fleet.workers()] as const,
+    () => {
+      void refreshUpNext();
+    },
+  );
+
+  const setView = (v: QueueView) => {
+    setViewState(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // storage unavailable: the choice holds for this visit
+    }
+  };
+
+  const isExpanded = (key: string) => !!expanded()[key];
+  const toggleExpanded = (key: string) =>
+    setExpanded((m) => ({ ...m, [key]: !m[key] }));
+
+  const isChildrenCollapsed = (key: string) => !!collapsedChildren()[key];
+  const toggleChildren = (key: string, ev: MouseEvent) => {
+    ev.stopPropagation();
+    setCollapsedChildren((m) => ({ ...m, [key]: !m[key] }));
+  };
+
+  const spinnerDetailFor = (l: StoryLine): SpinnerDetail | null => {
+    const base = l.detail;
+    if (!l.children?.length || !isChildrenCollapsed(l.key)) return base;
+    const childDots: SubagentState[] = [];
+    for (const c of l.children) {
+      if (c.subagentJobId) continue;
+      if (
+        c.state === 'thinking' ||
+        c.state === 'working' ||
+        c.state === 'speaking' ||
+        c.state === 'asking'
+      ) {
+        childDots.push(c.state);
+      }
+    }
+    if (!childDots.length) return base;
+    return {
+      shells: base?.shells ?? 0,
+      shellsBusy: base?.shellsBusy ?? 0,
+      subs: [...(base?.subs ?? []), ...childDots],
+    };
+  };
+
+  const focusedSub = (sessionId: string): string | null =>
+    app.ui.focusedSubagent()[sessionId] ?? null;
+
+  const isChildActive = (c: StoryLine): boolean => {
+    if ((props.activeId ?? '') !== c.id) return false;
+    if (c.subagentJobId) return focusedSub(c.id) === c.subagentJobId;
+    return !focusedSub(c.id);
+  };
+
+  const openLine = (l: StoryLine) => {
+    if (l.item) {
+      app.ui.focusSubagent(l.id, l.subagentJobId ?? null);
+      props.onOpen(l.item);
+    }
+  };
+
+  const openDecision = (l: StoryLine) => {
+    const e = app.decisions.entryFor(l.id);
+    if (e) app.decisions.open(e.key);
+    else openLine(l);
+  };
+
+  const onLineContextMenu = (l: StoryLine, ev: MouseEvent) => {
+    if (ev.defaultPrevented) return;
+    if (app.host.isDesktopApp && app.host.info?.platform === 'macos' && ev.altKey) {
+      app.contextMenu.close();
+      return;
+    }
+    const items: ContextMenuEntry[] = [
+      {
+        id: 'pl-open',
+        label: 'Open Session',
+        disabled: !l.item,
+        action: () => openLine(l),
+      },
+    ];
+    if (l.state === 'asking') {
+      items.push({
+        id: 'pl-decisions',
+        label: 'Respond (Decisions)',
+        icon: 'bell',
+        action: () => openDecision(l),
+      });
+    }
+    items.push(
+      { type: 'separator' },
+      {
+        id: 'pl-copy-title',
+        label: 'Copy Title',
+        icon: 'copy',
+        action: () => app.contextMenu.copyText(l.title),
+      },
+    );
+    if (l.sid) {
+      const sid = l.sid;
+      items.push({
+        id: 'pl-copy-sid',
+        label: 'Copy Session ID',
+        icon: 'link',
+        action: () => app.contextMenu.copyText(sid),
+      });
+    }
+    ev.preventDefault();
+    app.contextMenu.open(ev.clientX, ev.clientY, items, 'Session');
+  };
+
+  const osIcon = (l: StoryLine) => osMarkIcon(l.machines[0]?.os);
+
+  const osTip = (l: StoryLine): MachineOsTooltip => {
+    const w = l.workerId ? app.fleet.workersById()[l.workerId] : undefined;
+    const h = w && w.status === 'online' ? app.fleet.loadByWorker()[w.id] : undefined;
+    const active = w ? (slotsByWorker().get(w.id) ?? w.active_tasks ?? 0) : 0;
+    return formatMachineOsTooltip(w, h, l.agent, active);
+  };
+
+  const formatBadgeCount = (n: number) => n.toLocaleString('en-US');
+
+  const openScoreboard = (g: StoryGroup, category: ScoreboardCategory) => {
+    setScoreboardGroupKey(g.key);
+    setScoreboardCategory(category);
+  };
+
+  const closeScoreboard = () => {
+    setScoreboardGroupKey(null);
+  };
+
+  const onScoreboardSelect = (it: ScoreboardItem) => {
+    closeScoreboard();
+    if (it.category === 'needsYou') {
+      const e = app.decisions.entryFor(it.id);
+      if (e) {
+        app.decisions.open(e.key);
+        return;
+      }
+    }
+    if (it.item) props.onOpen(it.item);
+  };
+
+  const bumpToTop = async (item: QueueItem) => {
+    setQueueBusy(true);
+    try {
+      const res = await app.api.reorderQueue({ bump_issue_id: item.issue_id });
+      setUpNext(res.items ?? []);
+    } finally {
+      setQueueBusy(false);
+    }
+  };
+
+  const holdIssue = async (item: QueueItem) => {
+    setQueueBusy(true);
+    try {
+      await app.api.createHold({ issue_id: item.issue_id });
+      await refreshUpNext();
+    } finally {
+      setQueueBusy(false);
+    }
+  };
+
+  const resumeIssue = async (item: QueueItem) => {
+    if (!item.hold_id) return;
+    setQueueBusy(true);
+    try {
+      await app.api.releaseHold(item.hold_id);
+      await refreshUpNext();
+    } finally {
+      setQueueBusy(false);
+    }
+  };
+
+  const closeSteerForm = () => {
+    setSteeringIssueId(null);
+  };
+
+  const toggleSteerForm = (item: QueueItem) => {
+    if (steeringIssueId() === item.issue_id) {
+      closeSteerForm();
+      return;
+    }
+    setSteeringIssueId(item.issue_id);
+    setSteerAgent(item.hints?.agent ?? '');
+    setSteerModel(item.hints?.model ?? '');
+    setSteerEffort(item.hints?.effort ?? '');
+    setSteerOS(item.hints?.os ?? '');
+    setSteerMachine(item.hints?.machine ?? '');
+    setSteerNote(item.steering_note ?? '');
+  };
+
+  const saveSteer = async (item: QueueItem, ev: Event) => {
+    ev.preventDefault();
+    setQueueBusy(true);
+    try {
+      await app.api.steerIssue(item.issue_id, {
+        agent: steerAgent().trim(),
+        model: steerModel().trim(),
+        effort: steerEffort().trim(),
+        os: steerOS().trim(),
+        machine: steerMachine().trim(),
+        steering_note: steerNote().trim(),
+      });
+      closeSteerForm();
+      await refreshUpNext();
+    } finally {
+      setQueueBusy(false);
+    }
+  };
+
+  return (
+    <div class={['flex flex-col min-h-0', props.class]}>
+      <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2 shrink-0">
+        <h2
+          class="m-0 fs-11.5 font-semibold uppercase tracking-wider text-[var(--sy-text-secondary)]"
+          id="sy-queue-heading"
+        >
+          Work Queue
+        </h2>
+        <Show when={!app.ui.firstRun()}>
+          <div class="sy-queue-seg" role="group" aria-label="Group queue by" data-testid="queue-view">
+            <For each={VIEWS}>
+              {(v) => (
+                <button
+                  type="button"
+                  class="sy-focusable sy-queue-seg-btn"
+                  aria-pressed={view() === v.id ? 'true' : 'false'}
+                  data-view={v.id}
+                  onClick={() => setView(v.id)}
+                >
+                  {v.label}
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+      </div>
+
+      <Show
+        when={!app.ui.firstRun()}
+        fallback={
+          <p class="px-4 fs-13 leading-relaxed text-[var(--sy-text-secondary)]" data-testid="queue-empty">
+            Every agent session on your machines shows up here, whether the orchestrator started it
+            or you did, grouped by project or machine.
+          </p>
+        }
+      >
+        <Show
+          when={story().length > 0 || upNext().length > 0}
+          fallback={
+            <>
+              <p class="px-4 fs-12.5 leading-relaxed text-[var(--sy-text-muted)]" data-testid="queue-empty">
+                Nothing is running. Ask the orchestrator for something, or start a session.
+              </p>
+              <div class="px-3 pt-2 flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  class="sy-btn sy-btn-sm sy-btn-soft"
+                  onClick={() => app.ui.newSession('chat')}
+                >
+                  <Icon name="plus" size={12} />
+                  Agent chat
+                </button>
+              </div>
+            </>
+          }
+        >
+          <nav
+            class="sy-queue-scroll flex-1 min-h-0 overflow-y-auto px-2 pb-3"
+            aria-labelledby="sy-queue-heading"
+            data-testid="queue"
+          >
+            <Show when={groups().length > 0}>
+              <div class="sy-queue-band-hdr" data-testid="queue-running-section">
+                <span class="sy-queue-band-title">Running</span>
+              </div>
+            </Show>
+
+            <For each={groups()}>
+              {(p) => {
+                const m = () => machineOf(p);
+                return (
+                  <section
+                    class="sy-queue-project sy-row"
+                    aria-labelledby={`sy-queue-${p.key}`}
+                    data-project={view() === 'project' ? p.name : undefined}
+                    data-machine={view() === 'machine' ? p.name : undefined}
+                  >
+                    <div class="sy-row-inner">
+                      <div class="px-2 flex flex-col gap-[3px]">
+                        <div class="flex items-center gap-2">
+                          <Show when={m()?.machine}>
+                            {(mach) => <LoadAvatar machine={mach()} size={16} shape="round" />}
+                          </Show>
+                          <h3
+                            class="m-0 fs-13.5 font-semibold text-[var(--sy-text)] truncate"
+                            id={`sy-queue-${p.key}`}
+                          >
+                            {p.name}
+                          </h3>
+                          <Show when={m() ? statusText(m()!) : ''}>
+                            {(st) => (
+                              <span
+                                class="fs-11 text-[var(--sy-text-muted)] shrink-0"
+                                data-testid="machine-status"
+                              >
+                                {st()}
+                              </span>
+                            )}
+                          </Show>
+                          <Show when={p.total}>
+                            <span class="ml-auto font-mono-ide fs-11 text-[var(--sy-text-muted)] shrink-0">
+                              {p.total} {p.total === 1 ? 'task' : 'tasks'}
+                            </span>
+                          </Show>
+                        </div>
+
+                        <Show when={p.headline}>
+                          <p
+                            class="m-0 fs-12.5 leading-snug text-[var(--sy-text-secondary)]"
+                            data-testid="project-headline"
+                          >
+                            {p.headline}
+                            <Show when={p.headlineByOrchestrator}>
+                              {' '}
+                              <Tooltip text="Headline written by the orchestrator">
+                                <span class="fs-11 text-[var(--sy-text-muted)]" aria-hidden="true">
+                                  ✦
+                                </span>
+                              </Tooltip>
+                              <span class="sy-sr-only">(written by the orchestrator)</span>
+                            </Show>
+                          </p>
+                        </Show>
+
+                        <div
+                          class="sy-queue-cats"
+                          role="group"
+                          aria-label={`${p.name} status counts (last 24 hours)`}
+                          data-testid="project-scoreboard-strip"
+                        >
+                          <For each={SCOREBOARD_CATEGORIES}>
+                            {(cat) => {
+                              const count = () => p.counts[cat.id];
+                              return (
+                                <button
+                                  type="button"
+                                  class={[
+                                    'sy-focusable sy-queue-cat',
+                                    `sy-queue-cat-${cat.id}`,
+                                    count() > 0 ? 'sy-queue-cat-nonzero' : 'sy-queue-cat-zero',
+                                  ]}
+                                  data-category={cat.id}
+                                  aria-label={`${cat.label}: ${count()} in the last 24 hours`}
+                                  onClick={() => openScoreboard(p, cat.id)}
+                                >
+                                  <span class="sy-queue-cat-label">{cat.label}</span>
+                                  <Show when={count() > 0}>
+                                    <span
+                                      class="sy-queue-cat-badge font-mono-ide"
+                                      data-testid={`cat-count-${cat.id}`}
+                                      aria-hidden="true"
+                                    >
+                                      {formatBadgeCount(count())}
+                                    </span>
+                                  </Show>
+                                </button>
+                              );
+                            }}
+                          </For>
+                        </div>
+                      </div>
+
+                      <ul class="m-0 mt-1 p-0 list-none flex flex-col gap-px">
+                        <For each={p.inFlight}>
+                          {(l) => (
+                            <li class="sy-row" data-flip-id={l.key}>
+                              <div class="sy-row-inner">
+                                <QueueLine
+                                  line={l}
+                                  view={view()}
+                                  activeId={props.activeId ?? ''}
+                                  focusedSub={focusedSub}
+                                  osIcon={osIcon}
+                                  osTip={osTip}
+                                  isChildrenCollapsed={isChildrenCollapsed}
+                                  toggleChildren={toggleChildren}
+                                  spinnerDetailFor={spinnerDetailFor}
+                                  isChildActive={isChildActive}
+                                  onOpenLine={openLine}
+                                  onOpenDecision={openDecision}
+                                  onLineContextMenu={onLineContextMenu}
+                                />
+                              </div>
+                            </li>
+                          )}
+                        </For>
+
+                        <Show when={p.queued.length > 0}>
+                          <li class="sy-row">
+                            <div class="sy-row-inner">
+                              <button
+                                type="button"
+                                class="sy-focusable sy-queue-more"
+                                aria-expanded={isExpanded(p.key) ? 'true' : 'false'}
+                                aria-controls={`sy-queue-q-${p.key}`}
+                                data-testid="queued-toggle"
+                                onClick={() => toggleExpanded(p.key)}
+                              >
+                                <span aria-hidden="true">{isExpanded(p.key) ? '▾' : '▸'}</span>
+                                <span class="truncate">
+                                  {isExpanded(p.key) ? 'hide queued' : queuedLabel(p)}
+                                </span>
+                              </button>
+                            </div>
+                          </li>
+                          <Show when={isExpanded(p.key)}>
+                            <li class="sy-row" id={`sy-queue-q-${p.key}`}>
+                              <div class="sy-row-inner">
+                                <ul class="m-0 p-0 list-none flex flex-col gap-px">
+                                  <For each={p.queued}>
+                                    {(l) => (
+                                      <li class="sy-row" data-flip-id={l.key}>
+                                        <div class="sy-row-inner">
+                                          <QueueLine
+                                            line={l}
+                                            view={view()}
+                                            activeId={props.activeId ?? ''}
+                                            focusedSub={focusedSub}
+                                            osIcon={osIcon}
+                                            osTip={osTip}
+                                            isChildrenCollapsed={isChildrenCollapsed}
+                                            toggleChildren={toggleChildren}
+                                            spinnerDetailFor={spinnerDetailFor}
+                                            isChildActive={isChildActive}
+                                            onOpenLine={openLine}
+                                            onOpenDecision={openDecision}
+                                            onLineContextMenu={onLineContextMenu}
+                                          />
+                                        </div>
+                                      </li>
+                                    )}
+                                  </For>
+                                </ul>
+                              </div>
+                            </li>
+                          </Show>
+                        </Show>
+
+                        <For each={p.done}>
+                          {(l) => (
+                            <li class="sy-row" data-flip-id={l.key} data-testid="done-line">
+                              <div class="sy-row-inner" style={{ opacity: l.opacity }}>
+                                <QueueLine
+                                  line={l}
+                                  view={view()}
+                                  activeId={props.activeId ?? ''}
+                                  focusedSub={focusedSub}
+                                  osIcon={osIcon}
+                                  osTip={osTip}
+                                  isChildrenCollapsed={isChildrenCollapsed}
+                                  toggleChildren={toggleChildren}
+                                  spinnerDetailFor={spinnerDetailFor}
+                                  isChildActive={isChildActive}
+                                  onOpenLine={openLine}
+                                  onOpenDecision={openDecision}
+                                  onLineContextMenu={onLineContextMenu}
+                                />
+                              </div>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </div>
+                  </section>
+                );
+              }}
+            </For>
+
+            <Show when={upNext().length > 0}>
+              <section
+                class="sy-queue-upnext"
+                aria-labelledby="sy-queue-upnext-heading"
+                data-testid="queue-up-next-section"
+              >
+                <button
+                  type="button"
+                  class="sy-focusable sy-queue-upnext-toggle"
+                  aria-expanded={upNextOpen() ? 'true' : 'false'}
+                  aria-controls="sy-queue-upnext-list"
+                  data-testid="up-next-toggle"
+                  onClick={() => setUpNextOpen((v) => !v)}
+                >
+                  <span aria-hidden="true">{upNextOpen() ? '▾' : '▸'}</span>
+                  <span id="sy-queue-upnext-heading" class="sy-queue-band-title">
+                    Up next
+                  </span>
+                  <span class="sy-queue-upnext-count font-mono-ide" data-testid="up-next-count">
+                    {upNext().length}
+                  </span>
+                </button>
+
+                <Show when={upNextOpen()}>
+                  <ul
+                    id="sy-queue-upnext-list"
+                    class="m-0 mt-1 p-0 list-none flex flex-col gap-1"
+                    data-testid="up-next-list"
+                  >
+                    <For each={upNext()}>
+                      {(item, idx) => {
+                        const placement = () => formatPredictedPlacement(item);
+                        const wait = () => formatWaitBadge(item);
+                        return (
+                          <li
+                            class={['sy-queue-un-item', { 'sy-queue-un-held': !!item.held }]}
+                            data-issue-sid={item.sid}
+                            data-testid="up-next-item"
+                          >
+                            <div class="sy-queue-un-top">
+                              <IssueId
+                                class="sy-queue-un-sid"
+                                issue={labeledIssue(item)}
+                              />
+                              <span class="sy-queue-un-prio font-mono-ide">{item.priority}</span>
+                              <Show when={item.requeued}>
+                                <span
+                                  class="sy-queue-un-pill sy-queue-un-pill-muted"
+                                  data-testid="up-next-requeued"
+                                >
+                                  re-queued
+                                </span>
+                              </Show>
+                              <Show when={item.queue_rank && item.queue_rank > 0}>
+                                <span
+                                  class="sy-queue-un-pill sy-queue-un-pill-blue"
+                                  data-testid="up-next-pinned"
+                                >
+                                  #{item.queue_rank}
+                                </span>
+                              </Show>
+                              <Tooltip text={item.title} triggerClass="flex-1 min-w-0">
+                                <span
+                                  class="sy-queue-un-title truncate block w-full"
+                                  data-testid="up-next-title"
+                                >
+                                  {item.title}
+                                </span>
+                              </Tooltip>
+                            </div>
+
+                            <div class="sy-queue-un-meta">
+                              <Show when={placement()}>
+                                {(pl) => (
+                                  <Tooltip text={`Predicted placement: ${pl()}`}>
+                                    <span
+                                      class="sy-queue-un-placement truncate"
+                                      data-testid="up-next-placement"
+                                    >
+                                      {pl()}
+                                    </span>
+                                  </Tooltip>
+                                )}
+                              </Show>
+                              <Show when={wait()}>
+                                {(w) => (
+                                  <Tooltip text={w().title}>
+                                    <span
+                                      class={[
+                                        'sy-queue-un-pill',
+                                        {
+                                          'sy-queue-un-pill-amber': w().tone === 'amber',
+                                          'sy-queue-un-pill-muted': w().tone === 'muted',
+                                        },
+                                      ]}
+                                      data-testid="up-next-wait"
+                                    >
+                                      {w().label}
+                                    </span>
+                                  </Tooltip>
+                                )}
+                              </Show>
+                            </div>
+
+                            <Show when={item.steering_note}>
+                              <Tooltip text={item.steering_note}>
+                                <div
+                                  class="sy-queue-un-note truncate"
+                                  data-testid="up-next-steering-note"
+                                >
+                                  Steer: {item.steering_note}
+                                </div>
+                              </Tooltip>
+                            </Show>
+
+                            <div class="sy-queue-un-actions">
+                              <button
+                                type="button"
+                                class="sy-focusable sy-queue-un-btn"
+                                disabled={queueBusy() || (idx() === 0 && !!item.queue_rank)}
+                                data-testid="up-next-bump"
+                                onClick={() => void bumpToTop(item)}
+                              >
+                                Bump
+                              </button>
+                              <Show
+                                when={item.held && item.hold_id}
+                                fallback={
+                                  <button
+                                    type="button"
+                                    class="sy-focusable sy-queue-un-btn"
+                                    disabled={queueBusy()}
+                                    data-testid="up-next-hold"
+                                    onClick={() => void holdIssue(item)}
+                                  >
+                                    Hold
+                                  </button>
+                                }
+                              >
+                                <button
+                                  type="button"
+                                  class="sy-focusable sy-queue-un-btn sy-queue-un-btn-amber"
+                                  disabled={queueBusy()}
+                                  data-testid="up-next-resume"
+                                  onClick={() => void resumeIssue(item)}
+                                >
+                                  Resume
+                                </button>
+                              </Show>
+                              <button
+                                type="button"
+                                class={[
+                                  'sy-focusable sy-queue-un-btn',
+                                  { 'sy-queue-un-btn-active': steeringIssueId() === item.issue_id },
+                                ]}
+                                data-testid="up-next-steer"
+                                onClick={() => toggleSteerForm(item)}
+                              >
+                                Steer
+                              </button>
+                            </div>
+
+                            <Show when={steeringIssueId() === item.issue_id}>
+                              <form
+                                class="sy-queue-un-form"
+                                data-testid="up-next-steer-form"
+                                onSubmit={(ev) => void saveSteer(item, ev)}
+                              >
+                                <div class="sy-queue-un-grid">
+                                  <label class="sy-queue-un-field">
+                                    <span>Agent</span>
+                                    <select
+                                      value={steerAgent()}
+                                      data-testid="steer-agent"
+                                      onChange={(ev) => setSteerAgent(ev.currentTarget.value)}
+                                    >
+                                      <option value="">Policy default</option>
+                                      <For each={STEER_AGENT_OPTIONS}>
+                                        {(ag) => <option value={ag}>{ag}</option>}
+                                      </For>
+                                    </select>
+                                  </label>
+                                  <label class="sy-queue-un-field">
+                                    <span>Model</span>
+                                    <input
+                                      type="text"
+                                      value={steerModel()}
+                                      placeholder="Policy default"
+                                      data-testid="steer-model"
+                                      onInput={(ev) => setSteerModel(ev.currentTarget.value)}
+                                    />
+                                  </label>
+                                  <label class="sy-queue-un-field">
+                                    <span>Effort</span>
+                                    <select
+                                      value={steerEffort()}
+                                      data-testid="steer-effort"
+                                      onChange={(ev) => setSteerEffort(ev.currentTarget.value)}
+                                    >
+                                      <option value="">Default</option>
+                                      <option value="low">low</option>
+                                      <option value="medium">medium</option>
+                                      <option value="high">high</option>
+                                    </select>
+                                  </label>
+                                  <label class="sy-queue-un-field">
+                                    <span>OS</span>
+                                    <select
+                                      value={steerOS()}
+                                      data-testid="steer-os"
+                                      onChange={(ev) => setSteerOS(ev.currentTarget.value)}
+                                    >
+                                      <option value="">Any</option>
+                                      <option value="linux">linux</option>
+                                      <option value="darwin">darwin</option>
+                                      <option value="windows">windows</option>
+                                    </select>
+                                  </label>
+                                </div>
+                                <label class="sy-queue-un-field">
+                                  <span>Machine</span>
+                                  <select
+                                    value={steerMachine()}
+                                    data-testid="steer-machine"
+                                    onChange={(ev) => setSteerMachine(ev.currentTarget.value)}
+                                  >
+                                    <option value="">Auto</option>
+                                    <For each={app.fleet.workers()}>
+                                      {(w) => (
+                                        <option value={w.name}>
+                                          {w.name} ({w.os})
+                                        </option>
+                                      )}
+                                    </For>
+                                  </select>
+                                </label>
+                                <label class="sy-queue-un-field">
+                                  <span>Steering note</span>
+                                  <input
+                                    type="text"
+                                    value={steerNote()}
+                                    placeholder="e.g. Build and test on Windows"
+                                    data-testid="steer-note"
+                                    onInput={(ev) => setSteerNote(ev.currentTarget.value)}
+                                  />
+                                </label>
+                                <div class="sy-queue-un-form-actions">
+                                  <button
+                                    type="submit"
+                                    class="sy-focusable sy-queue-un-btn sy-queue-un-btn-primary"
+                                    disabled={queueBusy()}
+                                    data-testid="steer-save"
+                                  >
+                                    Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    class="sy-focusable sy-queue-un-btn"
+                                    onClick={closeSteerForm}
+                                    data-testid="steer-cancel"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </form>
+                            </Show>
+                          </li>
+                        );
+                      }}
+                    </For>
+                  </ul>
+                </Show>
+              </section>
+            </Show>
+          </nav>
+        </Show>
+      </Show>
+
+      <Show when={activeScoreboardGroup()}>
+        {(sbGroup) => (
+          <Loading fallback={null}>
+            <ScoreboardDialog
+              group={sbGroup()}
+              initialCategory={scoreboardCategory()}
+              now={now()}
+              onClose={closeScoreboard}
+              onSelectItem={onScoreboardSelect}
+            />
+          </Loading>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+export default QueueRail;

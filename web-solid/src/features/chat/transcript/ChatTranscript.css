@@ -1,0 +1,29 @@
+.sy-transcript-scroller {
+  scrollbar-gutter: stable both-edges;
+}
+
+/* Each turn is one unit: a hairline and room above every turn but the first. */
+.sy-turn-next {
+  border-top: 1px solid var(--sy-hairline);
+  padding-top: 1.25rem;
+  margin-top: 0.5rem;
+}
+
+.sy-find-hit {
+  background: rgba(217, 160, 67, 0.16);
+  border-radius: var(--sy-radius-md);
+  box-shadow: inset 2px 0 0 var(--sy-amber);
+}
+
+.sy-transcript-skeleton {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--sy-surface-1) 0 14px,
+    transparent 14px 26px,
+    var(--sy-surface-1) 26px 40px,
+    transparent 40px 72px
+  );
+  background-size: 70% 72px;
+  background-repeat: repeat-y;
+  opacity: 0.6;
+}

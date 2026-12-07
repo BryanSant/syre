@@ -1,0 +1,9 @@
+.sy-proposal-card {
+  background: color-mix(in srgb, var(--sy-violet-soft) 72%, var(--sy-surface-2));
+  border: 1px solid color-mix(in srgb, var(--sy-violet) 42%, transparent);
+}
+
+.sy-escalated-banner {
+  background: color-mix(in srgb, var(--sy-violet-soft) 65%, var(--sy-surface-2));
+  border: 1px solid color-mix(in srgb, var(--sy-violet) 32%, transparent);
+}

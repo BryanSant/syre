@@ -1,0 +1,61 @@
+/* The shell card is a terminal: dark in both themes, so it pins the dark tokens its
+   children read instead of following the theme. */
+.sy-term {
+  background: #0d0e11;
+  color: #c9cbd2;
+  --sy-text: #ececed;
+  --sy-text-secondary: #9a9ca4;
+  --sy-text-muted: #8f9199;
+  --sy-raised: rgba(255, 255, 255, 0.07);
+  --sy-raised-strong: rgba(255, 255, 255, 0.11);
+  --sy-focus-bg: rgba(255, 255, 255, 0.1);
+}
+
+.sy-ansi-black { color: #6b6e78; }
+.sy-ansi-red { color: #f07a7a; }
+.sy-ansi-green { color: #7fd08f; }
+.sy-ansi-yellow { color: #e6c46a; }
+.sy-ansi-blue { color: #7aa8e8; }
+.sy-ansi-magenta { color: #c99be8; }
+.sy-ansi-cyan { color: #6fcfd6; }
+.sy-ansi-white { color: #e4e4e7; }
+.sy-ansi-bright-black { color: #8a8c94; }
+.sy-ansi-bright-red { color: #ff9a9a; }
+.sy-ansi-bright-green { color: #9ce6aa; }
+.sy-ansi-bright-yellow { color: #f5d98a; }
+.sy-ansi-bright-blue { color: #9ec2f5; }
+.sy-ansi-bright-magenta { color: #dcb6f5; }
+.sy-ansi-bright-cyan { color: #92e2e8; }
+.sy-ansi-bright-white { color: #ffffff; }
+
+.sy-diff-add { background: rgba(63, 185, 80, 0.14); }
+.sy-diff-del { background: rgba(248, 81, 73, 0.14); }
+
+.sy-open-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--sy-text-secondary);
+  cursor: pointer;
+  text-align: left;
+}
+.sy-open-file:hover {
+  color: var(--sy-blue);
+}
+.sy-open-file:hover .sy-path {
+  text-decoration: underline;
+}
+.sy-open-file:focus-visible {
+  outline: none;
+  background-color: var(--sy-focus-bg);
+  border-radius: 4px;
+}
+
+.sy-perm-cmd {
+  background: #0d0e11;
+  color: #e4e4e7;
+}

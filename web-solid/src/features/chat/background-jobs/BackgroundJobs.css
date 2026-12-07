@@ -1,0 +1,407 @@
+.sy-jobs {
+  margin: 0 auto 6px;
+  border: 1px solid var(--sy-hairline);
+  border-radius: var(--sy-radius-lg);
+  background: var(--sy-surface-1);
+  overflow: hidden;
+  font-size: calc(var(--sy-fs) * 12);
+}
+
+.sy-job + .sy-job {
+  border-top: 1px solid var(--sy-hairline);
+}
+
+.sy-jobs-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--sy-hairline);
+  background: var(--sy-surface-2);
+  color: var(--sy-text-secondary);
+  font-size: calc(var(--sy-fs) * 11.5);
+}
+
+.sy-job-focused {
+  background: var(--sy-raised);
+}
+
+.sy-job-row-wrap {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.sy-job-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  min-height: max(30px, var(--sy-hit, 30px));
+  padding: 4px 10px;
+  background: none;
+  border: 0;
+  color: var(--sy-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sy-job-open-btn {
+  flex: none;
+  padding: 0 10px;
+  border: 0;
+  border-left: 1px solid var(--sy-hairline);
+  background: none;
+  color: var(--sy-text-secondary);
+  font-size: calc(var(--sy-fs) * 11);
+  cursor: pointer;
+}
+
+.sy-job-open-btn:hover,
+.sy-job-open-active {
+  background: var(--sy-raised);
+  color: var(--sy-blue);
+}
+
+.sy-job-head:hover {
+  background: var(--sy-raised);
+}
+
+.sy-job-head:focus-visible {
+  outline: none;
+  background-color: var(--sy-focus-bg);
+  outline-offset: -1px;
+}
+
+.sy-job-ind {
+  position: relative;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--sy-text-muted);
+  opacity: 0.5;
+  display: grid;
+  place-items: center;
+}
+
+.sy-job-ind[data-state='busy'],
+.sy-job-ind[data-state='working'] {
+  opacity: 1;
+  border-color: rgba(230, 232, 238, 0.25);
+  border-top-color: #e6e8ee;
+  animation: sy-job-spin 0.9s linear infinite;
+}
+
+.sy-job-ind[data-state='thinking'] {
+  opacity: 1;
+  border-color: var(--sy-thinking-pink);
+  animation: sy-job-breath 2s ease-in-out infinite;
+}
+
+.sy-job-ind[data-state='speaking'] {
+  opacity: 1;
+  border-color: #8fe0b0;
+  background: rgba(143, 224, 176, 0.35);
+}
+
+.sy-job-ind[data-state='asking'] {
+  opacity: 1;
+  border-color: var(--sy-amber);
+  background: var(--sy-amber);
+}
+
+.sy-job-ind[data-state='left'] {
+  opacity: 1;
+  border-color: var(--sy-amber);
+  border-style: dashed;
+}
+
+.sy-job-ind[data-state='ended'] {
+  opacity: 1;
+  border-color: var(--sy-green);
+  color: var(--sy-green);
+}
+
+.sy-job-icon {
+  flex: none;
+  color: var(--sy-text-secondary);
+}
+
+.sy-job-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sy-job-line {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sy-text-muted);
+  font: calc(var(--sy-fs) * 11) 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.sy-job-grow {
+  flex: 1 1 auto;
+}
+
+.sy-job-word {
+  flex: none;
+  margin-left: auto;
+  color: var(--sy-text-secondary);
+  font-size: calc(var(--sy-fs) * 11.5);
+}
+
+.sy-job[data-state='ended'] .sy-job-word {
+  color: var(--sy-green);
+}
+
+.sy-job[data-state='asking'] .sy-job-word {
+  color: var(--sy-amber);
+}
+
+.sy-job-age {
+  flex: none;
+  min-width: 44px;
+  text-align: right;
+  color: var(--sy-text-muted);
+  font: calc(var(--sy-fs) * 11) 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.sy-job-chev {
+  flex: none;
+  color: var(--sy-text-muted);
+  transition: transform 0.15s ease;
+}
+
+.sy-job-head[aria-expanded='true'] .sy-job-chev {
+  transform: rotate(90deg);
+}
+
+.sy-job[data-state='ended'] .sy-job-title,
+.sy-job[data-state='idle'] .sy-job-title {
+  color: var(--sy-text-secondary);
+}
+
+.sy-job-detail {
+  display: grid;
+  gap: 8px;
+  padding: 2px 12px 10px 38px;
+}
+
+.sy-job-cmd {
+  margin: 0;
+  max-height: 9em;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: var(--sy-radius-sm);
+  background: var(--sy-surface-0);
+  color: var(--sy-text);
+  font: calc(var(--sy-fs) * 11.5) / 1.45 'JetBrains Mono', ui-monospace, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sy-job-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+}
+
+.sy-job-facts dt {
+  color: var(--sy-text-muted);
+}
+
+.sy-job-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--sy-text-secondary);
+}
+
+.sy-job-mono {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.sy-job-kill {
+  color: #f3a3a3;
+}
+
+.sy-job-ind[data-failed='true'],
+.sy-job[data-failed='true'] .sy-job-word {
+  border-color: var(--sy-red);
+  color: var(--sy-red);
+}
+
+.sy-job-sub {
+  margin-bottom: -4px;
+  color: var(--sy-text-muted);
+  font-size: calc(var(--sy-fs) * 11);
+}
+
+.sy-job-out {
+  display: flex;
+  flex-direction: column-reverse;
+  max-height: 16em;
+  overflow: auto;
+  border-radius: var(--sy-radius-sm);
+  background: var(--sy-surface-0);
+}
+
+.sy-job-out:focus-visible {
+  outline: none;
+  background-color: var(--sy-focus-bg);
+}
+
+.sy-job-out pre,
+.sy-job-prompt pre {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--sy-text-secondary);
+  font: calc(var(--sy-fs) * 11) / 1.45 'JetBrains Mono', ui-monospace, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sy-job-prompt summary {
+  cursor: pointer;
+  color: var(--sy-text-secondary);
+}
+
+.sy-job-prompt pre {
+  max-height: 12em;
+  overflow: auto;
+  border-radius: var(--sy-radius-sm);
+  background: var(--sy-surface-0);
+}
+
+.sy-job-steps {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  max-height: 14em;
+  overflow: auto;
+  list-style: none;
+}
+
+.sy-job-steps li {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  color: var(--sy-text-secondary);
+}
+
+.sy-job-step-mark {
+  flex: none;
+  width: 12px;
+  text-align: center;
+  color: var(--sy-text-muted);
+}
+
+.sy-job-steps li[data-status='failed'] .sy-job-step-mark {
+  color: var(--sy-red);
+}
+
+.sy-job-steps li[data-status='running'] .sy-job-step-mark {
+  color: var(--sy-text);
+}
+
+.sy-job-step-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sy-jobs-more {
+  display: block;
+  width: 100%;
+  padding: 4px 10px;
+  border: 0;
+  border-top: 1px solid var(--sy-hairline);
+  background: none;
+  color: var(--sy-text-secondary);
+  font-size: calc(var(--sy-fs) * 11.5);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sy-jobs-more:hover {
+  background: var(--sy-raised);
+  color: var(--sy-text);
+}
+
+.sy-sub-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--sy-text-muted);
+}
+
+.sy-sub-dot[data-state='working'] {
+  border-color: rgba(230, 232, 238, 0.25);
+  border-top-color: var(--sy-blue);
+  animation: sy-job-spin 0.9s linear infinite;
+}
+
+.sy-sub-dot[data-state='thinking'] {
+  border-color: var(--sy-thinking-pink);
+  animation: sy-job-breath 1.8s ease-in-out infinite;
+}
+
+.sy-sub-dot[data-state='speaking'] {
+  border-color: var(--sy-green);
+  background: rgba(143, 224, 176, 0.35);
+}
+
+.sy-sub-dot[data-state='asking'] {
+  border-color: var(--sy-amber);
+  background: var(--sy-amber);
+}
+
+.sy-sub-dot[data-state='ended'] {
+  border-color: var(--sy-text-muted);
+  opacity: 0.6;
+}
+
+@keyframes sy-job-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sy-job-breath {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sy-job-ind,
+  .sy-sub-dot {
+    animation: none !important;
+  }
+  .sy-job-chev {
+    transition: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .sy-job-line {
+    display: none;
+  }
+}
