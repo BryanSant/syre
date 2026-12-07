@@ -17,7 +17,7 @@ export default defineConfig({
       manifest: false, // Served from public/manifest.webmanifest
       injectManifest: {
         // Precache only the lightweight app shell; keep lazy chunks (shiki, xterm, modals) on-demand.
-        globPatterns: ['index.html', 'manifest.webmanifest', 'favicon.ico', 'logo.svg', 'agents/*.svg', 'assets/index-*.{js,css}'],
+        globPatterns: ['index.html', 'theme-init.js', 'manifest.webmanifest', 'favicon.ico', 'logo.svg', 'agents/*.svg', 'assets/index-*.{js,css}'],
       },
       devOptions: {
         enabled: false,
@@ -38,6 +38,9 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
+    // Fonts stay files: a browser fetches only the subsets (unicode ranges) a page uses,
+    // instead of every small one being inlined into the entry stylesheet.
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf)$/.test(file) ? false : undefined),
     rollupOptions: {
       output: {
         // Consistent content-hashed naming under assets/ matching internal/controller/embed.go.
