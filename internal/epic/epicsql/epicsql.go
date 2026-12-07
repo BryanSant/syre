@@ -22,7 +22,7 @@ var schema string
 func init() {
 	sqlite.RegisterSchema(sqlite.Schema{File: "epic.sql", SQL: schema, Storage: []sqlite.StorageKind{{
 		Kind: "epic_integration", Label: "Epic integration branches", RowBytes: 300,
-		Tables: []string{"epic_branches", "epic_merges", "epic_finals"},
+		Tables: []string{"epic_branches", "epic_merges", "epic_syncs", "epic_finals"},
 	}}})
 }
 
@@ -82,10 +82,28 @@ func (s *Store) Branches(ctx context.Context, epicID string) ([]epic.Branch, err
 	return out, rows.Err()
 }
 
+// RepoBranches are every epic's integration branches in a repo.
+func (s *Store) RepoBranches(ctx context.Context, repoID string) ([]epic.Branch, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+branchCols+` FROM epic_branches WHERE repo_id = ? ORDER BY epic_id`, repoID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }() //nolint:errcheck // read-only
+	out := []epic.Branch{}
+	for rows.Next() {
+		b, err := scanBranch(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
 // PutBranch stores a branch.
 func (s *Store) PutBranch(ctx context.Context, b epic.Branch) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO epic_branches (`+branchCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (epic_id, repo_id) DO UPDATE SET tip_sha = excluded.tip_sha, updated_at = excluded.updated_at`,
+		ON CONFLICT (epic_id, repo_id) DO UPDATE SET base_sha = excluded.base_sha, tip_sha = excluded.tip_sha, updated_at = excluded.updated_at`,
 		b.EpicID, b.EpicSID, b.ProjectID, b.RepoID, b.Repo, b.Name, b.Base, b.Tip, formatTime(b.UpdatedAt))
 	return err
 }
@@ -156,9 +174,97 @@ func (s *Store) PutMerge(ctx context.Context, m epic.Merge) error {
 	return err
 }
 
-// Epics lists the epics with a fan-in not merged yet, or a final gate not passed.
+const syncCols = `id, epic_id, project_id, repo_id, repo, branch, head_sha, state, commit_sha, files_json, resolution, error, created_at, updated_at`
+
+func scanSync(row interface{ Scan(...any) error }) (epic.Sync, error) {
+	var sy epic.Sync
+	var files, created, updated string
+	err := row.Scan(&sy.ID, &sy.EpicID, &sy.ProjectID, &sy.RepoID, &sy.Repo, &sy.Branch, &sy.Head, &sy.State, &sy.Commit, &files,
+		&sy.Resolution, &sy.Error, &created, &updated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return epic.Sync{}, notFound("sync")
+	}
+	if err != nil {
+		return epic.Sync{}, err
+	}
+	if err := json.Unmarshal([]byte(files), &sy.Files); err != nil {
+		return epic.Sync{}, err
+	}
+	sy.CreatedAt, sy.UpdatedAt = parseTime(created), parseTime(updated)
+	return sy, nil
+}
+
+// QueueSync records a new head of the default branch for an epic's repo as pending (a
+// repeat of the same head returns its row as it is) and supersedes the repo's older
+// pending or failed syncs, in one transaction.
+func (s *Store) QueueSync(ctx context.Context, sy epic.Sync) (epic.Sync, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return epic.Sync{}, err
+	}
+	defer func() { _ = tx.Rollback() }() //nolint:errcheck // a no-op after Commit
+	res, err := tx.ExecContext(ctx, `INSERT INTO epic_syncs (`+syncCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', '', '[]', '', '', ?, ?)
+		ON CONFLICT (epic_id, repo_id, head_sha) DO NOTHING`,
+		sy.ID, sy.EpicID, sy.ProjectID, sy.RepoID, sy.Repo, sy.Branch, sy.Head, formatTime(sy.CreatedAt), formatTime(sy.UpdatedAt))
+	if err != nil {
+		return epic.Sync{}, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return epic.Sync{}, err
+	}
+	if n == 1 {
+		if _, err := tx.ExecContext(ctx, `UPDATE epic_syncs SET state = 'superseded', updated_at = ? WHERE epic_id = ? AND repo_id = ?
+			AND head_sha != ? AND state IN ('pending', 'failed')`, formatTime(sy.UpdatedAt), sy.EpicID, sy.RepoID, sy.Head); err != nil {
+			return epic.Sync{}, err
+		}
+	}
+	got, err := scanSync(tx.QueryRowContext(ctx, `SELECT `+syncCols+` FROM epic_syncs WHERE epic_id = ? AND repo_id = ? AND head_sha = ?`,
+		sy.EpicID, sy.RepoID, sy.Head))
+	if err != nil {
+		return epic.Sync{}, err
+	}
+	return got, tx.Commit()
+}
+
+// Syncs are an epic's syncs, oldest first.
+func (s *Store) Syncs(ctx context.Context, epicID string) ([]epic.Sync, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+syncCols+` FROM epic_syncs WHERE epic_id = ? ORDER BY created_at, id`, epicID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }() //nolint:errcheck // read-only
+	out := []epic.Sync{}
+	for rows.Next() {
+		sy, err := scanSync(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sy)
+	}
+	return out, rows.Err()
+}
+
+// PutSync stores a sync's state.
+func (s *Store) PutSync(ctx context.Context, sy epic.Sync) error {
+	files := sy.Files
+	if files == nil {
+		files = []string{}
+	}
+	raw, err := json.Marshal(files)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE epic_syncs SET state = ?, commit_sha = ?, files_json = ?, resolution = ?, error = ?, updated_at = ?
+		WHERE id = ?`, sy.State, sy.Commit, string(raw), sy.Resolution, sy.Error, formatTime(sy.UpdatedAt), sy.ID)
+	return err
+}
+
+// Epics lists the epics with a fan-in not merged yet, a sync waiting for its head, or a
+// final gate not passed.
 func (s *Store) Epics(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT epic_id FROM epic_merges WHERE state IN ('pending', 'merged')
+		UNION SELECT epic_id FROM epic_syncs WHERE state = 'pending'
 		UNION SELECT epic_id FROM epic_finals WHERE state IN ('', 'gating')`)
 	if err != nil {
 		return nil, err
@@ -202,7 +308,7 @@ func (s *Store) PutFinal(ctx context.Context, f epic.Final) error {
 // DeleteProject forgets a project's epics.
 func (s *Store) DeleteProject(ctx context.Context, projectID string) error {
 	for _, q := range []string{`DELETE FROM epic_branches WHERE project_id = ?`, `DELETE FROM epic_merges WHERE project_id = ?`,
-		`DELETE FROM epic_finals WHERE project_id = ?`} {
+		`DELETE FROM epic_syncs WHERE project_id = ?`, `DELETE FROM epic_finals WHERE project_id = ?`} {
 		if _, err := s.db.ExecContext(ctx, q, projectID); err != nil {
 			return err
 		}
@@ -210,9 +316,10 @@ func (s *Store) DeleteProject(ctx context.Context, projectID string) error {
 	return nil
 }
 
-// DeleteRepo forgets a repo's integration branches and fan-ins.
+// DeleteRepo forgets a repo's integration branches, fan-ins and syncs.
 func (s *Store) DeleteRepo(ctx context.Context, repoID string) error {
-	for _, q := range []string{`DELETE FROM epic_branches WHERE repo_id = ?`, `DELETE FROM epic_merges WHERE repo_id = ?`} {
+	for _, q := range []string{`DELETE FROM epic_branches WHERE repo_id = ?`, `DELETE FROM epic_merges WHERE repo_id = ?`,
+		`DELETE FROM epic_syncs WHERE repo_id = ?`} {
 		if _, err := s.db.ExecContext(ctx, q, repoID); err != nil {
 			return err
 		}

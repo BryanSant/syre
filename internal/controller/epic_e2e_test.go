@@ -27,9 +27,15 @@ import (
 //     conflicts on shared.txt, which opens a conflict-resolution issue under the epic.
 //   - A third child, on small, starts from the integration branch (fan-out): its checkout
 //     has the first child's work. Its own work merges cleanly.
+//   - Origin's main moves while the epic is open (a push the hub's poll sees): the new
+//     head is merged into the integration branch on the hub, and the third child, on
+//     small, starts from the integration branch (fan-out) with it and the first child's
+//     work. Its own work merges cleanly.
 //   - The resolution issue's checkout starts on the integration branch with the
 //     conflicting work merged in and the conflicts left; once it resolves them, its work
 //     merges and the conflict is resolved.
+//   - Main moves again with a change that conflicts with the third child's: merging it
+//     opens a resolution issue too, whose work brings main's head in.
 //   - With every child in review, the integration branch is restored on a machine, its
 //     gate runs, and the epic goes to review with one delivery task. A child's Approve
 //     pushes nothing; the epic's Approve delivers everything to origin as one commit.
@@ -72,6 +78,29 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 	}
 	repos, _ := cs.st.ListRepos(ctx, proj.ID)
 	repoID := repos[0].ID
+	// The hub polls origin's main (by hand here): the first look is its baseline.
+	poll := func() {
+		t.Helper()
+		if err := cs.h.mods.githost.PollRemotes(ctx, time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		flushEvents(t, cs.testHub)
+	}
+	poll()
+	// pushMain commits file on origin's main, as someone outside Syre, and the poll sees it.
+	pushMain := func(file, content string) string {
+		t.Helper()
+		personGit(t, seed, "pull", "-q", "--ff-only", "origin", "main")
+		if err := os.WriteFile(filepath.Join(seed, file), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		personGit(t, seed, "add", "-A")
+		personGit(t, seed, "commit", "-q", "-m", "main: "+file)
+		personGit(t, seed, "push", "-q", "origin", "HEAD:main")
+		head := personGit(t, seed, "rev-parse", "HEAD")
+		poll()
+		return head
+	}
 	cs.h.admission.paceWindow = 100 * time.Millisecond // three runs on two machines in a test's time
 	rootSmall, rootBig := t.TempDir(), t.TempDir()
 	startSnapshotDaemon(t, cs, "small", rootSmall, t.TempDir())
@@ -108,6 +137,20 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 			}
 		}
 		return epic.Merge{}
+	}
+	syncOf := func(v epic.View, head string) epic.Sync {
+		for _, sy := range v.Syncs {
+			if sy.Head == head {
+				return sy
+			}
+		}
+		return epic.Sync{}
+	}
+	// A child no machine can take holds the final gate back until the test lets it go.
+	hold, err := cs.st.CreateIssue(ctx, store.Issue{ProjectID: proj.ID, ParentID: ep.ID, Kind: store.IssueKindChore, Title: "Hold the gate",
+		Status: store.IssueStatusReady, Hints: store.IssueHints{Agent: "mock", Machine: "nowhere"}})
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	// Two children, one on each machine, both from the default branch.
@@ -152,6 +195,21 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 		t.Fatalf("origin got a branch:\n%s", out)
 	}
 
+	// Main moves: the poll's RefsUpdated brings the new head into the integration branch
+	// (fetched from a child's machine, which fetches it from origin).
+	main1 := pushMain("main.txt", "from main\n")
+	waitForState(t, 90*time.Second, "main's new head merged into the integration branch", func() bool {
+		v = view()
+		return syncOf(v, main1).State == epic.SyncMerged
+	}, func() string { return fmt.Sprintf("%+v", v.Syncs) })
+	if s1 := syncOf(v, main1); s1.Branch != "main" || s1.Commit != v.Repos[0].Tip || v.Repos[0].Base != main1 ||
+		!gitutil.IsAncestor(ctx, shadow, main1, v.Repos[0].Tip) {
+		t.Fatalf("sync %+v, branch %+v", s1, v.Repos[0])
+	}
+	if _, found, err := gitutil.ShowFile(ctx, shadow, v.Repos[0].Tip, "main.txt"); err != nil || !found {
+		t.Fatalf("the integration branch lacks main's main.txt: %v", err)
+	}
+
 	// Fan-out: a third child, on small, starts from the integration branch.
 	tipAtStart := v.Repos[0].Tip
 	two := child("Add b", "mock_write b.txt from two", "small")
@@ -169,21 +227,56 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 		t.Fatalf("the third child %+v (integration tip %s)", twoTask.Worktrees, tipAtStart)
 	}
 	firstFile := map[string]string{one.ID: "a.txt", three.ID: "shared.txt"}[first.ID]
-	if _, err := os.Stat(filepath.Join(twoTask.Worktrees[0].WorktreePath, firstFile)); err != nil {
-		t.Fatalf("the third child does not start with %s's work: %v", first.SID, err)
+	for _, f := range []string{firstFile, "main.txt"} {
+		if _, err := os.Stat(filepath.Join(twoTask.Worktrees[0].WorktreePath, f)); err != nil {
+			t.Fatalf("the third child does not start with %s: %v", f, err)
+		}
 	}
 
-	// The resolution issue resolves the conflict, and with every child in review the
-	// epic's gate passes and the epic waits in review for its one delivery.
-	cs.h.kickScheduler()
-	waitFor(t, 120*time.Second, "the conflict resolved and the epic in review", func() bool {
+	// Main moves again, conflicting with the third child's b.txt: a resolution issue
+	// brings main's head in.
+	main2 := pushMain("b.txt", "from main\n")
+	var syncFix store.Issue
+	waitForState(t, 90*time.Second, "main's conflicting head opens a resolution issue", func() bool {
+		v = view()
+		s2 := syncOf(v, main2)
+		if s2.State != epic.SyncConflict && s2.State != epic.SyncResolved {
+			return false
+		}
+		if !slices.Equal(s2.Files, []string{"b.txt"}) || s2.Resolution == "" {
+			t.Fatalf("sync %+v", s2)
+		}
+		syncFix, err = cs.st.GetIssue(ctx, s2.Resolution)
+		return err == nil
+	}, func() string { return fmt.Sprintf("%+v", v.Syncs) })
+	if syncFix.ParentID != ep.ID || !strings.Contains(syncFix.Body, "main's new head") || !strings.Contains(syncFix.Body, "the conflicts left in b.txt") {
+		t.Fatalf("the sync's resolution issue %+v", syncFix)
+	}
+	waitForState(t, 120*time.Second, "both conflicts resolved", func() bool {
+		v = view()
+		return mergeOf(v, conflicted.ID).State == epic.MergeResolved && mergeOf(v, fix.ID).State == epic.MergeMerged &&
+			syncOf(v, main2).State == epic.SyncResolved && mergeOf(v, syncFix.ID).State == epic.MergeMerged
+	}, func() string { return epicState(t, cs, ep.ID) + fmt.Sprintf("\nsyncs %+v", v.Syncs) })
+	if v.Repos[0].Base != main2 || !gitutil.IsAncestor(ctx, shadow, main2, v.Repos[0].Tip) {
+		t.Fatalf("after the resolution the branch %+v does not hold main's head %s", v.Repos[0], main2)
+	}
+
+	// Let the gate go: with every child in review the epic's gate passes and the epic
+	// waits in review for its one delivery.
+	hold.Status = store.IssueStatusDone
+	if _, err := cs.st.UpdateIssue(ctx, hold); err != nil {
+		t.Fatal(err)
+	}
+	if err := cs.h.mods.epics.Process(ctx, ep.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 120*time.Second, "the epic in review", func() bool {
 		v = view()
 		cur, _ := cs.st.GetIssue(ctx, ep.ID)
-		return mergeOf(v, conflicted.ID).State == epic.MergeResolved && mergeOf(v, fix.ID).State == epic.MergeMerged &&
-			v.Final != nil && v.Final.State == epic.FinalReview && cur.Status == store.IssueStatusReview
+		return v.Final != nil && v.Final.State == epic.FinalReview && cur.Status == store.IssueStatusReview
 	})
 	tip := v.Repos[0].Tip
-	for _, f := range []string{"a.txt", "b.txt", "shared.txt"} {
+	for _, f := range []string{"a.txt", "b.txt", "shared.txt", "main.txt"} {
 		if _, found, err := gitutil.ShowFile(ctx, shadow, tip, f); err != nil || !found {
 			t.Fatalf("the integration branch lacks %s: %v", f, err)
 		}
@@ -202,11 +295,15 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 		}
 		t.Fatalf("shared.txt on the integration branch:\n%s\nthe resolution's agent said: %v", shared, said)
 	}
+	if bRaw, _, _ := gitutil.ShowFile(ctx, shadow, tip, "b.txt"); strings.Contains(string(bRaw), "<<<<<<<") ||
+		!strings.Contains(string(bRaw), "two") || !strings.Contains(string(bRaw), "main") {
+		t.Fatalf("b.txt on the integration branch:\n%s", bRaw)
+	}
 
 	// A child's Approve pushes nothing: its work lands with the epic.
 	twoTasks, _ := cs.st.ListTasksByIssue(ctx, two.ID)
 	rest(http.MethodPost, "/api/tasks/"+twoTasks[0].SID+"/review", map[string]any{"decision": "approved"}, http.StatusOK)
-	if got := personGit(t, origin, "rev-parse", "main"); got != base {
+	if got := personGit(t, origin, "rev-parse", "main"); got != main2 {
 		t.Fatalf("a child's Approve moved origin main to %s", got)
 	}
 	// The epic's Approve delivers the integration branch once.
@@ -228,12 +325,12 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 	if approved.Review["delivery_status"] != store.DeliveryStatusDelivered {
 		t.Fatalf("epic delivery %+v", approved.Review)
 	}
-	if n := personGit(t, origin, "rev-list", "--count", base+"..main"); n != "1" {
-		t.Fatalf("origin main has %s commits past the base, want one delivery", n)
+	if n := personGit(t, origin, "rev-list", "--count", main2+"..main"); n != "1" {
+		t.Fatalf("origin main has %s commits past its last head, want one delivery", n)
 	}
 	check := filepath.Join(t.TempDir(), "check")
 	personGit(t, t.TempDir(), "clone", "-q", origin, check)
-	for _, f := range []string{"a.txt", "b.txt", "shared.txt"} {
+	for _, f := range []string{"a.txt", "b.txt", "shared.txt", "main.txt"} {
 		if _, err := os.Stat(filepath.Join(check, f)); err != nil {
 			t.Fatalf("origin main lacks %s: %v", f, err)
 		}

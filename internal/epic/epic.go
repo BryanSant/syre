@@ -11,6 +11,10 @@
 //     latest turn snapshot of its work (uncommitted work committed on the hub). A genuine
 //     conflict opens a conflict-resolution issue under the epic, whose checkout starts
 //     with the merge in progress and the conflicts left in.
+//   - Default branch: when the repo's default branch moves (a delivery landed, a push),
+//     its new head is merged into every open epic's integration branch on the hub, the
+//     same way (a sync; a conflict opens a resolution issue), so children dispatched
+//     after start from it and the final gate tests the epic on top of it.
 //   - Final gate and delivery: once every child is in review or done and everything is
 //     merged, the integration branch is restored on a machine, the repos' gate runs in it
 //     (pipeline.gate), and the epic goes to review with one delivery task: Approve
@@ -58,22 +62,28 @@ type Issue struct {
 // or done.
 func (i Issue) Settled() bool { return i.Status == StatusReview || i.Status == StatusDone }
 
+// Open reports whether the issue is still being worked (not done, not canceled).
+func (i Issue) Open() bool { return i.Status != StatusDone && i.Status != StatusCanceled }
+
 // The issue statuses the domain reads (the core's).
 const (
-	StatusReview = "review"
-	StatusDone   = "done"
+	StatusReview   = "review"
+	StatusDone     = "done"
+	StatusCanceled = "canceled"
 )
 
-// RepoRef is a repo by id and name, with its hub-stored pipeline ("" none).
+// RepoRef is a repo by id and name, with its default branch ("" none named) and its
+// hub-stored pipeline ("" none).
 type RepoRef struct {
-	ID       string
-	Name     string
-	Pipeline string
+	ID            string
+	Name          string
+	DefaultBranch string
+	Pipeline      string
 }
 
-// Branch is an epic's integration branch in one repo's shadow repo: Base is the commit
-// it started from (the default branch's, as the first child merged started), Tip where it
-// is.
+// Branch is an epic's integration branch in one repo's shadow repo: Base is the default
+// branch's commit it is based on (the commit the first merged child started from, then
+// each head of the default branch merged into it), Tip where it is.
 type Branch struct {
 	EpicID    string    `json:"epic_id"`
 	EpicSID   string    `json:"epic_sid"`
@@ -152,12 +162,57 @@ type Final struct {
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
+// SyncState is where merging a new head of the default branch into an integration branch
+// is.
+type SyncState string
+
+const (
+	// SyncPending: the head is not in the shadow repo yet; it is fetched from a machine
+	// that works on the epic (from its checkout, else its remote).
+	SyncPending SyncState = "pending"
+	// SyncMerged: in the integration branch (Commit is its tip after).
+	SyncMerged SyncState = "merged"
+	// SyncConflict: the merge has conflicts; a resolution issue resolves them.
+	SyncConflict SyncState = "conflict"
+	// SyncResolved: the resolution issue's work, which holds the head, is merged.
+	SyncResolved SyncState = "resolved"
+	// SyncFailed: the head could not be had or merged (Error says why); the default
+	// branch's next head tries again.
+	SyncFailed SyncState = "failed"
+	// SyncSuperseded: a newer head of the default branch came before this one was merged.
+	SyncSuperseded SyncState = "superseded"
+)
+
+// Sync is a new head of a repo's default branch going into an epic's integration branch:
+// the epic's record that the default branch moved while it was open.
+type Sync struct {
+	ID        string `json:"id"`
+	EpicID    string `json:"epic_id"`
+	ProjectID string `json:"project_id,omitempty"`
+	RepoID    string `json:"repo_id"`
+	Repo      string `json:"repo"`
+	// Branch is the default branch; Head its new head.
+	Branch string    `json:"branch"`
+	Head   string    `json:"head"`
+	State  SyncState `json:"state"`
+	// Commit is the integration branch's tip after the merge.
+	Commit string `json:"commit,omitempty"`
+	// Files are a conflict's files; Resolution the issue resolving it.
+	Files      []string  `json:"files,omitempty"`
+	Resolution string    `json:"resolution,omitempty"`
+	Error      string    `json:"error,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
 // --- what the domain needs of others ---------------------------------------------------
 
-// Resolution is a conflict to resolve: Child's work of Repo (Head) merged into the
-// integration branch (Tip) conflicts in Files.
+// Resolution is a conflict to resolve: Head merged into the integration branch (Tip) of
+// Repo conflicts in Files. Head is Child's work, or (Child zero) the head of the default
+// branch Branch.
 type Resolution struct {
 	Epic, Child Issue
+	Branch      string
 	Repo        RepoRef
 	Files       []string
 	Tip, Head   string
@@ -186,12 +241,15 @@ type Work interface {
 	Children(ctx context.Context, epicID string) ([]Issue, error)
 	// Repos are the issue's bound repos.
 	Repos(ctx context.Context, issueID string) ([]RepoRef, error)
+	// Repo finds a repo by id (ErrNotFound).
+	Repo(ctx context.Context, repoID string) (RepoRef, error)
 	// Chats are the issue's chats (their turn snapshots hold its work).
 	Chats(ctx context.Context, issueID string) ([]string, error)
 	// CommitMessage is subject as a commit Syre makes for the issue's work in the repo
 	// (with the trailers the repo's settings ask for).
 	CommitMessage(ctx context.Context, issueID, repoID, subject string) string
-	// OpenResolution files the conflict-resolution issue under the epic.
+	// OpenResolution files the conflict-resolution issue under the epic (a child's work
+	// or the default branch's head conflicting with the integration branch).
 	OpenResolution(ctx context.Context, r Resolution) (Issue, error)
 	// Note comments on an issue (what the consolidator did).
 	Note(ctx context.Context, issueID, text string)
@@ -205,6 +263,9 @@ type Work interface {
 type Snapshots interface {
 	Latest(ctx context.Context, chats []string) ([]snapshot.RepoState, bool, error)
 	Place(ctx context.Context, req snapshot.PlaceRequest) ([]snapshot.RestoredRepo, error)
+	// FetchCommits brings commits a machine has (the default branch's head) into the
+	// shadow repo.
+	FetchCommits(ctx context.Context, f snapshot.CommitFetch) error
 }
 
 // Shadows are the hub's shadow repos.
@@ -221,17 +282,27 @@ type Updates interface {
 type Store interface {
 	Branch(ctx context.Context, epicID, repoID string) (Branch, error)
 	Branches(ctx context.Context, epicID string) ([]Branch, error)
+	// RepoBranches are every epic's integration branches in a repo.
+	RepoBranches(ctx context.Context, repoID string) ([]Branch, error)
 	PutBranch(ctx context.Context, b Branch) error
 	// QueueMerge records a child's fan-in of a repo as pending (one row per epic, issue
 	// and repo; a later review queues it again).
 	QueueMerge(ctx context.Context, m Merge) (Merge, error)
 	Merges(ctx context.Context, epicID string) ([]Merge, error)
 	PutMerge(ctx context.Context, m Merge) error
-	// Epics lists the epics with merges or a final gate under way.
+	// QueueSync records a new head of the default branch for an epic's repo as pending
+	// (one row per epic, repo and head; a repeat returns the row as it is), and marks the
+	// repo's older pending or failed syncs superseded.
+	QueueSync(ctx context.Context, sy Sync) (Sync, error)
+	// Syncs are an epic's syncs, oldest first.
+	Syncs(ctx context.Context, epicID string) ([]Sync, error)
+	PutSync(ctx context.Context, sy Sync) error
+	// Epics lists the epics with merges, syncs or a final gate under way.
 	Epics(ctx context.Context) ([]string, error)
 	Final(ctx context.Context, epicID string) (Final, error)
 	PutFinal(ctx context.Context, f Final) error
-	// DeleteProject forgets a project's epics; DeleteRepo a repo's branches and merges.
+	// DeleteProject forgets a project's epics; DeleteRepo a repo's branches, merges and
+	// syncs.
 	DeleteProject(ctx context.Context, projectID string) error
 	DeleteRepo(ctx context.Context, repoID string) error
 }

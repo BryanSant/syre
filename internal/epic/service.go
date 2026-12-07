@@ -61,6 +61,7 @@ type Service struct {
 	starts    map[string]startEntry // (repo, tip, merge) -> the bundle handed out
 	downloads map[string]map[string]bool
 	gates     map[string]*gateOp
+	fetching  map[string]bool // syncs whose head is being fetched
 }
 
 // startEntry is a fan-out bundle in the blob store.
@@ -73,7 +74,7 @@ func New(d Deps) *Service {
 	s := &Service{store: d.Store, work: d.Work, snaps: d.Snapshots, shadows: d.Shadows, blobs: d.Blobs, fleet: d.Fleet,
 		updates: d.Updates, cfg: d.Config, lifetime: cmp.Or[context.Context](d.Lifetime, context.Background()),
 		logger: cmp.Or(d.Logger, slog.Default()), now: d.Now, locks: map[string]*sync.Mutex{}, starts: map[string]startEntry{},
-		downloads: map[string]map[string]bool{}, gates: map[string]*gateOp{}}
+		downloads: map[string]map[string]bool{}, gates: map[string]*gateOp{}, fetching: map[string]bool{}}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -105,8 +106,9 @@ func (s *Service) lock(key string) func() {
 
 // StartFor is where a checkout of repoID for issueID starts (nil: as usual, from its base
 // branch): an epic's child starts from the epic's integration branch once the branch
-// exists; a conflict-resolution issue starts there with the conflicting work merged in,
-// its conflicts left for the agent.
+// exists (with the default branch's newest head merged in first, when the hub has it); a
+// conflict-resolution issue starts there with the conflicting work (a child's, or the
+// default branch's head) merged in, its conflicts left for the agent.
 func (s *Service) StartFor(ctx context.Context, issueID, repoID string) (*protocol.CheckoutStart, error) {
 	if !s.works() || issueID == "" || repoID == "" {
 		return nil, nil
@@ -115,6 +117,9 @@ func (s *Service) StartFor(ctx context.Context, issueID, repoID string) (*protoc
 	if err != nil || !ok {
 		return nil, err
 	}
+	unlock := s.lock("epic:" + epic.ID)
+	s.syncAll(ctx, epic, repoID)
+	unlock()
 	br, err := s.store.Branch(ctx, epic.ID, repoID)
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
@@ -130,6 +135,15 @@ func (s *Service) StartFor(ctx context.Context, issueID, repoID string) (*protoc
 	for _, m := range merges {
 		if m.Resolution == issueID && m.RepoID == repoID && m.State == MergeConflict {
 			merge = m.Head
+		}
+	}
+	syncs, err := s.store.Syncs(ctx, epic.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, sy := range syncs {
+		if sy.Resolution == issueID && sy.RepoID == repoID && sy.State == SyncConflict {
+			merge = sy.Head
 		}
 	}
 	b, err := s.startBundle(ctx, br, merge)
@@ -307,8 +321,8 @@ func (s *Service) Reconcile(ctx context.Context) {
 	}
 }
 
-// Process merges the epic's pending fan-ins whose work the hub has, then starts its final
-// gate when everything is in.
+// Process merges the default branch's new heads and the epic's pending fan-ins whose work
+// the hub has, then starts its final gate when everything is in.
 func (s *Service) Process(ctx context.Context, epicID string) error {
 	unlock := s.lock("epic:" + epicID)
 	epic, err := s.work.Issue(ctx, epicID)
@@ -316,6 +330,7 @@ func (s *Service) Process(ctx context.Context, epicID string) error {
 		unlock()
 		return err
 	}
+	s.syncAll(ctx, epic, "")
 	merges, err := s.store.Merges(ctx, epicID)
 	if err != nil {
 		unlock()
@@ -420,6 +435,10 @@ func (s *Service) fanIn(ctx context.Context, epic Issue, m Merge, all []Merge) e
 		return fail("move " + br.Name + ": " + err.Error())
 	}
 	br.Tip, br.UpdatedAt = res.Commit, now
+	// A resolution issue's work may hold the default branch's head it resolved.
+	if err := s.resolveSyncs(ctx, epic.ID, m.IssueID, m.RepoID, dir, &br); err != nil {
+		return err
+	}
 	if err := s.store.PutBranch(ctx, br); err != nil {
 		return err
 	}
@@ -480,7 +499,24 @@ func (s *Service) readyForFinal(ctx context.Context, epic Issue) bool {
 			return false
 		}
 	}
-	return merged > 0
+	return merged > 0 && !s.syncConflict(ctx, epic.ID)
+}
+
+// syncConflict reports whether a default branch head's merge into the epic's integration
+// branch waits for its resolution issue.
+func (s *Service) syncConflict(ctx context.Context, epicID string) bool {
+	syncs, err := s.store.Syncs(ctx, epicID)
+	if err != nil {
+		return true
+	}
+	for _, sy := range syncs {
+		switch sy.State {
+		case SyncConflict:
+			return true
+		case SyncPending, SyncMerged, SyncResolved, SyncFailed, SyncSuperseded:
+		}
+	}
+	return false
 }
 
 // Busy reports whether the epic's integration has work under way that will make more
@@ -501,6 +537,9 @@ func (s *Service) Busy(ctx context.Context, epicID string) bool {
 	merges, err := s.store.Merges(ctx, epicID)
 	if err != nil {
 		return false
+	}
+	if s.syncConflict(ctx, epicID) {
+		return true
 	}
 	in := map[string]bool{}
 	for _, m := range merges {
@@ -555,15 +594,16 @@ func (s *Service) final(ctx context.Context, epicID string) {
 	if err != nil || !s.readyForFinal(ctx, epic) {
 		return
 	}
+	// The gate tests the epic on top of the default branch as it is now.
+	s.syncBeforeGate(ctx, epic)
+	if !s.readyForFinal(ctx, epic) {
+		return // the default branch's head conflicts: its resolution issue comes first
+	}
 	f := Final{EpicID: epic.ID, ProjectID: epic.ProjectID, State: FinalGating, UpdatedAt: s.now().UTC()}
 	failed := func(why string) {
 		f.State, f.Error, f.UpdatedAt = FinalGateFailed, why, s.now().UTC()
 		s.putFinal(ctx, f)
 		s.work.Note(ctx, epic.ID, "The integration branch's gate could not run: "+why)
-	}
-	branches, err := s.store.Branches(ctx, epic.ID)
-	if err != nil || len(branches) == 0 {
-		return
 	}
 	var prefer []string
 	if merges, err := s.store.Merges(ctx, epic.ID); err == nil {
@@ -578,49 +618,110 @@ func (s *Service) final(ctx context.Context, epicID string) {
 	}
 	f.MachineID = machine
 	s.putFinal(ctx, f)
-	place := snapshot.PlaceRequest{Machine: machine, Dir: epic.SID}
-	for _, b := range branches {
-		place.Repos = append(place.Repos, snapshot.PlaceRepo{RepoID: b.RepoID, Repo: b.Repo, Target: b.Tip, Base: b.Base, Branch: b.Name})
-	}
-	placed, err := s.snaps.Place(ctx, place)
-	if err != nil {
-		failed("restore the integration branch: " + err.Error())
-		return
-	}
-	gate := protocol.PipelineGate{OpID: ids.UUID(), Dir: parentDir(placed[0].Path), VerifyCmd: epic.VerifyCmd}
 	pipelines := map[string]string{}
 	if repos, err := s.work.Repos(ctx, epic.ID); err == nil {
 		for _, r := range repos {
 			pipelines[r.ID] = r.Pipeline
 		}
 	}
-	var out []Placed
-	for i, p := range placed {
-		b := branches[i]
-		gate.Repos = append(gate.Repos, protocol.PipelineGateRepo{Repo: b.Repo, Worktree: p.Path, Base: b.Base, Pipeline: pipelines[b.RepoID]})
-		out = append(out, Placed{RepoID: b.RepoID, Repo: b.Repo, Path: p.Path, Source: p.Source, Base: b.Base, Branch: b.Name})
-	}
-	res, err := s.runGate(ctx, machine, gate)
-	if err != nil {
-		failed(err.Error())
-		return
-	}
-	if !res.Passed {
-		f.State, f.FailedStep, f.Output, f.Error, f.UpdatedAt = FinalGateFailed, res.FailedStep, res.Output, res.Error, s.now().UTC()
+	for round := 1; ; round++ {
+		branches, err := s.store.Branches(ctx, epic.ID)
+		if err != nil || len(branches) == 0 {
+			return
+		}
+		place := snapshot.PlaceRequest{Machine: machine, Dir: epic.SID}
+		for _, b := range branches {
+			place.Repos = append(place.Repos, snapshot.PlaceRepo{RepoID: b.RepoID, Repo: b.Repo, Target: b.Tip, Base: b.Base, Branch: b.Name})
+		}
+		placed, err := s.snaps.Place(ctx, place)
+		if err != nil {
+			failed("restore the integration branch: " + err.Error())
+			return
+		}
+		gate := protocol.PipelineGate{OpID: ids.UUID(), Dir: parentDir(placed[0].Path), VerifyCmd: epic.VerifyCmd}
+		var out []Placed
+		for i, p := range placed {
+			b := branches[i]
+			gate.Repos = append(gate.Repos, protocol.PipelineGateRepo{Repo: b.Repo, Worktree: p.Path, Base: b.Base, Pipeline: pipelines[b.RepoID]})
+			out = append(out, Placed{RepoID: b.RepoID, Repo: b.Repo, Path: p.Path, Source: p.Source, Base: b.Base, Branch: b.Name})
+		}
+		res, err := s.runGate(ctx, machine, gate)
+		if err != nil {
+			failed(err.Error())
+			return
+		}
+		if !res.Passed {
+			f.State, f.FailedStep, f.Output, f.Error, f.UpdatedAt = FinalGateFailed, res.FailedStep, res.Output, res.Error, s.now().UTC()
+			s.putFinal(ctx, f)
+			s.work.Note(ctx, epic.ID, fmt.Sprintf("The integration branch's gate failed at %s (exit %d); fix it in a child issue, then retry the gate.",
+				cmp.Or(res.FailedStep, "its start"), res.Exit))
+			return
+		}
+		if s.syncConflict(ctx, epic.ID) {
+			// The default branch moved while the gate ran, and conflicts: the gate runs
+			// again once its resolution issue is merged.
+			f.State, f.UpdatedAt = "", s.now().UTC()
+			s.putFinal(ctx, f)
+			return
+		}
+		if now, err := s.store.Branches(ctx, epic.ID); err == nil && tipsMoved(branches, now) && round < maxGateRounds {
+			s.logger.Info("the default branch moved while an epic's gate ran; gating the new tip", "epic", epic.SID, "round", round)
+			continue
+		}
+		taskID, err := s.work.Deliver(ctx, Delivery{Epic: epic, Machine: machine, Repos: out})
+		if err != nil {
+			failed("hand the epic to delivery: " + err.Error())
+			return
+		}
+		f.State, f.TaskID, f.UpdatedAt = FinalReview, taskID, s.now().UTC()
 		s.putFinal(ctx, f)
-		s.work.Note(ctx, epic.ID, fmt.Sprintf("The integration branch's gate failed at %s (exit %d); fix it in a child issue, then retry the gate.",
-			cmp.Or(res.FailedStep, "its start"), res.Exit))
+		s.work.Note(ctx, epic.ID, fmt.Sprintf("The integration branch passed its gate on %d repo(s); approve the epic's delivery to push it once.", len(out)))
+		s.logger.Info("epic ready for its one delivery", "epic", epic.SID, "machine", machine, "task_id", taskID)
 		return
 	}
-	taskID, err := s.work.Deliver(ctx, Delivery{Epic: epic, Machine: machine, Repos: out})
+}
+
+// maxGateRounds bounds the final gate's runs when the default branch keeps moving under
+// it: the last round's tip is delivered (its delivery merges the default branch as any
+// delivery does).
+const maxGateRounds = 3
+
+// tipsMoved reports whether an integration branch moved between before and after.
+func tipsMoved(before, after []Branch) bool {
+	if len(before) != len(after) {
+		return true
+	}
+	for i := range before {
+		if before[i].RepoID != after[i].RepoID || before[i].Tip != after[i].Tip {
+			return true
+		}
+	}
+	return false
+}
+
+// syncBeforeGate brings the default branch's newest heads into the integration branch
+// before the final gate: a head the shadow repo lacks is fetched now (the gate waits for
+// it), then every pending sync is merged.
+func (s *Service) syncBeforeGate(ctx context.Context, epic Issue) {
+	syncs, err := s.store.Syncs(ctx, epic.ID)
 	if err != nil {
-		failed("hand the epic to delivery: " + err.Error())
 		return
 	}
-	f.State, f.TaskID, f.UpdatedAt = FinalReview, taskID, s.now().UTC()
-	s.putFinal(ctx, f)
-	s.work.Note(ctx, epic.ID, fmt.Sprintf("The integration branch passed its gate on %d repo(s); approve the epic's delivery to push it once.", len(out)))
-	s.logger.Info("epic ready for its one delivery", "epic", epic.SID, "machine", machine, "task_id", taskID)
+	for _, sy := range syncs {
+		if sy.State != SyncPending {
+			continue
+		}
+		dir, err := s.shadows.Shadow(ctx, sy.RepoID)
+		if err != nil {
+			continue
+		}
+		if have, err := gitutil.HaveObjects(ctx, dir, []string{sy.Head}); err == nil && len(have) == 0 {
+			s.fetchHead(ctx, epic.ID, sy)
+		}
+	}
+	unlock := s.lock("epic:" + epic.ID)
+	s.syncAll(ctx, epic, "")
+	unlock()
 }
 
 func (s *Service) putFinal(ctx context.Context, f Final) {
@@ -685,14 +786,15 @@ func parentDir(p string) string {
 
 // --- views and retention -----------------------------------------------------------------
 
-// View is an epic's integration: its branch per repo, every child's fan-in, and its final
-// gate and delivery.
+// View is an epic's integration: its branch per repo, every child's fan-in, the default
+// branch's heads merged in, and its final gate and delivery.
 type View struct {
 	EpicID   string      `json:"epic_id"`
 	EpicSID  string      `json:"epic_sid"`
 	Branch   string      `json:"branch"`
 	Repos    []Branch    `json:"repos"`
 	Merges   []Merge     `json:"merges"`
+	Syncs    []Sync      `json:"syncs"`
 	Children []ChildView `json:"children"`
 	Final    *Final      `json:"final,omitzero"`
 }
@@ -715,11 +817,15 @@ func (s *Service) Get(ctx context.Context, epicRef string) (View, error) {
 	if epic.Kind != "epic" {
 		return View{}, fmt.Errorf("%w: %s is not an epic", ErrInvalid, epic.Ref)
 	}
-	v := View{EpicID: epic.ID, EpicSID: epic.SID, Branch: IntegrationBranch(epic.SID), Repos: []Branch{}, Merges: []Merge{}, Children: []ChildView{}}
+	v := View{EpicID: epic.ID, EpicSID: epic.SID, Branch: IntegrationBranch(epic.SID), Repos: []Branch{}, Merges: []Merge{}, Syncs: []Sync{},
+		Children: []ChildView{}}
 	if v.Repos, err = s.store.Branches(ctx, epic.ID); err != nil {
 		return View{}, err
 	}
 	if v.Merges, err = s.store.Merges(ctx, epic.ID); err != nil {
+		return View{}, err
+	}
+	if v.Syncs, err = s.store.Syncs(ctx, epic.ID); err != nil {
 		return View{}, err
 	}
 	children, err := s.work.Children(ctx, epic.ID)

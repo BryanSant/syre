@@ -166,7 +166,7 @@ func (c coreEpicWork) Repos(ctx context.Context, issueID string) ([]epic.RepoRef
 				continue
 			}
 			seen[repo.ID] = true
-			out = append(out, epic.RepoRef{ID: repo.ID, Name: repo.Name, Pipeline: repo.Pipeline})
+			out = append(out, epicRepo(repo))
 		}
 		return nil
 	}
@@ -185,6 +185,18 @@ func (c coreEpicWork) Repos(ctx context.Context, issueID string) ([]epic.RepoRef
 		}
 	}
 	return out, nil
+}
+
+func epicRepo(r store.Repo) epic.RepoRef {
+	return epic.RepoRef{ID: r.ID, Name: r.Name, DefaultBranch: r.DefaultBranch, Pipeline: r.Pipeline}
+}
+
+func (c coreEpicWork) Repo(ctx context.Context, repoID string) (epic.RepoRef, error) {
+	r, err := c.h.store.GetRepo(ctx, repoID)
+	if err != nil {
+		return epic.RepoRef{}, epicErr(fmt.Errorf("repo %s: %w", repoID, err))
+	}
+	return epicRepo(r), nil
 }
 
 func (c coreEpicWork) Chats(ctx context.Context, issueID string) ([]string, error) {
@@ -217,31 +229,36 @@ func (c coreEpicWork) CommitMessage(ctx context.Context, issueID, repoID, subjec
 }
 
 // OpenResolution files a chore under the epic, bound to the repo as the conflicting
-// child is, whose checkout starts from the integration branch with the child's work
-// merged in and the conflicts left (StartFor).
+// child is, whose checkout starts from the integration branch with the child's work (or
+// the default branch's new head) merged in and the conflicts left (StartFor).
 func (c coreEpicWork) OpenResolution(ctx context.Context, r epic.Resolution) (epic.Issue, error) {
 	h := c.h
-	child, err := h.store.GetIssue(ctx, r.Child.ID)
-	if err != nil {
-		return epic.Issue{}, err
-	}
-	// One paragraph: the dispatch packet's objective carries the body's first.
-	body := fmt.Sprintf("Your checkout of %s starts on epic %s's integration branch %s with %s's work merged in and the conflicts left in %s: "+
-		"resolve each conflicting file, keeping what both sides meant, and commit the merge.",
-		r.Repo.Name, r.Epic.Ref, epic.IntegrationBranch(r.Epic.SID), r.Child.Ref, strings.Join(r.Files, ", "))
-	fix, err := h.store.CreateIssue(ctx, store.Issue{ProjectID: r.Epic.ProjectID, ParentID: r.Epic.ID, Kind: store.IssueKindChore,
-		Title: "Resolve the conflicts merging " + r.Child.SID + " into epic " + r.Epic.SID, Body: body, Status: store.IssueStatusReady,
-		Hints: child.Hints, Acceptance: []store.AcceptanceItem{{Text: "The integration branch merges " + r.Child.Ref + " without conflict markers"}}})
-	if err != nil {
-		return epic.Issue{}, err
-	}
-	base := ""
-	if bindings, err := h.store.ListIssueRepoBindings(ctx, child.ID); err == nil {
-		for _, b := range bindings {
-			if b.RepoID == r.Repo.ID {
-				base = b.BaseBranch
+	// What is merged in: a child's work, or the default branch's head.
+	what, title, hints, base := r.Branch+"'s new head "+r.Head[:min(12, len(r.Head))], "Resolve the conflicts merging "+r.Branch+" into epic "+r.Epic.SID,
+		store.IssueHints{}, ""
+	if r.Child.ID != "" {
+		child, err := h.store.GetIssue(ctx, r.Child.ID)
+		if err != nil {
+			return epic.Issue{}, err
+		}
+		what, title, hints = r.Child.Ref+"'s work", "Resolve the conflicts merging "+r.Child.SID+" into epic "+r.Epic.SID, child.Hints
+		if bindings, err := h.store.ListIssueRepoBindings(ctx, child.ID); err == nil {
+			for _, b := range bindings {
+				if b.RepoID == r.Repo.ID {
+					base = b.BaseBranch
+				}
 			}
 		}
+	}
+	// One paragraph: the dispatch packet's objective carries the body's first.
+	body := fmt.Sprintf("Your checkout of %s starts on epic %s's integration branch %s with %s merged in and the conflicts left in %s: "+
+		"resolve each conflicting file, keeping what both sides meant, and commit the merge.",
+		r.Repo.Name, r.Epic.Ref, epic.IntegrationBranch(r.Epic.SID), what, strings.Join(r.Files, ", "))
+	fix, err := h.store.CreateIssue(ctx, store.Issue{ProjectID: r.Epic.ProjectID, ParentID: r.Epic.ID, Kind: store.IssueKindChore,
+		Title: title, Body: body, Status: store.IssueStatusReady, Hints: hints,
+		Acceptance: []store.AcceptanceItem{{Text: "The integration branch merges " + what + " without conflict markers"}}})
+	if err != nil {
+		return epic.Issue{}, err
 	}
 	if err := h.store.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: fix.ID, RepoID: r.Repo.ID, BaseBranch: base}); err != nil {
 		return epic.Issue{}, err

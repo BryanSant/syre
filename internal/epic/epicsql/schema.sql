@@ -11,7 +11,7 @@ CREATE TABLE epic_branches (
     repo_id    TEXT NOT NULL,
     repo       TEXT NOT NULL,
     name       TEXT NOT NULL,
-    base_sha   TEXT NOT NULL,            -- the commit it started from
+    base_sha   TEXT NOT NULL,            -- the default branch's commit it is based on
     tip_sha    TEXT NOT NULL DEFAULT '', -- where it is
     updated_at TEXT NOT NULL,
     PRIMARY KEY (epic_id, repo_id)
@@ -40,6 +40,27 @@ CREATE TABLE epic_merges (
 );
 CREATE INDEX idx_epic_merges_project ON epic_merges(project_id);
 CREATE INDEX idx_epic_merges_repo ON epic_merges(repo_id);
+
+-- A new head of a repo's default branch going into an epic's integration branch.
+CREATE TABLE epic_syncs (
+    id         TEXT PRIMARY KEY,
+    epic_id    TEXT NOT NULL,
+    project_id TEXT NOT NULL DEFAULT '',
+    repo_id    TEXT NOT NULL,
+    repo       TEXT NOT NULL,
+    branch     TEXT NOT NULL,            -- the default branch
+    head_sha   TEXT NOT NULL,            -- its new head
+    state      TEXT NOT NULL CHECK (state IN ('pending', 'merged', 'conflict', 'resolved', 'failed', 'superseded')),
+    commit_sha TEXT NOT NULL DEFAULT '', -- the integration branch's tip after it
+    files_json TEXT NOT NULL DEFAULT '[]', -- a conflict's files
+    resolution TEXT NOT NULL DEFAULT '', -- the issue resolving a conflict
+    error      TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (epic_id, repo_id, head_sha)
+);
+CREATE INDEX idx_epic_syncs_project ON epic_syncs(project_id);
+CREATE INDEX idx_epic_syncs_repo ON epic_syncs(repo_id);
 
 -- An epic's final gate (the integration branch's) and its one delivery task.
 CREATE TABLE epic_finals (

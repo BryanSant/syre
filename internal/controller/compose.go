@@ -358,6 +358,8 @@ func (h *Hub) compose(cc composeConfig) error {
 	events.On(bus, "provenance.forget-deleted-project", prov.OnProjectDeleted)
 	events.On(bus, "epic.merge-reviewed-child", epics.OnIssueReviewReady)
 	events.On(bus, "epic.merge-snapshotted-child", epics.OnTurnSnapshotted)
+	events.On(bus, "epic.follow-delivered-default", epics.OnMergeLanded)
+	events.On(bus, "epic.follow-pushed-default", epics.OnRefsUpdated)
 	events.On(bus, "epic.forget-deleted-project", epics.OnProjectDeleted)
 	events.On(bus, "epic.forget-deleted-repo", epics.OnRepoDeleted)
 
