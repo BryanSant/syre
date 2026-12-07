@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { codeFileTarget, fileTarget, parseInline, resolveKnownPath } from './MarkdownView';
+import type { ChunkTokenizer } from '../components/ui/shiki-highlight';
+import {
+  codeFileTarget,
+  exceedsHighlightCap,
+  extendHighlight,
+  fileTarget,
+  parseInline,
+  resolveKnownPath,
+} from './MarkdownView';
 
 describe('file links (SYR-A55D7)', () => {
 
@@ -107,4 +115,50 @@ describe('file links (SYR-A55D7)', () => {
     });
   });
 
+});
+
+describe('code block highlighting', () => {
+  /** A tokenizer that records each chunk and counts lines into its state. */
+  function recordingTokenizer() {
+    const chunks: Array<{ code: string; state: unknown }> = [];
+    const tokenize: ChunkTokenizer = (code, from) => {
+      chunks.push({ code, state: from.state });
+      const lines = code.split('\n').map((l) => [{ content: l, color: '#fff' }]);
+      return { lines, state: ((from.state as number | undefined) ?? 0) + lines.length };
+    };
+    return { chunks, tokenize };
+  }
+
+  it('tokenizes only the lines a streaming block adds, from the grammar state before them', () => {
+    const { chunks, tokenize } = recordingTokenizer();
+    const nl = '\n';
+    const a = extendHighlight(null, ['const a = `x', 'y`;'].join(nl), tokenize);
+    const b = extendHighlight(a, ['const a = `x', 'y`;', 'const b = 2;'].join(nl), tokenize);
+    const c = extendHighlight(b, ['const a = `x', 'y`;', 'const b = 2;', 'const c = 3;', 'd()'].join(nl), tokenize);
+    expect(chunks).toEqual([
+      { code: ['const a = `x', 'y`;'].join(nl), state: undefined },
+      { code: 'const b = 2;', state: 2 },
+      { code: ['const c = 3;', 'd()'].join(nl), state: 3 },
+    ]);
+    expect(c.lines.map((l) => l[0].content)).toEqual(['const a = `x', 'y`;', 'const b = 2;', 'const c = 3;', 'd()']);
+    expect(c.lines[0]).toBe(a.lines[0]);
+
+    // Same text: nothing to do. Text that doesn't continue the lines: tokenized afresh.
+    expect(extendHighlight(c, c.text, tokenize)).toBe(c);
+    const d = extendHighlight(c, 'other', tokenize);
+    expect(chunks[chunks.length - 1]).toEqual({ code: 'other', state: undefined });
+    expect(d.lines).toHaveLength(1);
+    // A last line that grew (not a new line after it) is tokenized afresh too.
+    extendHighlight(c, c.text + 'x', tokenize);
+    expect(chunks[chunks.length - 1].state).toBeUndefined();
+  });
+
+  it('caps highlighting at 1,500 lines or 120,000 characters', () => {
+    const nl = '\n';
+    expect(exceedsHighlightCap('x')).toBe(false);
+    expect(exceedsHighlightCap(Array(1500).fill('x').join(nl))).toBe(false);
+    expect(exceedsHighlightCap(Array(1501).fill('x').join(nl))).toBe(true);
+    expect(exceedsHighlightCap('x'.repeat(120_000))).toBe(false);
+    expect(exceedsHighlightCap('x'.repeat(120_001))).toBe(true);
+  });
 });

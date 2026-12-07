@@ -1,8 +1,10 @@
 import { Lexer, type Token, type Tokens } from 'marked';
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import {
+  type ChunkState,
+  type ChunkTokenizer,
   type HighlightToken,
-  highlightCodeLines,
+  chunkTokenizer,
   normalizeShikiLang,
 } from '../components/ui/shiki-highlight';
 import { useApp } from '../core/app-context';
@@ -466,6 +468,57 @@ interface RenderCtxProps {
   onCopyCode: (blockId: number, raw: string) => void;
 }
 
+/** A code block longer than either cap renders plain: it is never tokenized. */
+const HIGHLIGHT_MAX_CHARS = 120_000;
+const HIGHLIGHT_MAX_LINES = 1_500;
+
+/** Whether a code block is past the highlight caps (HIGHLIGHT_MAX_CHARS, HIGHLIGHT_MAX_LINES). */
+export function exceedsHighlightCap(raw: string): boolean {
+  if (raw.length > HIGHLIGHT_MAX_CHARS) return true;
+  let lines = 1;
+  for (let i = raw.indexOf('\n'); i !== -1; i = raw.indexOf('\n', i + 1)) {
+    if (++lines > HIGHLIGHT_MAX_LINES) return true;
+  }
+  return false;
+}
+
+/** The highlighted lines of a code block so far. */
+export interface CodeHighlight {
+  /** The text tokenized: whole lines joined by '\n'. */
+  text: string;
+  lines: HighlightToken[][];
+  /** The grammar's state at the end of text, where the next line continues from. */
+  state: ChunkState;
+}
+
+/**
+ * Highlights text, reusing prev when text continues it with more lines: only the new lines
+ * are tokenized, from the grammar's state where prev ended (a line can open a string or a
+ * comment the next lines are inside). Any other text is tokenized from the start.
+ */
+export function extendHighlight(
+  prev: CodeHighlight | null,
+  text: string,
+  tokenize: ChunkTokenizer,
+): CodeHighlight {
+  if (prev && prev.text === text) return prev;
+  const continues =
+    prev !== null &&
+    prev.state !== undefined &&
+    text.startsWith(prev.text) &&
+    text.charCodeAt(prev.text.length) === 10;
+  if (!continues) {
+    const res = tokenize(text, {});
+    return { text, lines: res.lines, state: res.state };
+  }
+  const res = tokenize(text.slice(prev.text.length + 1), { state: prev.state });
+  return { text, lines: prev.lines.concat(res.lines), state: res.state };
+}
+
+function plainLines(text: string): HighlightToken[][] {
+  return text.split('\n').map((line) => [{ content: line }]);
+}
+
 function CodeBlockView(props: {
   id: number;
   lang: string;
@@ -475,74 +528,74 @@ function CodeBlockView(props: {
   copied: boolean;
   onCopy: () => void;
 }) {
+  // The block's object is new on every parse; equal text stops here.
+  const raw = createMemo(() => props.raw);
   const canonicalLang = createMemo(() => normalizeShikiLang(props.lang));
   const isDiff = createMemo(() => canonicalLang() === 'diff');
-  const [hl, setHl] = createSignal<{
-    raw: string;
-    lang: string;
-    theme: 'dark' | 'light';
-    lines: HighlightToken[][];
-  } | null>(null);
+  const tooLarge = createMemo(() => exceedsHighlightCap(raw()));
+
+  // While streaming, only the completed lines are highlighted: the last one is still arriving.
+  // This changes once per completed line, not per character.
+  const target = createMemo(() => {
+    const r = raw();
+    if (!props.streaming) return r;
+    const nl = r.lastIndexOf('\n');
+    return nl > 0 ? r.slice(0, nl) : '';
+  });
+
+  type Highlighted = { lang: string; theme: 'dark' | 'light'; code: CodeHighlight };
+  const [hl, setHl] = createSignal<Highlighted | null>(null);
+  let shown: Highlighted | null = null;
+  let tokenizer: { lang: string; theme: 'dark' | 'light'; tokenize: ChunkTokenizer } | null = null;
 
   createEffect(
-    () => ({
-      raw: props.raw,
-      lang: canonicalLang(),
-      theme: props.theme,
-      streaming: props.streaming,
-    }),
-    ({ raw, lang, theme, streaming }) => {
-      if (lang === 'plaintext' || !raw) {
+    () => ({ text: target(), lang: canonicalLang(), theme: props.theme, off: tooLarge() }),
+    ({ text, lang, theme, off }) => {
+      if (off || lang === 'plaintext' || !text) {
+        shown = null;
         setHl(null);
         return;
       }
-
-      // While streaming, highlight all completed lines so already-colored lines never flicker
-      // as characters arrive on the trailing line; highlight the full block once settled.
-      const target = streaming
-        ? (() => {
-            const nl = raw.lastIndexOf('\n');
-            return nl > 0 ? raw.slice(0, nl) : '';
-          })()
-        : raw;
-
-      if (!target) return;
-
-      let cancelled = false;
-      const run = () => {
-        void highlightCodeLines(target, lang, theme).then((lines) => {
-          if (!cancelled) {
-            setHl({ raw: target, lang, theme, lines });
-          }
-        });
+      const highlight = (tokenize: ChunkTokenizer) => {
+        const prev = shown && shown.lang === lang && shown.theme === theme ? shown.code : null;
+        try {
+          const code = extendHighlight(prev, text, tokenize);
+          if (code === prev) return;
+          shown = { lang, theme, code };
+        } catch {
+          shown = null;
+        }
+        setHl(shown);
       };
-
-      const timer = streaming ? setTimeout(run, 140) : null;
-      if (timer === null) run();
-
+      if (tokenizer && tokenizer.lang === lang && tokenizer.theme === theme) {
+        highlight(tokenizer.tokenize);
+        return;
+      }
+      let cancelled = false;
+      void chunkTokenizer(lang, theme).then((tokenize) => {
+        if (cancelled || !tokenize) return;
+        tokenizer = { lang, theme, tokenize };
+        highlight(tokenize);
+      });
       return () => {
         cancelled = true;
-        if (timer !== null) clearTimeout(timer);
       };
     },
   );
 
+  // The highlighted lines, then the rest of the block (the line still streaming) plain.
   const displayLines = createMemo<HighlightToken[][]>(() => {
-    const raw = props.raw;
+    if (tooLarge()) return [];
+    const r = raw();
     const h = hl();
-    const lang = canonicalLang();
-    const theme = props.theme;
-    if (h && h.lang === lang && h.theme === theme) {
-      if (h.raw === raw) return h.lines;
-      if (raw.startsWith(h.raw + '\n')) {
-        const tail = raw
-          .slice(h.raw.length + 1)
-          .split('\n')
-          .map((line) => [{ content: line }]);
-        return [...h.lines, ...tail];
+    if (h && h.lang === canonicalLang() && h.theme === props.theme) {
+      const done = h.code;
+      if (done.text === r) return done.lines;
+      if (r.startsWith(done.text) && r.charCodeAt(done.text.length) === 10) {
+        return done.lines.concat(plainLines(r.slice(done.text.length + 1)));
       }
     }
-    return raw.split('\n').map((line) => [{ content: line }]);
+    return plainLines(r);
   });
 
   return (
@@ -563,19 +616,21 @@ function CodeBlockView(props: {
       </div>
       <pre class="md-code-pre font-mono-ide fs-11.5 text-[var(--sy-text)] leading-relaxed">
         <code>
-          <For each={displayLines()} keyed={false}>
-            {(line) => (
-              <span class={['md-code-line', diffLineClass(line(), isDiff())]}>
-                <For each={line()} keyed={false}>
-                  {(tok) => (
-                    <Show when={tok().color} fallback={<>{tok().content}</>}>
-                      {(col) => <span style={{ color: col() }}>{tok().content}</span>}
-                    </Show>
-                  )}
-                </For>
-              </span>
-            )}
-          </For>
+          <Show when={!tooLarge()} fallback={<span class="md-code-line">{raw()}</span>}>
+            <For each={displayLines()} keyed={false}>
+              {(line) => (
+                <span class={['md-code-line', diffLineClass(line(), isDiff())]}>
+                  <For each={line()} keyed={false}>
+                    {(tok) => (
+                      <Show when={tok().color} fallback={<>{tok().content}</>}>
+                        {(col) => <span style={{ color: col() }}>{tok().content}</span>}
+                      </Show>
+                    )}
+                  </For>
+                </span>
+              )}
+            </For>
+          </Show>
         </code>
       </pre>
     </div>

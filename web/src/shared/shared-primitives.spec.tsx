@@ -308,4 +308,35 @@ describe('Shared UI primitives (Solid 2.0)', () => {
     });
     unmount();
   });
+
+  it('highlights a streaming code block line by line and leaves an oversized block plain', async () => {
+    const fence = (lines: string[]) => ['```ts', ...lines].join('\n');
+    const [content, setContent] = createSignal(fence(['const a = 1;', 'const b']));
+    const big = ['```ts', ...Array.from({ length: 1600 }, (_, i) => `const v${i} = ${i};`), '```'].join('\n');
+    const { container, unmount } = renderInApp(() => (
+      <>
+        <MarkdownView content={content()} streaming />
+        <MarkdownView content={big} />
+      </>
+    ));
+    const [streamed, oversized] = [...container.querySelectorAll('[data-testid="md-code-block"]')];
+    const lineColored = (i: number) =>
+      streamed.querySelectorAll('.md-code-line')[i]?.querySelector('span[style*="color"]') != null;
+
+    // The completed line is highlighted; the line still arriving stays plain.
+    await waitFor(() => expect(lineColored(0)).toBe(true));
+    expect(lineColored(1)).toBe(false);
+
+    setContent(fence(['const a = 1;', 'const b = 2;', 'const c']));
+    flush();
+    await waitFor(() => expect(lineColored(1)).toBe(true));
+    expect(lineColored(2)).toBe(false);
+
+    // Past the cap: one plain text run, never tokenized.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(oversized.querySelectorAll('.md-code-line')).toHaveLength(1);
+    expect(oversized.querySelector('span[style*="color"]')).toBeNull();
+    expect(oversized.textContent).toContain('const v1599 = 1599;');
+    unmount();
+  });
 });
