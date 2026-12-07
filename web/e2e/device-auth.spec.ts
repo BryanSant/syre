@@ -258,6 +258,23 @@ test.describe('Device sign-in (auth on)', () => {
     ).toHaveCount(1);
   });
 
+  test('syre login: a signed-out browser signs in first, then approves the CLI', async ({ page }) => {
+    const start = await (
+      await fetch(`${hub.baseURL}/api/auth/device-code`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'syre/e2e' },
+        body: JSON.stringify({ name: 'syre CLI on laptop' }),
+      })
+    ).json();
+    await page.goto(start.verify_url, { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('approve-hint')).toBeVisible();
+    await expect(page.getByTestId('approve-name')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Use recovery key' }).click();
+    await page.locator('#token').fill(recoveryKey(hub));
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await expect(page.getByTestId('approve-name')).toHaveText('syre CLI on laptop');
+  });
+
   test('syre login: a signed-in browser approves the CLI', async ({ page }) => {
     await pairVia(page, hub.signInURL, 'E2E laptop');
     const start = await (

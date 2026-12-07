@@ -12,7 +12,6 @@ import { PeopleContext } from './shared/PersonBadge';
 
 const LoginView = lazy(() => import('./features/auth/LoginView'));
 const PairView = lazy(() => import('./features/auth/PairView'));
-const ApproveLogin = lazy(() => import('./features/auth/ApproveLogin'));
 
 /** Wires `@solidjs/router`'s `useNavigate` into the root `AppContainer` once mounted. */
 function RouterBridge(props: { children?: JSX.Element }) {
@@ -35,9 +34,6 @@ export default function App() {
   const [pairCode, setPairCode] = createSignal(
     typeof location === 'undefined' ? '' : codeFromPath(location.pathname, 'pair'),
   );
-  /** An /approve/{code} link opened directly. */
-  const approveCode =
-    typeof location === 'undefined' ? '' : codeFromPath(location.pathname, 'approve');
   /** The pairing link came from the local launcher: sign in without asking. */
   const launchLink =
     typeof location !== 'undefined' && isLauncherLink(location.hostname, location.hash);
@@ -119,6 +115,8 @@ export default function App() {
               </div>
             </Match>
 
+            {/* Signed out, everything is sign-in first: an /approve/{code} link included
+                (LoginView says why), which the router then shows once signed in. */}
             <Match when={!container.auth.authenticated()}>
               <Loading
                 fallback={
@@ -142,9 +140,6 @@ export default function App() {
                         onCancel={leavePairing}
                       />
                     )}
-                  </Match>
-                  <Match when={approveCode}>
-                    <ApproveLogin code={approveCode} />
                   </Match>
                 </Switch>
               </Loading>
