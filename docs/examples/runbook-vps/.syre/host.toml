@@ -1,0 +1,48 @@
+# A fresh Debian or Ubuntu VPS, from bare to serving: Caddy as the reverse proxy with
+# automatic TLS, PostgreSQL, a ufw firewall, and what syred's deploys need (lingering
+# for its user). docs/design/runbooks.md explains how a runbook is proven and applied.
+#
+# Edit SITE in .syre/host/caddy.sh (your domain; its DNS must point at the machine for
+# Caddy to get a certificate) and the database name in .syre/host/postgres.sh.
+
+[[step]]
+name = "packages"
+check = "dpkg -s ca-certificates curl >/dev/null 2>&1"
+apply = ".syre/host/packages.sh"
+privileged = true
+timeout = "15m"
+requires = { os = "linux", distro = "debian" }   # Debian, and those like it (Ubuntu)
+
+[[step]]
+name = "linger"
+check = "test -f /var/lib/systemd/linger/$SYRE_RUNBOOK_USER"
+apply = ".syre/host/linger.sh"
+privileged = true
+
+[[step]]
+name = "user-units"
+check = "test -d $HOME/.config/systemd/user"
+apply = ".syre/host/user-units.sh"
+
+[[step]]
+name = "postgres"
+check = "systemctl is-active --quiet postgresql && runuser -u postgres -- psql -tAc \"SELECT 1 FROM pg_database WHERE datname = 'app'\" | grep -q 1"
+apply = ".syre/host/postgres.sh"
+privileged = true
+timeout = "15m"
+requires = { distro = "debian" }
+
+[[step]]
+name = "caddy"
+check = "grep -qs 'syre-managed v1' /etc/caddy/Caddyfile && systemctl is-active --quiet caddy"
+apply = ".syre/host/caddy.sh"
+privileged = true
+timeout = "15m"
+requires = { distro = "debian" }
+
+[[step]]
+name = "firewall"
+check = "ufw status | grep -q 'Status: active' && ufw status | grep -q '443/tcp'"
+apply = ".syre/host/firewall.sh"
+privileged = true
+requires = { distro = "debian" }
