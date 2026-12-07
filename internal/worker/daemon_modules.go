@@ -15,6 +15,7 @@ import (
 	wgithost "github.com/BryanSant/syre/internal/worker/githost"
 	"github.com/BryanSant/syre/internal/worker/hublink"
 	wpipeline "github.com/BryanSant/syre/internal/worker/pipeline"
+	wrunbook "github.com/BryanSant/syre/internal/worker/runbook"
 )
 
 // The factory domains' syred sides (docs/design/modules.md, "The syred handler
@@ -36,7 +37,16 @@ func (d *Daemon) attachModules() {
 	}
 	d.deploys = wdeploy.NewModule(&d.handlers, deployHost{d}, wdeploy.Config{Root: filepath.Join(d.stateDir(), "deploys"), Changed: changed}, d.logger)
 	d.checks = wcheck.NewModule(&d.handlers, checkHost{d}, wcheck.Config{Deployed: d.deploys.Deployed}, d.logger)
+	wrunbook.NewModule(&d.handlers, runbookHost{d}, wrunbook.Config{Root: filepath.Join(d.stateDir(), "runbooks"),
+		GuestCache: filepath.Join(d.stateDir(), "guests")}, d.logger)
 }
+
+// runbookHost is the daemon as the runbook module needs it.
+type runbookHost struct{ d *Daemon }
+
+func (h runbookHost) Send(msgType string, payload any) { h.d.sendJSON(msgType, payload) }
+
+func (h runbookHost) Refusal(work string) string { return h.d.admissionRefusal(work, "") }
 
 // hubLink is one hub connection as a domain streaming frames sees it.
 type hubLink struct {

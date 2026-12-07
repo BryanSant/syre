@@ -37,6 +37,10 @@ func collectPlatformFacts(f *protocol.MachineFacts) {
 				f.OSName = v
 			case "VERSION_ID":
 				f.OSVersion = v
+			case "ID":
+				f.OSID = v
+			case "ID_LIKE":
+				f.OSLike = strings.Fields(v)
 			}
 		}
 	}

@@ -285,8 +285,13 @@ type HomeFolder struct {
 }
 
 type MachineFacts struct {
-	OSName         string            `json:"os_name,omitempty"`
-	OSVersion      string            `json:"os_version,omitempty"`
+	OSName    string `json:"os_name,omitempty"`
+	OSVersion string `json:"os_version,omitempty"`
+	// OSID and OSLike are a Linux machine's os-release ID ("ubuntu") and ID_LIKE
+	// ("debian"): what a runbook step's requires.distro is matched against, and the
+	// distribution a runbook is proven on (docs/design/runbooks.md).
+	OSID           string            `json:"os_id,omitempty"`
+	OSLike         []string          `json:"os_like,omitempty"`
 	KernelVersion  string            `json:"kernel_version,omitempty"`
 	CPUModel       string            `json:"cpu_model,omitempty"`
 	CPUCores       int               `json:"cpu_cores"`
@@ -353,6 +358,10 @@ type MachineFacts struct {
 	// GuestRuntimes lists host-proxied guest runtimes cheaply detected on this machine
 	// (e.g. "wsl", "docker", "podman", "apple-container", "lima", "orbstack").
 	GuestRuntimes []string `json:"guest_runtimes,omitempty"`
+	// ProofBackends are the backends this machine can make disposable guests with
+	// (guest.ProofBackends: "wsl", "podman", "docker"), preferred first: a machine that
+	// lists one can prove runbooks (docs/design/runbooks.md).
+	ProofBackends []string `json:"proof_backends,omitempty"`
 	// DefaultWSLDistro (Windows) is the user's default WSL distribution name read from
 	// HKCU\...\Lxss (< 1 ms, no subprocess).
 	DefaultWSLDistro string `json:"default_wsl_distro,omitempty"`

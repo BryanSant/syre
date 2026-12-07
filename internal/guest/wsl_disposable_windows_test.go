@@ -1,0 +1,61 @@
+//go:build windows
+
+package guest
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// TestDisposableWSL makes WSL guests of ubuntu:24.04 on this Windows host: the first
+// pulls and prepares the base (cold), the second imports the prepared root filesystem.
+// SYRE_TEST_WSL_GUEST_CACHE keeps the cache between runs (default: a test temp dir).
+func TestDisposableWSL(t *testing.T) {
+	if os.Getenv("SYRE_TEST_WSL_GUEST") != "1" {
+		t.Skip("SYRE_TEST_WSL_GUEST=1 runs it (needs WSL 2 and network access to Docker Hub)")
+	}
+	cache := os.Getenv("SYRE_TEST_WSL_GUEST_CACHE")
+	if cache == "" {
+		cache = t.TempDir()
+	}
+	p := newWSLProvisioner(cache)
+	if !p.Available(context.Background()) {
+		t.Skip("no wsl.exe")
+	}
+	var names []string
+	for i := range 2 {
+		g := exerciseGuest(t, p, true).(*wslGuest)
+		names = append(names, g.name)
+		if err := g.Destroy(context.Background()); err != nil {
+			t.Fatalf("destroy %d: %v", i, err)
+		}
+		if err := g.Destroy(context.Background()); err != nil {
+			t.Fatalf("second destroy: %v", err)
+		}
+		if _, err := os.Stat(g.dir); !os.IsNotExist(err) {
+			t.Fatalf("%s is still there: %v", g.dir, err)
+		}
+	}
+	out, err := exec.Command("wsl.exe", "-l", "-q").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := strings.ReplaceAll(string(out), "\x00", "")
+	for _, n := range names {
+		if strings.Contains(listed, n) {
+			t.Fatalf("%s is still registered:\n%s", n, listed)
+		}
+	}
+	if strings.Contains(listed, disposablePrefix) {
+		t.Fatalf("a %s* distribution is left:\n%s", disposablePrefix, listed)
+	}
+	prepared := filepath.Join(cache, "prepared-"+preparedKey("docker.io/library/ubuntu:24.04", runtime.GOARCH)+".tar")
+	if _, err := os.Stat(prepared); err != nil {
+		t.Fatalf("the prepared root filesystem: %v", err)
+	}
+}
