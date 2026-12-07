@@ -104,28 +104,44 @@ export function WorkspaceRoot(props: WorkspaceRootProps) {
       return false;
     });
 
+    // A load that fails at startup is said, once for all of them, instead of leaving an
+    // empty view that looks like "nothing yet".
+    const failedLoads: string[] = [];
+    let firstError = '';
+    const bootFailed = (what: string) => (err: unknown) => {
+      console.warn(`Syre could not load ${what}`, err);
+      if (!failedLoads.length) {
+        firstError = err instanceof Error ? err.message : String(err);
+        // The other loads fail about together (the hub is down): one notice names them.
+        setTimeout(() => {
+          app.toast.error(`Could not load ${failedLoads.join(', ')}`, firstError, 12_000);
+        }, 1500);
+      }
+      failedLoads.push(what);
+    };
+
     void app.fleet
       .refresh()
-      .catch(() => undefined)
+      .catch(bootFailed('the fleet'))
       .finally(() => app.ui.fleetLoaded.set(true));
-    void app.fleet.loadSettings().catch(() => undefined);
+    void app.fleet.loadSettings().catch(bootFailed('settings'));
     void app.issues
       .load()
-      .catch(() => undefined)
+      .catch(bootFailed('issues'))
       .finally(() => app.issues.setLoaded(true));
-    void app.control.load().catch(() => undefined);
-    void app.questions.load().catch(() => undefined);
+    void app.control.load().catch(bootFailed('holds and requests'));
+    void app.questions.load().catch(bootFailed('questions'));
     void app.orchestrator
       .init()
-      .catch(() => undefined)
+      .catch(bootFailed('chats'))
       .finally(() => app.ui.chatsLoaded.set(true));
-    void app.setup.load().catch(() => undefined);
-    void app.updates.load().catch(() => undefined);
-    void app.people.load().catch(() => undefined);
-    void app.agentAccounts.load().catch(() => undefined);
-    void app.agentProfiles.refresh().catch(() => undefined);
-    void app.vault.refresh().catch(() => undefined);
-    void app.deploys.loadAwaiting().catch(() => undefined);
+    void app.setup.load().catch(bootFailed('setup'));
+    void app.updates.load().catch(bootFailed('updates'));
+    void app.people.load().catch(bootFailed('people'));
+    void app.agentAccounts.load().catch(bootFailed('agent accounts'));
+    void app.agentProfiles.refresh().catch(bootFailed('agent profiles'));
+    void app.vault.refresh().catch(bootFailed('the credential vault'));
+    void app.deploys.loadAwaiting().catch(bootFailed('deploys awaiting approval'));
     app.agentUse.start();
     app.socket.connect();
 
