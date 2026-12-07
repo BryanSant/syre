@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -58,6 +59,48 @@ func directives(line string) []string {
 		out = append(out, strings.TrimSpace(line[i:end]))
 	}
 	return out
+}
+
+// resolveConflicts resolves the merge in progress in the chat's first worktree by keeping
+// both sides of each conflict (ours, then theirs), and commits it.
+func (s *mockSession) resolveConflicts(ctx context.Context) error {
+	dir := s.opts.Cwd
+	if len(s.opts.EngineWorktrees) > 0 && s.opts.EngineWorktrees[0].WorktreePath != "" {
+		dir = s.opts.EngineWorktrees[0].WorktreePath
+	}
+	git := func(args ...string) (string, error) {
+		out, err := executil.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "user.name=Mock", "-c", "user.email=mock@example.com"}, args...)...).CombinedOutput()
+		if err != nil {
+			return "", errors.New("git " + args[0] + ": " + strings.TrimSpace(string(out)))
+		}
+		return string(out), nil
+	}
+	out, err := git("diff", "--name-only", "--diff-filter=U")
+	if err != nil {
+		return err
+	}
+	for _, f := range strings.Fields(out) {
+		p := filepath.Join(dir, filepath.FromSlash(f))
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		var kept []string
+		for line := range strings.SplitSeq(string(raw), "\n") {
+			if strings.HasPrefix(line, "<<<<<<<") || strings.HasPrefix(line, "=======") || strings.HasPrefix(line, ">>>>>>>") {
+				continue
+			}
+			kept = append(kept, line)
+		}
+		if err := os.WriteFile(p, []byte(strings.Join(kept, "\n")), 0o644); err != nil {
+			return err
+		}
+	}
+	if _, err := git("add", "-A"); err != nil {
+		return err
+	}
+	_, err = git("commit", "-q", "--no-edit")
+	return err
 }
 
 // allDirectives are text's file directives, in order.

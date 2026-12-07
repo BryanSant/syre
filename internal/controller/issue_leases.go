@@ -760,7 +760,12 @@ func (h *Hub) issueChatBindings(ctx context.Context, issueID, workerID string) (
 		if workerID != "" {
 			remote = h.repoRemote(ctx, br.repo, workerID)
 		}
+		start := h.epicStart(ctx, tk.ID, br.repo.ID)
+		if start != nil {
+			stackOn = nil // the integration branch holds what the epic's children merged
+		}
 		out = append(out, protocol.TaskRepoBinding{
+			Start:        start,
 			RepoID:       br.repo.ID,
 			RepoName:     br.repo.Name,
 			RemoteURL:    remote,
@@ -1462,9 +1467,12 @@ func (h *Hub) completeIssueRun(ctx context.Context, tk store.Issue, cs store.Cha
 		h.broadcastFleetUpdate("issue", updated)
 		h.pulseIssueTransition(ctx, updated, task, mergedDig, "")
 		h.kickScheduler()
+		h.publishReviewReady(ctx, updated, cs)
 	} else if tk.Lease == nil {
 		// Follow-up turn from review (no active lease): transition back to review.
-		h.setUnleasedIssueStatus(ctx, tk, store.IssueStatusReview, task, mergedDig, "")
+		if updated, ok := h.setUnleasedIssueStatus(ctx, tk, store.IssueStatusReview, task, mergedDig, ""); ok {
+			h.publishReviewReady(ctx, updated, cs)
+		}
 	}
 	if task != nil {
 		code := 0

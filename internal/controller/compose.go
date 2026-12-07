@@ -22,6 +22,9 @@ import (
 	"github.com/BryanSant/syre/internal/deploy"
 	"github.com/BryanSant/syre/internal/deploy/deployhttp"
 	"github.com/BryanSant/syre/internal/deploy/deploysql"
+	"github.com/BryanSant/syre/internal/epic"
+	"github.com/BryanSant/syre/internal/epic/epichttp"
+	"github.com/BryanSant/syre/internal/epic/epicsql"
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/events/eventsql"
 	"github.com/BryanSant/syre/internal/githost"
@@ -94,6 +97,8 @@ type modules struct {
 	reviews *review.Service
 	// provenance records who wrote each line a merge delivered (Agent Blame).
 	provenance *provenance.Service
+	// epics consolidates epics' children on integration branches in the shadow repos.
+	epics *epic.Service
 	// pins are the blobs something besides artifact rows still needs (the deploy
 	// domain's live releases): retention keeps them and the artifacts that name them.
 	pins *blob.Pins
@@ -272,9 +277,18 @@ func (h *Hub) compose(cc composeConfig) error {
 		provDeps.Shadows = git // the delivered patches are computed in the shadow repos
 	}
 	prov := provenance.New(provDeps)
+	epicDeps := epic.Deps{Store: epicsql.New(db), Work: coreEpicWork{h}, Snapshots: snaps, Fleet: h.dispatch, Updates: browserUpdates{h},
+		Lifetime: h.ctx, Logger: h.logger}
+	if cc.gitDir != "" {
+		epicDeps.Shadows = git // the integration branches live in the shadow repos
+	}
+	if disk != nil {
+		epicDeps.Blobs = disk // the fan-out bundles
+	}
+	epics := epic.New(epicDeps)
 	blobs := blob.New(blob.Deps{
 		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: uploadScopes{pipes, snaps, &h.sessionMoves},
-		Downloads: downloadScopes{deploys, git, snaps, &h.sessionMoves}, Referrers: []blob.Referrer{pipes, pins, &h.sessionMoves}, Lifetime: h.ctx, Logger: h.logger,
+		Downloads: downloadScopes{deploys, git, snaps, &h.sessionMoves, epics}, Referrers: []blob.Referrer{pipes, pins, &h.sessionMoves, epics}, Lifetime: h.ctx, Logger: h.logger,
 	})
 	var reg *registry.Service
 	if disk != nil {
@@ -342,10 +356,14 @@ func (h *Hub) compose(cc composeConfig) error {
 	events.On(bus, "provenance.record-merge", prov.OnMergeLanded)
 	events.On(bus, "provenance.forget-deleted-repo", prov.OnRepoDeleted)
 	events.On(bus, "provenance.forget-deleted-project", prov.OnProjectDeleted)
+	events.On(bus, "epic.merge-reviewed-child", epics.OnIssueReviewReady)
+	events.On(bus, "epic.merge-snapshotted-child", epics.OnTurnSnapshotted)
+	events.On(bus, "epic.forget-deleted-project", epics.OnProjectDeleted)
+	events.On(bus, "epic.forget-deleted-repo", epics.OnRepoDeleted)
 
 	h.mods = modules{
 		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, githost: git, runbooks: books, maintenance: maint, registry: reg,
-		snapshots: snaps, reviews: revs, provenance: prov, pins: pins,
+		snapshots: snaps, reviews: revs, provenance: prov, epics: epics, pins: pins,
 		retention: []retentionStep{{name: "pipeline", batch: func(ctx context.Context, now time.Time, days RetentionDays, limit int) (store.CompactBatchResult, error) {
 			res, err := pipes.Compact(ctx, now, pipeline.Retention{KeepPassed: days.ArtifactRuns, EndedFor: time.Duration(days.PipelineDays) * 24 * time.Hour}, limit)
 			if errors.Is(err, pipeline.ErrKeepUnavailable) {
@@ -370,7 +388,7 @@ func (h *Hub) compose(cc composeConfig) error {
 		}}},
 		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs), githostapi.New(git), runbookhttp.New(books),
 			maintenancehttp.New(maint), snapshothttp.New(snaps), registryapi.NewExternals(externals), alerthttp.New(alerts), reviewhttp.New(revs),
-			provenancehttp.New(prov)},
+			provenancehttp.New(prov), epichttp.New(epics)},
 	}
 	if reg != nil {
 		// Before the blob collector (the pass's last step): what the registry forgets
@@ -402,6 +420,11 @@ func (h *Hub) compose(cc composeConfig) error {
 		if err := prov.Reconcile(ctx); err != nil {
 			h.logger.Warn("reconcile the pending merges' provenance failed", "err", err)
 		}
+	})
+	h.goBackground(func(ctx context.Context) {
+		// Children that reached review while the hub was down are merged now, and gates
+		// that were running start again.
+		epics.Reconcile(ctx)
 	})
 	h.goBackground(func(ctx context.Context) {
 		// A push recorded on disk but not in the database (the hub stopped between the

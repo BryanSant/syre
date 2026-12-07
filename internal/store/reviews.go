@@ -54,6 +54,9 @@ const (
 	DeliveryModePRMerge    = "pr_merge"
 	DeliveryModePROpen     = "pr_open"
 	DeliveryModeKeepBranch = "keep_branch"
+	// DeliveryModeEpic is an epic child's Approve (a review record's mode, never a
+	// setting): its work lands with the epic's integration branch, delivered once.
+	DeliveryModeEpic = "epic"
 )
 
 // Merge styles (SYR-H50YW). Empty string means "inherit / default (squash)".

@@ -416,6 +416,9 @@ func (h *Hub) prepareReviewPR(ctx context.Context, t store.Task) {
 
 // deliverApproved runs the repo's delivery mode when the user clicks Approve.
 func (h *Hub) deliverApproved(ctx context.Context, svc *FleetService, t store.Task, cur store.Review) (ReviewResult, error) {
+	if res, ok, err := h.deliverConsolidated(ctx, t); ok {
+		return res, err
+	}
 	if len(t.Worktrees) > 1 {
 		return h.deliverMultiRepo(ctx, svc, t, cur)
 	}

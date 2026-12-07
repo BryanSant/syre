@@ -635,6 +635,23 @@ type TaskRepoBinding struct {
 	// repo that cannot carry .syre/pipeline.toml. When set, it is the repo's pipeline
 	// and the file is not read.
 	Pipeline string `json:"pipeline,omitempty"`
+	// Start is where a new checkout starts when it is not the base branch: an epic's
+	// integration branch from the hub's shadow repo (docs/design/epic-consolidator.md).
+	// It replaces BaseBranch and StackOn for a new checkout; a reused one ignores it.
+	Start *CheckoutStart `json:"start,omitzero"`
+}
+
+// CheckoutStart is a new checkout's start from the hub: Commit (in Bundle, a bundle in the
+// hub's blob store downloaded with Scope, incremental against what the machine's
+// repository has), and Merge, a commit merged in without committing (also in Bundle),
+// whose conflicts are left in the checkout for the agent to resolve.
+type CheckoutStart struct {
+	Commit string          `json:"commit"`
+	Merge  string          `json:"merge,omitempty"`
+	Bundle *SnapshotBundle `json:"bundle,omitzero"`
+	Scope  string          `json:"scope"`
+	// Branch names the integration branch it starts from (for the record).
+	Branch string `json:"branch,omitempty"`
 }
 
 // TaskWorktree records the checkout syred provisioned for one repo binding of a task:

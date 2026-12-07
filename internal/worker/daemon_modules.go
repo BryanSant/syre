@@ -125,7 +125,13 @@ func (h gitHost) Download(ctx context.Context, scope, digest, dst string) (int64
 func (h gitHost) StateDir() string { return h.d.stateDir() }
 
 // cloner clones the repos work names that this machine has no checkout of.
-func (d *Daemon) cloner() repoCloner { return repoCloner{gitHelper: d.cfg.GitCredentialHelper} }
+func (d *Daemon) cloner() repoCloner {
+	c := repoCloner{gitHelper: d.cfg.GitCredentialHelper}
+	if d.downloads != nil {
+		c.download = d.downloads.Download
+	}
+	return c
+}
 
 // pipelineHost is the daemon as the pipeline module needs it.
 type pipelineHost struct{ d *Daemon }

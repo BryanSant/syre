@@ -19,7 +19,44 @@ const (
 	MsgPipelineStep = "pipeline.step"
 	// MsgPipelineResult (worker → hub, spooled): how the run ended (PipelineResult).
 	MsgPipelineResult = "pipeline.result"
+	// MsgPipelineGate (hub → worker): run the gate (the issue gate's steps: a verify
+	// command, then each repo's gate steps) in checkouts that are already there
+	// (PipelineGate): an epic's integration branch, restored from the hub's shadow repo.
+	MsgPipelineGate = "pipeline.gate"
+	// MsgPipelineGated (worker → hub, not spooled: the hub asks again): how it went
+	// (PipelineGated).
+	MsgPipelineGated = "pipeline.gated"
 )
+
+// PipelineGate asks for a gate in Dir's checkouts. OpID names the answer.
+type PipelineGate struct {
+	OpID      string             `json:"op_id"`
+	Dir       string             `json:"dir"`
+	VerifyCmd string             `json:"verify_cmd,omitempty"`
+	TimeoutS  int                `json:"timeout_s,omitzero"`
+	Repos     []PipelineGateRepo `json:"repos"`
+}
+
+// PipelineGateRepo is one checkout of a gate: Base is the commit its pipeline file is read
+// at; Pipeline the repo's hub-stored pipeline ("" none).
+type PipelineGateRepo struct {
+	Repo     string `json:"repo"`
+	Worktree string `json:"worktree"`
+	Base     string `json:"base"`
+	Pipeline string `json:"pipeline,omitempty"`
+}
+
+// PipelineGated is a gate's outcome: Passed, the steps that ran, and the failing step's
+// name, exit and output tail (Error: the gate could not run).
+type PipelineGated struct {
+	OpID       string `json:"op_id"`
+	Passed     bool   `json:"passed"`
+	Steps      int    `json:"steps"`
+	FailedStep string `json:"failed_step,omitempty"`
+	Exit       int    `json:"exit,omitzero"`
+	Output     string `json:"output,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
 
 // Pipeline run states. A run is queued until the hub places it, running on its machine,
 // then one of the final states.

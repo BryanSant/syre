@@ -100,6 +100,46 @@ type repoCloner struct {
 	// gitHelper is the credential helper of clones of the hub's hosted repos
 	// (WorkerConfig.GitCredentialHelper; "" for none).
 	gitHelper string
+	// download fetches a blob of the hub's (a checkout start's bundle) into dst (nil: no
+	// link to download over).
+	download func(ctx context.Context, scope, digest, dst string) (int64, error)
+}
+
+// fetchStart brings a checkout start's commits (an epic's integration branch from the
+// hub's shadow repo) into repoRoot: its bundle, downloaded over the link, fetched under
+// refs/syre/place/ (dropped by the caller). A repository that lacks a commit the bundle
+// assumes fetches its remote first.
+func (c repoCloner) fetchStart(ctx context.Context, repoRoot string, s protocol.CheckoutStart) error {
+	want := []string{s.Commit}
+	if s.Merge != "" {
+		want = append(want, s.Merge)
+	}
+	have, err := gitutil.HaveObjects(ctx, repoRoot, want)
+	if err != nil {
+		return err
+	}
+	if len(have) == len(want) || s.Bundle == nil {
+		return nil
+	}
+	if c.download == nil {
+		return errors.New("no link to download the checkout's start from the hub")
+	}
+	tmp, err := os.MkdirTemp("", "syre-start-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }() // fetched (or useless) by then
+	file := filepath.Join(tmp, "start.bundle")
+	if _, err := c.download(ctx, s.Scope, s.Bundle.Digest, file); err != nil {
+		return fmt.Errorf("download the checkout's start: %w", err)
+	}
+	err = gitutil.FetchSnapshotBundle(ctx, repoRoot, file)
+	if errors.Is(err, gitutil.ErrBundlePrerequisite) {
+		if ferr := gitutil.FetchPrimaryRemote(ctx, repoRoot); ferr == nil {
+			err = gitutil.FetchSnapshotBundle(ctx, repoRoot, file)
+		}
+	}
+	return err
 }
 
 // clone clones remoteURL into dir (or brings a clone there up to date). A hosted repo's
@@ -211,7 +251,20 @@ func provisionBindings(
 			}
 		}
 		if !reused {
-			co, err := gitutil.CreateCheckout(ctx, gitutil.CheckoutSpec{Source: repoRoot, Path: path, BaseBranch: b.BaseBranch, Branch: targetBranch, StackOn: b.StackOn})
+			spec := gitutil.CheckoutSpec{Source: repoRoot, Path: path, BaseBranch: b.BaseBranch, Branch: targetBranch, StackOn: b.StackOn}
+			if b.Start != nil {
+				// An epic's child starts from the epic's integration branch.
+				if err := cloner.fetchStart(ctx, repoRoot, *b.Start); err != nil {
+					return fail(fmt.Errorf("checkout setup failed for %s: %w", repoName, err))
+				}
+				spec.BaseBranch, spec.StackOn, spec.Commit = "", nil, b.Start.Commit
+			}
+			co, err := gitutil.CreateCheckout(ctx, spec)
+			if b.Start != nil {
+				if derr := gitutil.DeleteRefsUnder(context.WithoutCancel(ctx), repoRoot, "refs/syre/place/"); derr != nil && logger != nil {
+					logger.Debug("drop a checkout start's refs failed", "repo", repoName, "err", derr)
+				}
+			}
 			if err != nil {
 				var conflictErr *gitutil.StackConflictError
 				if errors.As(err, &conflictErr) {
@@ -222,6 +275,12 @@ func provisionBindings(
 			}
 			res.created = append(res.created, co.Path)
 			wt.WorktreePath, wt.BaseSHA = co.Path, co.BaseSHA
+			if b.Start != nil && b.Start.Merge != "" {
+				// The merge the agent is to finish: its conflicts are left in the checkout.
+				if err := gitutil.StartMerge(ctx, co.Path, b.Start.Merge); err != nil {
+					return fail(fmt.Errorf("start the merge in %s: %w", repoName, err))
+				}
+			}
 			prep, err := checkout.Prepare(ctx, checkout.Options{
 				Checkout: co.Path, Base: co.BaseSHA, Repo: repoName, Source: repoRoot, UserCheckout: userCheckout,
 				LinkedDir: gitutil.LinkedSourceDir(workdirRoot, repoName), Branch: targetBranch, Issue: issueSID,

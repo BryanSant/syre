@@ -517,6 +517,19 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	turn := p.TurnID
 	step := s.eng.step()
 	switch {
+	case s.opts.IssueSID != "" && strings.Contains(text, "the conflicts left in"):
+		// An epic's conflict-resolution issue: keep both sides of every conflict and
+		// commit the merge Syre started (mock_files.go).
+		reply := "Resolved the conflicts."
+		if err := s.resolveConflicts(ctx); err != nil {
+			reply = "resolving failed: " + err.Error()
+		}
+		if !s.deltas(ctx, turn, "m-"+turn, reply) {
+			s.cancelled(turn)
+			return
+		}
+		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
+
 	case tok[MockRecall]:
 		reply := "I remember no earlier prompts."
 		if len(earlier) > 0 {
