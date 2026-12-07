@@ -3,7 +3,7 @@
  * snake_case tags, RFC 3339 times, omitempty fields left out. Used by specs and the
  * dev-only visual preview.
  */
-import { AgentAccount, AgentChatEvent, FleetAccount } from '../core/models/agent-chat.models';
+import { AgentAccount, AgentChatEvent, ChatEventKind, FleetAccount } from '../core/models/agent-chat.models';
 
 export const FIXTURE_WORKER_ID = 'w-bocamacmini';
 export const FIXTURE_CHAT_ID = 'chat-1';
@@ -190,7 +190,7 @@ export function resetSeq(n = 0): void {
 }
 
 /** Builds one AgentChatEvent with an auto-incrementing seq. */
-export function ev(kind: string, fields: Partial<AgentChatEvent> = {}): AgentChatEvent {
+export function ev(kind: ChatEventKind, fields: Partial<AgentChatEvent> = {}): AgentChatEvent {
   seq++;
   return {
     chat_id: FIXTURE_CHAT_ID,
