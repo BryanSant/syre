@@ -453,10 +453,7 @@ func (d *Daemon) spoolDisconnectedLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			d.sendMu.RLock()
-			connected := d.queues != nil
-			d.sendMu.RUnlock()
-			if !connected {
+			if !d.hubConnected() {
 				d.link.setSpool(d.spoolStatus(nil))
 			}
 		}

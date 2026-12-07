@@ -495,6 +495,12 @@ import { displayId } from '../core/models/issue-label';
               <span class="text-[var(--sy-text-muted)] block fs-10">Memory</span>
               <span class="text-[var(--sy-text)]">{{ formatMB(m.mem_used_mb) }} / {{ formatMB(m.mem_total_mb) }}</span>
             </div>
+            @if (m.disk_total_gb) {
+              <div>
+                <span class="text-[var(--sy-text-muted)] block fs-10">Disk Free</span>
+                <span class="text-[var(--sy-text)]">{{ m.disk_free_gb ?? 0 }} / {{ m.disk_total_gb }} GB</span>
+              </div>
+            }
             <div>
               <span class="text-[var(--sy-text-muted)] block fs-10">Load Avg</span>
               <span class="text-[var(--sy-text)]">{{ m.loadavg.toFixed(2) }}</span>
@@ -554,7 +560,7 @@ import { displayId } from '../core/models/issue-label';
                 <span class="text-[var(--sy-text)]">{{ f.cpu_cores }}c {{ f.cpu_model }}</span>
               </div>
             }
-            @if (f.disk_total_gb) {
+            @if (diskText(worker())) {
               <div>
                 <span class="text-[var(--sy-text-muted)]">Disk: </span>
                 <span class="font-mono-ide text-[var(--sy-text)]">{{ diskText(worker()) }}</span>

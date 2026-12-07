@@ -146,7 +146,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
             />
           </div>
           <span class="font-mono-ide text-[var(--sy-text)]" data-testid="fleet-capacity-summary">
-            {{ cap.active_sessions }} active · ~{{ cap.admittable_now }} admittable
+            {{ cap.active_sessions }} active@if (cap.observed_sessions) { · {{ cap.observed_sessions }} observed } · ~{{ cap.admittable_now }} admittable
             @if (cap.admittable_after_pacing > cap.admittable_now) {
               <span class="text-[var(--sy-text-muted)]">(+{{ cap.admittable_after_pacing - cap.admittable_now }} pacing)</span>
             }
@@ -390,7 +390,7 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                   }
                   @if (r.w.status === 'online') {
                     <li class="sy-extra sy-extra-free" data-testid="machine-capacity-chip" [syTooltip]="r.w.admission?.reason || 'Dynamic headroom estimate'">
-                      {{ machineCapacityChip(r.w) }}
+                      {{ machineCapacityChip(r.w, r.observed) }}
                     </li>
                   }
                   @if (spoolNote(r.w); as note) {
@@ -698,6 +698,10 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
       color: var(--sy-amber);
       background: transparent;
       box-shadow: inset 0 0 0 1px var(--sy-amber);
+    }
+    .sy-badge[data-badge='OBSERVED'] {
+      color: var(--sy-blue);
+      background: var(--sy-blue-soft);
     }
     .sy-badge[data-badge='IDLE'] {
       background: transparent;
@@ -1040,17 +1044,18 @@ export class FleetViewComponent {
     return admissionWord(w) || 'accepting';
   }
 
-  machineCapacityChip(w: Worker): string {
+  machineCapacityChip(w: Worker, observed = 0): string {
     const active = w.active_tasks ?? 0;
     const eff = w.admission?.effective_max ?? 2;
     const ramFree = w.headroom ? formatGB(Math.max(0, w.headroom.ram_mb)) : null;
     const ceilingRoom = Math.max(0, eff - active);
     const est = w.headroom ? Math.min(ceilingRoom, Math.max(0, Math.floor(w.headroom.ram_mb / 3072))) : ceilingRoom;
     const st = w.drained ? 'drained' : (w.admission?.state ?? 'accepting');
+    const obsPart = observed > 0 ? ` · ${observed} observed` : '';
     if (st === 'accepting') {
-      return `~${est} more · ${active}/${eff}${ramFree ? ` · ${ramFree} free` : ''}`;
+      return `~${est} more · ${active}/${eff}${obsPart}${ramFree ? ` · ${ramFree} free` : ''}`;
     }
-    return `${this.admissionLabel(w)} · ${active}/${eff}${ramFree ? ` · ${ramFree} free` : ''}`;
+    return `${this.admissionLabel(w)} · ${active}/${eff}${obsPart}${ramFree ? ` · ${ramFree} free` : ''}`;
   }
 
   private note(key: string, text: string, error = false): void {

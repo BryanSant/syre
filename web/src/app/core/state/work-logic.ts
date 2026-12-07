@@ -617,7 +617,20 @@ export interface MachineLoadLabel {
 }
 
 /**
- * "desk", "desk · 3 active", "mac · 4 active, at ceiling", "wsl · draining", "gpu-box offline 4m"
+ * Live agent sessions started outside Syre on an online machine's latest heartbeat: those
+ * with an external id and no task or chat of Syre's (the hub's FleetCapacity counts the same).
+ */
+export function observedSessionCount(w: Pick<Worker, 'status' | 'metrics'>): number {
+  if (w.status !== 'online') return 0;
+  let count = 0;
+  for (const s of w.metrics?.load?.sessions ?? []) {
+    if (s.external_id && !s.task_id && !s.chat_id) count++;
+  }
+  return count;
+}
+
+/**
+ * "desk", "desk · 3 active", "desk · 2 observed", "mac · 4 active, at ceiling", "wsl · draining", "gpu-box offline 4m"
  * for the fleet strip. A machine has no fixed slot count: what it admits follows its load
  * (Worker.admission), so the label is a session count plus the admission state when the
  * machine isn't accepting, never a fraction.
@@ -630,7 +643,8 @@ export function machineLoadLabel(w: Worker, running: number, now = Date.now()): 
     return { text: `${w.name} ${note}`, note, tone: 'stale' };
   }
   const state = w.drained ? 'draining' : admissionWord(w);
-  const note = [running ? `${running} active` : '', state].filter(Boolean).join(', ');
+  const observed = observedSessionCount(w);
+  const note = [running ? `${running} active` : '', observed ? `${observed} observed` : '', state].filter(Boolean).join(', ');
   const tone = state && state !== 'draining' && state !== 'paused' ? 'warn' : 'muted';
   const reason = !w.drained && state ? w.admission?.reason : undefined;
   return { text: note ? `${w.name} · ${note}` : w.name, note, tone, ...(reason ? { reason } : {}) };

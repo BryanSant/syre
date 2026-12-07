@@ -287,6 +287,30 @@ describe('work items (work-logic)', () => {
     expect(machineLoadLabel(worker({ admission: { state: 'pacing', reason: 'pacing launches for warmup (40s left)' } }), 1)).toMatchObject({ text: 'desk · 1 active, pacing', tone: 'warn' });
     expect(machineLoadLabel(worker({ admission: { state: 'paused', reason: 'Syre Share is set to 0% (paused)' } }), 0)).toMatchObject({ text: 'desk · paused', tone: 'muted' });
     expect(machineLoadLabel(worker({ drained: true, admission: { state: 'full' } }), 2)).toEqual({ text: 'desk · 2 active, draining', note: '2 active, draining', tone: 'muted' });
+    expect(
+      machineLoadLabel(
+        worker({
+          metrics: {
+            cpu_percent: 25,
+            mem_used_mb: 8000,
+            mem_total_mb: 16000,
+            loadavg: 0,
+            load: {
+              at: '2026-12-06T23:40:00Z',
+              agent_cpu_percent: 100,
+              other_cpu_percent: 50,
+              agent_rss_mb: 1024,
+              other_rss_mb: 4096,
+              sessions: [
+                { external_id: 'ext-1', cpu_percent: 80, rss_mb: 600, peak_rss_mb: 600, procs: 2 },
+                { external_id: 'ext-2', cpu_percent: 20, rss_mb: 400, peak_rss_mb: 400, procs: 1 },
+              ],
+            },
+          },
+        }),
+        0,
+      ),
+    ).toEqual({ text: 'desk · 2 observed', note: '2 observed', tone: 'muted' });
     expect(machineLoadLabel(worker({ status: 'offline', last_seen_at: new Date(Date.now() - 240_000).toISOString() }), 0)).toMatchObject({ text: 'desk offline 4m', note: 'offline 4m', tone: 'stale' });
     expect(occupiesSlot({ status: 'running', origin: 'orchestrator' })).toBe(true);
     expect(occupiesSlot({ status: 'idle', origin: 'external' })).toBe(false);

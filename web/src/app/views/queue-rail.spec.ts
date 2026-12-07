@@ -554,9 +554,34 @@ describe('fleet machine rows', () => {
     expect(rows[1]).toMatchObject({ badge: 'OFFLINE', free: 0, usage: '', loadText: 'no load data while offline' });
     // FULL comes from the hub's admission state.
     expect(machineBadge(worker('x', 'x'), 1)).toBe('OK');
+    expect(machineBadge(worker('x', 'x'), 0)).toBe('IDLE');
+    expect(machineBadge(worker('x', 'x'), 0, 2)).toBe('OBSERVED');
     expect(machineBadge(worker('x', 'x', { admission: { state: 'full', effective_max: 4 } }), 4)).toBe('FULL');
     expect(machineBadge(worker('x', 'x', { drained: true }), 0)).toBe('DRAINING');
     expect(machineBadge(worker('x', 'x', { status: 'offline', reconnecting_after_sleep: true }), 0)).toBe('RECONNECTING');
+
+    // A machine with only external observed agents shows OBSERVED rather than IDLE.
+    const extWorker = worker('w-ext', 'daybreak', {
+      metrics: {
+        cpu_percent: 38,
+        mem_used_mb: 19000,
+        mem_total_mb: 32000,
+        loadavg: 0,
+        load: {
+          at: iso(NOW),
+          agent_cpu_percent: 120,
+          other_cpu_percent: 140,
+          agent_rss_mb: 1600,
+          other_rss_mb: 16000,
+          sessions: [
+            { external_id: 'ext-1', cpu_percent: 110, rss_mb: 800, peak_rss_mb: 1000, procs: 12 },
+            { external_id: 'ext-2', cpu_percent: 10, rss_mb: 300, peak_rss_mb: 300, procs: 1 },
+          ],
+        },
+      },
+    });
+    const extRows = machineRows({ workers: [extWorker], tasks: [], groups: [], items: {}, allItems: [], load: {}, now: NOW, directives: [] });
+    expect(extRows[0]).toMatchObject({ badge: 'OBSERVED', running: 0, observed: 2 });
   });
 
   it('says how far a machine clock is off the hub, and warns only past the threshold', () => {

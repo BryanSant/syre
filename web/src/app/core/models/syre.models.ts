@@ -32,6 +32,9 @@ export interface WorkerMetrics {
   loadavg: number;
   swap_used_mb?: number;
   swap_total_mb?: number;
+  /** Live root-volume disk space from the heartbeat (0 when unknown). */
+  disk_free_gb?: number;
+  disk_total_gb?: number;
   /** GPU utilization 0-100 where the platform reports it. */
   gpu_percent?: number;
   /** The machine's processes split by who runs them (latest sample). */
@@ -326,6 +329,7 @@ export interface NodeCapacitySummary {
   worker_name: string;
   status: string;
   active: number;
+  observed?: number;
   admittable_now: number;
   admittable_after_pacing: number;
   effective_max: number;
@@ -343,6 +347,7 @@ export interface NodeCapacitySummary {
 
 export interface FleetCapacity {
   active_sessions: number;
+  observed_sessions?: number;
   admittable_now: number;
   admittable_after_pacing: number;
   effective_ceiling: number;

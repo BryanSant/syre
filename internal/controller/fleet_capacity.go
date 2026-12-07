@@ -33,6 +33,7 @@ const (
 type FleetCapacity struct {
 	// Logical task capacity across all online machines.
 	ActiveSessions        int `json:"active_sessions"`
+	ObservedSessions      int `json:"observed_sessions,omitzero"`
 	AdmittableNow         int `json:"admittable_now"`
 	AdmittableAfterPacing int `json:"admittable_after_pacing"`
 	EffectiveCeiling      int `json:"effective_ceiling"`
@@ -89,6 +90,7 @@ type NodeCapacitySummary struct {
 	WorkerName            string                  `json:"worker_name"`
 	Status                string                  `json:"status"`
 	Active                int                     `json:"active"`
+	Observed              int                     `json:"observed,omitzero"`
 	AdmittableNow         int                     `json:"admittable_now"`
 	AdmittableAfterPacing int                     `json:"admittable_after_pacing"`
 	EffectiveMax          int                     `json:"effective_max"`
@@ -159,9 +161,12 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 				for _, sess := range v.Metrics.Load.Sessions {
 					if sess.TaskID != "" || sess.ChatID != "" {
 						node.RAMSyreMB += int(sess.RSSMB)
+					} else if sess.ExternalID != "" {
+						node.Observed++
 					}
 				}
 			}
+			fc.ObservedSessions += node.Observed
 		} else if v.Facts != nil {
 			node.RAMTotalMB = int(v.Facts.RAMTotalMB)
 		}

@@ -2,7 +2,7 @@ import { BackgroundJob, LoadHistory, LoadSample, ProjectGroup, ShellInfo, Worker
 import { MachineRole, PolicyDirective, Task, Worker } from '../../core/models/syre.models';
 import { formatResetTime } from '../../core/models/agent-usage';
 import { loadLevelOf } from '../../core/state/activity-logic';
-import { WorkItem, countWorkerSlots, occupiesSlot } from '../../core/state/work-logic';
+import { WorkItem, countWorkerSlots, observedSessionCount, occupiesSlot } from '../../core/state/work-logic';
 import { SessionActivity } from '../../core/models/activity.models';
 import { terminalState } from '../work/queue-logic';
 import { SpinnerDetail, SpinnerState, activityPhrase, loadSolid, spinnerDetailOf, spinnerStateOf } from '../../shared/spinner-logic';
@@ -25,7 +25,7 @@ export const LOAD_STRIP_POINTS = 48;
 /** A finished session stays on its machine's row this long. */
 export const FLEET_DONE_MS = 5 * 60_000;
 
-export type MachineBadge = 'RECONNECTING' | 'OFFLINE' | 'STARTING' | 'DRAINING' | 'FULL' | 'IDLE' | 'OK';
+export type MachineBadge = 'RECONNECTING' | 'OFFLINE' | 'STARTING' | 'DRAINING' | 'FULL' | 'OBSERVED' | 'IDLE' | 'OK';
 
 /** One policy badge on a machine row ("paused until 18:00"). */
 export interface DirectiveBadge {
@@ -183,12 +183,12 @@ export function agentProviderDirective(agent: string, directives: readonly Polic
  * A machine's state badge (grey baseline; amber only for FULL). FULL is the hub's
  * admission verdict (at its dynamic concurrency ceiling), not a fixed slot count.
  */
-export function machineBadge(w: Worker, running: number): MachineBadge {
+export function machineBadge(w: Worker, running: number, observed = 0): MachineBadge {
   if (w.reconnecting_after_sleep) return 'RECONNECTING';
   if (w.status !== 'online') return w.launch_state === 'starting' ? 'STARTING' : 'OFFLINE';
   if (w.drained) return 'DRAINING';
   if (w.admission?.state === 'full') return 'FULL';
-  if (running === 0) return 'IDLE';
+  if (running === 0) return observed > 0 ? 'OBSERVED' : 'IDLE';
   return 'OK';
 }
 
@@ -449,6 +449,8 @@ export function askAvailability(s: Pick<MachineSession, 'kind' | 'done' | 'state
 export interface MachineRow {
   w: Worker;
   running: number;
+  /** Externally launched (non-Syre) agent sessions currently observed on this machine. */
+  observed: number;
   badge: MachineBadge;
   load: WorkerLoad | undefined;
   loadText: string;
@@ -540,17 +542,21 @@ export function machineRows(inp: RowInputs): MachineRow[] {
 
   return inp.workers.map((w) => {
     const n = running.get(w.id) ?? 0;
+    const sessions = (byWorker.get(w.id) ?? []).sort((a, b) => Number(a.done) - Number(b.done));
+    const observedCards = sessions.filter((s) => !s.done && s.item?.observed).length;
+    const observed = w.status === 'online' ? Math.max(observedSessionCount(w), observedCards) : 0;
     const load = w.status === 'online' ? inp.load[w.id] : undefined;
     const usage = usageText(w);
     const takesWork = w.status === 'online' && !w.drained && w.admission?.state === 'accepting';
     return {
       w,
       running: n,
-      badge: machineBadge(w, n),
+      observed,
+      badge: machineBadge(w, n, observed),
       load,
       loadText: loadText(w, load),
       spec: machineSpec(w),
-      sessions: (byWorker.get(w.id) ?? []).sort((a, b) => Number(a.done) - Number(b.done)),
+      sessions,
       free: takesWork ? Math.max(0, (w.admission?.effective_max ?? 0) - n) : 0,
       usage,
       next: next.get(w.id) ?? '',

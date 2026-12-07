@@ -42,7 +42,7 @@ import { loadTextColor, spinnerMachine } from '../../shared/spinner-logic';
           [syTooltip]="cap.bottleneck !== 'none' && cap.bottleneck_summary ? 'Fleet constrained: ' + cap.bottleneck_summary : 'Fleet pool: ' + formatGB(cap.ram_allocatable_free_mb) + ' / ' + formatGB(cap.ram_total_mb) + ' free'"
           data-testid="footer-fleet-capacity"
         >
-          <span class="font-mono-ide fs-11.5">Fleet {{ cap.active_sessions }} active · ~{{ cap.admittable_now }} free</span>
+          <span class="font-mono-ide fs-11.5">Fleet {{ cap.active_sessions }} active@if (cap.observed_sessions) { · {{ cap.observed_sessions }} observed } · ~{{ cap.admittable_now }} free</span>
           @if (cap.ram_total_mb > 0) {
             <sy-capacity-bar
               class="w-[64px]"

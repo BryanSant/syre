@@ -178,7 +178,7 @@ type Daemon struct {
 	// CapabilitiesInterval overrides DefaultCapabilitiesInterval (tests).
 	CapabilitiesInterval time.Duration
 
-	// HeartbeatInterval is the vitals cadence while sessions run (10 s); FactsInterval
+	// HeartbeatInterval is the live vitals cadence while connected or busy (5 s); FactsInterval
 	// the machine facts refresh (5 min). Tests shorten them.
 	HeartbeatInterval time.Duration
 	FactsInterval     time.Duration
@@ -265,7 +265,7 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 		logger:            logger,
 		spoolKick:         make(chan struct{}, 1),
 		hbKick:            make(chan struct{}, 1),
-		HeartbeatInterval: 10 * time.Second,
+		HeartbeatInterval: 5 * time.Second,
 		FactsInterval:     5 * time.Minute,
 		metrics:           newMetricsSampler(),
 		mcp:               mcprelay.NewLocal(),
@@ -904,13 +904,16 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 	}
 }
 
-// heartbeatLoop sends vitals heartbeats: every HeartbeatInterval while sessions run or
-// when the set of active tasks changed, when the liveness monitor reports a quiet link
-// (kick), and at least every maxIdle.
+// heartbeatLoop sends vitals heartbeats: every HeartbeatInterval while connected to a hub,
+// so its vitals stay live whether or not anything runs (other traffic on the link, such as
+// observed sessions' updates, keeps the liveness monitor from asking for one). While
+// disconnected it sends while sessions run, when the set of active tasks or chats changed,
+// on the tick after they went quiet, and at least every maxIdle. A kick from the liveness
+// monitor (a quiet link) sends one at once.
 func (d *Daemon) heartbeatLoop(ctx context.Context, kick <-chan struct{}, maxIdle time.Duration) {
 	every := d.HeartbeatInterval
 	if every <= 0 {
-		every = 10 * time.Second
+		every = 5 * time.Second
 	}
 	var lastIDs []string
 	var lastChatIDs []string
@@ -957,7 +960,7 @@ func (d *Daemon) heartbeatLoop(ctx context.Context, kick <-chan struct{}, maxIdl
 			active := d.sessionsActive(ids)
 			// The heartbeat after the last busy one says the sessions went quiet (their
 			// progress, for stall handling, is no older than the cadence).
-			if active || lastActive || !slices.Equal(ids, lastIDs) || !slices.Equal(chatIDs, lastChatIDs) || time.Since(lastAt) >= maxIdle {
+			if d.hubConnected() || active || lastActive || !slices.Equal(ids, lastIDs) || !slices.Equal(chatIDs, lastChatIDs) || time.Since(lastAt) >= maxIdle {
 				send(ids, chatIDs, active)
 			}
 			lastActive = active
@@ -969,8 +972,29 @@ func (d *Daemon) heartbeatLoop(ctx context.Context, kick <-chan struct{}, maxIdl
 	}
 }
 
-// sessionsActive reports whether anything is running: a PTY task, an agent chat turn, or
-// the commands of a chat between turns.
+// hubConnected reports whether the daemon currently has a live hub link.
+func (d *Daemon) hubConnected() bool {
+	d.sendMu.RLock()
+	connected := d.queues != nil
+	d.sendMu.RUnlock()
+	return connected
+}
+
+// hasObservedSessions reports whether an agent started outside Syre is running here.
+func (d *Daemon) hasObservedSessions() bool {
+	return d.discovery != nil && len(d.discovery.observedPIDs()) > 0
+}
+
+// loadBusy reports whether the process sampler should run at its busy cadence: Syre's
+// sessions have shells, or an observed agent runs (its load is attributed too).
+func (d *Daemon) loadBusy() bool {
+	return len(d.shellRoots()) > 0 || d.hasObservedSessions()
+}
+
+// sessionsActive reports whether Syre's own work is running: a PTY task, an agent chat
+// turn, or the commands of a chat between turns. Observed sessions don't count: this
+// drives the GPU reading (a subprocess per heartbeat) and the quiet-heartbeat rule, which
+// are about Syre's sessions.
 func (d *Daemon) sessionsActive(activeTaskIDs []string) bool {
 	if len(activeTaskIDs) > 0 {
 		return true

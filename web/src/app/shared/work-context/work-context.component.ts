@@ -7,6 +7,7 @@ import { phoneSignal } from '../../views/media';
 import { IconComponent } from '../icon.component';
 import { IssueIdComponent } from '../issue-id.component';
 import { MachineTargetPickerComponent } from '../machines/machine-target-picker.component';
+import { diskSpace } from '../machines/machine-specs';
 import {
   PhoneScreen,
   WorkContext,
@@ -474,7 +475,8 @@ export class WorkContextComponent {
   readonly whereHint = computed(() => {
     const p = this.problem();
     if (p) return p;
-    const free = this.worker()?.facts?.disk_free_gb;
+    const w = this.worker();
+    const free = w ? diskSpace(w)?.free : undefined;
     const freeText = free ? `${Math.round(free)} GB free` : '';
     const repo = this.selectedRepos()[0];
     const local = repo && checkoutPath(this.worker(), repo);
