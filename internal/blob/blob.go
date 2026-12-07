@@ -2,8 +2,9 @@
 // and artifacts"): bytes named by their SHA-256 digest, "sha256:<64 lower-case hex>".
 // Pipeline runs put their artifacts here; the OCI registry (F6) serves its blobs and
 // manifests from the same store. The store knows nothing about what a blob is for: the
-// hub's tables (artifacts, later releases and images) name blobs by digest, and
-// retention deletes the blobs nothing names.
+// domains' tables (artifacts, releases, mirrors, registry manifests) name blobs by
+// digest, and the collector (Service.Collect, a mark and sweep over every domain's
+// Referrer) deletes the blobs nothing names.
 //
 // Store is an interface because a second backend is planned (S3-compatible, F8); Disk
 // is the one built now.

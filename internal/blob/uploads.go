@@ -74,7 +74,7 @@ func (s *Service) onPut(ctx context.Context, from fleet.Link, env protocol.Envel
 		return
 	}
 	if _, err := s.store.Stat(ctx, dg); err == nil {
-		s.Confirmed(dg)
+		s.Keep(dg)
 		answer(protocol.BlobPutReady{Have: true})
 		return
 	}
@@ -180,7 +180,7 @@ func (s *Service) onPutClose(_ context.Context, from fleet.Link, env protocol.En
 			done.Error = err.Error()
 			s.logger.Warn("blob upload failed", "worker_id", from.Machine, "digest", u.digest, "err", err)
 		} else {
-			s.Confirmed(u.digest)
+			s.Keep(u.digest)
 		}
 		s.answer(from, done)
 	}()

@@ -251,7 +251,7 @@ func TestRetentionSweepsUnusedBlobs(t *testing.T) {
 		t.Fatalf("finish %v %v", ok, err)
 	}
 	cs.h.mods.pins.Add("releases", digestsFunc(func(context.Context) ([]blob.Digest, error) { return []blob.Digest{pinned}, nil }))
-	cs.h.mods.blobs.Confirmed(fresh)
+	cs.h.mods.blobs.Keep(fresh)
 	cs.h.retentionNow = func() time.Time { return time.Now().Add(48 * time.Hour) }
 	pass, err := cs.h.runCompaction(ctx, "manual", true)
 	if err != nil {
