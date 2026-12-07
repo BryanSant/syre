@@ -3,7 +3,7 @@
  * intermediate narration, notices) into humanized activity steps and compact coalesced
  * summaries shared by both Compact and Live Preview modes. No Angular.
  */
-import { AgentToolCall } from '../models/agent-chat.models';
+import { ShownToolCall } from '../models/agent-chat.models';
 import { cleanProse, stripTerminal } from './agent-text';
 import { TranscriptItem } from './chat-transcript';
 import { TurnBlock, duration } from './chat-turns';
@@ -78,15 +78,15 @@ export function humanizeToolName(name: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
 }
 
-function toolStatus(call: AgentToolCall, exitCode?: number | null): ActivityStepStatus {
+function toolStatus(call: ShownToolCall, exitCode?: number | null): ActivityStepStatus {
   if (call.status === 'running' || call.status === 'pending') return 'running';
   if (call.status === 'failed') return 'failed';
   if (typeof exitCode === 'number' && exitCode !== 0) return 'nonzero';
   return 'completed';
 }
 
-/** Converts one AgentToolCall into a human-readable verb phrase, category, icon, and status. */
-export function humanizeToolCall(call: AgentToolCall): HumanizedTool {
+/** Converts one tool call into a human-readable verb phrase, category, icon, and status. */
+export function humanizeToolCall(call: ShownToolCall): HumanizedTool {
   const v = toolView(call);
   const running = call.status === 'running' || call.status === 'pending';
 

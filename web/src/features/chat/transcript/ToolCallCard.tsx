@@ -1,6 +1,6 @@
 import { For, Match, Show, Switch, createMemo, createSignal, createUniqueId } from 'solid-js';
 import { useApp } from '../../../core/app-context';
-import type { AgentToolCall } from '../../../core/models/agent-chat.models';
+import type { ShownToolCall } from '../../../core/models/agent-chat.models';
 import { stripTerminal } from '../../../core/state/agent-text';
 import type { ToolItem } from '../../../core/state/chat-transcript';
 import { PathChip } from '../../../shared/file-path/PathChip';
@@ -75,7 +75,7 @@ function AnsiSpansView(props: { text: string }) {
 }
 
 export interface ToolCallCardProps {
-  call: AgentToolCall;
+  call: ShownToolCall;
   /** Sub-agent tool calls nested under this call (parent_tool_call_id === call.id). */
   children?: readonly ToolItem[];
   /** Rendered inside a parent tool card. */

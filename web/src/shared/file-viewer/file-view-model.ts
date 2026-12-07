@@ -3,7 +3,7 @@
  * wrote or read it, or the change an edit made, from the call's own input, the hub's full
  * input and the worker's before/after snapshots, whichever is best. Pure; no Angular.
  */
-import type { AgentToolCall } from '../../core/models/agent-chat.models';
+import type { ShownToolCall } from '../../core/models/agent-chat.models';
 import type {
   ToolCallDetail,
   ToolFileSnapshot,
@@ -13,7 +13,7 @@ import { DiffLine, FileDiff, parseInput, toolView } from '../../features/chat/tr
 
 /** The tool call fields a viewer needs (kept with a docked tab). */
 export type ViewerCall = Pick<
-  AgentToolCall,
+  ShownToolCall,
   'id' | 'name' | 'kind' | 'title' | 'status' | 'input' | 'output' | 'paths' | 'has_detail'
 >;
 
@@ -61,7 +61,7 @@ export function looksCut(s: string | undefined, cap: number): boolean {
 
 export function isEditCall(call: ViewerCall | undefined): boolean {
   if (!call) return false;
-  return toolView(call as AgentToolCall).shape === 'edit';
+  return toolView(call as ShownToolCall).shape === 'edit';
 }
 
 export function isWriteCall(call: ViewerCall | undefined): boolean {
@@ -69,7 +69,7 @@ export function isWriteCall(call: ViewerCall | undefined): boolean {
 }
 
 export function isReadCall(call: ViewerCall | undefined): boolean {
-  return !!call && toolView(call as AgentToolCall).shape === 'read';
+  return !!call && toolView(call as ShownToolCall).shape === 'read';
 }
 
 /** The call with its input replaced by the hub's full input, when there is one. */
@@ -103,7 +103,7 @@ export function snapshotFor(detail: ToolCallDetail | null, path: string): ToolFi
 
 /** The diffs an edit call shows, from its (full) input. */
 export function editDiffs(call: ViewerCall): FileDiff[] {
-  const v = toolView(call as AgentToolCall);
+  const v = toolView(call as ShownToolCall);
   return v.shape === 'edit' ? v.files : [];
 }
 
@@ -209,7 +209,7 @@ export function recordedFile(
       };
     return null;
   }
-  const v = toolView(call as AgentToolCall);
+  const v = toolView(call as ShownToolCall);
   if (v.shape === 'read' && v.output) {
     return {
       text: v.output,
@@ -249,7 +249,7 @@ export function requestKey(r: FileViewRequest): string {
 }
 
 /** The viewer's call, trimmed to what it needs (a docked tab keeps it across reloads). */
-export function viewerCall(call: AgentToolCall): ViewerCall {
+export function viewerCall(call: ShownToolCall): ViewerCall {
   const { id, name, kind, title, status, input, output, paths, has_detail } = call;
   return { id, name, kind, title, status, input, output, paths, has_detail };
 }

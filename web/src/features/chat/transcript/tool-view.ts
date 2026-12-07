@@ -4,7 +4,7 @@
  * agent's input shape is normalised here, so the card templates never look at raw JSON.
  * Pure; no Angular.
  */
-import { AgentToolCall } from '../../../core/models/agent-chat.models';
+import { ShownToolCall } from '../../../core/models/agent-chat.models';
 import { stripTerminal } from '../../../core/state/agent-text';
 
 export type DiffLine = { op: ' ' | '-' | '+'; text: string } | { op: '@'; text: string };
@@ -38,7 +38,7 @@ export interface WebSource {
 type Obj = Record<string, unknown>;
 
 /** The view for one call; 'generic' when nothing better is known. */
-export function toolView(call: AgentToolCall): ToolView {
+export function toolView(call: ShownToolCall): ToolView {
   const name = (call.name || '').toLowerCase();
   const input = parseInput(call.input ?? '');
   const output = tidyOutput(call.output ?? '');
