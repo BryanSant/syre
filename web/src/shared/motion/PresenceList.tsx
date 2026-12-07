@@ -1,7 +1,7 @@
 import { For, createEffect, createSignal, onSettled, untrack } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { LEAVE_MS, animationsEnabled, disarm, rearm } from './motion';
+import { animationsEnabled, disarm, exitFallbackMs, rearm } from './motion';
 
 export type PresenceState = 'entering' | 'present' | 'leaving';
 
@@ -31,7 +31,6 @@ export interface PresenceListProps<T> {
 }
 
 const UNSET = Symbol('unset');
-const EXIT_BUFFER_MS = 60;
 
 /**
  * Keyed list whose rows smoothly resize (`grid-template-rows: 0fr <-> 1fr`) and fade in/out.
@@ -229,7 +228,7 @@ export function PresenceList<T>(props: PresenceListProps<T>) {
         cancelLeaveTimer(k);
         leaveTimers.set(
           k,
-          setTimeout(() => removeLeavingKey(k), LEAVE_MS + EXIT_BUFFER_MS),
+          setTimeout(() => removeLeavingKey(k), exitFallbackMs()),
         );
       }
 

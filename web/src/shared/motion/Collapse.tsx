@@ -1,6 +1,6 @@
 import { Show, createEffect, createSignal, onSettled, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { LEAVE_MS, animationsEnabled, disarm, rearm } from './motion';
+import { animationsEnabled, disarm, exitFallbackMs, rearm } from './motion';
 
 export interface CollapseProps {
   /** Whether the collapsible region is open. */
@@ -12,7 +12,6 @@ export interface CollapseProps {
   children?: JSX.Element;
 }
 
-const EXIT_BUFFER_MS = 60;
 
 /**
  * Interruptible height + opacity reveal/collapse built on CSS `grid-template-rows: 0fr <-> 1fr`.
@@ -81,7 +80,7 @@ export function Collapse(props: CollapseProps) {
         timer = setTimeout(() => {
           timer = undefined;
           setMounted(false);
-        }, LEAVE_MS + EXIT_BUFFER_MS);
+        }, exitFallbackMs());
       }
     },
   );

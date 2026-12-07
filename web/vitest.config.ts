@@ -24,5 +24,7 @@ export default defineConfig({
     setupFiles: ['./src/testing/setup.ts'],
     include: ['src/**/*.spec.{ts,tsx}'],
     isolate: true,
+    // motion.spec reads styles.css as text (?raw) to check its tokens against motion.ts.
+    css: { include: [/styles\.css\?raw$/] },
   },
 });

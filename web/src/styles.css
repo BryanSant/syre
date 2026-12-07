@@ -173,13 +173,14 @@
   --sy-focus-ring: none;
   --sy-watermark-opacity: 0.036;
 
-  /* Motion — comfortable, interruptible transitions applied across the app */
+  /* Motion. motion.ts mirrors these (DURATION_MS, EASE_*), and motion.spec checks they agree;
+     its header says which motion primitive to use where. */
   --sy-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --sy-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --sy-dur-fast: 160ms;
   --sy-dur-base: 280ms;
   --sy-dur-slow: 300ms;
-  /* Tooltips and context menus: smooth fly-in, comfortable fade-out. */
+  /* Tooltips and context menus: the fly-in and the fade-out. */
   --sy-dur-pop: 260ms;
   --sy-dur-exit: 240ms;
 
@@ -1330,6 +1331,14 @@ select.sy-field option {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* Nothing moves; tooltips and menus keep a short fade (REDUCED_DURATION_MS in motion.ts). */
+  :root {
+    --sy-dur-fast: 0ms;
+    --sy-dur-base: 0ms;
+    --sy-dur-slow: 0ms;
+    --sy-dur-pop: 100ms;
+    --sy-dur-exit: 80ms;
+  }
   .sy-pulse,
   .sy-thinking-brain::before,
   .sy-thinking-brain > app-icon > svg,

@@ -2,12 +2,10 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onSet
 import { Portal } from '@solidjs/web';
 import { useApp } from '../../core/app-context';
 import { Icon } from '../Icon';
-import { LEAVE_MS } from '../motion/motion';
+import { motionMs } from '../motion/motion';
 import type { ContextMenuAction, ContextMenuEntry, ContextMenuState } from './context-menu.models';
 
 const EDGE_MARGIN = 8;
-/** Length of the fade-out after the menu closes (matches `--sy-dur-exit` in styles.css). */
-export const CONTEXT_MENU_LEAVE_MS = LEAVE_MS;
 
 function enabledIndices(items: readonly ContextMenuEntry[]): number[] {
   const out: number[] = [];
@@ -93,7 +91,7 @@ export function ContextMenuHost() {
             leaveTimer = null;
             setLeaving(false);
             setView(null);
-          }, CONTEXT_MENU_LEAVE_MS);
+          }, motionMs('exit'));
         }
         return;
       }

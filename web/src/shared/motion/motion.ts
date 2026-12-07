@@ -1,26 +1,76 @@
 import { createEffect, createMemo, onSettled } from 'solid-js';
 
 /**
- * Syre's motion helpers, on the Web Animations API (compositor-only: transform and
- * opacity, never layout properties):
+ * Syre's motion system. One set of durations and easings (the `--sy-dur-*` and `--sy-ease-*`
+ * tokens in styles.css, mirrored here), one way to make a leaving node unreachable
+ * (`disarm`), and four primitives. Which to use:
  *
- * - `createFlip`: rows of a list glide to their new place when the order changes, fade in
- *   when they arrive and fade out where they were when they leave.
- * - `fadeOutDetached`: a surface that was just removed (a menu, a dialog) fades out instead
- *   of vanishing.
+ * - A vertical list whose rows come and go (queue lines, decisions, jobs, shells):
+ *   `<PresenceList>` (PresenceList.tsx). Rows grow in and shrink out in place, so the rows
+ *   around them close the gap instead of jumping.
+ * - One region that opens and shuts (a row's children, a section, a banner): `<Collapse>`
+ *   (Collapse.tsx), a PresenceList of one row.
+ * - Rows that change order: `createFlip` glides them to their new place. Over a
+ *   PresenceList, give it `enter: false, leave: false` and the rows a `flipId`, so it only
+ *   glides. In a grid or a horizontal strip (tiles, tabs, chips), where a row can't shrink in
+ *   place, let it fade rows in (`ENTER_POP` for cards and tabs) and out as well.
+ * - A surface that was just removed (a menu, a dialog): `fadeOutDetached` from its cleanup.
  *
- * Both do nothing when the user prefers reduced motion, or where the browser (or jsdom) has
- * no `Element.animate`.
+ * Only transform and opacity animate, and height where a row grows or shrinks (as a grid
+ * track, so nothing is measured). Nothing animates on first paint, on an update that only
+ * changes content, under reduced motion, or where the browser (or jsdom) has no
+ * `Element.animate`. A leaving node is inert, hidden from assistive technology and stripped
+ * of test ids, and goes after `exitFallbackMs` even if its transition never ends.
  */
 
+/** The --sy-dur-* tokens, in ms. motion.spec checks that styles.css agrees. */
+export const DURATION_MS = {
+  /** Hovers, presses, small state changes. */
+  fast: 160,
+  /** Things arriving: rows, regions, dialogs. */
+  base: 280,
+  /** Rows gliding to their new place, drawers. */
+  slow: 300,
+  /** Tooltips and menus flying in. */
+  pop: 260,
+  /** Anything leaving. */
+  exit: 240,
+} as const;
+
+export type MotionDuration = keyof typeof DURATION_MS;
+
+/**
+ * The same tokens under prefers-reduced-motion (styles.css sets them in its media query):
+ * nothing moves; tooltips and menus keep a short fade, which is not motion.
+ */
+export const REDUCED_DURATION_MS: Readonly<Record<MotionDuration, number>> = {
+  fast: 0,
+  base: 0,
+  slow: 0,
+  pop: 100,
+  exit: 80,
+};
+
+/** The --sy-ease-out token: arrivals and moves. */
 export const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
-export const EASE_EXIT = 'cubic-bezier(0.4, 0, 0.2, 1)';
-/** A row gliding to its new place. Matches --sy-dur-slow. */
-export const MOVE_MS = 300;
-/** A row or tab fading in. Matches --sy-dur-base. */
-export const ENTER_MS = 280;
-/** Anything fading out (rows, menus, dialogs). Matches --sy-dur-exit. */
-export const LEAVE_MS = 240;
+/** The --sy-ease-in-out token: departures. */
+export const EASE_IN_OUT = 'cubic-bezier(0.4, 0, 0.2, 1)';
+
+/** How long a timer waits past an exit's duration before it removes the node itself. */
+const EXIT_SLACK_MS = 60;
+
+/** A token's duration now: its reduced value when the user prefers reduced motion. */
+export function motionMs(d: MotionDuration): number {
+  return prefersReducedMotion() ? REDUCED_DURATION_MS[d] : DURATION_MS[d];
+}
+
+/**
+ * When a leaving node is removed if its `transitionend` (or its animation's finish) never
+ * comes: a hidden tab, a node whose transition had nothing to change.
+ */
+export function exitFallbackMs(): number {
+  return motionMs('exit') + EXIT_SLACK_MS;
+}
 
 /** A list row arriving: drops in from just above its place. */
 export const ENTER_ROW: Keyframe[] = [
@@ -49,7 +99,7 @@ export function prefersReducedMotion(): boolean {
   );
 }
 
-/** True when the environment supports animations and the user has not requested reduced motion. */
+/** True when the browser can animate and the user has not asked for reduced motion. */
 export function animationsEnabled(): boolean {
   return (
     typeof HTMLElement !== 'undefined' &&
@@ -58,8 +108,48 @@ export function animationsEnabled(): boolean {
   );
 }
 
-function canAnimate(el: Element): boolean {
-  return typeof el.animate === 'function' && !prefersReducedMotion();
+/**
+ * Runs `fn` once what is on the page now has been painted (two frames), so a CSS transition
+ * from it can start. Returns a cancel.
+ */
+export function afterPaint(fn: () => void): () => void {
+  if (typeof requestAnimationFrame !== 'function') {
+    const t = setTimeout(fn, 0);
+    return () => clearTimeout(t);
+  }
+  let second = 0;
+  const first = requestAnimationFrame(() => {
+    second = requestAnimationFrame(fn);
+  });
+  return () => {
+    cancelAnimationFrame(first);
+    if (second) cancelAnimationFrame(second);
+  };
+}
+
+/**
+ * False until the owner's first paint is on screen: what a list shows on load (or fills in
+ * within the same frame) appears at once, and only later changes animate. Call it in a
+ * component body.
+ */
+export function createArmed(): () => boolean {
+  let armed = false;
+  onSettled(() =>
+    afterPaint(() => {
+      armed = true;
+    }),
+  );
+  return () => armed;
+}
+
+/** Removes `el` when `anim` finishes or is cancelled, or after the exit fallback if neither comes. */
+function removeAfter(el: HTMLElement, anim: Animation): void {
+  const done = () => {
+    clearTimeout(fallback);
+    el.remove();
+  };
+  const fallback = setTimeout(done, exitFallbackMs());
+  anim.onfinish = anim.oncancel = done;
 }
 
 interface RowBox {
@@ -120,24 +210,9 @@ export function createFlip(opts: FlipOptions): void {
   const leave = opts.leave ?? true;
   const running = new WeakMap<HTMLElement, Animation>();
   const signature = createMemo(() => opts.keys().join('\u0001'));
-  let armed = false;
+  // Rows on first paint (and a list filled in the same frame) appear at once.
+  const armed = createArmed();
   let lastReset: unknown = UNSET;
-
-  // Arm after the first paint, so the initial rows (and a list filled in the same frame)
-  // appear at once.
-  onSettled(() => {
-    if (typeof requestAnimationFrame !== 'function') return;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => {
-        armed = true;
-      });
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  });
 
   // Rows can sit in rows (a project's lines in its section): each moves against the one it
   // sits in, so a section that moves carries its lines without them moving twice.
@@ -180,7 +255,7 @@ export function createFlip(opts: FlipOptions): void {
       const enabled = opts.enabled?.() ?? true;
       const host = opts.host();
       // First: where the rows are now, before this update's DOM changes land.
-      const first = armed && enabled && host?.isConnected && canAnimate(host) ? measure(host) : null;
+      const first = armed() && enabled && host?.isConnected && animationsEnabled() ? measure(host) : null;
       return { reset, first };
     },
     ({ reset, first }) => {
@@ -218,12 +293,12 @@ export function createFlip(opts: FlipOptions): void {
           play(
             to.el,
             [{ transform: `translate3d(${dx}px, ${dy}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }],
-            MOVE_MS,
+            DURATION_MS.slow,
           );
         }
       }
       if (enterFrames && entered.length <= BULK) {
-        for (const el of entered) play(el, enterFrames, ENTER_MS);
+        for (const el of entered) play(el, enterFrames, DURATION_MS.base);
       }
 
       if (!leave) return;
@@ -262,8 +337,7 @@ function ghost(host: HTMLElement, box: RowBox, originLeft: number, originTop: nu
   host.prepend(el);
   const at = el.getBoundingClientRect();
   el.style.translate = `${originLeft + box.left - at.left}px ${originTop + box.top - at.top}px`;
-  const anim = el.animate(LEAVE_FADE, { duration: LEAVE_MS, easing: EASE_EXIT, fill: 'forwards' });
-  anim.onfinish = anim.oncancel = () => el.remove();
+  removeAfter(el, el.animate(LEAVE_FADE, { duration: DURATION_MS.exit, easing: EASE_IN_OUT, fill: 'forwards' }));
 }
 
 const DISARMED_ATTRS = new WeakMap<HTMLElement, Array<[HTMLElement, string, string]>>();
@@ -317,7 +391,7 @@ export function fadeOutDetached(
 ): void {
   const targets = els
     .map((el, i) => ({ el, frames: frames[i] ?? [{ opacity: 1 }, { opacity: 0 }], parent: el?.parentElement }))
-    .filter((t): t is { el: HTMLElement; frames: Keyframe[]; parent: HTMLElement | null } => !!t.el && canAnimate(t.el));
+    .filter((t): t is { el: HTMLElement; frames: Keyframe[]; parent: HTMLElement | null } => !!t.el && animationsEnabled());
   if (targets.length === 0) return;
   // The cleanup may run before or after the nodes come off the page: decide once the
   // removal has run.
@@ -328,8 +402,7 @@ export function fadeOutDetached(
       t.el.style.pointerEvents = 'none';
       const parent = t.parent?.isConnected ? t.parent : document.body;
       parent.append(t.el);
-      const anim = t.el.animate(t.frames, { duration: LEAVE_MS, easing: EASE_EXIT, fill: 'forwards' });
-      anim.onfinish = anim.oncancel = () => t.el.remove();
+      removeAfter(t.el, t.el.animate(t.frames, { duration: DURATION_MS.exit, easing: EASE_IN_OUT, fill: 'forwards' }));
     }
   });
 }

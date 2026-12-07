@@ -1,7 +1,8 @@
 import { render } from '@solidjs/testing-library';
 import { For, createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createFlip } from './motion';
+import styles from '../../styles.css?raw';
+import { DURATION_MS, EASE_IN_OUT, EASE_OUT, REDUCED_DURATION_MS, createFlip, exitFallbackMs, motionMs } from './motion';
 
 interface Row {
   id: string;
@@ -132,5 +133,53 @@ describe('createFlip', () => {
     flush();
     expect(animate).not.toHaveBeenCalled();
     unmount();
+  });
+
+  it('removes a leaving row even when its fade never finishes', async () => {
+    const { setRows, container, unmount } = mount([
+      { id: 'a', text: 'A' },
+      { id: 'b', text: 'B' },
+    ]);
+    await frame();
+    await frame();
+    setRows([{ id: 'b', text: 'B' }]);
+    flush();
+    expect(container.querySelector('li[data-leaving]')).not.toBeNull();
+    // The mocked animation never calls onfinish.
+    await new Promise((r) => setTimeout(r, exitFallbackMs() + 20));
+    expect(container.querySelector('li[data-leaving]')).toBeNull();
+    unmount();
+  });
+});
+
+/** The custom properties a rule block of styles.css sets, by name. */
+function tokens(block: string): Map<string, string> {
+  return new Map([...block.matchAll(/(--sy-(?:dur|ease)-[a-z-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+}
+
+describe('motion tokens', () => {
+  const rootBlock = styles.slice(styles.indexOf(':root {'), styles.indexOf('}', styles.indexOf('--sy-dur-exit')));
+  const reducedAt = styles.indexOf('@media (prefers-reduced-motion: reduce)');
+  const reducedBlock = styles.slice(reducedAt, styles.indexOf('}', reducedAt));
+
+  it('match the CSS tokens in styles.css', () => {
+    const css = tokens(rootBlock);
+    for (const [name, ms] of Object.entries(DURATION_MS)) {
+      expect(css.get(`--sy-dur-${name}`), name).toBe(`${ms}ms`);
+    }
+    expect(css.get('--sy-ease-out')).toBe(EASE_OUT);
+    expect(css.get('--sy-ease-in-out')).toBe(EASE_IN_OUT);
+  });
+
+  it('match the reduced-motion tokens, and motionMs follows the media query', () => {
+    const css = tokens(reducedBlock);
+    for (const [name, ms] of Object.entries(REDUCED_DURATION_MS)) {
+      expect(css.get(`--sy-dur-${name}`), name).toBe(`${ms}ms`);
+    }
+    expect(motionMs('base')).toBe(DURATION_MS.base);
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener() {}, removeEventListener() {} }));
+    expect(motionMs('base')).toBe(0);
+    expect(motionMs('exit')).toBe(REDUCED_DURATION_MS.exit);
+    vi.unstubAllGlobals();
   });
 });
