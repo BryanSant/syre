@@ -24,6 +24,12 @@ export type ActivityState =
  */
 export type ActivitySource = 'stream' | 'session_log' | 'hook' | 'passive' | 'hub' | 'status';
 
+/**
+ * The label of a done activity whose session has not taken a prompt yet (ActivityReadyLabel
+ * in Go): it reads "ready", not "done", and holds no settlement.
+ */
+export const ACTIVITY_READY_LABEL = 'Ready';
+
 /** One session's live activity (fleet.update kind "activity"; GET /api/fleet `activity`). */
 export interface SessionActivity {
   chat_id?: string;
@@ -270,6 +276,8 @@ export interface WorkItem {
   agent: string;
   /** Short name: task title, issue title, the prompt's first line or the chat title. */
   title: string;
+  /** True when the session has no real title yet (renders as italic "New session"). */
+  untitled?: boolean;
   /** The one-line "now": the orchestrator's narration, else the live tool label, else facts. */
   now: string;
   nowSource: NarrationSource;

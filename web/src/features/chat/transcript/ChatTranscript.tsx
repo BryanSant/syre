@@ -770,7 +770,15 @@ export function ChatTranscript(props: ChatTranscriptProps) {
       openThoughts: openThoughts(),
     }),
     () => {
-      queueMicrotask(() => afterUpdate());
+      // The transcript can be torn down before the microtask runs (the chat it shows was
+      // switched or cleared); its props are stale then, so the update is skipped.
+      let live = true;
+      queueMicrotask(() => {
+        if (live) afterUpdate();
+      });
+      return () => {
+        live = false;
+      };
     },
   );
 

@@ -1,4 +1,4 @@
-import { ActivityState, LoadCause, SessionActivity, SubagentState, WorkerLoad, activeSubagentJobs, subagentStateOfJob } from '../core/models/activity.models';
+import { ACTIVITY_READY_LABEL, ActivityState, LoadCause, SessionActivity, SubagentState, WorkerLoad, activeSubagentJobs, subagentStateOfJob } from '../core/models/activity.models';
 import { loadLevelOf } from '../core/state/activity-logic';
 import { ControlLabel } from '../core/state/work-logic';
 import { AGENT_MARKS } from './agent-marks';
@@ -276,12 +276,13 @@ export function activityPhrase(state: SpinnerState, tps: number | undefined, lab
     case 'working':
       return label || 'working';
     case 'idle': {
+      if (label === ACTIVITY_READY_LABEL) return 'ready';
       const m = Math.max(0, Math.round(agoMs / 60_000));
       return m ? `idle · last turn ${m}m ago` : 'idle';
     }
     case 'done': {
       const m = Math.max(0, Math.round(agoMs / 60_000));
-      return `${label && label !== 'Ready' ? `${label} · ` : ''}done ${m ? `${m}m ago` : 'just now'}`;
+      return `${label && label !== ACTIVITY_READY_LABEL ? `${label} · ` : ''}done ${m ? `${m}m ago` : 'just now'}`;
     }
     case 'held':
       return label || 'held';

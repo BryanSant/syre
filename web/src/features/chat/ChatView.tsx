@@ -8,11 +8,11 @@ import {
   untrack,
 } from 'solid-js';
 import { useApp } from '../../core/app-context';
-import type { AgentAccount, ChatStatus } from '../../core/models/agent-chat.models';
+import type { AgentAccount, AgentChatCreateRequest, ChatStatus } from '../../core/models/agent-chat.models';
 import { alternativeAccounts } from '../../core/models/agent-usage';
 import { causeLine } from '../../core/models/control.models';
 import type { ChatSession } from '../../core/models/syre.models';
-import { chatAlive } from '../../core/state/activity-logic';
+import { chatAlive, chatTitle } from '../../core/state/activity-logic';
 import { ATTACHMENT_MARKER } from '../../core/state/chat-transcript';
 import { isAgentChat, isOrchestratorChat } from '../../core/state/orchestrator.store';
 import { Icon } from '../../shared/Icon';
@@ -74,9 +74,32 @@ function saveLastSelection(sel: ComposerSelection): void {
 }
 
 export function chatTitleFrom(text: string): string {
-  const line = text.split('\n').find((l) => l.trim()) ?? 'New chat';
+  const line = text.split('\n').find((l) => l.trim()) ?? 'New session';
   const t = line.trim();
   return t.length > 60 ? `${t.slice(0, 57)}…` : t;
+}
+
+/**
+ * The request for a new Orchestrator chat with the composer's choices: titled by its
+ * first prompt, or untitled ("New session") when made before one.
+ */
+function orchestratorChatRequest(
+  sel: ComposerSelection,
+  account: AgentAccount,
+  title: string,
+): AgentChatCreateRequest {
+  return {
+    title,
+    title_source: title ? 'prompt' : 'default',
+    worker_id: sel.workerId || undefined,
+    agent: account.agent,
+    account_id: account.id,
+    model: sel.model || undefined,
+    effort: sel.effort || undefined,
+    approval_mode: sel.approvalMode || undefined,
+    cwd: sel.cwd || '~',
+    fleet_tools: true,
+  };
 }
 
 const SUGGESTIONS = [
@@ -251,6 +274,7 @@ export function ChatView(props: ChatViewProps) {
   const dormant = createMemo(() => {
     const s = active();
     if (!s || !isAgentChat(s)) return false;
+    if (s.status === 'ready') return false;
     const st = status();
     if (
       st === 'released' ||
@@ -297,7 +321,15 @@ export function ChatView(props: ChatViewProps) {
     return causeLine(st, s.cause);
   });
 
-  const title = createMemo(() => active()?.title || 'New chat');
+  const activeTitle = createMemo(() => chatTitle(active() ?? { title: '' }));
+  const title = () => activeTitle().text;
+  const titleUntitled = () => activeTitle().untitled;
+  /** No chat yet, or a ready one that has not taken a message: the welcome shows. */
+  const showWelcome = createMemo(() => {
+    const s = active();
+    if (!s) return true;
+    return s.status === 'ready' && items().length === 0 && !busy();
+  });
 
   const composerAccounts = createMemo(() => app.agentAccounts.accountsFor(selection().workerId));
   const activeAccount = createMemo<AgentAccount | null>(() => {
@@ -369,7 +401,7 @@ export function ChatView(props: ChatViewProps) {
     return true;
   };
 
-  const executeNewChat = () => {
+  const executeNewChat = async () => {
     const s = active();
     if (s && isAgentChat(s)) {
       app.agentChat.close(s.id);
@@ -379,7 +411,26 @@ export function ChatView(props: ChatViewProps) {
     draftSeeded = false;
     composerHandle?.clear();
     composerHandle?.showNotice('');
-    app.orchestrator.startDraft();
+    // The new session is made on the hub now, with the composer's choices (the old chat's
+    // settings, or a draft's), so its italic "New session" row is in the Work Queue at
+    // once, as for /clear in a session tab and in an agent CLI. Without an account to
+    // run it, or if the hub refuses, a draft makes it with its first message instead.
+    const sel = untrack(() => selection());
+    const account = app.agentAccounts.find(sel.accountId);
+    if (account) {
+      try {
+        await app.agentChat.create(orchestratorChatRequest(sel, account, ''));
+      } catch (err) {
+        app.agentChat.error.set(
+          err instanceof Error
+            ? `Could not start a new chat: ${err.message}`
+            : 'Could not start a new chat',
+        );
+        app.orchestrator.startDraft();
+      }
+    } else {
+      app.orchestrator.startDraft();
+    }
     queueMicrotask(() => {
       if (typeof document !== 'undefined' && document.querySelector('[role="menu"], [role="dialog"]')) {
         return;
@@ -453,7 +504,7 @@ export function ChatView(props: ChatViewProps) {
         draftSeeded = false;
         return;
       }
-      seedDraft(loaded, haveAccounts);
+      untrack(() => seedDraft(loaded, haveAccounts));
     },
   );
 
@@ -472,8 +523,8 @@ export function ChatView(props: ChatViewProps) {
       }
       if (st === 'working' || st === 'starting' || st === 'awaiting_decision') return;
       setQueuedClearChatId(null);
-      if (st === 'done' || st === 'idle') {
-        executeNewChat();
+      if (st === 'done' || st === 'idle' || st === 'ready') {
+        void untrack(() => executeNewChat());
       } else {
         composerHandle?.showNotice('');
       }
@@ -519,7 +570,7 @@ export function ChatView(props: ChatViewProps) {
       return;
     }
     setQueuedClearChatId(null);
-    executeNewChat();
+    void executeNewChat();
   };
 
   const startRename = () => {
@@ -599,18 +650,9 @@ export function ChatView(props: ChatViewProps) {
     try {
       saveLastSelection(sel);
       const rawTitle = msg.text || msg.attachments[0]?.filename;
-      const chat = await app.agentChat.create({
-        title: chatTitleFrom(rawTitle || 'New chat'),
-        title_source: rawTitle ? 'prompt' : 'default',
-        worker_id: sel.workerId,
-        agent: account.agent,
-        account_id: account.id,
-        model: sel.model || undefined,
-        effort: sel.effort || undefined,
-        approval_mode: sel.approvalMode || undefined,
-        cwd: sel.cwd || '~',
-        fleet_tools: true,
-      });
+      const chat = await app.agentChat.create(
+        orchestratorChatRequest(sel, account, rawTitle ? chatTitleFrom(rawTitle) : ''),
+      );
       const curScope = pendingScope();
       if (!isAllMachines(curScope)) {
         await app.agentChat.setScope(chat.id, curScope);
@@ -853,7 +895,7 @@ export function ChatView(props: ChatViewProps) {
       class={['relative flex flex-col h-full w-full bg-[var(--sy-surface-0)]', props.class]}
       data-testid="chat-view"
     >
-      <Show when={!active()}>
+      <Show when={showWelcome()}>
         <div
           aria-hidden="true"
           class="pointer-events-none select-none absolute inset-0 overflow-hidden"
@@ -888,7 +930,11 @@ export function ChatView(props: ChatViewProps) {
                   <Show when={active()}>
                     {(s) => <Icon name={s().agent || 'orchestrator'} size={18} />}
                   </Show>
-                  <span class="truncate fs-13 font-semibold text-[var(--sy-text)]">{title()}</span>
+                  <span
+                    class={['truncate fs-13 font-semibold text-[var(--sy-text)]', { italic: titleUntitled() }]}
+                  >
+                    {title()}
+                  </span>
                   <svg
                     aria-hidden="true"
                     width="12"
@@ -953,13 +999,17 @@ export function ChatView(props: ChatViewProps) {
                           >
                             <Icon name={s().agent || 'orchestrator'} size={16} />
                             <span class="flex-1 min-w-0">
-                              <span class="sy-menu-label block truncate">{s().title}</span>
+                              <span
+                                class={['sy-menu-label block truncate', { italic: chatTitle(s()).untitled }]}
+                              >
+                                {chatTitle(s()).text}
+                              </span>
                               <span class="sy-menu-desc block truncate">
                                 {sessionSubtitle(s())}
                               </span>
                             </span>
                             <Show
-                              when={st() !== 'idle'}
+                              when={st() !== 'idle' && st() !== 'ready' && st() !== 'dormant'}
                               fallback={
                                 <Show
                                   when={isLive(s())}
@@ -1009,13 +1059,17 @@ export function ChatView(props: ChatViewProps) {
                             >
                               <Icon name={s().agent || 'orchestrator'} size={16} />
                               <span class="flex-1 min-w-0">
-                                <span class="sy-menu-label block truncate">{s().title}</span>
+                                <span
+                                  class={['sy-menu-label block truncate', { italic: chatTitle(s()).untitled }]}
+                                >
+                                  {chatTitle(s()).text}
+                                </span>
                                 <span class="sy-menu-desc block truncate">
                                   {sessionSubtitle(s())}
                                 </span>
                               </span>
                               <Show
-                                when={st() !== 'idle'}
+                                when={st() !== 'idle' && st() !== 'ready' && st() !== 'dormant'}
                                 fallback={
                                   <Show
                                     when={isLive(s())}
@@ -1233,7 +1287,7 @@ export function ChatView(props: ChatViewProps) {
       </Show>
 
       <Show
-        when={active()}
+        when={!showWelcome() && active()}
         fallback={
           <div class="relative flex-1 min-h-0 overflow-hidden">
             <div class="h-full overflow-y-auto flex flex-col items-center justify-center px-6 text-center">

@@ -137,7 +137,9 @@ function QueueChildLine(props: ChildLineProps) {
           />
           <span class="flex-1 min-w-0">
             <Tooltip text={props.line.title} triggerClass="block min-w-0">
-              <span class="block truncate fs-12 text-[var(--sy-text-secondary)]">
+              <span
+                class={['block truncate fs-12 text-[var(--sy-text-secondary)]', { italic: props.line.untitled }]}
+              >
                 {props.line.title}
               </span>
             </Tooltip>
@@ -271,7 +273,9 @@ function QueueLine(props: TopLineProps) {
           />
           <span class="flex-1 min-w-0">
             <Tooltip text={props.line.title} triggerClass="block min-w-0">
-              <span class="block truncate fs-12.5 text-[var(--sy-text)]">{props.line.title}</span>
+              <span class={['block truncate fs-12.5 text-[var(--sy-text)]', { italic: props.line.untitled }]}>
+                {props.line.title}
+              </span>
             </Tooltip>
             <Show when={props.view === 'machine' && props.line.project}>
               <span class="block truncate fs-11 text-[var(--sy-text-muted)]" data-testid="live-project">

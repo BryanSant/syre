@@ -66,6 +66,18 @@ export class WorkTabsStore {
     this.tabs.update((l) => (l.some((t) => t.kind !== 'file' && t.id === id) ? l : [...l, { kind: 'session', id }]));
   }
 
+  /** Replaces an open session tab in place (e.g. /clear swapping the old tab for the new session). */
+  replace(oldId: string, newId: string): void {
+    this.tabs.update((l) => {
+      const i = l.findIndex((t) => t.kind === 'session' && t.id === oldId);
+      if (i < 0) return l.some((t) => t.kind === 'session' && t.id === newId) ? l : [...l, { kind: 'session', id: newId }];
+      const next = l.filter((t, j) => j === i || !(t.kind === 'session' && t.id === newId));
+      const idx = next.findIndex((t) => t.kind === 'session' && t.id === oldId);
+      if (idx >= 0) next[idx] = { kind: 'session', id: newId };
+      return next;
+    });
+  }
+
   /** Opens a manual terminal as a utility tab (once per task id). */
   addTerminal(id: string): void {
     this.tabs.update((l) => (l.some((t) => t.kind !== 'file' && t.id === id) ? l : [...l, { kind: 'terminal', id }]));

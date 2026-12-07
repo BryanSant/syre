@@ -1,5 +1,6 @@
 import { displayId } from '../models/issue-label';
 import {
+  ACTIVITY_READY_LABEL,
   ActivityState,
   DEFAULT_WORK_KEY,
   DEFAULT_WORK_NAME,
@@ -97,6 +98,13 @@ export function activityFromChatStatus(c: ChatSession): SessionActivity {
     case 'cancelled':
       state = 'done';
       label = 'Cancelled';
+      break;
+    case 'ready':
+      state = 'done';
+      label = ACTIVITY_READY_LABEL;
+      break;
+    case 'dormant':
+      state = 'done';
       break;
     default: // idle, done, ''
       state = 'done';
@@ -245,15 +253,54 @@ export function extractLastParagraph(text: string | undefined | null, max = 600)
   return out.slice(0, cut).replace(/[\s.,;:-]+$/, '') + '…';
 }
 
-/** A task's short name: its title, else the issue title, else the prompt's first line. */
-export function taskTitle(t: Task): { text: string; source: NarrationSource } {
-  if (t.title?.trim()) return { text: firstLine(t.title), source: 'title' };
+/** What an untitled session is called (shown italic) until a prompt, agent or user names it. */
+export const NEW_SESSION_TITLE = 'New session';
+
+/**
+ * The label of the n-th (1-based, oldest first) untitled session shown together with
+ * others: "New session", "New session 2", ...
+ */
+export function newSessionLabel(n: number): string {
+  return n <= 1 ? NEW_SESSION_TITLE : `${NEW_SESSION_TITLE} ${n}`;
+}
+
+/** True for placeholder titles ("New session", "New chat", "Untitled", or blank). */
+export function isPlaceholderTitle(title: string | undefined | null): boolean {
+  const clean = (title ?? '').trim().toLowerCase();
+  return clean === '' || clean === 'new chat' || clean === 'new session' || clean === 'untitled';
+}
+
+/** True when a non-shell task has no real title, issue title, or prompt yet. */
+export function isUntitledTask(t: Pick<Task, 'title' | 'prompt' | 'issue_title' | 'agent' | 'session_kind'>): boolean {
+  if (t.agent === 'shell' || t.session_kind === 'terminal') return false;
+  return isPlaceholderTitle(t.title) && !t.issue_title?.trim() && !firstLine(t.prompt);
+}
+
+/** True when a chat has only its default placeholder title (not yet titled by prompt, agent, issue, or user). */
+export function isUntitledChat(c: Pick<ChatSession, 'title' | 'title_source' | 'issue_id'>): boolean {
+  if (c.issue_id) return false;
+  if (c.title_source === 'default') return true;
+  return !c.title_source && isPlaceholderTitle(c.title);
+}
+
+/** A chat's display title, and whether it is the untitled "New session" (shown italic). */
+export function chatTitle(c: Pick<ChatSession, 'title' | 'title_source' | 'issue_id'>): { text: string; untitled: boolean } {
+  const text = isUntitledChat(c) ? '' : firstLine(c.title);
+  return text ? { text, untitled: false } : { text: NEW_SESSION_TITLE, untitled: true };
+}
+
+/** A task's short name: its title, else the issue title, else the prompt's first line, else "New session". */
+export function taskTitle(t: Task): { text: string; source: NarrationSource; untitled: boolean } {
+  if (t.title?.trim() && !isPlaceholderTitle(t.title)) return { text: firstLine(t.title), source: 'title', untitled: false };
   if (t.issue_title?.trim()) {
-    return { text: t.issue_id ? `${t.issue_id} ${firstLine(t.issue_title)}` : firstLine(t.issue_title), source: 'issue' };
+    return { text: t.issue_id ? `${t.issue_id} ${firstLine(t.issue_title)}` : firstLine(t.issue_title), source: 'issue', untitled: false };
   }
   const p = firstLine(t.prompt);
-  if (p) return { text: p, source: 'prompt' };
-  return { text: displayId(t.sid) || t.agent || 'agent', source: 'agent' };
+  if (p) return { text: p, source: 'prompt', untitled: false };
+  if (t.agent === 'shell' || t.session_kind === 'terminal') {
+    return { text: displayId(t.sid) || t.agent || 'agent', source: 'agent', untitled: false };
+  }
+  return { text: NEW_SESSION_TITLE, source: 'agent', untitled: true };
 }
 
 /**
@@ -264,7 +311,8 @@ export function taskNow(t: Task, a: SessionActivity): { text: string; source: Na
   if (t.narration?.trim()) return { text: firstLine(t.narration), source: 'orchestrator' };
   const live = liveLine(a);
   if (live) return { text: live, source: 'activity' };
-  return taskTitle(t);
+  const ttl = taskTitle(t);
+  return { text: ttl.text, source: ttl.source };
 }
 
 /**
@@ -281,7 +329,7 @@ export function nowTitle(a: SessionActivity | undefined): string | undefined {
 export function chatNow(c: ChatSession, a: SessionActivity): { text: string; source: NarrationSource } {
   const live = liveLine(a);
   if (live) return { text: live, source: 'activity' };
-  if (c.title?.trim()) return { text: firstLine(c.title), source: 'title' };
+  if (!isUntitledChat(c) && c.title?.trim()) return { text: firstLine(c.title), source: 'title' };
   return { text: `${c.agent || 'agent'} chat`, source: 'agent' };
 }
 
@@ -454,9 +502,10 @@ export interface GroupInputs {
 /** Chat statuses during which a chat is in use whatever its machine reports. */
 const CHAT_BUSY = new Set(['starting', 'working', 'awaiting_decision', 'suspended']);
 
-/** A chat is alive while busy or while its engine is open on its machine. */
+/** A chat is alive while ready, busy, or while its engine is open on its machine (never once dormant/released). */
 export function chatAlive(c: ChatSession, workers: Worker[]): boolean {
-  if (CHAT_BUSY.has(c.status ?? '')) return true;
+  if (c.status === 'dormant' || c.status === 'released') return false;
+  if (c.status === 'ready' || CHAT_BUSY.has(c.status ?? '')) return true;
   const w = workers.find((x) => x.id === c.worker_id);
   return !!w?.metrics?.open_chats?.includes(c.id);
 }
@@ -500,6 +549,7 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
       workerId: t.worker_id,
       agent: t.agent,
       title: title.text,
+      untitled: title.untitled,
       now: now.text,
       nowSource: now.source,
       nowTitle: nowTitle(a),
@@ -517,6 +567,7 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
     if (c.backend !== 'agent') continue;
     const a = inp.activityOf(`chat:${c.id}`) ?? activityFromChatStatus(c);
     const now = chatNow(c, a);
+    const title = chatTitle(c);
     let pid: string | null | undefined = c.project_id;
     if (!pid || !real.has(pid)) {
       pid = projectForPath(inp.repos, c.worker_id, c.cwd, inp.workers) ?? pid;
@@ -527,7 +578,8 @@ export function groupWork(inp: GroupInputs): ProjectGroup[] {
       sid: c.sid,
       workerId: c.worker_id ?? '',
       agent: c.agent ?? '',
-      title: firstLine(c.title) || `${c.agent || 'agent'} chat`,
+      title: title.text,
+      untitled: title.untitled,
       now: now.text,
       nowSource: now.source,
       nowTitle: nowTitle(a),

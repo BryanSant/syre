@@ -13,6 +13,7 @@ import { useApp } from '../../core/app-context';
 import type { BackgroundJob } from '../../core/models/activity.models';
 import type { AgentAccount } from '../../core/models/agent-chat.models';
 import { alternativeAccounts } from '../../core/models/agent-usage';
+import type { ChatSession } from '../../core/models/syre.models';
 import { chatAlive } from '../../core/state/activity-logic';
 import { isOrchestratorChat } from '../../core/state/orchestrator.store';
 import { Icon } from '../../shared/Icon';
@@ -136,6 +137,7 @@ export function SessionChat(props: SessionChatProps) {
   const dormant = createMemo(() => {
     const s = session();
     if (!s || blocked() || busy() || transcript().status === 'awaiting_decision') return false;
+    if (s.status === 'ready') return false;
     if (transcript().items.length === 0 && !s.agent_session_id) return false;
     return !chatAlive(s, app.fleet.workers());
   });
@@ -186,14 +188,46 @@ export function SessionChat(props: SessionChatProps) {
     return true;
   };
 
-  const executeClear = (s: { id: string; worker_id?: string; cwd?: string }) => {
+  /**
+   * /clear: detaches this chat (it leaves the Work Queue, and its next message revives
+   * it) and puts a new one with the same settings in its tab, made on the hub now so its
+   * italic "New session" row shows at once. If the hub refuses, a new-session draft
+   * takes its place.
+   */
+  const executeClear = async (s: ChatSession) => {
     app.agentChat.close(s.id);
     composerHandle?.clear();
     composerHandle?.showNotice('');
-    app.ui.newSession('chat', null, {
-      workerId: s.worker_id || undefined,
-      paths: s.cwd ? [s.cwd] : [],
-    });
+    try {
+      const created = await app.agentChat.create(
+        {
+          title: '',
+          title_source: 'default',
+          worker_id: s.worker_id || undefined,
+          agent: s.agent || undefined,
+          account_id: s.account_id || undefined,
+          model: s.model || undefined,
+          effort: s.effort || undefined,
+          approval_mode: s.approval_mode || undefined,
+          cwd: s.cwd || undefined,
+          project_id: s.project_id || undefined,
+          fleet_tools: !!s.fleet_tools,
+        },
+        { select: false },
+      );
+      app.workTabs.replace(s.id, created.id);
+      app.ui.openInWork(created.sid || created.id);
+    } catch (err) {
+      app.agentChat.error.set(
+        err instanceof Error
+          ? `Could not start a new session: ${err.message}`
+          : 'Could not start a new session',
+      );
+      app.ui.newSession('chat', null, {
+        workerId: s.worker_id || undefined,
+        paths: s.cwd ? [s.cwd] : [],
+      });
+    }
   };
 
   onSettled(() => {
@@ -264,8 +298,8 @@ export function SessionChat(props: SessionChatProps) {
       }
       if (st === 'working' || st === 'starting' || st === 'awaiting_decision') return;
       setQueuedClearChatId(null);
-      if (st === 'done' || st === 'idle') {
-        executeClear(s);
+      if (st === 'done' || st === 'idle' || st === 'ready') {
+        void untrack(() => executeClear(s));
       } else {
         composerHandle?.showNotice('');
       }
@@ -387,7 +421,7 @@ export function SessionChat(props: SessionChatProps) {
           return;
         }
         setQueuedClearChatId(null);
-        executeClear(s);
+        await executeClear(s);
         return;
       case 'compact':
         if (!blocked() && app.agentChat.send(s, inv.raw)) {

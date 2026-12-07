@@ -16,7 +16,6 @@ import {
   ShownToolCall,
   StopReason,
 } from '../models/agent-chat.models';
-import { CHAT_PROTOCOL } from '../services/chat-protocol';
 import { cleanProse, splitWrappers, stripTerminal } from './agent-text';
 
 export interface UserItem {

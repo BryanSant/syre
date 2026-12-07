@@ -150,7 +150,9 @@ export function ScoreboardDialog(props: ScoreboardDialogProps) {
                     <span class={['sy-sb-dot', `sy-sb-dot-${it.category}`]} aria-hidden="true" />
                     <span class="flex-1 min-w-0 flex flex-col gap-0.5">
                       <span class="flex items-baseline justify-between gap-2 min-w-0">
-                        <span class="fs-13 font-medium text-[var(--sy-text)] truncate">
+                        <span
+                          class={['fs-13 font-medium text-[var(--sy-text)] truncate', { italic: it.untitled }]}
+                        >
                           {it.title}
                         </span>
                         <span

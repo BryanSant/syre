@@ -61,6 +61,8 @@ interface TabItem {
   id: string;
   sid: string;
   label: string;
+  /** The session has no real title yet: its label is an italic "New session". */
+  untitled?: boolean;
   fullTitle?: string;
   tooltip?: string;
   icon: string;
@@ -211,6 +213,7 @@ export function WorkView() {
         id,
         sid: it.sid,
         label: sessionTabLabel(it),
+        untitled: it.untitled,
         fullTitle: it.chat?.title || sessionFullTitle(it),
         tooltip: sessionTabTooltip(it),
         icon: it.sessionKind === 'terminal' ? 'shell' : it.agent,
@@ -821,7 +824,9 @@ export function WorkView() {
                                     <Show
                                       when={t().file}
                                       fallback={
-                                        <span class="max-w-[320px] truncate">{t().label}</span>
+                                        <span class={['max-w-[320px] truncate', { italic: t().untitled }]}>
+                                          {t().label}
+                                        </span>
                                       }
                                     >
                                       <span class="max-w-[220px] truncate font-mono-ide">

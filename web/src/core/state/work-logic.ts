@@ -2,7 +2,7 @@ import { DEFAULT_WORK_NAME, SessionActivity, SessionStall, WaitCondition } from 
 import { Hold } from '../models/control.models';
 import { ChatSession, DEFAULT_PROJECT_ID, GitSummary, Project, Repo, Task, Worker, unambiguousRepoProjectId } from '../models/syre.models';
 import { QuestionView, isPending } from '../models/question.models';
-import { projectForPath } from './activity-logic';
+import { NEW_SESSION_TITLE, chatTitle, isPlaceholderTitle, isUntitledTask, projectForPath } from './activity-logic';
 
 /**
  * The mode UI's one view of "a piece of work": a task (agent CLI or shell in a PTY) or an
@@ -26,6 +26,8 @@ export interface WorkItem {
   /** chat: agent chat transcript; agent: agent CLI in a PTY; terminal: a shell. */
   sessionKind: WorkSessionKind;
   title: string;
+  /** True when the session has no real title yet (renders as italic "New session"). */
+  untitled?: boolean;
   agent: string;
   workerId: string;
   machine: string;
@@ -365,12 +367,16 @@ function chatNowText(status: string, running: string): string {
   switch (status) {
     case 'starting':
       return 'Starting';
+    case 'ready':
+      return 'Ready';
     case 'working':
       return running || 'Working';
     case 'awaiting_decision':
       return 'Waiting for your answer';
     case 'suspended':
       return 'Suspended: processes frozen';
+    case 'dormant':
+      return 'Dormant';
     case 'failed':
       return 'The last turn failed';
     case 'cancelled':
@@ -437,20 +443,23 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     else control = 'AUTO';
     const proj = taskProject(t, inp.projects, inp.repos, inp.workers);
     const shell = isShell(t);
+    const untitled = isUntitledTask(t);
+    const cleanTitle = isPlaceholderTitle(t.title) ? '' : firstLine(t.title, 60);
     const title =
-      firstLine(t.title, 60) ||
+      cleanTitle ||
       firstLine(t.prompt, 60) ||
       firstLine(t.issue_title, 60) ||
-      (shell ? `${w?.name ?? 'shell'} terminal` : proj.name);
+      (shell ? `${w?.name ?? 'shell'} terminal` : NEW_SESSION_TITLE);
     const goal =
       firstLine(t.prompt) ||
-      (shell ? 'Terminal' : firstLine(t.title) || firstLine(t.issue_title) || proj.name);
+      (shell ? 'Terminal' : cleanTitle || firstLine(t.issue_title) || NEW_SESSION_TITLE);
     out.push({
       id: t.id,
       sid: t.sid,
       kind: 'task',
       sessionKind: shell ? 'terminal' : 'agent',
       title,
+      untitled,
       agent: t.agent,
       workerId: t.worker_id,
       machine: w?.name ?? '',
@@ -506,16 +515,20 @@ export function buildWorkItems(inp: WorkInputs): WorkItem[] {
     else if (hold) control = 'HELD';
     else if (status === 'awaiting_decision' || questions > 0) control = 'ASKING';
     else if (status === 'failed') control = 'FAILED';
+    else if (status === 'ready') control = 'IDLE';
+    else if (status === 'dormant' || status === 'released') control = 'DONE';
     else if (!live) control = w?.metrics?.open_chats?.includes(c.id) ? 'IDLE' : 'DONE';
     else if (origin === 'orchestrator' && !c.fleet_tools) control = 'ORCH';
     else control = 'AUTO';
     const proj = chatProject(c, inp.projects, inp.repos, inp.workers);
+    const title = chatTitle(c);
     out.push({
       id: c.id,
       sid: c.sid,
       kind: 'chat',
       sessionKind: 'chat',
-      title: c.title || `${c.agent} chat`,
+      title: title.text,
+      untitled: title.untitled,
       agent: c.agent || 'agent',
       workerId: c.worker_id || '',
       machine: w?.name ?? '',
