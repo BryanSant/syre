@@ -90,6 +90,42 @@ func TestSPAServesCompressedAssets(t *testing.T) {
 	}
 }
 
+// Only extensionless paths are client routes: a missing file is a 404, never index.html,
+// so an old build's chunk fails as a failed import and an old Angular service worker's
+// manifest fetch (ngsw.json) fails and that worker unregisters itself.
+func TestSPAMissingFilesAre404(t *testing.T) {
+	t.Parallel()
+	h := SPAHandler()
+	for _, p := range []string{
+		"/ngsw.json",
+		"/ngsw-worker.js",
+		"/assets/index-AbCdEf12.js",
+		"/assets/old-chunk-ZZZZZZZZ.css",
+		"/work/t7qk3m/missing.png",
+	} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", p, rec.Code)
+		}
+		if strings.Contains(rec.Body.String(), "<html") || strings.Contains(rec.Body.String(), "Syre API is running") {
+			t.Errorf("GET %s served the app shell for a missing file", p)
+		}
+		if got := rec.Header().Get("Cache-Control"); got == "public, max-age=31536000, immutable" {
+			t.Errorf("GET %s: a 404 must not be cached as immutable", p)
+		}
+	}
+	for _, p := range []string{"/", "/work", "/work/t7qk3m", "/approve/ABCD-1234", "/inbox/fleet"} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200 (a client route)", p, rec.Code)
+		}
+	}
+}
+
 func TestIsHashedAsset(t *testing.T) {
 	t.Parallel()
 	cases := map[string]bool{

@@ -20,6 +20,11 @@ var embeddedWebFS embed.FS
 // SPAHandler serves the embedded Solid 2.0 / Vite PWA static assets with index.html SPA fallback.
 // Text assets go out gzip-compressed to browsers that accept it (SYR-3PQ3G): the PWA is
 // often used from a phone over cellular or Tailscale, and the JS bundles shrink 3-4x.
+//
+// Only extensionless paths are client routes and get index.html. A missing file (a path
+// with an extension) is a 404: a lazy chunk of an older build then fails as a failed
+// import, which the app turns into a reload, and an old service worker's manifest fetch
+// (ngsw.json) fails so that worker unregisters itself instead of serving its cache.
 func SPAHandler() http.Handler {
 	sub, err := fs.Sub(embeddedWebFS, "webdist")
 	if err != nil {
@@ -45,6 +50,13 @@ func SPAHandler() http.Handler {
 				fileServer.ServeHTTP(w, r)
 				return
 			}
+		}
+
+		// A missing file is not a client route (the root is, built or not).
+		if cleanPath != "index.html" && path.Ext(cleanPath) != "" {
+			setAssetCacheHeaders(w.Header(), "index.html") // a 404 is never cached
+			http.NotFound(w, r)
+			return
 		}
 
 		// Fallback to index.html for client-side routes. It names the current
