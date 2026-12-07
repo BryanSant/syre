@@ -12,10 +12,31 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 )
 
+// FanOutKind is a fleet-wide operation (FanOutRequest.Kind).
+type FanOutKind string
+
+const (
+	FanOutCheckoutCleanup FanOutKind = "checkout_cleanup" // remove matching Syre checkouts
+	FanOutAgentSweep      FanOutKind = "agent_sweep"      // dispatch an agent to every matching machine
+)
+
+// FanOutStatus is what a fan-out did on one machine (FanOutMachineOutcome.Status).
+type FanOutStatus string
+
+const (
+	FanOutNoOp       FanOutStatus = "no_op"
+	FanOutMatched    FanOutStatus = "matched"
+	FanOutCleaned    FanOutStatus = "cleaned"
+	FanOutDispatched FanOutStatus = "dispatched"
+	FanOutSkipped    FanOutStatus = "skipped" // outside the chat's machines, or drained
+	FanOutHeld       FanOutStatus = "held"
+	FanOutError      FanOutStatus = "error"
+)
+
 // FanOutRequest controls a fleet-wide parallel operation with deterministic daemon pre-checking
 // so machines without relevant work are short-circuited at zero agent LLM token cost.
 type FanOutRequest struct {
-	Kind           string         `json:"kind"` // "checkout_cleanup" | "agent_sweep"
+	Kind           FanOutKind     `json:"kind"`
 	WorkerSelector WorkerSelector `json:"worker_selector,omitzero"`
 	Query          string         `json:"query,omitempty"`     // substring match (e.g. "epic-123")
 	RootPath       string         `json:"root_path,omitempty"` // optional root to inspect per host
@@ -29,7 +50,7 @@ type FanOutRequest struct {
 type FanOutMachineOutcome struct {
 	WorkerID      string                       `json:"worker_id"`
 	WorkerName    string                       `json:"worker_name"`
-	Status        string                       `json:"status"` // "no_op" | "matched" | "cleaned" | "dispatched" | "error"
+	Status        FanOutStatus                 `json:"status"`
 	Matches       []protocol.CheckoutScanMatch `json:"matches,omitempty"`
 	CleanedCount  int                          `json:"cleaned_count,omitzero"`
 	DispatchedIDs []string                     `json:"dispatched_task_ids,omitempty"`
@@ -37,7 +58,7 @@ type FanOutMachineOutcome struct {
 }
 
 type FanOutResult struct {
-	Kind              string                 `json:"kind"`
+	Kind              FanOutKind             `json:"kind"`
 	TotalMachines     int                    `json:"total_machines"`
 	NoOpMachines      int                    `json:"no_op_machines"`
 	ActedMachines     int                    `json:"acted_machines"`
@@ -50,9 +71,13 @@ type FanOutResult struct {
 // FanOutFleet executes a parallel operation across all online machines matching selector.
 // Machines with no work are short-circuited deterministically by syred without invoking any coding agent.
 func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanOutResult, error) {
-	kind := strings.ToLower(strings.TrimSpace(req.Kind))
-	if kind == "" {
-		kind = "checkout_cleanup"
+	kind := FanOutKind(strings.ToLower(strings.TrimSpace(string(req.Kind))))
+	switch kind {
+	case "":
+		kind = FanOutCheckoutCleanup
+	case FanOutCheckoutCleanup, FanOutAgentSweep:
+	default:
+		return FanOutResult{}, fmt.Errorf("unknown fan-out kind %q", req.Kind)
 	}
 	req.WorkerSelector.WorkerID = resolveRef(ctx, s.store, ids.Machine, req.WorkerSelector.WorkerID)
 	permMode := store.PermissionMode(req.PermissionMode)
@@ -65,7 +90,7 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 		return FanOutResult{}, err
 	}
 	automatic := isAutomatic(causeFrom(ctx))
-	if automatic && kind == "agent_sweep" && s.hub.fleetPaused(ctx) {
+	if automatic && kind == FanOutAgentSweep && s.hub.fleetPaused(ctx) {
 		return FanOutResult{}, errFleetPaused
 	}
 	// An Orchestrator chat reaches only its machines (SYR-FJA2T).
@@ -80,22 +105,22 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 			continue
 		}
 		if !sc.in(w.ID) {
-			skipped = append(skipped, FanOutMachineOutcome{WorkerID: w.ID, WorkerName: w.Name, Status: "skipped", Error: "outside this chat's machines (" + sc.label + ")"})
+			skipped = append(skipped, FanOutMachineOutcome{WorkerID: w.ID, WorkerName: w.Name, Status: FanOutSkipped, Error: "outside this chat's machines (" + sc.label + ")"})
 			continue
 		}
 		// Drained machines accept nothing new; held machines get nothing automatic.
-		if w.Drained && kind == "agent_sweep" {
-			skipped = append(skipped, FanOutMachineOutcome{WorkerID: w.ID, WorkerName: w.Name, Status: "skipped", Error: "machine is drained"})
+		if w.Drained && kind == FanOutAgentSweep {
+			skipped = append(skipped, FanOutMachineOutcome{WorkerID: w.ID, WorkerName: w.Name, Status: FanOutSkipped, Error: "machine is drained"})
 			continue
 		}
 		if automatic {
 			if hold, held := s.hub.holdBlocking(ctx, holdCheck{workerID: w.ID, text: req.Prompt + " " + req.Query}); held {
-				skipped = append(skipped, FanOutMachineOutcome{WorkerID: w.ID, WorkerName: w.Name, Status: "held", Error: holdError(hold, w.Name).Error()})
+				skipped = append(skipped, FanOutMachineOutcome{WorkerID: w.ID, WorkerName: w.Name, Status: FanOutHeld, Error: holdError(hold, w.Name).Error()})
 				continue
 			}
 		}
 		agentReq := ""
-		if kind == "agent_sweep" {
+		if kind == FanOutAgentSweep {
 			agentReq = req.Agent
 		}
 		// Whether each machine may take its task now is the placement gate's answer
@@ -128,7 +153,7 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 			}
 
 			// Step 1: Deterministic daemon pre-scan (zero LLM tokens) when cleanup or precheck requested.
-			if kind == "checkout_cleanup" || req.Precheck {
+			if kind == FanOutCheckoutCleanup || req.Precheck {
 				rpcCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 				env, rErr := s.hub.RequestWorker(rpcCtx, w.ID, protocol.MsgCheckoutScan, protocol.CheckoutScanRequest{
 					RootPath: req.RootPath,
@@ -136,27 +161,27 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 				})
 				cancel()
 				if rErr != nil {
-					outcome.Status = "error"
+					outcome.Status = FanOutError
 					outcome.Error = rErr.Error()
 					out.Machines[idx] = outcome
 					return
 				}
 				scanRes, dErr := protocol.DecodePayload[protocol.CheckoutScanResult](env)
 				if dErr != nil {
-					outcome.Status = "error"
+					outcome.Status = FanOutError
 					outcome.Error = dErr.Error()
 					out.Machines[idx] = outcome
 					return
 				}
 				if scanRes.Error != "" {
-					outcome.Status = "error"
+					outcome.Status = FanOutError
 					outcome.Error = scanRes.Error
 					out.Machines[idx] = outcome
 					return
 				}
 				outcome.Matches = scanRes.Matches
 				if len(scanRes.Matches) == 0 {
-					outcome.Status = "no_op"
+					outcome.Status = FanOutNoOp
 					mu.Lock()
 					out.NoOpMachines++
 					mu.Unlock()
@@ -164,7 +189,7 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 					return
 				}
 
-				if kind == "checkout_cleanup" {
+				if kind == FanOutCheckoutCleanup {
 					cleaned := 0
 					if req.Apply {
 						for _, m := range scanRes.Matches {
@@ -183,9 +208,9 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 							}
 						}
 						outcome.CleanedCount = cleaned
-						outcome.Status = "cleaned"
+						outcome.Status = FanOutCleaned
 					} else {
-						outcome.Status = "matched"
+						outcome.Status = FanOutMatched
 					}
 					mu.Lock()
 					out.ActedMachines++
@@ -197,10 +222,10 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 				}
 			}
 
-			// Step 2: Agent sweep (only reaches here if kind == "agent_sweep" and either !Precheck or matches > 0).
-			if kind == "agent_sweep" {
+			// Step 2: Agent sweep (only reaches here if kind == FanOutAgentSweep and either !Precheck or matches > 0).
+			if kind == FanOutAgentSweep {
 				if strings.TrimSpace(req.Agent) == "" || strings.TrimSpace(req.Prompt) == "" {
-					outcome.Status = "error"
+					outcome.Status = FanOutError
 					outcome.Error = "agent and prompt are required for agent_sweep"
 					out.Machines[idx] = outcome
 					return
@@ -222,12 +247,12 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 					PermissionMode: string(permMode),
 				})
 				if dErr != nil {
-					outcome.Status = "error"
+					outcome.Status = FanOutError
 					outcome.Error = fmt.Sprintf("dispatch failed: %v", dErr)
 					out.Machines[idx] = outcome
 					return
 				}
-				outcome.Status = "dispatched"
+				outcome.Status = FanOutDispatched
 				outcome.DispatchedIDs = []string{disp.TaskID}
 				mu.Lock()
 				out.ActedMachines++
@@ -238,7 +263,7 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 				return
 			}
 
-			outcome.Status = "no_op"
+			outcome.Status = FanOutNoOp
 			mu.Lock()
 			out.NoOpMachines++
 			mu.Unlock()
