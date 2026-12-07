@@ -96,7 +96,7 @@ var ErrNoRegistry = errors.New("this hub has no registry (it has no blob store)"
 
 // Updates tells browsers about a run (a fleet.update of kind "pipeline_run").
 type Updates interface {
-	Broadcast(kind string, item any)
+	Broadcast(kind protocol.FleetKind, item any)
 }
 
 // Deps is what a Service is built from.
@@ -504,5 +504,5 @@ func (s *Service) broadcast(ctx context.Context, run Run) {
 			run = full
 		}
 	}
-	s.updates.Broadcast("pipeline_run", s.View(ctx, run, false))
+	s.updates.Broadcast(protocol.FleetKindPipelineRun, s.View(ctx, run, false))
 }

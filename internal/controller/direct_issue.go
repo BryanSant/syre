@@ -49,7 +49,7 @@ func (h *Hub) startDirectIssue(ctx context.Context, taskID, issueID string) (sto
 	if err != nil {
 		return tk, err
 	}
-	h.broadcastFleetUpdate("issue", updated)
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 	return updated, nil
 }
 
@@ -224,7 +224,7 @@ func (h *Hub) newDirectChatTask(ctx context.Context, cs store.ChatSession, repoR
 // shows in the timeline and the issue moves to running.
 func (h *Hub) startDirectChatSession(ctx context.Context, t store.Task) {
 	h.recordTaskTransition(ctx, t, "", causeFrom(ctx), "")
-	h.broadcastFleetUpdate("task", t)
+	h.broadcastFleetUpdate(protocol.FleetKindTask, t)
 	if _, err := h.startDirectIssue(ctx, t.ID, t.IssueID); err != nil {
 		h.logger.Warn("direct chat: moving its issue to running", "issue_id", t.IssueID, "task_id", t.ID, "err", err)
 	}
@@ -273,7 +273,7 @@ func (h *Hub) beginDirectChatTurn(ctx context.Context, cs store.ChatSession) {
 		_, _ = h.store.UpdateTaskStatus(ctx, next.ID, protocol.TaskStatusCanceled, "the chat could not take the session", "", nil, causeFrom(ctx))
 		return
 	}
-	h.broadcastFleetUpdate("chat_session", cur)
+	h.broadcastFleetUpdate(protocol.FleetKindChatSession, cur)
 	h.startDirectChatSession(ctx, next)
 }
 

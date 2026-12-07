@@ -946,14 +946,78 @@ type ChatErrorPayload struct {
 	Error     string `json:"error"`
 }
 
+// FleetKind is what a fleet.update carries (FleetUpdatePayload.Kind); the field it
+// fills is named after it, and a *_deleted (or revoked) kind fills DeletedID.
+type FleetKind string
+
+const (
+	FleetKindWorker             FleetKind = "worker"               // a machine (WorkerStatusView)
+	FleetKindWorkerDeleted      FleetKind = "worker_deleted"       // a removed machine (DeletedID)
+	FleetKindTask               FleetKind = "task"                 // a task
+	FleetKindEvent              FleetKind = "event"                // a task event
+	FleetKindAudit              FleetKind = "audit"                // a fleet audit log entry
+	FleetKindAgentAccounts      FleetKind = "agent_accounts"       // a machine's agent accounts (Accounts, WorkerID)
+	FleetKindCredentials        FleetKind = "credentials"          // the Credential Vault's metadata
+	FleetKindAgentProfiles      FleetKind = "agent_profiles"       // the Agent Profiles
+	FleetKindChatSession        FleetKind = "chat_session"         // a created or updated chat
+	FleetKindChatSessionDeleted FleetKind = "chat_session_deleted" // a deleted chat (DeletedID)
+	FleetKindProject            FleetKind = "project"              // a project
+	FleetKindProjectDeleted     FleetKind = "project_deleted"      // a deleted project (DeletedID)
+	FleetKindRepo               FleetKind = "repo"                 // a repo
+	FleetKindRepoDeleted        FleetKind = "repo_deleted"         // a deleted repo (DeletedID)
+	FleetKindIssue              FleetKind = "issue"                // an issue
+	FleetKindIssueDeleted       FleetKind = "issue_deleted"        // a deleted issue (DeletedID)
+	FleetKindIssueEdge          FleetKind = "issue_edge"           // a blocked_by edge
+	FleetKindIssueEdgeDeleted   FleetKind = "issue_edge_deleted"   // a removed blocked_by edge
+	FleetKindFleetEvent         FleetKind = "fleet_event"          // a human-control fleet event
+	FleetKindHold               FleetKind = "hold"                 // a hold
+	FleetKindRequest            FleetKind = "request"              // a user request
+	FleetKindPause              FleetKind = "pause"                // the fleet-wide Pause everything state
+	FleetKindOverride           FleetKind = "override"             // an override request (break-glass)
+	FleetKindVeto               FleetKind = "veto"                 // a veto with its acknowledgement state
+	FleetKindQuestion           FleetKind = "question"             // a question with its side conversation
+	FleetKindActivity           FleetKind = "activity"             // a session's activity
+	FleetKindReview             FleetKind = "review"               // a review (decision, Expedite)
+	FleetKindObservedAdopt      FleetKind = "observed_adopt"       // an observed session's adoption
+	FleetKindDevice             FleetKind = "device"               // a signed-in device
+	FleetKindDeviceRevoked      FleetKind = "device_revoked"       // a revoked device (DeletedID)
+	FleetKindShellReminder      FleetKind = "shell_reminder"       // a "shells left running" Needs-you item
+	FleetKindAutopilot          FleetKind = "autopilot"            // the fleet and project autopilot snapshot
+	FleetKindDirective          FleetKind = "directive"            // a policy directive
+	FleetKindPolicyProposal     FleetKind = "policy_proposal"      // an Orchestrator set_policy approval card
+	FleetKindMachineLabels      FleetKind = "machine_labels"       // one machine's operator labels (Labels, WorkerID)
+	FleetKindMachineGroups      FleetKind = "machine_groups"       // every saved machine group
+	FleetKindChatScope          FleetKind = "chat_scope"           // an Orchestrator chat's machines (ChatScope)
+	FleetKindIssueScope         FleetKind = "issue_scope"          // an issue's Run on (ChatScope)
+	FleetKindPerson             FleetKind = "person"               // a login's display name
+	FleetKindStall              FleetKind = "stall"                // a session's stall state
+	FleetKindStallDeleted       FleetKind = "stall_deleted"        // a cleared stall (DeletedID, the chat id)
+	FleetKindPipelineRun        FleetKind = "pipeline_run"         // a pipeline run with its steps
+	FleetKindDeploy             FleetKind = "deploy"               // a deploy with its targets
+	FleetKindEnvironment        FleetKind = "environment"          // an environment
+	FleetKindRelease            FleetKind = "release"              // a release
+	FleetKindIncident           FleetKind = "incident"             // an incident
+	FleetKindRunbook            FleetKind = "runbook"              // a runbook application, proof or revision
+	FleetKindMaintenance        FleetKind = "maintenance"          // a maintenance schedule
+	FleetKindDeployHead         FleetKind = "deploy_head"          // a repo's head the release gate looks at
+	FleetKindAlertSource        FleetKind = "alert_source"         // an alert source
+	FleetKindRegistryPush       FleetKind = "registry_push"        // a push of a pipeline image to an external registry
+	FleetKindTurnSnapshot       FleetKind = "turn_snapshot"        // one turn's snapshots of one repo
+	FleetKindReviewRound        FleetKind = "review_round"         // a review round
+	FleetKindReviewComment      FleetKind = "review_comment"       // an inline review comment
+	FleetKindReviewGuide        FleetKind = "review_guide"         // a Change Guide
+	FleetKindEpicMerge          FleetKind = "epic_merge"           // a child's fan-in to its epic
+	FleetKindEpicFinal          FleetKind = "epic_final"           // an epic's final gate
+)
+
 type FleetUpdatePayload struct {
-	Kind    string `json:"kind"` // "worker" | "task" | "event" | "project" | "repo" | "issue" | "issue_edge" | "*_deleted"
-	Worker  any    `json:"worker,omitzero"`
-	Task    any    `json:"task,omitzero"`
-	Event   any    `json:"event,omitzero"`
-	Project any    `json:"project,omitzero"`
-	Repo    any    `json:"repo,omitzero"`
-	Issue   any    `json:"issue,omitzero"`
+	Kind    FleetKind `json:"kind"`
+	Worker  any       `json:"worker,omitzero"`
+	Task    any       `json:"task,omitzero"`
+	Event   any       `json:"event,omitzero"`
+	Project any       `json:"project,omitzero"`
+	Repo    any       `json:"repo,omitzero"`
+	Issue   any       `json:"issue,omitzero"`
 	// IssueEdge carries a blocked_by edge when Kind is "issue_edge" or "issue_edge_deleted".
 	IssueEdge any `json:"issue_edge,omitzero"`
 	// Audit carries a new fleet audit log entry when Kind is "audit" (additive).

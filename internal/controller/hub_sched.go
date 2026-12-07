@@ -339,7 +339,7 @@ func (h *Hub) scheduleQueuedTasks(ctx context.Context, waits *[]placementWait) b
 		}
 		if updated, err := h.store.GetTask(ctx, t.ID); err == nil {
 			h.recordTaskTransition(ctx, updated, protocol.TaskStatusQueued, causeScheduler, "placed on "+w.Name)
-			h.broadcastFleetUpdate("task", updated)
+			h.broadcastFleetUpdate(protocol.FleetKindTask, updated)
 		}
 	}
 	return true

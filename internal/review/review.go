@@ -472,5 +472,5 @@ type CI interface {
 
 // Updates tells browsers about the domain's records (fleet.update).
 type Updates interface {
-	Broadcast(kind string, item any)
+	Broadcast(kind protocol.FleetKind, item any)
 }

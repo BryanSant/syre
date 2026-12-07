@@ -198,7 +198,7 @@ func (c coreReviewers) Create(ctx context.Context, req review.ReviewerRequest) (
 	if err := h.store.CreateChatSession(ctx, cs); err != nil {
 		return review.Reviewer{}, err
 	}
-	h.broadcastFleetUpdate("chat_session", cs)
+	h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 	return review.Reviewer{ChatID: cs.ID, Agent: cs.Agent}, nil
 }
 
@@ -266,7 +266,7 @@ func (c coreReviewRuns) Escalate(ctx context.Context, run review.Run) {
 		return
 	}
 	if updated, changed, err := c.h.store.ReleaseIssue(ctx, tk.ID, store.IssueStatusAwaitingDecision); err == nil && changed {
-		c.h.broadcastFleetUpdate("issue", updated)
+		c.h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 		c.h.pulseIssueTransition(ctx, updated, task, run.Digest, "")
 	}
 }

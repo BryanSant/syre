@@ -13,6 +13,7 @@ import {
   type ChatSession,
   type ChatToolCard,
   type Envelope,
+  type FleetKind,
   type Issue,
   type IssueEdge,
   type PolicyDirective,
@@ -96,7 +97,7 @@ export type ConnectionState = 'connected' | 'connecting' | 'disconnected';
 type PtyListener = (ev: PtyFrameEvent) => void;
 type AgentLoginListener = (ev: AgentLoginEvent) => void;
 /** A fleet.update payload as a domain's own store reads it: its kind and its record's key. */
-export type FleetUpdateFrame = { kind: string } & Record<string, unknown>;
+export type FleetUpdateFrame = { kind: FleetKind } & Record<string, unknown>;
 type FleetUpdateListener = (p: FleetUpdateFrame) => void;
 
 /** After this many consecutive failed handshakes, re-check the session via /api/auth/me. */
@@ -356,7 +357,7 @@ export class SyreSocketService {
       case 'fleet.update': {
         const p = env.payload as
           | {
-              kind: string;
+              kind: FleetKind;
               worker?: Worker;
               task?: Task;
               event?: TaskEvent;

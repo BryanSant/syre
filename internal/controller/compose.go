@@ -709,7 +709,9 @@ func (d downloadScopes) AcceptsDownload(ctx context.Context, machine, scope stri
 // browserUpdates tells the web app about a domain's records (fleet.update).
 type browserUpdates struct{ h *Hub }
 
-func (b browserUpdates) Broadcast(kind string, item any) { b.h.broadcastFleetUpdate(kind, item) }
+func (b browserUpdates) Broadcast(kind protocol.FleetKind, item any) {
+	b.h.broadcastFleetUpdate(kind, item)
+}
 
 // deployErr makes a store error the deploy domain's.
 func deployErr(err error) error {
@@ -863,7 +865,7 @@ func (h *Hub) fileSystemIssue(ctx context.Context, tmpl store.Issue, marker, rep
 	h.appendIssueEvent(ctx, tk.ID, incidentCaller, store.IssueEventCreated, map[string]any{
 		"title": tk.Title, "kind": tk.Kind, "status": tk.Status, "priority": tk.Priority, "labels": tk.Labels,
 	})
-	h.broadcastFleetUpdate("issue", tk)
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, tk)
 	h.kickScheduler()
 	return tk, nil
 }
@@ -937,7 +939,7 @@ func (c coreIssues) requeue(ctx context.Context, issueID string) error {
 		return incidentErr(err)
 	}
 	h.appendIssueEvent(ctx, tk.ID, incidentCaller, store.IssueEventTransitioned, map[string]any{"from": prev, "to": updated.Status})
-	h.broadcastFleetUpdate("issue", updated)
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 	h.kickScheduler()
 	return nil
 }
@@ -954,7 +956,7 @@ func (c coreIssues) Hold(ctx context.Context, issueID, summary string) error {
 		if err != nil {
 			return incidentErr(err)
 		}
-		h.broadcastFleetUpdate("hold", hd)
+		h.broadcastFleetUpdate(protocol.FleetKindHold, hd)
 		ec := cause
 		ec.HoldID = hd.ID
 		h.recordFleetEvent(ctx, store.FleetEvent{

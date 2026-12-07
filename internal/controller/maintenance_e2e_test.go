@@ -101,7 +101,7 @@ func TestMaintenanceEndToEnd(t *testing.T) {
 	tokenbudget.Assert(t, "pulse_with_maintenance_tripped", pulse, tokenbudget.Pulse)
 	expectWhere(t, browser, protocol.MsgFleetUpdate, 3*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.FleetUpdatePayload](env)
-		return p.Kind == maintenance.UpdateKind && strings.Contains(string(env.Payload), `"verdict":"fail"`) && strings.Contains(string(env.Payload), sch.SID)
+		return p.Kind == protocol.FleetKindMaintenance && strings.Contains(string(env.Payload), `"verdict":"fail"`) && strings.Contains(string(env.Payload), sch.SID)
 	})
 
 	// Run again: still failing. The count goes up; nothing else.

@@ -59,7 +59,7 @@ func (s *FleetService) CloseTerminal(ctx context.Context, taskID string) (Action
 	if id, err := s.store.AppendEvent(ctx, ev); err == nil {
 		ev.ID = id
 	}
-	h.broadcastFleetUpdate("event", ev)
+	h.broadcastFleetUpdate(protocol.FleetKindEvent, ev)
 	return ActionResult{OK: true, TaskID: t.ID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil
 }
 

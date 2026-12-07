@@ -232,7 +232,7 @@ func (h *Hub) afterPolicyChanged(ctx context.Context, wk store.Worker, prev, nex
 		if view.Status == store.WorkerOnline && !h.IsWorkerConnected(wk.ID) {
 			view.Status = store.WorkerOffline
 		}
-		h.broadcastFleetUpdate("worker", view)
+		h.broadcastFleetUpdate(protocol.FleetKindWorker, view)
 	}
 	h.kickScheduler()
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -593,7 +594,7 @@ func (s *Server) createHostedRepo(w http.ResponseWriter, r *http.Request, projec
 	}
 	s.hub.recordAudit(ctx, store.AuditEvent{Action: "repo.hosted.create", Message: "Created hosted repo " + name,
 		MetaJSON: auditMeta(map[string]any{"repo": created.SID, "imported": strings.TrimSpace(req.ImportURL) != ""})})
-	s.hub.broadcastFleetUpdate("repo", created)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, created)
 	writeJSON(w, http.StatusCreated, s.repoViews(r, []store.Repo{created}, false)[0])
 }
 

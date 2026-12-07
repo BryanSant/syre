@@ -41,7 +41,7 @@ func TestWireOmitZero(t *testing.T) {
 		{"metrics", WorkerMetrics{CPUPercent: 1}, `{"cpu_percent":1,"mem_used_mb":0,"mem_total_mb":0,"loadavg":0}`},
 		{"task start", TaskStartPayload{TaskID: "t"}, `{"task_id":"t","agent":"","workdir":"","use_worktree":false,"prompt":"","mode":"","permission_mode":"","timeout_seconds":0}`},
 		// An `any` field holding an empty value is still sent (only nil is omitted).
-		{"fleet accounts", FleetUpdatePayload{Kind: "agent_accounts", Accounts: []AgentAccount{}}, `{"kind":"agent_accounts","accounts":[]}`},
+		{"fleet accounts", FleetUpdatePayload{Kind: FleetKindAgentAccounts, Accounts: []AgentAccount{}}, `{"kind":"agent_accounts","accounts":[]}`},
 		{"chat tool", ChatToolPayload{SessionID: "s", Result: ""}, `{"session_id":"s","call_id":"","name":"","result":"","status":""}`},
 	}
 	for _, tc := range cases {

@@ -363,7 +363,7 @@ func (h *Hub) startOrchestratorIssueTask(ctx context.Context, t store.Task) {
 	if err != nil {
 		return
 	}
-	h.broadcastFleetUpdate("issue", updated)
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 }
 
 // finishOrchestratorIssueTask transitions an unleased issue linked to a non-direct task
@@ -1082,6 +1082,6 @@ func (h *Hub) fileFollowupsToBacklog(ctx context.Context, tk store.Issue, task *
 			continue
 		}
 		existing[strings.ToLower(title)] = true
-		h.broadcastFleetUpdate("issue", created)
+		h.broadcastFleetUpdate(protocol.FleetKindIssue, created)
 	}
 }

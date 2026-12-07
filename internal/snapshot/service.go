@@ -493,7 +493,7 @@ func (s *Service) finish(ctx context.Context, dir string, row Snapshot) error {
 	}
 	if s.updates != nil {
 		row.State, row.Stats, row.Files, row.StoredAt = StateStored, diff.Stats, diff.Files, at
-		s.updates.Broadcast("turn_snapshot", repoView(row))
+		s.updates.Broadcast(protocol.FleetKindTurnSnapshot, repoView(row))
 	}
 	stored := protocol.SnapshotStored{ChatSID: row.ChatSID, Seq: row.Seq, Repo: row.Repo, Checkout: row.Checkout}
 	if err := s.fleet.Send(row.MachineID, protocol.MsgSnapshotStored, stored); err != nil {

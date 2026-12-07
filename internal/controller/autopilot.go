@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -245,7 +246,7 @@ func (h *Hub) broadcastAutopilotUpdate(ctx context.Context) {
 	if !hasClients {
 		return
 	}
-	h.broadcastFleetUpdate("autopilot", h.AutopilotState(context.WithoutCancel(ctx)))
+	h.broadcastFleetUpdate(protocol.FleetKindAutopilot, h.AutopilotState(context.WithoutCancel(ctx)))
 }
 
 // SetProjectAutopilot turns autopilot Play on or off for one project, recording an
@@ -291,7 +292,7 @@ func (h *Hub) SetProjectAutopilot(ctx context.Context, projectID string, play bo
 		Summary:  msg,
 		MetaJSON: meta,
 	})
-	h.broadcastFleetUpdate("project", proj)
+	h.broadcastFleetUpdate(protocol.FleetKindProject, proj)
 	h.broadcastAutopilotUpdate(ctx)
 	if play && !h.fleetPaused(ctx) {
 		h.kickScheduler()
@@ -338,7 +339,7 @@ func (h *Hub) SetGlobalAutopilot(ctx context.Context, play bool) (AutopilotState
 		MetaJSON: meta,
 	})
 	state := h.AutopilotState(ctx)
-	h.broadcastFleetUpdate("autopilot", state)
+	h.broadcastFleetUpdate(protocol.FleetKindAutopilot, state)
 	if play && !h.fleetPaused(ctx) {
 		h.kickScheduler()
 	}
@@ -361,7 +362,7 @@ func (h *Hub) finishProjectAutopilot(ctx context.Context, proj store.Project) bo
 		return false
 	}
 	h.setProjectAutopilotFinished(proj.ID, true)
-	h.broadcastFleetUpdate("project", proj)
+	h.broadcastFleetUpdate(protocol.FleetKindProject, proj)
 	h.broadcastAutopilotUpdate(wctx)
 
 	sysCtx := withCause(

@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/gitutil"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
 )
 
@@ -105,7 +106,7 @@ func (s *Service) AddComment(ctx context.Context, n NewComment) (Comment, error)
 	if err != nil {
 		return Comment{}, err
 	}
-	s.broadcast("review_comment", c)
+	s.broadcast(protocol.FleetKindReviewComment, c)
 	return c, nil
 }
 
@@ -194,7 +195,7 @@ func (s *Service) UpdateComment(ctx context.Context, ref string, p CommentPatch)
 	if err := s.store.UpdateComment(ctx, c); err != nil {
 		return Comment{}, err
 	}
-	s.broadcast("review_comment", c)
+	s.broadcast(protocol.FleetKindReviewComment, c)
 	return c, nil
 }
 
@@ -391,7 +392,7 @@ func (s *Service) OnTurnSnapshotted(ctx context.Context, _ events.Meta, ev snaps
 		if err := s.store.UpdateComment(ctx, c); err != nil {
 			return err
 		}
-		s.broadcast("review_comment", c)
+		s.broadcast(protocol.FleetKindReviewComment, c)
 	}
 	return nil
 }

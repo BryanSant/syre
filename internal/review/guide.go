@@ -12,6 +12,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
 )
 
@@ -400,8 +401,8 @@ func (s *Service) StartCrossReview(ctx context.Context, run Run) bool {
 		s.logger.Warn("cross-review: reviewer dispatch failed; completing without review", "issue_id", run.IssueID, "err", err)
 		return false
 	}
-	s.broadcast("review_round", r)
-	s.broadcast("review_guide", g)
+	s.broadcast(protocol.FleetKindReviewRound, r)
+	s.broadcast(protocol.FleetKindReviewGuide, g)
 	return true
 }
 
@@ -448,7 +449,7 @@ func (s *Service) failGuide(ctx context.Context, g Guide, why string) {
 	if ok, err := s.store.FinishGuide(ctx, g); err != nil {
 		s.logger.Warn("record a failed guide failed", "guide", g.ID, "err", err)
 	} else if ok {
-		s.broadcast("review_guide", g)
+		s.broadcast(protocol.FleetKindReviewGuide, g)
 	}
 }
 
@@ -464,7 +465,7 @@ func (s *Service) failRound(ctx context.Context, r Round, g Guide, why string) b
 	}
 	if ok {
 		s.kick()
-		s.broadcast("review_round", d)
+		s.broadcast(protocol.FleetKindReviewRound, d)
 	}
 	return ok
 }
@@ -538,7 +539,7 @@ func (s *Service) finishReviewer(ctx context.Context, chatID string, round *Roun
 		if ok, err := s.store.FinishGuide(ctx, g); err != nil {
 			s.logger.Warn("store a guide failed", "guide", g.ID, "err", err)
 		} else if ok {
-			s.broadcast("review_guide", g)
+			s.broadcast(protocol.FleetKindReviewGuide, g)
 		}
 	}
 	if chatID != "" {
@@ -568,7 +569,7 @@ func (s *Service) finishReviewer(ctx context.Context, chatID string, round *Roun
 		return // processed already
 	}
 	s.kick()
-	s.broadcast("review_round", decided)
+	s.broadcast(protocol.FleetKindReviewRound, decided)
 	run := Run{IssueID: decided.IssueID, AuthorChatID: decided.ChatID, TaskID: decided.TaskID, Digest: decided.Digest, Summary: decided.Summary}
 	agent := cmp.Or(decided.ReviewerAgent, "agent")
 	var body string
@@ -745,7 +746,7 @@ func (s *Service) Generate(ctx context.Context, task string) (Guide, error) {
 		s.failGuide(ctx, g, "the guide's writer could not start: "+err.Error())
 		return Guide{}, err
 	}
-	s.broadcast("review_guide", g)
+	s.broadcast(protocol.FleetKindReviewGuide, g)
 	return g, nil
 }
 

@@ -119,7 +119,7 @@ func (h *Hub) broadcastCredentialsChanged(ctx context.Context) {
 	for _, p := range profiles {
 		metas = append(metas, credentialProfileToMeta(p))
 	}
-	h.broadcastFleetUpdate("credentials", metas)
+	h.broadcastFleetUpdate(protocol.FleetKindCredentials, metas)
 	// The subscriptions are the fleet's accounts: their names, states and keepers follow.
 	h.broadcastAccounts(ctx)
 	h.assignKeepersSoon()

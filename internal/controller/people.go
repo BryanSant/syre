@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/realname"
 )
 
@@ -148,6 +149,6 @@ func (s *Server) handleSetMyName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := personView{Login: login, DisplayName: s.hub.displayName(r.Context(), login), Override: name}
-	s.hub.broadcastFleetUpdate("person", v)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindPerson, v)
 	writeJSON(w, http.StatusOK, v)
 }

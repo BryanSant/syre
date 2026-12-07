@@ -655,7 +655,7 @@ func (s *Server) handleSetWorkerDefaultShell(w http.ResponseWriter, r *http.Requ
 	if view.Status == store.WorkerOnline && !s.hub.IsWorkerConnected(wk.ID) {
 		view.Status = store.WorkerOffline
 	}
-	s.hub.broadcastFleetUpdate("worker", view)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindWorker, view)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "default_shell": shell, "worker": view})
 }
 
@@ -684,7 +684,7 @@ func (s *Server) handleSetWorkerAgentsUseGitBash(w http.ResponseWriter, r *http.
 	if view.Status == store.WorkerOnline && !s.hub.IsWorkerConnected(wk.ID) {
 		view.Status = store.WorkerOffline
 	}
-	s.hub.broadcastFleetUpdate("worker", view)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindWorker, view)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "agents_use_git_bash": body.AgentsUseGitBash, "worker": view})
 }
 
@@ -721,7 +721,7 @@ func (s *Server) handleDeleteWorker(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	s.hub.broadcastFleetUpdate("worker_deleted", id)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindWorkerDeleted, id)
 	msg := "Removed worker"
 	if name != "" {
 		msg += " " + name
@@ -1159,7 +1159,7 @@ func (s *Server) handleGitCommit(w http.ResponseWriter, r *http.Request) {
 		if id, err := s.store.AppendEvent(r.Context(), ev); err == nil {
 			ev.ID = id
 		}
-		s.hub.broadcastFleetUpdate("event", ev)
+		s.hub.broadcastFleetUpdate(protocol.FleetKindEvent, ev)
 	}
 	if res.OK {
 		s.hub.recordAudit(r.Context(), store.AuditEvent{

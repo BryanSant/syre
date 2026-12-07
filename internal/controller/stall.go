@@ -761,7 +761,7 @@ func (h *Hub) stallStep(ctx context.Context, chatID string, cfg stallConfig) {
 		}
 	}
 	if changed {
-		h.broadcastFleetUpdate("stall", view)
+		h.broadcastFleetUpdate(protocol.FleetKindStall, view)
 	}
 	for _, a := range acts {
 		h.stallAct(ctx, cs, view, a)
@@ -803,7 +803,7 @@ func (h *Hub) stallSave(ctx context.Context, chatID string) {
 		}
 	}
 	if changed {
-		h.broadcastFleetUpdate("stall", view)
+		h.broadcastFleetUpdate(protocol.FleetKindStall, view)
 	}
 }
 
@@ -824,7 +824,7 @@ func (h *Hub) stallForget(ctx context.Context, chatID string) {
 	h.stalls.mu.Unlock()
 	if had && h.store != nil {
 		_ = h.store.DeleteSessionStall(ctx, chatID)
-		h.broadcastFleetUpdate("stall_deleted", chatID)
+		h.broadcastFleetUpdate(protocol.FleetKindStallDeleted, chatID)
 	}
 }
 

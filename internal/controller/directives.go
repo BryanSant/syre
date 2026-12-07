@@ -320,7 +320,7 @@ func (h *Hub) recordDirective(ctx context.Context, d store.Directive, action, au
 		Message:  msg,
 		MetaJSON: meta,
 	})
-	h.broadcastFleetUpdate("directive", d)
+	h.broadcastFleetUpdate(protocol.FleetKindDirective, d)
 }
 
 func (h *Hub) afterDirectiveChanged(ctx context.Context, d store.Directive, ended bool) {

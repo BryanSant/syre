@@ -288,7 +288,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	h.assignKeepersSoon()
 	helloView := toWorkerView(wModel, h.slotUse(ctx)[wc.id], nil)
 	helloView.Facts = hello.Worker.Facts
-	h.broadcastFleetUpdate("worker", helloView)
+	h.broadcastFleetUpdate(protocol.FleetKindWorker, helloView)
 
 	// Agent chats that were working on this worker lost their turn with the old
 	// connection, unless it still runs there. With a replay pending, that waits until
@@ -416,7 +416,7 @@ func (h *Hub) markLinkDead(workerID string) {
 	changed, err := h.store.MarkWorkerOffline(ctx, workerID)
 	if err == nil && changed {
 		if w, err := h.store.GetWorker(ctx, workerID); err == nil {
-			h.broadcastFleetUpdate("worker", toWorkerView(w, 0, nil))
+			h.broadcastFleetUpdate(protocol.FleetKindWorker, toWorkerView(w, 0, nil))
 		}
 	}
 	cancel()
@@ -629,7 +629,7 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 		explicitCap := f.explicitCap[w.ID]
 		full := explicitCap > 0 && occupied >= explicitCap
 		h.updateLoadWithHeadroom(wc.id, metrics, hr, cores, full, time.Now(), env.Seq)
-		h.broadcastFleetUpdate("worker", toWorkerView(w, occupied, p.Metrics))
+		h.broadcastFleetUpdate(protocol.FleetKindWorker, toWorkerView(w, occupied, p.Metrics))
 		h.rescheduleIfAdmitted(ctx, w)
 	}
 }
@@ -651,7 +651,7 @@ func (h *Hub) onWorkerFacts(ctx context.Context, wc *workerConn, env protocol.En
 		view := toWorkerView(w, h.slotUse(ctx)[wc.id], h.WorkerMetrics(wc.id))
 		facts := p.Facts
 		view.Facts = &facts
-		h.broadcastFleetUpdate("worker", view)
+		h.broadcastFleetUpdate(protocol.FleetKindWorker, view)
 	}
 }
 
@@ -900,7 +900,7 @@ func (h *Hub) onTaskEvent(ctx context.Context, wc *workerConn, env protocol.Enve
 	if id, err := h.store.AppendEvent(ctx, ev); err == nil {
 		ev.ID = id
 	}
-	h.broadcastFleetUpdate("event", ev)
+	h.broadcastFleetUpdate(protocol.FleetKindEvent, ev)
 }
 
 // broadcastUsageSummary pushes the current usage and quota summary to every client.

@@ -436,7 +436,7 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 				}
 				byID[proj.ID] = proj
 				byLowerName[lower] = proj
-				s.hub.broadcastFleetUpdate("project", proj)
+				s.hub.broadcastFleetUpdate(protocol.FleetKindProject, proj)
 			}
 		} else {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "project_id or project_name is required for each item"})
@@ -497,7 +497,7 @@ func (s *Server) handleApplyProjectDiscovery(w http.ResponseWriter, r *http.Requ
 		// Clear any prior ignore entry for this repo now that the user explicitly adopted it.
 		_ = s.store.UnignoreRepo(ctx, normRemote)
 
-		s.hub.broadcastFleetUpdate("repo", repo)
+		s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, repo)
 		if _, seen := touchedRepos[repo.ID]; !seen {
 			repoOrder = append(repoOrder, repo.ID)
 		}

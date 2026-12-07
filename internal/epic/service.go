@@ -373,7 +373,7 @@ func (s *Service) fanIn(ctx context.Context, epic Issue, m Merge, all []Merge) e
 	}
 	fail := func(why string) error {
 		m.State, m.Error, m.UpdatedAt = MergeFailed, why, s.now().UTC()
-		s.broadcast("epic_merge", m)
+		s.broadcast(protocol.FleetKindEpicMerge, m)
 		return s.store.PutMerge(ctx, m)
 	}
 	if st == nil {
@@ -425,7 +425,7 @@ func (s *Service) fanIn(ctx context.Context, epic Issue, m Merge, all []Merge) e
 		m.Resolution = fix.ID
 		s.work.Note(ctx, epic.ID, fmt.Sprintf("Merging %s into %s conflicts in %s: %s resolves it.", child.Ref, br.Name,
 			strings.Join(res.Conflicts, ", "), fix.Ref))
-		s.broadcast("epic_merge", m)
+		s.broadcast(protocol.FleetKindEpicMerge, m)
 		return s.store.PutMerge(ctx, m)
 	}
 	if merr != nil {
@@ -446,7 +446,7 @@ func (s *Service) fanIn(ctx context.Context, epic Issue, m Merge, all []Merge) e
 	if err := s.store.PutMerge(ctx, m); err != nil {
 		return err
 	}
-	s.broadcast("epic_merge", m)
+	s.broadcast(protocol.FleetKindEpicMerge, m)
 	// A resolution issue's work holds the merge it resolved.
 	for _, other := range all {
 		if other.Resolution == m.IssueID && other.RepoID == m.RepoID && other.State == MergeConflict {
@@ -454,7 +454,7 @@ func (s *Service) fanIn(ctx context.Context, epic Issue, m Merge, all []Merge) e
 			if err := s.store.PutMerge(ctx, other); err != nil {
 				return err
 			}
-			s.broadcast("epic_merge", other)
+			s.broadcast(protocol.FleetKindEpicMerge, other)
 		}
 	}
 	s.logger.Info("merged a child into its epic's integration branch", "epic", epic.SID, "issue", m.IssueSID, "repo", m.Repo,
@@ -462,7 +462,7 @@ func (s *Service) fanIn(ctx context.Context, epic Issue, m Merge, all []Merge) e
 	return nil
 }
 
-func (s *Service) broadcast(kind string, item any) {
+func (s *Service) broadcast(kind protocol.FleetKind, item any) {
 	if s.updates != nil {
 		s.updates.Broadcast(kind, item)
 	}
@@ -728,7 +728,7 @@ func (s *Service) putFinal(ctx context.Context, f Final) {
 	if err := s.store.PutFinal(ctx, f); err != nil {
 		s.logger.Warn("record an epic's final gate failed", "epic_id", f.EpicID, "err", err)
 	}
-	s.broadcast("epic_final", f)
+	s.broadcast(protocol.FleetKindEpicFinal, f)
 }
 
 // runGate sends the gate to machine and waits for its answer.

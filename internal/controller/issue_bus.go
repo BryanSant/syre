@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/signals"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -796,7 +797,7 @@ func (h *Hub) IssueNext(ctx context.Context, c IssueCaller, in IssueNextIn) (*Is
 			"actor":       c.Actor,
 			"session_id":  c.SessionID,
 		})
-		h.broadcastFleetUpdate("issue", claimed)
+		h.broadcastFleetUpdate(protocol.FleetKindIssue, claimed)
 		det, err := h.buildIssueDetail(ctx, claimed, nil)
 		if err != nil {
 			return nil, err
@@ -1050,7 +1051,7 @@ func (h *Hub) IssueCreate(ctx context.Context, c IssueCaller, items []IssueCreat
 		h.appendIssueEvent(ctx, tk.ID, c, store.IssueEventCreated, map[string]any{
 			"title": tk.Title, "kind": tk.Kind, "status": tk.Status, "priority": tk.Priority,
 		})
-		h.broadcastFleetUpdate("issue", tk)
+		h.broadcastFleetUpdate(protocol.FleetKindIssue, tk)
 		created = append(created, tk)
 	}
 	return created, nil
@@ -1168,7 +1169,7 @@ func (h *Hub) IssueUpdate(ctx context.Context, c IssueCaller, updates []IssueUpd
 			return results, asIssueError(err)
 		}
 		h.appendIssueEvent(ctx, updated.ID, c, store.IssueEventUpdated, map[string]any{"fields": u.Set})
-		h.broadcastFleetUpdate("issue", updated)
+		h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 		results = append(results, updated)
 	}
 	return results, nil
@@ -1210,7 +1211,7 @@ func (h *Hub) IssueClaim(ctx context.Context, c IssueCaller, id string) (store.I
 		"actor":       c.Actor,
 		"session_id":  c.SessionID,
 	})
-	h.broadcastFleetUpdate("issue", claimed)
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, claimed)
 	return claimed, nil
 }
 
@@ -1243,7 +1244,7 @@ func (h *Hub) IssueRelease(ctx context.Context, c IssueCaller, id, nextStatus st
 		return store.Issue{}, asIssueError(err)
 	}
 	h.appendIssueEvent(ctx, released.ID, c, store.IssueEventReleased, map[string]any{"status": released.Status})
-	h.broadcastFleetUpdate("issue", released)
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, released)
 	return released, nil
 }
 
@@ -1305,7 +1306,7 @@ func (h *Hub) IssueTransition(ctx context.Context, c IssueCaller, in IssueTransi
 	if isClosedStatus(updated.Status) && h.SignalsStore() != nil {
 		_ = h.SignalsStore().CloseScope(ctx, updated.SID, signals.DefaultCloseGrace)
 	}
-	h.broadcastFleetUpdate("issue", updated)
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 	return updated, nil
 }
 
@@ -1393,7 +1394,7 @@ func (h *Hub) IssueCheck(ctx context.Context, c IssueCaller, in IssueCheckIn) (s
 	}
 	prog := acceptanceProgress(updated.Acceptance)
 	h.appendIssueEvent(ctx, updated.ID, c, store.IssueEventChecked, map[string]any{"progress": prog})
-	h.broadcastFleetUpdate("issue", updated)
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 	return updated, prog, nil
 }
 
@@ -1463,7 +1464,7 @@ func (h *Hub) IssueAsk(ctx context.Context, c IssueCaller, in IssueAskIn) (*Issu
 	h.appendIssueEvent(ctx, tk.ID, c, store.IssueEventAsked, map[string]any{
 		"question_id": created.ID, "question_sid": created.SID,
 	})
-	h.broadcastFleetUpdate("question", created)
+	h.broadcastFleetUpdate(protocol.FleetKindQuestion, created)
 
 	out := &IssueAskOut{
 		IssueRef:   store.IssueRef(tk),

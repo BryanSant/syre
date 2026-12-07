@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -102,7 +103,7 @@ func (h *Hub) createOverride(ctx context.Context, chatID string, in requestOverr
 	if err != nil {
 		return o, err
 	}
-	h.broadcastFleetUpdate("override", o)
+	h.broadcastFleetUpdate(protocol.FleetKindOverride, o)
 	who := "The orchestrator"
 	if cs, err := h.store.GetChatSession(ctx, chatID); err == nil {
 		who = fmt.Sprintf("The orchestrator (chat %s)", cs.SID)
@@ -246,7 +247,7 @@ func (h *Hub) applyOverrideDecision(ctx context.Context, o store.Override, appro
 	if cur, err := h.store.GetOverride(ctx, o.ID); err == nil {
 		o = cur
 	}
-	h.broadcastFleetUpdate("override", o)
+	h.broadcastFleetUpdate(protocol.FleetKindOverride, o)
 	scope := h.overrideScopeLabel(ctx, o)
 	var msg string
 	who := "The user"
@@ -324,7 +325,7 @@ func (h *Hub) useOverride(ctx context.Context, o store.Override) {
 	if err != nil {
 		return
 	}
-	h.broadcastFleetUpdate("override", cur)
+	h.broadcastFleetUpdate(protocol.FleetKindOverride, cur)
 	if cur.UseCount == 1 {
 		h.recordFleetEvent(ctx, store.FleetEvent{
 			Kind: EventKindOverride, Action: "used", WorkerID: cur.WorkerID, ChatID: cur.ChatID,
@@ -354,7 +355,7 @@ func (h *Hub) expireOverrides(ctx context.Context, now time.Time) {
 		if err != nil {
 			continue
 		}
-		h.broadcastFleetUpdate("override", cur)
+		h.broadcastFleetUpdate(protocol.FleetKindOverride, cur)
 		usage := "it was never used"
 		if cur.UseCount > 0 {
 			usage = fmt.Sprintf("it was used %d time%s", cur.UseCount, plural(cur.UseCount))

@@ -52,7 +52,7 @@ func (h *Hub) saveReview(ctx context.Context, taskID, chatID string, change func
 	if err != nil {
 		return saved, err
 	}
-	h.broadcastFleetUpdate("review", saved)
+	h.broadcastFleetUpdate(protocol.FleetKindReview, saved)
 	return saved, nil
 }
 
@@ -341,7 +341,7 @@ func (h *Hub) appendTaskEvent(ctx context.Context, taskID, kind, msg string) {
 	ev := store.TaskEvent{TaskID: taskID, Kind: kind, Message: msg, CreatedAt: time.Now().UTC()}
 	if id, err := h.store.AppendEvent(ctx, ev); err == nil {
 		ev.ID = id
-		h.broadcastFleetUpdate("event", ev)
+		h.broadcastFleetUpdate(protocol.FleetKindEvent, ev)
 	}
 }
 

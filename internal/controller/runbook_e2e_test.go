@@ -195,7 +195,7 @@ func TestRunbookEndToEnd(t *testing.T) {
 	// Browsers hear of it (fleet.update kind runbook).
 	expectWhere(t, browser, protocol.MsgFleetUpdate, 3*time.Second, func(env protocol.Envelope) bool {
 		p, _ := protocol.DecodePayload[protocol.FleetUpdatePayload](env)
-		return p.Kind == runbook.UpdateKind && strings.Contains(string(env.Payload), `"state":"awaiting_approval"`) &&
+		return p.Kind == protocol.FleetKindRunbook && strings.Contains(string(env.Payload), `"state":"awaiting_approval"`) &&
 			strings.Contains(string(env.Payload), app.SID)
 	})
 

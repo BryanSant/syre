@@ -170,7 +170,7 @@ func (s *FleetService) createNewTaskIssue(ctx context.Context, projectRef, repoR
 			bindErr = errors.Join(bindErr, err)
 		}
 	}
-	s.hub.broadcastFleetUpdate("issue", tk)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, tk)
 	if bindErr != nil {
 		return tk, projectID, repos, &NewTaskDispatchError{Issue: tk, Err: fmt.Errorf("binding its repos: %w", bindErr)}
 	}

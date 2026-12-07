@@ -414,7 +414,7 @@ func (m *migration) takeLease(ctx context.Context) error {
 	}
 	m.leaseTaken = true
 	*m.issue = updated
-	h.broadcastFleetUpdate("issue", updated)
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 	return nil
 }
 
@@ -454,7 +454,7 @@ func (m *migration) giveBackLease(ctx context.Context) {
 		return
 	}
 	m.leaseTaken = false
-	h.broadcastFleetUpdate("issue", updated)
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 }
 
 func (m *migration) run(ctx context.Context) error {
@@ -726,7 +726,7 @@ func (m *migration) stoppingEvent(ctx context.Context) {
 	if id, err := m.h.store.AppendEvent(ctx, ev); err == nil {
 		ev.ID = id
 	}
-	m.h.broadcastFleetUpdate("event", ev)
+	m.h.broadcastFleetUpdate(protocol.FleetKindEvent, ev)
 }
 
 // stopChat stops an issue chat on A: its turn is cancelled (with the grace period) and
@@ -1196,7 +1196,7 @@ func (m *migration) startChat(ctx context.Context, old store.Task, note string) 
 		return fmt.Errorf("create the chat on %s: %w", m.toName, err)
 	}
 	m.res.NewChatID, m.res.NewChatSID = cs.ID, cs.SID
-	h.broadcastFleetUpdate("chat_session", cs)
+	h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 	m.newAttempt(ctx, old, task, cs.ID, cs.AccountID)
 	if err := h.sendAgentChat(withCause(ctx, m.cause), cs, chatSendRequest{SessionID: cs.ID, Content: note}); err != nil {
 		_, _ = h.setTaskStatus(ctx, task.ID, protocol.TaskStatusCanceled, "migration failed: "+err.Error(), "", nil, m.cause) //nolint:errcheck // the send's error is the one reported
@@ -1207,10 +1207,10 @@ func (m *migration) startChat(ctx context.Context, old store.Task, note string) 
 	m.res.Status = protocol.TaskStatusRunning
 	if nt, err := h.store.GetTask(ctx, task.ID); err == nil {
 		h.recordTaskTransition(ctx, nt, "", m.cause, "migrated issue "+tk.SID+" to "+m.toName)
-		h.broadcastFleetUpdate("task", nt)
+		h.broadcastFleetUpdate(protocol.FleetKindTask, nt)
 	}
 	if cur, err := h.store.GetIssue(ctx, tk.ID); err == nil {
-		h.broadcastFleetUpdate("issue", cur)
+		h.broadcastFleetUpdate(protocol.FleetKindIssue, cur)
 	}
 	return nil
 }
@@ -1237,7 +1237,7 @@ func (m *migration) taskEvent(ctx context.Context, taskID, msg string) {
 	if id, err := m.h.store.AppendEvent(ctx, ev); err == nil {
 		ev.ID = id
 	}
-	m.h.broadcastFleetUpdate("event", ev)
+	m.h.broadcastFleetUpdate(protocol.FleetKindEvent, ev)
 }
 
 // meta is the audit and timeline detail of the migration.

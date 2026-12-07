@@ -96,7 +96,7 @@ func (h *Hub) broadcastAgentProfilesChanged(ctx context.Context) {
 	for _, r := range recs {
 		out = append(out, recordToAgentProfile(r))
 	}
-	h.broadcastFleetUpdate("agent_profiles", out)
+	h.broadcastFleetUpdate(protocol.FleetKindAgentProfiles, out)
 }
 
 func (s *Server) registerAgentProfileRoutes() {

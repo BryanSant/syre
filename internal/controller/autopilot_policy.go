@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -262,7 +263,7 @@ func (s *Server) handlePutAutopilotPolicy(w http.ResponseWriter, r *http.Request
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("project", proj)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindProject, proj)
 	if !s.hub.fleetPaused(ctx) {
 		s.hub.kickScheduler()
 	}

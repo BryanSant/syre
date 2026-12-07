@@ -225,7 +225,7 @@ func (h *Hub) broadcastWorkerView(ctx context.Context, workerID string) {
 	if view.Status == store.WorkerOnline && wc == nil {
 		view.Status = store.WorkerOffline
 	}
-	h.broadcastFleetUpdate("worker", view)
+	h.broadcastFleetUpdate(protocol.FleetKindWorker, view)
 }
 
 // --- REST ---

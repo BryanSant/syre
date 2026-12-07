@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/BryanSant/syre/internal/blob"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/registry"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -164,7 +165,7 @@ func (s *Server) handleKeep(kind string) http.HandlerFunc {
 				writeKeepError(w, err)
 				return
 			}
-			s.hub.broadcastFleetUpdate("task", t)
+			s.hub.broadcastFleetUpdate(protocol.FleetKindTask, t)
 			s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "task.keep", TaskID: t.ID, WorkerID: t.WorkerID, Message: verb + " task " + t.SID})
 			writeJSON(w, http.StatusOK, map[string]any{"task": t})
 			return
@@ -178,7 +179,7 @@ func (s *Server) handleKeep(kind string) http.HandlerFunc {
 			writeKeepError(w, err)
 			return
 		}
-		s.hub.broadcastFleetUpdate("chat_session", cs)
+		s.hub.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "chat.keep", Message: verb + " chat " + cs.SID,
 			MetaJSON: auditMeta(map[string]any{"chat_id": cs.ID})})
 		writeJSON(w, http.StatusOK, map[string]any{"chat": cs})

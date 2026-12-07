@@ -20,6 +20,7 @@ import (
 	"github.com/BryanSant/syre/internal/gcpauth"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/pipeline"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/ratelimit"
 )
 
@@ -268,7 +269,7 @@ type ForgeTokens interface {
 
 // Updates tells browsers about pushes (a fleet.update of kind "registry_push").
 type Updates interface {
-	Broadcast(kind string, item any)
+	Broadcast(kind protocol.FleetKind, item any)
 }
 
 // ExternalDeps is what Externals is built from.
@@ -937,7 +938,7 @@ func (e *Externals) push(ctx context.Context, p ImagePush) error {
 
 func (e *Externals) broadcast(p ImagePush) {
 	if e.updates != nil {
-		e.updates.Broadcast("registry_push", p)
+		e.updates.Broadcast(protocol.FleetKindRegistryPush, p)
 	}
 }
 

@@ -89,7 +89,7 @@ func (h *Hub) ingestOperatorCommand(ctx context.Context, workerID string, p prot
 	if id, err := h.store.AppendEvent(ctx, te); err == nil {
 		te.ID = id
 	}
-	h.broadcastFleetUpdate("event", te)
+	h.broadcastFleetUpdate(protocol.FleetKindEvent, te)
 
 	intervention := eff.intervention && succeeded
 	var req store.UserRequest

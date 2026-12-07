@@ -199,7 +199,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 	}
 	// Other browsers (and tabs) learn about chats created elsewhere, e.g. by the CLI,
 	// the orchestrator or another tab.
-	s.hub.broadcastFleetUpdate("chat_session", cs)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 	return cs, nil
 }
 
@@ -300,7 +300,7 @@ func (s *Server) handleRenameChatSession(w http.ResponseWriter, r *http.Request)
 		writeChatError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("chat_session", cs)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 	writeJSON(w, http.StatusOK, cs)
 }
 

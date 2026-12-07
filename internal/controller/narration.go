@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -102,7 +103,7 @@ func (s *FleetService) SetNarration(ctx context.Context, in SetNarrationInput) (
 		if err != nil {
 			return SetNarrationResult{}, err
 		}
-		s.hub.broadcastFleetUpdate("project", p)
+		s.hub.broadcastFleetUpdate(protocol.FleetKindProject, p)
 		res.ProjectID, res.ProjectSID, res.Headline = p.ID, p.SID, p.Headline
 	}
 	if now != "" && task != nil {
@@ -113,7 +114,7 @@ func (s *FleetService) SetNarration(ctx context.Context, in SetNarrationInput) (
 		if err != nil {
 			return SetNarrationResult{}, err
 		}
-		s.hub.broadcastFleetUpdate("task", t)
+		s.hub.broadcastFleetUpdate(protocol.FleetKindTask, t)
 		res.TaskID, res.TaskSID, res.Now = t.ID, t.SID, t.Narration
 	}
 	return res, nil
@@ -171,7 +172,7 @@ func (h *Hub) resolveTaskIssue(taskID, issueID string) {
 			return
 		}
 		if updated, err := h.store.GetTask(ctx, taskID); err == nil {
-			h.broadcastFleetUpdate("task", updated)
+			h.broadcastFleetUpdate(protocol.FleetKindTask, updated)
 		}
 	})
 }

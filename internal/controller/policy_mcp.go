@@ -317,7 +317,7 @@ func (h *Hub) proposePolicy(ctx context.Context, d store.Directive, cause store.
 	if err != nil {
 		return store.PolicyProposal{}, err
 	}
-	h.broadcastFleetUpdate("policy_proposal", stored)
+	h.broadcastFleetUpdate(protocol.FleetKindPolicyProposal, stored)
 	return stored, nil
 }
 
@@ -382,7 +382,7 @@ func (h *Hub) ApprovePolicyProposal(ctx context.Context, id string) (store.Direc
 	}
 	if ok {
 		if cur, gErr := h.store.GetPolicyProposal(ctx, p.ID); gErr == nil {
-			h.broadcastFleetUpdate("policy_proposal", cur)
+			h.broadcastFleetUpdate(protocol.FleetKindPolicyProposal, cur)
 		}
 	}
 	return d, nil
@@ -409,7 +409,7 @@ func (h *Hub) DenyPolicyProposal(ctx context.Context, id string) (store.PolicyPr
 	if err != nil {
 		return store.PolicyProposal{}, err
 	}
-	h.broadcastFleetUpdate("policy_proposal", cur)
+	h.broadcastFleetUpdate(protocol.FleetKindPolicyProposal, cur)
 	return cur, nil
 }
 

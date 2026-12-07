@@ -263,7 +263,7 @@ func (c coreEpicWork) OpenResolution(ctx context.Context, r epic.Resolution) (ep
 	if err := h.store.PutIssueRepoBinding(ctx, store.IssueRepoBinding{IssueID: fix.ID, RepoID: r.Repo.ID, BaseBranch: base}); err != nil {
 		return epic.Issue{}, err
 	}
-	h.broadcastFleetUpdate("issue", fix)
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, fix)
 	h.kickScheduler()
 	return epicIssue(fix), nil
 }
@@ -346,9 +346,9 @@ func (c coreEpicWork) Deliver(ctx context.Context, d epic.Delivery) (string, err
 	if err != nil {
 		return "", err
 	}
-	h.broadcastFleetUpdate("issue", updated)
+	h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 	if nt, err := h.store.GetTask(ctx, t.ID); err == nil {
-		h.broadcastFleetUpdate("task", nt)
+		h.broadcastFleetUpdate(protocol.FleetKindTask, nt)
 	}
 	h.pulseIssueTransition(ctx, updated, &t, nil, "")
 	return t.ID, nil

@@ -11,6 +11,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/events"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
 )
 
@@ -93,7 +94,7 @@ func (s *Service) kick() {
 	}
 }
 
-func (s *Service) broadcast(kind string, item any) {
+func (s *Service) broadcast(kind protocol.FleetKind, item any) {
 	if s.updates != nil {
 		s.updates.Broadcast(kind, item)
 	}
@@ -372,7 +373,7 @@ func (s *Service) Decide(ctx context.Context, req DecideRequest) (DecisionView, 
 			return DecisionView{}, err
 		}
 	}
-	s.broadcast("review_round", r)
+	s.broadcast(protocol.FleetKindReviewRound, r)
 	view := DecisionView{Round: r, CommentsSent: len(sent), Delivered: out.Via, FollowUpTaskID: out.FollowUpTaskID,
 		FollowUpTaskSID: out.FollowUpTaskSID, Review: out.Record}
 	if req.Verdict == VerdictChangesRequested {

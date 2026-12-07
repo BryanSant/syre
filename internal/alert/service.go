@@ -127,7 +127,7 @@ type Sealer interface {
 
 // Updates tells browsers about sources (a fleet.update of kind "alert_source").
 type Updates interface {
-	Broadcast(kind string, item any)
+	Broadcast(kind protocol.FleetKind, item any)
 }
 
 // Deps is what a Service is built from.
@@ -449,7 +449,7 @@ func (s *Service) OnProjectDeleted(ctx context.Context, _ events.Meta, ev events
 
 func (s *Service) broadcast(src AlertSource) {
 	if s.updates != nil {
-		s.updates.Broadcast("alert_source", src)
+		s.updates.Broadcast(protocol.FleetKindAlertSource, src)
 	}
 }
 

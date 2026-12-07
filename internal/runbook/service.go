@@ -85,7 +85,7 @@ type Machines interface {
 
 // Updates tells browsers about the domain's records (a fleet.update of kind "runbook").
 type Updates interface {
-	Broadcast(kind string, item any)
+	Broadcast(kind protocol.FleetKind, item any)
 }
 
 // Deps is what a Service is built from.
@@ -126,9 +126,6 @@ const (
 	ActiveKind      = "runbook"
 	ProofActiveKind = "runbook_proof"
 )
-
-// UpdateKind is the fleet.update kind of an application or a proof.
-const UpdateKind = "runbook"
 
 // New builds the Service and attaches it to d.Fleet: its queue places proofs and
 // targets, it handles runbook.step, runbook.result and runbook.proof, and it watches
@@ -191,7 +188,7 @@ func (s *Service) OnRunFinished(ctx context.Context, _ events.Meta, ev pipeline.
 	}
 	if created {
 		s.logger.Info("runbook revision recorded", "repo", ev.Repo, "sha", ev.SHA, "digest", got.Digest, "problem", got.Problem)
-		s.updates.Broadcast(UpdateKind, map[string]any{"revision": got})
+		s.updates.Broadcast(protocol.FleetKindRunbook, map[string]any{"revision": got})
 	}
 	return nil
 }

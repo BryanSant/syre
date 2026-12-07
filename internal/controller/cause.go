@@ -139,7 +139,7 @@ func (h *Hub) recordFleetEvent(ctx context.Context, e store.FleetEvent) store.Fl
 		return e
 	}
 	e.ID = id
-	h.broadcastFleetUpdate("fleet_event", e)
+	h.broadcastFleetUpdate(protocol.FleetKindFleetEvent, e)
 	h.deliverFleetEvent(e)
 	return e
 }
@@ -163,7 +163,7 @@ func (h *Hub) setTaskStatus(ctx context.Context, id, status, summary, gitJSON st
 	if prev != status {
 		h.recordTaskTransition(ctx, t, prev, cause, summary)
 	}
-	h.broadcastFleetUpdate("task", t)
+	h.broadcastFleetUpdate(protocol.FleetKindTask, t)
 	if prev != status && t.Status == protocol.TaskStatusRunning {
 		h.startOrchestratorIssueTask(ctx, t)
 	}

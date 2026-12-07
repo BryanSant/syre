@@ -133,7 +133,7 @@ func (h *Hub) requestUserAction(ctx context.Context, chatID string, in requestUs
 	cause := causeFrom(ctx)
 	cause.RequestID = req.ID
 	where := h.workerLabel(ctx, workerID)
-	h.broadcastFleetUpdate("request", h.userRequestView(ctx, h.newViewContext(), req))
+	h.broadcastFleetUpdate(protocol.FleetKindRequest, h.userRequestView(ctx, h.newViewContext(), req))
 	h.recordFleetEvent(ctx, store.FleetEvent{
 		Kind: store.EventKindRequest, Action: "created", Cause: cause, WorkerID: workerID, ChatID: chatID,
 		Summary:  fmt.Sprintf("Chat %s (%s) asked the user to act on %s: %s (request %s)", cs.SID, cs.Title, where, desc, req.SID),
@@ -261,7 +261,7 @@ func (h *Hub) resolveRequest(ctx context.Context, id, status, resolution, comman
 	if !ok {
 		return req, nil
 	}
-	h.broadcastFleetUpdate("request", h.userRequestView(ctx, h.newViewContext(), req))
+	h.broadcastFleetUpdate(protocol.FleetKindRequest, h.userRequestView(ctx, h.newViewContext(), req))
 	verb := map[string]string{store.RequestDone: "done", store.RequestDeclined: "declined", store.RequestCanceled: "canceled"}[status]
 	msg := fmt.Sprintf("Request %s (%s) marked %s by %s", req.SID, req.Description, verb, describeActor(cause))
 	if resolution != "" {

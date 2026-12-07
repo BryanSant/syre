@@ -3,7 +3,6 @@ package controller
 import (
 	"context"
 	"crypto/ed25519"
-	"github.com/BryanSant/syre/internal/tracker"
 	"io"
 	"log/slog"
 	"maps"
@@ -12,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/BryanSant/syre/internal/tracker"
 
 	"github.com/BryanSant/syre/internal/clockskew"
 	"github.com/BryanSant/syre/internal/forge"
@@ -453,7 +454,7 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 		Store:     st,
 		Factories: trackerFactories(trackerCreds{h}),
 		Logger:    h.logger,
-		OnIssue:   func(tk store.Issue) { h.broadcastFleetUpdate("issue", tk) },
+		OnIssue:   func(tk store.Issue) { h.broadcastFleetUpdate(protocol.FleetKindIssue, tk) },
 	}
 	h.goBackground(h.trackers.Run)
 	h.updates = newUpdateMgr(h)

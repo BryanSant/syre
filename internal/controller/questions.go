@@ -1554,7 +1554,7 @@ func (h *Hub) markChatWaitingForQuestion(ctx context.Context, q store.Question) 
 			return
 		}
 		rt.mu.Unlock()
-		h.broadcastFleetUpdate("chat_session", cs)
+		h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 		h.recordChatTransition(ctx, cs, before.Status, store.Cause{Actor: store.ActorAgent, Source: "question", Confidence: store.ConfidenceCertain})
 		h.setAskingActivity(cs, q)
 		return
@@ -1590,7 +1590,7 @@ func (h *Hub) settleParkedChatIfDone(ctx context.Context, chatID string) {
 		return
 	}
 	rt.mu.Unlock()
-	h.broadcastFleetUpdate("chat_session", cs)
+	h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 	if cs.QuestionID == "" {
 		h.recordChatTransition(ctx, cs, before.Status, causeFrom(ctx))
 	}
@@ -1975,7 +1975,7 @@ func sortQueue(views []QuestionView, now time.Time) {
 
 // broadcastQuestion pushes a question (with its side conversation) to every browser.
 func (h *Hub) broadcastQuestion(ctx context.Context, q store.Question) {
-	h.broadcastFleetUpdate("question", h.questionView(ctx, h.newViewContext(), q, true))
+	h.broadcastFleetUpdate(protocol.FleetKindQuestion, h.questionView(ctx, h.newViewContext(), q, true))
 }
 
 // questionForChatElicitation returns the question shown by a chat elicitation ("" if none).

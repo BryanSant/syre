@@ -1047,7 +1047,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		s.hub.kickScheduler()
 	}
 
-	s.hub.broadcastFleetUpdate("task", task)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindTask, task)
 	if task.IssueTitle == "" {
 		s.hub.resolveTaskIssue(task.ID, task.IssueID)
 	}
@@ -1322,7 +1322,7 @@ func (s *FleetService) SteerTask(ctx context.Context, taskID, inputText string, 
 	if id, err := s.store.AppendEvent(ctx, ev); err == nil {
 		ev.ID = id
 	}
-	s.hub.broadcastFleetUpdate("event", ev)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindEvent, ev)
 	// The steer text itself is never audited: it may carry secrets.
 	s.hub.recordAudit(ctx, store.AuditEvent{
 		Action:   AuditSteer,
@@ -1426,7 +1426,7 @@ func (h *Hub) cancelTaskWithGrace(ctx context.Context, taskID, note string, grac
 	if id, err := h.store.AppendEvent(ctx, ev); err == nil {
 		ev.ID = id
 	}
-	h.broadcastFleetUpdate("event", ev)
+	h.broadcastFleetUpdate(protocol.FleetKindEvent, ev)
 	audit("Cancellation requested")
 	hold()
 	return ActionResult{OK: true, TaskID: taskID, TaskSID: t.SID, Status: protocol.TaskStatusCanceled}, nil

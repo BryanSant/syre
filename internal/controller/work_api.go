@@ -141,7 +141,7 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("project", proj)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindProject, proj)
 	s.hub.broadcastAutopilotUpdate(r.Context())
 	writeJSON(w, http.StatusCreated, proj)
 }
@@ -298,7 +298,7 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	if autopilotChanged {
 		s.hub.setProjectAutopilotFinished(proj.ID, false)
 	}
-	s.hub.broadcastFleetUpdate("project", proj)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindProject, proj)
 	s.hub.broadcastAutopilotUpdate(r.Context())
 	if (autopilotTurnedOn || capRaised || routingChanged) && !s.hub.fleetPaused(r.Context()) {
 		s.hub.kickScheduler()
@@ -321,7 +321,7 @@ func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.hub.publish(r.Context(), evs...)
-	s.hub.broadcastFleetUpdate("project_deleted", id)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindProjectDeleted, id)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
@@ -460,7 +460,7 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 			writeWorkError(w, err)
 			return
 		}
-		s.hub.broadcastFleetUpdate("repo", updated)
+		s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, updated)
 		writeJSON(w, http.StatusCreated, updated)
 		return
 	}
@@ -502,7 +502,7 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 			writeWorkError(w, err)
 			return
 		}
-		s.hub.broadcastFleetUpdate("repo", updated)
+		s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, updated)
 		writeJSON(w, http.StatusCreated, updated)
 		return
 	} else if !errors.Is(err, store.ErrNotFound) {
@@ -535,7 +535,7 @@ func (s *Server) handleCreateProjectRepo(w http.ResponseWriter, r *http.Request)
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("repo", repo)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, repo)
 	writeJSON(w, http.StatusCreated, repo)
 }
 
@@ -641,7 +641,7 @@ func (s *Server) handleUpdateProjectRepo(w http.ResponseWriter, r *http.Request)
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("repo", repo)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, repo)
 	writeJSON(w, http.StatusOK, repo)
 }
 
@@ -668,7 +668,7 @@ func (s *Server) handleDeleteProjectRepo(w http.ResponseWriter, r *http.Request)
 	}
 	if deleted {
 		s.hub.publish(r.Context(), events.RepoDeleted{RepoID: repoID})
-		s.hub.broadcastFleetUpdate("repo_deleted", repoID)
+		s.hub.broadcastFleetUpdate(protocol.FleetKindRepoDeleted, repoID)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": repoID, "deleted": true})
 		return
 	}
@@ -677,7 +677,7 @@ func (s *Server) handleDeleteProjectRepo(w http.ResponseWriter, r *http.Request)
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("repo", updated)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, updated)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": repoID, "deleted": false, "repo": updated})
 }
 
@@ -816,7 +816,7 @@ func (s *Server) handleCreateIssue(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("issue", tk)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, tk)
 	s.hub.pulseIssueDecompositionCheck(r.Context(), tk)
 	writeJSON(w, http.StatusCreated, tk)
 }
@@ -866,7 +866,7 @@ func (h *Hub) broadcastMovedSubtree(ctx context.Context, root store.Issue) {
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
-		h.broadcastFleetUpdate("issue", cur)
+		h.broadcastFleetUpdate(protocol.FleetKindIssue, cur)
 		queue = append(queue, byParent[cur.ID]...)
 	}
 }
@@ -982,7 +982,7 @@ func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("issue", updated)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 	if updated.ProjectID != prevProjectID {
 		s.hub.broadcastMovedSubtree(r.Context(), updated)
 	}
@@ -1016,7 +1016,7 @@ func (s *Server) handleDeleteIssue(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("issue_deleted", id)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindIssueDeleted, id)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
@@ -1174,7 +1174,7 @@ func (s *Server) handleAddIssueEdge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	edge := store.IssueEdge{IssueID: id, BlockedByID: blockerID, CreatedAt: time.Now().UTC()}
-	s.hub.broadcastFleetUpdate("issue_edge", edge)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindIssueEdge, edge)
 	s.hub.broadcastAutopilotUpdate(r.Context())
 	writeJSON(w, http.StatusCreated, edge)
 }
@@ -1187,7 +1187,7 @@ func (s *Server) handleRemoveIssueEdge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	edge := store.IssueEdge{IssueID: id, BlockedByID: blockerID}
-	s.hub.broadcastFleetUpdate("issue_edge_deleted", edge)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindIssueEdgeDeleted, edge)
 	s.hub.broadcastAutopilotUpdate(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "issue_id": id, "blocked_by_id": blockerID})
 }
@@ -1317,7 +1317,7 @@ func (s *Server) handleRemoveExternalRef(w http.ResponseWriter, r *http.Request)
 // (SYR-0Q9FS), so open boards show a new or removed ref at once.
 func (s *Server) broadcastIssueByID(ctx context.Context, id string) {
 	if tk, err := s.store.GetIssue(ctx, id); err == nil {
-		s.hub.broadcastFleetUpdate("issue", tk)
+		s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, tk)
 	}
 }
 

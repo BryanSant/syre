@@ -91,7 +91,7 @@ type Audit interface {
 
 // Updates tells browsers about the domain's records (a fleet.update of kind "deploy").
 type Updates interface {
-	Broadcast(kind string, item any)
+	Broadcast(kind protocol.FleetKind, item any)
 }
 
 // Deps is what a Service is built from.
@@ -370,7 +370,7 @@ func (s *Service) DeleteEnvironment(ctx context.Context, ref string) error {
 	}
 	s.logger.Info("environment deleted", "env", e.SID, "name", e.Name)
 	if s.updates != nil {
-		s.updates.Broadcast("environment", map[string]any{"id": e.ID, "project_id": e.ProjectID, "deleted": true})
+		s.updates.Broadcast(protocol.FleetKindEnvironment, map[string]any{"id": e.ID, "project_id": e.ProjectID, "deleted": true})
 	}
 	return nil
 }
@@ -994,7 +994,7 @@ func (s *Service) broadcast(ctx context.Context, deployID string) {
 	if err != nil {
 		return
 	}
-	s.updates.Broadcast("deploy", s.View(ctx, d))
+	s.updates.Broadcast(protocol.FleetKindDeploy, s.View(ctx, d))
 }
 
 // broadcastEnvironment tells browsers about an environment.
@@ -1005,5 +1005,5 @@ func (s *Service) broadcastEnvironment(ctx context.Context, e Environment) {
 	if cur, err := s.store.GetEnvironment(ctx, e.ID); err == nil {
 		e = cur
 	}
-	s.updates.Broadcast("environment", s.EnvironmentView(ctx, e))
+	s.updates.Broadcast(protocol.FleetKindEnvironment, s.EnvironmentView(ctx, e))
 }

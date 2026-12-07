@@ -134,7 +134,7 @@ func (h *Hub) recordAudit(ctx context.Context, e store.AuditEvent) {
 		return
 	}
 	e.ID = id
-	h.broadcastFleetUpdate("audit", e)
+	h.broadcastFleetUpdate(protocol.FleetKindAudit, e)
 }
 
 // auditMeta renders a small metadata object as JSON ("" on failure or when empty).

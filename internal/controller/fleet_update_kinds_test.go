@@ -19,8 +19,9 @@ func TestFleetUpdateCarriesDomainItems(t *testing.T) {
 	th := newTestHub(t)
 	browser := th.dialBrowser(t)
 	for _, tc := range []struct {
-		kind, member, want string
-		item               any
+		kind         protocol.FleetKind
+		member, want string
+		item         any
 	}{
 		{"deploy_head", "deploy_head", `"repo_id":"r-head"`, deploy.Head{RepoID: "r-head", External: deploy.ExternalCheck{State: deploy.ExternalPending}}},
 		{"alert_source", "alert_source", `"sid":"al-test"`, alert.AlertSource{ID: "a1", SID: "al-test", Kind: alert.KindAlertmanager}},

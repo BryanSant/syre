@@ -86,7 +86,7 @@ func (h *Hub) reapStaleWorkers(ctx context.Context) {
 
 		if w, err := h.store.GetWorker(ctx, wid); err == nil {
 			// The view, as every worker update: the UI reads an absent field as cleared.
-			h.broadcastFleetUpdate("worker", toWorkerView(w, 0, nil))
+			h.broadcastFleetUpdate(protocol.FleetKindWorker, toWorkerView(w, 0, nil))
 		}
 		h.handleOrphanTasks(ctx, wid)
 	}
@@ -162,7 +162,7 @@ func (h *Hub) requeueOrphan(ctx context.Context, t store.Task, summary string) b
 		if ok {
 			h.recordTaskTransition(ctx, updated, t.Status, causeScheduler, summary)
 		}
-		h.broadcastFleetUpdate("task", updated)
+		h.broadcastFleetUpdate(protocol.FleetKindTask, updated)
 	}
 	return ok
 }

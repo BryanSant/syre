@@ -369,7 +369,7 @@ func (h *Hub) finishAdopt(ctx context.Context, t store.Task, res protocol.Observ
 	if fresh, err := h.store.GetChatSession(ctx, cs.ID); err == nil {
 		cs = fresh
 	}
-	h.broadcastFleetUpdate("chat_session", cs)
+	h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 
 	// Open the resumed engine on the worker immediately so it connects in the background.
 	if wc := h.workerConnFor(cs.WorkerID); wc != nil {
@@ -415,7 +415,7 @@ func (h *Hub) armPendingAdopt(t store.Task, cause store.Cause) {
 	h.pendingAdopts.items[t.ID] = pa
 	h.pendingAdopts.mu.Unlock()
 
-	h.broadcastFleetUpdate("observed_adopt", ObservedAdoptUpdate{TaskID: t.ID, State: "waiting"})
+	h.broadcastFleetUpdate(protocol.FleetKindObservedAdopt, ObservedAdoptUpdate{TaskID: t.ID, State: "waiting"})
 	h.goBackground(func(context.Context) { h.runPendingAdoptLoop(wctx, pa) })
 }
 
@@ -428,7 +428,7 @@ func (h *Hub) clearPendingAdopt(taskID string, broadcastCancel bool, reason stri
 	}
 	h.pendingAdopts.mu.Unlock()
 	if pa != nil && broadcastCancel {
-		h.broadcastFleetUpdate("observed_adopt", ObservedAdoptUpdate{
+		h.broadcastFleetUpdate(protocol.FleetKindObservedAdopt, ObservedAdoptUpdate{
 			TaskID: taskID, State: "canceled", Reason: reason,
 		})
 	}
@@ -465,7 +465,7 @@ func (h *Hub) cancelWorkerPendingAdopts(workerID, reason string) {
 	}
 	h.pendingAdopts.mu.Unlock()
 	for _, id := range ids {
-		h.broadcastFleetUpdate("observed_adopt", ObservedAdoptUpdate{
+		h.broadcastFleetUpdate(protocol.FleetKindObservedAdopt, ObservedAdoptUpdate{
 			TaskID: id, State: "canceled", Reason: reason,
 		})
 	}
@@ -602,12 +602,12 @@ func (h *Hub) completePendingAdoptWithResult(ctx context.Context, pa *pendingAdo
 	cs, err := h.finishAdopt(withCause(ctx, pa.cause), t, res)
 	h.clearPendingAdopt(pa.taskID, false, "")
 	if err != nil {
-		h.broadcastFleetUpdate("observed_adopt", ObservedAdoptUpdate{
+		h.broadcastFleetUpdate(protocol.FleetKindObservedAdopt, ObservedAdoptUpdate{
 			TaskID: pa.taskID, State: "failed", Reason: err.Error(),
 		})
 		return
 	}
-	h.broadcastFleetUpdate("observed_adopt", ObservedAdoptUpdate{
+	h.broadcastFleetUpdate(protocol.FleetKindObservedAdopt, ObservedAdoptUpdate{
 		TaskID: pa.taskID, State: "adopted", ChatID: cs.ID, ChatSID: cs.SID,
 	})
 }

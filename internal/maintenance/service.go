@@ -129,11 +129,8 @@ type Mirrors interface {
 // Updates tells browsers about the domain's records (a fleet.update of kind
 // "maintenance").
 type Updates interface {
-	Broadcast(kind string, item any)
+	Broadcast(kind protocol.FleetKind, item any)
 }
-
-// UpdateKind is the fleet.update kind of a schedule.
-const UpdateKind = "maintenance"
 
 // Config tunes the domain (hub.toml [maintenance]).
 type Config struct {
@@ -360,7 +357,7 @@ func (s *Service) Delete(ctx context.Context, ref string) error {
 		return err
 	}
 	if s.updates != nil {
-		s.updates.Broadcast(UpdateKind, map[string]any{"deleted": sch.ID})
+		s.updates.Broadcast(protocol.FleetKindMaintenance, map[string]any{"deleted": sch.ID})
 	}
 	return nil
 }
@@ -732,7 +729,7 @@ func (s *Service) finish(ctx context.Context, r Result, m protocol.MaintenanceMe
 func (s *Service) broadcast(ctx context.Context, sch Schedule) ScheduleView {
 	v := s.View(ctx, sch, false)
 	if s.updates != nil {
-		s.updates.Broadcast(UpdateKind, map[string]any{"schedule": v})
+		s.updates.Broadcast(protocol.FleetKindMaintenance, map[string]any{"schedule": v})
 	}
 	return v
 }

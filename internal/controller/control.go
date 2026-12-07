@@ -136,7 +136,7 @@ func (h *Hub) PauseEverything(ctx context.Context) (FleetPauseState, error) {
 	h.recordIntervention(ctx, cause, "pause", "", "", "",
 		fmt.Sprintf("%s paused everything: dispatching stopped and %d running session(s) suspended", capitalize(describeActor(cause)), affected))
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditPause, Message: fmt.Sprintf("Paused everything (%d sessions suspended)", affected)})
-	h.broadcastFleetUpdate("pause", p)
+	h.broadcastFleetUpdate(protocol.FleetKindPause, p)
 	h.broadcastAutopilotUpdate(ctx)
 	return FleetPauseState{FleetPause: p, Affected: affected}, nil
 }
@@ -172,7 +172,7 @@ func (h *Hub) ResumeEverything(ctx context.Context) (FleetPauseState, error) {
 	h.recordIntervention(ctx, cause, "unpause", "", "", "",
 		fmt.Sprintf("%s resumed everything: dispatching restarted and %d session(s) resumed", capitalize(describeActor(cause)), affected))
 	h.recordAudit(ctx, store.AuditEvent{Action: AuditUnpause, Message: fmt.Sprintf("Resumed everything (%d sessions resumed)", affected)})
-	h.broadcastFleetUpdate("pause", store.FleetPause{})
+	h.broadcastFleetUpdate(protocol.FleetKindPause, store.FleetPause{})
 	h.broadcastAutopilotUpdate(ctx)
 	h.kickScheduler()
 	return FleetPauseState{Affected: affected}, nil
@@ -220,7 +220,7 @@ func (h *Hub) StopEverything(ctx context.Context, graceS int) (FleetPauseState, 
 		Message:  msg,
 		MetaJSON: auditMeta(map[string]any{"affected": affected, "grace_s": graceS}),
 	})
-	h.broadcastFleetUpdate("pause", p)
+	h.broadcastFleetUpdate(protocol.FleetKindPause, p)
 	h.broadcastAutopilotUpdate(ctx)
 	return FleetPauseState{FleetPause: p, Affected: affected, GraceS: graceS}, nil
 }
@@ -649,7 +649,7 @@ func (h *Hub) broadcastWorker(ctx context.Context, workerID string) {
 	if err != nil {
 		return
 	}
-	h.broadcastFleetUpdate("worker", toWorkerView(w, h.slotUse(ctx)[workerID], h.WorkerMetrics(workerID)))
+	h.broadcastFleetUpdate(protocol.FleetKindWorker, toWorkerView(w, h.slotUse(ctx)[workerID], h.WorkerMetrics(workerID)))
 }
 
 // machineSessions lists a machine's live managed tasks and agent chats.

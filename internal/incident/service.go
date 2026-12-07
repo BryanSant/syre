@@ -92,7 +92,7 @@ type IssueFiler interface {
 
 // Updates tells browsers about the domain's records (a fleet.update of kind "incident").
 type Updates interface {
-	Broadcast(kind string, item any)
+	Broadcast(kind protocol.FleetKind, item any)
 }
 
 // Config tunes the domain (hub.toml [incidents]).
@@ -526,7 +526,7 @@ func (s *Service) ResolveByPerson(ctx context.Context, ref, person string) (Inci
 // broadcast tells browsers about an incident.
 func (s *Service) broadcast(inc Incident) {
 	if s.updates != nil {
-		s.updates.Broadcast("incident", inc)
+		s.updates.Broadcast(protocol.FleetKindIncident, inc)
 	}
 }
 

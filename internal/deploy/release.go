@@ -159,7 +159,7 @@ func (s *Service) buildRelease(ctx context.Context, projectID string) (Release, 
 		s.kick()
 		s.logger.Info("release built", "release", rel.SID, "project_id", projectID, "services", len(rel.Services), "repos", len(rel.Repos))
 		if s.updates != nil {
-			s.updates.Broadcast("release", rel)
+			s.updates.Broadcast(protocol.FleetKindRelease, rel)
 		}
 	}
 	return rel, nil
@@ -400,7 +400,7 @@ func (s *Service) recordExternal(ctx context.Context, h Head, ext ExternalCheck)
 	}
 	if s.updates != nil {
 		h.External = ext
-		s.updates.Broadcast("deploy_head", h)
+		s.updates.Broadcast(protocol.FleetKindDeployHead, h)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -97,7 +98,7 @@ func (h *Hub) vetoView(ctx context.Context, v store.Veto, timeout time.Duration)
 }
 
 func (h *Hub) broadcastVeto(ctx context.Context, v store.Veto) {
-	h.broadcastFleetUpdate("veto", h.vetoView(ctx, v, h.vetoAckTimeout(ctx)))
+	h.broadcastFleetUpdate(protocol.FleetKindVeto, h.vetoView(ctx, v, h.vetoAckTimeout(ctx)))
 }
 
 // trackVeto records a veto (its fleet event ev) for acknowledgement. chatID is the

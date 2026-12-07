@@ -442,33 +442,33 @@ func (h *Hub) broadcastJSON(msgType string, payload any) {
 	}
 }
 
-func (h *Hub) broadcastFleetUpdate(kind string, item any) {
+func (h *Hub) broadcastFleetUpdate(kind protocol.FleetKind, item any) {
 	p := protocol.FleetUpdatePayload{Kind: kind}
 	switch kind {
-	case "worker":
+	case protocol.FleetKindWorker:
 		p.Worker = h.withWakeLock(item)
-	case "task":
+	case protocol.FleetKindTask:
 		p.Task = item
 		if t, ok := item.(store.Task); ok {
 			h.taskStatusActivity(t)
 		}
-	case "event":
+	case protocol.FleetKindEvent:
 		p.Event = item
-	case "audit":
+	case protocol.FleetKindAudit:
 		p.Audit = item
-	case "agent_accounts":
+	case protocol.FleetKindAgentAccounts:
 		p.Accounts = item
-	case "credentials":
+	case protocol.FleetKindCredentials:
 		p.Credentials = item
-	case "agent_profiles":
+	case protocol.FleetKindAgentProfiles:
 		p.AgentProfiles = item
-	case "chat_session":
+	case protocol.FleetKindChatSession:
 		p.ChatSession = item
-	case "project":
+	case protocol.FleetKindProject:
 		p.Project = item
-	case "repo":
+	case protocol.FleetKindRepo:
 		p.Repo = item
-	case "issue":
+	case protocol.FleetKindIssue:
 		p.Issue = item
 		if h.trackers != nil {
 			h.trackers.Kick()
@@ -476,89 +476,89 @@ func (h *Hub) broadcastFleetUpdate(kind string, item any) {
 		if tk, ok := item.(store.Issue); ok && isSettledIssueStatus(tk.Status) {
 			h.expireSettledIssueQuestions(h.ctx, tk)
 		}
-	case "issue_edge", "issue_edge_deleted":
+	case protocol.FleetKindIssueEdge, protocol.FleetKindIssueEdgeDeleted:
 		p.IssueEdge = item
-	case "fleet_event":
+	case protocol.FleetKindFleetEvent:
 		p.FleetEvent = item
-	case "hold":
+	case protocol.FleetKindHold:
 		p.Hold = item
-	case "request":
+	case protocol.FleetKindRequest:
 		p.Request = item
-	case "override":
+	case protocol.FleetKindOverride:
 		p.Override = item
-	case "veto":
+	case protocol.FleetKindVeto:
 		p.Veto = item
-	case "pause":
+	case protocol.FleetKindPause:
 		p.Pause = item
-	case "question":
+	case protocol.FleetKindQuestion:
 		p.Question = item
-	case "activity":
+	case protocol.FleetKindActivity:
 		p.Activity = item
-	case "review":
+	case protocol.FleetKindReview:
 		p.Review = item
-	case "device":
+	case protocol.FleetKindDevice:
 		p.Device = item
-	case "shell_reminder":
+	case protocol.FleetKindShellReminder:
 		p.ShellReminder = item
-	case "autopilot":
+	case protocol.FleetKindAutopilot:
 		p.Autopilot = item
-	case "directive":
+	case protocol.FleetKindDirective:
 		p.Directive = item
-	case "policy_proposal":
+	case protocol.FleetKindPolicyProposal:
 		p.PolicyProposal = item
-	case "machine_labels":
+	case protocol.FleetKindMachineLabels:
 		if u, ok := item.(machineLabelsUpdate); ok {
 			p.WorkerID, p.Labels = u.WorkerID, u.Labels
 		}
-	case "machine_groups":
+	case protocol.FleetKindMachineGroups:
 		p.MachineGroups = item
-	case "chat_scope", "issue_scope":
+	case protocol.FleetKindChatScope, protocol.FleetKindIssueScope:
 		p.ChatScope = item
-	case "person":
+	case protocol.FleetKindPerson:
 		p.Person = item
-	case "stall":
+	case protocol.FleetKindStall:
 		p.Stall = item
-	case "observed_adopt":
+	case protocol.FleetKindObservedAdopt:
 		p.ObservedAdopt = item
-	case "pipeline_run":
+	case protocol.FleetKindPipelineRun:
 		p.PipelineRun = item
-	case "deploy":
+	case protocol.FleetKindDeploy:
 		p.Deploy = item
-	case "environment":
+	case protocol.FleetKindEnvironment:
 		p.Environment = item
-	case "release":
+	case protocol.FleetKindRelease:
 		p.Release = item
-	case "incident":
+	case protocol.FleetKindIncident:
 		p.Incident = item
-	case "runbook":
+	case protocol.FleetKindRunbook:
 		p.Runbook = item
-	case "maintenance":
+	case protocol.FleetKindMaintenance:
 		p.Maintenance = item
-	case "deploy_head":
+	case protocol.FleetKindDeployHead:
 		p.DeployHead = item
-	case "alert_source":
+	case protocol.FleetKindAlertSource:
 		p.AlertSource = item
-	case "registry_push":
+	case protocol.FleetKindRegistryPush:
 		p.RegistryPush = item
-	case "turn_snapshot":
+	case protocol.FleetKindTurnSnapshot:
 		p.TurnSnapshot = item
-	case "review_round":
+	case protocol.FleetKindReviewRound:
 		p.ReviewRound = item
-	case "review_comment":
+	case protocol.FleetKindReviewComment:
 		p.ReviewComment = item
-	case "review_guide":
+	case protocol.FleetKindReviewGuide:
 		p.ReviewGuide = item
-	case "epic_merge":
+	case protocol.FleetKindEpicMerge:
 		p.EpicMerge = item
-	case "epic_final":
+	case protocol.FleetKindEpicFinal:
 		p.EpicFinal = item
-	case "issue_deleted", "space_deleted", "worker_deleted", "workspace_deleted", "project_deleted", "repo_deleted", "worktree_deleted", "chat_session_deleted", "device_revoked", "stall_deleted":
+	case protocol.FleetKindIssueDeleted, protocol.FleetKindWorkerDeleted, protocol.FleetKindProjectDeleted, protocol.FleetKindRepoDeleted, protocol.FleetKindChatSessionDeleted, protocol.FleetKindDeviceRevoked, protocol.FleetKindStallDeleted:
 		if id, ok := item.(string); ok {
 			p.DeletedID = id
 		}
 	}
 	h.broadcastJSON(protocol.MsgFleetUpdate, p)
-	if kind == "issue" || kind == "issue_deleted" || kind == "project_deleted" {
+	if kind == protocol.FleetKindIssue || kind == protocol.FleetKindIssueDeleted || kind == protocol.FleetKindProjectDeleted {
 		h.broadcastAutopilotUpdate(context.Background())
 	}
 }

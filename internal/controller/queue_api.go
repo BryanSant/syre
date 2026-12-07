@@ -487,7 +487,7 @@ func (s *Server) handleSteerIssue(w http.ResponseWriter, r *http.Request) {
 		writeWorkError(w, err)
 		return
 	}
-	s.hub.broadcastFleetUpdate("issue", updated)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 	if updated.Status == store.IssueStatusReady {
 		s.hub.kickScheduler()
 	}
@@ -532,7 +532,7 @@ func (s *Server) handleQueueReorder(w http.ResponseWriter, r *http.Request) {
 			}
 			other.QueueRank++
 			if updated, uErr := s.store.UpdateIssue(ctx, other); uErr == nil {
-				s.hub.broadcastFleetUpdate("issue", updated)
+				s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 			}
 		}
 		target.QueueRank = 1
@@ -541,7 +541,7 @@ func (s *Server) handleQueueReorder(w http.ResponseWriter, r *http.Request) {
 			writeWorkError(w, err)
 			return
 		}
-		s.hub.broadcastFleetUpdate("issue", updated)
+		s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 
 	case strings.TrimSpace(body.ClearIssueID) != "":
 		tid := resolveRef(ctx, s.store, ids.Issue, strings.TrimSpace(body.ClearIssueID))
@@ -556,7 +556,7 @@ func (s *Server) handleQueueReorder(w http.ResponseWriter, r *http.Request) {
 			writeWorkError(w, err)
 			return
 		}
-		s.hub.broadcastFleetUpdate("issue", updated)
+		s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 
 	case len(body.IssueIDs) > 0:
 		seen := make(map[string]bool, len(body.IssueIDs))
@@ -583,7 +583,7 @@ func (s *Server) handleQueueReorder(w http.ResponseWriter, r *http.Request) {
 				writeWorkError(w, err)
 				return
 			}
-			s.hub.broadcastFleetUpdate("issue", updated)
+			s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 		}
 
 	default:

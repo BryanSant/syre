@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -207,7 +208,7 @@ func (h *Hub) holdAfterIntervention(ctx context.Context, cause store.Cause, spec
 		h.logger.Warn("create hold failed", "err", err)
 		return store.Hold{}, false
 	}
-	h.broadcastFleetUpdate("hold", hd)
+	h.broadcastFleetUpdate(protocol.FleetKindHold, hd)
 	ec := cause
 	ec.HoldID = hd.ID
 	h.recordFleetEvent(ctx, store.FleetEvent{
@@ -289,7 +290,7 @@ func (h *Hub) releaseHold(ctx context.Context, id, note string) (store.Hold, err
 	if !ok {
 		return hd, nil
 	}
-	h.broadcastFleetUpdate("hold", hd)
+	h.broadcastFleetUpdate(protocol.FleetKindHold, hd)
 	ec := cause
 	ec.HoldID = hd.ID
 	msg := fmt.Sprintf("Hold %s on %s released by %s", hd.SID, h.holdScopeLabel(ctx, hd), describeActor(cause))

@@ -153,7 +153,7 @@ func (h *Hub) addChatIssueTools(srv *mcp.Server, cs store.ChatSession) {
 		if err != nil {
 			return nil, nil, err
 		}
-		h.broadcastFleetUpdate("issue", updated)
+		h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 		remaining := 0
 		for _, item := range updated.Acceptance {
 			if !item.Done {

@@ -65,7 +65,7 @@ func (s *Service) broadcast(ctx context.Context, id string) {
 	if err != nil {
 		return
 	}
-	s.updates.Broadcast(UpdateKind, map[string]any{"application": s.View(ctx, a)})
+	s.updates.Broadcast(protocol.FleetKindRunbook, map[string]any{"application": s.View(ctx, a)})
 }
 
 // broadcastProof tells browsers about a proof.
@@ -77,7 +77,7 @@ func (s *Service) broadcastProof(ctx context.Context, id string) {
 	if err != nil {
 		return
 	}
-	s.updates.Broadcast(UpdateKind, map[string]any{"proof": p})
+	s.updates.Broadcast(protocol.FleetKindRunbook, map[string]any{"proof": p})
 }
 
 // RunbookView is one repo's runbook in a project: its latest revision (scripts without

@@ -501,7 +501,7 @@ func (sw *chatSwitch) commit(ctx context.Context, account, model, cwd string, se
 	}
 	sw.cs = cs
 	sw.res.AccountID, sw.res.Model = account, model
-	h.broadcastFleetUpdate("chat_session", cs)
+	h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 	workID := cs.ID
 	if sw.issue != nil {
 		workID = sw.issue.ID
@@ -532,7 +532,7 @@ func (sw *chatSwitch) commit(ctx context.Context, account, model, cwd string, se
 			}
 		}
 		if nt, err := h.store.GetTask(ctx, t.ID); err == nil {
-			h.broadcastFleetUpdate("task", nt)
+			h.broadcastFleetUpdate(protocol.FleetKindTask, nt)
 		}
 	}
 	if sw.issue != nil && sw.task != nil && sw.issue.Lease != nil && sw.issue.Lease.TaskID == sw.task.ID {
@@ -540,7 +540,7 @@ func (sw *chatSwitch) commit(ctx context.Context, account, model, cwd string, se
 		if err != nil || !ok {
 			h.logger.Warn("switch: moving the issue's lease", "issue_id", sw.issue.ID, "ok", ok, "err", err)
 		} else {
-			h.broadcastFleetUpdate("issue", updated)
+			h.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 		}
 	}
 	if sw.issue == nil && (sw.task == nil || sw.task.RepoID == "") && len(sw.placed) > 0 {

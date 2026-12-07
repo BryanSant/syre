@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/BryanSant/syre/internal/auth"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/qrcode"
 	"github.com/BryanSant/syre/internal/store"
 )
@@ -351,7 +352,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID, "code_sid": rec.SID, "kind": d.Kind, "ip": ip}),
 	})
 	view := s.viewDevice(d, d.ID)
-	s.hub.broadcastFleetUpdate("device", s.viewDevice(d, ""))
+	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "user": auth.DeviceUser(d), "device": view})
 }
 
@@ -404,7 +405,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Message:  "Signed in " + d.Name + " (" + d.SID + ") with the recovery key",
 		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID, "ip": ip}),
 	})
-	s.hub.broadcastFleetUpdate("device", s.viewDevice(d, ""))
+	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "user": auth.DeviceUser(d), "device": s.viewDevice(d, d.ID)})
 }
 
@@ -437,7 +438,7 @@ func (s *Server) revokeDevice(ctx context.Context, d store.Device, verb string) 
 		Message:  verb + " " + d.Name + " (" + d.SID + ")",
 		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID, "kind": d.Kind, "sockets_closed": closed}),
 	})
-	s.hub.broadcastFleetUpdate("device_revoked", d.ID)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindDeviceRevoked, d.ID)
 	return true, nil
 }
 
@@ -499,7 +500,7 @@ func (s *Server) handleRenameDevice(w http.ResponseWriter, r *http.Request) {
 		Message:  "Renamed device " + d.SID + " from " + old + " to " + name,
 		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID}),
 	})
-	s.hub.broadcastFleetUpdate("device", s.viewDevice(d, ""))
+	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
 	writeJSON(w, http.StatusOK, s.viewDevice(d, identityFrom(r.Context()).DeviceID()))
 }
 
@@ -560,7 +561,7 @@ func (s *Server) handleCreateMCPDevice(w http.ResponseWriter, r *http.Request) {
 		Message:  "Created MCP credential " + d.Name + " (" + d.SID + ")",
 		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID}),
 	})
-	s.hub.broadcastFleetUpdate("device", s.viewDevice(d, ""))
+	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"device":  s.viewDevice(d, id.DeviceID()),
 		"token":   secret,
@@ -738,7 +739,7 @@ func (s *Server) handlePollLogin(w http.ResponseWriter, r *http.Request) {
 		Message:  "Signed in " + d.Name + " (" + d.SID + ", " + d.Kind + ") with code " + rec.SID,
 		MetaJSON: auditMeta(map[string]any{"device_sid": d.SID, "code_sid": rec.SID, "ip": ip}),
 	})
-	s.hub.broadcastFleetUpdate("device", s.viewDevice(d, ""))
+	s.hub.broadcastFleetUpdate(protocol.FleetKindDevice, s.viewDevice(d, ""))
 	writeJSON(w, http.StatusOK, map[string]any{"status": "approved", "token": secret, "device": s.viewDevice(d, d.ID)})
 }
 

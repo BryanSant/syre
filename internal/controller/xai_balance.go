@@ -264,7 +264,7 @@ func (h *Hub) broadcastAccounts(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	h.broadcastJSON(protocol.MsgFleetUpdate, protocol.FleetUpdatePayload{Kind: "agent_accounts", Accounts: views})
+	h.broadcastJSON(protocol.MsgFleetUpdate, protocol.FleetUpdatePayload{Kind: protocol.FleetKindAgentAccounts, Accounts: views})
 }
 
 // --- API ----------------------------------------------------------------------------

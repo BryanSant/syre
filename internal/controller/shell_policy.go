@@ -441,7 +441,7 @@ func (h *Hub) raiseShellReminder(a protocol.SessionActivity, info shellSessionIn
 	}
 	w.reminder = &r
 	h.shellPolicy.mu.Unlock()
-	h.broadcastFleetUpdate("shell_reminder", r)
+	h.broadcastFleetUpdate(protocol.FleetKindShellReminder, r)
 }
 
 func sameShellIdents(a, b []protocol.ActivityNode) bool {
@@ -468,7 +468,7 @@ func (h *Hub) resolveShellReminder(key string) {
 	w.reminder = nil
 	h.shellPolicy.mu.Unlock()
 	r.Resolved = true
-	h.broadcastFleetUpdate("shell_reminder", r)
+	h.broadcastFleetUpdate(protocol.FleetKindShellReminder, r)
 }
 
 // ShellReminders lists the open reminders, oldest first.

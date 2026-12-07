@@ -92,7 +92,7 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		if id, err := h.store.AppendEvent(ctx, ev); err == nil {
 			ev.ID = id
 		}
-		h.broadcastFleetUpdate("event", ev)
+		h.broadcastFleetUpdate(protocol.FleetKindEvent, ev)
 	}
 	var activeChanged bool
 	if updated, err := h.store.GetTask(ctx, taskID); err == nil {
@@ -100,7 +100,7 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 			h.recordTaskTransition(ctx, updated, prev, *t.Cause, "")
 			activeChanged = externalStatusActive(prev) != externalStatusActive(updated.Status)
 		}
-		h.broadcastFleetUpdate("task", updated)
+		h.broadcastFleetUpdate(protocol.FleetKindTask, updated)
 		h.onExternalSessionAdoptCheck(taskID, updated.Status)
 	}
 	if a, ok := externalActivity(taskID, workerID, p); ok {
@@ -125,7 +125,7 @@ func (h *Hub) refreshWorkerActive(ctx context.Context, workerID string) {
 	if err != nil {
 		return
 	}
-	h.broadcastFleetUpdate("worker", toWorkerView(w, h.slotUse(ctx)[workerID], h.WorkerMetrics(workerID)))
+	h.broadcastFleetUpdate(protocol.FleetKindWorker, toWorkerView(w, h.slotUse(ctx)[workerID], h.WorkerMetrics(workerID)))
 	h.rescheduleIfAdmitted(ctx, w)
 }
 

@@ -849,7 +849,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 					return out, err
 				}
 			}
-			s.hub.broadcastFleetUpdate("issue", tk)
+			s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, tk)
 			s.hub.pulseIssueDecompositionCheck(ctx, tk)
 			if tk.Status == store.IssueStatusReady {
 				s.hub.kickScheduler()
@@ -928,7 +928,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 					return out, err
 				}
 			}
-			s.hub.broadcastFleetUpdate("issue", updated)
+			s.hub.broadcastFleetUpdate(protocol.FleetKindIssue, updated)
 			if updated.ProjectID != prevProjectID {
 				s.hub.broadcastMovedSubtree(ctx, updated)
 			}
@@ -1108,7 +1108,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			if err := s.store.CreateProject(ctx, proj); err != nil {
 				return out, err
 			}
-			s.hub.broadcastFleetUpdate("project", proj)
+			s.hub.broadcastFleetUpdate(protocol.FleetKindProject, proj)
 			s.hub.broadcastAutopilotUpdate(ctx)
 			out.Results = append(out.Results, proj)
 		}
@@ -1133,7 +1133,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 				if err != nil {
 					return out, err
 				}
-				s.hub.broadcastFleetUpdate("repo", updated)
+				s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, updated)
 				out.Results = append(out.Results, updated)
 				continue
 			} else if !errors.Is(err, store.ErrNotFound) {
@@ -1163,7 +1163,7 @@ func (s *FleetService) ManageWork(ctx context.Context, in ManageWorkInput) (Mana
 			if err := s.store.CreateRepo(ctx, repo); err != nil {
 				return out, err
 			}
-			s.hub.broadcastFleetUpdate("repo", repo)
+			s.hub.broadcastFleetUpdate(protocol.FleetKindRepo, repo)
 			out.Results = append(out.Results, repo)
 		}
 

@@ -460,7 +460,7 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 			cs.InputTokens != before.InputTokens || cs.OutputTokens != before.OutputTokens ||
 			cs.CacheReadTokens != before.CacheReadTokens || cs.CacheCreateTokens != before.CacheCreateTokens {
 			// Every browser's chat list (not just subscribers) shows status pills, active agent/model, and token totals.
-			h.broadcastFleetUpdate("chat_session", cs)
+			h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 		}
 	}
 	turnStarted := !wasTurnActive && rt.turnActive
@@ -1245,7 +1245,7 @@ func (h *Hub) sendAgentChat(ctx context.Context, cs store.ChatSession, req chatS
 		if err := h.store.UpdateChatSession(ctx, cs); err != nil {
 			return err
 		}
-		h.broadcastFleetUpdate("chat_session", cs)
+		h.broadcastFleetUpdate(protocol.FleetKindChatSession, cs)
 	}
 	if cs.WorkerID == "" || cs.Agent == "" {
 		h.resolveChatTarget(ctx, &cs)
@@ -1863,7 +1863,7 @@ func (h *Hub) deleteChat(ctx context.Context, cs store.ChatSession) error {
 	h.endDirectChatSession(ctx, cs, protocol.TaskStatusCompleted, "chat deleted")
 	h.forgetChat(cs.ID, cs.WorkerID)
 	h.publishChatDeleted(ctx, cs)
-	h.broadcastFleetUpdate("chat_session_deleted", cs.ID)
+	h.broadcastFleetUpdate(protocol.FleetKindChatSessionDeleted, cs.ID)
 	h.forgetActivity("chat:" + cs.ID)
 	if cs.FleetTools {
 		h.redirectDelegations(context.WithoutCancel(ctx), cs.ID)

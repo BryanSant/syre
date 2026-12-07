@@ -193,7 +193,7 @@ func (c coreSnapshotChats) Create(ctx context.Context, n snapshot.NewChat) (snap
 	}
 	c.h.setActivity(protocol.SessionActivity{ChatID: created.ID, WorkerID: created.WorkerID, State: protocol.ActivityDone,
 		Label: protocol.ActivityReadyLabel, Source: protocol.ActivitySourceHub, At: created.CreatedAt})
-	c.h.broadcastFleetUpdate("chat_session", created)
+	c.h.broadcastFleetUpdate(protocol.FleetKindChatSession, created)
 	return snapshot.ChatInfo{ID: created.ID, SID: created.SID, Title: created.Title, ProjectID: created.ProjectID, MachineID: created.WorkerID}, nil
 }
 

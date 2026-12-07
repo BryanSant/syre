@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -207,7 +208,7 @@ func (h *Hub) broadcastAllWorkers() {
 		if v.Status == store.WorkerOnline && !h.IsWorkerConnected(w.ID) {
 			v.Status = store.WorkerOffline
 		}
-		h.broadcastFleetUpdate("worker", v)
+		h.broadcastFleetUpdate(protocol.FleetKindWorker, v)
 	}
 }
 

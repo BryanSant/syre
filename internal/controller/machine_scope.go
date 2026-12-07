@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -272,7 +273,7 @@ func (h *Hub) broadcastMachineLabels(ctx context.Context, workerID string) []str
 	if labels == nil {
 		labels = []string{}
 	}
-	h.broadcastFleetUpdate("machine_labels", machineLabelsUpdate{WorkerID: workerID, Labels: labels})
+	h.broadcastFleetUpdate(protocol.FleetKindMachineLabels, machineLabelsUpdate{WorkerID: workerID, Labels: labels})
 	return labels
 }
 
@@ -291,7 +292,7 @@ func (h *Hub) machineGroups(ctx context.Context) []store.MachineGroup {
 }
 
 func (h *Hub) broadcastMachineGroups(ctx context.Context) {
-	h.broadcastFleetUpdate("machine_groups", h.machineGroups(ctx))
+	h.broadcastFleetUpdate(protocol.FleetKindMachineGroups, h.machineGroups(ctx))
 }
 
 // labelMachine adds (or with remove, removes) labels on a machine.
@@ -547,7 +548,7 @@ func (s *Server) handleSetChatScope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := s.hub.chatScopeView(ctx, id)
-	s.hub.broadcastFleetUpdate("chat_scope", v)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindChatScope, v)
 	writeJSON(w, http.StatusOK, v)
 }
 
@@ -604,7 +605,7 @@ func (s *Server) handleSetIssueScope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := s.hub.issueScopeView(ctx, id)
-	s.hub.broadcastFleetUpdate("issue_scope", v)
+	s.hub.broadcastFleetUpdate(protocol.FleetKindIssueScope, v)
 	// An issue that waited for a machine may fit one now.
 	s.hub.kickScheduler()
 	writeJSON(w, http.StatusOK, v)
