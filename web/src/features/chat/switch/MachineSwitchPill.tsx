@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId } from 'solid-js';
 import type { ChatStatus } from '../../../core/models/agent-chat.models';
 import type { ChatSession } from '../../../core/models/syre.models';
 import { useApp } from '../../../core/app-context';
@@ -26,6 +26,8 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : 'The switch fa
  */
 export function MachineSwitchPill(props: MachineSwitchPillProps) {
   const app = useApp();
+  // The arrow keys move among radios of one name in the document: one name per pill.
+  const radioName = `sy-switch-machine-${createUniqueId()}`;
   const [open, setOpen] = createSignal(false);
   const [target, setTarget] = createSignal('');
   const [account, setAccount] = createSignal('');
@@ -165,7 +167,7 @@ export function MachineSwitchPill(props: MachineSwitchPillProps) {
                     >
                       <input
                         type="radio"
-                        name="sy-switch-machine"
+                        name={radioName}
                         class="mt-0.5 accent-[var(--sy-blue)]"
                         value={m().worker.id}
                         checked={target() === m().worker.id}

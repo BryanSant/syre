@@ -17,6 +17,7 @@ import { ActivitySpinner, LoadAvatar } from '../../shared/ActivitySpinner';
 import { CapacityBar, formatGB } from '../../shared/CapacityBar';
 import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
+import { onRadioGroupKey, radioTabIndex } from '../../shared/SegmentedRadio';
 import { ShareDial } from '../../shared/ShareDial';
 import { SpinnerLegend } from '../../shared/SpinnerLegend';
 import {
@@ -411,12 +412,25 @@ export function FleetView() {
               Load over the last
             </span>
           </Tooltip>
-          <div class="inline-flex gap-1" role="radiogroup" aria-labelledby="sy-load-range-label">
+          <div
+            class="inline-flex gap-1"
+            role="radiogroup"
+            aria-labelledby="sy-load-range-label"
+            onKeyDown={(ev) =>
+              onRadioGroupKey(
+                ev,
+                LOAD_RANGES.map((r) => r.id),
+                range(),
+                setRange,
+              )
+            }
+          >
             <For each={LOAD_RANGES}>
-              {(r) => (
+              {(r, i) => (
                 <button
                   type="button"
                   role="radio"
+                  tabindex={radioTabIndex(range() === r.id, i(), true)}
                   class={[
                     'sy-btn sy-btn-sm sy-btn-soft',
                     {

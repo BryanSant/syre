@@ -12,6 +12,7 @@ import { DecisionItem } from '../../features/decisions/DecisionItem';
 import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
+import { onRadioGroupKey, radioTabIndex } from '../../shared/SegmentedRadio';
 import { SessionTokenMeter } from '../../shared/SessionTokenMeter';
 import { tokensFromChat } from '../../shared/token-format';
 import { ControlLabel } from '../ControlLabel';
@@ -414,12 +415,25 @@ export function MobileSession() {
               <p class="mt-1 mb-3 fs-13 text-[var(--sy-text-secondary)]">
                 It stops, and the orchestrator remembers not to retry it the same way.
               </p>
-              <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Veto reason">
+              <div
+                class="grid grid-cols-2 gap-2"
+                role="radiogroup"
+                aria-label="Veto reason"
+                onKeyDown={(ev) =>
+                  onRadioGroupKey(
+                    ev,
+                    VETO_REASONS.map((r) => r.id),
+                    reason(),
+                    setReason,
+                  )
+                }
+              >
                 <For each={VETO_REASONS}>
-                  {(r) => (
+                  {(r, i) => (
                     <button
                       type="button"
                       role="radio"
+                      tabindex={radioTabIndex(reason() === r.id, i(), reason() !== '')}
                       class={[
                         'sy-btn sy-btn-soft h-[44px]',
                         { '!bg-[var(--sy-red-soft)]': reason() === r.id },
