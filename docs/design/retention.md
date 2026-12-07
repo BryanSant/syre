@@ -29,6 +29,7 @@ policy in plain words, editable periods and **Compact now**).
 | `incidents` and their timelines, machines and fixes | Every open incident; each project's **last 50 resolved** ones (by when they resolved). |
 | `maintenance_results` ([maintenance.md](maintenance.md#retention)) | Each schedule's **last 100** finished results and any outstanding one. Schedules are a person's and are kept. |
 | `turn_snapshots`, `snapshot_chats`, `snapshot_forks` ([snapshots.md](snapshots.md#retention)) | Never compacted with `chat_events`. A chat's rows (and its turns' refs in the hub's shadow repos) go with the chat, its repo or its project; an issue's chats' rows go **90 days after the issue's work landed** (`snapshot.Config.DeliveredFor`); a chat without an issue keeps them until it is deleted. The shadow repos are gc'd after the step reaps refs there. |
+| `provenance_merges`, `provenance_hunks`, `provenance_repo_settings` ([provenance.md](provenance.md#retention)) | Never compacted: who wrote each delivered line outlives the turn snapshots and chat events it was computed from. They go with their repo or project. The `provenance` step deletes nothing: it records merges still pending after a day from what the hub has. |
 | `review_decisions` | Kept, like reviews: a row per Review decision ([factory.md](factory.md#decision-timing)). |
 | `devices`, `pairing_codes`, `machine_join_codes` | Expired codes and revoked devices pruned after a day (`PruneAuth`, join-code creation). |
 | Everything else (questions, holds, requests, overrides, vetoes, reviews, settings, memory) | Small; kept until the related work or machine is deleted. |
@@ -63,7 +64,7 @@ than the detail they summarise) and stored in `settings`.
 
 The hub runs a pass three minutes after start and then hourly (`retentionLoop`). A pass
 walks the steps `tasks`, `chats`, `fleet`, `usage` (`store.CompactSteps`), then the
-factory domains' `pipeline`, `deploys`, `incidents`, `maintenance`, `snapshots` and `registry`,
+factory domains' `pipeline`, `deploys`, `incidents`, `maintenance`, `snapshots`, `provenance` and `registry`,
 each in batches of at most 500 rows, one short transaction per batch (`CompactHistory`),
 and sleeps 20 ms between batches so other writers get the hub's single SQLite connection.
 A periodic pass stops after 1,000 batches; the next pass continues. Every batch is atomic

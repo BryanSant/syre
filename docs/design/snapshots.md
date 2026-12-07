@@ -107,8 +107,16 @@ syred                                      hub
   (`git diff --raw` and `--numstat`, renames detected) and the skipped files.
 - **Event**: `snapshot.TurnSnapshotted` (chat, issue, turn, seq, repo, machine, commits,
   stats), appended in the transaction that stores the row. The review domain outdates
-  the inline comments whose lines the turn changed ([review.md](review.md)); D5 will
-  subscribe too. Browsers get a `fleet.update` of kind `turn_snapshot` with the row.
+  the inline comments whose lines the turn changed ([review.md](review.md)). Browsers get
+  a `fleet.update` of kind `turn_snapshot` with the row.
+- **Commits that are no turn's** (a delivered merge, for the provenance domain:
+  [provenance.md](provenance.md)) come the same way: `FetchCommits` sends `snapshot.pull`
+  with `commits` (and the target `branch`) to the machine of the work's latest turn, which
+  names them `refs/syre/fetch/<pull id>/<commit>` in its checkout (fetching the branch from
+  its remote first when one is missing), bundles them without what the hub has and drops
+  those refs; the hub fetches the bundle, points the refs the caller asked for (the
+  provenance domain's `refs/syre/provenance/<commit>`) and drops the fetch refs. A shadow
+  repo that has the commits only gets the refs.
 
 ## REST
 
@@ -172,7 +180,7 @@ records the reverted state.
 | An issue's chats' rows and shadow refs | **90 days after the issue's work landed** (`MergeLanded`: `snapshot_chats.delivered_at`; `snapshot.Config.DeliveredFor`), by the `snapshots` retention step |
 | A chat without an issue | kept until it is deleted |
 | The machine's refs | as soon as the hub stored the turn; a deleted chat's are reaped there too (`snapshot.reap`, when the machine is linked) |
-| Objects of reaped turns in a shadow repo | `git gc --prune=1.hour.ago` after the retention step reaped refs there |
+| Objects of reaped turns in a shadow repo | `git gc --prune=1.hour.ago` after the retention step reaped refs there (a delivered commit the provenance domain pinned, `refs/syre/provenance/*`, keeps its history) |
 | Bundles in the blob store | the collector's usual day of grace; pending pulls' and restores' bundles are pinned (`blob.Referrer`) |
 
 Rows are in the domain's own tables, so the 30-day compaction of `chat_events` never

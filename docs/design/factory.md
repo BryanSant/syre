@@ -114,6 +114,17 @@ the change (round 2 and later: what changed since the last verdict), all read fr
 hub's shadow repo ([review.md](review.md)). The review drawer is to be built in the Solid
 app.
 
+**D5, provenance (Agent Blame), is built (backend):** when work lands, the hub computes
+the delivered patch against the repo's shadow repo (fetching the merged commit from the
+machine through the snapshot pull path when it lacks it), attributes each added line to
+the turn that last wrote it by chaining the work's turn snapshots and blaming through
+them, and keeps the hunks with line fingerprints, the issue's summary and pinned
+decisions, in tables no compaction touches. A line blames to its issue, chat and turn,
+exactly through git blame, by Syre's `Syre-Issue`/`Syre-Chat` commit trailers, or by
+fingerprint after a squash or rebase outside Syre, and always says which; REST, the
+Issue/Worker profile's `code_blame` and `inspect kind=blame` serve it
+([provenance.md](provenance.md)). The gutter blame is to be built in the Solid app.
+
 Deliberately not yet: static services (the parser refuses them); the runbook and
 maintenance screens in the web app (left for the Solid app); the external registries',
 alert sources', blob store's, gitops environments' and tofu plans' screens (left for the
@@ -1446,7 +1457,7 @@ snapshot of a checkout at every turn boundary, and the hub keeps the history:
 | D2 Review domain (built, backend: [review.md](review.md)) | `internal/review`: persisted rounds, seen by blob SHA, inline comments batched into one Request changes, Change Guides, read-only reviewer tools; the review drawer (scope picker, file rail, keyboard stepping) on a virtualized diff view in the Solid app |
 | D3 Checkout unification + prep (with D2) | one layout `<root>/.syre/checkouts/<issue or task sid>/<repo>` with `git clone --local` instead of `git worktree`; `.syre/checkout.toml` prepare and linked files |
 | D4 Machine switch + consolidator | switch an idle chat between machines in place (native session first, raw-tail replay else) with the checkout from the shadow repo; migration's bundles and tarballs replaced by shadow bundles; epic consolidator phases 2 to 4 through the shadow repo |
-| D5 Provenance (agent blame) | `internal/provenance`: hunks attributed to turns, line fingerprints that survive squash and rebase, computed on the hub against the shadow repo; REST and Issue/Worker MCP lookup; gutter blame |
+| D5 Provenance (agent blame) (built, backend: [provenance.md](provenance.md)) | `internal/provenance`: hunks attributed to turns, line fingerprints that survive squash and rebase, computed on the hub against the shadow repo; REST and Issue/Worker MCP lookup; gutter blame |
 
 Order: D1, then D2 and D3 together, then D4, then D5.
 
