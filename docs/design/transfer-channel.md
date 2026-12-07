@@ -226,14 +226,14 @@ Built in `internal/controller/migrate.go` (hub: `FleetService.MigrateTask`, `POS
    reported, else clones A's remote (so the shared-remote path can carry the commits:
    `MoveRequest.ReceiverRepo` names the fresh clone), else creates an empty repository
    that keeps A's remote URL. `migrate.apply` then brings the commits in (from the staged
-   bundle, or the refs the remote path fetched), creates the branch or fast-forwards it,
-   adds `<checkout>/.syre-worktrees/<task sid>-m<attempt>`, writes the tarball's files
-   over it and deletes the tracked files A had deleted. It refuses entries into `.git`,
-   through a symlink, or outside the tree, and removes the staged data either way.
-   A branch with commits the moved one lacks is never overwritten; a branch checked out
-   in the user's own worktree is refused; one held by a stopped task's retained worktree
-   (moving back to a machine the task left) is shared.
-4. **Start** on B: a new task pinned to B in that worktree (same agent, model, mode,
+   bundle, or the refs the remote path fetched), makes Syre's checkout of B's checkout on
+   the branch at exactly those commits, `<workdir root>/.syre/checkouts/<task sid>-m<attempt>/<repo>`
+   ([checkouts.md](checkouts.md)), writes the tarball's files over it and deletes the
+   tracked files A had deleted. It refuses entries into `.git`, through a symlink, or
+   outside the tree, and removes the staged data either way. The branch is the checkout's
+   own: B's branch of that name is never moved, and one the user has checked out on B is
+   no obstacle.
+4. **Start** on B: a new task pinned to B in that checkout (same agent, model, mode,
    origin, issue and work key; not A's account), with a handoff note as its prompt: the
    task, why it moved (and the failure category), the branch and head, the files changed,
    the last updates of the previous session and its summary. No driver resumes its own
@@ -272,17 +272,18 @@ succeeds teaches a learned placement rule (SYR-KX2YR) like one after a failed ru
   include the old chat's messages and tool calls.
 - **Multi-repo tasks**: each repo's work tree is inspected, provisioned, moved (bundle,
   tarball) and applied in turn, and the result lists every repo (`repos`).
-- **Layout on B**: an issue chat, and any task with several repos, gets the issue
-  layout, `<workdir root>/.syre/issues/<issue sid>/<repo>` (a multi-repo task without a
-  issue uses its task sid), where the chat's bindings find and reuse it. The hub
-  remembers each repo's checkout on B for the chat's bindings until B reports it. A
-  worktree of the same checkout already at that path (an earlier run of the issue on
-  B) is reused: what it had uncommitted is stashed (`syre: left in ... by an earlier
-  run`), then it is reset to the moved commits and the tarball restored. Single-repo
-  PTY sessions keep `<checkout>/.syre-worktrees/<sid>-m<n>`.
+- **Layout on B**: an issue chat, and any task with several repos, gets
+  `<workdir root>/.syre/checkouts/<issue sid>/<repo>` (a multi-repo task without an issue
+  uses its task sid), where the chat's bindings find and reuse it; a single-repo PTY
+  session gets `<workdir root>/.syre/checkouts/<task sid>-m<n>/<repo>`. The hub remembers
+  each repo's checkout on B for the chat's bindings until B reports it. Syre's checkout of
+  the same repository already at that path (an earlier run of the issue on B) is reused:
+  what it had uncommitted is stashed (`syre: left in ... by an earlier run`), the commits
+  are fetched into it through `syre-local`, its branch is moved to them (never over
+  commits the moved work lacks) and the tarball restored.
 - **Rollback**: a failure in any repo sends `migrate.undo` to B for every repo set up so
-  far, newest first: the worktree it added (not one it reused), the branch it created,
-  and a checkout it created (`git init`, marked `syre.migrateCreated`); clones are
+  far, newest first: the checkout it made (not one it reused; only a checkout in B's
+  layout is removed), and a repository it created (`git init`, marked `syre.migrateCreated`); clones are
   kept. An issue chat's issue gets its lease back when the old chat never stopped,
   else it is released (to failed when it was running, otherwise to its prior status),
   and the failed attempt (category migration, the stage and the repo in its detail) is

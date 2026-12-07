@@ -44,8 +44,8 @@ file tools; nobody pastes files into prompts.
 issue: SYR-7QK3M
 project: billing
 repos:
-  - {name: api, path: /work/.syre/issues/SYR-7QK3M/api, branch: feat/jwt-rotation}
-  - {name: web, path: /work/.syre/issues/SYR-7QK3M/web, branch: feat/jwt-rotation}
+  - {name: api, path: /work/.syre/checkouts/SYR-7QK3M/api, branch: feat/jwt-rotation}
+  - {name: web, path: /work/.syre/checkouts/SYR-7QK3M/web, branch: feat/jwt-rotation}
 objective: Rotate refresh tokens every 15m and retry once on 401 in the web client.
 acceptance:
   - Rotate on /auth/refresh; invalidate the token family on reuse.
@@ -103,10 +103,10 @@ payload is capped; `inspect_git_status`'s uncapped per-file diffs are replaced b
    timeout (`internal/worker/pipeline`). Its steps, in order:
    - the issue's `verify_cmd`, when it has one (step `issue`): with exactly one binding it
      runs in that worktree; with several bindings, or with none, once in the issue workdir
-     (`<workdir root>/.syre/issues/<issue sid>`);
+     (`<workdir root>/.syre/checkouts/<issue sid>`);
    - then, for each bound repo by name, the gate steps of its pipeline (steps without
      `release = true`, ordered by `needs`; step `<repo>/<step>`), in that repo's worktree
-     (`<workdir root>/.syre/issues/<issue sid>/<repo>`). The pipeline is the one the hub
+     (`<workdir root>/.syre/checkouts/<issue sid>/<repo>`). The pipeline is the one the hub
      stores for the repo when it has one, else `.syre/pipeline.toml` as it is in the
      worktree's base commit ([factory.md](factory.md), "The pipeline file").
 

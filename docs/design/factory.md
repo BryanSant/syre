@@ -114,6 +114,16 @@ the change (round 2 and later: what changed since the last verdict), all read fr
 hub's shadow repo ([review.md](review.md)). The review drawer is to be built in the Solid
 app.
 
+**D3, one checkout layout and checkout prep, is built:** every working copy Syre makes for
+an agent is a local clone (`git clone`, packs hardlinked; no `git worktree`, so no branch
+lock) of the machine's checkout of the repo, at `<work root>/.syre/checkouts/<sid>/<repo>`,
+with a `syre-local` remote through which direct delivery merges into the user's repository
+without the network (and auto-commits, which the old issue layout never could). A new
+checkout is prepared from the repo's `.syre/checkout.toml` at its base commit: linked
+ignored files (symlinks; hard links on Windows without symlinks; never a copy) and a
+prepare script with a 30 s timeout, whose failure fails the run before the agent starts
+([checkouts.md](checkouts.md)).
+
 **D5, provenance (Agent Blame), is built (backend):** when work lands, the hub computes
 the delivered patch against the repo's shadow repo (fetching the merged commit from the
 machine through the snapshot pull path when it lacks it), attributes each added line to
@@ -358,10 +368,10 @@ work), then:
    ends the run in `error`;
 3. reads the pipeline at that commit (`git show <sha>:.syre/pipeline.toml`) or takes the
    hub-stored one. No pipeline at the commit: the run is `skipped`. A pipeline that does not
-   parse: `error`. Unmet requires: `refused`. None of these makes a worktree;
-4. reports every step `pending`, then adds a **detached worktree at the commit** under
-   `<workdir root>/.syre/pipelines/<run sid>/<repo>` (the workdir root follows the native
-   filesystem rules: never a Windows mount on WSL);
+   parse: `error`. Unmet requires: `refused`. None of these makes a checkout;
+4. reports every step `pending`, then makes a **detached checkout at the commit** (a local
+   clone, [checkouts.md](checkouts.md)) under `<workdir root>/.syre/pipelines/<run sid>/<repo>`
+   (the workdir root follows the native filesystem rules: never a Windows mount on WSL);
 5. runs every step in `needs` order with the pipeline runner (guardrails as kind
    `pipeline`, the project's container, each step's timeout, redacted output), reporting
    each as it starts and ends, with the end of its output (4 KiB). Steps see
@@ -369,7 +379,7 @@ work), then:
    the steps after it are `skipped`;
 6. when every step passed, uploads the steps' artifacts to the hub's blob store and waits
    until the hub confirmed each ([Blobs and artifacts](#blobs-and-artifacts));
-7. removes the worktree and the run's directory, and reports the result: every step's
+7. removes the checkout and the run's directory, and reports the result: every step's
    outcome, the run's digest (`protocol.RunDigest`: for a failed run the failing step's
    command, exit, failing tests and output tail, which as text stays within the 250-token
    digest budget) and a passed run's artifacts.
@@ -1455,7 +1465,7 @@ snapshot of a checkout at every turn boundary, and the hub keeps the history:
 |---|---|
 | D1 Turn snapshots + shadow store (built: [snapshots.md](snapshots.md)) | `gitutil` snapshots with kinds and bounds; before/after per turn in syred's chat manager for every managed checkout; delta bundles to the hub's shadow repos; `internal/snapshot` (rows, diffs between any two snapshots or commits, fork from a turn, revert files, retention) |
 | D2 Review domain (built, backend: [review.md](review.md)) | `internal/review`: persisted rounds, seen by blob SHA, inline comments batched into one Request changes, Change Guides, read-only reviewer tools; the review drawer (scope picker, file rail, keyboard stepping) on a virtualized diff view in the Solid app |
-| D3 Checkout unification + prep (with D2) | one layout `<root>/.syre/checkouts/<issue or task sid>/<repo>` with `git clone --local` instead of `git worktree`; `.syre/checkout.toml` prepare and linked files |
+| D3 Checkout unification + prep (built: [checkouts.md](checkouts.md)) | one layout `<root>/.syre/checkouts/<issue or task sid>/<repo>` with `git clone --local` instead of `git worktree`; `.syre/checkout.toml` prepare and linked files |
 | D4 Machine switch + consolidator | switch an idle chat between machines in place (native session first, raw-tail replay else) with the checkout from the shadow repo; migration's bundles and tarballs replaced by shadow bundles; epic consolidator phases 2 to 4 through the shadow repo |
 | D5 Provenance (agent blame) (built, backend: [provenance.md](provenance.md)) | `internal/provenance`: hunks attributed to turns, line fingerprints that survive squash and rebase, computed on the hub against the shadow repo; REST and Issue/Worker MCP lookup; gutter blame |
 

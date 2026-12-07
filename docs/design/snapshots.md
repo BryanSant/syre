@@ -42,7 +42,7 @@ Skipped files are in the turn's record (`skipped`: path, size, reason) and shown
 
 | Checkout | Snapshotted |
 |---|---|
-| A chat's managed worktrees: an issue chat's per-repo worktrees (multi-repo), an ad-hoc task's worktree of a project repo | always |
+| A chat's checkouts Syre made ([checkouts.md](checkouts.md)): an issue chat's per-repo checkouts (multi-repo), an ad-hoc task's checkout of a project repo | always |
 | A forked chat's restored checkouts | always |
 | A direct chat in a person's own checkout of a known repo | only when the repo opted in: `PUT /api/snapshots/repos/{repo}/settings {"direct": true}` (off by default) |
 | An observed session (an agent CLI started outside Syre) | not yet: the same opt-in is meant to cover it, but syred does not snapshot observed sessions in D1 |
@@ -65,8 +65,9 @@ worktree, base, refs, commits, HEADs, skipped files, errors) goes to the hub as
 **`snapshot.turn`**, spooled (`final_status`), so it survives hub sleep and syred
 restarts.
 
-The refs live in the checkout's repository (a worktree's clone: refs are shared), and
-only until the hub has the turn: `snapshot.stored` drops them.
+The refs live in the checkout's own repository (a checkout Syre made is a local clone,
+not a worktree: they never reach the repository it was cloned from), and only until the
+hub has the turn: `snapshot.stored` drops them.
 
 ## The hub's shadow store
 
@@ -147,9 +148,11 @@ A new chat whose checkouts are the chat's at the end of turn N, on a chosen mach
    `checkout`). The machine takes the repo's history from its checkout of the repo, else
    a clone of its remote, else an empty repository; a machine that lacks the base answers
    `missing` and gets a full bundle. It downloads the bundle over its link, fetches it and
-   makes `<workdir root>/.syre/checkouts/<fork sid>/<repo>` on branch
-   `syre/fork/<fork sid>` (`gitutil.CheckoutSnapshot`): HEAD is the turn's HEAD and the
-   turn's uncommitted work is uncommitted again.
+   makes `<workdir root>/.syre/checkouts/<fork sid>/<repo>`, a local clone of that
+   repository ([checkouts.md](checkouts.md)), on branch `syre/fork/<fork sid>`
+   (`gitutil.CheckoutSnapshot`): HEAD is the turn's HEAD and the turn's uncommitted work is
+   uncommitted again. The checkout is prepared from the repo's `.syre/checkout.toml` at
+   that HEAD like any new checkout.
 2. **Context**: when N is the chat's latest turn, the new chat runs on the same machine
    and its agent account can fork (claude `--fork-session`, codex `thread/fork`, ACP
    `session/fork`), the new chat forks the agent's own session (`ForkOf`, `ForkFrom`).
@@ -185,8 +188,9 @@ records the reverted state.
 
 Rows are in the domain's own tables, so the 30-day compaction of `chat_events` never
 touches them ([retention.md](retention.md)); they back D2's review and D5's provenance.
-A worktree's removal does not drop unpulled snapshots: they are pulled (from its clone)
-and then dropped.
+Removing a checkout (after delivery, or a failed run's retention) removes its refs with
+it (`gitutil.RemoveCheckout` reaps `refs/syre/*`): the hub pulls each turn as it ends, so
+only a turn whose pull has not happened by then is lost.
 
 ## MCP
 

@@ -62,24 +62,30 @@ locality) instead of taxonomy rows.
   ([factory.md](factory.md), "The pipeline file").
 - **Checkout** (reported by daemons): `repo_id`, `worker_id`, `path`, `branch`, `last_fetch`.
 - **Repo binding** (per issue, 1..n): `repo_id`, `base_branch`, `target_branch`. The daemon
-  provisions one worktree per binding under one issue workdir:
-  `<workdir root>/.syre/issues/<issue sid>/<repo name>`. A binding with no local checkout
-  is cloned to `<workdir root>/.syre/clones/<repo name>` (a dot directory, so checkout
-  discovery skips it). Worktrees are removed when the issue reaches
-  `done` and its branches are delivered (or after a retention period for `failed`).
+  provisions one checkout per binding under one issue directory:
+  `<workdir root>/.syre/checkouts/<issue sid>/<repo name>`, a local clone of the machine's
+  checkout of the repo with a `syre-local` remote back to it ([checkouts.md](checkouts.md)).
+  A binding with no local checkout is cloned first to
+  `<workdir root>/.syre/clones/<repo name>` (a dot directory, so checkout discovery skips
+  it), and its checkouts are cloned from that. Each new checkout is prepared from the repo's
+  `.syre/checkout.toml` at its base commit (linked files, a prepare script) before the
+  agent starts. Checkouts are removed (their branches kept in the repository they were
+  cloned from) when the issue reaches `done` and its branches are delivered (or after a
+  retention period for `failed`).
 - **Branch stacking for dependent issues**: When an issue B is dispatched with `blocked_by`
   dependencies whose branches touched the same repo and have not yet merged into B's
   `base_branch`, the hub computes the transitively relevant direct unmerged blockers for each
   bound repo and sends their branches in `TaskRepoBinding.stack_on` (in dependency order;
   merged blockers contribute nothing, and ancestors already covered by a downstream unmerged
   blocker on the same repo are omitted).
-  - **One unmerged blocker**: `syred` branches B's worktree directly from the blocker's branch
-    (local in the shared checkout/clone, or fetched from the remote).
+  - **One unmerged blocker**: `syred` branches B's checkout directly from the blocker's
+    branch (the source repository's, else the one in the blocker's own checkout next to
+    B's, else fetched from the remote).
   - **Several unmerged blockers**: `syred` branches from `base_branch` and runs
     `git merge --no-edit` for each blocker branch in order. On merge conflict, `syred` aborts
-    the merge, cleans up the worktree, and reports `conflict` so the issue moves to
+    the merge, removes the checkout, and reports `conflict` so the issue moves to
     `awaiting_decision` with a digest question listing the conflicting files.
-  - `syred` reports the resulting base commit (`base_sha`) on the provisioned worktree so
+  - `syred` reports the resulting base commit (`base_sha`) on the provisioned checkout so
     diffs, digests, and delivery retargeting measure only B's own changes, and the dispatch
     packet notes each stacked repo (e.g. `demo: stacked on IFNWGH-fix-add (syre/ifnwgh)`).
 

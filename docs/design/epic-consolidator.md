@@ -41,13 +41,13 @@ Every epic (or standalone stacked issue chain) has a **consolidator machine** ow
 
 When the scheduler dispatches child issue `T` to worker `W`:
 
-- **Case A (`W == consolidator`):** Standard local `git worktree add` directly from the consolidator's checkout — zero network hop.
+- **Case A (`W == consolidator`):** A standard Syre checkout (a local clone, [checkouts.md](checkouts.md)) of the consolidator's checkout — zero network hop.
 - **Case B (`W != consolidator`):** Before the agent process starts, the hub deterministically prepares `W`'s local native worktree:
   1. Ensure `W` has a local native checkout (or clone under `~/src/.syre/clones/<repo>`).
   2. Ask the consolidator to create a **delta git bundle** of the epic/base ref above the common `origin/<default>` commit (`git bundle create <out> <common>..<epic_branch>`, typically a few KB).
   3. Ship the bundle `consolidator → W` via `Hub.MoveRepoState` (`direct SSH → hub relay`, never pushing to `origin`; SYR-RQQSE).
-  4. `W` fetches the bundle into its local checkout and creates the issue worktree `~/src/.syre/issues/<sid>/<repo>` on native disk.
-  5. Only now does `W` launch the agent. The agent sees a clean, up-to-date local git worktree and spends 100% of its tokens on the engineering task.
+  4. `W` fetches the bundle into its local checkout and makes the issue's checkout `~/src/.syre/checkouts/<sid>/<repo>` on native disk.
+  5. Only now does `W` launch the agent. The agent sees a clean, up-to-date local checkout and spends 100% of its tokens on the engineering task.
 
 ### 3. Fan-In: Collecting Finished Work Back to the Consolidator
 
