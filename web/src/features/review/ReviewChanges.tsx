@@ -595,7 +595,7 @@ export function ReviewChanges(props: ReviewChangesProps) {
               value={range().scope}
               onChange={(e) => setScope(e.currentTarget.value as ReviewScope)}
             >
-              <For each={scopeOptions(!!v()?.last_verdict)}>{(o) => <option value={o.value}>{o.label}</option>}</For>
+              <For each={scopeOptions(!!v()?.last_verdict)} keyed={(o) => o.value}>{(o) => <option value={o().value}>{o().label}</option>}</For>
             </select>
           </label>
           <Show when={range().scope === 'turn_range'}>
@@ -623,7 +623,7 @@ export function ReviewChanges(props: ReviewChangesProps) {
                 onChange={(e) => setRange({ ...range(), repo: e.currentTarget.value || undefined })}
               >
                 <option value="">All</option>
-                <For each={subject()?.repos ?? []}>{(r) => <option value={r.repo_id ?? r.repo}>{r.repo}</option>}</For>
+                <For each={subject()?.repos ?? []} keyed={(r) => r.repo_id ?? r.repo}>{(r) => <option value={r().repo_id ?? r().repo}>{r().repo}</option>}</For>
               </select>
             </label>
           </Show>

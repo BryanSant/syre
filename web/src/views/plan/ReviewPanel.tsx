@@ -623,14 +623,16 @@ export function ReviewPanel(props: ReviewPanelProps) {
                   type="button"
                   class="sy-btn sy-btn-sm"
                   data-testid="review-open-changes"
-                  onClick={() =>
-                    it().kind === 'task'
-                      ? app.changes.open({ kind: 'review', taskId: it().id, title: it().title })
-                      : app.changes.open({ kind: 'chat', chatId: it().id, range: { scope: 'merge_base' }, title: it().title })
-                  }
+                  onClick={() => {
+                    // From the Decisions dialog: the drawer takes its place (one modal at a time).
+                    if (props.embedded) app.decisions.close();
+                    const task = it().kind === 'task' ? it().id : it().chat?.task_id;
+                    if (task) app.changes.open({ kind: 'review', taskId: task, title: it().title });
+                    else app.changes.open({ kind: 'chat', chatId: it().id, range: { scope: 'merge_base' }, title: it().title });
+                  }}
                 >
                   <Icon name="file-edit" size={12} />
-                  {it().kind === 'task' ? 'Review changes' : 'Changes'}
+                  {it().kind === 'task' || it().chat?.task_id ? 'Review changes' : 'Changes'}
                 </button>
               </Show>
               <button type="button" class="sy-btn sy-btn-sm" onClick={() => openInWork(it())}>

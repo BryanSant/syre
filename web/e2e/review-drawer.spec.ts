@@ -105,12 +105,14 @@ test('on a phone the review is a full-screen sheet with the files as a list', as
     ? (JSON.parse(fs.readFileSync(runFile(env), 'utf8')) as IssueRun)
     : await runIssue(page, env, { name: 'review-phone', body: 'mock_write notes.md turn one', acceptance: ['mock_write keep.txt keep'] });
   const drawer = await openReviewOn(page, env, run, true);
-  const box = await drawer.boundingBox();
   const viewport = page.viewportSize()!;
-  // The whole screen (a sheet, not a centred dialog).
-  expect(box!.x).toBeLessThanOrEqual(2);
-  expect(box!.width).toBeGreaterThanOrEqual(viewport.width - 4);
-  expect(box!.height).toBeGreaterThanOrEqual(viewport.height * 0.95);
+  // The whole screen (a sheet, not a centred dialog), once its opening animation is done.
+  await expect
+    .poll(async () => {
+      const box = await drawer.boundingBox();
+      return !!box && box.x <= 1 && box.width >= viewport.width - 4 && box.height >= viewport.height * 0.95;
+    })
+    .toBe(true);
   await expect(drawer.getByTestId('changes-file')).toHaveCount(2);
   const notes = file(drawer, 'notes.md');
   const wasSeen = (await notes.getAttribute('data-seen')) === 'true';
