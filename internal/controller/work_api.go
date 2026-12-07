@@ -747,7 +747,7 @@ func digestLineFrom(issueID, raw string) store.IssueDigestLine {
 	}
 	line.Summary = strings.TrimSpace(d.Summary)
 	if line.Summary == "" {
-		line.Summary = strings.TrimSpace(d.Status)
+		line.Summary = string(d.Status)
 	}
 	line.Agent = d.Agent
 	line.Machine = d.Machine

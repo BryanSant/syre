@@ -967,10 +967,16 @@ export interface IssueDigestLine {
 }
 
 /** Compact post-run digest (protocol.RunDigest). */
+/** How a run ended (Go protocol.DigestStatus). */
+export type DigestStatus = 'review' | 'awaiting_decision' | 'failed' | 'completed';
+
+/** Why a run did not end normally (Go protocol.TerminationReason). */
+export type TerminationReason = 'timeout' | 'user_stop' | 'memory_pressure_shed' | 'oom';
+
 export interface RunDigest {
   issue_sid?: string;
   attempt?: number;
-  status: string;
+  status: DigestStatus;
   machine?: string;
   agent?: string;
   model?: string;
@@ -982,6 +988,7 @@ export interface RunDigest {
   verify?: { cmd?: string; exit?: number; passed?: number; failed?: number };
   failure?: { category?: string; tests?: string[]; tail?: string[] };
   question?: { text?: string; context?: string[] };
+  termination_reason?: TerminationReason;
 }
 
 export interface IssueEdge {

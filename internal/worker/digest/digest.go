@@ -109,12 +109,13 @@ func Build(in Input) protocol.RunDigest {
 				Context: ctxLines,
 			}
 		}
+	case protocol.DigestStatusReview, protocol.DigestStatusCompleted:
 	}
 
 	return d
 }
 
-func digestStatus(in Input) string {
+func digestStatus(in Input) protocol.DigestStatus {
 	switch in.TaskStatus {
 	case protocol.TaskStatusWaitingInput:
 		return protocol.DigestStatusAwaitingDecision

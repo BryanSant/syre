@@ -235,7 +235,7 @@ func (h *Hub) recordAdHocAttempt(ctx context.Context, task store.Task, workerID 
 // adHocAttemptOutcome is the attempt status and failure category of a run that
 // ended with taskStatus and dig.
 func adHocAttemptOutcome(dig protocol.RunDigest, taskStatus string) (string, protocol.ErrorKind) {
-	status := dig.Status
+	status := string(dig.Status)
 	switch status {
 	case store.AttemptReview, store.AttemptAwaitingDecision, store.AttemptFailed, store.AttemptCompleted,
 		store.AttemptCanceled:

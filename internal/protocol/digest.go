@@ -9,12 +9,14 @@ import (
 	"github.com/BryanSant/syre/internal/tokenbudget"
 )
 
-// Digest statuses for RunDigest.Status.
+// DigestStatus is how a run ended (RunDigest.Status).
+type DigestStatus string
+
 const (
-	DigestStatusReview           = "review"
-	DigestStatusAwaitingDecision = "awaiting_decision"
-	DigestStatusFailed           = "failed"
-	DigestStatusCompleted        = "completed"
+	DigestStatusReview           DigestStatus = "review" // an issue's run that finished: its work waits for review
+	DigestStatusAwaitingDecision DigestStatus = "awaiting_decision"
+	DigestStatusFailed           DigestStatus = "failed"
+	DigestStatusCompleted        DigestStatus = "completed"
 )
 
 // DigestMaxTokens is the hard token budget for RunDigest.Text() (docs/design/autopilot.md).
@@ -49,7 +51,7 @@ type DigestQuestion struct {
 type RunDigest struct {
 	IssueSID  string            `json:"issue_sid,omitempty"`
 	Attempt   int               `json:"attempt,omitzero"`
-	Status    string            `json:"status"`
+	Status    DigestStatus      `json:"status"`
 	Machine   string            `json:"machine,omitempty"`
 	Agent     string            `json:"agent,omitempty"`
 	Model     string            `json:"model,omitempty"`
@@ -64,9 +66,8 @@ type RunDigest struct {
 	Summary     string          `json:"summary,omitempty"`
 	Failure     *DigestFailure  `json:"failure,omitzero"`
 	Question    *DigestQuestion `json:"question,omitzero"`
-	// TerminationReason is set when the run did not end normally: timeout, user_stop,
-	// memory_pressure_shed or oom.
-	TerminationReason string `json:"termination_reason,omitempty"`
+	// TerminationReason is set when the run did not end normally.
+	TerminationReason TerminationReason `json:"termination_reason,omitempty"`
 	// PeakRSSMB is the agent session's peak memory where the machine tracks it (Linux
 	// scope memory.peak, Windows job peak commit, macOS root rusage).
 	PeakRSSMB uint64 `json:"peak_rss_mb,omitzero"`
@@ -74,12 +75,14 @@ type RunDigest struct {
 	HostAvailRAMAtExitMB uint64 `json:"host_avail_ram_at_exit_mb,omitzero"`
 }
 
-// Termination reasons for RunDigest.TerminationReason.
+// TerminationReason is why a run did not end normally (RunDigest.TerminationReason).
+type TerminationReason string
+
 const (
-	TerminationTimeout            = "timeout"
-	TerminationUserStop           = "user_stop"
-	TerminationMemoryPressureShed = "memory_pressure_shed"
-	TerminationOOM                = "oom"
+	TerminationTimeout            TerminationReason = "timeout"
+	TerminationUserStop           TerminationReason = "user_stop"
+	TerminationMemoryPressureShed TerminationReason = "memory_pressure_shed" // the guardrails shed it
+	TerminationOOM                TerminationReason = "oom"
 )
 
 // EstimateTokens returns a simple ceiling chars/4 token approximation.
@@ -225,7 +228,7 @@ func (d RunDigest) renderText() string {
 		writeLine("attempt: " + strconv.Itoa(d.Attempt))
 	}
 	if d.Status != "" {
-		writeLine("status: " + d.Status)
+		writeLine("status: " + string(d.Status))
 	}
 	if m := formatMachineLine(d.Machine, d.Agent, d.Model); m != "" {
 		writeLine(m)
@@ -234,7 +237,7 @@ func (d RunDigest) renderText() string {
 		writeLine("duration_s: " + strconv.FormatInt(d.DurationS, 10))
 	}
 	if d.TerminationReason != "" {
-		writeLine("termination_reason: " + d.TerminationReason)
+		writeLine("termination_reason: " + string(d.TerminationReason))
 	}
 	if d.PeakRSSMB > 0 {
 		writeLine("peak_rss_mb: " + strconv.FormatUint(d.PeakRSSMB, 10))
