@@ -234,11 +234,33 @@ Rows go with their project (`work.project_deleted`); comments and seen files wit
 repo (`work.repo_deleted`). They are the domain's own tables, so the 30-day event
 compaction never touches them. Storage line "Review rounds, comments and guides".
 
-## Not done (D2)
+## In the web app
 
-- The review drawer in the Solid app (scope picker, file rail, keyboard stepping, comment
-  widgets on the virtualized diff, guide panel, verdict bar, CI) is to be built on these
-  routes.
+The review drawer (`web/src/features/review/ReviewChanges.tsx`, in the changes drawer of
+[snapshots.md](snapshots.md#in-the-web-app)) opens from Plan's review panel ("Review
+changes"), from a Work session tab ("Review", a chat with a task), and on a phone from the
+session view, where it is a full-screen sheet with the files as a list.
+
+- **Toolbar**: scope (whole change, uncommitted, last turn, since turn N, since the last
+  verdict once there is one), repo (several repos), side by side, Blame, Guide.
+- **File rail**: status, path (a rename as old → new), line counts, the seen checkbox,
+  "changed since you saw it", open, sent and outdated comment counts; seen progress and
+  "Mark all seen". Alt+] and Alt+[ step to the next and previous unseen file, Alt+Y marks
+  the file seen and steps on.
+- **Inline comments**: the code view's line action (+ on a line, `c` or Enter, Shift to
+  pick several lines) opens a composer under the lines; "Comment on file" writes a whole
+  file comment. A comment written on this diff's commit of its side hangs under its lines;
+  one written on another version (sent, outdated) is listed above the file with its
+  round. Open comments can be edited; any can be resolved, reopened or deleted.
+- **Change Guide panel**: the summary and the sections; a ref opens its file at its line
+  (expanding a fold); "since the last verdict"; pending, failed, "Generate guide".
+- **Verdict bar** (sticky): CI chips per repo (Syre's pipeline run, the forge's checks),
+  the pending cross-review banner, the rounds, Approve with the delivery preview, Request
+  changes (N) with an optional summary, Veto.
+- **Live**: `fleet.update` kinds `review_round`, `review_comment` and `review_guide`
+  carry their record; a stored turn of the author chat reloads the diff.
+
+## Not done (D2)
 - A guide needs the author's machine linked to run its writer; the diff, comments and
   seen files do not.
 - A comment is not re-anchored when lines above it move; it keeps its commit and lines

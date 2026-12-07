@@ -95,6 +95,9 @@ export type ConnectionState = 'connected' | 'connecting' | 'disconnected';
 
 type PtyListener = (ev: PtyFrameEvent) => void;
 type AgentLoginListener = (ev: AgentLoginEvent) => void;
+/** A fleet.update payload as a domain's own store reads it: its kind and its record's key. */
+export type FleetUpdateFrame = { kind: string } & Record<string, unknown>;
+type FleetUpdateListener = (p: FleetUpdateFrame) => void;
 
 /** After this many consecutive failed handshakes, re-check the session via /api/auth/me. */
 export const HANDSHAKE_FAILURES_BEFORE_AUTH_CHECK = 3;
@@ -149,6 +152,7 @@ export class SyreSocketService {
   private readonly subscribedChats = new Set<string>();
   private readonly ptyListeners = new Map<string, Set<PtyListener>>();
   private readonly agentLoginListeners = new Set<AgentLoginListener>();
+  private readonly fleetUpdateListeners = new Set<FleetUpdateListener>();
   private readonly encoder = new TextEncoder();
   private readonly decoder = new TextDecoder();
   private presenceCleanup: (() => void) | null = null;
@@ -184,6 +188,15 @@ export class SyreSocketService {
     this.presenceCleanup = null;
     this.disposeEffectRoot?.();
     this.disposeEffectRoot = null;
+  }
+
+  /**
+   * Every fleet.update frame, for a feature's store that keeps its own records (turn
+   * snapshots, review rounds, epics). Returns the unsubscribe.
+   */
+  onFleetUpdate(fn: FleetUpdateListener): () => void {
+    this.fleetUpdateListeners.add(fn);
+    return () => this.fleetUpdateListeners.delete(fn);
   }
 
   /** Subscribes this socket to chat events for `sessionId` ('' to unsubscribe). */
@@ -390,6 +403,7 @@ export class SyreSocketService {
             }
           | undefined;
         if (!p) return;
+        for (const fn of this.fleetUpdateListeners) fn(p as unknown as FleetUpdateFrame);
         if (p.kind === 'credentials' && Array.isArray(p.credentials)) {
           d.vault.applySnapshot(p.credentials);
         }

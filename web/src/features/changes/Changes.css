@@ -1,0 +1,43 @@
+/* The changes drawer (ChangesHost): segmented toggles and its compact bars. */
+
+.sy-ch-seg {
+  border: 0;
+  background: transparent;
+  color: var(--sy-text-secondary);
+  font-size: calc(var(--sy-fs) * 11.5);
+  padding: 2px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.sy-ch-seg[aria-pressed='true'] {
+  background: var(--sy-surface-3);
+  color: var(--sy-text);
+}
+.sy-ch-seg:focus-visible {
+  outline: none;
+  background-color: var(--sy-focus-bg);
+}
+
+.sy-ch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--sy-radius-pill);
+  padding: 1px 8px;
+  font-size: calc(var(--sy-fs) * 11);
+  background: var(--sy-raised);
+  color: var(--sy-text-secondary);
+  white-space: nowrap;
+}
+.sy-ch-chip[data-state='passed'] {
+  background: var(--sy-green-soft);
+  color: var(--sy-green);
+}
+.sy-ch-chip[data-state='failed'] {
+  background: var(--sy-red-soft);
+  color: var(--sy-red);
+}
+.sy-ch-chip[data-state='pending'] {
+  background: var(--sy-amber-soft);
+  color: var(--sy-amber-fg);
+}

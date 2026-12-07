@@ -153,10 +153,21 @@ is still there to open. The pinned commits (`refs/syre/provenance/*`) keep the d
 history in the shadow repo. The domain's retention step (`provenance`) deletes nothing: it
 settles merges pending for over a day. Storage line "Provenance (agent blame)".
 
-## Not done (D5)
+## In the web app
 
-- The gutter blame in the Solid app (a Blame toggle in the file and diff views, range
-  annotations, jumps to the chat turn and the issue) is to be built on these routes.
+The changes drawer's **Blame** toggle (`web/src/features/provenance/BlameGutter.tsx`)
+asks `blame-file` once per opened file at the view's end commit (cached per repo, path and
+commit) and draws a gutter column in the virtualized code view: one block per range in the
+color of its merge, labelled on its first line (or the first line in view) `I7QK3M · claude
+· turn 4`. Exact ranges are solid, trailer ranges solid with a mark and "via trailers",
+fingerprint ranges dashed and faded with "probable" (never shown as certain); lines no
+recorded work explains have no block. A label opens the line's detail (`blame?line=`):
+the confidence in words, a fingerprint's `context` of `of` lines, the issue title, the
+turn's prompt, the summary, the pinned decisions, and links to the chat at the turn
+(`/<chat sid>?turn=<turn id>`: the short link keeps its query, and the transcript pages
+older history in until the turn is there and brings it into view) and to the issue.
+
+## Not done (D5)
 - A merge whose commit could not be had is recorded from the snapshots; it is not fetched
   again later (the trailers still find it).
 - Lines are attributed to the turn that last wrote them, not to earlier turns that wrote

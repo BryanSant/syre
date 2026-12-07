@@ -14,6 +14,7 @@ import type { WorkTab } from './work/work-tabs.store';
 // Every global modal is strictly lazy-loaded so mobile /inbox cold start downloads ZERO modal JS.
 const ReloginDialog = lazy(() => import('../features/chat/ReloginDialog'));
 const FileViewerHost = lazy(() => import('../shared/file-viewer/FileViewerHost'));
+const ChangesHost = lazy(() => import('../features/changes/ChangesHost'));
 const DecisionsDialog = lazy(() => import('../features/decisions/DecisionsDialog'));
 const MachinesDialog = lazy(() => import('../shared/machines/MachinesDialog'));
 const AddMachinePanel = lazy(() => import('../layout/AddMachinePanel'));
@@ -215,6 +216,14 @@ export function WorkspaceRoot(props: WorkspaceRootProps) {
         <Contained name="This dialog">
           <Loading fallback={null}>
             <FileViewerHost />
+          </Loading>
+        </Contained>
+      </Show>
+
+      <Show when={app.changes.drawer() !== null}>
+        <Contained name="This dialog">
+          <Loading fallback={null}>
+            <ChangesHost />
           </Loading>
         </Contained>
       </Show>

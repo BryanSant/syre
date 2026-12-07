@@ -618,6 +618,21 @@ export function ReviewPanel(props: ReviewPanelProps) {
             </Show>
 
             <div class="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--sy-hairline)]">
+              <Show when={!it().observed && (it().kind === 'task' || it().kind === 'chat')}>
+                <button
+                  type="button"
+                  class="sy-btn sy-btn-sm"
+                  data-testid="review-open-changes"
+                  onClick={() =>
+                    it().kind === 'task'
+                      ? app.changes.open({ kind: 'review', taskId: it().id, title: it().title })
+                      : app.changes.open({ kind: 'chat', chatId: it().id, range: { scope: 'merge_base' }, title: it().title })
+                  }
+                >
+                  <Icon name="file-edit" size={12} />
+                  {it().kind === 'task' ? 'Review changes' : 'Changes'}
+                </button>
+              </Show>
               <button type="button" class="sy-btn sy-btn-sm" onClick={() => openInWork(it())}>
                 <Icon name="orchestrator" size={12} />
                 Open in Work

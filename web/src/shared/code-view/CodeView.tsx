@@ -531,9 +531,9 @@ export function CodeView(props: CodeViewProps) {
         stepChange(-1);
         break;
       case 'Escape':
-        if (anchor() < 0 && cursor() < 0) return;
+        // Only a picked range is the view's to drop; else Escape is the dialog's.
+        if (anchor() < 0) return;
         setAnchor(-1);
-        setCursor(-1);
         break;
       case 'Enter':
       case ' ':
@@ -765,7 +765,7 @@ export function CodeView(props: CodeViewProps) {
       ref={(el) => {
         rootEl = el;
       }}
-      class={['sy-cv relative h-full w-full bg-[var(--sy-bg-canvas)] font-mono-ide fs-12 text-[var(--sy-text)]', props.class]}
+      class={['sy-cv relative flex h-full w-full flex-col bg-[var(--sy-bg-canvas)] font-mono-ide fs-12 text-[var(--sy-text)]', props.class]}
       data-testid={props.testId ?? (isDiff() ? 'shiki-diff-view' : 'shiki-code-view')}
       data-shiki-mode={mode()}
     >
@@ -778,7 +778,7 @@ export function CodeView(props: CodeViewProps) {
         }
       >
         <Show when={highlightOff() || diff()?.approximate}>
-          <div class="sticky top-0 z-[2] flex items-center gap-1.5 border-b border-[var(--sy-hairline)] bg-[var(--sy-surface-1)] px-3 py-1 fs-11 text-[var(--sy-amber)]" role="note" data-testid="code-view-note">
+          <div class="flex shrink-0 items-center gap-1.5 border-b border-[var(--sy-hairline)] bg-[var(--sy-surface-1)] px-3 py-1 fs-11 text-[var(--sy-amber)]" role="note" data-testid="code-view-note">
             <Icon name="info" size={11} />
             <Show when={highlightOff()}>
               <span>Too large to highlight: shown as plain text.</span>
@@ -792,7 +792,7 @@ export function CodeView(props: CodeViewProps) {
           ref={(el) => {
             viewportEl = el;
           }}
-          class="sy-cv-viewport h-full w-full overflow-auto select-text outline-none"
+          class="sy-cv-viewport min-h-0 w-full flex-1 overflow-auto select-text outline-none"
           tabindex={0}
           role="region"
           aria-label={props.label ?? (isDiff() ? 'Diff' : 'Source code')}

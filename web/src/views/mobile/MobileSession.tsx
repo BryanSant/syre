@@ -314,6 +314,25 @@ export function MobileSession() {
               </Switch>
             </div>
 
+            <Show when={!it().observed && (it().kind === 'chat' || it().column === 'review')}>
+              <div class="grid grid-cols-1 gap-2 px-4 pt-2">
+                <button
+                  type="button"
+                  class="sy-btn sy-btn-soft h-[44px]"
+                  data-testid="mobile-review-changes"
+                  onClick={() => {
+                    const x = it();
+                    const task = x.kind === 'task' ? x.id : x.chat?.task_id;
+                    if (task) app.changes.open({ kind: 'review', taskId: task, title: x.title });
+                    else app.changes.open({ kind: 'chat', chatId: x.chat?.id ?? x.id, range: { scope: 'merge_base' }, title: x.title });
+                  }}
+                >
+                  <Icon name="file-edit" size={13} />
+                  {(it().kind === 'task' ? it().id : it().chat?.task_id) ? 'Review changes' : 'Changes'}
+                </button>
+              </div>
+            </Show>
+
             <Show when={reviewNote()}>
               {(note) => (
                 <p

@@ -27,3 +27,10 @@
   background-repeat: repeat-y;
   opacity: 0.6;
 }
+
+/* A turn opened from a link (?turn=): marked a moment. */
+.sy-turn.sy-turn-focus {
+  border-radius: var(--sy-radius-md);
+  box-shadow: 0 0 0 2px var(--sy-blue);
+  transition: box-shadow var(--sy-dur-slow) var(--sy-ease-out);
+}

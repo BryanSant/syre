@@ -6,8 +6,11 @@
 
 export type ReviewDecision = 'approved' | 'changes_requested';
 
-/** Delivery mode for a repo/project/global setting ('' = inherit / auto default). */
-export type DeliveryMode = '' | 'direct' | 'pr_merge' | 'pr_open' | 'keep_branch';
+/**
+ * Delivery mode for a repo/project/global setting ('' = inherit / auto default); 'epic' is
+ * only ever an epic child's review record: its work lands with the epic.
+ */
+export type DeliveryMode = '' | 'direct' | 'pr_merge' | 'pr_open' | 'keep_branch' | 'epic';
 
 /** Merge style for direct and PR/MR merges ('' = inherit / default squash). */
 export type MergeStyle = '' | 'squash' | 'merge' | 'rebase';
@@ -173,6 +176,8 @@ export function approveActionLabel(
       return `Approve → push branch and open a PR against ${base}`;
     case 'keep_branch':
       return fallback.branch ? `Approve → mark accepted and keep branch ${fallback.branch}` : 'Approve → mark accepted and keep branch';
+    case 'epic':
+      return 'Approve → lands with the epic';
   }
   return 'Approve';
 }

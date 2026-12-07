@@ -1,4 +1,4 @@
-import { createRouter, defineRoutes, useNavigate, useParams } from '@solidjs/router';
+import { createRouter, defineRoutes, useLocation, useNavigate, useParams } from '@solidjs/router';
 import { lazy, onSettled } from 'solid-js';
 import { useApp } from './core/app-context';
 import { isSidSegment, resolveSidRoute } from './core/routing/sid-links';
@@ -62,10 +62,13 @@ function OpenSettingsRedirect() {
 
 function SidRedirect() {
   const params = useParams<{ sid?: string }>();
+  const location = useLocation();
   const navigate = useNavigate();
   onSettled(() => {
     const sid = params.sid ?? '';
-    const target = resolveSidRoute(sid, { phone: isPhoneWidth() }) ?? defaultHomePath();
+    const resolved = resolveSidRoute(sid, { phone: isPhoneWidth() });
+    // A chat's link keeps its query: /<chat sid>?turn=<turn id> opens that turn.
+    const target = resolved ? resolved + location.search : defaultHomePath();
     queueMicrotask(() => navigate(target, { replace: true }));
   });
   return null;

@@ -81,6 +81,29 @@ export interface AgentChatEvent {
   model?: string;
   effort?: string;
   approval_mode?: string;
+
+  /** On machine_switched: where the chat moved and how its conversation came along. */
+  switch?: MachineSwitch;
+}
+
+/** How a chat's agent conversation followed it to another machine (SwitchSession in Go). */
+export type SwitchSession = 'native' | 'replay' | 'none';
+
+/** A machine_switched event's detail (MachineSwitch in Go). */
+export interface MachineSwitch {
+  from: string;
+  to: string;
+  from_name?: string;
+  to_name?: string;
+  session: SwitchSession;
+  cwd?: string;
+  account_id?: string;
+  model?: string;
+  /** The old machine was not linked: the checkouts are the hub's latest stored turn's. */
+  from_offline?: boolean;
+  repos?: string[];
+  replay_turns?: number;
+  replay_omitted?: number;
 }
 
 /** What a tool call does (ToolCallKind in Go). */

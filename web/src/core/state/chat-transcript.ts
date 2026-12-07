@@ -13,6 +13,7 @@ import {
   AgentTokenUsage,
   AgentToolCall,
   ChatStatus,
+  MachineSwitch,
   ShownToolCall,
   StopReason,
 } from '../models/agent-chat.models';
@@ -106,6 +107,8 @@ export interface NoticeItem {
   text: string;
   at: string;
   seqs?: number[];
+  /** A machine switch's detail: shown as a divider. */
+  switched?: MachineSwitch;
 }
 
 export type TranscriptItem =
@@ -406,8 +409,12 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
     }
 
     case AGENT_EVENT.notice:
-    case AGENT_EVENT.machineSwitched:
       return ev.text ? { ...s, items: [...s.items, { type: 'notice', key: `notice:${ev.seq || s.items.length}`, turnId, text: ev.text, at }] } : s;
+
+    case AGENT_EVENT.machineSwitched:
+      return ev.text || ev.switch
+        ? { ...s, items: [...s.items, { type: 'notice', key: `notice:${ev.seq || s.items.length}`, turnId, text: ev.text ?? '', at, switched: ev.switch }] }
+        : s;
 
     case AGENT_EVENT.error: {
       if (!ev.error) return s;

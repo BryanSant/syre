@@ -244,5 +244,23 @@ with the Issue/Worker profile's `issue_get view=diff|file` (D2, [review.md](revi
 - A fork's or revert's partial failure leaves what it made on the machine (a checkout, a
   branch); the error names the repo.
 - A revert is not itself a turn: undoing it means reverting to a later turn.
-- The web app's per-turn badges, turn diff, "Diff from here", "Fork from here" and
-  "Revert files" are to be built in the Solid app on these routes.
+
+## In the web app
+
+- **Per-turn badges** (`web/src/features/snapshot/TurnChanges.tsx`): every finished turn
+  of a chat's transcript shows its change (`+42 −8 · 3 files`), or "snapshot pending",
+  "no snapshot" or "snapshot failed" with the reason, and a mark for files left out as too
+  large. The rows load once per chat (`ChangesStore`) and follow `fleet.update` kind
+  `turn_snapshot`, which carries the row (`FleetUpdatePayload.turn_snapshot`). Turns map
+  to the transcript by `turn_id`.
+- **Turn actions**: View turn diff (`turn_range` from = to = seq), Diff from here
+  (`turn_range` from = seq), Fork from here (a machine picker; the new chat opens, and its
+  transcript says what it was forked from, from `fork`), Revert files (a confirm listing
+  the turn's files; disabled while a turn runs or the machine is offline).
+- **The changes drawer** (`web/src/features/changes/`): the file rail beside the selected
+  file in the virtualized code view (`web/src/shared/code-view/CodeView.tsx`: only the
+  rows in view are in the DOM, syntax colors tokenized lazily per visible chunk with a size
+  cap, intra-line marks, unified and side by side, side by side collapsing to unified below
+  760 px, long lines scrolling sideways). Scopes: whole change (`merge_base`),
+  uncommitted (`last_commit`), last turn, turns N to M. Binary and capped sides show a
+  placeholder; on a phone the drawer is the whole screen and the rail a list.

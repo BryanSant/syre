@@ -52,6 +52,11 @@ import { MaintenanceStore } from '../features/maintenance/maintenance.store';
 import { AlertApiService, AlertStore } from '../features/alert/alert.store';
 import { ReleaseGateStore } from '../features/deploy/release-gate.store';
 import { RegistryPushStore } from '../features/registry/registry-push.store';
+import { ChangesStore } from '../features/changes/changes.store';
+import { EpicApiService } from '../features/epic/epic-api.service';
+import { ProvenanceApiService } from '../features/provenance/provenance-api.service';
+import { ReviewApiService } from '../features/review/review-api.service';
+import { SnapshotApiService } from '../features/snapshot/snapshot-api.service';
 import { HotkeyService } from '../layout/hotkey.service';
 import { ConfirmDialogService } from '../shared/confirm-dialog/confirm-dialog.service';
 import { ContextMenuService } from '../shared/context-menu/context-menu.service';
@@ -124,6 +129,12 @@ export interface AppContainer {
   readonly releaseGates: ReleaseGateStore;
   readonly registryPushes: RegistryPushStore;
   readonly relogin: ReloginService;
+  readonly snapshotApi: SnapshotApiService;
+  readonly reviewApi: ReviewApiService;
+  readonly provenanceApi: ProvenanceApiService;
+  readonly epicApi: EpicApiService;
+  /** Turn snapshots for the transcript and the changes drawer (diffs, reviews). */
+  readonly changes: ChangesStore;
 
   // View & shared UI services
   readonly observe: ObserveStore;
@@ -268,6 +279,11 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
       registryPushes,
     });
     socketRef = socket;
+    const snapshotApi = new SnapshotApiService(api);
+    const reviewApi = new ReviewApiService(api);
+    const provenanceApi = new ProvenanceApiService(api);
+    const epicApi = new EpicApiService(api);
+    const changes = new ChangesStore(snapshotApi, socket);
 
     const sessionNav = new SessionNavService(navigate, undefined, orchestrator);
     const relogin = new ReloginService(socket, agentAccounts, navigate);
@@ -340,6 +356,11 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
       releaseGates,
       registryPushes,
       relogin,
+      snapshotApi,
+      reviewApi,
+      provenanceApi,
+      epicApi,
+      changes,
       observe,
       workTabs,
       panelMetrics,
@@ -356,6 +377,7 @@ export function createAppContainer(opts: CreateAppOptions = {}): AppContainer {
       },
       dispose() {
         socket.dispose();
+        changes.dispose();
         relogin.dispose();
         notifications.dispose();
         theme.dispose();

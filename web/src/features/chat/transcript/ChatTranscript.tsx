@@ -1,3 +1,4 @@
+import { useInRouter, useParams, useSearchParams } from '@solidjs/router';
 import {
   For,
   Match,
@@ -10,6 +11,10 @@ import {
   untrack,
 } from 'solid-js';
 import { useApp } from '../../../core/app-context';
+import { displayId } from '../../../shared/DisplayId';
+import { safeHttpUrl } from '../../../shared/safe-url';
+import { TurnChanges } from '../../snapshot/TurnChanges';
+import { MachineSwitchDivider } from '../switch/MachineSwitchDivider';
 import type {
   AgentAccount,
   AgentTokenUsage,
@@ -1139,6 +1144,76 @@ export function ChatTranscript(props: ChatTranscriptProps) {
     setFindNavTick((n) => n + 1);
   };
 
+  // Turn snapshots (D1): the badges under each turn and a fork's origin.
+  const chatIdOf = createMemo(() => (props.source?.scope === 'chats' ? props.source.id : ''));
+  const chatSession = createMemo(() => {
+    const id = chatIdOf();
+    return id ? app.orchestrator.sessions().find((s) => s.id === id) : undefined;
+  });
+  const turnBusy = createMemo(() => status() === 'working' || status() === 'starting' || status() === 'awaiting_decision');
+  createEffect(
+    () => chatIdOf(),
+    (id) => {
+      if (id) app.changes.ensure(id);
+    },
+  );
+  const forkOrigin = createMemo(() => {
+    const f = app.changes.snapshotsOf(chatIdOf())?.fork;
+    if (!f) return null;
+    const from = app.orchestrator.sessions().find((s) => s.id === f.from_chat_id);
+    return { ...f, sid: from?.sid ?? '', title: from?.title ?? '' };
+  });
+
+  // A turn named in the address (/<chat sid>?turn=<turn id>, Agent Blame's links): older
+  // history pages in until the turn is there, then it comes into view, marked a moment.
+  const inRouter = useInRouter();
+  const [searchParams] = inRouter ? useSearchParams<{ turn?: string }>() : [null];
+  const routeParams = inRouter ? useParams<{ sid?: string }>() : null;
+  const focusTurn = createMemo(() => {
+    const t = searchParams?.turn;
+    return typeof t === 'string' ? t : '';
+  });
+  const routeIsThisChat = createMemo(() => {
+    const sid = routeParams?.sid?.toLowerCase();
+    const id = chatIdOf();
+    return !!sid && !!id && (sid === id.toLowerCase() || sid === chatSession()?.sid.toLowerCase());
+  });
+  const [focusedTurnKey, setFocusedTurnKey] = createSignal<string | null>(null);
+  let focusedFor = '';
+  let focusPages = 0;
+  const revealTurn = (key: string) => {
+    cancelSnap();
+    clearSnapping();
+    cancelFollowUpBottomScroll();
+    setStuck(false);
+    anchor = null;
+    setFocusedTurnKey(key);
+    const go = () => {
+      const el = contentEl?.querySelector<HTMLElement>(`[data-turn="${CSS.escape(key)}"]`);
+      el?.scrollIntoView({ block: 'start' });
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
+    else go();
+    setTimeout(() => setFocusedTurnKey(null), 2400);
+  };
+  createEffect(
+    () => ({ want: focusTurn(), list: turns(), pg: paging(), mine: routeIsThisChat() }),
+    ({ want, list, pg, mine }) => {
+      if (!want || focusedFor === want) return;
+      const t = list.find((x) => x.turnId === want);
+      if (t) {
+        focusedFor = want;
+        focusPages = 0;
+        revealTurn(t.key);
+        return;
+      }
+      if (mine && props.pager && pg.before > 0 && pg.loading === null && focusPages < 40) {
+        focusPages++;
+        void props.pager.loadOlder();
+      }
+    },
+  );
+
   const stepFind = (delta: -1 | 1) => {
     const list = currentFindMatches;
     if (!list.length) return;
@@ -1559,14 +1634,21 @@ export function ChatTranscript(props: ChatTranscriptProps) {
             }
           >
             {(n) => (
-              <div
-                class="flex min-w-0 items-start gap-1.5 fs-11.5 text-[var(--sy-text-muted)]"
-                role="note"
-                data-testid="chat-notice"
+              <Show
+                when={n().switched}
+                fallback={
+                  <div
+                    class="flex min-w-0 items-start gap-1.5 fs-11.5 text-[var(--sy-text-muted)]"
+                    role="note"
+                    data-testid="chat-notice"
+                  >
+                    <Icon name="info" size={16} class="mt-[2px] shrink-0" />
+                    <span class="min-w-0 break-words">{n().text}</span>
+                  </div>
+                }
               >
-                <Icon name="info" size={16} class="mt-[2px] shrink-0" />
-                <span class="min-w-0 break-words">{n().text}</span>
-              </div>
+                {(sw) => <MachineSwitchDivider detail={sw()} text={n().text} />}
+              </Show>
             )}
           </Match>
         </Switch>
@@ -1629,6 +1711,28 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                 ]}
                 data-transcript-content=""
               >
+                <Show when={forkOrigin() && paging().before === 0 ? forkOrigin() : null}>
+                  {(f) => (
+                    <p
+                      class="flex items-start gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-2 fs-12 leading-relaxed text-[var(--sy-text-muted)]"
+                      data-testid="transcript-forked-from"
+                      role="note"
+                    >
+                      <Icon name="git-branch" size={16} />
+                      <span>
+                        Forked from{' '}
+                        <Show when={f().sid} fallback={'another chat'}>
+                          <a class="underline" href={safeHttpUrl(`/work/${f().sid}`)}>
+                            {f().title || displayId(f().sid)}
+                          </a>
+                        </Show>{' '}
+                        at the end of turn {f().from_seq}
+                        {f().native ? '; its agent session came along.' : '; the conversation up to it was replayed.'}
+                      </span>
+                    </p>
+                  )}
+                </Show>
+
                 <Show when={props.compactedAt && paging().before === 0}>
                   <p
                     class="flex items-start gap-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-1)] px-3 py-2 fs-12 leading-relaxed text-[var(--sy-text-muted)]"
@@ -1643,9 +1747,10 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                 <For each={turns()} keyed={(t) => t.key}>
                   {(t, idx) => (
                     <section
-                      class={['sy-turn space-y-4', { 'sy-turn-next': idx() > 0 }]}
+                      class={['sy-turn space-y-4', { 'sy-turn-next': idx() > 0, 'sy-turn-focus': focusedTurnKey() === t().key }]}
                       data-testid="turn"
                       data-turn={t().key}
+                      data-turn-id={t().turnId || undefined}
                       aria-label={turnLabelOf(t())}
                     >
                       <Show when={t().prompt}>
@@ -1753,6 +1858,17 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                                 </Show>
                               </>
                             )}
+                          </Show>
+
+                          <Show when={chatIdOf() && t().turnId}>
+                            <Contained name="This turn's changes" inline>
+                              <TurnChanges
+                                chatId={chatIdOf()}
+                                turnId={t().turnId}
+                                busy={turnBusy()}
+                                machineId={chatSession()?.worker_id}
+                              />
+                            </Contained>
                           </Show>
 
                           <Show when={turnTimeOf(t())}>
