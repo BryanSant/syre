@@ -179,6 +179,83 @@ func TestDockerArchive(t *testing.T) {
 	}
 }
 
+// Transfer copies an archive's image into a layout with no registry between them, then
+// from that layout into another that already holds part of it (what it holds is not
+// read again); the platform is read from the config.
+func TestTransferBetweenLayouts(t *testing.T) {
+	ctx := context.Background()
+	config := []byte(`{"architecture":"arm64","os":"linux"}`)
+	layer := bytes.Repeat([]byte("layer "), 500)
+	path := writeTar(t, []tarFile{
+		{name: "c.json", body: config},
+		{name: "l/layer.tar", body: layer},
+		{name: "manifest.json", body: []byte(`[{"Config":"c.json","RepoTags":["api:v1"],"Layers":["l/layer.tar"]}]`)},
+	})
+	a, err := oci.OpenArchive(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	root, err := oci.Root(ctx, a, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l1, err := oci.CreateLayout(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := oci.Transfer(ctx, a, root, l1); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []oci.Digest{root.Digest, oci.DigestOf(config), oci.DigestOf(layer)} {
+		if _, err := os.Stat(l1.BlobPath(d)); err != nil {
+			t.Fatalf("%s not in the layout: %v", d, err)
+		}
+	}
+	if p, err := oci.ImagePlatform(ctx, l1, root); err != nil || p.OS != "linux" || p.Architecture != "arm64" {
+		t.Fatalf("platform %+v %v", p, err)
+	}
+	// A second layout already holding the config: only the rest is read from the source.
+	l2, err := oci.CreateLayout(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgDesc := oci.Descriptor{MediaType: oci.MediaTypeImageConfig, Digest: oci.DigestOf(config), Size: int64(len(config))}
+	if err := l2.Write(ctx, cfgDesc, bytes.NewReader(config)); err != nil {
+		t.Fatal(err)
+	}
+	src := &countingSource{Source: l1}
+	if err := oci.Transfer(ctx, src, root, l2); err != nil {
+		t.Fatal(err)
+	}
+	if src.opened[cfgDesc.Digest] != 0 || src.opened[oci.DigestOf(layer)] != 1 {
+		t.Fatalf("opened %v", src.opened)
+	}
+	// Content that does not match its digest is not written.
+	bad, err := oci.CreateLayout(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lie := root
+	lie.Digest = oci.DigestOf([]byte("something else"))
+	if err := oci.Transfer(ctx, l1, lie, bad); err == nil {
+		t.Fatal("a manifest that is not its digest was transferred")
+	}
+}
+
+type countingSource struct {
+	oci.Source
+	opened map[oci.Digest]int
+}
+
+func (c *countingSource) Open(ctx context.Context, d oci.Descriptor) (io.ReadCloser, error) {
+	if c.opened == nil {
+		c.opened = map[oci.Digest]int{}
+	}
+	c.opened[d.Digest]++
+	return c.Source.Open(ctx, d)
+}
+
 // A registry that signs in with the Docker token protocol (GHCR, Docker Hub): the client
 // gets a token for the scope from the challenge's realm, with its credential, once.
 func TestBearerTokenFlow(t *testing.T) {

@@ -3,6 +3,7 @@ package oci
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -190,6 +191,93 @@ func (r registrySource) Open(ctx context.Context, d Descriptor) (io.ReadCloser, 
 	pr, pw := io.Pipe()
 	go func() { pw.CloseWithError(r.c.FetchBlob(ctx, repo, d, nonSeeking{pw})) }()
 	return pr, nil
+}
+
+// Transfer copies root (a manifest or an index) and everything it reaches from src into
+// dst, with no registry between them: an archive a runtime saved into a layout, content
+// fetched over another channel into a layout a runtime loads. Content dst holds is not
+// read from src again (a manifest it holds is read from dst); everything written is
+// checked against its digest first. Children are written before their parent.
+func Transfer(ctx context.Context, src Source, root Descriptor, dst Target) error {
+	// dst read back: a Target that is also a Source (a Layout) gives what it holds.
+	held, _ := dst.(Source)
+	seen := map[Digest]bool{}
+	var visit func(d Descriptor) error
+	visit = func(d Descriptor) error {
+		if seen[d.Digest] {
+			return nil
+		}
+		seen[d.Digest] = true
+		have, err := dst.Exists(ctx, d)
+		if err != nil {
+			return err
+		}
+		if _, ok := KindOf(d.MediaType); !ok {
+			if have || !d.Distributable() {
+				return nil
+			}
+			return copyContent(ctx, src, d, dst)
+		}
+		from := src
+		if have && held != nil {
+			from = held
+		}
+		body, err := readContent(ctx, from, d, MaxManifestSize)
+		if err != nil {
+			return err
+		}
+		p, err := ParseManifest(d.MediaType, body)
+		if err != nil {
+			return err
+		}
+		for _, c := range p.Manifests {
+			if err := visit(c); err != nil {
+				return err
+			}
+		}
+		for _, b := range p.Blobs {
+			if err := visit(b); err != nil {
+				return err
+			}
+		}
+		if have {
+			return nil
+		}
+		return dst.Write(ctx, d, bytes.NewReader(body))
+	}
+	return visit(root)
+}
+
+// copyContent writes d from src into dst.
+func copyContent(ctx context.Context, src Source, d Descriptor, dst Target) error {
+	rc, err := src.Open(ctx, d)
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	return dst.Write(ctx, d, io.LimitReader(rc, d.Size+1))
+}
+
+// ImagePlatform is the platform of an image manifest's config (its os and architecture,
+// as the runtime that built it wrote them).
+func ImagePlatform(ctx context.Context, src Source, manifest Descriptor) (Platform, error) {
+	body, err := readContent(ctx, src, manifest, MaxManifestSize)
+	if err != nil {
+		return Platform{}, err
+	}
+	var m Manifest
+	if err := json.Unmarshal(body, &m); err != nil {
+		return Platform{}, fmt.Errorf("%w: %w", ErrInvalidManifest, err)
+	}
+	cfg, err := readContent(ctx, src, m.Config, MaxManifestSize)
+	if err != nil {
+		return Platform{}, err
+	}
+	var p Platform
+	if err := json.Unmarshal(cfg, &p); err != nil {
+		return Platform{}, fmt.Errorf("the image's config: %w", err)
+	}
+	return p, nil
 }
 
 // each runs fn for every descriptor, Parallel at a time, stopping at the first error.

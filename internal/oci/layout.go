@@ -86,6 +86,9 @@ func (l *Layout) Dir() string { return l.dir }
 
 func (l *Layout) blobPath(d Digest) string { return filepath.Join(l.dir, "blobs", "sha256", d.Hex()) }
 
+// BlobPath is the file that holds blob d in the layout (it may not exist).
+func (l *Layout) BlobPath(d Digest) string { return l.blobPath(d) }
+
 // Index reads index.json.
 func (l *Layout) Index(context.Context) (Index, error) {
 	l.mu.Lock()
