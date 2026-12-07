@@ -152,9 +152,14 @@ export function ReviewChanges(props: ReviewChangesProps) {
     }
   };
 
+  // The task is read through a memo: props.taskId reads the work item, which is replaced
+  // on every fleet update, and an effect reruns its apply whenever its compute does, equal
+  // value or not. Without it each update reset the review to loading and read it all again.
+  const taskId = createMemo(() => props.taskId);
+
   // The review, its comments, CI and what Approve will do.
   createEffect(
-    () => props.taskId,
+    taskId,
     (task) => {
       let live = true;
       setView({ state: 'loading' });
@@ -178,8 +183,10 @@ export function ReviewChanges(props: ReviewChangesProps) {
   );
 
   // The author chat's turns for "since turn N".
+  const subjectId = createMemo(() => subject()?.id ?? '');
+  const subjectChatId = createMemo(() => subject()?.chat_id ?? '');
   createEffect(
-    () => subject()?.chat_id ?? '',
+    subjectChatId,
     (chat) => {
       if (chat) app.changes.ensure(chat);
     },
@@ -190,8 +197,9 @@ export function ReviewChanges(props: ReviewChangesProps) {
   });
 
   // The diff, again whenever the range changes or the change moves on.
+  const ready = createMemo(() => !!v());
   createEffect(
-    () => ({ task: props.taskId, r: range(), tick: diffTick(), ready: !!v() }),
+    () => ({ task: taskId(), r: range(), tick: diffTick(), ready: ready() }),
     ({ task, r, ready }) => {
       if (!ready) return;
       let live = true;
@@ -214,9 +222,9 @@ export function ReviewChanges(props: ReviewChangesProps) {
 
   // Live: rounds, comments, guides of this review; the author chat's new turns.
   createEffect(
-    () => ({ sub: subject(), task: props.taskId }),
-    ({ sub, task }) => {
-      if (!sub) return;
+    () => ({ subId: subjectId(), chatId: subjectChatId(), task: taskId() }),
+    ({ subId, chatId, task }) => {
+      if (!subId) return;
       let pending: ReturnType<typeof setTimeout> | null = null;
       const again = () => {
         void reloadView(task);
@@ -226,17 +234,17 @@ export function ReviewChanges(props: ReviewChangesProps) {
         switch (p.kind) {
           case 'review_round': {
             const r = p['review_round'] as ReviewRound | undefined;
-            if (r?.subject_id === sub.id) again();
+            if (r?.subject_id === subId) again();
             break;
           }
           case 'review_comment': {
             const c = p['review_comment'] as ReviewComment | undefined;
-            if (c?.subject_id === sub.id) setComments((list) => upsertComment(list, c));
+            if (c?.subject_id === subId) setComments((list) => upsertComment(list, c));
             break;
           }
           case 'review_guide': {
             const g = p['review_guide'] as ChangeGuide | undefined;
-            if (g?.subject_id === sub.id) {
+            if (g?.subject_id === subId) {
               setView((cur) => (cur.state === 'ok' ? { state: 'ok', value: { ...cur.value, guide: g } } : cur));
               if (g.state !== 'pending') setAsking(false);
             }
@@ -244,7 +252,7 @@ export function ReviewChanges(props: ReviewChangesProps) {
           }
           case 'turn_snapshot': {
             const row = p['turn_snapshot'] as { chat_id?: string; state?: string } | undefined;
-            if (row?.chat_id && row.chat_id === sub.chat_id && row.state === 'stored') {
+            if (row?.chat_id && row.chat_id === chatId && row.state === 'stored') {
               if (pending) clearTimeout(pending);
               pending = setTimeout(again, 300);
             }

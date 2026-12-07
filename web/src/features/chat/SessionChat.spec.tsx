@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
-import { flush } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContext, createAppContainer, type AppContainer } from '../../core/app-context';
 import type { ChatSession } from '../../core/models/syre.models';
@@ -105,6 +105,61 @@ describe('SessionChat /clear', () => {
     await waitFor(() => expect(draft).toHaveBeenCalledTimes(1));
     expect(draft).toHaveBeenCalledWith('chat', null, { workerId: 'w-1', paths: ['/src/syre'] });
     expect(app.agentChat.error()).toBe('Could not start a new session: no machine');
+    unmount();
+  });
+});
+
+describe('SessionChat on a row that is replaced', () => {
+  let app: AppContainer;
+
+  beforeEach(() => {
+    app = createAppContainer({ hostWindow: null });
+    vi.spyOn(app.socket, 'watchChat').mockReturnValue(() => undefined);
+    vi.spyOn(app.agentChat, 'open').mockResolvedValue();
+    app.agentAccounts.apply([{ ...claudeAccount(), worker_id: 'w-1' }]);
+    app.orchestrator.sessions.set([sampleChat]);
+    flush();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('opens and watches the chat once, not on every update of its row', async () => {
+    const [row, setRow] = createSignal<ChatSession>(sampleChat);
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <SessionChat chatId={row().id} />
+      </AppContext>
+    ));
+    await waitFor(() => expect(app.agentChat.open).toHaveBeenCalledTimes(1));
+
+    // A fleet update: the same chat, a new object, here with a new status.
+    setRow({ ...sampleChat, status: 'working' });
+    app.orchestrator.sessions.set([{ ...sampleChat, status: 'working' }]);
+    flush();
+    setRow({ ...sampleChat, status: 'idle' });
+    app.orchestrator.sessions.set([{ ...sampleChat }]);
+    flush();
+
+    expect(app.agentChat.open).toHaveBeenCalledTimes(1);
+    expect(app.socket.watchChat).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it('opens the other chat when the row now names another', async () => {
+    const other: ChatSession = { ...sampleChat, id: 'c-9', sid: 'c9' };
+    const [row, setRow] = createSignal<ChatSession>(sampleChat);
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <SessionChat chatId={row().id} />
+      </AppContext>
+    ));
+    await waitFor(() => expect(app.agentChat.open).toHaveBeenCalledWith('c-1'));
+    setRow(other);
+    flush();
+    await waitFor(() => expect(app.agentChat.open).toHaveBeenCalledWith('c-9'));
+    expect(app.agentChat.open).toHaveBeenCalledTimes(2);
     unmount();
   });
 });

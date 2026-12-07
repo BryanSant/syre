@@ -30,6 +30,7 @@ import {
   emptySelection,
   findModel,
   normalizeSelection,
+  sameSelection,
 } from './composer/composer-logic';
 import {
   type SlashCommandInvocation,
@@ -232,9 +233,13 @@ export function SessionChat(props: SessionChatProps) {
     props.handleRef?.({ focus, focusPromptIfPinned });
   });
 
-  // Follow the chat's live events while shown; load what we missed first.
+  // Follow the chat's live events while shown; load what we missed first. The memo holds
+  // the id still while the session row is replaced (every fleet update, every Up Next
+  // poll): an effect reruns its apply whenever its compute does, equal value or not, and
+  // this one would reopen the chat and rewatch it each time.
+  const chatId = createMemo(() => props.chatId);
   createEffect(
-    () => props.chatId,
+    chatId,
     (id) => {
       const switched = prevChatId !== null && prevChatId !== id;
       prevChatId = id;
@@ -246,17 +251,14 @@ export function SessionChat(props: SessionChatProps) {
     },
   );
 
-  // Mirror the session's live account/model/effort/approval/cwd into the composer.
-  createEffect(
+  // Mirror the session's live account/model/effort/approval/cwd into the composer. Held
+  // still while the row is replaced with the same settings, so a pick the person has made
+  // and not yet sent is not overwritten by a status change.
+  const mirrored = createMemo(
     () => {
       const s = session();
       if (!s) return null;
       const acct = s.account_id ? (app.agentAccounts.find(s.account_id) ?? null) : null;
-      return { s, acct };
-    },
-    (info) => {
-      if (!info) return;
-      const { s, acct } = info;
       const next: ComposerSelection = {
         workerId: s.worker_id || '',
         accountId: s.account_id || '',
@@ -266,9 +268,13 @@ export function SessionChat(props: SessionChatProps) {
         cwd: s.cwd || '~',
         branch: '',
       };
-      setSelection(acct ? normalizeSelection(next, acct) : next);
+      return acct ? normalizeSelection(next, acct) : next;
     },
+    { equals: sameSelection },
   );
+  createEffect(mirrored, (next) => {
+    if (next) setSelection(next);
+  });
 
   // Fire or cancel a queued /clear when the running turn finishes.
   createEffect(

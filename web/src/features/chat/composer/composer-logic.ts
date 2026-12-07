@@ -12,6 +12,20 @@ export interface ComposerSelection {
   branch: string;
 }
 
+/** Whether two selections (or two absences of one) pick the same everything. */
+export function sameSelection(a: ComposerSelection | null, b: ComposerSelection | null): boolean {
+  if (!a || !b) return a === b;
+  return (
+    a.workerId === b.workerId &&
+    a.accountId === b.accountId &&
+    a.model === b.model &&
+    a.effort === b.effort &&
+    a.approvalMode === b.approvalMode &&
+    a.cwd === b.cwd &&
+    a.branch === b.branch
+  );
+}
+
 export function emptySelection(): ComposerSelection {
   return { workerId: '', accountId: '', model: '', effort: '', approvalMode: '', cwd: '~', branch: '' };
 }
