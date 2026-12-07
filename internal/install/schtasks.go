@@ -289,7 +289,13 @@ func (s schtasksBackend) install(ctx context.Context, in *Installer, spec Spec) 
 	defer func() { _, _ = removeFile(xmlPath) }()
 	// Stop a running previous version (and any other daemon of this instance) so the new
 	// definition and config take effect, and wait until it is gone: /End only ends its
-	// conhost (ended.go).
+	// conhost. The task stays disabled until the new definition is registered, so its
+	// keep-alive trigger cannot start a syred meanwhile (ended.go).
+	hold, err := in.disableTask(ctx, name)
+	if err != nil {
+		return err
+	}
+	defer hold.release(ctx)
 	if err := in.replaceDaemons(ctx, spec, running.Service{Mechanism: running.Schtasks, Name: name}, func() {
 		_, _ = in.Runner.Run(ctx, "", "schtasks", "/End", "/TN", name)
 	}); err != nil {
@@ -298,6 +304,7 @@ func (s schtasksBackend) install(ctx context.Context, in *Installer, spec Spec) 
 	if _, err := in.Runner.Run(ctx, "", "schtasks", "/Create", "/TN", name, "/XML", xmlPath, "/F"); err != nil {
 		return fmt.Errorf("register scheduled task: %w", err)
 	}
+	hold.reregistered()
 	s4u := s.logonType(in) == TaskLogonS4U
 	if s4u {
 		in.printf("Registered scheduled task %s (S4U: runs at startup, at logon and every minute whether or not you are signed in; hidden, no stored password)\n", name)
@@ -324,17 +331,72 @@ func (s schtasksBackend) install(ctx context.Context, in *Installer, spec Spec) 
 
 func (s schtasksBackend) uninstall(ctx context.Context, in *Installer, instance string) error {
 	name := TaskName(instance)
-	if _, err := in.Runner.Run(ctx, "", "schtasks", "/Query", "/TN", name); err != nil {
-		in.printf("No scheduled task %s\n", name)
-	} else {
-		_, _ = in.Runner.Run(ctx, "", "schtasks", "/End", "/TN", name)
-		if _, err := in.Runner.Run(ctx, "", "schtasks", "/Delete", "/TN", name, "/F"); err != nil {
-			return fmt.Errorf("delete scheduled task: %w", err)
-		}
-		in.printf("Stopped and deleted scheduled task %s\n", name)
+	if err := in.endAndDeleteTask(ctx, name); err != nil {
+		return err
 	}
 	_, _ = removeFile(s.xmlPath(in, instance))
 	return nil
+}
+
+// endAndDeleteTask ends the task name's instance and deletes the task (a task that is not
+// registered: nothing to do). It is disabled first: /Delete does not end an instance,
+// so one its keep-alive trigger started between /End and /Delete would run on with no
+// task to end it.
+func (in *Installer) endAndDeleteTask(ctx context.Context, name string) error {
+	if _, err := in.Runner.Run(ctx, "", "schtasks", "/Query", "/TN", name); err != nil {
+		in.printf("No scheduled task %s\n", name)
+		return nil //nolint:nilerr // schtasks /Query fails when there is no task
+	}
+	if _, err := in.Runner.Run(ctx, "", "schtasks", "/Change", "/TN", name, "/DISABLE"); err != nil {
+		return fmt.Errorf("disable scheduled task %s before ending it: %w", name, err)
+	}
+	_, _ = in.Runner.Run(ctx, "", "schtasks", "/End", "/TN", name)
+	if _, err := in.Runner.Run(ctx, "", "schtasks", "/Delete", "/TN", name, "/F"); err != nil {
+		return fmt.Errorf("delete scheduled task: %w", err)
+	}
+	in.printf("Stopped and deleted scheduled task %s\n", name)
+	return nil
+}
+
+// taskHold is a registered task disabled while the process it runs is replaced
+// (disableTask).
+type taskHold struct {
+	in   *Installer
+	name string
+	// held: the task was registered, and is disabled until released or re-registered.
+	held bool
+}
+
+// disableTask disables the registered task name, so that none of its triggers (the
+// every-minute keep-alive, logon, startup) nor `schtasks /Run` starts its program until
+// the task is registered again: `schtasks /Create /F` of a definition (Enabled true)
+// enables it. Disabling leaves a running instance running, and /End still ends it. A
+// task that is not registered has nothing to hold.
+func (in *Installer) disableTask(ctx context.Context, name string) (*taskHold, error) {
+	h := &taskHold{in: in, name: name}
+	if _, err := in.Runner.Run(ctx, "", "schtasks", "/Query", "/TN", name); err != nil {
+		return h, nil //nolint:nilerr // schtasks /Query fails when there is no task
+	}
+	if _, err := in.Runner.Run(ctx, "", "schtasks", "/Change", "/TN", name, "/DISABLE"); err != nil {
+		return nil, fmt.Errorf("disable scheduled task %s, so that it cannot start the previous process again while it is replaced: %w", name, err)
+	}
+	h.held = true
+	return h, nil
+}
+
+// reregistered records that the task was registered again (and so enabled).
+func (h *taskHold) reregistered() { h.held = false }
+
+// release enables the task again when the replacement stopped before registering it, so
+// a failed install leaves the service as it was rather than disabled.
+func (h *taskHold) release(ctx context.Context) {
+	if !h.held {
+		return
+	}
+	h.held = false
+	if _, err := h.in.Runner.Run(context.WithoutCancel(ctx), "", "schtasks", "/Change", "/TN", h.name, "/ENABLE"); err != nil {
+		h.in.printf("Could not enable scheduled task %s again: %v; enable it with `schtasks /Change /TN %s /ENABLE`\n", h.name, err, h.name)
+	}
 }
 
 func (s schtasksBackend) status(ctx context.Context, in *Installer, instance string) (Status, error) {

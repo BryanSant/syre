@@ -27,6 +27,17 @@ import (
 // to stop directly (SIGTERM, or on Windows the stop request file every build watches).
 // A syred that left no record is still caught: the install also waits until nothing
 // accepts connections on the instance's local socket.
+//
+// Nothing may start another one while the install waits, or between the wait and the new
+// one's start: a Scheduled Task's every-minute keep-alive trigger would start a syred
+// (or hub) as soon as /End has ended the task's instance, and that one fails on the
+// socket (or port) the old one still holds, or takes it before the new definition is
+// registered. So on Windows the install disables the task before it ends the old
+// process, and registering the new definition enables it again (disableTask). systemd
+// does not restart a unit that `systemctl stop` stopped, and launchd does not restart a
+// job bootout unloaded. A process of the kind that runs once the wait is over started
+// some other way while the install waited, and the install fails rather than start a
+// second one.
 
 // daemonGoneWait bounds the wait for an ended daemon to exit: syred stops its agent
 // sessions first, which its service gives 25 s (serviceStopTimeout).
@@ -75,10 +86,7 @@ func (in *Installer) endOthers(olds []running.Entry, svc running.Service) {
 		if runBy(e, svc) {
 			continue
 		}
-		how := "started by hand or by another service"
-		if e.Service != nil {
-			how = "run by the " + e.Service.String()
-		}
+		how := startedBy(e)
 		if err := (running.OSProcs{}).Terminate(e); err != nil {
 			in.printf("Could not ask the %s (pid %d, %s) to stop: %v\n", e.Kind, e.PID, how, err)
 			continue
@@ -90,7 +98,10 @@ func (in *Installer) endOthers(olds []running.Entry, svc running.Service) {
 // replaceDaemons ends every running syred of spec's instance and waits until they are
 // all gone and nothing serves the instance's local socket (spec.Socket), so the daemon
 // the install starts next can listen. stop is the mechanism's own stop of the daemon
-// svc runs (schtasks /End, launchctl bootout, systemctl stop).
+// svc runs (schtasks /End, launchctl bootout, systemctl stop); the service must not be
+// able to start a daemon again until the install starts the new one (disableTask). A
+// daemon of the instance that runs once the wait is over started meanwhile, some other
+// way: the install fails, naming it, rather than start a second one.
 func (in *Installer) replaceDaemons(ctx context.Context, spec Spec, svc running.Service, stop func()) error {
 	olds := in.instanceDaemons(spec.Instance)
 	stop()
@@ -98,7 +109,37 @@ func (in *Installer) replaceDaemons(ctx context.Context, spec Spec, svc running.
 	if err := in.waitDaemonsGone(ctx, olds); err != nil {
 		return err
 	}
-	return in.waitSocketFree(ctx, spec.Socket)
+	if err := in.waitSocketFree(ctx, spec.Socket); err != nil {
+		return err
+	}
+	if late := newcomers(in.instanceDaemons(spec.Instance), olds); len(late) > 0 {
+		return fmt.Errorf("a syred (pid %d, %s) started while the previous one was being replaced, and it competes for the local socket the new one needs; end it (syred stop, or kill pid %d) and run the install again",
+			late[0].PID, startedBy(late[0]), late[0].PID)
+	}
+	return nil
+}
+
+// newcomers are the processes of lives that are none of olds.
+func newcomers(lives, olds []running.Entry) []running.Entry {
+	var out []running.Entry
+	for _, e := range lives {
+		old := false
+		for _, o := range olds {
+			old = old || (o.PID == e.PID && o.Start == e.Start)
+		}
+		if !old {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// startedBy says what started e, as its record says.
+func startedBy(e running.Entry) string {
+	if e.Service != nil {
+		return "run by the " + e.Service.String()
+	}
+	return "started by hand or by another service"
 }
 
 // waitDaemonsGone waits, up to daemonGoneWait, until every process of olds has exited

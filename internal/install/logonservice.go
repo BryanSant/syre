@@ -244,7 +244,14 @@ func (in *Installer) InstallLogonService(ctx context.Context, def LogonService) 
 		}
 		defer func() { _, _ = removeFile(staging) }()
 		// /End only ends the task's conhost; the hub notices and shuts down a moment
-		// later, holding its port until then: wait for it.
+		// later, holding its port until then: wait for it. The task stays disabled until
+		// the new definition is registered, so its keep-alive trigger cannot start a hub
+		// meanwhile (ended.go).
+		hold, err := in.disableTask(ctx, path)
+		if err != nil {
+			return err
+		}
+		defer hold.release(ctx)
 		if err := in.replaceHubs(ctx, def, running.Service{Mechanism: running.Schtasks, Name: path}, func() {
 			_, _ = in.Runner.Run(ctx, "", "schtasks", "/End", "/TN", path)
 		}); err != nil {
@@ -253,6 +260,7 @@ func (in *Installer) InstallLogonService(ctx context.Context, def LogonService) 
 		if _, err := in.Runner.Run(ctx, "", "schtasks", "/Create", "/TN", path, "/XML", staging, "/F"); err != nil {
 			return fmt.Errorf("register scheduled task: %w", err)
 		}
+		hold.reregistered()
 		if err := writeFile(in.taskRecordPath(def), content, 0o644); err != nil {
 			return err
 		}
@@ -300,12 +308,8 @@ func (in *Installer) RemoveLogonService(ctx context.Context, def LogonService) e
 			in.printf("Removed %s\n", path)
 		}
 	case "windows":
-		if _, err := in.Runner.Run(ctx, "", "schtasks", "/Query", "/TN", path); err == nil {
-			_, _ = in.Runner.Run(ctx, "", "schtasks", "/End", "/TN", path)
-			if _, err := in.Runner.Run(ctx, "", "schtasks", "/Delete", "/TN", path, "/F"); err != nil {
-				return fmt.Errorf("delete scheduled task: %w", err)
-			}
-			in.printf("Stopped and deleted scheduled task %s\n", path)
+		if err := in.endAndDeleteTask(ctx, path); err != nil {
+			return err
 		}
 		_, _ = removeFile(in.taskRecordPath(def))
 	}
@@ -338,10 +342,19 @@ func firstOr(s []string) string {
 // replaceHubs stops every running hub of def.Home and waits until they have all exited,
 // so the hub the service starts next can bind the port and open the database. stop is
 // the mechanism's own stop of the hub svc runs; a hub started any other way is asked to
-// stop directly (ended.go).
+// stop directly (ended.go). The service must not be able to start a hub again until the
+// install starts the new one (disableTask); a hub that runs once the wait is over
+// started meanwhile, some other way, and the install fails, naming it.
 func (in *Installer) replaceHubs(ctx context.Context, def LogonService, svc running.Service, stop func()) error {
 	olds := liveRecords(def.Home, running.KindHub, nil)
 	stop()
 	in.endOthers(olds, svc)
-	return in.waitHubsGone(ctx, olds)
+	if err := in.waitHubsGone(ctx, olds); err != nil {
+		return err
+	}
+	if late := newcomers(liveRecords(def.Home, running.KindHub, nil), olds); len(late) > 0 {
+		return fmt.Errorf("a hub (pid %d, %s) started while the previous one was being replaced, and it competes for the port and the database the new one needs; end it (syre stop, or kill pid %d) and run syre setup again",
+			late[0].PID, startedBy(late[0]), late[0].PID)
+	}
+	return nil
 }
