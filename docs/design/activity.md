@@ -47,11 +47,21 @@ render the tree they get and have no path that moves a node, least of all to the
   (the hub's `external_id`) by the first conversation its process held; `/clear`,
   `/resume` and launch placeholders only change which conversation it shows. After
   `/clear` the row shows the new, empty conversation at once (status `ready`, a "New session" until its
-  first prompt) and the old one detaches into its history (a watched transcript
-  follows the row to the new one); a conversation no live process holds is no row; a
+  first prompt) and the old one detaches into its history; a conversation no live process holds is no row; a
   nested agent's conversation describes its `agent` node instead (title, state,
   `conversation_id`; its detail is that conversation). A row ends, once, when its process
   exits.
+- **What a switch resets**: the row's title, summary, git summary and start belong to the
+  conversation it shows. syred marks the report that first shows another conversation
+  (`Reset`), and the hub replaces those fields with the new conversation's, even empty, and
+  starts the row's age again (`store.ConversationSwitched`). A `ready` report also leaves
+  no title, summary or git summary of an earlier conversation (an unprompted conversation
+  has none: this covers a `/clear` while syred was down) but keeps the start, since a row
+  reports `ready` every time until its first prompt (`store.ConversationUnused`). An open
+  transcript is reset only in its own stream: the watch sends one `observed.events` with
+  `reset` and the new conversation's first events numbered from 1, which replace the
+  hub's cached transcript and the open tab's in one step. The row's report does not touch
+  the transcript, since it is spooled and can land after those events.
 - **In-process sub-agents attach through the agent's own parent link**: claude's Agent
   calls (`isAsync`/`async_launched` in the call's result means background, whatever the
   call asked; `meta.json` gives type, description, launch shape and `finished`;
@@ -308,6 +318,17 @@ mapping (unit-tested with fake engines) and should be confirmed live when those 
 | PTY tasks (all drivers) | coarse: after start, after a tool, on usage records | coarse: tool_call / file_edit telemetry (claude, grok, copilot, cursor session logs; codex/agy PTY lines) | ✗ (session logs hold whole messages) | coarse: trust/permission prompts in the PTY | ✓ suspend, Pause everything | ✓ (hub) | ✓ exit status | ✓ process tree (mock: `BG_SHELL=<secs>`) | ✗ | `coarse: true`, `source: session_log`. |
 | Observed claude (hooks installed) | coarse: PostToolUse, prompt submit | coarse: PreToolUse with the tool and its command/file | ✗ | coarse: Notification | ✗ | ✗ | coarse: Stop → done | ✗ | ✗ | `syred hook-event` reads the hook JSON on stdin (session, cwd, tool). |
 | Observed sessions without hooks | ✗ | coarse: process seen busy (no tool) | ✗ | ✗ | ✗ | ✗ | coarse: process gone → done | ✗ | ✗ | Process scan every 12 s; `source: passive`. |
+
+**agy's run status.** agy keeps each conversation's run status in
+`conversation_summaries.db` (`status`: `CASCADE_RUN_STATUS_` `IDLE`, `RUNNING`,
+`CANCELING`, `BUSY`, `UNSPECIFIED`; `observe.agyRunStatus`) beside its title. That is how
+syred sees a Ctrl-C, which ends the run without writing a step. agy writes the row lazily,
+though: over 155 local conversations 19 rows lagged their steps (one by 322 steps over 35
+minutes) and still said `IDLE`. So the summary's status sets a live conversation's
+status only when its `step_count` covers every step the conversation's database holds;
+otherwise the steps decide. `RUNNING`, `CANCELING` and `BUSY` are working, `IDLE` idle,
+anything else tells nothing. `not_fully_idle` (background work still running after the
+turn) is not read: the tree shows that work as jobs.
 
 ### Web store
 
