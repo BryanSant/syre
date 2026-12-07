@@ -518,6 +518,13 @@ func (s *Service) PutManifest(ctx context.Context, name, ref, contentType string
 	if err != nil {
 		return Manifest{}, err
 	}
+	return s.putManifest(ctx, r, name, tag, p, body)
+}
+
+// putManifest stores a parsed manifest in repository r (named name) under tag ("": by
+// its digest only).
+func (s *Service) putManifest(ctx context.Context, r Repository, name, tag string, p oci.Parsed, body []byte) (Manifest, error) {
+	d := blob.Digest(p.Digest)
 	m := Manifest{RepoID: r.ID, Digest: d, MediaType: p.MediaType, Size: p.Size, ArtifactType: p.ArtifactType, Annotations: p.Annotations}
 	if p.Subject != nil {
 		m.Subject = blob.Digest(p.Subject.Digest)
