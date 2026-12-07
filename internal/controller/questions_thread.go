@@ -192,18 +192,39 @@ func (h *Hub) createThreadChat(ctx context.Context, q store.Question, asker stor
 	}, nil
 }
 
-// orchestratorChat returns the default orchestrator chat, if one exists.
+// orchestratorChat returns the current Orchestrator chat: the default one while it is
+// live, else the most recently active live Orchestrator chat. A chat detached by /clear
+// or New chat (dormant) or released to another client is never current: the chat that
+// replaced it is, so pulses and delegations follow the user to it.
 func (h *Hub) orchestratorChat(ctx context.Context) (store.ChatSession, bool) {
 	saved, _ := h.store.GetAllSettings(ctx)
 	if id := saved[orchestratorChatSetting]; id != "" {
-		if cs, err := h.store.GetChatSession(ctx, id); err == nil && cs.Backend == store.ChatBackendAgent && cs.FleetTools {
+		if cs, err := h.store.GetChatSession(ctx, id); err == nil && liveOrchestratorChat(cs) {
 			return cs, true
 		}
 	}
-	for _, cs := range h.orchestratorChats(ctx) {
-		return cs, true
+	for _, cs := range h.orchestratorChats(ctx) { // most recently active first
+		if liveOrchestratorChat(cs) {
+			return cs, true
+		}
 	}
 	return store.ChatSession{}, false
+}
+
+// liveOrchestratorChat reports whether cs is an Orchestrator chat Syre can hand work to:
+// not detached (dormant) and not released to another client.
+func liveOrchestratorChat(cs store.ChatSession) bool {
+	if cs.Backend != store.ChatBackendAgent || !cs.FleetTools || cs.QuestionID != "" {
+		return false
+	}
+	switch cs.Status {
+	case protocol.ChatStatusDormant, protocol.ChatStatusReleased:
+		return false
+	case "", protocol.ChatStatusStarting, protocol.ChatStatusReady, protocol.ChatStatusIdle, protocol.ChatStatusWorking,
+		protocol.ChatStatusAwaitingDecision, protocol.ChatStatusDone, protocol.ChatStatusFailed,
+		protocol.ChatStatusCancelled, protocol.ChatStatusSuspended:
+	}
+	return true
 }
 
 // threadPrompt is the message sent to the answerer for one user message.

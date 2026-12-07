@@ -476,6 +476,12 @@ func (h *Hub) emitChatEventLocked(ctx context.Context, chatID string, ev protoco
 			// The orchestrator finished a turn: tell it what happened meanwhile.
 			h.scheduleDelivery()
 		}
+		if liveOrchestratorChat(before) && !liveOrchestratorChat(cs) {
+			// Detached (/clear, New chat) or released: what it was asked to decide goes to
+			// the Orchestrator chat that decides now.
+			id := cs.ID
+			h.goBackground(func(bctx context.Context) { h.redirectDelegations(bctx, id) })
+		}
 		if chatIdle(cs.Status) && !chatIdle(before.Status) {
 			becameIdle = true
 		}
@@ -1855,6 +1861,9 @@ func (h *Hub) deleteChat(ctx context.Context, cs store.ChatSession) error {
 	h.publishChatDeleted(ctx, cs)
 	h.broadcastFleetUpdate("chat_session_deleted", cs.ID)
 	h.forgetActivity("chat:" + cs.ID)
+	if cs.FleetTools {
+		h.redirectDelegations(context.WithoutCancel(ctx), cs.ID)
+	}
 	return nil
 }
 

@@ -74,6 +74,13 @@ never took a message (repeated clicks leave no empty chats in history) and makes
 `dormant`; the engine it closes still reports its last `idle` (and a cancelled turn's end),
 which the hub ignores for a dormant chat as it does for a released one.
 
+A dormant (or released) Orchestrator chat is no longer the Orchestrator: the current
+Orchestrator chat is the default one (`orchestrator_chat_id`) while it is live, else the
+most recently active live Orchestrator chat, which is the one that replaced it. Pulses
+and delegated questions go there, `POST /api/chats/orchestrator` makes it the default, and
+questions delegated to the detached chat that it had not decided (sent mid-turn or still
+waiting) are handed to the current chat and sent again (`redirectDelegations`).
+
 An agent CLI started outside Syre gets the same row: syred reports an observed session that
 has not taken a prompt as `ready` (claude publishes a session in `sessions/<pid>.json`
 before writing its transcript, so syred reports it with no transcript until then), and the
@@ -161,8 +168,11 @@ tool-call title as a subtitle.
   with `DRAFT ANSWER: …` ("Use this answer"). On answering, it writes the one-sentence summary
   delivered with the answer ("The user asked …; after learning …, chose … because …"); the
   hidden chat is then discarded.
-* **Delegation.** "Let the orchestrator decide" hands the question to the orchestrator chat,
-  which must call `answer_question` (choice + rationale). The decision is held for a grace
+* **Delegation.** "Let the orchestrator decide" hands the question to the current
+  Orchestrator chat, which must call `answer_question` (choice + rationale). A dormant chat
+  is never handed one. When the current Orchestrator chat asked the question itself, the
+  most recently active other live one decides it; with none, Syre starts an Orchestrator
+  chat for it. The decision is held for a grace
   period (default 30 s) so the user can override it; a later override reaches the agent as a
   correction note. Per-category auto-delegation rules are off by default.
 * **References.** ka ids (`ka show <id> --json --offline` on the hub host), PR numbers (`gh pr

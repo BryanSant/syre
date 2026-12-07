@@ -592,6 +592,79 @@ func TestDelegationReceiptAndOverride(t *testing.T) {
 	}
 }
 
+// New chat and /clear detach the Orchestrator chat (dormant). A question delegated to it
+// then goes to the Orchestrator chat that replaced it, one it was given but had not
+// decided is sent there again, and a dormant chat is never handed one. When the current
+// Orchestrator chat asked the question itself, Syre starts another chat to decide it.
+func TestDelegationFollowsTheCurrentOrchestratorChat(t *testing.T) {
+	t.Parallel()
+	cs, acct := mockFleet(t)
+	ctx := context.Background()
+	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{"auto_delegate": []string{}, "delegation_grace_seconds": 0}); code != 200 {
+		t.Fatalf("settings: %d %s", code, raw)
+	}
+	code, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", map[string]any{})
+	if code != http.StatusOK {
+		t.Fatalf("ensure orchestrator: %d %s", code, raw)
+	}
+	var first store.ChatSession
+	if err := json.Unmarshal(raw, &first, protocol.JSONOptions); err != nil {
+		t.Fatal(err)
+	}
+	// The default Orchestrator chat is busy, so a delegation waits for its turn to end.
+	cs.send(t, first, "SLOW_TURN")
+	waitFor(t, 10*time.Second, "orchestrator working", func() bool {
+		return mustSession(t, cs.st, first.ID).Status == protocol.ChatStatusWorking
+	})
+	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
+	cs.send(t, chat, "ASK_USER")
+	q := cs.waitQuestion(t, chat.ID, "open question", isPending)
+	if v := cs.postQuestion(t, q, "delegate", nil); v.Delegation == nil || v.Delegation.ChatID != first.ID || v.Delegation.SentAt != nil {
+		t.Fatalf("delegated to the busy default chat: %+v", v.Delegation)
+	}
+
+	// New chat: the replacement is made and the old chat detached.
+	next := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct, "fleet_tools": true})
+	if err := cs.h.detachChat(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	q = cs.waitQuestion(t, chat.ID, "redirected and decided", func(x store.Question) bool {
+		return x.ID == q.ID && x.Status == store.QuestionAnswered
+	})
+	if q.Delegation.ChatID != next.ID || q.Answer.By.Actor != store.ActorOrchestrator {
+		t.Fatalf("decided by %q (want %q), answer %+v", q.Delegation.ChatID, next.ID, q.Answer)
+	}
+	if got, ok := cs.h.orchestratorChat(ctx); !ok || got.ID != next.ID {
+		t.Fatalf("current orchestrator chat = %q, want %q", got.ID, next.ID)
+	}
+	cs.waitReply(t, chat.ID, "The orchestrator answered on the user's behalf")
+	waitFor(t, 10*time.Second, "asker idle", func() bool { return chatIdle(mustSession(t, cs.st, chat.ID).Status) })
+
+	// A later delegation goes to the current chat, never to the dormant one.
+	cs.send(t, chat, "ASK_USER")
+	q2 := cs.waitQuestion(t, chat.ID, "second question", func(x store.Question) bool { return x.ID != q.ID && x.Pending() })
+	if v := cs.postQuestion(t, q2, "delegate", nil); v.Delegation == nil || v.Delegation.ChatID != next.ID {
+		t.Fatalf("second delegation: %+v", v.Delegation)
+	}
+	cs.waitQuestion(t, chat.ID, "second decided", func(x store.Question) bool { return x.ID == q2.ID && x.Status == store.QuestionAnswered })
+
+	// The current Orchestrator chat's own question goes to a chat Syre starts for it.
+	waitFor(t, 10*time.Second, "orchestrator idle", func() bool { return chatIdle(mustSession(t, cs.st, next.ID).Status) })
+	cs.send(t, next, "ASK_USER")
+	own := cs.waitQuestion(t, next.ID, "orchestrator's own question", isPending)
+	v := cs.postQuestion(t, own, "delegate", nil)
+	if v.Delegation == nil || v.Delegation.ChatID == next.ID || v.Delegation.ChatID == first.ID {
+		t.Fatalf("own question delegated to %+v", v.Delegation)
+	}
+	if decider := mustSession(t, cs.st, v.Delegation.ChatID); !liveOrchestratorChat(decider) {
+		t.Fatalf("decider: %+v", decider)
+	}
+	cs.waitQuestion(t, next.ID, "own question decided", func(x store.Question) bool { return x.ID == own.ID && x.Status == store.QuestionAnswered })
+	if s := mustSession(t, cs.st, first.ID); s.Status != protocol.ChatStatusDormant {
+		t.Fatalf("the detached chat woke up: %s", s.Status)
+	}
+}
+
 // Muse, agy and claude end an ask_user wait before their MCP clients cut the call.
 func TestAskWaitHoldsAgentsToTheirToolLimits(t *testing.T) {
 	h := &Hub{}

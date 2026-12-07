@@ -224,22 +224,30 @@ func (s *Server) handleCreateChatSession(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusCreated, cs)
 }
 
-// ensureOrchestratorChat returns the default orchestrator chat, creating it as an
-// agent chat with fleet tools on the default worker and account.
+// ensureOrchestratorChat returns the default orchestrator chat, creating it as an agent
+// chat with fleet tools on the default worker and account. A default chat that was
+// detached (/clear, New chat) is replaced by the current one (orchestratorChat), which
+// becomes the default; with none live, a new one is made.
 func (s *Server) ensureOrchestratorChat(ctx context.Context) (store.ChatSession, error) {
 	s.orchChatMu.Lock()
 	defer s.orchChatMu.Unlock()
 	saved, _ := s.store.GetAllSettings(ctx)
-	if id := saved[orchestratorChatSetting]; id != "" {
-		if cs, err := s.store.GetChatSession(ctx, id); err == nil {
-			if cs.Backend == store.ChatBackendAgent && (cs.WorkerID == "" || cs.Agent == "") {
-				s.hub.resolveChatTarget(ctx, &cs)
-				if cs.WorkerID != "" {
-					_ = s.store.UpdateChatSession(ctx, cs)
+	designated := saved[orchestratorChatSetting]
+	if cs, ok := s.hub.orchestratorChat(ctx); ok && designated != "" {
+		if cs.ID != designated {
+			if err := s.store.SetSettings(ctx, map[string]string{orchestratorChatSetting: cs.ID}); err != nil {
+				return cs, err
+			}
+		}
+		if cs.WorkerID == "" || cs.Agent == "" {
+			s.hub.resolveChatTarget(ctx, &cs)
+			if cs.WorkerID != "" {
+				if err := s.store.UpdateChatSession(ctx, cs); err != nil {
+					return cs, err
 				}
 			}
-			return cs, nil
 		}
+		return cs, nil
 	}
 	cs, err := s.createChat(ctx, createChatRequest{Title: "Orchestrator", FleetTools: true})
 	if err != nil {

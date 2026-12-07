@@ -196,6 +196,9 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 	hub.version = version
 	hub.chatFleetBackend = serverControlPlane{FleetService: svc}
 	hub.chatMCP = s.serveRelayedChatMCP
+	hub.startOrchestratorChat = func(ctx context.Context) (store.ChatSession, error) {
+		return s.createChat(ctx, createChatRequest{FleetTools: true})
+	}
 	// Delivery modes (SYR-H50YW) open and merge PRs/MRs through the forge adapters (SYR-QHGWZ).
 	hub.SetForge(s.forges.resolver)
 	// Ephemeral agent-coordination sub-channel lives in an isolated signals.db alongside syre.db.

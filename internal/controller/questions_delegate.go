@@ -508,9 +508,16 @@ func (h *Hub) delegateQuestion(ctx context.Context, id string, auto bool) (store
 
 func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto bool, level string) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
-	orch, ok := h.orchestratorChat(ctx)
-	if !ok {
-		return store.Question{}, errors.New("there is no orchestrator chat to decide; open the orchestrator first")
+	asked, err := h.store.GetQuestion(ctx, id)
+	if err != nil {
+		return asked, err
+	}
+	if asked.Status != store.QuestionOpen {
+		return asked, errQuestionClosed
+	}
+	orch, err := h.delegationTarget(ctx, asked.ChatID)
+	if err != nil {
+		return asked, err
 	}
 	cause := causeFrom(ctx)
 	h.questions.mu.Lock()
@@ -522,10 +529,6 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 	if q.Status != store.QuestionOpen {
 		h.questions.mu.Unlock()
 		return q, errQuestionClosed
-	}
-	if q.ChatID == orch.ID {
-		h.questions.mu.Unlock()
-		return q, errors.New("the orchestrator asked this question itself; answer it yourself")
 	}
 	q.Status = store.QuestionDelegated
 	q.Delegation = &store.QuestionDelegation{
@@ -556,6 +559,77 @@ func (h *Hub) delegateQuestionWithLevel(ctx context.Context, id string, auto boo
 		h.sendNextDelegation(ctx, orch)
 	}
 	return h.questionByID(ctx, q.ID), nil
+}
+
+// delegationTarget is the Orchestrator chat that decides a question asked in askerID: the
+// current Orchestrator chat (orchestratorChat), but never the asking chat and never a
+// detached one. When the current one asked the question itself, the most recently active
+// other live Orchestrator chat decides it; with none, Syre starts an Orchestrator chat for
+// it, so a delegation always has a chat that can take it.
+func (h *Hub) delegationTarget(ctx context.Context, askerID string) (store.ChatSession, error) {
+	h.delegationTargetMu.Lock() // one new chat for concurrent delegations, not one each
+	defer h.delegationTargetMu.Unlock()
+	if cs, ok := h.orchestratorChat(ctx); ok && cs.ID != askerID {
+		return cs, nil
+	}
+	for _, cs := range h.orchestratorChats(ctx) { // most recently active first
+		if cs.ID != askerID && liveOrchestratorChat(cs) {
+			return cs, nil
+		}
+	}
+	if h.startOrchestratorChat == nil {
+		return store.ChatSession{}, errors.New("there is no orchestrator chat to decide; open the orchestrator first")
+	}
+	cs, err := h.startOrchestratorChat(ctx)
+	if err != nil {
+		return cs, fmt.Errorf("start an orchestrator chat to decide: %w", err)
+	}
+	return cs, nil
+}
+
+// redirectDelegations hands the questions delegated to chatID that it has not decided to
+// the chat that decides them now (delegationTarget), and starts that chat's turn when it
+// is idle. It runs when an Orchestrator chat stops being able to take them: detached by
+// /clear or New chat, released, or deleted. One handed over mid-turn is sent again: the
+// turn it was in is gone with the chat's engine.
+func (h *Hub) redirectDelegations(ctx context.Context, chatID string) {
+	qs, err := h.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []string{store.QuestionDelegated}, Limit: 200})
+	if err != nil {
+		h.logger.Warn("listing delegated questions to redirect failed", "chat_id", chatID, "err", err)
+		return
+	}
+	targets := map[string]store.ChatSession{}
+	for _, q := range qs {
+		if d := q.Delegation; d == nil || d.ChatID != chatID || d.State != store.DelegationPending {
+			continue
+		}
+		orch, err := h.delegationTarget(ctx, q.ChatID)
+		if err != nil {
+			h.delegationFailed(ctx, q.ID, "The orchestrator chat it was handed to closed and no other could take it ("+err.Error()+"); the question is back in your queue.")
+			continue
+		}
+		h.questions.mu.Lock()
+		cur, err := h.store.GetQuestion(ctx, q.ID)
+		if err != nil || cur.Status != store.QuestionDelegated || cur.Delegation == nil ||
+			cur.Delegation.ChatID != chatID || cur.Delegation.State != store.DelegationPending {
+			h.questions.mu.Unlock()
+			continue
+		}
+		cur.Delegation.ChatID, cur.Delegation.SentAt = orch.ID, nil
+		err = h.store.UpdateQuestion(ctx, cur)
+		h.questions.mu.Unlock()
+		if err != nil {
+			h.logger.Warn("redirecting a delegated question failed", "question", cur.SID, "err", err)
+			continue
+		}
+		h.broadcastQuestion(ctx, cur)
+		targets[orch.ID] = orch
+	}
+	for _, orch := range targets {
+		if chatIdle(orch.Status) {
+			h.sendNextDelegation(ctx, orch)
+		}
+	}
 }
 
 // orchestratorIdle runs when an orchestrator chat's turn ended: a delegated question it

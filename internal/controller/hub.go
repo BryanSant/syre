@@ -289,6 +289,12 @@ type Hub struct {
 	// chatMCP serves a chat's MCP endpoint for a request syred relayed over
 	// workerID's link (the Server's serveRelayedChatMCP); nil answers 503.
 	chatMCP func(w http.ResponseWriter, r *http.Request, workerID string)
+	// startOrchestratorChat creates an Orchestrator chat (the Server's createChat) for a
+	// delegated question no live Orchestrator chat can take; nil fails the delegation.
+	startOrchestratorChat func(ctx context.Context) (store.ChatSession, error)
+	// delegationTargetMu serializes delegationTarget, so concurrent delegations with no
+	// chat to take them share the one it starts.
+	delegationTargetMu sync.Mutex
 	// version is reported by per-chat MCP servers (and is what machines update to).
 	version string
 	// updates is the self-update state (update.go).
