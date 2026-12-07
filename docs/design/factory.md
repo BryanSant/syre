@@ -58,14 +58,24 @@ per check and target (a chore in the backlog, with the measurement and its recen
 results), notes it when it worsens or recovers, never closes it, and is capped per
 project like incidents ([maintenance.md](maintenance.md)).
 
+**F8 part a, trackers and forges, is built:** GitHub Issues, Linear and Jira sync with a
+project like ka does, polling only, through one contract suite
+([trackers.md](trackers.md)); Bitbucket Cloud is a forge like the others; every forge
+reports a commit's external CI (`CommitChecks`), with a failed GitHub Actions or GitLab CI
+job's log tail as a digest ([forges.md](forges.md#external-ci-commitchecks)); a repo's
+release can require its external CI to pass ([External CI and the release
+gate](#external-ci-and-the-release-gate)); and pushes made outside Syre to a repo's
+external remote are polled and start its pipeline run, while a merge Syre made runs once
+([githost.md](githost.md#pushes-made-outside-syre)).
+
 **M3, Day 2 (F7), is built** with one caveat: taking a fresh VPS from bare to serving by
 a reviewed runbook is proven on fresh Ubuntu 24.04 and Debian 12 guests (every step
 applied, then satisfied on a second pass), not yet on a real VPS with public DNS and a
 real certificate; keeping it healthy afterwards is the maintenance checks.
 
 Deliberately not yet: static services (the parser refuses them); the runbook and
-maintenance screens in the web app (left for the Solid app); third-party trackers, CI, alert
-sources and blob backends (F8); deploy targets other than Linux; charts in the Ship view;
+maintenance screens in the web app (left for the Solid app); the rest of F8 (external
+registries, alert sources, blob backends, the `gitops` deployer); deploy targets other than Linux; charts in the Ship view;
 delivery without a person's Approve (decision 10, revisited with the decision timing);
 agents and production on one machine (decision 12); the incident card kind in Decisions
 (a capped incident is filed from the Ship view); per-service users and resource limits on
@@ -239,6 +249,11 @@ on syred. The controller keeps only `inspect kind=pipeline` and the pulse text.
 - For a repo the hub hosts, a push that moves its default branch (`githost.RefsUpdated`):
   any push, a delivery's direct merge included, at the new head (trigger `push`; the
   merge event itself starts no run for a hosted repo, [githost.md](githost.md)).
+- For a repo with an external remote, a push made outside Syre: the git host polls the
+  remote's default branch and publishes the same `RefsUpdated` (`Polled`) when it moved
+  (trigger `push`). A polled commit that already has a run on the branch (a merge Syre made,
+  whose delivery event queued it) is not run again
+  ([githost.md](githost.md#pushes-made-outside-syre)).
 - For any other repo, the delivery event (`events.MergeLanded`, to which the pipeline domain subscribes): a
   merge into the repo's **default branch** (the repo's
   `default_branch`, else the one delivery resolved). That is a direct merge
@@ -1088,6 +1103,45 @@ resolve_after = 3           # intervals the check stays green before an incident
 max_open_issues = 5         # per project; beyond it incidents wait for a person
 ```
 
+## External CI and the release gate
+
+A repo whose team keeps its CI elsewhere (GitHub Actions, GitLab CI, Bitbucket
+Pipelines, Jenkins reporting statuses) can make that CI gate its releases. Each repo of a
+project has a **release gate** (deploy domain, table `release_gates`): with
+`external_checks` on, a head is released only once **its commit's external checks
+passed** too.
+
+**Alongside, not instead of, Syre's own pipeline run.** A release pins what Syre's run
+built and read at the commit: the artifacts and images (in the hub's blob store and
+registry) and the deploy file. External CI builds none of that, so a gated head still needs
+its passed run; the gate adds the external verdict on top. A repo whose tests live only in
+external CI keeps a `.syre/pipeline.toml` with just its `release = true` build steps.
+
+- **When.** Building a release (after a run ends, or when a gate changes), each gated
+  head's commit is asked of the repo's forge through `deploy.ExternalChecks` (the
+  composition root's `forgeChecks`, over `forge.Client.CommitChecks`,
+  [forges.md](forges.md#external-ci-commitchecks)). Passed: the head may go (its release's
+  repo records `external: passed`, which is not part of the release's content, so turning
+  the gate on or off never rebuilds the same release). Anything else holds the release
+  and the head says why (`Head.Problem`, also in `inspect kind=deploy`):
+  - `none`: "waiting for external CI to report on 1a2b3c4d5e6f" (no CI reported yet);
+  - `pending`: "waiting for external checks on …: 1 of 3 checks running: test";
+  - `failed`: "external checks failed on …: failed: test (ubuntu-latest)", with the failed
+    job's digest (GitHub Actions, GitLab CI; within 250 tokens) on the head;
+  - `unknown`: "cannot read the external checks of …: …" (a hosted repo, no forge, no
+    credential, an error).
+- **Asked again.** Every minute the domain asks again for every held head
+  (`Service.WatchExternal`, `RecheckExternal`), failed ones included (a re-run that passes
+  releases the head), and builds the release when they pass. Polling only: no forge calls
+  the hub. A newer run's head replaces a held one.
+- **Head state** is kept with the head (`deploy_heads.external*`) and sent to browsers
+  (`fleet.update` kind `deploy_head`).
+- **REST** (a person's): `GET /api/projects/{id}/release-gates` (the gates, and every
+  head with its external state and problem), `PUT /api/projects/{id}/repos/{repo}/release-gate
+  {external_checks}`; a commit's checks for any run or release:
+  `GET /api/projects/{id}/repos/{repo}/commits/{sha}/checks`. No MCP surface (the schema
+  budget; a gate is a person's setting).
+
 ## Retention of releases, deploys and incidents
 
 Each compaction pass (Settings → Storage, [retention.md](retention.md)) runs the deploy
@@ -1201,8 +1255,8 @@ role sets the work classes it runs when `allowed_work` lists none
 ## The loop, and who is asked
 
 ```
-merge on the default branch            (delivery event; a push to a hosted repo; a polled
-                                        ref change later)
+merge on the default branch            (delivery event; a push to a hosted repo; a push
+                                        to an external remote, polled)
   -> pipeline run                      (automatic work, placement gate)
   -> release                           (hub, when every bound repo's run passed)
   -> deploy to staging                 (automatic)
@@ -1311,7 +1365,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | F5 Git host (built: [githost.md](githost.md)) | Bare repos in the hub over smart HTTP and SSH (`golang.org/x/crypto/ssh`, no shell); hosted repos have no URL identity; `syre backup` / `syre restore`; a mirror of a repo on a machine, synced over its link | A project with no external remote is cloned, worked on by two machines, delivered and built using only the hub |
 | F6 Registry and containers (built: [registry.md](registry.md), [Images](#images), [Compose services](#compose-services)) | `/v2/` over the blob store, conformance in CI; Syre's OCI client; blob GC by mark and sweep; `[[image]]` builds pushed over the link into the hub's registry; `compose` services pinned by digest, pulled over the link | A container service is built, stored, deployed and monitored with no external forge or registry |
 | F7 Runbooks and maintenance (built: [runbooks.md](runbooks.md), [maintenance.md](maintenance.md)) | `.syre/host.toml` (check, apply, check; privileged steps under a per-environment grant); runbooks proven on a disposable guest; threshold checks on a schedule, run by hub timers, filing one issue per check and target | A fresh VPS is taken from bare to serving by a reviewed runbook |
-| F8 Adapters | Trackers (GitHub Issues, Linear, Jira), Bitbucket, commit checks from external CI, ref polling, external registries, alert sources, S3 and GCS blob backends, `gitops` deployer | Each on demand |
+| F8 Adapters (part a built: [trackers.md](trackers.md), [forges.md](forges.md), [External CI](#external-ci-and-the-release-gate), [githost.md](githost.md#pushes-made-outside-syre)) | Trackers (GitHub Issues, Linear, Jira), Bitbucket, commit checks from external CI and the release gate on them, ref polling; later: external registries, alert sources, S3 and GCS blob backends, `gitops` deployer | Each on demand |
 
 ## Risks
 

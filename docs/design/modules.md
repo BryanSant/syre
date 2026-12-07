@@ -2,7 +2,10 @@
 
 Status: built (F2.5). The pipeline, blob, deploy, incident, git host, registry, runbook
 ([runbooks.md](runbooks.md)) and maintenance ([maintenance.md](maintenance.md)) domains
-follow it; every later factory phase (alerts) starts from it.
+follow it; every later factory phase (alerts) starts from it. F8's adapters plug into it as
+consumer interfaces satisfied in the root: the release gate's external CI
+(`deploy.ExternalChecks`, [forges.md](forges.md)), ref polling (`githost.Remotes`), and the
+tracker adapters' credentials ([trackers.md](trackers.md)).
 Linked from [factory.md](factory.md).
 
 The open-source product ships as two binaries, `syre` (the hub) and `syred` (the machine
@@ -172,12 +175,14 @@ own package, and the composition root satisfies it:
 | `deploy.Artifacts` (`FindArtifact`, `FindImage`: a binary service's artifact, a compose service's images) | deploy | `pipeline.Service` |
 | `deploy.Sealer` (seal and open a secret set) | deploy | `hubSealer` (the hub's secret key, bound with `secrets.SecretSet`) |
 | `deploy.Audit` | deploy | `hubAudit` (the audit log) |
+| `deploy.ExternalChecks` (`CommitChecks`: a commit's external CI, for the release gate) | deploy | `forgeChecks` (`external_checks.go`) over the repo's `forge.Client.CommitChecks` ([forges.md](forges.md#external-ci-commitchecks)) |
 | `incident.Deploys` (find a project, environment, release; list deploys; `RollbackDeploy`; `Redactor`) | incident | `deploy.Service` |
 | `incident.IssueFiler` (file a bug issue, read, comment, reopen, hold, count open incident issues) | incident | `coreIssues`, the legacy core's issues, holds and comments (`compose.go`) |
 | `incident.Updates` (browser `fleet.update`) | incident | `browserUpdates` |
 | `githost.Repos` (a repo with its projects; find one by project and name) | githost | `coreHostedRepos` |
 | `githost.Credentials` (mint a git credential for a machine the hub attaches to) | githost | `machineGitCredentials` (the hub's machine credentials; none with `--no-auth` or for a joined machine) |
 | `githost.Machines` (a machine by reference; the machine whose fleet key has a fingerprint) | githost | `coreGitMachines` (the fleet's workers and `transfer_keys`) |
+| `githost.Remotes` (the repos with an external remote; the git environment, with a stored token, to read one) | githost | `coreRemotes` (`remote_polling.go`: the legacy core's repos, the forge token store) |
 | `runbook.Projects` (project, find a project or one of its repos) | runbook | `coreRunbookProjects` |
 | `runbook.Environments` (an environment's approval policy and targets) | runbook | `deployEnvironments` over `deploy.Service` |
 | `runbook.Machines` (a machine's OS from its facts; the machines that can make disposable guests) | runbook | `coreRunbookMachines` |
@@ -187,6 +192,7 @@ own package, and the composition root satisfies it:
 | `maintenance.Runbooks` (`Applied`: the revision last applied to an environment) | maintenance | `runbookApplied` over `runbook.Service.LastApplied` |
 | `maintenance.Mirrors` (a hosted repo's mirror: in sync, since when it lags) | maintenance | `hostedMirrors` over `githost.Service.Mirror` |
 | `maintenance.Updates` (browser `fleet.update`) | maintenance | `browserUpdates` |
+| `tracker.Credentials` (`Token`: a tracker's API token by host) | the tracker adapters (`internal/tracker`, the legacy core's sync adapters, not a factory domain) | `trackerCreds` (`tracker_api.go`) over the forge resolver's token discovery ([trackers.md](trackers.md#credentials)) |
 | `hubapi.Authenticator` (a tool's request's `hubapi.Principal`: git over smart HTTP, a registry client) | hubapi, for githosthttp and registryhttp | `tokenAuth` |
 | `githostssh.Authenticator` (a public key's `hubapi.Principal`) | githostssh | `gitSSHAuth` (`--no-auth`, else `githost.Service.PrincipalForKey`) |
 
@@ -250,9 +256,9 @@ Events of today:
 
 | Event | Published by | Subscribers |
 |---|---|---|
-| `events.MergeLanded` (with the issue the task delivered) | delivery (direct merge, PR merged or seen merged) | pipeline: queue a run on the default branch (not for a hosted repo: its push does); incident: record the fix of the incidents that filed the issue |
+| `events.MergeLanded` (with the issue the task delivered) | delivery (direct merge, PR merged or seen merged) | pipeline: queue a run on the default branch (not for a hosted repo: its push does); incident: record the fix of the incidents that filed the issue; githost: record the merge as a polled repo's known head, so a poll does not take it for a push |
 | `events.RepoDeleted`, `events.ProjectDeleted` | the work API | maintenance: delete a project's schedules; runbook: delete the revisions, proofs, applications and grants; pipeline: delete the runs; deploy: forget heads and the project; incident: delete a project's incidents; githost: move a deleted repo's bare repository to `<git dir>/deleted`; registry: forget a project's repositories |
-| `githost.RefsUpdated` | githost, with the refs a push (smart HTTP or SSH) or import changed (and at start, for a push whose record was lost) | pipeline: queue a run at the new head of a hosted repo's default branch; githost: ask the repo's mirror to catch up |
+| `githost.RefsUpdated` | githost, with the refs a push (smart HTTP or SSH) or import changed (and at start, for a push whose record was lost); and `Polled`, when a poll saw an external remote's default branch move ([githost.md](githost.md#pushes-made-outside-syre)) | pipeline: queue a run at the new head of the default branch (a polled commit only when it has no run yet); githost: ask a hosted repo's mirror to catch up |
 | `pipeline.RunFinished` | pipeline, with the run's end (its artifacts and images, the commit's deploy file and the compose files it names, its runbook and scripts) | controller: the `pipeline_failed` pulse trigger; deploy: record the repo's head, build a release; runbook: record a revision of the repo's runbook |
 | `runbook.ApplicationRequested`, `runbook.ApplicationFinished` | runbook, when an application waits for a person and when it ends | none yet |
 | `maintenance.CheckTripped` | maintenance, when a schedule's result crosses a threshold (or goes from warn to fail) | maintenance: file the issue, or note the open one (idempotent per trip) |

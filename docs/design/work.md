@@ -333,18 +333,21 @@ of architectural decisions or unresolved blockers (those belong in `issue_commen
 
 ```go
 type Tracker interface {
-    Kind() string                                   // "ka", "github-projects", "jira", ...
-    Pull(ctx context.Context, cursor string) (changes []WorkChange, next string, err error)
-    Push(ctx context.Context, changes []WorkChange) ([]PushResult, error)
-    Capabilities() TrackerCaps                      // hierarchy depth, DAG, acceptance items, comments, custom fields
+    Kind() string                                   // "ka", "github_issues", "linear", "jira"
+    Capabilities() Caps                             // hierarchy, DAG, acceptance items, claims
+    Pull(ctx context.Context, cursor string) (items []Item, next string, err error)
+    Push(ctx context.Context, items []PushItem) ([]PushResult, error)
 }
 ```
 
+The adapters beside ka (GitHub Issues, Linear, Jira), what each carries, their
+credentials and rate limits: [trackers.md](trackers.md).
+
 - **Field ownership** decides conflicts. Human-owned fields (title, body, acceptance text,
-  priority, parent, labels) take the tracker's value. Syre-owned fields (status while leased,
+  priority, assignee, parent, labels) take the tracker's value. Syre-owned fields (status while leased,
   lease, attempts, digest) take Syre's. `blocked_by` merges as a set. Each adapter declares a
-  mapping for what its tracker can't represent (e.g. Jira has no acceptance items: they map to
-  a checklist field or the description).
+  mapping for what its tracker can't represent (GitHub Issues and Linear carry acceptance
+  items as a task list under the body's "Acceptance" heading; Jira has none).
 - **Links**: each Syre issue keeps `external_refs[]` (`tracker`, `external_id`, `url`,
   `version`, `synced_at`). Issues created in Syre push out; issues created in the tracker
   pull in. An issue whose `updated_at` is later than its ref's `synced_at` has Syre-side
