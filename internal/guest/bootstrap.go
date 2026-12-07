@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/install"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -31,7 +32,7 @@ type BootstrapOptions struct {
 	// AcquireBinary returns an io.ReadCloser for the syred binary matching (goos, goarch).
 	AcquireBinary func(ctx context.Context, goos, goarch string) (io.ReadCloser, error)
 	// OnStage receives progress updates.
-	OnStage func(stage, label, status, detail string)
+	OnStage func(stage, label string, status protocol.StageStatus, detail string)
 }
 
 // BootstrapResult is the outcome of Bootstrap.
@@ -72,35 +73,35 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions) (BootstrapResult, err
 	if opts.AcquireBinary == nil {
 		return BootstrapResult{}, fmt.Errorf("AcquireBinary callback is required")
 	}
-	notify := func(stage, label, status, detail string) {
+	notify := func(stage, label string, status protocol.StageStatus, detail string) {
 		if opts.OnStage != nil {
 			opts.OnStage(stage, label, status, detail)
 		}
 	}
 
 	// 1. Probe OS/arch
-	notify("probing", "Probing guest", "running", fmt.Sprintf("Checking %s (%s)", opts.Target, opts.Driver.Kind()))
+	notify("probing", "Probing guest", protocol.StageRunning, fmt.Sprintf("Checking %s (%s)", opts.Target, opts.Driver.Kind()))
 	rOS, rArch, err := opts.Driver.ProbeArch(ctx, opts.Target, opts.User)
 	if err != nil {
-		notify("probing", "Probing guest", "error", err.Error())
+		notify("probing", "Probing guest", protocol.StageError, err.Error())
 		return BootstrapResult{}, fmt.Errorf("probe guest %s: %w", opts.Target, err)
 	}
-	notify("probing", "Probing guest", "ok", fmt.Sprintf("%s/%s", rOS, rArch))
+	notify("probing", "Probing guest", protocol.StageOK, fmt.Sprintf("%s/%s", rOS, rArch))
 
 	// 2. Acquire and inject syred binary
-	notify("installing_daemon", "Installing syred", "running", fmt.Sprintf("Transferring syred (%s/%s) into %s", rOS, rArch, opts.Target))
+	notify("installing_daemon", "Installing syred", protocol.StageRunning, fmt.Sprintf("Transferring syred (%s/%s) into %s", rOS, rArch, opts.Target))
 	rc, err := opts.AcquireBinary(ctx, rOS, rArch)
 	if err != nil {
-		notify("installing_daemon", "Installing syred", "error", err.Error())
+		notify("installing_daemon", "Installing syred", protocol.StageError, err.Error())
 		return BootstrapResult{}, fmt.Errorf("acquire syred binary (%s/%s): %w", rOS, rArch, err)
 	}
 	exe, ierr := opts.Driver.InstallBinary(ctx, opts.Target, opts.User, rc)
 	_ = rc.Close()
 	if ierr != nil {
-		notify("installing_daemon", "Installing syred", "error", ierr.Error())
+		notify("installing_daemon", "Installing syred", protocol.StageError, ierr.Error())
 		return BootstrapResult{}, ierr
 	}
-	notify("installing_daemon", "Installing syred", "ok", exe)
+	notify("installing_daemon", "Installing syred", protocol.StageOK, exe)
 
 	// 3. Learn worker ID
 	name := strings.TrimSpace(opts.Name)
@@ -122,23 +123,23 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions) (BootstrapResult, err
 	workerID := strings.ToLower(m[1])
 
 	// 4. Install agent hooks (best-effort)
-	notify("installing_hooks", "Installing agent hooks", "running", "Configuring agent hooks inside guest")
+	notify("installing_hooks", "Installing agent hooks", protocol.StageRunning, "Configuring agent hooks inside guest")
 	hooksOK := false
 	if _, herr := opts.Driver.RunCommand(ctx, opts.Target, opts.User, []string{exe, "install-hooks"}, nil); herr == nil {
 		hooksOK = true
-		notify("installing_hooks", "Installing agent hooks", "ok", "Hooks configured")
+		notify("installing_hooks", "Installing agent hooks", protocol.StageOK, "Hooks configured")
 	} else {
-		notify("installing_hooks", "Installing agent hooks", "skipped", herr.Error())
+		notify("installing_hooks", "Installing agent hooks", protocol.StageSkipped, herr.Error())
 	}
 
 	// 5. Start guest daemon (systemd user service if available, else nohup)
-	notify("starting_daemon", "Starting daemon", "running", "Starting syred inside guest")
+	notify("starting_daemon", "Starting daemon", protocol.StageRunning, "Starting syred inside guest")
 	serviceMode, err := startDaemonInGuest(ctx, opts.Driver, opts.Target, opts.User, exe, name, hostGroup, opts.Sandbox, opts.EnableMock)
 	if err != nil {
-		notify("starting_daemon", "Starting daemon", "error", err.Error())
+		notify("starting_daemon", "Starting daemon", protocol.StageError, err.Error())
 		return BootstrapResult{}, err
 	}
-	notify("starting_daemon", "Starting daemon", "ok", "Running ("+serviceMode+")")
+	notify("starting_daemon", "Starting daemon", protocol.StageOK, "Running ("+serviceMode+")")
 
 	// 6. Persist guests.json entry
 	entry := Entry{
@@ -159,7 +160,7 @@ func Bootstrap(ctx context.Context, opts BootstrapOptions) (BootstrapResult, err
 		return BootstrapResult{}, err
 	}
 
-	notify("ready", "Ready", "ok", name)
+	notify("ready", "Ready", protocol.StageOK, name)
 	return BootstrapResult{
 		Entry:          entry,
 		OS:             rOS,

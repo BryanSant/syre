@@ -32,6 +32,26 @@ const (
 	MsgGuestStatusResult = "guest.status.result"
 )
 
+// GuestState is whether a guest is running (GuestInfo.State).
+type GuestState string
+
+const (
+	GuestRunning      GuestState = "running"
+	GuestStopped      GuestState = "stopped"
+	GuestStateUnknown GuestState = "unknown" // the runtime does not say without waking it
+)
+
+// StageStatus is how a bootstrap stage went (GuestBootstrapStage.Status, an SSH
+// bootstrap's stages).
+type StageStatus string
+
+const (
+	StageRunning StageStatus = "running"
+	StageOK      StageStatus = "ok"
+	StageSkipped StageStatus = "skipped"
+	StageError   StageStatus = "error"
+)
+
 // GuestListRequest is the payload of MsgGuestList.
 type GuestListRequest struct {
 	// Kinds optionally limits discovery to specific guest kinds (empty = all available).
@@ -40,15 +60,15 @@ type GuestListRequest struct {
 
 // GuestInfo describes one guest instance discovered on a host.
 type GuestInfo struct {
-	Kind           string `json:"kind"`
-	Target         string `json:"target"`
-	Label          string `json:"label"`
-	OS             string `json:"os"`
-	Arch           string `json:"arch,omitempty"`
-	State          string `json:"state"`
-	IsDefault      bool   `json:"is_default,omitzero"`
-	IsDevContainer bool   `json:"is_dev_container,omitzero"`
-	WorkerID       string `json:"worker_id,omitempty"`
+	Kind           string     `json:"kind"`
+	Target         string     `json:"target"`
+	Label          string     `json:"label"`
+	OS             string     `json:"os"`
+	Arch           string     `json:"arch,omitempty"`
+	State          GuestState `json:"state"`
+	IsDefault      bool       `json:"is_default,omitzero"`
+	IsDevContainer bool       `json:"is_dev_container,omitzero"`
+	WorkerID       string     `json:"worker_id,omitempty"`
 }
 
 // GuestListResult is the payload of MsgGuestListResult.
@@ -77,11 +97,11 @@ type GuestBootstrapRequest struct {
 
 // GuestBootstrapStage is the payload of MsgGuestBootstrapStage.
 type GuestBootstrapStage struct {
-	BootstrapID string `json:"bootstrap_id"`
-	Stage       string `json:"stage"`
-	Label       string `json:"label"`
-	Status      string `json:"status"` // "running" | "ok" | "skipped" | "error"
-	Detail      string `json:"detail,omitempty"`
+	BootstrapID string      `json:"bootstrap_id"`
+	Stage       string      `json:"stage"`
+	Label       string      `json:"label"`
+	Status      StageStatus `json:"status"`
+	Detail      string      `json:"detail,omitempty"`
 }
 
 // GuestBootstrapResult is the payload of MsgGuestBootstrapResult.

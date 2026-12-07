@@ -220,19 +220,19 @@ func (s *Server) detectLocalWSL(_ context.Context, workers []store.Worker) *Loca
 
 // DiscoveredGuestView is one guest returned by GET /api/guests/discover.
 type DiscoveredGuestView struct {
-	Kind           string `json:"kind"`
-	Target         string `json:"target"`
-	Label          string `json:"label"`
-	OS             string `json:"os"`
-	Arch           string `json:"arch,omitempty"`
-	State          string `json:"state"`
-	IsDefault      bool   `json:"is_default,omitzero"`
-	IsContainer    bool   `json:"is_container,omitzero"`
-	IsDevContainer bool   `json:"is_dev_container,omitzero"`
-	Added          bool   `json:"added,omitzero"`
-	Connected      bool   `json:"connected,omitzero"`
-	WorkerID       string `json:"worker_id,omitempty"`
-	WorkerSID      string `json:"worker_sid,omitempty"`
+	Kind           string              `json:"kind"`
+	Target         string              `json:"target"`
+	Label          string              `json:"label"`
+	OS             string              `json:"os"`
+	Arch           string              `json:"arch,omitempty"`
+	State          protocol.GuestState `json:"state"`
+	IsDefault      bool                `json:"is_default,omitzero"`
+	IsContainer    bool                `json:"is_container,omitzero"`
+	IsDevContainer bool                `json:"is_dev_container,omitzero"`
+	Added          bool                `json:"added,omitzero"`
+	Connected      bool                `json:"connected,omitzero"`
+	WorkerID       string              `json:"worker_id,omitempty"`
+	WorkerSID      string              `json:"worker_sid,omitempty"`
 }
 
 // HostGuestDiscovery groups discovered guests under one host (or the local hub).
@@ -543,7 +543,7 @@ func (s *Server) handleGuestBootstrap(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
 	var sseMu sync.Mutex
-	emitStage := func(stage, label, status, detail string) {
+	emitStage := func(stage, label string, status protocol.StageStatus, detail string) {
 		sseMu.Lock()
 		defer sseMu.Unlock()
 		b, _ := json.Marshal(map[string]any{
@@ -571,7 +571,7 @@ func (s *Server) runGuestBootstrap(
 	kind guest.Kind,
 	target, user, name string,
 	sandbox, enableMock bool,
-	emitStage func(stage, label, status, detail string),
+	emitStage func(stage, label string, status protocol.StageStatus, detail string),
 ) GuestBootstrapAPIResult {
 	out := GuestBootstrapAPIResult{Kind: string(kind), Target: target}
 	acquireBin := func(bctx context.Context, goos, goarch string) (string, func(), error) {
@@ -582,7 +582,7 @@ func (s *Server) runGuestBootstrap(
 		}
 		return sshutil.AcquireDaemonBinary(bctx, target, goos, goarch, opts, func(stage, label, detail string) {
 			if emitStage != nil {
-				emitStage(stage, label, "running", detail)
+				emitStage(stage, label, protocol.StageRunning, detail)
 			}
 		})
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 const vmListTimeout = 2 * time.Second
@@ -186,9 +187,9 @@ func parsePodmanMachineList(raw []byte) ([]DiscoveredGuest, error) {
 		if name == "" {
 			continue
 		}
-		state := "stopped"
+		state := protocol.GuestStopped
 		if e.Running {
-			state = "running"
+			state = protocol.GuestRunning
 		}
 		out = append(out, DiscoveredGuest{
 			Kind:      KindPodmanMachine,

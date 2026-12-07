@@ -556,13 +556,19 @@ export interface SetupStatus {
   local_wsl_default?: LocalWSLInfo;
 }
 
+/** Whether a guest is running (Go protocol.GuestState). */
+export type GuestState = 'running' | 'stopped' | 'unknown';
+
+/** How a bootstrap stage went (Go protocol.StageStatus). */
+export type StageStatus = 'running' | 'ok' | 'skipped' | 'error';
+
 export interface DiscoveredGuest {
   kind: string;
   target: string;
   label: string;
   os: string;
   arch?: string;
-  state: string;
+  state: GuestState;
   is_default?: boolean;
   is_container?: boolean;
   is_dev_container?: boolean;
@@ -1084,7 +1090,7 @@ export interface SSHHost {
 export interface SSHBootstrapStage {
   stage: string;
   label: string;
-  status: 'ok' | 'skipped' | 'error' | string;
+  status: StageStatus;
   detail?: string;
 }
 

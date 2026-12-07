@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 type fakeDriver struct {
@@ -79,8 +81,8 @@ func TestBootstrapSystemdAndNohupFallback(t *testing.T) {
 					}
 					return io.NopCloser(bytes.NewReader([]byte("ELF-FAKE-SYRED"))), nil
 				},
-				OnStage: func(stage, _, status, _ string) {
-					stages = append(stages, stage+":"+status)
+				OnStage: func(stage, _ string, status protocol.StageStatus, _ string) {
+					stages = append(stages, stage+":"+string(status))
 				},
 			})
 			if err != nil {

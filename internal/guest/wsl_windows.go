@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/protocol"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -146,7 +147,7 @@ func (d *WSLDriver) List(_ context.Context) ([]DiscoveredGuest, error) {
 			Label:     dist.Name,
 			OS:        "linux",
 			Arch:      runtime.GOARCH,
-			State:     "unknown",
+			State:     protocol.GuestStateUnknown,
 			IsDefault: dist.IsDefault,
 		})
 	}

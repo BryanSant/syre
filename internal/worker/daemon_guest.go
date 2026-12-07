@@ -210,7 +210,7 @@ func (d *Daemon) handleGuestBootstrap(daemonCtx context.Context, reqID string, r
 		AcquireBinary: func(bctx context.Context, goos, goarch string) (io.ReadCloser, error) {
 			return d.pullGuestBinaryFromHub(bctx, req.BootstrapID, goos, goarch)
 		},
-		OnStage: func(stage, label, status, detail string) {
+		OnStage: func(stage, label string, status protocol.StageStatus, detail string) {
 			d.sendJSON(protocol.MsgGuestBootstrapStage, protocol.GuestBootstrapStage{
 				BootstrapID: req.BootstrapID,
 				Stage:       stage,

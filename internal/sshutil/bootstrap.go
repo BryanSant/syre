@@ -59,10 +59,10 @@ type HubKeyGrant struct {
 
 // BootstrapStage records one discrete step in the zero-touch SSH onboarding pipeline.
 type BootstrapStage struct {
-	Stage  string `json:"stage"` // "connecting" | "host_key_confirmation" | "installing_daemon" | "installing_hooks" | "authorizing_hub" | "configuring_service" | "ready"
-	Label  string `json:"label"`
-	Status string `json:"status"` // "ok" | "skipped" | "error"
-	Detail string `json:"detail,omitempty"`
+	Stage  string               `json:"stage"` // "connecting" | "host_key_confirmation" | "installing_daemon" | "installing_hooks" | "authorizing_hub" | "configuring_service" | "ready"
+	Label  string               `json:"label"`
+	Status protocol.StageStatus `json:"status"`
+	Detail string               `json:"detail,omitempty"`
 }
 
 // StageHostKeyConfirmation is the stage reported when an unknown host key needs the
@@ -162,7 +162,7 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 		}
 	}
 	fail := func(stage, label, rOS, rArch, msg string) BootstrapResult {
-		stages = append(stages, BootstrapStage{Stage: stage, Label: label, Status: "error", Detail: msg})
+		stages = append(stages, BootstrapStage{Stage: stage, Label: label, Status: protocol.StageError, Detail: msg})
 		return BootstrapResult{
 			OK:         false,
 			Target:     target,
@@ -190,7 +190,7 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 		}
 		if strings.TrimSpace(opts.AcceptHostKey) == "" {
 			notify(StageHostKeyConfirmation, "Confirm host key", describeHostKeys(keys))
-			stages = append(stages, BootstrapStage{Stage: StageHostKeyConfirmation, Label: "Confirm host key", Status: "error", Detail: describeHostKeys(keys)})
+			stages = append(stages, BootstrapStage{Stage: StageHostKeyConfirmation, Label: "Confirm host key", Status: protocol.StageError, Detail: describeHostKeys(keys)})
 			return BootstrapResult{
 				OK:                          false,
 				Target:                      target,
@@ -218,9 +218,9 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 		unameOut, err = sess.ssh(ctx, unameCmd, nil)
 		if classifyHostKeyError(err) == hostKeyOK {
 			if perr := appendKnownHost(key.knownHosts); perr == nil {
-				stages = append(stages, BootstrapStage{Stage: StageHostKeyConfirmation, Label: "Confirm host key", Status: "ok", Detail: "trusted " + key.Fingerprint})
+				stages = append(stages, BootstrapStage{Stage: StageHostKeyConfirmation, Label: "Confirm host key", Status: protocol.StageOK, Detail: "trusted " + key.Fingerprint})
 			} else {
-				stages = append(stages, BootstrapStage{Stage: StageHostKeyConfirmation, Label: "Confirm host key", Status: "ok", Detail: "trusted " + key.Fingerprint + " for this run (known_hosts not updated: " + perr.Error() + ")"})
+				stages = append(stages, BootstrapStage{Stage: StageHostKeyConfirmation, Label: "Confirm host key", Status: protocol.StageOK, Detail: "trusted " + key.Fingerprint + " for this run (known_hosts not updated: " + perr.Error() + ")"})
 			}
 		}
 	case hostKeyOK:
@@ -240,7 +240,7 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 			return fail("connecting", "Connecting", "", "", "unable to detect remote OS/arch")
 		}
 	}
-	stages = append(stages, BootstrapStage{Stage: "connecting", Label: "Connecting", Status: "ok", Detail: rOS + "/" + rArch})
+	stages = append(stages, BootstrapStage{Stage: "connecting", Label: "Connecting", Status: protocol.StageOK, Detail: rOS + "/" + rArch})
 
 	var sh remoteShell = posixShell{}
 	if rOS == "windows" {
@@ -325,9 +325,9 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 			return fail("installing_daemon", "Installing daemon", rOS, rArch, fmt.Sprintf("install the copied syred failed: %v", err))
 		}
 		exe = managed
-		stages = append(stages, BootstrapStage{Stage: "installing_daemon", Label: "Installing daemon", Status: "ok", Detail: copyReason + exe})
+		stages = append(stages, BootstrapStage{Stage: "installing_daemon", Label: "Installing daemon", Status: protocol.StageOK, Detail: copyReason + exe})
 	} else {
-		stages = append(stages, BootstrapStage{Stage: "installing_daemon", Label: "Installing daemon", Status: "ok", Detail: "already installed: " + exe})
+		stages = append(stages, BootstrapStage{Stage: "installing_daemon", Label: "Installing daemon", Status: protocol.StageOK, Detail: "already installed: " + exe})
 	}
 
 	// The daemon's identity, learned before it starts (so the two can never race to
@@ -349,9 +349,9 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 	hooksInstalled := false
 	if _, hErr := sess.ssh(ctx, sh.syred(exe, []string{"install-hooks"}, false), nil); hErr == nil {
 		hooksInstalled = true
-		stages = append(stages, BootstrapStage{Stage: "installing_hooks", Label: "Installing hooks", Status: "ok", Detail: "agent hooks active"})
+		stages = append(stages, BootstrapStage{Stage: "installing_hooks", Label: "Installing hooks", Status: protocol.StageOK, Detail: "agent hooks active"})
 	} else {
-		stages = append(stages, BootstrapStage{Stage: "installing_hooks", Label: "Installing hooks", Status: "skipped", Detail: hErr.Error()})
+		stages = append(stages, BootstrapStage{Stage: "installing_hooks", Label: "Installing hooks", Status: protocol.StageSkipped, Detail: hErr.Error()})
 	}
 
 	// Stage 4: allow the hub key (forced command `syred attach`), so the hub can
@@ -363,7 +363,7 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 		if err != nil {
 			return fail("authorizing_hub", "Authorizing the hub", rOS, rArch, fmt.Sprintf("allow the hub key failed: %v", err))
 		}
-		stages = append(stages, BootstrapStage{Stage: "authorizing_hub", Label: "Authorizing the hub", Status: "ok", Detail: strings.TrimSpace(out)})
+		stages = append(stages, BootstrapStage{Stage: "authorizing_hub", Label: "Authorizing the hub", Status: protocol.StageOK, Detail: strings.TrimSpace(out)})
 	}
 
 	// Stage 5: Register and start the daemon (`syred install`), serving the hub on
@@ -420,7 +420,7 @@ func BootstrapRemoteWorker(parentCtx context.Context, opts BootstrapOptions) Boo
 	if startDeferred {
 		detail = "installed as a logon task (the SSH user is not an administrator); starts at the next Windows login of this user"
 	}
-	stages = append(stages, BootstrapStage{Stage: "configuring_service", Label: "Starting syred", Status: "ok", Detail: detail})
+	stages = append(stages, BootstrapStage{Stage: "configuring_service", Label: "Starting syred", Status: protocol.StageOK, Detail: detail})
 	msg := fmt.Sprintf("Connected %s (%s/%s, %s, hooks=%t)", target, rOS, rArch, serviceMode, hooksInstalled)
 	if startDeferred {
 		msg = fmt.Sprintf("Installed syred on %s; it will start at the next Windows login of the SSH user (a logon task: no one is signed in now). %s", target, install.HeadlessHint)

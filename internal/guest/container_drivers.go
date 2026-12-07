@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 const containerListTimeout = 2 * time.Second
@@ -312,14 +313,14 @@ func parseAppleContainerList(raw []byte) ([]DiscoveredGuest, error) {
 	return out, nil
 }
 
-func normalizeGuestState(s string) string {
+func normalizeGuestState(s string) protocol.GuestState {
 	low := strings.ToLower(strings.TrimSpace(s))
 	switch {
 	case strings.Contains(low, "run") || low == "up":
-		return "running"
+		return protocol.GuestRunning
 	case low == "" || low == "unknown":
-		return "unknown"
+		return protocol.GuestStateUnknown
 	default:
-		return "stopped"
+		return protocol.GuestStopped
 	}
 }

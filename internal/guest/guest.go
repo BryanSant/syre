@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Kind identifies a host-managed guest runtime.
@@ -41,15 +43,15 @@ func IsContainerKind(k Kind) bool {
 
 // DiscoveredGuest is one guest instance found on a host.
 type DiscoveredGuest struct {
-	Kind           Kind   `json:"kind"`
-	Target         string `json:"target"`
-	Label          string `json:"label"`
-	OS             string `json:"os"`
-	Arch           string `json:"arch,omitempty"`
-	State          string `json:"state"` // "running" | "stopped" | "unknown"
-	IsDefault      bool   `json:"is_default,omitzero"`
-	IsDevContainer bool   `json:"is_dev_container,omitzero"`
-	WorkerID       string `json:"worker_id,omitempty"`
+	Kind           Kind                `json:"kind"`
+	Target         string              `json:"target"`
+	Label          string              `json:"label"`
+	OS             string              `json:"os"`
+	Arch           string              `json:"arch,omitempty"`
+	State          protocol.GuestState `json:"state"`
+	IsDefault      bool                `json:"is_default,omitzero"`
+	IsDevContainer bool                `json:"is_dev_container,omitzero"`
+	WorkerID       string              `json:"worker_id,omitempty"`
 }
 
 // Entry is one registered guest in the host's guests.json.
