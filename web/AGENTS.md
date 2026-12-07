@@ -22,8 +22,9 @@ Before writing or refactoring Solid code, consult Solid 2.0's built-in skills in
    - Two-argument `createEffect(compute, apply)` — `compute` tracks signals, `apply` runs untracked and returns optional cleanup.
    - Use `onSettled(() => { ...; return cleanup; })` instead of `onMount` / `onCleanup`.
 4. **Use Solid 2.0 list & async primitives:**
-   - `<For each={items()}>{(item, i) => <div>{i()}: {item().title}</div>}</For>` (`item` and `i` are accessors).
-   - `<For each={values()} keyed={false}>` instead of removed `<Index>`. Never `.map()` reactive lists in JSX.
+   - Plain `<For each={items()}>` keys by object identity and passes the item as a plain **value** (`{(item, i) => <div>{i()}: {item.title}</div>}`). Use it only for lists whose objects keep their identity (static arrays, store-backed lists).
+   - A list rebuilt by a memo or a fetch makes new objects on every update, so identity keys remount every row (losing focus, hover and scroll). Key it: `<For each={rows()} keyed={(r) => r.id}>{(r) => <Row row={r()} />}</For>`; with a `keyed` function, `item` and `i` are **accessors**.
+   - `<For each={values()} keyed={false}>` (item an accessor, index a number) instead of the removed `<Index>`. Never `.map()` reactive lists in JSX.
    - `<Loading fallback={...}>` and `<Errored fallback={...}>` (plus `isPending()`) instead of removed `<Suspense>` / `<ErrorBoundary>`.
 5. **Use draft-first `createStore` for high-frequency streaming state:**
    - Mutate drafts directly inside `setState((draft) => { ... })` so token deltas update only the targeted DOM node without cloning parent maps or re-evaluating sibling cards/tiles.
@@ -36,13 +37,13 @@ Before writing or refactoring Solid code, consult Solid 2.0's built-in skills in
    - Never pass `start: true` to `@solidjs/vite-plugin`.
    - Service worker registration is gated on `!import.meta.env.DEV && !hostInfo()` so desktop WebViews (WKWebView / WebView2 / WebKitGTK) never register a service worker.
 9. **Finite state types:**
-   - Every Go typed enum maps to a TypeScript string-literal union type in `src/core/models/`.
+   - Every Go typed enum maps to a TypeScript string-literal union with exactly the Go values, next to the model that carries it: `src/core/models/*.models.ts` for the core protocol, `src/features/<feature>/<feature>.models.ts` for a feature's own (deploy, incident, pipeline, ship, githost, registry). A state the browser adds itself (e.g. the transcript's `cancelled` tool call) is a separate type, never mixed into the wire union.
 
 ## Verification
 
 Before calling any frontend change done, run:
 ```bash
-npm run lint
+npm run lint        # warnings fail too (--max-warnings 0)
 npm run typecheck
 npm test
 npm run build
