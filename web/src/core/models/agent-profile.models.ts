@@ -7,8 +7,11 @@ export interface AgentProfileSkill {
   supporting_files?: Record<string, string>;
 }
 
+/** How an agent reaches an MCP server (Go protocol.MCPTransport). */
+export type MCPTransport = 'stdio' | 'http' | 'sse';
+
 export interface AgentProfileMCPServer {
-  transport?: 'stdio' | 'http' | 'sse';
+  transport?: MCPTransport;
   command?: string;
   args?: string[];
   url?: string;

@@ -30,9 +30,9 @@ type WorkRequirements struct {
 	Auth           []string                `json:"auth,omitempty"`
 	Virtualization protocol.Virtualization `json:"virtualization,omitempty"`
 	// GPU requires a GPU for compute work, of GPUVendor when set, with MinVRAMGB.
-	GPU       bool   `json:"gpu,omitzero"`
-	GPUVendor string `json:"gpu_vendor,omitempty"`
-	MinVRAMGB int    `json:"min_vram_gb,omitzero"`
+	GPU       bool               `json:"gpu,omitzero"`
+	GPUVendor protocol.GPUVendor `json:"gpu_vendor,omitempty"`
+	MinVRAMGB int                `json:"min_vram_gb,omitzero"`
 }
 
 func (r WorkRequirements) empty() bool {
@@ -74,7 +74,7 @@ func (r WorkRequirements) apply(sel *WorkerSelector) {
 	}
 	sel.GPU = sel.GPU || r.GPU
 	if sel.GPUVendor == "" {
-		sel.GPUVendor = strings.ToLower(strings.TrimSpace(r.GPUVendor))
+		sel.GPUVendor = protocol.GPUVendor(strings.ToLower(strings.TrimSpace(string(r.GPUVendor))))
 	}
 	if sel.MinVRAMGB == 0 && r.MinVRAMGB > 0 {
 		sel.MinVRAMGB = r.MinVRAMGB

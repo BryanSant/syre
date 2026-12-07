@@ -1,16 +1,20 @@
 package worker
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/BryanSant/syre/internal/protocol"
+)
 
 func TestStartModeOf(t *testing.T) {
 	for _, c := range []struct {
 		service, batch bool
 		session        uint32
-		want           string
+		want           protocol.StartMode
 	}{
-		{true, false, 0, StartModeService},
-		{false, true, 0, StartModeBackgroundTask},
-		{false, false, 1, StartModeUserSession},
+		{true, false, 0, protocol.StartModeService},
+		{false, true, 0, protocol.StartModeBackgroundTask},
+		{false, false, 1, protocol.StartModeUserSession},
 		{false, false, 0, ""},
 	} {
 		if got := startModeOf(c.service, c.batch, c.session); got != c.want {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // User idle time: how long since someone used this machine's keyboard or mouse, so
@@ -20,11 +22,11 @@ type userIdleCache struct {
 	mu     sync.Mutex
 	at     time.Time
 	idle   time.Duration
-	source string
+	source protocol.IdleSource
 	ok     bool
 }
 
-func (c *userIdleCache) get(ctx context.Context) (time.Duration, string, bool) {
+func (c *userIdleCache) get(ctx context.Context) (time.Duration, protocol.IdleSource, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.at.IsZero() || time.Since(c.at) >= userIdleEvery {

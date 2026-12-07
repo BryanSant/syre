@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // platformUserIdle asks logind for this user's sessions on a seat (graphical or a
@@ -17,7 +18,7 @@ import (
 // passes (or, on a text console, from the tty's last input), so it is coarse: a user
 // active within the desktop's timeout reads as 0. Machines with no seat session
 // (servers reached over SSH) report nothing.
-func platformUserIdle(ctx context.Context) (time.Duration, string, bool) {
+func platformUserIdle(ctx context.Context) (time.Duration, protocol.IdleSource, bool) {
 	out, err := executil.Probe(ctx, 2*time.Second, "loginctl", "list-sessions", "--no-legend")
 	if err != nil {
 		return 0, "", false
@@ -42,7 +43,7 @@ func platformUserIdle(ctx context.Context) (time.Duration, string, bool) {
 	if best < 0 {
 		return 0, "", false
 	}
-	return best, "logind", true
+	return best, protocol.IdleLogind, true
 }
 
 // parseLogindIdle reads IdleHint / IdleSinceHint (µs since the epoch) / Active.

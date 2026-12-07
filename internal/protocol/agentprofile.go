@@ -40,11 +40,20 @@ type AgentProfileSkill struct {
 	SupportingFiles map[string]string `json:"supporting_files,omitempty"`
 }
 
+// MCPTransport is how an agent reaches an MCP server (AgentProfileMCPServer.Transport).
+type MCPTransport string
+
+const (
+	MCPStdio MCPTransport = "stdio" // the default
+	MCPHTTP  MCPTransport = "http"
+	MCPSSE   MCPTransport = "sse"
+)
+
 // AgentProfileMCPServer describes one managed MCP server entry inside an AgentProfile.
 // Secret values are never stored here; they are sealed separately in mcp_secrets_encrypted
 // and only their key names appear in SecretEnvKeys.
 type AgentProfileMCPServer struct {
-	Transport     string            `json:"transport,omitempty"` // "stdio" (default) | "http" | "sse"
+	Transport     MCPTransport      `json:"transport,omitempty"`
 	Command       string            `json:"command,omitempty"`
 	Args          []string          `json:"args,omitempty"`
 	URL           string            `json:"url,omitempty"`

@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/executil"
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // platformUserIdle reads IOHIDSystem's HIDIdleTime (nanoseconds since the last input
 // event, machine-wide) with ioreg: there is no cgo-free API for it.
-func platformUserIdle(ctx context.Context) (time.Duration, string, bool) {
+func platformUserIdle(ctx context.Context) (time.Duration, protocol.IdleSource, bool) {
 	out, err := executil.Probe(ctx, 2*time.Second, "ioreg", "-c", "IOHIDSystem", "-d", "4", "-k", "HIDIdleTime")
 	if err != nil {
 		return 0, "", false
@@ -19,7 +20,7 @@ func platformUserIdle(ctx context.Context) (time.Duration, string, bool) {
 	return parseHIDIdle(out)
 }
 
-func parseHIDIdle(out []byte) (time.Duration, string, bool) {
+func parseHIDIdle(out []byte) (time.Duration, protocol.IdleSource, bool) {
 	i := bytes.Index(out, []byte(`"HIDIdleTime" = `))
 	if i < 0 {
 		return 0, "", false
@@ -33,5 +34,5 @@ func parseHIDIdle(out []byte) (time.Duration, string, bool) {
 	if err != nil || ns < 0 {
 		return 0, "", false
 	}
-	return time.Duration(ns), "hid", true
+	return time.Duration(ns), protocol.IdleHID, true
 }

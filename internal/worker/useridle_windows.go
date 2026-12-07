@@ -5,6 +5,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/BryanSant/syre/internal/protocol"
 	"golang.org/x/sys/windows"
 )
 
@@ -20,7 +21,7 @@ type lastInputInfo struct {
 
 // platformUserIdle is GetLastInputInfo: the input of the desktop session syred runs
 // in (a syred started as a service, in session 0, sees none, and reports nothing).
-func platformUserIdle(context.Context) (time.Duration, string, bool) {
+func platformUserIdle(context.Context) (time.Duration, protocol.IdleSource, bool) {
 	if windows.WTSGetActiveConsoleSessionId() == 0xFFFFFFFF {
 		return 0, "", false // no one is signed in at the console
 	}
@@ -33,5 +34,5 @@ func platformUserIdle(context.Context) (time.Duration, string, bool) {
 		return 0, "", false
 	}
 	now, _, _ := procGetTickCount.Call()
-	return time.Duration(uint32(now)-li.time) * time.Millisecond, "last_input", true
+	return time.Duration(uint32(now)-li.time) * time.Millisecond, protocol.IdleLastInput, true
 }

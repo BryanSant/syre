@@ -187,7 +187,7 @@ func (f *evalFleet) setMetrics(m *evalMachine) {
 	met := &protocol.WorkerMetrics{MemTotalMB: p.RAMMB, MemUsedMB: p.RAMMB - p.FreeMB, LoadAvg: 0.5}
 	if p.UserIdleS != nil {
 		idle := *p.UserIdleS
-		met.Load = &protocol.MachineLoad{At: time.Now(), UserIdleS: &idle, UserIdleSource: "logind"}
+		met.Load = &protocol.MachineLoad{At: time.Now(), UserIdleS: &idle, UserIdleSource: protocol.IdleLogind}
 	}
 	f.h.mu.Lock()
 	f.h.workerMetrics[p.ID] = met

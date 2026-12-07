@@ -28,9 +28,9 @@ type WorkerSelector struct {
 	Tags           map[string]string       `json:"tags,omitempty"`
 	// GPU requires a GPU for compute work (not a small integrated one), of GPUVendor
 	// (nvidia, amd, intel, apple) when set, with at least MinVRAMGB of memory (SYR-FSQP8).
-	GPU       bool   `json:"gpu,omitzero"`
-	GPUVendor string `json:"gpu_vendor,omitempty"`
-	MinVRAMGB int    `json:"min_vram_gb,omitzero"`
+	GPU       bool               `json:"gpu,omitzero"`
+	GPUVendor protocol.GPUVendor `json:"gpu_vendor,omitempty"`
+	MinVRAMGB int                `json:"min_vram_gb,omitzero"`
 	// Container requires a container runtime for hermetic_container work: the project
 	// names an image (Linux with Podman or Docker; SYR-4HJ5Q).
 	Container bool `json:"container,omitzero"`
@@ -339,14 +339,14 @@ func selectorMismatch(
 
 // wantsGPU reports a GPU requirement.
 func (sel WorkerSelector) wantsGPU() bool {
-	return sel.GPU || strings.TrimSpace(sel.GPUVendor) != "" || sel.MinVRAMGB > 0
+	return sel.GPU || sel.GPUVendor != "" || sel.MinVRAMGB > 0
 }
 
 // hasGPUFor reports a GPU in f that meets sel's GPU requirement.
 func hasGPUFor(f *protocol.MachineFacts, sel WorkerSelector) bool {
-	vendor := strings.ToLower(strings.TrimSpace(sel.GPUVendor))
 	for _, g := range f.GPUs {
-		if g.Integrated || vendor != "" && g.Vendor != vendor {
+		// A requirement is authored by a person or an agent: its case is not the facts'.
+		if g.Integrated || sel.GPUVendor != "" && !strings.EqualFold(string(g.Vendor), strings.TrimSpace(string(sel.GPUVendor))) {
 			continue
 		}
 		if sel.MinVRAMGB > 0 && g.VRAMMB < uint64(sel.MinVRAMGB)*1024 {

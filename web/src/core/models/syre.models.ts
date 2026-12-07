@@ -138,7 +138,7 @@ export interface MachineLoad {
   top_other?: ProcessLoad[];
   unreported?: number;
   user_idle_s?: number;
-  user_idle_source?: string;
+  user_idle_source?: IdleSource;
 }
 
 /** One minute or hour of a load series (GET /api/metrics). */
@@ -227,6 +227,15 @@ export interface ReportedCheckout {
   last_fetch?: string;
 }
 
+/** Who made a GPU (Go protocol.GPUVendor). */
+export type GPUVendor = 'nvidia' | 'amd' | 'intel' | 'apple';
+
+/** How a Windows syred was started (Go protocol.StartMode). */
+export type StartMode = 'service' | 'background_task' | 'user_session';
+
+/** How a machine's user idle time was read (Go protocol.IdleSource). */
+export type IdleSource = 'hid' | 'last_input' | 'logind';
+
 /** The kind of disk a machine's root volume is on (Go protocol.StorageType). */
 export type StorageType = 'nvme' | 'ssd' | 'hdd' | 'unknown';
 
@@ -277,7 +286,7 @@ export interface MachineFacts {
    * runs whether or not anyone is signed in), 'service', or 'user_session' (a logon task:
    * only runs while the user is signed in).
    */
-  start_mode?: 'background_task' | 'service' | 'user_session';
+  start_mode?: StartMode;
   collected_at?: string;
 }
 
@@ -470,7 +479,7 @@ export interface MachinePolicy {
 
 /** One graphics processor (machine facts). */
 export interface MachineGPU {
-  vendor: 'nvidia' | 'amd' | 'intel' | 'apple' | string;
+  vendor: GPUVendor;
   model?: string;
   vram_mb?: number;
   unified?: boolean;

@@ -69,7 +69,7 @@ func parseNvidiaSMI(out string) []protocol.GPU {
 		if !ok || strings.TrimSpace(name) == "" {
 			continue
 		}
-		g := protocol.GPU{Vendor: "nvidia", Model: strings.TrimSpace(name)}
+		g := protocol.GPU{Vendor: protocol.GPUNvidia, Model: strings.TrimSpace(name)}
 		if v, err := strconv.ParseUint(strings.TrimSpace(mem), 10, 64); err == nil {
 			g.VRAMMB = v
 		}
@@ -96,14 +96,14 @@ func sysfsGPUs(ctx context.Context, root string, haveNvidia bool) []protocol.GPU
 		var g protocol.GPU
 		switch vendorID {
 		case "0x1002":
-			g.Vendor = "amd"
+			g.Vendor = protocol.GPUAMD
 		case "0x8086":
-			g.Vendor = "intel"
+			g.Vendor = protocol.GPUIntel
 		case "0x10de":
 			if haveNvidia {
 				continue
 			}
-			g.Vendor = "nvidia"
+			g.Vendor = protocol.GPUNvidia
 		default:
 			continue
 		}
@@ -114,7 +114,7 @@ func sysfsGPUs(ctx context.Context, root string, haveNvidia bool) []protocol.GPU
 		if g.Model == "" {
 			g.Model = lspciModel(ctx, filepath.Base(real))
 		}
-		if g.Vendor != "nvidia" && g.VRAMMB < integratedVRAMMB {
+		if g.Vendor != protocol.GPUNvidia && g.VRAMMB < integratedVRAMMB {
 			g.Integrated = true
 		}
 		gpus = append(gpus, g)
@@ -150,7 +150,7 @@ func appleGPU(ctx context.Context, ramTotalMB uint64) []protocol.GPU {
 	if out, err := executil.Probe(ctx, gpuProbeTimeout, "sysctl", "-n", "machdep.cpu.brand_string"); err == nil {
 		model = strings.TrimSpace(string(out))
 	}
-	g := protocol.GPU{Vendor: "apple", Model: model, VRAMMB: ramTotalMB, Unified: true}
+	g := protocol.GPU{Vendor: protocol.GPUApple, Model: model, VRAMMB: ramTotalMB, Unified: true}
 	if out, err := executil.Probe(ctx, gpuProbeTimeout, "ioreg", "-rc", "AGXAccelerator", "-d1"); err == nil {
 		g.Cores = parseIORegCores(string(out))
 	}

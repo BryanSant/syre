@@ -261,11 +261,20 @@ type ReportedCheckout struct {
 	Summary       string     `json:"summary,omitempty"`
 }
 
+// GPUVendor is who made a GPU (GPU.Vendor).
+type GPUVendor string
+
+const (
+	GPUNvidia GPUVendor = "nvidia"
+	GPUAMD    GPUVendor = "amd"
+	GPUIntel  GPUVendor = "intel"
+	GPUApple  GPUVendor = "apple"
+)
+
 // GPU is one graphics processor.
 type GPU struct {
-	// Vendor is nvidia, amd, intel or apple.
-	Vendor string `json:"vendor"`
-	Model  string `json:"model,omitempty"`
+	Vendor GPUVendor `json:"vendor"`
+	Model  string    `json:"model,omitempty"`
 	// VRAMMB is its dedicated memory; for a unified-memory GPU (Apple silicon) the
 	// machine's RAM, shared with the CPU.
 	VRAMMB  uint64 `json:"vram_mb,omitzero"`
@@ -295,6 +304,20 @@ const (
 	VirtContainer    Virtualization = "container"
 	VirtMacContainer Virtualization = "mac_container" // an Apple container
 	VirtVM           Virtualization = "vm"
+)
+
+// StartMode is how a Windows syred was started (MachineFacts.StartMode, SYR-224K5).
+type StartMode string
+
+const (
+	// StartModeService: a Windows service (`syred install --service`).
+	StartModeService StartMode = "service"
+	// StartModeBackgroundTask: a scheduled task that runs whether or not the user is
+	// signed in (S4U, batch logon), at boot as well.
+	StartModeBackgroundTask StartMode = "background_task"
+	// StartModeUserSession: in a signed-in user's session (the logon task, or by hand):
+	// it only comes back once that user signs in.
+	StartModeUserSession StartMode = "user_session"
 )
 
 // MachineFacts captures cached OS, hardware, virtualization, filesystem, and safe tool/auth readiness facts.
@@ -346,10 +369,8 @@ type MachineFacts struct {
 	// WorkdirRoot is the resolved base directory under which Syre's checkouts
 	// (<workdir_root>/.syre/checkouts/<sid>/<repo name>) are provisioned on this worker.
 	WorkdirRoot string `json:"workdir_root,omitempty"`
-	// StartMode (Windows) is how syred was started: "service", "background_task" (an
-	// S4U task: runs whether or not anyone is signed in) or "user_session" (a logon task:
-	// only runs while the user is signed in); "" elsewhere or when unknown.
-	StartMode string `json:"start_mode,omitempty"`
+	// StartMode (Windows) is how syred was started; "" elsewhere or when unknown.
+	StartMode StartMode `json:"start_mode,omitempty"`
 
 	// Guardrails (docs/design/guardrails.md). IsDesktop picks the reserve cap.
 	IsDesktop         bool   `json:"is_desktop,omitzero"`
@@ -498,11 +519,19 @@ type MachineLoad struct {
 	Unreported int `json:"unreported,omitzero"`
 	// UserIdleS is how long since someone used the keyboard or mouse here (nil: no
 	// user session to read, e.g. a server reached over SSH). UserIdleSource says how
-	// it was read: "hid" (macOS), "last_input" (Windows), "logind" (Linux; coarse, 0
-	// until the desktop's own idle timeout passes).
-	UserIdleS      *int64 `json:"user_idle_s,omitzero"`
-	UserIdleSource string `json:"user_idle_source,omitempty"`
+	// it was read.
+	UserIdleS      *int64     `json:"user_idle_s,omitzero"`
+	UserIdleSource IdleSource `json:"user_idle_source,omitempty"`
 }
+
+// IdleSource is how a machine's user idle time was read (MachineLoad.UserIdleSource).
+type IdleSource string
+
+const (
+	IdleHID       IdleSource = "hid"        // macOS: the HID system's idle time
+	IdleLastInput IdleSource = "last_input" // Windows: GetLastInputInfo
+	IdleLogind    IdleSource = "logind"     // Linux: coarse, 0 until the desktop's own idle timeout passes
+)
 
 // ProcessLoad is one process in a load report.
 type ProcessLoad struct {

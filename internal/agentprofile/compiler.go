@@ -228,15 +228,15 @@ func resolveMCPServerEnv(srvName string, srv protocol.AgentProfileMCPServer, sec
 
 func mcpServerEntryMap(srvName string, srv protocol.AgentProfileMCPServer, secrets map[string]string) map[string]any {
 	entry := map[string]any{}
-	transport := strings.ToLower(strings.TrimSpace(srv.Transport))
+	transport := protocol.MCPTransport(strings.ToLower(strings.TrimSpace(string(srv.Transport))))
 	if transport == "" {
 		if srv.URL != "" {
-			transport = "http"
+			transport = protocol.MCPHTTP
 		} else {
-			transport = "stdio"
+			transport = protocol.MCPStdio
 		}
 	}
-	if transport == "http" || transport == "sse" {
+	if transport == protocol.MCPHTTP || transport == protocol.MCPSSE {
 		entry["type"] = transport
 		entry["url"] = srv.URL
 		if len(srv.Headers) > 0 {
