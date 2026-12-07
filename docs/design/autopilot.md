@@ -124,16 +124,18 @@ payload is capped; `inspect_git_status`'s uncapped per-file diffs are replaced b
    `syre_changed` and leaves an issue comment: only a person's Approve accepts it, and
    `optimistic_chaining` does not count it as a satisfied blocker until then. With
    `autonomy.cross_review` (issue, else project), the
-   issue stays `running` (lease held) and the hub opens a reviewer chat on the same machine:
-   a different agent when one is available, else the same agent on another model, in its
-   lowest-risk (read-only) mode with no issue tools. Its prompt carries the acceptance items
-   and each repo's diff against the worktree's base (fetched from the worker, about 48 KB
-   at most), so it needs no tools. It answers `APPROVE` or `CHANGES: …`. Approval completes
-   the run; changes go back to the author session as a follow-up turn, and after
-   `retry_limit` rounds the issue goes to `awaiting_decision`. Each verdict is an issue comment by
+   issue stays `running` (lease held) and the review domain opens a round
+   ([review.md](review.md#cross-review)): a reviewer chat on the same machine, a different
+   agent when one is available, else the same agent on another model, in its lowest-risk
+   (read-only) mode. Its prompt carries the acceptance items, every changed file with its
+   line counts and a capped diff from the hub's shadow repo (round 2 and later: what
+   changed since the last verdict); it reads more with `issue_get view=diff|file`. It
+   answers `APPROVE` or `CHANGES: …` and a Change Guide. Approval completes the run;
+   changes go back to the author session as its next turn, and after `retry_limit` rounds
+   the issue goes to `awaiting_decision`. Each verdict is an issue comment by
    `review:<agent>`. If the reviewer can't start or fails, the run completes without review.
-   Review rounds are tracked in memory, so a hub restart mid-review loses the round. Then
-   delivery proceeds per [delivery.md](delivery.md).
+   Rounds are rows, so a hub restart mid-review loses nothing. Then delivery proceeds per
+   [delivery.md](delivery.md).
 
 Each loop iteration is an *attempt* row: machine, account, agent, model, timings, exit,
 failure category, verify result, tokens and cost where known. Attempts feed work profiles and

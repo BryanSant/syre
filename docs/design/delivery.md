@@ -3,7 +3,7 @@
 The Plan board is private between the user and their agents:
 
 - **Review** means the agent finished work with git changes and is asking for sign-off.
-- **Request changes** sends the note back to the agent (steering a running session or starting a follow-up session in the same checkout); the agent keeps working on the same branch.
+- **Request changes** sends the note, with the inline comments compiled into one message, back to the agent as the next turn of the work's chat (resumed when dormant); only a terminal session's task is steered while it runs or gets a follow-up session in the same checkout. The agent keeps working on the same branch ([review.md](review.md)).
 - **Approve** accepts the work and runs the repository's configured delivery mode.
 
 ## Delivery Modes

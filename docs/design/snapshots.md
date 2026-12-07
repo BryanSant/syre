@@ -106,8 +106,9 @@ syred                                      hub
   (`pending`, `stored`, `failed`, `none`), stats, the changed files with blob SHAs
   (`git diff --raw` and `--numstat`, renames detected) and the skipped files.
 - **Event**: `snapshot.TurnSnapshotted` (chat, issue, turn, seq, repo, machine, commits,
-  stats), appended in the transaction that stores the row. No subscriber yet (D2 and D5
-  will); browsers get a `fleet.update` of kind `turn_snapshot` with the row.
+  stats), appended in the transaction that stores the row. The review domain outdates
+  the inline comments whose lines the turn changed ([review.md](review.md)); D5 will
+  subscribe too. Browsers get a `fleet.update` of kind `turn_snapshot` with the row.
 
 ## REST
 
@@ -116,7 +117,7 @@ Every route reads the hub's shadow repo, so the diffs work with the machine offl
 
 | Route | |
 |---|---|
-| `GET /api/chats/{chat}/snapshots` | `ChatView`: the chat's turns (seq, turn id, totals) with each repo's row, and `fork` (`from_chat_id`, `from_seq`, `native`) for a forked chat |
+| `GET /api/chats/{chat}/snapshots` | `ChatView`: the chat's turns (seq, turn id, totals) with each repo's row, `latest_seq` (the last turn numbered: its rows are missing or pending until the hub has it), and `fork` (`from_chat_id`, `from_seq`, `native`) for a forked chat |
 | `GET /api/chats/{chat}/snapshots/diff` | `?repo=&scope=&from_seq=&to_seq=&from=&to=`: `DiffView` (from, to, files, stats) |
 | `GET /api/chats/{chat}/snapshots/file` | the same plus `path`, `old_path`: `FileView`, each side's text capped at 1 MiB, `binary` (a NUL byte, or not UTF-8) without text |
 | `POST /api/chats/{chat}/snapshots/fork` | `{seq, machine}` (machine: id, sid or name; empty: the chat's): 201 `ForkResult` |
@@ -186,8 +187,8 @@ and then dropped.
 stored 2 files +5 -1`, with a row's error and up to three skipped files, a fork's origin
 first; `repo=` narrows it. Two turns are about 30 tokens. Not added: `manage_work
 action=fork` (a fork is a person's choice of machine and turn; if the Orchestrator should
-request one it would only request it), and an Issue/Worker profile `turn_diff` for agents
-(D2's reviewer tools).
+request one it would only request it). An agent reads an issue's change from the hub
+with the Issue/Worker profile's `issue_get view=diff|file` (D2, [review.md](review.md)).
 
 ## Not done (D1)
 

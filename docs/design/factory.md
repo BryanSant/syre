@@ -92,6 +92,14 @@ diffs, forks a chat from a turn onto any machine and reverts a checkout to a tur
 the machine asleep for the diffs ([snapshots.md](snapshots.md);
 [State between commits](#state-between-commits-d1-to-d5)).
 
+**D2, the review domain, is built (backend):** every verdict on an issue's work is a
+round that survives a hub restart (cross-review included), each person's seen files follow
+the files' blobs, inline comments on lines of a snapshot become one deterministic Request
+changes delivered as the next turn of the issue's chat, and an agent's Change Guide walks
+the change (round 2 and later: what changed since the last verdict), all read from the
+hub's shadow repo ([review.md](review.md)). The review drawer is to be built in the Solid
+app.
+
 Deliberately not yet: static services (the parser refuses them); the runbook and
 maintenance screens in the web app (left for the Solid app); the rest of F8 (blob
 backends, the `gitops` deployer); the external registries' and alert sources' screens
@@ -1410,7 +1418,7 @@ snapshot of a checkout at every turn boundary, and the hub keeps the history:
 | Phase | What it adds |
 |---|---|
 | D1 Turn snapshots + shadow store (built: [snapshots.md](snapshots.md)) | `gitutil` snapshots with kinds and bounds; before/after per turn in syred's chat manager for every managed checkout; delta bundles to the hub's shadow repos; `internal/snapshot` (rows, diffs between any two snapshots or commits, fork from a turn, revert files, retention) |
-| D2 Review domain | `internal/review`: persisted rounds, seen by blob SHA, inline comments batched into one Request changes, Change Guides, read-only reviewer tools; the review drawer (scope picker, file rail, keyboard stepping) on a virtualized diff view in the Solid app |
+| D2 Review domain (built, backend: [review.md](review.md)) | `internal/review`: persisted rounds, seen by blob SHA, inline comments batched into one Request changes, Change Guides, read-only reviewer tools; the review drawer (scope picker, file rail, keyboard stepping) on a virtualized diff view in the Solid app |
 | D3 Checkout unification + prep (with D2) | one layout `<root>/.syre/checkouts/<issue or task sid>/<repo>` with `git clone --local` instead of `git worktree`; `.syre/checkout.toml` prepare and linked files |
 | D4 Machine switch + consolidator | switch an idle chat between machines in place (native session first, raw-tail replay else) with the checkout from the shadow repo; migration's bundles and tarballs replaced by shadow bundles; epic consolidator phases 2 to 4 through the shadow repo |
 | D5 Provenance (agent blame) | `internal/provenance`: hunks attributed to turns, line fingerprints that survive squash and rebase, computed on the hub against the shadow repo; REST and Issue/Worker MCP lookup; gutter blame |
