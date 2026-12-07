@@ -5,6 +5,7 @@ import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { PushSettings } from './PushSettings';
+import { GitSshKeys } from '../githost/GitSshKeys';
 import { formatCountdown } from './device-name';
 import {
   KIND_ICON,
@@ -536,6 +537,8 @@ export function DevicesDialog(props: DevicesDialogProps) {
                 }}
               </For>
             </ul>
+
+            <GitSshKeys />
 
             <p class="mt-4 fs-11.5 leading-snug text-[var(--sy-text-muted)]">
               Devices stay signed in while they are used at least every {app.devices.idleDays()}{' '}

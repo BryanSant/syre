@@ -23,6 +23,7 @@ import {
 } from '../../shared/work-context/branch-template';
 import { PipelineRunsDialog } from '../pipeline/PipelineRunsDialog';
 import { credentialHelperCommand, deliveryChoicesFor, isHostedRepo, repoLocation } from '../githost/githost';
+import { RepoGit } from '../githost/RepoGit';
 
 /** An example hub-stored pipeline (the .syre/pipeline.toml format). */
 export const PIPELINE_PLACEHOLDER = '[[step]]\nname = "test"\nrun = "go test ./..."';
@@ -1012,6 +1013,9 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
                                   </span>
                                 </p>
                               )}
+                            </Show>
+                            <Show when={isHostedRepo(r())}>
+                              <RepoGit class="block ml-5 mb-1" repo={r()} />
                             </Show>
                             <details
                               class="ml-5 mb-1 fs-11 text-[var(--sy-text-muted)]"

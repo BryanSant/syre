@@ -656,6 +656,24 @@ export interface Project {
 /** What a repo is known by (store.RepoIdentity). */
 export type RepoIdentity = 'remote' | 'hosted';
 
+/** Where a hosted repo's mirror is (githost.MirrorState). */
+export type MirrorState = 'pending' | 'synced' | 'failed';
+
+/** A hosted repo's mirror on a machine (githost.MirrorView; docs/design/githost.md). */
+export interface RepoMirror {
+  machine_id: string;
+  /** The machine's name ("" when the fleet no longer has it). */
+  machine?: string;
+  state: MirrorState;
+  /** The bare copy on the machine (<syred state>/mirrors/<project sid>/<repo sid>.git). */
+  path?: string;
+  error?: string;
+  /** When the hub last asked it to catch up: a pending or failed mirror lags since then. */
+  requested_at?: string;
+  /** When it last confirmed a sync. */
+  synced_at?: string;
+}
+
 export interface Repo {
   id: string;
   /** Short user-facing ID (shown in the UI); `id` (UUIDv7) keys all state. */
@@ -671,6 +689,10 @@ export interface Repo {
   remote_url: string;
   /** A hosted repo's URL on the hub (git clone it with `syre git-credential`). */
   clone_url?: string;
+  /** A hosted repo's SSH URL, when the hub serves git over SSH ([git] ssh_listen). */
+  ssh_url?: string;
+  /** A hosted repo's mirror on a machine (absent: none). */
+  mirror?: RepoMirror;
   default_branch?: string;
   /**
    * The repo's pipeline stored in Syre (the .syre/pipeline.toml format), for a repo that
