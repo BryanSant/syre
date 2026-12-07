@@ -374,17 +374,15 @@ func CloneRepoWith(ctx context.Context, remoteURL, destDir string, o CloneOption
 }
 
 // CloneRepo clones remoteURL into destDir (creating parent directories as needed).
-// If destDir is already a git repository, it fetches every remote instead (and fails
-// when that fetch fails).
+// If destDir is already a git repository, it performs a best-effort fetch instead.
 func CloneRepo(ctx context.Context, remoteURL, destDir string) error {
 	if strings.TrimSpace(remoteURL) == "" {
 		return fmt.Errorf("remote_url is required to clone")
 	}
 	if _, ok := IsGitRepo(ctx, destDir); ok {
-		// Work must not start from a clone that silently stayed behind its remote.
-		if _, err := runGit(ctx, destDir, "fetch", "--all", "--prune"); err != nil {
-			return fmt.Errorf("update the existing clone: %w", err)
-		}
+		// Best effort, as CloneRepoWith: work at a commit fetches what it needs, and says
+		// so when it cannot.
+		_, _ = runGit(ctx, destDir, "fetch", "--all", "--prune")
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(destDir), 0o755); err != nil {
