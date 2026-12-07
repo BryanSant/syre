@@ -251,7 +251,7 @@ func TestUpdateMachine(t *testing.T) {
 	}
 }
 
-func machineState(u *updateMgr, id string) string {
+func machineState(u *updateMgr, id string) MachineUpdateState {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if m := u.machines[id]; m != nil {

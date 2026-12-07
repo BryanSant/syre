@@ -54,24 +54,26 @@ type WorkerUpdateChunk struct {
 	Error string `json:"error,omitempty"`
 }
 
-// Update states syred reports.
+// UpdateState is where syred is in an update (WorkerUpdateStatus.State).
+type UpdateState string
+
 const (
-	UpdateStateDownloading = "downloading"
-	UpdateStateVerifying   = "verifying"
-	UpdateStateStopping    = "stopping"
+	UpdateStateDownloading UpdateState = "downloading"
+	UpdateStateVerifying   UpdateState = "verifying"
+	UpdateStateStopping    UpdateState = "stopping"
 	// UpdateStateRestarting is the last report before syred restarts on the new binary;
 	// it carries what the update interrupted.
-	UpdateStateRestarting = "restarting"
-	UpdateStateFailed     = "failed"
+	UpdateStateRestarting UpdateState = "restarting"
+	UpdateStateFailed     UpdateState = "failed"
 	// UpdateStateUnsupported: this syred cannot update itself (a package manager or a
 	// container image owns its binary); Error says how to update it.
-	UpdateStateUnsupported = "unsupported"
+	UpdateStateUnsupported UpdateState = "unsupported"
 )
 
 // WorkerUpdateStatus is the payload of MsgWorkerUpdateStatus.
 type WorkerUpdateStatus struct {
-	Version string `json:"version"`
-	State   string `json:"state"`
+	Version string      `json:"version"`
+	State   UpdateState `json:"state"`
 	// Done and Total are download progress in bytes.
 	Done  int64  `json:"done,omitzero"`
 	Total int64  `json:"total,omitzero"`

@@ -46,7 +46,7 @@ func publishTestRelease(t *testing.T) (*release.TestSite, release.Signed, string
 
 // serveChunks answers the daemon's chunk requests from archive until it reports a state
 // in stopAt, which it returns.
-func serveChunks(t *testing.T, hc *hubConn, archive string, stopAt ...string) protocol.WorkerUpdateStatus {
+func serveChunks(t *testing.T, hc *hubConn, archive string, stopAt ...protocol.UpdateState) protocol.WorkerUpdateStatus {
 	t.Helper()
 	raw, err := os.ReadFile(archive)
 	if err != nil {

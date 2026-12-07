@@ -38,29 +38,33 @@ import (
 // MsgUpdateStatus (hub → browser) carries UpdateStatus whenever it changes.
 const MsgUpdateStatus = "update.status"
 
-// Update phases of the hub (UpdateStatus.Phase).
+// UpdatePhase is where the hub is in its own update (UpdateStatus.Phase).
+type UpdatePhase string
+
 const (
-	UpdatePhaseIdle        = "idle"
-	UpdatePhaseChecking    = "checking"
-	UpdatePhaseUpToDate    = "up_to_date"
-	UpdatePhaseNoRelease   = "no_release"
-	UpdatePhaseDownloading = "downloading"
-	UpdatePhaseRestarting  = "restarting"
-	UpdatePhaseFailed      = "failed"
+	UpdatePhaseIdle        UpdatePhase = "idle"
+	UpdatePhaseChecking    UpdatePhase = "checking"
+	UpdatePhaseUpToDate    UpdatePhase = "up_to_date"
+	UpdatePhaseNoRelease   UpdatePhase = "no_release"
+	UpdatePhaseDownloading UpdatePhase = "downloading"
+	UpdatePhaseRestarting  UpdatePhase = "restarting"
+	UpdatePhaseFailed      UpdatePhase = "failed"
 	// UpdatePhaseUnsupported: a newer release exists but this hub cannot install it
 	// itself (a development build, a system package); Detail says how.
-	UpdatePhaseUnsupported = "unsupported"
+	UpdatePhaseUnsupported UpdatePhase = "unsupported"
 )
 
-// Machine update states (UpdateMachine.State).
+// MachineUpdateState is where one machine is in a fleet update (UpdateMachine.State).
+type MachineUpdateState string
+
 const (
-	MachineUpdateCurrent     = "current"
-	MachineUpdateWaiting     = "waiting"
-	MachineUpdateUpdating    = "updating"
-	MachineUpdateRestarting  = "restarting"
-	MachineUpdateFailed      = "failed"
-	MachineUpdateUnsupported = "unsupported"
-	MachineUpdateOffline     = "offline"
+	MachineUpdateCurrent     MachineUpdateState = "current"
+	MachineUpdateWaiting     MachineUpdateState = "waiting"
+	MachineUpdateUpdating    MachineUpdateState = "updating"
+	MachineUpdateRestarting  MachineUpdateState = "restarting"
+	MachineUpdateFailed      MachineUpdateState = "failed"
+	MachineUpdateUnsupported MachineUpdateState = "unsupported"
+	MachineUpdateOffline     MachineUpdateState = "offline"
 )
 
 // Update settings (settings table).
@@ -103,12 +107,12 @@ type UpdateHost struct {
 
 // UpdateMachine is one machine's update state in UpdateStatus.
 type UpdateMachine struct {
-	WorkerID string `json:"worker_id"`
-	SID      string `json:"sid,omitempty"`
-	Name     string `json:"name"`
-	Version  string `json:"version"`
-	State    string `json:"state"`
-	Detail   string `json:"detail,omitempty"`
+	WorkerID string             `json:"worker_id"`
+	SID      string             `json:"sid,omitempty"`
+	Name     string             `json:"name"`
+	Version  string             `json:"version"`
+	State    MachineUpdateState `json:"state"`
+	Detail   string             `json:"detail,omitempty"`
 	// Busy summarises what an update would interrupt now.
 	Chats int `json:"chats"`
 	Tasks int `json:"tasks"`
@@ -130,17 +134,17 @@ type UpdateSettings struct {
 type UpdateStatus struct {
 	// Rev grows with every change: a client keeps the newest it saw (a request's answer
 	// can arrive after a newer pushed status).
-	Rev       uint64     `json:"rev"`
-	Current   string     `json:"current"`
-	Latest    string     `json:"latest,omitempty"`
-	Available bool       `json:"available"`
-	Phase     string     `json:"phase"`
-	Detail    string     `json:"detail,omitempty"`
-	Error     string     `json:"error,omitempty"`
-	CheckedAt *time.Time `json:"checked_at,omitempty"`
-	NotesURL  string     `json:"notes_url,omitempty"`
-	Done      int64      `json:"done,omitzero"`
-	Total     int64      `json:"total,omitzero"`
+	Rev       uint64      `json:"rev"`
+	Current   string      `json:"current"`
+	Latest    string      `json:"latest,omitempty"`
+	Available bool        `json:"available"`
+	Phase     UpdatePhase `json:"phase"`
+	Detail    string      `json:"detail,omitempty"`
+	Error     string      `json:"error,omitempty"`
+	CheckedAt *time.Time  `json:"checked_at,omitempty"`
+	NotesURL  string      `json:"notes_url,omitempty"`
+	Done      int64       `json:"done,omitzero"`
+	Total     int64       `json:"total,omitzero"`
 	// Updatable: this hub can update itself.
 	Updatable bool `json:"updatable"`
 	// Deadline is when busy machines are updated anyway.
@@ -161,7 +165,7 @@ type stagedRelease struct {
 }
 
 type machineUpdate struct {
-	state       string
+	state       MachineUpdateState
 	detail      string
 	done, total int64
 	since       time.Time
@@ -185,7 +189,7 @@ type updateMgr struct {
 	mu       sync.Mutex
 	host     UpdateHost
 	client   *release.Client
-	phase    string
+	phase    UpdatePhase
 	detail   string
 	errText  string
 	latest   string
@@ -492,7 +496,7 @@ func (u *updateMgr) check(ctx context.Context, manual bool) {
 	u.applyRelease(ctx, p.Version)
 }
 
-func (u *updateMgr) setPhase(phase, detail, errText string) {
+func (u *updateMgr) setPhase(phase UpdatePhase, detail, errText string) {
 	u.mu.Lock()
 	u.phase, u.detail, u.errText = phase, detail, errText
 	u.done, u.total = 0, 0
@@ -988,6 +992,7 @@ func (u *updateMgr) closed(workerID string) bool {
 	switch m.state {
 	case MachineUpdateWaiting, MachineUpdateUpdating, MachineUpdateRestarting:
 		return true
+	case MachineUpdateCurrent, MachineUpdateFailed, MachineUpdateUnsupported, MachineUpdateOffline:
 	}
 	return false
 }
@@ -1048,6 +1053,7 @@ func (u *updateMgr) advanceMachines(ctx context.Context) {
 			}
 			u.startMachine(ctx, id)
 			changed = true
+		case MachineUpdateCurrent, MachineUpdateUnsupported, MachineUpdateOffline:
 		}
 	}
 	if changed {
@@ -1055,7 +1061,7 @@ func (u *updateMgr) advanceMachines(ctx context.Context) {
 	}
 }
 
-func (u *updateMgr) setMachine(id, state, detail string, done, total int64) {
+func (u *updateMgr) setMachine(id string, state MachineUpdateState, detail string, done, total int64) {
 	u.mu.Lock()
 	m := u.machines[id]
 	if m == nil {
