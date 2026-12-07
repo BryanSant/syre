@@ -373,6 +373,34 @@ logged-out -p: "Error: Authentication required. Please run 'agent login' first, 
 
 Not installed (`which gemini` → not found). `~/.gemini` is now used by agy; the legacy `oauth_creds.json` there is stale (expired 2026-03).
 
+## Interrupts (Ctrl-C / Esc), recorded 2026-12-07
+
+Each CLI was driven in a pseudo-terminal (ConPTY on Windows, a pty on macOS) in a scratch
+folder: one turn writing a long reply and one running a 45-second command, each
+interrupted the way a user would, while the store syred reads was snapshotted. The trimmed
+recordings are `internal/worker/observe/testdata/interrupt` (`manifest.json` lists them);
+`TestRecordedInterruptsEndTheTurn` reads each one through its source.
+
+| CLI (version, where) | Key | Mid-reply | Mid-tool |
+|---|---|---|---|
+| claude 2.1.339, Windows | Esc or Ctrl-C | the partial text, then a user text `[Request interrupted by user]`. Esc while still thinking (no block finished) writes **nothing**: the prompt stays the transcript's last record and the TUI puts it back in the input | a `tool_result` (`is_error`, "The user doesn't want to proceed…"), then `[Request interrupted by user for tool use]` |
+| codex-cli 0.171.0, Windows | Esc or Ctrl-C | a developer message `<turn_aborted>…`, then `event_msg` `turn_aborted` (`reason: interrupted`); the streamed text is not written | the call's `custom_tool_call_output` ("aborted by user after 2.7s"), then the same `turn_aborted`; the command runs on as a background terminal |
+| grok 1.0.104 stable, Windows | Ctrl-C | `turn_completed` with `stop_reason: cancelled` | a `tool_call_update` with no status, then the same `turn_completed` |
+| grok 2.0.5 unified, macOS | Ctrl-C | **nothing** in `session.sqlite` or the agent transcript; the next prompt adds an empty assistant message (`content: []`, `pendingToolCallStartedAtMs`) to close it | **nothing** either: the next prompt writes the turn's tool call and its result ("Shell command was interrupted by the user after 30716ms"). In both, `sessions/<id>/grok-started-run` (the run's request id, there while a run is in progress, normal ends included) is deleted within half a second |
+| copilot 1.0.114, WSL | Ctrl-C (Esc does nothing mid-turn) | `assistant.turn_end`, then `abort` (`reason: user_initiated`) | the same, and **no** `tool.execution_complete` for the running call |
+| agy 1.5.25, Windows | Esc (Ctrl-C only arms "press again to exit") | the model step ends `status` 6 (cancelled); the summary row goes `IDLE` over every step | **no step**: the command step stays `status` 2 for good, flagged async (field 148) like one sent to the background; the summary row goes `IDLE` with `step_count` covering every step. agy sends a command still running after about 15 s to the background on its own and ends the turn |
+| muse 1.4.25, WSL | Esc or Ctrl-C | task `cancelled` ("model task cancelled"), then run `terminal` `cancelled` ("cancelled during model step") | task output with `terminal_status: cancelled`, `tool_result_batch_committed`, then `terminal` `cancelled` ("cancelled after tool result reconciliation") |
+
+claude's `sessions/<pid>.json` `status` went `busy` → `idle` within 250–350 ms of each
+interrupt (sampled every 200 ms), including the Esc-while-thinking case that writes no
+record, so the published status never lagged the transcript by more than a poll.
+
+How syred reads them: claude, codex, grok 1.0, copilot and muse end the turn cancelled from
+their records; copilot's abort also fails the calls still running. grok 2.0 publishes its
+status by its run file (working while it exists, idle once deleted), and agy by its summary
+row. An agy command interrupted mid-tool stays a running call in the transcript (the steps
+can't tell it from a backgrounded one), though the row goes idle.
+
 ---
 
 ## Desktop and IDE agents (observed sessions)

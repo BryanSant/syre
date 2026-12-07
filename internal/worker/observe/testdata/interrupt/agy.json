@@ -1,0 +1,17 @@
+{
+ "steps": [
+  {"type": 14, "status": 3, "prompt": "Write out the numbers one to two thousand as English words, one per line. Do not use any tools."},
+  {"type": 15, "status": 7},
+  {"type": 17, "status": 3},
+  {"type": 15, "status": 6, "text": "one\ntwo\nthree\nfour\nfive"},
+  {"type": 14, "status": 3, "prompt": "Run the project check with the shell: python check.py   and report its output."},
+  {"type": 15, "status": 3, "call": {"id": "call-1", "name": "run_command", "args": "{\"CommandLine\":\"python check.py\"}"}},
+  {"type": 132, "status": 3, "async": true, "call": {"id": "call-1", "name": "run_command", "args": "{\"CommandLine\":\"python check.py\"}"}, "result": "Command is running in the background."},
+  {"type": 15, "status": 3, "text": "Running `python check.py` now; I'll report the output as soon as it finishes."},
+  {"type": 14, "status": 3, "prompt": "Run the project check again in the foreground: python check.py"},
+  {"type": 15, "status": 3, "call": {"id": "call-2", "name": "run_command", "args": "{\"CommandLine\":\"python check.py\"}"}},
+  {"type": 132, "status": 2, "async": true, "call": {"id": "call-2", "name": "run_command", "args": "{\"CommandLine\":\"python check.py\"}"}},
+  {"type": 101, "status": 3}
+ ],
+ "summary": {"status": "CASCADE_RUN_STATUS_IDLE", "step_count": 12}
+}

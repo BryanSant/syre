@@ -330,6 +330,21 @@ otherwise the steps decide. `RUNNING`, `CANCELING` and `BUSY` are working, `IDLE
 anything else tells nothing. `not_fully_idle` (background work still running after the
 turn) is not read: the tree shows that work as jobs.
 
+**grok 2.0's run file.** grok 2.0 (Grok Build) writes nothing to a session's store or its
+transcript on a Ctrl-C: the cancelled turn's messages reach `session.sqlite` only when the
+next prompt starts a run (an empty assistant message closes a turn cancelled before any
+reply, `turn_end` cancelled). What it does is delete `sessions/<id>/grok-started-run`,
+which it writes when a run starts and deletes when the run ends, finished or cancelled
+(grok 2.0.5, within half a second). So a live grok 2.0 session publishes its status by
+that file (`observe.grokHostRunStatus`): working while it exists, idle once it is gone.
+
+**Recorded interrupts.** `internal/worker/observe/testdata/interrupt` holds a real
+recording of a user interrupting each observed agent CLI, mid-reply and mid-tool, with
+what each one writes (`docs/research/agent-cli-capabilities.md`, "Interrupts").
+`TestRecordedInterruptsEndTheTurn` reads each through its source and wants the turn ended,
+no tool call left open and the row idle; a daemon test wants an entry for every agent
+syred observes.
+
 ### Inferred idle
 
 An observed row's status comes from its conversation: the status the agent publishes
@@ -359,7 +374,8 @@ last did something, never from the last record alone.
 
 It is for a working status derived from the records that nothing ended, and never
 overrides the agent's own word: a working status the agent published (`Session.Status`:
-claude's `sessions/<pid>.json` busy or shell, agy's run status `RUNNING`/`BUSY`; no source
+claude's `sessions/<pid>.json` busy or shell, agy's run status `RUNNING`/`BUSY`, grok 2.0's
+`grok-started-run`; no source
 sets one other than done any other way) blocks it, which also covers those agents' long
 model requests. So does any tool call the records started and gave no result yet
 (pending, running or no status, until completed or failed), whatever the tool: a shell,

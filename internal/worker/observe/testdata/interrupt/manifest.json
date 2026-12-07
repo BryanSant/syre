@@ -1,0 +1,51 @@
+[
+ {
+  "agent": "claude", "store": "claude", "file": "claude.jsonl",
+  "recorded": "claude 2.1.339, Windows 11, 2026-12-07",
+  "cases": "Esc while thinking (writes no record: the prompt stays the last line), Ctrl-C mid-tool, Esc mid-reply",
+  "cancels": 2, "statusFile": "idle"
+ },
+ {
+  "agent": "codex", "store": "codex", "file": "codex-mid-reply.jsonl",
+  "recorded": "codex-cli 0.171.0, Windows 11, 2026-12-07",
+  "cases": "Esc mid-reply; Ctrl-C while the model answered two failed sandboxed commands",
+  "cancels": 2
+ },
+ {
+  "agent": "codex", "store": "codex", "file": "codex-mid-tool.jsonl",
+  "recorded": "codex-cli 0.171.0, Windows 11, 2026-12-07",
+  "cases": "Ctrl-C mid-tool (the command keeps running as a background terminal)",
+  "cancels": 1
+ },
+ {
+  "agent": "grok", "store": "grok-updates", "file": "grok-updates.jsonl",
+  "recorded": "grok 1.0.104 stable, Windows 11, 2026-12-07",
+  "cases": "Ctrl-C mid-reply, Ctrl-C mid-tool",
+  "cancels": 2
+ },
+ {
+  "agent": "grok", "store": "grok-host", "file": "grok-host.json",
+  "recorded": "grok 2.0.5 unified (Grok Build), macOS, 2026-12-07",
+  "cases": "the store right after a Ctrl-C mid-tool, which follows a Ctrl-C while thinking: grok wrote nothing for the second turn, and closed the first with an empty assistant message only when the second prompt started; grok-started-run is gone",
+  "cancels": 1
+ },
+ {
+  "agent": "copilot", "store": "copilot", "file": "copilot-events.jsonl",
+  "recorded": "GitHub Copilot CLI 1.0.114, WSL Ubuntu, 2026-12-07",
+  "cases": "Ctrl-C mid-reply (Esc does nothing there), Ctrl-C mid-tool (no completion of the running call)",
+  "cancels": 2
+ },
+ {
+  "agent": "agy", "store": "agy", "file": "agy.json",
+  "recorded": "agy 1.5.25, Windows 11, 2026-12-07 (step types, statuses and the summary row as recorded; payloads rebuilt from the recorded text)",
+  "cases": "Esc mid-reply (a cancelled step), Esc mid-tool (no step: the command step stays running, the summary says IDLE over every step)",
+  "cancels": 1,
+  "openTools": "Esc mid-tool leaves agy's command step running for good, flagged async like a command sent to the background, which runs on as a job after its turn: the steps can't tell the two apart. agy publishes IDLE in its summaries, so the row leaves working all the same."
+ },
+ {
+  "agent": "muse", "store": "muse", "file": "muse-session.jsonl",
+  "recorded": "Muse Code 1.4.25, WSL Ubuntu, 2026-12-07",
+  "cases": "Esc mid-reply, Ctrl-C mid-tool",
+  "cancels": 2
+ }
+]

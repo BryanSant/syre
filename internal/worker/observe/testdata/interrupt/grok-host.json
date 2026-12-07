@@ -1,0 +1,61 @@
+{
+ "messages": [
+  {
+   "role": "system",
+   "content": "You are an AI coding assistant, powered by Grok 4.7. You operate in Cursor.\n\nYour main goal is to follow the USER's instructions, which are denoted by the <user_query> tag.\n\n<communication>\nCommunicate directly and concisely in clear, compl…"
+  },
+  {
+   "role": "user",
+   "content": "<user_info>\nOS Version: darwin 27.2.0\n\nShell: zsh\n\nWorkspace Path: /work/proj\n\nIs directory a git repo: Yes, at /work/proj\n\nTerminals folder: /Users/user/.grok/agent-host/projects/work-proj/terminals\n\nToday's date: …",
+   "providerOptions": {
+    "cursor": {
+     "userInfoSummarizationEpoch": 0,
+     "userInfoRenderedWorkspaceFolders": [
+      "2fd180d649ba418dde61009603209498"
+     ],
+     "omitCloudWorkerProcedure": false,
+     "useProjectCoordinatorPrompting": false
+    }
+   }
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "<timestamp>Monday, Dec 7, 2026, 4:29 PM (UTC-7)</timestamp>\n<user_query>\nWrite out the numbers one to two thousand as English words, one per line. Do not use any tools.\n</user_query>"
+    }
+   ],
+   "providerOptions": {
+    "cursor": {
+     "requestId": "00000000-0000-4000-8000-000000000001"
+    }
+   }
+  },
+  {
+   "role": "assistant",
+   "content": [],
+   "id": "1",
+   "providerOptions": {
+    "cursor": {
+     "pendingToolCallStartedAtMs": 1796686186472,
+     "pendingToolExecutionContracts": {}
+    }
+   }
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "<timestamp>Monday, Dec 7, 2026, 4:30 PM (UTC-7)</timestamp>\n<user_query>\nRun the project check with the shell: python3 check.py   and report its output.\n</user_query>"
+    }
+   ],
+   "providerOptions": {
+    "cursor": {
+     "requestId": "00000000-0000-4000-8000-000000000002"
+    }
+   }
+  }
+ ]
+}
