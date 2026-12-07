@@ -201,7 +201,7 @@ func pushTopic(tag string) string {
 }
 
 // pushNotificationPayload is the flat JSON payload consumed by the PWA service worker
-// (web-solid/src/sw.ts): clicking the notification focuses or opens URL.
+// (web/src/sw.ts): clicking the notification focuses or opens URL.
 type pushNotificationPayload struct {
 	Title    string `json:"title"`
 	Body     string `json:"body"`

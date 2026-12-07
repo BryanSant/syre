@@ -30,7 +30,7 @@ import (
 const (
 	chatSavePageSize     = 500
 	terminalSaveMaxPages = 10000
-	savedSessionReadMax  = 4 << 20 // 4 MB cap for the Monaco viewer
+	savedSessionReadMax  = 4 << 20 // 4 MB cap for the file viewer
 	maxSessionSlugLen    = 48
 	maxToolDetailRunes   = 180
 )
@@ -264,7 +264,7 @@ func (s *Server) handleSaveObservedTask(w http.ResponseWriter, r *http.Request, 
 	writeJSON(w, http.StatusOK, res)
 }
 
-// handleGetSavedSession serves GET /api/saved-sessions/{name} for the Monaco file viewer.
+// handleGetSavedSession serves GET /api/saved-sessions/{name} for the file viewer.
 func (s *Server) handleGetSavedSession(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !validSavedSessionName(name) {

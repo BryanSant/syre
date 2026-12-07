@@ -17,7 +17,7 @@ This document is the engineering blueprint for **Syre** as specified in [prd.md]
 | **PTY (Windows)** | `github.com/UserExistsError/conpty` | Windows 10/11 ConPTY + `Resize` + Job Object cleanup |
 | **MCP SDK** | `github.com/modelcontextprotocol/go-sdk` | Official Go MCP SDK (stdio + Streamable HTTP) |
 | **CLI / Config** | `github.com/spf13/cobra` + `github.com/pelletier/go-toml/v2` | Subcommands + TOML/env config (`hub.toml`) |
-| **Frontend** | Angular 22+ (Zoneless Signals, `@angular/pwa`) | Standalone components, Signals, `provideZonelessChangeDetection()` |
+| **Frontend** | Solid 2.0 + Vite, `@kobalte/core` 2, `vite-plugin-pwa` | Fine-grained signals and stores, lazy views and dialogs, `shiki` code views (`web/AGENTS.md`) |
 | **Styling** | Tailwind CSS v4 + CSS Custom Properties | VS Code / Herdr dark theme design tokens |
 | **Terminal UI** | `@xterm/xterm`, `@xterm/addon-fit`, `@xterm/addon-webgl`, `@xterm/addon-web-links` | Hardware-accelerated terminal with automatic canvas fallback |
 | **Packaging** | `Makefile` + `.goreleaser.yaml` | Cross-compile `linux`, `darwin`, `windows` + embed `web/dist` |
@@ -71,22 +71,22 @@ syre/
 │           ├── agy.go            # agy CLI driver + structured status parser
 │           ├── grok.go           # grok CLI driver + summary extractor
 │           └── mock.go           # Deterministic test driver for CI & UI development
-├── web/                          # Angular 22+ Zoneless Signals PWA
-│   ├── angular.json
+├── web/                          # Solid 2.0 PWA (Vite, Tailwind v4, Kobalte)
+│   ├── vite.config.ts
 │   ├── package.json
 │   └── src/
-│       ├── manifest.webmanifest
+│       ├── sw.ts                 # Service worker (vite-plugin-pwa injectManifest)
 │       ├── styles.css            # Tailwind v4 + dark theme CSS tokens
-│       └── app/
-│           ├── core/
-│           │   ├── models/       # TypeScript mirrors of protocol/store DTOs
-│           │   ├── services/     # AuthService, ApiClient, SyreSocketService
-│           │   └── state/        # FleetStore, TabsStore, TelemetryStore, OrchestratorStore (Signals)
-│           ├── layout/           # AppShell, FleetSidebar, TabBar, TelemetryDrawer, MobileHeader
-│           └── features/
-│               ├── auth/         # LoginViewComponent
-│               ├── terminal/     # XtermPaneComponent (Read-Only / Interactive Takeover)
-│               └── orchestrator/ # OrchestratorChatComponent (streaming markdown + tool cards)
+│       ├── core/
+│       │   ├── models/           # TypeScript mirrors of protocol/store DTOs and Go enums
+│       │   ├── services/         # AuthService, ApiClient, SyreSocketService
+│       │   └── state/            # FleetStore, ActivityStore, AgentChatStore, OrchestratorStore
+│       ├── views/                # Work, Plan, Ship, Fleet, Observe, phone inbox
+│       ├── layout/               # Settings, dialogs, footer
+│       └── features/
+│           ├── auth/             # LoginView, pairing, device approval
+│           ├── terminal/         # XtermPane (Read-Only / Interactive Takeover)
+│           └── chat/             # ChatView, transcript, composer
 ├── deploy/
 │   ├── systemd/                  # syre.service, syred.service
 │   ├── quadlet/                  # syred.container (Podman)
@@ -257,7 +257,7 @@ Envelope: `{"type": "<msg_type>", "id": "<optional_req_id>", "ts": "<rfc3339>", 
 
 ```mermaid
 sequenceDiagram
-    participant UI as Angular PWA
+    participant UI as Web PWA
     participant Hub as syre (Controller)
     participant W as syred (Worker)
 
@@ -383,32 +383,36 @@ Under Autopilot (Phases A1–A7), the scheduler extends this loop to claim dispa
 - `GET /ws/worker` — Authenticated worker daemon WebSocket.
 - `GET /ws/client` — Authenticated browser PWA multiplexed WebSocket.
 - `POST /mcp` / `GET /mcp` — Streamable HTTP/SSE MCP endpoint (bearer-token authenticated).
-- `GET /*` — Embedded Angular 22 PWA static assets with SPA `index.html` fallback.
+- `GET /*` — Embedded Solid PWA static assets with SPA `index.html` fallback for client routes (extensionless paths); a missing file is a 404.
 
 ---
 
-## 7. Angular 22+ Zoneless Signals PWA (`web/`)
+## 7. Solid 2.0 PWA (`web/`)
 
-### 7.1 State Architecture (Pure Signals)
-- `provideZonelessChangeDetection()` enabled at bootstrap; no Zone.js overhead.
-- **`FleetStore`:** `workers = signal<Worker[]>([])`, `tasks = signal<Task[]>([])`, `groupedFleet = computed(...)` (groups workers by `host_group` with nested active tasks and live status counts).
-- **`TabsStore`:** `openTabs = signal<WorkspaceTab[]>([{ id: 'orchestrator', kind: 'orchestrator', pinned: true }])`, `activeTabId = signal<string>('orchestrator')`. Tracks per-tab `interactiveMode: boolean` (always defaults to `false` / Read-Only).
-- **`TelemetryStore`:** `eventsByTask = signal<Record<string, TaskEvent[]>>({})` fed by `task.event` WS messages and initial REST hydration.
-- **`OrchestratorStore`:** Manages active chat session, streaming assistant delta buffer, and collapsible tool-call execution cards.
+The rules for web code are in `web/AGENTS.md`.
 
-### 7.2 `XtermPaneComponent` Implementation Details
-- Mounts `@xterm/xterm` inside `afterNextRender()`, loads `FitAddon`, `WebLinksAddon`, and attempts `WebglAddon` (catching context errors and falling back to default canvas renderer).
-- Attaches a `ResizeObserver` on the container element; debounces resize events (`100ms`), calls `fitAddon.fit()`, and sends `pty.resize` to `syre`.
-- Subscribes to `SyreSocketService.ptyStream(taskId)`:
-  - On `0x01` (`pty.snapshot`): calls `term.reset()` then `term.write(bytes)`.
-  - On `0x02` (`pty.data`): calls `term.write(bytes)`.
-- `term.onData(data)` checks `interactiveMode()` signal—when `false` (Read-Only), keystrokes are ignored and a subtle toast/hint reminds the user to toggle **"Take Control"**. When `true`, sends binary `0x03` frame.
+### 7.1 State
+- One `AppContainer` (`core/app-context.tsx`) builds every service and store and is
+  provided with `<AppContext value={...}>`; components read it with `useApp()`.
+- Stores hold signals and draft-first `createStore` state: `FleetStore` (workers, tasks,
+  projects, repos, capacity), `ActivityStore` (each session's live activity and ownership
+  tree), `AgentChatStore` (transcripts, paged), `OrchestratorStore`, `WorkTabsStore`.
+- Every Go typed enum is a TypeScript string-literal union with exactly Go's values.
+
+### 7.2 `XtermPane`
+- Mounts `@xterm/xterm` lazily (with its CSS), loads `FitAddon`, `WebLinksAddon`, and tries
+  `WebglAddon`, falling back to the default renderer.
+- A `ResizeObserver` fits the terminal and sends `pty.resize`.
+- PTY frames: `0x01` (`pty.snapshot`) resets and writes, `0x02` (`pty.data`) writes;
+  history beyond xterm's scrollback is paged in from the worker (`terminal-pager.ts`).
+- Keystrokes go out as `0x03` frames only in Interactive mode (Take Control).
 
 ### 7.3 Responsive & PWA Strategy
-- Tailwind CSS v4 breakpoints (`md:` = `768px`):
-  - `>= 768px`: 3-pane IDE grid (collapsible left Fleet Explorer `260px`, center flex workspace, collapsible right Telemetry Drawer `320px`).
-  - `< 768px`: Single-pane view with compact header (drawer toggle + tab selector + status pill), slide-over Fleet Explorer overlay, bottom-sheet Telemetry Drawer, and mobile quick-key toolbar (`Ctrl+C`, `Esc`, `Tab`, `Enter`) when Interactive mode is on.
-- `@angular/service-worker` caches app shell and static assets (`prefetch`), while `/api/*`, `/ws/*`, and `/mcp` bypass cache (`network-only`).
+- Tailwind CSS v4 breakpoints: the desktop views, and a phone inbox, session and Ship view.
+- `vite-plugin-pwa` (`injectManifest`, `src/sw.ts`) precaches the app shell; `/api/*`,
+  `/ws/*` and `/mcp` are network-only. Views and dialogs are lazy chunks; after a hub
+  upgrade a failed chunk reloads the page into the new build. The desktop app's web view
+  never registers a service worker.
 
 ---
 
@@ -578,7 +582,7 @@ Built alongside 5a (open requests are questions with an action attached).
 - Subscription-aware choice of machine and account pair; spread across same-vendor accounts.
 - `placement_rules` (scope, prefer/require/avoid, target machine or class, provenance, evidence, expiry) and `placement_log` (candidates, rejections, scores, decision, decider).
 - MCP/REST: `explain_placement` (dry run), placement explanation on every task.
-- An Orchestrator chat's machines (SYR-FJA2T): operator labels (on the hub, beside config tags), saved machine groups, and a per-chat scope (`MachineTarget`: all, a machine, a list, a group, or a label as a dynamic group). The scope is a hard filter for that chat's dispatches, fan-outs and queued work (rejections logged as "user scope (...)"); a dispatch pinned outside it is refused with the scope named. The user is never limited by it. Web and hub resolve targets with the same rules, checked by shared vectors (`web/src/app/shared/machines/machine-target.vectors.json`). The Machines dialog (browse, select, add) is one table component in every mode; the composer's chip is one picker in scope mode (Orchestrator chats) or host mode (agent chats).
+- An Orchestrator chat's machines (SYR-FJA2T): operator labels (on the hub, beside config tags), saved machine groups, and a per-chat scope (`MachineTarget`: all, a machine, a list, a group, or a label as a dynamic group). The scope is a hard filter for that chat's dispatches, fan-outs and queued work (rejections logged as "user scope (...)"); a dispatch pinned outside it is refused with the scope named. The user is never limited by it. Web and hub resolve targets with the same rules, checked by shared vectors (`web/src/shared/machines/machine-target.vectors.json`). The Machines dialog (browse, select, add) is one table component in every mode; the composer's chip is one picker in scope mode (Orchestrator chats) or host mode (agent chats).
 - Issues have a Run on (SYR-0M4QQ), the same `MachineTarget`, held to for issue runs, the issue's queued tasks and dispatches naming it; from an Orchestrator chat both apply. Settings → Orchestrator → Runs on picks the machine the Orchestrator's own agent runs on (SYR-CNMDK), falling back to the hub's machine.
 - Fleet workspace folder (SYR-W3SVZ): daemons report a home survey (common code folders and checkout roots under home, with repo counts); the hub ranks folders by machine coverage. One home-relative folder (Settings → Fleet, or per Orchestrator chat) is where a multi-machine Orchestrator chat's work starts, created only where the work lands (`create_workdir`). Absolute paths, drive letters and `..` are refused; OS-specific folders need a confirmation.
 - Exit: scenario tests: Windows-only work never lands elsewhere; repo work prefers machines with a checkout until they're saturated; exhausted account is avoided until reset; rules override scores but never policy.
@@ -624,5 +628,5 @@ Built alongside 5a (open requests are questions with an action attached).
 2. **Integration Tests (`go test -race ./internal/controller/...`):**
    - Spins up in-process `syre` + `syred` over loopback WebSocket with `mock` driver to test full lifecycle: dispatch, subscribe/replay/unsubscribe ref-counting, interactive stdin, cancel PGID cleanup, and controller restart re-adoption.
 3. **Frontend Tests & E2E:**
-   - Angular unit tests for Signal stores (`FleetStore`, `TabsStore`).
+   - Vitest unit tests for the stores and pure logic, and component tests with `@solidjs/testing-library`.
    - Playwright smoke test against a running `syre` + `syred --enable-mock-driver` verifying login, fleet tree rendering, xterm snapshot replay, Read-Only guard vs Interactive Takeover, and mobile drawer layout.

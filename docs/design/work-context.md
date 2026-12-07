@@ -4,7 +4,7 @@ Status: agreed 2026-11-28 (SYR-H2N68). Nothing here is built yet.
 
 ## Problem
 
-The New session dialog (`web/src/app/layout/session-dispatch-modal.component.ts`) asks for
+The New session dialog (`web/src/layout/SessionDispatchModal.tsx`) asks for
 a machine, a folder and an optional "New worktree branch". Opened from the Orchestrator's
 Terminal button, nothing says which project, issue or repo that branch is for, so the
 field is a guess. People think in projects and work items, not in folders and branches.

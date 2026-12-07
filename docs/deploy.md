@@ -323,7 +323,7 @@ syre login $URL && syre status
 ```
 
 In a browser, open the URL: the PWA loads without a login prompt, the footer shows the
-connected hosts, and DevTools → Application → Service Workers shows `ngsw-worker.js` active.
+connected hosts, and DevTools → Application → Service Workers shows `sw.js` active.
 
 ## 4. Other reverse proxies (Caddy, Nginx)
 

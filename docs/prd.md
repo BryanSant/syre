@@ -4,7 +4,7 @@
 | :--- | :--- |
 | **License** | Apache License 2.0 |
 | **Status** | Pre-alpha. Backward compatibility is an anti-goal until 1.0. |
-| **Stack** | Go 1.27 (`syre` hub, `syred` daemon), SQLite (swappable `Store`), Angular 22 zoneless PWA, MCP |
+| **Stack** | Go 1.27 (`syre` hub, `syred` daemon), SQLite (swappable `Store`), Solid 2.0 PWA (Vite, Tailwind v4, Kobalte), MCP |
 | **Audience** | Homelab builders and power users running coding agents on their own subscriptions across several machines, VMs and containers |
 
 ---

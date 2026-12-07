@@ -209,7 +209,7 @@ restart). REST: `GET /api/storage` fields `registry` and `blob_gc`.
 ## The web app
 
 Projects and repos → a project's **Images** opens its registry view
-(`web/src/app/features/registry`): each repository with its tags, the digest and size
+(`web/src/features/registry`): each repository with its tags, the digest and size
 (the manifest and everything it names) each names, the `docker pull` command on the
 browser's hub address, and a button that deletes a tag. REST (person routes,
 `internal/registry/registryapi`): `GET /api/projects/{id}/registry` (`{project_id, key,

@@ -302,7 +302,7 @@ mapping (unit-tested with fake engines) and should be confirmed live when those 
 
 ### Web store
 
-`ActivityStore` (`web/src/app/core/state/activity.store.ts`): `byKey`, `byChat`, `byTask`,
+`ActivityStore` (`web/src/core/state/activity.store.ts`): `byKey`, `byChat`, `byTask`,
 `forChat(id)`, `forTask(id)`; newest report wins (a slow snapshot never reverts a live update).
 `WorkStore.taskActivity(id)` / `chatActivity(id)` fall back to a coarse state from the task or
 chat status, so every session has one.
@@ -444,7 +444,7 @@ tooltip of the "Load over the last" label and is repeated in Settings → Machin
   from facts; `manage_work` (`action: dispatch`) takes a short `title`.
 * **Facts**: tasks record a `issue_id` detected in their title or prompt; the hub resolves its
   title with `ka show` in the background (`issue_title`).
-* **Fallbacks** (`web/src/app/core/state/activity-logic.ts`), so nothing is blank:
+* **Fallbacks** (`web/src/core/state/activity-logic.ts`), so nothing is blank:
   * task title: `title` → issue id + title → the prompt's first line → agent + sid;
   * task now: orchestrator `narration` → the live line (tool label while working, the question
     while asking, the error) → the task title;
@@ -462,7 +462,7 @@ tooltip of the "Load over the last" label and is repeated in Settings → Machin
 ## How the views show it
 
 The signed-off design (SYR-K2GAD) renders all three with one **spinner**
-(`web/src/app/shared/activity-spinner.component.ts`, logic in `spinner-logic.ts`): the avatar
+(`web/src/shared/ActivitySpinner.tsx`, logic in `spinner-logic.ts`): the avatar
 fill is the machine (a slowly drifting gradient by load, light blue/teal →
 amber → red, heavy drifts faster), the ring around it is the activity. In Queue, the
 machine's OS mark sits to the left (with a multi-line tooltip showing hostname, agent, load
@@ -496,7 +496,7 @@ confirmation) and per sub-agent (state dot, title · label, age), and **Clean up
 running keeps its card (and its Work line) until they exit. Work's Queue lines
 use the compact badges and mention the counts ("2 agents · 3 shells", "done 3m ago · 1
 shell left running"). Under a row, everything the session owns renders with the one
-recursive row (`views/work/queue-rail.component.ts`, `childLineTpl`), slightly smaller and
+recursive row (`views/work/QueueRail.tsx`, `QueueChildLine`), slightly smaller and
 indented, collapsible with its counts on the toggle ("2 agents · 3 shells · 1 task"):
 sub-agents, nested agents and shells by the tree, the agent's servers in one group that
 starts collapsed, and hub tasks dispatched under it (`queue-logic.ts`: `nodeLines`,

@@ -96,7 +96,7 @@ func TestNormalize(t *testing.T) {
 }
 
 // testdata/parse_cases.json is shared with the web app's parseSid
-// (web/src/app/core/routing/sid-links.spec.ts), so the two parsers cannot drift: a ref in
+// (web/src/core/routing/sid-links.spec.ts), so the two parsers cannot drift: a ref in
 // any case parses as Parse(Normalize(ref)) does here.
 func TestParseSharedCases(t *testing.T) {
 	raw, err := os.ReadFile("testdata/parse_cases.json")

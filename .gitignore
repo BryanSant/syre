@@ -16,7 +16,6 @@ syre-tokens.json
 # Frontend build & deps
 web/node_modules/
 web/dist/
-web/.angular/
 web/test-results/
 web/playwright-report/
 internal/controller/webdist/*

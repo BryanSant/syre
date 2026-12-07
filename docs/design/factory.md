@@ -1093,7 +1093,7 @@ just before" is what a person or the Orchestrator looks at.
 
 The web app's **Ship** view (`/ship`, key 3, between Plan and Fleet; on the phone
 `/inbox/ship` from the inbox's More) shows, for each project with environments
-(`web/src/app/features/ship`, with the incident models in `features/incident`):
+(`web/src/features/ship`, with the incident models in `features/incident`):
 
 - the **decision timing** line at the top ([Decision timing](#decision-timing)): "Last 30
   days · Review: 12 decisions, median 4m, 83% approved without changes · Deploy

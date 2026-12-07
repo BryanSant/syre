@@ -174,7 +174,7 @@ with the facts in the metadata) and shown in the session's transcript as a notic
 The hub broadcasts the record's view (`protocol.SessionStall`) as fleet update kind `stall`
 (`stall_deleted` when it goes) whenever it changes, and the fleet snapshot carries `stalls`.
 The browser computes the quiet minutes from `quiet_since`. One function in
-`web/src/app/core/state/work-logic.ts` turns it into the line the Plan board card and the
+`web/src/core/state/work-logic.ts` turns it into the line the Plan board card and the
 Work view show, beside "Waiting for you":
 
 - `Quiet 12m: \`npm test\` shows no CPU or output` (polling: "shows I/O only"; the agent with

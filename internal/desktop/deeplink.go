@@ -12,7 +12,7 @@ import (
 // Deep links (SYR-4X3J3): `syre open --path <path>` (the tray's Settings, Check for
 // Updates…, a machine row) opens Syre on one of a few in-app paths. Only these are
 // honoured, so a link cannot send the app anywhere surprising; the web app keeps the same
-// list (web/src/app/core/routing/deep-link.ts).
+// list (web/src/core/routing/deep-link.ts).
 var fleetPathRE = regexp.MustCompile(`^/fleet/[A-Za-z0-9-]{1,40}$`)
 
 // DeepLink returns path when it is an allowed deep link, else "".

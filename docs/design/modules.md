@@ -32,7 +32,7 @@ A domain `D` (by example, `pipeline`) owns:
 | `internal/D/Dhttp` | An `http.Handler` with the domain's REST routes | `internal/pipeline/pipelinehttp`, `internal/blob/blobhttp`, `internal/deploy/deployhttp`, `internal/incident/incidenthttp`, `internal/githost/githostapi`, `internal/registry/registryapi`; the git host also has `githosthttp` (git's smart HTTP protocol) and `githostssh` (git over SSH), the registry `registryhttp` (the OCI Distribution API at `/v2/`), each with an authenticator (below) |
 | `internal/worker/D` | The syred side, registered with the daemon by message type | `internal/worker/pipeline` (`module.go`), `internal/worker/blob` (uploads and downloads), `internal/worker/deploy` (the applier: binary and compose services), `internal/worker/check` (the checks of deployed services), `internal/worker/githost` (keeps the git credential the hub sends, and this machine's mirrors of hosted repos) |
 | `internal/protocol/D.go` | The wire messages (JSON on the existing link and spool) | `internal/protocol/pipeline.go`, `blob.go`, `deploy.go`, `check.go`, `githost.go` |
-| `web/src/app/features/D` | Models, API service, store, components | `features/pipeline`, `features/deploy`, `features/incident`; `features/ship` (the Ship view) reads the deploy and incident features |
+| `web/src/features/D` | Models, API service, store, Solid components | `features/pipeline`, `features/deploy`, `features/incident`; `features/ship` (the Ship view) reads the deploy and incident features |
 
 A small pure package two sides share is fine too: `internal/decision` summarizes
 decision timing for both the hub's Review code and the deploy domain (factory.md,
@@ -380,8 +380,8 @@ controller keeps `h.mods` (bus, services, pins) for the surfaces that are its ow
    legacy core, other domains' Services), subscribe its handlers, add its retention step,
    add its REST handler, add what it pins to `Pins` (the deploy domain: live releases).
 7. MCP, `inspect` and pulse text in the controller call the Service only.
-8. `web/src/app/features/D`: models, an API service on `ApiClientService.request`, a
-   store, components.
+8. `web/src/features/D`: models, an API service on `ApiClientService.request` (wired
+   in `core/app-context.tsx`), a store, Solid components.
 9. Tests: the Service against fakes; the store with its schema; a controller e2e with
    the fake machine; add the packages to `TestDomainsDoNotDependOnTheHub`.
 10. Docs: a section in [factory.md](factory.md) or a focused doc linked from it.

@@ -28,7 +28,7 @@ const (
 // MachineTarget names a set of machines: all of them, one, a list, a saved group, or every
 // machine with an operator label (now and later). An Orchestrator chat's scope is one. The web
 // resolves it with the same rules (machine-target.ts); both check the shared vectors in
-// web/src/app/shared/machines/machine-target.vectors.json.
+// web/src/shared/machines/machine-target.vectors.json.
 type MachineTarget struct {
 	Kind  string   `json:"kind"`
 	ID    string   `json:"id,omitempty"`

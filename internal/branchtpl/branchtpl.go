@@ -1,7 +1,7 @@
 // Package branchtpl renders the branch name Syre suggests for a work item from a
 // template with substitutions (SYR-3XZER), such as "{type}/{ref}-{slug}" or
 // "{user}/{ref}". A project's template wins over the fleet's; with neither, callers keep
-// their own default. The web UI mirrors Render (web/src/app/shared/work-context/
+// their own default. The web UI mirrors Render (web/src/shared/work-context/
 // branch-template.ts); both are tested against the same cases.
 package branchtpl
 

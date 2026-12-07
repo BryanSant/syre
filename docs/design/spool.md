@@ -63,7 +63,7 @@ after the task's *n*-th newline, and `<task id>.log.meta` keeps the line where t
 starts, so numbers survive rotation and restarts. A subscribe with `lines: true` gets its snapshot
 as frame 0x04, prefixed with the line number of its first byte and of the oldest line kept; the
 hub turns it back into a plain 0x01 for a browser that did not ask. In the browser
-(`web/src/app/features/terminal/terminal-pager.ts`) the paged-in lines are drawn by a read-only
+(`web/src/features/terminal/terminal-pager.ts`) the paged-in lines are drawn by a read-only
 history view over xterm, chunk by chunk around the viewport, with one scrollbar for the whole
 history; xterm itself stays the untouched live terminal. Swapping chunks into xterm instead
 (reset and write) was faster to draw but loses a running program's screen state and stalls live

@@ -213,7 +213,7 @@ func TestSaveChatMarkdownAndOverwrite(t *testing.T) {
 		t.Fatalf("rewritten file did not reflect updated title:\n%s", string(data2))
 	}
 
-	// GET /api/saved-sessions/{name} reads the saved file for the Monaco viewer.
+	// GET /api/saved-sessions/{name} reads the saved file for the file viewer.
 	code3, raw3 := cs.api(t, http.MethodGet, "/api/saved-sessions/"+res2.Filename, nil)
 	if code3 != http.StatusOK {
 		t.Fatalf("GET saved-session = %d %s", code3, raw3)

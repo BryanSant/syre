@@ -514,7 +514,7 @@ func (s *Server) registerRoutes() {
 		}))
 	}
 
-	// Embedded Angular PWA static assets & SPA fallback
+	// Embedded Solid PWA static assets & SPA fallback
 	s.mux.Handle("/", SPAHandler())
 }
 
