@@ -215,8 +215,6 @@ func (s *Service) fetchHead(ctx context.Context, epicID string, sy Sync) bool {
 		sy.Error = "waiting for a machine that has " + short(sy.Head) + ": " + err.Error()
 	default:
 		sy.State, sy.Error = SyncFailed, "fetch "+sy.Branch+"'s head "+short(sy.Head)+": "+err.Error()
-		s.work.Note(ctx, epicID, fmt.Sprintf("%s's new head %s could not be fetched to merge it into %s: %s", sy.Branch, short(sy.Head),
-			IntegrationBranch(ep.SID), err.Error()))
 	}
 	unlock := s.lock("epic:" + epicID)
 	defer unlock()
@@ -228,6 +226,10 @@ func (s *Service) fetchHead(ctx context.Context, epicID string, sy Sync) bool {
 		s.logger.Warn("record an epic's sync failed", "epic_id", epicID, "err", err)
 	}
 	s.broadcast("epic_sync", sy)
+	if sy.State == SyncFailed {
+		s.work.Note(ctx, epicID, fmt.Sprintf("%s's new head %s could not be fetched to merge it into %s: %s", sy.Branch, short(sy.Head),
+			IntegrationBranch(ep.SID), err.Error()))
+	}
 	return false
 }
 
