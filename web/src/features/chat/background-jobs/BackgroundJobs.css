@@ -374,6 +374,94 @@
   opacity: 0.6;
 }
 
+.sy-subtabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px 12px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--sy-bg-chrome);
+  border-bottom: 1px solid var(--sy-hairline);
+  flex: none;
+}
+
+.sy-subtabs::-webkit-scrollbar {
+  display: none;
+}
+
+.sy-subtab,
+.sy-subtab-wrap {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 220px;
+  border-top-left-radius: var(--sy-radius-sm);
+  border-top-right-radius: var(--sy-radius-sm);
+  color: var(--sy-text-secondary);
+  font-size: calc(var(--sy-fs) * 11.5);
+  border-bottom: 2px solid transparent;
+  transition: background 100ms ease, color 100ms ease;
+}
+
+.sy-subtab {
+  gap: 6px;
+  padding: 4px 10px;
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sy-subtab-btn {
+  padding-right: 4px;
+  border-bottom: 0;
+}
+
+.sy-subtab:hover,
+.sy-subtab-wrap:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--sy-text);
+}
+
+[data-theme='light'] .sy-subtab:hover,
+[data-theme='light'] .sy-subtab-wrap:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.sy-subtab-active {
+  background: var(--sy-surface-1);
+  color: var(--sy-text);
+  border-bottom-color: var(--sy-blue);
+}
+
+.sy-subtab-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--sy-radius-sm);
+  background: transparent;
+  color: var(--sy-text-muted);
+  cursor: pointer;
+}
+
+.sy-subtab-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--sy-text);
+}
+
+[data-theme='light'] .sy-subtab-close:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+
 @keyframes sy-job-spin {
   to {
     transform: rotate(360deg);

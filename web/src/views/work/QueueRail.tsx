@@ -89,6 +89,28 @@ function labeledIssue(item: QueueItem): LabeledIssue {
   };
 }
 
+interface ChildSection {
+  id: 'agents' | 'shells' | 'servers';
+  label: string;
+  items: StoryLine[];
+}
+
+function groupChildSections(children: readonly StoryLine[]): ChildSection[] {
+  const agents: StoryLine[] = [];
+  const shells: StoryLine[] = [];
+  const servers: StoryLine[] = [];
+  for (const c of children) {
+    if (c.nodeKind === 'shell') shells.push(c);
+    else if (c.nodeKind === 'server') servers.push(c);
+    else agents.push(c);
+  }
+  const sections: ChildSection[] = [];
+  if (agents.length) sections.push({ id: 'agents', label: 'Sub-agents', items: agents });
+  if (shells.length) sections.push({ id: 'shells', label: 'Shells', items: shells });
+  if (servers.length) sections.push({ id: 'servers', label: 'Servers', items: servers });
+  return sections;
+}
+
 interface ChildLineProps {
   line: StoryLine;
   activeId: string;
@@ -101,11 +123,59 @@ interface ChildLineProps {
   onLineContextMenu: (l: StoryLine, ev: MouseEvent) => void;
 }
 
+function QueueChildrenTree(props: {
+  children: readonly StoryLine[];
+  activeId: string;
+  isChildrenCollapsed: (l: StoryLine) => boolean;
+  toggleChildren: (key: string, ev: MouseEvent) => void;
+  spinnerDetailFor: (l: StoryLine) => SpinnerDetail | null;
+  isChildActive: (c: StoryLine) => boolean;
+  onOpenLine: (l: StoryLine) => void;
+  onOpenDecision: (l: StoryLine) => void;
+  onLineContextMenu: (l: StoryLine, ev: MouseEvent) => void;
+}) {
+  const sections = createMemo(() => groupChildSections(props.children));
+
+  return (
+    <div class="sy-queue-children" data-testid="child-lines">
+      <For each={sections()} keyed={(s) => s.id}>
+        {(sec) => (
+          <div class="sy-queue-child-section" data-section={sec().id}>
+            <div class="sy-queue-child-section-hdr">{sec().label}</div>
+            <ul class="m-0 p-0 list-none flex flex-col gap-px">
+              <For each={sec().items} keyed={(c) => c.key}>
+                {(c) => (
+                  <li>
+                    <QueueChildLine
+                      line={c()}
+                      activeId={props.activeId}
+                      isChildrenCollapsed={props.isChildrenCollapsed}
+                      toggleChildren={props.toggleChildren}
+                      spinnerDetailFor={props.spinnerDetailFor}
+                      isChildActive={props.isChildActive}
+                      onOpenLine={props.onOpenLine}
+                      onOpenDecision={props.onOpenDecision}
+                      onLineContextMenu={props.onLineContextMenu}
+                    />
+                  </li>
+                )}
+              </For>
+            </ul>
+          </div>
+        )}
+      </For>
+    </div>
+  );
+}
+
 function QueueChildLine(props: ChildLineProps) {
   const children = () => props.line.children ?? [];
   const collapsed = () => props.isChildrenCollapsed(props.line);
-  /** "2 agents · 3 shells": what hangs under the row. */
   const childCount = () => props.line.childSummary || String(children().length);
+  const subtitle = () =>
+    children().length > 0 && collapsed() && props.line.childSummary
+      ? props.line.childSummary
+      : props.line.now;
 
   return (
     <>
@@ -121,6 +191,21 @@ function QueueChildLine(props: ChildLineProps) {
         data-testid="child-line"
         onContextMenu={(ev) => props.onLineContextMenu(props.line, ev)}
       >
+        <Show
+          when={children().length > 0}
+          fallback={<span class="sy-queue-chevron-spacer" aria-hidden="true" />}
+        >
+          <button
+            type="button"
+            class="sy-focusable sy-queue-chevron"
+            aria-expanded={!collapsed() ? 'true' : 'false'}
+            aria-label={`${collapsed() ? 'Expand ' : 'Collapse '}${childCount()}`}
+            data-testid="children-toggle"
+            onClick={(ev) => props.toggleChildren(props.line.key, ev)}
+          >
+            <span aria-hidden="true">{collapsed() ? '▸' : '▾'}</span>
+          </button>
+        </Show>
         <button
           type="button"
           class="sy-focusable sy-queue-open sy-queue-child-open"
@@ -128,18 +213,47 @@ function QueueChildLine(props: ChildLineProps) {
           disabled={!props.line.item}
           onClick={() => props.onOpenLine(props.line)}
         >
-          <ActivitySpinner
-            state={props.line.state}
-            machines={props.line.machines}
-            agent={agentIconOf(props.line)}
-            agentMark={true}
-            coarse={props.line.coarse}
-            tps={props.line.tps}
-            size={22}
-            detail={props.spinnerDetailFor(props.line)}
-            fading={props.line.doneFading}
-          />
-          <span class="flex-1 min-w-0">
+          <Show
+            when={props.line.nodeKind !== 'shell' && props.line.nodeKind !== 'server'}
+            fallback={
+              <Show
+                when={props.line.nodeKind === 'shell'}
+                fallback={
+                  <span
+                    class="sy-queue-node-icon sy-queue-node-server"
+                    aria-hidden="true"
+                    data-testid="server-node-icon"
+                  >
+                    <Icon name="bolt" size={13} />
+                  </span>
+                }
+              >
+                <span
+                  class={[
+                    'sy-queue-node-icon sy-queue-node-shell',
+                    { 'sy-queue-node-busy': props.line.state === 'working' },
+                  ]}
+                  aria-hidden="true"
+                  data-testid="shell-node-icon"
+                >
+                  <Icon name="shell" size={13} />
+                </span>
+              </Show>
+            }
+          >
+            <ActivitySpinner
+              state={props.line.state}
+              machines={props.line.machines}
+              agent={agentIconOf(props.line)}
+              agentMark={true}
+              coarse={props.line.coarse}
+              tps={props.line.tps}
+              size={22}
+              detail={props.spinnerDetailFor(props.line)}
+              fading={props.line.doneFading}
+            />
+          </Show>
+          <span class="flex-1 min-w-0 flex flex-col">
             <Tooltip text={props.line.title} triggerClass="block min-w-0">
               <span
                 class={['block truncate fs-12 text-[var(--sy-text-secondary)]', { italic: props.line.untitled }]}
@@ -159,26 +273,18 @@ function QueueChildLine(props: ChildLineProps) {
                 data-testid="child-now"
               >
                 <span class="sy-sr-only">{SPINNER_WORDS[props.line.state]}: </span>
-                {props.line.now}
+                {subtitle()}
               </span>
             </Tooltip>
           </span>
+          <Show when={props.line.elapsed}>
+            {(el) => (
+              <span class="sy-queue-elapsed font-mono-ide" data-testid="line-elapsed">
+                {el()}
+              </span>
+            )}
+          </Show>
         </button>
-        <Show when={children().length > 0}>
-          <button
-            type="button"
-            class="sy-focusable sy-queue-child-toggle"
-            aria-expanded={!collapsed() ? 'true' : 'false'}
-            aria-label={`${collapsed() ? 'Expand ' : 'Collapse '}${childCount()}`}
-            data-testid="children-toggle"
-            onClick={(ev) => props.toggleChildren(props.line.key, ev)}
-          >
-            <span aria-hidden="true">{collapsed() ? '▸' : '▾'}</span>
-            <Show when={collapsed()}>
-              <span class="font-mono-ide">{childCount()}</span>
-            </Show>
-          </button>
-        </Show>
         <Show when={props.line.state === 'asking'}>
           <button
             type="button"
@@ -192,25 +298,17 @@ function QueueChildLine(props: ChildLineProps) {
         </Show>
       </div>
       <Show when={children().length > 0 && !collapsed()}>
-        <ul class="sy-queue-children" data-testid="child-lines">
-          <For each={children()}>
-            {(gc) => (
-              <li>
-                <QueueChildLine
-                  line={gc}
-                  activeId={props.activeId}
-                  isChildrenCollapsed={props.isChildrenCollapsed}
-                  toggleChildren={props.toggleChildren}
-                  spinnerDetailFor={props.spinnerDetailFor}
-                  isChildActive={props.isChildActive}
-                  onOpenLine={props.onOpenLine}
-                  onOpenDecision={props.onOpenDecision}
-                  onLineContextMenu={props.onLineContextMenu}
-                />
-              </li>
-            )}
-          </For>
-        </ul>
+        <QueueChildrenTree
+          children={children()}
+          activeId={props.activeId}
+          isChildrenCollapsed={props.isChildrenCollapsed}
+          toggleChildren={props.toggleChildren}
+          spinnerDetailFor={props.spinnerDetailFor}
+          isChildActive={props.isChildActive}
+          onOpenLine={props.onOpenLine}
+          onOpenDecision={props.onOpenDecision}
+          onLineContextMenu={props.onLineContextMenu}
+        />
       </Show>
     </>
   );
@@ -238,8 +336,15 @@ function QueueLine(props: TopLineProps) {
   const icon = createMemo(() => props.osIcon(props.line));
   const children = () => props.line.children ?? [];
   const collapsed = () => props.isChildrenCollapsed(props.line);
-  /** "2 agents · 3 shells": what hangs under the row. */
   const childCount = () => props.line.childSummary || String(children().length);
+  const subtitle = () =>
+    children().length > 0 &&
+    collapsed() &&
+    props.line.childSummary &&
+    !props.line.nowByOrchestrator &&
+    !props.line.stalled
+      ? props.line.childSummary
+      : props.line.now;
 
   return (
     <>
@@ -249,6 +354,23 @@ function QueueLine(props: TopLineProps) {
         data-state={props.line.state}
         onContextMenu={(ev) => props.onLineContextMenu(props.line, ev)}
       >
+        <Show
+          when={children().length > 0}
+          fallback={<span class="sy-queue-chevron-spacer" aria-hidden="true" />}
+        >
+          <Tooltip text={`${collapsed() ? 'Show ' : 'Hide '}${childCount()}`}>
+            <button
+              type="button"
+              class="sy-focusable sy-queue-chevron"
+              aria-expanded={!collapsed() ? 'true' : 'false'}
+              aria-label={`${collapsed() ? 'Expand ' : 'Collapse '}${childCount()}`}
+              data-testid="children-toggle"
+              onClick={(ev) => props.toggleChildren(props.line.key, ev)}
+            >
+              <span aria-hidden="true">{collapsed() ? '▸' : '▾'}</span>
+            </button>
+          </Tooltip>
+        </Show>
         <button
           type="button"
           class="sy-focusable sy-queue-open"
@@ -277,7 +399,7 @@ function QueueLine(props: TopLineProps) {
             detail={props.spinnerDetailFor(props.line)}
             fading={props.line.doneFading}
           />
-          <span class="flex-1 min-w-0">
+          <span class="flex-1 min-w-0 flex flex-col">
             <Tooltip text={props.line.title} triggerClass="block min-w-0">
               <span class={['block truncate fs-12.5 text-[var(--sy-text)]', { italic: props.line.untitled }]}>
                 {props.line.title}
@@ -301,7 +423,7 @@ function QueueLine(props: TopLineProps) {
                 data-testid="live-now"
               >
                 <span class="sy-sr-only">{SPINNER_WORDS[props.line.state]}: </span>
-                {props.line.now}
+                {subtitle()}
                 <Show when={props.line.nowByOrchestrator}>
                   <span class="text-[var(--sy-text-muted)]" aria-hidden="true">
                     {' '}
@@ -311,26 +433,14 @@ function QueueLine(props: TopLineProps) {
               </span>
             </Tooltip>
           </span>
+          <Show when={props.line.elapsed}>
+            {(el) => (
+              <span class="sy-queue-elapsed font-mono-ide" data-testid="line-elapsed">
+                {el()}
+              </span>
+            )}
+          </Show>
         </button>
-        <Show when={children().length > 0}>
-          <Tooltip
-            text={`${collapsed() ? 'Show ' : 'Hide '}${childCount()}`}
-          >
-            <button
-              type="button"
-              class="sy-focusable sy-queue-child-toggle"
-              aria-expanded={!collapsed() ? 'true' : 'false'}
-              aria-label={`${collapsed() ? 'Expand ' : 'Collapse '}${childCount()}`}
-              data-testid="children-toggle"
-              onClick={(ev) => props.toggleChildren(props.line.key, ev)}
-            >
-              <span aria-hidden="true">{collapsed() ? '▸' : '▾'}</span>
-              <Show when={collapsed()}>
-                <span class="font-mono-ide">{childCount()}</span>
-              </Show>
-            </button>
-          </Tooltip>
-        </Show>
         <Show when={props.line.state === 'asking'}>
           <button
             type="button"
@@ -344,25 +454,17 @@ function QueueLine(props: TopLineProps) {
         </Show>
       </div>
       <Show when={children().length > 0 && !collapsed()}>
-        <ul class="sy-queue-children" data-testid="child-lines">
-          <For each={children()}>
-            {(c) => (
-              <li>
-                <QueueChildLine
-                  line={c}
-                  activeId={props.activeId}
-                  isChildrenCollapsed={props.isChildrenCollapsed}
-                  toggleChildren={props.toggleChildren}
-                  spinnerDetailFor={props.spinnerDetailFor}
-                  isChildActive={props.isChildActive}
-                  onOpenLine={props.onOpenLine}
-                  onOpenDecision={props.onOpenDecision}
-                  onLineContextMenu={props.onLineContextMenu}
-                />
-              </li>
-            )}
-          </For>
-        </ul>
+        <QueueChildrenTree
+          children={children()}
+          activeId={props.activeId}
+          isChildrenCollapsed={props.isChildrenCollapsed}
+          toggleChildren={props.toggleChildren}
+          spinnerDetailFor={props.spinnerDetailFor}
+          isChildActive={props.isChildActive}
+          onOpenLine={props.onOpenLine}
+          onOpenDecision={props.onOpenDecision}
+          onLineContextMenu={props.onLineContextMenu}
+        />
       </Show>
     </>
   );
@@ -396,7 +498,7 @@ export function QueueRail(props: QueueRailProps) {
 
   const [now, setNow] = createSignal(Date.now());
   const [expanded, setExpanded] = createSignal<Record<string, boolean>>({});
-  const [collapsedChildren, setCollapsedChildren] = createSignal<Record<string, boolean>>({});
+  const [expandedChildren, setExpandedChildren] = createSignal<Record<string, boolean>>({});
   const [scoreboardGroupKey, setScoreboardGroupKey] = createSignal<string | null>(null);
   const [scoreboardCategory, setScoreboardCategory] = createSignal<ScoreboardCategory>('done');
   const [view, setViewState] = createSignal<QueueView>(loadView());
@@ -496,11 +598,11 @@ export function QueueRail(props: QueueRailProps) {
   const toggleExpanded = (key: string) =>
     setExpanded((m) => ({ ...m, [key]: !m[key] }));
 
-  /** Whether a row's children are hidden: toggled by the user, from its default (a group of servers starts collapsed). */
-  const isChildrenCollapsed = (l: StoryLine) => !!collapsedChildren()[l.key] !== !!l.collapsedByDefault;
+  /** Every row with children starts collapsed by default; clicking its chevron toggles expansion. */
+  const isChildrenCollapsed = (l: StoryLine) => !expandedChildren()[l.key];
   const toggleChildren = (key: string, ev: MouseEvent) => {
     ev.stopPropagation();
-    setCollapsedChildren((m) => ({ ...m, [key]: !m[key] }));
+    setExpandedChildren((m) => ({ ...m, [key]: !m[key] }));
   };
 
   const spinnerDetailFor = (l: StoryLine): SpinnerDetail | null => {
@@ -987,23 +1089,23 @@ export function QueueRail(props: QueueRailProps) {
                     class="m-0 mt-1 p-0 list-none flex flex-col gap-1"
                     data-testid="up-next-list"
                   >
-                    <For each={upNext()}>
+                    <For each={upNext()} keyed={(it) => it.issue_id}>
                       {(item, idx) => {
-                        const placement = () => formatPredictedPlacement(item);
-                        const wait = () => formatWaitBadge(item);
+                        const placement = () => formatPredictedPlacement(item());
+                        const wait = () => formatWaitBadge(item());
                         return (
                           <li
-                            class={['sy-queue-un-item', { 'sy-queue-un-held': !!item.held }]}
-                            data-issue-sid={item.sid}
+                            class={['sy-queue-un-item', { 'sy-queue-un-held': !!item().held }]}
+                            data-issue-sid={item().sid}
                             data-testid="up-next-item"
                           >
                             <div class="sy-queue-un-top">
                               <IssueId
                                 class="sy-queue-un-sid"
-                                issue={labeledIssue(item)}
+                                issue={labeledIssue(item())}
                               />
-                              <span class="sy-queue-un-prio font-mono-ide">{item.priority}</span>
-                              <Show when={item.requeued}>
+                              <span class="sy-queue-un-prio font-mono-ide">{item().priority}</span>
+                              <Show when={item().requeued}>
                                 <span
                                   class="sy-queue-un-pill sy-queue-un-pill-muted"
                                   data-testid="up-next-requeued"
@@ -1011,20 +1113,20 @@ export function QueueRail(props: QueueRailProps) {
                                   re-queued
                                 </span>
                               </Show>
-                              <Show when={item.queue_rank && item.queue_rank > 0}>
+                              <Show when={item().queue_rank && item().queue_rank! > 0}>
                                 <span
                                   class="sy-queue-un-pill sy-queue-un-pill-blue"
                                   data-testid="up-next-pinned"
                                 >
-                                  #{item.queue_rank}
+                                  #{item().queue_rank}
                                 </span>
                               </Show>
-                              <Tooltip text={item.title} triggerClass="flex-1 min-w-0">
+                              <Tooltip text={item().title} triggerClass="flex-1 min-w-0">
                                 <span
                                   class="sy-queue-un-title truncate block w-full"
                                   data-testid="up-next-title"
                                 >
-                                  {item.title}
+                                  {item().title}
                                 </span>
                               </Tooltip>
                             </div>
@@ -1062,13 +1164,13 @@ export function QueueRail(props: QueueRailProps) {
                               </Show>
                             </div>
 
-                            <Show when={item.steering_note}>
-                              <Tooltip text={item.steering_note}>
+                            <Show when={item().steering_note}>
+                              <Tooltip text={item().steering_note}>
                                 <div
                                   class="sy-queue-un-note truncate"
                                   data-testid="up-next-steering-note"
                                 >
-                                  Steer: {item.steering_note}
+                                  Steer: {item().steering_note}
                                 </div>
                               </Tooltip>
                             </Show>
@@ -1077,21 +1179,21 @@ export function QueueRail(props: QueueRailProps) {
                               <button
                                 type="button"
                                 class="sy-focusable sy-queue-un-btn"
-                                disabled={queueBusy() || (idx() === 0 && !!item.queue_rank)}
+                                disabled={queueBusy() || (idx() === 0 && !!item().queue_rank)}
                                 data-testid="up-next-bump"
-                                onClick={() => void bumpToTop(item)}
+                                onClick={() => void bumpToTop(item())}
                               >
                                 Bump
                               </button>
                               <Show
-                                when={item.held && item.hold_id}
+                                when={item().held && item().hold_id}
                                 fallback={
                                   <button
                                     type="button"
                                     class="sy-focusable sy-queue-un-btn"
                                     disabled={queueBusy()}
                                     data-testid="up-next-hold"
-                                    onClick={() => void holdIssue(item)}
+                                    onClick={() => void holdIssue(item())}
                                   >
                                     Hold
                                   </button>
@@ -1102,7 +1204,7 @@ export function QueueRail(props: QueueRailProps) {
                                   class="sy-focusable sy-queue-un-btn sy-queue-un-btn-amber"
                                   disabled={queueBusy()}
                                   data-testid="up-next-resume"
-                                  onClick={() => void resumeIssue(item)}
+                                  onClick={() => void resumeIssue(item())}
                                 >
                                   Resume
                                 </button>
@@ -1111,20 +1213,20 @@ export function QueueRail(props: QueueRailProps) {
                                 type="button"
                                 class={[
                                   'sy-focusable sy-queue-un-btn',
-                                  { 'sy-queue-un-btn-active': steeringIssueId() === item.issue_id },
+                                  { 'sy-queue-un-btn-active': steeringIssueId() === item().issue_id },
                                 ]}
                                 data-testid="up-next-steer"
-                                onClick={() => toggleSteerForm(item)}
+                                onClick={() => toggleSteerForm(item())}
                               >
                                 Steer
                               </button>
                             </div>
 
-                            <Show when={steeringIssueId() === item.issue_id}>
+                            <Show when={steeringIssueId() === item().issue_id}>
                               <form
                                 class="sy-queue-un-form"
                                 data-testid="up-next-steer-form"
-                                onSubmit={(ev) => void saveSteer(item, ev)}
+                                onSubmit={(ev) => void saveSteer(item(), ev)}
                               >
                                 <div class="sy-queue-un-grid">
                                   <label class="sy-queue-un-field">
@@ -1185,10 +1287,10 @@ export function QueueRail(props: QueueRailProps) {
                                     onChange={(ev) => setSteerMachine(ev.currentTarget.value)}
                                   >
                                     <option value="">Auto</option>
-                                    <For each={app.fleet.workers()}>
+                                    <For each={app.fleet.workers()} keyed={(w) => w.id}>
                                       {(w) => (
-                                        <option value={w.name}>
-                                          {w.name} ({w.os})
+                                        <option value={w().name}>
+                                          {w().name} ({w().os})
                                         </option>
                                       )}
                                     </For>

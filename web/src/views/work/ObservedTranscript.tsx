@@ -3,6 +3,7 @@ import { useApp } from '../../core/app-context';
 import type { ActivityNode } from '../../core/models/activity.models';
 import { OBSERVED_RENEW_MS } from '../../core/state/observed-transcript.store';
 import { BackgroundJobs } from '../../features/chat/background-jobs/BackgroundJobs';
+import { SubagentTabStrip, type SubagentTabEntry } from '../../features/chat/background-jobs/SubagentTabStrip';
 import { SubagentTranscript } from '../../features/chat/background-jobs/SubagentTranscript';
 import { ChatTranscript } from '../../features/chat/transcript/ChatTranscript';
 
@@ -16,38 +17,63 @@ export interface ObservedTranscriptProps {
  * An observed session's live transcript, read-only (SYR-XHAHC): prompts, replies and tool
  * calls as the agent writes them to its own session file, relayed within a couple of
  * seconds. When a sub-agent is focused (from the Work Queue or the background-jobs dock),
- * shows the sub-agent's live transcript with a one-click return to main.
+ * opens it in a secondary sub-tab strip inside this session tab.
  */
 export function ObservedTranscript(props: ObservedTranscriptProps) {
   const app = useApp();
 
   const view = createMemo(() => app.observed.views()[props.taskId]);
   const activity = createMemo(() => app.activity.forTask(props.taskId));
-  const [lastJob, setLastJob] = createSignal<ActivityNode | null>(null);
+  const [cachedJobs, setCachedJobs] = createSignal<Record<string, ActivityNode>>({});
+  const [openSubIds, setOpenSubIds] = createSignal<string[]>([]);
 
   const focusedJobId = createMemo(() => app.ui.focusedSubagent()[props.taskId] ?? null);
-  const focusedJob = createMemo(() => {
-    const id = focusedJobId();
-    if (!id) return null;
+  const jobById = (id: string): ActivityNode | null => {
     const live = (activity()?.nodes ?? []).find((j) => j.id === id);
     if (live) return live;
-    const prev = lastJob();
-    return prev && prev.id === id ? prev : null;
+    return cachedJobs()[id] ?? null;
+  };
+  const focusedJob = createMemo(() => {
+    const id = focusedJobId();
+    return id ? jobById(id) : null;
   });
 
+  const subTabs = createMemo<SubagentTabEntry[]>(() =>
+    openSubIds().map((id) => ({ id, job: jobById(id) })),
+  );
+
+  // Remember live node metadata so closed/finished sub-agent tabs keep their title.
   createEffect(
-    () => {
-      const id = focusedJobId();
-      return id ? (activity()?.nodes ?? []).find((j) => j.id === id) ?? null : null;
-    },
-    (live) => {
-      if (live) setLastJob(live);
+    () => activity()?.nodes ?? [],
+    (nodes) => {
+      if (!nodes.length) return;
+      setCachedJobs((prev) => {
+        let next = prev;
+        for (const n of nodes) {
+          if (n.kind === 'subagent' || n.kind === 'agent') {
+            if (next === prev) next = { ...prev };
+            next[n.id] = n;
+          }
+        }
+        return next;
+      });
     },
   );
 
+  // Auto-add any focused sub-agent to the session's sub-tab strip.
+  createEffect(
+    () => focusedJobId(),
+    (id) => {
+      if (!id) return;
+      setOpenSubIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    },
+  );
+
+  // Reset open sub-tabs when switching to a different parent task.
   createEffect(
     () => props.taskId,
     (id) => {
+      setOpenSubIds([]);
       void app.observed.load(id);
       const timer = setInterval(() => void app.observed.load(id), OBSERVED_RENEW_MS);
       return () => clearInterval(timer);
@@ -56,6 +82,14 @@ export function ObservedTranscript(props: ObservedTranscriptProps) {
 
   const focusSubagent = (jobId: string | null) => {
     app.ui.focusSubagent(props.taskId, jobId);
+  };
+
+  const closeSubTab = (jobId: string) => {
+    const remaining = openSubIds().filter((id) => id !== jobId);
+    setOpenSubIds(remaining);
+    if (focusedJobId() === jobId) {
+      focusSubagent(remaining.length ? remaining[remaining.length - 1] : null);
+    }
   };
 
   return (
@@ -96,6 +130,12 @@ export function ObservedTranscript(props: ObservedTranscriptProps) {
                   {v().truncated ? ' (latest part only)' : ''}. Steer it from its own app or
                   terminal, or Adopt it into Syre.
                 </p>
+                <SubagentTabStrip
+                  tabs={subTabs()}
+                  activeId={focusedJobId()}
+                  onSelect={focusSubagent}
+                  onClose={closeSubTab}
+                />
                 <Show
                   when={focusedJobId()}
                   fallback={
@@ -116,7 +156,6 @@ export function ObservedTranscript(props: ObservedTranscriptProps) {
                       jobId={subId()}
                       job={focusedJob()}
                       agent={props.agent ?? ''}
-                      onBack={() => focusSubagent(null)}
                     />
                   )}
                 </Show>

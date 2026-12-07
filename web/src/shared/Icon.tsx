@@ -56,6 +56,11 @@ const ICONS: Record<string, IconDef> = {
       { kind: 'path', d: 'M3 4.5 6.8 8 3 11.5M8.2 11.5H13', stroke: 'currentColor', strokeWidth: '1.5', strokeLinecap: 'round', strokeLinejoin: 'round' },
     ],
   },
+  bolt: {
+    shapes: [
+      { kind: 'path', d: 'M9.2 1.8 3.8 9h4l-.8 5.2L12.4 7h-4l.8-5.2Z', stroke: 'currentColor', strokeWidth: '1.4', strokeLinejoin: 'round' },
+    ],
+  },
   mock: {
     svgClass: 'text-[var(--sy-violet)]',
     shapes: [

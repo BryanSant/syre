@@ -135,35 +135,35 @@ export function FleetStrip() {
             </a>
           </Tooltip>
 
-          <For each={machines()}>
+          <For each={machines()} keyed={(m) => m.worker.id}>
             {(m) => (
               <span class="inline-flex items-center gap-1.5">
-                <Tooltip text={m.reason}>
+                <Tooltip text={m().reason}>
                   <a
-                    href={`/fleet/${encodeURIComponent(m.sid)}`}
+                    href={`/fleet/${encodeURIComponent(m().sid)}`}
                     class={[
                       'inline-flex items-center gap-1.5 no-underline hover:underline',
                       {
-                        'text-[var(--sy-amber)]': m.tone === 'warn',
-                        'text-[var(--sy-text-muted)]': m.tone === 'stale',
-                        'text-[var(--sy-text-secondary)]': m.tone === 'muted',
+                        'text-[var(--sy-amber)]': m().tone === 'warn',
+                        'text-[var(--sy-text-muted)]': m().tone === 'stale',
+                        'text-[var(--sy-text-secondary)]': m().tone === 'muted',
                       },
                     ]}
                     data-testid="footer-machine"
                   >
                     <span aria-hidden="true" class="inline-flex">
-                      <LoadAvatar machine={m.machine} size={14} />
+                      <LoadAvatar machine={m().machine} size={14} />
                     </span>
-                    {m.text}
-                    <Show when={m.loadPct !== null}>
-                      <span class="font-mono-ide fs-11" style={{ color: m.loadColor }}>
-                        {m.loadPct}%<span class="sy-sr-only"> load</span>
+                    {m().text}
+                    <Show when={m().loadPct !== null}>
+                      <span class="font-mono-ide fs-11" style={{ color: m().loadColor }}>
+                        {m().loadPct}%<span class="sy-sr-only"> load</span>
                       </span>
                     </Show>
                   </a>
                 </Tooltip>
-                <Show when={m.worker.status === 'online'}>
-                  <ShareDial worker={m.worker} dropUp={true} />
+                <Show when={m().worker.status === 'online'}>
+                  <ShareDial worker={m().worker} dropUp={true} />
                 </Show>
               </span>
             )}

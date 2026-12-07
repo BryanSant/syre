@@ -113,6 +113,10 @@ export interface StoryLine {
   nowWrap?: boolean;
   /** The narration line was written by the orchestrator. */
   nowByOrchestrator: boolean;
+  /** True when the row is showing a stall/quiet notice that overrides the collapsed summary. */
+  stalled?: boolean;
+  /** Elapsed duration shown right-justified at the end of the row ("3m", "1h 4m"). */
+  elapsed?: string;
   state: SpinnerState;
   /** True during the brief fade-out at the end of DONE_HOLD_MS before replacing with idle. */
   doneFading: boolean;
@@ -306,11 +310,10 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
   }
 
   const detail = spinnerDetailOf(it.activity);
-  if (it.nowSource !== 'orchestrator') now = withDetail(now, state, detail);
-  if (it.nowSource !== 'orchestrator' && (state === 'thinking' || state === 'working')) {
+  let elapsed = '';
+  if (it.nowSource !== 'orchestrator' && (state === 'thinking' || state === 'working' || state === 'waiting')) {
     const sinceMs = epochMs(it.activity.since);
-    const elapsed = sinceMs > 0 ? formatElapsed(inp.now - sinceMs) : '';
-    if (elapsed && now) now = `${now} · ${elapsed}`;
+    elapsed = sinceMs > 0 ? formatElapsed(inp.now - sinceMs) : '';
   }
   // A quiet, waiting, interrupted or stalled session says so (the same line as the board).
   const stall = inp.stallOf?.(`${it.kind}:${it.id}`);
@@ -324,6 +327,10 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
   const agent = it.agent || mi?.agent || '';
   const base: NodeLineBase = { it, mi, project, machines, agent, now: inp.now, keyPrefix: `${it.kind}:${it.id}` };
   const nodeChildren = nodeLines(base, childrenByParent(it.activity.nodes ?? []), '');
+  const childSummary = nodeChildren.length ? childSummaryOf(nodeChildren) : undefined;
+  if (it.nowSource !== 'orchestrator' && !stallLine && !childSummary) {
+    now = withDetail(now, state, detail);
+  }
   return {
     key: `${it.kind}:${it.id}`,
     id: it.id,
@@ -337,6 +344,8 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     nowTooltipTitle,
     nowWrap,
     nowByOrchestrator: it.nowSource === 'orchestrator',
+    stalled: !!stallLine,
+    elapsed: elapsed || undefined,
     state,
     doneFading,
     settled: aliveDone && (state === 'done' || state === 'idle'),
@@ -353,7 +362,8 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     terminal: false,
     parentTaskId: mi?.parentTaskId,
     children: nodeChildren.length ? nodeChildren : undefined,
-    childSummary: nodeChildren.length ? childSummaryOf(nodeChildren) : undefined,
+    childSummary,
+    collapsedByDefault: nodeChildren.length ? true : undefined,
     item: mi,
   };
 }
@@ -395,15 +405,35 @@ function nodeTitle(n: ActivityNode): string {
   }
 }
 
+/** Builds the orbiting sub-agents and shell badge detail for a sub-agent's own children. */
+function childSpinnerDetail(children: readonly StoryLine[]): SpinnerDetail | null {
+  let shells = 0;
+  let shellsBusy = 0;
+  const subs: ('thinking' | 'working' | 'speaking' | 'asking')[] = [];
+  const walk = (list: readonly StoryLine[]) => {
+    for (const c of list) {
+      if (c.nodeKind === 'shell') {
+        shells++;
+        if (c.state === 'working') shellsBusy++;
+      } else if (c.nodeKind === 'subagent' || c.nodeKind === 'agent' || !c.nodeKind) {
+        if (c.state === 'thinking' || c.state === 'working' || c.state === 'speaking' || c.state === 'asking') {
+          subs.push(c.state);
+        }
+      }
+      if (c.children?.length) walk(c.children);
+    }
+  };
+  walk(children);
+  return shells || subs.length ? { shells, shellsBusy, subs } : null;
+}
+
 /**
  * The lines of a session's tree under parent ('' for the session's row), in the order
  * syred sent them, each with its own children. Running nodes only (a finished one is in
- * the chat's jobs dock). The servers of one parent are one line, collapsed: they are the
- * agent's own helpers, not work.
+ * the chat's jobs dock).
  */
 function nodeLines(b: NodeLineBase, kids: Map<string, ActivityNode[]>, parent: string): StoryLine[] {
   const out: StoryLine[] = [];
-  const servers: StoryLine[] = [];
   for (const n of kids.get(parent) ?? []) {
     if (isNodeFinished(n)) continue;
     const state = nodeSpinnerState(n);
@@ -430,7 +460,8 @@ function nodeLines(b: NodeLineBase, kids: Map<string, ActivityNode[]>, parent: s
       sid: b.it.sid,
       kind: b.it.kind,
       title,
-      now: elapsed ? `${now} · ${elapsed}` : now,
+      now,
+      elapsed: elapsed || undefined,
       nowTitle: n.label || n.command || title,
       nowByOrchestrator: false,
       state,
@@ -441,7 +472,7 @@ function nodeLines(b: NodeLineBase, kids: Map<string, ActivityNode[]>, parent: s
       workerId: b.it.workerId || '',
       project: b.project,
       machines: b.machines,
-      detail: null,
+      detail: children.length ? childSpinnerDetail(children) : null,
       opacity: 1,
       observed: b.it.observed,
       terminal: false,
@@ -449,52 +480,41 @@ function nodeLines(b: NodeLineBase, kids: Map<string, ActivityNode[]>, parent: s
       nodeKind: n.kind,
       children: children.length ? children : undefined,
       childSummary: children.length ? childSummaryOf(children) : undefined,
+      collapsedByDefault: children.length ? true : undefined,
       item: b.mi,
     };
-    if (n.kind === 'server') servers.push(line);
-    else out.push(line);
-  }
-  if (servers.length) {
-    const label = `${servers.length} ${servers.length === 1 ? 'server' : 'servers'}`;
-    out.push({
-      ...servers[0],
-      key: `${b.keyPrefix}:servers:${parent || 'root'}`,
-      title: label,
-      now: 'MCP and language servers the agent runs',
-      nowTitle: servers.map((s) => s.title).join('\n'),
-      nodeId: undefined,
-      nodeKind: 'server',
-      children: servers,
-      childSummary: label,
-      collapsedByDefault: true,
-    });
+    out.push(line);
   }
   return out;
 }
 
-/** "2 agents · 3 shells · 1 task": what hangs under a row (servers and their groups aside). */
+/** "2 agents · 3 shells · 2 servers": recursive summary of everything hanging under a row. */
 export function childSummaryOf(children: readonly StoryLine[]): string {
   let agents = 0;
   let shells = 0;
   let servers = 0;
   let tasks = 0;
-  for (const c of children) {
-    switch (c.nodeKind) {
-      case 'subagent':
-      case 'agent':
-        agents++;
-        break;
-      case 'shell':
-        shells++;
-        break;
-      case 'server':
-        servers += c.children?.length ?? 1;
-        break;
-      case undefined:
-        tasks++;
-        break;
+  const walk = (list: readonly StoryLine[]) => {
+    for (const c of list) {
+      switch (c.nodeKind) {
+        case 'subagent':
+        case 'agent':
+          agents++;
+          break;
+        case 'shell':
+          shells++;
+          break;
+        case 'server':
+          servers++;
+          break;
+        case undefined:
+          tasks++;
+          break;
+      }
+      if (c.children?.length) walk(c.children);
     }
-  }
+  };
+  walk(children);
   const parts: string[] = [];
   if (agents) parts.push(`${agents} ${agents === 1 ? 'agent' : 'agents'}`);
   if (shells) parts.push(`${shells} ${shells === 1 ? 'shell' : 'shells'}`);

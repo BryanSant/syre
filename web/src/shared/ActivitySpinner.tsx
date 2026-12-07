@@ -176,13 +176,13 @@ export function ActivitySpinner(props: ActivitySpinnerProps) {
               <>
                 <Show when={o().dots.length > 0}>
                   <span class="sy-sp-orbit" aria-hidden="true" data-testid="spinner-orbit">
-                    <For each={o().dots}>
+                    <For each={o().dots} keyed={false}>
                       {(d) => (
                         <span
                           class="sy-sp-dot"
-                          data-dot={d.state}
+                          data-dot={d().state}
                           style={{
-                            transform: `rotate(${d.angle}deg) translateY(calc(var(--sy-sz) * -0.633))`,
+                            transform: `rotate(${d().angle}deg) translateY(calc(var(--sy-sz) * -0.633))`,
                           }}
                         />
                       )}

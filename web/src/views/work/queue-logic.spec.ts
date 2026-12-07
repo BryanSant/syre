@@ -978,7 +978,7 @@ describe('stall line in the Work view', () => {
 });
 
 describe('the ownership tree in the Work Queue', () => {
-  it('renders every node with the one recursive row: a shell under its sub-agent, servers in one collapsed group, counts on the parent', () => {
+  it('renders every node as flat typed children (grouped by section in the UI), collapsed by default, with recursive counts and right-aligned elapsed', () => {
     const t = task('w', 'running', { origin: 'external', title: 'Ownership tree' });
     const a = act('w', 'working', {
       nodes: [
@@ -992,15 +992,19 @@ describe('the ownership tree in the Work Queue', () => {
     const line = storyFor([t], [a]).flatMap((p) => p.inFlight).find((l) => l.id === 'w')!;
     expect(line.children?.map((c) => [c.nodeKind, c.title])).toEqual([
       ['subagent', 'Docs'],
+      ['server', 'npx @playwright/mcp@latest'],
+      ['server', 'npx chrome-devtools-mcp'],
       ['shell', 'npm run dev'],
-      ['server', '2 servers'],
     ]);
-    expect(line.childSummary).toBe('1 agent · 1 shell · 2 servers');
+    expect(line.childSummary).toBe('1 agent · 2 shells · 2 servers');
+    expect(line.collapsedByDefault).toBe(true);
     const sub = line.children![0];
     expect(sub.children?.map((c) => c.nodeId)).toEqual(['pid:9:1']);
-    expect(sub.children![0].now).not.toMatch(/\d+d/); // no age from Go's zero time
-    expect(line.children![2].collapsedByDefault).toBe(true);
-    expect(line.children![2].children).toHaveLength(2);
+    expect(sub.elapsed).toBe('2m');
+    expect(sub.detail?.shells).toBe(1);
+    expect(sub.detail?.shellsBusy).toBe(1);
+    expect(sub.children![0].elapsed).toBeUndefined(); // no age from Go's zero time
+    expect(sub.collapsedByDefault).toBe(true);
   });
 });
 
@@ -1035,8 +1039,8 @@ describe('sub-agent child rows in the Work Queue', () => {
       nodeId: 'ta',
       title: 'F4a checks and incidents',
       state: 'working',
+      elapsed: '17m',
     });
-    expect(parent.children![0].now).toContain('Formatting checker.go');
-    expect(parent.children![0].now).toContain('17m');
+    expect(parent.children![0].now).toBe('Formatting checker.go');
   });
 });

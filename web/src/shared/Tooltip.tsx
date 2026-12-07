@@ -89,6 +89,10 @@ export function Tooltip(props: TooltipProps) {
     },
   );
 
+  const hasDisplayClass = createMemo(() =>
+    /\b(block|flex|inline-flex|inline-block|grid|inline-grid|hidden)\b/.test(props.triggerClass ?? ''),
+  );
+
   return (
     <KTooltip
       open={open() && hasContent()}
@@ -105,7 +109,7 @@ export function Tooltip(props: TooltipProps) {
         ref={(el: HTMLSpanElement) => {
           trigger = el;
         }}
-        class={['inline-flex items-center min-w-0 max-w-full', props.triggerClass]}
+        class={[{ 'inline-flex items-center': !hasDisplayClass() }, 'min-w-0 max-w-full', props.triggerClass]}
         onFocusIn={(e: FocusEvent) => {
           const t = e.target as HTMLElement | null;
           if (t?.matches?.(':focus-visible') && allowed()) setOpen(true);

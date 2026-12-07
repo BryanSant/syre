@@ -18,6 +18,7 @@ import { chatAlive } from '../../core/state/activity-logic';
 import { isOrchestratorChat } from '../../core/state/orchestrator.store';
 import { Icon } from '../../shared/Icon';
 import { BackgroundJobs } from './background-jobs/BackgroundJobs';
+import { SubagentTabStrip, type SubagentTabEntry } from './background-jobs/SubagentTabStrip';
 import { SubagentTranscript } from './background-jobs/SubagentTranscript';
 import {
   ChatComposer,
@@ -82,7 +83,8 @@ export function SessionChat(props: SessionChatProps) {
   const [draft, setDraft] = createSignal('');
   const [selection, setSelection] = createSignal<ComposerSelection>(emptySelection());
   const [animateComposer, setAnimateComposer] = createSignal(false);
-  const [lastJob, setLastJob] = createSignal<ActivityNode | null>(null);
+  const [cachedJobs, setCachedJobs] = createSignal<Record<string, ActivityNode>>({});
+  const [openSubIds, setOpenSubIds] = createSignal<string[]>([]);
   const [queuedClearChatId, setQueuedClearChatId] = createSignal<string | null>(null);
 
   let prevChatId: string | null = null;
@@ -99,17 +101,30 @@ export function SessionChat(props: SessionChatProps) {
   const activity = createMemo(() => app.activity.forChat(props.chatId));
 
   const focusedJobId = createMemo(() => app.ui.focusedSubagent()[props.chatId] ?? null);
-  const focusedJob = createMemo(() => {
-    const id = focusedJobId();
-    if (!id) return null;
+  const jobById = (id: string): ActivityNode | null => {
     const live = (activity()?.nodes ?? []).find((j) => j.id === id);
     if (live) return live;
-    const prev = lastJob();
-    return prev && prev.id === id ? prev : null;
+    return cachedJobs()[id] ?? null;
+  };
+  const focusedJob = createMemo(() => {
+    const id = focusedJobId();
+    return id ? jobById(id) : null;
   });
+
+  const subTabs = createMemo<SubagentTabEntry[]>(() =>
+    openSubIds().map((id) => ({ id, job: jobById(id) })),
+  );
 
   const focusSubagent = (jobId: string | null) => {
     app.ui.focusSubagent(props.chatId, jobId);
+  };
+
+  const closeSubTab = (jobId: string) => {
+    const remaining = openSubIds().filter((id) => id !== jobId);
+    setOpenSubIds(remaining);
+    if (focusedJobId() === jobId) {
+      focusSubagent(remaining.length ? remaining[remaining.length - 1] : null);
+    }
   };
 
   const canRename = createMemo(() => !!session() && !isOrchestratorChat(session()));
@@ -236,12 +251,34 @@ export function SessionChat(props: SessionChatProps) {
 
   // Remember the last snapshot of a focused sub-agent job after it finishes.
   createEffect(
-    () => {
-      const id = focusedJobId();
-      return id ? (activity()?.nodes ?? []).find((j) => j.id === id) ?? null : null;
+    () => activity()?.nodes ?? [],
+    (nodes) => {
+      if (!nodes.length) return;
+      setCachedJobs((prev) => {
+        let next = prev;
+        for (const n of nodes) {
+          if (n.kind === 'subagent' || n.kind === 'agent') {
+            if (next === prev) next = { ...prev };
+            next[n.id] = n;
+          }
+        }
+        return next;
+      });
     },
-    (live) => {
-      if (live) setLastJob(live);
+  );
+
+  createEffect(
+    () => focusedJobId(),
+    (id) => {
+      if (!id) return;
+      setOpenSubIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    },
+  );
+
+  createEffect(
+    () => props.chatId,
+    () => {
+      setOpenSubIds([]);
     },
   );
 
@@ -532,6 +569,12 @@ export function SessionChat(props: SessionChatProps) {
       >
         {(s) => (
           <>
+            <SubagentTabStrip
+              tabs={subTabs()}
+              activeId={focusedJobId()}
+              onSelect={focusSubagent}
+              onClose={closeSubTab}
+            />
             <Show
               when={focusedJobId()}
               fallback={
@@ -568,7 +611,6 @@ export function SessionChat(props: SessionChatProps) {
                   jobId={subId()}
                   job={focusedJob()}
                   agent={s().agent || ''}
-                  onBack={() => focusSubagent(null)}
                 />
               )}
             </Show>
