@@ -59,13 +59,19 @@ exclude-functions = [
 default-signifies-exhaustive = false
 # Open code sets from other modules, not closed enums: a switch handles the codes it
 # cares about.
-ignore-types = '^(github\.com/coder/websocket\.StatusCode|golang\.org/x/sys/windows/svc\.Cmd|encoding/json/jsontext\.Kind)$'
+ignore-types = ['^(github\.com/coder/websocket\.StatusCode|golang\.org/x/sys/windows/svc\.Cmd|encoding/json/jsontext\.Kind)$']
 
 [linters.settings.staticcheck]
 # staticcheck's own defaults, as the standalone staticcheck run had them. The QF
 # quick-fix refactorings (De Morgan, tagged switch, ...) are editor suggestions, not
 # findings.
 checks = ["all", "-ST1000", "-ST1003", "-ST1016", "-ST1020", "-ST1021", "-ST1022", "-ST1023", "-QF*"]
+
+# web/ is the Solid app, not Go. Some npm packages ship a .go file (flatted does), so
+# after `npm ci` `./...` reaches web/node_modules; its issues are not Syre's. Paths are
+# relative to this file (run.relative-path-mode defaults to "cfg").
+[linters.exclusions]
+paths = ['^web/']
 
 # coder/websocket: "You never need to close resp.Body yourself."
 [[linters.exclusions.rules]]
