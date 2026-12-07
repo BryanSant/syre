@@ -278,6 +278,7 @@ func (h *Hub) addChatIssueTools(srv *mcp.Server, cs store.ChatSession) {
 	}
 	h.AddSignalTools(srv, scopedOpts)
 	h.addManagedReadOnlyIssueTools(srv, scopedOpts)
+	h.addCodeBlameTool(srv, chatID, allowedProjects)
 }
 
 func (h *Hub) addManagedReadOnlyIssueTools(srv *mcp.Server, opts IssueMCPOptions) {

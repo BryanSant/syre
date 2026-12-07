@@ -40,7 +40,7 @@ func FetchArtifact(ctx context.Context, host ArtifactHost, req protocol.Artifact
 		protocol.InspectKindEvents, protocol.InspectKindAudit, protocol.InspectKindProfile,
 		protocol.InspectKindPlacement, protocol.InspectKindAttempts, protocol.InspectKindRules,
 		protocol.InspectKindPipeline, protocol.InspectKindDeploy, protocol.InspectKindIncident, protocol.InspectKindRunbook,
-		protocol.InspectKindSnapshot:
+		protocol.InspectKindSnapshot, protocol.InspectKindBlame:
 		return protocol.ArtifactFetchResult{Kind: kind, Error: fmt.Sprintf("the hub serves artifact kind %q", kind)}
 	default:
 		return protocol.ArtifactFetchResult{Kind: kind, Error: fmt.Sprintf("unknown artifact kind %q", kind)}

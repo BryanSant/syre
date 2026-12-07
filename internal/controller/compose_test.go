@@ -46,6 +46,8 @@ var domainPackages = []string{
 	"internal/snapshot/snapshothttp",
 	"internal/review",
 	"internal/review/reviewhttp",
+	"internal/provenance",
+	"internal/provenance/provenancehttp",
 	"internal/worker/hublink",
 	"internal/worker/blob",
 	"internal/worker/check",

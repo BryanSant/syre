@@ -40,6 +40,9 @@ import (
 	"github.com/BryanSant/syre/internal/pipeline/pipelinesql"
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/provenance"
+	"github.com/BryanSant/syre/internal/provenance/provenancehttp"
+	"github.com/BryanSant/syre/internal/provenance/provenancesql"
 	"github.com/BryanSant/syre/internal/registry"
 	"github.com/BryanSant/syre/internal/registry/registryapi"
 	"github.com/BryanSant/syre/internal/registry/registrysql"
@@ -89,6 +92,8 @@ type modules struct {
 	snapshots *snapshot.Service
 	// reviews keeps review rounds, seen files, inline comments and Change Guides.
 	reviews *review.Service
+	// provenance records who wrote each line a merge delivered (Agent Blame).
+	provenance *provenance.Service
 	// pins are the blobs something besides artifact rows still needs (the deploy
 	// domain's live releases): retention keeps them and the artifacts that name them.
 	pins *blob.Pins
@@ -257,6 +262,14 @@ func (h *Hub) compose(cc composeConfig) error {
 		revDeps.Shadows = git // the change is read from the shadow repos
 	}
 	revs := review.New(revDeps)
+	provDeps := provenance.Deps{
+		Store: provenancesql.New(db), Snapshots: snaps, Issues: coreProvenanceIssues{h}, Chats: coreProvenanceChats{h}, Repos: coreProvenanceRepos{h},
+		Fleet: h.dispatch, Lifetime: h.ctx, Logger: h.logger,
+	}
+	if cc.gitDir != "" {
+		provDeps.Shadows = git // the delivered patches are computed in the shadow repos
+	}
+	prov := provenance.New(provDeps)
 	blobs := blob.New(blob.Deps{
 		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: uploadScopes{pipes, snaps}, Downloads: downloadScopes{deploys, git, snaps},
 		Referrers: []blob.Referrer{pipes, pins}, Lifetime: h.ctx, Logger: h.logger,
@@ -324,10 +337,13 @@ func (h *Hub) compose(cc composeConfig) error {
 	events.On(bus, "review.outdate-comments", revs.OnTurnSnapshotted)
 	events.On(bus, "review.forget-deleted-project", revs.OnProjectDeleted)
 	events.On(bus, "review.forget-deleted-repo", revs.OnRepoDeleted)
+	events.On(bus, "provenance.record-merge", prov.OnMergeLanded)
+	events.On(bus, "provenance.forget-deleted-repo", prov.OnRepoDeleted)
+	events.On(bus, "provenance.forget-deleted-project", prov.OnProjectDeleted)
 
 	h.mods = modules{
 		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, githost: git, runbooks: books, maintenance: maint, registry: reg,
-		snapshots: snaps, reviews: revs, pins: pins,
+		snapshots: snaps, reviews: revs, provenance: prov, pins: pins,
 		retention: []retentionStep{{name: "pipeline", batch: func(ctx context.Context, now time.Time, days RetentionDays, limit int) (store.CompactBatchResult, error) {
 			res, err := pipes.Compact(ctx, now, pipeline.Retention{KeepPassed: days.ArtifactRuns, EndedFor: time.Duration(days.PipelineDays) * 24 * time.Hour}, limit)
 			if errors.Is(err, pipeline.ErrKeepUnavailable) {
@@ -346,9 +362,13 @@ func (h *Hub) compose(cc composeConfig) error {
 		}}, {name: "snapshots", batch: func(ctx context.Context, now time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
 			res, err := snaps.Compact(ctx, now, limit)
 			return store.CompactBatchResult{Rows: res.Rows, Items: int(res.Rows), Done: res.Done}, err
+		}}, {name: "provenance", batch: func(ctx context.Context, now time.Time, _ RetentionDays, limit int) (store.CompactBatchResult, error) {
+			res, err := prov.Compact(ctx, now, limit)
+			return store.CompactBatchResult{Rows: res.Rows, Items: int(res.Rows), Done: res.Done}, err
 		}}},
 		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs), githostapi.New(git), runbookhttp.New(books),
-			maintenancehttp.New(maint), snapshothttp.New(snaps), registryapi.NewExternals(externals), alerthttp.New(alerts), reviewhttp.New(revs)},
+			maintenancehttp.New(maint), snapshothttp.New(snaps), registryapi.NewExternals(externals), alerthttp.New(alerts), reviewhttp.New(revs),
+			provenancehttp.New(prov)},
 	}
 	if reg != nil {
 		// Before the blob collector (the pass's last step): what the registry forgets
@@ -373,6 +393,12 @@ func (h *Hub) compose(cc composeConfig) error {
 		// Reviewers that answered (or died) while the hub was down are processed now.
 		if err := revs.Reconcile(ctx); err != nil {
 			h.logger.Warn("reconcile the pending review rounds failed", "err", err)
+		}
+	})
+	h.goBackground(func(ctx context.Context) {
+		// Merges that landed while their provenance was being computed are computed now.
+		if err := prov.Reconcile(ctx); err != nil {
+			h.logger.Warn("reconcile the pending merges' provenance failed", "err", err)
 		}
 	})
 	h.goBackground(func(ctx context.Context) {
