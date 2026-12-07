@@ -203,6 +203,23 @@ type Repo struct {
 	CreatedAt    time.Time `json:"created_at"`
 }
 
+// ConversationChange says how an external session's report relates to the conversation
+// its row showed until now (UpsertExternalTask). A row is an agent process, and its
+// title, summary, git summary and start belong to the conversation it shows.
+type ConversationChange string
+
+const (
+	// ConversationSame: the conversation the row showed. An empty title, summary or git
+	// summary in the report keeps the row's.
+	ConversationSame ConversationChange = "same"
+	// ConversationUnused: a conversation that has taken no prompt yet (ready), so none
+	// of those fields is its own: they are replaced, empty. The row keeps its start.
+	ConversationUnused ConversationChange = "unused"
+	// ConversationSwitched: the row's process moved to another conversation (/clear,
+	// /resume). Those fields are replaced, even empty, and started_at starts again.
+	ConversationSwitched ConversationChange = "switched"
+)
+
 // RepoIdentity is what a repo is known by.
 type RepoIdentity string
 
@@ -860,10 +877,9 @@ type Store interface {
 	// UpsertExternalTask creates or updates the discovered session keyed by (WorkerID,
 	// ExternalID) and returns its task id (id and sid minted on first sight; t.ID and
 	// t.SID are ignored) and its previous status ("" when new). t.Cause is stored.
-	// When reset is true (the process switched conversations via /clear or /resume),
-	// conversation-scoped fields (title, summary, git_summary_json, started_at) are
-	// overwritten even when empty in t.
-	UpsertExternalTask(ctx context.Context, t Task, reset bool) (string, string, error)
+	// change says whether the report still describes the conversation the row showed:
+	// see ConversationChange for the fields it replaces.
+	UpsertExternalTask(ctx context.Context, t Task, change ConversationChange) (string, string, error)
 	UpdateTaskAssignment(ctx context.Context, id, workerID, effectiveDir string) error
 	// UpdateTaskCheckouts persists the checkout paths reported back by the daemon for a task.
 	UpdateTaskCheckouts(ctx context.Context, id string, checkouts []TaskCheckout) error

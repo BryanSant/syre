@@ -290,3 +290,60 @@ func TestObservedSessionClearResetsTitleAndMetadata(t *testing.T) {
 		t.Fatalf("after /clear activity = %+v (ok=%v), want done/Ready", act, ok)
 	}
 }
+
+// A row reports ready on every report until its first prompt: those reports keep the
+// row's start (and leave it no title of an earlier conversation), and only a switch to
+// another conversation starts it again.
+func TestObservedReadyReportsKeepTheRowsStart(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	ctx := context.Background()
+	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")
+	report := func(p protocol.ExternalSessionPayload) store.Task {
+		t.Helper()
+		p.ExternalID, p.Agent, p.Cwd, p.Source = "agy-1", "agy", "/w", protocol.ObservedSourceTranscript
+		th.h.handleExternalSession(ctx, "w-obs", p)
+		task, err := th.st.GetExternalTask(ctx, "w-obs", "agy-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if task.StartedAt == nil {
+			t.Fatalf("no start: %+v", task)
+		}
+		return task
+	}
+	first := report(protocol.ExternalSessionPayload{Status: protocol.ChatStatusReady})
+	again := report(protocol.ExternalSessionPayload{Status: protocol.ChatStatusReady, Model: "gemini-4-neon"})
+	if !again.StartedAt.Equal(*first.StartedAt) {
+		t.Fatalf("a second ready report moved the start: %v -> %v", first.StartedAt, again.StartedAt)
+	}
+	worked := report(protocol.ExternalSessionPayload{Status: protocol.ChatStatusWorking, Title: "Fix the flicker", Activity: protocol.ActivityNew})
+	if worked.Title != "Fix the flicker" || !worked.StartedAt.Equal(*first.StartedAt) {
+		t.Fatalf("the first prompt: %+v", worked)
+	}
+	cleared := report(protocol.ExternalSessionPayload{Status: protocol.ChatStatusReady, Reset: true, Activity: protocol.ActivityNew})
+	if cleared.Title != "" || !cleared.StartedAt.After(*first.StartedAt) {
+		t.Fatalf("after /clear: title %q start %v (was %v); want no title, a later start", cleared.Title, cleared.StartedAt, first.StartedAt)
+	}
+	idle := report(protocol.ExternalSessionPayload{Status: protocol.ChatStatusReady})
+	if !idle.StartedAt.Equal(*cleared.StartedAt) {
+		t.Fatalf("a ready report after /clear moved the start: %v -> %v", cleared.StartedAt, idle.StartedAt)
+	}
+}
+
+func TestConversationChange(t *testing.T) {
+	for _, tc := range []struct {
+		p    protocol.ExternalSessionPayload
+		want store.ConversationChange
+	}{
+		{protocol.ExternalSessionPayload{Status: protocol.ChatStatusWorking}, store.ConversationSame},
+		{protocol.ExternalSessionPayload{Status: protocol.ChatStatusIdle}, store.ConversationSame},
+		{protocol.ExternalSessionPayload{Status: protocol.ChatStatusReady}, store.ConversationUnused},
+		{protocol.ExternalSessionPayload{Status: protocol.ChatStatusReady, Reset: true}, store.ConversationSwitched},
+		{protocol.ExternalSessionPayload{Status: protocol.ChatStatusWorking, Reset: true}, store.ConversationSwitched},
+	} {
+		if got := conversationChange(tc.p); got != tc.want {
+			t.Errorf("conversationChange(status %q, reset %v) = %q, want %q", tc.p.Status, tc.p.Reset, got, tc.want)
+		}
+	}
+}

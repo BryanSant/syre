@@ -77,8 +77,7 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		// Observed sessions change state on their own: the agent (or its user) drives them.
 		Cause: &store.Cause{Actor: store.ActorAgent, Source: "observed:" + string(p.Source), Confidence: store.ConfidenceLikely},
 	}
-	reset := p.Reset || p.Status == protocol.ChatStatusReady
-	taskID, prev, err := h.store.UpsertExternalTask(ctx, t, reset)
+	taskID, prev, err := h.store.UpsertExternalTask(ctx, t, conversationChange(p))
 	if err != nil {
 		h.logger.Warn("record external session", "worker_id", workerID, "external_id", p.ExternalID, "err", err)
 		return
@@ -113,6 +112,21 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 	if activeChanged && workerID != "" {
 		h.refreshWorkerActive(ctx, workerID)
 	}
+}
+
+// conversationChange says whether an observed report still describes the conversation
+// its row showed: Reset when the row's process moved to another (/clear, /resume); a
+// ready report's conversation has taken no prompt, so nothing the row shows is its own
+// (as when syred restarted after a /clear it didn't see). Only a switch restarts the
+// row's start: a row is ready on every report until its first prompt.
+func conversationChange(p protocol.ExternalSessionPayload) store.ConversationChange {
+	switch {
+	case p.Reset:
+		return store.ConversationSwitched
+	case p.Status == protocol.ChatStatusReady:
+		return store.ConversationUnused
+	}
+	return store.ConversationSame
 }
 
 func externalStatusActive(status string) bool {
