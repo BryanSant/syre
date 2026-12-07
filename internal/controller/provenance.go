@@ -15,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/provenance"
+	"github.com/BryanSant/syre/internal/review"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -130,6 +131,45 @@ func (c coreProvenanceRepos) Repo(ctx context.Context, ref string) (provenance.R
 	return provenance.Repo{ID: r.ID, Name: r.Name}, nil
 }
 
+// reviewComments is provenance.Reviews over the review domain: the inline comments of the
+// work a landed merge delivered.
+type reviewComments struct{ revs *review.Service }
+
+func (r reviewComments) Comments(ctx context.Context, taskID, issueID string) ([]provenance.ReviewComment, error) {
+	all, err := r.revs.Delivered(ctx, taskID, issueID)
+	if errors.Is(err, review.ErrNotFound) {
+		return nil, fmt.Errorf("%w: %w", provenance.ErrNotFound, err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]provenance.ReviewComment, 0, len(all))
+	for _, c := range all {
+		pc := provenance.ReviewComment{ID: c.ID, SID: c.SID, RepoID: c.RepoID, Path: c.Path, LineStart: c.LineStart, LineEnd: c.LineEnd,
+			Commit: c.Commit, Author: c.Author, Body: c.Body, Round: c.SentRound, At: c.CreatedAt}
+		switch c.Side {
+		case review.SideOld:
+			pc.Side = provenance.SideOld
+		case review.SideNew:
+			pc.Side = provenance.SideNew
+		case review.SideFile:
+			pc.Side, pc.LineStart, pc.LineEnd = provenance.SideFile, 0, 0
+		}
+		switch c.Status {
+		case review.CommentSent:
+			pc.Status = provenance.CommentSent
+		case review.CommentOutdated:
+			pc.Status = provenance.CommentOutdated
+		case review.CommentResolved:
+			pc.Status = provenance.CommentResolved
+		case review.CommentOpen:
+			continue // never left the review
+		}
+		out = append(out, pc)
+	}
+	return out, nil
+}
+
 // --- trailers ----------------------------------------------------------------------------
 
 // commitMessage is msg with the provenance trailers of t's work (Syre-Issue, Syre-Chat)
@@ -167,12 +207,24 @@ func (h *Hub) taskIssueID(ctx context.Context, taskID string) string {
 
 // --- lookups -------------------------------------------------------------------------------
 
-// blameTextCap bounds a rendered blame (well under 200 tokens).
-const blameTextCap = 640
+// blameTextCap bounds a rendered blame: under 200 tokens (tokenbudget's four bytes a
+// token).
+const blameTextCap = 780
 
-// renderBlame is a line's blame in a few lines for an agent.
+// blameLine is one line of a rendered blame; drop orders what goes first when the text is
+// over its cap (0: never).
+type blameLine struct {
+	text string
+	drop int
+}
+
+// renderBlame is a line's blame in a few lines for an agent: who wrote it, the prompt, the
+// summary, the pinned decisions, the review comments on it, where it landed. Over the cap,
+// the least telling lines go first (a second review comment and decision, the summary, the
+// prompt), whole.
 func renderBlame(b provenance.LineBlame) string {
-	var lines []string
+	var lines []blameLine
+	add := func(drop int, text string) { lines = append(lines, blameLine{text: text, drop: drop}) }
 	head := fmt.Sprintf("%s %s:%d %s", b.Repo, b.Path, b.Line, b.Confidence)
 	switch b.Confidence {
 	case provenance.ConfidenceFingerprint:
@@ -185,7 +237,7 @@ func renderBlame(b provenance.LineBlame) string {
 		head += " (the commit's trailers)"
 	case provenance.ConfidenceExact, provenance.ConfidenceNone:
 	}
-	lines = append(lines, head)
+	add(0, head)
 	if m := b.Merge; m != nil {
 		var who []string
 		if m.IssueSID != "" {
@@ -207,28 +259,58 @@ func renderBlame(b provenance.LineBlame) string {
 		if a := strings.TrimSpace(agent + " " + model); a != "" {
 			who = append(who, a)
 		}
-		lines = append(lines, strings.Join(who, ", "))
+		add(0, strings.Join(who, ", "))
 		if b.Hunk != nil && b.Hunk.Prompt != "" {
-			lines = append(lines, "prompt: "+provenance.Snip(b.Hunk.Prompt, 120))
+			add(4, "prompt: "+provenance.Snip(b.Hunk.Prompt, 120))
 		}
 		if m.Summary != "" {
-			lines = append(lines, "summary: "+provenance.Snip(m.Summary, 120))
+			add(5, "summary: "+provenance.Snip(m.Summary, 120))
 		}
 		for i, d := range m.Decisions {
 			if i == 2 {
-				lines = append(lines, fmt.Sprintf("(+%d more decisions: issue_get %s)", len(m.Decisions)-2, m.IssueSID))
+				add(8, fmt.Sprintf("(+%d more decisions: issue_get %s)", len(m.Decisions)-2, m.IssueSID))
 				break
 			}
-			lines = append(lines, "decision: "+provenance.Snip(d.Body, 100))
+			add(6+i, "decision: "+provenance.Snip(d.Body, 100))
+		}
+		for i, c := range b.Comments {
+			if i == 2 {
+				add(9, fmt.Sprintf("(+%d more review comments)", len(b.Comments)-2))
+				break
+			}
+			add(1+6*i, renderReviewComment(c))
 		}
 		if m.Commit != "" {
-			lines = append(lines, fmt.Sprintf("landed %s in %s on %s", m.Commit[:min(12, len(m.Commit))], cmp.Or(m.Branch, "its branch"), m.MergedAt.Format("2006-01-02")))
+			add(2, fmt.Sprintf("landed %s in %s on %s", m.Commit[:min(12, len(m.Commit))], cmp.Or(m.Branch, "its branch"), m.MergedAt.Format("2006-01-02")))
 		}
 	}
 	if b.Note != "" {
-		lines = append(lines, "note: "+b.Note)
+		add(3, "note: "+b.Note)
 	}
-	text := strings.Join(lines, "\n")
+	size := func() int {
+		n := len(lines) - 1
+		for _, l := range lines {
+			n += len(l.text)
+		}
+		return n
+	}
+	for size() > blameTextCap {
+		worst := -1
+		for i, l := range lines {
+			if l.drop > 0 && (worst < 0 || l.drop >= lines[worst].drop) {
+				worst = i
+			}
+		}
+		if worst < 0 {
+			break
+		}
+		lines = slices.Delete(lines, worst, worst+1)
+	}
+	texts := make([]string, len(lines))
+	for i, l := range lines {
+		texts[i] = l.text
+	}
+	text := strings.Join(texts, "\n")
 	if len(text) > blameTextCap {
 		cut := blameTextCap
 		for cut > 0 && !utf8.RuneStart(text[cut]) {
@@ -237,6 +319,24 @@ func renderBlame(b provenance.LineBlame) string {
 		text = text[:cut] + "…"
 	}
 	return text
+}
+
+// renderReviewComment is one review comment on a blamed line: its round, status, author,
+// where it is and the start of its text.
+func renderReviewComment(c provenance.ReviewComment) string {
+	where := "on the file"
+	switch c.Anchor {
+	case provenance.AnchorLine:
+		where = "on this line"
+	case provenance.AnchorHunk:
+		where = fmt.Sprintf("on lines %d-%d", c.Start, c.End)
+	case provenance.AnchorFile:
+	}
+	round := ""
+	if c.Round > 0 {
+		round = " r" + strconv.Itoa(c.Round)
+	}
+	return fmt.Sprintf("review%s %s by %s %s: %s", round, c.Status, provenance.Snip(c.Author, 24), where, provenance.Snip(c.Body, 90))
 }
 
 type codeBlameInput struct {

@@ -60,6 +60,9 @@ type LineBlame struct {
 	Note  string `json:"note,omitempty"`
 	Merge *Merge `json:"merge,omitempty"`
 	Hunk  *Hunk  `json:"hunk,omitempty"`
+	// Comments are the merge's review comments on the line, its hunk or its file, most
+	// closely tied first.
+	Comments []ReviewComment `json:"comments,omitempty"`
 }
 
 // lookup is a repo resolved for a lookup, with its shadow repo.
@@ -106,8 +109,17 @@ func (s *Service) defaultCommit(ctx context.Context, repoID, chat string) (strin
 	return m.Commit, err
 }
 
-// BlameLine says who wrote a line: the merge and turn, and how sure that is.
+// BlameLine says who wrote a line: the merge and turn, how sure that is, and the work's
+// review comments on it.
 func (s *Service) BlameLine(ctx context.Context, q LineQuery) (LineBlame, error) {
+	out, err := s.blameLine(ctx, q)
+	if err != nil {
+		return out, err
+	}
+	return out, s.attachComments(ctx, &out)
+}
+
+func (s *Service) blameLine(ctx context.Context, q LineQuery) (LineBlame, error) {
 	if !gitutil.ValidSnapshotPath(q.Path) || q.Line < 1 {
 		return LineBlame{}, fmt.Errorf("%w: a file's path and a line from 1", ErrInvalid)
 	}

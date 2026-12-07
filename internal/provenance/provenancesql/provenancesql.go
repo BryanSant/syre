@@ -22,7 +22,7 @@ var schema string
 func init() {
 	sqlite.RegisterSchema(sqlite.Schema{File: "provenance.sql", SQL: schema, Storage: []sqlite.StorageKind{{
 		Kind: "provenance", Label: "Provenance (agent blame)", RowBytes: 400,
-		Tables: []string{"provenance_merges", "provenance_hunks", "provenance_repo_settings"},
+		Tables: []string{"provenance_merges", "provenance_hunks", "provenance_comments", "provenance_repo_settings"},
 	}}})
 }
 
@@ -108,8 +108,8 @@ func (s *Store) merges(ctx context.Context, where string, args ...any) ([]proven
 	return out, rows.Err()
 }
 
-// Begin records a landed merge; one recorded already (the event, or the repo's commit)
-// is returned with false.
+// Begin records a landed merge and its review comments; one recorded already (the event,
+// or the repo's commit) is returned with false.
 func (s *Store) Begin(ctx context.Context, m provenance.Merge) (provenance.Merge, bool, error) {
 	chats, err := marshal(append([]string{}, m.Chats...))
 	if err != nil {
@@ -119,7 +119,12 @@ func (s *Store) Begin(ctx context.Context, m provenance.Merge) (provenance.Merge
 	if err != nil {
 		return provenance.Merge{}, false, err
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO provenance_merges (`+mergeCols+`)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return provenance.Merge{}, false, err
+	}
+	defer func() { _ = tx.Rollback() }() //nolint:errcheck // a no-op after Commit
+	res, err := tx.ExecContext(ctx, `INSERT INTO provenance_merges (`+mergeCols+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 		m.ID, m.EventID, m.RepoID, m.ProjectID, m.Commit, m.Branch, m.IssueID, m.IssueSID, m.IssueTitle, m.TaskID, m.TaskSID, m.ChatID,
 		m.ChatSID, chats, m.Agent, m.Model, m.Summary, decisions, m.MachineID, m.State, m.Source, m.From, m.To, m.Error,
@@ -132,8 +137,22 @@ func (s *Store) Begin(ctx context.Context, m provenance.Merge) (provenance.Merge
 		return provenance.Merge{}, false, err
 	}
 	if n == 1 {
+		for _, c := range m.Comments {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO provenance_comments (`+commentCols+`)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+				m.ID, c.ID, c.SID, m.RepoID, c.Path, c.Side, c.LineStart, c.LineEnd, c.Commit, c.Start, c.End, c.Author, c.Body, c.Round, c.Status,
+				formatTime(c.At)); err != nil {
+				return provenance.Merge{}, false, err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return provenance.Merge{}, false, err
+		}
 		got, err := s.Merge(ctx, m.ID)
 		return got, err == nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return provenance.Merge{}, false, err
 	}
 	got, err := scanMerge(s.db.QueryRowContext(ctx, `SELECT `+mergeCols+` FROM provenance_merges
 		WHERE (event_id = ? AND event_id != 0) OR (repo_id = ? AND commit_sha = ? AND commit_sha != '') LIMIT 1`, m.EventID, m.RepoID, m.Commit))
@@ -171,6 +190,12 @@ func (s *Store) Record(ctx context.Context, m provenance.Merge, hunks []provenan
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM provenance_hunks WHERE merge_id = ?`, m.ID); err != nil {
 		return false, err
+	}
+	for _, c := range m.Comments {
+		if _, err := tx.ExecContext(ctx, `UPDATE provenance_comments SET start_line = ?, end_line = ? WHERE merge_id = ? AND comment_id = ?`,
+			c.Start, c.End, m.ID, c.ID); err != nil {
+			return false, err
+		}
 	}
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO provenance_hunks (merge_id, repo_id, path, start_line, line_count, chat_id, chat_sid, seq,
 		turn_id, agent, model, prompt, hunk_hash, lines_json, before_json, after_json, merged_at)
@@ -279,6 +304,33 @@ func (s *Store) PathHunks(ctx context.Context, repoID, path string, limit int) (
 	return s.hunks(ctx, `WHERE repo_id = ? AND path = ? ORDER BY merged_at DESC, id LIMIT ?`, repoID, path, limit)
 }
 
+// --- review comments -----------------------------------------------------------------------
+
+const commentCols = `merge_id, comment_id, comment_sid, repo_id, path, side, line_start, line_end, commit_sha, start_line, end_line, author,
+	body, round, status, created_at`
+
+// Comments are a merge's review comments of a file ("": every file), oldest first.
+func (s *Store) Comments(ctx context.Context, mergeID, path string) ([]provenance.ReviewComment, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+commentCols+` FROM provenance_comments WHERE merge_id = ? AND (? = '' OR path = ?)
+		ORDER BY created_at, comment_id`, mergeID, path, path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }() //nolint:errcheck // read-only
+	var out []provenance.ReviewComment
+	for rows.Next() {
+		var c provenance.ReviewComment
+		var merge, at string
+		if err := rows.Scan(&merge, &c.ID, &c.SID, &c.RepoID, &c.Path, &c.Side, &c.LineStart, &c.LineEnd, &c.Commit, &c.Start, &c.End, &c.Author,
+			&c.Body, &c.Round, &c.Status, &at); err != nil {
+			return nil, err
+		}
+		c.At = parseTime(sql.NullString{String: at, Valid: true})
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // --- deletion -------------------------------------------------------------------------------
 
 // DeleteRepo deletes a repo's merges (their hunks with them) and settings.
@@ -288,6 +340,9 @@ func (s *Store) DeleteRepo(ctx context.Context, repoID string) (int64, error) {
 		return 0, err
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM provenance_hunks WHERE repo_id = ?`, repoID); err != nil {
+		return 0, err
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM provenance_comments WHERE repo_id = ?`, repoID); err != nil {
 		return 0, err
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM provenance_repo_settings WHERE repo_id = ?`, repoID); err != nil {
@@ -307,6 +362,9 @@ func (s *Store) DeleteProject(ctx context.Context, projectID string) (int64, err
 	}
 	defer func() { _ = tx.Rollback() }() //nolint:errcheck // a no-op after Commit
 	if _, err := tx.ExecContext(ctx, `DELETE FROM provenance_hunks WHERE merge_id IN (SELECT id FROM provenance_merges WHERE project_id = ?)`, projectID); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM provenance_comments WHERE merge_id IN (SELECT id FROM provenance_merges WHERE project_id = ?)`, projectID); err != nil {
 		return 0, err
 	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM provenance_merges WHERE project_id = ?`, projectID)

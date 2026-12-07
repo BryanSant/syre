@@ -64,6 +64,30 @@ CREATE INDEX idx_provenance_hunks_path ON provenance_hunks(repo_id, path, merged
 CREATE INDEX idx_provenance_hunks_merge ON provenance_hunks(merge_id, path, start_line);
 CREATE INDEX idx_provenance_hunks_hash ON provenance_hunks(repo_id, path, hunk_hash);
 
+-- The work's review comments when it landed (the review domain's inline comments that were
+-- sent, outdated or resolved), anchored to their file and lines.
+CREATE TABLE provenance_comments (
+    merge_id    TEXT NOT NULL REFERENCES provenance_merges(id) ON DELETE CASCADE,
+    comment_id  TEXT NOT NULL,
+    comment_sid TEXT NOT NULL DEFAULT '',
+    repo_id     TEXT NOT NULL,
+    path        TEXT NOT NULL,
+    side        TEXT NOT NULL CHECK (side IN ('old', 'new', 'file')),
+    line_start  INTEGER NOT NULL DEFAULT 0,      -- the lines it was written on, of commit_sha
+    line_end    INTEGER NOT NULL DEFAULT 0,
+    commit_sha  TEXT NOT NULL DEFAULT '',
+    start_line  INTEGER NOT NULL DEFAULT 0,      -- those lines in the merge's to_sha (0: not there)
+    end_line    INTEGER NOT NULL DEFAULT 0,
+    author      TEXT NOT NULL DEFAULT '',
+    body        TEXT NOT NULL DEFAULT '',        -- the start of its text
+    round       INTEGER NOT NULL DEFAULT 0,      -- the review round that sent it (0: never sent)
+    status      TEXT NOT NULL CHECK (status IN ('sent', 'outdated', 'resolved')),
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (merge_id, comment_id)
+);
+CREATE INDEX idx_provenance_comments_path ON provenance_comments(merge_id, path);
+CREATE INDEX idx_provenance_comments_repo ON provenance_comments(repo_id);
+
 -- A repo's provenance settings (a person's).
 CREATE TABLE provenance_repo_settings (
     repo_id  TEXT PRIMARY KEY,

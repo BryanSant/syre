@@ -37,11 +37,13 @@ type Config struct {
 	PromptRunes   int
 	// MaxCandidates bounds the hunks of a file a fingerprint lookup reads.
 	MaxCandidates int
+	// CommentRunes is how much of a review comment's text a merge keeps.
+	CommentRunes int
 }
 
 // DefaultConfig is the domain's configuration when none is given.
 var DefaultConfig = Config{Settle: 5 * time.Minute, RetryEvery: 15 * time.Second, FetchFor: 24 * time.Hour, MaxFiles: 500,
-	MaxPatchBytes: 8 << 20, MaxFileBytes: 4 << 20, MaxChain: 400, PromptRunes: 240, MaxCandidates: 5000}
+	MaxPatchBytes: 8 << 20, MaxFileBytes: 4 << 20, MaxChain: 400, PromptRunes: 240, MaxCandidates: 5000, CommentRunes: 400}
 
 // Deps is what a Service is built from.
 type Deps struct {
@@ -53,6 +55,8 @@ type Deps struct {
 	Issues    Issues
 	Chats     Chats
 	Repos     Repos
+	// Reviews are the work's review comments (nil: merges are recorded without them).
+	Reviews Reviews
 	// Fleet tells the domain when a machine is back (its pending merges are fetched).
 	Fleet    fleet.Dispatcher
 	Config   Config
@@ -69,6 +73,7 @@ type Service struct {
 	issues    Issues
 	chats     Chats
 	repos     Repos
+	reviews   Reviews
 	cfg       Config
 	lifetime  context.Context
 	logger    *slog.Logger
@@ -83,7 +88,7 @@ type Service struct {
 // New builds the Service; with d.Fleet it computes a machine's pending merges when the
 // machine is current on a new link.
 func New(d Deps) *Service {
-	s := &Service{store: d.Store, shadows: d.Shadows, snapshots: d.Snapshots, issues: d.Issues, chats: d.Chats, repos: d.Repos, cfg: d.Config,
+	s := &Service{store: d.Store, shadows: d.Shadows, snapshots: d.Snapshots, issues: d.Issues, chats: d.Chats, repos: d.Repos, reviews: d.Reviews, cfg: d.Config,
 		lifetime: cmp.Or[context.Context](d.Lifetime, context.Background()), logger: cmp.Or(d.Logger, slog.Default()), now: d.Now,
 		busy: map[string]bool{}, locks: map[string]*sync.Mutex{}}
 	if s.now == nil {
@@ -99,6 +104,7 @@ func New(d Deps) *Service {
 	s.cfg.MaxChain = max(cmp.Or(s.cfg.MaxChain, def.MaxChain), 3)
 	s.cfg.PromptRunes = cmp.Or(s.cfg.PromptRunes, def.PromptRunes)
 	s.cfg.MaxCandidates = cmp.Or(s.cfg.MaxCandidates, def.MaxCandidates)
+	s.cfg.CommentRunes = cmp.Or(s.cfg.CommentRunes, def.CommentRunes)
 	if d.Fleet != nil {
 		d.Fleet.Watch("", fleet.Watcher{Current: s.current})
 	}
@@ -123,7 +129,8 @@ func pinRef(commit string) string { return "refs/syre/provenance/" + commit }
 // --- recording ---------------------------------------------------------------------------
 
 // OnMergeLanded records a landed merge (subscriber provenance.record-merge): the work's
-// facts now (issue, chats, summary, pinned decisions), its hunks in the background.
+// facts now (issue, chats, summary, pinned decisions, the review comments that reached the
+// agent or were resolved), its hunks in the background.
 // Idempotent: a merge recorded for the event or the commit already is left as it is.
 func (s *Service) OnMergeLanded(ctx context.Context, m events.Meta, ev events.MergeLanded) error {
 	if ev.RepoID == "" || (ev.TaskID == "" && ev.IssueID == "") {
@@ -141,6 +148,9 @@ func (s *Service) OnMergeLanded(ctx context.Context, m events.Meta, ev events.Me
 		Summary: w.Summary, Decisions: w.Decisions, MachineID: w.MachineID, State: MergePending, MergedAt: cmp.Or(m.At, s.now()).UTC()}
 	if gitutil.ValidObjectName(ev.SHA) {
 		merge.Commit = ev.SHA
+	}
+	if merge.Comments, err = s.workComments(ctx, ev.TaskID, ev.IssueID, ev.RepoID); err != nil {
+		return err
 	}
 	if n := len(w.Chats); n > 0 {
 		if c, err := s.chats.Chat(ctx, w.Chats[n-1]); err == nil {
@@ -250,9 +260,15 @@ func (s *Service) process(ctx context.Context, id string, settle bool) error {
 	}
 	m.From, m.To, m.Source = from, to, source
 	var hunks []Hunk
+	if m.Comments, err = s.store.Comments(ctx, m.ID, ""); err != nil {
+		return err
+	}
 	if to != "" {
 		unlock := s.lock("shadow:" + m.RepoID)
 		hunks, err = s.attribute(ctx, m, dir, from, to, rows)
+		if err == nil {
+			m.Comments = anchorComments(ctx, dir, to, m.Comments)
+		}
 		unlock()
 		if err != nil {
 			return err

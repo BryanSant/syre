@@ -271,7 +271,7 @@ func (h *Hub) compose(cc composeConfig) error {
 	revs := review.New(revDeps)
 	provDeps := provenance.Deps{
 		Store: provenancesql.New(db), Snapshots: snaps, Issues: coreProvenanceIssues{h}, Chats: coreProvenanceChats{h}, Repos: coreProvenanceRepos{h},
-		Fleet: h.dispatch, Lifetime: h.ctx, Logger: h.logger,
+		Reviews: reviewComments{revs}, Fleet: h.dispatch, Lifetime: h.ctx, Logger: h.logger,
 	}
 	if cc.gitDir != "" {
 		provDeps.Shadows = git // the delivered patches are computed in the shadow repos

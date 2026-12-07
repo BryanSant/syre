@@ -128,6 +128,30 @@ func (s *Service) Comments(ctx context.Context, task string, status CommentStatu
 	return out, nil
 }
 
+// Delivered are the comments of the review of the work a task (else an issue) delivered
+// that reached the agent or a person settled: sent, outdated (sent, then a turn changed
+// their lines) and resolved, oldest first. Open comments never left the review. What the
+// provenance domain records with a landed merge.
+func (s *Service) Delivered(ctx context.Context, taskID, issueID string) ([]Comment, error) {
+	sub, err := s.subject(ctx, SubjectRef{Task: taskID, Issue: issueID})
+	if err != nil {
+		return nil, err
+	}
+	all, err := s.store.Comments(ctx, sub.Kind, sub.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := []Comment{}
+	for _, c := range all {
+		switch c.Status {
+		case CommentSent, CommentOutdated, CommentResolved:
+			out = append(out, c)
+		case CommentOpen:
+		}
+	}
+	return out, nil
+}
+
 // CommentPatch changes a comment: its body (while open), or its status (open or
 // resolved: a person resolves a comment, or opens it again).
 type CommentPatch struct {

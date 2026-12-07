@@ -91,6 +91,70 @@ type Decision struct {
 	At     time.Time `json:"at"`
 }
 
+// CommentStatus is where one of the work's review comments was when the work landed.
+type CommentStatus string
+
+const (
+	// CommentSent: a Request changes carried it to the agent (Round).
+	CommentSent CommentStatus = "sent"
+	// CommentOutdated: sent, then a later turn changed the lines it is on.
+	CommentOutdated CommentStatus = "outdated"
+	// CommentResolved: a person marked it done.
+	CommentResolved CommentStatus = "resolved"
+)
+
+// CommentSide is the side of the diff a review comment was written on.
+type CommentSide string
+
+const (
+	// SideOld: lines of the diff's start.
+	SideOld CommentSide = "old"
+	// SideNew: lines of the diff's end.
+	SideNew CommentSide = "new"
+	// SideFile: the file as a whole.
+	SideFile CommentSide = "file"
+)
+
+// CommentAnchor is how a lookup ties a review comment to the blamed line.
+type CommentAnchor string
+
+const (
+	// AnchorLine: the comment's lines hold the blamed line.
+	AnchorLine CommentAnchor = "line"
+	// AnchorHunk: the comment's lines overlap the hunk the blamed line is in.
+	AnchorHunk CommentAnchor = "hunk"
+	// AnchorFile: a comment on the blamed line's file as a whole.
+	AnchorFile CommentAnchor = "file"
+)
+
+// ReviewComment is one of the work's review comments, as it was when the work landed: the
+// review domain's inline comment, kept with the merge after the review is gone.
+type ReviewComment struct {
+	ID     string      `json:"id"`
+	SID    string      `json:"sid,omitempty"`
+	RepoID string      `json:"-"`
+	Path   string      `json:"path"`
+	Side   CommentSide `json:"side"`
+	// LineStart and LineEnd are the lines it was written on, of Commit (none for a file
+	// comment).
+	LineStart int    `json:"line_start,omitzero"`
+	LineEnd   int    `json:"line_end,omitzero"`
+	Commit    string `json:"commit,omitempty"`
+	// Start and End are those lines in the merge's To, where its hunks' lines are (0: not
+	// there, or not computed).
+	Start  int    `json:"start,omitzero"`
+	End    int    `json:"end,omitzero"`
+	Author string `json:"author"`
+	// Body is the start of the comment's text.
+	Body string `json:"body"`
+	// Round is the review round whose Request changes carried it (0: never sent).
+	Round  int           `json:"round,omitzero"`
+	Status CommentStatus `json:"status"`
+	At     time.Time     `json:"at"`
+	// Anchor is how a lookup tied it to the blamed line (lookups only).
+	Anchor CommentAnchor `json:"anchor,omitempty"`
+}
+
 // Merge is a landed merge the domain records: who delivered what, as it was then.
 type Merge struct {
 	ID        string `json:"id"`
@@ -115,6 +179,9 @@ type Merge struct {
 	// Summary is the issue's resolution (else the task's summary) when it landed.
 	Summary   string     `json:"summary,omitempty"`
 	Decisions []Decision `json:"decisions"`
+	// Comments are the work's review comments of the repo (sent, outdated or resolved)
+	// when it landed: stored beside the merge, returned by lookups of the lines they are on.
+	Comments []ReviewComment `json:"-"`
 	// MachineID is where the work ran (where a missing commit is fetched from).
 	MachineID string     `json:"-"`
 	State     MergeState `json:"state"`
@@ -216,6 +283,13 @@ type Chats interface {
 	Chat(ctx context.Context, ref string) (ChatInfo, error)
 	// Prompts are each turn's first user prompt, by turn id.
 	Prompts(ctx context.Context, chatID string) (map[string]string, error)
+}
+
+// Reviews is what the domain needs of the review domain.
+type Reviews interface {
+	// Comments are the review comments of the work a task (else an issue) delivered that
+	// reached the agent or a person settled (sent, outdated, resolved), oldest first.
+	Comments(ctx context.Context, taskID, issueID string) ([]ReviewComment, error)
 }
 
 // Repo is a repo as the legacy core has it.

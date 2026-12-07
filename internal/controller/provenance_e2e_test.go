@@ -22,8 +22,10 @@ import (
 // the mock agent on a real syred, then delivered by a direct squash merge that carries
 // Syre's trailers. The hub fetches the merged commit from the machine through the
 // snapshot pull path and records which turn wrote each line: a line turn 2 wrote blames
-// to the issue, its chat and turn 2, exactly. After the remote's history is squashed
-// outside Syre, the same line still finds turn 2, by its fingerprint, and says so.
+// to the issue, its chat and turn 2, exactly, with the review comment that asked for it
+// (written on turn 1's line, sent by round 1's Request changes). After the remote's
+// history is squashed outside Syre, the same line still finds turn 2, by its
+// fingerprint, and says so.
 func TestProvenanceEndToEnd(t *testing.T) {
 	cs := newChatServer(t)
 	ctx := context.Background()
@@ -104,7 +106,11 @@ func TestProvenanceEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Turn 2 rewrites notes.md (Request changes reaches the issue's chat as its next turn).
+	// A person comments on turn 1's notes.md:1; turn 2 rewrites notes.md (Request changes,
+	// with the comment, reaches the issue's chat as its next turn).
+	var comment review.Comment
+	_ = json.Unmarshal(rest(http.MethodPost, "/api/tasks/"+task+"/review/comments", map[string]any{"repo": "api", "path": "notes.md", "side": "new",
+		"line_start": 1, "line_end": 1, "commit": head1, "body": "Say which turn wrote this."}, http.StatusCreated), &comment)
 	rest(http.MethodPost, "/api/tasks/"+task+"/review", map[string]any{"decision": "changes_requested", "note": "mock_write notes.md turn two"}, http.StatusOK)
 	waitFor(t, 60*time.Second, "turn 2 on the hub and the issue back in review", func() bool {
 		cur, err := cs.st.GetIssue(ctx, tk.ID)
@@ -160,7 +166,17 @@ func TestProvenanceEndToEnd(t *testing.T) {
 		b.Hunk.ChatSID != author.SID || b.Hunk.Seq != 2 || b.Text != "turn two" || !strings.Contains(b.Hunk.Prompt, "mock_write notes.md turn two") {
 		t.Fatalf("blame of notes.md:1 %+v (merge %+v, hunk %+v)", b, b.Merge, b.Hunk)
 	}
-	if k := blame(url.Values{"path": {"keep.txt"}, "line": {"1"}, "commit": {merged}}); k.Confidence != provenance.ConfidenceExact || k.Hunk == nil || k.Hunk.Seq != 1 {
+	// The review comment on turn 1's line is on the line turn 2 wrote in its place.
+	if len(b.Comments) != 1 {
+		t.Fatalf("blame of notes.md:1 has comments %+v", b.Comments)
+	}
+	if c := b.Comments[0]; c.ID != comment.ID || c.SID != comment.SID || c.Anchor != provenance.AnchorLine || c.Path != "notes.md" || c.LineStart != 1 ||
+		c.Start != 1 || c.Round != 1 || c.Author != comment.Author || c.Body != "Say which turn wrote this." ||
+		(c.Status != provenance.CommentSent && c.Status != provenance.CommentOutdated) {
+		t.Fatalf("the blamed line's comment %+v (written %+v)", c, comment)
+	}
+	if k := blame(url.Values{"path": {"keep.txt"}, "line": {"1"}, "commit": {merged}}); k.Confidence != provenance.ConfidenceExact || k.Hunk == nil || k.Hunk.Seq != 1 ||
+		len(k.Comments) != 0 {
 		t.Fatalf("blame of keep.txt:1 %+v", k)
 	}
 	var fb provenance.FileBlame
@@ -169,7 +185,8 @@ func TestProvenanceEndToEnd(t *testing.T) {
 		t.Fatalf("blame of notes.md %+v", fb)
 	}
 	ins, err := cs.svc.Inspect(ctx, InspectRequest{Kind: protocol.InspectKindBlame, Repo: "api", Path: "notes.md:1"})
-	if err != nil || !strings.Contains(ins.Text, "exact") || !strings.Contains(ins.Text, "turn 2") || !strings.Contains(ins.Text, tk.SID) {
+	if err != nil || !strings.Contains(ins.Text, "exact") || !strings.Contains(ins.Text, "turn 2") || !strings.Contains(ins.Text, tk.SID) ||
+		!strings.Contains(ins.Text, "review r1") || !strings.Contains(ins.Text, "on this line: Say which turn wrote this.") {
 		t.Fatalf("inspect kind=blame %+v %v", ins, err)
 	}
 
@@ -181,5 +198,8 @@ func TestProvenanceEndToEnd(t *testing.T) {
 	if b.Confidence != provenance.ConfidenceFingerprint || b.Hunk == nil || b.Hunk.Seq != 2 || b.Hunk.ChatSID != author.SID ||
 		b.Merge.IssueSID != tk.SID || !strings.Contains(b.Note, "does not have commit") {
 		t.Fatalf("blame after the squash %+v", b)
+	}
+	if len(b.Comments) != 1 || b.Comments[0].ID != comment.ID || b.Comments[0].Anchor != provenance.AnchorHunk {
+		t.Fatalf("the squashed line's comments %+v", b.Comments)
 	}
 }

@@ -8,16 +8,20 @@ import (
 // Store is the domain's persistence (provenancesql). Errors wrap ErrNotFound for what
 // does not exist.
 type Store interface {
-	// Begin records a landed merge (pending). A merge recorded already (the same event,
-	// or the same commit of the repo) is returned as it is, with false.
+	// Begin records a landed merge (pending) with its review comments, in one
+	// transaction. A merge recorded already (the same event, or the same commit of the
+	// repo) is returned as it is, with false.
 	Begin(ctx context.Context, m Merge) (Merge, bool, error)
+	// Comments are a merge's review comments of a file ("": every file), oldest first.
+	Comments(ctx context.Context, mergeID, path string) ([]ReviewComment, error)
 	// Merge finds a merge by id.
 	Merge(ctx context.Context, id string) (Merge, error)
 	// Pending lists the pending merges: of a machine ("": every machine's) that landed
 	// before before (zero: any time).
 	Pending(ctx context.Context, machineID string, before time.Time) ([]Merge, error)
-	// Record stores a pending merge's range, source and hunks and marks it recorded, in
-	// one transaction; false when it was not pending.
+	// Record stores a pending merge's range, source and hunks, and its comments' lines in
+	// its To (m.Comments), and marks it recorded, in one transaction; false when it was not
+	// pending.
 	Record(ctx context.Context, m Merge, hunks []Hunk) (bool, error)
 	// Fail marks a pending merge failed.
 	Fail(ctx context.Context, id, why string) error

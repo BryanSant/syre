@@ -111,6 +111,18 @@ func (fakeChats) Prompts(context.Context, string) (map[string]string, error) {
 	return map[string]string{"t1": "Write B and make A return 10", "t2": "Make B return 22\nand add C"}, nil
 }
 
+// fakeReviews plays the review domain: the work's comments that left the review.
+type fakeReviews struct {
+	mu       sync.Mutex
+	comments []provenance.ReviewComment
+}
+
+func (f *fakeReviews) Comments(context.Context, string, string) ([]provenance.ReviewComment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]provenance.ReviewComment(nil), f.comments...), nil
+}
+
 type fakeRepos struct{}
 
 func (fakeRepos) Repo(_ context.Context, ref string) (provenance.Repo, error) {
@@ -127,9 +139,12 @@ type world struct {
 	base  string // the work's base on main
 	other string // someone else's commit on main meanwhile
 	merge string // the squash merge, with Syre's trailers
-	snaps *fakeSnapshots
-	svc   *provenance.Service
-	store *provenancesql.Store
+	// after1 and after2 are the turns' ends (snapshot commits).
+	after1, after2 string
+	reviews        *fakeReviews
+	snaps          *fakeSnapshots
+	svc            *provenance.Service
+	store          *provenancesql.Store
 }
 
 func newWorld(t *testing.T) *world {
@@ -156,6 +171,7 @@ func newWorld(t *testing.T) *world {
 	w.other = commit(t, dir, "someone else's change")
 	git(t, dir, "checkout", "-q", after2, "--", "a.go", "b.go")
 	w.merge = commit(t, dir, "Write B\n\nSyre-Issue: I1\nSyre-Chat: C1")
+	w.after1, w.after2 = after1, after2
 
 	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	// The chat works in two repos (r2 is the same history, to land it another way).
@@ -179,8 +195,9 @@ func newWorld(t *testing.T) *world {
 	w.store = provenancesql.New(db.DB())
 	work := provenance.Work{ProjectID: "p1", IssueID: "i1", IssueSID: "I1", IssueTitle: "Write B", TaskID: "t1", TaskSID: "T1", MachineID: "m1",
 		Chats: []string{"c1"}, Summary: "B returns 22; C added.", Decisions: []provenance.Decision{{ID: "d1", Author: "C1", Body: "Keep A trivial."}}}
+	w.reviews = &fakeReviews{}
 	w.svc = provenance.New(provenance.Deps{Store: w.store, Shadows: shadows, Snapshots: w.snaps, Issues: fakeIssues{work: work}, Chats: fakeChats{},
-		Repos: fakeRepos{}, Lifetime: ctx})
+		Repos: fakeRepos{}, Reviews: w.reviews, Lifetime: ctx})
 	return w
 }
 
@@ -453,5 +470,95 @@ func TestRecordRebasedDelivery(t *testing.T) {
 	}
 	if want := "d.go:1+3 #1 | e.go:1+3 #2"; strings.Join(got, " | ") != want {
 		t.Fatalf("hunks %s, want %s", strings.Join(got, " | "), want)
+	}
+}
+
+// The work's review comments land with the merge: a comment on turn 1's line that turn 2
+// rewrote follows the rewrite into the merged commit, and a lookup of that line (or of a
+// line of its hunk) returns it; a whole-file comment comes with any line of its file; a
+// comment of another repo, and one on lines the blamed hunk does not hold, do not.
+func TestReviewCommentsOnBlamedLines(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)
+	w.reviews.comments = []provenance.ReviewComment{
+		{ID: "rc1", SID: "RC1", RepoID: "r1", Path: "b.go", Side: provenance.SideNew, LineStart: 3, LineEnd: 3, Commit: w.after1, Author: "alice",
+			Body: "Return 22, not 2.", Round: 1, Status: provenance.CommentOutdated, At: at},
+		{ID: "rc2", SID: "RC2", RepoID: "r1", Path: "b.go", Side: provenance.SideNew, LineStart: 1, LineEnd: 1, Commit: w.after2, Author: "bob",
+			Body: "Name the package.", Round: 2, Status: provenance.CommentSent, At: at.Add(time.Minute)},
+		{ID: "rc3", SID: "RC3", RepoID: "r1", Path: "a.go", Side: provenance.SideFile, Commit: w.after2, Author: "alice",
+			Body: strings.Repeat("Keep A trivial. ", 40), Status: provenance.CommentResolved, At: at.Add(2 * time.Minute)},
+		{ID: "rc4", SID: "RC4", RepoID: "r2", Path: "b.go", Side: provenance.SideNew, LineStart: 3, LineEnd: 3, Commit: w.after1, Author: "carol",
+			Body: "Another repo's.", Round: 1, Status: provenance.CommentSent, At: at},
+	}
+	m := w.land(t, 1, "r1", w.merge)
+	stored, err := w.store.Comments(ctx, m.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range stored {
+		got = append(got, fmt.Sprintf("%s %s:%d-%d", c.ID, c.Path, c.Start, c.End))
+	}
+	// rc1 was on turn 1's line 3, which turn 2 made lines 3-4; rc2 is where it was.
+	if want := "rc1 b.go:3-4 | rc2 b.go:1-1 | rc3 a.go:0-0"; strings.Join(got, " | ") != want {
+		t.Fatalf("stored comments %s, want %s", strings.Join(got, " | "), want)
+	}
+	if n := len([]rune(stored[2].Body)); n != provenance.DefaultConfig.CommentRunes {
+		t.Fatalf("a long comment kept %d runes", n)
+	}
+
+	ids := func(b provenance.LineBlame) string {
+		var out []string
+		for _, c := range b.Comments {
+			out = append(out, c.ID+" "+string(c.Anchor))
+		}
+		return strings.Join(out, ", ")
+	}
+	cases := []struct {
+		path   string
+		line   int
+		commit string
+		want   string
+	}{
+		{"b.go", 3, w.merge, "rc1 line"},
+		{"b.go", 4, w.merge, "rc1 line"},
+		{"b.go", 1, w.merge, "rc2 line"},
+		{"a.go", 4, w.merge, "rc3 file"},
+	}
+	for _, c := range cases {
+		b, err := w.svc.BlameLine(ctx, provenance.LineQuery{Repo: "r1", Path: c.path, Line: c.line, Commit: c.commit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ids(b); got != c.want {
+			t.Errorf("%s:%d comments %q, want %q (%+v)", c.path, c.line, got, c.want, b.Comments)
+		}
+	}
+	b, err := w.svc.BlameLine(ctx, provenance.LineQuery{Repo: "r1", Path: "b.go", Line: 3, Commit: w.merge})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := b.Comments[0]; c.Author != "alice" || c.Round != 1 || c.Status != provenance.CommentOutdated || c.Body != "Return 22, not 2." ||
+		c.LineStart != 3 || c.Commit != w.after1 {
+		t.Fatalf("comment %+v", c)
+	}
+
+	// After a squash outside Syre the line is a fingerprint match: its hunk's comments.
+	squashed := git(t, w.dir, "commit-tree", w.merge+"^{tree}", "-m", "squashed")
+	b, err = w.svc.BlameLine(ctx, provenance.LineQuery{Repo: "r1", Path: "b.go", Line: 4, Commit: squashed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Confidence != provenance.ConfidenceFingerprint || ids(b) != "rc1 hunk" {
+		t.Fatalf("after a squash %s %q", b.Confidence, ids(b))
+	}
+
+	// The comments go with their repo.
+	if err := w.svc.OnRepoDeleted(ctx, events.Meta{}, events.RepoDeleted{RepoID: "r1"}); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := w.store.Comments(ctx, m.ID, ""); len(left) != 0 {
+		t.Fatalf("comments after the repo's deletion %+v", left)
 	}
 }
