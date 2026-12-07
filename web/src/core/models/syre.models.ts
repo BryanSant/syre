@@ -653,6 +653,9 @@ export interface Project {
   created_at: string;
 }
 
+/** What a repo is known by (store.RepoIdentity). */
+export type RepoIdentity = 'remote' | 'hosted';
+
 export interface Repo {
   id: string;
   /** Short user-facing ID (shown in the UI); `id` (UUIDv7) keys all state. */
@@ -660,7 +663,14 @@ export interface Repo {
   /** All project IDs linked to this repo (many-to-many). */
   project_ids: string[];
   name: string;
+  /**
+   * What the repo is known by: its remote URL, or the hub that hosts it ('hosted': no
+   * remote_url; machines get the hub's URL when work is dispatched).
+   */
+  identity: RepoIdentity;
   remote_url: string;
+  /** A hosted repo's URL on the hub (git clone it with `syre git-credential`). */
+  clone_url?: string;
   default_branch?: string;
   /**
    * The repo's pipeline stored in Syre (the .syre/pipeline.toml format), for a repo that

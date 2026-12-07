@@ -1534,6 +1534,10 @@ export class ApiClientService {
       pipeline?: string;
       delivery_mode?: string;
       merge_style?: string;
+      /** The hub hosts the new repo (no remote_url). */
+      hosted?: boolean;
+      /** A repository whose branches and tags a new hosted repo starts with. */
+      import_url?: string;
     },
   ): Promise<Repo> {
     return this.request(`/api/projects/${encodeURIComponent(projectId)}/repos`, {

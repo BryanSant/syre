@@ -22,6 +22,7 @@ import {
   renderBranch,
 } from '../../shared/work-context/branch-template';
 import { PipelineRunsDialog } from '../pipeline/PipelineRunsDialog';
+import { credentialHelperCommand, deliveryChoicesFor, isHostedRepo, repoLocation } from '../githost/githost';
 
 /** An example hub-stored pipeline (the .syre/pipeline.toml format). */
 export const PIPELINE_PLACEHOLDER = '[[step]]\nname = "test"\nrun = "go test ./..."';
@@ -153,6 +154,13 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
   const [remoteUrl, setRemoteUrl] = createSignal('');
   const [defaultBranch, setDefaultBranch] = createSignal('');
   const [attachRepoId, setAttachRepoId] = createSignal('');
+  /** The new repo is hosted by Syre (no remote URL; optionally imported). */
+  const [hosted, setHosted] = createSignal(false);
+  const [importUrl, setImportUrl] = createSignal('');
+  const canSubmitRepo = () => {
+    if (attachRepoId()) return true;
+    return hosted() ? !!name().trim() : !!remoteUrl().trim();
+  };
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal('');
   /** The repo whose pipeline runs are open (over this dialog). */
@@ -263,6 +271,8 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
     setRemoteUrl('');
     setDefaultBranch('');
     setAttachRepoId('');
+    setHosted(false);
+    setImportUrl('');
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -278,6 +288,15 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
       } else if (attachRepoId()) {
         app.fleet.upsertRepo(
           await app.api.createRepo(parentId(), { repo_id: attachRepoId() }),
+        );
+      } else if (hosted()) {
+        app.fleet.upsertRepo(
+          await app.api.createRepo(parentId(), {
+            hosted: true,
+            name: trimmedName,
+            default_branch: defaultBranch().trim() || undefined,
+            import_url: importUrl().trim() || undefined,
+          }),
         );
       } else {
         app.fleet.upsertRepo(
@@ -769,7 +788,7 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
                             <For each={attachable()} keyed={(r) => r.id}>
                               {(existing) => (
                                 <option value={existing().id}>
-                                  {existing().name} ({existing().remote_url})
+                                  {existing().name} ({repoLocation(existing())})
                                 </option>
                               )}
                             </For>
@@ -778,23 +797,49 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
                       </Show>
 
                       <Show when={!attachRepoId()}>
-                        <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)] col-span-2">
-                          Remote URL
+                        <label class="col-span-2 flex items-center gap-2 fs-11 text-[var(--sy-text-muted)]">
                           <input
-                            name="remote_url"
-                            class="sy-field sy-field-sm font-mono-ide"
-                            autofocus
-                            placeholder="https://github.com/org/repo.git"
-                            value={remoteUrl()}
-                            onInput={(e) => setRemoteUrl(e.currentTarget.value)}
+                            type="checkbox"
+                            name="hosted"
+                            data-testid="repo-hosted-toggle"
+                            checked={hosted()}
+                            onChange={(e) => setHosted(e.currentTarget.checked)}
                           />
+                          Hosted by Syre: the hub keeps the repo, with no other remote
                         </label>
+                        <Show
+                          when={hosted()}
+                          fallback={
+                            <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)] col-span-2">
+                              Remote URL
+                              <input
+                                name="remote_url"
+                                class="sy-field sy-field-sm font-mono-ide"
+                                autofocus
+                                placeholder="https://github.com/org/repo.git"
+                                value={remoteUrl()}
+                                onInput={(e) => setRemoteUrl(e.currentTarget.value)}
+                              />
+                            </label>
+                          }
+                        >
+                          <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)] col-span-2">
+                            Import from (optional)
+                            <input
+                              name="import_url"
+                              class="sy-field sy-field-sm font-mono-ide"
+                              placeholder="A repository URL or a path on the hub; empty starts empty"
+                              value={importUrl()}
+                              onInput={(e) => setImportUrl(e.currentTarget.value)}
+                            />
+                          </label>
+                        </Show>
                         <label class="flex flex-col gap-1 fs-11 text-[var(--sy-text-muted)]">
-                          Name (optional)
+                          {hosted() ? 'Name' : 'Name (optional)'}
                           <input
                             name="name"
                             class="sy-field sy-field-sm"
-                            placeholder="Defaults to repo name"
+                            placeholder={hosted() ? 'Letters, digits, . _ -' : 'Defaults to repo name'}
                             value={name()}
                             onInput={(e) => setName(e.currentTarget.value)}
                           />
@@ -818,7 +863,7 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
                         <button
                           type="submit"
                           class="sy-btn sy-btn-sm sy-btn-primary"
-                          disabled={(!attachRepoId() && !remoteUrl().trim()) || busy()}
+                          disabled={!canSubmitRepo() || busy()}
                         >
                           {attachRepoId() ? 'Attach repo' : 'Add repo'}
                         </button>
@@ -851,8 +896,21 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
                                   </span>
                                 </Tooltip>
                               </Show>
-                              <span class="font-mono-ide fs-11 text-[var(--sy-text-muted)] truncate">
-                                {r().remote_url}
+                              <Show when={isHostedRepo(r())}>
+                                <Tooltip text="Hosted by Syre: clone it from the hub">
+                                  <span
+                                    class="rounded px-1.5 py-0.5 fs-10 bg-[var(--sy-raised)] text-[var(--sy-text-muted)]"
+                                    data-testid={`repo-hosted-badge-${r().sid}`}
+                                  >
+                                    hosted
+                                  </span>
+                                </Tooltip>
+                              </Show>
+                              <span
+                                class="font-mono-ide fs-11 text-[var(--sy-text-muted)] truncate"
+                                data-testid={`repo-location-${r().sid}`}
+                              >
+                                {repoLocation(r())}
                               </span>
                               <Show when={r().default_branch}>
                                 {(branch) => (
@@ -911,8 +969,12 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
                                   )
                                 }
                               >
-                                <option value="">Inherit project</option>
-                                <For each={DELIVERY_MODE_CHOICES}>
+                                <option value="">
+                                  {isHostedRepo(r())
+                                    ? 'Inherit project (direct if it opens PRs)'
+                                    : 'Inherit project'}
+                                </option>
+                                <For each={deliveryChoicesFor(r())}>
                                   {(opt) => <option value={opt.value}>{opt.label}</option>}
                                 </For>
                               </select>
@@ -936,6 +998,21 @@ export function ProjectsDialog(props: ProjectsDialogProps) {
                               </select>
                             </div>
 
+                            <Show when={isHostedRepo(r()) && r().clone_url}>
+                              {(cloneUrl) => (
+                                <p
+                                  class="ml-5 mb-1 mt-0 fs-11 text-[var(--sy-text-muted)]"
+                                  data-testid={`repo-clone-help-${r().sid}`}
+                                >
+                                  Clone:{' '}
+                                  <span class="font-mono-ide select-all">git clone {cloneUrl()}</span>.
+                                  Sign git in with your Syre login once:{' '}
+                                  <span class="font-mono-ide select-all">
+                                    {credentialHelperCommand(cloneUrl())}
+                                  </span>
+                                </p>
+                              )}
+                            </Show>
                             <details
                               class="ml-5 mb-1 fs-11 text-[var(--sy-text-muted)]"
                               data-testid={`repo-pipeline-${r().sid}`}
