@@ -14,6 +14,7 @@ import (
 	wdeploy "github.com/BryanSant/syre/internal/worker/deploy"
 	wgithost "github.com/BryanSant/syre/internal/worker/githost"
 	"github.com/BryanSant/syre/internal/worker/hublink"
+	wmaintenance "github.com/BryanSant/syre/internal/worker/maintenance"
 	wpipeline "github.com/BryanSant/syre/internal/worker/pipeline"
 	wrunbook "github.com/BryanSant/syre/internal/worker/runbook"
 )
@@ -39,7 +40,13 @@ func (d *Daemon) attachModules() {
 	d.checks = wcheck.NewModule(&d.handlers, checkHost{d}, wcheck.Config{Deployed: d.deploys.Deployed}, d.logger)
 	wrunbook.NewModule(&d.handlers, runbookHost{d}, wrunbook.Config{Root: filepath.Join(d.stateDir(), "runbooks"),
 		GuestCache: filepath.Join(d.stateDir(), "guests")}, d.logger)
+	wmaintenance.NewModule(&d.handlers, maintenanceHost{d}, wmaintenance.Config{Root: filepath.Join(d.stateDir(), "maintenance")}, d.logger)
 }
+
+// maintenanceHost is the daemon as the maintenance checks need it.
+type maintenanceHost struct{ d *Daemon }
+
+func (h maintenanceHost) Send(msgType string, payload any) { h.d.sendJSON(msgType, payload) }
 
 // runbookHost is the daemon as the runbook module needs it.
 type runbookHost struct{ d *Daemon }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/backup"
 	"github.com/BryanSant/syre/internal/blob"
+	"github.com/BryanSant/syre/internal/maintenance/probe"
 	"github.com/BryanSant/syre/internal/secrets"
 )
 
@@ -158,6 +159,10 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(out, ".syre-backup-*")); len(left) != 0 {
 		t.Fatalf("staging left behind: %v", left)
+	}
+	// A maintenance backup check reads the archive's name for its time.
+	if m, err := probe.Archives(out); err != nil || m.Archives != 1 || m.Newest != filepath.Base(archives[0]) || time.Since(m.At) > time.Hour {
+		t.Fatalf("the backup check reads %+v, %v", m, err)
 	}
 	stopA()
 	secretA, err := os.ReadFile(filepath.Join(homeA, "syre-secret.key"))
