@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { BackgroundJob, JobDetail, isJobFinished, subagentStateOfJob } from '../../../core/models/activity.models';
+import { ActivityNode, NodeDetail, isNodeFinished, agentStateOfNode } from '../../../core/models/activity.models';
 import { AgentChatEvent, ChatStatus } from '../../../core/models/agent-chat.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
 import { applyEvents, emptyTranscript } from '../../../core/state/chat-transcript';
@@ -13,7 +13,7 @@ const SUBAGENT_REFRESH_MS = 2000;
 /**
  * Full live transcript view for one sub-agent (both Syre-owned chats and observed
  * external sessions). Reuses `<sy-chat-transcript>` with normalized events from
- * `GET /api/{chats,tasks}/{id}/jobs/{job}` so users can watch a running sub-agent
+ * `GET /api/{chats,tasks}/{id}/nodes/{node}` so users can watch a running sub-agent
  * step-by-step and switch back to the main conversation with one click.
  */
 @Component({
@@ -135,26 +135,26 @@ export class SubagentTranscriptComponent {
   readonly sessionKind = input.required<'task' | 'chat'>();
   readonly sessionId = input.required<string>();
   readonly jobId = input.required<string>();
-  readonly job = input<BackgroundJob | null | undefined>(null);
+  readonly job = input<ActivityNode | null | undefined>(null);
   readonly agent = input('');
   readonly back = output<void>();
 
   private readonly api = inject(ApiClientService);
 
   readonly loading = signal(false);
-  readonly detail = signal<JobDetail | null>(null);
+  readonly detail = signal<NodeDetail | null>(null);
   readonly error = signal('');
   readonly now = signal(Date.now());
 
   readonly finished = computed(() => {
     const j = this.job();
-    return !j || isJobFinished(j);
+    return !j || isNodeFinished(j);
   });
 
   readonly liveState = computed<'thinking' | 'working' | 'speaking' | 'asking' | 'ended'>(() => {
     const j = this.job();
-    if (!j || isJobFinished(j)) return 'ended';
-    return subagentStateOfJob(j.state);
+    if (!j || isNodeFinished(j)) return 'ended';
+    return agentStateOfNode(j.state);
   });
 
   readonly title = computed(() => this.job()?.title || this.agentType() || 'Sub-agent');
@@ -163,7 +163,7 @@ export class SubagentTranscriptComponent {
   readonly statusLine = computed(() => {
     const j = this.job();
     if (!j) return 'finished';
-    if (isJobFinished(j)) {
+    if (isNodeFinished(j)) {
       if (j.state === 'failed') return 'failed';
       if (j.state === 'killed') return 'stopped';
       return 'finished';
@@ -241,7 +241,7 @@ export class SubagentTranscriptComponent {
   private async fetch(kind: 'task' | 'chat', sid: string, jid: string): Promise<void> {
     if (!this.detail()) this.loading.set(true);
     try {
-      const data = await this.api.jobDetail(kind, sid, jid);
+      const data = await this.api.nodeDetail(kind, sid, jid);
       if (this.sessionId() === sid && this.jobId() === jid) {
         this.detail.set(data);
         this.error.set('');

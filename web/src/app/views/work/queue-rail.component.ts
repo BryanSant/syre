@@ -413,15 +413,15 @@ function loadView(): QueueView {
           <button
             type="button"
             class="sy-focusable sy-queue-child-toggle"
-            [attr.aria-expanded]="!isChildrenCollapsed(l.key)"
-            [attr.aria-label]="(isChildrenCollapsed(l.key) ? 'Expand ' : 'Collapse ') + l.children.length + ' child ' + (l.children.length === 1 ? 'session' : 'sessions')"
-            [syTooltip]="isChildrenCollapsed(l.key) ? 'Show ' + l.children.length + ' child ' + (l.children.length === 1 ? 'session' : 'sessions') : 'Hide child sessions'"
+            [attr.aria-expanded]="!isChildrenCollapsed(l)"
+            [attr.aria-label]="(isChildrenCollapsed(l) ? 'Expand ' : 'Collapse ') + (l.childSummary || l.children.length)"
+            [syTooltip]="(isChildrenCollapsed(l) ? 'Show ' : 'Hide ') + (l.childSummary || l.children.length)"
             data-testid="children-toggle"
             (click)="toggleChildren(l.key, $event)"
           >
-            <span aria-hidden="true">{{ isChildrenCollapsed(l.key) ? '▸' : '▾' }}</span>
-            @if (isChildrenCollapsed(l.key)) {
-              <span class="font-mono-ide">{{ l.children.length }}</span>
+            <span aria-hidden="true">{{ isChildrenCollapsed(l) ? '▸' : '▾' }}</span>
+            @if (isChildrenCollapsed(l)) {
+              <span class="font-mono-ide">{{ l.childSummary || l.children.length }}</span>
             }
           </button>
         }
@@ -429,7 +429,7 @@ function loadView(): QueueView {
           <button type="button" class="sy-focusable sy-queue-ask" data-testid="line-decisions" [attr.aria-label]="'Decisions: ' + l.title" (click)="openDecision(l)">→ Decisions</button>
         }
       </div>
-      @if (l.children?.length && !isChildrenCollapsed(l.key)) {
+      @if (l.children?.length && !isChildrenCollapsed(l)) {
         <ul class="sy-queue-children" data-testid="child-lines">
           @for (c of l.children; track c.key) {
             <li>
@@ -446,7 +446,8 @@ function loadView(): QueueView {
         [class.sy-queue-active]="isChildActive(c)"
         [attr.data-work-item]="c.sid"
         [attr.data-state]="c.state"
-        [attr.data-subagent-job]="c.subagentJobId ?? null"
+        [attr.data-node]="c.nodeId ?? null"
+        [attr.data-node-kind]="c.nodeKind ?? null"
         data-testid="child-line"
         [syContextMenu]="lineMenuFor(c)"
       >
@@ -477,14 +478,14 @@ function loadView(): QueueView {
           <button
             type="button"
             class="sy-focusable sy-queue-child-toggle"
-            [attr.aria-expanded]="!isChildrenCollapsed(c.key)"
-            [attr.aria-label]="(isChildrenCollapsed(c.key) ? 'Expand ' : 'Collapse ') + c.children.length + ' child ' + (c.children.length === 1 ? 'session' : 'sessions')"
+            [attr.aria-expanded]="!isChildrenCollapsed(c)"
+            [attr.aria-label]="(isChildrenCollapsed(c) ? 'Expand ' : 'Collapse ') + (c.childSummary || c.children.length)"
             data-testid="children-toggle"
             (click)="toggleChildren(c.key, $event)"
           >
-            <span aria-hidden="true">{{ isChildrenCollapsed(c.key) ? '▸' : '▾' }}</span>
-            @if (isChildrenCollapsed(c.key)) {
-              <span class="font-mono-ide">{{ c.children.length }}</span>
+            <span aria-hidden="true">{{ isChildrenCollapsed(c) ? '▸' : '▾' }}</span>
+            @if (isChildrenCollapsed(c)) {
+              <span class="font-mono-ide">{{ c.childSummary || c.children.length }}</span>
             }
           </button>
         }
@@ -492,7 +493,7 @@ function loadView(): QueueView {
           <button type="button" class="sy-focusable sy-queue-ask" data-testid="line-decisions" [attr.aria-label]="'Decisions: ' + c.title" (click)="openDecision(c)">→ Decisions</button>
         }
       </div>
-      @if (c.children?.length && !isChildrenCollapsed(c.key)) {
+      @if (c.children?.length && !isChildrenCollapsed(c)) {
         <ul class="sy-queue-children" data-testid="child-lines">
           @for (gc of c.children; track gc.key) {
             <li>
@@ -1220,8 +1221,9 @@ export class QueueRailComponent {
     this.expanded.update((m) => ({ ...m, [key]: !m[key] }));
   }
 
-  isChildrenCollapsed(key: string): boolean {
-    return !!this.collapsedChildren()[key];
+  /** Whether a row's children are hidden: toggled by the user, from its default (a group of servers starts collapsed). */
+  isChildrenCollapsed(l: StoryLine): boolean {
+    return !!this.collapsedChildren()[l.key] !== !!l.collapsedByDefault;
   }
 
   toggleChildren(key: string, event: Event): void {
@@ -1236,10 +1238,10 @@ export class QueueRailComponent {
    */
   spinnerDetailFor(l: StoryLine): SpinnerDetail | null {
     const base = l.detail;
-    if (!l.children?.length || !this.isChildrenCollapsed(l.key)) return base;
+    if (!l.children?.length || !this.isChildrenCollapsed(l)) return base;
     const childDots: SubagentState[] = [];
     for (const c of l.children) {
-      if (c.subagentJobId) continue;
+      if (c.nodeId) continue;
       if (c.state === 'thinking' || c.state === 'working' || c.state === 'speaking' || c.state === 'asking') {
         childDots.push(c.state);
       }
@@ -1258,7 +1260,7 @@ export class QueueRailComponent {
 
   isChildActive(c: StoryLine): boolean {
     if (this.activeId() !== c.id) return false;
-    if (c.subagentJobId) return this.focusedSub(c.id) === c.subagentJobId;
+    if (c.nodeId) return this.focusedSub(c.id) === c.nodeId;
     return !this.focusedSub(c.id);
   }
 
@@ -1281,7 +1283,7 @@ export class QueueRailComponent {
 
   openLine(l: StoryLine): void {
     if (l.item) {
-      this.ui.focusSubagent(l.id, l.subagentJobId ?? null);
+      this.ui.focusSubagent(l.id, l.nodeKind === 'subagent' || l.nodeKind === 'agent' ? (l.nodeId ?? null) : null);
       this.open.emit(l.item);
     }
   }

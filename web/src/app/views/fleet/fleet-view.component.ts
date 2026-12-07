@@ -18,7 +18,7 @@ import { ConfirmDialogService } from '../../shared/confirm-dialog/confirm-dialog
 import { IconComponent } from '../../shared/icon.component';
 import { ShareDialComponent } from '../../shared/share-dial.component';
 import { SpinnerLegendComponent } from '../../shared/spinner-legend.component';
-import { SPINNER_LABEL_COLORS, SPINNER_WORDS, loadTextColor, spinnerMachine } from '../../shared/spinner-logic';
+import { SPINNER_LABEL_COLORS, SPINNER_WORDS, epochMs, loadTextColor, spinnerMachine } from '../../shared/spinner-logic';
 import { TooltipDirective } from '../../shared/tooltip.directive';
 import { ViewUiStore } from '../view-ui.store';
 import {
@@ -51,7 +51,7 @@ import {
   machineRole,
   MACHINE_ROLES,
 } from './fleet-logic';
-import { BackgroundJob, SubagentState, subagentStateOfJob } from '../../core/models/activity.models';
+import { ActivityNode, SubagentState, agentStateOfNode } from '../../core/models/activity.models';
 import { DisplayIdPipe } from '../../shared/display-id.pipe';
 
 const WAKE_REASON = 'Keep Awake from the Syre dashboard';
@@ -362,9 +362,9 @@ const WAKE_REASON = 'Keep Awake from the Syre dashboard';
                                 @let st = subState(a);
                                 <li class="sy-row" data-testid="subagent-row" [attr.data-subagent]="a.id">
                                   <span class="sy-row-dot sy-row-sub" [attr.data-dot]="st" aria-hidden="true"></span>
-                                  <span class="sy-row-kind" [style.color]="colors[st]">sub-agent</span>
+                                  <span class="sy-row-kind" [style.color]="colors[st]">{{ a.kind === 'agent' ? a.agent || 'agent' : 'sub-agent' }}</span>
                                   <span class="sy-row-text" [syTooltip]="subText(a)"><span class="sy-sr-only">{{ words[st] }}: </span>{{ subText(a) }}</span>
-                                  <span class="sy-row-age">{{ ageOf(a.started_at || a.since) }}</span>
+                                  <span class="sy-row-age">{{ ageOf(a.started_at || a.since || '') }}</span>
                                 </li>
                               }
                             </ul>
@@ -951,17 +951,20 @@ export class FleetViewComponent {
     return shellRows(s.shellList, this.clock());
   }
 
-  subState(a: BackgroundJob): SubagentState {
-    return subagentStateOfJob(a.state);
+  subState(a: ActivityNode): SubagentState {
+    return agentStateOfNode(a.state);
   }
 
-  subText(a: BackgroundJob): string {
+  subText(a: ActivityNode): string {
     return subagentText(a);
   }
 
   ageOf(since: string): string {
-    return shortAge(this.clock() - (Date.parse(since) || this.clock()));
+    const t = epochMs(since);
+    return t ? shortAge(this.clock() - t) : ''; // never an age from an unknown start
   }
+
+
 
   askOf(s: MachineSession) {
     return askAvailability(s);

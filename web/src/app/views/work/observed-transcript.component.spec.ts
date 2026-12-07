@@ -50,7 +50,7 @@ describe('ObservedTranscriptComponent', () => {
       state: 'working',
       since: now,
       at: now,
-      jobs: [
+      nodes: [
         {
           id: 'shell-1',
           kind: 'shell',

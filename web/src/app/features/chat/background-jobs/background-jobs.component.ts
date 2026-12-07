@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { JobDetail, SessionActivity } from '../../../core/models/activity.models';
+import { NodeDetail, SessionActivity } from '../../../core/models/activity.models';
 import { ApiClientService } from '../../../core/services/api-client.service';
 import { askAvailability } from '../../../views/fleet/fleet-logic';
 import { ConfirmDialogService } from '../../../shared/confirm-dialog/confirm-dialog.service';
 import { IconComponent } from '../../../shared/icon.component';
 import { spinnerStateOf } from '../../../shared/spinner-logic';
 import { TooltipDirective } from '../../../shared/tooltip.directive';
-import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, jobRows, jobSteps, jobsSummary, mergeJobs, procOf, visibleJobs } from './background-jobs-logic';
+import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, isAgentRow, jobRows, jobSteps, jobsSummary, mergeJobs, procOf, visibleJobs } from './background-jobs-logic';
 
 /**
  * The background-jobs dock (SYR-SWDVX): the shells and sub-agents a session runs beside
@@ -38,6 +38,8 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
               class="sy-job"
               [class.sy-job-focused]="focusedJobId() === r.job.id"
               [attr.data-kind]="r.kind"
+              [attr.data-depth]="r.depth"
+              [style.margin-left.rem]="r.depth * 0.9"
               [attr.data-state]="r.state"
               [attr.data-failed]="r.failed ? 'true' : null"
               data-testid="background-job"
@@ -50,17 +52,19 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
                       <app-icon [name]="r.failed ? 'x' : 'check'" [size]="9" />
                     }
                   </span>
-                  <app-icon class="sy-job-icon" [name]="r.kind === 'shell' ? 'shell' : 'sparkle'" [size]="12" />
-                  <span class="sy-sr-only">{{ r.kind === 'shell' ? 'Shell' : 'Sub-agent' }}:</span>
+                  <app-icon class="sy-job-icon" [name]="isAgentRow(r) ? 'sparkle' : 'shell'" [size]="12" />
+                  <span class="sy-sr-only">{{ kindLabel(r) }}:</span>
                   <span class="sy-job-title" [class.sy-job-grow]="!r.line">{{ r.title }}</span>
                   @if (r.line) {
                     <span class="sy-job-line">{{ r.line }}</span>
                   }
                   <span class="sy-job-word" data-testid="background-job-state">{{ r.word }}</span>
-                  <span class="sy-job-age" [attr.aria-label]="'for ' + age(r)">{{ age(r) }}</span>
+                  @if (r.startKnown) {
+                    <span class="sy-job-age" [attr.aria-label]="'for ' + age(r)">{{ age(r) }}</span>
+                  }
                   <app-icon class="sy-job-chev" name="chevron-right" [size]="11" />
                 </button>
-                @if (r.kind === 'agent' && sessionId() && canInspectTranscript()) {
+                @if (isAgentRow(r) && sessionId() && canInspectTranscript()) {
                   <button
                     type="button"
                     class="sy-job-open-btn"
@@ -76,15 +80,15 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
               @if (open() === r.key) {
                 <div class="sy-job-detail" [id]="detailId(r)" data-testid="background-job-detail">
                   @let j = r.job;
-                  @if (j.kind === 'shell' && j.command) {
+                  @if ((j.kind === 'shell' || j.kind === 'server') && j.command) {
                     <pre class="sy-job-cmd">{{ j.command }}</pre>
                   }
                   <dl class="sy-job-facts">
-                    @if (j.kind === 'shell' && j.summary && j.summary !== j.command && j.summary !== r.title) {
+                    @if ((j.kind === 'shell' || j.kind === 'server') && j.summary && j.summary !== j.command && j.summary !== r.title) {
                       <dt>Doing</dt>
                       <dd>{{ j.summary }}</dd>
                     }
-                    @if (j.kind === 'agent' && j.label) {
+                    @if (isAgentRow(r) && j.label) {
                       <dt>Doing</dt>
                       <dd class="sy-job-mono">{{ j.label }}</dd>
                     }
@@ -93,9 +97,11 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
                       <dd>{{ j.agent_type }}</dd>
                     }
                     <dt>State</dt>
-                    <dd>{{ r.word }}{{ r.state !== 'ended' ? ' for ' + since(j.since) : '' }}</dd>
+                    <dd>{{ r.word }}{{ r.state !== 'ended' && j.since ? ' for ' + since(j.since) : '' }}</dd>
+                    @if (r.startKnown) {
                     <dt>Started</dt>
                     <dd>{{ clockTime(r.startedAt) }} ({{ age(r) }} ago)</dd>
+                    }
                     @if (j.pid) {
                       <dt>Process</dt>
                       <dd>pid {{ j.pid }}{{ j.dangling ? ', still running after the session ended' : '' }}</dd>
@@ -106,7 +112,7 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
                       @if (d.data; as dd) {
                         @if (!dd.available) {
                           <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]" data-testid="background-job-unavailable">{{ dd.reason }}</p>
-                        } @else if (j.kind === 'shell') {
+                        } @else if (j.kind === 'shell' || j.kind === 'server') {
                           <div class="sy-job-sub">Output{{ dd.output_truncated ? ' (latest part)' : '' }}</div>
                           <div class="sy-job-out" tabindex="0" [attr.aria-label]="'Output of ' + r.title"><pre data-testid="background-job-output">{{ dd.output || 'Nothing yet.' }}</pre></div>
                         } @else {
@@ -138,7 +144,7 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
                       }
                     }
                   }
-                  @if (j.kind === 'shell' && j.pid && r.state !== 'ended' && sessionId()) {
+                  @if ((j.kind === 'shell' || j.kind === 'server') && j.pid && r.state !== 'ended' && sessionId()) {
                     <div class="flex flex-wrap gap-1.5">
                       <button type="button" class="sy-btn sy-btn-sm" data-testid="background-job-ask" [disabled]="!ask().ok || pending()" [syTooltip]="ask().why" (click)="askStop(r)">Ask to stop</button>
                       <button type="button" class="sy-btn sy-btn-sm sy-job-kill" data-testid="background-job-kill" [disabled]="pending()" [syTooltip]="'Kill pid ' + j.pid + ' and everything it started'" (click)="kill(r)">Kill</button>
@@ -485,7 +491,7 @@ import { JOB_DETAIL_REFRESH_MS, JOB_STEPS_SHOWN, JobRow, JobStep, elapsedText, j
 export class BackgroundJobsComponent {
   /** The session's live activity (ActivityStore.forChat / forTask). */
   readonly activity = input<SessionActivity | null | undefined>(null);
-  /** The session, for Ask to stop, Kill and JobDetail; without an id the dock is read-only. */
+  /** The session, for Ask to stop, Kill and the node detail; without an id the dock is read-only. */
   readonly sessionKind = input<'task' | 'chat'>('chat');
   readonly sessionId = input('');
   /** Currently focused sub-agent job id (when the parent chat pane supports switching). */
@@ -507,13 +513,13 @@ export class BackgroundJobsComponent {
   readonly pending = signal(false);
   readonly note = signal<{ text: string; error: boolean } | null>(null);
   /** Detail read on the job's machine, by row key. */
-  readonly details = signal<Record<string, { data?: JobDetail; error?: string }>>({});
+  readonly details = signal<Record<string, { data?: NodeDetail; error?: string }>>({});
 
   readonly view = computed(() => visibleJobs(this.rows(), this.showAll()));
   readonly summary = computed(() => jobsSummary(this.rows()));
   /** Shown when background sub-agents are running so the chat never looks falsely idle. */
   readonly waitingBanner = computed(() => {
-    const liveAgents = this.rows().filter((r) => r.kind === 'agent' && r.state !== 'ended');
+    const liveAgents = this.rows().filter((r) => isAgentRow(r) && r.state !== 'ended');
     if (!liveAgents.length) return '';
     return liveAgents.length === 1
       ? 'Waiting for 1 background sub-agent to finish'
@@ -572,6 +578,21 @@ export class BackgroundJobsComponent {
     return elapsedText((r.endedAt ?? this.now()) - r.startedAt);
   }
 
+  readonly isAgentRow = isAgentRow;
+
+  kindLabel(r: JobRow): string {
+    switch (r.kind) {
+      case 'shell':
+        return 'Shell';
+      case 'server':
+        return 'Server';
+      case 'subagent':
+        return 'Sub-agent';
+      case 'agent':
+        return 'Agent';
+    }
+  }
+
   since(iso: string): string {
     return elapsedText(this.now() - (Date.parse(iso) || this.now()));
   }
@@ -587,12 +608,12 @@ export class BackgroundJobsComponent {
   /** The job's machine can show more of it (both managed chats and observed sessions). */
   canRead(r: JobRow): boolean {
     if (!this.sessionId()) return false;
-    return !!r.job.has_output || r.kind === 'agent';
+    return !!r.job.has_output || isAgentRow(r);
   }
 
   private async loadDetail(r: JobRow): Promise<void> {
     try {
-      const data = await this.api.jobDetail(this.sessionKind(), this.sessionId(), r.job.id);
+      const data = await this.api.nodeDetail(this.sessionKind(), this.sessionId(), r.job.id);
       this.details.update((d) => ({ ...d, [r.key]: { data } }));
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
@@ -601,7 +622,7 @@ export class BackgroundJobsComponent {
   }
 
   /** A sub-agent's latest steps for the list: its tool calls (with their state) and replies. */
-  stepsOf(d: JobDetail): { steps: JobStep[]; hidden: boolean } {
+  stepsOf(d: NodeDetail): { steps: JobStep[]; hidden: boolean } {
     return jobSteps(d.events ?? [], JOB_STEPS_SHOWN, !!d.events_truncated);
   }
 

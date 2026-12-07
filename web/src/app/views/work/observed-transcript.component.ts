@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { BackgroundJob } from '../../core/models/activity.models';
+import { ActivityNode } from '../../core/models/activity.models';
 import { BackgroundJobsComponent } from '../../features/chat/background-jobs/background-jobs.component';
 import { SubagentTranscriptComponent } from '../../features/chat/background-jobs/subagent-transcript.component';
 import { ChatTranscriptComponent } from '../../features/chat/transcript/chat-transcript.component';
@@ -70,13 +70,13 @@ export class ObservedTranscriptComponent {
   readonly view = computed(() => this.store.views()[this.taskId()]);
   readonly activity = computed(() => this.activityStore.forTask(this.taskId()));
   private readonly localFocused = signal<string | null>(null);
-  private readonly lastJob = signal<BackgroundJob | null>(null);
+  private readonly lastJob = signal<ActivityNode | null>(null);
 
   readonly focusedJobId = computed(() => (this.ui ? (this.ui.focusedSubagent()[this.taskId()] ?? null) : this.localFocused()));
   readonly focusedJob = computed(() => {
     const id = this.focusedJobId();
     if (!id) return null;
-    const live = (this.activity()?.jobs ?? []).find((j) => j.id === id);
+    const live = (this.activity()?.nodes ?? []).find((j) => j.id === id);
     if (live) return live;
     const prev = this.lastJob();
     return prev && prev.id === id ? prev : null;
@@ -87,7 +87,7 @@ export class ObservedTranscriptComponent {
     let timer: ReturnType<typeof setInterval> | null = null;
     effect(() => {
       const id = this.focusedJobId();
-      const live = id ? (this.activity()?.jobs ?? []).find((j) => j.id === id) : undefined;
+      const live = id ? (this.activity()?.nodes ?? []).find((j) => j.id === id) : undefined;
       if (live) untracked(() => this.lastJob.set(live));
     });
     effect((onCleanup) => {

@@ -116,40 +116,42 @@ describe('spinner logic', () => {
     expect(spinnerStateOf(undefined)).toBe('done');
     // A parent waiting on its sub-agents: a plain grey ring; a sub-agent asking: amber.
     expect(spinnerStateOf({ state: 'working', waiting: true })).toBe('waiting');
-    expect(spinnerStateOf({ state: 'working', waiting: true, jobs: [{ id: 'a', kind: 'agent', state: 'asking', started_at: '', since: '' }] })).toBe('asking');
-    expect(spinnerStateOf({ state: 'done', jobs: [{ id: 'a', kind: 'agent', state: 'asking', started_at: '', since: '' }] })).toBe('asking');
-    expect(spinnerStateOf({ state: 'done', jobs: [{ id: 'a', kind: 'agent', state: 'working', started_at: '', since: '' }] })).toBe('waiting');
-    expect(spinnerStateOf({ state: 'done', jobs: [{ id: 'a', kind: 'agent', state: 'done', started_at: '', since: '' }] })).toBe('done');
+    expect(spinnerStateOf({ state: 'working', waiting: true, nodes: [{ id: 'a', kind: 'subagent', state: 'asking' }] })).toBe('asking');
+    expect(spinnerStateOf({ state: 'done', nodes: [{ id: 'a', kind: 'subagent', state: 'asking' }] })).toBe('asking');
+    expect(spinnerStateOf({ state: 'done', nodes: [{ id: 'a', kind: 'subagent', state: 'working' }] })).toBe('waiting');
+    expect(spinnerStateOf({ state: 'done', nodes: [{ id: 'a', kind: 'subagent', state: 'done' }] })).toBe('done');
   });
 
   it('derives shells and sub-agents for the badge, dots and words', () => {
     expect(spinnerDetailOf({ state: 'thinking' })).toBeNull();
     const d = spinnerDetailOf({
       state: 'thinking',
-      shells: 3,
-      shells_busy: 2,
-      jobs: [
-        { id: 'a', kind: 'agent', state: 'working', started_at: '', since: '' },
-        { id: 'b', kind: 'agent', state: 'speaking', started_at: '', since: '' },
+      nodes: [
+        { id: 'p1', kind: 'shell', state: 'running' },
+        { id: 'p2', kind: 'shell', state: 'running' },
+        { id: 'p3', kind: 'shell', state: 'idle' },
+
+        { id: 'a', kind: 'subagent', state: 'working' },
+        { id: 'b', kind: 'subagent', state: 'speaking' },
       ],
     });
     expect(d).toEqual({ shells: 3, shellsBusy: 2, subs: ['working', 'speaking'] });
-    expect(describeDetail(d)).toBe('3 shells (2 busy) · 2 sub-agents');
+    expect(describeDetail(d)).toBe('2 agents · 3 shells (2 busy)');
     // The mockup's hover text.
     expect(describeSpinner('thinking', [{ name: 'desk', load: 0.55, cause: 'cpu' }], { detail: d })).toBe(
-      'desk · medium 55% · cpu — thinking · 3 shells (2 busy) · 2 sub-agents',
+      'desk · medium 55% · cpu — thinking · 2 agents · 3 shells (2 busy)',
     );
-    expect(describeActivity('thinking', { agent: 'agy', detail: d })).toBe('Antigravity · thinking · 3 shells (2 busy) · 2 sub-agents');
+    expect(describeActivity('thinking', { agent: 'agy', detail: d })).toBe('Antigravity · thinking · 2 agents · 3 shells (2 busy)');
     // Done: shells left running and background sub-agents stay.
-    expect(spinnerDetailOf({ state: 'done', shells: 1, jobs: [{ id: 'a', kind: 'agent', state: 'working', started_at: '', since: '' }] })).toEqual({ shells: 1, shellsBusy: 0, subs: ['working'] });
+    expect(spinnerDetailOf({ state: 'done', nodes: [{ id: 'p', kind: 'shell', state: 'idle', dangling: true }, { id: 'a', kind: 'subagent', state: 'working' }] })).toEqual({ shells: 1, shellsBusy: 0, subs: ['working'] });
     // Four dots, then "+N".
     const o = orbitDots(['working', 'working', 'thinking', 'speaking', 'working', 'thinking']);
     expect(o.dots.length).toBe(4);
     expect(o.more).toBe(2);
     expect(o.dots.map((x) => x.angle)).toEqual([30, 120, 210, 300]);
     // Line text: counts replace a generic phrase, follow a specific one.
-    expect(withDetail('thinking…', 'thinking', d)).toBe('3 shells · 2 sub-agents');
-    expect(withDetail('running tests', 'working', d)).toBe('running tests · 3 shells · 2 sub-agents');
+    expect(withDetail('thinking…', 'thinking', d)).toBe('2 agents · 3 shells');
+    expect(withDetail('running tests', 'working', d)).toBe('running tests · 2 agents · 3 shells');
     expect(withDetail('done 3m ago', 'done', { shells: 2, shellsBusy: 0, subs: [] })).toBe('done 3m ago · 2 shells left running');
     expect(withDetail('asks you: x', 'asking', d)).toBe('asks you: x');
     expect(activityPhrase('asking', undefined, 'Sub-agent “Docs” asks: Allow Write?', 0)).toBe('Sub-agent “Docs” asks: Allow Write?');
@@ -167,7 +169,7 @@ describe('spinner logic', () => {
     expect(el.querySelector('.sy-sp-shells-busy')).not.toBeNull();
     expect(el.querySelectorAll('.sy-sp-dot').length).toBe(4);
     expect(el.querySelector('[data-testid="spinner-more"]')?.textContent?.trim()).toBe('+1');
-    expect(el.getAttribute('aria-label')).toBe('desk · medium 55% · cpu — waiting on sub-agents · 3 shells (2 busy) · 5 sub-agents');
+    expect(el.getAttribute('aria-label')).toBe('desk · medium 55% · cpu — waiting on sub-agents · 5 agents · 3 shells (2 busy)');
     // Idle shells: a still badge; none: no badge.
     f.componentRef.setInput('detail', { shells: 1, shellsBusy: 0, subs: [] });
     await f.whenStable();
@@ -231,7 +233,7 @@ describe('spinner logic', () => {
     expect(avatar.classList.contains('sy-sp-neutral')).toBe(false);
     expect(avatar.classList.contains('sy-sp-drift')).toBe(true);
     expect(avatar.querySelector('.sy-sp-agent')).not.toBeNull();
-    expect(el.getAttribute('aria-label')).toBe('Antigravity · thinking · 2 sub-agents');
+    expect(el.getAttribute('aria-label')).toBe('Antigravity · thinking · 2 agents');
   });
 
   it('formats the multi-line OS machine tooltip with normalized free CPU and memory', () => {
@@ -744,18 +746,18 @@ describe('fleet machine rows', () => {
     const workers = [worker('w1', 'desk')];
     const tasks = [task('a', 'running'), task('d', 'completed', { completed_at: iso(NOW - 3600_000) }), task('e', 'completed', { completed_at: iso(NOW - 3600_000) })];
     const shells = [
-      { pid: 41, command: 'npm run dev', started_at: iso(NOW - 720_000), since: iso(NOW - 600_000), busy: false },
-      { pid: 42, command: 'go test ./internal/cache/...', started_at: iso(NOW - 41_000), since: iso(NOW - 41_000), busy: true },
+      { id: 'pid:41', kind: 'shell' as const, pid: 41, command: 'npm run dev', started_at: iso(NOW - 720_000), proc_started_at: iso(NOW - 720_000), since: iso(NOW - 600_000), state: 'idle' as const },
+      { id: 'pid:42', kind: 'shell' as const, pid: 42, command: 'go test ./internal/cache/...', started_at: iso(NOW - 41_000), proc_started_at: iso(NOW - 41_000), since: iso(NOW - 41_000), state: 'running' as const },
     ];
     const acts: Record<string, SessionActivity> = {
       'task:a': act('a', 'working', {
         waiting: true,
-        shells: 2,
-        shells_busy: 1,
-        shell_list: shells,
-        jobs: [{ id: 's1', kind: 'agent', title: 'S3 client tests', state: 'working', label: 'Run: go test', started_at: iso(NOW - 120_000), since: iso(NOW - 120_000) }],
+        nodes: [
+          ...shells,
+          { id: 's1', kind: 'subagent', title: 'S3 client tests', state: 'working', label: 'Run: go test', started_at: iso(NOW - 120_000), since: iso(NOW - 120_000) },
+        ],
       }),
-      'task:d': act('d', 'done', { shells: 1, shell_list: [{ ...shells[0], dangling: true }] }),
+      'task:d': act('d', 'done', { nodes: [{ ...shells[0], dangling: true }] }),
       'task:e': act('e', 'done'),
     };
     const groups = groupWork({ projects: [project], repos: [], tasks, chats: [], activityOf: (k) => acts[k] });
@@ -767,7 +769,7 @@ describe('fleet machine rows', () => {
     const a = byId['a'];
     expect(a.state).toBe('waiting');
     expect(shellChip(a.detail, a.done)).toBe('❯ 2 shells · 1 busy');
-    expect(subagentChip(a.detail)).toBe('◉ 1 sub-agent');
+    expect(subagentChip(a.detail)).toBe('◉ 1 agent');
     expect(subagentText(a.subagents[0])).toBe('S3 client tests · Run: go test');
     expect(shellRows(a.shellList, NOW).map((r) => [r.pid, r.text, r.age])).toEqual([
       [41, 'npm run dev', 'idle'],
@@ -935,7 +937,8 @@ describe('Fleet machine avatar OS mark', () => {
 });
 
 describe('nested child sessions (SYR-J8JNK)', () => {
-  it('nests transcript-backed cross-agent child sessions under their parent in Project and Machine views', () => {
+  it('nests child tasks under their parent in Project and Machine views, and never shows one whose parent is unknown at the top', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const tasks = [
       task('parent', 'running', { origin: 'external', project_id: '', agent: 'claude', title: 'Maven Central 429 fallback', workdir: '/srv/app' }),
       task('child-grok', 'running', {
@@ -963,7 +966,7 @@ describe('nested child sessions (SYR-J8JNK)', () => {
 
     const projStory = storyFor(tasks, activities);
     expect(projStory.length).toBe(1);
-    expect(new Set(projStory[0].inFlight.map((l) => l.id))).toEqual(new Set(['parent', 'orphan-child']));
+    expect(new Set(projStory[0].inFlight.map((l) => l.id))).toEqual(new Set(['parent']));
     const parentLine = projStory[0].inFlight.find((l) => l.id === 'parent')!;
     expect(parentLine.children?.map((c) => ({ id: c.id, agent: c.agent, state: c.state }))).toEqual([
       { id: 'child-grok', agent: 'grok', state: 'thinking' },
@@ -974,7 +977,7 @@ describe('nested child sessions (SYR-J8JNK)', () => {
       load: {},
     });
     expect(machStory.length).toBe(1);
-    expect(new Set(machStory[0].inFlight.map((l) => l.id))).toEqual(new Set(['parent', 'orphan-child']));
+    expect(new Set(machStory[0].inFlight.map((l) => l.id))).toEqual(new Set(['parent']));
     expect(machStory[0].inFlight.find((l) => l.id === 'parent')!.children?.map((c) => c.id)).toEqual(['child-grok']);
   });
 
@@ -1261,14 +1264,41 @@ describe('stall line in the Work view', () => {
   });
 });
 
+describe('the ownership tree in the Work Queue', () => {
+  it('renders every node with the one recursive row: a shell under its sub-agent, servers in one collapsed group, counts on the parent', () => {
+    const t = task('w', 'running', { origin: 'external', title: 'Ownership tree' });
+    const a = act('w', 'working', {
+      nodes: [
+        { id: 'sub', kind: 'subagent', title: 'Docs', state: 'working', label: 'Run: go test', started_at: iso(NOW - 120_000) },
+        { id: 'pid:9:1', parent_id: 'sub', kind: 'shell', command: 'go test ./...', state: 'running', started_at: '0001-01-01T00:00:00Z' },
+        { id: 'pid:3:1', kind: 'server', command: 'npx @playwright/mcp@latest', state: 'running' },
+        { id: 'pid:4:1', kind: 'server', command: 'npx chrome-devtools-mcp', state: 'running' },
+        { id: 'pid:5:1', kind: 'shell', command: 'npm run dev', state: 'idle' },
+      ],
+    });
+    const line = storyFor([t], [a]).flatMap((p) => p.inFlight).find((l) => l.id === 'w')!;
+    expect(line.children?.map((c) => [c.nodeKind, c.title])).toEqual([
+      ['subagent', 'Docs'],
+      ['shell', 'npm run dev'],
+      ['server', '2 servers'],
+    ]);
+    expect(line.childSummary).toBe('1 agent · 1 shell · 2 servers');
+    const sub = line.children![0];
+    expect(sub.children?.map((c) => c.nodeId)).toEqual(['pid:9:1']);
+    expect(sub.children![0].now).not.toMatch(/\d+d/); // no age from Go's zero time
+    expect(line.children![2].collapsedByDefault).toBe(true);
+    expect(line.children![2].children).toHaveLength(2);
+  });
+});
+
 describe('sub-agent child rows in the Work Queue', () => {
   it('renders running sub-agents as indented child rows and keeps the parent active when its turn ended', () => {
     const extTask = task('ext1', 'idle', { origin: 'external', title: 'Syre impl plan' });
     const extAct = act('ext1', 'done', {
-      jobs: [
+      nodes: [
         {
           id: 'ta',
-          kind: 'agent',
+          kind: 'subagent',
           title: 'F4a checks and incidents',
           agent_type: 'general-purpose',
           state: 'working',
@@ -1289,7 +1319,7 @@ describe('sub-agent child rows in the Work Queue', () => {
     expect(parent.children?.length).toBe(1);
     expect(parent.children![0]).toMatchObject({
       id: 'ext1',
-      subagentJobId: 'ta',
+      nodeId: 'ta',
       title: 'F4a checks and incidents',
       state: 'working',
     });

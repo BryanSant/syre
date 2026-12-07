@@ -1,4 +1,4 @@
-import { ACTIVITY_READY_LABEL, ActivityState, LoadCause, SessionActivity, SubagentState, WorkerLoad, activeSubagentJobs, subagentStateOfJob } from '../core/models/activity.models';
+import { ACTIVITY_READY_LABEL, ActivityState, LoadCause, SessionActivity, SubagentState, WorkerLoad, activeAgentNodes, agentStateOfNode, shellCounts } from '../core/models/activity.models';
 import { loadLevelOf } from '../core/state/activity-logic';
 import { ControlLabel } from '../core/state/work-logic';
 import { AGENT_MARKS } from './agent-marks';
@@ -81,12 +81,12 @@ export const SPINNER_LABEL_COLORS: Record<SpinnerState, string> = {
  * (or finished its own turn while background sub-agents keep running) shows a plain grey
  * ring (waiting) and lets the dots carry the motion.
  */
-export function spinnerStateOf(activity: Pick<SessionActivity, 'state' | 'waiting' | 'jobs'> | undefined, control?: ControlLabel): SpinnerState {
+export function spinnerStateOf(activity: Pick<SessionActivity, 'state' | 'waiting' | 'nodes'> | undefined, control?: ControlLabel): SpinnerState {
   if (control === 'YOU') return 'you';
   if (control === 'HELD' || control === 'SUSPENDED') return 'held';
   const s: ActivityState = activity?.state ?? 'done';
   if (s === 'blocked') return 'held';
-  const subs = activeSubagentJobs(activity);
+  const subs = activeAgentNodes(activity);
   if (subs.some((x) => x.state === 'asking') && s !== 'error' && s !== 'queued') return 'asking';
   if (s === 'done' && subs.length > 0) return 'waiting';
   if (control === 'IDLE' && s === 'done') return 'idle';
@@ -96,23 +96,23 @@ export function spinnerStateOf(activity: Pick<SessionActivity, 'state' | 'waitin
 }
 
 /** The shells and sub-agents of a session for its spinner; null when it has none. */
-export function spinnerDetailOf(a: Pick<SessionActivity, 'state' | 'shells' | 'shells_busy' | 'jobs'> | undefined | null): SpinnerDetail | null {
+export function spinnerDetailOf(a: Pick<SessionActivity, 'state' | 'nodes'> | undefined | null): SpinnerDetail | null {
   if (!a) return null;
-  const shells = a.shells ?? 0;
-  const subs = activeSubagentJobs(a).map((j) => subagentStateOfJob(j.state));
+  const { shells, busy } = shellCounts(a);
+  const subs = activeAgentNodes(a).map((n) => agentStateOfNode(n.state));
   if (!shells && !subs.length) return null;
-  return { shells, shellsBusy: Math.min(a.shells_busy ?? 0, shells), subs };
+  return { shells, shellsBusy: busy, subs };
 }
 
 /**
- * The counts a queue line mentions: "3 shells · 2 sub-agents" (with "left running"
+ * The counts a queue line mentions: "2 agents · 3 shells" (with "left running"
  * once the session is done). '' when none.
  */
 export function detailPhrase(d: SpinnerDetail | null | undefined, done = false): string {
   if (!d) return '';
   const parts: string[] = [];
+  if (d.subs.length) parts.push(`${d.subs.length} ${d.subs.length === 1 ? 'agent' : 'agents'}`);
   if (d.shells) parts.push(`${d.shells} ${d.shells === 1 ? 'shell' : 'shells'}${done ? ' left running' : ''}`);
-  if (d.subs.length) parts.push(`${d.subs.length} ${d.subs.length === 1 ? 'sub-agent' : 'sub-agents'}`);
   return parts.join(' · ');
 }
 
@@ -127,12 +127,12 @@ export function withDetail(now: string, state: SpinnerState, d: SpinnerDetail | 
   return `${now} · ${counts}`;
 }
 
-/** "3 shells (2 busy) · 2 sub-agents" ('' when none); counts appear only when non-zero. */
+/** "2 agents · 3 shells (2 busy)" ('' when none); counts appear only when non-zero. */
 export function describeDetail(d: SpinnerDetail | null | undefined): string {
   if (!d) return '';
   const parts: string[] = [];
+  if (d.subs.length) parts.push(`${d.subs.length} ${d.subs.length === 1 ? 'agent' : 'agents'}`);
   if (d.shells) parts.push(`${d.shells} ${d.shells === 1 ? 'shell' : 'shells'}${d.shellsBusy ? ` (${d.shellsBusy} busy)` : ''}`);
-  if (d.subs.length) parts.push(`${d.subs.length} ${d.subs.length === 1 ? 'sub-agent' : 'sub-agents'}`);
   return parts.join(' · ');
 }
 
@@ -250,6 +250,16 @@ export function rippleSeconds(tps: number | undefined): number {
  * Compact elapsed duration for long-running states (e.g. "45s", "2m", "1h 5m").
  * Returns '' under 30 s so normal fast transitions stay uncluttered.
  */
+/**
+ * A wire time in epoch ms, 0 when it is unknown: absent, unparseable, or Go's zero time
+ * ("0001-01-01T00:00:00Z", which parses to a large negative number). An age is shown only
+ * from a known time, never "739955d".
+ */
+export function epochMs(iso: string | null | undefined): number {
+  const t = Date.parse(iso ?? '');
+  return Number.isFinite(t) && t > 0 ? t : 0;
+}
+
 export function formatElapsed(ms: number): string {
   if (!Number.isFinite(ms) || ms < 30_000) return '';
   const totalSec = Math.floor(ms / 1000);

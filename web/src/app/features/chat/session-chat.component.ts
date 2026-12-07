@@ -13,7 +13,7 @@ import { chatAlive } from '../../core/state/activity-logic';
 import { FleetStore } from '../../core/state/fleet.store';
 import { ViewUiStore } from '../../views/view-ui.store';
 import { WorkTabsStore } from '../../views/work/work-tabs.store';
-import { BackgroundJob } from '../../core/models/activity.models';
+import { ActivityNode } from '../../core/models/activity.models';
 import { BackgroundJobsComponent } from './background-jobs/background-jobs.component';
 import { SubagentTranscriptComponent } from './background-jobs/subagent-transcript.component';
 import { ChatComposerComponent, ComposerSubmit } from './composer/chat-composer.component';
@@ -254,12 +254,12 @@ export class SessionChatComponent {
   readonly transcript = computed(() => this.agentChat.transcript(this.chatId()));
   readonly activity = computed(() => this.activityStore.forChat(this.chatId()));
   private readonly localFocused = signal<string | null>(null);
-  private readonly lastJob = signal<BackgroundJob | null>(null);
+  private readonly lastJob = signal<ActivityNode | null>(null);
   readonly focusedJobId = computed(() => (this.ui ? (this.ui.focusedSubagent()[this.chatId()] ?? null) : this.localFocused()));
   readonly focusedJob = computed(() => {
     const id = this.focusedJobId();
     if (!id) return null;
-    const live = (this.activity()?.jobs ?? []).find((j) => j.id === id);
+    const live = (this.activity()?.nodes ?? []).find((j) => j.id === id);
     if (live) return live;
     const prev = this.lastJob();
     return prev && prev.id === id ? prev : null;
@@ -308,7 +308,7 @@ export class SessionChatComponent {
   constructor() {
     effect(() => {
       const id = this.focusedJobId();
-      const live = id ? (this.activity()?.jobs ?? []).find((j) => j.id === id) : undefined;
+      const live = id ? (this.activity()?.nodes ?? []).find((j) => j.id === id) : undefined;
       if (live) untracked(() => this.lastJob.set(live));
     });
     // Follow the chat's live events while shown; load what we missed first.

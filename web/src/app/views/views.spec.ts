@@ -603,7 +603,7 @@ describe('decisions queue', () => {
       api['shellAction'] = vi.fn(async () => ({ ok: true, shells: 2 }));
       const reminder = {
         id: 'task:t1', task_id: 't1', worker_id: 'w1', title: '2 shells left running by Fix login', session_title: 'Fix login', shells: 2,
-        shell_list: [{ pid: 41, command: 'npm run dev', started_at: '', since: '' }, { pid: 42, command: 'tsc --watch', started_at: '', since: '' }],
+        shell_list: [{ id: 'pid:41', kind: 'shell' as const, state: 'idle' as const, pid: 41, command: 'npm run dev' }, { id: 'pid:42', kind: 'shell' as const, state: 'running' as const, pid: 42, command: 'tsc --watch' }],
         idle_since: new Date(Date.now() - 31 * 60_000).toISOString(), can_ask: true, mode: 'remind' as const, created_at: new Date().toISOString(),
       };
       control.applyShellReminder(reminder);
