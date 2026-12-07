@@ -24,7 +24,7 @@ import {
   snapshotNote,
 } from './file-view-model';
 import type { Loaded } from './file-viewer.service';
-import { ShikiCodeView } from './ShikiCodeView';
+import { CodeView } from '../code-view/CodeView';
 import './FileViewer.css';
 
 const SPLIT_KEY = 'syre.file-viewer.split';
@@ -589,12 +589,13 @@ export function FileViewer(props: FileViewerProps) {
               when={activePreview()}
               fallback={
                 <div class="absolute inset-0" data-testid="file-viewer-file">
-                  <ShikiCodeView
-                    code={body().text ?? ''}
+                  <CodeView
+                    text={body().text ?? ''}
                     lang={language()}
                     firstLine={body().firstLine ?? 1}
                     line={props.req.line}
                     theme={app.theme.resolved()}
+                    label={`Source of ${titleParts().name || path()}`}
                   />
                 </div>
               }
@@ -633,13 +634,14 @@ export function FileViewer(props: FileViewerProps) {
 
           <Match when={body().kind === 'diff'}>
             <div class="absolute inset-0" data-testid="file-viewer-diff">
-              <ShikiCodeView
-                original={body().original ?? ''}
-                code={body().modified ?? ''}
+              <CodeView
+                before={body().original ?? ''}
+                after={body().modified ?? ''}
                 lang={language()}
                 split={split()}
                 foldUnchanged={!!body().whole}
                 theme={app.theme.resolved()}
+                label={`Changes to ${titleParts().name || path()}`}
               />
             </div>
           </Match>

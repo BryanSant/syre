@@ -1,0 +1,152 @@
+/* The virtualized code and diff view (CodeView.tsx). Rows are absolutely placed by the
+   virtualizer; every line row is ROW_PX high. */
+
+.sy-cv {
+  --cv-row: 20px;
+  --cv-add: var(--sy-green-soft);
+  --cv-del: var(--sy-red-soft);
+  --cv-add-x: color-mix(in srgb, var(--sy-green) 30%, transparent);
+  --cv-del-x: color-mix(in srgb, var(--sy-red) 30%, transparent);
+  --cv-gutter-bg: var(--sy-bg-canvas);
+  tab-size: 4;
+}
+
+.sy-cv-viewport:focus-visible {
+  outline: 2px solid var(--sy-focus-ring);
+  outline-offset: -2px;
+}
+
+.sy-cv-row {
+  height: var(--cv-row);
+  line-height: var(--cv-row);
+  display: flex;
+  align-items: stretch;
+  white-space: pre;
+}
+
+.sy-cv-row[data-op='add'],
+.sy-cv-half[data-op='add'] {
+  background: var(--cv-add);
+}
+.sy-cv-row[data-op='remove'],
+.sy-cv-half[data-op='remove'] {
+  background: var(--cv-del);
+}
+.sy-cv-half[data-op='empty'] {
+  background: color-mix(in srgb, var(--sy-text-muted) 6%, transparent);
+}
+.sy-cv-row[data-hl='true'] {
+  background: var(--sy-blue-soft);
+}
+
+
+/* Line numbers and the slot before them stay put while long lines scroll sideways. */
+.sy-cv-sticky {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  background: var(--cv-gutter-bg);
+}
+.sy-cv-row[data-op='add'] .sy-cv-sticky {
+  background: linear-gradient(var(--cv-add), var(--cv-add)), var(--cv-gutter-bg);
+}
+.sy-cv-row[data-op='remove'] .sy-cv-sticky {
+  background: linear-gradient(var(--cv-del), var(--cv-del)), var(--cv-gutter-bg);
+}
+
+.sy-cv-no {
+  width: 3.25rem;
+  flex-shrink: 0;
+  padding-right: 0.5rem;
+  text-align: right;
+  color: var(--sy-text-muted);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.sy-cv-sign {
+  width: 1rem;
+  flex-shrink: 0;
+  text-align: center;
+  user-select: none;
+  color: var(--sy-text-muted);
+}
+[data-op='add'] > .sy-cv-sign {
+  color: var(--sy-green);
+}
+[data-op='remove'] > .sy-cv-sign {
+  color: var(--sy-red);
+}
+
+.sy-cv-code {
+  flex: 1 1 auto;
+  padding-right: 1rem;
+}
+.sy-cv-x[data-side='new'] {
+  background: var(--cv-add-x);
+  border-radius: 2px;
+}
+.sy-cv-x[data-side='old'] {
+  background: var(--cv-del-x);
+  border-radius: 2px;
+}
+
+/* The comment button: shown on hover, on focus and on the cursor row. */
+.sy-cv-act {
+  width: 1.25rem;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sy-cv-act button {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sy-primary-fg);
+  background: var(--sy-blue);
+  opacity: 0;
+  cursor: pointer;
+}
+.sy-cv-row:hover .sy-cv-act button,
+.sy-cv-half:hover .sy-cv-act button,
+[data-cursor='true'] .sy-cv-act button,
+.sy-cv-act button:focus-visible {
+  opacity: 1;
+}
+.sy-cv-act .sy-cv-mark {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--sy-amber);
+}
+
+.sy-cv-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  height: var(--cv-row);
+  line-height: var(--cv-row);
+  white-space: pre;
+}
+.sy-cv-half {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+}
+.sy-cv-half + .sy-cv-half {
+  border-left: 1px solid var(--sy-hairline);
+}
+
+.sy-cv-fold {
+  height: 24px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sy-cv-act button {
+    transition: opacity var(--sy-dur-fast) var(--sy-ease-out);
+  }
+}

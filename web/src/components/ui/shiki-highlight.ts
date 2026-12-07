@@ -150,6 +150,48 @@ export interface HighlightToken {
   color?: string;
 }
 
+/** The grammar's state at the end of a chunk: the next chunk continues from it. */
+export type ChunkState = unknown;
+
+/**
+ * Tokenizes one chunk of lines, continuing from the previous chunk's state, else guessing
+ * it from `context` (the lines just above the chunk). The code view tokenizes only the
+ * chunks it shows.
+ */
+export type ChunkTokenizer = (
+  code: string,
+  from: { state?: ChunkState; context?: string },
+) => { lines: HighlightToken[][]; state: ChunkState };
+
+/** Longest line Shiki tokenizes; longer ones stay plain. */
+const TOKENIZE_MAX_LINE = 2000;
+
+/** A chunk tokenizer for lang, or null for plain text (or a grammar that failed to load). */
+export async function chunkTokenizer(lang: SupportedLang, theme: 'dark' | 'light'): Promise<ChunkTokenizer | null> {
+  const canonical = normalizeShikiLang(lang);
+  if (canonical === 'plaintext') return null;
+  try {
+    const hl = await getHighlighter();
+    await ensureLang(hl, canonical);
+    if (!loadedLangs.has(canonical)) return null;
+    const themeName = theme === 'dark' ? 'github-dark-default' : 'github-light-default';
+    return (code, from) => {
+      const res = hl.codeToTokens(code, {
+        lang: canonical,
+        theme: themeName,
+        tokenizeMaxLineLength: TOKENIZE_MAX_LINE,
+        ...(from.state ? { grammarState: from.state as never } : from.context ? { grammarContextCode: from.context } : {}),
+      });
+      return {
+        lines: res.tokens.map((line) => line.map((t) => ({ content: t.content, color: t.color }))),
+        state: res.grammarState,
+      };
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Lazy-highlights source code into token lines (zero innerHTML injection).
  * Each language grammar is code-split and fetched on first use.
