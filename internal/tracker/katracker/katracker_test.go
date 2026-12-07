@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/store/sqlite"
 	"github.com/BryanSant/syre/internal/tracker"
+	"github.com/BryanSant/syre/internal/tracker/trackertest"
 )
 
 func git(t *testing.T, dir string, args ...string) {
@@ -196,4 +199,57 @@ func TestItemVersionSeesSameSecondEdits(t *testing.T) {
 	if itemVersion(stamp, a) != itemVersion(stamp, same) {
 		t.Fatal("an unchanged item got a new version")
 	}
+}
+
+func TestContract(t *testing.T) {
+	remote := newStoreRemote(t)
+	tr, err := Open(context.Background(), Config{StoreURL: remote, Project: "syre"}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	trackertest.Run(t, tr, &kaRemote{remote: remote})
+}
+
+// kaRemote is a person using ka on another clone of the store.
+type kaRemote struct{ remote string }
+
+func (k *kaRemote) svc(t *testing.T) *kaservice.Service { return human(t, k.remote) }
+
+func (k *kaRemote) Create(t *testing.T, in trackertest.Issue) string {
+	var acc []string
+	for _, a := range in.Acceptance {
+		acc = append(acc, a.Text)
+	}
+	res, err := k.svc(t).Create(context.Background(), kaservice.Caller{Actor: "bob"}, []kaservice.CreateIn{{Project: "syre", Title: in.Title,
+		Body: in.Body, Labels: in.Labels, Priority: in.Priority, Status: StatusToKa(in.Status), Acceptance: acc}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.Created[0].ID
+}
+
+func (k *kaRemote) Retitle(t *testing.T, id, title string) {
+	if _, err := k.svc(t).Update(context.Background(), kaservice.Caller{Actor: "bob"}, []kaservice.UpdateIn{{ID: id, Set: map[string]any{"title": title}}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (k *kaRemote) Get(t *testing.T, id string) trackertest.Issue {
+	d, err := k.svc(t).Get(kaservice.GetIn{ID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := itemFromDetail(d)
+	return trackertest.Issue{Title: it.Title, Body: it.Body, Labels: it.Labels, Priority: it.Priority, Status: it.Status,
+		Acceptance: it.Acceptance, Claimed: d.Claim != nil && d.Claim.Authority == tracker.SyreAuthority}
+}
+
+// Writes counts the store's commits: every change in ka is one.
+func (k *kaRemote) Writes() int {
+	out, err := exec.Command("git", "--git-dir", k.remote, "rev-list", "--count", "main").Output()
+	if err != nil {
+		return -1
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+	return n
 }

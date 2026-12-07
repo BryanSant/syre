@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BryanSant/syre/internal/ratelimit"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -34,6 +35,8 @@ type Syncer struct {
 	mu       sync.Mutex
 	adapters map[string]Tracker
 	kick     chan struct{}
+	// held are trackers whose API asked to wait (rate limits), until when.
+	held map[string]time.Time
 }
 
 func (s *Syncer) now() time.Time {
@@ -110,13 +113,35 @@ func (s *Syncer) SyncAll(ctx context.Context) {
 		return
 	}
 	for _, t := range trackers {
-		if !t.Enabled || ctx.Err() != nil {
+		if !t.Enabled || ctx.Err() != nil || s.heldUntil(t.ID).After(s.now()) {
 			continue
 		}
 		if err := s.SyncOne(ctx, t); err != nil {
 			s.logger().Warn("tracker sync failed", "tracker", t.ID, "kind", t.Kind, "err", err)
 		}
 	}
+}
+
+// heldUntil is when a tracker whose API asked to wait may be asked again (zero: now).
+func (s *Syncer) heldUntil(trackerID string) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.held[trackerID]
+}
+
+// hold records a rate limit's end for a tracker (cleared by a cycle that got through).
+func (s *Syncer) hold(trackerID string, err error) {
+	var rl *ratelimit.Error
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.held == nil {
+		s.held = map[string]time.Time{}
+	}
+	if errors.As(err, &rl) {
+		s.held[trackerID] = rl.Until
+		return
+	}
+	delete(s.held, trackerID)
 }
 
 func (s *Syncer) adapter(ctx context.Context, t store.Tracker) (Tracker, error) {
@@ -156,6 +181,9 @@ func (s *Syncer) SyncOne(ctx context.Context, t store.Tracker) error {
 	if err == nil {
 		err = s.push(ctx, &t, a)
 	}
+	// A rate limit holds the tracker's cycles until it ends (SyncAll skips it); a person's
+	// sync now (REST) still asks and reports the limit.
+	s.hold(t.ID, err)
 	t.LastError = ""
 	if err != nil {
 		t.LastError = err.Error()

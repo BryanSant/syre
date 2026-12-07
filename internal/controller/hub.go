@@ -438,10 +438,11 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 	h.goBackground(h.directiveLoop)
 	// Web Push: escalate questions that block too long (push_events.go).
 	h.goBackground(h.pushQuestionsLoop)
-	// External trackers (ka, ...): pull then push on an interval and after issue changes.
+	// External trackers (ka, GitHub Issues, Linear, Jira): pull then push on an interval
+	// and after issue changes (docs/design/trackers.md).
 	h.trackers = &tracker.Syncer{
 		Store:     st,
-		Factories: trackerFactories(),
+		Factories: trackerFactories(trackerCreds{h}),
 		Logger:    h.logger,
 		OnIssue:   func(tk store.Issue) { h.broadcastFleetUpdate("issue", tk) },
 	}

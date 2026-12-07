@@ -94,7 +94,9 @@ func TestFieldOwnershipOnPull(t *testing.T) {
 	e.fake.Put(Item{ExternalID: "K-1", Title: "Old title", Status: "ready", Acceptance: []store.AcceptanceItem{{Text: "a"}, {Text: "b"}}})
 	e.sync(t)
 
-	// Syre works the issue and checks an item.
+	// Syre works the issue and checks an item (after the sync's stamp: the clock's
+	// resolution can make both the same instant).
+	time.Sleep(10 * time.Millisecond)
 	tk := e.issue(t, "K-1")
 	tk.Status = store.IssueStatusReview
 	tk.Acceptance[0].Done = true

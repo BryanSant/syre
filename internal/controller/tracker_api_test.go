@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/BryanSant/syre/internal/store"
@@ -20,10 +21,27 @@ func TestTrackerREST(t *testing.T) {
 	projs, _ := cs.st.ListProjects(ctx)
 	proj := projs[len(projs)-1]
 
-	if code, _ := cs.api(t, http.MethodPost, "/api/projects/"+proj.ID+"/trackers", map[string]any{"kind": "jira"}); code != http.StatusBadRequest {
+	if code, _ := cs.api(t, http.MethodPost, "/api/projects/"+proj.ID+"/trackers", map[string]any{"kind": "trello"}); code != http.StatusBadRequest {
 		t.Fatalf("unknown kind: %d", code)
 	}
+	// A Jira tracker takes its token from the hub's forge credentials: with none for the
+	// site, a sync says so (and asks nothing of Jira).
+	cs.h.SetForge(&fakeForge{})
 	code, raw := cs.api(t, http.MethodPost, "/api/projects/"+proj.ID+"/trackers", map[string]any{
+		"kind": "jira", "config": map[string]any{"site": "https://acme.atlassian.net", "project": "PLAT", "email": "bot@acme.dev"},
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("create jira: %d %s", code, raw)
+	}
+	var jiraTrk store.Tracker
+	if err := json.Unmarshal(raw, &jiraTrk); err != nil {
+		t.Fatal(err)
+	}
+	code, raw = cs.api(t, http.MethodPost, "/api/trackers/"+jiraTrk.ID+"/sync", nil)
+	if code != http.StatusBadGateway || !strings.Contains(string(raw), "no credential") || !strings.Contains(string(raw), "acme.atlassian.net") {
+		t.Fatalf("sync without a token: %d %s", code, raw)
+	}
+	code, raw = cs.api(t, http.MethodPost, "/api/projects/"+proj.ID+"/trackers", map[string]any{
 		"kind":   "ka",
 		"config": map[string]any{"store_url": filepath.Join(t.TempDir(), "missing.git"), "project": "syre", "clone_dir": t.TempDir()},
 	})

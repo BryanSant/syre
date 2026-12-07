@@ -1,0 +1,44 @@
+{
+  "data": {
+    "issues": {
+      "nodes": [
+        {
+          "id": "8b1e9c52-3f0a-4d6e-9a51-2b7f0c4d1e11",
+          "identifier": "ENG-41",
+          "url": "https://linear.app/acme/issue/ENG-41/refresh-token-rotation-logs-users-out",
+          "title": "Refresh token rotation logs users out",
+          "description": "Users are logged out after the access token refreshes.\n\n## Acceptance\n\n- [x] a refresh keeps the session\n- [ ] covered by an integration test",
+          "priority": 2,
+          "updatedAt": "2026-12-05T16:40:02.512Z",
+          "archivedAt": null,
+          "trashed": null,
+          "state": {"id": "c1d2e3f4-0000-4000-8000-000000000004", "name": "In Review", "type": "started"},
+          "labels": {"nodes": [{"name": "Bug"}, {"name": "backend"}, {"name": "P1"}]},
+          "assignee": {"email": "maria@acme.dev", "name": "Maria Lopez"},
+          "parent": {"id": "5a6b7c8d-1111-4222-8333-444455556666", "identifier": "ENG-40"},
+          "inverseRelations": {"nodes": [
+            {"type": "blocks", "issue": {"id": "0f0e0d0c-aaaa-4bbb-8ccc-dddd00001111", "identifier": "ENG-39"}},
+            {"type": "related", "issue": {"id": "1a1b1c1d-aaaa-4bbb-8ccc-dddd00002222", "identifier": "ENG-12"}}
+          ]}
+        },
+        {
+          "id": "9c2f0d63-4a1b-4e7f-8b62-3c8a1d5e2f22",
+          "identifier": "ENG-38",
+          "url": "https://linear.app/acme/issue/ENG-38/support-saml-login",
+          "title": "Support SAML login",
+          "description": "",
+          "priority": 0,
+          "updatedAt": "2026-12-05T18:22:31.007Z",
+          "archivedAt": "2026-12-05T18:22:31.007Z",
+          "trashed": false,
+          "state": {"id": "c1d2e3f4-0000-4000-8000-000000000006", "name": "Canceled", "type": "canceled"},
+          "labels": {"nodes": []},
+          "assignee": {"email": "syre@acme.dev", "name": "Syre"},
+          "parent": null,
+          "inverseRelations": {"nodes": []}
+        }
+      ],
+      "pageInfo": {"hasNextPage": false, "endCursor": "9c2f0d63-4a1b-4e7f-8b62-3c8a1d5e2f22"}
+    }
+  }
+}

@@ -1,9 +1,9 @@
-// Package tracker syncs external trackers (ka, GitHub Projects, Jira, Linear, ...) into
-// Syre's work model. The hub owns live state; a tracker is a sync adapter. Conflicts are
-// settled by field ownership (docs/design/work.md#tracker-sync):
+// Package tracker syncs external trackers (ka, GitHub Issues, Linear, Jira) into Syre's
+// work model (docs/design/trackers.md). The hub owns live state; a tracker is a sync
+// adapter. Conflicts are settled by field ownership (docs/design/work.md#tracker-sync):
 //
-//   - Human-owned fields (title, body, kind, acceptance text, labels, priority, parent)
-//     take the tracker's value on pull.
+//   - Human-owned fields (title, body, kind, acceptance text, labels, priority, assignee,
+//     parent) take the tracker's value on pull.
 //   - Syre-owned fields (status while Syre is working the issue, the lease/claim) take
 //     Syre's value; Syre pushes them.
 //   - Acceptance "done" flags merge with OR; blocked_by merges as a set union.
@@ -33,6 +33,10 @@ type Item struct {
 	Labels     []string               `json:"labels,omitempty"`
 	Priority   string                 `json:"priority,omitempty"`
 	Status     string                 `json:"status,omitempty"`
+	// Assignee is who the tracker says works the issue, as the tracker names people (a
+	// GitHub login, a Linear user's email, a Jira display name). Human-owned: pulled into
+	// the issue's assignee; an adapter pushes it only where it can name the person back.
+	Assignee string `json:"assignee,omitempty"`
 
 	ParentExternalID string   `json:"parent_external_id,omitempty"`
 	BlockedBy        []string `json:"blocked_by,omitempty"` // external IDs
@@ -86,6 +90,14 @@ type Tracker interface {
 	Push(ctx context.Context, items []PushItem) ([]PushResult, error)
 }
 
+// Credentials finds the API token for a tracker's host: the hub's encrypted token store
+// first (a token pasted under Settings → Forges, PUT /api/forges/{host}/token), then what
+// the hub's machine already has (git credential fill, gh). The hub satisfies it with the
+// forge credential discovery (internal/forge.CredDiscovery); tokens never leave the hub.
+type Credentials interface {
+	Token(ctx context.Context, host string) (string, error)
+}
+
 // SyreAuthority is the claim authority Syre uses in trackers that support it.
 const SyreAuthority = "syre"
 
@@ -127,6 +139,7 @@ func mergePulled(tk store.Issue, it Item, caps Caps, keepStatus bool) (store.Iss
 		tk.Kind, changed = it.Kind, true
 	}
 	setStr(&tk.Priority, it.Priority)
+	setStr(&tk.Assignee, strings.TrimSpace(it.Assignee))
 	if it.Labels != nil && !slices.Equal(sortedCopy(it.Labels), sortedCopy(tk.Labels)) {
 		tk.Labels, changed = append([]string(nil), it.Labels...), true
 	}
@@ -168,7 +181,7 @@ func sortedCopy(l []string) []string {
 // IDs of its parent and blockers that the tracker already knows.
 func ItemFromIssue(tk store.Issue, parentExt string, blockedExt []string) Item {
 	it := Item{
-		Kind: tk.Kind, Title: tk.Title, Body: tk.Body, Priority: tk.Priority, Status: tk.Status,
+		Kind: tk.Kind, Title: tk.Title, Body: tk.Body, Priority: tk.Priority, Status: tk.Status, Assignee: tk.Assignee,
 		Acceptance:       append([]store.AcceptanceItem(nil), tk.Acceptance...),
 		Labels:           append([]string(nil), tk.Labels...),
 		ParentExternalID: parentExt, BlockedBy: blockedExt,
