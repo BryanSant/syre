@@ -6,7 +6,8 @@ import { api, loadEnv, runIssue, signIn } from './changes-fixture';
  * and lands (direct delivery into the bare origin); the hub records the merge and its
  * hunks; in the changes drawer the Blame toggle labels the file's lines with the issue,
  * the agent and the turn (the snapshot's lines match the merge by fingerprint: shown as
- * probable), and the label's detail jumps to the chat at that turn.
+ * probable), the label's detail shows the review comment on the line's change, and it
+ * jumps to the chat at that turn.
  */
 
 test.use({ serviceWorkers: 'block' });
@@ -17,6 +18,21 @@ test('Blame labels a file’s lines with the work that wrote them and jumps to t
   const env = loadEnv();
   await signIn(page, env, '/work');
   const run = await runIssue(page, env, { name: 'blame', body: 'mock_write notes.md turn one written by the agent' });
+  const diff = await api<{ repos: { to: string; repo_id: string }[] }>(page, 'GET', `/api/tasks/${run.task.id}/review/diff?scope=merge_base`);
+  const to = diff.repos[0].to;
+
+  // A reviewer's comment on the line, resolved: it lands with the merge.
+  const comment = await api<{ id: string }>(page, 'POST', `/api/tasks/${run.task.id}/review/comments`, {
+    repo: 'api',
+    path: 'notes.md',
+    side: 'new',
+    line_start: 1,
+    line_end: 1,
+    commit: to,
+    to,
+    body: 'Say who wrote this line.',
+  });
+  await api(page, 'PATCH', `/api/review-comments/${comment.id}`, { status: 'resolved' });
 
   // Approve: direct delivery lands the work; the merge is recorded on the hub.
   const decided = await api<{ review?: { delivery_status?: string } }>(page, 'POST', `/api/tasks/${run.task.id}/review`, {
@@ -24,8 +40,6 @@ test('Blame labels a file’s lines with the work that wrote them and jumps to t
     note: '',
   });
   expect(decided.review?.delivery_status).toBe('delivered');
-  const diff = await api<{ repos: { to: string; repo_id: string }[] }>(page, 'GET', `/api/tasks/${run.task.id}/review/diff?scope=merge_base`);
-  const to = diff.repos[0].to;
   await expect
     .poll(
       async () => {
@@ -61,6 +75,12 @@ test('Blame labels a file’s lines with the work that wrote them and jumps to t
   await label.click();
   const detail = page.getByTestId('blame-detail');
   await expect(detail.getByTestId('blame-confidence')).toHaveText('probable');
+  // The review comment on the line's change came along with the merge.
+  const said = detail.getByTestId('blame-comment');
+  await expect(said).toHaveCount(1);
+  await expect(said).toContainText('Say who wrote this line.');
+  await expect(said).toContainText('resolved');
+  await expect(said).toHaveAttribute('data-anchor', 'hunk');
   await expect(detail.getByTestId('blame-open-issue')).toBeVisible();
   await detail.getByTestId('blame-open-turn').click();
   await expect(page).toHaveURL(new RegExp(`/work/${run.chat.sid}\\?turn=`), { timeout: 10_000 });

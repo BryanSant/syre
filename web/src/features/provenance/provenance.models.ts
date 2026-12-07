@@ -64,6 +64,36 @@ export interface MatchView {
   of: number;
 }
 
+/** Where one of the work's review comments was when it landed (provenance.CommentStatus). */
+export type ProvenanceCommentStatus = 'sent' | 'outdated' | 'resolved';
+/** The side of the diff a review comment was written on (provenance.CommentSide). */
+export type ProvenanceCommentSide = 'old' | 'new' | 'file';
+/** How a lookup ties a review comment to the blamed line (provenance.CommentAnchor). */
+export type CommentAnchor = 'line' | 'hunk' | 'file';
+
+/** One of the work's review comments, kept with the merge (provenance.ReviewComment). */
+export interface ProvenanceComment {
+  id: string;
+  sid?: string;
+  path: string;
+  side: ProvenanceCommentSide;
+  /** The lines it was written on, of `commit` (none for a file comment). */
+  line_start?: number;
+  line_end?: number;
+  commit?: string;
+  /** Those lines in the merge's `to` (absent: not there). */
+  start?: number;
+  end?: number;
+  author: string;
+  /** The start of its text. */
+  body: string;
+  /** The review round that sent it (absent: never sent). */
+  round?: number;
+  status: ProvenanceCommentStatus;
+  at: string;
+  anchor?: CommentAnchor;
+}
+
 /** GET /api/provenance/repos/{repo}/blame (provenance.LineBlame). */
 export interface LineBlame {
   repo_id: string;
@@ -80,6 +110,8 @@ export interface LineBlame {
   note?: string;
   merge?: ProvenanceMerge;
   hunk?: ProvenanceHunk;
+  /** The merge's review comments on the line, its hunk or its file, most closely tied first. */
+  comments?: ProvenanceComment[];
 }
 
 /** Lines with the same attribution (provenance.Range); 1-based, end inclusive. */

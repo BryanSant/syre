@@ -3,7 +3,7 @@
  * confidence shows, and where its links go.
  */
 import { displayId } from '../../shared/DisplayId';
-import type { BlameRange, Confidence, ProvenanceMerge } from './provenance.models';
+import type { BlameRange, Confidence, ProvenanceComment, ProvenanceMerge } from './provenance.models';
 
 /** The range holding a 1-based line (ranges sorted by start), by binary search. */
 export function rangeAt(ranges: readonly BlameRange[], line: number): BlameRange | undefined {
@@ -76,6 +76,24 @@ export function turnHref(chatSid: string, turnId?: string): string {
 export function workHref(merge: ProvenanceMerge): string | null {
   const sid = merge.issue_sid || merge.task_sid;
   return sid ? `/${encodeURIComponent(sid.toLowerCase())}` : null;
+}
+
+/** Where a review comment is, as the blamed line's detail says it. */
+export function commentWhere(c: ProvenanceComment): string {
+  switch (c.anchor) {
+    case 'line':
+      return 'on this line';
+    case 'hunk':
+      return c.start && c.end && c.end !== c.start ? `on lines ${c.start}–${c.end}` : c.start ? `on line ${c.start}` : 'on this change';
+    case 'file':
+    case undefined:
+      return 'on the file';
+  }
+}
+
+/** A review comment's round and status: "round 2 · outdated", "resolved". */
+export function commentMeta(c: ProvenanceComment): string {
+  return [c.round ? `round ${c.round}` : '', c.status].filter(Boolean).join(' · ');
 }
 
 /** One gutter cell: the range and whether its label shows on this line. */

@@ -5,7 +5,8 @@ import { ApiError } from '../../core/services/api-client.service';
 import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
 import { safeHttpUrl } from '../../shared/safe-url';
-import type { EpicFinal, EpicIntegration, EpicMerge, EpicMergeState } from './epic.models';
+import { resolutionRef, shownSyncs, syncLabel, syncTitle } from './epic-logic';
+import type { EpicFinal, EpicIntegration, EpicMerge, EpicMergeState, EpicSync, EpicSyncState } from './epic.models';
 
 const MERGE_LABEL: Record<EpicMergeState, string> = {
   pending: 'waiting',
@@ -15,7 +16,7 @@ const MERGE_LABEL: Record<EpicMergeState, string> = {
   failed: 'failed',
 };
 
-function chipClass(state: EpicMergeState): string {
+function chipClass(state: EpicMergeState | EpicSyncState): string {
   switch (state) {
     case 'merged':
     case 'resolved':
@@ -26,6 +27,8 @@ function chipClass(state: EpicMergeState): string {
       return 'bg-[var(--sy-red-soft)] text-[var(--sy-red)]';
     case 'pending':
       return 'bg-[var(--sy-raised)] text-[var(--sy-text-secondary)]';
+    case 'superseded':
+      return 'bg-[var(--sy-raised)] text-[var(--sy-text-muted)]';
   }
 }
 
@@ -33,8 +36,9 @@ type Load = { state: 'loading' } | { state: 'none' } | { state: 'ok'; value: Epi
 
 /**
  * An epic's integration (D4): its branch and each repo's tip, every child's fan-in into
- * it (merged, a conflict and the issue resolving it, failed), and the final gate (gating,
- * failed with its step's output and Retry, or in review with a link to the review).
+ * it (merged, a conflict and the issue resolving it, failed), the default branch's new
+ * heads merged in while the epic is open, and the final gate (gating, failed with its
+ * step's output and Retry, or in review with a link to the review).
  */
 export function EpicIntegrationPanel(props: { epic: string }) {
   const app = useApp();
@@ -62,7 +66,7 @@ export function EpicIntegrationPanel(props: { epic: string }) {
     },
   );
 
-  // Live: a child's fan-in or the final gate moved.
+  // Live: a child's fan-in, a default branch head's merge or the final gate moved.
   createEffect(
     () => {
       const l = load();
@@ -70,7 +74,8 @@ export function EpicIntegrationPanel(props: { epic: string }) {
     },
     (epicId) => {
       const off = app.socket.onFleetUpdate((p) => {
-        const rec = (p.kind === 'epic_merge' ? p['epic_merge'] : p.kind === 'epic_final' ? p['epic_final'] : null) as EpicMerge | EpicFinal | null;
+        const kind = p.kind;
+        const rec = (kind === 'epic_merge' || kind === 'epic_sync' || kind === 'epic_final' ? p[kind] : null) as EpicMerge | EpicSync | EpicFinal | null;
         if (rec?.epic_id === epicId) setTick((n) => n + 1);
       });
       return off;
@@ -166,18 +171,20 @@ export function EpicIntegrationPanel(props: { epic: string }) {
                               {v().repos.length > 1 ? `${m().repo}: ` : ''}
                               {MERGE_LABEL[m().state]}
                             </span>
-                            <Show when={m().state === 'conflict' && m().resolution}>
-                              <a
-                                class="fs-11 text-[var(--sy-blue)] hover:underline"
-                                href={safeHttpUrl(`/${m().resolution!.toLowerCase()}`)}
-                                data-testid="epic-resolution"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  open(`/plan/${m().resolution!.toLowerCase()}`);
-                                }}
-                              >
-                                resolving in {displayId(m().resolution!)}
-                              </a>
+                            <Show when={m().state === 'conflict' && m().resolution ? resolutionRef(v().children, m().resolution!) : undefined}>
+                              {(res) => (
+                                <a
+                                  class="fs-11 text-[var(--sy-blue)] hover:underline"
+                                  href={safeHttpUrl(`/${res().toLowerCase()}`)}
+                                  data-testid="epic-resolution"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    open(`/plan/${res().toLowerCase()}`);
+                                  }}
+                                >
+                                  resolving in {displayId(res())}
+                                </a>
+                              )}
                             </Show>
                           </span>
                         )}
@@ -186,6 +193,39 @@ export function EpicIntegrationPanel(props: { epic: string }) {
                   )}
                 </For>
               </ul>
+              <Show when={v().syncs.length > 0}>
+                <ul class="m-0 flex list-none flex-col gap-1 p-0" data-testid="epic-syncs" aria-label="The default branch merged in">
+                  <For each={shownSyncs(v().syncs)} keyed={(s) => s.id}>
+                    {(s) => (
+                      <li class="flex flex-wrap items-center gap-1.5" data-testid="epic-sync" data-head={s().head} data-state={s().state}>
+                        <Icon name="git-branch" size={11} class="text-[var(--sy-text-muted)]" />
+                        <span class="min-w-0 truncate">
+                          {s().branch} moved to <span class="font-mono-ide fs-11">{s().head.slice(0, 8)}</span>
+                          {v().repos.length > 1 ? ` in ${s().repo}` : ''}
+                        </span>
+                        <span class={['rounded-full px-1.5 fs-10.5', chipClass(s().state)]} data-testid="epic-sync-state" title={syncTitle(s())}>
+                          {syncLabel(s().state)}
+                        </span>
+                        <Show when={s().state === 'conflict' && s().resolution ? resolutionRef(v().children, s().resolution!) : undefined}>
+                          {(res) => (
+                            <a
+                              class="fs-11 text-[var(--sy-blue)] hover:underline"
+                              href={safeHttpUrl(`/${res().toLowerCase()}`)}
+                              data-testid="epic-sync-resolution"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                open(`/plan/${res().toLowerCase()}`);
+                              }}
+                            >
+                              resolving in {displayId(res())}
+                            </a>
+                          )}
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </Show>
               <Show when={v().final}>
                 {(f) => (
                   <div class="flex flex-col gap-1 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-2)] px-3 py-2" data-testid="epic-final" data-state={f().state}>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkoutLocality, normalizeRemote, switchHeadline, switchable } from '../chat/switch/machine-switch-logic';
-import { blameCell, blameLabel, blameTone, confidenceText, rangeAt, turnHref, workHref } from '../provenance/blame-logic';
-import type { BlameRange, ProvenanceMerge } from '../provenance/provenance.models';
+import { blameCell, blameLabel, blameTone, commentMeta, commentWhere, confidenceText, rangeAt, turnHref, workHref } from '../provenance/blame-logic';
+import type { BlameRange, ProvenanceComment, ProvenanceMerge } from '../provenance/provenance.models';
 import {
   canRequestChanges,
   countComments,
@@ -212,6 +212,16 @@ describe('blame ranges', () => {
     expect(confidenceText('fingerprint')).toMatch(/Probable/);
     expect(turnHref('CABCDE', 't-2')).toBe('/cabcde?turn=t-2');
     expect(workHref(merge)).toBe('/i7qk3m');
+  });
+
+  it('says where a review comment is and which round sent it', () => {
+    const c: ProvenanceComment = { id: 'rc1', path: 'a.go', side: 'new', author: 'alice', body: 'Return the count.', status: 'outdated', at: '', round: 2 };
+    expect(commentWhere({ ...c, anchor: 'line' })).toBe('on this line');
+    expect(commentWhere({ ...c, anchor: 'hunk', start: 4, end: 6 })).toBe('on lines 4–6');
+    expect(commentWhere({ ...c, anchor: 'hunk', start: 4, end: 4 })).toBe('on line 4');
+    expect(commentWhere({ ...c, side: 'file', anchor: 'file' })).toBe('on the file');
+    expect(commentMeta(c)).toBe('round 2 · outdated');
+    expect(commentMeta({ ...c, round: undefined, status: 'resolved' })).toBe('resolved');
   });
 });
 

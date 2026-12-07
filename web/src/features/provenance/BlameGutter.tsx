@@ -4,7 +4,7 @@ import { Contained } from '../../shared/Contained';
 import { Icon } from '../../shared/Icon';
 import { Popover } from '../../shared/Popover';
 import { safeHttpUrl } from '../../shared/safe-url';
-import { blameCell, blameLabel, blameTone, confidenceText, mergeHue, turnHref, workHref } from './blame-logic';
+import { blameCell, blameLabel, blameTone, commentMeta, commentWhere, confidenceText, mergeHue, turnHref, workHref } from './blame-logic';
 import type { FileBlame, LineBlame } from './provenance.models';
 
 /** The gutter's width in px. */
@@ -19,7 +19,7 @@ export interface BlameAt {
   commit: string;
 }
 
-/** The hover/click detail of one line: who wrote it, the prompt, the decisions. */
+/** The hover/click detail of one line: who wrote it, the prompt, the decisions, the review comments on it. */
 function BlameDetail(props: { at: BlameAt; line: number; onNavigate: (href: string) => void }) {
   const app = useApp();
   const [state, setState] = createSignal<{ loading: true } | { blame: LineBlame } | { error: string }>({ loading: true });
@@ -98,6 +98,23 @@ function BlameDetail(props: { at: BlameAt; line: number; onNavigate: (href: stri
                             <li class="flex gap-1.5">
                               <Icon name="bookmark" size={11} class="mt-0.5 shrink-0 text-[var(--sy-amber)]" />
                               <span class="break-words">{d().body}</span>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </Show>
+                    <Show when={(b().comments ?? []).length > 0}>
+                      <ul class="m-0 list-none space-y-1.5 p-0" aria-label="Review comments" data-testid="blame-comments">
+                        <For each={b().comments ?? []} keyed={(c) => c.id}>
+                          {(c) => (
+                            <li class="flex gap-1.5" data-testid="blame-comment" data-anchor={c().anchor} data-status={c().status}>
+                              <Icon name="eye" size={11} class="mt-0.5 shrink-0 text-[var(--sy-blue)]" />
+                              <span class="flex min-w-0 flex-col gap-0.5">
+                                <span class="fs-11 text-[var(--sy-text-muted)]">
+                                  {c().author} {commentWhere(c())} · {commentMeta(c())}
+                                </span>
+                                <span class="break-words text-[var(--sy-text-secondary)] whitespace-pre-wrap">{c().body}</span>
+                              </span>
                             </li>
                           )}
                         </For>

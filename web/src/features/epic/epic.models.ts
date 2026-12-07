@@ -5,6 +5,8 @@
 
 /** One child's work of one repo going into the integration branch (epic.MergeState). */
 export type EpicMergeState = 'pending' | 'merged' | 'conflict' | 'resolved' | 'failed';
+/** Where merging a new head of the default branch into the integration branch is (epic.SyncState). */
+export type EpicSyncState = 'pending' | 'merged' | 'conflict' | 'resolved' | 'failed' | 'superseded';
 /** Where an epic's final gate and delivery are (epic.FinalState). */
 export type FinalState = 'gating' | 'gate_failed' | 'review';
 
@@ -40,6 +42,28 @@ export interface EpicMerge {
   updated_at: string;
 }
 
+/** A new head of a repo's default branch going into the integration branch (epic.Sync). */
+export interface EpicSync {
+  id: string;
+  epic_id: string;
+  project_id?: string;
+  repo_id: string;
+  repo: string;
+  /** The default branch, and its new head. */
+  branch: string;
+  head: string;
+  state: EpicSyncState;
+  /** The integration branch's tip after the merge. */
+  commit?: string;
+  /** A conflict's files. */
+  files?: string[];
+  /** The issue resolving the conflict (its id). */
+  resolution?: string;
+  error?: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface EpicFinal {
   epic_id: string;
   project_id?: string;
@@ -67,6 +91,8 @@ export interface EpicIntegration {
   branch: string;
   repos: EpicBranch[];
   merges: EpicMerge[];
+  /** The default branch's heads merged in, oldest first. */
+  syncs: EpicSync[];
   children: EpicChild[];
   final?: EpicFinal;
 }
