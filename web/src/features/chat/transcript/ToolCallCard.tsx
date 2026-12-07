@@ -50,6 +50,37 @@ export function toolIcon(kind: string | undefined, name = ''): string {
   return 'wrench';
 }
 
+export function toolIconTone(kind: string | undefined, name = ''): string {
+  switch (kind) {
+    case 'read':
+      return 'text-[var(--sy-tool-read)]';
+    case 'edit':
+      return 'text-[var(--sy-tool-edit)]';
+    case 'execute':
+      return 'text-[var(--sy-tool-shell)]';
+    case 'search':
+      return 'text-[var(--sy-tool-search)]';
+    case 'fetch':
+      return 'text-[var(--sy-tool-fetch)]';
+    case 'think':
+      return 'text-[var(--sy-tool-think)]';
+  }
+  const n = name.toLowerCase();
+  if (/bash|shell|exec|run/.test(n)) return 'text-[var(--sy-tool-shell)]';
+  if (/edit|write|patch/.test(n)) return 'text-[var(--sy-tool-edit)]';
+  if (/read|view|cat/.test(n)) return 'text-[var(--sy-tool-read)]';
+  if (/grep|glob|search|find/.test(n)) return 'text-[var(--sy-tool-search)]';
+  if (/fetch|web|http/.test(n)) return 'text-[var(--sy-tool-fetch)]';
+  if (/^(task|agent|spawn_agent|invoke_subagent|collabagenttoolcall|subagentactivity)$/.test(n))
+    return 'text-[var(--sy-tool-think)]';
+  return 'text-[var(--sy-text-secondary)]';
+}
+
+type ToolBadge =
+  | { kind: 'diff'; add: number; del: number }
+  | { kind: 'exit'; code: number; failed: boolean }
+  | { kind: 'text'; text: string };
+
 /** A diff longer than this shows its first lines until expanded. */
 const DIFF_LINES_SHOWN = 160;
 
@@ -103,6 +134,7 @@ export function ToolCallCard(props: ToolCallCardProps) {
   const roots = createMemo(() => app.pathRoots.peek(host?.source()));
   const view = createMemo<ToolView>(() => toolView(props.call));
   const icon = createMemo(() => toolIcon(props.call.kind, props.call.name));
+  const iconTone = createMemo(() => toolIconTone(props.call.kind, props.call.name));
 
   const header = createMemo<{ text: string; strong?: string; code?: string; path?: string }>(() => {
     const v = view();
@@ -127,20 +159,22 @@ export function ToolCallCard(props: ToolCallCardProps) {
     return `${h.text}${h.strong ?? ''}${h.code ?? ''}`;
   });
 
-  const badge = createMemo<{ text: string; cls: string } | null>(() => {
+  const badge = createMemo<ToolBadge | null>(() => {
     const v = view();
     if (v.shape === 'edit') {
       const add = v.files.reduce((n, f) => n + f.added, 0);
       const del = v.files.reduce((n, f) => n + f.removed, 0);
-      return { text: `+${add} −${del}`, cls: 'text-[var(--sy-text-muted)]' };
+      return { kind: 'diff', add, del };
     }
     const ec = v.shape === 'shell' ? v.exitCode : (props.call.exit_code ?? null);
-    if (ec !== null && ec !== 0) return { text: `exit ${ec}`, cls: 'text-[var(--sy-text-muted)]' };
+    if (ec !== null && ec !== 0) {
+      return { kind: 'exit', code: ec, failed: props.call.status === 'failed' };
+    }
     const n = childItems().length;
-    if (n > 0) return { text: `${n} ${n === 1 ? 'step' : 'steps'}`, cls: 'text-[var(--sy-text-muted)]' };
+    if (n > 0) return { kind: 'text', text: `${n} ${n === 1 ? 'step' : 'steps'}` };
     const imgs = props.call.images?.length ?? 0;
     if (imgs > 0) {
-      return { text: `${imgs} ${imgs === 1 ? 'image' : 'images'}`, cls: 'text-[var(--sy-text-muted)]' };
+      return { kind: 'text', text: `${imgs} ${imgs === 1 ? 'image' : 'images'}` };
     }
     return null;
   });
@@ -307,7 +341,7 @@ export function ToolCallCard(props: ToolCallCardProps) {
           aria-controls={bodyId}
           onClick={() => setExpanded((v) => !v)}
         >
-          <span class="text-[var(--sy-text-secondary)] shrink-0">
+          <span class={['shrink-0', iconTone()]}>
             <Icon name={icon()} size={16} />
           </span>
           <Show
@@ -346,9 +380,41 @@ export function ToolCallCard(props: ToolCallCardProps) {
           </Show>
           <Show when={badge()}>
             {(b) => (
-              <span class={['shrink-0 font-mono-ide fs-10.5', b().cls]} data-testid="tool-badge">
-                {b().text}
-              </span>
+              <Switch>
+                <Match when={b().kind === 'diff' ? (b() as Extract<ToolBadge, { kind: 'diff' }>) : undefined}>
+                  {(d) => (
+                    <span
+                      class="shrink-0 inline-flex items-center gap-1 font-mono-ide fs-10.5 tabular-nums"
+                      data-testid="tool-badge"
+                    >
+                      <span class="text-[var(--sy-green)]">+{d().add}</span>
+                      <span class="text-[var(--sy-red)]">−{d().del}</span>
+                    </span>
+                  )}
+                </Match>
+                <Match when={b().kind === 'exit' ? (b() as Extract<ToolBadge, { kind: 'exit' }>) : undefined}>
+                  {(e) => (
+                    <span
+                      class={[
+                        'shrink-0 rounded px-1.5 py-0.5 font-mono-ide fs-10.5 tabular-nums',
+                        e().failed
+                          ? 'bg-[var(--sy-red-soft)] text-[var(--sy-danger-fg)]'
+                          : 'bg-[var(--sy-amber-soft)] text-[var(--sy-amber-fg)]',
+                      ]}
+                      data-testid="tool-badge"
+                    >
+                      exit {e().code}
+                    </span>
+                  )}
+                </Match>
+                <Match when={b().kind === 'text' ? (b() as Extract<ToolBadge, { kind: 'text' }>) : undefined}>
+                  {(t) => (
+                    <span class="shrink-0 font-mono-ide fs-10.5 text-[var(--sy-text-muted)]" data-testid="tool-badge">
+                      {t().text}
+                    </span>
+                  )}
+                </Match>
+              </Switch>
             )}
           </Show>
           <Show when={props.call.title && props.call.name}>
@@ -417,7 +483,7 @@ export function ToolCallCard(props: ToolCallCardProps) {
                         class="max-h-40 overflow-auto px-2.5 pt-2 pb-1.5 whitespace-pre-wrap break-words text-[var(--sy-text)]"
                         data-testid="tool-command"
                       >
-                        <span class="select-none text-[var(--sy-text-muted)]">$ </span>
+                        <span class="select-none text-[var(--sy-tool-shell)]">$ </span>
                         {v().command}
                       </pre>
                       <Show when={v().output}>
@@ -454,7 +520,7 @@ export function ToolCallCard(props: ToolCallCardProps) {
                             'border-t border-white/5 px-2.5 py-1 fs-10.5',
                             v().exitCode === 0
                               ? 'text-[var(--sy-text-muted)]'
-                              : 'text-[var(--sy-text-secondary)]',
+                              : 'text-[var(--sy-amber-fg)]',
                           ]}
                           data-testid="tool-exit"
                         >
@@ -618,7 +684,7 @@ export function ToolCallCard(props: ToolCallCardProps) {
                         class="flex flex-wrap items-baseline gap-2 fs-11"
                         data-testid="tool-search"
                       >
-                        <code class="rounded bg-[var(--sy-surface-well)] px-1.5 py-0.5 font-mono-ide text-[var(--sy-text)]">
+                        <code class="md-inline-code font-mono-ide">
                           {v().pattern}
                         </code>
                         <Show when={v().path}>

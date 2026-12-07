@@ -28,6 +28,29 @@ export const ELAPSED_SHOW_AFTER_S = 3;
 /** Maximum number of recent steps shown inside the capped live-preview viewport. */
 const PREVIEW_MAX_ROWS = 4;
 
+function stepIconTone(step: ActivityStep): string {
+  if (step.kind === 'thinking') return 'text-[var(--sy-tool-think)]';
+  switch (step.category) {
+    case 'read':
+      return 'text-[var(--sy-tool-read)]';
+    case 'edit':
+      return 'text-[var(--sy-tool-edit)]';
+    case 'shell':
+      return 'text-[var(--sy-tool-shell)]';
+    case 'search':
+      return 'text-[var(--sy-tool-search)]';
+    case 'websearch':
+    case 'fetch':
+      return 'text-[var(--sy-tool-fetch)]';
+    case 'agent':
+      return 'text-[var(--sy-tool-think)]';
+    case 'skill':
+      return 'text-[var(--sy-md-code-fg)]';
+    default:
+      return '';
+  }
+}
+
 export interface TurnActivityProps {
   turn: TurnBlock;
   /** True while this turn is actively running before final answer prose begins streaming. */
@@ -360,7 +383,9 @@ export function TurnActivity(props: TurnActivityProps) {
                         data-testid="activity-preview-row"
                         data-step-kind={step().kind}
                       >
-                        <Icon name={step().icon} size={12} class="shrink-0 opacity-80" />
+                        <span class={['shrink-0 inline-flex items-center opacity-85', stepIconTone(step())]}>
+                          <Icon name={step().icon} size={12} />
+                        </span>
                         <span class="min-w-0 flex-1 truncate">{step().label}</span>
                         <Switch>
                           <Match when={step().status === 'running'}>
@@ -372,6 +397,11 @@ export function TurnActivity(props: TurnActivityProps) {
                           <Match when={step().status === 'failed'}>
                             <span class="text-[var(--sy-red)] shrink-0">
                               <Icon name="x-circle" size={11} />
+                            </span>
+                          </Match>
+                          <Match when={step().status === 'nonzero'}>
+                            <span class="text-[var(--sy-amber-fg)] shrink-0">
+                              <Icon name="alert" size={11} />
                             </span>
                           </Match>
                           <Match when={step().status === 'completed'}>

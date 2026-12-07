@@ -16,6 +16,7 @@ export type ToolCategory = 'read' | 'edit' | 'shell' | 'search' | 'websearch' | 
 export interface ActivityStep {
   key: string;
   kind: ActivityStepKind;
+  category?: ToolCategory;
   icon: string;
   label: string;
   detail?: string;
@@ -232,6 +233,7 @@ export function activitySteps(work: TranscriptItem[], opts: ActivityStepsOptions
         steps.push({
           key: it.key,
           kind: 'tool',
+          category: h.category,
           icon: h.icon,
           label: h.label,
           status: h.status,

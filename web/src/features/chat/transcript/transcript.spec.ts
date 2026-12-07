@@ -2,6 +2,7 @@ import {  describe, expect, it } from 'vitest';
 import {  AgentChatError } from '../../../core/models/agent-chat.models';
 import { statusLook } from '../StatusPill';
 import { errorCardView } from './ErrorCard';
+import { toolIconTone } from './ToolCallCard';
 
 const NOW = new Date(2026, 10, 23, 12, 0);
 
@@ -46,5 +47,19 @@ describe('status pill', () => {
     expect(statusLook('idle').label).toBe('Ready');
   });
 
+});
+
+describe('toolIconTone', () => {
+  it('assigns distinct semantic tones to coding tool kinds and names', () => {
+    expect(toolIconTone('read')).toContain('--sy-tool-read');
+    expect(toolIconTone('edit')).toContain('--sy-tool-edit');
+    expect(toolIconTone('execute')).toContain('--sy-tool-shell');
+    expect(toolIconTone('search')).toContain('--sy-tool-search');
+    expect(toolIconTone('fetch')).toContain('--sy-tool-fetch');
+    expect(toolIconTone('think')).toContain('--sy-tool-think');
+    expect(toolIconTone(undefined, 'Bash')).toContain('--sy-tool-shell');
+    expect(toolIconTone(undefined, 'Edit')).toContain('--sy-tool-edit');
+    expect(toolIconTone(undefined, 'Grep')).toContain('--sy-tool-search');
+  });
 });
 
