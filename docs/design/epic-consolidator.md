@@ -143,3 +143,13 @@ with the transfer channel's `files` kind ([transfer-channel.md](transfer-channel
 - The integration branch is not rebased when the default branch moves; delivery merges it
   as any branch.
 - Removing a child from the epic after it merged does not take its work back out.
+
+## In the web app
+
+An epic's issue panel in Plan shows its integration
+(`web/src/features/epic/EpicIntegrationPanel.tsx`, `GET /api/epics/{epic}/integration`):
+the branch and each repo's tip, each child's fan-in chip (waiting, merged, conflict with a
+link to the issue resolving it, resolved, failed with its error), and the final gate:
+running, failed with its step and output and "Retry gate", or in review with a button to
+the delivery task's review drawer. `fleet.update` kinds `epic_merge` and `epic_final`
+carry their record and refresh it.

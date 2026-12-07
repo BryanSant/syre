@@ -4,6 +4,7 @@ import { useApp } from '../../core/app-context';
 import { sidUrl } from '../../core/routing/sid-links';
 import { type WorkItem, isManagedChatItem } from '../../core/state/work-logic';
 import { SessionChat, type SessionChatHandle } from '../../features/chat/SessionChat';
+import { MachineSwitchPill } from '../../features/chat/switch/MachineSwitchPill';
 import { AdoptButton } from '../../features/control/AdoptButton';
 import { EndSessionButton } from '../../features/control/EndSessionButton';
 import { KeepToggle } from '../../features/control/KeepToggle';
@@ -147,6 +148,32 @@ export function SessionTab(props: SessionTabProps) {
       <Show when={props.item.kind === 'chat'}>
         <EndSessionButton chatId={props.item.id} />
       </Show>
+      <Show when={props.item.kind === 'chat' && !props.item.observed}>
+        <Tooltip text="The chat's changes, from the hub's turn snapshots">
+          <button
+            type="button"
+            class="sy-btn sy-btn-sm"
+            data-testid="session-changes"
+            onClick={() => app.changes.open({ kind: 'chat', chatId: props.item.id, range: { scope: 'merge_base' }, title: props.item.title })}
+          >
+            <Icon name="file-edit" size={11} />
+            Changes
+          </button>
+        </Tooltip>
+      </Show>
+      <Show when={!props.item.observed && (props.item.kind === 'task' ? (props.item.column === 'review' ? props.item.id : undefined) : props.item.chat?.task_id)}>
+        {(task) => (
+          <button
+            type="button"
+            class="sy-btn sy-btn-sm"
+            data-testid="session-review"
+            onClick={() => app.changes.open({ kind: 'review', taskId: task(), title: props.item.title })}
+          >
+            <Icon name="check-circle" size={11} />
+            Review
+          </button>
+        )}
+      </Show>
       <Show when={(props.item.kind === 'task' && props.item.live && !props.item.observed) || managedChat()}>
         <Tooltip
           text={
@@ -255,9 +282,21 @@ export function SessionTab(props: SessionTabProps) {
             {props.item.now}
           </span>
         </Tooltip>
-        <span class="hidden xl:inline font-mono-ide fs-11 text-[var(--sy-text-muted)]">
-          {displayId(props.item.sid)} · {props.item.machine}
-        </span>
+        <Show
+          when={props.item.kind === 'chat' && !props.item.observed ? props.item.chat : undefined}
+          fallback={
+            <span class="hidden xl:inline font-mono-ide fs-11 text-[var(--sy-text-muted)]">
+              {displayId(props.item.sid)} · {props.item.machine}
+            </span>
+          }
+        >
+          {(c) => (
+            <>
+              <span class="hidden xl:inline font-mono-ide fs-11 text-[var(--sy-text-muted)]">{displayId(props.item.sid)}</span>
+              <MachineSwitchPill chat={c()} status={app.agentChat.statusOf(props.item.id)} machineName={props.item.machine || 'no machine'} />
+            </>
+          )}
+        </Show>
         <SessionTokenMeter class="hidden sm:inline" totals={tokenTotals()} />
         <Show when={props.item.observed}>
           <span class="fs-11.5 text-[var(--sy-text-muted)]" data-testid="session-observed">

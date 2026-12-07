@@ -21,6 +21,8 @@ import { MachineTargetPicker } from '../../shared/machines/MachineTargetPicker';
 import { issueContext } from '../session-entry';
 import { compactDigest, isContainerKind } from './board-logic';
 import { safeHttpUrl } from '../../shared/safe-url';
+import { Contained } from '../../shared/Contained';
+import { EpicIntegrationPanel } from '../../features/epic/EpicIntegrationPanel';
 import { compareTimes } from '../../shared/time-order';
 import { IssueCheckoutPrep } from '../../features/checkout/IssueCheckoutPrep';
 
@@ -564,6 +566,12 @@ export function IssuePanel(props: IssuePanelProps) {
             Work on it
           </button>
         </div>
+
+        <Show when={props.issue.kind === 'epic'}>
+          <Contained name="The epic's integration">
+            <EpicIntegrationPanel epic={props.issue.id} />
+          </Contained>
+        </Show>
 
         <Show when={openSessions().length > 0}>
           <section data-testid="issue-sessions">

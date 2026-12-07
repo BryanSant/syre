@@ -324,6 +324,16 @@ step 5 removes the checkouts made on the new machine and leaves the chat as it w
 Each chat's agent config folder (its slot, where the CLI keeps its conversations) is
 `<syred state>/sessions/<chat id>/<agent>` under syred's own state folder.
 
+**In the web app** (`web/src/features/chat/switch/`): the chat's machine is a pill in the
+session tab's header. While the chat is idle (ready, idle, done, failed, cancelled,
+dormant) it opens the online machines that have the chat's agent installed while the fleet
+has a chat-capable subscription of it, each with whether it has a checkout of the chat's
+repos (its reported checkouts against the repos' remotes; else "clones from the remote")
+and its headroom, plus a subscription (vault profile) and model pick. The pill spins while
+the request runs; an error stays in the panel. The `machine_switched` event renders as a
+divider in the transcript ("Moved from A to B — session came along", or "new session, N
+turns replayed (M older left out)"), marked when the old machine was offline.
+
 ## Persistence (hub)
 
 Chat sessions gain: `backend` (agent|api), `worker_id`, `agent`, `account_id`, `model`,
