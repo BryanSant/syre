@@ -107,7 +107,7 @@ func TestPipelineArtifactsEndToEnd(t *testing.T) {
 	}
 	// Another machine cannot upload for a run that is not running there.
 	other := cs.connectWorker(t, testWorkerInfo("w-other", "other"), nil, "w-other")
-	if ready, _ := linkUpload(t, other, sent.RunID, []byte("x"), 1, blob.DigestOf([]byte("x"))); ready.Error == "" || !strings.Contains(ready.Error, "not running on this machine") {
+	if ready, _ := linkUpload(t, other, sent.RunID, []byte("x"), 1, blob.DigestOf([]byte("x"))); ready.Error == "" || !strings.Contains(ready.Error, "has no work") {
 		t.Fatalf("upload from another machine: %+v", ready)
 	}
 
