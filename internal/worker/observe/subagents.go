@@ -34,9 +34,13 @@ type SubagentSnap struct {
 	State     protocol.ActivityState // working, thinking or speaking ("" when unchanged)
 	Label     string
 	AgentType string
-	Finished  bool
-	Status    protocol.JobState // done, failed or killed when Finished
-	Version   int64             // monotonic size/mtime fingerprint so unchanged files aren't re-parsed
+	// Title is the sub-agent's description and Background that it runs on after its
+	// call, when its store says (claude's meta.json).
+	Title      string
+	Background bool
+	Finished   bool
+	Status     protocol.JobState // done, failed or killed when Finished
+	Version    int64             // monotonic size/mtime fingerprint so unchanged files aren't re-parsed
 }
 
 // SubagentDetail is a sub-agent's prompt and normalized transcript events (for MsgJobDetail).
@@ -226,11 +230,20 @@ func init() {
 
 // --- Claude ------------------------------------------------------------------------------
 
+// claudeSubagentMeta is claude's <session>/subagents/agent-<id>.meta.json: the source of
+// a sub-agent's type, description, how it was launched and whether it finished.
 type claudeSubagentMeta struct {
-	AgentType string `json:"agentType"`
-	ToolUseID string `json:"toolUseId"`
-	Finished  bool   `json:"finished"`
+	AgentType   string `json:"agentType"`
+	Description string `json:"description"`
+	ToolUseID   string `json:"toolUseId"`
+	// ParentAgentID is the sub-agent that started this one (a sub-agent of a sub-agent).
+	ParentAgentID string `json:"parentAgentId"`
+	// RequestShape "background": it runs on after its Agent call returned.
+	RequestShape string `json:"requestShape"`
+	Finished     bool   `json:"finished"`
 }
+
+func (m claudeSubagentMeta) background() bool { return m.RequestShape == "background" }
 
 func claudeSubagentsDir(sessionPath string) string {
 	return filepath.Join(strings.TrimSuffix(sessionPath, ".jsonl"), "subagents")
@@ -278,11 +291,12 @@ func (claudeSubagentReader) PollSubagent(_ context.Context, sessionPath, _ strin
 		return SubagentSnap{}
 	}
 	snap := SubagentSnap{Found: true, HasOutput: true}
-	if meta := readClaudeSubagentMeta(tr); meta.Finished && j.Background {
+	meta := readClaudeSubagentMeta(tr)
+	snap.AgentType, snap.Title, snap.Background = meta.AgentType, oneLineCut(meta.Description, 160), meta.background()
+	if meta.Finished && (j.Background || meta.background()) {
+		// A foreground sub-agent ends with its call; a background one when claude says.
 		snap.Finished, snap.Status = true, protocol.JobDone
 		return snap
-	} else if meta.AgentType != "" {
-		snap.AgentType = meta.AgentType
 	}
 	info, err := os.Stat(tr)
 	if err != nil {

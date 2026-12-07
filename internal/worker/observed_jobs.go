@@ -361,6 +361,12 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 		if r.AgentType != "" && j.job.AgentType == "" {
 			j.job.AgentType, l.sj.dirty = r.AgentType, true
 		}
+		if r.Title != "" && j.job.Title == "" {
+			j.job.Title, l.sj.dirty = r.Title, true
+		}
+		if r.Background && !j.job.Background {
+			j.job.Background, l.sj.dirty = true, true
+		}
 		if r.Finished && !j.job.Finished() {
 			st := r.Status
 			if st == "" {
