@@ -123,13 +123,16 @@ test.describe('Machines dialog and Orchestrator scope', () => {
     await api(page, 'POST', `/api/workers/${env.workerId}/labels`, { label: 'Work' });
     await api(page, 'POST', '/api/machine-groups', { name: 'Lab', worker_ids: [env.workerId] });
     await page.goto(`${env.baseURL}/work`);
-    // Earlier specs may have left an Orchestrator chat open: start a new one.
+    // Earlier specs may have left an Orchestrator chat open: start a new one. New chat
+    // makes it on the hub at once (an untitled, ready chat), so the chats before it are
+    // the ones known now.
+    const before = new Set((await api<{ sessions: Array<{ id: string }> }>(page, 'GET', '/api/chats')).sessions.map((c) => c.id));
     const chip = page.getByTestId('context-scope');
     await expect(chip).toBeVisible();
     const newChat = page.getByRole('tabpanel', { name: 'Orchestrator' }).getByRole('button', { name: 'New chat', exact: true });
     if (await newChat.isVisible()) {
       await newChat.click();
-      await expect(page.getByTestId('context-locked')).toHaveCount(0);
+      await expect(page.getByTestId('chat-switcher')).toHaveAttribute('aria-label', 'Chat: New session');
     }
     await expect(chip).toHaveText(/All machines/);
     await chip.click();
@@ -140,7 +143,6 @@ test.describe('Machines dialog and Orchestrator scope', () => {
     await expect(chip).toHaveText(/^\s*Work\s*$/);
 
     // Starting the chat stores its machines on the hub.
-    const before = new Set((await api<{ sessions: Array<{ id: string }> }>(page, 'GET', '/api/chats')).sessions.map((c) => c.id));
     const box = page.getByRole('textbox', { name: /message/i }).first();
     await box.fill('hello');
     await box.press('Enter');

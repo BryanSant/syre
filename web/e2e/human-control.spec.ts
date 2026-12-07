@@ -250,7 +250,7 @@ test.describe('Human control (mock engine)', () => {
       postJSON<{ id: string; sid: string }>(page, '/api/overrides', {
         scope: 'policy',
         rules: ['max_sessions'],
-        machine: env.workerSid,
+        target: env.workerSid,
         duration_minutes: 30,
         reason,
       });

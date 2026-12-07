@@ -162,7 +162,10 @@ test.describe('History retention', () => {
     const storage = page.getByTestId('settings-storage');
     await storage.scrollIntoViewIfNeeded();
     await expect(storage.getByTestId('storage-total')).toContainText(/B$/);
-    await expect(storage.getByTestId('storage-breakdown').locator('li')).toHaveCount(10);
+    // One row per kind the hub measures (its domains add kinds over time).
+    const kinds = (await api<{ stats: { breakdown: unknown[] } }>(page, 'GET', '/api/storage')).stats.breakdown.length;
+    expect(kinds).toBeGreaterThanOrEqual(10);
+    await expect(storage.getByTestId('storage-breakdown').locator('li')).toHaveCount(kinds);
     // Agent-chat conversations are counted as conversations, not hidden in the event bulk.
     const conv = storage.locator('[data-kind="conversations"]');
     await expect(conv).toContainText('Conversations');

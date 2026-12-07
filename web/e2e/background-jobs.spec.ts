@@ -82,7 +82,7 @@ test.describe('Background jobs dock', () => {
 
     const dock = page.getByRole('region', { name: /^Running in the background/ });
     await expect(dock).toBeVisible();
-    await expect(dock).toHaveAttribute('aria-label', 'Running in the background: 3 shells, 2 running · 2 sub-agents');
+    await expect(dock).toHaveAttribute('aria-label', 'Running in the background: 2 agents · 3 shells, 2 running');
     const rows = dock.getByTestId('background-job');
     await expect(rows).toHaveCount(3);
     await expect(dock.getByTestId('background-jobs-more')).toHaveText('+2 more');

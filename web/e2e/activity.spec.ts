@@ -88,7 +88,10 @@ test('activity states and machine load reach the browser', async ({ page }) => {
     .poll(() => frames.find((a) => a.state === 'working' && a.label === 'Run: go test ./...')?.chat_id ?? '', { timeout: 20_000 })
     .not.toBe('');
   const chat = { id: frames.find((a) => a.state === 'working' && a.label === 'Run: go test ./...')!.chat_id! };
-  const states = () => frames.filter((a) => a.chat_id === chat.id).map((a) => a.state);
+  // A new chat is made at once and reads "Ready" (a done activity) until its first
+  // message: that frame is not the turn's.
+  const states = () =>
+    frames.filter((a) => a.chat_id === chat.id && !(a.state === 'done' && a.label === 'Ready')).map((a) => a.state);
   await expect.poll(() => states().includes('done'), { timeout: 20_000 }).toBe(true);
   const seen = states().filter((s, i, all) => i === 0 || all[i - 1] !== s);
   const order = ['thinking', 'working', 'speaking', 'done'];
