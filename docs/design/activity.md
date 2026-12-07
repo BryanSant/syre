@@ -45,9 +45,9 @@ render the tree they get and have no path that moves a node, least of all to the
   Members of the agent's process group whose parent exited are shells too.
 - **A process's conversations belong to its row** (`ownership.Rows`): the row is keyed
   (the hub's `external_id`) by the first conversation its process held; `/clear`,
-  `/resume` and launch placeholders only change which conversation it shows. Its title is
-  the latest conversation with content, so agy's empty post-`/clear` conversation shows the
-  title before it. Earlier conversations are the row's history (a watched transcript
+  `/resume` and launch placeholders only change which conversation it shows. After
+  `/clear` the row shows the new, empty conversation at once (status `ready`, a "New session" until its
+  first prompt) and the old one detaches into its history (a watched transcript
   follows the row to the new one); a conversation no live process holds is no row; a
   nested agent's conversation describes its `agent` node instead (title, state,
   `conversation_id`; its detail is that conversation). A row ends, once, when its process

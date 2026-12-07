@@ -30,8 +30,9 @@ const (
 // observedSessions reads agents' own session stores (internal/worker/observe) and
 // reports one external session per row (internal/worker/ownership): a root agent process
 // for its whole life, showing the conversation it holds now, keyed by the first one it
-// held. Status, tool, model and changed files come from that conversation; the title
-// from the row's latest conversation with content. A nested agent's conversation is a
+// held. Status, tool, model, title and changed files come from that conversation: after
+// /clear the row shows the new, empty one (a "New session") and the old one is its
+// history at once. A nested agent's conversation is a
 // node of its root's tree instead, and a conversation no live process holds is no row.
 type observedSessions struct {
 	reg     *observe.Registry
@@ -350,9 +351,6 @@ func (o *observedSessions) handle(u observe.Update) {
 			protocol.EventRateLimit, protocol.EventSubagent, protocol.EventJob,
 			protocol.EventError, protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote:
 		}
-	}
-	if p.Title != "" && st.hadWork {
-		o.rememberTitle(s.ID, p.Title)
 	}
 	st.live = s.Live()
 	st.pid = s.PID

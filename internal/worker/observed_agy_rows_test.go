@@ -11,8 +11,8 @@ import (
 
 // TestObservedAgyClearFollowsTheProcess is agy's real /clear (2026-12-06): agy 28348 ran
 // conversation 223ecd46; /clear opened the empty b82bcda7 and moved the presence lock
-// there. That is the same row: keyed by 223ecd46, titled by it, showing b82bcda7 (no
-// "Ad-hoc" row of its own). When the agy exits the row ends; the empty conversation an
+// there. That is the same row, keyed by 223ecd46, showing b82bcda7 at once as a "New
+// session" (no "Ad-hoc" row of its own, no idle old row). When the agy exits the row ends; the empty conversation an
 // exited agy left is no row at all.
 func TestObservedAgyClearFollowsTheProcess(t *testing.T) {
 	const (
@@ -50,7 +50,7 @@ func TestObservedAgyClearFollowsTheProcess(t *testing.T) {
 	o.handle(observe.Update{Session: done})
 	o.handle(observe.Update{Session: conv(clear, true)})
 	o.resolveRows()
-	if len(got) != 1 || got[0].ExternalID != look || got[0].Title != "Look at the latest screenshot" || got[0].Status != protocol.ChatStatusReady {
+	if len(got) != 1 || got[0].ExternalID != look || got[0].Title != "" || got[0].Status != protocol.ChatStatusReady {
 		t.Fatalf("after /clear: %+v", got)
 	}
 	if s, ok := o.conversation(look); !ok || s.ID != clear {

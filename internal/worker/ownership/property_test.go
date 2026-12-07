@@ -269,7 +269,7 @@ func checkWorld(t *testing.T, at string, w *world, r *Rows, keyOf map[ProcRef]st
 	}
 	var convs []Conv
 	for id, c := range w.convs {
-		cv := Conv{ID: id, Content: c.content, At: c.at}
+		cv := Conv{ID: id, At: c.at}
 		if pid, ok := holder[id]; ok {
 			cv.Live, cv.Holder = true, ref(pid)
 			if top := w.topAgent(pid); top != 0 {

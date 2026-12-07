@@ -17,8 +17,6 @@ type rowSet struct {
 	out map[string]*rowState
 	// convRow maps each conversation of a live row to the row's key.
 	convRow map[string]string
-	// titles remembers conversations' titles (the latest with content titles its row).
-	titles map[string]string
 	// before are the agent processes that ran when syred first looked: their rows were
 	// there before syred, the hub may know them.
 	before    map[ownership.ProcRef]bool
@@ -36,17 +34,6 @@ type rowState struct {
 	proc    ownership.ProcRef
 	current string
 	convs   []string
-}
-
-// maxTitles bounds the remembered conversation titles.
-const maxTitles = 4096
-
-// rememberTitle keeps a conversation's title for its row (o.mu held).
-func (o *observedSessions) rememberTitle(conv, title string) {
-	if o.titles == nil || len(o.titles) >= maxTitles {
-		o.titles = map[string]string{}
-	}
-	o.titles[conv] = title
 }
 
 // resumed reports events that start new work in a conversation: a prompt, or the agent
@@ -82,7 +69,7 @@ func (o *observedSessions) resolveRows() {
 	alive := map[ownership.ProcRef]bool{}
 	for _, st := range o.st {
 		stOf[st.conv] = st
-		c := ownership.Conv{ID: st.conv, Live: st.live, At: st.lastWrite, Content: st.hadWork}
+		c := ownership.Conv{ID: st.conv, Live: st.live, At: st.lastWrite}
 		if st.live && st.pid > 0 && (table == nil || table[st.pid].PID == st.pid) {
 			c.Holder = ref(st.pid)
 			alive[c.Holder] = true
@@ -161,13 +148,6 @@ func (o *observedSessions) resolveRows() {
 		rs.proc, rs.current, rs.convs = r.Proc, r.Current, r.Convs
 		out := st.p
 		out.ExternalID = r.Key
-		if !st.hadWork || out.Title == "" {
-			// A placeholder (/clear, a launch) shows the title of the row's latest
-			// conversation with content.
-			if t := o.titles[r.Title]; t != "" {
-				out.Title = t
-			}
-		}
 		out.ChangedFiles = st.changed
 		out.Activity = protocol.ActivityNone
 		if st.activityNew || switched && !fresh || fresh && r.Proc.Known() && !o.before[r.Proc] {

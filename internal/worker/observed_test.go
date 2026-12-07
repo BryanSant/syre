@@ -160,9 +160,9 @@ func TestObservedNoProcessNoRow(t *testing.T) {
 }
 
 // TestObservedClearKeepsTheRow: /clear in a running claude opens a new conversation in
-// the same process. It is the same row, keyed by the first conversation, titled by it
-// until the new one has content, and showing the new one's status; the first one's
-// transcript is the row's history, never a row of its own.
+// the same process. It is the same row, keyed by the first conversation, showing the new
+// one at once (a "New session": no title until its first prompt) with its status; the first
+// one is the row's history at once, never a row of its own.
 func TestObservedClearKeepsTheRow(t *testing.T) {
 	h := newObsHarness(t, nil)
 	h.write("projects/-work-demo/s1.jsonl", fixture(t), h.now.Add(-time.Minute))
@@ -177,7 +177,7 @@ func TestObservedClearKeepsTheRow(t *testing.T) {
 	h.write("projects/-work-demo/s2.jsonl", placeholder, h.now)
 	h.pidFile(4242, "s2", "idle", "")
 	got = h.poll()
-	if len(got) != 1 || got[0].ExternalID != "s1" || got[0].Title != "Run the demo unit tests" || got[0].Status != protocol.ChatStatusReady {
+	if len(got) != 1 || got[0].ExternalID != "s1" || got[0].Title != "" || got[0].Status != protocol.ChatStatusReady {
 		t.Fatalf("after /clear: %+v", got)
 	}
 	if s, ok := h.o.conversation("s1"); !ok || s.ID != "s2" {

@@ -315,8 +315,8 @@ type agyFixture struct {
 	} `json:"passes"`
 }
 
-// TestRowsAgyClear is the real /clear: the empty conversation agy opens is the same row,
-// titled by the conversation before it; a placeholder left by an agy that exited is no
+// TestRowsAgyClear is the real /clear: the empty conversation agy opens is the same row
+// (a "New session"), the cleared one its history at once; a placeholder left by an agy that exited is no
 // row at all.
 func TestRowsAgyClear(t *testing.T) {
 	fx := readJSON[agyFixture](t, "testdata/agy-clear.json")
@@ -335,7 +335,7 @@ func TestRowsAgyClear(t *testing.T) {
 		}
 		var convs []Conv
 		for _, c := range p.Convs {
-			cv := Conv{ID: c.ID, Content: c.Content, At: c.At}
+			cv := Conv{ID: c.ID, At: c.At}
 			if c.Holder > 0 {
 				cv.Live, cv.Holder = true, Ref(c.Holder, start[c.Holder])
 			}
@@ -347,7 +347,7 @@ func TestRowsAgyClear(t *testing.T) {
 	keys := func(rows []Row) []string {
 		var out []string
 		for _, r := range rows {
-			out = append(out, r.Key+"→"+r.Current+" ("+r.Title+")")
+			out = append(out, r.Key+"→"+r.Current)
 		}
 		return out
 	}
@@ -359,10 +359,10 @@ func TestRowsAgyClear(t *testing.T) {
 		review = "ec0cd92b-cb87-4401-963d-e6c516aa5188"
 	)
 	want := [][]string{
-		{look + "→" + look + " (" + look + ")", before + "→" + before + " (" + before + ")"},
-		{look + "→" + look + " (" + look + ")", before + "→" + left + " (" + before + ")"},
-		{look + "→" + look + " (" + look + ")", review + "→" + review + " (" + review + ")"},
-		{look + "→" + clear + " (" + look + ")", review + "→" + review + " (" + review + ")"},
+		{look + "→" + look, before + "→" + before},
+		{look + "→" + look, before + "→" + left},
+		{look + "→" + look, review + "→" + review},
+		{look + "→" + clear, review + "→" + review},
 	}
 	for i := range res {
 		if got := keys(res[i].rows); !slices.Equal(got, want[i]) {

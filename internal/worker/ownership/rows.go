@@ -35,10 +35,8 @@ type Conv struct {
 	// Nested: Holder has another agent process among its ancestors, so it is not a row of
 	// its own but a node of the root's tree. Root is that topmost agent process.
 	Root ProcRef
-	// At is its latest write; Content says it has a prompt or a step (a placeholder that
-	// /clear or a launch opened has none).
-	At      time.Time
-	Content bool
+	// At is its latest write.
+	At time.Time
 }
 
 // Role says where a conversation belongs after a pass.
@@ -73,8 +71,6 @@ type Row struct {
 	// held, oldest first (Current included).
 	Current string
 	Convs   []string
-	// Title is the conversation the row is titled by: the latest one with content.
-	Title string
 }
 
 // Rows keeps which row each conversation belongs to across passes. Not safe for
@@ -84,8 +80,6 @@ type Rows struct {
 	// owner is the row a conversation last belonged to (kept after its process let go:
 	// it is that row's history).
 	owner map[string]string
-	// content remembers conversations seen with content, for titles.
-	content map[string]time.Time
 }
 
 type procRow struct {
@@ -96,7 +90,7 @@ type procRow struct {
 
 // NewRows returns an empty resolver.
 func NewRows() *Rows {
-	return &Rows{procs: map[ProcRef]*procRow{}, owner: map[string]string{}, content: map[string]time.Time{}}
+	return &Rows{procs: map[ProcRef]*procRow{}, owner: map[string]string{}}
 }
 
 // maxOwners bounds the conversations remembered as some row's history.
@@ -118,13 +112,6 @@ func (r *Rows) Resolve(alive []ProcRef, convs []Conv) ([]Row, map[string]Place) 
 				if r.owner[c] == pr.key {
 					delete(r.owner, c)
 				}
-			}
-		}
-	}
-	for _, c := range convs {
-		if c.Content {
-			if at, ok := r.content[c.ID]; !ok || c.At.After(at) {
-				r.content[c.ID] = c.At
 			}
 		}
 	}
@@ -208,7 +195,7 @@ func (r *Rows) Resolve(alive []ProcRef, convs []Conv) ([]Row, map[string]Place) 
 		if c.Live && !c.Holder.Known() && !c.Root.Known() && !used[c.ID] {
 			used[c.ID] = true
 			place[c.ID] = Place{Role: RoleCurrent, Row: c.ID}
-			loose = append(loose, Row{Key: c.ID, Current: c.ID, Convs: []string{c.ID}, Title: r.titleOf([]string{c.ID})})
+			loose = append(loose, Row{Key: c.ID, Current: c.ID, Convs: []string{c.ID}})
 			continue
 		}
 		place[c.ID] = Place{Role: RoleNone}
@@ -218,7 +205,7 @@ func (r *Rows) Resolve(alive []ProcRef, convs []Conv) ([]Row, map[string]Place) 
 		if pr.current == "" {
 			continue
 		}
-		rows = append(rows, Row{Key: key, Proc: refOf[key], Current: pr.current, Convs: slices.Clone(pr.convs), Title: r.titleOf(pr.convs)})
+		rows = append(rows, Row{Key: key, Proc: refOf[key], Current: pr.current, Convs: slices.Clone(pr.convs)})
 	}
 	rows = append(rows, loose...)
 	slices.SortFunc(rows, func(a, b Row) int {
@@ -251,24 +238,8 @@ func (r *Rows) setOwner(conv, key string) {
 		for c, k := range r.owner {
 			if !live[k] {
 				delete(r.owner, c)
-				delete(r.content, c)
 			}
 		}
 	}
 	r.owner[conv] = key
-}
-
-// titleOf is the conversation a row is titled by: the latest one with content, else the
-// newest.
-func (r *Rows) titleOf(convs []string) string {
-	best, bestAt := "", time.Time{}
-	for _, c := range convs {
-		if at, ok := r.content[c]; ok && (best == "" || !at.Before(bestAt)) {
-			best, bestAt = c, at
-		}
-	}
-	if best == "" && len(convs) > 0 {
-		return convs[len(convs)-1]
-	}
-	return best
 }
