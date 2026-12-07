@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -55,12 +56,34 @@ func newSSHKeyFile(t *testing.T, dir, name string) sshKeyFile {
 
 func (k sshKeyFile) line() string { return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k.pub))) }
 
+// realSSH is the ssh client git should run: past the fake ssh this package's tests put
+// first on PATH elsewhere (installFakeSSH); on Windows (no fake there) the one git's own
+// shell finds, Git for Windows' ssh, since Windows' OpenSSH can stall git's pipes.
+// "" when there is none.
+func realSSH() string {
+	if runtime.GOOS == "windows" {
+		if _, err := exec.LookPath("ssh"); err != nil {
+			return ""
+		}
+		return "ssh"
+	}
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if dir == "" || filepath.Base(dir) == "ssh-shim" {
+			continue
+		}
+		if fi, err := os.Stat(filepath.Join(dir, "ssh")); err == nil && !fi.IsDir() {
+			return filepath.Join(dir, "ssh")
+		}
+	}
+	return ""
+}
+
 // sshGit runs git with key as its only SSH identity, trusting only the host key known.
 func sshGit(t *testing.T, key sshKeyFile, known, dir string, args ...string) (string, bool) {
 	t.Helper()
 	// The known hosts file is quoted inside the option: ssh splits its value on spaces.
-	sshCmd := fmt.Sprintf("ssh -F none -i '%s' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o 'UserKnownHostsFile=\"%s\"'",
-		filepath.ToSlash(key.file), filepath.ToSlash(known))
+	sshCmd := fmt.Sprintf("'%s' -F none -i '%s' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o 'UserKnownHostsFile=\"%s\"'",
+		filepath.ToSlash(realSSH()), filepath.ToSlash(key.file), filepath.ToSlash(known))
 	cmd := exec.Command("git", append([]string{"-c", "user.name=P", "-c", "user.email=p@example.com"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_SSH_COMMAND="+sshCmd, "GIT_SSH_VARIANT=ssh", "GIT_TERMINAL_PROMPT=0")
@@ -185,7 +208,7 @@ func TestHostedRepoOverSSH(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := exec.LookPath("ssh"); err != nil {
+	if realSSH() == "" {
 		t.Skip("no ssh client")
 	}
 	work := filepath.Join(t.TempDir(), "work")
