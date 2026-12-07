@@ -43,6 +43,9 @@ import (
 	"github.com/BryanSant/syre/internal/registry"
 	"github.com/BryanSant/syre/internal/registry/registryapi"
 	"github.com/BryanSant/syre/internal/registry/registrysql"
+	"github.com/BryanSant/syre/internal/review"
+	"github.com/BryanSant/syre/internal/review/reviewhttp"
+	"github.com/BryanSant/syre/internal/review/reviewsql"
 	"github.com/BryanSant/syre/internal/runbook"
 	"github.com/BryanSant/syre/internal/runbook/runbookhttp"
 	"github.com/BryanSant/syre/internal/runbook/runbooksql"
@@ -84,6 +87,8 @@ type modules struct {
 	registry *registry.Service
 	// snapshots keeps chat turns' snapshots in the shadow repos.
 	snapshots *snapshot.Service
+	// reviews keeps review rounds, seen files, inline comments and Change Guides.
+	reviews *review.Service
 	// pins are the blobs something besides artifact rows still needs (the deploy
 	// domain's live releases): retention keeps them and the artifacts that name them.
 	pins *blob.Pins
@@ -232,6 +237,14 @@ func (h *Hub) compose(cc composeConfig) error {
 	}
 	snaps := snapshot.New(snapDeps)
 	pins.Add("snapshots", snaps)
+	revDeps := review.Deps{
+		Store: reviewsql.New(db, outbox), Work: coreReviewWork{h}, Snapshots: snaps, Reviewers: coreReviewers{h}, Runs: coreReviewRuns{h},
+		Delivery: coreReviewDelivery{h}, CI: reviewCI{h}, Events: bus, Updates: browserUpdates{h}, Logger: h.logger,
+	}
+	if cc.gitDir != "" {
+		revDeps.Shadows = git // the change is read from the shadow repos
+	}
+	revs := review.New(revDeps)
 	blobs := blob.New(blob.Deps{
 		Store: disk, MaxSize: maxBlob, Fleet: h.dispatch, Scope: uploadScopes{pipes, snaps}, Downloads: downloadScopes{deploys, git, snaps},
 		Referrers: []blob.Referrer{pipes, pins}, Lifetime: h.ctx, Logger: h.logger,
@@ -296,10 +309,13 @@ func (h *Hub) compose(cc composeConfig) error {
 	events.On(bus, "snapshot.reap-deleted-chat", snaps.OnChatDeleted)
 	events.On(bus, "snapshot.reap-deleted-project", snaps.OnProjectDeleted)
 	events.On(bus, "snapshot.forget-deleted-repo", snaps.OnRepoDeleted)
+	events.On(bus, "review.outdate-comments", revs.OnTurnSnapshotted)
+	events.On(bus, "review.forget-deleted-project", revs.OnProjectDeleted)
+	events.On(bus, "review.forget-deleted-repo", revs.OnRepoDeleted)
 
 	h.mods = modules{
 		bus: bus, pipelines: pipes, blobs: blobs, deploys: deploys, incidents: incs, githost: git, runbooks: books, maintenance: maint, registry: reg,
-		snapshots: snaps, pins: pins,
+		snapshots: snaps, reviews: revs, pins: pins,
 		retention: []retentionStep{{name: "pipeline", batch: func(ctx context.Context, now time.Time, days RetentionDays, limit int) (store.CompactBatchResult, error) {
 			res, err := pipes.Compact(ctx, now, pipeline.Retention{KeepPassed: days.ArtifactRuns, EndedFor: time.Duration(days.PipelineDays) * 24 * time.Hour}, limit)
 			if errors.Is(err, pipeline.ErrKeepUnavailable) {
@@ -320,7 +336,7 @@ func (h *Hub) compose(cc composeConfig) error {
 			return store.CompactBatchResult{Rows: res.Rows, Items: int(res.Rows), Done: res.Done}, err
 		}}},
 		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs), githostapi.New(git), runbookhttp.New(books),
-			maintenancehttp.New(maint), snapshothttp.New(snaps), registryapi.NewExternals(externals), alerthttp.New(alerts)},
+			maintenancehttp.New(maint), snapshothttp.New(snaps), registryapi.NewExternals(externals), alerthttp.New(alerts), reviewhttp.New(revs)},
 	}
 	if reg != nil {
 		// Before the blob collector (the pass's last step): what the registry forgets
@@ -340,6 +356,12 @@ func (h *Hub) compose(cc composeConfig) error {
 	}
 	h.goBackground(func(ctx context.Context) { deploys.WatchExternal(ctx, cc.externalInterval) })
 	h.goBackground(git.RunPolls)
+	h.goBackground(func(ctx context.Context) {
+		// Reviewers that answered (or died) while the hub was down are processed now.
+		if err := revs.Reconcile(ctx); err != nil {
+			h.logger.Warn("reconcile the pending review rounds failed", "err", err)
+		}
+	})
 	h.goBackground(func(ctx context.Context) {
 		// A push recorded on disk but not in the database (the hub stopped between the
 		// two) is published now.

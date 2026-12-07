@@ -482,23 +482,29 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	turn := p.TurnID
 	step := s.eng.step()
 	switch {
-	case hasFileDirectives(p.Text):
-		reply := "Edited the files."
-		if err := s.applyFileDirectives(p.Text); err != nil {
-			reply = "editing failed: " + err.Error()
+	case strings.Contains(text, "you are reviewing someone else"), strings.Contains(text, "you are writing a change guide"):
+		// Cross-review: request changes once for issues titled with mock_review_changes,
+		// approve once the diff shows the fix; either way (and for a guide alone) a Change
+		// Guide of the files the prompt lists (mock_review.go). A reviewer never edits, even
+		// when the work it quotes holds file directives.
+		reply := "Here is the guide."
+		if strings.Contains(text, "you are reviewing someone else") {
+			reply = "APPROVE\nLooks good."
+			if strings.Contains(text, "mock_review_changes") && !strings.Contains(text, "review_fixed") {
+				reply = "CHANGES: add review_fixed.ok (mock_review_fix)"
+			}
 		}
+		reply += "\n" + mockGuide(p.Text)
 		if !s.deltas(ctx, turn, "m-"+turn, reply) {
 			s.cancelled(turn)
 			return
 		}
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
-	case strings.Contains(text, "you are reviewing someone else"):
-		// Cross-review: request changes once for issues titled with mock_review_changes,
-		// approve once the diff shows the fix.
-		reply := "APPROVE\nLooks good."
-		if strings.Contains(text, "mock_review_changes") && !strings.Contains(text, "review_fixed") {
-			reply = "CHANGES: add review_fixed.ok (mock_review_fix)"
+	case hasFileDirectives(p.Text):
+		reply := "Edited the files."
+		if err := s.applyFileDirectives(p.Text); err != nil {
+			reply = "editing failed: " + err.Error()
 		}
 		if !s.deltas(ctx, turn, "m-"+turn, reply) {
 			s.cancelled(turn)

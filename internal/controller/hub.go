@@ -124,8 +124,6 @@ type browserClient struct {
 type Hub struct {
 	// migrating marks tasks a migration is moving (migrate.go).
 	migrating migrations
-	// cross tracks in-flight cross-agent reviews (crossreview.go).
-	cross crossReviews
 	// shedCooldown keeps issue runs off a machine that just shed one (guardrails.go).
 	shedCooldown shedCooldowns
 	// people caches detected display names by login (people.go).

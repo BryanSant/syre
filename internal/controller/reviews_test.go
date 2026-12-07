@@ -345,3 +345,41 @@ func TestTaskAcceptanceComesFromTheIssueElseThePrompt(t *testing.T) {
 		t.Fatalf("goal acceptance %+v", got)
 	}
 }
+
+// A verdict is a person's: the review routes are the review domain's person routes, and
+// an MCP credential (the Orchestrator's) gets 403 from each of them.
+func TestReviewRoutesRefuseMCPCredentials(t *testing.T) {
+	t.Parallel()
+	e := newAuditEnv(t)
+	ctx := context.Background()
+	if err := e.th.st.CreateTask(ctx, store.Task{ID: "t1", Agent: "mock", Workdir: "/r", Prompt: "x", Status: protocol.TaskStatusCompleted}); err != nil {
+		t.Fatal(err)
+	}
+	for _, rt := range []struct{ method, path, body string }{
+		{http.MethodPost, "/api/tasks/t1/review", `{"decision":"approved"}`},
+		{http.MethodGet, "/api/tasks/t1/review", ""},
+		{http.MethodPost, "/api/tasks/t1/review/comments", `{"repo":"api","path":"a.go","side":"file","commit":"x","body":"y"}`},
+		{http.MethodPut, "/api/tasks/t1/review/seen", `{"repo":"api","path":"a.go","seen":true}`},
+		{http.MethodPost, "/api/tasks/t1/review/guide", ""},
+		{http.MethodDelete, "/api/review-comments/rcx", ""},
+	} {
+		req, _ := http.NewRequest(rt.method, e.api.URL+rt.path, strings.NewReader(rt.body))
+		req.Header.Set("Authorization", "Bearer "+e.mcpTok)
+		req.Header.Set("X-Syre-Request", "1")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("MCP credential on %s %s: %d, want 403", rt.method, rt.path, resp.StatusCode)
+		}
+	}
+	// The person's own credential gets through (and finds nothing to review).
+	if code, raw := e.do(t, credCookie, http.MethodGet, "/api/tasks/t1/review/diff", ""); code != http.StatusConflict {
+		t.Fatalf("diff of a task without snapshots: %d %s", code, raw)
+	}
+	if rv, err := e.th.st.GetReview(ctx, "t1", ""); err == nil && rv.Decision != "" {
+		t.Fatalf("the MCP credential decided: %+v", rv)
+	}
+}

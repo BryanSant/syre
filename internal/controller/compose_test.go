@@ -42,6 +42,8 @@ var domainPackages = []string{
 	"internal/runbook/runbookhttp",
 	"internal/snapshot",
 	"internal/snapshot/snapshothttp",
+	"internal/review",
+	"internal/review/reviewhttp",
 	"internal/worker/hublink",
 	"internal/worker/blob",
 	"internal/worker/check",

@@ -215,10 +215,10 @@ func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.Agen
 	} else if ok && cs.TaskID != "" && cs.QuestionID == "" {
 		h.syncTaskFromChatEvent(ctx, cs, out)
 	}
-	if ok && (out.Kind == protocol.EventTurnEnd || out.Kind == protocol.EventError) {
-		if _, isReviewer := h.cross.forReviewer(chatID); isReviewer {
-			h.goBackground(func(bctx context.Context) { h.onCrossReviewEvent(bctx, cs, out) })
-		}
+	// A reviewer's turn end is its verdict or guide (the review domain's).
+	if ok && cs.Origin == store.ChatOriginReview && (out.Kind == protocol.EventTurnEnd || out.Kind == protocol.EventError) && h.mods.reviews != nil {
+		failed := out.Kind == protocol.EventError
+		h.goBackground(func(bctx context.Context) { h.mods.reviews.ReviewerDone(bctx, chatID, failed) })
 	}
 	return out, ok
 }
