@@ -62,45 +62,50 @@ export interface SessionActivity {
   /** The parent only waits on its sub-agents (every running tool call starts one). */
   waiting?: boolean;
   /**
-   * Shell processes under the session's agent (from its process tree, background ones
-   * included; they keep counting after the session ended until they exit), how many run
-   * a command, and up to 12 of them in detail.
+   * The session's ownership tree (docs/design/activity.md, "The ownership tree"): its
+   * sub-agents, and the agents, shells and servers its agent process runs, each naming
+   * its parent (another node's id, or none for the session's own row). syred built it;
+   * the views render it as it is and never move a node.
    */
-  shells?: number;
-  shells_busy?: number;
-  shell_list?: ShellInfo[];
-  /**
-   * Background shells and sub-agents as one list (SYR-G96YR): what the agent reported
-   * matched with the process tree's shells; finished jobs stay a short while.
-   */
-  jobs?: BackgroundJob[];
+  nodes?: ActivityNode[];
   /** When the current state began. */
   since: string;
   /** When this was derived. */
   at: string;
 }
 
-/** What a background job is (JobKind in Go). */
-export type JobKind = 'shell' | 'agent';
-/** Where a background job is (JobState in Go): a running sub-agent's is what it does. */
-export type JobState = 'running' | 'idle' | 'done' | 'failed' | 'killed' | SubagentState;
-/** Who reported a background job (JobSource in Go). */
-export type JobSource = 'agent' | 'process' | 'both';
+/** What a node of a session's tree is. */
+export type NodeKind = 'subagent' | 'agent' | 'shell' | 'server';
 
-/** One background shell or sub-agent of a session (SessionActivity.jobs). */
-export interface BackgroundJob {
+/** Where a node is: a shell's running/idle, an agent's live state, how it ended. */
+export type NodeState = 'running' | 'idle' | 'thinking' | 'working' | 'speaking' | 'asking' | 'done' | 'failed' | 'killed';
+
+/** Who reported a node: the agent, the process tree, or both (matched). */
+export type NodeSource = 'agent' | 'process' | 'both';
+
+/** One node of a session's ownership tree (SessionActivity.nodes). */
+export interface ActivityNode {
   /** The tool call that started it, else "pid:<pid>:<start ms>". */
   id: string;
-  kind: JobKind;
+  /** The node it hangs under; absent for the session's own row. */
+  parent_id?: string;
+  kind: NodeKind;
+  /** A sub-agent's description, a nested agent's conversation title. */
   title?: string;
+  /** A process's command line (cleaned). */
   command?: string;
-  /** The shell's readable line (hub, internal/nowline). */
+  /** Its readable line (hub, internal/nowline). */
   summary?: string;
-  state: JobState;
-  /** What a running sub-agent does now. */
+  state: NodeState;
+  /** What a running agent does now, or what it asks. */
   label?: string;
-  started_at: string;
-  since: string;
+  /** A nested agent's CLI ("grok"). */
+  agent?: string;
+  /** A nested agent's current conversation. */
+  conversation_id?: string;
+  /** When it started; absent when unknown (never shown as an age). */
+  started_at?: string;
+  since?: string;
   ended_at?: string;
   exit_code?: number;
   tool_call_id?: string;
@@ -110,32 +115,77 @@ export interface BackgroundJob {
   pid?: number;
   proc_started_at?: string;
   dangling?: boolean;
-  /** Its output (shell) or transcript (sub-agent) can be read: GET /api/{tasks,chats}/{id}/jobs/{job}. */
+  /** Its output (shell) or transcript (agent) can be read: GET /api/{tasks,chats}/{id}/nodes/{node}. */
   has_output?: boolean;
-  source?: JobSource;
+  source?: NodeSource;
 }
 
-/** Whether a background job has ended. */
-export function isJobFinished(j: Pick<BackgroundJob, 'state'>): boolean {
-  return j.state === 'done' || j.state === 'failed' || j.state === 'killed';
-}
-
-/** Running (non-finished) sub-agent jobs on an activity. */
-export function activeSubagentJobs(a: Pick<SessionActivity, 'jobs'> | null | undefined): BackgroundJob[] {
-  return (a?.jobs ?? []).filter((j) => j.kind === 'agent' && !isJobFinished(j));
-}
-
-/** Map a sub-agent job's state onto one of the four live SubagentState values. */
-export function subagentStateOfJob(state: JobState): SubagentState {
-  if (state === 'thinking' || state === 'working' || state === 'speaking' || state === 'asking') {
-    return state;
+/** Whether a node has ended. */
+export function isNodeFinished(n: Pick<ActivityNode, 'state'>): boolean {
+  switch (n.state) {
+    case 'done':
+    case 'failed':
+    case 'killed':
+      return true;
+    case 'running':
+    case 'idle':
+    case 'thinking':
+    case 'working':
+    case 'speaking':
+    case 'asking':
+      return false;
   }
-  return 'working';
 }
 
-/** A background job's detail (GET /api/{tasks,chats}/{id}/jobs/{job}). */
-export interface JobDetail {
-  job_id: string;
+/** Whether a node is an agent (a sub-agent or an agent process). */
+export function isAgentNode(n: Pick<ActivityNode, 'kind'>): boolean {
+  switch (n.kind) {
+    case 'subagent':
+    case 'agent':
+      return true;
+    case 'shell':
+    case 'server':
+      return false;
+  }
+}
+
+/** The running agents of an activity's tree (sub-agents and nested agent processes). */
+export function activeAgentNodes(a: Pick<SessionActivity, 'nodes'> | null | undefined): ActivityNode[] {
+  return (a?.nodes ?? []).filter((n) => isAgentNode(n) && !isNodeFinished(n));
+}
+
+/** The shells of an activity's tree still running, and how many run a command. */
+export function shellCounts(a: Pick<SessionActivity, 'nodes'> | null | undefined): { shells: number; busy: number } {
+  let shells = 0;
+  let busy = 0;
+  for (const n of a?.nodes ?? []) {
+    if (n.kind !== 'shell' || isNodeFinished(n)) continue;
+    shells++;
+    if (n.state === 'running') busy++;
+  }
+  return { shells, busy };
+}
+
+/** An agent node's live state as one of the four SubagentState values. */
+export function agentStateOfNode(state: NodeState): SubagentState {
+  switch (state) {
+    case 'thinking':
+    case 'working':
+    case 'speaking':
+    case 'asking':
+      return state;
+    case 'running':
+    case 'idle':
+    case 'done':
+    case 'failed':
+    case 'killed':
+      return 'working';
+  }
+}
+
+/** A node's detail (GET /api/{tasks,chats}/{id}/nodes/{node}). */
+export interface NodeDetail {
+  node_id: string;
   available: boolean;
   reason?: string;
   output?: string;
@@ -144,22 +194,6 @@ export interface JobDetail {
   agent_type?: string;
   events?: AgentChatEvent[];
   events_truncated?: boolean;
-}
-
-/** One shell process of a session (SessionActivity.shell_list). */
-export interface ShellInfo {
-  pid: number;
-  /** The command line, cleaned of agent wrappers. */
-  command: string;
-  /** Its readable line ("running tests"), from the hub. */
-  summary?: string;
-  started_at: string;
-  /** Runs a command (a child process, or CPU use). */
-  busy?: boolean;
-  /** When busy last changed. */
-  since: string;
-  /** No longer under the agent (the session ended) but still running. */
-  dangling?: boolean;
 }
 
 /** What Syre does about shells a finished session left running (SYR-DCEZV). */
@@ -183,7 +217,7 @@ export interface ShellReminder {
   title: string;
   session_title: string;
   shells: number;
-  shell_list?: ShellInfo[];
+  shell_list?: ActivityNode[];
   idle_since: string;
   /** The agent can still be asked to clean up. */
   can_ask: boolean;

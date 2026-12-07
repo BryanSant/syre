@@ -9,10 +9,10 @@ import {
 } from 'solid-js';
 import { useApp } from '../../../core/app-context';
 import {
-  type BackgroundJob,
-  type JobDetail,
-  isJobFinished,
-  subagentStateOfJob,
+  type ActivityNode,
+  type NodeDetail,
+  agentStateOfNode,
+  isNodeFinished,
 } from '../../../core/models/activity.models';
 import type { AgentChatEvent, ChatStatus } from '../../../core/models/agent-chat.models';
 import { applyEvents, emptyTranscript } from '../../../core/state/chat-transcript';
@@ -27,7 +27,7 @@ export interface SubagentTranscriptProps {
   sessionKind: 'task' | 'chat';
   sessionId: string;
   jobId: string;
-  job?: BackgroundJob | null;
+  job?: ActivityNode | null;
   agent?: string;
   onBack?: () => void;
   class?: string;
@@ -35,25 +35,25 @@ export interface SubagentTranscriptProps {
 
 /**
  * Full live transcript view for one sub-agent, reusing `ChatTranscript` with normalized
- * events from `GET /api/{chats,tasks}/{id}/jobs/{job}`.
+ * events from `GET /api/{chats,tasks}/{id}/nodes/{node}`.
  */
 export function SubagentTranscript(props: SubagentTranscriptProps) {
   const app = useApp();
 
   const [loading, setLoading] = createSignal(false);
-  const [detail, setDetail] = createSignal<JobDetail | null>(null);
+  const [detail, setDetail] = createSignal<NodeDetail | null>(null);
   const [error, setError] = createSignal('');
   const [now, setNow] = createSignal(Date.now());
 
   const finished = createMemo(() => {
     const j = props.job;
-    return !j || isJobFinished(j);
+    return !j || isNodeFinished(j);
   });
 
   const liveState = createMemo<'thinking' | 'working' | 'speaking' | 'asking' | 'ended'>(() => {
     const j = props.job;
-    if (!j || isJobFinished(j)) return 'ended';
-    return subagentStateOfJob(j.state);
+    if (!j || isNodeFinished(j)) return 'ended';
+    return agentStateOfNode(j.state);
   });
 
   const agentType = createMemo(() => detail()?.agent_type || props.job?.agent_type || '');
@@ -62,7 +62,7 @@ export function SubagentTranscript(props: SubagentTranscriptProps) {
   const statusLine = createMemo(() => {
     const j = props.job;
     if (!j) return 'finished';
-    if (isJobFinished(j)) {
+    if (isNodeFinished(j)) {
       if (j.state === 'failed') return 'failed';
       if (j.state === 'killed') return 'stopped';
       return 'finished';
@@ -122,7 +122,7 @@ export function SubagentTranscript(props: SubagentTranscriptProps) {
   const fetchDetail = async (kind: 'task' | 'chat', sid: string, jid: string) => {
     if (!untrack(() => detail())) setLoading(true);
     try {
-      const data = await app.api.jobDetail(kind, sid, jid);
+      const data = await app.api.nodeDetail(kind, sid, jid);
       if (props.sessionId === sid && props.jobId === jid) {
         setDetail(data);
         setError('');

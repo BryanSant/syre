@@ -1038,17 +1038,19 @@ export function DecisionsDialog() {
                                 class="m-0 p-0 list-none space-y-1 fs-12"
                                 data-testid="shells-list"
                               >
-                                <For each={r().shell_list ?? []}>
+                                <For each={r().shell_list ?? []} keyed={(s) => s.id}>
                                   {(s) => (
                                     <li class="flex items-baseline gap-2 min-w-0">
-                                      <Tooltip text={s.command}>
+                                      <Tooltip text={s().command ?? s().title ?? ''}>
                                         <code class="font-mono-ide fs-11.5 text-[var(--sy-text)] truncate">
-                                          {s.command}
+                                          {s().command || s().title}
                                         </code>
                                       </Tooltip>
-                                      <span class="shrink-0 text-[var(--sy-text-muted)]">
-                                        pid {s.pid}
-                                      </span>
+                                      <Show when={s().pid}>
+                                        <span class="shrink-0 text-[var(--sy-text-muted)]">
+                                          pid {s().pid}
+                                        </span>
+                                      </Show>
                                     </li>
                                   )}
                                 </For>

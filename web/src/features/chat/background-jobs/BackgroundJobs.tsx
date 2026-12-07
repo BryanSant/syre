@@ -8,7 +8,7 @@ import {
   untrack,
 } from 'solid-js';
 import { useApp } from '../../../core/app-context';
-import type { JobDetail, SessionActivity } from '../../../core/models/activity.models';
+import type { NodeDetail, SessionActivity } from '../../../core/models/activity.models';
 import { Icon } from '../../../shared/Icon';
 import { spinnerStateOf } from '../../../shared/spinner-logic';
 import { Tooltip } from '../../../shared/Tooltip';
@@ -19,6 +19,7 @@ import {
   type JobRow,
   type JobStep,
   elapsedText,
+  isAgentRow,
   jobRows,
   jobSteps,
   jobsSummary,
@@ -31,7 +32,7 @@ import './BackgroundJobs.css';
 export interface BackgroundJobsProps {
   /** The session's live activity (ActivityStore.forChat / forTask). */
   activity?: SessionActivity | null;
-  /** The session, for Ask to stop, Kill and JobDetail; without an id the dock is read-only. */
+  /** The session, for Ask to stop, Kill and the node detail; without an id the dock is read-only. */
   sessionKind?: 'task' | 'chat';
   sessionId?: string;
   /** Currently focused sub-agent job id (when the parent chat pane supports switching). */
@@ -60,7 +61,7 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
   const [showAll, setShowAll] = createSignal(false);
   const [pending, setPending] = createSignal(false);
   const [note, setNote] = createSignal<{ text: string; error: boolean } | null>(null);
-  const [details, setDetails] = createSignal<Record<string, { data?: JobDetail; error?: string }>>(
+  const [details, setDetails] = createSignal<Record<string, { data?: NodeDetail; error?: string }>>(
     {},
   );
 
@@ -68,7 +69,7 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
   const summary = createMemo(() => jobsSummary(rows()));
 
   const waitingBanner = createMemo(() => {
-    const liveAgents = rows().filter((r) => r.kind === 'agent' && r.state !== 'ended');
+    const liveAgents = rows().filter((r) => isAgentRow(r) && r.state !== 'ended');
     if (!liveAgents.length) return '';
     return liveAgents.length === 1
       ? 'Waiting for 1 background sub-agent to finish'
@@ -85,7 +86,7 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
 
   const canRead = (r: JobRow): boolean => {
     if (!sessionId()) return false;
-    return !!r.job.has_output || r.kind === 'agent';
+    return !!r.job.has_output || isAgentRow(r);
   };
 
   const loadDetail = async (r: JobRow) => {
@@ -93,7 +94,7 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
     const sid = sessionId();
     if (!sid) return;
     try {
-      const data = await app.api.jobDetail(kind, sid, r.job.id);
+      const data = await app.api.nodeDetail(kind, sid, r.job.id);
       setDetails((d) => ({ ...d, [r.key]: { data } }));
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
@@ -162,7 +163,23 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
     props.onOpenSubagent?.(props.focusedJobId === jobId ? null : jobId);
   };
 
-  const stepsOf = (d: JobDetail): { steps: JobStep[]; hidden: boolean } =>
+  const kindLabel = (r: JobRow): string => {
+    switch (r.kind) {
+      case 'shell':
+        return 'Shell';
+      case 'server':
+        return 'Server';
+      case 'subagent':
+        return 'Sub-agent';
+      case 'agent':
+        return 'Agent';
+    }
+  };
+
+  /** A process's row (a shell or a server): its command, output, Ask to stop and Kill. */
+  const isProcRow = (r: JobRow): boolean => r.kind === 'shell' || r.kind === 'server';
+
+  const stepsOf = (d: NodeDetail): { steps: JobStep[]; hidden: boolean } =>
     jobSteps(d.events ?? [], JOB_STEPS_SHOWN, !!d.events_truncated);
 
   const act = async (action: 'ask' | 'kill', r: JobRow) => {
@@ -230,6 +247,8 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
               <li
                 class={['sy-job', { 'sy-job-focused': props.focusedJobId === r().job.id }]}
                 data-kind={r().kind}
+                data-depth={r().depth}
+                style={{ 'margin-left': `${r().depth * 0.9}rem` }}
                 data-state={r().state}
                 data-failed={r().failed ? 'true' : undefined}
                 data-testid="background-job"
@@ -255,12 +274,10 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
                     </span>
                     <Icon
                       class="sy-job-icon"
-                      name={r().kind === 'shell' ? 'shell' : 'sparkle'}
+                      name={isAgentRow(r()) ? 'sparkle' : 'shell'}
                       size={12}
                     />
-                    <span class="sy-sr-only">
-                      {r().kind === 'shell' ? 'Shell' : 'Sub-agent'}:
-                    </span>
+                    <span class="sy-sr-only">{kindLabel(r())}:</span>
                     <span class={['sy-job-title', { 'sy-job-grow': !r().line }]}>
                       {r().title}
                     </span>
@@ -270,13 +287,15 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
                     <span class="sy-job-word" data-testid="background-job-state">
                       {r().word}
                     </span>
-                    <span class="sy-job-age" aria-label={`for ${age(r())}`}>
-                      {age(r())}
-                    </span>
+                    <Show when={r().startKnown}>
+                      <span class="sy-job-age" aria-label={`for ${age(r())}`}>
+                        {age(r())}
+                      </span>
+                    </Show>
                     <Icon class="sy-job-chev" name="chevron-right" size={11} />
                   </button>
 
-                  <Show when={r().kind === 'agent' && sessionId() && props.canInspectTranscript}>
+                  <Show when={isAgentRow(r()) && sessionId() && props.canInspectTranscript}>
                     <Tooltip
                       text={
                         props.focusedJobId === r().job.id
@@ -305,13 +324,13 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
                     id={detailId(r())}
                     data-testid="background-job-detail"
                   >
-                    <Show when={r().job.kind === 'shell' && r().job.command}>
+                    <Show when={isProcRow(r()) && r().job.command}>
                       {(cmd) => <pre class="sy-job-cmd">{cmd()}</pre>}
                     </Show>
                     <dl class="sy-job-facts">
                       <Show
                         when={
-                          r().job.kind === 'shell' &&
+                          isProcRow(r()) &&
                           r().job.summary &&
                           r().job.summary !== r().job.command &&
                           r().job.summary !== r().title
@@ -320,7 +339,7 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
                         <dt>Doing</dt>
                         <dd>{r().job.summary}</dd>
                       </Show>
-                      <Show when={r().job.kind === 'agent' && r().job.label}>
+                      <Show when={isAgentRow(r()) && r().job.label}>
                         <dt>Doing</dt>
                         <dd class="sy-job-mono">{r().job.label}</dd>
                       </Show>
@@ -335,12 +354,14 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
                       <dt>State</dt>
                       <dd>
                         {r().word}
-                        {r().state !== 'ended' ? ` for ${since(r().job.since)}` : ''}
+                        {r().state !== 'ended' && r().job.since ? ` for ${since(r().job.since ?? '')}` : ''}
                       </dd>
-                      <dt>Started</dt>
-                      <dd>
-                        {clockTime(r().startedAt)} ({age(r())} ago)
-                      </dd>
+                      <Show when={r().startKnown}>
+                        <dt>Started</dt>
+                        <dd>
+                          {clockTime(r().startedAt)} ({age(r())} ago)
+                        </dd>
+                      </Show>
                       <Show when={r().job.pid}>
                         {(pid) => (
                           <>
@@ -396,7 +417,7 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
                                 }
                               >
                                 <Show
-                                  when={r().job.kind === 'shell'}
+                                  when={isProcRow(r())}
                                   fallback={
                                     <>
                                       <Show when={dd().prompt}>
@@ -466,7 +487,7 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
 
                     <Show
                       when={
-                        r().job.kind === 'shell' &&
+                        isProcRow(r()) &&
                         r().job.pid &&
                         r().state !== 'ended' &&
                         sessionId()

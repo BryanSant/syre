@@ -71,12 +71,12 @@ test.describe('Background jobs dock', () => {
       });
     const goTest = { id: 'pid:4101', kind: 'shell', pid: 4101, proc_started_at: ago(192), command: 'go test -count=1 ./internal/...', summary: 'running Go tests', state: 'running', started_at: ago(192), since: ago(190), source: 'process' };
     activity({
-      jobs: [
+      nodes: [
         goTest,
         { id: 'pid:4102', kind: 'shell', pid: 4102, proc_started_at: ago(900), command: 'npx ng serve --port 4311', state: 'idle', started_at: ago(900), since: ago(880), source: 'process' },
         { id: 'pid:4103', kind: 'shell', pid: 4103, proc_started_at: ago(45), command: 'gh run watch 1234 --exit-status', summary: 'watching CI', state: 'running', started_at: ago(45), since: ago(44), source: 'process' },
-        { id: 'A', kind: 'agent', title: 'Survey the activity publisher', state: 'working', label: 'Grep: SetShells', started_at: ago(30), since: ago(30), source: 'agent' },
-        { id: 'B', kind: 'agent', title: 'Draft the release notes', state: 'thinking', started_at: ago(12), since: ago(12), source: 'agent' },
+        { id: 'A', kind: 'subagent', title: 'Survey the activity publisher', state: 'working', label: 'Grep: SetShells', started_at: ago(30), since: ago(30), source: 'agent' },
+        { id: 'B', kind: 'subagent', title: 'Draft the release notes', state: 'thinking', started_at: ago(12), since: ago(12), source: 'agent' },
       ],
     });
 
@@ -101,7 +101,7 @@ test.describe('Background jobs dock', () => {
 
     // Sub-agent A ends: its row shows finished, then leaves the dock.
     activity({
-      jobs: [goTest, { id: 'B', kind: 'agent', title: 'Draft the release notes', state: 'speaking', started_at: ago(12), since: ago(1), source: 'agent' }],
+      nodes: [goTest, { id: 'B', kind: 'subagent', title: 'Draft the release notes', state: 'speaking', started_at: ago(12), since: ago(1), source: 'agent' }],
     });
     const a = rows.filter({ hasText: 'Survey the activity publisher' });
     await expect(a.getByTestId('background-job-state')).toHaveText('finished');
@@ -121,13 +121,13 @@ test.describe('Background jobs of an observed session', () => {
       route.fulfill({ json: { external_id: 'sess-jobs', available: true, events: [] } }),
     );
     let output = 'ok   internal/store\n';
-    await page.route(/\/api\/tasks\/obs-jobs-1\/jobs\/tb$/, (route) =>
-      route.fulfill({ json: { job_id: 'tb', available: true, output } }),
+    await page.route(/\/api\/tasks\/obs-jobs-1\/nodes\/tb$/, (route) =>
+      route.fulfill({ json: { node_id: 'tb', available: true, output } }),
     );
-    await page.route(/\/api\/tasks\/obs-jobs-1\/jobs\/ta$/, (route) =>
+    await page.route(/\/api\/tasks\/obs-jobs-1\/nodes\/ta$/, (route) =>
       route.fulfill({
         json: {
-          job_id: 'ta',
+          node_id: 'ta',
           available: true,
           prompt: 'Find where shells are published.',
           agent_type: 'Explore',
@@ -161,9 +161,9 @@ test.describe('Background jobs of an observed session', () => {
         kind: 'activity',
         activity: {
           task_id: 'obs-jobs-1', worker_id: env.workerId, state: 'working', source: 'passive', coarse: true, since: ago(1), at: new Date().toISOString(),
-          jobs: [
+          nodes: [
             { id: 'tb', kind: 'shell', command: 'go test -count=1 ./...', summary: 'running Go tests', started_at: ago(95), since: ago(95), has_output: true, source: 'both', pid: 4242, proc_started_at: ago(95), ...shell },
-            { id: 'ta', kind: 'agent', title: 'Survey the publisher', state: 'working', label: 'Read publisher.go', agent_type: 'Explore', started_at: ago(40), since: ago(5), has_output: true, background: true },
+            { id: 'ta', kind: 'subagent', title: 'Survey the publisher', state: 'working', label: 'Read publisher.go', agent_type: 'Explore', started_at: ago(40), since: ago(5), has_output: true, background: true },
           ],
         },
       });

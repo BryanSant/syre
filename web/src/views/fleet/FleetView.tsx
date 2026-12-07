@@ -1,11 +1,11 @@
 import { useInRouter, useNavigate, useParams } from '@solidjs/router';
 import { For, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 import {
-  type BackgroundJob,
+  type ActivityNode,
   type LoadHistory,
   MACHINE_HISTORY_RETENTION,
   type SubagentState,
-  subagentStateOfJob,
+  agentStateOfNode,
 } from '../../core/models/activity.models';
 import type { Worker } from '../../core/models/syre.models';
 import { isVersionMismatch } from '../../core/models/version';
@@ -22,6 +22,7 @@ import { SpinnerLegend } from '../../shared/SpinnerLegend';
 import {
   SPINNER_LABEL_COLORS,
   SPINNER_WORDS,
+  epochMs,
   loadTextColor,
   spinnerMachine,
 } from '../../shared/spinner-logic';
@@ -90,8 +91,8 @@ function roleHint(w: Worker): string {
   return MACHINE_ROLES.find((x) => x.id === r)?.hint ?? '';
 }
 
-function subState(a: BackgroundJob): SubagentState {
-  return subagentStateOfJob(a.state);
+function subState(a: ActivityNode): SubagentState {
+  return agentStateOfNode(a.state);
 }
 
 function machineRamTotal(w: Worker): number {
@@ -316,7 +317,10 @@ export function FleetView() {
   };
 
   const rowsOf = (s: MachineSession): ShellRow[] => shellRows(s.shellList, clock());
-  const ageOf = (since: string): string => shortAge(clock() - (Date.parse(since) || clock()));
+  const ageOf = (since: string): string => {
+    const t = epochMs(since);
+    return t ? shortAge(clock() - t) : ''; // never an age from an unknown start
+  };
   const isBusy = (key: string): boolean => !!pending()[key];
 
   const note = (key: string, text: string, error = false) => {
@@ -1023,7 +1027,7 @@ export function FleetView() {
                                                 class="sy-row-kind"
                                                 style={{ color: SPINNER_LABEL_COLORS[st()] }}
                                               >
-                                                sub-agent
+                                                {a.kind === 'agent' ? a.agent || 'agent' : 'sub-agent'}
                                               </span>
                                               <Tooltip
                                                 text={subagentText(a)}
@@ -1037,7 +1041,7 @@ export function FleetView() {
                                                 </span>
                                               </Tooltip>
                                               <span class="sy-row-age">
-                                                {ageOf(a.started_at || a.since)}
+                                                {ageOf(a.started_at || a.since || '')}
                                               </span>
                                             </li>
                                           );

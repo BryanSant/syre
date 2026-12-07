@@ -91,7 +91,7 @@ function labeledIssue(item: QueueItem): LabeledIssue {
 interface ChildLineProps {
   line: StoryLine;
   activeId: string;
-  isChildrenCollapsed: (key: string) => boolean;
+  isChildrenCollapsed: (l: StoryLine) => boolean;
   toggleChildren: (key: string, ev: MouseEvent) => void;
   spinnerDetailFor: (l: StoryLine) => SpinnerDetail | null;
   isChildActive: (c: StoryLine) => boolean;
@@ -102,7 +102,9 @@ interface ChildLineProps {
 
 function QueueChildLine(props: ChildLineProps) {
   const children = () => props.line.children ?? [];
-  const collapsed = () => props.isChildrenCollapsed(props.line.key);
+  const collapsed = () => props.isChildrenCollapsed(props.line);
+  /** "2 agents · 3 shells": what hangs under the row. */
+  const childCount = () => props.line.childSummary || String(children().length);
 
   return (
     <>
@@ -113,7 +115,8 @@ function QueueChildLine(props: ChildLineProps) {
         ]}
         data-work-item={props.line.sid}
         data-state={props.line.state}
-        data-subagent-job={props.line.subagentJobId ?? undefined}
+        data-node={props.line.nodeId ?? undefined}
+        data-node-kind={props.line.nodeKind ?? undefined}
         data-testid="child-line"
         onContextMenu={(ev) => props.onLineContextMenu(props.line, ev)}
       >
@@ -165,13 +168,13 @@ function QueueChildLine(props: ChildLineProps) {
             type="button"
             class="sy-focusable sy-queue-child-toggle"
             aria-expanded={!collapsed() ? 'true' : 'false'}
-            aria-label={`${collapsed() ? 'Expand ' : 'Collapse '}${children().length} child ${children().length === 1 ? 'session' : 'sessions'}`}
+            aria-label={`${collapsed() ? 'Expand ' : 'Collapse '}${childCount()}`}
             data-testid="children-toggle"
             onClick={(ev) => props.toggleChildren(props.line.key, ev)}
           >
             <span aria-hidden="true">{collapsed() ? '▸' : '▾'}</span>
             <Show when={collapsed()}>
-              <span class="font-mono-ide">{children().length}</span>
+              <span class="font-mono-ide">{childCount()}</span>
             </Show>
           </button>
         </Show>
@@ -219,7 +222,7 @@ interface TopLineProps {
   focusedSub: (sessionId: string) => string | null;
   osIcon: (l: StoryLine) => string;
   osTip: (l: StoryLine) => MachineOsTooltip;
-  isChildrenCollapsed: (key: string) => boolean;
+  isChildrenCollapsed: (l: StoryLine) => boolean;
   toggleChildren: (key: string, ev: MouseEvent) => void;
   spinnerDetailFor: (l: StoryLine) => SpinnerDetail | null;
   isChildActive: (c: StoryLine) => boolean;
@@ -233,7 +236,9 @@ function QueueLine(props: TopLineProps) {
   const tip = createMemo(() => props.osTip(props.line));
   const icon = createMemo(() => props.osIcon(props.line));
   const children = () => props.line.children ?? [];
-  const collapsed = () => props.isChildrenCollapsed(props.line.key);
+  const collapsed = () => props.isChildrenCollapsed(props.line);
+  /** "2 agents · 3 shells": what hangs under the row. */
+  const childCount = () => props.line.childSummary || String(children().length);
 
   return (
     <>
@@ -308,23 +313,19 @@ function QueueLine(props: TopLineProps) {
         </button>
         <Show when={children().length > 0}>
           <Tooltip
-            text={
-              collapsed()
-                ? `Show ${children().length} child ${children().length === 1 ? 'session' : 'sessions'}`
-                : 'Hide child sessions'
-            }
+            text={`${collapsed() ? 'Show ' : 'Hide '}${childCount()}`}
           >
             <button
               type="button"
               class="sy-focusable sy-queue-child-toggle"
               aria-expanded={!collapsed() ? 'true' : 'false'}
-              aria-label={`${collapsed() ? 'Expand ' : 'Collapse '}${children().length} child ${children().length === 1 ? 'session' : 'sessions'}`}
+              aria-label={`${collapsed() ? 'Expand ' : 'Collapse '}${childCount()}`}
               data-testid="children-toggle"
               onClick={(ev) => props.toggleChildren(props.line.key, ev)}
             >
               <span aria-hidden="true">{collapsed() ? '▸' : '▾'}</span>
               <Show when={collapsed()}>
-                <span class="font-mono-ide">{children().length}</span>
+                <span class="font-mono-ide">{childCount()}</span>
               </Show>
             </button>
           </Tooltip>
@@ -479,7 +480,8 @@ export function QueueRail(props: QueueRailProps) {
   const toggleExpanded = (key: string) =>
     setExpanded((m) => ({ ...m, [key]: !m[key] }));
 
-  const isChildrenCollapsed = (key: string) => !!collapsedChildren()[key];
+  /** Whether a row's children are hidden: toggled by the user, from its default (a group of servers starts collapsed). */
+  const isChildrenCollapsed = (l: StoryLine) => !!collapsedChildren()[l.key] !== !!l.collapsedByDefault;
   const toggleChildren = (key: string, ev: MouseEvent) => {
     ev.stopPropagation();
     setCollapsedChildren((m) => ({ ...m, [key]: !m[key] }));
@@ -487,10 +489,10 @@ export function QueueRail(props: QueueRailProps) {
 
   const spinnerDetailFor = (l: StoryLine): SpinnerDetail | null => {
     const base = l.detail;
-    if (!l.children?.length || !isChildrenCollapsed(l.key)) return base;
+    if (!l.children?.length || !isChildrenCollapsed(l)) return base;
     const childDots: SubagentState[] = [];
     for (const c of l.children) {
-      if (c.subagentJobId) continue;
+      if (c.nodeId) continue;
       if (
         c.state === 'thinking' ||
         c.state === 'working' ||
@@ -513,13 +515,16 @@ export function QueueRail(props: QueueRailProps) {
 
   const isChildActive = (c: StoryLine): boolean => {
     if ((props.activeId ?? '') !== c.id) return false;
-    if (c.subagentJobId) return focusedSub(c.id) === c.subagentJobId;
+    if (c.nodeId) return focusedSub(c.id) === c.nodeId;
     return !focusedSub(c.id);
   };
 
   const openLine = (l: StoryLine) => {
     if (l.item) {
-      app.ui.focusSubagent(l.id, l.subagentJobId ?? null);
+      app.ui.focusSubagent(
+        l.id,
+        l.nodeKind === 'subagent' || l.nodeKind === 'agent' ? (l.nodeId ?? null) : null,
+      );
       props.onOpen(l.item);
     }
   };

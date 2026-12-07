@@ -78,8 +78,7 @@ interface ShellPolicy {
 
 interface Activity {
   task_id?: string;
-  shells?: number;
-  shell_list?: Array<{ pid: number; command: string; started_at: string; since: string }>;
+  nodes?: Array<{ id: string; kind: string; pid?: number; command?: string; state: string }>;
 }
 
 test.skip(({ isMobile }) => isMobile, 'desktop Settings and Decisions');
@@ -143,7 +142,7 @@ test.describe('Shells left running', () => {
       .poll(
         async () => {
           act = (await api<{ activity?: Activity[] }>(page, 'GET', '/api/fleet')).activity?.find((a) => a.task_id === id);
-          return act?.shells ?? 0;
+          return (act?.nodes ?? []).filter((n) => n.kind === 'shell').length;
         },
         { timeout: 15_000 },
       )
@@ -161,7 +160,7 @@ test.describe('Shells left running', () => {
         title: '1 shell left running by Leave a dev server running',
         session_title: 'Leave a dev server running',
         shells: 1,
-        shell_list: act?.shell_list ?? [],
+        shell_list: (act?.nodes ?? []).filter((n) => n.kind === 'shell'),
         idle_since: new Date(Date.now() - 31 * 60_000).toISOString(),
         can_ask: false,
         mode: 'remind',
@@ -183,7 +182,7 @@ test.describe('Shells left running', () => {
     await expect(page.getByTestId('decisions-rail').locator(`[data-shells="task-${id}"]`)).toHaveCount(0);
     // syred really terminated it.
     await expect
-      .poll(async () => (await api<{ activity?: Activity[] }>(page, 'GET', '/api/fleet')).activity?.find((a) => a.task_id === id)?.shells ?? 0, {
+      .poll(async () => ((await api<{ activity?: Activity[] }>(page, 'GET', '/api/fleet')).activity?.find((a) => a.task_id === id)?.nodes ?? []).filter((n) => n.kind === 'shell').length, {
         timeout: 15_000,
       })
       .toBe(0);

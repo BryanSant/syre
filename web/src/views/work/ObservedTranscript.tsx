@@ -1,6 +1,6 @@
 import { Show, createEffect, createMemo, createSignal } from 'solid-js';
 import { useApp } from '../../core/app-context';
-import type { BackgroundJob } from '../../core/models/activity.models';
+import type { ActivityNode } from '../../core/models/activity.models';
 import { OBSERVED_RENEW_MS } from '../../core/state/observed-transcript.store';
 import { BackgroundJobs } from '../../features/chat/background-jobs/BackgroundJobs';
 import { SubagentTranscript } from '../../features/chat/background-jobs/SubagentTranscript';
@@ -23,13 +23,13 @@ export function ObservedTranscript(props: ObservedTranscriptProps) {
 
   const view = createMemo(() => app.observed.views()[props.taskId]);
   const activity = createMemo(() => app.activity.forTask(props.taskId));
-  const [lastJob, setLastJob] = createSignal<BackgroundJob | null>(null);
+  const [lastJob, setLastJob] = createSignal<ActivityNode | null>(null);
 
   const focusedJobId = createMemo(() => app.ui.focusedSubagent()[props.taskId] ?? null);
   const focusedJob = createMemo(() => {
     const id = focusedJobId();
     if (!id) return null;
-    const live = (activity()?.jobs ?? []).find((j) => j.id === id);
+    const live = (activity()?.nodes ?? []).find((j) => j.id === id);
     if (live) return live;
     const prev = lastJob();
     return prev && prev.id === id ? prev : null;
@@ -38,7 +38,7 @@ export function ObservedTranscript(props: ObservedTranscriptProps) {
   createEffect(
     () => {
       const id = focusedJobId();
-      return id ? (activity()?.jobs ?? []).find((j) => j.id === id) ?? null : null;
+      return id ? (activity()?.nodes ?? []).find((j) => j.id === id) ?? null : null;
     },
     (live) => {
       if (live) setLastJob(live);

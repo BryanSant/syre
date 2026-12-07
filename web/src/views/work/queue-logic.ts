@@ -1,9 +1,10 @@
-import { OTHER_WORK_KEY, ProjectGroup, WorkItem as ActivityItem, WorkerLoad, activeSubagentJobs, subagentStateOfJob } from '../../core/models/activity.models';
+import { ActivityNode, NodeKind, OTHER_WORK_KEY, ProjectGroup, WorkItem as ActivityItem, WorkerLoad, activeAgentNodes, agentStateOfNode, isNodeFinished, shellCounts } from '../../core/models/activity.models';
+import { childrenByParent } from '../../shared/node-tree';
 import { QueueItem, Worker } from '../../core/models/syre.models';
 import { ACTIVITY_READY_LABEL, SessionActivity, SessionStall } from '../../core/models/activity.models';
 import { loadLevelOf, newSessionLabel } from '../../core/state/activity-logic';
 import { WorkItem, sessionStallLine } from '../../core/state/work-logic';
-import { SPINNER_WORDS, SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, agentDisplayName, formatElapsed, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
+import { SPINNER_WORDS, SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, agentDisplayName, epochMs, formatElapsed, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
 
 /**
  * Work's "Queue" story (signed-off design): per project its name, the orchestrator's
@@ -133,12 +134,21 @@ export interface StoryLine {
   opacity: number;
   observed: boolean;
   terminal: boolean;
-  /** Owning parent task ID when this session was spawned inside another session's process tree. */
+  /** The hub task this session's task was dispatched under (its row is that task's child). */
   parentTaskId?: string;
-  /** When set, this child line represents a running sub-agent job inside its parent session. */
-  subagentJobId?: string;
-  /** Real child sessions and running sub-agents spawned by this session (rendered indented/collapsible). */
+  /** A node of the session's ownership tree (activity.nodes): its id and kind. Absent on a session's own row. */
+  nodeId?: string;
+  nodeKind?: NodeKind;
+  /**
+   * Everything that hangs under this row, rendered with the same recursive row, smaller
+   * and indented: the session's sub-agents, agents, shells and servers (by the tree syred
+   * sent) and the hub tasks dispatched under it.
+   */
   children?: StoryLine[];
+  /** What the children are, for the collapse toggle: "2 agents · 3 shells". */
+  childSummary?: string;
+  /** Its children start collapsed (a group of servers). */
+  collapsedByDefault?: boolean;
   /** The mode-UI item (to open its tab); absent for items the tab strip can't show. */
   item?: WorkItem;
 }
@@ -242,7 +252,7 @@ function isIdle(it: ActivityItem): boolean {
 
 function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine {
   const mi = inp.items[it.id];
-  const activeSubs = activeSubagentJobs(it.activity);
+  const activeSubs = activeAgentNodes(it.activity);
   const aliveDone = isIdle(it) && activeSubs.length === 0;
   let state = spinnerStateOf(it.activity, mi?.control);
   const at = doneAt(it, mi, inp);
@@ -298,7 +308,7 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
   const detail = spinnerDetailOf(it.activity);
   if (it.nowSource !== 'orchestrator') now = withDetail(now, state, detail);
   if (it.nowSource !== 'orchestrator' && (state === 'thinking' || state === 'working')) {
-    const sinceMs = Date.parse(it.activity.since || '') || 0;
+    const sinceMs = epochMs(it.activity.since);
     const elapsed = sinceMs > 0 ? formatElapsed(inp.now - sinceMs) : '';
     if (elapsed && now) now = `${now} · ${elapsed}`;
   }
@@ -312,40 +322,8 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
   }
   const machines = machinesFor(it.workerId, inp);
   const agent = it.agent || mi?.agent || '';
-  const subChildren: StoryLine[] | undefined = activeSubs.length
-    ? activeSubs.map((j) => {
-        const subState = subagentStateOfJob(j.state);
-        const startMs = Date.parse(j.started_at || j.since || '') || 0;
-        const elapsed = startMs > 0 ? formatElapsed(inp.now - startMs) : '';
-        const baseNow = j.label || SPINNER_WORDS[subState];
-        const subNow = elapsed ? `${baseNow} · ${elapsed}` : baseNow;
-        const title = j.title || (j.agent_type ? `${j.agent_type} sub-agent` : 'Sub-agent');
-        return {
-          key: `${it.kind}:${it.id}:sub:${j.id}`,
-          id: it.id,
-          sid: it.sid,
-          kind: it.kind,
-          title,
-          now: subNow,
-          nowTitle: j.label || title,
-          nowByOrchestrator: false,
-          state: subState,
-          doneFading: false,
-          settled: false,
-          coarse: false,
-          agent,
-          workerId: it.workerId || '',
-          project,
-          machines,
-          detail: null,
-          opacity: 1,
-          observed: it.observed,
-          terminal: false,
-          subagentJobId: j.id,
-          item: mi,
-        };
-      })
-    : undefined;
+  const base: NodeLineBase = { it, mi, project, machines, agent, now: inp.now, keyPrefix: `${it.kind}:${it.id}` };
+  const nodeChildren = nodeLines(base, childrenByParent(it.activity.nodes ?? []), '');
   return {
     key: `${it.kind}:${it.id}`,
     id: it.id,
@@ -374,9 +352,155 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     observed: it.observed,
     terminal: false,
     parentTaskId: mi?.parentTaskId,
-    children: subChildren,
+    children: nodeChildren.length ? nodeChildren : undefined,
+    childSummary: nodeChildren.length ? childSummaryOf(nodeChildren) : undefined,
     item: mi,
   };
+}
+
+/** What every node line of one session shares. */
+interface NodeLineBase {
+  it: ActivityItem;
+  mi: WorkItem | undefined;
+  project: string;
+  machines: SpinnerMachine[];
+  agent: string;
+  now: number;
+  keyPrefix: string;
+}
+
+/** A node's ring: an agent's live state, a shell running a command or idle. */
+function nodeSpinnerState(n: ActivityNode): SpinnerState {
+  if (isNodeFinished(n)) return n.state === 'done' ? 'done' : 'error';
+  switch (n.kind) {
+    case 'subagent':
+    case 'agent':
+      return n.state === 'idle' || n.state === 'running' ? (n.state === 'idle' ? 'idle' : 'working') : agentStateOfNode(n.state);
+    case 'shell':
+      return n.state === 'running' ? 'working' : 'idle';
+    case 'server':
+      return 'idle';
+  }
+}
+
+function nodeTitle(n: ActivityNode): string {
+  switch (n.kind) {
+    case 'subagent':
+      return n.title || (n.agent_type ? `${n.agent_type} sub-agent` : 'Sub-agent');
+    case 'agent':
+      return n.title || agentDisplayName(n.agent ?? '') || n.agent || 'Agent';
+    case 'shell':
+    case 'server':
+      return (n.summary && n.summary !== n.command ? n.summary : '') || n.command || (n.kind === 'server' ? 'Server' : 'Shell');
+  }
+}
+
+/**
+ * The lines of a session's tree under parent ('' for the session's row), in the order
+ * syred sent them, each with its own children. Running nodes only (a finished one is in
+ * the chat's jobs dock). The servers of one parent are one line, collapsed: they are the
+ * agent's own helpers, not work.
+ */
+function nodeLines(b: NodeLineBase, kids: Map<string, ActivityNode[]>, parent: string): StoryLine[] {
+  const out: StoryLine[] = [];
+  const servers: StoryLine[] = [];
+  for (const n of kids.get(parent) ?? []) {
+    if (isNodeFinished(n)) continue;
+    const state = nodeSpinnerState(n);
+    const startMs = epochMs(n.started_at);
+    const elapsed = startMs > 0 && n.kind !== 'server' ? formatElapsed(b.now - startMs) : ''; // never an age from no start
+    const title = nodeTitle(n);
+    let now: string;
+    switch (n.kind) {
+      case 'subagent':
+      case 'agent':
+        now = n.label || (n.state === 'idle' ? 'idle' : SPINNER_WORDS[agentStateOfNode(n.state)]);
+        break;
+      case 'shell':
+        now = n.dangling ? 'left running' : n.state === 'running' ? (n.command && n.command !== title ? n.command : 'running a command') : 'idle';
+        break;
+      case 'server':
+        now = n.command && n.command !== title ? n.command : 'server';
+        break;
+    }
+    const children = nodeLines(b, kids, n.id);
+    const line: StoryLine = {
+      key: `${b.keyPrefix}:node:${n.id}`,
+      id: b.it.id,
+      sid: b.it.sid,
+      kind: b.it.kind,
+      title,
+      now: elapsed ? `${now} · ${elapsed}` : now,
+      nowTitle: n.label || n.command || title,
+      nowByOrchestrator: false,
+      state,
+      doneFading: false,
+      settled: false,
+      coarse: false,
+      agent: n.kind === 'agent' ? n.agent || b.agent : b.agent,
+      workerId: b.it.workerId || '',
+      project: b.project,
+      machines: b.machines,
+      detail: null,
+      opacity: 1,
+      observed: b.it.observed,
+      terminal: false,
+      nodeId: n.id,
+      nodeKind: n.kind,
+      children: children.length ? children : undefined,
+      childSummary: children.length ? childSummaryOf(children) : undefined,
+      item: b.mi,
+    };
+    if (n.kind === 'server') servers.push(line);
+    else out.push(line);
+  }
+  if (servers.length) {
+    const label = `${servers.length} ${servers.length === 1 ? 'server' : 'servers'}`;
+    out.push({
+      ...servers[0],
+      key: `${b.keyPrefix}:servers:${parent || 'root'}`,
+      title: label,
+      now: 'MCP and language servers the agent runs',
+      nowTitle: servers.map((s) => s.title).join('\n'),
+      nodeId: undefined,
+      nodeKind: 'server',
+      children: servers,
+      childSummary: label,
+      collapsedByDefault: true,
+    });
+  }
+  return out;
+}
+
+/** "2 agents · 3 shells · 1 task": what hangs under a row (servers and their groups aside). */
+export function childSummaryOf(children: readonly StoryLine[]): string {
+  let agents = 0;
+  let shells = 0;
+  let servers = 0;
+  let tasks = 0;
+  for (const c of children) {
+    switch (c.nodeKind) {
+      case 'subagent':
+      case 'agent':
+        agents++;
+        break;
+      case 'shell':
+        shells++;
+        break;
+      case 'server':
+        servers += c.children?.length ?? 1;
+        break;
+      case undefined:
+        tasks++;
+        break;
+    }
+  }
+  const parts: string[] = [];
+  if (agents) parts.push(`${agents} ${agents === 1 ? 'agent' : 'agents'}`);
+  if (shells) parts.push(`${shells} ${shells === 1 ? 'shell' : 'shells'}`);
+  if (tasks) parts.push(`${tasks} ${tasks === 1 ? 'task' : 'tasks'}`);
+  if (servers) parts.push(`${servers} ${servers === 1 ? 'server' : 'servers'}`);
+  return parts.join(' · ');
 }
 
 export function terminalLine(mi: WorkItem, inp: StoryInputs): StoryLine {
@@ -410,53 +534,79 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** A story list a line sits in, for nestTasks. */
+interface ListedLine {
+  line: StoryLine;
+  list: StoryLine[];
+}
+
 /**
- * Nest real transcript-backed child sessions under their parent row when the parent is
- * present in `lines`. Cycles or missing parents fall back to top-level rows.
+ * Hub tasks dispatched under another task hang under its row, wherever they are listed
+ * (in flight, queued or done, in any project): a row with a parent is never at the top.
+ * A parent not listed is brought in (its own row, in the child's list) so its children
+ * have a place; a child whose parent Syre doesn't know at all is not shown (an error).
  */
-export function nestChildLines(lines: readonly StoryLine[]): StoryLine[] {
-  if (lines.length < 2) return [...lines];
-  const byTaskId = new Map<string, StoryLine>();
-  const cloned = lines.map((l) => {
-    const subOnly = l.children?.filter((c) => !!c.subagentJobId);
-    const copy: StoryLine = { ...l, children: subOnly?.length ? subOnly : undefined };
-    if (copy.kind === 'task') byTaskId.set(copy.id, copy);
-    return copy;
-  });
+export function nestTasks(lists: readonly StoryLine[][], inp: StoryInputs): void {
+  const byTask = new Map<string, ListedLine>();
+  for (const list of lists) {
+    for (const line of list) if (line.kind === 'task') byTask.set(line.id, { line, list });
+  }
+  const children = new Map<string, StoryLine[]>();
   const nested = new Set<StoryLine>();
-  for (const l of cloned) {
+  const findItem = (id: string): { it: ActivityItem; group: string } | null => {
+    for (const g of inp.groups) {
+      const it = g.items.find((x) => x.kind === 'task' && x.id === id);
+      if (it) return { it, group: g.name };
+    }
+    return null;
+  };
+  const parentLine = (child: ListedLine): ListedLine | null => {
+    const id = child.line.parentTaskId!;
+    const have = byTask.get(id);
+    if (have) return have;
+    const found = findItem(id);
+    if (!found) return null;
+    const made: ListedLine = { line: lineFor(found.it, found.group, inp), list: child.list };
+    child.list.push(made.line);
+    byTask.set(id, made);
+    return made;
+  };
+  for (const entry of [...byTask.values()]) {
+    const l = entry.line;
     if (!l.parentTaskId || l.parentTaskId === l.id) continue;
-    const parent = byTaskId.get(l.parentTaskId);
-    if (!parent) continue;
-    // Guard against cycles (walk up parent chain).
-    let cur: StoryLine | undefined = parent;
+    // A cycle of parent links has no top: show it where it is.
+    let cur: string | undefined = l.parentTaskId;
     let cyclic = false;
-    for (let depth = 0; depth < 16 && cur?.parentTaskId; depth++) {
-      if (cur.parentTaskId === l.id) {
+    for (let depth = 0; depth < 32 && cur; depth++) {
+      if (cur === l.id) {
         cyclic = true;
         break;
       }
-      cur = byTaskId.get(cur.parentTaskId);
+      cur = byTask.get(cur)?.line.parentTaskId ?? inp.items[cur]?.parentTaskId;
     }
     if (cyclic) continue;
-    if (!parent.children) parent.children = [];
-    parent.children.push(l);
+    const parent = parentLine(entry);
     nested.add(l);
-  }
-  return cloned.filter((l) => !nested.has(l));
-}
-
-function flattenLines(lines: readonly StoryLine[]): StoryLine[] {
-  const out: StoryLine[] = [];
-  const visit = (list: readonly StoryLine[]) => {
-    for (const l of list) {
-      if (l.subagentJobId) continue;
-      out.push(l);
-      if (l.children?.length) visit(l.children);
+    if (!parent) {
+      console.error('Work queue: a task whose parent task is unknown was not shown', l.id, l.parentTaskId);
+      continue;
     }
+    const kids = children.get(parent.line.key) ?? [];
+    kids.push(l);
+    children.set(parent.line.key, kids);
+  }
+  for (const list of lists) {
+    for (let i = list.length - 1; i >= 0; i--) if (nested.has(list[i])) list.splice(i, 1);
+  }
+  const attach = (line: StoryLine) => {
+    const kids = children.get(line.key);
+    if (kids?.length) {
+      line.children = [...(line.children ?? []), ...kids];
+      line.childSummary = childSummaryOf(line.children);
+    }
+    for (const c of line.children ?? []) attach(c);
   };
-  visit(lines);
-  return out;
+  for (const list of lists) for (const l of list) attach(l);
 }
 
 function scoreboardItemFromLine(l: StoryLine, category: ScoreboardCategory, atMs: number): ScoreboardItem {
@@ -492,12 +642,12 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
   const out: StoryProject[] = [];
   let other: StoryProject | null = null;
   const windowStart = inp.now - SCOREBOARD_WINDOW_MS;
+  const atByKey = new Map<string, number>();
   for (const g of inp.groups) {
     const inFlight: StoryLine[] = [];
     const queued: StoryLine[] = [];
     const done: StoryLine[] = [];
     const scoreboard = emptyScoreboard();
-    const atByKey = new Map<string, number>();
     let doneToday = 0;
     const doneByWorker: Record<string, number> = {};
     for (const it of g.items) {
@@ -513,8 +663,8 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
       if (it.bucket === 'done') {
         const at = doneAt(it, mi, inp);
         // Shells or sub-agents still running after the end keep the line until they exit.
-        const hasSubs = activeSubagentJobs(it.activity).length > 0;
-        const running = (it.activity.shells ?? 0) > 0 || hasSubs;
+        const hasSubs = activeAgentNodes(it.activity).length > 0;
+        const running = shellCounts(it.activity).shells > 0 || hasSubs;
         // Any non-observed finished task or closed chat within the sliding 24h window enters the Done scoreboard.
         if (at >= windowStart && !it.observed) {
           const doneLine = lineFor(it, g.name, inp);
@@ -546,30 +696,17 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
       }
     }
     if (!inFlight.length && !queued.length && !done.length) continue;
-    const nestedInFlight = nestChildLines(inFlight);
-    for (const l of nestedInFlight) {
-      const ts = atByKey.get(l.key) ?? inp.now;
-      if (l.state === 'asking') scoreboard.needsYou.push(scoreboardItemFromLine(l, 'needsYou', ts));
-      else if (l.settled || l.state === 'idle') scoreboard.idle.push(scoreboardItemFromLine(l, 'idle', ts));
-      else scoreboard.active.push(scoreboardItemFromLine(l, 'active', ts));
-    }
-    for (const cat of SCOREBOARD_CATEGORIES) {
-      scoreboard[cat.id].sort((a, b) => b.atMs - a.atMs || a.id.localeCompare(b.id));
-    }
-    const counts = countsFromScoreboard(scoreboard);
-    const needsYou = counts.needsYou;
-    const idle = counts.idle;
     const p: StoryProject = {
       key: g.key,
       name: g.name,
       headline: g.headlineSource === 'counts' ? '' : g.headline,
       headlineByOrchestrator: g.headlineSource === 'orchestrator',
-      bar: { done: doneToday, running: nestedInFlight.length - needsYou - idle, needsYou, queued: queued.length },
-      counts,
+      bar: { done: doneToday, running: 0, needsYou: 0, queued: 0 },
+      counts: countsFromScoreboard(scoreboard),
       scoreboard,
       total: 0,
       summary: '',
-      inFlight: nestedInFlight,
+      inFlight,
       queued,
       done,
       doneByWorker,
@@ -583,6 +720,24 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
     out.push(other);
   }
 
+  // Tasks dispatched under another hang under its row, across projects: never at the top.
+  nestTasks(
+    out.flatMap((p) => [p.inFlight, p.queued, p.done]),
+    inp,
+  );
+  for (const p of out) {
+    for (const l of p.inFlight) {
+      const ts = atByKey.get(l.key) ?? inp.now;
+      if (l.state === 'asking') p.scoreboard.needsYou.push(scoreboardItemFromLine(l, 'needsYou', ts));
+      else if (l.settled || l.state === 'idle') p.scoreboard.idle.push(scoreboardItemFromLine(l, 'idle', ts));
+      else p.scoreboard.active.push(scoreboardItemFromLine(l, 'active', ts));
+    }
+    for (const cat of SCOREBOARD_CATEGORIES) {
+      p.scoreboard[cat.id].sort((a, b) => b.atMs - a.atMs || a.id.localeCompare(b.id));
+    }
+    p.counts = countsFromScoreboard(p.scoreboard);
+    p.bar = { done: p.bar.done, running: p.inFlight.length - p.counts.needsYou - p.counts.idle, needsYou: p.counts.needsYou, queued: p.queued.length };
+  }
   assignNewSessionLabels(out);
 
   for (const p of out) {
@@ -611,7 +766,7 @@ export function assignNewSessionLabels(projects: readonly StoryProject[]): void 
   const untitled: StoryLine[] = [];
   const visit = (list: readonly StoryLine[]) => {
     for (const l of list) {
-      if (l.subagentJobId) continue;
+      if (l.nodeId) continue;
       if (l.untitled) untitled.push(l);
       if (l.children?.length) visit(l.children);
     }
@@ -663,7 +818,8 @@ function machineSummary(m: StoryMachine): string {
 }
 
 /**
- * The Machine view: the project story's own lines regrouped by worker, so both views list
+ * The Machine view: the project story's own rows regrouped by worker (each with everything
+ * under it: a child is never a row of its own here either), so both views list
  * the same items. Unplaced work (queued, orchestrator-run) goes in a last "No machine yet"
  * group; observed sessions and terminals sit under the machine they run on.
  */
@@ -695,7 +851,7 @@ export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<S
     return m;
   };
   for (const p of projects) {
-    for (const l of flattenLines(p.inFlight)) group(l.workerId).inFlight.push(l);
+    for (const l of p.inFlight) group(l.workerId).inFlight.push(l); // a row with its children: they go where it goes
     for (const l of p.queued) group(l.workerId).queued.push(l);
     for (const l of p.done) group(l.workerId).done.push(l);
     for (const cat of SCOREBOARD_CATEGORIES) {
@@ -704,7 +860,6 @@ export function buildMachineStory(projects: readonly StoryProject[], inp: Pick<S
     for (const [w, n] of Object.entries(p.doneByWorker)) doneBy.set(w, (doneBy.get(w) ?? 0) + n);
   }
   return [...by.entries()].sort(([ak, a], [bk, b]) => (ak ? 0 : 1) - (bk ? 0 : 1) || a.name.localeCompare(b.name)).map(([k, m]) => {
-    m.inFlight = nestChildLines(m.inFlight);
     for (const cat of SCOREBOARD_CATEGORIES) {
       m.scoreboard[cat.id].sort((a, b) => b.atMs - a.atMs || a.id.localeCompare(b.id));
     }

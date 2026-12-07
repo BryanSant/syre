@@ -10,7 +10,7 @@ import {
   untrack,
 } from 'solid-js';
 import { useApp } from '../../core/app-context';
-import type { BackgroundJob } from '../../core/models/activity.models';
+import type { ActivityNode } from '../../core/models/activity.models';
 import type { AgentAccount } from '../../core/models/agent-chat.models';
 import { alternativeAccounts } from '../../core/models/agent-usage';
 import type { ChatSession } from '../../core/models/syre.models';
@@ -82,7 +82,7 @@ export function SessionChat(props: SessionChatProps) {
   const [draft, setDraft] = createSignal('');
   const [selection, setSelection] = createSignal<ComposerSelection>(emptySelection());
   const [animateComposer, setAnimateComposer] = createSignal(false);
-  const [lastJob, setLastJob] = createSignal<BackgroundJob | null>(null);
+  const [lastJob, setLastJob] = createSignal<ActivityNode | null>(null);
   const [queuedClearChatId, setQueuedClearChatId] = createSignal<string | null>(null);
 
   let prevChatId: string | null = null;
@@ -102,7 +102,7 @@ export function SessionChat(props: SessionChatProps) {
   const focusedJob = createMemo(() => {
     const id = focusedJobId();
     if (!id) return null;
-    const live = (activity()?.jobs ?? []).find((j) => j.id === id);
+    const live = (activity()?.nodes ?? []).find((j) => j.id === id);
     if (live) return live;
     const prev = lastJob();
     return prev && prev.id === id ? prev : null;
@@ -238,7 +238,7 @@ export function SessionChat(props: SessionChatProps) {
   createEffect(
     () => {
       const id = focusedJobId();
-      return id ? (activity()?.jobs ?? []).find((j) => j.id === id) ?? null : null;
+      return id ? (activity()?.nodes ?? []).find((j) => j.id === id) ?? null : null;
     },
     (live) => {
       if (live) setLastJob(live);

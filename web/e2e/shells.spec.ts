@@ -123,22 +123,23 @@ test.describe('Shells and sub-agents (desktop)', () => {
         state: 'working',
         tool: 'Task',
         waiting: true,
-        jobs: [
+        nodes: [
+          ...((cur['nodes'] as unknown[]) ?? []),
           {
             id: 'A',
-            kind: 'agent',
+            kind: 'subagent',
             title: 'S3 client tests',
             state: 'working',
             label: 'Run: go test ./internal/cache/...',
             started_at: now,
           },
-          { id: 'B', kind: 'agent', title: 'Docs for cache flags', state: 'speaking', started_at: now },
+          { id: 'B', kind: 'subagent', title: 'Docs for cache flags', state: 'speaking', started_at: now },
         ],
         since: now,
         at: new Date().toISOString(),
       },
     });
-    await expect(card.getByTestId('subagent-chip')).toHaveText('◉ 2 sub-agents');
+    await expect(card.getByTestId('subagent-chip')).toHaveText('◉ 2 agents');
     await expect(card.getByTestId('subagent-row')).toHaveCount(2);
     await expect(card.getByTestId('subagent-row').first()).toContainText(
       'S3 client tests · Run: go test ./internal/cache/...',
@@ -154,10 +155,11 @@ test.describe('Shells and sub-agents (desktop)', () => {
         worker_id: env.workerId,
         state: 'asking',
         label: 'Sub-agent “Docs for cache flags” asks: Allow Write: docs/flags.md?',
-        jobs: [
+        nodes: [
+          ...((cur['nodes'] as unknown[]) ?? []),
           {
             id: 'B',
-            kind: 'agent',
+            kind: 'subagent',
             title: 'Docs for cache flags',
             state: 'asking',
             label: 'Allow Write: docs/flags.md?',

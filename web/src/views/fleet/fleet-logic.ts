@@ -1,10 +1,10 @@
-import { BackgroundJob, LoadHistory, LoadSample, ProjectGroup, ShellInfo, WorkerLoad, activeSubagentJobs, subagentStateOfJob } from '../../core/models/activity.models';
+import { ActivityNode, LoadHistory, LoadSample, ProjectGroup, WorkerLoad, activeAgentNodes, agentStateOfNode, isNodeFinished, shellCounts } from '../../core/models/activity.models';
 import { MachineRole, PolicyDirective, Task, Worker } from '../../core/models/syre.models';
 import { formatResetTime } from '../../core/models/agent-usage';
 import { loadLevelOf } from '../../core/state/activity-logic';
 import { WorkItem, countWorkerSlots, occupiesSlot } from '../../core/state/work-logic';
 import { SessionActivity } from '../../core/models/activity.models';
-import { SpinnerDetail, SpinnerState, activityPhrase, loadSolid, spinnerDetailOf, spinnerStateOf } from '../../shared/spinner-logic';
+import { SpinnerDetail, SpinnerState, activityPhrase, epochMs, loadSolid, spinnerDetailOf, spinnerStateOf } from '../../shared/spinner-logic';
 import { usageText, machineSpec } from '../../shared/machines/machine-specs';
 
 /** Fleet view (signed-off "machines first" design): pure helpers; see fleet-view.component.ts. */
@@ -370,9 +370,9 @@ export interface MachineSession {
   kind: 'task' | 'chat';
   /** Shells and sub-agents for the spinner. */
   detail: SpinnerDetail | null;
-  /** The shells in detail (up to 12; detail.shells is the exact count). */
-  shellList: ShellInfo[];
-  subagents: BackgroundJob[];
+  /** The shells of its tree, wherever they hang. */
+  shellList: ActivityNode[];
+  subagents: ActivityNode[];
 }
 
 /** A shell row on a Fleet session card. */
@@ -400,15 +400,15 @@ export function shortAge(ms: number): string {
 }
 
 /** The shell rows of a session card: busy ones show how long the command runs, idle ones "idle". */
-export function shellRows(list: readonly ShellInfo[], now: number): ShellRow[] {
+export function shellRows(list: readonly ActivityNode[], now: number): ShellRow[] {
   return list.map((s) => ({
-    pid: s.pid,
-    text: s.command,
-    title: `${s.summary && s.summary !== s.command ? `${s.summary}: ` : ''}${s.command} (pid ${s.pid}${s.dangling ? ', left running' : ''})`,
-    busy: !!s.busy,
+    pid: s.pid ?? 0,
+    text: s.command ?? '',
+    title: `${s.summary && s.summary !== s.command ? `${s.summary}: ` : ''}${s.command ?? ''} (pid ${s.pid}${s.dangling ? ', left running' : ''})`,
+    busy: s.state === 'running',
     dangling: !!s.dangling,
-    age: s.busy ? shortAge(now - (Date.parse(s.since) || now)) : 'idle',
-    startedAt: s.started_at,
+    age: s.state === 'running' && epochMs(s.since) ? shortAge(now - epochMs(s.since)) : s.state === 'running' ? 'running' : 'idle',
+    startedAt: s.proc_started_at ?? '',
   }));
 }
 
@@ -420,17 +420,17 @@ export function shellChip(d: SpinnerDetail | null, done: boolean): string {
   return `❯ ${n}${d.shellsBusy ? ` · ${d.shellsBusy} busy` : ''}`;
 }
 
-/** "◉ 2 sub-agents" ('' when none). */
+/** "◉ 2 agents" ('' when none). */
 export function subagentChip(d: SpinnerDetail | null): string {
   const n = d?.subs.length ?? 0;
-  return n ? `◉ ${n} ${n === 1 ? 'sub-agent' : 'sub-agents'}` : '';
+  return n ? `◉ ${n} ${n === 1 ? 'agent' : 'agents'}` : '';
 }
 
 /** A sub-agent row's text: "S3 client tests · running go test" (title, then what it does). */
-export function subagentText(s: Pick<BackgroundJob, 'title' | 'agent_type' | 'state' | 'label'>): string {
-  const st = subagentStateOfJob(s.state);
+export function subagentText(s: Pick<ActivityNode, 'title' | 'agent_type' | 'agent' | 'state' | 'label'>): string {
+  const st = agentStateOfNode(s.state);
   const doing = s.label || (st === 'speaking' ? 'outputting' : st);
-  return [s.title || s.agent_type || 'sub-agent', doing].filter(Boolean).join(' · ');
+  return [s.title || s.agent_type || s.agent || 'agent', doing].filter(Boolean).join(' · ');
 }
 
 /**
@@ -503,7 +503,7 @@ export function machineRows(inp: RowInputs): MachineRow[] {
         if (it.observed) continue;
         const at = Date.parse(mi?.finishedAt || it.activity.since || '') || 0;
         // Shells left running (or background sub-agents) keep the card until they end.
-        if (inp.now - at >= FLEET_DONE_MS && !(it.activity.shells ?? 0) && !activeSubagentJobs(it.activity).length) continue;
+        if (inp.now - at >= FLEET_DONE_MS && !shellCounts(it.activity).shells && !activeAgentNodes(it.activity).length) continue;
       }
       let state = spinnerStateOf(it.activity, mi?.control);
       if (idle && (state === 'done' || state === 'error')) state = 'idle';
@@ -529,8 +529,8 @@ export function machineRows(inp: RowInputs): MachineRow[] {
         item: mi,
         kind: it.kind,
         detail: spinnerDetailOf(it.activity),
-        shellList: it.activity.shell_list ?? [],
-        subagents: activeSubagentJobs(it.activity),
+        shellList: (it.activity.nodes ?? []).filter((n) => n.kind === 'shell' && !isNodeFinished(n)),
+        subagents: activeAgentNodes(it.activity),
       });
     }
   }

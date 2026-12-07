@@ -94,7 +94,7 @@ import type {
   ShareResolution,
   FleetCapacity,
 } from '../models/syre.models';
-import type { LoadHistory, JobDetail, ShellPolicySettings, ShellReminder } from '../models/activity.models';
+import type { LoadHistory, NodeDetail, ShellPolicySettings, ShellReminder } from '../models/activity.models';
 import type {
   DevicesResponse,
   Device,
@@ -686,10 +686,10 @@ export class ApiClientService {
     return this.request(`/api/tasks/${encodeURIComponent(taskId)}/transcript`);
   }
 
-  /** One background job's detail, read on its machine: a shell's output, a sub-agent's transcript. */
-  jobDetail(kind: 'task' | 'chat', sessionId: string, jobId: string): Promise<JobDetail> {
+  /** One node's detail, read on its machine: a shell's output, an agent's transcript. */
+  nodeDetail(kind: 'task' | 'chat', sessionId: string, nodeId: string): Promise<NodeDetail> {
     const scope = kind === 'chat' ? 'chats' : 'tasks';
-    return this.request(`/api/${scope}/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(jobId)}`);
+    return this.request(`/api/${scope}/${encodeURIComponent(sessionId)}/nodes/${encodeURIComponent(nodeId)}`);
   }
 
   /** A range of a terminal's scrollback read on its machine, or the lines matching q. */
