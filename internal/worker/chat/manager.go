@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/BryanSant/syre/internal/worker/guard"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -13,6 +12,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/worker/guard"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 
 	"github.com/BryanSant/syre/internal/agentprofile"
 	"github.com/BryanSant/syre/internal/auth/providers"
@@ -81,7 +83,7 @@ type ManagerOptions struct {
 	// OnActivity, when set, receives the chat's derived activity (thinking, working,
 	// speaking, ...) whenever it changes. It is called with the chat's lock held and must
 	// not block (syred hands it to a rate-limiting activity.Publisher).
-	OnActivity func(protocol.SessionActivity)
+	OnActivity func(protocol.SessionActivity, []ownership.Call)
 	// OnOpenChatsChange, when set, is called (outside chat locks) whenever a chat engine
 	// opens or closes so syred can push an immediate open_chats heartbeat to the hub.
 	OnOpenChatsChange func()
@@ -1522,7 +1524,7 @@ func (m *Manager) emitLocked(c *chatState, ev protocol.AgentChatEvent) {
 		// transcript shows the parent's Task call and the sub-agent's tool calls.
 		if m.opts.OnActivity != nil && c.act != nil {
 			if now := m.opts.Now(); c.act.Observe(ev, now) {
-				m.opts.OnActivity(c.act.Activity(now))
+				m.opts.OnActivity(c.act.Activity(now), c.act.Calls())
 			}
 		}
 		return
@@ -1540,7 +1542,7 @@ func (m *Manager) emitLocked(c *chatState, ev protocol.AgentChatEvent) {
 	m.opts.Sink(ev)
 	if m.opts.OnActivity != nil && c.act != nil {
 		if now := m.opts.Now(); c.act.Observe(ev, now) {
-			m.opts.OnActivity(c.act.Activity(now))
+			m.opts.OnActivity(c.act.Activity(now), c.act.Calls())
 		}
 	}
 }

@@ -84,7 +84,7 @@ func MatchJobOutput(re *regexp.Regexp) JobOutputRule {
 // says what it shows: protocol.JobRunning, or a finished state (protocol.JobDone,
 // JobFailed, JobKilled) with the exit code when known. ok is false when it can't tell
 // (no such file yet, a shape it doesn't know).
-type JobPoller func(job protocol.BackgroundJob, outputFile string) (state protocol.JobState, exit *int, ok bool)
+type JobPoller func(job protocol.ActivityNode, outputFile string) (state protocol.JobState, exit *int, ok bool)
 
 var jobPollers = map[string]JobPoller{}
 
@@ -104,7 +104,7 @@ func HasJobPoller(agent string) bool {
 
 // PollJob asks agent's poller about its job whose output goes to outputFile. ok is false
 // without a poller, or when the agent's rule doesn't accept the file.
-func PollJob(agent string, job protocol.BackgroundJob, outputFile string) (state protocol.JobState, exit *int, ok bool) {
+func PollJob(agent string, job protocol.ActivityNode, outputFile string) (state protocol.JobState, exit *int, ok bool) {
 	jobOutputMu.RLock()
 	p := jobPollers[agent]
 	jobOutputMu.RUnlock()

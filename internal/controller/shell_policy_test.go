@@ -24,7 +24,7 @@ func endedWithShells(t *testing.T, cs *chatServer, taskID, status string) time.T
 		t.Fatal(err)
 	}
 	a, _ := cs.h.sessionActivity("task:" + taskID)
-	if !protocol.ActivityTerminal(a.State) || a.Shells != 2 {
+	if !protocol.ActivityTerminal(a.State) || shellsOf(a) != 2 {
 		t.Fatalf("activity after %s: %+v", status, a)
 	}
 	return a.Since
@@ -108,7 +108,7 @@ func TestShellPolicyRemindsOncePerSession(t *testing.T) {
 	w.send(protocol.MsgSessionActivity, protocol.SessionActivity{TaskID: taskID, State: protocol.ActivityDone, At: time.Now()})
 	waitFor(t, 3*time.Second, "shells gone", func() bool {
 		a, _ := cs.h.sessionActivity("task:" + taskID)
-		return a.Shells == 0
+		return shellsOf(a) == 0
 	})
 	cs.h.shellPolicyTick(ctx, time.Now().Add(shellSnooze+2*time.Hour))
 	if n := len(cs.h.ShellReminders()); n != 0 {

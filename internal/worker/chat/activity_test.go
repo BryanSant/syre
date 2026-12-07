@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 )
 
 type activityLog struct {
@@ -14,7 +15,7 @@ type activityLog struct {
 	all []protocol.SessionActivity
 }
 
-func (l *activityLog) add(a protocol.SessionActivity) {
+func (l *activityLog) add(a protocol.SessionActivity, _ []ownership.Call) {
 	l.mu.Lock()
 	l.all = append(l.all, a)
 	l.mu.Unlock()

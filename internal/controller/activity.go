@@ -72,18 +72,8 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 	} else if a.Settlement != "" {
 		a.Settlement = protocol.ExtractLastParagraph(a.Settlement, protocol.MaxSettlementRunes)
 	}
-	if len(a.ShellList) > 0 {
-		dir := h.activityDir(a)
-		list := make([]protocol.ShellInfo, len(a.ShellList))
-		for i, s := range a.ShellList {
-			s.Command = oneLine(s.Command, 300)
-			s.Summary = nowline.Summarize("Bash", "Run: "+s.Command, nowline.Context{Dir: dir})
-			list[i] = s
-		}
-		a.ShellList = list
-	}
-	if len(a.Jobs) > 0 {
-		a.Jobs = summarizeJobs(a.Jobs, h.activityDir(a))
+	if len(a.Nodes) > 0 {
+		a.Nodes = summarizeNodes(a.Nodes, h.activityDir(a))
 	}
 	key := a.Key()
 	h.activity.mu.Lock()
@@ -100,21 +90,14 @@ func (h *Hub) storeActivity(a protocol.SessionActivity, keepDetail bool) {
 			return // an older report (a re-send after reconnect)
 		}
 		if keepDetail {
-			// The report knows the session's state, not its processes: shells and jobs
-			// already reported keep showing. When the hub itself marks a session terminal
-			// (completed/failed), dangling shells stay while non-shell jobs clear; observed
-			// sessions (passive/hook) keep all jobs because syred owns their lifecycle.
-			a.Shells, a.ShellsBusy, a.ShellList = prev.Shells, prev.ShellsBusy, prev.ShellList
+			// The report knows the session's state, not its processes: the tree already
+			// reported keeps showing. When the hub itself marks a session terminal
+			// (completed/failed), its shells stay (they may outlive it) and the rest
+			// clears; observed sessions (passive/hook) keep all of it because syred owns
+			// their lifecycle.
+			a.Nodes = prev.Nodes
 			if a.Source == protocol.ActivitySourceHub && protocol.ActivityTerminal(a.State) {
-				var shellsOnly []protocol.BackgroundJob
-				for _, j := range prev.Jobs {
-					if j.Kind == protocol.JobShell {
-						shellsOnly = append(shellsOnly, j)
-					}
-				}
-				a.Jobs = shellsOnly
-			} else {
-				a.Jobs = prev.Jobs
+				a.Nodes = shellNodes(prev.Nodes)
 			}
 		}
 		if a.State == protocol.ActivityDone && prev.State == protocol.ActivityDone && a.Settlement == "" && prev.Settlement != "" {

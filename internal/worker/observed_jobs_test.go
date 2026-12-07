@@ -13,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/activity"
 	"github.com/BryanSant/syre/internal/worker/observe"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 )
 
 // jobsFixture is an observed claude session with its transcript folder, live.
@@ -21,7 +22,7 @@ type jobsFixture struct {
 	s    observe.Session
 	dir  string
 	now  time.Time
-	sent []protocol.ExternalSessionJobs
+	sent []protocol.ExternalSessionNodes
 }
 
 func newJobsFixture(t *testing.T) *jobsFixture {
@@ -41,16 +42,33 @@ func (f *jobsFixture) events(lines ...string) {
 	f.o.mu.Unlock()
 }
 
-func (f *jobsFixture) tick() []protocol.BackgroundJob {
+func (f *jobsFixture) tick() []protocol.ActivityNode {
 	f.sent = nil
-	f.o.tickJobs(func(m protocol.ExternalSessionJobs) { f.sent = append(f.sent, m) })
+	f.o.tickJobs(func(m protocol.ExternalSessionNodes) { f.sent = append(f.sent, m) })
 	if len(f.sent) == 0 {
 		return nil
 	}
-	return f.sent[len(f.sent)-1].Jobs
+	return f.sent[len(f.sent)-1].Nodes
 }
 
-func jobLines(jobs []protocol.BackgroundJob) string {
+// sh is one shell process of a row's tree, as the tracker reports it.
+type sh struct {
+	PID       int
+	Command   string
+	StartedAt time.Time
+	Busy      bool
+}
+
+func shellProcs(list []sh) activity.Procs {
+	out := make(activity.Procs, 0, len(list))
+	for _, s := range list {
+		out = append(out, ownership.Proc{ProcNode: ownership.ProcNode{PID: s.PID, Kind: protocol.NodeShell},
+			Command: s.Command, Start: s.StartedAt, Busy: s.Busy, Since: s.StartedAt})
+	}
+	return out
+}
+
+func jobLines(jobs []protocol.ActivityNode) string {
 	var out []string
 	for _, j := range jobs {
 		s := j.ID + " " + string(j.Kind) + " " + string(j.State)
@@ -107,18 +125,18 @@ func TestObservedJobsLifecycle(t *testing.T) {
 	}
 
 	f.events(bgBash, strings.Replace(bgResult, "OUT", jsonEscape(t, out), 1), bgAgent, agentRes)
-	f.o.setShells("sess1", activity.Shells{Count: 2, Busy: 1, List: []protocol.ShellInfo{
+	f.o.setProcs("sess1", shellProcs([]sh{
 		{PID: 41, Command: "go test ./...", StartedAt: f.now.Add(200 * time.Millisecond), Busy: true},
 		{PID: 42, Command: "npx ng serve", StartedAt: f.now.Add(-time.Hour)},
-	}})
+	}))
 	f.now = f.now.Add(5 * time.Second)
 	got := jobLines(f.tick())
-	want := "tb shell running pid\nta agent working (Search: SetShells)\npid:42:" +
+	want := "tb shell running pid\nta subagent working (Search: SetShells)\npid:42:" +
 		itoa64(f.now.Add(-5*time.Second-time.Hour).UnixMilli()) + " shell idle pid"
 	if got != want {
 		t.Fatalf("jobs:\n%s\nwant:\n%s", got, want)
 	}
-	if f.sent[0].Shells != 2 || len(f.sent[0].ShellList) != 2 {
+	if n, _ := (protocol.SessionActivity{Nodes: f.sent[0].Nodes}).ShellCount(); n != 2 {
 		t.Fatalf("shells not reported: %+v", f.sent[0])
 	}
 	if f.tick() != nil {
@@ -126,11 +144,11 @@ func TestObservedJobsLifecycle(t *testing.T) {
 	}
 
 	// Detail: the shell's output (escapes gone), the sub-agent's prompt and steps.
-	d := f.o.JobDetail(context.Background(), protocol.JobDetailRequest{ExternalID: "sess1", JobID: "tb"})
+	d := f.o.NodeDetail(context.Background(), protocol.NodeDetailRequest{ExternalID: "sess1", NodeID: "tb"})
 	if !d.Available || d.Output != "ok  pkg/a\nFAIL pkg/b\n" {
 		t.Fatalf("shell detail: %+v", d)
 	}
-	d = f.o.JobDetail(context.Background(), protocol.JobDetailRequest{ExternalID: "sess1", JobID: "ta"})
+	d = f.o.NodeDetail(context.Background(), protocol.NodeDetailRequest{ExternalID: "sess1", NodeID: "ta"})
 	if !d.Available || d.Prompt != "look around" || d.AgentType != "Explore" || len(d.Events) != 1 || d.Events[0].ToolCall.Name != "Grep" {
 		t.Fatalf("agent detail: %+v", d)
 	}
@@ -138,9 +156,9 @@ func TestObservedJobsLifecycle(t *testing.T) {
 	// The shell fails and the agent finishes; both linger, then leave.
 	f.events(notification("b1", "tb", "failed", `Background command \"go test\" failed with exit code 1`),
 		notification("a7", "ta", "completed", `Agent \"Survey code\" finished`))
-	f.o.setShells("sess1", activity.Shells{Count: 1, List: []protocol.ShellInfo{{PID: 42, Command: "npx ng serve", StartedAt: f.now.Add(-5*time.Second - time.Hour)}}})
+	f.o.setProcs("sess1", shellProcs([]sh{{PID: 42, Command: "npx ng serve", StartedAt: f.now.Add(-5*time.Second - time.Hour)}}))
 	got = jobLines(f.tick())
-	if !strings.HasPrefix(got, "tb shell failed exit\nta agent done\n") {
+	if !strings.HasPrefix(got, "tb shell failed exit\nta subagent done\n") {
 		t.Fatalf("after the notifications:\n%s", got)
 	}
 	f.now = f.now.Add(jobLinger)
@@ -152,11 +170,11 @@ func TestObservedJobsLifecycle(t *testing.T) {
 func TestObservedJobsEndWithTheSession(t *testing.T) {
 	f := newJobsFixture(t)
 	f.events(bgAgent)
-	if got := jobLines(f.tick()); got != "ta agent running" {
+	if got := jobLines(f.tick()); got != "ta subagent running" {
 		t.Fatalf("jobs: %s", got)
 	}
 	delete(f.o.st, f.s.Key()) // the session ended
-	if got := jobLines(f.tick()); got != "ta agent killed" {
+	if got := jobLines(f.tick()); got != "ta subagent killed" {
 		t.Fatalf("after the session ended: %q", got)
 	}
 }
@@ -171,7 +189,7 @@ func TestObservedJobDetailRefusesOtherFiles(t *testing.T) {
 	f.o.mu.Lock()
 	f.o.jobs["sess1"].jobs["tb"].outputFile = secret // what a forged record could name
 	f.o.mu.Unlock()
-	if d := f.o.JobDetail(context.Background(), protocol.JobDetailRequest{ExternalID: "sess1", JobID: "tb"}); d.Available || d.Output != "" {
+	if d := f.o.NodeDetail(context.Background(), protocol.NodeDetailRequest{ExternalID: "sess1", NodeID: "tb"}); d.Available || d.Output != "" {
 		t.Fatalf("read a file that isn't a claude output file: %+v", d)
 	}
 }
@@ -195,8 +213,8 @@ func TestObservedJobsPollGrokHostTerminals(t *testing.T) {
 		ToolCallID: "c1", TaskID: "334754", Kind: protocol.JobShell, Command: "sleep 90; exit 3", Background: true,
 		Status: protocol.JobRunning, OutputFile: term}}})
 	f.o.mu.Unlock()
-	f.o.setShells("sess1", activity.Shells{Count: 1, Busy: 1, List: []protocol.ShellInfo{
-		{PID: 1180, Command: "/bin/zsh -c IFS= builtin read -r -d '' __cursor_command <&5", StartedAt: f.now, Busy: true}}})
+	f.o.setProcs("sess1", shellProcs([]sh{
+		{PID: 1180, Command: "/bin/zsh -c IFS= builtin read -r -d '' __cursor_command <&5", StartedAt: f.now, Busy: true}}))
 	if got := jobLines(f.tick()); !strings.HasPrefix(got, "c1 shell running\n") {
 		t.Fatalf("jobs: %s", got)
 	}
@@ -218,10 +236,10 @@ func TestObservedJobsPollGrokHostTerminals(t *testing.T) {
 	}
 	f.now = f.now.Add(jobPollEvery)
 	got := f.tick()
-	if len(got) == 0 || got[0].ID != "c1" || got[0].State != protocol.JobFailed || got[0].ExitCode == nil || *got[0].ExitCode != 3 {
+	if len(got) == 0 || got[0].ID != "c1" || got[0].State != protocol.NodeFailed || got[0].ExitCode == nil || *got[0].ExitCode != 3 {
 		t.Fatalf("after the shell ended: %s", jobLines(got))
 	}
-	d := f.o.JobDetail(context.Background(), protocol.JobDetailRequest{ExternalID: "sess1", JobID: "c1"})
+	d := f.o.NodeDetail(context.Background(), protocol.NodeDetailRequest{ExternalID: "sess1", NodeID: "c1"})
 	if !d.Available || !strings.Contains(d.Output, "exit_code: 3") {
 		t.Fatalf("detail: %+v", d)
 	}
@@ -249,7 +267,7 @@ func TestObservedJobsOrphansNeedVisibleShells(t *testing.T) {
 	if got := jobLines(f.tick()); got != "tb shell running" {
 		t.Fatalf("no shells seen: %q", got)
 	}
-	f.o.setShells("sess1", activity.Shells{Count: 1, List: []protocol.ShellInfo{{PID: 9, Command: "npm run dev", StartedAt: f.now}}})
+	f.o.setProcs("sess1", shellProcs([]sh{{PID: 9, Command: "npm run dev", StartedAt: f.now}}))
 	if got := jobLines(f.tick()); strings.Contains(got, "tb ") {
 		t.Fatalf("an unmatched job stayed although the session's shells are visible: %q", got)
 	}
@@ -272,11 +290,11 @@ func TestObservedJobsGrokSubagent(t *testing.T) {
 	}
 	const id = "01a1a399-0000-7000-8000-000000000002"
 	apply(lines[0])
-	if got := jobLines(f.tick()); got != id+" agent running" {
+	if got := jobLines(f.tick()); got != id+" subagent running" {
 		t.Fatalf("spawned: %q", got)
 	}
 	apply(lines[1])
-	if got := jobLines(f.tick()); got != id+" agent done" {
+	if got := jobLines(f.tick()); got != id+" subagent done" {
 		t.Fatalf("finished: %q", got)
 	}
 }
@@ -321,16 +339,16 @@ func TestObservedJobsHydrateAfterRestart(t *testing.T) {
 	s := observe.Session{Agent: "claude", ID: "sess1", Path: sessPath, Size: info.Size(), ModTime: now, Status: protocol.ChatStatusWorking}
 	o.handle(observe.Update{Kind: observe.UpdateEvents, Session: s, Carried: true})
 
-	var sent []protocol.ExternalSessionJobs
-	o.tickJobs(func(m protocol.ExternalSessionJobs) { sent = append(sent, m) })
-	if len(sent) != 1 || len(sent[0].Jobs) != 1 {
+	var sent []protocol.ExternalSessionNodes
+	o.tickJobs(func(m protocol.ExternalSessionNodes) { sent = append(sent, m) })
+	if len(sent) != 1 || len(sent[0].Nodes) != 1 {
 		t.Fatalf("expected 1 hydrated active sub-agent, got %+v", sent)
 	}
-	j := sent[0].Jobs[0]
-	if j.ID != "ta" || j.Kind != protocol.JobAgent || j.State != protocol.JobWorking || j.Label != "Search: checker" || j.AgentType != "general-purpose" {
+	j := sent[0].Nodes[0]
+	if j.ID != "ta" || j.Kind != protocol.NodeSubagent || j.State != protocol.NodeWorking || j.Label != "Search: checker" || j.AgentType != "general-purpose" {
 		t.Fatalf("unexpected hydrated job: %+v", j)
 	}
-	detail := o.JobDetail(context.Background(), protocol.JobDetailRequest{ExternalID: "sess1", JobID: "ta"})
+	detail := o.NodeDetail(context.Background(), protocol.NodeDetailRequest{ExternalID: "sess1", NodeID: "ta"})
 	if !detail.Available || detail.Prompt != "Implement F4a" || len(detail.Events) != 1 {
 		t.Fatalf("unexpected hydrated job detail: %+v", detail)
 	}
@@ -366,15 +384,15 @@ func TestObservedClaudeAsyncAgentWithoutRunInBackground(t *testing.T) {
 		t.Fatalf("expected 1 active sub-agent, got %+v", jobs)
 	}
 	j := jobs[0]
-	if j.ID != "ta_auto" || j.Kind != protocol.JobAgent || !j.Background || j.Title != "Ownership tree" ||
-		j.State != protocol.JobWorking || j.Label != "Run: go test ./..." || j.AgentTaskID != "a8" {
+	if j.ID != "ta_auto" || j.Kind != protocol.NodeSubagent || !j.Background || j.Title != "Ownership tree" ||
+		j.State != protocol.NodeWorking || j.Label != "Run: go test ./..." || j.AgentTaskID != "a8" {
 		t.Fatalf("unexpected async sub-agent job: %+v", j)
 	}
 
 	// Finishes only once Claude writes the task-notification.
 	f.now = f.now.Add(25 * time.Second)
 	f.events(notification("a8", "ta_auto", "completed", `Agent \"Ownership tree\" finished`))
-	if got := jobLines(f.tick()); got != "ta_auto agent done" {
+	if got := jobLines(f.tick()); got != "ta_auto subagent done" {
 		t.Fatalf("expected done after notification, got %q", got)
 	}
 }

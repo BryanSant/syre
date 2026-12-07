@@ -32,11 +32,10 @@ type rowSet struct {
 
 // rowState is one reported row.
 type rowState struct {
-	sent      protocol.ExternalSessionPayload
-	proc      ownership.ProcRef
-	current   string
-	convs     []string
-	ancestors []int
+	sent    protocol.ExternalSessionPayload
+	proc    ownership.ProcRef
+	current string
+	convs   []string
 }
 
 // maxTitles bounds the remembered conversation titles.
@@ -159,7 +158,7 @@ func (o *observedSessions) resolveRows() {
 			o.out[r.Key] = rs
 		}
 		switched := rs.current != r.Current
-		rs.proc, rs.current, rs.convs, rs.ancestors = r.Proc, r.Current, r.Convs, st.ancestors
+		rs.proc, rs.current, rs.convs = r.Proc, r.Current, r.Convs
 		out := st.p
 		out.ExternalID = r.Key
 		if !st.hadWork || out.Title == "" {
@@ -291,23 +290,6 @@ func (o *observedSessions) pids() map[string]int {
 		}
 	}
 	return out
-}
-
-// ancestorsOf returns the parent PID chain (nearest first) of row extID's process.
-func (o *observedSessions) ancestorsOf(extID string) []int {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if rs := o.out[extID]; rs != nil {
-		return slices.Clone(rs.ancestors)
-	}
-	return nil
-}
-
-// hasTranscript reports whether o knows a readable transcript for extID (a row or a
-// conversation).
-func (o *observedSessions) hasTranscript(extID string) bool {
-	s, ok := o.conversation(extID)
-	return ok && s.Path != ""
 }
 
 // conversation is the conversation extID names: a row's current one, else the

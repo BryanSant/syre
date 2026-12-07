@@ -235,10 +235,10 @@ func TestActivitySettlementFlowsPreservesAcrossDetailAndClearsOnResume(t *testin
 	w.send(protocol.MsgSessionActivity, protocol.SessionActivity{
 		TaskID: res.TaskID,
 		State:  protocol.ActivityDone,
-		Shells: 1,
+		Nodes:  shellList()[:1],
 		At:     time.Now(),
 	})
-	if a := nextActivity(t, browser, key, 3*time.Second); a.Shells != 1 || a.Settlement != "All checks passed cleanly." {
+	if a := nextActivity(t, browser, key, 3*time.Second); shellsOf(a) != 1 || a.Settlement != "All checks passed cleanly." {
 		t.Fatalf("shell update lost settlement: %+v", a)
 	}
 

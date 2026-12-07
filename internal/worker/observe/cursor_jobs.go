@@ -39,7 +39,7 @@ import (
 func init() {
 	// grok 2.0's agent host writes its shells' terminals here; grok 1.x's go to
 	// sessions/…/terminal/<id>.log (grok.go), which has no poller.
-	RegisterJobPoller("grok", func(_ protocol.BackgroundJob, file string) (protocol.JobState, *int, bool) {
+	RegisterJobPoller("grok", func(_ protocol.ActivityNode, file string) (protocol.JobState, *int, bool) {
 		if !cursorTerminalFile.MatchString(filepath.ToSlash(file)) {
 			return "", nil, false
 		}

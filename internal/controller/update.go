@@ -870,8 +870,8 @@ func (u *updateMgr) busyByWorker(ctx context.Context) map[string]busyCount {
 			continue
 		}
 		running := 0
-		for _, j := range a.Jobs {
-			if j.State == protocol.JobRunning {
+		for _, j := range a.Nodes {
+			if j.Kind != protocol.NodeServer && !j.Finished() && j.State != protocol.NodeIdle {
 				running++
 			}
 		}
@@ -1313,12 +1313,15 @@ func interruptNote(a protocol.SessionActivity, version string, at time.Time, mac
 		b.WriteString(" Your previous turn was interrupted.")
 	}
 	var shells, subs []string
-	for _, j := range a.Jobs {
+	for _, j := range a.Nodes {
 		if j.Finished() {
 			continue
 		}
 		label := strings.TrimSpace(cmpStr(j.Title, cmpStr(j.Command, j.ID)))
-		if j.Kind == protocol.JobAgent {
+		if j.Kind == protocol.NodeServer {
+			continue
+		}
+		if j.IsAgent() {
 			subs = append(subs, label)
 		} else {
 			shells = append(shells, label)

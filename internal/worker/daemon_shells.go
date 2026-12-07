@@ -59,14 +59,14 @@ func (d *Daemon) pollShells() {
 	for key, s := range d.shells.Tick(roots) {
 		if id, ok := strings.CutPrefix(key, protocol.ExternalShellKey("")); ok {
 			if obs != nil {
-				obs.setShells(id, s)
+				obs.setProcs(id, s)
 			}
 			continue
 		}
-		d.activity.SetShells(key, s)
+		d.activity.SetProcs(key, s)
 	}
 	if obs != nil {
-		obs.tickJobs(func(m protocol.ExternalSessionJobs) { d.sendJSON(protocol.MsgExternalSessionJobs, m) })
+		obs.tickJobs(func(m protocol.ExternalSessionNodes) { d.sendJSON(protocol.MsgExternalSessionNodes, m) })
 	}
 	d.pollTerminals(terminalSnapshot)
 }

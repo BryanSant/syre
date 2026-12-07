@@ -178,13 +178,13 @@ func TestClaudeSubagentLines(t *testing.T) {
 		subs := a.ActiveAgents()
 		maxSubs = max(maxSubs, len(subs))
 		for _, sa := range subs {
-			if sa.State == protocol.JobAsking && sa.Title == "Docs for cache flags" && a.State == protocol.ActivityAsking {
+			if sa.State == protocol.NodeAsking && sa.Title == "Docs for cache flags" && a.State == protocol.ActivityAsking {
 				asked = true
 			}
 		}
 	}
 	if final := act.Activity(now); maxSubs != 1 || !asked || final.HasActiveAgents() {
-		t.Fatalf("max %d sub-agents, asked %v, final %+v", maxSubs, asked, final.Jobs)
+		t.Fatalf("max %d sub-agents, asked %v, final %+v", maxSubs, asked, final.Nodes)
 	}
 }
 

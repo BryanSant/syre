@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/worker/activity"
 	"github.com/BryanSant/syre/internal/worker/chat"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 )
 
 const (
@@ -38,9 +40,12 @@ type SubagentSnap struct {
 	// call, when its store says (claude's meta.json).
 	Title      string
 	Background bool
-	Finished   bool
-	Status     protocol.JobState // done, failed or killed when Finished
-	Version    int64             // monotonic size/mtime fingerprint so unchanged files aren't re-parsed
+	// Calls are its shell calls in flight (Owner left empty): the shell running one
+	// nests under it.
+	Calls    []ownership.Call
+	Finished bool
+	Status   protocol.JobState // done, failed or killed when Finished
+	Version  int64             // monotonic size/mtime fingerprint so unchanged files aren't re-parsed
 }
 
 // SubagentDetail is a sub-agent's prompt and normalized transcript events (for MsgJobDetail).
@@ -56,8 +61,8 @@ type SubagentDetail struct {
 // SubagentReader reads one agent's on-disk sub-agents for live state polling and
 // MsgJobDetail. Both observed sessions and Syre-owned managed chats share it.
 type SubagentReader interface {
-	PollSubagent(ctx context.Context, sessionPath, sessionID string, j protocol.BackgroundJob, prevVersion int64) SubagentSnap
-	ReadSubagent(ctx context.Context, sessionPath, sessionID string, j protocol.BackgroundJob) SubagentDetail
+	PollSubagent(ctx context.Context, sessionPath, sessionID string, j protocol.ActivityNode, prevVersion int64) SubagentSnap
+	ReadSubagent(ctx context.Context, sessionPath, sessionID string, j protocol.ActivityNode) SubagentDetail
 }
 
 var (
@@ -80,7 +85,7 @@ func HasSubagentReader(agent string) bool {
 }
 
 // PollSubagent polls one sub-agent job's live state from its agent's on-disk store.
-func PollSubagent(ctx context.Context, agent, sessionPath, sessionID string, j protocol.BackgroundJob, prevVersion int64) SubagentSnap {
+func PollSubagent(ctx context.Context, agent, sessionPath, sessionID string, j protocol.ActivityNode, prevVersion int64) SubagentSnap {
 	subagentReadersMu.RLock()
 	r := subagentReaders[agent]
 	subagentReadersMu.RUnlock()
@@ -91,7 +96,7 @@ func PollSubagent(ctx context.Context, agent, sessionPath, sessionID string, j p
 }
 
 // ReadSubagent reads one sub-agent job's full detail from its agent's on-disk store.
-func ReadSubagent(ctx context.Context, agent, sessionPath, sessionID string, j protocol.BackgroundJob) SubagentDetail {
+func ReadSubagent(ctx context.Context, agent, sessionPath, sessionID string, j protocol.ActivityNode) SubagentDetail {
 	subagentReadersMu.RLock()
 	r := subagentReaders[agent]
 	subagentReadersMu.RUnlock()
@@ -142,6 +147,71 @@ func SubagentNowFromEvents(evs []protocol.AgentChatEvent) (state protocol.Activi
 		return protocol.ActivitySpeaking, ""
 	}
 	return protocol.ActivityThinking, ""
+}
+
+// SubagentCallsFromEvents lists the shell calls still running at the end of a
+// sub-agent's events.
+func SubagentCallsFromEvents(evs []protocol.AgentChatEvent) []ownership.Call {
+	running := map[string]ownership.Call{}
+	var order []string
+	for _, ev := range evs {
+		if ev.Kind != protocol.EventToolCall || ev.ToolCall == nil {
+			continue
+		}
+		tc := ev.ToolCall
+		switch tc.Status {
+		case protocol.ToolRunning, protocol.ToolPending, "":
+			if cmd, ok := activity.ShellCommand(tc); ok {
+				if _, seen := running[tc.ID]; !seen {
+					order = append(order, tc.ID)
+				}
+				running[tc.ID] = ownership.Call{ID: tc.ID, Command: cmd, At: ev.At}
+			}
+		case protocol.ToolCompleted, protocol.ToolFailed:
+			delete(running, tc.ID)
+		}
+	}
+	var out []ownership.Call
+	for _, id := range order {
+		if c, ok := running[id]; ok {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// SubagentEntry is one sub-agent an agent's store lists for a session (claude's
+// <session>/subagents/agent-<id>.meta.json).
+type SubagentEntry struct {
+	AgentID, ToolUseID string
+	// ParentAgentID is the sub-agent that started it ("" for the session's).
+	ParentAgentID    string
+	Title, AgentType string
+	Background       bool
+	Finished         bool
+	StartedAt        time.Time // zero: unknown
+}
+
+// ListSubagents lists the sub-agents agent's store keeps for the session at
+// sessionPath (claude only: the others name a sub-agent's parent in its own events).
+func ListSubagents(agent, sessionPath string) []SubagentEntry {
+	if agent != "claude" || sessionPath == "" {
+		return nil
+	}
+	metas, _ := filepath.Glob(filepath.Join(claudeSubagentsDir(sessionPath), "agent-*.meta.json"))
+	var out []SubagentEntry
+	for _, m := range metas {
+		tr := strings.TrimSuffix(m, ".meta.json") + ".jsonl"
+		meta := readClaudeSubagentMeta(tr)
+		if meta.ToolUseID == "" {
+			continue
+		}
+		e := SubagentEntry{AgentID: strings.TrimPrefix(filepath.Base(strings.TrimSuffix(tr, ".jsonl")), "agent-"),
+			ToolUseID: meta.ToolUseID, ParentAgentID: meta.ParentAgentID, Title: oneLineCut(meta.Description, 160),
+			AgentType: meta.AgentType, Background: meta.background(), Finished: meta.Finished}
+		out = append(out, e)
+	}
+	return out
 }
 
 // SubagentDetailFromEvents normalizes a sub-agent's events for MsgJobDetail: extracts the
@@ -257,7 +327,7 @@ func readClaudeSubagentMeta(transcript string) claudeSubagentMeta {
 	return m
 }
 
-func findClaudeSubagentTranscript(sessionPath string, j protocol.BackgroundJob) string {
+func findClaudeSubagentTranscript(sessionPath string, j protocol.ActivityNode) string {
 	if sessionPath == "" {
 		return ""
 	}
@@ -285,7 +355,7 @@ func findClaudeSubagentTranscript(sessionPath string, j protocol.BackgroundJob) 
 
 type claudeSubagentReader struct{}
 
-func (claudeSubagentReader) PollSubagent(_ context.Context, sessionPath, _ string, j protocol.BackgroundJob, prevVersion int64) SubagentSnap {
+func (claudeSubagentReader) PollSubagent(_ context.Context, sessionPath, _ string, j protocol.ActivityNode, prevVersion int64) SubagentSnap {
 	tr := findClaudeSubagentTranscript(sessionPath, j)
 	if tr == "" {
 		return SubagentSnap{}
@@ -310,11 +380,13 @@ func (claudeSubagentReader) PollSubagent(_ context.Context, sessionPath, _ strin
 	if err != nil {
 		return snap
 	}
-	snap.State, snap.Label = SubagentNowFromEvents(ClaudeSidechainEvents("", b))
+	evs := ClaudeSidechainEvents("", b)
+	snap.State, snap.Label = SubagentNowFromEvents(evs)
+	snap.Calls = SubagentCallsFromEvents(evs)
 	return snap
 }
 
-func (claudeSubagentReader) ReadSubagent(_ context.Context, sessionPath, _ string, j protocol.BackgroundJob) SubagentDetail {
+func (claudeSubagentReader) ReadSubagent(_ context.Context, sessionPath, _ string, j protocol.ActivityNode) SubagentDetail {
 	tr := findClaudeSubagentTranscript(sessionPath, j)
 	if tr == "" {
 		return SubagentDetail{Reason: "Its transcript hasn't been found yet."}
@@ -358,7 +430,7 @@ func findCodexSubagentRollout(sessionPath, threadID string) string {
 
 type codexSubagentReader struct{}
 
-func (codexSubagentReader) PollSubagent(_ context.Context, sessionPath, _ string, j protocol.BackgroundJob, prevVersion int64) SubagentSnap {
+func (codexSubagentReader) PollSubagent(_ context.Context, sessionPath, _ string, j protocol.ActivityNode, prevVersion int64) SubagentSnap {
 	tr := findCodexSubagentRollout(sessionPath, j.AgentTaskID)
 	if tr == "" {
 		return SubagentSnap{}
@@ -380,7 +452,7 @@ func (codexSubagentReader) PollSubagent(_ context.Context, sessionPath, _ string
 	return snap
 }
 
-func (codexSubagentReader) ReadSubagent(_ context.Context, sessionPath, _ string, j protocol.BackgroundJob) SubagentDetail {
+func (codexSubagentReader) ReadSubagent(_ context.Context, sessionPath, _ string, j protocol.ActivityNode) SubagentDetail {
 	tr := findCodexSubagentRollout(sessionPath, j.AgentTaskID)
 	if tr == "" {
 		return SubagentDetail{Reason: "Its rollout transcript hasn't been found yet."}
@@ -476,7 +548,7 @@ func copilotSubagentEvents(lines []byte, agentID, parentToolCallID string) []pro
 
 type copilotSubagentReader struct{}
 
-func (copilotSubagentReader) PollSubagent(_ context.Context, sessionPath, _ string, j protocol.BackgroundJob, prevVersion int64) SubagentSnap {
+func (copilotSubagentReader) PollSubagent(_ context.Context, sessionPath, _ string, j protocol.ActivityNode, prevVersion int64) SubagentSnap {
 	if sessionPath == "" || (j.AgentTaskID == "" && j.ToolCallID == "") {
 		return SubagentSnap{}
 	}
@@ -499,7 +571,7 @@ func (copilotSubagentReader) PollSubagent(_ context.Context, sessionPath, _ stri
 	return snap
 }
 
-func (copilotSubagentReader) ReadSubagent(_ context.Context, sessionPath, _ string, j protocol.BackgroundJob) SubagentDetail {
+func (copilotSubagentReader) ReadSubagent(_ context.Context, sessionPath, _ string, j protocol.ActivityNode) SubagentDetail {
 	if sessionPath == "" || (j.AgentTaskID == "" && j.ToolCallID == "") {
 		return SubagentDetail{Reason: "Its transcript hasn't been found yet."}
 	}
@@ -545,7 +617,7 @@ func grokSubagentFiles(sessionPath, sessionID, childID string) (sqlitePath, upda
 
 type grokSubagentReader struct{}
 
-func (grokSubagentReader) PollSubagent(ctx context.Context, sessionPath, sessionID string, j protocol.BackgroundJob, prevVersion int64) SubagentSnap {
+func (grokSubagentReader) PollSubagent(ctx context.Context, sessionPath, sessionID string, j protocol.ActivityNode, prevVersion int64) SubagentSnap {
 	sp, up, jp := grokSubagentFiles(sessionPath, sessionID, j.AgentTaskID)
 	if sp == "" && up == "" && jp == "" {
 		return SubagentSnap{}
@@ -589,7 +661,7 @@ func (grokSubagentReader) PollSubagent(ctx context.Context, sessionPath, session
 	return snap
 }
 
-func (grokSubagentReader) ReadSubagent(ctx context.Context, sessionPath, sessionID string, j protocol.BackgroundJob) SubagentDetail {
+func (grokSubagentReader) ReadSubagent(ctx context.Context, sessionPath, sessionID string, j protocol.ActivityNode) SubagentDetail {
 	sp, up, _ := grokSubagentFiles(sessionPath, sessionID, j.AgentTaskID)
 	if sp != "" {
 		evs := readGrokHostSubagentEvents(ctx, sp, j.AgentTaskID)
@@ -667,7 +739,7 @@ func readAgySubagentEvents(ctx context.Context, dbPath, childID string) ([]proto
 
 type agySubagentReader struct{}
 
-func (agySubagentReader) PollSubagent(ctx context.Context, sessionPath, _ string, j protocol.BackgroundJob, prevVersion int64) SubagentSnap {
+func (agySubagentReader) PollSubagent(ctx context.Context, sessionPath, _ string, j protocol.ActivityNode, prevVersion int64) SubagentSnap {
 	dbPath := agySubagentDB(sessionPath, j.AgentTaskID)
 	if dbPath == "" {
 		return SubagentSnap{}
@@ -688,7 +760,7 @@ func (agySubagentReader) PollSubagent(ctx context.Context, sessionPath, _ string
 	return snap
 }
 
-func (agySubagentReader) ReadSubagent(ctx context.Context, sessionPath, _ string, j protocol.BackgroundJob) SubagentDetail {
+func (agySubagentReader) ReadSubagent(ctx context.Context, sessionPath, _ string, j protocol.ActivityNode) SubagentDetail {
 	dbPath := agySubagentDB(sessionPath, j.AgentTaskID)
 	if dbPath == "" {
 		return SubagentDetail{Reason: "Its conversation database hasn't been found yet."}

@@ -103,7 +103,7 @@ func TestChatBackgroundSubagentOutlivesItsTaskAndTheTurn(t *testing.T) {
 	if !c.Observe(protocol.AgentChatEvent{Kind: protocol.EventSubagent, Subagent: &protocol.AgentSubagent{ID: "A", Status: protocol.SubagentRunning, Label: "Running go build"}}, now) {
 		t.Fatal("progress is a change")
 	}
-	if s := c.Activity(now).ActiveAgents()[0]; s.State != protocol.JobWorking || s.Label != "Running go build" {
+	if s := c.Activity(now).ActiveAgents()[0]; s.State != protocol.NodeWorking || s.Label != "Running go build" {
 		t.Fatalf("progress: %+v", s)
 	}
 	if !c.Observe(protocol.AgentChatEvent{Kind: protocol.EventSubagent, Subagent: &protocol.AgentSubagent{ID: "A", Status: protocol.SubagentDone}}, now) {
@@ -132,7 +132,7 @@ func TestChatSubagentWithoutKnownParentTool(t *testing.T) {
 	}
 	a := c.Activity(now)
 	subs := a.ActiveAgents()
-	if len(subs) != 1 || subs[0].ID != "X" || subs[0].State != protocol.JobThinking || a.State != protocol.ActivityThinking {
+	if len(subs) != 1 || subs[0].ID != "X" || subs[0].State != protocol.NodeThinking || a.State != protocol.ActivityThinking {
 		t.Fatalf("got %+v", a)
 	}
 }
@@ -144,8 +144,8 @@ func TestChatCapsSubagents(t *testing.T) {
 	for i := range 40 {
 		c.Observe(tool(string(rune('a'+i)), "Task", "Agent: x", "running"), now)
 	}
-	if n := len(c.Activity(now).ActiveAgents()); n != protocol.MaxJobs {
-		t.Fatalf("%d sub-agents listed", n)
+	if nodes, _ := Tree(c.Activity(now).Nodes, nil, nil, nil); len(nodes) != protocol.MaxNodes {
+		t.Fatalf("%d sub-agents listed", len(nodes))
 	}
 }
 
@@ -160,13 +160,13 @@ func TestReportedAgentJobShowsItsSubagentState(t *testing.T) {
 		Kind: protocol.JobAgent, Title: "Docs for cache flags", Background: true}}, now)
 	c.Observe(sub("A", tool("A1", "Read", "Read cache.go", "running")), now.Add(time.Second))
 	a := c.Activity(now.Add(time.Second))
-	if len(a.Jobs) != 1 || a.Jobs[0].State != protocol.JobWorking || a.Jobs[0].Label != "Read cache.go" || a.Jobs[0].AgentTaskID != "agent-7" {
-		t.Fatalf("jobs %+v", a.Jobs)
+	if len(a.Nodes) != 1 || a.Nodes[0].State != protocol.NodeWorking || a.Nodes[0].Label != "Read cache.go" || a.Nodes[0].AgentTaskID != "agent-7" {
+		t.Fatalf("nodes %+v", a.Nodes)
 	}
 	c.Observe(protocol.AgentChatEvent{Kind: protocol.EventJob, Job: &protocol.AgentJob{ToolCallID: "A", TaskID: "agent-7",
 		Kind: protocol.JobAgent, Status: protocol.JobDone}}, now.Add(2*time.Second))
 	a = c.Activity(now.Add(2 * time.Second))
-	if len(a.Jobs) != 1 || a.Jobs[0].State != protocol.JobDone {
-		t.Fatalf("finished jobs %+v", a.Jobs)
+	if len(a.Nodes) != 1 || a.Nodes[0].State != protocol.NodeDone {
+		t.Fatalf("finished nodes %+v", a.Nodes)
 	}
 }

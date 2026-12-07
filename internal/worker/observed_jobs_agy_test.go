@@ -130,7 +130,7 @@ func TestObservedAgyJobs(t *testing.T) {
 	src := &observe.AgySource{}
 	var offset int64
 	// readTo adds the fixture's steps up to idx and reads them as syred would.
-	readTo := func(idx int) []protocol.BackgroundJob {
+	readTo := func(idx int) []protocol.ActivityNode {
 		t.Helper()
 		for _, s := range steps {
 			if s.idx <= idx {
@@ -155,7 +155,7 @@ func TestObservedAgyJobs(t *testing.T) {
 	if got := jobLines(readTo(2)); got != "call_1 shell running" {
 		t.Fatalf("async command: %q", got)
 	}
-	d := jf.o.JobDetail(context.Background(), protocol.JobDetailRequest{ExternalID: conv, JobID: "call_1"})
+	d := jf.o.NodeDetail(context.Background(), protocol.NodeDetailRequest{ExternalID: conv, NodeID: "call_1"})
 	if !d.Available || d.Output != "ok\r\n" {
 		t.Fatalf("shell detail: %+v", d)
 	}
@@ -169,13 +169,13 @@ func TestObservedAgyJobs(t *testing.T) {
 		t.Fatalf("after manage_task kill: %q", got)
 	}
 	got := readTo(16)
-	if jobLines(got) != "call_1 shell done exit\ncall_7 shell killed\ncall_8 shell failed exit\ncall_15 agent running" {
+	if jobLines(got) != "call_1 shell done exit\ncall_7 shell killed\ncall_8 shell failed exit\ncall_15 subagent running" {
 		t.Fatalf("after the build failed and a sub-agent started: %q", jobLines(got))
 	}
 	if j := got[3]; j.AgentType != "research" || j.Title != "Code Reviewer" || j.AgentTaskID != "c41d0000-0000-4000-8000-000000000002" {
 		t.Fatalf("sub-agent: %+v", j)
 	}
-	if got := jobLines(readTo(18)); !strings.HasSuffix(got, "\ncall_15 agent done") {
+	if got := jobLines(readTo(18)); !strings.HasSuffix(got, "\ncall_15 subagent done") {
 		t.Fatalf("after the sub-agent reported back: %q", got)
 	}
 }

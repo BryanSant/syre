@@ -256,6 +256,15 @@ func (d *Daemon) runPackageUpdate(req protocol.WorkerUpdate, pkg selfupdate.Pack
 	return nil
 }
 
+// runsWork reports a session whose tree runs work an update would interrupt: a busy
+// shell or an agent (its servers are the agent's own, not work).
+func runsWork(a protocol.SessionActivity) bool {
+	if _, busy := a.ShellCount(); busy > 0 {
+		return true
+	}
+	return a.HasActiveAgents()
+}
+
 // restartUpdated reports what the update interrupted and makes Run end, so the process
 // restarts on exe. With prev (the saved old binary) a watch rolls target back to it when
 // the new binary does not confirm in time.
@@ -458,7 +467,7 @@ func (d *Daemon) stopForUpdate(version string, grace time.Duration) ([]protocol.
 			if a.ChatID == "" {
 				continue
 			}
-			if busy[a.ChatID] || len(a.Jobs) > 0 || a.ShellsBusy > 0 {
+			if busy[a.ChatID] || runsWork(a) {
 				busy[a.ChatID] = true
 				interrupted = append(interrupted, a)
 			}

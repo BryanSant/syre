@@ -1,13 +1,14 @@
 package worker
 
 import (
+	"cmp"
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/worker/activity"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/observe"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 )
 
 // Background jobs of observed sessions (SYR-MVBMN). An observed session's transcript
@@ -67,13 +69,15 @@ type sessionJobs struct {
 	// sends to the background while it runs becomes a job with its command.
 	bash  map[string]bashCall
 	dirty bool
+	// metasAt is when its sub-agents' own sub-agents were last listed.
+	metasAt time.Time
 }
 
-// rowJobs is a row's shells (its process tree) and what was last sent for it.
+// rowJobs is a row's processes (its agent's tree) and what was last sent for it.
 type rowJobs struct {
-	shells activity.Shells
-	sent   protocol.ExternalSessionJobs
-	dirty  bool
+	procs activity.Procs
+	sent  protocol.ExternalSessionNodes
+	dirty bool
 }
 
 type bashCall struct {
@@ -85,7 +89,7 @@ type observedJob struct {
 	// agent is the session's agent ("claude", "agy", …): its rule says which output
 	// files may be read (observe.JobOutputOK) and which SubagentReader polls/reads it.
 	agent      string
-	job        protocol.BackgroundJob
+	job        protocol.ActivityNode
 	outputFile string
 	// version is the last file fingerprint observed by observe.PollSubagent.
 	version int64
@@ -95,6 +99,9 @@ type observedJob struct {
 	// pollRunning: the agent's poller last saw this shell still running (its output file
 	// says so), so it isn't dropped for want of a matching process.
 	pollRunning bool
+	// calls are a sub-agent's shell calls in flight (its transcript says): their shells
+	// nest under it.
+	calls []ownership.Call
 }
 
 // jobsFor returns conversation conv's job state, creating it (o.mu held).
@@ -146,20 +153,22 @@ func (o *observedSessions) applyJobEvents(s observe.Session, evs []protocol.Agen
 func (sj *sessionJobs) apply(ev protocol.AgentChatEvent) bool {
 	if ev.Kind == protocol.EventToolCall {
 		tc := ev.ToolCall
-		if tc.Status == protocol.ToolRunning {
-			if tc.Name == "Bash" && len(sj.bash) < maxBashCalls {
-				sj.bash[tc.ID] = bashCall{command: bashCommand(tc), at: ev.At}
+		if tc.Status == "running" {
+			if cmd, ok := activity.ShellCommand(tc); ok && len(sj.bash) < maxBashCalls {
+				if _, seen := sj.bash[tc.ID]; !seen {
+					sj.bash[tc.ID] = bashCall{command: cmd, at: ev.At}
+				}
 			}
 			return false
 		}
 		delete(sj.bash, tc.ID)
 		// A foreground sub-agent ends with its call.
-		if j := sj.jobs[tc.ID]; j != nil && j.job.Kind == protocol.JobAgent && !j.job.Background && !j.job.Finished() {
-			st := protocol.JobDone
-			if tc.Status == protocol.ToolFailed {
-				st = protocol.JobFailed
+		if j := sj.jobs[tc.ID]; j != nil && j.job.Kind == protocol.NodeSubagent && !j.job.Background && !j.job.Finished() {
+			st := protocol.NodeDone
+			if tc.Status == "failed" {
+				st = protocol.NodeFailed
 			}
-			j.finish(st, nil, ev.At)
+			activity.Finish(&j.job, st, nil, ev.At)
 			return true
 		}
 		return false
@@ -180,9 +189,8 @@ func (sj *sessionJobs) apply(ev protocol.AgentChatEvent) bool {
 		case id == "":
 			return false
 		case e.Kind != "":
-			j = &observedJob{job: protocol.BackgroundJob{ID: id, Kind: e.Kind, Title: e.Title, Command: e.Command,
-				AgentType: e.AgentType, Background: e.Background, State: protocol.JobRunning,
-				StartedAt: ev.At, Since: ev.At, ToolCallID: e.ToolCallID}}
+			j = &observedJob{job: activity.JobNode(e, ev.At)}
+			j.job.ID = id
 		case e.OutputFile != "":
 			// A foreground Bash call sent to the background while it ran.
 			call := sj.bash[id]
@@ -190,71 +198,44 @@ func (sj *sessionJobs) apply(ev protocol.AgentChatEvent) bool {
 			if at.IsZero() {
 				at = ev.At
 			}
-			j = &observedJob{job: protocol.BackgroundJob{ID: id, Kind: protocol.JobShell, Command: call.command,
-				Background: true, State: protocol.JobRunning, StartedAt: at, Since: ev.At, ToolCallID: id}}
+			j = &observedJob{job: protocol.ActivityNode{ID: id, Kind: protocol.NodeShell, Command: call.command,
+				Background: true, State: protocol.NodeRunning, StartedAt: at.UTC(), Since: ev.At.UTC(), ToolCallID: id,
+				Source: protocol.NodeSourceAgent}}
 		default:
 			return false // a job whose start we never read
 		}
 		sj.jobs[id] = j
 		sj.order = append(sj.order, id)
 	}
-	if e.TaskID != "" && j.job.AgentTaskID == "" {
-		j.job.AgentTaskID = e.TaskID
+	if e.TaskID != "" && (j.job.AgentTaskID == "" || j.job.AgentTaskID == e.TaskID) {
 		sj.byTask[e.TaskID] = id
-	}
-	if e.Background {
-		j.job.Background = true
-	}
-	if e.Title != "" && j.job.Title == "" {
-		j.job.Title = e.Title
 	}
 	if e.OutputFile != "" {
 		j.outputFile = e.OutputFile
-		j.job.HasOutput = true
 	}
-	if e.PID > 0 {
-		j.job.PID = e.PID // the process tree's shell with this pid is this job's (MergeJobs)
-	}
-	switch e.Status {
-	case protocol.JobDone, protocol.JobFailed, protocol.JobKilled:
-		j.finish(e.Status, e.ExitCode, ev.At)
-	case protocol.JobRunning:
-		if j.job.Finished() { // an agent resumed with a new message
-			j.job.State, j.job.Since, j.job.EndedAt, j.job.ExitCode = protocol.JobRunning, ev.At, time.Time{}, nil
-		}
-	case protocol.JobIdle, protocol.JobThinking, protocol.JobWorking, protocol.JobSpeaking, protocol.JobAsking:
-	}
+	activity.ApplyJob(&j.job, e, ev.At)
 	return true
 }
 
-func (j *observedJob) finish(state protocol.JobState, exit *int, at time.Time) {
-	j.job.State, j.job.Since, j.job.EndedAt, j.job.Label = state, at, at, ""
-	if exit != nil {
-		n := *exit
-		j.job.ExitCode = &n
+// calls are the conversation's shell calls in flight in its main loop.
+func (sj *sessionJobs) calls() []ownership.Call {
+	out := make([]ownership.Call, 0, len(sj.bash))
+	for id, c := range sj.bash {
+		out = append(out, ownership.Call{ID: id, Command: c.command, At: c.at})
 	}
+	slices.SortFunc(out, func(a, b ownership.Call) int { return a.At.Compare(b.At) })
+	return out
 }
 
-// bashCommand is a Bash tool call's command from its (possibly cut) input.
-func bashCommand(tc *protocol.AgentToolCall) string {
-	var in struct {
-		Command string `json:"command"`
-	}
-	if json.Unmarshal([]byte(tc.Input), &in) == nil && in.Command != "" {
-		return in.Command
-	}
-	return strings.TrimPrefix(tc.Title, "Run: ")
-}
-
-// setShells records the shells of a row's agent process (from the process poller).
-func (o *observedSessions) setShells(key string, s activity.Shells) {
+// setProcs records the processes of a row's agent (from the process poller).
+func (o *observedSessions) setProcs(key string, procs activity.Procs) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.rowJobs[key] == nil && s.Count == 0 {
+	if o.rowJobs[key] == nil && len(procs) == 0 {
 		return
 	}
 	rj := o.rowJobsFor(key)
-	rj.shells, rj.dirty = s, true
+	rj.procs, rj.dirty = procs, true
 }
 
 // shellRoots maps every live observed session with a known agent process to it, keyed
@@ -268,9 +249,9 @@ func (o *observedSessions) shellRoots() map[string]int {
 }
 
 // tickJobs refreshes sub-agents from their transcripts and shells from their agent's
-// poller, ends jobs of sessions that ended, drops finished jobs once they lingered, and
-// sends what changed.
-func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
+// poller, ends jobs of rows that ended, drops finished jobs once they lingered, and
+// sends each row's tree that changed.
+func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionNodes)) {
 	now := o.now()
 	type look struct {
 		sj *sessionJobs
@@ -281,15 +262,18 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 	type poll struct {
 		look
 		agent, file string
-		job         protocol.BackgroundJob
+		job         protocol.ActivityNode
 	}
 	var polls []poll
+	// metas are the conversations whose sub-agents may have sub-agents of their own.
+	var metas []*sessionJobs
 	o.mu.Lock()
 	for _, sj := range o.jobs {
 		// A conversation's jobs run while its row does (its process holds it, or held it
 		// before a /clear): they go with the process.
 		_, inRow := o.convRow[sj.conv]
 		sj.live = inRow || o.rows == nil && o.rowStateOf(sj.conv) != nil
+		runningAgent := false
 		for _, id := range sj.order {
 			j := sj.jobs[id]
 			if j.job.Finished() {
@@ -298,25 +282,44 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 			if !sj.live {
 				// The agent is gone: its jobs went with it (a shell that outlived it still
 				// shows as a dangling shell).
-				j.finish(protocol.JobKilled, nil, now)
+				activity.Finish(&j.job, protocol.NodeKilled, nil, now)
 				sj.dirty = true
 				continue
 			}
-			if j.job.Kind == protocol.JobAgent && now.Sub(j.lookedAt) >= subagentLookEvery {
-				j.lookedAt = now
-				looks = append(looks, look{sj, j})
+			if j.job.Kind == protocol.NodeSubagent {
+				runningAgent = true
+				if now.Sub(j.lookedAt) >= subagentLookEvery {
+					j.lookedAt = now
+					looks = append(looks, look{sj, j})
+				}
 			}
-			if j.job.Kind == protocol.JobShell && j.outputFile != "" && now.Sub(j.lookedAt) >= jobPollEvery && observe.HasJobPoller(sj.agent) {
+			if j.job.Kind == protocol.NodeShell && j.outputFile != "" && now.Sub(j.lookedAt) >= jobPollEvery && observe.HasJobPoller(sj.agent) {
 				j.lookedAt = now
 				polls = append(polls, poll{look{sj, j}, sj.agent, j.outputFile, j.job})
 			}
+		}
+		if runningAgent && now.Sub(sj.metasAt) >= subagentLookEvery {
+			sj.metasAt = now
+			metas = append(metas, sj)
 		}
 	}
 	paths := make([]string, len(looks))
 	for i, l := range looks {
 		paths[i] = l.sj.path
 	}
+	metaPaths := make([]string, len(metas))
+	metaAgents := make([]string, len(metas))
+	for i, sj := range metas {
+		metaPaths[i], metaAgents[i] = sj.path, sj.agent
+	}
 	o.mu.Unlock()
+
+	// Sub-agents started by sub-agents: only their agent's store lists them (claude's
+	// meta.json names the parent).
+	listed := make([][]observe.SubagentEntry, len(metas))
+	for i := range metas {
+		listed[i] = observe.ListSubagents(metaAgents[i], metaPaths[i])
+	}
 
 	// Shells: poll outside the lock, apply under it.
 	type polled struct {
@@ -333,11 +336,26 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 	for i, p := range polls {
 		r, j := pollResults[i], p.j
 		j.pollRunning = r.ok && r.state == protocol.JobRunning
-		switch {
-		case !r.ok || j.job.Finished():
-		case r.state == protocol.JobDone, r.state == protocol.JobFailed, r.state == protocol.JobKilled:
-			j.finish(r.state, r.exit, now)
+		if !r.ok || j.job.Finished() {
+			continue
+		}
+		if st := finishedJobState(r.state); st != "" {
+			activity.Finish(&j.job, st, r.exit, now)
 			p.sj.dirty = true
+		}
+	}
+	for i, sj := range metas {
+		for _, e := range listed[i] {
+			if e.ParentAgentID == "" || e.Finished || sj.jobs[e.ToolUseID] != nil || len(sj.order) >= protocol.MaxNodes {
+				continue
+			}
+			sj.jobs[e.ToolUseID] = &observedJob{job: protocol.ActivityNode{ID: e.ToolUseID, ParentID: e.ParentAgentID,
+				Kind: protocol.NodeSubagent, Title: e.Title, AgentType: e.AgentType, Background: e.Background,
+				State: protocol.NodeThinking, StartedAt: e.StartedAt.UTC(), Since: now.UTC(), ToolCallID: e.ToolUseID,
+				AgentTaskID: e.AgentID, HasOutput: true, Source: protocol.NodeSourceAgent}}
+			sj.byTask[e.AgentID] = e.ToolUseID
+			sj.order = append(sj.order, e.ToolUseID)
+			sj.dirty = true
 		}
 	}
 	o.mu.Unlock()
@@ -345,7 +363,7 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 	// Sub-agents: poll each agent's SubagentReader outside the lock, apply under it.
 	type subPoll struct {
 		agent, sessionPath, sessionID string
-		job                           protocol.BackgroundJob
+		job                           protocol.ActivityNode
 		prevVersion                   int64
 	}
 	subPolls := make([]subPoll, len(looks))
@@ -384,19 +402,18 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 			j.job.Background, l.sj.dirty = true, true
 		}
 		if r.Finished && !j.job.Finished() {
-			st := r.Status
-			if st == "" {
-				st = protocol.JobDone
-			}
-			j.finish(st, nil, now)
+			activity.Finish(&j.job, cmp.Or(finishedJobState(r.Status), protocol.NodeDone), nil, now)
+			j.calls = nil
 			l.sj.dirty = true
 			continue
 		}
 		if r.Version != j.version && r.State != "" {
 			j.version = r.Version
-			if st := protocol.SubagentJobState(r.State); st != j.job.State || r.Label != j.job.Label {
+			j.calls = r.Calls
+			st := activity.AgentNodeState(r.State)
+			if st != "" && (st != j.job.State || r.Label != j.job.Label) {
 				if st != j.job.State {
-					j.job.Since = now
+					j.job.Since = now.UTC()
 				}
 				j.job.State, j.job.Label, l.sj.dirty = st, r.Label, true
 			}
@@ -404,13 +421,13 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 	}
 	// Drop finished jobs that lingered, and shell jobs no process ever matched.
 	for conv, sj := range o.jobs {
-		shells := o.rowJobs[o.rowKeyOf(conv)]
+		rj := o.rowJobs[o.rowKeyOf(conv)]
 		keep := sj.order[:0]
 		for _, id := range sj.order {
 			j := sj.jobs[id]
 			drop := j.job.Finished() && now.Sub(j.job.EndedAt) >= jobLinger
-			if !drop && j.job.Kind == protocol.JobShell && !j.job.Finished() && now.Sub(j.job.StartedAt) >= jobOrphanAfter && !j.pollRunning &&
-				shells != nil && shells.shells.Count > 0 && !shellMatched(shells.shells, j.job) {
+			if !drop && j.job.Kind == protocol.NodeShell && !j.job.Finished() && now.Sub(j.job.StartedAt) >= jobOrphanAfter && !j.pollRunning &&
+				rj != nil && hasShells(rj.procs) && !shellMatched(rj.procs, j.job) {
 				drop = true
 			}
 			if drop {
@@ -425,7 +442,7 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 		}
 		sj.order = keep
 	}
-	// One report per row: the jobs of all its conversations with its process's shells.
+	// One tree per row: the jobs of all its conversations with its process's tree.
 	keys := map[string]bool{}
 	for key := range o.out {
 		keys[key] = true
@@ -438,12 +455,13 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 			keys[o.rowKeyOf(conv)] = true
 		}
 	}
-	var out []protocol.ExternalSessionJobs
+	var out []protocol.ExternalSessionNodes
 	for key := range keys {
 		rj := o.rowJobsFor(key)
 		convs := o.rowConvs(key)
 		dirty := rj.dirty
-		var reported []protocol.BackgroundJob
+		var reported []protocol.ActivityNode
+		var calls []ownership.Call
 		for i := len(convs) - 1; i >= 0; i-- { // oldest conversation first
 			sj := o.jobs[convs[i]]
 			if sj == nil {
@@ -451,21 +469,32 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 			}
 			dirty = dirty || sj.dirty
 			sj.dirty = false
+			calls = append(calls, sj.calls()...)
 			for _, id := range sj.order {
-				reported = append(reported, sj.jobs[id].job)
+				j := sj.jobs[id]
+				reported = append(reported, j.job)
+				for _, c := range j.calls {
+					c.Owner = j.job.ID
+					calls = append(calls, c)
+				}
 			}
 		}
 		rj.dirty = false
 		if !dirty {
 			continue
 		}
-		msg := rowReport(key, reported, rj.shells)
-		if !sameExternalJobs(msg, rj.sent) {
+		nodes, held := activity.Tree(reported, calls, rj.procs, o.describe)
+		if overdue := o.held.Note(key, held, now); len(overdue) > 0 {
+			o.logger.Error("nodes whose parent never came: not shown", "row", key, "nodes", nodeIDs(overdue))
+		}
+		msg := protocol.ExternalSessionNodes{ExternalID: key, Nodes: nodes}
+		if !protocol.SameNodes(msg.Nodes, rj.sent.Nodes) {
 			rj.sent = msg
 			out = append(out, msg)
 		}
-		if _, live := o.out[key]; !live && len(reported) == 0 && rj.shells.Count == 0 {
+		if _, live := o.out[key]; !live && len(reported) == 0 && len(rj.procs) == 0 {
 			delete(o.rowJobs, key)
+			o.held.Forget(key)
 			for _, c := range convs {
 				delete(o.jobs, c)
 			}
@@ -477,6 +506,28 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionJobs)) {
 	}
 }
 
+// finishedJobState is the node state of a finished job state ("" while it runs).
+func finishedJobState(s protocol.JobState) protocol.NodeState {
+	switch s {
+	case protocol.JobDone:
+		return protocol.NodeDone
+	case protocol.JobFailed:
+		return protocol.NodeFailed
+	case protocol.JobKilled:
+		return protocol.NodeKilled
+	case protocol.JobRunning:
+	}
+	return ""
+}
+
+func nodeIDs(nodes []protocol.ActivityNode) []string {
+	out := make([]string, len(nodes))
+	for i, n := range nodes {
+		out[i] = n.ID
+	}
+	return out
+}
+
 // rowKeyOf is the row conversation conv belongs to (conv itself when none).
 func (o *observedSessions) rowKeyOf(conv string) string {
 	if key, ok := o.convRow[conv]; ok {
@@ -485,30 +536,24 @@ func (o *observedSessions) rowKeyOf(conv string) string {
 	return conv
 }
 
-// rowReport is a row's shells and jobs as sent to the hub.
-func rowReport(key string, reported []protocol.BackgroundJob, shells activity.Shells) protocol.ExternalSessionJobs {
-	jobs := activity.MergeJobs(reported, shells.List)
-	if len(jobs) == 0 {
-		jobs = nil
-	}
-	return protocol.ExternalSessionJobs{ExternalID: key, Shells: shells.Count, ShellsBusy: shells.Busy,
-		ShellList: shells.List, Jobs: jobs}
-}
-
-// shellMatched reports whether a process of the row runs j's command.
-func shellMatched(shells activity.Shells, j protocol.BackgroundJob) bool {
-	for _, m := range activity.MergeJobs([]protocol.BackgroundJob{j}, shells.List) {
-		if m.ID == j.ID {
-			return m.PID > 0
+func hasShells(procs activity.Procs) bool {
+	for _, p := range procs {
+		if p.Kind == protocol.NodeShell {
+			return true
 		}
 	}
 	return false
 }
 
-func sameExternalJobs(a, b protocol.ExternalSessionJobs) bool {
-	x := protocol.SessionActivity{Shells: a.Shells, ShellsBusy: a.ShellsBusy, ShellList: a.ShellList, Jobs: a.Jobs}
-	y := protocol.SessionActivity{Shells: b.Shells, ShellsBusy: b.ShellsBusy, ShellList: b.ShellList, Jobs: b.Jobs}
-	return x.SameDetail(y)
+// shellMatched reports whether a process of the row runs shell job j.
+func shellMatched(procs activity.Procs, j protocol.ActivityNode) bool {
+	nodes, _ := activity.Tree([]protocol.ActivityNode{j}, nil, procs, nil)
+	for _, n := range nodes {
+		if n.ID == j.ID {
+			return n.PID > 0
+		}
+	}
+	return false
 }
 
 // readTail reads up to limit bytes from the end of path (of size bytes), starting at a
@@ -596,9 +641,9 @@ func (o *observedSessions) hydrateJobs(ctx context.Context, s observe.Session) {
 	}
 }
 
-// JobDetail reads one job's detail for MsgJobDetail.
-func (o *observedSessions) JobDetail(ctx context.Context, req protocol.JobDetailRequest) protocol.JobDetail {
-	res := protocol.JobDetail{JobID: req.JobID}
+// NodeDetail reads one node's detail for MsgNodeDetail.
+func (o *observedSessions) NodeDetail(ctx context.Context, req protocol.NodeDetailRequest) protocol.NodeDetail {
+	res := protocol.NodeDetail{NodeID: req.NodeID}
 	o.mu.Lock()
 	var j observedJob
 	var sessionPath, sessionID string
@@ -610,27 +655,47 @@ func (o *observedSessions) JobDetail(ctx context.Context, req protocol.JobDetail
 			continue
 		}
 		tracked = true
-		if p := sj.jobs[req.JobID]; p != nil {
+		if p := sj.jobs[req.NodeID]; p != nil {
 			j, found = *p, true
 			j.agent = sj.agent
 			sessionPath, sessionID = sj.path, sj.conv
 			break
 		}
 	}
+	// A nested agent's node: its own conversation.
+	var nested observe.Session
+	if rj := o.rowJobs[req.ExternalID]; !found && rj != nil {
+		for _, n := range rj.sent.Nodes {
+			if n.ID == req.NodeID && n.Kind == protocol.NodeAgent && n.ConversationID != "" {
+				nested = o.known[n.ConversationID]
+			}
+		}
+	}
 	if tracked && !found || o.rowJobs[req.ExternalID] != nil && !found {
 		res.Reason = "Only the process is known for this shell: its output goes to the agent's terminal."
 	}
 	o.mu.Unlock()
+	if nested.Path != "" {
+		evs, _, _, _, err := o.readFrom(ctx, nested, 0, 0, "", nil)
+		if err != nil && len(evs) == 0 {
+			res.Reason = "Its conversation can't be read: " + err.Error()
+			return res
+		}
+		d := observe.SubagentDetailFromEvents(evs, "", false)
+		res.Available, res.Prompt, res.Events, res.EventsTruncated = true, d.Prompt, d.Events, d.Truncated
+		res.Reason = ""
+		return res
+	}
 	if !found {
 		if res.Reason == "" {
-			res.Reason = "This machine no longer tracks that job."
+			res.Reason = "This machine no longer tracks that node."
 		}
 		return res
 	}
 	switch j.job.Kind {
-	case protocol.JobShell:
+	case protocol.NodeShell, protocol.NodeServer:
 		return shellJobDetail(res, j)
-	case protocol.JobAgent:
+	case protocol.NodeSubagent, protocol.NodeAgent:
 		d := observe.ReadSubagent(ctx, j.agent, sessionPath, sessionID, j.job)
 		res.Available = d.Available
 		res.Reason = d.Reason
@@ -644,7 +709,7 @@ func (o *observedSessions) JobDetail(ctx context.Context, req protocol.JobDetail
 	return res
 }
 
-func shellJobDetail(res protocol.JobDetail, j observedJob) protocol.JobDetail {
+func shellJobDetail(res protocol.NodeDetail, j observedJob) protocol.NodeDetail {
 	path := filepath.Clean(j.outputFile)
 	if !observe.JobOutputOK(j.agent, j.outputFile, j.job.AgentTaskID) {
 		res.Reason = "The agent didn't say where this shell's output goes."

@@ -31,23 +31,32 @@ func TestObservedClaudeAsyncSubagent(t *testing.T) {
 	f.o.applyJobEvents(f.s, evs)
 	f.o.mu.Unlock()
 
+	// The sub-agent's PowerShell call runs in a shell directly under claude.exe (claude on
+	// Windows hides the command in an environment variable): it nests under the
+	// sub-agent, by the call's time.
+	f.o.setProcs(id, shellProcs([]sh{{PID: 26184, Command: "chcp.com 65001 >nul & pwsh.exe …", StartedAt: time.Date(2026, 12, 6, 23, 22, 10, 300e6, time.UTC), Busy: true}}))
 	jobs := f.tick()
+	if len(jobs) != 2 || jobs[1].PID != 26184 || jobs[1].ParentID != "toolu_01Hus19yCLqJZa5ERH2UyPSc" {
+		t.Fatalf("the sub-agent's shell: %+v", jobs)
+	}
+	f.o.setProcs(id, nil)
+	jobs = f.tick()
 	if len(jobs) != 1 {
 		t.Fatalf("jobs after the launch and the turn: %+v", jobs)
 	}
 	j := jobs[0]
-	if j.ID != "toolu_01Hus19yCLqJZa5ERH2UyPSc" || j.Kind != protocol.JobAgent || !j.Background || j.Finished() ||
+	if j.ID != "toolu_01Hus19yCLqJZa5ERH2UyPSc" || j.Kind != protocol.NodeSubagent || !j.Background || j.Finished() ||
 		j.AgentTaskID != "a4573f8dcd131ad21" || j.Title != "Ownership tree for sessions" || j.AgentType != "general-purpose" {
 		t.Fatalf("sub-agent job %+v", j)
 	}
-	if j.State != protocol.JobWorking || j.Label == "" {
+	if j.State != protocol.NodeWorking || j.Label == "" {
 		t.Errorf("current step: %s %q, want working on its PowerShell call", j.State, j.Label)
 	}
 
 	f.now = f.now.Add(time.Minute)
 	f.events(notification("a4573f8dcd131ad21", "toolu_01Hus19yCLqJZa5ERH2UyPSc", "completed", "Agent finished"))
 	jobs = f.tick()
-	if len(f.sent) == 0 || len(jobs) == 1 && jobs[0].State != protocol.JobDone || len(jobs) > 1 {
+	if len(f.sent) == 0 || len(jobs) == 1 && jobs[0].State != protocol.NodeDone || len(jobs) > 1 {
 		// (The notification's record is old: done, it may have lingered out already.)
 		t.Fatalf("after its notification: %+v", jobs)
 	}

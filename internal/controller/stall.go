@@ -140,9 +140,9 @@ type stallAction struct {
 // at work); an idle shell is not unfinished work.
 func unfinishedJob(j protocol.JobProgress) bool {
 	switch j.State {
-	case protocol.JobRunning, protocol.JobThinking, protocol.JobWorking, protocol.JobSpeaking, protocol.JobAsking:
+	case protocol.NodeRunning, protocol.NodeThinking, protocol.NodeWorking, protocol.NodeSpeaking, protocol.NodeAsking:
 		return true
-	case protocol.JobIdle, protocol.JobDone, protocol.JobFailed, protocol.JobKilled, "":
+	case protocol.NodeIdle, protocol.NodeDone, protocol.NodeFailed, protocol.NodeKilled:
 	}
 	return false
 }

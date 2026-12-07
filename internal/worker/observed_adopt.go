@@ -98,7 +98,11 @@ func (o *observedSessions) InspectForAdopt(ctx context.Context, extID string) pr
 		}
 	}
 	if rj := o.rowJobs[extID]; rj != nil {
-		active += rj.shells.Busy
+		for _, p := range rj.procs {
+			if p.Kind == protocol.NodeShell && p.Busy {
+				active++
+			}
+		}
 	}
 	res.ActiveJobs = active
 	res.CanStop = res.Live && res.PID > 0 && !IsIDEClient(res.Client)

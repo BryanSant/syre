@@ -20,10 +20,10 @@ func TestBuildProgress(t *testing.T) {
 		{PID: 10, StartedAt: t0, Command: "npm run dev", Busy: true, CPUAt: t0.Add(5 * time.Minute), CPUKnown: true, IOKnown: true},
 		{PID: 20, StartedAt: t0.Add(time.Minute), Command: "npm test", Busy: true, IOAt: t0.Add(4 * time.Minute), CPUKnown: true, IOKnown: true},
 	}}
-	jobs := []protocol.BackgroundJob{
-		{ID: "dev", Kind: protocol.JobShell, State: protocol.JobRunning, Command: "npm run dev", PID: 10, Background: true, Since: t0},
-		{ID: "pid:20", Kind: protocol.JobShell, State: protocol.JobRunning, Command: "npm test", PID: 20, Since: t0.Add(time.Minute)},
-		{ID: "old", Kind: protocol.JobShell, State: protocol.JobDone, EndedAt: t0.Add(2 * time.Minute)},
+	jobs := []protocol.ActivityNode{
+		{ID: "dev", Kind: protocol.NodeShell, State: protocol.NodeRunning, Command: "npm run dev", PID: 10, Background: true, Since: t0},
+		{ID: "pid:20", Kind: protocol.NodeShell, State: protocol.NodeRunning, Command: "npm test", PID: 20, Since: t0.Add(time.Minute)},
+		{ID: "old", Kind: protocol.NodeShell, State: protocol.NodeDone, EndedAt: t0.Add(2 * time.Minute)},
 	}
 	p := buildProgress("c1", cp, sp, jobs)
 	if p.Foreground == nil || p.Foreground.PID != 20 || !p.Foreground.IOAt.Equal(t0.Add(4*time.Minute)) || !p.Foreground.CPUAt.IsZero() {

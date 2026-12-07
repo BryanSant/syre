@@ -38,6 +38,7 @@ import (
 	"github.com/BryanSant/syre/internal/worker/hublink"
 	"github.com/BryanSant/syre/internal/worker/login"
 	"github.com/BryanSant/syre/internal/worker/observe"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 	wpipeline "github.com/BryanSant/syre/internal/worker/pipeline"
 	"github.com/BryanSant/syre/internal/worker/procs"
 	"github.com/BryanSant/syre/internal/worker/shells"
@@ -277,7 +278,23 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 	d.spool = d.openSpool(cfg)
 	d.link = newLinkTracker(logger, LinkStatusPath(d.stateDir(), cfg.WorkerID), cfg.WorkerID, cfg.Name, transport)
 
-	d.activity = activity.NewPublisher(activity.PublisherOptions{}, func(a protocol.SessionActivity) {
+	d.activity = activity.NewPublisher(activity.PublisherOptions{
+		// A nested agent under a session Syre runs is described by its own conversation
+		// when syred reads its agent's store (observed.describe).
+		Describe: func(p ownership.ProcRef) (ownership.AgentInfo, bool) {
+			if obs := d.observed(); obs != nil {
+				return obs.describe(p)
+			}
+			return ownership.AgentInfo{}, false
+		},
+		Overdue: func(key string, nodes []protocol.ActivityNode) {
+			ids := make([]string, len(nodes))
+			for i, n := range nodes {
+				ids[i] = n.ID
+			}
+			logger.Error("nodes whose parent never came: not shown", "session", key, "nodes", ids)
+		},
+	}, func(a protocol.SessionActivity) {
 		d.sendJSON(protocol.MsgSessionActivity, a)
 	})
 	d.taskActivity = activity.NewTracker(d.activity, nil)
@@ -1103,21 +1120,21 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			res := d.handleChatRelease(ctx, req)
 			d.sendJSONWithID(protocol.MsgAgentChatRelease, reqID, res)
 		}()
-	case protocol.MsgJobDetail:
-		req, err := protocol.DecodePayload[protocol.JobDetailRequest](env)
+	case protocol.MsgNodeDetail:
+		req, err := protocol.DecodePayload[protocol.NodeDetailRequest](env)
 		if err != nil {
 			return
 		}
 		reqID := env.ID
 		go func() {
-			res := protocol.JobDetail{JobID: req.JobID, Reason: "this machine doesn't track that session's jobs"}
+			res := protocol.NodeDetail{NodeID: req.NodeID, Reason: "this machine doesn't track that session's jobs"}
 			switch {
 			case req.ChatID != "":
-				res = d.chatJobDetail(context.Background(), req)
+				res = d.chatNodeDetail(context.Background(), req)
 			case d.observed() != nil:
-				res = d.observed().JobDetail(context.Background(), req)
+				res = d.observed().NodeDetail(context.Background(), req)
 			}
-			d.sendJSONWithID(protocol.MsgJobDetail, reqID, res)
+			d.sendJSONWithID(protocol.MsgNodeDetail, reqID, res)
 		}()
 	case protocol.MsgProcessKill:
 		p, err := protocol.DecodePayload[protocol.ProcessKillPayload](env)

@@ -28,7 +28,7 @@ func TestClaudeSubagentReader(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	job := protocol.BackgroundJob{ID: "ta", ToolCallID: "ta", AgentTaskID: "a7", Kind: protocol.JobAgent, Background: true}
+	job := protocol.ActivityNode{ID: "ta", ToolCallID: "ta", AgentTaskID: "a7", Kind: protocol.NodeSubagent, Background: true}
 	snap := PollSubagent(context.Background(), "claude", sessionPath, "sess1", job, 0)
 	if !snap.Found || !snap.HasOutput || snap.State != protocol.ActivityWorking || !strings.Contains(snap.Label, "go test") || snap.AgentType != "general-purpose" {
 		t.Fatalf("unexpected snap: %+v", snap)
@@ -69,7 +69,7 @@ func TestCodexSubagentReader(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	job := protocol.BackgroundJob{ID: "sp1", ToolCallID: "sp1", AgentTaskID: childID, Kind: protocol.JobAgent, Background: true}
+	job := protocol.ActivityNode{ID: "sp1", ToolCallID: "sp1", AgentTaskID: childID, Kind: protocol.NodeSubagent, Background: true}
 	snap := PollSubagent(context.Background(), "codex", parentPath, "00000000-0000-0000-0000-000000000001", job, 0)
 	if !snap.Found || !snap.HasOutput || snap.State != protocol.ActivityWorking || !strings.Contains(snap.Label, "go test") {
 		t.Fatalf("unexpected codex snap: %+v", snap)
@@ -91,7 +91,7 @@ func TestCopilotSubagentReader(t *testing.T) {
 	if err := os.WriteFile(eventsPath, []byte(lines), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	job := protocol.BackgroundJob{ID: "call_sub", ToolCallID: "call_sub", AgentTaskID: "ag-1", Kind: protocol.JobAgent, AgentType: "explore"}
+	job := protocol.ActivityNode{ID: "call_sub", ToolCallID: "call_sub", AgentTaskID: "ag-1", Kind: protocol.NodeSubagent, AgentType: "explore"}
 	snap := PollSubagent(context.Background(), "copilot", eventsPath, "sess1", job, 0)
 	if !snap.Found || !snap.HasOutput || snap.State != protocol.ActivityWorking || !strings.Contains(snap.Label, "make lint") {
 		t.Fatalf("unexpected copilot snap: %+v", snap)

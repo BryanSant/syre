@@ -75,8 +75,8 @@ type CommandProgress struct {
 // JobProgress is one unfinished background job (a shell or a sub-agent).
 type JobProgress struct {
 	ID          string    `json:"id"`
-	Kind        JobKind   `json:"kind"`
-	State       JobState  `json:"state"`
+	Kind        NodeKind  `json:"kind"`
+	State       NodeState `json:"state"`
 	Command     string    `json:"command,omitempty"` // command line or title
 	AgentTaskID string    `json:"agent_task_id,omitempty"`
 	ToolCallID  string    `json:"tool_call_id,omitempty"`

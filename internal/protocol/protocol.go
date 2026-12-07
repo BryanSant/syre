@@ -599,14 +599,6 @@ type ExternalSessionPayload struct {
 	// by its own report is reopened on the hub only by ActivityNew. Hook and process-scan
 	// reports leave it "": it does not apply to them.
 	Activity string `json:"activity,omitempty"`
-	// ParentExternalID is the external_id of the owning parent session when this
-	// session was spawned inside another observed session's process tree (including
-	// across different agents, e.g. claude spawning grok).
-	ParentExternalID string `json:"parent_external_id,omitempty"`
-	// HasTranscript reports whether syred has a readable transcript for this session.
-	// Transcript-less child sessions with a parent are folded into the parent's
-	// sub-agents instead of creating standalone Live Work tasks.
-	HasTranscript bool `json:"has_transcript,omitzero"`
 }
 
 // ExternalSessionPayload.Activity values.

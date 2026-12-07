@@ -12,6 +12,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/chat"
 	"github.com/BryanSant/syre/internal/worker/observe"
+	"github.com/BryanSant/syre/internal/worker/ownership"
 	"github.com/BryanSant/syre/internal/worker/shells"
 )
 
@@ -59,6 +60,8 @@ type observedSessions struct {
 	// conversation id; rowJobs is what each row was last sent.
 	jobs    map[string]*sessionJobs
 	rowJobs map[string]*rowJobs
+	// held are row nodes held back for want of their parent.
+	held ownership.Holdback
 }
 
 type observedState struct {

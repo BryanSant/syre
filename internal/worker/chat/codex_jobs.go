@@ -102,7 +102,7 @@ func (s *codexSession) execItem(t *codexTurn, it codexItem, completed bool) bool
 	}
 	e := s.execs[it.ID]
 	if !completed {
-		if e == nil && len(s.execs) < protocol.MaxJobs*4 {
+		if e == nil && len(s.execs) < protocol.MaxNodes*4 {
 			cmd := it.Command
 			if len(it.CommandActions) == 1 && it.CommandActions[0].Command != "" {
 				cmd = it.CommandActions[0].Command

@@ -633,65 +633,55 @@ func ancestorChain(pid int, parent map[int]int) []int {
 	return out
 }
 
-// resolveParentAndTranscript populates ParentExternalID (by walking p's process
-// ancestors against all known session PIDs, including across different agents) and
-// HasTranscript (whether syred knows a readable transcript for p).
-func (s *SessionDiscovery) resolveParentAndTranscript(p *protocol.ExternalSessionPayload) {
-	if p.Source == "transcript" {
-		p.HasTranscript = true
-	} else if s.observed != nil && s.observed.hasTranscript(p.ExternalID) {
-		p.HasTranscript = true
-	}
-
+// nested reports a hook or process-scan session whose agent runs under another
+// session's agent (walking p's process ancestors against every known session's process,
+// across agents): it is a node of that session's tree, never a row of its own. A
+// transcript-observed row is never nested (ownership.Rows already decided).
+func (s *SessionDiscovery) nested(p protocol.ExternalSessionPayload) bool {
 	var anc []int
+	s.mu.Lock()
 	switch p.Source {
-	case "transcript":
-		if s.observed != nil {
-			anc = s.observed.ancestorsOf(p.ExternalID)
-		}
 	case "hook":
-		s.mu.Lock()
-		if meta, ok := s.hookMeta[p.ExternalID]; ok && len(meta.ancestors) > 0 {
+		if meta, ok := s.hookMeta[p.ExternalID]; ok {
 			anc = append([]int(nil), meta.ancestors...)
 		}
-		s.mu.Unlock()
 	case "passive":
-		s.mu.Lock()
-		if a := s.passiveAncestors[p.ExternalID]; len(a) > 0 {
-			anc = append([]int(nil), a...)
-		}
-		s.mu.Unlock()
+		anc = append([]int(nil), s.passiveAncestors[p.ExternalID]...)
 	}
+	s.mu.Unlock()
 	if len(anc) == 0 {
-		return
+		return false
 	}
-	pids := s.observedPIDs()
-	if len(pids) == 0 {
-		return
-	}
-	pidToExt := make(map[int]string, len(pids))
-	for extID, pid := range pids {
+	pids := map[int]bool{}
+	for extID, pid := range s.observedPIDs() {
 		if pid > 0 && extID != p.ExternalID {
-			pidToExt[pid] = extID
+			pids[pid] = true
 		}
 	}
 	for _, a := range anc {
-		if parentExt, ok := pidToExt[a]; ok {
-			p.ParentExternalID = parentExt
-			return
+		if pids[a] {
+			return true
 		}
 	}
+	return false
 }
 
 func (s *SessionDiscovery) emitIfChanged(p protocol.ExternalSessionPayload) {
-	s.resolveParentAndTranscript(&p)
+	if s.nested(p) {
+		s.mu.Lock()
+		prev, exists := s.activeExternal[p.ExternalID]
+		delete(s.activeExternal, p.ExternalID)
+		s.mu.Unlock()
+		if exists && prev.Status != "done" && s.emit != nil {
+			// Reported as a row before its root was known: that row ends.
+			prev.Status, prev.Tool = "done", ""
+			s.emit(prev)
+		}
+		return
+	}
 	s.mu.Lock()
 	prev, exists := s.activeExternal[p.ExternalID]
-	if p.ParentExternalID == "" && exists && prev.ParentExternalID != "" && p.Status == protocol.ChatStatusDone {
-		// Preserve parent link on final done transition (hookMeta/passiveAncestors may have been cleared).
-		p.ParentExternalID = prev.ParentExternalID
-	}
-	changed := !exists || prev.Status != p.Status || prev.Tool != p.Tool || prev.Event != p.Event || prev.Cwd != p.Cwd || prev.Branch != p.Branch || prev.Model != p.Model || prev.Waiting != p.Waiting || prev.ParentExternalID != p.ParentExternalID || prev.HasTranscript != p.HasTranscript || len(p.ChangedFiles) > 0 || (p.Title != "" && p.Title != prev.Title) || (p.Summary != "" && p.Summary != prev.Summary) || (p.Settlement != "" && p.Settlement != prev.Settlement)
+	changed := !exists || prev.Status != p.Status || prev.Tool != p.Tool || prev.Event != p.Event || prev.Cwd != p.Cwd || prev.Branch != p.Branch || prev.Model != p.Model || prev.Waiting != p.Waiting || len(p.ChangedFiles) > 0 || (p.Title != "" && p.Title != prev.Title) || (p.Summary != "" && p.Summary != prev.Summary) || (p.Settlement != "" && p.Settlement != prev.Settlement)
 	if changed {
 		s.activeExternal[p.ExternalID] = p
 	}
