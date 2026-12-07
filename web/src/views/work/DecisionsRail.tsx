@@ -4,6 +4,7 @@ import { ActionsTimeline } from '../../features/control/ActionsTimeline';
 import { DecisionGroup } from '../../features/decisions/DecisionGroup';
 import { DecisionItem } from '../../features/decisions/DecisionItem';
 import { Icon } from '../../shared/Icon';
+import { createFlip } from '../../shared/motion/motion';
 import { Tooltip } from '../../shared/Tooltip';
 
 export interface DecisionsRailProps {
@@ -25,6 +26,19 @@ export function DecisionsRail(props: DecisionsRailProps) {
       if (app.decisions.count() > 0) app.decisions.now.set(Date.now());
     }, 1_000);
     return () => clearInterval(timer);
+  });
+
+  // A decision glides as it moves between the segments (waiting, decided) and fades in
+  // and out as it arrives and goes.
+  let railEl: HTMLDivElement | undefined;
+  createFlip({
+    host: () => railEl,
+    keys: () => [
+      ...app.decisions.autoDecidingEntries().map((it) => `d:${it.key}`),
+      ...app.decisions.waitingEntries().map((it) => `d:${it.key}`),
+      ...app.decisions.recentDecided().map((e) => `d:${e.key}`),
+      ...app.decisions.holds().map((h) => `hold:${h.sid}`),
+    ],
   });
 
   return (
@@ -57,6 +71,9 @@ export function DecisionsRail(props: DecisionsRailProps) {
       </div>
 
       <div
+        ref={(el) => {
+          railEl = el;
+        }}
         class="flex-1 min-h-0 overflow-y-auto px-3 pt-1.5 pb-4"
         role="region"
         aria-labelledby="sy-decisions-heading"
@@ -87,19 +104,17 @@ export function DecisionsRail(props: DecisionsRailProps) {
               <ul class="m-0 p-0 list-none space-y-1.5">
                 <For each={app.decisions.autoDecidingEntries()} keyed={(it) => it.key}>
                   {(item) => (
-                    <li class="sy-row">
-                      <div class="sy-row-inner">
-                        <Show
-                          when={item().kind === 'group' ? item() : undefined}
-                          fallback={
-                            <DecisionItem
-                              entry={item().kind === 'single' ? (item() as { kind: 'single'; entry: typeof app.decisions.entries extends () => (infer E)[] ? E : never }).entry : (item() as { kind: 'group'; entries: (typeof app.decisions.entries extends () => (infer E)[] ? E : never)[] }).entries[0]}
-                            />
-                          }
-                        >
-                          {(grp) => <DecisionGroup group={grp() as Extract<ReturnType<typeof item>, { kind: 'group' }>} />}
-                        </Show>
-                      </div>
+                    <li data-flip-id={`d:${item().key}`}>
+                      <Show
+                        when={item().kind === 'group' ? item() : undefined}
+                        fallback={
+                          <DecisionItem
+                            entry={item().kind === 'single' ? (item() as { kind: 'single'; entry: typeof app.decisions.entries extends () => (infer E)[] ? E : never }).entry : (item() as { kind: 'group'; entries: (typeof app.decisions.entries extends () => (infer E)[] ? E : never)[] }).entries[0]}
+                          />
+                        }
+                      >
+                        {(grp) => <DecisionGroup group={grp() as Extract<ReturnType<typeof item>, { kind: 'group' }>} />}
+                      </Show>
                     </li>
                   )}
                 </For>
@@ -115,19 +130,17 @@ export function DecisionsRail(props: DecisionsRailProps) {
               <ul class="m-0 p-0 list-none space-y-1.5">
                 <For each={app.decisions.waitingEntries()} keyed={(it) => it.key}>
                   {(item) => (
-                    <li class="sy-row">
-                      <div class="sy-row-inner">
-                        <Show
-                          when={item().kind === 'group' ? item() : undefined}
-                          fallback={
-                            <DecisionItem
-                              entry={item().kind === 'single' ? (item() as { kind: 'single'; entry: typeof app.decisions.entries extends () => (infer E)[] ? E : never }).entry : (item() as { kind: 'group'; entries: (typeof app.decisions.entries extends () => (infer E)[] ? E : never)[] }).entries[0]}
-                            />
-                          }
-                        >
-                          {(grp) => <DecisionGroup group={grp() as Extract<ReturnType<typeof item>, { kind: 'group' }>} />}
-                        </Show>
-                      </div>
+                    <li data-flip-id={`d:${item().key}`}>
+                      <Show
+                        when={item().kind === 'group' ? item() : undefined}
+                        fallback={
+                          <DecisionItem
+                            entry={item().kind === 'single' ? (item() as { kind: 'single'; entry: typeof app.decisions.entries extends () => (infer E)[] ? E : never }).entry : (item() as { kind: 'group'; entries: (typeof app.decisions.entries extends () => (infer E)[] ? E : never)[] }).entries[0]}
+                          />
+                        }
+                      >
+                        {(grp) => <DecisionGroup group={grp() as Extract<ReturnType<typeof item>, { kind: 'group' }>} />}
+                      </Show>
                     </li>
                   )}
                 </For>
@@ -143,10 +156,8 @@ export function DecisionsRail(props: DecisionsRailProps) {
               <ul class="m-0 p-0 list-none space-y-1.5">
                 <For each={app.decisions.recentDecided()} keyed={(e) => e.key}>
                   {(entry) => (
-                    <li class="sy-row">
-                      <div class="sy-row-inner">
-                        <DecisionItem entry={entry()} />
-                      </div>
+                    <li data-flip-id={`d:${entry().key}`}>
+                      <DecisionItem entry={entry()} />
                     </li>
                   )}
                 </For>
@@ -161,25 +172,23 @@ export function DecisionsRail(props: DecisionsRailProps) {
             <ul class="m-0 p-0 list-none space-y-1.5">
               <For each={app.decisions.holds()}>
                 {(h) => (
-                  <li class="sy-row" data-hold={h.sid}>
-                    <div class="sy-row-inner">
-                      <div class="flex items-start gap-2 rounded-[var(--sy-radius-md)] px-2.5 py-2 fs-12 bg-[var(--sy-raised)]">
-                        <Icon name="lock" size={12} />
-                        <span class="flex-1 min-w-0 break-words text-[var(--sy-text-secondary)]">
-                          {h.summary}
-                        </span>
-                        <Tooltip text="Allow automatic actions here again">
-                          <button
-                            type="button"
-                            class="sy-btn sy-btn-sm shrink-0"
-                            data-testid={`hold-release-${h.sid}`}
-                            disabled={app.control.isBusy(h.id)}
-                            onClick={() => void app.control.releaseHold(h)}
-                          >
-                            Release
-                          </button>
-                        </Tooltip>
-                      </div>
+                  <li data-hold={h.sid} data-flip-id={`hold:${h.sid}`}>
+                    <div class="flex items-start gap-2 rounded-[var(--sy-radius-md)] px-2.5 py-2 fs-12 bg-[var(--sy-raised)]">
+                      <Icon name="lock" size={12} />
+                      <span class="flex-1 min-w-0 break-words text-[var(--sy-text-secondary)]">
+                        {h.summary}
+                      </span>
+                      <Tooltip text="Allow automatic actions here again">
+                        <button
+                          type="button"
+                          class="sy-btn sy-btn-sm shrink-0"
+                          data-testid={`hold-release-${h.sid}`}
+                          disabled={app.control.isBusy(h.id)}
+                          onClick={() => void app.control.releaseHold(h)}
+                        >
+                          Release
+                        </button>
+                      </Tooltip>
                     </div>
                   </li>
                 )}

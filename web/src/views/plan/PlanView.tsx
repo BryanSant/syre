@@ -7,6 +7,7 @@ import { isApplePlatform, shortcutLabel } from '../../layout/hotkey.service';
 import { displayId } from '../../shared/DisplayId';
 import { Icon } from '../../shared/Icon';
 import { IssueId } from '../../shared/IssueId';
+import { ENTER_POP, createFlip } from '../../shared/motion/motion';
 import { ControlLabel } from '../ControlLabel';
 import { ItemSpinner } from '../ItemSpinner';
 import { PaneSash } from '../PaneSash';
@@ -37,7 +38,6 @@ export const COLUMN_LABELS: Record<BoardColumn, string> = {
 
 const VIEW_KEY = 'syre.plan.view';
 const LANE_KEY = 'syre.plan.lanes';
-const FLIP_EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
 function loadView(): 'board' | 'list' {
   try {
@@ -55,12 +55,6 @@ function loadLane(): SwimlaneBy | null {
     // ignore
   }
   return null;
-}
-
-function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    : false;
 }
 
 function leaseLine(card: BoardCard): string {
@@ -247,99 +241,18 @@ export function PlanView() {
     return () => observer.disconnect();
   });
 
-  // Lightweight FLIP animation for cards moving between columns/lanes on the board.
+  // Cards glide when they change column or lane on the board.
   let boardEl: HTMLDivElement | undefined;
-  let prevPositions = new Map<string, { left: number; top: number }>();
-  const activeAnims = new WeakMap<HTMLElement, Animation>();
-  let lastReset: SwimlaneBy | null = null;
-  let flipInitialized = false;
-
-  createEffect(
-    () => ({ b: board(), lane: laneBy(), v: view() }),
-    ({ lane, v }) => {
-      if (v !== 'board' || !boardEl) {
-        prevPositions.clear();
-        flipInitialized = false;
-        return;
-      }
-      if (lastReset !== null && lane !== lastReset) {
-        prevPositions.clear();
-        flipInitialized = false;
-      }
-      lastReset = lane;
-
-      const host = boardEl;
-      const hostRect = host.getBoundingClientRect();
-      const scrollLeft = host.scrollLeft;
-      const scrollTop = host.scrollTop;
-      const toPos = (r: DOMRect) => ({
-        left: r.left - hostRect.left + scrollLeft,
-        top: r.top - hostRect.top + scrollTop,
-      });
-
-      const nodes = host.querySelectorAll<HTMLElement>('[data-flip-id]');
-      const nextPositions = new Map<string, { left: number; top: number }>();
-      const moves: Array<{ el: HTMLElement; dx: number; dy: number }> = [];
-      const entered: HTMLElement[] = [];
-      const shouldAnimate = flipInitialized && !prefersReducedMotion();
-
-      for (const node of nodes) {
-        const id = node.dataset['flipId'];
-        if (!id) continue;
-        const running = activeAnims.get(node);
-        const visualPos = running ? toPos(node.getBoundingClientRect()) : null;
-        if (running) {
-          running.cancel();
-          activeAnims.delete(node);
-        }
-        const rect = node.getBoundingClientRect();
-        if (rect.width === 0 && rect.height === 0) continue;
-        const pos = toPos(rect);
-        nextPositions.set(id, pos);
-        if (!shouldAnimate) continue;
-        const prev = visualPos ?? prevPositions.get(id);
-        if (prev) {
-          const dx = prev.left - pos.left;
-          const dy = prev.top - pos.top;
-          if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moves.push({ el: node, dx, dy });
-        } else {
-          entered.push(node);
-        }
-      }
-
-      prevPositions = nextPositions;
-      flipInitialized = true;
-
-      for (const { el, dx, dy } of moves) {
-        if (typeof el.animate !== 'function') continue;
-        const anim = el.animate(
-          [
-            { transform: `translate3d(${dx}px, ${dy}px, 0)` },
-            { transform: 'translate3d(0, 0, 0)' },
-          ],
-          { duration: 210, easing: FLIP_EASE_OUT },
-        );
-        activeAnims.set(el, anim);
-        anim.onfinish = () => {
-          if (activeAnims.get(el) === anim) activeAnims.delete(el);
-        };
-      }
-      for (const el of entered) {
-        if (typeof el.animate !== 'function') continue;
-        const anim = el.animate(
-          [
-            { opacity: 0, transform: 'scale(0.98)' },
-            { opacity: 1, transform: 'scale(1)' },
-          ],
-          { duration: 160, easing: FLIP_EASE_OUT },
-        );
-        activeAnims.set(el, anim);
-        anim.onfinish = () => {
-          if (activeAnims.get(el) === anim) activeAnims.delete(el);
-        };
-      }
+  createFlip({
+    host: () => boardEl,
+    keys: () => {
+      const b = board();
+      return b.lanes.flatMap((lane) => b.columns.flatMap((c) => lane.cells[c].map((card) => `${lane.key}/${c}/${card.id}`)));
     },
-  );
+    enabled: () => view() === 'board',
+    reset: () => laneBy(),
+    enter: ENTER_POP,
+  });
 
   /** New task: the project the board is showing (docs/design/work-context.md). */
   const newTaskContext = (): EntryContext => boardContext(selectedIssue());

@@ -24,6 +24,7 @@ import { displayId } from '../../shared/DisplayId';
 import { pathParts } from '../../shared/file-path/path-display';
 import type { FileViewRequest } from '../../shared/file-viewer/file-view-model';
 import { Icon } from '../../shared/Icon';
+import { ENTER_POP, createFlip } from '../../shared/motion/motion';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { Tooltip } from '../../shared/Tooltip';
 import { PaneSash } from '../PaneSash';
@@ -244,6 +245,13 @@ export function WorkView() {
 
   const orchestratorTab = createMemo(() => tabs()[0]);
   const scrollableTabs = createMemo(() => tabs().slice(1));
+
+  // Tabs slide over when one opens, closes or moves, and fade in and out.
+  createFlip({
+    host: () => tabTrackEl,
+    keys: () => scrollableTabs().map((t) => t.id),
+    enter: ENTER_POP,
+  });
   const scrollableTabIds = createMemo(() => {
     const renaming = renamingTabId();
     const ids = scrollableTabs()
@@ -804,9 +812,9 @@ export function WorkView() {
                           : item.sid;
                     };
                     return (
-                      <div class="sy-tab-slot shrink-0">
+                      <div class="shrink-0" data-flip-id={t().id}>
                         <div
-                          class="sy-tab-inner relative flex items-center"
+                          class="relative flex items-center"
                           data-tab={dataTab()}
                           onContextMenu={(ev) => openTabMenu(t(), ev)}
                         >

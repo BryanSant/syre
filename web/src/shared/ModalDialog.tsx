@@ -1,7 +1,8 @@
 import { Dialog } from '@kobalte/core/dialog';
-import { Show, createEffect, untrack } from 'solid-js';
+import { Show, createEffect, onSettled, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Icon } from './Icon';
+import { fadeOutDetached } from './motion/motion';
 
 export type ModalAlign = 'center' | 'top' | 'sheet';
 
@@ -36,12 +37,39 @@ export interface ModalDialogProps {
 }
 
 /**
+ * The panel leaving: a dialog lifts a little, a sheet sinks toward the bottom edge. On
+ * `transform`, which composes with the centering `translate` of the panel's classes.
+ */
+const PANEL_OUT: Keyframe[] = [
+  { opacity: 1, transform: 'none' },
+  { opacity: 0, transform: 'translateY(-4px) scale(0.98)' },
+];
+const SHEET_OUT: Keyframe[] = [
+  { opacity: 1, transform: 'none' },
+  { opacity: 0, transform: 'translateY(24px)' },
+];
+
+/**
+ * Lives inside the dialog's portal, so it is disposed whenever the dialog goes, whether it
+ * closed or its owner unmounted it, and the backdrop and panel then fade out.
+ */
+function FadeOnClose(props: { surfaces: () => Array<HTMLElement | undefined>; sheet: boolean }) {
+  onSettled(() => () => {
+    const [overlay, panel] = props.surfaces();
+    const sheet = untrack(() => props.sheet);
+    fadeOutDetached([overlay, panel], [undefined, sheet ? SHEET_OUT : PANEL_OUT]);
+  });
+  return null;
+}
+
+/**
  * Accessible modal / bottom-sheet shell built on `@kobalte/core/dialog`.
  * Provides inert background, focus trap, Escape & backdrop dismissal, focus restoration,
  * and `[data-dialog-focus]` / `[autofocus]` initial focus preference.
  */
 export function ModalDialog(props: ModalDialogProps) {
   let contentEl: HTMLElement | undefined;
+  let overlayEl: HTMLElement | undefined;
   let previouslyFocused: HTMLElement | null = null;
 
   const capturePreviouslyFocused = () => {
@@ -129,7 +157,13 @@ export function ModalDialog(props: ModalDialogProps) {
   return (
     <Dialog open={props.open} onOpenChange={(next) => props.onOpenChange(next)} modal={true}>
       <Dialog.Portal>
-        <Dialog.Overlay class="sy-backdrop fixed inset-0 z-40" />
+        <FadeOnClose surfaces={() => [overlayEl, contentEl]} sheet={align() === 'sheet'} />
+        <Dialog.Overlay
+          ref={(el) => {
+            overlayEl = el;
+          }}
+          class="sy-backdrop fixed inset-0 z-40"
+        />
         <Dialog.Content
           ref={(el) => {
             contentEl = el;

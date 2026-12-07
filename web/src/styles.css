@@ -534,86 +534,6 @@ body.sy-resizing-col * {
   }
 }
 
-@keyframes sy-dialog-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes sy-modal-out {
-  from {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
-}
-
-dialog.sy-dialog.sy-dialog-leaving {
-  pointer-events: none;
-  animation: sy-dialog-out var(--sy-dur-exit) ease-in both;
-}
-
-dialog.sy-dialog.sy-dialog-leaving .sy-modal {
-  animation: sy-modal-out var(--sy-dur-exit) ease-in both;
-}
-
-@keyframes sy-toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes sy-toast-out {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
-.sy-toast-enter {
-  animation: sy-toast-in var(--sy-dur-pop) var(--sy-ease-out) both;
-}
-
-.sy-toast-leave {
-  pointer-events: none;
-  animation: sy-toast-out var(--sy-dur-exit) ease-in both;
-}
-
-/* Native <dialog> used by app-modal-dialog: transparent full-viewport host in the top
-   layer; the .sy-backdrop / .sy-modal children provide the visuals. */
-dialog.sy-dialog {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  overflow: hidden;
-}
-dialog.sy-dialog::backdrop {
-  background: transparent;
-}
-
 /* Visually hidden but available to assistive technology. */
 .sy-sr-only {
   position: absolute;
@@ -1233,132 +1153,15 @@ select.sy-field option {
   animation: sy-mic-ring 1.5s var(--sy-ease-out) infinite;
 }
 
-/* ---------- Universal content motion primitives ---------- */
-.sy-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 1fr;
-}
-.sy-row > * {
-  min-width: 0;
-  min-height: 0;
 }
 
-.sy-tab-slot {
-  display: grid;
-  grid-template-columns: 1fr;
-}
-.sy-tab-slot > .sy-tab-inner {
-  min-width: 0;
-}
-
-@keyframes sy-row-in {
-  from {
-    grid-template-rows: 0fr;
-    opacity: 0;
-    transform: translateY(-4px);
-    margin-top: 0;
-    margin-bottom: 0;
-  }
-  to {
-    grid-template-rows: 1fr;
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@keyframes sy-row-out {
-  from {
-    grid-template-rows: 1fr;
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
-    grid-template-rows: 0fr;
-    opacity: 0;
-    transform: translateY(-4px);
-    margin-top: 0;
-    margin-bottom: 0;
-    padding-top: 0;
-    padding-bottom: 0;
-  }
-}
-
-@keyframes sy-tab-in {
-  from {
-    grid-template-columns: 0fr;
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    grid-template-columns: 1fr;
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-@keyframes sy-tab-out {
-  from {
-    grid-template-columns: 1fr;
-    opacity: 1;
-    transform: scale(1);
-  }
-  to {
-    grid-template-columns: 0fr;
-    opacity: 0;
-    transform: scale(0.96);
-  }
-}
-
-@keyframes sy-fade-in {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@keyframes sy-fade-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
-/* Only animate inside containers that have passed initial paint (.sy-motion-ready). */
-.sy-motion-ready .sy-row-enter {
-  animation: sy-row-in 180ms var(--sy-ease-out) both;
-}
-.sy-motion-ready .sy-row-enter > *,
-.sy-motion-ready .sy-row-leave > * {
-  overflow: hidden;
-}
-.sy-motion-ready .sy-row-leave {
-  pointer-events: none;
-  animation: sy-row-out var(--sy-dur-exit) var(--sy-ease-out) both;
-}
-
-.sy-motion-ready .sy-tab-enter {
-  animation: sy-tab-in 170ms var(--sy-ease-out) both;
-}
-.sy-motion-ready .sy-tab-enter > .sy-tab-inner,
-.sy-motion-ready .sy-tab-leave > .sy-tab-inner {
-  overflow: hidden;
-}
-.sy-motion-ready .sy-tab-leave {
-  pointer-events: none;
-  animation: sy-tab-out var(--sy-dur-exit) var(--sy-ease-out) both;
-}
-
-.sy-motion-ready .sy-fade-enter {
-  animation: sy-fade-in var(--sy-dur-base) var(--sy-ease-out) both;
-}
-.sy-motion-ready .sy-fade-leave {
-  pointer-events: none;
-  animation: sy-fade-out var(--sy-dur-exit) ease-in both;
-}
+/* Something motion.ts keeps on screen while it fades out: its own CSS animations would
+   replay when it is put back, so they stop. */
+[data-leaving],
+[data-leaving]::before,
+[data-leaving] * {
+  animation: none !important;
+  transition: none !important;
 }
 
 /* Decisions high-visibility attention cues: Tier 1 arrival & Tier 2 escalation */
@@ -1490,16 +1293,7 @@ select.sy-field option {
   .sy-backdrop,
   .sy-modal,
   .sy-drawer-bottom,
-  .sy-row-enter,
-  .sy-row-leave,
-  .sy-tab-enter,
-  .sy-tab-leave,
-  .sy-fade-enter,
-  .sy-fade-leave,
-  .sy-toast-enter,
-  .sy-toast-leave,
-  dialog.sy-dialog.sy-dialog-leaving,
-  dialog.sy-dialog.sy-dialog-leaving .sy-modal {
+  [data-popper-positioner]::before {
     animation: none !important;
     transition: none !important;
   }
@@ -1549,9 +1343,25 @@ select.sy-field option {
    reach and always on screen, instead of hanging off its trigger past the screen edge.
    Unlayered, so it wins over the panel's placement and width utilities. */
 @media (max-width: 767px) {
-  .sy-popover-panel {
+  /* Kobalte places the panel's wrapper with a transform, which would pin a fixed panel to
+     the wrapper instead of the screen: the wrapper itself becomes the sheet's frame. */
+  [data-popper-positioner]:has(> .sy-popover-panel) {
+    position: fixed !important;
+    inset: auto 8px calc(8px + env(safe-area-inset-bottom, 0px)) 8px !important;
+    transform: none !important;
+    min-width: 0 !important;
+  }
+  /* The scrim behind the sheet. The popover is modal on phones, so a tap on the scrim
+     closes it without reaching what is underneath. */
+  [data-popper-positioner]:has(> .sy-popover-panel)::before {
+    content: '';
     position: fixed;
-    inset: auto 8px calc(8px + env(safe-area-inset-bottom, 0px)) 8px;
+    inset: 0;
+    z-index: -1;
+    background: var(--sy-backdrop-bg);
+    animation: sy-backdrop-in var(--sy-dur-base) var(--sy-ease-out) both;
+  }
+  .sy-popover-panel {
     width: auto;
     min-width: 0;
     max-width: none;

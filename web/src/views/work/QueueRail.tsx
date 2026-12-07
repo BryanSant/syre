@@ -19,6 +19,7 @@ import { AGENT_MARKS } from '../../shared/agent-marks';
 import type { ContextMenuEntry } from '../../shared/context-menu/context-menu.models';
 import { Icon } from '../../shared/Icon';
 import { IssueId } from '../../shared/IssueId';
+import { createFlip } from '../../shared/motion/motion';
 import {
   SPINNER_LABEL_COLORS,
   SPINNER_WORDS,
@@ -477,6 +478,21 @@ export function QueueRail(props: QueueRailProps) {
   };
 
   const isExpanded = (key: string) => !!expanded()[key];
+
+  // Lines glide when they change place (a task starting moves it from queued to running,
+  // a project with news moves up) and fade in and out as they come and go.
+  let queueEl: HTMLElement | undefined;
+  createFlip({
+    host: () => queueEl,
+    keys: () =>
+      groups().flatMap((g) => [
+        `group:${g.key}`,
+        ...g.inFlight.map((l) => l.key),
+        ...(isExpanded(g.key) ? g.queued.map((l) => l.key) : []),
+        ...g.done.map((l) => l.key),
+      ]),
+    reset: () => view(),
+  });
   const toggleExpanded = (key: string) =>
     setExpanded((m) => ({ ...m, [key]: !m[key] }));
 
@@ -737,6 +753,9 @@ export function QueueRail(props: QueueRailProps) {
           }
         >
           <nav
+            ref={(el) => {
+              queueEl = el;
+            }}
             class="sy-queue-scroll flex-1 min-h-0 overflow-y-auto px-2 pb-3"
             aria-labelledby="sy-queue-heading"
             data-testid="queue"
@@ -747,202 +766,193 @@ export function QueueRail(props: QueueRailProps) {
               </div>
             </Show>
 
-            <For each={groups()}>
+            <For each={groups()} keyed={(g) => g.key}>
               {(p) => {
-                const m = () => machineOf(p);
+                const m = () => machineOf(p());
                 return (
                   <section
-                    class="sy-queue-project sy-row"
-                    aria-labelledby={`sy-queue-${p.key}`}
-                    data-project={view() === 'project' ? p.name : undefined}
-                    data-machine={view() === 'machine' ? p.name : undefined}
+                    class="sy-queue-project"
+                    data-flip-id={`group:${p().key}`}
+                    aria-labelledby={`sy-queue-${p().key}`}
+                    data-project={view() === 'project' ? p().name : undefined}
+                    data-machine={view() === 'machine' ? p().name : undefined}
                   >
-                    <div class="sy-row-inner">
-                      <div class="px-2 flex flex-col gap-[3px]">
-                        <div class="flex items-center gap-2">
-                          <Show when={m()?.machine}>
-                            {(mach) => <LoadAvatar machine={mach()} size={16} shape="round" />}
-                          </Show>
-                          <h3
-                            class="m-0 fs-13.5 font-semibold text-[var(--sy-text)] truncate"
-                            id={`sy-queue-${p.key}`}
-                          >
-                            {p.name}
-                          </h3>
-                          <Show when={m() ? statusText(m()!) : ''}>
-                            {(st) => (
-                              <span
-                                class="fs-11 text-[var(--sy-text-muted)] shrink-0"
-                                data-testid="machine-status"
-                              >
-                                {st()}
-                              </span>
-                            )}
-                          </Show>
-                          <Show when={p.total}>
-                            <span class="ml-auto font-mono-ide fs-11 text-[var(--sy-text-muted)] shrink-0">
-                              {p.total} {p.total === 1 ? 'task' : 'tasks'}
-                            </span>
-                          </Show>
-                        </div>
-
-                        <Show when={p.headline}>
-                          <p
-                            class="m-0 fs-12.5 leading-snug text-[var(--sy-text-secondary)]"
-                            data-testid="project-headline"
-                          >
-                            {p.headline}
-                            <Show when={p.headlineByOrchestrator}>
-                              {' '}
-                              <Tooltip text="Headline written by the orchestrator">
-                                <span class="fs-11 text-[var(--sy-text-muted)]" aria-hidden="true">
-                                  ✦
-                                </span>
-                              </Tooltip>
-                              <span class="sy-sr-only">(written by the orchestrator)</span>
-                            </Show>
-                          </p>
+                    <div class="px-2 flex flex-col gap-[3px]">
+                      <div class="flex items-center gap-2">
+                        <Show when={m()?.machine}>
+                          {(mach) => <LoadAvatar machine={mach()} size={16} shape="round" />}
                         </Show>
-
-                        <div
-                          class="sy-queue-cats"
-                          role="group"
-                          aria-label={`${p.name} status counts (last 24 hours)`}
-                          data-testid="project-scoreboard-strip"
+                        <h3
+                          class="m-0 fs-13.5 font-semibold text-[var(--sy-text)] truncate"
+                          id={`sy-queue-${p().key}`}
                         >
-                          <For each={SCOREBOARD_CATEGORIES}>
-                            {(cat) => {
-                              const count = () => p.counts[cat.id];
-                              return (
-                                <button
-                                  type="button"
-                                  class={[
-                                    'sy-focusable sy-queue-cat',
-                                    `sy-queue-cat-${cat.id}`,
-                                    count() > 0 ? 'sy-queue-cat-nonzero' : 'sy-queue-cat-zero',
-                                  ]}
-                                  data-category={cat.id}
-                                  aria-label={`${cat.label}: ${count()} in the last 24 hours`}
-                                  onClick={() => openScoreboard(p, cat.id)}
-                                >
-                                  <span class="sy-queue-cat-label">{cat.label}</span>
-                                  <Show when={count() > 0}>
-                                    <span
-                                      class="sy-queue-cat-badge font-mono-ide"
-                                      data-testid={`cat-count-${cat.id}`}
-                                      aria-hidden="true"
-                                    >
-                                      {formatBadgeCount(count())}
-                                    </span>
-                                  </Show>
-                                </button>
-                              );
-                            }}
-                          </For>
-                        </div>
+                          {p().name}
+                        </h3>
+                        <Show when={m() ? statusText(m()!) : ''}>
+                          {(st) => (
+                            <span
+                              class="fs-11 text-[var(--sy-text-muted)] shrink-0"
+                              data-testid="machine-status"
+                            >
+                              {st()}
+                            </span>
+                          )}
+                        </Show>
+                        <Show when={p().total}>
+                          <span class="ml-auto font-mono-ide fs-11 text-[var(--sy-text-muted)] shrink-0">
+                            {p().total} {p().total === 1 ? 'task' : 'tasks'}
+                          </span>
+                        </Show>
                       </div>
 
-                      <ul class="m-0 mt-1 p-0 list-none flex flex-col gap-px">
-                        <For each={p.inFlight}>
-                          {(l) => (
-                            <li class="sy-row" data-flip-id={l.key}>
-                              <div class="sy-row-inner">
-                                <QueueLine
-                                  line={l}
-                                  view={view()}
-                                  activeId={props.activeId ?? ''}
-                                  focusedSub={focusedSub}
-                                  osIcon={osIcon}
-                                  osTip={osTip}
-                                  isChildrenCollapsed={isChildrenCollapsed}
-                                  toggleChildren={toggleChildren}
-                                  spinnerDetailFor={spinnerDetailFor}
-                                  isChildActive={isChildActive}
-                                  onOpenLine={openLine}
-                                  onOpenDecision={openDecision}
-                                  onLineContextMenu={onLineContextMenu}
-                                />
-                              </div>
-                            </li>
-                          )}
-                        </For>
+                      <Show when={p().headline}>
+                        <p
+                          class="m-0 fs-12.5 leading-snug text-[var(--sy-text-secondary)]"
+                          data-testid="project-headline"
+                        >
+                          {p().headline}
+                          <Show when={p().headlineByOrchestrator}>
+                            {' '}
+                            <Tooltip text="Headline written by the orchestrator">
+                              <span class="fs-11 text-[var(--sy-text-muted)]" aria-hidden="true">
+                                ✦
+                              </span>
+                            </Tooltip>
+                            <span class="sy-sr-only">(written by the orchestrator)</span>
+                          </Show>
+                        </p>
+                      </Show>
 
-                        <Show when={p.queued.length > 0}>
-                          <li class="sy-row">
-                            <div class="sy-row-inner">
+                      <div
+                        class="sy-queue-cats"
+                        role="group"
+                        aria-label={`${p().name} status counts (last 24 hours)`}
+                        data-testid="project-scoreboard-strip"
+                      >
+                        <For each={SCOREBOARD_CATEGORIES}>
+                          {(cat) => {
+                            const count = () => p().counts[cat.id];
+                            return (
                               <button
                                 type="button"
-                                class="sy-focusable sy-queue-more"
-                                aria-expanded={isExpanded(p.key) ? 'true' : 'false'}
-                                aria-controls={`sy-queue-q-${p.key}`}
-                                data-testid="queued-toggle"
-                                onClick={() => toggleExpanded(p.key)}
+                                class={[
+                                  'sy-focusable sy-queue-cat',
+                                  `sy-queue-cat-${cat.id}`,
+                                  count() > 0 ? 'sy-queue-cat-nonzero' : 'sy-queue-cat-zero',
+                                ]}
+                                data-category={cat.id}
+                                aria-label={`${cat.label}: ${count()} in the last 24 hours`}
+                                onClick={() => openScoreboard(p(), cat.id)}
                               >
-                                <span aria-hidden="true">{isExpanded(p.key) ? '▾' : '▸'}</span>
-                                <span class="truncate">
-                                  {isExpanded(p.key) ? 'hide queued' : queuedLabel(p)}
-                                </span>
+                                <span class="sy-queue-cat-label">{cat.label}</span>
+                                <Show when={count() > 0}>
+                                  <span
+                                    class="sy-queue-cat-badge font-mono-ide"
+                                    data-testid={`cat-count-${cat.id}`}
+                                    aria-hidden="true"
+                                  >
+                                    {formatBadgeCount(count())}
+                                  </span>
+                                </Show>
                               </button>
+                            );
+                          }}
+                        </For>
+                      </div>
+                    </div>
+
+                    <ul class="m-0 mt-1 p-0 list-none flex flex-col gap-px">
+                      <For each={p().inFlight} keyed={(l) => l.key}>
+                        {(l) => (
+                          <li data-flip-id={l().key}>
+                              <QueueLine
+                                line={l()}
+                                view={view()}
+                                activeId={props.activeId ?? ''}
+                                focusedSub={focusedSub}
+                                osIcon={osIcon}
+                                osTip={osTip}
+                                isChildrenCollapsed={isChildrenCollapsed}
+                                toggleChildren={toggleChildren}
+                                spinnerDetailFor={spinnerDetailFor}
+                                isChildActive={isChildActive}
+                                onOpenLine={openLine}
+                                onOpenDecision={openDecision}
+                                onLineContextMenu={onLineContextMenu}
+                              />
+                          </li>
+                        )}
+                      </For>
+
+                      <Show when={p().queued.length > 0}>
+                        <li>
+                            <button
+                              type="button"
+                              class="sy-focusable sy-queue-more"
+                              aria-expanded={isExpanded(p().key) ? 'true' : 'false'}
+                              aria-controls={`sy-queue-q-${p().key}`}
+                              data-testid="queued-toggle"
+                              onClick={() => toggleExpanded(p().key)}
+                            >
+                              <span aria-hidden="true">{isExpanded(p().key) ? '▾' : '▸'}</span>
+                              <span class="truncate">
+                                {isExpanded(p().key) ? 'hide queued' : queuedLabel(p())}
+                              </span>
+                            </button>
+                        </li>
+                        <Show when={isExpanded(p().key)}>
+                          <li id={`sy-queue-q-${p().key}`}>
+                              <ul class="m-0 p-0 list-none flex flex-col gap-px">
+                                <For each={p().queued} keyed={(l) => l.key}>
+                                  {(l) => (
+                                    <li data-flip-id={l().key}>
+                                        <QueueLine
+                                          line={l()}
+                                          view={view()}
+                                          activeId={props.activeId ?? ''}
+                                          focusedSub={focusedSub}
+                                          osIcon={osIcon}
+                                          osTip={osTip}
+                                          isChildrenCollapsed={isChildrenCollapsed}
+                                          toggleChildren={toggleChildren}
+                                          spinnerDetailFor={spinnerDetailFor}
+                                          isChildActive={isChildActive}
+                                          onOpenLine={openLine}
+                                          onOpenDecision={openDecision}
+                                          onLineContextMenu={onLineContextMenu}
+                                        />
+                                    </li>
+                                  )}
+                                </For>
+                              </ul>
+                          </li>
+                        </Show>
+                      </Show>
+
+                      <For each={p().done} keyed={(l) => l.key}>
+                        {(l) => (
+                          <li data-flip-id={l().key} data-testid="done-line">
+                            <div style={{ opacity: l().opacity }}>
+                              <QueueLine
+                                line={l()}
+                                view={view()}
+                                activeId={props.activeId ?? ''}
+                                focusedSub={focusedSub}
+                                osIcon={osIcon}
+                                osTip={osTip}
+                                isChildrenCollapsed={isChildrenCollapsed}
+                                toggleChildren={toggleChildren}
+                                spinnerDetailFor={spinnerDetailFor}
+                                isChildActive={isChildActive}
+                                onOpenLine={openLine}
+                                onOpenDecision={openDecision}
+                                onLineContextMenu={onLineContextMenu}
+                              />
                             </div>
                           </li>
-                          <Show when={isExpanded(p.key)}>
-                            <li class="sy-row" id={`sy-queue-q-${p.key}`}>
-                              <div class="sy-row-inner">
-                                <ul class="m-0 p-0 list-none flex flex-col gap-px">
-                                  <For each={p.queued}>
-                                    {(l) => (
-                                      <li class="sy-row" data-flip-id={l.key}>
-                                        <div class="sy-row-inner">
-                                          <QueueLine
-                                            line={l}
-                                            view={view()}
-                                            activeId={props.activeId ?? ''}
-                                            focusedSub={focusedSub}
-                                            osIcon={osIcon}
-                                            osTip={osTip}
-                                            isChildrenCollapsed={isChildrenCollapsed}
-                                            toggleChildren={toggleChildren}
-                                            spinnerDetailFor={spinnerDetailFor}
-                                            isChildActive={isChildActive}
-                                            onOpenLine={openLine}
-                                            onOpenDecision={openDecision}
-                                            onLineContextMenu={onLineContextMenu}
-                                          />
-                                        </div>
-                                      </li>
-                                    )}
-                                  </For>
-                                </ul>
-                              </div>
-                            </li>
-                          </Show>
-                        </Show>
-
-                        <For each={p.done}>
-                          {(l) => (
-                            <li class="sy-row" data-flip-id={l.key} data-testid="done-line">
-                              <div class="sy-row-inner" style={{ opacity: l.opacity }}>
-                                <QueueLine
-                                  line={l}
-                                  view={view()}
-                                  activeId={props.activeId ?? ''}
-                                  focusedSub={focusedSub}
-                                  osIcon={osIcon}
-                                  osTip={osTip}
-                                  isChildrenCollapsed={isChildrenCollapsed}
-                                  toggleChildren={toggleChildren}
-                                  spinnerDetailFor={spinnerDetailFor}
-                                  isChildActive={isChildActive}
-                                  onOpenLine={openLine}
-                                  onOpenDecision={openDecision}
-                                  onLineContextMenu={onLineContextMenu}
-                                />
-                              </div>
-                            </li>
-                          )}
-                        </For>
-                      </ul>
-                    </div>
+                        )}
+                      </For>
+                    </ul>
                   </section>
                 );
               }}

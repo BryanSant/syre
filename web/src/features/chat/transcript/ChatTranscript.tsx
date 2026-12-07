@@ -48,6 +48,7 @@ import { copyMarkdown } from '../../../shared/copy-markdown';
 import { TranscriptHostContext } from '../../../shared/file-viewer/transcript-source';
 import { Icon } from '../../../shared/Icon';
 import { Contained } from '../../../shared/Contained';
+import { createFlip } from '../../../shared/motion/motion';
 import { MarkdownView } from '../../../shared/MarkdownView';
 import { formatTokens } from '../../../shared/token-format';
 import { Tooltip } from '../../../shared/Tooltip';
@@ -212,7 +213,6 @@ export function ChatTranscript(props: ChatTranscriptProps) {
     windowGeometry(paging().before, paging().after, eventPx()),
   );
   const [late, setLate] = createSignal(false);
-  const [motionReady, setMotionReady] = createSignal(false);
 
   const [hostWidth, setHostWidth] = createSignal(0);
   const wideForDrawer = createMemo(() => hostWidth() >= 820);
@@ -311,6 +311,18 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   );
 
   const turns = createMemo(() => groupTurns(flowItems()));
+
+  // Rows fade in as they arrive and out as they go, and the rows around them glide; only
+  // when the set of rows changes, never on a token, and not while history pages in or the
+  // window of loaded rows slides.
+  createFlip({
+    host: () => contentEl,
+    selector: '.sy-ti[data-key], [data-flip-id]',
+    keyOf: (el) => el.dataset['key'] ?? el.dataset['flipId'],
+    keys: () => [...items().map((it) => it.key), ...pendingCards().map((c) => `pending:${c.key}`)],
+    enabled: () => paging().after === 0 && paging().loading === null,
+    reset: () => paging().before,
+  });
 
   const latestActivityTurn = createMemo<TurnBlock | null>(() => {
     const list = turns();
@@ -765,14 +777,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
       stuck: () => untrack(() => stuck()),
       findOpen: () => untrack(() => findOpen()),
     });
-    const raf =
-      typeof requestAnimationFrame === 'function'
-        ? requestAnimationFrame(() => setMotionReady(true))
-        : null;
-    if (raf === null) setMotionReady(true);
-
     return () => {
-      if (raf !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
       if (lateTimer) clearTimeout(lateTimer);
       if (copiedTimer) clearTimeout(copiedTimer);
       if (savedTimer) clearTimeout(savedTimer);
@@ -1402,7 +1407,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
 
   const renderItem = (getItem: () => TranscriptItem) => (
     <div
-      class={['sy-ti sy-row', { 'sy-find-hit': isActiveMatch(getItem()) }]}
+      class={['sy-ti', { 'sy-find-hit': isActiveMatch(getItem()) }]}
       data-key={getItem().key}
       data-find-hit={isActiveMatch(getItem()) ? 'true' : undefined}
     >
@@ -1731,13 +1736,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                 ref={(el) => {
                   contentEl = el;
                 }}
-                class={[
-                  'space-y-4',
-                  {
-                    'sy-motion-ready':
-                      motionReady() && paging().after === 0 && paging().loading === null,
-                  },
-                ]}
+                class="space-y-4"
                 data-transcript-content=""
               >
                 <Show when={forkOrigin() && paging().before === 0 ? forkOrigin() : null}>
@@ -1997,13 +1996,11 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                 <Show when={paging().after === 0}>
                   <For each={pendingCards()} keyed={(el) => el.key}>
                     {(el) => (
-                      <div class="sy-row">
-                        <div class="sy-row-inner">
-                          <ElicitationCard
-                            item={el()}
-                            onAnswer={(ans) => props.onAnswer?.(ans)}
-                          />
-                        </div>
+                      <div data-flip-id={`pending:${el().key}`}>
+                        <ElicitationCard
+                          item={el()}
+                          onAnswer={(ans) => props.onAnswer?.(ans)}
+                        />
                       </div>
                     )}
                   </For>
