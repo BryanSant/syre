@@ -75,7 +75,7 @@ func (m *Manager) runIssueGate(c *chatState, gen int, verifyCmd, issueDir string
 	// stops when it is spent.
 	dctx, dcancel := context.WithTimeout(vctx, timeout)
 	out.result = pipeline.Run(dctx, g.Steps, pipeline.Options{Guard: &launch.Spec{
-		Owner: verifyOwner(c.id), Kind: "verify", Priority: guard.PriorityIssue, Headless: true,
+		Owner: verifyOwner(c.id), Kind: protocol.ShedSessionVerify, Priority: guard.PriorityIssue, Headless: true,
 		Agent: "verify", Container: ctr,
 	}})
 	dcancel()

@@ -20,7 +20,7 @@ import (
 type Spec struct {
 	// Owner is the chat id ("verify:<chat id>" for an issue gate's steps).
 	Owner    string
-	Kind     string // "chat" or "verify"
+	Kind     protocol.ShedSession
 	Priority guard.Priority
 	Headless bool
 	// Agent and Container: the session's project names a container image

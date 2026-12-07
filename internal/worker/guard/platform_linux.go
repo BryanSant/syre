@@ -317,7 +317,7 @@ func (p *linuxPlat) wrap(l *Launch, m Mode) {
 	if err != nil {
 		return
 	}
-	unit := p.unitName(l.spec.Kind)
+	unit := p.unitName(string(l.spec.Kind))
 	l.Binary = p.runPath
 	l.Args = scopeArgs(unit, bin, l.Args, l.spec.Container)
 	l.unit = unit

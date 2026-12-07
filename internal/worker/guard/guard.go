@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Priority orders sessions for shedding: the lowest goes first, then the most
@@ -36,15 +38,6 @@ const (
 	// decline, available memory would cross the reserve before the next poll: by then a
 	// fast allocator may already have met the OOM killer.
 	hardLookahead = pollInterval
-)
-
-// Shed reasons recorded in Evidence.Reason.
-const (
-	ReasonBelowReserve = "host_memory_below_reserve"
-	ReasonCritical     = "kernel_memory_pressure_critical"
-	ReasonPoolStall    = "worker_pool_memory_stall"
-	ReasonSwapGrowth   = "swap_growth"
-	ReasonCommitLow    = "commit_limit_low"
 )
 
 // swapBudget is how much swap agent work may add once it starts: min(25% RAM, 2 GiB),
@@ -101,8 +94,8 @@ type Signal struct {
 type Evidence struct {
 	PID            int
 	Owner          string
-	Kind           string
-	Reason         string
+	Kind           protocol.ShedSession
+	Reason         protocol.ShedReason
 	RSS            uint64 // the shed session's resident memory at freeze time (0 unknown)
 	HostAvail      uint64 // host available memory at the trip
 	Reserve        uint64
@@ -131,7 +124,7 @@ type LaunchSpec struct {
 	// "verify:<chat>", ...). Engines that don't know their chat leave it empty and
 	// match on PID instead.
 	Owner    string
-	Kind     string // "task", "chat", "verify": for logs and evidence
+	Kind     protocol.ShedSession // for logs and evidence
 	Priority Priority
 	// Headless marks unattended work (issue runs). Windows adds UI restrictions.
 	Headless bool
@@ -739,7 +732,7 @@ func (g *Guard) tick() {
 		return
 	}
 	size := g.plat.rss
-	if reason == ReasonCommitLow {
+	if reason == protocol.ShedCommitLow {
 		size = g.plat.commit // the session holding the most commit frees the most
 	}
 	victim := pickVictim(sessions, size)
@@ -757,7 +750,7 @@ func (g *Guard) tick() {
 }
 
 // tripLocked applies the debounce rules and returns a shed reason, or "".
-func (g *Guard) tripLocked(sig Signal, reserve uint64, now time.Time) string {
+func (g *Guard) tripLocked(sig Signal, reserve uint64, now time.Time) protocol.ShedReason {
 	low := sig.AvailOK && reserve > 0 && sig.Avail < reserve
 	hardLow := false
 	if sig.AvailOK && sig.AvailHard && reserve > 0 {
@@ -825,15 +818,15 @@ func (g *Guard) tripLocked(sig Signal, reserve uint64, now time.Time) string {
 	commitLow := sig.CommitOK && reserve > 0 && sig.CommitAvail < reserve
 	switch {
 	case sig.Level == LevelCritical:
-		return ReasonCritical
+		return protocol.ShedCritical
 	case commitLow:
-		return ReasonCommitLow
+		return protocol.ShedCommitLow
 	case hardLow, low && now.Sub(g.lowSince) >= lowDebounce:
-		return ReasonBelowReserve
+		return protocol.ShedBelowReserve
 	case stall && now.Sub(g.stallSince) >= stallDebounce:
-		return ReasonPoolStall
+		return protocol.ShedPoolStall
 	case swapping && now.Sub(g.swapSince) >= lowDebounce:
-		return ReasonSwapGrowth
+		return protocol.ShedSwapGrowth
 	}
 	return ""
 }
@@ -890,7 +883,7 @@ func pickVictim(sessions []*Session, rss func(*Session) uint64) *Session {
 }
 
 // shed freezes the victim, records evidence, tells subscribers, then kills it.
-func (g *Guard) shed(s *Session, reason string, sig Signal, reserve, total uint64, active int) {
+func (g *Guard) shed(s *Session, reason protocol.ShedReason, sig Signal, reserve, total uint64, active int) {
 	if err := g.plat.freeze(s); err != nil {
 		g.logger.Debug("guardrails: freeze before shed failed", "pid", s.pid, "err", err)
 	}
@@ -909,7 +902,7 @@ func (g *Guard) shed(s *Session, reason string, sig Signal, reserve, total uint6
 		ev.HostUsed = total - sig.Avail
 	}
 	share := ev.RSS
-	if reason == ReasonCommitLow {
+	if reason == protocol.ShedCommitLow {
 		ev.Commit = g.plat.commit(s)
 		ev.HostUsed = sig.CommitTotal - min(sig.CommitAvail, sig.CommitTotal)
 		share = ev.Commit

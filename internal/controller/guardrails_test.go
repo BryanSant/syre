@@ -198,7 +198,7 @@ func TestIssueShedRequeuesEndToEnd(t *testing.T) {
 			return chatID != ""
 		})
 		guard.Announce(guard.Evidence{
-			Owner: chatID, Kind: "chat", Reason: guard.ReasonBelowReserve,
+			Owner: chatID, Kind: protocol.ShedSessionChat, Reason: protocol.ShedBelowReserve,
 			RSS: 3 << 30, HostAvail: 90 << 20, Reserve: 410 << 20, ActiveSessions: 2,
 			HostUsed: 15 << 30, Bystander: bystander,
 		})

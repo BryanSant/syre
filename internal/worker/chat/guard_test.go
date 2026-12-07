@@ -4,11 +4,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/worker/guard"
 )
 
 func TestShedMessageSaysWhenTheMachineWasFullElsewhere(t *testing.T) {
-	hog := guard.Evidence{Kind: "chat", Reason: guard.ReasonBelowReserve, Reserve: 410 * mib, RSS: 6 << 30, HostUsed: 7 << 30}
+	hog := guard.Evidence{Kind: protocol.ShedSessionChat, Reason: protocol.ShedBelowReserve, Reserve: 410 * mib, RSS: 6 << 30, HostUsed: 7 << 30}
 	if m := ShedMessage(hog); strings.Contains(m, "elsewhere") || !strings.Contains(m, "at 6.0 GiB") {
 		t.Fatalf("culprit message = %q", m)
 	}
@@ -24,7 +25,7 @@ func TestShedMessageSaysWhenTheMachineWasFullElsewhere(t *testing.T) {
 }
 
 func TestShedMessageForCommit(t *testing.T) {
-	ev := guard.Evidence{Kind: "chat", Reason: guard.ReasonCommitLow, Reserve: 1536 * mib, RSS: 200 * mib, Commit: 30 << 30, HostUsed: 43 << 30}
+	ev := guard.Evidence{Kind: protocol.ShedSessionChat, Reason: protocol.ShedCommitLow, Reserve: 1536 * mib, RSS: 200 * mib, Commit: 30 << 30, HostUsed: 43 << 30}
 	m := ShedMessage(ev)
 	if !strings.Contains(m, "commit limit") || !strings.Contains(m, "holding 30.0 GiB of commit") {
 		t.Fatalf("commit message = %q", m)

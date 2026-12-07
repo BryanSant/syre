@@ -1493,7 +1493,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		if ev.Error != nil {
 			e := *ev.Error
 			failure = &e
-			if engineDied || (e.Kind == protocol.ErrKindMemoryPressureShed && e.Shed != nil && e.Shed.Session == "chat") {
+			if engineDied || (e.Kind == protocol.ErrKindMemoryPressureShed && e.Shed != nil && e.Shed.Session == protocol.ShedSessionChat) {
 				// The engine died: drop it; the next prompt resumes the agent session.
 				dead = c.sess
 				c.sess = nil

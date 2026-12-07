@@ -100,7 +100,7 @@ func testGuard(mode Mode) (*Guard, *fakePlat, *fakeClock) {
 
 func attach(g *Guard, clk *fakeClock, pid int, prio Priority, owner string) *Session {
 	clk.add(time.Second)
-	return g.Prepare(LaunchSpec{Binary: "x", Owner: owner, Kind: "task", Priority: prio}).Attach(pid)
+	return g.Prepare(LaunchSpec{Binary: "x", Owner: owner, Kind: protocol.ShedSessionTask, Priority: prio}).Attach(pid)
 }
 
 func TestSurvivalReserve(t *testing.T) {
@@ -188,7 +188,7 @@ func TestShedDebounceAndLIFO(t *testing.T) {
 	if p.order[0] != "freeze" || p.order[1] != "kill" {
 		t.Fatalf("order = %v, want freeze before kill", p.order)
 	}
-	if len(got) != 1 || got[0].Owner != "t-new" || got[0].Reason != ReasonBelowReserve || got[0].RSS != 42*mib || got[0].ActiveSessions != 3 {
+	if len(got) != 1 || got[0].Owner != "t-new" || got[0].Reason != protocol.ShedBelowReserve || got[0].RSS != 42*mib || got[0].ActiveSessions != 3 {
 		t.Fatalf("evidence = %+v", got)
 	}
 	if newer.Shed() == nil || old.Shed() != nil || user.Shed() != nil {
@@ -521,7 +521,7 @@ func TestCommitLowShedsLargestCommit(t *testing.T) {
 	if len(p.killed) != 1 || p.killed[0] != 42 {
 		t.Fatalf("killed %v, want the largest committer 42", p.killed)
 	}
-	if ev := c.Shed(); ev == nil || ev.Reason != ReasonCommitLow || ev.Commit != 30<<30 || ev.Bystander {
+	if ev := c.Shed(); ev == nil || ev.Reason != protocol.ShedCommitLow || ev.Commit != 30<<30 || ev.Bystander {
 		t.Fatalf("evidence = %+v", ev)
 	}
 }

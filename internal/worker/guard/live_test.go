@@ -253,7 +253,7 @@ func TestLiveHighCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l := g.Prepare(LaunchSpec{Binary: bin, Args: argv[1:], Owner: "high-commit", Kind: "task", Priority: PriorityIssue, Headless: true})
+	l := g.Prepare(LaunchSpec{Binary: bin, Args: argv[1:], Owner: "high-commit", Kind: protocol.ShedSessionTask, Priority: PriorityIssue, Headless: true})
 	cmd := exec.Command(l.Binary, l.Args...)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	setGroup(cmd)

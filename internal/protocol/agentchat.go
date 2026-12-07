@@ -711,16 +711,34 @@ type AgentChatError struct {
 	Shed *ShedEvidence `json:"shed,omitzero"`
 }
 
+// ShedSession is the kind of session the guardrails supervise, and may shed.
+type ShedSession string
+
+const (
+	ShedSessionTask   ShedSession = "task"   // a PTY task's agent
+	ShedSessionChat   ShedSession = "chat"   // a chat's agent engine
+	ShedSessionVerify ShedSession = "verify" // an issue chat's verification command
+)
+
+// ShedReason is why the guardrails shed a session.
+type ShedReason string
+
+const (
+	ShedBelowReserve ShedReason = "host_memory_below_reserve"
+	ShedCritical     ShedReason = "kernel_memory_pressure_critical"
+	ShedPoolStall    ShedReason = "worker_pool_memory_stall"
+	ShedSwapGrowth   ShedReason = "swap_growth"
+	ShedCommitLow    ShedReason = "commit_limit_low" // Windows: near the commit limit
+)
+
 // ShedEvidence describes a session the guardrails shed under memory pressure.
 type ShedEvidence struct {
-	// Session is what was shed: "chat" (the agent engine) or "verify".
-	Session string `json:"session"`
-	// Reason: host_memory_below_reserve, kernel_memory_pressure_critical or
-	// worker_pool_memory_stall, swap_growth or commit_limit_low (Windows).
-	Reason      string `json:"reason"`
-	RSSMB       uint64 `json:"rss_mb,omitzero"`
-	HostAvailMB uint64 `json:"host_avail_mb,omitzero"`
-	ReserveMB   uint64 `json:"reserve_mb,omitzero"`
+	// Session is what was shed: a chat's engine or its verification command.
+	Session     ShedSession `json:"session"`
+	Reason      ShedReason  `json:"reason"`
+	RSSMB       uint64      `json:"rss_mb,omitzero"`
+	HostAvailMB uint64      `json:"host_avail_mb,omitzero"`
+	ReserveMB   uint64      `json:"reserve_mb,omitzero"`
 	// ActiveSessions counts the managed sessions running at the shed, this one included.
 	ActiveSessions int `json:"active_sessions,omitzero"`
 	// HostUsedMB is the host's memory in use at the shed.

@@ -11,7 +11,7 @@ import (
 // chatGuard is the guard spec for a chat's engine: issue runs are shed before a
 // person's own chat, and an Orchestrator chat (FleetTools) is never shed.
 func chatGuard(opts protocol.AgentChatOpen) *launch.Spec {
-	g := &launch.Spec{Owner: opts.ChatID, Kind: "chat", Priority: guard.PriorityInteractive, Agent: opts.Agent, Container: opts.Container}
+	g := &launch.Spec{Owner: opts.ChatID, Kind: protocol.ShedSessionChat, Priority: guard.PriorityInteractive, Agent: opts.Agent, Container: opts.Container}
 	switch {
 	case opts.FleetTools:
 		g.Priority = guard.PriorityControl
@@ -46,18 +46,19 @@ func ShedEvidence(ev guard.Evidence) *protocol.ShedEvidence {
 // ShedMessage is the one-line explanation the Orchestrator and the user see.
 func ShedMessage(ev guard.Evidence) string {
 	what := "the agent"
-	if ev.Kind == "verify" {
+	if ev.Kind == protocol.ShedSessionVerify {
 		what = "the verification command"
 	}
 	msg := fmt.Sprintf("Shed by host memory pressure: the machine dropped below its %d MiB survival reserve", ev.Reserve/mib)
 	switch ev.Reason {
-	case guard.ReasonCritical:
+	case protocol.ShedBelowReserve:
+	case protocol.ShedCritical:
 		msg = "Shed by host memory pressure: the kernel reported critical memory pressure"
-	case guard.ReasonPoolStall:
+	case protocol.ShedPoolStall:
 		msg = "Shed by host memory pressure: agent work stalled at the machine's memory ceiling"
-	case guard.ReasonSwapGrowth:
+	case protocol.ShedSwapGrowth:
 		msg = "Shed by host memory pressure: the machine was paging agent work out to disk"
-	case guard.ReasonCommitLow:
+	case protocol.ShedCommitLow:
 		msg = fmt.Sprintf("Shed by host memory pressure: Windows was within its %d MiB survival reserve of the commit limit (RAM plus page file), where every allocation on the machine fails", ev.Reserve/mib)
 	}
 	if ev.Commit > 0 {

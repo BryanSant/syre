@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 func TestHermeticModeParsesAndWatchesLikeAuto(t *testing.T) {
@@ -26,7 +28,7 @@ func TestHermeticModeParsesAndWatchesLikeAuto(t *testing.T) {
 		t.Fatalf("status = %+v", st)
 	}
 	// The sessions are still scoped and watched as on bare metal's automatic mode.
-	g.Prepare(LaunchSpec{Binary: "podman", Kind: "task"})
+	g.Prepare(LaunchSpec{Binary: "podman", Kind: protocol.ShedSessionTask})
 	if !p.wrapped {
 		t.Fatal("hermetic sessions are scoped like adaptive_strict ones")
 	}

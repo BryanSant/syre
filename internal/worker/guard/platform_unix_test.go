@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // TestRealShedKillsTree sheds a real process tree with the native platform: the
@@ -42,7 +44,7 @@ func TestRealShedKillsTree(t *testing.T) {
 		}
 		heard = append(heard, ev)
 	})()
-	g.shed(s, ReasonBelowReserve, Signal{Avail: 1, AvailOK: true}, g.baseline.Reserve, g.baseline.TotalRAM, 1)
+	g.shed(s, protocol.ShedBelowReserve, Signal{Avail: 1, AvailOK: true}, g.baseline.Reserve, g.baseline.TotalRAM, 1)
 
 	done := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(done) }()
@@ -83,7 +85,7 @@ func TestReleaseOOMKilled(t *testing.T) {
 		}
 		if shed {
 			s.mu.Lock()
-			s.shed = &Evidence{Reason: ReasonBelowReserve}
+			s.shed = &Evidence{Reason: protocol.ShedBelowReserve}
 			s.mu.Unlock()
 		}
 		_ = cmd.Process.Kill()

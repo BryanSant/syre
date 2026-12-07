@@ -71,7 +71,7 @@ func (m *Module) gate(ctx context.Context, p protocol.PipelineGate) protocol.Pip
 		return protocol.PipelineGated{Passed: true}
 	default:
 		dctx, cancel := context.WithTimeout(ctx, timeout*time.Duration(len(g.Steps)))
-		res = Run(dctx, g.Steps, Options{Guard: &launch.Spec{Owner: "gate:" + p.OpID, Kind: "verify",
+		res = Run(dctx, g.Steps, Options{Guard: &launch.Spec{Owner: "gate:" + p.OpID, Kind: protocol.ShedSessionVerify,
 			Priority: guard.PriorityIssue, Headless: true, Agent: "verify"}})
 		cancel()
 	}

@@ -583,7 +583,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	for k, v := range drivers.ChildMCPEnv(req.MCPServers) {
 		env = append(env, k+"="+v)
 	}
-	gspec := &guard.LaunchSpec{Owner: req.TaskID, Kind: "task", Priority: guard.PriorityTask}
+	gspec := &guard.LaunchSpec{Owner: req.TaskID, Kind: protocol.ShedSessionTask, Priority: guard.PriorityTask}
 	if req.IssueSID != "" {
 		gspec.Priority, gspec.Headless = guard.PriorityIssue, true
 	}
@@ -596,7 +596,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		roots = append(roots, wt.WorktreePath)
 	}
 	cl, cerr := container.Default().Prepare(taskCtx, container.Request{
-		Spec: req.Container, Agent: req.Agent, Owner: req.TaskID, Kind: "task",
+		Spec: req.Container, Agent: req.Agent, Owner: req.TaskID, Kind: protocol.ShedSessionTask,
 		Binary: spec.Binary, Args: spec.Args, Dir: effectiveDir, Roots: roots, Env: env, TTY: true,
 	})
 	if cerr != nil {

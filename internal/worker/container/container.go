@@ -66,7 +66,7 @@ type Request struct {
 	Spec  *protocol.ContainerSpec
 	Agent string
 	Owner string
-	Kind  string // "task", "chat", "verify"
+	Kind  protocol.ShedSession
 	// Binary and Args are the host command (the driver's).
 	Binary string
 	Args   []string
@@ -162,7 +162,7 @@ func (m *Machine) Prepare(ctx context.Context, req Request) (*Launch, error) {
 	mounts = append(mounts, argFileMounts(req.Args)...)
 	mounts = dedupeMounts(mounts)
 
-	name := Name(req.Kind, req.Owner, fmt.Sprintf("%d-%d", os.Getpid(), m.seq.Add(1)))
+	name := Name(string(req.Kind), req.Owner, fmt.Sprintf("%d-%d", os.Getpid(), m.seq.Add(1)))
 	total := uint64(0)
 	if m.TotalRAM != nil {
 		total = m.TotalRAM()
@@ -175,7 +175,7 @@ func (m *Machine) Prepare(ctx context.Context, req Request) (*Launch, error) {
 		Labels: map[string]string{
 			LabelManaged: "1",
 			LabelOwner:   req.Owner,
-			LabelKind:    req.Kind,
+			LabelKind:    string(req.Kind),
 		},
 		Workdir: req.Dir,
 		Mounts:  mounts,
