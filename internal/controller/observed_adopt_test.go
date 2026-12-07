@@ -20,7 +20,7 @@ func seedExternalTask(t *testing.T, th *testHub, w *fakeWorker, extID, agent str
 		Agent:      agent,
 		Cwd:        "/tmp/repo",
 		Status:     status,
-		Source:     "transcript",
+		Source:     protocol.ObservedSourceTranscript,
 		Client:     client,
 		Title:      "External " + extID,
 	})

@@ -60,7 +60,7 @@ func TestProjectForPathAndExternalSessionInference(t *testing.T) {
 		Cwd:        "/Users/dev/src/service/internal/pkg",
 		Branch:     "main",
 		Status:     "working",
-		Source:     "hook",
+		Source:     protocol.ObservedSourceHook,
 		Client:     "vscode-agent-host",
 	})
 	tasks, err := th.st.ListTasks(ctx, "", "w-inf", 10)

@@ -284,7 +284,7 @@ func (o *observedSessions) handle(u observe.Update) {
 		if account == "" {
 			account = s.Agent
 		}
-		st = &observedState{conv: s.ID, hadWork: u.Carried, p: protocol.ExternalSessionPayload{Agent: s.Agent, Account: account, Source: "transcript"}}
+		st = &observedState{conv: s.ID, hadWork: u.Carried, p: protocol.ExternalSessionPayload{Agent: s.Agent, Account: account, Source: protocol.ObservedSourceTranscript}}
 		o.st[key] = st
 	}
 	p := &st.p

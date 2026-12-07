@@ -251,7 +251,7 @@ func (h *Hub) taskStatusActivity(t store.Task) {
 func externalActivity(taskID, workerID string, p protocol.ExternalSessionPayload) (protocol.SessionActivity, bool) {
 	a := protocol.SessionActivity{TaskID: taskID, WorkerID: workerID, Coarse: true, At: time.Now().UTC()}
 	a.Source = protocol.ActivitySourcePassive
-	if p.Source == "hook" {
+	if p.Source == protocol.ObservedSourceHook {
 		a.Source = protocol.ActivitySourceHook
 	}
 	switch p.Status {

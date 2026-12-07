@@ -75,7 +75,7 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		Summary:        p.Summary,
 		GitSummaryJSON: gitJSON,
 		// Observed sessions change state on their own: the agent (or its user) drives them.
-		Cause: &store.Cause{Actor: store.ActorAgent, Source: "observed:" + p.Source, Confidence: store.ConfidenceLikely},
+		Cause: &store.Cause{Actor: store.ActorAgent, Source: "observed:" + string(p.Source), Confidence: store.ConfidenceLikely},
 	}
 	taskID, prev, err := h.store.UpsertExternalTask(ctx, t)
 	if err != nil {
@@ -170,7 +170,7 @@ func externalReopens(prev store.Task, p protocol.ExternalSessionPayload) bool {
 	if !protocol.IsTerminalTaskStatus(prev.Status) {
 		return true
 	}
-	if p.Source != "transcript" || p.Activity == protocol.ActivityNew {
+	if p.Source != protocol.ObservedSourceTranscript || p.Activity == protocol.ActivityNew {
 		return true
 	}
 	return prev.Cause == nil || !strings.HasPrefix(prev.Cause.Source, "observed:")

@@ -120,13 +120,13 @@ func TestExternalActivityIsCoarse(t *testing.T) {
 		state protocol.ActivityState
 		tool  string
 	}{
-		{protocol.ExternalSessionPayload{Status: "working", Source: "hook", Event: "PreToolUse", Tool: "Bash", Summary: "Bash: go test"}, protocol.ActivityWorking, "Bash"},
-		{protocol.ExternalSessionPayload{Status: "working", Source: "hook", Event: "PostToolUse"}, protocol.ActivityThinking, ""},
-		{protocol.ExternalSessionPayload{Status: "working", Source: "passive"}, protocol.ActivityWorking, ""},
-		{protocol.ExternalSessionPayload{Status: "awaiting_decision", Source: "hook", Summary: "Claude needs your permission"}, protocol.ActivityAsking, ""},
-		{protocol.ExternalSessionPayload{Status: "awaiting_decision", Source: "transcript", Summary: "Fix the build", Waiting: "approve Bash"}, protocol.ActivityAsking, ""},
-		{protocol.ExternalSessionPayload{Status: "idle", Source: "hook"}, protocol.ActivityDone, ""},
-		{protocol.ExternalSessionPayload{Status: protocol.ChatStatusFailed, Source: "hook"}, protocol.ActivityError, ""},
+		{protocol.ExternalSessionPayload{Status: "working", Source: protocol.ObservedSourceHook, Event: "PreToolUse", Tool: "Bash", Summary: "Bash: go test"}, protocol.ActivityWorking, "Bash"},
+		{protocol.ExternalSessionPayload{Status: "working", Source: protocol.ObservedSourceHook, Event: "PostToolUse"}, protocol.ActivityThinking, ""},
+		{protocol.ExternalSessionPayload{Status: "working", Source: protocol.ObservedSourcePassive}, protocol.ActivityWorking, ""},
+		{protocol.ExternalSessionPayload{Status: "awaiting_decision", Source: protocol.ObservedSourceHook, Summary: "Claude needs your permission"}, protocol.ActivityAsking, ""},
+		{protocol.ExternalSessionPayload{Status: "awaiting_decision", Source: protocol.ObservedSourceTranscript, Summary: "Fix the build", Waiting: "approve Bash"}, protocol.ActivityAsking, ""},
+		{protocol.ExternalSessionPayload{Status: "idle", Source: protocol.ObservedSourceHook}, protocol.ActivityDone, ""},
+		{protocol.ExternalSessionPayload{Status: protocol.ChatStatusFailed, Source: protocol.ObservedSourceHook}, protocol.ActivityError, ""},
 	}
 	for _, c := range cases {
 		a, ok := externalActivity("t1", "w1", c.p)
@@ -136,7 +136,7 @@ func TestExternalActivityIsCoarse(t *testing.T) {
 		if c.p.Waiting != "" && a.Label != c.p.Waiting {
 			t.Errorf("label %q, want what the session waits for (%q)", a.Label, c.p.Waiting)
 		}
-		if c.p.Source == "hook" && a.Source != protocol.ActivitySourceHook {
+		if c.p.Source == protocol.ObservedSourceHook && a.Source != protocol.ActivitySourceHook {
 			t.Errorf("source %s, want hook", a.Source)
 		}
 	}
@@ -255,7 +255,7 @@ func TestActivitySettlementFlowsPreservesAcrossDetailAndClearsOnResume(t *testin
 	// External session idle report maps Settlement onto SessionActivity.
 	ext, ok := externalActivity("t-ext", "w-1", protocol.ExternalSessionPayload{
 		Status:     "idle",
-		Source:     "transcript",
+		Source:     protocol.ObservedSourceTranscript,
 		Settlement: "Finished refactoring the parser.",
 	})
 	if !ok || ext.State != protocol.ActivityDone || ext.Settlement != "Finished refactoring the parser." {

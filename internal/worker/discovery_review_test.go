@@ -222,7 +222,7 @@ func TestDisableAgentDiscoverySkipsPassiveAndHooks(t *testing.T) {
 				ExternalID: "seeded",
 				Agent:      "claude",
 				Status:     "working",
-				Source:     "hook",
+				Source:     protocol.ObservedSourceHook,
 			}
 
 			disc.PollHookEvents(context.Background())

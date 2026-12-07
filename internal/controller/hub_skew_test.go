@@ -94,7 +94,7 @@ func TestSkewedMachineStaysOnline(t *testing.T) {
 
 			seq := uint64(1)
 			sw.sendAt(seq, protocol.MsgExternalSession, sw.now(), sw.now(), protocol.ExternalSessionPayload{
-				ExternalID: "pid-7", Agent: "claude", Cwd: "/r", Status: "working", Source: "hook",
+				ExternalID: "pid-7", Agent: "claude", Cwd: "/r", Status: "working", Source: protocol.ObservedSourceHook,
 			})
 			var sessionID string
 			waitFor(t, 5*time.Second, "observed session", func() bool {

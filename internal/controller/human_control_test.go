@@ -989,7 +989,7 @@ func TestExternalTaskRefusesManagedControls(t *testing.T) {
 		Agent:      "claude",
 		Cwd:        "/tmp/repo",
 		Status:     "working",
-		Source:     "transcript",
+		Source:     protocol.ObservedSourceTranscript,
 		Title:      "External session",
 	})
 	var ext store.Task

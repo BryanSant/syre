@@ -606,9 +606,9 @@ type ExternalSessionPayload struct {
 	Summary string     `json:"summary,omitempty"`
 	// Settlement is the last paragraph of the session's latest reply when idle/done,
 	// for Live Work's done row and hover tooltip.
-	Settlement   string   `json:"settlement,omitempty"`
-	ChangedFiles []string `json:"changed_files,omitempty"`
-	Source       string   `json:"source"` // "hook" | "passive" | "transcript"
+	Settlement   string         `json:"settlement,omitempty"`
+	ChangedFiles []string       `json:"changed_files,omitempty"`
+	Source       ObservedSource `json:"source"`
 	// Account is the agent account whose session store holds a transcript-observed
 	// session ("claude2"); "" when unknown.
 	Account string `json:"account,omitempty"`
@@ -628,13 +628,25 @@ type ExternalSessionPayload struct {
 	// otherwise; syred sets it on every transcript-observed report. A session that ended
 	// by its own report is reopened on the hub only by ActivityNew. Hook and process-scan
 	// reports leave it "": it does not apply to them.
-	Activity string `json:"activity,omitempty"`
+	Activity ObservedActivity `json:"activity,omitempty"`
 }
 
-// ExternalSessionPayload.Activity values.
+// ObservedSource is how syred learned of an observed session (ExternalSessionPayload.Source).
+type ObservedSource string
+
 const (
-	ActivityNew  = "new"
-	ActivityNone = "none"
+	ObservedSourceHook       ObservedSource = "hook"       // the agent's hooks
+	ObservedSourcePassive    ObservedSource = "passive"    // a process scan
+	ObservedSourceTranscript ObservedSource = "transcript" // the agent's session store
+)
+
+// ObservedActivity says whether a transcript-observed report carries new work
+// (ExternalSessionPayload.Activity).
+type ObservedActivity string
+
+const (
+	ActivityNew  ObservedActivity = "new"
+	ActivityNone ObservedActivity = "none"
 )
 
 // TaskRepoBinding describes one repository bound to an issue-backed task.

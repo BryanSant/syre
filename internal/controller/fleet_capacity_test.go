@@ -57,13 +57,13 @@ func TestFleetCapacityAggregationAndBottlenecks(t *testing.T) {
 	// - ext-idle: sitting idle at prompt -> counts as 0 active
 	// - ext-sub: own turn idle, but has a live sub-agent -> counts as 1 active
 	fw1.send(protocol.MsgExternalSession, protocol.ExternalSessionPayload{
-		ExternalID: "ext-working", Agent: "claude", Cwd: "/work", Status: protocol.ChatStatusWorking, Source: "transcript",
+		ExternalID: "ext-working", Agent: "claude", Cwd: "/work", Status: protocol.ChatStatusWorking, Source: protocol.ObservedSourceTranscript,
 	})
 	fw1.send(protocol.MsgExternalSession, protocol.ExternalSessionPayload{
-		ExternalID: "ext-idle", Agent: "agy", Cwd: "/work", Status: protocol.ChatStatusIdle, Source: "transcript",
+		ExternalID: "ext-idle", Agent: "agy", Cwd: "/work", Status: protocol.ChatStatusIdle, Source: protocol.ObservedSourceTranscript,
 	})
 	fw1.send(protocol.MsgExternalSession, protocol.ExternalSessionPayload{
-		ExternalID: "ext-sub", Agent: "agy", Cwd: "/work", Status: protocol.ChatStatusIdle, Source: "transcript",
+		ExternalID: "ext-sub", Agent: "agy", Cwd: "/work", Status: protocol.ChatStatusIdle, Source: protocol.ObservedSourceTranscript,
 	})
 	waitFor(t, 3*time.Second, "external tasks stored", func() bool {
 		_, err1 := cs.st.GetExternalTask(t.Context(), "w-desktop", "ext-working")

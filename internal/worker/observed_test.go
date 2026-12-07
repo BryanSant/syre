@@ -89,7 +89,7 @@ func TestObservedClaudeLiveStatus(t *testing.T) {
 		t.Fatalf("payloads = %+v", got)
 	}
 	p := got[0]
-	if p.ExternalID != "s1" || p.Agent != "claude" || p.Account != "claude2" || p.Source != "transcript" ||
+	if p.ExternalID != "s1" || p.Agent != "claude" || p.Account != "claude2" || p.Source != protocol.ObservedSourceTranscript ||
 		p.Status != "awaiting_decision" || p.Waiting != "approve Bash" || p.Cwd != "/work/demo" ||
 		p.Model != "claude-fable-5-2" || p.Title != "Run the demo unit tests" || p.Summary != "" {
 		t.Fatalf("payload = %+v", p)
@@ -255,7 +255,7 @@ func TestPassiveScanSkipsTranscriptSessions(t *testing.T) {
 	disc.resolveCwd = func(context.Context, int) string { return "/work/demo" }
 	var got []protocol.ExternalSessionPayload
 	disc.emit = func(p protocol.ExternalSessionPayload) { got = append(got, p) }
-	disc.emitIfChanged(protocol.ExternalSessionPayload{ExternalID: "s1", Agent: "claude", Cwd: "/work/demo", Status: "idle", Source: "transcript"})
+	disc.emitIfChanged(protocol.ExternalSessionPayload{ExternalID: "s1", Agent: "claude", Cwd: "/work/demo", Status: "idle", Source: protocol.ObservedSourceTranscript})
 	got = nil
 	disc.scanProcessList(context.Background(), []psEntry{{pid: 4242, ppid: 1, comm: "claude"}})
 	if len(got) != 0 {

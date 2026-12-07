@@ -166,11 +166,11 @@ func (s *SessionDiscovery) observedPIDs() map[string]int {
 		if p.Status == protocol.ChatStatusDone {
 			continue
 		}
-		if p.Source == "passive" {
+		if p.Source == protocol.ObservedSourcePassive {
 			if pid, err := strconv.Atoi(strings.TrimPrefix(id, "pid-")); err == nil && pid > 0 {
 				out[id] = pid
 			}
-		} else if p.Source == "hook" {
+		} else if p.Source == protocol.ObservedSourceHook {
 			if meta, ok := s.hookMeta[id]; ok && meta.pid > 0 {
 				if _, exists := out[id]; !exists {
 					out[id] = meta.pid
@@ -371,7 +371,7 @@ func parseHookEvent(line string) (HookEvent, protocol.ExternalSessionPayload, bo
 		Status:       status,
 		Summary:      ev.Message,
 		ChangedFiles: changed,
-		Source:       "hook",
+		Source:       protocol.ObservedSourceHook,
 		Tool:         tool,
 		Event:        ev.Event,
 	}, true
@@ -503,7 +503,7 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 	s.mu.Lock()
 	hookCovered := make(map[string]bool)
 	for _, prev := range s.activeExternal {
-		if (prev.Source == "hook" || prev.Source == "transcript") && prev.Status != protocol.ChatStatusDone && prev.Cwd != "" {
+		if (prev.Source == protocol.ObservedSourceHook || prev.Source == protocol.ObservedSourceTranscript) && prev.Status != protocol.ChatStatusDone && prev.Cwd != "" {
 			hookCovered[prev.Agent+"|"+filepath.Clean(prev.Cwd)] = true
 		}
 	}
@@ -573,7 +573,7 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 			Cwd:        cwd,
 			Branch:     branch,
 			Status:     status,
-			Source:     "passive",
+			Source:     protocol.ObservedSourcePassive,
 		})
 	}
 
@@ -594,12 +594,12 @@ func (s *SessionDiscovery) scanProcessList(ctx context.Context, procs []psEntry)
 		if prev.Status == protocol.ChatStatusDone {
 			continue
 		}
-		if prev.Source == "passive" && !seenNow[id] {
+		if prev.Source == protocol.ObservedSourcePassive && !seenNow[id] {
 			prev.Status = protocol.ChatStatusDone
 			s.activeExternal[id] = prev
 			delete(s.passiveAncestors, id)
 			finished = append(finished, prev)
-		} else if prev.Source == "hook" {
+		} else if prev.Source == protocol.ObservedSourceHook {
 			if meta, ok := s.hookMeta[id]; ok && meta.pid > 0 && !allLivePIDs[meta.pid] {
 				prev.Status = protocol.ChatStatusDone
 				s.activeExternal[id] = prev
@@ -658,12 +658,14 @@ func (s *SessionDiscovery) nested(p protocol.ExternalSessionPayload) bool {
 	var anc []int
 	s.mu.Lock()
 	switch p.Source {
-	case "hook":
+	case protocol.ObservedSourceHook:
 		if meta, ok := s.hookMeta[p.ExternalID]; ok {
 			anc = append([]int(nil), meta.ancestors...)
 		}
-	case "passive":
+	case protocol.ObservedSourcePassive:
 		anc = append([]int(nil), s.passiveAncestors[p.ExternalID]...)
+	case protocol.ObservedSourceTranscript:
+		// Never nested (above).
 	}
 	s.mu.Unlock()
 	if len(anc) == 0 {

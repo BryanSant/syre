@@ -1084,7 +1084,7 @@ func TestFanOutQuotasAndExternalSessionTaxonomyMapping(t *testing.T) {
 		Branch:       "feat/deploy",
 		Status:       "working",
 		ChangedFiles: []string{"cmd/main.go"},
-		Source:       "hook",
+		Source:       protocol.ObservedSourceHook,
 	})
 	mapped, err := externalTask(ctx, st, "w-match", "ssh-agy-42")
 	if err != nil || mapped.ProjectID != store.DefaultProjectID || mapped.Branch != "feat/deploy" || mapped.Status != protocol.TaskStatusRunning {
@@ -1096,7 +1096,7 @@ func TestFanOutQuotasAndExternalSessionTaxonomyMapping(t *testing.T) {
 		Agent:      "claude",
 		Cwd:        "/tmp/ad-hoc-scratch",
 		Status:     "awaiting_decision",
-		Source:     "passive",
+		Source:     protocol.ObservedSourcePassive,
 	})
 	fallback, err := externalTask(ctx, st, "w-match", "ssh-claude-99")
 	if err != nil || fallback.ProjectID != store.DefaultProjectID || fallback.Status != protocol.TaskStatusWaitingInput {

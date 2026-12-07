@@ -18,10 +18,10 @@ func TestObservedSessionStaysDoneWithoutNewActivity(t *testing.T) {
 	th := newTestHub(t)
 	ctx := context.Background()
 	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")
-	report := func(id string, status protocol.ChatStatus, activity string) string {
+	report := func(id string, status protocol.ChatStatus, activity protocol.ObservedActivity) string {
 		t.Helper()
 		th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
-			ExternalID: id, Agent: "agy", Cwd: "/w", Status: status, Source: "transcript", Activity: activity,
+			ExternalID: id, Agent: "agy", Cwd: "/w", Status: status, Source: protocol.ObservedSourceTranscript, Activity: activity,
 		})
 		task, err := th.st.GetExternalTask(ctx, "w-obs", id)
 		if err != nil {
@@ -69,7 +69,7 @@ func TestObservedSessionTitleRetitleAndPush(t *testing.T) {
 	}
 
 	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
-		ExternalID: "claude-1", Agent: "claude", Cwd: "/w", Status: "working", Source: "transcript",
+		ExternalID: "claude-1", Agent: "claude", Cwd: "/w", Status: "working", Source: protocol.ObservedSourceTranscript,
 		Title: "Run the demo unit tests",
 	})
 	task, err := th.st.GetExternalTask(ctx, "w-obs", "claude-1")
@@ -82,7 +82,7 @@ func TestObservedSessionTitleRetitleAndPush(t *testing.T) {
 
 	// Retitling updates Task.Title live without touching Summary.
 	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
-		ExternalID: "claude-1", Agent: "claude", Cwd: "/w", Status: "working", Source: "transcript",
+		ExternalID: "claude-1", Agent: "claude", Cwd: "/w", Status: "working", Source: protocol.ObservedSourceTranscript,
 		Title: "Fix the failing demo tests",
 	})
 	task, err = th.st.GetExternalTask(ctx, "w-obs", "claude-1")
@@ -95,7 +95,7 @@ func TestObservedSessionTitleRetitleAndPush(t *testing.T) {
 
 	// Completing the observed session pushes with the session's title.
 	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
-		ExternalID: "claude-1", Agent: "claude", Cwd: "/w", Status: "done", Source: "transcript",
+		ExternalID: "claude-1", Agent: "claude", Cwd: "/w", Status: "done", Source: protocol.ObservedSourceTranscript,
 		Title: "Fix the failing demo tests",
 	})
 	deadline := time.Now().Add(2 * time.Second)
@@ -121,7 +121,7 @@ func TestObservedSessionIgnoredWhenOwnedByManagedChat(t *testing.T) {
 
 	// 1. An observed task existed before adoption and was completed on adopt.
 	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
-		ExternalID: "sess-adopted", Agent: "agy", Cwd: "/w", Status: "working", Source: "transcript",
+		ExternalID: "sess-adopted", Agent: "agy", Cwd: "/w", Status: "working", Source: protocol.ObservedSourceTranscript,
 		Title: "Original observed title",
 	})
 	orig, err := th.st.GetExternalTask(ctx, "w-obs", "sess-adopted")
@@ -148,7 +148,7 @@ func TestObservedSessionIgnoredWhenOwnedByManagedChat(t *testing.T) {
 
 	// 3. Restarted syred's observer reports new activity on sess-adopted: must be ignored.
 	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
-		ExternalID: "sess-adopted", Agent: "agy", Cwd: "/w", Status: "working", Source: "transcript",
+		ExternalID: "sess-adopted", Agent: "agy", Cwd: "/w", Status: "working", Source: protocol.ObservedSourceTranscript,
 		Activity: protocol.ActivityNew,
 	})
 	got, err := th.st.GetExternalTask(ctx, "w-obs", "sess-adopted")
@@ -173,7 +173,7 @@ func TestObservedSessionIgnoredWhenOwnedByManagedChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
-		ExternalID: "sess-fresh", Agent: "agy", Cwd: "/w", Status: "working", Source: "transcript",
+		ExternalID: "sess-fresh", Agent: "agy", Cwd: "/w", Status: "working", Source: protocol.ObservedSourceTranscript,
 		Activity: protocol.ActivityNew,
 	})
 	if _, err := th.st.GetExternalTask(ctx, "w-obs", "sess-fresh"); err == nil {
@@ -186,7 +186,7 @@ func TestObservedSessionIgnoredWhenOwnedByManagedChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
-		ExternalID: "sess-adopted", Agent: "agy", Cwd: "/w", Status: "working", Source: "transcript",
+		ExternalID: "sess-adopted", Agent: "agy", Cwd: "/w", Status: "working", Source: protocol.ObservedSourceTranscript,
 		Activity: protocol.ActivityNew,
 	})
 	got, err = th.st.GetExternalTask(ctx, "w-obs", "sess-adopted")
@@ -204,7 +204,7 @@ func TestObservedReadySession(t *testing.T) {
 	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")
 
 	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
-		ExternalID: "agy-ready", Agent: "agy", Cwd: "/w", Status: protocol.ChatStatusReady, Source: "transcript",
+		ExternalID: "agy-ready", Agent: "agy", Cwd: "/w", Status: protocol.ChatStatusReady, Source: protocol.ObservedSourceTranscript,
 	})
 	task, err := th.st.GetExternalTask(ctx, "w-obs", "agy-ready")
 	if err != nil {
@@ -219,7 +219,7 @@ func TestObservedReadySession(t *testing.T) {
 	}
 
 	th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
-		ExternalID: "agy-ready", Agent: "agy", Cwd: "/w", Status: protocol.ChatStatusDone, Source: "transcript",
+		ExternalID: "agy-ready", Agent: "agy", Cwd: "/w", Status: protocol.ChatStatusDone, Source: protocol.ObservedSourceTranscript,
 	})
 	ended, err := th.st.GetExternalTask(ctx, "w-obs", "agy-ready")
 	if err != nil {

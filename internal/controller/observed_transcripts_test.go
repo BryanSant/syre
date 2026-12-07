@@ -18,7 +18,7 @@ func TestObservedTranscriptFetchRelayAndPurge(t *testing.T) {
 	ctx := context.Background()
 	fw := cs.connectWorker(t, testWorkerInfo("w1", "box"), nil, "w1")
 	// An observed session the daemon reported.
-	fw.send(protocol.MsgExternalSession, protocol.ExternalSessionPayload{ExternalID: "sess-1", Agent: "claude", Cwd: "/work", Status: "working", Source: "transcript"})
+	fw.send(protocol.MsgExternalSession, protocol.ExternalSessionPayload{ExternalID: "sess-1", Agent: "claude", Cwd: "/work", Status: "working", Source: protocol.ObservedSourceTranscript})
 	var taskID string
 	waitFor(t, 3*time.Second, "observed task", func() bool {
 		ts, _ := cs.st.ListTasks(ctx, "", "w1", 10)

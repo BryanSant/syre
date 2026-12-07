@@ -242,7 +242,7 @@ func TestObservedSessionsKeepTheLoadSamplerBusy(t *testing.T) {
 	disc.mu.Lock()
 	disc.activeExternal["pid-4242"] = protocol.ExternalSessionPayload{
 		ExternalID: "pid-4242",
-		Source:     "passive",
+		Source:     protocol.ObservedSourcePassive,
 		Status:     "working",
 	}
 	disc.mu.Unlock()

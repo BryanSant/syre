@@ -18,7 +18,7 @@ func TestObservedSessionTreeStaysOnItsActivity(t *testing.T) {
 	th.connectWorker(t, testWorkerInfo("w-obs", "dev-mac"), nil, "w-obs")
 	status := func(s protocol.ChatStatus) {
 		th.h.handleExternalSession(ctx, "w-obs", protocol.ExternalSessionPayload{
-			ExternalID: "s1", Agent: "claude", Cwd: "/w", Status: s, Source: "transcript", Activity: protocol.ActivityNew,
+			ExternalID: "s1", Agent: "claude", Cwd: "/w", Status: s, Source: protocol.ObservedSourceTranscript, Activity: protocol.ActivityNew,
 		})
 	}
 	status("working")
