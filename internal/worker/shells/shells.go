@@ -103,6 +103,26 @@ type session struct {
 	shells    map[procID]*shell
 	reported  activity.Procs
 	hasReport bool
+	// own are the agent's own processes at the last tick, by pid (AgentUse); nil until
+	// its first tick, or when its process is gone. use is their CPU use at that tick.
+	own map[int]ownMark
+	use AgentUse
+}
+
+// ownMark is one of the agent's own processes at a tick: its start key and CPU time.
+type ownMark struct {
+	start int64
+	cpu   time.Duration
+}
+
+// AgentUse is a session's agent's own CPU use at the last tick: the agent process and the
+// processes Walk looks through (its helpers), not its shells, servers or nested agents,
+// whose work the tree shows on its own.
+type AgentUse struct {
+	// CPU is the share of one core they used since the previous tick, when Known: the OS
+	// reports CPU time for each of them and there was a previous tick to compare with.
+	CPU   float64
+	Known bool
 }
 
 // exitedKeep is how long a shell that exited is remembered (Progress.Exited).
@@ -371,7 +391,7 @@ func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Procs {
 			tr.sessions[key] = s
 		}
 		if s.root != pid {
-			s.root, s.rootStart = pid, time.Time{}
+			s.root, s.rootStart, s.own = pid, time.Time{}, nil
 			if p := t.get(pid); p != nil {
 				s.rootStart = p.Start
 			}
@@ -391,9 +411,12 @@ func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Procs {
 			s.root = 0
 		}
 		found := map[procID]bool{}
+		rootAlive := false
 		if s.root > 0 {
 			if root := t.get(s.root); root != nil && !root.Zombie && (s.rootStart.IsZero() || root.Start.Equal(s.rootStart)) {
+				rootAlive = true
 				nodes := ownership.Walk(t, root.PID, isRoot)
+				s.sampleAgent(t.agentOwn(root, nodes), dt)
 				parentOf := map[int]procID{}
 				for _, n := range nodes {
 					if p := t.get(n.PID); p != nil {
@@ -423,6 +446,9 @@ func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Procs {
 					tr.update(t, p, sh, now, dt)
 				}
 			}
+		}
+		if !rootAlive {
+			s.own, s.use = nil, AgentUse{}
 		}
 		for id, sh := range s.shells {
 			if found[id] {
@@ -460,6 +486,64 @@ func (tr *Tracker) Tick(roots map[string]int) map[string]activity.Procs {
 		}
 	}
 	return changed
+}
+
+// agentOwn lists the agent's own processes: root and the processes under it that Walk
+// looked through, stopping at every node it listed (shells, servers, nested agents), whose
+// subtrees are theirs.
+func (t *table) agentOwn(root *Proc, nodes []ownership.ProcNode) []*Proc {
+	stop := make(map[int]bool, len(nodes))
+	for _, n := range nodes {
+		stop[n.PID] = true
+	}
+	out := []*Proc{root}
+	seen := map[int]bool{root.PID: true}
+	for i := 0; i < len(out); i++ {
+		for _, c := range t.children(out[i].PID) {
+			if !seen[c.PID] && !stop[c.PID] && !c.Zombie {
+				seen[c.PID] = true
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
+// sampleAgent records the agent's own processes at this tick and their CPU use since the
+// previous one. A process that joined since then counts all its CPU time as new.
+func (s *session) sampleAgent(procs []*Proc, dt time.Duration) {
+	own := make(map[int]ownMark, len(procs))
+	known := s.own != nil && dt > 0
+	var used time.Duration
+	for _, p := range procs {
+		if !p.CPUKnown {
+			known = false
+			continue
+		}
+		key := startKey(p.Start)
+		own[p.PID] = ownMark{start: key, cpu: p.CPU}
+		if prev, ok := s.own[p.PID]; ok && prev.start == key {
+			used += max(p.CPU-prev.cpu, 0)
+		} else {
+			used += p.CPU
+		}
+	}
+	s.own, s.use = own, AgentUse{}
+	if known {
+		s.use = AgentUse{CPU: float64(used) / float64(dt), Known: true}
+	}
+}
+
+// AgentUse returns session key's agent's own CPU use at the last tick (false: the
+// tracker doesn't know the session, or its agent process was gone at that tick).
+func (tr *Tracker) AgentUse(key string) (AgentUse, bool) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	s := tr.sessions[key]
+	if s == nil || s.own == nil {
+		return AgentUse{}, false
+	}
+	return s.use, true
 }
 
 func (tr *Tracker) update(t *table, p *Proc, sh *shell, now time.Time, dt time.Duration) {
