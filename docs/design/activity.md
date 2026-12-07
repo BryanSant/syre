@@ -259,7 +259,16 @@ result, then leave.
   `…/claude-*/…/tasks/<task id>.output`), or a sub-agent's prompt, type and latest 200
   steps. For a chat these come from the agent's transcript on disk, else from the live
   events syred buffered from the chat's stream (the latest 200 per sub-agent, 32
-  sub-agents per chat). The dock re-reads it every 3 s while the job runs.
+  sub-agents per chat). Each step's `seq` is its place in the whole run, so a cut tail
+  keeps its numbers as it moves. syred answers within 15 s or not at all. The dock
+  re-reads it every 3 s while the job runs.
+- **Sub-agent tabs:** a sub-agent focused from the dock or the Work Queue opens as a tab
+  in a strip under its session (Main, then one tab per sub-agent opened, each closable;
+  `SubagentTabStrip`, state in `subagent-tabs.ts`), its live transcript the tab's panel,
+  re-read every 2 s while it runs (a poll that changed no step repaints nothing). Each
+  session keeps its own tabs, and a finished sub-agent's tab keeps its title. The strip is
+  a tab list like the work tabs: the tablist owns only its tabs, the arrows, Home and End
+  move between them, Delete closes one.
 
 ### Rate limiting
 
@@ -497,11 +506,18 @@ running keeps its card (and its Work line) until they exit. Work's Queue lines
 use the compact badges and mention the counts ("2 agents · 3 shells", "done 3m ago · 1
 shell left running"). Under a row, everything the session owns renders with the one
 recursive row (`views/work/QueueRail.tsx`, `QueueChildLine`), slightly smaller and
-indented, collapsible with its counts on the toggle ("2 agents · 3 shells · 1 task"):
-sub-agents, nested agents and shells by the tree, the agent's servers in one group that
-starts collapsed, and hub tasks dispatched under it (`queue-logic.ts`: `nodeLines`,
-`nestTasks`). The Machine view moves rows with their children. No age is shown from an
-unknown start (`epochMs`: Go's zero time is unknown).
+indented, behind a chevron before the row: sub-agents, nested agents, shells and servers
+by the tree, and hub tasks dispatched under it (`queue-logic.ts`: `nodeLines`,
+`nestTasks`), grouped under Sub-agents, Tasks, Shells and Servers headings
+(`childSections`). Every row with children starts collapsed; while it is, its second line
+is the recursive count of what hangs under it ("1 agent · 2 shells · 2 servers",
+`lineSubtitle`), unless the orchestrator wrote the line or the session stalled. A shell
+shows a shell mark that breathes while it runs a command, a server a bolt; a sub-agent's
+ring orbits its own sub-agents and carries its shells' badge. How long a line has run
+sits right-aligned at the end of the row, apart from its narration. Children fade in and
+out as a row opens and closes, the rows below gliding (`createFlip` over `shownLineKeys`).
+The Machine view moves rows with their children. No age is shown from an unknown start
+(`epochMs`: Go's zero time is unknown).
 
 Observed sessions (`coarse` and started outside Syre) draw the ring at half strength. A
 second machine peeks out behind the first (the component supports it; no task reports a
