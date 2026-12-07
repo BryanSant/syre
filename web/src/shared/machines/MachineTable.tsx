@@ -232,9 +232,12 @@ export function MachineTable(props: MachineTableProps) {
             >
               <For each={rows()} keyed={(w) => w.id}>
                 {(w) => (
+                  // A click anywhere on the row is a pointer shortcut for the row's own control,
+                  // which is the keyboard path: the checkbox when selecting, else the name button.
+                  // The row shows where focus is inside it.
                   <tr
                     class={[
-                      'border-t border-[var(--sy-hairline)] align-top hover:bg-white/[0.03] cursor-pointer',
+                      'border-t border-[var(--sy-hairline)] align-top hover:bg-white/[0.03] focus-within:bg-white/[0.03] cursor-pointer',
                       { 'bg-[var(--sy-blue-soft)]': !!props.selectable && selection().has(w().id) },
                     ]}
                     data-machine-row={w().sid || w().id}
@@ -253,11 +256,11 @@ export function MachineTable(props: MachineTableProps) {
                         />
                       </td>
                     </Show>
-                    <td class="px-2 py-2 min-w()-[180px]">
-                      <div class="flex items-start gap-2 min-w()-0">
+                    <td class="px-2 py-2 min-w-[180px]">
+                      <div class="flex items-start gap-2 min-w-0">
                         <span
                           class={[
-                            'mt-[5px] h-1.5 w()-1.5 rounded-full shrink-0',
+                            'mt-[5px] h-1.5 w-1.5 rounded-full shrink-0',
                             {
                               'bg-[var(--sy-green)]': w().status === 'online',
                               'bg-[#5e6068]': w().status !== 'online',
@@ -266,7 +269,7 @@ export function MachineTable(props: MachineTableProps) {
                           role="img"
                           aria-label={w().status === 'online' ? 'Online' : 'Offline'}
                         />
-                        <div class="min-w()-0 flex flex-col gap-1">
+                        <div class="min-w-0 flex flex-col gap-1">
                           <Show
                             when={props.selectable}
                             fallback={
@@ -311,7 +314,7 @@ export function MachineTable(props: MachineTableProps) {
                       {osText(w()) || '—'}
                     </td>
                     <td class="px-2 py-2 text-[var(--sy-text-secondary)] hidden md:table-cell">
-                      <div class="truncate max-w()-[200px]">{cpuText(w()) || '—'}</div>
+                      <div class="truncate max-w-[200px]">{cpuText(w()) || '—'}</div>
                       <Show when={cpuLiveText(w())}>
                         {(live) => (
                           <div class="fs-11 text-[var(--sy-text-muted)]">{live()} in use</div>
