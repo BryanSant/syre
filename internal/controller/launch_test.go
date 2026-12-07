@@ -263,7 +263,7 @@ func TestAddLocalAttachesRunningDaemonWithoutInstall(t *testing.T) {
 	if slices.Contains(lt.runner.subcommands(), "install") {
 		t.Fatalf("attaching must not install anything: %q", lt.runner.calls)
 	}
-	if w := lt.worker(t, otherID); w.Launch != store.LaunchLocal || w.Name != "custom-name" || w.Status != "online" {
+	if w := lt.worker(t, otherID); w.Launch != store.LaunchLocal || w.Name != "custom-name" || w.Status != store.WorkerOnline {
 		t.Fatalf("attached worker = %+v", w)
 	}
 	if _, body := lt.do(t, http.MethodGet, "/api/setup"); body["needs_setup"] != false || body["local"].(map[string]any)["added"] != true {
@@ -298,7 +298,7 @@ func TestAddLocalStartsSyredInstall(t *testing.T) {
 		t.Fatalf("local machine got credentials: %+v", creds)
 	}
 	w := lt.worker(t, localID)
-	if w.Launch != store.LaunchLocal || w.Status != "online" {
+	if w.Launch != store.LaunchLocal || w.Status != store.WorkerOnline {
 		t.Fatalf("local worker = %+v", w)
 	}
 	if v := toWorkerView(w, 0, nil); v.Transport != TransportLocal {
@@ -321,7 +321,7 @@ func TestAddLocalRecordsFailures(t *testing.T) {
 		t.Fatalf("add local: %d", code)
 	}
 	waitFor(t, 3*time.Second, "failed state", func() bool { return lt.worker(t, localID).LaunchState == store.LaunchStateFailed })
-	if w := lt.worker(t, localID); !strings.Contains(w.LaunchError, "launchctl bootstrap failed") || w.Status != "offline" {
+	if w := lt.worker(t, localID); !strings.Contains(w.LaunchError, "launchctl bootstrap failed") || w.Status != store.WorkerOffline {
 		t.Fatalf("worker = %+v", w)
 	}
 
@@ -441,7 +441,7 @@ func TestSSHBootstrapRecordsLaunch(t *testing.T) {
 	}
 	w := lt.worker(t, remoteID)
 	if w.Launch != store.LaunchSSH || w.SSHTarget != "me@box" ||
-		w.OS != "windows" || w.Status != "offline" || !strings.HasPrefix(w.SID, "m") {
+		w.OS != "windows" || w.Status != store.WorkerOffline || !strings.HasPrefix(w.SID, "m") {
 		t.Fatalf("recorded worker = %+v", w)
 	}
 	// A Windows logon task with nobody logged on: say it starts at the next login.

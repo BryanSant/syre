@@ -155,7 +155,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 		PermissionMode: store.PermissionMode(hello.Worker.PermissionMode),
 		Agents:         hello.Worker.Agents,
 		Tags:           hello.Worker.Tags,
-		Status:         "online",
+		Status:         store.WorkerOnline,
 		LastSeenAt:     now,
 		FactsJSON:      factsJSON,
 		FactsUpdatedAt: factsUpdatedAt,
@@ -443,7 +443,7 @@ func (h *Hub) markLinkDead(workerID string) {
 		if back {
 			return
 		}
-		if w, err := h.store.GetWorker(ctx, workerID); err != nil || w.Status != "offline" {
+		if w, err := h.store.GetWorker(ctx, workerID); err != nil || w.Status != store.WorkerOffline {
 			return
 		}
 		h.handleOrphanTasks(ctx, workerID)

@@ -129,7 +129,7 @@ func TestFleetLoadEndpoint(t *testing.T) {
 	ctx := context.Background()
 	st := srv.store
 	for _, id := range []string{"w1", "w2"} {
-		if err := st.UpsertWorker(ctx, store.Worker{ID: id, Name: id, HostGroup: "g", OS: "linux", Arch: "amd64", Status: "online", LastSeenAt: time.Now()}); err != nil {
+		if err := st.UpsertWorker(ctx, store.Worker{ID: id, Name: id, HostGroup: "g", OS: "linux", Arch: "amd64", Status: store.WorkerOnline, LastSeenAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -248,7 +248,7 @@ func TestLoadHistoryHourlyTier(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
-	if err := th.st.UpsertWorker(ctx, store.Worker{ID: "w1", Name: "w1", HostGroup: "g", OS: "linux", Arch: "amd64", Status: "online", LastSeenAt: time.Now()}); err != nil {
+	if err := th.st.UpsertWorker(ctx, store.Worker{ID: "w1", Name: "w1", HostGroup: "g", OS: "linux", Arch: "amd64", Status: store.WorkerOnline, LastSeenAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	// The hub's own vitalsLoop rolls up and prunes against the real clock, at start and
@@ -314,7 +314,7 @@ func TestVitalsBucketFlushedAndKeptAcrossShutdown(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
-	if err := th.st.UpsertWorker(ctx, store.Worker{ID: "w1", Name: "w1", HostGroup: "g", OS: "linux", Arch: "amd64", Status: "online", LastSeenAt: time.Now()}); err != nil {
+	if err := th.st.UpsertWorker(ctx, store.Worker{ID: "w1", Name: "w1", HostGroup: "g", OS: "linux", Arch: "amd64", Status: store.WorkerOnline, LastSeenAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	// Near the real clock: the hub's vitalsLoop prunes old raw rows at start, and a

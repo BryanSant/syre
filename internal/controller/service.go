@@ -45,7 +45,7 @@ type WorkerStatusView struct {
 	PermissionMode string                  `json:"permission_mode"`
 	Agents         []string                `json:"agents"`
 	Tags           map[string]string       `json:"tags"`
-	Status         string                  `json:"status"`
+	Status         store.WorkerStatus      `json:"status"`
 	ActiveTasks    int                     `json:"active_tasks"`
 	LastSeenAt     time.Time               `json:"last_seen_at"`
 	Metrics        *protocol.WorkerMetrics `json:"metrics,omitzero"`
@@ -175,8 +175,8 @@ func (s *FleetService) FleetStatus(ctx context.Context) (FleetStatusResult, erro
 		ac := counts[w.ID]
 		totalActive += ac
 		st := w.Status
-		if st == "online" && !s.hub.IsWorkerConnected(w.ID) {
-			st = "offline"
+		if st == store.WorkerOnline && !s.hub.IsWorkerConnected(w.ID) {
+			st = store.WorkerOffline
 		}
 		view := toWorkerView(w, ac, s.hub.WorkerMetrics(w.ID))
 		view.Labels = labels[w.ID]
@@ -186,7 +186,7 @@ func (s *FleetService) FleetStatus(ctx context.Context) (FleetStatusResult, erro
 		view.Restart = s.hub.workerRestartView(w.ID)
 		share := s.hub.workerShare(w)
 		view.Share = &share
-		if st == "online" {
+		if st == store.WorkerOnline {
 			view.Load = s.hub.workerLoad(w.ID)
 			view.Headroom = s.hub.workerHeadroom(ctx, w)
 			_, adm := s.hub.machineAdmission(ctx, w)
@@ -254,7 +254,7 @@ func (s *FleetService) ResolveSessionDefaults(ctx context.Context, reqMachine, r
 	}
 	online := make([]store.Worker, 0, len(workers))
 	for _, w := range workers {
-		if w.Status == "online" && s.hub.IsWorkerConnected(w.ID) {
+		if w.Status == store.WorkerOnline && s.hub.IsWorkerConnected(w.ID) {
 			online = append(online, w)
 		}
 	}
@@ -1513,7 +1513,7 @@ func (s *FleetService) ScanTempWorktrees(ctx context.Context, workerID, rootPath
 	}
 	var targets []store.Worker
 	for _, w := range workers {
-		if w.Status != "online" || !s.hub.IsWorkerConnected(w.ID) {
+		if w.Status != store.WorkerOnline || !s.hub.IsWorkerConnected(w.ID) {
 			continue
 		}
 		if workerID != "" && w.ID != workerID && w.SID != workerID && !strings.EqualFold(w.Name, workerID) {

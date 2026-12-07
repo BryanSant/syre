@@ -240,7 +240,7 @@ func (h *Hub) resolveRef(ctx context.Context, q store.Question, r store.Question
 		}
 	case "machine":
 		if w, err := h.store.GetWorker(ctx, resolveRef(ctx, h.store, ids.Machine, r.Ref)); err == nil {
-			r.Title, r.Status, r.Resolved = w.Name, w.Status, true
+			r.Title, r.Status, r.Resolved = w.Name, string(w.Status), true
 			r.Excerpt = strings.TrimSpace(w.OS + " " + w.Arch)
 		}
 	case "question":

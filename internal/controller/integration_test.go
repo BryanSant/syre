@@ -61,7 +61,7 @@ func waitForWorkerOnline(t *testing.T, svc *FleetService, workerID string) {
 		fs, err := svc.FleetStatus(context.Background())
 		if err == nil {
 			for _, w := range fs.Workers {
-				if w.ID == workerID && w.Status == "online" {
+				if w.ID == workerID && w.Status == store.WorkerOnline {
 					return
 				}
 			}
@@ -1347,7 +1347,7 @@ func TestDuplicateIdentityAndCleanRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fs.Workers) != 1 || fs.Workers[0].ID != "w-devbox-1" || fs.Workers[0].Status != "online" {
+	if len(fs.Workers) != 1 || fs.Workers[0].ID != "w-devbox-1" || fs.Workers[0].Status != store.WorkerOnline {
 		t.Fatalf("expected 1 reconciled online worker w-devbox-1, got %+v", fs.Workers)
 	}
 

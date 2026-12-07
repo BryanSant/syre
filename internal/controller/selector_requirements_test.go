@@ -14,13 +14,13 @@ func TestRequirementMismatchIsNeverPlaced(t *testing.T) {
 	t.Parallel()
 	facts := func(f protocol.MachineFacts) string { raw, _ := json.Marshal(f); return string(raw) }
 	workers := []store.Worker{
-		{ID: "mac", OS: "darwin", Arch: "arm64", Status: "online", Agents: []string{"mock"},
+		{ID: "mac", OS: "darwin", Arch: "arm64", Status: store.WorkerOnline, Agents: []string{"mock"},
 			FactsJSON: facts(protocol.MachineFacts{RAMTotalMB: 16384, GPUs: []protocol.GPU{{Vendor: "apple", Model: "Apple M4", VRAMMB: 16384, Unified: true}},
 				Tools: map[string]string{"xcode": "26.1"}})},
-		{ID: "amd", OS: "linux", Arch: "amd64", Status: "online", Agents: []string{"mock"},
+		{ID: "amd", OS: "linux", Arch: "amd64", Status: store.WorkerOnline, Agents: []string{"mock"},
 			FactsJSON: facts(protocol.MachineFacts{RAMTotalMB: 32768, GPUs: []protocol.GPU{
 				{Vendor: "amd", Model: "Radeon RX 9060 XT", VRAMMB: 8144}, {Vendor: "amd", Model: "Radeon 610M", VRAMMB: 512, Integrated: true}}})},
-		{ID: "igpu", OS: "linux", Arch: "amd64", Status: "online", Agents: []string{"mock"},
+		{ID: "igpu", OS: "linux", Arch: "amd64", Status: store.WorkerOnline, Agents: []string{"mock"},
 			FactsJSON: facts(protocol.MachineFacts{RAMTotalMB: 16384, GPUs: []protocol.GPU{{Vendor: "intel", VRAMMB: 256, Integrated: true}}})},
 	}
 	pick := func(r WorkRequirements) string {

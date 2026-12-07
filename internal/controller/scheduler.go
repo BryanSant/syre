@@ -1,11 +1,12 @@
 package controller
 
 import (
-	"github.com/BryanSant/syre/internal/capacity"
-	"github.com/BryanSant/syre/internal/placement"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/capacity"
+	"github.com/BryanSant/syre/internal/placement"
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
@@ -274,7 +275,7 @@ func selectorMismatch(
 	agent string,
 	permMode store.PermissionMode,
 ) string {
-	if w.Status != "online" {
+	if w.Status != store.WorkerOnline {
 		return "offline"
 	}
 	if selector.WorkerID != "" && w.ID != selector.WorkerID {

@@ -77,7 +77,7 @@ func TestProjectsDiscoveryLifecycle(t *testing.T) {
 	})
 	if err := cs.st.UpsertWorker(ctx, store.Worker{
 		ID: "w-online", Name: "devbox", HostGroup: "devbox", OS: "linux", Arch: "amd64",
-		Status: "online", FactsJSON: string(facts1), LastSeenAt: now,
+		Status: store.WorkerOnline, FactsJSON: string(facts1), LastSeenAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}

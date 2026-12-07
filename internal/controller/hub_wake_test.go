@@ -93,7 +93,7 @@ func TestWakeGraceDefersLostActionsButNotDeadlines(t *testing.T) {
 	if got := mustTask(t, th.st, "t-wake"); got.Status != protocol.TaskStatusRunning {
 		t.Fatalf("task treated as lost during the wake grace: %s", got.Status)
 	}
-	if w, _ := th.st.GetWorker(ctx, wid); w.Status != "online" {
+	if w, _ := th.st.GetWorker(ctx, wid); w.Status != store.WorkerOnline {
 		t.Fatalf("machine marked %s during the wake grace", w.Status)
 	}
 	if o := mustOverride(t, th.st, ov.ID); o.Status != store.OverrideExpired {

@@ -98,7 +98,7 @@ func TestProjectsBackboneRESTAndMCP(t *testing.T) {
 	})
 	if err := cs.st.UpsertWorker(ctx, store.Worker{
 		ID: "w-1", Name: "box-1", HostGroup: "box-1", OS: "linux", Arch: "amd64",
-		Status: "online", FactsJSON: string(factsJSON), LastSeenAt: now,
+		Status: store.WorkerOnline, FactsJSON: string(factsJSON), LastSeenAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +392,7 @@ func TestProjectReposM2MRESTMCPAndDisambiguation(t *testing.T) {
 	})
 	if err := cs.st.UpsertWorker(ctx, store.Worker{
 		ID: "w-m2m", Name: "box-m2m", HostGroup: "box-m2m", OS: "linux", Arch: "amd64",
-		Status: "online", FactsJSON: string(factsJSON), LastSeenAt: time.Now().UTC(),
+		Status: store.WorkerOnline, FactsJSON: string(factsJSON), LastSeenAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatal(err)
 	}

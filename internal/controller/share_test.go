@@ -17,7 +17,7 @@ func TestPatchWorkerShareAndBoostWhenAway(t *testing.T) {
 	facts, _ := json.Marshal(protocol.MachineFacts{RAMTotalMB: 32768, CPUCores: 24, SurvivalReserveMB: 2048}, protocol.JSONOptions)
 	w := store.Worker{
 		ID: "w-share", Name: "daybreak", OS: "windows", Arch: "amd64",
-		Status: "online", FactsJSON: string(facts), LastSeenAt: time.Now().UTC(),
+		Status: store.WorkerOnline, FactsJSON: string(facts), LastSeenAt: time.Now().UTC(),
 	}
 	if err := cs.st.UpsertWorker(t.Context(), w); err != nil {
 		t.Fatal(err)

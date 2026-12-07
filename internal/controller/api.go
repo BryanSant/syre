@@ -652,8 +652,8 @@ func (s *Server) handleSetWorkerDefaultShell(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	view := toWorkerView(wk, s.hub.slotUse(r.Context())[wk.ID], s.hub.WorkerMetrics(wk.ID))
-	if view.Status == "online" && !s.hub.IsWorkerConnected(wk.ID) {
-		view.Status = "offline"
+	if view.Status == store.WorkerOnline && !s.hub.IsWorkerConnected(wk.ID) {
+		view.Status = store.WorkerOffline
 	}
 	s.hub.broadcastFleetUpdate("worker", view)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "default_shell": shell, "worker": view})
@@ -681,8 +681,8 @@ func (s *Server) handleSetWorkerAgentsUseGitBash(w http.ResponseWriter, r *http.
 		return
 	}
 	view := toWorkerView(wk, s.hub.slotUse(r.Context())[wk.ID], s.hub.WorkerMetrics(wk.ID))
-	if view.Status == "online" && !s.hub.IsWorkerConnected(wk.ID) {
-		view.Status = "offline"
+	if view.Status == store.WorkerOnline && !s.hub.IsWorkerConnected(wk.ID) {
+		view.Status = store.WorkerOffline
 	}
 	s.hub.broadcastFleetUpdate("worker", view)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "agents_use_git_bash": body.AgentsUseGitBash, "worker": view})
@@ -750,7 +750,7 @@ func (s *Server) handleFSList(w http.ResponseWriter, r *http.Request) {
 		// Pick first online worker if not explicitly specified
 		workers, _ := s.store.ListWorkers(r.Context())
 		for _, wk := range workers {
-			if wk.Status == "online" && s.hub.IsWorkerConnected(wk.ID) {
+			if wk.Status == store.WorkerOnline && s.hub.IsWorkerConnected(wk.ID) {
 				workerID = wk.ID
 				break
 			}
@@ -1418,7 +1418,7 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 	if workerID == "" {
 		workers, _ := s.store.ListWorkers(r.Context())
 		for _, wk := range workers {
-			if wk.Status == "online" && s.hub.IsWorkerConnected(wk.ID) &&
+			if wk.Status == store.WorkerOnline && s.hub.IsWorkerConnected(wk.ID) &&
 				(strings.EqualFold(wk.Name, "localhost") || strings.EqualFold(wk.HostGroup, "localhost") || wk.Tags["local"] == "true") {
 				workerID = wk.ID
 				break
@@ -1426,7 +1426,7 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 		}
 		if workerID == "" {
 			for _, wk := range workers {
-				if wk.Status == "online" && s.hub.IsWorkerConnected(wk.ID) {
+				if wk.Status == store.WorkerOnline && s.hub.IsWorkerConnected(wk.ID) {
 					workerID = wk.ID
 					break
 				}

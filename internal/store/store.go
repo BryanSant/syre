@@ -28,6 +28,14 @@ const (
 	PermissionSandboxed  PermissionMode = "sandboxed"   // Opt-in restriction
 )
 
+// WorkerStatus is whether a machine's syred is connected to the hub (Worker.Status).
+type WorkerStatus string
+
+const (
+	WorkerOnline  WorkerStatus = "online"
+	WorkerOffline WorkerStatus = "offline"
+)
+
 type Worker struct {
 	ID             string            `json:"id"`
 	SID            string            `json:"sid"`
@@ -39,7 +47,7 @@ type Worker struct {
 	PermissionMode PermissionMode    `json:"permission_mode"` // "full_access" | "sandboxed"
 	Agents         []string          `json:"agents"`
 	Tags           map[string]string `json:"tags"`
-	Status         string            `json:"status"` // "online", "offline"
+	Status         WorkerStatus      `json:"status"`
 	LastSeenAt     time.Time         `json:"last_seen_at"`
 	FactsJSON      string            `json:"facts_json,omitempty"`
 	FactsUpdatedAt *time.Time        `json:"facts_updated_at,omitzero"`

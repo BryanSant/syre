@@ -34,7 +34,7 @@ func TestListIssueAttemptsREST(t *testing.T) {
 
 	workerID := ids.UUID()
 	if err := st.UpsertWorker(ctx, store.Worker{
-		ID: workerID, Name: "bocabox", HostGroup: "bocabox", OS: "linux", Arch: "amd64", Status: "online",
+		ID: workerID, Name: "bocabox", HostGroup: "bocabox", OS: "linux", Arch: "amd64", Status: store.WorkerOnline,
 	}); err != nil {
 		t.Fatal(err)
 	}

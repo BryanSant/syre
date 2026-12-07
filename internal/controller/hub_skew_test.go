@@ -116,7 +116,7 @@ func TestSkewedMachineStaysOnline(t *testing.T) {
 				sw.heartbeat(seq)
 				time.Sleep(400 * time.Millisecond)
 				th.h.reapStaleWorkers(ctx)
-				if !th.h.IsWorkerConnected(wid) || workerOf(t, th, wid).Status != "online" {
+				if !th.h.IsWorkerConnected(wid) || workerOf(t, th, wid).Status != store.WorkerOnline {
 					t.Fatalf("machine reaped after heartbeat %d", seq)
 				}
 			}

@@ -237,7 +237,7 @@ func TestMachineJoinWithCode(t *testing.T) {
 	cred := body["credential"].(string)
 	assertCredentialFor(t, srv, cred, wA)
 	w, err := srv.store.GetWorker(context.Background(), wA)
-	if err != nil || w.Launch != store.LaunchManual || w.OS != "linux" || w.Status != "offline" {
+	if err != nil || w.Launch != store.LaunchManual || w.OS != "linux" || w.Status != store.WorkerOffline {
 		t.Fatalf("joined worker = %+v %v", w, err)
 	}
 	if _, body := apiCall(t, ts, http.MethodGet, "/api/machines/join-codes/"+jcID, "", machineAdminTok); body["status"] != "used" || body["worker_id"] != wA || body["worker_name"] != "laptop" {

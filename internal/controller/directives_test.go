@@ -36,7 +36,7 @@ func upsertBox(t *testing.T, st store.Store, id, name string) {
 	t.Helper()
 	if err := st.UpsertWorker(context.Background(), store.Worker{
 		ID: id, Name: name, HostGroup: name, OS: "linux", Arch: "amd64",
-		Agents: []string{"mock"}, Status: "online", LastSeenAt: time.Now().UTC(),
+		Agents: []string{"mock"}, Status: store.WorkerOnline, LastSeenAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatal(err)
 	}

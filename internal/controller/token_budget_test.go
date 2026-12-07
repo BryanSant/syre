@@ -264,7 +264,7 @@ func TestControllerTokenBudgets(t *testing.T) {
 						ID:         fmt.Sprintf("w-p%02d", i),
 						SID:        fmt.Sprintf("mp%02d", i),
 						Name:       fmt.Sprintf("worker-%02d", i),
-						Status:     "online",
+						Status:     store.WorkerOnline,
 						Drained:    i <= 4,
 						LastSeenAt: now,
 					}); err != nil {

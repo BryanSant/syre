@@ -22,6 +22,7 @@ import (
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/install"
 	"github.com/BryanSant/syre/internal/setup"
+	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/spf13/cobra"
 )
@@ -410,7 +411,7 @@ func ensureLocalMachine(ctx context.Context, c *controller.RemoteFleetClient) st
 	start := len(fleet.Workers) == 0
 	for _, w := range fleet.Workers {
 		if w.Launch == "local" {
-			start = w.Status != "online"
+			start = w.Status != store.WorkerOnline
 			break
 		}
 	}

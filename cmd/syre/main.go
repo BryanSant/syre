@@ -27,6 +27,7 @@ import (
 	"github.com/BryanSant/syre/internal/mcpbridge"
 	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/selfupdate"
+	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/syrehome"
 	"github.com/BryanSant/syre/internal/tray"
 	"github.com/BryanSant/syre/internal/winapp"
@@ -479,7 +480,7 @@ func newStatusCmd() *cobra.Command {
 func writeOfflineReasons(ctx context.Context, out io.Writer, client *controller.RemoteFleetClient, workers []controller.WorkerStatusView) {
 	var offline []controller.WorkerStatusView
 	for _, wk := range workers {
-		if wk.Status != "online" {
+		if wk.Status != store.WorkerOnline {
 			offline = append(offline, wk)
 		}
 	}

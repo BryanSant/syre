@@ -7,6 +7,9 @@ import type { DeliveryMode, MergeStyle, Review } from './review.models';
 import type { BlobCollection, RegistryCounts } from '../../features/registry/registry.models';
 
 export type PermissionMode = 'full_access' | 'sandboxed';
+
+/** Whether a machine's syred is connected to the hub (Go store.WorkerStatus). */
+export type WorkerStatus = 'online' | 'offline';
 export type TaskOrigin = 'orchestrator' | 'direct' | 'scratch';
 export type SessionKind = 'chat' | 'terminal';
 
@@ -224,7 +227,7 @@ export interface Worker {
   permission_mode: PermissionMode;
   agents: string[];
   tags: Record<string, string>;
-  status: 'online' | 'offline' | string;
+  status: WorkerStatus;
   active_tasks?: number;
   last_seen_at: string;
   /** Host Keep Awake state; absent until the worker reports it or one is requested. */
@@ -335,7 +338,7 @@ export interface ProviderQuotaSummary {
 export interface NodeCapacitySummary {
   worker_id: string;
   worker_name: string;
-  status: string;
+  status: WorkerStatus;
   active: number;
   load?: WorkerLoad;
   admission_state: AdmissionState | string;

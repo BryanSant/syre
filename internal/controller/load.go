@@ -359,7 +359,7 @@ func fleetLoad(machines []fleetLoadMachine, blocked bool) *FleetLoad {
 func fleetLoadOf(views []WorkerStatusView, states map[string]int, onlineCount int) *FleetLoad {
 	machines := make([]fleetLoadMachine, 0, len(views))
 	for _, v := range views {
-		if v.Status != "online" {
+		if v.Status != store.WorkerOnline {
 			continue
 		}
 		m := fleetLoadMachine{load: v.Load, paused: v.Drained || (v.Admission != nil && v.Admission.State == AdmissionPaused)}

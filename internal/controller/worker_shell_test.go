@@ -70,7 +70,7 @@ func TestWorkerDefaultShellAndTerminalDispatch(t *testing.T) {
 	// DefaultShell survives a subsequent UpsertWorker (worker reconnect).
 	if err := th.st.UpsertWorker(ctx, store.Worker{
 		ID: "w-win", Name: "winbox", HostGroup: "winbox", OS: "windows", Arch: "amd64",
-		Agents: []string{"shell"}, Status: "online", LastSeenAt: time.Now().UTC(),
+		Agents: []string{"shell"}, Status: store.WorkerOnline, LastSeenAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestWorkerAgentsUseGitBashAndAgentDispatch(t *testing.T) {
 	// Setting survives a subsequent UpsertWorker (worker reconnect).
 	if err := th.st.UpsertWorker(ctx, store.Worker{
 		ID: "w-win-gb", Name: "winbox", HostGroup: "winbox", OS: "windows", Arch: "amd64",
-		Agents: []string{"claude", "shell"}, Status: "online", LastSeenAt: time.Now().UTC(),
+		Agents: []string{"claude", "shell"}, Status: store.WorkerOnline, LastSeenAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatal(err)
 	}

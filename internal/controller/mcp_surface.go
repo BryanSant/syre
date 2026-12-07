@@ -56,7 +56,7 @@ type MachineDetailRow struct {
 	WorkerSID   string                 `json:"worker_sid"`
 	WorkerName  string                 `json:"worker_name"`
 	Labels      []string               `json:"labels,omitempty"`
-	Status      string                 `json:"status"`
+	Status      store.WorkerStatus     `json:"status"`
 	OS          string                 `json:"os"`
 	Arch        string                 `json:"arch"`
 	Agents      []string               `json:"agents,omitempty"`
@@ -468,7 +468,7 @@ func workerCapabilityKey(w WorkerStatusView) string {
 	}
 	state := "idle"
 	switch {
-	case w.Status != "online":
+	case w.Status != store.WorkerOnline:
 		state = "offline"
 	case w.Drained:
 		state = "drained"
@@ -536,7 +536,7 @@ func (s *FleetService) FleetStatusView(ctx context.Context, in FleetStatusInput)
 		counts := map[string]int{}
 		online := 0
 		for _, w := range fs.Workers {
-			if w.Status == "online" {
+			if w.Status == store.WorkerOnline {
 				online++
 			}
 			counts[workerCapabilityKey(w)]++
@@ -1569,7 +1569,7 @@ func (c *RemoteFleetClient) FleetStatusView(ctx context.Context, in FleetStatusI
 	counts := map[string]int{}
 	online := 0
 	for _, w := range fs.Workers {
-		if w.Status == "online" {
+		if w.Status == store.WorkerOnline {
 			online++
 		}
 		counts[workerCapabilityKey(w)]++

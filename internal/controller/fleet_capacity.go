@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/policy"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
 )
 
 // Bottleneck classifications for FleetCapacity (SYR-R3J1R).
@@ -88,7 +89,7 @@ type ProviderQuotaSummary struct {
 type NodeCapacitySummary struct {
 	WorkerID        string                  `json:"worker_id"`
 	WorkerName      string                  `json:"worker_name"`
-	Status          string                  `json:"status"`
+	Status          store.WorkerStatus      `json:"status"`
 	Active          int                     `json:"active"`
 	Load            *WorkerLoad             `json:"load,omitzero"`
 	AdmissionState  string                  `json:"admission_state"`
@@ -127,7 +128,7 @@ func (s *FleetService) computeFleetCapacity(ctx context.Context, views []WorkerS
 			Load:       v.Load,
 			Share:      v.Share,
 		}
-		if v.Status != "online" {
+		if v.Status != store.WorkerOnline {
 			node.AdmissionState = "offline"
 			fc.MachineStates["offline"]++
 			fc.Nodes = append(fc.Nodes, node)

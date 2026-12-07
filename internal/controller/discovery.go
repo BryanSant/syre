@@ -152,7 +152,7 @@ func (s *Server) collectProjectDiscovery(ctx context.Context) (ProjectDiscoveryR
 	proposalsByKey := map[string]*DiscoveredRepoProposal{}
 
 	for _, worker := range workers {
-		if worker.Status != "online" {
+		if worker.Status != store.WorkerOnline {
 			continue
 		}
 		var facts protocol.MachineFacts

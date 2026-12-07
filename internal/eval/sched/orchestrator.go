@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/store"
 )
 
 // Situation kinds: what the scenario hands the orchestrator.
@@ -138,11 +140,11 @@ type Placement struct {
 }
 
 type machine struct {
-	WorkerID   string   `json:"worker_id"`
-	WorkerName string   `json:"worker_name"`
-	Status     string   `json:"status"`
-	OS         string   `json:"os"`
-	Agents     []string `json:"agents"`
+	WorkerID   string             `json:"worker_id"`
+	WorkerName string             `json:"worker_name"`
+	Status     store.WorkerStatus `json:"status"`
+	OS         string             `json:"os"`
+	Agents     []string           `json:"agents"`
 	Facts      *struct {
 		RAMTotalMB uint64            `json:"ram_total_mb"`
 		DiskFreeGB uint64            `json:"disk_free_gb"`
@@ -320,7 +322,7 @@ func (c *Scripted) failure(ctx context.Context, s Situation) (Outcome, error) {
 
 // fits says whether m could fix a failure of category that happened on from.
 func fits(m machine, from machine, category string) bool {
-	if m.Status != "online" || m.WorkerID == from.WorkerID || m.Facts == nil {
+	if m.Status != store.WorkerOnline || m.WorkerID == from.WorkerID || m.Facts == nil {
 		return false
 	}
 	if m.Policy != nil && len(m.Policy.AllowedWork) > 0 && !slices.Contains(m.Policy.AllowedWork, "task") && !slices.Contains(m.Policy.AllowedWork, "issue") {

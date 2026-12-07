@@ -206,7 +206,7 @@ func installStuckWorker(t *testing.T, th *testHub, id string) {
 	t.Helper()
 	if err := th.st.UpsertWorker(context.Background(), store.Worker{
 		ID: id, Name: id, HostGroup: id, OS: "linux", Arch: "amd64", Agents: []string{"mock"},
-		Status: "online", LastSeenAt: time.Now().UTC(),
+		Status: store.WorkerOnline, LastSeenAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatal(err)
 	}

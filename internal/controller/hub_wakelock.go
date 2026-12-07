@@ -96,7 +96,7 @@ func (h *Hub) withWakeLock(item any) any {
 			if w, err := h.store.GetWorker(context.Background(), v.ID); err == nil {
 				share := h.workerShare(w)
 				v.Share = &share
-				if v.Status == "online" {
+				if v.Status == store.WorkerOnline {
 					v.Load = h.workerLoad(v.ID)
 					v.Headroom = h.workerHeadroom(context.Background(), w)
 					active, adm := h.machineAdmission(context.Background(), w)
@@ -105,7 +105,7 @@ func (h *Hub) withWakeLock(item any) any {
 				return
 			}
 		}
-		if v.Status == "online" {
+		if v.Status == store.WorkerOnline {
 			v.Load = h.workerLoad(v.ID)
 		}
 	}
@@ -222,8 +222,8 @@ func (h *Hub) broadcastWorkerView(ctx context.Context, workerID string) {
 	wc := h.workers[workerID]
 	h.mu.RUnlock()
 	view := toWorkerView(w, h.slotUse(ctx)[workerID], h.WorkerMetrics(workerID))
-	if view.Status == "online" && wc == nil {
-		view.Status = "offline"
+	if view.Status == store.WorkerOnline && wc == nil {
+		view.Status = store.WorkerOffline
 	}
 	h.broadcastFleetUpdate("worker", view)
 }

@@ -180,7 +180,7 @@ func TestAttachSSHMachineWithoutCredential(t *testing.T) {
 	if creds, _ := lt.st.ListMachineCredentials(context.Background(), remoteID); len(creds) != 0 {
 		t.Fatalf("credentials = %+v", creds)
 	}
-	if v := toWorkerView(lt.worker(t, remoteID), 0, nil); v.Transport != TransportSSH || v.Status != "online" {
+	if v := toWorkerView(lt.worker(t, remoteID), 0, nil); v.Transport != TransportSSH || v.Status != store.WorkerOnline {
 		t.Fatalf("view = %+v", v)
 	}
 	// ensure is idempotent: one loop, one link.

@@ -14,9 +14,9 @@ import (
 // spills to the other machines, least loaded first (SYR-WCH0N).
 func TestLocalityPreferredUntilSaturated(t *testing.T) {
 	t.Parallel()
-	local := store.Worker{ID: "w-local", Name: "local", Status: "online", Agents: []string{"mock"}}
-	remote := store.Worker{ID: "w-remote", Name: "remote", Status: "online", Agents: []string{"mock"}}
-	far := store.Worker{ID: "w-far", Name: "far", Status: "online", Agents: []string{"mock"}}
+	local := store.Worker{ID: "w-local", Name: "local", Status: store.WorkerOnline, Agents: []string{"mock"}}
+	remote := store.Worker{ID: "w-remote", Name: "remote", Status: store.WorkerOnline, Agents: []string{"mock"}}
+	far := store.Worker{ID: "w-far", Name: "far", Status: store.WorkerOnline, Agents: []string{"mock"}}
 	workers := []store.Worker{remote, far, local}
 	locality := func(w store.Worker) (int, bool, bool) {
 		if w.ID == "w-local" {

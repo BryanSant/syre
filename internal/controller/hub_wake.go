@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/BryanSant/syre/internal/store"
 )
 
 // Hub wake grace (SYR-VZR9F, docs/design/spool.md). When the hub's machine sleeps (or
@@ -202,8 +204,8 @@ func (h *Hub) broadcastAllWorkers() {
 	counts := h.slotUse(ctx)
 	for _, w := range workers {
 		v := toWorkerView(w, counts[w.ID], h.WorkerMetrics(w.ID))
-		if v.Status == "online" && !h.IsWorkerConnected(w.ID) {
-			v.Status = "offline"
+		if v.Status == store.WorkerOnline && !h.IsWorkerConnected(w.ID) {
+			v.Status = store.WorkerOffline
 		}
 		h.broadcastFleetUpdate("worker", v)
 	}

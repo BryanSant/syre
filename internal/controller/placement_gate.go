@@ -108,7 +108,7 @@ func (h *Hub) fleetOf(ctx context.Context, all []store.Worker) placementFleet {
 	for _, w := range all {
 		why := ""
 		switch {
-		case w.Status != "online" || !h.IsWorkerConnected(w.ID):
+		case w.Status != store.WorkerOnline || !h.IsWorkerConnected(w.ID):
 			why = "offline"
 		case w.Drained:
 			// Work pinned to a drained machine waits in the queue until it is undrained.

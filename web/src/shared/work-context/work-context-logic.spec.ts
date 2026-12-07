@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Project, Repo, Issue, Worker } from '../../core/models/syre.models';
+import { Project, Repo, Issue, Worker, WorkerStatus } from '../../core/models/syre.models';
 import {
   PhoneScreen,
   WorkContextSelection,
@@ -42,7 +42,7 @@ const issue = (over: Partial<Issue> = {}): Issue => ({
   updated_at: '',
   ...over,
 });
-const worker = (id: string, name: string, checkouts: { path: string; remote_url: string }[] = [], status = 'online'): Worker => ({
+const worker = (id: string, name: string, checkouts: { path: string; remote_url: string }[] = [], status: WorkerStatus = 'online'): Worker => ({
   id,
   sid: id,
   name,

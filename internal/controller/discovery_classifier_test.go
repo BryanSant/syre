@@ -65,7 +65,7 @@ func TestDiscoveryClassifyAIMultiRepoGroupingAndNoMutation(t *testing.T) {
 	})
 	if err := cs.st.UpsertWorker(ctx, store.Worker{
 		ID: "w1", Name: "box", HostGroup: "box", OS: "linux", Arch: "amd64",
-		Status: "online", FactsJSON: string(facts), LastSeenAt: now,
+		Status: store.WorkerOnline, FactsJSON: string(facts), LastSeenAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestDiscoveryClassifyGracefulFallback(t *testing.T) {
 	})
 	_ = cs.st.UpsertWorker(ctx, store.Worker{
 		ID: "w1", Name: "box", HostGroup: "box", OS: "linux", Arch: "amd64",
-		Status: "online", FactsJSON: string(facts), LastSeenAt: now,
+		Status: store.WorkerOnline, FactsJSON: string(facts), LastSeenAt: now,
 	})
 
 	t.Run("no agent/model configured", func(t *testing.T) {

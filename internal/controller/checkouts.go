@@ -240,14 +240,14 @@ func (h *Hub) unambiguousProjectForPath(ctx context.Context, workerID, cwd strin
 
 // MachineCheckout is one machine's checkout of a repo (SYR-WCH0N).
 type MachineCheckout struct {
-	WorkerID   string     `json:"worker_id"`
-	WorkerSID  string     `json:"worker_sid,omitempty"`
-	WorkerName string     `json:"worker_name"`
-	Status     string     `json:"status"`
-	Path       string     `json:"path"`
-	Branch     string     `json:"branch,omitempty"`
-	Head       string     `json:"head,omitempty"`
-	LastFetch  *time.Time `json:"last_fetch,omitzero"`
+	WorkerID   string             `json:"worker_id"`
+	WorkerSID  string             `json:"worker_sid,omitempty"`
+	WorkerName string             `json:"worker_name"`
+	Status     store.WorkerStatus `json:"status"`
+	Path       string             `json:"path"`
+	Branch     string             `json:"branch,omitempty"`
+	Head       string             `json:"head,omitempty"`
+	LastFetch  *time.Time         `json:"last_fetch,omitzero"`
 }
 
 // RepoCheckouts is a repo (by normalized remote URL) and the machines with a checkout.
@@ -266,8 +266,8 @@ func (h *Hub) checkoutsByRepo(ctx context.Context) (map[string][]MachineCheckout
 	out := map[string][]MachineCheckout{}
 	for _, w := range workers {
 		status := w.Status
-		if status == "online" && !h.IsWorkerConnected(w.ID) {
-			status = "offline"
+		if status == store.WorkerOnline && !h.IsWorkerConnected(w.ID) {
+			status = store.WorkerOffline
 		}
 		for _, co := range h.workerCheckouts(ctx, w.ID) {
 			out[co.RemoteURL] = append(out[co.RemoteURL], MachineCheckout{WorkerID: w.ID, WorkerSID: w.SID, WorkerName: w.Name,
@@ -276,8 +276,8 @@ func (h *Hub) checkoutsByRepo(ctx context.Context) (map[string][]MachineCheckout
 	}
 	for _, list := range out {
 		sort.Slice(list, func(i, j int) bool {
-			if (list[i].Status == "online") != (list[j].Status == "online") {
-				return list[i].Status == "online"
+			if (list[i].Status == store.WorkerOnline) != (list[j].Status == store.WorkerOnline) {
+				return list[i].Status == store.WorkerOnline
 			}
 			if list[i].WorkerName != list[j].WorkerName {
 				return list[i].WorkerName < list[j].WorkerName

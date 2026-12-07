@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
 	"github.com/coder/websocket"
 )
 
@@ -23,7 +24,7 @@ func TestHubDetectsSilentWorker(t *testing.T) {
 	start := time.Now()
 	waitFor(t, 5*time.Second, "worker marked offline", func() bool {
 		w, err := th.st.GetWorker(context.Background(), id)
-		return err == nil && w.Status == "offline"
+		return err == nil && w.Status == store.WorkerOffline
 	})
 	if got := time.Since(start); got < 250*time.Millisecond {
 		t.Fatalf("offline after %v, before the link could be dead", got)
@@ -46,7 +47,7 @@ func TestHubKeepsQuietButLiveWorker(t *testing.T) {
 	if !th.h.IsWorkerConnected(id) {
 		t.Fatal("a live link was dropped")
 	}
-	if w, err := th.st.GetWorker(context.Background(), id); err != nil || w.Status != "online" {
+	if w, err := th.st.GetWorker(context.Background(), id); err != nil || w.Status != store.WorkerOnline {
 		t.Fatalf("status %q, err %v", w.Status, err)
 	}
 }

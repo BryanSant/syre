@@ -229,8 +229,8 @@ func (h *Hub) afterPolicyChanged(ctx context.Context, wk store.Worker, prev, nex
 	h.pushMachineDirectives(ctx, wk.ID)
 	if updated, err := h.store.GetWorker(ctx, wk.ID); err == nil {
 		view := toWorkerView(updated, h.slotUse(ctx)[wk.ID], h.WorkerMetrics(wk.ID))
-		if view.Status == "online" && !h.IsWorkerConnected(wk.ID) {
-			view.Status = "offline"
+		if view.Status == store.WorkerOnline && !h.IsWorkerConnected(wk.ID) {
+			view.Status = store.WorkerOffline
 		}
 		h.broadcastFleetUpdate("worker", view)
 	}

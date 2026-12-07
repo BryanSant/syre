@@ -61,7 +61,7 @@ func setupQueueFixtures(t *testing.T) (*chatServer, store.Project, store.Repo, s
 		Isolation:      "host",
 		PermissionMode: store.PermissionFullAccess,
 		Agents:         []string{"claude", "codex"},
-		Status:         "online",
+		Status:         store.WorkerOnline,
 		LastSeenAt:     time.Now().UTC(),
 	}
 	if err := cs.st.UpsertWorker(ctx, wk); err != nil {
@@ -425,7 +425,7 @@ func TestQueueSteerAndPacketSteeringNote(t *testing.T) {
 		Isolation:      "host",
 		PermissionMode: store.PermissionFullAccess,
 		Agents:         []string{"codex", "claude"},
-		Status:         "online",
+		Status:         store.WorkerOnline,
 		LastSeenAt:     time.Now().UTC(),
 	}
 	if err := cs.st.UpsertWorker(ctx, winWk); err != nil {
