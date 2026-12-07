@@ -21,6 +21,7 @@ func TestDomainFleetUpdatesCarryTheirRecord(t *testing.T) {
 		"review_comment": "review_comment",
 		"review_guide":   "review_guide",
 		"epic_merge":     "epic_merge",
+		"epic_sync":      "epic_sync",
 		"epic_final":     "epic_final",
 	} {
 		browserUpdates{h: th.h}.Broadcast(kind, map[string]string{"id": "rec-" + string(kind)})

@@ -66,6 +66,7 @@ export type FleetKind =
   | 'review_comment'
   | 'review_guide'
   | 'epic_merge'
+  | 'epic_sync'
   | 'epic_final';
 
 /** Whether a machine's syred is connected to the hub (Go store.WorkerStatus). */

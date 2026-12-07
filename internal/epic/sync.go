@@ -11,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/githost"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/snapshot"
 )
 
@@ -225,7 +226,7 @@ func (s *Service) fetchHead(ctx context.Context, epicID string, sy Sync) bool {
 	if err := s.store.PutSync(ctx, sy); err != nil {
 		s.logger.Warn("record an epic's sync failed", "epic_id", epicID, "err", err)
 	}
-	s.broadcast("epic_sync", sy)
+	s.broadcast(protocol.FleetKindEpicSync, sy)
 	if sy.State == SyncFailed {
 		s.work.Note(ctx, epicID, fmt.Sprintf("%s's new head %s could not be fetched to merge it into %s: %s", sy.Branch, short(sy.Head),
 			IntegrationBranch(ep.SID), err.Error()))
@@ -274,7 +275,7 @@ func (s *Service) syncOne(ctx context.Context, epic Issue, sy Sync) error {
 		if err := s.store.PutSync(ctx, sy); err != nil {
 			return err
 		}
-		s.broadcast("epic_sync", sy)
+		s.broadcast(protocol.FleetKindEpicSync, sy)
 		return nil
 	}
 	tip := cmp.Or(br.Tip, br.Base)
@@ -337,7 +338,7 @@ func (s *Service) resolveSyncs(ctx context.Context, epicID, issueID, repoID, dir
 		if err := s.store.PutSync(ctx, sy); err != nil {
 			return err
 		}
-		s.broadcast("epic_sync", sy)
+		s.broadcast(protocol.FleetKindEpicSync, sy)
 		if gitutil.IsAncestor(ctx, dir, sy.Head, br.Tip) && gitutil.IsAncestor(ctx, dir, br.Base, sy.Head) {
 			br.Base = sy.Head
 		}

@@ -1036,6 +1036,7 @@ const (
 	FleetKindReviewComment      FleetKind = "review_comment"       // an inline review comment
 	FleetKindReviewGuide        FleetKind = "review_guide"         // a Change Guide
 	FleetKindEpicMerge          FleetKind = "epic_merge"           // a child's fan-in to its epic
+	FleetKindEpicSync           FleetKind = "epic_sync"            // an epic's sync with its default branch
 	FleetKindEpicFinal          FleetKind = "epic_final"           // an epic's final gate
 )
 
@@ -1140,9 +1141,11 @@ type FleetUpdatePayload struct {
 	ReviewRound   any `json:"review_round,omitzero"`
 	ReviewComment any `json:"review_comment,omitzero"`
 	ReviewGuide   any `json:"review_guide,omitzero"`
-	// EpicMerge and EpicFinal carry a child's fan-in and an epic's final gate when Kind is
-	// "epic_merge" or "epic_final" (docs/design/epic-consolidator.md).
+	// EpicMerge, EpicSync and EpicFinal carry a child's fan-in, an epic's sync with its
+	// default branch and its final gate when Kind is "epic_merge", "epic_sync" or
+	// "epic_final" (docs/design/epic-consolidator.md).
 	EpicMerge any `json:"epic_merge,omitzero"`
+	EpicSync  any `json:"epic_sync,omitzero"`
 	EpicFinal any `json:"epic_final,omitzero"`
 }
 

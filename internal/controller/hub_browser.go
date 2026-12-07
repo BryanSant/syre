@@ -550,6 +550,8 @@ func (h *Hub) broadcastFleetUpdate(kind protocol.FleetKind, item any) {
 		p.ReviewGuide = item
 	case protocol.FleetKindEpicMerge:
 		p.EpicMerge = item
+	case protocol.FleetKindEpicSync:
+		p.EpicSync = item
 	case protocol.FleetKindEpicFinal:
 		p.EpicFinal = item
 	case protocol.FleetKindIssueDeleted, protocol.FleetKindWorkerDeleted, protocol.FleetKindProjectDeleted, protocol.FleetKindRepoDeleted, protocol.FleetKindChatSessionDeleted, protocol.FleetKindDeviceRevoked, protocol.FleetKindStallDeleted:
