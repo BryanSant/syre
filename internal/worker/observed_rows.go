@@ -255,6 +255,10 @@ func nodeStateOf(status protocol.ChatStatus) protocol.NodeState {
 func (o *observedSessions) describe(p ownership.ProcRef) (ownership.AgentInfo, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	return o.describeLocked(p)
+}
+
+func (o *observedSessions) describeLocked(p ownership.ProcRef) (ownership.AgentInfo, bool) {
 	info, ok := o.nested[p]
 	return info, ok
 }

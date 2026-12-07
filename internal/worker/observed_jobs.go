@@ -483,7 +483,7 @@ func (o *observedSessions) tickJobs(send func(protocol.ExternalSessionNodes)) {
 		if !dirty {
 			continue
 		}
-		nodes, held := activity.Tree(reported, calls, rj.procs, o.describe)
+		nodes, held := activity.Tree(reported, calls, rj.procs, o.describeLocked)
 		if overdue := o.held.Note(key, held, now); len(overdue) > 0 {
 			o.logger.Error("nodes whose parent never came: not shown", "row", key, "nodes", nodeIDs(overdue))
 		}

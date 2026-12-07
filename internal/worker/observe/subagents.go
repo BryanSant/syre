@@ -253,11 +253,13 @@ func SubagentDetailFromEvents(evs []protocol.AgentChatEvent, agentType string, t
 		}
 		out = append(out, ev)
 	}
+	seqOffset := 0
 	if len(out) > subagentDetailMaxEvents {
-		out, res.Truncated = out[len(out)-subagentDetailMaxEvents:], true
+		seqOffset = len(out) - subagentDetailMaxEvents
+		out, res.Truncated = out[seqOffset:], true
 	}
 	for i := range out {
-		out[i].Seq = int64(i + 1)
+		out[i].Seq = int64(seqOffset + i + 1)
 	}
 	res.Events = out
 	return res

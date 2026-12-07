@@ -1160,12 +1160,14 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		}
 		reqID := env.ID
 		go func() {
+			ctx, cancel := context.WithTimeout(daemonCtx, 15*time.Second)
+			defer cancel()
 			res := protocol.NodeDetail{NodeID: req.NodeID, Reason: "this machine doesn't track that session's jobs"}
 			switch {
 			case req.ChatID != "":
-				res = d.chatNodeDetail(context.Background(), req)
+				res = d.chatNodeDetail(ctx, req)
 			case d.observed() != nil:
-				res = d.observed().NodeDetail(context.Background(), req)
+				res = d.observed().NodeDetail(ctx, req)
 			}
 			d.sendJSONWithID(protocol.MsgNodeDetail, reqID, res)
 		}()
