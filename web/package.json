@@ -30,7 +30,6 @@
     "shiki": "^4.6.0",
     "solid-js": "^2.0.5",
     "solid-sonner": "^1.0.0",
-    "valibot": "^1.6.0",
     "workbox-core": "^7.4.1",
     "workbox-precaching": "^7.4.1",
     "workbox-routing": "^7.4.1",

@@ -18,6 +18,12 @@ export type DeployState =
   | 'rolled_back'
   | 'canceled';
 
+/** A deploy's health gate verdict ("" or absent when the gate was not reached; HealthVerdict in Go). */
+export type HealthVerdict = 'passed' | 'failed' | 'none';
+
+/** A deploy file's service kind (ServiceKind in Go): a systemd unit, a compose project, static files. */
+export type ServiceKind = 'binary' | 'compose' | 'static';
+
 /** What asked for a deploy: a new release, a promotion from the previous environment, a rollback. */
 export type DeployTrigger = 'release' | 'promote' | 'rollback';
 
@@ -91,7 +97,7 @@ export interface Release {
   sid: string;
   project_id: string;
   repos: ReleaseRepo[];
-  services: { name: string; kind: string; repo: string; sha: string; artifact: { name: string; digest: string; size: number } }[];
+  services: { name: string; kind: ServiceKind; repo: string; sha: string; artifact: { name: string; digest: string; size: number } }[];
   created_at: string;
 }
 
@@ -120,8 +126,8 @@ export interface DeployTarget {
   deploy_id: string;
   machine_id: string;
   machine: string;
-  state: string;
-  health?: string;
+  state: DeployState;
+  health?: HealthVerdict;
   rolled_back?: boolean;
   note?: string;
   error?: string;
