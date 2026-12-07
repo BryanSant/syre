@@ -545,7 +545,18 @@ export class DecisionsStore {
     this.proposals = createMemo(() => this.control.proposals());
     this.deploys = createMemo(() => this.deployStore.awaiting());
     this.runbookApps = createMemo(() => this.runbookStore.awaiting());
-    this.prepares = createMemo(() => prepareFailures(this.issues.issues(), this.fleet.tasks()));
+    // Only escalated issues can have one; every other task frame leaves the queue as it is.
+    this.prepares = createMemo(
+      () => {
+        const waiting = this.issues.issues().filter((i) => i.status === 'awaiting_decision');
+        return waiting.length ? prepareFailures(waiting, this.fleet.tasks()) : [];
+      },
+      {
+        equals: (a, b) =>
+          a.length === b.length &&
+          a.every((f, i) => f.issue === b[i].issue && f.task.id === b[i].task.id && f.at === b[i].at),
+      },
+    );
 
     this.entries = createMemo<DecisionEntry[]>(() => {
       const now = this.now();
