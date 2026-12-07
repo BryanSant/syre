@@ -2,6 +2,7 @@ package oci
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -138,7 +139,13 @@ func (c *Client) pullFrom(ctx context.Context, src Reference, d Descriptor, body
 		}
 		pr, pw := io.Pipe()
 		done := make(chan error, 1)
-		go func() { done <- dst.Write(ctx, b, pr) }()
+		go func() {
+			err := dst.Write(ctx, b, pr)
+			// A Write that stops early (a mismatch, a cancelled ctx) leaves the fetch
+			// blocked in a pipe write, which no ctx unblocks: closing the read side does.
+			pr.CloseWithError(cmp.Or(err, io.ErrClosedPipe))
+			done <- err
+		}()
 		err := c.FetchBlob(ctx, repo, b, nonSeeking{pw})
 		pw.CloseWithError(err) // nil: the writer sees the end
 		werr := <-done
