@@ -91,9 +91,21 @@ and shown on the approval card.
   |---|---|---|
   | Linux | Podman, Docker | Podman boots systemd (`--systemd=always`); Docker runs without an init, so `systemctl` does not work there |
   | macOS | Podman, Docker | through Podman's machine or Docker Desktop |
-  | Windows | WSL, then Podman, Docker | WSL imports the base image's root filesystem (pulled with Syre's own OCI client; a one-layer image) as a distribution `syre-proof-<hex>`, prepares it once (systemd on, the user) and caches the prepared filesystem, so later guests import in seconds |
+  | Windows | Podman, Docker, then WSL | WSL imports the base image's root filesystem (pulled with Syre's own OCI client; a one-layer, Debian-family image) as a distribution `syre-proof-<hex>`, prepares it once (systemd on, the user) and caches the prepared filesystem, so later guests import in seconds. See the network caveat below |
 
   Apple's `container`, Lima and OrbStack could host guests too; they are not implemented.
+
+  **WSL guests share the network.** Every WSL 2 distribution on a machine shares one
+  kernel network namespace, so a runbook that enables a firewall (ufw) or changes a
+  network sysctl inside a WSL guest changes it for every distribution, and it would
+  outlive the guest (found the hard way: a proof's `ufw enable` cut loopback in the
+  user's own distribution). A WSL guest therefore records the netfilter ruleset and the
+  network sysctls when it is made (with a private `nft` kept in the prepared filesystem;
+  the nftables package itself is removed again, so the guest still looks fresh) and puts
+  them back before it is unregistered; only one WSL guest exists at a time; and on
+  Windows containers (Podman, Docker), which have a network of their own, are preferred.
+  Ports a guest's services open (Caddy's 80 and 443, PostgreSQL's 5432) are on the shared
+  network while the proof runs. Containers have none of this.
   Measured here (Ubuntu 24.04, until systemd runs): WSL 30 s cold, 4 s cached; Podman in
   WSL 23 s cold (image build), 3 s cached.
 - **Where it runs.** A proof is placed by the scheduler on a machine that reports a proof
