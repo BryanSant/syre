@@ -25,15 +25,20 @@ const (
 	// CheckLog: a line of the service's journal matched one of its log matchers. Each
 	// normalized matching line (its signature) is a check of its own.
 	CheckLog CheckKind = "log"
+	// CheckAlert: an alert an external alerting system (Alertmanager, Datadog, Grafana)
+	// fires for the service. No machine sends it: the hub's alert sources poll for it
+	// (internal/alert) and report it to the incident domain; its signature is the
+	// alert's labels.
+	CheckAlert CheckKind = "alert"
 )
 
 // CheckKinds lists every check kind.
-var CheckKinds = []CheckKind{CheckHealth, CheckUnit, CheckLog}
+var CheckKinds = []CheckKind{CheckHealth, CheckUnit, CheckLog, CheckAlert}
 
 // Valid reports whether k is a check kind.
 func (k CheckKind) Valid() bool {
 	switch k {
-	case CheckHealth, CheckUnit, CheckLog:
+	case CheckHealth, CheckUnit, CheckLog, CheckAlert:
 		return true
 	}
 	return false

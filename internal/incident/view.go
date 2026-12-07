@@ -1,6 +1,9 @@
 package incident
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 // IncidentView is an incident as the REST API, the web app and inspect show it: with its
 // project's name and, in detail, the machines that reported it, its timeline and the
@@ -45,8 +48,12 @@ func (s *Service) View(ctx context.Context, inc Incident, detail bool) IncidentV
 	return v
 }
 
-// MachineName names a machine ("" machines are named by their id).
+// MachineName names a machine ("" machines are named by their id), or the alert source
+// that reported an alert.
 func (s *Service) MachineName(ctx context.Context, id string) string {
+	if src, ok := strings.CutPrefix(id, AlertReporter); ok {
+		return "alert source " + src
+	}
 	if s.fleet != nil {
 		if m, ok := s.fleet.Machine(ctx, id); ok && m.Name != "" {
 			return m.Name

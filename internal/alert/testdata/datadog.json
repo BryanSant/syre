@@ -1,0 +1,37 @@
+[
+  {
+    "id": 12345678,
+    "name": "API p99 latency high",
+    "type": "query alert",
+    "query": "avg(last_5m):p99:trace.http.request{env:production} by {service,env} > 2",
+    "message": "p99 latency over 2s on {{service.name}}\n@slack-ops",
+    "tags": ["team:api", "env:production"],
+    "overall_state": "Alert",
+    "state": {
+      "groups": {
+        "service:api,env:production": {"status": "Alert", "last_triggered_ts": 1796616000, "last_nodata_ts": 0, "name": "service:api,env:production"},
+        "service:web,env:production": {"status": "OK", "last_triggered_ts": 1796600000, "last_nodata_ts": 0, "name": "service:web,env:production"}
+      }
+    }
+  },
+  {
+    "id": 23456789,
+    "name": "Checkout errors",
+    "type": "metric alert",
+    "query": "sum(last_10m):sum:checkout.errors{env:staging}.as_count() > 10",
+    "message": "Checkout is failing",
+    "tags": ["service:checkout", "env:staging", "critical"],
+    "overall_state": "Alert",
+    "state": {"groups": {}}
+  },
+  {
+    "id": 3,
+    "name": "Fine",
+    "type": "metric alert",
+    "query": "avg(last_5m):avg:system.load.1{*} > 10",
+    "message": "",
+    "tags": [],
+    "overall_state": "OK",
+    "state": {"groups": {}}
+  }
+]

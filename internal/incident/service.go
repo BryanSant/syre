@@ -207,6 +207,14 @@ func (s *Service) Report(ctx context.Context, machine string, rep protocol.Check
 	if !rep.Kind.Valid() || !rep.State.Valid() {
 		return Incident{}, fmt.Errorf("%w: check kind %q, state %q", ErrInvalid, rep.Kind, rep.State)
 	}
+	if rep.Kind == protocol.CheckAlert {
+		return Incident{}, fmt.Errorf("%w: a machine does not report alerts (the hub's alert sources do)", ErrInvalid)
+	}
+	return s.report(ctx, machine, rep)
+}
+
+// report is Report for any kind: a machine's check or an alert source's alert.
+func (s *Service) report(ctx context.Context, machine string, rep protocol.CheckReport) (Incident, error) {
 	proj, err := s.deploys.FindProject(ctx, rep.Project)
 	if err != nil {
 		return Incident{}, fmt.Errorf("project %q: %w", rep.Project, err)
@@ -216,10 +224,16 @@ func (s *Service) Report(ctx context.Context, machine string, rep protocol.Check
 		return Incident{}, fmt.Errorf("environment %q of %s: %w", rep.Environment, proj.Name, err)
 	}
 	sig := ""
-	if rep.Kind == protocol.CheckLog {
+	switch rep.Kind {
+	case protocol.CheckLog:
 		if sig = signature.Normalize(rep.Signature); sig == "" {
 			return Incident{}, fmt.Errorf("%w: a log check without a signature", ErrInvalid)
 		}
+	case protocol.CheckAlert:
+		if sig = rep.Signature; sig == "" {
+			return Incident{}, fmt.Errorf("%w: an alert without labels", ErrInvalid)
+		}
+	case protocol.CheckHealth, protocol.CheckUnit:
 	}
 	now := s.now().UTC()
 	at := rep.ObservedAt.UTC()

@@ -275,6 +275,8 @@ func what(inc Incident) string {
 		return "not running"
 	case protocol.CheckLog:
 		return "logs " + clipFront(inc.Signature, 60)
+	case protocol.CheckAlert:
+		return "alert " + clipFront(AlertName(inc.Signature), 60)
 	}
 	return string(inc.Kind) + " failing"
 }

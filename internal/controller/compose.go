@@ -11,6 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BryanSant/syre/internal/alert"
+	"github.com/BryanSant/syre/internal/alert/alerthttp"
+	"github.com/BryanSant/syre/internal/alert/alertsql"
 	"github.com/BryanSant/syre/internal/auth"
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/blob/blobhttp"
@@ -248,6 +251,8 @@ func (h *Hub) compose(cc composeConfig) error {
 	}
 	externals := registry.NewExternals(extDeps)
 	pulls.ext = externals
+	alerts := alert.New(alert.Deps{Store: alertsql.New(db), Incidents: incs, Projects: alertProjects{h, deploys}, Sealer: alertSealer{h},
+		Updates: browserUpdates{h}, Logger: h.logger})
 
 	// Subscriptions. Names are stable: the outbox records which handled each event.
 	events.On(bus, "pipeline.run-merged-commit", pipes.OnMergeLanded)
@@ -282,6 +287,7 @@ func (h *Hub) compose(cc composeConfig) error {
 	events.On(bus, "pulse.maintenance-tripped", h.onMaintenanceResponded)
 	events.On(bus, "registry.push-external-images", externals.OnRunFinished)
 	events.On(bus, "registry.forget-deleted-project-pushes", externals.OnProjectDeleted)
+	events.On(bus, "alert.forget-deleted-project", alerts.OnProjectDeleted)
 	events.On(bus, "snapshot.clock-delivered-issue", snaps.OnMergeLanded)
 	events.On(bus, "snapshot.reap-deleted-chat", snaps.OnChatDeleted)
 	events.On(bus, "snapshot.reap-deleted-project", snaps.OnProjectDeleted)
@@ -310,7 +316,7 @@ func (h *Hub) compose(cc composeConfig) error {
 			return store.CompactBatchResult{Rows: res.Rows, Items: int(res.Rows), Done: res.Done}, err
 		}}},
 		rest: []hubapi.Module{pipelinehttp.New(pipes), blobhttp.New(blobs), deployhttp.New(deploys), incidenthttp.New(incs), githostapi.New(git), runbookhttp.New(books),
-			maintenancehttp.New(maint), snapshothttp.New(snaps), registryapi.NewExternals(externals)},
+			maintenancehttp.New(maint), snapshothttp.New(snaps), registryapi.NewExternals(externals), alerthttp.New(alerts)},
 	}
 	if reg != nil {
 		// Before the blob collector (the pass's last step): what the registry forgets
@@ -324,6 +330,7 @@ func (h *Hub) compose(cc composeConfig) error {
 	h.goBackground(bus.Run)
 	h.goBackground(incs.Run)
 	h.goBackground(maint.Run)
+	h.goBackground(alerts.Run)
 	if disk != nil {
 		h.goBackground(externals.RunPushes)
 	}
@@ -528,6 +535,55 @@ func (s registrySealer) Open(host, sealed string) (string, error) {
 		return "", errors.New("this hub has no secret key")
 	}
 	return s.h.secretBox.Open(secrets.RegistryCredential(host), sealed)
+}
+
+// alertSealer is alert.Sealer over the hub's secret key, bound to a source's id.
+type alertSealer struct{ h *Hub }
+
+func (s alertSealer) Seal(id, plaintext string) (string, error) {
+	if s.h.secretBox == nil {
+		return "", errors.New("this hub has no secret key")
+	}
+	return s.h.secretBox.Seal(secrets.AlertSource(id), plaintext)
+}
+
+func (s alertSealer) Open(id, sealed string) (string, error) {
+	if s.h.secretBox == nil {
+		return "", errors.New("this hub has no secret key")
+	}
+	return s.h.secretBox.Open(secrets.AlertSource(id), sealed)
+}
+
+// alertProjects is alert.Projects over the hub's projects and the deploy domain's
+// environments.
+type alertProjects struct {
+	h       *Hub
+	deploys *deploy.Service
+}
+
+func (a alertProjects) FindProject(ctx context.Context, ref string) (string, string, error) {
+	p, err := a.h.resolveProject(ctx, strings.TrimSpace(ref))
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return "", "", domainErr{err: err, kind: alert.ErrNotFound}
+		}
+		return "", "", err
+	}
+	return p.ID, p.Name, nil
+}
+
+func (a alertProjects) Environment(ctx context.Context, projectID, ref string) (string, string, error) {
+	e, err := a.deploys.Environment(ctx, projectID, strings.TrimSpace(ref))
+	if err != nil {
+		if errors.Is(err, deploy.ErrNotFound) {
+			return "", "", domainErr{err: err, kind: alert.ErrNotFound}
+		}
+		return "", "", err
+	}
+	if e.ProjectID != projectID {
+		return "", "", fmt.Errorf("%w: environment %s is another project's", alert.ErrNotFound, ref)
+	}
+	return e.ID, e.Name, nil
 }
 
 // coreRegistryProjects is registry.Projects over the hub's projects.
