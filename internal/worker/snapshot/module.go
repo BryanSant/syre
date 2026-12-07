@@ -86,10 +86,15 @@ func (m *Module) onPull(ctx context.Context, env protocol.Envelope) {
 	if err != nil {
 		return
 	}
+	// ctx is syred's lifetime (not the link's): a pull outlives a dropped link, and ends
+	// with syred, unanswered (the hub asks again when the machine is back).
 	go func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pullTimeout)
+		ctx, cancel := context.WithTimeout(ctx, pullTimeout)
 		defer cancel()
 		res := m.pull(ctx, p)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return
+		}
 		res.PullID = p.PullID
 		m.host.Send(protocol.MsgSnapshotPushed, res)
 	}()
@@ -189,7 +194,7 @@ func (m *Module) onRestore(ctx context.Context, env protocol.Envelope) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreTimeout)
+		ctx, cancel := context.WithTimeout(ctx, restoreTimeout) // syred's lifetime, as a pull
 		defer cancel()
 		res := protocol.SnapshotRestored{OpID: p.OpID}
 		for _, r := range p.Repos {

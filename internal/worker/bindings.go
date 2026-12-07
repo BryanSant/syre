@@ -133,6 +133,12 @@ func provisionBindings(
 	if err := gitutil.ValidatePathSegment(issueDirName); err != nil {
 		return nil, fmt.Errorf("invalid issue directory name %q: %w", issueDirName, err)
 	}
+	// An issue's chat reopened on this machine (a dormant chat resumed, a syred restarted)
+	// asks for its own issue folder, its cwd since its first open: its worktrees are
+	// provisioned again in the root that holds that folder, not nested inside it.
+	if parent := filepath.Dir(filepath.Dir(filepath.Dir(workdirRoot))); gitutil.IssueWorkdir(parent, issueDirName) == workdirRoot {
+		workdirRoot = parent
+	}
 	issueWorkdir := gitutil.IssueWorkdir(workdirRoot, issueDirName)
 	if err := os.MkdirAll(issueWorkdir, 0o755); err != nil {
 		return nil, fmt.Errorf("create issue workdir failed: %w", err)
