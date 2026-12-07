@@ -381,7 +381,7 @@ type DispatchRequest struct {
 	Model       string `json:"model,omitempty"`
 	RepoPath    string `json:"repo_path"`
 	Branch      string `json:"branch,omitempty"`
-	UseWorktree *bool  `json:"use_worktree,omitzero"`
+	UseCheckout *bool  `json:"use_checkout,omitzero"`
 	// CreateWorkdir creates a missing home-relative RepoPath on the machine the work
 	// lands on (the fleet workspace folder; SYR-W3SVZ).
 	CreateWorkdir  bool   `json:"create_workdir,omitzero"`
@@ -551,9 +551,9 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 	if orphanPolicy == "" {
 		orphanPolicy = protocol.OrphanPolicyFail
 	}
-	useWorktree := true
-	if req.UseWorktree != nil {
-		useWorktree = *req.UseWorktree
+	useCheckout := true
+	if req.UseCheckout != nil {
+		useCheckout = *req.UseCheckout
 	}
 	timeoutSecs := 3600
 	if req.TimeoutSeconds != nil {
@@ -953,7 +953,7 @@ func (s *FleetService) DispatchTask(ctx context.Context, req DispatchRequest) (D
 		SessionKind:    sessionKind,
 		Workdir:        req.RepoPath,
 		Branch:         req.Branch,
-		UseWorktree:    useWorktree,
+		UseCheckout:    useCheckout,
 		CreateWorkdir:  req.CreateWorkdir,
 		Prompt:         req.Prompt,
 		Mode:           mode,
@@ -1505,8 +1505,8 @@ func (s *FleetService) BuildCompactContext(ctx context.Context, sessionID string
 	return b.String()
 }
 
-// ScanTempWorktrees deterministically scans one or all online machines via syred RPC (zero agent LLM calls).
-func (s *FleetService) ScanTempWorktrees(ctx context.Context, workerID, rootPath, query string) (map[string]any, error) {
+// ScanCheckouts deterministically scans one or all online machines via syred RPC (zero agent LLM calls).
+func (s *FleetService) ScanCheckouts(ctx context.Context, workerID, rootPath, query string) (map[string]any, error) {
 	workers, err := s.store.ListWorkers(ctx)
 	if err != nil {
 		return nil, err
@@ -1529,7 +1529,7 @@ func (s *FleetService) ScanTempWorktrees(ctx context.Context, workerID, rootPath
 		WorkerID   string                       `json:"worker_id"`
 		WorkerName string                       `json:"worker_name"`
 		RootPath   string                       `json:"root_path,omitempty"`
-		Matches    []protocol.WorktreeScanMatch `json:"matches"`
+		Matches    []protocol.CheckoutScanMatch `json:"matches"`
 		NoOp       bool                         `json:"no_op"`
 		Error      string                       `json:"error,omitempty"`
 	}
@@ -1541,17 +1541,17 @@ func (s *FleetService) ScanTempWorktrees(ctx context.Context, workerID, rootPath
 			defer wg.Done()
 			rpcCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 			defer cancel()
-			env, rErr := s.hub.RequestWorker(rpcCtx, wk.ID, protocol.MsgWorktreeScan, protocol.WorktreeScanRequest{
+			env, rErr := s.hub.RequestWorker(rpcCtx, wk.ID, protocol.MsgCheckoutScan, protocol.CheckoutScanRequest{
 				RootPath: rootPath,
 				Query:    query,
 			})
 			if rErr != nil {
-				results[idx] = workerScan{WorkerID: wk.ID, WorkerName: wk.Name, Matches: []protocol.WorktreeScanMatch{}, Error: rErr.Error()}
+				results[idx] = workerScan{WorkerID: wk.ID, WorkerName: wk.Name, Matches: []protocol.CheckoutScanMatch{}, Error: rErr.Error()}
 				return
 			}
-			res, dErr := protocol.DecodePayload[protocol.WorktreeScanResult](env)
+			res, dErr := protocol.DecodePayload[protocol.CheckoutScanResult](env)
 			if dErr != nil {
-				results[idx] = workerScan{WorkerID: wk.ID, WorkerName: wk.Name, Matches: []protocol.WorktreeScanMatch{}, Error: dErr.Error()}
+				results[idx] = workerScan{WorkerID: wk.ID, WorkerName: wk.Name, Matches: []protocol.CheckoutScanMatch{}, Error: dErr.Error()}
 				return
 			}
 			results[idx] = workerScan{

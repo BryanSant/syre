@@ -103,7 +103,7 @@ test.describe('work context on a phone', () => {
     await dialog.getByTestId('context-machine').click();
     await page.getByTestId(`pick-machine-${env.workerSid}`).click();
     await expect(dialog.getByTestId('wc-where-row')).toContainText(env.workerName);
-    await dialog.getByTestId('wc-no-worktree').check();
+    await dialog.getByTestId('wc-no-checkout').check();
     // Nothing on the screen is wider than the phone.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
@@ -118,12 +118,12 @@ test.describe('work context on a phone', () => {
     await expect(dialog.getByTestId(`wc-path-${folder}`)).toBeVisible();
     await dialog.getByTestId('wc-next').click();
     await expect(dialog.getByTestId('wc-screen-final')).toBeVisible();
-    await expect(dialog.getByTestId('wc-no-worktree')).toBeChecked();
+    await expect(dialog.getByTestId('wc-no-checkout')).toBeChecked();
 
     const sent = page.waitForRequest((r) => r.url().endsWith('/api/chats') && r.method() === 'POST');
     await dialog.getByTestId('dispatch-submit').click();
     const body = (await sent).postDataJSON() as Record<string, unknown>;
-    expect(body).toMatchObject({ worker_id: env.workerId, project_id: project.id, new_task: { title: 'Fix the flaky proctree test' }, cwd: folder, use_worktree: false });
+    expect(body).toMatchObject({ worker_id: env.workerId, project_id: project.id, new_task: { title: 'Fix the flaky proctree test' }, cwd: folder, use_checkout: false });
     await expect(dialog).toBeHidden();
   });
 

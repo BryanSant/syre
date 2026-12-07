@@ -128,9 +128,9 @@ func gitT(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// gitWorktree makes dir a repo whose one commit holds pipeline as .syre/pipeline.toml
+// gitCheckout makes dir a repo whose one commit holds pipeline as .syre/pipeline.toml
 // (none when empty) and returns that commit.
-func gitWorktree(t *testing.T, dir, pipeline string) string {
+func gitCheckout(t *testing.T, dir, pipeline string) string {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, ".syre"), 0o755); err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func gitWorktree(t *testing.T, dir, pipeline string) string {
 	return gitT(t, dir, "rev-parse", "HEAD")
 }
 
-func TestManagerGateRunsPipelinesInBindingWorktrees(t *testing.T) {
+func TestManagerGateRunsPipelinesInBindingCheckouts(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sh syntax")
 	}
@@ -159,8 +159,8 @@ func TestManagerGateRunsPipelinesInBindingWorktrees(t *testing.T) {
 	issueDir := filepath.Join(root, "issue")
 	apiDir := filepath.Join(issueDir, "api")
 	webDir := filepath.Join(issueDir, "web")
-	apiBase := gitWorktree(t, apiDir, "[[step]]\nname = \"cwd\"\nrun = \"pwd > cwd.txt\"\n\n[[step]]\nname = \"ship\"\nrun = \"touch shipped\"\nrelease = true\n")
-	webBase := gitWorktree(t, webDir, "")
+	apiBase := gitCheckout(t, apiDir, "[[step]]\nname = \"cwd\"\nrun = \"pwd > cwd.txt\"\n\n[[step]]\nname = \"ship\"\nrun = \"touch shipped\"\nrelease = true\n")
+	webBase := gitCheckout(t, webDir, "")
 	webFail := "printf '%s\\n' '--- FAIL: TestGate (0.00s)' '    gate_test.go:9: boom' 'FAIL\texample.com/gate\t0.01s' && exit 1"
 	webHub := "[[step]]\nname = \"cwd\"\nrun = \"pwd > cwd.txt\"\n"
 
@@ -174,12 +174,12 @@ func TestManagerGateRunsPipelinesInBindingWorktrees(t *testing.T) {
 			}
 		},
 		MachineName: "test-box",
-		ProvisionBindings: func(context.Context, string, string, []protocol.TaskRepoBinding) (ProvisionedWorktrees, error) {
-			return ProvisionedWorktrees{
+		ProvisionBindings: func(context.Context, string, string, []protocol.TaskRepoBinding) (ProvisionedCheckouts, error) {
+			return ProvisionedCheckouts{
 				Workdir: issueDir,
-				Worktrees: []protocol.TaskWorktree{
-					{RepoName: "api", WorktreePath: apiDir, BaseSHA: apiBase},
-					{RepoName: "web", WorktreePath: webDir, BaseSHA: webBase},
+				Checkouts: []protocol.TaskCheckout{
+					{RepoName: "api", Path: apiDir, BaseSHA: apiBase},
+					{RepoName: "web", Path: webDir, BaseSHA: webBase},
 				},
 				BaseSHAs: map[string]string{"api": apiBase, "web": webBase},
 			}, nil
@@ -198,7 +198,7 @@ func TestManagerGateRunsPipelinesInBindingWorktrees(t *testing.T) {
 	}
 
 	// The issue's verify_cmd runs first in the issue workdir, then api's file pipeline
-	// and web's hub-stored one, each in its worktree. Release steps do not run.
+	// and web's hub-stored one, each in its checkout. Release steps do not run.
 	mgr.Open(withLease(protocol.AgentChatOpen{
 		ChatID:    "c-cwd",
 		Agent:     MockAgent,
@@ -261,7 +261,7 @@ func TestManagerGateIgnoresAnAgentsPipelineEdit(t *testing.T) {
 	root := t.TempDir()
 	issueDir := filepath.Join(root, "issue")
 	apiDir := filepath.Join(issueDir, "api")
-	base := gitWorktree(t, apiDir, "[[step]]\nname = \"test\"\nrun = \"test -f fixed.ok\"\n")
+	base := gitCheckout(t, apiDir, "[[step]]\nname = \"test\"\nrun = \"test -f fixed.ok\"\n")
 	if err := os.WriteFile(filepath.Join(apiDir, ".syre", "pipeline.toml"), []byte("[[step]]\nname = \"test\"\nrun = \"true\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -275,10 +275,10 @@ func TestManagerGateIgnoresAnAgentsPipelineEdit(t *testing.T) {
 				doneCh <- ev
 			}
 		},
-		ProvisionBindings: func(context.Context, string, string, []protocol.TaskRepoBinding) (ProvisionedWorktrees, error) {
-			return ProvisionedWorktrees{
+		ProvisionBindings: func(context.Context, string, string, []protocol.TaskRepoBinding) (ProvisionedCheckouts, error) {
+			return ProvisionedCheckouts{
 				Workdir:   issueDir,
-				Worktrees: []protocol.TaskWorktree{{RepoName: "api", WorktreePath: apiDir, BaseSHA: base}},
+				Checkouts: []protocol.TaskCheckout{{RepoName: "api", Path: apiDir, BaseSHA: base}},
 				BaseSHAs:  map[string]string{"api": base},
 			}, nil
 		},

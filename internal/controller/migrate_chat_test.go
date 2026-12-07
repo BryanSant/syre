@@ -118,7 +118,7 @@ func newChatMigrateRigWith(t *testing.T, mut func(*config.ControllerConfig), rep
 
 // runIssue creates an issue bound to every repo, pinned to small, lets the scheduler
 // open its chat there, and turns autopilot off so nothing restarts it on its own.
-// It returns the issue and its task once the chat's worktrees are set up on A.
+// It returns the issue and its task once the chat's checkouts are set up on A.
 func (r *chatMigrateRig) runIssue(t *testing.T, title string) (store.Issue, store.Task) {
 	t.Helper()
 	ctx := context.Background()
@@ -140,7 +140,7 @@ func (r *chatMigrateRig) runIssue(t *testing.T, title string) (store.Issue, stor
 			return false
 		}
 		task = tasks[0]
-		return task.WorkerID == r.a && len(task.Worktrees) == len(r.repos)
+		return task.WorkerID == r.a && len(task.Checkouts) == len(r.repos)
 	}, func() string { return task.Status })
 	r.proj.Autopilot = false
 	if err := r.st.UpdateProject(ctx, r.proj); err != nil {
@@ -150,7 +150,7 @@ func (r *chatMigrateRig) runIssue(t *testing.T, title string) (store.Issue, stor
 	return tk, task
 }
 
-// work leaves an agent's work in a worktree on A: a commit and an uncommitted file.
+// work leaves an agent's work in a checkout on A: a commit and an uncommitted file.
 func work(t *testing.T, wt, name string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(wt, name+".go"), []byte("package "+name+"\n"), 0o644); err != nil {
@@ -173,7 +173,7 @@ func (r *chatMigrateRig) migrate(t *testing.T, ref string, req MigrateRequest) (
 	return r.svc.MigrateTask(ctx, ref, req)
 }
 
-// checkMovedChat checks the chat carrying on on B: the moved worktrees in the issue
+// checkMovedChat checks the chat carrying on on B: the moved checkouts in the issue
 // layout, a new chat and task of the issue holding its lease, and the attempt linked
 // to the old one.
 func (r *chatMigrateRig) checkMovedChat(t *testing.T, tk store.Issue, old store.Task, res MigrateResult, prev store.Attempt) store.Task {
@@ -185,8 +185,8 @@ func (r *chatMigrateRig) checkMovedChat(t *testing.T, tk store.Issue, old store.
 	}
 	for _, rr := range res.Repos {
 		wt := filepath.Join(issueDir, rr.Repo)
-		if rr.Worktree != wt {
-			t.Fatalf("%s's worktree at %q, want %q", rr.Repo, rr.Worktree, wt)
+		if rr.Checkout != wt {
+			t.Fatalf("%s's checkout at %q, want %q", rr.Repo, rr.Checkout, wt)
 		}
 		if got := gitT(t, wt, "symbolic-ref", "--short", "HEAD"); got != "syre/"+tk.SID {
 			t.Fatalf("%s on B on %q", rr.Repo, got)
@@ -275,7 +275,7 @@ func TestMigrateIssueChatAfterOOMTeachesTheLargerClass(t *testing.T) {
 		t.Fatalf("failed attempt %+v", failed)
 	}
 	task, _ = r.st.GetTask(ctx, task.ID)
-	work(t, task.Worktrees[0].WorktreePath, "app")
+	work(t, task.Checkouts[0].Path, "app")
 
 	res, err := r.migrate(t, tk.SID, MigrateRequest{})
 	if err != nil {
@@ -344,7 +344,7 @@ func TestMigrateRunningIssueChatKeepsTheIssueRunning(t *testing.T) {
 		cs, err := r.st.GetChatSessionByTaskID(ctx, task.ID)
 		return err == nil && cs.Status == protocol.ChatStatusWorking
 	})
-	work(t, task.Worktrees[0].WorktreePath, "app")
+	work(t, task.Checkouts[0].Path, "app")
 	res, err := r.migrate(t, task.SID, MigrateRequest{Reason: "it is about to run out of memory", FailureCategory: protocol.ErrKindOOM, GraceS: 1})
 	if err != nil {
 		t.Fatalf("migrate: %v (%+v)", err, res)
@@ -391,8 +391,8 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 	})
 	priorStatus := tk.Status
 	task, _ = r.st.GetTask(ctx, task.ID)
-	for _, wt := range task.Worktrees {
-		work(t, wt.WorktreePath, wt.RepoName)
+	for _, wt := range task.Checkouts {
+		work(t, wt.Path, wt.RepoName)
 	}
 	// Big has a folder that is not Syre's checkout where lib's would go: never removed.
 	blocker := gitutil.CheckoutPath(r.rootB, tk.SID, "lib")
@@ -453,12 +453,12 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 	nt0, _ := r.st.GetTask(ctx, sum.NewTaskID)
 	res = MigrateResult{NewTaskID: sum.NewTaskID, NewChatID: audits[0]["new_chat_id"].(string), AttemptID: audits[0]["attempt_id"].(string),
 		Workdir: audits[0]["workdir"].(string), HandoffNote: nt0.Prompt, ResumeNote: "a new session"}
-	for _, wt := range nt0.Worktrees {
-		res.Repos = append(res.Repos, MigrateRepoResult{Repo: wt.RepoName, Worktree: wt.WorktreePath})
+	for _, wt := range nt0.Checkouts {
+		res.Repos = append(res.Repos, MigrateRepoResult{Repo: wt.RepoName, Checkout: wt.Path})
 	}
 	nt := r.checkMovedChat(t, tk, task, res, failedMove)
-	if len(nt.Worktrees) != 2 || !strings.Contains(res.HandoffNote, "Your work is in 2 repos") {
-		t.Fatalf("new task worktrees %+v, note:\n%s", nt.Worktrees, res.HandoffNote)
+	if len(nt.Checkouts) != 2 || !strings.Contains(res.HandoffNote, "Your work is in 2 repos") {
+		t.Fatalf("new task checkouts %+v, note:\n%s", nt.Checkouts, res.HandoffNote)
 	}
 	waitForState(t, 20*time.Second, "the issue in review", func() bool {
 		cur, _ = r.st.GetIssue(ctx, tk.ID)
@@ -549,7 +549,7 @@ func TestMigrateIssueChatFromAnOfflineMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The work in small's checkout, then a turn whose snapshot records it.
-	wtA := task.Worktrees[0].WorktreePath
+	wtA := task.Checkouts[0].Path
 	write := func(name, body string) {
 		if err := os.WriteFile(filepath.Join(wtA, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -581,8 +581,8 @@ func TestMigrateIssueChatFromAnOfflineMachine(t *testing.T) {
 		t.Fatalf("result %+v", res)
 	}
 	wt := gitutil.CheckoutPath(r.rootB, tk.SID, "app")
-	if res.Repos[0].Worktree != wt {
-		t.Fatalf("checkout on big at %q, want %q", res.Repos[0].Worktree, wt)
+	if res.Repos[0].Checkout != wt {
+		t.Fatalf("checkout on big at %q, want %q", res.Repos[0].Checkout, wt)
 	}
 	if got := gitT(t, wt, "rev-parse", "HEAD"); got != headA {
 		t.Fatalf("big's HEAD %s, small's %s; big's log:\n%s\nsmall's log:\n%s\nresult %+v", got, headA, gitT(t, wt, "log", "--format=%H %s", "-4"),

@@ -153,7 +153,7 @@ func TestClosedLoopM1(t *testing.T) {
 			t.Fatal(err)
 		}
 		if res.Review.DeliveryStatus != store.DeliveryStatusDelivered || res.Review.MergeSHA == "" {
-			t.Fatalf("delivery of %s: %+v; task: dir %q workdir %q branch %q worktrees %+v", issueID, res.Review, tasks[0].EffectiveDir, tasks[0].Workdir, tasks[0].Branch, tasks[0].Worktrees)
+			t.Fatalf("delivery of %s: %+v; task: dir %q workdir %q branch %q checkouts %+v", issueID, res.Review, tasks[0].EffectiveDir, tasks[0].Workdir, tasks[0].Branch, tasks[0].Checkouts)
 		}
 		head := gitOut(t, origin, "rev-parse", "main")
 		if !strings.HasPrefix(head, res.Review.MergeSHA) && head != res.Review.MergeSHA {

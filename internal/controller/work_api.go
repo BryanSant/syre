@@ -990,7 +990,7 @@ func (s *Server) handleUpdateIssue(w http.ResponseWriter, r *http.Request) {
 		issueID := updated.ID
 		s.hub.closeIssueChats(r.Context(), issueID)
 		s.hub.goBackground(func(ctx context.Context) {
-			_ = s.hub.CleanupIssueWorktrees(ctx, issueID)
+			_ = s.hub.CleanupIssueCheckouts(ctx, issueID)
 		})
 	} else if (updated.Status == store.IssueStatusFailed || updated.Status == store.IssueStatusCanceled) && updated.Status != prevStatus {
 		s.hub.closeIssueChats(r.Context(), updated.ID)

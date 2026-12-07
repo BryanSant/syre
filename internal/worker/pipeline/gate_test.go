@@ -71,7 +71,7 @@ func stepNames(g Gate) []string {
 
 func TestIssueGateNoPipelineNoVerify(t *testing.T) {
 	dir, base := repo(t, nil)
-	g, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "app", Worktree: dir, BaseSHA: base}}, time.Minute)
+	g, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "app", Checkout: dir, BaseSHA: base}}, time.Minute)
 	if err != nil || len(g.Steps) != 0 || len(g.SyreChanged) != 0 {
 		t.Fatalf("gate = %+v, err = %v", g, err)
 	}
@@ -82,8 +82,8 @@ func TestIssueGateVerifyCmdThenGateSteps(t *testing.T) {
 	web, webBase := repo(t, map[string]string{".syre/pipeline.toml": "[[step]]\nname = \"lint\"\nrun = \"npm run lint\"\n"})
 	issueDir := t.TempDir()
 	g, err := IssueGate(context.Background(), "go test ./pkg/auth/...", issueDir, []GateRepo{
-		{Name: "web", Worktree: web, BaseSHA: webBase},
-		{Name: "api", Worktree: api, BaseSHA: apiBase},
+		{Name: "web", Checkout: web, BaseSHA: webBase},
+		{Name: "api", Checkout: api, BaseSHA: apiBase},
 	}, 7*time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -102,9 +102,9 @@ func TestIssueGateVerifyCmdThenGateSteps(t *testing.T) {
 	}
 }
 
-func TestIssueGateVerifyCmdRunsInTheOneWorktree(t *testing.T) {
+func TestIssueGateVerifyCmdRunsInTheOneCheckout(t *testing.T) {
 	api, base := repo(t, nil)
-	g, err := IssueGate(context.Background(), "make check", t.TempDir(), []GateRepo{{Name: "api", Worktree: api, BaseSHA: base}}, time.Minute)
+	g, err := IssueGate(context.Background(), "make check", t.TempDir(), []GateRepo{{Name: "api", Checkout: api, BaseSHA: base}}, time.Minute)
 	if err != nil || len(g.Steps) != 1 || g.Steps[0].Dir != api || g.Steps[0].Name != IssueVerifyStep {
 		t.Fatalf("gate = %+v, err = %v", g, err)
 	}
@@ -137,7 +137,7 @@ func TestIssueGateUsesBasePipelineWhenSyreChanged(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir, base := repo(t, map[string]string{".syre/pipeline.toml": basePipeline})
 			change(t, dir)
-			g, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "api", Worktree: dir, BaseSHA: base}}, time.Minute)
+			g, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "api", Checkout: dir, BaseSHA: base}}, time.Minute)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -154,7 +154,7 @@ func TestIssueGateUsesBasePipelineWhenSyreChanged(t *testing.T) {
 func TestIssueGateNewPipelineDoesNotGateItsOwnRun(t *testing.T) {
 	dir, base := repo(t, nil)
 	write(t, dir, ".syre/pipeline.toml", "[[step]]\nname = \"test\"\nrun = \"true\"\n")
-	g, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "api", Worktree: dir, BaseSHA: base}}, time.Minute)
+	g, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "api", Checkout: dir, BaseSHA: base}}, time.Minute)
 	if err != nil || len(g.Steps) != 0 || !slices.Equal(g.SyreChanged, []string{"api"}) {
 		t.Fatalf("gate = %+v, err = %v", g, err)
 	}
@@ -165,7 +165,7 @@ func TestIssueGateUnchangedOutsideSyre(t *testing.T) {
 	write(t, dir, "main.go", "package main\n")
 	git(t, dir, "add", "main.go")
 	git(t, dir, "commit", "-q", "-m", "code")
-	g, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "api", Worktree: dir, BaseSHA: base}}, time.Minute)
+	g, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "api", Checkout: dir, BaseSHA: base}}, time.Minute)
 	if err != nil || len(g.SyreChanged) != 0 || len(g.Steps) != 1 {
 		t.Fatalf("gate = %+v, err = %v", g, err)
 	}
@@ -174,7 +174,7 @@ func TestIssueGateUnchangedOutsideSyre(t *testing.T) {
 func TestIssueGateHubPipelineWins(t *testing.T) {
 	dir, base := repo(t, map[string]string{".syre/pipeline.toml": basePipeline})
 	hub := "[[step]]\nname = \"check\"\nrun = \"make check\"\n"
-	g, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "lib", Worktree: dir, BaseSHA: base, Pipeline: hub}}, time.Minute)
+	g, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "lib", Checkout: dir, BaseSHA: base, Pipeline: hub}}, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestIssueGateHubPipelineWins(t *testing.T) {
 
 func TestIssueGateBrokenPipelineFailsTheGate(t *testing.T) {
 	dir, base := repo(t, map[string]string{".syre/pipeline.toml": "[[step]]\nname = \"test\"\nrun = \"x\"\ntimeout = 5\n"})
-	_, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "api", Worktree: dir, BaseSHA: base}}, time.Minute)
+	_, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "api", Checkout: dir, BaseSHA: base}}, time.Minute)
 	var ge *GateError
 	if !errors.As(err, &ge) || ge.Repo != "api" {
 		t.Fatalf("err = %v", err)
@@ -203,13 +203,13 @@ func TestIssueGateBrokenPipelineFailsTheGate(t *testing.T) {
 
 func TestIssueGateNeedsTheBaseCommit(t *testing.T) {
 	dir, _ := repo(t, nil)
-	_, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "api", Worktree: dir}}, time.Minute)
+	_, err := IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "api", Checkout: dir}}, time.Minute)
 	var ge *GateError
 	if !errors.As(err, &ge) {
 		t.Fatalf("err = %v", err)
 	}
 	_, err = IssueGate(context.Background(), "", t.TempDir(), []GateRepo{{Name: "api"}}, time.Minute)
-	if !errors.As(err, &ge) || !strings.Contains(err.Error(), "worktree is missing") {
+	if !errors.As(err, &ge) || !strings.Contains(err.Error(), "checkout is missing") {
 		t.Fatalf("err = %v", err)
 	}
 }

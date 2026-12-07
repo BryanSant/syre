@@ -80,7 +80,7 @@ func TestFSReadContainment(t *testing.T) {
 	}
 }
 
-func TestFSRootsWorktreeName(t *testing.T) {
+func TestFSRootsCheckoutName(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}

@@ -1,5 +1,5 @@
 import { For, Show } from 'solid-js';
-import type { TaskWorktree } from '../../core/models/syre.models';
+import type { TaskCheckout } from '../../core/models/syre.models';
 import { ToneChip } from '../../shared/ToneChip';
 import { shortSha } from '../deploy/deploy.models';
 import { prepareRunText } from './checkout-prep';
@@ -35,10 +35,10 @@ export function PrepareFailureNote(props: { lines: readonly string[]; machine?: 
 }
 
 /** How each checkout of a run was prepared: base, linked files, and the prepare script's run. */
-export function CheckoutPrepSection(props: { worktrees: readonly TaskWorktree[] }) {
+export function CheckoutPrepSection(props: { checkouts: readonly TaskCheckout[] }) {
   return (
     <section class="flex flex-col gap-2 fs-12" aria-label="Checkout prep" data-testid="checkout-prep">
-      <For each={props.worktrees.filter((w) => w.prep)} keyed={(w) => w.worktree_path}>
+      <For each={props.checkouts.filter((c) => c.prep)} keyed={(c) => c.path}>
         {(w) => (
           <div class="flex flex-col gap-1 min-w-0" data-repo={w().repo_name}>
             <div class="flex flex-wrap items-center gap-2">

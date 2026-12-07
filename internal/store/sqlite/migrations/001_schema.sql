@@ -122,7 +122,7 @@ CREATE UNIQUE INDEX idx_projects_name_nocase ON projects(name COLLATE NOCASE);
 
 -- Fleet-wide repository registry keyed by remote_url (docs/design/work.md), or hosted by
 -- the hub (docs/design/githost.md); projects
--- link repos through project_repos. Per-machine checkouts and worktrees are reported by
+-- link repos through project_repos. Per-machine checkouts are reported by
 -- daemons as facts, not stored here.
 CREATE TABLE repos (
     id             TEXT PRIMARY KEY,
@@ -322,8 +322,8 @@ CREATE TABLE tasks (
     git_summary_json   TEXT NOT NULL DEFAULT '',
     digest_json        TEXT NOT NULL DEFAULT '',
     followups_json     TEXT NOT NULL DEFAULT '',
-    worktrees_json     TEXT NOT NULL DEFAULT '',
-    worktrees_cleaned_at TEXT,
+    checkouts_json     TEXT NOT NULL DEFAULT '',
+    checkouts_cleaned_at TEXT,
     exit_code          INTEGER,
     -- cause_json is the store.Cause of the last status transition (who and how sure).
     cause_json         TEXT NOT NULL DEFAULT '',

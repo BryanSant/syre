@@ -56,10 +56,10 @@ const (
 	MsgGitInspectResult         = "git.inspect.result"
 	MsgGitCommit                = "git.commit"
 	MsgGitCommitResult          = "git.commit.result"
-	MsgGitWorktreeCleanup       = "git.worktree.cleanup"
-	MsgGitWorktreeCleanupResult = "git.worktree.cleanup.result"
+	MsgGitCheckoutCleanup       = "git.checkout.cleanup"
+	MsgGitCheckoutCleanupResult = "git.checkout.cleanup.result"
 
-	// Lightweight decision checkpoints (SYR-7RDXB): capture worktree state under
+	// Lightweight decision checkpoints (SYR-7RDXB): capture checkout state under
 	// refs/syre/decisions/<question_sid> on auto-decision commit and optionally revert.
 	MsgCheckpointCreate       = "checkpoint.create"
 	MsgCheckpointCreateResult = "checkpoint.create.result"
@@ -80,8 +80,8 @@ const (
 	MsgFSRoots            = "fs.roots"
 	MsgFSRead             = "fs.read"
 	MsgFSImage            = "fs.image"
-	MsgWorktreeScan       = "git.worktree.scan"
-	MsgWorktreeScanResult = "git.worktree.scan.result"
+	MsgCheckoutScan       = "git.checkout.scan"
+	MsgCheckoutScanResult = "git.checkout.scan.result"
 	MsgFileUpload         = "file.upload"
 	MsgFileUploadResult   = "file.upload.result"
 
@@ -691,7 +691,7 @@ type TaskRepoBinding struct {
 	BaseBranch   string `json:"base_branch,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`
 	// StackOn lists unmerged blocker branches (in dependency order) that this binding's
-	// worktree must stack on top of instead of branching directly from BaseBranch.
+	// checkout must stack on top of instead of branching directly from BaseBranch.
 	StackOn []string `json:"stack_on,omitempty"`
 	// Pipeline is the repo's hub-stored pipeline (TOML, internal/pipeline/spec), sent for a
 	// repo that cannot carry .syre/pipeline.toml. When set, it is the repo's pipeline
@@ -716,16 +716,16 @@ type CheckoutStart struct {
 	Branch string `json:"branch,omitempty"`
 }
 
-// TaskWorktree records the checkout syred provisioned for one repo binding of a task:
-// WorktreePath is the checkout (<workdir root>/.syre/checkouts/<sid>/<repo>),
-// CheckoutPath the repository it was cloned from (the machine's checkout of the repo,
-// else its clone under <workdir root>/.syre/clones).
-type TaskWorktree struct {
-	RepoName     string `json:"repo_name"`
-	CheckoutPath string `json:"checkout_path"`
-	WorktreePath string `json:"worktree_path"`
-	Branch       string `json:"branch,omitempty"`
-	// BaseSHA is the commit the worktree started from (after stacking, if any).
+// TaskCheckout records the checkout syred provisioned for one repo binding of a task:
+// Path is the checkout (<workdir root>/.syre/checkouts/<sid>/<repo>), SourcePath the
+// repository it was cloned from (the machine's checkout of the repo, else its clone
+// under <workdir root>/.syre/clones).
+type TaskCheckout struct {
+	RepoName   string `json:"repo_name"`
+	SourcePath string `json:"source_path"`
+	Path       string `json:"path"`
+	Branch     string `json:"branch,omitempty"`
+	// BaseSHA is the commit the checkout started from (after stacking, if any).
 	BaseSHA string `json:"base_sha,omitempty"`
 	// Prep is how the checkout was prepared from its .syre/checkout.toml (nil: the repo
 	// has none at the base commit).
@@ -813,7 +813,7 @@ type TaskStartPayload struct {
 	SessionKind string            `json:"session_kind,omitempty"`
 	Workdir     string            `json:"workdir"`
 	Branch      string            `json:"branch,omitempty"`
-	UseWorktree bool              `json:"use_worktree"`
+	UseCheckout bool              `json:"use_checkout"`
 	// CreateWorkdir asks the worker to create a missing home-relative Workdir ("~/src")
 	// first: the fleet workspace folder is made only where work lands (SYR-W3SVZ).
 	CreateWorkdir  bool   `json:"create_workdir,omitzero"`
@@ -878,7 +878,7 @@ type TaskStatusPayload struct {
 	TaskID       string         `json:"task_id"`
 	Status       string         `json:"status"`
 	EffectiveDir string         `json:"effective_dir,omitempty"`
-	Worktrees    []TaskWorktree `json:"worktrees,omitempty"`
+	Checkouts    []TaskCheckout `json:"checkouts,omitempty"`
 	ExitCode     *int           `json:"exit_code,omitzero"`
 	Summary      string         `json:"summary,omitempty"`
 	GitSummary   *GitSummary    `json:"git_summary,omitzero"`
@@ -1279,15 +1279,15 @@ type GitInspectRequest struct {
 }
 
 type GitInspectResult struct {
-	IsGitRepo    bool             `json:"is_git_repo"`
-	Branch       string           `json:"branch,omitempty"`
-	EffectiveDir string           `json:"effective_dir,omitempty"`
-	IsWorktree   bool             `json:"is_worktree"`
-	Added        int              `json:"added"`
-	Deleted      int              `json:"deleted"`
-	Files        []GitChangedFile `json:"files"`
-	Commits      []string         `json:"commits,omitempty"`
-	Error        string           `json:"error,omitempty"`
+	IsGitRepo         bool             `json:"is_git_repo"`
+	Branch            string           `json:"branch,omitempty"`
+	EffectiveDir      string           `json:"effective_dir,omitempty"`
+	IsManagedCheckout bool             `json:"is_managed_checkout"`
+	Added             int              `json:"added"`
+	Deleted           int              `json:"deleted"`
+	Files             []GitChangedFile `json:"files"`
+	Commits           []string         `json:"commits,omitempty"`
+	Error             string           `json:"error,omitempty"`
 }
 
 type GitCommitRequest struct {
@@ -1366,7 +1366,7 @@ type GitMergeRequest struct {
 	// Push pushes TargetBranch to Remote (default "origin") after merging when a remote exists.
 	Push   bool   `json:"push"`
 	Remote string `json:"remote,omitempty"`
-	// CommitMessage is used for squash/merge commits (and auto-committing dirty worktree changes).
+	// CommitMessage is used for squash/merge commits (and auto-committing dirty checkout changes).
 	CommitMessage string `json:"commit_message,omitempty"`
 	// TaskSID is the short task ID used to name syre/merged/<sid> if the local target
 	// branch is checked out with uncommitted changes.
@@ -1388,21 +1388,22 @@ type GitMergeResult struct {
 	// merge result was left on syre/merged/<sid> instead of touching the checkout.
 	MergedBranch string `json:"merged_branch,omitempty"`
 	// LocalBehind is true when the merge was pushed to the remote while the local target
-	// branch was left untouched because it is checked out in a worktree.
+	// branch was left untouched because it is checked out (in the user's checkout or a
+	// git worktree of it).
 	LocalBehind bool `json:"local_behind,omitzero"`
 	// Message carries a human-readable outcome notice (e.g. local behind or merged branch).
 	Message string `json:"message,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
 
-// GitWorktreeCleanupRequest asks syred to remove the checkout Syre made at Workdir
+// GitCheckoutCleanupRequest asks syred to remove the checkout Syre made at Workdir
 // (<workdir root>/.syre/checkouts/<sid>/<repo>; anything else is refused). Its branch is
 // kept in the repository it was cloned from; the <sid> directory goes once empty.
-type GitWorktreeCleanupRequest struct {
+type GitCheckoutCleanupRequest struct {
 	Workdir string `json:"workdir"`
 }
 
-type GitWorktreeCleanupResult struct {
+type GitCheckoutCleanupResult struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
 }
@@ -1453,13 +1454,13 @@ type FSListResult struct {
 	Error      string    `json:"error,omitempty"`
 }
 
-// FSRootsRequest lists a session's folders (its cwd, workdir, worktrees).
+// FSRootsRequest lists a session's folders (its cwd, workdir, checkouts).
 type FSRootsRequest struct {
 	Dirs []string `json:"dirs"`
 }
 
 // FSRoot is a git repo a session works in: Path its toplevel, Name the main repo's
-// folder name (also for a linked worktree).
+// folder name (also for a linked git worktree).
 type FSRoot struct {
 	Path string `json:"path"`
 	Name string `json:"name"`
@@ -1529,15 +1530,15 @@ type FSImageResult struct {
 	Error     string `json:"error,omitempty"`
 }
 
-// WorktreeScanRequest asks syred for the checkouts under RootPath (default: its workdir
+// CheckoutScanRequest asks syred for the checkouts under RootPath (default: its workdir
 // root): Syre's own (<root>/.syre/checkouts/<sid>/<repo>) and, with Query, other git
 // repositories whose name contains it.
-type WorktreeScanRequest struct {
+type CheckoutScanRequest struct {
 	RootPath string `json:"root_path,omitempty"`
 	Query    string `json:"query,omitempty"` // optional substring filter (e.g. "epic-123" or "123")
 }
 
-// ScanMatchKind is what a WorktreeScanMatch found.
+// ScanMatchKind is what a CheckoutScanMatch found.
 type ScanMatchKind string
 
 const (
@@ -1548,9 +1549,9 @@ const (
 	ScanGitRepo ScanMatchKind = "git_repo"
 )
 
-// WorktreeScanMatch is one checkout found: RepoRoot is the repository a Syre checkout
+// CheckoutScanMatch is one checkout found: RepoRoot is the repository a Syre checkout
 // was cloned from.
-type WorktreeScanMatch struct {
+type CheckoutScanMatch struct {
 	Path      string        `json:"path"`
 	RepoRoot  string        `json:"repo_root,omitempty"`
 	Branch    string        `json:"branch,omitempty"`
@@ -1558,9 +1559,9 @@ type WorktreeScanMatch struct {
 	Removable bool          `json:"removable"`
 }
 
-type WorktreeScanResult struct {
+type CheckoutScanResult struct {
 	RootPath string              `json:"root_path"`
-	Matches  []WorktreeScanMatch `json:"matches"`
+	Matches  []CheckoutScanMatch `json:"matches"`
 	Error    string              `json:"error,omitempty"`
 }
 

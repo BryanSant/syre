@@ -126,9 +126,9 @@ func (c coreReviewWork) issueSubject(ctx context.Context, tk store.Issue, task *
 			task = &t
 		}
 	}
-	branches := map[string]store.TaskWorktree{}
+	branches := map[string]store.TaskCheckout{}
 	if task != nil {
-		for _, wt := range task.Worktrees {
+		for _, wt := range task.Checkouts {
 			branches[wt.RepoName] = wt
 		}
 		sub.MachineID = cmp.Or(sub.MachineID, task.WorkerID)

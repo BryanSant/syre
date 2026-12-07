@@ -45,8 +45,8 @@ type runningTask struct {
 	agent            string
 	model            string
 	effectiveDir     string
-	worktrees        []protocol.TaskWorktree
-	worktreeBaseSHAs map[string]string
+	checkouts        []protocol.TaskCheckout
+	checkoutBaseSHAs map[string]string
 	baseSHA          string
 	startedAt        time.Time
 	pty              PtyProcess
@@ -287,7 +287,7 @@ func (r *Runner) ActiveTaskIDs() []string {
 // or running on this worker. The existing task is left untouched.
 var ErrDuplicateTask = errors.New("task is already starting or running on this worker")
 
-// GitSetupTimeout bounds repository inspection and worktree creation for one task.start.
+// GitSetupTimeout bounds repository inspection and checkout creation for one task.start.
 var GitSetupTimeout = 2 * time.Minute
 
 // provisionFn is provisionBindings; tests replace it with a slow stub.
@@ -329,7 +329,7 @@ func (r *Runner) beginStart(parentCtx context.Context, req protocol.TaskStartPay
 	return ps, nil
 }
 
-// StartTask validates inputs, sets up optional git worktree, spawns the agent PTY, and runs until completion.
+// StartTask validates inputs, sets up an optional checkout, spawns the agent PTY, and runs until completion.
 // It blocks for the duration of git setup; network read loops should use StartTaskAsync.
 func (r *Runner) StartTask(parentCtx context.Context, req protocol.TaskStartPayload) error {
 	ps, err := r.beginStart(parentCtx, req)
@@ -340,7 +340,7 @@ func (r *Runner) StartTask(parentCtx context.Context, req protocol.TaskStartPayl
 }
 
 // StartTaskAsync validates and reserves the task synchronously, then performs the slow part
-// (git worktree creation, PTY spawn) in a goroutine. Setup failures are reported through
+// (checkout creation, PTY spawn) in a goroutine. Setup failures are reported through
 // task.status as usual and additionally passed to onErr.
 func (r *Runner) StartTaskAsync(parentCtx context.Context, req protocol.TaskStartPayload, onErr func(error)) error {
 	ps, err := r.beginStart(parentCtx, req)
@@ -400,14 +400,14 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	var (
 		effectiveDir     string
 		baseSHA          string
-		taskWorktrees    []protocol.TaskWorktree
-		worktreeBaseSHAs map[string]string
+		taskCheckouts    []protocol.TaskCheckout
+		checkoutBaseSHAs map[string]string
 		provisioned      *provisionedBindings
 		err              error
 	)
 
-	// undoWorktree removes the checkouts made during setup if the task never gets to run.
-	undoWorktree := func() {
+	// undoCheckout removes the checkouts made during setup if the task never gets to run.
+	undoCheckout := func() {
 		if registered {
 			return
 		}
@@ -422,8 +422,8 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 			return err
 		}
 		effectiveDir = provisioned.workdir
-		taskWorktrees = provisioned.worktrees
-		worktreeBaseSHAs = provisioned.worktreeBaseSHAs
+		taskCheckouts = provisioned.checkouts
+		checkoutBaseSHAs = provisioned.checkoutBaseSHAs
 		baseSHA = provisioned.baseSHA
 	} else {
 		if req.CreateWorkdir {
@@ -438,7 +438,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 			return err
 		}
 		if repoRoot, isGit := gitutil.IsGitRepo(setupCtx, effectiveDir); isGit {
-			if req.Branch != "" && req.UseWorktree {
+			if req.Branch != "" && req.UseCheckout {
 				// A checkout of the repo under the machine's work root
 				// (<root>/.syre/checkouts/<sid>/<repo>), named after the short sid when known:
 				// the directory is user-visible.
@@ -448,9 +448,9 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 					r.failSetup(req, effectiveDir, err)
 					return err
 				}
-				taskWorktrees = provisioned.worktrees
-				worktreeBaseSHAs = provisioned.worktreeBaseSHAs
-				effectiveDir = provisioned.worktrees[0].WorktreePath
+				taskCheckouts = provisioned.checkouts
+				checkoutBaseSHAs = provisioned.checkoutBaseSHAs
+				effectiveDir = provisioned.checkouts[0].Path
 				baseSHA = provisioned.baseSHA
 			} else {
 				head, err := gitutil.CurrentSHA(setupCtx, effectiveDir)
@@ -467,7 +467,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	canceled := ps.canceled
 	r.mu.Unlock()
 	if canceled || setupCtx.Err() != nil {
-		undoWorktree()
+		undoCheckout()
 		status := protocol.TaskStatusCanceled
 		reason := "task canceled during setup"
 		if !canceled {
@@ -512,7 +512,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		buildReq := providers.SlotBuildRequest{
 			Provider:      provName,
 			SlotDir:       slotDir,
-			WorktreePath:  effectiveDir,
+			CheckoutPath:  effectiveDir,
 			PersistentDir: false,
 			SetupMode:     protocol.SetupManaged,
 			Bundle:        bundle,
@@ -529,7 +529,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		}
 		leaseEnv, extraArgs, cleanup, pErr := providers.BuildSlot(buildReq)
 		if pErr != nil {
-			undoWorktree()
+			undoCheckout()
 			r.failTask(req.TaskID, effectiveDir, fmt.Sprintf("prepare slot environment: %v", pErr))
 			return pErr
 		}
@@ -591,9 +591,9 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	// so the agent runs in a container built from it (SYR-4HJ5Q). Otherwise nothing
 	// changes.
 	binary, args := spec.Binary, spec.Args
-	roots := make([]string, 0, len(taskWorktrees))
-	for _, wt := range taskWorktrees {
-		roots = append(roots, wt.WorktreePath)
+	roots := make([]string, 0, len(taskCheckouts))
+	for _, wt := range taskCheckouts {
+		roots = append(roots, wt.Path)
 	}
 	cl, cerr := container.Default().Prepare(taskCtx, container.Request{
 		Spec: req.Container, Agent: req.Agent, Owner: req.TaskID, Kind: protocol.ShedSessionTask,
@@ -602,7 +602,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 	if cerr != nil {
 		cancel()
 		deadline.stop()
-		undoWorktree()
+		undoCheckout()
 		r.failTask(req.TaskID, effectiveDir, cerr.Error())
 		return cerr
 	}
@@ -624,7 +624,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		cancel()
 		deadline.stop()
 		cleanupCred()
-		undoWorktree()
+		undoCheckout()
 		r.failTask(req.TaskID, effectiveDir, fmt.Sprintf("failed to launch %s: %v", spec.Binary, err))
 		return err
 	}
@@ -636,8 +636,8 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		agent:            req.Agent,
 		model:            req.Model,
 		effectiveDir:     effectiveDir,
-		worktrees:        taskWorktrees,
-		worktreeBaseSHAs: worktreeBaseSHAs,
+		checkouts:        taskCheckouts,
+		checkoutBaseSHAs: checkoutBaseSHAs,
 		baseSHA:          baseSHA,
 		startedAt:        time.Now().UTC(),
 		pty:              proc,
@@ -669,7 +669,7 @@ func (r *Runner) finishStart(parentCtx context.Context, req protocol.TaskStartPa
 		TaskID:       req.TaskID,
 		Status:       protocol.TaskStatusRunning,
 		EffectiveDir: effectiveDir,
-		Worktrees:    taskWorktrees,
+		Checkouts:    taskCheckouts,
 	})
 	if wantSubscribe {
 		r.SubscribePty(req.TaskID)
@@ -861,14 +861,14 @@ func (r *Runner) superviseTask(ctx context.Context, rt *runningTask, drv drivers
 		gitSummary *protocol.GitSummary
 		gitByRepo  map[string]*protocol.GitSummary
 	)
-	if len(rt.worktrees) > 0 {
-		gitByRepo = make(map[string]*protocol.GitSummary, len(rt.worktrees))
-		for i, wt := range rt.worktrees {
-			bSHA := rt.worktreeBaseSHAs[wt.RepoName]
+	if len(rt.checkouts) > 0 {
+		gitByRepo = make(map[string]*protocol.GitSummary, len(rt.checkouts))
+		for i, wt := range rt.checkouts {
+			bSHA := rt.checkoutBaseSHAs[wt.RepoName]
 			if bSHA == "" && i == 0 {
 				bSHA = rt.baseSHA
 			}
-			gs, _ := gitutil.CaptureSummary(context.Background(), wt.WorktreePath, bSHA)
+			gs, _ := gitutil.CaptureSummary(context.Background(), wt.Path, bSHA)
 			if i == 0 {
 				gitSummary = gs
 			}
@@ -943,7 +943,7 @@ func (r *Runner) superviseTask(ctx context.Context, rt *runningTask, drv drivers
 		TaskID:       rt.id,
 		Status:       finalStatus,
 		EffectiveDir: rt.effectiveDir,
-		Worktrees:    rt.worktrees,
+		Checkouts:    rt.checkouts,
 		ExitCode:     &ec,
 		Summary:      summary,
 		GitSummary:   gitSummary,
@@ -1230,7 +1230,7 @@ func (r *Runner) ResizePty(taskID string, cols, rows uint16) error {
 }
 
 // CancelTask cancels a running task with the default grace period (10s). A task that is
-// still in setup (git worktree, PTY spawn) is aborted before it launches.
+// still in setup (checkout, PTY spawn) is aborted before it launches.
 func (r *Runner) CancelTask(taskID string) error {
 	return r.CancelTaskWithGrace(taskID, time.Duration(protocol.DefaultStopGraceS)*time.Second)
 }

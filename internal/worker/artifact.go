@@ -31,7 +31,7 @@ func FetchArtifact(ctx context.Context, host ArtifactHost, req protocol.Artifact
 	kind := req.Kind
 	switch kind {
 	case protocol.InspectKindDiff, protocol.InspectKindDiffStat, protocol.InspectKindFile:
-		return fetchWorktree(ctx, host, req, kind)
+		return fetchCheckout(ctx, host, req, kind)
 	case protocol.InspectKindStderr:
 		return pageRetained(kind, req.ChatID, req.MaxLines, req.Offset, host.Stderr, "no retained stderr for this session")
 	case protocol.InspectKindLog:
@@ -58,11 +58,11 @@ func pageRetained(kind protocol.InspectKind, id string, maxLines, offset int, re
 	return protocol.PageText(text, maxLines, offset).ToArtifact(kind)
 }
 
-func fetchWorktree(ctx context.Context, host ArtifactHost, req protocol.ArtifactFetchRequest, kind protocol.InspectKind) protocol.ArtifactFetchResult {
+func fetchCheckout(ctx context.Context, host ArtifactHost, req protocol.ArtifactFetchRequest, kind protocol.InspectKind) protocol.ArtifactFetchResult {
 	dir, err := gitutil.ValidateWorkdir(req.Workdir, host.AllowedRoots)
 	if err != nil {
 		if errors.Is(err, gitutil.ErrWorkdirInvalid) {
-			return protocol.ArtifactFetchResult{Kind: kind, Error: "worktree was cleaned up"}
+			return protocol.ArtifactFetchResult{Kind: kind, Error: "checkout was cleaned up"}
 		}
 		return protocol.ArtifactFetchResult{Kind: kind, Error: err.Error()}
 	}
@@ -131,8 +131,8 @@ func gitDiffPage(ctx context.Context, dir string, maxLines, offset int, stat boo
 	return page, nil
 }
 
-// cleanRelPath rejects absolute paths and paths that leave the worktree.
-// An empty path means the whole worktree.
+// cleanRelPath rejects absolute paths and paths that leave the checkout.
+// An empty path means the whole checkout.
 func cleanRelPath(path string) (string, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -143,7 +143,7 @@ func cleanRelPath(path string) (string, error) {
 	}
 	clean := filepath.Clean(path)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("path escapes the worktree")
+		return "", fmt.Errorf("path escapes the checkout")
 	}
 	return clean, nil
 }

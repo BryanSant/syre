@@ -63,7 +63,7 @@ export interface WorkContextBarProps {
 }
 
 /**
- * The work context of a new session: project, work item, repo(s), branch / worktree, and machine.
+ * The work context of a new session: project, work item, repo(s), branch / checkout, and machine.
  * Steps already answered by `props.context` collapse into an editable summary breadcrumb at the top.
  * On phone viewports, steps paginate one screen at a time with Back and Next controls.
  */
@@ -80,7 +80,7 @@ export function WorkContextBar(props: WorkContextBarProps) {
   const [repoPick, setRepoPick] = createSignal<{ repoIds: string[]; paths: string[] } | null>(null);
   const [branchPick, setBranchPick] = createSignal<string | null>(null);
   const [workerPick, setWorkerPick] = createSignal<string | null>(null);
-  const [worktree, setWorktree] = createSignal(true);
+  const [checkout, setCheckout] = createSignal(true);
   const [editing, setEditing] = createSignal<ReadonlySet<WorkStep>>(new Set());
 
   const [at, setAt] = createSignal<PhoneScreen | null>(null);
@@ -365,7 +365,7 @@ export function WorkContextBar(props: WorkContextBarProps) {
     repoIds: repoIds(),
     paths: paths(),
     branch: hasRepo({ repoIds: repoIds(), paths: paths() }) ? branch() : '',
-    worktree: worktree(),
+    checkout: checkout(),
     workerId: workerId() || undefined,
     kind: kind(),
     cwd: cwd() || '~',
@@ -387,9 +387,9 @@ export function WorkContextBar(props: WorkContextBarProps) {
   );
 
   createEffect(
-    () => ctx().worktree,
-    (wt) => {
-      if (wt === false) setWorktree(false);
+    () => ctx().checkout,
+    (co) => {
+      if (co === false) setCheckout(false);
     },
   );
 
@@ -868,7 +868,7 @@ export function WorkContextBar(props: WorkContextBarProps) {
               data-testid="wc-branch"
               placeholder="feat/my-branch"
               autocomplete="off"
-              disabled={!worktree()}
+              disabled={!checkout()}
               value={branch()}
               onInput={(ev) => setBranchPick(ev.currentTarget.value)}
             />
@@ -876,11 +876,11 @@ export function WorkContextBar(props: WorkContextBarProps) {
               <input
                 type="checkbox"
                 class="accent-[#6d8fbf]"
-                data-testid="wc-no-worktree"
-                checked={!worktree()}
-                onChange={(ev) => setWorktree(!ev.currentTarget.checked)}
+                data-testid="wc-no-checkout"
+                checked={!checkout()}
+                onChange={(ev) => setCheckout(!ev.currentTarget.checked)}
               />
-              No worktree (work in the checkout)
+              No Syre checkout (work in your own)
             </label>
           </div>
         </Show>

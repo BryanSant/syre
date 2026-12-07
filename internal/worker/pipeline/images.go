@@ -17,11 +17,11 @@ import (
 )
 
 // Images of a pipeline run at a commit (docs/design/factory.md, "Images"). Once every
-// step passed, each [[image]] is built from the worktree with the machine's container
+// step passed, each [[image]] is built from the checkout with the machine's container
 // runtime (rootless Podman first, then Docker: internal/worker/container) and saved as
 // an archive, as one more step of the run ("image:<name>"), so a failing build fails the
 // run with its output and a digest like any step. The archive is unpacked into an OCI
-// image layout beside the worktree; after the run passed, every blob of the image (its
+// image layout beside the checkout; after the run passed, every blob of the image (its
 // manifest, config and layers) is uploaded to the hub's blob store over the link, exactly
 // like an artifact, and the passed result lists the image. The hub then puts it into its
 // registry as <project>/<name>, tagged with the commit. The link is the one path every
@@ -65,7 +65,7 @@ func shortDigest(d string) string {
 // imageBuild is how the run builds its images.
 type imageBuild struct {
 	rt protocol.ContainerRuntime
-	// dir holds each image's archive and layout (beside the worktree, removed with the
+	// dir holds each image's archive and layout (beside the checkout, removed with the
 	// run's directory).
 	dir    string
 	runSID string
@@ -80,7 +80,7 @@ func (b *imageBuild) tag(name string) string {
 
 func (b *imageBuild) archive(name string) string { return filepath.Join(b.dir, name+".tar") }
 
-// command is the shell command of the step that builds im in the worktree (the step's
+// command is the shell command of the step that builds im in the checkout (the step's
 // working directory) and saves it as an archive.
 func (b *imageBuild) command(im spec.Image) string {
 	q := shellQuote

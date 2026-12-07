@@ -58,10 +58,10 @@ refused when set on a hosted repo, and a project's or the fleet's PR mode resolv
 
 Dependent issues stack on unmerged blocker branches (see [work.md](work.md) *Repo registry and bindings*). When a blocker is delivered (merged into the base branch):
 
-- **In-progress dependents keep working**: merging a blocker into `base` never disturbs a running dependent's worktree or branch.
-- **Retargeting on dependent delivery**: when the dependent is delivered after its blockers have merged into `base`, the hub passes the dependent worktree's recorded `base_sha` (`stack_base_sha`) to the owning daemon:
+- **In-progress dependents keep working**: merging a blocker into `base` never disturbs a running dependent's checkout or branch.
+- **Retargeting on dependent delivery**: when the dependent is delivered after its blockers have merged into `base`, the hub passes the dependent checkout's recorded `base_sha` (`stack_base_sha`) to the owning daemon:
   - **Direct delivery (`direct`)**: inside the ephemeral merge worktree, `syred` runs `git rebase --onto <base> <stack_base_sha>` to replay only the dependent's own commits onto `base` before applying the configured merge style (`squash`, `merge`, or `rebase`). This avoids duplicate commits or spurious conflicts when the blocker was squash-merged. Any rebase conflict aborts cleanly and sends a Request-changes note listing the conflicting files back to the agent.
   - **PR/MR delivery (`pr_merge`, `pr_open`)**: when pushing the dependent's branch after its blockers have merged, `syred` fetches `base`, runs `git rebase --onto <remote>/<base> <stack_base_sha>`, and pushes with `--force-with-lease` before opening or updating the PR against `base`.
 - **Follow-up scope**:
   - **Forge-side PR base retargeting**: if a dependent PR is opened targeting a blocker's branch before the blocker merges, automatically retargeting that open PR's base branch on the forge requires adding `UpdatePRBase` to `forge.Client` (GitHub, GitLab, and Forgejo adapters).
-  - **Multi-repo issue delivery**: `deliverApproved` currently delivers a single task repo (`Task.RepoID` / `EffectiveDir`); delivering stacked multi-repo issues across all `Task.Worktrees` is tracked separately.
+  - **Multi-repo issue delivery**: `deliverApproved` currently delivers a single task repo (`Task.RepoID` / `EffectiveDir`); delivering stacked multi-repo issues across all `Task.Checkouts` is tracked separately.

@@ -4,7 +4,7 @@ import "time"
 
 // Pipeline runs at a commit (docs/design/factory.md, "Pipeline runs"). The hub places a
 // run on one machine as automatic work and sends pipeline.run; syred provisions a
-// detached worktree at the commit, reads the repo's pipeline from it (or uses the
+// detached checkout at the commit, reads the repo's pipeline from it (or uses the
 // hub-stored one), runs every step in needs order and reports each step and the outcome.
 // Step reports and the result are spooled, so a run that ends while the hub sleeps is
 // still recorded when it wakes.
@@ -41,7 +41,7 @@ type PipelineGate struct {
 // at; Pipeline the repo's hub-stored pipeline ("" none).
 type PipelineGateRepo struct {
 	Repo     string `json:"repo"`
-	Worktree string `json:"worktree"`
+	Checkout string `json:"checkout"`
 	Base     string `json:"base"`
 	Pipeline string `json:"pipeline,omitempty"`
 }

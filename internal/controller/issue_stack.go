@@ -25,7 +25,7 @@ type stackedBlocker struct {
 // A blocker contributes a branch only if:
 //   - it is reachable via blocked_by edges from issueID,
 //   - it has a repo binding for repoID and is in done or review status,
-//   - it has a recorded worktree/task branch (from its latest task) different from baseBranch,
+//   - it has a recorded checkout/task branch (from its latest task) different from baseBranch,
 //   - its latest task has not been merged by delivery.
 //
 // If blocker X is an ancestor of blocker Y and both are unmerged on repoID, X is omitted
@@ -189,7 +189,7 @@ func (h *Hub) isTaskMergedByDelivery(ctx context.Context, t store.Task) bool {
 // recordedTaskRepoBranch extracts the branch recorded for repoName/repoID on task t;
 // fallback (the issue's own branch, Hub.issueBranch) when nothing is recorded.
 func recordedTaskRepoBranch(t store.Task, repoID, repoName, bindingTarget, fallback string) string {
-	for _, wt := range t.Worktrees {
+	for _, wt := range t.Checkouts {
 		if wt.RepoName == repoName && strings.TrimSpace(wt.Branch) != "" {
 			return strings.TrimSpace(wt.Branch)
 		}
@@ -216,12 +216,12 @@ func formatStackedPacketLine(repoName string, stack []stackedBlocker) string {
 	return fmt.Sprintf("%s: stacked on %s", repoName, strings.Join(parts, ", "))
 }
 
-// issueStackRetargetBaseSHA returns the recorded worktree BaseSHA for an issue task when
+// issueStackRetargetBaseSHA returns the recorded checkout BaseSHA for an issue task when
 // the issue depended on blocker(s) in the same repo that have since merged into baseBranch.
 // Delivery uses this SHA to rebase --onto <base> <baseSHA> before merging or pushing so
 // already-merged blocker commits are cleanly stripped.
 func (h *Hub) issueStackRetargetBaseSHA(ctx context.Context, t store.Task, baseBranch string) string {
-	if t.IssueID == "" || t.RepoID == "" || len(t.Worktrees) == 0 {
+	if t.IssueID == "" || t.RepoID == "" || len(t.Checkouts) == 0 {
 		return ""
 	}
 	repo, err := h.store.GetRepo(ctx, t.RepoID)
@@ -229,7 +229,7 @@ func (h *Hub) issueStackRetargetBaseSHA(ctx context.Context, t store.Task, baseB
 		return ""
 	}
 	var baseSHA string
-	for _, wt := range t.Worktrees {
+	for _, wt := range t.Checkouts {
 		if wt.RepoName == repo.Name && strings.TrimSpace(wt.BaseSHA) != "" {
 			baseSHA = strings.TrimSpace(wt.BaseSHA)
 			break

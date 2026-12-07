@@ -46,7 +46,7 @@ func TestSnapshotCleanTreeIsHead(t *testing.T) {
 	dir := initCheckpointTestRepo(t)
 	ctx := context.Background()
 	head := mustRunGit(t, dir, "rev-parse", "HEAD")
-	snap, err := CreateWorktreeSnapshot(ctx, dir, turnRef(t, 1, SnapshotTurnBefore), SnapshotOptions{Kind: SnapshotTurnBefore})
+	snap, err := CreateCheckoutSnapshot(ctx, dir, turnRef(t, 1, SnapshotTurnBefore), SnapshotOptions{Kind: SnapshotTurnBefore})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestSnapshotDirtyTreeAndDiff(t *testing.T) {
 	writeSnapFile(t, dir, "ignored.log", "noise\n")
 	statusBefore := mustRunGit(t, dir, "status", "--porcelain")
 
-	snap, err := CreateWorktreeSnapshot(ctx, dir, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter, Label: "c1abc/1"})
+	snap, err := CreateCheckoutSnapshot(ctx, dir, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter, Label: "c1abc/1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestSnapshotDirtyTreeAndDiff(t *testing.T) {
 		t.Fatalf("snapshot commit not marked: %v %v", ok, err)
 	}
 	if got := mustRunGit(t, dir, "status", "--porcelain"); got != statusBefore || mustRunGit(t, dir, "rev-parse", "HEAD") != head {
-		t.Fatalf("the snapshot changed the worktree:\n%s\nwas\n%s", got, statusBefore)
+		t.Fatalf("the snapshot changed the checkout:\n%s\nwas\n%s", got, statusBefore)
 	}
 	files := mustRunGit(t, dir, "ls-tree", "-r", "--name-only", snap.Commit)
 	for _, want := range []string{"base.txt", "staged.txt", "new dir/untracked file.txt", ".gitignore"} {
@@ -102,7 +102,7 @@ func TestSnapshotDirtyTreeAndDiff(t *testing.T) {
 	}
 
 	// Nothing changed since: the same commit, no new object.
-	again, err := CreateWorktreeSnapshot(ctx, dir, turnRef(t, 2, SnapshotTurnBefore), SnapshotOptions{Kind: SnapshotTurnBefore, Prev: &snap})
+	again, err := CreateCheckoutSnapshot(ctx, dir, turnRef(t, 2, SnapshotTurnBefore), SnapshotOptions{Kind: SnapshotTurnBefore, Prev: &snap})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestSnapshotDirtyTreeAndDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeSnapFile(t, dir, "staged.txt", "staged\nmore\n")
-	next, err := CreateWorktreeSnapshot(ctx, dir, turnRef(t, 2, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter, Prev: &again})
+	next, err := CreateCheckoutSnapshot(ctx, dir, turnRef(t, 2, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter, Prev: &again})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestSnapshotCaps(t *testing.T) {
 	writeSnapFile(t, dir, "a.txt", strings.Repeat("a", 600))
 	writeSnapFile(t, dir, "b.txt", strings.Repeat("b", 600))
 	writeSnapFile(t, dir, "base.txt", strings.Repeat("c", 2000)) // tracked and over the cap: HEAD's version stays
-	snap, err := CreateWorktreeSnapshot(ctx, dir, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter,
+	snap, err := CreateCheckoutSnapshot(ctx, dir, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter,
 		Limits: SnapshotLimits{MaxFileBytes: 1000, MaxTotalBytes: 1000}})
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +203,7 @@ func TestSnapshotCaps(t *testing.T) {
 	// Only skipped files changed: HEAD is the snapshot.
 	dir2 := initCheckpointTestRepo(t)
 	writeSnapFile(t, dir2, "big.bin", strings.Repeat("x", 2000))
-	only, err := CreateWorktreeSnapshot(ctx, dir2, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter, Limits: SnapshotLimits{MaxFileBytes: 1000}})
+	only, err := CreateCheckoutSnapshot(ctx, dir2, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter, Limits: SnapshotLimits{MaxFileBytes: 1000}})
 	if err != nil || only.Dirty() || len(only.Skipped) != 1 {
 		t.Fatalf("only skipped: %+v %v", only, err)
 	}
@@ -215,7 +215,7 @@ func TestSnapshotBudget(t *testing.T) {
 	dir := initCheckpointTestRepo(t)
 	writeSnapFile(t, dir, "base.txt", "v2\n")
 	ref := turnRef(t, 1, SnapshotTurnAfter)
-	_, err := CreateWorktreeSnapshot(context.Background(), dir, ref, SnapshotOptions{Kind: SnapshotTurnAfter, Budget: time.Nanosecond})
+	_, err := CreateCheckoutSnapshot(context.Background(), dir, ref, SnapshotOptions{Kind: SnapshotTurnAfter, Budget: time.Nanosecond})
 	if !errors.Is(err, ErrSnapshotBudget) {
 		t.Fatalf("err %v", err)
 	}
@@ -233,7 +233,7 @@ func TestRevertToSnapshot(t *testing.T) {
 	mustRunGit(t, dir, "checkout", "-q", "-b", "syre/issue-1")
 	writeSnapFile(t, dir, "base.txt", "turn1\n")
 	writeSnapFile(t, dir, "wip.txt", "wip\n")
-	turn1, err := CreateWorktreeSnapshot(ctx, dir, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter})
+	turn1, err := CreateCheckoutSnapshot(ctx, dir, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,12 +290,12 @@ func TestSnapshotBundleCheckoutAndReap(t *testing.T) {
 	writeSnapFile(t, src, "base.txt", "changed\n")
 	writeSnapFile(t, src, "new.txt", "new\n")
 	mustRunGit(t, src, "add", "new.txt")
-	before, err := CreateWorktreeSnapshot(ctx, src, turnRef(t, 1, SnapshotTurnBefore), SnapshotOptions{Kind: SnapshotTurnBefore})
+	before, err := CreateCheckoutSnapshot(ctx, src, turnRef(t, 1, SnapshotTurnBefore), SnapshotOptions{Kind: SnapshotTurnBefore})
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeSnapFile(t, src, "more.txt", "more\n")
-	after, err := CreateWorktreeSnapshot(ctx, src, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter})
+	after, err := CreateCheckoutSnapshot(ctx, src, turnRef(t, 1, SnapshotTurnAfter), SnapshotOptions{Kind: SnapshotTurnAfter})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestSnapshotBundleCheckoutAndReap(t *testing.T) {
 		t.Fatalf("missing prerequisite: %v", err)
 	}
 
-	// The diff the hub reads from its shadow equals the one in the worktree.
+	// The diff the hub reads from its shadow equals the one in the checkout.
 	d1, err := DiffSnapshots(ctx, shadow, before.Commit, after.Commit)
 	if err != nil || len(d1.Files) != 1 || d1.Files[0].Path != "more.txt" {
 		t.Fatalf("shadow diff %+v %v", d1, err)

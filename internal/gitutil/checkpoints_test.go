@@ -45,7 +45,7 @@ func assertNoGitTags(t *testing.T, dir string) {
 	}
 }
 
-func TestCheckpointCleanWorktreeCreateAndRevert(t *testing.T) {
+func TestCheckpointCleanCheckoutCreateAndRevert(t *testing.T) {
 	t.Parallel()
 	dir := initCheckpointTestRepo(t)
 	ctx := context.Background()
@@ -99,7 +99,7 @@ func TestCheckpointCleanWorktreeCreateAndRevert(t *testing.T) {
 	assertNoGitTags(t, dir)
 }
 
-func TestCheckpointDirtyWorktreeNoMutationAndExactRevert(t *testing.T) {
+func TestCheckpointDirtyCheckoutNoMutationAndExactRevert(t *testing.T) {
 	t.Parallel()
 	dir := initCheckpointTestRepo(t)
 	ctx := context.Background()

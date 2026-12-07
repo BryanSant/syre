@@ -92,9 +92,9 @@ type ManagerOptions struct {
 	// VerifyTimeout overrides the default 20m timeout of an issue gate's steps when
 	// AgentChatOpen.VerifyTimeoutSeconds is not set.
 	VerifyTimeout time.Duration
-	// ProvisionBindings, when set, provisions per-repo issue worktrees before opening
+	// ProvisionBindings, when set, provisions per-repo issue checkouts before opening
 	// an issue-backed chat engine.
-	ProvisionBindings func(ctx context.Context, issueSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (ProvisionedWorktrees, error)
+	ProvisionBindings func(ctx context.Context, issueSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (ProvisionedCheckouts, error)
 	// SkillPluginDir is the folder AgentChatOpen.Skills are installed into (see
 	// skills.go; syred: SkillPluginDir(state dir)). Empty: skills are not installed.
 	SkillPluginDir string
@@ -186,10 +186,10 @@ type chatState struct {
 	subLogs    map[string]*subagentLog
 	jobOutputs map[string]string
 
-	// Issue-backed chat state (worktree provisioning + per-turn digest signals).
+	// Issue-backed chat state (checkout provisioning + per-turn digest signals).
 	effectiveDir     string
-	worktrees        []protocol.TaskWorktree
-	worktreeBaseSHAs map[string]string
+	checkouts        []protocol.TaskCheckout
+	checkoutBaseSHAs map[string]string
 	turnAttempt      int
 	turnStartedAt    time.Time
 	turnMessageBuf   strings.Builder
@@ -845,7 +845,7 @@ func (m *Manager) doOpen(c *chatState, o protocol.AgentChatOpen) {
 		m.emitLocked(c, protocol.AgentChatEvent{
 			Kind: protocol.EventSessionReady, AgentSessionID: c.agentSessionID,
 			Model: c.opts.Model, Effort: c.opts.Effort, ApprovalMode: c.opts.ApprovalMode,
-			Workdir: c.effectiveDir, Worktrees: c.worktrees,
+			Workdir: c.effectiveDir, Checkouts: c.checkouts,
 		})
 		c.mu.Unlock()
 		return
@@ -919,7 +919,7 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 	if len(o.Bindings) > 0 && m.opts.ProvisionBindings != nil {
 		c.mu.Lock()
 		existingDir := c.effectiveDir
-		hasWTs := len(c.worktrees) > 0
+		hasWTs := len(c.checkouts) > 0
 		c.mu.Unlock()
 		if existingDir != "" && hasWTs {
 			o.Cwd = existingDir
@@ -971,8 +971,8 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 			}
 			c.mu.Lock()
 			c.effectiveDir = prov.Workdir
-			c.worktrees = prov.Worktrees
-			c.worktreeBaseSHAs = prov.BaseSHAs
+			c.checkouts = prov.Checkouts
+			c.checkoutBaseSHAs = prov.BaseSHAs
 			c.opts.Cwd = prov.Workdir
 			c.mu.Unlock()
 			o.Cwd = prov.Workdir
@@ -1024,7 +1024,7 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 	buildReq := providers.SlotBuildRequest{
 		Provider:      cmp.Or(strings.TrimSpace(o.CredentialLease.Provider), o.Agent),
 		SlotDir:       SlotDir(stateRoot, c.id),
-		WorktreePath:  o.Cwd,
+		CheckoutPath:  o.Cwd,
 		PersistentDir: true,
 		SetupMode:     protocol.SetupManaged,
 		Bundle:        &protocol.CredentialBundle{Files: o.CredentialLease.Files, EnvVars: o.CredentialLease.EnvVars},
@@ -1062,12 +1062,12 @@ func (m *Manager) ensureOpen(c *chatState, turnID string) bool {
 	c.mu.Unlock()
 
 	c.mu.Lock()
-	if len(c.worktrees) > 0 {
-		o.EngineWorktrees = append([]protocol.TaskWorktree(nil), c.worktrees...)
+	if len(c.checkouts) > 0 {
+		o.EngineCheckouts = append([]protocol.TaskCheckout(nil), c.checkouts...)
 	}
 	c.mu.Unlock()
 	if m.opts.ResolveWorkspaceRoots != nil {
-		o.EngineWorkspaceRoots = ResolveSessionWorkspaceRoots(o.Cwd, o.EngineWorktrees, m.opts.ResolveWorkspaceRoots())
+		o.EngineWorkspaceRoots = ResolveSessionWorkspaceRoots(o.Cwd, o.EngineCheckouts, m.opts.ResolveWorkspaceRoots())
 	}
 	o.SkillPluginDir = m.installSkills(c.id, o)
 
@@ -1380,8 +1380,8 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		c.mu.Lock()
 		valid := c.gen == gen
 		issueSID := strings.TrimSpace(c.opts.IssueSID)
-		wts := append([]protocol.TaskWorktree(nil), c.worktrees...)
-		baseSHAs := c.worktreeBaseSHAs
+		wts := append([]protocol.TaskCheckout(nil), c.checkouts...)
+		baseSHAs := c.checkoutBaseSHAs
 		bindings := append([]protocol.TaskRepoBinding(nil), c.opts.Bindings...)
 		verifyCmd := c.opts.VerifyCmd
 		verifyDir := c.effectiveDir
@@ -1394,7 +1394,7 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		}
 		m.finishTurnSnapshots(c, ev.TurnID)
 		if issueSID != "" && len(wts) > 0 {
-			gitByRepo = captureWorktreeGit(wts, baseSHAs)
+			gitByRepo = captureCheckoutGit(wts, baseSHAs)
 		}
 		if ev.Kind == protocol.EventTurnEnd && ev.StopReason != protocol.StopCancelled && ev.StopReason != protocol.StopError && issueSID != "" {
 			if verifyDir == "" {
@@ -1448,8 +1448,8 @@ func (m *Manager) onEngineEvent(c *chatState, gen int, ev protocol.AgentChatEven
 		if ev.Workdir == "" && c.effectiveDir != "" {
 			ev.Workdir = c.effectiveDir
 		}
-		if len(ev.Worktrees) == 0 && len(c.worktrees) > 0 {
-			ev.Worktrees = c.worktrees
+		if len(ev.Checkouts) == 0 && len(c.checkouts) > 0 {
+			ev.Checkouts = c.checkouts
 		}
 	case protocol.EventMessageDelta:
 		if ev.ParentToolCallID == "" && ev.Text != "" {
@@ -1618,12 +1618,12 @@ func (m *Manager) emitError(c *chatState, turnID string, ev protocol.AgentChatEv
 	m.finishTurnSnapshots(c, turnID)
 	c.mu.Lock()
 	issueSID := c.opts.IssueSID
-	wts := c.worktrees
-	baseSHAs := c.worktreeBaseSHAs
+	wts := c.checkouts
+	baseSHAs := c.checkoutBaseSHAs
 	c.mu.Unlock()
 	var gitByRepo map[string]*protocol.GitSummary
 	if issueSID != "" && len(wts) > 0 {
-		gitByRepo = captureWorktreeGit(wts, baseSHAs)
+		gitByRepo = captureCheckoutGit(wts, baseSHAs)
 	}
 
 	c.mu.Lock()

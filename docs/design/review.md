@@ -50,7 +50,7 @@ publishes `review.RoundDecided` (outbox, in the round's transaction).
   comments and the note are compiled into **one** message (below), which reaches the
   agent as **the next turn of the work's chat** when it has one: an issue's turn takes the
   issue from review back to running (`SendIssueTurn`); a dormant chat is opened again on
-  its machine, in its own worktree. Only a terminal session's task falls back to the old
+  its machine, in its own checkout. Only a terminal session's task falls back to the old
   paths: typed into the session while it runs, else a follow-up terminal session in the
   same checkout. The comments it carried become `sent` with the round's number; when the
   message did not reach the agent (its machine is offline), they stay open.

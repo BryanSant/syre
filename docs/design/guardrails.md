@@ -73,7 +73,7 @@ on Windows, and on a machine without a runtime.
   every agent session on the machine in a container. A project's image wins; otherwise
   syred's `container_image` / `containerfile` config is used. With neither, the session
   fails and the message says what to set.
-- **What is mounted.** The worktree and its git common dir go in read-write at the same
+- **What is mounted.** The checkout and its git common dir go in read-write at the same
   path. The agent binary (by its resolved path) and syred go in read-only. The agent's
   login dir (`~/.claude` and `~/.claude.json`, `~/.codex`, `~/.grok`, ...) goes in
   read-write, plus any account config dir named in the account's env. `~/.syre` and files

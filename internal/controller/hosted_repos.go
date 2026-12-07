@@ -28,7 +28,7 @@ import (
 
 // Repos the hub hosts (internal/githost, docs/design/githost.md): the controller's side.
 // A hosted repo has no remote URL of its own (store.RepoIdentityHosted). Wherever the
-// hub hands a machine a repo's remote (worktree bindings, pipeline runs, delivery), a
+// hub hands a machine a repo's remote (checkout bindings, pipeline runs, delivery), a
 // hosted repo's is the git host's path on the hub's address as that machine reaches
 // it, worked out when the work is dispatched (hubBaseFor): a new hub address never
 // orphans a hosted repo.

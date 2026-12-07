@@ -98,11 +98,11 @@ type MigrateResult struct {
 	// hub had stored (a newer one it never received stayed on From: Note says so).
 	FromOffline bool   `json:"from_offline,omitzero"`
 	Note        string `json:"note,omitempty"`
-	// Branch, Head, Worktree, Committed and Uncommitted describe the first repo (the only
+	// Branch, Head, Checkout, Committed and Uncommitted describe the first repo (the only
 	// one, for most tasks); Repos has every repo.
 	Branch   string `json:"branch,omitempty"`
 	Head     string `json:"head,omitempty"`
-	Worktree string `json:"worktree,omitempty"`
+	Checkout string `json:"checkout,omitempty"`
 	// Workdir is where the session runs on To: the checkout, or the issue directory that
 	// holds every repo's checkout.
 	Workdir     string              `json:"workdir,omitempty"`
@@ -128,7 +128,7 @@ type MigrateRepoResult struct {
 	Commit      string                  `json:"commit,omitempty"`
 	Source      snapshot.StateSource    `json:"source"`
 	Seq         int                     `json:"seq,omitzero"`
-	Worktree    string                  `json:"worktree,omitempty"`
+	Checkout    string                  `json:"checkout,omitempty"`
 	Reused      bool                    `json:"reused,omitzero"`
 	Stashed     string                  `json:"stashed,omitempty"`
 	Committed   []MovedFile             `json:"committed,omitempty"`
@@ -510,11 +510,11 @@ func (m *migration) run(ctx context.Context) error {
 			h.placed.set(m.to, m.issue.ID, r.name, p.Source)
 		}
 		m.res.Repos = append(m.res.Repos, MigrateRepoResult{Repo: r.name, Branch: r.branch, Head: r.state.Head, Commit: r.state.Commit,
-			Source: r.state.Source, Seq: r.state.Seq, Worktree: p.Path, Reused: p.Reused, Stashed: p.Stashed,
+			Source: r.state.Source, Seq: r.state.Seq, Checkout: p.Path, Reused: p.Reused, Stashed: p.Stashed,
 			Committed: r.committed, Uncommitted: r.uncommitted, Skipped: r.state.Skipped})
 	}
-	m.res.Worktree = placed[0].Path
-	m.res.Workdir = m.res.Worktree
+	m.res.Checkout = placed[0].Path
+	m.res.Workdir = m.res.Checkout
 	if m.chat != nil || len(m.repos) > 1 {
 		m.res.Workdir = parentDirOf(placed[0].Path) // the issue's (or task's) folder of checkouts
 	}
@@ -876,9 +876,9 @@ func taskDigest(t store.Task) *protocol.RunDigest {
 // started from and their branches.
 func migrationSources(t store.Task) []*migrateRepo {
 	var out []*migrateRepo
-	for _, wt := range t.Worktrees {
-		if wt.WorktreePath != "" {
-			out = append(out, &migrateRepo{name: wt.RepoName, dir: wt.WorktreePath, source: wt.CheckoutPath, base: wt.BaseSHA, branch: wt.Branch})
+	for _, wt := range t.Checkouts {
+		if wt.Path != "" {
+			out = append(out, &migrateRepo{name: wt.RepoName, dir: wt.Path, source: wt.SourcePath, base: wt.BaseSHA, branch: wt.Branch})
 		}
 	}
 	if len(out) == 0 && t.EffectiveDir != "" {
@@ -1048,13 +1048,13 @@ func truncateRunes(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-// worktreesOnTarget are the new task's checkouts on B.
-func (m *migration) worktreesOnTarget() []store.TaskWorktree {
-	out := make([]store.TaskWorktree, 0, len(m.repos))
+// checkoutsOnTarget are the new task's checkouts on B.
+func (m *migration) checkoutsOnTarget() []store.TaskCheckout {
+	out := make([]store.TaskCheckout, 0, len(m.repos))
 	for i, r := range m.repos {
-		wt := store.TaskWorktree{RepoName: r.name, Branch: r.branch, BaseSHA: cmp.Or(r.base, r.state.Base)}
+		wt := store.TaskCheckout{RepoName: r.name, Branch: r.branch, BaseSHA: cmp.Or(r.base, r.state.Base)}
 		if i < len(m.placed) {
-			wt.CheckoutPath, wt.WorktreePath = m.placed[i].Source, m.placed[i].Path
+			wt.SourcePath, wt.Path = m.placed[i].Source, m.placed[i].Path
 		}
 		out = append(out, wt)
 	}
@@ -1088,7 +1088,7 @@ func (m *migration) start(ctx context.Context, old store.Task, note string) erro
 	if spec, err := m.s.store.GetTaskStartSpec(ctx, old.ID); err == nil && spec.PayloadJSON != "" {
 		_ = json.Unmarshal([]byte(spec.PayloadJSON), &orig, protocol.JSONOptions) //nolint:errcheck // a spec that does not parse keeps the defaults
 	}
-	useWorktree := false
+	useCheckout := false
 	req := DispatchRequest{
 		WorkerSelector: WorkerSelector{WorkerID: m.to},
 		ProjectID:      old.ProjectID,
@@ -1100,7 +1100,7 @@ func (m *migration) start(ctx context.Context, old store.Task, note string) erro
 		Model:          old.Model,
 		RepoPath:       m.res.Workdir,
 		Branch:         m.res.Branch,
-		UseWorktree:    &useWorktree,
+		UseCheckout:    &useCheckout,
 		Prompt:         note,
 		Mode:           old.Mode,
 		Origin:         old.Origin,
@@ -1119,7 +1119,7 @@ func (m *migration) start(ctx context.Context, old store.Task, note string) erro
 	req.onCreated = func(ctx context.Context, nt store.Task) {
 		m.res.NewTaskID, m.res.NewTaskSID = nt.ID, nt.SID
 		if len(m.repos) > 1 {
-			if err := m.s.store.UpdateTaskWorktrees(ctx, nt.ID, m.worktreesOnTarget()); err != nil {
+			if err := m.s.store.UpdateTaskCheckouts(ctx, nt.ID, m.checkoutsOnTarget()); err != nil {
 				m.h.logger.Warn("migration: recording the new task's checkouts", "task_id", nt.ID, "err", err)
 			}
 		}
@@ -1188,7 +1188,7 @@ func (m *migration) startChat(ctx context.Context, old store.Task, note string) 
 		return fmt.Errorf("create the task on %s: %w", m.toName, err)
 	}
 	m.res.NewTaskID, m.res.NewTaskSID = task.ID, task.SID
-	if err := h.store.UpdateTaskWorktrees(ctx, task.ID, m.worktreesOnTarget()); err != nil {
+	if err := h.store.UpdateTaskCheckouts(ctx, task.ID, m.checkoutsOnTarget()); err != nil {
 		h.logger.Warn("migration: recording the new task's checkouts", "task_id", task.ID, "err", err)
 	}
 	if err := h.store.CreateChatSession(ctx, cs); err != nil {
@@ -1250,13 +1250,13 @@ func (m *migration) meta() map[string]any {
 	}
 	for _, r := range m.res.Repos {
 		repos = append(repos, map[string]any{"repo": r.Repo, "branch": r.Branch, "head": r.Head, "commit": r.Commit,
-			"source": r.Source, "seq": r.Seq, "worktree": r.Worktree, "reused": r.Reused, "stashed": r.Stashed})
+			"source": r.Source, "seq": r.Seq, "checkout": r.Checkout, "reused": r.Reused, "stashed": r.Stashed})
 	}
 	meta := map[string]any{
 		"task_id": m.res.TaskID, "from": m.from, "to": m.to, "new_task_id": m.res.NewTaskID,
 		"attempt": m.res.Attempt, "attempt_id": m.res.AttemptID, "prev_attempt_id": m.res.PrevAttemptID,
 		"reason": m.reason, "failure_category": m.category, "branch": m.res.Branch, "head": m.res.Head,
-		"worktree": m.res.Worktree, "workdir": m.res.Workdir, "committed_files": committed,
+		"checkout": m.res.Checkout, "workdir": m.res.Workdir, "committed_files": committed,
 		"uncommitted_files": uncommitted, "from_offline": m.res.FromOffline, "repos": repos,
 	}
 	if m.res.Note != "" {

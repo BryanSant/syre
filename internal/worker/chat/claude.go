@@ -1903,7 +1903,7 @@ func (s *claudeSession) handleControlRequest(l *claudeLine) {
 		s.mu.Unlock()
 		fullAccess := protocol.IsFullAccessApproval(mode)
 		autoMode := protocol.NormalizeApprovalMode(mode) == protocol.ApprovalModeAuto
-		dec := EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineWorktrees, s.opts.EngineWorkspaceRoots, tc, req.Input)
+		dec := EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineCheckouts, s.opts.EngineWorkspaceRoots, tc, req.Input)
 		if fullAccess || (autoMode && s.opts.AutoApproveWorkdir && dec.Allowed) {
 			input := req.Input
 			if len(input) == 0 {

@@ -17,8 +17,8 @@ const IssueVerifyStep = "issue"
 // GateRepo is one repo bound to an issue run.
 type GateRepo struct {
 	Name     string
-	Worktree string
-	// BaseSHA is the commit the worktree started from.
+	Checkout string
+	// BaseSHA is the commit the checkout started from.
 	BaseSHA string
 	// Pipeline is the repo's hub-stored pipeline (TOML). Empty: the repo carries
 	// .syre/pipeline.toml, or has no pipeline.
@@ -57,9 +57,9 @@ func (e *GateError) Result() Result {
 }
 
 // IssueGate builds an issue run's gate. verifyCmd is the issue's own focused check: it
-// runs first, in the worktree when the issue has one repo, else in issueDir. Each repo's
+// runs first, in the checkout when the issue has one repo, else in issueDir. Each repo's
 // pipeline is its hub-stored one when it has one, else .syre/pipeline.toml as it is in
-// the worktree's base commit. That is the worktree's own file unless the run changed
+// the checkout's base commit. That is the checkout's own file unless the run changed
 // .syre/, and an agent's change to .syre/ must not weaken its own gate: such a repo is
 // named in SyreChanged. Every step gets timeout. With no verify_cmd and no pipeline the
 // gate has no steps.
@@ -70,15 +70,15 @@ func IssueGate(ctx context.Context, verifyCmd, issueDir string, repos []GateRepo
 	if cmd := strings.TrimSpace(verifyCmd); cmd != "" {
 		dir := issueDir
 		if len(repos) == 1 {
-			dir = repos[0].Worktree
+			dir = repos[0].Checkout
 		}
 		g.Steps = append(g.Steps, Step{Name: IssueVerifyStep, Run: cmd, Dir: dir, Timeout: timeout})
 	}
 	for _, r := range repos {
-		if strings.TrimSpace(r.Worktree) == "" {
-			return g, &GateError{Repo: r.Name, Source: spec.Path, Err: fmt.Errorf("the worktree is missing")}
+		if strings.TrimSpace(r.Checkout) == "" {
+			return g, &GateError{Repo: r.Name, Source: spec.Path, Err: fmt.Errorf("the checkout is missing")}
 		}
-		changed, err := gitutil.ChangedUnder(ctx, r.Worktree, r.BaseSHA, spec.Dir)
+		changed, err := gitutil.ChangedUnder(ctx, r.Checkout, r.BaseSHA, spec.Dir)
 		if err != nil {
 			return g, &GateError{Repo: r.Name, Source: spec.Dir, Err: fmt.Errorf("cannot tell whether the run changed it: %w", err)}
 		}
@@ -93,7 +93,7 @@ func IssueGate(ctx context.Context, verifyCmd, issueDir string, repos []GateRepo
 			continue
 		}
 		for _, s := range p.GateSteps() {
-			g.Steps = append(g.Steps, Step{Name: r.Name + "/" + s.Name, Run: s.Run, Dir: r.Worktree, Timeout: timeout})
+			g.Steps = append(g.Steps, Step{Name: r.Name + "/" + s.Name, Run: s.Run, Dir: r.Checkout, Timeout: timeout})
 		}
 	}
 	return g, nil
@@ -107,7 +107,7 @@ func repoPipeline(ctx context.Context, r GateRepo) (spec.Pipeline, bool, string,
 		return p, err == nil, src, err
 	}
 	src := fmt.Sprintf("%s at %s", spec.Path, shortSHA(r.BaseSHA))
-	data, found, err := gitutil.ShowFile(ctx, r.Worktree, r.BaseSHA, spec.Path)
+	data, found, err := gitutil.ShowFile(ctx, r.Checkout, r.BaseSHA, spec.Path)
 	if err != nil || !found {
 		return spec.Pipeline{}, false, src, err
 	}

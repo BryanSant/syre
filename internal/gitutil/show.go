@@ -60,7 +60,7 @@ func Ignored(ctx context.Context, dir, path string) (bool, error) {
 	return false, fmt.Errorf("git check-ignore %s: %s", path, cmpOr(strings.TrimSpace(stderr.String()), err.Error()))
 }
 
-// ChangedUnder reports whether the worktree at dir differs from commit base anywhere
+// ChangedUnder reports whether the checkout at dir differs from commit base anywhere
 // under pathspec (a repo-relative directory): a commit since base, a staged or unstaged
 // edit, or a new file, including an ignored one.
 func ChangedUnder(ctx context.Context, dir, base, pathspec string) (bool, error) {
@@ -76,7 +76,7 @@ func ChangedUnder(ctx context.Context, dir, base, pathspec string) (bool, error)
 		return true, nil
 	}
 	// --others without --exclude-standard lists ignored files too: an ignored
-	// .syre/pipeline.toml in the worktree would still be read.
+	// .syre/pipeline.toml in the checkout would still be read.
 	others, err := runGit(ctx, dir, "ls-files", "--others", "--", pathspec)
 	if err != nil {
 		return false, err

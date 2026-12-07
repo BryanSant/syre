@@ -282,9 +282,9 @@ func PushBranch(ctx context.Context, dir string, req protocol.GitPushRequest) pr
 					} else {
 						res.Error = fmt.Sprintf("rebase %s onto %s: %v", branch, rebaseOnto, err)
 					}
-					// This is the task's own worktree: one left mid-rebase fails every later step.
+					// This is the task's own checkout: one left mid-rebase fails every later step.
 					if _, abortErr := runGit(ctx, dir, "rebase", "--abort"); abortErr != nil {
-						res.Error += fmt.Sprintf("; the worktree is left mid-rebase (abort failed: %v)", abortErr)
+						res.Error += fmt.Sprintf("; the checkout is left mid-rebase (abort failed: %v)", abortErr)
 					}
 					return res
 				}

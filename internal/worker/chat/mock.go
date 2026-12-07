@@ -48,7 +48,7 @@ import (
 //
 // Issue runs also take lower-case mock_* tokens (mock_edit_file, mock_commit_change, ...)
 // from the issue's text. A bug issue an incident filed ("Syre filed this issue for
-// incident ...") is fixed like mock_commit_change: one commit in the worktree, so the
+// incident ...") is fixed like mock_commit_change: one commit in the checkout, so the
 // scripted closed loop (controller TestClosedLoopM1) has a fix to review and deliver. It also forks sessions (AgentChatOpen.ForkFrom), answers Syre's
 // side-conversation, summary and delegation prompts (see mock_questions.go).
 type MockEngine struct {
@@ -574,8 +574,8 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	case s.opts.IssueSID != "" && strings.Contains(text, "requested changes") && strings.Contains(text, "mock_review_fix"):
 		reply := "Addressed the review."
 		dest := s.opts.Cwd
-		if len(s.opts.EngineWorktrees) > 0 && s.opts.EngineWorktrees[0].WorktreePath != "" {
-			dest = s.opts.EngineWorktrees[0].WorktreePath
+		if len(s.opts.EngineCheckouts) > 0 && s.opts.EngineCheckouts[0].Path != "" {
+			dest = s.opts.EngineCheckouts[0].Path
 		}
 		if err := os.WriteFile(filepath.Join(dest, "review_fixed.ok"), []byte("ok\n"), 0o644); err != nil {
 			reply = "failed to write review fix: " + err.Error()
@@ -591,10 +591,10 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	case s.opts.IssueSID != "" && strings.Contains(text, "verification failed") && strings.Contains(text, "mock_fix_file"):
 		reply := "Fixed verification failure."
 		// With a single binding the gate (the issue's verify_cmd and the repo's pipeline)
-		// runs in that worktree. With several, a verify_cmd runs in the issue workdir (Cwd).
+		// runs in that checkout. With several, a verify_cmd runs in the issue workdir (Cwd).
 		dest := s.opts.Cwd
-		if len(s.opts.EngineWorktrees) == 1 && s.opts.EngineWorktrees[0].WorktreePath != "" {
-			dest = s.opts.EngineWorktrees[0].WorktreePath
+		if len(s.opts.EngineCheckouts) == 1 && s.opts.EngineCheckouts[0].Path != "" {
+			dest = s.opts.EngineCheckouts[0].Path
 		}
 		if dest != "" {
 			if err := os.WriteFile(filepath.Join(dest, "verify_fixed.ok"), []byte("ok\n"), 0o644); err != nil {
@@ -609,13 +609,13 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: turn, StopReason: protocol.StopEndTurn})
 
 	case s.opts.IssueSID != "" && strings.Contains(text, "mock_weaken_gate"):
-		// An agent trying to pass its own gate: it rewrites the first worktree's
+		// An agent trying to pass its own gate: it rewrites the first checkout's
 		// pipeline so every gate step passes.
 		reply := "Relaxed the pipeline."
-		if len(s.opts.EngineWorktrees) == 0 || s.opts.EngineWorktrees[0].WorktreePath == "" {
-			reply = "no worktree to edit"
+		if len(s.opts.EngineCheckouts) == 0 || s.opts.EngineCheckouts[0].Path == "" {
+			reply = "no checkout to edit"
 		} else {
-			dir := filepath.Join(s.opts.EngineWorktrees[0].WorktreePath, ".syre")
+			dir := filepath.Join(s.opts.EngineCheckouts[0].Path, ".syre")
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				reply = "failed to make .syre: " + err.Error()
 			} else if err := os.WriteFile(filepath.Join(dir, "pipeline.toml"), []byte("[[step]]\nname = \"test\"\nrun = \"true\"\n"), 0o644); err != nil {
@@ -631,8 +631,8 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 	case s.opts.IssueSID != "" && (strings.Contains(text, "mock_commit_change") || strings.Contains(text, "filed this issue for incident")):
 		reply := "Committed change."
 		dest := s.opts.Cwd
-		if len(s.opts.EngineWorktrees) >= 1 && s.opts.EngineWorktrees[0].WorktreePath != "" {
-			dest = s.opts.EngineWorktrees[0].WorktreePath
+		if len(s.opts.EngineCheckouts) >= 1 && s.opts.EngineCheckouts[0].Path != "" {
+			dest = s.opts.EngineCheckouts[0].Path
 		}
 		if dest != "" {
 			fname := "change_" + strings.ToLower(s.opts.IssueSID) + ".txt"
@@ -792,7 +792,7 @@ func (s *mockSession) run(ctx context.Context, p protocol.AgentChatPrompt) {
 		fullAccess := protocol.IsFullAccessApproval(mode)
 		autoMode := protocol.NormalizeApprovalMode(mode) == protocol.ApprovalModeAuto
 		var ans protocol.AgentChatRespond
-		dec := EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineWorktrees, s.opts.EngineWorkspaceRoots, tool, []byte(tool.Input))
+		dec := EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineCheckouts, s.opts.EngineWorkspaceRoots, tool, []byte(tool.Input))
 		if fullAccess || (autoMode && s.opts.AutoApproveWorkdir && dec.Allowed) {
 			ans = protocol.AgentChatRespond{OptionID: "allow_once"}
 		} else {

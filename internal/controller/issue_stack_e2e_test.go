@@ -99,12 +99,12 @@ func TestIssueStackingEndToEndWithMockEngine(t *testing.T) {
 		t.Fatalf("expected B ready while A is in review, got %s", curB.Status)
 	}
 
-	// Capture A's committed HEAD SHA on its worktree.
+	// Capture A's committed HEAD SHA on its checkout.
 	resolvedRoot, _ := filepath.EvalSymlinks(workdirRoot)
 	wtA := filepath.Join(gitutil.CheckoutWorkdir(resolvedRoot, tkA.SID), "app")
 	wantFile := "change_" + strings.ToLower(tkA.SID) + ".txt"
 	if _, err := os.Stat(filepath.Join(wtA, wantFile)); err != nil {
-		t.Fatalf("expected A's worktree to contain %s: %v", wantFile, err)
+		t.Fatalf("expected A's checkout to contain %s: %v", wantFile, err)
 	}
 	headOut, err := exec.Command("git", "-C", wtA, "rev-parse", "HEAD").Output()
 	if err != nil {
@@ -150,11 +150,11 @@ func TestIssueStackingEndToEndWithMockEngine(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	// B's worktree must contain A's change!
+	// B's checkout must contain A's change!
 	wtB := filepath.Join(gitutil.CheckoutWorkdir(resolvedRoot, tkB.SID), "app")
 	gotBytes, err := os.ReadFile(filepath.Join(wtB, wantFile))
 	if err != nil {
-		t.Fatalf("expected B's stacked worktree to contain A's file %s: %v", wantFile, err)
+		t.Fatalf("expected B's stacked checkout to contain A's file %s: %v", wantFile, err)
 	}
 	if !strings.Contains(string(gotBytes), tkA.SID) {
 		t.Fatalf("B's %s content = %q, want %s", wantFile, string(gotBytes), tkA.SID)
@@ -165,8 +165,8 @@ func TestIssueStackingEndToEndWithMockEngine(t *testing.T) {
 	if err != nil || len(tasksB) == 0 {
 		t.Fatalf("expected task for B, got %+v (%v)", tasksB, err)
 	}
-	if len(tasksB[0].Worktrees) != 1 || tasksB[0].Worktrees[0].BaseSHA != headA {
-		t.Fatalf("expected B task worktree BaseSHA=%q, got %+v", headA, tasksB[0].Worktrees)
+	if len(tasksB[0].Checkouts) != 1 || tasksB[0].Checkouts[0].BaseSHA != headA {
+		t.Fatalf("expected B task checkout BaseSHA=%q, got %+v", headA, tasksB[0].Checkouts)
 	}
 	wantStackLine := "app: stacked on " + store.IssueRef(tkA) + " (syre/" + tkA.SID + ")"
 	if !strings.Contains(tasksB[0].Prompt, wantStackLine) {
@@ -258,7 +258,7 @@ func TestIssueStackConflictMovesToAwaitingDecisionWithDigestQuestion(t *testing.
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if err := cs.st.UpdateTaskWorktrees(ctx, taskID, []store.TaskWorktree{{
+		if err := cs.st.UpdateTaskCheckouts(ctx, taskID, []store.TaskCheckout{{
 			RepoName: "app",
 			Branch:   branch,
 		}}); err != nil {

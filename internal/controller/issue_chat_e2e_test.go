@@ -156,17 +156,17 @@ func TestIssueChatEndToEndWithMockEngine(t *testing.T) {
 		t.Fatalf("chat1.Cwd = %q, want %q", chat1.Cwd, wantDir)
 	}
 	if _, err := os.Stat(filepath.Join(wantDir, "app", "README.md")); err != nil {
-		t.Fatalf("expected provisioned worktree at %s: %v", filepath.Join(wantDir, "app"), err)
+		t.Fatalf("expected provisioned checkout at %s: %v", filepath.Join(wantDir, "app"), err)
 	}
 
-	// Verify task row has worktrees + persisted RunDigest with interface line.
+	// Verify task row has checkouts + persisted RunDigest with interface line.
 	tasks1, err := cs.st.ListTasksByIssue(ctx, tk1.ID)
 	if err != nil || len(tasks1) == 0 {
 		t.Fatalf("expected task row for tk1, got %+v (%v)", tasks1, err)
 	}
 	t1 := tasks1[0]
-	if len(t1.Worktrees) != 1 || t1.Worktrees[0].RepoName != "app" {
-		t.Fatalf("expected 1 worktree recorded on task, got %+v", t1.Worktrees)
+	if len(t1.Checkouts) != 1 || t1.Checkouts[0].RepoName != "app" {
+		t.Fatalf("expected 1 checkout recorded on task, got %+v", t1.Checkouts)
 	}
 	var dig1 protocol.RunDigest
 	if err := json.Unmarshal([]byte(t1.DigestJSON), &dig1, protocol.JSONOptions); err != nil {

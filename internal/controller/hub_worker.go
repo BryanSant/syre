@@ -764,19 +764,19 @@ func (h *Hub) onTaskStatus(ctx context.Context, wc *workerConn, env protocol.Env
 	if p.EffectiveDir != "" {
 		h.warnOnErr(h.store.UpdateTaskAssignment(ctx, p.TaskID, wc.id, p.EffectiveDir), "store task directory", "task_id", p.TaskID, "worker_id", wc.id)
 	}
-	if len(p.Worktrees) > 0 {
-		wts := make([]store.TaskWorktree, len(p.Worktrees))
-		for i, wt := range p.Worktrees {
-			wts[i] = store.TaskWorktree{
-				RepoName:     wt.RepoName,
-				CheckoutPath: wt.CheckoutPath,
-				WorktreePath: wt.WorktreePath,
-				Branch:       wt.Branch,
-				BaseSHA:      wt.BaseSHA,
-				Prep:         wt.Prep,
+	if len(p.Checkouts) > 0 {
+		wts := make([]store.TaskCheckout, len(p.Checkouts))
+		for i, wt := range p.Checkouts {
+			wts[i] = store.TaskCheckout{
+				RepoName:   wt.RepoName,
+				SourcePath: wt.SourcePath,
+				Path:       wt.Path,
+				Branch:     wt.Branch,
+				BaseSHA:    wt.BaseSHA,
+				Prep:       wt.Prep,
 			}
 		}
-		h.warnOnErr(h.store.UpdateTaskWorktrees(ctx, p.TaskID, wts), "store task worktrees", "task_id", p.TaskID)
+		h.warnOnErr(h.store.UpdateTaskCheckouts(ctx, p.TaskID, wts), "store task checkouts", "task_id", p.TaskID)
 	}
 	gitJSON := ""
 	if p.GitSummary != nil {

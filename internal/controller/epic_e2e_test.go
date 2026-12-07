@@ -223,12 +223,12 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 		}
 		return mergeOf(v, two.ID).State == epic.MergeMerged
 	}, func() string { return epicState(t, cs, ep.ID) })
-	if twoTask.WorkerID != "small" || len(twoTask.Worktrees) != 1 || twoTask.Worktrees[0].BaseSHA != tipAtStart {
-		t.Fatalf("the third child %+v (integration tip %s)", twoTask.Worktrees, tipAtStart)
+	if twoTask.WorkerID != "small" || len(twoTask.Checkouts) != 1 || twoTask.Checkouts[0].BaseSHA != tipAtStart {
+		t.Fatalf("the third child %+v (integration tip %s)", twoTask.Checkouts, tipAtStart)
 	}
 	firstFile := map[string]string{one.ID: "a.txt", three.ID: "shared.txt"}[first.ID]
 	for _, f := range []string{firstFile, "main.txt"} {
-		if _, err := os.Stat(filepath.Join(twoTask.Worktrees[0].WorktreePath, f)); err != nil {
+		if _, err := os.Stat(filepath.Join(twoTask.Checkouts[0].Path, f)); err != nil {
 			t.Fatalf("the third child does not start with %s: %v", f, err)
 		}
 	}
@@ -312,12 +312,12 @@ func TestEpicConsolidatorEndToEnd(t *testing.T) {
 		t.Fatalf("delivery task %+v %v", deliveryTask, err)
 	}
 	// The delivery commits as the machine (a CI runner has no git identity).
-	worktree := deliveryTask.Worktrees[0].WorktreePath
-	if branch := personGit(t, worktree, "symbolic-ref", "--short", "HEAD"); branch != "syre/epic/"+ep.SID || personGit(t, worktree, "rev-parse", "HEAD") != tip {
+	checkout := deliveryTask.Checkouts[0].Path
+	if branch := personGit(t, checkout, "symbolic-ref", "--short", "HEAD"); branch != "syre/epic/"+ep.SID || personGit(t, checkout, "rev-parse", "HEAD") != tip {
 		t.Fatalf("the delivery checkout is on %s, not the integration branch's tip", branch)
 	}
-	personGit(t, worktree, "config", "user.name", "Machine")
-	personGit(t, worktree, "config", "user.email", "machine@example.com")
+	personGit(t, checkout, "config", "user.name", "Machine")
+	personGit(t, checkout, "config", "user.email", "machine@example.com")
 	var approved struct {
 		Review map[string]any `json:"review"`
 	}

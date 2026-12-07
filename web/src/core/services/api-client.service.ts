@@ -1192,8 +1192,8 @@ export class ApiClientService {
     });
   }
 
-  cleanupWorktree(req: { task_id?: string; worker_id?: string; workdir?: string }): Promise<{ ok: boolean; error?: string }> {
-    return this.request('/api/git/worktree/cleanup', {
+  cleanupCheckout(req: { task_id?: string; worker_id?: string; workdir?: string }): Promise<{ ok: boolean; error?: string }> {
+    return this.request('/api/git/checkout/cleanup', {
       method: 'POST',
       body: JSON.stringify(req),
     });

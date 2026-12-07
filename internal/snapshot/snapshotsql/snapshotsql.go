@@ -137,7 +137,7 @@ func (s *Store) Delivered(ctx context.Context, issueID string, at time.Time) err
 
 // --- turn rows ----------------------------------------------------------------------
 
-const rowCols = `t.id, t.chat_id, c.chat_sid, t.turn_id, t.seq, t.repo_id, t.repo, t.machine_id, t.checkout, t.worktree, t.base_sha,
+const rowCols = `t.id, t.chat_id, c.chat_sid, t.turn_id, t.seq, t.repo_id, t.repo, t.machine_id, t.source, t.checkout, t.base_sha,
 	t.before_sha, t.before_head, t.after_sha, t.after_head, t.state, t.error, t.files_changed, t.insertions, t.deletions,
 	t.files_json, t.skipped_json, t.pull_id, t.bundle, t.created_at, t.stored_at`
 
@@ -147,7 +147,7 @@ func scanRow(row interface{ Scan(...any) error }) (snapshot.Snapshot, error) {
 	var r snapshot.Snapshot
 	var files, skipped string
 	var created, stored sql.NullString
-	if err := row.Scan(&r.ID, &r.ChatID, &r.ChatSID, &r.TurnID, &r.Seq, &r.RepoID, &r.Repo, &r.MachineID, &r.Checkout, &r.Worktree, &r.Base,
+	if err := row.Scan(&r.ID, &r.ChatID, &r.ChatSID, &r.TurnID, &r.Seq, &r.RepoID, &r.Repo, &r.MachineID, &r.Source, &r.Checkout, &r.Base,
 		&r.Before, &r.BeforeHead, &r.After, &r.AfterHead, &r.State, &r.Error, &r.Stats.FilesChanged, &r.Stats.Insertions, &r.Stats.Deletions,
 		&files, &skipped, &r.PullID, &r.Bundle, &created, &stored); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -201,10 +201,10 @@ func (s *Store) Record(ctx context.Context, rows []snapshot.Snapshot) ([]snapsho
 		if err != nil {
 			return nil, err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO turn_snapshots (id, chat_id, turn_id, seq, repo_id, repo, machine_id, checkout, worktree,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO turn_snapshots (id, chat_id, turn_id, seq, repo_id, repo, machine_id, source, checkout,
 			base_sha, before_sha, before_head, after_sha, after_head, state, error, skipped_json, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (chat_id, seq, repo_id) DO NOTHING`,
-			r.ID, r.ChatID, r.TurnID, r.Seq, r.RepoID, r.Repo, r.MachineID, r.Checkout, r.Worktree, r.Base, r.Before, r.BeforeHead,
+			r.ID, r.ChatID, r.TurnID, r.Seq, r.RepoID, r.Repo, r.MachineID, r.Source, r.Checkout, r.Base, r.Before, r.BeforeHead,
 			r.After, r.AfterHead, r.State, r.Error, string(raw), formatTime(r.CreatedAt)); err != nil {
 			return nil, err
 		}

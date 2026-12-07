@@ -26,8 +26,8 @@ func TestValidRefAndSHA(t *testing.T) {
 }
 
 // A run's commit is found locally, fetched from the remote when the checkout does not
-// have it yet, or resolved from a branch name; the worktree is detached at it.
-func TestResolveCommitAndDetachedWorktree(t *testing.T) {
+// have it yet, or resolved from a branch name; the checkout is detached at it.
+func TestResolveCommitAndDetachedCheckout(t *testing.T) {
 	ctx := context.Background()
 	git := func(dir string, args ...string) string {
 		t.Helper()
@@ -109,6 +109,6 @@ func TestResolveCommitAndDetachedWorktree(t *testing.T) {
 		t.Fatalf("the run's directory is still there: %v", err)
 	}
 	if out := git(clone, "worktree", "list"); strings.Contains(out, "pl7qk3m") {
-		t.Fatalf("the source lists a worktree of the run:\n%s", out)
+		t.Fatalf("the source lists a checkout of the run:\n%s", out)
 	}
 }

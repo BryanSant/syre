@@ -78,7 +78,7 @@ func (h *Hub) captureDecisionCheckpoint(ctx context.Context, q store.Question) (
 	return res.Ref, res.SHA, dir
 }
 
-// revertQuestion asks syred to reset the chat's worktree back to the question's pre-decision
+// revertQuestion asks syred to reset the chat's checkout back to the question's pre-decision
 // checkpoint, records the user's replacement answer (with Reverted=true), logs the revert
 // in Actions, and resumes the chat session with the new answer as a fresh turn.
 func (h *Hub) revertQuestion(ctx context.Context, id string, in questionAnswerInput) (store.Question, error) {
@@ -146,7 +146,7 @@ func (h *Hub) revertQuestion(ctx context.Context, id string, in questionAnswerIn
 		return q, fmt.Errorf("decode checkpoint revert result: %w", err)
 	}
 	if !res.OK {
-		return q, errors.New(firstNonEmpty(res.Error, "failed to revert worktree to decision checkpoint"))
+		return q, errors.New(firstNonEmpty(res.Error, "failed to revert checkout to decision checkpoint"))
 	}
 
 	now := time.Now().UTC()

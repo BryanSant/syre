@@ -274,7 +274,7 @@ func (w *world) machineAnswers(t *testing.T) func(string, any) {
 			res := protocol.SnapshotRestored{OpID: p.OpID}
 			for _, r := range p.Repos {
 				out := protocol.SnapshotRestoredRepo{Repo: r.Repo}
-				dir := r.Worktree
+				dir := r.Checkout
 				if p.Mode == protocol.SnapshotRestoreCheckout {
 					dir = r.Source.CheckoutPath
 				}
@@ -340,7 +340,7 @@ func (w *world) turn(t *testing.T, turnID string, edit func()) protocol.TurnSnap
 	}
 	take := func(kind gitutil.SnapshotKind) gitutil.Snapshot {
 		ref, _ := gitutil.TurnRef("c1abc", seq, "api", kind)
-		s, err := gitutil.CreateWorktreeSnapshot(ctx, w.work, ref, gitutil.SnapshotOptions{Kind: kind})
+		s, err := gitutil.CreateCheckoutSnapshot(ctx, w.work, ref, gitutil.SnapshotOptions{Kind: kind})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -350,7 +350,7 @@ func (w *world) turn(t *testing.T, turnID string, edit func()) protocol.TurnSnap
 	edit()
 	a := take(gitutil.SnapshotTurnAfter)
 	rec := protocol.TurnSnapshot{ChatID: "chat-1", ChatSID: "c1abc", TurnID: turnID, Seq: seq, At: time.Now().UTC(), Repos: []protocol.RepoTurnSnapshot{{
-		RepoID: "repo-1", Repo: "api", Checkout: w.work, Worktree: w.work, BeforeRef: b.Ref, Before: b.Commit, BeforeHead: b.Head,
+		RepoID: "repo-1", Repo: "api", Source: w.work, Checkout: w.work, BeforeRef: b.Ref, Before: b.Commit, BeforeHead: b.Head,
 		AfterRef: a.Ref, After: a.Commit, AfterHead: a.Head}}}
 	w.fleet.deliver(t, w.machine, protocol.MsgSnapshotTurn, rec)
 	return rec
@@ -500,7 +500,7 @@ func TestPendingTurnsCatchUp(t *testing.T) {
 	w.fleet.mu.Unlock()
 	missing := strings.Repeat("ab", 20)
 	w.fleet.deliver(t, w.machine, protocol.MsgSnapshotTurn, protocol.TurnSnapshot{ChatID: "chat-1", ChatSID: "c1abc", TurnID: "t", Seq: seq,
-		Repos: []protocol.RepoTurnSnapshot{{RepoID: "repo-1", Repo: "api", Checkout: w.work, After: missing, AfterHead: missing},
+		Repos: []protocol.RepoTurnSnapshot{{RepoID: "repo-1", Repo: "api", Source: w.work, After: missing, AfterHead: missing},
 			{RepoID: "repo-2", Repo: "web", Error: "no snapshot: the snapshot took longer than its time budget"}}})
 	if r := w.waitState(t, seq, snapshot.StateFailed); r.RepoID != "repo-1" {
 		t.Fatalf("failed row %+v", r)

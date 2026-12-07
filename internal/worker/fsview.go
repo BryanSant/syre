@@ -30,7 +30,7 @@ import (
 const fsRootsTimeout = 10 * time.Second
 
 // fsRoots reports the worker user's home and the git repos of req.Dirs: each toplevel
-// named after its main repo (a linked worktree is named after the repo it belongs to).
+// named after its main repo (a linked git worktree is named after the repo it belongs to).
 // A folder reached through a symlink is listed under both spellings.
 func fsRoots(req protocol.FSRootsRequest) protocol.FSRootsResult {
 	res := protocol.FSRootsResult{Roots: []protocol.FSRoot{}}
@@ -85,7 +85,7 @@ func repoRoot(ctx context.Context, dir string) (top, name string, ok bool) {
 		if filepath.Base(common) == ".git" {
 			name = filepath.Base(filepath.Dir(common))
 		} else if b := strings.TrimSuffix(filepath.Base(common), ".git"); b != "" {
-			name = b // a bare repo's worktree
+			name = b // a bare repo's checkout
 		}
 	}
 	return top, name, true

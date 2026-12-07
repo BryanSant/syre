@@ -104,8 +104,8 @@ func TestEpicFollowsADeliveryIntoMain(t *testing.T) {
 	if err != nil || len(tasks) != 1 {
 		t.Fatalf("tasks %+v %v", tasks, err)
 	}
-	personGit(t, tasks[0].Worktrees[0].WorktreePath, "config", "user.name", "Machine")
-	personGit(t, tasks[0].Worktrees[0].WorktreePath, "config", "user.email", "machine@example.com")
+	personGit(t, tasks[0].Checkouts[0].Path, "config", "user.name", "Machine")
+	personGit(t, tasks[0].Checkouts[0].Path, "config", "user.email", "machine@example.com")
 	var approved struct {
 		Review map[string]any `json:"review"`
 	}

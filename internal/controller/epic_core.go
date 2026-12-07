@@ -316,11 +316,11 @@ func (c coreEpicWork) Deliver(ctx context.Context, d epic.Delivery) (string, err
 		return "", err
 	}
 	now := time.Now().UTC()
-	wts := make([]store.TaskWorktree, 0, len(d.Repos))
+	wts := make([]store.TaskCheckout, 0, len(d.Repos))
 	for _, p := range d.Repos {
-		wts = append(wts, store.TaskWorktree{RepoName: p.Repo, CheckoutPath: p.Source, WorktreePath: p.Path, Branch: p.Branch, BaseSHA: p.Base})
+		wts = append(wts, store.TaskCheckout{RepoName: p.Repo, SourcePath: p.Source, Path: p.Path, Branch: p.Branch, BaseSHA: p.Base})
 	}
-	workdir := wts[0].WorktreePath
+	workdir := wts[0].Path
 	if len(wts) > 1 {
 		workdir = parentDirOf(workdir)
 	}
@@ -338,7 +338,7 @@ func (c coreEpicWork) Deliver(ctx context.Context, d epic.Delivery) (string, err
 	if err := h.store.CreateTask(ctx, t); err != nil {
 		return "", err
 	}
-	if err := h.store.UpdateTaskWorktrees(ctx, t.ID, wts); err != nil {
+	if err := h.store.UpdateTaskCheckouts(ctx, t.ID, wts); err != nil {
 		return "", err
 	}
 	ep.Status = store.IssueStatusReview

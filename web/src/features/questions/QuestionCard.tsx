@@ -982,7 +982,7 @@ export function QuestionCard(props: QuestionCardProps) {
               </Show>
             </span>
             <Show when={!revertConfirmOpen()}>
-              <Tooltip text="Reset the worktree to the pre-decision git snapshot and re-run with your answer">
+              <Tooltip text="Reset the checkout to the pre-decision git snapshot and re-run with your answer">
                 <button
                   type="button"
                   class="sy-btn sy-btn-sm"
@@ -1004,7 +1004,7 @@ export function QuestionCard(props: QuestionCardProps) {
               aria-label="Confirm revert to checkpoint"
             >
               <p class="m-0 fs-11.5 text-[var(--sy-text-secondary)]">
-                Reset worktree to pre-decision checkpoint
+                Reset the checkout to the pre-decision checkpoint
                 <Show when={checkpointShortSha()}>
                   {(sha) => <span class="font-mono-ide text-[var(--sy-text)]"> {sha()}</span>}
                 </Show>{' '}

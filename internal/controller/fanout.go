@@ -15,11 +15,11 @@ import (
 // FanOutRequest controls a fleet-wide parallel operation with deterministic daemon pre-checking
 // so machines without relevant work are short-circuited at zero agent LLM token cost.
 type FanOutRequest struct {
-	Kind           string         `json:"kind"` // "worktree_cleanup" | "agent_sweep"
+	Kind           string         `json:"kind"` // "checkout_cleanup" | "agent_sweep"
 	WorkerSelector WorkerSelector `json:"worker_selector,omitzero"`
 	Query          string         `json:"query,omitempty"`     // substring match (e.g. "epic-123")
 	RootPath       string         `json:"root_path,omitempty"` // optional root to inspect per host
-	Apply          bool           `json:"apply,omitzero"`      // for worktree_cleanup: actually delete removable matches
+	Apply          bool           `json:"apply,omitzero"`      // for checkout_cleanup: actually delete removable matches
 	Agent          string         `json:"agent,omitempty"`     // for agent_sweep
 	Prompt         string         `json:"prompt,omitempty"`    // for agent_sweep
 	Precheck       bool           `json:"precheck,omitzero"`   // if true for agent_sweep, skip machines with 0 deterministic matches
@@ -30,7 +30,7 @@ type FanOutMachineOutcome struct {
 	WorkerID      string                       `json:"worker_id"`
 	WorkerName    string                       `json:"worker_name"`
 	Status        string                       `json:"status"` // "no_op" | "matched" | "cleaned" | "dispatched" | "error"
-	Matches       []protocol.WorktreeScanMatch `json:"matches,omitempty"`
+	Matches       []protocol.CheckoutScanMatch `json:"matches,omitempty"`
 	CleanedCount  int                          `json:"cleaned_count,omitzero"`
 	DispatchedIDs []string                     `json:"dispatched_task_ids,omitempty"`
 	Error         string                       `json:"error,omitempty"`
@@ -52,7 +52,7 @@ type FanOutResult struct {
 func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanOutResult, error) {
 	kind := strings.ToLower(strings.TrimSpace(req.Kind))
 	if kind == "" {
-		kind = "worktree_cleanup"
+		kind = "checkout_cleanup"
 	}
 	req.WorkerSelector.WorkerID = resolveRef(ctx, s.store, ids.Machine, req.WorkerSelector.WorkerID)
 	permMode := store.PermissionMode(req.PermissionMode)
@@ -128,9 +128,9 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 			}
 
 			// Step 1: Deterministic daemon pre-scan (zero LLM tokens) when cleanup or precheck requested.
-			if kind == "worktree_cleanup" || req.Precheck {
+			if kind == "checkout_cleanup" || req.Precheck {
 				rpcCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-				env, rErr := s.hub.RequestWorker(rpcCtx, w.ID, protocol.MsgWorktreeScan, protocol.WorktreeScanRequest{
+				env, rErr := s.hub.RequestWorker(rpcCtx, w.ID, protocol.MsgCheckoutScan, protocol.CheckoutScanRequest{
 					RootPath: req.RootPath,
 					Query:    req.Query,
 				})
@@ -141,7 +141,7 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 					out.Machines[idx] = outcome
 					return
 				}
-				scanRes, dErr := protocol.DecodePayload[protocol.WorktreeScanResult](env)
+				scanRes, dErr := protocol.DecodePayload[protocol.CheckoutScanResult](env)
 				if dErr != nil {
 					outcome.Status = "error"
 					outcome.Error = dErr.Error()
@@ -164,7 +164,7 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 					return
 				}
 
-				if kind == "worktree_cleanup" {
+				if kind == "checkout_cleanup" {
 					cleaned := 0
 					if req.Apply {
 						for _, m := range scanRes.Matches {
@@ -172,12 +172,12 @@ func (s *FleetService) FanOutFleet(ctx context.Context, req FanOutRequest) (FanO
 								continue
 							}
 							cCtx, cCancel := context.WithTimeout(ctx, 12*time.Second)
-							cEnv, cErr := s.hub.RequestWorker(cCtx, w.ID, protocol.MsgGitWorktreeCleanup, protocol.GitWorktreeCleanupRequest{
+							cEnv, cErr := s.hub.RequestWorker(cCtx, w.ID, protocol.MsgGitCheckoutCleanup, protocol.GitCheckoutCleanupRequest{
 								Workdir: m.Path,
 							})
 							cCancel()
 							if cErr == nil {
-								if cRes, err := protocol.DecodePayload[protocol.GitWorktreeCleanupResult](cEnv); err == nil && cRes.OK {
+								if cRes, err := protocol.DecodePayload[protocol.GitCheckoutCleanupResult](cEnv); err == nil && cRes.OK {
 									cleaned++
 								}
 							}

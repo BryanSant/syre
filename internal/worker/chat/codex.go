@@ -1978,7 +1978,7 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 			_ = conn.respond(id, codexAnswer(p, protocol.AgentChatRespond{OptionID: "allow_always"}))
 			return
 		}
-		dec := EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineWorktrees, s.opts.EngineWorkspaceRoots, el.ToolCall, params)
+		dec := EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineCheckouts, s.opts.EngineWorkspaceRoots, el.ToolCall, params)
 		if s.opts.AutoApproveWorkdir && dec.Allowed {
 			s.mu.Unlock()
 			_ = conn.respond(id, codexAnswer(p, protocol.AgentChatRespond{OptionID: "allow_once"}))

@@ -22,9 +22,9 @@ type gateOutcome struct {
 	syreChanged []string
 }
 
-// gateRepos pairs each provisioned worktree with its base commit and the hub-stored
+// gateRepos pairs each provisioned checkout with its base commit and the hub-stored
 // pipeline its binding carries.
-func gateRepos(wts []protocol.TaskWorktree, baseSHAs map[string]string, bindings []protocol.TaskRepoBinding) []pipeline.GateRepo {
+func gateRepos(wts []protocol.TaskCheckout, baseSHAs map[string]string, bindings []protocol.TaskRepoBinding) []pipeline.GateRepo {
 	hub := make(map[string]string, len(bindings))
 	for _, b := range bindings {
 		hub[b.RepoName] = b.Pipeline
@@ -35,7 +35,7 @@ func gateRepos(wts []protocol.TaskWorktree, baseSHAs map[string]string, bindings
 		if b := baseSHAs[wt.RepoName]; b != "" {
 			base = b
 		}
-		out = append(out, pipeline.GateRepo{Name: wt.RepoName, Worktree: wt.WorktreePath, BaseSHA: base, Pipeline: hub[wt.RepoName]})
+		out = append(out, pipeline.GateRepo{Name: wt.RepoName, Checkout: wt.Path, BaseSHA: base, Pipeline: hub[wt.RepoName]})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out

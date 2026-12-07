@@ -35,8 +35,8 @@ func validateCheckpointRef(ref string) error {
 	return validateCheckpointSID(strings.TrimPrefix(ref, DecisionCheckpointRefPrefix))
 }
 
-// CreateDecisionCheckpoint records the current worktree state under the private ref
-// refs/syre/decisions/<questionSID> (a SnapshotDecision snapshot: CreateWorktreeSnapshot)
+// CreateDecisionCheckpoint records the current checkout state under the private ref
+// refs/syre/decisions/<questionSID> (a SnapshotDecision snapshot: CreateCheckoutSnapshot)
 // without changing the working tree, the real index or HEAD. Never creates a git tag.
 func CreateDecisionCheckpoint(ctx context.Context, dir, questionSID string) (ref string, sha string, err error) {
 	questionSID = strings.TrimSpace(questionSID)
@@ -47,7 +47,7 @@ func CreateDecisionCheckpoint(ctx context.Context, dir, questionSID string) (ref
 		return "", "", fmt.Errorf("directory is not a git repository: %s", dir)
 	}
 	ref = DecisionCheckpointRefPrefix + questionSID
-	snap, err := CreateWorktreeSnapshot(ctx, dir, ref, SnapshotOptions{Kind: SnapshotDecision, Label: questionSID})
+	snap, err := CreateCheckoutSnapshot(ctx, dir, ref, SnapshotOptions{Kind: SnapshotDecision, Label: questionSID})
 	if err != nil {
 		return "", "", fmt.Errorf("cannot capture checkpoint: %w", err)
 	}

@@ -26,7 +26,7 @@ var DefaultIssueTools = []string{
 	"ask_user",
 }
 
-// PacketOptions tunes dispatch packet compilation (placement context and worktrees).
+// PacketOptions tunes dispatch packet compilation (placement context and checkouts).
 type PacketOptions struct {
 	// WorkerID, when set, is used to resolve the worker's WorkdirRoot from its
 	// reported machine facts so repo paths are filled as
@@ -34,8 +34,8 @@ type PacketOptions struct {
 	WorkerID string
 	// WorkdirRoot overrides the worker's reported WorkdirRoot when non-empty.
 	WorkdirRoot string
-	// Worktrees, when non-empty, supplies already-provisioned worktree paths by repo name.
-	Worktrees []store.TaskWorktree
+	// Checkouts, when non-empty, supplies already-provisioned checkout paths by repo name.
+	Checkouts []store.TaskCheckout
 }
 
 // FormatDispatchPrompt combines a compiled dispatch packet with the standing worker instruction.
@@ -59,18 +59,18 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 		}
 	}
 
-	// Resolve already-provisioned worktree paths if available (explicit opts or active leased task).
+	// Resolve already-provisioned checkout paths if available (explicit opts or active leased task).
 	wtByRepo := make(map[string]string)
-	for _, wt := range opts.Worktrees {
-		if wt.RepoName != "" && wt.WorktreePath != "" {
-			wtByRepo[wt.RepoName] = wt.WorktreePath
+	for _, wt := range opts.Checkouts {
+		if wt.RepoName != "" && wt.Path != "" {
+			wtByRepo[wt.RepoName] = wt.Path
 		}
 	}
 	if len(wtByRepo) == 0 && tk.Lease != nil && tk.Lease.TaskID != "" {
 		if t, err := h.store.GetTask(ctx, tk.Lease.TaskID); err == nil {
-			for _, wt := range t.Worktrees {
-				if wt.RepoName != "" && wt.WorktreePath != "" {
-					wtByRepo[wt.RepoName] = wt.WorktreePath
+			for _, wt := range t.Checkouts {
+				if wt.RepoName != "" && wt.Path != "" {
+					wtByRepo[wt.RepoName] = wt.Path
 				}
 			}
 		}
@@ -123,7 +123,7 @@ func (h *Hub) CompileDispatchPacket(ctx context.Context, issueID string, opts Pa
 		}
 		repoPath := wtByRepo[br.repo.Name]
 		if repoPath == "" && workdirRoot != "" {
-			repoPath = joinWorktreePath(workdirRoot, tk.SID, br.repo.Name)
+			repoPath = joinCheckoutPath(workdirRoot, tk.SID, br.repo.Name)
 		}
 		repos = append(repos, protocol.DispatchPacketRepo{
 			Name:   br.repo.Name,
@@ -305,7 +305,7 @@ func singleLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-func joinWorktreePath(root, issueSID, repoName string) string {
+func joinCheckoutPath(root, issueSID, repoName string) string {
 	sep := "/"
 	if strings.Contains(root, `\`) {
 		sep = `\`

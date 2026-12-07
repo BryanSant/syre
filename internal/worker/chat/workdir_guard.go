@@ -105,7 +105,7 @@ func (s *acpSession) workdirAllowOption(tc *protocol.AgentToolCall, raw jsontext
 	if !s.opts.AutoApproveWorkdir || protocol.NormalizeApprovalMode(s.approval) != protocol.ApprovalModeAuto {
 		return ""
 	}
-	if !EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineWorktrees, s.opts.EngineWorkspaceRoots, tc, raw).Allowed {
+	if !EvaluateWorkdirPermission(s.opts.Cwd, s.opts.EngineCheckouts, s.opts.EngineWorkspaceRoots, tc, raw).Allowed {
 		return ""
 	}
 	return pickAllowOption(opts)
@@ -116,16 +116,16 @@ func (s *acpSession) workdirAllowOption(tc *protocol.AgentToolCall, raw jsontext
 // hard-stop safety valves. It fails closed when roots are unknown, when any target
 // path escapes the resolved workspace root, or when a shell command is privileged or
 // destructive against a workspace root or protected branch.
-func EvaluateWorkdirPermission(workdir string, worktrees []protocol.TaskWorktree, workspaceRoots []string, tc *protocol.AgentToolCall, rawInput jsontext.Value) WorkdirDecision {
-	return evaluateWorkdirPermissionWithHome(workdir, worktrees, workspaceRoots, "", tc, rawInput)
+func EvaluateWorkdirPermission(workdir string, checkouts []protocol.TaskCheckout, workspaceRoots []string, tc *protocol.AgentToolCall, rawInput jsontext.Value) WorkdirDecision {
+	return evaluateWorkdirPermissionWithHome(workdir, checkouts, workspaceRoots, "", tc, rawInput)
 }
 
-func evaluateWorkdirPermissionWithHome(workdir string, worktrees []protocol.TaskWorktree, workspaceRoots []string, homeOverride string, tc *protocol.AgentToolCall, rawInput jsontext.Value) WorkdirDecision {
+func evaluateWorkdirPermissionWithHome(workdir string, checkouts []protocol.TaskCheckout, workspaceRoots []string, homeOverride string, tc *protocol.AgentToolCall, rawInput jsontext.Value) WorkdirDecision {
 	if tc == nil {
 		return WorkdirDecision{}
 	}
 	home := resolveHomeDir(homeOverride)
-	roots := canonicalWorkdirRootsWithHome(workdir, worktrees, workspaceRoots, home)
+	roots := canonicalWorkdirRootsWithHome(workdir, checkouts, workspaceRoots, home)
 	if len(roots) == 0 {
 		return WorkdirDecision{}
 	}
@@ -248,7 +248,7 @@ func commandFromTitle(title string) string {
 //     (e.g. C:\) to a workspace root. If no safe workspace root contains cwd (e.g. a
 //     repo sitting directly in ~/my-repo), returns nil so the guard falls back to cwd
 //     alone.
-func ResolveSessionWorkspaceRoots(cwd string, worktrees []protocol.TaskWorktree, cfg WorkspaceRootConfig) []string {
+func ResolveSessionWorkspaceRoots(cwd string, checkouts []protocol.TaskCheckout, cfg WorkspaceRootConfig) []string {
 	home := resolveHomeDir(cfg.HomeDir)
 	cleanCwd := canonicalSinglePath(expandHomePath(cwd, home))
 	if cleanCwd == "" {
@@ -444,7 +444,7 @@ func samePath(a, b string) bool {
 	return ca == cb
 }
 
-func canonicalWorkdirRootsWithHome(workdir string, worktrees []protocol.TaskWorktree, workspaceRoots []string, home string) []string {
+func canonicalWorkdirRootsWithHome(workdir string, checkouts []protocol.TaskCheckout, workspaceRoots []string, home string) []string {
 	var raw []string
 	for _, r := range workspaceRoots {
 		if expanded := expandWorkspaceRootCandidate(r, home); expanded != "" && !isUnsafeWorkspaceRoot(expanded, home) {
@@ -462,8 +462,8 @@ func canonicalWorkdirRootsWithHome(workdir string, worktrees []protocol.TaskWork
 			raw = append(raw, cleanWd)
 		}
 	}
-	for _, wt := range worktrees {
-		if expanded := expandHomePath(wt.WorktreePath, home); expanded != "" && !isUnsafeWorkspaceRoot(expanded, home) {
+	for _, wt := range checkouts {
+		if expanded := expandHomePath(wt.Path, home); expanded != "" && !isUnsafeWorkspaceRoot(expanded, home) {
 			raw = append(raw, expanded)
 		}
 	}

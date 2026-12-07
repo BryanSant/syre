@@ -108,15 +108,15 @@ func (d *Daemon) initChat() {
 		// The orchestrator's skills (SYR-BPFVN), kept in syred's state dir.
 		SkillPluginDir:        chat.SkillPluginDir(d.stateDir()),
 		ResolveWorkspaceRoots: d.workspaceRootConfig,
-		ProvisionBindings: func(ctx context.Context, issueSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (chat.ProvisionedWorktrees, error) {
+		ProvisionBindings: func(ctx context.Context, issueSID, requestedRoot string, bindings []protocol.TaskRepoBinding) (chat.ProvisionedCheckouts, error) {
 			prov, err := provisionBindings(ctx, d.cfg.AllowedRoots, requestedRoot, issueSID, issueSID, bindings, true, d.cloner(), d.logger)
 			if err != nil {
-				return chat.ProvisionedWorktrees{}, err
+				return chat.ProvisionedCheckouts{}, err
 			}
-			return chat.ProvisionedWorktrees{
+			return chat.ProvisionedCheckouts{
 				Workdir:   prov.workdir,
-				Worktrees: prov.worktrees,
-				BaseSHAs:  prov.worktreeBaseSHAs,
+				Checkouts: prov.checkouts,
+				BaseSHAs:  prov.checkoutBaseSHAs,
 			}, nil
 		},
 		CheckApproval: func(_, _ string, mode protocol.ApprovalMode) error {

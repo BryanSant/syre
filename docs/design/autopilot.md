@@ -28,7 +28,7 @@ machine between models.
 |---|---|
 | Ready queue, DAG, leases, placement, timed policies, cooldowns | `syre` (Go) |
 | Graceful stop with grace period, then kill and process-group cleanup | `syre` + `syred` |
-| Worktree provisioning and cleanup, verification runs, self-repair loop | `syred` |
+| Checkout provisioning and cleanup, verification runs, self-repair loop | `syred` |
 | State detection (exit, idle, prompts), log/diff/test compression, digests | `syred` |
 | Decomposition into issues with acceptance and `blocked_by` | Orchestrator |
 | Natural-language policy ("go easy on the Mac until 6") into directives | Orchestrator |
@@ -102,13 +102,13 @@ payload is capped; `inspect_git_status`'s uncapped per-file diffs are replaced b
 2. `syred` runs the issue gate under the machine's resource envelope and one shared
    timeout (`internal/worker/pipeline`). Its steps, in order:
    - the issue's `verify_cmd`, when it has one (step `issue`): with exactly one binding it
-     runs in that worktree; with several bindings, or with none, once in the issue workdir
+     runs in that checkout; with several bindings, or with none, once in the issue workdir
      (`<workdir root>/.syre/checkouts/<issue sid>`);
    - then, for each bound repo by name, the gate steps of its pipeline (steps without
-     `release = true`, ordered by `needs`; step `<repo>/<step>`), in that repo's worktree
+     `release = true`, ordered by `needs`; step `<repo>/<step>`), in that repo's checkout
      (`<workdir root>/.syre/checkouts/<issue sid>/<repo>`). The pipeline is the one the hub
      stores for the repo when it has one, else `.syre/pipeline.toml` as it is in the
-     worktree's base commit ([factory.md](factory.md), "The pipeline file").
+     checkout's base commit ([factory.md](factory.md), "The pipeline file").
 
    The first failing step stops the gate. A pipeline that cannot be read (bad TOML, an
    unknown key, a cycle) fails the gate with the parser's error. With no `verify_cmd` and
@@ -171,7 +171,7 @@ from **Pause everything**, which is the emergency control that also suspends run
    age. Issues marked `needs_decomposition` or with no repo binding are batched into one
    pulse asking the Orchestrator to decompose them via `manage_work`.
 2. **Dispatch** (Go): placement (eligibility, policy, directives, headroom, locality,
-   subscriptions; PRD §5.5), lease, packet, worktrees, agent launch. By default
+   subscriptions; PRD §5.5), lease, packet, checkouts, agent launch. By default
    (`autonomy.approval_mode: autonomous`), issue chats open in the most autonomous mode that
    still asks before commands (approval risk <= 2, e.g. `claude` `acceptEdits`, ACP engines'
    accept-edits mode), never "auto" or full access, and never above the machine's sandbox

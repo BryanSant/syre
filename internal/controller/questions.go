@@ -430,12 +430,12 @@ func answerNoteText(q store.Question) string {
 				prev = fmt.Sprintf(" The orchestrator had answered %q on the user's behalf;", firstNonEmpty(q.Delegation.Label, q.Delegation.Text))
 			}
 		}
-		s := fmt.Sprintf("Worktree reverted to pre-decision checkpoint (%s) for question %s (%q).%s The user now answers %s.",
+		s := fmt.Sprintf("Checkout reverted to pre-decision checkpoint (%s) for question %s (%q).%s The user now answers %s.",
 			firstNonEmpty(shortSHA(q.CheckpointSHA), q.CheckpointRef), q.SID, oneLine(q.Prompt, 200), prev, answerChoiceText(a))
 		if a.Summary != "" {
 			s += " Side conversation: " + a.Summary
 		}
-		return s + " Continue fresh from this reverted worktree state with the user's answer."
+		return s + " Continue fresh from this reverted checkout state with the user's answer."
 	}
 	if a.Correction {
 		prev := ""

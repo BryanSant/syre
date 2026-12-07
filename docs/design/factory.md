@@ -175,7 +175,7 @@ checklist for a new domain: [modules.md](modules.md).
   exist (the blob store, with disk and a bucket; the deploy domain's apply seam, with
   syred and gitops).
 - **syred applies, agents author.** Only deterministic syred code touches a production
-  host. Agents write and test pipeline files, deploy files and runbooks in a worktree, and
+  host. Agents write and test pipeline files, deploy files and runbooks in a checkout, and
   never get a shell on a production machine.
 - **Config is TOML.** What is about one repo's code lives in that repo
   (`.syre/pipeline.toml`, `.syre/deploy.toml`, `.syre/host.toml`). What spans repos or
@@ -243,7 +243,7 @@ args = { VERSION = "1.2" }           # --build-arg (optional)
 ```
 
 - Steps without `release = true` are the **verification gate**. They run in the agent's
-  worktree when a turn ends and feed self-repair ([autopilot.md](autopilot.md),
+  checkout when a turn ends and feed self-repair ([autopilot.md](autopilot.md),
   "Verification gate and self-repair").
 - A **pipeline run** at a commit runs every step.
 - `requires` uses the vocabulary of issue hints (`os`, `arch`, `gpu`, `min_ram_gb`,
@@ -281,8 +281,8 @@ duration, output and failing tests, and a digest (`protocol.DigestVerify`: the f
 step's command, name and exit, test counts summed).
 
 **An agent cannot weaken its own gate.** syred reads each repo's pipeline from the
-worktree's base commit (`git show <base>:.syre/pipeline.toml`), never from the working
-tree. While the run leaves `.syre/` alone that is the worktree's own file. When the run's
+checkout's base commit (`git show <base>:.syre/pipeline.toml`), never from the working
+tree. While the run leaves `.syre/` alone that is the checkout's own file. When the run's
 diff touches `.syre/` (a commit since the base, a staged or unstaged edit, or a new file,
 ignored ones included), the gate therefore still runs the base commit's pipeline: an agent
 that rewrites a step to `true`, deletes the file or adds a new one changes nothing about
@@ -468,17 +468,17 @@ each write their own temporary file and the first rename wins. Temporary files a
 left behind are removed when the hub opens the store.
 
 **Artifacts.** When a step's command exits 0, every path it declared must be in the
-worktree. A path may be a glob (`dist/*.tar.gz`, `path.Match` syntax per segment), which
+checkout. A path may be a glob (`dist/*.tar.gz`, `path.Match` syntax per segment), which
 names every file it matches (directories are skipped). Each file is an artifact named by
 its **file name** (`dist/api-linux-amd64` is `api-linux-amd64`), the name a deploy file
 uses (`artifact = "api-linux-amd64"`); a name is unique in a run, and the parser already
 refuses two literal paths with the same file name. A declared path that matches no file,
-names a directory, leads out of the worktree through a symlink, or repeats a name **fails
+names a directory, leads out of the checkout through a symlink, or repeats a name **fails
 that step** although its command succeeded: the run fails there like any failing step
 (later steps skipped, no artifact uploaded) and the digest says which artifact is missing,
 because the code did not build what it promised. Only a passed run has artifacts.
 
-**Upload.** After the whole run passed, and before the worktree is removed, syred hashes
+**Upload.** After the whole run passed, and before the checkout is removed, syred hashes
 each artifact and uploads it **over its hub link**, not over HTTP: machines the hub
 attaches to over SSH or its local socket have no route to the hub's port and no machine
 credential, so the link is the one path every machine has (`protocol/blob.go`):
@@ -562,7 +562,7 @@ build the pipeline's images").
 
 **Building** (`internal/worker/pipeline/images.go`). Once every step passed, each image is
 built as one more step of the run, named `image:<name>` (no step of the file can have that
-name), on the host (never in the project's container), in the worktree, so a
+name), on the host (never in the project's container), in the checkout, so a
 Containerfile can `COPY` what the steps built:
 
 ```
@@ -574,7 +574,7 @@ Containerfile can `COPY` what the steps built:
 It is reported, timed out, redacted and digested like any step: **a failing build fails
 the run with a digest** naming `image:<name>`, its exit and its output's end. The step's
 check opens the saved archive (an oci-archive from Podman, a docker-archive from Docker:
-`oci.OpenArchive`), copies the image into an OCI image layout beside the worktree
+`oci.OpenArchive`), copies the image into an OCI image layout beside the checkout
 (`oci.Transfer`) and reads its platform from its config; an archive that holds no usable
 image fails the step. The run's tag is per run (two runs of a repo may build at once) and
 removed once saved; the runtime's layer cache stays for the next build.
@@ -643,9 +643,9 @@ secrets = "shop"
 ```
 
 Machine names, environments and approval policy are not in this file. An agent with a
-worktree can change how a service runs, which is reviewed like any code. It cannot change
+checkout can change how a service runs, which is reviewed like any code. It cannot change
 where it runs or who approves it. Secret sets go from the hub to the target syred at apply
-time only, written `0600`; they never appear in a packet, digest, worktree, log or MCP
+time only, written `0600`; they never appear in a packet, digest, checkout, log or MCP
 payload.
 
 Releases, environments and the deploys built from this file: [Deploys](#deploys). The
@@ -697,7 +697,7 @@ show a set's name and keys, and an edit sets or removes keys without showing the
 **The deploy file is read at the commit.** The hub has no copy of a repo in general, and
 a release must pin the file of the commit that was built, not whatever a checkout has
 later. So the machine that runs a pipeline at a commit reads `.syre/deploy.toml` from that
-commit (`git show <sha>:.syre/deploy.toml`, never the worktree) and sends it, unparsed,
+commit (`git show <sha>:.syre/deploy.toml`, never the working tree) and sends it, unparsed,
 with `pipeline.result` (`PipelineResult.DeployFile`, at most 64 KiB); the pipeline domain
 carries it on `pipeline.RunFinished`. A repo whose pipeline the hub stores (it cannot carry
 `.syre/`) has no deploy file.
@@ -1495,7 +1495,7 @@ for any new Orchestrator payload, and e2e coverage with the mock driver.
 | An agent edits `.syre/` to pass its own gate or redirect a deploy | Base-commit pipeline, flagged digest, forced review; targets and approval live in the hub |
 | A deployed service is shed by the memory watchdog | Deployed services are outside session scopes and never shed, with a test |
 | The hub becomes the only copy of code and artifacts | Backup and mirror ship with the git host |
-| Secrets reach an agent | Secret sets go only from hub to the target syred at apply time; never in packets, digests or worktrees; a test asserts it |
+| Secrets reach an agent | Secret sets go only from hub to the target syred at apply time; never in packets, digests or checkouts; a test asserts it |
 | An incident storm files many issues | Fingerprint dedupe, one issue per open incident, a per-project cap on open incident issues |
 | Auto-fix loops (fix deploys, fails, files, fixes) | Rollback first; an incident reopened by the release that claimed to fix it goes to Decisions, not back to Autopilot |
 | The MCP schema budget (2,500 tokens) | Factory features are actions and `inspect` kinds on existing tools; the budget test runs every phase |

@@ -59,7 +59,7 @@ type RunDigest struct {
 	Git       map[string]string `json:"git,omitempty"`
 	Verify    *DigestVerify     `json:"verify,omitzero"`
 	// SyreChanged lists the repos whose diff touches .syre/. Their gate ran the pipeline
-	// from the worktree's base commit, and only a person's Approve accepts the issue.
+	// from the checkout's base commit, and only a person's Approve accepts the issue.
 	SyreChanged []string        `json:"syre_changed,omitempty"`
 	Interface   string          `json:"interface,omitempty"`
 	Followups   []string        `json:"followups,omitempty"`

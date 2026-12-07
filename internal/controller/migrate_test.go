@@ -95,7 +95,7 @@ func newMigrateRig(t *testing.T, onIssue bool) *migrateRig {
 	useWT := true
 	res, err := cs.svc.DispatchTask(ctx, DispatchRequest{
 		WorkerSelector: WorkerSelector{WorkerID: r.a}, Agent: "mock", ProjectID: proj.ID, RepoID: r.repo.ID, RepoPath: checkoutA,
-		Branch: "feature/move", UseWorktree: &useWT, Prompt: "WAIT_INPUT", Mode: protocol.TaskModeInteractive,
+		Branch: "feature/move", UseCheckout: &useWT, Prompt: "WAIT_INPUT", Mode: protocol.TaskModeInteractive,
 		Origin: protocol.TaskOriginDirect, Title: "move me", IssueID: issueID,
 	})
 	if err != nil {
@@ -110,7 +110,7 @@ func newMigrateRig(t *testing.T, onIssue bool) *migrateRig {
 		tk, err := cs.st.GetTask(context.Background(), res.TaskID)
 		r.task = tk
 		return err == nil && (tk.Status == protocol.TaskStatusRunning || tk.Status == protocol.TaskStatusWaitingInput) &&
-			strings.Contains(tk.EffectiveDir, filepath.Join(gitutil.MetaDir, gitutil.CheckoutsDir)) && len(tk.Worktrees) == 1
+			strings.Contains(tk.EffectiveDir, filepath.Join(gitutil.MetaDir, gitutil.CheckoutsDir)) && len(tk.Checkouts) == 1
 	}, func() string { return r.task.Status + ": " + r.task.EffectiveDir })
 	r.wtA = r.task.EffectiveDir
 	// The agent's work: a commit, an edit, a deleted file and an untracked file.
@@ -168,7 +168,7 @@ func readFile(t *testing.T, path string) string {
 // output left behind; A's checkout as it was.
 func (r *migrateRig) checkMovedWork(t *testing.T, res MigrateResult) {
 	t.Helper()
-	wt := res.Worktree
+	wt := res.Checkout
 	if l, ok := gitutil.SplitCheckoutPath(wt); !ok || l.Root != r.rootB || l.Kind != gitutil.CheckoutsDir || !gitutil.IsManagedCheckout(context.Background(), wt) {
 		t.Fatalf("checkout on B at %q, not a checkout under %s", wt, r.rootB)
 	}
@@ -223,7 +223,7 @@ func (r *migrateRig) checkNewTask(t *testing.T, res MigrateResult) store.Task {
 		nt, err = r.st.GetTask(ctx, res.NewTaskID)
 		return err == nil && (nt.Status == protocol.TaskStatusRunning || nt.Status == protocol.TaskStatusWaitingInput)
 	}, func() string { return nt.Status + ": " + nt.Summary })
-	if nt.WorkerID != r.b || nt.EffectiveDir != res.Worktree || nt.Branch != "feature/move" || nt.Agent != "mock" {
+	if nt.WorkerID != r.b || nt.EffectiveDir != res.Checkout || nt.Branch != "feature/move" || nt.Agent != "mock" {
 		t.Fatalf("new task %+v", nt)
 	}
 	for _, want := range []string{"moved from machine sender to receiver", "Why it moved: the disk is full",

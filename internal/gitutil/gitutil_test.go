@@ -91,7 +91,7 @@ func TestCheckoutAndCaptureSummary(t *testing.T) {
 		t.Fatalf("expected non-empty baseSHA")
 	}
 
-	// Make a commit and an uncommitted file in the worktree.
+	// Make a commit and an uncommitted file in the checkout.
 	if err := os.WriteFile(filepath.Join(wtPath, "README.md"), []byte("hello\nworld\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestCheckoutAndCaptureSummary(t *testing.T) {
 
 	// Test live InspectWorkingTree + CommitChanges + RemoveCheckout
 	insp, err := InspectWorkingTree(ctx, wtPath)
-	if err != nil || !insp.IsGitRepo || !insp.IsWorktree || len(insp.Files) != 1 || insp.Files[0].Path != "untracked.txt" {
+	if err != nil || !insp.IsGitRepo || !insp.IsManagedCheckout || len(insp.Files) != 1 || insp.Files[0].Path != "untracked.txt" {
 		t.Fatalf("InspectWorkingTree mismatch: %+v err=%v", insp, err)
 	}
 	if !strings.Contains(insp.Files[0].Diff, "+dirty") {

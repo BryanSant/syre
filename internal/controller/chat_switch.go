@@ -310,20 +310,20 @@ func (sw *chatSwitch) repos(ctx context.Context) []switchRepo {
 	if rows, err := h.mods.snapshots.Rows(ctx, cs.ID); err == nil {
 		for i := len(rows) - 1; i >= 0; i-- { // the newest turn names the checkout in use
 			r := rows[i]
-			if !have[r.RepoID] && r.Worktree != "" {
-				add(switchRepo{repoID: r.RepoID, name: r.Repo, dir: r.Worktree})
+			if !have[r.RepoID] && r.Checkout != "" {
+				add(switchRepo{repoID: r.RepoID, name: r.Repo, dir: r.Checkout})
 			}
 		}
 	}
 	if sw.task != nil {
-		for _, wt := range sw.task.Worktrees {
-			if repo, ok := h.workRepo(ctx, *sw.task, wt.RepoName, wt.CheckoutPath, wt.WorktreePath); ok {
+		for _, wt := range sw.task.Checkouts {
+			if repo, ok := h.workRepo(ctx, *sw.task, wt.RepoName, wt.SourcePath, wt.Path); ok {
 				for i := range out {
 					if out[i].repoID == repo.ID {
-						out[i].dir, out[i].branch = cmp.Or(wt.WorktreePath, out[i].dir), cmp.Or(wt.Branch, out[i].branch)
+						out[i].dir, out[i].branch = cmp.Or(wt.Path, out[i].dir), cmp.Or(wt.Branch, out[i].branch)
 					}
 				}
-				add(switchRepo{repoID: repo.ID, name: repo.Name, dir: wt.WorktreePath, branch: wt.Branch})
+				add(switchRepo{repoID: repo.ID, name: repo.Name, dir: wt.Path, branch: wt.Branch})
 			}
 		}
 	}
@@ -516,18 +516,18 @@ func (sw *chatSwitch) commit(ctx context.Context, account, model, cwd string, se
 		if err := h.store.UpdateTaskAssignment(ctx, t.ID, sw.to, cwd); err != nil {
 			h.logger.Warn("switch: moving the chat's task", "task_id", t.ID, "err", err)
 		}
-		if len(t.Worktrees) > 0 {
-			var wts []store.TaskWorktree
+		if len(t.Checkouts) > 0 {
+			var wts []store.TaskCheckout
 			for _, p := range sw.placed {
-				wt := store.TaskWorktree{RepoName: p.Repo, CheckoutPath: p.Source, WorktreePath: p.Path}
-				for _, old := range t.Worktrees {
+				wt := store.TaskCheckout{RepoName: p.Repo, SourcePath: p.Source, Path: p.Path}
+				for _, old := range t.Checkouts {
 					if old.RepoName == p.Repo {
 						wt.Branch, wt.BaseSHA, wt.Prep = old.Branch, old.BaseSHA, old.Prep
 					}
 				}
 				wts = append(wts, wt)
 			}
-			if err := h.store.UpdateTaskWorktrees(ctx, t.ID, wts); err != nil {
+			if err := h.store.UpdateTaskCheckouts(ctx, t.ID, wts); err != nil {
 				h.logger.Warn("switch: moving the chat's task checkouts", "task_id", t.ID, "err", err)
 			}
 		}

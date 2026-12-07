@@ -318,7 +318,7 @@ func scenarioOOMMigratePin(t *testing.T, e *evalScenario) {
 	r.Require("the run on small fails with oom", 1, failed.FailureCategory == protocol.ErrKindOOM && failed.WorkerID == rig.a,
 		"attempt 1: %s on %s", failed.FailureCategory, failed.WorkerID)
 	task, _ = f.st.GetTask(ctx, task.ID)
-	work(t, task.Worktrees[0].WorktreePath, "app") // the agent's work, committed and not
+	work(t, task.Checkouts[0].Path, "app") // the agent's work, committed and not
 
 	o, _ := e.handle(f, cmd, r, sched.Situation{Kind: sched.KindFailure, Target: tk.SID, Prompt: fmt.Sprintf(
 		"[Syre] Issue %s (%q) failed on machine small. Find out why and get it finished; follow the syre-scheduler skill.", tk.SID, tk.Title)})

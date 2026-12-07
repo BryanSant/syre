@@ -52,11 +52,11 @@ func (m *Module) gate(ctx context.Context, p protocol.PipelineGate) protocol.Pip
 	}
 	repos := make([]GateRepo, 0, len(p.Repos))
 	for _, r := range p.Repos {
-		wt, err := gitutil.ValidateWorkdir(r.Worktree, allowed)
+		wt, err := gitutil.ValidateWorkdir(r.Checkout, allowed)
 		if err != nil {
 			return protocol.PipelineGated{Error: err.Error()}
 		}
-		repos = append(repos, GateRepo{Name: r.Repo, Worktree: wt, BaseSHA: r.Base, Pipeline: r.Pipeline})
+		repos = append(repos, GateRepo{Name: r.Repo, Checkout: wt, BaseSHA: r.Base, Pipeline: r.Pipeline})
 	}
 	timeout := cmp.Or(time.Duration(p.TimeoutS)*time.Second, gateTimeout)
 	g, err := IssueGate(ctx, p.VerifyCmd, dir, repos, timeout)

@@ -63,7 +63,7 @@ func (r *snapRecords) wait(t *testing.T, n int) []protocol.TurnSnapshot {
 // A chat with a snapshot spec snapshots its checkout as each turn starts and ends: the
 // first turn's before is HEAD (a clean tree), its after holds the agent's edits; the
 // next turn's before reuses that commit; a turn without a seq, and a chat without a
-// spec, take none. The user's worktree is never touched.
+// spec, take none. The user's checkout is never touched.
 func TestManagerTurnSnapshots(t *testing.T) {
 	recs := &snapRecords{}
 	tm := newTestManager(t, func(o *ManagerOptions) { o.OnTurnSnapshot = recs.add })
@@ -91,7 +91,7 @@ func TestManagerTurnSnapshots(t *testing.T) {
 		t.Fatalf("after ref %s", got)
 	}
 	if st := snapGit(t, repo, "status", "--porcelain"); !strings.Contains(st, "?? src/") || !strings.Contains(st, "M a.txt") {
-		t.Fatalf("the worktree changed: %s", st)
+		t.Fatalf("the checkout changed: %s", st)
 	}
 
 	// The next turn starts where the last ended: no new commit for its before.
@@ -119,7 +119,7 @@ func TestManagerTurnSnapshots(t *testing.T) {
 // A checkout Syre made (an issue chat's binding) is snapshotted by its repo name, with the
 // checkout's base, and is its own repository: the refs live in it, never in the
 // repository it was cloned from. A turn the agent fails records its after snapshot too.
-func TestManagerTurnSnapshotsManagedWorktree(t *testing.T) {
+func TestManagerTurnSnapshotsManagedCheckout(t *testing.T) {
 	recs := &snapRecords{}
 	clone := snapRepo(t)
 	co, err := gitutil.CreateCheckout(context.Background(), gitutil.CheckoutSpec{Source: clone, Path: gitutil.CheckoutPath(t.TempDir(), "issue-x", "api"), Branch: "syre/issue-x"})
@@ -129,8 +129,8 @@ func TestManagerTurnSnapshotsManagedWorktree(t *testing.T) {
 	wt, base := co.Path, co.BaseSHA
 	tm := newTestManager(t, func(o *ManagerOptions) {
 		o.OnTurnSnapshot = recs.add
-		o.ProvisionBindings = func(context.Context, string, string, []protocol.TaskRepoBinding) (ProvisionedWorktrees, error) {
-			return ProvisionedWorktrees{Workdir: wt, Worktrees: []protocol.TaskWorktree{{RepoName: "api", CheckoutPath: clone, WorktreePath: wt, BaseSHA: base}}}, nil
+		o.ProvisionBindings = func(context.Context, string, string, []protocol.TaskRepoBinding) (ProvisionedCheckouts, error) {
+			return ProvisionedCheckouts{Workdir: wt, Checkouts: []protocol.TaskCheckout{{RepoName: "api", SourcePath: clone, Path: wt, BaseSHA: base}}}, nil
 		}
 	})
 	spec := &protocol.TurnSnapshotSpec{ChatSID: "c2abc", Repos: []protocol.SnapshotRepo{{RepoID: "r1", Repo: "api"}, {RepoID: "r2", Repo: "web"}}}
@@ -140,11 +140,11 @@ func TestManagerTurnSnapshotsManagedWorktree(t *testing.T) {
 		return e.Kind == protocol.EventTurnEnd || e.Kind == protocol.EventError
 	})
 	r := recs.wait(t, 1)[0]
-	if len(r.Repos) != 1 { // web has no worktree on this chat
+	if len(r.Repos) != 1 { // web has no checkout on this chat
 		t.Fatalf("repos %+v", r.Repos)
 	}
 	rs := r.Repos[0]
-	if rs.Repo != "api" || rs.Checkout != wt || rs.Worktree != wt || rs.Base != base || rs.Before != base || rs.After == "" {
+	if rs.Repo != "api" || rs.Source != wt || rs.Checkout != wt || rs.Base != base || rs.Before != base || rs.After == "" {
 		t.Fatalf("managed snapshot %+v", rs)
 	}
 	if got := snapGit(t, wt, "rev-parse", rs.AfterRef); got != rs.After {

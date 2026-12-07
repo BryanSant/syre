@@ -43,8 +43,8 @@ type TurnSnapshotSpec struct {
 	Repos   []SnapshotRepo `json:"repos"`
 }
 
-// SnapshotRepo is one repo a chat's turns snapshot. Dir "" is the chat's managed worktree
-// of the repo (TaskWorktree.RepoName equals Repo); else it is a checkout of a person's own
+// SnapshotRepo is one repo a chat's turns snapshot. Dir "" is the chat's managed checkout
+// of the repo (TaskCheckout.RepoName equals Repo); else it is a checkout of a person's own
 // (a direct chat in a repo that opted in) or one the hub restored (a fork).
 type SnapshotRepo struct {
 	RepoID string `json:"repo_id"`
@@ -65,13 +65,13 @@ type TurnSnapshot struct {
 
 // RepoTurnSnapshot is a turn's snapshots of one repo. Before and After are commits ("":
 // none was taken, Error says why); BeforeHead and AfterHead are HEAD then. Checkout is the
-// repository holding the objects (the clone a worktree belongs to); Base is the commit
-// the worktree started from ("" for a checkout of a person's own).
+// repository holding the objects (the clone a checkout belongs to); Base is the commit
+// the checkout started from ("" for a checkout of a person's own).
 type RepoTurnSnapshot struct {
 	RepoID     string         `json:"repo_id"`
 	Repo       string         `json:"repo"`
+	Source     string         `json:"source"`
 	Checkout   string         `json:"checkout"`
-	Worktree   string         `json:"worktree"`
 	Base       string         `json:"base,omitempty"`
 	BeforeRef  string         `json:"before_ref,omitempty"`
 	Before     string         `json:"before,omitempty"`
@@ -169,7 +169,7 @@ const (
 	// SnapshotRestoreRevert: the chat's own checkout goes back to the snapshot
 	// (gitutil.RevertToSnapshot, refused for a merged branch).
 	SnapshotRestoreRevert SnapshotRestoreMode = "revert"
-	// SnapshotRestoreRemove: the checkouts a restore made (each repo's Worktree, only in
+	// SnapshotRestoreRemove: the checkouts a restore made (each repo's Checkout, only in
 	// the machine's layout) are removed: a later step of a migration or a switch failed.
 	SnapshotRestoreRemove SnapshotRestoreMode = "remove"
 )
@@ -187,8 +187,8 @@ type SnapshotRestore struct {
 // SnapshotRestoreRepo is one repo of a restore: the snapshot commit Target, the bundle
 // carrying it (nil: the machine should have it), and where it goes. A checkout takes the
 // repo's history from Source (the machine's checkout of the repo, else a clone of its
-// remote, else an empty repository) and is on Branch; a revert reverts Worktree; a removal
-// removes Worktree.
+// remote, else an empty repository) and is on Branch; a revert reverts Checkout; a removal
+// removes Checkout.
 type SnapshotRestoreRepo struct {
 	RepoID   string           `json:"repo_id"`
 	Repo     string           `json:"repo"`
@@ -196,7 +196,7 @@ type SnapshotRestoreRepo struct {
 	Branch   string           `json:"branch,omitempty"`
 	Bundle   *SnapshotBundle  `json:"bundle,omitzero"`
 	Source   *TaskRepoBinding `json:"source,omitzero"`
-	Worktree string           `json:"worktree,omitempty"`
+	Checkout string           `json:"checkout,omitempty"`
 }
 
 // SnapshotRestored (snapshot.restored, syred → hub, not spooled) is how a restore ended,
@@ -223,7 +223,7 @@ type SnapshotRestoredRepo struct {
 }
 
 // SnapshotCapture (snapshot.capture, hub → syred) asks for a snapshot of each repo's
-// checkout now (gitutil.CreateWorktreeSnapshot, kind capture) and a bundle of it in the
+// checkout now (gitutil.CreateCheckoutSnapshot, kind capture) and a bundle of it in the
 // hub's blob store (blob.put scoped to OpID), without what Have reaches. The machine's
 // refs of the capture are dropped once the bundle is written.
 type SnapshotCapture struct {

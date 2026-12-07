@@ -71,7 +71,7 @@ type Request struct {
 	Binary string
 	Args   []string
 	// Dir is the working directory; Roots are more directories the session works in
-	// (an issue's per-repo worktrees). All are mounted read-write at the same path.
+	// (an issue's per-repo checkouts). All are mounted read-write at the same path.
 	Dir   string
 	Roots []string
 	// Env is the environment Syre sets for the agent (KEY=VALUE): passed into the
@@ -325,7 +325,7 @@ func argFileMounts(args []string) []Mount {
 }
 
 // workMounts are the session's directories plus each one's git common directory: a
-// worktree's .git file points at the main checkout's .git, where commits are written.
+// linked git worktree's .git file points at the main checkout's .git, where commits are written.
 func workMounts(ctx context.Context, roots []string) []Mount {
 	var out []Mount
 	for _, d := range roots {

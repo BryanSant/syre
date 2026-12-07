@@ -1142,7 +1142,7 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 		workerPermMode = w.PermissionMode
 	}
 	if cs.IssueID == "" && cs.QuestionID == "" && cs.TaskID != "" {
-		// An ad-hoc dispatch for a project repo starts in its own worktree of that repo.
+		// An ad-hoc dispatch for a project repo starts in its own checkout of that repo.
 		if t, err := h.store.GetTask(ctx, cs.TaskID); err == nil {
 			open.Bindings = h.taskRepoBindings(ctx, t, cs.WorkerID)
 		}

@@ -182,7 +182,7 @@ func TestReviewEndToEnd(t *testing.T) {
 	// Round 2 changed notes.md: its comment is outdated and it is unseen again; keep.txt is
 	// as it was: its comment stays sent and it stays seen.
 	// (The chat was dormant: syred restarted. Its reopened turn worked in the same
-	// worktree, so keep.txt is still there.)
+	// checkout, so keep.txt is still there.)
 	flushEvents(t, cs.testHub)
 	var list struct {
 		Comments []review.Comment `json:"comments"`
@@ -228,12 +228,12 @@ func TestReviewEndToEnd(t *testing.T) {
 	// Approve delivers: direct delivery commits what the run left uncommitted in Syre's
 	// checkout (the machine's git identity; a CI runner has none) and merges it into
 	// origin's main.
-	worktree := gitutil.CheckoutPath(rootA, tk.SID, "api")
-	if st := gitOut(t, worktree, "status", "--porcelain"); st == "" {
+	checkout := gitutil.CheckoutPath(rootA, tk.SID, "api")
+	if st := gitOut(t, checkout, "status", "--porcelain"); st == "" {
 		t.Fatal("the run left nothing uncommitted to deliver")
 	}
-	personGit(t, worktree, "config", "user.name", "Machine")
-	personGit(t, worktree, "config", "user.email", "machine@example.com")
+	personGit(t, checkout, "config", "user.name", "Machine")
+	personGit(t, checkout, "config", "user.email", "machine@example.com")
 	var approved review.DecisionView
 	_ = json.Unmarshal(rest(http.MethodPost, "/api/tasks/"+task+"/review", map[string]any{"decision": "approved"}, http.StatusOK), &approved)
 	rec, _ := approved.Review.(map[string]any)
@@ -243,7 +243,7 @@ func TestReviewEndToEnd(t *testing.T) {
 	if got := gitOut(t, origin, "show", "main:notes.md"); got != "turn two" {
 		t.Fatalf("origin's notes.md %q", got)
 	}
-	if st := gitOut(t, worktree, "status", "--porcelain"); st != "" {
+	if st := gitOut(t, checkout, "status", "--porcelain"); st != "" {
 		t.Fatalf("the checkout after delivery:\n%s", st)
 	}
 	// The checkout's source (the machine's clone of the repo) has origin's new main

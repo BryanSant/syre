@@ -392,7 +392,7 @@ func TestSchedulerUsesCompiledPacketPrompt(t *testing.T) {
 	}
 	wantPath := "/work/.syre/checkouts/" + tk.SID + "/" + repo.Name
 	if !strings.Contains(p.Text, "path: "+wantPath) {
-		t.Fatalf("prompt missing post-placement worktree path %q:\n%s", wantPath, p.Text)
+		t.Fatalf("prompt missing post-placement checkout path %q:\n%s", wantPath, p.Text)
 	}
 	if !strings.HasSuffix(p.Text, DispatchStandingInstruction) {
 		t.Fatalf("prompt missing standing instruction:\n%s", p.Text)
@@ -542,11 +542,11 @@ func TestCompileDispatchPacketGoldenStacked(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := th.st.UpdateTaskWorktrees(ctx, "t-blk-a", []store.TaskWorktree{{
-		RepoName:     "demo",
-		CheckoutPath: "/work/demo",
-		WorktreePath: "/work/.syre/checkouts/ifnwgh/demo",
-		Branch:       "syre/ifnwgh",
+	if err := th.st.UpdateTaskCheckouts(ctx, "t-blk-a", []store.TaskCheckout{{
+		RepoName:   "demo",
+		SourcePath: "/work/demo",
+		Path:       "/work/.syre/checkouts/ifnwgh/demo",
+		Branch:     "syre/ifnwgh",
 	}}); err != nil {
 		t.Fatal(err)
 	}

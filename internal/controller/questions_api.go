@@ -19,7 +19,7 @@ import (
 //	GET  /api/questions?status=open|all&chat_id=   the fleet-wide queue (sorted)
 //	GET  /api/questions/{id}                       one question with its side conversation
 //	POST /api/questions/{id}/answer   {option_id?, text?}
-//	POST /api/questions/{id}/revert   {option_id?, text?}  revert worktree to decision checkpoint & re-run
+//	POST /api/questions/{id}/revert   {option_id?, text?}  revert checkout to decision checkpoint & re-run
 //	POST /api/questions/{id}/ask      {text}        "Ask about this" (side conversation)
 //	POST /api/questions/{id}/delegate               "Let the orchestrator decide"
 //	POST /api/questions/{id}/accept                 immediately commit a proposed (DelegationDecided) answer
@@ -209,7 +209,7 @@ func (s *Server) handleRevertQuestion(w http.ResponseWriter, r *http.Request) {
 	q, err := s.hub.revertQuestion(r.Context(), r.PathValue("id"), body)
 	if err == nil {
 		s.hub.recordAudit(r.Context(), store.AuditEvent{Action: "question.revert", WorkerID: q.WorkerID,
-			Message:  fmt.Sprintf("Reverted worktree to checkpoint %s and re-ran question %s", q.CheckpointRef, q.SID),
+			Message:  fmt.Sprintf("Reverted checkout to checkpoint %s and re-ran question %s", q.CheckpointRef, q.SID),
 			MetaJSON: auditMeta(map[string]any{"question_id": q.ID, "option_id": body.OptionID, "checkpoint_ref": q.CheckpointRef, "checkpoint_sha": q.CheckpointSHA})})
 	}
 	s.questionResponse(w, r, q, err)

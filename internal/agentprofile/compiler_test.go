@@ -42,7 +42,7 @@ func TestLayeredAllowlistExcludesSessionsAndCaches(t *testing.T) {
 		t.Fatalf("cache/ must NOT be copied in layered mode")
 	}
 
-	// Now compile layered Claude profile: merges Syre MCP + preserves Xcode MCP + pre-trusts worktree + tag-filters skills.
+	// Now compile layered Claude profile: merges Syre MCP + preserves Xcode MCP + pre-trusts checkout + tag-filters skills.
 	prof := &protocol.AgentProfile{
 		Name:         "Default Fleet",
 		DirectivesMD: "# Syre global directives",
@@ -60,7 +60,7 @@ func TestLayeredAllowlistExcludesSessionsAndCaches(t *testing.T) {
 	}
 	compiled, err := Compile(CompileInput{
 		Provider:     "claude",
-		WorktreePath: "/work/repo",
+		CheckoutPath: "/work/repo",
 		Mode:         protocol.SetupLayered,
 		Profile:      prof,
 		IssueTags:    []string{"GoLang"},
@@ -100,7 +100,7 @@ func TestLayeredAllowlistExcludesSessionsAndCaches(t *testing.T) {
 	}
 	projs := doc["projects"].(map[string]any)
 	if !projs["/work/repo"].(map[string]any)["hasTrustDialogAccepted"].(bool) {
-		t.Fatalf("expected pre-trusted worktree in .claude.json")
+		t.Fatalf("expected pre-trusted checkout in .claude.json")
 	}
 }
 
@@ -118,7 +118,7 @@ func TestCodexGrokAndProfileCache(t *testing.T) {
 	// Codex TOML + trust level.
 	codexOut, err := Compile(CompileInput{
 		Provider:     "codex",
-		WorktreePath: "/work/app",
+		CheckoutPath: "/work/app",
 		Mode:         protocol.SetupManaged,
 		Profile:      prof,
 	}, "")

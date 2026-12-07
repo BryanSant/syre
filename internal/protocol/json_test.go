@@ -39,7 +39,7 @@ func TestWireOmitZero(t *testing.T) {
 		{"error", AgentChatError{Kind: ErrKindExit, Message: "m"}, `{"kind":"exit","message":"m"}`},
 		{"chat event", AgentChatEvent{Kind: EventTurnEnd}, `{"chat_id":"","seq":0,"kind":"turn_end","at":"0001-01-01T00:00:00Z"}`},
 		{"metrics", WorkerMetrics{CPUPercent: 1}, `{"cpu_percent":1,"mem_used_mb":0,"mem_total_mb":0,"loadavg":0}`},
-		{"task start", TaskStartPayload{TaskID: "t"}, `{"task_id":"t","agent":"","workdir":"","use_worktree":false,"prompt":"","mode":"","permission_mode":"","timeout_seconds":0}`},
+		{"task start", TaskStartPayload{TaskID: "t"}, `{"task_id":"t","agent":"","workdir":"","use_checkout":false,"prompt":"","mode":"","permission_mode":"","timeout_seconds":0}`},
 		// An `any` field holding an empty value is still sent (only nil is omitted).
 		{"fleet accounts", FleetUpdatePayload{Kind: FleetKindAgentAccounts, Accounts: []AgentAccount{}}, `{"kind":"agent_accounts","accounts":[]}`},
 		{"chat tool", ChatToolPayload{SessionID: "s", Result: ""}, `{"session_id":"s","call_id":"","name":"","result":"","status":""}`},
@@ -58,7 +58,7 @@ func TestWireNilCollections(t *testing.T) {
 		want    string
 	}{
 		{"fs list", FSListResult{CurrentDir: "/"}, `{"current_dir":"/","entries":[]}`},
-		{"git inspect", GitInspectResult{}, `{"is_git_repo":false,"is_worktree":false,"added":0,"deleted":0,"files":[]}`},
+		{"git inspect", GitInspectResult{}, `{"is_git_repo":false,"is_managed_checkout":false,"added":0,"deleted":0,"files":[]}`},
 		{"heartbeat", WorkerHeartbeatPayload{}, `{"active_task_ids":[]}`},
 		{"worker info agents/tags", WorkerInfo{ID: "w"}, `{"id":"w","name":"","host_group":"","os":"","arch":"","isolation":"","permission_mode":"","agents":[],"tags":{}}`},
 		{"accounts report", AgentCapabilitiesReport{}, `{"accounts":[]}`},

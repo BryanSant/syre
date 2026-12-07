@@ -50,16 +50,16 @@ func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 	if err != nil {
 		t.Fatalf("provisionBindings single local blocker: %v", err)
 	}
-	if len(prov.worktrees) != 1 {
-		t.Fatalf("expected 1 worktree, got %+v", prov.worktrees)
+	if len(prov.checkouts) != 1 {
+		t.Fatalf("expected 1 checkout, got %+v", prov.checkouts)
 	}
-	wt := prov.worktrees[0]
+	wt := prov.checkouts[0]
 	if wt.BaseSHA != blockerSHA {
-		t.Fatalf("worktree BaseSHA = %q, want blocker SHA %q", wt.BaseSHA, blockerSHA)
+		t.Fatalf("checkout BaseSHA = %q, want blocker SHA %q", wt.BaseSHA, blockerSHA)
 	}
-	got, err := os.ReadFile(filepath.Join(wt.WorktreePath, "fix_add.txt"))
+	got, err := os.ReadFile(filepath.Join(wt.Path, "fix_add.txt"))
 	if err != nil || lf(got) != "fixed add\n" {
-		t.Fatalf("expected B worktree to contain A's change, got %q (%v)", string(got), err)
+		t.Fatalf("expected B checkout to contain A's change, got %q (%v)", string(got), err)
 	}
 
 	// 2. Remote-only blocker branch (no local checkout; syred clones into .syre/clones/remote-demo).
@@ -84,12 +84,12 @@ func TestProvisionBindingsStackSingleBlockerLocalAndRemote(t *testing.T) {
 	if err != nil {
 		t.Fatalf("provisionBindings single remote blocker: %v", err)
 	}
-	if provRem.worktrees[0].BaseSHA != remoteSHA {
-		t.Fatalf("remote worktree BaseSHA = %q, want %q", provRem.worktrees[0].BaseSHA, remoteSHA)
+	if provRem.checkouts[0].BaseSHA != remoteSHA {
+		t.Fatalf("remote checkout BaseSHA = %q, want %q", provRem.checkouts[0].BaseSHA, remoteSHA)
 	}
-	gotRem, err := os.ReadFile(filepath.Join(provRem.worktrees[0].WorktreePath, "from_remote.txt"))
+	gotRem, err := os.ReadFile(filepath.Join(provRem.checkouts[0].Path, "from_remote.txt"))
 	if err != nil || lf(gotRem) != "remote fix\n" {
-		t.Fatalf("expected remote-stacked worktree to contain remote fix, got %q (%v)", string(gotRem), err)
+		t.Fatalf("expected remote-stacked checkout to contain remote fix, got %q (%v)", string(gotRem), err)
 	}
 }
 
@@ -127,8 +127,8 @@ func TestProvisionBindingsStackTwoBlockersMerged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("provisionBindings two blockers: %v", err)
 	}
-	wt := prov.worktrees[0]
-	headSHA := gitRun(t, wt.WorktreePath, "rev-parse", "HEAD")
+	wt := prov.checkouts[0]
+	headSHA := gitRun(t, wt.Path, "rev-parse", "HEAD")
 	if wt.BaseSHA != headSHA {
 		t.Fatalf("expected BaseSHA %q == merged HEAD %q", wt.BaseSHA, headSHA)
 	}
@@ -138,9 +138,9 @@ func TestProvisionBindingsStackTwoBlockersMerged(t *testing.T) {
 		{"a.txt", "from a1\n"},
 		{"b.txt", "from a2\n"},
 	} {
-		got, err := os.ReadFile(filepath.Join(wt.WorktreePath, want.file))
+		got, err := os.ReadFile(filepath.Join(wt.Path, want.file))
 		if err != nil || lf(got) != want.body {
-			t.Fatalf("worktree missing %s: got %q (%v)", want.file, string(got), err)
+			t.Fatalf("checkout missing %s: got %q (%v)", want.file, string(got), err)
 		}
 	}
 }
@@ -192,11 +192,11 @@ func TestProvisionBindingsStackConflictReturnsFilesAndCleansUp(t *testing.T) {
 		t.Errorf("Files = %v, want file.txt", conflictErr.Files)
 	}
 
-	// Conflicting worktree must have been cleaned up and target branch deleted.
+	// Conflicting checkout must have been cleaned up and target branch deleted.
 	resolvedRoot, _ := filepath.EvalSymlinks(workdirRoot)
 	wtPath := filepath.Join(gitutil.CheckoutWorkdir(resolvedRoot, "iconf"), "demo")
 	if _, statErr := os.Stat(wtPath); !os.IsNotExist(statErr) {
-		t.Errorf("expected conflicting worktree %s to be removed", wtPath)
+		t.Errorf("expected conflicting checkout %s to be removed", wtPath)
 	}
 	if err := exec.Command("git", "-C", repo, "show-ref", "--verify", "--quiet", "refs/heads/syre/iconf").Run(); err == nil {
 		t.Errorf("expected aborted target branch syre/iconf to be deleted")

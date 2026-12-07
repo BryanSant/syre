@@ -23,7 +23,7 @@ var deliveryRank = map[string]int{
 	store.DeliveryStatusFailed:    7,
 }
 
-// deliverMultiRepo delivers each of a multi-repo issue's worktrees in turn (each one
+// deliverMultiRepo delivers each of a multi-repo issue's checkouts in turn (each one
 // through the single-repo path, scoped to that repo) and records one combined review:
 // the worst status, a per-repo message, the first repo's PR in the PR fields and the
 // others in RepoPRs. One repo failing doesn't stop the others.
@@ -50,10 +50,10 @@ func (h *Hub) deliverMultiRepo(ctx context.Context, svc *FleetService, t store.T
 		lastRes  ReviewResult
 		firstErr error
 	)
-	for i, wt := range t.Worktrees {
+	for i, wt := range t.Checkouts {
 		one := t
-		one.Worktrees = []store.TaskWorktree{wt}
-		one.EffectiveDir, one.Workdir, one.Branch = wt.WorktreePath, wt.WorktreePath, wt.Branch
+		one.Checkouts = []store.TaskCheckout{wt}
+		one.EffectiveDir, one.Workdir, one.Branch = wt.Path, wt.Path, wt.Branch
 		if r, ok := repoByName[wt.RepoName]; ok {
 			one.RepoID = r.ID
 		}

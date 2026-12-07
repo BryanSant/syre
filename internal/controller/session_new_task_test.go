@@ -44,7 +44,7 @@ func TestSessionNewTaskCreatesIssueWithBindingsAndDispatchesOnIt(t *testing.T) {
 		"agent":           "shell",
 		"repo_path":       "/work/syre-web",
 		"branch":          "bug/fix-the-flaky-proctree-test",
-		"use_worktree":    true,
+		"use_checkout":    true,
 		"mode":            "interactive",
 		"origin":          "direct",
 		"new_task":        map[string]any{"title": "  Fix the flaky proctree test ", "repo_ids": []string{repos[1].ID, repos[0].Name}},

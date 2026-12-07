@@ -20,8 +20,8 @@ import (
 // <workdirRoot>/.syre/checkouts/<sid>/<repoName> (docs/design/checkouts.md).
 type provisionedBindings struct {
 	workdir          string
-	worktrees        []protocol.TaskWorktree
-	worktreeBaseSHAs map[string]string
+	checkouts        []protocol.TaskCheckout
+	checkoutBaseSHAs map[string]string
 	baseSHA          string
 	// created are the checkouts this provisioning made (a reused one is not).
 	created []string
@@ -190,8 +190,8 @@ func provisionBindings(
 
 	res := &provisionedBindings{
 		workdir:          workdir,
-		worktrees:        make([]protocol.TaskWorktree, 0, len(bindings)),
-		worktreeBaseSHAs: make(map[string]string, len(bindings)),
+		checkouts:        make([]protocol.TaskCheckout, 0, len(bindings)),
+		checkoutBaseSHAs: make(map[string]string, len(bindings)),
 	}
 	fail := func(err error) (*provisionedBindings, error) {
 		res.undo(logger, sid)
@@ -236,7 +236,7 @@ func provisionBindings(
 		}
 		path := gitutil.CheckoutPath(workdirRoot, sid, repoName)
 
-		wt := protocol.TaskWorktree{RepoName: repoName, CheckoutPath: repoRoot, WorktreePath: path, Branch: targetBranch}
+		wt := protocol.TaskCheckout{RepoName: repoName, SourcePath: repoRoot, Path: path, Branch: targetBranch}
 		reused := false
 		if reuseExisting {
 			if top, isGit := gitutil.IsGitRepo(ctx, path); isGit {
@@ -247,7 +247,7 @@ func provisionBindings(
 				if err != nil && !errors.Is(err, gitutil.ErrNoCommits) {
 					return fail(fmt.Errorf("read the base commit of %s: %w", repoName, err))
 				}
-				wt.WorktreePath, wt.BaseSHA, reused = filepath.FromSlash(top), baseSHA, true
+				wt.Path, wt.BaseSHA, reused = filepath.FromSlash(top), baseSHA, true
 			}
 		}
 		if !reused {
@@ -274,7 +274,7 @@ func provisionBindings(
 				return fail(fmt.Errorf("checkout setup failed for %s: %w", repoName, err))
 			}
 			res.created = append(res.created, co.Path)
-			wt.WorktreePath, wt.BaseSHA = co.Path, co.BaseSHA
+			wt.Path, wt.BaseSHA = co.Path, co.BaseSHA
 			if b.Start != nil && b.Start.Merge != "" {
 				// The merge the agent is to finish: its conflicts are left in the checkout.
 				if err := gitutil.StartMerge(ctx, co.Path, b.Start.Merge); err != nil {
@@ -291,8 +291,8 @@ func provisionBindings(
 			wt.Prep = prep
 		}
 
-		res.worktrees = append(res.worktrees, wt)
-		res.worktreeBaseSHAs[repoName] = wt.BaseSHA
+		res.checkouts = append(res.checkouts, wt)
+		res.checkoutBaseSHAs[repoName] = wt.BaseSHA
 		if res.baseSHA == "" {
 			res.baseSHA = wt.BaseSHA
 		}

@@ -623,7 +623,7 @@ export function PermissionCard(props: PermissionCardProps) {
               fallback={
                 <>
                   <span class="fs-11.5 text-[var(--sy-amber)]">
-                    Reset worktree to pre-approval checkpoint?
+                    Reset the checkout to the pre-approval checkpoint?
                   </span>
                   <button
                     type="button"
@@ -644,7 +644,7 @@ export function PermissionCard(props: PermissionCardProps) {
                 </>
               }
             >
-              <Tooltip text="Reset worktree to the pre-decision checkpoint and re-run with a different decision">
+              <Tooltip text="Reset the checkout to the pre-decision checkpoint and re-run with a different decision">
                 <button
                   type="button"
                   class="sy-btn sy-btn-sm sy-btn-soft"

@@ -165,7 +165,7 @@ func walkCountRepos(ctx context.Context, dir string, depth, maxDepth int) int {
 			if info.IsDir() {
 				count++
 			}
-			// Never descend into a git repo or linked worktree.
+			// Never descend into a git repo or linked git worktree.
 			continue
 		}
 		if depth+1 < maxDepth {

@@ -51,11 +51,11 @@ func startSnapshotDaemon(t *testing.T, cs *chatServer, id, root, state string) f
 }
 
 // The D1 exit criterion (docs/design/snapshots.md): an issue chat runs two turns on a real
-// syred in its managed worktree of an external repo; each turn's snapshots reach the
+// syred in its managed checkout of an external repo; each turn's snapshots reach the
 // hub's shadow repo over the machine's link. With the machine disconnected the hub still
 // serves the diffs. A fork from turn 1 onto a second machine checks out exactly turn 1's
 // end there, starts with the history up to turn 1, and its own turns are snapshotted; a
-// revert puts the first machine's worktree back to turn 1.
+// revert puts the first machine's checkout back to turn 1.
 func TestTurnSnapshotsEndToEnd(t *testing.T) {
 	cs := newChatServer(t)
 	ctx := context.Background()
@@ -156,8 +156,8 @@ func TestTurnSnapshotsEndToEnd(t *testing.T) {
 		t.Fatalf("inspect snapshot: %q %v", ins.Text, err)
 	}
 	tokenbudget.Assert(t, "inspect kind=snapshot, two turns", ins.Text, 250)
-	worktree := gitutil.CheckoutPath(rootA, tk.SID, "api")
-	if refs := gitOut(t, worktree, "for-each-ref", "refs/syre/turns/"); strings.Contains(refs, "/1/api/") {
+	checkout := gitutil.CheckoutPath(rootA, tk.SID, "api")
+	if refs := gitOut(t, checkout, "for-each-ref", "refs/syre/turns/"); strings.Contains(refs, "/1/api/") {
 		t.Fatalf("the machine kept a stored turn's refs:\n%s", refs)
 	}
 
@@ -250,10 +250,10 @@ func TestTurnSnapshotsEndToEnd(t *testing.T) {
 	if len(rev.Repos) != 1 {
 		t.Fatalf("revert %+v", rev)
 	}
-	if b, _ := os.ReadFile(filepath.Join(worktree, "notes.md")); string(b) != "turn one\n" {
+	if b, _ := os.ReadFile(filepath.Join(checkout, "notes.md")); string(b) != "turn one\n" {
 		t.Fatalf("reverted notes %q", b)
 	}
-	if _, err := os.Stat(filepath.Join(worktree, "extra.txt")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(checkout, "extra.txt")); !os.IsNotExist(err) {
 		t.Fatal("the revert kept turn 2's file")
 	}
 

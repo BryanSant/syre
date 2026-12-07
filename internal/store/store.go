@@ -183,7 +183,7 @@ type Project struct {
 
 // Repo is a fleet-wide repository registry entry keyed by RemoteURL (docs/design/work.md),
 // linked many-to-many to Projects via project_repos; ProjectIDs holds all linked project IDs.
-// Per-machine checkouts and worktrees are reported as daemon facts, not stored here.
+// Per-machine checkouts are reported as daemon facts, not stored here.
 type Repo struct {
 	ID         string   `json:"id"`
 	SID        string   `json:"sid"`
@@ -296,8 +296,8 @@ type Task struct {
 	GitSummaryJSON     string         `json:"git_summary_json,omitempty"`
 	DigestJSON         string         `json:"digest_json,omitempty"`
 	Followups          []TaskFollowup `json:"followups,omitempty"`
-	Worktrees          []TaskWorktree `json:"worktrees,omitempty"`
-	WorktreesCleanedAt *time.Time     `json:"worktrees_cleaned_at,omitzero"`
+	Checkouts          []TaskCheckout `json:"checkouts,omitempty"`
+	CheckoutsCleanedAt *time.Time     `json:"checkouts_cleaned_at,omitzero"`
 	ExitCode           *int           `json:"exit_code,omitzero"`
 	// Cause attributes the last status transition.
 	Cause *Cause `json:"cause,omitzero"`
@@ -862,19 +862,19 @@ type Store interface {
 	// t.SID are ignored) and its previous status ("" when new). t.Cause is stored.
 	UpsertExternalTask(ctx context.Context, t Task) (string, string, error)
 	UpdateTaskAssignment(ctx context.Context, id, workerID, effectiveDir string) error
-	// UpdateTaskWorktrees persists the worktree paths reported back by the daemon for a task.
-	UpdateTaskWorktrees(ctx context.Context, id string, worktrees []TaskWorktree) error
+	// UpdateTaskCheckouts persists the checkout paths reported back by the daemon for a task.
+	UpdateTaskCheckouts(ctx context.Context, id string, checkouts []TaskCheckout) error
 	// UpdateTaskDigest persists the JSON-encoded post-run RunDigest reported by the daemon.
 	UpdateTaskDigest(ctx context.Context, id, digestJSON string) error
 	// AppendTaskFollowup appends a proposed follow-up to the task's followups_json array.
 	AppendTaskFollowup(ctx context.Context, id string, f TaskFollowup) ([]TaskFollowup, error)
-	// MarkTaskWorktreesCleaned records that the task's provisioned worktrees have been removed.
-	MarkTaskWorktreesCleaned(ctx context.Context, id string, at time.Time) error
+	// MarkTaskCheckoutsCleaned records that the task's provisioned checkouts have been removed.
+	MarkTaskCheckoutsCleaned(ctx context.Context, id string, at time.Time) error
 	// ListTasksByIssue returns tasks linked to issueID, newest first.
 	ListTasksByIssue(ctx context.Context, issueID string) ([]Task, error)
-	// ListTasksPendingWorktreeCleanup returns issue-backed tasks with provisioned worktrees
+	// ListTasksPendingCheckoutCleanup returns issue-backed tasks with provisioned checkouts
 	// that have not yet been cleaned up.
-	ListTasksPendingWorktreeCleanup(ctx context.Context, limit int) ([]Task, error)
+	ListTasksPendingCheckoutCleanup(ctx context.Context, limit int) ([]Task, error)
 	// ListActiveSessionHolders returns, per machine, the ids of the sessions without a PTY
 	// there that are working: chat-backed automatic tasks that have not ended, observed
 	// sessions (origin external) running or waiting for input, agent chats mid-turn (by

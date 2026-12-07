@@ -73,8 +73,8 @@ func (sc *fileScope) addDir(d string) {
 func (sc *fileScope) addTask(t store.Task) {
 	sc.addDir(t.EffectiveDir)
 	sc.addDir(t.Workdir)
-	for _, wt := range t.Worktrees {
-		sc.addDir(wt.WorktreePath)
+	for _, wt := range t.Checkouts {
+		sc.addDir(wt.Path)
 	}
 }
 

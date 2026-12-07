@@ -287,7 +287,7 @@ type digestsFunc func(context.Context) ([]blob.Digest, error)
 func (f digestsFunc) ReferencedDigests(ctx context.Context) ([]blob.Digest, error) { return f(ctx) }
 
 // The F2 exit criterion with a real syred: a pipeline run at a commit builds a release
-// binary, syred uploads it over its link before removing the worktree, the hub records
+// binary, syred uploads it over its link before removing the checkout, the hub records
 // the artifact with the passed run, and the blob is downloadable by digest.
 func TestPipelineArtifactsWithRealSyred(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -389,6 +389,6 @@ artifacts = ["dist/api-linux-amd64"]
 		t.Fatalf("GET blob: %d, %d bytes", resp.StatusCode, len(got))
 	}
 	if _, err := os.Stat(filepath.Join(root, ".syre", "pipelines", run.SID)); !os.IsNotExist(err) {
-		t.Fatalf("the run's worktree is still there: %v", err)
+		t.Fatalf("the run's checkout is still there: %v", err)
 	}
 }

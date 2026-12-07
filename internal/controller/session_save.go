@@ -376,12 +376,12 @@ func (s *Server) buildChatSaveMeta(ctx context.Context, cs store.ChatSession) se
 			if meta.Branch == "" {
 				meta.Branch = strings.TrimSpace(t.Branch)
 			}
-			if len(t.Worktrees) > 0 {
+			if len(t.Checkouts) > 0 {
 				if meta.Repo == "" {
-					meta.Repo = strings.TrimSpace(t.Worktrees[0].RepoName)
+					meta.Repo = strings.TrimSpace(t.Checkouts[0].RepoName)
 				}
 				if meta.Branch == "" {
-					meta.Branch = strings.TrimSpace(t.Worktrees[0].Branch)
+					meta.Branch = strings.TrimSpace(t.Checkouts[0].Branch)
 				}
 			}
 		}
@@ -448,10 +448,10 @@ func (s *Server) buildTaskSaveMeta(ctx context.Context, t store.Task) sessionSav
 			meta.Project = strings.TrimSpace(p.Name)
 		}
 	}
-	if len(t.Worktrees) > 0 {
-		meta.Repo = strings.TrimSpace(t.Worktrees[0].RepoName)
+	if len(t.Checkouts) > 0 {
+		meta.Repo = strings.TrimSpace(t.Checkouts[0].RepoName)
 		if meta.Branch == "" {
-			meta.Branch = strings.TrimSpace(t.Worktrees[0].Branch)
+			meta.Branch = strings.TrimSpace(t.Checkouts[0].Branch)
 		}
 	}
 	if meta.Repo == "" && t.RepoID != "" {

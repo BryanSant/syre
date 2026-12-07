@@ -13,7 +13,7 @@ and the epic consolidator (D4) and agent blame (D5) build on.
 
 A snapshot is the working tree of a checkout recorded as a commit under a private ref,
 without touching the working tree, the real index or HEAD
-(`gitutil.CreateWorktreeSnapshot`, one helper for every `SnapshotKind`: `decision`,
+(`gitutil.CreateCheckoutSnapshot`, one helper for every `SnapshotKind`: `decision`,
 `turn_before`, `turn_after`, `capture`):
 
 - a **clean** tree's snapshot is HEAD itself;
@@ -49,7 +49,7 @@ Skipped files are in the turn's record (`skipped`: path, size, reason) and shown
 | Side conversations (a question's hidden chat) | never |
 
 The hub decides when it builds a chat's open: `AgentChatOpen.Snapshots` carries the
-chat's sid and its repos (a managed worktree is named by its binding's repo, whose id is
+chat's sid and its repos (a managed checkout is named by its binding's repo, whose id is
 now `TaskRepoBinding.RepoID`; any other by its folder). Each prompt carries its turn's
 number, `AgentChatPrompt.TurnSeq`, which the snapshot domain hands out per chat
 (`snapshot_chats.next_seq`). A turn without one (a steer that started a turn) takes none.
@@ -57,11 +57,11 @@ number, `AgentChatPrompt.TurnSeq`, which the snapshot domain hands out per chat
 ## On the machine
 
 syred's chat manager (`internal/worker/chat/snapshots.go`) takes the **before**
-snapshots when a prompt is sent, after the worktrees are provisioned and before the
+snapshots when a prompt is sent, after the checkouts are provisioned and before the
 engine sees it, and the **after** snapshots when the turn ends, fails, is cancelled or is
 cut by a closed engine, before the issue gate runs. Repos go one at a time within the
 turn's total cap. The turn's record (`protocol.TurnSnapshot`: per repo its checkout,
-worktree, base, refs, commits, HEADs, skipped files, errors) goes to the hub as
+checkout, base, refs, commits, HEADs, skipped files, errors) goes to the hub as
 **`snapshot.turn`**, spooled (`final_status`), so it survives hub sleep and syred
 restarts.
 
@@ -103,7 +103,7 @@ syred                                      hub
   on a new link (`fleet.Watcher.Current`), and a pull answered after a newer one replaced
   it is ignored. A turn whose objects are gone from the machine is `failed`.
 - **Rows** (`internal/snapshot/snapshotsql/schema.sql`, its own schema file): chat, turn,
-  seq, repo, machine, checkout, worktree, base, before/after commits and HEADs, state
+  seq, repo, machine, source, checkout, base, before/after commits and HEADs, state
   (`pending`, `stored`, `failed`, `none`), stats, the changed files with blob SHAs
   (`git diff --raw` and `--numstat`, renames detected) and the skipped files.
 - **Event**: `snapshot.TurnSnapshotted` (chat, issue, turn, seq, repo, machine, commits,
@@ -205,7 +205,7 @@ It waits in `snapshot_preambles` and the chat's next prompt takes it once
 
 On the chat's own machine, which must be linked, while no turn runs: `snapshot.restore`
 (mode `revert`) brings turn N's objects (bundle as above) and runs
-`gitutil.RevertToSnapshot` in the chat's current worktree of each repo: HEAD back to the
+`gitutil.RevertToSnapshot` in the chat's current checkout of each repo: HEAD back to the
 turn's HEAD, the working tree to its tree, the index to HEAD, later untracked files
 removed. The merged-branch guard (`checkCheckpointNotMerged`) refuses a branch whose
 commits are already merged into the default branch. The next turn's before snapshot

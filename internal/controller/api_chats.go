@@ -36,7 +36,7 @@ type createChatRequest struct {
 	ProjectID    string                `json:"project_id,omitempty"`
 	RepoID       string                `json:"repo_id,omitempty"`
 	Branch       string                `json:"branch,omitempty"`
-	UseWorktree  *bool                 `json:"use_worktree,omitzero"`
+	UseCheckout  *bool                 `json:"use_checkout,omitzero"`
 	NewTask      *NewTaskSpec          `json:"new_task,omitzero"`
 	Provider     string                `json:"provider"` // api backend only
 }
@@ -84,7 +84,7 @@ func (s *Server) createChat(ctx context.Context, body createChatRequest) (store.
 	case "", store.ChatBackendAgent:
 		cs.Backend = store.ChatBackendAgent
 		if body.NewTask != nil {
-			tk, _, _, err := s.service.createNewTaskIssue(ctx, body.ProjectID, body.RepoID, body.IssueID, body.Branch, body.UseWorktree, body.NewTask)
+			tk, _, _, err := s.service.createNewTaskIssue(ctx, body.ProjectID, body.RepoID, body.IssueID, body.Branch, body.UseCheckout, body.NewTask)
 			if err != nil {
 				return cs, err
 			}

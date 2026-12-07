@@ -23,7 +23,7 @@ func writeFiles(t *testing.T, root string, files map[string]string) {
 	}
 }
 
-// A step's declared paths and globs resolve to the files in the worktree, each named by
+// A step's declared paths and globs resolve to the files in the checkout, each named by
 // its file name; a path that matches nothing, a directory, or a second artifact with a
 // name already used is an error naming the problem.
 func TestCollectArtifacts(t *testing.T) {
@@ -35,7 +35,7 @@ func TestCollectArtifacts(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(wt, "dist", "sub.tar.gz"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	set := &artifactSet{worktree: wt}
+	set := &artifactSet{checkout: wt}
 	if err := set.collect("build", []string{"dist/api-linux-amd64", "dist/*.tar.gz"}); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestCollectArtifacts(t *testing.T) {
 	}
 }
 
-// A symlink that leads out of the worktree is not an artifact.
+// A symlink that leads out of the checkout is not an artifact.
 func TestCollectArtifactsRefusesEscapingSymlink(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlinks need privileges on Windows")
@@ -89,8 +89,8 @@ func TestCollectArtifactsRefusesEscapingSymlink(t *testing.T) {
 	if err := os.Symlink(secret, filepath.Join(wt, "dist", "app")); err != nil {
 		t.Fatal(err)
 	}
-	set := &artifactSet{worktree: wt}
-	if err := set.collect("build", []string{"dist/app"}); err == nil || !strings.Contains(err.Error(), "leaves the worktree") {
+	set := &artifactSet{checkout: wt}
+	if err := set.collect("build", []string{"dist/app"}); err == nil || !strings.Contains(err.Error(), "leaves the checkout") {
 		t.Fatalf("escaping symlink: %v", err)
 	}
 }

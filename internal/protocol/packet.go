@@ -11,7 +11,7 @@ import (
 // PacketMaxTokens is the hard token budget for DispatchPacket.Text() (docs/design/autopilot.md).
 const PacketMaxTokens = tokenbudget.Packet
 
-// DispatchPacketRepo describes one repo worktree bound to an issue.
+// DispatchPacketRepo describes one repo checkout bound to an issue.
 type DispatchPacketRepo struct {
 	Name   string `json:"name"`
 	Path   string `json:"path,omitempty"`

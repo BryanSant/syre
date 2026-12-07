@@ -37,7 +37,7 @@ func TestProbeWorkspaceRootsDiscovery(t *testing.T) {
 	mk("src", ".hidden", "secret", ".git")
 	mk("src", "AppData", "roaming", ".git")
 	mk("src", "Library", "caches", ".git")
-	// Linked worktree (.git file, not dir) should NOT be counted
+	// Linked git worktree (.git file, not dir) should NOT be counted
 	mkFile("src", "wt-alpha", ".git")
 
 	// Documents/GitHub with 1 repo

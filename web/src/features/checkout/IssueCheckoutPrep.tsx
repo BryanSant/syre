@@ -17,7 +17,7 @@ export function IssueCheckoutPrep(props: { issueId: string; digest: RunDigest | 
       .filter((t) => t.issue_id === props.issueId)
       .sort((a, b) => compareTimes(b.created_at, a.created_at))[0],
   );
-  const prepared = createMemo(() => (latest()?.worktrees ?? []).filter((w) => w.prep));
+  const prepared = createMemo(() => (latest()?.checkouts ?? []).filter((c) => c.prep));
   return (
     <>
       <Show when={isPrepareFailure(props.digest)}>
@@ -29,7 +29,7 @@ export function IssueCheckoutPrep(props: { issueId: string; digest: RunDigest | 
         <details class="mt-1.5 fs-12">
           <summary class="cursor-pointer text-[var(--sy-text-secondary)]">Checkout prep</summary>
           <div class="mt-1">
-            <CheckoutPrepSection worktrees={prepared()} />
+            <CheckoutPrepSection checkouts={prepared()} />
           </div>
         </details>
       </Show>

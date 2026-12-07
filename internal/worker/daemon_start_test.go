@@ -7,11 +7,11 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// task.start used to run synchronously on the WebSocket read loop, so a slow `git worktree
-// add` stalled stdin, cancel, resize and ping handling.
-func TestDaemonReadLoopResponsiveDuringSlowWorktree(t *testing.T) {
+// task.start used to run synchronously on the WebSocket read loop, so a slow checkout
+// stalled stdin, cancel, resize and ping handling.
+func TestDaemonReadLoopResponsiveDuringSlowCheckout(t *testing.T) {
 	repo := initGitRepo(t)
-	entered, release := stubSlowWorktree(t)
+	entered, release := stubSlowCheckout(t)
 	hub := newFakeHub(t)
 	startTestDaemon(t, hub, nil)
 	c := hub.accept(t)
@@ -19,16 +19,16 @@ func TestDaemonReadLoopResponsiveDuringSlowWorktree(t *testing.T) {
 
 	const id = "t-by2aj"
 	c.send(t, protocol.MsgTaskStart, "", protocol.TaskStartPayload{
-		TaskID: id, Agent: "mock", Workdir: repo, Branch: "slow", UseWorktree: true,
+		TaskID: id, Agent: "mock", Workdir: repo, Branch: "slow", UseCheckout: true,
 		Prompt: "EXIT=0", Mode: protocol.TaskModeOneshot,
 	})
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
-		t.Fatal("worktree stub never entered")
+		t.Fatal("checkout stub never entered")
 	}
 
-	// While the worktree stub blocks, the read loop must still serve requests.
+	// While the checkout stub blocks, the read loop must still serve requests.
 	c.send(t, protocol.MsgFSList, "fs-1", protocol.FSListRequest{Path: repo})
 	c.waitFor(t, 3*time.Second, "fs.list.result during slow setup", func(e protocol.Envelope) bool {
 		return e.Type == protocol.MsgFSListResult && e.ID == "fs-1"

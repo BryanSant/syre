@@ -12,7 +12,7 @@ machine switch's, an epic's integration branch) moves through the hub's shadow r
 instead ([snapshots.md](snapshots.md), "Captures" and "Restores"): every turn already
 reaches the hub, so the hub serves the state even when the machine that made it is
 offline, and one incremental bundle over each machine's link replaces a bundle, a
-tarball and a deleted-files list per repo. The bundle and worktree kinds and the
+tarball and a deleted-files list per repo. The bundle and working-tree kinds and the
 shared-remote path are deleted.
 
 ## Problem
@@ -85,7 +85,7 @@ run sshd. The relay covers the rest.
    the hub** (the bytes ride the worker link, chunked, with the same transfer id).
 5. Both ends report the result; the hub audits issuance, path (direct / relay), size, time
    and outcome. B moves the staged data into place only when the hub says the transfer
-   completed and only into the destination B itself owns (a worktree it provisions).
+   completed and only into the destination B itself owns (a checkout it provisions).
 
 ## Encoding
 
@@ -117,7 +117,7 @@ on both paths.
   about one window per transfer. A stream that does not decode, a truncated one and a bad
   checksum fail with `ErrCorrupt`; transport errors come back as they are.
 - **Measured.** A tar of this repo without `.git`, `node_modules` and build output (10 MiB,
-  `BenchmarkWorktreeTarball`, Apple M4): level 1 (= 2 in klauspost) 3.8x at 435 MB/s on one
+  `BenchmarkWorkingTreeTarball`, Apple M4): level 1 (= 2 in klauspost) 3.8x at 435 MB/s on one
   core (536 MB/s on ten), level 3 4.2x at 400 MB/s (483 MB/s on ten); decoding about
   1.9-2.0 GB/s. Both are far faster than any WAN, so level 3's smaller stream wins.
 - **Relay and double compression.** Relayed chunks ride the worker websocket. That link

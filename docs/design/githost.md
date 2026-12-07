@@ -114,7 +114,7 @@ git clone http://hub.example:8420/git/Factory/api.git
 **Machines.** syred's clones of a hosted repo (`<workdir root>/.syre/clones/<repo>`) are
 made with `syred git-credential` as their only credential helper (an empty
 `credential.helper` first drops the user's own), which hands git that identity's machine
-credential; agents' fetches in the worktrees and the delivery's push use it. A machine
+credential; agents' fetches in the checkouts and the delivery's push use it. A machine
 that joined with a code has its credential already. The machines the hub attaches to
 itself (its own, over SSH) have none, so the hub mints one for each when it links
 (source `git`, revoking the one it minted before) and sends it as
@@ -192,7 +192,7 @@ doc's out-of-scope item 1). `keep_branch` works.
 
 ## Where hosted repos are handled
 
-Every place that read a repo's remote URL: worktree bindings (`taskRepoBindings`, issue
+Every place that read a repo's remote URL: checkout bindings (`taskRepoBindings`, issue
 runs), placement locality (a hosted repo can be cloned anywhere the hub is reachable,
 `repoCloneable`), the queue view, pipeline runs (`fleet.Checkout{RepoID}`, the hub's
 dispatcher puts the machine's URL in `fleet.Placement.RemoteURL`), delivery

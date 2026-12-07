@@ -959,10 +959,10 @@ func TestMachineFactsCachingDaemonFirstToolsAndOrchestratorMemory(t *testing.T) 
 		t.Fatalf("expected populated cached machine facts, got %+v", fOut.Facts)
 	}
 
-	// 2. Deterministic daemon-first scan: ScanTempWorktrees finds epic-123 worktree with 0 agent LLM calls
-	scanRes, err := srv.Service().ScanTempWorktrees(ctx, "", "", "epic-123")
+	// 2. Deterministic daemon-first scan: ScanTempCheckouts finds epic-123 checkout with 0 agent LLM calls
+	scanRes, err := srv.Service().ScanCheckouts(ctx, "", "", "epic-123")
 	if err != nil {
-		t.Fatalf("ScanTempWorktrees failed: %v", err)
+		t.Fatalf("ScanTempCheckouts failed: %v", err)
 	}
 	scanBytes, _ := json.Marshal(scanRes)
 	if !strings.Contains(string(scanBytes), "epic-123-cleanup") {
@@ -1046,7 +1046,7 @@ func TestFanOutQuotasAndExternalSessionTaxonomyMapping(t *testing.T) {
 	done2 := startWorker("w-noop", "box-b", root2)
 
 	// 1. Fleet-wide fan-out deterministically short-circuits w-noop and matches w-match (0 agent LLM calls)
-	fanBody := `{"kind":"worktree_cleanup","query":"epic-123","apply":false}`
+	fanBody := `{"kind":"checkout_cleanup","query":"epic-123","apply":false}`
 	fResp, err := http.Post(ts.URL+"/api/fleet/fanout", "application/json", strings.NewReader(fanBody))
 	if err != nil || fResp.StatusCode != http.StatusOK {
 		t.Fatalf("POST /api/fleet/fanout failed: resp=%v err=%v", fResp, err)

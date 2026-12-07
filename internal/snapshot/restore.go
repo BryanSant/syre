@@ -103,7 +103,7 @@ func (s *Service) Unplace(ctx context.Context, machine string, placed []Restored
 	msg := protocol.SnapshotRestore{OpID: ids.UUID(), Mode: protocol.SnapshotRestoreRemove}
 	for _, r := range placed {
 		if !r.Reused && r.Path != "" {
-			msg.Repos = append(msg.Repos, protocol.SnapshotRestoreRepo{RepoID: r.RepoID, Repo: r.Repo, Worktree: r.Path})
+			msg.Repos = append(msg.Repos, protocol.SnapshotRestoreRepo{RepoID: r.RepoID, Repo: r.Repo, Checkout: r.Path})
 		}
 	}
 	if len(msg.Repos) == 0 {
@@ -258,14 +258,14 @@ func (s *Service) Revert(ctx context.Context, chatRef string, seq int) (RevertRe
 	msg := protocol.SnapshotRestore{Mode: protocol.SnapshotRestoreRevert}
 	var targets []PlaceRepo
 	for _, r := range at {
-		worktree := r.Worktree
+		checkout := r.Checkout
 		for _, later := range rows {
-			if later.RepoID == r.RepoID && later.Seq >= r.Seq && later.Worktree != "" {
-				worktree = later.Worktree // where the chat works in it now
+			if later.RepoID == r.RepoID && later.Seq >= r.Seq && later.Checkout != "" {
+				checkout = later.Checkout // where the chat works in it now
 			}
 		}
 		target := cmp.Or(r.After, r.Before)
-		msg.Repos = append(msg.Repos, protocol.SnapshotRestoreRepo{RepoID: r.RepoID, Repo: r.Repo, Target: target, Worktree: worktree})
+		msg.Repos = append(msg.Repos, protocol.SnapshotRestoreRepo{RepoID: r.RepoID, Repo: r.Repo, Target: target, Checkout: checkout})
 		targets = append(targets, PlaceRepo{RepoID: r.RepoID, Repo: r.Repo, Target: target, Base: r.Base})
 	}
 	res, err := s.restore(ctx, info.MachineID, msg, targets)

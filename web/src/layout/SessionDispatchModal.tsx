@@ -180,7 +180,7 @@ export function SessionDispatchModal(props: SessionDispatchModalProps) {
       work() ?? {
         repoIds: [],
         paths: [],
-        worktree: false,
+        checkout: false,
         kind: 'chat',
         cwd: sel.cwd,
         problem: '',
@@ -209,7 +209,7 @@ export function SessionDispatchModal(props: SessionDispatchModalProps) {
           issue_id: where.issue_id,
           repo_id: where.repo_id,
           branch: where.branch,
-          use_worktree: where.use_worktree,
+          use_checkout: where.use_checkout,
           new_task: where.new_task,
         },
         { select: false },

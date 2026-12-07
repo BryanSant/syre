@@ -23,7 +23,7 @@ import (
 // starts a run in the background, pipeline.cancel stops it; its step reports and result
 // are spooled, so a run that ends while the hub is away is reported when it is back; the
 // runs in progress are listed in worker.hello. A passed run's artifacts are uploaded
-// over the link first (Host.Upload): the run stays active, its worktree in place, until
+// over the link first (Host.Upload): the run stays active, its checkout in place, until
 // the hub confirmed them.
 
 // Host is what the module needs of the daemon.
@@ -32,7 +32,7 @@ type Host interface {
 	// Refusal is why this machine refuses new work of class work now (directives, the
 	// machine policy); "" admits it.
 	Refusal(work string) string
-	// WorkdirRoot is where runs' worktrees and clones go, and the roots syred may use.
+	// WorkdirRoot is where runs' checkouts and clones go, and the roots syred may use.
 	WorkdirRoot() (root string, allowed []string, err error)
 	// Machine is this machine as a pipeline's requires see it.
 	Machine() Machine
@@ -217,7 +217,7 @@ func (m *Module) run(ctx context.Context, p protocol.PipelineRun) protocol.Pipel
 	}, func(r protocol.PipelineStepReport) { m.host.Send(protocol.MsgPipelineStep, r) })
 }
 
-// checkout is the repository a run's worktree is added to: the checkout the hub named,
+// checkout is the repository a run's checkout is added to: the checkout the hub named,
 // else a clone of the remote under <workdir root>/.syre/clones (shared with issue runs,
 // fetched when it is there already).
 func checkout(ctx context.Context, workdirRoot string, allowedRoots []string, p protocol.PipelineRun,

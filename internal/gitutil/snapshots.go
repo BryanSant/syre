@@ -16,7 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/executil"
 )
 
-// Worktree snapshots (docs/design/snapshots.md): the state of a working tree recorded as
+// Checkout snapshots (docs/design/snapshots.md): the state of a working tree recorded as
 // a commit under a private ref, without touching the working tree, the real index or
 // HEAD. A clean tree's snapshot is HEAD itself; a dirty one is a commit whose parent is
 // HEAD and whose tree holds the tracked changes, the deletions and the untracked files
@@ -106,7 +106,7 @@ type SnapshotLimits struct {
 	MaxTotalBytes int64
 }
 
-// SnapshotOptions tune CreateWorktreeSnapshot.
+// SnapshotOptions tune CreateCheckoutSnapshot.
 type SnapshotOptions struct {
 	Kind SnapshotKind
 	// Label goes into a snapshot commit's message after the kind.
@@ -114,12 +114,12 @@ type SnapshotOptions struct {
 	Limits SnapshotLimits
 	// Budget bounds the whole snapshot (0: none); past it the error is ErrSnapshotBudget.
 	Budget time.Duration
-	// Prev is the worktree's previous snapshot: when HEAD and the tree are unchanged since,
+	// Prev is the checkout's previous snapshot: when HEAD and the tree are unchanged since,
 	// its commit is the snapshot again (no new commit).
 	Prev *Snapshot
 }
 
-// Snapshot is one recorded state of a worktree.
+// Snapshot is one recorded state of a checkout.
 type Snapshot struct {
 	Ref  string
 	Kind SnapshotKind
@@ -138,25 +138,25 @@ type Snapshot struct {
 // Dirty reports a snapshot of uncommitted changes (a snapshot commit, not HEAD).
 func (s Snapshot) Dirty() bool { return s.Commit != s.Head }
 
-// CreateWorktreeSnapshot records dir's working tree under ref and returns the snapshot.
+// CreateCheckoutSnapshot records dir's working tree under ref and returns the snapshot.
 // A clean tree (or one whose only changes were skipped) points ref at HEAD; anything
 // else is staged into a temporary index (git read-tree HEAD; git add -A, without the
 // files over the limits), written as a tree and committed on top of HEAD with Syre's
 // identity. Nothing of the user's (index, working tree, HEAD, other refs) changes.
-func CreateWorktreeSnapshot(ctx context.Context, dir, ref string, o SnapshotOptions) (Snapshot, error) {
+func CreateCheckoutSnapshot(ctx context.Context, dir, ref string, o SnapshotOptions) (Snapshot, error) {
 	if o.Budget > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, o.Budget)
 		defer cancel()
 	}
-	snap, err := createWorktreeSnapshot(ctx, dir, ref, o)
+	snap, err := createCheckoutSnapshot(ctx, dir, ref, o)
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return Snapshot{}, fmt.Errorf("%w (%s)", ErrSnapshotBudget, o.Budget)
 	}
 	return snap, err
 }
 
-func createWorktreeSnapshot(ctx context.Context, dir, ref string, o SnapshotOptions) (Snapshot, error) {
+func createCheckoutSnapshot(ctx context.Context, dir, ref string, o SnapshotOptions) (Snapshot, error) {
 	if !strings.HasPrefix(ref, "refs/syre/") || !ValidRef(strings.TrimPrefix(ref, "refs/")) {
 		return Snapshot{}, fmt.Errorf("invalid snapshot ref %q", ref)
 	}
@@ -170,7 +170,7 @@ func createWorktreeSnapshot(ctx context.Context, dir, ref string, o SnapshotOpti
 	snap := Snapshot{Ref: ref, Kind: o.Kind, Head: head, Commit: head}
 	status, err := runGitRaw(ctx, dir, "status", "--porcelain=v1", "-z", "-uall", "--no-renames")
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("read the worktree's status: %w", err)
+		return Snapshot{}, fmt.Errorf("read the checkout's status: %w", err)
 	}
 	if status == "" {
 		if snap.Tree, err = runGit(ctx, dir, "rev-parse", head+"^{tree}"); err != nil {
@@ -455,7 +455,7 @@ type SnapshotDiff struct {
 }
 
 // DiffSnapshots lists what changed from commit from ("": the empty tree) to commit to
-// in the repository dir (a worktree or a bare repo): each file with its status (renames
+// in the repository dir (a checkout or a bare repo): each file with its status (renames
 // detected), blobs, modes and line counts (git diff --raw and --numstat).
 func DiffSnapshots(ctx context.Context, dir, from, to string) (SnapshotDiff, error) {
 	if !ValidObjectName(to) || (from != "" && !ValidObjectName(from)) {
@@ -895,7 +895,7 @@ func RecentTurnTips(ctx context.Context, dir string, n int) ([]string, error) {
 	return tips, nil
 }
 
-// GitDir reports whether dir is a repository (a worktree or a bare repo).
+// GitDir reports whether dir is a repository (a checkout or a bare repo).
 func GitDir(ctx context.Context, dir string) bool {
 	_, err := runGit(ctx, dir, "rev-parse", "--git-dir")
 	return err == nil

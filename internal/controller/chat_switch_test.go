@@ -120,7 +120,7 @@ func (r *chatMigrateRig) checkSwitched(t *testing.T, tk store.Issue, chat store.
 		t.Fatalf("chat after the switch %+v", cs)
 	}
 	task, _ := r.st.GetTask(ctx, cs.TaskID)
-	if task.WorkerID != r.b || len(task.Worktrees) != 1 || task.Worktrees[0].WorktreePath != res.Repos[0].Path {
+	if task.WorkerID != r.b || len(task.Checkouts) != 1 || task.Checkouts[0].Path != res.Repos[0].Path {
 		t.Fatalf("task after the switch %+v", task)
 	}
 	evs := r.chatEvents(t, chat.ID, protocol.EventMachineSwitched)
@@ -188,7 +188,7 @@ func TestSwitchChatMachineMovesTheAgentSession(t *testing.T) {
 		t.Fatalf("chat after its turn on big %+v", cur)
 	}
 	rows, _ := r.h.mods.snapshots.Rows(ctx, chat.ID)
-	if len(rows) != 2 || rows[1].MachineID != r.b || rows[1].State != snapshot.StateStored || rows[1].Worktree != res.Repos[0].Path {
+	if len(rows) != 2 || rows[1].MachineID != r.b || rows[1].State != snapshot.StateStored || rows[1].Checkout != res.Repos[0].Path {
 		t.Fatalf("the turn on big's snapshots %+v", rows)
 	}
 }

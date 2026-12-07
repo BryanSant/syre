@@ -1058,7 +1058,7 @@ export interface GitInspectResult {
   branch?: string;
   effective_dir?: string;
   /** A checkout Syre made (`<root>/.syre/checkouts/<sid>/<repo>`), not the person's own clone. */
-  is_worktree: boolean;
+  is_managed_checkout: boolean;
   added: number;
   deleted: number;
   files: GitChangedFile[];
@@ -1263,11 +1263,11 @@ export interface CheckoutPrep {
   prepare?: { script: string; exit: number; timed_out?: boolean; duration_ms: number; output?: string };
 }
 
-/** One repo checkout of a task (store.TaskWorktree). */
-export interface TaskWorktree {
+/** One repo checkout of a task (store.TaskCheckout): Path, cloned from SourcePath. */
+export interface TaskCheckout {
   repo_name: string;
-  checkout_path: string;
-  worktree_path: string;
+  source_path: string;
+  path: string;
   branch?: string;
   base_sha?: string;
   prep?: CheckoutPrep;
@@ -1299,7 +1299,7 @@ export interface Task {
   /** Latest run digest, when the task worked an issue. */
   digest_json?: string;
   /** Its checkouts, one per repo, with how each was prepared. */
-  worktrees?: TaskWorktree[];
+  checkouts?: TaskCheckout[];
   exit_code?: number | null;
   created_at: string;
   started_at?: string | null;
@@ -1605,7 +1605,7 @@ export interface DispatchTaskRequest {
   shell?: string;
   repo_path?: string;
   branch?: string;
-  use_worktree?: boolean;
+  use_checkout?: boolean;
   prompt?: string;
   mode?: 'oneshot' | 'interactive';
   origin?: TaskOrigin;

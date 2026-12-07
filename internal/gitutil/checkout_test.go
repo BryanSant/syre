@@ -76,12 +76,12 @@ func TestCreateCheckoutIsAClone(t *testing.T) {
 	if co.BaseSHA != head || co.Branch != "syre/i1" || co.Source != repo {
 		t.Fatalf("checkout = %+v, want base %s", co, head)
 	}
-	// Its own repository (a .git directory, no worktree of the source's).
+	// Its own repository (a .git directory, no checkout of the source's).
 	if fi, err := os.Lstat(filepath.Join(co.Path, ".git")); err != nil || !fi.IsDir() {
 		t.Fatalf(".git of the checkout: %v", err)
 	}
 	if out, _ := runGit(ctx, repo, "worktree", "list", "--porcelain"); strings.Count(out, "worktree ") != 1 {
-		t.Fatalf("the source has worktrees:\n%s", out)
+		t.Fatalf("the source has checkouts:\n%s", out)
 	}
 	if !IsManagedCheckout(ctx, co.Path) || !IsManagedCheckout(ctx, filepath.Join(co.Path)) || IsManagedCheckout(ctx, repo) {
 		t.Fatal("IsManagedCheckout")
@@ -257,7 +257,7 @@ func TestRemoveCheckoutReapsItsRefs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CreateWorktreeSnapshot(ctx, wt, ref, SnapshotOptions{Kind: SnapshotTurnAfter}); err != nil {
+	if _, err := CreateCheckoutSnapshot(ctx, wt, ref, SnapshotOptions{Kind: SnapshotTurnAfter}); err != nil {
 		t.Fatal(err)
 	}
 	if out, _ := runGit(ctx, wt, "for-each-ref", "--format=%(refname)", "refs/syre/"); strings.Count(out, "refs/syre/") != 2 {

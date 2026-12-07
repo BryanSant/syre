@@ -56,8 +56,8 @@ Write directives, skills, and MCP definitions **once** on the hub; `syred` cache
 
 | Provider | Isolated Slot Env | Native Projection Layout |
 | :--- | :--- | :--- |
-| **`claude`** | `CLAUDE_CONFIG_DIR=<slotDir>/claude` | `CLAUDE.md`, `skills/<name>/SKILL.md`, `.claude.json` (`mcpServers` + `projects.<worktreePath>.hasTrustDialogAccepted = true`), Claude plugins |
-| **`codex`** | `CODEX_HOME=<slotDir>/codex` | `AGENTS.md`, `skills/<name>/SKILL.md`, `config.toml` (`[mcp_servers.*]` + trusted worktree path) |
+| **`claude`** | `CLAUDE_CONFIG_DIR=<slotDir>/claude` | `CLAUDE.md`, `skills/<name>/SKILL.md`, `.claude.json` (`mcpServers` + `projects.<checkoutPath>.hasTrustDialogAccepted = true`), Claude plugins |
+| **`codex`** | `CODEX_HOME=<slotDir>/codex` | `AGENTS.md`, `skills/<name>/SKILL.md`, `config.toml` (`[mcp_servers.*]` + trusted checkout path) |
 | **`copilot`** | `COPILOT_HOME=<slotDir>/copilot`, `GH_CONFIG_DIR=<slotDir>/gh` | `copilot/AGENTS.md` + MCP config under `<slotDir>/copilot/` |
 | **`agy`** | `XDG_CONFIG_HOME=<slotDir>/xdg` | `AGENTS.md` / `GEMINI.md`, skills, and MCP settings under `<slotDir>/xdg/agy/` |
 | **`grok`** | `GROK_HOME=<slotDir>/grok` | Native config under `<slotDir>/grok/` + directives via `cliExtraArgs` when global markdown isn't supported |
@@ -70,7 +70,7 @@ Write directives, skills, and MCP definitions **once** on the hub; `syred` cache
   - HTTP/SSE MCP servers keep auth tokens on the hub and route through Syre's existing `internal/mcprelay` / `internal/worker/drivers/mcp.go`.
   - Local `stdio` MCP server secrets are sealed at rest with `internal/secrets.Box` in `mcp_secrets_encrypted`, bound to the profile's id (`secrets.AgentProfileMCPSecrets(id)`; the id is assigned before sealing), and injected ephemerally into the slot only. Secrets copied from another profile's row do not open: editing that profile fails instead of dropping them, and resolving it applies the profile without them and logs why.
 - **Container mounts stay read-write:** `<slotDir>` is bind-mounted **read-write** into containers (`internal/worker/container/container.go`) because CLIs write lockfiles, caches, and runtime state into their config dir.
-- **Slot builder evolution:** Extends the existing `SlotOptions.Overlay` seam in `internal/auth/providers/provider.go` into `SlotBuildRequest` (`SetupMode`, `WorktreePath`, `Profile`, `IssueTags`, `MCPSecrets`) and returns `(envOverrides []string, cliExtraArgs []string, cleanup func(), err error)`.
+- **Slot builder evolution:** Extends the existing `SlotOptions.Overlay` seam in `internal/auth/providers/provider.go` into `SlotBuildRequest` (`SetupMode`, `CheckoutPath`, `Profile`, `IssueTags`, `MCPSecrets`) and returns `(envOverrides []string, cliExtraArgs []string, cleanup func(), err error)`.
 
 ### 4. Orchestrator `set_policy` & Angular PWA UI
 

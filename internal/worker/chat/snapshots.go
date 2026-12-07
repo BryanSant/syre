@@ -19,9 +19,9 @@ import (
 
 // snapTarget is one checkout a chat's turns snapshot.
 type snapTarget struct {
-	repoID, repo, seg  string
-	checkout, worktree string
-	base               string
+	repoID, repo, seg string
+	source, checkout  string
+	base              string
 }
 
 // turnSnaps is the running turn's snapshots so far.
@@ -33,7 +33,7 @@ type turnSnaps struct {
 	errs            map[string][]string
 }
 
-// snapshotTargets resolves the chat's spec against its worktrees. c.mu must be held.
+// snapshotTargets resolves the chat's spec against its checkouts. c.mu must be held.
 func (c *chatState) snapshotTargets() (string, []snapTarget) {
 	spec := c.opts.Snapshots
 	if spec == nil || !gitutil.ValidRefSegment(spec.ChatSID) {
@@ -43,25 +43,25 @@ func (c *chatState) snapshotTargets() (string, []snapTarget) {
 	for _, r := range spec.Repos {
 		t := snapTarget{repoID: r.RepoID, repo: r.Repo, seg: gitutil.RefSegmentFor(r.Repo)}
 		if r.Dir != "" {
-			t.worktree, t.checkout = r.Dir, r.Dir
+			t.checkout, t.source = r.Dir, r.Dir
 		} else {
-			for _, wt := range c.worktrees {
-				if wt.RepoName == r.Repo && wt.WorktreePath != "" {
+			for _, wt := range c.checkouts {
+				if wt.RepoName == r.Repo && wt.Path != "" {
 					// A checkout Syre made is a repository of its own: the turn's refs live
 					// in it (and go with it), not in the repository it was cloned from.
-					t.worktree, t.checkout = wt.WorktreePath, wt.WorktreePath
+					t.checkout, t.source = wt.Path, wt.Path
 					t.base = wt.BaseSHA
-					if b := c.worktreeBaseSHAs[wt.RepoName]; b != "" {
+					if b := c.checkoutBaseSHAs[wt.RepoName]; b != "" {
 						t.base = b
 					}
 				}
 			}
-			if t.worktree == "" {
-				continue // the chat has no worktree of it (yet)
+			if t.checkout == "" {
+				continue // the chat has no checkout of it (yet)
 			}
 		}
-		if t.checkout == "" {
-			t.checkout = t.worktree
+		if t.source == "" {
+			t.source = t.checkout
 		}
 		out = append(out, t)
 	}
@@ -90,7 +90,7 @@ func (m *Manager) snapshotPass(c *chatState, chatSID string, seq int, targets []
 		if total <= 0 && m.opts.SnapshotLimits.MaxTotalBytes > 0 {
 			limits.MaxTotalBytes = 1 // spent: every changed file is skipped
 		}
-		snap, err := gitutil.CreateWorktreeSnapshot(context.Background(), t.worktree, ref, gitutil.SnapshotOptions{
+		snap, err := gitutil.CreateCheckoutSnapshot(context.Background(), t.checkout, ref, gitutil.SnapshotOptions{
 			Kind: kind, Label: chatSID + "/" + itoa(seq) + "/" + t.seg, Limits: limits, Budget: m.opts.SnapshotBudget, Prev: prev,
 		})
 		if err != nil {
@@ -155,7 +155,7 @@ func (m *Manager) finishTurnSnapshots(c *chatState, turnID string) {
 	}
 	rec := protocol.TurnSnapshot{ChatID: c.id, ChatSID: ts.chatSID, TurnID: ts.turnID, Seq: ts.seq, At: m.opts.Now().UTC()}
 	for _, t := range ts.targets {
-		r := protocol.RepoTurnSnapshot{RepoID: t.repoID, Repo: t.repo, Checkout: t.checkout, Worktree: t.worktree, Base: t.base,
+		r := protocol.RepoTurnSnapshot{RepoID: t.repoID, Repo: t.repo, Source: t.source, Checkout: t.checkout, Base: t.base,
 			Error: strings.Join(ts.errs[t.seg], "; ")}
 		skipped := []gitutil.SkippedFile(nil)
 		if b, ok := ts.before[t.seg]; ok {

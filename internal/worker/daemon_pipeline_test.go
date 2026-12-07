@@ -107,9 +107,9 @@ func collectPipeline(t *testing.T, c *hubConn, runID string, timeout time.Durati
 	}
 }
 
-// A run at a commit: the worktree is detached at the commit, every step is reported as
+// A run at a commit: the checkout is detached at the commit, every step is reported as
 // it is planned, starts and ends, a failing step stops the run (the release step after
-// it is skipped), the result carries the failing step's digest, and the worktree is gone
+// it is skipped), the result carries the failing step's digest, and the checkout is gone
 // afterwards.
 func TestPipelineRunAtCommitReportsStepsAndCleansUp(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -169,8 +169,8 @@ release = true
 		t.Fatalf("reports %s\nwant    %s", strings.Join(seq, " "), want)
 	}
 
-	// The worktree was detached at the commit (the step wrote HEAD next to it, inside the
-	// run's directory, which is gone now with the worktree).
+	// The checkout was detached at the commit (the step wrote HEAD next to it, inside the
+	// run's directory, which is gone now with the checkout).
 	runDir := gitutil.PipelineWorkdir(root, "pl1abcd")
 	if _, err := os.Stat(runDir); !os.IsNotExist(err) {
 		t.Fatalf("run directory left behind: %v", err)
@@ -178,7 +178,7 @@ release = true
 	clone := gitutil.CloneDir(root, "app")
 	out, err := exec.Command("git", "-C", clone, "worktree", "list").CombinedOutput()
 	if err != nil || strings.Contains(string(out), "pl1abcd") {
-		t.Fatalf("worktree still registered: %s %v", out, err)
+		t.Fatalf("checkout still registered: %s %v", out, err)
 	}
 }
 
@@ -213,7 +213,7 @@ func TestPipelineRunHubPipelineAndCancel(t *testing.T) {
 }
 
 // A commit without a pipeline is skipped and a machine that does not meet the pipeline's
-// requires refuses it, naming them, before any worktree is made. Neither runs a step.
+// requires refuses it, naming them, before any checkout is made. Neither runs a step.
 func TestPipelineRunSkipsAndRefuses(t *testing.T) {
 	bare, bareSHA := pipelineOrigin(t, "")
 	needsPlan9, plan9SHA := pipelineOrigin(t, "[[step]]\nname = \"test\"\nrun = \"exit 0\"\nrequires = { os = \"plan9\", tools = [\"acme\"] }\n")
@@ -262,7 +262,7 @@ func TestPipelineRunSkipsAndRefuses(t *testing.T) {
 	}
 }
 
-// A passed run uploads its steps' artifacts (a path and a glob) before the worktree goes,
+// A passed run uploads its steps' artifacts (a path and a glob) before the checkout goes,
 // and its result lists them with their digests; a second run of the commit finds them on
 // the hub and sends nothing. A step whose declared artifact is missing fails, though its
 // command exited 0: the run fails there and uploads nothing.

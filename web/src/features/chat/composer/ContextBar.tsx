@@ -10,7 +10,7 @@ import { displayFolder } from '../../../shared/machines/workspace-folder';
 import { Popover, SyPopover } from '../../../shared/Popover';
 import { Tooltip } from '../../../shared/Tooltip';
 
-/** One place the chat can run: a repo checkout (worktree) or a Space on the machine. */
+/** One place the chat can run: a repo checkout or a Space on the machine. */
 export interface CheckoutOption {
   key: string;
   path: string;

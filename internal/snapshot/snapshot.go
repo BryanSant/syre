@@ -53,10 +53,10 @@ type Snapshot struct {
 	RepoID    string
 	Repo      string
 	MachineID string
-	// Checkout is the repository on the machine holding the objects; Worktree the
+	// Source is the repository on the machine holding the objects; Checkout the
 	// checkout the turn worked in.
+	Source   string
 	Checkout string
-	Worktree string
 	// Base is the commit the checkout started from; Before and After the turn's snapshot
 	// commits, BeforeHead and AfterHead HEAD then.
 	Base       string

@@ -129,7 +129,7 @@ func TestQuestionDecisionCheckpointCaptureAndRevert(t *testing.T) {
 		t.Fatalf("expected overridden delegation state, got %+v", reverted.Delegation)
 	}
 
-	// Worktree must be back at pre-decision HEAD with pre-decision file content.
+	// Checkout must be back at pre-decision HEAD with pre-decision file content.
 	headAfter, _ := gitutil.CurrentSHA(ctx, repoDir)
 	if headAfter != headBefore {
 		t.Fatalf("HEAD after revert = %q, want %q", headAfter, headBefore)
@@ -143,7 +143,7 @@ func TestQuestionDecisionCheckpointCaptureAndRevert(t *testing.T) {
 	}
 
 	// Chat session must resume with a fresh turn containing the revert + new answer note.
-	cs.waitReply(t, chat.ID, "Worktree reverted to pre-decision checkpoint", `"No, keep the strict exit criteria"`)
+	cs.waitReply(t, chat.ID, "Checkout reverted to pre-decision checkpoint", `"No, keep the strict exit criteria"`)
 
 	// Fleet events (Actions) must record the revert.
 	events, err := cs.st.ListFleetEvents(ctx, store.FleetEventFilter{ChatID: chat.ID, Limit: 50})
@@ -211,7 +211,7 @@ func TestQuestionDecisionCheckpointGraceWindowAndRollForward(t *testing.T) {
 	// Roll-forward must NOT revert the working tree.
 	gotApp, _ := os.ReadFile(filepath.Join(repoDir, "app.txt"))
 	if string(gotApp) != "keep-this-work\n" {
-		t.Fatalf("roll-forward override should preserve worktree, got %q", string(gotApp))
+		t.Fatalf("roll-forward override should preserve checkout, got %q", string(gotApp))
 	}
 	cs.waitReply(t, chat.ID, "Correction to your question", `"No, keep the strict exit criteria"`)
 }

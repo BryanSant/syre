@@ -128,7 +128,7 @@ func TestDiscoverCheckouts(t *testing.T) {
 	wantFetch := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
 	_ = os.Chtimes(fetchHead, wantFetch, wantFetch)
 
-	// A linked worktree inside root should NOT be reported as a primary checkout.
+	// A linked git worktree inside root should NOT be reported as a primary checkout.
 	wtPath := filepath.Join(root, "wt-alpha")
 	if out, err := exec.Command("git", "-C", repo1, "worktree", "add", "-q", "-b", "feat/wt", wtPath).CombinedOutput(); err != nil {
 		t.Fatalf("git worktree add: %v\n%s", err, out)

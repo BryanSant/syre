@@ -195,7 +195,7 @@ func RunAtCommit(ctx context.Context, cr CommitRun, report func(protocol.Pipelin
 	if run.Ref != "" {
 		env = append(env, "SYRE_REF="+run.Ref)
 	}
-	arts := &artifactSet{worktree: co.Path}
+	arts := &artifactSet{checkout: co.Path}
 	toRun := make([]Step, len(p.Steps))
 	for i, s := range p.Steps {
 		toRun[i] = Step{Name: s.Name, Run: s.Run, Dir: co.Path, Env: env, Timeout: timeout}

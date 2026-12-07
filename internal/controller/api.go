@@ -367,7 +367,7 @@ func (s *Server) registerRoutes() {
 	s.registerForgeRoutes()
 	s.mux.Handle("GET /api/git/inspect", s.requireBrowserAuth(s.handleGitInspect))
 	s.mux.Handle("POST /api/git/commit", s.requireBrowserAuth(s.handleGitCommit))
-	s.mux.Handle("POST /api/git/worktree/cleanup", s.requireBrowserAuth(s.handleGitWorktreeCleanup))
+	s.mux.Handle("POST /api/git/checkout/cleanup", s.requireBrowserAuth(s.handleGitCheckoutCleanup))
 	s.mux.Handle("GET /api/tasks", s.requireBrowserAuth(s.handleListTasks))
 	s.mux.Handle("POST /api/tasks", s.requireBrowserAuth(s.handleCreateTask))
 	s.mux.Handle("GET /api/tasks/{id}", s.requireBrowserAuth(s.byRef(ids.Task, s.handleGetTask)))
@@ -1185,7 +1185,7 @@ func firstLine(s string) string {
 	return s
 }
 
-func (s *Server) handleGitWorktreeCleanup(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGitCheckoutCleanup(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		WorkerID string `json:"worker_id"`
 		Workdir  string `json:"workdir"`
@@ -1201,12 +1201,12 @@ func (s *Server) handleGitWorktreeCleanup(w http.ResponseWriter, r *http.Request
 	}
 	rpcCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	env, err := s.hub.RequestWorker(rpcCtx, workerID, protocol.MsgGitWorktreeCleanup, protocol.GitWorktreeCleanupRequest{Workdir: workdir})
+	env, err := s.hub.RequestWorker(rpcCtx, workerID, protocol.MsgGitCheckoutCleanup, protocol.GitCheckoutCleanupRequest{Workdir: workdir})
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	res, err := protocol.DecodePayload[protocol.GitWorktreeCleanupResult](env)
+	res, err := protocol.DecodePayload[protocol.GitCheckoutCleanupResult](env)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

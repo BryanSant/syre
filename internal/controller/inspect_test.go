@@ -29,9 +29,9 @@ func TestInspect(t *testing.T) {
 
 	t.Run("routes diff to the worker that ran it", func(t *testing.T) {
 		tk, task := seedInspectTask(t, th, w1, "route diff", store.Task{
-			Worktrees: []store.TaskWorktree{
-				{RepoName: "api", WorktreePath: "/wt/api"},
-				{RepoName: "web", WorktreePath: "/wt/web"},
+			Checkouts: []store.TaskCheckout{
+				{RepoName: "api", Path: "/wt/api"},
+				{RepoName: "web", Path: "/wt/web"},
 			},
 		})
 		dropFrames(fw1)
@@ -128,9 +128,9 @@ func TestInspect(t *testing.T) {
 
 	t.Run("cleaned up", func(t *testing.T) {
 		_, task := seedInspectTask(t, th, w1, "cleaned run", store.Task{
-			Worktrees: []store.TaskWorktree{{RepoName: "web", WorktreePath: "/wt/web"}},
+			Checkouts: []store.TaskCheckout{{RepoName: "web", Path: "/wt/web"}},
 		})
-		if err := th.st.MarkTaskWorktreesCleaned(ctx, task.ID, time.Now()); err != nil {
+		if err := th.st.MarkTaskCheckoutsCleaned(ctx, task.ID, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		dropFrames(fw1)
@@ -140,18 +140,18 @@ func TestInspect(t *testing.T) {
 			t.Fatalf("err=%v", err)
 		}
 		if extra := bufferedFrames(fw1, protocol.MsgArtifactFetch); len(extra) != 0 {
-			t.Fatal("cleaned worktree must not fetch")
+			t.Fatal("cleaned checkout must not fetch")
 		}
 	})
 
 	t.Run("daemon cleaned", func(t *testing.T) {
 		tk, _ := seedInspectTask(t, th, w1, "daemon cleaned", store.Task{
-			Worktrees: []store.TaskWorktree{{RepoName: "web", WorktreePath: "/wt/missing"}},
+			Checkouts: []store.TaskCheckout{{RepoName: "web", Path: "/wt/missing"}},
 		})
 		dropFrames(fw1)
 		go func() {
 			env := fw1.expect(protocol.MsgArtifactFetch, 5*time.Second)
-			fw1.sendWithID(protocol.MsgArtifactFetchResult, env.ID, protocol.ArtifactFetchResult{Error: "worktree was cleaned up"})
+			fw1.sendWithID(protocol.MsgArtifactFetchResult, env.ID, protocol.ArtifactFetchResult{Error: "checkout was cleaned up"})
 		}()
 		callCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
@@ -219,7 +219,7 @@ func seedInspectTask(t *testing.T, th *testHub, workerID, title string, task sto
 	if err != nil {
 		t.Fatal(err)
 	}
-	wts := task.Worktrees
+	wts := task.Checkouts
 	task.WorkerID = workerID
 	task.IssueID = tk.ID
 	task.ProjectID = store.DefaultProjectID
@@ -235,7 +235,7 @@ func seedInspectTask(t *testing.T, th *testHub, workerID, title string, task sto
 	if task.Status == "" {
 		task.Status = protocol.TaskStatusCompleted
 	}
-	task.Worktrees = nil
+	task.Checkouts = nil
 	if err := th.st.CreateTask(ctx, task); err != nil {
 		t.Fatal(err)
 	}
@@ -244,10 +244,10 @@ func seedInspectTask(t *testing.T, th *testHub, workerID, title string, task sto
 		t.Fatalf("list tasks: %v n=%d", err, len(got))
 	}
 	if len(wts) > 0 {
-		if err := th.st.UpdateTaskWorktrees(ctx, got[0].ID, wts); err != nil {
+		if err := th.st.UpdateTaskCheckouts(ctx, got[0].ID, wts); err != nil {
 			t.Fatal(err)
 		}
-		got[0].Worktrees = wts
+		got[0].Checkouts = wts
 	}
 	return tk, got[0]
 }

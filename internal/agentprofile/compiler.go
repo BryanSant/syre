@@ -16,7 +16,7 @@ import (
 // CompileInput configures one canonical AgentProfile compilation for a target CLI.
 type CompileInput struct {
 	Provider     string
-	WorktreePath string
+	CheckoutPath string
 	Mode         protocol.AgentSetupMode
 	Profile      *protocol.AgentProfile
 	IssueTags    []string
@@ -87,7 +87,7 @@ func Compile(in CompileInput, existingDir string) (*CompiledSetup, error) {
 			out.Files["CLAUDE.md"] = mergeMarkdown(filepath.Join(existingDir, "CLAUDE.md"), directives)
 		}
 		renderSkills(out.Files, "skills", skills)
-		claudeJSON, err := buildClaudeJSON(filepath.Join(existingDir, ".claude.json"), mcpServers, in.MCPSecrets, in.WorktreePath)
+		claudeJSON, err := buildClaudeJSON(filepath.Join(existingDir, ".claude.json"), mcpServers, in.MCPSecrets, in.CheckoutPath)
 		if err != nil {
 			return nil, err
 		}
@@ -107,7 +107,7 @@ func Compile(in CompileInput, existingDir string) (*CompiledSetup, error) {
 			out.Files["AGENTS.md"] = mergeMarkdown(filepath.Join(existingDir, "AGENTS.md"), directives)
 		}
 		renderSkills(out.Files, "skills", skills)
-		tomlBytes := buildCodexConfigTOML(filepath.Join(existingDir, "config.toml"), mcpServers, in.MCPSecrets, in.WorktreePath)
+		tomlBytes := buildCodexConfigTOML(filepath.Join(existingDir, "config.toml"), mcpServers, in.MCPSecrets, in.CheckoutPath)
 		if len(tomlBytes) > 0 {
 			out.Files["config.toml"] = tomlBytes
 		}
@@ -254,7 +254,7 @@ func mcpServerEntryMap(srvName string, srv protocol.AgentProfileMCPServer, secre
 	return entry
 }
 
-func buildClaudeJSON(existingPath string, servers map[string]protocol.AgentProfileMCPServer, secrets map[string]string, worktreePath string) ([]byte, error) {
+func buildClaudeJSON(existingPath string, servers map[string]protocol.AgentProfileMCPServer, secrets map[string]string, checkoutPath string) ([]byte, error) {
 	doc := map[string]any{}
 	if existingPath != "" {
 		if raw, err := os.ReadFile(existingPath); err == nil && len(bytes.TrimSpace(raw)) > 0 {
@@ -271,7 +271,7 @@ func buildClaudeJSON(existingPath string, servers map[string]protocol.AgentProfi
 		}
 		doc["mcpServers"] = mcpMap
 	}
-	if wt := strings.TrimSpace(worktreePath); wt != "" {
+	if wt := strings.TrimSpace(checkoutPath); wt != "" {
 		projs, _ := doc["projects"].(map[string]any)
 		if projs == nil {
 			projs = map[string]any{}
@@ -328,7 +328,7 @@ func buildGenericMCPJSON(existingPath string, servers map[string]protocol.AgentP
 	return json.Marshal(doc)
 }
 
-func buildCodexConfigTOML(existingPath string, servers map[string]protocol.AgentProfileMCPServer, secrets map[string]string, worktreePath string) []byte {
+func buildCodexConfigTOML(existingPath string, servers map[string]protocol.AgentProfileMCPServer, secrets map[string]string, checkoutPath string) []byte {
 	var buf bytes.Buffer
 	if existingPath != "" {
 		if prev, err := os.ReadFile(existingPath); err == nil && len(bytes.TrimSpace(prev)) > 0 {
@@ -369,7 +369,7 @@ func buildCodexConfigTOML(existingPath string, servers map[string]protocol.Agent
 		}
 		buf.WriteByte('\n')
 	}
-	if wt := strings.TrimSpace(worktreePath); wt != "" {
+	if wt := strings.TrimSpace(checkoutPath); wt != "" {
 		fmt.Fprintf(&buf, "[projects.%q]\ntrust_level = \"trusted\"\n", wt)
 	}
 	return buf.Bytes()

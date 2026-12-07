@@ -20,7 +20,7 @@
 //	containerfile = "Containerfile"
 //
 // Steps without release = true are the issue gate: syred runs them in the agent's
-// worktree when a turn ends. A pipeline run at a commit runs every step. The runs
+// checkout when a turn ends. A pipeline run at a commit runs every step. The runs
 // themselves are the pipeline domain's (internal/pipeline); this package is only the
 // file, so syred reads it without the hub's code.
 package spec
@@ -81,7 +81,7 @@ type Step struct {
 
 // Image is a container image the pipeline builds (docs/design/factory.md, "Images").
 // After every step of a run at a commit passed, the machine builds it with its container
-// runtime (rootless Podman first, then Docker) from the worktree, so a Containerfile may
+// runtime (rootless Podman first, then Docker) from the checkout, so a Containerfile may
 // COPY what the steps built; the image goes into the hub's registry as
 // <project>/<name>, tagged with the commit.
 type Image struct {

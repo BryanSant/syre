@@ -674,7 +674,7 @@ func newDoctorCmd() *cobra.Command {
 			if gitPath, err := exec.LookPath("git"); err == nil {
 				fmt.Printf("  [OK] git      -> %s\n", gitPath)
 			} else {
-				fmt.Printf("  [!!] git      -> not found (worktree isolation unavailable)\n")
+				fmt.Printf("  [!!] git      -> not found (checkout isolation unavailable)\n")
 			}
 
 			// Verify PTY allocation works.

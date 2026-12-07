@@ -60,7 +60,7 @@ func TestMergeIntoTip(t *testing.T) {
 	// A snapshot of uncommitted work, committed on the hub on top of its HEAD.
 	mustRunGit(t, work, "checkout", "-q", "main")
 	writeSnapFile(t, work, "wip.txt", "wip\n")
-	snap, err := CreateWorktreeSnapshot(ctx, work, "refs/syre/capture/op/repo", SnapshotOptions{Kind: SnapshotCapture})
+	snap, err := CreateCheckoutSnapshot(ctx, work, "refs/syre/capture/op/repo", SnapshotOptions{Kind: SnapshotCapture})
 	if err != nil {
 		t.Fatal(err)
 	}

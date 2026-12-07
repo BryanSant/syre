@@ -125,7 +125,7 @@ func (h *Hub) addChatIssueTools(srv *mcp.Server, cs store.ChatSession) {
 			if task.WorkerID != "" {
 				opts.WorkerID = task.WorkerID
 			}
-			opts.Worktrees = task.Worktrees
+			opts.Checkouts = task.Checkouts
 		}
 		pkt, err := h.CompileDispatchPacket(ctx, tk.ID, opts)
 		if err != nil {

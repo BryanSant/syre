@@ -959,7 +959,7 @@ func TestCreateChatWithNewTaskCreatesIssueAndHandlesRetry(t *testing.T) {
 		"project_id":   proj.ID,
 		"repo_id":      repo.ID,
 		"branch":       "fix/flaky-test",
-		"use_worktree": true,
+		"use_checkout": true,
 		"new_task":     map[string]any{"title": "Fix flaky test", "repo_ids": []string{repo.ID}},
 	})
 	if code != http.StatusCreated {

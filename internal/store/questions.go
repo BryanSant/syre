@@ -93,7 +93,7 @@ type QuestionAnswer struct {
 	// Correction is set when the answer replaced an earlier (delegated) one that the
 	// agent had already received: it is delivered as a correction note.
 	Correction bool `json:"correction,omitzero"`
-	// Reverted is set when the user reverted the worktree to the decision checkpoint
+	// Reverted is set when the user reverted the checkout to the decision checkpoint
 	// before resuming with this answer.
 	Reverted bool `json:"reverted,omitzero"`
 	// Preparing is set while the side-conversation summary is being written; the answer

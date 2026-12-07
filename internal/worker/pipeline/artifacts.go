@@ -15,17 +15,17 @@ import (
 
 // Artifacts of a pipeline run at a commit (docs/design/factory.md, "Blobs and
 // artifacts"). When a step's command exits 0, the files it declared in artifacts must be
-// in the worktree: each path, or each file a glob matches, is an artifact named by its
+// in the checkout: each path, or each file a glob matches, is an artifact named by its
 // file name. A declared path that matches nothing, a directory, a file outside the
-// worktree (through a symlink) or a name another artifact of the run already has fails
+// checkout (through a symlink) or a name another artifact of the run already has fails
 // the step. After the whole run passed, each artifact is hashed and uploaded to the
-// hub's blob store before the worktree is removed, and the passed result lists them.
+// hub's blob store before the checkout is removed, and the passed result lists them.
 
 // Artifact is one file a step of the run produced.
 type Artifact struct {
 	Step string
 	// Name is the file's base name; Path its slash-separated path in the repo; File its
-	// absolute path in the worktree.
+	// absolute path in the checkout.
 	Name, Path, File string
 	// Digest and Size are set by Hash.
 	Digest blob.Digest
@@ -50,13 +50,13 @@ func (a *Artifact) Hash() error {
 
 // artifactSet collects a run's artifacts and keeps their names unique.
 type artifactSet struct {
-	worktree string
+	checkout string
 	list     []Artifact
 }
 
-// collect finds the files step declared in the worktree and adds them.
+// collect finds the files step declared in the checkout and adds them.
 func (s *artifactSet) collect(step string, declared []string) error {
-	root, err := filepath.EvalSymlinks(s.worktree)
+	root, err := filepath.EvalSymlinks(s.checkout)
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func (s *artifactSet) match(root, declared string) ([]string, error) {
 			return nil, fmt.Errorf("artifact %s: %w", relSlash(root, c), err)
 		}
 		if rel, err := filepath.Rel(root, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return nil, fmt.Errorf("artifact %s leaves the worktree", relSlash(root, c))
+			return nil, fmt.Errorf("artifact %s leaves the checkout", relSlash(root, c))
 		}
 		fi, err := os.Stat(real)
 		if err != nil {

@@ -1204,7 +1204,7 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			d.runner.failTask(p.TaskID, "", msg)
 			return
 		}
-		// Validation and reservation happen here, in message order; git worktree creation and
+		// Validation and reservation happen here, in message order; checkout creation and
 		// the PTY spawn run in a goroutine so the read loop keeps serving stdin, cancel,
 		// resize and WebSocket pings during a slow checkout.
 		taskID := p.TaskID
@@ -1396,12 +1396,12 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			d.sendJSONWithID(protocol.MsgGitMergeResult, reqID, gitutil.MergeBranch(ctx, dir, req))
 		}(env.ID, p)
 
-	case protocol.MsgGitWorktreeCleanup:
-		p, err := protocol.DecodePayload[protocol.GitWorktreeCleanupRequest](env)
+	case protocol.MsgGitCheckoutCleanup:
+		p, err := protocol.DecodePayload[protocol.GitCheckoutCleanupRequest](env)
 		if err != nil {
 			return
 		}
-		go func(reqID string, req protocol.GitWorktreeCleanupRequest) {
+		go func(reqID string, req protocol.GitCheckoutCleanupRequest) {
 			ctx, cancel := context.WithTimeout(daemonCtx, 15*time.Second)
 			defer cancel()
 			// The checkout need not exist (cleanup is idempotent), but its work root must be
@@ -1410,18 +1410,18 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			dir := filepath.Clean(gitutil.ExpandHome(req.Workdir))
 			l, ok := gitutil.SplitCheckoutPath(dir)
 			if !ok {
-				d.sendJSONWithID(protocol.MsgGitWorktreeCleanupResult, reqID, protocol.GitWorktreeCleanupResult{OK: false, Error: fmt.Sprintf("%s is not a checkout Syre made", dir)})
+				d.sendJSONWithID(protocol.MsgGitCheckoutCleanupResult, reqID, protocol.GitCheckoutCleanupResult{OK: false, Error: fmt.Sprintf("%s is not a checkout Syre made", dir)})
 				return
 			}
 			if _, err := gitutil.ValidateWorkdir(l.Root, d.cfg.AllowedRoots); err != nil {
-				d.sendJSONWithID(protocol.MsgGitWorktreeCleanupResult, reqID, protocol.GitWorktreeCleanupResult{OK: false, Error: err.Error()})
+				d.sendJSONWithID(protocol.MsgGitCheckoutCleanupResult, reqID, protocol.GitCheckoutCleanupResult{OK: false, Error: err.Error()})
 				return
 			}
 			if err := gitutil.RemoveCheckout(ctx, dir, true); err != nil {
-				d.sendJSONWithID(protocol.MsgGitWorktreeCleanupResult, reqID, protocol.GitWorktreeCleanupResult{OK: false, Error: err.Error()})
+				d.sendJSONWithID(protocol.MsgGitCheckoutCleanupResult, reqID, protocol.GitCheckoutCleanupResult{OK: false, Error: err.Error()})
 				return
 			}
-			d.sendJSONWithID(protocol.MsgGitWorktreeCleanupResult, reqID, protocol.GitWorktreeCleanupResult{OK: true})
+			d.sendJSONWithID(protocol.MsgGitCheckoutCleanupResult, reqID, protocol.GitCheckoutCleanupResult{OK: true})
 		}(env.ID, p)
 
 	case protocol.MsgCheckpointCreate:
@@ -1528,13 +1528,13 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 			d.sendJSONWithID(protocol.MsgFSImage, reqID, fsImage(req, d.cfg.AllowedRoots))
 		}(env.ID, p)
 
-	case protocol.MsgWorktreeScan:
-		p, err := protocol.DecodePayload[protocol.WorktreeScanRequest](env)
+	case protocol.MsgCheckoutScan:
+		p, err := protocol.DecodePayload[protocol.CheckoutScanRequest](env)
 		if err != nil {
 			return
 		}
-		go func(reqID string, req protocol.WorktreeScanRequest) {
-			d.sendJSONWithID(protocol.MsgWorktreeScanResult, reqID, d.handleWorktreeScan(req))
+		go func(reqID string, req protocol.CheckoutScanRequest) {
+			d.sendJSONWithID(protocol.MsgCheckoutScanResult, reqID, d.handleCheckoutScan(req))
 		}(env.ID, p)
 
 	case protocol.MsgHostWakeLock:
@@ -1578,23 +1578,23 @@ func (d *Daemon) handleFileUpload(req protocol.FileUploadRequest) protocol.FileU
 	}
 }
 
-func (d *Daemon) handleWorktreeScan(req protocol.WorktreeScanRequest) protocol.WorktreeScanResult {
+func (d *Daemon) handleCheckoutScan(req protocol.CheckoutScanRequest) protocol.CheckoutScanResult {
 	root := strings.TrimSpace(req.RootPath)
 	if root == "" {
 		wr, err := peekWorkdirRoot("", d.cfg.AllowedRoots)
 		if err != nil {
-			return protocol.WorktreeScanResult{Matches: []protocol.WorktreeScanMatch{}, Error: err.Error()}
+			return protocol.CheckoutScanResult{Matches: []protocol.CheckoutScanMatch{}, Error: err.Error()}
 		}
 		root = wr
 	}
 	validRoot, err := gitutil.ValidateWorkdir(root, d.cfg.AllowedRoots)
 	if err != nil {
-		return protocol.WorktreeScanResult{RootPath: root, Matches: []protocol.WorktreeScanMatch{}, Error: err.Error()}
+		return protocol.CheckoutScanResult{RootPath: root, Matches: []protocol.CheckoutScanMatch{}, Error: err.Error()}
 	}
 	query := strings.ToLower(strings.TrimSpace(req.Query))
-	res := protocol.WorktreeScanResult{
+	res := protocol.CheckoutScanResult{
 		RootPath: validRoot,
-		Matches:  []protocol.WorktreeScanMatch{},
+		Matches:  []protocol.CheckoutScanMatch{},
 	}
 
 	// Syre's checkouts: <root>/.syre/checkouts/<sid>/<repo>.
@@ -1616,7 +1616,7 @@ func (d *Daemon) handleWorktreeScan(req protocol.WorktreeScanRequest) protocol.W
 			if info := gitutil.RepoGitInfo(ctx, path); info.OK {
 				branch = info.Branch
 			}
-			res.Matches = append(res.Matches, protocol.WorktreeScanMatch{
+			res.Matches = append(res.Matches, protocol.CheckoutScanMatch{
 				Path:      path,
 				RepoRoot:  gitutil.CheckoutSource(ctx, path),
 				Branch:    branch,
@@ -1645,7 +1645,7 @@ func (d *Daemon) handleWorktreeScan(req protocol.WorktreeScanRequest) protocol.W
 			}
 			if path != validRoot && strings.Contains(strings.ToLower(name), query) {
 				if _, gitErr := os.Stat(filepath.Join(path, ".git")); gitErr == nil {
-					res.Matches = append(res.Matches, protocol.WorktreeScanMatch{Path: path, Kind: protocol.ScanGitRepo})
+					res.Matches = append(res.Matches, protocol.CheckoutScanMatch{Path: path, Kind: protocol.ScanGitRepo})
 					return filepath.SkipDir
 				}
 			}

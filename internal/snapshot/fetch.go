@@ -105,7 +105,7 @@ func (s *Service) fetchFromMachine(ctx context.Context, dir string, f CommitFetc
 		delete(s.fetches, pullID)
 		s.mu.Unlock()
 	}()
-	msg := protocol.SnapshotPull{PullID: pullID, Checkout: src.Checkout, Refs: []string{}, Have: have, Commits: f.Commits, Branch: f.Branch}
+	msg := protocol.SnapshotPull{PullID: pullID, Checkout: src.Source, Refs: []string{}, Have: have, Commits: f.Commits, Branch: f.Branch}
 	switch err := s.fleet.Send(src.MachineID, protocol.MsgSnapshotPull, msg); {
 	case errors.Is(err, fleet.ErrNoLink), errors.Is(err, fleet.ErrBusy):
 		return fmt.Errorf("%w: machine %s is not linked", ErrConflict, src.MachineID)
@@ -156,7 +156,7 @@ func (s *Service) latestRow(ctx context.Context, repoID string, chats []string) 
 			return Snapshot{}, err
 		}
 		for _, r := range rows {
-			if r.RepoID == repoID && r.Checkout != "" && r.MachineID != "" && !r.CreatedAt.Before(out.CreatedAt) {
+			if r.RepoID == repoID && r.Source != "" && r.MachineID != "" && !r.CreatedAt.Before(out.CreatedAt) {
 				out = r
 			}
 		}

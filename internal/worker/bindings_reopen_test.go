@@ -11,7 +11,7 @@ import (
 )
 
 // An issue's chat reopened on a machine (a dormant chat resumed by Request changes, a
-// syred restarted) asks for its own issue folder as the root: its worktree is the one it
+// syred restarted) asks for its own issue folder as the root: its checkout is the one it
 // had, with its uncommitted work, not a new one nested inside the folder.
 func TestProvisionBindingsReopenedInTheIssueFolder(t *testing.T) {
 	ctx := context.Background()
@@ -23,7 +23,7 @@ func TestProvisionBindingsReopenedInTheIssueFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wt := first.worktrees[0].WorktreePath
+	wt := first.checkouts[0].Path
 	if err := os.WriteFile(filepath.Join(wt, "work.txt"), []byte("uncommitted\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -34,8 +34,8 @@ func TestProvisionBindingsReopenedInTheIssueFolder(t *testing.T) {
 	same := func(a, b string) bool {
 		return filepath.Clean(filepath.FromSlash(a)) == filepath.Clean(filepath.FromSlash(b))
 	}
-	if !same(again.workdir, first.workdir) || !same(again.worktrees[0].WorktreePath, wt) {
-		t.Fatalf("reopened in %s (%s), want %s (%s)", again.workdir, again.worktrees[0].WorktreePath, first.workdir, wt)
+	if !same(again.workdir, first.workdir) || !same(again.checkouts[0].Path, wt) {
+		t.Fatalf("reopened in %s (%s), want %s (%s)", again.workdir, again.checkouts[0].Path, first.workdir, wt)
 	}
 	if b, err := os.ReadFile(filepath.Join(wt, "work.txt")); err != nil || string(b) != "uncommitted\n" {
 		t.Fatalf("the uncommitted work: %q %v", b, err)

@@ -379,7 +379,7 @@ func IsManagedCheckout(ctx context.Context, dir string) bool {
 // that is left empty). path must be a checkout's directory in the layout
 // (SplitCheckoutPath); anything else is ErrNotManagedCheckout. With keepBranch, the
 // checkout's branch is first pushed to its source, so its commits outlive it as a
-// worktree's branch did (another issue may stack on it); when the source cannot take it
+// checkout's branch did (another issue may stack on it); when the source cannot take it
 // (it has the branch with other commits) the checkout is left and the error says so. Its
 // refs/syre/* (snapshots, decision checkpoints) go with it. A missing path is not an
 // error.

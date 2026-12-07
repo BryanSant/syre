@@ -49,7 +49,7 @@ func (d *directChatHarness) start(t *testing.T, title, issueID string) store.Cha
 		"project_id":   d.proj.ID,
 		"repo_id":      d.repos[0].ID,
 		"branch":       "feat/direct-chat",
-		"use_worktree": true,
+		"use_checkout": true,
 	}
 	if title != "" {
 		body["new_task"] = map[string]any{"title": title, "repo_ids": []string{d.repos[0].ID}}

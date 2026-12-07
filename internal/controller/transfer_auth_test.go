@@ -196,7 +196,7 @@ func TestTransferGrantExpiresAndIsSingleUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	if short.Encoding != protocol.TransferEncodingZstd {
-		t.Fatalf("a worktree grant's encoding is %q, want zstd", short.Encoding)
+		t.Fatalf("a checkout grant's encoding is %q, want zstd", short.Encoding)
 	}
 	time.Sleep(40 * time.Millisecond)
 	if _, err := th.h.RedeemTransfer(ctx, short.TransferID, xferA, fp); !errors.Is(err, transferkey.ErrExpired) {

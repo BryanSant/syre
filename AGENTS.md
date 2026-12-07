@@ -25,7 +25,7 @@ Do not ask whether to keep a fallback, migration, or redirect. There are no lega
 Everything Syre does to coordinate distributed work, files, builds, and machines must be **deterministic, token-efficient, and wall-time-efficient** — implemented and enforced directly in `syre` / `syred` code, **not** delegated to reasoning models via prompts, skills, or MCP advice.
 
 - **Never rely on an LLM to "do the right thing" for plumbing.** If a reasoning model has to spend tokens remembering to avoid `/mnt/c`, sync a repo, ship a patch/bundle, pick the right model after a provider swap, or consolidate branches across machines, Syre adds no value over a standalone CLI agent with a skill.
-- **Automate the mechanics in Go before the agent runs (and after it finishes).** Worktree provisioning, native-filesystem enforcement, delta bundle fan-out/fan-in, provider substitution, and epic consolidation belong in deterministic hub/daemon code so dispatched agents spend their tokens exclusively on the actual engineering task.
+- **Automate the mechanics in Go before the agent runs (and after it finishes).** Checkout provisioning, native-filesystem enforcement, delta bundle fan-out/fan-in, provider substitution, and epic consolidation belong in deterministic hub/daemon code so dispatched agents spend their tokens exclusively on the actual engineering task.
 - **Optimize for wall time and zero wasted retries.** Fail fast on invariant violations, avoid redundant network/remote hops (e.g. direct/relay transfers over git remote pushes, local fast paths for same-host guests), and never leave an agent burning tokens on a misconfigured environment.
 
 ## Verification

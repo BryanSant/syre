@@ -165,14 +165,14 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 		if task.ID == "" {
 			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this issue"}
 		}
-		if task.WorktreesCleanedAt != nil {
-			msg := "worktree was cleaned up"
+		if task.CheckoutsCleanedAt != nil {
+			msg := "checkout was cleaned up"
 			if req.Repo != "" {
-				msg = "worktree for " + req.Repo + " was cleaned up"
+				msg = "checkout for " + req.Repo + " was cleaned up"
 			}
 			return InspectResult{}, &inspectFailure{Status: http.StatusConflict, Msg: msg}
 		}
-		wt, wErr := pickWorktree(task.Worktrees, req.Repo)
+		wt, wErr := pickCheckout(task.Checkouts, req.Repo)
 		if wErr != nil {
 			return InspectResult{}, wErr
 		}
@@ -180,10 +180,10 @@ func (s *FleetService) Inspect(ctx context.Context, req InspectRequest) (Inspect
 		if req.Kind == protocol.InspectKindFile && req.Path == "" {
 			return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "path is required for kind file"}
 		}
-		if strings.TrimSpace(wt.WorktreePath) == "" {
-			return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "no worktree recorded"}
+		if strings.TrimSpace(wt.Path) == "" {
+			return InspectResult{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "no checkout recorded"}
 		}
-		return s.fetchEdge(ctx, res, task.WorkerID, "", wt.WorktreePath, req)
+		return s.fetchEdge(ctx, res, task.WorkerID, "", wt.Path, req)
 	case protocol.InspectKindStderr:
 		if task.ID == "" {
 			return InspectResult{}, &inspectFailure{Status: http.StatusNotFound, Msg: "no run recorded for this issue"}
@@ -501,9 +501,9 @@ func flattenLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-func pickWorktree(wts []store.TaskWorktree, repo string) (store.TaskWorktree, error) {
+func pickCheckout(wts []store.TaskCheckout, repo string) (store.TaskCheckout, error) {
 	if len(wts) == 0 {
-		return store.TaskWorktree{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "no worktree recorded"}
+		return store.TaskCheckout{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "no checkout recorded"}
 	}
 	repo = strings.TrimSpace(repo)
 	if repo == "" {
@@ -514,14 +514,14 @@ func pickWorktree(wts []store.TaskWorktree, repo string) (store.TaskWorktree, er
 		for _, w := range wts {
 			names = append(names, w.RepoName)
 		}
-		return store.TaskWorktree{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "repo is required when several bindings exist: " + strings.Join(names, ", ")}
+		return store.TaskCheckout{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "repo is required when several bindings exist: " + strings.Join(names, ", ")}
 	}
 	for _, w := range wts {
 		if strings.EqualFold(w.RepoName, repo) {
 			return w, nil
 		}
 	}
-	return store.TaskWorktree{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "no worktree recorded for repo " + repo}
+	return store.TaskCheckout{}, &inspectFailure{Status: http.StatusBadRequest, Msg: "no checkout recorded for repo " + repo}
 }
 
 func (s *FleetService) fetchEdge(ctx context.Context, res InspectResult, workerID, chatID, workdir string, req InspectRequest) (InspectResult, error) {

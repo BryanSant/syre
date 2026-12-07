@@ -51,7 +51,7 @@ Project ── Initiative ── Epic ── Issue
   Orchestrator one-off) stays allowed; it belongs to a project and has no lease or DAG.
 
 `Workspace` and `Space` go away (pre-1.0: no migration). The project's repo registry replaces
-`repos`; per-machine checkouts and worktrees become facts the daemons report (see PRD §5.5
+`repos`; per-machine checkouts become facts the daemons report (see PRD §5.5
 locality) instead of taxonomy rows.
 
 ## Repo registry and bindings

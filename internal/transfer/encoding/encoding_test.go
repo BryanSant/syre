@@ -95,7 +95,7 @@ func TestForKindAndUnknown(t *testing.T) {
 }
 
 func TestCorruptStream(t *testing.T) {
-	data := bytes.Repeat([]byte("worktree file contents\n"), 100_000)
+	data := bytes.Repeat([]byte("checkout file contents\n"), 100_000)
 	good := encode(t, protocol.TransferEncodingZstd, 1, data)
 	cases := map[string][]byte{
 		"not zstd":  []byte("this is plainly not a zstd frame, just some text"),
@@ -192,9 +192,9 @@ func TestLargeWindowRefused(t *testing.T) {
 
 // --- benchmark ----------------------------------------------------------------
 
-// worktreeTarball tars this repository's working tree the way a worktree transfer
+// checkoutTarball tars this repository's working tree the way a checkout transfer
 // would see it: no .git, and no build output or dependencies (node_modules, dist).
-func worktreeTarball(b *testing.B) []byte {
+func checkoutTarball(b *testing.B) []byte {
 	b.Helper()
 	root, err := filepath.Abs("../../..")
 	if err != nil {
@@ -239,10 +239,10 @@ func worktreeTarball(b *testing.B) []byte {
 	return buf.Bytes()
 }
 
-// BenchmarkWorktreeTarball reports the ratio (decoded/encoded) and MB/s of encoding
+// BenchmarkCheckoutTarball reports the ratio (decoded/encoded) and MB/s of encoding
 // and decoding a tar of this repo at zstd levels 1-3.
-func BenchmarkWorktreeTarball(b *testing.B) {
-	data := worktreeTarball(b)
+func BenchmarkCheckoutTarball(b *testing.B) {
+	data := checkoutTarball(b)
 	for _, level := range []int{1, 2, 3} {
 		name := "level" + string(rune('0'+level))
 		encoded := encode(b, protocol.TransferEncodingZstd, level, data)

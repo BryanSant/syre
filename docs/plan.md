@@ -37,7 +37,7 @@ syre/
 ├── internal/
 │   ├── auth/                     # Fleet bearer token, browser session cookie, Tailscale headers
 │   ├── config/                   # Controller & worker TOML + env + flag configuration
-│   ├── gitutil/                  # Worktree create/cleanup, base SHA, diff --stat & commit summary
+│   ├── gitutil/                  # Checkout create/cleanup, base SHA, diff --stat & commit summary
 │   ├── protocol/                 # Shared WS JSON control envelopes & binary PTY frame codec
 │   ├── store/
 │   │   ├── store.go              # Swappable Store interfaces & domain models
@@ -60,7 +60,7 @@ syre/
 │   │   └── gemini.go             # Google Gemini API provider
 │   └── worker/
 │       ├── daemon.go             # Outbound WS client, reconnect backoff, heartbeat, task re-adoption
-│       ├── runner.go             # Task execution lifecycle, worktree hook, telemetry & exit reporting
+│       ├── runner.go             # Task execution lifecycle, checkout hook, telemetry & exit reporting
 │       ├── pty.go                # Cross-platform PtyProcess interface
 │       ├── pty_unix.go           # creack/pty + PGID signal escalation (build: !windows)
 │       ├── pty_windows.go        # conpty + Windows Job Object cleanup (build: windows)
@@ -99,7 +99,7 @@ syre/
 
 ## 3. Data Model & SQLite Schema
 
-> **Taxonomy replacement ([design/work.md](./design/work.md), [design/autopilot.md](./design/autopilot.md)).** The Space / Workspace / Repo / Worktree taxonomy is replaced (no migration pre-1.0). The old `spaces`, `workspaces`, and taxonomy `repos`/`worktrees` tables go away (per-machine checkouts and worktrees become daemon-reported facts). In Phases A1–A6, the hub SQLite schema adds: `projects`, `repos` (per-project repo registry), `issues`, `issue_edges` (`blocked_by` DAG), `leases`, `attempts`, `artifacts` (index of daemon-held artifacts), `directives`, and `external_refs`.
+> **Taxonomy replacement ([design/work.md](./design/work.md), [design/autopilot.md](./design/autopilot.md)).** The Space / Workspace / Repo / Worktree taxonomy is replaced (no migration pre-1.0). The old `spaces`, `workspaces`, and taxonomy `repos`/`worktrees` tables go away (per-machine checkouts become daemon-reported facts). In Phases A1–A6, the hub SQLite schema adds: `projects`, `repos` (per-project repo registry), `issues`, `issue_edges` (`blocked_by` DAG), `leases`, `attempts`, `artifacts` (index of daemon-held artifacts), `directives`, and `external_refs`.
 
 ### 3.1 Swappable Storage Interface (`internal/store/store.go`)
 
@@ -241,7 +241,7 @@ Envelope: `{"type": "<msg_type>", "id": "<optional_req_id>", "ts": "<rfc3339>", 
 | :--- | :--- | :--- |
 | Worker → Controller | `worker.hello` | `worker` metadata + `active_tasks: [{task_id, status, started_at}]` (enables restart re-adoption) |
 | Worker → Controller | `worker.heartbeat` | `active_task_ids`, `loadavg` |
-| Controller → Worker | `task.start` | `task_id`, `agent`, `workdir`, `branch`, `use_worktree`, `prompt`, `mode`, `permission_mode`, `timeout_seconds`, `cols`, `rows` |
+| Controller → Worker | `task.start` | `task_id`, `agent`, `workdir`, `branch`, `use_checkout`, `prompt`, `mode`, `permission_mode`, `timeout_seconds`, `cols`, `rows` |
 | Controller → Worker | `task.cancel` | `task_id` |
 | Controller → Worker | `task.steer` | `task_id`, `input_text`, `append_newline` |
 | Worker → Controller | `task.status` | `task_id`, `status`, `effective_dir`, `exit_code?`, `summary?`, `git_summary?` |
@@ -344,9 +344,9 @@ type AgentDriver interface {
 - **`mock` (`mock.go`):**
   - Enabled in tests or via `--enable-mock-driver`; emits predictable colored ANSI frames, waits for optional stdin in `interactive` mode, and emits structured milestones + summary.
 
-### 5.4 Workdir & Git Worktree Lifecycle (`internal/gitutil`)
+### 5.4 Workdir & Checkout Lifecycle (`internal/gitutil`)
 1. If worker has `--allowed-roots` configured (opt-in sandboxing), verify `filepath.EvalSymlinks(workdir)` is contained within an allowed root; otherwise allow any existing path.
-2. If `branch != ""` and `use_worktree == true` and `workdir` is inside a git repo:
+2. If `branch != ""` and `use_checkout == true` and `workdir` is inside a git repo:
    - Record `base_sha = git rev-parse HEAD`.
    - Create a checkout at `<workdir root>/.syre/checkouts/<task sid>/<repo>` on `branch` (a local clone of the repo, `design/checkouts.md`).
    - Run agent with `effective_dir` set to the checkout path.
@@ -446,7 +446,7 @@ Phases 1–4 of the original roadmap (daemon and PTY core; hub, store, scheduler
 
 ### Phase A4: Verification gate, self-repair and cross-agent review
 
-- Daemon verification gate: when a worker finishes, `syred` runs the issue's `verify_cmd` (in the one binding's worktree, else once in `<workdir root>/.syre/checkouts/<issue sid>`), then each binding's pipeline gate steps (the repo's hub-stored pipeline, else `.syre/pipeline.toml` at the worktree's base commit) in that repo's worktree, stopping at the first failure. The digest records the failing step's command, name and exit, with passed/failed summed and the failure tail labelled with the step name ([design/factory.md](./design/factory.md)).
+- Daemon verification gate: when a worker finishes, `syred` runs the issue's `verify_cmd` (in the one binding's checkout, else once in `<workdir root>/.syre/checkouts/<issue sid>`), then each binding's pipeline gate steps (the repo's hub-stored pipeline, else `.syre/pipeline.toml` at the checkout's base commit) in that repo's checkout, stopping at the first failure. The digest records the failing step's command, name and exit, with passed/failed summed and the failure tail labelled with the step name ([design/factory.md](./design/factory.md)).
 - Self-repair loop: on verification failure with `attempt < retry_limit` (default 2), `syred` sends the compact failure tail back into the same worker session as the next prompt at zero Orchestrator token cost; on exhausted retries, transition to `failed` (or `awaiting_decision` when `escalate_on_blocker`) and push the digest.
 - Cross-agent review: when `cross_review` is enabled and verification passes, dispatch a review run on a different agent or model to check the diff against acceptance items; `changes-requested` loops back to the author session like a verify failure, and `approve` proceeds to delivery ([design/delivery.md](./design/delivery.md)).
 
@@ -624,7 +624,7 @@ Built alongside 5a (open requests are questions with an action attached).
    - `protocol`: binary frame encode/decode fuzz & edge cases.
    - `store/sqlite`: CRUD, WAL concurrency, stale worker offline marking, chat persistence.
    - `scheduler`: selector matching, `sandboxed` vs `full_access` isolation rules, queue draining.
-   - `gitutil`: temporary git repo worktree creation, commit diff stat extraction.
+   - `gitutil`: temporary git repo checkout creation, commit diff stat extraction.
 2. **Integration Tests (`go test -race ./internal/controller/...`):**
    - Spins up in-process `syre` + `syred` over loopback WebSocket with `mock` driver to test full lifecycle: dispatch, subscribe/replay/unsubscribe ref-counting, interactive stdin, cancel PGID cleanup, and controller restart re-adoption.
 3. **Frontend Tests & E2E:**

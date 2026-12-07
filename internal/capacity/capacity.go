@@ -29,7 +29,7 @@ const SmallClassPeakMB = 1024
 const UnknownTaskPeakMB = 3072
 
 // DiskSurvivalReserveGB is the minimum free root-volume disk space kept as a survival
-// floor so worktrees, builds, and logs cannot fill the disk.
+// floor so checkouts, builds, and logs cannot fill the disk.
 const DiskSurvivalReserveGB = 5
 
 // ShedWeight is the weight of a machine cooling down after a shed.

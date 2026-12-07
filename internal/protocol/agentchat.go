@@ -88,9 +88,9 @@ type AgentChatOpen struct {
 	IssueSID string            `json:"issue_sid,omitempty"`
 	Bindings []TaskRepoBinding `json:"bindings,omitempty"`
 	// VerifyCmd is the issue's own verify_cmd. When an issue chat's turn ends OK syred
-	// runs the issue gate: this command first (in the worktree when the issue has one
+	// runs the issue gate: this command first (in the checkout when the issue has one
 	// binding, else in the issue workdir), then each binding's pipeline gate steps
-	// (TaskRepoBinding.Pipeline, else .syre/pipeline.toml at the worktree's base
+	// (TaskRepoBinding.Pipeline, else .syre/pipeline.toml at the checkout's base
 	// commit). Every step must pass; with neither there is no gate.
 	VerifyCmd string `json:"verify_cmd,omitempty"`
 	// VerifyTimeoutSeconds bounds the whole gate run (0 uses syred's default 20m).
@@ -105,9 +105,9 @@ type AgentChatOpen struct {
 	// Snapshots, when set, makes syred snapshot the chat's checkouts as each turn starts
 	// and ends (protocol/snapshot.go; nil: no snapshots).
 	Snapshots *TurnSnapshotSpec `json:"snapshots,omitzero"`
-	// EngineWorktrees is filled by syred after provisioning, for in-process engines.
+	// EngineCheckouts is filled by syred after provisioning, for in-process engines.
 	// The hub does not send it.
-	EngineWorktrees []TaskWorktree `json:"-"`
+	EngineCheckouts []TaskCheckout `json:"-"`
 	// EngineWorkspaceRoots is filled by syred before opening the engine with the
 	// machine-local workspace root boundaries resolved for this session's Cwd
 	// (SYR-QMZXW). The hub does not send it.
@@ -315,10 +315,10 @@ type AgentChatEvent struct {
 	Model        string       `json:"model,omitempty"`
 	Effort       string       `json:"effort,omitempty"`
 	ApprovalMode ApprovalMode `json:"approval_mode,omitempty"`
-	// Workdir and Worktrees are populated on session_ready for issue-backed chats
-	// after syred provisions per-binding worktrees.
+	// Workdir and Checkouts are populated on session_ready for issue-backed chats
+	// after syred provisions per-binding checkouts.
 	Workdir   string         `json:"workdir,omitempty"`
-	Worktrees []TaskWorktree `json:"worktrees,omitempty"`
+	Checkouts []TaskCheckout `json:"checkouts,omitempty"`
 	// Digest is populated on turn_end, error, and elicitation events for issue-backed chats.
 	Digest *RunDigest `json:"digest,omitzero"`
 }

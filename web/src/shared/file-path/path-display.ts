@@ -9,7 +9,7 @@
 export interface PathRoot {
   /** The repo's top-level folder on the worker. */
   path: string;
-  /** What the path is shown from: the repo's name (a worktree's main repo). */
+  /** What the path is shown from: the repo's name (a checkout's repo). */
   name: string;
 }
 

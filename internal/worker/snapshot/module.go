@@ -107,7 +107,7 @@ func (m *Module) capture(ctx context.Context, opID string, r protocol.SnapshotCa
 	if err != nil {
 		return fail(err)
 	}
-	snap, err := gitutil.CreateWorktreeSnapshot(ctx, dir, ref, gitutil.SnapshotOptions{Kind: gitutil.SnapshotCapture,
+	snap, err := gitutil.CreateCheckoutSnapshot(ctx, dir, ref, gitutil.SnapshotOptions{Kind: gitutil.SnapshotCapture,
 		Limits: gitutil.SnapshotLimits{MaxFileBytes: gitutil.CaptureMaxFileBytes, MaxTotalBytes: gitutil.CaptureMaxTotalBytes},
 		Budget: gitutil.CaptureBudget})
 	defer func() {
@@ -350,7 +350,7 @@ func (m *Module) revert(ctx context.Context, p protocol.SnapshotRestore, r proto
 	if !gitutil.ValidObjectName(r.Target) {
 		return restoreFailure(r.Repo, fmt.Errorf("invalid restore of %s", r.Repo))
 	}
-	dir, err := m.host.ValidateDir(r.Worktree)
+	dir, err := m.host.ValidateDir(r.Checkout)
 	if err != nil {
 		return restoreFailure(r.Repo, err)
 	}
@@ -376,17 +376,17 @@ func (m *Module) remove(ctx context.Context, r protocol.SnapshotRestoreRepo) pro
 	if err != nil {
 		return restoreFailure(r.Repo, err)
 	}
-	l, ok := gitutil.SplitCheckoutPath(r.Worktree)
+	l, ok := gitutil.SplitCheckoutPath(r.Checkout)
 	if !ok || l.Kind != gitutil.CheckoutsDir || !sameDir(l.Root, root) {
-		return restoreFailure(r.Repo, fmt.Errorf("%s is not a checkout a restore makes", r.Worktree))
+		return restoreFailure(r.Repo, fmt.Errorf("%s is not a checkout a restore makes", r.Checkout))
 	}
-	if _, err := os.Lstat(r.Worktree); errors.Is(err, os.ErrNotExist) {
-		return protocol.SnapshotRestoredRepo{Repo: r.Repo, Path: r.Worktree}
+	if _, err := os.Lstat(r.Checkout); errors.Is(err, os.ErrNotExist) {
+		return protocol.SnapshotRestoredRepo{Repo: r.Repo, Path: r.Checkout}
 	}
-	if err := gitutil.RemoveCheckout(ctx, r.Worktree, false); err != nil {
+	if err := gitutil.RemoveCheckout(ctx, r.Checkout, false); err != nil {
 		return restoreFailure(r.Repo, err)
 	}
-	return protocol.SnapshotRestoredRepo{Repo: r.Repo, Path: r.Worktree}
+	return protocol.SnapshotRestoredRepo{Repo: r.Repo, Path: r.Checkout}
 }
 
 // sameDir reports whether a and b name the same folder (symlinks resolved).

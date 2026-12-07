@@ -412,7 +412,7 @@ export interface AgentChatCreateRequest {
   issue_id?: string;
   repo_id?: string;
   branch?: string;
-  use_worktree?: boolean;
+  use_checkout?: boolean;
   new_task?: { title: string; kind?: string; repo_ids?: string[] };
 }
 

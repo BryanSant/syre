@@ -16,12 +16,12 @@ describe('pathParts: the base a path is shown from', () => {
     expect(p.absolute).toBe('/Users/bsant/src/oss/syre/foo.txt');
   });
 
-  it('names a worktree by its repo, whatever its folder is called', () => {
+  it('names a checkout by its repo, whatever its folder is called', () => {
     const roots: PathRoots = {
       home: '/Users/bsant',
-      roots: [{ path: '/Users/bsant/.syre/worktrees/t7qk3m/syre', name: 'syre' }],
+      roots: [{ path: '/Users/bsant/src/.syre/checkouts/t7qk3m/syre', name: 'syre' }],
     };
-    expect(fullText(pathParts('/Users/bsant/.syre/worktrees/t7qk3m/syre/web/a.ts', roots))).toBe(
+    expect(fullText(pathParts('/Users/bsant/src/.syre/checkouts/t7qk3m/syre/web/a.ts', roots))).toBe(
       'syre/web/a.ts',
     );
   });

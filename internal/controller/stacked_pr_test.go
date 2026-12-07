@@ -47,7 +47,7 @@ func TestStackedPROpensOnBlockerBranchAndRetargetsAfterMerge(t *testing.T) {
 	mkTask := func(id string, tk store.Issue) {
 		_ = e.th.st.CreateTask(ctx, store.Task{ID: id, WorkerID: "w1", Agent: "mock", ProjectID: proj.ID, RepoID: repo.ID, IssueID: tk.ID,
 			Workdir: "/r/" + id, Branch: "syre/" + tk.SID, Title: tk.Title, Prompt: tk.Title, Status: protocol.TaskStatusCompleted})
-		_ = e.th.st.UpdateTaskWorktrees(ctx, id, []store.TaskWorktree{{RepoName: "app", WorktreePath: "/r/" + id, Branch: "syre/" + tk.SID, BaseSHA: "base-" + id}})
+		_ = e.th.st.UpdateTaskCheckouts(ctx, id, []store.TaskCheckout{{RepoName: "app", Path: "/r/" + id, Branch: "syre/" + tk.SID, BaseSHA: "base-" + id}})
 	}
 	mkTask("t-a", a)
 	mkTask("t-b", b)

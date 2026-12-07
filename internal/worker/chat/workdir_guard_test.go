@@ -27,7 +27,7 @@ func TestWorkdirAutoApproveInWorkdirVsEscalateOutside(t *testing.T) {
 		opts: protocol.AgentChatOpen{
 			Cwd:                workdir,
 			AutoApproveWorkdir: true,
-			EngineWorktrees:    []protocol.TaskWorktree{{RepoName: "demo", WorktreePath: demoDir}},
+			EngineCheckouts:    []protocol.TaskCheckout{{RepoName: "demo", Path: demoDir}},
 		},
 	}
 
@@ -180,7 +180,7 @@ func TestResolveSessionWorkspaceRootsPerMachine(t *testing.T) {
 		if len(roots) != 1 || !samePath(roots[0], srcDir) {
 			t.Fatalf("managed roots = %v, want [%s]", roots, srcDir)
 		}
-		// Operations under .syre/checkouts, .syre/clones, and sibling worktrees under srcDir auto-approve.
+		// Operations under .syre/checkouts, .syre/clones, and sibling checkouts under srcDir auto-approve.
 		clonesPath := filepath.Join(srcDir, ".syre", "clones", "demo", "README.md")
 		dec := evaluateWorkdirPermissionWithHome(managedIssueDir, nil, roots, home, &protocol.AgentToolCall{
 			Name:  "Read",
@@ -200,23 +200,23 @@ func TestResolveSessionWorkspaceRootsPerMachine(t *testing.T) {
 		if len(roots) != 1 || !samePath(roots[0], projectsDir) {
 			t.Fatalf("probed roots = %v, want [%s]", roots, projectsDir)
 		}
-		// Creating/editing a sibling worktree inside ~/Projects auto-approves cleanly.
+		// Creating/editing a sibling checkout inside ~/Projects auto-approves cleanly.
 		dec := evaluateWorkdirPermissionWithHome(syreRepo, nil, roots, home, &protocol.AgentToolCall{
 			Name:  "Bash",
 			Kind:  "execute",
 			Input: `{"command":"git worktree add ../syre-wt-autopilot -b feat/autopilot"}`,
 		}, nil)
 		if !dec.Allowed || dec.HardStop {
-			t.Fatalf("expected sibling worktree creation inside ~/Projects to auto-approve, got %+v", dec)
+			t.Fatalf("expected sibling checkout creation inside ~/Projects to auto-approve, got %+v", dec)
 		}
-		// Cleaning up a sibling worktree strictly inside ~/Projects auto-approves.
+		// Cleaning up a sibling checkout strictly inside ~/Projects auto-approves.
 		decRmSibling := evaluateWorkdirPermissionWithHome(syreRepo, nil, roots, home, &protocol.AgentToolCall{
 			Name:  "Bash",
 			Kind:  "execute",
 			Input: `{"command":"rm -rf ../syre-wt-autopilot"}`,
 		}, nil)
 		if !decRmSibling.Allowed || decRmSibling.HardStop {
-			t.Fatalf("expected sibling worktree cleanup inside ~/Projects to auto-approve, got %+v", decRmSibling)
+			t.Fatalf("expected sibling checkout cleanup inside ~/Projects to auto-approve, got %+v", decRmSibling)
 		}
 	})
 

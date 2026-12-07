@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// One state file per checkout, so suites running in two worktrees at once never read each
+// One state file per checkout, so suites running in two checkouts at once never read each
 // other's hub.
 export const E2E_STATE_FILE = path.join(
   os.tmpdir(),
@@ -201,7 +201,7 @@ function flagValue(args: string[], name: string): string {
  * Runs `syred join <hub> <code> --foreground` with its own state dir. Its identity and
  * credential stay out of the developer's ~/.syre, and it never runs (or reads the
  * logins of) the host's real agent CLIs: only mock accounts.
- * Workdir and checkout roots point at a temp directory so issue worktrees and clones
+ * Workdir and checkout roots point at a temp directory so issue checkouts and clones
  * are not created under the developer's ~/src. Pass --allowed-roots to override.
  */
 export function spawnJoin(
@@ -328,7 +328,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   // The worker joins like a manual machine: a one-time code buys its own credential
   // (SYR-RK9YD); --foreground runs it here instead of installing a service.
   const code = await createJoinCode(baseURL, cookieHeader).catch(failed);
-  // The e2e workspace is the only checkout root (issue worktrees and clones land there);
+  // The e2e workspace is the only checkout root (issue checkouts and clones land there);
   // the specs' repositories are an allowed root too. Nothing here is the developer's ~/src
   // or the machine's temp directory.
   const worker = spawnJoin(syredBin, repoRoot, baseURL, code, path.join(tmpDir, 'state'), [

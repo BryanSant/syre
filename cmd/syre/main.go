@@ -551,7 +551,7 @@ func newDispatchCmd() *cobra.Command {
 	addClientFlags(cmd, &url, &token)
 	cmd.Flags().StringVar(&agent, "agent", "claude", "Agent driver (claude, agy, grok, mock)")
 	cmd.Flags().StringVar(&repoPath, "repo", ".", "Repository / working directory path on worker")
-	cmd.Flags().StringVar(&branch, "branch", "", "Optional git branch (creates isolated worktree)")
+	cmd.Flags().StringVar(&branch, "branch", "", "Optional git branch (creates isolated checkout)")
 	cmd.Flags().StringVar(&prompt, "prompt", "", "Task prompt")
 	cmd.Flags().StringVar(&workerID, "worker", "", "Target worker (id or m- sid)")
 	cmd.Flags().StringVar(&hostGroup, "host-group", "", "Target host group")

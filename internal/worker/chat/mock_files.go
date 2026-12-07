@@ -14,7 +14,7 @@ import (
 // The mock engine's file directives: a prompt line "mock_write <path> <content>" writes
 // the file (creating its folders), "mock_delete <path>" deletes it, "mock_rename <from>
 // <to>" renames one, and "mock_commit <message>" commits everything so far, in the chat's
-// first worktree (else its cwd). Tests of turn snapshots script a turn's changes with
+// first checkout (else its cwd). Tests of turn snapshots script a turn's changes with
 // them.
 
 const (
@@ -61,12 +61,12 @@ func directives(line string) []string {
 	return out
 }
 
-// resolveConflicts resolves the merge in progress in the chat's first worktree by keeping
+// resolveConflicts resolves the merge in progress in the chat's first checkout by keeping
 // both sides of each conflict (ours, then theirs), and commits it.
 func (s *mockSession) resolveConflicts(ctx context.Context) error {
 	dir := s.opts.Cwd
-	if len(s.opts.EngineWorktrees) > 0 && s.opts.EngineWorktrees[0].WorktreePath != "" {
-		dir = s.opts.EngineWorktrees[0].WorktreePath
+	if len(s.opts.EngineCheckouts) > 0 && s.opts.EngineCheckouts[0].Path != "" {
+		dir = s.opts.EngineCheckouts[0].Path
 	}
 	git := func(args ...string) (string, error) {
 		out, err := executil.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "user.name=Mock", "-c", "user.email=mock@example.com"}, args...)...).CombinedOutput()
@@ -125,8 +125,8 @@ func hasFileDirectives(text string) bool {
 func (s *mockSession) applyFileDirectives(text string) error {
 	text = ownText(text)
 	dir := s.opts.Cwd
-	if len(s.opts.EngineWorktrees) > 0 && s.opts.EngineWorktrees[0].WorktreePath != "" {
-		dir = s.opts.EngineWorktrees[0].WorktreePath
+	if len(s.opts.EngineCheckouts) > 0 && s.opts.EngineCheckouts[0].Path != "" {
+		dir = s.opts.EngineCheckouts[0].Path
 	}
 	if dir == "" {
 		return errors.New("no folder to edit")

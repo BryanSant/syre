@@ -130,7 +130,7 @@ func TestCheckoutPrepEndToEnd(t *testing.T) {
 	waitFor(t, 10*time.Second, "the prep recorded on the hub", func() bool {
 		tasks, _ := cs.st.ListTasksByIssue(ctx, ok.ID)
 		for _, tk := range tasks {
-			for _, wt := range tk.Worktrees {
+			for _, wt := range tk.Checkouts {
 				if wt.Prep != nil {
 					prep = wt.Prep
 				}

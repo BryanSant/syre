@@ -419,14 +419,14 @@ func (h *Hub) deliverApproved(ctx context.Context, svc *FleetService, t store.Ta
 	if res, ok, err := h.deliverConsolidated(ctx, t); ok {
 		return res, err
 	}
-	if len(t.Worktrees) > 1 {
+	if len(t.Checkouts) > 1 {
 		return h.deliverMultiRepo(ctx, svc, t, cur)
 	}
-	if len(t.Worktrees) == 1 && t.Worktrees[0].WorktreePath != "" {
-		// An issue run's directory holds its repos' worktrees; with one repo bound, its
-		// worktree and branch are what is delivered (as each repo's is with several).
-		wt := t.Worktrees[0]
-		t.EffectiveDir, t.Workdir, t.Branch = wt.WorktreePath, wt.WorktreePath, cmp.Or(wt.Branch, t.Branch)
+	if len(t.Checkouts) == 1 && t.Checkouts[0].Path != "" {
+		// An issue run's directory holds its repos' checkouts; with one repo bound, its
+		// checkout and branch are what is delivered (as each repo's is with several).
+		wt := t.Checkouts[0]
+		t.EffectiveDir, t.Workdir, t.Branch = wt.Path, wt.Path, cmp.Or(wt.Branch, t.Branch)
 	}
 	var res ReviewResult
 	cfg := h.resolveDelivery(ctx, t, true)

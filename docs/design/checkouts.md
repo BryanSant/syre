@@ -26,7 +26,7 @@ checkout discovery skips:
 | `<root>/.syre/pipelines/<run sid>/<repo>` | A pipeline run's detached checkout, removed when the run ends. |
 
 `gitutil.SplitCheckoutPath` is the one test of "a checkout's directory in the layout";
-anything that removes a checkout (`RemoveCheckout`, the `git.worktree.cleanup` message,
+anything that removes a checkout (`RemoveCheckout`, the `git.checkout.cleanup` message,
 a migration's undo) refuses every other path.
 
 ## A checkout is a local clone
@@ -60,7 +60,7 @@ with it.
 
 `gitutil.RemoveCheckout(path, keepBranch)` removes one: with `keepBranch` (the hub's
 cleanup of a done or expired issue, a fan-out cleanup) the checkout's branch is first
-pushed to its source, so its commits outlive it as a worktree's branch did; when the
+pushed to its source, so its commits outlive it; when the
 source has that branch with commits of its own the checkout is left and the error says
 so. Its `refs/syre/*` are deleted, the directory removed, and the `<sid>` directory too
 once empty. Undoing a failed launch or migration does not keep the branch.
@@ -119,9 +119,9 @@ starts:
   group. The interpreter follows the script: PowerShell for `.ps1`, `cmd` for
   `.cmd`/`.bat` on Windows, else a POSIX shell (Git Bash on Windows; the `#!` line on Linux
   and macOS). Its output is redacted and capped (16 KiB).
-- **The record**: `TaskWorktree.prep` (`protocol.CheckoutPrep`: the base, the linked files
+- **The record**: `TaskCheckout.prep` (`protocol.CheckoutPrep`: the base, the linked files
   with their source and link kind, the script's exit, duration, timeout and output) is
-  stored with the task's worktrees.
+  stored with the task's checkouts.
 - **A failure fails the dispatch** with a digest (`failure.category = "prepare"`, the
   script's last output lines), the checkout is removed, and the agent never starts in a
   half-prepared checkout. The `prepare` category's recovery ladder escalates to Decisions:

@@ -63,7 +63,7 @@ func (f receiveFixture) grant(t *testing.T, mod func(*protocol.TransferGrant)) p
 	id := ids.UUID()
 	g := protocol.TransferGrant{TransferID: id, HubID: recvHub, From: recvFrom, To: recvTo,
 		SenderKey: transferkey.Fingerprint(f.senderPub), Kind: protocol.TransferKindFiles, Encoding: protocol.TransferEncodingZstd,
-		Dest: "worktree-" + id, MaxBytes: 1 << 20, IssuedAt: now, NotAfter: now.Add(5 * time.Minute)}
+		Dest: "checkout-" + id, MaxBytes: 1 << 20, IssuedAt: now, NotAfter: now.Add(5 * time.Minute)}
 	if mod != nil {
 		mod(&g)
 	}
@@ -104,11 +104,11 @@ func session(t *testing.T, o ReceiveOptions, hello any, body []byte) ([]receiveR
 	return replies, err
 }
 
-func worktreeTar(t *testing.T) []byte {
+func checkoutTar(t *testing.T) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	body := strings.Repeat("compressible worktree data\n", 2000)
+	body := strings.Repeat("compressible checkout data\n", 2000)
 	_ = tw.WriteHeader(&tar.Header{Name: "notes.txt", Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg})
 	_, _ = tw.Write([]byte(body))
 	_ = tw.Close()
@@ -126,7 +126,7 @@ func zstdOf(t *testing.T, b []byte) []byte {
 
 func TestReceiveStagesAGrantedTransfer(t *testing.T) {
 	f := newReceiveFixture(t)
-	tb := worktreeTar(t)
+	tb := checkoutTar(t)
 	enc := zstdOf(t, tb)
 	sg := f.grant(t, nil)
 	replies, err := session(t, f.opts(), receiveHello{Grant: &sg}, enc)
@@ -142,7 +142,7 @@ func TestReceiveStagesAGrantedTransfer(t *testing.T) {
 		t.Fatalf("receipt %+v (tar %d, zstd %d)", rec, len(tb), len(enc))
 	}
 	if rec.EncodedBytes >= rec.DecodedBytes {
-		t.Fatalf("the worktree went uncompressed: %d encoded, %d decoded", rec.EncodedBytes, rec.DecodedBytes)
+		t.Fatalf("the checkout went uncompressed: %d encoded, %d decoded", rec.EncodedBytes, rec.DecodedBytes)
 	}
 }
 
@@ -199,7 +199,7 @@ func TestReceiveRefusesBadGrants(t *testing.T) {
 				o = c.opts(o)
 			}
 			sg := c.sg()
-			replies, err := session(t, o, receiveHello{Grant: &sg}, zstdOf(t, worktreeTar(t)))
+			replies, err := session(t, o, receiveHello{Grant: &sg}, zstdOf(t, checkoutTar(t)))
 			if c.want != nil && !errors.Is(err, c.want) {
 				t.Fatalf("err %v, want %v", err, c.want)
 			}
@@ -218,7 +218,7 @@ func TestReceiveRefusesBadGrants(t *testing.T) {
 
 func TestReceiveSpendsAGrantOnce(t *testing.T) {
 	f := newReceiveFixture(t)
-	enc := zstdOf(t, worktreeTar(t))
+	enc := zstdOf(t, checkoutTar(t))
 	sg := f.grant(t, nil)
 	if _, err := session(t, f.opts(), receiveHello{Grant: &sg}, enc); err != nil {
 		t.Fatal(err)
@@ -232,7 +232,7 @@ func TestReceiveSpendsAGrantOnce(t *testing.T) {
 // The cap and the encoding come from the grant only: a stream over the cap, or one
 // encoded otherwise than the grant says, fails after acceptance and stages nothing.
 func TestReceiveEnforcesTheGrantsCapAndEncoding(t *testing.T) {
-	tb := worktreeTar(t)
+	tb := checkoutTar(t)
 	cases := []struct {
 		name string
 		mod  func(*protocol.TransferGrant)
@@ -288,7 +288,7 @@ func TestReceiveChecksGrantsOnHubTime(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newReceiveFixture(t)
-			enc := zstdOf(t, worktreeTar(t))
+			enc := zstdOf(t, checkoutTar(t))
 			o := f.opts()
 			o.Now = func() time.Time { return time.Now().Add(c.skew) }
 

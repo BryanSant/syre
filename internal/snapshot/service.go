@@ -138,7 +138,7 @@ type RepoRef struct{ ID, Name string }
 // ChatTarget is a chat about to open, as SpecFor needs it.
 type ChatTarget struct {
 	ChatID, ChatSID string
-	// Managed are the repos of its Syre-managed worktrees (its bindings).
+	// Managed are the repos of its Syre-managed checkouts (its bindings).
 	Managed []RepoRef
 	// Direct is the repo of its working folder when that is a person's own checkout (nil:
 	// none, or not a known repo); Dir is the checkout's root.
@@ -146,7 +146,7 @@ type ChatTarget struct {
 	Dir    string
 }
 
-// SpecFor is what the chat's turns snapshot (nil: nothing): its managed worktrees; else
+// SpecFor is what the chat's turns snapshot (nil: nothing): its managed checkouts; else
 // the checkouts Syre restored for it (a fork's, a machine switch's); else a person's own
 // checkout when its repo opted in (RepoSettings.Direct).
 func (s *Service) SpecFor(ctx context.Context, t ChatTarget) (*protocol.TurnSnapshotSpec, error) {
@@ -248,7 +248,7 @@ func (s *Service) Record(ctx context.Context, machine string, rec protocol.TurnS
 	rows := make([]Snapshot, 0, len(rec.Repos))
 	for _, r := range rec.Repos {
 		row := Snapshot{ID: ids.UUID(), ChatID: chat.ID, ChatSID: chat.SID, TurnID: rec.TurnID, Seq: rec.Seq, RepoID: r.RepoID, Repo: r.Repo,
-			MachineID: machine, Checkout: r.Checkout, Worktree: r.Worktree, Base: r.Base, Before: r.Before, BeforeHead: r.BeforeHead,
+			MachineID: machine, Source: r.Source, Checkout: r.Checkout, Base: r.Base, Before: r.Before, BeforeHead: r.BeforeHead,
 			After: r.After, AfterHead: r.AfterHead, Error: r.Error, Skipped: r.Skipped, CreatedAt: at.UTC()}
 		if row.Base == "" {
 			row.Base = cmp.Or(firstBase(existing, r.RepoID), r.BeforeHead, r.AfterHead)
@@ -353,7 +353,7 @@ func (s *Service) Pull(ctx context.Context, id string) error {
 	if row.After != "" {
 		refs = append(refs, after)
 	}
-	msg := protocol.SnapshotPull{PullID: pullID, Checkout: row.Checkout, Refs: refs, Have: have}
+	msg := protocol.SnapshotPull{PullID: pullID, Checkout: row.Source, Refs: refs, Have: have}
 	switch err := s.fleet.Send(row.MachineID, protocol.MsgSnapshotPull, msg); {
 	case err == nil, errors.Is(err, fleet.ErrNoLink), errors.Is(err, fleet.ErrBusy):
 		return nil // asked again when the machine is current on a link
@@ -495,7 +495,7 @@ func (s *Service) finish(ctx context.Context, dir string, row Snapshot) error {
 		row.State, row.Stats, row.Files, row.StoredAt = StateStored, diff.Stats, diff.Files, at
 		s.updates.Broadcast(protocol.FleetKindTurnSnapshot, repoView(row))
 	}
-	stored := protocol.SnapshotStored{ChatSID: row.ChatSID, Seq: row.Seq, Repo: row.Repo, Checkout: row.Checkout}
+	stored := protocol.SnapshotStored{ChatSID: row.ChatSID, Seq: row.Seq, Repo: row.Repo, Checkout: row.Source}
 	if err := s.fleet.Send(row.MachineID, protocol.MsgSnapshotStored, stored); err != nil {
 		s.logger.Debug("tell a machine its turn is stored failed; its refs stay", "machine", row.MachineID, "err", err)
 	}

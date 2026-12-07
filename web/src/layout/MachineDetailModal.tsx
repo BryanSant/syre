@@ -929,7 +929,7 @@ export function MachineDetailModal(props: MachineDetailModalProps) {
           </div>
           <p class="m-0 fs-10.5 text-[var(--sy-text-muted)]">
             Override or add workspace directories on {props.worker.name} (never $HOME, /, or a drive
-            root). Auto mode allows edits, sibling worktrees, and safe commands inside the matching
+            root). Auto mode allows edits, sibling checkouts, and safe commands inside the matching
             root.
           </p>
           <Show when={workspaceRoots().length > 0}>

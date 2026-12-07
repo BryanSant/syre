@@ -82,7 +82,7 @@ func (s *FleetService) DispatchSession(ctx context.Context, req SessionRequest) 
 		}
 		return res, store.Issue{}, err
 	}
-	tk, projectID, repos, err := s.createNewTaskIssue(ctx, req.ProjectID, req.RepoID, req.IssueID, req.Branch, req.UseWorktree, nt)
+	tk, projectID, repos, err := s.createNewTaskIssue(ctx, req.ProjectID, req.RepoID, req.IssueID, req.Branch, req.UseCheckout, nt)
 	if err != nil {
 		return DispatchResult{}, tk, err
 	}
@@ -111,7 +111,7 @@ func (s *FleetService) DispatchSession(ctx context.Context, req SessionRequest) 
 // createNewTaskIssue creates the backlog issue and its repo bindings for a new task.
 // If binding fails after creating the issue, it returns the created issue and a
 // *NewTaskDispatchError so the caller can retry on the same issue.
-func (s *FleetService) createNewTaskIssue(ctx context.Context, projectRef, repoRef, issueRef, branch string, useWorktree *bool, nt *NewTaskSpec) (store.Issue, string, []store.Repo, error) {
+func (s *FleetService) createNewTaskIssue(ctx context.Context, projectRef, repoRef, issueRef, branch string, useCheckout *bool, nt *NewTaskSpec) (store.Issue, string, []store.Repo, error) {
 	title := strings.TrimSpace(nt.Title)
 	if title == "" {
 		return store.Issue{}, "", nil, fmt.Errorf("%w: new_task.title is required", store.ErrInvalidWork)
@@ -163,7 +163,7 @@ func (s *FleetService) createNewTaskIssue(ctx context.Context, projectRef, repoR
 	for i, repo := range repos {
 		b := store.IssueRepoBinding{IssueID: tk.ID, RepoID: repo.ID}
 		// The session's repo keeps the branch the user saw, so later work continues it.
-		if i == 0 && derefBool(useWorktree) {
+		if i == 0 && derefBool(useCheckout) {
 			b.TargetBranch = strings.TrimSpace(branch)
 		}
 		if err := s.store.PutIssueRepoBinding(ctx, b); err != nil {

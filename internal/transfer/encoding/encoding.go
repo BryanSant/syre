@@ -18,7 +18,7 @@ import (
 
 // DefaultLevel is the zstd level transfers use. Levels 1 and 2 are klauspost's
 // "fastest" encoder and 3 its "default" one. On a tar of this repo
-// (BenchmarkWorktreeTarball, Apple M4, one core) level 3 is 4.2x at ~400 MB/s against
+// (BenchmarkCheckoutTarball, Apple M4, one core) level 3 is 4.2x at ~400 MB/s against
 // 3.8x at ~435 MB/s; either is far faster than any link a transfer crosses, so the
 // smaller stream wins.
 const DefaultLevel = 3

@@ -15,7 +15,7 @@ import (
 type SlotBuildRequest struct {
 	Provider      string
 	SlotDir       string
-	WorktreePath  string
+	CheckoutPath  string
 	HostHome      string
 	PersistentDir bool
 	SetupMode     protocol.AgentSetupMode
@@ -103,7 +103,7 @@ func BuildSlot(req SlotBuildRequest) (envOverrides []string, cliExtraArgs []stri
 	// Compile canonical AgentProfile + workspace pre-trust metadata.
 	compiled, err := agentprofile.Compile(agentprofile.CompileInput{
 		Provider:     provName,
-		WorktreePath: req.WorktreePath,
+		CheckoutPath: req.CheckoutPath,
 		Mode:         mode,
 		Profile:      prof,
 		IssueTags:    req.IssueTags,

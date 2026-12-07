@@ -793,16 +793,16 @@ func (s *SQLiteStore) AppendTaskFollowup(ctx context.Context, id string, f store
 	return list, nil
 }
 
-func (s *SQLiteStore) UpdateTaskWorktrees(ctx context.Context, id string, worktrees []store.TaskWorktree) error {
+func (s *SQLiteStore) UpdateTaskCheckouts(ctx context.Context, id string, checkouts []store.TaskCheckout) error {
 	raw := ""
-	if len(worktrees) > 0 {
-		b, err := json.Marshal(worktrees, protocol.JSONOptions)
+	if len(checkouts) > 0 {
+		b, err := json.Marshal(checkouts, protocol.JSONOptions)
 		if err != nil {
 			return err
 		}
 		raw = string(b)
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET worktrees_json = ?, worktrees_cleaned_at = NULL WHERE id = ?`, raw, id)
+	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET checkouts_json = ?, checkouts_cleaned_at = NULL WHERE id = ?`, raw, id)
 	if err != nil {
 		return err
 	}
@@ -813,11 +813,11 @@ func (s *SQLiteStore) UpdateTaskWorktrees(ctx context.Context, id string, worktr
 	return nil
 }
 
-func (s *SQLiteStore) MarkTaskWorktreesCleaned(ctx context.Context, id string, at time.Time) error {
+func (s *SQLiteStore) MarkTaskCheckoutsCleaned(ctx context.Context, id string, at time.Time) error {
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET worktrees_cleaned_at = ? WHERE id = ?`, formatTime(at.UTC()), id)
+	res, err := s.db.ExecContext(ctx, `UPDATE tasks SET checkouts_cleaned_at = ? WHERE id = ?`, formatTime(at.UTC()), id)
 	if err != nil {
 		return err
 	}
@@ -848,14 +848,14 @@ func (s *SQLiteStore) ListTasksByIssue(ctx context.Context, issueID string) ([]s
 	return out, rows.Err()
 }
 
-func (s *SQLiteStore) ListTasksPendingWorktreeCleanup(ctx context.Context, limit int) ([]store.Task, error) {
+func (s *SQLiteStore) ListTasksPendingCheckoutCleanup(ctx context.Context, limit int) ([]store.Task, error) {
 	if limit <= 0 {
 		limit = 100
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+taskSelectColumns+`
 		FROM tasks
-		WHERE issue_id != '' AND worktrees_json != '' AND worktrees_cleaned_at IS NULL
+		WHERE issue_id != '' AND checkouts_json != '' AND checkouts_cleaned_at IS NULL
 		ORDER BY created_at ASC
 		LIMIT ?
 	`, limit)
@@ -915,7 +915,7 @@ func (s *SQLiteStore) ListActiveSessionHolders(ctx context.Context) (map[string]
 
 const taskSelectColumns = `id, sid, external_id, worker_id, project_id, repo_id,
 		       agent, model, session_kind, workdir, effective_dir, branch, mode, origin, permission_mode,
-		       orphan_policy, prompt, status, summary, git_summary_json, digest_json, followups_json, worktrees_json, worktrees_cleaned_at, exit_code,
+		       orphan_policy, prompt, status, summary, git_summary_json, digest_json, followups_json, checkouts_json, checkouts_cleaned_at, exit_code,
 		       cause_json, suspended_by, parent_chat_id,
 		       title, narration, narration_at, issue_id, issue_title,
 		       keep, compacted_at, created_at, started_at, completed_at, peak_rss_mb, peak_cpu_pct, work_key, work_kind, client, issue_from, parent_task_id,
@@ -927,8 +927,8 @@ func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 		workerID         sql.NullString
 		perm             string
 		followupsJSON    string
-		worktreesJSON    string
-		worktreesCleaned sql.NullString
+		checkoutsJSON    string
+		checkoutsCleaned sql.NullString
 		exitCode         sql.NullInt64
 		cause            string
 		createdAt        string
@@ -943,7 +943,7 @@ func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 	if err := scanner.Scan(
 		&t.ID, &t.SID, &t.ExternalID, &workerID, &t.ProjectID, &t.RepoID,
 		&t.Agent, &t.Model, &t.SessionKind, &t.Workdir, &t.EffectiveDir, &t.Branch, &t.Mode, &t.Origin, &perm,
-		&t.OrphanPolicy, &t.Prompt, &t.Status, &t.Summary, &t.GitSummaryJSON, &t.DigestJSON, &followupsJSON, &worktreesJSON, &worktreesCleaned, &exitCode,
+		&t.OrphanPolicy, &t.Prompt, &t.Status, &t.Summary, &t.GitSummaryJSON, &t.DigestJSON, &followupsJSON, &checkoutsJSON, &checkoutsCleaned, &exitCode,
 		&cause, &t.SuspendedBy, &t.ParentChatID,
 		&t.Title, &t.Narration, &narrationAt, &t.IssueID, &t.IssueTitle,
 		&keep, &compactedAt, &createdAt, &startedAt, &completedAt, &t.PeakRSSMB, &t.PeakCPUPct, &t.WorkKey, &t.WorkKind, &t.Client, &t.IssueFrom, &t.ParentTaskID,
@@ -959,10 +959,10 @@ func scanTask(scanner interface{ Scan(...any) error }) (store.Task, error) {
 	if strings.TrimSpace(followupsJSON) != "" {
 		_ = json.Unmarshal([]byte(followupsJSON), &t.Followups, protocol.JSONOptions)
 	}
-	if strings.TrimSpace(worktreesJSON) != "" {
-		_ = json.Unmarshal([]byte(worktreesJSON), &t.Worktrees, protocol.JSONOptions)
+	if strings.TrimSpace(checkoutsJSON) != "" {
+		_ = json.Unmarshal([]byte(checkoutsJSON), &t.Checkouts, protocol.JSONOptions)
 	}
-	t.WorktreesCleanedAt = parseTimePtr(worktreesCleaned)
+	t.CheckoutsCleanedAt = parseTimePtr(checkoutsCleaned)
 	t.Cause = parseCause(cause)
 	if exitCode.Valid {
 		ec := int(exitCode.Int64)

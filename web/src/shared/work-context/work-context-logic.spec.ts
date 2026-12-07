@@ -248,8 +248,8 @@ describe('work context data', () => {
   });
 
   it('a new task asks the hub to create its issue with the repo bindings (SYR-177GB)', () => {
-    const sel: WorkContextSelection = { projectId: 'p1', newTaskTitle: ' Fix the flaky test ', repoIds: ['r2', 'r1'], paths: [], branch: 'fix-the-flaky-test', worktree: true, kind: 'chat', cwd: '/src/web', problem: '' };
-    expect(dispatchFields(sel)).toMatchObject({ project_id: 'p1', issue_id: undefined, new_task: { title: 'Fix the flaky test', repo_ids: ['r2', 'r1'] }, repo_id: 'r2', branch: 'fix-the-flaky-test', use_worktree: true });
+    const sel: WorkContextSelection = { projectId: 'p1', newTaskTitle: ' Fix the flaky test ', repoIds: ['r2', 'r1'], paths: [], branch: 'fix-the-flaky-test', checkout: true, kind: 'chat', cwd: '/src/web', problem: '' };
+    expect(dispatchFields(sel)).toMatchObject({ project_id: 'p1', issue_id: undefined, new_task: { title: 'Fix the flaky test', repo_ids: ['r2', 'r1'] }, repo_id: 'r2', branch: 'fix-the-flaky-test', use_checkout: true });
     // A typed folder only: no bindings.
     expect(dispatchFields({ ...sel, repoIds: [], paths: ['/tmp/x'] }).new_task).toEqual({ title: 'Fix the flaky test' });
     // An existing issue wins; no project or a blank line: no new task.
@@ -259,19 +259,19 @@ describe('work context data', () => {
   });
 
   it('fills the dispatch fields', () => {
-    const sel: WorkContextSelection = { projectId: 'p1', issueId: 't1', repoIds: ['r1', 'r2'], paths: [], branch: ' feat/x ', worktree: true, workerId: 'b', kind: 'chat', cwd: '/src/syre', problem: '' };
-    expect(dispatchFields(sel)).toEqual({ worker_selector: { worker_id: 'b' }, project_id: 'p1', issue_id: 't1', repo_id: 'r1', repo_path: '/src/syre', branch: 'feat/x', use_worktree: true });
-    // No worktree, or no branch: the session works in the checkout itself.
-    expect(dispatchFields({ ...sel, worktree: false })).toMatchObject({ branch: undefined, use_worktree: false });
-    expect(dispatchFields({ ...sel, branch: '' })).toMatchObject({ branch: undefined, use_worktree: false });
-    expect(dispatchFields({ projectId: '', repoIds: [], paths: [], worktree: true, kind: 'terminal', cwd: '', problem: '' })).toEqual({
+    const sel: WorkContextSelection = { projectId: 'p1', issueId: 't1', repoIds: ['r1', 'r2'], paths: [], branch: ' feat/x ', checkout: true, workerId: 'b', kind: 'chat', cwd: '/src/syre', problem: '' };
+    expect(dispatchFields(sel)).toEqual({ worker_selector: { worker_id: 'b' }, project_id: 'p1', issue_id: 't1', repo_id: 'r1', repo_path: '/src/syre', branch: 'feat/x', use_checkout: true });
+    // No Syre checkout, or no branch: the session works in the person's own checkout.
+    expect(dispatchFields({ ...sel, checkout: false })).toMatchObject({ branch: undefined, use_checkout: false });
+    expect(dispatchFields({ ...sel, branch: '' })).toMatchObject({ branch: undefined, use_checkout: false });
+    expect(dispatchFields({ projectId: '', repoIds: [], paths: [], checkout: true, kind: 'terminal', cwd: '', problem: '' })).toEqual({
       worker_selector: undefined,
       project_id: undefined,
       issue_id: undefined,
       repo_id: undefined,
       repo_path: '~',
       branch: undefined,
-      use_worktree: false,
+      use_checkout: false,
     });
   });
 });

@@ -168,7 +168,7 @@ func TestQueuedPayloadSurvivesRestart(t *testing.T) {
 	t.Parallel()
 	th1 := newTestHub(t)
 	ctx := context.Background()
-	noWorktree := false
+	noCheckout := false
 	timeout := 123
 	res, err := th1.svc.DispatchTask(ctx, DispatchRequest{
 		Agent:          "mock",
@@ -176,7 +176,7 @@ func TestQueuedPayloadSurvivesRestart(t *testing.T) {
 		SessionKind:    "chat",
 		RepoPath:       "/repo",
 		Branch:         "feat/x",
-		UseWorktree:    &noWorktree,
+		UseCheckout:    &noCheckout,
 		Prompt:         "persist me",
 		Mode:           protocol.TaskModeOneshot,
 		TimeoutSeconds: &timeout,
@@ -195,7 +195,7 @@ func TestQueuedPayloadSurvivesRestart(t *testing.T) {
 	env := fw.expect(protocol.MsgTaskStart, 3*time.Second)
 	p, _ := protocol.DecodePayload[protocol.TaskStartPayload](env)
 	if p.TaskID != res.TaskID || p.Model != "mock-large" || p.SessionKind != "chat" ||
-		p.UseWorktree || p.TimeoutSeconds != 123 || p.Branch != "feat/x" || p.Prompt != "persist me" {
+		p.UseCheckout || p.TimeoutSeconds != 123 || p.Branch != "feat/x" || p.Prompt != "persist me" {
 		t.Fatalf("payload not preserved across restart: %+v", p)
 	}
 }

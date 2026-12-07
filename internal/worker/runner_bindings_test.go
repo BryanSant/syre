@@ -35,7 +35,7 @@ func initTestRepo(t *testing.T, dir, branch string) {
 	run("commit", "-m", "init")
 }
 
-func TestRunnerMultiRepoIssueWorktreesAndCleanup(t *testing.T) {
+func TestRunnerMultiRepoIssueCheckoutsAndCleanup(t *testing.T) {
 	workdirRoot := t.TempDir()
 	// Repo A: already checked out locally under workdirRoot.
 	repoA := filepath.Join(workdirRoot, "checkouts", "api")
@@ -122,32 +122,32 @@ func TestRunnerMultiRepoIssueWorktreesAndCleanup(t *testing.T) {
 	if last.EffectiveDir != wantIssueDir {
 		t.Fatalf("EffectiveDir = %q, want %q", last.EffectiveDir, wantIssueDir)
 	}
-	if len(last.Worktrees) != 2 {
-		t.Fatalf("expected 2 reported worktrees, got %+v", last.Worktrees)
+	if len(last.Checkouts) != 2 {
+		t.Fatalf("expected 2 reported checkouts, got %+v", last.Checkouts)
 	}
 
-	// Verify both worktrees exist under <workdirRoot>/.syre/checkouts/SYR-MULTI/<repoName> on their target branches.
+	// Verify both checkouts exist under <workdirRoot>/.syre/checkouts/SYR-MULTI/<repoName> on their target branches.
 	wantWT := map[string]string{
 		"api": "feat/multi-api",
 		"web": "feat/multi-web",
 	}
-	for _, wt := range last.Worktrees {
+	for _, wt := range last.Checkouts {
 		wantBranch, ok := wantWT[wt.RepoName]
 		if !ok {
-			t.Fatalf("unexpected worktree repo %q", wt.RepoName)
+			t.Fatalf("unexpected checkout repo %q", wt.RepoName)
 		}
-		if wt.WorktreePath != filepath.Join(wantIssueDir, wt.RepoName) {
-			t.Errorf("worktree path = %q, want %q", wt.WorktreePath, filepath.Join(wantIssueDir, wt.RepoName))
+		if wt.Path != filepath.Join(wantIssueDir, wt.RepoName) {
+			t.Errorf("checkout path = %q, want %q", wt.Path, filepath.Join(wantIssueDir, wt.RepoName))
 		}
 		if wt.Branch != wantBranch {
-			t.Errorf("worktree branch = %q, want %q", wt.Branch, wantBranch)
+			t.Errorf("checkout branch = %q, want %q", wt.Branch, wantBranch)
 		}
-		out, err := exec.Command("git", "-C", wt.WorktreePath, "rev-parse", "--abbrev-ref", "HEAD").Output()
+		out, err := exec.Command("git", "-C", wt.Path, "rev-parse", "--abbrev-ref", "HEAD").Output()
 		if err != nil {
-			t.Fatalf("git rev-parse in %s: %v", wt.WorktreePath, err)
+			t.Fatalf("git rev-parse in %s: %v", wt.Path, err)
 		}
 		if got := string(out); got != wantBranch+"\n" {
-			t.Errorf("worktree %s checked out on %q, want %q", wt.RepoName, got, wantBranch)
+			t.Errorf("checkout %s checked out on %q, want %q", wt.RepoName, got, wantBranch)
 		}
 	}
 
@@ -159,16 +159,16 @@ func TestRunnerMultiRepoIssueWorktreesAndCleanup(t *testing.T) {
 
 	// Remove both checkouts: directories removed, parent issue dir pruned, branches kept
 	// in the repositories they were cloned from.
-	for _, wt := range last.Worktrees {
-		if err := gitutil.RemoveCheckout(context.Background(), wt.WorktreePath, true); err != nil {
+	for _, wt := range last.Checkouts {
+		if err := gitutil.RemoveCheckout(context.Background(), wt.Path, true); err != nil {
 			t.Fatalf("RemoveCheckout(%s): %v", wt.RepoName, err)
 		}
-		if _, err := os.Stat(wt.WorktreePath); !os.IsNotExist(err) {
-			t.Errorf("expected worktree %s removed", wt.WorktreePath)
+		if _, err := os.Stat(wt.Path); !os.IsNotExist(err) {
+			t.Errorf("expected checkout %s removed", wt.Path)
 		}
 		// Branch must still exist in the primary repo.
-		if err := exec.Command("git", "-C", wt.CheckoutPath, "show-ref", "--verify", "--quiet", "refs/heads/"+wt.Branch).Run(); err != nil {
-			t.Errorf("expected branch %s to be kept in %s after cleanup", wt.Branch, wt.CheckoutPath)
+		if err := exec.Command("git", "-C", wt.SourcePath, "show-ref", "--verify", "--quiet", "refs/heads/"+wt.Branch).Run(); err != nil {
+			t.Errorf("expected branch %s to be kept in %s after cleanup", wt.Branch, wt.SourcePath)
 		}
 	}
 	if _, err := os.Stat(wantIssueDir); !os.IsNotExist(err) {

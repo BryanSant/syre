@@ -3,7 +3,7 @@
 //
 // The image is the project's (an image reference, or a Containerfile in the repo that
 // syred builds); the agent CLI and its login directory come from the host, bind-mounted
-// at the same paths, so no image has to install an agent. The worktree is mounted at
+// at the same paths, so no image has to install an agent. The checkout is mounted at
 // its own path, so paths in prompts, transcripts and diffs mean the same thing inside
 // and out. Linux only: rootless Podman first, then Docker.
 //

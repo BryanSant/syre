@@ -96,7 +96,7 @@ var skipCheckoutDirs = map[string]bool{
 }
 
 // DiscoverCheckouts walks roots up to maxDepth to find primary git checkouts (directories
-// containing a .git directory; linked worktrees with a .git file are skipped) and reads
+// containing a .git directory; linked git worktrees with a .git file are skipped) and reads
 // their remote URL, branch, HEAD commit, and last fetch timestamp directly from .git files
 // without spawning git subprocesses.
 func DiscoverCheckouts(ctx context.Context, roots []string, maxDepth int) []protocol.ReportedCheckout {
@@ -135,7 +135,7 @@ func walkForCheckouts(ctx context.Context, dir string, depth, maxDepth int, seen
 	}
 	gitDir := filepath.Join(dir, ".git")
 	if info, err := os.Lstat(gitDir); err == nil {
-		// Only report primary checkouts (.git directory), not linked worktrees (.git file).
+		// Only report primary checkouts (.git directory), not linked git worktrees (.git file).
 		if info.IsDir() {
 			canon := dir
 			if resolved, rErr := filepath.EvalSymlinks(dir); rErr == nil {

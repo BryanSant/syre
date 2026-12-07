@@ -2,9 +2,10 @@ package chat
 
 import (
 	"context"
-	"github.com/BryanSant/syre/internal/worker/guard"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/worker/guard"
 
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/protocol"
@@ -13,26 +14,26 @@ import (
 
 const maxTurnToolOutputBytes = 16 * 1024
 
-// ProvisionedWorktrees is returned by ManagerOptions.ProvisionBindings after setting up
+// ProvisionedCheckouts is returned by ManagerOptions.ProvisionBindings after setting up
 // per-repo checkouts under <root>/.syre/checkouts/<issue sid>/<repo>.
-type ProvisionedWorktrees struct {
+type ProvisionedCheckouts struct {
 	Workdir   string
-	Worktrees []protocol.TaskWorktree
+	Checkouts []protocol.TaskCheckout
 	BaseSHAs  map[string]string
 }
 
-func captureWorktreeGit(worktrees []protocol.TaskWorktree, baseSHAs map[string]string) map[string]*protocol.GitSummary {
-	if len(worktrees) == 0 {
+func captureCheckoutGit(checkouts []protocol.TaskCheckout, baseSHAs map[string]string) map[string]*protocol.GitSummary {
+	if len(checkouts) == 0 {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out := make(map[string]*protocol.GitSummary, len(worktrees))
-	for _, wt := range worktrees {
-		if wt.WorktreePath == "" {
+	out := make(map[string]*protocol.GitSummary, len(checkouts))
+	for _, wt := range checkouts {
+		if wt.Path == "" {
 			continue
 		}
-		if gs, _ := gitutil.CaptureSummary(ctx, wt.WorktreePath, baseSHAs[wt.RepoName]); gs != nil {
+		if gs, _ := gitutil.CaptureSummary(ctx, wt.Path, baseSHAs[wt.RepoName]); gs != nil {
 			out[wt.RepoName] = gs
 		}
 	}

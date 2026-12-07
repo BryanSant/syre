@@ -35,7 +35,7 @@ export class QuickShellService {
         session_kind: 'terminal',
         agent: 'shell',
         repo_path: repoPath,
-        use_worktree: false,
+        use_checkout: false,
         prompt: '',
         mode: 'interactive',
         origin: 'direct',

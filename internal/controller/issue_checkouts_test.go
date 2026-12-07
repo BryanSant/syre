@@ -201,7 +201,7 @@ gotOpen:
 	}
 }
 
-func TestIssueWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
+func TestIssueCheckoutCleanupAfterDoneAndFailedRetention(t *testing.T) {
 	t.Parallel()
 	th := newTestHub(t)
 	ctx := context.Background()
@@ -209,8 +209,8 @@ func TestIssueWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 	proj, repo := createProjectAndRepo(t, th.st, "CleanupProj", true, false)
 	fw := th.connectWorker(t, testWorkerInfo("w-clean", "clean-box"), nil, "w-clean")
 
-	// Helper to respond OK to git.worktree.cleanup RPCs and record cleaned paths.
-	cleanedCh := make(chan protocol.GitWorktreeCleanupRequest, 10)
+	// Helper to respond OK to git.checkout.cleanup RPCs and record cleaned paths.
+	cleanedCh := make(chan protocol.GitCheckoutCleanupRequest, 10)
 	stopResponder := make(chan struct{})
 	t.Cleanup(func() { close(stopResponder) })
 	go func() {
@@ -221,12 +221,12 @@ func TestIssueWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 			case <-fw.ctx.Done():
 				return
 			case env := <-fw.frames:
-				if env.Type != protocol.MsgGitWorktreeCleanup {
+				if env.Type != protocol.MsgGitCheckoutCleanup {
 					continue
 				}
-				req, _ := protocol.DecodePayload[protocol.GitWorktreeCleanupRequest](env)
+				req, _ := protocol.DecodePayload[protocol.GitCheckoutCleanupRequest](env)
 				cleanedCh <- req
-				fw.sendWithID(protocol.MsgGitWorktreeCleanupResult, env.ID, protocol.GitWorktreeCleanupResult{OK: true})
+				fw.sendWithID(protocol.MsgGitCheckoutCleanupResult, env.ID, protocol.GitCheckoutCleanupResult{OK: true})
 			}
 		}
 	}()
@@ -256,8 +256,8 @@ func TestIssueWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 	if err := th.st.CreateTask(ctx, doneTask); err != nil {
 		t.Fatal(err)
 	}
-	if err := th.st.UpdateTaskWorktrees(ctx, doneTask.ID, []store.TaskWorktree{
-		{RepoName: "backend", CheckoutPath: "/src/backend", WorktreePath: "/work/" + doneTk.SID + "/backend", Branch: "feat/done"},
+	if err := th.st.UpdateTaskCheckouts(ctx, doneTask.ID, []store.TaskCheckout{
+		{RepoName: "backend", SourcePath: "/src/backend", Path: "/work/" + doneTk.SID + "/backend", Branch: "feat/done"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -279,23 +279,23 @@ func TestIssueWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 			t.Fatalf("unexpected cleanup request: %+v", got)
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for git.worktree.cleanup after issue done")
+		t.Fatal("timed out waiting for git.checkout.cleanup after issue done")
 	}
 
-	// Wait briefly for MarkTaskWorktreesCleaned to persist.
+	// Wait briefly for MarkTaskCheckoutsCleaned to persist.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if tRow, _ := th.st.GetTask(ctx, doneTask.ID); tRow.WorktreesCleanedAt != nil {
+		if tRow, _ := th.st.GetTask(ctx, doneTask.ID); tRow.CheckoutsCleanedAt != nil {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if tRow, _ := th.st.GetTask(ctx, doneTask.ID); tRow.WorktreesCleanedAt == nil {
-		t.Fatal("expected WorktreesCleanedAt set on done issue task")
+	if tRow, _ := th.st.GetTask(ctx, doneTask.ID); tRow.CheckoutsCleanedAt == nil {
+		t.Fatal("expected CheckoutsCleanedAt set on done issue task")
 	}
 
 	// 2. Failed issue -> kept during retention period, cleaned after retention elapses.
-	if err := th.st.SetSettings(ctx, map[string]string{worktreeRetentionDaysSetting: "7"}); err != nil {
+	if err := th.st.SetSettings(ctx, map[string]string{checkoutRetentionDaysSetting: "7"}); err != nil {
 		t.Fatal(err)
 	}
 	failTk, err := th.st.CreateIssue(ctx, store.Issue{
@@ -322,34 +322,34 @@ func TestIssueWorktreeCleanupAfterDoneAndFailedRetention(t *testing.T) {
 	if err := th.st.CreateTask(ctx, failTask); err != nil {
 		t.Fatal(err)
 	}
-	if err := th.st.UpdateTaskWorktrees(ctx, failTask.ID, []store.TaskWorktree{
-		{RepoName: "backend", CheckoutPath: "/src/backend", WorktreePath: "/work/" + failTk.SID + "/backend", Branch: "feat/fail"},
+	if err := th.st.UpdateTaskCheckouts(ctx, failTask.ID, []store.TaskCheckout{
+		{RepoName: "backend", SourcePath: "/src/backend", Path: "/work/" + failTk.SID + "/backend", Branch: "feat/fail"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	// Sweep at +3 days: must NOT clean up yet.
-	th.h.sweepIssueWorktrees(ctx, failTk.UpdatedAt.Add(3*24*time.Hour))
+	th.h.sweepIssueCheckouts(ctx, failTk.UpdatedAt.Add(3*24*time.Hour))
 	select {
 	case got := <-cleanedCh:
-		t.Fatalf("failed issue worktree cleaned too early: %+v", got)
+		t.Fatalf("failed issue checkout cleaned too early: %+v", got)
 	case <-time.After(150 * time.Millisecond):
 	}
-	if tRow, _ := th.st.GetTask(ctx, failTask.ID); tRow.WorktreesCleanedAt != nil {
-		t.Fatal("failed issue worktree should not be marked cleaned before retention")
+	if tRow, _ := th.st.GetTask(ctx, failTask.ID); tRow.CheckoutsCleanedAt != nil {
+		t.Fatal("failed issue checkout should not be marked cleaned before retention")
 	}
 
 	// Sweep at +8 days: must clean up now.
-	th.h.sweepIssueWorktrees(ctx, failTk.UpdatedAt.Add(8*24*time.Hour))
+	th.h.sweepIssueCheckouts(ctx, failTk.UpdatedAt.Add(8*24*time.Hour))
 	select {
 	case got := <-cleanedCh:
 		if got.Workdir != "/work/"+failTk.SID+"/backend" {
 			t.Fatalf("unexpected failed cleanup request: %+v", got)
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for failed issue worktree cleanup after retention")
+		t.Fatal("timed out waiting for failed issue checkout cleanup after retention")
 	}
-	if tRow, _ := th.st.GetTask(ctx, failTask.ID); tRow.WorktreesCleanedAt == nil {
-		t.Fatal("expected WorktreesCleanedAt set on failed issue task after retention")
+	if tRow, _ := th.st.GetTask(ctx, failTask.ID); tRow.CheckoutsCleanedAt == nil {
+		t.Fatal("expected CheckoutsCleanedAt set on failed issue task after retention")
 	}
 }

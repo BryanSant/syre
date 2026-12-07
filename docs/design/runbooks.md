@@ -8,7 +8,7 @@ check runs a runbook's checks again. Linked from [factory.md](factory.md) and
 A **runbook** is a repo's `.syre/host.toml`: ordered, idempotent steps that take a host
 from what it is to what the project needs (a reverse proxy, a database, a firewall, what
 syred's deploys need). It follows the factory's decision 3, **syred applies, agents
-author**: an agent writes a runbook in an ops issue's worktree like any code, a person
+author**: an agent writes a runbook in an ops issue's checkout like any code, a person
 reviews it, it is **proven on a disposable guest**, and only deterministic syred code runs
 it on a real host. No agent and no model ever gets a shell there.
 
@@ -113,7 +113,7 @@ The hub has no copy of a repo, and a runbook must be exactly what was reviewed. 
 runbook is read the way the deploy file is ([factory.md](factory.md), "The deploy file is
 read at the commit"): the machine that runs a repo's pipeline at a commit reads
 `.syre/host.toml` and every script it names **from the commit** (`git show`, never a
-worktree) and sends them with `pipeline.result` (`host_file`, `host_scripts`: at most 32 of
+checkout) and sends them with `pipeline.result` (`host_file`, `host_scripts`: at most 32 of
 64 KiB). The pipeline domain carries them on `pipeline.RunFinished`, and the runbook domain
 records a **revision** when the run was on the repo's **default branch** (merged after
 Review, or pushed to a hosted repo by a person) and **passed** or was **skipped** (a

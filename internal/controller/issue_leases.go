@@ -913,7 +913,7 @@ func (h *Hub) renewWorkerIssueLeases(ctx context.Context, workerID string, activ
 }
 
 // syncIssueFromChatEvent maps agent chat events onto the bound issue and task run record:
-//   - session_ready        -> persists provisioned workdir + worktrees on chat/task
+//   - session_ready        -> persists provisioned workdir + checkouts on chat/task
 //   - elicitation          -> issue awaiting_decision (lease kept, chat kept open)
 //   - elicitation_resolved -> issue running (lease kept, chat kept open)
 //   - turn_end (ok)        -> persist digest, issue review (lease released, chat kept open)
@@ -945,19 +945,19 @@ func (h *Hub) syncIssueFromChatEvent(ctx context.Context, cs store.ChatSession, 
 			if ev.Workdir != "" {
 				_ = h.store.UpdateTaskAssignment(ctx, task.ID, cs.WorkerID, ev.Workdir)
 			}
-			if len(ev.Worktrees) > 0 {
-				wts := make([]store.TaskWorktree, len(ev.Worktrees))
-				for i, wt := range ev.Worktrees {
-					wts[i] = store.TaskWorktree{
-						RepoName:     wt.RepoName,
-						CheckoutPath: wt.CheckoutPath,
-						WorktreePath: wt.WorktreePath,
-						Branch:       wt.Branch,
-						BaseSHA:      wt.BaseSHA,
-						Prep:         wt.Prep,
+			if len(ev.Checkouts) > 0 {
+				wts := make([]store.TaskCheckout, len(ev.Checkouts))
+				for i, wt := range ev.Checkouts {
+					wts[i] = store.TaskCheckout{
+						RepoName:   wt.RepoName,
+						SourcePath: wt.SourcePath,
+						Path:       wt.Path,
+						Branch:     wt.Branch,
+						BaseSHA:    wt.BaseSHA,
+						Prep:       wt.Prep,
 					}
 				}
-				_ = h.store.UpdateTaskWorktrees(ctx, task.ID, wts)
+				_ = h.store.UpdateTaskCheckouts(ctx, task.ID, wts)
 			}
 		}
 		return

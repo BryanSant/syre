@@ -29,8 +29,8 @@ CREATE TABLE turn_snapshots (
     repo_id       TEXT NOT NULL,
     repo          TEXT NOT NULL,
     machine_id    TEXT NOT NULL,
-    checkout      TEXT NOT NULL DEFAULT '',     -- the repository on the machine holding the objects
-    worktree      TEXT NOT NULL DEFAULT '',
+    source        TEXT NOT NULL DEFAULT '',     -- the repository on the machine holding the objects
+    checkout      TEXT NOT NULL DEFAULT '',     -- the checkout the turn worked in
     base_sha      TEXT NOT NULL DEFAULT '',
     before_sha    TEXT NOT NULL DEFAULT '',
     before_head   TEXT NOT NULL DEFAULT '',

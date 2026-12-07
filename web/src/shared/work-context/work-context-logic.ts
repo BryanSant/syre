@@ -20,8 +20,8 @@ export interface WorkContext {
   /** Folders typed by hand (a path on the machine, or the folder of an ssh://host/dir). */
   paths: string[];
   branch?: string;
-  /** Create a worktree on `branch` (false: work in the checkout itself). */
-  worktree: boolean;
+  /** Make a Syre checkout on `branch` (false: work in the person's own checkout). */
+  checkout: boolean;
   workerId?: string;
   kind: SessionKind;
 }
@@ -359,9 +359,9 @@ export function parseTypedRepo(raw: string, deps: { repos: readonly Repo[]; work
 /** The dispatch fields a work context fills (SessionDispatchRequest → POST /api/tasks). */
 export function dispatchFields(
   sel: WorkContextSelection,
-): Pick<DispatchTaskRequest, 'worker_selector' | 'project_id' | 'issue_id' | 'new_task' | 'repo_id' | 'repo_path' | 'branch' | 'use_worktree'> {
+): Pick<DispatchTaskRequest, 'worker_selector' | 'project_id' | 'issue_id' | 'new_task' | 'repo_id' | 'repo_path' | 'branch' | 'use_checkout'> {
   const branch = (sel.branch ?? '').trim();
-  const worktree = sel.worktree && !!branch;
+  const checkout = sel.checkout && !!branch;
   // A new task becomes an issue when the session starts: the hub creates it with the
   // repo bindings and dispatches on it (SYR-177GB).
   const title = sel.issueId || !sel.projectId ? '' : (sel.newTaskTitle ?? '').trim();
@@ -372,8 +372,8 @@ export function dispatchFields(
     new_task: title ? { title, ...(sel.repoIds.length ? { repo_ids: [...sel.repoIds] } : {}) } : undefined,
     repo_id: sel.repoIds[0] || undefined,
     repo_path: sel.cwd.trim() || '~',
-    branch: worktree ? branch : undefined,
-    use_worktree: worktree,
+    branch: checkout ? branch : undefined,
+    use_checkout: checkout,
   };
 }
 

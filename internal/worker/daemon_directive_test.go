@@ -63,27 +63,27 @@ func TestDaemonRefusesWorkThatBreaksADirective(t *testing.T) {
 
 	// The first start reserves a slot before the next message is read.
 	repo := initGitRepo(t)
-	entered, release := stubSlowWorktree(t)
+	entered, release := stubSlowCheckout(t)
 	one := 1
 	sendDirectives(t, c, protocol.WorkerDirective{
 		ID: "d-one", Kind: protocol.DirectiveKindMachineThrottle,
 		Params: protocol.WorkerDirectiveParams{MaxConcurrency: &one},
 	})
 	c.send(t, protocol.MsgTaskStart, "", protocol.TaskStartPayload{
-		TaskID: "t-held1", Agent: "mock", Workdir: repo, Branch: "held", UseWorktree: true,
+		TaskID: "t-held1", Agent: "mock", Workdir: repo, Branch: "held", UseCheckout: true,
 		Prompt: "EXIT=0", Mode: protocol.TaskModeOneshot,
 	})
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
-		t.Fatal("first start never reached worktree setup")
+		t.Fatal("first start never reached checkout setup")
 	}
 	c.send(t, protocol.MsgTaskStart, "", protocol.TaskStartPayload{
 		TaskID: "t-cap1", Agent: "mock", Workdir: t.TempDir(), Prompt: "EXIT=0", Mode: protocol.TaskModeOneshot,
 	})
 	assertRefused(t, c, "t-cap1", "throttled")
 	release()
-	// Let the held task finish so its worktree and process release the temp repo;
+	// Let the held task finish so its checkout and process release the temp repo;
 	// Windows can't remove a directory that is still in use.
 	waitTaskTerminal(t, c, "t-held1")
 

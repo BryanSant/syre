@@ -642,7 +642,7 @@ func (s *Service) final(ctx context.Context, epicID string) {
 		var out []Placed
 		for i, p := range placed {
 			b := branches[i]
-			gate.Repos = append(gate.Repos, protocol.PipelineGateRepo{Repo: b.Repo, Worktree: p.Path, Base: b.Base, Pipeline: pipelines[b.RepoID]})
+			gate.Repos = append(gate.Repos, protocol.PipelineGateRepo{Repo: b.Repo, Checkout: p.Path, Base: b.Base, Pipeline: pipelines[b.RepoID]})
 			out = append(out, Placed{RepoID: b.RepoID, Repo: b.Repo, Path: p.Path, Source: p.Source, Base: b.Base, Branch: b.Name})
 		}
 		res, err := s.runGate(ctx, machine, gate)

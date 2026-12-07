@@ -31,7 +31,7 @@ func snapshotErr(err error) error {
 }
 
 // chatSnapshots is the snapshot spec of an agent chat's open (nil: none): its managed
-// worktrees (bindings), a fork's restored checkouts, or a person's own checkout of a repo
+// checkouts (bindings), a fork's restored checkouts, or a person's own checkout of a repo
 // that opted in.
 func (h *Hub) chatSnapshots(ctx context.Context, cs store.ChatSession, bindings []protocol.TaskRepoBinding) *protocol.TurnSnapshotSpec {
 	snaps := h.mods.snapshots

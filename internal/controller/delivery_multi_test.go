@@ -33,9 +33,9 @@ func TestDeliveryMultiRepoDirectReportsEachRepo(t *testing.T) {
 		Workdir: "/r/.syre/checkouts/i1", Branch: "syre/i1",
 		Title: "Cross-repo", Prompt: "cross-repo", Status: protocol.TaskStatusCompleted,
 	})
-	if err := e.th.st.UpdateTaskWorktrees(ctx, "t-multi", []store.TaskWorktree{
-		{RepoName: "api", WorktreePath: "/r/.syre/checkouts/i1/api", Branch: "syre/i1"},
-		{RepoName: "web", WorktreePath: "/r/.syre/checkouts/i1/web", Branch: "syre/i1"},
+	if err := e.th.st.UpdateTaskCheckouts(ctx, "t-multi", []store.TaskCheckout{
+		{RepoName: "api", Path: "/r/.syre/checkouts/i1/api", Branch: "syre/i1"},
+		{RepoName: "web", Path: "/r/.syre/checkouts/i1/web", Branch: "syre/i1"},
 	}); err != nil {
 		t.Fatal(err)
 	}

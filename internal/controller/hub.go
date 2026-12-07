@@ -247,9 +247,9 @@ type Hub struct {
 	IssueLeaseTTL time.Duration
 	// VerifyTimeout overrides the issue verification command timeout (0 uses controller setting / 20m default).
 	VerifyTimeout time.Duration
-	// WorktreeRetention overrides the failed/canceled issue worktree retention period
-	// (0 uses worktree_retention_days setting / 7 days default).
-	WorktreeRetention time.Duration
+	// CheckoutRetention overrides the failed/canceled issue checkout retention period
+	// (0 uses checkout_retention_days setting / 7 days default).
+	CheckoutRetention time.Duration
 
 	// LinkQuiet and LinkDead override the worker link liveness intervals (linkwatch:
 	// ping after 15 s quiet, dead after 45 s silent). Tests shorten them.

@@ -39,7 +39,7 @@ type Step struct {
 	Name string
 	// Run is the shell command: sh -c on Unix; Git Bash, else PowerShell, on Windows.
 	Run string
-	// Dir is the working directory. Empty fails the step: its worktree is missing.
+	// Dir is the working directory. Empty fails the step: its checkout is missing.
 	Dir string
 	// Env holds KEY=VALUE pairs set over syred's shell environment.
 	Env []string

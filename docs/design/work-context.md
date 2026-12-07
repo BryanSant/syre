@@ -5,7 +5,7 @@ Status: agreed 2026-11-28 (SYR-H2N68). Nothing here is built yet.
 ## Problem
 
 The New session dialog (`web/src/layout/SessionDispatchModal.tsx`) asks for
-a machine, a folder and an optional "New worktree branch". Opened from the Orchestrator's
+a machine, a folder and an optional "New checkout branch". Opened from the Orchestrator's
 Terminal button, nothing says which project, issue or repo that branch is for, so the
 field is a guess. People think in projects and work items, not in folders and branches.
 
@@ -39,9 +39,9 @@ line at the top.
    session starts). Skipped with no project.
 3. **Repo(s)**: the work item's repo bindings, else the project's repos. Pick one or
    several, or type a path, a forge URL or `ssh://host/dir`. Skipped with no project.
-4. **Branch / worktree**: shown only once a repo is known. Default derived from the work
+4. **Branch / checkout**: shown only once a repo is known. Default derived from the work
    item: `<type>/<issue-ref>` (e.g. `feat/syr-h2n68-work-context`); for a new task, a
-   slug of its line. "Work in the checkout (no worktree)" is a toggle.
+   slug of its line. "No Syre checkout (work in your own)" is a toggle.
 5. **Where and what**: machine (the scorer's suggestion first: checkout locality, headroom,
    machine policy), then Agent (account, model) or Terminal (shell).
 
@@ -57,7 +57,7 @@ Desktop, opened from an issue (project, issue and repo known):
 ┌ New session ─────────────────────────────────────────────────────────┐
 │ Syre › SYR-H2N68 Project-first New session flow › syre       [edit]  │
 │                                                                      │
-│ Branch   [ feat/syr-h2n68-work-context          ]  ☐ no worktree     │
+│ Branch   [ feat/syr-h2n68-work-context          ]  ☐ no checkout     │
 │ Where    [ bocabox ▾ ]  checkout here · 18 GB free                   │
 │                                                                      │
 │ (•) Agent   [ Claude 2 ▾ ]  [ Opus · high ▾ ]                         │
@@ -98,14 +98,14 @@ Phone, one step per screen, a summary line that grows:
 
 ## Data and component
 
-- `WorkContext { projectId?, issueId?, newTaskTitle?, repoIds[], paths[], branch?, worktree: boolean, workerId?, kind: 'chat' | 'terminal' }`.
+- `WorkContext { projectId?, issueId?, newTaskTitle?, repoIds[], paths[], branch?, checkout: boolean, workerId?, kind: 'chat' | 'terminal' }`.
 - `SessionDispatchRequest` grows `context?: Partial<WorkContext>`, which each entry point
   fills with what it knows; `ViewUiStore.newSession(kind, context)`.
 - `<sy-work-context>` replaces the branch field and the folder part of the context bar in
   the session dialog. Steps skip themselves from the context they receive.
 - Starting: a new task is created first (issue in the project, with the repo bindings),
   then the session is dispatched with `issue_id`, `repo_id`, `branch` and
-  `use_worktree`, so the work key, placement locality (SYR-WCH0N) and Run on (SYR-0M4QQ)
+  `use_checkout`, so the work key, placement locality (SYR-WCH0N) and Run on (SYR-0M4QQ)
   all apply. Built (SYR-177GB) as one request: `POST /api/tasks` with
   `new_task: {title, kind?, repo_ids?}`. The hub creates the issue (kind from the
   branch's type prefix, else feature) in the backlog, binds the repos, dispatches, and

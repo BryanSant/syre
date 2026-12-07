@@ -586,13 +586,13 @@ type IssueRepoBinding struct {
 	TargetBranch string `json:"target_branch,omitempty"`
 }
 
-// TaskWorktree records one provisioned git worktree reported back on a task.
-type TaskWorktree struct {
-	RepoName     string `json:"repo_name"`
-	CheckoutPath string `json:"checkout_path"`
-	WorktreePath string `json:"worktree_path"`
-	Branch       string `json:"branch,omitempty"`
-	BaseSHA      string `json:"base_sha,omitempty"`
+// TaskCheckout records one checkout syred provisioned for a task, reported back on it.
+type TaskCheckout struct {
+	RepoName   string `json:"repo_name"`
+	SourcePath string `json:"source_path"`
+	Path       string `json:"path"`
+	Branch     string `json:"branch,omitempty"`
+	BaseSHA    string `json:"base_sha,omitempty"`
 	// Prep is how syred prepared the checkout (its .syre/checkout.toml); nil for none.
 	Prep *protocol.CheckoutPrep `json:"prep,omitzero"`
 }

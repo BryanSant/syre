@@ -83,8 +83,8 @@ func (s *Service) dropRefs(ctx context.Context, rows []Snapshot) {
 		k := chatRepo{r.ChatSID, r.RepoID, gitutil.RefSegmentFor(r.Repo)}
 		refs[k] = append(refs[k], r.Seq)
 		mc := machineChat{r.MachineID, r.ChatSID}
-		if r.Checkout != "" && !slices.Contains(checkouts[mc], r.Checkout) {
-			checkouts[mc] = append(checkouts[mc], r.Checkout)
+		if r.Source != "" && !slices.Contains(checkouts[mc], r.Source) {
+			checkouts[mc] = append(checkouts[mc], r.Source)
 		}
 	}
 	for k, seqs := range refs {

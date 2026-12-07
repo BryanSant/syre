@@ -313,8 +313,8 @@ test.describe('Work context (desktop)', () => {
     await d.getByTestId(`wc-work-${fx.chore.sid}`).click();
     await expect(d.getByTestId('wc-work-picked')).toContainText(fx.chore.title);
     await expect(d.getByTestId('wc-branch')).toHaveValue(`chore/${fx.chore.sid}-${fx.chore.slug}`);
-    // No worktree (work in the checkout): the branch field turns off.
-    await d.getByTestId('wc-no-worktree').check();
+    // No Syre checkout (work in your own): the branch field turns off.
+    await d.getByTestId('wc-no-checkout').check();
     await expect(d.getByTestId('wc-branch')).toBeDisabled();
     await closeDialog(page);
   });
@@ -363,7 +363,7 @@ test.describe('Work context (desktop)', () => {
       session_kind: 'terminal',
       agent: 'shell',
       repo_path: '~',
-      use_worktree: false,
+      use_checkout: false,
       worker_selector: { worker_id: env.workerId },
     });
     expect(sent['project_id']).toBeUndefined();
@@ -446,7 +446,7 @@ test.describe('Work context (desktop)', () => {
     expect(res.status(), await res.text()).toBe(201);
     const sent = posts.at(-1)!.postDataJSON() as Record<string, unknown>;
     expect(sent['new_task']).toEqual({ title, repo_ids: [fx.repo.id] });
-    expect(sent).toMatchObject({ project_id: fx.project.id, repo_id: fx.repo.id, branch, use_worktree: true, agent: 'mock' });
+    expect(sent).toMatchObject({ project_id: fx.project.id, repo_id: fx.repo.id, branch, use_checkout: true, agent: 'mock' });
     const body = (await res.json()) as { id: string; sid: string; issue_id?: string; task_id?: string; worker_id?: string };
     chats.push(body.id);
     expect(body.worker_id).toBe(fx.box.id);
@@ -554,7 +554,7 @@ test.describe('Work context (desktop)', () => {
         session_kind: 'terminal',
         agent: 'shell',
         repo_path: env.workdir,
-        use_worktree: false,
+        use_checkout: false,
         worker_selector: { worker_id: env.workerId },
       });
       const task = await hub<{ task_sid: string }>(env, 'GET', `/api/tasks/${task_id}`);

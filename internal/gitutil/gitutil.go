@@ -218,7 +218,7 @@ func CurrentSHA(ctx context.Context, dir string) (string, error) {
 	return "", fmt.Errorf("read HEAD of %s: %w", dir, err)
 }
 
-// baseSHAOf is CurrentSHA for a worktree's base: "" for a repository with no commits.
+// baseSHAOf is CurrentSHA for a checkout's base: "" for a repository with no commits.
 func baseSHAOf(ctx context.Context, dir string) (string, error) {
 	sha, err := CurrentSHA(ctx, dir)
 	if errors.Is(err, ErrNoCommits) {
@@ -408,9 +408,9 @@ func CaptureSummary(ctx context.Context, dir, baseSHA string) (*protocol.GitSumm
 // and recent commits for a working directory on a worker node.
 func InspectWorkingTree(ctx context.Context, dir string) (*protocol.GitInspectResult, error) {
 	res := &protocol.GitInspectResult{
-		EffectiveDir: dir,
-		Files:        []protocol.GitChangedFile{},
-		IsWorktree:   IsManagedCheckout(ctx, dir),
+		EffectiveDir:      dir,
+		Files:             []protocol.GitChangedFile{},
+		IsManagedCheckout: IsManagedCheckout(ctx, dir),
 	}
 	if _, ok := IsGitRepo(ctx, dir); !ok {
 		return res, nil
@@ -618,7 +618,7 @@ func OpenInside(root, rel string) (*os.File, error) {
 	}
 	rel = filepath.Clean(rel)
 	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-		return nil, fmt.Errorf("path escapes the worktree")
+		return nil, fmt.Errorf("path escapes the checkout")
 	}
 	rootAbs, err := filepath.Abs(root)
 	if err != nil {
@@ -635,7 +635,7 @@ func OpenInside(root, rel string) (*os.File, error) {
 	}
 	relParent, err := filepath.Rel(rootResolved, parentResolved)
 	if err != nil || relParent == ".." || strings.HasPrefix(relParent, ".."+string(os.PathSeparator)) {
-		return nil, fmt.Errorf("path escapes the worktree")
+		return nil, fmt.Errorf("path escapes the checkout")
 	}
 	info, err := os.Lstat(full)
 	if err != nil || !info.Mode().IsRegular() {

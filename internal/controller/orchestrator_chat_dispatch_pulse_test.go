@@ -114,10 +114,10 @@ func (r *chatDispatchRig) dispatch(t *testing.T, item WorkItemInput) DispatchRes
 	return disp
 }
 
-// An ad-hoc chat-mode dispatch for a project repo starts in a worktree of that repo, and
+// An ad-hoc chat-mode dispatch for a project repo starts in a checkout of that repo, and
 // when its turn ends the task records the agent's reply, an attempt and its timeline, and
 // the Orchestrator that dispatched it is woken with a pulse.
-func TestOrchestratorChatDispatchAdHocRepoWorktreeSummaryAttemptAndPulse(t *testing.T) {
+func TestOrchestratorChatDispatchAdHocRepoCheckoutSummaryAttemptAndPulse(t *testing.T) {
 	t.Parallel()
 	r := newChatDispatchRig(t)
 	ctx := context.Background()

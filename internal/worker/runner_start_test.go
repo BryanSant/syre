@@ -115,7 +115,7 @@ func TestRunnerRemovesCheckoutOnLaunchFailure(t *testing.T) {
 	r := NewRunner(reg, false, []string{root}, RunnerCallbacks{OnTaskStatus: rec.record}, nil)
 	const id = "t-1ve2p"
 	err := r.StartTask(context.Background(), protocol.TaskStartPayload{
-		TaskID: id, Agent: "missing", Workdir: repo, Branch: "syre/launch-fail", UseWorktree: true,
+		TaskID: id, Agent: "missing", Workdir: repo, Branch: "syre/launch-fail", UseCheckout: true,
 	})
 	if err == nil {
 		t.Fatal("expected launch failure")
@@ -133,9 +133,9 @@ func TestRunnerRemovesCheckoutOnLaunchFailure(t *testing.T) {
 	}
 }
 
-// stubSlowWorktree replaces checkout provisioning with a stub that blocks until released
+// stubSlowCheckout replaces checkout provisioning with a stub that blocks until released
 // (or ctx ends).
-func stubSlowWorktree(t *testing.T) (entered <-chan struct{}, release func()) {
+func stubSlowCheckout(t *testing.T) (entered <-chan struct{}, release func()) {
 	t.Helper()
 	enteredCh := make(chan struct{}, 1)
 	releaseCh := make(chan struct{})
@@ -148,7 +148,7 @@ func stubSlowWorktree(t *testing.T) (entered <-chan struct{}, release func()) {
 			return nil, ctx.Err()
 		}
 		repo := bindings[0].CheckoutPath
-		return &provisionedBindings{workdir: repo, baseSHA: "", worktrees: []protocol.TaskWorktree{{RepoName: bindings[0].RepoName, CheckoutPath: repo, WorktreePath: repo}}}, nil
+		return &provisionedBindings{workdir: repo, baseSHA: "", checkouts: []protocol.TaskCheckout{{RepoName: bindings[0].RepoName, SourcePath: repo, Path: repo}}}, nil
 	}
 	var released bool
 	t.Cleanup(func() {
@@ -161,20 +161,20 @@ func stubSlowWorktree(t *testing.T) (entered <-chan struct{}, release func()) {
 }
 func TestRunnerCancelDuringSlowSetup(t *testing.T) {
 	repo := initGitRepo(t)
-	entered, _ := stubSlowWorktree(t)
+	entered, _ := stubSlowCheckout(t)
 	rec := newStatusRecorder()
 	r := NewRunner(drivers.DefaultRegistry, false, nil, RunnerCallbacks{OnTaskStatus: rec.record}, nil)
 	const id = "t-4jpfk"
 	errCh := make(chan error, 1)
 	if err := r.StartTaskAsync(context.Background(), protocol.TaskStartPayload{
-		TaskID: id, Agent: "mock", Workdir: repo, Branch: "x", UseWorktree: true, Prompt: "SLEEP=30",
+		TaskID: id, Agent: "mock", Workdir: repo, Branch: "x", UseCheckout: true, Prompt: "SLEEP=30",
 	}, func(err error) { errCh <- err }); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
-		t.Fatal("worktree stub never entered")
+		t.Fatal("checkout stub never entered")
 	}
 	// The task is reserved: a duplicate is refused and a subscribe is accepted for later.
 	if err := r.StartTaskAsync(context.Background(), protocol.TaskStartPayload{TaskID: id, Agent: "mock", Workdir: repo}, nil); !errors.Is(err, ErrDuplicateTask) {

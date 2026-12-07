@@ -298,7 +298,7 @@ func TestPrepareMountsAndCommand(t *testing.T) {
 	}
 	for _, want := range []string{
 		mount(work, false),
-		mount(common, false), // the worktree's commits land in the main checkout's .git
+		mount(common, false), // the checkout's commits land in the main checkout's .git
 		mount(real, true),    // the agent, by its resolved path
 		mount(filepath.Join(home, ".claude"), false),
 		mount(filepath.Join(home, ".claude.json"), false),

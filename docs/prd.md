@@ -23,7 +23,7 @@ Syre is a self-hosted control plane that answers those questions and acts on the
 
 1. **Total visibility.** Every agent session on every connected machine is known: who started it (Syre or the user directly), which agent and account, what it's doing, which processes belong to it, what resources it uses. Load that isn't agent work is known too, so it can't be blamed on an agent or ignored.
 2. **Intelligent scheduling.** Work goes to the machine best able to finish it. Hard requirements (OS, tools, SDKs, logins, hardware) are always honoured. Placement improves as Syre learns the size and shape of each kind of work, and work migrates to a better machine when it outgrows its current one.
-3. **Autonomous, token-efficient execution (Autopilot).** A backlog of issues runs to completion with deterministic Go handling everything rule-based (queuing, leases, DAG unblocking, worktrees, verification, retries, timed policies) and models woken only for judgment (decomposition, ambiguity, policy translation). See [design/autopilot.md](design/autopilot.md).
+3. **Autonomous, token-efficient execution (Autopilot).** A backlog of issues runs to completion with deterministic Go handling everything rule-based (queuing, leases, DAG unblocking, checkouts, verification, retries, timed policies) and models woken only for judgment (decomposition, ambiguity, policy translation). See [design/autopilot.md](design/autopilot.md).
 
 Autopilot is built first because it creates the attempt history that placement learns from; visibility follows.
 
@@ -89,10 +89,10 @@ A *session* is one agent conversation or run. Every session has an origin: **man
 
 See [design/work.md](design/work.md) for the full schema and sync design.
 
-- **[have]** Tasks with agent, model, account, approval mode, effort, repo/worktree, prompt, and a selector (worker, name, host group, OS, virtualization, required tool versions, required auth, min RAM, min free disk, tags).
+- **[have]** Tasks with agent, model, account, approval mode, effort, repo/checkout, prompt, and a selector (worker, name, host group, OS, virtualization, required tool versions, required auth, min RAM, min free disk, tags).
 - **[partial]** Read-only `ka` enrichment of issue titles and acceptance items.
 - **[gap]** Hierarchy: `Project > Initiative > Epic > Issue` following the `ka` data model (IDs, kinds, acceptance items, comments, questions). Rollups are computed, never stored. Ad-hoc tasks without an issue remain allowed under a project.
-- **[gap]** Repo registry (per project, keyed by remote URL, with defaults for delivery mode and merge style, and a hub-stored pipeline for a repo that cannot carry `.syre/pipeline.toml`) and per-issue repo bindings (`1..n`), with one worktree provisioned per binding under an issue workdir.
+- **[gap]** Repo registry (per project, keyed by remote URL, with defaults for delivery mode and merge style, and a hub-stored pipeline for a repo that cannot carry `.syre/pipeline.toml`) and per-issue repo bindings (`1..n`), with one checkout provisioned per binding under an issue workdir.
 - **[gap]** `blocked_by` DAG (cycles rejected) and issue statuses (`backlog`, `ready`, `running`, `awaiting_decision`, `review`, `done`, `failed`, `canceled`). An issue is dispatchable when `ready`, all blockers are `done` (or `review` under optimistic chaining), at least one repo binding exists, and no hold applies.
 - **[gap]** Atomic issue leases (one issue per lease, renewed on daemon heartbeat, orphan policy on expiry, attributed lease breaking by user or orchestrator).
 - **[gap]** Tracker sync adapters on a common interface: `ka` first (two-way via embedded `ka` library), then GitHub Projects, GitLab issues, Jira, Linear and Obsidian. Field ownership resolves conflicts; projects with no external tracker use Syre's tables directly.
