@@ -1,6 +1,6 @@
 import { formatResetTime } from '../../core/models/agent-usage';
 import { describe, expect, it } from 'vitest';
-import { LoadHistory, SessionActivity, SessionStall } from '../../core/models/activity.models';
+import { ActivityNode, LoadHistory, NodeKind, NodeState, SessionActivity, SessionStall } from '../../core/models/activity.models';
 import { ChatSession, PolicyDirective, Project, Task, Worker } from '../../core/models/syre.models';
 import { extractLastParagraph, groupWork } from '../../core/state/activity-logic';
 import { WorkItem, buildWorkItems } from '../../core/state/work-logic';
@@ -24,10 +24,13 @@ import {
   DONE_HOLD_MS,
   SCOREBOARD_WINDOW_MS,
   UNASSIGNED_KEY,
+  type StoryLine,
   buildMachineStory,
   buildStory,
+  childSections,
   formatMachineOsTooltip,
   formatRelativeAge,
+  lineSubtitle,
   nextStoryTransitionAt,
   queuedLabel,
 } from './queue-logic';
@@ -978,7 +981,7 @@ describe('stall line in the Work view', () => {
 });
 
 describe('the ownership tree in the Work Queue', () => {
-  it('renders every node as flat typed children (grouped by section in the UI), collapsed by default, with recursive counts and right-aligned elapsed', () => {
+  it('lists every node under its parent in the order syred sent, with recursive counts and the elapsed time apart from the line', () => {
     const t = task('w', 'running', { origin: 'external', title: 'Ownership tree' });
     const a = act('w', 'working', {
       nodes: [
@@ -997,14 +1000,78 @@ describe('the ownership tree in the Work Queue', () => {
       ['shell', 'npm run dev'],
     ]);
     expect(line.childSummary).toBe('1 agent · 2 shells · 2 servers');
-    expect(line.collapsedByDefault).toBe(true);
     const sub = line.children![0];
     expect(sub.children?.map((c) => c.nodeId)).toEqual(['pid:9:1']);
     expect(sub.elapsed).toBe('2m');
     expect(sub.detail?.shells).toBe(1);
     expect(sub.detail?.shellsBusy).toBe(1);
     expect(sub.children![0].elapsed).toBeUndefined(); // no age from Go's zero time
-    expect(sub.collapsedByDefault).toBe(true);
+  });
+
+  it('groups the children of a row under Sub-agents, Tasks, Shells and Servers, each in order', () => {
+    const l = (key: string, nodeKind?: NodeKind) => ({ key, nodeKind }) as StoryLine;
+    const kids = [l('s1', 'server'), l('a1', 'subagent'), l('sh1', 'shell'), l('t1'), l('a2', 'agent'), l('s2', 'server')];
+    expect(childSections(kids).map((s) => [s.id, s.label, s.lines.map((x) => x.key)])).toEqual([
+      ['agents', 'Sub-agents', ['a1', 'a2']],
+      ['tasks', 'Tasks', ['t1']],
+      ['shells', 'Shells', ['sh1']],
+      ['servers', 'Servers', ['s1', 's2']],
+    ]);
+    expect(childSections([l('sh1', 'shell')]).map((s) => s.id)).toEqual(['shells']);
+  });
+
+  it('a collapsed row says what hangs under it, unless the orchestrator or a stall has the line', () => {
+    const base = { now: 'Run: go test', childSummary: '1 agent · 2 shells', children: [{} as StoryLine] } as StoryLine;
+    expect(lineSubtitle(base, true)).toBe('1 agent · 2 shells');
+    expect(lineSubtitle(base, false)).toBe('Run: go test');
+    expect(lineSubtitle({ ...base, nowByOrchestrator: true }, true)).toBe('Run: go test');
+    expect(lineSubtitle({ ...base, stalled: true }, true)).toBe('Run: go test');
+    expect(lineSubtitle({ ...base, children: undefined }, true)).toBe('Run: go test');
+  });
+
+  it('shows every running node exactly once, under its parent, never at the top with a parent (random trees)', () => {
+    let seed = 0x5eed;
+    const rand = (n: number) => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed % n;
+    };
+    const kinds: NodeKind[] = ['subagent', 'agent', 'shell', 'server'];
+    const states: NodeState[] = ['running', 'working', 'thinking', 'idle', 'done', 'failed'];
+    for (let round = 0; round < 300; round++) {
+      const nodes: ActivityNode[] = [];
+      const count = rand(14);
+      for (let i = 0; i < count; i++) {
+        const parent = i > 0 && rand(3) > 0 ? nodes[rand(i)] : undefined;
+        nodes.push({
+          id: `n${i}`,
+          parent_id: parent?.id,
+          kind: kinds[rand(kinds.length)],
+          state: states[rand(states.length)],
+          title: `node ${i}`,
+          command: `cmd ${i}`,
+        });
+      }
+      const t = task('w', 'running', { origin: 'external', title: 'Random tree' });
+      const line = storyFor([t], [act('w', 'working', { nodes })]).flatMap((p) => p.inFlight).find((x) => x.id === 'w')!;
+      const finished = (n: ActivityNode) => n.state === 'done' || n.state === 'failed';
+      const byId = new Map(nodes.map((n) => [n.id, n]));
+      // A node shows when it and every node above it still run (a finished node's are in the dock).
+      const shows = (n: ActivityNode): boolean => !finished(n) && (!n.parent_id || shows(byId.get(n.parent_id)!));
+      const seen = new Map<string, string>();
+      const walk = (list: readonly StoryLine[], parent: string) => {
+        for (const sec of childSections(list)) {
+          for (const c of sec.lines) {
+            expect(seen.has(c.nodeId!), `node ${c.nodeId} shown twice`).toBe(false);
+            seen.set(c.nodeId!, parent);
+            walk(c.children ?? [], c.nodeId!);
+          }
+        }
+      };
+      walk(line.children ?? [], '');
+      const want = nodes.filter(shows);
+      expect([...seen.keys()].sort()).toEqual(want.map((n) => n.id).sort());
+      for (const n of want) expect(seen.get(n.id)).toBe(n.parent_id ?? '');
+    }
   });
 });
 

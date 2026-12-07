@@ -1,4 +1,4 @@
-import { ActivityNode, NodeKind, OTHER_WORK_KEY, ProjectGroup, WorkItem as ActivityItem, WorkerLoad, activeAgentNodes, agentStateOfNode, isNodeFinished, shellCounts } from '../../core/models/activity.models';
+import { ActivityNode, NodeKind, OTHER_WORK_KEY, ProjectGroup, SubagentState, WorkItem as ActivityItem, WorkerLoad, activeAgentNodes, agentStateOfNode, isNodeFinished, shellCounts } from '../../core/models/activity.models';
 import { childrenByParent } from '../../shared/node-tree';
 import { QueueItem, Worker } from '../../core/models/syre.models';
 import { ACTIVITY_READY_LABEL, SessionActivity, SessionStall } from '../../core/models/activity.models';
@@ -145,14 +145,13 @@ export interface StoryLine {
   nodeKind?: NodeKind;
   /**
    * Everything that hangs under this row, rendered with the same recursive row, smaller
-   * and indented: the session's sub-agents, agents, shells and servers (by the tree syred
-   * sent) and the hub tasks dispatched under it.
+   * and indented, grouped by `childSections`: the session's sub-agents, agents, shells and
+   * servers (by the tree syred sent) and the hub tasks dispatched under it. A row with
+   * children starts collapsed.
    */
   children?: StoryLine[];
-  /** What the children are, for the collapse toggle: "2 agents · 3 shells". */
+  /** Everything under it, recursively, shown while it is collapsed: "2 agents · 3 shells". */
   childSummary?: string;
-  /** Its children start collapsed (a group of servers). */
-  collapsedByDefault?: boolean;
   /** The mode-UI item (to open its tab); absent for items the tab strip can't show. */
   item?: WorkItem;
 }
@@ -363,7 +362,6 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     parentTaskId: mi?.parentTaskId,
     children: nodeChildren.length ? nodeChildren : undefined,
     childSummary,
-    collapsedByDefault: nodeChildren.length ? true : undefined,
     item: mi,
   };
 }
@@ -409,13 +407,13 @@ function nodeTitle(n: ActivityNode): string {
 function childSpinnerDetail(children: readonly StoryLine[]): SpinnerDetail | null {
   let shells = 0;
   let shellsBusy = 0;
-  const subs: ('thinking' | 'working' | 'speaking' | 'asking')[] = [];
+  const subs: SubagentState[] = [];
   const walk = (list: readonly StoryLine[]) => {
     for (const c of list) {
       if (c.nodeKind === 'shell') {
         shells++;
         if (c.state === 'working') shellsBusy++;
-      } else if (c.nodeKind === 'subagent' || c.nodeKind === 'agent' || !c.nodeKind) {
+      } else if (c.nodeKind === 'subagent' || c.nodeKind === 'agent') {
         if (c.state === 'thinking' || c.state === 'working' || c.state === 'speaking' || c.state === 'asking') {
           subs.push(c.state);
         }
@@ -480,7 +478,6 @@ function nodeLines(b: NodeLineBase, kids: Map<string, ActivityNode[]>, parent: s
       nodeKind: n.kind,
       children: children.length ? children : undefined,
       childSummary: children.length ? childSummaryOf(children) : undefined,
-      collapsedByDefault: children.length ? true : undefined,
       item: b.mi,
     };
     out.push(line);
@@ -521,6 +518,63 @@ export function childSummaryOf(children: readonly StoryLine[]): string {
   if (tasks) parts.push(`${tasks} ${tasks === 1 ? 'task' : 'tasks'}`);
   if (servers) parts.push(`${servers} ${servers === 1 ? 'server' : 'servers'}`);
   return parts.join(' · ');
+}
+
+/**
+ * A row's second line: what it does, or, while its children are collapsed, what hangs
+ * under it ("1 agent · 2 shells"), unless the orchestrator wrote the line or the session
+ * stalled (both say more than the counts).
+ */
+export function lineSubtitle(l: StoryLine, collapsed: boolean): string {
+  if (collapsed && l.children?.length && l.childSummary && !l.nowByOrchestrator && !l.stalled) {
+    return l.childSummary;
+  }
+  return l.now;
+}
+
+/** The headed groups a row's children are listed in, in this order. */
+export type ChildSectionId = 'agents' | 'tasks' | 'shells' | 'servers';
+
+export interface ChildSection {
+  id: ChildSectionId;
+  label: string;
+  lines: StoryLine[];
+}
+
+const CHILD_SECTIONS: readonly { id: ChildSectionId; label: string }[] = [
+  { id: 'agents', label: 'Sub-agents' },
+  { id: 'tasks', label: 'Tasks' },
+  { id: 'shells', label: 'Shells' },
+  { id: 'servers', label: 'Servers' },
+];
+
+function childSectionOf(l: StoryLine): ChildSectionId {
+  switch (l.nodeKind) {
+    case 'subagent':
+    case 'agent':
+      return 'agents';
+    case 'shell':
+      return 'shells';
+    case 'server':
+      return 'servers';
+    case undefined:
+      return 'tasks'; // a hub task dispatched under the row
+  }
+}
+
+/** A row's children by section (empty sections left out), each in the order syred sent them. */
+export function childSections(children: readonly StoryLine[]): ChildSection[] {
+  const by = new Map<ChildSectionId, StoryLine[]>();
+  for (const c of children) {
+    const id = childSectionOf(c);
+    const list = by.get(id);
+    if (list) list.push(c);
+    else by.set(id, [c]);
+  }
+  return CHILD_SECTIONS.flatMap(({ id, label }) => {
+    const lines = by.get(id);
+    return lines ? [{ id, label, lines }] : [];
+  });
 }
 
 export function terminalLine(mi: WorkItem, inp: StoryInputs): StoryLine {

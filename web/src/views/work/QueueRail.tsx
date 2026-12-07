@@ -5,6 +5,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   lazy,
   onSettled,
 } from 'solid-js';
@@ -39,6 +40,8 @@ import {
   type StoryProject,
   buildMachineStory,
   buildStory,
+  childSections,
+  lineSubtitle,
   formatMachineOsTooltip,
   formatPredictedPlacement,
   formatWaitBadge,
@@ -89,28 +92,6 @@ function labeledIssue(item: QueueItem): LabeledIssue {
   };
 }
 
-interface ChildSection {
-  id: 'agents' | 'shells' | 'servers';
-  label: string;
-  items: StoryLine[];
-}
-
-function groupChildSections(children: readonly StoryLine[]): ChildSection[] {
-  const agents: StoryLine[] = [];
-  const shells: StoryLine[] = [];
-  const servers: StoryLine[] = [];
-  for (const c of children) {
-    if (c.nodeKind === 'shell') shells.push(c);
-    else if (c.nodeKind === 'server') servers.push(c);
-    else agents.push(c);
-  }
-  const sections: ChildSection[] = [];
-  if (agents.length) sections.push({ id: 'agents', label: 'Sub-agents', items: agents });
-  if (shells.length) sections.push({ id: 'shells', label: 'Shells', items: shells });
-  if (servers.length) sections.push({ id: 'servers', label: 'Servers', items: servers });
-  return sections;
-}
-
 interface ChildLineProps {
   line: StoryLine;
   activeId: string;
@@ -124,7 +105,7 @@ interface ChildLineProps {
 }
 
 function QueueChildrenTree(props: {
-  children: readonly StoryLine[];
+  lines: readonly StoryLine[];
   activeId: string;
   isChildrenCollapsed: (l: StoryLine) => boolean;
   toggleChildren: (key: string, ev: MouseEvent) => void;
@@ -134,16 +115,22 @@ function QueueChildrenTree(props: {
   onOpenDecision: (l: StoryLine) => void;
   onLineContextMenu: (l: StoryLine, ev: MouseEvent) => void;
 }) {
-  const sections = createMemo(() => groupChildSections(props.children));
+  const sections = createMemo(() => childSections(props.lines));
+  const hdrId = `sy-queue-sec-${createUniqueId()}`;
 
   return (
     <div class="sy-queue-children" data-testid="child-lines">
       <For each={sections()} keyed={(s) => s.id}>
         {(sec) => (
           <div class="sy-queue-child-section" data-section={sec().id}>
-            <div class="sy-queue-child-section-hdr">{sec().label}</div>
-            <ul class="m-0 p-0 list-none flex flex-col gap-px">
-              <For each={sec().items} keyed={(c) => c.key}>
+            <div class="sy-queue-child-section-hdr" id={`${hdrId}-${sec().id}`}>
+              {sec().label}
+            </div>
+            <ul
+              class="m-0 p-0 list-none flex flex-col gap-px"
+              aria-labelledby={`${hdrId}-${sec().id}`}
+            >
+              <For each={sec().lines} keyed={(c) => c.key}>
                 {(c) => (
                   <li>
                     <QueueChildLine
@@ -172,10 +159,7 @@ function QueueChildLine(props: ChildLineProps) {
   const children = () => props.line.children ?? [];
   const collapsed = () => props.isChildrenCollapsed(props.line);
   const childCount = () => props.line.childSummary || String(children().length);
-  const subtitle = () =>
-    children().length > 0 && collapsed() && props.line.childSummary
-      ? props.line.childSummary
-      : props.line.now;
+  const subtitle = () => lineSubtitle(props.line, collapsed());
 
   return (
     <>
@@ -299,7 +283,7 @@ function QueueChildLine(props: ChildLineProps) {
       </div>
       <Show when={children().length > 0 && !collapsed()}>
         <QueueChildrenTree
-          children={children()}
+          lines={children()}
           activeId={props.activeId}
           isChildrenCollapsed={props.isChildrenCollapsed}
           toggleChildren={props.toggleChildren}
@@ -337,14 +321,7 @@ function QueueLine(props: TopLineProps) {
   const children = () => props.line.children ?? [];
   const collapsed = () => props.isChildrenCollapsed(props.line);
   const childCount = () => props.line.childSummary || String(children().length);
-  const subtitle = () =>
-    children().length > 0 &&
-    collapsed() &&
-    props.line.childSummary &&
-    !props.line.nowByOrchestrator &&
-    !props.line.stalled
-      ? props.line.childSummary
-      : props.line.now;
+  const subtitle = () => lineSubtitle(props.line, collapsed());
 
   return (
     <>
@@ -455,7 +432,7 @@ function QueueLine(props: TopLineProps) {
       </div>
       <Show when={children().length > 0 && !collapsed()}>
         <QueueChildrenTree
-          children={children()}
+          lines={children()}
           activeId={props.activeId}
           isChildrenCollapsed={props.isChildrenCollapsed}
           toggleChildren={props.toggleChildren}
@@ -581,6 +558,16 @@ export function QueueRail(props: QueueRailProps) {
 
   const isExpanded = (key: string) => !!expanded()[key];
 
+  const toggleExpanded = (key: string) =>
+    setExpanded((m) => ({ ...m, [key]: !m[key] }));
+
+  /** Every row with children starts collapsed by default; clicking its chevron toggles expansion. */
+  const isChildrenCollapsed = (l: StoryLine) => !expandedChildren()[l.key];
+  const toggleChildren = (key: string, ev: MouseEvent) => {
+    ev.stopPropagation();
+    setExpandedChildren((m) => ({ ...m, [key]: !m[key] }));
+  };
+
   // Lines glide when they change place (a task starting moves it from queued to running,
   // a project with news moves up) and fade in and out as they come and go.
   let queueEl: HTMLElement | undefined;
@@ -595,15 +582,6 @@ export function QueueRail(props: QueueRailProps) {
       ]),
     reset: () => view(),
   });
-  const toggleExpanded = (key: string) =>
-    setExpanded((m) => ({ ...m, [key]: !m[key] }));
-
-  /** Every row with children starts collapsed by default; clicking its chevron toggles expansion. */
-  const isChildrenCollapsed = (l: StoryLine) => !expandedChildren()[l.key];
-  const toggleChildren = (key: string, ev: MouseEvent) => {
-    ev.stopPropagation();
-    setExpandedChildren((m) => ({ ...m, [key]: !m[key] }));
-  };
 
   const spinnerDetailFor = (l: StoryLine): SpinnerDetail | null => {
     const base = l.detail;
