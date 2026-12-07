@@ -91,6 +91,8 @@ type observedState struct {
 	// edits are the paths of edit tool calls still running, by tool call id: a result
 	// read in a later pass than its call carries no input.
 	edits map[string][]string
+	// idle is its inferred-idle state (observed_idle.go).
+	idle idleNet
 }
 
 // observedConfig wires observedSessions into a daemon.
@@ -287,6 +289,7 @@ func (o *observedSessions) handle(u observe.Update) {
 		st = &observedState{conv: s.ID, hadWork: u.Carried, p: protocol.ExternalSessionPayload{Agent: s.Agent, Account: account, Source: protocol.ObservedSourceTranscript}}
 		o.st[key] = st
 	}
+	st.idle.heard(u, now)
 	p := &st.p
 	if s.Cwd != "" && s.Cwd != p.Cwd {
 		p.Cwd = s.Cwd
@@ -367,6 +370,7 @@ func (o *observedSessions) handle(u observe.Update) {
 	default:
 		p.Status = protocol.ChatStatusIdle
 	}
+	p.Status = st.idle.status(p.Status) // inferred idle (observed_idle.go)
 	p.Waiting = ""
 	switch {
 	case p.Status != protocol.ChatStatusAwaitingDecision:

@@ -209,6 +209,17 @@ func (s *SessionDiscovery) PollObserved(ctx context.Context) {
 	s.observed.pollWatches(ctx, s.sendObserved)
 }
 
+// InferObservedIdle takes one inferred-idle observation of the observed rows
+// (observedSessions.inferIdle), use reading the shell tracker by row. It runs between the
+// discovery passes, never waiting for one: a pass under way skips this observation.
+func (s *SessionDiscovery) InferObservedIdle(use func(row string) (shells.AgentUse, bool)) {
+	if s.observed == nil || agentDiscoveryDisabled() || !s.opMu.TryLock() {
+		return
+	}
+	defer s.opMu.Unlock()
+	s.observed.inferIdle(use, s.sendObserved)
+}
+
 // maxHookRead bounds how much of the hook inbox is read per poll.
 const maxHookRead = 512 * 1024
 

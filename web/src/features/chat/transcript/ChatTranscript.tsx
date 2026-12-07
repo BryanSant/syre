@@ -1875,6 +1875,9 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                                   <Match when={e().stopReason === 'error'}>
                                     <span>Ended with an error</span>
                                   </Match>
+                                  <Match when={e().stopReason === 'inferred_idle'}>
+                                    <span>Stopped without saying so</span>
+                                  </Match>
                                 </Switch>
 
                                 <Show when={e().usage}>

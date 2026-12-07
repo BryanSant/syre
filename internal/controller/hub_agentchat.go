@@ -263,7 +263,7 @@ func (h *Hub) syncTaskFromChatEvent(ctx context.Context, cs store.ChatSession, e
 			status = protocol.TaskStatusCanceled
 		case protocol.StopError:
 			status = protocol.TaskStatusFailed
-		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, "":
+		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, protocol.StopInferredIdle, "":
 		}
 		// The attempt is recorded before the task ends, as for a PTY task (onTaskStatus):
 		// whoever sees the task end (wait_for, a status poll) finds its attempt.
@@ -549,7 +549,7 @@ func applyEventToSession(cs *store.ChatSession, ev protocol.AgentChatEvent) {
 			cs.Status = protocol.ChatStatusCancelled
 		case protocol.StopError:
 			cs.Status = protocol.ChatStatusFailed
-		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, "":
+		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, protocol.StopInferredIdle, "":
 			cs.Status = protocol.ChatStatusDone
 		}
 	case protocol.EventTitle:

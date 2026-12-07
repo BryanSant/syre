@@ -150,7 +150,7 @@ func (m *Manager) buildTurnDigestBaseLocked(c *chatState, ev protocol.AgentChatE
 			canceled = true
 		case protocol.StopError:
 			taskStatus = protocol.TaskStatusFailed
-		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal:
+		case protocol.StopEndTurn, protocol.StopMaxTokens, protocol.StopMaxTurns, protocol.StopRefusal, protocol.StopInferredIdle:
 		}
 		outText := c.turnToolOutput.String()
 		if outText == "" {

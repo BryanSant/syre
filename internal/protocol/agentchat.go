@@ -359,6 +359,10 @@ const (
 	StopRefusal   StopReason = "refusal"    // the model declined
 	StopCancelled StopReason = "cancelled"  // the user (or Syre) cancelled the turn
 	StopError     StopReason = "error"      // the turn failed (an EventError says why)
+	// StopInferredIdle: syred ended an observed session's turn itself, because its agent
+	// clearly stopped working without recording an end (docs/design/activity.md,
+	// "Inferred idle").
+	StopInferredIdle StopReason = "inferred_idle"
 )
 
 // AgentToolCall is a tool invocation shown as a card in the transcript.

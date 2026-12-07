@@ -107,6 +107,13 @@ func (o *observedSessions) Transcript(ctx context.Context, req protocol.Observed
 		res.Reason = "the session's transcript can't be read: " + err.Error()
 		return res
 	}
+	o.mu.Lock()
+	if st := o.rowStateOf(req.ExternalID); st != nil && st.conv == s.ID && st.idle.inferred {
+		// The turn syred ended for its agent (observed_idle.go), still the last.
+		seq++
+		evs = append(evs, inferredTurnEnd(seq, turn, st.idle.firedAt))
+	}
+	o.mu.Unlock()
 	res.Available = true
 	if len(evs) > transcriptMaxEvents {
 		evs, res.Truncated = evs[len(evs)-transcriptMaxEvents:], true

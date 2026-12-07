@@ -213,7 +213,7 @@ func (c *Chat) Observe(ev protocol.AgentChatEvent, now time.Time) bool {
 		case protocol.StopRefusal:
 			c.set(protocol.ActivityDone, "", "The model declined")
 			c.settlement = settlement
-		case protocol.StopEndTurn, protocol.StopMaxTurns, "":
+		case protocol.StopEndTurn, protocol.StopMaxTurns, protocol.StopInferredIdle, "":
 			c.set(protocol.ActivityDone, "", "")
 			c.settlement = settlement
 		}

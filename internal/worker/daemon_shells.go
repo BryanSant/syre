@@ -67,6 +67,10 @@ func (d *Daemon) pollShells() {
 	}
 	if obs != nil {
 		obs.tickJobs(func(m protocol.ExternalSessionNodes) { d.sendJSON(protocol.MsgExternalSessionNodes, m) })
+		// After tickJobs: the net reads each row's tree as it just sent it.
+		d.discovery.InferObservedIdle(func(row string) (shells.AgentUse, bool) {
+			return d.shells.AgentUse(protocol.ExternalShellKey(row))
+		})
 	}
 	d.pollTerminals(terminalSnapshot)
 }

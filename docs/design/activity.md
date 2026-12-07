@@ -330,6 +330,45 @@ otherwise the steps decide. `RUNNING`, `CANCELING` and `BUSY` are working, `IDLE
 anything else tells nothing. `not_fully_idle` (background work still running after the
 turn) is not read: the tree shows that work as jobs.
 
+### Inferred idle
+
+An observed row's status comes from its conversation: the status the agent publishes
+(`Session.Status`) wins, else the last status its records gave, else idle (`ready` before
+any work), and done once its process is gone (`observedSessions.handle`). An agent whose
+end of turn syred doesn't recognise (an interrupt its reader doesn't know yet) would leave
+the row working until its next prompt or exit. A safety net catches that
+(`internal/worker/observed_idle.go`): the row goes idle once its agent has clearly
+stopped working, which takes all three, held together for `inferIdleQuiet` (60 s):
+
+- **The records are quiet**: no new record and no change of the published status.
+- **No live work in the row's tree** (the tree `tickJobs` just sent, from the shell
+  tracker's `ownership.Walk`): no shell running a command in the foreground, no unfinished
+  sub-agent (its progress goes to its own transcript), no nested agent CLI that isn't idle.
+  Servers (MCP and language servers) never count, nor do shells the agent sent to the
+  background (dev servers, watchers) or ones that outlived their place under it.
+- **The agent's own processes are near idle at every observation**: under `inferIdleCPU`
+  (5% of a core, the share the passive scan and the shell tracker already take for busy) in
+  each of the shell tracker's ticks (`shells.Tracker.AgentUse`: the agent process and the
+  helpers `Walk` looks through, not its shells, servers or nested agents). Unknown CPU never
+  counts as idle.
+
+A plain transcript timer would be wrong: a ten-minute build writes nothing to the
+transcript but keeps its shell busy, and a long model request keeps the agent on the CPU.
+The window restarts at any observation that shows work, so it counts from when the agent
+last did something, never from the last record alone.
+
+It never fires for a row not working (a published or recorded `awaiting_decision`
+included), for a question or permission prompt the records left open (an elicitation, a
+`pending` tool call), for a row whose process the tracker doesn't find, or for anything but
+an observed row. When it fires it ends the turn as a real end does: a `turn_end` with stop
+reason `inferred_idle` (`protocol.StopInferredIdle`) to the transcripts being viewed (and at
+the end of a transcript read while it holds), then the row idle with its settlement; syred
+logs it once at INFO with the agent, session and facts, since a firing means that agent's
+interrupt handling has a hole. New records or a change of the published status hand the
+row back to the records at once (the agent was only thinking slowly); a new title alone
+does not. The net runs in the shell loop's tick (`Daemon.pollShells` →
+`SessionDiscovery.InferObservedIdle`) under the discovery pass lock, taken only if free.
+
 ### Web store
 
 `ActivityStore` (`web/src/core/state/activity.store.ts`): `byKey`, `byChat`, `byTask`,
