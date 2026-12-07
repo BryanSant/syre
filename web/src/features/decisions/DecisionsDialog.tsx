@@ -16,11 +16,7 @@ import {
 import { formatSince, fromTextField, queueKey } from '../../core/state/questions-logic';
 import type { WorkItem } from '../../core/state/work-logic';
 import { useApp } from '../../core/app-context';
-import {
-  type DeployView,
-  changedServices,
-  commitRange,
-} from '../deploy/deploy.models';
+import { DeployApprovalCard } from '../deploy/DeployApprovalCard';
 import { PermissionCard } from '../questions/PermissionCard';
 import { QuestionCard } from '../questions/QuestionCard';
 import { SideConversation } from '../questions/SideConversation';
@@ -33,163 +29,6 @@ import { Contained } from '../../shared/Contained';
 import { RunbookApprovalCard } from '../runbook/RunbookApprovalCard';
 import { PrepareDecisionCard } from '../checkout/PrepareDecisionCard';
 import './DecisionsDialog.css';
-
-const CHANGE_LABEL: Record<string, string> = {
-  added: 'new',
-  changed: 'new build',
-  removed: 'removed',
-  unchanged: 'unchanged',
-};
-
-function DeployDecisionCard(props: {
-  deploy: DeployView;
-  pending: boolean;
-  decided?: 'approve' | 'deny';
-  onDecision: (decision: 'approve' | 'deny') => void;
-}) {
-  const app = useApp();
-  const [note, setNote] = createSignal('');
-  const changes = createMemo(() => changedServices(props.deploy));
-  const busy = createMemo(() => !!app.deploys.busy()[props.deploy.id]);
-
-  const requester = createMemo(() => {
-    const r = props.deploy.requester;
-    if (r === 'syre') {
-      return props.deploy.trigger === 'promote'
-        ? 'Syre: it succeeded in the environment before'
-        : 'Syre: a new release';
-    }
-    if (r === 'orchestrator') return 'The orchestrator';
-    return r;
-  });
-
-  const decide = async (decision: 'approve' | 'deny') => {
-    if (await app.deploys.decide(props.deploy, decision, note().trim() || undefined)) {
-      props.onDecision(decision);
-    }
-  };
-
-  return (
-    <article
-      class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3"
-      data-testid="decision-deploy"
-      data-deploy={props.deploy.sid}
-    >
-      <div class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">
-        Deploy to {props.deploy.environment} · {displayId(props.deploy.sid)}
-      </div>
-      <h3
-        class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]"
-        data-testid="deploy-title"
-      >
-        Release {displayId(props.deploy.release_sid)} of {props.deploy.project} to{' '}
-        {props.deploy.environment}
-      </h3>
-      <dl class="sy-dec-facts m-0 fs-12.5">
-        <dt>Replaces</dt>
-        <dd data-testid="deploy-from">
-          {props.deploy.from_release_sid
-            ? `Release ${displayId(props.deploy.from_release_sid)}`
-            : 'Nothing yet: the first release here'}
-        </dd>
-        <dt>Commits</dt>
-        <dd>
-          <ul class="m-0 p-0 list-none space-y-0.5" data-testid="deploy-commits">
-            <For each={props.deploy.commits}>
-              {(c) => (
-                <li>
-                  <span class="font-semibold">{c.repo}</span>
-                  <span class="font-mono-ide fs-11.5"> {commitRange(c)}</span>
-                  <span class="text-[var(--sy-text-muted)]">
-                    {' '}· pipeline {displayId(c.run_sid)}{' '}
-                  </span>
-                  <span class="text-[var(--sy-green)]" data-testid="deploy-pipeline">
-                    passed
-                  </span>
-                </li>
-              )}
-            </For>
-          </ul>
-        </dd>
-        <dt>Services</dt>
-        <dd data-testid="deploy-services">
-          <Show
-            when={changes().length > 0}
-            fallback="None change (the same builds again)."
-          >
-            <For each={changes()}>
-              {(s, i) => (
-                <>
-                  <span>
-                    {s.name}{' '}
-                    <span class="text-[var(--sy-text-muted)]">
-                      ({CHANGE_LABEL[s.change] ?? s.change})
-                    </span>
-                  </span>
-                  {i() < changes().length - 1 ? ', ' : ''}
-                </>
-              )}
-            </For>
-          </Show>
-        </dd>
-        <dt>Asked by</dt>
-        <dd data-testid="deploy-requester">{requester()}</dd>
-      </dl>
-      <Show
-        when={props.pending}
-        fallback={
-          <p class="m-0 fs-12.5 text-[var(--sy-green)]" role="status" data-testid="deploy-decided">
-            {props.decided === 'deny'
-              ? 'Denied: nothing was deployed.'
-              : 'Approved: the deploy is on its way.'}
-          </p>
-        }
-      >
-        <input
-          type="text"
-          class="sy-field w-full fs-12.5"
-          placeholder="Note if you deny (optional)"
-          aria-label="Note if you deny (optional)"
-          data-testid="deploy-note"
-          value={note()}
-          onInput={(ev) => setNote(ev.currentTarget.value)}
-        />
-        <div class="flex flex-wrap gap-2">
-          <button
-            type="button"
-            class="sy-btn sy-btn-primary h-10"
-            data-testid="deploy-approve"
-            disabled={busy()}
-            onClick={() => void decide('approve')}
-          >
-            <Icon name="check" size={12} />
-            Approve deploy to {props.deploy.environment}
-          </button>
-          <button
-            type="button"
-            class="sy-btn sy-btn-soft h-10"
-            data-testid="deploy-deny"
-            disabled={busy()}
-            onClick={() => void decide('deny')}
-          >
-            Deny
-          </button>
-        </div>
-        <Show when={app.deploys.error()}>
-          {(err) => (
-            <p class="m-0 fs-12 text-[var(--sy-red)]" role="alert" data-testid="deploy-error">
-              {err()}
-            </p>
-          )}
-        </Show>
-        <p class="m-0 fs-12 text-[var(--sy-text-muted)]">
-          The target machines fetch the release, start it and check its health; one that fails goes
-          back to the release it ran before, with no approval.
-        </p>
-      </Show>
-    </article>
-  );
-}
 
 /**
  * The one Decisions dialog every page opens: a carousel over the whole queue that starts on
@@ -1013,7 +852,7 @@ export function DecisionsDialog() {
 
                       <Match when={e().kind === 'deploy' ? e().deploy : undefined}>
                         {(d) => (
-                          <DeployDecisionCard
+                          <DeployApprovalCard
                             deploy={d()}
                             pending={e().pending}
                             decided={decided()[e().key]}
