@@ -77,13 +77,8 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
       ? 'Waiting for 1 background sub-agent to finish'
       : `Waiting for ${liveAgents.length} background sub-agents to finish`;
   });
-  const [lastBanner, setLastBanner] = createSignal('');
-  createEffect(
-    () => waitingBanner(),
-    (msg) => {
-      if (msg) setLastBanner(msg);
-    },
-  );
+  // The banner's text, kept while the banner shuts after the agents finished.
+  const bannerText = createMemo<string>((prev) => waitingBanner() || prev || '');
 
   const ask = createMemo(() => {
     const a = props.activity;
@@ -244,7 +239,7 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
         <Collapse open={!!waitingBanner()}>
           <div class="sy-jobs-banner" role="status" data-testid="background-agents-waiting">
             <span class="sy-job-ind" data-state="working" aria-hidden="true" />
-            <span class="truncate">{waitingBanner() || lastBanner()}</span>
+            <span class="truncate">{bannerText()}</span>
           </div>
         </Collapse>
 
