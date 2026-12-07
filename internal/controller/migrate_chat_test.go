@@ -372,9 +372,9 @@ func TestMigrateRunningIssueChatKeepsTheIssueRunning(t *testing.T) {
 	}
 }
 
-// An issue chat with two repos: each repo's state moves and gets its worktree in the
-// issue layout on big. When the second repo fails on big, the first one's worktree
-// and branch there are rolled back, the issue is given back, and a retry moves both.
+// An issue chat with two repos: each repo's state moves and gets its checkout in the
+// issue's directory on big. When the second repo fails on big, the first one's checkout
+// there is rolled back, the issue is given back, and a retry moves both.
 func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 	t.Parallel()
 	r := newChatMigrateRig(t, "app", "lib")
@@ -389,33 +389,28 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 	for _, wt := range task.Worktrees {
 		work(t, wt.WorktreePath, wt.RepoName)
 	}
-	// Big already has lib, with a syre/<issue> branch of its own: never overwritten.
-	var libOrigin string
-	for _, repo := range r.repos {
-		if repo.Name == "lib" {
-			libOrigin = repo.RemoteURL
-		}
+	// Big has a folder that is not Syre's checkout where lib's would go: never removed.
+	blocker := gitutil.CheckoutPath(r.rootB, tk.SID, "lib")
+	if err := os.MkdirAll(blocker, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	libB := filepath.Join(r.rootB, "lib") // where big clones it (its checkout root)
-	gitT(t, r.rootB, "clone", "-q", libOrigin, libB)
-	gitT(t, libB, "checkout", "-q", "-b", "syre/"+tk.SID)
-	gitT(t, libB, "commit", "-q", "--allow-empty", "-m", "big's own")
-	gitT(t, libB, "checkout", "-q", "main")
+	if err := os.WriteFile(filepath.Join(blocker, "mine.txt"), []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	res, err := r.migrate(t, tk.SID, MigrateRequest{})
-	if err == nil || res.Stage != migrateStageApply || res.Repo != "lib" || !strings.Contains(res.Error, "left alone") {
+	if err == nil || res.Stage != migrateStageApply || res.Repo != "lib" || !strings.Contains(res.Error, "not a checkout") {
 		t.Fatalf("migrate: %v (%+v)", err, res)
 	}
-	issueDir := gitutil.CheckoutWorkdir(r.rootB, tk.SID)
-	if _, err := os.Stat(filepath.Join(issueDir, "app")); !os.IsNotExist(err) {
-		t.Fatalf("app's worktree is still on big: %v", err)
+	if _, err := os.Stat(gitutil.CheckoutPath(r.rootB, tk.SID, "app")); !os.IsNotExist(err) {
+		t.Fatalf("app's checkout is still on big: %v", err)
 	}
 	appB := filepath.Join(r.rootB, "app")
 	if out := gitT(t, appB, "branch", "--list", "syre/"+tk.SID); out != "" {
-		t.Fatalf("app's branch is still on big: %q", out)
+		t.Fatalf("big's checkout of app got the branch: %q", out)
 	}
-	if got := gitT(t, libB, "log", "-1", "--format=%s", "syre/"+tk.SID); got != "big's own" {
-		t.Fatalf("lib's branch on big: %q", got)
+	if b, err := os.ReadFile(filepath.Join(blocker, "mine.txt")); err != nil || string(b) != "mine\n" {
+		t.Fatalf("the folder in the way: %q %v", b, err)
 	}
 	cur, _ := r.st.GetIssue(ctx, tk.ID)
 	if cur.Lease != nil || cur.Status != priorStatus {
@@ -430,8 +425,10 @@ func TestMigrateMultiRepoIssueChatRollsBackEveryRepo(t *testing.T) {
 		t.Fatalf("chats %d", len(chats))
 	}
 
-	// Big's stale branch goes; the retry moves both repos.
-	gitT(t, libB, "branch", "-D", "syre/"+tk.SID)
+	// The folder goes; the retry moves both repos.
+	if err := os.RemoveAll(blocker); err != nil {
+		t.Fatal(err)
+	}
 	// The retry goes through the orchestrator's manage_work action=migrate, by issue.
 	mctx, cancel := context.WithTimeout(withAuditActor(ctx, "orchestrator", auditSourceOrchestrator), 2*time.Minute)
 	defer cancel()

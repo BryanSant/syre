@@ -896,7 +896,7 @@ func (m *migration) handoffNote(ctx context.Context, t store.Task, repos []*migr
 			writeFiles(&b, "uncommitted", insp.Uncommitted)
 		}
 	} else {
-		fmt.Fprintf(&b, "\nYour work is in %d repos, each a worktree in its own directory:\n", len(repos))
+		fmt.Fprintf(&b, "\nYour work is in %d repos, each a checkout in its own directory:\n", len(repos))
 		for _, r := range repos {
 			fmt.Fprintf(&b, "- %s: branch %s at %s%s\n", r.name, r.insp.Branch, shortSHA(r.insp.Head), restored(r.insp))
 		}
