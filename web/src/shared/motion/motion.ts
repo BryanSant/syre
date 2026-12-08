@@ -7,7 +7,8 @@ import { createEffect, createMemo, onSettled } from 'solid-js';
  *
  * - A vertical list whose rows come and go (queue lines, decisions, jobs, shells):
  *   `<PresenceList>` (PresenceList.tsx). Rows grow in and shrink out in place, so the rows
- *   around them close the gap instead of jumping.
+ *   around them close the gap instead of jumping. Space its rows with its `gap` prop, not
+ *   `space-y-*` or `gap` on the list, so each row's share of the spacing leaves with it.
  * - One region that opens and shuts (a row's children, a section, a banner): `<Collapse>`
  *   (Collapse.tsx), a PresenceList of one row.
  * - Rows that change order: `createFlip` glides them to their new place. Over a

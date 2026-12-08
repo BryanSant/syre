@@ -1,6 +1,7 @@
 import { render } from '@solidjs/testing-library';
 import { createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import styles from '../../styles.css?raw';
 import { Collapse } from './Collapse';
 import { exitFallbackMs } from './motion';
 import { PresenceList } from './PresenceList';
@@ -34,6 +35,13 @@ function reduceMotion() {
   }));
 }
 
+/** The selector of the styles.css rule that gives a row its share of the list's gap. */
+function gapSelector(): string {
+  const m = /([^{}]+)\{\s*margin-block-start:\s*var\(--sy-presence-gap\);?\s*\}/.exec(styles);
+  if (!m) throw new Error('styles.css has no rule setting margin-block-start: var(--sy-presence-gap)');
+  return m[1]!.replace(/\/\*[\s\S]*?\*\//g, '').trim();
+}
+
 const rowsOf = (...ids: string[]): Row[] => ids.map((id) => ({ id, label: id.toUpperCase() }));
 
 beforeEach(() => {
@@ -55,11 +63,11 @@ afterEach(() => {
 });
 
 describe('PresenceList', () => {
-  function mount(initial: Row[], opts: { reset?: () => unknown } = {}) {
+  function mount(initial: Row[], opts: { reset?: () => unknown; gap?: number } = {}) {
     const [rows, setRows] = createSignal<Row[]>(initial);
     const view = render(() => (
       <ul>
-        <PresenceList each={rows()} keyOf={(r) => r.id} itemTestId="row" reset={opts.reset}>
+        <PresenceList each={rows()} keyOf={(r) => r.id} itemTestId="row" reset={opts.reset} gap={opts.gap}>
           {(r, i) => (
             <button type="button" data-testid={`btn-${r().id}`} data-index={i()}>
               {r().label}
@@ -273,6 +281,43 @@ describe('PresenceList', () => {
     setRows(rowsOf('a', 'c'));
     flush();
     expect(states()).toEqual(['A:present', 'C:present']);
+    unmount();
+  });
+
+  it('spaces a row from the one before only while both are present, so no gap drops when a row goes', () => {
+    const spaced = gapSelector();
+    const { setRows, item, unmount } = mount(rowsOf('a', 'b', 'c'), { gap: 1.5 });
+    const gaps = (...ids: string[]) => ids.map((id) => item(id)!.matches(spaced));
+    tick(PAINT);
+    expect(gaps('a', 'b', 'c')).toEqual([false, true, true]);
+    expect(item('a')!.style.getPropertyValue('--sy-presence-gap')).toBe('calc(var(--spacing) * 1.5)');
+
+    // The last row leaves: its gap shrinks with it, and the row before has none to lose.
+    setRows(rowsOf('a', 'b'));
+    flush();
+    expect(gaps('a', 'b', 'c')).toEqual([false, true, false]);
+    tick(exitFallbackMs());
+    expect(gaps('a', 'b')).toEqual([false, true]);
+
+    // The first row leaves: the row after it gives up its gap as it shrinks.
+    setRows(rowsOf('b'));
+    flush();
+    expect(gaps('a', 'b')).toEqual([false, false]);
+    tick(exitFallbackMs());
+    expect(gaps('b')).toEqual([false]);
+
+    // An entering row gains its gap as it grows.
+    setRows(rowsOf('b', 'd'));
+    flush();
+    expect(gaps('b', 'd')).toEqual([false, false]);
+    tick(PAINT);
+    expect(gaps('b', 'd')).toEqual([false, true]);
+    unmount();
+  });
+
+  it('sets a zero gap on rows of a list without one, so they never inherit one from outside', () => {
+    const { item, unmount } = mount(rowsOf('a'));
+    expect(item('a')!.style.getPropertyValue('--sy-presence-gap')).toBe('0px');
     unmount();
   });
 

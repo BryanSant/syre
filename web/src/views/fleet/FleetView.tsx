@@ -963,12 +963,13 @@ export function FleetView() {
 
                                   <Collapse open={s.shellList.length > 0 || s.subagents.length > 0}>
                                     <ul
-                                      class="m-0 p-0 list-none grid gap-1"
+                                      class="m-0 p-0 list-none"
                                       aria-label={`Shells and sub-agents of ${s.title}`}
                                     >
                                       <PresenceList
                                         each={rowsOf(s)}
                                         keyOf={(sh) => `${sh.pid}:${sh.startedAt}`}
+                                        gap={1}
                                       >
                                         {(sh) => (
                                           <div
@@ -1033,6 +1034,7 @@ export function FleetView() {
                                       <PresenceList
                                         each={s.subagents}
                                         keyOf={(a) => a.id}
+                                        gap={1}
                                       >
                                         {(a) => {
                                           const st = () => subState(a());
@@ -1259,8 +1261,8 @@ export function FleetView() {
               </p>
             }
           >
-            <ul class="m-0 p-0 list-none flex flex-col gap-1.5">
-              <PresenceList each={queue()} keyOf={(q) => q.sid}>
+            <ul class="m-0 p-0 list-none">
+              <PresenceList each={queue()} keyOf={(q) => q.sid} gap={1.5}>
                 {(q) => (
                   <div
                     class="flex flex-wrap items-center gap-x-3 gap-y-1 fs-12.5"

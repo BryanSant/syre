@@ -555,13 +555,21 @@ body.sy-resizing-col * {
 
 /* <PresenceList> rows and <Collapse> regions grow in and shrink out in place: the height
    (a grid track, so no measuring) and a fade, entering on the arrival curve and leaving on
-   the departure one. A change mid-way reverses from where it is. */
+   the departure one. A change mid-way reverses from where it is.
+
+   The space between rows (PresenceList's `gap`, in --sy-presence-gap) is the margin above
+   a row that has a row before it, and only present rows count: a row that enters or
+   leaves has none, and neither does the row after it when nothing present comes before.
+   So a row's share of the spacing grows and shrinks with it, and nothing moves when its
+   node is removed. Spacing between siblings (`space-y-*`, `gap`) would hold the row's
+   share until then and drop it at once. */
 .sy-presence-item {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
     grid-template-rows var(--sy-dur-exit) var(--sy-ease-in-out),
+    margin-block-start var(--sy-dur-exit) var(--sy-ease-in-out),
     opacity var(--sy-dur-exit) var(--sy-ease-in-out);
 }
 
@@ -570,7 +578,12 @@ body.sy-resizing-col * {
   opacity: 1;
   transition:
     grid-template-rows var(--sy-dur-base) var(--sy-ease-out),
+    margin-block-start var(--sy-dur-base) var(--sy-ease-out),
     opacity var(--sy-dur-base) var(--sy-ease-out);
+}
+
+.sy-presence-item[data-presence='present'] ~ .sy-presence-item[data-presence='present'] {
+  margin-block-start: var(--sy-presence-gap);
 }
 
 .sy-presence-item > .sy-presence-inner {

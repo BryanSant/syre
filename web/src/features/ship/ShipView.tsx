@@ -278,8 +278,8 @@ export function ShipView(props: ShipViewProps) {
                   <h3 class="sy-ship-h3 m-0 fs-11.5 font-semibold uppercase tracking-[0.05em] text-[var(--sy-text-secondary)]">
                     Waiting for approval · {p().awaiting.length}
                   </h3>
-                  <ul class="m-0 p-0 list-none flex flex-col gap-1" data-testid="ship-awaiting">
-                    <PresenceList each={p().awaiting} keyOf={(d) => d.id}>
+                  <ul class="m-0 p-0 list-none" data-testid="ship-awaiting">
+                    <PresenceList each={p().awaiting} keyOf={(d) => d.id} gap={1}>
                       {(d) => (
                         <div
                           class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--sy-radius-md)] bg-[var(--sy-amber-soft)] px-3 py-2 fs-12.5"

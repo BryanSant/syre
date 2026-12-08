@@ -130,10 +130,10 @@ function QueueChildrenTree(props: {
               {sec().label}
             </div>
             <ul
-              class="m-0 p-0 list-none flex flex-col gap-px"
+              class="m-0 p-0 list-none"
               aria-labelledby={`${hdrId}-${sec().id}`}
             >
-              <PresenceList each={sec().lines} keyOf={(c) => c.key} flipId={(c) => c.key}>
+              <PresenceList each={sec().lines} keyOf={(c) => c.key} flipId={(c) => c.key} gap={0.25}>
                 {(c) => (
                   <QueueChildLine
                     line={c()}
@@ -946,9 +946,10 @@ export function QueueRail(props: QueueRailProps) {
                       </div>
                     </div>
 
-                    <ul class="m-0 mt-1 p-0 list-none flex flex-col gap-px">
+                    <ul class="m-0 mt-1 p-0 list-none">
                       <PresenceList
                         each={p().inFlight}
+                        gap={0.25}
                         keyOf={(l) => l.key}
                         flipId={(l) => l.key}
                         reset={() => view()}
@@ -990,9 +991,10 @@ export function QueueRail(props: QueueRailProps) {
                         </li>
                         <li id={`sy-queue-q-${p().key}`}>
                           <Collapse open={isExpanded(p().key)}>
-                            <ul class="m-0 p-0 list-none flex flex-col gap-px">
+                            <ul class="m-0 p-0 list-none">
                               <PresenceList
                                 each={p().queued}
+                                gap={0.25}
                                 keyOf={(l) => l.key}
                                 flipId={(l) => l.key}
                                 reset={() => view()}
@@ -1022,6 +1024,7 @@ export function QueueRail(props: QueueRailProps) {
 
                       <PresenceList
                         each={p().done}
+                        gap={0.25}
                         keyOf={(l) => l.key}
                         flipId={(l) => l.key}
                         itemTestId="done-line"
@@ -1079,11 +1082,12 @@ export function QueueRail(props: QueueRailProps) {
                 <Collapse open={upNextOpen()}>
                   <ul
                     id="sy-queue-upnext-list"
-                    class="m-0 mt-1 p-0 list-none flex flex-col gap-1"
+                    class="m-0 mt-1 p-0 list-none"
                     data-testid="up-next-list"
                   >
                     <PresenceList
                       each={upNext()}
+                      gap={1}
                       keyOf={(it) => it.issue_id}
                       flipId={(it) => `upnext:${it.issue_id}`}
                     >

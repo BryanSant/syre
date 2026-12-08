@@ -105,8 +105,9 @@ export function DecisionsRail(props: DecisionsRailProps) {
               <h3 class="m-0 pt-1 pb-1.5 px-1 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-amber)]">
                 {app.decisions.autoSegmentLabel()} · {app.decisions.autoDecidingCount()}
               </h3>
-              <ul class="m-0 p-0 list-none space-y-1.5">
+              <ul class="m-0 p-0 list-none">
                 <PresenceList
+                  gap={1.5}
                   each={app.decisions.autoDecidingEntries()}
                   keyOf={(it) => it.key}
                   flipId={(it) => `d:${it.key}`}
@@ -133,8 +134,9 @@ export function DecisionsRail(props: DecisionsRailProps) {
               <h3 class="m-0 pt-1 pb-1.5 px-1 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">
                 Waiting on you · {app.decisions.waitingCount()}
               </h3>
-              <ul class="m-0 p-0 list-none space-y-1.5">
+              <ul class="m-0 p-0 list-none">
                 <PresenceList
+                  gap={1.5}
                   each={app.decisions.waitingEntries()}
                   keyOf={(it) => it.key}
                   flipId={(it) => `d:${it.key}`}
@@ -161,8 +163,9 @@ export function DecisionsRail(props: DecisionsRailProps) {
               <h3 class="m-0 pt-2 pb-1.5 px-1 fs-10.5 font-semibold uppercase tracking-wider text-[var(--sy-green)]">
                 Decided · {app.decisions.recentDecided().length}
               </h3>
-              <ul class="m-0 p-0 list-none space-y-1.5">
+              <ul class="m-0 p-0 list-none">
                 <PresenceList
+                  gap={1.5}
                   each={app.decisions.recentDecided()}
                   keyOf={(e) => e.key}
                   flipId={(e) => `d:${e.key}`}
@@ -177,8 +180,9 @@ export function DecisionsRail(props: DecisionsRailProps) {
             <h3 class="m-0 pt-4 pb-1.5 px-1 fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">
               Your holds · {app.decisions.holds().length}
             </h3>
-            <ul class="m-0 p-0 list-none space-y-1.5">
+            <ul class="m-0 p-0 list-none">
               <PresenceList
+                gap={1.5}
                 each={app.decisions.holds()}
                 keyOf={(h) => h.id}
                 flipId={(h) => `hold:${h.sid}`}

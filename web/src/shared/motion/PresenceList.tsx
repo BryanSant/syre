@@ -33,6 +33,12 @@ export interface PresenceListProps<T> {
   itemAs?: 'li' | 'div';
   /** Classes on each row's element. */
   itemClass?: string | ((item: T) => string | undefined);
+  /**
+   * The space between rows, in Tailwind spacing units (`1.5` for what `space-y-1.5` gave).
+   * Give it here, not as spacing on the list's element: a row's share grows and shrinks
+   * with the row, where sibling spacing would drop it at once when the row's node goes.
+   */
+  gap?: number;
   /** The row's `data-flip-id`, so `createFlip` glides it when the order changes. */
   flipId?: (item: T) => string | undefined;
   /** The row's `data-testid`, dropped while it leaves. */
@@ -67,6 +73,7 @@ function allPresent<T>(items: readonly T[], keyOf: (item: T) => string): Entry<T
  *   it was; an entering row removed shrinks back from where it got to.
  * - An update with the same keys (a poll) changes no row's state, so no transition restarts.
  * - Under reduced motion (or without `Element.animate`) every update is instant.
+ * - Space between rows is the `gap` prop, never `space-y-*` or `gap` on the list.
  *
  * The rows are derived in a memo, so they reach the DOM in the same flush as the change,
  * before effects run: a `createFlip` on the same rows measures the new layout.
@@ -203,6 +210,8 @@ export function PresenceList<T>(props: PresenceListProps<T>) {
     },
   );
 
+  // Set on every row, so a row never inherits the gap of a list it is nested in.
+  const gapStyle = () => ({ '--sy-presence-gap': props.gap ? `calc(var(--spacing) * ${props.gap})` : '0px' });
   const classOf = (item: T) => (typeof props.itemClass === 'function' ? props.itemClass(item) : props.itemClass);
   const testIdOf = (e: Entry<T>) => {
     if (e.state === 'leaving') return undefined;
@@ -231,6 +240,7 @@ export function PresenceList<T>(props: PresenceListProps<T>) {
           <div
             ref={bind}
             class={['sy-presence-item', classOf(entry().item)]}
+            style={gapStyle()}
             data-presence={entry().state}
             data-flip-id={flip()}
             data-testid={testIdOf(entry())}
@@ -242,6 +252,7 @@ export function PresenceList<T>(props: PresenceListProps<T>) {
           <li
             ref={bind}
             class={['sy-presence-item', classOf(entry().item)]}
+            style={gapStyle()}
             data-presence={entry().state}
             data-flip-id={flip()}
             data-testid={testIdOf(entry())}
