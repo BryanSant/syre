@@ -43,6 +43,10 @@ type acpLaunch struct {
 	// PluginDir is syred's skill plugin folder (skills.go) for agents that take it as a
 	// launch flag (copilot: --plugin-dir); "" = none.
 	PluginDir string
+	// ToolTimeoutMS is the longest MCP tool-call wait Syre's servers ask for
+	// (AgentMCPServer.ToolTimeoutSeconds), for agents that take it at launch (opencode:
+	// experimental.mcp_timeout); 0 = none.
+	ToolTimeoutMS int
 }
 
 type acpAdapter struct {
@@ -514,8 +518,12 @@ var opencodeAdapter = &acpAdapter{
 }
 
 // opencodeLaunchEnv is the OPENCODE_CONFIG_CONTENT for one chat: the approval mode's
-// permission rules and syred's skill folder as a skills.paths entry, so Syre's skills
-// reach this session only (verified on 1.19.6 with `opencode debug skill`).
+// permission rules, syred's skill folder as a skills.paths entry, so Syre's skills reach
+// this session only (verified on 1.19.6 with `opencode debug skill`), and Syre's MCP
+// tool-call wait as experimental.mcp_timeout. OpenCode 1.19.6 calls an MCP tool with
+// the server's own timeout, else experimental.mcp_timeout, else the MCP SDK's 60 s, and
+// a server from ACP session/new has no timeout of its own: without it, ask_user would
+// fail after a minute.
 func opencodeLaunchEnv(l acpLaunch) map[string]string {
 	var perm, skills string
 	switch protocol.NormalizeApprovalMode(l.Approval) {
@@ -531,7 +539,7 @@ func opencodeLaunchEnv(l acpLaunch) map[string]string {
 			skills = dir
 		}
 	}
-	if c := drivers.OpenCodeConfigContent(perm, skills); c != "" {
+	if c := drivers.OpenCodeConfigContent(perm, skills, l.ToolTimeoutMS); c != "" {
 		return map[string]string{"OPENCODE_CONFIG_CONTENT": c}
 	}
 	return nil

@@ -58,8 +58,8 @@ func TestACPDeleteSession(t *testing.T) {
 	}
 }
 
-// TestOpenCodeLaunchEnv: an OpenCode chat gets its approval mode's permission rules and
-// syred's skill folder in one OPENCODE_CONFIG_CONTENT.
+// TestOpenCodeLaunchEnv: an OpenCode chat gets its approval mode's permission rules,
+// syred's skill folder and Syre's MCP tool wait in one OPENCODE_CONFIG_CONTENT.
 func TestOpenCodeLaunchEnv(t *testing.T) {
 	plugin := t.TempDir()
 	if err := os.MkdirAll(plugin+"/skills/syre-scheduler", 0o700); err != nil {
@@ -76,6 +76,7 @@ func TestOpenCodeLaunchEnv(t *testing.T) {
 		{"ask with skills", acpLaunch{Approval: protocol.ApprovalModeAsk, PluginDir: plugin}, `{"permission":{"edit":"ask","bash":"ask"},"skills":{"paths":[` + string(skills) + `]}}`},
 		{"plan with skills", acpLaunch{Approval: protocol.ApprovalModePlan, PluginDir: plugin}, `{"skills":{"paths":[` + string(skills) + `]}}`},
 		{"a plugin folder without skills", acpLaunch{Approval: protocol.ApprovalModeAuto, PluginDir: t.TempDir()}, ""},
+		{"Syre's MCP tool wait", acpLaunch{Approval: protocol.ApprovalModeAuto, ToolTimeoutMS: 2400000}, `{"experimental":{"mcp_timeout":2400000}}`},
 	} {
 		if got := opencodeLaunchEnv(tc.l)["OPENCODE_CONFIG_CONTENT"]; got != tc.want {
 			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)

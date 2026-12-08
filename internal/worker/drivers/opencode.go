@@ -35,15 +35,19 @@ const (
 )
 
 // OpenCodeConfigContent is an OPENCODE_CONFIG_CONTENT value: permission (one of the
-// constants above, "" for OpenCode's own rules) and a skills folder for skills.paths (""
-// for none). It is "" when there is nothing to set.
-func OpenCodeConfigContent(permission, skillsDir string) string {
+// constants above, "" for OpenCode's own rules), a skills folder for skills.paths (""
+// for none) and an MCP tool-call timeout in ms for experimental.mcp_timeout (0 for
+// none). It is "" when there is nothing to set.
+func OpenCodeConfigContent(permission, skillsDir string, mcpTimeoutMS int) string {
 	cfg := map[string]any{}
 	if permission != "" {
 		cfg["permission"] = jsontext.Value(permission)
 	}
 	if skillsDir != "" {
 		cfg["skills"] = map[string][]string{"paths": {skillsDir}}
+	}
+	if mcpTimeoutMS > 0 {
+		cfg["experimental"] = map[string]int{"mcp_timeout": mcpTimeoutMS}
 	}
 	if len(cfg) == 0 {
 		return ""
@@ -78,15 +82,15 @@ func (d *OpenCodeDriver) BuildCommand(opts LaunchOptions) LaunchSpec {
 	case known && norm == protocol.ApprovalModePlan:
 		args = append(args, "--agent", "plan")
 	case known && norm == protocol.ApprovalModeAsk:
-		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeConfigContent(OpenCodeAskPermission, ""))
+		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeConfigContent(OpenCodeAskPermission, "", 0))
 	case known && norm == protocol.ApprovalModeFullAccess:
 		args = append(args, "--auto")
-		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeConfigContent(OpenCodeFullAccessPermission, ""))
+		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeConfigContent(OpenCodeFullAccessPermission, "", 0))
 	case known && norm == protocol.ApprovalModeAuto:
 		// Default OpenCode permission rules.
 	case IsFullAccess(opts.PermissionMode):
 		args = append(args, "--auto")
-		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeConfigContent(OpenCodeFullAccessPermission, ""))
+		env = append(env, "OPENCODE_CONFIG_CONTENT="+OpenCodeConfigContent(OpenCodeFullAccessPermission, "", 0))
 	}
 	if m := strings.TrimSpace(opts.Model); m != "" {
 		args = append(args, "--model", m)

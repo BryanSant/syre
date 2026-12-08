@@ -283,6 +283,9 @@ func (s *acpSession) ecFor(conn *acpConn, phase string) errContext {
 // s.mu.
 func (s *acpSession) wantLaunchLocked() acpLaunch {
 	l := acpLaunch{Approval: s.launchApprovalLocked(), MCPConfig: s.mcpFile, PluginDir: s.opts.SkillPluginDir}
+	for _, srv := range s.opts.MCPServers {
+		l.ToolTimeoutMS = max(l.ToolTimeoutMS, srv.ToolTimeoutSeconds*1000)
+	}
 	if s.ad.LaunchModel {
 		l.Model, l.Effort = s.model, s.effort
 	}
