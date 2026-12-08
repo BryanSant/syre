@@ -116,7 +116,7 @@ const (
 	StallWaitingUser StallState = "waiting_user" // a question is pending, or a user's session waits for its next message
 	StallDeclared    StallState = "declared"     // in a declared wait that has not passed its deadline
 	StallQuiet       StallState = "quiet"        // no progress for the quiet window
-	StallPaused      StallState = "paused"       // the clock is stopped: suspended or machine offline
+	StallPaused      StallState = "paused"       // the clock is stopped: suspended, machine offline, or the session starting
 	StallInterrupted StallState = "interrupted"  // Syre interrupted the turn (quiet, inert command) and delivered the note
 	StallStalled     StallState = "stalled"      // the attempt ended as stalled
 )
@@ -161,7 +161,7 @@ type SessionStall struct {
 	Subject      string       `json:"subject,omitempty"`
 	CommandState CommandState `json:"command_state,omitempty"`
 	Facts        string       `json:"facts,omitempty"`
-	// Paused says why the clock is stopped ("suspended", "offline", "question").
+	// Paused says why the clock is stopped ("suspended", "offline", "question", "starting").
 	Paused string `json:"paused,omitempty"`
 	// Wait is the session's declared wait, while one holds.
 	Wait *DeclaredWait `json:"wait,omitzero"`

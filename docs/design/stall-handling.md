@@ -87,7 +87,10 @@ does not** keep a session active: a command that only polls for an hour has show
 session can use. It does mark the command as polling, which matters for the interrupt.
 
 The clock stops while the session is suspended, its machine is offline, or a question waits
-for the user; it resumes where it stopped (`paused` on the record says why).
+for the user; it resumes where it stopped (`paused` on the record says why). A turn someone
+else started stops it too until the turn's session is ready (`starting`: its checkouts are
+being provisioned, its engine is launching): that is Syre's work, not the agent's silence,
+and the turn's clock starts when the agent has its prompt.
 
 Which sessions are **automatic** (the whole ladder): issue runs and Orchestrator-dispatched
 tasks and chats, Autopilot chats. **User-driven** (notes only, never interrupted or ended): the

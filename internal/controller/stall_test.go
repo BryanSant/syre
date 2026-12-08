@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
 )
 
 // The stall ladder's decisions on a fake clock (docs/design/stall-handling.md).
@@ -236,10 +237,10 @@ func TestStallProgressResetsTheLadder(t *testing.T) {
 	}
 }
 
-// The clock stops while suspended, while the machine is offline and while a question
-// waits for the user; it resumes where it stopped.
+// The clock stops while suspended, while the machine is offline, while a question waits
+// for the user and while the turn's session starts; it resumes where it stopped.
 func TestStallClockStopsWhilePaused(t *testing.T) {
-	for _, pause := range []string{"suspended", "offline", "question"} {
+	for _, pause := range []string{"suspended", "offline", "question", "starting"} {
 		r := newStallRun(t, stallInput{automatic: true, turnActive: true,
 			progress: protocol.SessionProgress{ChatID: "c1", TurnActive: true, StreamAt: stallT0, Foreground: inertCommand(stallT0)}})
 		r.through(0, 5)
@@ -250,12 +251,14 @@ func TestStallClockStopsWhilePaused(t *testing.T) {
 			r.in.offline = true
 		case "question":
 			r.in.question = true
+		case "starting":
+			r.in.starting = true
 		}
 		r.through(6, 120)
 		if len(r.kinds()) != 0 || r.doc.View.Paused != pause {
 			t.Fatalf("%s: decided %v (paused %q)", pause, r.kinds(), r.doc.View.Paused)
 		}
-		r.in.suspended, r.in.offline, r.in.question = false, false, false
+		r.in.suspended, r.in.offline, r.in.question, r.in.starting = false, false, false, false
 		r.through(121, 125) // quiet 5m before + 5m after = 10m at minute 125
 		sameKinds(t, r.kinds(), []string{"2h5m0s:note/held"})
 	}
@@ -384,6 +387,50 @@ func TestStallSuccessiveAnswersAreNotProgress(t *testing.T) {
 		}
 	}
 	sameKinds(t, r.kinds(), []string{"10m0s:note/new_turn", "40m0s:note/new_turn", "2h10m0s:note/new_turn"})
+}
+
+// A turn someone else started holds the clock until its session is ready, and the turn's
+// clock starts then: provisioning its checkouts and launching its engine is Syre's work,
+// not the agent's silence. The ready can come before the turn's message is recorded (the
+// open goes out first); a turn that ends before its session is ready holds nothing.
+func TestStallTurnClockStartsWhenItsSessionIsReady(t *testing.T) {
+	now := stallT0
+	h := &Hub{stallNow: func() time.Time { return now }}
+	cs := store.ChatSession{ID: "c1", Backend: store.ChatBackendAgent}
+	starting := func() bool {
+		h.stalls.mu.Lock()
+		defer h.stalls.mu.Unlock()
+		return h.stalls.recs["c1"].startTurn != ""
+	}
+	floor := func() time.Time {
+		h.stalls.mu.Lock()
+		defer h.stalls.mu.Unlock()
+		return h.stalls.recs["c1"].doc.Floor
+	}
+
+	h.stallOnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventUserMessage, TurnID: "t1"})
+	if !starting() || !floor().Equal(stallT0) {
+		t.Fatalf("after the message: starting %v floor %v", starting(), floor())
+	}
+	now = stallT0.Add(3 * time.Minute)
+	h.stallOnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventSessionReady, TurnID: "t1"})
+	if starting() || !floor().Equal(now) {
+		t.Fatalf("after its session is ready: starting %v floor %v, want the clock to start at %v", starting(), floor(), now)
+	}
+
+	// The ready first, then the message: the session is ready already.
+	h.stallOnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventSessionReady, TurnID: "t2"})
+	h.stallOnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventUserMessage, TurnID: "t2"})
+	if starting() {
+		t.Fatal("a turn whose session reported ready first is starting")
+	}
+
+	// A turn that fails before its session is ready.
+	h.stallOnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventUserMessage, TurnID: "t3"})
+	h.stallOnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: "t3"})
+	if starting() {
+		t.Fatal("a turn that ended before its session was ready still holds the clock")
+	}
 }
 
 // A heartbeat's times move onto the hub's clock by the machine's clock skew, never by

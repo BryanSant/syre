@@ -47,6 +47,12 @@ type stallRec struct {
 	// and pendingNote goes out as a new turn when it comes.
 	interruptTurn string
 	pendingNote   string
+	// startTurn is a turn someone else started whose session is not ready yet (its
+	// checkouts being provisioned, its engine launching): that is Syre's work, not the
+	// agent's silence, so the clock stops until the session is ready, and starts over
+	// then. readyTurn is the last turn reported ready: the open goes out before the
+	// turn's message is recorded, so its answer can come first.
+	startTurn, readyTurn string
 }
 
 // stallDoc is the persisted part of a record (session_stalls.stall_json).
@@ -98,6 +104,7 @@ type stallInput struct {
 	question     bool
 	suspended    bool
 	offline      bool
+	starting     bool
 	canSteer     bool
 	canInterrupt bool
 	progress     protocol.SessionProgress
@@ -288,6 +295,8 @@ func stallDecide(d *stallDoc, in stallInput) []stallAction {
 		paused = "offline"
 	case in.question:
 		paused = "question"
+	case in.starting:
+		paused = "starting"
 	}
 	if paused != "" {
 		if d.PauseStart.IsZero() {
@@ -723,6 +732,7 @@ func (h *Hub) stallStep(ctx context.Context, chatID string, cfg stallConfig) {
 		return
 	}
 	in.progress, in.reportedAt = r.progress, r.progressAt
+	in.starting = r.startTurn != ""
 	if r.progressAt.IsZero() && !in.offline {
 		// No heartbeat has said anything of it yet (a restored record): wait for one.
 		h.stalls.mu.Unlock()
@@ -890,8 +900,8 @@ func (h *Hub) stallAttempt(ctx context.Context, d *stallDoc, cs store.ChatSessio
 // clock; the end of a turn Syre interrupted sends the note; a steered note is heard.
 func (h *Hub) stallOnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent) {
 	switch ev.Kind {
-	case protocol.EventUserMessage, protocol.EventTurnEnd, protocol.EventError, protocol.EventSteerHeard:
-	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+	case protocol.EventUserMessage, protocol.EventSessionReady, protocol.EventTurnEnd, protocol.EventError, protocol.EventSteerHeard:
+	case protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
 		protocol.EventJob, protocol.EventTitle, protocol.EventSyreNote, protocol.EventNotice, protocol.EventMachineSwitched:
@@ -910,15 +920,27 @@ func (h *Hub) stallOnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent)
 		if ev.TurnID != "" && ev.TurnID == d.SyreTurn {
 			break
 		}
-		// A turn the user (or Syre's own work, a wake) started: a fresh clock.
+		// A turn the user (or Syre's own work, a wake) started: a fresh clock, stopped
+		// until its session is ready.
 		d.Floor = now
 		d.View.StalledAt = time.Time{}
 		d.resetLadder()
+		if ev.TurnID != r.readyTurn {
+			r.startTurn = ev.TurnID
+		}
+	case protocol.EventSessionReady:
+		r := h.stallRecLocked(cs.ID)
+		r.readyTurn = ev.TurnID
+		if r.startTurn != "" && ev.TurnID == r.startTurn {
+			// The agent has its prompt now: the turn's clock starts here.
+			r.startTurn = ""
+			r.doc.Floor = now
+		}
 	case protocol.EventSteerHeard, protocol.EventMachineSwitched:
 		if r := h.stalls.recs[cs.ID]; r != nil && ev.MessageID != "" && ev.MessageID == r.doc.SteerID {
 			r.doc.View.NoteHeard = true
 		}
-	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
+	case protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
 		protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
@@ -926,6 +948,9 @@ func (h *Hub) stallOnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent)
 		r := h.stalls.recs[cs.ID]
 		if r == nil {
 			break
+		}
+		if r.startTurn != "" && (ev.TurnID == r.startTurn || ev.TurnID == "") {
+			r.startTurn = "" // the turn ended before its session was ready
 		}
 		if ev.TurnID != "" && ev.TurnID == r.doc.SyreTurn {
 			r.doc.SyreTurn, r.doc.SyreUntil = "", now
