@@ -236,8 +236,8 @@ count as a machine's active sessions, and the fleet's as their sum.
 
 **Who asks.** Work is *automatic* unless a person started it: issue runs, the Orchestrator's
 and agents' dispatches, and a queued task whose cause was not the user. A person's work (a
-session, a terminal, a task they queued) is held only by the machine policy and an explicit
-concurrency cap, when the user set one:
+session, a terminal, a task they queued, a pipeline run they start) is held only by the
+machine policy and an explicit concurrency cap, when the user set one:
 holds and admission protect the user's machines from work nobody asked for just now. Pause
 everything stops the scheduler outright, a person's queued tasks included; only a person
 starting work by hand gets past it. Project caps (SYR-WZGZ6) hold automatic work only.

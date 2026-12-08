@@ -257,7 +257,7 @@ func (p *passPlacer) Place(ctx context.Context, ask fleet.Ask, start func(fleet.
 		reserve = int(capacity.UnknownTaskPeakMB)
 	}
 	gate := h.newGateRun(ctx, p.fleet, placementAsk{
-		automatic: true, work: ask.Work, subject: ask.Subject,
+		automatic: !ask.ByPerson, work: ask.Work, subject: ask.Subject,
 		hold: holdCheck{text: ask.Hold}, reserveMB: reserve,
 	})
 	var locality LocalityScoreFn

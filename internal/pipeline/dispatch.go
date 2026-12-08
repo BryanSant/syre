@@ -45,6 +45,7 @@ func (s *Service) place(ctx context.Context, p fleet.Placer, run Run) {
 		Requires: run.Requires, Container: proj.Container != nil || run.Requires.Container, Hold: repo.Name + " pipeline",
 		ProjectID: run.ProjectID, RepoID: run.RepoID, Ref: run.Ref,
 		Checkout: &fleet.Checkout{RepoID: repo.ID},
+		ByPerson: run.Trigger == TriggerManual,
 	}
 	p.Place(ctx, ask, func(pl fleet.Placement) bool {
 		if claimed, err := s.store.ClaimRun(ctx, run.ID, pl.Machine.ID, time.Now().UTC()); err != nil || !claimed {

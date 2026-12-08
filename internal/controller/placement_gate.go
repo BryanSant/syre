@@ -40,7 +40,7 @@ type placementAsk struct {
 	// bands, shed cooldown, launch pacing) apply to automatic work only, as does the
 	// machine policy's in-use rule: they protect the user's machines from work nobody
 	// asked for just now. Work a person starts (a terminal, a session, a task they
-	// queued) is held only by the machine's policy and any concurrency cap the user set
+	// queued, a pipeline run they start: fleet.Ask.ByPerson) is held only by the machine's policy and any concurrency cap the user set
 	// (max_sessions, a throttle), the limits that apply to every piece of work.
 	automatic bool
 	// work is the work class the machine policy checks (protocol.Work*): its role and

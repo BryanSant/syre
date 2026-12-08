@@ -75,6 +75,10 @@ type Ask struct {
 	Checkout *Checkout
 	// PeakMB is the work's expected peak memory (0: unknown, the small class).
 	PeakMB uint64
+	// ByPerson is work a person asked for just now (a pipeline run started by hand): as
+	// for a terminal they open, only the machine's policy and its session cap hold it,
+	// not holds or the hub's admission, which keep automatic work off busy machines.
+	ByPerson bool
 }
 
 // Checkout names the repo a piece of work reads (the legacy core's repo id).

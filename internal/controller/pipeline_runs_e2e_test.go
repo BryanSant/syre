@@ -376,6 +376,49 @@ func TestPipelineRunRefusedIsPlacedByTheFilesRequires(t *testing.T) {
 	}
 }
 
+// A pipeline run a person starts is placed as a terminal they open would be: on a
+// machine whose measured headroom holds automatic work, a merge's run waits and a run
+// started by hand starts.
+func TestPipelineRunByHandIsNotHeldByAdmission(t *testing.T) {
+	cs := newChatServer(t)
+	ctx := context.Background()
+	w := cs.connectWorker(t, testWorkerInfo("w-box", "box"), nil, "w-box")
+	hb := testHeartbeat(testMachineFacts(), nil)
+	hb.Metrics.MemUsedMB = hb.Metrics.MemTotalMB - 1024 // RAM headroom below a launch reserve
+	w.send(protocol.MsgWorkerHeartbeat, hb)
+	waitFor(t, 5*time.Second, "tight headroom", func() bool {
+		m := cs.h.WorkerMetrics("w-box")
+		return m != nil && m.MemUsedMB == hb.Metrics.MemUsedMB
+	})
+	f := newPipelineFixture(t, cs.st, "w-box")
+
+	merged, err := cs.h.mods.pipelines.Queue(ctx, pipeline.Request{ProjectID: f.proj.ID, RepoID: f.repo.ID, SHA: "1a2b3c4d", Trigger: pipeline.TriggerMerge})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs.h.SchedulePending(ctx)
+	if got := w.drain(protocol.MsgPipelineRun, 300*time.Millisecond); len(got) != 0 {
+		t.Fatalf("a merge's run started on a machine admission holds: %d pipeline.run", len(got))
+	}
+
+	code, raw := cs.api(t, http.MethodPost, "/api/projects/"+f.proj.SID+"/repos/api/pipeline-runs", map[string]any{"sha": "5e6f7a8b"})
+	if code != http.StatusCreated {
+		t.Fatalf("run by hand: %d %s", code, raw)
+	}
+	var byHand pipeline.RunView
+	if err := json.Unmarshal(raw, &byHand); err != nil {
+		t.Fatal(err)
+	}
+	cs.h.SchedulePending(ctx)
+	p, err := protocol.DecodePayload[protocol.PipelineRun](w.expect(protocol.MsgPipelineRun, 5*time.Second))
+	if err != nil || p.RunID != byHand.ID {
+		t.Fatalf("placed %+v (%v), want the run started by hand %s", p, err, byHand.ID)
+	}
+	if r, _ := cs.h.mods.pipelines.Get(ctx, merged.ID); r.State != protocol.PipelineQueued {
+		t.Fatalf("the merge's run is %s, want queued", r.State)
+	}
+}
+
 // Runs a machine lost (syred restarted) end in error once its replay is in; a run the
 // machine still runs is kept. Cancel ends a queued run at once and asks the machine to
 // stop a running one.

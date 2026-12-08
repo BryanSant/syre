@@ -337,10 +337,12 @@ A second run of a repo at a commit that is still queued or running is not create
 one is returned. A merge event delivered twice queues one run (the run is keyed by the
 event).
 
-**Placement.** A run is automatic work of class `pipeline`, placed by the scheduler pass
-(the domain's `fleet.Queue`, after queued tasks and before new issue runs) through the
+**Placement.** A run is work of class `pipeline`, placed by the scheduler pass (the
+domain's `fleet.Queue`, after queued tasks and before new issue runs) through the
 placement gate like an issue run: holds, the machine policy (a `serving` machine, or one
 whose `allowed_work` leaves out `pipeline`, never gets one), explicit caps and admission.
+A run a person starts (trigger `manual`) is a person's work, like a terminal they open:
+only the machine policy and an explicit cap hold it, not holds or admission.
 The machine must meet the pipeline's `requires`: **the union over its steps** (M1: one
 machine runs every step, so steps that name different `os`, `arch` or `machine` values are
 refused by the parser; `gpu` if any step needs it, the largest `min_ram_gb`, every tool),
@@ -1329,8 +1331,9 @@ role sets the work classes it runs when `allowed_work` lists none
   as `dedicated` for the override's duration, as before.
 - The hub's placement gate (`internal/controller/placement_gate.go`) and syred both run
   `policy.Check` with the work's class, so every path places pipeline runs only where
-  `pipeline` is allowed and deploys only where `deploy` is. Pipeline runs are automatic
-  work: holds, admission and the interactive in-use hold apply to them as to issue runs.
+  `pipeline` is allowed and deploys only where `deploy` is. Pipeline runs after a merge or
+  a push are automatic work: holds, admission and the interactive in-use hold apply to them
+  as to issue runs; a run a person starts gets only the policy and an explicit cap.
 - Adding a non-`serving` machine to a production environment is refused with a message
   that says why. A staging environment may target a `dedicated` machine.
 - Services syred deploys are outside session scopes: the guardrails never shed them, and
