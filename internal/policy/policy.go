@@ -390,6 +390,11 @@ func Validate(p *protocol.MachinePolicy) error {
 			return err
 		}
 	}
+	for _, a := range p.AgentUpdateOptOut {
+		if !a.Valid() {
+			return fmt.Errorf("agent_update_opt_out: %q is not an agent Syre updates", a)
+		}
+	}
 	return nil
 }
 

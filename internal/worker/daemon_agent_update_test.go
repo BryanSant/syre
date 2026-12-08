@@ -94,7 +94,10 @@ func TestDetectAgentUpgradeReadsAWindowsNpmShim(t *testing.T) {
 // not named for the agent, never touches an agent it doesn't know, and leaves CLIs that
 // update themselves alone.
 func TestDetectAgentUpgradeRefusesWhatSyreDoesNotOwn(t *testing.T) {
-	cases := []struct{ agent, bin, resolved string }{
+	cases := []struct {
+		agent         protocol.AgentCLI
+		bin, resolved string
+	}{
 		{"grok", "/usr/local/bin/grok", "/usr/local/lib/node_modules/grok-cli/dist/index.js"}, // a lookalike package
 		{"grok", "/home/u/.local/bin/grok", "/home/u/.grok/downloads/agent-host-2.0.5-linux-x64"},
 		{"copilot", "/home/u/.local/bin/copilot", "/home/u/.local/bin/copilot"},
@@ -140,10 +143,11 @@ func TestDetectAgentUpgradeNewAgents(t *testing.T) {
 	}
 	home := filepath.Join(t.TempDir(), "home")
 	cases := []struct {
-		name, agent, bin, resolved string
-		method                     protocol.AgentUpdateMethod
-		args                       []string // the plan's args, in full
-		reason                     string   // a refusal containing this
+		name, bin, resolved string
+		agent               protocol.AgentCLI
+		method              protocol.AgentUpdateMethod
+		args                []string // the plan's args, in full
+		reason              string   // a refusal containing this
 	}{
 		{name: "opencode npm", agent: "opencode", bin: filepath.Join(prefix, "bin", "opencode"),
 			resolved: mod("opencode-ai", "bin", "opencode.exe"), method: protocol.AgentUpdateNPM,

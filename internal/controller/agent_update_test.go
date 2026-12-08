@@ -253,7 +253,7 @@ func TestAgentUpdatesAreOnByDefault(t *testing.T) {
 	if !st.Enabled {
 		t.Fatal("agent CLI updates must be on when the setting was never stored")
 	}
-	if st.IntervalHours != defaultAgentUpdateIntervalHours {
+	if st.IntervalHours != defaultAgentUpdateIntervalHours || len(st.OptOut) != 0 {
 		t.Fatalf("defaults = %+v", st)
 	}
 	if err := h.store.SetSettings(ctx, map[string]string{agentUpdateEnabledSetting: "false"}); err != nil {

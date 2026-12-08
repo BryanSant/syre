@@ -227,6 +227,10 @@ func (h *Hub) afterPolicyChanged(ctx context.Context, wk store.Worker, prev, nex
 		MetaJSON:  string(meta),
 	})
 	h.pushMachineDirectives(ctx, wk.ID)
+	// The policy's agent-update opt-out shows in the update status at once.
+	if h.agentUpdates != nil {
+		h.agentUpdates.optOutChanged(ctx)
+	}
 	if updated, err := h.store.GetWorker(ctx, wk.ID); err == nil {
 		view := toWorkerView(updated, h.slotUse(ctx)[wk.ID], h.WorkerMetrics(wk.ID))
 		if view.Status == store.WorkerOnline && !h.IsWorkerConnected(wk.ID) {

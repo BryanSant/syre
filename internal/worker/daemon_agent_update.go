@@ -141,11 +141,11 @@ func (d *Daemon) handleAgentUpdateMessage(env protocol.Envelope) bool {
 	if err != nil {
 		return true
 	}
-	agent := strings.ToLower(strings.TrimSpace(req.Agent))
-	if agent == "" {
+	// An agent Syre doesn't update is refused by runAgentUpdate (DetectAgentUpgrade).
+	if req.Agent == "" {
 		return true
 	}
-	go d.runAgentUpdate(agent)
+	go d.runAgentUpdate(req.Agent)
 	return true
 }
 
@@ -174,12 +174,13 @@ func (d *Daemon) agentInUse(agent string) string {
 
 // runAgentUpdate upgrades agent's CLI when nothing on this machine runs it; otherwise it
 // reports busy and changes nothing (the hub asks again later). It never stops a session.
-func (d *Daemon) runAgentUpdate(agent string) {
+func (d *Daemon) runAgentUpdate(a protocol.AgentCLI) {
+	agent := string(a)
 	// A daemon that runs no agent CLI of the host (tests, the e2e suite) never updates one:
 	// updates are on by default, and a test hub would otherwise upgrade the developer's.
 	if agentDiscoveryDisabled() {
 		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-			Agent: agent,
+			Agent: a,
 			State: protocol.AgentUpdateUnsupported,
 			Error: DisableAgentDiscoveryEnv + " is set: this machine runs no agent CLI of its own",
 		})
@@ -188,7 +189,7 @@ func (d *Daemon) runAgentUpdate(agent string) {
 	bin, ok := findAgentBinary(agent)
 	if !ok {
 		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-			Agent: agent,
+			Agent: a,
 			State: protocol.AgentUpdateUnsupported,
 			Error: agent + " is not installed on this machine",
 		})
@@ -198,10 +199,10 @@ func (d *Daemon) runAgentUpdate(agent string) {
 	if r, err := filepath.EvalSymlinks(bin); err == nil && r != "" {
 		resolved = r
 	}
-	plan, reason := DetectAgentUpgrade(agent, bin, resolved)
+	plan, reason := DetectAgentUpgrade(a, bin, resolved)
 	if reason != "" {
 		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-			Agent: agent,
+			Agent: a,
 			State: protocol.AgentUpdateUnsupported,
 			Error: reason,
 		})
@@ -210,7 +211,7 @@ func (d *Daemon) runAgentUpdate(agent string) {
 
 	if !d.agentUpd.beginUpdate(agent) {
 		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-			Agent: agent, State: protocol.AgentUpdateBusy, Method: plan.Method,
+			Agent: a, State: protocol.AgentUpdateBusy, Method: plan.Method,
 			Error: "a session of " + agent + " is starting, or an update of it is running",
 		})
 		return
@@ -218,7 +219,7 @@ func (d *Daemon) runAgentUpdate(agent string) {
 	defer d.agentUpd.endUpdate(agent)
 	if use := d.agentInUse(agent); use != "" {
 		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-			Agent: agent, State: protocol.AgentUpdateBusy, Method: plan.Method, Error: use,
+			Agent: a, State: protocol.AgentUpdateBusy, Method: plan.Method, Error: use,
 		})
 		return
 	}
@@ -228,7 +229,7 @@ func (d *Daemon) runAgentUpdate(agent string) {
 
 	oldVer := probeAgentVersion(ctx, bin)
 	d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-		Agent:      agent,
+		Agent:      a,
 		State:      protocol.AgentUpdateUpdating,
 		OldVersion: oldVer,
 		Method:     plan.Method,
@@ -246,7 +247,7 @@ func (d *Daemon) runAgentUpdate(agent string) {
 		}
 		d.logger.Warn("agent CLI update failed", "agent", agent, "method", plan.Method, "err", errText)
 		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-			Agent:      agent,
+			Agent:      a,
 			State:      protocol.AgentUpdateFailed,
 			OldVersion: oldVer,
 			Method:     plan.Method,
@@ -262,7 +263,7 @@ func (d *Daemon) runAgentUpdate(agent string) {
 		errText := agent + " did not report a version after the update; it may be broken"
 		d.logger.Warn("agent CLI update failed its health check", "agent", agent, "method", plan.Method, "from", oldVer)
 		d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-			Agent: agent, State: protocol.AgentUpdateFailed, OldVersion: oldVer, Method: plan.Method, Error: errText,
+			Agent: a, State: protocol.AgentUpdateFailed, OldVersion: oldVer, Method: plan.Method, Error: errText,
 		})
 		return
 	}
@@ -272,7 +273,7 @@ func (d *Daemon) runAgentUpdate(agent string) {
 	}
 	d.logger.Info("agent CLI update finished", "agent", agent, "method", plan.Method, "from", oldVer, "to", newVer, "state", state)
 	d.sendAgentUpdateStatus(protocol.WorkerAgentUpdateStatus{
-		Agent:      agent,
+		Agent:      a,
 		State:      state,
 		OldVersion: oldVer,
 		NewVersion: newVer,
@@ -316,16 +317,16 @@ type agentUpdateSpec struct {
 //   - pi: npm @earendil-works/pi-coding-agent, and `pi update --self`. Its name before 1.0,
 //     @mariozechner/pi-coding-agent, is deprecated and stays at 0.73, so an install of it
 //     is not updated (pkgMoved says what to install instead).
-var agentUpdateSpecs = map[string]agentUpdateSpec{
-	"claude":   {packages: []string{"@anthropic-ai/claude-code"}, native: []string{"update"}},
-	"codex":    {packages: []string{"@openai/codex"}},
-	"copilot":  {packages: []string{"@github/copilot"}, selfManaged: "copilot updates itself the next time it starts"},
-	"grok":     {selfManaged: "grok updates itself on its release channel (stable or 2.0)"},
-	"agy":      {native: []string{"update"}},
-	"muse":     {native: []string{"update"}},
-	"opencode": {packages: []string{"opencode-ai"}, native: []string{"upgrade"}},
-	"kiro":     {native: []string{"update"}},
-	"pi": {
+var agentUpdateSpecs = map[protocol.AgentCLI]agentUpdateSpec{
+	protocol.AgentCLIClaude:   {packages: []string{"@anthropic-ai/claude-code"}, native: []string{"update"}},
+	protocol.AgentCLICodex:    {packages: []string{"@openai/codex"}},
+	protocol.AgentCLICopilot:  {packages: []string{"@github/copilot"}, selfManaged: "copilot updates itself the next time it starts"},
+	protocol.AgentCLIGrok:     {selfManaged: "grok updates itself on its release channel (stable or 2.0)"},
+	protocol.AgentCLIAgy:      {native: []string{"update"}},
+	protocol.AgentCLIMuse:     {native: []string{"update"}},
+	protocol.AgentCLIOpenCode: {packages: []string{"opencode-ai"}, native: []string{"upgrade"}},
+	protocol.AgentCLIKiro:     {native: []string{"update"}},
+	protocol.AgentCLIPi: {
 		packages: []string{"@earendil-works/pi-coding-agent"},
 		native:   []string{"update", "--self"},
 		pkgMoved: map[string]string{"@mariozechner/pi-coding-agent": "@earendil-works/pi-coding-agent"},
@@ -337,11 +338,10 @@ var agentUpdateSpecs = map[string]agentUpdateSpec{
 // reason it is left alone. It only ever upgrades through the installer that owns the
 // binary (Homebrew, mise, the npm prefix it lives in, or the CLI's own updater): it never
 // installs a second copy somewhere else.
-func DetectAgentUpgrade(agent, bin, resolved string) (AgentUpgradePlan, string) {
-	agent = strings.ToLower(strings.TrimSpace(agent))
+func DetectAgentUpgrade(agent protocol.AgentCLI, bin, resolved string) (AgentUpgradePlan, string) {
 	spec, ok := agentUpdateSpecs[agent]
 	if !ok {
-		return AgentUpgradePlan{}, "Syre does not update " + agent
+		return AgentUpgradePlan{}, "Syre does not update " + string(agent)
 	}
 	slash := filepath.ToSlash(resolved)
 	low := strings.ToLower(slash)

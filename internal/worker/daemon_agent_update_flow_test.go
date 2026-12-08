@@ -109,7 +109,7 @@ func TestAgentUpdateRefusedWithoutAgentDiscovery(t *testing.T) {
 	t.Setenv(DisableAgentDiscoveryEnv, "1")
 	f := newFakeAgentUpdate(t)
 	f.versions = []string{"2.1.0", "2.2.0"}
-	f.d.runAgentUpdate("claude")
+	f.d.runAgentUpdate(protocol.AgentCLIClaude)
 	if f.upgrades != 0 {
 		t.Fatalf("the upgrade ran %d time(s) with agent discovery disabled", f.upgrades)
 	}

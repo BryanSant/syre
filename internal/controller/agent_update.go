@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
 )
 
 // MsgAgentUpdateStatus (hub -> browser) carries AgentUpdateFleetStatus when it changes.
@@ -29,12 +30,18 @@ const (
 	FleetAgentUpdateUpToDate    FleetAgentUpdateState = "up_to_date"
 	FleetAgentUpdateFailed      FleetAgentUpdateState = "failed"
 	FleetAgentUpdateUnsupported FleetAgentUpdateState = "unsupported"
+	// FleetAgentUpdateOptedOut: the admin opted the agent out of auto-updates, fleet-wide
+	// or on this machine. The pair is never queued.
+	FleetAgentUpdateOptedOut FleetAgentUpdateState = "opted_out"
 )
 
 // Agent update settings (settings table).
 const (
 	agentUpdateEnabledSetting  = "agent_update.enabled"
 	agentUpdateIntervalSetting = "agent_update.interval_hours"
+	// agentUpdateOptOutSetting lists the agents never auto-updated on any machine, comma
+	// separated. Per machine, MachinePolicy.AgentUpdateOptOut adds to it.
+	agentUpdateOptOutSetting = "agent_update.opt_out"
 )
 
 const (
@@ -52,13 +59,15 @@ const (
 type AgentUpdateSettings struct {
 	Enabled       bool `json:"enabled"`
 	IntervalHours int  `json:"interval_hours"`
+	// OptOut are the agents never auto-updated on any machine.
+	OptOut []protocol.AgentCLI `json:"opt_out"`
 }
 
 // AgentUpdateEntry is the status of one (worker, agent) pair.
 type AgentUpdateEntry struct {
 	WorkerID   string                     `json:"worker_id"`
 	WorkerName string                     `json:"worker_name"`
-	Agent      string                     `json:"agent"`
+	Agent      protocol.AgentCLI          `json:"agent"`
 	Version    string                     `json:"version,omitempty"`
 	State      FleetAgentUpdateState      `json:"state"`
 	Method     protocol.AgentUpdateMethod `json:"method,omitempty"`
@@ -75,7 +84,7 @@ type AgentUpdateFleetStatus struct {
 
 type workerAgentKey struct {
 	workerID string
-	agent    string
+	agent    protocol.AgentCLI
 }
 
 type agentUpdateRecord struct {
@@ -102,7 +111,7 @@ type agentUpdateMgr struct {
 	// held stops an agent's rollout after its update failed on a machine (the reason,
 	// naming the machine): a broken release reaches one machine, not the fleet. Only an
 	// explicit apply (POST /api/agent-updates/apply) lifts it.
-	held map[string]string
+	held map[protocol.AgentCLI]string
 	now  func() time.Time
 	kick chan struct{}
 }
@@ -111,7 +120,7 @@ func newAgentUpdateMgr(h *Hub) *agentUpdateMgr {
 	return &agentUpdateMgr{
 		h:       h,
 		entries: map[workerAgentKey]*agentUpdateRecord{},
-		held:    map[string]string{},
+		held:    map[protocol.AgentCLI]string{},
 		now:     time.Now,
 		kick:    make(chan struct{}, 1),
 	}
@@ -123,9 +132,15 @@ func (m *agentUpdateMgr) settings(ctx context.Context) AgentUpdateSettings {
 	st := AgentUpdateSettings{
 		Enabled:       saved[agentUpdateEnabledSetting] != "false",
 		IntervalHours: defaultAgentUpdateIntervalHours,
+		OptOut:        []protocol.AgentCLI{},
 	}
 	if n, err := strconv.Atoi(saved[agentUpdateIntervalSetting]); err == nil && n >= 1 && n <= maxAgentUpdateIntervalHours {
 		st.IntervalHours = n
+	}
+	for name := range strings.SplitSeq(saved[agentUpdateOptOutSetting], ",") {
+		if a, ok := protocol.ParseAgentCLI(name); ok && !slices.Contains(st.OptOut, a) {
+			st.OptOut = append(st.OptOut, a)
+		}
 	}
 	return st
 }
@@ -134,10 +149,60 @@ func (m *agentUpdateMgr) setSettings(ctx context.Context, st AgentUpdateSettings
 	if st.IntervalHours < 1 || st.IntervalHours > maxAgentUpdateIntervalHours {
 		return errBadParam("interval_hours must be between 1 and 168")
 	}
+	names := make([]string, 0, len(st.OptOut))
+	for _, a := range st.OptOut {
+		if !a.Valid() {
+			return errBadParam("opt_out: " + strconv.Quote(string(a)) + " is not an agent Syre updates")
+		}
+		if !slices.Contains(names, string(a)) {
+			names = append(names, string(a))
+		}
+	}
+	slices.Sort(names)
 	return m.h.store.SetSettings(ctx, map[string]string{
 		agentUpdateEnabledSetting:  strconv.FormatBool(st.Enabled),
 		agentUpdateIntervalSetting: strconv.Itoa(st.IntervalHours),
+		agentUpdateOptOutSetting:   strings.Join(names, ","),
 	})
+}
+
+// agentUpdateOptOut is what the admin opted out of auto-updates: agents on every machine
+// (the settings) and agents on one machine (that machine's policy).
+type agentUpdateOptOut struct {
+	fleet   []protocol.AgentCLI
+	machine map[string][]protocol.AgentCLI
+}
+
+func newAgentUpdateOptOut(st AgentUpdateSettings, workers []store.Worker) agentUpdateOptOut {
+	o := agentUpdateOptOut{fleet: st.OptOut, machine: map[string][]protocol.AgentCLI{}}
+	for _, w := range workers {
+		if p := workerPolicy(w); p != nil && len(p.AgentUpdateOptOut) > 0 {
+			o.machine[w.ID] = p.AgentUpdateOptOut
+		}
+	}
+	return o
+}
+
+// reason says why (workerID, agent) is never auto-updated ("" when it is updated).
+func (o agentUpdateOptOut) reason(workerID string, agent protocol.AgentCLI) string {
+	if slices.Contains(o.fleet, agent) {
+		return "Auto-update is off for " + string(agent)
+	}
+	if slices.Contains(o.machine[workerID], agent) {
+		return "Auto-update is off for " + string(agent) + " on this machine"
+	}
+	return ""
+}
+
+// updatableAgents are w's agents that Syre updates (AgentCLIs), each once.
+func updatableAgents(w store.Worker) []protocol.AgentCLI {
+	out := make([]protocol.AgentCLI, 0, len(w.Agents))
+	for _, name := range w.Agents {
+		if a, ok := protocol.ParseAgentCLI(name); ok && !slices.Contains(out, a) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 type errBadParam string
@@ -148,10 +213,11 @@ func (e errBadParam) Error() string { return string(e) }
 // upgrade is running there. A waiting upgrade doesn't close it: it waits for idle time,
 // never for a drain.
 func (m *agentUpdateMgr) closed(workerID, agent string) bool {
-	if m == nil || workerID == "" || agent == "" {
+	a, ok := protocol.ParseAgentCLI(agent)
+	if m == nil || workerID == "" || !ok {
 		return false
 	}
-	key := workerAgentKey{workerID: workerID, agent: strings.ToLower(strings.TrimSpace(agent))}
+	key := workerAgentKey{workerID: workerID, agent: a}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec := m.entries[key]
@@ -162,7 +228,7 @@ func (m *agentUpdateMgr) closed(workerID, agent string) bool {
 	case FleetAgentUpdateUpdating:
 		return true
 	case FleetAgentUpdateIdle, FleetAgentUpdateWaiting, FleetAgentUpdateUpdated, FleetAgentUpdateUpToDate,
-		FleetAgentUpdateFailed, FleetAgentUpdateUnsupported:
+		FleetAgentUpdateFailed, FleetAgentUpdateUnsupported, FleetAgentUpdateOptedOut:
 		return false
 	}
 	return false
@@ -200,14 +266,23 @@ func (m *agentUpdateMgr) loop(ctx context.Context) {
 
 // enqueueFleet queues connected (worker, agent) pairs for a CLI update check. explicit
 // (the user asked, through the API) lifts the hold on the agents it queues; the
-// scheduled check leaves a held agent waiting.
+// scheduled check leaves a held agent waiting. A pair the admin opted out is never
+// queued, explicit or not.
 func (m *agentUpdateMgr) enqueueFleet(ctx context.Context, filterWorker, filterAgent string, explicit bool) int {
 	workers, err := m.h.store.ListWorkers(ctx)
 	if err != nil {
 		return 0
 	}
 	filterWorker = strings.TrimSpace(filterWorker)
-	filterAgent = strings.ToLower(strings.TrimSpace(filterAgent))
+	var onlyAgent protocol.AgentCLI
+	if strings.TrimSpace(filterAgent) != "" {
+		a, ok := protocol.ParseAgentCLI(filterAgent)
+		if !ok {
+			return 0
+		}
+		onlyAgent = a
+	}
+	optOut := newAgentUpdateOptOut(m.settings(ctx), workers)
 	now := m.now().UTC()
 	queued := 0
 
@@ -219,12 +294,11 @@ func (m *agentUpdateMgr) enqueueFleet(ctx context.Context, filterWorker, filterA
 		if filterWorker != "" && w.ID != filterWorker && w.Name != filterWorker && w.SID != filterWorker {
 			continue
 		}
-		for _, a := range w.Agents {
-			agent := strings.ToLower(strings.TrimSpace(a))
-			if agent == "" || agent == "mock" || agent == "shell" {
+		for _, agent := range updatableAgents(w) {
+			if onlyAgent != "" && agent != onlyAgent {
 				continue
 			}
-			if filterAgent != "" && agent != filterAgent {
+			if optOut.reason(w.ID, agent) != "" {
 				continue
 			}
 			if explicit {
@@ -240,7 +314,7 @@ func (m *agentUpdateMgr) enqueueFleet(ctx context.Context, filterWorker, filterA
 				m.entries[key] = rec
 			}
 			rec.state = FleetAgentUpdateWaiting
-			rec.detail = "Waiting until no session runs " + agent
+			rec.detail = "Waiting until no session runs " + string(agent)
 			rec.since = now
 			rec.notBefore = time.Time{}
 			queued++
@@ -268,20 +342,20 @@ func (m *agentUpdateMgr) busyByWorkerAgent(ctx context.Context) map[workerAgentK
 	for _, w := range workers {
 		if sessions, err := m.h.store.ListChatSessionsByWorker(ctx, w.ID); err == nil {
 			for _, cs := range sessions {
-				if cs.Status == protocol.ChatStatusWorking || cs.Status == protocol.ChatStatusAwaitingDecision {
-					k := workerAgentKey{workerID: w.ID, agent: strings.ToLower(strings.TrimSpace(cs.Agent))}
-					out[k]++
+				if cs.Status != protocol.ChatStatusWorking && cs.Status != protocol.ChatStatusAwaitingDecision {
+					continue
+				}
+				if a, ok := protocol.ParseAgentCLI(cs.Agent); ok {
+					out[workerAgentKey{workerID: w.ID, agent: a}]++
 				}
 			}
 		}
 	}
 	if tasks, err := m.h.store.ListTasks(ctx, protocol.TaskStatusRunning, "", 500); err == nil {
 		for _, t := range tasks {
-			if t.WorkerID == "" || t.Agent == "" {
-				continue
+			if a, ok := protocol.ParseAgentCLI(t.Agent); ok && t.WorkerID != "" {
+				out[workerAgentKey{workerID: t.WorkerID, agent: a}]++
 			}
-			k := workerAgentKey{workerID: t.WorkerID, agent: strings.ToLower(strings.TrimSpace(t.Agent))}
-			out[k]++
 		}
 	}
 	return out
@@ -310,15 +384,15 @@ func (m *agentUpdateMgr) advance(ctx context.Context) {
 	}
 	m.h.mu.RUnlock()
 	names := map[string]string{}
-	if workers, err := m.h.store.ListWorkers(ctx); err == nil {
-		for _, w := range workers {
-			names[w.ID] = cmp.Or(w.Name, w.ID)
-		}
+	workers, _ := m.h.store.ListWorkers(ctx)
+	for _, w := range workers {
+		names[w.ID] = cmp.Or(w.Name, w.ID)
 	}
+	optOut := newAgentUpdateOptOut(m.settings(ctx), workers)
 
 	m.mu.Lock()
 	keys := make([]workerAgentKey, 0, len(m.entries))
-	runningAgent := map[string]bool{}
+	runningAgent := map[protocol.AgentCLI]bool{}
 	runningWorker := map[string]bool{}
 	for k, rec := range m.entries {
 		keys = append(keys, k)
@@ -356,8 +430,14 @@ func (m *agentUpdateMgr) advance(ctx context.Context) {
 				continue
 			}
 			rec.state, rec.detail, rec.since = FleetAgentUpdateFailed, "agent CLI update timed out", now
-			m.held[k.agent] = k.agent + " update timed out on " + cmp.Or(names[k.workerID], k.workerID)
+			m.held[k.agent] = string(k.agent) + " update timed out on " + cmp.Or(names[k.workerID], k.workerID)
 		case FleetAgentUpdateWaiting:
+			// Opted out after it was queued: it leaves the queue and never starts.
+			if optOut.reason(k.workerID, k.agent) != "" {
+				delete(m.entries, k)
+				changed = true
+				continue
+			}
 			if reason := m.held[k.agent]; reason != "" {
 				if d := "Held: " + reason; rec.detail != d {
 					rec.detail = d
@@ -374,12 +454,12 @@ func (m *agentUpdateMgr) advance(ctx context.Context) {
 			if wc == nil {
 				continue
 			}
-			rec.state, rec.detail, rec.since = FleetAgentUpdateUpdating, "Upgrading "+k.agent, now
+			rec.state, rec.detail, rec.since = FleetAgentUpdateUpdating, "Upgrading "+string(k.agent), now
 			runningAgent[k.agent], runningWorker[k.workerID] = true, true
 			sends = append(sends, send{wc, k})
 			changed = true
 		case FleetAgentUpdateIdle, FleetAgentUpdateUpdated, FleetAgentUpdateUpToDate,
-			FleetAgentUpdateFailed, FleetAgentUpdateUnsupported:
+			FleetAgentUpdateFailed, FleetAgentUpdateUnsupported, FleetAgentUpdateOptedOut:
 		}
 	}
 	m.mu.Unlock()
@@ -413,8 +493,8 @@ func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env proto
 	if err != nil {
 		return
 	}
-	agent := strings.ToLower(strings.TrimSpace(st.Agent))
-	if agent == "" {
+	agent, ok := protocol.ParseAgentCLI(string(st.Agent))
+	if !ok {
 		return
 	}
 	now := m.now().UTC()
@@ -441,7 +521,7 @@ func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env proto
 		rec.detail = "Upgrading via " + cmpOr(string(st.Method), "CLI")
 	case protocol.AgentUpdateBusy:
 		rec.state = FleetAgentUpdateWaiting
-		rec.detail = "Waiting: " + cmpOr(st.Error, "the machine is running "+agent)
+		rec.detail = "Waiting: " + cmpOr(st.Error, "the machine is running "+string(agent))
 		rec.notBefore = now.Add(agentUpdateBusyRetry)
 	case protocol.AgentUpdateUpdated:
 		rec.state = FleetAgentUpdateUpdated
@@ -459,7 +539,7 @@ func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env proto
 		rec.detail = st.Error
 		// Hold the rollout: the other machines keep the version that works until the
 		// user looks and applies again.
-		m.held[agent] = agent + " update failed on " + name
+		m.held[agent] = string(agent) + " update failed on " + name
 	}
 	m.mu.Unlock()
 	m.broadcast(ctx)
@@ -468,6 +548,7 @@ func (m *agentUpdateMgr) onStatus(ctx context.Context, wc *workerConn, env proto
 func (m *agentUpdateMgr) Status(ctx context.Context) AgentUpdateFleetStatus {
 	st := m.settings(ctx)
 	workers, _ := m.h.store.ListWorkers(ctx)
+	optOut := newAgentUpdateOptOut(st, workers)
 	busy := m.busyByWorkerAgent(ctx)
 	out := AgentUpdateFleetStatus{
 		Entries:  []AgentUpdateEntry{},
@@ -484,13 +565,9 @@ func (m *agentUpdateMgr) Status(ctx context.Context) AgentUpdateFleetStatus {
 				tools = mf.Tools
 			}
 		}
-		for _, a := range w.Agents {
-			agent := strings.ToLower(strings.TrimSpace(a))
-			if agent == "" || agent == "mock" || agent == "shell" {
-				continue
-			}
+		for _, agent := range updatableAgents(w) {
 			k := workerAgentKey{workerID: w.ID, agent: agent}
-			ver := tools[agent]
+			ver := tools[string(agent)]
 			entry := AgentUpdateEntry{
 				WorkerID:   w.ID,
 				WorkerName: w.Name,
@@ -508,6 +585,10 @@ func (m *agentUpdateMgr) Status(ctx context.Context) AgentUpdateFleetStatus {
 					entry.Version = rec.newVersion
 				}
 			}
+			// An update already running finishes; otherwise the opt-out is what shows.
+			if reason := optOut.reason(w.ID, agent); reason != "" && entry.State != FleetAgentUpdateUpdating {
+				entry.State, entry.Detail = FleetAgentUpdateOptedOut, reason
+			}
 			out.Entries = append(out.Entries, entry)
 		}
 	}
@@ -518,6 +599,16 @@ func (m *agentUpdateMgr) Status(ctx context.Context) AgentUpdateFleetStatus {
 		return out.Entries[i].Agent < out.Entries[j].Agent
 	})
 	return out
+}
+
+// optOutChanged follows a change to the settings or a machine's policy: the status shows
+// it now, and advance drops waiting pairs it opted out.
+func (m *agentUpdateMgr) optOutChanged(ctx context.Context) {
+	m.broadcast(ctx)
+	select {
+	case m.kick <- struct{}{}:
+	default:
+	}
 }
 
 func (m *agentUpdateMgr) broadcast(ctx context.Context) {
@@ -565,6 +656,6 @@ func (s *Server) handlePutAgentUpdateSettings(w http.ResponseWriter, r *http.Req
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	s.hub.agentUpdates.broadcast(r.Context())
+	s.hub.agentUpdates.optOutChanged(r.Context())
 	writeJSON(w, http.StatusOK, s.hub.agentUpdates.Status(r.Context()))
 }

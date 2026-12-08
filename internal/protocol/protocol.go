@@ -1263,6 +1263,9 @@ type MachinePolicy struct {
 	// (e.g. "~/Projects", "D:\code") used by syred's Auto-mode workspace-root sandbox
 	// guard on this host (SYR-QMZXW). Never allows $HOME, /, or drive roots.
 	WorkspaceRoots []string `json:"workspace_roots,omitempty"`
+	// AgentUpdateOptOut are the agents whose CLIs Syre never auto-updates on this machine
+	// (agent CLI updates, on top of the fleet-wide opt-out).
+	AgentUpdateOptOut []AgentCLI `json:"agent_update_opt_out,omitempty"`
 }
 
 // QuietWindow is a daily window, "22:00" to "07:00" (an end before the start runs past
