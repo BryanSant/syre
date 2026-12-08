@@ -110,6 +110,9 @@ type linkTracker struct {
 	wasUp       bool
 	// writtenSpool is the spool state last written to the file.
 	writtenSpool *protocol.SpoolStatus
+	// final is set once the daemon's exit is on file: a heartbeat or spool loop that
+	// outlives Run must not write its state back over "disconnected".
+	final bool
 }
 
 func newLinkTracker(logger *slog.Logger, path, workerID, name, transport string) *linkTracker {
@@ -204,6 +207,7 @@ func (t *linkTracker) stopped() {
 		t.st.LastError = "syred stopped"
 	}
 	t.writeLocked(n)
+	t.final = true
 	t.mu.Unlock()
 }
 
@@ -247,7 +251,7 @@ func (t *linkTracker) forget() {
 
 // writeLocked writes the state file atomically (best effort).
 func (t *linkTracker) writeLocked(n time.Time) {
-	if t.path == "" {
+	if t.path == "" || t.final {
 		return
 	}
 	t.st.UpdatedAt = n
