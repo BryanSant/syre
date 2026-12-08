@@ -3,6 +3,7 @@ package chat
 import (
 	"bufio"
 	"context"
+	"errors"
 	"encoding/json/v2"
 	"fmt"
 	"os"
@@ -39,6 +40,9 @@ func TestHelperPiRPC(t *testing.T) {
 			Provider          string `json:"provider"`
 			ModelID           string `json:"modelId"`
 			Level             string `json:"level"`
+			Confirmed         *bool  `json:"confirmed"`
+			Value             string `json:"value"`
+			Cancelled         bool   `json:"cancelled"`
 		}
 		if err := json.Unmarshal([]byte(line), &cmd); err != nil {
 			continue
@@ -54,11 +58,28 @@ func TestHelperPiRPC(t *testing.T) {
 				continue
 			}
 			fmt.Printf(`{"id":%q,"type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}`+"\n", cmd.ID)
+			switch cmd.Message {
+			case "ask":
+				fmt.Println(`{"type":"extension_ui_request","id":"st-1","method":"setStatus","statusKey":"k","statusText":"busy"}`)
+				fmt.Println(`{"type":"extension_ui_request","id":"n-1","method":"notify","message":"heads up"}`)
+				fmt.Println(`{"type":"extension_ui_request","id":"ui-1","method":"confirm","title":"Deploy?","message":"to prod"}`)
+				continue // answered by the extension_ui_response below
+			case "crash":
+				fmt.Fprintln(os.Stderr, "fatal: boom")
+				os.Exit(3)
+			}
 			fmt.Println(`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"hmm"}}`)
 			fmt.Println(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"hello from pi"}}`)
 			fmt.Println(`{"type":"tool_execution_start","toolCallId":"tc-1","toolName":"read","args":{"path":"README.md"}}`)
 			fmt.Println(`{"type":"tool_execution_end","toolCallId":"tc-1","toolName":"read","isError":false,"result":{"content":[{"type":"text","text":"ok"}]}}`)
 			fmt.Println(`{"type":"message_end","message":{"role":"assistant","usage":{"input":10,"output":5,"cost":{"total":0.001}}}}`)
+			fmt.Println(`{"type":"agent_settled","aborted":false}`)
+		case "extension_ui_response":
+			got := fmt.Sprintf("value=%s cancelled=%v", cmd.Value, cmd.Cancelled)
+			if cmd.Confirmed != nil {
+				got = fmt.Sprintf("confirmed=%v", *cmd.Confirmed)
+			}
+			fmt.Printf(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":%q}}`+"\n", got)
 			fmt.Println(`{"type":"agent_settled","aborted":false}`)
 		case "set_model", "set_thinking_level", "abort":
 			fmt.Printf(`{"id":%q,"type":"response","command":%q,"success":true}`+"\n", cmd.ID, cmd.Type)
@@ -190,16 +211,139 @@ func TestOpenCodeAndKiroStatusParsers(t *testing.T) {
 	}
 }
 
-func TestBillingURLAndCreditEnrichment(t *testing.T) {
-	if u := BillingURLFor("opencode", "openrouter/anthropic/claude-sonnet"); !strings.Contains(u, "openrouter.ai") {
-		t.Fatalf("BillingURLFor(openrouter) = %q", u)
+
+// piEvents collects a session's events and signals each one.
+type piEvents struct {
+	mu  sync.Mutex
+	evs []protocol.AgentChatEvent
+	ch  chan protocol.AgentChatEvent
+}
+
+func newPiEvents() *piEvents { return &piEvents{ch: make(chan protocol.AgentChatEvent, 64)} }
+
+func (p *piEvents) emit(ev protocol.AgentChatEvent) {
+	p.mu.Lock()
+	p.evs = append(p.evs, ev)
+	p.mu.Unlock()
+	p.ch <- ev
+}
+
+// waitFor returns the first event (from now on) that match accepts.
+func (p *piEvents) waitFor(t *testing.T, ctx context.Context, what string, match func(protocol.AgentChatEvent) bool) protocol.AgentChatEvent {
+	t.Helper()
+	for {
+		select {
+		case ev := <-p.ch:
+			if match(ev) {
+				return ev
+			}
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for %s", what)
+		}
 	}
-	if u := BillingURLFor("pi", "anthropic/claude-opus"); !strings.Contains(u, "console.anthropic.com") {
-		t.Fatalf("BillingURLFor(anthropic) = %q", u)
+}
+
+// TestPiExtensionDialogsAndExit: a confirm dialog is a Yes/No question answered with
+// Pi's confirmed field, status updates ask nothing, a notify is a notice; a Pi process
+// that dies mid-turn ends the turn with an exit error (code and stderr), and the next
+// message starts it again on the same session.
+func TestPiExtensionDialogsAndExit(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	evs := newPiEvents()
+	sess, err := NewPiEngine().Open(ctx, fakePiAccount(t), protocol.AgentChatOpen{
+		ChatID: "c1", Agent: "pi", Cwd: t.TempDir(), ApprovalMode: protocol.ApprovalModeFullAccess,
+	}, evs.emit)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
 	}
-	ce := &protocol.AgentChatError{Kind: protocol.ErrKindOther, Message: "HTTP 402: Credit balance is too low"}
-	enrichBillingError(ce, "opencode", "anthropic/claude-sonnet", ce.Message)
-	if ce.Kind != protocol.ErrKindUsageLimit || ce.Window != "credits" || ce.ResetsAt != nil || ce.BillingURL == "" {
-		t.Fatalf("enrichBillingError produced %+v", ce)
+	defer sess.Close()
+
+	if err := sess.Prompt(ctx, protocol.AgentChatPrompt{TurnID: "t1", Text: "ask"}); err != nil {
+		t.Fatalf("Prompt: %v", err)
+	}
+	notice := evs.waitFor(t, ctx, "notice", func(ev protocol.AgentChatEvent) bool { return ev.Kind == protocol.EventNotice })
+	if notice.Text != "heads up" {
+		t.Errorf("notice = %q", notice.Text)
+	}
+	el := evs.waitFor(t, ctx, "elicitation", func(ev protocol.AgentChatEvent) bool { return ev.Kind == protocol.EventElicitation }).Elicitation
+	if el.ID != "ui-1" || el.Title != "Deploy?" || el.Detail != "to prod" || len(el.Options) != 2 || el.Options[0].ID != piConfirmYes {
+		t.Fatalf("elicitation = %+v; want the confirm as a Yes/No question (not setStatus)", el)
+	}
+	if err := sess.Respond(ctx, protocol.AgentChatRespond{ElicitationID: "ui-1", OptionID: piConfirmYes}); err != nil {
+		t.Fatalf("Respond: %v", err)
+	}
+	reply := evs.waitFor(t, ctx, "the dialog's answer", func(ev protocol.AgentChatEvent) bool { return ev.Kind == protocol.EventMessageDelta })
+	if reply.Text != "confirmed=true" {
+		t.Fatalf("Pi got %q; want confirmed=true", reply.Text)
+	}
+	evs.waitFor(t, ctx, "turn end", func(ev protocol.AgentChatEvent) bool { return ev.Kind == protocol.EventTurnEnd })
+
+	if err := sess.Prompt(ctx, protocol.AgentChatPrompt{TurnID: "t2", Text: "crash"}); err != nil && !errors.Is(err, errPiClosed) {
+		t.Fatalf("Prompt(crash): %v", err)
+	}
+	fail := evs.waitFor(t, ctx, "exit error", func(ev protocol.AgentChatEvent) bool { return ev.Kind == protocol.EventError })
+	if fail.Error == nil || fail.Error.Kind != protocol.ErrKindExit || fail.Error.ExitCode == nil || *fail.Error.ExitCode != 3 || !strings.Contains(fail.Error.Message, "boom") {
+		t.Fatalf("error = %+v; want an exit (code 3) naming stderr's last line", fail.Error)
+	}
+
+	if err := sess.Prompt(ctx, protocol.AgentChatPrompt{TurnID: "t3", Text: "hi"}); err != nil {
+		t.Fatalf("Prompt after the crash: %v", err)
+	}
+	end := evs.waitFor(t, ctx, "turn end after restart", func(ev protocol.AgentChatEvent) bool { return ev.Kind == protocol.EventTurnEnd })
+	if end.TurnID != "t3" || end.StopReason != protocol.StopEndTurn {
+		t.Fatalf("turn end = %+v; want t3 ended normally", end)
+	}
+}
+
+func TestPiUIResponse(t *testing.T) {
+	cases := []struct {
+		name   string
+		method piUIMethod
+		r      protocol.AgentChatRespond
+		want   map[string]any
+	}{
+		{"confirm yes", piUIConfirm, protocol.AgentChatRespond{OptionID: piConfirmYes}, map[string]any{"confirmed": true}},
+		{"confirm no", piUIConfirm, protocol.AgentChatRespond{OptionID: piConfirmNo}, map[string]any{"confirmed": false}},
+		{"confirm dismissed", piUIConfirm, protocol.AgentChatRespond{}, map[string]any{"cancelled": true}},
+		{"select", piUISelect, protocol.AgentChatRespond{OptionID: "b"}, map[string]any{"value": "b"}},
+		{"input", piUIInput, protocol.AgentChatRespond{Text: "v1.2"}, map[string]any{"value": "v1.2"}},
+		{"editor empty", piUIEditor, protocol.AgentChatRespond{}, map[string]any{"cancelled": true}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.r.ElicitationID = "x"
+			got := piUIResponse(tc.r, tc.method)
+			tc.want["type"], tc.want["id"] = "extension_ui_response", "x"
+			if fmt.Sprint(got) != fmt.Sprint(tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestPiClassifyErr maps Pi's error texts (the first as Pi 1.8 prints it with no
+// provider signed in) to the kinds the hub acts on: auth asks for a sign-in, a rate
+// limit retries, spent credits are a credits usage limit with the provider's top-up page.
+func TestPiClassifyErr(t *testing.T) {
+	cases := []struct {
+		msg       string
+		kind      protocol.ErrorKind
+		retryable bool
+		window    string
+	}{
+		{"No API key found for the selected model.\n\nUse /login to log into a provider via OAuth or API key.", protocol.ErrKindAuth, false, ""},
+		{"401 Unauthorized: invalid x-api-key", protocol.ErrKindAuth, false, ""},
+		{"429 Too Many Requests", protocol.ErrKindRateLimit, true, ""},
+		{"400 Your credit balance is too low to access the Anthropic API", protocol.ErrKindUsageLimit, false, protocol.RateLimitWindowCredits},
+		{"Model not found: anthropic/nope", protocol.ErrKindModel, false, ""},
+		{"socket hang up", protocol.ErrKindOther, false, ""},
+	}
+	for _, tc := range cases {
+		s := &piSession{model: "anthropic/claude-opus"}
+		ce := s.classifyErr(errors.New(tc.msg))
+		if ce.Kind != tc.kind || ce.Retryable != tc.retryable || ce.Window != tc.window {
+			t.Errorf("classifyErr(%q) = kind %s retryable %v window %q; want %s %v %q", tc.msg, ce.Kind, ce.Retryable, ce.Window, tc.kind, tc.retryable, tc.window)
+		}
 	}
 }

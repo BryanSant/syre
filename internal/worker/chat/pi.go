@@ -16,7 +16,6 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"os"
 	"path/filepath"
@@ -95,7 +94,7 @@ func (e *piEngine) Probe(ctx context.Context, acct Account) protocol.AgentAccoun
 	}
 	defer proc.Kill(piKillGrace)
 
-	cli := newPiRPCClient(proc, nil)
+	cli := newPiRPCClient(proc, nil, nil)
 	defer cli.close()
 
 	var modelsResp struct {
@@ -170,15 +169,15 @@ func (e *piEngine) Open(ctx context.Context, acct Account, opts protocol.AgentCh
 		return nil, err
 	}
 	s := &piSession{
-		eng:      e,
-		acct:     acct,
-		opts:     opts,
-		emit:     emit,
-		approval: approval,
-		model:    strings.TrimSpace(opts.Model),
-		effort:   strings.TrimSpace(opts.Effort),
+		eng:       e,
+		acct:      acct,
+		opts:      opts,
+		emit:      emit,
+		approval:  approval,
+		model:     strings.TrimSpace(opts.Model),
+		effort:    strings.TrimSpace(opts.Effort),
 		sessionID: strings.TrimSpace(opts.AgentSessionID),
-		pendingUI: map[string]struct{}{},
+		pendingUI: map[string]piUIMethod{},
 	}
 	if err := s.startProcess(ctx); err != nil {
 		return nil, err
@@ -205,7 +204,8 @@ type piSession struct {
 	turnUsage protocol.AgentTokenUsage
 	closed    bool
 	mcpFile   string
-	pendingUI map[string]struct{}
+	// pendingUI holds the extension dialogs waiting for the user, by request id.
+	pendingUI map[string]piUIMethod
 }
 
 func (s *piSession) buildArgs(sessionID string) []string {
@@ -235,75 +235,83 @@ func (s *piSession) buildArgs(sessionID string) []string {
 	return args
 }
 
-func (s *piSession) writeMCPConfig() (map[string]string, error) {
+// writeMCPExtension writes, once per session, the Pi extension that registers Syre's MCP
+// servers (pi.registerMcpServer, the same config as an mcp.json entry) and returns its
+// path for --extension; "" when there are none. Pi reads mcp.json only from its agent
+// folder and trusted projects: writing Syre's servers there would change the user's own
+// Pi config (or, moving PI_CODING_AGENT_DIR, hide their sign-in), while a registration
+// lives only as long as the process.
+func (s *piSession) writeMCPExtension() (string, error) {
 	if len(s.opts.MCPServers) == 0 {
-		return nil, nil
+		return "", nil
 	}
-	agentDir := strings.TrimSpace(s.acct.Env["PI_CODING_AGENT_DIR"])
-	if agentDir == "" {
-		dir, err := os.MkdirTemp("", "syre-pi-agent-*")
+	s.mu.Lock()
+	dir := s.mcpFile
+	s.mu.Unlock()
+	if dir == "" {
+		d, err := os.MkdirTemp("", "syre-pi-mcp-*")
 		if err != nil {
-			return nil, err
+			return "", err
 		}
-		agentDir = dir
+		dir = d
+		s.mu.Lock()
 		s.mcpFile = dir
+		s.mu.Unlock()
 	}
-	if err := os.MkdirAll(agentDir, 0o700); err != nil {
-		return nil, err
+	src, err := piMCPExtensionSource(s.opts.MCPServers)
+	if err != nil {
+		return "", err
 	}
+	path := filepath.Join(dir, "syre-mcp.ts")
+	// 0600: the servers' headers carry their tokens.
+	if err := os.WriteFile(path, src, 0o600); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// piMCPExtensionSource is the extension module registering servers.
+func piMCPExtensionSource(servers []protocol.AgentMCPServer) ([]byte, error) {
 	type piMCPServer struct {
 		URL      string            `json:"url"`
 		Headers  map[string]string `json:"headers,omitempty"`
 		Timeout  int               `json:"timeout,omitzero"`
 		Exposure string            `json:"exposure,omitempty"`
 	}
-	servers := map[string]piMCPServer{}
-	for _, srv := range s.opts.MCPServers {
+	byName := map[string]piMCPServer{}
+	for _, srv := range servers {
 		timeout := srv.ToolTimeoutSeconds
 		if timeout <= 0 {
 			timeout = 2400
 		}
-		servers[srv.Name] = piMCPServer{
-			URL:      srv.URL,
-			Headers:  srv.Headers,
-			Timeout:  timeout,
-			Exposure: "direct",
-		}
+		byName[srv.Name] = piMCPServer{URL: srv.URL, Headers: srv.Headers, Timeout: timeout, Exposure: "direct"}
 	}
-	raw, err := marshalLine(map[string]any{"mcpServers": servers})
+	raw, err := marshalLine(byName)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(agentDir, "mcp.json"), raw, 0o600); err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(s.acct.Env["PI_CODING_AGENT_DIR"]) == "" {
-		return map[string]string{"PI_CODING_AGENT_DIR": agentDir}, nil
-	}
-	return nil, nil
+	var b bytes.Buffer
+	b.WriteString("// Written by Syre for one Pi session: its MCP servers. Removed when the session closes.\n")
+	b.WriteString("const servers = ")
+	b.Write(raw)
+	b.WriteString(";\nexport default function (pi) {\n\tfor (const [name, config] of Object.entries(servers)) pi.registerMcpServer(name, config);\n}\n")
+	return b.Bytes(), nil
 }
 
 func (s *piSession) startProcess(ctx context.Context) error {
-	extraEnv, err := s.writeMCPConfig()
+	ext, err := s.writeMCPExtension()
 	if err != nil {
 		return err
 	}
 	env := s.acct.Env
-	if len(extraEnv) > 0 {
-		merged := make(map[string]string, len(s.acct.Env)+len(extraEnv))
-		for k, v := range s.acct.Env {
-			merged[k] = v
-		}
-		for k, v := range extraEnv {
-			merged[k] = v
-		}
-		env = merged
-	}
 	var gs *launch.Spec
 	if s.opts.Container != nil {
 		gs = &launch.Spec{}
 	}
 	args := s.buildArgs(s.sessionID)
+	if ext != "" {
+		args = append(args, "--extension", ext)
+	}
 	proc, err := StartProc(ProcSpec{
 		Binary: s.eng.binary(s.acct),
 		Args:   args,
@@ -314,11 +322,7 @@ func (s *piSession) startProcess(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	cli := newPiRPCClient(proc, s.handleEvent)
-	s.mu.Lock()
-	s.proc = proc
-	s.cli = cli
-	s.mu.Unlock()
+	cli := newPiRPCClient(proc, s.handleEvent, s.processExited)
 
 	var state struct {
 		SessionID     string      `json:"sessionId"`
@@ -330,9 +334,19 @@ func (s *piSession) startProcess(ctx context.Context) error {
 	if err := cli.call(sctx, "get_state", nil, &state); err != nil {
 		cli.close()
 		proc.Kill(piKillGrace)
-		return fmt.Errorf("pi get_state: %w", err)
+		return s.startErr(proc, err)
 	}
+	// The process is the session's only once it answered: an exit before this is
+	// startProcess's error, not a dead session's.
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		cli.close()
+		proc.Kill(piKillGrace)
+		return errors.New("pi session closed")
+	}
+	s.proc = proc
+	s.cli = cli
 	if state.SessionID != "" {
 		s.sessionID = state.SessionID
 	}
@@ -348,6 +362,10 @@ func (s *piSession) startProcess(ctx context.Context) error {
 	}
 	sid, mdl, eff, ap := s.sessionID, s.model, s.effort, s.approval
 	s.mu.Unlock()
+	if cli.isClosed() {
+		// It exited between answering and being attached: report it as a dead session.
+		s.processExited(cli)
+	}
 
 	s.emit(protocol.AgentChatEvent{
 		Kind:           protocol.EventSessionReady,
@@ -367,9 +385,21 @@ func (s *piSession) AgentSessionID() string {
 
 func (s *piSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) error {
 	s.mu.Lock()
-	if s.closed || s.cli == nil {
+	if s.closed {
 		s.mu.Unlock()
 		return errors.New("pi session closed")
+	}
+	if s.cli == nil {
+		// The process died (processExited): start it again on the same Pi session.
+		s.mu.Unlock()
+		if err := s.startProcess(ctx); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		if s.closed || s.cli == nil {
+			s.mu.Unlock()
+			return errors.New("pi session closed")
+		}
 	}
 	if s.turnID != "" {
 		s.mu.Unlock()
@@ -394,6 +424,9 @@ func (s *piSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) erro
 		s.mu.Lock()
 		s.turnID = ""
 		s.mu.Unlock()
+		if errors.Is(err, errPiClosed) {
+			return err // the process died: processExited reports it
+		}
 		ce := s.classifyErr(err)
 		s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: p.TurnID, Error: ce})
 		return err
@@ -446,23 +479,42 @@ func (s *piSession) Steer(ctx context.Context, p protocol.AgentChatPrompt) error
 func (s *piSession) Respond(ctx context.Context, r protocol.AgentChatRespond) error {
 	s.mu.Lock()
 	cli := s.cli
-	_, ok := s.pendingUI[r.ElicitationID]
-	if ok {
-		delete(s.pendingUI, r.ElicitationID)
-	}
+	method, ok := s.pendingUI[r.ElicitationID]
+	delete(s.pendingUI, r.ElicitationID)
 	s.mu.Unlock()
 	if cli == nil || !ok {
 		return nil
 	}
-	val := r.OptionID
-	if val == "" {
-		val = r.Text
+	return cli.sendRaw(piUIResponse(r, method))
+}
+
+// piUIResponse is the extension_ui_response answering a dialog of method (Pi's
+// RpcExtensionUIResponse): confirmed for a confirm, the value for the others, cancelled
+// when the user gave nothing.
+func piUIResponse(r protocol.AgentChatRespond, method piUIMethod) map[string]any {
+	out := map[string]any{"type": "extension_ui_response", "id": r.ElicitationID}
+	val := cmpOrString(r.OptionID, r.Text)
+	switch method {
+	case piUIConfirm:
+		switch r.OptionID {
+		case piConfirmYes:
+			out["confirmed"] = true
+		case piConfirmNo:
+			out["confirmed"] = false
+		default:
+			out["cancelled"] = true
+		}
+		return out
+	case piUISelect, piUIInput, piUIEditor:
+	case piUINotify, piUISetStatus, piUISetWidget, piUISetTitle, piUISetEditorText:
+		// Never pending: they ask nothing.
 	}
-	return cli.sendRaw(map[string]any{
-		"type":  "extension_ui_response",
-		"id":    r.ElicitationID,
-		"value": val,
-	})
+	if val == "" {
+		out["cancelled"] = true
+	} else {
+		out["value"] = val
+	}
+	return out
 }
 
 func (s *piSession) Control(ctx context.Context, c protocol.AgentChatControl) error {
@@ -508,6 +560,8 @@ func (s *piSession) Control(ctx context.Context, c protocol.AgentChatControl) er
 		oldProc, oldCli := s.proc, s.cli
 		if changed {
 			s.approval = ap
+			// Detached first, so its exit is a restart, not a dead session.
+			s.proc, s.cli = nil, nil
 		}
 		s.mu.Unlock()
 		if changed {
@@ -668,11 +722,11 @@ func (s *piSession) handleEvent(raw []byte) {
 			Message struct {
 				Role  string `json:"role"`
 				Usage *struct {
-					Input       int64 `json:"input"`
-					Output      int64 `json:"output"`
-					CacheRead   int64 `json:"cacheRead"`
-					CacheWrite  int64 `json:"cacheWrite"`
-					Cost        *struct {
+					Input      int64 `json:"input"`
+					Output     int64 `json:"output"`
+					CacheRead  int64 `json:"cacheRead"`
+					CacheWrite int64 `json:"cacheWrite"`
+					Cost       *struct {
 						Total float64 `json:"total"`
 					} `json:"cost"`
 				} `json:"usage"`
@@ -712,40 +766,141 @@ func (s *piSession) handleEvent(raw []byte) {
 
 	case "extension_ui_request":
 		var ev struct {
-			ID      string   `json:"id"`
-			Method  string   `json:"method"`
-			Title   string   `json:"title"`
-			Message string   `json:"message"`
-			Options []string `json:"options"`
+			ID          string     `json:"id"`
+			Method      piUIMethod `json:"method"`
+			Title       string     `json:"title"`
+			Message     string     `json:"message"`
+			Placeholder string     `json:"placeholder"`
+			Prefill     string     `json:"prefill"`
+			Options     []string   `json:"options"`
 		}
 		if unmarshal(raw, &ev) != nil || ev.ID == "" {
 			return
 		}
-		s.mu.Lock()
-		s.pendingUI[ev.ID] = struct{}{}
-		s.mu.Unlock()
-		var opts []protocol.AgentElicitationOption
-		for _, o := range ev.Options {
-			opts = append(opts, protocol.AgentElicitationOption{ID: o, Label: o})
+		el := &protocol.AgentElicitation{
+			ID:    ev.ID,
+			Kind:  protocol.ElicitQuestion,
+			Title: cmpOrString(ev.Title, "Pi asks"),
 		}
-		s.emit(protocol.AgentChatEvent{
-			Kind:   protocol.EventElicitation,
-			TurnID: tid,
-			Elicitation: &protocol.AgentElicitation{
-				ID:      ev.ID,
-				Kind:    protocol.ElicitQuestion,
-				Title:   cmpOrString(ev.Title, "Pi input requested"),
-				Detail:  ev.Message,
-				Options: opts,
-			},
-		})
+		switch ev.Method {
+		case piUISelect:
+			for _, o := range ev.Options {
+				el.Options = append(el.Options, protocol.AgentElicitationOption{ID: o, Label: o})
+			}
+		case piUIConfirm:
+			el.Detail = ev.Message
+			el.Options = []protocol.AgentElicitationOption{{ID: piConfirmYes, Label: "Yes"}, {ID: piConfirmNo, Label: "No"}}
+		case piUIInput:
+			el.Detail = ev.Placeholder
+			el.AllowText = true
+		case piUIEditor:
+			el.Detail = ev.Prefill
+			el.AllowText = true
+		case piUINotify:
+			// A message for the user, answered by nothing.
+			if strings.TrimSpace(ev.Message) != "" {
+				s.emit(protocol.AgentChatEvent{Kind: protocol.EventNotice, TurnID: tid, Text: ev.Message})
+			}
+			return
+		case piUISetStatus, piUISetWidget, piUISetTitle, piUISetEditorText:
+			return // Pi's own terminal UI; nothing to ask or show
+		default:
+			return // a method this Pi release added: not a dialog Syre can answer
+		}
+		s.mu.Lock()
+		s.pendingUI[ev.ID] = ev.Method
+		s.mu.Unlock()
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventElicitation, TurnID: tid, Elicitation: el})
+	}
+}
+
+// piUIMethod is an extension_ui_request's method (Pi's RpcExtensionUIRequest). The first
+// four are dialogs waiting for an extension_ui_response; the rest ask nothing.
+type piUIMethod string
+
+const (
+	piUISelect        piUIMethod = "select"
+	piUIConfirm       piUIMethod = "confirm"
+	piUIInput         piUIMethod = "input"
+	piUIEditor        piUIMethod = "editor"
+	piUINotify        piUIMethod = "notify"
+	piUISetStatus     piUIMethod = "setStatus"
+	piUISetWidget     piUIMethod = "setWidget"
+	piUISetTitle      piUIMethod = "setTitle"
+	piUISetEditorText piUIMethod = "set_editor_text"
+)
+
+// The option ids of a confirm dialog.
+const (
+	piConfirmYes = "yes"
+	piConfirmNo  = "no"
+)
+
+// processExited reports a Pi process that exited while it was the session's (not one
+// Close, a restart, or startProcess let go): an exit error, which ends any running turn
+// and makes the manager resume the session on the next message.
+func (s *piSession) processExited(c *piRPCClient) {
+	s.mu.Lock()
+	if s.closed || s.cli != c {
+		s.mu.Unlock()
+		return
+	}
+	proc := s.proc
+	tid := s.turnID
+	s.cli, s.proc = nil, nil
+	s.turnID = ""
+	s.turnUsage = protocol.AgentTokenUsage{}
+	clear(s.pendingUI)
+	mdl := s.model
+	s.mu.Unlock()
+	s.emit(protocol.AgentChatEvent{Kind: protocol.EventError, TurnID: tid, Error: piExitError(proc, mdl)})
+}
+
+// piExitError describes a Pi process that is gone: its exit code and the last line of
+// its stderr, secrets redacted.
+func piExitError(proc *Proc, model string) *protocol.AgentChatError {
+	code := -1
+	stderr := ""
+	if proc != nil {
+		select {
+		case <-proc.Done():
+			code = proc.ExitCode()
+		case <-time.After(2 * time.Second):
+		}
+		stderr = redact.Secrets(proc.StderrTail(2000), proc.Secrets()...)
+	}
+	ce := &protocol.AgentChatError{Kind: protocol.ErrKindExit, ExitCode: &code, Stderr: stderr, Retryable: true}
+	if code >= 0 {
+		ce.Message = fmt.Sprintf("Pi exited with code %d", code)
+	} else {
+		ce.Message = "Pi exited unexpectedly"
+	}
+	if line := lastLine(stderr); line != "" {
+		ce.Message += ": " + line
+	}
+	enrichBillingError(ce, "pi", model, stderr)
+	return ce
+}
+
+// startErr classifies a failure to start Pi: not installed, or the exit or error that
+// stopped it before it answered.
+func (s *piSession) startErr(proc *Proc, err error) error {
+	select {
+	case <-proc.Done():
+		ce := piExitError(proc, "")
+		return fmt.Errorf("pi get_state: %s: %w", ce.Message, err)
+	default:
+		return fmt.Errorf("pi get_state: %w", err)
 	}
 }
 
 func (s *piSession) classifyErr(err error) *protocol.AgentChatError {
 	msg := err.Error()
-	if s.proc != nil {
-		msg = redact.Secrets(msg, s.proc.Secrets()...)
+	s.mu.Lock()
+	proc := s.proc
+	s.mu.Unlock()
+	if proc != nil {
+		msg = redact.Secrets(msg, proc.Secrets()...)
 	}
 	kind := digest.ClassifyText(msg)
 	if kind == "" {
@@ -812,6 +967,9 @@ func truncateBytes(s string, maxLen int) string {
 	return s[:maxLen] + "…"
 }
 
+// errPiClosed is a call on a Pi process whose output has ended.
+var errPiClosed = errors.New("pi rpc connection closed")
+
 // --- Pi JSONL RPC client ----------------------------------------------------------------
 
 type piRPCResponse struct {
@@ -826,6 +984,8 @@ type piRPCResponse struct {
 type piRPCClient struct {
 	proc    *Proc
 	onEvent func([]byte)
+	// onExit runs once the process's stdout ends, after pending calls failed.
+	onExit func(*piRPCClient)
 
 	writeMu sync.Mutex
 	mu      sync.Mutex
@@ -834,10 +994,11 @@ type piRPCClient struct {
 	seq     atomic.Int64
 }
 
-func newPiRPCClient(proc *Proc, onEvent func([]byte)) *piRPCClient {
+func newPiRPCClient(proc *Proc, onEvent func([]byte), onExit func(*piRPCClient)) *piRPCClient {
 	c := &piRPCClient{
 		proc:    proc,
 		onEvent: onEvent,
+		onExit:  onExit,
 		pending: map[string]chan piRPCResponse{},
 	}
 	go c.readLoop()
@@ -873,10 +1034,11 @@ func (c *piRPCClient) readLoop() {
 			}
 		}
 		if err != nil {
-			if !errors.Is(err, io.EOF) {
-				// Process closed or pipe broken; wake any pending callers.
-			}
+			// EOF or a broken pipe: the process is gone. Wake pending callers.
 			c.failPending()
+			if c.onExit != nil {
+				c.onExit(c)
+			}
 			return
 		}
 	}
@@ -890,6 +1052,12 @@ func (c *piRPCClient) failPending() {
 		delete(c.pending, id)
 	}
 	c.mu.Unlock()
+}
+
+func (c *piRPCClient) isClosed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
 }
 
 func (c *piRPCClient) sendRaw(obj map[string]any) error {
@@ -910,7 +1078,7 @@ func (c *piRPCClient) call(ctx context.Context, command string, params map[strin
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		return errors.New("pi rpc connection closed")
+		return errPiClosed
 	}
 	c.pending[id] = ch
 	c.mu.Unlock()
@@ -931,7 +1099,7 @@ func (c *piRPCClient) call(ctx context.Context, command string, params map[strin
 	select {
 	case resp, ok := <-ch:
 		if !ok {
-			return errors.New("pi rpc connection closed while awaiting " + command)
+			return fmt.Errorf("awaiting %s: %w", command, errPiClosed)
 		}
 		if !resp.Success {
 			return errors.New(cmpOrString(resp.Error, "pi command "+command+" failed"))
