@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import { E2E_MACHINE_POLICY, E2E_STATE_FILE } from './global-setup';
 
 /**
  * Agent CLI auto-updates (docs/design/agent-cli-updates.md), against the suite's hub:
@@ -139,6 +139,6 @@ test("a machine's policy turns an agent's auto-update off on that machine", asyn
     const st = await api<{ settings: AgentUpdateSettings }>(page, 'GET', '/api/agent-updates');
     expect(st.settings.opt_out).toEqual([]);
   } finally {
-    await api(page, 'PUT', `/api/workers/${env.workerId}/policy`, {});
+    await api(page, 'PUT', `/api/workers/${env.workerId}/policy`, E2E_MACHINE_POLICY);
   }
 });

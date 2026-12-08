@@ -177,6 +177,35 @@ export function subscriptionOnlyEnv(
   return { ...env, ...extra };
 }
 
+/**
+ * The suite machine's policy. The mock agent's sessions hold next to no memory or CPU,
+ * but the hub's measured admission sizes each unprofiled task at 3 GB and waits out the
+ * load of the browser, the hub and the specs' own git: on a CI runner it held issue runs
+ * and pipeline runs for minutes. The machine admits work by its policy's limits only.
+ * A spec that changes the policy puts this one back.
+ */
+export const E2E_MACHINE_POLICY = { admission: 'limits' } as const;
+
+/**
+ * The only git config every process of the suite reads (GIT_CONFIG_GLOBAL, no system
+ * config): an identity, which Syre needs to commit a delivery and which a CI runner does
+ * not have, and nothing from the developer's or the runner's own config.
+ */
+function writeGitConfig(dir: string): string {
+  const file = path.join(dir, 'gitconfig');
+  const lines = [
+    '[user]',
+    '\tname = Syre E2E',
+    '\temail = e2e@syre.invalid',
+    '[core]',
+    '\tautocrlf = false',
+    '[init]',
+    '\tdefaultBranch = main',
+  ];
+  fs.writeFileSync(file, lines.join('\n') + '\n');
+  return file;
+}
+
 /** Creates a join code with an authenticated session cookie. */
 export async function createJoinCode(baseURL: string, cookie: string): Promise<string> {
   const res = await fetch(`${baseURL}/api/machines/join-codes`, {
@@ -250,6 +279,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   }
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'syre-e2e-'));
+  // Set before anything starts: syre, syred, the hubs some specs start and the specs' own
+  // git commands (Playwright's workers inherit this process's environment).
+  process.env['GIT_CONFIG_GLOBAL'] = writeGitConfig(tmpDir);
+  process.env['GIT_CONFIG_NOSYSTEM'] = '1';
   const dbPath = path.join(tmpDir, 'syre.db');
   // The worker's only checkout root: empty, so the hub discovers no repositories and a
   // fresh hub never opens the project onboarding wizard over the page, whatever is in
@@ -385,6 +418,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       new Error(`worker registered as id=${workerId} sid=${workerSid}; want a UUIDv7 id and an m sid`),
     );
   }
+  await setMachinePolicy(baseURL, adminToken, workerId, E2E_MACHINE_POLICY).catch(failed);
 
   fs.writeFileSync(
     E2E_STATE_FILE,
@@ -403,6 +437,21 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   );
 
   return teardown;
+}
+
+/** Replaces a machine's policy, with the admin token. */
+export async function setMachinePolicy(
+  baseURL: string,
+  adminToken: string,
+  workerId: string,
+  policy: object,
+): Promise<void> {
+  const res = await fetch(`${baseURL}/api/workers/${workerId}/policy`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json', 'X-Syre-Request': '1' },
+    body: JSON.stringify(policy),
+  });
+  if (!res.ok) throw new Error(`PUT /api/workers/${workerId}/policy: ${res.status} ${await res.text()}`);
 }
 
 /**

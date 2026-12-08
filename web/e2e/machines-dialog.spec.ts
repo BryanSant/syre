@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, Page, test } from '@playwright/test';
-import { E2E_STATE_FILE } from './global-setup';
+import { E2E_MACHINE_POLICY, E2E_STATE_FILE } from './global-setup';
 
 /**
  * The Machines dialog and an Orchestrator chat's machines (SYR-FJA2T): labels added inline
@@ -312,7 +312,7 @@ test.describe('Machines dialog and Orchestrator scope', () => {
       await expect(page.getByTestId('audit-policy-change').filter({ hasText: 'Max sessions: no limit → 3' }).first()).toBeVisible();
       await page.keyboard.press('Escape');
     } finally {
-      await api(page, 'PUT', `/api/workers/${env.workerId}/policy`, {});
+      await api(page, 'PUT', `/api/workers/${env.workerId}/policy`, E2E_MACHINE_POLICY);
     }
     await page.goto(`${env.baseURL}/fleet`);
     await expect(row.getByTestId('policy-refusing-badge')).toHaveCount(0);
