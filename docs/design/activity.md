@@ -24,7 +24,7 @@ and what runs beside the main loop (see [The ownership tree](#the-ownership-tree
 
 | Field | Meaning |
 |---|---|
-| `nodes` | the session's ownership tree, at most 32 nodes, never one without its parent: `id` (the tool call, else `pid:<pid>:<start ms>`), `parent_id` (another node; absent: directly under the session's row), `kind` (subagent / agent / shell / server), `title`, `command`, `summary` (hub, nowline), `state` (running / idle / thinking / working / speaking / asking / done / failed / killed), `label`, `agent` and `conversation_id` (a nested agent), `started_at` (absent when unknown), `since`, `ended_at`, `exit_code`, `tool_call_id`, `agent_task_id`, `agent_type`, `background`, `pid` + `proc_started_at`, `dangling`, `has_output`, `source` (agent / process / both) |
+| `nodes` | the session's ownership tree, at most 32 nodes, never one without its parent: `id` (the tool call, else `pid:<pid>:<start ms>`), `parent_id` (another node; absent: directly under the session's row), `kind` (subagent / agent / shell / server), `title`, `command` (redacted by the hub), `summary` (a shell's or server's readable line, ready from the hub), `state` (running / idle / thinking / working / speaking / asking / done / failed / killed), `label`, `agent` and `conversation_id` (a nested agent), `started_at` (absent when unknown), `since`, `ended_at`, `exit_code`, `tool_call_id`, `agent_task_id`, `agent_type`, `background`, `pid` + `proc_started_at`, `dangling`, `has_output`, `source` (agent / process / both) |
 | `waiting` | the parent only waits on its sub-agents (every running tool call starts one) |
 
 ### The ownership tree
@@ -193,10 +193,26 @@ again, or the user acts. The state is in memory like the activity it watches: af
 restart syred re-reports the shells, the idle period starts again and snoozes are
 forgotten.
 
-Commands are cleaned for people: the script of `sh -c …` / `bash -lc …` / `pwsh -Command`
-/ `cmd /c`, without claude's wrapper (`source …/shell-snapshots/…`, `setopt`/`shopt`,
-`eval '…' \< /dev/null`, `pwd -P >| …`); capped at 300 characters. The hub adds each
-shell's `summary` with `internal/nowline`.
+Commands are cleaned for people (`shells.CleanCommand`): the script of `sh -c …` / `bash
+-lc …` / `pwsh -Command …` / `pwsh -EncodedCommand …` (decoded) / `cmd /c …` (`^` escapes
+removed), looked through `wsl.exe [-d distro] [-e | --] …` and up to four nested wrappers
+(`cmd /c bash -lc …`, `bash -c "zsh -lc '…'"`; a nested script with an operator or a
+variable stays as written), without claude's wrapper (`source …/shell-snapshots/…`,
+`setopt`/`shopt`, its Git Bash `export TEMP=… TMP=…`, `eval '…' \< /dev/null` in a `( … )`
+or `{ …; }` group, `pwd -P >| …`); capped at 300 characters. The worker sends the argv's
+command as is (ownership matches a process to the agent's shell by it).
+
+**A shell row's lines come ready from the hub** (`summarizeNodes`), so the browser only lays
+them out. First every node's `command` is redacted with `shellint.Redact` (secret-named
+`NAME=…` assignments and flags, `mysql -p…`, `docker login -p`, `curl -H "Authorization: …"`
+and `-u user:…`, credentials and secret parameters in URLs, token-shaped values become `…`),
+whatever sent it. Then a shell's or server's `summary` is set: the agent's description of it
+(`title`), else, for a shell, `internal/nowline`'s summary when nowline recognises the
+command (`nowline.CommandSummary`: tests, builds, installs, git … but not the `running
+<word>` fallback); never equal to `command`, and absent when there is nothing to add. The
+Work Queue and the background-jobs panel show `summary` with the command beneath it in
+monospace, or, without a `summary`, the command alone as the row's title in monospace;
+long commands are cut by CSS, the whole command in the hover (Work) or the job's details.
 
 **The tree is inline** (`nodes`, at most 32): a frame
 with 32 nodes is about 6 KB and changes at most a few times a second per session (below),
