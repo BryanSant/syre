@@ -282,3 +282,52 @@ func TestRefreshSlotFilesSkipsCleanedSlotAndRefusesLinks(t *testing.T) {
 		t.Fatalf("the link's target was written: %q", raw)
 	}
 }
+
+// TestEveryProviderRefreshesTheFilesItsSlotHolds: whatever layout a provider's
+// PrepareSlot uses, RefreshSlotFiles (which finds it through AuthBaseDir) rewrites the
+// very files the agent reads. A provider that materialized its bundle somewhere
+// AuthBaseDir does not name would have a refreshed login silently skipped.
+func TestEveryProviderRefreshesTheFilesItsSlotHolds(t *testing.T) {
+	bundles := map[string]map[string]string{
+		"claude":   {".credentials.json": `{"claudeAiOauth":{"accessToken":"old"}}`},
+		"codex":    {"auth.json": `{"tokens":{"access_token":"old"}}`},
+		"copilot":  {"gh/hosts.yml": "old", "copilot/config.json": `{"t":"old"}`},
+		"grok":     {"auth.json": `{"t":"old"}`},
+		"agy":      {"agy/credentials.json": `{"t":"old"}`},
+		"muse":     {"auth.json": `{"t":"old"}`},
+		"opencode": {"data/opencode/auth.json": `{"openrouter":{"type":"api","key":"old"}}`, "config/opencode/opencode.json": `{"t":"old"}`},
+		"kiro":     {"auth.json": `{"t":"old"}`},
+		"pi":       {"auth.json": `{"anthropic":{"type":"api_key","key":"old"}}`, "models.json": `{"t":"old"}`},
+	}
+	for _, id := range All() {
+		t.Run(id, func(t *testing.T) {
+			files, ok := bundles[id]
+			if !ok {
+				t.Fatalf("no sample bundle for provider %s: add one", id)
+			}
+			prov, _ := Get(id)
+			slotDir := t.TempDir()
+			b := &protocol.CredentialBundle{Files: map[string][]byte{}}
+			fresh := map[string][]byte{}
+			for k, v := range files {
+				b.Files[k] = []byte(v)
+				fresh[k] = []byte(strings.ReplaceAll(v, "old", "new"))
+			}
+			_, cleanup, err := prov.PrepareSlot(slotDir, b, SlotOptions{PersistentDir: true})
+			if err != nil {
+				t.Fatalf("PrepareSlot: %v", err)
+			}
+			defer cleanup()
+			n, err := RefreshSlotFiles(id, slotDir, fresh)
+			if err != nil || n != len(files) {
+				t.Fatalf("RefreshSlotFiles = %d, %v; want all %d files rewritten", n, err, len(files))
+			}
+			for k := range files {
+				raw, err := os.ReadFile(filepath.Join(AuthBaseDir(id, slotDir), filepath.FromSlash(k)))
+				if err != nil || !strings.Contains(string(raw), "new") {
+					t.Errorf("%s = %q, %v; want the refreshed content", k, raw, err)
+				}
+			}
+		})
+	}
+}

@@ -415,11 +415,11 @@ func (p *OpenCodeProvider) Harvest(userHome string) (*protocol.CredentialBundle,
 }
 
 func (p *OpenCodeProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {
-	authFiles, err := materializeAuth(slotDir, bundle.Files)
+	authFiles, err := materializeAuth(AuthBaseDir(p.ProviderID(), slotDir), bundle.Files)
 	if err != nil {
 		return nil, func() {}, err
 	}
-	cfgDir := filepath.Join(slotDir, "config", "opencode")
+	cfgDir := ConfigDir(p.ProviderID(), slotDir)
 	if err := materializeOverlay(cfgDir, opts.Overlay); err != nil {
 		makeCleanup(slotDir, authFiles, opts.PersistentDir)()
 		return nil, func() {}, err
@@ -465,7 +465,7 @@ func (p *KiroProvider) Harvest(userHome string) (*protocol.CredentialBundle, *ti
 }
 
 func (p *KiroProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {
-	kiroDir := filepath.Join(slotDir, "kiro")
+	kiroDir := AuthBaseDir(p.ProviderID(), slotDir)
 	authFiles, err := materializeAuth(kiroDir, bundle.Files)
 	if err != nil {
 		return nil, func() {}, err
@@ -512,7 +512,7 @@ func (p *PiProvider) Harvest(userHome string) (*protocol.CredentialBundle, *time
 }
 
 func (p *PiProvider) PrepareSlot(slotDir string, bundle *protocol.CredentialBundle, opts SlotOptions) ([]string, func(), error) {
-	piDir := filepath.Join(slotDir, "pi")
+	piDir := AuthBaseDir(p.ProviderID(), slotDir)
 	authFiles, err := materializeAuth(piDir, bundle.Files)
 	if err != nil {
 		return nil, func() {}, err

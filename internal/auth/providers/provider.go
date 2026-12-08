@@ -175,9 +175,13 @@ func AuthBaseDir(provider, slotDir string) string {
 		return filepath.Join(slotDir, "xdg")
 	case "muse":
 		return filepath.Join(slotDir, "muse")
+	case "kiro":
+		return filepath.Join(slotDir, "kiro")
+	case "pi":
+		return filepath.Join(slotDir, "pi")
 	case "mock":
 		return filepath.Join(slotDir, "mock")
-	default: // copilot keeps gh/ and copilot/ at the slot's top
+	default: // copilot keeps gh/ and copilot/, opencode config/ and data/, at the slot's top
 		return slotDir
 	}
 }
