@@ -138,46 +138,6 @@ export function TurnTraceDrawer(props: TurnTraceDrawerProps) {
             </Show>
           </div>
 
-          <div
-            class="inline-flex items-center rounded-[var(--sy-radius-sm)] bg-[var(--sy-surface-well)] p-0.5 shrink-0"
-            role="group"
-            aria-label="Inline chat activity mode"
-            data-testid="trace-drawer-mode-group"
-          >
-            <Tooltip text="Show capped 3-line rolling preview while working">
-              <button
-                type="button"
-                class={[
-                  'rounded-[var(--sy-radius-xs,3px)] px-1.5 py-0.5 fs-10.5 font-medium cursor-pointer transition-colors sy-focusable',
-                  prefs.isPreview()
-                    ? 'bg-[var(--sy-surface-2)] text-[var(--sy-text)]'
-                    : 'text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]',
-                ]}
-                aria-pressed={prefs.isPreview() ? 'true' : 'false'}
-                data-testid="trace-mode-preview"
-                onClick={() => prefs.setMode('preview')}
-              >
-                Preview
-              </button>
-            </Tooltip>
-            <Tooltip text="Show single-line status ticker (zero vertical shift)">
-              <button
-                type="button"
-                class={[
-                  'rounded-[var(--sy-radius-xs,3px)] px-1.5 py-0.5 fs-10.5 font-medium cursor-pointer transition-colors sy-focusable',
-                  prefs.isCompact()
-                    ? 'bg-[var(--sy-surface-2)] text-[var(--sy-text)]'
-                    : 'text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]',
-                ]}
-                aria-pressed={prefs.isCompact() ? 'true' : 'false'}
-                data-testid="trace-mode-compact"
-                onClick={() => prefs.setMode('compact')}
-              >
-                Compact
-              </button>
-            </Tooltip>
-          </div>
-
           <Show when={!props.overlay}>
             <Tooltip
               text={
@@ -266,17 +226,17 @@ export function TurnTraceDrawer(props: TurnTraceDrawerProps) {
                             }
                             onClick={() => toggleThought(th().key, th().streaming)}
                           >
-                            <Icon name="brain" size={14} class="shrink-0" />
-                            <span class="flex-1 font-medium">
-                              {th().streaming ? 'Thinking…' : 'Thought'}
-                            </span>
                             <span
                               class={[
-                                'transition-transform',
+                                'shrink-0 inline-flex transition-transform',
                                 { 'rotate-90': isThoughtOpen(th().key, th().streaming) },
                               ]}
                             >
-                              <Icon name="chevron-right" size={12} />
+                              <Icon name="chevron-right" size={13} />
+                            </span>
+                            <Icon name="brain" size={14} class="shrink-0" />
+                            <span class="flex-1 font-medium">
+                              {th().streaming ? 'Thinking…' : 'Thought'}
                             </span>
                           </button>
                           <Show when={isThoughtOpen(th().key, th().streaming)}>

@@ -219,11 +219,11 @@
 .sy-queue-more:hover {
   background: rgba(255, 255, 255, 0.05);
 }
-/* The chevron before a row with children, and the spacer before one without: 18px wide,
+/* The chevron before a row with children, and the spacer before one without: 20px wide,
    wider on touch screens (--sy-hit), tall enough to hit. */
 .sy-queue-chevron,
 .sy-queue-chevron-spacer {
-  --sy-chevron-w: max(18px, calc(var(--sy-hit) * 0.6));
+  --sy-chevron-w: max(20px, calc(var(--sy-hit) * 0.6));
 }
 .sy-queue-chevron {
   flex: none;
@@ -238,9 +238,20 @@
   border-radius: var(--sy-radius-sm);
   background: transparent;
   color: var(--sy-text-muted);
-  font-size: calc(var(--sy-fs) * 11);
   line-height: 1;
   cursor: pointer;
+}
+.sy-queue-chevron-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  transition: transform var(--sy-dur-fast) var(--sy-ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sy-queue-chevron-icon {
+    transition: none;
+  }
 }
 .sy-queue-chevron:hover {
   background: var(--sy-raised-strong);

@@ -56,6 +56,8 @@ import './QueueRail.css';
 const ScoreboardDialog = lazy(() => import('./ScoreboardDialog'));
 
 const VIEW_KEY = 'syre.queue.view';
+const EXPANDED_ROWS_KEY = 'syre.queue.expandedRows';
+const MAX_PERSISTED_EXPANDED_ROWS = 200;
 const VIEWS: ReadonlyArray<{ id: QueueView; label: string }> = [
   { id: 'project', label: 'Project' },
   { id: 'machine', label: 'Machine' },
@@ -67,6 +69,32 @@ function loadView(): QueueView {
     return localStorage.getItem(VIEW_KEY) === 'machine' ? 'machine' : 'project';
   } catch {
     return 'project';
+  }
+}
+
+function loadExpandedChildren(): Record<string, boolean> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(EXPANDED_ROWS_KEY) || '[]') as unknown;
+    if (!Array.isArray(raw)) return {};
+    const out: Record<string, boolean> = {};
+    for (const k of raw) {
+      if (typeof k === 'string' && k) out[k] = true;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveExpandedChildren(map: Record<string, boolean>): void {
+  try {
+    const keys = Object.keys(map)
+      .filter((k) => map[k])
+      .slice(-MAX_PERSISTED_EXPANDED_ROWS);
+    if (keys.length === 0) localStorage.removeItem(EXPANDED_ROWS_KEY);
+    else localStorage.setItem(EXPANDED_ROWS_KEY, JSON.stringify(keys));
+  } catch {
+    // storage unavailable: the choice holds for this visit
   }
 }
 
@@ -188,7 +216,12 @@ function QueueChildLine(props: ChildLineProps) {
             data-testid="children-toggle"
             onClick={(ev) => props.toggleChildren(props.line.key, ev)}
           >
-            <span aria-hidden="true">{collapsed() ? '▸' : '▾'}</span>
+            <span
+              class={['sy-queue-chevron-icon', { 'rotate-90': !collapsed() }]}
+              aria-hidden="true"
+            >
+              <Icon name="chevron-right" size={13} />
+            </span>
           </button>
         </Show>
         <button
@@ -360,7 +393,12 @@ function QueueLine(props: TopLineProps) {
               data-testid="children-toggle"
               onClick={(ev) => props.toggleChildren(props.line.key, ev)}
             >
-              <span aria-hidden="true">{collapsed() ? '▸' : '▾'}</span>
+              <span
+              class={['sy-queue-chevron-icon', { 'rotate-90': !collapsed() }]}
+              aria-hidden="true"
+            >
+              <Icon name="chevron-right" size={13} />
+            </span>
             </button>
           </Tooltip>
         </Show>
@@ -495,7 +533,9 @@ export function QueueRail(props: QueueRailProps) {
 
   const [now, setNow] = createSignal(Date.now());
   const [expanded, setExpanded] = createSignal<Record<string, boolean>>({});
-  const [expandedChildren, setExpandedChildren] = createSignal<Record<string, boolean>>({});
+  const [expandedChildren, setExpandedChildren] = createSignal<Record<string, boolean>>(
+    loadExpandedChildren(),
+  );
   const [scoreboardGroupKey, setScoreboardGroupKey] = createSignal<string | null>(null);
   const [scoreboardCategory, setScoreboardCategory] = createSignal<ScoreboardCategory>('done');
   const [view, setViewState] = createSignal<QueueView>(loadView());
@@ -581,11 +621,21 @@ export function QueueRail(props: QueueRailProps) {
   const toggleExpanded = (key: string) =>
     setExpanded((m) => ({ ...m, [key]: !m[key] }));
 
-  /** Every row with children starts collapsed by default; clicking its chevron toggles expansion. */
+  /**
+   * Every row with children starts collapsed by default; clicking its chevron toggles
+   * expansion and persists the state so new sub-items stay visible even after all prior
+   * sub-items disappear.
+   */
   const isChildrenCollapsed = (l: StoryLine) => !expandedChildren()[l.key];
   const toggleChildren = (key: string, ev: MouseEvent) => {
     ev.stopPropagation();
-    setExpandedChildren((m) => ({ ...m, [key]: !m[key] }));
+    setExpandedChildren((m) => {
+      const next = { ...m };
+      if (next[key]) delete next[key];
+      else next[key] = true;
+      saveExpandedChildren(next);
+      return next;
+    });
   };
 
   // Lines glide when they change place (a task starting moves it from queued to running,
@@ -1002,7 +1052,12 @@ export function QueueRail(props: QueueRailProps) {
                             data-testid="queued-toggle"
                             onClick={() => toggleExpanded(p().key)}
                           >
-                            <span aria-hidden="true">{isExpanded(p().key) ? '▾' : '▸'}</span>
+                            <span
+                              class={['sy-queue-chevron-icon', { 'rotate-90': isExpanded(p().key) }]}
+                              aria-hidden="true"
+                            >
+                              <Icon name="chevron-right" size={13} />
+                            </span>
                             <span class="truncate">
                               {isExpanded(p().key) ? 'hide queued' : queuedLabel(p())}
                             </span>
@@ -1089,7 +1144,12 @@ export function QueueRail(props: QueueRailProps) {
                   data-testid="up-next-toggle"
                   onClick={() => setUpNextOpen((v) => !v)}
                 >
-                  <span aria-hidden="true">{upNextOpen() ? '▾' : '▸'}</span>
+                  <span
+                    class={['sy-queue-chevron-icon', { 'rotate-90': upNextOpen() }]}
+                    aria-hidden="true"
+                  >
+                    <Icon name="chevron-right" size={13} />
+                  </span>
                   <span id="sy-queue-upnext-heading" class="sy-queue-band-title">
                     Up next
                   </span>

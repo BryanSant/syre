@@ -313,6 +313,14 @@ export function ToolCallCard(props: ToolCallCardProps) {
           aria-controls={bodyId}
           onClick={() => setExpanded((v) => !v)}
         >
+          <span
+            class={[
+              'text-[var(--sy-text-muted)] shrink-0 inline-flex transition-transform',
+              { 'rotate-90': expanded() },
+            ]}
+          >
+            <Icon name="chevron-right" size={13} />
+          </span>
           <span class={['shrink-0', toolToneClass(tone()) ?? 'text-[var(--sy-text-secondary)]']}>
             <Icon name={icon()} size={16} />
           </span>
@@ -418,14 +426,6 @@ export function ToolCallCard(props: ToolCallCardProps) {
                 </span>
               </Match>
             </Switch>
-          </span>
-          <span
-            class={[
-              'text-[var(--sy-text-muted)] shrink-0 transition-transform',
-              { 'rotate-90': expanded() },
-            ]}
-          >
-            <Icon name="chevron-right" size={13} />
           </span>
         </button>
 

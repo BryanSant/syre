@@ -45,6 +45,8 @@ export interface TurnActivityProps {
   /** Automatically drops inline display to Compact (1 line) when the side Trace Drawer is open. */
   deduplicatePreview?: boolean;
   onInspect?: () => void;
+  /** Called when expanding Live preview while the side Trace Drawer is open. */
+  onExpandPreview?: () => void;
   class?: string;
 }
 
@@ -124,13 +126,28 @@ export function TurnActivity(props: TurnActivityProps) {
 
   const toggleAriaLabel = createMemo(() => {
     if (active()) {
-      return `Inspect active work: ${displayedLabel()}`;
+      return expanded()
+        ? `Hide work trace: ${displayedLabel()}`
+        : `Show work trace: ${displayedLabel()}`;
     }
     const summary = settledSummary();
     return expanded()
-      ? `Hide work details${summary ? ` (${summary})` : ''}`
-      : `Show work details${summary ? ` (${summary})` : ''}`;
+      ? `Hide work trace${summary ? ` (${summary})` : ''}`
+      : `Show work trace${summary ? ` (${summary})` : ''}`;
   });
+
+  const previewToggleAriaLabel = createMemo(() =>
+    previewOpen() ? 'Collapse live preview to compact view' : 'Expand live preview',
+  );
+
+  const togglePreviewMode = () => {
+    if (props.deduplicatePreview) {
+      prefs.setMode('preview');
+      props.onExpandPreview?.();
+      return;
+    }
+    prefs.toggleMode();
+  };
 
   createEffect(
     () => ({
@@ -233,38 +250,50 @@ export function TurnActivity(props: TurnActivityProps) {
         data-testid="turn-activity"
       >
         <div class="flex items-center gap-1.5 min-w-0">
-          <button
-            type="button"
-            class={[
-              'sy-btn sy-btn-sm min-w-0 flex-1 justify-start gap-1.5 fs-12 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]',
-              { '-ml-2': !previewOpen() },
-            ]}
-            data-testid="turn-work-toggle"
-            aria-expanded={expanded() ? 'true' : 'false'}
-            aria-label={toggleAriaLabel()}
-            onClick={() => props.onInspect?.()}
+          <Show
+            when={active()}
+            fallback={
+              <button
+                type="button"
+                class="sy-btn sy-btn-sm min-w-0 flex-1 justify-start gap-1.5 -ml-2 fs-12 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]"
+                data-testid="turn-work-summary"
+                aria-expanded={expanded() ? 'true' : 'false'}
+                aria-label={toggleAriaLabel()}
+                onClick={() => props.onInspect?.()}
+              >
+                <span class="shrink-0">Worked</span>
+                <Show when={settledSummary()}>
+                  {(summary) => (
+                    <Tooltip text={summary()} wrap whenTruncated triggerClass="min-w-0">
+                      <span
+                        class="min-w-0 truncate text-[var(--sy-text-muted)]"
+                        data-testid="activity-summary"
+                      >
+                        · {summary()}
+                      </span>
+                    </Tooltip>
+                  )}
+                </Show>
+              </button>
+            }
           >
-            <Show
-              when={active()}
-              fallback={
-                <>
-                  <Icon name="list-todo" size={15} class="shrink-0" />
-                  <span class="shrink-0">{expanded() ? 'Hide work' : 'Worked'}</span>
-                  <Show when={settledSummary()}>
-                    {(summary) => (
-                      <Tooltip text={summary()} wrap whenTruncated triggerClass="min-w-0">
-                        <span
-                          class="min-w-0 truncate text-[var(--sy-text-muted)]"
-                          data-testid="activity-summary"
-                        >
-                          · {summary()}
-                        </span>
-                      </Tooltip>
-                    )}
-                  </Show>
-                </>
-              }
+            <button
+              type="button"
+              class={[
+                'sy-btn sy-btn-sm min-w-0 flex-1 justify-start gap-1.5 fs-12 text-[var(--sy-text-muted)] hover:text-[var(--sy-text)]',
+                { '-ml-2': !previewOpen() },
+              ]}
+              data-testid="activity-mode-toggle"
+              aria-expanded={previewOpen() ? 'true' : 'false'}
+              aria-label={previewToggleAriaLabel()}
+              onClick={togglePreviewMode}
             >
+              <span
+                class={['shrink-0 inline-flex transition-transform', { 'rotate-90': previewOpen() }]}
+                aria-hidden="true"
+              >
+                <Icon name="chevron-right" size={13} />
+              </span>
               <Switch
                 fallback={
                   <span class="sy-working-wrench shrink-0" data-testid="working-wrench">
@@ -309,35 +338,24 @@ export function TurnActivity(props: TurnActivityProps) {
                   </span>
                 )}
               </Show>
-            </Show>
-            <span class={['shrink-0 transition-transform', { 'rotate-90': expanded() }]}>
-              <Icon name="chevron-right" size={13} />
-            </span>
-          </button>
-
-          <Show when={!props.deduplicatePreview && (active() || expanded())}>
-            <Tooltip
-              text={
-                prefs.isPreview()
-                  ? 'Compact mode (single line, zero jump)'
-                  : 'Live preview mode (show recent steps)'
-              }
-            >
-              <button
-                type="button"
-                class="sy-icon-btn sy-icon-btn-sm shrink-0 opacity-0 group-hover/activity:opacity-100 focus-visible:opacity-100 transition-opacity"
-                data-testid="activity-mode-toggle"
-                aria-label={
-                  prefs.isPreview()
-                    ? 'Switch to Compact activity display'
-                    : 'Switch to Live preview activity display'
-                }
-                onClick={() => prefs.toggleMode()}
-              >
-                <Icon name={prefs.isPreview() ? 'activity' : 'list-todo'} size={13} />
-              </button>
-            </Tooltip>
+            </button>
           </Show>
+
+          <Tooltip text={expanded() ? 'Hide work trace' : 'Show work trace'}>
+            <button
+              type="button"
+              class={[
+                'sy-icon-btn sy-icon-btn-sm shrink-0',
+                { 'bg-[var(--sy-raised)] text-[var(--sy-blue)]': expanded() },
+              ]}
+              data-testid="turn-work-toggle"
+              aria-pressed={expanded() ? 'true' : 'false'}
+              aria-label={toggleAriaLabel()}
+              onClick={() => props.onInspect?.()}
+            >
+              <Icon name="list-todo" size={14} />
+            </button>
+          </Tooltip>
         </div>
 
         <Show when={effectiveMode() === 'preview' && previewMounted()}>

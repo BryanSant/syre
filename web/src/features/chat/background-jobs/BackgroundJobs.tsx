@@ -268,6 +268,7 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
                         aria-controls={detailId(r())}
                         onClick={() => toggle(r().key)}
                       >
+                        <Icon class="sy-job-chev" name="chevron-right" size={13} />
                         <span
                           class="sy-job-ind"
                           data-state={r().state}
@@ -303,7 +304,6 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
                             {age(r())}
                           </span>
                         </Show>
-                        <Icon class="sy-job-chev" name="chevron-right" size={11} />
                       </button>
 
                       <Show when={isAgentRow(r()) && sessionId() && props.canInspectTranscript}>

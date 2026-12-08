@@ -1525,6 +1525,14 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                   aria-expanded={openThoughts().has(th().key) ? 'true' : 'false'}
                   onClick={() => toggleThought(th().key)}
                 >
+                  <span
+                    class={[
+                      'shrink-0 inline-flex transition-transform',
+                      { 'rotate-90': openThoughts().has(th().key) },
+                    ]}
+                  >
+                    <Icon name="chevron-right" size={13} />
+                  </span>
                   <Show
                     when={th().streaming}
                     fallback={<Icon name="brain" size={16} />}
@@ -1534,14 +1542,6 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                     </span>
                   </Show>
                   {th().streaming ? 'Thinking…' : 'Thought'}
-                  <span
-                    class={[
-                      'transition-transform',
-                      { 'rotate-90': openThoughts().has(th().key) },
-                    ]}
-                  >
-                    <Icon name="chevron-right" size={13} />
-                  </span>
                 </button>
                 <Show when={openThoughts().has(th().key)}>
                   <div class="mt-1 border-l-2 border-[var(--sy-hairline)] pl-3 fs-12.5 leading-relaxed text-[var(--sy-text-secondary)] whitespace-pre-wrap break-words">
@@ -1795,6 +1795,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                             expanded={isTurnExpanded(t())}
                             deduplicatePreview={drawerOpen()}
                             onInspect={() => onInspectTurn(t())}
+                            onExpandPreview={closeTraceDrawer}
                           />
                         </div>
                         <Show when={!inlineExpanded(t()) && foldedToolImagesOf(t()).length > 0}>
