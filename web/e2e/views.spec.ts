@@ -1005,10 +1005,10 @@ test.describe('Mode UI (phone)', () => {
       const barBox = (await bar.boundingBox())!;
       expect(barBox.y + barBox.height).toBeGreaterThan(844 - 4);
       const close = page.getByTestId(`close-tab-${task.sid}`);
+      // Polled: a session's tab pops in (scaled up from 0.96) right after it opens.
       for (const b of [bar.getByTestId('take-control'), bar.getByTestId('pin-to-observe'), close]) {
-        const box = (await b.boundingBox())!;
-        expect(box.width).toBeGreaterThanOrEqual(44);
-        expect(box.height).toBeGreaterThanOrEqual(44);
+        await expect.poll(async () => (await b.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+        await expect.poll(async () => (await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       }
     } finally {
       await cancel(page, task.id);
