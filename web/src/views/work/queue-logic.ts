@@ -395,14 +395,6 @@ function nodeSpinnerState(n: ActivityNode): SpinnerState {
   }
 }
 
-function procDescription(n: ActivityNode): string {
-  const t = n.title?.trim() ?? '';
-  if (t && t !== n.command) return t;
-  const s = n.summary?.trim() ?? '';
-  if (s && s !== n.command) return s;
-  return '';
-}
-
 function nodeTitle(n: ActivityNode): string {
   switch (n.kind) {
     case 'subagent':
@@ -411,7 +403,7 @@ function nodeTitle(n: ActivityNode): string {
       return n.title || agentDisplayName(n.agent ?? '') || n.agent || 'Agent';
     case 'shell':
     case 'server':
-      return procDescription(n) || n.command || (n.kind === 'server' ? 'Server' : 'Shell');
+      return n.summary || n.command || (n.kind === 'server' ? 'Server' : 'Shell');
   }
 }
 
@@ -450,8 +442,8 @@ function nodeLines(b: NodeLineBase, kids: Map<string, ActivityNode[]>, parent: s
     const startMs = epochMs(n.started_at);
     const elapsed = startMs > 0 && n.kind !== 'server' ? formatElapsed(b.now - startMs) : ''; // never an age from no start
     const title = nodeTitle(n);
-    const hasProcDesc = (n.kind === 'shell' || n.kind === 'server') && procDescription(n) !== '';
-    const titleMono = (n.kind === 'shell' || n.kind === 'server') && !hasProcDesc && !!n.command;
+    const proc = n.kind === 'shell' || n.kind === 'server';
+    const titleMono = proc && !n.summary && !!n.command;
     let now: string;
     switch (n.kind) {
       case 'subagent':
@@ -462,16 +454,16 @@ function nodeLines(b: NodeLineBase, kids: Map<string, ActivityNode[]>, parent: s
         now = n.dangling
           ? 'left running'
           : n.state === 'running'
-            ? hasProcDesc
+            ? n.summary
               ? (n.command ?? '')
               : ''
             : 'idle';
         break;
       case 'server':
-        now = n.dangling ? 'left running' : hasProcDesc ? (n.command ?? '') : '';
+        now = n.dangling ? 'left running' : n.summary ? (n.command ?? '') : '';
         break;
     }
-    const nowMono = (n.kind === 'shell' || n.kind === 'server') && !!n.command && now === n.command;
+    const nowMono = proc && !!n.command && now === n.command;
     const children = nodeLines(b, kids, n.id);
     const line: StoryLine = {
       key: `${b.keyPrefix}:node:${n.id}`,

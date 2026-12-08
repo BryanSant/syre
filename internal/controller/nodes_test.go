@@ -86,3 +86,33 @@ func TestSummarizeNodesRedactsCommands(t *testing.T) {
 		}
 	}
 }
+
+// A shell's or server's readable line is ready from the hub: the agent's description,
+// else nowline's summary of a recognised shell command, never the command itself.
+func TestProcLine(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		node protocol.ActivityNode
+		want string
+	}{
+		{"description wins", protocol.ActivityNode{Kind: protocol.NodeShell, Title: "Run E2E suite", Command: "npx playwright test"}, "Run E2E suite"},
+		{"recognised command", protocol.ActivityNode{Kind: protocol.NodeShell, Command: "go test ./..."}, "running tests"},
+		{"unrecognised command", protocol.ActivityNode{Kind: protocol.NodeShell, Command: "./scripts/release.sh v1"}, ""},
+		{"summary equal to the command", protocol.ActivityNode{Kind: protocol.NodeShell, Command: "git status"}, ""},
+		{"description equal to the command", protocol.ActivityNode{Kind: protocol.NodeShell, Title: "make e2e", Command: "make e2e"}, "running e2e tests"},
+		{"server: description only", protocol.ActivityNode{Kind: protocol.NodeServer, Command: "npm run dev"}, ""},
+		{"server with a description", protocol.ActivityNode{Kind: protocol.NodeServer, Title: "Browser MCP", Command: "npx chrome-devtools-mcp"}, "Browser MCP"},
+		{"wrapped in WSL", protocol.ActivityNode{Kind: protocol.NodeShell, Command: "wsl -d Ubuntu -- cargo build"}, "building"},
+		{"no command", protocol.ActivityNode{Kind: protocol.NodeShell}, ""},
+		{"sub-agent", protocol.ActivityNode{Kind: protocol.NodeSubagent, Title: "Survey code", Command: "go test ./..."}, ""},
+		{"nested agent", protocol.ActivityNode{Kind: protocol.NodeAgent, Command: "grok -m grok-4.6"}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := summarizeNodes([]protocol.ActivityNode{tc.node}, "/w")[0].Summary; got != tc.want {
+				t.Errorf("summary = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

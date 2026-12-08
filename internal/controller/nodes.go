@@ -57,22 +57,42 @@ func keepsDetail(source protocol.ActivitySource) bool {
 
 // summarizeNodes makes each node's lines ready for a browser: a command has its secrets
 // redacted (shellint.Redact: TOKEN=… prefixes, --password, -p, Authorization headers,
-// credentials in URLs, token-shaped values) before anything reads it, a process gets its
-// readable line (internal/nowline), and every line is capped. The tree itself is syred's:
-// no node moves.
+// credentials in URLs, token-shaped values) before anything reads it, every line is
+// capped, and a shell or server gets its readable line (procLine). The tree itself is
+// syred's: no node moves.
 func summarizeNodes(nodes []protocol.ActivityNode, dir string) []protocol.ActivityNode {
 	out := make([]protocol.ActivityNode, len(nodes))
 	for i, n := range nodes {
 		if n.Command != "" {
 			n.Command = oneLine(shellint.Redact(n.Command), 300)
-			if n.Kind != protocol.NodeServer {
-				n.Summary = nowline.CommandSummary(n.Command, nowline.Context{Dir: dir})
-			}
 		}
 		n.Title, n.Label = oneLine(n.Title, 160), oneLine(n.Label, 160)
+		n.Summary = procLine(n, dir)
 		out[i] = n
 	}
 	return out
+}
+
+// procLine is a shell's or server's readable line, shown above its command: the agent's
+// description of it, else nowline's summary when nowline recognises a shell's command.
+// It is "" when neither says more than the command, so the command alone is the line,
+// and for every other kind of node.
+func procLine(n protocol.ActivityNode, dir string) string {
+	switch n.Kind {
+	case protocol.NodeShell, protocol.NodeServer:
+	case protocol.NodeSubagent, protocol.NodeAgent:
+		return ""
+	}
+	if n.Title != "" && n.Title != n.Command {
+		return n.Title
+	}
+	if n.Kind != protocol.NodeShell || n.Command == "" {
+		return ""
+	}
+	if s := nowline.CommandSummary(n.Command, nowline.Context{Dir: dir}); s != n.Command {
+		return s
+	}
+	return ""
 }
 
 // shellNodes are the shells of a tree that still run: the ones that may outlive their

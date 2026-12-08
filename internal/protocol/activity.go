@@ -205,11 +205,14 @@ type ActivityNode struct {
 	// ParentID is the node it hangs under; "" for the session's own row.
 	ParentID string   `json:"parent_id,omitempty"`
 	Kind     NodeKind `json:"kind"`
-	// Title is the readable line: a sub-agent's description, a nested agent's
-	// conversation title; else the hub's Summary of Command.
+	// Title is a sub-agent's description, a nested agent's conversation title, or the
+	// agent's description of a shell it started.
 	Title string `json:"title,omitempty"`
-	// Command is a process's command line (cleaned, capped); Summary its readable line,
-	// set by the hub with internal/nowline.
+	// Command is a process's command line (cleaned, capped, its secrets redacted by the
+	// hub). Summary is a shell's or server's readable line, set by the hub and shown
+	// above Command: its Title, else internal/nowline's summary of a shell's command
+	// when nowline recognises it; never equal to Command, and "" when there is nothing
+	// to say beyond it, so Command alone is the line.
 	Command string    `json:"command,omitempty"`
 	Summary string    `json:"summary,omitempty"`
 	State   NodeState `json:"state"`

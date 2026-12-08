@@ -339,17 +339,6 @@ export function BackgroundJobs(props: BackgroundJobsProps) {
                           {(cmd) => <pre class="sy-job-cmd">{cmd()}</pre>}
                         </Show>
                         <dl class="sy-job-facts">
-                          <Show
-                            when={
-                              isProcRow(r()) &&
-                              r().job.summary &&
-                              r().job.summary !== r().job.command &&
-                              r().job.summary !== r().title
-                            }
-                          >
-                            <dt>Doing</dt>
-                            <dd>{r().job.summary}</dd>
-                          </Show>
                           <Show when={isAgentRow(r()) && r().job.label}>
                             <dt>Doing</dt>
                             <dd class="sy-job-mono">{r().job.label}</dd>

@@ -404,7 +404,7 @@ export function shellRows(list: readonly ActivityNode[], now: number): ShellRow[
   return list.map((s) => ({
     pid: s.pid ?? 0,
     text: s.command ?? '',
-    title: `${s.summary && s.summary !== s.command ? `${s.summary}: ` : ''}${s.command ?? ''} (pid ${s.pid}${s.dangling ? ', left running' : ''})`,
+    title: `${s.summary ? `${s.summary}: ` : ''}${s.command ?? ''} (pid ${s.pid}${s.dangling ? ', left running' : ''})`,
     busy: s.state === 'running',
     dangling: !!s.dangling,
     age: s.state === 'running' && epochMs(s.since) ? shortAge(now - epochMs(s.since)) : s.state === 'running' ? 'running' : 'idle',

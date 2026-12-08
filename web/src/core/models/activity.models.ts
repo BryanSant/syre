@@ -90,11 +90,15 @@ export interface ActivityNode {
   /** The node it hangs under; absent for the session's own row. */
   parent_id?: string;
   kind: NodeKind;
-  /** A sub-agent's description, a nested agent's conversation title. */
+  /** A sub-agent's description, a nested agent's conversation title, an agent's description of its shell. */
   title?: string;
-  /** A process's command line (cleaned). */
+  /** A process's command line (cleaned, secrets redacted by the hub). */
   command?: string;
-  /** Its readable line (hub, internal/nowline). */
+  /**
+   * A shell's or server's readable line, shown above its command, ready from the hub: the
+   * agent's description, else nowline's summary. Never equal to `command`; absent when it
+   * would say nothing more, so the command alone is the line.
+   */
   summary?: string;
   state: NodeState;
   /** What a running agent does now, or what it asks. */
