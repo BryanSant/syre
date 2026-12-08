@@ -358,12 +358,12 @@ test.describe('Mode UI (desktop)', () => {
 
       // Hold: the hub places a session hold; it shows in the rail, released from the strip.
       await strip.getByTestId('session-hold-btn').click();
-      await expect(rail(page).locator('[data-hold]:not([data-leaving])').filter({ hasText: task.sid })).toBeVisible();
+      await expect(rail(page).locator('[data-hold]:not([data-leaving] *)').filter({ hasText: task.sid })).toBeVisible();
       await expect(
         strip.locator('[data-control="HELD"], [data-control="ASKING"]').first(),
       ).toBeVisible();
       await strip.getByTestId('session-release-hold').click();
-      await expect(rail(page).locator('[data-hold]:not([data-leaving])').filter({ hasText: task.sid })).toHaveCount(0);
+      await expect(rail(page).locator('[data-hold]:not([data-leaving] *)').filter({ hasText: task.sid })).toHaveCount(0);
 
       // Deep link survives a reload, then the tab closes back to the orchestrator.
       await page.reload();
