@@ -1189,11 +1189,13 @@ select.sy-field option {
 
 }
 
-/* Something motion.ts keeps on screen while it fades out: its own CSS animations would
-   replay when it is put back, so they stop. */
-[data-leaving],
-[data-leaving]::before,
-[data-leaving] * {
+/* Something motion.ts puts back on the page while it fades out (a createFlip ghost, a
+   dialog fadeOutDetached keeps): its own CSS animations would replay, so they stop. A
+   PresenceList row or Collapse region that leaves never left the page, and its exit is a
+   CSS transition, so it is not one of these. */
+[data-leaving]:not(.sy-presence-item),
+[data-leaving]:not(.sy-presence-item)::before,
+[data-leaving]:not(.sy-presence-item) * {
   animation: none !important;
   transition: none !important;
 }
