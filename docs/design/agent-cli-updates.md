@@ -16,12 +16,40 @@ is separate from Syre's own self-update (`self-update.md`).
   installs a package it hasn't named for that agent.
 - **One machine at a time, stop at the first failure.** A broken release reaches one
   machine, not the fleet.
+- **An admin can opt an agent out**, on every machine or on one machine. An opted-out pair
+  is never queued. This is an opt-out, not version pinning.
+
+## Settings and opt-out
+
+- The fleet-wide settings are in the hub's settings table and go through
+  `PUT /api/agent-updates/settings` (`{enabled, interval_hours, opt_out}`; the PUT takes
+  the whole object):
+  - `agent_update.enabled`: on unless it holds `false`.
+  - `agent_update.interval_hours`: 1 to 168, default 6.
+  - `agent_update.opt_out`: the agents never auto-updated on any machine, comma separated.
+- The per-machine opt-out is the machine policy's `agent_update_opt_out`
+  (`protocol.MachinePolicy.AgentUpdateOptOut`, `PUT /api/workers/{id}/policy`), next to
+  the machine's other standing rules, audited as `machine.policy` like them. It affects only
+  that machine.
+- Both are lists of `protocol.AgentCLI`, the typed set of agents Syre updates (claude,
+  codex, copilot, grok, agy, muse, opencode, kiro, pi). The hub refuses any other name
+  (400). Agents outside the set (mock, shell) are never queued and have no status entry.
+- In the web app, Settings → Agent updates has the fleet switch, the interval, and a
+  switch per agent, with each machine's state under its agent. A machine's policy editor
+  (Advanced overrides) has a checkbox per agent for that machine.
 
 ## The hub (`internal/controller/agent_update.go`)
 
 - Every `interval_hours` (default 6, and 2 minutes after the hub starts) the hub queues each
-  connected (machine, agent) pair as `waiting`. `POST /api/agent-updates/apply` queues now
-  (optionally one machine or one agent).
+  connected (machine, agent) pair as `waiting`, unless the pair is opted out.
+  `POST /api/agent-updates/apply` queues now (optionally one machine or one agent). It also
+  skips opted-out pairs: the opt-out wins over an explicit apply.
+- A change to the settings or to a machine's policy broadcasts `agent_update.status` at
+  once. On its next run, `advance` drops waiting pairs that are now opted out, so they never
+  start. An update already running finishes.
+- `agent_update.status` (and `GET /api/agent-updates`) shows an opted-out pair as
+  `opted_out`, with a detail that says whether the opt-out is fleet-wide ("Auto-update is
+  off for claude") or for the machine ("… on this machine").
 - `advance` (every 5 s) starts a waiting pair when the hub sees no working or
   decision-blocked chat and no running task of that agent there, no other update of that
   agent runs anywhere in the fleet, and no other update runs on that machine. It sends
@@ -81,15 +109,16 @@ formula's dependencies (node, for npm-installed agents sharing Homebrew's node).
 
 ## Not yet decided
 
-- **Pinning.** Every method installs the latest release. Pinning a version (or a channel)
-  per agent, and per-machine or per-agent opt-in, need a policy surface (`provider_policy`
-  has none for versions today).
+- **Pinning.** Every method installs the latest release. The opt-out stops updates. It does
+  not hold a version or a channel. Pinning would need a version field per agent in the same
+  places (the settings and the machine policy).
 - **Rollback.** A failed health check holds the rollout but does not restore the previous
   version; reinstalling one is manager-specific (`npm i -g pkg@<old>`, no general brew
   equivalent).
-- **UI.** The hub serves `GET /api/agent-updates`, `POST /api/agent-updates/apply`,
-  `PUT /api/agent-updates/settings` and broadcasts `agent_update.status`; the web app has no
-  screen for them yet.
+- **UI.** Settings → Agent updates reads `GET /api/agent-updates` when it opens and saves
+  through `PUT /api/agent-updates/settings`. The web app doesn't yet follow the
+  `agent_update.status` broadcast live, and it has no button for
+  `POST /api/agent-updates/apply`.
 
 ## Observed sessions
 
