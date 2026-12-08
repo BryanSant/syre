@@ -351,6 +351,9 @@ func Validate(p *protocol.MachinePolicy) error {
 	if p.AwayAfterS < 0 {
 		return fmt.Errorf("away_after_s cannot be negative")
 	}
+	if !p.Admission.Valid() {
+		return fmt.Errorf("admission %q: use %s or %s", p.Admission, protocol.AdmissionMeasured, protocol.AdmissionLimits)
+	}
 	for _, w := range p.AllowedWork {
 		if !slices.Contains(protocol.WorkClasses, w) {
 			return fmt.Errorf("work class %q: use %s", w, strings.Join(protocol.WorkClasses, ", "))

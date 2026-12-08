@@ -459,6 +459,13 @@ export type MachineRole = 'dedicated' | 'interactive' | 'serving' | 'control_onl
 /** A work class a machine policy allows (protocol.Work*). */
 export type WorkClass = 'chat' | 'task' | 'issue' | 'pipeline' | 'deploy';
 
+/**
+ * How the hub admits automatic work on a machine (internal/protocol AdmissionMode):
+ * measured also holds it for RAM headroom, load and the launch pace; limits only by the
+ * policy's own limits, the disk floor and a shed's cooldown.
+ */
+export type AdmissionMode = 'measured' | 'limits';
+
 /** The user's rules for what work a machine takes (internal/protocol MachinePolicy). */
 export interface MachinePolicy {
   role?: MachineRole | '';
@@ -475,6 +482,8 @@ export interface MachinePolicy {
   boost_when_away?: boolean;
   away_share_pct?: number;
   away_after_s?: number;
+  /** How the hub admits automatic work beyond the limits above (absent: measured). */
+  admission?: AdmissionMode;
   /** Per-machine workspace root overrides for Auto-mode sandbox guard (SYR-QMZXW). */
   workspace_roots?: string[];
   /** Agents whose CLIs Syre never auto-updates on this machine. */

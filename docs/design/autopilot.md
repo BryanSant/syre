@@ -232,7 +232,10 @@ count as a machine's active sessions, and the fleet's as their sum.
    work's launch reserve); the load hold band (smoothed resource load at or above 70%,
    excluding display floors); launch pacing. There is no concurrency ceiling to discover: a
    shed starts the cooldown and throttles the machine to one session fewer than it ran
-   (`throttleAfterShed`), and load and headroom decide from there.
+   (`throttleAfterShed`), and load and headroom decide from there. A machine whose policy
+   sets `admission: limits` skips the RAM and load hold bands and the pacing: only its
+   policy's limits, Syre Share, the disk floor and a shed's cooldown hold its work (light
+   work the estimates would only keep waiting, such as the e2e suite's mock agent).
 
 **Who asks.** Work is *automatic* unless a person started it: issue runs, the Orchestrator's
 and agents' dispatches, and a queued task whose cause was not the user. A person's work (a

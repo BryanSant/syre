@@ -30,6 +30,8 @@ func newPolicyCmd() *cobra.Command {
 			"  reserve_cpu      cores kept for the user\n" +
 			"  min_free_ram_mb  memory kept free, on top of the guardrails' survival reserve\n" +
 			"  reserve_ram_mb   memory reserved for the user, on top of that too\n" +
+			"  admission        measured (default: RAM headroom, load and the launch pace hold work too)\n" +
+			"                   | limits (only these limits, the disk floor and a shed's cooldown)\n" +
 			"  allowed_work     comma list of chat, task, issue, pipeline, deploy (empty: the role's defaults)\n" +
 			"  quiet_hours      ;-separated windows HH:MM-HH:MM[@mon,tue,...] (empty: none)\n" +
 			"  time_zone        IANA zone for quiet hours, e.g. America/Denver",
@@ -124,6 +126,8 @@ func setPolicyKey(p *protocol.MachinePolicy, kv string) error {
 	case "reserve_ram_mb":
 		f, err = num()
 		p.ReserveRAMMB = int(f)
+	case "admission":
+		p.Admission = protocol.AdmissionMode(val)
 	case "allowed_work":
 		p.AllowedWork = nil
 		for w := range strings.SplitSeq(val, ",") {
@@ -178,6 +182,9 @@ func printPolicy(out io.Writer, machine string, p protocol.MachinePolicy) {
 	}
 	if p.ReserveRAMMB > 0 {
 		add("reserve_ram_mb", strconv.Itoa(p.ReserveRAMMB))
+	}
+	if p.Admission != "" {
+		add("admission", string(p.Admission))
 	}
 	if len(p.AllowedWork) > 0 {
 		add("allowed_work", strings.Join(p.AllowedWork, ","))

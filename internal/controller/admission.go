@@ -9,6 +9,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/capacity"
 	"github.com/BryanSant/syre/internal/policy"
+	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 )
 
@@ -176,13 +177,15 @@ func pruneProvisionals(in []provisionalLaunch, now time.Time) []provisionalLaunc
 
 // evaluate computes a machine's deterministic AdmissionState given its active session
 // count, optional explicit operator cap (0 = unbounded, governed by load & headroom),
-// headroom, smoothed load, and next task's expected peak.
+// headroom, smoothed load, next task's expected peak, and its policy's admission mode
+// (AdmissionLimits: no RAM or load hold band and no launch pace).
 func (a *admissionTracker) evaluate(
 	workerID string,
 	active, explicitCap int,
 	hr *capacity.Headroom,
 	load *WorkerLoad,
 	nextReserveMB int,
+	mode protocol.AdmissionMode,
 	now time.Time,
 ) WorkerAdmission {
 	if nextReserveMB <= 0 {
@@ -202,6 +205,9 @@ func (a *admissionTracker) evaluate(
 	if hr != nil && !hr.DiskFits() {
 		wa.State = AdmissionHolding
 		wa.Reason = fmt.Sprintf("holding: disk free %d GB below survival reserve %d GB", hr.DiskFreeGB, capacity.DiskSurvivalReserveGB)
+		return wa
+	}
+	if mode == protocol.AdmissionLimits {
 		return wa
 	}
 	if hr != nil && hr.RAMMB < nextReserveMB {
@@ -272,5 +278,9 @@ func (h *Hub) workerAdmission(ctx context.Context, w store.Worker, active, nextR
 			return WorkerAdmission{}.coolingDown(until, now)
 		}
 	}
-	return h.admission.evaluate(w.ID, active, explicitCap, hr, h.workerLoad(w.ID), nextReserveMB, now)
+	var mode protocol.AdmissionMode
+	if p := workerPolicy(w); p != nil {
+		mode = p.Admission
+	}
+	return h.admission.evaluate(w.ID, active, explicitCap, hr, h.workerLoad(w.ID), nextReserveMB, mode, now)
 }

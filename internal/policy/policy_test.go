@@ -113,6 +113,7 @@ func TestValidate(t *testing.T) {
 		{WorkspaceRoots: []string{"C:"}},
 		{WorkspaceRoots: []string{"."}},
 		{WorkspaceRoots: []string{"~/../etc"}},
+		{Admission: "unmeasured"},
 	}
 	for _, p := range bad {
 		if Validate(&p) == nil {
@@ -130,6 +131,8 @@ func TestValidate(t *testing.T) {
 		{Role: protocol.MachineRoleServing},
 		{Role: protocol.MachineRoleServing, AllowedWork: []string{protocol.WorkDeploy}},
 		{Role: protocol.MachineRoleInteractive, AllowedWork: []string{protocol.WorkChat, protocol.WorkPipeline, protocol.WorkDeploy}},
+		{Admission: protocol.AdmissionMeasured},
+		{Admission: protocol.AdmissionLimits, MaxSessions: 4},
 	} {
 		if err := Validate(&ok); err != nil {
 			t.Errorf("refused %+v: %v", ok, err)

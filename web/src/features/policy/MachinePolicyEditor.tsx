@@ -359,6 +359,21 @@ export function MachinePolicyEditor(props: MachinePolicyEditorProps) {
               it.
             </p>
 
+            <label class="flex items-center justify-between gap-2 cursor-pointer">
+              <span class="text-[var(--sy-text-secondary)]">Admit work by these limits only</span>
+              <input
+                type="checkbox"
+                data-testid="policy-admit-by-limits"
+                checked={draft().admitByLimits}
+                onChange={(e) => set('admitByLimits', e.currentTarget.checked)}
+              />
+            </label>
+            <p class="m-0 text-[var(--sy-text-muted)]">
+              Off, automatic work also waits for measured RAM headroom, a cooler load and a pause
+              between launches. On, only the limits here, the disk floor and a cooldown after a
+              memory-pressure shed hold it.
+            </p>
+
             <fieldset
               class="flex flex-wrap items-center gap-3 m-0 p-0 border-0"
               data-testid="policy-work"

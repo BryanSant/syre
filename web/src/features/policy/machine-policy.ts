@@ -63,6 +63,8 @@ export interface PolicyDraft {
   reserveCpu: string;
   minFreeRamMb: string;
   reserveRamMb: string;
+  /** Admit automatic work by these limits only (admission: limits). */
+  admitByLimits: boolean;
   quietHours: QuietWindowDraft[];
   timeZone: string;
   /** Empty: the role's defaults. */
@@ -107,6 +109,7 @@ export function draftFromPolicy(p: MachinePolicy | undefined | null): PolicyDraf
     reserveCpu: num(p?.reserve_cpu),
     minFreeRamMb: num(p?.min_free_ram_mb),
     reserveRamMb: num(p?.reserve_ram_mb),
+    admitByLimits: p?.admission === 'limits',
     quietHours: (p?.quiet_hours ?? []).map((w) => ({
       start: w.start,
       end: w.end,
@@ -161,6 +164,8 @@ export function policyFromDraft(
     if (n === 0) delete out[key];
     else (out as Record<string, unknown>)[key] = n;
   }
+  if (d.admitByLimits) out.admission = 'limits';
+  else delete out.admission;
   const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
   const windows = d.quietHours.filter((w) => w.start || w.end);
   for (const w of windows) {
@@ -206,6 +211,7 @@ const LABELS: [string, (p: MachinePolicy) => string][] = [
   ['Cores kept', (p) => (p.reserve_cpu ? String(p.reserve_cpu) : 'none')],
   ['Free RAM', (p) => (p.min_free_ram_mb ? `${p.min_free_ram_mb} MB` : 'none')],
   ['Reserved RAM', (p) => (p.reserve_ram_mb ? `${p.reserve_ram_mb} MB` : 'none')],
+  ['Admission', (p) => (p.admission === 'limits' ? 'by limits only' : 'measured')],
   ['Quiet hours', quietText],
   ['Allowed work', (p) => (p.allowed_work?.length ? p.allowed_work.join(', ') : 'role defaults')],
   ['Workspace roots', (p) => (p.workspace_roots?.length ? p.workspace_roots.join(', ') : 'auto-detected')],

@@ -45,6 +45,20 @@ describe('machine policy editor', () => {
     ).toEqual(['Agent auto-update off: none → claude']);
   });
 
+  it('saves admission by limits only as admission: limits, and measured as no field', () => {
+    const d = draftFromPolicy({ admission: 'limits', max_sessions: 3 });
+    expect(d.admitByLimits).toBe(true);
+    expect(policyFromDraft(d, { admission: 'limits', max_sessions: 3 }).policy).toEqual({
+      admission: 'limits',
+      max_sessions: 3,
+    });
+    d.admitByLimits = false;
+    expect(policyFromDraft(d, { admission: 'limits' }).policy).toEqual({ max_sessions: 3 });
+    expect(policyChangeLines(JSON.stringify({ before: {}, after: { admission: 'limits' } }))).toEqual([
+      'Admission: measured → by limits only',
+    ]);
+  });
+
   it('defaults each role to the work it runs (internal/policy.DefaultAllowedWork)', () => {
     expect(roleWork(undefined)).toEqual(['chat', 'task', 'issue', 'pipeline', 'deploy']);
     expect(roleWork('dedicated')).toEqual(['chat', 'task', 'issue', 'pipeline', 'deploy']);

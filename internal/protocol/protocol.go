@@ -1212,6 +1212,32 @@ const (
 	MachineRoleControlOnly = "control_only" // runs no work: hub, phone, laptop on the go
 )
 
+// AdmissionMode is how the hub admits automatic work on a machine beyond its policy's
+// own limits (MachinePolicy.Admission).
+type AdmissionMode string
+
+const (
+	// AdmissionMeasured (the default, also ""): new automatic work also waits while the
+	// machine's measured RAM headroom is below the work's launch reserve, while its load
+	// is in the hold band, and for the launch pace after another start.
+	AdmissionMeasured AdmissionMode = "measured"
+	// AdmissionLimits: only the policy's own limits (max sessions, load average, CPU and
+	// RAM reserves, quiet hours, Syre Share), the disk survival floor and a shed's
+	// cooldown hold new work: for a machine whose work is light enough that the
+	// estimates would only keep it idle. The guardrails still shed under real memory
+	// pressure.
+	AdmissionLimits AdmissionMode = "limits"
+)
+
+// Valid reports whether m is "" or one of the admission modes.
+func (m AdmissionMode) Valid() bool {
+	switch m {
+	case "", AdmissionMeasured, AdmissionLimits:
+		return true
+	}
+	return false
+}
+
 // Work classes (MachinePolicy.AllowedWork).
 const (
 	WorkChat     = "chat"     // an agent chat
@@ -1259,6 +1285,9 @@ type MachinePolicy struct {
 	BoostWhenAway bool `json:"boost_when_away,omitempty"`
 	AwaySharePct  int  `json:"away_share_pct,omitempty"`
 	AwayAfterS    int  `json:"away_after_s,omitempty"`
+	// Admission is how the hub admits automatic work here beyond the limits above
+	// ("": AdmissionMeasured).
+	Admission AdmissionMode `json:"admission,omitempty"`
 	// WorkspaceRoots overrides or adds per-machine workspace root directories
 	// (e.g. "~/Projects", "D:\code") used by syred's Auto-mode workspace-root sandbox
 	// guard on this host (SYR-QMZXW). Never allows $HOME, /, or drive roots.
