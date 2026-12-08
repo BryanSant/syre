@@ -427,6 +427,7 @@ func TestCleanCommand(t *testing.T) {
 		{[]string{"/bin/zsh"}, "/bin/zsh"},
 		{[]string{"/usr/local/bin/node", "server.js", "--port", "3000"}, "node server.js --port 3000"},
 		{nil, ""},
+		{[]string{`C:\Program Files\nodejs\node.exe`, "server.js"}, "node.exe server.js"},
 		// Windows, split the way the C runtime splits a command line.
 		{[]string{`C:\WINDOWS\system32\cmd.exe`, "/d", "/s", "/c", "go test ./..."}, "go test ./..."},
 		{[]string{`C:\WINDOWS\system32\cmd.exe`, "/d", "/s", "/c", `C:\Program`, `Files\nodejs\npx.cmd -y @playwright/mcp@latest`}, `C:\Program Files\nodejs\npx.cmd -y @playwright/mcp@latest`},

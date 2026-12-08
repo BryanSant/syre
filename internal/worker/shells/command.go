@@ -3,7 +3,7 @@ package shells
 import (
 	"encoding/base64"
 	"encoding/binary"
-	"path/filepath"
+	"path"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -49,11 +49,11 @@ func cleanArgv(argv []string, depth int) (string, bool) {
 			return cmd, true
 		}
 	}
-	if !ownership.IsShell(argv[0]) {
+	if !isShell(argv[0]) {
 		if isWSL(argv[0]) {
 			return strings.Join(argv, " "), false // wsl.exe --list, a bare wsl.exe
 		}
-		return strings.Join(append([]string{filepath.Base(argv[0])}, argv[1:]...), " "), false
+		return strings.Join(append([]string{baseName(argv[0])}, argv[1:]...), " "), false
 	}
 	run, ok := shellScript(argv)
 	if !ok {
@@ -244,12 +244,20 @@ func simpleWords(s string) ([]string, bool) {
 }
 
 // isWrapper reports a program CleanCommand looks through.
-func isWrapper(arg0 string) bool { return ownership.IsShell(arg0) || isWSL(arg0) }
+func isWrapper(arg0 string) bool { return isShell(arg0) || isWSL(arg0) }
 
-// progBase is an argv[0]'s lower-case base name without .exe, on either path separator.
+// isShell is ownership.IsShell on either path separator: a Windows argv (C:\…\cmd.exe)
+// reads the same on every OS, as it does under WSL interop.
+func isShell(arg0 string) bool { return ownership.IsShell(baseName(arg0)) }
+
+// baseName is an argv[0]'s base name, on either path separator.
+func baseName(arg0 string) string {
+	return path.Base(strings.ReplaceAll(strings.TrimSpace(arg0), `\`, "/"))
+}
+
+// progBase is an argv[0]'s lower-case base name without .exe.
 func progBase(arg0 string) string {
-	base := strings.ToLower(filepath.Base(strings.ReplaceAll(strings.TrimSpace(arg0), `\`, "/")))
-	return strings.TrimSuffix(base, ".exe")
+	return strings.TrimSuffix(strings.ToLower(baseName(arg0)), ".exe")
 }
 
 func isWSL(arg0 string) bool { return progBase(arg0) == "wsl" }
