@@ -14,7 +14,6 @@ const (
 type AgentUpdateState string
 
 const (
-	AgentUpdateChecking AgentUpdateState = "checking"
 	AgentUpdateUpdating AgentUpdateState = "updating"
 	AgentUpdateUpdated  AgentUpdateState = "updated"
 	AgentUpdateUpToDate AgentUpdateState = "up_to_date"

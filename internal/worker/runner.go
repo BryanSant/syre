@@ -60,7 +60,7 @@ type runningTask struct {
 	// ended, its git summary taken and its final status sent).
 	done chan struct{}
 	// deadline is the task timeout; it does not run while the task is suspended.
-	deadline     *taskDeadline
+	deadline      *taskDeadline
 	cleanupFiles  []string
 	credCleanup   func()
 	credProfileID string
