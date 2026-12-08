@@ -118,7 +118,16 @@ describe('chat-activity', () => {
     expect(steps[0].label).toBe('Checking build output');
     expect(steps[1].label).toBe('Read Makefile');
     expect(steps[2].label).toBe('Thinking…');
+    expect(steps[2].icon).toBe('brain');
     expect(activityCountLabel(turn.work)).toBe('2 steps');
+
+    const workingSteps = activitySteps(turn.work, { active: true, isThinking: false });
+    expect(workingSteps[2]).toMatchObject({
+      kind: 'waiting',
+      icon: 'wrench',
+      label: 'Working…',
+      status: 'running',
+    });
   });
 
   it('coalesces tool categories into readable turn summaries', () => {

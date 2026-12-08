@@ -122,6 +122,8 @@ func TestExternalActivityIsCoarse(t *testing.T) {
 	}{
 		{protocol.ExternalSessionPayload{Status: "working", Source: protocol.ObservedSourceHook, Event: "PreToolUse", Tool: "Bash", Summary: "Bash: go test"}, protocol.ActivityWorking, "Bash"},
 		{protocol.ExternalSessionPayload{Status: "working", Source: protocol.ObservedSourceHook, Event: "PostToolUse"}, protocol.ActivityThinking, ""},
+		{protocol.ExternalSessionPayload{Status: "working", Source: protocol.ObservedSourceTranscript, Tool: "Read"}, protocol.ActivityWorking, "Read"},
+		{protocol.ExternalSessionPayload{Status: "working", Source: protocol.ObservedSourceTranscript}, protocol.ActivityThinking, ""},
 		{protocol.ExternalSessionPayload{Status: "working", Source: protocol.ObservedSourcePassive}, protocol.ActivityWorking, ""},
 		{protocol.ExternalSessionPayload{Status: "awaiting_decision", Source: protocol.ObservedSourceHook, Summary: "Claude needs your permission"}, protocol.ActivityAsking, ""},
 		{protocol.ExternalSessionPayload{Status: "awaiting_decision", Source: protocol.ObservedSourceTranscript, Summary: "Fix the build", Waiting: "approve Bash"}, protocol.ActivityAsking, ""},

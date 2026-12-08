@@ -259,8 +259,10 @@ func externalActivity(taskID, workerID string, p protocol.ExternalSessionPayload
 		switch {
 		case p.Tool != "":
 			a.State, a.Tool, a.Label = protocol.ActivityWorking, p.Tool, p.Summary
-		case strings.EqualFold(p.Event, "PostToolUse"), strings.EqualFold(p.Event, "UserPromptSubmit"):
-			a.State = protocol.ActivityThinking // the tool result (or the prompt) went to the model
+		case p.Source == protocol.ObservedSourceTranscript,
+			strings.EqualFold(p.Event, "PostToolUse"),
+			strings.EqualFold(p.Event, "UserPromptSubmit"):
+			a.State = protocol.ActivityThinking // no tool running (or tool result / prompt went to the model)
 		default:
 			a.State, a.Label = protocol.ActivityWorking, p.Summary // process seen busy: we can't tell more
 		}

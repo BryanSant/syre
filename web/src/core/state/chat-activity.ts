@@ -382,7 +382,7 @@ export function activitySteps(work: TranscriptItem[], opts: ActivityStepsOptions
           key: 'live:waiting',
           kind: 'waiting',
           icon: sub === 'Waiting on sub-agents' ? 'activity' : 'wrench',
-          label: sub || 'Thinking…',
+          label: sub || 'Working…',
           status: 'running',
         });
       }

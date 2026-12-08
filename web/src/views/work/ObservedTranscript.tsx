@@ -5,6 +5,7 @@ import { BackgroundJobs } from '../../features/chat/background-jobs/BackgroundJo
 import { SubagentTabStrip, subagentTabId } from '../../features/chat/background-jobs/SubagentTabStrip';
 import { createSubagentTabs } from '../../features/chat/background-jobs/subagent-tabs';
 import { SubagentTranscript } from '../../features/chat/background-jobs/SubagentTranscript';
+import { activityTranscriptSubtitle } from '../../features/chat/StatusPill';
 import { ChatTranscript } from '../../features/chat/transcript/ChatTranscript';
 
 export interface ObservedTranscriptProps {
@@ -110,6 +111,8 @@ export function ObservedTranscript(props: ObservedTranscriptProps) {
                         class="flex-1 min-h-0"
                         items={v().transcript.items}
                         status={v().transcript.status}
+                        subtitle={activityTranscriptSubtitle(activity())}
+                        thinking={activity()?.state === 'thinking'}
                         agent={props.agent ?? ''}
                         source={{ scope: 'tasks', id: props.taskId }}
                       />
