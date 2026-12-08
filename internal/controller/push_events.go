@@ -206,14 +206,13 @@ func (h *Hub) pushCredentialExpiring(profileID, provider, name string, expiresAt
 	h.pushedQuestions.mu.Unlock()
 
 	label := cmpOr(strings.TrimSpace(name), providerAgentName(provider))
-	rem := time.Until(expiresAt).Round(time.Minute)
-	body := "Reconnect soon to avoid interrupting sessions."
-	if rem > 0 {
-		body = "Expires in " + rem.String() + ". Reconnect soon to avoid interrupting sessions."
+	title, body := label+" sign-in expired", "Sign in again so chats and runs can continue."
+	if rem := time.Until(expiresAt).Round(time.Minute); rem > 0 {
+		title, body = label+" sign-in expires soon", "Expires in "+rem.String()+". Reconnect soon to avoid interrupting sessions."
 	}
 	h.notifyDevices(pushMessage{
 		Category: PushWaiting,
-		Title:    label + " sign-in expires soon",
+		Title:    title,
 		Body:     body,
 		URL:      "/settings#settings-credentials",
 		Tag:      "cred:" + profileID,
