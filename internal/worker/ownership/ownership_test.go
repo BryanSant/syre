@@ -100,6 +100,17 @@ func TestAgentOf(t *testing.T) {
 		// An editor's Copilot language server is not the copilot CLI.
 		{"node", argv("node", "/home/u/.vscode/extensions/github.copilot/node_modules/@github/copilot-language-server/dist/language-server.js"), ""},
 		{"node", argv("node", "server.js"), ""},
+		// The agents added with opencode, kiro and pi.
+		{"opencode", argv(), "opencode"},
+		{"/home/u/.npm-global/lib/node_modules/opencode-ai/bin/opencode.exe", argv(), "opencode"},
+		{"kiro-cli", argv("kiro-cli", "chat"), "kiro"},
+		{"kiro", argv(), ""}, // the Kiro IDE, not its CLI
+		{"pi", argv(), "pi"},
+		{"node", argv("node", "/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js", "--mode", "rpc"), "pi"},
+		{"node", argv("node", "/usr/lib/node_modules/@mariozechner/pi-coding-agent/dist/cli.js"), "pi"},
+		{"node-MainThread", argv("node", "/home/u/.npm-global/bin/pi"), "pi"},
+		{"node", argv("node", "/home/u/.npm-global/bin/copilot", "-p", "hi"), "copilot"},
+		{"node", argv("node", "/home/u/projects/pie/index.js"), ""},
 		{"zsh", argv(), ""},
 	}
 	if runtime.GOOS != "windows" {

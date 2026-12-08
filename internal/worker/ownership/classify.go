@@ -30,15 +30,20 @@ var agentBinaries = map[string]string{
 	"cursor-agent": "cursor",
 	"muse":         "muse",
 	"opencode":     "opencode",
+	// npm's opencode-ai copies its platform binary to bin/opencode.exe on every OS.
+	"opencode.exe": "opencode",
 	"kiro-cli":     "kiro",
 	"pi":           "pi",
 }
 
 // scriptAgents finds agents that run as a script of a JavaScript runtime, by a marker in
 // its first arguments: an npm-installed copilot runs node .../@github/copilot/index.js
-// (not @github/copilot-language-server, an editor's).
+// (not @github/copilot-language-server, an editor's), and pi runs its package's
+// dist/bundle/cli.js (@mariozechner/ is the package's name before 1.0).
 var scriptAgents = []struct{ marker, agent string }{
 	{"@github/copilot/", "copilot"},
+	{"@earendil-works/pi-coding-agent/", "pi"},
+	{"@mariozechner/pi-coding-agent/", "pi"},
 }
 
 // AgentOf names the agent CLI a process runs, or "". argv is read only when the name
@@ -88,6 +93,13 @@ func AgentOf(name string, argv func() []string) string {
 	a := argv()
 	if len(a) > 0 {
 		if agent, ok := agentBinaries[argv0Name(a)]; ok {
+			return agent
+		}
+	}
+	// A script started through its #! line by the npm link on PATH: the kernel hands the
+	// runtime the link's path (node ~/.npm-global/bin/pi), not the package file it targets.
+	if len(a) > 1 {
+		if agent, ok := agentBinaries[argv0Name(a[1:])]; ok {
 			return agent
 		}
 	}
